@@ -22,6 +22,8 @@ import java.util.Map;
 
 import org.apache.spark.sql.SparkSession;
 import org.apache.spark.sql.VarkaBenchmark;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaHostIsa;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaZoneTable;
 import org.apache.spark.sql.execution.VarkaSessionEmit;
 import org.apache.spark.sql.internal.SQLConf;
 
@@ -51,6 +53,15 @@ public abstract class VarkaTimestampBaselineBase extends VarkaSqlBenchmarkBase {
 
   /** The zones, in the order their sections run. */
   static final List<String> ZONES = List.of(UTC, FIXED, DST);
+
+  /**
+   * The batch check of the ten years of a form that reads instants alone: its batches run on the
+   * kernel that reads the zone's table, where C2 compiles one.
+   */
+  static BatchCheck instantsOverTenYears() {
+    return VarkaZoneTable.gatherFallsBack(VarkaHostIsa.host())
+        ? BatchCheck.ALL_FALL_BACK : BatchCheck.KERNEL;
+  }
 
   /** How a title ends: over the columns with no null, or over those with one in ten. */
   static final String NO_NULLS = "no nulls";
@@ -252,14 +263,25 @@ public abstract class VarkaTimestampBaselineBase extends VarkaSqlBenchmarkBase {
   static final List<String> TWO_LANE_REFUSED_DST =
       List.of("CAST(d@ AS TIMESTAMP)", "ts@ + INTERVAL '1' DAY");
 
-  /** {@code all} as a session plans it that refuses two-lane conditions where {@code declines}. */
+  /**
+   * {@code all} as a session runs it that refuses two-lane conditions where {@code declines}: it
+   * leaves some forms to the row path, and has no kernel that reads a table for ten years.
+   */
   static List<Timed> refusing(List<Timed> all, boolean declines) {
     var out = new ArrayList<Timed>();
     for (Timed t : all) {
       boolean refused = declines && t.zone().equals(DST) && TWO_LANE_REFUSED_DST.stream()
           .anyMatch(f -> t.title().startsWith("TIMESTAMP " + f.replace("@", "") + ", "));
-      out.add(refused
-          ? new Timed(t.zone(), t.title(), t.query(), Fusion.NONE, BatchCheck.KERNEL) : t);
+      boolean tenYears = declines && t.zone().equals(DST) && t.fusion() == Fusion.WHOLE
+          && t.title().contains(", " + Data.TEN_YEARS.label + ", ");
+      if (refused) {
+        out.add(new Timed(t.zone(), t.title(), t.query(), Fusion.NONE, BatchCheck.KERNEL));
+      } else if (tenYears) {
+        out.add(new Timed(
+            t.zone(), t.title(), t.query(), t.fusion(), BatchCheck.ALL_FALL_BACK));
+      } else {
+        out.add(t);
+      }
     }
     return out;
   }

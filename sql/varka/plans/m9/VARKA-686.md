@@ -1243,3 +1243,28 @@ table. Nothing chooses the form yet. It is written without a JVM, so nothing her
   is asked. One test that 5.2 lacks has a line, `VarkaFamilySwitchSuite`'s of each family's rows.
 - **Owed:** the four cells of part a, before this part is opened; Build; the option matrix with its
   arm `zoneForm=TABLE`; the six planted faults of 5.2, on a scratch branch.
+
+### Part c, built on `varka-686c-ladder`, 30 December 2026
+
+The table is the ladder's last form: a batch that no form of steps covers takes it where the host
+compiles a gather, the kernel reads instants alone and the batch lies from 1900 to 2100. It is
+written without a JVM, so nothing here has run.
+
+- **What it does for item 2 of `PLAN.md` 1.2 (G2).** Ten years of instants in no order decline no
+  batch for `hour`, `minute`, `second` and `CAST(ts AS DATE)`. **What stays for row 693:** the casts
+  of a `TIMESTAMP_NTZ` and of a `DATE` to `TIMESTAMP`, a sum with a day or more, and a field in the
+  same kernel as one of them. All read local times, which have no table, and stop at eight changes.
+- **Two things 5.3 lacks.** The baselines' queries suites also run their sections in a session that
+  refuses two-lane conditions, which has no table: `refusing` gives the ten years of every fused
+  form the check `ALL_FALL_BACK` there, and the fields' class calls it now. And the compiled table
+  beside a cold `STEPS_2` is asserted on a host with no gather too, where the ten years decline.
+- **Skip lines: 21,** one fewer than part b's, as 5.3 has it.
+- **Not moved, and now short of the truth:** the note of `hour(ltzy)` in the coverage table says "up
+  to eight steps a batch". It is rendered into `coverage.json`, so its text changes with the next
+  change that renders the table.
+- **No default moves,** so no `Default run:` line is owed. What `LADDER` does moves for the ten
+  years of the four forms, at 256 and 512 bits and on Arm with SVE; at 128 bits on x86 nothing
+  moves. The sections are those of `VarkaTimestampFieldsBaselineBenchmark` and
+  `VarkaTimestampCastsBaselineBenchmark`.
+- **Owed:** Build; the option matrix; the six planted faults of 5.3; the time of the every-zone
+  kernel test.

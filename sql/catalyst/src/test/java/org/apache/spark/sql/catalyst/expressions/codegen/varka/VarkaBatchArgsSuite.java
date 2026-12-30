@@ -330,7 +330,7 @@ public final class VarkaBatchArgsSuite {
     var first = new ToLocal(COL, 0);
     var second = new ToLocal(COL, 1);
     int[] counts = {1, 5, 17};
-    for (ZoneForm form : VarkaZoneLadder.RUNGS) {
+    for (ZoneForm form : VarkaZoneLadderSuite.STEP_FORMS) {
       int count = counts[form.ordinal()];
       assertEquals(List.of(new Program(first, 2, count), new Program(second, 2 + count, count)),
           VarkaBatchArgs.layout(List.of(first, second), 2,

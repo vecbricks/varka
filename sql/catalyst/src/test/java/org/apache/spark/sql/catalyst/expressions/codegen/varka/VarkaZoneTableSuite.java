@@ -434,6 +434,58 @@ public final class VarkaZoneTableSuite {
   }
 
   @Test
+  @DisplayName("over the table of every zone, a kernel answers as java.time does for an instant of "
+      + "every bucket and around every change")
+  void kernelInEveryZone() {
+    int buckets = VarkaZoneTable.BUCKETS - 1;
+    var loaded = VarkaEmitterFixtures.load(
+        VarkaEmitterFixtures.emit(List.of(new ToLocal(COL, 0)), 1, 0, TABLE));
+    var tables = new AtomicInteger();
+    try {
+      VarkaChronoZoneFixtures.eachSet(VarkaChronoZoneFixtures.sets(), (set, wrong) -> {
+        VarkaChronoZone zone = zone(set.rules());
+        long[] args = new long[LONGS];
+        if (!zone.toLocalTable(args, 0)) {
+          return;
+        }
+        tables.incrementAndGet();
+        var random = new SplittableRandom(VarkaChronoZoneFixtures.seed() + set.index());
+        // The stride is a prime that does not divide the count, so each bucket is met once.
+        long[] instants = LongStream.concat(
+            IntStream.range(0, buckets).mapToLong(b -> Math.min(LIMIT - 1,
+                ORIGIN + b * 7919L % buckets * WIDTH + random.nextLong(WIDTH))),
+            Arrays.stream(zone.data().changesAt(ORIGIN, LIMIT))
+                .flatMap(t -> LongStream.of(t - 1, t, t + 1))
+                .filter(t -> t >= ORIGIN && t < LIMIT)).toArray();
+        int n = instants.length;
+        try (Arena arena = Arena.ofConfined()) {
+          var in = VarkaEmitterFixtures.makeLongInput(arena, n, i -> false, i -> instants[i],
+              false);
+          var out = VarkaEmitterFixtures.makeLongOutput(arena, n);
+          int status = loaded.kernel().run(new long[] {in.data().address()}, new long[] {0L},
+              new int[] {0}, new long[] {out.data().address()},
+              new long[] {out.validity().address()}, new int[0], args, n,
+              VarkaEmitterTestSupport.scratch(loaded.kernel(), n));
+          if (status != 0) {
+            wrong.add("status " + status);
+            return;
+          }
+          for (int i = 0; i < n; i++) {
+            long expected = instants[i]
+                + VarkaChronoZoneFixtures.javaOffset(set.rules(), instants[i]) * MICROS;
+            if (out.data().get(ValueLayout.JAVA_LONG, i * 8L) != expected) {
+              wrong.add("the instant " + instants[i]);
+            }
+          }
+        }
+      });
+    } finally {
+      loaded.loader().release();
+    }
+    assertTrue(tables.get() > 100, tables + " sets of rules with a table");
+  }
+
+  @Test
   @DisplayName("what a null row holds reads nothing past a table at the end of the arguments")
   void nullRowsOutsideTheTable() {
     long[] outside =

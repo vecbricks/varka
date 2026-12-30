@@ -53,12 +53,14 @@ import org.apache.spark.sql.catalyst.expressions.NamedExpression;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.ZoneForm;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaFusedKernel;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaHostIsa;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLocalLineKernels;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLocalLineKernels.ZoneYear;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMatrixRuns;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaSqlResolve;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaSuite;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaZoneLadder;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaZoneLadderSuite;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaZoneTable;
 import org.apache.spark.sql.catalyst.util.DateTimeUtils;
 import org.apache.spark.sql.execution.VarkaExpressionHarness.Batch;
@@ -147,14 +149,26 @@ public final class VarkaTimestampZoneSuite {
   private static final List<ZoneForm> LOCAL_FORMS =
       Arrays.stream(ZoneForm.values()).filter(form -> form != ZoneForm.TABLE).toList();
 
+  /** Whether this host's ladder ends in the table, for a kernel that reads instants alone. */
+  private static final boolean LADDER_HAS_TABLE =
+      !VarkaZoneTable.gatherFallsBack(VarkaHostIsa.host());
+
+  /** What a batch of ten years gets from the ladder of a kernel that reads instants alone. */
+  private static final int TEN_YEARS_STATUS =
+      LADDER_HAS_TABLE ? Batch.ANSWERED : VarkaKernelRunner.STATUS_BATCH_ARGS;
+
   /** Whether a kernel of {@code form} serves live instants from {@code least} to {@code most}. */
   private static boolean covered(String zone, ZoneForm form, long least, long most) {
     if (form == ZoneForm.TABLE) {
       return rules(zone).isFixedOffset() || VarkaZoneTable.covers(least, most);
     }
-    // The ladder covers what its last rung does.
-    int limit = form == ZoneForm.LADDER ? VarkaZoneLadder.RUNGS.getLast().steps() : form.steps();
-    return changes(zone, least, most).size() <= limit;
+    return changes(zone, least, most).size() <= limit(form)
+        || (form == ZoneForm.LADDER && LADDER_HAS_TABLE && VarkaZoneTable.covers(least, most));
+  }
+
+  /** The most changes a kernel of {@code form} follows by steps; a ladder's, its widest rung's. */
+  private static int limit(ZoneForm form) {
+    return (form == ZoneForm.LADDER ? VarkaZoneLadder.ADMISSION : form).steps();
   }
 
   /** The rows of a window in time order: around each change, and every six hours; some null. */
@@ -363,11 +377,11 @@ public final class VarkaTimestampZoneSuite {
   }
 
   @Test
-  @DisplayName("ten years of instants in no order, as one batch, decline for hour of ts plus an "
-      + "hour")
-  void computedFieldDeclinesTenYears() {
+  @DisplayName("ten years of instants in no order, as one batch, are served for hour of ts plus an "
+      + "hour where the host compiles a gather")
+  void computedFieldServesTenYears() {
     var years = new Window(LOS_ANGELES, "2015-01-01", "2025-01-01");
-    assertEquals(List.of(VarkaKernelRunner.STATUS_BATCH_ARGS), check(SHIFTED_FIELDS,
+    assertEquals(List.of(TEN_YEARS_STATUS), check(SHIFTED_FIELDS,
         LOS_ANGELES, ZoneForm.LADDER, 100_000, shuffled(instants(years)), Consumer.COLUMNS));
   }
 
@@ -434,10 +448,11 @@ public final class VarkaTimestampZoneSuite {
   }
 
   @Test
-  @DisplayName("ten years of America/Los_Angeles as one batch are declined under the ladder")
-  void ladderDeclinesTenYears() {
+  @DisplayName("ten years of America/Los_Angeles as one batch are served under the ladder where "
+      + "the host compiles a gather")
+  void ladderServesTenYears() {
     var years = new Window(LOS_ANGELES, "2015-01-01", "2025-01-01");
-    assertEquals(List.of(VarkaKernelRunner.STATUS_BATCH_ARGS), check(LOS_ANGELES,
+    assertEquals(List.of(TEN_YEARS_STATUS), check(LOS_ANGELES,
         ZoneForm.LADDER, 100_000, shuffled(instants(years)), Consumer.COLUMNS));
   }
 
@@ -447,7 +462,7 @@ public final class VarkaTimestampZoneSuite {
   void stepsAreTheLimit() {
     for (String zone : List.of(LOS_ANGELES, "Australia/Lord_Howe")) {
       List<Long> at = changes(zone, 1_400_000_000L * SECOND, 1_800_000_000L * SECOND);
-      for (ZoneForm form : VarkaZoneLadder.RUNGS) {
+      for (ZoneForm form : VarkaZoneLadderSuite.STEP_FORMS) {
         int steps = form.steps();
         // From the microsecond before the first change to the last one itself, which counts.
         var served = new ArrayList<Long>();
@@ -645,7 +660,7 @@ public final class VarkaTimestampZoneSuite {
    */
   private static List<Integer> checkLocal(String zone, ZoneForm form, int batchRows,
       List<Long> locals, Consumer consumer) {
-    int limit = form == ZoneForm.LADDER ? VarkaZoneLadder.RUNGS.getLast().steps() : form.steps();
+    int limit = limit(form);
     String context = zone + ", " + form + ", " + locals.size() + " rows by " + batchRows + ", "
         + consumer;
     var fixture = localFixture(locals);
@@ -809,7 +824,7 @@ public final class VarkaTimestampZoneSuite {
    */
   private static List<Integer> checkDays(String zone, ZoneForm form, int batchRows,
       List<Integer> days, Consumer consumer) {
-    int limit = form == ZoneForm.LADDER ? VarkaZoneLadder.RUNGS.getLast().steps() : form.steps();
+    int limit = limit(form);
     String context = zone + ", " + form + ", " + days.size() + " days by " + batchRows + ", "
         + consumer;
     var fixture = dayFixture(days);
@@ -998,7 +1013,7 @@ public final class VarkaTimestampZoneSuite {
    */
   private static List<Integer> checkDaysOn(String sql, int days, String zone, ZoneForm form,
       int batchRows, List<Long> instants) {
-    int limit = form == ZoneForm.LADDER ? VarkaZoneLadder.RUNGS.getLast().steps() : form.steps();
+    int limit = limit(form);
     String context = sql + ": " + zone + ", " + form + ", by " + batchRows;
     var fixture = fixture(instants);
     Outcome outcome = under(zone, form, batchRows, conf -> VarkaExpressionHarness.projection(
@@ -1042,7 +1057,7 @@ public final class VarkaTimestampZoneSuite {
             checkDaysOn(sum, days, year.zone(), ZoneForm.LADDER, 10_000, instants), sum);
         checkDaysOn(sum, days, year.zone(), ZoneForm.LADDER, 64, ordered);
       });
-      for (ZoneForm form : VarkaZoneLadder.RUNGS) {
+      for (ZoneForm form : VarkaZoneLadderSuite.STEP_FORMS) {
         checkDaysOn("ts + INTERVAL '1' DAY", 1, year.zone(), form, 64, ordered);
         checkDaysOn("ts - INTERVAL '1' DAY", -1, year.zone(), form, 10_000, instants);
       }

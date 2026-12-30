@@ -770,7 +770,7 @@ import com.sun.management.HotSpotDiagnosticMXBean;
  *        follow ({@link ZoneForm}), and so how many batch arguments each reads
  *        ({@link VarkaBatchArgs}). More steps serve a longer range of time and cost every row
  *        more. {@link ZoneForm#LADDER}, the default, is no form: an evaluator takes for each
- *        batch the least rung of {@link VarkaZoneLadder#RUNGS} that covers its changes, and an
+ *        batch the first rung of {@link VarkaZoneLadder#RUNGS} that covers it, and an
  *        emission with no evaluator takes {@link VarkaZoneLadder#ADMISSION}. Any other value is
  *        a forced form, under which a batch with more changes than it has steps is the caller's
  *        to decline, and under {@link ZoneForm#TABLE} a batch outside the table. No other node

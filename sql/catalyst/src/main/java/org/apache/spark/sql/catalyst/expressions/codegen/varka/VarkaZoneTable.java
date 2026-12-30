@@ -73,6 +73,17 @@ public final class VarkaZoneTable {
   }
 
   /**
+   * Whether C2 compiles no gather of longs on {@code host}, so that a kernel that reads a table
+   * runs its gathers as Java and allocates: an x86 host of two long lanes, and an AArch64 one
+   * without SVE. A feature list that was not read says nothing against the host.
+   */
+  public static boolean gatherFallsBack(VarkaHostIsa.Reading host) {
+    return VarkaKernelPlan.twoLaneMasksFallBack(host)
+        || (VarkaHostIsa.AARCH64.equals(host.arch()) && host.readable()
+            && !VarkaHostIsa.hasFeature(host.features(), "sve"));
+  }
+
+  /**
    * Whether a table answers every instant from {@code least} to {@code greatest}. One outside it is
    * given the offset of some bucket, which may be wrong, so a batch with such a live row must not
    * be answered from the table.

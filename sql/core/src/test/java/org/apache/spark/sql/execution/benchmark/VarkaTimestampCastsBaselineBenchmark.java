@@ -40,8 +40,9 @@ import org.apache.spark.sql.internal.SQLConf;
  * #forms()}; the run and the class's queries suite fail when a section's plan has another
  * class. A row that fuses a form sets the form's class
  * in its line of {@link #forms()} and, for a lead form, what its kernel does with the
- * batches of the ten years, which span more changes of offset than a kernel's form may
- * cover.
+ * batches of the ten years. They span more changes of offset than any form of steps covers,
+ * so only the form that reads the zone's table serves them ({@link #instantsOverTenYears}). It
+ * serves the cast to a date and not the casts to a {@code TIMESTAMP}, which read local times.
  *
  * <p>The forms over a column that belongs to no data set ({@link #free()}) keep the title of
  * their cell, though their values are not the year's. The casts to and from a {@code BOOLEAN},
@@ -68,7 +69,7 @@ public class VarkaTimestampCastsBaselineBenchmark extends VarkaTimestampBaseline
    */
   static List<Form> forms() {
     return List.of(
-        Form.lead("CAST(ts@ AS DATE)", Fusion.WHOLE, BatchCheck.ALL_FALL_BACK),
+        Form.lead("CAST(ts@ AS DATE)", Fusion.WHOLE, instantsOverTenYears()),
         Form.lead("CAST(ntz@ AS TIMESTAMP)", Fusion.WHOLE, BatchCheck.ALL_FALL_BACK),
         Form.lead("CAST(d@ AS TIMESTAMP)", Fusion.WHOLE, BatchCheck.ALL_FALL_BACK),
         Form.one("CAST(ts@ AS TIMESTAMP_NTZ)", Fusion.NONE),

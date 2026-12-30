@@ -493,9 +493,11 @@ and goes on as it does for a `TIMESTAMP_NTZ`:
   class does not hold the zone, so sessions in different zones share it.
 
 A kernel follows a fixed number of changes, none, two or eight, and each batch runs on the least of
-them that covers the changes it spans; the node counts them in `numZoneFormBatches[<form>]`. A task
-that meets every range looks up a class for each, so `numVarkaCacheHits` and
-`numVarkaCacheMisses` can count three for one kernel.
+them that covers the changes it spans. A batch that spans more, such as ten years in no order, runs
+on a fourth kernel, which looks each instant's offset up in a table of the zone from 1900 to 2100
+(VARKA-686). The node counts the batches of each in `numZoneFormBatches[<form>]`. A task that meets
+every range looks up a class for each, so `numVarkaCacheHits` and `numVarkaCacheMisses` can count
+four for one kernel.
 
 The cast of a `TIMESTAMP_NTZ` column to `TIMESTAMP` fuses too (VARKA-690). It goes the other way: a
 kernel takes the offset away from the local time, and the range of a batch is of local times. A
@@ -515,10 +517,12 @@ Each executor reads the time zone rules of its own JVM, as the row engine does t
 
 What goes to the row engine:
 
-* A batch that spans more changes of offset than the widest kernel follows, which is eight: about
-  four years of a zone with daylight saving time. Where 64-bit masks at two lanes fall back to
-  Java the widest follows two. Most zones with daylight saving time change twice in a calendar
-  year; some have had years with more. A batch with an instant within 18 hours of the ends of the
+* A batch that spans more than eight changes of offset, about four years of a zone with daylight
+  saving time, if the table cannot serve it: one of its instants is before 1900 or from 2100 on,
+  the same kernel also reads a local time (a cast to `TIMESTAMP`, or a sum with a day or more), or
+  the host compiles no gather, as an Arm host without SVE. Where 64-bit masks at two lanes fall
+  back to Java there is no table either, and the limit is two changes. Most zones with daylight
+  saving time change twice in a calendar year; some have had years with more. A batch with an instant within 18 hours of the ends of the
   range of a long goes there too, or a local time within 36. Both are counted under `batch-args`,
   and the second under `value-range` where the offset is fixed.
 * The calendar fields, `year(ts)` to `weekofyear(ts)`, for now: they read the date, whose range the
@@ -2648,9 +2652,10 @@ VARKA-22 extends the account to the SQL UI and to JDK Flight Recorder:
   `decimal-slot`, `divide-by-zero`, `rounding-band`, `remainder-band`, `input-bound`,
   `derived-input`, `forced`, `batch-args`, and `unrecognised` for a status
   bit no name covers), and each form of a time zone kernel counts the batches
-  it served, `numZoneFormBatches[<form>]` (`ONE`, `STEPS_2`, `STEPS_8`). `batch-args` is a batch whose time zone offsets cannot
-  be prepared for the kernel: its timestamps span more changes of the zone's
-  offset than the widest form of the kernel follows, one is within 18
+  it served, `numZoneFormBatches[<form>]` (`ONE`, `STEPS_2`, `STEPS_8`, `TABLE`).
+  `batch-args` is a batch whose time zone offsets cannot be prepared for the kernel: its
+  timestamps span more changes of the zone's offset than any form with steps follows and the
+  zone's table cannot serve them, one is within 18
   hours of the ends of the range of a long, or a computed timestamp's range in the batch cannot
   be worked out, because a value on the way to it would leave a long. A reason reads as a count,
   0 included, where every
