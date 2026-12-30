@@ -17,8 +17,10 @@
 package org.apache.spark.sql.execution.benchmark;
 
 import java.util.List;
+import java.util.Map;
 
 import org.apache.spark.sql.execution.VarkaSessionEmit;
+import org.apache.spark.sql.internal.SQLConf;
 
 /**
  * The baseline for the fields of a {@code TIMESTAMP} before Varka fuses them (VARKA-655):
@@ -32,6 +34,9 @@ import org.apache.spark.sql.execution.VarkaSessionEmit;
  * cell the milestone's speed bar reads. A form whose {@code TIMESTAMP_NTZ} kernel exists
  * has a twin over the same instants read in UTC: the twin fuses today, and its
  * difference from the form is the zone's price.
+ *
+ * <p>{@code minute} and {@code second} of a {@code TIME} are here too, over the times of day of the
+ * same instants: their kernels exist, and no other class times them beside the row path.
  *
  * <p>A {@code TIMESTAMP} form that does not fuse is listed {@code Fusion.NONE} in {@link
  * #forms()}; the run and the class's queries suite fail when a section's plan has another
@@ -83,6 +88,10 @@ public class VarkaTimestampFieldsBaselineBenchmark extends VarkaTimestampBaselin
         Form.one("trunc(ts@, 'MONTH')", Fusion.WHOLE),
         Form.one("time_bucket(INTERVAL '15' MINUTE, ts@)", Fusion.WHOLE),
         Form.one("extract(SECOND FROM ts@)", Fusion.WHOLE),
+        Form.one("time_bucket(INTERVAL '1' DAY, ts@)", Fusion.NONE),
+        Form.one("datediff(ts@, ts2@)", Fusion.WHOLE),
+        Form.one("date_add(ts@, 1)", Fusion.WHOLE),
+        Form.one("add_months(ts@, 1)", Fusion.WHOLE),
         Form.twin("hour(ntz@)", Fusion.WHOLE),
         Form.twin("minute(ntz@)", Fusion.WHOLE),
         Form.twin("second(ntz@)", Fusion.WHOLE),
@@ -97,7 +106,14 @@ public class VarkaTimestampFieldsBaselineBenchmark extends VarkaTimestampBaselin
         Form.twin("last_day(ntz@)", Fusion.WHOLE),
         Form.twin("next_day(ntz@, 'MONDAY')", Fusion.WHOLE),
         Form.twin("trunc(ntz@, 'MONTH')", Fusion.WHOLE),
-        Form.twin("extract(SECOND FROM ntz@)", Fusion.WHOLE));
+        Form.twin("extract(SECOND FROM ntz@)", Fusion.WHOLE),
+        ofTime("minute(t@)"),
+        ofTime("second(t@)"));
+  }
+
+  /** A {@code TIME} form that fuses. It reads no zone, and runs where a twin does. */
+  private static Form ofTime(String select) {
+    return new Form("TIME", false, select, "", List.of(G7), Fusion.WHOLE, BatchCheck.KERNEL);
   }
 
   @Override
@@ -112,7 +128,13 @@ public class VarkaTimestampFieldsBaselineBenchmark extends VarkaTimestampBaselin
 
   @Override
   List<Column> columns() {
-    return List.of(new Column("ts", Kind.TS, 0), new Column("ntz", Kind.NTZ, 0));
+    return List.of(new Column("ts", Kind.TS, 0), new Column("ntz", Kind.NTZ, 0),
+        new Column("ts2", Kind.TS, 1), new Column("t", Kind.TIME, 0));
+  }
+
+  @Override
+  Map<String, String> settings() {
+    return Map.of(SQLConf.TIME_TYPE_ENABLED().key(), "true");
   }
 
   @Override
