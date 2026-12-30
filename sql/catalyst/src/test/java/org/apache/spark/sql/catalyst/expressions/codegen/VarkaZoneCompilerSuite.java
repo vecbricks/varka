@@ -23,8 +23,11 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.time.ZoneId;
+import java.time.ZonedDateTime;
+import java.time.zone.ZoneRules;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -32,6 +35,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.TreeSet;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -63,10 +67,12 @@ import org.apache.spark.sql.catalyst.expressions.TruncTimestamp;
 import org.apache.spark.sql.catalyst.expressions.UnaryMinus;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaAdmission;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.Greatest;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.IfElse;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChrono;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChronoNodes.AddMonths;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChronoNodes.TruncDate;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChronoZone;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes.Compare;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.GuardedRange;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.NarrowLane;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.WidenLane;
@@ -87,6 +93,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaSqlResolve;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaSuite;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.BitOpKind;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.CompareOp;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IntOp;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LaneType;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Overflow;
@@ -1655,7 +1662,8 @@ public final class VarkaZoneCompilerSuite {
 
   @Test
   @DisplayName("time_bucket of a TIMESTAMP is the TIMESTAMP_NTZ kernel over the instant, under a "
-      + "day in every zone and from a day up in a zone of one offset, and else declines by name")
+      + "day in every zone and from a day up in a zone of one offset, and by a day and a part of "
+      + "one declines by name where the offset changes")
   void buckets() {
     long day = 24 * HOUR;
     for (long width : new long[] {
@@ -1667,8 +1675,10 @@ public final class VarkaZoneCompilerSuite {
           var call = bucket(width, TS, origin, zone);
           var kernel = ofColumn(TS, call, Set.of());
           if (width >= day && zone.equals("America/Los_Angeles")) {
-            assertEquals(Optional.empty(), kernel, context);
-            assertEquals(VarkaZoneCompiler.DAY_BUCKET_REASON, convertDecline(call, COLUMNS));
+            if (width % day != 0) {
+              assertEquals(Optional.empty(), kernel, context);
+              assertEquals(VarkaZoneCompiler.PART_DAY_BUCKET_REASON, convertDecline(call, COLUMNS));
+            }
             continue;
           }
           assertEquals(ntz.outputs(), kernel.orElseThrow().outputs(), context);
@@ -1683,6 +1693,177 @@ public final class VarkaZoneCompilerSuite {
         new Literal(0L, DataTypes.TimestampType), Option.apply("UTC"));
     assertEquals(VarkaZonedDeclines.notYet("time_bucket of a TIMESTAMP by a year-month width", 668),
         convertDecline(months, COLUMNS));
+  }
+
+  /** The second 01:30 of 7 November 2021 in Los Angeles, in microseconds. */
+  private static final long SECOND_HALF_PAST_ONE = 1_636_277_400_000_000L;
+
+  @Test
+  @DisplayName("time_bucket by whole days is the last of three starts on the clock that is not "
+      + "past the timestamp, each an instant by the origin's offset where it can be")
+  void bucketsOfDays() {
+    var zone = "America/Los_Angeles";
+    long behind = -8 * HOUR;
+    for (long width : new long[] {MICROS_PER_DAY, 7 * MICROS_PER_DAY}) {
+      // The default origin, whose local time is 0, and one that a change of offset repeats.
+      for (long origin : new long[] {8 * HOUR, SECOND_HALF_PAST_ONE}) {
+        String context = width + " from " + origin;
+        var kernel = ofColumn(TS, bucket(width, TS, origin, zone), Set.of()).orElseThrow();
+        var literals = kernel.longLiterals();
+        long first = origin + behind;
+        long odd = width >> 13;
+        long room = 4 * width + 2 * MICROS_PER_DAY;
+        var held = new GuardedRange(
+            INSTANT, Long.MIN_VALUE + room + first, Long.MAX_VALUE - room);
+        VarkaVectorIR since = new ToLocal(held, 0);
+        if (first != 0) {
+          since = wrapping(IntOp.ADD, since, slot(literals.indexOf(-first)));
+        }
+        var shifted = new BitOp(BitOpKind.SHR, since, slot(literals.indexOf(13L)));
+        var count = new ConstDivide(wrapping(IntOp.ADD, shifted, new BitOp(BitOpKind.AND,
+            new BitOp(BitOpKind.SHR, shifted, slot(literals.indexOf(63L))),
+            slot(literals.indexOf(1 - odd)))), odd, (1L << 50) + odd);
+        var days = wrapping(IntOp.MUL, count, slot(literals.indexOf(width)));
+        var starts = new ArrayList<VarkaVectorIR>();
+        for (long from : new long[] {first + width, first, first - width}) {
+          starts.add(new ToInstantKept(
+              from == 0 ? days : wrapping(IntOp.ADD, days, slot(literals.indexOf(from))),
+              slot(literals.indexOf(behind)), 0));
+        }
+        assertEquals(List.of(new IfElse(new Compare(CompareOp.LE, starts.get(0), held),
+            starts.get(0), new IfElse(new Compare(CompareOp.LE, starts.get(1), held),
+                starts.get(1), starts.get(2)))), kernel.outputs(), context);
+        assertEquals(List.of(zone), kernel.zones(), context);
+        assertEquals(List.of(VarkaFamily.ZONE), kernel.families(), context);
+      }
+    }
+    assertEquals(Optional.empty(), ofColumn(
+        TS, bucket(MICROS_PER_DAY, TS, 0, zone), Set.of(VarkaFamily.ZONE)));
+  }
+
+  @Test
+  @DisplayName("time_bucket by whole days of a TIMESTAMP column is within the chain cap of a "
+      + "kernel of two lanes in every kind of zone, and the date of a bucket is past it")
+  void bucketsFitTheChainCap() {
+    var heights = new LinkedHashMap<String, List<Integer>>();
+    for (String zone : List.of("UTC", "+01:00", "America/Los_Angeles")) {
+      var of = new ArrayList<Integer>();
+      for (long width : new long[] {MICROS_PER_DAY, 7 * MICROS_PER_DAY}) {
+        // An origin that takes no step of its own, and one that does.
+        for (long origin : new long[] {
+            zone.equals("America/Los_Angeles") ? 8 * HOUR : 0, SECOND_HALF_PAST_ONE}) {
+          of.add(height(ofColumn(TS, bucket(width, TS, origin, zone), Set.of())
+              .orElseThrow().outputs().getFirst()));
+        }
+      }
+      heights.put(zone, of);
+    }
+    assertEquals(Map.of("UTC", List.of(9, 11, 13, 15), "+01:00", List.of(9, 11, 13, 15),
+        "America/Los_Angeles", List.of(13, 14, 13, 14)), heights);
+    var date = new Cast(bucket(MICROS_PER_DAY, TS, 0, "America/Los_Angeles"), DataTypes.DateType,
+        Option.apply("America/Los_Angeles"), EvalMode.ANSI());
+    Seq<NamedExpression> entry =
+        CollectionConverters.asScala(List.of(VarkaSqlResolve.named(date, "o"))).toSeq();
+    // The cap of an auto option, whatever the run's is.
+    String reason = VarkaExpressionCompiler.declines(entry, COLUMNS,
+        VarkaMatrixRuns.BASE.withMaxChainDepth(16), new VarkaAdmission(Set.of(), false))
+        .get(0).reason();
+    assertTrue(reason.contains("exceeds the emitter's fused budget"), reason);
+  }
+
+  @Test
+  @DisplayName("time_bucket by whole days where the offset changes declines by name for a width or "
+      + "an origin too far, a null origin, no zone and an unknown one, and for two long lanes")
+  void bucketsOfDaysDeclineByName() {
+    var zone = "America/Los_Angeles";
+    // 2^60 microseconds are 13,343,998.9 days.
+    long widest = 13_343_998L * MICROS_PER_DAY;
+    long farthest = 1L << 61;
+    var nullOrigin = new TimeBucket(new Literal(MICROS_PER_DAY, DayTimeIntervalType.apply()), TS,
+        new Literal(null, DataTypes.TimestampType), Option.apply(zone));
+    record Case(TimeBucket bucket, boolean twoLanes, String reason) {}
+    for (Case c : List.of(
+        new Case(bucket(widest, TS, farthest, zone), false, null),
+        new Case(bucket(widest, TS, -farthest, zone), false, null),
+        new Case(bucket(widest + MICROS_PER_DAY, TS, 0, zone), false,
+            VarkaZoneCompiler.FAR_BUCKET_REASON),
+        new Case(bucket(MICROS_PER_DAY, TS, farthest + 1, zone), false,
+            VarkaZoneCompiler.FAR_BUCKET_REASON),
+        new Case(bucket(MICROS_PER_DAY, TS, -farthest - 1, zone), false,
+            VarkaZoneCompiler.FAR_BUCKET_REASON),
+        new Case(nullOrigin, false, VarkaTimeCompiler.NULL_BUCKET_REASON),
+        new Case(bucket(MICROS_PER_DAY, TS, 0, null), false, VarkaZoneCompiler.NO_ZONE_REASON),
+        new Case(bucket(MICROS_PER_DAY, TS, 0, "Nowhere/Land"), false,
+            VarkaZoneCompiler.unresolvedReason("Nowhere/Land")),
+        new Case(bucket(MICROS_PER_DAY, TS, 0, zone), true,
+            VarkaZoneCompiler.TWO_LANE_LOCAL_RULE_REASON),
+        new Case(bucket(MICROS_PER_DAY, TS, 0, "+01:00"), true, null))) {
+      Seq<NamedExpression> entry =
+          CollectionConverters.asScala(List.of(VarkaSqlResolve.named(c.bucket(), "o"))).toSeq();
+      var declines = VarkaExpressionCompiler.declines(
+          entry, COLUMNS, VarkaMatrixRuns.BASE, new VarkaAdmission(Set.of(), c.twoLanes()));
+      assertEquals(c.reason(), declines.isEmpty() ? null : declines.get(0).reason(), c.toString());
+    }
+  }
+
+  @Test
+  @DisplayName("beside every change of offset of every zone the last of the three starts of a "
+      + "day's bucket is Spark's, whose index is the clock's or one off either way")
+  void threeStartsAreEnough() {
+    long day = MICROS_PER_DAY;
+    var off = new TreeSet<Long>();
+    var seen = new HashSet<ZoneRules>();
+    for (String id : ZoneId.getAvailableZoneIds()) {
+      ZoneId zone = DateTimeUtils.getZoneId(id);
+      ZoneRules rules = zone.getRules();
+      if (rules.isFixedOffset() || !seen.add(rules)) {
+        continue;
+      }
+      var changes = new ArrayList<>(rules.getTransitions());
+      // Two years of the yearly rules, where the zone has them.
+      for (int i = 0; i < 4 && !rules.getTransitionRules().isEmpty(); i++) {
+        changes.add(rules.nextTransition(changes.getLast().getInstant()));
+      }
+      // What bounds the index: no two offsets of any five days are more than a day apart.
+      for (int i = 0; i < changes.size(); i++) {
+        long before = changes.get(i).getOffsetBefore().getTotalSeconds();
+        for (int j = i; j < changes.size() && changes.get(j).toEpochSecond()
+            - changes.get(i).toEpochSecond() <= 5 * 86_400; j++) {
+          long after = changes.get(j).getOffsetAfter().getTotalSeconds();
+          assertTrue(Math.abs(after - before) <= 86_400, id + ": " + changes.get(i));
+        }
+      }
+      // Midnight, and a time of day that no change is at.
+      for (long first : new long[] {0, 37_230_500_000L}) {
+        long origin = DateTimeUtils.toUTCTime(first, id);
+        var kept = rules.getOffset(DateTimeUtils.microsToInstant(origin));
+        for (var change : changes) {
+          for (long by = -2 * day; by <= 2 * day; by += 6 * HOUR) {
+            for (long ts : new long[] {change.toEpochSecond() * 1_000_000L + by - 1,
+                change.toEpochSecond() * 1_000_000L + by}) {
+              var spark = DateTimeUtils.timeBucketFromTimestampDTInterval(day, ts, origin, zone);
+              long offset = rules.getOffset(DateTimeUtils.microsToInstant(ts)).getTotalSeconds();
+              long k = Math.floorDiv(ts + offset * 1_000_000L - first, day);
+              long start = 0;
+              for (int j = 1; j >= -1; j--) {
+                start = DateTimeUtils.instantToMicros(ZonedDateTime.ofLocal(
+                    DateTimeUtils.microsToLocalDateTime(first + (k + j) * day), zone, kept)
+                    .toInstant());
+                if (start <= ts) {
+                  break;
+                }
+              }
+              if ((Long) spark._2() != start) {
+                throw new AssertionError(id + ", " + ts + " from " + origin + ": " + start
+                    + " is not " + spark._2());
+              }
+              off.add((Long) spark._1() - k);
+            }
+          }
+        }
+      }
+    }
+    assertEquals(Set.of(-1L, 0L, 1L), off);
   }
 
   @Test

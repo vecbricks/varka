@@ -84,12 +84,12 @@ import org.apache.spark.unsafe.types.UTF8String;
  * {@code hour}, {@code minute}, {@code second} and the date of a {@code TIMESTAMP} in the session
  * time zone, the calendar fields of that date, the casts of a {@code TIMESTAMP_NTZ} and a {@code
  * DATE} to {@code TIMESTAMP}, a {@code TIMESTAMP} plus an interval or a count of units, a literal
- * or a column, the difference of two, {@code date_trunc}, and {@code from_utc_timestamp}, {@code
- * to_utc_timestamp} and {@code convert_timezone} in literal zones, each kernel held to Spark's own
- * expression, interpreted and generated ({@link VarkaExpressionHarness}), across the changes of
- * each zone's offset. The changes are read from {@code java.time}, never typed, and say which
- * batches a kernel must serve: those that span no more changes than its form has steps. Every other
- * batch must be declined whole, by name.
+ * or a column, the difference of two, {@code date_trunc}, {@code time_bucket}, and {@code
+ * from_utc_timestamp}, {@code to_utc_timestamp} and {@code convert_timezone} in literal zones, each
+ * kernel held to Spark's own expression, interpreted and generated ({@link
+ * VarkaExpressionHarness}), across the changes of each zone's offset. The changes are read from
+ * {@code java.time}, never typed, and say which batches a kernel must serve: those that span no
+ * more changes than its form has steps. Every other batch must be declined whole, by name.
  */
 @VarkaSuite
 public final class VarkaTimestampZoneSuite {
@@ -809,6 +809,152 @@ public final class VarkaTimestampZoneSuite {
     }
   }
 
+  /**
+   * Checks {@code time_bucket} by {@code days} whole days over {@code instants}, from the default
+   * origin where {@code origin} is empty and else from that literal, and returns each batch's
+   * status. A batch is served where the zone has no more changes than the form has steps within
+   * three buckets and three days of its values: more than the kernel's own ranges are wide. Any
+   * other batch may be declined for its changes, and for nothing else.
+   */
+  private static List<Integer> checkBucket(int days, String origin, String zone, ZoneForm form,
+      int batchRows, List<Long> instants, Consumer consumer) {
+    int limit = form == ZoneForm.LADDER ? VarkaZoneLadder.RUNGS.getLast().steps() : form.steps();
+    String call = "time_bucket(INTERVAL '" + days + "' DAY, ts"
+        + (origin.isEmpty() ? "" : ", TIMESTAMP '" + origin + "'") + ")";
+    String context = call + ": " + zone + ", " + form + ", by " + batchRows + ", " + consumer;
+    var fixture = fixture(instants);
+    Outcome outcome = under(zone, form, batchRows, conf -> VarkaExpressionHarness.projection(
+        context, planned("SELECT " + call + " AS b FROM t", fixture.columns()), fixture, conf,
+        consumer, Options.COLUMN_PATH));
+    assertTrue(outcome.ok(), String.join("\n", outcome.findings));
+    assertEquals(0, outcome.residual, context + ": left to the row path");
+    long room = 3 * (days + 1) * DAY;
+    var statuses = new ArrayList<Integer>();
+    for (Batch batch : outcome.batches) {
+      var live = instants.subList(batch.start(), batch.start() + batch.rows()).stream()
+          .filter(Objects::nonNull).mapToLong(Long::longValue).summaryStatistics();
+      int near = live.getCount() == 0 ? 0 : VarkaLocalLineKernels.touched(
+          zone, live.getMin() - room, live.getMax() + room).size();
+      String where = context + ", from row " + batch.start() + ": " + near + " changes";
+      if (near <= limit) {
+        assertEquals(Batch.ANSWERED, batch.status(), where);
+      } else if (batch.status() != Batch.ANSWERED) {
+        assertEquals(VarkaKernelRunner.STATUS_BATCH_ARGS, batch.status(), where);
+      }
+      statuses.add(batch.status());
+    }
+    return statuses;
+  }
+
+  @Test
+  @DisplayName("time_bucket by a day, a week and thirty days equals Spark's across every change of "
+      + "a year, from midnight, from a time that a change repeats and from the middle of a day")
+  void dayBucketsAcrossTheChanges() {
+    for (Window w : WINDOWS) {
+      List<Long> ordered = instants(w);
+      List<Long> instants = shuffled(ordered);
+      for (int days : new int[] {1, 7, 30}) {
+        // 09:30 in UTC is the later 01:30 of the day the clocks went back in Los Angeles.
+        for (String origin : List.of("", "2021-11-07 09:30:00Z", "2021-03-14 10:20:30.5")) {
+          for (Consumer consumer : Consumer.values()) {
+            assertEquals(List.of(Batch.ANSWERED), checkBucket(
+                days, origin, w.zone(), ZoneForm.LADDER, 10_000, instants, consumer));
+          }
+          checkBucket(days, origin, w.zone(), ZoneForm.LADDER, 64, ordered, Consumer.COLUMNS);
+          checkBucket(days, origin, w.zone(), ZoneForm.STEPS_2, 64, instants, Consumer.COLUMNS);
+        }
+      }
+    }
+  }
+
+  @Test
+  @DisplayName("a day's bucket starts at its midnight however long the day was, by the origin's "
+      + "offset where the clocks repeated it, and after a gap may be the bucket before the clock's")
+  void dayBucketsByHand() {
+    record Bucket(int days, String zone, String origin, String from, String to) {}
+    for (Bucket b : List.of(
+        // Half past midnight after a day of 23 hours, and a week that holds that day.
+        new Bucket(1, LOS_ANGELES, "", "2021-03-15T07:30:00Z", "2021-03-15T07:00:00Z"),
+        new Bucket(7, LOS_ANGELES, "", "2021-03-20T19:00:00Z", "2021-03-18T07:00:00Z"),
+        // 01:30 on 7 November 2021 was twice, and the origin is the second.
+        new Bucket(1, LOS_ANGELES, "2021-11-07 09:30:00Z", "2021-11-07T09:30:00Z",
+            "2021-11-07T09:30:00Z"),
+        new Bucket(1, LOS_ANGELES, "2021-11-07 09:30:00Z", "2021-11-07T09:00:00Z",
+            "2021-11-06T08:30:00Z"),
+        // 23:30 on 30 March 1919 to 00:30 was skipped, and midnight became 01:00.
+        new Bucket(1, "America/Montreal", "", "1919-03-31T04:30:00Z", "1919-03-30T05:00:00Z"),
+        new Bucket(1, "America/Montreal", "", "1919-03-31T05:00:00Z", "1919-03-31T05:00:00Z"),
+        // A minute past midnight the clocks went back to 23:01 of the day before. From an origin in
+        // summer the day had begun by then, and from one in winter it begins at the next midnight.
+        new Bucket(1, "America/St_Johns", "2010-07-01 02:30:00Z", "2010-11-07T02:31:00Z",
+            "2010-11-07T02:30:00Z"),
+        new Bucket(1, "America/St_Johns", "", "2010-11-07T02:31:00Z", "2010-11-06T02:30:00Z"),
+        // 30 December 2011 was no day in Samoa: its 10:20 is that of the 31st.
+        new Bucket(1, "Pacific/Apia", "2011-07-01 21:20:00Z", "2011-12-30T10:00:00Z",
+            "2011-12-29T20:20:00Z"),
+        new Bucket(1, "Pacific/Apia", "2011-07-01 21:20:00Z", "2011-12-30T20:20:00Z",
+            "2011-12-30T20:20:00Z"))) {
+      var zone = DateTimeUtils.getZoneId(b.zone());
+      long from = DateTimeUtils.instantToMicros(Instant.parse(b.from()));
+      long origin = b.origin().isEmpty() ? DateTimeUtils.daysToMicros(0, zone)
+          : DateTimeUtils.instantToMicros(Instant.parse(b.origin().replace(' ', 'T')));
+      assertEquals(DateTimeUtils.instantToMicros(Instant.parse(b.to())),
+          DateTimeUtils.timeBucketDTInterval(b.days() * DAY, from, origin, zone), b.toString());
+      assertEquals(List.of(Batch.ANSWERED), checkBucket(b.days(), b.origin(), b.zone(),
+          ZoneForm.LADDER, 64, Arrays.asList(from, null, from), Consumer.COLUMNS), b.toString());
+    }
+  }
+
+  @Test
+  @DisplayName("time_bucket by a week is served up to thirty days from the ends of a long, a "
+      + "microsecond past that its batch is declined by name, and Spark answers it or raises")
+  void dayBucketsAtTheEnds() {
+    long least = Long.MIN_VALUE + 30 * DAY;
+    long greatest = Long.MAX_VALUE - 30 * DAY;
+    int range = VarkaFusedKernel.STATUS_VALUE_RANGE;
+    int args = VarkaKernelRunner.STATUS_BATCH_ARGS;
+    long[][] cases = {{least, Batch.ANSWERED, 0}, {greatest, Batch.ANSWERED, 0},
+        {least - 1, range, 0}, {greatest + 1, range, 0}, {Long.MIN_VALUE, args, 1},
+        {Long.MAX_VALUE, args, 1}};
+    for (long[] c : cases) {
+      var fixture = fixture(List.of(c[0]));
+      String context = Long.toString(c[0]);
+      Outcome outcome = under(LOS_ANGELES, ZoneForm.STEPS_2, 1000,
+          conf -> VarkaExpressionHarness.projection(context,
+              planned("SELECT time_bucket(INTERVAL '7' DAY, ts) AS b FROM t", fixture.columns()),
+              fixture, conf, Consumer.ROWS, Options.COLUMN_PATH));
+      assertTrue(outcome.ok(), String.join("\n", outcome.findings));
+      assertEquals(c[1], outcome.batches.getFirst().status(), context);
+      assertEquals(c[2] == 1, outcome.sparkRaised > 0, context);
+      assertEquals(c[2] == 1, !outcome.rowPathErrors.isEmpty(), context);
+    }
+  }
+
+  @Test
+  @DisplayName("what reads time_bucket by days answers as Spark does, in a projection and a filter")
+  void readersOfTheBucket() {
+    for (Window w : WINDOWS) {
+      var fixture = fixture(shuffled(instants(w)));
+      for (String list : List.of(
+          "time_bucket(INTERVAL '1' DAY, ts) = ts AS a",
+          "ts - time_bucket(INTERVAL '7' DAY, ts) AS a")) {
+        String context = list + ": " + w;
+        Outcome outcome = under(w.zone(), ZoneForm.LADDER, 10_000,
+            conf -> VarkaExpressionHarness.projection(context,
+                planned("SELECT " + list + " FROM t", fixture.columns()), fixture, conf,
+                Consumer.COLUMNS, Options.COLUMN_PATH));
+        assertTrue(outcome.ok(), String.join("\n", outcome.findings));
+        assertTrue(outcome.served(), context + ": " + outcome.batches);
+      }
+      Outcome filter = under(w.zone(), ZoneForm.LADDER, 10_000,
+          conf -> VarkaExpressionHarness.filter(w.toString(), VarkaHarnessPlans.condition(
+              "ts < time_bucket(INTERVAL '1' DAY, ts) + INTERVAL '6' HOUR", fixture.columns()),
+              fixture, conf));
+      assertTrue(filter.ok(), String.join("\n", filter.findings));
+      assertTrue(filter.served(), w + ": " + filter.batches);
+    }
+  }
+
   @Test
   @DisplayName("what a null row holds changes no row's answer and declines no batch")
   void garbageUnderNulls() {
@@ -824,6 +970,7 @@ public final class VarkaTimestampZoneSuite {
         "SELECT ts + (ts - TIMESTAMP '2021-06-01 00:00:00') AS a FROM t", "TIMESTAMP");
     garbageUnderNulls("SELECT extract(SECOND FROM ts) AS s, "
         + "time_bucket(INTERVAL '15' MINUTE, ts) AS b FROM t", "TIMESTAMP");
+    garbageUnderNulls("SELECT time_bucket(INTERVAL '1' DAY, ts) AS b FROM t", "TIMESTAMP");
     garbageUnderNulls("SELECT make_timestamp(d) AS a, "
         + "make_timestamp(d, TIME'12:30:00') AS b FROM t", "DATE");
     garbageUnderNulls("SELECT make_timestamp(DATE'2021-06-01', t) AS a FROM t", "TIME(6)");

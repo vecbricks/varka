@@ -49,8 +49,10 @@ import org.apache.spark.sql.catalyst.expressions.ToUTCTimestamp;
 import org.apache.spark.sql.catalyst.expressions.TruncTimestamp;
 import org.apache.spark.sql.catalyst.expressions.UnaryMinus;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaBatchArgs;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.IfElse;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChronoZone;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChronoZoneChanges;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes.Compare;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.GuardedRange;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.WidenLane;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.ConstDivide;
@@ -60,6 +62,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaKernelPlan;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaOperandRange;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaTypes;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.CompareOp;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IntOp;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LaneType;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Overflow;
@@ -126,8 +129,14 @@ final class VarkaZoneCompiler {
   static final String FRACTION_REASON =
       "extract(SECOND FROM timestamp) returns a decimal, which fuses as a projection's output and"
       + " as a decimal operand";
-  static final String DAY_BUCKET_REASON =
-      VarkaZonedDeclines.notYet("time_bucket of a TIMESTAMP by a day or more", 668);
+  static final String PART_DAY_BUCKET_REASON =
+      "time_bucket of a TIMESTAMP by a width past a day that is not whole days, in a time zone"
+      + " whose offset changes: Spark adds the part of a day to the instant after the calendar"
+      + " days, which no kernel does";
+  static final String FAR_BUCKET_REASON =
+      "time_bucket of a TIMESTAMP by days, in a time zone whose offset changes, by a width past"
+      + " 2^60 microseconds or from an origin past 2^61: a bucket's start beside the row's might"
+      + " be no long";
   static final String TWO_LANE_MAKE_REASON =
       "make_timestamp over a date that is not a literal, on an x86 host whose 64-bit species have"
       + " two lanes or fewer: the kernel guards the date's range on the long lane as"
@@ -154,6 +163,14 @@ final class VarkaZoneCompiler {
 
   /** The units that Spark's {@code timestampAdd} adds as days on the calendar. */
   private static final Set<String> DAY_UNITS = Set.of("DAY", "DAYOFYEAR", "WEEK");
+
+  /**
+   * The widest bucket of days, and the farthest origin either side of 1970, that {@link
+   * #bucketOfDays} takes, in microseconds: about 36,500 and 73,000 years. Inside them the range it
+   * holds the timestamp to is never empty.
+   */
+  private static final long WIDEST_BUCKET = 1L << 60;
+  private static final long FARTHEST_ORIGIN = 1L << 61;
 
   /** Test-only: the zone data in place of {@link VarkaChronoZone#PROVIDER}. */
   private static volatile VarkaZoneData.Provider provider = VarkaChronoZone.PROVIDER;
@@ -536,16 +553,96 @@ final class VarkaZoneCompiler {
   /**
    * {@code time_bucket(width, ts, origin)} by a day-time width. Under a day the buckets are counted
    * from the origin's instant and no time zone is read, so it is the {@code TIMESTAMP_NTZ} form
-   * over the instant. From a day up Spark steps the origin by calendar days in the zone, which is
-   * the same where the zone has one offset for ever, and declines where it has more.
+   * over the instant. From a day up Spark steps the origin by calendar days in the zone. Where the
+   * zone has one offset for ever that is the same, and else {@link #bucketOfDays}.
    */
   private static Optional<VarkaVectorIR> zonedBucket(
       TimeBucket b, VarkaSlotTable inputs, VarkaSlotTable literals, DeclineSink sink) {
-    boolean ofDays = VarkaTimeCompiler.foldedQuantity(b.bucketSize())
-        .filter(width -> width >= DateTimeConstants.MICROS_PER_DAY).isPresent();
-    return ofDays && !hasOneOffset(b.timeZoneId())
-        ? sink.decline(DAY_BUCKET_REASON, b)
-        : VarkaTimeCompiler.timeBucket(b, inputs, literals, sink);
+    Optional<Long> ofDays = VarkaTimeCompiler.foldedQuantity(b.bucketSize())
+        .filter(width -> width >= DateTimeConstants.MICROS_PER_DAY);
+    if (ofDays.isEmpty() || hasOneOffset(b.timeZoneId())) {
+      return VarkaTimeCompiler.timeBucket(b, inputs, literals, sink);
+    }
+    // Before the operand is compiled, so that a refused width leaves no zone and no literal.
+    long width = ofDays.get();
+    if (width % DateTimeConstants.MICROS_PER_DAY != 0) {
+      return sink.decline(PART_DAY_BUCKET_REASON, b);
+    }
+    Optional<Long> origin = VarkaTimeCompiler.foldedQuantity(b.originTs());
+    if (origin.isEmpty()) {
+      return sink.decline(VarkaTimeCompiler.NULL_BUCKET_REASON, b);
+    }
+    long at = origin.get();
+    if (width > WIDEST_BUCKET || at < -FARTHEST_ORIGIN || at > FARTHEST_ORIGIN) {
+      return sink.decline(FAR_BUCKET_REASON, b);
+    }
+    return localOrigin(b, at, sink)
+        .flatMap(first -> bucketOfDays(b, width, at, first, inputs, literals, sink));
+  }
+
+  /** The local time of {@code origin}, the literal origin of {@code b}, by Spark's own rules. */
+  private static Optional<Long> localOrigin(TimeBucket b, long origin, DeclineSink sink) {
+    if (b.timeZoneId().isEmpty()) {
+      return sink.decline(NO_ZONE_REASON, b);
+    }
+    String id = b.timeZoneId().get();
+    try {
+      return Optional.of(DateTimeUtils.fromUTCTime(origin, id));
+    } catch (DateTimeException e) {
+      return sink.decline(unresolvedReason(id), b);
+    }
+  }
+
+  /**
+   * The start of the bucket of {@code width}, whole days, that a timestamp falls in, where the
+   * offset of the zone changes. Spark's bucket {@code k} starts {@code k * width} after the
+   * origin's local time {@code first}, on the clock, and that local time becomes an instant by the
+   * offset the origin has where it can ({@link #toInstantKept}). Spark steps from an estimate of
+   * {@code k} to the last bucket that starts at or before the timestamp.
+   *
+   * <p>Here {@code k} is found on the clock too, by a floor division of the timestamp's local time,
+   * and that is Spark's bucket or the one beside it. A start and the timestamp stand in another
+   * order as instants than on the clock only where their two offsets differ by more than they are
+   * apart, and that is never more than a bucket. For two days or more it is so in any zone, since
+   * no two offsets differ by more than 36 hours. For one day it is so in the JDK's data, where two
+   * offsets that hold within five days of each other differ by 24 at most. So the last of three
+   * starts that is not past the timestamp is the answer.
+   *
+   * <p>The timestamp, and its distance from the origin, are held so far from the ends of a long
+   * that neither a step here nor one of Spark's search leaves a long. The row engine takes any
+   * other batch, and answers or raises.
+   */
+  private static Optional<VarkaVectorIR> bucketOfDays(TimeBucket b, long width, long origin,
+      long first, VarkaSlotTable inputs, VarkaSlotTable literals, DeclineSink sink) {
+    // Three buckets and the offsets of two instants are the farthest a step goes.
+    long room = 4 * width + 2 * DateTimeConstants.MICROS_PER_DAY;
+    return instant(b, b.ts(), inputs, literals, sink).flatMap(ts -> {
+      var held = new GuardedRange(ts, Long.MIN_VALUE + room + Math.max(first, 0),
+          Long.MAX_VALUE - room + Math.min(first, 0));
+      return toLocal(b, b.timeZoneId(), held, sink).flatMap(local -> {
+        var days = new IntArith(IntOp.MUL, Overflow.WRAP,
+            VarkaNodeCompiler.floorDivLong(plusWrapping(local, -first, sink), width, sink),
+            sink.longSlot(width));
+        var kept = sink.longSlot(first - origin);
+        return bucketStart(b, days, first + width, kept, sink).flatMap(next ->
+            bucketStart(b, days, first, kept, sink).flatMap(start ->
+                bucketStart(b, days, first - width, kept, sink).map(previous ->
+                    new IfElse(new Compare(CompareOp.LE, next, held), next,
+                        new IfElse(new Compare(CompareOp.LE, start, held), start, previous)))));
+      });
+    });
+  }
+
+  /** The instant of the local time {@code days + from}, by the offset {@code kept} where it can. */
+  private static Optional<VarkaVectorIR> bucketStart(TimeBucket b, VarkaVectorIR days, long from,
+      VarkaVectorIR kept, DeclineSink sink) {
+    return toInstantKept(b, b.timeZoneId(), plusWrapping(days, from, sink), kept, sink);
+  }
+
+  /** {@code value + micros}, which the caller knows to be a long. */
+  private static VarkaVectorIR plusWrapping(VarkaVectorIR value, long micros, DeclineSink sink) {
+    return micros == 0 ? value
+        : new IntArith(IntOp.ADD, Overflow.WRAP, value, sink.longSlot(micros));
   }
 
   /**
