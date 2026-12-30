@@ -906,7 +906,10 @@ public final class VarkaDifferentialHarnessSuite {
     // VARKA-671: a tree of the int and the long lane, the hour of a timestamp moved by a month,
     // follows the same width at a cap of 32, and the driver's width decides for it as well.
     // Catches: an executor that demotes what a wider driver planned, or serves what a 128-bit one
-    // left to the row engine.
+    // left to the row engine. Sharing and the method budget are at their defaults, so that the
+    // depth alone decides.
+    UnaryOperator<VarkaEmitOptions> sized = o -> o.withCse(true)
+        .withMethodByteBudget(VarkaEmitOptions.DEFAULTS.methodByteBudget());
     Source monthTable = table("ntz", null, "TIMESTAMP_NTZ '2021-01-31 23:59:59.999999'",
         "TIMESTAMP_NTZ '1969-12-31 00:00:00'", "CAST(NULL AS TIMESTAMP_NTZ)",
         "TIMESTAMP_NTZ '2020-02-29 12:30:00'", "TIMESTAMP_NTZ '1582-10-15 07:00:00.000001'");
@@ -916,13 +919,14 @@ public final class VarkaDifferentialHarnessSuite {
         "deep: residual (exceeds the emitter's fused budget", "near: fused");
     var monthParts = new ArrayList<Part>();
     for (int lanes : new int[] {4, 8}) {
-      monthParts.add(options(atLanes(lanes, 0), monthTable, fusedMonth));
+      monthParts.add(options(o -> atLanes(lanes, 0).apply(sized.apply(o)), monthTable,
+          fusedMonth));
     }
-    monthParts.add(options(atLanes(2, 0), monthTable, declinedMonth));
-    monthParts.add(options(o -> atLanes(2, 0).apply(o).withChainCapLongBits(256), monthTable,
-        fusedMonth));
-    monthParts.add(options(o -> atLanes(4, 0).apply(o).withChainCapLongBits(128), monthTable,
-        declinedMonth));
+    monthParts.add(options(o -> atLanes(2, 0).apply(sized.apply(o)), monthTable, declinedMonth));
+    monthParts.add(options(o -> atLanes(2, 0).apply(sized.apply(o)).withChainCapLongBits(256),
+        monthTable, fusedMonth));
+    monthParts.add(options(o -> atLanes(4, 0).apply(sized.apply(o)).withChainCapLongBits(128),
+        monthTable, declinedMonth));
     out.add(new Case("the hour of a timestamp moved by a month, a tree of two lanes past 16 "
         + "levels, fuses and matches the row engine where the long vector is 256 bits or wider, "
         + "by the driver's width, and runs on the row engine at 128", monthParts));

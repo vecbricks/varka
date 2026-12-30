@@ -853,11 +853,16 @@ public final class VarkaZoneCompilerSuite {
       VarkaAdmission admission) {
     Seq<NamedExpression> entry =
         CollectionConverters.asScala(List.of(VarkaSqlResolve.named(e, "o"))).toSeq();
-    var defaults = VarkaEmitOptions.DEFAULTS;
-    var declines = VarkaExpressionCompiler.declines(entry, columns, VarkaMatrixRuns.BASE
-        .withMaxChainDepth(defaults.maxChainDepth()).withChainCapLongBits(bits)
-        .withMethodByteBudget(defaults.methodByteBudget()).withCse(true), admission);
+    var declines = VarkaExpressionCompiler.declines(entry, columns, ofDefaultSize()
+        .withMaxChainDepth(VarkaEmitOptions.DEFAULTS.maxChainDepth()).withChainCapLongBits(bits),
+        admission);
     return declines.isEmpty() ? null : declines.get(0).reason();
+  }
+
+  /** The run's options with sharing and the method budget at their defaults. */
+  private static VarkaEmitOptions ofDefaultSize() {
+    return VarkaMatrixRuns.BASE.withCse(true)
+        .withMethodByteBudget(VarkaEmitOptions.DEFAULTS.methodByteBudget());
   }
 
   // ---------------------------------------------------------------------------------------------
@@ -1097,7 +1102,7 @@ public final class VarkaZoneCompilerSuite {
       Seq<NamedExpression> entry =
           CollectionConverters.asScala(List.of(VarkaSqlResolve.named(e, "o"))).toSeq();
       var deep = VarkaExpressionCompiler.compile(
-          entry, columns, VarkaMatrixRuns.BASE.withMaxChainDepth(64)).orElseThrow();
+          entry, columns, ofDefaultSize().withMaxChainDepth(64)).orElseThrow();
       assertEquals(depth, height(deep.outputs().getFirst()), e.toString());
       Map.of(128, 16, 256, 32, 512, 32).forEach((bits, cap) ->
           assertEquals(depth <= cap ? null : "exceeds the emitter's fused budget",
