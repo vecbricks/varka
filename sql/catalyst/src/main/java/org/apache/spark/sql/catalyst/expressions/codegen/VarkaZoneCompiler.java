@@ -81,12 +81,12 @@ import org.apache.spark.unsafe.types.UTF8String;
 /**
  * The expressions that read a {@code TIMESTAMP} in the session time zone: {@code hour}, {@code
  * minute}, {@code second}, the cast to {@code DATE}, the difference of two, as an interval or in
- * units up to a week, and the sum with an interval of either kind or, by {@code timestampadd},
- * with a count of units, whose days and months are the zone's. A {@code TIMESTAMP} is an instant,
- * so each is the same expression over a {@code TIMESTAMP_NTZ} that holds the zone's local time,
- * which {@link #toLocal} makes. And the casts of a {@code TIMESTAMP_NTZ} and of a {@code DATE} to
- * {@code TIMESTAMP}, which go the other way ({@link #toInstant}), as a sum of days or of months
- * does at its end.
+ * any unit, and the sum with an interval of either kind or, by {@code timestampadd}, with a count
+ * of units, whose days and months are the zone's. A {@code TIMESTAMP} is an instant, so each is the
+ * same expression over a {@code TIMESTAMP_NTZ} that holds the zone's local time, which {@link
+ * #toLocal} makes. And the casts of a {@code TIMESTAMP_NTZ} and of a {@code DATE} to {@code
+ * TIMESTAMP}, which go the other way ({@link #toInstant}), as a sum of days or of months does at
+ * its end.
  *
  * <p>{@code from_utc_timestamp} and {@code to_utc_timestamp} are the same two conversions, in the
  * time zone they are given in place of the session's. Each answers with a {@code TIMESTAMP}: the
@@ -450,10 +450,10 @@ final class VarkaZoneCompiler {
   }
 
   /**
-   * {@code timestampdiff} by a unit up to a week: the whole units in {@link #localDifference},
-   * truncated toward zero, as Spark counts them between the two local times. A difference past a
-   * long declines the batch for every unit. Spark raises there for {@code MICROSECOND} alone, and
-   * the row engine answers the others.
+   * {@code timestampdiff}: by months or longer {@link #monthsDifference}, and by a unit up to a
+   * week the whole units in {@link #localDifference}, truncated toward zero, as Spark counts them
+   * between the two local times. A difference past a long declines the batch for every unit. Spark
+   * raises there for {@code MICROSECOND} alone, and the row engine answers the others.
    *
    * <p>A day and a week divide any long exactly ({@link VarkaNodeCompiler#truncDivLong}). A shorter
    * unit does not, so the whole days are taken out first: with {@code q} days and the rest {@code
@@ -466,11 +466,10 @@ final class VarkaZoneCompiler {
       VarkaSlotTable inputs,
       VarkaSlotTable literals,
       DeclineSink sink) {
-    // Before an operand is compiled, so that a refused unit leaves no zone and no literal.
     if (VarkaChronoCompiler.isMonthUnit(d.unit())) {
-      return sink.decline(
-          VarkaZonedDeclines.notYet("timestampdiff of a TIMESTAMP by months", 671), d);
+      return monthsDifference(d, inputs, literals, sink);
     }
+    // Before an operand is compiled, so that a refused unit leaves no zone and no literal.
     Long unit = MICROS_PER_TIMESTAMPDIFF_UNIT.get(d.unit().toUpperCase(Locale.ROOT));
     if (unit == null) {
       return sink.decline("timestampdiff by " + d.unit() + ", not a unit of a microsecond "
@@ -479,6 +478,24 @@ final class VarkaZoneCompiler {
     return localDifference(
         d, d.timeZoneId(), d.startTimestamp(), d.endTimestamp(), inputs, literals, sink)
         .map(micros -> wholeUnits(micros, unit, sink));
+  }
+
+  /**
+   * {@code timestampdiff} by months, quarters or years, between the two local times ({@link
+   * VarkaChronoCompiler#monthsBetween}). In a zone of one offset for ever the difference is of the
+   * instants, and the start's date alone reads the offset.
+   */
+  private static Optional<VarkaVectorIR> monthsDifference(
+      TimestampDiff d,
+      VarkaSlotTable inputs,
+      VarkaSlotTable literals,
+      DeclineSink sink) {
+    Option<String> zone = d.timeZoneId();
+    return differenceOperand(d, zone, d.endTimestamp(), inputs, literals, sink).flatMap(to ->
+        differenceOperand(d, zone, d.startTimestamp(), inputs, literals, sink).flatMap(from ->
+            (hasOneOffset(zone) ? toLocal(d, zone, from, sink) : Optional.of(from))
+                .flatMap(start -> VarkaChronoCompiler.monthsBetween(d, d.unit(), start,
+                    new IntArith(IntOp.SUB, Overflow.FAIL, to, from), literals, sink))));
   }
 
   private static VarkaVectorIR wholeUnits(VarkaVectorIR micros, long unit, DeclineSink sink) {

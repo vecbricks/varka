@@ -324,7 +324,14 @@ public final class VarkaDomains {
    */
   static final Map<String, String> FILTER_DECLINED = Map.ofEntries(
       Map.entry("CAST(x AS TINYINT)",
-          "a narrow value under a DOUBLE kernel has no lowering (row 343)"));
+          "a narrow value under a DOUBLE kernel has no lowering (row 343)"),
+      // 16 deep, the chain cap of a tree of ints and longs, and 17 under the comparison.
+      Map.entry("timestampdiff(MONTH, TIMESTAMP '2019-08-20 12:00:00', ltzy)",
+          "exceeds the emitter's fused budget"),
+      Map.entry("timestampdiff(QUARTER, ltzy, TIMESTAMP '2019-08-20 12:00:00')",
+          "exceeds the emitter's fused budget"),
+      Map.entry("timestampdiff(YEAR, TIMESTAMP '2019-08-20 12:00:00', ltzy)",
+          "exceeds the emitter's fused budget"));
 
   /**
    * The bounded D2L's window under TRY: a live lane between 2^51 and the long's end declines the
@@ -413,6 +420,9 @@ public final class VarkaDomains {
       Map.entry("timestampdiff(DAY, dy, ltzy)", DAY_OF_2021),
       Map.entry("timestampdiff(WEEK, dy, ltzy)", DAY_OF_2021),
       Map.entry("timestampdiff(MICROSECOND, dy, ltzy)", DAY_OF_2021),
+      Map.entry("timestampdiff(MONTH, TIMESTAMP '2019-08-20 12:00:00', ltzy)", DATE_OF_2021),
+      Map.entry("timestampdiff(QUARTER, ltzy, TIMESTAMP '2019-08-20 12:00:00')", DATE_OF_2021),
+      Map.entry("timestampdiff(YEAR, TIMESTAMP '2019-08-20 12:00:00', ltzy)", DATE_OF_2021),
       Map.entry("ltzy + (ntzy - TIMESTAMP_NTZ '2021-06-01 00:00:00')", SUM_OF_2021),
       Map.entry("ltzy - (ntzy - TIMESTAMP_NTZ '2021-06-01 00:00:00')", SUM_OF_2021),
       Map.entry("timestampadd(DAY, unix_date(dy) - 18628, ltzy)", SUM_OF_2021),

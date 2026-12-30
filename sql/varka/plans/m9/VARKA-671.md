@@ -432,6 +432,62 @@ too. Under `zoneForm=ONE` the skips hold one row of each family, which part c do
 
 *Against vechrono.* Nothing is taken: its main sources move no value by months.
 
+**Part d is built** on the branch `varka-671d-months-between`, for every kind of zone, within the cap
+of 16. It has not been compiled or run yet.
+
+*The depth.* Section 2 counts about 24 for the tree of 3.1. Two changes, neither of which changes a
+value, bring it down.
+
+- The whole days of the difference take three nodes less. `truncDivLong` biases by a day less one and
+  then divides rounding down, whose second correction is for negative values. `wholeDaysOf` biases by
+  `2^13 - 1`, so that the shift rounds toward zero, and divides once by the odd part. z3 and cvc5
+  prove both steps and the bound, and `VarkaProofFiles` renders them into `long_divide.smt2`.
+- The packed dates are not built and then subtracted. The two large terms of the end's date, which are
+  the last to be known, are added to each other, everything else is summed beside them, and the two
+  sums meet in one node.
+
+Counted by hand, and held by `VarkaZoneCompilerSuite`, with a column on either side:
+
+| node | the offset changes | another fixed offset | UTC |
+| :--- | ---: | ---: | ---: |
+| the difference | 2 | 1 | 1 |
+| its whole days, narrowed | 8 | 7 | 7 |
+| the start's date | 7 | 8 | 6 |
+| the end's date, guarded | 10 | 10 | 9 |
+| its fields | 11 | 11 | 10 |
+| the two sums | 13 | 13 | 12 |
+| their sum, over 32, 96 or 384 | 15 | 15 | 14 |
+| widened to a `BIGINT` | **16** | **16** | **15** |
+
+*What waits for the cap of 32.* The tree is at the cap, so one node more declines it by "exceeds the
+emitter's fused budget":
+
+- `timestampdiff(MONTH, a, b) > 3` in a filter, a `CASE` or a `coalesce` over it, and any arithmetic
+  on it: 17, but 16 under UTC, where one such node fuses;
+- a `TIMESTAMP_NTZ` on either side: 17 where the offset changes. Under UTC the cast is no node;
+- a `DATE` on either side, so `timestampdiff(MONTH, d1, d2)` too: 18 under UTC, more elsewhere;
+- a computed timestamp, such as `ts + INTERVAL '1' HOUR`: 17.
+
+The coverage rows have the comparison, the `CASE` and the `coalesce` on the harness's declined lists.
+With `maxChainDepth=32` the comparison fuses and the list's entry is stale, so the three rows have a
+skip there. All of it goes when the cap is raised.
+
+*The first row of section 5's table for d* is confirmed: from 31 January 10:00 to 1 March 09:00 there
+are 28 whole days, which end on 28 February, so no month.
+
+*The guards.* Both dates are held to the calendar's range. The second is the day the whole days end
+on and not the end's own date, which can be one day outside and still served. The difference is
+checked, as in part a, so one past a long declines, and Spark answers it.
+
+*The benchmark.* `timestampdiff(MONTH, ts, ts2)` is a fused section; it was a `NONE` one. The census
+mark of `timestampdiff`, in full, waits for `coverage.json`.
+
+*For later parts and rows.* `truncDivLong` by a day in part b's `ts + dt` could be `wholeDaysOf`, 9
+deep in place of 12, and `CAST(ts + dt AS DATE)` 16 in place of 19. `months_between` of row 670 needs
+the same two dates.
+
+*Against vechrono.* Nothing is taken: its main sources have no difference in months.
+
 ## 10. Questions for the owner or the lead
 
 1. **The chain cap for trees that mix lanes.** `timestampdiff` by months (about 24 deep) and

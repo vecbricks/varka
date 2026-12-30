@@ -2061,6 +2061,14 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
       Row("timestampdiff(WEEK, dy, ltzy)", domain = Some(dyDayBound)),
       Row("timestampdiff(MICROSECOND, dy, ltzy)", "the difference itself",
         domain = Some(dyDayBound)),
+      Row("timestampdiff(MONTH, TIMESTAMP '2019-08-20 12:00:00', ltzy)", "the whole months from " +
+        "the start's local date to the day its whole days end on, both guarded as year(ltzy)'s " +
+        "is; under a comparison, a CASE or a coalesce the tree is past the chain cap",
+        domain = Some(ltzyFieldDays)),
+      Row("timestampdiff(QUARTER, ltzy, TIMESTAMP '2019-08-20 12:00:00')", "three months, " +
+        "truncated toward zero", domain = Some(ltzyFieldDays)),
+      Row("timestampdiff(YEAR, TIMESTAMP '2019-08-20 12:00:00', ltzy)", "twelve months, " +
+        "truncated toward zero", domain = Some(ltzyFieldDays)),
       Row("ltzy + (ntzy - TIMESTAMP_NTZ '2021-06-01 00:00:00')", "an interval that differs by " +
         "row: its whole days, truncated toward zero, move the local time, and its rest the instant",
         domain = Some(tryDomain("try_add(ltzy, ntzy - TIMESTAMP_NTZ '2021-06-01 00:00:00')",

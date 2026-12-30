@@ -64,7 +64,7 @@ public class VarkaTimestampArithmeticBaselineBenchmark extends VarkaTimestampBas
         Form.one("ts@ - ts2@", Fusion.WHOLE),
         Form.one("timestampdiff(HOUR, ts@, ts2@)", Fusion.WHOLE),
         Form.one("timestampdiff(DAY, ts@, ts2@)", Fusion.WHOLE),
-        Form.one("timestampdiff(MONTH, ts@, ts2@)", Fusion.NONE),
+        Form.one("timestampdiff(MONTH, ts@, ts2@)", Fusion.WHOLE),
         Form.one("ts@ + dt#", Fusion.WHOLE),
         Form.one("ts@ + INTERVAL '1' MONTH", Fusion.WHOLE),
         Form.one("ts@ + INTERVAL '1' HOUR", Fusion.WHOLE),

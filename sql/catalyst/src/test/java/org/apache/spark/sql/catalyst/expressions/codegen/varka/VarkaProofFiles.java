@@ -408,6 +408,7 @@ final class VarkaProofFiles {
     }
     floorDivDay(out);
     truncDivDay(out);
+    wholeDays(out);
     floorDivUnit(out, "unix_millis(ts)", DateTimeConstants.MICROS_PER_MILLIS);
     timeBucket(out);
     anyWidth(out);
@@ -651,6 +652,40 @@ final class VarkaProofFiles {
         magnitude);
     magnitude.add("(assert (not (= x " + lit(Long.MIN_VALUE) + ")))");
     check(out, "and Long.MIN_VALUE is the only long where it differs", "unsat", magnitude);
+  }
+
+  /**
+   * The whole days of a difference as {@code VarkaNodeCompiler.wholeDaysOf} builds them: {@code
+   * ((x + ((x >> 63) & (2^k - 1))) >> k) / m} for a day of {@code 2^k * m} microseconds. That the
+   * division by {@code m} is exact under its bound is stated above.
+   */
+  private static void wholeDays(StringBuilder out) {
+    long day = DateTimeConstants.MICROS_PER_DAY;
+    int k = Long.numberOfTrailingZeros(day);
+    long low = (1L << k) - 1;
+    long bound = (1L << (63 - k)) + 1;
+    out.append("\n; timestampdiff(MONTH, ...), whole days: x / ").append(day)
+        .append(" = ((x + ((x >> 63) & ").append(low).append(")) >> ").append(k).append(") / ")
+        .append(NTZ_DAY_ODD).append("\n");
+    var steps = List.of("(declare-const x Int)", "(assert (jlong.in x))",
+        "(define-fun b () Int (* (- (jlong.shr x 63)) " + low + "))",
+        "(define-fun y () Int (jlong.shr (+ x b) " + k + "))");
+    var fits = new ArrayList<>(steps);
+    fits.add("(assert (not (jlong.in (+ x b))))");
+    check(out, "the small bias leaves x + b a long", "unsat", fits);
+    var identity = new ArrayList<>(steps);
+    identity.add("(assert (not (= (jlong.div y " + NTZ_DAY_ODD + ") (jlong.div x " + day
+        + "))))");
+    check(out, "the shift and the division are Java's x / " + day + " for every long x", "unsat",
+        identity);
+    var bounded = new ArrayList<>(steps);
+    bounded.add("(assert (not (< (abs y) " + bound + ")))");
+    check(out, "its dividend y is under " + bound + ", the bound the compiler states", "unsat",
+        bounded);
+    var wrong = List.of("(declare-const x Int)", "(assert (jlong.in x))",
+        "(assert (not (= (jlong.div (jlong.shr x " + k + ") " + NTZ_DAY_ODD + ") (jlong.div x "
+            + day + "))))");
+    check(out, "without the small bias they are not", "sat", wrong);
   }
 
   /**
