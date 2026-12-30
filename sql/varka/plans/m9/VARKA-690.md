@@ -39,6 +39,10 @@ The base is row 657's part D. Where this section and a later one differ, this on
 6. **Rows 684, 685, 686 and 688 are not in this base.** So parts e to i cannot start. There is no
    ladder and no table form: step 8 of 5.1 and the ladder's stop of 5.2 fall away, and
    `readsLocalLine`, which only the ladder calls, is row 685's to add.
+   Row 685's parts a and b, built beside this one, move the lookup of a program's zone into
+   `VarkaEvaluatorBase.zonesOf`. Whichever merges second wraps the data there: `zones[i] =
+   VarkaBatchArgs.dataOf(layout.get(i).node(), zone)`. The ranges and the fill then both read the
+   view. The new test of `VarkaBatchArgRunnerSuite` fails if the wrap is lost.
 7. **`VarkaLaneTypeSuite` emits each node under the default form, `STEPS_2`.** Parts a and b give
    the new records the form `ONE` there, and part c takes that away.
 8. **Compared with `vechrono` (`main` at ce23bbd, 29 December 2026),** its `ToInstant`, `LocalSteps` and
@@ -56,7 +60,7 @@ The base is row 657's part D. Where this section and a later one differ, this on
 9. **Part c owes a proof for `GAP_END`.** The check of part a covers a kernel that subtracts an
    offset. With steps, `GAP_END` moves a time in a gap to the gap's end first. The interval still
    holds, since the instant is then between the local time less the later offset and less the
-   earlier one, but no check says so yet. `ToInstantKept` needs its own entry in part b.
+   earlier one, but no check says so yet.
 
 ## 1. What this row is
 
@@ -2188,6 +2192,17 @@ the branch was merged onto part D of row 657 as pull request 2536 has it, and th
 difference and within 18 hours of the operand's interval (`range_analysis.smt2`, three checks, z3
 and cvc5). The new suite, the suites of the zone nodes, those that walk every IR node and the
 fuzzer pass on the laptop.
+
+Part b built on `varka-690b-kept` on 27 December 2026: `ToInstantKept` in every registry with its
+one-offset kernel, and `VarkaBatchArgs.dataOf`, the view that counts and fills a program of local
+times, taken where the evaluator builds a program. `VarkaLocalLineSuite` holds the view, the
+greatest span and the production arguments of each rule, and one test of `VarkaBatchArgRunnerSuite`
+the fill at run time, with null rows that hold values near the ends of a long. On 29
+December the branch was merged onto part a. `ToInstantKept`'s range arm rests on the proof of
+`ToInstant`'s: its lane is the local time less one of the zone's offsets, whichever it takes. The
+same suites as for part a and `VarkaBatchArgRunnerSuite` pass on the laptop. `vechrono` has no
+greatest span: only its arm with no mask subtracts a local time from a threshold, and past the span
+it takes the arm with compares. Here such a batch is declined, which costs no answer.
 
 ## 12. Seams with the plans written beside this one
 

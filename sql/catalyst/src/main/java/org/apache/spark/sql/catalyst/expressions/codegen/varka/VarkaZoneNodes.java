@@ -111,6 +111,41 @@ public interface VarkaZoneNodes {
     }
   }
 
+  /**
+   * A local time in the kernel's zone number {@code zone} as an instant, by the offset {@code kept}
+   * where the zone's clocks repeated that time: of the two instants, the one at which the zone had
+   * that offset, as {@code ZonedDateTime.ofLocal} has it. Any other value of {@code kept} is no
+   * preference, and then, as everywhere outside an overlap, it is {@link ToInstant} under {@code
+   * EARLIER}. All are microseconds. A null of either operand gives a null.
+   */
+  record ToInstantKept(VarkaVectorIR local, VarkaVectorIR kept, int zone, int hash)
+      implements Zoned {
+    @Override public String toString() { return VarkaVectorIR.boundedToString(this); }
+    public ToInstantKept {
+      requireLongValue("toInstantKept", local);
+      requireLongValue("toInstantKept", kept);
+      if (zone < 0) {
+        throw VarkaErrors.illegalArgument("a zone index is not negative: " + zone);
+      }
+      hash = hashOf(local, kept, zone);
+    }
+
+    public ToInstantKept(VarkaVectorIR local, VarkaVectorIR kept, int zone) {
+      this(local, kept, zone, 0);
+    }
+    @Override public int hashCode() { return hash; }
+
+    /** The local time: the kept offset is compared with the zone's and needs no range. */
+    @Override public VarkaVectorIR operand() { return local; }
+
+    @Override
+    public VarkaNodeProps props() {
+      return new VarkaNodeProps(NEVER, false, STRICT,
+          VarkaZoneLowering.laneCalls(this, VarkaEmitOptions.DEFAULTS),
+          getClass().getSimpleName(), FILLS_NOTHING, RESTRICTS_NOTHING, LongNarrowReader.NONE);
+    }
+  }
+
   private static void requireLongValue(String node, VarkaVectorIR operand) {
     if (operand.laneType() != LaneType.LONG || operand instanceof Cond) {
       throw VarkaErrors.illegalArgument(node + " takes a value on the long lane, not a "

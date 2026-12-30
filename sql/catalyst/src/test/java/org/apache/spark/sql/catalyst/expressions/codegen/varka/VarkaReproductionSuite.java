@@ -246,6 +246,7 @@ public final class VarkaReproductionSuite {
         new VarkaZoneNodes.ToLocal(x, 1),
         // A local time back to its instant there.
         new VarkaZoneNodes.ToInstant(x, 1, VarkaZoneNodes.Resolve.GAP_END),
+        new VarkaZoneNodes.ToInstantKept(x, new ColumnRef(2, LaneType.LONG), 1),
         // A double comparison crossed to the long lane of the choice's values (VARKA-343).
         new IfElse(new CrossLane(new Compare(CompareOp.GT, new ColumnRef(2, LaneType.DOUBLE),
             new LiteralSlot(1, LaneType.DOUBLE)), LaneType.LONG), x,
