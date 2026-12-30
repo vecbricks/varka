@@ -39,6 +39,12 @@ RUNS = [
         "Intel Xeon 6975P-C",
     ),
     (
+        "VarkaTimestampFieldsBaselineBenchmark-jdk25-runner-intel-r-xeon-r-6975p-c-results.txt",
+        "dayofweek(ts)",
+        "Intel(R) Xeon(R) 6975P-C",
+        "Intel Xeon 6975P-C; no run over ten years",
+    ),
+    (
         "VarkaTimestampCastsBaselineBenchmark-jdk25-runner-epyc9v45-results.txt",
         "CAST(ts AS DATE)",
         "AMD EPYC 9V45 96-Core Processor",
@@ -65,8 +71,8 @@ def read(name, form, cpu, data):
     return out
 
 
-X0, SCALE = 270, 8.6
-r = Rough(1000, 640, seed=9901)
+X0, SCALE = 270, 7.0
+r = Rough(1000, 760, seed=9901)
 r.text(40, 44, "Nanoseconds a row: fast over a year, not over ten", size=30)
 r.text(40, 80, "2 million cached rows in no order, Los Angeles, one core", size=20, color=GREY)
 y, drawn = 128, {}
@@ -75,6 +81,8 @@ for name, form, cpu, host in RUNS:
     r.text(X0, y, host, size=19, color=GREY)
     y += 26
     for data, label in (("a year", "one year"), ("ten years", "ten years")):
+        if data == "ten years" and form == "dayofweek(ts)":
+            continue
         spark, varka = drawn[form, data] = read(name, form, cpu, data)
         kernel = data == "a year"
         for who, value, color in (("Spark", spark, GREY), ("Varka", varka, BLUE)):

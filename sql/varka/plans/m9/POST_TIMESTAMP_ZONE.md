@@ -9,8 +9,13 @@ session in Los Angeles, Spark takes 62.1 nanoseconds a row to answer it. Varka, 
 that compiles SQL expressions into vector code, takes 5.6.
 <!-- 62.1 and 5.6: sql/core/benchmarks/VarkaTimestampFieldsBaselineBenchmark-jdk25-runner-intel-r-xeon-r-6975p-c-results.txt, section "TIMESTAMP hour(ts), America/Los_Angeles, a year in no order, no nulls", Per Row(ns). -->
 
+`dayofweek(ts)`, the day of the week, gains more. Spark takes 91.5 nanoseconds a row, and Varka 5.4.
+That is about 17 times faster.
+<!-- 91.5 and 5.4: sql/core/benchmarks/VarkaTimestampFieldsBaselineBenchmark-jdk25-runner-intel-r-xeon-r-6975p-c-results.txt, section "TIMESTAMP dayofweek(ts), America/Los_Angeles, a year in no order, no nulls", Per Row(ns). -->
+
 Working out an hour is only a division. But a `TIMESTAMP` does not hold an hour. It holds the
-number of microseconds since 1970 in UTC, and the hour depends on your time zone and on the date.
+number of microseconds since 1970 in UTC, and the hour, like the day, depends on your time zone and
+on the date.
 
 > **In short**
 >
@@ -50,16 +55,15 @@ kernel starts with the first offset. For each change it compares: at or after th
 it takes the new offset. At the end it adds the offset it holds. No row waits for a lookup.
 <!-- The BLEND step, the default: VarkaZoneLowering.emitToLocal. -->
 
-The same step now serves `minute`, `second`, the day of the week and `CAST(ts AS DATE)`. The cast
-goes from 70.5 nanoseconds a row to 5.5, on another machine.
+The same step serves `minute`, `second`, `dayofweek` and `CAST(ts AS DATE)`. The cast goes from 70.5 nanoseconds a row to 5.5, on another machine.
 <!-- 70.5 and 5.5: sql/core/benchmarks/VarkaTimestampCastsBaselineBenchmark-jdk25-runner-epyc9v45-results.txt, section "TIMESTAMP CAST(ts AS DATE), America/Los_Angeles, a year in no order, no nulls", Per Row(ns). -->
 
 `TODO(measure): year(ts), Spark and Varka, ns a row, one year in no order.`
 
 ![Time per row, Spark against Varka, for one year and for ten](figures/svg/fig99-time-per-row.svg)
 
-*Figure 2. Nanoseconds a row for the whole query. The two functions ran on different machines, so
-compare the bars within a group, not between groups.*
+*Figure 2. Nanoseconds a row for the whole query. The cast ran on another machine, so compare the
+bars within a group, not between groups.*
 
 ## The way back is harder
 
@@ -87,7 +91,7 @@ Using the wrong rule gives an answer that is wrong, usually by an hour, for a fe
 no error. All three rules fit the same idea: a few comparisons for each change, on local time
 instead of UTC.
 
-The kernels for them exist and are tested, but no SQL query reaches them on the main branch yet.
+Both casts run in kernels on the main branch, and adding days is about to.
 
 `TODO(measure): CAST(ntz AS TIMESTAMP), CAST(d AS TIMESTAMP), ts + INTERVAL '1' DAY and date_trunc,
 Spark and Varka, ns a row, one year in no order.`
@@ -122,8 +126,8 @@ still to be written for them.
 
 ## Where it does not help yet
 
-Take ten years of timestamps in no order. Now every batch spans twenty changes, and today's kernel
-follows two. Varka does not guess. It gives the batch back to Spark's own code.
+Take ten years of timestamps in no order. Now every batch spans twenty changes, and a kernel follows
+at most eight. Varka does not guess. It gives the batch back to Spark's own code.
 <!-- Twenty: facts.txt, "America/Los_Angeles 2016 to 2025, in no order, batches of 10000 rows ... at most 20 changes"; the benchmark's ten years, 2020 to 2029, also hold 20 by zoneinfo. Two: ZoneForm.STEPS_2, the default of VarkaEmitOptions. -->
 
 The benchmark says 1.2X there: 52.3 nanoseconds a row against 62.4 for `hour(ts)`. I do not count
@@ -134,20 +138,21 @@ If the ten years are stored in time order, a batch of this size meets at most on
 problem does not arise.
 <!-- facts.txt, "2016 to 2025, in time order, batches of 10000 rows: 20 of 1000 span a change, at most 1 changes". Not timed: no benchmark section has ten years in time order. -->
 
-Two things are being built for the rest. The first picks a kernel for each batch: a short one for
-few changes, a longer one for up to eight. The second is a table for more than eight. It cuts time
-into slices of about six days, so short that no slice holds two changes, and each row looks up its
-slice.
-<!-- Rows 685 and 686: VARKA-686.md 2, buckets of 2^39 microseconds, 6.4 days; the closest two changes of one zone are 601200 s apart, facts.txt. Neither is merged on 30 December 2026. -->
+What is being built for the rest is a table. It cuts time into slices of about six days, so short
+that no slice holds two changes, and each row looks up its slice.
+<!-- Rows 685 and 686: VARKA-686.md 2, buckets of 2^39 microseconds, 6.4 days; the closest two changes of one zone are 601200 s apart, facts.txt. Row 685, a kernel for up to eight changes, merged on 30 December 2026 (#2581); row 686, the table, has not. -->
 
 `TODO(measure): hour(ts) over ten years in no order, with the table.`
 
 ## How this was measured
 
-Each number is one run on a GitHub-hosted machine, on one core with JDK 25. `hour(ts)` ran on an
-Intel Xeon 6975P-C and the cast on an AMD EPYC 9V45, both with 512-bit vectors. "Spark" is Spark's
-own row-by-row code in the same build, with Varka switched off, not a stock release. The data is two
-million rows in Spark's cache, so reading files is not part of it.
+Each number is one run on a GitHub-hosted machine, on one core with JDK 25. `hour(ts)` and
+`dayofweek(ts)` ran on an Intel Xeon 6975P-C and the cast on an AMD EPYC 9V45, both with 512-bit
+vectors. "Spark" is Spark's own row-by-row code in the same build, with Varka switched off, not a
+stock release. The data is two million rows in Spark's cache, so reading files is not part of it.
 <!-- The provenance files beside the two results files: runs 52692386130 and 52692381268, commit dbb32892ea5. One core: local[1] in VarkaTimestampBaselineBase. -->
 
-`TODO(measure): the same two functions on a machine with 256-bit vectors, such as the EPYC 7763.`
+Not every server has vectors of that length. Those of an AMD EPYC 7763 hold four timestamps and not
+eight. There `hour(ts)` goes from 88.6 nanoseconds a row to 12.0, and `dayofweek(ts)` from 116.6 to
+10.5.
+<!-- 88.6, 12.0, 116.6 and 10.5: sql/core/benchmarks/VarkaTimestampFieldsBaselineBenchmark-jdk25-runner-epyc7763-results.txt, sections "TIMESTAMP hour(ts), America/Los_Angeles, a year in no order, no nulls" and "TIMESTAMP dayofweek(ts), America/Los_Angeles, a year in no order, no nulls", Per Row(ns); run 52710577989, commit efd88fc39ad. -->
