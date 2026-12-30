@@ -33,7 +33,8 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaZoneNodes.To
 /**
  * The lowerings of the time zone nodes. Their offsets are batch arguments, which the body loads
  * into long locals beside its literals ({@code VarkaBodyEmitter.emitBatchArgs}) and which stay
- * scalars here: a broadcast vector kept across the loop would hold a register.
+ * scalars here: a broadcast vector kept across the loop would hold a register. A zone's table is
+ * the exception: no local holds any of it, and {@link #emitToLocalTable} gathers from the array.
  */
 final class VarkaZoneLowering {
 

@@ -549,8 +549,11 @@ public final class VarkaZoneTableSuite {
   @DisplayName("once compiled, a kernel allocates under a byte a row")
   void allocatesNoVector() {
     assumeTrue(VarkaAllocationSampler.supported(), "no per-thread allocation counter");
-    assumeFalse(VarkaKernelPlan.twoLaneMasksFallBack(VarkaHostIsa.host()),
+    var host = VarkaHostIsa.host();
+    assumeFalse(VarkaKernelPlan.twoLaneMasksFallBack(host),
         "C2 compiles no gather of two lanes on x86");
+    assumeFalse(VarkaHostIsa.AARCH64.equals(host.arch()) && host.readable()
+        && !VarkaHostIsa.hasFeature(host.features(), "sve"), "C2 compiles no gather without SVE");
     long[] args = new long[LONGS];
     packChanges(args, 0);
     var loaded = VarkaEmitterFixtures.load(

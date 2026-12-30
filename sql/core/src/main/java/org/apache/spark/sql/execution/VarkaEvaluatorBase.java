@@ -701,9 +701,9 @@ public abstract class VarkaEvaluatorBase {
    * ranges are measured, and a batch that no kernel of this evaluator covers is declined whole.
    * Under the ladder the kernel of the least rung that covers it is then the one in hand; a
    * forced form is taken as it is, a table where every zone has one and the batch lies inside. A
-   * batch of a kernel with no zone node is not looked at. A
-   * runner is built first, since the ranges are built with it: a batch prepared without them
-   * would be filled with the arguments of no live row, which are UTC's.
+   * batch of a kernel with no zone node is not looked at. A runner is built first, since the
+   * ranges are built with it: a batch prepared without them would be filled with the arguments of
+   * no live row, which are UTC's.
    */
   private void prepare(ColumnarBatch input) {
     if (anyRunner() && ranges != null) {

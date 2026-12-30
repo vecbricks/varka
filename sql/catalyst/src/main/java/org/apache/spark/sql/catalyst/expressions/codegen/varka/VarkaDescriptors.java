@@ -300,7 +300,6 @@ final class VarkaDescriptors {
   /** {@code LongVector LongVector.lanewise(VectorOperators.Binary, long)} - the shifts. */
   static final MethodTypeDesc LONG_LANEWISE_BINARY =
       MethodTypeDesc.of(LONG_VECTOR, VO_BINARY, ConstantDescs.CD_long);
-  /** {@code VectorShuffle Vector.toShuffle()}: lane values as source indices. */
   /** {@code LongVector.fromArray(species, long[], offset, int[] indexMap, mapOffset)}: a gather. */
   static final MethodTypeDesc LONG_GATHER = MethodTypeDesc.of(LONG_VECTOR, VECTOR_SPECIES,
       ConstantDescs.CD_long.arrayType(), ConstantDescs.CD_int, ConstantDescs.CD_int.arrayType(),
@@ -308,6 +307,7 @@ final class VarkaDescriptors {
   /** {@code IntVector.intoArray(int[], offset)}. */
   static final MethodTypeDesc INT_INTO_ARRAY = MethodTypeDesc.of(ConstantDescs.CD_void,
       ConstantDescs.CD_int.arrayType(), ConstantDescs.CD_int);
+  /** {@code VectorShuffle Vector.toShuffle()}: lane values as source indices. */
   static final MethodTypeDesc TO_SHUFFLE = MethodTypeDesc.of(VECTOR_SHUFFLE);
   /**
    * {@code LongVector LongVector.selectFrom(Vector, Vector)}: each lane of the index vector picks
