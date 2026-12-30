@@ -1129,8 +1129,17 @@ final class VarkaNodeCompiler {
       if (t.laneType() != LaneType.LONG) {
         return sink.decline("a timestamp_ntz operand that is not on the long lane", c);
       }
-      return Optional.of((VarkaVectorIR) new NarrowLane(floorDivLong(t, MICROS_PER_DAY, sink)));
+      return Optional.of(dateOfLocal(t, sink));
     });
+  }
+
+  /**
+   * The date of {@code local}, a local time in microseconds, as {@link #dateOfNtz} has it: a
+   * {@code TIMESTAMP_NTZ}'s count, or a {@code TIMESTAMP} in the session time zone
+   * ({@link VarkaZoneCompiler#toLocal}).
+   */
+  static VarkaVectorIR dateOfLocal(VarkaVectorIR local, DeclineSink sink) {
+    return new NarrowLane(floorDivLong(local, MICROS_PER_DAY, sink));
   }
 
   /**
