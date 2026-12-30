@@ -1144,8 +1144,17 @@ jobs:
         case "${GITHUB_HEAD_REF:-$GITHUB_REF_NAME}" in varka-sync-apache-*)
           git fetch -q https://github.com/apache/spark.git master:refs/apache/master || true ;;
         esac
-        python3 dev/varka_msg_check.py size --base "$VARKA_DIFF_BASE" \
-          --head "${VARKA_DIFF_HEAD:-HEAD}"
+        # A rerun of the failed jobs keeps the master the first attempt pinned. A stacked pull
+        # request is rerun once its parent has merged, so the count starts at the merge base with
+        # master as it is now, which holds the parent's commits. If that cannot be read, the pinned
+        # base counts too much, never too little.
+        head="${VARKA_DIFF_HEAD:-HEAD}"
+        base="$VARKA_DIFF_BASE"
+        if git fetch -q "${VARKA_UPSTREAM_URL:-https://github.com/vecbricks/varka.git}" \
+            +master:refs/varka/size-master; then
+          base="$(git merge-base refs/varka/size-master "$head" || echo "$VARKA_DIFF_BASE")"
+        fi
+        python3 dev/varka_msg_check.py size --base "$base" --head "$head"
     - name: Setup build environment
       uses: ./.github/actions/setup-build-env
       with:
