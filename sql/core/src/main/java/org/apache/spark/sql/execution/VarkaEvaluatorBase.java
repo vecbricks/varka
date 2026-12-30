@@ -162,6 +162,27 @@ public abstract class VarkaEvaluatorBase {
   };
 
   /**
+   * One kernel of the evaluator: the options its class is emitted with, and what the evaluator
+   * holds for that class. A class rather than a record, since everything but the options is built
+   * on first use.
+   */
+  private static final class Kernel {
+    final VarkaEmitOptions options;
+    /** {@code runnerOf} has answered, with a runner or with null: emission failed. */
+    boolean resolved;
+    @Nullable VarkaKernelRunner runner;
+    @Nullable VarkaWarmupGate gate;
+    /** The telemetry names, memoized: see {@code identityOf} and {@code renderedOf}. */
+    @Nullable String identity;
+    @Nullable String shapeHash;
+    @Nullable String renderedOptions;
+
+    Kernel(VarkaEmitOptions options) {
+      this.options = options;
+    }
+  }
+
+  /**
    * Remembers that {@code result} - a Varka node's row-path output - is on the row path because a
    * kernel is warming, and returns it. A Varka node that consumes such a batch cannot run its
    * kernel on it, which is not Arrow, and counts it as a warm-up batch rather than a non-Arrow
@@ -196,7 +217,6 @@ public abstract class VarkaEvaluatorBase {
   // constructor has run. It grows through taskAllocator, which a suite may override to cap.
   private VarkaKernelScratch scratch;
   private VarkaFallbackAccounting accounting;
-  private VarkaWarmupGate warmupGate;
 
   // The compiled plan and what the per-batch methods read of it, resolved on first use.
   private boolean planResolved;
@@ -207,12 +227,11 @@ public abstract class VarkaEvaluatorBase {
   private int[] decimalScale;
   private DataType[] outputTypes;
 
-  private boolean runnerResolved;
-  private VarkaKernelRunner runner;
+  /** The evaluator's kernels, by the options each is emitted with. */
+  private final Kernel[] kernels;
+  /** The kernel that serves the batch in hand. */
+  private Kernel current;
   private Boolean warmed;
-  private String kernelIdentity;
-  private String kernelShapeHash;
-  private String renderedOptions;
 
   /**
    * @param warmupEnabled whether a shape's batches wait on the row path while its new kernel
@@ -236,6 +255,8 @@ public abstract class VarkaEvaluatorBase {
     // Derived once: the compile, every shape key and the fusion lines of one task then read the
     // same options, whatever the test hook does meanwhile.
     this.emitOptions = VarkaColumnarToRowExec$.MODULE$.emitOptions(sessionEmit);
+    this.kernels = new Kernel[] {new Kernel(emitOptions)};
+    this.current = kernels[0];
     this.warmupEnabled = warmupEnabled;
     @Nullable VarkaRowView view = readsArrowCache ? VarkaRowView.of(childOutput) : null;
     this.rowView = view;
@@ -394,11 +415,16 @@ public abstract class VarkaEvaluatorBase {
    * the caller's fallback path.
    */
   protected final VarkaKernelRunner fusedRunner() {
-    if (!runnerResolved) {
+    return runnerOf(current);
+  }
+
+  /** {@link #fusedRunner} of {@code kernel}, which is the one in hand. */
+  private VarkaKernelRunner runnerOf(Kernel kernel) {
+    if (!kernel.resolved) {
       CompiledVarkaProjection compiled = plan();
       if (compiled != null) {
         try {
-          runner = newRunner(compiled);
+          kernel.runner = newRunner(compiled, kernel);
         } catch (VarkaEmitDeclined d) {
           // A shape over the emitter's method budget: the same reason on every task, so it is
           // logged once per JVM, and as a reason rather than a stack trace. The compiler asks the
@@ -406,42 +432,45 @@ public abstract class VarkaEvaluatorBase {
           // shape the planning JVM's vector width admitted within the byte or so another width
           // adds (VARKA-169.md 2.2).
           if (LOGGED_DECLINES.add(d.getMessage())) {
-            LOG.warn("The Varka emitter declined " + kernelIdentity() + ": " + d.getMessage()
+            LOG.warn("The Varka emitter declined " + identityOf(kernel) + ": " + d.getMessage()
                 + "; falling back to the per-row path.");
           }
-          emissionFailed(d);
+          emissionFailed(kernel, d);
         } catch (Throwable e) {
           if (!isCatchable(e)) {
             throw e;
           }
-          // No runner exists, so the shape hash is the one kernelIdentity() computed from the IR.
-          VarkaErrorContext ctx = errorContext(VarkaFallbackEvent.EMISSION_FAILURE, e, null,
-              VarkaErrorContext.safely(this::kernelShapeHash), ownFamilies(), null, false);
+          // No runner exists, so the shape hash is the one identityOf() computed from the IR.
+          VarkaErrorContext ctx = errorContext(VarkaFallbackEvent.EMISSION_FAILURE, e,
+              VarkaErrorContext.safely(() -> identityOf(kernel)),
+              VarkaErrorContext.safely(() -> shapeHashOf(kernel)),
+              ownFamilies(), null, false);
           LOG.warn("Failed to emit the Varka fused kernel " + ctx.identity()
               + "; falling back to the per-row path." + VarkaFallbackAccounting.block(ctx), e);
           // A class that fails to verify or define fails here, and no class dump has it.
           try {
-            VarkaReproduction.write(() -> ctx, null, e, shapeKey(compiled), compiled.literals(),
+            VarkaReproduction.write(() -> ctx, null, e, shapeKey(compiled, kernel.options),
+                compiled.literals(),
                 compiled.longLiterals(), compiled.zones(), null, null);
           } catch (Throwable t) {
             VarkaReproduction.unwritten(t);
           }
-          emissionFailed(e);
+          emissionFailed(kernel, e);
           refuseUndeclaredFallback("emission of " + ctx.identity(), ctx);
         }
       }
       // Marked resolved after a success or a failure the fallback answers, and not after one that
       // propagates: a later call builds the runner again instead of reading a null as "emission
       // failed" and falling back silently.
-      runnerResolved = true;
+      kernel.resolved = true;
     }
-    return runner;
+    return kernel.runner;
   }
 
-  private void emissionFailed(Throwable e) {
+  private void emissionFailed(Kernel kernel, Throwable e) {
     VarkaExecMetrics.inc(metrics.emissionFailures());
     VarkaFallbackAccounting.fallbackEvent(VarkaFallbackEvent.EMISSION_FAILURE,
-        this::kernelIdentity, this::renderedOptions, e.getClass().getName());
+        () -> identityOf(kernel), () -> renderedOf(kernel), e.getClass().getName());
   }
 
   /**
@@ -452,11 +481,12 @@ public abstract class VarkaEvaluatorBase {
    * shape was cached still gets its file; and the plan handed over as arrays, read per batch
    * without boxing.
    */
-  private VarkaKernelRunner newRunner(CompiledVarkaProjection compiled) {
+  private VarkaKernelRunner newRunner(CompiledVarkaProjection compiled, Kernel kernel) {
     if (VarkaColumnarToRowExec$.MODULE$.isFailEmissionForTesting()) {
       throw new IllegalStateException("injected Varka emission failure");
     }
-    VarkaShapeLookup lookup = VarkaShapeCache.getOrEmit(shapeKey(compiled), executionIdentity());
+    VarkaShapeLookup lookup =
+        VarkaShapeCache.getOrEmit(shapeKey(compiled, kernel.options), executionIdentity());
     VarkaExecMetrics.inc(lookup.hit() ? metrics.cacheHits() : metrics.cacheMisses());
     VarkaShapeEntry entry = lookup.entry();
     VarkaClassDump.dump(classDumpDirectory, entry.sourceFile(), entry.classBytes());
@@ -474,17 +504,17 @@ public abstract class VarkaEvaluatorBase {
     // The options and the outputs the class was emitted from, so that both sides lay the arguments
     // out alike.
     List<VarkaBatchArgs.Program> layout =
-        VarkaBatchArgs.layout(compiled.outputs(), compiled.numLiterals(), emitOptions());
+        VarkaBatchArgs.layout(compiled.outputs(), compiled.numLiterals(), kernel.options);
     long[] longArgs = VarkaBatchArgs.argsLength(
         longs(compiled.longLiterals()), compiled.numLiterals(), layout);
-    return new VarkaKernelRunner(entry, compiled.lane(emitOptions()), inputOrdinals, derived,
-        bounds, batchPrograms(compiled, layout), compiled.outputs().size(),
+    return new VarkaKernelRunner(entry, compiled.lane(kernel.options), inputOrdinals, derived,
+        bounds, batchPrograms(compiled, layout, kernel.options), compiled.outputs().size(),
         ints(compiled.literals()), longArgs, scratch(), accounting(), RUNNER_HOOKS);
   }
 
   /** {@code layout} with each node's column and its zone's data. */
   private VarkaKernelRunner.BatchProgram[] batchPrograms(CompiledVarkaProjection compiled,
-      List<VarkaBatchArgs.Program> layout) {
+      List<VarkaBatchArgs.Program> layout, VarkaEmitOptions options) {
     var programs = new VarkaKernelRunner.BatchProgram[layout.size()];
     for (int i = 0; i < programs.length; i++) {
       VarkaBatchArgs.Program program = layout.get(i);
@@ -495,7 +525,7 @@ public abstract class VarkaEvaluatorBase {
       }
       // The emitter refuses a node over anything but a column, so the ordinal is an input's.
       programs[i] = new VarkaKernelRunner.BatchProgram(program,
-          VarkaBatchArgs.operandColumn(program.node()), zone, emitOptions().zoneForm().steps());
+          VarkaBatchArgs.operandColumn(program.node()), zone, options.zoneForm().steps());
     }
     return programs;
   }
@@ -564,8 +594,12 @@ public abstract class VarkaEvaluatorBase {
    * the hook's own value survives.
    */
   protected VarkaShapeKey shapeKey(CompiledVarkaProjection compiled) {
+    return shapeKey(compiled, current.options);
+  }
+
+  private VarkaShapeKey shapeKey(CompiledVarkaProjection compiled, VarkaEmitOptions options) {
     return new VarkaShapeKey(compiled.outputs(),
-        compiled.inputOrdinals().size(), compiled.numLiterals(), emitOptions(), warmed());
+        compiled.inputOrdinals().size(), compiled.numLiterals(), options, warmed());
   }
 
   /**
@@ -580,10 +614,14 @@ public abstract class VarkaEvaluatorBase {
    * same way.
    */
   String kernelIdentity() {
-    if (kernelIdentity == null) {
+    return identityOf(current);
+  }
+
+  private String identityOf(Kernel kernel) {
+    if (kernel.identity == null) {
       CompiledVarkaProjection compiled = plan();
       if (compiled == null) {
-        kernelIdentity = "[no compiled projection] (" + executionName() + ")";
+        kernel.identity = "[no compiled projection] (" + executionName() + ")";
       } else {
         var ir = new StringBuilder();
         for (VarkaVectorIR output : compiled.outputs()) {
@@ -592,13 +630,13 @@ public abstract class VarkaEvaluatorBase {
           }
           ir.append(VarkaVectorIR.canonicalBrief(output));
         }
-        String hash = VarkaShapeCache.shapeHash(shapeKey(compiled));
-        kernelShapeHash = hash;
-        kernelIdentity = VarkaShapeCache.sourceFileFor(hash) + " [" + ir + "] ("
+        String hash = VarkaShapeCache.shapeHash(shapeKey(compiled, kernel.options));
+        kernel.shapeHash = hash;
+        kernel.identity = VarkaShapeCache.sourceFileFor(hash) + " [" + ir + "] ("
             + executionName() + ")";
       }
     }
-    return kernelIdentity;
+    return kernel.identity;
   }
 
   /**
@@ -791,7 +829,7 @@ public abstract class VarkaEvaluatorBase {
       }
       // The per-row machinery is no family's: its record names none.
       VarkaErrorContext ctx = errorContext(VarkaFallbackEvent.ROW_PATH_FAILURE, e, null,
-          runner != null ? runner.shapeHash : null, List.of(), input, true);
+          current.runner != null ? current.runner.shapeHash : null, List.of(), input, true);
       accounting().rowPathFailure(e, ctx);
       refuseUndeclaredFallback("the per-row machinery beside " + kernelIdentity(), ctx);
     }
@@ -879,10 +917,10 @@ public abstract class VarkaEvaluatorBase {
     return planResolved && plan != null ? plan.families() : List.of();
   }
 
-  /** The shape hash {@link #kernelIdentity} computed from the IR; null without a plan. */
-  private String kernelShapeHash() {
-    kernelIdentity();
-    return kernelShapeHash;
+  /** The shape hash {@link #identityOf} computed from the IR; null without a plan. */
+  private String shapeHashOf(Kernel kernel) {
+    identityOf(kernel);
+    return kernel.shapeHash;
   }
 
   /**
@@ -914,10 +952,14 @@ public abstract class VarkaEvaluatorBase {
    * fallback path must not render them again.
    */
   private String renderedOptions() {
-    if (renderedOptions == null) {
-      renderedOptions = VarkaErrorContext.renderOptions(emitOptions);
+    return renderedOf(current);
+  }
+
+  private String renderedOf(Kernel kernel) {
+    if (kernel.renderedOptions == null) {
+      kernel.renderedOptions = VarkaErrorContext.renderOptions(kernel.options);
     }
-    return renderedOptions;
+    return kernel.renderedOptions;
   }
 
   /** Whether this batch goes to the kernel; see {@link VarkaWarmupGate}. */
@@ -925,18 +967,19 @@ public abstract class VarkaEvaluatorBase {
     if (!warmed()) {
       return true;
     }
-    if (warmupGate == null) {
-      var runner = fusedRunner();
+    Kernel kernel = current;
+    if (kernel.gate == null) {
+      var runner = runnerOf(kernel);
       int[] outputBytes = new int[runner.dstData.length];
       for (int o = 0; o < outputBytes.length; o++) {
         // Each output's width, the type registry's, which the warm-up sizes its destination by; a
         // boolean output's is BIT_OUTPUT, which the warm-up sizes at a lane's eight bytes.
         outputBytes[o] = VarkaTypes.outputWidth(outputTypes[o]);
       }
-      warmupGate = new VarkaWarmupGate(runner, anyNullableInput(), this::inputWidths,
-          this::kernelIdentity, outputBytes);
+      kernel.gate = new VarkaWarmupGate(runner, anyNullableInput(), this::inputWidths,
+          () -> identityOf(kernel), outputBytes);
     }
-    return warmupGate.kernelReady(input);
+    return kernel.gate.kernelReady(input);
   }
 
   /**
