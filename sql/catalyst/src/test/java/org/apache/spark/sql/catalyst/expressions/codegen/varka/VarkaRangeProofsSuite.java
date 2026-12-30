@@ -593,7 +593,14 @@ public final class VarkaRangeProofsSuite {
         analysis("NextDay: the lane's"),
         // TruncDate's, over every day of the calendar's cycle.
         new Proof.InTest(JAVA_TESTS + "VarkaOperandRangeSuite.java",
-            "the first days of a period keep the order of the days")), gone);
+            "the first days of a period keep the order of the days"),
+        // AddMonths's, over the same cycle and by the sums of whole ranges.
+        new Proof.InTest(JAVA_TESTS + "VarkaOperandRangeSuite.java",
+            "months added to a day keep the order of the days"),
+        new Proof.InTest(JAVA_TESTS + "VarkaOperandRangeSuite.java",
+            "the ends of a range of days moved by a range of months"),
+        new Proof.InTest(JAVA_TESTS + "VarkaOperandRangeSuite.java",
+            "the days by which months move a day are within five")), gone);
     assertEquals(List.of(), gone);
   }
 

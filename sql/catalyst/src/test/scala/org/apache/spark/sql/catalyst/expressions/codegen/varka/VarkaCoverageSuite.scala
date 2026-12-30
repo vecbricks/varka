@@ -2097,6 +2097,21 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
       Row("time_bucket(INTERVAL '15' MINUTE, ltzy)", "counted from the origin's instant, so it " +
         "reads no zone: the TIMESTAMP_NTZ kernel. So is any width under a day, and one of days " +
         "in a zone of one offset", domain = Some(ltzyCutDays)),
+      // Months move the local date, guarded as year(ltzy)'s is. A column of counts is of a year
+      // either way here: a batch with the extremes of `i` or `ym` spans too many changes.
+      Row("ltzy + INTERVAL '1' MONTH", "the local date moved by add_months and the time of day " +
+        "kept, and back to an instant as ltzy + INTERVAL '1' DAY is", domain = Some(ltzyFieldDays)),
+      Row("ltzy - INTERVAL '1' MONTH", "as ltzy + INTERVAL '1' MONTH, by the negated literal",
+        domain = Some(ltzyFieldDays)),
+      Row("ltzy - CAST(hour(t) - 12 AS INTERVAL MONTH)", "a count that differs by row, negated " +
+        "and held to the range of the month arithmetic",
+        domain = Some(s"$ltzyFieldDays AND hour(t) - 12 BETWEEN ${-maxMonths} AND ${-minMonths}")),
+      Row("timestampadd(MONTH, hour(t) - 12, ltzy)", "a count of months, held to that range",
+        domain = Some(s"$ltzyFieldDays AND hour(t) - 12 BETWEEN $minMonths AND $maxMonths")),
+      Row("timestampadd(QUARTER, 1, ltzy)", "as ltzy + INTERVAL '3' MONTH",
+        domain = Some(ltzyFieldDays)),
+      Row("timestampadd(YEAR, -1, ltzy)", "as ltzy - INTERVAL '12' MONTH",
+        domain = Some(ltzyFieldDays)),
       // A unit under a day is added to the instant in every zone: the TIMESTAMP_NTZ kernel.
       timestampAddDomain("HOUR", "INTERVAL '1' HOUR", "i", None, "ts"),
       timestampAddDomain("HOUR", "INTERVAL '1' HOUR", "l",

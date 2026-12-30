@@ -24,6 +24,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.lang.management.ManagementFactory;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -37,6 +38,7 @@ import org.junit.jupiter.api.Test;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.Greatest;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.IfElse;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.Least;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChronoNodes.AddMonths;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChronoNodes.TruncDate;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChronoNodes.Year;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes.Compare;
@@ -315,6 +317,103 @@ public final class VarkaOperandRangeSuite {
   }
 
   @Test
+  @DisplayName("months added to a day keep the order of the days and of the counts, over every day "
+      + "of the calendar's cycle of 400 years")
+  void monthsKeepTheOrder() {
+    int cycle = 146_097;
+    var program = compile(new AddMonths(C, new ColumnRef(3, LaneType.INT)));
+    for (int months : new int[] {-4800, -25, -13, -12, -2, -1, 0, 1, 2, 11, 12, 13, 25, 4800}) {
+      for (int day = -cycle; day < cycle; day++) {
+        int moved = DateTimeUtils.dateAddMonths(day, months);
+        int dayLater = DateTimeUtils.dateAddMonths(day + 1, months);
+        int monthLater = DateTimeUtils.dateAddMonths(day, months + 1);
+        assertTrue(moved <= dayLater && moved <= monthLater, day + " plus " + months);
+        assertLive(moved, DateTimeUtils.dateAddMonths(day + 1, months + 1),
+            ask(program, null, null, iv(day, day + 1), iv(months, months + 1)));
+      }
+    }
+  }
+
+  @Test
+  @DisplayName("the ends of a range of days moved by a range of months are the least and greatest "
+      + "of all its sums, about the ends of months, and past int32 unknown")
+  void monthSumsHaveTheirEndsAtTheCorners() {
+    var program = compile(new AddMonths(C, new ColumnRef(3, LaneType.INT)));
+    // Days on both sides of the ends of January, of a leap February and of April.
+    var days = new ArrayList<Integer>();
+    for (String first : List.of("2023-02-01", "2024-02-01", "2024-03-01", "2024-05-01")) {
+      int day = (int) LocalDate.parse(first).toEpochDay();
+      days.addAll(List.of(day - 3, day - 2, day - 1, day));
+    }
+    int[] counts = {-13, -12, -2, -1, 0, 1, 2, 12};
+    for (int a = 0; a < days.size(); a++) {
+      for (int b = a; b < days.size(); b++) {
+        for (int m = 0; m < counts.length; m++) {
+          for (int n = m; n < counts.length; n++) {
+            long least = Long.MAX_VALUE;
+            long greatest = Long.MIN_VALUE;
+            for (int day = a; day <= b; day++) {
+              for (int count = m; count <= n; count++) {
+                long moved = DateTimeUtils.dateAddMonths(days.get(day), counts[count]);
+                least = Math.min(least, moved);
+                greatest = Math.max(greatest, moved);
+              }
+            }
+            assertLive(least, greatest, ask(program, null, null,
+                iv(days.get(a), days.get(b)), iv(counts[m], counts[n])));
+          }
+        }
+      }
+    }
+    long[] int32 = iv(Integer.MIN_VALUE, Integer.MAX_VALUE);
+    assertEquals(State.UNKNOWN, ask(program, null, null, int32, iv(0, 1)).state());
+    assertLive(int32[0], int32[1], ask(program, null, null, int32, iv(0, 0)));
+    assertEquals(State.UNKNOWN, ask(program, null, null, iv(0, 0), int32).state());
+    assertEquals(State.EMPTY, ask(program, null, null, int32, null).state());
+    assertEquals(State.EMPTY, ask(program, null, null, null, int32).state());
+    // Operands that are unknown already are past a LocalDate, and the rule does not throw.
+    var wide = compile(new AddMonths(new NarrowLane(A, LaneType.INT),
+        new NarrowLane(B, LaneType.INT)));
+    long[] whole = iv(Long.MIN_VALUE, Long.MAX_VALUE);
+    assertEquals(State.UNKNOWN, ask(wide, whole, whole).state());
+  }
+
+  @Test
+  @DisplayName("the days by which months move a day are within five of as many mean months, "
+      + "whatever the days' range, for every count of the calendar's cycle")
+  void daysMovedByMonths() {
+    var program = compile(
+        wrapping(IntOp.SUB, new AddMonths(C, new ColumnRef(3, LaneType.INT)), C));
+    long[] cycle = iv(-200_000, 200_000);
+    for (int months = -4800; months <= 4800; months++) {
+      Answer got = ask(program, null, null, cycle, iv(months, months));
+      assertEquals(State.LIVE, got.state());
+      assertTrue(got.ends()[1] - got.ends()[0] <= 9, months + " months");
+      // The first and the last day of every 53rd month, others for each count.
+      for (int month = Math.floorMod(months, 53); month < 4800; month += 53) {
+        LocalDate first = LocalDate.of(1970, 1, 1).plusMonths(month);
+        for (LocalDate date : List.of(first, first.plusMonths(1).minusDays(1))) {
+          int day = (int) date.toEpochDay();
+          int moved = DateTimeUtils.dateAddMonths(day, months) - day;
+          assertTrue(moved >= got.ends()[0] && moved <= got.ends()[1], date + " and " + months);
+          // One day's own answer is exact.
+          assertLive(moved, moved, ask(program, null, null, iv(day, day), iv(months, months)));
+        }
+      }
+    }
+    long[] int32 = iv(Integer.MIN_VALUE, Integer.MAX_VALUE);
+    assertEquals(State.UNKNOWN, ask(program, null, null, int32, iv(1, 1)).state());
+    assertEquals(State.EMPTY, ask(program, null, null, null, int32).state());
+    // The sum of a TIMESTAMP_NTZ and a month: a year of values has a year's range.
+    IntArith timeOfDay = timeOfDay(A, 0);
+    var day = new NarrowLane(((IntArith) timeOfDay.right()).left(), LaneType.INT);
+    var days = wrapping(IntOp.SUB, new AddMonths(day, new LiteralSlot(4, LaneType.INT)), day);
+    var sum = compile(wrapping(IntOp.ADD, A,
+        wrapping(IntOp.MUL, new WidenLane(days, LaneType.LONG), lit(3))), 13, 63, 1 - ODD, DAY, 1);
+    assertLive(26 * DAY + 5, 400 * DAY, ask(sum, iv(5, 365 * DAY)));
+  }
+
+  @Test
   @DisplayName("the Monday that begins a day's week is within six days, and past int32 unknown")
   void mondaysAreInTheRange() {
     var seven = new LiteralSlot(0, LaneType.INT);
@@ -479,6 +578,24 @@ public final class VarkaOperandRangeSuite {
         }
       }
     }
+  }
+
+  @Test
+  @DisplayName("a year of local times moved by a month on the clock is a year, from the first "
+      + "moved midnight to the end of the last moved day")
+  void rangeOfAYearPlusAMonth() {
+    var local = new ToLocal(A, 0);
+    IntArith timeOfDay = timeOfDay(local, 0);
+    var day = new NarrowLane(((IntArith) timeOfDay.right()).left(), LaneType.INT);
+    var moved = new AddMonths(day, new LiteralSlot(4, LaneType.INT));
+    var program = compile(wrapping(IntOp.ADD,
+        wrapping(IntOp.MUL, new WidenLane(moved, LaneType.LONG), lit(3)), timeOfDay),
+        13, 63, 1 - ODD, DAY, 1);
+    long first = LocalDate.parse("2023-12-31").toEpochDay() * DAY + 5;
+    long last = first + 365 * DAY;
+    // The ends less and plus 18 hours are on 30 December of either year.
+    assertLive(LocalDate.parse("2024-01-30").toEpochDay() * DAY,
+        LocalDate.parse("2025-01-31").toEpochDay() * DAY - 1, ask(program, iv(first, last)));
   }
 
   /** A change of America/Los_Angeles, in microseconds. */

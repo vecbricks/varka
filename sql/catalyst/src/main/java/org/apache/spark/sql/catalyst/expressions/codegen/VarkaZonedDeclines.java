@@ -27,7 +27,6 @@ import org.apache.spark.sql.catalyst.expressions.MonthsBetween;
 import org.apache.spark.sql.catalyst.expressions.SecondsToTimestamp;
 import org.apache.spark.sql.catalyst.expressions.SubtractTimestamps;
 import org.apache.spark.sql.catalyst.expressions.TimeBucket;
-import org.apache.spark.sql.catalyst.expressions.TimestampAdd;
 import org.apache.spark.sql.catalyst.expressions.TimestampAddInterval;
 import org.apache.spark.sql.catalyst.expressions.TimestampAddYMInterval;
 import org.apache.spark.sql.catalyst.expressions.TryEval;
@@ -94,9 +93,6 @@ final class VarkaZonedDeclines {
       case MonthsBetween _ -> notYet("months_between", 670);
       // The form of six fields. That of a date and a time is VarkaZoneCompiler's.
       case MakeTimestamp _ -> notYet("make_timestamp of fields, with DECIMAL seconds,", 351);
-      case TimestampAddYMInterval _ ->
-          notYet("a TIMESTAMP plus a year-month interval", 671);
-      case TimestampAdd _ -> notYet("timestampadd of a TIMESTAMP by months", 671);
       // VarkaTimeCompiler claims every other count.
       case SecondsToTimestamp _ -> "timestamp_seconds of a DECIMAL: Spark raises where the "
           + "product with a million has a fraction or passes a long, and no lowering checks both";

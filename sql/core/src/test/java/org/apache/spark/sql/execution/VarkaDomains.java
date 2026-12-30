@@ -343,6 +343,8 @@ public final class VarkaDomains {
       + "under a year, so the sum is a long";
   private static final String DATE_OF_2021 = "ltzy is an instant of 2021, whose date in any zone "
       + "is far inside the calendar's days";
+  private static final String MONTHS_OF_2021 = "ltzy is an instant of 2021, and an hour less 12 "
+      + "is a count of months from -12 to 11";
   private static final String DAYS_OF_2021 = "ltzy and dy are of 2021, so the days between them, "
       + "and a date a few days off, are far inside INT";
   private static final String DAYS_OF_NTZ = "the date of a count of microseconds is within "
@@ -423,6 +425,12 @@ public final class VarkaDomains {
       Map.entry("make_timestamp_ltz(dy, t)", DAY_OF_2021),
       Map.entry("try_make_timestamp(dy, t)", DAY_OF_2021),
       Map.entry("try_make_timestamp_ltz(dy, t)", DAY_OF_2021),
+      Map.entry("ltzy + INTERVAL '1' MONTH", DATE_OF_2021),
+      Map.entry("ltzy - INTERVAL '1' MONTH", DATE_OF_2021),
+      Map.entry("ltzy - CAST(hour(t) - 12 AS INTERVAL MONTH)", MONTHS_OF_2021),
+      Map.entry("timestampadd(MONTH, hour(t) - 12, ltzy)", MONTHS_OF_2021),
+      Map.entry("timestampadd(QUARTER, 1, ltzy)", DATE_OF_2021),
+      Map.entry("timestampadd(YEAR, -1, ltzy)", DATE_OF_2021),
       Map.entry("hour(t) + 1", "an hour is at most 23, so the checked add cannot overflow"),
       Map.entry("try_cast(x AS BIGINT)", TRY_WINDOW_UNREACHED),
       Map.entry("try_cast(f AS BIGINT)", TRY_WINDOW_UNREACHED),

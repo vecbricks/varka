@@ -43,6 +43,7 @@ import org.apache.spark.sql.catalyst.expressions.SubtractTimestamps;
 import org.apache.spark.sql.catalyst.expressions.TimeBucket;
 import org.apache.spark.sql.catalyst.expressions.TimestampAdd;
 import org.apache.spark.sql.catalyst.expressions.TimestampAddInterval;
+import org.apache.spark.sql.catalyst.expressions.TimestampAddYMInterval;
 import org.apache.spark.sql.catalyst.expressions.TimestampDiff;
 import org.apache.spark.sql.catalyst.expressions.ToUTCTimestamp;
 import org.apache.spark.sql.catalyst.expressions.TruncTimestamp;
@@ -80,11 +81,12 @@ import org.apache.spark.unsafe.types.UTF8String;
 /**
  * The expressions that read a {@code TIMESTAMP} in the session time zone: {@code hour}, {@code
  * minute}, {@code second}, the cast to {@code DATE}, the difference of two, as an interval or in
- * units up to a week, and the sum with an interval or, by {@code timestampadd}, with a count of
- * units up to a week, whose days are the zone's. A {@code TIMESTAMP} is an instant, so each is the
- * same expression over a {@code TIMESTAMP_NTZ} that holds the zone's local time, which {@link
- * #toLocal} makes. And the casts of a {@code TIMESTAMP_NTZ} and of a {@code DATE} to {@code
- * TIMESTAMP}, which go the other way ({@link #toInstant}), as a sum of days does at its end.
+ * units up to a week, and the sum with an interval of either kind or, by {@code timestampadd},
+ * with a count of units, whose days and months are the zone's. A {@code TIMESTAMP} is an instant,
+ * so each is the same expression over a {@code TIMESTAMP_NTZ} that holds the zone's local time,
+ * which {@link #toLocal} makes. And the casts of a {@code TIMESTAMP_NTZ} and of a {@code DATE} to
+ * {@code TIMESTAMP}, which go the other way ({@link #toInstant}), as a sum of days or of months
+ * does at its end.
  *
  * <p>{@code from_utc_timestamp} and {@code to_utc_timestamp} are the same two conversions, in the
  * time zone they are given in place of the session's. Each answers with a {@code TIMESTAMP}: the
@@ -248,10 +250,17 @@ final class VarkaZoneCompiler {
       case TimestampAddInterval a when a.start().dataType() instanceof TimestampType
           && a.interval().dataType() instanceof DayTimeIntervalType ->
           () -> zonedPlusInterval(a, inputs, literals, sink);
-      // No arm takes the units of a month and longer.
-      case TimestampAdd n when VarkaTypes.isLtz(n.timestamp().dataType())
-          && !VarkaChronoCompiler.isMonthUnit(n.unit()) ->
-          () -> zonedTimestampAdd(n, inputs, literals, sink);
+      // The operands are compiled in the order of the TIMESTAMP_NTZ forms: the timestamp and then
+      // the interval here, and the count first for timestampadd.
+      case TimestampAddYMInterval a when VarkaTypes.isLtz(a.timestamp().dataType()) ->
+          () -> instant(a, a.timestamp(), inputs, literals, sink).flatMap(instant ->
+              VarkaChronoCompiler.compileMonths(a.interval(), inputs, literals, sink)
+                  .flatMap(months ->
+                      movedByMonths(a, a.timeZoneId(), instant, months, literals, sink)));
+      case TimestampAdd n when VarkaTypes.isLtz(n.timestamp().dataType()) ->
+          () -> VarkaChronoCompiler.isMonthUnit(n.unit())
+              ? zonedTimestampAddMonths(n, inputs, literals, sink)
+              : zonedTimestampAdd(n, inputs, literals, sink);
       default -> null;
     };
   }
@@ -353,6 +362,35 @@ final class VarkaZoneCompiler {
     return toLocal(whole, timeZoneId, instant, sink).flatMap(local ->
         toInstantKept(whole, timeZoneId, new IntArith(IntOp.ADD, Overflow.FAIL, local, days),
             new IntArith(IntOp.SUB, Overflow.WRAP, local, instant), sink));
+  }
+
+  /** {@code timestampadd} over a {@code TIMESTAMP} by months, quarters or years. */
+  private static Optional<VarkaVectorIR> zonedTimestampAddMonths(
+      TimestampAdd n,
+      VarkaSlotTable inputs,
+      VarkaSlotTable literals,
+      DeclineSink sink) {
+    return VarkaChronoCompiler.timestampAddMonthsCount(n, inputs, literals, sink)
+        .flatMap(months -> instant(n, n.timestamp(), inputs, literals, sink).flatMap(instant ->
+            movedByMonths(n, n.timeZoneId(), instant, months, literals, sink)));
+  }
+
+  /**
+   * {@code instant} moved by {@code months} on the calendar of the time zone, as Spark's {@code
+   * timestampAddMonths} has it: the date of the local time moves, held to the end of the month it
+   * lands in, the time of day stays, and the local time becomes an instant again by the offset it
+   * had where the clocks repeated it. In a zone of one offset for ever the instant moves by as many
+   * days as the date. A day outside the calendar's range and a count outside {@code AddMonths}'
+   * decline their batch, which the row engine answers.
+   */
+  private static Optional<VarkaVectorIR> movedByMonths(Expression whole,
+      Option<String> timeZoneId, VarkaVectorIR instant, VarkaVectorIR months,
+      VarkaSlotTable literals, DeclineSink sink) {
+    return toLocal(whole, timeZoneId, instant, sink).flatMap(local -> hasOneOffset(timeZoneId)
+        ? VarkaChronoCompiler.monthShift(whole, instant, local, months, literals, sink)
+        : VarkaChronoCompiler.localPlusMonths(whole, local, months, literals, sink)
+            .flatMap(moved -> toInstantKept(whole, timeZoneId, moved,
+                new IntArith(IntOp.SUB, Overflow.WRAP, local, instant), sink)));
   }
 
   /** The value of {@code operand}, a {@code TIMESTAMP}. */
