@@ -416,6 +416,17 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
    * guard admits `|micros| <= 2^52 - 1`, the bound of the exact-division lowering.
    */
   private val intervalCastMicros = VarkaDivisionNodes.ConstDivide.EXACT_DIVIDEND_BOUND - 1
+  /**
+   * The days of `ntz` whose bucket of `width` months from the epoch starts at a count of months
+   * that the month guard admits: from the first such bucket's first day to the last one's last.
+   */
+  private def monthBucketDays(width: Int): String = {
+    val first = Math.ceilDiv(minMonths, width).toLong * width
+    val last = Math.floorDiv(maxMonths, width).toLong * width
+    "unix_date(CAST(ntz AS DATE)) BETWEEN " +
+      s"${LocalDate.EPOCH.plusMonths(first).toEpochDay} AND " +
+      s"${LocalDate.EPOCH.plusMonths(last + width).toEpochDay - 1}"
+  }
   /** The largest day count `CAST(i AS INTERVAL DAY)` multiplies without overflow. */
   private val intervalDays = Long.MaxValue / MICROS_PER_DAY
   /** The largest second count `CAST(l AS INTERVAL SECOND)` multiplies without overflow. */
@@ -1913,12 +1924,13 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
           s"SECOND AND INTERVAL '${daySecond(bucketWindow)}' DAY TO SECOND")),
       // time_bucket by one month (VARKA-664): the origin moved by whole months, the two AddMonths
       // counts under the month guard, which from the epoch is the count of months to the value. A
-      // wider width is over the chain cap of a mixed-lane kernel.
+      // wider width is 18 or 19 levels deep, over the chain cap of a mixed-lane kernel at 128 bits.
       Row("time_bucket(INTERVAL '1' MONTH, ntz)", "two month shifts of the origin's date, the " +
-        "later one where it is not past the value's date; a wider width passes the chain cap",
-        domain = Some("unix_date(CAST(ntz AS DATE)) BETWEEN " +
-          s"${LocalDate.EPOCH.plusMonths(minMonths).toEpochDay} AND " +
-          s"${LocalDate.EPOCH.plusMonths(maxMonths + 1L).toEpochDay - 1}")))),
+        "later one where it is not past the value's date",
+        domain = Some(monthBucketDays(1))),
+      Row("time_bucket(INTERVAL '3' MONTH, ntz)", "the months from the origin's cut to whole " +
+        "quarters by one more division; past the chain cap where a long vector has two lanes",
+        domain = Some(monthBucketDays(3))))),
 
     // The decomposition of a TIMESTAMP_NTZ (VARKA-340): the count is read at UTC, so its date is
     // an exact floor division by a day and its time of day the remainder. The calendar fields
@@ -2093,12 +2105,16 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
         domain = Some(dyDayBound)),
       Row("timestampdiff(MONTH, TIMESTAMP '2019-08-20 12:00:00', ltzy)", "the whole months from " +
         "the start's local date to the day its whole days end on, both guarded as year(ltzy)'s " +
-        "is; under a comparison, a CASE or a coalesce the tree is past the chain cap",
+        "is; where a long vector has two lanes a comparison of it is past the chain cap",
         domain = Some(ltzyFieldDays)),
       Row("timestampdiff(QUARTER, ltzy, TIMESTAMP '2019-08-20 12:00:00')", "three months, " +
         "truncated toward zero", domain = Some(ltzyFieldDays)),
       Row("timestampdiff(YEAR, TIMESTAMP '2019-08-20 12:00:00', ltzy)", "twelve months, " +
         "truncated toward zero", domain = Some(ltzyFieldDays)),
+      Row("timestampdiff(MONTH, dy, ltzy)", "from the instant at which the date begins; past " +
+        "the chain cap where a long vector has two lanes",
+        domain = Some(s"$ltzyFieldDays AND unix_date(dy) BETWEEN " +
+          s"${VarkaRangeAnalysis.NTZ_MIN_DAYS} AND ${VarkaChrono.NARROW_MAX_DAYS}")),
       Row("ltzy + (ntzy - TIMESTAMP_NTZ '2021-06-01 00:00:00')", "an interval that differs by " +
         "row: its whole days, truncated toward zero, move the local time, and its rest the instant",
         domain = Some(tryDomain("try_add(ltzy, ntzy - TIMESTAMP_NTZ '2021-06-01 00:00:00')",
@@ -2154,6 +2170,11 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
         domain = Some(ltzyFieldDays)),
       Row("timestampadd(YEAR, -1, ltzy)", "as ltzy - INTERVAL '12' MONTH",
         domain = Some(ltzyFieldDays)),
+      // A calendar step and a field or the date of its result: int and long lanes, 23 and 21 deep.
+      Row("hour(ltzy + INTERVAL '1' MONTH)", "the sum, and hour(ltzy) of it; past the chain cap " +
+        "where a long vector has two lanes", domain = Some(ltzyFieldDays)),
+      Row("CAST(date_trunc('MONTH', ltzy) AS DATE)", "the cut, and the local date of it; past " +
+        "the chain cap where a long vector has two lanes", domain = Some(ltzyFieldDays)),
       // A unit under a day is added to the instant in every zone: the TIMESTAMP_NTZ kernel.
       timestampAddDomain("HOUR", "INTERVAL '1' HOUR", "i", None, "ts"),
       timestampAddDomain("HOUR", "INTERVAL '1' HOUR", "l",
