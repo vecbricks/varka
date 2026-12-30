@@ -87,8 +87,9 @@ public record VarkaExecMetrics(
    *        kernels', and a projection's that only forwards columns and runs no kernel
    * @param fallbackRows input rows of the batches the per-row path answered, whatever the cause
    * @param kernelTime nanoseconds in the kernel path of the batches it served, until its output
-   *        batch: on a row-out node the residual entries and the row conversion are evaluated
-   *        lazily after it, and are not in it; the kernel's emission is not in it either
+   *        batch, with the pass over the batch's time zone ranges that comes ahead of it: on a
+   *        row-out node the residual entries and the row conversion are evaluated lazily after it,
+   *        and are not in it; the kernel's emission is not in it either
    * @param fallbackTime nanoseconds in an eager fallback, the per-row machinery's one-time
    *        compile included; null on a row-out node
    */

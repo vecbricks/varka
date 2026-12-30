@@ -31,7 +31,7 @@ import org.apache.arrow.vector.types.pojo.ArrowType
 import org.apache.spark.TaskContext
 import org.apache.spark.sql.QueryTest
 import org.apache.spark.sql.catalyst.expressions.{Add, Alias, AttributeReference, CaseWhen, Cast, Coalesce, DateAdd, DateAddYMInterval, EqualNullSafe, GreaterThan, Greatest, If, In, IsNull, LessThan, Literal, NamedExpression, NextDay, Remainder, TruncDate, Year}
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.{VarkaDebugInfoReader, VarkaMatrix, VarkaReproduction, VarkaShapeCache}
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.{VarkaDebugInfoReader, VarkaMatrix, VarkaReproduction, VarkaShapeCache, VarkaShapeKey}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMatrix.PinsDefaults
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaTestWatchdog
 import org.apache.spark.sql.catalyst.util.DateTimeUtils
@@ -282,6 +282,31 @@ class VarkaKernelEvaluatorSuite extends QueryTest with SharedSparkSession with V
       assert(VarkaDebugInfoReader.sourceFile(defaultBytes) !==
         VarkaDebugInfoReader.sourceFile(level2Bytes),
         "a level in the options must change the shape hash and so the class")
+    }
+  }
+
+  test("the evaluator's kernel is the class the shape cache holds for its plan and options") {
+    // Pins the key the evaluator asks for: a key that lost an option would still serve rows.
+    withTask { (_, _) =>
+      val kernels = evaluator()
+      val plan = kernels.partialPlan.get.fused
+      val entry = VarkaShapeCache.getOrEmit(new VarkaShapeKey(plan.outputs,
+        plan.inputOrdinals.size, plan.numLiterals,
+        VarkaColumnarToRowExec.emitOptions(VarkaSessionEmit.DEFAULTS), false),
+        "VARKA-685").entry
+      assert(kernels.emittedClassBytes.get.toSeq === entry.classBytes.toSeq)
+    }
+  }
+
+  test("a task looks its kernel's shape up once, however many batches it serves") {
+    withTask { (input, _) =>
+      val kernels = evaluator()
+      assert(kernels.canRun(input))
+      val lookups = VarkaShapeCache.hitCount + VarkaShapeCache.missCount
+      for (_ <- 1 to 2) {
+        kernels.release(kernels.project(input))
+      }
+      assert(VarkaShapeCache.hitCount + VarkaShapeCache.missCount === lookups)
     }
   }
 
