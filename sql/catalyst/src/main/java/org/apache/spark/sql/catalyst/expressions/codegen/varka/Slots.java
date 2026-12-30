@@ -111,6 +111,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaRoundingNode
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaRoundingNodes.RoundToScale;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Cond;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Overflow;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Zoned;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaZoneNodes.ToInstant;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaZoneNodes.ToInstantKept;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaZoneNodes.ToLocal;
@@ -517,6 +518,11 @@ final class Slots {
    * Allocated after every other slot, so no other local moves.
    */
   int lookupSpill = -1;
+  /**
+   * Where the index map of an input starts in {@code scalarArgs}, by the input, for each one that a
+   * zone node of the body reads ({@link Analysis#indexMaps}). Numbered with the spill, at the end.
+   */
+  final Map<Integer, Integer> indexMapStart = new HashMap<>();
   /**
    * The index vector a per-lane {@link TableLookup} reads its lanes from, one local shared by
    * every lookup of the body; -1 where the body has none. After {@link #lookupSpill}.
@@ -1360,8 +1366,16 @@ final class Slots {
     // The lookups' locals, last, so that a kernel without a lookup keeps every number.
     if (vectorWalk) {
       boolean lookups = !analysis.lookupTables.isEmpty();
-      boolean zoneTable = analysis.options.zoneForm() == ZoneForm.TABLE && !s.zoneTmp.isEmpty();
-      if (zoneTable || (lookups && analysis.lookupGathers())) {
+      boolean zoneSpill = analysis.options.zoneForm() == ZoneForm.TABLE
+          && s.zoneTmp.keySet().stream().anyMatch(
+              n -> !VarkaZoneLowering.readsIndexMap((Zoned) n, analysis.options));
+      for (int input : analysis.indexMaps) {
+        if (s.zoneTmp.keySet().stream().anyMatch(
+            n -> VarkaBatchArgs.operandColumn((Zoned) n) == input)) {
+          s.indexMapStart.put(input, slot++);
+        }
+      }
+      if (zoneSpill || (lookups && analysis.lookupGathers())) {
         s.lookupSpill = slot++;
       }
       if (lookups && !analysis.lookupGathers()) {

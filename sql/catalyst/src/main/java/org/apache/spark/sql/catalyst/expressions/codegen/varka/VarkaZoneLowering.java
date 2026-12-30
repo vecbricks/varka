@@ -24,6 +24,7 @@ import java.lang.classfile.CodeBuilder;
 import java.util.Set;
 
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.ZoneForm;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.ZoneIndex;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.ZoneStep;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Zoned;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaZoneNodes.ToInstant;
@@ -88,10 +89,12 @@ final class VarkaZoneLowering {
   /**
    * {@code ToLocal} by its zone's table ({@link VarkaZoneTable}), which starts at the first index
    * of the node's program. Each lane reads the two longs of its instant's bucket by two gathers
-   * with one spill of the indices, and takes the offset before or after the bucket's change. The
+   * and takes the offset before or after the bucket's change. The
    * clamp keeps the index of any long inside the table, so a lane that is not live reads some
    * bucket and nothing past them. It follows the cast to an int, as AVX2 has a minimum of ints and
-   * none of longs; {@code zone_bucket.smt2} has the proof that the cast loses nothing.
+   * none of longs; {@code zone_bucket.smt2} has the proof that the cast loses nothing. Over a plain
+   * column the indices are there already ({@link #readsIndexMap}); else they are worked out here,
+   * one lane group's at a time, and stored in the body's spill.
    */
   private static void emitToLocalTable(CodeBuilder cb, ToLocal n, boolean dense,
       Analysis analysis, Slots s, Set<VarkaVectorIR> computed) {
@@ -102,8 +105,40 @@ final class VarkaZoneLowering {
     }
     emitValue(cb, n.instant(), dense, analysis, s, computed);
     line(cb, analysis, n);
+    if (readsIndexMap(n, analysis.options)) {
+      cb.astore(instant);
+    } else {
+      cb.dup();
+      cb.astore(instant);
+      emitIndices(cb, analysis, s);
+    }
+    emitGather(cb, n, program.first() + 1, analysis, s);                 // [offsets]
     cb.dup();
-    cb.astore(instant);
+    emitShift(cb, "LSHR", Integer.SIZE);
+    cb.swap();                                                           // [before, offsets]
+    cb.aload(instant);
+    cb.getstatic(VECTOR_OPERATORS, "GE", VO_COMPARISON);
+    emitGather(cb, n, program.first(), analysis, s);
+    cb.invokevirtual(LONG_VECTOR, "compare", Lane.LONG.compareVV);       // [before, offsets, mask]
+    cb.invokevirtual(LONG_VECTOR, "blend", Lane.LONG.blend);
+    // The chosen half goes to the top, and back down as far as its unit leaves it.
+    emitShift(cb, "LSHL", Integer.SIZE);
+    emitShift(cb, "ASHR", Integer.SIZE - VarkaZoneTable.UNIT_SHIFT);
+    cb.aload(instant);
+    cb.invokevirtual(LONG_VECTOR, "add", Lane.LONG.lanewiseVV);
+  }
+
+  /**
+   * Whether {@code node}'s gathers take their indices from the batch's index map
+   * ({@link VarkaZoneIndexMap}): under a table, where its operand is a column.
+   */
+  static boolean readsIndexMap(Zoned node, VarkaEmitOptions options) {
+    return VarkaZoneLadder.emitted(options) == ZoneForm.TABLE
+        && options.zoneIndex() == ZoneIndex.MAP && VarkaBatchArgs.operandColumn(node) >= 0;
+  }
+
+  /** {@code [instants] -> []}: stores where each lane's bucket starts in a table to the spill. */
+  private static void emitIndices(CodeBuilder cb, Analysis analysis, Slots s) {
     cb.loadConstant(VarkaZoneTable.ORIGIN);
     cb.invokevirtual(LONG_VECTOR, "sub", Lane.LONG.lanewiseVI);
     emitShift(cb, "LSHR", VarkaZoneTable.SHIFT);
@@ -116,20 +151,6 @@ final class VarkaZoneLowering {
     cb.aload(s.lookupSpill);
     cb.loadConstant(0);
     cb.invokevirtual(INT_VECTOR, "intoArray", INT_INTO_ARRAY);
-    emitGather(cb, program.first() + 1, analysis, s);                    // [offsets]
-    cb.dup();
-    emitShift(cb, "LSHR", Integer.SIZE);
-    cb.swap();                                                           // [before, offsets]
-    cb.aload(instant);
-    cb.getstatic(VECTOR_OPERATORS, "GE", VO_COMPARISON);
-    emitGather(cb, program.first(), analysis, s);
-    cb.invokevirtual(LONG_VECTOR, "compare", Lane.LONG.compareVV);       // [before, offsets, mask]
-    cb.invokevirtual(LONG_VECTOR, "blend", Lane.LONG.blend);
-    // The chosen half goes to the top, and back down as far as its unit leaves it.
-    emitShift(cb, "LSHL", Integer.SIZE);
-    emitShift(cb, "ASHR", Integer.SIZE - VarkaZoneTable.UNIT_SHIFT);
-    cb.aload(instant);
-    cb.invokevirtual(LONG_VECTOR, "add", Lane.LONG.lanewiseVV);
   }
 
   /** {@code [longs] -> [longs]}: every lane shifted by {@code bits}. */
@@ -139,13 +160,24 @@ final class VarkaZoneLowering {
     cb.invokevirtual(LONG_VECTOR, "lanewise", Lane.LONG.integral().lanewiseBinaryI());
   }
 
-  /** Pushes the batch argument at {@code offset} plus each lane's index, the spill holding them. */
-  private static void emitGather(CodeBuilder cb, int offset, Analysis analysis, Slots s) {
+  /**
+   * Pushes the batch argument at {@code offset} plus each lane's index, from the row's place on in
+   * {@code n}'s index map or from the start of the spill.
+   */
+  private static void emitGather(CodeBuilder cb, ToLocal n, int offset, Analysis analysis,
+      Slots s) {
     emitConstantSpecies(cb, Lane.LONG, analysis);
     cb.aload(analysis.lane.pLongArgs);
     cb.loadConstant(offset);
-    cb.aload(s.lookupSpill);
-    cb.loadConstant(0);
+    if (readsIndexMap(n, analysis.options)) {
+      cb.aload(P_SCALAR_ARGS);
+      cb.iload(s.indexMapStart.get(VarkaBatchArgs.operandColumn(n)));
+      cb.iload(s.iVar);
+      cb.iadd();
+    } else {
+      cb.aload(s.lookupSpill);
+      cb.loadConstant(0);
+    }
     cb.invokestatic(LONG_VECTOR, "fromArray", LONG_GATHER);
   }
 
@@ -308,7 +340,8 @@ final class VarkaZoneLowering {
     ZoneForm form = VarkaZoneLadder.emitted(options);
     if (form == ZoneForm.TABLE) {
       return switch (node) {
-        case ToLocal _ -> 14;
+        // An index map's six are the driver's.
+        case ToLocal _ -> readsIndexMap(node, options) ? 8 : 14;
         case ToInstant _, ToInstantKept _ ->
             throw VarkaErrors.illegalState(VarkaKernelPlan.ZONE_LOCAL_TABLE_REASON);
       };

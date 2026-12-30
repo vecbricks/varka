@@ -20,6 +20,7 @@ package org.apache.spark.sql.catalyst.expressions.codegen.varka;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
@@ -47,10 +48,13 @@ import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.Greatest;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.NarrowLane;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.ZoneForm;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.ZoneIndex;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.BitOp;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.IntArith;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.ColumnRef;
@@ -344,9 +348,26 @@ public final class VarkaZoneTableSuite {
   /**
    * Runs the kernel of {@code roots} over {@code columns}, whose null rows keep the values they are
    * given, and returns each output's rows, an int output's widened. A row is asserted valid exactly
-   * where it is not null.
+   * where it is not null. The kernel runs in each form of {@link ZoneIndex}, whose rows are
+   * asserted to be the same.
    */
   private static List<long[]> run(VarkaEmitOptions options, List<VarkaVectorIR> roots,
+      int numLiterals, int[] ints, long[] args, IntPredicate isNull, long[]... columns) {
+    List<long[]> spilled = runForm(options.withZoneIndex(ZoneIndex.SPILL), roots, numLiterals,
+        ints, args, isNull, columns);
+    List<long[]> mapped = runForm(options.withZoneIndex(ZoneIndex.MAP), roots, numLiterals, ints,
+        args, isNull, columns);
+    for (int o = 0; o < roots.size(); o++) {
+      assertRows(row(spilled.get(o)), mapped.get(o), isNull, "the map against the spill");
+    }
+    return mapped;
+  }
+
+  private static IntToLongFunction row(long[] rows) {
+    return i -> rows[i];
+  }
+
+  private static List<long[]> runForm(VarkaEmitOptions options, List<VarkaVectorIR> roots,
       int numLiterals, int[] ints, long[] args, IntPredicate isNull, long[]... columns) {
     int n = columns[0].length;
     var loaded = VarkaEmitterFixtures.load(
@@ -362,7 +383,8 @@ public final class VarkaZoneTableSuite {
           ins.stream().mapToLong(in -> in.validityAddress(n)).toArray(),
           ins.stream().mapToInt(in -> in.nullCount()).toArray(),
           outs.stream().mapToLong(out -> out.data().address()).toArray(),
-          outs.stream().mapToLong(out -> out.validity().address()).toArray(), ints, args, n,
+          outs.stream().mapToLong(out -> out.validity().address()).toArray(),
+          VarkaZoneIndexMap.fit(loaded.kernel(), ints, n), args, n,
           VarkaEmitterTestSupport.scratch(loaded.kernel(), n));
       assertEquals(0, status, "the kernel declined a batch it computes");
       var rows = new ArrayList<long[]>();
@@ -464,7 +486,8 @@ public final class VarkaZoneTableSuite {
           var out = VarkaEmitterFixtures.makeLongOutput(arena, n);
           int status = loaded.kernel().run(new long[] {in.data().address()}, new long[] {0L},
               new int[] {0}, new long[] {out.data().address()},
-              new long[] {out.validity().address()}, new int[0], args, n,
+              new long[] {out.validity().address()},
+              VarkaZoneIndexMap.fit(loaded.kernel(), new int[0], n), args, n,
               VarkaEmitterTestSupport.scratch(loaded.kernel(), n));
           if (status != 0) {
             wrong.add("status " + status);
@@ -596,10 +619,11 @@ public final class VarkaZoneTableSuite {
   /** The rows of a batch of the allocation test: an object a vector is over what is allowed. */
   private static final int ROWS = 1024;
 
-  @Test
+  @ParameterizedTest(name = "{0}")
+  @EnumSource(ZoneIndex.class)
   @Tag(VarkaSuite.C2_CODE)
   @DisplayName("once compiled, a kernel allocates under a byte a row")
-  void allocatesNoVector() {
+  void allocatesNoVector(ZoneIndex index) {
     assumeTrue(VarkaAllocationSampler.supported(), "no per-thread allocation counter");
     var host = VarkaHostIsa.host();
     assumeFalse(VarkaKernelPlan.twoLaneMasksFallBack(host),
@@ -609,7 +633,8 @@ public final class VarkaZoneTableSuite {
     long[] args = new long[LONGS];
     packChanges(args, 0);
     var loaded = VarkaEmitterFixtures.load(
-        VarkaEmitterFixtures.emit(List.of(new ToLocal(COL, 0)), 1, 0, TABLE));
+        VarkaEmitterFixtures.emit(
+            List.of(new ToLocal(COL, 0)), 1, 0, TABLE.withZoneIndex(index)));
     try (Arena arena = Arena.ofConfined()) {
       var in = VarkaEmitterFixtures.makeLongInput(arena, ROWS, i -> false,
           VarkaZoneTableSuite::beside, false);
@@ -619,7 +644,7 @@ public final class VarkaZoneTableSuite {
       int[] nullCount = {0};
       long[] dst = {out.data().address()};
       long[] dstValidity = {out.validity().address()};
-      int[] ints = {};
+      int[] ints = VarkaZoneIndexMap.fit(loaded.kernel(), new int[0], ROWS);
       long scratch = VarkaEmitterTestSupport.scratch(loaded.kernel(), ROWS);
       int calls = 1000;
       long least = Long.MAX_VALUE;
@@ -642,10 +667,16 @@ public final class VarkaZoneTableSuite {
 
   @Test
   @Tag(VarkaSuite.PINS_DEFAULTS)
-  @DisplayName("the loop of a table is this long: 14 lane calls, two gathers and one spill in them")
+  @DisplayName("the loop of a table is this long: 14 lane calls with one spill, 8 with an index "
+      + "map, and two gathers in both")
   void theTableLoopsSize() {
+    assertLoop(ZoneIndex.SPILL, 14, 1, 246);
+    assertLoop(ZoneIndex.MAP, 8, 0, 210);
+  }
+
+  private static void assertLoop(ZoneIndex index, int calls, int spills, int size) {
     byte[] bytes = VarkaEmitterFixtures.emit(List.of(new ToLocal(COL, 0)), 1, 0,
-        TABLE.withLanesOverride(8)).bytes();
+        TABLE.withLanesOverride(8).withZoneIndex(index)).bytes();
     String longs = "jdk.incubator.vector.LongVector";
     String ints = "jdk.incubator.vector.IntVector";
     // Beside the node's calls there are the column's load and the output's store.
@@ -653,11 +684,109 @@ public final class VarkaZoneTableSuite {
     int ofInts = VarkaEmitterTestSupport.invocationCount(bytes, "loopDense0", ints);
     int conversions = VarkaEmitterTestSupport.invocationCount(bytes, "loopDense0",
         "jdk.incubator.vector.Vector");
-    assertEquals(14, ofLongs - 2 + ofInts + conversions);
+    assertEquals(calls, ofLongs - 2 + ofInts + conversions, index.toString());
     assertEquals(2, ofLongs - VarkaEmitterTestSupport.invocationCount(bytes, "loopDense0", longs,
         List.of("fromArray")));
-    assertEquals(1, ofInts - VarkaEmitterTestSupport.invocationCount(bytes, "loopDense0", ints,
+    assertEquals(spills, ofInts - VarkaEmitterTestSupport.invocationCount(bytes, "loopDense0", ints,
         List.of("intoArray")));
-    assertEquals(246, VarkaEmitterTestSupport.codeSize(bytes, "loopDense0"));
+    assertEquals(size, VarkaEmitterTestSupport.codeSize(bytes, "loopDense0"), index.toString());
+  }
+
+  // ---------------------------------------------------------------------------------------------
+  // The index maps
+  // ---------------------------------------------------------------------------------------------
+
+  @Test
+  @DisplayName("an index map holds twice the bucket of every row at every length, then zeros, and "
+      + "nothing before its start is written")
+  void mapHoldsEachRowsBucket() {
+    long[] ends = {Long.MIN_VALUE, Long.MAX_VALUE, ORIGIN - 1, ORIGIN, LIMIT - 1, LIMIT, -1};
+    var random = new SplittableRandom(VarkaChronoZoneFixtures.seed());
+    try (Arena arena = Arena.ofConfined()) {
+      for (int n : VarkaEmitterFixtures.LENGTHS) {
+        long[] column = rows(n, i -> i % 3 == 0 ? ends[i / 3 % ends.length]
+            : random.nextLong(ORIGIN, LIMIT));
+        var in = VarkaEmitterFixtures.makeLongInput(arena, n, i -> false, i -> column[i], false);
+        int start = VarkaZoneIndexMap.start(3, 1, n);
+        int[] map = new int[VarkaZoneIndexMap.start(3, 2, n)];
+        Arrays.fill(map, 42);
+        VarkaZoneIndexMap.write(in.data().address(), n, map, start);
+        for (int i = 0; i < map.length; i++) {
+          int row = i - start;
+          int want = row < 0 ? 42 : row < n ? 2 * VarkaZoneTable.index(column[row]) : 0;
+          assertEquals(want, map[i], "entry " + row + " of " + n);
+        }
+      }
+    }
+  }
+
+  /** How many index maps the null-free driver of a kernel writes. */
+  private static int mapsWritten(List<VarkaVectorIR> roots, int inputs) {
+    byte[] bytes = VarkaEmitterFixtures.emit(roots, inputs, 1,
+        TABLE.withZoneIndex(ZoneIndex.MAP)).bytes();
+    return VarkaEmitterTestSupport.invocationCount(
+        bytes, "runDense", VarkaZoneIndexMap.class.getName(), List.of("start"));
+  }
+
+  @Test
+  @DisplayName("a column read in two zones has one index map, two columns have two, and a computed "
+      + "instant beside a column spills")
+  void oneMapAColumn() {
+    var sum = new ToLocal(new IntArith(IntOp.ADD, Overflow.WRAP, OTHER, LITERAL), 0);
+    List<VarkaVectorIR> twoZones = List.of(new ToLocal(COL, 0), new ToLocal(COL, 1));
+    List<VarkaVectorIR> twoColumns = List.of(new ToLocal(OTHER, 0), new ToLocal(COL, 0));
+    List<VarkaVectorIR> mixed = List.of(sum, new ToLocal(COL, 0));
+    assertEquals(1, mapsWritten(twoZones, 1));
+    assertEquals(2, mapsWritten(twoColumns, 2));
+    assertEquals(1, mapsWritten(mixed, 2));
+    assertEquals(0, mapsWritten(List.of(sum), 2));
+
+    long[] args = new long[1 + 2 * LONGS];
+    args[0] = 11 * WIDTH;
+    packChanges(args, 1);
+    assertTrue(VarkaZoneTable.pack(new long[] {0}, new int[] {7200, -10_800}, args, 1 + LONGS));
+    long[] col = rows(1001, VarkaZoneTableSuite::beside);
+    long[] other = rows(1001, i -> beside(i + 7) - 11 * WIDTH);
+    long[] shifted = rows(1001, i -> other[i] + 11 * WIDTH);
+    // Each output in a loop of its own too, so that every body finds the maps by itself.
+    for (var options : List.of(TABLE, TABLE.withGroupBudget(1))) {
+      for (IntPredicate isNull : NULLS) {
+        List<long[]> got = run(options, twoZones, 1, new int[1], args, isNull, col);
+        assertRows(i -> VarkaZoneTable.toLocal(args, 1, col[i]), got.get(0), isNull, "zone 0");
+        assertRows(
+            i -> VarkaZoneTable.toLocal(args, 1 + LONGS, col[i]), got.get(1), isNull, "zone 1");
+        got = run(options, twoColumns, 1, new int[1], args, isNull, col, shifted);
+        assertRows(i -> VarkaZoneTable.toLocal(args, 1, shifted[i]), got.get(0), isNull, "other");
+        assertRows(
+            i -> VarkaZoneTable.toLocal(args, 1 + LONGS, col[i]), got.get(1), isNull, "column");
+        got = run(options, mixed, 1, new int[1], args, isNull, col, other);
+        assertRows(i -> VarkaZoneTable.toLocal(args, 1, shifted[i]), got.get(0), isNull, "a sum");
+        assertRows(i -> VarkaZoneTable.toLocal(args, 1 + LONGS, col[i]), got.get(1), isNull,
+            "beside a sum");
+      }
+    }
+  }
+
+  @Test
+  @DisplayName("an array is made longer only for a batch that needs it, and keeps its literals")
+  void fitGrowsOnce() {
+    var loaded = VarkaEmitterFixtures.load(VarkaEmitterFixtures.emit(
+        List.of(new ToLocal(COL, 0)), 1, 2, TABLE.withZoneIndex(ZoneIndex.MAP)));
+    try {
+      int[] literals = {5, 6};
+      int[] made = VarkaZoneIndexMap.fit(loaded.kernel(), literals, 1000);
+      assertEquals(VarkaZoneIndexMap.start(2, 1, 1000), made.length);
+      assertArrayEquals(literals, Arrays.copyOf(made, 2));
+      assertSame(made, VarkaZoneIndexMap.fit(loaded.kernel(), made, 10));
+    } finally {
+      loaded.loader().release();
+    }
+    var spilling = VarkaEmitterFixtures.load(VarkaEmitterFixtures.emit(
+        List.of(new ToLocal(COL, 0)), 1, 2, TABLE.withZoneIndex(ZoneIndex.SPILL)));
+    try {
+      assertEquals(0, spilling.kernel().scalarArgsLength(1000));
+    } finally {
+      spilling.loader().release();
+    }
   }
 }

@@ -780,6 +780,9 @@ import com.sun.management.HotSpotDiagnosticMXBean;
  *        default, is the form {@code vechrono} takes; which is faster in a kernel is
  *        {@code VarkaZoneStepBenchmark}'s to say. {@link ZoneForm#ONE} and
  *        {@link ZoneForm#TABLE} have no step to write.
+ * @param zoneIndex where a zone node over a plain column has the indices of its table's gathers
+ *        from ({@link ZoneIndex}). Only a node under {@link ZoneForm#TABLE} reads it, and the
+ *        answers are the same. {@code VarkaZoneIndexBenchmark} says which is faster.
  */
 public record VarkaEmitOptions(
     int groupBudget,
@@ -869,7 +872,8 @@ public record VarkaEmitOptions(
     boolean mathPortSin,
     boolean mathPortCos,
     ZoneForm zoneForm,
-    ZoneStep zoneStep) {
+    ZoneStep zoneStep,
+    ZoneIndex zoneIndex) {
 
   /**
    * The three mod-7 lowerings. {@link #MAGIC} is what ships: two 15-bit digit-sum folds followed
@@ -1009,6 +1013,14 @@ public record VarkaEmitOptions(
    * alone, {@link #MASKED_ADD} by adding the differences to them.
    */
   public enum ZoneStep { BLEND, MASKED_ADD }
+
+  /**
+   * Where the gathers of a table take their indices from ({@link VarkaEmitOptions#zoneIndex}).
+   * Under {@link #MAP} the driver writes those of the whole batch before the loops
+   * ({@link VarkaZoneIndexMap}), and under {@link #SPILL} each lane group stores its own beside its
+   * gathers. A node over a computed value spills under both: it has no column to write a map from.
+   */
+  public enum ZoneIndex { SPILL, MAP }
 
   /**
    * The AVX2 forms of {@code L2D} ({@code VarkaConversionLowering}). {@link #XOR_SPLIT}
@@ -1304,6 +1316,7 @@ public record VarkaEmitOptions(
       .mathPortCos(true)
       .zoneForm(ZoneForm.LADDER)
       .zoneStep(ZoneStep.BLEND)
+      .zoneIndex(ZoneIndex.MAP)
       .build();
 
   public VarkaEmitOptions {
@@ -1367,6 +1380,9 @@ public record VarkaEmitOptions(
     }
     if (zoneStep == null) {
       throw VarkaErrors.illegalArgument("zoneStep must not be null");
+    }
+    if (zoneIndex == null) {
+      throw VarkaErrors.illegalArgument("zoneIndex must not be null");
     }
     if (floatingFault == null) {
       throw VarkaErrors.illegalArgument("floatingFault must not be null");
@@ -1490,6 +1506,7 @@ public record VarkaEmitOptions(
       b.mathPortCos = mathPortCos;
       b.zoneForm = zoneForm;
       b.zoneStep = zoneStep;
+      b.zoneIndex = zoneIndex;
     return b;
   }
 
@@ -1583,6 +1600,7 @@ public record VarkaEmitOptions(
     private boolean mathPortCos;
     private ZoneForm zoneForm;
     private ZoneStep zoneStep;
+    private ZoneIndex zoneIndex;
 
     private Builder() {
     }
@@ -2027,6 +2045,11 @@ public record VarkaEmitOptions(
       return this;
     }
 
+    public Builder zoneIndex(ZoneIndex index) {
+      this.zoneIndex = index;
+      return this;
+    }
+
     public VarkaEmitOptions build() {
       return new VarkaEmitOptions(
           groupBudget,
@@ -2116,7 +2139,8 @@ public record VarkaEmitOptions(
           mathPortSin,
           mathPortCos,
           zoneForm,
-          zoneStep);
+          zoneStep,
+          zoneIndex);
     }
   }
 
@@ -2502,6 +2526,11 @@ public record VarkaEmitOptions(
   /** How every step of a zone node is written ({@link #zoneStep}). */
   public VarkaEmitOptions withZoneStep(ZoneStep step) {
     return toBuilder().zoneStep(step).build();
+  }
+
+  /** Where a table's gathers have their indices from ({@link #zoneIndex}). */
+  public VarkaEmitOptions withZoneIndex(ZoneIndex index) {
+    return toBuilder().zoneIndex(index).build();
   }
 
   public boolean isDefault() {

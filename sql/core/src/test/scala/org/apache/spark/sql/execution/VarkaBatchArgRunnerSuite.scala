@@ -36,7 +36,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.CompiledVarkaProjection
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.{VarkaBatchArgs, VarkaChronoZone, VarkaFusedKernel, VarkaHostIsa, VarkaJavaTimeZoneData, VarkaKernelWarmth, VarkaKernelWarmup, VarkaMatrix, VarkaReference, VarkaReplay, VarkaReproduction, VarkaShapeCache, VarkaShapeKey, VarkaTestWatchdog, VarkaVectorIR, VarkaZoneData, VarkaZoneLadder, VarkaZoneTable}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.Greatest
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.WidenLane
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.ZoneForm
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.{ZoneForm, ZoneIndex}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.{BitOp, IntArith}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.{ColumnRef, LiteralSlot}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.{BitOpKind, IntOp,
@@ -741,6 +741,44 @@ class VarkaBatchArgRunnerSuite extends SharedSparkSession with VarkaTestWatchdog
     new CountingZone(VarkaJavaTimeZoneData.PROVIDER.of(id), new AtomicInteger()) {
       override def toLocalTable(args: Array[Long], first: Int): Boolean = false
     }
+
+  test("a runner makes the room of its index map once for its longest batch") {
+    withTask(ZoneForm.TABLE) { batch =>
+      VarkaColumnarToRowExec.setEmitOptionsForTesting(
+        VarkaMatrix.base.withZoneForm(ZoneForm.TABLE).withZoneIndex(ZoneIndex.MAP))
+      val evaluator = new ZoneEvaluator(toLocal(losAngeles))
+      assertServed(evaluator, batch(Seq(spread(tenYears, 65))))
+      val short = evaluator.runner.scalarArgs
+      assertServed(evaluator, batch(Seq(spread(tenYears, 1001))))
+      val long = evaluator.runner.scalarArgs
+      assert(long.length > short.length)
+      for (n <- Seq(3, 1001, 64)) {
+        assertServed(evaluator, batch(Seq(shuffled(spread(tenYears, n)))))
+        assert(evaluator.runner.scalarArgs eq long, s"$n rows")
+      }
+    }
+  }
+
+  test("a kernel with an index map warms on a batch shorter than the warm-up's calls") {
+    assume(VarkaKernelWarmup.canWarm(), "this JVM warms no kernel")
+    withTask(ZoneForm.TABLE) { batch =>
+      VarkaColumnarToRowExec.setEmitOptionsForTesting(
+        VarkaMatrix.base.withZoneForm(ZoneForm.TABLE).withZoneIndex(ZoneIndex.MAP))
+      // A shape no other test of this JVM warms.
+      val plan = compiled(
+        Seq(plus(new ToLocal(column(0), 0), literal(0))), Seq(0), Seq(losAngeles), Seq(hour))
+      val evaluator = new ZoneEvaluator(plan, warmup = true)
+      val input = batch(Seq(spread(tenYears, 5)))
+      val appender = new LogAppender("a failed warm-up")
+      withLogAppender(appender, level = Some(Level.WARN)) {
+        evaluator.serve(input)
+        assert(VarkaKernelWarmup.awaitIdle(120000))
+      }
+      assert(!appender.loggingEvents.exists(
+        _.getMessage.getFormattedMessage.contains("failed during its warm-up")))
+      assertServed(evaluator, input)
+    }
+  }
 
   test("a zone with no table declines every batch by name, and its kernel is no failed one") {
     withTask(ZoneForm.TABLE) { batch =>

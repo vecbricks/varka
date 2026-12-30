@@ -36,7 +36,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalNodes
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.{
   BoundedDivide, ConstDivide, FloatRemainder}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.{
-  DecimalStore, ZoneForm, ZoneStep}
+  DecimalStore, ZoneForm, ZoneIndex, ZoneStep}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaHashNodes.{
   CanonicalBits, HashStep}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.{
@@ -514,7 +514,10 @@ class VarkaEmitterBudgetSuite extends VarkaEmitterTestBase with VarkaOwnJvm {
       (new ToLocal(lc, 0), 1, 0, VarkaMatrix.base.withZoneForm(ZoneForm.ONE)),
       (new ToLocal(lc, 0), 1, 0, VarkaMatrix.base.withZoneForm(ZoneForm.STEPS_8)),
       (new ToLocal(lc, 0), 1, 0, VarkaMatrix.base.withZoneStep(ZoneStep.MASKED_ADD)),
-      (new ToLocal(lc, 0), 1, 0, VarkaMatrix.base.withZoneForm(ZoneForm.TABLE)),
+      (new ToLocal(lc, 0), 1, 0, VarkaMatrix.base.withZoneForm(ZoneForm.TABLE)
+        .withZoneIndex(ZoneIndex.MAP)),
+      (new ToLocal(lc, 0), 1, 0, VarkaMatrix.base.withZoneForm(ZoneForm.TABLE)
+        .withZoneIndex(ZoneIndex.SPILL)),
       (new DecimalColumn(0, LaneType.LONG, 9), 1, 0, VarkaMatrix.base),
       // The int arm, in a kernel driven at the int lane (VARKA-347 2.3).
       (new DecimalColumn(0, LaneType.INT, 9), 1, 0, VarkaMatrix.base),

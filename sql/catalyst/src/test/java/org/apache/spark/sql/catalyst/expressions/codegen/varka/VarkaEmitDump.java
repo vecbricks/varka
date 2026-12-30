@@ -592,6 +592,7 @@ public final class VarkaEmitDump {
     } catch (ReflectiveOperationException e) {
       throw new IllegalStateException(e);
     }
+    int[] ints = VarkaZoneIndexMap.fit(kernel, literals, rows);
     try (var arena = Arena.ofConfined()) {
       var src = new long[numInputs];
       var inputStrides = new int[numInputs];
@@ -666,9 +667,9 @@ public final class VarkaEmitDump {
           started = System.nanoTime();
         }
         status |= isLong
-            ? kernel.run(src, srcValidity, nullCounts, dst, dstValidity, literals, longArgs, rows,
+            ? kernel.run(src, srcValidity, nullCounts, dst, dstValidity, ints, longArgs, rows,
                 scratch)
-            : kernel.run(src, srcValidity, nullCounts, dst, dstValidity, literals, rows, scratch);
+            : kernel.run(src, srcValidity, nullCounts, dst, dstValidity, ints, rows, scratch);
       }
       int timed = rounds - rounds / 2;
       double perRound = (double) (System.nanoTime() - started) / Math.max(1, timed);

@@ -226,6 +226,7 @@ final class VarkaBodyEmitter {
     emitInputState(cb, dense, analysis, s);
     emitSpecies(cb, analysis, s);
     emitLookupSpill(cb, s);
+    emitIndexMapStarts(cb, analysis, s);
     emitLiterals(cb, analysis, s);
     emitBatchArgs(cb, analysis, s);
     emitDecimalZip(cb, analysis, s);
@@ -706,6 +707,41 @@ final class VarkaBodyEmitter {
     cb.astore(s.lookupSpill);
   }
 
+  /** Where each index map that the body reads starts in {@code scalarArgs}, once a body. */
+  private static void emitIndexMapStarts(CodeBuilder cb, Analysis analysis, Slots s) {
+    for (int map = 0; map < analysis.indexMaps.size(); map++) {
+      Integer local = s.indexMapStart.get(analysis.indexMaps.get(map));
+      if (local != null) {
+        emitIndexMapStart(cb, analysis, map);
+        cb.istore(local);
+      }
+    }
+  }
+
+  /** Pushes {@link VarkaZoneIndexMap#start} of map {@code map} for the batch in hand. */
+  static void emitIndexMapStart(CodeBuilder cb, Analysis analysis, int map) {
+    cb.loadConstant(analysis.numLiterals);
+    cb.loadConstant(map);
+    cb.iload(analysis.lane.pLength);
+    cb.invokestatic(ZONE_INDEX_MAP, "start", INDEX_MAP_START);
+  }
+
+  /**
+   * Has every index map of the batch written, before a loop of any group reads one. It stands
+   * after the empty batch and the all-null shortcut have returned.
+   */
+  private static void emitIndexMaps(CodeBuilder cb, Analysis analysis) {
+    for (int map = 0; map < analysis.indexMaps.size(); map++) {
+      cb.aload(P_SRC_DATA);
+      cb.loadConstant(analysis.indexMaps.get(map));
+      cb.laload();
+      cb.iload(analysis.lane.pLength);
+      cb.aload(P_SCALAR_ARGS);
+      emitIndexMapStart(cb, analysis, map);
+      cb.invokestatic(ZONE_INDEX_MAP, "write", INDEX_MAP_WRITE);
+    }
+  }
+
   /**
    * The species, the lane count and the loop bound. The species is read with getstatic so it
    * stays a JIT constant - what lets C2 intrinsify the calls - and it is the concrete one this
@@ -824,6 +860,7 @@ final class VarkaBodyEmitter {
    */
   private static void emitGroupCalls(CodeBuilder cb, boolean dense, ClassDesc classDesc,
       Analysis analysis, List<List<Integer>> groups, Slots s) {
+    emitIndexMaps(cb, analysis);
     if (analysis.stageGroups > 0) {
       analysis.reach(VarkaEmitMechanism.STAGED_DRIVER);
       cb.loadConstant(0);

@@ -50,6 +50,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaSegments;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaShapeEntry;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LaneType;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaZoneData;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaZoneIndexMap;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.WeekdayLeaf;
 import org.apache.spark.sql.vectorized.ArrowColumnVector;
 import org.apache.spark.sql.vectorized.ColumnarBatch;
@@ -179,7 +180,12 @@ public final class VarkaKernelRunner {
    * default, which is what a filter's selection bitmaps keep.
    */
   public final boolean[] dstFloating;
-  public final int[] scalarArgs;
+  /**
+   * The int literals, with room after them for what the kernel itself writes
+   * ({@link VarkaZoneIndexMap}). {@link #fill} replaces it by a longer one where a batch needs it,
+   * so in a task it is made once for its longest batch. No other runner may hold the array.
+   */
+  public int[] scalarArgs;
   /**
    * The long literals, then the batch arguments of {@link #fill}'s last batch. The array is this
    * task's own: another task that runs the shape has other batches, and so other arguments.
@@ -353,6 +359,7 @@ public final class VarkaKernelRunner {
       }
     }
     fillBatchArgs();
+    scalarArgs = VarkaZoneIndexMap.fit(kernel, scalarArgs, len);
   }
 
   /**

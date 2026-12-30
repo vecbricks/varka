@@ -45,6 +45,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.TruncDateForm;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.WideConversionForm;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.ZoneForm;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.ZoneIndex;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.ZoneStep;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.DecimalColumn;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMathNodes.MathBinary;
@@ -901,6 +902,12 @@ public sealed interface VarkaEmitOption
       // differ under a zoneForm with steps, which the default's admission form is.
       new Choice<>("zoneStep", Reason.MACHINE, ZoneStep.class, ZoneStep.BLEND,
           VarkaEmitOptions::zoneStep, Builder::zoneStep, new ChoiceTag("zoneStep="),
+          Optional.of(VarkaVectorIR.Zoned.class)),
+      // A machine choice (686): whether the indices of a table's gathers are written for the whole
+      // batch before the loops or beside each gather. The answers are the same. Its two values
+      // differ only in the ladder's last form, zoneForm=TABLE.
+      new Choice<>("zoneIndex", Reason.MACHINE, ZoneIndex.class, ZoneIndex.MAP,
+          VarkaEmitOptions::zoneIndex, Builder::zoneIndex, new ChoiceTag("zoneIndex="),
           Optional.of(VarkaVectorIR.Zoned.class)));
 
   /** The option with this name. */
