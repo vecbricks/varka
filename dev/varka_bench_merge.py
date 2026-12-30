@@ -70,6 +70,7 @@ MUST_MATCH = (
     "entries",
     "cpu",
     "MaxVectorSize",
+    "vector",
     "datapath",
 )
 # Recorded once per shard in the merged header rather than collapsed.

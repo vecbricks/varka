@@ -1985,6 +1985,20 @@ final class VarkaProofFiles {
             "(assert (and (jlong.in (ra.zone.lo a b)) (jlong.in (ra.zone.hi a b))))"),
         "(jlong.sub x o)", "(ra.zone.lo a b)", "(ra.zone.hi a b)",
         " (= (jlong.sub x o) (- x o))");
+    // Under GAP_END the lane is the later of x and the end e of the last gap it has reached, less
+    // the offset o after that gap. Inside the gap, e - o and s - p are both the change's instant,
+    // for the gap's start s and the offset p before it.
+    rule(out, "ToInstant under GAP_END: the lane's max(x, e) - o, for the end e of a gap that x is "
+        + "in or past and the offset o after it, is the exact difference, in [a - 18 h, b + 18 h]",
+        List.of("(declare-const a Int) (declare-const b Int) " + zone,
+            "(declare-const e Int) (declare-const s Int) (declare-const p Int)",
+            "(assert (and (<= a x) (<= x b) (jlong.in e)))",
+            "(assert (and (<= (- 64800000000) p) (<= p 64800000000)))",
+            "(assert (=> (< x e) (and (<= s x) (= (- e o) (- s p)))))",
+            "(assert (and (jlong.in (ra.zone.lo a b)) (jlong.in (ra.zone.hi a b))))",
+            "(define-fun m () Int (ite (< x e) e x))"),
+        "(jlong.sub m o)", "(ra.zone.lo a b)", "(ra.zone.hi a b)",
+        " (= (jlong.sub m o) (- m o))");
     check(out, "WidenLane to the long lane: a widened int lane value is in the int range, and in "
         + "its child's interval where that lies within int32", "unsat",
         List.of("(declare-const lo Int) (declare-const hi Int) (declare-const m Int)",

@@ -465,3 +465,25 @@ with its own earlier revision; `--table` compares what the arms computed before 
 `dev/varka_bench_surface.sh` passes over exit 3 too, since a 9V74 surface file records no default
 width until 801c and the run would otherwise fail after it had measured.
 
+**801c, built on `varka-801c-consumers`, stacked on 801b (29 December 2026).** The accelerator
+names its files by the class and reads the committed Varka files of it (`dev/varka_cpu_class.py
+baseline`, `summarize --cpu-width --no-baseline`); the surface measures on any machine by default,
+appends the class to every label and records `vector:`; `dev/varka_surface_shards.py` reads the
+steps of the `Measure` job and has a `--self-test`; the pair summary prints the diff against the
+committed file of the runner's class. Choices beyond 3.4:
+
+- `varka-results` also takes a path, and uses the class it names, so a caller of the old form is
+  not refused on another CPU.
+- The shard driver's pin has no default: `--require-datapath any` without `--expected-cpu` is an
+  error, and the driver's own default datapath stays 512.
+- `dev/varka_bench_merge.py` counts `vector` among the lines shards must agree on, and
+  `dev/varka_bench_regen.sh` records it too, so that a pair's rounds on a 9V74 have a class.
+- From the review: the shard driver stops after three runs of a shard that fail for another reason
+  than the gate, and `baseline` fails on a benchmark name with no results file, so that a typo does
+  not read as a missing baseline.
+
+The shard driver is not proven end to end: `dev/varka_bench_merge.py` requires the measured
+`datapath` rates of shards to be equal to the digit, which two runners will not give.
+
+**Still owed:** the dispatches of section 5.
+

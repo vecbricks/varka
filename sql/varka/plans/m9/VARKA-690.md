@@ -45,22 +45,29 @@ The base is row 657's part D. Where this section and a later one differ, this on
    view. The new test of `VarkaBatchArgRunnerSuite` fails if the wrap is lost.
 7. **`VarkaLaneTypeSuite` emits each node under the default form, `STEPS_2`.** Parts a and b give
    the new records the form `ONE` there, and part c takes that away.
-8. **Compared with `vechrono` (`main` at ce23bbd, 29 December 2026),** its `ToInstant`, `LocalSteps` and
-   `Resolve`:
-   - *The same:* the three rules and what they answer in a gap and in an overlap; the thresholds
-     (`EARLIER` by the window's end, `GAP_END` by its start, with an empty window for an overlap);
-     the 36 hours from each end of a long inside which a range of local times has no arguments.
-   - *Different in form, not in answers:* a step to spare holds `NEVER`, the greatest long, where
-     the library's holds the greatest local time of the range plus one. No live row reaches either.
-   - *Cheaper there:* `GAP_END` with steps. The library takes one compare a step for the offset and
-     the window's end, so `4 + 3k` operations; part c's lowering writes that compare twice, `3 +
-     4k`: 10 against 11 for two steps and 28 against 35 for eight. C2 may share the two compares.
-     Nothing has been measured, so part c keeps its form.
-   - *Only there:* the arm with no mask for two lanes on x86, which is row 689's.
-9. **Part c owes a proof for `GAP_END`.** The check of part a covers a kernel that subtracts an
-   offset. With steps, `GAP_END` moves a time in a gap to the gap's end first. The interval still
-   holds, since the instant is then between the local time less the later offset and less the
-   earlier one, but no check says so yet.
+8. **Part c's tests are in `VarkaLocalLineSuite`,** the suite of these nodes, and not in
+   `VarkaEmitterZoneSuite`, which holds `ToLocal`. The count of windows that decides whether a batch
+   must be served is worked out from `java.time` alone, so a wrong decline fails too. The oracles
+   are also the functions Spark's expressions call: `convertTz`, `daysToMicros` and
+   `timestampAddDayTime`.
+9. **`Kind.ZONE_LOCAL_FORM` is gone after part c,** as 5.3 has it with no table form. Row 686 adds
+   its own refusal of these nodes.
+10. **Compared with `vechrono` (`main` at ce23bbd, 29 December 2026),** its `ToInstant`, `LocalSteps` and
+    `Resolve`:
+    - *The same:* the three rules and what they answer in a gap and in an overlap; the thresholds
+      (`EARLIER` by the window's end, `GAP_END` by its start, with an empty window for an overlap);
+      the 36 hours from each end of a long inside which a range of local times has no arguments.
+    - *Different in form, not in answers:* a step to spare holds `NEVER`, the greatest long, where
+      the library's holds the greatest local time of the range plus one. No live row reaches either.
+    - *Cheaper there:* `GAP_END` with steps. The library takes one compare a step for the offset and
+      the window's end, so `4 + 3k` operations; part c's lowering writes that compare twice, `3 +
+      4k`: 10 against 11 for two steps and 28 against 35 for eight. C2 may share the two compares.
+      Nothing has been measured, so part c keeps its form.
+    - *Only there:* the arm with no mask for two lanes on x86, which is row 689's.
+11. **`GAP_END` with steps has a proof of its own.** The check of part a covers a kernel that
+    subtracts an offset. With steps, `GAP_END` moves a time in a gap to the gap's end first. The
+    interval still holds, since the instant is then between the local time less the later offset
+    and less the earlier one: `range_analysis.smt2`, three checks, z3 and cvc5.
 
 ## 1. What this row is
 
@@ -2203,6 +2210,13 @@ December the branch was merged onto part a. `ToInstantKept`'s range arm rests on
 same suites as for part a and `VarkaBatchArgRunnerSuite` pass on the laptop. `vechrono` has no
 greatest span: only its arm with no mask subtracts a local time from a threshold, and past the span
 it takes the arm with compares. Here such a batch is declined, which costs no answer.
+
+Part c built on `varka-690c-steps` on 27 December 2026: the steps of the three rules in both forms of
+a step, by section 0's lowering. Five tests of `VarkaLocalLineSuite` run them over fifteen years of
+eleven zones and two fixed offsets, over days added before and after each change, over steps set by
+hand and at two, four and eight lanes; one more pins the lane calls. On 29 December the branch was
+merged onto part b, and the suites of parts a and b pass on the laptop with it. Owed: the code lengths of the loops, which a first run prints, and the eight steps at two
+lanes, whose nodes `VARKA-679.md` 4.0d, finding 11, asks to count before a two-lane form is built.
 
 ## 12. Seams with the plans written beside this one
 

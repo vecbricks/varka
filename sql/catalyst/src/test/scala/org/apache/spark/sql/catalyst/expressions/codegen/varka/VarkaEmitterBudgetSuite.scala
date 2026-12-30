@@ -513,10 +513,6 @@ class VarkaEmitterBudgetSuite extends VarkaEmitterTestBase with VarkaOwnJvm {
       (new ToLocal(lc, 0), 1, 0, VarkaMatrix.base.withZoneForm(ZoneForm.ONE)),
       (new ToLocal(lc, 0), 1, 0, VarkaMatrix.base.withZoneForm(ZoneForm.STEPS_8)),
       (new ToLocal(lc, 0), 1, 0, VarkaMatrix.base.withZoneStep(ZoneStep.MASKED_ADD)),
-      // An instant under each rule for a gap (VARKA-690).
-      (new ToInstant(lc, 0, Resolve.EARLIER), 1, 0, VarkaMatrix.base.withZoneForm(ZoneForm.ONE)),
-      (new ToInstant(lc, 0, Resolve.GAP_END), 1, 0, VarkaMatrix.base.withZoneForm(ZoneForm.ONE)),
-      (new ToInstantKept(lc, lc1, 0), 2, 0, VarkaMatrix.base.withZoneForm(ZoneForm.ONE)),
       (new DecimalColumn(0, LaneType.LONG, 9), 1, 0, VarkaMatrix.base),
       // The int arm, in a kernel driven at the int lane (VARKA-347 2.3).
       (new DecimalColumn(0, LaneType.INT, 9), 1, 0, VarkaMatrix.base),
@@ -548,7 +544,15 @@ class VarkaEmitterBudgetSuite extends VarkaEmitterTestBase with VarkaOwnJvm {
         VarkaMatrix.base),
       // A 128-bit output stored from its two words (VARKA-359).
       (new VarkaDecimalNodes.InterleaveDecimal(new DecimalWord(0, Word.LOW, 38),
-        new DecimalWord(0, Word.HIGH, 38)), 1, 0, VarkaMatrix.base))
+        new DecimalWord(0, Word.HIGH, 38)), 1, 0, VarkaMatrix.base)) ++
+      // A local time to an instant by each rule, under each count of steps and form of a step
+      // (VARKA-690).
+      (for {
+        options <- ZoneForm.values.toSeq.map(VarkaMatrix.base.withZoneForm) :+
+          VarkaMatrix.base.withZoneForm(ZoneForm.STEPS_2).withZoneStep(ZoneStep.MASKED_ADD)
+        (node, inputs) <- Resolve.values.toSeq.map(r => (new ToInstant(lc, 0, r), 1)) :+
+          ((new ToInstantKept(lc, lc1, 0), 2))
+      } yield (node, inputs, 0, options))
     // The calendar nodes whose own tail reads no month, so their prefix elides the month step.
     def elidesMonthStep(n: VarkaVectorIR): Boolean =
       VarkaEmitBudget.isChrono(n) && !VarkaChronoLowering.tailReadsMarchMonth(n)

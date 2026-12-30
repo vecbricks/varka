@@ -949,4 +949,17 @@ Do not:
 
 ## 11. Outcome
 
-*To be written when the row closes.*
+**Part 1, the sweep** (30 December 2026, branch `varka-684a-zone-sweep`). Nothing was compiled or
+run where it was written: the printed line and the times of 5.1 are owed by the first run on
+GitHub, and prediction 1 is scored then. What the code has otherwise than the plan, and why:
+
+- `VarkaBatchArgs` has no `fill`, where 5.1's B0 stops. The runner's is private to sql/core, which
+  this module cannot call, so `production` states its conditions once. `VarkaBatchArgRunnerSuite`
+  holds the runner to them, and so to test 6's decline, which here would test the harness.
+- In test 6's place the suite plants step 3's fault in each run: an answer a microsecond off must
+  fail the checks of tests 2 to 5 and 9 over the zones of 4.7, and the right answer pass them.
+- Tests 5 and 9 ask for an answer, where 4.3 also allows a decline: no kernel declines there today.
+  Row 689's step with no mask will, and has to say so in test 9.
+- `OFFSET_BOUND` is `VarkaBatchArgs.MAX_OFFSET_MICROS`, and `PROD` is `VarkaChronoZone.PROVIDER`.
+  `Spec` holds the kernels. `Rule` has no `name()`, `Kernel` no rule, and `FUZZ_ZONES` is part 3's
+  to add, since nothing here would read them.
