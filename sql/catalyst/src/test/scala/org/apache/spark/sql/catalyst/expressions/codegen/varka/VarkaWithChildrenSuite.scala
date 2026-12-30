@@ -146,7 +146,7 @@ class VarkaWithChildrenSuite extends SparkFunSuite {
     intercept[IllegalArgumentException](VarkaVectorIR.withChildren(node, new ColumnRef(0)))
   }
 
-  test("a local time to an instant keeps its zone and its rule when rebuilt") {
+  test("the instant of a local time keeps its zone and its rule when rebuilt") {
     val col = new ColumnRef(0, LaneType.LONG)
     val other = new ColumnRef(1, LaneType.LONG)
     for (rule <- Resolve.values) {

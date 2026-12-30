@@ -73,19 +73,13 @@ public final class VarkaKernelPlan {
     /** A per-lane math call at a width with no baked lane count. */
     MATH_CALL,
     /** A time zone node over anything but a column ({@link #ZONE_OPERAND_REASON}). */
-    ZONE_OPERAND,
-    /** A local time to an instant under a form its lowering does not have. */
-    ZONE_LOCAL_FORM
+    ZONE_OPERAND
   }
 
   /** Why a time zone node over a computed value is refused: its batch arguments have no range. */
   public static final String ZONE_OPERAND_REASON = "a time zone conversion over a computed value:"
       + " a batch's offsets follow the least and greatest value of a column, and a computed"
       + " value's range in a batch is not worked out (VARKA-688)";
-
-  /** Why a local time to an instant is refused under a form with steps. */
-  public static final String ZONE_LOCAL_STEPS_REASON = "a local time to an instant in a form with"
-      + " steps: only the one-offset form of this conversion is lowered";
 
   private final Optional<Refusal> refusal;
   private final LaneType drive;
@@ -170,11 +164,6 @@ public final class VarkaKernelPlan {
       }
       if (node instanceof VarkaVectorIR.Zoned z && VarkaBatchArgs.operandColumn(z) < 0) {
         return refused(new Refusal(Kind.ZONE_OPERAND, ZONE_OPERAND_REASON));
-      }
-      boolean local = node instanceof VarkaZoneNodes.ToInstant
-          || node instanceof VarkaZoneNodes.ToInstantKept;
-      if (local && options.zoneForm().steps() > 0) {
-        return refused(new Refusal(Kind.ZONE_LOCAL_FORM, ZONE_LOCAL_STEPS_REASON));
       }
     }
     Set<VarkaVectorIR> storeNarrowings = new HashSet<>();

@@ -21,15 +21,20 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import java.lang.foreign.Arena;
 import java.lang.foreign.ValueLayout;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Objects;
 import java.util.OptionalLong;
+import java.util.TreeSet;
 import javax.annotation.Nullable;
 
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaBatchArgs.Program;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.ZoneForm;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Zoned;
+import org.apache.spark.sql.catalyst.util.DateTimeUtils;
 
 /**
  * Runs the kernels that turn a local time into an instant, one row a {@code Long}, null for a null
@@ -37,7 +42,100 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Zon
  */
 public final class VarkaLocalLineKernels {
 
+  /** A year of local times in a zone. */
+  public record ZoneYear(String zone, int year) {
+
+    /** The first midnight of the year. */
+    public long first() {
+      return LocalDate.of(year, 1, 1).toEpochDay() * DAY;
+    }
+
+    /** The windows of the year, in order. */
+    public List<Window> windows() {
+      return touched(zone, first(), first() + 365 * DAY);
+    }
+
+    /**
+     * Local times of the year, ascending: every sixth hour, midnights among them, and for each
+     * window its two ends, a microsecond, a second and up to two hours either side of each, and
+     * its middle.
+     */
+    public long[] localTimes() {
+      var values = new TreeSet<Long>();
+      for (long at = first(); at < first() + 365 * DAY; at += DAY / 4) {
+        values.add(at);
+      }
+      for (Window w : windows()) {
+        values.add(w.lo() + (w.hi() - w.lo()) / 2);
+        for (long by : new long[] {0, 1, MICROS, DAY / 24, DAY / 12}) {
+          values.addAll(List.of(w.lo() - by, w.lo() + by, w.hi() - by, w.hi() + by));
+        }
+      }
+      return values.stream().mapToLong(Long::longValue).toArray();
+    }
+  }
+
+  /**
+   * The local times from {@code lo} to before {@code hi} that a change of a zone's offset skips, or
+   * repeats, with the offsets on both sides of it, all in microseconds.
+   */
+  public record Window(long lo, long hi, long before, long after) {}
+
+  public static final long MICROS = VarkaChronoZoneChanges.MICROS;
+  public static final long DAY = 86_400L * MICROS;
+
+  /**
+   * Zones and years with what a conversion can get wrong. Each has a window, but for the first
+   * two, which have one offset for ever.
+   */
+  public static final List<ZoneYear> YEARS = List.of(
+      new ZoneYear("UTC", 2021),
+      new ZoneYear("+05:30", 2021),
+      new ZoneYear("America/Los_Angeles", 2021),
+      // The end of local mean time, 7:52:58 behind UTC, and a year that only the rules answer.
+      new ZoneYear("America/Los_Angeles", 1883),
+      new ZoneYear("America/Los_Angeles", 2150),
+      // Winter is the zone's daylight saving time, an hour back.
+      new ZoneYear("Europe/Dublin", 2021),
+      // A quarter of an hour skipped at a midnight, and half an hour of daylight saving.
+      new ZoneYear("Asia/Kathmandu", 1985),
+      new ZoneYear("Australia/Lord_Howe", 2021),
+      // Midnights skipped and midnights repeated.
+      new ZoneYear("America/Sao_Paulo", 2018),
+      new ZoneYear("Asia/Beirut", 2021),
+      new ZoneYear("America/Havana", 2021),
+      // A midnight inside a gap, half an hour from its end.
+      new ZoneYear("America/Toronto", 1919),
+      // A whole day skipped, 44 minutes and 30 seconds skipped, and four changes in a year.
+      new ZoneYear("Pacific/Apia", 2011),
+      new ZoneYear("Africa/Monrovia", 1972),
+      new ZoneYear("Africa/Casablanca", 2017));
+
   private VarkaLocalLineKernels() {
+  }
+
+  /**
+   * The windows of {@code zone} that the local times from {@code least} to {@code greatest} touch,
+   * by {@code java.time} alone: those that end after the first and start at or before the last.
+   */
+  public static List<Window> touched(String zone, long least, long greatest) {
+    var found = new ArrayList<Window>();
+    var rules = DateTimeUtils.getZoneId(zone).getRules();
+    // A local time is within 18 hours of its instant.
+    long until = Math.floorDiv(greatest, MICROS) + 2 * 86_400L;
+    var next = rules.nextTransition(
+        Instant.ofEpochSecond(Math.floorDiv(least, MICROS) - 2 * 86_400L));
+    while (next != null && next.toEpochSecond() <= until) {
+      long before = next.getOffsetBefore().getTotalSeconds() * MICROS;
+      long after = next.getOffsetAfter().getTotalSeconds() * MICROS;
+      long at = next.toEpochSecond() * MICROS;
+      var w = new Window(at + Math.min(before, after), at + Math.max(before, after), before, after);
+      if (w.hi() > least && w.lo() <= greatest) {
+        found.add(w);
+      }
+      next = rules.nextTransition(next.getInstant());
+    }
+    return found;
   }
 
   /** As {@link #run(VarkaFusedKernel, long[], Long[][])}, for the kernel of {@code root}. */
