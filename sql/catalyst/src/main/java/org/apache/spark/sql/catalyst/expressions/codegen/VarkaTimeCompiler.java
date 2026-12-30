@@ -401,6 +401,10 @@ final class VarkaTimeCompiler {
           && VarkaTypes.isNtz(c.dataType()) ->
           () -> sink.decline("CAST(time AS TIMESTAMP_NTZ) not rewritten by ComputeCurrentTime "
               + "reads the current date on every evaluation", c);
+      // CAST(time AS TINYINT | SMALLINT | INT | BIGINT): the whole seconds of the day.
+      case Cast c when c.child().dataType() instanceof TimeType
+          && c.dataType() instanceof IntegralType ->
+          () -> timeToIntegral(c, inputs, literals, sink);
       // The conversions with the epoch. A timestamp is its microseconds since the epoch in every
       // zone, so none of these reads one, and the two micros forms are their operand. The unix_
       // functions take a TIMESTAMP_NTZ too, whose count they convert as they do a TIMESTAMP's.
@@ -479,6 +483,39 @@ final class VarkaTimeCompiler {
       DeclineSink sink) {
     return longOperand(ntz, inputs, literals, sink)
         .map(t -> VarkaNodeCompiler.microsOfDay(t, sink));
+  }
+
+  /**
+   * {@code CAST(time AS <integral>)}: Spark's {@code timeToLong}, the floor division of the
+   * nanoseconds of the day by the nanoseconds of a second ({@code Cast.castToByte} and its kin).
+   * The count is non-negative, so the truncating division is the floor, and its quotient is the
+   * node {@code second(t)} divides by sixty, so the two share it. The quotient is under 86,400:
+   * a {@code BIGINT} and an {@code INT} hold every one, and the {@code INT} is a bare narrowing.
+   * A {@code SMALLINT} (past 09:06:07) and a {@code TINYINT} (past 00:02:07) do not, so there
+   * the quotient is range-guarded first. Spark raises {@code CAST_OVERFLOW} under ANSI and
+   * answers null under {@code LEGACY} and {@code TRY}, unlike a narrowing of an integral value,
+   * which keeps the low bits under {@code LEGACY}: the guard fails under ANSI and nulls
+   * otherwise.
+   */
+  private static Optional<VarkaVectorIR> timeToIntegral(
+      Cast c,
+      VarkaSlotTable inputs,
+      VarkaSlotTable literals,
+      DeclineSink sink) {
+    LaneType target = VarkaTypes.lane(c.dataType()).orElseThrow();
+    return longOperand(c.child(), inputs, literals, sink).map(t -> {
+      VarkaVectorIR seconds = new ConstDivide(t, DateTimeConstants.NANOS_PER_SECOND, DAY_OF_NANOS);
+      if (target == LaneType.LONG) {
+        return seconds;
+      }
+      VarkaTypes.IntegralRange range = VarkaTypes.integralRange(target);
+      if (range.max() >= DateTimeConstants.SECONDS_PER_DAY - 1) {
+        return new NarrowLane(seconds, target);
+      }
+      Overflow mode = VarkaNodeCompiler.overflowOf(c.evalMode()) == Overflow.FAIL
+          ? Overflow.FAIL : Overflow.NULL;
+      return new NarrowLane(new GuardedRange(seconds, range.min(), range.max(), mode), target);
+    });
   }
 
   /**

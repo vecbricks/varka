@@ -1671,7 +1671,21 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
           + s"AND CAST(dt AS BIGINT) BETWEEN ${Short.MinValue} AND ${Short.MaxValue}")),
       Row("try_cast(dt AS TINYINT)", "the whole seconds, null past the byte's range; the "
         + "division's 2^52 guard still declines; differential",
-        domain = Some(intervalCastDomain)))),
+        domain = Some(intervalCastDomain)),
+      // CAST(time AS <integral>): the whole seconds of the day, range-checked for a narrow
+      // target; Spark raises under ANSI and nulls under the legacy mode and TRY.
+      Row("CAST(t AS BIGINT)", "the whole seconds of the day, one division; no mode can fail; "
+        + "differential"),
+      Row("CAST(t AS INT)", "the whole seconds narrowed to the int lane, which holds every one; "
+        + "differential"),
+      Row("CAST(t AS SMALLINT)", "the whole seconds under the short's range guard, which raises "
+        + "under ANSI and nulls under the legacy mode; differential",
+        domain = Some("t < TIME'09:06:08'")),
+      Row("CAST(t AS TINYINT)", "the whole seconds under the byte's range guard, which raises "
+        + "under ANSI and nulls under the legacy mode; differential",
+        domain = Some("t < TIME'00:02:08'")),
+      Row("try_cast(t AS SMALLINT)", "the nulling guard over the short's range; differential"),
+      Row("try_cast(t AS TINYINT)", "the nulling guard over the byte's range; differential"))),
 
     Family("Integral cast predicates", predicates = true, Seq(
       Row("CAST(y1 AS BOOLEAN)", "x != 0, which cannot fail; exhaustive"),
