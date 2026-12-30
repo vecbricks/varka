@@ -53,6 +53,7 @@ import org.apache.spark.sql.catalyst.expressions.NamedExpression;
 import org.apache.spark.sql.catalyst.expressions.SubtractTimestamps;
 import org.apache.spark.sql.catalyst.expressions.TimestampAdd;
 import org.apache.spark.sql.catalyst.expressions.TimestampAddInterval;
+import org.apache.spark.sql.catalyst.expressions.TimestampAddYMInterval;
 import org.apache.spark.sql.catalyst.expressions.TimestampDiff;
 import org.apache.spark.sql.catalyst.expressions.ToUTCTimestamp;
 import org.apache.spark.sql.catalyst.expressions.TruncTimestamp;
@@ -60,6 +61,7 @@ import org.apache.spark.sql.catalyst.expressions.UnaryMinus;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaAdmission;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.Greatest;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChrono;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChronoNodes.AddMonths;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChronoNodes.TruncDate;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChronoZone;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.GuardedRange;
@@ -595,6 +597,8 @@ public final class VarkaZoneCompilerSuite {
 
   private static final Attribute L = VarkaSqlResolve.column("l", DataTypes.LongType);
   private static final Attribute I = VarkaSqlResolve.column("i", DataTypes.IntegerType);
+  private static final Attribute YM =
+      VarkaSqlResolve.column("ym", DataTypes.createYearMonthIntervalType());
 
   private static Literal count(Long value) {
     return new Literal(value, DataTypes.LongType);
@@ -649,9 +653,9 @@ public final class VarkaZoneCompilerSuite {
     }
   }
 
-  /** The kernel of {@code entry} over {@code ts}, {@code l} and {@code i}. */
+  /** The kernel of {@code entry} over {@code ts}, {@code l}, {@code i} and {@code ym}. */
   private static CompiledVarkaProjection ofCounts(Expression entry) {
-    Seq<Attribute> columns = CollectionConverters.asScala(List.of(TS, L, I)).toSeq();
+    Seq<Attribute> columns = CollectionConverters.asScala(List.of(TS, L, I, YM)).toSeq();
     Seq<NamedExpression> entries =
         CollectionConverters.asScala(List.of(VarkaSqlResolve.named(entry, "o"))).toSeq();
     return VarkaExpressionCompiler.compile(entries, columns, VarkaMatrixRuns.BASE).orElseThrow();
@@ -692,6 +696,138 @@ public final class VarkaZoneCompilerSuite {
     assertEquals(moved(instant, wrapping(IntOp.MUL, new GuardedRange(
         new WidenLane(new ColumnRef(0, LaneType.INT)), -bound, bound), slot(0))), ofInt);
     assertEquals(5, height(ofInt));
+  }
+
+  // ---------------------------------------------------------------------------------------------
+  // An instant plus months
+
+  private static Literal months(Integer value) {
+    return new Literal(value, DataTypes.createYearMonthIntervalType());
+  }
+
+  private static TimestampAddYMInterval plusMonths(
+      Expression ts, Expression interval, String zone) {
+    return new TimestampAddYMInterval(ts, interval, Option.apply(zone), false);
+  }
+
+  /** {@code instant} moved by {@code months} in {@code zone}: UTC, +01:00 or one that changes. */
+  private static VarkaVectorIR inMonths(
+      VarkaVectorIR instant, VarkaVectorIR months, String zone) {
+    boolean offset = zone.equals("+01:00");
+    boolean changes = !offset && !zone.equals("UTC");
+    VarkaVectorIR local = changes ? new ToLocal(instant, 0)
+        : !offset ? instant : wrapping(IntOp.ADD, new GuardedRange(instant,
+            Long.MIN_VALUE + EIGHTEEN_HOURS, Long.MAX_VALUE - EIGHTEEN_HOURS), slot(0));
+    // A fixed offset is the first literal, and the day's are after it.
+    int at = offset ? 1 : 0;
+    var day = new GuardedRange(new NarrowLane(wholeDays(local, at)),
+        VarkaRangeAnalysis.NTZ_MIN_DAYS, VarkaChrono.NARROW_MAX_DAYS);
+    var moved = new AddMonths(day, months);
+    if (!changes) {
+      return wrapping(IntOp.ADD, instant, wrapping(IntOp.MUL,
+          new WidenLane(wrapping(IntOp.SUB, moved, day)), slot(at + 3)));
+    }
+    var timeOfDay = wrapping(IntOp.SUB, local, wrapping(IntOp.MUL, wholeDays(local, 0), slot(3)));
+    return new ToInstantKept(
+        wrapping(IntOp.ADD, wrapping(IntOp.MUL, new WidenLane(moved), slot(3)), timeOfDay),
+        wrapping(IntOp.SUB, local, instant), 0);
+  }
+
+  @Test
+  @DisplayName("ts plus and minus months, and timestampadd by months, quarters and years, move "
+      + "the local date and keep the time of day and the offset, or the days of the TIMESTAMP_NTZ "
+      + "where the offset is one")
+  void monthsMoveTheLocalDate() {
+    var first = new ColumnRef(0, LaneType.INT);
+    var second = new ColumnRef(1, LaneType.INT);
+    var later = new ColumnRef(1, LaneType.LONG);
+    var literal = new LiteralSlot(0, LaneType.INT);
+    var widened = new Cast(I, DataTypes.LongType, Option.empty(), EvalMode.ANSI());
+    record Case(Expression sum, VarkaVectorIR instant, VarkaVectorIR months, List<Integer> ints) {}
+    for (String zone : List.of("America/Los_Angeles", "UTC", "+01:00")) {
+      for (Case c : List.of(
+          new Case(plusMonths(TS, YM, zone), INSTANT, second, List.of()),
+          new Case(plusMonths(TS, new UnaryMinus(YM, true), zone), INSTANT,
+              new IntNeg(Overflow.FAIL, second), List.of()),
+          new Case(plusMonths(TS, months(-13), zone), INSTANT, literal, List.of(-13)),
+          // What the optimizer has not folded.
+          new Case(plusMonths(TS, new UnaryMinus(months(1), true), zone), INSTANT,
+              new IntNeg(Overflow.WRAP, literal), List.of(1)),
+          // The count is compiled first, so the timestamp is input 1.
+          new Case(added("MONTH", widened, zone), later, first, List.of()),
+          new Case(added("quarter", widened, zone), later,
+              wrapping(IntOp.MUL, new GuardedRange(first, -8192, 8188), literal), List.of(3)),
+          new Case(added("YEAR", L, zone), later, wrapping(IntOp.MUL,
+              new NarrowLane(new GuardedRange(INSTANT, -2048, 2047)), literal), List.of(12)),
+          new Case(added("YEAR", count(-2L), zone), INSTANT, literal, List.of(-24)))) {
+        var kernel = ofCounts(c.sum());
+        String at = zone + ": " + c.sum();
+        assertEquals(List.of(inMonths(c.instant(), c.months(), zone)), kernel.outputs(), at);
+        assertEquals(c.ints(), kernel.literals(), at);
+        var days = new ArrayList<>(List.of(13L, 63L, 1 - ODD_DAY, MICROS_PER_DAY));
+        if (zone.equals("+01:00")) {
+          days.addFirst(HOUR);
+        }
+        assertEquals(days, kernel.longLiterals(), at);
+        assertEquals(zone.startsWith("America") ? List.of(zone) : List.of(), kernel.zones(), at);
+        assertEquals(c.months() instanceof IntNeg
+            ? Set.of(VarkaFamily.INTERVAL, VarkaFamily.ZONE) : Set.of(VarkaFamily.ZONE),
+            Set.copyOf(kernel.families()), at);
+        // Under the cap of 16 of a kernel of ints and longs.
+        assertEquals(zone.equals("UTC") ? 12 : zone.equals("+01:00") ? 14 : 13,
+            height(kernel.outputs().getFirst()), at);
+      }
+    }
+  }
+
+  @Test
+  @DisplayName("a null count, one past the month arithmetic, a zone of no rules, a family that is "
+      + "off, a host of two long lanes and a tree past the chain cap decline months by name")
+  void declinedMonths() {
+    var zone = "America/Los_Angeles";
+    Attribute d = VarkaSqlResolve.column("d", DataTypes.DateType);
+    Seq<Attribute> columns = CollectionConverters.asScala(List.of(TS, YM, I, L, d)).toSeq();
+    String past = "month count outside the range the emitter's magic multiply covers";
+    String deep = "exceeds the emitter's fused budget";
+    Set<VarkaFamily> none = Set.of();
+    record Case(Expression sum, Set<VarkaFamily> off, boolean twoLanes, String reason) {}
+    var cases = new ArrayList<>(List.of(
+        new Case(plusMonths(TS, months(24_565), zone), none, false, past),
+        new Case(added("MONTH", count(-24_577L), zone), none, false, past),
+        new Case(added("QUARTER", count(8_189L), "UTC"), none, false, past),
+        new Case(added("YEAR", count(null), zone), none, false,
+            "timestampadd's quantity folds to null or raises"),
+        new Case(plusMonths(TS, YM, "Nowhere/Land"), none, false,
+            VarkaZoneCompiler.unresolvedReason("Nowhere/Land")),
+        new Case(plusMonths(TS, YM, zone), Set.of(VarkaFamily.ZONE), false,
+            VarkaFamily.ZONE.offReason()),
+        new Case(plusMonths(TS, new UnaryMinus(YM, true), zone), Set.of(VarkaFamily.INTERVAL),
+            false, VarkaFamily.INTERVAL.offReason()),
+        new Case(plusMonths(TS, YM, zone), none, true,
+            VarkaZoneCompiler.TWO_LANE_LOCAL_RULE_REASON),
+        new Case(added("MONTH", L, zone), none, true,
+            VarkaZoneCompiler.TWO_LANE_LOCAL_RULE_REASON),
+        new Case(plusMonths(TS, YM, "+01:00"), none, true, null)));
+    // A DATE is cast to its midnight in the zone, which the sum is over.
+    Map.of(zone, deep, "+01:00", deep, "UTC", "").forEach((id, reason) -> {
+      var midnight = new Cast(d, DataTypes.TimestampType, Option.apply(id), EvalMode.ANSI());
+      cases.add(new Case(plusMonths(midnight, YM, id), none, false,
+          reason.isEmpty() ? null : reason));
+      cases.add(new Case(new Hour(plusMonths(TS, YM, id), Option.apply(id)), none, false, deep));
+    });
+    for (Case c : cases) {
+      Seq<NamedExpression> entry =
+          CollectionConverters.asScala(List.of(VarkaSqlResolve.named(c.sum(), "o"))).toSeq();
+      // The cap of an auto option, whatever the run's is.
+      var declines = VarkaExpressionCompiler.declines(entry, columns,
+          VarkaMatrixRuns.BASE.withMaxChainDepth(16), new VarkaAdmission(c.off(), c.twoLanes()));
+      String reason = declines.isEmpty() ? null : declines.get(0).reason();
+      if (deep.equals(c.reason())) {
+        assertTrue(reason != null && reason.contains(deep), c + ": " + reason);
+      } else {
+        assertEquals(c.reason(), reason, c.toString());
+      }
+    }
   }
 
   // ---------------------------------------------------------------------------------------------

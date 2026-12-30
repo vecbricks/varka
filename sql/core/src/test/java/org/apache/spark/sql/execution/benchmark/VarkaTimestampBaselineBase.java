@@ -233,8 +233,9 @@ public abstract class VarkaTimestampBaselineBase extends VarkaSqlBenchmarkBase {
    */
   static final List<String> TWO_LANE_REFUSED_DST =
       List.of("CAST(d@ AS TIMESTAMP)", "ts@ + INTERVAL '1' DAY", "ts@ + dt#",
-          "timestampadd(DAY, q#, ts@)", "timestampadd(DAY, k#, ts@)", "date_trunc('DAY', ts@)",
-          "date_trunc('HOUR', ts@)", "date_trunc('MONTH', ts@)");
+          "ts@ + INTERVAL '1' MONTH", "timestampadd(DAY, q#, ts@)", "timestampadd(DAY, k#, ts@)",
+          "timestampadd(MONTH, q#, ts@)", "timestampadd(MONTH, k#, ts@)",
+          "date_trunc('DAY', ts@)", "date_trunc('HOUR', ts@)", "date_trunc('MONTH', ts@)");
 
   /** {@code all} as a session plans it that refuses two-lane conditions where {@code declines}. */
   static List<Timed> refusing(List<Timed> all, boolean declines) {

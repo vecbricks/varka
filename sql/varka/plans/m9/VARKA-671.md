@@ -381,6 +381,56 @@ other skip the new coverage rows need, as under `zoneForm=ONE`, follows the firs
 two words, with one carry by the sign; a timestamp here is one word of microseconds, and the checked
 sum is the whole of that step. `VChrono.toInstantKept` is the rule `ToInstantKept` has already.
 
+**Part c is built** on the branch `varka-671c-month-interval`, by section 3.1. It has not been
+compiled or run yet.
+
+*The range rule's proof.* `AddMonths` has its rule in `VarkaOperandRange`: the ends are the least day
+moved by the least count and the greatest by the greatest. Section 4 names `range_analysis.smt2`.
+The proof is two tests of `VarkaOperandRangeSuite` in its place, as `TruncDate`'s is: every day of
+two 400-year cycles under fourteen counts, and the least and greatest of all sums of whole ranges
+about the ends of months. `VarkaRangeProofsSuite` lists both.
+
+*What the rule fuses besides.* A zone node over a date moved by months had no range, and declined.
+`CAST(add_months(d, n) AS TIMESTAMP)` and `CAST(ntz + ym AS TIMESTAMP)` now fuse in a zone whose
+offset changes. The range of the second is about three times as wide as its values, since the rules
+do not see that `(moved - day) * D` is as long as the count makes it. That costs steps, or a decline
+of a batch of a few years, and never an answer. The sum of 3.1 has no such term.
+
+*The depths, counted by hand* and held by `VarkaZoneCompilerSuite`: 13 where the offset changes, 12
+under UTC and 14 under another fixed offset, for a literal and a column alike. The cap is 16.
+
+*What waits for the cap of 32.* In a zone whose offset changes:
+
+- `hour(ts + ym)` and the other times of day, about 23 deep;
+- `CAST(ts + ym AS DATE)`, about 20, and the calendar fields over it;
+- `ts + ym` and `timestampadd(MONTH, q, ts)` over a `DATE`, 17, and 19 under a fixed offset other
+  than UTC's.
+
+The first two are over 16 in every zone, under UTC too, as their `TIMESTAMP_NTZ` twins are. Under UTC
+a `DATE` start is 15 deep and fuses.
+
+*What declines besides.* A count that is computed and is no int arithmetic, such as
+`ts + make_ym_interval(y, m)` or `timestampadd(MONTH, year(d), ts)`, as over a `TIMESTAMP_NTZ`. A
+column with counts far apart spans more than eight changes, so its batch goes to the row engine, for
+row 693.
+
+*The coverage rows.* `i` and `ym` hold their types' extremes, and no batch of theirs is served where
+the offset changes. The rows with a count that differs take it from `hour(t) - 12`, a year either
+way.
+
+*The benchmark.* `ts + INTERVAL '1' MONTH` is a fused section. `timestampadd(MONTH, q, ts)` is one
+whose batches all decline, and `timestampadd(MONTH, k, ts)` is the one a kernel serves. The class has
+50 sections in place of 48.
+
+*The option matrix.* No skip is added. The tree of months has no checked sum, and the one test whose
+row overflows, the least `ym` subtracted, declines by the count's guard with `checkIntOverflow=false`
+too. Under `zoneForm=ONE` the skips hold one row of each family, which part c does not change.
+
+*The census marks* of `ntz_plus_ym`, `timestampadd` and `datetime_sub`, each in full, wait for
+`coverage.json`, as the parts before did.
+
+*Against vechrono.* Nothing is taken: its main sources move no value by months.
+
 ## 10. Questions for the owner or the lead
 
 1. **The chain cap for trees that mix lanes.** `timestampdiff` by months (about 24 deep) and

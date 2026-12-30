@@ -510,8 +510,13 @@ A `TIMESTAMP` plus or minus a day-time interval, a literal or a column, fuses. T
 interval are calendar days in the zone: `ts + INTERVAL '1' DAY` has the same local time a day later,
 so it is 23 or 25 hours on across a change. A result that the clocks repeated keeps the offset `ts`
 had, and one that they skipped moves later by the length of the gap. The rest of the interval is
-added after. `timestampadd` by a unit up to a week fuses too: a count of days or weeks is of
-calendar days, and one of a shorter unit is added to the instant and reads no zone.
+added after. `timestampadd` fuses too: a count of days or weeks is of calendar days, and one of a
+shorter unit is added to the instant and reads no zone.
+
+A year-month interval, a literal or a column, and `timestampadd` by months, quarters or years move
+the date in the zone by calendar months, held to the end of a shorter month, and keep the time of
+day. The result becomes an instant by the same rules. A batch with a count outside -24576 to 24564
+months goes to the row engine.
 
 A batch of a sum with a column spans the changes from the least instant plus the least interval to
 the greatest plus the greatest. Over a year of rows in a zone with two changes a year, intervals
@@ -552,15 +557,16 @@ What goes to the row engine:
   and the second under `value-range` where the offset is fixed. For `convert_timezone` both limits
   hold, the first for the instant between its two zones.
 * A batch with a local date before 1 March -12799 or after 15 August 33134, for `year(ts)` to
-  `weekofyear(ts)`, `last_day(ts)`, `add_months(ts, n)` and `trunc(ts, fmt)` by a month or more.
-  They fuse, and are exact between those days only. `dayofweek(ts)`, `weekday(ts)`,
-  `next_day(ts, day)` and `trunc(ts, 'WEEK')` have no such limit.
+  `weekofyear(ts)`, `last_day(ts)`, `add_months(ts, n)`, `trunc(ts, fmt)` by a month or more and a
+  `TIMESTAMP` plus months. They fuse, and are exact between those days only. `dayofweek(ts)`,
+  `weekday(ts)`, `next_day(ts, day)` and `trunc(ts, 'WEEK')` have no such limit.
 * A field of a computed timestamp whose computation holds a node with no range rule, in a zone
   whose offset changes. `EXPLAIN` names the node. A field or a cast over `greatest`, `least`,
   `IF`, `CASE` or a sum fuses.
-* `timestampadd` of a `TIMESTAMP` by months, quarters or years, for now. For now also a field or the
-  date of `ts` plus an interval column in a zone whose offset changes: such a kernel has more steps
-  in a row than are allowed, and `EXPLAIN` says that it exceeds the fused budget.
+* For now a field or the date of `ts` plus a day-time interval column in a zone whose offset
+  changes, a field or the date of `ts` plus months in any zone, and a `DATE` column plus months as a
+  `TIMESTAMP` (`timestampadd(MONTH, 1, d)`) in any zone but UTC: such a kernel has more steps in a
+  row than are allowed, and `EXPLAIN` says that it exceeds the fused budget.
 * `from_utc_timestamp`, `to_utc_timestamp` and `convert_timezone` whose time zone is a column. An id
   that names no zone goes there too, and raises Spark's error.
 * `date_trunc` whose unit is a column, and one whose unit is null or names none, which is null in
@@ -570,10 +576,10 @@ What goes to the row engine:
   `QUARTER` and `YEAR` a batch with a year outside -12799 to 33134 goes there, under `value-range`.
 * `convert_timezone` of a `TIMESTAMP`, for now: Spark casts it to `TIMESTAMP_NTZ` first.
 * The cast of a `DATE` to `TIMESTAMP`, a `TIMESTAMP` plus an interval column, a literal of a day or
-  more or, by `timestampadd`, days or weeks, and `date_trunc` to `MINUTE` or longer, in a zone whose
-  offset changes, on an x86 host whose 64-bit vectors have two lanes: their kernels would be no
-  faster there. Without AVX512DQ such a host leaves `date_trunc` from `MILLISECOND` to `HOUR` to the
-  row engine in every zone.
+  more or, by `timestampadd`, days or longer units, and `date_trunc` to `MINUTE` or longer, in a
+  zone whose offset changes, on an x86 host whose 64-bit vectors have two lanes: their kernels would
+  be no faster there. Without AVX512DQ such a host leaves `date_trunc` from `MILLISECOND` to `HOUR`
+  to the row engine in every zone.
 * A field in a zone whose rules Varka's own copy of them does not reproduce. No zone of the JDK's
   data is one.
 

@@ -412,12 +412,24 @@ final class VarkaChronoCompiler {
       VarkaVectorIR months,
       VarkaSlotTable literals,
       DeclineSink sink) {
-    if (t.laneType() != LaneType.LONG) {
-      return sink.decline("a timestamp_ntz operand that is not on the long lane", whole);
-    }
-    VarkaVectorIR date = VarkaNodeCompiler.ntzDay(new VarkaConversionNodes.NarrowLane(
-        VarkaNodeCompiler.floorDivLong(t, DateTimeConstants.MICROS_PER_DAY, sink)));
-    return admitCalendar(date, whole, literals, sink).map(day -> {
+    return t.laneType() != LaneType.LONG
+        ? sink.decline("a timestamp_ntz operand that is not on the long lane", whole)
+        : monthShift(whole, t, t, months, literals, sink);
+  }
+
+  /**
+   * {@code t} plus the days that {@code months} move the date of {@code local}, as {@link
+   * #ntzMonthShift} has it. {@code local} is {@code t} itself or its local time in a zone of one
+   * offset, where the days are as long on the instant as on the clock.
+   */
+  static Optional<VarkaVectorIR> monthShift(
+      Expression whole,
+      VarkaVectorIR t,
+      VarkaVectorIR local,
+      VarkaVectorIR months,
+      VarkaSlotTable literals,
+      DeclineSink sink) {
+    return calendarDayOf(whole, local, literals, sink).map(day -> {
       var moved = new VarkaChronoNodes.AddMonths(day, months);
       var days = new VarkaConversionNodes.WidenLane(
           new VarkaIntNodes.IntArith(IntOp.SUB, Overflow.WRAP, moved, day));
@@ -427,7 +439,48 @@ final class VarkaChronoCompiler {
   }
 
   /**
-   * {@code timestampadd(unit, q, t)} by MONTH, QUARTER or YEAR over an NTZ value: Spark's
+   * {@code local}, a local time in microseconds, with its date moved by {@code months} and its
+   * time of day kept: the moved day's midnight plus the time of day. {@link #monthShift} over
+   * {@code local} alone has the same value, but {@code VarkaOperandRange} sees no bound on the
+   * change of day there. Here the sum's range is the range of the moved days, which a zone node
+   * over it needs. The sum is exact for the reason {@link #ntzMonthShift} gives.
+   */
+  static Optional<VarkaVectorIR> localPlusMonths(
+      Expression whole,
+      VarkaVectorIR local,
+      VarkaVectorIR months,
+      VarkaSlotTable literals,
+      DeclineSink sink) {
+    return calendarDayOf(whole, local, literals, sink).map(day ->
+        new VarkaIntNodes.IntArith(IntOp.ADD, Overflow.WRAP,
+            VarkaNodeCompiler.midnightOf(new VarkaConversionNodes.WidenLane(
+                new VarkaChronoNodes.AddMonths(day, months)), sink),
+            VarkaNodeCompiler.microsOfDay(local, sink)));
+  }
+
+  /** The date of {@code local}, held to {@link VarkaNodeCompiler#ntzDay}'s range. */
+  private static Optional<VarkaVectorIR> calendarDayOf(
+      Expression whole, VarkaVectorIR local, VarkaSlotTable literals, DeclineSink sink) {
+    return admitCalendar(VarkaNodeCompiler.ntzDay(VarkaNodeCompiler.dateOfLocal(local, sink)),
+        whole, literals, sink);
+  }
+
+  /**
+   * {@code timestampadd(unit, q, t)} by MONTH, QUARTER or YEAR over an NTZ value: its count of
+   * months ({@link #timestampAddMonthsCount}) and then {@link #ntzMonthShift}.
+   */
+  private static Optional<VarkaVectorIR> ntzTimestampAddMonths(
+      TimestampAdd n,
+      VarkaSlotTable inputs,
+      VarkaSlotTable literals,
+      DeclineSink sink) {
+    return timestampAddMonthsCount(n, inputs, literals, sink).flatMap(months ->
+        VarkaNodeCompiler.compileNode(n.timestamp(), inputs, literals, sink)
+            .flatMap(t -> ntzMonthShift(n, t, months, literals, sink)));
+  }
+
+  /**
+   * The months {@code timestampadd} adds by a {@link #isMonthUnit unit of months}: Spark's
    * {@code timestampAdd}, which narrows {@code q} with {@code toIntExact}, multiplies it by the
    * unit's {@code k} months with an int {@code multiplyExact}, and moves {@code t} by that many
    * months, raising {@code DATETIME_OVERFLOW} where either fails, in every mode. The count is
@@ -436,7 +489,7 @@ final class VarkaChronoCompiler {
    * literal folds; an int column is read as itself, bare at a month, where {@code AddMonths}'
    * own guard bounds it; a bigint is narrowed under the guard.
    */
-  private static Optional<VarkaVectorIR> ntzTimestampAddMonths(
+  static Optional<VarkaVectorIR> timestampAddMonthsCount(
       TimestampAdd n,
       VarkaSlotTable inputs,
       VarkaSlotTable literals,
@@ -478,14 +531,9 @@ final class VarkaChronoCompiler {
                 narrowed, VarkaNodeCompiler.intSlot(k, literals));
           });
     }
-    Optional<VarkaVectorIR> admitted = count.flatMap(v -> VarkaNodeCompiler.admitted(
+    return count.flatMap(v -> VarkaNodeCompiler.admitted(
         VarkaOperandPosition.MONTH_COUNT, v, q,
         "month count that lowers to a node the month-count position does not take", sink));
-    if (admitted.isEmpty()) {
-      return admitted;
-    }
-    return VarkaNodeCompiler.compileNode(n.timestamp(), inputs, literals, sink)
-        .flatMap(t -> ntzMonthShift(n, t, admitted.get(), literals, sink));
   }
 
   /**
@@ -1422,14 +1470,13 @@ final class VarkaChronoCompiler {
       int level,
       VarkaSlotTable literals,
       DeclineSink sink) {
-    VarkaVectorIR day = VarkaNodeCompiler.dateOfLocal(local, sink);
     if (level == DateTimeUtils$.MODULE$.TRUNC_TO_WEEK()) {
-      return Optional.of(mondayOf(day, literals));
+      return Optional.of(mondayOf(VarkaNodeCompiler.dateOfLocal(local, sink), literals));
     }
     TruncLevel period = level == DateTimeUtils$.MODULE$.TRUNC_TO_MONTH() ? TruncLevel.MONTH
         : level == DateTimeUtils$.MODULE$.TRUNC_TO_QUARTER() ? TruncLevel.QUARTER
         : TruncLevel.YEAR;
-    return admitCalendar(VarkaNodeCompiler.ntzDay(day), whole, literals, sink)
+    return calendarDayOf(whole, local, literals, sink)
         .map(d -> new VarkaChronoNodes.TruncDate(d, period));
   }
 

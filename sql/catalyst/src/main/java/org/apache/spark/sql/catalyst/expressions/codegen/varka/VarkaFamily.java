@@ -123,9 +123,9 @@ public enum VarkaFamily {
   /** {@code VarkaZoneCompiler}. */
   ZONE("zone", "zone", "hour, minute and second of a TIMESTAMP and the cast of a TIMESTAMP to"
       + " DATE, which the calendar fields of a TIMESTAMP read, each in the session time zone, and"
-      + " the cast of a TIMESTAMP_NTZ or of a DATE to TIMESTAMP, and a TIMESTAMP plus or minus a"
-      + " day-time interval, and the difference of two TIMESTAMPs, and timestampadd and"
-      + " timestampdiff of TIMESTAMPs up to a week, under every zone; and from_utc_timestamp and"
+      + " the cast of a TIMESTAMP_NTZ or of a DATE to TIMESTAMP, and a TIMESTAMP plus or minus an"
+      + " interval, and the difference of two TIMESTAMPs, and timestampadd of a TIMESTAMP and"
+      + " timestampdiff of two up to a week, under every zone; and from_utc_timestamp and"
       + " to_utc_timestamp of a TIMESTAMP, each in the literal zone it is given, and"
       + " convert_timezone of a TIMESTAMP_NTZ between two literal zones, and date_trunc of a"
       + " TIMESTAMP to a literal unit"),

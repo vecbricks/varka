@@ -30,7 +30,6 @@ import org.apache.spark.sql.catalyst.expressions.SecondWithFraction;
 import org.apache.spark.sql.catalyst.expressions.SecondsToTimestamp;
 import org.apache.spark.sql.catalyst.expressions.SubtractTimestamps;
 import org.apache.spark.sql.catalyst.expressions.TimeBucket;
-import org.apache.spark.sql.catalyst.expressions.TimestampAdd;
 import org.apache.spark.sql.catalyst.expressions.TimestampAddInterval;
 import org.apache.spark.sql.catalyst.expressions.TimestampAddYMInterval;
 import org.apache.spark.sql.catalyst.expressions.TryEval;
@@ -104,9 +103,6 @@ final class VarkaZonedDeclines {
       // optimizer's rewrite, arrive as this call.
       case StaticInvoke si when "makeTimestamp".equals(si.functionName()) ->
           notYet("make_timestamp", 670);
-      case TimestampAddYMInterval _ ->
-          notYet("a TIMESTAMP plus a year-month interval", 671);
-      case TimestampAdd _ -> notYet("timestampadd of a TIMESTAMP by months", 671);
       case SecondsToTimestamp _ -> notYet("timestamp_seconds", 667);
       case MillisToTimestamp _ -> notYet("timestamp_millis", 667);
       case MicrosToTimestamp _ -> notYet("timestamp_micros", 667);

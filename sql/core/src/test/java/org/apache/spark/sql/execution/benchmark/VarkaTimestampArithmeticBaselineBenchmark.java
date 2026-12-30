@@ -66,13 +66,15 @@ public class VarkaTimestampArithmeticBaselineBenchmark extends VarkaTimestampBas
         Form.one("timestampdiff(DAY, ts@, ts2@)", Fusion.WHOLE),
         Form.one("timestampdiff(MONTH, ts@, ts2@)", Fusion.NONE),
         Form.one("ts@ + dt#", Fusion.WHOLE),
-        Form.one("ts@ + INTERVAL '1' MONTH", Fusion.NONE),
+        Form.one("ts@ + INTERVAL '1' MONTH", Fusion.WHOLE),
         Form.one("ts@ + INTERVAL '1' HOUR", Fusion.WHOLE),
         Form.one("timestampadd(HOUR, q#, ts@)", Fusion.WHOLE),
-        // The local-line table of VARKA-693 is to serve it: about twelve changes a batch.
+        // The local-line table of VARKA-693 is to serve the counts q: about twelve changes a
+        // batch in days and over three hundred in months.
         Form.past("timestampadd(DAY, q#, ts@)"),
         Form.one("timestampadd(DAY, k#, ts@)", Fusion.WHOLE),
-        Form.one("timestampadd(MONTH, q#, ts@)", Fusion.NONE),
+        Form.past("timestampadd(MONTH, q#, ts@)"),
+        Form.one("timestampadd(MONTH, k#, ts@)", Fusion.WHOLE),
         Form.twin("ntz@ + INTERVAL '1' DAY", Fusion.WHOLE),
         Form.twin("ntz@ - ntz2@", Fusion.WHOLE),
         Form.twin("ntz@ + dt#", Fusion.WHOLE),
