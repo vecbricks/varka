@@ -129,16 +129,18 @@ public final class VarkaKernelRunner {
 
   /**
    * The arguments of one time zone node, which are written before each call ({@link
-   * VarkaBatchArgs}).
+   * VarkaBatchArgs}), or once for all where they are its zone's table.
    *
    * @param program the node and where its arguments lie in {@link #longArgs}
    * @param input the position among the kernel's inputs of the column the node reads, or -1 where
    *   its operand is computed
    * @param zone the offsets of the node's zone, as {@link VarkaBatchArgs#dataOf} gives them
-   * @param steps how many changes of offset the kernel follows in one batch
+   * @param steps how many changes of offset the kernel follows in one batch, -1 for a table
+   * @param table whether the arguments are the zone's table, which the caller has written into
+   *   {@link #longArgs} and which no batch changes
    */
   public record BatchProgram(VarkaBatchArgs.Program program, int input, VarkaZoneData zone,
-      int steps) {}
+      int steps, boolean table) {}
 
   /** Test hooks, read per batch: a kernel failure injected, a decline forced. */
   public interface Hooks {
@@ -355,9 +357,9 @@ public final class VarkaKernelRunner {
 
   /**
    * Writes every program's arguments from the ranges of the batch in hand ({@link
-   * VarkaBatchRanges#measure}), which the caller has found the kernel's steps to cover. All of a
-   * program's entries are written for each batch, so none stays from the batch before. Nothing is
-   * allocated.
+   * VarkaBatchRanges#measure}), which the caller has found the kernel to cover. All of a program's
+   * entries are written for each batch, so none stays from the batch before; a table's program is
+   * passed over. Nothing is allocated.
    */
   private void fillBatchArgs() {
     if (ranges == null) {
@@ -365,6 +367,9 @@ public final class VarkaKernelRunner {
     }
     for (int i = 0; i < programs.length; i++) {
       BatchProgram p = programs[i];
+      if (p.table()) {
+        continue;
+      }
       if (!ranges.live(i)) {
         VarkaBatchArgs.neutral(p.program(), longArgs);
         continue;

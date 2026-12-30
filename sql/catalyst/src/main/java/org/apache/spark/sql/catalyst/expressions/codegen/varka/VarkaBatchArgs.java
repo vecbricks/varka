@@ -81,9 +81,17 @@ public final class VarkaBatchArgs {
   /**
    * How many arguments {@code node} reads under {@code form}: the offset that holds first in the
    * batch, then {@link #stepWidth} numbers for each step. The changes rise, and steps to spare
-   * come last ({@link #NEVER}).
+   * come last ({@link #NEVER}). Under {@link ZoneForm#TABLE} it reads its zone's table
+   * ({@link VarkaZoneTable}), which does not depend on the batch.
    */
   public static int count(Zoned node, ZoneForm form) {
+    if (form == ZoneForm.TABLE) {
+      return switch (node) {
+        case ToLocal _ -> VarkaZoneTable.LONGS;
+        case ToInstant _, ToInstantKept _ ->
+            throw VarkaErrors.illegalState(VarkaKernelPlan.ZONE_LOCAL_TABLE_REASON);
+      };
+    }
     return 1 + stepWidth(node) * form.steps();
   }
 
@@ -126,9 +134,13 @@ public final class VarkaBatchArgs {
 
   /**
    * Writes the arguments of a batch with no live row, whose answers nobody reads: no offset, and
-   * no step that stands for a change.
+   * no step that stands for a change. A table is refused: it holds for every batch, and this
+   * would write over it.
    */
   public static void neutral(Program program, long[] args) {
+    if (program.count() == VarkaZoneTable.LONGS) {
+      throw VarkaErrors.illegalArgument("a table is not written for a batch: " + program.node());
+    }
     int end = program.first() + program.count();
     int width = stepWidth(program.node());
     args[program.first()] = 0L;
@@ -206,6 +218,11 @@ public final class VarkaBatchArgs {
     @Override
     public void toLocalArgs(long least, long greatest, int steps, long[] args, int first) {
       zone.toInstantArgs(node, least, greatest, steps, args, first);
+    }
+
+    @Override
+    public boolean toLocalTable(long[] args, int first) {
+      throw VarkaErrors.illegalState("no table form reads the local line (VARKA-693)");
     }
 
     @Override

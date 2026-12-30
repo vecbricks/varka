@@ -692,10 +692,10 @@ final class VarkaBodyEmitter {
   }
 
   /**
-   * The {@code int[]} a gathering {@code TableLookup} spills its index vector into, once a body:
-   * the thread's own, {@link VarkaScratch#lookupSpill}, which holds the int vector of any width,
-   * so a warmed batch allocates nothing. The body fills it and gathers from it at once, and a
-   * thread runs one body at a time, so one array serves every body and kernel on the thread.
+   * The {@code int[]} a gathering {@code TableLookup} or zone node spills its index vector into,
+   * once a body: the thread's own, {@link VarkaScratch#lookupSpill}, which holds the int vector of
+   * any width, so a warmed batch allocates nothing. The body fills it and gathers from it at once,
+   * and a thread runs one body at a time, so one array serves every body and kernel on the thread.
    */
   private static void emitLookupSpill(CodeBuilder cb, Slots s) {
     if (s.lookupSpill < 0) {

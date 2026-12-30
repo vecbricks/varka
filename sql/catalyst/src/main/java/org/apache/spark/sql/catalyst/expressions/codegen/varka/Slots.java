@@ -89,6 +89,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNode
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.ConstDivide;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.FloatRemainder;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.NarrowGroupStore;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.ZoneForm;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaHashNodes.CanonicalBits;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaHashNodes.HashStep;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.BitCount;
@@ -231,11 +232,14 @@ final class Slots {
 
   /** The scratch local of a {@link CanonicalFloat}: its operand, read by the add and the test. */
   final Map<VarkaVectorIR, int[]> canonTmp = new HashMap<>();
-  /** The long locals of a node's batch arguments ({@link VarkaBatchArgs}), one an argument. */
+  /**
+   * The long locals of a node's batch arguments ({@link VarkaBatchArgs}), one an argument; none
+   * for a table, which the body gathers from.
+   */
   final Map<VarkaVectorIR, int[]> batchArgLocal = new HashMap<>();
   /**
-   * The vector locals of a zone node with steps: its operand, which every step compares, and the
-   * kept offset of a node that has one.
+   * The vector locals of a zone node with steps or a table: its operand, which every step and a
+   * bucket's change are compared with, and the kept offset of a node that has one.
    */
   final Map<VarkaVectorIR, int[]> zoneTmp = new HashMap<>();
   /** The scratch locals of a {@link MathFinish}: its calling lanes, then its two operands. */
@@ -507,9 +511,10 @@ final class Slots {
   /** The rows of one chunk; see {@code Analysis.stripChunk}. */
   int stripChunk;
   /**
-   * The {@code int[]} a gathering {@link TableLookup} spills its index vector into: the
-   * thread's own ({@code VarkaScratch.lookupSpill}), shared by every lookup, and -1 where the
-   * body has none. Allocated after every other slot, so no other local moves.
+   * The {@code int[]} a gathering {@link TableLookup}, or a zone node under {@link
+   * ZoneForm#TABLE}, spills its index vector into: the thread's own ({@code
+   * VarkaScratch.lookupSpill}), shared by every such node, and -1 where the body has none.
+   * Allocated after every other slot, so no other local moves.
    */
   int lookupSpill = -1;
   /**
@@ -1163,13 +1168,15 @@ final class Slots {
           }
           VarkaBatchArgs.Program program = analysis.programOf.get(node);
           if (program != null) {
-            int[] locals = new int[program.count()];
+            ZoneForm form = VarkaZoneLadder.emitted(analysis.options);
+            boolean table = form == ZoneForm.TABLE;
+            int[] locals = new int[table ? 0 : program.count()];
             for (int k = 0; k < locals.length; k++) {
               locals[k] = slot;
               slot += 2;
             }
             s.batchArgLocal.put(node, locals);
-            if (VarkaZoneLadder.emitted(analysis.options).steps() > 0) {
+            if (table || form.steps() > 0) {
               s.zoneTmp.put(node, node instanceof ToInstantKept
                   ? new int[] {slot++, slot++} : new int[] {slot++});
             }
@@ -1351,10 +1358,13 @@ final class Slots {
       s.stripChunk = analysis.stripChunk();
     }
     // The lookups' locals, last, so that a kernel without a lookup keeps every number.
-    if (vectorWalk && !analysis.lookupTables.isEmpty()) {
-      if (analysis.lookupGathers()) {
+    if (vectorWalk) {
+      boolean lookups = !analysis.lookupTables.isEmpty();
+      boolean zoneTable = analysis.options.zoneForm() == ZoneForm.TABLE && !s.zoneTmp.isEmpty();
+      if (zoneTable || (lookups && analysis.lookupGathers())) {
         s.lookupSpill = slot++;
-      } else {
+      }
+      if (lookups && !analysis.lookupGathers()) {
         s.lookupIndex = slot++;
       }
     }

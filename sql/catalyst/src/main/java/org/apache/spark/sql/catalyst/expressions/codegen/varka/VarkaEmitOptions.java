@@ -773,11 +773,13 @@ import com.sun.management.HotSpotDiagnosticMXBean;
  *        batch the least rung of {@link VarkaZoneLadder#RUNGS} that covers its changes, and an
  *        emission with no evaluator takes {@link VarkaZoneLadder#ADMISSION}. Any other value is
  *        a forced form, under which a batch with more changes than it has steps is the caller's
- *        to decline. No other node reads it.
+ *        to decline, and under {@link ZoneForm#TABLE} a batch outside the table. No other node
+ *        reads it.
  * @param zoneStep how a step of {@link #zoneForm} is written ({@link ZoneStep}). The two forms
  *        give the same answer for the same batch arguments. {@link ZoneStep#BLEND}, the
  *        default, is the form {@code vechrono} takes; which is faster in a kernel is
- *        {@code VarkaZoneStepBenchmark}'s to say. {@link ZoneForm#ONE} has no step to write.
+ *        {@code VarkaZoneStepBenchmark}'s to say. {@link ZoneForm#ONE} and
+ *        {@link ZoneForm#TABLE} have no step to write.
  */
 public record VarkaEmitOptions(
     int groupBudget,
@@ -973,12 +975,14 @@ public record VarkaEmitOptions(
    * How many changes of a zone's offset a kernel's zone nodes follow inside one batch
    * ({@link VarkaEmitOptions#zoneForm}): {@link #ONE} has one offset for every row, and
    * {@link #STEPS_2} and {@link #STEPS_8} have a step for each of up to two or eight changes. A
-   * step that stands for no change does nothing ({@link VarkaBatchArgs#NEVER}).
-   * {@link #LADDER} is none of them: the evaluator takes one for each batch
+   * step that stands for no change does nothing ({@link VarkaBatchArgs#NEVER}). {@link #TABLE}
+   * reads each row's offset from a table of its zone ({@link VarkaZoneTable}), for a batch of any
+   * number of changes from 1900 to 2100, and has no steps. Only a {@link VarkaZoneNodes.ToLocal}
+   * has a table. {@link #LADDER} is none of them: the evaluator takes one for each batch
    * ({@link VarkaZoneLadder}).
    */
   public enum ZoneForm {
-    ONE(0), STEPS_2(2), STEPS_8(8), LADDER(-1);
+    ONE(0), STEPS_2(2), STEPS_8(8), TABLE(-1), LADDER(-1);
 
     private final int steps;
 
@@ -986,10 +990,11 @@ public record VarkaEmitOptions(
       this.steps = steps;
     }
 
-    /** The most changes a batch may span; {@link #LADDER} has no steps of its own. */
+    /** The most changes a batch may span; {@link #TABLE} and {@link #LADDER} have no steps. */
     public int steps() {
       if (steps < 0) {
-        throw VarkaErrors.illegalState(VarkaZoneLadder.LADDER_REASON);
+        throw VarkaErrors.illegalState(
+            this == TABLE ? VarkaZoneTable.NO_STEPS_REASON : VarkaZoneLadder.LADDER_REASON);
       }
       return steps;
     }

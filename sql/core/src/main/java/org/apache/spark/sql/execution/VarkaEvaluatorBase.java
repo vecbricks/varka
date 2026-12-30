@@ -179,8 +179,15 @@ public abstract class VarkaEvaluatorBase {
      * for a kernel with none. Set when the runner is built.
      */
     int rung = -1;
-    /** The most changes of a zone's offset a batch may span for this kernel to serve it. */
+    /** Its zone nodes read tables ({@link ZoneForm#TABLE}). */
+    final boolean table;
+    /**
+     * The most changes of a zone's offset a batch may span for this kernel to serve it; -1 for a
+     * {@link #table}, whose batches are not told by a count.
+     */
     int steps;
+    /** Of a {@link #table}: every zone gave its table when the runner was built. */
+    boolean tabled;
     /** {@code runnerOf} has answered, with a runner or with null: emission failed. */
     boolean resolved;
     @Nullable VarkaKernelRunner runner;
@@ -192,6 +199,7 @@ public abstract class VarkaEvaluatorBase {
 
     Kernel(VarkaEmitOptions options) {
       this.options = options;
+      this.table = VarkaZoneLadder.emitted(options) == ZoneForm.TABLE;
     }
   }
 
@@ -601,12 +609,15 @@ public abstract class VarkaEvaluatorBase {
       ranges = new VarkaBatchRanges(operandsOf(compiled, layout), zones, n);
     }
     ZoneForm form = VarkaZoneLadder.emitted(kernel.options);
-    kernel.steps = form.steps();
+    kernel.steps = kernel.table ? -1 : form.steps();
+    if (kernel.table) {
+      kernel.tabled = writeTables(layout, zones, longArgs);
+    }
     if (!layout.isEmpty()) {
       kernel.rung = VarkaZoneLadder.RUNGS.indexOf(form);
     }
     return new VarkaKernelRunner(entry, compiled.lane(kernel.options), inputOrdinals, derived,
-        bounds, batchPrograms(layout, zones, kernel.steps), ranges, compiled.outputs().size(),
+        bounds, batchPrograms(layout, zones, kernel), ranges, compiled.outputs().size(),
         ints(compiled.literals()), longArgs, scratch(), accounting(), RUNNER_HOOKS);
   }
 
@@ -645,15 +656,26 @@ public abstract class VarkaEvaluatorBase {
     return zones;
   }
 
+  /** Writes each program's table into {@code longArgs}; false where some zone has none. */
+  private static boolean writeTables(List<VarkaBatchArgs.Program> layout, VarkaZoneData[] zones,
+      long[] longArgs) {
+    for (int i = 0; i < zones.length; i++) {
+      if (!zones[i].toLocalTable(longArgs, layout.get(i).first())) {
+        return false;
+      }
+    }
+    return true;
+  }
+
   /** {@code layout} with each node's column and its zone's data. */
   private static VarkaKernelRunner.BatchProgram[] batchPrograms(
-      List<VarkaBatchArgs.Program> layout, VarkaZoneData[] zones, int steps) {
+      List<VarkaBatchArgs.Program> layout, VarkaZoneData[] zones, Kernel kernel) {
     var programs = new VarkaKernelRunner.BatchProgram[layout.size()];
     for (int i = 0; i < programs.length; i++) {
       VarkaBatchArgs.Program program = layout.get(i);
       // The ordinal of a column operand; -1 for a computed one.
       programs[i] = new VarkaKernelRunner.BatchProgram(program,
-          VarkaBatchArgs.operandColumn(program.node()), zones[i], steps);
+          VarkaBatchArgs.operandColumn(program.node()), zones[i], kernel.steps, kernel.table);
     }
     return programs;
   }
@@ -678,7 +700,8 @@ public abstract class VarkaEvaluatorBase {
    * The step that runs once for each batch, before anything else is done with it: the batch's
    * ranges are measured, and a batch that no kernel of this evaluator covers is declined whole.
    * Under the ladder the kernel of the least rung that covers it is then the one in hand; a
-   * forced form is taken as it is. A batch of a kernel with no zone node is not looked at. A
+   * forced form is taken as it is, a table where every zone has one and the batch lies inside. A
+   * batch of a kernel with no zone node is not looked at. A
    * runner is built first, since the ranges are built with it: a batch prepared without them
    * would be filled with the arguments of no live row, which are UTC's.
    */
@@ -687,11 +710,16 @@ public abstract class VarkaEvaluatorBase {
       int need = measure(input);
       if (ladder) {
         takeRung(need);
-      } else if (need > current.steps) {
+      } else if (!covers(current, ranges, need)) {
         throw new VarkaBatchDeclined(VarkaKernelRunner.STATUS_BATCH_ARGS);
       }
     }
     prepared = true;
+  }
+
+  /** Whether a forced form serves the batch measured, whose need is {@code need}. */
+  private static boolean covers(Kernel kernel, VarkaBatchRanges ranges, int need) {
+    return kernel.table ? kernel.tabled && ranges.insideTable() : need <= kernel.steps;
   }
 
   /** The batch's need ({@link VarkaBatchRanges#measure}), and the time the pass took. */

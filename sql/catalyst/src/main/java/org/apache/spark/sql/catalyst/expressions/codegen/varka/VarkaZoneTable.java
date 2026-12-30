@@ -66,6 +66,9 @@ public final class VarkaZoneTable {
   private static final int MAX_OFFSET_SECONDS =
       (int) (VarkaBatchArgs.MAX_OFFSET_MICROS / VarkaChronoZoneChanges.MICROS);
 
+  /** Why {@link VarkaEmitOptions.ZoneForm#TABLE} has no count of steps. */
+  public static final String NO_STEPS_REASON = "the table form has no steps";
+
   private VarkaZoneTable() {
   }
 
