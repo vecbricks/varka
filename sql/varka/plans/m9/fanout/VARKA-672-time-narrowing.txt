@@ -12,6 +12,7 @@ edit: sql/catalyst/src/main/java/org/apache/spark/sql/catalyst/expressions/codeg
 edit: sql/catalyst/src/test/scala/org/apache/spark/sql/catalyst/expressions/codegen/VarkaExpressionCompilerSuite.scala | where: the test of TIME literals, its two cases of a narrowing cast; when: always; copy: the case of the widening cast in the same test; result: the narrowing cast fuses in the filter and in the projection, and the test's name says that it truncates
 edit: dev/varka_census.py | where: the method cast_rows, ahead of the line that returns unclaimed; when: a TIME cast to a TIME; copy: the branch for ntz above it; result: the pair is claimed by row 672
 add: sql/catalyst/src/test/java/org/apache/spark/sql/catalyst/expressions/codegen/varka/VarkaTimeNarrowingCastSuite.java | where: a new suite; when: a TIME of each precision 0 to 9 is cast to each lower one; copy: the methods resolve, compile and modes of VarkaTimestampNtzCastSuite; result: midnight, the last nanosecond of the day, each unit less one and more one, and drawn times are answered as Spark does in the three modes on both arms, and no batch is declined
+edit: sql/core/src/test/java/org/apache/spark/sql/execution/benchmark/VarkaTimestampNtzFieldsBaselineBenchmark.java | where: the two sections CAST(tm AS TIME(3)) that the baseline part of VARKA-672.md added; when: always; copy: a section there that fuses; result: both are listed as fusing, so the check of the plans passes
 coverage: CAST(t AS TIME(3))
 coverage-family: Time arithmetic
 coverage-form: projection
@@ -23,5 +24,6 @@ test: sql/catalyst/src/test/java/org/apache/spark/sql/catalyst/expressions/codeg
 suite: catalyst | VarkaTimeNarrowingCastSuite
 suite: catalyst | VarkaExpressionCompilerSuite
 suite: catalyst | VarkaCastMatrixSuite
+suite: sql | VarkaTimestampNtzFieldsBaselineQueriesSuite
 not-here: The casts of a TIME to the integral types: row 659. To a DECIMAL: rows 350 and 364, milestone 10.
 bench: none | the baseline part of VARKA-672.md adds the section CAST(tm AS TIME(3)); until it is measured, time_to_millis(t) is the nearest

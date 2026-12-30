@@ -36,7 +36,7 @@ Spark SQL reaches it. None needs a `STRING`.
 | 1 | `time` | time | E | **672c** | one arm: a quotient and a product |
 | 3 | `decimal`, `cast`, `try_cast` | ym | E | **672d** | the path of an `INT` into a decimal, with this cast's own overflow rule (3.1) |
 | 4 | `tinyint`, `smallint`, `int`, `bigint` | time | E | 659 | built on `varka-659a-time-to-integral`, to merge |
-| 3 | `unix_seconds`, `unix_millis`, `unix_micros` | ntz | E | 667 | in work on `varka-667-epoch` |
+| 3 | `unix_seconds`, `unix_millis`, `unix_micros` | ntz | E | 667 | in work on `varka-667-epoch`; the census gives it the ntz pairs, its row's text names `TIMESTAMP_LTZ` alone (2.2) |
 | 1 | `timestamp` | time | E | 669 | 670c's `makeTimestamp` arm under the session's date |
 | 8 | `make_timestamp`, `make_timestamp_ltz` and their `try_` forms | date, time | E | 670 | 670c's arm, and a coverage row an entry (2.2) |
 | 3 | `extract`, `date_part`, `datepart` | ntz | D | 351, m10 | `SECOND` alone; see 2.3 |
@@ -56,13 +56,21 @@ Spark SQL reaches it. None needs a `STRING`.
 By class: E 26, L 22, D 5, C 1, S 5. Spark rejects no pair outright. It rejects the eight null
 casts of `DATE` under ANSI and `TRY`, which leaves them `LEGACY`.
 
-### 2.2 `make_timestamp` counts for `DATE` and `TIME`
+### 2.2 Two rows that must cover more than their text says
 
-`VARKA-670.md` 8 gives its part c no pairs, counting `TIMESTAMP` alone. The date and time form
+**`make_timestamp`, 8 pairs.** `VARKA-670.md` 4 gives its part c no pairs, counting `TIMESTAMP` alone. The date and time form
 takes a `DATE` and a `TIME`, and the census counts it for both, as it does `make_timestamp_ntz`.
 Spark's `try_` forms of it are replaced by the same `MakeTimestampFromDateTime`
 (`TryMakeTimestampFromDateTime`, `TryMakeTimestampLTZExpressionBuilder`), so the one arm serves
-all four entries: 8 pairs, the most any part here gains. Part c should add a coverage row for each.
+all four entries. `VARKA-670.md` 3.2 lists the `try_` forms as declining; that is right for their
+six-field form only. Part c must add a coverage row for each entry, and in `dev/varka_census.py`
+the class each entry is checked against (`VIA`), as `make_timestamp_ntz` has. Without the `try_`
+rows it gains 4.
+
+**The epoch functions, 3 pairs.** `unix_seconds`, `unix_millis` and `unix_micros` take a
+`TIMESTAMP_NTZ` with no cast (`TimestampToLongBase`), as the same count of microseconds. An arm
+that asks for `TIMESTAMP` alone would leave them, so row 667 needs a coverage row of each over
+`ntz`.
 
 ### 2.3 The fractional second of a `TIMESTAMP_NTZ`
 
@@ -81,7 +89,8 @@ reason (`VARKA-343.md` A.12, question 2). This plan keeps that answer for all ei
 
 ### 2.5 Can G3 reach 267 in milestone 9?
 
-**Yes, but not by row 672, and not by the pairs of class E alone.** Those end at 263.
+**Yes, if rows 667 and 670 cover what 2.2 asks, but not by row 672, nor by class E alone.** Class E
+ends at 263, and at 256 without 2.2's additions.
 
 | step | rows | pairs | total |
 | :--- | :--- | ---: | ---: |
@@ -128,7 +137,8 @@ the 263 meets with none of the four. The three pairs of `width_bucket`, `TIME` t
 - **f: `make_ym_interval` over int columns.** It declines today for the checked `INT` multiply. The
   nodes exist: `GuardedRange(years, -178956970, 178956970, FAIL)`, a wrapping product by 12, then
   the checked sum. Spark checks the product before the sum (`makeYearMonthInterval`), so the guard
-  on the years is exact. Where the operands' ranges rule overflow out, the tree of today stays.
+  on the years is exact. A batch past it is the first of this form to raise from the fallback, so the
+  test compares the raise with its `== SQL ==` block, as part g's do. Where the operands' ranges rule overflow out, the tree of today stays.
 - **g: the three divisions.** `ym / -1`, `dt / -1` and `dt / k` for a decimal `k` under one decline
   because the raise lost its `== SQL ==` block (SPARK-61352). The fix is in this repository
   (`sql/varka/UPSTREAM.md`, entry 5). `-1` becomes the checked negation; the decimal under one is
@@ -138,7 +148,8 @@ the 263 meets with none of the four. The three pairs of `width_bucket`, `TIME` t
 ### 3.2 What is deliberately unchanged
 
 - The eight null casts of `DATE` decline (2.4). The five to integral types and `BOOLEAN` get a
-  reason of their own in part g, in place of "unsupported expression".
+  reason of their own in part g; `casts_suites.tsv` records "unsupported expression" and
+  "unsupported predicate" for them.
 - Day-time to a coarser end field is 103c's. It would need only existing nodes, but it gains no
   pair before day-time to `DECIMAL` fuses, and `VarkaPartialDeclineSuite` uses these casts as its
   entries that do not fuse, so it needs a choice of others.
@@ -154,12 +165,12 @@ None new: every part builds trees of existing nodes.
 | :--- | :--- | ---: | :--- | ---: | :--- |
 | a | `VARKA-672-ntz-day-sums` | 4 | no | 150 | - |
 | b | `VARKA-672-ntz-day-shifts` | 2 | no | 120 | a |
-| c | `VARKA-672-time-narrowing` | 1 | `VarkaTimeCompiler` | 250 | 659a |
-| d | `VARKA-672-year-month-to-decimal` | 3 | `VarkaDecimalCastCompiler`, `VarkaDecimalCompiler` | 450 | - |
+| c | `VARKA-672-time-narrowing` | 1 | `VarkaTimeCompiler` | 260 | 659a, h |
+| d | `VARKA-672-year-month-to-decimal` | 3 | `VarkaDecimalCastCompiler`, `VarkaDecimalCompiler` | 460 | h |
 | e | `SECOND` of a `TIMESTAMP_NTZ`, a card once question 1 is yes | 3 | one arm | 200 | 668f |
 | f | `make_ym_interval` over int columns, by hand, full strength | 0 | `VarkaIntervalCompiler` | 350 | - |
 | g | the three divisions and the reason of the null casts, by hand | 0 | `VarkaIntervalCompiler`, one decline | 350 | f |
-| h | baseline sections: `datediff(ntz, d)`, `add_months(ntz, 1)` and `CAST(tm AS TIME(3))` in `VarkaTimestampNtzFieldsBaselineBenchmark`, `CAST(m AS DECIMAL(10, 2))` in `VarkaIntegralCastBaselineBenchmark`, with their queries suites | 0 | no | 120 | first |
+| h | baseline sections: `datediff(ntz, d)`, `add_months(ntz, 1)` and `CAST(tm AS TIME(3))` in `VarkaTimestampNtzFieldsBaselineBenchmark`, `CAST(m AS DECIMAL(10, 2))` in `VarkaIntegralCastBaselineBenchmark`, with their queries suites. The first two fuse already and are listed so; the parts c and d turn the other two | 0 | no | 120 | first |
 
 Sizes are counted lines, estimated from the parts of row 668 already built and from row 332's
 casts. All are under 1,000.
@@ -181,14 +192,14 @@ The census lines they quote move with other merges, so before a builder starts, 
 | b | the date guard's ends and one past | `add_months` outside the calendar's days |
 | c | every pair of precisions, at each unit's edge | a unit off by a power of ten |
 | d | the last count a target holds and the next, in three modes | the null of an `INT` under `LEGACY` in place of the raise |
-| f | 178956970 and 178956971 years, with months that bring the sum back | a sum that fits where the product does not |
+| f | 178956970 and 178956971 years, with months that bring the sum back, the raise with its `== SQL ==` block | a sum that fits where the product does not; the lost query context |
 | g | each raise compared with Spark's, `== SQL ==` included | the lost query context |
 
 `VarkaCastMatrixSuite` rewrites `casts_fused.tsv` for c and d, and the census derives the pairs.
 
 ## 6. The measurement
 
-Part h is run before the parts it measures, on an EPYC 7763 at 256 and 128 bits.
+Part h is run before c and d, on an EPYC 7763 at 256 and 128 bits.
 
 ### 6.1 Predictions, registered before the run
 
@@ -211,9 +222,9 @@ Two builders, side by side:
 
 | step | builder 1 | builder 2 |
 | ---: | :--- | :--- |
-| 1 | h | d |
-| 2 | a | c, once 659a is on master |
-| 3 | b | f |
+| 1 | h | f |
+| 2 | a | d |
+| 3 | b | c, once 659a is on master |
 | 4 | e, if question 1 is yes | g |
 
 | parts | where they meet | verdict |
@@ -222,7 +233,8 @@ Two builders, side by side:
 | f, g | `VarkaIntervalCompiler` | one builder, in turn |
 | c, 659a, and e, 668f | the switch of `VarkaTimeCompiler.arm`; the fractional second | one after the other |
 | d and any | `VarkaDecimalCompiler` is no other part's here | side by side |
-| c and a or b; d and h | no hand-written file but the coverage table | side by side |
+| h and c or d | the benchmark classes and their queries suites | h first, merged |
+| c and a or b | no hand-written file but the coverage table | side by side |
 | every two | `VarkaCoverageSuite`, the census, generated files | keep both sides' rows, then regenerate inside the merge |
 
 By pairs gained for the work, across rows: 670c (8), 659a (4, built), 672a (4), 667 (3), 672d (3),
