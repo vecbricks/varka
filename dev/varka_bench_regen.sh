@@ -214,6 +214,9 @@ cpu="$(grep -m1 'model name' /proc/cpuinfo | sed 's/.*: //')"
   echo "jdk:         $jdk"
   echo "kernel:      $(uname -r)"
   echo "cpu:         $cpu"
+  echo "vector:      $(java -XX:+PrintFlagsFinal -version 2>/dev/null | awk \
+    '$2 ~ /^(MaxVectorSize|UseAVX|UseSVE)$/ { printf "%s%s=%s", sep, $2, $4; sep = " " }')" \
+    "(the JVM's defaults)"
   cpufreq=/sys/devices/system/cpu/cpu0/cpufreq
   echo "power:       governor=$(cat $cpufreq/scaling_governor 2>/dev/null || echo n/a)" \
     "epp=$(cat $cpufreq/energy_performance_preference 2>/dev/null || echo n/a)" \
