@@ -51,6 +51,8 @@ import org.junit.jupiter.api.TestMethodOrder;
  * so more than 8 a row. The mixed batches are held to a bound that no width moves either. So both
  * tests ask the same on every architecture, and an Arm host runs them at its own two long lanes.
  *
+ * <p>The public entry is held to more: it runs once a batch, so it allocates nothing at all.
+ *
  * <p>Batches of different kinds, one after the other, come first: C2 may leave a call, and an
  * object with it, in the path of a batch unlike the ones it compiled the pass for, and the other
  * test then reads the forms of a JVM that has had such a mix.
@@ -209,6 +211,52 @@ public class VarkaLongRangeAllocationSuite {
           rows, out);
       if (out[0] != 0 || out[1] != (rows - 1) * 1_000_003L) {
         fail(rows + " rows, nulls " + nulls + ": " + out[0] + " to " + out[1]);
+      }
+    }
+  }
+
+  @Test
+  @Order(3)
+  @Tag(VarkaSuite.C2_CODE)
+  @DisplayName("the default pass allocates nothing over words all live, all null and mixed")
+  void defaultFormsAllocateNothing() {
+    assumeTrue(VarkaAllocationSampler.supported(), "no per-thread allocation counter");
+    assumeTrue(VarkaHostIsa.isX86(System.getProperty("os.arch", "")), "UseAVX is an x86 flag");
+    assumeTrue(LongVector.SPECIES_PREFERRED.length() == lanes(),
+        "the preferred species is not of " + lanes() + " long lanes; the JVM flags did not take");
+    try (Arena arena = Arena.ofConfined()) {
+      MemorySegment data = arena.allocate(ROWS * 8L, 64);
+      MemorySegment validity = arena.allocate(ROWS / 8L, 64);
+      for (int i = 0; i < ROWS; i++) {
+        data.set(ValueLayout.JAVA_LONG, i * 8L, i);
+      }
+      // By 64-row word: live, one row null, all null, one row live.
+      long[] words = {-1L, ~32L, 0L, 1L};
+      for (int w = 0; w < ROWS / 64; w++) {
+        validity.set(ValueLayout.JAVA_LONG, w * 8L, words[w % 4]);
+      }
+      // Whole words, words and a tail, and a tail alone; the last live row of each is known.
+      int[] rows = {ROWS, 870, 130, 30};
+      long[] greatest = {ROWS - 64, 869, 127, 29};
+      long[] out = new long[2];
+      long least = Long.MAX_VALUE;
+      for (int round = 0; round < ROUNDS * 10
+          && least > VarkaAllocationSampler.FIXED_ALLOWANCE_BYTES; round++) {
+        long before = VarkaAllocationSampler.allocatedBytes();
+        for (int call = 0; call < 1000; call++) {
+          int k = call / 2 % rows.length;
+          boolean nulls = call % 2 == 0;
+          LongRangeOps.leastAndGreatest(data.address(), nulls ? validity.address() : 0L,
+              nulls ? 1 : 0, rows[k], out);
+          if (out[0] != 0 || out[1] != (nulls ? greatest[k] : rows[k] - 1)) {
+            fail(rows[k] + " rows, nulls " + nulls + ": " + out[0] + " to " + out[1]);
+          }
+        }
+        least = Math.min(least, VarkaAllocationSampler.allocatedBytes() - before);
+      }
+      // Under five bytes a call: a reading itself may allocate, and no object is so small.
+      if (least > VarkaAllocationSampler.FIXED_ALLOWANCE_BYTES) {
+        fail("1000 calls allocated " + least + " bytes at the least");
       }
     }
   }
