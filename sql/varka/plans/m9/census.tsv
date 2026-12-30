@@ -198,7 +198,7 @@ try_to_timestamp	TryToTimestampExpressionBuilder	datetimeExpressions	out	STRING 
 try_to_date	TryToDateExpressionBuilder	datetimeExpressions	out	STRING input or output: owner's decision, 14 October 2026								
 try_to_time	TryToTimeExpressionBuilder	datetimeExpressions	out	STRING input or output: owner's decision, 14 October 2026								
 try_make_interval	TryMakeInterval	datetimeExpressions	out	CALENDAR INTERVAL result: outside the type set								
-add_months	AddMonths	datetimeExpressions	in		int,date,ntz,ltz	date	int,date	ltz	semantics	672,668	a timestamp through its date, the cast to DATE under the node: ntz is row 672's, ltz row 668's	
+add_months	AddMonths	datetimeExpressions	in		int,date,ntz,ltz	date	int,date,ltz	ltz	semantics	672,668	a timestamp through its date, the cast to DATE under the node: ntz is row 672's, ltz in `add_months(ltzy, 1)`	
 current_date	CurrentDate	datetimeExpressions	out	a constant per query: folded to a literal before Varka sees it								
 curdate	CurDateExpressionBuilder	datetimeExpressions	out	a constant per query: folded to a literal before Varka sees it								
 current_timestamp	CurrentTimestampExpressionBuilder	datetimeExpressions	out	a constant per query: folded to a literal before Varka sees it								
@@ -206,8 +206,8 @@ current_time	CurrentTime	datetimeExpressions	out	a constant per query: folded to
 localtime	CurrentTime	datetimeExpressions	out	a constant per query: folded to a literal before Varka sees it								
 current_timezone	CurrentTimeZone	datetimeExpressions	out	STRING input or output: owner's decision, 14 October 2026								
 localtimestamp	LocalTimestampExpressionBuilder	datetimeExpressions	out	a constant per query: folded to a literal before Varka sees it								
-datediff	DateDiff	datetimeExpressions	in		date,ntz,ltz	int	date	ltz	semantics	672,668	a timestamp through its date, the cast to DATE under the node: ntz is row 672's, ltz row 668's	
-date_diff	DateDiff	datetimeExpressions	in		date,ntz,ltz	int	date	ltz	semantics	672,668	alias of datediff; a timestamp through its date, the cast to DATE under the node: ntz is row 672's, ltz row 668's	
+datediff	DateDiff	datetimeExpressions	in		date,ntz,ltz	int	date,ltz	ltz	semantics	672,668	a timestamp through its date, the cast to DATE under the node: ntz is row 672's, ltz in `datediff(ltzy, dy)`	
+date_diff	DateDiff	datetimeExpressions	in		date,ntz,ltz	int	date,ltz	ltz	semantics	672,668	alias of datediff; a timestamp through its date, the cast to DATE under the node: ntz is row 672's, ltz in `date_diff(ltzy, dy)`	
 date_add	DateAdd	datetimeExpressions	in		byte,short,int,bigint,date,ntz,ltz	date	byte,short,int,bigint,date,ltz	ltz	semantics	329,672,668	a byte or short offset column is read widened to the int lane (VARKA-329); a bigint offset fuses cast to int, `date_add(d, CAST(l AS INT))` and `date_sub(d, CAST(l AS INT))` (VARKA-778): the cast's own range guard under ANSI, a wrap otherwise; a timestamp through its date, the cast to DATE under the node: ntz is row 672's, ltz in `date_add(ltzy, 1)`	
 dateadd	DateAdd	datetimeExpressions	in		byte,short,int,bigint,date,ntz,ltz	date	byte,short,int,bigint,date,ltz	ltz	semantics	329,672,668	alias of date_add; a bigint offset fuses cast to int, `date_add(d, CAST(l AS INT))` and `date_sub(d, CAST(l AS INT))` (VARKA-778): the cast's own range guard under ANSI, a wrap otherwise; a timestamp through its date, the cast to DATE under the node: ntz is row 672's, ltz in `dateadd(ltzy, 7)`	
 date_format	DateFormatClass	datetimeExpressions	out	STRING input or output: owner's decision, 14 October 2026								
@@ -235,7 +235,7 @@ to_utc_timestamp	ToUTCTimestamp	datetimeExpressions	in		ltz	ltz	ltz	ltz	done	670
 to_timestamp_ntz	ParseToTimestampNTZExpressionBuilder	datetimeExpressions	out	STRING input or output: owner's decision, 14 October 2026								
 to_timestamp_ltz	ParseToTimestampLTZExpressionBuilder	datetimeExpressions	out	STRING input or output: owner's decision, 14 October 2026								
 trunc	TruncDate	datetimeExpressions	in		date,ntz,ltz	date	date,ntz,ltz	ltz	done	340,668	ntz through its date, the cast to DATE under the node: `trunc(ntz, 'YEAR')`; ltz in `trunc(ltzy, 'YEAR')`	
-date_trunc	TruncTimestamp	datetimeExpressions	in		ltz	ltz		ltz	semantics	670	truncated in the session zone; a unit of a second or finer reads no zone	
+date_trunc	TruncTimestamp	datetimeExpressions	in		ltz	ltz	ltz	ltz	done	670	truncated in the session zone; a unit of a second or finer reads no zone	
 unix_timestamp	UnixTimestamp	datetimeExpressions	out	STRING input or output: owner's decision, 14 October 2026								
 dayofweek	DayOfWeek	datetimeExpressions	in		date,ntz,ltz	int	date,ntz,ltz	ltz	done	340,668	ntz through its date, the cast to DATE under the node: `dayofweek(ntz)`; ltz in `dayofweek(ltzy)`	
 weekday	WeekDay	datetimeExpressions	in		date,ntz,ltz	int	date,ntz,ltz	ltz	done	340,668	ntz through its date, the cast to DATE under the node: `weekday(ntz)`; ltz in `weekday(ltzy)`	

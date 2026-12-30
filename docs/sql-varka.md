@@ -308,17 +308,17 @@ A form is *fused* where the compiler fuses it at emit level 2, the level an x86 
 | `BooleanType` (`bool`) | bitmap | 41 | 32 | 3 | plumbing 2, semantics 4 | 0 | 45 |
 | `ByteType` (`byte`) | BYTE, INT | 81 | 59 | 2 | plumbing 1, semantics 19 | 0 | 69 |
 | `ShortType` (`short`) | SHORT, INT | 81 | 59 | 2 | plumbing 1, semantics 19 | 0 | 67 |
-| `IntegerType` (`int`) | INT | 100 | 75 | 2 | plumbing 1, semantics 22 | 0 | 152 |
+| `IntegerType` (`int`) | INT | 100 | 75 | 2 | plumbing 1, semantics 22 | 0 | 153 |
 | `LongType` (`bigint`) | LONG | 91 | 69 | 3 | plumbing 1, semantics 18 | 0 | 127 |
 | `FloatType` (`float`) | FLOAT | 66 | 49 | 3 | plumbing 1, semantics 13 | 0 | 80 |
 | `DoubleType` (`double`) | DOUBLE | 102 | 85 | 3 | semantics 14 | 0 | 134 |
 | `DecimalType` (`dec`) | LONG, words per value: 1 to precision 18, 2 to precision 38 | 72 | 29 | 18 | plumbing 1, semantics 24 | 3 | 220: 106 to precision 18, 114 at precision 19 to 38 |
-| `DateType` (`date`) | INT | 67 | 52 | 2 | semantics 13 | 0 | 119 |
+| `DateType` (`date`) | INT | 67 | 52 | 2 | semantics 13 | 0 | 121 |
 | `TimestampNTZType` (`ntz`) | LONG | 64 | 49 | 5 | plumbing 3, semantics 7 | 0 | 85 |
 | `TimeType` (`time`) | LONG | 53 | 38 | 3 | semantics 12 | 0 | 49 |
 | `YearMonthIntervalType` (`ym`) | INT | 55 | 47 | 3 | semantics 5 | 0 | 56 |
 | `DayTimeIntervalType` (`dt`) | LONG | 57 | 51 | 2 | semantics 4 | 0 | 55 |
-| `TimestampType` (`ltz`) | LONG | 76 | 45 | 5 | plumbing 4, semantics 22 | 0 | 49 |
+| `TimestampType` (`ltz`) | LONG | 76 | 49 | 5 | plumbing 4, semantics 18 | 0 | 76 |
 | `TimestampNTZNanosType` (`ntz_ns`) | plain | 5 | 0 | 0 | plumbing 1, semantics 4 | 0 | 0 |
 | `TimestampLTZNanosType` (`ltz_ns`) | plain | 5 | 0 | 0 | plumbing 1, semantics 4 | 0 | 0 |
 
@@ -332,7 +332,7 @@ One row per section of Spark's function registry, and per family of the operator
 | predicate | 16 | 15 | 16 | 1 | bool, dec | 329, 341, 348, 359, 497, 656 |
 | math | 62 | 44 | 54 | 4 | bool, byte, short, int, bigint, float, double, dec, time, ym, dt | 30, 95, 103, 104, 329, 330, 341, 342, 344, 346, 348, 349, 351, 359, 361, 362, 363, 577, 656 |
 | bitwise | 13 | 13 | 13 | 0 |  |  |
-| datetime | 56 | 29 | 41 | 4 | byte, short, int, bigint, float, double, dec, date, ntz, time, ym, ltz | 103, 329, 339, 340, 343, 351, 664, 667, 668, 670, 672 |
+| datetime | 56 | 30 | 42 | 4 | byte, short, int, bigint, float, double, dec, date, ntz, time, ym, ltz | 103, 329, 339, 340, 343, 351, 664, 667, 668, 670, 672 |
 | hash | 2 | 0 | 2 | 2 | dec, ltz | 337, 359, 368, 667 |
 | conversion | 12 | 0 | 11 | 10 | bool, byte, short, int, bigint, float, double, dec, date, ntz, time, ym, dt, ltz, ntz_ns, ltz_ns | 28, 332, 338, 340, 343, 350, 364, 365, 366, 368, 657, 669, 674 |
 | misc | 2 | 2 | 2 | 0 |  |  |
@@ -1336,6 +1336,14 @@ The *Switches* column names the family switches that keep the row off Varka, eac
 | `to_utc_timestamp(ltzy, 'America/Los_Angeles')` | `zone` |  | the value read as a local time of the literal zone, less its offset; a repeated and a skipped time as in CAST(ntzy AS TIMESTAMP) | per-lane: mask broadcast, blend, compare to mask, mask test, mask logic, load or store, other |
 | `hour(from_utc_timestamp(ltzy, 'Asia/Kathmandu'))` | `zone` |  | a field in the session's zone over a conversion in another: a kernel holds both | per-lane: mask broadcast, blend, compare to mask, mask test, mask logic, load or store, other |
 | `convert_timezone('America/Los_Angeles', 'Europe/Amsterdam', ntzy)` | `zone` |  | the instant of the local time in the first zone, as CAST(ntzy AS TIMESTAMP) finds it, plus the second zone's offset; with no first zone, the session's | per-lane: mask broadcast, blend, compare to mask, mask test, mask logic, load or store, other |
+| `date_trunc('SECOND', ltzy)` | `zone` | `unix_date(CAST(ltzy AS DATE)) BETWEEN -106751977 AND 106751977` | the instant less what is past its second, in every zone; so is a cut to a millisecond, and one to a microsecond is the instant | not audited |
+| `date_trunc('MINUTE', ltzy)` | `zone` | `unix_date(CAST(ltzy AS DATE)) BETWEEN -106751977 AND 106751977` | as date_trunc('DAY', ltzy) | not audited |
+| `date_trunc('HOUR', ltzy)` | `zone` | `unix_date(CAST(ltzy AS DATE)) BETWEEN -106751977 AND 106751977` | as date_trunc('DAY', ltzy) | not audited |
+| `date_trunc('DAY', ltzy)` | `zone` | `unix_date(CAST(ltzy AS DATE)) BETWEEN -106751977 AND 106751977` | the local time less its time of day, and back to an instant by the offset the value had where the clocks repeated it; left to the row engine as CAST(dy AS TIMESTAMP) is | not audited |
+| `date_trunc('WEEK', ltzy)` | `zone` | `unix_date(CAST(ltzy AS DATE)) BETWEEN -106751977 AND 106751977` | as date_trunc('MONTH', ltzy), over the date's Monday | not audited |
+| `date_trunc('MONTH', ltzy)` | `zone` | `unix_date(CAST(ltzy AS DATE)) BETWEEN -5394207 AND 11382643` | the midnight of the month's first day, as trunc of a date finds it, and back to an instant as from a day; a midnight that the clocks skipped is the end of the gap | not audited |
+| `date_trunc('QUARTER', ltzy)` | `zone` | `unix_date(CAST(ltzy AS DATE)) BETWEEN -5394207 AND 11382643` | as date_trunc('MONTH', ltzy) | not audited |
+| `date_trunc('YEAR', ltzy)` | `zone` | `unix_date(CAST(ltzy AS DATE)) BETWEEN -5394207 AND 11382643` | as date_trunc('MONTH', ltzy) | not audited |
 | `hour(ltzy + INTERVAL '1' HOUR)` | `zone` | `if(ltzy IS NULL, NULL, try_add(ltzy, INTERVAL '1' HOUR) IS NOT NULL)` | a zoned field over a computed timestamp: the batch's offsets follow the operand's range, worked out from the column's range (VARKA-688) | per-lane: mask broadcast, blend, compare to mask, mask test, mask logic, load or store, other |
 | `minute(greatest(ltzy, ltzy + INTERVAL '-90' MINUTE))` | `intArithmetic`, `zone` | `if(ltzy IS NULL, NULL, try_add(ltzy, INTERVAL '-90' MINUTE) IS NOT NULL)` | as hour(ltzy + INTERVAL '1' HOUR) | per-lane: mask broadcast, blend, compare to mask, mask test, mask logic, load or store, other |
 | `ltzy + INTERVAL '1' DAY` | `zone` | `if(ltzy IS NULL, NULL, try_add(ltzy, INTERVAL '1' DAY) IS NOT NULL)` | a calendar day in the zone: the local time moved by it, and back to an instant by the offset the value had where the clocks repeated it; left to the row engine as CAST(dy AS TIMESTAMP) is | not emitted: a local time resolved by the gap's end or by the kept offset, on an x86 host whose 64-bit species have two lanes or fewer: each step compares and blends long lanes under a mask, which C2 does not lower there, so the kernel would run the Vector API's Java fallback, no faster than the row engine |
@@ -1344,6 +1352,25 @@ The *Switches* column names the family switches that keep the row off Varka, eac
 | `quarter(ltzy)` | `calendar`, `zone` | `unix_date(CAST(ltzy AS DATE)) BETWEEN -5394207 AND 11382643` |  | per-lane: mask broadcast, blend, compare to mask, mask test, mask logic, load or store, other |
 | `month(ltzy)` | `calendar`, `zone` | `unix_date(CAST(ltzy AS DATE)) BETWEEN -5394207 AND 11382643` |  | per-lane: mask broadcast, blend, compare to mask, mask test, mask logic, load or store, other |
 | `day(ltzy)` | `calendar`, `zone` | `unix_date(CAST(ltzy AS DATE)) BETWEEN -5394207 AND 11382643` |  | per-lane: mask broadcast, blend, compare to mask, mask test, mask logic, load or store, other |
+| `dayofyear(ltzy)` | `calendar`, `zone` | `unix_date(CAST(ltzy AS DATE)) BETWEEN -5394207 AND 11382643` |  | not audited |
+| `dayofweek(ltzy)` | `calendar`, `zone` |  | the day of the week of the local date; exact over every day, so no guard | not audited |
+| `weekday(ltzy)` | `calendar`, `zone` |  |  | not audited |
+| `extract(DAYOFWEEK_ISO FROM ltzy)` | `calendar`, `zone` |  |  | not audited |
+| `weekofyear(ltzy)` | `calendar`, `zone` | `unix_date(CAST(ltzy AS DATE)) BETWEEN -5394207 AND 11382643` |  | not audited |
+| `extract(YEAROFWEEK FROM ltzy)` | `calendar`, `zone` | `unix_date(CAST(ltzy AS DATE)) BETWEEN -5394207 AND 11382643` |  | not audited |
+| `last_day(ltzy)` | `calendar`, `zone` | `unix_date(CAST(ltzy AS DATE)) BETWEEN -5394207 AND 11382643` |  | not audited |
+| `next_day(ltzy, 'MONDAY')` | `calendar`, `zone` |  |  | not audited |
+| `trunc(ltzy, 'YEAR')` | `calendar`, `zone` | `unix_date(CAST(ltzy AS DATE)) BETWEEN -5394207 AND 11382643` |  | not audited |
+| `trunc(ltzy, 'QUARTER')` | `calendar`, `zone` | `unix_date(CAST(ltzy AS DATE)) BETWEEN -5394207 AND 11382643` |  | not audited |
+| `trunc(ltzy, 'MONTH')` | `calendar`, `zone` | `unix_date(CAST(ltzy AS DATE)) BETWEEN -5394207 AND 11382643` |  | not audited |
+| `trunc(ltzy, 'WEEK')` | `calendar`, `zone` |  |  | not audited |
+| `datediff(ltzy, dy)` | `calendar`, `zone` | `CAST(unix_date(CAST(ltzy AS DATE)) AS BIGINT) - unix_date(dy) BETWEEN -2147483648 AND 2147483647` | the days between the local date and a date | not audited |
+| `date_diff(ltzy, dy)` | `calendar`, `zone` | `CAST(unix_date(CAST(ltzy AS DATE)) AS BIGINT) - unix_date(dy) BETWEEN -2147483648 AND 2147483647` |  | not audited |
+| `date_add(ltzy, 1)` | `calendar`, `zone` | `unix_date(CAST(ltzy AS DATE)) < 2147483647` | the local date and a day; a DATE, not the instant ltzy + INTERVAL '1' DAY gives | not audited |
+| `date_sub(ltzy, 1)` | `calendar`, `zone` | `unix_date(CAST(ltzy AS DATE)) > -2147483648` |  | not audited |
+| `dateadd(ltzy, 7)` | `calendar`, `zone` | `unix_date(CAST(ltzy AS DATE)) <= 2147483640` |  | not audited |
+| `add_months(ltzy, 1)` | `calendar`, `zone` | `unix_date(CAST(ltzy AS DATE)) BETWEEN -5394207 AND 11382643` | the guarded local date moved by a month; a DATE | not audited |
+| `add_months(ltzy, i)` | `calendar`, `zone` | `unix_date(CAST(ltzy AS DATE)) BETWEEN -5394207 AND 11382643 AND i BETWEEN -24576 AND 24564` |  | not audited |
 | `ltzy - TIMESTAMP '2021-06-01 00:00:00'` | `zone` | `if(ltzy IS NULL, NULL, try_subtract(ltzy, TIMESTAMP '2021-06-01 00:00:00') IS NOT NULL)` | the difference of the two local times, checked, so that a day in which the clocks move is one day; the difference of the instants in a zone of one offset | per-lane: mask broadcast, blend, compare to mask, mask test, mask logic, load or store, other |
 | `ltzy - INTERVAL '1' DAY` | `interval`, `zone` | `if(ltzy IS NULL, NULL, try_subtract(ltzy, INTERVAL '1' DAY) IS NOT NULL)` | as ltzy + INTERVAL '1' DAY, by the negated literal | not emitted: a local time resolved by the gap's end or by the kept offset, on an x86 host whose 64-bit species have two lanes or fewer: each step compares and blends long lanes under a mask, which C2 does not lower there, so the kernel would run the Vector API's Java fallback, no faster than the row engine |
 | `ltzy - dy` | `zone` | `unix_date(dy) BETWEEN -106751991 AND 106751991` | the date is the instant at which it begins in the zone, as CAST(dy AS TIMESTAMP), and is left to the row engine as that is | not emitted: a local time resolved by the gap's end or by the kept offset, on an x86 host whose 64-bit species have two lanes or fewer: each step compares and blends long lanes under a mask, which C2 does not lower there, so the kernel would run the Vector API's Java fallback, no faster than the row engine |
@@ -2232,13 +2259,13 @@ operands (a row counts once for each type it reads):
 | `bigint` | 139 | 0 | 0 | 11 | 0 | 2 | 126 |
 | `bool` | 44 | 0 | 0 | 1 | 14 | 0 | 29 |
 | `byte` | 69 | 0 | 0 | 1 | 0 | 10 | 58 |
-| `date` | 144 | 17 | 0 | 0 | 1 | 0 | 126 |
+| `date` | 163 | 17 | 0 | 0 | 1 | 0 | 145 |
 | `dec` | 231 | 1 | 52 | 76 | 1 | 0 | 101 |
 | `double` | 150 | 0 | 0 | 1 | 12 | 0 | 137 |
 | `dt` | 67 | 2 | 0 | 11 | 0 | 0 | 54 |
 | `float` | 81 | 0 | 0 | 0 | 0 | 0 | 81 |
-| `int` | 230 | 14 | 0 | 8 | 6 | 1 | 201 |
-| `ltz` | 49 | 0 | 0 | 0 | 0 | 0 | 49 |
+| `int` | 236 | 14 | 0 | 8 | 6 | 1 | 207 |
+| `ltz` | 76 | 0 | 0 | 0 | 0 | 0 | 76 |
 | `ntz` | 85 | 0 | 0 | 11 | 0 | 0 | 74 |
 | `short` | 67 | 0 | 0 | 1 | 0 | 10 | 56 |
 | `time` | 50 | 6 | 0 | 1 | 1 | 2 | 40 |
@@ -3147,7 +3174,7 @@ coverage table, and regenerated by the same command:
 | `spark.sql.codegen.varka.family.decimalCast.enabled` | `true` | The decimal cast family: the casts of a decimal of precision 18 or less to tinyint, smallint, int, bigint, boolean, double (to precision 15, or at scale 0) and float (to precision 7, or at scale 0), and into such a decimal from another, from an integral type and from boolean, rounding half up where the scale drops (checked under ANSI, null on overflow under LEGACY and TRY); the widening rescale between two decimals that type coercion puts under a comparison is not the family's, its cast of an integral operand into a decimal is. |
 | `spark.sql.codegen.varka.family.rounding.enabled` | `true` | The rounding family: rint over a double; floor, ceil and ceiling over double, bigint and int operands; factorial over an int; and round, bround and truncate over tinyint, smallint and int at a constant scale, and over bigint at every constant scale. |
 | `spark.sql.codegen.varka.family.math.enabled` | `true` | The math family: the math functions over double operands (sin, cos, tan, asin, acos, atan, atan2, sec, csc, cot, sinh, cosh, tanh, asinh, acosh, atanh, exp, expm1, ln, log, log10, log1p, log2, pow, hypot and cbrt), each bit for bit Spark's unless spark.sql.codegen.varka.math.ulpContract.enabled is true; hypot fuses only as its fdlibm port, behind its emit flag, on by default, and otherwise declines naming why. |
-| `spark.sql.codegen.varka.family.zone.enabled` | `true` | The zone family: hour, minute and second of a TIMESTAMP and the cast of a TIMESTAMP to DATE, which the calendar fields of a TIMESTAMP read, each in the session time zone, and the cast of a TIMESTAMP_NTZ or of a DATE to TIMESTAMP, and a TIMESTAMP plus a literal day-time interval, and the difference of two TIMESTAMPs and timestampdiff up to a week, under every zone; and from_utc_timestamp and to_utc_timestamp of a TIMESTAMP, each in the literal zone it is given, and convert_timezone of a TIMESTAMP_NTZ between two literal zones. |
+| `spark.sql.codegen.varka.family.zone.enabled` | `true` | The zone family: hour, minute and second of a TIMESTAMP and the cast of a TIMESTAMP to DATE, which the calendar fields of a TIMESTAMP read, each in the session time zone, and the cast of a TIMESTAMP_NTZ or of a DATE to TIMESTAMP, and a TIMESTAMP plus a literal day-time interval, and the difference of two TIMESTAMPs and timestampdiff up to a week, under every zone; and from_utc_timestamp and to_utc_timestamp of a TIMESTAMP, each in the literal zone it is given, and convert_timezone of a TIMESTAMP_NTZ between two literal zones, and date_trunc of a TIMESTAMP to a literal unit. |
 | `spark.sql.codegen.varka.family.hash.enabled` | `true` | The hash family: hash and xxhash64 over boolean, tinyint, smallint, int, bigint, float, double, date, timestamp_ntz, time, the interval types and a decimal of precision 18 or less, Spark's seed folded through the children and a null child skipped; a float or double child is canonicalised by the floating arithmetic family and a boolean child cast to int by the integral cast family, whose switches it asks too. |
 
 <!-- END generated family switches -->
