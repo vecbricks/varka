@@ -33,7 +33,6 @@ import org.apache.spark.sql.catalyst.expressions.TimeBucket;
 import org.apache.spark.sql.catalyst.expressions.TimestampAdd;
 import org.apache.spark.sql.catalyst.expressions.TimestampAddInterval;
 import org.apache.spark.sql.catalyst.expressions.TimestampAddYMInterval;
-import org.apache.spark.sql.catalyst.expressions.TruncTimestamp;
 import org.apache.spark.sql.catalyst.expressions.TryEval;
 import org.apache.spark.sql.catalyst.expressions.UnixMicros;
 import org.apache.spark.sql.catalyst.expressions.UnixMillis;
@@ -99,7 +98,6 @@ final class VarkaZonedDeclines {
       case SecondWithFraction _ -> notYet("the fractional second of a TIMESTAMP", 668);
       case TimeBucket _ -> notYet("time_bucket of a TIMESTAMP", 668);
       case Cast c -> cast(c);
-      case TruncTimestamp _ -> notYet("date_trunc", 670);
       case MonthsBetween _ -> notYet("months_between", 670);
       case MakeTimestamp _ -> notYet("make_timestamp", 670);
       // make_timestamp of a date and a time, and a TIME cast to TIMESTAMP after the

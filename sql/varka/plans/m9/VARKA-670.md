@@ -64,7 +64,7 @@ tree subtracts the day's start and does not take the time of day. The rounding `
 `floor(y)`, plus 1 where `y - floor(y)` is at least a half: equal at 2,000,009 doubles.
 
 **The chain cap.** A tree that mixes lanes may be 16 deep. Counted on paper: `date_trunc` to a
-day 10 to 13, above it 14, and 15 for `WEEK`; `make_timestamp(date, time)` under 10. `months_between` comes to
+day 10 to 13, above it 14, and 15 for `WEEK`, and under a fixed offset 12 to 15; `make_timestamp(date, time)` under 10. `months_between` comes to
 about 26.
 
 **From the library.** `vecbricks/vechrono` #84's `truncatedTo` cuts the local time down and
@@ -72,6 +72,8 @@ resolves it by the row's own offset, for units to a day: the same tree. Taken: t
 `MINUTE` to `DAY`. Different: it divides seconds, `floorDiv(s >> k, m)`, where Varka's lane holds
 microseconds and takes the day out first. It has nothing above a day, nothing for `months_between`,
 and its cut at 128 bits loses to a plain loop (#120), which 6.1 watches.
+Its other device, a remainder through doubles for a unit of seconds, is not needed: the time of day
+is under 2^37, and `ConstDivide` is exact there.
 `from_utc_timestamp` and `to_utc_timestamp` are its `InstantVector.atZone` and
 `LocalDateTimeVector.atZone` (`ToLocal`, and `ToInstant` by `Resolve.EARLIER`), which the stack's
 two nodes already follow. Part a takes nothing more from it. What differs: the lane holds one long
@@ -353,7 +355,45 @@ the generated files and the census line (`ntz` fused and `done`) wait for GitHub
   range is 18 hours wider at each end, so a batch near a change of the target zone can take a wider
   form than its rows need.
 
-Open: parts b, c and d.
+**Part b** is built on `varka-670b-date-trunc`: `date_trunc` of a `TIMESTAMP` to a literal unit, by
+the two trees of section 2, and the four range rules. As for the parts before it, nothing was
+compiled or run where it was written, and the generated files and the census line (`ltz` fused and
+`done`) wait for GitHub. Not measured. What differs from the plan:
+
+- **All ten units fit the cap of 16**, by the depths that `VarkaZoneCompilerSuite` writes down:
+
+| unit | UTC | one offset | a zone that changes |
+| :--- | ---: | ---: | ---: |
+| `MILLISECOND`, `SECOND` | 11 | 11 | 11 |
+| `MINUTE`, `HOUR` | 11 | 15 | 13 |
+| `DAY` | 8 | 12 | 10 |
+| `WEEK` | 11 | 15 | 15 |
+| `MONTH`, `QUARTER`, `YEAR` | 10 | 14 | 14 |
+
+- **What waits for a cap of 32** (section 10, question 1) is not a unit but an expression around one,
+  in a zone whose offset changes. Over a `DATE` column, whose cast is 4 levels: `MINUTE` and `HOUR`
+  (17), `MONTH`, `QUARTER` and `YEAR` (18) and `WEEK` (19). `DAY` over one is 14 and fuses. And a
+  field, or the cast to `DATE`, of a cut to any unit but `MICROSECOND`: the date is at least 17 deep,
+  and 21 over a month. They compile and are left to the row engine as "exceeds the emitter's fused
+  budget". The raise needs no change here.
+- **In a zone of one offset** the way through the gap's end is left out. It would change nothing and
+  would make `WEEK` 19 deep.
+- **Only `WEEK` guards its midnight.** The calendar's guard already keeps those of the other three.
+- **No new solver check.** The remainder's rule is a check that `long_divide.smt2` has, and
+  `NextDay`'s and `SubDays`' are in `range_analysis.smt2`. `TruncDate`'s, that a later day has no
+  earlier first day, is tested against Spark on every day of two cycles of 400 years.
+- **The remainder is known by its shape,** a subtraction of `floorDiv(x, m) * m` from the same `x`.
+  Without the rule a year of rows would have a time of day of a year either way, and be declined. A
+  remainder by a unit under a day keeps the plain rules, so the range of such a cut is up to a day
+  wider at each end.
+
+What stays on the row engine by name: a unit that is no literal, and one that is null or no unit; a
+cut past a second in a zone whose offset changes on a host of two 64-bit lanes; a batch near an end
+of a long; and to `MONTH`, `QUARTER` and `YEAR` a batch with a day outside the calendar's range. At
+two lanes the cuts that fuse, to a second or finer and those under one offset, divide by two
+constants. Their speed there is not known, and the 128-bit run of section 6 is to say.
+
+Open: parts c and d.
 
 ## 10. Questions for the owner or the lead
 

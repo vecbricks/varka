@@ -127,7 +127,7 @@ public enum VarkaFamily {
       + " day-time interval, and the difference of two TIMESTAMPs and timestampdiff up to a week,"
       + " under every zone; and from_utc_timestamp and to_utc_timestamp of a TIMESTAMP, each in"
       + " the literal zone it is given, and convert_timezone of a TIMESTAMP_NTZ between two"
-      + " literal zones"),
+      + " literal zones, and date_trunc of a TIMESTAMP to a literal unit"),
   /** {@code VarkaHashCompiler}. */
   HASH("hash", "hash", "hash and xxhash64 over boolean, tinyint, smallint, int, bigint, float,"
       + " double, date, timestamp_ntz, time, the interval types and a decimal of precision 18 or"

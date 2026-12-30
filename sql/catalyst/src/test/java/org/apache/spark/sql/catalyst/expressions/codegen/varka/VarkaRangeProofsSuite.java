@@ -580,14 +580,20 @@ public final class VarkaRangeProofsSuite {
   }
 
   @Test
-  @DisplayName("the operand range's own two rules have their proofs")
+  @DisplayName("the operand range's own rules have their proofs")
   void theOperandRangesRulesAreProven() throws IOException {
     String home = System.getProperty("spark.test.home", System.getenv("SPARK_HOME"));
     assertTrue(home != null, "spark.test.home or SPARK_HOME is not set.");
     var gone = new ArrayList<String>();
     missing(home, "VarkaOperandRange", List.of(
         analysis("VarkaOperandRange's shift right: "),
-        analysis("VarkaOperandRange's sign mask: ")), gone);
+        analysis("VarkaOperandRange's sign mask: "),
+        // The floor remainder by a day, over every long; next_day's rule is the analysis's.
+        new Proof.Check("long_divide", "and it lies in [0, 86400000000)"),
+        analysis("NextDay: the lane's"),
+        // TruncDate's, over every day of the calendar's cycle.
+        new Proof.InTest(JAVA_TESTS + "VarkaOperandRangeSuite.java",
+            "the first days of a period keep the order of the days")), gone);
     assertEquals(List.of(), gone);
   }
 

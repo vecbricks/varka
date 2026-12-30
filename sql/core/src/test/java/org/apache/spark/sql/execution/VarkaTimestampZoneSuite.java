@@ -30,6 +30,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.function.Function;
 
@@ -72,16 +73,18 @@ import org.apache.spark.sql.util.ArrowUtils;
 import org.apache.spark.sql.vectorized.ArrowColumnVector;
 import org.apache.spark.sql.vectorized.ColumnVector;
 import org.apache.spark.sql.vectorized.ColumnarBatch;
+import org.apache.spark.unsafe.types.UTF8String;
 
 /**
  * {@code hour}, {@code minute}, {@code second} and the date of a {@code TIMESTAMP} in the session
  * time zone, the calendar fields of that date, the casts of a {@code TIMESTAMP_NTZ} and a {@code
  * DATE} to {@code TIMESTAMP}, a {@code TIMESTAMP} plus a literal interval, the difference of two,
- * and {@code from_utc_timestamp}, {@code to_utc_timestamp} and {@code convert_timezone} in literal
- * zones, each kernel held to Spark's own expression, interpreted and generated ({@link
- * VarkaExpressionHarness}), across the changes of each zone's offset. The changes are read from
- * {@code java.time}, never typed, and say which batches a kernel must serve: those that span no
- * more changes than its form has steps. Every other batch must be declined whole, by name.
+ * {@code date_trunc}, and {@code from_utc_timestamp}, {@code to_utc_timestamp} and {@code
+ * convert_timezone} in literal zones, each kernel held to Spark's own expression, interpreted and
+ * generated ({@link VarkaExpressionHarness}), across the changes of each zone's offset. The changes
+ * are read from {@code java.time}, never typed, and say which batches a kernel must serve: those
+ * that span no more changes than its form has steps. Every other batch must be declined whole, by
+ * name.
  */
 @VarkaSuite
 public final class VarkaTimestampZoneSuite {
@@ -1377,6 +1380,224 @@ public final class VarkaTimestampZoneSuite {
               VarkaHarnessPlans.condition(call + " <= ntz", fixture.columns()), fixture, conf));
       assertTrue(filter.ok(), String.join("\n", filter.findings));
       assertTrue(filter.served(), c + ": " + filter.batches);
+    }
+  }
+
+  // ---------------------------------------------------------------------------------------------
+  // date_trunc
+
+  /** The units of {@code date_trunc}, each with {@code DateTimeUtils}' level of it. */
+  private static final Map<String, Integer> LEVELS = new TreeMap<>();
+
+  static {
+    for (String unit : List.of("MICROSECOND", "MILLISECOND", "SECOND", "MINUTE", "HOUR", "DAY",
+        "WEEK", "MONTH", "QUARTER", "YEAR")) {
+      LEVELS.put(unit, DateTimeUtils.parseTruncLevel(UTF8String.fromString(unit)));
+    }
+  }
+
+  /** What Spark cuts {@code micros} to. */
+  private static long cut(long micros, String unit, String zone) {
+    return DateTimeUtils.truncTimestamp(micros, LEVELS.get(unit), DateTimeUtils.getZoneId(zone));
+  }
+
+  /**
+   * Checks {@code date_trunc} to {@code unit} over {@code instants}, beside an output that a kernel
+   * computes for every unit, and returns each batch's status. A batch is served where the zone has
+   * no more changes than the form has steps, from three days before the cut of the batch's least
+   * value to three days after its greatest: more than the kernel's own ranges are wide. Any other
+   * batch may be declined for its changes, and for nothing else.
+   */
+  private static List<Integer> checkCut(String unit, String zone, ZoneForm form, int batchRows,
+      List<Long> instants) {
+    int limit = form == ZoneForm.LADDER ? VarkaZoneLadder.RUNGS.getLast().steps() : form.steps();
+    String context = unit + ": " + zone + ", " + form + ", by " + batchRows;
+    var fixture = fixture(instants);
+    Outcome outcome = under(zone, form, batchRows, conf -> VarkaExpressionHarness.projection(
+        context, planned("SELECT date_trunc('" + unit + "', ts) AS v, hour(ts) AS h FROM t",
+            fixture.columns()), fixture, conf, Consumer.COLUMNS, Options.COLUMN_PATH));
+    assertTrue(outcome.ok(), String.join("\n", outcome.findings));
+    assertEquals(0, outcome.residual, context + ": left to the row path");
+    var statuses = new ArrayList<Integer>();
+    for (Batch batch : outcome.batches) {
+      var live = instants.subList(batch.start(), batch.start() + batch.rows()).stream()
+          .filter(Objects::nonNull).mapToLong(Long::longValue).summaryStatistics();
+      int near = live.getCount() == 0 ? 0 : VarkaLocalLineKernels.touched(zone,
+          cut(live.getMin() - 3 * DAY, unit, zone) - 3 * DAY, live.getMax() + 3 * DAY).size();
+      String where = context + ", from row " + batch.start() + ": " + near + " changes";
+      if (near <= limit) {
+        assertEquals(Batch.ANSWERED, batch.status(), where);
+      } else if (batch.status() != Batch.ANSWERED) {
+        assertEquals(VarkaKernelRunner.STATUS_BATCH_ARGS, batch.status(), where);
+      }
+      statuses.add(batch.status());
+    }
+    return statuses;
+  }
+
+  @Test
+  @DisplayName("date_trunc to each unit equals Spark's across every change of a year, in and out "
+      + "of time order, and in each form for a day and a year")
+  void cutsAcrossTheChanges() {
+    var years = new ArrayList<Map.Entry<String, List<Long>>>();
+    WINDOWS.forEach(w -> years.add(Map.entry(w.zone(), instants(w))));
+    VarkaLocalLineKernels.YEARS.forEach(
+        y -> years.add(Map.entry(y.zone(), instantsBeforeDays(y))));
+    var ofForms = new ArrayList<Integer>();
+    for (var year : years) {
+      String zone = year.getKey();
+      List<Long> ordered = year.getValue();
+      List<Long> instants = shuffled(ordered);
+      for (String unit : LEVELS.keySet()) {
+        checkCut(unit, zone, ZoneForm.LADDER, 64, ordered);
+        checkCut(unit, zone, ZoneForm.LADDER, 10_000, instants);
+      }
+      for (ZoneForm form : VarkaZoneLadder.RUNGS) {
+        ofForms.addAll(checkCut("DAY", zone, form, 64, ordered));
+        ofForms.addAll(checkCut("YEAR", zone, form, 10_000, instants));
+      }
+    }
+    long answered = ofForms.stream().filter(s -> s == Batch.ANSWERED).count();
+    long declined = ofForms.size() - answered;
+    assertTrue(answered > 100 && declined > 10, answered + " answered, " + declined);
+  }
+
+  @Test
+  @DisplayName("a year of instants in no order, as one batch, is served for every unit")
+  void cutsServeAYear() {
+    var year = new Window(LOS_ANGELES, "2021-01-01", "2022-01-01");
+    for (String unit : LEVELS.keySet()) {
+      assertEquals(List.of(Batch.ANSWERED), checkCut(
+          unit, LOS_ANGELES, ZoneForm.LADDER, 10_000, shuffled(instants(year))), unit);
+    }
+  }
+
+  @Test
+  @DisplayName("a cut into a repeated time keeps the row's own offset, and one into a skipped "
+      + "midnight is the length of the gap later to a day and the gap's end above it")
+  void cutsByHand() {
+    record Cut(String unit, String zone, String from, String to) {}
+    for (Cut c : List.of(
+        // The first of November 2020 began twice. Noon of the 20th has the second one's offset.
+        new Cut("MONTH", "America/Havana", "2020-11-20T17:00:00Z", "2020-11-01T05:00:00Z"),
+        new Cut("DAY", "America/Havana", "2020-11-01T04:30:00Z", "2020-11-01T04:00:00Z"),
+        new Cut("DAY", "America/Havana", "2020-11-01T17:00:00Z", "2020-11-01T05:00:00Z"),
+        // Both hours that began at 01:00 on 7 November 2021.
+        new Cut("HOUR", LOS_ANGELES, "2021-11-07T08:30:00Z", "2021-11-07T08:00:00Z"),
+        new Cut("HOUR", LOS_ANGELES, "2021-11-07T09:30:00Z", "2021-11-07T09:00:00Z"),
+        // 23:30 on 30 March 1919 to 00:30 was skipped: the Monday began at 00:30.
+        new Cut("WEEK", "America/Montreal", "1919-04-02T16:00:00Z", "1919-03-31T04:30:00Z"),
+        new Cut("WEEK", "America/Montreal", "1919-03-31T04:30:00Z", "1919-03-31T04:30:00Z"),
+        // And to a day midnight moves the whole hour on, to 01:00, which is past a row of 00:45.
+        new Cut("DAY", "America/Montreal", "1919-03-31T04:45:00Z", "1919-03-31T05:00:00Z"),
+        new Cut("DAY", "America/Sao_Paulo", "2018-11-04T14:00:00Z", "2018-11-04T03:00:00Z"),
+        // A quarter of an hour was skipped at the midnight that began 1986.
+        new Cut("YEAR", "Asia/Kathmandu", "1986-06-01T00:00:00Z", "1985-12-31T18:30:00Z"),
+        // Before the epoch, and in a zone of one offset.
+        new Cut("MINUTE", "UTC", "1969-12-31T23:59:59.999999Z", "1969-12-31T23:59:00Z"),
+        new Cut("MILLISECOND", LOS_ANGELES, "1969-12-31T23:59:59.999999Z",
+            "1969-12-31T23:59:59.999Z"),
+        new Cut("SECOND", LOS_ANGELES, "1880-01-01T00:00:00.000001Z", "1880-01-01T00:00:00Z"),
+        new Cut("QUARTER", "+05:30", "2021-06-30T18:29:59Z", "2021-03-31T18:30:00Z"),
+        new Cut("QUARTER", "+05:30", "2021-06-30T18:30:00Z", "2021-06-30T18:30:00Z"))) {
+      long from = DateTimeUtils.instantToMicros(Instant.parse(c.from()));
+      assertEquals(DateTimeUtils.instantToMicros(Instant.parse(c.to())),
+          cut(from, c.unit(), c.zone()), c.toString());
+      assertEquals(List.of(Batch.ANSWERED), checkCut(c.unit(), c.zone(), ZoneForm.LADDER, 64,
+          Arrays.asList(from, null, from)), c.toString());
+    }
+  }
+
+  @Test
+  @DisplayName("what a null row holds changes no answer of date_trunc, and a batch with no live "
+      + "row is served")
+  void cutsOfNulls() {
+    garbageUnderNulls("SELECT date_trunc('SECOND', ts) AS s, date_trunc('HOUR', ts) AS h, "
+        + "date_trunc('DAY', ts) AS d, date_trunc('WEEK', ts) AS w, "
+        + "date_trunc('MONTH', ts) AS m FROM t", "TIMESTAMP");
+    var none = new ArrayList<Long>(Collections.nCopies(65, null));
+    for (String unit : LEVELS.keySet()) {
+      for (String zone : List.of("UTC", "+01:00", LOS_ANGELES)) {
+        assertEquals(List.of(Batch.ANSWERED),
+            checkCut(unit, zone, ZoneForm.ONE, 1000, none), unit + ", " + zone);
+      }
+    }
+  }
+
+  @Test
+  @DisplayName("near an end of a long, or past the calendar's days, date_trunc declines its batch "
+      + "by name, and Spark answers it or raises")
+  void cutsAtTheEnds() {
+    record End(String unit, String zone, long value, int status) {}
+    int args = VarkaKernelRunner.STATUS_BATCH_ARGS;
+    int range = VarkaFusedKernel.STATUS_VALUE_RANGE;
+    int overflow = VarkaFusedKernel.STATUS_INT_OVERFLOW;
+    long least = Long.MIN_VALUE;
+    long greatest = Long.MAX_VALUE;
+    // Midnight of 16 August 33134, one past the calendar lowering's last day.
+    long past = 11_382_644 * DAY;
+    int raised = 0;
+    for (End end : List.of(
+        new End("MICROSECOND", "UTC", least, Batch.ANSWERED),
+        // The start of the least long's second, or of its day, is no long.
+        new End("SECOND", "UTC", least, overflow),
+        new End("SECOND", LOS_ANGELES, least, overflow),
+        new End("DAY", "UTC", least, overflow),
+        new End("WEEK", "UTC", least, range),
+        new End("MONTH", "UTC", least, range),
+        new End("SECOND", LOS_ANGELES, greatest, Batch.ANSWERED),
+        new End("DAY", "UTC", greatest, Batch.ANSWERED),
+        new End("WEEK", "UTC", greatest, Batch.ANSWERED),
+        new End("MONTH", "UTC", greatest, range),
+        new End("MONTH", "UTC", past - 1, Batch.ANSWERED),
+        new End("MONTH", "UTC", past, range),
+        new End("DAY", LOS_ANGELES, least, args),
+        new End("DAY", LOS_ANGELES, greatest, args),
+        new End("HOUR", "+01:00", greatest, range))) {
+      boolean raises = false;
+      try {
+        cut(end.value(), end.unit(), end.zone());
+      } catch (ArithmeticException e) {
+        raises = true;
+        raised++;
+      }
+      var fixture = fixture(List.of(end.value()));
+      Outcome outcome = under(end.zone(), ZoneForm.STEPS_2, 1000,
+          conf -> VarkaExpressionHarness.projection(end.toString(),
+              planned("SELECT date_trunc('" + end.unit() + "', ts) AS v, ts > TIMESTAMP "
+                  + "'2021-01-01 00:00:00' AS b FROM t", fixture.columns()), fixture, conf,
+              Consumer.ROWS, Options.COLUMN_PATH));
+      assertTrue(outcome.ok(), String.join("\n", outcome.findings));
+      assertEquals(end.status(), outcome.batches.getFirst().status(), end.toString());
+      assertEquals(raises, outcome.sparkRaised > 0, end.toString());
+      assertEquals(raises, !outcome.rowPathErrors.isEmpty(), end.toString());
+    }
+    assertTrue(raised >= 3, raised + " raised");
+  }
+
+  @Test
+  @DisplayName("what reads date_trunc answers as Spark does, in a projection and in a filter")
+  void readersOfTheCut() {
+    for (ZoneYear year : VarkaLocalLineKernels.YEARS) {
+      var fixture = fixture(shuffled(instantsBeforeDays(year)));
+      for (String list : List.of(
+          "date_trunc('DAY', ts) = ts AS a, ts - date_trunc('DAY', ts) AS b",
+          "greatest(ts, date_trunc('HOUR', ts)) AS a, date_trunc('MONTH', ts) < ts AS b",
+          "date_trunc('DAY', ts + INTERVAL '1' HOUR) AS a, date_trunc('WEEK', ts) AS b")) {
+        String context = list + ": " + year;
+        Outcome outcome = under(year.zone(), ZoneForm.LADDER, 10_000,
+            conf -> VarkaExpressionHarness.projection(context,
+                planned("SELECT " + list + " FROM t", fixture.columns()), fixture, conf,
+                Consumer.COLUMNS, Options.COLUMN_PATH));
+        assertTrue(outcome.ok(), String.join("\n", outcome.findings));
+        assertTrue(outcome.served(), context + ": " + outcome.batches);
+      }
+      Outcome filter = under(year.zone(), ZoneForm.LADDER, 10_000,
+          conf -> VarkaExpressionHarness.filter(year.toString(), VarkaHarnessPlans.condition(
+              "date_trunc('DAY', ts) = date_trunc('HOUR', ts)", fixture.columns()), fixture,
+              conf));
+      assertTrue(filter.ok(), String.join("\n", filter.findings));
+      assertTrue(filter.served(), year + ": " + filter.batches);
     }
   }
 

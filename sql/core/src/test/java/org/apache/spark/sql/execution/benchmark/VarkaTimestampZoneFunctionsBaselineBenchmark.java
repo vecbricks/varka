@@ -55,9 +55,9 @@ public class VarkaTimestampZoneFunctionsBaselineBenchmark extends VarkaTimestamp
    */
   static List<Form> forms() {
     return List.of(
-        Form.lead("date_trunc('DAY', ts@)", Fusion.NONE, BatchCheck.KERNEL),
-        Form.one("date_trunc('HOUR', ts@)", Fusion.NONE),
-        Form.one("date_trunc('MONTH', ts@)", Fusion.NONE),
+        Form.lead("date_trunc('DAY', ts@)", Fusion.WHOLE, BatchCheck.ALL_FALL_BACK),
+        Form.one("date_trunc('HOUR', ts@)", Fusion.WHOLE),
+        Form.one("date_trunc('MONTH', ts@)", Fusion.WHOLE),
         Form.one("from_utc_timestamp(ts@, 'Europe/Amsterdam')", Fusion.WHOLE),
         Form.one("to_utc_timestamp(ts@, 'Europe/Amsterdam')", Fusion.WHOLE),
         Form.one("convert_timezone('Europe/Amsterdam', ntz@)", Fusion.WHOLE),

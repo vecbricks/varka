@@ -393,6 +393,12 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
   private val ltzyFieldDays = "unix_date(CAST(ltzy AS DATE)) BETWEEN " +
     s"${VarkaRangeAnalysis.NTZ_MIN_DAYS} AND ${VarkaChrono.NARROW_MAX_DAYS}"
   /**
+   * The local days `date_trunc` to a week or finer answers for in every zone (VARKA-670). In the
+   * two weeks left at each end of a long, the zone and the unit decide.
+   */
+  private val ltzyCutDays = "unix_date(CAST(ltzy AS DATE)) BETWEEN " +
+    s"-${maxDateDiffDays - 14} AND ${maxDateDiffDays - 14}"
+  /**
    * The microseconds `CAST(dt AS BIGINT)` divides without a wider dividend: the cast's range
    * guard admits `|micros| <= 2^52 - 1`, the bound of the exact-division lowering.
    */
@@ -1955,6 +1961,24 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
       Row("convert_timezone('America/Los_Angeles', 'Europe/Amsterdam', ntzy)", "the instant of " +
         "the local time in the first zone, as CAST(ntzy AS TIMESTAMP) finds it, plus the second " +
         "zone's offset; with no first zone, the session's"),
+      // date_trunc (VARKA-670): the cut is checked, or its day guarded as year(ltzy)'s is.
+      Row("date_trunc('SECOND', ltzy)", "the instant less what is past its second, in every " +
+        "zone; so is a cut to a millisecond, and one to a microsecond is the instant",
+        domain = Some(ltzyCutDays)),
+      Row("date_trunc('MINUTE', ltzy)", "as date_trunc('DAY', ltzy)", domain = Some(ltzyCutDays)),
+      Row("date_trunc('HOUR', ltzy)", "as date_trunc('DAY', ltzy)", domain = Some(ltzyCutDays)),
+      Row("date_trunc('DAY', ltzy)", "the local time less its time of day, and back to an " +
+        "instant by the offset the value had where the clocks repeated it; left to the row " +
+        "engine as CAST(dy AS TIMESTAMP) is", domain = Some(ltzyCutDays)),
+      Row("date_trunc('WEEK', ltzy)", "as date_trunc('MONTH', ltzy), over the date's Monday",
+        domain = Some(ltzyCutDays)),
+      Row("date_trunc('MONTH', ltzy)", "the midnight of the month's first day, as trunc of a " +
+        "date finds it, and back to an instant as from a day; a midnight that the clocks " +
+        "skipped is the end of the gap", domain = Some(ltzyFieldDays)),
+      Row("date_trunc('QUARTER', ltzy)", "as date_trunc('MONTH', ltzy)",
+        domain = Some(ltzyFieldDays)),
+      Row("date_trunc('YEAR', ltzy)", "as date_trunc('MONTH', ltzy)",
+        domain = Some(ltzyFieldDays)),
       Row("hour(ltzy + INTERVAL '1' HOUR)", "a zoned field over a computed timestamp: the " +
         "batch's offsets follow the operand's range, worked out from the column's range " +
         "(VARKA-688)", domain = Some(tryDomain("try_add(ltzy, INTERVAL '1' HOUR)", "ltzy"))),

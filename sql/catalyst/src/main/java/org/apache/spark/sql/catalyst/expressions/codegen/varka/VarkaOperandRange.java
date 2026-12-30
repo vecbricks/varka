@@ -17,6 +17,7 @@
 
 package org.apache.spark.sql.catalyst.expressions.codegen.varka;
 
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.BitSet;
 import java.util.List;
@@ -30,12 +31,15 @@ import javax.annotation.Nullable;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.Greatest;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.IfElse;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.Least;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChronoNodes.TruncDate;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes.IsNotNull;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes.IsNull;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes.Not;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.GuardedRange;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.NarrowLane;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.WidenLane;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDateNodes.NextDay;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDateNodes.SubDays;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.ConstDivide;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.BitOp;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.IntArith;
@@ -46,24 +50,27 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.Nu
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.BitOpKind;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Chrono;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Cond;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IntOp;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LaneType;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Overflow;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.TruncLevel;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaZoneNodes.ToInstant;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaZoneNodes.ToInstantKept;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaZoneNodes.ToLocal;
 
 /**
  * The range of one operand in one batch: interval arithmetic over the ranges of the batch's
- * columns, one rule a node, built once and evaluated with no allocation. {@link #range} is sound:
- * {@code LIVE} has an interval that holds every value of the operand that is not null, {@code
- * EMPTY} means it is null at every row, and {@code UNKNOWN} that a value on the way could leave
- * its lane or a rule cannot answer. So a {@code LIVE} answer was reached by lanes that never
- * wrapped. A wider interval than the values costs speed, never an answer. A rule is the
- * operation of the same name of {@link VarkaValueRange}; the shift right and the sign mask have
- * their own. Where no column that can make an operand null has a null in the batch, {@code
- * greatest} and {@code least} are of their operands' greater and lesser ends, and a choice on a
- * null test is its taken arm: a literal fallback then adds nothing. An instance owns its stacks, so
- * it belongs to one task.
+ * columns, one rule a node, built once and evaluated with no allocation, but for the two dates of
+ * a {@code TruncDate}. {@link #range} is sound: {@code LIVE} has an interval that holds every value
+ * of the operand that is not null, {@code EMPTY} means it is null at every row, and {@code UNKNOWN}
+ * that a value on the way could leave its lane or a rule cannot answer. So a {@code LIVE} answer
+ * was reached by lanes that never wrapped, save inside a {@link #isFloorRest floor remainder}. A
+ * wider interval than the values costs speed, never an answer. A rule is the operation of the same
+ * name of {@link VarkaValueRange}; the shift right, the sign mask, the floor remainder, {@code
+ * TruncDate} and {@code NextDay} have their own. Where no column that can make an operand null has
+ * a null in the batch, {@code greatest} and {@code least} are of their operands' greater and lesser
+ * ends, and a choice on a null test is its taken arm: a literal fallback then adds nothing. An
+ * instance owns its stacks, so it belongs to one task.
  */
 public final class VarkaOperandRange {
 
@@ -76,9 +83,14 @@ public final class VarkaOperandRange {
   public static final int MAX_OPS = 256;
 
   private static final long MAX_OFFSET = VarkaBatchArgs.MAX_OFFSET_MICROS;
+  private static final TruncLevel[] LEVELS = TruncLevel.values();
 
   private enum Op {
-    COLUMN, CONST, NONE, ADD, SUB, MUL, NEG, DIV, SHR, SIGN_AND, HULL, SHIFT, FIT_INT,
+    COLUMN, CONST, NONE, ADD, SUB, MUL, NEG, DIV, SHR, SIGN_AND, HULL, SHIFT, FIT_INT, NEXT_DAY,
+    /** The first day of a day's period; the operation's number is the {@link TruncLevel}'s. */
+    TRUNC,
+    /** A floor remainder by a constant, whatever the dividend. */
+    REST,
     /** The hull of two operands, or their greater ends where neither is null. */
     GREATEST,
     /** As {@link #GREATEST}, the lesser ends. */
@@ -273,6 +285,9 @@ public final class VarkaOperandRange {
         case SHR -> shiftRight(top - 1, a);
         case SHIFT -> widen(top - 1);
         case FIT_INT -> fitInt(top - 1);
+        case NEXT_DAY -> nextDay(top - 1);
+        case TRUNC -> firstDays(top - 1, LEVELS[a]);
+        case REST -> rest(top - 1, consts[a]);
       }
     }
     if (unknown) {
@@ -445,6 +460,46 @@ public final class VarkaOperandRange {
     unknown |= lo[at] < Integer.MIN_VALUE || hi[at] > Integer.MAX_VALUE;
   }
 
+  /** The day of a given name that comes next is 1 to 7 days on. */
+  private void nextDay(int at) {
+    if (isEmpty(at)) {
+      return;
+    }
+    lo[at] += VarkaRangeAnalysis.NEXT_DAY_SHIFT.lo();
+    hi[at] += VarkaRangeAnalysis.NEXT_DAY_SHIFT.hi();
+  }
+
+  /** An earlier day has no later first day, so the ends' first days are the ends. */
+  private void firstDays(int at, TruncLevel level) {
+    if (isEmpty(at)) {
+      return;
+    }
+    lo[at] = firstDay(lo[at], level);
+    hi[at] = firstDay(hi[at], level);
+  }
+
+  /** The first day of the period that holds {@code day}, both int32 days since the epoch. */
+  private static long firstDay(long day, TruncLevel level) {
+    // An end past int32 is unknown already, and could be past a LocalDate too.
+    LocalDate date = LocalDate.ofEpochDay((int) day);
+    LocalDate first = switch (level) {
+      case YEAR -> date.withDayOfYear(1);
+      case MONTH -> date.withDayOfMonth(1);
+      case QUARTER -> date.withDayOfMonth(1).minusMonths((date.getMonthValue() - 1) % 3);
+    };
+    return first.toEpochDay();
+  }
+
+  /** {@code divisor} is 0 where the literals are not those of a floor remainder. */
+  private void rest(int at, long divisor) {
+    if (isEmpty(at)) {
+      return;
+    }
+    unknown |= divisor == 0;
+    lo[at] = 0;
+    hi[at] = divisor - 1;
+  }
+
   /**
    * One walk of a tree, which counts the operations and, where it has the literals' values, builds
    * the program. The same walk answers whether a tree has a program, so the two agree.
@@ -552,6 +607,17 @@ public final class VarkaOperandRange {
         }
         yield name;
       }
+      case IntArith n when isFloorRest(n) -> {
+        String name = walk(n.left(), out);
+        if (name == null) {
+          int at = out.consts.size();
+          if (out.literals != null) {
+            out.consts.add(floorRestDivisor(n, out));
+          }
+          name = out.emit(Op.REST, at, 0);
+        }
+        yield name;
+      }
       case IntArith n -> {
         Op op = switch (n.op()) {
           case ADD -> Op.ADD;
@@ -609,13 +675,23 @@ public final class VarkaOperandRange {
         }
         yield name;
       }
+      case SubDays n -> fitted(binary(n.days(), n.offset(), Op.SUB, out), lane, out);
+      // A weekday that is a column could be null, or no weekday.
+      case NextDay n -> n.offset() instanceof LiteralSlot
+          ? fitted(then(walk(n.days(), out), out, Op.NEXT_DAY), lane, out) : nameOf(node);
+      case TruncDate n -> {
+        String name = walk(n.days(), out);
+        if (name == null) {
+          name = out.emit(Op.TRUNC, n.level().ordinal(), 0);
+        }
+        yield fitted(name, lane, out);
+      }
       // No rule, by the file that holds the record.
       case VarkaLeafNodes.DecimalColumn _, VarkaLeafNodes.DecimalWord _,
           VarkaLeafNodes.DecimalPair _, VarkaLeafNodes.WordConst _ -> nameOf(node);
-      case VarkaDateNodes.AddDays _, VarkaDateNodes.SubDays _, VarkaDateNodes.DateDiff _,
-          VarkaDateNodes.DayOfWeek _, VarkaDateNodes.WeekDay _, VarkaDateNodes.DayOfWeekIso _,
-          VarkaDateNodes.NextDay _, VarkaDateNodes.ThursdayOf _, VarkaDateNodes.GuardedDay _ ->
-          nameOf(node);
+      case VarkaDateNodes.AddDays _, VarkaDateNodes.DateDiff _, VarkaDateNodes.DayOfWeek _,
+          VarkaDateNodes.WeekDay _, VarkaDateNodes.DayOfWeekIso _, VarkaDateNodes.ThursdayOf _,
+          VarkaDateNodes.GuardedDay _ -> nameOf(node);
       case VarkaChronoNodes.AddMonths _, VarkaChronoNodes.MakeDate _, Chrono _,
           VarkaConversionNodes.ConvertLane _, VarkaConversionNodes.ReinterpretLane _ ->
           nameOf(node);
@@ -631,6 +707,52 @@ public final class VarkaOperandRange {
           VarkaRoundingNodes.CanonicalFloat _ -> nameOf(node);
       case VarkaChoiceNodes.CondValue _, VarkaChoiceNodes.BoolOutput _, Cond _ -> nameOf(node);
     };
+  }
+
+  /**
+   * Whether {@code n} has the shape of {@code x - floorDiv(x, m) * m} for a constant {@code m =
+   * 2^k * odd}, as {@code VarkaNodeCompiler.microsOfDay} builds it. The two operands of the
+   * subtraction move together, which interval arithmetic cannot see: over a year it would give a
+   * year either way for the time of day. The product wraps on the lowest day and the difference
+   * wraps back, so the remainder is right there too.
+   */
+  private static boolean isFloorRest(IntArith n) {
+    return n.laneType() == LaneType.LONG && n.op() == IntOp.SUB && n.mode() == Overflow.WRAP
+        && n.right() instanceof IntArith whole
+        && whole.op() == IntOp.MUL && whole.mode() == Overflow.WRAP
+        && whole.right() instanceof LiteralSlot
+        && whole.left() instanceof ConstDivide quotient
+        && quotient.child() instanceof IntArith sum
+        && sum.op() == IntOp.ADD && sum.mode() == Overflow.WRAP
+        && sum.left() instanceof BitOp shifted && shifted.op() == BitOpKind.SHR
+        && shifted.right() instanceof LiteralSlot && shifted.left().equals(n.left())
+        && sum.right() instanceof BitOp down && down.op() == BitOpKind.AND
+        && down.right() instanceof LiteralSlot
+        && down.left() instanceof BitOp sign && sign.op() == BitOpKind.SHR
+        && sign.right() instanceof LiteralSlot && sign.left().equals(shifted);
+  }
+
+  /**
+   * The divisor {@code m} of {@code n}, an {@link #isFloorRest} shape, or 0 where its literals are
+   * not those of one floor remainder. The shape alone decides that the operand has a program, so
+   * other literals get a program that answers unknown.
+   */
+  private static long floorRestDivisor(IntArith n, Walk out) {
+    var whole = (IntArith) n.right();
+    var quotient = (ConstDivide) whole.left();
+    var sum = (IntArith) quotient.child();
+    var shifted = (BitOp) sum.left();
+    var down = (BitOp) sum.right();
+    var sign = (BitOp) down.left();
+    long divisor = out.value((LiteralSlot) whole.right());
+    long k = out.value((LiteralSlot) shifted.right());
+    long odd = quotient.divisor();
+    boolean floors = k > 0 && k < 63 && odd > 0 && odd <= Long.MAX_VALUE >> k
+        && divisor == odd << k
+        && out.value((LiteralSlot) sign.right()) == 63
+        && out.value((LiteralSlot) down.right()) == 1 - odd
+        && quotient.dividendBound() >= (1L << (63 - k)) + odd;
+    return floors ? divisor : 0;
   }
 
   private static BitSet union(BitSet a, BitSet b) {
