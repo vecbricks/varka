@@ -26,5 +26,5 @@ class VarkaTimestampFieldsBaselineQueriesSuite extends VarkaTimestampBaselineQue
   override protected def newBenchmark: VarkaTimestampBaselineBase =
     new VarkaTimestampFieldsBaselineBenchmark
 
-  override protected def sectionCount: Int = 88
+  override protected def sectionCount: Int = 90
 }

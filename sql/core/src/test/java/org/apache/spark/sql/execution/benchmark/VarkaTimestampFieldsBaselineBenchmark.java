@@ -52,7 +52,14 @@ public class VarkaTimestampFieldsBaselineBenchmark extends VarkaTimestampBaselin
   /** The table's view name. */
   static final String VIEW = "varka_ts_fields";
 
-  private static final String QUARTER_HOURS = "time_bucket(INTERVAL '15' MINUTE, ts@)";
+  /**
+   * The titles of the forms that divide by a long constant so often that a session of two long
+   * lanes without AVX512DQ leaves them to the row path, in every zone (VARKA-790, VARKA-668).
+   */
+  private static final List<String> TWO_LANE_REFUSED = List.of(
+      "TIMESTAMP minute(ts), ", "TIMESTAMP second(ts), ",
+      "TIMESTAMP time_bucket(INTERVAL '15' MINUTE, ts), ",
+      "TIMESTAMP_NTZ twin minute(ntz), ", "TIMESTAMP_NTZ twin second(ntz), ");
 
   /**
    * Every form, with how much of it the Varka session fuses and, for a lead form, the
@@ -74,7 +81,8 @@ public class VarkaTimestampFieldsBaselineBenchmark extends VarkaTimestampBaselin
         Form.one("last_day(ts@)", Fusion.WHOLE),
         Form.one("next_day(ts@, 'MONDAY')", Fusion.WHOLE),
         Form.one("trunc(ts@, 'MONTH')", Fusion.WHOLE),
-        Form.one(QUARTER_HOURS, Fusion.WHOLE),
+        Form.one("time_bucket(INTERVAL '15' MINUTE, ts@)", Fusion.WHOLE),
+        Form.one("extract(SECOND FROM ts@)", Fusion.WHOLE),
         Form.twin("hour(ntz@)", Fusion.WHOLE),
         Form.twin("minute(ntz@)", Fusion.WHOLE),
         Form.twin("second(ntz@)", Fusion.WHOLE),
@@ -111,11 +119,11 @@ public class VarkaTimestampFieldsBaselineBenchmark extends VarkaTimestampBaselin
     return grid(VIEW, forms());
   }
 
-  /** Two divisions by a long constant decline by the session's level too (VARKA-790). */
+  /** The refusals of {@link #TWO_LANE_REFUSED}, which depend on the session's level too. */
   @Override
   List<Timed> timed(VarkaSessionEmit emit) {
     List<Timed> all = super.timed(emit);
     return VarkaTimestampNtzArithmeticBaselineBenchmark.declinesBucket(emit)
-        ? refusing(all, List.of(QUARTER_HOURS)) : all;
+        ? refusing(all, t -> TWO_LANE_REFUSED.stream().anyMatch(t.title()::startsWith)) : all;
   }
 }

@@ -218,7 +218,7 @@ compiler takes it as an output or a decimal operand. The card's outcome has the 
 two long constants, the form for which `time_bucket` declines at two lanes without AVX512DQ, and
 stays fused there: Spark builds a `Decimal` for each row, and the nearest measured form, the same
 field of a `TIME`, was 1.2 to 1.3 times the row path on an EPYC 7763 at 128 bits
-(`VarkaDecimalBaselineBenchmark-jdk25-runner-epyc7763-128bit-results.txt`). Part h's section of
+(`VarkaDecimalBaselineBenchmark-jdk25-runner-epyc7763-128bit-results.txt`). The section of
 `extract(SECOND FROM ts@)` decides it.
 
 *Part g* is `time_bucket` of a `TIMESTAMP` by a day-time width: the `TIMESTAMP_NTZ` form over the
@@ -237,6 +237,22 @@ instant. What differs from section 4:
   though Spark's marker says so. Two of its twins leave the zone-reading count.
 
 *Against vechrono.* It has neither form. Nothing is taken.
+
+**`minute` and `second` at two lanes,** a follow-up on `varka-668-two-lane-minute`. Prediction 3 of
+section 6.1 fell: `VarkaTimestampFieldsBaselineBenchmark-jdk25-runner-epyc7763-128bit-results.txt`
+has `minute(ntz)` at 83.6 ns a row and `second(ntz)` at 86.8, 0.7 times the row path's 59.6 and 59.5,
+and the same with nulls. They now decline by `TWO_LANE_MINUTE_REASON` on an x86 host of two 64-bit
+lanes without AVX512DQ, over a `TIMESTAMP_NTZ` and over a `TIMESTAMP` in every zone.
+
+- **Why `hour` stays.** Each division by a long constant takes about 20 ns there. `hour` divides
+  twice, by the day and the hour, and took 60.0 ns against 61.3. The other two divide by sixty as
+  well. `time_bucket` divides only twice and declines, since its row path is cheaper.
+- **Over a `TIMESTAMP`** no run has timed the kernel. It is the same tree with the zone's conversion
+  below it, and the row path takes 90 ns in `America/Los_Angeles` and 68 under UTC.
+- **`minute` and `second` of a `TIME`** are left alone. They divide twice, but no committed file
+  holds their row path at 128 bits, and no baseline class has a section of them.
+- **The fractional second** is left too. It divides as often as `hour`, but it stores a decimal, and
+  neither that kernel nor its row path was timed. Its section is added here, so part h owes three.
 
 Open: part h, the baseline sections, and part i, `time_bucket` by whole days in a zone whose offset
 changes. Part i's three starts are each a way back by the kept offset, and its depth is to be

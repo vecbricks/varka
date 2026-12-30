@@ -597,6 +597,8 @@ What goes to the row engine:
   offset changes, on an x86 host whose 64-bit vectors have two lanes: their kernels would be no
   faster there. Without AVX512DQ such a host leaves `date_trunc` from `MILLISECOND` to `HOUR` to the
   row engine in every zone.
+* `minute` and `second` of a `TIMESTAMP` or a `TIMESTAMP_NTZ`, on an x86 host whose 64-bit vectors
+  have two lanes, without AVX512DQ, in every zone. `hour` fuses there.
 * A field in a zone whose rules Varka's own copy of them does not reproduce. No zone of the JDK's
   data is one.
 
