@@ -28,6 +28,7 @@ import java.util.function.Predicate;
 import javax.annotation.Nullable;
 
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Zoned;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaZoneNodes.ToInstant;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaZoneNodes.ToLocal;
 import org.apache.spark.sql.catalyst.util.DateTimeUtils;
 
@@ -123,6 +124,8 @@ public final class VarkaJavaTimeZoneData implements VarkaZoneData {
       int first) {
     switch (node) {
       case ToLocal n -> throw new IllegalArgumentException("not a reader of local times: " + n);
+      case ToInstant n -> throw new UnsupportedOperationException(
+          "this reference fills no program of a local time, VarkaChronoZone does: " + n);
     }
   }
 

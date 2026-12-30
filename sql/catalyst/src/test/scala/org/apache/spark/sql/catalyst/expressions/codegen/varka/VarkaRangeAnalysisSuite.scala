@@ -55,7 +55,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaRoundingNode
   CanonicalFloat, RoundToIntegral, RoundToScale}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaValueRange.{Bounded, Range, UNKNOWN}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR._
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaZoneNodes.ToLocal
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaZoneNodes.{ToInstant, ToLocal}
 import org.apache.spark.sql.catalyst.util.DateTimeUtils
 
 /**
@@ -543,6 +543,7 @@ class VarkaRangeAnalysisSuite extends SparkFunSuite with VarkaTestWatchdog {
         case x: ConvertLane => value(x.child(), Kind.INT)
         case x: ReinterpretLane => value(x.child(), Kind.INT)
         case x: ToLocal => value(x.instant(), Kind.INT)
+        case x: ToInstant => value(x.local(), Kind.INT)
         case c: Cond => cond(c)
       }
     }
@@ -666,6 +667,7 @@ class VarkaRangeAnalysisSuite extends SparkFunSuite with VarkaTestWatchdog {
       case x: ConvertLane => go(x.child(), armed)
       case x: ReinterpretLane => go(x.child(), armed)
       case x: ToLocal => go(x.instant(), armed)
+      case x: ToInstant => go(x.local(), armed)
       // A typed null reads nothing, so no row is declined on its account.
       case _: ColumnRef | _: DecimalColumn | _: DecimalWord | _: DecimalPair |
         _: LiteralSlot | _: NullValue => true

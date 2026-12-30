@@ -989,3 +989,59 @@ a status or a decline text; touch `VarkaWarmupGate` or `VarkaKernelWarmup`; add 
 ## 11. Outcome
 
 To be written when the row closes.
+
+### Part a, built on `varka-685a-kernel-list`, 27 December 2026
+
+Built on the branch of row 657's parts A to D, not on `master`. The premises of 5.1 hold there.
+Differences from the plan of 26 November, none of which changes the design:
+
+- The branch is `varka-685a-kernel-list`, not `varka-685a-kernels`.
+- `emissionFailed(Throwable)`, `batchPrograms` and the catches of `runnerOf` take the kernel too,
+  so that an emission failure names the kernel that failed and not the one in hand.
+- `VarkaBatchArgs.dataOf` (`VARKA-690.md` 4.4) does not exist yet.
+- The row's line lives in `rows/685.md`, not in `PLAN.md`.
+
+On 29 December 2026 the branch was merged onto part D of row 657 as pull request 2536 has it, with
+no conflict. The two new tests and the ten suites of 5.1's first command pass on the laptop,
+and each of 5.1's two planted faults fails the test it names.
+
+Compared with `vechrono` (`main` at ce23bbd): `ZoneOffsets.choose` also counts the changes in a
+call's range once and takes the least form that serves it, with the same rungs of 0, 2 and 8 steps
+(`ZoneSteps.stepsFor`). There a form is a branch between loops compiled ahead. Here a form is a
+class of its own, emitted when a batch first asks for it, which is why the evaluator needs a list.
+The library's table past eight changes is row 686's.
+
+### Part b, built on `varka-685b-ranges`, 27 December 2026
+
+The premises of 5.2 hold. Differences from the plan:
+
+- `VarkaZoneData` has two more methods than the plan counted (`localChanges`, `toInstantArgs`),
+  so the suite's counting provider delegates them too.
+- "Every existing suite passes with no edit" did not hold. The two tests of
+  `VarkaBatchArgRunnerSuite` that call `runner.fill` themselves, and
+  `VarkaZoneFillAllocationSuite`, take the runner from `batchRunner(batch)` first, since a fill
+  no longer measures. The allocation test so covers the pass as well as the fill.
+- A batch that no kernel covers is now declined in `prepare`, before the derived inputs and the
+  input bounds are looked at, and before the warm-up claims the shape. So a batch that fails two
+  of these counts under `batch-args`, and the warm-up gate's `unclaim` is no longer reached by a
+  `batch-args` decline.
+- `serveBatch` does its work in a new private `servePrepared`, inside the `try` that discards.
+
+- A failure of the pass is met ahead of the kernel path now, so `serveBatch` answers it as that
+  path's machinery, by the row path; and a decline raised there is kept in
+  `declinedBeforeKernel()`, which the harness reads where its kernel path saw none. Both came of
+  the review of 27 December.
+- `varkaKernelTime` measures the kernel path alone, and the pass is ahead of that path now. So the
+  evaluator times the pass where the node has the metric, and adds it for a batch the kernel
+  served. This came of the review of 29 December.
+
+On 29 December 2026 the branch was merged onto part a. `VarkaBatchArgRunnerSuite` (its new tests are
+those of 5.2 and the failure test) passes, under the memory sanitizer too, with
+`VarkaTimestampZoneSuite`, `VarkaZoneFillAllocationSuite` and the other suites of 5.2's first
+command, and each of the four planted faults fails the test it names. The failure test expected the
+rows of `java.time` from the row path. The suite's evaluator has none and answers no rows, as row
+657's part B left it, and the test says so now.
+
+`vechrono` measures a call's range once too, before it chooses a form (`ZoneOffsets.choose`). Both
+count what a null row holds for nothing. There a range that no form of steps covers goes a row at a
+time inside the library; here the evaluator declines the batch.

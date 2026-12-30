@@ -7,6 +7,57 @@ facts below were checked on master `84d6b2aff10`. The rows this one builds on (6
 678, 657, 684 and 688) were not built on that day, so every build sheet starts with greps of
 their names.*
 
+## 0. What parts a to d found when they were built, 27 December 2026
+
+The base is row 657's part D. Where this section and a later one differ, this one is right.
+
+1. **The nodes live in `VarkaZoneNodes`,** row 807's file of zone records, with the enum
+   `Resolve`. `VarkaVectorIR` keeps the sealed interface `Zoned`, which permits them.
+2. **A step blends.** Row 682 gave `ToLocal` the option `zoneStep`: `BLEND`, the default, puts the
+   offset after a change where the change is reached, and `MASKED_ADD` adds the difference.
+   The library `vechrono` found the same and more (`VARKA-679.md` 4.0d, findings 1 to 3), and 2.2
+   says that its forms come first. So part c lowers the library's forms and not those of 4.6:
+   - an *offset* is followed through the steps by one threshold of each, as `ToLocal`'s is;
+   - `EARLIER` is the local time less the offset followed by `hi`;
+   - `GAP_END` follows the offset by `lo`, and by the same `lo` the end `hi` of the window. The
+     instant is the greater of that end and the local time, less that offset;
+   - `KEPT` follows one offset by `hi` and one by `lo`, and takes the second where the kept offset
+     equals it.
+
+   No step has a mask operation or three compares, and the scalar instant `T` is not needed.
+   One difference from the library: the end starts at the local time and not at the least long,
+   which gives the same maximum and needs no broadcast. `zoneStep` picks how the offsets are
+   followed under every rule; the end is always blended.
+3. **The counts of 4.6 and of prediction 8 are replaced.** With `k` steps the lane calls are `2 +
+   2k`, `3 + 4k` and `5 + 4k`: 6 and 18, 11 and 35, 13 and 37. There is no mask call.
+   `laneCalls` takes the node and the options, since the step's form counts too.
+4. **`KEPT` does not read `after[i]`.** The offset after a step is the running sum of the
+   differences, which the kernel makes once a batch for every rule. Fault 7 of 4.12 must
+   therefore be planted in `lo[i]` (set to `hi[i]`), and not in `after[i]`.
+5. **`VarkaBatchArgs.stepWidth`** says how many arguments a step has: 2, 3 or 4. The count, the
+   arguments of a batch with no live row and the running sum all read it.
+6. **Rows 684, 685, 686 and 688 are not in this base.** So parts e to i cannot start. There is no
+   ladder and no table form: step 8 of 5.1 and the ladder's stop of 5.2 fall away, and
+   `readsLocalLine`, which only the ladder calls, is row 685's to add.
+7. **`VarkaLaneTypeSuite` emits each node under the default form, `STEPS_2`.** Parts a and b give
+   the new records the form `ONE` there, and part c takes that away.
+8. **Compared with `vechrono` (`main` at ce23bbd, 29 December 2026),** its `ToInstant`, `LocalSteps` and
+   `Resolve`:
+   - *The same:* the three rules and what they answer in a gap and in an overlap; the thresholds
+     (`EARLIER` by the window's end, `GAP_END` by its start, with an empty window for an overlap);
+     the 36 hours from each end of a long inside which a range of local times has no arguments.
+   - *Different in form, not in answers:* a step to spare holds `NEVER`, the greatest long, where
+     the library's holds the greatest local time of the range plus one. No live row reaches either.
+   - *Cheaper there:* `GAP_END` with steps. The library takes one compare a step for the offset and
+     the window's end, so `4 + 3k` operations; part c's lowering writes that compare twice, `3 +
+     4k`: 10 against 11 for two steps and 28 against 35 for eight. C2 may share the two compares.
+     Nothing has been measured, so part c keeps its form.
+   - *Only there:* the arm with no mask for two lanes on x86, which is row 689's.
+9. **Part c owes a proof for `GAP_END`.** The check of part a covers a kernel that subtracts an
+   offset. With steps, `GAP_END` moves a time in a gap to the gap's end first. The interval still
+   holds, since the instant is then between the local time less the later offset and less the
+   earlier one, but no check says so yet. `ToInstantKept` needs its own entry in part b.
+
 ## 1. What this row is
 
 **The row's text** (`sql/varka/plans/m9/PLAN.md`, section 3). "A local time to an instant:
@@ -2127,6 +2178,16 @@ this plan does not name; time anything on the shared laptop; print the environme
 
 *To be written when the row closes: the nine pull requests, the sweep's printed line, the
 census differences of parts d and e, and each prediction of section 7 scored.*
+
+Part a built on `varka-690a-to-instant` on 27 December 2026: `Resolve` and `ToInstant` in every
+registry, the one-offset kernel, and the refusal of a form with steps. `VarkaLocalLineKernels` runs
+one kernel over rows with nulls, and `VarkaLocalLineSuite` holds the record, the layout, the kernel
+and the reference, the last against Spark's `convertTz` and `daysToMicros`. On 29 December
+the branch was merged onto part D of row 657 as pull request 2536 has it, and the range arm of
+`ToInstant` got its proof there: `x - o`, for an offset of at most 18 hours, is the exact
+difference and within 18 hours of the operand's interval (`range_analysis.smt2`, three checks, z3
+and cvc5). The new suite, the suites of the zone nodes, those that walk every IR node and the
+fuzzer pass on the laptop.
 
 ## 12. Seams with the plans written beside this one
 

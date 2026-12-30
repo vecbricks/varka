@@ -30,8 +30,8 @@ import org.apache.arrow.vector.types.pojo.ArrowType
 
 import org.apache.spark.TaskContext
 import org.apache.spark.sql.QueryTest
-import org.apache.spark.sql.catalyst.expressions.{Add, Alias, AttributeReference, CaseWhen, Coalesce, DateAdd, DateAddYMInterval, EqualNullSafe, GreaterThan, Greatest, If, In, IsNull, LessThan, Literal, NamedExpression, NextDay, Remainder, TruncDate, Year}
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.{VarkaDebugInfoReader, VarkaMatrix, VarkaReproduction, VarkaShapeCache}
+import org.apache.spark.sql.catalyst.expressions.{Add, Alias, AttributeReference, CaseWhen, Cast, Coalesce, DateAdd, DateAddYMInterval, EqualNullSafe, GreaterThan, Greatest, If, In, IsNull, LessThan, Literal, NamedExpression, NextDay, Remainder, TruncDate, Year}
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.{VarkaDebugInfoReader, VarkaMatrix, VarkaReproduction, VarkaShapeCache, VarkaShapeKey}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMatrix.PinsDefaults
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaTestWatchdog
 import org.apache.spark.sql.catalyst.util.DateTimeUtils
@@ -61,6 +61,10 @@ class VarkaKernelEvaluatorSuite extends QueryTest with SharedSparkSession with V
 
   private val attrD = AttributeReference("d", DateType)()
   private val intAttr = AttributeReference("i", IntegerType)()
+  // `i % 7` with its operand sent through STRING, which no lane holds (the owner's decision of
+  // 14 October 2026, `census.tsv`): a per-row int expression nothing fuses, as `%` over an int
+  // does (VARKA-30). Its values are `i % 7`'s.
+  private val residualInc = Remainder(Cast(Cast(intAttr, StringType), IntegerType), Literal(7))
   private val childOutput = Seq(attrD, intAttr)
 
   // One fused entry, one forwarded, one residual - the canonical mixed projection. The
@@ -69,7 +73,7 @@ class VarkaKernelEvaluatorSuite extends QueryTest with SharedSparkSession with V
   private val mixedList: Seq[NamedExpression] = Seq(
     Alias(DateAdd(attrD, Literal(3)), "a")(),
     intAttr,
-    Alias(Remainder(intAttr, Literal(7)), "inc")())
+    Alias(residualInc, "inc")())
 
   private val dates: Seq[java.lang.Integer] = Seq(0, null, -5, 20000)
   private val ints: Seq[java.lang.Integer] = Seq(10, 11, null, 13)
@@ -170,7 +174,7 @@ class VarkaKernelEvaluatorSuite extends QueryTest with SharedSparkSession with V
     // two kernels (VARKA-190.md 11); the forwarded and residual entries sit between them.
     val adds = (0 until 200).map(k => Alias(DateAdd(attrD, Literal(k)), s"a$k")())
     val projectList = (adds.take(100) :+ intAttr) ++ adds.drop(100) :+
-      Alias(Remainder(intAttr, Literal(7)), "inc")()
+      Alias(residualInc, "inc")()
     VarkaColumnarToRowExec.setEmitOptionsForTesting(
       VarkaMatrix.base.withDriverOutputTable(false).withSeveralKernels(true))
     try {
@@ -278,6 +282,31 @@ class VarkaKernelEvaluatorSuite extends QueryTest with SharedSparkSession with V
       assert(VarkaDebugInfoReader.sourceFile(defaultBytes) !==
         VarkaDebugInfoReader.sourceFile(level2Bytes),
         "a level in the options must change the shape hash and so the class")
+    }
+  }
+
+  test("the evaluator's kernel is the class the shape cache holds for its plan and options") {
+    // Pins the key the evaluator asks for: a key that lost an option would still serve rows.
+    withTask { (_, _) =>
+      val kernels = evaluator()
+      val plan = kernels.partialPlan.get.fused
+      val entry = VarkaShapeCache.getOrEmit(new VarkaShapeKey(plan.outputs,
+        plan.inputOrdinals.size, plan.numLiterals,
+        VarkaColumnarToRowExec.emitOptions(VarkaSessionEmit.DEFAULTS), false),
+        "VARKA-685").entry
+      assert(kernels.emittedClassBytes.get.toSeq === entry.classBytes.toSeq)
+    }
+  }
+
+  test("a task looks its kernel's shape up once, however many batches it serves") {
+    withTask { (input, _) =>
+      val kernels = evaluator()
+      assert(kernels.canRun(input))
+      val lookups = VarkaShapeCache.hitCount + VarkaShapeCache.missCount
+      for (_ <- 1 to 2) {
+        kernels.release(kernels.project(input))
+      }
+      assert(VarkaShapeCache.hitCount + VarkaShapeCache.missCount === lookups)
     }
   }
 
@@ -446,8 +475,8 @@ class VarkaKernelEvaluatorSuite extends QueryTest with SharedSparkSession with V
 
   test("a declined offset reports its own reason, and a missing ELSE fuses") {
     // A bare int column offset fuses (VARKA-38) and so does int arithmetic over one (VARKA-63),
-    // so the declining shape here is `i % 7`: an offset expression built from an operator
-    // neither lowers, which is what reaches this reason.
+    // so the declining shape here is `i % 7`: the offset arm admits only `+`, `-`, `*` and a
+    // negation, which is what reaches this reason.
     val nonLiteralOffset = Seq[NamedExpression](
       Alias(DateAdd(attrD, Remainder(intAttr, Literal(7))), "shifted")(),
       Alias(DateAdd(attrD, Literal(1)), "fused")())

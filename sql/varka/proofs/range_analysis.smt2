@@ -2707,6 +2707,36 @@
 (check-sat)
 (pop 1)
 
+(echo "ToInstant: the lane's x - o, for an offset o of at most 18 hours, is the exact difference, in [a - 18 h, b + 18 h]: expect unsat")
+(push 1)
+(declare-const a Int) (declare-const b Int) (declare-const x Int) (declare-const o Int)
+(assert (and (<= (- 64800000000) o) (<= o 64800000000)))
+(assert (and (<= a x) (<= x b)))
+(assert (and (jlong.in (ra.zone.lo a b)) (jlong.in (ra.zone.hi a b))))
+(assert (not (and (<= (ra.zone.lo a b) (jlong.sub x o)) (<= (jlong.sub x o) (ra.zone.hi a b)) (= (jlong.sub x o) (- x o)))))
+(check-sat)
+(pop 1)
+
+(echo "ToInstant: the lane's x - o, for an offset o of at most 18 hours, is the exact difference, in [a - 18 h, b + 18 h]: with the low end raised by one it is not: expect sat")
+(push 1)
+(declare-const a Int) (declare-const b Int) (declare-const x Int) (declare-const o Int)
+(assert (and (<= (- 64800000000) o) (<= o 64800000000)))
+(assert (and (<= a x) (<= x b)))
+(assert (and (jlong.in (ra.zone.lo a b)) (jlong.in (ra.zone.hi a b))))
+(assert (not (and (<= (+ (ra.zone.lo a b) 1) (jlong.sub x o)) (<= (jlong.sub x o) (ra.zone.hi a b)) (= (jlong.sub x o) (- x o)))))
+(check-sat)
+(pop 1)
+
+(echo "ToInstant: the lane's x - o, for an offset o of at most 18 hours, is the exact difference, in [a - 18 h, b + 18 h]: with the high end lowered by one it is not: expect sat")
+(push 1)
+(declare-const a Int) (declare-const b Int) (declare-const x Int) (declare-const o Int)
+(assert (and (<= (- 64800000000) o) (<= o 64800000000)))
+(assert (and (<= a x) (<= x b)))
+(assert (and (jlong.in (ra.zone.lo a b)) (jlong.in (ra.zone.hi a b))))
+(assert (not (and (<= (ra.zone.lo a b) (jlong.sub x o)) (<= (jlong.sub x o) (- (ra.zone.hi a b) 1)) (= (jlong.sub x o) (- x o)))))
+(check-sat)
+(pop 1)
+
 (echo "WidenLane to the long lane: a widened int lane value is in the int range, and in its child's interval where that lies within int32: expect unsat")
 (push 1)
 (declare-const lo Int) (declare-const hi Int) (declare-const m Int)
@@ -3625,7 +3655,7 @@
 
 ; The stated rules against VarkaRangeAnalysis.range, on sample trees.
 
-(echo "each rule as stated is the analysis's own answer, on 225 operand sets: expect unsat")
+(echo "each rule as stated is the analysis's own answer, on 229 operand sets: expect unsat")
 (push 1)
 (assert (not (and
   (= (ra.nextday.lo (- 719162) 2932896) (- 719161))
@@ -3847,6 +3877,10 @@
   (= (ra.mul.hi 1000000 1000000 (- 7) (- 7)) (- 7000000))
   (= (ra.neg.lo 1000000 1000000) (- 1000000))
   (= (ra.neg.hi 1000000 1000000) (- 1000000))
+  (= (ra.zone.lo 1000000 1000000) (- 64799000000))
+  (= (ra.zone.hi 1000000 1000000) 64801000000)
+  (= (ra.zone.lo 1000000 1000000) (- 64799000000))
+  (= (ra.zone.hi 1000000 1000000) 64801000000)
   (= (ra.zone.lo 1000000 1000000) (- 64799000000))
   (= (ra.zone.hi 1000000 1000000) 64801000000)
   (= (- 12) (- 12))
