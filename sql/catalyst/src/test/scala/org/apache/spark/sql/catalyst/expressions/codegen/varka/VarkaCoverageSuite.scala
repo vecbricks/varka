@@ -1924,6 +1924,8 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
         "the time", domain = Some(s"unix_date(CAST(ntz AS DATE)) < ${Int.MaxValue}")),
       Row("date_sub(ntz, 1)",
         domain = Some(s"unix_date(CAST(ntz AS DATE)) > ${Int.MinValue}")),
+      Row("dateadd(ntz, 7)",
+        domain = Some(s"unix_date(CAST(ntz AS DATE)) <= ${Int.MaxValue - 7}")),
       Row("add_months(ntz, i)", "the guarded date moved by a column month count",
         domain = Some(s"$ntzFieldDays AND i BETWEEN $minMonths AND $maxMonths")),
       Row("hour(ntz)", "the microsecond of the day divided; never guarded"),

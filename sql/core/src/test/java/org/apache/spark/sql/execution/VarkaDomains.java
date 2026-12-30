@@ -417,6 +417,7 @@ public final class VarkaDomains {
       Map.entry("date_diff(ntz, ntz2)", DAYS_OF_NTZ),
       Map.entry("date_add(ntz, 1)", DAYS_OF_NTZ),
       Map.entry("date_sub(ntz, 1)", DAYS_OF_NTZ),
+      Map.entry("dateadd(ntz, 7)", DAYS_OF_NTZ),
       Map.entry("make_timestamp_ntz(DATE'2021-06-01', t)",
           "only the last day whose midnight is a long can pass the long with a time of day"),
       Map.entry("CAST(t AS TIMESTAMP_NTZ)",

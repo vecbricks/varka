@@ -46,7 +46,8 @@ import org.apache.spark.sql.types.{DateType, DayTimeIntervalType, IntegerType, L
  * 1 March -12799 to 15 August 33134, and a batch holding a live count outside it, the long range's
  * ends among them, goes to the row engine alone; the weekday forms, `hour`, `minute`, `second` and
  * the cast to `TIME` answer every long on the kernel. The days between two dates and a date moved
- * by days (VARKA-672) answer every long too, and a sum of days past INT raises in every mode.
+ * by days (VARKA-672) answer every long too, and a sum of days past INT raises in every mode;
+ * `add_months` reads the date inside the fields' guard.
  *
  * And `make_timestamp_ntz(d, tm)` with the cast of a `TIME` it serves (VARKA-340): the date's
  * midnight plus the time's microseconds, raising past the long in every mode, so the last day
@@ -459,6 +460,30 @@ class VarkaTimestampNtzSuite extends VarkaMaybeThrows with VarkaTestWatchdog {
       val node = varkaNode(plan)
       assert(node.metrics("numFallbackBatchesDeclined").value === 1L, query)
       assert(node.metrics("numVarkaBatches").value === 2L, query)
+    }
+  }
+
+  // varka-session-lint: allow a path: the guarded date moved by months and the unguarded one by
+  // days, through the plan, with the batch past the guard counted for the first alone
+  test("dateadd and add_months of a TIMESTAMP_NTZ at the date guard's ends run on the kernel, " +
+    "and a count past it declines add_months alone") {
+    for (ansi <- Seq(false, true)) withAnsi(ansi) {
+      for (form <- Seq("dateadd(t, 7)", "add_months(t, 1)", "add_months(t, -1)",
+          "add_months(t, i)")) {
+        checkServed(s"SELECT i, $form AS v FROM varka_ntz_guard")
+      }
+      for (table <- Seq("varka_ntz_below", "varka_ntz_above")) {
+        checkServed(s"SELECT i, dateadd(t, 7) AS v FROM $table")
+        val query = s"SELECT i, add_months(t, 1) AS v FROM $table"
+        val actual = varkaSpark.sql(query)
+        val plan = actual.queryExecution.executedPlan
+        assertFused(plan)
+        checkSparkAnswerMaybeThrows(query)
+        actual.collect()
+        val node = varkaNode(plan)
+        assert(node.metrics("numFallbackBatchesDeclined").value === 1L, query)
+        assert(node.metrics("numVarkaBatches").value === 2L, query)
+      }
     }
   }
 
