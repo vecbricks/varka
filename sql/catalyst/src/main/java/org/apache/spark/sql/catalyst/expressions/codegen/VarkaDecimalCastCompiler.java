@@ -135,6 +135,12 @@ final class VarkaDecimalCastCompiler {
    */
   private static final long DIVIDEND_BOUND = ConstDivide.EXACT_DIVIDEND_BOUND;
 
+  /** Why {@link #toInstant} leaves a type of 16 to 18 digits and a scale past 6 alone. */
+  static final String INSTANT_WINDOW_REASON = "a cast to TIMESTAMP of a decimal of 16 to 18 "
+      + "digits whose scale is a little past 6: its division is exact only for seconds before "
+      + "July 1998, or an earlier date at a greater scale, so later ones would run on the row "
+      + "engine batch by batch (VARKA-669)";
+
   static final String FLOATING_EXACT_REASON = "a decimal cast to DOUBLE past 15 digits or "
       + "to FLOAT past 7, at a scale of 1 or more: the unscaled value is not exact in the "
       + "target, so one division rounds twice; the exact arm is row 366 of m9/PLAN.md";
@@ -311,12 +317,18 @@ final class VarkaDecimalCastCompiler {
    * decimalToTimestamp}, {@code (x * 1000000).longValue}, in every mode: the product truncated to
    * a microsecond, and its low 64 bits where it is past a long. With six digits of scale or fewer
    * that is one multiply, whose wrapping is those low bits; past six the truncated quotient, which
-   * fits.
+   * fits. A type whose quotient takes {@link #magnitudeQuotient}'s guard declines: its window ends
+   * on 17 July 1998 at scale 7 and earlier at a greater one, so a batch of later seconds would
+   * leave the kernel, and take the projection's other entries with it.
    */
   private static Optional<VarkaVectorIR> toInstant(Cast c, DecimalType from,
       VarkaSlotTable inputs, VarkaSlotTable literals, DeclineSink sink) {
     if (from.precision() > MAX_PRECISION) {
       return sink.decline(VarkaZonedDeclines.reason(c).orElseThrow(), c);
+    }
+    int dropped = from.scale() - INSTANT.scale();
+    if (dropped > 0 && quotientIsGuarded(Decimal.POW_10()[from.precision()] - 1L, dropped)) {
+      return sink.decline(INSTANT_WINDOW_REASON, c);
     }
     return operand(c, inputs, literals, sink).map(x -> {
       int k = x.type().scale() - INSTANT.scale();
@@ -655,12 +667,17 @@ final class VarkaDecimalCastCompiler {
     long shiftedMost = most >>> k;
     VarkaVectorIR guarded = m;
     long bound = shiftedMost + 1;
-    if (shiftedMost >= DIVIDEND_BOUND) {
+    if (quotientIsGuarded(most, k)) {
       guarded = new GuardedRange(m, 0, (DIVIDEND_BOUND << k) - 1, Overflow.FAIL);
       bound = DIVIDEND_BOUND;
     }
     VarkaVectorIR shifted = new BitOp(BitOpKind.USHR, guarded, sink.longSlot(k));
     return new ConstDivide(shifted, fivePow(k), bound);
+  }
+
+  /** Whether {@link #magnitudeQuotient} guards a magnitude up to {@code most} over {@code 10^k}. */
+  private static boolean quotientIsGuarded(long most, int k) {
+    return most >>> k >= DIVIDEND_BOUND;
   }
 
   /** {@code q} with {@code u}'s sign: {@code -q} where {@code u < 0}. */

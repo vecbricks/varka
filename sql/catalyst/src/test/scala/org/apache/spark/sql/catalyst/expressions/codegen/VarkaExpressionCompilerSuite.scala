@@ -4228,6 +4228,21 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
       .nonEmpty)
   }
 
+  test("a DECIMAL cast to a TIMESTAMP declines where its division holds no present-day second") {
+    // The types of 16 to 18 digits whose magnitude, shifted by the digits dropped, reaches 2^52.
+    val guarded = Set((16, 7)) ++ (7 to 10).map((17, _)) ++ (7 to 13).map((18, _))
+    for (p <- 15 to 18; s <- 6 to p) {
+      val x = AttributeReference("x", DecimalType(p, s))()
+      val reasons = VarkaExpressionCompiler.declines(Seq(out(Cast(x, TimestampType))), Seq(x),
+        VarkaEmitOptions.DEFAULTS, VarkaAdmission.NO_HOST_REFUSAL).asScala.values.map(_.reason)
+      assert(reasons.toSeq === (if (guarded((p, s))) {
+        Seq(VarkaDecimalCastCompiler.INSTANT_WINDOW_REASON)
+      } else {
+        Nil
+      }), s"DECIMAL($p, $s)")
+    }
+  }
+
   test("time_bucket of an NTZ value by two long divisions declines on a two-lane host whose " +
       "conversions fall back") {
     // A width under a day that divides it, or more than one whole day, divides by a long

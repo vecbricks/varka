@@ -186,9 +186,10 @@ final class DeclineSink {
    * floor} and {@code ceil} of a floating value to {@code BIGINT}, the ANSI cast of a {@code
    * DOUBLE} to {@code BIGINT}, {@code time_from_seconds} of a floating value) and of row 667
    * ({@code timestamp_seconds} of a {@code BIGINT} or a floating value, {@code timestamp_millis}
-   * of a {@code BIGINT}, {@code unix_seconds} and {@code unix_millis}) on an x86 host whose
-   * 64-bit species have two lanes or fewer (VARKA-104, the setting row 503 keys its filter
-   * refusal on).
+   * of a {@code BIGINT}, {@code unix_seconds} and {@code unix_millis}) and of row 669 (a {@code
+   * TIMESTAMP} cast to an integral type, a {@code BIGINT}, {@code DOUBLE} or {@code FLOAT} cast to
+   * {@code TIMESTAMP}) on an x86 host whose 64-bit species have two lanes or fewer (VARKA-104, the
+   * setting row 503 keys its filter refusal on).
    * A check's overflow test is a long-lane mask, which C2 does not lower there, so the kernel
    * would run the Vector API's Java fallback; a wrapping operation, a check the range lattice took
    * off and the bit operations make no such mask and stay fused.

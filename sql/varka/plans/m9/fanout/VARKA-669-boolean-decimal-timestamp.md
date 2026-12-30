@@ -467,8 +467,10 @@ step and the fix. Write `none` where there is nothing to say.
   checked by a model in Python, which is not the code. Below scale 6 a batch with an instant past
   the rounding's window is declined, the year 2255 at scale 5 and 3111 at scale 3; the split
   division of part A would lift that. The other direction matters more: the present-day seconds of
-  a `DECIMAL(17, 7)`, `(18, 7)` or `(18, 8)` are past the truncation's window, so those batches are
-  answered by the row engine. No test at the level of a kernel covers the two casts into a
+  a `DECIMAL(17, 7)`, `(18, 7)` or `(18, 8)` are past the truncation's window. The card fuses those
+  types all the same; the review found that each batch of them would leave the kernel and take the
+  projection's other entries with it, so the twelve source types with that window decline when the
+  plan is made, by `INSTANT_WINDOW_REASON`, until the division is split. No test at the level of a kernel covers the two casts into a
   `TIMESTAMP`; whole queries do. The declines of the decimal casts at two long lanes follow
   row 597's rule for decimals and are provisional like those of the other parts. The two
   `BOOLEAN` entries of `UNSHOWN_CASTS` are not in this branch yet: the census refuses them until

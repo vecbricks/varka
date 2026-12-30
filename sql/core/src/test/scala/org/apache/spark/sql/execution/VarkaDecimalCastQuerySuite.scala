@@ -506,8 +506,11 @@ class VarkaDecimalCastQuerySuite extends VarkaMaybeThrows with VarkaTestWatchdog
   test("a decimal into a TIMESTAMP is its seconds in microseconds, truncated, the low 64 bits " +
       "past a long, in every mode") {
     // Read back as a decimal, which holds every microsecond: most of these are past year 9999.
+    // The division of `b` and `f`, DECIMAL(18, 8) and (17, 7), is exact before 1998 alone.
+    val windowed = Set("b", "f")
     for (c <- decimalColumns) {
-      checkProjection(s"CAST(CAST($c AS TIMESTAMP) AS DECIMAL(20, 6))")
+      val cast = s"CAST(CAST($c AS TIMESTAMP) AS DECIMAL(20, 6))"
+      if (windowed(c)) checkDeclined(cast) else checkProjection(cast)
     }
     checkProjection("CAST(c AS TIMESTAMP)")
   }
