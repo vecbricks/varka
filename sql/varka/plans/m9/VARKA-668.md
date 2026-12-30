@@ -172,21 +172,24 @@ the row's offset. From an estimate Spark steps to the last `k` whose start is no
 | `+ -lo` | none | 3 |
 | the floor division: shift, sign, mask, sum, quotient | 7 | 8 |
 | `* b` | 8 | 9 |
-| `+ (lo + j * b)` | 9 | 10 |
-| `ToInstantKept` | 10 | 11 |
-| the comparison | 11 | 12 |
-| the inner and the outer choice | 13 | 14 |
+| `+ (lo + j * b)` | 9, and none for `S(0)` | 10 |
+| `ToInstantKept` | 10, and 9 for `S(0)` | 11 |
+| the comparison with `held` | 11, and 10 for `S(0)` | 12 |
+| the inner choice | 11 | 13 |
+| the outer choice | 12 | 14 |
 
 | zone | one day | more days |
 | :--- | ---: | ---: |
 | UTC, or one offset: part g's tree, which reads no zone | 9, or 11 from an origin that is not instant 0 | 13, or 15 |
-| the offset changes | 13, or 14 where `lo` is not 0 | the same |
+| the offset changes | 12, or 14 where `lo` is not 0 | the same |
 
 **All fit a cap of 16,** so the part is built. The tree is also of the long lane alone, whose cap is
 64 from 256 bits up (`VarkaEmitBudget.chainDepthCap`): the 16 binds it at two lanes, and in a tree
-that joins an int lane to it. Those wait for a cap of 32, where the offset changes: a field or the
-date of a bucket (19 for the date from the default origin), and a bucket over a `DATE` column, whose
-cast is 4 levels (17). They compile and are left as "exceeds the emitter's fused budget".
+that joins an int lane to it. A bucket over a `DATE` column, whose cast is 4 levels, is 16 from the
+default origin and fuses, with nothing to spare. These wait for a cap of 32, where the offset
+changes: that bucket from another origin (18), and a field or the date of a bucket (19 for the date
+from the default origin, 21 from another). They compile and are left as "exceeds the emitter's fused
+budget".
 
 **Lane calls of the zone nodes** at `s` steps: `(1 + 2s) + 3 * (4s + 5)`, 44 at two and 128 at
 eight.
@@ -209,7 +212,7 @@ eight.
 | test | the fault |
 | :--- | :--- |
 | `VarkaZoneCompilerSuite`: the tree, at two widths and two origins | the row's offset kept in place of the origin's; a start left out |
-| the depths of both tables, and the date of a bucket declined | a step added past the cap |
+| the depths of the second table, a bucket of a `DATE` from both kinds of origin, and the date of a bucket | a step added past the cap |
 | declines by name: a width and an origin too far, a null origin, no zone, an unknown zone, two lanes | a literal that overflows; a throw at compile time |
 | every change of offset of every zone of the JVM: the three starts against Spark's search, the index off by -1, 0 and 1 and never more, and the bound on near offsets | a zone whose bucket is two off |
 | `VarkaTimestampZoneSuite`: 1, 7 and 30 days, three origins, every window | any wrong start in the kernel |

@@ -600,9 +600,10 @@ What goes to the row engine:
   also by a day and a part of one, such as 30 hours, by whole days past 2^60 microseconds or from an
   origin past 2^61, and a batch with a value that is within four buckets and two days of an end of a
   long, or whose distance from the origin is. There a field or the date of a bucket of days, and a
-  bucket of days over the cast of a `DATE` column, have more steps in a row than are allowed. On an
-  x86 host whose 64-bit vectors have two lanes, without AVX512DQ, also the widths that a
-  `TIMESTAMP_NTZ` leaves to it there: one that divides a day, and one of more than one whole day.
+  bucket of a `DATE` column from an origin other than the default, have more steps in a row than are
+  allowed. On an x86 host whose 64-bit vectors have two lanes, without AVX512DQ, also the widths
+  that a `TIMESTAMP_NTZ` leaves to it there: one that divides a day, and one of more than one whole
+  day.
 * The cast of a `DATE` to `TIMESTAMP`, a `TIMESTAMP` plus an interval column, a literal of a day or
   more or, by `timestampadd`, days or longer units, `date_trunc` to `MINUTE` or longer, and
   `time_bucket` by whole days, in a zone whose offset changes, on an x86 host whose 64-bit vectors

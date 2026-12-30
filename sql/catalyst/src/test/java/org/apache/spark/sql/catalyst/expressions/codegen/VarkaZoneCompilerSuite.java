@@ -1743,7 +1743,8 @@ public final class VarkaZoneCompilerSuite {
 
   @Test
   @DisplayName("time_bucket by whole days of a TIMESTAMP column is within the chain cap of a "
-      + "kernel of two lanes in every kind of zone, and the date of a bucket is past it")
+      + "kernel of two lanes in every kind of zone, a bucket of a DATE is at it from the default "
+      + "origin and past it from another, and the date of a bucket is past it")
   void bucketsFitTheChainCap() {
     var heights = new LinkedHashMap<String, List<Integer>>();
     for (String zone : List.of("UTC", "+01:00", "America/Los_Angeles")) {
@@ -1759,16 +1760,30 @@ public final class VarkaZoneCompilerSuite {
       heights.put(zone, of);
     }
     assertEquals(Map.of("UTC", List.of(9, 11, 13, 15), "+01:00", List.of(9, 11, 13, 15),
-        "America/Los_Angeles", List.of(13, 14, 13, 14)), heights);
-    var date = new Cast(bucket(MICROS_PER_DAY, TS, 0, "America/Los_Angeles"), DataTypes.DateType,
-        Option.apply("America/Los_Angeles"), EvalMode.ANSI());
-    Seq<NamedExpression> entry =
-        CollectionConverters.asScala(List.of(VarkaSqlResolve.named(date, "o"))).toSeq();
-    // The cap of an auto option, whatever the run's is.
-    String reason = VarkaExpressionCompiler.declines(entry, COLUMNS,
-        VarkaMatrixRuns.BASE.withMaxChainDepth(16), new VarkaAdmission(Set.of(), false))
-        .get(0).reason();
-    assertTrue(reason.contains("exceeds the emitter's fused budget"), reason);
+        "America/Los_Angeles", List.of(12, 14, 12, 14)), heights);
+    var zone = Option.apply("America/Los_Angeles");
+    Attribute d = VarkaSqlResolve.column("d", DataTypes.DateType);
+    Seq<Attribute> columns = CollectionConverters.asScala(List.of(TS, d)).toSeq();
+    var midnight = new Cast(d, DataTypes.TimestampType, zone, EvalMode.ANSI());
+    var fits = new LinkedHashMap<Expression, Boolean>();
+    for (long origin : new long[] {8 * HOUR, 0}) {
+      fits.put(new TimeBucket(new Literal(MICROS_PER_DAY, DayTimeIntervalType.apply()), midnight,
+          new Literal(origin, DataTypes.TimestampType), zone), origin != 0);
+      fits.put(new Cast(bucket(MICROS_PER_DAY, TS, origin, "America/Los_Angeles"),
+          DataTypes.DateType, zone, EvalMode.ANSI()), false);
+    }
+    fits.forEach((e, fuses) -> {
+      Seq<NamedExpression> entry =
+          CollectionConverters.asScala(List.of(VarkaSqlResolve.named(e, "o"))).toSeq();
+      // The cap of an auto option, whatever the run's is.
+      var declines = VarkaExpressionCompiler.declines(entry, columns,
+          VarkaMatrixRuns.BASE.withMaxChainDepth(16), new VarkaAdmission(Set.of(), false));
+      assertEquals(fuses, declines.isEmpty(), e.toString());
+      if (!fuses) {
+        String reason = declines.get(0).reason();
+        assertTrue(reason.contains("exceeds the emitter's fused budget"), reason);
+      }
+    });
   }
 
   @Test
