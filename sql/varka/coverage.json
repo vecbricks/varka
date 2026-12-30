@@ -6473,7 +6473,7 @@
     "operands" : [ "Hour:ltz" ],
     "switches" : [ "spark.sql.codegen.varka.family.zone.enabled" ],
     "domain" : "",
-    "note" : "the instant plus the zone's offset, then the TIMESTAMP_NTZ field: the instant itself under UTC, one sum under a fixed offset, and up to two steps a batch in a zone whose offset changes; a batch that spans more goes to the row engine",
+    "note" : "the instant plus the zone's offset, then the TIMESTAMP_NTZ field: the instant itself under UTC, one sum under a fixed offset, and up to eight steps a batch, in the least form that covers the batch, in a zone whose offset changes; a batch that spans more goes to the row engine",
     "verified" : "differential"
   }, {
     "sql" : "minute(ltzy)",

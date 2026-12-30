@@ -492,14 +492,21 @@ and goes on as it does for a `TIMESTAMP_NTZ`:
   offset at the first of them and the changes up to the second are handed to the kernel. The kernel's
   class does not hold the zone, so sessions in different zones share it.
 
+A kernel follows a fixed number of changes, none, two or eight, and each batch runs on the least of
+them that covers the changes it spans; the node counts them in `numZoneFormBatches[<form>]`. A task
+that meets every range looks up a class for each, so `numVarkaCacheHits` and
+`numVarkaCacheMisses` can count three for one kernel.
+
 Each executor reads the time zone rules of its own JVM, as the row engine does there.
 
 What goes to the row engine:
 
-* A batch that spans more changes of offset than the kernel follows, two by default. Most zones
-  with daylight saving time change twice in a calendar year; some have had years with more. A
-  batch with an instant within 18 hours of the ends of the range of a long goes there too. Both are
-  counted under `batch-args`, and the second under `value-range` where the offset is fixed.
+* A batch that spans more changes of offset than the widest kernel follows, which is eight: about
+  four years of a zone with daylight saving time. Where 64-bit masks at two lanes fall back to
+  Java the widest follows two. Most zones with daylight saving time change twice in a calendar
+  year; some have had years with more. A batch with an instant within 18 hours of the ends of the
+  range of a long goes there too. Both are counted under `batch-args`, and the second under
+  `value-range` where the offset is fixed.
 * The calendar fields, `year(ts)` to `weekofyear(ts)`, for now: they read the date, whose range the
   compiler does not know yet. `dayofweek` and `weekday` need no range and fuse.
 * A field of a computed timestamp, such as `hour(greatest(ts, ts2))`, in a zone whose offset
@@ -1266,7 +1273,7 @@ The *Switches* column names the family switches that keep the row off Varka, eac
 
 | Expression | Switches | Domain | Notes | 128-bit lanes |
 |---|---|---|---|---|
-| `hour(ltzy)` | `zone` |  | the instant plus the zone's offset, then the TIMESTAMP_NTZ field: the instant itself under UTC, one sum under a fixed offset, and up to two steps a batch in a zone whose offset changes; a batch that spans more goes to the row engine | per-lane: mask broadcast, blend, compare to mask, mask test, mask logic, load or store, other |
+| `hour(ltzy)` | `zone` |  | the instant plus the zone's offset, then the TIMESTAMP_NTZ field: the instant itself under UTC, one sum under a fixed offset, and up to eight steps a batch, in the least form that covers the batch, in a zone whose offset changes; a batch that spans more goes to the row engine | per-lane: mask broadcast, blend, compare to mask, mask test, mask logic, load or store, other |
 | `minute(ltzy)` | `zone` |  | as hour(ltzy) | per-lane: mask broadcast, blend, compare to mask, mask test, mask logic, load or store, other |
 | `second(ltzy)` | `zone` |  | as hour(ltzy) | per-lane: mask broadcast, blend, compare to mask, mask test, mask logic, load or store, other |
 | `CAST(ltzy AS DATE)` | `zone` |  | the local date: the instant plus the zone's offset, floor-divided by a day; it cannot fail in any mode | per-lane: mask broadcast, blend, compare to mask, mask test, mask logic, load or store, other |
@@ -2613,10 +2620,11 @@ VARKA-22 extends the account to the SQL UI and to JDK Flight Recorder:
   `month-count`, `make-date`, `int-overflow`, `day-range`, `value-range`,
   `decimal-slot`, `divide-by-zero`, `rounding-band`, `remainder-band`, `input-bound`,
   `derived-input`, `forced`, `batch-args`, and `unrecognised` for a status
-  bit no name covers). `batch-args` is a batch whose time zone offsets cannot
+  bit no name covers), and each form of a time zone kernel counts the batches
+  it served, `numZoneFormBatches[<form>]` (`ONE`, `STEPS_2`, `STEPS_8`). `batch-args` is a batch whose time zone offsets cannot
   be prepared for the kernel: its timestamps span more changes of the zone's
-  offset than the kernel follows, or one is within 18 hours of the ends of
-  the range of a long. A reason reads as a count, 0 included, where every
+  offset than the widest form of the kernel follows, or one is within 18
+  hours of the ends of the range of a long. A reason reads as a count, 0 included, where every
   declined batch that named it named it exactly, and as "not reported" where
   a batch named it among others: under the default emit options a loop
   method that holds guards of several reasons reports all of them for a

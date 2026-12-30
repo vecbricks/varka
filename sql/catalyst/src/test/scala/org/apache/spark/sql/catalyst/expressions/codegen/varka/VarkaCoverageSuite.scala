@@ -1922,8 +1922,9 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
     // The fields of a TIMESTAMP, each the NTZ field of the local time (VARKA-657).
     Family("TIMESTAMP in the session time zone", predicates = false, Seq(
       Row("hour(ltzy)", "the instant plus the zone's offset, then the TIMESTAMP_NTZ field: the " +
-        "instant itself under UTC, one sum under a fixed offset, and up to two steps a batch " +
-        "in a zone whose offset changes; a batch that spans more goes to the row engine"),
+        "instant itself under UTC, one sum under a fixed offset, and up to eight steps a batch, " +
+        "in the least form that covers the batch, in a zone whose offset changes; a batch that " +
+        "spans more goes to the row engine"),
       Row("minute(ltzy)", "as hour(ltzy)"),
       Row("second(ltzy)", "as hour(ltzy)"),
       Row("CAST(ltzy AS DATE)", "the local date: the instant plus the zone's offset, " +

@@ -63,15 +63,15 @@ public final class VarkaBatchArgs {
   /**
    * The programs of {@code outputs}, one for each distinct {@link Zoned} node, in the order a walk
    * of the outputs finishes them: a node's children, in {@code childrenOf} order, before the node.
-   * They lie one after another from index {@code numLiterals}, each as long as {@code options}'
-   * {@code zoneForm} makes it.
+   * They lie one after another from index {@code numLiterals}, each as long as the form of
+   * {@code options} makes it ({@link VarkaZoneLadder#emitted}).
    */
   public static List<Program> layout(List<VarkaVectorIR> outputs, int numLiterals,
       VarkaEmitOptions options) {
     List<Program> programs = new ArrayList<>();
     int first = numLiterals;
     for (Zoned node : zoned(outputs)) {
-      int count = count(node, options.zoneForm());
+      int count = count(node, VarkaZoneLadder.emitted(options));
       programs.add(new Program(node, first, count));
       first += count;
     }

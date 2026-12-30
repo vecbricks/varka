@@ -322,7 +322,7 @@ public final class VarkaBatchArgsSuite {
     var first = new ToLocal(COL, 0);
     var second = new ToLocal(COL, 1);
     int[] counts = {1, 5, 17};
-    for (ZoneForm form : ZoneForm.values()) {
+    for (ZoneForm form : VarkaZoneLadder.RUNGS) {
       int count = counts[form.ordinal()];
       assertEquals(List.of(new Program(first, 2, count), new Program(second, 2 + count, count)),
           VarkaBatchArgs.layout(List.of(first, second), 2,
@@ -452,7 +452,7 @@ public final class VarkaBatchArgsSuite {
       }
     }
     assertEquals(ZoneForm.values().length * ZoneStep.values().length, keys.size());
-    assertEquals("", VarkaEmitOptions.DEFAULTS.withZoneForm(ZoneForm.STEPS_2)
+    assertEquals("", VarkaEmitOptions.DEFAULTS.withZoneForm(ZoneForm.LADDER)
         .withZoneStep(ZoneStep.BLEND).canonical());
   }
 
