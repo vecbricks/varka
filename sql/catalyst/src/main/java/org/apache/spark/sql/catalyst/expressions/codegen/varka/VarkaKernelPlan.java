@@ -322,6 +322,26 @@ public final class VarkaKernelPlan {
       + "and that form ran slower than the row path there (VARKA-729)";
 
   /**
+   * The refusal of {@code timestamp_seconds} and {@code timestamp_millis} over a {@code BIGINT},
+   * and of {@code timestamp_seconds} over a {@code DOUBLE} or {@code FLOAT}, at two long lanes
+   * (row 667). A narrower count has no guard and keeps its kernel.
+   */
+  public static final String TWO_LANE_EPOCH_COUNT_REASON = "timestamp_seconds or timestamp_millis "
+      + "of a BIGINT, DOUBLE or FLOAT, on an x86 host whose 64-bit species have two lanes or "
+      + "fewer: its range guard is a mask of a 64-bit lane, which C2 does not lower there, so "
+      + "the kernel would run the Vector API's Java fallback (VARKA-667)";
+
+  /**
+   * The refusal of {@code unix_seconds} and {@code unix_millis} at two long lanes where the
+   * long-to-double conversions of their division fall back (row 667). A host with AVX512DQ keeps
+   * the kernel.
+   */
+  public static final String TWO_LANE_EPOCH_UNIT_REASON = "unix_seconds or unix_millis, on an x86 "
+      + "host whose 64-bit species have two lanes or fewer and whose long-to-double conversions "
+      + "fall back (no AVX512DQ): the division by a long constant converts through no "
+      + "instruction there (VARKA-667)";
+
+  /**
    * The refusal of {@code signum(x)} over a {@code DOUBLE} at two long lanes (VARKA-798): the
    * value is NaN tests, compares and blends, all masks of the double lane.
    */

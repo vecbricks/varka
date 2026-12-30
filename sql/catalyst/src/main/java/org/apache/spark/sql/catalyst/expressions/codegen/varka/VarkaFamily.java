@@ -63,8 +63,9 @@ public enum VarkaFamily {
       + " casts to TIME and to a day-time interval, hour, minute and second of a TIMESTAMP_NTZ,"
       + " make_timestamp_ntz(date, time) and the cast of a TIME to TIMESTAMP_NTZ,"
       + " TIMESTAMP_NTZ minus TIMESTAMP_NTZ, a TIMESTAMP_NTZ plus or minus a day-time interval,"
-      + " timestampadd of a TIMESTAMP_NTZ by a unit from a microsecond to a week, and"
-      + " time_bucket of a TIMESTAMP_NTZ by a day-time width"),
+      + " timestampadd of a TIMESTAMP_NTZ by a unit from a microsecond to a week,"
+      + " time_bucket of a TIMESTAMP_NTZ by a day-time width, and timestamp_seconds,"
+      + " timestamp_millis, timestamp_micros, unix_seconds, unix_millis and unix_micros"),
   /** {@code VarkaConditionCompiler.compileCond}, reached outside the chain. */
   PREDICATE("predicate", "predicate", "the comparisons, IN over dates and year-month intervals,"
       + " IS NULL and IS NOT NULL, AND, OR and NOT, wherever they sit: a filter's predicates, so"
@@ -131,10 +132,10 @@ public enum VarkaFamily {
       + " TIMESTAMP to a literal unit"),
   /** {@code VarkaHashCompiler}. */
   HASH("hash", "hash", "hash and xxhash64 over boolean, tinyint, smallint, int, bigint, float,"
-      + " double, date, timestamp_ntz, time, the interval types and a decimal of precision 18 or"
-      + " less, Spark's seed folded through the children and a null child skipped; a float or"
-      + " double child is canonicalised by the floating arithmetic family and a boolean child cast"
-      + " to int by the integral cast family, whose switches it asks too");
+      + " double, date, timestamp, timestamp_ntz, time, the interval types and a decimal of"
+      + " precision 18 or less, Spark's seed folded through the children and a null child"
+      + " skipped; a float or double child is canonicalised by the floating arithmetic family"
+      + " and a boolean child cast to int by the integral cast family, whose switches it asks too");
 
   /** The prefix every family's switch shares. */
   public static final String SWITCH_PREFIX = "spark.sql.codegen.varka.family.";

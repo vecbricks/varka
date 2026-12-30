@@ -164,6 +164,33 @@ class VarkaTimestampSuite extends QueryTest with VarkaSharedSessions with VarkaT
     }
   }
 
+  // The answers at every edge are VarkaTimestampEpochSuite's, with no session.
+  test("the conversions with the epoch and the hashes of a TIMESTAMP are served through a query") {
+    // Set, so that a host of two long lanes builds the kernels it would leave to the row engine.
+    withBothConf(SQLConf.VARKA_DECLINE_TWO_LANE_CONDITIONS.key, "false") {
+      inZone("America/Los_Angeles") {
+        checkServed("SELECT i, unix_seconds(ts) AS s, unix_millis(ts) AS m, " +
+          "unix_micros(ts) AS u, timestamp_seconds(i) AS a, timestamp_millis(i) AS b, " +
+          "timestamp_micros(unix_micros(ts)) AS c, hash(ts, ts2) AS h, xxhash64(ts, ts2) AS x " +
+          "FROM varka_ts")
+      }
+    }
+  }
+
+  test("timestamp_seconds past a long raises through a query as the row engine does") {
+    // The least instant's whole seconds, rounded down, are one second below a long's.
+    val query = "SELECT timestamp_seconds(unix_seconds(ts)) AS v FROM varka_ts"
+    withBothConf(SQLConf.VARKA_DECLINE_TWO_LANE_CONDITIONS.key, "false") {
+      for (s <- Seq(spark, varkaSpark)) {
+        val df = s.sql(query)
+        if (s eq varkaSpark) assertFused(df.queryExecution.executedPlan)
+        val e = intercept[Exception](df.collect())
+        assert(Iterator.iterate[Throwable](e)(_.getCause).takeWhile(_ != null)
+          .exists(_.isInstanceOf[ArithmeticException]), e)
+      }
+    }
+  }
+
   test("a cached Varka projection of a TIMESTAMP reads back as the row engine's") {
     val q = "SELECT i, greatest(ts, ts2) AS g FROM varka_ts"
     inZone("Asia/Kathmandu") {
