@@ -101,7 +101,12 @@ public abstract class VarkaTimestampBaselineBase extends VarkaSqlBenchmarkBase {
     }
   }
 
-  /** What a column holds, as SQL over the microseconds {@code %s}; none reads a zone. */
+  /**
+   * What a column holds, as SQL over the microseconds {@code %s}. None reads a zone but
+   * {@code NTZ9}, the local time of an instant in the session zone the table is cached under.
+   * The three nanosecond kinds add 0 to 999 nanoseconds by a third hash of the row id, which
+   * takes no tag, so two such columns of a row hold the same nanoseconds within a microsecond.
+   */
   enum Kind {
     TS("timestamp_micros(%s)"),
     NTZ("timestampadd(MICROSECOND, %s, TIMESTAMP_NTZ '1970-01-01 00:00:00')"),
@@ -109,7 +114,11 @@ public abstract class VarkaTimestampBaselineBase extends VarkaSqlBenchmarkBase {
     MICROS("%s"),
     MILLIS("%s div 1000L"),
     SECONDS("%s div 1000000L"),
-    DOUBLE_SECONDS("cast(%s as double) / 1000000.0D");
+    DOUBLE_SECONDS("cast(%s as double) / 1000000.0D"),
+    NANOS("(%s * 1000L + pmod(xxhash64(id, 200), 1000L))"),
+    LTZ9("timestamp_nanos(%s * 1000L + pmod(xxhash64(id, 200), 1000L))"),
+    NTZ9("cast(timestamp_nanos(%s * 1000L + pmod(xxhash64(id, 200), 1000L))"
+        + " as timestamp_ntz(9))");
 
     final String sql;
 
@@ -173,6 +182,29 @@ public abstract class VarkaTimestampBaselineBase extends VarkaSqlBenchmarkBase {
     /** A form's {@code TIMESTAMP_NTZ} twin, over a year in no order. */
     static Form twin(String select, Fusion fusion) {
       return new Form("TIMESTAMP_NTZ twin", false, select, "", List.of(G7), fusion,
+          BatchCheck.KERNEL);
+    }
+
+    /** A {@code TIMESTAMP_LTZ(9)} form in the six cells of {@link #LEAD}. */
+    static Form nanosLead(String select, Fusion fusion, BatchCheck tenYears) {
+      return new Form("TIMESTAMP_LTZ(9)", true, select, "", LEAD, fusion, tenYears);
+    }
+
+    /**
+     * A {@code TIMESTAMP_LTZ(9)} form in {@link #G7} alone; a filter where {@code where}
+     * is not empty.
+     */
+    static Form nanos(String select, String where, Fusion fusion) {
+      return new Form("TIMESTAMP_LTZ(9)", true, select, where, List.of(G7), fusion,
+          BatchCheck.KERNEL);
+    }
+
+    /**
+     * A {@code TIMESTAMP_NTZ(9)} form, which reads no zone, over a year in no order; a filter
+     * where {@code where} is not empty.
+     */
+    static Form nanosNtz(String select, String where, Fusion fusion) {
+      return new Form("TIMESTAMP_NTZ(9)", false, select, where, List.of(G7), fusion,
           BatchCheck.KERNEL);
     }
 

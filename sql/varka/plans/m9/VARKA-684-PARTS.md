@@ -373,6 +373,66 @@ writes the files, and runs them under both solvers. The `proofs` job has no JDK 
 
 **Done when** the job is green on a dispatch in under 90 minutes, and every fault is refused.
 
+**Build sheet, 29 and 30 December 2026.** One pull request, on the branch
+`varka-684f-planted-faults`:
+
+| file | what |
+| :--- | :--- |
+| `VarkaKernelFaults`, new | the faults of the table, where each goes, and the files that hold them |
+| `VarkaKernelProofsSuite` | writes those files beside the kernels' own |
+| `VarkaVectorRules` and its suite | the rules for `OR`, `LE`, `GE` and a compare by `LT` with a vector, 38 rules in all |
+| `varka-fuzz.yml` | the job `bytecode-proofs`, and its place among the jobs whose failure is reported |
+
+*How a fault is held to be refused.* A file that fails does not say why: a solver out of time fails
+it too. So `faults_<kernel>.smt2` asks for the opposite: does some batch take a path of the changed
+method and break the named claim there? It expects `sat`. The same claims of the class as emitted
+are proved in the kernel's own file. The control, `control_<kernel>.smt2`, is a whole file of the
+kernel with `GE` for `GT`, for `bigint` and `int` at 128 bits, and has to hold as any other.
+
+*Where the faults go.* Into every kernel of the table's expression, at each width, and into each
+method that has the place: both loops and both epilogues, or the masked ones alone for the validity
+word. All of a kernel's methods are changed at once and each is asked about by itself. That is the
+same as a class for each, since a claim about one method reads nothing of another's body. The suite
+fails when a fault finds more or fewer places than it names, when the class does not change or does
+not verify, and when the walk makes no claim of the name. A kernel added to the list with no fault
+stops it too, so 4d has to bring its own.
+
+*The claims, and three faults that differ from the table's words.*
+
+| fault | claim that refuses it |
+| :--- | :--- |
+| `or` for `and` in the validity word | the output is valid when lane 0's row is |
+| a store of validity to the whole byte | the other groups' validity is kept |
+| `LT` for `GT` | the output has the right value in lane 0 |
+| `or` for `and` in the overflow test, `LE` for `LT` | only a row that may decline is asked for |
+| a store one lane off | the store is at the group's first row |
+| the epilogue's mask dropped | the output is not written past the batch |
+
+- The store to the whole byte is the call of `orValidityBitsAt8` where `orValidityBitsAt2` or `4`
+  stood. It ORs a byte and does not overwrite it, but it is one instruction with a tested rule, and
+  it sets bits of the other groups' rows. It has a place in the masked loop alone.
+- The mask is not taken out but opened: `indexInRange` is given 2^31 - 1 for the batch's end, so
+  every lane is in it, and the call and its rule stay.
+- The store one lane off takes two instructions more, which add a lane's bytes to its offset.
+
+*What the solvers answered on the laptop.* No Java ran for this step, so nobody has yet compiled
+it, planted a fault through it or proved a file it wrote. What was run is the text of 4b's fifteen
+files, changed by a script as each fault changes the terms. Every fault was refused by its claim in
+every method, at each width and lane type it has, by both solvers. The same claims of four of 4b's
+own mutants, written by the real walk at 128 bits over `bigint`, were refused as well: the `or` in
+the validity word of the loop and of the epilogue, and the open mask in both epilogues. The claims
+unchanged hold at 128 bits, and so do the two controls. A file of faults takes a solver under a
+second. The largest file, `a + b` over `int` at 512 bits, took cvc5 about 130 seconds on an idle
+laptop, against 253 beside seven others.
+
+*The job.* It runs the four suites through sbt, then a run for each file and solver, one a core,
+the 32 files of the kernels and also `terms.smt2` and `rules.smt2`. A file has 1800 seconds and not
+the 600 of 3.6, since four runs share a runner's cores; a check keeps its 30. A run counts only when
+its log says that it holds.
+
+*Owed to GitHub*: the two suites in a Build, and a dispatch of `varka-fuzz.yml`, which closes the
+"Done when".
+
 ### 4.4 Part 4d: `ToLocal`
 
 Branch `varka-684g`; title `[VARKA-684] Prove the zone kernels from their bytecode`. It waits for
