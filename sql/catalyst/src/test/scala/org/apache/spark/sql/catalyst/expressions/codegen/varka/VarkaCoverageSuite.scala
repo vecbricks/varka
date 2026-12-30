@@ -2190,6 +2190,13 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
         "ts BETWEEN TIMESTAMP '1969-12-31 14:53:52Z' AND " +
         "TIMESTAMP '1970-01-01 09:06:07.999999Z'")),
       Row("try_cast(ts AS TINYINT)", "the nulling guard over the byte's range"))),
+    // CAST(<integral> AS timestamp): the seconds in microseconds, saturating, so total.
+    Family("Casts of integral columns to TIMESTAMP", predicates = false, Seq(
+      Row("CAST(l AS TIMESTAMP)", "the product with a million, and an end of the long past it, " +
+        "as Spark saturates in every mode"),
+      Row("CAST(i AS TIMESTAMP)", "one multiply, which an int cannot take past a long"),
+      Row("CAST(s1 AS TIMESTAMP)"),
+      Row("CAST(y1 AS TIMESTAMP)"))),
     Family("Null family on TIMESTAMP columns", predicates = false, Seq(
       Row("nvl(ts, ts2)"),
       Row("ifnull(ts, ts2)"),

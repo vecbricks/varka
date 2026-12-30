@@ -64,6 +64,8 @@ import org.apache.spark.sql.catalyst.expressions.UnaryMinus;
 import org.apache.spark.sql.catalyst.expressions.UnixMicros;
 import org.apache.spark.sql.catalyst.expressions.UnixMillis;
 import org.apache.spark.sql.catalyst.expressions.UnixSeconds;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.IfElse;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes.Compare;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.ConvertLane;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.GuardedRange;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.NarrowLane;
@@ -76,6 +78,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.Int
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaKernelPlan;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaTypes;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.CompareOp;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.BitOpKind;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IntOp;
@@ -398,6 +401,10 @@ final class VarkaTimeCompiler {
       case Cast c when VarkaTypes.isLtz(c.child().dataType())
           && c.dataType() instanceof IntegralType ->
           () -> instantToIntegral(c, inputs, literals, sink);
+      // CAST(<integral> AS TIMESTAMP): the seconds since the epoch in microseconds.
+      case Cast c when VarkaTypes.isLtz(c.dataType())
+          && c.child().dataType() instanceof IntegralType ->
+          () -> integralToInstant(c, inputs, literals, sink);
       // CAST(time AS TIMESTAMP_NTZ) takes its date from CURRENT_DATE. The optimizer's
       // ComputeCurrentTime rewrites it to `make_timestamp_ntz(<the query's date>, time)` before
       // a plan reaches Varka, which the StaticInvoke arm above lowers; a cast left unrewritten
@@ -550,6 +557,38 @@ final class VarkaTimeCompiler {
       Overflow mode = VarkaNodeCompiler.overflowOf(c.evalMode()) == Overflow.FAIL
           ? Overflow.FAIL : Overflow.NULL;
       return new NarrowLane(new GuardedRange(seconds, range.min(), range.max(), mode), target);
+    });
+  }
+
+  /**
+   * {@code CAST(<integral> AS TIMESTAMP)}: Spark's {@code longToTimestamp}, {@code
+   * TimeUnit.SECONDS.toMicros}, a product with a million that saturates at the ends of a long and
+   * so fails in no mode. An {@code INT}'s product is below 2^51 and a narrower type's smaller, so
+   * each is one multiply. A {@code BIGINT} past {@code Long.MAX_VALUE / 10^6} on either side takes
+   * that end of the long, by two selects: a guard would send the whole batch to the row engine
+   * for a value Spark answers. The selects are long-lane masks, so the {@code BIGINT} cast
+   * declines at two long lanes.
+   */
+  private static Optional<VarkaVectorIR> integralToInstant(
+      Cast c,
+      VarkaSlotTable inputs,
+      VarkaSlotTable literals,
+      DeclineSink sink) {
+    LaneType source = VarkaTypes.lane(c.child().dataType()).orElseThrow();
+    if (source == LaneType.LONG && sink.declinesTwoLaneChecks()) {
+      return sink.decline(VarkaKernelPlan.TWO_LANE_SECONDS_CAST_REASON, c);
+    }
+    return VarkaDecimalCastCompiler.integralOperand(c, source, inputs, literals, sink).map(s -> {
+      VarkaVectorIR micros = new IntArith(IntOp.MUL, Overflow.WRAP, s,
+          sink.longSlot(DateTimeConstants.MICROS_PER_SECOND));
+      if (source != LaneType.LONG) {
+        return micros;
+      }
+      long most = Long.MAX_VALUE / DateTimeConstants.MICROS_PER_SECOND;
+      return new IfElse(new Compare(CompareOp.GT, s, sink.longSlot(most)),
+          sink.longSlot(Long.MAX_VALUE),
+          new IfElse(new Compare(CompareOp.LT, s, sink.longSlot(-most)),
+              sink.longSlot(Long.MIN_VALUE), micros));
     });
   }
 

@@ -354,6 +354,14 @@ public final class VarkaKernelPlan {
       + "the kernel gains little or nothing on the row path there (VARKA-669)";
 
   /**
+   * The refusal of a {@code BIGINT} cast to a {@code TIMESTAMP} at two long lanes (row 669), whose
+   * product saturates through two compares and selects.
+   */
+  public static final String TWO_LANE_SECONDS_CAST_REASON = "a BIGINT cast to a TIMESTAMP, on an "
+      + "x86 host whose 64-bit species have two lanes or fewer: the selects that keep the product "
+      + "at the ends of a long read long-lane masks, which C2 does not lower there (VARKA-669)";
+
+  /**
    * The refusal of {@code signum(x)} over a {@code DOUBLE} at two long lanes (VARKA-798): the
    * value is NaN tests, compares and blends, all masks of the double lane.
    */
