@@ -270,7 +270,9 @@ written. Not measured.
   `TIMESTAMP`, moved beside `secondOfLocal`; both types call it, a `TIMESTAMP` over `ToLocal`.
 - At two 64-bit lanes it fuses, as it does over a `TIMESTAMP`, though `minute` and `second` decline
   there. The 128-bit sections of `VarkaTimestampFieldsBaselineBenchmark`, one of each type, decide
-  both together.
+  each. This one is the likelier to lose: its row path reads no zone, and its two divisions are those
+  of `time_bucket` by 15 minutes, which measured 0.5 to 0.6 of the row path there. If it loses, it
+  declines by `TWO_LANE_MINUTE_REASON`.
 - `extract`, `date_part` and `datepart` are then whole over a `TIMESTAMP_NTZ`: 3 pairs, marked once
   `coverage.json` holds the new row.
 - `try_eval` left the census with it (section 10, question 2).
