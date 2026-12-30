@@ -37,6 +37,7 @@ import java.util.Objects;
 import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.function.Function;
+import java.util.stream.Stream;
 
 import org.apache.arrow.vector.BaseFixedWidthVector;
 import org.apache.arrow.vector.BitVectorHelper;
@@ -820,6 +821,8 @@ public final class VarkaTimestampZoneSuite {
         + "hour(ts + INTERVAL '-1 02:30:00' DAY TO SECOND) AS h FROM t", "TIMESTAMP");
     garbageUnderNulls("SELECT ts - TIMESTAMP '2021-06-01 00:00:00' AS a, "
         + "timestampdiff(HOUR, TIMESTAMP '2021-06-01 00:00:00', ts) AS h FROM t", "TIMESTAMP");
+    garbageUnderNulls("SELECT timestampdiff(MONTH, TIMESTAMP '2019-06-20 00:00:00', ts) AS a "
+        + "FROM t", "TIMESTAMP");
     garbageUnderNulls(
         "SELECT ts + (ts - TIMESTAMP '2021-06-01 00:00:00') AS a FROM t", "TIMESTAMP");
     garbageUnderNulls("SELECT extract(SECOND FROM ts) AS s, "
@@ -2711,9 +2714,17 @@ public final class VarkaTimestampZoneSuite {
       "timestampdiff(HOUR, ts, ts2) AS a, timestampdiff(DAY, ts, ts2) AS b",
       "timestampdiff(WEEK, ts, ts2) AS a, timestampdiff(DAY, ts2, ts) AS b");
 
+  /** The differences by months or longer, which read the calendar. */
+  private static final List<String> MONTH_DIFFERENCES = List.of(
+      "timestampdiff(MONTH, ts, ts2) AS a, timestampdiff(MONTH, ts2, ts) AS b",
+      "timestampdiff(QUARTER, ts, ts2) AS a, timestampdiff(YEAR, ts2, ts) AS b");
+
+  private static final List<String> ALL_DIFFERENCES =
+      Stream.concat(DIFFERENCES.stream(), MONTH_DIFFERENCES.stream()).toList();
+
   @Test
-  @DisplayName("the difference of two timestamps, as an interval and in units up to a week, equals "
-      + "Spark's across every change of a year, in both signs")
+  @DisplayName("the difference of two timestamps, as an interval and in every unit, equals Spark's "
+      + "across every change of a year, in both signs")
   void differencesAcrossTheChanges() {
     int answered = 0;
     int declined = 0;
@@ -2728,7 +2739,7 @@ public final class VarkaTimestampZoneSuite {
           }
         }
         assertTrue(signs.containsAll(List.of(-1, 1)), w + ": " + signs);
-        for (String list : DIFFERENCES) {
+        for (String list : ALL_DIFFERENCES) {
           for (int batchRows : new int[] {64, 10_000}) {
             var statuses = new ArrayList<Integer>();
             statuses.addAll(checkPairs(
@@ -2767,7 +2778,7 @@ public final class VarkaTimestampZoneSuite {
       pairs.add(new Pair(end, start));
       pairs.add(new Pair(start, end));
     }
-    for (String list : DIFFERENCES) {
+    for (String list : ALL_DIFFERENCES) {
       for (ZoneForm form : List.of(ZoneForm.LADDER, ZoneForm.STEPS_2, ZoneForm.STEPS_8)) {
         assertEquals(List.of(Batch.ANSWERED),
             checkPairs(list, LOS_ANGELES, form, 64, pairs, Consumer.COLUMNS), list);
@@ -2803,6 +2814,77 @@ public final class VarkaTimestampZoneSuite {
       assertEquals(List.of(Batch.ANSWERED), checkPairs(list, "UTC", ZoneForm.LADDER, 1000,
           List.of(new Pair(Long.MAX_VALUE, 0L), new Pair(0L, Long.MAX_VALUE),
               new Pair(-1L, Long.MAX_VALUE - 1)), Consumer.COLUMNS), list);
+    }
+  }
+
+  @Test
+  @DisplayName("a month is whole once its day and its time of day are reached, from either side, "
+      + "about the ends of months of every length")
+  void wholeMonths() {
+    record Row(String start, String end, long months) {}
+    for (Row r : List.of(new Row("2021-01-31T10:00:00Z", "2021-03-01T09:00:00Z", 0),
+        new Row("2021-01-31T10:00:00Z", "2021-03-01T10:00:00Z", 1),
+        new Row("2021-03-01T09:00:00Z", "2021-01-31T10:00:00Z", -1),
+        new Row("2021-02-28T10:00:00Z", "2021-01-31T10:00:00Z", 0),
+        new Row("2020-02-29T00:00:00Z", "2021-02-28T23:00:00Z", 11),
+        new Row("2020-02-29T00:00:00Z", "2021-03-01T00:00:00Z", 12))) {
+      assertEquals(r.months(), DateTimeUtils.timestampDiff("MONTH",
+          DateTimeUtils.instantToMicros(Instant.parse(r.start())),
+          DateTimeUtils.instantToMicros(Instant.parse(r.end())),
+          DateTimeUtils.getZoneId("UTC")), r.toString());
+    }
+    for (String zone : List.of("UTC", "+05:30", LOS_ANGELES)) {
+      var id = DateTimeUtils.getZoneId(zone);
+      var instants = new ArrayList<Long>();
+      for (String date : List.of("2019-12-31", "2020-01-31", "2020-02-28", "2020-02-29",
+          "2020-03-01", "2021-01-31", "2021-02-28", "2021-03-01", "2021-04-30", "2021-05-31")) {
+        long midnight = DateTimeUtils.daysToMicros((int) LocalDate.parse(date).toEpochDay(), id);
+        instants.addAll(List.of(midnight, midnight + 9 * HOUR, midnight + 10 * HOUR,
+            midnight + 10 * HOUR + 1));
+      }
+      var pairs = new ArrayList<Pair>();
+      instants.forEach(a -> instants.forEach(b -> pairs.add(new Pair(a, b))));
+      for (String list : MONTH_DIFFERENCES) {
+        assertEquals(List.of(Batch.ANSWERED),
+            checkPairs(list, zone, ZoneForm.LADDER, 10_000, pairs, Consumer.COLUMNS), zone);
+      }
+    }
+  }
+
+  @Test
+  @DisplayName("a difference by months is served from the first to the last local day of the "
+      + "calendar lowering, for the start and for the day its whole days end on, and Spark "
+      + "answers a batch past either and at the ends of a long")
+  void monthsOfDifferenceAtTheEnds() {
+    // 1 March -12799 and 15 August 33134.
+    int first = -5_394_207;
+    int last = 11_382_643;
+    for (String zone : List.of("UTC", "+01:00", LOS_ANGELES)) {
+      var id = DateTimeUtils.getZoneId(zone);
+      long from = DateTimeUtils.daysToMicros(first, id);
+      long to = DateTimeUtils.daysToMicros(last + 1, id);
+      int ends = zone.equals(LOS_ANGELES)
+          ? VarkaKernelRunner.STATUS_BATCH_ARGS : RANGE_BESIDE_CHECK;
+      record End(long start, long end, int status) {}
+      for (End end : List.of(new End(from, from + DAY, Batch.ANSWERED),
+          new End(to - 1, to - DAY, Batch.ANSWERED),
+          // An end outside the days, less than a day from a start inside them.
+          new End(to - 1, to, Batch.ANSWERED), new End(from, from - 1, Batch.ANSWERED),
+          new End(to - 1, to - 1 + DAY, RANGE_BESIDE_CHECK),
+          new End(from, from - DAY, RANGE_BESIDE_CHECK),
+          new End(to, to - 1, RANGE_BESIDE_CHECK), new End(from - 1, from, RANGE_BESIDE_CHECK),
+          new End(Long.MIN_VALUE, Long.MAX_VALUE, ends),
+          new End(Long.MAX_VALUE, Long.MIN_VALUE, ends))) {
+        String context = zone + ", " + end;
+        var fixture = pairFixture(List.of(new Pair(end.start(), end.end())));
+        Outcome outcome = under(zone, ZoneForm.LADDER, 1000,
+            conf -> VarkaExpressionHarness.projection(context,
+                planned("SELECT timestampdiff(MONTH, ts, ts2) AS v FROM t", fixture.columns()),
+                fixture, conf, Consumer.ROWS, Options.COLUMN_PATH));
+        assertTrue(outcome.ok(), String.join("\n", outcome.findings));
+        assertStatus(end.status(), outcome, context);
+        assertEquals(0, outcome.sparkRaised, context);
+      }
     }
   }
 

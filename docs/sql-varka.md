@@ -527,9 +527,11 @@ the greatest plus the greatest. Over a year of rows in a zone with two changes a
 within about 500 days either way stay within the eight changes that a kernel follows. A batch with
 longer ones goes to the row engine.
 
-The difference of two `TIMESTAMP`s and `timestampdiff` up to a week are between the local times, so
-a day in which the clocks move is one day. `timestampdiff` by months, quarters or years goes to the
-row engine for now.
+The difference of two `TIMESTAMP`s and `timestampdiff` are between the local times, so a day in which
+the clocks move is one day. By months, quarters or years `timestampdiff` counts the months whose day
+and time of day are reached: from 31 January at 10:00 to 1 March at 9:00 there is none. A batch with
+a start outside the days of the calendar fields goes to the row engine, and so does one where the
+start plus the whole days between the two is outside them.
 
 `from_utc_timestamp` and `to_utc_timestamp` of a `TIMESTAMP` fuse for a time zone given as a
 literal. They are the same two conversions in that zone, and do not read the session's: the first
@@ -580,6 +582,10 @@ What goes to the row engine:
 * A field of a computed timestamp whose computation holds a node with no range rule, in a zone
   whose offset changes. `EXPLAIN` names the node. A field or a cast over `greatest`, `least`,
   `IF`, `CASE` or a sum fuses.
+* For now `timestampdiff` by months, quarters or years inside another expression, such as a
+  comparison in a `WHERE`, or over a `DATE` or a cast. It fuses alone over two columns or a column
+  and a literal, where its kernel has as many steps in a row as are allowed. Under UTC there is room
+  for one step more.
 * For now a field or the date of `ts` plus a day-time interval column in a zone whose offset
   changes, a field or the date of `ts` plus months in any zone, and a `DATE` column plus months as a
   `TIMESTAMP` (`timestampadd(MONTH, 1, d)`) in any zone but UTC: such a kernel has more steps in a

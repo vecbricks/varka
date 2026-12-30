@@ -65,7 +65,10 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaAdmission;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.Greatest;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChrono;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChronoNodes.AddMonths;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChronoNodes.DayOfMonth;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChronoNodes.Month;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChronoNodes.TruncDate;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChronoNodes.Year;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChronoZone;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.GuardedRange;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.NarrowLane;
@@ -930,16 +933,12 @@ public final class VarkaZoneCompilerSuite {
   }
 
   @Test
-  @DisplayName("timestampdiff by months and by a unit Spark does not know, and the legacy "
-      + "interval, decline by name and leave no input, zone or literal")
+  @DisplayName("timestampdiff by a unit Spark does not know, and the legacy interval, decline by "
+      + "name and leave no input, zone or literal")
   void declinedDifferences() {
     Seq<Attribute> columns = CollectionConverters.asScala(List.of(TS, TS2, DT)).toSeq();
     var zone = Option.apply("America/Los_Angeles");
     var want = new LinkedHashMap<Expression, String>();
-    for (String unit : List.of("MONTH", "QUARTER", "YEAR", "month")) {
-      want.put(new TimestampDiff(unit, TS2, TS, zone),
-          "timestampdiff of a TIMESTAMP by months is row 671's: not fused yet");
-    }
     want.put(new TimestampDiff("NANOSECOND", TS2, TS, zone),
         "timestampdiff by NANOSECOND, not a unit of a microsecond timestamp");
     want.put(new SubtractTimestamps(TS, TS2, true, zone, false),
@@ -955,6 +954,97 @@ public final class VarkaZoneCompilerSuite {
       assertEquals(List.of(), sink.longLiteralValues(), e.sql());
       assertEquals(List.of(), sink.zoneIds(), e.sql());
     });
+  }
+
+  /** {@code (12 * year + month) * 32} of {@code day}, over the int literals 384 and 32. */
+  private static VarkaVectorIR monthNumber(VarkaVectorIR day) {
+    return wrapping(IntOp.ADD,
+        wrapping(IntOp.MUL, new Year(day), new LiteralSlot(0, LaneType.INT)),
+        wrapping(IntOp.MUL, new Month(day), new LiteralSlot(1, LaneType.INT)));
+  }
+
+  private static VarkaVectorIR calendarDay(VarkaVectorIR day) {
+    return new GuardedRange(day, VarkaRangeAnalysis.NTZ_MIN_DAYS, VarkaChrono.NARROW_MAX_DAYS);
+  }
+
+  @Test
+  @DisplayName("timestampdiff by months, quarters and years is the difference of two packed dates, "
+      + "the start's and the one its whole days end on, over 32 days a month, and is as deep as "
+      + "the chain cap where the offset is not UTC's")
+  void monthsOfDifference() {
+    for (String zone : List.of("America/Los_Angeles", "UTC", "+01:00")) {
+      boolean changes = zone.startsWith("America");
+      int at = zone.equals("+01:00") ? 1 : 0;
+      var micros = changes
+          ? difference(new ToLocal(INSTANT, 0), new ToLocal(SECOND_INSTANT, 0))
+          : difference(INSTANT, SECOND_INSTANT);
+      VarkaVectorIR start = changes ? new ToLocal(SECOND_INSTANT, 0)
+          : at == 0 ? SECOND_INSTANT : wrapping(IntOp.ADD, new GuardedRange(SECOND_INSTANT,
+              Long.MIN_VALUE + EIGHTEEN_HOURS, Long.MAX_VALUE - EIGHTEEN_HOURS), slot(0));
+      var date = new NarrowLane(wholeDays(start, at));
+      // 63 is literal 1 of the date's, 13 is its first, and 2^13 - 1 follows them.
+      var raised = wrapping(IntOp.ADD, micros, new BitOp(BitOpKind.AND,
+          new BitOp(BitOpKind.SHR, micros, slot(at + 1)), slot(at + 3)));
+      var days = new NarrowLane(new ConstDivide(
+          new BitOp(BitOpKind.SHR, raised, slot(at)), ODD_DAY, (1L << 50) + 1));
+      var from = calendarDay(date);
+      var to = calendarDay(wrapping(IntOp.ADD, date, days));
+      var rest = wrapping(IntOp.SUB,
+          wrapping(IntOp.SUB, new DayOfMonth(to), new DayOfMonth(from)), monthNumber(from));
+      var packed = wrapping(IntOp.ADD, monthNumber(to), rest);
+      Map.of("MONTH", 32, "quarter", 96, "YEAR", 384).forEach((unit, divisor) -> {
+        // The end is compiled first, so it is input 0.
+        var kernel = ofTimestamps(
+            new TimestampDiff(unit, TS2, TS, Option.apply(zone))).orElseThrow();
+        String context = unit + ", " + zone;
+        assertEquals(
+            List.of(new WidenLane(new ConstDivide(packed, divisor))), kernel.outputs(), context);
+        var literals = new ArrayList<>(List.of(13L, 63L, 1 - ODD_DAY, 8191L));
+        if (at == 1) {
+          literals.addFirst(HOUR);
+        }
+        assertEquals(literals, kernel.longLiterals(), context);
+        assertEquals(List.of(384, 32), kernel.literals(), context);
+        assertEquals(changes ? List.of(zone) : List.of(), kernel.zones(), context);
+        assertEquals(List.of(VarkaFamily.ZONE), kernel.families(), context);
+        assertEquals(zone.equals("UTC") ? 15 : 16, height(kernel.outputs().getFirst()), context);
+      });
+    }
+  }
+
+  @Test
+  @DisplayName("timestampdiff by months over a date, over the cast of a TIMESTAMP_NTZ or in a sum "
+      + "is past the chain cap where the offset changes, and on two long lanes it fuses")
+  void monthsOfDifferencePastTheCap() {
+    Attribute d = VarkaSqlResolve.column("d", DataTypes.DateType);
+    Seq<Attribute> columns = CollectionConverters.asScala(List.of(TS, TS2, d, NTZ, L)).toSeq();
+    record Case(Expression e, boolean twoLanes, boolean fuses) {}
+    var cases = new ArrayList<Case>();
+    for (String zone : List.of("America/Los_Angeles", "UTC")) {
+      var id = Option.apply(zone);
+      boolean utc = zone.equals("UTC");
+      var months = new TimestampDiff("MONTH", TS2, TS, id);
+      cases.add(new Case(months, true, true));
+      cases.add(new Case(new Add(months, L, EvalMode.ANSI()), false, utc));
+      cases.add(new Case(new TimestampDiff("MONTH", TS2,
+          new Cast(NTZ, DataTypes.TimestampType, id, EvalMode.ANSI()), id), false, utc));
+      cases.add(new Case(new TimestampDiff("MONTH", TS2,
+          new Cast(d, DataTypes.TimestampType, id, EvalMode.ANSI()), id), false, false));
+    }
+    for (Case c : cases) {
+      Seq<NamedExpression> entry =
+          CollectionConverters.asScala(List.of(VarkaSqlResolve.named(c.e(), "o"))).toSeq();
+      // The cap of an auto option, whatever the run's is.
+      var declines = VarkaExpressionCompiler.declines(entry, columns,
+          VarkaMatrixRuns.BASE.withMaxChainDepth(16), new VarkaAdmission(Set.of(), c.twoLanes()));
+      String reason = declines.isEmpty() ? null : declines.get(0).reason();
+      if (c.fuses()) {
+        assertNull(reason, c.toString());
+      } else {
+        assertTrue(reason != null && reason.contains("exceeds the emitter's fused budget"),
+            c + ": " + reason);
+      }
+    }
   }
 
   // ---------------------------------------------------------------------------------------------

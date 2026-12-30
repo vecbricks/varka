@@ -134,13 +134,13 @@ final class VarkaChronoCompiler {
    */
   private static final int MONTH_DIFF_BOUND = 600_000;
 
-  /** The months in each {@code timestampadd} unit this family lowers, as Spark spells them. */
-  private static final Map<String, Integer> MONTHS_PER_TIMESTAMPADD_UNIT =
+  /** The months in each unit of {@code timestampadd} and {@code timestampdiff} that has any. */
+  private static final Map<String, Integer> MONTHS_PER_UNIT =
       Map.of("MONTH", 1, "QUARTER", 3, "YEAR", DateTimeConstants.MONTHS_PER_YEAR);
 
-  /** Whether {@code timestampadd}'s {@code unit} is one of months, this family's. */
+  /** Whether {@code unit} of {@code timestampadd} or {@code timestampdiff} is of months. */
   static boolean isMonthUnit(String unit) {
-    return MONTHS_PER_TIMESTAMPADD_UNIT.containsKey(unit.toUpperCase(Locale.ROOT));
+    return MONTHS_PER_UNIT.containsKey(unit.toUpperCase(Locale.ROOT));
   }
 
   /**
@@ -460,8 +460,58 @@ final class VarkaChronoCompiler {
   /** The date of {@code local}, held to {@link VarkaNodeCompiler#ntzDay}'s range. */
   private static Optional<VarkaVectorIR> calendarDayOf(
       Expression whole, VarkaVectorIR local, VarkaSlotTable literals, DeclineSink sink) {
-    return admitCalendar(VarkaNodeCompiler.ntzDay(VarkaNodeCompiler.dateOfLocal(local, sink)),
-        whole, literals, sink);
+    return calendarDay(whole, VarkaNodeCompiler.dateOfLocal(local, sink), literals, sink);
+  }
+
+  private static Optional<VarkaVectorIR> calendarDay(
+      Expression whole, VarkaVectorIR day, VarkaSlotTable literals, DeclineSink sink) {
+    return admitCalendar(VarkaNodeCompiler.ntzDay(day), whole, literals, sink);
+  }
+
+  /**
+   * {@code timestampdiff} by {@code unit}, a {@link #isMonthUnit unit of months}: the whole months
+   * from {@code start}, a local time, to the one {@code micros} later, as Spark's {@code
+   * ChronoUnit.MONTHS} counts them, three to a quarter and twelve to a year, truncated toward zero.
+   *
+   * <p>A day that the times of day leave unfinished counts for nothing, so the end is the start's
+   * date plus the whole days of {@code micros}. A date is one number, {@code (12 * year + month) *
+   * 32 + day}: 32 is more than any day of a month, so the whole months between two dates are the
+   * difference of their numbers over 32. A quarter and a year divide by three and twelve times it.
+   * Each of the two dates is held to the calendar's range, and a batch with a live one outside goes
+   * to the row engine.
+   *
+   * <p>The terms are summed so that the late ones, the end's, pass through the fewest nodes: over a
+   * column the tree is then as deep as the chain cap of a kernel of two lanes allows.
+   */
+  static Optional<VarkaVectorIR> monthsBetween(
+      Expression whole,
+      String unit,
+      VarkaVectorIR start,
+      VarkaVectorIR micros,
+      VarkaSlotTable literals,
+      DeclineSink sink) {
+    int divisor = 32 * MONTHS_PER_UNIT.get(unit.toUpperCase(Locale.ROOT));
+    VarkaVectorIR date = VarkaNodeCompiler.dateOfLocal(start, sink);
+    VarkaVectorIR moved = intArith(IntOp.ADD, date,
+        new VarkaConversionNodes.NarrowLane(VarkaNodeCompiler.wholeDaysOf(micros, sink)));
+    return calendarDay(whole, date, literals, sink).flatMap(from ->
+        calendarDay(whole, moved, literals, sink).map(to -> {
+          VarkaVectorIR days = intArith(IntOp.SUB, new VarkaChronoNodes.DayOfMonth(to),
+              new VarkaChronoNodes.DayOfMonth(from));
+          VarkaVectorIR rest = intArith(IntOp.SUB, days, monthNumber(from, literals));
+          return (VarkaVectorIR) new VarkaConversionNodes.WidenLane(
+              new VarkaDivisionNodes.ConstDivide(
+                  intArith(IntOp.ADD, monthNumber(to, literals), rest), divisor));
+        }));
+  }
+
+  /** {@code (12 * year + month) * 32} of {@code day}. */
+  private static VarkaVectorIR monthNumber(VarkaVectorIR day, VarkaSlotTable literals) {
+    return intArith(IntOp.ADD,
+        intArith(IntOp.MUL, new VarkaChronoNodes.Year(day),
+            VarkaNodeCompiler.intSlot(12 * 32, literals)),
+        intArith(IntOp.MUL, new VarkaChronoNodes.Month(day),
+            VarkaNodeCompiler.intSlot(32, literals)));
   }
 
   /**
@@ -493,7 +543,7 @@ final class VarkaChronoCompiler {
       VarkaSlotTable inputs,
       VarkaSlotTable literals,
       DeclineSink sink) {
-    int k = MONTHS_PER_TIMESTAMPADD_UNIT.get(n.unit().toUpperCase(Locale.ROOT));
+    int k = MONTHS_PER_UNIT.get(n.unit().toUpperCase(Locale.ROOT));
     long lo = Math.ceilDiv(VarkaChrono.MONTH_ARITH_MIN_MONTHS, k);
     long hi = Math.floorDiv(VarkaChrono.MONTH_ARITH_MAX_MONTHS, k);
     Expression q = n.quantity();

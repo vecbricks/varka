@@ -186,8 +186,6 @@ public final class VarkaZonedDeclinesSuite {
     put(forms, later("make_timestamp of fields, with DECIMAL seconds,", 351),
         "make_timestamp(i, i, i, i, i, i)", "try_make_timestamp(i, i, i, i, i, i)",
         "make_timestamp_ltz(i, i, i, i, i, i)", "try_make_timestamp_ltz(i, i, i, i, i, i)");
-    put(forms, later("timestampdiff of a TIMESTAMP by months", 671),
-        "timestampdiff(MONTH, ts, ts2)");
     assertDeclines(forms);
   }
 
