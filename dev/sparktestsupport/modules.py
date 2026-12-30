@@ -250,6 +250,13 @@ varka_suite_read_regexes = (
     r"sql/varka/plans/m8/(results|rows)/",
 )
 
+# Inputs of the docs job that are no documents: the suites compare the kernels with the coverage
+# table and look functions up in the registry, so a change to one runs them, alone or not.
+varka_docs_suite_regexes = (
+    r"sql/varka/coverage\.json$",
+    r"sql/catalyst/src/main/scala/org/apache/spark/sql/catalyst/analysis/FunctionRegistry\.scala$",
+)
+
 # Benchmark results, which benchmarks write and only the docs job's quote check reads.
 varka_results_regex = r"sql/[^/]+/benchmarks/[^/]+\.txt$"
 
@@ -424,13 +431,19 @@ def varka_change_scope(filenames) -> str:
     Files that no suite reads run what documents run:
     >>> varka_change_scope(["dev/varka_never_slower.py", "sql/varka/plans/m9/VARKA-680.md"])
     'docs'
+
+    A document that the suites check their kernels against runs them:
+    >>> varka_change_scope(["sql/varka/coverage.json", "sql/varka/plans/m9/PLAN.md"])
+    'scoped'
     """
     if is_suite_free_change(filenames):
         return "docs"
     live = [f for f in filenames if not is_ignored_file(f)]
     if any(not (is_varka_scoped(f) or is_varka_doc(f)) for f in live):
         return "spark"
-    if any(not is_varka_doc(f) for f in live):
+    if any(
+        not is_varka_doc(f) or any(re.match(r, f) for r in varka_docs_suite_regexes) for f in live
+    ):
         return "scoped"
     return "docs" if live else "none"
 
