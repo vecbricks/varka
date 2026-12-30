@@ -463,6 +463,13 @@ Keep the heading and the three fields. Write after each colon: what was built; e
 place where the plan was wrong or left a choice; each oracle run that failed, with its
 step and the fix. Write `none` where there is nothing to say.
 
-- Built:
-- Plan gaps:
-- Oracle failures:
+- Built: 669b on `varka-669b-integral-to-ltz`, built on `varka-669a-ltz-to-integral`.
+  `VarkaTimeCompiler.integralToInstant` multiplies the seconds by a million, and for a `BIGINT`
+  selects the end of the long where the product passes it. Nothing was taken from vechrono: it
+  keeps the seconds and the nanoseconds apart, and raises past its range where Spark saturates.
+- Plan gaps: built without sbt, so the oracle and `ready` were not run, by the lead's brief. The
+  card first left out the skips of the two narrow rows under `validityByWidth=false` and
+  `lanesOverride=16`, where a narrow column has no widening load; the harness showed them. The
+  decline of the `BIGINT` cast at two long lanes is provisional, like those of 669a, and the
+  casts' baseline benchmark at 128 bits settles it.
+- Oracle failures: none, the oracle was not run.

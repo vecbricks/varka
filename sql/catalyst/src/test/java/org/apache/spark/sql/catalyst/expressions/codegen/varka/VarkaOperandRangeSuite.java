@@ -289,6 +289,43 @@ public final class VarkaOperandRangeSuite {
     }
   }
 
+  /** {@code x - x / DAY * DAY}, truncating, over the literals 63, 8191, 13 and a day. */
+  private static IntArith restOfDays(VarkaVectorIR x) {
+    var bias = new BitOp(BitOpKind.AND, new BitOp(BitOpKind.SHR, x, lit(0)), lit(1));
+    var days = new ConstDivide(
+        new BitOp(BitOpKind.SHR, wrapping(IntOp.ADD, x, bias), lit(2)), ODD, (1L << 50) + 1);
+    return wrapping(IntOp.SUB, x, wrapping(IntOp.MUL, days, lit(3)));
+  }
+
+  @Test
+  @DisplayName("what is left of an interval past its whole days has its sign and is under a day, "
+      + "and other literals answer unknown")
+  void restOfDaysIsUnderADay() {
+    long[] literals = {63, 8191, 13, DAY};
+    var rest = compile(restOfDays(A), literals);
+    var random = new Random(671);
+    var cases = new ArrayList<>(intervals());
+    cases.addAll(List.of(iv(5, 7), iv(-7, -5), iv(-3, 4), iv(DAY, 2 * DAY), iv(-DAY, 0),
+        iv(1 - DAY, DAY - 1)));
+    for (long[] l : cases) {
+      assertLive(Math.max(Math.min(l[0], 0), 1 - DAY), Math.min(Math.max(l[1], 0), DAY - 1),
+          ask(rest, l));
+      for (int i = 0; i < 100; i++) {
+        long x = i == 0 ? l[0] : i == 1 ? l[1]
+            : Math.clamp(random.nextLong() >> random.nextInt(60), l[0], l[1]);
+        long left = VarkaReference.mixedValue(restOfDays(A), new long[] {x}, new boolean[1],
+            new int[0], literals, null, List.of()).getAsLong();
+        assertEquals(x % DAY, left, "of " + x);
+      }
+    }
+    assertEquals(State.EMPTY, ask(rest, new long[][] {null}).state());
+    for (long[] other : new long[][] {{62, 8191, 13, DAY}, {63, 8190, 13, DAY},
+        {63, 8191, 12, DAY}, {63, 8191, 13, DAY + 1}}) {
+      assertEquals(State.UNKNOWN,
+          ask(compile(restOfDays(A), other), iv(0, 1)).state(), Arrays.toString(other));
+    }
+  }
+
   /** {@code DateTimeUtils}' level of each of the node's. */
   private static final Map<TruncLevel, Integer> LEVELS = Map.of(
       TruncLevel.YEAR, DateTimeUtils$.MODULE$.TRUNC_TO_YEAR(),

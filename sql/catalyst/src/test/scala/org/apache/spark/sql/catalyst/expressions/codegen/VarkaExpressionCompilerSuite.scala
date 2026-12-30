@@ -4145,6 +4145,117 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
     }
   }
 
+  test("a TIMESTAMP cast to an integral type declines on a two-lane host: the narrower targets " +
+      "always, BIGINT where the conversions fall back") {
+    // The range guard of a narrower target is a long-lane mask, slow at two long lanes with
+    // AVX512DQ too; the BIGINT cast is the division alone, which that feature makes fast.
+    val instant = AttributeReference("ts", TimestampType)()
+    val twoLane = new VarkaAdmission(java.util.Set.of(), true)
+    def reasons(e: Expression, admission: VarkaAdmission,
+        options: VarkaEmitOptions = VarkaEmitOptions.DEFAULTS): Seq[String] =
+      VarkaExpressionCompiler.declines(Seq(out(e)), Seq(instant), options,
+        admission).asScala.values.map(_.reason).toSeq
+    val avx2 = VarkaEmitOptions.DEFAULTS.withUseAVX(2)
+    val avx512 = VarkaEmitOptions.DEFAULTS.withUseAVX(VarkaEmitOptions.AVX512_LEVEL)
+    val declined = Seq(VarkaKernelPlan.TWO_LANE_INSTANT_CAST_REASON)
+    for (target <- Seq(LongType, IntegerType, ShortType, ByteType)) {
+      val e = Cast(instant, target)
+      for (o <- Seq(VarkaEmitOptions.DEFAULTS, avx2)) {
+        assert(reasons(e, twoLane, o) === declined, e)
+      }
+      assert(reasons(e, twoLane, avx512) === (if (target == LongType) Nil else declined), e)
+      for (o <- Seq(VarkaEmitOptions.DEFAULTS, avx2, avx512)) {
+        assert(reasons(e, VarkaAdmission.NO_HOST_REFUSAL, o).isEmpty, e)
+      }
+    }
+  }
+
+  test("a BIGINT cast to a TIMESTAMP declines on a two-lane host, for the selects that keep it " +
+      "at a long's ends; the narrower types' casts, one multiply, fuse") {
+    val twoLane = new VarkaAdmission(java.util.Set.of(), true)
+    for (source <- Seq(LongType, IntegerType, ShortType, ByteType)) {
+      val seconds = AttributeReference("s", source)()
+      val e = out(Cast(seconds, TimestampType))
+      def reasons(admission: VarkaAdmission): Seq[String] = VarkaExpressionCompiler.declines(
+        Seq(e), Seq(seconds), VarkaEmitOptions.DEFAULTS, admission).asScala.values
+        .map(_.reason).toSeq
+      assert(reasons(twoLane) === (if (source == LongType) {
+        Seq(VarkaKernelPlan.TWO_LANE_SECONDS_CAST_REASON)
+      } else {
+        Nil
+      }), e)
+      assert(reasons(VarkaAdmission.NO_HOST_REFUSAL).isEmpty, e)
+    }
+  }
+
+  test("a DOUBLE and a FLOAT cast to a TIMESTAMP decline on a two-lane host in every mode, for " +
+      "their guard, and a TIMESTAMP cast to either fuses; an unknown level refuses all") {
+    val twoLane = new VarkaAdmission(java.util.Set.of(), true)
+    val instant = AttributeReference("ts", TimestampType)()
+    val avx512 = VarkaEmitOptions.DEFAULTS.withUseAVX(VarkaEmitOptions.AVX512_LEVEL)
+    // At two lanes the default form of a double to a long is the scalar one, which needs no level.
+    val unknown = VarkaEmitOptions.DEFAULTS.withLanesOverride(4)
+    for (floating <- Seq(DoubleType, FloatType); mode <- EvalMode.values) {
+      val x = AttributeReference("x", floating)()
+      def reasons(e: Expression, admission: VarkaAdmission, o: VarkaEmitOptions): Seq[String] =
+        VarkaExpressionCompiler.declines(Seq(out(e)), Seq(instant, x), o, admission)
+          .asScala.values.map(_.reason).toSeq
+      val into = Cast(x, TimestampType, None, mode)
+      val from = Cast(instant, floating, None, mode)
+      assert(reasons(into, twoLane, avx512) ===
+        Seq(VarkaKernelPlan.TWO_LANE_FLOATING_INSTANT_REASON), into)
+      assert(reasons(from, twoLane, avx512).isEmpty, from)
+      for (e <- Seq(into, from)) {
+        assert(reasons(e, VarkaAdmission.NO_HOST_REFUSAL, avx512).isEmpty, e)
+        assert(reasons(e, VarkaAdmission.NO_HOST_REFUSAL, unknown)
+          .exists(_.contains("at an unknown emit level")), e)
+      }
+    }
+  }
+
+  test("the casts between a DECIMAL and a TIMESTAMP decline on a two-lane host, and those " +
+      "between a BOOLEAN and a TIMESTAMP fuse; a null test over one that cannot overflow fuses") {
+    val twoLane = new VarkaAdmission(java.util.Set.of(), true)
+    val instant = AttributeReference("ts", TimestampType)()
+    val x = AttributeReference("x", DecimalType(16, 9))()
+    val b = AttributeReference("b", BooleanType)()
+    def reasons(e: Expression, admission: VarkaAdmission): Seq[String] =
+      VarkaExpressionCompiler.declines(Seq(out(e)), Seq(instant, x, b), VarkaEmitOptions.DEFAULTS,
+        admission).asScala.values.map(_.reason).toSeq
+    val targets = Seq(DecimalType(12, 2), DecimalType(18, 6), DecimalType(20, 6),
+      DecimalType(38, 10))
+    for (e <- Cast(x, TimestampType) +: targets.map(Cast(instant, _))) {
+      assert(reasons(e, twoLane) === Seq(VarkaDecimalCompiler.TWO_LANE_READ_REASON), e)
+      assert(reasons(e, VarkaAdmission.NO_HOST_REFUSAL).isEmpty, e)
+    }
+    for (e <- Seq(Cast(instant, BooleanType, None, EvalMode.LEGACY),
+        Cast(b, TimestampType, None, EvalMode.LEGACY)); admission <- Seq(twoLane,
+        VarkaAdmission.NO_HOST_REFUSAL)) {
+      assert(reasons(e, admission).isEmpty, e)
+    }
+    for (to <- Seq(DecimalType(15, 2), DecimalType(20, 6))) {
+      assert(reasons(IsNull(Cast(instant, to)), VarkaAdmission.NO_HOST_REFUSAL).isEmpty, to)
+    }
+    // One whose guard nulls a lane or fails the batch is left to the row engine.
+    assert(reasons(IsNull(Cast(instant, DecimalType(12, 2))), VarkaAdmission.NO_HOST_REFUSAL)
+      .nonEmpty)
+  }
+
+  test("a DECIMAL cast to a TIMESTAMP declines where its division holds no present-day second") {
+    // The types of 16 to 18 digits whose magnitude, shifted by the digits dropped, reaches 2^52.
+    val guarded = Set((16, 7)) ++ (7 to 10).map((17, _)) ++ (7 to 13).map((18, _))
+    for (p <- 15 to 18; s <- 6 to p) {
+      val x = AttributeReference("x", DecimalType(p, s))()
+      val reasons = VarkaExpressionCompiler.declines(Seq(out(Cast(x, TimestampType))), Seq(x),
+        VarkaEmitOptions.DEFAULTS, VarkaAdmission.NO_HOST_REFUSAL).asScala.values.map(_.reason)
+      assert(reasons.toSeq === (if (guarded((p, s))) {
+        Seq(VarkaDecimalCastCompiler.INSTANT_WINDOW_REASON)
+      } else {
+        Nil
+      }), s"DECIMAL($p, $s)")
+    }
+  }
+
   test("time_bucket of an NTZ value by two long divisions declines on a two-lane host whose " +
       "conversions fall back") {
     // A width under a day that divides it, or more than one whole day, divides by a long

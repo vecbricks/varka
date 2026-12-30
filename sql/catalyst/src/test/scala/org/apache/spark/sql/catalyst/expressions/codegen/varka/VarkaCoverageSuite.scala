@@ -1021,6 +1021,10 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
   // swaps in its run's bound (XOR_SPLIT's is the long's).
   private val bigintCastBound: String = VarkaMatrixRuns.bigintCastBound(VarkaMatrixRuns.CREDIT)
 
+  /** The instants whose microseconds the bounded conversion to a double holds, within 2^51. */
+  private val instantWindow: String = "ts BETWEEN TIMESTAMP '1898-08-23 12:03:06.314752Z' AND " +
+    "TIMESTAMP '2041-05-10 11:56:53.685247Z'"
+
   // The long's end as a double, 2^63: a TRY cast nulls a lane at or past it (or below its negation,
   // which is inside), so such a lane never meets the bounded form's window.
   private val longEnd: String = "9.223372036854776E18"
@@ -1676,7 +1680,21 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
           + s"AND CAST(dt AS BIGINT) BETWEEN ${Short.MinValue} AND ${Short.MaxValue}")),
       Row("try_cast(dt AS TINYINT)", "the whole seconds, null past the byte's range; the "
         + "division's 2^52 guard still declines; differential",
-        domain = Some(intervalCastDomain)))),
+        domain = Some(intervalCastDomain)),
+      // CAST(time AS <integral>): the whole seconds of the day, range-checked for a narrow
+      // target; Spark raises under ANSI and nulls under the legacy mode and TRY.
+      Row("CAST(t AS BIGINT)", "the whole seconds of the day, one division; no mode can fail; "
+        + "differential"),
+      Row("CAST(t AS INT)", "the whole seconds narrowed to the int lane, which holds every one; "
+        + "differential"),
+      Row("CAST(t AS SMALLINT)", "the whole seconds under the short's range guard, which raises "
+        + "under ANSI and nulls under the legacy mode; differential",
+        domain = Some("t < TIME'09:06:08'")),
+      Row("CAST(t AS TINYINT)", "the whole seconds under the byte's range guard, which raises "
+        + "under ANSI and nulls under the legacy mode; differential",
+        domain = Some("t < TIME'00:02:08'")),
+      Row("try_cast(t AS SMALLINT)", "the nulling guard over the short's range; differential"),
+      Row("try_cast(t AS TINYINT)", "the nulling guard over the byte's range; differential"))),
 
     Family("Integral cast predicates", predicates = true, Seq(
       Row("CAST(y1 AS BOOLEAN)", "x != 0, which cannot fail; exhaustive"),
@@ -2063,6 +2081,8 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
       Row("timestampdiff(HOUR, TIMESTAMP '2021-06-01 00:00:00', ltzy)", "the difference's whole " +
         "days, then the hours in the rest; each quotient is truncated toward zero",
         domain = Some(tryDomain("try_subtract(ltzy, TIMESTAMP '2021-06-01 00:00:00')", "ltzy"))),
+      Row("timestampdiff(HOUR, dy, ltzy)", "from the instant at which the date begins",
+        domain = Some(dyDayBound)),
       Row("timestampdiff(DAY, dy, ltzy)", "the difference of the local times over a day, " +
         "truncated toward zero", domain = Some(dyDayBound)),
       Row("timestampdiff(WEEK, dy, ltzy)", domain = Some(dyDayBound)),
@@ -2194,6 +2214,25 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
       Row("CASE WHEN ts < ts2 THEN ts ELSE ts2 END"),
       Row("if(ts IS NULL, ts2, ts)"),
       Row("coalesce(ts, ts2)"))),
+    // CAST(timestamp AS <integral>): the whole seconds since the epoch, which no time zone moves.
+    Family("Casts of TIMESTAMP columns to integral types", predicates = false, Seq(
+      Row("CAST(ts AS BIGINT)", "the seconds rounded down, exact over every long: the shifted " +
+        "count is split in two and one bounded division taken; no mode can fail"),
+      Row("CAST(ts AS INT)", "the seconds under the int's range guard, which raises under ANSI " +
+        "and nulls under the legacy mode", domain = Some(
+          "ts BETWEEN TIMESTAMP '1901-12-13 20:45:52Z' AND " +
+          "TIMESTAMP '2038-01-19 03:14:07.999999Z'")),
+      Row("CAST(ts AS SMALLINT)", "the seconds under the short's range guard", domain = Some(
+        "ts BETWEEN TIMESTAMP '1969-12-31 14:53:52Z' AND " +
+        "TIMESTAMP '1970-01-01 09:06:07.999999Z'")),
+      Row("try_cast(ts AS TINYINT)", "the nulling guard over the byte's range"))),
+    // CAST(<integral> AS timestamp): the seconds in microseconds, saturating, so total.
+    Family("Casts of integral columns to TIMESTAMP", predicates = false, Seq(
+      Row("CAST(l AS TIMESTAMP)", "the product with a million, and an end of the long past it, " +
+        "as Spark saturates in every mode"),
+      Row("CAST(i AS TIMESTAMP)", "one multiply, which an int cannot take past a long"),
+      Row("CAST(s1 AS TIMESTAMP)"),
+      Row("CAST(y1 AS TIMESTAMP)"))),
     Family("Null family on TIMESTAMP columns", predicates = false, Seq(
       Row("nvl(ts, ts2)"),
       Row("ifnull(ts, ts2)"),
@@ -2643,6 +2682,17 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
         domain = Some(VarkaMatrixRuns.LONG_WINDOW_DOMAIN)),
       Row("CAST(l AS FLOAT)", "rounded to odd without a mask at emit level 2, one "
         + "convertShape at level 3; declined at an unknown level"),
+      // Between a timestamp and a floating type: seconds, by one double operation with a million.
+      Row("CAST(ts AS DOUBLE)", "the count converted and divided, both rounded as Java rounds; " +
+        "below emit level 3 a batch past 2^51 microseconds, the year 2041, is declined",
+        domain = Some(instantWindow)),
+      Row("CAST(ts AS FLOAT)", "that quotient narrowed", domain = Some(instantWindow)),
+      Row("CAST(x AS TIMESTAMP)", "the product truncated to a long; ANSI declines a batch " +
+        "holding NaN, an infinity or a product past a long, LEGACY nulls the first two and " +
+        "saturates; below emit level 3 a batch past 2^51 microseconds is declined",
+        domain = Some("x BETWEEN -2251799813.0D AND 2251799813.0D")),
+      Row("CAST(f AS TIMESTAMP)", "the float widened exactly, then the same",
+        domain = Some("f BETWEEN -2251799552.0F AND 2251799552.0F")),
       // A choice's condition of the other kind than its values, crossed to their lane (2.2.1).
       Row("CASE WHEN f > 1.5F THEN i END", "the float condition crossed to the int values' lane"),
       Row("IF(i > 3, x, x2)", "the int condition crossed up to the double values by its word"),
@@ -2877,6 +2927,8 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
       Row("CAST(d16s9 AS DECIMAL(36, 29))", "a 64-bit value times 10^20, the constant's two "
         + "words"),
       Row("CAST(l AS DECIMAL(38, 4))", "a BIGINT times 10^4, its 19 integral digits kept"),
+      Row("CAST(ts AS DECIMAL(20, 6))", "the microseconds, which are the unscaled value at scale "
+        + "6, sign-extended"),
       Row("d38 + d9s4", "capped at DECIMAL(38, 4): d38 times 10^2 behind the guard |d38| <= "
         + "10^36 - 1, both words then checked against 10^38 - 1 (VARKA-360c2); it fuses at "
         + "four and eight long lanes only: 25 levels (maxChainDepth measured: compiles at 25, "
@@ -3034,7 +3086,14 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
         domain = Some("CAST(ym AS INT) BETWEEN -99999999 AND 99999999")),
       Row("CAST(ymy AS DECIMAL(20, 5))", "the whole years, the months divided by 12 toward zero, "
         + "as a pair; every count fits, so no mode can fail"),
-      Row("try_cast(ym AS DECIMAL(10, 2))", "the same guard nulling the lane"))),
+      Row("try_cast(ym AS DECIMAL(10, 2))", "the same guard nulling the lane"),
+      Row("CAST(d18 AS TIMESTAMP)", "the seconds in microseconds: the unscaled value times 10^4, "
+        + "whose low 64 bits are Spark's answer past a long too"),
+      Row("CAST(d16s9 AS TIMESTAMP)", "past six digits of scale the quotient by 10^3, truncated"),
+      Row("CAST(CAST(ts AS DECIMAL(18, 6)) AS BIGINT)", "the microseconds are the unscaled value "
+        + "at scale 6, behind the precision check, then the truncation, whose division's guard "
+        + "declines a batch past 2^58 microseconds, the year 11103",
+        domain = Some("abs(CAST(ts AS DECIMAL(20, 6))) < 288230376151.711744")))),
 
     Family("Decimal cast predicates", predicates = true, Seq(
       Row("CAST(d9 AS BOOLEAN)", "the unscaled value against zero, which cannot fail"),
@@ -4002,6 +4061,9 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
     "dt * 1.5" -> Proved("dt_arith.smt2"),
     "dt / 1.5" -> Proved("dt_arith.smt2"),
     "extract(DAY FROM dt)" -> Proved("long_divide.smt2"),
+    "CAST(ts AS BIGINT)" -> Proved("long_divide.smt2"),
+    "unix_seconds(ts)" -> Proved("long_divide.smt2"),
+    "unix_seconds(ntz)" -> Proved("long_divide.smt2"),
     "unix_millis(ts)" -> Proved("long_divide.smt2"),
     "unix_millis(ntz)" -> Proved("long_divide.smt2"),
     "ym / 12" -> Proved("ym_divide.smt2"),

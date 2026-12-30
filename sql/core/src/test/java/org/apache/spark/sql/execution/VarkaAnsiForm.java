@@ -311,12 +311,14 @@ public final class VarkaAnsiForm {
         "CAST(l AS INTERVAL SECOND)", "CAST(ymy AS SMALLINT)", "CAST(ym AS TINYINT)",
         "CAST(ym AS DECIMAL(10, 2))",
         "CAST(dt AS INT)", "CAST(dt AS SMALLINT)", "try_cast(dt AS TINYINT)",
+        "CAST(t AS SMALLINT)", "CAST(t AS TINYINT)",
         "date_add(d, CAST(l AS INT))", "date_sub(d, CAST(l AS INT))",
         "time_from_millis(l)", "time_from_micros(l)", "time_from_millis(i)",
         "time_from_millis(s1)", "time_from_micros(y1)", "time_from_millis(y1)",
         "time_from_micros(s1)",
         "CAST(CAST(d9 AS DECIMAL(7, 2)) AS FLOAT)",
-        "time_bucket(INTERVAL '7' HOUR, ntz)", "time_bucket(INTERVAL '1' MONTH, ntz)")) {
+        "time_bucket(INTERVAL '7' HOUR, ntz)", "time_bucket(INTERVAL '1' MONTH, ntz)",
+        "CAST(ts AS INT)", "CAST(ts AS SMALLINT)", "CAST(ts AS DOUBLE)", "CAST(ts AS FLOAT)")) {
       out.put(sql + "\t" + FALSE_AND, unqualified);
     }
     // A byte computed on the long lane (the hour and the minute of a day-time interval) beside a
@@ -350,7 +352,7 @@ public final class VarkaAnsiForm {
         + "VALUE_RANGE from a lane the left side of the AND rejected (VARKA-343.md 2.4, "
         + "m10/SCOPE.md item 96)";
     for (String sql : List.of("CAST(x AS INT)", "CAST(f AS INT)", "CAST(x AS BIGINT)",
-        "CAST(f AS BIGINT)")) {
+        "CAST(f AS BIGINT)", "CAST(x AS TIMESTAMP)", "CAST(f AS TIMESTAMP)")) {
       out.put(sql + "\t" + FALSE_AND, castBound);
     }
     // time_from_seconds over a floating value (VARKA-343, part 343b3): its one floating guard on
@@ -402,15 +404,17 @@ public final class VarkaAnsiForm {
         out.put(sql + "\t" + position, monthsBetween);
       }
     }
-    // A bigint, a decimal, or a day-time interval's whole units, narrowed to a narrow type, or
-    // the TINYINT bit of a bigint, as a COALESCE argument beside a narrow column: a narrow
-    // choice in a long kernel, which has no lowering there (VARKA-332.md 10.1).
+    // A bigint, a decimal, a day-time interval's whole units or a TIME's whole seconds, narrowed
+    // to a narrow type, or the TINYINT bit of a bigint, as a COALESCE argument beside a narrow
+    // column: a narrow choice in a long kernel, which has no lowering there (VARKA-332.md 10.1).
     String narrowChoice = "a narrow choice beside a bigint value has no lowering in a long "
         + "kernel (VARKA-332.md 10.1)";
     for (String sql : List.of("CAST(l AS TINYINT)", "CAST(l AS SMALLINT)",
         "try_cast(l AS TINYINT)", "try_cast(l AS SMALLINT)", "bit_get(l, i)",
-        "getbit(l, 63)", "CAST(d9 AS SMALLINT)", "CAST(d9s4 AS TINYINT)",
-        "CAST(dt AS SMALLINT)", "try_cast(dt AS TINYINT)")) {
+        "getbit(l, 63)", "CAST(ts AS SMALLINT)", "try_cast(ts AS TINYINT)",
+        "CAST(d9 AS SMALLINT)", "CAST(d9s4 AS TINYINT)",
+        "CAST(dt AS SMALLINT)", "try_cast(dt AS TINYINT)", "CAST(t AS SMALLINT)",
+        "CAST(t AS TINYINT)", "try_cast(t AS SMALLINT)", "try_cast(t AS TINYINT)")) {
       out.put(sql + "\t" + COALESCE_TAIL, narrowChoice);
     }
     // The COALESCE's stand-in is a typed null the optimizer drops, so the cast runs alone.
@@ -483,6 +487,7 @@ public final class VarkaAnsiForm {
   public static final Map<String, String> RAISES = Map.ofEntries(
       Map.entry("ARITHMETIC_OVERFLOW", "add_months(d, i)"),
       Map.entry("BINARY_ARITHMETIC_OVERFLOW", "y1 + y2"),
+      Map.entry("CAST_INVALID_INPUT", "CAST(x AS TIMESTAMP)"),
       Map.entry("CAST_OVERFLOW", "d + CAST(i AS INTERVAL DAY)"),
       Map.entry("DATETIME_FIELD_OUT_OF_BOUNDS.WITHOUT_SUGGESTION", "make_date(2021, i, 1)"),
       Map.entry("DATETIME_OVERFLOW", "date_add(d, i)"),

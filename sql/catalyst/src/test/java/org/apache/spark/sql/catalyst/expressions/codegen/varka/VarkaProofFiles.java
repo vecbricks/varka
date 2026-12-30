@@ -408,8 +408,11 @@ final class VarkaProofFiles {
     }
     floorDivDay(out);
     truncDivDay(out);
-    wholeDays(out);
+    wholeUnits(out, "the whole days of ts + dt and of timestampdiff", NTZ_DAY_ODD << 13);
+    wholeUnits(out, "timestampdiff(WEEK, ...)", WEEK_ODD << 13);
     floorDivUnit(out, "unix_millis(ts)", DateTimeConstants.MICROS_PER_MILLIS);
+    floorDivUnit(out, "unix_seconds(ts) and CAST(ts AS BIGINT)",
+        DateTimeConstants.MICROS_PER_SECOND);
     timeBucket(out);
     anyWidth(out);
     return out.toString();
@@ -655,37 +658,37 @@ final class VarkaProofFiles {
   }
 
   /**
-   * The whole days of a difference as {@code VarkaNodeCompiler.wholeDaysOf} builds them: {@code
-   * ((x + ((x >> 63) & (2^k - 1))) >> k) / m} for a day of {@code 2^k * m} microseconds. That the
-   * division by {@code m} is exact under its bound is stated above.
+   * The whole days or weeks of an interval as {@code VarkaNodeCompiler.wholeUnitsOf} builds them:
+   * {@code ((x + ((x >> 63) & (2^k - 1))) >> k) / m} for a {@code unit} of {@code 2^k * m}
+   * microseconds. That the division by {@code m} is exact under its bound is stated above.
    */
-  private static void wholeDays(StringBuilder out) {
-    long day = DateTimeConstants.MICROS_PER_DAY;
-    int k = Long.numberOfTrailingZeros(day);
+  private static void wholeUnits(StringBuilder out, String sql, long unit) {
+    int k = Long.numberOfTrailingZeros(unit);
+    long m = unit >> k;
     long low = (1L << k) - 1;
     long bound = (1L << (63 - k)) + 1;
-    out.append("\n; timestampdiff(MONTH, ...), whole days: x / ").append(day)
+    out.append("\n; ").append(sql).append(": x / ").append(unit)
         .append(" = ((x + ((x >> 63) & ").append(low).append(")) >> ").append(k).append(") / ")
-        .append(NTZ_DAY_ODD).append("\n");
+        .append(m).append("\n");
     var steps = List.of("(declare-const x Int)", "(assert (jlong.in x))",
         "(define-fun b () Int (* (- (jlong.shr x 63)) " + low + "))",
         "(define-fun y () Int (jlong.shr (+ x b) " + k + "))");
     var fits = new ArrayList<>(steps);
     fits.add("(assert (not (jlong.in (+ x b))))");
-    check(out, "the small bias leaves x + b a long", "unsat", fits);
+    check(out, "the small bias of a unit of " + unit + " leaves x + b a long", "unsat", fits);
     var identity = new ArrayList<>(steps);
-    identity.add("(assert (not (= (jlong.div y " + NTZ_DAY_ODD + ") (jlong.div x " + day
+    identity.add("(assert (not (= (jlong.div y " + m + ") (jlong.div x " + unit
         + "))))");
-    check(out, "the shift and the division are Java's x / " + day + " for every long x", "unsat",
+    check(out, "the shift and the division are Java's x / " + unit + " for every long x", "unsat",
         identity);
     var bounded = new ArrayList<>(steps);
     bounded.add("(assert (not (< (abs y) " + bound + ")))");
-    check(out, "its dividend y is under " + bound + ", the bound the compiler states", "unsat",
-        bounded);
+    check(out, "the shifted dividend of x / " + unit + " is under " + bound
+        + ", the bound the compiler states", "unsat", bounded);
     var wrong = List.of("(declare-const x Int)", "(assert (jlong.in x))",
-        "(assert (not (= (jlong.div (jlong.shr x " + k + ") " + NTZ_DAY_ODD + ") (jlong.div x "
-            + day + "))))");
-    check(out, "without the small bias they are not", "sat", wrong);
+        "(assert (not (= (jlong.div (jlong.shr x " + k + ") " + m + ") (jlong.div x "
+            + unit + "))))");
+    check(out, "without the small bias they are not x / " + unit, "sat", wrong);
   }
 
   /**

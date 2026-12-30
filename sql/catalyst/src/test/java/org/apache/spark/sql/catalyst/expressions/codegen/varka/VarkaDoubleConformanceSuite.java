@@ -62,7 +62,7 @@ public final class VarkaDoubleConformanceSuite extends VarkaTypeConformance {
         new PairForm("x + y", "+"));
   }
 
-  /** A cast to BIGINT runs inside the bounded D2L/F2L window ({@link #windowCastValues}). */
+  /** Casts to BIGINT and TIMESTAMP run inside the D2L/F2L window ({@link #windowCastValues}). */
   @Override
   protected long[] castValues(String to) {
     return windowCastValues(to, false);

@@ -60,12 +60,14 @@ public enum VarkaFamily {
   /** {@code VarkaTimeCompiler}. */
   TIME("time", "time", "the TIME functions (hour, minute, second, time_trunc, time_diff, the"
       + " conversions to and from micros and millis, a time plus a day-time interval), the"
-      + " casts to TIME and to a day-time interval, hour, minute, second and extract(SECOND) of a"
-      + " TIMESTAMP_NTZ, make_timestamp_ntz(date, time) and the cast of a TIME to TIMESTAMP_NTZ,"
+      + " casts to TIME and to a day-time interval, the casts of a TIME to an integral type, hour,"
+      + " minute, second and extract(SECOND) of a TIMESTAMP_NTZ,"
+      + " make_timestamp_ntz(date, time) and the cast of a TIME to TIMESTAMP_NTZ,"
       + " TIMESTAMP_NTZ minus TIMESTAMP_NTZ, a TIMESTAMP_NTZ plus or minus a day-time interval,"
       + " timestampadd of a TIMESTAMP_NTZ by a unit from a microsecond to a week,"
-      + " time_bucket of a TIMESTAMP_NTZ by a day-time width, and timestamp_seconds,"
-      + " timestamp_millis, timestamp_micros, unix_seconds, unix_millis and unix_micros"),
+      + " time_bucket of a TIMESTAMP_NTZ by a day-time width, timestamp_seconds,"
+      + " timestamp_millis, timestamp_micros, unix_seconds, unix_millis and unix_micros, and the"
+      + " casts between a TIMESTAMP and an integral type"),
   /** {@code VarkaConditionCompiler.compileCond}, reached outside the chain. */
   PREDICATE("predicate", "predicate", "the comparisons, IN over dates and year-month intervals,"
       + " IS NULL and IS NOT NULL, AND, OR and NOT, wherever they sit: a filter's predicates, so"
@@ -95,19 +97,21 @@ public enum VarkaFamily {
       + " left to the row engine: a session naming a level fuses the bigint ones (level 3 in one"
       + " instruction, below it by exact AVX2 forms), as does one asking for the host's on a CPU"
       + " whose features are read: aarch64, or x86 with AVX512DQ or a long species of 256 bits"
-      + " or more"),
+      + " or more; and the casts between a TIMESTAMP and float or double, which hold such a cast"),
   /** {@code VarkaIntegralCastCompiler}, its condition arm reached from {@code compileCond}. */
   INTEGRAL_CAST("integral cast", "integralCast", "the casts among tinyint, smallint, int,"
       + " bigint and boolean that the int arithmetic family does not hold: the narrowings to"
       + " tinyint and smallint (wrapping, or checked under ANSI), a tinyint or smallint widened"
-      + " to smallint or bigint, a number cast to boolean and a boolean cast to a number"),
+      + " to smallint or bigint, a number cast to boolean and a boolean cast to a number, and the"
+      + " casts between a TIMESTAMP and boolean"),
   /** {@code VarkaDecimalCastCompiler}, its condition arm reached from {@code compileCond}. */
   DECIMAL_CAST("decimal cast", "decimalCast", "the casts of a decimal of precision 18 or less to"
       + " tinyint, smallint, int, bigint, boolean, double (to precision 15, or at scale 0) and"
       + " float (to precision 7, or at scale 0), and into such a decimal from another, from an"
       + " integral type and from boolean, rounding half up where the scale drops (checked under"
-      + " ANSI, null on overflow under LEGACY and TRY), and from a year-month interval, checked"
-      + " under LEGACY as under ANSI; the widening rescale between two decimals"
+      + " ANSI, null on overflow under LEGACY and TRY), from a year-month interval, checked"
+      + " under LEGACY as under ANSI, and between a decimal and a TIMESTAMP;"
+      + " the widening rescale between two decimals"
       + " that type coercion puts under a comparison is not the family's, its cast of an integral"
       + " operand into a decimal is"),
   /** {@code VarkaRoundingCompiler}. */
