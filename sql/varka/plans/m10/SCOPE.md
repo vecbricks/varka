@@ -3330,7 +3330,7 @@ with its own argument, and the reason it left is the start of that argument.
 | 103 | Day-time interval expressions, absorbing VARKA-39 | 2.38 | day-time interval arithmetic; the milestone claims comparisons, selections and the interval as an operand of `TIME` arithmetic, as the coverage table states them |
 | 104 | `Long` arithmetic, VARKA-30's int64 half | 2.39 | bigint arithmetic; the milestone claims comparisons and selections over bigint, as the coverage table states them |
 | 127 | The 64-bit operations table on AVX2 | 2.62 | one of the thirteen rows scoped on 16 September from this catalogue's own items 16 to 29; it returns to where it came from |
-| 128 | 64-bit compaction with a sparse guard | 2.63 | one of the thirteen rows scoped on 16 September from this catalogue's own items 16 to 29; it returns to where it came from |
+| 128 | 64-bit compaction with a sparse guard | 2.63 | one of the thirteen rows scoped on 16 September from this catalogue's own items 16 to 29; it returns to where it came from. *30 December 2026: the compaction itself is milestone 9's row 870 (`m9/VARKA-870.md`); the sparse guard and its ladder of selectivities stay here.* |
 | 129 | Selectivity policy re-measured at 64-bit lanes | 2.64 | one of the thirteen rows scoped on 16 September from this catalogue's own items 16 to 29; it returns to where it came from |
 | 130 | Narrowing, built four ways | 2.65 | one of the thirteen rows scoped on 16 September from this catalogue's own items 16 to 29; it returns to where it came from |
 | 131 | The batch-size sweep | 2.66 | one of the thirteen rows scoped on 16 September from this catalogue's own items 16 to 29; it returns to where it came from |

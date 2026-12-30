@@ -26,6 +26,11 @@ import java.util.Map;
  * Varka has a lane for the type (VARKA-655): Spark's row path over an Arrow-cached table,
  * so that the rows that fuse them report what they change against a committed file.
  *
+ * <p>The sections titled {@code ts < ts2} and {@code ntz < ntz2} are filters: the title names the
+ * condition alone, and the query is {@code SELECT ts ... WHERE ts < ts2}. Their time is the
+ * comparison and the copy of the kept rows of both columns, most of it the copy
+ * ({@code VARKA-870.md} 2). Every other section is a projection.
+ *
  * <p>The comparison of two timestamps as a filter, the greater of the two and the choice
  * between them run under each zone of {@link VarkaTimestampBaselineBase#ZONES} over a year
  * of instants in no order, and under the zone with changes over a year in time order too.
