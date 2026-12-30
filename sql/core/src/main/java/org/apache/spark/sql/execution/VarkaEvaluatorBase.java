@@ -72,6 +72,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaZoneData;
 import org.apache.spark.sql.execution.metric.SQLMetric;
 import org.apache.spark.sql.execution.varka.VarkaBatchDeclined;
 import org.apache.spark.sql.execution.varka.VarkaBatchLedger;
+import org.apache.spark.sql.execution.varka.VarkaBatchRanges;
 import org.apache.spark.sql.execution.varka.VarkaClassDump;
 import org.apache.spark.sql.execution.varka.VarkaFallbackAccounting;
 import org.apache.spark.sql.execution.varka.VarkaKernelFailure;
@@ -168,6 +169,8 @@ public abstract class VarkaEvaluatorBase {
    */
   private static final class Kernel {
     final VarkaEmitOptions options;
+    /** The most changes of a zone's offset a batch may span for this kernel to serve it. */
+    int steps;
     /** {@code runnerOf} has answered, with a runner or with null: emission failed. */
     boolean resolved;
     @Nullable VarkaKernelRunner runner;
@@ -231,6 +234,14 @@ public abstract class VarkaEvaluatorBase {
   private final Kernel[] kernels;
   /** The kernel that serves the batch in hand. */
   private Kernel current;
+  /** The batch's ranges, shared by the kernels; null until a runner with zone programs is built. */
+  private @Nullable VarkaBatchRanges ranges;
+  /** Whether {@link #prepare} has run for the batch in hand and its kernel has not yet. */
+  private boolean prepared;
+  /** Nanoseconds the pass over the batch in hand took, 0 where the node has no kernel time. */
+  private long rangeNanos;
+  /** The status {@link #serveBatch} declined the last batch with before its kernel path, or 0. */
+  private int declinedBeforeKernel;
   private Boolean warmed;
 
   /**
@@ -507,25 +518,45 @@ public abstract class VarkaEvaluatorBase {
         VarkaBatchArgs.layout(compiled.outputs(), compiled.numLiterals(), kernel.options);
     long[] longArgs = VarkaBatchArgs.argsLength(
         longs(compiled.longLiterals()), compiled.numLiterals(), layout);
+    VarkaZoneData[] zones = zonesOf(compiled, layout);
+    if (ranges == null && !layout.isEmpty()) {
+      // The programs' order does not follow the form, so the ranges serve every kernel.
+      var operands = new int[zones.length];
+      for (int i = 0; i < operands.length; i++) {
+        operands[i] = VarkaBatchArgs.operandColumn(layout.get(i).node());
+      }
+      ranges = new VarkaBatchRanges(operands, zones);
+    }
+    kernel.steps = kernel.options.zoneForm().steps();
     return new VarkaKernelRunner(entry, compiled.lane(kernel.options), inputOrdinals, derived,
-        bounds, batchPrograms(compiled, layout, kernel.options), compiled.outputs().size(),
+        bounds, batchPrograms(layout, zones, kernel.options), ranges, compiled.outputs().size(),
         ints(compiled.literals()), longArgs, scratch(), accounting(), RUNNER_HOOKS);
   }
 
-  /** {@code layout} with each node's column and its zone's data. */
-  private VarkaKernelRunner.BatchProgram[] batchPrograms(CompiledVarkaProjection compiled,
-      List<VarkaBatchArgs.Program> layout, VarkaEmitOptions options) {
-    var programs = new VarkaKernelRunner.BatchProgram[layout.size()];
-    for (int i = 0; i < programs.length; i++) {
-      VarkaBatchArgs.Program program = layout.get(i);
-      String id = compiled.zones().get(program.node().zone());
+  /** The data of each program's zone. */
+  private VarkaZoneData[] zonesOf(CompiledVarkaProjection compiled,
+      List<VarkaBatchArgs.Program> layout) {
+    var zones = new VarkaZoneData[layout.size()];
+    for (int i = 0; i < zones.length; i++) {
+      String id = compiled.zones().get(layout.get(i).node().zone());
       VarkaZoneData zone = zoneData().of(id);
       if (zone == null) {
         throw VarkaErrors.illegalState("no zone data for " + id);
       }
+      zones[i] = zone;
+    }
+    return zones;
+  }
+
+  /** {@code layout} with each node's column and its zone's data. */
+  private static VarkaKernelRunner.BatchProgram[] batchPrograms(
+      List<VarkaBatchArgs.Program> layout, VarkaZoneData[] zones, VarkaEmitOptions options) {
+    var programs = new VarkaKernelRunner.BatchProgram[layout.size()];
+    for (int i = 0; i < programs.length; i++) {
+      VarkaBatchArgs.Program program = layout.get(i);
       // The emitter refuses a node over anything but a column, so the ordinal is an input's.
       programs[i] = new VarkaKernelRunner.BatchProgram(program,
-          VarkaBatchArgs.operandColumn(program.node()), zone, options.zoneForm().steps());
+          VarkaBatchArgs.operandColumn(program.node()), zones[i], options.zoneForm().steps());
     }
     return programs;
   }
@@ -544,6 +575,59 @@ public abstract class VarkaEvaluatorBase {
       out[i] = values.get(i);
     }
     return out;
+  }
+
+  /**
+   * The step that runs once for each batch, before anything else is done with it: the batch's
+   * ranges are measured and held against the kernel's steps, and a batch that no kernel of this
+   * evaluator covers is declined whole. A batch of a kernel with no zone node is not looked at.
+   * The runner is built first, since the ranges are built with it: a batch prepared without them
+   * would be filled with the arguments of no live row, which are UTC's.
+   */
+  private void prepare(ColumnarBatch input) {
+    VarkaKernelRunner runner = fusedRunner();
+    if (runner != null && ranges != null && measure(input) > current.steps) {
+      throw new VarkaBatchDeclined(VarkaKernelRunner.STATUS_BATCH_ARGS);
+    }
+    prepared = true;
+  }
+
+  /** The batch's need ({@link VarkaBatchRanges#measure}), and the time the pass took. */
+  private int measure(ColumnarBatch input) {
+    boolean time = metrics.paths().kernelTime() != null;
+    long start = time ? System.nanoTime() : 0L;
+    int need = ranges.measure(input, input.numRows(), inputOrdinals);
+    rangeNanos = time ? System.nanoTime() - start : 0L;
+    return need;
+  }
+
+  /**
+   * Nanoseconds the pass over the batch in hand took, which belong to the kernel's time and are
+   * spent ahead of its path. A projection that several kernels serve adds each kernel's.
+   */
+  long rangeNanos() {
+    return rangeNanos;
+  }
+
+  /**
+   * The runner that serves {@code input}, which every kernel path takes its runner from. A caller
+   * that came through {@link #serveBatch} finds the batch prepared; one that runs a kernel with
+   * no {@code serveBatch} prepares it here.
+   */
+  protected final VarkaKernelRunner batchRunner(ColumnarBatch input) {
+    if (!prepared) {
+      prepare(input);
+    }
+    prepared = false;
+    return fusedRunner();
+  }
+
+  /**
+   * Forgets a batch that was prepared and then not run, so that the next one is measured. A
+   * projection that several kernels serve forgets each kernel's.
+   */
+  void discardPrepared() {
+    prepared = false;
   }
 
   /**
@@ -666,7 +750,7 @@ public abstract class VarkaEvaluatorBase {
       BufferAllocator allocator,
       VectorAllocator allocate) {
     plan();
-    VarkaKernelRunner kernel = fusedRunner();
+    VarkaKernelRunner kernel = batchRunner(input);
     // Under the memory sanitizer every buffer the kernel is handed is registered in this window,
     // and a mapping outside them fails; off, begin and end do nothing.
     VarkaMemorySanitizer.begin();
@@ -780,8 +864,9 @@ public abstract class VarkaEvaluatorBase {
    * <p>With the warm-up on, a batch the kernel could serve still takes the row path while the
    * shape's kernel is not compiled yet ({@link VarkaWarmupGate}). That is not a fallback and is
    * counted apart from them: the row path is the faster of the two until C2 has the kernel. A
-   * batch the evaluator declines while it is copied for the warm-up is counted as the declined
-   * batch it is, as it would be on the kernel path. A batch that is not Arrow because a Varka node
+   * batch the evaluator declines before its kernel is asked whether it is ready, or while it is
+   * copied for the warm-up, is counted as the declined batch it is, as it would be on the kernel
+   * path. A batch that is not Arrow because a Varka node
    * below sent it down its own row path while its kernel warmed is a warm-up batch here too, and
    * so is this node's output for it, for the node above.
    *
@@ -791,17 +876,37 @@ public abstract class VarkaEvaluatorBase {
    */
   public <T> T serveBatch(
       ColumnarBatch input, VarkaBatchPath<T> kernelPath, VarkaBatchPath<T> fallbackPath) {
+    declinedBeforeKernel = 0;
     if (!canRun(input)) {
       if (recordRefusedBatch(input)) {
         return markWarmupBatch(fallback(input, fallbackPath));
       }
       return fallback(input, fallbackPath);
     }
+    try {
+      return servePrepared(input, kernelPath, fallbackPath);
+    } finally {
+      discardPrepared();
+    }
+  }
+
+  /** {@link #serveBatch} of a batch the kernel can run over. */
+  private <T> T servePrepared(
+      ColumnarBatch input, VarkaBatchPath<T> kernelPath, VarkaBatchPath<T> fallbackPath) {
     boolean ready;
     try {
       ready = kernelReady(input);
     } catch (VarkaBatchDeclined declined) {
+      declinedBeforeKernel = declined.status;
       accounting().declinedBatch(declined.status, declined.kernel);
+      return fallback(input, fallbackPath);
+    } catch (Throwable e) {
+      // The range pass and the zone's data run here, ahead of the kernel path, and fail as
+      // that path's own machinery does.
+      if (!isCatchable(e)) {
+        throw e;
+      }
+      rowPathFailed(e, input);
       return fallback(input, fallbackPath);
     }
     if (!ready) {
@@ -810,7 +915,9 @@ public abstract class VarkaEvaluatorBase {
     }
     try {
       VarkaExecMetrics.Paths paths = metrics.paths();
-      return timed(paths.kernelTime(), paths.kernelRows(), input, kernelPath);
+      T result = timed(paths.kernelTime(), paths.kernelRows(), input, kernelPath);
+      VarkaExecMetrics.add(paths.kernelTime(), rangeNanos());
+      return result;
     } catch (VarkaBatchDeclined e) {
       // Not a failure: the kernel ran and said it could not answer for this batch.
       accounting().declinedBatch(e.status, e.kernel);
@@ -827,13 +934,29 @@ public abstract class VarkaEvaluatorBase {
       if (!isCatchable(e)) {
         throw e;
       }
-      // The per-row machinery is no family's: its record names none.
-      VarkaErrorContext ctx = errorContext(VarkaFallbackEvent.ROW_PATH_FAILURE, e, null,
-          current.runner != null ? current.runner.shapeHash : null, List.of(), input, true);
-      accounting().rowPathFailure(e, ctx);
-      refuseUndeclaredFallback("the per-row machinery beside " + kernelIdentity(), ctx);
+      rowPathFailed(e, input);
     }
     return fallback(input, fallbackPath);
+  }
+
+  /**
+   * The status {@link #serveBatch} declined the last batch with before it reached the kernel path,
+   * or 0: a caller that reads a decline's status in its kernel path sees no other sign of it.
+   */
+  int declinedBeforeKernel() {
+    return declinedBeforeKernel;
+  }
+
+  /**
+   * A catchable failure of the machinery beside the kernel while {@code input} was served:
+   * counted and logged, and left for the caller to answer by the row path.
+   */
+  private void rowPathFailed(Throwable e, ColumnarBatch input) {
+    // The per-row machinery is no family's: its record names none.
+    VarkaErrorContext ctx = errorContext(VarkaFallbackEvent.ROW_PATH_FAILURE, e, null,
+        current.runner != null ? current.runner.shapeHash : null, List.of(), input, true);
+    accounting().rowPathFailure(e, ctx);
+    refuseUndeclaredFallback("the per-row machinery beside " + kernelIdentity(), ctx);
   }
 
   /** Runs the caller's fallback for {@code input}, counting its rows and, where eager, its time. */
@@ -964,6 +1087,8 @@ public abstract class VarkaEvaluatorBase {
 
   /** Whether this batch goes to the kernel; see {@link VarkaWarmupGate}. */
   boolean kernelReady(ColumnarBatch input) {
+    // Before the warm-up's copy, which fills the arguments from this batch's ranges.
+    prepare(input);
     if (!warmed()) {
       return true;
     }
