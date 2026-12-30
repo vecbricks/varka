@@ -410,6 +410,9 @@ and time form fused) wait for GitHub. Not measured. What differs from the plan:
   functions, with the caller's text for the decline above.
 - **No new range rule.** The rules at hand cover the tree. A batch's local times go from its least
   day at its least time to its greatest day at its greatest time.
+- **Eight pairs, not none.** Section 4 counts `TIMESTAMP` alone. The census counts the `DATE` and the
+  `TIME` argument for each of the four names, so each has its coverage row over the two, and in
+  `dev/varka_census.py` the class it is checked against, `MakeTimestampFromDateTime`.
 - **vechrono** has no constructor from a date and a time of its own; its `atZone` resolves a local
   time by the earlier offset, which is the step taken here. It holds seconds and nanoseconds where a
   kernel holds one long of microseconds.
@@ -422,11 +425,11 @@ long, where Spark raises or answers.
 
 - **Part d, `months_between`.** Its default form rounds to 8 digits and passes 16 steps even under
   UTC, and each side in a zone that changes needs the end of the month and of the gap: about 26 by
-  hand. The one form that comes to 16 is `roundOff = false` under UTC with its sum reordered, which
+  hand. The one form that comes to about 16 is `roundOff = false` under UTC with its sum reordered, which
   is not worth an arm of its own. It declines as this row's.
-- **A field of a made timestamp.** In a zone whose offset changes `hour` is 16 deep and fuses, and
-  the date is 13; `minute` and `second` are past 16. Under a fixed offset that is not UTC `hour` is
-  18, since each conversion there is a guard and a sum.
+- **A field of a made timestamp.** In a zone whose offset changes `hour` is 15 deep and fuses, and
+  the date is 12; `minute` and `second` are past 16. Under a fixed offset that is not UTC `hour` is
+  17, since each conversion there is a guard and a sum.
 
 Open: part d.
 

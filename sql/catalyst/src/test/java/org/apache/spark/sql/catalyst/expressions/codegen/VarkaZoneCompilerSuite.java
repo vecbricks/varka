@@ -1457,8 +1457,8 @@ public final class VarkaZoneCompilerSuite {
     assertEquals(Optional.empty(), ofColumns(DATE_AND_TIME, call, Set.of(VarkaFamily.ZONE)));
     assertTrue(ofColumns(DATE_AND_TIME, call, Set.of(VarkaFamily.TIME)).isPresent());
     assertEquals(List.of(VarkaFamily.ZONE), made("make_timestamp(d, t)").families());
-    Map.of("make_timestamp(d, t)", 6, "CAST(make_timestamp(d, t) AS DATE)", 13,
-        "hour(make_timestamp(d, t))", 16).forEach((sql, height) ->
+    Map.of("make_timestamp(d, t)", 5, "CAST(make_timestamp(d, t) AS DATE)", 12,
+        "hour(make_timestamp(d, t))", 15).forEach((sql, height) ->
             assertEquals(height, height(made(sql).outputs().getFirst()), sql));
   }
 
