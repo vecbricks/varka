@@ -11,7 +11,9 @@ unit: entry date_sub ntz~ | date_sub(ntz, 1)
 spark: DateDiff, DateAdd and DateSub over CAST(ntz AS DATE): each raises DATETIME_OVERFLOW where its result leaves INT, in every mode (SPARK-59859, SPARK-60910)
 sibling: a9fe1959ea9 | sql/core/src/test/scala/org/apache/spark/sql/execution/VarkaTimestampNtzSuite.scala | The calendar fields of a TIMESTAMP_NTZ through its date: the suite holds them to Spark at the ends of the long range, with ANSI on and off.
 lowering: Nothing to build: the arms of DateDiff, DateAdd and DateSub compile any date operand, and the cast of a TIMESTAMP_NTZ to DATE is one. Each is a checked int sum or difference, since no column bound covers the cast date, so each row names a domain; two dates of microsecond counts are at most 214 million days apart, so datediff of two timestamps never raises.
-edit: sql/core/src/test/scala/org/apache/spark/sql/execution/VarkaTimestampNtzSuite.scala | where: after the test of the calendar fields at the ends of the long range, a new test; when: always; copy: that test, by checkServed; result: datediff(t, DATE'2021-06-01'), datediff(DATE'2021-06-01', t), date_add(t, 1), date_sub(t, 400) and date_add(t, i) over varka_ntz_values, and datediff(t, t2) over varka_ntz_arith_inside, equal Spark's on the kernel with ANSI on and off; date_add(t, 2147483647) over varka_ntz_values raises as Spark does from the row engine in both
+edit: sql/core/src/test/scala/org/apache/spark/sql/execution/VarkaTimestampNtzSuite.scala | where: after the test of the calendar fields at the ends of the long range, a new test; when: always; copy: that test, by checkServed; result: datediff(t, DATE'2021-06-01'), datediff(DATE'2021-06-01', t), date_add(t, 1), date_sub(t, 400) and date_add(t, i) over varka_ntz_values, and datediff(t, t2) over varka_ntz_arith_inside, equal Spark's on the kernel with ANSI on and off
+edit: sql/core/src/test/scala/org/apache/spark/sql/execution/VarkaTimestampNtzSuite.scala | where: after that test, a second new test; when: always; copy: the test of a difference past the long, which raises; result: date_add(t, 2147483647) over varka_ntz_values raises as Spark does from the row engine with ANSI on and off
+edit: dev/varka_ops/accepted.tsv | where: the line checkIntOverflow=false:-; when: always; copy: nothing, a count alone changes; result: the count is greater by the one skip this card adds
 edit: sql/core/src/test/java/org/apache/spark/sql/execution/VarkaDomains.java | where: the map TOTAL, beside the entry of make_timestamp_ntz(DATE'2021-06-01', t); when: the coverage rows datediff(ntz, ntz2), date_diff(ntz, ntz2), date_add(ntz, 1) and date_sub(ntz, 1); copy: that entry; result: one Map.entry a row, with the reason that the date of a count of microseconds is within 106751992 days of 1970, so no row is outside the domain
 coverage: datediff(ntz, ntz2)
 coverage-family: TIMESTAMP_NTZ fields
@@ -32,6 +34,12 @@ coverage-family: TIMESTAMP_NTZ fields
 coverage-form: projection
 coverage-domain: unix_date(CAST(ntz AS DATE)) > -2147483648
 test: sql/core/src/test/scala/org/apache/spark/sql/execution/VarkaTimestampNtzSuite.scala | datediff, date_add and date_sub of a TIMESTAMP_NTZ at the long range's ends run on the kernel, in every mode
+skip: checkIntOverflow=false
+skip-suite: VarkaTimestampNtzSuite
+skip-test: date_add of a TIMESTAMP_NTZ past INT raises from the row engine its batch goes to, in every mode
+skip-verdict: fails
+skip-reason: the overflow check is off by design, so an overflowing lane computes the wrapped value instead of raising or nulling
+test: sql/core/src/test/scala/org/apache/spark/sql/execution/VarkaTimestampNtzSuite.scala | date_add of a TIMESTAMP_NTZ past INT raises from the row engine its batch goes to, in every mode
 suite: sql | VarkaTimestampNtzSuite
 not-here: dateadd and add_months: the card ntz-day-shifts.
 bench: none | the baseline part of VARKA-672.md adds the section datediff(ntz, d); until it is measured, dayofweek(ntz) is the nearest

@@ -146,7 +146,7 @@ and `result` is what the new code does.
 | 4 | `sql/core/src/test/java/org/apache/spark/sql/execution/VarkaAnsiForm.java` | edit | where: the method declined, its first list; when: a guard that fails sits on the right side of an AND; copy: the entry of CAST(ymy AS SMALLINT); result: CAST(ym AS DECIMAL(10, 2)) is listed with the same reason |
 | 5 | `sql/varka/fuzz/expected_errors.tsv` | edit | where: after the line of NUMERIC_VALUE_OUT_OF_RANGE.DEFAULT; when: ANSI is off; copy: that line; result: the condition is allowed under LEGACY for the family Decimal casts |
 | 6 | `dev/varka_census.py` | edit | where: the method cast_rows, ahead of the line on the decimal and interval casts both ways; when: a year-month interval cast to a decimal; copy: the branch for ntz below it; result: the pair is claimed by row 672, and the cast back stays with row 103 |
-| 7 | `sql/core/src/test/java/org/apache/spark/sql/execution/benchmark/VarkaIntegralCastBaselineBenchmark.java` | edit | where: the two sections CAST(m AS DECIMAL(10, 2)) that the baseline part of VARKA-672.md added; when: always; copy: a section there that is Fusion.WHOLE; result: both are Fusion.WHOLE, and Fusion.NONE where the session declines the cast at two long lanes |
+| 7 | `sql/core/src/test/java/org/apache/spark/sql/execution/benchmark/VarkaIntegralCastBaselineBenchmark.java` | edit | where: the two sections CAST(ym AS DECIMAL(10, 2)) that the baseline part of VARKA-672.md added; when: always; copy: a section there that is Fusion.WHOLE; result: both are Fusion.WHOLE, and Fusion.NONE where the session declines the cast at two long lanes |
 | 8 | `sql/core/src/test/java/org/apache/spark/sql/execution/VarkaYearMonthDecimalCastSuite.java` | add | where: a new suite; when: an interval of each year-month field range is cast to each decimal of the cast matrix; copy: the way VarkaTimestampZoneSuite runs a projection through VarkaExpressionHarness, since the expression harness reads a decimal of either width; result: the least and the greatest month count, 11 and 12 months each way, the last count each target holds and the next are answered as Spark does in the three modes, and a batch declines exactly where Spark raises; the null test of the cast and the cast as a branch of a choice each fuse or decline by the reason the cast of an INT column has |
 | 9 | `sql/catalyst/src/test/scala/org/apache/spark/sql/catalyst/expressions/codegen/varka/VarkaCoverageSuite.scala` | row | the coverage rows, in the Scala table |
 | 10 | `sql/varka/coverage.json` | record | written by the regeneration |
@@ -230,7 +230,7 @@ and pass:
 
 **The benchmark.**
 
-- the baseline part of VARKA-672.md adds the section CAST(m AS DECIMAL(10, 2)); until it is measured, CAST(i AS DECIMAL(10, 2)) is the nearest
+- the baseline part of VARKA-672.md adds the section CAST(ym AS DECIMAL(10, 2)); until it is measured, CAST(i AS DECIMAL(10, 2)) is the nearest
 
 For a named section, set its fusion class in the benchmark class to `Fusion.WHOLE` where the
 files above say so. Run no benchmark: the lead dispatches it on the runners.
