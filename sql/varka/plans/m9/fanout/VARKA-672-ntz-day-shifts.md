@@ -458,5 +458,5 @@ step and the fix. Write `none` where there is nothing to say.
   Nothing is taken from vechrono, whose `LocalDateTimeVector` has no sum of days or of months.
 - Plan gaps: the census mark of `dateadd` waits for the regenerated `coverage.json`, as the marks of
   the card `VARKA-672-ntz-day-sums` do, and that of `add_months`, whose row is there already, waits
-  with it so that `dev/varka_fanout.py files` writes both at once.
+  with it so that both are applied at once.
 - Oracle failures: none; the oracle was not run, for it needs a JVM.
