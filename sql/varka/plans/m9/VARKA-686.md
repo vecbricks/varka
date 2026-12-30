@@ -245,7 +245,8 @@ which holds one int vector of any width. A body takes it once into a local, writ
 one lane group and gathers by them at once, twice, and then the next. Two zone nodes of a body, and
 a table look-up of row 772 beside them, share it, since each has gathered before the next one
 writes. So no kernel needs an array from its runner, and an operand is computed once, where it is
-read.
+read. That is the form of a computed
+operand; a plain column has an index map since part f (5.6).
 
 **What the second probe measured** (section 2; ns a row over ten
 years at eight and at four lanes):
