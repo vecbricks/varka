@@ -475,9 +475,10 @@ Keep the heading and the three fields. Write after each colon: what was built; e
 place where the plan was wrong or left a choice; each oracle run that failed, with its
 step and the fix. Write `none` where there is nothing to say.
 
-- Built: 669a on `varka-669a-ltz-to-integral`. `VarkaNodeCompiler.secondsOfMicros` divides the
-  microseconds by a million over every long, and `VarkaTimeCompiler.instantToIntegral` narrows
-  the seconds under a range guard. The split of the count in two is vechrono's
+- Built: 669a on `varka-669a-ltz-to-integral`. The microseconds are divided by a million over
+  every long by row 667's `VarkaNodeCompiler.floorDivUnit`, where the card names a method of this
+  part's own, `secondsOfMicros`: the two built one tree, and row 667's serves both rows.
+  `VarkaTimeCompiler.instantToIntegral` narrows the seconds under a range guard. The split of the count in two is vechrono's
   (`EpochUnits.floorDivide`); its double arithmetic was not taken, since `ConstDivide` holds the
   small division exact already and is lowered per machine.
 - Plan gaps: built without sbt, so the oracle and `ready` were not run, by the lead's brief. The

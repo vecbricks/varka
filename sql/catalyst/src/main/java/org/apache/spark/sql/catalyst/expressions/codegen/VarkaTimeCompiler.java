@@ -542,7 +542,7 @@ final class VarkaTimeCompiler {
       return sink.decline(VarkaKernelPlan.TWO_LANE_INSTANT_CAST_REASON, c);
     }
     return longOperand(c.child(), inputs, literals, sink).map(t -> {
-      VarkaVectorIR seconds = VarkaNodeCompiler.secondsOfMicros(t, sink);
+      VarkaVectorIR seconds = VarkaNodeCompiler.floorDivUnit(t, MICROS_PER_SECOND, sink);
       if (target == LaneType.LONG) {
         return seconds;
       }

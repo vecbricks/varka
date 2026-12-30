@@ -52660,7 +52660,7 @@
 (check-sat)
 (pop 1)
 
-; CAST(ts AS BIGINT): floorDiv(x, 1000000) = h * 274877 + s / 15625 - 33554432, h = x >> 38, s = h * 14171 + l + 524288000000, l the low 32 bits of x >> 6
+; unix_seconds(ts) and CAST(ts AS BIGINT): floorDiv(x, 1000000) = h * 274877 + s / 15625 - 33554432, h = x >> 38, s = h * 14171 + l + 524288000000, l the low 32 bits of x >> 6
 
 (echo "the high part and the low 32 bits are the shifted count, the high part in [-33554432, 33554432): expect unsat")
 (push 1)
@@ -52683,7 +52683,7 @@
 (check-sat)
 (pop 1)
 
-(echo "the seconds are the shifted count floor-divided by 15625, for every long x: expect unsat")
+(echo "the units are the shifted count floor-divided by 15625, for every long x: expect unsat")
 (push 1)
 (declare-const x Int)
 (assert (jlong.in x))
