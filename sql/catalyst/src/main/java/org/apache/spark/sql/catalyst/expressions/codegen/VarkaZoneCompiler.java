@@ -40,11 +40,13 @@ import org.apache.spark.sql.catalyst.expressions.SubtractTimestamps;
 import org.apache.spark.sql.catalyst.expressions.TimestampAddInterval;
 import org.apache.spark.sql.catalyst.expressions.TimestampDiff;
 import org.apache.spark.sql.catalyst.expressions.ToUTCTimestamp;
+import org.apache.spark.sql.catalyst.expressions.TruncTimestamp;
 import org.apache.spark.sql.catalyst.expressions.UnaryMinus;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaBatchArgs;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChronoZone;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChronoZoneChanges;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.GuardedRange;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.WidenLane;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.ConstDivide;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaFamily;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.IntArith;
@@ -62,9 +64,11 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaZoneNodes.To
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaZoneNodes.ToLocal;
 import org.apache.spark.sql.catalyst.util.DateTimeConstants;
 import org.apache.spark.sql.catalyst.util.DateTimeUtils;
+import org.apache.spark.sql.catalyst.util.DateTimeUtils$;
 import org.apache.spark.sql.types.DataTypes;
 import org.apache.spark.sql.types.DayTimeIntervalType;
 import org.apache.spark.sql.types.TimestampType;
+import org.apache.spark.unsafe.types.UTF8String;
 
 /**
  * The expressions that read a {@code TIMESTAMP} in the session time zone: {@code hour}, {@code
@@ -79,6 +83,8 @@ import org.apache.spark.sql.types.TimestampType;
  * time zone they are given in place of the session's. Each answers with a {@code TIMESTAMP}: the
  * microseconds of a local time taken for those of an instant, or the other way. {@code
  * convert_timezone} is both, from one zone it is given to another ({@link #convertedTimezone}).
+ * {@code date_trunc} is both in one zone, with the local time cut down between ({@link
+ * #truncated}).
  */
 final class VarkaZoneCompiler {
 
@@ -97,6 +103,16 @@ final class VarkaZoneCompiler {
   static final String ZONE_COLUMN_REASON =
       "a time zone that is no literal, such as a column: a kernel reads one zone for all its rows";
   static final String NULL_ZONE_REASON = "a null time zone, whose result is always null";
+  static final String UNIT_COLUMN_REASON =
+      "a date_trunc unit that is no literal, such as a column: a kernel cuts all its rows to one"
+      + " unit";
+  static final String NO_UNIT_REASON =
+      "a date_trunc unit that is null or names no unit, whose result is always null";
+  static final String TWO_LANE_CUT_REASON =
+      "date_trunc to a unit under a day, on an x86 host whose 64-bit species have two lanes or"
+      + " fewer and whose long-to-double conversions fall back (no AVX512DQ): the kernel divides by"
+      + " a long constant twice, the form of time_bucket that ran slower than the row path there"
+      + " (VARKA-790)";
   static final String LANE_REASON = "a timestamp operand that is not on the long lane";
   static final String TWO_LANE_LOCAL_RULE_REASON =
       "a local time resolved by the gap's end or by the kept offset, on an x86 host whose 64-bit"
@@ -193,6 +209,9 @@ final class VarkaZoneCompiler {
                   toInstant(u, Option.apply(zone), t, Resolve.EARLIER, sink)));
       case ConvertTimezone c when VarkaTypes.isNtz(c.sourceTs().dataType()) ->
           () -> convertedTimezone(c, inputs, literals, sink);
+      // Its operand can be a nanosecond timestamp too, which no arm takes.
+      case TruncTimestamp t when VarkaTypes.isLtz(t.timestamp().dataType()) ->
+          () -> truncated(t, inputs, literals, sink);
       case TimestampAddInterval a when a.start().dataType() instanceof TimestampType
           && a.interval().dataType() instanceof DayTimeIntervalType ->
           () -> zonedPlusInterval(a, inputs, literals, sink);
@@ -402,6 +421,94 @@ final class VarkaZoneCompiler {
     }
     return l.value() == null
         ? sink.decline(NULL_ZONE_REASON, whole) : Optional.of(l.value().toString());
+  }
+
+  /**
+   * {@code date_trunc(unit, ts)} for a literal unit, as Spark's {@code truncTimestamp} has it. The
+   * offset of a zone is whole seconds, so a cut to a second or finer is of the instant itself. A
+   * coarser one is of the local time, which then becomes an instant again:
+   *
+   * <ul>
+   *   <li>to a minute, an hour or a day by the offset the row's own instant has, where the cut
+   *   time is repeated;</li>
+   *   <li>above a day by that rule too, but a midnight that the clocks skipped becomes the end of
+   *   the gap. So the midnight is first resolved by {@code GAP_END} and shown on the clock again,
+   *   which changes it only where it was skipped.</li>
+   * </ul>
+   *
+   * <p>In a zone of one offset for ever no local time is skipped or repeated, and one way back
+   * serves every unit. Each cut is checked or its day is held to a range, so a batch in which a
+   * step leaves a long goes to the row engine, which answers or raises as Spark does.
+   */
+  private static Optional<VarkaVectorIR> truncated(
+      TruncTimestamp t, VarkaSlotTable inputs, VarkaSlotTable literals, DeclineSink sink) {
+    // Before the operand is compiled, so that a refused unit leaves no zone and no literal.
+    if (!(t.format() instanceof Literal unit)) {
+      return sink.decline(UNIT_COLUMN_REASON, t);
+    }
+    int level = DateTimeUtils.parseTruncLevel((UTF8String) unit.value());
+    if (level == DateTimeUtils$.MODULE$.TRUNC_INVALID()) {
+      return sink.decline(NO_UNIT_REASON, t);
+    }
+    if (level > DateTimeUtils$.MODULE$.TRUNC_TO_MICROSECOND()
+        && level < DateTimeUtils$.MODULE$.TRUNC_TO_DAY()
+        && sink.declinesTwoLaneChecks() && VarkaTimeCompiler.conversionsFallBack(sink)) {
+      return sink.decline(TWO_LANE_CUT_REASON, t);
+    }
+    return VarkaNodeCompiler.compileNode(t.timestamp(), inputs, literals, sink).flatMap(instant ->
+        instant.laneType() != LaneType.LONG
+            ? sink.decline(LANE_REASON, t) : truncated(t, instant, level, literals, sink));
+  }
+
+  private static Optional<VarkaVectorIR> truncated(TruncTimestamp t, VarkaVectorIR instant,
+      int level, VarkaSlotTable literals, DeclineSink sink) {
+    var units = DateTimeUtils$.MODULE$;
+    if (level == units.TRUNC_TO_MICROSECOND()) {
+      return Optional.of(instant);
+    }
+    if (level == units.TRUNC_TO_MILLISECOND()) {
+      return Optional.of(cutTo(DateTimeConstants.MICROS_PER_MILLIS, instant, sink));
+    }
+    if (level == units.TRUNC_TO_SECOND()) {
+      return Optional.of(cutTo(DateTimeConstants.MICROS_PER_SECOND, instant, sink));
+    }
+    Option<String> zone = t.timeZoneId();
+    return toLocal(t, zone, instant, sink).flatMap(local -> {
+      VarkaVectorIR kept = new IntArith(IntOp.SUB, Overflow.WRAP, local, instant);
+      if (level <= units.TRUNC_TO_DAY()) {
+        long unit = level == units.TRUNC_TO_MINUTE() ? DateTimeConstants.MICROS_PER_MINUTE
+            : level == units.TRUNC_TO_HOUR() ? DateTimeConstants.MICROS_PER_HOUR
+            : DateTimeConstants.MICROS_PER_DAY;
+        return toInstantKept(t, zone, cutTo(unit, local, sink), kept, sink);
+      }
+      // The calendar's days are held to a range whose midnights are all longs. A week's are not.
+      Optional<VarkaVectorIR> midnight =
+          VarkaChronoCompiler.firstDayOfLocal(t, local, level, literals, sink).map(day ->
+              VarkaNodeCompiler.midnightOf(level == units.TRUNC_TO_WEEK()
+                  ? VarkaNodeCompiler.ntzMidnightDay(day) : new WidenLane(day), sink));
+      return hasOneOffset(zone)
+          ? midnight.flatMap(m -> toInstant(t, zone, m, Resolve.EARLIER, sink))
+          : midnight.flatMap(m -> toInstant(t, zone, m, Resolve.GAP_END, sink))
+              .flatMap(began -> toLocal(t, zone, began, sink))
+              .flatMap(shown -> toInstantKept(t, zone, shown, kept, sink));
+    });
+  }
+
+  /**
+   * {@code micros} less what is past its last whole {@code unit}, a day or a unit that divides a
+   * day. A shorter unit's odd part is too small for an exact division of every long ({@link
+   * VarkaNodeCompiler#floorDivLong}), so it divides the time of day. The difference alone can leave
+   * a long, and is checked.
+   */
+  private static VarkaVectorIR cutTo(long unit, VarkaVectorIR micros, DeclineSink sink) {
+    VarkaVectorIR rest = VarkaNodeCompiler.microsOfDay(micros, sink);
+    if (unit < DateTimeConstants.MICROS_PER_DAY) {
+      rest = new IntArith(IntOp.SUB, Overflow.WRAP, rest,
+          new IntArith(IntOp.MUL, Overflow.WRAP,
+              new ConstDivide(rest, unit, DateTimeConstants.MICROS_PER_DAY),
+              sink.longSlot(unit)));
+    }
+    return new IntArith(IntOp.SUB, Overflow.FAIL, micros, rest);
   }
 
   /** The local time of {@code operand}, a {@code TIMESTAMP}, in {@code whole}'s time zone. */

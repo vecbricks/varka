@@ -37,6 +37,7 @@ import org.junit.jupiter.api.Test;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.Greatest;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.IfElse;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.Least;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChronoNodes.TruncDate;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChronoNodes.Year;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes.Compare;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes.IsNotNull;
@@ -45,6 +46,8 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes.No
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.GuardedRange;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.NarrowLane;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.WidenLane;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDateNodes.NextDay;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDateNodes.SubDays;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.ConstDivide;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.BitOp;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.IntArith;
@@ -60,10 +63,13 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Com
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IntOp;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LaneType;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Overflow;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.TruncLevel;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaZoneNodes.Resolve;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaZoneNodes.ToInstant;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaZoneNodes.ToInstantKept;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaZoneNodes.ToLocal;
+import org.apache.spark.sql.catalyst.util.DateTimeUtils;
+import org.apache.spark.sql.catalyst.util.DateTimeUtils$;
 
 /**
  * The rules of {@link VarkaOperandRange}, and their soundness: a value the operand takes outside
@@ -226,6 +232,106 @@ public final class VarkaOperandRangeSuite {
     for (long[] l : cases) {
       assertLive(Math.floorDiv(l[0], DAY), Math.floorDiv(l[1], DAY), ask(program, l));
     }
+  }
+
+  private static IntArith wrapping(IntOp op, VarkaVectorIR left, VarkaVectorIR right) {
+    return new IntArith(op, Overflow.WRAP, left, right);
+  }
+
+  /**
+   * {@code x - floorDiv(x, DAY) * DAY} as the compiler builds it, over the literals 13, 63, one
+   * less the odd part of a day, and a day, from slot {@code at}.
+   */
+  private static IntArith timeOfDay(VarkaVectorIR x, int at) {
+    var y = new BitOp(BitOpKind.SHR, x, lit(at));
+    var down = new BitOp(BitOpKind.AND, new BitOp(BitOpKind.SHR, y, lit(at + 1)), lit(at + 2));
+    return wrapping(IntOp.SUB, x, wrapping(IntOp.MUL,
+        new ConstDivide(wrapping(IntOp.ADD, y, down), ODD, (1L << 50) + ODD), lit(at + 3)));
+  }
+
+  @Test
+  @DisplayName("the time of day of any interval is from 0 to a microsecond less than a day, and a "
+      + "cut to a day is at most that much under the low end")
+  void timeOfDayIsUnderADay() {
+    long[] literals = {13, 63, 1 - ODD, DAY};
+    var rest = compile(timeOfDay(A, 0), literals);
+    var cut = compile(new IntArith(IntOp.SUB, Overflow.FAIL, A, timeOfDay(A, 0)), literals);
+    for (long[] l : intervals()) {
+      assertLive(0, DAY - 1, ask(rest, l));
+      Answer got = ask(cut, l);
+      if (l[0] < Long.MIN_VALUE + DAY - 1) {
+        assertEquals(State.UNKNOWN, got.state());
+      } else {
+        assertLive(l[0] - (DAY - 1), l[1], got);
+      }
+    }
+    assertEquals(State.EMPTY, ask(rest, new long[][] {null}).state());
+    // An operand that could have wrapped is unknown, whatever its remainder.
+    var wrapped = compile(timeOfDay(wrapping(IntOp.ADD, A, A), 0), literals);
+    assertEquals(State.UNKNOWN, ask(wrapped, iv(0, Long.MAX_VALUE)).state());
+    // The day of another column is no remainder, and has the ends of the parts.
+    var other = compile(wrapping(IntOp.SUB, B, timeOfDay(A, 0).right()), literals);
+    assertLive(5 * DAY - 3 * DAY, 9 * DAY, ask(other, iv(0, 3 * DAY), iv(5 * DAY, 9 * DAY)));
+  }
+
+  @Test
+  @DisplayName("the shape of a time of day over other literals has a program, which answers "
+      + "unknown")
+  void otherLiteralsAreNoRemainder() {
+    assertTrue(VarkaOperandRange.supports(timeOfDay(A, 0)));
+    for (long[] literals : new long[][] {{12, 63, 1 - ODD, DAY}, {13, 62, 1 - ODD, DAY},
+        {13, 63, -ODD, DAY}, {13, 63, 1 - ODD, DAY + 1}, {0, 63, 1 - ODD, ODD},
+        {77, 63, 1 - ODD, DAY}}) {
+      assertEquals(State.UNKNOWN,
+          ask(compile(timeOfDay(A, 0), literals), iv(0, 1)).state(), Arrays.toString(literals));
+    }
+  }
+
+  /** {@code DateTimeUtils}' level of each of the node's. */
+  private static final Map<TruncLevel, Integer> LEVELS = Map.of(
+      TruncLevel.YEAR, DateTimeUtils$.MODULE$.TRUNC_TO_YEAR(),
+      TruncLevel.QUARTER, DateTimeUtils$.MODULE$.TRUNC_TO_QUARTER(),
+      TruncLevel.MONTH, DateTimeUtils$.MODULE$.TRUNC_TO_MONTH());
+
+  @Test
+  @DisplayName("the first days of a period keep the order of the days, over every day of the "
+      + "calendar's cycle of 400 years")
+  void firstDaysKeepTheOrder() {
+    int cycle = 146_097;
+    LEVELS.forEach((level, spark) -> {
+      var program = compile(new TruncDate(C, level));
+      for (int day = -cycle; day < cycle; day++) {
+        int first = DateTimeUtils.truncDate(day, spark);
+        int next = DateTimeUtils.truncDate(day + 1, spark);
+        assertTrue(first <= next, level + " " + day);
+        assertLive(first, next, ask(program, null, null, iv(day, day + 1)));
+      }
+      // The first day of the least day's period is no int, and the greatest's is.
+      assertEquals(State.UNKNOWN, ask(program, null, null, iv(Integer.MIN_VALUE, 0)).state());
+      assertLive(0, DateTimeUtils.truncDate(Integer.MAX_VALUE, spark),
+          ask(program, null, null, iv(0, Integer.MAX_VALUE)));
+      assertEquals(State.EMPTY, ask(program, new long[][] {null, null, null}).state());
+    });
+  }
+
+  @Test
+  @DisplayName("the Monday that begins a day's week is within six days, and past int32 unknown")
+  void mondaysAreInTheRange() {
+    var seven = new LiteralSlot(0, LaneType.INT);
+    var monday = new LiteralSlot(1, LaneType.INT);
+    var program = compile(new NextDay(new SubDays(C, seven), monday), 7, 3);
+    for (int day = -1000; day < 1000; day++) {
+      Answer got = ask(program, null, null, iv(day, day + 10));
+      assertLive(day - 6, day + 10, got);
+      for (int d = day; d <= day + 10; d++) {
+        int first = DateTimeUtils.truncDate(d, DateTimeUtils$.MODULE$.TRUNC_TO_WEEK());
+        assertTrue(first >= got.ends()[0] && first <= got.ends()[1], first + " of " + d);
+      }
+    }
+    assertEquals(State.UNKNOWN, ask(program, null, null, iv(Integer.MIN_VALUE + 6, 0)).state());
+    assertLive(1, Integer.MAX_VALUE, ask(program, null, null, iv(7, Integer.MAX_VALUE)));
+    assertEquals(State.UNKNOWN, ask(compile(new NextDay(C, monday), 7, 3), null, null,
+        iv(0, Integer.MAX_VALUE - 6)).state());
   }
 
   @Test
@@ -439,7 +545,7 @@ public final class VarkaOperandRangeSuite {
         return leaf();
       }
       int d = depth - 1;
-      return switch (random.nextInt(18)) {
+      return switch (random.nextInt(19)) {
         case 0 -> new IntArith(IntOp.ADD, mode(), tree(d), tree(d));
         case 1 -> new IntArith(IntOp.SUB, mode(), tree(d), tree(d));
         // The reference has no checked long multiply.
@@ -471,6 +577,11 @@ public final class VarkaOperandRangeSuite {
         case 16 -> {
           VarkaVectorIR x = random.nextBoolean() ? A : B;
           yield new IfElse(new IsNull(x), tree(d), x);
+        }
+        case 17 -> {
+          int at = literals.size();
+          literals.addAll(List.of(13L, 63L, 1 - ODD, DAY));
+          yield timeOfDay(tree(d), at);
         }
         default -> {
           var y = new BitOp(BitOpKind.SHR, tree(d), literal(13));
@@ -570,6 +681,7 @@ public final class VarkaOperandRangeSuite {
         xor, "BitOp/LONG",
         new IntArith(IntOp.ADD, Overflow.WRAP, A, xor), "BitOp/LONG",
         new Year(new ColumnRef(0, LaneType.INT)), "Year/INT",
+        new NextDay(C, new ColumnRef(3, LaneType.INT)), "NextDay/INT",
         new IntNeg(Overflow.WRAP, A, true), "IntNeg/LONG",
         new BitOp(BitOpKind.SHR, A, B), "BitOp/LONG",
         new BitOp(BitOpKind.AND, A, B), "BitOp/LONG");

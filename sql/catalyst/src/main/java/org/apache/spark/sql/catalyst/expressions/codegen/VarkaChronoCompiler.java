@@ -1394,15 +1394,43 @@ final class VarkaChronoCompiler {
         if (date.isEmpty()) {
           yield date;
         }
-        LiteralSlot week = VarkaNodeCompiler.intSlot(7, literals);
-        // next_day's slot holds dayOfWeek - 1; Monday through the same parser
-        // foldWeekday uses, so the constant is the definition's, not a retyped 3.
-        LiteralSlot monday = VarkaNodeCompiler.intSlot(
-            DateTimeUtils.getDayOfWeekFromString(UTF8String.fromString("MONDAY")) - 1, literals);
-        yield Optional.of(
-            new VarkaDateNodes.NextDay(new SubDays(date.get(), week), monday));
+        yield Optional.of(mondayOf(date.get(), literals));
       }
     };
+  }
+
+  /** The Monday that begins {@code day}'s week: {@code next_day(day - 7, 'MONDAY')}. */
+  private static VarkaVectorIR mondayOf(VarkaVectorIR day, VarkaSlotTable literals) {
+    LiteralSlot week = VarkaNodeCompiler.intSlot(7, literals);
+    // next_day's slot holds dayOfWeek - 1; Monday through the same parser
+    // foldWeekday uses, so the constant is the definition's, not a retyped 3.
+    LiteralSlot monday = VarkaNodeCompiler.intSlot(
+        DateTimeUtils.getDayOfWeekFromString(UTF8String.fromString("MONDAY")) - 1, literals);
+    return new VarkaDateNodes.NextDay(new SubDays(day, week), monday);
+  }
+
+  /**
+   * The first day of the week, month, quarter or year that holds {@code local}, a local time in
+   * microseconds, by one of {@code DateTimeUtils}' four levels above a day. The node is the one
+   * {@code trunc} of a {@code DATE} compiles to. A week's steps are exact for the date of every
+   * long. The others read the calendar, so they hold the day to {@link VarkaNodeCompiler#ntzDay}'s
+   * range, as a field of a local time does.
+   */
+  static Optional<VarkaVectorIR> firstDayOfLocal(
+      Expression whole,
+      VarkaVectorIR local,
+      int level,
+      VarkaSlotTable literals,
+      DeclineSink sink) {
+    VarkaVectorIR day = VarkaNodeCompiler.dateOfLocal(local, sink);
+    if (level == DateTimeUtils$.MODULE$.TRUNC_TO_WEEK()) {
+      return Optional.of(mondayOf(day, literals));
+    }
+    TruncLevel period = level == DateTimeUtils$.MODULE$.TRUNC_TO_MONTH() ? TruncLevel.MONTH
+        : level == DateTimeUtils$.MODULE$.TRUNC_TO_QUARTER() ? TruncLevel.QUARTER
+        : TruncLevel.YEAR;
+    return admitCalendar(VarkaNodeCompiler.ntzDay(day), whole, literals, sink)
+        .map(d -> new VarkaChronoNodes.TruncDate(d, period));
   }
 
   /**

@@ -54,11 +54,18 @@ import org.apache.spark.sql.catalyst.expressions.SubtractTimestamps;
 import org.apache.spark.sql.catalyst.expressions.TimestampAddInterval;
 import org.apache.spark.sql.catalyst.expressions.TimestampDiff;
 import org.apache.spark.sql.catalyst.expressions.ToUTCTimestamp;
+import org.apache.spark.sql.catalyst.expressions.TruncTimestamp;
 import org.apache.spark.sql.catalyst.expressions.UnaryMinus;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaAdmission;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.Greatest;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChrono;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChronoNodes.TruncDate;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChronoZone;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.GuardedRange;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.NarrowLane;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.WidenLane;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDateNodes.NextDay;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDateNodes.SubDays;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.ConstDivide;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaFamily;
@@ -67,6 +74,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.Int
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.ColumnRef;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.LiteralSlot;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMatrixRuns;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaRangeAnalysis;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaSqlResolve;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaSuite;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR;
@@ -74,6 +82,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Bit
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IntOp;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LaneType;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Overflow;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.TruncLevel;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaZoneNodes.Resolve;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaZoneNodes.ToInstant;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaZoneNodes.ToInstantKept;
@@ -793,6 +802,198 @@ public final class VarkaZoneCompilerSuite {
             call.toString());
       }
     }
+  }
+
+  // ---------------------------------------------------------------------------------------------
+  // date_trunc
+
+  private static final long MICROS_PER_DAY = 24 * HOUR;
+  /** A day of microseconds is 2^13 times this. */
+  private static final long ODD_DAY = 10_546_875L;
+
+  private static TruncTimestamp cut(Expression unit, String zone) {
+    return new TruncTimestamp(unit, TS, Option.apply(zone));
+  }
+
+  private static Literal unit(String name) {
+    return Literal.create(name, DataTypes.StringType);
+  }
+
+  /** The whole days of {@code x}: 13 is literal {@code at}, then 63 and one less the odd part. */
+  private static VarkaVectorIR wholeDays(VarkaVectorIR x, int at) {
+    var shifted = new BitOp(BitOpKind.SHR, x, slot(at));
+    return new ConstDivide(wrapping(IntOp.ADD, shifted, new BitOp(BitOpKind.AND,
+        new BitOp(BitOpKind.SHR, shifted, slot(at + 1)), slot(at + 2))), ODD_DAY,
+        (1L << 50) + ODD_DAY);
+  }
+
+  /** {@code x} cut to a day or, by a literal that follows, to {@code length} microseconds. */
+  private static VarkaVectorIR cutTo(long length, VarkaVectorIR x) {
+    var rest = wrapping(IntOp.SUB, x, wrapping(IntOp.MUL, wholeDays(x, 0), slot(3)));
+    if (length < MICROS_PER_DAY) {
+      rest = wrapping(IntOp.SUB, rest,
+          wrapping(IntOp.MUL, new ConstDivide(rest, length, MICROS_PER_DAY), slot(4)));
+    }
+    return new IntArith(IntOp.SUB, Overflow.FAIL, x, rest);
+  }
+
+  @Test
+  @DisplayName("date_trunc to a second or finer cuts the instant in every zone, and to a minute, "
+      + "an hour or a day the local time, which comes back by the offset it had")
+  void cutsToADay() {
+    var zone = "America/Los_Angeles";
+    var dayLiterals = List.of(13L, 63L, 1 - ODD_DAY, MICROS_PER_DAY);
+    for (String id : List.of("UTC", "+01:00", zone)) {
+      var whole = ofTimestamps(cut(unit("MICROSECOND"), id)).orElseThrow();
+      assertEquals(List.of(INSTANT), whole.outputs(), id);
+      Map.of("MILLISECOND", 1_000L, "second", 1_000_000L).forEach((name, length) -> {
+        var kernel = ofTimestamps(cut(unit(name), id)).orElseThrow();
+        assertEquals(List.of(cutTo(length, INSTANT)), kernel.outputs(), name);
+        assertEquals(List.of(), kernel.zones(), name);
+        assertEquals(length, kernel.longLiterals().getLast(), name);
+      });
+    }
+    var local = new ToLocal(INSTANT, 0);
+    var kept = wrapping(IntOp.SUB, local, INSTANT);
+    Map.of("MINUTE", 60_000_000L, "HOUR", HOUR, "DAY", MICROS_PER_DAY, "dd", MICROS_PER_DAY)
+        .forEach((name, length) -> {
+          var kernel = ofTimestamps(cut(unit(name), zone)).orElseThrow();
+          assertEquals(List.of(new ToInstantKept(cutTo(length, local), kept, 0)),
+              kernel.outputs(), name);
+          var literals = new ArrayList<>(dayLiterals);
+          if (length < MICROS_PER_DAY) {
+            literals.add(length);
+          }
+          assertEquals(literals, kernel.longLiterals(), name);
+          assertEquals(List.of(zone), kernel.zones(), name);
+          assertEquals(List.of(VarkaFamily.ZONE), kernel.families(), name);
+          assertEquals(List.of(cutTo(length, INSTANT)),
+              ofTimestamps(cut(unit(name), "UTC")).orElseThrow().outputs(), name);
+        });
+    assertEquals(Optional.empty(),
+        ofColumn(TS, cut(unit("DAY"), zone), Set.of(VarkaFamily.ZONE)));
+  }
+
+  @Test
+  @DisplayName("date_trunc above a day is the first day trunc gives a DATE, whose midnight goes "
+      + "through the gap's end and comes back by the offset the row had; one offset needs neither")
+  void cutsAboveADay() {
+    var zone = "America/Los_Angeles";
+    var local = new ToLocal(INSTANT, 0);
+    var kept = wrapping(IntOp.SUB, local, INSTANT);
+    var guarded = Map.of("MONTH", TruncLevel.MONTH, "mm", TruncLevel.MONTH,
+        "QUARTER", TruncLevel.QUARTER, "YEAR", TruncLevel.YEAR, "yy", TruncLevel.YEAR);
+    var names = new ArrayList<>(guarded.keySet());
+    names.add("WEEK");
+    for (String name : names) {
+      for (boolean utc : new boolean[] {true, false}) {
+        var day = new NarrowLane(wholeDays(utc ? INSTANT : local, 0));
+        // The week's Monday is the one after the day a week before; a weekday counts from Sunday.
+        VarkaVectorIR first = name.equals("WEEK")
+            ? new GuardedRange(new WidenLane(new NextDay(
+                new SubDays(day, new LiteralSlot(0, LaneType.INT)),
+                new LiteralSlot(1, LaneType.INT))), -106_751_991, 106_751_991)
+            : new WidenLane(new TruncDate(
+                new GuardedRange(day, VarkaRangeAnalysis.NTZ_MIN_DAYS,
+                    VarkaChrono.NARROW_MAX_DAYS), guarded.get(name)));
+        var midnight = wrapping(IntOp.MUL, first, slot(3));
+        VarkaVectorIR want = utc ? midnight : new ToInstantKept(
+            new ToLocal(new ToInstant(midnight, 0, Resolve.GAP_END), 0), kept, 0);
+        var kernel = ofTimestamps(cut(unit(name), utc ? "UTC" : zone)).orElseThrow();
+        assertEquals(List.of(want), kernel.outputs(), name);
+        assertEquals(List.of(13L, 63L, 1 - ODD_DAY, MICROS_PER_DAY), kernel.longLiterals(), name);
+        assertEquals(utc ? List.of() : List.of(zone), kernel.zones(), name);
+      }
+      var fixed = ofTimestamps(cut(unit(name), "+01:00")).orElseThrow();
+      assertEquals(List.of(), fixed.zones(), name);
+    }
+  }
+
+  /** The longest path of {@code tree} to a leaf, which the chain cap bounds. */
+  private static int height(VarkaVectorIR tree) {
+    int most = -1;
+    for (VarkaVectorIR child : VarkaVectorIR.childrenOf(tree)) {
+      most = Math.max(most, height(child));
+    }
+    return most + 1;
+  }
+
+  @Test
+  @DisplayName("every unit of a TIMESTAMP column is within the chain cap of a kernel of two lanes, "
+      + "and the date of a month's first instant is past it")
+  void cutsFitTheChainCap() {
+    var heights = new LinkedHashMap<String, List<Integer>>();
+    for (String name : List.of("SECOND", "MINUTE", "HOUR", "DAY", "WEEK", "MONTH", "QUARTER",
+        "YEAR")) {
+      var of = new ArrayList<Integer>();
+      for (String zone : List.of("UTC", "+01:00", "America/Los_Angeles")) {
+        of.add(height(ofTimestamps(cut(unit(name), zone)).orElseThrow().outputs().getFirst()));
+      }
+      heights.put(name, of);
+      assertTrue(of.stream().allMatch(h -> h <= 16), heights.toString());
+    }
+    // Under UTC, one offset and a zone whose offset changes.
+    assertEquals(Map.of("SECOND", List.of(11, 11, 11), "MINUTE", List.of(11, 15, 13),
+        "HOUR", List.of(11, 15, 13), "DAY", List.of(8, 12, 10), "WEEK", List.of(11, 15, 15),
+        "MONTH", List.of(10, 14, 14), "QUARTER", List.of(10, 14, 14),
+        "YEAR", List.of(10, 14, 14)), heights);
+    var date = new Cast(cut(unit("MONTH"), "America/Los_Angeles"), DataTypes.DateType,
+        Option.apply("America/Los_Angeles"), EvalMode.ANSI());
+    Seq<NamedExpression> entry =
+        CollectionConverters.asScala(List.of(VarkaSqlResolve.named(date, "o"))).toSeq();
+    // The cap of an auto option, whatever the run's is.
+    String reason = VarkaExpressionCompiler.declines(entry, COLUMNS,
+        VarkaMatrixRuns.BASE.withMaxChainDepth(16), new VarkaAdmission(Set.of(), false))
+        .get(0).reason();
+    assertTrue(reason.contains("exceeds the emitter's fused budget"), reason);
+  }
+
+  @Test
+  @DisplayName("a unit that is a column, null or no unit declines by name and leaves nothing "
+      + "behind, and so does a unit past a second on a host of two long lanes where the offset "
+      + "changes, and one under a day where its conversions fall back too")
+  void cutsDeclineByName() {
+    var zone = "America/Los_Angeles";
+    Attribute u = VarkaSqlResolve.column("u", DataTypes.StringType);
+    Seq<Attribute> columns = CollectionConverters.asScala(List.of(TS, u)).toSeq();
+    // With AVX512DQ and without it.
+    var fast = VarkaMatrixRuns.BASE.withUseAVX(VarkaEmitOptions.AVX512_LEVEL);
+    var slow = VarkaMatrixRuns.BASE.withUseAVX(2);
+    record Case(Expression cut, boolean twoLanes, String reason) {}
+    var cases = new ArrayList<>(List.of(
+        new Case(cut(u, zone), false, VarkaZoneCompiler.UNIT_COLUMN_REASON),
+        new Case(cut(unit(null), zone), false, VarkaZoneCompiler.NO_UNIT_REASON),
+        new Case(cut(unit("DECADE"), zone), false, VarkaZoneCompiler.NO_UNIT_REASON),
+        new Case(cut(unit("DAY"), "Nowhere/Land"), false,
+            VarkaZoneCompiler.unresolvedReason("Nowhere/Land")),
+        new Case(cut(unit("SECOND"), zone), true, null)));
+    for (String name : List.of("MINUTE", "DAY", "WEEK", "MONTH")) {
+      cases.add(new Case(cut(unit(name), zone), true,
+          VarkaZoneCompiler.TWO_LANE_LOCAL_RULE_REASON));
+      cases.add(new Case(cut(unit(name), "+01:00"), true, null));
+    }
+    for (Case c : cases) {
+      Seq<NamedExpression> entry =
+          CollectionConverters.asScala(List.of(VarkaSqlResolve.named(c.cut(), "o"))).toSeq();
+      var declines = VarkaExpressionCompiler.declines(
+          entry, columns, fast, new VarkaAdmission(Set.of(), c.twoLanes()));
+      assertEquals(c.reason(), declines.isEmpty() ? null : declines.get(0).reason(), c.toString());
+    }
+    Map.of("MICROSECOND", false, "MILLISECOND", true, "SECOND", true, "MINUTE", true, "HOUR", true,
+        "DAY", false, "WEEK", false, "YEAR", false).forEach((name, refused) -> {
+          Seq<NamedExpression> entry = CollectionConverters.asScala(
+              List.of(VarkaSqlResolve.named(cut(unit(name), "UTC"), "o"))).toSeq();
+          for (boolean twoLanes : new boolean[] {true, false}) {
+            var declines = VarkaExpressionCompiler.declines(
+                entry, columns, slow, new VarkaAdmission(Set.of(), twoLanes));
+            assertEquals(twoLanes && refused ? VarkaZoneCompiler.TWO_LANE_CUT_REASON : null,
+                declines.isEmpty() ? null : declines.get(0).reason(), name);
+          }
+        });
+    // A nanosecond timestamp is no operand of the arm.
+    var nanos = new TruncTimestamp(unit("DAY"),
+        VarkaSqlResolve.column("n", new TimestampLTZNanosType(9)), Option.apply(zone));
+    assertNull(VarkaZoneCompiler.arm(nanos, new VarkaSlotTable(), new VarkaSlotTable(), sink()));
   }
 
   // ---------------------------------------------------------------------------------------------

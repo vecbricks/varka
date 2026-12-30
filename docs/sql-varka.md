@@ -527,6 +527,12 @@ session's. Between equal zones it still moves a time that the clocks skipped. A 
 many changes in each zone as any other. Those of the second zone are counted from 18 hours before
 the batch's least local time to 18 hours after its greatest, where the first zone's offset changes.
 
+`date_trunc` of a `TIMESTAMP` fuses for a unit given as a literal. The offset of every zone is whole
+seconds, so a cut to a second or finer reads no zone. A longer unit cuts the local time, which then
+becomes an instant again. A cut time that the clocks repeated keeps the offset the row had. For a
+midnight that they skipped, `DAY` moves later by the length of the gap, and `WEEK`, `MONTH`,
+`QUARTER` and `YEAR` give the end of the gap.
+
 Each executor reads the time zone rules of its own JVM, as the row engine does there.
 
 What goes to the row engine:
@@ -548,10 +554,16 @@ What goes to the row engine:
 * A `TIMESTAMP` plus an interval column, whose days differ by row, for now.
 * `from_utc_timestamp`, `to_utc_timestamp` and `convert_timezone` whose time zone is a column. An id
   that names no zone goes there too, and raises Spark's error.
+* `date_trunc` whose unit is a column, and one whose unit is null or names none, which is null in
+  every row. For now also a field or the date of its result, and a cut of a `DATE` column to
+  `MINUTE`, `HOUR` or longer than `DAY`: in a zone whose offset changes such a kernel has more steps
+  in a row than are allowed, and `EXPLAIN` says that it exceeds the fused budget. To `MONTH`,
+  `QUARTER` and `YEAR` a batch with a year outside -12799 to 33134 goes there, under `value-range`.
 * `convert_timezone` of a `TIMESTAMP`, for now: Spark casts it to `TIMESTAMP_NTZ` first.
-* The cast of a `DATE` to `TIMESTAMP`, and a `TIMESTAMP` plus a literal of a day or more, in a zone
-  whose offset changes, on an x86 host whose 64-bit vectors have two lanes: their kernels would be
-  no faster there.
+* The cast of a `DATE` to `TIMESTAMP`, a `TIMESTAMP` plus a literal of a day or more, and
+  `date_trunc` to `MINUTE` or longer, in a zone whose offset changes, on an x86 host whose 64-bit
+  vectors have two lanes: their kernels would be no faster there. Without AVX512DQ such a host
+  leaves `date_trunc` from `MILLISECOND` to `HOUR` to the row engine in every zone.
 * A field in a zone whose rules Varka's own copy of them does not reproduce. No zone of the JDK's
   data is one.
 
