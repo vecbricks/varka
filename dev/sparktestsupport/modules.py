@@ -234,6 +234,76 @@ varka_scoped_regexes = (
 )
 
 
+# The files under dev/ and sql/varka/ that some job besides `Varka docs checks` and the linters
+# reads: a suite or sbt reads or runs it, a step of another Varka job runs it, one of those calls
+# it, or the option matrix runs in full for it and wants the classes the Varka jobs archive. A
+# change to one keeps the Varka suites. dev/sparktestsupport/tests/test_varka_scope.py finds the
+# readers again and fails when a file they read is not here.
+varka_suite_read_regexes = (
+    r"dev/varka_(matrix|scoped_suites|suite_shards|sweeps|ci_ledger|bin_units_test)",
+    r"dev/varka_(canary/|c2_report|ci_checkout|compile_state|datapath|deadline)",
+    r"dev/varka_(deopt_cycle\.py|emit\.sh|generated_merge|hsdis_build|inlining_cliff\.py)",
+    r"dev/varka_(new_lane|new_tests|platform|prove\.sh|rows|tier_split)",
+    r"docs/sql-varka\.md$",
+    r"sql/varka/plans/m8/(results|rows)/",
+)
+
+# Benchmark results, which benchmarks write and only the docs job's quote check reads.
+varka_results_regex = r"sql/[^/]+/benchmarks/[^/]+\.txt$"
+
+# The files that no suite reads, unless `varka_suite_read_regexes` has them: Varka's tools, the
+# data only they read, its prose, benchmark results, workflows of its own and an edit of the
+# Build's docs job alone.
+varka_suite_free_regexes = (
+    r"dev/varka_",
+    r"sql/varka/ci/(step-budget|never-slower[a-z-]*)\.tsv$",
+    varka_results_regex,
+    r"(README|CHANGELOG|SKILLS|CONTRIBUTING)\.md$",
+    r"sql/varka/([^/]+|(\.agents|plans|skills)/.*)\.md$",
+    # Workflows that the Build does not call; those left out run it or its suites.
+    r"\.github/workflows/benchmark\.yml$",
+    r"\.github/workflows/varka-(?!master|weekly-matrix|option-matrix|sweeps|tier-split)"
+    r"[a-z-]+\.yml$",
+    r"\.github/workflows/build_and_test\.yml#varka-docs$",
+)
+
+# What `utils.name_docs_job_edit` calls build_and_test.yml when only its `varka-docs` job changed.
+VARKA_DOCS_JOB = ".github/workflows/build_and_test.yml#varka-docs"
+
+
+def is_suite_free(filename: str) -> bool:
+    """
+    Return whether no suite and no job but the docs checks and the linters reads a file.
+
+    >>> is_suite_free("dev/varka_msg_check.py"), is_suite_free("dev/varka_emit.sh")
+    (True, False)
+    >>> is_suite_free("sql/core/benchmarks/VarkaFilterBenchmark-jdk25-results.txt")
+    True
+    >>> is_suite_free("sql/varka/coverage.json"), is_suite_free("dev/run-tests.py")
+    (False, False)
+    """
+    return any(re.match(r, filename) for r in varka_suite_free_regexes) and not any(
+        re.match(r, filename) for r in varka_suite_read_regexes
+    )
+
+
+def is_suite_free_change(filenames) -> bool:
+    """
+    Return whether a whole change is of files no suite reads (`is_suite_free`), so that the docs
+    checks and the linters are all it needs. One other file, and every file of the change selects
+    what it always did.
+
+    >>> is_suite_free_change(["dev/varka_msg_check.py", "sql/varka/plans/m9/VARKA-801.md"])
+    True
+    >>> is_suite_free_change(["dev/varka_msg_check.py", "sql/core/src/main/scala/X.scala"])
+    False
+    >>> is_suite_free_change([])
+    False
+    """
+    live = [f for f in filenames if not is_ignored_file(f)]
+    return bool(live) and all(is_suite_free(f) for f in live)
+
+
 def is_varka_scoped(filename: str) -> bool:
     """
     Return whether a repository-relative path belongs to Varka alone, so that a change
@@ -311,8 +381,8 @@ def varka_change_scope(filenames) -> str:
     Classify a change by its files, for the build's precondition: ``"spark"`` when any file
     is outside Varka's own (Spark's matrix runs), ``"scoped"`` when every file is Varka's and
     at least one is code (the Varka suites run and the matrix does not), ``"docs"`` when the
-    only Varka files are documents (their own job runs and nothing else), ``"none"`` when
-    nothing but ignored files changed.
+    only Varka files are documents or no suite reads any (the docs job runs and no suite),
+    ``"none"`` when nothing but ignored files changed.
 
     >>> varka_change_scope(["sql/catalyst/src/main/java/org/apache/spark/sql/catalyst/"
     ...                     "expressions/codegen/varka/VarkaLoopEmitter.java",
@@ -339,7 +409,15 @@ def varka_change_scope(filenames) -> str:
     'none'
     >>> varka_change_scope([])
     'none'
+
+    Files that no suite reads run what documents run:
+    >>> varka_change_scope(["dev/varka_never_slower.py", "sql/varka/plans/m9/VARKA-680.md"])
+    'docs'
+    >>> varka_change_scope(["dev/varka_never_slower.py", "sql/varka/coverage.json"])
+    'scoped'
     """
+    if is_suite_free_change(filenames):
+        return "docs"
     live = [f for f in filenames if not is_ignored_file(f)]
     if any(not (is_varka_scoped(f) or is_varka_doc(f)) for f in live):
         return "spark"
