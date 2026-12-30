@@ -482,16 +482,20 @@ step and the fix. Write `none` where there is nothing to say.
 - Built: the four coverage rows of this card, two of its census marks, and
   `dayDifferencesAcrossTheChanges`.
   Also the whole of the card `VARKA-668-day-shifts`: its three coverage rows, the census mark of
-  `dateadd` and `dayShiftsAcrossTheChanges`, whose rows hold the local midnights that begin 29, 30 and 31
-  January and the microsecond before each. No main source changed. No Java ran on the machine that
-  wrote it, so the generated files and every suite are GitHub's to run.
+  `dateadd` and `dayShiftsAcrossTheChanges`, whose rows hold the local midnights that begin 29, 30
+  and 31 January and the microsecond before each. No main source changed. No Java ran on the machine
+  that wrote it, so the generated files and every suite are GitHub's to run.
   Nothing is taken from vechrono: it adds seconds and nanoseconds alone, and has no sum of days or
   of months and no difference in days.
 - Plan gaps: both cards place their tests elsewhere in the suite; they stand in one block with the
   other readers of the local date. The other card's outcome is written here, since the tool lets a
   branch change one card's plan alone. `add_months(ltzy, i)` is no entry of `VarkaDomains.TOTAL`:
-  the fixture's `i` leaves its domain. The test at the ends of a long now holds `datediff`,
-  `date_add` and `date_sub` too, whose day has no guard.
+  the fixture's `i` leaves its domain. For the same reason it
+  belongs on the declined list of `VarkaAnsiForm`, beside `add_months(ntz, i)`: behind a false AND
+  its check of `i` still declines the batch. Neither card names that file, so this branch does not
+  change it, and without the entry `ansiForm` of `VarkaCoverageHarnessSuite` fails for this row.
+  The test at the ends of a long now holds `datediff`, `date_add` and `date_sub` too, whose day has
+  no guard.
   The census marks of `datediff`, `date_diff` and `add_months` are not in this branch's first
   commits: their notes quote only rows added here, and the census refuses a mark whose row is not
   yet in `coverage.json`, which a JVM writes. Once it is regenerated, `dev/varka_fanout.py files`
