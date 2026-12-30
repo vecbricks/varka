@@ -559,7 +559,8 @@ midnight that they skipped, `DAY` moves later by the length of the gap, and `WEE
 `extract(SECOND FROM ts)` of a `TIMESTAMP` fuses, a `DECIMAL(8, 6)` of the second and its fraction
 on the local clock. So does that of a `TIMESTAMP_NTZ`, which reads no zone.
 
-`time_bucket` of a `TIMESTAMP` by a day-time width under a day fuses in every zone: its buckets are counted from the origin's instant, so no zone is read. By whole days they are
+`time_bucket` of a `TIMESTAMP` by a day-time width under a day fuses in every zone: its buckets are
+counted from the origin's instant, so no zone is read. By whole days they are
 calendar days on the clock of the zone, and a bucket whose start the clocks repeated has the
 origin's offset there. A kernel finds the bucket and the two beside it, so a batch follows as many
 changes of offset as any other, counted from about two buckets before its values to one after them.

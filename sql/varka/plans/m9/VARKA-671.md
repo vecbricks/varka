@@ -482,7 +482,7 @@ on and not the end's own date, which can be one day outside and still served. Th
 checked, as in part a, so one past a long declines, and Spark answers it.
 
 *The benchmark.* `timestampdiff(MONTH, ts, ts2)` is a fused section; it was a `NONE` one. The census
-mark of `timestampdiff`, in full, waits for `coverage.json`.
+marks `timestampdiff` in full.
 
 *For later parts and rows.* `truncDivLong` by a day in part b's `ts + dt` could be `wholeDaysOf`, 9
 deep in place of 12, and `CAST(ts + dt AS DATE)` 16 in place of 19: part e. `months_between` of row

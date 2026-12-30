@@ -4110,6 +4110,8 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
     "CAST(ym AS DECIMAL(10, 2))" -> Differential,
     "CAST(ymy AS DECIMAL(20, 5))" -> Differential,
     "try_cast(ym AS DECIMAL(10, 2))" -> Differential,
+    // decimal_casts.smt2 states a rescale up behind a guard, and this one has none: it wraps.
+    "CAST(d18 AS TIMESTAMP)" -> Differential,
     // The casts with TIMESTAMP_NTZ (VARKA-338): the floor division proven over every long, and
     // the multiply's guard and factor, read from the compiled tree, held to multiplyExact over
     // every int day (the kernel itself runs at the guard's edges).

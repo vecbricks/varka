@@ -279,7 +279,7 @@ written. Not measured.
 - `vechrono`'s `ClockFields` has the second and the nanosecond of a local time apart, and no
   decimal of the two, so nothing is taken from it.
 
-Not built: parts c and g. Parts a, b, d and h are on branches of their own.
+Not built: parts c and g.
 
 ## 10. Questions for the owner or the lead
 

@@ -324,7 +324,8 @@ instant. What differs from section 4:
 
 - **Whole days and any width past a day fuse in a zone of one offset,** as section 3.1 has it. Section
   4's arm would hand them on. In such a zone Spark's calendar day is 24 hours, so the starts are
-  those of a `TIMESTAMP_NTZ`. In a zone whose offset changes they decline as this row's: part i.
+  those of a `TIMESTAMP_NTZ`. In a zone whose offset changes a width of whole days fuses since
+  part i, and only a day and a part of one declines.
 - **The census line** of `time_bucket` takes a plain `ltz`, the default of question 3.
 - **The benchmark's refusal** depends on two settings of the session, two-lane checks and the level
   of the vectors, so `VarkaTimestampBaselineBase.timed` can take the session's settings, and
