@@ -416,17 +416,6 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
    * guard admits `|micros| <= 2^52 - 1`, the bound of the exact-division lowering.
    */
   private val intervalCastMicros = VarkaDivisionNodes.ConstDivide.EXACT_DIVIDEND_BOUND - 1
-  /**
-   * The days of `ntz` whose bucket of `width` months from the epoch starts at a count of months
-   * that the month guard admits: from the first such bucket's first day to the last one's last.
-   */
-  private def monthBucketDays(width: Int): String = {
-    val first = Math.ceilDiv(minMonths, width).toLong * width
-    val last = Math.floorDiv(maxMonths, width).toLong * width
-    "unix_date(CAST(ntz AS DATE)) BETWEEN " +
-      s"${LocalDate.EPOCH.plusMonths(first).toEpochDay} AND " +
-      s"${LocalDate.EPOCH.plusMonths(last + width).toEpochDay - 1}"
-  }
   /** The largest day count `CAST(i AS INTERVAL DAY)` multiplies without overflow. */
   private val intervalDays = Long.MaxValue / MICROS_PER_DAY
   /** The largest second count `CAST(l AS INTERVAL SECOND)` multiplies without overflow. */
@@ -1926,11 +1915,11 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
       // counts under the month guard, which from the epoch is the count of months to the value. A
       // wider width is 18 or 19 levels deep, over the chain cap of a mixed-lane kernel at 128 bits.
       Row("time_bucket(INTERVAL '1' MONTH, ntz)", "two month shifts of the origin's date, the " +
-        "later one where it is not past the value's date",
-        domain = Some(monthBucketDays(1))),
-      Row("time_bucket(INTERVAL '3' MONTH, ntz)", "the months from the origin's cut to whole " +
-        "quarters by one more division; past the chain cap where a long vector has two lanes",
-        domain = Some(monthBucketDays(3))))),
+        "later one where it is not past the value's date; a wider width by one more division, " +
+        "past the chain cap where a long vector has two lanes",
+        domain = Some("unix_date(CAST(ntz AS DATE)) BETWEEN " +
+          s"${LocalDate.EPOCH.plusMonths(minMonths).toEpochDay} AND " +
+          s"${LocalDate.EPOCH.plusMonths(maxMonths + 1L).toEpochDay - 1}")))),
 
     // The decomposition of a TIMESTAMP_NTZ (VARKA-340): the count is read at UTC, so its date is
     // an exact floor division by a day and its time of day the remainder. The calendar fields

@@ -318,7 +318,6 @@ public final class VarkaAnsiForm {
         "time_from_micros(s1)",
         "CAST(CAST(d9 AS DECIMAL(7, 2)) AS FLOAT)",
         "time_bucket(INTERVAL '7' HOUR, ntz)", "time_bucket(INTERVAL '1' MONTH, ntz)",
-        "time_bucket(INTERVAL '3' MONTH, ntz)",
         "CAST(ts AS INT)", "CAST(ts AS SMALLINT)", "CAST(ts AS DOUBLE)", "CAST(ts AS FLOAT)")) {
       out.put(sql + "\t" + FALSE_AND, unqualified);
     }

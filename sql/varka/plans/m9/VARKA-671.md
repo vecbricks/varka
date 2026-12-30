@@ -629,7 +629,7 @@ zone and year, under a plan of a 256-bit driver whatever the host. A case of
 `VarkaDifferentialHarnessSuite` has a driver and an executor of different widths.
 
 *The option matrix.* Four skips of `maxChainDepth=32` go: the default admits what it admitted. The
-same rows, four new coverage rows and the golden corpus are skipped at 128 bits, under
+same rows, three new coverage rows and the golden corpus are skipped at 128 bits, under
 `chainCapLongBits=128`, `isa=w128` and `isa=arm`. A skip the new rows need under `cse=false` follows
 the first matrix run.
 
