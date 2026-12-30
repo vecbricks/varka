@@ -1,0 +1,12 @@
+benchmark:   *.VarkaTimestampArithmeticBaselineBenchmark
+where:       a GitHub-hosted runner, through .github/workflows/benchmark.yml
+run:         https://github.com/vecbricks/varka/actions/runs/52798543459
+commit:      3bc39a22c86 (refs/pull/2597/head of vecbricks/varka)
+date:        2026-12-30T18:40:46Z
+inputs:      jdk=25 scala=2.13 num-splits=1 extra-java-options=<none>
+jdk:         OpenJDK Runtime Environment Zulu25.38+201-CA (build 25.0.5.1+2-LTS)
+kernel:      7.0.0-1024-azure
+cpu:         Intel(R) Xeon(R) Platinum 8370C CPU @ 2.80GHz
+vector:      MaxVectorSize=64 UseAVX=3 (the JVM's defaults)
+datapath:    39.2 / 78.4 / 104.6 lane-ops/ns at 128 / 256 / 512 bits; 256:128 = 2.00 (control), 512:256 = 1.33 (dev/varka_datapath.sh)
+pinned to:   none (the runner is not pinned)

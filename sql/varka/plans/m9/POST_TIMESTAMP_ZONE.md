@@ -91,10 +91,19 @@ Using the wrong rule gives an answer that is wrong, usually by an hour, for a fe
 no error. All three rules fit the same idea: a few comparisons for each change, on local time
 instead of UTC.
 
-Both casts run in kernels on the main branch, and adding days is about to.
+Both casts and adding days run in kernels on the main branch, and `date_trunc` is about to. In
+nanoseconds a row, over one year in no order:
 
-`TODO(measure): CAST(ntz AS TIMESTAMP), CAST(d AS TIMESTAMP), ts + INTERVAL '1' DAY and date_trunc,
-Spark and Varka, ns a row, one year in no order.`
+| | Spark | Varka | |
+|---|---:|---:|---:|
+| `CAST(ntz AS TIMESTAMP)` | 112.5 | 5.8 | 19X |
+| `CAST(d AS TIMESTAMP)` | 125.9 | 5.6 | 22X |
+| `ts + INTERVAL '1' DAY` | 243.7 | 10.7 | 23X |
+| `date_trunc('DAY', ts)` | 55.9 | 5.6 | 10X |
+
+These ran on three different machines, so compare Spark with Varka in a row, not one row with
+another.
+<!-- Measured on pull request 2597, run 52798543459. Casts: VarkaTimestampCastsBaselineBenchmark-jdk25-runner-epyc9v74avx512-results.txt. Adding a day: VarkaTimestampArithmeticBaselineBenchmark-jdk25-runner-intel-r-xeon-r-platinum-8370c-cpu-2-80ghz-results.txt. date_trunc: VarkaTimestampZoneFunctionsBaselineBenchmark-jdk25-runner-epyc9v45-results.txt. Sections "America/Los_Angeles, a year in no order, no nulls", Per Row(ns). -->
 
 ## How I know it is right
 
@@ -143,13 +152,17 @@ What is being built for the rest is a table. It cuts time into slices of about s
 that no slice holds two changes, and each row looks up its slice.
 <!-- Rows 685 and 686: VARKA-686.md 2, buckets of 2^39 microseconds, 6.4 days; the closest two changes of one zone are 601200 s apart, facts.txt. Row 685, a kernel for up to eight changes, merged on 30 December 2026 (#2581); row 686, the table, has not. -->
 
-`TODO(measure): hour(ts) over ten years in no order, with the table.`
+The table is not on the main branch yet, but it runs. With it, `CAST(ts AS DATE)` over the same ten
+years takes 6.9 nanoseconds a row, against 74.6 for Spark. One year on that machine takes 6.4, so the
+other nine cost almost nothing. The way back has no table yet.
+<!-- 6.9, 74.6 and 6.4: sql/varka/plans/m9/results/VARKA-686-table-casts-6975p-c-results.txt, sections "TIMESTAMP CAST(ts AS DATE), America/Los_Angeles, ten years in no order, no nulls" and "... a year in no order, no nulls", Per Row(ns); pull request 2598, run 52798605492; its header line for ten years says the kernel is timed. The way back: row 693. -->
 
 ## How this was measured
 
 Each number is one run on a GitHub-hosted machine, on one core with JDK 25. `hour(ts)` and
-`dayofweek(ts)` ran on an Intel Xeon 6975P-C and the cast on an AMD EPYC 9V45, both with 512-bit
-vectors. "Spark" is Spark's own row-by-row code in the same build, with Varka switched off, not a
+`dayofweek(ts)` ran on an Intel Xeon 6975P-C, as did the table. The cast to a date and `date_trunc`
+ran on an AMD EPYC 9V45, the two casts to `TIMESTAMP` on an EPYC 9V74, and adding a day on an older
+Intel Xeon 8370C. All have 512-bit vectors. "Spark" is Spark's own row-by-row code in the same build, with Varka switched off, not a
 stock release. The data is two million rows in Spark's cache, so reading files is not part of it.
 <!-- The provenance files beside the two results files: runs 52692386130 and 52692381268, commit dbb32892ea5. One core: local[1] in VarkaTimestampBaselineBase. -->
 
