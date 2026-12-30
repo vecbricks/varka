@@ -392,6 +392,9 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
   /** [[ntzFieldDays]] of the date of a TIMESTAMP in the session time zone (VARKA-668). */
   private val ltzyFieldDays = "unix_date(CAST(ltzy AS DATE)) BETWEEN " +
     s"${VarkaRangeAnalysis.NTZ_MIN_DAYS} AND ${VarkaChrono.NARROW_MAX_DAYS}"
+  /** The days from `dy` to the date of a TIMESTAMP in the session time zone, where an INT. */
+  private val ltzyDaysFromDy = "CAST(unix_date(CAST(ltzy AS DATE)) AS BIGINT) - unix_date(dy) " +
+    s"BETWEEN ${Int.MinValue} AND ${Int.MaxValue}"
   /**
    * The microseconds `CAST(dt AS BIGINT)` divides without a wider dividend: the cast's range
    * guard admits `|micros| <= 2^52 - 1`, the bound of the exact-division lowering.
@@ -1987,6 +1990,20 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
       Row("trunc(ltzy, 'QUARTER')", domain = Some(ltzyFieldDays)),
       Row("trunc(ltzy, 'MONTH')", domain = Some(ltzyFieldDays)),
       Row("trunc(ltzy, 'WEEK')"),
+      Row("datediff(ltzy, dy)", "the days between the local date and a date",
+        domain = Some(ltzyDaysFromDy)),
+      Row("date_diff(ltzy, dy)", domain = Some(ltzyDaysFromDy)),
+      Row("date_add(ltzy, 1)", "the local date and a day; a DATE, not the instant " +
+        "ltzy + INTERVAL '1' DAY gives",
+        domain = Some(s"unix_date(CAST(ltzy AS DATE)) < ${Int.MaxValue}")),
+      Row("date_sub(ltzy, 1)",
+        domain = Some(s"unix_date(CAST(ltzy AS DATE)) > ${Int.MinValue}")),
+      Row("dateadd(ltzy, 7)",
+        domain = Some(s"unix_date(CAST(ltzy AS DATE)) <= ${Int.MaxValue - 7}")),
+      Row("add_months(ltzy, 1)", "the guarded local date moved by a month; a DATE",
+        domain = Some(ltzyFieldDays)),
+      Row("add_months(ltzy, i)",
+        domain = Some(s"$ltzyFieldDays AND i BETWEEN $minMonths AND $maxMonths")),
       Row("ltzy - TIMESTAMP '2021-06-01 00:00:00'", "the difference of the two local times, " +
         "checked, so that a day in which the clocks move is one day; the difference of the " +
         "instants in a zone of one offset",

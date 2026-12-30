@@ -356,11 +356,16 @@ public final class VarkaTimestampZoneSuite {
   }
 
   @Test
-  @DisplayName("the day of the week, next_day and trunc to a week, whose day has no guard, are "
-      + "served up to the ends of a long that the zone serves")
+  @DisplayName("the day of the week, next_day, trunc to a week and the days to a date, whose day "
+      + "has no guard, are served up to the ends of a long that the zone serves")
   void weekFormsAtTheEndsOfLong() {
-    String sql = "SELECT dayofweek(ts) AS d, weekday(ts) AS e, next_day(ts, 'MONDAY') AS n, "
-        + "trunc(ts, 'WEEK') AS w FROM t";
+    weekFormsAtTheEndsOfLong("SELECT dayofweek(ts) AS d, weekday(ts) AS e, "
+        + "next_day(ts, 'MONDAY') AS n, trunc(ts, 'WEEK') AS w FROM t");
+    weekFormsAtTheEndsOfLong("SELECT datediff(ts, DATE'2021-06-01') AS n, date_add(ts, 1) AS a, "
+        + "date_sub(ts, 1) AS s FROM t");
+  }
+
+  private static void weekFormsAtTheEndsOfLong(String sql) {
     long room = 18 * HOUR;
     for (String zone : List.of("UTC", "+01:00", LOS_ANGELES)) {
       // UTC adds no offset, so every instant's local time is a long.
@@ -386,9 +391,13 @@ public final class VarkaTimestampZoneSuite {
   @DisplayName("the numbers of the local day, in its month, its year and its week, equal Spark's "
       + "across every change of a year, with ANSI on and off")
   void dayNumbersAcrossTheChanges() {
-    List<String> lists = List.of(
+    servedInBothModes(List.of(
         "dayofmonth(ts) AS a, dayofyear(ts) AS b",
-        "dayofweek(ts) AS a, weekday(ts) AS b, extract(DAYOFWEEK_ISO FROM ts) AS c");
+        "dayofweek(ts) AS a, weekday(ts) AS b, extract(DAYOFWEEK_ISO FROM ts) AS c"));
+  }
+
+  /** Checks each select list over every window by {@link #servedAcross}, with ANSI on and off. */
+  private static void servedInBothModes(List<String> lists) {
     for (Window w : WINDOWS) {
       List<Long> instants = shuffled(instants(w));
       for (boolean ansi : new boolean[] {true, false}) {
@@ -414,24 +423,25 @@ public final class VarkaTimestampZoneSuite {
   }
 
   /**
-   * The local midnights of a window, and the microsecond before each, that begin 31 December,
-   * 1 January and the first Monday of a year.
+   * The rows of a window, shuffled, and among them the local midnights of the days that
+   * {@code days} gives for the 1 January of each of its years, and the microsecond before each.
    */
-  private static List<Long> turnsOfYears(Window w) {
+  private static List<Long> instantsAndMidnights(Window w,
+      Function<LocalDate, List<LocalDate>> days) {
     var id = DateTimeUtils.getZoneId(w.zone());
-    var turns = new ArrayList<Long>();
+    var midnights = new ArrayList<Long>();
     int last = LocalDate.ofEpochDay(w.to() / DAY).getYear();
     for (int year = LocalDate.ofEpochDay(w.from() / DAY).getYear(); year <= last; year++) {
-      var january = LocalDate.of(year, 1, 1);
-      for (LocalDate day : List.of(january.minusDays(1), january,
-          january.with(TemporalAdjusters.nextOrSame(DayOfWeek.MONDAY)))) {
+      for (LocalDate day : days.apply(LocalDate.of(year, 1, 1))) {
         long midnight = DateTimeUtils.daysToMicros((int) day.toEpochDay(), id);
         if (midnight >= w.from() - 2 * DAY && midnight <= w.to() + 2 * DAY) {
-          turns.addAll(List.of(midnight - 1, midnight));
+          midnights.addAll(List.of(midnight - 1, midnight));
         }
       }
     }
-    return turns;
+    assertTrue(midnights.size() >= 6, w + ": " + midnights);
+    midnights.addAll(instants(w));
+    return shuffled(midnights);
   }
 
   @Test
@@ -443,11 +453,34 @@ public final class VarkaTimestampZoneSuite {
         "next_day(ts, 'MONDAY') AS a, next_day(ts, 'SU') AS b, trunc(ts, 'WEEK') AS c",
         "trunc(ts, 'YEAR') AS a, trunc(ts, 'QUARTER') AS b, trunc(ts, 'MONTH') AS c");
     for (Window w : WINDOWS) {
-      var rows = new ArrayList<Long>(instants(w));
-      List<Long> turns = turnsOfYears(w);
-      assertTrue(turns.size() >= 6, w + ": " + turns);
-      rows.addAll(turns);
-      List<Long> instants = shuffled(rows);
+      List<Long> instants = instantsAndMidnights(w, january -> List.of(january.minusDays(1),
+          january, january.with(TemporalAdjusters.nextOrSame(DayOfWeek.MONDAY))));
+      for (String list : lists) {
+        servedAcross("SELECT " + list + " FROM t", w, instants);
+      }
+    }
+  }
+
+  @Test
+  @DisplayName("datediff either way round, date_add and date_sub of a TIMESTAMP equal Spark's "
+      + "across every change of a year, with ANSI on and off")
+  void dayDifferencesAcrossTheChanges() {
+    servedInBothModes(List.of(
+        "datediff(ts, DATE'2021-06-01') AS a, datediff(DATE'2021-06-01', ts) AS b",
+        "date_add(ts, 1) AS a, date_sub(ts, 400) AS b, date_add(ts, rid) AS c"));
+  }
+
+  @Test
+  @DisplayName("dateadd and add_months of a TIMESTAMP equal Spark's across every change of a year, "
+      + "and at the last days of January, which a month on may not hold")
+  void dayShiftsAcrossTheChanges() {
+    List<String> lists = List.of(
+        "dateadd(ts, 7) AS a, add_months(ts, 1) AS b",
+        "add_months(ts, -1) AS a, add_months(ts, rid) AS b");
+    for (Window w : WINDOWS) {
+      // 29, 30 and 31 January, and the ends of 28 to 30 January.
+      List<Long> instants = instantsAndMidnights(w, january -> List.of(january.plusDays(28),
+          january.plusDays(29), january.plusDays(30)));
       for (String list : lists) {
         servedAcross("SELECT " + list + " FROM t", w, instants);
       }

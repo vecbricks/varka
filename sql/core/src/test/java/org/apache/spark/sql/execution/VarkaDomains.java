@@ -331,6 +331,8 @@ public final class VarkaDomains {
       + "hours or days is a long";
   private static final String DATE_OF_2021 = "ltzy is an instant of 2021, whose date in any zone "
       + "is far inside the calendar's days";
+  private static final String DAYS_OF_2021 = "ltzy and dy are of 2021, so the days between them, "
+      + "and a date a few days off, are far inside INT";
 
   /**
    * Rows whose outside partition is empty by construction - the guard's bound is the column
@@ -370,6 +372,12 @@ public final class VarkaDomains {
       Map.entry("trunc(ltzy, 'YEAR')", DATE_OF_2021),
       Map.entry("trunc(ltzy, 'QUARTER')", DATE_OF_2021),
       Map.entry("trunc(ltzy, 'MONTH')", DATE_OF_2021),
+      Map.entry("datediff(ltzy, dy)", DAYS_OF_2021),
+      Map.entry("date_diff(ltzy, dy)", DAYS_OF_2021),
+      Map.entry("date_add(ltzy, 1)", DAYS_OF_2021),
+      Map.entry("date_sub(ltzy, 1)", DAYS_OF_2021),
+      Map.entry("dateadd(ltzy, 7)", DAYS_OF_2021),
+      Map.entry("add_months(ltzy, 1)", DATE_OF_2021),
       Map.entry("minute(greatest(ltzy, ltzy + INTERVAL '-90' MINUTE))", INSTANT_OF_2021),
       Map.entry("ltzy + INTERVAL '1' DAY", INSTANT_OF_2021),
       Map.entry("ltzy + INTERVAL '-1 02:30:00' DAY TO SECOND", INSTANT_OF_2021),
