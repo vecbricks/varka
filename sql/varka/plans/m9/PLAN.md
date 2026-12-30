@@ -164,6 +164,10 @@ entries and rows 654 and 661 add the new types.
    *27 November 2026:* milestone 9's census counts the seven date functions that take a `DATE`
    over `TIMESTAMP_NTZ` and `TIMESTAMP_LTZ` too (`VARKA-660.md` 16): 7 pairs more in this
    item's count, and 7 more in item 1's, which then reads 77 entries.
+   *30 December 2026,* by the owner's word: `try_eval`, which no function builds any more, leaves
+   the count, as the optimizer's own entries did on 13 December; the fractional `SECOND` of a
+   `TIMESTAMP_NTZ` comes back from milestone 10 (row 351) for its three pairs, in row 672; and the
+   eight casts of a `DATE` that are always null under `LEGACY` stay declined.
 4. **G4:** at least three quarters of each nanosecond type's pairs fused under the flag, and at
    least two thirds of the nanosecond types' cast pairs row 661 adds (20, `VARKA-660.md` 4.2)
    fused or declined with their reason. On the counts of `VARKA-660.md` 4.2 that is 52 of
