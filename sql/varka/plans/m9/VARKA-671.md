@@ -495,7 +495,9 @@ a and b that counts whole days. It is not in section 4. It has not been compiled
 
 *What changes.* `wholeDaysOf` is now `wholeUnitsOf`, for a day or a week. It replaces `truncDivLong`
 in `ts + dt`, `ts - dt` and `timestampdiff` by every unit from a millisecond to a week. The quotient
-is the same for every long; `long_divide.smt2` gains the checks for a week, which z3 and cvc5 prove.
+is the same for every long. `long_divide.smt2` gains two sections, for a day and for a week, each with
+four checks: the small bias leaves a long, the shift and the division are Java's quotient, the
+dividend is under the bound, and without the bias they are not the quotient. z3 and cvc5 prove both.
 It divides by the same two odd parts, under a bound that is no wider.
 
 *A range rule with it.* `CAST(ts + dt AS DATE)` reads the zone over the sum, so its batch needs the
