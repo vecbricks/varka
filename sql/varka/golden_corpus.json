@@ -5,9 +5,9 @@
       "statements" : 109,
       "selects" : 108,
       "rewritten" : 57,
-      "projection_fused" : 18,
+      "projection_fused" : 25,
       "projection_partial" : 0,
-      "projection_plain" : 52,
+      "projection_plain" : 45,
       "filter_fused" : 1,
       "filter_partial" : 0,
       "errors" : 25,
@@ -719,7 +719,7 @@
         "kind" : "rewritten",
         "rewritten" : "SELECT timestampadd(MICROSECOND, c0, TIMESTAMP '2022-02-25 01:02:03.123')",
         "columns" : [ "int" ],
-        "projection" : "PLAIN",
+        "projection" : "FUSED",
         "projection_outcome" : "agree",
         "filter" : "PLAIN",
         "filter_outcome" : "agree"
@@ -728,7 +728,7 @@
         "kind" : "rewritten",
         "rewritten" : "SELECT timestampadd(MILLISECOND, c0, TIMESTAMP '2022-02-25 01:02:03.456')",
         "columns" : [ "int" ],
-        "projection" : "PLAIN",
+        "projection" : "FUSED",
         "projection_outcome" : "agree",
         "filter" : "PLAIN",
         "filter_outcome" : "agree"
@@ -737,7 +737,7 @@
         "kind" : "rewritten",
         "rewritten" : "SELECT timestampadd(SECOND, c0, TIMESTAMP '2022-02-25 01:02:03')",
         "columns" : [ "int" ],
-        "projection" : "PLAIN",
+        "projection" : "FUSED",
         "projection_outcome" : "agree",
         "filter" : "PLAIN",
         "filter_outcome" : "agree"
@@ -746,7 +746,7 @@
         "kind" : "rewritten",
         "rewritten" : "SELECT timestampadd(MINUTE, c0, c1)",
         "columns" : [ "int", "date" ],
-        "projection" : "PLAIN",
+        "projection" : "FUSED",
         "projection_outcome" : "agree",
         "filter" : "PLAIN",
         "filter_outcome" : "agree"
@@ -755,7 +755,7 @@
         "kind" : "rewritten",
         "rewritten" : "SELECT timestampadd(HOUR, c0, TIMESTAMP '2022-02-25 01:02:03')",
         "columns" : [ "int" ],
-        "projection" : "PLAIN",
+        "projection" : "FUSED",
         "projection_outcome" : "agree",
         "filter" : "PLAIN",
         "filter_outcome" : "agree"
@@ -764,7 +764,7 @@
         "kind" : "rewritten",
         "rewritten" : "SELECT timestampadd(DAY, c0, c1)",
         "columns" : [ "int", "date" ],
-        "projection" : "PLAIN",
+        "projection" : "FUSED",
         "projection_outcome" : "agree",
         "filter" : "PLAIN",
         "filter_outcome" : "agree"
@@ -773,7 +773,7 @@
         "kind" : "rewritten",
         "rewritten" : "SELECT timestampadd(WEEK, c0, TIMESTAMP '2022-02-25 01:02:03')",
         "columns" : [ "int" ],
-        "projection" : "PLAIN",
+        "projection" : "FUSED",
         "projection_outcome" : "agree",
         "filter" : "PLAIN",
         "filter_outcome" : "agree"
@@ -4760,9 +4760,9 @@
       "statements" : 144,
       "selects" : 141,
       "rewritten" : 58,
-      "projection_fused" : 3,
+      "projection_fused" : 7,
       "projection_partial" : 0,
-      "projection_plain" : 93,
+      "projection_plain" : 89,
       "filter_fused" : 0,
       "filter_partial" : 0,
       "errors" : 31,
@@ -5825,7 +5825,7 @@
         "kind" : "rewritten",
         "rewritten" : "SELECT (TIMESTAMP '2011-11-11 11:11:11' + c0), (TIMESTAMP '2011-11-11 11:11:11' - c1), (TIMESTAMP '2011-11-11 11:11:11' + c2), (TIMESTAMP '2011-11-11 11:11:11' - c3), ((- c4) + TIMESTAMP '2011-11-11 11:11:11'), (c5 + TIMESTAMP '2011-11-11 11:11:11')",
         "columns" : [ "interval day", "interval year to month", "interval second", "interval hour to second", "interval year", "interval day to hour" ],
-        "projection" : "PLAIN",
+        "projection" : "FUSED",
         "projection_outcome" : "agree",
         "filter" : "PLAIN",
         "filter_outcome" : "agree"
@@ -5834,7 +5834,7 @@
         "kind" : "rewritten",
         "rewritten" : "SELECT (c0 - c1), (c2 + c3), (c4 + c5)",
         "columns" : [ "date", "interval hour", "date", "interval hour to second", "interval minute", "date" ],
-        "projection" : "PLAIN",
+        "projection" : "FUSED",
         "projection_outcome" : "agree",
         "filter" : "PLAIN",
         "filter_outcome" : "agree"
@@ -5906,7 +5906,7 @@
         "kind" : "rewritten",
         "rewritten" : "SELECT timestampadd(MINUTE, c0, TIMESTAMP '2022-02-14 01:02:03')",
         "columns" : [ "int" ],
-        "projection" : "PLAIN",
+        "projection" : "FUSED",
         "projection_outcome" : "agree",
         "filter" : "PLAIN",
         "filter_outcome" : "agree"
@@ -5924,7 +5924,7 @@
         "kind" : "rewritten",
         "rewritten" : "SELECT timestampadd(SECOND, c0, c1)",
         "columns" : [ "int", "date" ],
-        "projection" : "PLAIN",
+        "projection" : "FUSED",
         "projection_outcome" : "agree",
         "filter" : "PLAIN",
         "filter_outcome" : "agree"
