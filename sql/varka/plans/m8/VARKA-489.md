@@ -363,7 +363,7 @@ from a new node: no line of `VarkaEmitBudget`, `VarkaEmitCost`, `VarkaOperandPos
 3. Add its arms to the switches the compiler then names: the structural ones in `VarkaVectorIR`
    (`laneType`, `childrenOf`, `withChildren`, both canonical forms, the narrow walks),
    `Analysis.collectRefusals` and `Analysis.analyze`, `Slots.visit`, the emission walk in
-   `VarkaVectorWalk`, `VarkaKernelPlan.longNarrowRole`, `VarkaRangeAnalysis`, and in the tests
+   `VarkaVectorWalk`, `VarkaKernelPlan.longNarrowRole`, `VarkaRangeAnalysis`, `VarkaOperandRange`'s walk, and in the tests
    `VarkaIrGrammar.boundsOf`, `VarkaReference` and `VarkaGuardSpecs`.
 4. Price its cost feature in `VarkaEmitCostTable` as `VarkaEmitCostSuite` says, and give the node
    a row in `VarkaEmitterBudgetSuite`'s register.

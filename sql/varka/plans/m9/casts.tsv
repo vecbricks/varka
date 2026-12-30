@@ -91,13 +91,13 @@ date	double	yes	no	no	always null	LEGACY returns null for every date	exhaustion	
 date	dec	yes	no	no	always null	LEGACY returns null for every date	exhaustion		350,364	
 date	date	yes	yes	yes	identity		exhaustion		332	
 date	ntz	yes	yes	yes	scale up	days times micros per day; past 106,751,991 days multiplyExact raises under LEGACY and ANSI, TRY nulls	exhaustion	LEGACY,ANSI,TRY	338	all
-date	ltz	yes	yes	yes	local to instant	midnight of the day in the session zone; a midnight inside a gap takes the gap's end (daysToMicros)	zone sweep (VarkaZoneSweepSuite) over every zone's changes, and the fuzzer		690,669	
+date	ltz	yes	yes	yes	local to instant	midnight of the day in the session zone; a midnight inside a gap takes the gap's end (daysToMicros)	zone sweep (VarkaZoneSweepSuite) over every zone's changes, and the fuzzer	LEGACY,ANSI,TRY	690,669	all
 date	ntz_ns	yes	yes	yes	scale up	days times micros per day, with a second word of zero; the overflow is DATE to TIMESTAMP_NTZ's	exhaustion		674	
 date	ltz_ns	yes	yes	yes	local to instant	midnight of the day in the session zone, with a second word of zero; a midnight inside a gap takes the gap's end (daysToMicros)	zone sweep (VarkaZoneSweepSuite) over every zone's changes, and the fuzzer		674	
 ntz	date	yes	yes	yes	floor division	floorDiv by micros per day, exact	SMT (dev/varka_prove.sh) for the integer rule, sampled regions and the fuzzer	LEGACY,ANSI,TRY	338	all
 ntz	ntz	yes	yes	yes	identity		SMT (dev/varka_prove.sh) for the integer rule, sampled regions and the fuzzer		338	
 ntz	time	yes	yes	yes	floor modulo	floorMod by micros per day, to nanos, truncated to the precision	SMT (dev/varka_prove.sh) for the integer rule, sampled regions and the fuzzer	LEGACY,ANSI,TRY	340	all
-ntz	ltz	yes	yes	yes	local to instant	the local time in the session zone: the earlier offset in an overlap, a time in a gap moved later by the gap's length (convertTz)	zone sweep (VarkaZoneSweepSuite) over every zone's changes, and the fuzzer		690,669	
+ntz	ltz	yes	yes	yes	local to instant	the local time in the session zone: the earlier offset in an overlap, a time in a gap moved later by the gap's length (convertTz)	zone sweep (VarkaZoneSweepSuite) over every zone's changes, and the fuzzer	LEGACY,ANSI,TRY	690,669	all
 ntz	ntz_ns	yes	yes	yes	widening	the microseconds, with a second word of zero: exact	SMT (dev/varka_prove.sh) for the integer rule, sampled regions and the fuzzer		674	
 ntz	ltz_ns	yes	yes	yes	local to instant	the microsecond word converted in the session zone (convertTz); a second word of zero	zone sweep (VarkaZoneSweepSuite) over every zone's changes, and the fuzzer		674	
 time	byte	yes	yes	yes	floor division	floorDiv by nanos per second; narrower targets range-check	SMT (dev/varka_prove.sh) for the integer rule, sampled regions and the fuzzer		unclaimed	

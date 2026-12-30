@@ -768,10 +768,12 @@ import com.sun.management.HotSpotDiagnosticMXBean;
  *        ride the two ports as {@code 1 / cos} and {@code 1 / sin}.
  * @param zoneForm how many changes of a zone's offset inside one batch the kernel's zone nodes
  *        follow ({@link ZoneForm}), and so how many batch arguments each reads
- *        ({@link VarkaBatchArgs}). {@link ZoneForm#STEPS_2}, the default, serves a batch of up
- *        to two changes; more steps serve a longer range of time and cost every row more. A
- *        batch with more changes than the form has steps is the caller's to decline. No other
- *        node reads it.
+ *        ({@link VarkaBatchArgs}). More steps serve a longer range of time and cost every row
+ *        more. {@link ZoneForm#LADDER}, the default, is no form: an evaluator takes for each
+ *        batch the least rung of {@link VarkaZoneLadder#RUNGS} that covers its changes, and an
+ *        emission with no evaluator takes {@link VarkaZoneLadder#ADMISSION}. Any other value is
+ *        a forced form, under which a batch with more changes than it has steps is the caller's
+ *        to decline. No other node reads it.
  * @param zoneStep how a step of {@link #zoneForm} is written ({@link ZoneStep}). The two forms
  *        give the same answer for the same batch arguments. {@link ZoneStep#BLEND}, the
  *        default, is the form {@code vechrono} takes; which is faster in a kernel is
@@ -972,9 +974,11 @@ public record VarkaEmitOptions(
    * ({@link VarkaEmitOptions#zoneForm}): {@link #ONE} has one offset for every row, and
    * {@link #STEPS_2} and {@link #STEPS_8} have a step for each of up to two or eight changes. A
    * step that stands for no change does nothing ({@link VarkaBatchArgs#NEVER}).
+   * {@link #LADDER} is none of them: the evaluator takes one for each batch
+   * ({@link VarkaZoneLadder}).
    */
   public enum ZoneForm {
-    ONE(0), STEPS_2(2), STEPS_8(8);
+    ONE(0), STEPS_2(2), STEPS_8(8), LADDER(-1);
 
     private final int steps;
 
@@ -982,8 +986,11 @@ public record VarkaEmitOptions(
       this.steps = steps;
     }
 
-    /** The most changes a batch may span. */
+    /** The most changes a batch may span; {@link #LADDER} has no steps of its own. */
     public int steps() {
+      if (steps < 0) {
+        throw VarkaErrors.illegalState(VarkaZoneLadder.LADDER_REASON);
+      }
       return steps;
     }
   }
@@ -1290,7 +1297,7 @@ public record VarkaEmitOptions(
       .tableLookup(TableLookupForm.AUTO)
       .mathPortSin(true)
       .mathPortCos(true)
-      .zoneForm(ZoneForm.STEPS_2)
+      .zoneForm(ZoneForm.LADDER)
       .zoneStep(ZoneStep.BLEND)
       .build();
 
