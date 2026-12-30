@@ -2373,6 +2373,8 @@ final class VarkaProofFiles {
       pinEnds(eqs, "ra.zone", ends(onLong.apply(l0)),
           onLong.apply(new VarkaZoneNodes.ToInstant(l0, 0, rule)));
     }
+    pinEnds(eqs, "ra.zone", ends(onLong.apply(l0)),
+        onLong.apply(new VarkaZoneNodes.ToInstantKept(l0, l1, 0)));
     pin(eqs, onLong.apply(new VarkaConversionNodes.WidenLane(new VarkaConversionNodes.GuardedRange(
         c0, -12, 7))), -12, 7);
     pinEnds(eqs, "ra.constdiv", ends(onLong.apply(l0)) + " " + lit(LONG_DIVISORS.get(0)),

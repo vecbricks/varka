@@ -3655,7 +3655,7 @@
 
 ; The stated rules against VarkaRangeAnalysis.range, on sample trees.
 
-(echo "each rule as stated is the analysis's own answer, on 229 operand sets: expect unsat")
+(echo "each rule as stated is the analysis's own answer, on 231 operand sets: expect unsat")
 (push 1)
 (assert (not (and
   (= (ra.nextday.lo (- 719162) 2932896) (- 719161))
@@ -3877,6 +3877,8 @@
   (= (ra.mul.hi 1000000 1000000 (- 7) (- 7)) (- 7000000))
   (= (ra.neg.lo 1000000 1000000) (- 1000000))
   (= (ra.neg.hi 1000000 1000000) (- 1000000))
+  (= (ra.zone.lo 1000000 1000000) (- 64799000000))
+  (= (ra.zone.hi 1000000 1000000) 64801000000)
   (= (ra.zone.lo 1000000 1000000) (- 64799000000))
   (= (ra.zone.hi 1000000 1000000) 64801000000)
   (= (ra.zone.lo 1000000 1000000) (- 64799000000))

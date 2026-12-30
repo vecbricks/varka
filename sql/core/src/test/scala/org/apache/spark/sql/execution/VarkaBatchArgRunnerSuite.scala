@@ -33,12 +33,13 @@ import org.apache.logging.log4j.Level
 import org.apache.spark.TaskContext
 import org.apache.spark.sql.catalyst.expressions.{Attribute, AttributeReference}
 import org.apache.spark.sql.catalyst.expressions.codegen.CompiledVarkaProjection
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.{VarkaBatchArgs, VarkaFusedKernel, VarkaJavaTimeZoneData, VarkaKernelWarmth, VarkaKernelWarmup, VarkaMatrix, VarkaReference, VarkaReplay, VarkaReproduction, VarkaTestWatchdog, VarkaVectorIR, VarkaZoneData}
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.{VarkaBatchArgs, VarkaChronoZone, VarkaFusedKernel, VarkaJavaTimeZoneData, VarkaKernelWarmth, VarkaKernelWarmup, VarkaMatrix, VarkaReference, VarkaReplay, VarkaReproduction, VarkaTestWatchdog, VarkaVectorIR, VarkaZoneData}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.ZoneForm
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.BitOp
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.{ColumnRef, LiteralSlot}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.{BitOpKind, LaneType}
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaZoneNodes.ToLocal
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaZoneNodes.{
+  Resolve, ToInstant, ToInstantKept, ToLocal}
 import org.apache.spark.sql.catalyst.util.DateTimeUtils
 import org.apache.spark.sql.execution.metric.SQLMetric
 import org.apache.spark.sql.execution.varka.{VarkaBatchDeclined, VarkaFallbackAccounting, VarkaKernelRunner, VarkaReasonMetric}
@@ -383,6 +384,31 @@ class VarkaBatchArgRunnerSuite extends SharedSparkSession with VarkaTestWatchdog
         batch(Seq(unread, spread(threeChanges), unread, spread(summer))))
       assertDeclined(evaluator,
         batch(Seq(unread, spread(summer), unread, spread(threeChanges))))
+    }
+  }
+
+  test("a program of local times is filled on the local line, and a batch that touches a gap " +
+      "needs a step") {
+    withTask(ZoneForm.ONE) { batch =>
+      // From 03:30 on 14 March 2021, half an hour past the gap. As instants, these rows lie on both
+      // sides of the change, at 10:00.
+      val after = (0 until 65).map(i => Option(at("2021-03-14T03:30:00Z") + i * hour / 4))
+      val inGap = Option(at("2021-03-14T02:59:59.999999Z"))
+      val offsets: Rows = after.map(_ => Some(-7 * hour))
+      for (node <- Seq(new ToInstant(column(0), 0, Resolve.EARLIER),
+          new ToInstant(column(0), 0, Resolve.GAP_END),
+          new ToInstantKept(column(0), column(1), 0))) {
+        val ordinals = if (node.isInstanceOf[ToInstantKept]) Seq(0, 1) else Seq(0)
+        val evaluator = new ZoneEvaluator(compiled(Seq(node), ordinals, Seq(losAngeles)),
+          provider = VarkaChronoZone.PROVIDER)
+        assertServed(evaluator, batch(Seq(after, offsets)))
+        // What the null rows hold is near the ends of a long, and does not count.
+        assertServed(evaluator, batch(Seq(withNulls(after), offsets)))
+        assert(evaluator.runner.longArgs.toSeq === Seq(-7 * hour))
+        assertServed(evaluator, batch(Seq(after.map(_ => None), offsets)))
+        assert(evaluator.counts.batchArgs === 0)
+        assertDeclined(evaluator, batch(Seq(after.updated(3, inGap), offsets)))
+      }
     }
   }
 

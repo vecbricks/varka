@@ -109,6 +109,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Con
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IntOp;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Overflow;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaZoneNodes.ToInstant;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaZoneNodes.ToInstantKept;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaZoneNodes.ToLocal;
 
 /**
@@ -1121,6 +1122,7 @@ final class Analysis {
         case HashStep n -> { }
         case ToLocal n -> { }
         case ToInstant n -> { }
+        case ToInstantKept n -> { }
         // A product never reaches here, lowered first (analyzeRoot throws); a constant checks
         // nothing.
         case VarkaDecimalNodes.WideMul n -> { }
@@ -2085,6 +2087,7 @@ final class Analysis {
       case HashStep n -> analyzeOp(node, true, n.seed(), n.word());
       case ToLocal n -> analyzeOp(node, false, n.instant());
       case ToInstant n -> analyzeOp(node, false, n.local());
+      case ToInstantKept n -> analyzeOp(node, false, n.local(), n.kept());
       case VarkaDecimalNodes.WideMul n -> throw VarkaErrors.illegalArgument(
           "a wide product reaches "
           + "the analysis unlowered (VarkaDecimalLowering.lowerAll): " + node);

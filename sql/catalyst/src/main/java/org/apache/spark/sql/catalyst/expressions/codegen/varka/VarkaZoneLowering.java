@@ -26,6 +26,7 @@ import java.util.Set;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.ZoneStep;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Zoned;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaZoneNodes.ToInstant;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaZoneNodes.ToInstantKept;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaZoneNodes.ToLocal;
 
 /**
@@ -105,6 +106,39 @@ final class VarkaZoneLowering {
     cb.invokevirtual(lane.vector, "sub", lane.lanewiseVI);
   }
 
+  /**
+   * {@code ToInstantKept}: as {@link #emitToInstant}, with the kept offset looked at where a batch
+   * has a change.
+   */
+  static void emitToInstantKept(CodeBuilder cb, ToInstantKept n, boolean dense, Analysis analysis,
+      Slots s, Set<VarkaVectorIR> computed) {
+    int[] args = argLocals(s, n);
+    if (analysis.options.zoneForm().steps() > 0) {
+      throw VarkaErrors.illegalState(VarkaKernelPlan.ZONE_LOCAL_STEPS_REASON);
+    }
+    emitValue(cb, n.local(), dense, analysis, s, computed);
+    // Without a change no row looks at the kept offset. It is computed all the same, since the
+    // body's plan counts this use of it, and a guard below it may decline the batch.
+    emitValue(cb, n.kept(), dense, analysis, s, computed);
+    cb.pop();
+    line(cb, analysis, n);
+    Lane lane = analysis.laneOf(n);
+    cb.lload(args[0]);
+    cb.invokevirtual(lane.vector, "sub", lane.lanewiseVI);
+    if (!dense && s.ownWord.contains(n)) {
+      emitAndWord(cb, s, wordOf(s, n), wordOf(s, n.local()), wordOf(s, n.kept()));
+    }
+  }
+
+  /** Where the validity word of {@code node} is. */
+  private static int wordOf(Slots s, VarkaVectorIR node) {
+    Integer word = s.wordRef.get(node);
+    if (word == null) {
+      throw VarkaErrors.illegalState("a node with no validity word planned: " + node);
+    }
+    return word;
+  }
+
   /** The long locals of {@code node}'s batch arguments. */
   private static int[] argLocals(Slots s, Zoned node) {
     int[] args = s.batchArgLocal.get(node);
@@ -150,8 +184,8 @@ final class VarkaZoneLowering {
         boolean broadcast = steps > 0 && options.zoneStep() == ZoneStep.BLEND;
         yield 1 + 2 * steps + (broadcast ? 1 : 0);
       }
-      // One offset for the batch, the one form this node has.
-      case ToInstant _ -> 1;
+      // One offset for the batch, the one form these nodes have.
+      case ToInstant _, ToInstantKept _ -> 1;
     };
   }
 }

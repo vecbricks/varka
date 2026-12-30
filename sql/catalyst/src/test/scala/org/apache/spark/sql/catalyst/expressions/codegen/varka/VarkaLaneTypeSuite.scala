@@ -53,7 +53,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaRoundingNode
   CanonicalFloat, RoundToIntegral, RoundToScale}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR._
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaZoneNodes.{
-  Resolve, ToInstant, ToLocal}
+  Resolve, ToInstant, ToInstantKept, ToLocal}
 import org.apache.spark.sql.varka.vector.VarkaVectorSupport
 
 /**
@@ -168,7 +168,8 @@ class VarkaLaneTypeSuite extends SparkFunSuite with VarkaTestWatchdog {
           classOf[ReinterpretLane] +
       classOf[WideMul] + classOf[WordConst] + classOf[ScaleDown] +
       classOf[PairMul] + // long-lane only (362a)
-      classOf[ToLocal] + classOf[ToInstant] === // an instant and a local time are longs
+      // An instant, a local time and an offset are longs.
+      classOf[ToLocal] + classOf[ToInstant] + classOf[ToInstantKept] ===
       concreteNodeTypes(classOf[VarkaVectorIR]) - classOf[CrossLane]) // its child: another lane
     val doubleCol = new ColumnRef(0, LaneType.DOUBLE)
     assert(new MathUnary(MathFn.SQRT, doubleCol).laneType() === LaneType.DOUBLE)
@@ -612,6 +613,7 @@ class VarkaLaneTypeSuite extends SparkFunSuite with VarkaTestWatchdog {
         // integral lane of its width (VARKA-337).
         case "ToLocal" => new ToLocal(c, 0)
         case "ToInstant" => new ToInstant(c, 0, Resolve.EARLIER)
+        case "ToInstantKept" => new ToInstantKept(c, c1, 0)
         case "HashStep" => new HashStep(if (lane == LaneType.INT) HashMix.MURMUR3_INT
           else HashMix.XXH64_LONG, c, c1)
         case "CanonicalBits" => new CanonicalBits(CanonicalFloat.of(new ColumnRef(0,
@@ -652,7 +654,8 @@ class VarkaLaneTypeSuite extends SparkFunSuite with VarkaTestWatchdog {
       // check means a bare column root would decline rather than emit, so it is wrapped.
       val roots = Seq[VarkaVectorIR](node)
       // The one form a local time to an instant has (VARKA-690).
-      val options = if (cls != classOf[ToInstant]) VarkaMatrix.base
+      val local = cls == classOf[ToInstant] || cls == classOf[ToInstantKept]
+      val options = if (!local) VarkaMatrix.base
         else VarkaMatrix.base.withZoneForm(VarkaEmitOptions.ZoneForm.ONE)
       val bytes = VarkaLoopEmitter.emit(s"VarkaReach${cls.getSimpleName}$lane",
         roots.asJava, 2, 1, null, null, options)
@@ -667,7 +670,8 @@ class VarkaLaneTypeSuite extends SparkFunSuite with VarkaTestWatchdog {
       "RoundToIntegral" + "RoundToScale" +
       "CanonicalFloat" ===
       types.map(_.getSimpleName).toSet - "DecimalWord" - "DecimalPair" - "WideMul" -
-        "WordConst" - "ScaleDown" - "PairMul" - "ToLocal" - "ToInstant",
+        "WordConst" - "ScaleDown" - "PairMul" - "ToLocal" - "ToInstant" -
+        "ToInstantKept",
       "every integral node type is emittable at INT but the decimal word and its pair, the " +
         "wide product, the word constant, the scale-down, the pair product and the zone nodes")
     val sqrt = new MathUnary(MathFn.SQRT, new ColumnRef(0, LaneType.DOUBLE))
@@ -715,7 +719,7 @@ class VarkaLaneTypeSuite extends SparkFunSuite with VarkaTestWatchdog {
       "DecimalColumn", "DecimalWord", "DecimalPair", "NullValue", "WidenDecimal",
       "InterleaveDecimal", "ConvertLane", "CrossLane",
       "HashStep", "CanonicalBits", "ReinterpretLane", "WideMul", "WordConst", "ScaleDown",
-      "PairMul", "TableLookup", "ToLocal", "ToInstant"),
+      "PairMul", "TableLookup", "ToLocal", "ToInstant", "ToInstantKept"),
       "the long lane serves the lane-generic subset, VARKA-88's division, VARKA-102's guard, " +
         "the two conversions, which build over the other lane's child whatever the row, " +
         "VARKA-335's bitwise operations, VARKA-336's null-safe equality, VARKA-460's " +

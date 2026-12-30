@@ -323,6 +323,8 @@ final class VarkaVectorWalk {
           VarkaZoneLowering.emitToLocal(cb, n, dense, analysis, s, computed);
       case VarkaZoneNodes.ToInstant n ->
           VarkaZoneLowering.emitToInstant(cb, n, dense, analysis, s, computed);
+      case VarkaZoneNodes.ToInstantKept n ->
+          VarkaZoneLowering.emitToInstantKept(cb, n, dense, analysis, s, computed);
       case DateDiff n -> {
         lane.requireInt(n);
         emitAndValidatedOp(cb, node, n.end(), n.start(), "sub", LANEWISE_VV,

@@ -22,6 +22,7 @@ import java.time.ZoneId;
 import javax.annotation.Nullable;
 
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaZoneNodes.ToInstant;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaZoneNodes.ToInstantKept;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaZoneNodes.ToLocal;
 import org.apache.spark.sql.catalyst.util.DateTimeUtils;
 
@@ -86,6 +87,8 @@ public record VarkaChronoZone(String id, VarkaChronoZoneChanges data) implements
         case EARLIER -> VarkaChronoZoneChanges.Rule.EARLIER;
         case GAP_END -> VarkaChronoZoneChanges.Rule.GAP_END;
       }, least, greatest, steps, args, first);
+      case ToInstantKept _ -> data.toInstantArgs(
+          VarkaChronoZoneChanges.Rule.KEPT, least, greatest, steps, args, first);
     }
   }
 }
