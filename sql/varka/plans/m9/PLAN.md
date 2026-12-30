@@ -136,6 +136,8 @@ cheaper models from written task plans?
 - **G6. The post.** What of Spark's datetime surface now runs in kernels, how that is known, how
   much faster it is, and how much of it the cheaper models built. *29 December 2026*
   (decision 3): in place of the last, how the fan-out was built, from the ledger.
+  *30 December 2026*, by the owner's word: two posts, one on `TIMESTAMP` with microseconds, drafted
+  now (row 869), and one on the nanosecond timestamps at the milestone's end (row 676).
 - **G7. Speed where a time zone is read.** A fused `TIMESTAMP_LTZ` expression runs significantly
   faster than vanilla Spark: than the row path of the same build, section by section, and than
   the newest stock Spark release on a timestamp surface. No fused shape is slower than the row
@@ -179,7 +181,7 @@ entries and rows 654 and 661 add the new types.
    still no threshold. They are counted from the ledger's lines of kind `fanout` whose outcome is
    `merged` or `taken-over`: the summary's line a builder adds up every kind but `reference`. The
    ledger's own line for the cheaper models' share stays, and is expected to read 0.
-9. **G6:** the post is published.
+9. **G6:** the post is published. *30 December 2026:* both posts are, rows 869 and 676.
 10. **G7:** on the AMD EPYC 7763 at 256 bits, in the baseline classes of row 655 under a
     daylight-saving zone with a year of instants in no order, every `TIMESTAMP_LTZ` section whose
     kernel reads the zone runs at least five times the row path's rate and every other section at
@@ -784,7 +786,7 @@ The table is one file a row under `rows/`, named by the row's number; `dev/varka
 | G3 remaining features | 30, 89, 95, 103, 664 to 666, 672, and 681 for the upstream they wait on (351, 364 and 366 moved to milestone 10 on 21 December 2026) |
 | G4 nanoseconds | 660 to 662, 673 to 675, 681 and 699 |
 | G5 delivery from task plans (cheaper models until 29 December 2026, decision 3) | 653, 696, 658, 659, 590, the fan-out rows (667 to 669 and 672 to 674), the library's functions (679), and 642 and 646 under them; 801 to 805, from the review at milestone 8's close; 807 and 808; 810 |
-| G6 the post | 676 |
+| G6 the posts | 869 (`TIMESTAMP` with microseconds), 676 (the nanosecond timestamps, at the end) |
 | G7 speed | 655, 678, 657, 685 to 687, 689, 691, 692, 680, 712 for the Arm host's answers, 713 for the two-lane shapes' speed on Arm, and a benchmark section in every `TIMESTAMP_LTZ` row |
 
 ### 3.2 What the carried rows hold
@@ -864,7 +866,7 @@ classes, 662.
 
 **Wave 5.** Rows 673 to 675.
 
-**Wave 6.** Rows 676 and 677.
+**Wave 6.** Rows 676 and 677. Row 869, the first post, waits for waves 2 and 3 alone.
 
 **The paths that set the length.** Zones: row 806 and the new sync, then 654, 655 and 656, with
 679's L2 to L7 and then 678 beside them, 807, then 682, 657 and 690, then 668 to 671. The cheaper
