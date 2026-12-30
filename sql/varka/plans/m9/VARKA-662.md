@@ -1457,6 +1457,9 @@ benchmark's columns reach every outcome the loops decide", which moves to P4 wit
 benchmark whose data it holds. P2 is 705 and P4 662, of which 80 are the estimate of
 the pilot's report in section 11; no other part is over 300.
 
+*29 December 2026:* by the owner's word of that day (`m9/PLAN.md` decision 3), a part below
+that is given to "a cheaper model" and is not built yet is built by a Claude Opus agent.
+
 **Who builds what, and why.** P1a, P1b and T1 are files taken whole from this plan and one
 command that decides, and so is T2a: a cheaper model. P2 is the first compile under the
 repository's own `javac` flags and linters of text that so far met the JDK's `javac` alone, with

@@ -2012,3 +2012,6 @@ legal under ANSI and TRY, and 129 legal pairs in all.
 - P9, P11, P12 and P14 need a JVM and are CI's to score. P13 holds: under 500 counted lines.
 - Command 14 and the Java linters start a JVM and are CI's. Command 10 prints `True 23`.
 
+*29 December 2026.* Parts a and b merged as #2364 and #2378, and the Builds are green, so what was
+left to CI has run and the row is done.
+

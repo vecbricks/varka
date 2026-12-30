@@ -2129,13 +2129,17 @@ jobs:
         python3 dev/varka_msg_check.py --selftest
         python3 dev/varka_merge_pr.py --self-test
         python3 dev/varka_merge_check.py --selftest
+        python3 dev/varka_batch.py --selftest
         python3 dev/varka_matrix_shards.py --selftest
         python3 dev/varka_bench_cpu_retry.py --selftest
         python3 dev/varka_matrix_stragglers.py --selftest
         python3 dev/varka_cpu_class.py --selftest
         python3 dev/varka_bench_sections.py --selftest
+        python3 dev/varka_bench_diff.py --selftest
+        dev/varka_bench_regen.sh --selftest
         dev/varka_precommit.sh --selftest
         dev/varka_surface_build.sh --selftest
+        dev/varka_regen_apply.sh --self-test
         dev/varka_ops/review-covers.sh --self-test
         python3 dev/varka_ops/stale_prs.py --self-test
         python3 dev/varka_plan_lint.py --self-test

@@ -28,8 +28,11 @@ import java.util.Random;
 
 import jdk.incubator.vector.LongVector;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.MethodOrderer;
+import org.junit.jupiter.api.Order;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.TestMethodOrder;
 
 /**
  * That {@link LongRangeOps#leastAndGreatest}, in each of its forms, is vector code where no
@@ -40,11 +43,16 @@ import org.junit.jupiter.api.Test;
  * exception is the form that makes a mask at two long lanes, where C2 on x86 lowers none: the
  * pass never takes it there by itself, and it is left out.
  *
+ * <p>Batches of different kinds, one after the other, come first: C2 may leave a call, and an
+ * object with it, in the path of a batch unlike the ones it compiled the pass for, and the other
+ * test then reads the forms of a JVM that has had such a mix.
+ *
  * <p>Its own JVM at 128 bits under AVX2, the runners' narrow setting, with the template warm-up
  * pinned on; the parent's flags come first, these last.
  */
 @VarkaSuite(ownJvm = true, jvmFlags = {"-XX:+IgnoreUnrecognizedVMOptions", "-XX:UseAVX=2",
     "-XX:MaxVectorSize=16", "-Dvarka.warmup.vectorTemplates=true"})
+@TestMethodOrder(MethodOrderer.OrderAnnotation.class)
 public class VarkaLongRangeAllocationSuite {
 
   private static final int ROWS = 4096;
@@ -61,6 +69,7 @@ public class VarkaLongRangeAllocationSuite {
   }
 
   @Test
+  @Order(2)
   @Tag(VarkaSuite.C2_CODE)
   @DisplayName("the pass at its suite's width allocates within the warm-up's allowance")
   void staysWithinTheAllowance() {
@@ -125,6 +134,67 @@ public class VarkaLongRangeAllocationSuite {
       }
       settle("whole words, " + LongRangeOps.Nulls.WORDS, data.address(), runs.address(),
           runNulls, inRuns, LongRangeOps.DEFAULT_DENSE, LongRangeOps.Nulls.WORDS);
+    }
+  }
+
+  /** The calls of a round over the mixed batches, 1000 of each of the ten kinds. */
+  private static final int MIXED_CALLS = 10_000;
+
+  /** The rounds over batches of one kind, enough calls for C2 to compile the pass's entry. */
+  private static final int ONE_KIND_ROUNDS = 20;
+
+  /** The rows of the mixed batches: whole vectors, whole vectors and a tail, and a tail alone. */
+  private static final int[] MIXED_ROWS = {ROWS, 3, 700, 1, 5};
+
+  @Test
+  @Order(1)
+  @Tag(VarkaSuite.C2_CODE)
+  @DisplayName("the pass allocates nothing over long and short batches, with nulls and without")
+  void mixedBatchesAllocateNothing() {
+    assumeTrue(VarkaAllocationSampler.supported(), "no per-thread allocation counter");
+    assumeTrue(VarkaHostIsa.isX86(System.getProperty("os.arch", "")), "UseAVX is an x86 flag");
+    assumeTrue(LongVector.SPECIES_PREFERRED.length() == lanes(),
+        "the preferred species is not of " + lanes() + " long lanes; the JVM flags did not take");
+    try (Arena arena = Arena.ofConfined()) {
+      MemorySegment data = arena.allocate(ROWS * 8L, 64);
+      MemorySegment validity = arena.allocate((ROWS + 7) / 8L, 64);
+      for (int i = 0; i < ROWS; i++) {
+        data.set(ValueLayout.JAVA_LONG, i * 8L, i * 1_000_003L);
+        // Row 1 of every eight is null.
+        validity.set(ValueLayout.JAVA_BYTE, i / 8, (byte) 0b1111_1101);
+      }
+      long[] out = new long[2];
+      // One kind of batch at first: C2 compiles the pass for it, and may leave calls in the paths
+      // that no batch has taken. Then all kinds, one after the other.
+      for (int round = 0; round < ONE_KIND_ROUNDS; round++) {
+        mixed(data.address(), validity.address(), out, 1, 1);
+      }
+      long least = Long.MAX_VALUE;
+      for (int round = 0; round < ROUNDS
+          && least > VarkaAllocationSampler.FIXED_ALLOWANCE_BYTES; round++) {
+        long before = VarkaAllocationSampler.allocatedBytes();
+        mixed(data.address(), validity.address(), out, MIXED_ROWS.length, 2);
+        least = Math.min(least, VarkaAllocationSampler.allocatedBytes() - before);
+      }
+      // Under five bytes a call of one kind: a reading itself may allocate, and no object is so
+      // small.
+      if (least > VarkaAllocationSampler.FIXED_ALLOWANCE_BYTES) {
+        fail(MIXED_CALLS + " calls allocated " + least + " bytes at the least");
+      }
+    }
+  }
+
+  /** A round over the first {@code lengths} of the mixed rows, with nulls if {@code kinds} is 2. */
+  private static void mixed(long data, long validity, long[] out, int lengths, int kinds) {
+    for (int k = 0; k < MIXED_CALLS; k++) {
+      int rows = MIXED_ROWS[k % lengths];
+      // The count of lengths is odd, so each comes with nulls and without.
+      boolean nulls = k % kinds == 1 && rows > 1;
+      LongRangeOps.leastAndGreatest(data, nulls ? validity : 0L, nulls ? (rows + 6) / 8 : 0,
+          rows, out);
+      if (out[0] != 0 || out[1] != (rows - 1) * 1_000_003L) {
+        fail(rows + " rows, nulls " + nulls + ": " + out[0] + " to " + out[1]);
+      }
     }
   }
 

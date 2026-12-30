@@ -147,3 +147,7 @@ of the entry is fused. They also still say the interval forms are `TryEval`. The
 committed before `coverage.json` holds the new rows: `--check` refuses it. The `try_eval` entry,
 with `m9/VARKA-661.md`'s query `try_add(c, INTERVAL '1' DAY)`, describes the Spark before
 SPARK-62950 too.
+
+*29 December 2026.* Merged as #2402: the generated files are in, and the `try_add` and
+`try_subtract` lines of `census_curated.txt` name `ym` and `dt`. The two coverage rows with a
+floating `x` are still owed.
