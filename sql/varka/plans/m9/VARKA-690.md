@@ -46,6 +46,9 @@ The base is row 657's part D. Where this section and a later one differ, this on
    Row 688's parts a to d are under parts e and f. Its `VarkaOperandRange` widens the range of a
    `ToInstant` and of a `ToInstantKept` by 18 hours each way over any operand it has a rule for,
    and its tests hold every value to that, so parts e and f add no rule.
+   One test of its suite holds the range of the whole tree of `ts + INTERVAL '1' DAY`. That range
+   is the instants' moved by the days and 36 hours wider each way, so a batch may be counted across
+   a change that no row reaches. It then runs a wider form, or declines, and no answer changes.
 7. **`VarkaLaneTypeSuite` emits each node under the default form, `STEPS_2`.** Parts a and b give
    the new records the form `ONE` there, and part c takes that away.
 8. **Part c's tests are in `VarkaLocalLineSuite`,** the suite of these nodes, and not in
@@ -79,6 +82,9 @@ The base is row 657's part D. Where this section and a later one differ, this on
     for the cast to `DATE`; 4.11 had them stay, unreached.
 14. **Under UTC the cast of a bare column is a copy of the column,** a fused output that no family's
     switch declines, as other casts that change only a type are.
+13. **`ts` plus days is one sum in every zone of one offset,** and not under UTC alone (4.10, 5.6):
+    a calendar day is 24 hours there. With the two folds of the plan, `minute(ts + INTERVAL '1'
+    DAY)` under `+05:30` was deeper than the emitter's limit and stayed on the row path.
 
 ## 1. What this row is
 
@@ -2246,6 +2252,14 @@ cast declines by name in a zone with changes, and the baselines' `refusing` list
 coverage rows over the new column `dy`, two tests of the compiler and four of
 `VarkaTimestampZoneSuite`, over every day of sixteen years, `Africa/Cairo` 2023 among them. They
 pass on the laptop since 29 December. Owed: as part d.
+
+Part f built on `varka-690f-plus-days` on 27 December 2026: `ts` plus a literal day-time interval
+fuses for whole days in both signs, with a time part or without, by the tree of 4.10. Two coverage
+rows, three tests of the compiler, one of the range, four of `VarkaTimestampZoneSuite` with
+`hour(ts + INTERVAL '1' DAY)` among them, and one of the queries suite. They pass on the
+laptop since 29 December. Owed: as part d; and the curated census line of `ntz_plus_dt`, which quotes a coverage
+row that the regeneration writes: `~/varka-ops/state/varka-690f-census.py` edits it, after row
+688's patch of the same line.
 
 ## 12. Seams with the plans written beside this one
 

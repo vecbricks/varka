@@ -6562,6 +6562,30 @@
     "note" : "as hour(ltzy + INTERVAL '1' HOUR)",
     "verified" : "differential"
   }, {
+    "sql" : "ltzy + INTERVAL '1' DAY",
+    "executable" : "ltzy + INTERVAL '1' DAY",
+    "family" : "TIMESTAMP in the session time zone",
+    "form" : "projection",
+    "catalyst" : [ "TimestampAddInterval" ],
+    "casts" : [ ],
+    "operands" : [ "TimestampAddInterval:dt", "TimestampAddInterval:ltz" ],
+    "switches" : [ "spark.sql.codegen.varka.family.zone.enabled" ],
+    "domain" : "if(ltzy IS NULL, NULL, try_add(ltzy, INTERVAL '1' DAY) IS NOT NULL)",
+    "note" : "a calendar day in the zone: the local time moved by it, and back to an instant by the offset the value had where the clocks repeated it; left to the row engine as CAST(dy AS TIMESTAMP) is",
+    "verified" : "differential"
+  }, {
+    "sql" : "ltzy + INTERVAL '-1 02:30:00' DAY TO SECOND",
+    "executable" : "ltzy + INTERVAL '-1 02:30:00' DAY TO SECOND",
+    "family" : "TIMESTAMP in the session time zone",
+    "form" : "projection",
+    "catalyst" : [ "TimestampAddInterval" ],
+    "casts" : [ ],
+    "operands" : [ "TimestampAddInterval:dt", "TimestampAddInterval:ltz" ],
+    "switches" : [ "spark.sql.codegen.varka.family.zone.enabled" ],
+    "domain" : "if(ltzy IS NULL, NULL, try_add(ltzy, INTERVAL '-1 02:30:00' DAY TO SECOND) IS NOT NULL)",
+    "note" : "the whole days as above, then the rest of the interval on the instant",
+    "verified" : "differential"
+  }, {
     "sql" : "hour(ltzy) > 12",
     "executable" : "hour(ltzy) > 12",
     "family" : "TIMESTAMP in the session time zone, in a condition",

@@ -318,7 +318,7 @@ A form is *fused* where the compiler fuses it at emit level 2, the level an x86 
 | `TimeType` (`time`) | LONG | 53 | 38 | 3 | semantics 12 | 0 | 49 |
 | `YearMonthIntervalType` (`ym`) | INT | 55 | 47 | 3 | semantics 5 | 0 | 56 |
 | `DayTimeIntervalType` (`dt`) | LONG | 57 | 51 | 2 | semantics 4 | 0 | 55 |
-| `TimestampType` (`ltz`) | LONG | 76 | 27 | 3 | plumbing 4, semantics 42 | 0 | 33 |
+| `TimestampType` (`ltz`) | LONG | 76 | 27 | 3 | plumbing 4, semantics 42 | 0 | 35 |
 | `TimestampNTZNanosType` (`ntz_ns`) | plain | 5 | 0 | 0 | plumbing 1, semantics 4 | 0 | 0 |
 | `TimestampLTZNanosType` (`ltz_ns`) | plain | 5 | 0 | 0 | plumbing 1, semantics 4 | 0 | 0 |
 
@@ -338,7 +338,7 @@ One row per section of Spark's function registry, and per family of the operator
 | misc | 2 | 2 | 2 | 0 |  |  |
 | conversion, no registry entry | 1 | 0 | 0 | 1 | bool, byte, short, int, bigint, float, double, dec, date, ntz, time, ym, dt, ltz, ntz_ns, ltz_ns | 332, 343, 350, 364, 365, 366, 368, 669, 674 |
 | predicate, no registry entry | 1 | 0 | 1 | 0 | bool, dec | 329, 341, 348, 359, 497, 656, 667 |
-| datetime, no registry entry | 10 | 4 | 9 | 1 | ltz | 339, 671 |
+| datetime, no registry entry | 10 | 4 | 9 | 1 | ltz | 339, 671, 690 |
 | interval, no registry entry | 10 | 6 | 10 | 0 | byte, short, int, bigint, dec, ym | 89, 103, 329, 342, 361, 363 |
 | internals, no registry entry | 1 | 0 | 0 | 0 | bool, byte, short, int, bigint, float, double, dec, date, ntz, time, ym, dt, ltz | 330, 342, 667 |
 
@@ -506,6 +506,11 @@ The cast of a `DATE` column to `TIMESTAMP` is the instant at which the day begin
 the same kernel over the day's midnight, but for a midnight that the clocks skipped, which becomes
 the end of the gap.
 
+A `TIMESTAMP` plus or minus a literal day-time interval fuses. The whole days of the interval are
+calendar days in the zone: `ts + INTERVAL '1' DAY` has the same local time a day later, so it is 23
+or 25 hours on across a change. A result that the clocks repeated keeps the offset `ts` had, and one
+that they skipped moves later by the length of the gap. The rest of the interval is added after.
+
 Each executor reads the time zone rules of its own JVM, as the row engine does there.
 
 What goes to the row engine:
@@ -520,10 +525,11 @@ What goes to the row engine:
   compiler does not know yet. `dayofweek` and `weekday` need no range and fuse.
 * A field of a computed timestamp whose computation holds a node with no range rule, in a zone
   whose offset changes. `EXPLAIN` names the node. A field or a cast over `greatest`, `least`,
-  `IF`, `CASE` or a sum fuses, and so does a `TIMESTAMP` plus a literal interval of under a day; a
-  longer or a column interval is not fused yet.
-* The cast of a `DATE` to `TIMESTAMP` in a zone whose offset changes, on an x86 host whose 64-bit
-  vectors have two lanes: its kernel would be no faster there.
+  `IF`, `CASE` or a sum fuses.
+* A `TIMESTAMP` plus an interval column, whose days differ by row, for now.
+* The cast of a `DATE` to `TIMESTAMP`, and a `TIMESTAMP` plus a literal of a day or more, in a zone
+  whose offset changes, on an x86 host whose 64-bit vectors have two lanes: their kernels would be
+  no faster there.
 * A field in a zone whose rules Varka's own copy of them does not reproduce. No zone of the JDK's
   data is one.
 
@@ -1294,6 +1300,8 @@ The *Switches* column names the family switches that keep the row off Varka, eac
 | `CAST(dy AS TIMESTAMP)` | `zone` | `unix_date(dy) BETWEEN -106751991 AND 106751991` | the instant the day begins: its midnight less the zone's offset, and for a midnight that the clocks skipped the end of the gap; as CAST(ntzy AS TIMESTAMP) in the forms it takes, and left to the row engine on an x86 host of two 64-bit lanes in a zone whose offset changes | not emitted: a local time resolved by the gap's end or by the kept offset, on an x86 host whose 64-bit species have two lanes or fewer: each step compares and blends long lanes under a mask, which C2 does not lower there, so the kernel would run the Vector API's Java fallback, no faster than the row engine |
 | `hour(ltzy + INTERVAL '1' HOUR)` | `zone` | `if(ltzy IS NULL, NULL, try_add(ltzy, INTERVAL '1' HOUR) IS NOT NULL)` | a zoned field over a computed timestamp: the batch's offsets follow the operand's range, worked out from the column's range (VARKA-688) | per-lane: mask broadcast, blend, compare to mask, mask test, mask logic, load or store, other |
 | `minute(greatest(ltzy, ltzy + INTERVAL '-90' MINUTE))` | `intArithmetic`, `zone` | `if(ltzy IS NULL, NULL, try_add(ltzy, INTERVAL '-90' MINUTE) IS NOT NULL)` | as hour(ltzy + INTERVAL '1' HOUR) | per-lane: mask broadcast, blend, compare to mask, mask test, mask logic, load or store, other |
+| `ltzy + INTERVAL '1' DAY` | `zone` | `if(ltzy IS NULL, NULL, try_add(ltzy, INTERVAL '1' DAY) IS NOT NULL)` | a calendar day in the zone: the local time moved by it, and back to an instant by the offset the value had where the clocks repeated it; left to the row engine as CAST(dy AS TIMESTAMP) is | not emitted: a local time resolved by the gap's end or by the kept offset, on an x86 host whose 64-bit species have two lanes or fewer: each step compares and blends long lanes under a mask, which C2 does not lower there, so the kernel would run the Vector API's Java fallback, no faster than the row engine |
+| `ltzy + INTERVAL '-1 02:30:00' DAY TO SECOND` | `zone` | `if(ltzy IS NULL, NULL, try_add(ltzy, INTERVAL '-1 02:30:00' DAY TO SECOND) IS NOT NULL)` | the whole days as above, then the rest of the interval on the instant | not emitted: a local time resolved by the gap's end or by the kept offset, on an x86 host whose 64-bit species have two lanes or fewer: each step compares and blends long lanes under a mask, which C2 does not lower there, so the kernel would run the Vector API's Java fallback, no faster than the row engine |
 
 #### TIMESTAMP in the session time zone, in a condition
 
@@ -2178,10 +2186,10 @@ operands (a row counts once for each type it reads):
 | `date` | 136 | 17 | 0 | 0 | 1 | 0 | 118 |
 | `dec` | 231 | 1 | 52 | 76 | 1 | 0 | 101 |
 | `double` | 150 | 0 | 0 | 1 | 12 | 0 | 137 |
-| `dt` | 64 | 2 | 0 | 11 | 0 | 0 | 51 |
+| `dt` | 66 | 2 | 0 | 11 | 0 | 0 | 53 |
 | `float` | 81 | 0 | 0 | 0 | 0 | 0 | 81 |
 | `int` | 230 | 14 | 0 | 8 | 6 | 1 | 201 |
-| `ltz` | 33 | 0 | 0 | 0 | 0 | 0 | 33 |
+| `ltz` | 35 | 0 | 0 | 0 | 0 | 0 | 35 |
 | `ntz` | 84 | 0 | 0 | 11 | 0 | 0 | 73 |
 | `short` | 67 | 0 | 0 | 1 | 0 | 10 | 56 |
 | `time` | 50 | 6 | 0 | 1 | 1 | 2 | 40 |
@@ -3090,7 +3098,7 @@ coverage table, and regenerated by the same command:
 | `spark.sql.codegen.varka.family.decimalCast.enabled` | `true` | The decimal cast family: the casts of a decimal of precision 18 or less to tinyint, smallint, int, bigint, boolean, double (to precision 15, or at scale 0) and float (to precision 7, or at scale 0), and into such a decimal from another, from an integral type and from boolean, rounding half up where the scale drops (checked under ANSI, null on overflow under LEGACY and TRY); the widening rescale between two decimals that type coercion puts under a comparison is not the family's, its cast of an integral operand into a decimal is. |
 | `spark.sql.codegen.varka.family.rounding.enabled` | `true` | The rounding family: rint over a double; floor, ceil and ceiling over double, bigint and int operands; factorial over an int; and round, bround and truncate over tinyint, smallint and int at a constant scale, and over bigint at every constant scale. |
 | `spark.sql.codegen.varka.family.math.enabled` | `true` | The math family: the math functions over double operands (sin, cos, tan, asin, acos, atan, atan2, sec, csc, cot, sinh, cosh, tanh, asinh, acosh, atanh, exp, expm1, ln, log, log10, log1p, log2, pow, hypot and cbrt), each bit for bit Spark's unless spark.sql.codegen.varka.math.ulpContract.enabled is true; hypot fuses only as its fdlibm port, behind its emit flag, on by default, and otherwise declines naming why. |
-| `spark.sql.codegen.varka.family.zone.enabled` | `true` | The zone family: hour, minute and second of a TIMESTAMP and the cast of a TIMESTAMP to DATE, each read in the session time zone, and the cast of a TIMESTAMP_NTZ or of a DATE to TIMESTAMP, under every zone. |
+| `spark.sql.codegen.varka.family.zone.enabled` | `true` | The zone family: hour, minute and second of a TIMESTAMP and the cast of a TIMESTAMP to DATE, each read in the session time zone, and the cast of a TIMESTAMP_NTZ or of a DATE to TIMESTAMP, and a TIMESTAMP plus a literal day-time interval, under every zone. |
 | `spark.sql.codegen.varka.family.hash.enabled` | `true` | The hash family: hash and xxhash64 over boolean, tinyint, smallint, int, bigint, float, double, date, timestamp_ntz, time, the interval types and a decimal of precision 18 or less, Spark's seed folded through the children and a null child skipped; a float or double child is canonicalised by the floating arithmetic family and a boolean child cast to int by the integral cast family, whose switches it asks too. |
 
 <!-- END generated family switches -->

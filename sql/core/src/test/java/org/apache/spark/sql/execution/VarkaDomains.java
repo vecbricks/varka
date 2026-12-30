@@ -358,6 +358,8 @@ public final class VarkaDomains {
       Map.entry("CAST(dy AS TIMESTAMP) <= ltzy", DAY_OF_2021),
       Map.entry("hour(ltzy + INTERVAL '1' HOUR)", INSTANT_OF_2021),
       Map.entry("minute(greatest(ltzy, ltzy + INTERVAL '-90' MINUTE))", INSTANT_OF_2021),
+      Map.entry("ltzy + INTERVAL '1' DAY", INSTANT_OF_2021),
+      Map.entry("ltzy + INTERVAL '-1 02:30:00' DAY TO SECOND", INSTANT_OF_2021),
       Map.entry("hour(t) + 1", "an hour is at most 23, so the checked add cannot overflow"),
       Map.entry("try_cast(x AS BIGINT)", TRY_WINDOW_UNREACHED),
       Map.entry("try_cast(f AS BIGINT)", TRY_WINDOW_UNREACHED),

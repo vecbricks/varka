@@ -61,7 +61,7 @@ public class VarkaTimestampArithmeticBaselineBenchmark extends VarkaTimestampBas
    */
   static List<Form> forms() {
     return List.of(
-        Form.lead("ts@ + INTERVAL '1' DAY", Fusion.NONE, BatchCheck.KERNEL),
+        Form.lead("ts@ + INTERVAL '1' DAY", Fusion.WHOLE, BatchCheck.ALL_FALL_BACK),
         Form.one("ts@ - ts2@", Fusion.NONE),
         Form.one("ts@ + dt#", Fusion.NONE),
         Form.one("ts@ + INTERVAL '1' MONTH", Fusion.NONE),
@@ -105,6 +105,6 @@ public class VarkaTimestampArithmeticBaselineBenchmark extends VarkaTimestampBas
 
   @Override
   List<Timed> timed(boolean declinesLongConditions) {
-    return grid(VIEW, forms());
+    return refusing(grid(VIEW, forms()), declinesLongConditions);
   }
 }
