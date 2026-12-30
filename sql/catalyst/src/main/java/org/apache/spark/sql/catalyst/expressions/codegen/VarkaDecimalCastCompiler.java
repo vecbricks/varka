@@ -99,7 +99,11 @@ import org.apache.spark.sql.types.DecimalType;
  *       {@code |d| <= Double.MAX_VALUE}, which answers NaN and the infinities null in every
  *       mode, as Spark does, and the unscaled value behind the guard of {@code |v| <= 10^P - 1},
  *       which catches the node's {@code 10^P} for every {@code |d| >= 10^(P - S)}: a null under
- *       LEGACY and TRY and a declined batch under ANSI, where Spark raises.
+ *       LEGACY and TRY and a declined batch under ANSI, where Spark raises;
+ *   <li><b>to {@code TIMESTAMP}</b> ({@link #toInstant}, row 669): the seconds in microseconds,
+ *       truncated;
+ *   <li><b>from {@code TIMESTAMP}</b> ({@link #intoDecimal}, row 669): the microseconds are the
+ *       unscaled value at scale 6, so it is a decimal's rescale.
  * </ul>
  *
  * <p>A guard into a decimal fails under ANSI, where Spark raises
@@ -147,7 +151,9 @@ final class VarkaDecimalCastCompiler {
    * is claimed too, so that the family's switch holds it wherever it sits, but its value is
    * compiled by the decimal compiler, under a comparison, an {@code IN}, a choice or as an
    * output ({@code VarkaDecimalCompiler.output}), which never reaches this arm; coercion's
-   * widening rescale, which this family does not hold, is not claimed.
+   * widening rescale, which this family does not hold, is not claimed. The cast of a {@code
+   * TIMESTAMP} that {@link #instantIntoWide} admits is claimed for the same reason, its pair being
+   * {@code VarkaDecimalCompiler.instantPair}'s.
    */
   static @Nullable VarkaFamilyArm arm(
       Expression e,
@@ -167,8 +173,11 @@ final class VarkaDecimalCastCompiler {
             ? LaneType.DOUBLE : LaneType.FLOAT;
         return () -> toFloating(c, from, lane, inputs, literals, sink);
       }
+      if (VarkaTypes.isLtz(c.dataType())) {
+        return () -> toInstant(c, from, inputs, literals, sink);
+      }
     }
-    if (claimsIntoDecimal(c)) {
+    if (claimsIntoDecimal(c) || instantIntoWide(c)) {
       return () -> sink.decline("a decimal cast's value as an output: the decimal store writes "
           + "it once row 348b admits decimal values (VARKA-157)", c);
     }
@@ -190,8 +199,8 @@ final class VarkaDecimalCastCompiler {
 
   /**
    * Whether {@code c}, a cast into a decimal, is this family's: from a decimal when it rounds or
-   * can overflow ({@code VarkaDecimalCompiler.keepsDigits} fails), and from an integral type or
-   * {@code BOOLEAN}.
+   * can overflow ({@code VarkaDecimalCompiler.keepsDigits} fails), and from an integral or
+   * floating type, {@code BOOLEAN} or a {@code TIMESTAMP}.
    */
   static boolean claimsIntoDecimal(Cast c) {
     if (!(c.dataType() instanceof DecimalType to)) {
@@ -204,7 +213,7 @@ final class VarkaDecimalCastCompiler {
     // A target wider than 18 digits is the wide rows', whose reason value() names.
     return to.precision() <= MAX_PRECISION
         && (integralLane(from).isPresent() || DataTypes.BooleanType.equals(from)
-            || isFloating(from));
+            || isFloating(from) || VarkaTypes.isLtz(from));
   }
 
   /** Whether {@code type} is {@code DOUBLE} or {@code FLOAT}. */
@@ -297,6 +306,25 @@ final class VarkaDecimalCastCompiler {
     });
   }
 
+  /**
+   * {@code CAST(x AS TIMESTAMP)} for a decimal {@code x} of {@code from}: Spark's {@code
+   * decimalToTimestamp}, {@code (x * 1000000).longValue}, in every mode: the product truncated to
+   * a microsecond, and its low 64 bits where it is past a long. With six digits of scale or fewer
+   * that is one multiply, whose wrapping is those low bits; past six the truncated quotient, which
+   * fits.
+   */
+  private static Optional<VarkaVectorIR> toInstant(Cast c, DecimalType from,
+      VarkaSlotTable inputs, VarkaSlotTable literals, DeclineSink sink) {
+    if (from.precision() > MAX_PRECISION) {
+      return sink.decline(VarkaZonedDeclines.reason(c).orElseThrow(), c);
+    }
+    return operand(c, inputs, literals, sink).map(x -> {
+      int k = x.type().scale() - INSTANT.scale();
+      return k > 0 ? truncated(x.unscaled(), x.type().precision(), k, sink)
+          : timesPowerOfTen(x.unscaled(), -k, sink);
+    });
+  }
+
   /** Whether every truncated value of {@code from} fits the integral {@code target}'s range. */
   static boolean fits(DecimalType from, LaneType target) {
     return Decimal.POW_10()[from.precision() - from.scale()] - 1L
@@ -351,6 +379,12 @@ final class VarkaDecimalCastCompiler {
               to.precision()),
           to.precision(), mode), to));
     }
+    if (VarkaTypes.isLtz(from)) {
+      return integralOperand(c, LaneType.LONG, inputs, literals, sink)
+          .map(t -> to.scale() == INSTANT.scale()
+              ? new Scaled(guardDigits(t, to.precision(), mode), to)
+              : rescaled(new Scaled(t, INSTANT), to, mode, sink));
+    }
     LaneType lane = integralLane(from).orElseThrow();
     return integralOperand(c, lane, inputs, literals, sink).map(v -> {
       VarkaVectorIR guarded = sourceCanOverflow(from, to)
@@ -358,6 +392,16 @@ final class VarkaDecimalCastCompiler {
       return new Scaled(timesPowerOfTen(guarded, to.scale(), sink), to);
     });
   }
+
+  /**
+   * The type a {@code TIMESTAMP}'s microseconds are rescaled from: Spark's is {@code DECIMAL(19,
+   * 6)}, whose 19th digit no long-lane decimal has. {@link #rescaled} is still right for every
+   * long: a rescale up guards the operand to 17 digits or fewer, and a rescale down by the 1 to 6
+   * digits here divides behind {@link #magnitudeQuotient}'s guard, which fails the batch at any
+   * magnitude past its window and so at every one past 18 digits. A target of scale 6 alone would
+   * take the 18 digits on trust, and is guarded by itself.
+   */
+  private static final DecimalType INSTANT = DataTypes.createDecimalType(MAX_PRECISION, 6);
 
   /** An integral operand on the long lane: the long itself, or the value sign-extended. */
   static Optional<VarkaVectorIR> integralOperand(Cast c, LaneType lane,
@@ -472,6 +516,20 @@ final class VarkaDecimalCastCompiler {
   }
 
   /**
+   * Whether {@code c} is a cast of a {@code TIMESTAMP} into a decimal wider than 18 digits that
+   * keeps every digit of the microseconds in every eval mode: a scale of 6 or more, and the 13
+   * integral digits that {@code Long.MIN_VALUE} microseconds have. Its pair is the long rescaled.
+   */
+  static boolean instantIntoWide(Cast c) {
+    return VarkaTypes.isLtz(c.child().dataType()) && c.dataType() instanceof DecimalType to
+        && to.precision() > MAX_PRECISION && to.scale() >= INSTANT.scale()
+        && to.precision() - to.scale() >= INSTANT_INTEGRAL_DIGITS;
+  }
+
+  /** The integral digits of the greatest count of microseconds: 19 less the scale of 6. */
+  private static final int INSTANT_INTEGRAL_DIGITS = 13;
+
+  /**
    * The most digits a value of the integral {@code lane} has, {@code Long.MIN_VALUE}'s 19. Unlike
    * {@link #integralDigits}, which gives {@code BIGINT} the 20 of {@code DecimalType.forType},
    * this is the true count, for a target the value must fit.
@@ -487,12 +545,14 @@ final class VarkaDecimalCastCompiler {
   }
 
   /**
-   * The validity of an unguarded cast into a decimal from an integral column: the column's
-   * own. A computed or boolean operand's null test is left to the row engine.
+   * The validity of an unguarded cast into a decimal from an integral or {@code TIMESTAMP}
+   * column: the column's own. A computed or boolean operand's null test is left to the row engine.
    */
   static Optional<Cond> operandValid(Cast c, VarkaSlotTable inputs, VarkaSlotTable literals,
       DeclineSink sink) {
-    Optional<LaneType> lane = integralLane(c.child().dataType());
+    DataType from = c.child().dataType();
+    Optional<LaneType> lane =
+        VarkaTypes.isLtz(from) ? Optional.of(LaneType.LONG) : integralLane(from);
     if (lane.isEmpty() || !(c.child() instanceof BoundReference)) {
       return sink.decline("the validity of a cast into a decimal from a computed or boolean "
           + "operand (VARKA-350)", c);
@@ -503,9 +563,10 @@ final class VarkaDecimalCastCompiler {
   }
 
   /**
-   * Whether a cast from an integral type, {@code BOOLEAN}, {@code DOUBLE} or {@code FLOAT} into
-   * {@code to} can overflow. A floating value always can, being NaN, infinite or past any
-   * precision.
+   * Whether a cast from an integral type, {@code BOOLEAN}, a {@code TIMESTAMP}, {@code DOUBLE} or
+   * {@code FLOAT} into {@code to}, of 18 digits or fewer, can overflow. A floating value always
+   * can, being NaN, infinite or past any precision. A {@code TIMESTAMP} cannot where the target
+   * keeps its 13 integral digits, which leaves a scale of 5 or less.
    */
   static boolean sourceCanOverflow(DataType from, DecimalType to) {
     // A floating value can be NaN, infinite or past any precision.
@@ -514,6 +575,9 @@ final class VarkaDecimalCastCompiler {
     }
     if (DataTypes.BooleanType.equals(from)) {
       return to.precision() == to.scale();
+    }
+    if (VarkaTypes.isLtz(from)) {
+      return to.precision() - to.scale() < INSTANT_INTEGRAL_DIGITS;
     }
     return integralDigits(integralLane(from).orElseThrow()) > to.precision() - to.scale();
   }

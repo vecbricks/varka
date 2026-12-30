@@ -22,12 +22,19 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
+import java.math.BigDecimal;
+import java.math.BigInteger;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Comparator;
 import java.util.List;
+import java.util.Map;
 import java.util.Random;
 import java.util.TreeSet;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.stream.Collectors;
+import java.util.stream.IntStream;
+import java.util.stream.LongStream;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -51,8 +58,9 @@ import org.apache.spark.sql.types.DataTypes;
 
 /**
  * The casts of a {@code TIMESTAMP} that read no time zone, at their edges (row 669 of
- * `m9/PLAN.md`): to {@code BIGINT}, {@code INT}, {@code SMALLINT} and {@code TINYINT}, and to and
- * from {@code DOUBLE} and {@code FLOAT}. Each of the first four is the whole seconds since the
+ * `m9/PLAN.md`): to {@code BIGINT}, {@code INT}, {@code SMALLINT} and {@code TINYINT}, to and
+ * from {@code DOUBLE} and {@code FLOAT}, and to {@code BOOLEAN} and a {@code DECIMAL} of 18 digits
+ * or fewer. Each of the first four is the whole seconds since the
  * epoch, rounded down, and a target that cannot hold them raises under ANSI and is null under
  * LEGACY and TRY. Every kernel's rows are held to {@link VarkaSparkOracle}, Spark's own
  * {@code Cast.eval}, dense and with nulls, on both narrow arms and at two and eight long lanes
@@ -287,6 +295,84 @@ public final class VarkaTimestampCastSuite {
             boolean raises = mode == EvalMode.ANSI() && k.raises(bits(from, v)[0]);
             boolean answered = k.answersMixed(bits(from, 1.5, v), raises || windowed(options));
             assertTrue(!(raises && answered), k.name() + " answered " + v);
+          }
+        }
+      }
+    }
+  }
+
+  /** The options a decimal or boolean cast runs at: two, four and eight long lanes. */
+  private static List<VarkaEmitOptions> laneArms() {
+    return Arrays.stream(new int[] {2, 4, 8}).mapToObj(VarkaMatrixRuns.BASE::withLanesOverride)
+        .toList();
+  }
+
+  @Test
+  @DisplayName("a TIMESTAMP cast to BOOLEAN is false at the epoch to the microsecond alone, for "
+      + "counts across the whole long range")
+  void toBoolean() {
+    for (VarkaEmitOptions options : laneArms()) {
+      Kernel k = kernel(TS, DataTypes.BooleanType, EvalMode.LEGACY(), options);
+      assertTrue(k.answers(counts()), k.name() + " declined a batch");
+    }
+  }
+
+  /** Decimal targets, {@code (p, s)}: scales on both sides of 6, tight and roomy at each. */
+  private static final int[][] DECIMALS = {{18, 6}, {12, 6}, {6, 6}, {18, 7}, {18, 12}, {7, 7},
+      {18, 18}, {18, 5}, {17, 5}, {14, 4}, {18, 3}, {10, 2}, {15, 2}, {3, 1}, {13, 0}, {12, 0}};
+
+  /** The counts around the greatest {@code DECIMAL(p, s)}, where its rounding carries past it. */
+  private static long[] decimalEdges(int p, int s) {
+    var out = new TreeSet<Long>();
+    BigDecimal end = BigDecimal.TEN.pow(p).movePointLeft(s);
+    BigDecimal half = new BigDecimal("0.5").movePointLeft(s);
+    for (BigDecimal v : List.of(end, end.subtract(half), half)) {
+      BigInteger micros = v.movePointRight(6).toBigInteger();
+      if (micros.bitLength() < Long.SIZE - 1) {
+        around(micros.longValueExact(), out);
+        around(-micros.longValueExact(), out);
+      }
+    }
+    return out.stream().mapToLong(Long::longValue).toArray();
+  }
+
+  @Test
+  @DisplayName("a TIMESTAMP cast to a DECIMAL is its microseconds at scale 6, rounded half up "
+      + "below it; past the precision it declines the batch under ANSI, where Spark raises, and "
+      + "is null under LEGACY and TRY; below scale 6 a batch past the division's window declines")
+  void toDecimal() {
+    long[] counts = counts();
+    for (int[] t : DECIMALS) {
+      int dropped = 6 - t[1];
+      long half = dropped <= 0 ? 0 : BigInteger.TEN.pow(dropped).longValueExact() / 2;
+      // magnitudeQuotient's guard: the magnitude and the added half stay below 2^(52 + dropped).
+      long most = dropped <= 0 ? Long.MAX_VALUE : (1L << (52 + dropped)) - 1 - half;
+      // Every fourth count, for time, and every edge.
+      long[] inside = LongStream.concat(
+              IntStream.range(0, counts.length / 4).mapToLong(i -> counts[4 * i]),
+              Arrays.stream(decimalEdges(t[0], t[1])))
+          .filter(v -> dropped <= 0 || v >= -most && v <= most).toArray();
+      // The least magnitude past the precision, where the window reaches it.
+      boolean overflows = BigInteger.TEN.pow(t[0] - t[1] + 6).subtract(BigInteger.valueOf(half))
+          .compareTo(BigInteger.valueOf(most)) <= 0;
+      for (var mode : MODES) {
+        for (VarkaEmitOptions options : laneArms()) {
+          Kernel k = kernel(TS, DataTypes.createDecimalType(t[0], t[1]), mode, options);
+          Map<Boolean, List<Long>> byRaise = mode != EvalMode.ANSI()
+              ? Map.of(false, Arrays.stream(inside).boxed().toList(), true, List.of())
+              : Arrays.stream(inside).boxed().collect(Collectors.partitioningBy(k::raises));
+          List<Long> raising = byRaise.get(true);
+          assertEquals(mode == EvalMode.ANSI() && overflows, !raising.isEmpty(), k.name());
+          assertTrue(k.answers(byRaise.get(false).stream().mapToLong(Long::longValue).toArray()),
+              k.name() + " declined counts Spark answers");
+          // The raising count nearest zero, which a guard a step too wide would answer.
+          raising.stream().min(Comparator.comparingLong(Math::abs)).ifPresent(v ->
+              assertNotEquals(0, k.status(new long[] {0, v}), k.name() + " answered " + v));
+          if (dropped > 0) {
+            for (long v : new long[] {most + 1, -most - 1, Long.MIN_VALUE, Long.MAX_VALUE}) {
+              assertNotEquals(0, k.status(new long[] {0, v}), k.name() + " answered " + v);
+              assertEquals(0, k.statusOverNull(v), k.name() + " declined a null row's " + v);
+            }
           }
         }
       }

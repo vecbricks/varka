@@ -4200,6 +4200,34 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
     }
   }
 
+  test("the casts between a DECIMAL and a TIMESTAMP decline on a two-lane host, and those " +
+      "between a BOOLEAN and a TIMESTAMP fuse; a null test over one that cannot overflow fuses") {
+    val twoLane = new VarkaAdmission(java.util.Set.of(), true)
+    val instant = AttributeReference("ts", TimestampType)()
+    val x = AttributeReference("x", DecimalType(16, 9))()
+    val b = AttributeReference("b", BooleanType)()
+    def reasons(e: Expression, admission: VarkaAdmission): Seq[String] =
+      VarkaExpressionCompiler.declines(Seq(out(e)), Seq(instant, x, b), VarkaEmitOptions.DEFAULTS,
+        admission).asScala.values.map(_.reason).toSeq
+    val targets = Seq(DecimalType(12, 2), DecimalType(18, 6), DecimalType(20, 6),
+      DecimalType(38, 10))
+    for (e <- Cast(x, TimestampType) +: targets.map(Cast(instant, _))) {
+      assert(reasons(e, twoLane) === Seq(VarkaDecimalCompiler.TWO_LANE_READ_REASON), e)
+      assert(reasons(e, VarkaAdmission.NO_HOST_REFUSAL).isEmpty, e)
+    }
+    for (e <- Seq(Cast(instant, BooleanType, None, EvalMode.LEGACY),
+        Cast(b, TimestampType, None, EvalMode.LEGACY)); admission <- Seq(twoLane,
+        VarkaAdmission.NO_HOST_REFUSAL)) {
+      assert(reasons(e, admission).isEmpty, e)
+    }
+    for (to <- Seq(DecimalType(15, 2), DecimalType(20, 6))) {
+      assert(reasons(IsNull(Cast(instant, to)), VarkaAdmission.NO_HOST_REFUSAL).isEmpty, to)
+    }
+    // One whose guard nulls a lane or fails the batch is left to the row engine.
+    assert(reasons(IsNull(Cast(instant, DecimalType(12, 2))), VarkaAdmission.NO_HOST_REFUSAL)
+      .nonEmpty)
+  }
+
   test("time_bucket of an NTZ value by two long divisions declines on a two-lane host whose " +
       "conversions fall back") {
     // A width under a day that divides it, or more than one whole day, divides by a long
