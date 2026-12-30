@@ -1169,7 +1169,10 @@ def cast_rows(src, dst):
         if (src, dst) == ("ltz", "date"):
             return "657,669"
         return "690,669" if dst == "ltz" and src in ("date", "ntz") else "669"
-    # The decimal and interval casts both ways, and the coarser day-time interval casts, are row
+    # A year-month interval's casts to a decimal are row 672's.
+    if (src, dst) == ("ym", "dec"):
+        return "672"
+    # The other decimal and interval casts, and the coarser day-time interval casts, are row
     # 103's casts step (VARKA-103.md 8, settlement 5).
     if lanes in ({"dec", "ym"}, {"dec", "dt"}) or (src, dst) == ("dt", "dt"):
         return "103"
@@ -1218,9 +1221,13 @@ CONTEXT_CASTS = {
 
 # The pairs that fuse only from a form the coverage table has no column of, so that no row over
 # its columns can cast them as a plan does: the probe holds every form, and a row writing the cast
-# over a literal shows nothing, since the optimizer folds it. Each must still fuse in the probe;
-# one that a coverage row comes to cast leaves this list.
-UNSHOWN_CASTS: dict[tuple[str, str], str] = {}
+# over a literal shows nothing, since the optimizer folds it. A pair that LEGACY alone allows is
+# here too, since the table resolves its rows under ANSI. Each must still fuse in the probe; one
+# that a coverage row comes to cast leaves this list.
+UNSHOWN_CASTS: dict[tuple[str, str], str] = {
+    ("bool", "ltz"): "legal under LEGACY alone (row 669)",
+    ("ltz", "bool"): "legal under LEGACY alone (row 669)",
+}
 
 
 def casts_fused(root=ROOT):
