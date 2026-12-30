@@ -159,8 +159,7 @@ smallest, with its reason.
 
 **Which CPU leads.** If part A has a 512-bit file, the text leads with it and the 7763 stands beside
 it in Figure 1, as the owner chose for milestone 8's haversine post (`m8/VARKA-782.md` 9, 20
-December 2026). If not, the 7763 leads. The owner may turn this round; only the first paragraph and
-the order of two panels change.
+December 2026). If not, the 7763 leads. The owner agreed on 30 December 2026.
 
 **Rules for the text:** no task ids, row or pull request numbers above section 7; every word that a
 Spark user may not know is explained in a clause where it first stands (kernel, partial aggregate,
@@ -230,9 +229,7 @@ sync did it: line up every stored run of the class before anything is quoted
    say it, and section 7 of the post says that no file was read.
 2. *A comparison with another cache is asked for.* Spark's default cache is not Arrow, and a reader
    may ask whether Spark is faster there. Decision 6 fixes the comparison, so the post says in one
-   sentence that Spark's own cache format was not timed. If the owner wants it timed, part A gets a
-   third session with Spark's default serializer, in a JVM of its own since the serializer is one a
-   process, about 60 lines.
+   sentence that Spark's own cache format was not timed. The owner agreed on 30 December 2026.
 3. *A row lands after part A and moves a number.* The post quotes one commit and names it. The runs
    are repeated only if a query's time moves by more than 10%.
 4. *The post reads as a specification.* The owner has rejected posts for that. The page goes to the
