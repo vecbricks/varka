@@ -294,8 +294,8 @@ public class VarkaFilterEvaluator extends VarkaEvaluatorBase {
    * rather than on this method's output shape.
    *
    * <p>Columns whose input is a fixed-width Arrow vector with exactly the batch's rows compact by a
-   * typed scalar copy into a fresh Arrow vector of the same type (keeping them kernel-servable
-   * upstream of the next Varka node), the 4-byte ones by the {@code compress(mask)} lane move;
+   * typed copy into a fresh Arrow vector of the same type (keeping them kernel-servable upstream
+   * of the next Varka node), the 4-byte and 8-byte ones by {@link SelectionVectorOps};
    * every other column goes through one per-row pass with the standard row-to-column converter,
    * the same machinery as the projection residuals.
    *
@@ -339,8 +339,8 @@ public class VarkaFilterEvaluator extends VarkaEvaluatorBase {
           // of the source's own type, and copyFromSafe copies value and validity together.
           var dst = (BaseFixedWidthVector) src.getTransferPair("varka" + j, taskAllocator())
               .getTo();
-          columns[j] = src.getTypeWidth() == 4
-              ? compactInt32(dst, src, selection, len, count, owned)
+          columns[j] = src.getTypeWidth() == 4 || src.getTypeWidth() == 8
+              ? compactLanes(dst, src, selection, len, count, owned)
               : compactFixed(dst, src, selection, len, count, owned);
         } else {
           generic[genericCount++] = j;
@@ -386,20 +386,22 @@ public class VarkaFilterEvaluator extends VarkaEvaluatorBase {
   }
 
   /**
-   * The {@code compress(mask)} compaction for 4-byte fixed-width Arrow vectors - date32 and int32,
-   * every width Varka produces today. Width 8 would arrive with a new lane type and everything
-   * else keeps the per-row typed copy below. It is a width check rather than a type check on
-   * purpose: a future Arrow type of the right width is served correctly by a bit-for-bit lane move.
+   * The compaction of fixed-width Arrow vectors of 4 bytes a value ({@code compactInts}) and of 8
+   * ({@code compactLongs}); every other width keeps the per-row typed copy below. It is a width
+   * check rather than a type check on purpose: the copy moves bits, so it serves any Arrow type of
+   * the right width.
    *
    * <p>The destination is allocated with one whole lane group of slack past {@code count} so that
-   * {@code SelectionVectorOps.compactInts} can store unmasked - a masked store costs 2.3x-2.9x and
+   * {@link SelectionVectorOps} can store unmasked - a masked store costs 2.3x-2.9x and
    * this would otherwise pay one per lane group - and {@code setValueCount(count)} afterwards is
    * what makes the slack invisible to every consumer.
    */
-  private ColumnVector compactInt32(BaseFixedWidthVector dst, BaseFixedWidthVector src,
+  private ColumnVector compactLanes(BaseFixedWidthVector dst, BaseFixedWidthVector src,
       VarkaSelection selection, int len, int count, List<ColumnVector> owned) {
+    boolean longs = src.getTypeWidth() == 8;
     try {
-      dst.allocateNew(count + SelectionVectorOps.intLanes());
+      dst.allocateNew(
+          count + (longs ? SelectionVectorOps.longLanes() : SelectionVectorOps.intLanes()));
     } catch (Throwable e) {
       closeQuietly(dst, "a Varka compaction vector after a failed allocation");
       throw e;
@@ -419,17 +421,19 @@ public class VarkaFilterEvaluator extends VarkaEvaluatorBase {
           VarkaMemorySanitizer.register("compaction output data", 0, dst.getDataBuffer());
           VarkaMemorySanitizer.register("compaction output validity", 0, dst.getValidityBuffer());
         }
-        SelectionVectorOps.compactInts(
-            src.getDataBuffer().memoryAddress(),
-            hasNulls ? src.getValidityBuffer().memoryAddress() : 0L,
-            hasNulls,
-            selection.mask(),
-            len,
-            count,
-            dst.getDataBuffer().memoryAddress(),
-            dst.getDataBuffer().capacity(),
-            dst.getValidityBuffer().memoryAddress(),
-            dst.getValidityBuffer().capacity());
+        long srcData = src.getDataBuffer().memoryAddress();
+        long srcValidity = hasNulls ? src.getValidityBuffer().memoryAddress() : 0L;
+        long dstData = dst.getDataBuffer().memoryAddress();
+        long dstDataBytes = dst.getDataBuffer().capacity();
+        long dstValidity = dst.getValidityBuffer().memoryAddress();
+        long dstValidityBytes = dst.getValidityBuffer().capacity();
+        if (longs) {
+          SelectionVectorOps.compactLongs(srcData, srcValidity, hasNulls, selection.mask(), len,
+              count, dstData, dstDataBytes, dstValidity, dstValidityBytes);
+        } else {
+          SelectionVectorOps.compactInts(srcData, srcValidity, hasNulls, selection.mask(), len,
+              count, dstData, dstDataBytes, dstValidity, dstValidityBytes);
+        }
       } finally {
         VarkaMemorySanitizer.end();
       }
