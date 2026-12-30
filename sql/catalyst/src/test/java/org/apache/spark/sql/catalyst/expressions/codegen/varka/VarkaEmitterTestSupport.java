@@ -90,7 +90,7 @@ public final class VarkaEmitterTestSupport {
       cap.setAccessible(true);
       return (int) cap.invoke(null, options, root);
     } catch (ReflectiveOperationException e) {
-      throw new AssertionError(e);
+      throw new IllegalStateException(e);
     }
   }
 
