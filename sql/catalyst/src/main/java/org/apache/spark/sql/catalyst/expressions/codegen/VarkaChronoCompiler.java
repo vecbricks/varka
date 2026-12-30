@@ -481,7 +481,8 @@ final class VarkaChronoCompiler {
    * to the row engine.
    *
    * <p>The terms are summed so that the late ones, the end's, pass through the fewest nodes: over a
-   * column the tree is then as deep as the chain cap of a kernel of two lanes allows.
+   * column the tree is then 16 deep, the chain cap of a kernel of int and long lanes where a long
+   * vector has two lanes.
    */
   static Optional<VarkaVectorIR> monthsBetween(
       Expression whole,
@@ -597,8 +598,9 @@ final class VarkaChronoCompiler {
    * origin are foldable, as the analyzer requires.
    *
    * <p>The tree stands 15 or 16 levels high for a width of one month, within the chain cap of a
-   * kernel of int and long lanes, and 18 or 19 for a wider width, whose division of {@code d}
-   * adds three: at the default cap a wider width is declined by the fused budget.
+   * kernel of int and long lanes at every vector width, and 18 or 19 for a wider width, whose
+   * division of {@code d} adds three: the fused budget declines a wider width where a long vector
+   * is narrower than 256 bits.
    *
    * <p>A batch goes to the row engine where it holds a count whose day is outside
    * {@link VarkaNodeCompiler#ntzDay}'s range, or a bucket whose start is more months from the
