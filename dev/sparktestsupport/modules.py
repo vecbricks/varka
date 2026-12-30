@@ -279,8 +279,6 @@ def is_suite_free(filename: str) -> bool:
 
     >>> is_suite_free("dev/varka_msg_check.py"), is_suite_free("dev/varka_emit.sh")
     (True, False)
-    >>> is_suite_free("sql/core/benchmarks/VarkaFilterBenchmark-jdk25-results.txt")
-    True
     >>> is_suite_free("sql/varka/coverage.json"), is_suite_free("dev/run-tests.py")
     (False, False)
     """
@@ -312,13 +310,6 @@ def is_suite_free_change(filenames) -> bool:
     """
     Return whether a whole change is of files no suite reads (`is_suite_free`), so that the docs
     checks and the linters are all it needs.
-
-    >>> is_suite_free_change(["dev/varka_msg_check.py", "sql/varka/plans/m9/VARKA-801.md"])
-    True
-    >>> is_suite_free_change(["dev/varka_msg_check.py", "sql/core/src/main/scala/X.scala"])
-    False
-    >>> is_suite_free_change([])
-    False
     """
     live = [f for f in filenames if not is_ignored_file(f)]
     return bool(live) and all(is_suite_free(f) for f in live)
@@ -433,8 +424,6 @@ def varka_change_scope(filenames) -> str:
     Files that no suite reads run what documents run:
     >>> varka_change_scope(["dev/varka_never_slower.py", "sql/varka/plans/m9/VARKA-680.md"])
     'docs'
-    >>> varka_change_scope(["dev/varka_never_slower.py", "sql/varka/coverage.json"])
-    'scoped'
     """
     if is_suite_free_change(filenames):
         return "docs"

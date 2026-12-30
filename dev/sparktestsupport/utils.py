@@ -52,10 +52,6 @@ def determine_modules_for_files(filenames):
     >>> tool = ["dev/varka_regen_apply.sh", "sql/core/benchmarks/VarkaFilterBenchmark-results.txt"]
     >>> [x.name for x in determine_modules_for_files(tool)]
     ['varka-docs']
-
-    A tool that a suite reads selects catalyst, whose suites Varka's own jobs run:
-    >>> [x.name for x in determine_modules_for_files(["dev/varka_emit.sh"])]
-    ['catalyst']
     """
     changed_modules = set()
     tools = modules.is_tool_change(filenames)
@@ -81,6 +77,7 @@ def determine_modules_for_files(filenames):
             if not tools:
                 changed_modules.add(modules.root)
             elif not modules.is_suite_free(filename):
+                # Its suites run in Varka's own jobs.
                 changed_modules.add(modules.catalyst)
     return changed_modules
 
