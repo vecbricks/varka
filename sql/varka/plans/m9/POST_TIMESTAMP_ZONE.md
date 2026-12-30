@@ -1,7 +1,7 @@
 # The hour of a timestamp depends on where you ask
 
 *First draft of row 869's post, 30 December 2026. Not published. It waits for the kernels it speaks
-of to be merged and measured: every `TODO(measure)` below is a number that does not exist yet, and
+of to be merged. Every number is measured, and
 every `CHECK(owner)` in a comment is a sentence for the owner to confirm or strike.*
 
 `hour(ts)` looks like the cheapest question in SQL. On two million cached timestamps, with the
@@ -55,10 +55,11 @@ kernel starts with the first offset. For each change it compares: at or after th
 it takes the new offset. At the end it adds the offset it holds. No row waits for a lookup.
 <!-- The BLEND step, the default: VarkaZoneLowering.emitToLocal. -->
 
-The same step serves `minute`, `second`, `dayofweek` and `CAST(ts AS DATE)`. The cast goes from 70.5 nanoseconds a row to 5.5, on another machine.
+The same step serves `minute`, `second`, `dayofweek` and `CAST(ts AS DATE)`. The cast goes from 70.5 nanoseconds a row to 5.5, on another machine. `year(ts)`, which needs the
+calendar as well, goes from 62.1 to 5.2 on a machine of that kind.
 <!-- 70.5 and 5.5: sql/core/benchmarks/VarkaTimestampCastsBaselineBenchmark-jdk25-runner-epyc9v45-results.txt, section "TIMESTAMP CAST(ts AS DATE), America/Los_Angeles, a year in no order, no nulls", Per Row(ns). -->
 
-`TODO(measure): year(ts), Spark and Varka, ns a row, one year in no order.`
+<!-- 62.1 and 5.2: sql/core/benchmarks/VarkaTimestampFieldsBaselineBenchmark-jdk25-runner-epyc9v45-results.txt, section "TIMESTAMP year(ts), America/Los_Angeles, a year in no order, no nulls", Per Row(ns); pull request 2597, run 52817844199. -->
 
 ![Time per row, Spark against Varka, for one year and for ten](figures/svg/fig99-time-per-row.svg)
 
@@ -160,7 +161,7 @@ other nine cost almost nothing. The way back has no table yet.
 ## How this was measured
 
 Each number is one run on a GitHub-hosted machine, on one core with JDK 25. `hour(ts)` and
-`dayofweek(ts)` ran on an Intel Xeon 6975P-C, as did the table. The cast to a date and `date_trunc`
+`dayofweek(ts)` ran on an Intel Xeon 6975P-C, as did the table. The cast to a date, `year(ts)` and `date_trunc`
 ran on an AMD EPYC 9V45, the two casts to `TIMESTAMP` on an EPYC 9V74, and adding a day on an older
 Intel Xeon 8370C. All have 512-bit vectors. "Spark" is Spark's own row-by-row code in the same build, with Varka switched off, not a
 stock release. The data is two million rows in Spark's cache, so reading files is not part of it.
