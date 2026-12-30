@@ -1220,7 +1220,11 @@ To be written when the row closes.
 - **A fact the port brought out:** the only bucket that starts at a whole second is the first,
   since 2^39 microseconds is a whole number of seconds only 15625 at a time. So no zone changes at
   the first instant of another bucket, and the test of that case gives `pack` the change itself.
-- **Owed:** the four cells, from `Varka width audit`; `operator_census.json`, on the laptop; the
+- **The four cells**, read from run 52610079092 of `Varka width audit` on 30 December 2026: all as
+  this plan expects. On an EPYC 9V45, `int.MIN`, `long.gather`, `long.gather_then_int` and
+  `long.int_then_gather` are `I` with 0.0 bytes a row at 512 and at 256 bits; at 128 bits `int.MIN`
+  is `I` and `long.gather` is `F`, 120 bytes a row. On the Arm runner, which has SVE, both are `I`.
+- **Owed:** `operator_census.json`, on the laptop; the
   three planted faults, which need a JVM.
 
 ### Part b, built on `varka-686b-kernel`, 30 December 2026
