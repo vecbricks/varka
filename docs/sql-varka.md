@@ -538,8 +538,10 @@ What goes to the row engine:
   range of a long goes there too, or a local time within 36. Both are counted under `batch-args`,
   and the second under `value-range` where the offset is fixed. For `convert_timezone` both limits
   hold, the first for the instant between its two zones.
-* The calendar fields, `year(ts)` to `weekofyear(ts)`, for now: they read the date, whose range the
-  compiler does not know yet. `dayofweek` and `weekday` need no range and fuse.
+* A batch with a local date before 1 March -12799 or after 15 August 33134, for `year(ts)` to
+  `weekofyear(ts)`, `last_day(ts)`, `add_months(ts, n)` and `trunc(ts, fmt)` by a month or more.
+  They fuse, and are exact between those days only. `dayofweek(ts)`, `weekday(ts)`,
+  `next_day(ts, day)` and `trunc(ts, 'WEEK')` have no such limit.
 * A field of a computed timestamp whose computation holds a node with no range rule, in a zone
   whose offset changes. `EXPLAIN` names the node. A field or a cast over `greatest`, `least`,
   `IF`, `CASE` or a sum fuses.
