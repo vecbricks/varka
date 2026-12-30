@@ -439,6 +439,10 @@ Workflow steps call these; a person runs them to read a run or to test the step.
   its outcomes. `[no JVM]` `dev/varka_ci_merge_test.sh`
 - `dev/varka_scope.py`: classify a change by its files as `spark`, `scoped`, `docs` or `none`,
   for the Build's precondition. `[no JVM]` `git diff --name-only BASE HEAD | dev/varka_scope.py`
+  A change of tools, benchmark results and plans that no suite reads is `docs`: the docs checks
+  and the linters run, no suite. The rules are `varka_suite_free_regexes` and
+  `varka_suite_read_regexes` in `dev/sparktestsupport/modules.py`, and
+  `dev/sparktestsupport/tests/test_varka_scope.py` holds the table of changes and their jobs.
 - `dev/varka_ci_admit.py`: the Build's `admit` job: let a full-matrix Build start only while
   few others are ahead. `[no JVM]` needs GitHub. `dev/varka_ci_admit.py --self-test`
 - `dev/varka_ci_ledger.py`: the ledger of CI failures and flakes, `sql/varka/matrix/ledger.tsv`.

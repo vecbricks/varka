@@ -170,10 +170,12 @@ FULL = re.compile(
 # reads a markdown file (a plan, a skill) checks its text, which no configuration changes. The
 # fan-out's cards, plans and ledger are read by `dev/varka_fanout.py` alone, in the docs job. A
 # post's figure is a script and the drawing it writes: `VarkaMethodNamesSuite` reads two of the
-# scripts for the names of methods, which no configuration changes either.
+# scripts for the names of methods, which no configuration changes either. The step budget and the
+# never-slower list are read by one tool each, no suite.
 NONE = re.compile(
     r"\.md$|^docs/|^dev/|^\.github/|^sql/varka/plans/m\d+/fanout/"
     r"|^sql/varka/plans/figures/(fig[^/]+\.py|svg/fig[^/]+\.svg)$"
+    r"|^sql/varka/ci/(step-budget|never-slower)\.tsv$"
 )
 # Benchmark-only code and its results: the `sql/varka/bench` module and the engine's JMH sources
 # and results, a benchmark class under any `src/test`, and a `benchmarks/` results file. No bin
