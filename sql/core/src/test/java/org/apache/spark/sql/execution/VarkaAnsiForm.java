@@ -392,18 +392,6 @@ public final class VarkaAnsiForm {
         "dt / f")) {
       out.put(sql + "\t" + FALSE_AND, sql.contains("/") ? ymQuotientGuard : ymProductGuard);
     }
-    // The months between two local times are 16 deep, the chain cap of a tree of ints and longs,
-    // so one node more of any kind declines.
-    String monthsBetween = "the tree is as deep as the chain cap alone (VARKA-671), and one node "
-        + "deeper here";
-    for (String sql : List.of(
-        "timestampdiff(MONTH, TIMESTAMP '2019-08-20 12:00:00', ltzy)",
-        "timestampdiff(QUARTER, ltzy, TIMESTAMP '2019-08-20 12:00:00')",
-        "timestampdiff(YEAR, TIMESTAMP '2019-08-20 12:00:00', ltzy)")) {
-      for (String position : List.of(CASE_ARM, COALESCE_TAIL, FALSE_AND)) {
-        out.put(sql + "\t" + position, monthsBetween);
-      }
-    }
     // A bigint, a decimal, a day-time interval's whole units or a TIME's whole seconds, narrowed
     // to a narrow type, or the TINYINT bit of a bigint, as a COALESCE argument beside a narrow
     // column: a narrow choice in a long kernel, which has no lowering there (VARKA-332.md 10.1).

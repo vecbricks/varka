@@ -1913,9 +1913,10 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
           s"SECOND AND INTERVAL '${daySecond(bucketWindow)}' DAY TO SECOND")),
       // time_bucket by one month (VARKA-664): the origin moved by whole months, the two AddMonths
       // counts under the month guard, which from the epoch is the count of months to the value. A
-      // wider width is over the chain cap of a mixed-lane kernel.
+      // wider width is 18 or 19 levels deep, over the chain cap of a mixed-lane kernel at 128 bits.
       Row("time_bucket(INTERVAL '1' MONTH, ntz)", "two month shifts of the origin's date, the " +
-        "later one where it is not past the value's date; a wider width passes the chain cap",
+        "later one where it is not past the value's date; a wider width by one more division, " +
+        "past the chain cap where a long vector has two lanes",
         domain = Some("unix_date(CAST(ntz AS DATE)) BETWEEN " +
           s"${LocalDate.EPOCH.plusMonths(minMonths).toEpochDay} AND " +
           s"${LocalDate.EPOCH.plusMonths(maxMonths + 1L).toEpochDay - 1}")))),
@@ -2093,12 +2094,16 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
         domain = Some(dyDayBound)),
       Row("timestampdiff(MONTH, TIMESTAMP '2019-08-20 12:00:00', ltzy)", "the whole months from " +
         "the start's local date to the day its whole days end on, both guarded as year(ltzy)'s " +
-        "is; under a comparison, a CASE or a coalesce the tree is past the chain cap",
+        "is; where a long vector has two lanes a comparison of it is past the chain cap",
         domain = Some(ltzyFieldDays)),
       Row("timestampdiff(QUARTER, ltzy, TIMESTAMP '2019-08-20 12:00:00')", "three months, " +
         "truncated toward zero", domain = Some(ltzyFieldDays)),
       Row("timestampdiff(YEAR, TIMESTAMP '2019-08-20 12:00:00', ltzy)", "twelve months, " +
         "truncated toward zero", domain = Some(ltzyFieldDays)),
+      Row("timestampdiff(MONTH, dy, ltzy)", "from the instant at which the date begins; past " +
+        "the chain cap where a long vector has two lanes",
+        domain = Some(s"$ltzyFieldDays AND unix_date(dy) BETWEEN " +
+          s"${VarkaRangeAnalysis.NTZ_MIN_DAYS} AND ${VarkaChrono.NARROW_MAX_DAYS}")),
       Row("ltzy + (ntzy - TIMESTAMP_NTZ '2021-06-01 00:00:00')", "an interval that differs by " +
         "row: its whole days, truncated toward zero, move the local time, and its rest the instant",
         domain = Some(tryDomain("try_add(ltzy, ntzy - TIMESTAMP_NTZ '2021-06-01 00:00:00')",
@@ -2154,6 +2159,11 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
         domain = Some(ltzyFieldDays)),
       Row("timestampadd(YEAR, -1, ltzy)", "as ltzy - INTERVAL '12' MONTH",
         domain = Some(ltzyFieldDays)),
+      // A calendar step and a field or the date of its result: int and long lanes, 23 and 21 deep.
+      Row("hour(ltzy + INTERVAL '1' MONTH)", "the sum, and hour(ltzy) of it; past the chain cap " +
+        "where a long vector has two lanes", domain = Some(ltzyFieldDays)),
+      Row("CAST(date_trunc('MONTH', ltzy) AS DATE)", "the cut, and the local date of it; past " +
+        "the chain cap where a long vector has two lanes", domain = Some(ltzyFieldDays)),
       // A unit under a day is added to the instant in every zone: the TIMESTAMP_NTZ kernel.
       timestampAddDomain("HOUR", "INTERVAL '1' HOUR", "i", None, "ts"),
       timestampAddDomain("HOUR", "INTERVAL '1' HOUR", "l",

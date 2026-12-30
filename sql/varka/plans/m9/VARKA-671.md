@@ -614,6 +614,84 @@ holds it.
 
 *Against vechrono.* As in part a: its `TruncatedTo.wholeUnits` shifts and then divides, rounding down.
 
+**Part f is built** on the branch `varka-671f-cap-32`: the chain cap of question 1. It is not in
+section 4. It has not been compiled or run yet.
+
+*The rule.* `VarkaEmitBudget.capOf` gives 32 (`INT_LONG_MAX_CHAIN_DEPTH`) to a tree that holds the
+int and the long lane and no other, where the long vector has 256 bits or more
+(`LONG_LANE_DEEP_MIN_BITS`, or the driver's width that a session carries), and 16 below. A tree with
+a third lane, a `DOUBLE` or a narrow one, keeps 16 everywhere, since nothing measured one.
+
+*The measurement.* `VarkaChainDepthBenchmark` with the two mixed sections of the branch
+`varka-671-chain-bench`, 30 December 2026, one run a line, nanoseconds a row, fused against Spark's
+row path, no nulls:
+
+| CPU, bits | months, 16 | 24 | 32 | buckets, 16 | 24 | 32 |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: |
+| EPYC 9V74, 512 | 3.8 / 83.5 | 10.6 / 133.2 | 5.1 / 192.5 | 6.7 / 110.6 | 7.1 / 92.6 | 14.5 / 210.0 |
+| EPYC 9V74, 256 | 5.3 / 84.3 | 16.3 / 133.2 | 7.5 / 191.0 | 10.2 / 109.7 | 10.3 / 92.3 | 22.8 / 211.0 |
+| EPYC 7763, 256 | 12.5 / 93.5 | 28.1 / 155.2 | 16.5 / 234.1 | 15.1 / 136.4 | 17.0 / 111.6 | 33.5 / 263.6 |
+| Xeon 6975P-C, 128 | 27.7 / 67.1 | 59.2 / 110.7 | 66.7 / 157.6 | 57.2 / 97.9 | 49.1 / 81.5 | 108.1 / 179.7 |
+
+At 256 and 512 bits every rung is 5.5 times faster or more, the least of them the 24 of the EPYC
+7763. Spark's one call of `timestampdiff(MONTH)` takes 91.3 there, 74.8 and 77.0 on the 9V74, and
+63.1 at 128 bits on the Xeon, where it beats the fused 66.7. The row path loses at 128 bits too, by
+1.7 to 2.4 times, but on a CPU that has the AVX-512 instructions. 128 bits keeps 16 by the owner's
+word of 30 December.
+
+*What fuses now* from 256 bits up, with its depth in a zone whose offset changes. At two lanes each
+still declines, by the reason of a kept offset on an x86 host where the form has one, and else by
+"exceeds the emitter's fused budget".
+
+| form | depth |
+| :--- | ---: |
+| `CAST(ts - dt AS DATE)`; `year(ts + dt)` and the other calendar fields; `hour`; `minute`, `second` | 17; 18; 19; 22 |
+| `CAST(ts + ym AS DATE)`; its calendar fields; `hour`; `minute`, `second` | 20; 22; 23; 26 |
+| `ts + ym`, `timestampadd(MONTH, q, ts)` over a `DATE` | 17, and 19 under a fixed offset |
+| `timestampdiff(MONTH, a, b)` in a comparison, a `CASE`, a `coalesce` or arithmetic | 17 and up |
+| `timestampdiff(MONTH, ...)` over a `TIMESTAMP_NTZ`; over a `DATE` | 17; 20 |
+| `date_trunc` of a `DATE` to `MINUTE` and `HOUR`; `MONTH` to `YEAR`; `WEEK` | 17; 18; 19 |
+| `CAST(date_trunc('DAY', ts) AS DATE)`; `hour` of it; the date of a cut to `MONTH` | 17; 20; 21 |
+| `minute`, `second` of a made timestamp | 18 |
+| a bucket of a `DATE` by whole days from an origin of its own; the date of a bucket | 18; 19 or 21 |
+| `time_bucket` of a `TIMESTAMP_NTZ` by more than a month (`VARKA-664.md`) | 18 or 19 |
+
+The fields and the date of `ntz + ym` fuse with them, as every tree of the two lanes to 32 does.
+
+*What still waits.*
+
+- **`months_between`** (row 670, part d). The cap does not free it. Its answer is a `DOUBLE`, so its
+  tree holds three lanes and keeps 16, and the lowering is not written: the seconds since each day
+  began, the sum in doubles and the rounding.
+- **`time_bucket` of a `TIMESTAMP` by a year-month width** (row 668): the search in calendar months
+  over a zone has no lowering. It declines by name, as before.
+- **Deeper trees,** such as `minute((ts + dt) + ym)`, 35.
+- **The choices of a narrow or `INT` column beside `DECIMAL(38, 37)` and `(38, 38)`**
+  (`VarkaDecimalRescaleSweepSuite`). The cut of such a decimal is over 32 in a tree of longs alone,
+  as the skips of `maxChainDepth=32` show, so the ten forms are expected to stay.
+
+*The budgets a deeper tree meets next.*
+
+| budget | limit | at depth 32 |
+| :--- | ---: | :--- |
+| `HUGE_METHOD_LIMIT`, `methodByteBudget` | 8000 bytes | the largest method measured is 4228, the masked epilogue of the month buckets on the EPYC 7763; 4089 on the 9V74 |
+| a method's code in a class file | 65535 bytes | the same; the epilogue is a method of its own for each group |
+| `MAX_FUSED_NODES`, with `methodByteBudget=0` alone | 64 nodes | 49 without leaves, the months between two timestamps |
+
+The shapes measured are of `TIMESTAMP_NTZ`. A zone node at eight steps adds 17 or 37 lane calls and
+was not measured in such a tree. A method past the byte budget is declined at plan time with its
+size, so the risk is a form left to the row engine, not one that runs interpreted.
+
+*The tests.* `depthsAboutTheCap` holds each depth to the default caps of 128, 256 and 512 bits, and
+its kin the same. `deepTreesAcrossTheChanges` of `VarkaTimestampZoneSuite` runs the forms over every
+zone and year, under a plan of a 256-bit driver whatever the host. A case of
+`VarkaDifferentialHarnessSuite` has a driver and an executor of different widths.
+
+*The option matrix.* Four skips of `maxChainDepth=32` go: the default admits what it admitted. The
+same rows, three new coverage rows and the golden corpus are skipped at 128 bits, under
+`chainCapLongBits=128`, `isa=w128` and `isa=arm`. A skip the new rows need under `cse=false` follows
+the first matrix run.
+
 ## 10. Questions for the owner or the lead
 
 1. **The chain cap for trees that mix lanes.** `timestampdiff` by months (about 24 deep) and
@@ -622,7 +700,8 @@ holds it.
    loses; the option matrix already runs `maxChainDepth=32`. (b) A new int node
    `MonthsUntil(start, end, divisor)` for `timestampdiff` alone, about 14 deep. Recommended and
    the default: (a), since it serves both forms and `hour(ts + ym)` with no new node. If it loses,
-   (b), and `months_between` keeps a reason. **The owner chose (a) on 29 December 2026.**
+   (b), and `months_between` keeps a reason. **The owner chose (a) on 29 December 2026,** and on 30
+   December that the cap may rise from 256 bits up alone. Part f of section 9 is that.
 2. **The two baseline sections that must wait.** `q` within 1000 days or months spans more changes
    than eight. (a) Keep them, marked as waiting for row 693, and add
    `timestampadd(DAY, k#, ts@)` and `timestampadd(MONTH, k#, ts@)` with `k` within 12. (b) Hold

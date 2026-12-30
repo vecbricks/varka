@@ -196,12 +196,17 @@ public final class VarkaTimestampZoneSuite {
 
   /** {@code body} under {@code zone} and {@code form}, given the conf it runs under. */
   private static <T> T under(String zone, ZoneForm form, int batchRows, Function<SQLConf, T> body) {
+    return under(zone, VarkaMatrixRuns.BASE.withZoneForm(form), batchRows, body);
+  }
+
+  /** {@code body} under {@code zone} and {@code options}, given the conf it runs under. */
+  private static <T> T under(String zone, VarkaEmitOptions options, int batchRows,
+      Function<SQLConf, T> body) {
     SQLConf conf = VarkaCoverageHarnessSuite.conf(SQLConf.get().ansiEnabled());
     conf.setConfString(SQLConf.SESSION_LOCAL_TIMEZONE().key(), zone);
     conf.setConfString(SQLConf.ARROW_EXECUTION_MAX_RECORDS_PER_BATCH().key(),
         Integer.toString(batchRows));
-    VarkaColumnarToRowExec$.MODULE$.setEmitOptionsForTesting(
-        VarkaMatrixRuns.BASE.withZoneForm(form));
+    VarkaColumnarToRowExec$.MODULE$.setEmitOptionsForTesting(options);
     try {
       return VarkaCoverageHarnessSuite.withConf(conf, () -> body.apply(conf));
     } finally {
@@ -3281,5 +3286,93 @@ public final class VarkaTimestampZoneSuite {
             Consumer.ROWS, Options.COLUMN_PATH));
     assertTrue(today.ok(), String.join("\n", today.findings));
     assertEquals(0, today.residual);
+  }
+
+  // ---------------------------------------------------------------------------------------------
+  // Trees of the int and the long lane between 17 and 32 levels
+
+  /**
+   * The options of a plan from a driver whose long vector has 256 bits, whatever this host's has:
+   * the default chain cap of such a plan admits the trees below (VARKA-671). Sharing and the
+   * method budget are at their defaults, since a deep tree with every shared step written out may
+   * be past the budget.
+   */
+  private static VarkaEmitOptions wideDriver() {
+    var defaults = VarkaEmitOptions.DEFAULTS;
+    return VarkaMatrixRuns.BASE.withZoneForm(ZoneForm.LADDER)
+        .withMaxChainDepth(defaults.maxChainDepth()).withChainCapLongBits(256)
+        .withCse(true).withMethodByteBudget(defaults.methodByteBudget());
+  }
+
+  /**
+   * Checks that {@code list} over {@code fixture} fuses whole and answers as Spark does. Every
+   * batch must be served where {@code served}, and else some batch of a few rows: one of many may
+   * span more changes than any form follows.
+   */
+  private static void checkDeep(String list, ZoneYear year, int batchRows, boolean served,
+      VarkaHarnessPlans.Fixture fixture) {
+    String context = list + ": " + year + ", by " + batchRows;
+    Outcome outcome = under(year.zone(), wideDriver(), batchRows,
+        conf -> VarkaExpressionHarness.projection(context,
+            planned("SELECT " + list + " FROM t", fixture.columns()), fixture, conf,
+            Consumer.COLUMNS, Options.COLUMN_PATH));
+    assertTrue(outcome.ok(), String.join("\n", outcome.findings));
+    assertEquals(0, outcome.residual, context + ": left to the row path");
+    assertTrue(outcome.served() || !served && (batchRows > 64 || outcome.answered > 0),
+        context + ": " + outcome.batches);
+  }
+
+  @Test
+  @DisplayName("a field or the date of a computed timestamp, months between two timestamps inside "
+      + "an expression, and a cut of a DATE equal Spark's across every change of a year")
+  void deepTreesAcrossTheChanges() {
+    // Catches: an outer conversion that reads the offset of the operand and not of the moved
+    // instant, or whose batch arguments come from too narrow a range of the operand; a step
+    // dropped or shared wrongly between two conversions; the day of a cut taken in UTC.
+    for (ZoneYear year : VarkaLocalLineKernels.YEARS) {
+      // Four changes a year, which two months more either way take near the widest form.
+      boolean served = !year.zone().equals("Africa/Casablanca");
+      var byMonths = sumFixture(monthSums(year));
+      var byDays = sumFixture(sums(year));
+      var instants = fixture(shuffled(instantsBeforeDays(year)));
+      var pairs = pairFixture(pairs(shuffled(instantsBeforeDays(year))));
+      var dates = dayFixture(days(year, true));
+      var made = dateAndTimeFixture(datesAndTimes(year));
+      for (int batchRows : new int[] {64, 100_000}) {
+        for (String list : List.of(
+            "hour(ts + ym) AS a, minute(ts - ym) AS b",
+            "CAST(ts + ym AS DATE) AS a, year(ts - ym) AS b",
+            "day(timestampadd(MONTH, q, ts)) AS a")) {
+          checkDeep(list, year, batchRows, served, byMonths);
+        }
+        for (String list : List.of(
+            "hour(ts + dt) AS a, second(ts - dt) AS b",
+            "CAST(ts - dt AS DATE) AS a, month(ts + dt) AS b")) {
+          checkDeep(list, year, batchRows, served, byDays);
+        }
+        for (String list : List.of(
+            "CAST(date_trunc('MONTH', ts) AS DATE) AS a, hour(date_trunc('DAY', ts)) AS b",
+            "CAST(time_bucket(INTERVAL '7' DAY, ts) AS DATE) AS a")) {
+          checkDeep(list, year, batchRows, served, instants);
+        }
+        checkDeep("timestampdiff(MONTH, ts, ts2) + 1 AS a, "
+            + "CASE WHEN ts < ts2 THEN timestampdiff(YEAR, ts, ts2) ELSE -1 END AS b",
+            year, batchRows, served, pairs);
+        for (String list : List.of(
+            "date_trunc('MONTH', d) AS a, date_trunc('WEEK', d) AS b",
+            "date_trunc('HOUR', d) AS a, timestampadd(MONTH, 1, d) AS b",
+            "timestampdiff(MONTH, d, TIMESTAMP '2021-01-31 10:00:00') AS a")) {
+          checkDeep(list, year, batchRows, served, dates);
+        }
+        checkDeep("minute(make_timestamp(d, t)) AS a, second(make_timestamp(d, t)) AS b", year,
+            batchRows, served, made);
+      }
+      String condition = "timestampdiff(MONTH, ts, ts2) > 3";
+      Outcome filter = under(year.zone(), wideDriver(), 10_000,
+          conf -> VarkaExpressionHarness.filter(year + ", " + condition,
+              VarkaHarnessPlans.condition(condition, pairs.columns()), pairs, conf));
+      assertTrue(filter.ok(), String.join("\n", filter.findings));
+      assertTrue(filter.served() && !filter.sparkTrue.isEmpty(), year + ": " + filter.batches);
+    }
   }
 }

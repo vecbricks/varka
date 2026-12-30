@@ -801,7 +801,8 @@ public final class VarkaZoneCompilerSuite {
 
   @Test
   @DisplayName("a null count, one past the month arithmetic, a zone of no rules, a family that is "
-      + "off, a host of two long lanes and a tree past the chain cap decline months by name")
+      + "off, a host of two long lanes and a tree past the chain cap decline months by name, and "
+      + "from 256 bits up the deeper cap admits the tree")
   void declinedMonths() {
     var zone = "America/Los_Angeles";
     Attribute d = VarkaSqlResolve.column("d", DataTypes.DateType);
@@ -835,18 +836,33 @@ public final class VarkaZoneCompilerSuite {
       cases.add(new Case(new Hour(plusMonths(TS, YM, id), Option.apply(id)), none, false, deep));
     });
     for (Case c : cases) {
-      Seq<NamedExpression> entry =
-          CollectionConverters.asScala(List.of(VarkaSqlResolve.named(c.sum(), "o"))).toSeq();
-      // The cap of an auto option, whatever the run's is.
-      var declines = VarkaExpressionCompiler.declines(entry, columns,
-          VarkaMatrixRuns.BASE.withMaxChainDepth(16), new VarkaAdmission(c.off(), c.twoLanes()));
-      String reason = declines.isEmpty() ? null : declines.get(0).reason();
-      if (deep.equals(c.reason())) {
-        assertTrue(reason != null && reason.contains(deep), c + ": " + reason);
-      } else {
-        assertEquals(c.reason(), reason, c.toString());
-      }
+      var admission = new VarkaAdmission(c.off(), c.twoLanes());
+      assertEquals(c.reason(), declineAtWidth(128, c.sum(), columns, admission), c.toString());
+      // The deeper cap of a wider vector admits the deep ones and changes no other reason.
+      assertEquals(deep.equals(c.reason()) ? null : c.reason(),
+          declineAtWidth(256, c.sum(), columns, admission), c.toString());
     }
+  }
+
+  /**
+   * Why {@code e} declines under the default chain cap of a host whose long vector has {@code
+   * bits}, or null where it fuses. The two size budgets that the option matrix varies are at their
+   * defaults, so that the cap alone decides.
+   */
+  private static String declineAtWidth(int bits, Expression e, Seq<Attribute> columns,
+      VarkaAdmission admission) {
+    Seq<NamedExpression> entry =
+        CollectionConverters.asScala(List.of(VarkaSqlResolve.named(e, "o"))).toSeq();
+    var declines = VarkaExpressionCompiler.declines(entry, columns, ofDefaultSize()
+        .withMaxChainDepth(VarkaEmitOptions.DEFAULTS.maxChainDepth()).withChainCapLongBits(bits),
+        admission);
+    return declines.isEmpty() ? null : declines.get(0).reason();
+  }
+
+  /** The run's options with sharing and the method budget at their defaults. */
+  private static VarkaEmitOptions ofDefaultSize() {
+    return VarkaMatrixRuns.BASE.withCse(true)
+        .withMethodByteBudget(VarkaEmitOptions.DEFAULTS.methodByteBudget());
   }
 
   // ---------------------------------------------------------------------------------------------
@@ -1019,7 +1035,7 @@ public final class VarkaZoneCompilerSuite {
 
   @Test
   @DisplayName("timestampdiff by months over a date, over the cast of a TIMESTAMP_NTZ or in a sum "
-      + "is past the chain cap where the offset changes, and on two long lanes it fuses")
+      + "is past the chain cap of two long lanes where the offset changes, and within that of four")
   void monthsOfDifferencePastTheCap() {
     Attribute d = VarkaSqlResolve.column("d", DataTypes.DateType);
     Seq<Attribute> columns = CollectionConverters.asScala(List.of(TS, TS2, d, NTZ, L)).toSeq();
@@ -1038,30 +1054,24 @@ public final class VarkaZoneCompilerSuite {
           new Cast(d, DataTypes.TimestampType, id, EvalMode.ANSI()), id), false, false));
     }
     for (Case c : cases) {
-      Seq<NamedExpression> entry =
-          CollectionConverters.asScala(List.of(VarkaSqlResolve.named(c.e(), "o"))).toSeq();
-      // The cap of an auto option, whatever the run's is.
-      var declines = VarkaExpressionCompiler.declines(entry, columns,
-          VarkaMatrixRuns.BASE.withMaxChainDepth(16), new VarkaAdmission(Set.of(), c.twoLanes()));
-      String reason = declines.isEmpty() ? null : declines.get(0).reason();
-      if (c.fuses()) {
-        assertNull(reason, c.toString());
-      } else {
-        assertTrue(reason != null && reason.contains("exceeds the emitter's fused budget"),
-            c + ": " + reason);
-      }
+      var admission = new VarkaAdmission(Set.of(), c.twoLanes());
+      assertEquals(c.fuses() ? null : "exceeds the emitter's fused budget",
+          declineAtWidth(128, c.e(), columns, admission), c.toString());
+      assertNull(declineAtWidth(256, c.e(), columns, admission), c.toString());
     }
   }
 
   @Test
   @DisplayName("each form that is near the chain cap or past it has the depth the plan writes "
-      + "down, and fuses at the cap of 16 exactly where it is no deeper")
+      + "down, and fuses exactly where it is no deeper than 16 at two long lanes and 32 at more")
   void depthsAboutTheCap() {
     var zone = "America/Los_Angeles";
     var id = Option.apply(zone);
     Attribute d = VarkaSqlResolve.column("d", DataTypes.DateType);
-    Seq<Attribute> columns = CollectionConverters.asScala(List.of(TS, DT, YM, d)).toSeq();
+    Seq<Attribute> columns =
+        CollectionConverters.asScala(List.of(TS, DT, YM, d, TS2, L)).toSeq();
     var midnight = new Cast(d, DataTypes.TimestampType, id, EvalMode.ANSI());
+    var ansi = NumericEvalContext$.MODULE$.apply(EvalMode.ANSI(), false);
     var plus = plus(DT, zone);
     var months = plusMonths(TS, YM, zone);
     var depths = new LinkedHashMap<Expression, Integer>();
@@ -1076,17 +1086,28 @@ public final class VarkaZoneCompilerSuite {
     depths.put(new TimestampDiff("SECOND", TS, midnight, id), 15);
     depths.put(plusMonths(midnight, YM, zone), 17);
     depths.put(dateOf(months, id), 20);
+    depths.put(new org.apache.spark.sql.catalyst.expressions.Year(dateOf(months, id)), 22);
     depths.put(new Hour(months, id), 23);
+    depths.put(new Minute(months, id), 26);
+    depths.put(new Add(new TimestampDiff("MONTH", TS2, TS, id), L, ansi), 17);
+    depths.put(new TimestampDiff("MONTH", TS, midnight, id), 20);
+    depths.put(new TruncTimestamp(unit("HOUR"), midnight, id), 17);
+    depths.put(new TruncTimestamp(unit("MONTH"), midnight, id), 18);
+    depths.put(new TruncTimestamp(unit("WEEK"), midnight, id), 19);
     depths.put(dateOf(cut(unit("DAY"), zone), id), 17);
+    depths.put(dateOf(cut(unit("MONTH"), zone), id), 21);
+    // Past the deeper cap too: the minute of a sum with months over a sum with a day-time column.
+    depths.put(new Minute(plusMonths(plus, YM, zone), id), 35);
     depths.forEach((e, depth) -> {
       Seq<NamedExpression> entry =
           CollectionConverters.asScala(List.of(VarkaSqlResolve.named(e, "o"))).toSeq();
       var deep = VarkaExpressionCompiler.compile(
-          entry, columns, VarkaMatrixRuns.BASE.withMaxChainDepth(64)).orElseThrow();
+          entry, columns, ofDefaultSize().withMaxChainDepth(64)).orElseThrow();
       assertEquals(depth, height(deep.outputs().getFirst()), e.toString());
-      var declines = VarkaExpressionCompiler.declines(entry, columns,
-          VarkaMatrixRuns.BASE.withMaxChainDepth(16), new VarkaAdmission(Set.of(), false));
-      assertEquals(depth <= 16, declines.isEmpty(), e.toString());
+      Map.of(128, 16, 256, 32, 512, 32).forEach((bits, cap) ->
+          assertEquals(depth <= cap ? null : "exceeds the emitter's fused budget",
+              declineAtWidth(bits, e, columns, new VarkaAdmission(Set.of(), false)),
+              e + " at " + bits + " bits"));
     });
   }
 
@@ -1314,8 +1335,8 @@ public final class VarkaZoneCompilerSuite {
   }
 
   @Test
-  @DisplayName("every unit of a TIMESTAMP column is within the chain cap of a kernel of two lanes, "
-      + "and the date of a month's first instant is past it")
+  @DisplayName("every unit of a TIMESTAMP column is within the chain cap of a kernel of two lanes "
+      + "at every width, and the date of a month's first instant from 256 bits up")
   void cutsFitTheChainCap() {
     var heights = new LinkedHashMap<String, List<Integer>>();
     for (String name : List.of("SECOND", "MINUTE", "HOUR", "DAY", "WEEK", "MONTH", "QUARTER",
@@ -1334,13 +1355,10 @@ public final class VarkaZoneCompilerSuite {
         "YEAR", List.of(10, 14, 14)), heights);
     var date = new Cast(cut(unit("MONTH"), "America/Los_Angeles"), DataTypes.DateType,
         Option.apply("America/Los_Angeles"), EvalMode.ANSI());
-    Seq<NamedExpression> entry =
-        CollectionConverters.asScala(List.of(VarkaSqlResolve.named(date, "o"))).toSeq();
-    // The cap of an auto option, whatever the run's is.
-    String reason = VarkaExpressionCompiler.declines(entry, COLUMNS,
-        VarkaMatrixRuns.BASE.withMaxChainDepth(16), new VarkaAdmission(Set.of(), false))
-        .get(0).reason();
-    assertTrue(reason.contains("exceeds the emitter's fused budget"), reason);
+    var admission = new VarkaAdmission(Set.of(), false);
+    assertEquals("exceeds the emitter's fused budget",
+        declineAtWidth(128, date, COLUMNS, admission));
+    assertNull(declineAtWidth(256, date, COLUMNS, admission));
   }
 
   @Test
@@ -1895,7 +1913,7 @@ public final class VarkaZoneCompilerSuite {
   @Test
   @DisplayName("time_bucket by whole days of a TIMESTAMP column is within the chain cap of a "
       + "kernel of two lanes in every kind of zone, a bucket of a DATE is at it from the default "
-      + "origin and past it from another, and the date of a bucket is past it")
+      + "origin and past it from another, and the date of a bucket is past it, but at 256 bits")
   void bucketsFitTheChainCap() {
     var heights = new LinkedHashMap<String, List<Integer>>();
     for (String zone : List.of("UTC", "+01:00", "America/Los_Angeles")) {
@@ -1923,17 +1941,11 @@ public final class VarkaZoneCompilerSuite {
       fits.put(new Cast(bucket(MICROS_PER_DAY, TS, origin, "America/Los_Angeles"),
           DataTypes.DateType, zone, EvalMode.ANSI()), false);
     }
+    var admission = new VarkaAdmission(Set.of(), false);
     fits.forEach((e, fuses) -> {
-      Seq<NamedExpression> entry =
-          CollectionConverters.asScala(List.of(VarkaSqlResolve.named(e, "o"))).toSeq();
-      // The cap of an auto option, whatever the run's is.
-      var declines = VarkaExpressionCompiler.declines(entry, columns,
-          VarkaMatrixRuns.BASE.withMaxChainDepth(16), new VarkaAdmission(Set.of(), false));
-      assertEquals(fuses, declines.isEmpty(), e.toString());
-      if (!fuses) {
-        String reason = declines.get(0).reason();
-        assertTrue(reason.contains("exceeds the emitter's fused budget"), reason);
-      }
+      assertEquals(fuses ? null : "exceeds the emitter's fused budget",
+          declineAtWidth(128, e, columns, admission), e.toString());
+      assertNull(declineAtWidth(256, e, columns, admission), e.toString());
     });
   }
 

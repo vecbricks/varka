@@ -51,8 +51,8 @@ public enum VarkaFamily {
       + " date_from_unix_date), the calendar fields (year to weekofyear), make_date, last_day,"
       + " next_day, trunc, add_months and a date plus a year-month interval, and the same fields"
       + " and month shifts of a TIMESTAMP_NTZ through its date, its sum with a year-month interval"
-      + " and timestampadd of months, quarters or years, and time_bucket of a TIMESTAMP_NTZ by one"
-      + " month"),
+      + " and timestampadd of months, quarters or years, and time_bucket of a TIMESTAMP_NTZ by"
+      + " months"),
   /** {@code VarkaIntervalCompiler}. */
   INTERVAL("interval", "interval", "year-month and day-time interval arithmetic, negation and"
       + " abs, make_ym_interval, the year and month extractions, extract(DAY) of a day-time"

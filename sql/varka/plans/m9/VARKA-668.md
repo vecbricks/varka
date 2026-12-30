@@ -62,7 +62,8 @@ TZif files at whole seconds, not Java's rules.
 - A calendar field over a day shift of the cast, `year(date_add(ts, 1))`, declines, as over a
   `TIMESTAMP_NTZ`.
 - `time_bucket` by a year-month width declines by name: Spark's search steps calendar months and
-  the zoned tree passes the chain cap of a mixed-lane tree, which is 16.
+  the zoned tree passes the chain cap of a mixed-lane tree, which is 16 at two 64-bit lanes and 32
+  with more.
 - `time_bucket` by a width over a day that is not whole days declines by name: Spark adds the
   part under a day to the instant after the calendar days, so its starts are another tree.
 - `time_bucket` with a width or an origin that is no literal declines, as over a
@@ -189,7 +190,7 @@ that joins an int lane to it. A bucket over a `DATE` column, whose cast is 4 lev
 default origin and fuses, with nothing to spare. These wait for a cap of 32, where the offset
 changes: that bucket from another origin (18), and a field or the date of a bucket (19 for the date
 from the default origin, 21 from another). They compile and are left as "exceeds the emitter's fused
-budget".
+budget". From 256 bits up the cap is 32 since part f of `VARKA-671.md`, section 9, and they fuse.
 
 **Lane calls of the zone nodes** at `s` steps: `(1 + 2s) + 3 * (4s + 5)`, 44 at two and 128 at
 eight.
