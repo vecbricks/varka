@@ -119,6 +119,10 @@ change, of master at `8e4e34ec70d`, were dispatched on 30 December 2026 and are 
 | 52700974113 | `VarkaTwoLaneLongBenchmark` on the EPYC 7763 |
 | 52700995981 | `VarkaTwoLaneLongBenchmark` on any CPU |
 
+There is one run of each class, except two of the last, so not every class has a run at each width;
+which width a run had is in its provenance file. A width with no run before the change is compared
+with the committed file, or by a pair run.
+
 The controls are the int32 arms and every projection.
 
 ### 6.1 Predictions, registered before the run
