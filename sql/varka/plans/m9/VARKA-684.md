@@ -1004,3 +1004,5 @@ changed what 4.8 to 4.10 start from, and the code follows it:
 - 4.10's kernels take one conversion a case, and the cases run in parallel, for the nightly's two
   million. The centre of a range is the change after a random instant, half the time before 2040,
   since a walk of a zone's changes to 9999 in each case is too slow.
+- 4.10's `s * 1000003 + k` gives two nights half their cases in common at two million, as their
+  seeds are two dates in a row. The seed's factor is a 64-bit constant instead.

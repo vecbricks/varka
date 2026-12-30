@@ -122,7 +122,8 @@ public final class VarkaZoneArgsPropertySuite {
       boolean[] nulls) {
 
     static Case draw(long seed, int k) {
-      var rnd = new Random(seed * 1000003L + k);
+      // The seeds lie far apart, so that two nights, whose seeds are two dates, share no case.
+      var rnd = new Random(seed * 0x9E3779B97F4A7C15L + k);
       String zoneId = IDS.get(rnd.nextInt(IDS.size()));
       ZoneRules rules = DateTimeUtils.getZoneId(zoneId).getRules();
       int form = rnd.nextInt(VarkaZoneKernels.FORMS.size());
