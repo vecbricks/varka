@@ -1222,3 +1222,20 @@ To be written when the row closes.
   the first instant of another bucket, and the test of that case gives `pack` the change itself.
 - **Owed:** the four cells, from `Varka width audit`; `operator_census.json`, on the laptop; the
   three planted faults, which need a JVM.
+
+### Part b, built on `varka-686b-kernel`, 30 December 2026
+
+The kernel of `ToLocal` under `zoneForm=TABLE`, the refusal of the nodes of local times under it,
+the slots, the table written once when a runner is built, and the decline of a batch outside the
+table. Nothing chooses the form yet. It is written without a JVM, so nothing here has run.
+
+- **Test 15's bytes: 246** for `loopDense0` at eight long lanes, worked out by hand from the
+  lowering; the same count by hand gives the committed 202 bytes of two steps by blends. A run that
+  finds another number is read before the pin moves.
+- **Skip lines: 22, not the 45 of the estimate.** `VarkaCoverageSuite` compiles under
+  `VarkaMatrixRuns.CREDIT`, which no arm changes, and `VarkaCoverageDifferentialSuite` runs the
+  first row of each family, which reads no local time, so neither has a line. The test of the
+  verbose `EXPLAIN` has none: the host's rule declines the tree while it is built, before the plan
+  is asked. One test that 5.2 lacks has a line, `VarkaFamilySwitchSuite`'s of each family's rows.
+- **Owed:** the four cells of part a, before this part is opened; Build; the option matrix with its
+  arm `zoneForm=TABLE`; the six planted faults of 5.2, on a scratch branch.
