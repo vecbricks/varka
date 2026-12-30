@@ -470,7 +470,9 @@ emitter's fused budget":
 
 The coverage rows have the comparison, the `CASE` and the `coalesce` on the harness's declined lists.
 With `maxChainDepth=32` the comparison fuses and the list's entry is stale, so the three rows have a
-skip there. All of it goes when the cap is raised.
+skip there. So does `VarkaGoldenCorpusSuite`, whose file has the plans of the default cap: a year or
+a quarter over two dates fuses at 32, and so does part a's second or minute over a date, which had no
+skip. All of it goes when the cap is raised.
 
 *The first row of section 5's table for d* is confirmed: from 31 January 10:00 to 1 March 09:00 there
 are 28 whole days, which end on 28 February, so no month.
