@@ -31,6 +31,8 @@ BENCH = os.path.join(HERE, "..", "..", "..", "core", "benchmarks")
 if len(sys.argv) > 1:
     BENCH = sys.argv[1]
 GREY, BLUE = "#5c5f66", "#1c7ed6"
+# A bar that no kernel ran for stays empty.
+FILLS = {"Spark": "#ced4da", "Varka": "#74c0fc"}
 RUNS = [
     (
         "VarkaTimestampFieldsBaselineBenchmark-jdk25-runner-intel-r-xeon-r-6975p-c-results.txt",
@@ -87,7 +89,8 @@ for name, form, cpu, host in RUNS:
         kernel = data == "a year"
         for who, value, color in (("Spark", spark, GREY), ("Varka", varka, BLUE)):
             r.text(X0 - 14, y + 14, "%s, %s" % (label, who), size=19, anchor="end", color=color)
-            r.rect(X0, y, SCALE * value, 28, color=color, width=2.4)
+            fill = FILLS[who] if kernel or who == "Spark" else "#ffffff"
+            r.rect(X0, y, SCALE * value, 28, fill=fill, color=color, width=2.2, solid=True)
             words = "%.1f" % value
             if who == "Varka" and not kernel:
                 words += "  no kernel ran"

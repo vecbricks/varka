@@ -14,73 +14,89 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 #
-"""Figure 97: the post on TIMESTAMP in a kernel. The offset of America/Los_Angeles over 2024 as a
-step line, the values of one batch under it in no order, and the offset each value takes, as the
-BLEND step of VarkaZoneLowering picks it. The changes are
-read from Python's zoneinfo and the values are made up by a fixed seed: a diagram, no timing."""
+"""Figure of the TIMESTAMP post (row 869): a year of Los Angeles as a bar of its three stretches of
+offset, and three timestamps that each need two yes-or-no questions to get theirs, as the BLEND
+step of VarkaZoneLowering picks it. The changes and the hours are Python's zoneinfo's; the three
+timestamps are made up: a diagram, no timing."""
 
-import random
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from zoneinfo import ZoneInfo
 
 from rough import Rough, finish
 
-GREY, WINTER, SUMMER = "#5c5f66", "#e8590c", "#1c7ed6"
+GREY, WINTER, SUMMER, INK = "#5c5f66", "#d9480f", "#1864ab", "#1e1e1e"
+WINTER_FILL, SUMMER_FILL = "#ffd8a8", "#a5d8ff"
 ZONE = ZoneInfo("America/Los_Angeles")
 START = datetime(2024, 1, 1, tzinfo=timezone.utc)
-HOURS = 366 * 24
-
-
-def offset(hour):
-    at = (START + timedelta(hours=hour)).astimezone(ZONE)
-    return int(at.utcoffset().total_seconds() // 3600)
-
-
-changes = [h for h in range(1, HOURS) if offset(h) != offset(h - 1)]
-assert [offset(0)] + [offset(h) for h in changes] == [-8, -7, -8], changes
-assert [START + timedelta(hours=h) for h in changes] == [
+END = datetime(2025, 1, 1, tzinfo=timezone.utc)
+CHANGES = [
     datetime(2024, 3, 10, 10, tzinfo=timezone.utc),
     datetime(2024, 11, 3, 9, tzinfo=timezone.utc),
 ]
-
-X0, X1 = 150, 960
-HIGH, LOW = 150, 210
-ROWS, STEP = 300, 20
-
-
-def x(hour):
-    return X0 + (X1 - X0) * hour / HOURS
+ROWS = [
+    datetime(2024, 11, 25, 20, 15, tzinfo=timezone.utc),
+    datetime(2024, 1, 20, 20, 15, tzinfo=timezone.utc),
+    datetime(2024, 7, 4, 20, 15, tzinfo=timezone.utc),
+]
 
 
-r = Rough(1000, 550, seed=9701)
-r.text(40, 44, "One year has two changes of offset", size=30)
-r.text(40, 80, "Los Angeles, 2024; the line is what to add to UTC", size=20, color=GREY)
-r.text(X0 - 16, HIGH, "-7 hours", size=20, anchor="end", color=SUMMER)
-r.text(X0 - 16, LOW, "-8 hours", size=20, anchor="end", color=WINTER)
-edges = [0] + changes + [HOURS]
-for i in range(3):
-    y, color = (HIGH, SUMMER) if i == 1 else (LOW, WINTER)
-    r.line(x(edges[i]), y, x(edges[i + 1]), y, color=color, width=3.2)
-bottom = ROWS + 7 * STEP + 6
-for h, words in zip(changes, ("10 March, 10:00 UTC", "3 November, 09:00 UTC")):
-    r.line(x(h), HIGH, x(h), LOW, width=2.4)
-    r.line(x(h), LOW + 8, x(h), bottom, color=GREY, width=1.4, dash="6 6")
-    r.text(x(h), HIGH - 24, words, size=18, anchor="middle")
-r.text(X0 - 16, ROWS - 24, "a batch,", size=20, anchor="end")
-r.text(X0 - 16, ROWS + 2, "row by row", size=20, anchor="end")
-r.arrow(X0 - 30, ROWS + 24, X0 - 30, bottom - 6, color=GREY)
-draw = random.Random(12)
-for i in range(8):
-    h = draw.randrange(120, HOURS - 120)
-    color = SUMMER if changes[0] <= h < changes[1] else WINTER
-    r.ellipse(x(h), ROWS + i * STEP, 6, 6, color=color, width=2.2)
-for i, (words, color) in enumerate([("-8", WINTER), ("-7", SUMMER), ("-8", WINTER)]):
-    mid = (x(edges[i]) + x(edges[i + 1])) / 2
-    r.text(mid, bottom + 28, words, size=24, anchor="middle", color=color)
+def offset(at):
+    return int(at.astimezone(ZONE).utcoffset().total_seconds() // 3600)
+
+
+# The two changes are the zone's own, to the second, and the only ones of the year.
+for change in CHANGES:
+    before = datetime.fromtimestamp(change.timestamp() - 1, timezone.utc)
+    assert offset(before) != offset(change), change
+year = range(int(START.timestamp()), int(END.timestamp()), 3600)
+hours = [offset(datetime.fromtimestamp(s, timezone.utc)) for s in year]
+assert sum(a != b for a, b in zip(hours, hours[1:])) == 2
+
+X0, X1, TOP, HIGH = 40, 960, 120, 74
+
+
+def x(at):
+    return X0 + (X1 - X0) * (at - START) / (END - START)
+
+
+r = Rough(1000, 560, seed=9701)
+r.text(40, 44, "Two changes of the clocks answer a whole year of rows", size=30)
+r.text(40, 80, "Los Angeles, 2024: hours to add to UTC", size=20, color=GREY)
+edges = [START] + CHANGES + [END]
+for a, b in zip(edges, edges[1:]):
+    summer = offset(a) == -7
+    fill, color = (SUMMER_FILL, SUMMER) if summer else (WINTER_FILL, WINTER)
+    r.rect(x(a), TOP, x(b) - x(a), HIGH, fill=fill, color=color, width=2, solid=True)
+    r.text((x(a) + x(b)) / 2, TOP + 26, str(offset(a)), size=28, anchor="middle", color=color)
+    words = "summer" if summer else "winter"
+    r.text((x(a) + x(b)) / 2, TOP + 54, words, size=18, anchor="middle", color=color)
+for change, words in zip(CHANGES, ("first change: 10 March", "second change: 3 November")):
+    r.line(x(change), TOP - 14, x(change), TOP + HIGH + 14, width=3)
+    r.text(x(change), TOP + HIGH + 34, words, size=19, anchor="middle")
+
+C = [40, 330, 520, 735, 870]
+y = 292
+for at, words in zip(
+    C, ("a row, in UTC", "after the first?", "after the second?", "add", "hour(ts)")
+):
+    r.text(at, y, words, size=20, color=GREY)
+r.line(40, y + 22, 960, y + 22, color=GREY, width=1.4)
+for row in ROWS:
+    y += 62
+    add = offset(row)
+    fill, color = (SUMMER_FILL, SUMMER) if add == -7 else (WINTER_FILL, WINTER)
+    r.text(C[0], y, row.strftime("%-d %B, %H:%M"), size=22)
+    for at, change in zip(C[1:3], CHANGES):
+        r.text(at, y, "yes" if row >= change else "no", size=22)
+    r.rect(C[3] - 12, y - 22, 66, 40, fill=fill, color=color, width=2, solid=True)
+    r.text(C[3] + 21, y, str(add), size=23, anchor="middle", color=color)
+    r.text(C[4], y, str(row.astimezone(ZONE).hour), size=23)
+y += 58
 r.text(
     40,
-    bottom + 76,
-    "start with -8;  at or after 10 March take -7;  at or after 3 November take -8;  add once",
-    size=21,
+    y,
+    "Varka finds the two changes once for a batch. A row costs two comparisons and an addition.",
+    size=20,
 )
+r.h = y + 34
 finish(r, "fig97-one-year-of-offsets")

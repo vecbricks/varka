@@ -44,10 +44,10 @@ Spark hands Varka the rows in batches, here of 10,000. A year of data holds at m
 of offset, however many rows there are.
 <!-- 10,000: 2000000 rows over the "200 batches" that the header lines of both results files print. -->
 
-![One year of offsets in Los Angeles, and a batch of values under it](figures/svg/fig97-one-year-of-offsets.svg)
+![A year of Los Angeles with its two clock changes, and three rows that each find their offset by two questions](figures/svg/fig97-one-year-of-offsets.svg)
 
-*Figure 1. The offset of Los Angeles in 2024. The rows of a batch come in no order, and each needs
-only to know which side of the two changes it is on.*
+*Figure 1. The rows of a batch come in no order. Each needs only two answers: is it after the first
+change, and is it after the second?*
 
 So before the batch runs, Varka finds its smallest and largest timestamp. It looks up the changes
 between them, and passes them to the kernel, the compiled loop that does the work. For each row the
@@ -62,8 +62,8 @@ The same step serves `minute`, `second`, `dayofweek` and `CAST(ts AS DATE)`. The
 
 ![Time per row, Spark against Varka, for one year and for ten](figures/svg/fig99-time-per-row.svg)
 
-*Figure 2. Nanoseconds a row for the whole query. The cast ran on another machine, so compare the
-bars within a group, not between groups.*
+*Figure 2. Nanoseconds a row for the whole query; shorter is better. An empty bar means that no
+kernel ran. The cast ran on another machine, so compare the bars within a group, not between groups.*
 
 ## The way back is harder
 
