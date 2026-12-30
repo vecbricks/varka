@@ -44,9 +44,10 @@ import org.apache.spark.sql.types.{DateType, DayTimeIntervalType, IntegerType, L
  *
  * And the fields (VARKA-340): the calendar fields read the date of the count inside a guard, from
  * 1 March -12799 to 15 August 33134, and a batch holding a live count outside it, the long range's
- * ends among them, goes to the row engine alone; the weekday forms, `hour`, `minute`, `second` and
- * the cast to `TIME` answer every long on the kernel. The days between two dates and a date moved
- * by days (VARKA-672) answer every long too, and a sum of days past INT raises in every mode;
+ * ends among them, goes to the row engine alone; the weekday forms, `hour`, `minute`, `second`,
+ * the second with its fraction (VARKA-672) and the cast to `TIME` answer every long on the kernel.
+ * The days between two dates and a date moved by days (VARKA-672) answer every long too, and a sum
+ * of days past INT raises in every mode;
  * `add_months` reads the date inside the fields' guard.
  *
  * And `make_timestamp_ntz(d, tm)` with the cast of a `TIME` it serves (VARKA-340): the date's
@@ -416,7 +417,7 @@ class VarkaTimestampNtzSuite extends VarkaMaybeThrows with VarkaTestWatchdog {
   /** The fields that answer every long: the weekday forms and the time of day. */
   private val openFields = Seq("dayofweek(t)", "weekday(t)", "extract(DAYOFWEEK_ISO FROM t)",
     "next_day(t, 'MONDAY')", "trunc(t, 'WEEK')", "hour(t)", "minute(t)", "second(t)",
-    "CAST(t AS TIME)", "CAST(t AS TIME(3))")
+    "CAST(t AS TIME)", "CAST(t AS TIME(3))", "extract(SECOND FROM t)", "date_part('SECOND', t)")
 
   // varka-session-lint: allow a path: each field of the family through the plan, in both modes,
   // batch declined; the answers themselves are the kernel suite's

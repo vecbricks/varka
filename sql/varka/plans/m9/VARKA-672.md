@@ -177,7 +177,7 @@ None new: every part builds trees of existing nodes.
 | b | `VARKA-672-ntz-day-shifts` | 2 | no | 120 | a |
 | c | `VARKA-672-time-narrowing` | 1 | `VarkaTimeCompiler` | 260 | 659a, h |
 | d | `VARKA-672-year-month-to-decimal` | 3 | `VarkaDecimalCastCompiler`, `VarkaDecimalCompiler` | 460 | h |
-| e | `SECOND` of a `TIMESTAMP_NTZ`, a card once question 1 is yes | 3 | one arm | 200 | 668f |
+| e | `SECOND` of a `TIMESTAMP_NTZ`, by hand, since it moves a lowering that exists | 3 | one arm | 200 | 668f |
 | f | `make_ym_interval` over int columns, by hand, full strength | 0 | `VarkaIntervalCompiler` | 350 | - |
 | g | the three divisions and the reason of the null casts, by hand | 0 | `VarkaIntervalCompiler`, one decline | 350 | f |
 | h | baseline sections: `datediff(ntz, d)`, `add_months(ntz, 1)` and `CAST(tm AS TIME(3))` in `VarkaTimestampNtzFieldsBaselineBenchmark`, `CAST(ym AS DECIMAL(10, 2))`, over a new column, in `VarkaIntegralCastBaselineBenchmark`, with their queries suites. The first two fuse already and are listed so; the parts c and d turn the other two | 0 | no | 120 | first |
@@ -263,19 +263,33 @@ written: the suites and the generated files wait for GitHub. Not measured.
   answers null: the guard reads the years alone.
 - `vechrono` has no arithmetic of months or of intervals, so nothing is taken from it.
 
-Not built: parts a to e, g and h.
+**Part e** is built on `varka-672e-ntz-second`, and nothing was compiled or run where it was
+written. Not measured.
+
+- `VarkaTimeCompiler.microsOfLocalMinute` is the tree that part f of row 668 built for a
+  `TIMESTAMP`, moved beside `secondOfLocal`; both types call it, a `TIMESTAMP` over `ToLocal`.
+- At two 64-bit lanes it fuses, as it does over a `TIMESTAMP`, though `minute` and `second` decline
+  there. The 128-bit sections of `VarkaTimestampFieldsBaselineBenchmark`, one of each type, decide
+  both together.
+- `extract`, `date_part` and `datepart` are then whole over a `TIMESTAMP_NTZ`: 3 pairs, marked once
+  `coverage.json` holds the new row.
+- `try_eval` left the census with it (section 10, question 2).
+- `vechrono`'s `ClockFields` has the second and the nanosecond of a local time apart, and no
+  decimal of the two, so nothing is taken from it.
+
+Not built: parts c and g. Parts a, b, d and h are on branches of their own.
 
 ## 10. Questions for the owner or the lead
 
 1. *Answered 30 December 2026: (a), this field alone.* **`SECOND` of a `TIMESTAMP_NTZ` in this
-   milestone?** (a) Yes, as part e, taken from row 351:
-   3 pairs for one arm. (b) No, with row 351 in milestone 10. *Recommended: (a).* Default: (b),
-   since the owner moved the row.
-2. *Answered 30 December 2026: (a).* **`try_eval` out of the count?** No SQL builds it, the ground on which the entries that only the
-   optimizer builds left the count on 13 December 2026. (a) Out: G3 is then 262 of 291.
-   (b) In, and never fused. *Recommended: (a).* Default: (b), since it changes a goal's count.
-3. *Answered 30 December 2026: (a).* **The eight null casts of `DATE`?** (a) Declined, as answered on 28 November 2026. (b) A null
-   that reads the column's validity word, and a `LEGACY` coverage row: 8 pairs, for a cast whose
-   answer is always null. *Recommended and default: (a).*
-4. **For the lead: part d here or in 103c?** (a) Here, narrow and wide together. (b) In 103c,
-   with its wide targets added to that plan. *Recommended and default: (a).*
+   milestone?** (a) Yes, as part e, taken from row 351: 3 pairs for one arm. (b) No, with row 351 in
+   milestone 10. *Recommended: (a).* Default: (b), since the owner moved the row.
+2. *Answered 30 December 2026: (a).* **`try_eval` out of the count?** No SQL builds it, the ground
+   on which the entries that only the optimizer builds left the count on 13 December 2026. (a) Out:
+   G3 is then 262 of 291. (b) In, and never fused. *Recommended: (a).* Default: (b), since it
+   changes a goal's count.
+3. *Answered 30 December 2026: (a).* **The eight null casts of `DATE`?** (a) Declined, as answered
+   on 28 November 2026. (b) A null that reads the column's validity word, and a `LEGACY` coverage
+   row: 8 pairs, for a cast whose answer is always null. *Recommended and default: (a).*
+4. **For the lead: part d here or in 103c?** (a) Here, narrow and wide together. (b) In 103c, with
+   its wide targets added to that plan. *Recommended and default: (a).*

@@ -732,19 +732,13 @@ final class VarkaZoneCompiler {
   }
 
   /**
-   * {@code extract(SECOND FROM ts)}: the microseconds of the local minute, 0 to 59,999,999, which
-   * is the unscaled value of Spark's {@code DECIMAL(8, 6)}. A minute divides a day, so it is the
-   * remainder of the time of day.
+   * {@code extract(SECOND FROM ts)}: {@link VarkaTimeCompiler#microsOfLocalMinute} of the local
+   * time.
    */
   static Optional<VarkaVectorIR> fractionalSecond(SecondWithFraction s, VarkaSlotTable inputs,
       VarkaSlotTable literals, DeclineSink sink) {
-    long minute = DateTimeConstants.MICROS_PER_MINUTE;
-    return local(s, s.timeZoneId(), s.child(), inputs, literals, sink).map(t -> {
-      VarkaVectorIR ofDay = VarkaNodeCompiler.microsOfDay(t, sink);
-      return new IntArith(IntOp.SUB, Overflow.WRAP, ofDay, new IntArith(IntOp.MUL, Overflow.WRAP,
-          new ConstDivide(ofDay, minute, DateTimeConstants.MICROS_PER_DAY),
-          sink.longSlot(minute)));
-    });
+    return local(s, s.timeZoneId(), s.child(), inputs, literals, sink)
+        .map(t -> VarkaTimeCompiler.microsOfLocalMinute(t, sink));
   }
 
   /**

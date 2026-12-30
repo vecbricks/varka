@@ -1941,6 +1941,8 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
       Row("minute(ntz)"),
       Row("second(ntz)", "the whole second, an int; the fraction of `extract(SECOND ...)` is a " +
         "decimal"),
+      Row("extract(SECOND FROM ntz)", "the microseconds of the minute, the unscaled value of a " +
+        "DECIMAL(8, 6)"),
       Row("CAST(ntz AS TIME(6))", "the nanosecond of the day, a multiple of a thousand"),
       Row("CAST(ntz AS TIME(3))", "truncated to milliseconds: a quotient and a product"),
       Row("CAST(ntz AS TIME(0))"),

@@ -52,6 +52,7 @@ import org.apache.spark.sql.catalyst.expressions.Literal;
 import org.apache.spark.sql.catalyst.expressions.Minute;
 import org.apache.spark.sql.catalyst.expressions.NamedExpression;
 import org.apache.spark.sql.catalyst.expressions.Second;
+import org.apache.spark.sql.catalyst.expressions.SecondWithFraction;
 import org.apache.spark.sql.catalyst.expressions.SubtractTimestamps;
 import org.apache.spark.sql.catalyst.expressions.TimeBucket;
 import org.apache.spark.sql.catalyst.expressions.TimestampAdd;
@@ -1724,6 +1725,31 @@ public final class VarkaZoneCompilerSuite {
   void fractionalSecond() {
     var call = VarkaSqlResolve.parse("extract(SECOND FROM ts)", COLUMNS);
     var kernel = ofColumn(TS, call, Set.of()).orElseThrow();
+    assertEquals(new ToLocal(INSTANT, 0), countOfMinuteRemainder(kernel));
+    assertEquals(List.of("America/Los_Angeles"), kernel.zones());
+    assertEquals(List.of(VarkaFamily.ZONE), kernel.families());
+    assertEquals(Optional.empty(), ofColumn(TS, call, Set.of(VarkaFamily.ZONE)));
+    assertTrue(ofColumn(TS, call, Set.of(VarkaFamily.TIME)).isPresent());
+  }
+
+  @Test
+  @DisplayName("extract(SECOND) of a TIMESTAMP_NTZ is the same tree over the count itself, with no "
+      + "zone, under the time family's switch alone")
+  void fractionalSecondOfNtz() {
+    var call = new SecondWithFraction(NTZ, Option.apply("America/Los_Angeles"));
+    var kernel = ofColumn(NTZ, call, Set.of()).orElseThrow();
+    assertEquals(INSTANT, countOfMinuteRemainder(kernel));
+    assertEquals(List.of(), kernel.zones());
+    assertEquals(List.of(VarkaFamily.TIME), kernel.families());
+    assertEquals(Optional.empty(), ofColumn(NTZ, call, Set.of(VarkaFamily.TIME)));
+    assertTrue(ofColumn(NTZ, call, Set.of(VarkaFamily.ZONE)).isPresent());
+  }
+
+  /**
+   * The count whose time of day {@code kernel} takes the remainder of by a minute, once its one
+   * output is checked to be that remainder.
+   */
+  private static VarkaVectorIR countOfMinuteRemainder(CompiledVarkaProjection kernel) {
     // The root stores the long as a DECIMAL(8, 6).
     var tree = (IntArith) VarkaVectorIR.childrenOf(kernel.outputs().getFirst())[0];
     long minute = 60_000_000L;
@@ -1731,11 +1757,7 @@ public final class VarkaZoneCompilerSuite {
     var ofDay = tree.left();
     assertEquals(wrapping(IntOp.SUB, ofDay, wrapping(IntOp.MUL,
         new ConstDivide(ofDay, minute, 24 * 60 * minute), slot(slot))), tree);
-    assertEquals(new ToLocal(INSTANT, 0), ((IntArith) ofDay).left());
-    assertEquals(List.of("America/Los_Angeles"), kernel.zones());
-    assertEquals(List.of(VarkaFamily.ZONE), kernel.families());
-    assertEquals(Optional.empty(), ofColumn(TS, call, Set.of(VarkaFamily.ZONE)));
-    assertTrue(ofColumn(TS, call, Set.of(VarkaFamily.TIME)).isPresent());
+    return ((IntArith) ofDay).left();
   }
 
   private static TimeBucket bucket(long width, Attribute ts, long origin, String zone) {
@@ -1792,7 +1814,8 @@ public final class VarkaZoneCompilerSuite {
           for (String zone : List.of("UTC", "+01:00", "America/Los_Angeles")) {
             var id = Option.apply(zone);
             Map.<Expression, Boolean>of(new Hour(ts, id), false, new Minute(ts, id), refused,
-                new Second(ts, id), refused).forEach((field, declined) -> {
+                new Second(ts, id), refused, new SecondWithFraction(ts, id), false)
+                .forEach((field, declined) -> {
                   Seq<NamedExpression> entry = CollectionConverters.asScala(
                       List.of(VarkaSqlResolve.named(field, "o"))).toSeq();
                   var declines =
@@ -1803,10 +1826,6 @@ public final class VarkaZoneCompilerSuite {
                 });
           }
         }
-        Seq<NamedExpression> fraction = CollectionConverters.asScala(List.of(VarkaSqlResolve.named(
-            VarkaSqlResolve.parse("extract(SECOND FROM ts)", COLUMNS), "o"))).toSeq();
-        assertTrue(VarkaExpressionCompiler.declines(fraction, COLUMNS, options, admission)
-            .isEmpty());
       }
     }
   }

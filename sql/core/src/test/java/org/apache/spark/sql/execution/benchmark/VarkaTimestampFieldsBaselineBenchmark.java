@@ -96,7 +96,8 @@ public class VarkaTimestampFieldsBaselineBenchmark extends VarkaTimestampBaselin
         Form.twin("weekofyear(ntz@)", Fusion.WHOLE),
         Form.twin("last_day(ntz@)", Fusion.WHOLE),
         Form.twin("next_day(ntz@, 'MONDAY')", Fusion.WHOLE),
-        Form.twin("trunc(ntz@, 'MONTH')", Fusion.WHOLE));
+        Form.twin("trunc(ntz@, 'MONTH')", Fusion.WHOLE),
+        Form.twin("extract(SECOND FROM ntz@)", Fusion.WHOLE));
   }
 
   @Override

@@ -43,6 +43,7 @@ import org.apache.spark.sql.catalyst.expressions.Minute;
 import org.apache.spark.sql.catalyst.expressions.MinutesOfTime;
 import org.apache.spark.sql.catalyst.expressions.RuntimeReplaceable;
 import org.apache.spark.sql.catalyst.expressions.Second;
+import org.apache.spark.sql.catalyst.expressions.SecondWithFraction;
 import org.apache.spark.sql.catalyst.expressions.SecondsOfTime;
 import org.apache.spark.sql.catalyst.expressions.SecondsOfTimeWithFraction;
 import org.apache.spark.sql.catalyst.expressions.SecondsToTimestamp;
@@ -392,6 +393,9 @@ final class VarkaTimeCompiler {
       case Second s when VarkaTypes.isNtz(s.child().dataType()) ->
           () -> declinesMinute(sink) ? sink.decline(VarkaKernelPlan.TWO_LANE_MINUTE_REASON, s)
               : longOperand(s.child(), inputs, literals, sink).map(t -> secondOfLocal(t, sink));
+      // The decimal compiler lowers it, as an output or a decimal operand, without passing here.
+      case SecondWithFraction s when VarkaTypes.isNtz(s.child().dataType()) ->
+          () -> sink.decline(VarkaZoneCompiler.FRACTION_REASON, s);
       case Cast c when c.dataType() instanceof TimeType to
           && VarkaTypes.isNtz(c.child().dataType()) ->
           () -> ntzToTime(c, to, inputs, literals, sink);
@@ -466,6 +470,25 @@ final class VarkaTimeCompiler {
   static VarkaVectorIR secondOfLocal(VarkaVectorIR local, DeclineSink sink) {
     return secondOf(
         VarkaNodeCompiler.microsOfDay(local, sink), MICROS_PER_SECOND, ONE_DAY_MICROS, sink);
+  }
+
+  /**
+   * The microseconds of the minute of {@code local}, a count of microseconds on a local clock: 0
+   * to 59,999,999, the unscaled value of the {@code DECIMAL(8, 6)} that Spark's
+   * {@code extract(SECOND)} of a timestamp is. A minute divides a day, so it is the remainder of
+   * the time of day.
+   */
+  static VarkaVectorIR microsOfLocalMinute(VarkaVectorIR local, DeclineSink sink) {
+    long minute = DateTimeConstants.MICROS_PER_MINUTE;
+    VarkaVectorIR ofDay = VarkaNodeCompiler.microsOfDay(local, sink);
+    return new IntArith(IntOp.SUB, Overflow.WRAP, ofDay, new IntArith(IntOp.MUL, Overflow.WRAP,
+        new ConstDivide(ofDay, minute, ONE_DAY_MICROS), sink.longSlot(minute)));
+  }
+
+  /** {@code extract(SECOND FROM ntz)}: the count is on a local clock already. */
+  static Optional<VarkaVectorIR> fractionalSecond(SecondWithFraction s, VarkaSlotTable inputs,
+      VarkaSlotTable literals, DeclineSink sink) {
+    return longOperand(s.child(), inputs, literals, sink).map(t -> microsOfLocalMinute(t, sink));
   }
 
   /**
