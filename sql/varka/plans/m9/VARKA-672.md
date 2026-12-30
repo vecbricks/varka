@@ -54,7 +54,7 @@ Spark SQL reaches it. None needs a `STRING`.
 | 1 | `cast` | date | L | 674, 672 | those, and the null casts below |
 | 5 | `boolean`, `tinyint`, `smallint`, `int`, `bigint` | date | L | 672 | always null, `LEGACY` only (2.4) |
 | 3 | `float`, `double`, `decimal` | date | L | 343; 350, 364 | the same null casts |
-| 1 | `time_bucket` | ym | C | 664 | a width over one month is 18 or 19 levels deep |
+| 1 | `time_bucket` | ym | C | 664 | a width over one month is 18 or 19 levels deep; it fuses from 256 bits up (`VARKA-671.md`, section 9, part f) |
 | 5 | `try_eval` | all five | S | out of the count | nothing builds `TryEval` since SPARK-62950 (`VARKA-665.md`) |
 
 By class: E 26, L 22, D 5, C 1, S 5. Spark rejects no pair outright. It rejects the eight null

@@ -590,35 +590,27 @@ What goes to the row engine:
 * A field of a computed timestamp whose computation holds a node with no range rule, in a zone
   whose offset changes. `EXPLAIN` names the node. A field or a cast over `greatest`, `least`,
   `IF`, `CASE` or a sum fuses.
-* For now `timestampdiff` by months, quarters or years inside another expression, such as a
-  comparison in a `WHERE`, or over a `DATE` or a cast. It fuses alone over two columns or a column
-  and a literal, where its kernel has as many steps in a row as are allowed. Under UTC there is room
-  for one step more.
-* For now a field of `ts` plus a day-time interval column, and the date of `ts` minus one, in a zone
-  whose offset changes, a field or the date of `ts` plus months in any zone, and a `DATE` column plus
-  months as a `TIMESTAMP` (`timestampadd(MONTH, 1, d)`) in any zone but UTC: such a kernel has more
-  steps in a row than are allowed, and `EXPLAIN` says that it exceeds the fused budget. The date of
-  `ts` plus an interval column fuses as an output, and not inside another expression.
+* On a host whose 64-bit vectors have two lanes, an expression of more than 16 steps in a row that
+  computes on dates and on timestamps; with wider vectors, one of more than 32. `EXPLAIN` says that
+  it exceeds the fused budget. Between the two limits are `timestampdiff` by months, quarters or
+  years inside another expression, such as a comparison in a `WHERE`, or over a `DATE`; a field or
+  the date of `ts` plus or minus an interval column or months; a field or the date of `date_trunc`,
+  and `date_trunc` of a `DATE` column to `MINUTE`, `HOUR` or longer than `DAY`; `minute` and `second`
+  of `make_timestamp`; and a field or the date of `time_bucket` by whole days. In a zone of one
+  offset, UTC above all, some of them take fewer steps and fuse at two lanes too.
 * `from_utc_timestamp`, `to_utc_timestamp` and `convert_timezone` whose time zone is a column. An id
   that names no zone goes there too, and raises Spark's error.
 * `date_trunc` whose unit is a column, and one whose unit is null or names none, which is null in
-  every row. For now also a field or the date of its result, and a cut of a `DATE` column to
-  `MINUTE`, `HOUR` or longer than `DAY`: in a zone whose offset changes such a kernel has more steps
-  in a row than are allowed, and `EXPLAIN` says that it exceeds the fused budget. To `MONTH`,
-  `QUARTER` and `YEAR` a batch with a year outside -12799 to 33134 goes there, under `value-range`.
+  every row. To `MONTH`, `QUARTER` and `YEAR` a batch with a year outside -12799 to 33134 goes there, under `value-range`.
 * `convert_timezone` of a `TIMESTAMP`, for now: Spark casts it to `TIMESTAMP_NTZ` first.
 * `make_timestamp` and its forms of six fields, whose seconds are a `DECIMAL`, or with a time zone
   that is a column. Over a date that is not a literal they go there in every zone on an x86 host
-  whose 64-bit vectors have two lanes. For now also `minute` and `second` of the result in a zone
-  whose offset changes, and `hour` too under a fixed offset that is not UTC: such a kernel has more
-  steps in a row than are allowed.
-* `months_between`, for now, for the same number of steps.
+  whose 64-bit vectors have two lanes.
+* `months_between`, for now.
 * `time_bucket` of a `TIMESTAMP` by a year-month width in every zone. In a zone whose offset changes
   also by a day and a part of one, such as 30 hours, by whole days past 2^60 microseconds or from an
   origin past 2^61, and a batch with a value that is within four buckets and two days of an end of a
-  long, or whose distance from the origin is. There a field or the date of a bucket of days, and a
-  bucket of a `DATE` column from an origin other than the default, have more steps in a row than are
-  allowed. On an x86 host whose 64-bit vectors have two lanes, without AVX512DQ, also the widths
+  long, or whose distance from the origin is. On an x86 host whose 64-bit vectors have two lanes, without AVX512DQ, also the widths
   that a `TIMESTAMP_NTZ` leaves to it there: one that divides a day, and one of more than one whole
   day.
 * The cast of a `DATE` to `TIMESTAMP`, a `TIMESTAMP` plus an interval column, a literal of a day or
@@ -2642,8 +2634,8 @@ class has a deliberate method anatomy:
   as well, which is what keeps a wide date projection's epilogue small enough
   for HotSpot to compile at all.
 * Caps: chains up to 16 levels deep, or 64 for a chain whose values are all on
-  the `INT` lane and for one whose values are all on the `BIGINT` lane where a
-  vector is 256 bits or wider, and up to `MAX_INPUTS` (64)
+  the `INT` lane, and where a vector is 256 bits or wider 64 for one whose values
+  are all on the `BIGINT` lane and 32 for one that mixes those two, and up to `MAX_INPUTS` (64)
   input columns per kernel. A projection over more columns is served by
   several kernels, run in turn over each batch into one output batch: the
   compiler compiles the entries one kernel sets aside into a further kernel,
@@ -3322,7 +3314,7 @@ coverage table, and regenerated by the same command:
 
 | Config | Default | Covers |
 | :--- | :--- | :--- |
-| `spark.sql.codegen.varka.family.calendar.enabled` | `true` | The calendar family: day arithmetic (date_add, date_sub, datediff, unix_date, date_from_unix_date), the calendar fields (year to weekofyear), make_date, last_day, next_day, trunc, add_months and a date plus a year-month interval, and the same fields and month shifts of a TIMESTAMP_NTZ through its date, its sum with a year-month interval and timestampadd of months, quarters or years, and time_bucket of a TIMESTAMP_NTZ by one month. |
+| `spark.sql.codegen.varka.family.calendar.enabled` | `true` | The calendar family: day arithmetic (date_add, date_sub, datediff, unix_date, date_from_unix_date), the calendar fields (year to weekofyear), make_date, last_day, next_day, trunc, add_months and a date plus a year-month interval, and the same fields and month shifts of a TIMESTAMP_NTZ through its date, its sum with a year-month interval and timestampadd of months, quarters or years, and time_bucket of a TIMESTAMP_NTZ by months. |
 | `spark.sql.codegen.varka.family.interval.enabled` | `true` | The interval family: year-month and day-time interval arithmetic, negation and abs, make_ym_interval, the year and month extractions, extract(DAY) of a day-time interval, the multiply by an int and the casts between year-month intervals and ints. |
 | `spark.sql.codegen.varka.family.time.enabled` | `true` | The time family: the TIME functions (hour, minute, second, time_trunc, time_diff, the conversions to and from micros and millis, a time plus a day-time interval), the casts to TIME and to a day-time interval, the casts of a TIME to an integral type, hour, minute, second and extract(SECOND) of a TIMESTAMP_NTZ, make_timestamp_ntz(date, time) and the cast of a TIME to TIMESTAMP_NTZ, TIMESTAMP_NTZ minus TIMESTAMP_NTZ, a TIMESTAMP_NTZ plus or minus a day-time interval, timestampadd of a TIMESTAMP_NTZ by a unit from a microsecond to a week, time_bucket of a TIMESTAMP_NTZ by a day-time width, timestamp_seconds, timestamp_millis, timestamp_micros, unix_seconds, unix_millis and unix_micros, and the casts between a TIMESTAMP and an integral type. |
 | `spark.sql.codegen.varka.family.predicate.enabled` | `true` | The predicate family: the comparisons, IN over dates and year-month intervals, IS NULL and IS NOT NULL, AND, OR and NOT, wherever they sit: a filter's predicates, so that no filter fuses, and the conditions of IF and CASE WHEN. |

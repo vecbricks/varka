@@ -421,7 +421,10 @@ What stays on the row engine by name: the six fields, for row 351's decimal seco
 a column, null or unknown; a literal date whose midnight is no long; and a batch near an end of a
 long, where Spark raises or answers.
 
-**What waits for a cap of 32,** beside the list of part b:
+**What waited for a cap of 32,** beside the list of part b. `VARKA-671.md`, section 9, part f raised
+the cap where the long vector has 256 bits or more, so all of it fuses there but `months_between`:
+its tree holds `DOUBLE` beside the int and the long lane, whose cap stays 16, and its lowering is not
+written. Part d owes both, the cap by a measurement of three lanes or a form of two:
 
 - **Part d, `months_between`.** Its default form rounds to 8 digits and passes 16 steps even under
   UTC, and each side in a zone that changes needs the end of the month and of the gap: about 26 by
