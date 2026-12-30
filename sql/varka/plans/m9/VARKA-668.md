@@ -214,7 +214,12 @@ run where they were written, and the generated files and the census lines wait f
 measured.
 
 *Part f* is `extract(SECOND FROM ts)`, with `date_part` and `datepart`, by the card. The decimal
-compiler takes it as an output or a decimal operand. The card's outcome has the rest.
+compiler takes it as an output or a decimal operand. The card's outcome has the rest. It divides by
+two long constants, the form for which `time_bucket` declines at two lanes without AVX512DQ, and
+stays fused there: Spark builds a `Decimal` for each row, and the nearest measured form, the same
+field of a `TIME`, was 1.2 to 1.3 times the row path on an EPYC 7763 at 128 bits
+(`VarkaDecimalBaselineBenchmark-jdk25-runner-epyc7763-128bit-results.txt`). Part h's section of
+`extract(SECOND FROM ts@)` decides it.
 
 *Part g* is `time_bucket` of a `TIMESTAMP` by a day-time width: the `TIMESTAMP_NTZ` form over the
 instant. What differs from section 4:
