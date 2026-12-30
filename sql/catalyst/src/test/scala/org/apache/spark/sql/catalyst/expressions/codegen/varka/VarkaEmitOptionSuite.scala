@@ -243,6 +243,7 @@ class VarkaEmitOptionSuite extends SparkFunSuite with VarkaTestWatchdog {
         "zoneForm=ONE",
         "zoneForm=STEPS_2",
         "zoneForm=STEPS_8",
+        "zoneForm=TABLE",
         "zoneStep=MASKED_ADD"))
     // The matrix runs an option of a node the compiler builds end to end (VARKA-157 157b): the
     // decimal store's, whose node every decimal output's root is, and the decimal load's forms,

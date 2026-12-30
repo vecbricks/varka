@@ -73,12 +73,16 @@ public final class VarkaZoneLadderSuite {
   }
 
   @Test
-  @DisplayName("the ladder has no steps of its own")
+  @DisplayName("the ladder has no steps of its own, and neither has a table")
   void ladderHasNoSteps() {
     IllegalStateException refused =
         assertThrows(IllegalStateException.class, ZoneForm.LADDER::steps);
     assertTrue(refused.getMessage().contains(VarkaZoneLadder.LADDER_REASON), refused::getMessage);
     assertFalse(VarkaZoneLadder.RUNGS.contains(ZoneForm.LADDER));
+    // A table has none either, and says so of itself.
+    IllegalStateException table =
+        assertThrows(IllegalStateException.class, ZoneForm.TABLE::steps);
+    assertTrue(table.getMessage().contains(VarkaZoneTable.NO_STEPS_REASON), table::getMessage);
   }
 
   @Test
