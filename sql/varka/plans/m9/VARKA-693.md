@@ -30,9 +30,9 @@ batch, and a field in the same kernel stops with them. This row gives them one.
    do, `Europe/Paris` in March 2029 and `Europe/London` in March 1967 among them. A table that
    enters a change in one bucket alone is wrong there, by the gap's end and by the kept offset.
 4. **What C2 does with the operations.** The gather and the minimum of ints were read for row 686
-   (`VARKA-686.md` section 11: no allocation at 512 and 256 bits, nor on Arm with SVE). New here is
-   the use of a minimum and a maximum of longs beside them: AVX2 has neither, and C2 makes each of a
-   compare and a blend. Part b's allocation test reads the three kernels.
+   (`VARKA-686.md` section 11: no allocation at 512 and 256 bits, nor on Arm with SVE). New here are
+   a minimum and a maximum of longs beside them. `operator_census.json` has no cell for either, and
+   AVX2 has no instruction for them. Part b's allocation test reads the three kernels.
 
 **The library.** `vechrono` (`main` at ce23bbd) has no table of local times: its issue #93 asks for
 one, and no branch holds it. So there is nothing to port, and this design can serve #93. *Taken:*
