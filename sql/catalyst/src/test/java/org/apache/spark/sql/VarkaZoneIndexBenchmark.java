@@ -155,7 +155,9 @@ public class VarkaZoneIndexBenchmark extends VarkaBenchmarkBase {
         status |= kernel.run(src, srcValidity, nulls, dst, dstValidity, ints, tables, CHUNK,
             scratch);
       }
-      require(status == 0, label + " declined a batch");
+      if (status != 0) {
+        throw requirementFailed(label + " declined a batch: status " + status);
+      }
     }
 
     /** Fails the run unless every row of every output is what its table says. */
@@ -168,8 +170,9 @@ public class VarkaZoneIndexBenchmark extends VarkaBenchmarkBase {
         for (int i = 0; i < CHUNK; i++) {
           long instant = in.get(ValueLayout.JAVA_LONG, i * 8L);
           long want = VarkaZoneTable.toLocal(tables, o * VarkaZoneTable.LONGS, instant);
-          require(out[o].get(ValueLayout.JAVA_LONG, i * 8L) == want,
-              label + " is wrong at the instant " + instant);
+          if (out[o].get(ValueLayout.JAVA_LONG, i * 8L) != want) {
+            throw requirementFailed(label + " is wrong at the instant " + instant);
+          }
         }
       }
     }

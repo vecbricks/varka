@@ -252,8 +252,8 @@ years at eight and at four lanes):
 
 | form | ns a row | verdict |
 | :--- | :--- | :--- |
-| the indices of the whole batch, in a pass before the gathers | 0.621, 0.829 | chosen on 26 November; not built since 29 December, for the reasons of 5.2, point 1 |
-| the indices beside each gather, in a scratch of one lane group | 0.673, 0.871 | built: one form for a column and for a computed operand |
+| the indices of the whole batch, in a pass before the gathers | 0.621, 0.829 | for a plain column: the owner's choice of 26 November and again of 30 December; part f builds it (5.6) |
+| the indices beside each gather, in a scratch of one lane group | 0.673, 0.871 | built in part b; from part f on, for a computed operand |
 | the same, in a new array each call | 0.675, 0.866 | no faster than the scratch, and it allocates per batch |
 | the indices of 16 lane groups first; of 4 | 0.639, 0.846; 0.664, 0.942 | slower than the whole batch |
 | the store of the next group's indices issued one group ahead, two arrays | 0.820, 1.136 | a measured loss at both widths |
@@ -522,8 +522,9 @@ SMT claim: it is a property of the JVM's data, and the sweep holds it.
 
 ## 5. The parts
 
-Five pull requests, built in the order a, b, c, e, d: the bucket and its proof; the kernel; the
-ladder and the sweep; the scalar form (5.5); the measurement, apart because the lead dispatches it.
+Six pull requests, built in the order a, b, c, f, e, d: the bucket and its proof; the kernel; the
+ladder and the sweep; the index map (5.6); the scalar form (5.5); the measurement, apart because the
+lead dispatches it.
 Each sheet follows `sql/varka/plans/m8/BUILD_SHEETS.md` in full. This file merges first, in a
 plan-only pull request, so no part counts its lines. A JUnit run prints sbt's `Passed: Total N`
 line; in "n + 3", n is the count B0 printed. No build branch is named `varka-686`, which held the
@@ -1070,6 +1071,81 @@ the matrix that runs every test.
 - **Not here:** no rung. Row 691 puts it on the ladder at two lanes on x86 if its kernel beats the
   row path (P12), and the library's numbers say to expect it.
 
+### 5.6 Part f: the index map of a plain column
+
+Title `[VARKA-686] Write a column's gather indices before the loops, in an index map`; branch
+`varka-686f-index-map`, on part c. The owner's answer of 30 December 2026 (section 9). Parts b and c
+stay as built: theirs is the form a computed operand keeps.
+
+**The design.**
+
+1. **What it is.** For each row, twice its instant's clamped bucket: calls 1 to 6 of 4.3, stored for
+   the whole batch. The bodies keep the other eight calls, and gather by the map at the row they are
+   at. `VarkaZoneIndexMap` has the layout, the pass and the growth, in one class.
+2. **Where it lives: at the tail of `scalarArgs`,** the `int[]` that every `run` has. So there is no
+   new parameter, which 4.1 rejects for the table. Map `m` starts at
+   `numLiterals + m * (rows + 64)`. The int literals before it, which a kernel of two lanes reads,
+   stay where they are. A map belongs to a column, so its bucket is the same in every zone's table.
+3. **Who owns it: the runner.** Its array is made at the first batch and again only for a longer
+   one, in `fill`, outside the kernel. The kernel says how long it must be,
+   `VarkaFusedKernel.scalarArgsLength(rows)`, 0 for a kernel with no map. The callers that are no
+   runner ask the same way through `VarkaZoneIndexMap.fit`: the warm-up, whose calls run more rows
+   than a short batch has, the replay and the tests.
+4. **Who writes it: the kernel's driver,** by a call of `VarkaZoneIndexMap.write` for each column,
+   after the empty batch and the all-null shortcut and before the first loop or stage. A pass in
+   the runner would have to be repeated by every other caller. It is hand-written vector code over
+   the column's memory, as the range pass is (`LongRangeOps`), at the preferred width whatever
+   width the kernel has. Each store is a whole int vector whose upper half the next one covers.
+5. **Null rows** are read as any other. The clamp keeps the entry of any long inside the table, and
+   part a's proof is of that arithmetic. So the pass takes no validity and no mask.
+6. **The epilogue** gathers a whole vector of indices for its few rows. The 64 entries past the rows
+   are zeros, more than any long vector has lanes, so it reads the first bucket for lanes nobody
+   keeps, and the last store of the pass has room.
+7. **Several zone nodes.** Two over one column, in two zones, share one map; two over two columns
+   have two. A plain and a computed operand in one kernel: the first by its map, the second by its
+   spill, and a body has the spill only for a computed one.
+8. **Method groups.** Every loop, stage and epilogue works out its maps' starts from `length` once,
+   as it does its segments, so the driver hands nothing on.
+9. **What the sanitizer and the allocation test see.** The pass takes the column through
+   `VarkaSegments.memory`, so the sanitizer checks the address and the bytes. The map is a Java
+   array, whose bounds the JVM checks. The test's array is made before its calls, so a pass whose
+   vectors box shows as bytes a row.
+10. **The option: `zoneIndex`, `MAP` by default or `SPILL`,** read only under a table. Both are run
+    against each other in every kernel test, and by the benchmark.
+
+*Taken from `vechrono`:* nothing. The library spills one lane group, in the caller's scratch.
+
+**Tests, and the fault that each one catches.**
+
+| test | fault |
+| :--- | :--- |
+| every kernel test of `VarkaZoneTableSuite` and of the lanes' suite, in both forms | a gather at the wrong row of the map; an epilogue that starts at 0 |
+| the map at every length, over the ends of a long, after 42s | a store over a literal or over the next map; a tail row left out |
+| one map for a column in two zones, two for two columns, one beside a computed operand, none for a computed one; the rows of each, in one loop and in a loop an output | two columns that read one map; a body that looks for a map it has none of |
+| `fit` | an array made for each batch; a literal lost |
+| the allocation, in both forms | a pass that boxes |
+| the loop's pin: 14 calls and 246 bytes by the spill, 8 and 210 by the map | indices worked out twice |
+| the runner: batches of 65, 1001, 3, 1001 and 64 rows | an array that does not grow, or grows again |
+| the warm-up of a map's kernel on 5 rows | a copy too short for its calls |
+
+**Planted faults,** on a scratch branch: the start of map `m` without `m *` (two columns); the map's
+gather without the row (every length past one lane group); `fit` left out of the warm-up; the fill
+of the 64 zeros left out (the map's own test).
+
+**The comparison** is `VarkaZoneIndexBenchmark`, one class for one dispatch a width, and its last
+section is the map's median over the spill's: one zone and two, over ten years and over the whole
+table. Its kernels do nothing but the local time, so it shows the most that the map can gain. The
+laptop's loops said 0.92 at eight lanes and 0.95 at four. **If a runner says 1 or more at both
+widths, the owner hears it, and the default becomes `SPILL`.**
+
+**What it would take in row 693.** Its table of local times has an origin of its own, so `write`
+takes the origin as a parameter, and a column read by both kinds of node needs a map for each. Only
+the cast of a `TIMESTAMP_NTZ` column reads a plain column. The cast of a `DATE` is over its
+midnight and a sum of days over a sum, both computed, so they spill.
+
+**Generated files owed:** none may move: the defaults emit no table. **Done when** Build and the
+matrix, with its arm `zoneIndex=SPILL`, are green, and the comparison is run at 256 and 512 bits.
+
 ## 6. Tests, proofs, fuzzing and coverage
 
 Written on 26 November 2026. For parts b and c the tables of 5.2 and 5.3 replace it: the index map
@@ -1182,7 +1258,8 @@ map of the batch's length is not built; the indices are spilled beside the gathe
 of 5 to 8 percent in the laptop's loops; (b) the map for a column operand and the spill for a
 computed one, two lowerings, a new argument of the kernel, and about 250 lines. *Recommended:* (a),
 and (b) only if part d shows a loss in a kernel that matters. The scalar loads stand, in a part of
-their own (5.5). Answered on 30 December 2026: (a).
+their own (5.5). Answered on 30 December 2026: (b), both: the whole-batch index map for a plain
+column, the spill beside the gather for a computed operand. Part f (5.6) builds the map.
 
 ## 10. The house rules that bind this row
 
@@ -1268,3 +1345,13 @@ written without a JVM, so nothing here has run.
   `VarkaTimestampCastsBaselineBenchmark`.
 - **Owed:** Build; the option matrix; the six planted faults of 5.3; the time of the every-zone
   kernel test.
+
+### Part f, built on `varka-686f-index-map`, 30 December 2026
+
+The index map of a plain column, as 5.6 has it. It is written without a JVM, so nothing here has
+run, and both of the loop's pins are worked out by hand.
+
+- **No skip line is added.** The arm `zoneIndex=SPILL` answers alike, and it differs from the
+  defaults only where the ladder takes the table.
+- **Owed:** Build; the matrix; the four planted faults; `VarkaZoneIndexBenchmark` at 256 and 512
+  bits, whose ratio says whether the default stands.
