@@ -21,9 +21,31 @@ to d). Where this section and a later one differ, this one is right.
 4. **Row 686 is not built,** so no kernel has a table form: part b's steps 2 and 5 do not apply
    and part e waits.
 5. **The compiler's test of a computed operand is one method's** (`VarkaZoneCompiler.converted`,
-   `VARKA-690.md` 0, item 10), for both directions, so part c admits a computed local time too.
+   `VARKA-690.md` 0, item 12), for both directions, so part c admits a computed local time too.
 6. **The row's state is in `rows/688.md`** and not in `PLAN.md`.
 7. **Part a counts 999 lines and not the 640 estimated,** so this section came with part b.
+8. **Part c's benchmark, `VarkaZoneOperandBenchmark`, is owed by part f,** as 5.3 allows: its
+   model, row 685's part d, is not built, and no JVM run could check it.
+9. **Part c's coverage row writes the negative interval as a literal,**
+   `INTERVAL '-90' MINUTE`: the coverage table resolves SQL with no optimizer, under which
+   `ltzy - INTERVAL '90' MINUTE` holds an `UnaryMinus` and declines.
+10. **Part c changes three tests the sheet does not name:** `ts + dt` in `VarkaZonedDeclinesSuite`
+    and `i * INTERVAL '1' DAY` in `VarkaExpressionCompilerSuite` decline with the new text, and the
+    computed operand of the way back's test in `VarkaZoneCompilerSuite` is one with no rule. The
+    section of `ts + INTERVAL '1' HOUR` in `VarkaTimestampArithmeticBaselineBenchmark` is listed
+    as fusing.
+11. **The census mark `ltz^` of `ntz_plus_dt` waits for the regeneration,** whose
+    `coverage.json` holds the rows it quotes.
+12. **A hull is narrowed by the batch's nulls, and a literal branch can decline.** Where no column
+    that can make an operand null has a null in the batch, `greatest` and `least` take their
+    operands' greater and lesser ends, and a choice on a null test of its own branch (`coalesce`,
+    `CASE WHEN ts IS NOT NULL THEN ts ELSE ...`) is that branch alone. Otherwise a fallback such
+    as `TIMESTAMP '1970-01-01'` would span more changes than any kernel follows and take every
+    batch of the projection to the row engine; with a null in the column the batch does. A choice
+    on any other condition with a literal branch can leave nothing out, and neither can one whose
+    other branch is null where no column is, such as a `CASE` with no `ELSE` under `greatest`. So
+    the compiler declines that entry (`FIXED_DEFAULT_REASON`). The literals of a condition are in
+    no range and decline nothing.
 
 ## 1. What this row is
 

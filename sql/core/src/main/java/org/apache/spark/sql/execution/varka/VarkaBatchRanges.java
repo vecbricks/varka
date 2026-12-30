@@ -59,6 +59,7 @@ public final class VarkaBatchRanges {
   private final int[] slots;
   /** The range of each such column for the batch, at its slot. */
   private final boolean[] inLive;
+  private final boolean[] inNulls;
   private final long[] inLeast;
   private final long[] inGreatest;
   /** Each program's range. */
@@ -87,6 +88,7 @@ public final class VarkaBatchRanges {
     }
     this.slots = read.stream().toArray();
     this.inLive = new boolean[inputs];
+    this.inNulls = new boolean[inputs];
     this.inLeast = new long[inputs];
     this.inGreatest = new long[inputs];
     this.live = new boolean[operand.length];
@@ -121,7 +123,8 @@ public final class VarkaBatchRanges {
     }
     int need = 0;
     for (int p = 0; p < operand.length; p++) {
-      VarkaOperandRange.State state = operand[p].range(inLive, inLeast, inGreatest, pair);
+      VarkaOperandRange.State state = operand[p].range(inLive, inNulls, inLeast, inGreatest,
+          pair);
       live[p] = state == VarkaOperandRange.State.LIVE;
       if (state == VarkaOperandRange.State.UNKNOWN) {
         need = NOT_COVERED;
@@ -151,6 +154,7 @@ public final class VarkaBatchRanges {
     }
     inLive[slot] = LongRangeOps.leastAndGreatest(v.getDataBuffer().memoryAddress(),
         nullCount == len ? 0L : v.getValidityBuffer().memoryAddress(), nullCount, len, pair);
+    inNulls[slot] = nullCount != 0;
     inLeast[slot] = pair[0];
     inGreatest[slot] = pair[1];
   }

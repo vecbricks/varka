@@ -76,7 +76,7 @@ class VarkaTimestampZoneQuerySuite
     for (session <- Seq(spark, varkaSpark)) {
       session.conf.set(batchKey, batchRows.toString)
       for ((name, instants) <- Seq("varka_zone_batches" -> batches, "varka_zone_week" -> week,
-          "varka_zone_forms" -> forms)) {
+          "varka_zone_forms" -> forms, "varka_zone_recent" -> week.filter(_ != null))) {
         val rows = instants.zipWithIndex.map { case (text, i) =>
           val instant = Option(text).map(Instant.parse).orNull
           val local = Option(instant).map(LocalDateTime.ofInstant(_, ZoneOffset.UTC)).orNull
@@ -193,21 +193,62 @@ class VarkaTimestampZoneQuerySuite
     }
   }
 
-  test("the verbose EXPLAIN says why a field of a computed TIMESTAMP is left to the row engine " +
-      "in a zone whose offset changes, and that it fuses in UTC") {
+  test("a field of a computed TIMESTAMP runs on the kernel in a zone whose offset changes") {
     val query = "SELECT hour(greatest(ts, ts2)) AS a, hour(ts) AS b FROM varka_zone_week"
-    def explained: String = varkaSpark.sql(query).queryExecution
-      .explainString(ExplainMode.fromString("formatted"))
+    for (zone <- Seq(losAngeles, "UTC")) {
+      withBothConf(zoneKey, zone) {
+        val text = varkaSpark.sql(query).queryExecution
+          .explainString(ExplainMode.fromString("formatted"))
+        assert(text.contains("a: fused") && text.contains("b: fused"), text)
+        served(query)
+      }
+    }
+  }
+
+  private val oldDefault = "TIMESTAMP '1970-01-01 00:00:00'"
+
+  test("a field over coalesce or greatest with an old default runs on the kernel, every entry, " +
+      "where the batch has no null") {
+    val query = "SELECT i + 1 AS n, hour(ts) AS h, " +
+      s"hour(coalesce(ts, $oldDefault)) AS c, hour(greatest(ts, $oldDefault)) AS g " +
+      "FROM varka_zone_recent"
     withBothConf(zoneKey, losAngeles) {
-      val text = explained
-      assert(text.contains("a: residual (the session time zone over a computed timestamp"), text)
-      assert(text.contains("b: fused"), text)
       served(query)
     }
-    withBothConf(zoneKey, "UTC") {
-      val text = explained
-      assert(text.contains("a: fused") && text.contains("b: fused"), text)
+  }
+
+  test("a null under an old default takes that batch to the row engine by name") {
+    val query = s"SELECT hour(coalesce(ts, $oldDefault)) AS c FROM varka_zone_week"
+    withBothConf(zoneKey, losAngeles) {
+      val actual = varkaSpark.sql(query)
+      checkAnswer(actual, expectedSql(query, actual))
+      val node = find(actual.queryExecution.executedPlan)(isVarkaNode).get
+      assert(node.metrics("numFallbackBatchesDeclined").value === 1)
+      val declined = VarkaFallbackReasons.counts(node).asScala.filter(_._2.longValue > 0)
+      assert(declined.map { case (reason, n) => reason -> n.longValue } === Map("batch-args" -> 1L))
+    }
+  }
+
+  test("a CASE with a literal branch is left to the row engine alone") {
+    val query = s"SELECT hour(ts) AS a, hour(CASE WHEN i > 0 THEN ts ELSE $oldDefault END) AS b " +
+      "FROM varka_zone_week"
+    withBothConf(zoneKey, losAngeles) {
+      val text = varkaSpark.sql(query).queryExecution
+        .explainString(ExplainMode.fromString("formatted"))
+      assert(text.contains("a: fused"), text)
+      assert(text.contains("b: residual (the session time zone over a CASE"), text)
       served(query)
+    }
+  }
+
+  test("a field of ts plus an hour runs on the kernel over a cached table") {
+    withBothConf(zoneKey, losAngeles) {
+      val query = "SELECT i, hour(ts + INTERVAL '1' HOUR) AS h FROM varka_zone_week"
+      served(query)
+      val actual = varkaSpark.sql(query)
+      actual.collect()
+      val node = find(actual.queryExecution.executedPlan)(isVarkaNode).get
+      assert(node.metrics("numVarkaBatches").value > 0)
     }
   }
 }
