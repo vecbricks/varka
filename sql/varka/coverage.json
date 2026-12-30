@@ -7090,6 +7090,78 @@
     "note" : "the difference itself",
     "verified" : "differential"
   }, {
+    "sql" : "ltzy + (ntzy - TIMESTAMP_NTZ '2021-06-01 00:00:00')",
+    "executable" : "ltzy + (ntzy - TIMESTAMP_NTZ '2021-06-01 00:00:00')",
+    "family" : "TIMESTAMP in the session time zone",
+    "form" : "projection",
+    "catalyst" : [ "SubtractTimestamps", "TimestampAddInterval" ],
+    "casts" : [ ],
+    "operands" : [ "SubtractTimestamps:ntz", "TimestampAddInterval:dt", "TimestampAddInterval:ltz" ],
+    "switches" : [ "spark.sql.codegen.varka.family.time.enabled", "spark.sql.codegen.varka.family.zone.enabled" ],
+    "domain" : "if(ltzy IS NULL OR ntzy IS NULL, NULL, try_add(ltzy, ntzy - TIMESTAMP_NTZ '2021-06-01 00:00:00') IS NOT NULL)",
+    "note" : "an interval that differs by row: its whole days, truncated toward zero, move the local time, and its rest the instant",
+    "verified" : "differential"
+  }, {
+    "sql" : "ltzy - (ntzy - TIMESTAMP_NTZ '2021-06-01 00:00:00')",
+    "executable" : "ltzy - (ntzy - TIMESTAMP_NTZ '2021-06-01 00:00:00')",
+    "family" : "TIMESTAMP in the session time zone",
+    "form" : "projection",
+    "catalyst" : [ "DatetimeSub", "SubtractTimestamps", "TimestampAddInterval", "UnaryMinus" ],
+    "casts" : [ ],
+    "operands" : [ "DatetimeSub:dt", "DatetimeSub:ltz", "SubtractTimestamps:ntz", "TimestampAddInterval:dt", "TimestampAddInterval:ltz", "UnaryMinus:dt" ],
+    "switches" : [ "spark.sql.codegen.varka.family.interval.enabled", "spark.sql.codegen.varka.family.time.enabled", "spark.sql.codegen.varka.family.zone.enabled" ],
+    "domain" : "if(ltzy IS NULL OR ntzy IS NULL, NULL, try_subtract(ltzy, ntzy - TIMESTAMP_NTZ '2021-06-01 00:00:00') IS NOT NULL)",
+    "note" : "the sum with the interval's checked negation",
+    "verified" : "differential"
+  }, {
+    "sql" : "timestampadd(DAY, unix_date(dy) - 18628, ltzy)",
+    "executable" : "timestampadd(DAY, unix_date(dy) - 18628, ltzy)",
+    "family" : "TIMESTAMP in the session time zone",
+    "form" : "projection",
+    "catalyst" : [ "Cast", "Subtract", "TimestampAdd", "UnixDate" ],
+    "casts" : [ "int>bigint:ansi" ],
+    "operands" : [ "Cast:int", "Subtract:int", "TimestampAdd:bigint", "TimestampAdd:ltz", "UnixDate:date" ],
+    "switches" : [ "spark.sql.codegen.varka.family.calendar.enabled", "spark.sql.codegen.varka.family.intArithmetic.enabled", "spark.sql.codegen.varka.family.zone.enabled" ],
+    "domain" : "if(ltzy IS NULL OR dy IS NULL, NULL, try_add(ltzy, try_multiply(INTERVAL '1' DAY, unix_date(dy) - 18628)) IS NOT NULL)",
+    "note" : "a count of calendar days in the zone, guarded to the products by a day that a long holds",
+    "verified" : "differential"
+  }, {
+    "sql" : "timestampadd(WEEK, 1, ltzy)",
+    "executable" : "timestampadd(WEEK, 1, ltzy)",
+    "family" : "TIMESTAMP in the session time zone",
+    "form" : "projection",
+    "catalyst" : [ "Cast", "TimestampAdd" ],
+    "casts" : [ "int>bigint:ansi" ],
+    "operands" : [ "Cast:int", "TimestampAdd:bigint", "TimestampAdd:ltz" ],
+    "switches" : [ "spark.sql.codegen.varka.family.zone.enabled" ],
+    "domain" : "if(ltzy IS NULL, NULL, try_add(ltzy, INTERVAL '7' DAY) IS NOT NULL)",
+    "note" : "as ltzy + INTERVAL '7' DAY",
+    "verified" : "differential"
+  }, {
+    "sql" : "timestampadd(HOUR, i, ts)",
+    "executable" : "timestampadd(HOUR, i, ts)",
+    "family" : "TIMESTAMP in the session time zone",
+    "form" : "projection",
+    "catalyst" : [ "Cast", "TimestampAdd" ],
+    "casts" : [ "int>bigint:ansi" ],
+    "operands" : [ "Cast:int", "TimestampAdd:bigint", "TimestampAdd:ltz" ],
+    "switches" : [ "spark.sql.codegen.varka.family.intArithmetic.enabled", "spark.sql.codegen.varka.family.zone.enabled" ],
+    "domain" : "if(ts IS NULL OR i IS NULL, NULL, try_add(ts, try_multiply(INTERVAL '1' HOUR, i)) IS NOT NULL)",
+    "note" : "",
+    "verified" : "differential"
+  }, {
+    "sql" : "timestampadd(HOUR, l, ts)",
+    "executable" : "timestampadd(HOUR, l, ts)",
+    "family" : "TIMESTAMP in the session time zone",
+    "form" : "projection",
+    "catalyst" : [ "TimestampAdd" ],
+    "casts" : [ ],
+    "operands" : [ "TimestampAdd:bigint", "TimestampAdd:ltz" ],
+    "switches" : [ "spark.sql.codegen.varka.family.zone.enabled" ],
+    "domain" : "l BETWEEN -2562047788 AND 2562047788 AND if(ts IS NULL OR l IS NULL, NULL, try_add(ts, try_multiply(INTERVAL '1' HOUR, l)) IS NOT NULL)",
+    "note" : "",
+    "verified" : "differential"
+  }, {
     "sql" : "hour(ltzy) > 12",
     "executable" : "hour(ltzy) > 12",
     "family" : "TIMESTAMP in the session time zone, in a condition",
