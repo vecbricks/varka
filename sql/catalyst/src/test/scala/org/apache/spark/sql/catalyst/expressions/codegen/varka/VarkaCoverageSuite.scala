@@ -389,6 +389,9 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
    */
   private val ntzFieldDays = "unix_date(CAST(ntz AS DATE)) BETWEEN " +
     s"${VarkaRangeAnalysis.NTZ_MIN_DAYS} AND ${VarkaChrono.NARROW_MAX_DAYS}"
+  /** The days from the date of `ntz2` to the date of `ntz`, where an INT. */
+  private val ntzDaysBetween = "CAST(unix_date(CAST(ntz AS DATE)) AS BIGINT) - " +
+    s"unix_date(CAST(ntz2 AS DATE)) BETWEEN ${Int.MinValue} AND ${Int.MaxValue}"
   /** [[ntzFieldDays]] of the date of a TIMESTAMP in the session time zone (VARKA-668). */
   private val ltzyFieldDays = "unix_date(CAST(ltzy AS DATE)) BETWEEN " +
     s"${VarkaRangeAnalysis.NTZ_MIN_DAYS} AND ${VarkaChrono.NARROW_MAX_DAYS}"
@@ -1914,6 +1917,13 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
       Row("extract(DAYOFWEEK_ISO FROM ntz)"),
       Row("next_day(ntz, 'MONDAY')"),
       Row("trunc(ntz, 'WEEK')"),
+      Row("datediff(ntz, ntz2)", "the days between the two dates; the time of day is dropped",
+        domain = Some(ntzDaysBetween)),
+      Row("date_diff(ntz, ntz2)", domain = Some(ntzDaysBetween)),
+      Row("date_add(ntz, 1)", "the date and a day; a DATE, where ntz + INTERVAL '1' DAY keeps " +
+        "the time", domain = Some(s"unix_date(CAST(ntz AS DATE)) < ${Int.MaxValue}")),
+      Row("date_sub(ntz, 1)",
+        domain = Some(s"unix_date(CAST(ntz AS DATE)) > ${Int.MinValue}")),
       Row("add_months(ntz, i)", "the guarded date moved by a column month count",
         domain = Some(s"$ntzFieldDays AND i BETWEEN $minMonths AND $maxMonths")),
       Row("hour(ntz)", "the microsecond of the day divided; never guarded"),

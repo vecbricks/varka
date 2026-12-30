@@ -335,6 +335,9 @@ public final class VarkaDomains {
       + "is far inside the calendar's days";
   private static final String DAYS_OF_2021 = "ltzy and dy are of 2021, so the days between them, "
       + "and a date a few days off, are far inside INT";
+  private static final String DAYS_OF_NTZ = "the date of a count of microseconds is within "
+      + "106751992 days of 1970, so the days between two of them, and a date a few days off, are "
+      + "inside INT";
 
   /**
    * Rows whose outside partition is empty by construction - the guard's bound is the column
@@ -410,6 +413,10 @@ public final class VarkaDomains {
       Map.entry("round(x, 2)", BAND_ABSENT),
       Map.entry("bround(x, 2)", BAND_ABSENT),
       Map.entry("truncate(x, 2)", BAND_ABSENT),
+      Map.entry("datediff(ntz, ntz2)", DAYS_OF_NTZ),
+      Map.entry("date_diff(ntz, ntz2)", DAYS_OF_NTZ),
+      Map.entry("date_add(ntz, 1)", DAYS_OF_NTZ),
+      Map.entry("date_sub(ntz, 1)", DAYS_OF_NTZ),
       Map.entry("make_timestamp_ntz(DATE'2021-06-01', t)",
           "only the last day whose midnight is a long can pass the long with a time of day"),
       Map.entry("CAST(t AS TIMESTAMP_NTZ)",

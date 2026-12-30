@@ -45,7 +45,8 @@ import org.apache.spark.sql.types.{DateType, DayTimeIntervalType, IntegerType, L
  * And the fields (VARKA-340): the calendar fields read the date of the count inside a guard, from
  * 1 March -12799 to 15 August 33134, and a batch holding a live count outside it, the long range's
  * ends among them, goes to the row engine alone; the weekday forms, `hour`, `minute`, `second` and
- * the cast to `TIME` answer every long on the kernel.
+ * the cast to `TIME` answer every long on the kernel. The days between two dates and a date moved
+ * by days (VARKA-672) answer every long too, and a sum of days past INT raises in every mode.
  *
  * And `make_timestamp_ntz(d, tm)` with the cast of a `TIME` it serves (VARKA-340): the date's
  * midnight plus the time's microseconds, raising past the long in every mode, so the last day
@@ -489,6 +490,25 @@ class VarkaTimestampNtzSuite extends VarkaMaybeThrows with VarkaTestWatchdog {
       assert(years(i) === t.getYear, s"row $i: $t")
     }
   }
+
+  // varka-session-lint: allow a path: the date under each function through the plan, in both
+  // modes, and the raise from the row engine a declined batch goes to
+  test("datediff, date_add and date_sub of a TIMESTAMP_NTZ at the long range's ends run on the " +
+    "kernel, in every mode") {
+    for (ansi <- Seq(false, true)) withAnsi(ansi) {
+      for (form <- Seq("datediff(t, DATE'2021-06-01')", "datediff(DATE'2021-06-01', t)",
+          "date_add(t, 1)", "date_sub(t, 400)", "date_add(t, i)")) {
+        checkServed(s"SELECT i, $form AS v FROM varka_ntz_values")
+      }
+      checkServed("SELECT i, datediff(t, t2) AS v FROM varka_ntz_arith_inside")
+      // Every date after 1 January 1970 leaves INT: a DATETIME_OVERFLOW under LEGACY too.
+      val query = s"SELECT i, date_add(t, ${Int.MaxValue}) AS v FROM varka_ntz_values"
+      assertFused(varkaSpark.sql(query).queryExecution.executedPlan)
+      assert(checkSparkAnswerMaybeThrows(query).isInstanceOf[Raised],
+        s"ansi=$ansi: $query: answered where Spark raises")
+    }
+  }
+
   // varka-session-lint: allow a path: each unit's guard through the plan, in both modes, with
   // the batch past it declined
   test("timestampadd at each unit's guard runs on the kernel, and a quantity one past goes to " +
