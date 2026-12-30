@@ -19,6 +19,7 @@ package org.apache.spark.sql.execution.benchmark;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Predicate;
 
 import org.apache.spark.sql.SparkSession;
 import org.apache.spark.sql.VarkaBenchmark;
@@ -240,16 +241,15 @@ public abstract class VarkaTimestampBaselineBase extends VarkaSqlBenchmarkBase {
 
   /** {@code all} as a session plans it that refuses two-lane conditions where {@code declines}. */
   static List<Timed> refusing(List<Timed> all, boolean declines) {
-    return declines ? refusing(all, TWO_LANE_REFUSED_DST) : all;
+    return declines ? refusing(all, t -> t.zone().equals(DST) && TWO_LANE_REFUSED_DST.stream()
+        .anyMatch(f -> t.title().startsWith("TIMESTAMP " + shown(f) + ", "))) : all;
   }
 
-  /** {@code all} as a session plans it that leaves {@code forms} to the row path under DST. */
-  static List<Timed> refusing(List<Timed> all, List<String> forms) {
+  /** {@code all} as a session plans it that leaves the sections {@code refused} to the row path. */
+  static List<Timed> refusing(List<Timed> all, Predicate<Timed> refused) {
     var out = new ArrayList<Timed>();
     for (Timed t : all) {
-      boolean refused = t.zone().equals(DST) && forms.stream()
-          .anyMatch(f -> t.title().startsWith("TIMESTAMP " + shown(f) + ", "));
-      out.add(refused
+      out.add(refused.test(t)
           ? new Timed(t.zone(), t.title(), t.query(), Fusion.NONE, BatchCheck.KERNEL) : t);
     }
     return out;

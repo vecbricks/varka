@@ -55,6 +55,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNo
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.ConstDivide;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaFamily;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.IntArith;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaKernelPlan;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaOperandRange;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaTypes;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR;
@@ -193,11 +194,15 @@ final class VarkaZoneCompiler {
           () -> local(h, h.timeZoneId(), h.child(), inputs, literals, sink)
               .map(t -> VarkaTimeCompiler.hourOfLocal(t, sink));
       case Minute m when VarkaTypes.isLtz(m.child().dataType()) ->
-          () -> local(m, m.timeZoneId(), m.child(), inputs, literals, sink)
-              .map(t -> VarkaTimeCompiler.minuteOfLocal(t, sink));
+          () -> VarkaTimeCompiler.declinesMinute(sink)
+              ? sink.decline(VarkaKernelPlan.TWO_LANE_MINUTE_REASON, m)
+              : local(m, m.timeZoneId(), m.child(), inputs, literals, sink)
+                  .map(t -> VarkaTimeCompiler.minuteOfLocal(t, sink));
       case Second s when VarkaTypes.isLtz(s.child().dataType()) ->
-          () -> local(s, s.timeZoneId(), s.child(), inputs, literals, sink)
-              .map(t -> VarkaTimeCompiler.secondOfLocal(t, sink));
+          () -> VarkaTimeCompiler.declinesMinute(sink)
+              ? sink.decline(VarkaKernelPlan.TWO_LANE_MINUTE_REASON, s)
+              : local(s, s.timeZoneId(), s.child(), inputs, literals, sink)
+                  .map(t -> VarkaTimeCompiler.secondOfLocal(t, sink));
       // The decimal compiler lowers it, as an output or a decimal operand, without passing here.
       case SecondWithFraction s when VarkaTypes.isLtz(s.child().dataType()) ->
           () -> sink.decline(FRACTION_REASON, s);

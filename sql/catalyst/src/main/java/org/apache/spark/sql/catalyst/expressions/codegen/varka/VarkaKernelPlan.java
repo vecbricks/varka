@@ -311,6 +311,18 @@ public final class VarkaKernelPlan {
       + "slower than the row path there (VARKA-790)";
 
   /**
+   * The refusal of {@code minute} and {@code second} of a timestamp at two long lanes on a host
+   * whose long-to-double conversions fall back, one without AVX512DQ: the kernel divides by a long
+   * constant three times, by the day, by the unit and by sixty, and ran at 0.7x of the row path
+   * there, 84 to 87 ns a row against 58 to 60 (VARKA-668). {@code hour} divides twice, took 60 ns
+   * and is no slower than the row path, so it stays.
+   */
+  public static final String TWO_LANE_MINUTE_REASON = "minute or second of a timestamp, on an x86 "
+      + "host whose 64-bit species have two lanes or fewer and whose long-to-double conversions "
+      + "fall back (no AVX512DQ): the fused form divides by a long constant three times, and that "
+      + "form ran slower than the row path there (VARKA-668)";
+
+  /**
    * The refusal of a {@code CAST(dt AS BIGINT)} whose day-time interval end field is HOUR, MINUTE
    * or SECOND, which guards its dividend to {@code 2^52} microseconds before the constant
    * division, at two long lanes (VARKA-729).

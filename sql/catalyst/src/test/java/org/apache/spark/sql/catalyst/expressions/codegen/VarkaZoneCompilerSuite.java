@@ -49,7 +49,9 @@ import org.apache.spark.sql.catalyst.expressions.Expression;
 import org.apache.spark.sql.catalyst.expressions.FromUTCTimestamp;
 import org.apache.spark.sql.catalyst.expressions.Hour;
 import org.apache.spark.sql.catalyst.expressions.Literal;
+import org.apache.spark.sql.catalyst.expressions.Minute;
 import org.apache.spark.sql.catalyst.expressions.NamedExpression;
+import org.apache.spark.sql.catalyst.expressions.Second;
 import org.apache.spark.sql.catalyst.expressions.SubtractTimestamps;
 import org.apache.spark.sql.catalyst.expressions.TimeBucket;
 import org.apache.spark.sql.catalyst.expressions.TimestampAdd;
@@ -1545,6 +1547,42 @@ public final class VarkaZoneCompilerSuite {
         new Literal(0L, DataTypes.TimestampType), Option.apply("UTC"));
     assertEquals(VarkaZonedDeclines.notYet("time_bucket of a TIMESTAMP by a year-month width", 668),
         convertDecline(months, COLUMNS));
+  }
+
+  @Test
+  @DisplayName("on a host of two long lanes without AVX512DQ minute and second of either timestamp "
+      + "decline in every zone, and hour, the fractional second and a host with it do not")
+  void minutesAtTwoLanes() {
+    var columns = CollectionConverters.asScala(List.of(TS, NTZ)).toSeq();
+    // The level an unresolved host has, that of AVX2 and that of AVX512DQ.
+    for (var options : List.of(VarkaMatrixRuns.BASE.withUseAVX(
+            VarkaEmitOptions.USE_AVX_UNKNOWN),
+        VarkaMatrixRuns.BASE.withUseAVX(2),
+        VarkaMatrixRuns.BASE.withUseAVX(VarkaEmitOptions.AVX512_LEVEL))) {
+      for (boolean twoLanes : new boolean[] {true, false}) {
+        var admission = new VarkaAdmission(Set.of(), twoLanes);
+        boolean refused = twoLanes && options.useAVX() < VarkaEmitOptions.AVX512_LEVEL;
+        for (Expression ts : List.<Expression>of(TS, NTZ)) {
+          for (String zone : List.of("UTC", "+01:00", "America/Los_Angeles")) {
+            var id = Option.apply(zone);
+            Map.<Expression, Boolean>of(new Hour(ts, id), false, new Minute(ts, id), refused,
+                new Second(ts, id), refused).forEach((field, declined) -> {
+                  Seq<NamedExpression> entry = CollectionConverters.asScala(
+                      List.of(VarkaSqlResolve.named(field, "o"))).toSeq();
+                  var declines =
+                      VarkaExpressionCompiler.declines(entry, columns, options, admission);
+                  assertEquals(declined ? VarkaKernelPlan.TWO_LANE_MINUTE_REASON : null,
+                      declines.isEmpty() ? null : declines.get(0).reason(),
+                      field + ", " + options.useAVX() + ", " + twoLanes);
+                });
+          }
+        }
+        Seq<NamedExpression> fraction = CollectionConverters.asScala(List.of(VarkaSqlResolve.named(
+            VarkaSqlResolve.parse("extract(SECOND FROM ts)", COLUMNS), "o"))).toSeq();
+        assertTrue(VarkaExpressionCompiler.declines(fraction, COLUMNS, options, admission)
+            .isEmpty());
+      }
+    }
   }
 
   @Test
