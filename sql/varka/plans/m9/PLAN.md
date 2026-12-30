@@ -225,7 +225,8 @@ Section 4 has the waves. In short:
    (rows 656, 657 and 682 to 692), built at full strength; then the fan-out over G1 and G3
    (rows 667 to 669 and 672), with the full-strength rows 664 to 666, 670 and 671 beside it.
 2. **Phase 2:** how precisions 7 to 9 enter the census (row 660), then the census with the
-   nanosecond types (row 661) and their layout (row 662), built both ways and measured; then the
+   nanosecond types (row 661), the measurement of their layouts (row 662) and the kernels (row 699);
+   then the
    fan-out over G4 (rows 673 and 674), with row 675 at full strength.
 
 ### 1.5 Defaults, until a row's design says otherwise
@@ -533,6 +534,7 @@ files, most of its lines generated.
   699. The two layouts above are no longer assumed. A representation is not fixed for the type:
   the table and the equalities are kept so that a choice by query and by source (`m10/SCOPE.md`
   item 11) stays open.
+  *29 December 2026:* the study runs in `vechrono`, in five parts (`VARKA-662-PARTS.md`).
 - **Floor, never round.** A cast to a lower precision floors in Spark. Trino rounds half up,
   DuckDB rounds half away from zero and Arrow truncates toward zero, so none of the three is a
   reference here.
@@ -724,8 +726,8 @@ a test-scope dependency of `sql/catalyst`, and never a runtime dependency of a k
 - **What waits, and what does not.** *23 December 2026, the owner:* "We should check all our ideas
   and approaches on vechrono first of all." A row that builds a datetime algorithm or layout waits
   until the library's form of it has merged, and a choice among forms until it is measured
-  (`VARKA-679.md` 4.0b). No row but 662 waits on a release: a suite reads `java.time` alone until
-  the release holds what it calls.
+  (`VARKA-679.md` 4.0b). No row but 662 waited on a release, and 0.1.0 is out: a
+  suite reads `java.time` alone until the release holds what it calls.
 - *27 November 2026, from the plan of row 679:* a Varka suite can name only a class of the
   library's pinned release, so the cross-check against the library joins with the Varka pull
   request that raises the pinned version. And the cheaper models' pull requests in the library
@@ -867,8 +869,9 @@ classes, 662.
 **The paths that set the length.** Zones: row 806 and the new sync, then 654, 655 and 656, with
 679's L2 to L7 and then 678 beside them, 807, then 682, 657 and 690, then 668 to 671. The cheaper
 models' machinery: 646, 642 and 653, then 658, 659, then every fan-out row. Nanoseconds: 660, 803,
-661, `vechrono`'s 0.1.0, 662, 699, then 673 to 675. The carried decimals: none left (351, 364 and
-366 moved to milestone 10).
+661, 662, 699, then 673 to 675 (`vechrono`'s 0.1.0, which 662 waited for, is out; what of 699 needs
+no numbers of 662 is in `VARKA-662-PARTS.md` section 8). The carried decimals: none left (351, 364
+and 366 moved to milestone 10).
 
 **The length.** About 130 pull requests and about seven working weeks from row 663's merge (section
 6), at the rate of 9 to 25 November 2026, when the last 200 merges took 17 days and 37 of them were
@@ -896,7 +899,7 @@ eight pull requests more; prediction 1 of section 6 stays as registered and is s
   others a regeneration.
 - **Spark's nanosecond surface moves.** Row 661 reads Spark at the last sync; one sync is fixed
   before wave 5.
-- **The first column of two Arrow vectors.** Row 662 leans on row 359's two words; if that
+- **The first column of two Arrow vectors.** Row 699 leans on row 359's two words; if that
   path does not carry a struct, the row grows.
 - **The review's load.** About 50 pull requests from the cheaper models, each with one review;
   the findings go on the pull request so that a model can act on them.

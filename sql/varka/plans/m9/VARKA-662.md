@@ -18,12 +18,21 @@ benchmark reads it. Section 3 says what ran and what it showed. The benchmark, t
 the suite, which need Spark on the class path, were compiled against stubs and not against
 Spark; 5.0 has the table of every name they use and the repair procedure.*
 
-*Amended on 23 December 2026: by the owner's answer of that day the study runs in `vechrono`,
-after its release 0.1.0, and not in Varka's harness (`VARKA-679.md` 4.0b). Varka then builds the
-storage and the kernels in row 699. The plan below is rewritten to that before the row starts: the
-operations, the four representations, the proofs and the rule stand; the harness, the oracle
-(`java.time`, since the library has no Spark class) and the list of files change, and the check
-against Spark's own methods moves to row 699's suites. No part below is built as it is written.*
+*Amended on 29 December 2026. **The row is built from `VARKA-662-PARTS.md`**, not from section 5
+here: by the owner's answer of 23 December the study runs in `vechrono` (`VARKA-679.md` 4.0b),
+which now holds most of its formulas. This file is kept for what that plan cites, and as the
+record:*
+
+| here | now |
+| :--- | :--- |
+| 4.1, the operations; 4.3, the guards; 4.9, the equalities | in force, but `ADDC` and `HASH` are not measured |
+| 4.10, the rule | in force as section 7 of `VARKA-662-PARTS.md` amends it |
+| 4.11 and 4.12, the outline of row 699 | in force as its section 8 amends them |
+| 15 and 19, the owner's answers | in force, but answer 8 (generated Java) has nothing to generate, and question 4 lost its subject |
+| appendices A, B, D and J, with 5.0's command and 5.8's sums | sources of parts 662d and 662e |
+| 4.13, what is out of this row | in force, but a compare with no mask at two long lanes is now part 662a's |
+| 1 to 3 and 16 to 18, the start, the facts and the reviews | the record |
+| 4.2, 4.4 to 4.8, the rest of sections 5 to 14, the other appendices | superseded: nothing there is built |
 
 ## 1. What this row is
 
@@ -1160,6 +1169,9 @@ it builds a node, and its proof is then the line of this table.
 
 ### 4.10 The decision rule
 
+*29 December 2026:* `VARKA-662-PARTS.md` section 7 amends this section: the classes, the layouts,
+the forms with no scalar loop, two more arriving lines, and no laptop reading.
+
 `python3 dev/varka_nanos_costs.py rule <table>` applies it; this section is its text, and the
 tool's self-test holds the twenty-nine made-up tables below to their outcomes. It has no
 judgement. What it cannot decide is the owner's, in section 15.
@@ -1372,6 +1384,8 @@ Row 699's planner starts from this page and from the code as it then is; nothing
 writing's sheets binds it.
 
 ### 4.12 The outline of what is left: row 699
+
+*29 December 2026:* `VARKA-662-PARTS.md` section 8 says which of these items need the numbers.
 
 Not planned here and not sheeted. Each item names what it needs.
 
@@ -3000,7 +3014,8 @@ when the other forms take 1.3 times its time or more. Row 699 is the row that bu
 *The EPYC 7763 at 256 bits* is the GitHub runner's CPU, the machine the committed baselines are
 read on.
 
-**Open.**
+**Open.** *29 December 2026:* question 4 lost its subject: the study times neither division
+(`VARKA-662-PARTS.md` section 3).
 
 4. **Asked after the pilot, with its number; nothing waits for it.** The study divides by a
    constant with multiplies alone (the high half of a 64-bit product, "the multiply-high"). One
