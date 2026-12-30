@@ -466,14 +466,14 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
   }
 
   /**
-   * The domain of `timestampadd(unit, q, ntz)` up to a week (VARKA-339): Spark's sum with `q`
+   * The domain of `timestampadd(unit, q, ts)` up to a week (VARKA-339): Spark's sum with `q`
    * times the unit's interval, both tried, which is null exactly where `timestampadd` raises for
    * a quantity inside `guard`, the bound the kernel puts on `q` alone when it has one.
    */
   private def timestampAddDomain(unit: String, interval: String, q: String,
-      guard: Option[Long]): Row = {
-    val tried = tryDomain(s"try_add(ntz, try_multiply($interval, $q))", "ntz", q)
-    Row(s"timestampadd($unit, $q, ntz)", domain = Some(guard.fold(tried)(b =>
+      guard: Option[Long], ts: String = "ntz"): Row = {
+    val tried = tryDomain(s"try_add($ts, try_multiply($interval, $q))", ts, q)
+    Row(s"timestampadd($unit, $q, $ts)", domain = Some(guard.fold(tried)(b =>
       s"$q BETWEEN -$b AND $b AND $tried")))
   }
 
@@ -2044,7 +2044,25 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
         "truncated toward zero", domain = Some(dyDayBound)),
       Row("timestampdiff(WEEK, dy, ltzy)", domain = Some(dyDayBound)),
       Row("timestampdiff(MICROSECOND, dy, ltzy)", "the difference itself",
-        domain = Some(dyDayBound)))),
+        domain = Some(dyDayBound)),
+      Row("ltzy + (ntzy - TIMESTAMP_NTZ '2021-06-01 00:00:00')", "an interval that differs by " +
+        "row: its whole days, truncated toward zero, move the local time, and its rest the instant",
+        domain = Some(tryDomain("try_add(ltzy, ntzy - TIMESTAMP_NTZ '2021-06-01 00:00:00')",
+          "ltzy", "ntzy"))),
+      Row("ltzy - (ntzy - TIMESTAMP_NTZ '2021-06-01 00:00:00')", "the sum with the interval's " +
+        "checked negation",
+        domain = Some(tryDomain("try_subtract(ltzy, ntzy - TIMESTAMP_NTZ '2021-06-01 00:00:00')",
+          "ltzy", "ntzy"))),
+      Row("timestampadd(DAY, unix_date(dy) - 18628, ltzy)", "a count of calendar days in the " +
+        "zone, guarded to the products by a day that a long holds",
+        domain = Some(tryDomain(
+          "try_add(ltzy, try_multiply(INTERVAL '1' DAY, unix_date(dy) - 18628))", "ltzy", "dy"))),
+      Row("timestampadd(WEEK, 1, ltzy)", "as ltzy + INTERVAL '7' DAY",
+        domain = Some(tryDomain("try_add(ltzy, INTERVAL '7' DAY)", "ltzy"))),
+      // A unit under a day is added to the instant in every zone: the TIMESTAMP_NTZ kernel.
+      timestampAddDomain("HOUR", "INTERVAL '1' HOUR", "i", None, "ts"),
+      timestampAddDomain("HOUR", "INTERVAL '1' HOUR", "l",
+        Some(Long.MaxValue / MICROS_PER_HOUR), "ts"))),
     Family("TIMESTAMP in the session time zone, in a condition", predicates = true, Seq(
       Row("hour(ltzy) > 12"),
       Row("CAST(ltzy AS DATE) = d"),

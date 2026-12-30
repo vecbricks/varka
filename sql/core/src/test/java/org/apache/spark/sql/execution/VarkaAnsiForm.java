@@ -291,7 +291,7 @@ public final class VarkaAnsiForm {
         "CAST(i AS SMALLINT)", "CAST(l AS TINYINT)", "CAST(l AS SMALLINT)",
         "CAST(i + 1 AS TINYINT)", "CAST(CAST(l AS INT) AS FLOAT)", "CAST(i AS INTERVAL YEAR)",
         "CAST(dt AS BIGINT)", "CAST(l AS DOUBLE)", "timestampadd(MICROSECOND, l, ntz)",
-        "timestampadd(HOUR, l, ntz)",
+        "timestampadd(HOUR, l, ntz)", "timestampadd(HOUR, l, ts)",
         "timestampadd(DAY, i, ntz)", "timestampadd(DAY, l, ntz)", "timestampadd(WEEK, i, ntz)",
         "timestampadd(WEEK, l, ntz)", "ntz + ym", "ntz - ym", "timestampadd(MONTH, i, ntz)",
         "timestampadd(MONTH, l, ntz)", "timestampadd(QUARTER, i, ntz)",

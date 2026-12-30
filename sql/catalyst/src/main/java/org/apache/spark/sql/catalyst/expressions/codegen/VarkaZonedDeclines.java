@@ -104,10 +104,9 @@ final class VarkaZonedDeclines {
       // optimizer's rewrite, arrive as this call.
       case StaticInvoke si when "makeTimestamp".equals(si.functionName()) ->
           notYet("make_timestamp", 670);
-      case TimestampAddInterval _ -> notYet("a TIMESTAMP plus a day-time interval", 671);
       case TimestampAddYMInterval _ ->
           notYet("a TIMESTAMP plus a year-month interval", 671);
-      case TimestampAdd _ -> notYet("timestampadd of a TIMESTAMP", 671);
+      case TimestampAdd _ -> notYet("timestampadd of a TIMESTAMP by months", 671);
       case SecondsToTimestamp _ -> notYet("timestamp_seconds", 667);
       case MillisToTimestamp _ -> notYet("timestamp_millis", 667);
       case MicrosToTimestamp _ -> notYet("timestamp_micros", 667);
