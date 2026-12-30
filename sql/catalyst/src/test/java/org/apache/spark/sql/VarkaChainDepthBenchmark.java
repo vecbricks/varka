@@ -59,6 +59,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitterTestS
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitterTestSupport.Settle;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitterTestSupport.TierState;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaFusedKernel;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaHostIsa;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLoopEmitter;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMethodNames;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaSqlResolve;
@@ -131,7 +132,10 @@ import org.apache.spark.sql.types.DayTimeIntervalType;
  * call too, as the arm a query of it runs today; its answers are not compared. The two tables of
  * one depth are different expressions, and so are two depths: compare ratios, not times. The
  * trees are compiled with no refusal by the host, as the other sections' are; at two 64-bit lanes
- * a session may leave such a form to the row engine whatever the cap.
+ * a session may leave such a form to the row engine whatever the cap. A bucket's rung is filled up
+ * with checked sums, the only step a TIMESTAMP_NTZ takes, where a bucket alone has none; their
+ * test is a 64-bit mask, which two lanes run slowly on x86, so a loss there may be the filling's.
+ * Every batch is free of nulls; a kernel of these forms costs more over nulls at 128 bits.
  *
  * <p>A dry run ({@code -Dvarka.bench.dryRun=true}) emits every kernel, prints the byte notes and
  * runs each arm once over {@link #DRY_ROWS} rows, one chunk and a ragged tail, checking every
@@ -226,7 +230,7 @@ public class VarkaChainDepthBenchmark extends VarkaBenchmarkBase {
 
   /**
    * A rung of a mixed ladder: its depth, the SQL of its value over {@code x} and {@code y}, and
-   * the SQL its first added step subtracts, empty for none; and whether it does the work of
+   * the SQL of what is subtracted from it, empty for none; and whether it does the work of
    * {@code timestampdiff(MONTH, x, y)}, so that Spark's own is timed beside it.
    */
   private record MixedShape(int depth, String core, String less, boolean timestampDiff) { }
@@ -237,8 +241,8 @@ public class VarkaChainDepthBenchmark extends VarkaBenchmarkBase {
   private static final List<MixedLadder> LADDERS = List.of(
       new MixedLadder("months between two timestamps", DataTypes.TimestampNTZType, List.of(
           new MixedShape(16, wide(packed("y")), wide(packed("x")), false),
-          new MixedShape(24, wide(monthIndex("(y + INTERVAL '1' MONTH)")),
-              wide(monthIndex("x")), false),
+          new MixedShape(24, wide("unix_date(last_day(y + INTERVAL '1' MONTH))"),
+              wide("unix_date(last_day(x))"), false),
           new MixedShape(32, wide(packed("timestampadd(DAY, extract(DAY FROM y - x), x)")),
               wide(packed("x")), true))),
       new MixedLadder("month buckets", DayTimeIntervalType.apply(), List.of(
@@ -308,14 +312,18 @@ public class VarkaChainDepthBenchmark extends VarkaBenchmarkBase {
     Attribute x = VarkaSqlResolve.column("x", lane.type());
     Attribute y = VarkaSqlResolve.column("y", lane.type());
     return emitRung(lane.label() + " depth " + depth, depth, cycles(depth), tail(depth),
-        chain(lane, depth, x, y), seq(List.of(x, y)), RAISED_CAP, loader);
+        chain(lane, depth, x, y), seq(List.of(x, y)), VarkaEmitOptions.DEFAULTS, RAISED_CAP,
+        loader);
   }
 
-  /** {@code tree} compiled under {@code cap}, held to its depth, emitted, and Spark's arm. */
+  /**
+   * {@code tree} compiled under {@code base} with its cap raised to {@code cap}, held to its depth
+   * and to the default cap's verdict under {@code base}, emitted, and Spark's arm.
+   */
   private Rung emitRung(String label, int depth, int cycles, List<Step> tail, Expression tree,
-      Seq<Attribute> columns, int cap, VarkaGeneratedClassLoader loader) {
+      Seq<Attribute> columns, VarkaEmitOptions base, int cap, VarkaGeneratedClassLoader loader) {
     Seq<NamedExpression> project = seq(List.of(VarkaSqlResolve.named(tree, "out")));
-    VarkaEmitOptions raised = VarkaEmitOptions.DEFAULTS.withMaxChainDepth(cap);
+    VarkaEmitOptions raised = base.withMaxChainDepth(cap);
     CompiledVarkaProjection fused = VarkaExpressionCompiler.compile(project, columns, raised)
         .orElseThrow(() -> requirementFailed(label + " did not fuse under the raised cap: "
             + VarkaExpressionCompiler.declines(project, columns, raised)));
@@ -326,10 +334,8 @@ public class VarkaChainDepthBenchmark extends VarkaBenchmarkBase {
     require(h == depth, label + " compiled to height " + h);
     // The default cap is the tree's own: 64 on the int lane, on the BIGINT lane 64 where the
     // long vector is 256 bits or wider and 16 at 128 bits, and 16 for a tree of both lanes.
-    int defaultCap = VarkaEmitterTestSupport.chainDepthCap(VarkaEmitOptions.DEFAULTS,
-        fused.outputs().get(0));
-    boolean defaultFuses = VarkaExpressionCompiler.compile(project, columns,
-        VarkaEmitOptions.DEFAULTS).isPresent();
+    int defaultCap = VarkaEmitterTestSupport.chainDepthCap(base, fused.outputs().get(0));
+    boolean defaultFuses = VarkaExpressionCompiler.compile(project, columns, base).isPresent();
     require(defaultFuses == depth <= defaultCap,
         label + (defaultFuses ? " fused" : " did not fuse") + " under the default cap");
     int id = nextId++;
@@ -341,7 +347,7 @@ public class VarkaChainDepthBenchmark extends VarkaBenchmarkBase {
         raised);
     if (depth <= defaultCap) {
       byte[] atDefault = VarkaLoopEmitter.emit(name, outputs, inputs, fused.numLiterals(), null,
-          null, VarkaEmitOptions.DEFAULTS);
+          null, base);
       require(Arrays.equals(bytes, atDefault),
           label + ": the raised cap emitted other bytes than the default");
     }
@@ -350,14 +356,9 @@ public class VarkaChainDepthBenchmark extends VarkaBenchmarkBase {
     return new Rung(depth, cycles, tail, fused, kernel, bytes, spark);
   }
 
-  /** The months of {@code t}'s date since year 0, as SQL. */
-  private static String monthIndex(String t) {
-    return "(year(" + t + ") * 12 + month(" + t + "))";
-  }
-
-  /** {@code t}'s date with its month index above its day of the month, as SQL. */
+  /** {@code t}'s date as SQL: its months since year 0, times 32, plus its day of the month. */
   private static String packed(String t) {
-    return "(" + monthIndex(t) + " * 32 + day(" + t + "))";
+    return "((year(" + t + ") * 12 + month(" + t + ")) * 32 + day(" + t + "))";
   }
 
   private static String wide(String e) {
@@ -379,10 +380,27 @@ public class VarkaChainDepthBenchmark extends VarkaBenchmarkBase {
     };
   }
 
+  /**
+   * The options a session on this host emits with by default: a floor division of a long by a day
+   * is a conversion to double and back, or, at level 2, a multiplication by a magic number. The
+   * level is chosen as {@code VarkaSessionEmit.resolve} in sql/core chooses it: 2 where the
+   * conversions fall back to Java and the long vector is 256 bits or wider, 3 where they are
+   * instructions. The chains of one lane hold no division and keep the bare defaults.
+   */
+  private static VarkaEmitOptions sessionOptions() {
+    VarkaHostIsa.Reading host = VarkaHostIsa.host();
+    if (host.conversionsFallBack()) {
+      return host.longBits() >= 256
+          ? VarkaEmitOptions.DEFAULTS.withUseAVX(2) : VarkaEmitOptions.DEFAULTS;
+    }
+    return host.conversionsAreInstructions()
+        ? VarkaEmitOptions.DEFAULTS.withUseAVX(3) : VarkaEmitOptions.DEFAULTS;
+  }
+
   /** The height {@code tree} compiles to under the mixed cap. */
   private static int compiledHeight(String label, Expression tree, Seq<Attribute> columns) {
     Seq<NamedExpression> project = seq(List.of(VarkaSqlResolve.named(tree, "out")));
-    VarkaEmitOptions raised = VarkaEmitOptions.DEFAULTS.withMaxChainDepth(MIXED_CAP);
+    VarkaEmitOptions raised = sessionOptions().withMaxChainDepth(MIXED_CAP);
     CompiledVarkaProjection fused = VarkaExpressionCompiler.compile(project, columns, raised)
         .orElseThrow(() -> requirementFailed(label + ": the shape did not fuse: "
             + VarkaExpressionCompiler.declines(project, columns, raised)));
@@ -403,16 +421,16 @@ public class VarkaChainDepthBenchmark extends VarkaBenchmarkBase {
     Attribute y = VarkaSqlResolve.column("y", ladder.second());
     Seq<Attribute> columns = seq(List.of(x, y));
     Expression tree = resolved(shape.core(), columns);
-    int own = compiledHeight(label, tree, columns);
     if (!shape.less().isEmpty()) {
       tree = new Subtract(tree, resolved(shape.less(), columns), LEGACY);
-      own++;
     }
+    int own = compiledHeight(label, tree, columns);
     require(own <= depth, label + ": the shape alone is " + own + " levels high");
     for (int i = 0; i < depth - own; i++) {
       tree = fill(tree, i, y);
     }
-    Rung r = emitRung(label, depth, 0, List.of(), tree, columns, MIXED_CAP, loader);
+    Rung r = emitRung(label, depth, 0, List.of(), tree, columns, sessionOptions(), MIXED_CAP,
+        loader);
     var distinct = new HashMap<VarkaVectorIR, Integer>();
     height(r.fused().outputs().get(0), distinct);
     var nodes = new TreeMap<String, Integer>();
@@ -420,7 +438,8 @@ public class VarkaChainDepthBenchmark extends VarkaBenchmarkBase {
       nodes.merge(n.getClass().getSimpleName(), 1, Integer::sum);
     }
     String note = "a shape of " + own + " levels and " + (depth - own) + " added; "
-        + r.fused().numLiterals() + " literals; distinct nodes " + nodes;
+        + r.fused().numLiterals() + " literals; emit level " + sessionOptions().useAVX()
+        + "; distinct nodes " + nodes;
     return new MixedRung(r, note,
         shape.timestampDiff() ? Optional.of(timestampDiff()) : Optional.empty());
   }

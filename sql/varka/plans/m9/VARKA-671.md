@@ -303,15 +303,19 @@ over `TIMESTAMP_NTZ`, which compiles today; a zone node would add its own cost a
 | depth | months between two timestamps | month buckets |
 | ---: | :--- | :--- |
 | 16 | the packed months of two dates, subtracted | `time_bucket` by a month |
-| 24 | the month index of `y + INTERVAL '1' MONTH` less that of `x` | the day number of that bucket |
+| 24 | the day number of the last day of the month of `y + INTERVAL '1' MONTH`, less that of `x` | the day number of that bucket |
 | 32 | the packed months of `x` moved by the whole days to `y`, less those of `x`: 3.1's tree | `time_bucket` by a quarter of `x + INTERVAL '1' MONTH` |
 
-Counted on paper the shapes are 14, 24, 28 and 15, 22, 30 levels high. The benchmark reads the
-height from the compiled tree, adds single-level steps up to the label, and notes both.
-`vecbricks/vechrono` measures no chain by depth, so nothing was taken from it.
+Counted on paper the shapes are 14, 22, 28 and 15, 22, 30 levels high. The benchmark reads the
+height from the compiled tree, adds single-level steps up to the label, and notes both. A step
+added to a bucket is a checked sum of longs, the only one a `TIMESTAMP_NTZ` takes, but at 24, whose
+value is a `BIGINT`. `vecbricks/vechrono` measures no chain by depth, so nothing was taken from it.
 
-The runs: an EPYC 7763 at 256 bits and under `-XX:MaxVectorSize=16`; for 512 bits an EPYC 9V45,
-with the same CPU at 256 bits as its pair.
+The runs: first one with no `expected-cpu`, since nothing has executed the new rungs; it is also a
+512-bit reading if it lands on a CPU with AVX-512. Then an EPYC 7763 at 256 bits and under
+`-XX:MaxVectorSize=16`, and an EPYC 9V74 at its own width, mostly 512 bits (`HARDWARE.md`), and
+under `-XX:MaxVectorSize=32`. The kernels are emitted at the level a session on that CPU resolves,
+which decides how a long is divided by a day. No batch holds a null.
 
 **Predictions.**
 
@@ -323,19 +327,23 @@ with the same CPU at 256 bits as its pair.
 4. At 512 bits every ratio is at least that of the same CPU at 256 bits.
 5. 128 bits is the width that may lose. `ntz + INTERVAL '1' MONTH`, a mixed tree of about 12, is
    1.4 times faster than the row path there and 1.1 with nulls, against 4.2 at 256 bits
-   (`VarkaTimestampNtzArithmeticBaselineBenchmark`, EPYC 7763). Every rung is expected between 1
-   and 3 times faster, the nearest to even being the 32 between two timestamps, which holds a
-   checked difference, a guard and a checked sum of longs, each a 64-bit mask.
+   (`VarkaTimestampNtzArithmeticBaselineBenchmark`, EPYC 7763). A long divided by a day runs
+   through Java's fallback there. Every rung is expected between 1 and 3 times faster, but the 32
+   between two timestamps within a third of even, either way: it holds three such divisions, and a
+   checked difference, a guard and a checked sum of longs, each a 64-bit mask. The sums that fill
+   the buckets up are such masks too, one at 16 and two at 32: a loss there is read against that.
 6. Spark's one call of `timestampdiff(MONTH)` is at least twice as fast as its row path over the
-   tree. The fused arm still beats the call 3 times at 256 bits, and loses to it at 128.
+   tree. The fused arm is still at least 3 times faster than the call at 256 bits, and loses to
+   it at 128.
 
 **The rule.** A width supports a cap of 32 where the fused arm is faster than Spark's row path at
-24 and at 32 in both sections. A ratio under 1.3 is run again and read by its minimums first. If
-every width does, the cap of a mixed tree becomes 32. If 128 bits alone fails, the cap can still
-rise where the long vector is 256 bits or wider, as the long lane's does; the owner's words were
-"if no width loses", so that is asked, not assumed. A width that loses at 16 too loses for a reason
-other than depth. The call of prediction 6 decides nothing about the cap: where it wins,
-`timestampdiff` by months declines at that width by its own reason.
+24 and at 32 in both sections. A ratio under 1.3 is run again and read by its minimums first. A
+ratio under 1.5 does not pass a width alone: nulls took 1.4 to 1.1 above, so such a width is first
+measured with one row in ten null, which these sections do not do. If every width passes, the cap
+of a mixed tree becomes 32. If 128 bits alone fails, the cap can still rise where the long vector
+is 256 bits or wider, as the long lane's does; the owner's words were "if no width loses", so that
+is asked, not assumed. A width that loses at 16 too loses for a reason other than depth. What a win
+of the call in prediction 6 means is section 10, question 3.
 
 ## 7. Risks
 
@@ -369,3 +377,8 @@ Not built.
    than eight. (a) Keep them, marked as waiting for row 693, and add
    `timestampadd(DAY, k#, ts@)` and `timestampadd(MONTH, k#, ts@)` with `k` within 12. (b) Hold
    parts b and c for row 693. Recommended and the default: (a).
+3. **A width where Spark's one call of `timestampdiff(MONTH)` beats the fused tree.** The row path
+   over the same tree is the fair measure of depth, but the call is what a query runs today (6.2).
+   (a) The cap follows the row path, and part d declines `timestampdiff` by months at that width by
+   a reason of its own. (b) Such a width counts as a loss, and the cap stays at 16 there. Recommended
+   and the default: (a), since `months_between` and the wider month buckets need the cap too.
