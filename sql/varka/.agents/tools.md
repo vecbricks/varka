@@ -274,6 +274,10 @@ an idle machine and refuse a busy one.
   base and builds there too. `[sbt]` `dev/varka_bench_pair.sh catalyst VarkaCompileBenchmark`
 - `dev/varka_bench_pair.py`: the comparison `dev/varka_bench_pair.sh` hands its files to.
   `[no JVM]` `dev/varka_bench_pair.py compare --base B1 B2 ... --head H1 H2 ...`
+- `dev/varka_never_slower.py`: the verdict of the never-slower gate: which coverage rows run slower
+  than Spark's row path and are not on `sql/varka/ci/never-slower.tsv`, and which to time again.
+  `lint` checks that list and `never-slower-compositions.tsv` beside it. `[no JVM]`
+  `dev/varka_never_slower.py check --width 128 RESULTS...`
 - `dev/varka_bench_repeat.sh`: run a class N times with nothing changed, to learn its own
   spread; `--band` writes the committed band file. `[sbt]`
   `dev/varka_bench_repeat.sh catalyst VarkaEmitterParityBenchmark 3`
