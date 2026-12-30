@@ -214,20 +214,28 @@ final class VarkaFloatingCastCompiler {
       return sink.decline(VarkaKernelPlan.TWO_LANE_FLOATING_INSTANT_REASON, c);
     }
     Overflow mode = VarkaNodeCompiler.overflowOf(c.evalMode());
-    return VarkaNodeCompiler.compileNode(c.child(), inputs, literals, sink).map(x -> {
-      VarkaVectorIR seconds = x.laneType() == LaneType.DOUBLE
-          ? x : new ConvertLane(x, LaneType.DOUBLE);
-      if (mode == Overflow.WRAP) {
-        seconds = GuardedRange.floating(seconds, -Double.MAX_VALUE, Double.MAX_VALUE,
-            Overflow.NULL);
-      }
-      VarkaVectorIR product = new IntArith(IntOp.MUL, Overflow.WRAP, seconds, micros(sink));
-      if (mode != Overflow.WRAP) {
-        double[] b = VarkaTypes.castBounds(LaneType.DOUBLE, LaneType.LONG);
-        product = GuardedRange.floating(product, b[0], b[1], mode);
-      }
-      return new ConvertLane(product, LaneType.LONG);
-    });
+    return VarkaNodeCompiler.compileNode(c.child(), inputs, literals, sink)
+        .map(x -> microsOfSeconds(x, mode, sink));
+  }
+
+  /**
+   * The microseconds of {@code x} seconds, a {@code DOUBLE} or {@code FLOAT} value, as {@link
+   * #toInstant} says: under {@code WRAP}, LEGACY's cast and {@code timestamp_seconds} in every
+   * mode, a value that is not finite is null and a product past a long saturates; under any other
+   * mode one guard on the product fails the batch or nulls the row.
+   */
+  static VarkaVectorIR microsOfSeconds(VarkaVectorIR x, Overflow mode, DeclineSink sink) {
+    VarkaVectorIR seconds = x.laneType() == LaneType.DOUBLE
+        ? x : new ConvertLane(x, LaneType.DOUBLE);
+    if (mode == Overflow.WRAP) {
+      seconds = GuardedRange.floating(seconds, -Double.MAX_VALUE, Double.MAX_VALUE, Overflow.NULL);
+    }
+    VarkaVectorIR product = new IntArith(IntOp.MUL, Overflow.WRAP, seconds, micros(sink));
+    if (mode != Overflow.WRAP) {
+      double[] b = VarkaTypes.castBounds(LaneType.DOUBLE, LaneType.LONG);
+      product = GuardedRange.floating(product, b[0], b[1], mode);
+    }
+    return new ConvertLane(product, LaneType.LONG);
   }
 
   /** The microseconds of a second as a double literal. */

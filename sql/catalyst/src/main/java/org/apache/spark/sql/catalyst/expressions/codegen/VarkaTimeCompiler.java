@@ -1485,7 +1485,9 @@ final class VarkaTimeCompiler {
    * {@code timestamp_seconds} of a {@code DOUBLE} or {@code FLOAT}: null for NaN and the
    * infinities, else Java's {@code (long) (seconds * 1e6)}, a {@code FLOAT} widened first,
    * exactly. The cast drops the fraction of a microsecond toward zero and saturates, so no mode
-   * raises, and the one guard nulls. It is a double-lane mask, so at two long lanes it declines.
+   * raises, and the one guard nulls: the LEGACY cast's kernel ({@code
+   * VarkaFloatingCastCompiler.microsOfSeconds}). The guard is a double-lane mask, so at two long
+   * lanes it declines.
    */
   private static Optional<VarkaVectorIR> instantOfFloatingSeconds(
       SecondsToTimestamp s,
@@ -1495,13 +1497,8 @@ final class VarkaTimeCompiler {
     if (sink.declinesTwoLaneChecks()) {
       return sink.decline(VarkaKernelPlan.TWO_LANE_EPOCH_COUNT_REASON, s);
     }
-    return VarkaNodeCompiler.compileNode(s.child(), inputs, literals, sink).map(x -> {
-      VarkaVectorIR seconds = GuardedRange.floating(
-          x.laneType() == LaneType.DOUBLE ? x : new ConvertLane(x, LaneType.DOUBLE),
-          -Double.MAX_VALUE, Double.MAX_VALUE, Overflow.NULL);
-      return new ConvertLane(new IntArith(IntOp.MUL, Overflow.WRAP, seconds,
-          VarkaNodeCompiler.doubleSlot((double) MICROS_PER_SECOND, sink)), LaneType.LONG);
-    });
+    return VarkaNodeCompiler.compileNode(s.child(), inputs, literals, sink)
+        .map(x -> VarkaFloatingCastCompiler.microsOfSeconds(x, Overflow.WRAP, sink));
   }
 
   /**

@@ -81,7 +81,8 @@ Row 669's branches come after this one.
 - `unix_seconds(ts)` is `CAST(ts AS BIGINT)`: both are `floorDivUnit` at a million, and one
   generator writes the proof of each unit. 669a brings the million's section of `long_divide.smt2`.
 - 669b's `CAST(l AS TIMESTAMP)` saturates where `timestamp_seconds(l)` raises: two lowerings.
-- 669c's legacy cast of a floating value is the tree of `timestamp_seconds` over it.
+- 669c's legacy cast of a floating value is the tree of `timestamp_seconds` over it, so
+  `VarkaFloatingCastCompiler.microsOfSeconds` builds both.
 - 669a's change to `VarkaTimestampBaselineBase` and `VarkaTimestampBaselineQueries`, which lists a
   section's class by the session's emit settings, is taken here line for line.
 
