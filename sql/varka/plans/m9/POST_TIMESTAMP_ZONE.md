@@ -83,9 +83,9 @@ depends on the function:
 *Figure 3. One local time, three rules. The first two agree about a skipped hour and can differ
 about a repeated one.*
 
-Using the wrong rule gives an answer that is wrong, usually by an hour, for a few rows a year, with no
-error. All three rules fit the same idea: a few comparisons for each change, on local time instead
-of UTC.
+Using the wrong rule gives an answer that is wrong, usually by an hour, for a few rows a year, with
+no error. All three rules fit the same idea: a few comparisons for each change, on local time
+instead of UTC.
 
 The kernels for them exist and are tested, but no SQL query reaches them on the main branch yet.
 
