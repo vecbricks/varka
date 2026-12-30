@@ -175,8 +175,10 @@ public final class VarkaZonedDeclinesSuite {
       + "declines naming its row, while it declines")
   void eachZoneReadingFormNamesItsRow() {
     var forms = new LinkedHashMap<String, String>();
-    put(forms, later("the fractional second of a TIMESTAMP", 668), "extract(SECOND FROM ts)");
-    put(forms, later("time_bucket of a TIMESTAMP", 668), "time_bucket(INTERVAL '1' HOUR, ts)");
+    put(forms, later("time_bucket of a TIMESTAMP by a day or more", 668),
+        "time_bucket(INTERVAL '1' DAY, ts)", "time_bucket(INTERVAL '30' HOUR, ts)");
+    put(forms, later("time_bucket of a TIMESTAMP by a year-month width", 668),
+        "time_bucket(INTERVAL '1' MONTH, ts)");
     put(forms, later("months_between", 670), "months_between(ts, ts2)");
     // Its operand is a cast, which declines first.
     put(forms, later("CAST(TIMESTAMP AS TIMESTAMP_NTZ)", 669),

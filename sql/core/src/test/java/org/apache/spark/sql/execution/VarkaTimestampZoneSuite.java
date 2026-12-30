@@ -764,6 +764,52 @@ public final class VarkaTimestampZoneSuite {
   }
 
   @Test
+  @DisplayName("the fractional second equals Spark's across every change of a year, before 1970 "
+      + "too")
+  void fractionalSecondAcrossTheChanges() {
+    String sql = "SELECT extract(SECOND FROM ts) AS s, date_part('SECOND', ts) AS p FROM t";
+    for (Window w : WINDOWS) {
+      var instants = new ArrayList<Long>();
+      // Every row has a fraction, the ones that lie on a whole second too.
+      shuffled(instants(w)).forEach(v -> instants.add(
+          v == null ? null : (Long) (v % SECOND == 0 ? v + 123_457 : v)));
+      for (Consumer consumer : Consumer.values()) {
+        assertEquals(List.of(Batch.ANSWERED),
+            check(sql, w.zone(), ZoneForm.STEPS_8, 10_000, instants, consumer));
+        check(sql, w.zone(), ZoneForm.STEPS_2, 64, instants, consumer);
+      }
+    }
+  }
+
+  @Test
+  @DisplayName("time_bucket by a width under a day equals Spark's across every change of a year in "
+      + "every form, since it reads no zone, and by days where one offset holds for ever")
+  void bucketsAcrossTheChanges() {
+    for (Window w : WINDOWS) {
+      var fixture = fixture(shuffled(instants(w)));
+      var lists = new ArrayList<>(List.of(
+          "time_bucket(INTERVAL '15' MINUTE, ts) AS a, time_bucket(INTERVAL '1' HOUR, ts, "
+              + "TIMESTAMP '2021-03-14 10:20:30.5') AS b",
+          "time_bucket(INTERVAL '7' HOUR, ts) AS a, time_bucket(INTERVAL '0.000007' SECOND, ts) "
+              + "AS b"));
+      if (List.of("UTC", "+01:00").contains(w.zone())) {
+        lists.add("time_bucket(INTERVAL '1' DAY, ts) AS a, time_bucket(INTERVAL '7' DAY, ts) AS b");
+        lists.add("time_bucket(INTERVAL '30' HOUR, ts, TIMESTAMP '2021-03-14 10:20:30.5') AS a");
+      }
+      for (String list : lists) {
+        for (Consumer consumer : Consumer.values()) {
+          Outcome outcome = under(w.zone(), ZoneForm.ONE, 1000,
+              conf -> VarkaExpressionHarness.projection(w + ", " + list,
+                  planned("SELECT " + list + " FROM t", fixture.columns()), fixture, conf,
+                  consumer));
+          assertTrue(outcome.ok(), String.join("\n", outcome.findings));
+          assertTrue(outcome.served(), w + ", " + list + ": " + outcome.batches);
+        }
+      }
+    }
+  }
+
+  @Test
   @DisplayName("what a null row holds changes no row's answer and declines no batch")
   void garbageUnderNulls() {
     garbageUnderNulls(FIELDS, "TIMESTAMP");
@@ -776,6 +822,8 @@ public final class VarkaTimestampZoneSuite {
         + "timestampdiff(HOUR, TIMESTAMP '2021-06-01 00:00:00', ts) AS h FROM t", "TIMESTAMP");
     garbageUnderNulls(
         "SELECT ts + (ts - TIMESTAMP '2021-06-01 00:00:00') AS a FROM t", "TIMESTAMP");
+    garbageUnderNulls("SELECT extract(SECOND FROM ts) AS s, "
+        + "time_bucket(INTERVAL '15' MINUTE, ts) AS b FROM t", "TIMESTAMP");
     garbageUnderNulls("SELECT make_timestamp(d) AS a, "
         + "make_timestamp(d, TIME'12:30:00') AS b FROM t", "DATE");
     garbageUnderNulls("SELECT make_timestamp(DATE'2021-06-01', t) AS a FROM t", "TIME(6)");

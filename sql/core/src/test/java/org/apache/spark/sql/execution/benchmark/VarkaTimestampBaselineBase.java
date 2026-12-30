@@ -240,9 +240,14 @@ public abstract class VarkaTimestampBaselineBase extends VarkaSqlBenchmarkBase {
 
   /** {@code all} as a session plans it that refuses two-lane conditions where {@code declines}. */
   static List<Timed> refusing(List<Timed> all, boolean declines) {
+    return declines ? refusing(all, TWO_LANE_REFUSED_DST) : all;
+  }
+
+  /** {@code all} as a session plans it that leaves {@code forms} to the row path under DST. */
+  static List<Timed> refusing(List<Timed> all, List<String> forms) {
     var out = new ArrayList<Timed>();
     for (Timed t : all) {
-      boolean refused = declines && t.zone().equals(DST) && TWO_LANE_REFUSED_DST.stream()
+      boolean refused = t.zone().equals(DST) && forms.stream()
           .anyMatch(f -> t.title().startsWith("TIMESTAMP " + shown(f) + ", "));
       out.add(refused
           ? new Timed(t.zone(), t.title(), t.query(), Fusion.NONE, BatchCheck.KERNEL) : t);
@@ -307,6 +312,11 @@ public abstract class VarkaTimestampBaselineBase extends VarkaSqlBenchmarkBase {
    */
   abstract List<Timed> timed(boolean declinesLongConditions);
 
+  /** {@link #timed(boolean)} for a session of {@code emit}, whose other settings can refuse too. */
+  List<Timed> timed(VarkaSessionEmit emit) {
+    return timed(emit.declineTwoLaneConditions());
+  }
+
   /** The view's query at {@code rows} rows. */
   final String table(int rows) {
     return tableSql(rows, dataSets(), columns(), free());
@@ -328,8 +338,7 @@ public abstract class VarkaTimestampBaselineBase extends VarkaSqlBenchmarkBase {
         settings().forEach((key, value) -> session.conf().set(key, value));
       }
       // The refusal as the Varka session resolves it, as VarkaBooleanOutputBenchmark reads it.
-      List<Timed> all = timed(
-          VarkaSessionEmit.of(varka.sessionState().conf()).declineTwoLaneConditions());
+      List<Timed> all = timed(VarkaSessionEmit.of(varka.sessionState().conf()));
       for (String zone : ZONES) {
         underZone(zone, sessions, () -> {
           for (Timed t : all) {

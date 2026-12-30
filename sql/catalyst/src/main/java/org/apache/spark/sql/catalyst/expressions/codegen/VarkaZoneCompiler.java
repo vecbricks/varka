@@ -38,7 +38,9 @@ import org.apache.spark.sql.catalyst.expressions.Hour;
 import org.apache.spark.sql.catalyst.expressions.Literal;
 import org.apache.spark.sql.catalyst.expressions.Minute;
 import org.apache.spark.sql.catalyst.expressions.Second;
+import org.apache.spark.sql.catalyst.expressions.SecondWithFraction;
 import org.apache.spark.sql.catalyst.expressions.SubtractTimestamps;
+import org.apache.spark.sql.catalyst.expressions.TimeBucket;
 import org.apache.spark.sql.catalyst.expressions.TimestampAdd;
 import org.apache.spark.sql.catalyst.expressions.TimestampAddInterval;
 import org.apache.spark.sql.catalyst.expressions.TimestampDiff;
@@ -89,7 +91,8 @@ import org.apache.spark.unsafe.types.UTF8String;
  * convert_timezone} is both, from one zone it is given to another ({@link #convertedTimezone}).
  * {@code date_trunc} is both in one zone, with the local time cut down between ({@link
  * #truncated}). {@code make_timestamp} of a date and a time is the way back alone, from the local
- * time that the two make ({@link #madeOfDateAndTime}).
+ * time that the two make ({@link #madeOfDateAndTime}). {@code time_bucket} reads a zone only for a
+ * width of a day or more ({@link #zonedBucket}).
  */
 final class VarkaZoneCompiler {
 
@@ -117,6 +120,11 @@ final class VarkaZoneCompiler {
       + " fewer and whose long-to-double conversions fall back (no AVX512DQ): the kernel divides by"
       + " a long constant twice, the form of time_bucket that ran slower than the row path there"
       + " (VARKA-790)";
+  static final String FRACTION_REASON =
+      "extract(SECOND FROM timestamp) returns a decimal, which fuses as a projection's output and"
+      + " as a decimal operand";
+  static final String DAY_BUCKET_REASON =
+      VarkaZonedDeclines.notYet("time_bucket of a TIMESTAMP by a day or more", 668);
   static final String TWO_LANE_MAKE_REASON =
       "make_timestamp over a date that is not a literal, on an x86 host whose 64-bit species have"
       + " two lanes or fewer: the kernel guards the date's range on the long lane as"
@@ -190,6 +198,9 @@ final class VarkaZoneCompiler {
       case Second s when VarkaTypes.isLtz(s.child().dataType()) ->
           () -> local(s, s.timeZoneId(), s.child(), inputs, literals, sink)
               .map(t -> VarkaTimeCompiler.secondOfLocal(t, sink));
+      // The decimal compiler lowers it, as an output or a decimal operand, without passing here.
+      case SecondWithFraction s when VarkaTypes.isLtz(s.child().dataType()) ->
+          () -> sink.decline(FRACTION_REASON, s);
       case Cast c when DataTypes.DateType.equals(c.dataType())
           && VarkaTypes.isLtz(c.child().dataType()) ->
           // The same in every evaluation mode: no instant is without a local date.
@@ -223,6 +234,10 @@ final class VarkaZoneCompiler {
       // Its operand can be a nanosecond timestamp too, which no arm takes.
       case TruncTimestamp t when VarkaTypes.isLtz(t.timestamp().dataType()) ->
           () -> truncated(t, inputs, literals, sink);
+      // No arm takes a year-month width.
+      case TimeBucket b when VarkaTypes.isLtz(b.ts().dataType())
+          && b.bucketSize().dataType() instanceof DayTimeIntervalType ->
+          () -> zonedBucket(b, inputs, literals, sink);
       case StaticInvoke si when isMakeTimestamp(si) ->
           () -> madeOfDateAndTime(si, inputs, literals, sink);
       case TimestampAddInterval a when a.start().dataType() instanceof TimestampType
@@ -476,6 +491,21 @@ final class VarkaZoneCompiler {
   }
 
   /**
+   * {@code time_bucket(width, ts, origin)} by a day-time width. Under a day the buckets are counted
+   * from the origin's instant and no time zone is read, so it is the {@code TIMESTAMP_NTZ} form
+   * over the instant. From a day up Spark steps the origin by calendar days in the zone, which is
+   * the same where the zone has one offset for ever, and declines where it has more.
+   */
+  private static Optional<VarkaVectorIR> zonedBucket(
+      TimeBucket b, VarkaSlotTable inputs, VarkaSlotTable literals, DeclineSink sink) {
+    boolean ofDays = VarkaTimeCompiler.foldedQuantity(b.bucketSize())
+        .filter(width -> width >= DateTimeConstants.MICROS_PER_DAY).isPresent();
+    return ofDays && !hasOneOffset(b.timeZoneId())
+        ? sink.decline(DAY_BUCKET_REASON, b)
+        : VarkaTimeCompiler.timeBucket(b, inputs, literals, sink);
+  }
+
+  /**
    * Whether {@code si} is Spark's {@code makeTimestamp(date, time, zone)}. {@code make_timestamp},
    * {@code make_timestamp_ltz} and their {@code try_} forms arrive as it when they are given a date
    * and a time, the date alone standing for its midnight. So does a {@code TIME} cast to {@code
@@ -639,6 +669,22 @@ final class VarkaZoneCompiler {
       Expression whole, Option<String> timeZoneId, VarkaVectorIR instant, DeclineSink sink) {
     return converted(
         whole, timeZoneId, instant, 1, zone -> new ToLocal(instant, zone), false, sink);
+  }
+
+  /**
+   * {@code extract(SECOND FROM ts)}: the microseconds of the local minute, 0 to 59,999,999, which
+   * is the unscaled value of Spark's {@code DECIMAL(8, 6)}. A minute divides a day, so it is the
+   * remainder of the time of day.
+   */
+  static Optional<VarkaVectorIR> fractionalSecond(SecondWithFraction s, VarkaSlotTable inputs,
+      VarkaSlotTable literals, DeclineSink sink) {
+    long minute = DateTimeConstants.MICROS_PER_MINUTE;
+    return local(s, s.timeZoneId(), s.child(), inputs, literals, sink).map(t -> {
+      VarkaVectorIR ofDay = VarkaNodeCompiler.microsOfDay(t, sink);
+      return new IntArith(IntOp.SUB, Overflow.WRAP, ofDay, new IntArith(IntOp.MUL, Overflow.WRAP,
+          new ConstDivide(ofDay, minute, DateTimeConstants.MICROS_PER_DAY),
+          sink.longSlot(minute)));
+    });
   }
 
   /**

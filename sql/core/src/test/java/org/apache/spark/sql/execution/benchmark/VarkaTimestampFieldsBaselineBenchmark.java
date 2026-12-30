@@ -18,6 +18,8 @@ package org.apache.spark.sql.execution.benchmark;
 
 import java.util.List;
 
+import org.apache.spark.sql.execution.VarkaSessionEmit;
+
 /**
  * The baseline for the fields of a {@code TIMESTAMP} before Varka fuses them (VARKA-655):
  * Spark's row path over an Arrow-cached table, so that the rows that fuse a field report
@@ -50,6 +52,8 @@ public class VarkaTimestampFieldsBaselineBenchmark extends VarkaTimestampBaselin
   /** The table's view name. */
   static final String VIEW = "varka_ts_fields";
 
+  private static final String QUARTER_HOURS = "time_bucket(INTERVAL '15' MINUTE, ts@)";
+
   /**
    * Every form, with how much of it the Varka session fuses and, for a lead form, the
    * batch check of its ten-year cell. A row that fuses a form sets both in its line.
@@ -70,7 +74,7 @@ public class VarkaTimestampFieldsBaselineBenchmark extends VarkaTimestampBaselin
         Form.one("last_day(ts@)", Fusion.WHOLE),
         Form.one("next_day(ts@, 'MONDAY')", Fusion.WHOLE),
         Form.one("trunc(ts@, 'MONTH')", Fusion.WHOLE),
-        Form.one("time_bucket(INTERVAL '15' MINUTE, ts@)", Fusion.NONE),
+        Form.one(QUARTER_HOURS, Fusion.WHOLE),
         Form.twin("hour(ntz@)", Fusion.WHOLE),
         Form.twin("minute(ntz@)", Fusion.WHOLE),
         Form.twin("second(ntz@)", Fusion.WHOLE),
@@ -105,5 +109,13 @@ public class VarkaTimestampFieldsBaselineBenchmark extends VarkaTimestampBaselin
   @Override
   List<Timed> timed(boolean declinesLongConditions) {
     return grid(VIEW, forms());
+  }
+
+  /** Two divisions by a long constant decline by the session's level too (VARKA-790). */
+  @Override
+  List<Timed> timed(VarkaSessionEmit emit) {
+    List<Timed> all = super.timed(emit);
+    return VarkaTimestampNtzArithmeticBaselineBenchmark.declinesBucket(emit)
+        ? refusing(all, List.of(QUARTER_HOURS)) : all;
   }
 }

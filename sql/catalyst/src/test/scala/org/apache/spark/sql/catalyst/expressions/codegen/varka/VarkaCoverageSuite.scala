@@ -2079,6 +2079,12 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
       Row("CAST(t AS TIMESTAMP)", "the query's current date at the time of day: the optimizer " +
         "rewrites the cast to make_timestamp of the date literal",
         domain = Some(tryDomain("try_make_timestamp_ntz(current_date(), t)", "t"))),
+      Row("extract(SECOND FROM ltzy)", "the microseconds of the local minute, the unscaled value " +
+        "of a DECIMAL(8, 6)"),
+      Row("extract(YEAR FROM ltzy)", "as year(ltzy)", domain = Some(ltzyFieldDays)),
+      Row("time_bucket(INTERVAL '15' MINUTE, ltzy)", "counted from the origin's instant, so it " +
+        "reads no zone: the TIMESTAMP_NTZ kernel. So is any width under a day, and one of days " +
+        "in a zone of one offset", domain = Some(ltzyCutDays)),
       // A unit under a day is added to the instant in every zone: the TIMESTAMP_NTZ kernel.
       timestampAddDomain("HOUR", "INTERVAL '1' HOUR", "i", None, "ts"),
       timestampAddDomain("HOUR", "INTERVAL '1' HOUR", "l",

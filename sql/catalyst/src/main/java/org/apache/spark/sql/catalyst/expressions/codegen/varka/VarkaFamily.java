@@ -129,7 +129,8 @@ public enum VarkaFamily {
       + " to_utc_timestamp of a TIMESTAMP, each in the literal zone it is given, and"
       + " convert_timezone of a TIMESTAMP_NTZ between two literal zones, and date_trunc of a"
       + " TIMESTAMP to a literal unit, and make_timestamp and its forms of a date and a time, and"
-      + " the cast of a TIME to TIMESTAMP"),
+      + " the cast of a TIME to TIMESTAMP, and extract(SECOND) of a TIMESTAMP, and time_bucket of a"
+      + " TIMESTAMP by a day-time width under a day"),
   /** {@code VarkaHashCompiler}. */
   HASH("hash", "hash", "hash and xxhash64 over boolean, tinyint, smallint, int, bigint, float,"
       + " double, date, timestamp_ntz, time, the interval types and a decimal of precision 18 or"

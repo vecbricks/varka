@@ -404,6 +404,8 @@ public final class VarkaDomains {
       Map.entry("ltzy - (ntzy - TIMESTAMP_NTZ '2021-06-01 00:00:00')", SUM_OF_2021),
       Map.entry("timestampadd(DAY, unix_date(dy) - 18628, ltzy)", SUM_OF_2021),
       Map.entry("timestampadd(WEEK, 1, ltzy)", SUM_OF_2021),
+      Map.entry("extract(YEAR FROM ltzy)", DATE_OF_2021),
+      Map.entry("time_bucket(INTERVAL '15' MINUTE, ltzy)", DATE_OF_2021),
       Map.entry("make_timestamp(dy, t)", DAY_OF_2021),
       Map.entry("make_timestamp(dy, t, 'America/Los_Angeles')", DAY_OF_2021),
       Map.entry("make_timestamp(dy)", DAY_OF_2021),

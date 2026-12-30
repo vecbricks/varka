@@ -540,6 +540,11 @@ becomes an instant again. A cut time that the clocks repeated keeps the offset t
 midnight that they skipped, `DAY` moves later by the length of the gap, and `WEEK`, `MONTH`,
 `QUARTER` and `YEAR` give the end of the gap.
 
+`extract(SECOND FROM ts)` of a `TIMESTAMP` fuses, a `DECIMAL(8, 6)` of the second and its fraction
+on the local clock. `time_bucket` of a `TIMESTAMP` by a day-time width under a day fuses in every
+zone: its buckets are counted from the origin's instant, so no zone is read. By a day or more they
+are of calendar days, which fuses in a zone of one offset, UTC among them.
+
 `make_timestamp` of a date and a time fuses, and so do `make_timestamp_ltz` and the `try_` forms of
 the two. The kernel makes the local time that `make_timestamp_ntz` does, and the instant of it as
 the cast of a `TIMESTAMP_NTZ` has it, in the session time zone or in one given as a literal. The
@@ -583,6 +588,10 @@ What goes to the row engine:
   whose offset changes, and `hour` too under a fixed offset that is not UTC: such a kernel has more
   steps in a row than are allowed.
 * `months_between`, for now, for the same number of steps.
+* `time_bucket` of a `TIMESTAMP` by a day or more in a zone whose offset changes, for now, and by a
+  year-month width in every zone. On an x86 host whose 64-bit vectors have two lanes, without
+  AVX512DQ, also the widths that a `TIMESTAMP_NTZ` leaves to it there: one that divides a day, and
+  one of more than one whole day.
 * The cast of a `DATE` to `TIMESTAMP`, a `TIMESTAMP` plus an interval column, a literal of a day or
   more or, by `timestampadd`, days or weeks, and `date_trunc` to `MINUTE` or longer, in a zone whose
   offset changes, on an x86 host whose 64-bit vectors have two lanes: their kernels would be no

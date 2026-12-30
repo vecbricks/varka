@@ -372,7 +372,7 @@ final class VarkaTimeCompiler {
       // is the calendar family's arm.
       case TimeBucket tb when VarkaTypes.isNtz(tb.ts().dataType())
           && tb.bucketSize().dataType() instanceof DayTimeIntervalType ->
-          () -> ntzTimeBucket(tb, inputs, literals, sink);
+          () -> timeBucket(tb, inputs, literals, sink);
       // The time of day of a TIMESTAMP_NTZ (VARKA-340): the count read at UTC, so the fields are
       // the TIME lowerings over the microsecond of the day. The analyzer fills in the session
       // zone these expressions carry, and an NTZ value does not read it.
@@ -621,12 +621,14 @@ final class VarkaTimeCompiler {
   }
 
   /**
-   * {@code time_bucket(b, t, o)} over an NTZ value by a day-time width ({@code VARKA-339.md} 2.5):
+   * {@code time_bucket(b, t, o)} by a day-time width ({@code VARKA-339.md} 2.5) over an NTZ value,
+   * or over a {@code TIMESTAMP} where no day of the width depends on a time zone, as
+   * {@code VarkaZoneCompiler} finds:
    * Spark's {@code timeBucketDTInterval} at UTC, the start {@code o + floorDiv(t - o, b) * b} of
    * the bucket {@code t} falls in. The width and the origin are foldable, as the analyzer requires;
    * a null one declines, as does a width the windowed arm of {@link #bucketStart} cannot take.
    */
-  private static Optional<VarkaVectorIR> ntzTimeBucket(
+  static Optional<VarkaVectorIR> timeBucket(
       TimeBucket tb,
       VarkaSlotTable inputs,
       VarkaSlotTable literals,
