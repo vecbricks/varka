@@ -1246,20 +1246,24 @@ final class VarkaNodeCompiler {
   }
 
   /**
-   * The whole days in {@code x} microseconds, truncated toward zero: the value of {@link
-   * #truncDivLong} by a day, three nodes shallower and with one division as there. With a day being
+   * The whole {@code unit}s in {@code x} microseconds, truncated toward zero, for a unit of a day
+   * or a week: the value of {@link #truncDivLong}, three nodes shallower. With the unit being
    * {@code 2^k * m}, a negative {@code x} is moved up by {@code 2^k - 1}, so that the shift by
    * {@code k} rounds toward zero as {@link ConstDivide} by {@code m} does, and two truncating
    * divisions by positive integers are one, by their product. The bias cannot overflow, and the
    * shifted magnitude is at most {@code 2^50}. {@code long_divide.smt2} proves both.
    */
-  static VarkaVectorIR wholeDaysOf(VarkaVectorIR x, DeclineSink sink) {
-    int k = Long.numberOfTrailingZeros(MICROS_PER_DAY);
+  static VarkaVectorIR wholeUnitsOf(VarkaVectorIR x, long unit, DeclineSink sink) {
+    if (unit != MICROS_PER_DAY && unit != 7 * MICROS_PER_DAY) {
+      throw VarkaErrors.illegalArgument("no proof of a short division of a long by " + unit
+          + ": the unit must be a day or a week");
+    }
+    int k = Long.numberOfTrailingZeros(unit);
     VarkaVectorIR bias = new BitOp(BitOpKind.AND, new BitOp(BitOpKind.SHR, x, sink.longSlot(63)),
         sink.longSlot((1L << k) - 1));
     VarkaVectorIR shifted = new BitOp(BitOpKind.SHR,
         new IntArith(IntOp.ADD, Overflow.WRAP, x, bias), sink.longSlot(k));
-    return new ConstDivide(shifted, MICROS_PER_DAY >> k, (1L << (63 - k)) + 1);
+    return new ConstDivide(shifted, unit >> k, (1L << (63 - k)) + 1);
   }
 
   /**

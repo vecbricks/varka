@@ -296,7 +296,7 @@ final class VarkaZoneCompiler {
             a.interval(), "the added interval", inputs, literals, sink).flatMap(dt -> {
               long day = DateTimeConstants.MICROS_PER_DAY;
               VarkaVectorIR days = new IntArith(IntOp.MUL, Overflow.WRAP,
-                  VarkaNodeCompiler.truncDivLong(dt, day, sink), sink.longSlot(day));
+                  VarkaNodeCompiler.wholeUnitsOf(dt, day, sink), sink.longSlot(day));
               return movedOnTheClock(a, a.timeZoneId(), instant, days, sink).map(back ->
                   new IntArith(IntOp.ADD, Overflow.FAIL, back,
                       new IntArith(IntOp.SUB, Overflow.WRAP, dt, days)));
@@ -455,7 +455,7 @@ final class VarkaZoneCompiler {
    * between the two local times. A difference past a long declines the batch for every unit. Spark
    * raises there for {@code MICROSECOND} alone, and the row engine answers the others.
    *
-   * <p>A day and a week divide any long exactly ({@link VarkaNodeCompiler#truncDivLong}). A shorter
+   * <p>A day and a week divide any long exactly ({@link VarkaNodeCompiler#wholeUnitsOf}). A shorter
    * unit does not, so the whole days are taken out first: with {@code q} days and the rest {@code
    * r}, the answer is {@code q} times the units of a day plus the units in {@code r}. Both have the
    * sign of the difference, so truncating {@code r}'s quotient truncates the sum. No step but the
@@ -504,9 +504,9 @@ final class VarkaZoneCompiler {
     }
     long day = DateTimeConstants.MICROS_PER_DAY;
     if (unit >= day) {
-      return VarkaNodeCompiler.truncDivLong(micros, unit, sink);
+      return VarkaNodeCompiler.wholeUnitsOf(micros, unit, sink);
     }
-    VarkaVectorIR days = VarkaNodeCompiler.truncDivLong(micros, day, sink);
+    VarkaVectorIR days = VarkaNodeCompiler.wholeUnitsOf(micros, day, sink);
     VarkaVectorIR rest = new IntArith(IntOp.SUB, Overflow.WRAP, micros,
         new IntArith(IntOp.MUL, Overflow.WRAP, days, sink.longSlot(day)));
     return new IntArith(IntOp.ADD, Overflow.WRAP,

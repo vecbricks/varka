@@ -591,6 +591,9 @@ public final class VarkaRangeProofsSuite {
         // The floor remainder by a day, over every long; next_day's rule is the analysis's.
         new Proof.Check("long_divide", "and it lies in [0, 86400000000)"),
         analysis("NextDay: the lane's"),
+        // The truncating remainder's, against Java's % at the ends of intervals and inside them.
+        new Proof.InTest(JAVA_TESTS + "VarkaOperandRangeSuite.java",
+            "what is left of an interval past its whole days has its sign and is under a day"),
         // TruncDate's, over every day of the calendar's cycle.
         new Proof.InTest(JAVA_TESTS + "VarkaOperandRangeSuite.java",
             "the first days of a period keep the order of the days"),

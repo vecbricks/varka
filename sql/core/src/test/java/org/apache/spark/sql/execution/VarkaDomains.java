@@ -424,6 +424,7 @@ public final class VarkaDomains {
       Map.entry("ltzy - INTERVAL '1' DAY", INSTANT_OF_2021),
       Map.entry("ltzy - dy", DAY_OF_2021),
       Map.entry("timestampdiff(HOUR, TIMESTAMP '2021-06-01 00:00:00', ltzy)", INSTANT_OF_2021),
+      Map.entry("timestampdiff(HOUR, dy, ltzy)", DAY_OF_2021),
       Map.entry("timestampdiff(DAY, dy, ltzy)", DAY_OF_2021),
       Map.entry("timestampdiff(WEEK, dy, ltzy)", DAY_OF_2021),
       Map.entry("timestampdiff(MICROSECOND, dy, ltzy)", DAY_OF_2021),

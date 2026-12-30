@@ -2061,6 +2061,8 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
       Row("timestampdiff(HOUR, TIMESTAMP '2021-06-01 00:00:00', ltzy)", "the difference's whole " +
         "days, then the hours in the rest; each quotient is truncated toward zero",
         domain = Some(tryDomain("try_subtract(ltzy, TIMESTAMP '2021-06-01 00:00:00')", "ltzy"))),
+      Row("timestampdiff(HOUR, dy, ltzy)", "from the instant at which the date begins",
+        domain = Some(dyDayBound)),
       Row("timestampdiff(DAY, dy, ltzy)", "the difference of the local times over a day, " +
         "truncated toward zero", domain = Some(dyDayBound)),
       Row("timestampdiff(WEEK, dy, ltzy)", domain = Some(dyDayBound)),

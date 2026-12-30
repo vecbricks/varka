@@ -493,7 +493,8 @@ final class VarkaChronoCompiler {
     int divisor = 32 * MONTHS_PER_UNIT.get(unit.toUpperCase(Locale.ROOT));
     VarkaVectorIR date = VarkaNodeCompiler.dateOfLocal(start, sink);
     VarkaVectorIR moved = intArith(IntOp.ADD, date,
-        new VarkaConversionNodes.NarrowLane(VarkaNodeCompiler.wholeDaysOf(micros, sink)));
+        new VarkaConversionNodes.NarrowLane(VarkaNodeCompiler.wholeUnitsOf(
+            micros, DateTimeConstants.MICROS_PER_DAY, sink)));
     return calendarDay(whole, date, literals, sink).flatMap(from ->
         calendarDay(whole, moved, literals, sink).map(to -> {
           VarkaVectorIR days = intArith(IntOp.SUB, new VarkaChronoNodes.DayOfMonth(to),

@@ -26,6 +26,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.OptionalLong;
 import java.util.TreeMap;
+import java.util.function.ToLongBiFunction;
 import javax.annotation.Nullable;
 
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.Greatest;
@@ -65,14 +66,14 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaZoneNodes.To
  * {@code TruncDate} and of an {@code AddMonths}. {@link #range} is sound: {@code LIVE} has an
  * interval that holds every value of the operand that is not null, {@code EMPTY} means it is null
  * at every row, and {@code UNKNOWN} that a value on the way could leave its lane or a rule cannot
- * answer. So a {@code LIVE} answer was reached by lanes that never wrapped, save inside a {@link
- * #isFloorRest floor remainder}. A wider interval than the values costs speed, never an answer. A
- * rule is the operation of the same name of {@link VarkaValueRange}; the shift right, the sign
- * mask, the floor remainder, {@code TruncDate}, {@code AddMonths}, the days one moves by and {@code
- * NextDay} have their own. Where no column that can make an operand null has a null in the batch,
- * {@code greatest} and {@code least} are of their operands' greater and lesser ends, and a choice
- * on a null test is its taken arm: a literal fallback then adds nothing. An instance owns its
- * stacks, so it belongs to one task.
+ * answer. So a {@code LIVE} answer was reached by lanes that never wrapped, save inside a remainder
+ * ({@link #isFloorRest}, {@link #isTruncRest}). A wider interval than the values costs speed, never
+ * an answer. A rule is the operation of the same name of {@link VarkaValueRange}; the shift right,
+ * the sign mask, the floor remainder, the truncating remainder, {@code TruncDate}, {@code
+ * AddMonths}, the days one moves by and {@code NextDay} have their own. Where no column that can
+ * make an operand null has a null in the batch, {@code greatest} and {@code least} are of their
+ * operands' greater and lesser ends, and a choice on a null test is its taken arm: a literal
+ * fallback then adds nothing. An instance owns its stacks, so it belongs to one task.
  */
 public final class VarkaOperandRange {
 
@@ -97,6 +98,8 @@ public final class VarkaOperandRange {
     DAYS_MOVED,
     /** A floor remainder by a constant, whatever the dividend. */
     REST,
+    /** The remainder of a division that truncates, by a constant. */
+    TRUNC_REST,
     /** The hull of two operands, or their greater ends where neither is null. */
     GREATEST,
     /** As {@link #GREATEST}, the lesser ends. */
@@ -296,6 +299,7 @@ public final class VarkaOperandRange {
         case ADD_MONTHS -> addMonths(--top);
         case DAYS_MOVED -> daysMoved(--top);
         case REST -> rest(top - 1, consts[a]);
+        case TRUNC_REST -> truncRest(top - 1, consts[a]);
       }
     }
     if (unknown) {
@@ -547,6 +551,19 @@ public final class VarkaOperandRange {
   }
 
   /**
+   * The remainder has the sign of its dividend, whose magnitude it is not past, and is under {@code
+   * divisor}, which is 0 where the literals are not those of a division that truncates.
+   */
+  private void truncRest(int at, long divisor) {
+    if (isEmpty(at)) {
+      return;
+    }
+    unknown |= divisor == 0;
+    lo[at] = Math.max(Math.min(lo[at], 0), 1 - divisor);
+    hi[at] = Math.min(Math.max(hi[at], 0), divisor - 1);
+  }
+
+  /**
    * One walk of a tree, which counts the operations and, where it has the literals' values, builds
    * the program. The same walk answers whether a tree has a program, so the two agree.
    */
@@ -653,17 +670,10 @@ public final class VarkaOperandRange {
         }
         yield name;
       }
-      case IntArith n when isFloorRest(n) -> {
-        String name = walk(n.left(), out);
-        if (name == null) {
-          int at = out.consts.size();
-          if (out.literals != null) {
-            out.consts.add(floorRestDivisor(n, out));
-          }
-          name = out.emit(Op.REST, at, 0);
-        }
-        yield name;
-      }
+      case IntArith n when isFloorRest(n) ->
+          remainder(n, Op.REST, VarkaOperandRange::floorRestDivisor, out);
+      case IntArith n when isTruncRest(n) ->
+          remainder(n, Op.TRUNC_REST, VarkaOperandRange::truncRestDivisor, out);
       case IntArith n when n.op() == IntOp.SUB && n.mode() == Overflow.WRAP
           && n.left() instanceof AddMonths moved && moved.days().equals(n.right()) ->
           fitted(binary(moved.days(), moved.months(), Op.DAYS_MOVED, out), lane, out);
@@ -802,6 +812,59 @@ public final class VarkaOperandRange {
         && out.value((LiteralSlot) down.right()) == 1 - odd
         && quotient.dividendBound() >= (1L << (63 - k)) + odd;
     return floors ? divisor : 0;
+  }
+
+  /** The operation {@code op} over the dividend of {@code n}, a remainder by a constant. */
+  private static @Nullable String remainder(
+      IntArith n, Op op, ToLongBiFunction<IntArith, Walk> divisor, Walk out) {
+    String name = walk(n.left(), out);
+    if (name != null) {
+      return name;
+    }
+    int at = out.consts.size();
+    if (out.literals != null) {
+      out.consts.add(divisor.applyAsLong(n, out));
+    }
+    return out.emit(op, at, 0);
+  }
+
+  /**
+   * Whether {@code n} has the shape of {@code x - x / m * m}, the division truncating, for {@code m
+   * = 2^k * odd}, as the rest of an interval is built over {@code VarkaNodeCompiler.wholeUnitsOf}.
+   * As in {@link #isFloorRest} the operands move together: over a column of a year either way
+   * interval arithmetic would give two for what is under a day.
+   */
+  private static boolean isTruncRest(IntArith n) {
+    return n.laneType() == LaneType.LONG && n.op() == IntOp.SUB && n.mode() == Overflow.WRAP
+        && n.right() instanceof IntArith whole
+        && whole.op() == IntOp.MUL && whole.mode() == Overflow.WRAP
+        && whole.right() instanceof LiteralSlot
+        && whole.left() instanceof ConstDivide quotient
+        && quotient.child() instanceof BitOp shifted && shifted.op() == BitOpKind.SHR
+        && shifted.right() instanceof LiteralSlot
+        && shifted.left() instanceof IntArith sum
+        && sum.op() == IntOp.ADD && sum.mode() == Overflow.WRAP && sum.left().equals(n.left())
+        && sum.right() instanceof BitOp bias && bias.op() == BitOpKind.AND
+        && bias.right() instanceof LiteralSlot
+        && bias.left() instanceof BitOp sign && sign.op() == BitOpKind.SHR
+        && sign.right() instanceof LiteralSlot && sign.left().equals(n.left());
+  }
+
+  /** As {@link #floorRestDivisor}, for an {@link #isTruncRest} shape. */
+  private static long truncRestDivisor(IntArith n, Walk out) {
+    var whole = (IntArith) n.right();
+    var quotient = (ConstDivide) whole.left();
+    var shifted = (BitOp) quotient.child();
+    var bias = (BitOp) ((IntArith) shifted.left()).right();
+    long divisor = out.value((LiteralSlot) whole.right());
+    long k = out.value((LiteralSlot) shifted.right());
+    long odd = quotient.divisor();
+    boolean truncates = k > 0 && k < 63 && odd > 0 && odd <= Long.MAX_VALUE >> k
+        && divisor == odd << k
+        && out.value((LiteralSlot) ((BitOp) bias.left()).right()) == 63
+        && out.value((LiteralSlot) bias.right()) == (1L << k) - 1
+        && quotient.dividendBound() > 1L << (63 - k);
+    return truncates ? divisor : 0;
   }
 
   private static BitSet union(BitSet a, BitSet b) {
