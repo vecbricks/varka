@@ -58,14 +58,14 @@ casts of `DATE` under ANSI and `TRY`, which leaves them `LEGACY`.
 
 ### 2.2 Two rows that must cover more than their text says
 
-**`make_timestamp`, 8 pairs.** `VARKA-670.md` 4 gives its part c no pairs, counting `TIMESTAMP` alone. The date and time form
-takes a `DATE` and a `TIME`, and the census counts it for both, as it does `make_timestamp_ntz`.
-Spark's `try_` forms of it are replaced by the same `MakeTimestampFromDateTime`
-(`TryMakeTimestampFromDateTime`, `TryMakeTimestampLTZExpressionBuilder`), so the one arm serves
-all four entries. `VARKA-670.md` 3.2 lists the `try_` forms as declining; that is right for their
-six-field form only. Part c must add a coverage row for each entry, and in `dev/varka_census.py`
-the class each entry is checked against (`VIA`), as `make_timestamp_ntz` has. Without the `try_`
-rows it gains 4.
+**`make_timestamp`, 8 pairs.** `VARKA-670.md` 4 gives its part c no pairs, counting `TIMESTAMP`
+alone. The date and time form takes a `DATE` and a `TIME`, and the census counts it for both, as it
+does `make_timestamp_ntz`. Spark's `try_` forms of it are replaced by the same
+`MakeTimestampFromDateTime` (`TryMakeTimestampFromDateTime`,
+`TryMakeTimestampLTZExpressionBuilder`), so the one arm serves all four entries. `VARKA-670.md` 3.2
+lists the `try_` forms as declining; that is right for their six-field form only. Part c must add a
+coverage row for each entry, and in `dev/varka_census.py` the class each entry is checked against
+(`VIA`), as `make_timestamp_ntz` has. Without the `try_` rows it gains 4.
 
 **The epoch functions, 3 pairs.** `unix_seconds`, `unix_millis` and `unix_micros` take a
 `TIMESTAMP_NTZ` with no cast (`TimestampToLongBase`), as the same count of microseconds. An arm
@@ -109,20 +109,21 @@ Four more must come from these, and no one of them is enough:
 | day-time interval to a coarser end and to `DECIMAL` | 103c, its wide targets included | 3 |
 | `div` of two intervals | 30b and 103d | 2 |
 
-As the milestone stands, with question 1 at no, it takes two of the last three: 674 and `div`
-give 268, one pair to spare. Each waits for a large row. Taking `try_eval` out of the count (question 2) makes it 262 of 291, which
-the 263 meets with none of the four. The three pairs of `width_bucket`, `TIME` to `DECIMAL`,
-`ym_div_num` and with them `cast` and `try_cast` of `TIME` are milestone 10's.
+As the milestone stands, with question 1 at no, it takes two of the last three: 674 and `div` give
+268, one pair to spare. Each waits for a large row. Taking `try_eval` out of the count (question 2)
+makes it 262 of 291, which the 263 meets with none of the four. The three pairs of `width_bucket`,
+`TIME` to `DECIMAL`, `ym_div_num` and with them `cast` and `try_cast` of `TIME` are milestone 10's.
 
 ## 3. The design
 
 ### 3.1 The mechanism
 
 - **a, b: the day functions of a `TIMESTAMP_NTZ`.** Spark puts `CAST(ntz AS DATE)` under each. The
-  arms of `DateAdd`, `DateSub` and `DateDiff` in `VarkaChronoCompiler` compile any date operand;
-  the sum or difference is checked, since the cast date has no range the analysis knows.
-  `add_months` reads the date through `calendarInput`, which guards it. The date of a count of
-  microseconds is at most 106,751,992 days from 1970, so only `add_months` can decline a batch.
+  arms of `DateAdd`, `DateSub` and `DateDiff` in `VarkaChronoCompiler` compile any date operand; the
+  sum or difference is checked, since the cast date has no range the analysis knows. `add_months`
+  reads the date through `calendarInput`, which guards it. The date of a count of microseconds is at
+  most 106,751,992 days from 1970, so besides `add_months` only a shift of about two billion days
+  can decline a batch.
 - **c: `TIME` to a lower precision.** `t / 10^(9 - p) * 10^(9 - p)`, the end of `ntzToTime`, in one
   shared method. No guard, one tree for every mode. A `TIME` is never negative, so the truncating
   quotient rounds down as Spark does.
@@ -137,13 +138,14 @@ the 263 meets with none of the four. The three pairs of `width_bucket`, `TIME` t
 - **f: `make_ym_interval` over int columns.** It declines today for the checked `INT` multiply. The
   nodes exist: `GuardedRange(years, -178956970, 178956970, FAIL)`, a wrapping product by 12, then
   the checked sum. Spark checks the product before the sum (`makeYearMonthInterval`), so the guard
-  on the years is exact. A batch past it is the first of this form to raise from the fallback, so the
-  test compares the raise with its `== SQL ==` block, as part g's do. Where the operands' ranges rule overflow out, the tree of today stays.
+  on the years is exact. A batch past it is the first of this form to raise from the fallback, so
+  the test compares the raise with its `== SQL ==` block, as part g's do. Where the operands' ranges
+  rule overflow out, the tree of today stays.
 - **g: the three divisions.** `ym / -1`, `dt / -1` and `dt / k` for a decimal `k` under one decline
   because the raise lost its `== SQL ==` block (SPARK-61352). The fix is in this repository
   (`sql/varka/UPSTREAM.md`, entry 5). `-1` becomes the checked negation; the decimal under one is
-  `dayTimeByRatio`, whose guard then declines the batch that overflows. First a test that shows
-  the raise with its block; if it does not, the decline stays and entry 5 says so.
+  `dayTimeByRatio`, whose guard then declines the batch that overflows. First a test that shows the
+  raise with its block; if it does not, the decline stays and entry 5 says so.
 
 ### 3.2 What is deliberately unchanged
 
