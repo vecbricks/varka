@@ -459,7 +459,11 @@ VIA = {
     "datepart": "Extract",
     "time_from_millis": "TimeFromMillis",
     "time_from_micros": "TimeFromMicros",
+    "make_timestamp": "MakeTimestampFromDateTime",
+    "make_timestamp_ltz": "MakeTimestampFromDateTime",
     "make_timestamp_ntz": "MakeTimestampNTZ",
+    "try_make_timestamp": "MakeTimestampFromDateTime",
+    "try_make_timestamp_ltz": "MakeTimestampFromDateTime",
     "time_bucket": "TimeBucket",
 }
 

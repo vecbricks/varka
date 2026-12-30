@@ -228,19 +228,26 @@ public abstract class VarkaTimestampBaselineBase extends VarkaSqlBenchmarkBase {
 
   /**
    * The forms, as {@code forms()} writes them, that a session refusing two-lane conditions leaves
-   * to the row path under {@link #DST}: their kernels resolve a local time by the gap's end or by
-   * a kept offset, which gains nothing at two long lanes (VARKA-690).
+   * to the row path under {@link #DST}. All but one resolve a local time by the gap's end or by a
+   * kept offset, which gains nothing at two long lanes (VARKA-690); {@code make_timestamp} guards
+   * its date there, as {@code make_timestamp_ntz} does (VARKA-710).
    */
   static final List<String> TWO_LANE_REFUSED_DST =
       List.of("CAST(d@ AS TIMESTAMP)", "ts@ + INTERVAL '1' DAY", "ts@ + dt#",
           "timestampadd(DAY, q#, ts@)", "timestampadd(DAY, k#, ts@)", "date_trunc('DAY', ts@)",
-          "date_trunc('HOUR', ts@)", "date_trunc('MONTH', ts@)");
+          "date_trunc('HOUR', ts@)", "date_trunc('MONTH', ts@)",
+          "make_timestamp(d#, t#)");
 
   /** {@code all} as a session plans it that refuses two-lane conditions where {@code declines}. */
   static List<Timed> refusing(List<Timed> all, boolean declines) {
+    return declines ? refusing(all, TWO_LANE_REFUSED_DST) : all;
+  }
+
+  /** {@code all} as a session plans it that leaves {@code forms} to the row path under DST. */
+  static List<Timed> refusing(List<Timed> all, List<String> forms) {
     var out = new ArrayList<Timed>();
     for (Timed t : all) {
-      boolean refused = declines && t.zone().equals(DST) && TWO_LANE_REFUSED_DST.stream()
+      boolean refused = t.zone().equals(DST) && forms.stream()
           .anyMatch(f -> t.title().startsWith("TIMESTAMP " + shown(f) + ", "));
       out.add(refused
           ? new Timed(t.zone(), t.title(), t.query(), Fusion.NONE, BatchCheck.KERNEL) : t);
@@ -305,6 +312,11 @@ public abstract class VarkaTimestampBaselineBase extends VarkaSqlBenchmarkBase {
    */
   abstract List<Timed> timed(boolean declinesLongConditions);
 
+  /** {@link #timed(boolean)} for a session of {@code emit}, whose other settings can refuse too. */
+  List<Timed> timed(VarkaSessionEmit emit) {
+    return timed(emit.declineTwoLaneConditions());
+  }
+
   /** The view's query at {@code rows} rows. */
   final String table(int rows) {
     return tableSql(rows, dataSets(), columns(), free());
@@ -326,8 +338,7 @@ public abstract class VarkaTimestampBaselineBase extends VarkaSqlBenchmarkBase {
         settings().forEach((key, value) -> session.conf().set(key, value));
       }
       // The refusal as the Varka session resolves it, as VarkaBooleanOutputBenchmark reads it.
-      List<Timed> all = timed(
-          VarkaSessionEmit.of(varka.sessionState().conf()).declineTwoLaneConditions());
+      List<Timed> all = timed(VarkaSessionEmit.of(varka.sessionState().conf()));
       for (String zone : ZONES) {
         underZone(zone, sessions, () -> {
           for (Timed t : all) {

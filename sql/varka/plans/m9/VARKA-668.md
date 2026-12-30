@@ -209,6 +209,39 @@ range: it finds the 400-year era by a division of doubles, so it serves every da
 `LocalDateTime` with no guard, where Varka multiplies and shifts on int lanes, exact over the
 guarded days only. Spark's documented years, 1 to 9999, are far inside them.
 
+**Parts f and g are built** in one branch, `varka-668f-fractional-second`. Nothing was compiled or
+run where they were written, and the generated files and the census lines wait for GitHub. Not
+measured.
+
+*Part f* is `extract(SECOND FROM ts)`, with `date_part` and `datepart`, by the card. The decimal
+compiler takes it as an output or a decimal operand. The card's outcome has the rest. It divides by
+two long constants, the form for which `time_bucket` declines at two lanes without AVX512DQ, and
+stays fused there: Spark builds a `Decimal` for each row, and the nearest measured form, the same
+field of a `TIME`, was 1.2 to 1.3 times the row path on an EPYC 7763 at 128 bits
+(`VarkaDecimalBaselineBenchmark-jdk25-runner-epyc7763-128bit-results.txt`). Part h's section of
+`extract(SECOND FROM ts@)` decides it.
+
+*Part g* is `time_bucket` of a `TIMESTAMP` by a day-time width: the `TIMESTAMP_NTZ` form over the
+instant. What differs from section 4:
+
+- **Whole days and any width past a day fuse in a zone of one offset,** as section 3.1 has it. Section
+  4's arm would hand them on. In such a zone Spark's calendar day is 24 hours, so the starts are
+  those of a `TIMESTAMP_NTZ`. In a zone whose offset changes they decline as this row's: part i.
+- **The census line** of `time_bucket` takes a plain `ltz`, the default of question 3.
+- **The benchmark's refusal** depends on two settings of the session, two-lane checks and the level
+  of the vectors, so `VarkaTimestampBaselineBase.timed` can take the session's settings, and
+  `time_bucket` alone reads the second. No section runs in another zone, so refusals stay under
+  `America/Los_Angeles`.
+- **The text of the two-lane decline** says "of a timestamp" for both types.
+- **`VarkaTimestampTwinSuite`** knows `time_bucket` under a day as a third form that reads no zone
+  though Spark's marker says so. Two of its twins leave the zone-reading count.
+
+*Against vechrono.* It has neither form. Nothing is taken.
+
+Open: part h, the baseline sections, and part i, `time_bucket` by whole days in a zone whose offset
+changes. Part i's three starts are each a way back by the kept offset, and its depth is to be
+counted against the chain cap of 16 in its build sheet.
+
 ## 10. Questions for the owner or the lead
 
 1. **Teach `dev/varka_fanout.py` the `~` mark?** Settled, 29 December 2026: yes, before card a.

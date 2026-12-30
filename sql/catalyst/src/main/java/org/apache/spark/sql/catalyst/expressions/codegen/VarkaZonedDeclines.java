@@ -26,7 +26,6 @@ import org.apache.spark.sql.catalyst.expressions.MakeTimestamp;
 import org.apache.spark.sql.catalyst.expressions.MicrosToTimestamp;
 import org.apache.spark.sql.catalyst.expressions.MillisToTimestamp;
 import org.apache.spark.sql.catalyst.expressions.MonthsBetween;
-import org.apache.spark.sql.catalyst.expressions.SecondWithFraction;
 import org.apache.spark.sql.catalyst.expressions.SecondsToTimestamp;
 import org.apache.spark.sql.catalyst.expressions.SubtractTimestamps;
 import org.apache.spark.sql.catalyst.expressions.TimeBucket;
@@ -38,7 +37,6 @@ import org.apache.spark.sql.catalyst.expressions.UnixMicros;
 import org.apache.spark.sql.catalyst.expressions.UnixMillis;
 import org.apache.spark.sql.catalyst.expressions.UnixSeconds;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaTypes;
-import org.apache.spark.sql.catalyst.expressions.objects.StaticInvoke;
 import org.apache.spark.sql.types.DataType;
 import org.apache.spark.sql.types.StringType;
 import org.apache.spark.sql.types.TimestampLTZNanosType;
@@ -95,15 +93,11 @@ final class VarkaZonedDeclines {
       return Optional.empty();
     }
     return Optional.of(switch (e) {
-      case SecondWithFraction _ -> notYet("the fractional second of a TIMESTAMP", 668);
-      case TimeBucket _ -> notYet("time_bucket of a TIMESTAMP", 668);
+      case TimeBucket _ -> notYet("time_bucket of a TIMESTAMP by a year-month width", 668);
       case Cast c -> cast(c);
       case MonthsBetween _ -> notYet("months_between", 670);
-      case MakeTimestamp _ -> notYet("make_timestamp", 670);
-      // make_timestamp of a date and a time, and a TIME cast to TIMESTAMP after the
-      // optimizer's rewrite, arrive as this call.
-      case StaticInvoke si when "makeTimestamp".equals(si.functionName()) ->
-          notYet("make_timestamp", 670);
+      // The form of six fields. That of a date and a time is VarkaZoneCompiler's.
+      case MakeTimestamp _ -> notYet("make_timestamp of fields, with DECIMAL seconds,", 351);
       case TimestampAddYMInterval _ ->
           notYet("a TIMESTAMP plus a year-month interval", 671);
       case TimestampAdd _ -> notYet("timestampadd of a TIMESTAMP by months", 671);

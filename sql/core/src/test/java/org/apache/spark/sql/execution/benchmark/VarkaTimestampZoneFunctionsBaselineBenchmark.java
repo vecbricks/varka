@@ -17,6 +17,9 @@
 package org.apache.spark.sql.execution.benchmark;
 
 import java.util.List;
+import java.util.Map;
+
+import org.apache.spark.sql.internal.SQLConf;
 
 /**
  * The baseline for the functions over a {@code TIMESTAMP} that are about a zone or a calendar
@@ -62,6 +65,7 @@ public class VarkaTimestampZoneFunctionsBaselineBenchmark extends VarkaTimestamp
         Form.one("to_utc_timestamp(ts@, 'Europe/Amsterdam')", Fusion.WHOLE),
         Form.one("convert_timezone('Europe/Amsterdam', ntz@)", Fusion.WHOLE),
         Form.one("months_between(ts@, ts2@)", Fusion.NONE),
+        Form.one("make_timestamp(d#, t#)", Fusion.WHOLE),
         Form.one("make_timestamp(y#, mo, dd, hh, mi, s)", Fusion.NONE),
         Form.one("try_make_timestamp(y#, mo, dd, hh, mi, s)", Fusion.NONE));
   }
@@ -90,7 +94,14 @@ public class VarkaTimestampZoneFunctionsBaselineBenchmark extends VarkaTimestamp
         new Free("dd", "cast(1 + pmod(xxhash64(id, 22), 28) as int)"),
         new Free("hh", "cast(pmod(xxhash64(id, 23), 24) as int)"),
         new Free("mi", "cast(pmod(xxhash64(id, 24), 60) as int)"),
-        new Free("s", "cast(pmod(xxhash64(id, 25), 60000000) * 0.000001 as decimal(16, 6))"));
+        new Free("s", "cast(pmod(xxhash64(id, 25), 60000000) * 0.000001 as decimal(16, 6))"),
+        new Free("d", "date_add(DATE'2024-01-01', cast(pmod(xxhash64(id, 26), 366) as int))"),
+        new Free("t", "time_from_micros(pmod(xxhash64(id, 27), 86400000000L))"));
+  }
+
+  @Override
+  Map<String, String> settings() {
+    return Map.of(SQLConf.TIME_TYPE_ENABLED().key(), "true");
   }
 
   @Override

@@ -46,6 +46,7 @@ import org.apache.spark.sql.catalyst.expressions.Least;
 import org.apache.spark.sql.catalyst.expressions.Literal;
 import org.apache.spark.sql.catalyst.expressions.Multiply;
 import org.apache.spark.sql.catalyst.expressions.RuntimeReplaceable;
+import org.apache.spark.sql.catalyst.expressions.SecondWithFraction;
 import org.apache.spark.sql.catalyst.expressions.Subtract;
 import org.apache.spark.sql.catalyst.expressions.UnaryMinus;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.DecimalWords;
@@ -281,6 +282,12 @@ final class VarkaDecimalCompiler {
       case ExtractANSIIntervalSeconds x -> VarkaNodeCompiler.inFamily(VarkaFamily.INTERVAL,
           () -> VarkaIntervalCompiler.secondsOf(x.child(), inputs, literals, sink)
               .map(n -> new Scaled(n, (DecimalType) x.dataType())), x, sink);
+      // `extract(SECOND FROM ts)`: the microseconds of the local minute, the unscaled value of
+      // its DECIMAL(8, 6). Over a TIMESTAMP_NTZ it declines below.
+      case SecondWithFraction s when VarkaTypes.isLtz(s.child().dataType()) ->
+          VarkaNodeCompiler.inFamily(VarkaFamily.ZONE,
+              () -> VarkaZoneCompiler.fractionalSecond(s, inputs, literals, sink)
+                  .map(n -> new Scaled(n, (DecimalType) s.dataType())), s, sink);
       // Neither can fail or leave the precision, |-u| = |u| (VARKA-348 0.5), so both wrap: the
       // one overflowing long, Long.MIN_VALUE, is outside every decimal's bound.
       case UnaryMinus m -> value(m.child(), inputs, literals, sink)

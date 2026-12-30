@@ -161,8 +161,6 @@ public final class VarkaZonedDeclinesSuite {
     casts.put(parse("CAST(ts AS TIMESTAMP_NTZ)"), later("CAST(TIMESTAMP AS TIMESTAMP_NTZ)", 669));
     casts.put(VarkaSqlResolve.parseAsWritten("CAST(t AS TIMESTAMP)", COLUMNS),
         later("CAST(TIME(6) AS TIMESTAMP)", 669));
-    // As a query hands it: the optimizer's rewrite of the TIME cast, which row 670 builds.
-    casts.put(parse("CAST(t AS TIMESTAMP)"), later("make_timestamp", 670));
     casts.put(parse("CAST(ts AS TIME)"), later("CAST(TIMESTAMP AS TIME(6))", 669));
 
     var failures = new ArrayList<String>();
@@ -177,15 +175,17 @@ public final class VarkaZonedDeclinesSuite {
       + "declines naming its row, while it declines")
   void eachZoneReadingFormNamesItsRow() {
     var forms = new LinkedHashMap<String, String>();
-    put(forms, later("the fractional second of a TIMESTAMP", 668), "extract(SECOND FROM ts)");
-    put(forms, later("time_bucket of a TIMESTAMP", 668), "time_bucket(INTERVAL '1' HOUR, ts)");
+    put(forms, later("time_bucket of a TIMESTAMP by a day or more", 668),
+        "time_bucket(INTERVAL '1' DAY, ts)", "time_bucket(INTERVAL '30' HOUR, ts)");
+    put(forms, later("time_bucket of a TIMESTAMP by a year-month width", 668),
+        "time_bucket(INTERVAL '1' MONTH, ts)");
     put(forms, later("months_between", 670), "months_between(ts, ts2)");
     // Its operand is a cast, which declines first.
     put(forms, later("CAST(TIMESTAMP AS TIMESTAMP_NTZ)", 669),
         "convert_timezone('Asia/Kathmandu', ts)", "convert_timezone('UTC', 'Asia/Kathmandu', ts)");
-    put(forms, later("make_timestamp", 670), "make_timestamp(i, i, i, i, i, i)",
-        "try_make_timestamp(i, i, i, i, i, i)", "make_timestamp_ltz(i, i, i, i, i, i)",
-        "make_timestamp(d, t)", "make_timestamp_ltz(d, t)", "try_make_timestamp(d, t)");
+    put(forms, later("make_timestamp of fields, with DECIMAL seconds,", 351),
+        "make_timestamp(i, i, i, i, i, i)", "try_make_timestamp(i, i, i, i, i, i)",
+        "make_timestamp_ltz(i, i, i, i, i, i)", "try_make_timestamp_ltz(i, i, i, i, i, i)");
     put(forms, later("a TIMESTAMP plus a year-month interval", 671), "ts + ym");
     put(forms, later("timestampadd of a TIMESTAMP by months", 671),
         "timestampadd(MONTH, i, ts)", "timestampadd(QUARTER, l, ts)", "timestampadd(YEAR, 1, ts)");

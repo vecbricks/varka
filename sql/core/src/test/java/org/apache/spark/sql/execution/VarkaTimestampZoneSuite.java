@@ -24,6 +24,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.time.DayOfWeek;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.time.temporal.TemporalAdjusters;
 import java.time.zone.ZoneRules;
 import java.util.ArrayList;
@@ -40,6 +41,7 @@ import java.util.function.Function;
 import org.apache.arrow.vector.BaseFixedWidthVector;
 import org.apache.arrow.vector.BitVectorHelper;
 import org.apache.arrow.vector.DateDayVector;
+import org.apache.arrow.vector.TimeNanoVector;
 import org.apache.arrow.vector.TimeStampMicroTZVector;
 import org.apache.arrow.vector.TimeStampMicroVector;
 import org.junit.jupiter.api.AfterAll;
@@ -172,10 +174,10 @@ public final class VarkaTimestampZoneSuite {
   }
 
   /** {@code values} in an order that has nothing to do with time. */
-  private static List<Long> shuffled(List<Long> values) {
+  private static <T> List<T> shuffled(List<T> values) {
     int n = values.size();
     int step = 7919 % n == 0 ? 7907 : 7919;
-    var out = new ArrayList<Long>(n);
+    var out = new ArrayList<T>(n);
     for (int i = 0; i < n; i++) {
       out.add(values.get((int) ((long) i * step % n)));
     }
@@ -762,6 +764,52 @@ public final class VarkaTimestampZoneSuite {
   }
 
   @Test
+  @DisplayName("the fractional second equals Spark's across every change of a year, before 1970 "
+      + "too")
+  void fractionalSecondAcrossTheChanges() {
+    String sql = "SELECT extract(SECOND FROM ts) AS s, date_part('SECOND', ts) AS p FROM t";
+    for (Window w : WINDOWS) {
+      var instants = new ArrayList<Long>();
+      // Every row has a fraction, the ones that lie on a whole second too.
+      shuffled(instants(w)).forEach(v -> instants.add(
+          v == null ? null : (Long) (v % SECOND == 0 ? v + 123_457 : v)));
+      for (Consumer consumer : Consumer.values()) {
+        assertEquals(List.of(Batch.ANSWERED),
+            check(sql, w.zone(), ZoneForm.STEPS_8, 10_000, instants, consumer));
+        check(sql, w.zone(), ZoneForm.STEPS_2, 64, instants, consumer);
+      }
+    }
+  }
+
+  @Test
+  @DisplayName("time_bucket by a width under a day equals Spark's across every change of a year in "
+      + "every form, since it reads no zone, and by days where one offset holds for ever")
+  void bucketsAcrossTheChanges() {
+    for (Window w : WINDOWS) {
+      var fixture = fixture(shuffled(instants(w)));
+      var lists = new ArrayList<>(List.of(
+          "time_bucket(INTERVAL '15' MINUTE, ts) AS a, time_bucket(INTERVAL '1' HOUR, ts, "
+              + "TIMESTAMP '2021-03-14 10:20:30.5') AS b",
+          "time_bucket(INTERVAL '7' HOUR, ts) AS a, time_bucket(INTERVAL '0.000007' SECOND, ts) "
+              + "AS b"));
+      if (List.of("UTC", "+01:00").contains(w.zone())) {
+        lists.add("time_bucket(INTERVAL '1' DAY, ts) AS a, time_bucket(INTERVAL '7' DAY, ts) AS b");
+        lists.add("time_bucket(INTERVAL '30' HOUR, ts, TIMESTAMP '2021-03-14 10:20:30.5') AS a");
+      }
+      for (String list : lists) {
+        for (Consumer consumer : Consumer.values()) {
+          Outcome outcome = under(w.zone(), ZoneForm.ONE, 1000,
+              conf -> VarkaExpressionHarness.projection(w + ", " + list,
+                  planned("SELECT " + list + " FROM t", fixture.columns()), fixture, conf,
+                  consumer));
+          assertTrue(outcome.ok(), String.join("\n", outcome.findings));
+          assertTrue(outcome.served(), w + ", " + list + ": " + outcome.batches);
+        }
+      }
+    }
+  }
+
+  @Test
   @DisplayName("what a null row holds changes no row's answer and declines no batch")
   void garbageUnderNulls() {
     garbageUnderNulls(FIELDS, "TIMESTAMP");
@@ -774,12 +822,18 @@ public final class VarkaTimestampZoneSuite {
         + "timestampdiff(HOUR, TIMESTAMP '2021-06-01 00:00:00', ts) AS h FROM t", "TIMESTAMP");
     garbageUnderNulls(
         "SELECT ts + (ts - TIMESTAMP '2021-06-01 00:00:00') AS a FROM t", "TIMESTAMP");
+    garbageUnderNulls("SELECT extract(SECOND FROM ts) AS s, "
+        + "time_bucket(INTERVAL '15' MINUTE, ts) AS b FROM t", "TIMESTAMP");
+    garbageUnderNulls("SELECT make_timestamp(d) AS a, "
+        + "make_timestamp(d, TIME'12:30:00') AS b FROM t", "DATE");
+    garbageUnderNulls("SELECT make_timestamp(DATE'2021-06-01', t) AS a FROM t", "TIME(6)");
   }
 
   /** {@code sql} over a column of {@code type} whose null rows hold values of any size. */
   private static void garbageUnderNulls(String sql, String type) {
     boolean day = type.equals("DATE");
-    String name = day ? "d" : type.equals("TIMESTAMP_NTZ") ? "ntz" : "ts";
+    boolean time = type.equals("TIME(6)");
+    String name = day ? "d" : time ? "t" : type.equals("TIMESTAMP_NTZ") ? "ntz" : "ts";
     long june = LocalDate.parse("2021-06-01").toEpochDay() * DAY;
     long[] garbage = {Long.MIN_VALUE, Long.MAX_VALUE, june - 200 * DAY, june + 4000 * DAY, 0};
     Seq<Attribute> columns = VarkaHarnessPlans.fixture(
@@ -797,6 +851,7 @@ public final class VarkaTimestampZoneSuite {
         try (var allocator = ArrowUtils.rootAllocator().newChildAllocator("test", 0, 1L << 24);
             BaseFixedWidthVector column = switch (type) {
               case "DATE" -> new DateDayVector(name, allocator);
+              case "TIME(6)" -> new TimeNanoVector(name, allocator);
               case "TIMESTAMP_NTZ" -> new TimeStampMicroVector(name, allocator);
               default -> new TimeStampMicroTZVector(name, allocator, zone);
             }) {
@@ -814,7 +869,8 @@ public final class VarkaTimestampZoneSuite {
               column.getDataBuffer().setInt(i * 4L, Math.clamp(
                   live ? value / DAY : value, Integer.MIN_VALUE, Integer.MAX_VALUE));
             } else {
-              column.getDataBuffer().setLong(i * 8L, value);
+              column.getDataBuffer().setLong(
+                  i * 8L, live && time ? Math.floorMod(value, DAY) * 1000 : value);
             }
           }
           column.setValueCount(n);
@@ -2525,5 +2581,199 @@ public final class VarkaTimestampZoneSuite {
         assertTrue(outcome.served(), context + ": " + outcome.batches);
       }
     }
+  }
+
+  // ---------------------------------------------------------------------------------------------
+  // From a date and a time to an instant
+
+  /** A row of a date and a time of the day in microseconds, either null. */
+  private record DateAndTime(Integer d, Long t) {
+
+    static DateAndTime of(String local) {
+      return of(DateTimeUtils.localDateTimeToMicros(LocalDateTime.parse(local)));
+    }
+
+    static DateAndTime of(long local) {
+      return new DateAndTime((int) Math.floorDiv(local, DAY), Math.floorMod(local, DAY));
+    }
+  }
+
+  private static VarkaHarnessPlans.Fixture dateAndTimeFixture(List<DateAndTime> values) {
+    var rows = new ArrayList<Object[]>();
+    for (DateAndTime v : values) {
+      rows.add(new Object[] {rows.size(), v.d(), v.t() == null ? null : (Long) (v.t() * 1000)});
+    }
+    return VarkaHarnessCases.source("SELECT * FROM VALUES (0, CAST(NULL AS DATE), "
+        + "CAST(NULL AS TIME(6))) AS v(rid, d, t)", rows).fixture();
+  }
+
+  /** The local times of a year; one in seven rows has no date, and another one no time. */
+  private static List<DateAndTime> datesAndTimes(ZoneYear year) {
+    var out = new ArrayList<DateAndTime>();
+    for (long local : year.localTimes()) {
+      var row = DateAndTime.of(local);
+      int at = out.size() % 7;
+      out.add(at == 3 ? new DateAndTime(null, row.t())
+          : at == 5 ? new DateAndTime(row.d(), null) : row);
+    }
+    return out;
+  }
+
+  /**
+   * Checks {@code sql}, a {@code make_timestamp} of {@code d} and {@code t} or of {@code d} alone,
+   * and returns each batch's status. The kernel knows the local times of a batch from the range of
+   * each column. So a batch is served exactly when those from the least day at the least time to
+   * the greatest day at the greatest time touch no more gaps and overlaps than the form has steps.
+   */
+  private static List<Integer> checkMade(String sql, String zone, ZoneForm form, int batchRows,
+      List<DateAndTime> values, Consumer consumer) {
+    int limit = form == ZoneForm.LADDER ? VarkaZoneLadder.RUNGS.getLast().steps() : form.steps();
+    String context = sql + ": " + zone + ", " + form + ", by " + batchRows + ", " + consumer;
+    var fixture = dateAndTimeFixture(values);
+    Outcome outcome = under(zone, form, batchRows, conf -> VarkaExpressionHarness.projection(
+        context, planned("SELECT " + sql + " AS v FROM t", fixture.columns()), fixture, conf,
+        consumer, Options.COLUMN_PATH));
+    assertTrue(outcome.ok(), String.join("\n", outcome.findings));
+    assertEquals(0, outcome.residual, context + ": left to the row path");
+    boolean timed = sql.contains("t)");
+    var statuses = new ArrayList<Integer>();
+    for (Batch batch : outcome.batches) {
+      var rows = values.subList(batch.start(), batch.start() + batch.rows());
+      var d = rows.stream().map(DateAndTime::d).filter(Objects::nonNull)
+          .mapToLong(Integer::longValue).summaryStatistics();
+      var t = rows.stream().map(DateAndTime::t).filter(Objects::nonNull)
+          .mapToLong(Long::longValue).summaryStatistics();
+      int windows = d.getCount() == 0 || (timed && t.getCount() == 0) ? 0
+          : VarkaLocalLineKernels.touched(zone, d.getMin() * DAY + (timed ? t.getMin() : 0),
+              d.getMax() * DAY + (timed ? t.getMax() : 0)).size();
+      assertEquals(windows <= limit ? Batch.ANSWERED : VarkaKernelRunner.STATUS_BATCH_ARGS,
+          batch.status(), context + ", from row " + batch.start() + ": " + windows + " windows");
+      statuses.add(batch.status());
+    }
+    return statuses;
+  }
+
+  @Test
+  @DisplayName("make_timestamp of a date and a time equals Spark's across every gap and overlap of "
+      + "a year, in and out of time order, with ANSI on and off")
+  void madeAcrossTheWindows() {
+    var seen = new ArrayList<Integer>();
+    for (boolean ansi : new boolean[] {true, false}) {
+      SQLConf conf = SQLConf.get().clone();
+      conf.setConfString(SQLConf.ANSI_ENABLED().key(), Boolean.toString(ansi));
+      VarkaCoverageHarnessSuite.withConf(conf, () -> {
+        for (ZoneYear year : VarkaLocalLineKernels.YEARS) {
+          var ordered = datesAndTimes(year);
+          for (String sql : List.of("make_timestamp(d, t)", "try_make_timestamp_ltz(d, t)")) {
+            assertEquals(List.of(Batch.ANSWERED), checkMade(sql, year.zone(), ZoneForm.LADDER,
+                10_000, shuffled(ordered), Consumer.COLUMNS), year.toString());
+          }
+          for (ZoneForm form : List.of(ZoneForm.ONE, ZoneForm.STEPS_2, ZoneForm.LADDER)) {
+            seen.addAll(checkMade("make_timestamp(d, t)", year.zone(), form, 64, ordered,
+                Consumer.ROWS));
+          }
+          seen.addAll(checkMade("make_timestamp(d)", year.zone(), ZoneForm.STEPS_2, 64, ordered,
+              Consumer.COLUMNS));
+        }
+        return null;
+      });
+    }
+    long answered = seen.stream().filter(s -> s == Batch.ANSWERED).count();
+    assertTrue(answered > 100 && answered < seen.size(), answered + " of " + seen.size());
+  }
+
+  @Test
+  @DisplayName("make_timestamp moves a skipped time later by the length of the gap, a skipped "
+      + "midnight too, and takes the first of a repeated time's two instants")
+  void madeInWindows() {
+    record Row(String sql, String zone, String local, String instant) {}
+    for (Row r : List.of(
+        new Row("make_timestamp(d, t)", LOS_ANGELES, "2021-03-14T02:30", "2021-03-14T10:30:00Z"),
+        new Row("make_timestamp(d, t)", LOS_ANGELES, "2021-11-07T01:30", "2021-11-07T08:30:00Z"),
+        // The cast of the DATE is the end of the gap there, half an hour earlier.
+        new Row("make_timestamp(d)", "America/Toronto", "1919-03-31T00:00",
+            "1919-03-31T05:00:00Z"))) {
+      var row = DateAndTime.of(r.local());
+      assertEquals(DateTimeUtils.instantToMicros(Instant.parse(r.instant())),
+          DateTimeUtils.makeTimestamp(row.d(), row.t() * 1000, UTF8String.fromString(r.zone())),
+          r.toString());
+      assertEquals(List.of(Batch.ANSWERED), checkMade(
+          r.sql(), r.zone(), ZoneForm.LADDER, 64, List.of(row), Consumer.COLUMNS), r.toString());
+      // One gap or overlap is more than the form of no change follows.
+      assertEquals(List.of(VarkaKernelRunner.STATUS_BATCH_ARGS), checkMade(
+          r.sql(), r.zone(), ZoneForm.ONE, 64, List.of(row), Consumer.COLUMNS), r.toString());
+    }
+  }
+
+  @Test
+  @DisplayName("make_timestamp near an end of a long declines its batch by name, and the row "
+      + "engine raises, in the try_ form too, or answers")
+  void madeAtTheEnds() {
+    int last = (int) (Long.MAX_VALUE / DAY);
+    int args = VarkaKernelRunner.STATUS_BATCH_ARGS;
+    // The greatest long is on the last day at 04:00:54.775807, the least on the day before the
+    // first one at 19:59:05.224192.
+    String ofLast = "make_timestamp(DATE'+294247-01-10', t)";
+    record End(String sql, String zone, int d, long t, int status, boolean raises) {}
+    for (End end : List.of(
+        new End("make_timestamp(d, t)", "UTC", last, 4 * HOUR, Batch.ANSWERED, false),
+        new End("make_timestamp(d, t)", "UTC", last + 1, 0, RANGE_BESIDE_CHECK, true),
+        new End("try_make_timestamp(d, t)", "UTC", last + 1, 0, RANGE_BESIDE_CHECK, true),
+        new End("make_timestamp(d, t)", "UTC", -last, 0, Batch.ANSWERED, false),
+        // Its evening is a long, but the guard is on the day.
+        new End("make_timestamp(d, t)", "UTC", -last - 1, 20 * HOUR, RANGE_BESIDE_CHECK, false),
+        // A literal date has no guard, so the checked sum is the only check.
+        new End(ofLast, "UTC", 0, 4 * HOUR, Batch.ANSWERED, false),
+        new End(ofLast, "UTC", 0, 5 * HOUR, VarkaFusedKernel.STATUS_INT_OVERFLOW, true),
+        new End("make_timestamp(d, t)", "+01:00", last, 4 * HOUR, RANGE_BESIDE_CHECK, false),
+        new End(ofLast, "+01:00", 0, 4 * HOUR, RANGE_BESIDE_CHECK, false),
+        new End("make_timestamp(d, t)", LOS_ANGELES, last, 4 * HOUR, args, true),
+        new End("make_timestamp(d, t)", LOS_ANGELES, last - 1, 0, args, false),
+        new End("make_timestamp(d, t)", LOS_ANGELES, last - 2, 0, Batch.ANSWERED, false),
+        new End("make_timestamp(d, t)", LOS_ANGELES, -last, 0, args, false))) {
+      var fixture = dateAndTimeFixture(List.of(new DateAndTime(end.d(), end.t())));
+      Outcome outcome = under(end.zone(), ZoneForm.LADDER, 1000,
+          conf -> VarkaExpressionHarness.projection(end.toString(),
+              planned("SELECT " + end.sql() + " AS v FROM t", fixture.columns()), fixture, conf,
+              Consumer.ROWS, Options.COLUMN_PATH));
+      assertTrue(outcome.ok(), String.join("\n", outcome.findings));
+      assertStatus(end.status(), outcome, end.toString());
+      assertEquals(end.raises() ? 1 : 0, outcome.sparkRaised, end.toString());
+      assertEquals(end.raises(), !outcome.rowPathErrors.isEmpty(), end.toString());
+    }
+  }
+
+  @Test
+  @DisplayName("make_timestamp in a literal zone does not read the session's, and what reads its "
+      + "result, a filter among them, answers as Spark does, as does the cast of a TIME")
+  void readersOfTheMade() {
+    for (ZoneYear year : VarkaLocalLineKernels.YEARS) {
+      var fixture = dateAndTimeFixture(datesAndTimes(year));
+      String made = "make_timestamp(d, t, '" + year.zone() + "')";
+      for (String list : List.of(made + " AS a", "CAST(" + made + " AS DATE) AS a",
+          made + " > make_timestamp(d) AS a, greatest(" + made + ", make_timestamp(d)) AS b",
+          "CAST(t AS TIMESTAMP) AS a")) {
+        Outcome outcome = under(year.zone().equals("UTC") ? "+01:00" : "UTC", ZoneForm.LADDER,
+            10_000, conf -> VarkaExpressionHarness.projection(year + ", " + list,
+                planned("SELECT " + list + " FROM t", fixture.columns()), fixture, conf,
+                Consumer.COLUMNS));
+        assertTrue(outcome.ok(), String.join("\n", outcome.findings));
+        assertTrue(outcome.served(), year + ", " + list + ": " + outcome.batches);
+      }
+      String condition = "make_timestamp(d, t) > make_timestamp(d)";
+      Outcome filter = under(year.zone(), ZoneForm.LADDER, 10_000,
+          conf -> VarkaExpressionHarness.filter(year + ", " + condition,
+              VarkaHarnessPlans.condition(condition, fixture.columns()), fixture, conf));
+      assertTrue(filter.ok(), String.join("\n", filter.findings));
+      assertTrue(filter.served() && !filter.sparkTrue.isEmpty(), year.toString());
+    }
+    // The cast's date is today's, so what its batch spans depends on the day, and is not asserted.
+    var times = dateAndTimeFixture(datesAndTimes(VarkaLocalLineKernels.YEARS.getFirst()));
+    Outcome today = under(LOS_ANGELES, ZoneForm.LADDER, 64, conf ->
+        VarkaExpressionHarness.projection("CAST(t AS TIMESTAMP)",
+            planned("SELECT CAST(t AS TIMESTAMP) AS a FROM t", times.columns()), times, conf,
+            Consumer.ROWS, Options.COLUMN_PATH));
+    assertTrue(today.ok(), String.join("\n", today.findings));
+    assertEquals(0, today.residual);
   }
 }

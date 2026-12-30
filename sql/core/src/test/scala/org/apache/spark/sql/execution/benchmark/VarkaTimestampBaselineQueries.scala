@@ -23,7 +23,7 @@ import scala.jdk.CollectionConverters._
 
 import org.apache.spark.sql.QueryTest
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMatrix.PinsDefaults
-import org.apache.spark.sql.execution.VarkaSharedSessions
+import org.apache.spark.sql.execution.{VarkaSessionEmit, VarkaSharedSessions}
 import org.apache.spark.sql.execution.benchmark.VarkaTimestampBaselineBase.Data
 import org.apache.spark.sql.internal.SQLConf
 
@@ -134,7 +134,8 @@ trait VarkaTimestampBaselineQueries extends QueryTest with VarkaSharedSessions {
           // over a plan it could not see into, fails here rather than passing all.
           assert(VarkaSqlBenchmarkBase.fusedPlan(varkaSpark,
             s"SELECT CAST(ntz_y AS DATE) AS v FROM $view").isPresent)
-          for (t <- bench.timed(declines).asScala if t.zone == zone) {
+          val emit = VarkaSessionEmit.of(varkaSpark.sessionState.conf)
+          for (t <- bench.timed(emit).asScala if t.zone == zone) {
             withClue(s"${t.title}, refusal $declines") {
               VarkaSqlBenchmarkBase.requireSection(
                 varkaSpark, t.title, t.query, t.fusion, t.check)

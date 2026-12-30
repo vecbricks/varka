@@ -540,6 +540,19 @@ becomes an instant again. A cut time that the clocks repeated keeps the offset t
 midnight that they skipped, `DAY` moves later by the length of the gap, and `WEEK`, `MONTH`,
 `QUARTER` and `YEAR` give the end of the gap.
 
+`extract(SECOND FROM ts)` of a `TIMESTAMP` fuses, a `DECIMAL(8, 6)` of the second and its fraction
+on the local clock. `time_bucket` of a `TIMESTAMP` by a day-time width under a day fuses in every
+zone: its buckets are counted from the origin's instant, so no zone is read. By a day or more they
+are of calendar days, which fuses in a zone of one offset, UTC among them.
+
+`make_timestamp` of a date and a time fuses, and so do `make_timestamp_ltz` and the `try_` forms of
+the two. The kernel makes the local time that `make_timestamp_ntz` does, and the instant of it as
+the cast of a `TIMESTAMP_NTZ` has it, in the session time zone or in one given as a literal. The
+form of a date alone is of its midnight, and one that the clocks skipped moves later by the length
+of the gap, where the cast of the `DATE` gives the end of the gap. The cast of a `TIME` to
+`TIMESTAMP` is the same with the query's current date. Of a date and a time, the `try_` forms raise
+as the plain ones do where the result is out of range, as in Spark.
+
 Each executor reads the time zone rules of its own JVM, as the row engine does there.
 
 What goes to the row engine:
@@ -569,6 +582,16 @@ What goes to the row engine:
   in a row than are allowed, and `EXPLAIN` says that it exceeds the fused budget. To `MONTH`,
   `QUARTER` and `YEAR` a batch with a year outside -12799 to 33134 goes there, under `value-range`.
 * `convert_timezone` of a `TIMESTAMP`, for now: Spark casts it to `TIMESTAMP_NTZ` first.
+* `make_timestamp` and its forms of six fields, whose seconds are a `DECIMAL`, or with a time zone
+  that is a column. Over a date that is not a literal they go there in every zone on an x86 host
+  whose 64-bit vectors have two lanes. For now also `minute` and `second` of the result in a zone
+  whose offset changes, and `hour` too under a fixed offset that is not UTC: such a kernel has more
+  steps in a row than are allowed.
+* `months_between`, for now, for the same number of steps.
+* `time_bucket` of a `TIMESTAMP` by a day or more in a zone whose offset changes, for now, and by a
+  year-month width in every zone. On an x86 host whose 64-bit vectors have two lanes, without
+  AVX512DQ, also the widths that a `TIMESTAMP_NTZ` leaves to it there: one that divides a day, and
+  one of more than one whole day.
 * The cast of a `DATE` to `TIMESTAMP`, a `TIMESTAMP` plus an interval column, a literal of a day or
   more or, by `timestampadd`, days or weeks, and `date_trunc` to `MINUTE` or longer, in a zone whose
   offset changes, on an x86 host whose 64-bit vectors have two lanes: their kernels would be no
