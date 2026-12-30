@@ -175,6 +175,7 @@ again in the next wave: *recommended*, and what the row's text asks for; it is w
 3.5 says where to change it. (b) Measure on whatever
 came and keep a list a CPU: every shard is read every night, but there are six x86 models in the
 pool, two widths each, and up to twelve lists to own.
+**Answered on 30 December 2026: (a).**
 
 ## 5. Parts, stacked
 
