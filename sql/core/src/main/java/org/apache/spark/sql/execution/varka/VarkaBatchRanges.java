@@ -41,7 +41,8 @@ public final class VarkaBatchRanges {
 
   /**
    * The need of a batch that no kernel covers: a live value within 18 hours of an end of a long,
-   * where the local time may not be a long.
+   * where the conversion may not give a long. For a program of local times {@code changes} answers
+   * more than the steps of any kernel within 36 hours of an end, and so has a limit of its own.
    */
   public static final int NOT_COVERED = Integer.MAX_VALUE;
 

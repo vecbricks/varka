@@ -59,6 +59,8 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IntOp;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LaneType;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Overflow;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaZoneNodes.Resolve;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaZoneNodes.ToInstant;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaZoneNodes.ToLocal;
 import org.apache.spark.sql.catalyst.util.DateTimeUtils;
 import org.apache.spark.sql.types.DataTypes;
@@ -66,7 +68,7 @@ import org.apache.spark.sql.types.DataTypes;
 /**
  * What {@link VarkaZoneCompiler} makes of an instant in each kind of time zone - itself, a sum, or
  * a node that names the zone - and the reason it gives where it makes nothing; and the claims of
- * its family, each under the family's switch.
+ * its family, each under the family's switch. The way back, from a local time, is held to the same.
  */
 @VarkaSuite
 public final class VarkaZoneCompilerSuite {
@@ -290,6 +292,118 @@ public final class VarkaZoneCompilerSuite {
     // over all of them.
     assertEquals("day producer the calendar range analysis does not bound",
         reason("year(ts)", Set.of()));
+  }
+
+  // ---------------------------------------------------------------------------------------------
+  // From a local time to an instant
+
+  private static final Attribute NTZ = VarkaSqlResolve.column("ntz", DataTypes.TimestampNTZType);
+
+  private static Optional<VarkaVectorIR> toInstant(
+      String zone, VarkaVectorIR local, Resolve rule, DeclineSink sink) {
+    Option<String> id = Option.apply(zone);
+    return VarkaZoneCompiler.toInstant(new Hour(TS, id), id, local, rule, sink);
+  }
+
+  @Test
+  @DisplayName("the way back is the operand under UTC, a sum with the offset negated under a fixed "
+      + "one, and a node with its rule where the offset changes")
+  void theWayBack() {
+    for (Resolve rule : Resolve.values()) {
+      for (String zone : List.of("UTC", "Z", "Etc/UTC", "GMT", "+00:00")) {
+        var sink = sink();
+        assertSame(INSTANT, toInstant(zone, INSTANT, rule, sink).orElseThrow(), zone);
+        assertEquals(List.of(), sink.longLiteralValues(), zone);
+        assertEquals(List.of(), sink.zoneIds(), zone);
+      }
+      Map.of("+01:00", -3_600L, "-08:00", 28_800L, "+05:45", -20_700L, "+18:00", -64_800L,
+          "-18:00", 64_800L, "Etc/GMT+5", 18_000L).forEach((zone, seconds) -> {
+            var sink = sink();
+            // The tree of the way there, over another literal.
+            assertEquals(
+                toLocal(zone, INSTANT, sink()), toInstant(zone, INSTANT, rule, sink), zone);
+            assertEquals(List.of(seconds * 1_000_000L), sink.longLiteralValues(), zone);
+            assertEquals(List.of(), sink.zoneIds(), zone);
+          });
+      var sink = sink();
+      assertEquals(new ToInstant(INSTANT, 0, rule),
+          toInstant("PST", INSTANT, rule, sink).orElseThrow());
+      assertEquals(new ToInstant(INSTANT, 1, rule),
+          toInstant("Asia/Kathmandu", INSTANT, rule, sink).orElseThrow());
+      // One list for both directions.
+      assertEquals(new ToLocal(INSTANT, 0),
+          toLocal("America/Los_Angeles", INSTANT, sink).orElseThrow());
+      assertEquals(List.of("America/Los_Angeles", "Asia/Kathmandu"), sink.zoneIds());
+    }
+  }
+
+  /** What {@code tree} is, or the reason it was declined for. */
+  private static String builtOr(Optional<VarkaVectorIR> tree, DeclineSink sink) {
+    return tree.isPresent() ? "built" : sink.take().orElseThrow().reason();
+  }
+
+  @Test
+  @DisplayName("the way back declines what the way there declines, for the same reason")
+  void declinesAsTheWayThere() {
+    var computed = new Greatest(INSTANT, new ColumnRef(1, LaneType.LONG));
+    var outcomes = new ArrayList<String>();
+    for (boolean served : new boolean[] {true, false}) {
+      VarkaZoneCompiler.setProviderForTesting(served ? null : id -> null);
+      try {
+        for (String zone : Arrays.asList(null, "Mars/Olympus", "UTC", "+01:00", "PST")) {
+          for (VarkaVectorIR operand : List.of(INSTANT, computed, new ColumnRef(0))) {
+            var there = sink();
+            var back = sink();
+            String want = builtOr(toLocal(zone, operand, there), there);
+            assertEquals(want, builtOr(toInstant(zone, operand, Resolve.EARLIER, back), back),
+                zone + ", " + operand);
+            outcomes.add(want);
+          }
+        }
+      } finally {
+        VarkaZoneCompiler.setProviderForTesting(null);
+      }
+    }
+    assertEquals(6, outcomes.stream().distinct().count(), outcomes.toString());
+  }
+
+  @Test
+  @DisplayName("on a host of two long lanes the gap's end declines by name where the offset "
+      + "changes, and the earlier offset does not")
+  void twoLongLanes() {
+    var admission = new VarkaAdmission(Set.of(), true);
+    var sink = new DeclineSink(COLUMNS, VarkaMatrixRuns.BASE, admission);
+    assertTrue(toInstant("PST", INSTANT, Resolve.EARLIER, sink).isPresent());
+    assertTrue(toInstant("+01:00", INSTANT, Resolve.GAP_END, sink).isPresent());
+    assertSame(INSTANT, toInstant("UTC", INSTANT, Resolve.GAP_END, sink).orElseThrow());
+    assertEquals(Optional.empty(), toInstant("PST", INSTANT, Resolve.GAP_END, sink));
+    assertEquals(VarkaZoneCompiler.TWO_LANE_LOCAL_RULE_REASON, sink.take().orElseThrow().reason());
+  }
+
+  /** The kernel of {@code entry} over {@link #NTZ} with {@code off} switched off, if it fuses. */
+  private static Optional<CompiledVarkaProjection> ofNtz(Expression entry, Set<VarkaFamily> off) {
+    Seq<Attribute> columns = CollectionConverters.asScala(List.of(NTZ)).toSeq();
+    Seq<NamedExpression> entries =
+        CollectionConverters.asScala(List.of(VarkaSqlResolve.named(entry, "o"))).toSeq();
+    return VarkaExpressionCompiler.compilePartial(
+        entries, columns, VarkaMatrixRuns.BASE, new VarkaAdmission(off, false))
+        .map(PartialVarkaProjection::fused);
+  }
+
+  @Test
+  @DisplayName("the cast of a TIMESTAMP_NTZ to TIMESTAMP takes the earlier offset, in every mode "
+      + "and under the family's switch")
+  void castOfNtz() {
+    for (var mode : List.of(EvalMode.ANSI(), EvalMode.LEGACY(), EvalMode.TRY())) {
+      var zoned = new Cast(NTZ, DataTypes.TimestampType, Option.apply("America/Los_Angeles"), mode);
+      var kernel = ofNtz(zoned, Set.of()).orElseThrow();
+      assertEquals(List.of(new ToInstant(INSTANT, 0, Resolve.EARLIER)), kernel.outputs());
+      assertEquals(List.of("America/Los_Angeles"), kernel.zones());
+      assertEquals(List.of(VarkaFamily.ZONE), kernel.families());
+      assertEquals(Optional.empty(), ofNtz(zoned, Set.of(VarkaFamily.ZONE)));
+      var utc = new Cast(NTZ, DataTypes.TimestampType, Option.apply("UTC"), mode);
+      assertEquals(List.of(INSTANT), ofNtz(utc, Set.of()).orElseThrow().outputs());
+    }
   }
 
   @Test

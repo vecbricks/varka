@@ -314,11 +314,11 @@ A form is *fused* where the compiler fuses it at emit level 2, the level an x86 
 | `DoubleType` (`double`) | DOUBLE | 102 | 85 | 3 | semantics 14 | 0 | 134 |
 | `DecimalType` (`dec`) | LONG, words per value: 1 to precision 18, 2 to precision 38 | 72 | 29 | 18 | plumbing 1, semantics 24 | 3 | 220: 106 to precision 18, 114 at precision 19 to 38 |
 | `DateType` (`date`) | INT | 67 | 51 | 2 | semantics 14 | 0 | 113 |
-| `TimestampNTZType` (`ntz`) | LONG | 64 | 47 | 5 | plumbing 3, semantics 9 | 0 | 82 |
+| `TimestampNTZType` (`ntz`) | LONG | 64 | 48 | 5 | plumbing 3, semantics 8 | 0 | 84 |
 | `TimeType` (`time`) | LONG | 53 | 38 | 3 | semantics 12 | 0 | 49 |
 | `YearMonthIntervalType` (`ym`) | INT | 55 | 47 | 3 | semantics 5 | 0 | 56 |
 | `DayTimeIntervalType` (`dt`) | LONG | 57 | 51 | 2 | semantics 4 | 0 | 55 |
-| `TimestampType` (`ltz`) | LONG | 76 | 27 | 2 | plumbing 4, semantics 43 | 0 | 29 |
+| `TimestampType` (`ltz`) | LONG | 76 | 27 | 2 | plumbing 4, semantics 43 | 0 | 30 |
 | `TimestampNTZNanosType` (`ntz_ns`) | plain | 5 | 0 | 0 | plumbing 1, semantics 4 | 0 | 0 |
 | `TimestampLTZNanosType` (`ltz_ns`) | plain | 5 | 0 | 0 | plumbing 1, semantics 4 | 0 | 0 |
 
@@ -367,7 +367,7 @@ One matrix per evaluation mode, rows the source type and columns the target, eac
 | `double` | fused | fused | fused | fused | fused | fused | = | 2 of 5 |  |  |  |  |  | declined |  |  |
 | `dec` | 2 of 5 | 2 of 5 | 2 of 5 | 2 of 5 | 2 of 5 | 1 of 5 | 2 of 5 | 11 of 20 |  |  |  | declined | declined | declined |  |  |
 | `date` | declined | declined | declined | declined | declined | declined | declined | declined | = | fused |  |  |  | declined | declined | declined |
-| `ntz` |  |  |  |  |  |  |  |  | fused | = | fused |  |  | declined | declined | declined |
+| `ntz` |  |  |  |  |  |  |  |  | fused | = | fused |  |  | fused | declined | declined |
 | `time` |  | declined | declined | declined | declined |  |  | declined |  | fused | 3 of 6 |  |  | declined | declined | declined |
 | `ym` |  | fused | fused | fused | fused |  |  | declined |  |  |  | fused |  |  |  |  |
 | `dt` |  | fused | fused | fused | fused |  |  | declined |  |  |  |  | 36 of 90 |  |  |  |
@@ -408,7 +408,7 @@ One matrix per evaluation mode, rows the source type and columns the target, eac
 | `double` | fused | fused | fused | fused | fused | fused | = | 2 of 5 |  |  |  |  |  | declined |  |  |
 | `dec` | 2 of 5 | 2 of 5 | 2 of 5 | 2 of 5 | 2 of 5 | 1 of 5 | 2 of 5 | 11 of 20 |  |  |  | declined | declined | declined |  |  |
 | `date` |  |  |  |  |  |  |  |  | = | fused |  |  |  | declined | declined | declined |
-| `ntz` |  |  |  |  |  |  |  |  | fused | = | fused |  |  | declined | declined | declined |
+| `ntz` |  |  |  |  |  |  |  |  | fused | = | fused |  |  | fused | declined | declined |
 | `time` |  | declined | declined | declined | declined |  |  | declined |  | fused | 3 of 6 |  |  | declined | declined | declined |
 | `ym` |  | fused | fused | fused | fused |  |  | declined |  |  |  | fused |  |  |  |  |
 | `dt` |  | fused | fused | fused | fused |  |  | declined |  |  |  |  | 36 of 90 |  |  |  |
@@ -449,7 +449,7 @@ One matrix per evaluation mode, rows the source type and columns the target, eac
 | `double` | fused | fused | fused | fused | fused | fused | = | 2 of 5 |  |  |  |  |  | declined |  |  |
 | `dec` | 2 of 5 | 2 of 5 | 2 of 5 | 2 of 5 | 2 of 5 | 1 of 5 | 2 of 5 | 11 of 20 |  |  |  | declined | declined | declined |  |  |
 | `date` |  |  |  |  |  |  |  |  | = | fused |  |  |  | declined | declined | declined |
-| `ntz` |  |  |  |  |  |  |  |  | fused | = | fused |  |  | declined | declined | declined |
+| `ntz` |  |  |  |  |  |  |  |  | fused | = | fused |  |  | fused | declined | declined |
 | `time` |  | declined | declined | declined | declined |  |  | declined |  | fused | 3 of 6 |  |  | declined | declined | declined |
 | `ym` |  | fused | fused | fused | fused |  |  | declined |  |  |  | fused |  |  |  |  |
 | `dt` |  | fused | fused | fused | fused |  |  | declined |  |  |  |  | 36 of 90 |  |  |  |
@@ -497,6 +497,11 @@ them that covers the changes it spans; the node counts them in `numZoneFormBatch
 that meets every range looks up a class for each, so `numVarkaCacheHits` and
 `numVarkaCacheMisses` can count three for one kernel.
 
+The cast of a `TIMESTAMP_NTZ` column to `TIMESTAMP` fuses too (VARKA-690). It goes the other way: a
+kernel takes the offset away from the local time, and the range of a batch is of local times. A
+time that the clocks repeated is the earlier of its two instants, and one that they skipped moves
+later by the length of the gap, as Spark has it.
+
 Each executor reads the time zone rules of its own JVM, as the row engine does there.
 
 What goes to the row engine:
@@ -505,8 +510,8 @@ What goes to the row engine:
   four years of a zone with daylight saving time. Where 64-bit masks at two lanes fall back to
   Java the widest follows two. Most zones with daylight saving time change twice in a calendar
   year; some have had years with more. A batch with an instant within 18 hours of the ends of the
-  range of a long goes there too. Both are counted under `batch-args`, and the second under
-  `value-range` where the offset is fixed.
+  range of a long goes there too, or a local time within 36. Both are counted under `batch-args`,
+  and the second under `value-range` where the offset is fixed.
 * The calendar fields, `year(ts)` to `weekofyear(ts)`, for now: they read the date, whose range the
   compiler does not know yet. `dayofweek` and `weekday` need no range and fuse.
 * A field of a computed timestamp, such as `hour(greatest(ts, ts2))`, in a zone whose offset
@@ -1277,6 +1282,7 @@ The *Switches* column names the family switches that keep the row off Varka, eac
 | `minute(ltzy)` | `zone` |  | as hour(ltzy) | per-lane: mask broadcast, blend, compare to mask, mask test, mask logic, load or store, other |
 | `second(ltzy)` | `zone` |  | as hour(ltzy) | per-lane: mask broadcast, blend, compare to mask, mask test, mask logic, load or store, other |
 | `CAST(ltzy AS DATE)` | `zone` |  | the local date: the instant plus the zone's offset, floor-divided by a day; it cannot fail in any mode | per-lane: mask broadcast, blend, compare to mask, mask test, mask logic, load or store, other |
+| `CAST(ntzy AS TIMESTAMP)` | `zone` |  | the local time less the zone's offset: the earlier one for a time the clocks repeated, and the one before the change for a time they skipped; the column itself under UTC, one sum under a fixed offset, and up to eight steps a batch in a zone whose offset changes | per-lane: mask broadcast, blend, compare to mask, mask test, mask logic, load or store, other |
 
 #### TIMESTAMP in the session time zone, in a condition
 
@@ -1284,6 +1290,7 @@ The *Switches* column names the family switches that keep the row off Varka, eac
 |---|---|---|---|---|
 | `hour(ltzy) > 12` | `predicate`, `zone` |  |  | not emitted: a filter's condition in a kernel driven at a 64-bit lane (BIGINT, DOUBLE, TIMESTAMP, TIMESTAMP_NTZ, TIME, day-time interval, DECIMAL), on an x86 host whose 64-bit species have two lanes or fewer: C2 lowers no mask there, and the selection would run the Vector API's Java fallback |
 | `CAST(ltzy AS DATE) = d` | `predicate`, `zone` |  |  | not emitted: a filter's condition in a kernel driven at a 64-bit lane (BIGINT, DOUBLE, TIMESTAMP, TIMESTAMP_NTZ, TIME, day-time interval, DECIMAL), on an x86 host whose 64-bit species have two lanes or fewer: C2 lowers no mask there, and the selection would run the Vector API's Java fallback |
+| `CAST(ntzy AS TIMESTAMP) < ltzy` | `predicate`, `zone` |  |  | not emitted: a filter's condition in a kernel driven at a 64-bit lane (BIGINT, DOUBLE, TIMESTAMP, TIMESTAMP_NTZ, TIME, day-time interval, DECIMAL), on an x86 host whose 64-bit species have two lanes or fewer: C2 lowers no mask there, and the selection would run the Vector API's Java fallback |
 
 #### TIMESTAMP_NTZ fields in a condition
 
@@ -2162,8 +2169,8 @@ operands (a row counts once for each type it reads):
 | `dt` | 62 | 2 | 0 | 11 | 0 | 0 | 49 |
 | `float` | 81 | 0 | 0 | 0 | 0 | 0 | 81 |
 | `int` | 230 | 14 | 0 | 8 | 6 | 1 | 201 |
-| `ltz` | 29 | 0 | 0 | 0 | 0 | 0 | 29 |
-| `ntz` | 82 | 0 | 0 | 11 | 0 | 0 | 71 |
+| `ltz` | 30 | 0 | 0 | 0 | 0 | 0 | 30 |
+| `ntz` | 84 | 0 | 0 | 11 | 0 | 0 | 73 |
 | `short` | 67 | 0 | 0 | 1 | 0 | 10 | 56 |
 | `time` | 50 | 6 | 0 | 1 | 1 | 2 | 40 |
 | `ym` | 60 | 7 | 0 | 2 | 0 | 2 | 49 |
@@ -3069,7 +3076,7 @@ coverage table, and regenerated by the same command:
 | `spark.sql.codegen.varka.family.decimalCast.enabled` | `true` | The decimal cast family: the casts of a decimal of precision 18 or less to tinyint, smallint, int, bigint, boolean, double (to precision 15, or at scale 0) and float (to precision 7, or at scale 0), and into such a decimal from another, from an integral type and from boolean, rounding half up where the scale drops (checked under ANSI, null on overflow under LEGACY and TRY); the widening rescale between two decimals that type coercion puts under a comparison is not the family's, its cast of an integral operand into a decimal is. |
 | `spark.sql.codegen.varka.family.rounding.enabled` | `true` | The rounding family: rint over a double; floor, ceil and ceiling over double, bigint and int operands; factorial over an int; and round, bround and truncate over tinyint, smallint and int at a constant scale, and over bigint at every constant scale. |
 | `spark.sql.codegen.varka.family.math.enabled` | `true` | The math family: the math functions over double operands (sin, cos, tan, asin, acos, atan, atan2, sec, csc, cot, sinh, cosh, tanh, asinh, acosh, atanh, exp, expm1, ln, log, log10, log1p, log2, pow, hypot and cbrt), each bit for bit Spark's unless spark.sql.codegen.varka.math.ulpContract.enabled is true; hypot fuses only as its fdlibm port, behind its emit flag, on by default, and otherwise declines naming why. |
-| `spark.sql.codegen.varka.family.zone.enabled` | `true` | The zone family: hour, minute and second of a TIMESTAMP and the cast of a TIMESTAMP to DATE, each read in the session time zone, under every zone. |
+| `spark.sql.codegen.varka.family.zone.enabled` | `true` | The zone family: hour, minute and second of a TIMESTAMP and the cast of a TIMESTAMP to DATE, each read in the session time zone, and the cast of a TIMESTAMP_NTZ to TIMESTAMP, under every zone. |
 | `spark.sql.codegen.varka.family.hash.enabled` | `true` | The hash family: hash and xxhash64 over boolean, tinyint, smallint, int, bigint, float, double, date, timestamp_ntz, time, the interval types and a decimal of precision 18 or less, Spark's seed folded through the children and a null child skipped; a float or double child is canonicalised by the floating arithmetic family and a boolean child cast to int by the integral cast family, whose switches it asks too. |
 
 <!-- END generated family switches -->

@@ -164,8 +164,7 @@ final class VarkaZonedDeclines {
     if (VarkaTypes.idOf(other) == null) {
       return c.nodeName() + " over a TIMESTAMP: no row of milestone 9 fuses it";
     }
-    boolean toInstant = VarkaTypes.isLtz(to)
-        && (DataTypes.DateType.equals(from) || VarkaTypes.isNtz(from));
-    return notYet(spelled, toInstant ? 690 : 669);
+    boolean ofDate = VarkaTypes.isLtz(to) && DataTypes.DateType.equals(from);
+    return notYet(spelled, ofDate ? 690 : 669);
   }
 }

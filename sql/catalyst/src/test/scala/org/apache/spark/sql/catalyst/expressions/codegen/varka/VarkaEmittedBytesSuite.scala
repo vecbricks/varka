@@ -1153,7 +1153,7 @@ class VarkaEmittedBytesSuite extends SparkFunSuite with VarkaTestWatchdog {
    * else shows that such a method is within the emitter's limits.
    */
   test("every rung of the ladder emits every zoned shape") {
-    def zoned(node: VarkaVectorIR): Boolean = node.isInstanceOf[ToLocal] ||
+    def zoned(node: VarkaVectorIR): Boolean = node.isInstanceOf[VarkaVectorIR.Zoned] ||
       VarkaVectorIR.childrenOf(node).exists(zoned)
     val rows = coverage.filter(_.roots.exists(zoned)).map(r =>
       (r.sql, r.roots, r.numInputs, r.numLiterals))

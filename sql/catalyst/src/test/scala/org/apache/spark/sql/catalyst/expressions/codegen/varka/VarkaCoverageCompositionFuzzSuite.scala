@@ -1712,7 +1712,7 @@ class VarkaCoverageCompositionFuzzSuite
     val rows = table.projections ++ table.predicates
     val filters = VarkaCoverageRows.compositionFilters
     // The oracle is the columns a row's resolved expression reads, by their types and for the
-    // zoned rows by the one column that is theirs, not the filters' regular expressions over its
+    // zoned rows by the two columns that are theirs, not the filters' regular expressions over its
     // text.
     // A narrow column beside a decimal one is the DECIMAL filter's row (VarkaCoverageRows).
     val isDecimal = (t: DataType) => t.isInstanceOf[DecimalType]
@@ -1723,7 +1723,8 @@ class VarkaCoverageCompositionFuzzSuite
       "TINYINT or SMALLINT" -> typed(ts =>
         ts.exists(t => t == ByteType || t == ShortType) && !ts.exists(isDecimal)),
       "DECIMAL" -> typed(_.exists(isDecimal)),
-      "a TIMESTAMP in the session time zone" -> (_.exists(_.name == "ltzy")))
+      "a TIMESTAMP in the session time zone" ->
+        (_.exists(c => c.name == "ltzy" || c.name == "ntzy")))
     assert(filters.map(_.name).toSet == types.keySet)
     var untyped = 0
     for (row <- rows) {

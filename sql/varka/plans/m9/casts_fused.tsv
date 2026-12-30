@@ -284,7 +284,7 @@ ntz	date	TIMESTAMP_NTZ	DATE	fused	fused	fused
 ntz	time	TIMESTAMP_NTZ	TIME(0)	fused	fused	fused
 ntz	time	TIMESTAMP_NTZ	TIME(3)	fused	fused	fused
 ntz	time	TIMESTAMP_NTZ	TIME(6)	fused	fused	fused
-ntz	ltz	TIMESTAMP_NTZ	TIMESTAMP	declined	declined	declined
+ntz	ltz	TIMESTAMP_NTZ	TIMESTAMP	fused	fused	fused
 ntz	ntz_ns	TIMESTAMP_NTZ	TIMESTAMP_NTZ(7)	declined	declined	declined
 ntz	ntz_ns	TIMESTAMP_NTZ	TIMESTAMP_NTZ(8)	declined	declined	declined
 ntz	ntz_ns	TIMESTAMP_NTZ	TIMESTAMP_NTZ(9)	declined	declined	declined

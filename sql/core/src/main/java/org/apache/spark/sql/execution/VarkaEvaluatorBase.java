@@ -621,7 +621,7 @@ public abstract class VarkaEvaluatorBase {
       if (zone == null) {
         throw VarkaErrors.illegalState("no zone data for " + id);
       }
-      // A node of local times counts and fills by local times.
+      // A node of local times counts and fills by local times, in the ranges as in the runner.
       zones[i] = VarkaBatchArgs.dataOf(layout.get(i).node(), zone);
     }
     return zones;

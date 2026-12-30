@@ -560,8 +560,9 @@ class VarkaBatchArgRunnerSuite extends SharedSparkSession with VarkaTestWatchdog
     val counted = evaluator.counts.byForm.map(_.value).zip(before).map { case (a, b) => a - b }
     assert(counted.sum === 1, counted)
     val rung = counted.indexOf(1L)
-    assert(evaluator.runner.longArgs.length ===
-      evaluator.kernel.numLiterals + 1 + 2 * VarkaZoneLadder.RUNGS.get(rung).steps)
+    val programs = VarkaBatchArgs.layout(evaluator.kernel.outputs, evaluator.kernel.numLiterals,
+      VarkaMatrix.base.withZoneForm(VarkaZoneLadder.RUNGS.get(rung)))
+    assert(evaluator.runner.longArgs.length === programs.getLast.first + programs.getLast.count)
     rung
   }
 
@@ -583,6 +584,45 @@ class VarkaBatchArgRunnerSuite extends SharedSparkSession with VarkaTestWatchdog
       val input = batch(Seq(spread(spanning(3))))
       assert(evaluator.serve(input, () => allocations += 1)._1)
       assert(allocations === 1)
+    }
+  }
+
+  test("under the ladder a batch of local times runs the least form that covers its gaps and " +
+      "overlaps, by each rule") {
+    // The clocks of Los Angeles skipped 02:00 to 03:00 on 14 March 2021, at 10:00 UTC, and
+    // repeated 01:00 to 02:00 on 7 November, at 09:00 UTC. Read as instants, a batch across either
+    // window spans no change and the one after it spans one, so a count on the wrong line shows.
+    val byRung: Seq[((String, String), Int)] = Seq(
+      ("2021-03-14T03:00:00Z", "2021-03-14T14:00:00Z") -> 0,
+      ("2021-03-13T20:00:00Z", "2021-03-14T06:00:00Z") -> 1,
+      ("2021-11-07T02:00:00Z", "2021-11-07T12:00:00Z") -> 0,
+      ("2021-11-06T20:00:00Z", "2021-11-07T06:00:00Z") -> 1,
+      ("2021-01-01T00:00:00Z", "2021-12-31T00:00:00Z") -> 1,
+      ("2021-01-01T00:00:00Z", "2022-06-01T00:00:00Z") -> 2)
+    val tooWide = (at("2015-01-01T00:00:00Z"), at("2021-01-01T00:00:00Z"))
+    withTask(ZoneForm.LADDER) { batch =>
+      for (node <- Seq(new ToInstant(column(0), 0, Resolve.EARLIER),
+          new ToInstant(column(0), 0, Resolve.GAP_END),
+          new ToInstantKept(column(0), column(1), 0))) {
+        val ordinals = if (node.isInstanceOf[ToInstantKept]) Seq(0, 1) else Seq(0)
+        val evaluator = new ZoneEvaluator(compiled(Seq(node), ordinals, Seq(losAngeles)),
+          provider = VarkaChronoZone.PROVIDER)
+        // The offset of summer and that of winter in turn, both of them in each hour.
+        def columns(local: Rows): ColumnarBatch =
+          batch(Seq(local, local.indices.map(i => Some((if (i % 2 == 0) -7 else -8) * hour))))
+        for (((from, to), rung) <- byRung) {
+          val local = spread((at(from), at(to)))
+          assert(servedBy(evaluator, columns(local)) === rung, s"$node, $from")
+          assert(servedBy(evaluator, columns(withNulls(local))) === rung, s"$node, $from")
+        }
+        assertDeclined(evaluator, columns(spread(tooWide)))
+        // Its own limit at the ends of a long, 36 hours, where instants have 18.
+        val limit = Long.MinValue + 36 * hour
+        assert(servedBy(evaluator, columns(Seq(Some(limit), None))) === 0)
+        for (local <- Seq(limit - 1, Long.MinValue + 18 * hour, Long.MinValue)) {
+          assertDeclined(evaluator, columns(Seq(Some(local), None)))
+        }
+      }
     }
   }
 
