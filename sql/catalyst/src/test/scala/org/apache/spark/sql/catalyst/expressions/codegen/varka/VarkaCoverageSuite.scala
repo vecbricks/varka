@@ -408,6 +408,9 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
    */
   private val ltzyCutDays = "unix_date(CAST(ltzy AS DATE)) BETWEEN " +
     s"-${maxDateDiffDays - 14} AND ${maxDateDiffDays - 14}"
+  /** The local days a bucket of a week answers for: its guard is thirty days from a long's ends. */
+  private val ltzyWeekBucketDays = "unix_date(CAST(ltzy AS DATE)) BETWEEN " +
+    s"-${maxDateDiffDays - 32} AND ${maxDateDiffDays - 32}"
   /**
    * The microseconds `CAST(dt AS BIGINT)` divides without a wider dividend: the cast's range
    * guard admits `|micros| <= 2^52 - 1`, the bound of the exact-division lowering.
@@ -2130,6 +2133,10 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
       Row("time_bucket(INTERVAL '15' MINUTE, ltzy)", "counted from the origin's instant, so it " +
         "reads no zone: the TIMESTAMP_NTZ kernel. So is any width under a day, and one of days " +
         "in a zone of one offset", domain = Some(ltzyCutDays)),
+      Row("time_bucket(INTERVAL '7' DAY, ltzy)", "a whole number of days on the clock from the " +
+        "origin's local time: of the bucket the local time falls in and its two neighbours, each " +
+        "start back to an instant by the origin's offset, the last one not past the row's",
+        domain = Some(ltzyWeekBucketDays)),
       // Months move the local date, guarded as year(ltzy)'s is. A column of counts is of a year
       // either way here: a batch with the extremes of `i` or `ym` spans too many changes.
       Row("ltzy + INTERVAL '1' MONTH", "the local date moved by add_months and the time of day " +

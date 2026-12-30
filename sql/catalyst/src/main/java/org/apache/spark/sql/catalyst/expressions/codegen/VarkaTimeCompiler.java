@@ -172,6 +172,8 @@ final class VarkaTimeCompiler {
    */
   static final long BUCKET_WINDOW_MAX_WIDTH = 1L << 51;
 
+  static final String NULL_BUCKET_REASON = "time_bucket's width or origin folds to null or raises";
+
   /**
    * One past {@code -floorDiv(Long.MIN_VALUE, D)}, the magnitude of the day of every long count
    * of microseconds: the floor division by a day leaves a quotient in
@@ -775,7 +777,7 @@ final class VarkaTimeCompiler {
     Optional<Long> width = foldedQuantity(tb.bucketSize());
     Optional<Long> origin = foldedQuantity(tb.originTs());
     if (width.isEmpty() || origin.isEmpty()) {
-      return sink.decline("time_bucket's width or origin folds to null or raises", tb);
+      return sink.decline(NULL_BUCKET_REASON, tb);
     }
     long b = width.get();
     if (b <= 0) {

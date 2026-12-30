@@ -553,8 +553,10 @@ midnight that they skipped, `DAY` moves later by the length of the gap, and `WEE
 
 `extract(SECOND FROM ts)` of a `TIMESTAMP` fuses, a `DECIMAL(8, 6)` of the second and its fraction
 on the local clock. `time_bucket` of a `TIMESTAMP` by a day-time width under a day fuses in every
-zone: its buckets are counted from the origin's instant, so no zone is read. By a day or more they
-are of calendar days, which fuses in a zone of one offset, UTC among them.
+zone: its buckets are counted from the origin's instant, so no zone is read. By whole days they are
+calendar days on the clock of the zone, and a bucket whose start the clocks repeated has the
+origin's offset there. A kernel finds the bucket and the two beside it, so a batch follows as many
+changes of offset as any other, counted from about two buckets before its values to one after them.
 
 `make_timestamp` of a date and a time fuses, and so do `make_timestamp_ltz` and the `try_` forms of
 the two. The kernel makes the local time that `make_timestamp_ntz` does, and the instant of it as
@@ -605,15 +607,19 @@ What goes to the row engine:
   whose offset changes, and `hour` too under a fixed offset that is not UTC: such a kernel has more
   steps in a row than are allowed.
 * `months_between`, for now, for the same number of steps.
-* `time_bucket` of a `TIMESTAMP` by a day or more in a zone whose offset changes, for now, and by a
-  year-month width in every zone. On an x86 host whose 64-bit vectors have two lanes, without
-  AVX512DQ, also the widths that a `TIMESTAMP_NTZ` leaves to it there: one that divides a day, and
-  one of more than one whole day.
+* `time_bucket` of a `TIMESTAMP` by a year-month width in every zone. In a zone whose offset changes
+  also by a day and a part of one, such as 30 hours, by whole days past 2^60 microseconds or from an
+  origin past 2^61, and a batch with a value that is within four buckets and two days of an end of a
+  long, or whose distance from the origin is. There a field or the date of a bucket of days, and a
+  bucket of a `DATE` column from an origin other than the default, have more steps in a row than are
+  allowed. On an x86 host whose 64-bit vectors have two lanes, without AVX512DQ, also the widths
+  that a `TIMESTAMP_NTZ` leaves to it there: one that divides a day, and one of more than one whole
+  day.
 * The cast of a `DATE` to `TIMESTAMP`, a `TIMESTAMP` plus an interval column, a literal of a day or
-  more or, by `timestampadd`, days or longer units, and `date_trunc` to `MINUTE` or longer, in a
-  zone whose offset changes, on an x86 host whose 64-bit vectors have two lanes: their kernels would
-  be no faster there. Without AVX512DQ such a host leaves `date_trunc` from `MILLISECOND` to `HOUR`
-  to the row engine in every zone.
+  more or, by `timestampadd`, days or longer units, `date_trunc` to `MINUTE` or longer, and
+  `time_bucket` by whole days, in a zone whose offset changes, on an x86 host whose 64-bit vectors
+  have two lanes: their kernels would be no faster there. Without AVX512DQ such a host leaves
+  `date_trunc` from `MILLISECOND` to `HOUR` to the row engine in every zone.
 * `minute` and `second` of a `TIMESTAMP` or a `TIMESTAMP_NTZ`, on an x86 host whose 64-bit vectors
   have two lanes, without AVX512DQ, in every zone. `hour` fuses there.
 * A field in a zone whose rules Varka's own copy of them does not reproduce. No zone of the JDK's
