@@ -318,11 +318,11 @@ final class VarkaEmitBudget {
    * where a long vector has two lanes, the fused BIGINT chain is 6.4 to 9.3 times slower than the
    * row path at every depth, depth 16 included ({@code VARKA-620.md} 9, the {@code -128bit-}
    * results file), so at 128 bits a deeper cap would only fuse more of a chain that loses, and
-   * the cap stays {@link #MAX_CHAIN_DEPTH}. The BIGINT chain has no reading at 512 bits: it takes
-   * the deeper cap because it is wider than the width measured, not because it was measured. A
-   * tree of two lanes keeps 16 at 128 bits too: at depth 32 the months between two timestamps
-   * lose there to Spark's one call of {@code timestampdiff}, 66.7 ns a row to 63.1 on a Xeon
-   * 6975P-C ({@code VARKA-671.md} 9).
+   * the cap stays {@link #MAX_CHAIN_DEPTH}. At 512 bits, on an EPYC 9V74, the BIGINT chain is 6.6
+   * to 12.9 times faster fused than on the row path at depths 16 to 64 (the {@code
+   * -epyc9v74avx512-} results file). A tree of two lanes keeps 16 at 128 bits too: at depth 32 the
+   * months between two timestamps lose there to Spark's one call of {@code timestampdiff}, 66.7 ns
+   * a row to 63.1 on a Xeon 6975P-C ({@code VARKA-671.md} 9).
    */
   static final int LONG_LANE_DEEP_MIN_BITS = 256;
 
