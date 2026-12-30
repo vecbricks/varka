@@ -981,3 +981,26 @@ to confirm it. What differs from the plan:
   the two cancel, so the test works the first wrong row out from the option.
 - Every fault of 4.7 is planted. None needs code of a later row: each breaks a batch's arguments,
   which `ToLocal`'s kernels read alike on master and on row 690's branches.
+
+**Part 3, the fuzzers and the property suite** (30 December 2026, branch `varka-684c-fuzzers`, on
+the time zone stack of rows 685, 688 and 690 and on part 2). Nothing was compiled or run. The line
+of `types.tsv` was written by hand, so `VarkaFuzzTypesSuite` has still to confirm it. The stack
+changed what 4.8 to 4.10 start from, and the code follows it:
+
+- No date cell moves. The stack's coverage rows of a zone read the fixture's columns of 2021, whose
+  changes the default form covers, so a zone composition gains its projection and nothing else.
+  Risk 8 is gone: the drawn data of every seed stays as it was.
+- The IR draw covers the stack's `ToInstant`, both rules, and `ToInstantKept` beside `ToLocal`, and
+  so does the kernels' test of 4.10. Its first test, of the arguments alone, reads `ToLocal`'s:
+  for a local time the count of changes is no exact statement of what a form covers.
+- The two options that a zone node alone reads are drawn in the zone sequence. A form with no step
+  is drawn one time in five, not one in three, since it declines most batches around a change. A
+  model of the draw in Python over the real time zones answers 88% of it; the test asks for half.
+- Each of a kernel's two bodies gets arguments of its own. The check runs a batch with nulls again
+  with none, and the values that were null then widen the range.
+- `FUZZ_ZONES` is in `VarkaIrGrammar`, which sql/core can see. `VarkaZoneKernels` is not public.
+- The share of zone compositions on a kernel is asked for under the default `zoneForm` alone: a
+  configuration that sets `ONE` declines them by design.
+- 4.10's kernels take one conversion a case, and the cases run in parallel, for the nightly's two
+  million. The centre of a range is the change after a random instant, half the time before 2040,
+  since a walk of a zone's changes to 9999 in each case is too slow.
