@@ -2205,10 +2205,10 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
         "the double lane and truncated to a long, saturating in every mode; below emit level 3 " +
         "a batch past 2^51 microseconds is declined; declined at an unknown level",
         domain = Some("x BETWEEN -2251799813.0D AND 2251799813.0D OR " +
-          "x > 1.7976931348623157E308D OR x < -1.7976931348623157E308D")),
+          "isnan(x) OR abs(x) = CAST('Infinity' AS DOUBLE)")),
       Row("timestamp_seconds(f)", "the float widened exactly, then the same",
         domain = Some("f BETWEEN -2251799808.0F AND 2251799808.0F OR " +
-          "f > 3.4028235E38F OR f < -3.4028235E38F")),
+          "isnan(f) OR abs(f) = CAST('Infinity' AS FLOAT)")),
       Row("timestamp_millis(l)", "the same guard at the milliseconds",
         domain = Some(s"l BETWEEN ${-Long.MaxValue / MICROS_PER_MILLIS} AND " +
           s"${Long.MaxValue / MICROS_PER_MILLIS}")),
@@ -2953,7 +2953,8 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
         + "multiply: the target's precision check moved onto the operand, so the multiply "
         + "never wraps", domain = Some("abs(d9) < 100000")),
       Row("CAST(CAST(l AS DECIMAL(18, 2)) AS BIGINT)", "the bigint guarded below 10^16, then "
-        + "times 100", domain = Some("l > -10000000000000000 AND l < 10000000000000000")))),
+        + "times 100, and the truncation's guard below 2^54, the narrower of the two",
+        domain = Some("l BETWEEN -180143985094819 AND 180143985094819")))),
 
     Family("Decimal cast predicates", predicates = true, Seq(
       Row("CAST(d9 AS BOOLEAN)", "the unscaled value against zero, which cannot fail"),

@@ -27,8 +27,8 @@ in Spark's main code builds a `TryEval`. Section 7 asks the owner about it.
 | `hash`, `xxhash64` | the microseconds through `hashLong` | never |
 
 The three `unix_` functions take a `TIMESTAMP_NTZ` too, with no cast, and the census gives them both
-types, so one arm serves both. Coercion does not widen an `INT` count to `BIGINT`, so the
-narrower counts reach the compiler as they are.
+types, so one arm serves both: goal G3 counts the three `TIMESTAMP_NTZ` pairs on this row. Coercion
+does not widen an `INT` count to `BIGINT`, so the narrower counts reach the compiler as they are.
 
 **The floor division.** `floorDivLong` refuses 10^3 and 10^6: the odd parts 125 and 15,625 leave a
 shifted dividend of 60 and 57 bits, and `ConstDivide` is exact below 2^52. A Python model of the
@@ -108,7 +108,11 @@ Row 669's branches are not merged and are not this branch's base.
 | `VarkaExpressionCompilerSuite`, two tests | a kernel at two long lanes that should decline, and the guards' exact bounds |
 | `VarkaZonedDeclinesSuite` | a `DECIMAL` count taken by the floating or integral arm |
 | `VarkaTimestampSuite`, two tests | a node or a cached vector that loses an output's type; an overflow that a session answers |
-| the 16 coverage rows | each entry through the harness, its ANSI form, its domain and the option matrix |
+| the 16 coverage rows, `ntz` ones for the three `unix_` functions among them | each entry through the harness, its ANSI form, its domain and the option matrix |
+
+The new edge counts showed one recorded domain too wide: `CAST(CAST(l AS DECIMAL(18, 2)) AS
+BIGINT)` said 10^16 where its kernel declines from 2^54 / 100. The row's domain is corrected here;
+its kernel is unchanged.
 
 ## 6. The measurement
 
