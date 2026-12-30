@@ -560,7 +560,8 @@ What goes to the row engine:
 * `convert_timezone` of a `TIMESTAMP`, for now: Spark casts it to `TIMESTAMP_NTZ` first.
 * The cast of a `DATE` to `TIMESTAMP`, a `TIMESTAMP` plus a literal of a day or more, and
   `date_trunc` to `MINUTE` or longer, in a zone whose offset changes, on an x86 host whose 64-bit
-  vectors have two lanes: their kernels would be no faster there.
+  vectors have two lanes: their kernels would be no faster there. Without AVX512DQ such a host
+  leaves `date_trunc` from `MILLISECOND` to `HOUR` to the row engine in every zone.
 * A field in a zone whose rules Varka's own copy of them does not reproduce. No zone of the JDK's
   data is one.
 

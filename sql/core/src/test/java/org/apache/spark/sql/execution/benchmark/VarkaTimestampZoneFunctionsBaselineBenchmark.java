@@ -95,6 +95,6 @@ public class VarkaTimestampZoneFunctionsBaselineBenchmark extends VarkaTimestamp
 
   @Override
   List<Timed> timed(boolean declinesLongConditions) {
-    return grid(VIEW, forms());
+    return refusing(grid(VIEW, forms()), declinesLongConditions);
   }
 }

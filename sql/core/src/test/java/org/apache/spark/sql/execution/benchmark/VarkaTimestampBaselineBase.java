@@ -218,7 +218,8 @@ public abstract class VarkaTimestampBaselineBase extends VarkaSqlBenchmarkBase {
    * a kept offset, which gains nothing at two long lanes (VARKA-690).
    */
   static final List<String> TWO_LANE_REFUSED_DST =
-      List.of("CAST(d@ AS TIMESTAMP)", "ts@ + INTERVAL '1' DAY");
+      List.of("CAST(d@ AS TIMESTAMP)", "ts@ + INTERVAL '1' DAY", "date_trunc('DAY', ts@)",
+          "date_trunc('HOUR', ts@)", "date_trunc('MONTH', ts@)");
 
   /** {@code all} as a session plans it that refuses two-lane conditions where {@code declines}. */
   static List<Timed> refusing(List<Timed> all, boolean declines) {

@@ -108,6 +108,11 @@ final class VarkaZoneCompiler {
       + " unit";
   static final String NO_UNIT_REASON =
       "a date_trunc unit that is null or names no unit, whose result is always null";
+  static final String TWO_LANE_CUT_REASON =
+      "date_trunc to a unit under a day, on an x86 host whose 64-bit species have two lanes or"
+      + " fewer and whose long-to-double conversions fall back (no AVX512DQ): the kernel divides by"
+      + " a long constant twice, the form of time_bucket that ran slower than the row path there"
+      + " (VARKA-790)";
   static final String LANE_REASON = "a timestamp operand that is not on the long lane";
   static final String TWO_LANE_LOCAL_RULE_REASON =
       "a local time resolved by the gap's end or by the kept offset, on an x86 host whose 64-bit"
@@ -444,6 +449,11 @@ final class VarkaZoneCompiler {
     int level = DateTimeUtils.parseTruncLevel((UTF8String) unit.value());
     if (level == DateTimeUtils$.MODULE$.TRUNC_INVALID()) {
       return sink.decline(NO_UNIT_REASON, t);
+    }
+    if (level > DateTimeUtils$.MODULE$.TRUNC_TO_MICROSECOND()
+        && level < DateTimeUtils$.MODULE$.TRUNC_TO_DAY()
+        && sink.declinesTwoLaneChecks() && VarkaTimeCompiler.conversionsFallBack(sink)) {
+      return sink.decline(TWO_LANE_CUT_REASON, t);
     }
     return VarkaNodeCompiler.compileNode(t.timestamp(), inputs, literals, sink).flatMap(instant ->
         instant.laneType() != LaneType.LONG

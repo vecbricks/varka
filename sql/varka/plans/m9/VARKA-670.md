@@ -389,9 +389,10 @@ compiled or run where it was written, and the generated files and the census lin
 
 What stays on the row engine by name: a unit that is no literal, and one that is null or no unit; a
 cut past a second in a zone whose offset changes on a host of two 64-bit lanes; a batch near an end
-of a long; and to `MONTH`, `QUARTER` and `YEAR` a batch with a day outside the calendar's range. At
-two lanes the cuts that fuse, to a second or finer and those under one offset, divide by two
-constants. Their speed there is not known, and the 128-bit run of section 6 is to say.
+of a long; and to `MONTH`, `QUARTER` and `YEAR` a batch with a day outside the calendar's range. A
+unit under a day divides by two long constants, the form of `time_bucket` that lost to the row path
+at two lanes without AVX512DQ (row 790), so in every zone it is declined there too, on that
+measurement: none has timed `date_trunc`.
 
 Open: parts c and d.
 

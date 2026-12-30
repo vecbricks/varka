@@ -941,19 +941,24 @@ public final class VarkaZoneCompilerSuite {
         Option.apply("America/Los_Angeles"), EvalMode.ANSI());
     Seq<NamedExpression> entry =
         CollectionConverters.asScala(List.of(VarkaSqlResolve.named(date, "o"))).toSeq();
-    String reason = VarkaExpressionCompiler.declines(entry, COLUMNS, VarkaMatrixRuns.BASE,
-        new VarkaAdmission(Set.of(), false)).get(0).reason();
+    // The cap of an auto option, whatever the run's is.
+    String reason = VarkaExpressionCompiler.declines(entry, COLUMNS,
+        VarkaMatrixRuns.BASE.withMaxChainDepth(16), new VarkaAdmission(Set.of(), false))
+        .get(0).reason();
     assertTrue(reason.contains("exceeds the emitter's fused budget"), reason);
   }
 
   @Test
   @DisplayName("a unit that is a column, null or no unit declines by name and leaves nothing "
-      + "behind, and on a host of two long lanes a unit past a second does where the offset "
-      + "changes")
+      + "behind, and so does a unit past a second on a host of two long lanes where the offset "
+      + "changes, and one under a day where its conversions fall back too")
   void cutsDeclineByName() {
     var zone = "America/Los_Angeles";
     Attribute u = VarkaSqlResolve.column("u", DataTypes.StringType);
     Seq<Attribute> columns = CollectionConverters.asScala(List.of(TS, u)).toSeq();
+    // With AVX512DQ and without it.
+    var fast = VarkaMatrixRuns.BASE.withUseAVX(VarkaEmitOptions.AVX512_LEVEL);
+    var slow = VarkaMatrixRuns.BASE.withUseAVX(2);
     record Case(Expression cut, boolean twoLanes, String reason) {}
     var cases = new ArrayList<>(List.of(
         new Case(cut(u, zone), false, VarkaZoneCompiler.UNIT_COLUMN_REASON),
@@ -971,10 +976,21 @@ public final class VarkaZoneCompilerSuite {
       Seq<NamedExpression> entry =
           CollectionConverters.asScala(List.of(VarkaSqlResolve.named(c.cut(), "o"))).toSeq();
       var declines = VarkaExpressionCompiler.declines(
-          entry, columns, VarkaMatrixRuns.BASE, new VarkaAdmission(Set.of(), c.twoLanes()));
+          entry, columns, fast, new VarkaAdmission(Set.of(), c.twoLanes()));
       assertEquals(c.reason(), declines.isEmpty() ? null : declines.get(0).reason(), c.toString());
     }
-    // A local time of a nanosecond timestamp has no lane.
+    Map.of("MICROSECOND", false, "MILLISECOND", true, "SECOND", true, "MINUTE", true, "HOUR", true,
+        "DAY", false, "WEEK", false, "YEAR", false).forEach((name, refused) -> {
+          Seq<NamedExpression> entry = CollectionConverters.asScala(
+              List.of(VarkaSqlResolve.named(cut(unit(name), "UTC"), "o"))).toSeq();
+          for (boolean twoLanes : new boolean[] {true, false}) {
+            var declines = VarkaExpressionCompiler.declines(
+                entry, columns, slow, new VarkaAdmission(Set.of(), twoLanes));
+            assertEquals(twoLanes && refused ? VarkaZoneCompiler.TWO_LANE_CUT_REASON : null,
+                declines.isEmpty() ? null : declines.get(0).reason(), name);
+          }
+        });
+    // A nanosecond timestamp is no operand of the arm.
     var nanos = new TruncTimestamp(unit("DAY"),
         VarkaSqlResolve.column("n", new TimestampLTZNanosType(9)), Option.apply(zone));
     assertNull(VarkaZoneCompiler.arm(nanos, new VarkaSlotTable(), new VarkaSlotTable(), sink()));
