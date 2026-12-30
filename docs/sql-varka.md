@@ -2576,8 +2576,8 @@ attributes alone did not answer:
   column gets its own reasons: "non-integer day offset column of type ..."
   for a column that is not an integer one (`ByteType` and `ShortType` ones
   fuse since VARKA-329), "day offset is not a foldable literal,
-  an integer column or int arithmetic" for anything else (e.g. `i % 7`, whose
-  operator no arm lowers). Since VARKA-63, "checked int multiply whose operands
+  an integer column or int arithmetic" for anything else (e.g. `i % 7`, since
+  the offset admits only `+`, `-`, `*` and a negation). Since VARKA-63, "checked int multiply whose operands
   do not rule out overflow" names an ANSI or TRY `*` the compile-time bound
   cannot prove safe - which since VARKA-68 is also how an unbounded `ym * k`
   reports, the interval multiply being that same node - and "day offset
