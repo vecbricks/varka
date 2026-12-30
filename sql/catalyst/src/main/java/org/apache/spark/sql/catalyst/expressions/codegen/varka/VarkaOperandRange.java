@@ -533,9 +533,6 @@ public final class VarkaOperandRange {
     }
     return switch (node) {
       case ColumnRef c -> {
-        if (lane != LaneType.LONG) {
-          yield nameOf(node);
-        }
         out.slots.put(c.ordinal(), lane);
         yield out.emit(Op.COLUMN, c.ordinal(), 1);
       }

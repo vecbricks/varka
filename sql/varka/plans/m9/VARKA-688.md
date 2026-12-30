@@ -46,6 +46,11 @@ to d). Where this section and a later one differ, this one is right.
     other branch is null where no column is, such as a `CASE` with no `ELSE` under `greatest`. So
     the compiler declines that entry (`FIXED_DEFAULT_REASON`). The literals of a condition are in
     no range and decline nothing.
+13. **The first runs were on 29 December,** when the branches were merged onto row 690's part d. The
+    suites of parts a to d pass on the laptop. One test of part c had called the wrong overload of
+    its own helper. `vechrono` has no computed operand: its calls take arrays.
+14. **The pass over an int column makes no segment and gives no method a vector,** as
+    `LongRangeOps` does since `VARKA-683.md` was built: `bitsAt` takes the offset of its bitmap.
 
 ## 1. What this row is
 
