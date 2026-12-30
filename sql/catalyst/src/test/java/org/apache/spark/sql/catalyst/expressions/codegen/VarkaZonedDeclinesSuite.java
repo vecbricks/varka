@@ -161,8 +161,6 @@ public final class VarkaZonedDeclinesSuite {
     casts.put(parse("CAST(ts AS TIMESTAMP_NTZ)"), later("CAST(TIMESTAMP AS TIMESTAMP_NTZ)", 669));
     casts.put(VarkaSqlResolve.parseAsWritten("CAST(t AS TIMESTAMP)", COLUMNS),
         later("CAST(TIME(6) AS TIMESTAMP)", 669));
-    // As a query hands it: the optimizer's rewrite of the TIME cast, which row 670 builds.
-    casts.put(parse("CAST(t AS TIMESTAMP)"), later("make_timestamp", 670));
     casts.put(parse("CAST(ts AS TIME)"), later("CAST(TIMESTAMP AS TIME(6))", 669));
 
     var failures = new ArrayList<String>();
@@ -183,9 +181,9 @@ public final class VarkaZonedDeclinesSuite {
     // Its operand is a cast, which declines first.
     put(forms, later("CAST(TIMESTAMP AS TIMESTAMP_NTZ)", 669),
         "convert_timezone('Asia/Kathmandu', ts)", "convert_timezone('UTC', 'Asia/Kathmandu', ts)");
-    put(forms, later("make_timestamp", 670), "make_timestamp(i, i, i, i, i, i)",
-        "try_make_timestamp(i, i, i, i, i, i)", "make_timestamp_ltz(i, i, i, i, i, i)",
-        "make_timestamp(d, t)", "make_timestamp_ltz(d, t)", "try_make_timestamp(d, t)");
+    put(forms, later("make_timestamp of fields, with DECIMAL seconds,", 351),
+        "make_timestamp(i, i, i, i, i, i)", "try_make_timestamp(i, i, i, i, i, i)",
+        "make_timestamp_ltz(i, i, i, i, i, i)", "try_make_timestamp_ltz(i, i, i, i, i, i)");
     put(forms, later("a TIMESTAMP plus a year-month interval", 671), "ts + ym");
     put(forms, later("timestampadd of a TIMESTAMP by months", 671),
         "timestampadd(MONTH, i, ts)", "timestampadd(QUARTER, l, ts)", "timestampadd(YEAR, 1, ts)");

@@ -28,6 +28,7 @@ import java.util.function.IntFunction;
 import javax.annotation.Nullable;
 
 import scala.Option;
+import scala.jdk.javaapi.CollectionConverters;
 
 import org.apache.spark.sql.catalyst.expressions.Cast;
 import org.apache.spark.sql.catalyst.expressions.ConvertTimezone;
@@ -64,6 +65,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaZoneNodes.Re
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaZoneNodes.ToInstant;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaZoneNodes.ToInstantKept;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaZoneNodes.ToLocal;
+import org.apache.spark.sql.catalyst.expressions.objects.StaticInvoke;
 import org.apache.spark.sql.catalyst.util.DateTimeConstants;
 import org.apache.spark.sql.catalyst.util.DateTimeUtils;
 import org.apache.spark.sql.catalyst.util.DateTimeUtils$;
@@ -86,7 +88,8 @@ import org.apache.spark.unsafe.types.UTF8String;
  * microseconds of a local time taken for those of an instant, or the other way. {@code
  * convert_timezone} is both, from one zone it is given to another ({@link #convertedTimezone}).
  * {@code date_trunc} is both in one zone, with the local time cut down between ({@link
- * #truncated}).
+ * #truncated}). {@code make_timestamp} of a date and a time is the way back alone, from the local
+ * time that the two make ({@link #madeOfDateAndTime}).
  */
 final class VarkaZoneCompiler {
 
@@ -114,6 +117,10 @@ final class VarkaZoneCompiler {
       + " fewer and whose long-to-double conversions fall back (no AVX512DQ): the kernel divides by"
       + " a long constant twice, the form of time_bucket that ran slower than the row path there"
       + " (VARKA-790)";
+  static final String TWO_LANE_MAKE_REASON =
+      "make_timestamp over a date that is not a literal, on an x86 host whose 64-bit species have"
+      + " two lanes or fewer: the kernel guards the date's range on the long lane as"
+      + " make_timestamp_ntz does, whose fused form ran slower than the row path there (VARKA-710)";
   static final String LANE_REASON = "a timestamp operand that is not on the long lane";
   static final String TWO_LANE_LOCAL_RULE_REASON =
       "a local time resolved by the gap's end or by the kept offset, on an x86 host whose 64-bit"
@@ -216,6 +223,8 @@ final class VarkaZoneCompiler {
       // Its operand can be a nanosecond timestamp too, which no arm takes.
       case TruncTimestamp t when VarkaTypes.isLtz(t.timestamp().dataType()) ->
           () -> truncated(t, inputs, literals, sink);
+      case StaticInvoke si when isMakeTimestamp(si) ->
+          () -> madeOfDateAndTime(si, inputs, literals, sink);
       case TimestampAddInterval a when a.start().dataType() instanceof TimestampType
           && a.interval().dataType() instanceof DayTimeIntervalType ->
           () -> zonedPlusInterval(a, inputs, literals, sink);
@@ -464,6 +473,34 @@ final class VarkaZoneCompiler {
             VarkaNodeCompiler.compileNode(c.sourceTs(), inputs, literals, sink)
                 .flatMap(t -> toInstant(c, Option.apply(source), t, Resolve.EARLIER, sink))
                 .flatMap(instant -> toLocal(c, Option.apply(target), instant, sink))));
+  }
+
+  /**
+   * Whether {@code si} is Spark's {@code makeTimestamp(date, time, zone)}. {@code make_timestamp},
+   * {@code make_timestamp_ltz} and their {@code try_} forms arrive as it when they are given a date
+   * and a time, the date alone standing for its midnight. So does a {@code TIME} cast to {@code
+   * TIMESTAMP}, with the query's current date as a literal. No zone given is the session's, a
+   * literal.
+   */
+  private static boolean isMakeTimestamp(StaticInvoke si) {
+    return si.staticObject() == DateTimeUtils$.class && "makeTimestamp".equals(si.functionName())
+        && si.arguments().length() == 3 && VarkaTypes.isLtz(si.dataType());
+  }
+
+  /**
+   * {@code makeTimestamp(date, time, zone)}: the local time {@code make_timestamp_ntz} makes of the
+   * two, and the instant at which a clock in the zone shows it, the earlier one of a repeated time.
+   * A skipped time moves later by the length of the gap, a skipped midnight too, where the cast of
+   * the {@code DATE} gives the end of the gap. Spark raises in every form, the {@code try_} ones
+   * too, where the answer is no long; the batch of such a row declines.
+   */
+  private static Optional<VarkaVectorIR> madeOfDateAndTime(
+      StaticInvoke si, VarkaSlotTable inputs, VarkaSlotTable literals, DeclineSink sink) {
+    var args = CollectionConverters.asJava(si.arguments());
+    return literalZone(si, args.get(2), sink).flatMap(zone ->
+        VarkaTimeCompiler.makeTimestampNtz(si, "make_timestamp", args.get(0), args.get(1),
+            TWO_LANE_MAKE_REASON, inputs, literals, sink)
+            .flatMap(local -> toInstant(si, Option.apply(zone), local, Resolve.EARLIER, sink)));
   }
 
   /**

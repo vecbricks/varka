@@ -228,13 +228,15 @@ public abstract class VarkaTimestampBaselineBase extends VarkaSqlBenchmarkBase {
 
   /**
    * The forms, as {@code forms()} writes them, that a session refusing two-lane conditions leaves
-   * to the row path under {@link #DST}: their kernels resolve a local time by the gap's end or by
-   * a kept offset, which gains nothing at two long lanes (VARKA-690).
+   * to the row path under {@link #DST}. All but one resolve a local time by the gap's end or by a
+   * kept offset, which gains nothing at two long lanes (VARKA-690); {@code make_timestamp} guards
+   * its date there, as {@code make_timestamp_ntz} does (VARKA-710).
    */
   static final List<String> TWO_LANE_REFUSED_DST =
       List.of("CAST(d@ AS TIMESTAMP)", "ts@ + INTERVAL '1' DAY", "ts@ + dt#",
           "timestampadd(DAY, q#, ts@)", "timestampadd(DAY, k#, ts@)", "date_trunc('DAY', ts@)",
-          "date_trunc('HOUR', ts@)", "date_trunc('MONTH', ts@)");
+          "date_trunc('HOUR', ts@)", "date_trunc('MONTH', ts@)",
+          "make_timestamp(d#, t#)");
 
   /** {@code all} as a session plans it that refuses two-lane conditions where {@code declines}. */
   static List<Timed> refusing(List<Timed> all, boolean declines) {

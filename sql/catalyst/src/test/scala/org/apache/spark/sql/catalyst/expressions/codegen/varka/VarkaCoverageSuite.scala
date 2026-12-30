@@ -382,6 +382,10 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
   /** The days `CAST(d AS TIMESTAMP_NTZ)` converts without overflow: the cast's range guard. */
   private val ntzDayBound = s"unix_date(d) BETWEEN -$maxDateDiffDays AND $maxDateDiffDays"
   private val dyDayBound = s"unix_date(dy) BETWEEN -$maxDateDiffDays AND $maxDateDiffDays"
+
+  /** As `make_timestamp_ntz(d, t)`'s, over `dy`: the local time that `make_timestamp` makes. */
+  private val dyTimeDomain =
+    s"$dyDayBound AND " + tryDomain("try_make_timestamp_ntz(dy, t)", "dy", "t")
   /**
    * The days of an NTZ value a calendar field answers for: the guard `ntzDay` puts on the date of
    * the count (VARKA-340), from 1 March -12799 to 15 August 33134. A day outside goes to the row
@@ -2059,6 +2063,22 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
           "try_add(ltzy, try_multiply(INTERVAL '1' DAY, unix_date(dy) - 18628))", "ltzy", "dy"))),
       Row("timestampadd(WEEK, 1, ltzy)", "as ltzy + INTERVAL '7' DAY",
         domain = Some(tryDomain("try_add(ltzy, INTERVAL '7' DAY)", "ltzy"))),
+      Row("make_timestamp(dy, t)", "the local time make_timestamp_ntz makes, and then the " +
+        "instant in the session zone, as the cast of a TIMESTAMP_NTZ has it",
+        domain = Some(dyTimeDomain)),
+      Row("make_timestamp(dy, t, 'America/Los_Angeles')", "as make_timestamp(dy, t), in the " +
+        "literal zone", domain = Some(dyTimeDomain)),
+      Row("make_timestamp(dy)", "the time is midnight; one that the clocks skipped moves later " +
+        "by the length of the gap, where CAST(dy AS TIMESTAMP) is the end of the gap",
+        domain = Some(dyDayBound)),
+      Row("make_timestamp_ltz(dy, t)", "as make_timestamp(dy, t)", domain = Some(dyTimeDomain)),
+      Row("try_make_timestamp(dy, t)", "as make_timestamp(dy, t); of a date and a time Spark's " +
+        "try_ form raises as the plain one does", domain = Some(dyTimeDomain)),
+      Row("try_make_timestamp_ltz(dy, t)", "as try_make_timestamp(dy, t)",
+        domain = Some(dyTimeDomain)),
+      Row("CAST(t AS TIMESTAMP)", "the query's current date at the time of day: the optimizer " +
+        "rewrites the cast to make_timestamp of the date literal",
+        domain = Some(tryDomain("try_make_timestamp_ntz(current_date(), t)", "t"))),
       // A unit under a day is added to the instant in every zone: the TIMESTAMP_NTZ kernel.
       timestampAddDomain("HOUR", "INTERVAL '1' HOUR", "i", None, "ts"),
       timestampAddDomain("HOUR", "INTERVAL '1' HOUR", "l",

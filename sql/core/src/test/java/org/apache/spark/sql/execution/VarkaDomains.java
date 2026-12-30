@@ -326,6 +326,8 @@ public final class VarkaDomains {
   private static final String TRY_WINDOW_UNREACHED = "the fixture's floating columns hold no "
       + "value between the window 2^51 and the long's end, so no batch meets the guard";
 
+  private static final String CURRENT_DATE = "the current date is not the last day whose midnight "
+      + "is a long, the one the add can overflow on";
   private static final String DAY_OF_2021 = "dy is a day of 2021, whose midnight is a long";
   private static final String INSTANT_OF_2021 = "ltzy is an instant of 2021, so a sum with a few "
       + "hours or days is a long";
@@ -402,6 +404,12 @@ public final class VarkaDomains {
       Map.entry("ltzy - (ntzy - TIMESTAMP_NTZ '2021-06-01 00:00:00')", SUM_OF_2021),
       Map.entry("timestampadd(DAY, unix_date(dy) - 18628, ltzy)", SUM_OF_2021),
       Map.entry("timestampadd(WEEK, 1, ltzy)", SUM_OF_2021),
+      Map.entry("make_timestamp(dy, t)", DAY_OF_2021),
+      Map.entry("make_timestamp(dy, t, 'America/Los_Angeles')", DAY_OF_2021),
+      Map.entry("make_timestamp(dy)", DAY_OF_2021),
+      Map.entry("make_timestamp_ltz(dy, t)", DAY_OF_2021),
+      Map.entry("try_make_timestamp(dy, t)", DAY_OF_2021),
+      Map.entry("try_make_timestamp_ltz(dy, t)", DAY_OF_2021),
       Map.entry("hour(t) + 1", "an hour is at most 23, so the checked add cannot overflow"),
       Map.entry("try_cast(x AS BIGINT)", TRY_WINDOW_UNREACHED),
       Map.entry("try_cast(f AS BIGINT)", TRY_WINDOW_UNREACHED),
@@ -412,9 +420,8 @@ public final class VarkaDomains {
       Map.entry("truncate(x, 2)", BAND_ABSENT),
       Map.entry("make_timestamp_ntz(DATE'2021-06-01', t)",
           "only the last day whose midnight is a long can pass the long with a time of day"),
-      Map.entry("CAST(t AS TIMESTAMP_NTZ)",
-          "the current date is not the last day whose midnight is a long, the one the add can "
-              + "overflow on"),
+      Map.entry("CAST(t AS TIMESTAMP_NTZ)", CURRENT_DATE),
+      Map.entry("CAST(t AS TIMESTAMP)", CURRENT_DATE),
       Map.entry("time_bucket(INTERVAL '15' MINUTE, ntz)",
           "every NTZ value of the fixtures is a day inside the long, and a 15-minute bucket "
               + "from the epoch starts within 15 minutes below its value"));

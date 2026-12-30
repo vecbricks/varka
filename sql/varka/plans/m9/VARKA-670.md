@@ -394,7 +394,41 @@ unit under a day divides by two long constants, the form of `time_bucket` that l
 at two lanes without AVX512DQ (row 790), so in every zone it is declined there too, on that
 measurement: none has timed `date_trunc`.
 
-Open: parts c and d.
+**Part c** is built on `varka-670c-make-timestamp`: `make_timestamp` of a date and a time, by the
+tree of section 3.1, with its date alone and `CAST(time AS TIMESTAMP)`. As before, nothing was
+compiled or run where it was written, and the generated files and the four census lines (the date
+and time form fused) wait for GitHub. Not measured. What differs from the plan:
+
+- **The `try_` forms fuse too.** Section 3.2 left them out as null on an error. Spark gives
+  `try_make_timestamp` and `try_make_timestamp_ltz` of a date and a time the same call as the plain
+  ones, which raises, so they are the same kernel.
+- **On a host of two 64-bit lanes a date that is no literal declines,** in every zone. The kernel
+  guards the date on the long lane as `make_timestamp_ntz` does, whose fused form lost to the row
+  path there (`VARKA-710`). This form was not timed itself. `CAST(time AS TIMESTAMP)` holds a
+  literal date and fuses there.
+- **The local time is shared code.** `VarkaTimeCompiler.makeTimestampNtz` builds it for both
+  functions, with the caller's text for the decline above.
+- **No new range rule.** The rules at hand cover the tree. A batch's local times go from its least
+  day at its least time to its greatest day at its greatest time.
+- **vechrono** has no constructor from a date and a time of its own; its `atZone` resolves a local
+  time by the earlier offset, which is the step taken here. It holds seconds and nanoseconds where a
+  kernel holds one long of microseconds.
+
+What stays on the row engine by name: the six fields, for row 351's decimal seconds; a zone that is
+a column, null or unknown; a literal date whose midnight is no long; and a batch near an end of a
+long, where Spark raises or answers.
+
+**What waits for a cap of 32,** beside the list of part b:
+
+- **Part d, `months_between`.** Its default form rounds to 8 digits and passes 16 steps even under
+  UTC, and each side in a zone that changes needs the end of the month and of the gap: about 26 by
+  hand. The one form that comes to 16 is `roundOff = false` under UTC with its sum reordered, which
+  is not worth an arm of its own. It declines as this row's.
+- **A field of a made timestamp.** In a zone whose offset changes `hour` is 16 deep and fuses, and
+  the date is 13; `minute` and `second` are past 16. Under a fixed offset that is not UTC `hour` is
+  18, since each conversion there is a guard and a sum.
+
+Open: part d.
 
 ## 10. Questions for the owner or the lead
 

@@ -1095,7 +1095,8 @@ final class VarkaTimeCompiler {
       }
       case "makeTimestampNTZ" -> {
         if (args.size() == 2) {
-          return makeTimestampNtz(si, label, args.get(0), args.get(1), inputs, literals, sink);
+          return makeTimestampNtz(si, label, args.get(0), args.get(1),
+              VarkaKernelPlan.TWO_LANE_NTZ_MAKE_REASON, inputs, literals, sink);
         }
       }
       case "getSecondsOfTimeWithFraction", "timeToSeconds" ->
@@ -1177,12 +1178,17 @@ final class VarkaTimeCompiler {
    * <p>A date column is guarded to those days, and a batch holding a live day outside goes to the
    * row engine. A date literal, the one a rewritten cast carries, is checked here instead: it is
    * a slot, so its value is not part of the kernel's shape, and one kernel serves every date.
+   *
+   * <p>{@code make_timestamp} of a date and a time takes the same local time and makes it an
+   * instant ({@code VarkaZoneCompiler}). {@code twoLaneReason} is the caller's text for a date that
+   * is not a literal on a host of two 64-bit lanes.
    */
-  private static Optional<VarkaVectorIR> makeTimestampNtz(
+  static Optional<VarkaVectorIR> makeTimestampNtz(
       StaticInvoke si,
       String label,
       Expression date,
       Expression time,
+      String twoLaneReason,
       VarkaSlotTable inputs,
       VarkaSlotTable literals,
       DeclineSink sink) {
@@ -1195,7 +1201,7 @@ final class VarkaTimeCompiler {
     // than the row path at two 64-bit lanes (VARKA-710). A date literal, the form a rewritten
     // CAST(time AS TIMESTAMP_NTZ) carries, has no guard, did not lose, and stays fused.
     if (!(date instanceof Literal) && sink.declinesTwoLaneChecks()) {
-      return sink.decline(VarkaKernelPlan.TWO_LANE_NTZ_MAKE_REASON, si);
+      return sink.decline(twoLaneReason, si);
     }
     Optional<VarkaVectorIR> d = VarkaNodeCompiler.compileNode(date, inputs, literals, sink);
     if (d.isEmpty()) {

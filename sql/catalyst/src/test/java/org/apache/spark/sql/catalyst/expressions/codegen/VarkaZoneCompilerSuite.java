@@ -92,6 +92,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaZoneNodes.To
 import org.apache.spark.sql.catalyst.util.DateTimeUtils;
 import org.apache.spark.sql.types.DataType;
 import org.apache.spark.sql.types.DataTypes;
+import org.apache.spark.sql.types.TimeType;
 import org.apache.spark.sql.types.TimestampLTZNanosType;
 import org.apache.spark.sql.types.TimestampNTZNanosType;
 
@@ -1204,7 +1205,11 @@ public final class VarkaZoneCompilerSuite {
 
   private static Optional<CompiledVarkaProjection> ofColumn(
       Attribute column, Expression entry, Set<VarkaFamily> off) {
-    Seq<Attribute> columns = CollectionConverters.asScala(List.of(column)).toSeq();
+    return ofColumns(CollectionConverters.asScala(List.of(column)).toSeq(), entry, off);
+  }
+
+  private static Optional<CompiledVarkaProjection> ofColumns(
+      Seq<Attribute> columns, Expression entry, Set<VarkaFamily> off) {
     Seq<NamedExpression> entries =
         CollectionConverters.asScala(List.of(VarkaSqlResolve.named(entry, "o"))).toSeq();
     return VarkaExpressionCompiler.compilePartial(
@@ -1386,6 +1391,96 @@ public final class VarkaZoneCompilerSuite {
         new VarkaAdmission(Set.of(), false)).orElseThrow().fused();
     assertEquals(List.of(new ToLocal(INSTANT, 0)), kernel.outputs());
     assertEquals(List.of("Europe/Paris"), kernel.zones());
+  }
+
+  // ---------------------------------------------------------------------------------------------
+  // make_timestamp of a date and a time
+
+  private static final Seq<Attribute> DATE_AND_TIME = CollectionConverters.asScala(
+      List.<Attribute>of(VarkaSqlResolve.column("d", DataTypes.DateType),
+          VarkaSqlResolve.column("t", new TimeType(TimeType.MICROS_PRECISION())),
+          VarkaSqlResolve.column("z", DataTypes.StringType))).toSeq();
+
+  private static CompiledVarkaProjection made(String sql) {
+    return ofColumns(DATE_AND_TIME, VarkaSqlResolve.parse(sql, DATE_AND_TIME), Set.of())
+        .orElseThrow(() -> new AssertionError(sql + " does not fuse"));
+  }
+
+  @Test
+  @DisplayName("make_timestamp of a date and a time, in every form, is the earlier instant of the "
+      + "local time make_timestamp_ntz makes, in the session's zone or in the literal one")
+  void makeIsTheInstantOfTheNtzTree() {
+    var ntz = made("make_timestamp_ntz(d, t)");
+    var local = ntz.outputs().getFirst();
+    var instant = new ToInstant(local, 0, Resolve.EARLIER);
+    for (String name : List.of("make_timestamp", "make_timestamp_ltz", "try_make_timestamp",
+        "try_make_timestamp_ltz")) {
+      var session = made(name + "(d, t)");
+      assertEquals(List.of(instant), session.outputs(), name);
+      assertEquals(List.of("America/Los_Angeles"), session.zones(), name);
+      assertEquals(ntz.longLiterals(), session.longLiterals(), name);
+      var given = made(name + "(d, t, 'Asia/Kathmandu')");
+      assertEquals(List.of(instant), given.outputs(), name);
+      assertEquals(List.of("Asia/Kathmandu"), given.zones(), name);
+      var utc = made(name + "(d, t, 'UTC')");
+      assertEquals(List.of(local), utc.outputs(), name);
+      assertEquals(List.of(), utc.zones(), name);
+      var fixed = made(name + "(d, t, '+01:00')");
+      assertEquals(List.of(moved(local, 1)), fixed.outputs(), name);
+      assertEquals(List.of(86_400_000_000L, -3_600_000_000L), fixed.longLiterals(), name);
+    }
+  }
+
+  @Test
+  @DisplayName("make_timestamp of a date alone is of its midnight, and a TIME cast to TIMESTAMP is "
+      + "of the current date, whose literal is not guarded")
+  void makeOfADateAndOfATime() {
+    var midnight = made("make_timestamp_ntz(d, TIME'00:00:00')");
+    for (String name : List.of("make_timestamp", "try_make_timestamp")) {
+      var kernel = made(name + "(d)");
+      assertEquals(List.of(new ToInstant(midnight.outputs().getFirst(), 0, Resolve.EARLIER)),
+          kernel.outputs(), name);
+      assertEquals(midnight.longLiterals(), kernel.longLiterals(), name);
+    }
+    var today = made("CAST(t AS TIMESTAMP_NTZ)").outputs().getFirst();
+    assertEquals(List.of(new ToInstant(today, 0, Resolve.EARLIER)),
+        made("CAST(t AS TIMESTAMP)").outputs());
+    assertEquals(made("CAST(t AS TIMESTAMP)").outputs(),
+        made("make_timestamp(DATE'2021-06-01', t)").outputs());
+  }
+
+  @Test
+  @DisplayName("make_timestamp is under the zone family's switch alone, and its hour and its date "
+      + "are within the chain cap")
+  void makeSwitchAndReaders() {
+    var call = VarkaSqlResolve.parse("make_timestamp(d, t)", DATE_AND_TIME);
+    assertEquals(Optional.empty(), ofColumns(DATE_AND_TIME, call, Set.of(VarkaFamily.ZONE)));
+    assertTrue(ofColumns(DATE_AND_TIME, call, Set.of(VarkaFamily.TIME)).isPresent());
+    assertEquals(List.of(VarkaFamily.ZONE), made("make_timestamp(d, t)").families());
+    Map.of("make_timestamp(d, t)", 6, "CAST(make_timestamp(d, t) AS DATE)", 13,
+        "hour(make_timestamp(d, t))", 16).forEach((sql, height) ->
+            assertEquals(height, height(made(sql).outputs().getFirst()), sql));
+  }
+
+  @Test
+  @DisplayName("make_timestamp of a zone column, a null zone, an id of no zone and a literal date "
+      + "with no midnight declines by name, and of a date column on a host of two long lanes")
+  void makeDeclinesByName() {
+    var want = new LinkedHashMap<String, String>();
+    want.put("make_timestamp(d, t, z)", VarkaZoneCompiler.ZONE_COLUMN_REASON);
+    want.put("make_timestamp(d, t, CAST(NULL AS STRING))", VarkaZoneCompiler.NULL_ZONE_REASON);
+    want.put("make_timestamp(DATE'2021-06-01', t, 'Nowhere/Land')",
+        VarkaZoneCompiler.unresolvedReason("Nowhere/Land"));
+    want.put("make_timestamp(DATE'+294247-01-11', t)", "make_timestamp: the date's "
+        + "midnight is not a long count of microseconds, so the row engine answers it, raising "
+        + "where Spark does");
+    for (String zone : List.of("UTC", "+01:00", "America/Los_Angeles")) {
+      want.put("make_timestamp(d, t, '" + zone + "')", VarkaZoneCompiler.TWO_LANE_MAKE_REASON);
+      want.put("make_timestamp(DATE'2021-06-01', t, '" + zone + "')", null);
+    }
+    want.put("CAST(t AS TIMESTAMP)", null);
+    want.forEach((sql, reason) -> assertEquals(reason,
+        convertDecline(VarkaSqlResolve.parse(sql, DATE_AND_TIME), DATE_AND_TIME), sql));
   }
 
   @Test
