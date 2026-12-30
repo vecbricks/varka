@@ -126,17 +126,18 @@ still to be written for them.
 
 ## Where it does not help yet
 
-Take ten years of timestamps in no order. Now every batch spans twenty changes, and a kernel follows
-at most eight. Varka does not guess. It gives the batch back to Spark's own code.
+Take ten years of timestamps in no order. Any 10,000 of them include some from the first year and
+some from the last, so every batch holds all ten years and spans twenty changes. A kernel follows at
+most eight. Varka does not guess. It gives the batch back to Spark's own code.
+
+Sorted data does not have this problem. If the ten years are stored in time order, a batch of this
+size meets at most one change.
+<!-- facts.txt, "2016 to 2025, in time order, batches of 10000 rows: 20 of 1000 span a change, at most 1 changes". Not timed: no benchmark section has ten years in time order. -->
 <!-- Twenty: facts.txt, "America/Los_Angeles 2016 to 2025, in no order, batches of 10000 rows ... at most 20 changes"; the benchmark's ten years, 2020 to 2029, also hold 20 by zoneinfo. Two: ZoneForm.STEPS_2, the default of VarkaEmitOptions. -->
 
 The benchmark says 1.2X there: 52.3 nanoseconds a row against 62.4 for `hour(ts)`. I do not count
 that as a gain, because the kernel ran on none of the 200 batches.
 <!-- 52.3, 62.4 and 1.2X: the Xeon file, section "TIMESTAMP hour(ts), America/Los_Angeles, ten years in no order, no nulls"; its header line says "ran 0 kernel batches and handed 200 to another path". CHECK(owner): "I do not count that as a gain". -->
-
-If the ten years are stored in time order, a batch of this size meets at most one change, and this
-problem does not arise.
-<!-- facts.txt, "2016 to 2025, in time order, batches of 10000 rows: 20 of 1000 span a change, at most 1 changes". Not timed: no benchmark section has ten years in time order. -->
 
 What is being built for the rest is a table. It cuts time into slices of about six days, so short
 that no slice holds two changes, and each row looks up its slice.
