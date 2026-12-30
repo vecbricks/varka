@@ -284,10 +284,14 @@ final class VarkaDecimalCompiler {
           () -> VarkaIntervalCompiler.secondsOf(x.child(), inputs, literals, sink)
               .map(n -> new Scaled(n, (DecimalType) x.dataType())), x, sink);
       // `extract(SECOND FROM ts)`: the microseconds of the local minute, the unscaled value of
-      // its DECIMAL(8, 6). Over a TIMESTAMP_NTZ it declines below.
+      // its DECIMAL(8, 6). The minute of a TIMESTAMP_NTZ is on its own clock, so no zone is read.
       case SecondWithFraction s when VarkaTypes.isLtz(s.child().dataType()) ->
           VarkaNodeCompiler.inFamily(VarkaFamily.ZONE,
               () -> VarkaZoneCompiler.fractionalSecond(s, inputs, literals, sink)
+                  .map(n -> new Scaled(n, (DecimalType) s.dataType())), s, sink);
+      case SecondWithFraction s when VarkaTypes.isNtz(s.child().dataType()) ->
+          VarkaNodeCompiler.inFamily(VarkaFamily.TIME,
+              () -> VarkaTimeCompiler.fractionalSecond(s, inputs, literals, sink)
                   .map(n -> new Scaled(n, (DecimalType) s.dataType())), s, sink);
       // Neither can fail or leave the precision, |-u| = |u| (VARKA-348 0.5), so both wrap: the
       // one overflowing long, Long.MIN_VALUE, is outside every decimal's bound.
