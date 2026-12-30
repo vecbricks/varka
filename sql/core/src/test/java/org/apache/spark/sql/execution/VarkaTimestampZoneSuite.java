@@ -2661,7 +2661,7 @@ public final class VarkaTimestampZoneSuite {
 
   @Test
   @DisplayName("a year's batch of ts + INTERVAL '1' MONTH is answered in the form of two steps")
-  void aYearPlusAMonthAtTwoSteps() {
+  void yearPlusAMonthAtTwoSteps() {
     var sums = new ArrayList<Sum>();
     long first = LocalDate.parse("2021-01-01").toEpochDay() * DAY;
     for (long at = first; at < first + 365 * DAY; at += 6 * HOUR) {

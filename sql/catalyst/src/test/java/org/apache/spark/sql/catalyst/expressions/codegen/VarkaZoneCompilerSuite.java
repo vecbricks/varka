@@ -21,6 +21,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.fail;
 
 import java.time.ZoneId;
 import java.time.ZonedDateTime;
@@ -2032,7 +2033,7 @@ public final class VarkaZoneCompilerSuite {
                 }
               }
               if ((Long) spark._2() != start) {
-                throw new AssertionError(id + ", " + ts + " from " + origin + ": " + start
+                fail(id + ", " + ts + " from " + origin + ": " + start
                     + " is not " + spark._2());
               }
               off.add((Long) spark._1() - k);
