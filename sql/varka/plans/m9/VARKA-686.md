@@ -1182,7 +1182,7 @@ map of the batch's length is not built; the indices are spilled beside the gathe
 of 5 to 8 percent in the laptop's loops; (b) the map for a column operand and the spill for a
 computed one, two lowerings, a new argument of the kernel, and about 250 lines. *Recommended:* (a),
 and (b) only if part d shows a loss in a kernel that matters. The scalar loads stand, in a part of
-their own (5.5).
+their own (5.5). Answered on 30 December 2026: (a).
 
 ## 10. The house rules that bind this row
 
