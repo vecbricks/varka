@@ -888,7 +888,7 @@ class VarkaBatchArgRunnerSuite extends SharedSparkSession with VarkaTestWatchdog
     withTask(ZoneForm.LADDER) { batch =>
       val evaluator = new ZoneEvaluator(compiled(
         Seq(new ToLocal(column(0), 0), new ToInstant(column(0), 0, Resolve.EARLIER)), Seq(0),
-        Seq(losAngeles)))
+        Seq(losAngeles)), provider = VarkaChronoZone.PROVIDER)
       assertDeclined(evaluator, batch(Seq(spread(tenYears))))
       assert(evaluator.counts.emissionFailures.value === 0)
       assert(servedBy(evaluator, batch(Seq(spread(threeChanges)))) === 2)
