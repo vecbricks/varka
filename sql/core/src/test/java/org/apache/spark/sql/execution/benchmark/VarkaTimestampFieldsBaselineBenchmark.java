@@ -88,7 +88,7 @@ public class VarkaTimestampFieldsBaselineBenchmark extends VarkaTimestampBaselin
         Form.one("trunc(ts@, 'MONTH')", Fusion.WHOLE),
         Form.one("time_bucket(INTERVAL '15' MINUTE, ts@)", Fusion.WHOLE),
         Form.one("extract(SECOND FROM ts@)", Fusion.WHOLE),
-        Form.one("time_bucket(INTERVAL '1' DAY, ts@)", Fusion.NONE),
+        Form.one("time_bucket(INTERVAL '1' DAY, ts@)", Fusion.WHOLE),
         Form.one("datediff(ts@, ts2@)", Fusion.WHOLE),
         Form.one("date_add(ts@, 1)", Fusion.WHOLE),
         Form.one("add_months(ts@, 1)", Fusion.WHOLE),

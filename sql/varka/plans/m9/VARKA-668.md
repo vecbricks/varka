@@ -371,9 +371,9 @@ where it was written, and the generated files and the census note wait for GitHu
 - **At two lanes** on an x86 host it declines, as every form that keeps an offset.
 - **The coverage row** is a week, whose divisor `timestampdiff(WEEK, ...)` had proved by name.
 
-Open: part h, on `varka-668h-baseline-sections` from master, whose run comes before the kernels. It
-has a section of `time_bucket(INTERVAL '1' DAY, ts@)`, listed `NONE`: with this part it is `WHOLE`,
-and `NONE` where the session refuses two-lane conditions.
+Part h is merged (#2595), and its run came before the kernels. Its section of
+`time_bucket(INTERVAL '1' DAY, ts@)` was listed `NONE` there: with this part it is `WHOLE`, and
+`NONE` where the session refuses two-lane conditions.
 
 ## 10. Questions for the owner or the lead
 
