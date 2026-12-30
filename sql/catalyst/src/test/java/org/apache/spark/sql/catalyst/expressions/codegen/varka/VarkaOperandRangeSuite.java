@@ -1,0 +1,498 @@
+/*
+ * Licensed to the Apache Software Foundation (ASF) under one or more
+ * contributor license agreements.  See the NOTICE file distributed with
+ * this work for additional information regarding copyright ownership.
+ * The ASF licenses this file to You under the Apache License, Version 2.0
+ * (the "License"); you may not use this file except in compliance with
+ * the License.  You may obtain a copy of the License at
+ *
+ *    http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+package org.apache.spark.sql.catalyst.expressions.codegen.varka;
+
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.lang.management.ManagementFactory;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.OptionalLong;
+import java.util.Random;
+
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.Greatest;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.IfElse;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.Least;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChronoNodes.Year;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes.Compare;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.GuardedRange;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.NarrowLane;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.WidenLane;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.ConstDivide;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.BitOp;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.IntArith;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.IntNeg;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.ColumnRef;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.LiteralSlot;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.NullValue;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaOperandRange.State;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaValueRange.Bounded;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaValueRange.Range;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.BitOpKind;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.CompareOp;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IntOp;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LaneType;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Overflow;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaZoneNodes.Resolve;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaZoneNodes.ToInstant;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaZoneNodes.ToInstantKept;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaZoneNodes.ToLocal;
+
+/**
+ * The rules of {@link VarkaOperandRange}, and their soundness: a value the operand takes outside
+ * the interval would give a row a wrong offset that no fallback catches.
+ */
+@VarkaSuite
+public final class VarkaOperandRangeSuite {
+
+  private static final long M = VarkaBatchArgs.MAX_OFFSET_MICROS;
+  private static final long DAY = 86_400_000_000L;
+  private static final long ODD = 10546875L;
+
+  private static final long[] EDGES = {Long.MIN_VALUE, Long.MIN_VALUE + 1, -(1L << 62),
+      Integer.MIN_VALUE, -1, 0, 1, Integer.MAX_VALUE, 1L << 62, Long.MAX_VALUE - 1,
+      Long.MAX_VALUE};
+
+  private static final ColumnRef A = new ColumnRef(0, LaneType.LONG);
+  private static final ColumnRef B = new ColumnRef(1, LaneType.LONG);
+
+  private static LiteralSlot lit(int slot) {
+    return new LiteralSlot(slot, LaneType.LONG);
+  }
+
+  /** Every ordered pair of {@link #EDGES}. */
+  private static List<long[]> intervals() {
+    var all = new ArrayList<long[]>();
+    for (long a : EDGES) {
+      for (long b : EDGES) {
+        if (a <= b) {
+          all.add(new long[] {a, b});
+        }
+      }
+    }
+    return all;
+  }
+
+  private static VarkaOperandRange compile(VarkaVectorIR tree, long... longLits) {
+    return VarkaOperandRange.compile(tree, new VarkaRangeAnalysis.Literals(
+        i -> (int) longLits[i], i -> OptionalLong.of(longLits[i])));
+  }
+
+  /** The columns' ranges are given, null for a column with no live row. */
+  private record Answer(State state, long[] ends) {}
+
+  private static Answer ask(VarkaOperandRange program, long[]... columns) {
+    var live = new boolean[columns.length];
+    var least = new long[columns.length];
+    var greatest = new long[columns.length];
+    for (int c = 0; c < columns.length; c++) {
+      if (columns[c] != null) {
+        live[c] = true;
+        least[c] = columns[c][0];
+        greatest[c] = columns[c][1];
+      }
+    }
+    var out = new long[2];
+    State state = program.range(live, least, greatest, out);
+    return new Answer(state, out);
+  }
+
+  private static void assertLattice(Range lattice, Answer got, String what) {
+    if (lattice instanceof Bounded b) {
+      assertEquals(State.LIVE, got.state(), what);
+      assertArrayEquals(new long[] {b.lo(), b.hi()}, got.ends(), what);
+    } else {
+      assertEquals(State.UNKNOWN, got.state(), what);
+    }
+  }
+
+  private static long[] iv(long lo, long hi) {
+    return new long[] {lo, hi};
+  }
+  private static void assertLive(long lo, long hi, Answer got) {
+    assertEquals(State.LIVE, got.state());
+    assertArrayEquals(new long[] {lo, hi}, got.ends());
+  }
+
+  @Test
+  @DisplayName("each arithmetic rule equals the lattice's operation, and is unknown where it is")
+  void arithmeticIsTheLattices() {
+    var add = compile(new IntArith(IntOp.ADD, Overflow.WRAP, A, B));
+    var sub = compile(new IntArith(IntOp.SUB, Overflow.WRAP, A, B));
+    var mul = compile(new IntArith(IntOp.MUL, Overflow.WRAP, A, B));
+    var neg = compile(new IntNeg(Overflow.WRAP, A, false));
+    for (long[] l : intervals()) {
+      Range left = VarkaValueRange.of(l[0], l[1]);
+      assertLattice(left.neg(), ask(neg, l), "neg");
+      for (long[] r : intervals()) {
+        Range right = VarkaValueRange.of(r[0], r[1]);
+        assertLattice(left.add(right), ask(add, l, r), "add");
+        assertLattice(left.sub(right), ask(sub, l, r), "sub");
+        assertLattice(left.mul(right), ask(mul, l, r), "mul");
+      }
+    }
+    long bound = 1L << 52;
+    for (long divisor : new long[] {3, ODD, -7}) {
+      var div = compile(new ConstDivide(A, divisor, bound));
+      var values = new ArrayList<>(intervals());
+      values.add(iv(-bound + 1, bound - 1));
+      values.add(iv(-bound, 0));
+      values.add(iv(0, bound));
+      for (long[] l : values) {
+        Range lattice = l[0] > -bound && l[1] < bound
+            ? VarkaValueRange.of(l[0], l[1]).divideBy(divisor) : VarkaValueRange.UNKNOWN;
+        assertLattice(lattice, ask(div, l), "div by " + divisor);
+      }
+    }
+  }
+
+  @Test
+  @DisplayName("a shift right by each count answers the two ends shifted, the count in six bits")
+  void shiftRightKeepsTheOrder() {
+    for (int count = 0; count < 128; count++) {
+      var shift = compile(new BitOp(BitOpKind.SHR, A, lit(0)), count);
+      for (long[] l : intervals()) {
+        assertLive(l[0] >> (count & 63), l[1] >> (count & 63), ask(shift, l));
+      }
+    }
+  }
+
+  /** The floor division by a day as the compiler builds it, with its literals. */
+  private static VarkaOperandRange floorByDay() {
+    var y = new BitOp(BitOpKind.SHR, A, lit(0));
+    var down = new BitOp(BitOpKind.AND, new BitOp(BitOpKind.SHR, y, lit(1)), lit(2));
+    var tree = new ConstDivide(new IntArith(IntOp.ADD, Overflow.WRAP, y, down), ODD,
+        (1L << 50) + ODD);
+    return compile(tree, 13, 63, 1 - ODD);
+  }
+
+  @Test
+  @DisplayName("the floor division by a day is exact at both ends, below, across and above zero")
+  void floorDivisionIsExact() {
+    var program = floorByDay();
+    var random = new Random(688);
+    var cases = new ArrayList<long[]>(List.of(iv(-5 * DAY - 1, -DAY), iv(-DAY + 1, -1),
+        iv(-DAY, DAY), iv(-1, 0), iv(0, DAY - 1), iv(DAY, 7 * DAY + 3),
+        iv(Long.MIN_VALUE, Long.MAX_VALUE)));
+    for (int i = 0; i < 2000; i++) {
+      long a = random.nextLong() >> random.nextInt(50);
+      long b = random.nextLong() >> random.nextInt(50);
+      cases.add(iv(Math.min(a, b), Math.max(a, b)));
+    }
+    for (long[] l : cases) {
+      assertLive(Math.floorDiv(l[0], DAY), Math.floorDiv(l[1], DAY), ask(program, l));
+    }
+  }
+
+  @Test
+  @DisplayName("greatest, least and IF take both operands, and an empty one adds nothing")
+  void hullsTakeBothOperands() {
+    var cond = new Compare(CompareOp.LT, A, B);
+    List<VarkaVectorIR> trees =
+        List.of(new Greatest(A, B), new Least(A, B), new IfElse(cond, A, B));
+    for (VarkaVectorIR tree : trees) {
+      var program = compile(tree);
+      assertLive(10, 400, ask(program, iv(10, 20), iv(300, 400)));
+      assertLive(10, 400, ask(program, iv(300, 400), iv(10, 20)));
+      assertLive(10, 20, ask(program, iv(10, 20), null));
+      assertLive(300, 400, ask(program, null, iv(300, 400)));
+      assertEquals(State.EMPTY, ask(program, null, null).state());
+    }
+  }
+
+  @Test
+  @DisplayName("a strict node over a column with no live row is empty, whatever its other operand")
+  void strictNodesStayEmpty() {
+    long[] whole = iv(Long.MIN_VALUE, Long.MAX_VALUE);
+    List<VarkaVectorIR> trees = List.of(
+        new IntArith(IntOp.ADD, Overflow.WRAP, A, B), new IntArith(IntOp.SUB, Overflow.WRAP, B, A),
+        new IntArith(IntOp.MUL, Overflow.WRAP, A, B), new IntNeg(Overflow.WRAP, B, false),
+        new BitOp(BitOpKind.SHR, B, lit(0)), new ConstDivide(B, 3, 1000), new ToLocal(B, 0),
+        new ToInstant(B, 0, Resolve.EARLIER), new ToInstantKept(B, A, 0),
+        new ToLocal(new IntArith(IntOp.ADD, Overflow.WRAP, A, B), 0),
+        new IntArith(IntOp.ADD, Overflow.WRAP, A, new NullValue(LaneType.LONG)));
+    for (VarkaVectorIR tree : trees) {
+      assertEquals(State.EMPTY, ask(compile(tree, 63), whole, null).state(),
+          VarkaVectorIR.canonical(tree));
+    }
+    assertEquals(State.EMPTY, ask(compile(new NullValue(LaneType.LONG))).state());
+  }
+
+  @Test
+  @DisplayName("an interval that leaves its lane on the way is unknown")
+  void laneLeftIsUnknown() {
+    var sum = new IntArith(IntOp.ADD, Overflow.WRAP, A, lit(0));
+    var past = compile(sum, 1);
+    assertEquals(State.UNKNOWN, ask(past, iv(0, Long.MAX_VALUE)).state());
+    // A later operation brings the ends back inside, and the answer stays unknown.
+    var back = compile(new IntArith(IntOp.SUB, Overflow.WRAP, sum, lit(0)), 1);
+    assertEquals(State.UNKNOWN, ask(back, iv(0, Long.MAX_VALUE)).state());
+    var product = compile(new IntArith(IntOp.MUL, Overflow.WRAP, A, lit(0)), 1000);
+    assertEquals(State.UNKNOWN, ask(product, iv(0, Long.MAX_VALUE / 100)).state());
+    var negation = compile(new IntNeg(Overflow.WRAP, A, false));
+    assertEquals(State.UNKNOWN, ask(negation, iv(Long.MIN_VALUE, 0)).state());
+    var one = new LiteralSlot(0, LaneType.INT);
+    var two = new LiteralSlot(1, LaneType.INT);
+    var intSum = new IntArith(IntOp.SUB, Overflow.WRAP,
+        new IntArith(IntOp.ADD, Overflow.WRAP, one, two), two);
+    var wrapped = compile(new WidenLane(intSum, LaneType.LONG), Integer.MAX_VALUE, 10);
+    assertEquals(State.UNKNOWN, ask(wrapped).state());
+    var narrow = compile(new WidenLane(new NarrowLane(A, LaneType.INT), LaneType.LONG));
+    assertEquals(State.UNKNOWN, ask(narrow, iv(0, 1L << 40)).state());
+    assertLive(-4, 4, ask(narrow, iv(-4, 4)));
+  }
+
+  private static final List<String> ZONES = List.of("Pacific/Kiritimati", "Pacific/Apia",
+      "America/Los_Angeles", "Asia/Kathmandu", "Etc/GMT+12");
+
+  @Test
+  @DisplayName("a zone node widens its operand by 18 hours, and every zone's answer is inside")
+  void zoneNodesWidenByTheGreatestOffset() {
+    List<VarkaVectorIR> nodes = List.of(new ToLocal(A, 0),
+        new ToInstant(A, 0, Resolve.EARLIER), new ToInstant(A, 0, Resolve.GAP_END),
+        new ToInstantKept(A, B, 0));
+    var random = new Random(688);
+    for (VarkaVectorIR node : nodes) {
+      var program = compile(node);
+      for (String zone : ZONES) {
+        var instants = new long[10000];
+        long least = Long.MAX_VALUE;
+        long greatest = Long.MIN_VALUE;
+        for (int i = 0; i < instants.length; i++) {
+          instants[i] = random.nextLong(-2_000_000_000_000_000L, 4_000_000_000_000_000L);
+          least = Math.min(least, instants[i]);
+          greatest = Math.max(greatest, instants[i]);
+        }
+        Answer range = ask(program, iv(least, greatest), iv(-M, M));
+        assertLive(least - M, greatest + M, range);
+        for (int i = 0; i < instants.length; i++) {
+          long kept = random.nextLong(-18L * 3600, 18L * 3600) * 1_000_000L;
+          // The first two rows are the ends of the operand's range.
+          long at = i == 0 ? least : i == 1 ? greatest : instants[i];
+          long value = VarkaReference.mixedValue(node, new long[] {at, kept},
+              new boolean[2], new int[0], new long[0], null, List.of(zone)).getAsLong();
+          assertTrue(value >= range.ends()[0] && value <= range.ends()[1],
+              zone + " " + VarkaVectorIR.canonical(node) + " at " + at);
+        }
+      }
+    }
+  }
+
+  /** A change of America/Los_Angeles, in microseconds. */
+  private static final long CHANGE = 1_730_624_400_000_000L;
+
+  private static long draw(Random random, int regime) {
+    return switch (regime) {
+      case 0 -> random.nextLong(-2000, 2001);
+      case 1 -> CHANGE + random.nextLong(-2 * DAY, 2 * DAY);
+      default -> random.nextBoolean()
+          ? Long.MIN_VALUE + random.nextLong(3 * M)
+          : Long.MAX_VALUE - random.nextLong(3 * M);
+    };
+  }
+
+  /** One random tree over two long columns and long literals, which it appends to. */
+  private static final class Trees {
+    private final Random random;
+    private final List<Long> literals = new ArrayList<>();
+
+    Trees(Random random) {
+      this.random = random;
+    }
+
+    private LiteralSlot literal(long value) {
+      literals.add(value);
+      return lit(literals.size() - 1);
+    }
+
+    private VarkaVectorIR leaf() {
+      return switch (random.nextInt(8)) {
+        case 0, 1, 2 -> A;
+        case 3, 4, 5 -> B;
+        case 6 -> literal(draw(random, random.nextInt(3)));
+        default -> literal(random.nextLong(-5, 6));
+      };
+    }
+
+    private Overflow mode() {
+      return Overflow.values()[random.nextInt(Overflow.values().length)];
+    }
+
+    private Overflow checked() {
+      return random.nextBoolean() ? Overflow.FAIL : Overflow.NULL;
+    }
+
+    VarkaVectorIR tree(int depth) {
+      if (depth == 0 || random.nextInt(4) == 0) {
+        return leaf();
+      }
+      int d = depth - 1;
+      return switch (random.nextInt(16)) {
+        case 0 -> new IntArith(IntOp.ADD, mode(), tree(d), tree(d));
+        case 1 -> new IntArith(IntOp.SUB, mode(), tree(d), tree(d));
+        // The reference has no checked long multiply.
+        case 2 -> new IntArith(IntOp.MUL, Overflow.WRAP, tree(d), tree(d));
+        case 3 -> new IntNeg(mode(), tree(d), false);
+        case 4 -> new Greatest(tree(d), tree(d));
+        case 5 -> new Least(tree(d), tree(d));
+        case 6 -> new IfElse(new Compare(CompareOp.LT, leaf(), leaf()), tree(d), tree(d));
+        case 7 -> {
+          long bound = draw(random, random.nextInt(2));
+          yield new GuardedRange(tree(d), bound - DAY, bound + DAY, checked());
+        }
+        case 8 -> new WidenLane(new NarrowLane(tree(d), LaneType.INT), LaneType.LONG);
+        case 9 -> new BitOp(BitOpKind.SHR, tree(d), literal(random.nextInt(70)));
+        case 10 -> {
+          var shifted = new BitOp(BitOpKind.SHR, tree(d),
+              literal(random.nextBoolean() ? 63 : random.nextInt(64)));
+          yield new BitOp(BitOpKind.AND, shifted, tree(d));
+        }
+        case 11 -> new ConstDivide(tree(d), random.nextBoolean() ? ODD : -7, 1L << 52);
+        case 12 -> new ToLocal(tree(d), 0);
+        case 13 -> new ToInstant(tree(d), 0,
+            random.nextBoolean() ? Resolve.EARLIER : Resolve.GAP_END);
+        case 14 -> new ToInstantKept(tree(d), leaf(), 0);
+        default -> {
+          var y = new BitOp(BitOpKind.SHR, tree(d), literal(13));
+          var down = new BitOp(BitOpKind.AND, new BitOp(BitOpKind.SHR, y, literal(63)),
+              literal(1 - ODD));
+          yield new ConstDivide(new IntArith(IntOp.ADD, Overflow.WRAP, y, down), ODD,
+              (1L << 50) + ODD);
+        }
+      };
+    }
+  }
+
+  @Test
+  @DisplayName("every value of a random tree over random columns is inside its interval")
+  void randomTreesAreSound() {
+    long seed = Long.getLong("varka.fuzz.seed", 688L);
+    var random = new Random(seed);
+    int draws = 2000;
+    int rows = 64;
+    int live = 0;
+    for (int draw = 0; draw < draws; draw++) {
+      var trees = new Trees(random);
+      VarkaVectorIR tree = trees.tree(4);
+      var values = new long[rows][2];
+      var nulls = new boolean[rows][2];
+      var columns = new long[2][];
+      for (int c = 0; c < 2; c++) {
+        int regime = random.nextInt(3);
+        int nullness = random.nextInt(3);
+        long least = Long.MAX_VALUE;
+        long greatest = Long.MIN_VALUE;
+        for (int r = 0; r < rows; r++) {
+          values[r][c] = draw(random, regime);
+          nulls[r][c] = nullness == 2 || (nullness == 1 && random.nextInt(3) == 0);
+          if (!nulls[r][c]) {
+            least = Math.min(least, values[r][c]);
+            greatest = Math.max(greatest, values[r][c]);
+          }
+        }
+        columns[c] = least <= greatest ? iv(least, greatest) : null;
+      }
+      long[] longLits = trees.literals.stream().mapToLong(Long::longValue).toArray();
+      var literals = new VarkaRangeAnalysis.Literals(
+          i -> 0, i -> OptionalLong.of(longLits[i]));
+      if (!VarkaOperandRange.supports(tree)) {
+        continue;
+      }
+      Answer got = ask(VarkaOperandRange.compile(tree, literals), columns);
+      if (got.state() == State.UNKNOWN) {
+        continue;
+      }
+      live += got.state() == State.LIVE ? 1 : 0;
+      for (int r = 0; r < rows; r++) {
+        OptionalLong value = VarkaReference.mixedValue(tree, values[r], nulls[r], new int[0],
+            longLits, null, List.of("America/Los_Angeles"));
+        if (value.isPresent()) {
+          long v = value.getAsLong();
+          assertTrue(got.state() == State.LIVE && v >= got.ends()[0] && v <= got.ends()[1],
+              "seed " + seed + " draw " + draw + " row " + r + ": " + v + " outside "
+                  + got.state() + " [" + got.ends()[0] + ", " + got.ends()[1] + "] of "
+                  + VarkaVectorIR.canonical(tree) + " over literals " + trees.literals);
+        }
+      }
+    }
+    assertTrue(live >= draws / 10, live + " live of " + draws + ", seed " + seed);
+  }
+
+  @Test
+  @DisplayName("a node with no rule is named, and a tree past the operation cap is refused")
+  void nodesWithNoRuleAreNamed() {
+    var xor = new BitOp(BitOpKind.XOR, A, B);
+    var cases = Map.<VarkaVectorIR, String>of(
+        xor, "BitOp/LONG",
+        new IntArith(IntOp.ADD, Overflow.WRAP, A, xor), "BitOp/LONG",
+        new Year(new ColumnRef(0, LaneType.INT)), "Year/INT",
+        new IntNeg(Overflow.WRAP, A, true), "IntNeg/LONG",
+        new ColumnRef(0, LaneType.INT), "ColumnRef/INT",
+        new BitOp(BitOpKind.SHR, A, B), "BitOp/LONG",
+        new BitOp(BitOpKind.AND, A, B), "BitOp/LONG");
+    cases.forEach((tree, name) -> {
+      assertEquals(name, VarkaOperandRange.unsupported(tree));
+      assertFalse(VarkaOperandRange.supports(tree));
+      var thrown = assertThrows(IllegalArgumentException.class, () -> compile(tree));
+      assertTrue(thrown.getMessage().contains(name), thrown.getMessage());
+    });
+    String past = "more than 256 range operations";
+    VarkaVectorIR chain = A;
+    for (int i = 0; i < 300; i++) {
+      chain = new IntArith(IntOp.ADD, Overflow.WRAP, chain, B);
+    }
+    assertEquals(past, VarkaOperandRange.unsupported(chain));
+    // A shared subtree counts once a path: 2^60 paths, refused at the cap.
+    VarkaVectorIR shared = A;
+    for (int i = 0; i < 60; i++) {
+      shared = new Greatest(shared, shared);
+    }
+    assertEquals(past, VarkaOperandRange.unsupported(shared));
+  }
+
+  @Test
+  @DisplayName("an evaluation allocates nothing")
+  void evaluationAllocatesNothing() {
+    var program = floorByDay();
+    var live = new boolean[] {true};
+    var least = new long[] {-3 * DAY};
+    var greatest = new long[] {5 * DAY};
+    var out = new long[2];
+    for (int i = 0; i < 20_000; i++) {
+      program.range(live, least, greatest, out);
+    }
+    var threads = (com.sun.management.ThreadMXBean) ManagementFactory.getThreadMXBean();
+    long id = Thread.currentThread().threadId();
+    int calls = 100_000;
+    long before = threads.getThreadAllocatedBytes(id);
+    for (int i = 0; i < calls; i++) {
+      program.range(live, least, greatest, out);
+    }
+    long allocated = threads.getThreadAllocatedBytes(id) - before;
+    assertTrue(allocated < calls, allocated + " bytes over " + calls + " calls");
+    assertArrayEquals(new long[] {-3, 5}, out);
+  }
+}
