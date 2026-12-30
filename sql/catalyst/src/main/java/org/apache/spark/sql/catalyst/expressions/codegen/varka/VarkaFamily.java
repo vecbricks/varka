@@ -65,8 +65,9 @@ public enum VarkaFamily {
       + " make_timestamp_ntz(date, time) and the cast of a TIME to TIMESTAMP_NTZ,"
       + " TIMESTAMP_NTZ minus TIMESTAMP_NTZ, a TIMESTAMP_NTZ plus or minus a day-time interval,"
       + " timestampadd of a TIMESTAMP_NTZ by a unit from a microsecond to a week,"
-      + " time_bucket of a TIMESTAMP_NTZ by a day-time width, and timestamp_seconds,"
-      + " timestamp_millis, timestamp_micros, unix_seconds, unix_millis and unix_micros"),
+      + " time_bucket of a TIMESTAMP_NTZ by a day-time width, timestamp_seconds,"
+      + " timestamp_millis, timestamp_micros, unix_seconds, unix_millis and unix_micros, and the"
+      + " casts of a TIMESTAMP to an integral type"),
   /** {@code VarkaConditionCompiler.compileCond}, reached outside the chain. */
   PREDICATE("predicate", "predicate", "the comparisons, IN over dates and year-month intervals,"
       + " IS NULL and IS NOT NULL, AND, OR and NOT, wherever they sit: a filter's predicates, so"

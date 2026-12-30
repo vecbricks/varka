@@ -393,6 +393,11 @@ final class VarkaTimeCompiler {
       case Cast c when c.dataType() instanceof TimeType to
           && VarkaTypes.isNtz(c.child().dataType()) ->
           () -> ntzToTime(c, to, inputs, literals, sink);
+      // CAST(ts AS TINYINT | SMALLINT | INT | BIGINT): the whole seconds since the epoch, which
+      // no time zone moves.
+      case Cast c when VarkaTypes.isLtz(c.child().dataType())
+          && c.dataType() instanceof IntegralType ->
+          () -> instantToIntegral(c, inputs, literals, sink);
       // CAST(time AS TIMESTAMP_NTZ) takes its date from CURRENT_DATE. The optimizer's
       // ComputeCurrentTime rewrites it to `make_timestamp_ntz(<the query's date>, time)` before
       // a plan reaches Varka, which the StaticInvoke arm above lowers; a cast left unrewritten
@@ -512,6 +517,36 @@ final class VarkaTimeCompiler {
       if (range.max() >= DateTimeConstants.SECONDS_PER_DAY - 1) {
         return new NarrowLane(seconds, target);
       }
+      Overflow mode = VarkaNodeCompiler.overflowOf(c.evalMode()) == Overflow.FAIL
+          ? Overflow.FAIL : Overflow.NULL;
+      return new NarrowLane(new GuardedRange(seconds, range.min(), range.max(), mode), target);
+    });
+  }
+
+  /**
+   * {@code CAST(ts AS <integral>)}: Spark's {@code timestampToLong}, the floor division of the
+   * instant's microseconds by a million ({@code Cast.castToLong} and its kin), so an instant
+   * before the epoch rounds down. A {@code BIGINT} holds every quotient and cannot fail. A
+   * narrower target takes the quotient under a guard of its range: past it Spark raises {@code
+   * CAST_OVERFLOW} under ANSI and answers null under {@code LEGACY} and {@code TRY}, unlike a
+   * narrowing of an integral value, which keeps the low bits under {@code LEGACY}. At two long
+   * lanes the guarded casts decline, and the {@code BIGINT} one does without AVX512DQ.
+   */
+  private static Optional<VarkaVectorIR> instantToIntegral(
+      Cast c,
+      VarkaSlotTable inputs,
+      VarkaSlotTable literals,
+      DeclineSink sink) {
+    LaneType target = VarkaTypes.lane(c.dataType()).orElseThrow();
+    if (sink.declinesTwoLaneChecks() && (target != LaneType.LONG || conversionsFallBack(sink))) {
+      return sink.decline(VarkaKernelPlan.TWO_LANE_INSTANT_CAST_REASON, c);
+    }
+    return longOperand(c.child(), inputs, literals, sink).map(t -> {
+      VarkaVectorIR seconds = VarkaNodeCompiler.secondsOfMicros(t, sink);
+      if (target == LaneType.LONG) {
+        return seconds;
+      }
+      VarkaTypes.IntegralRange range = VarkaTypes.integralRange(target);
       Overflow mode = VarkaNodeCompiler.overflowOf(c.evalMode()) == Overflow.FAIL
           ? Overflow.FAIL : Overflow.NULL;
       return new NarrowLane(new GuardedRange(seconds, range.min(), range.max(), mode), target);

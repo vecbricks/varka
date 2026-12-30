@@ -31,8 +31,9 @@ import org.apache.spark.sql.types.DataTypes;
  * instant, and the microsecond before and at each of the two changes of 2021 in
  * {@code America/Los_Angeles}. The pair is {@code x - y} (the census entry {@code ntz_minus_ntz},
  * which admits {@code ltz}), the difference of two local times, over values whose every pair stays
- * a long; the overflow check runs it over the extremes. The checks resolve under UTC. A cast that
- * does not fuse is owed to the row {@code casts.tsv} names.
+ * a long; the overflow check runs it over the extremes. The checks resolve under UTC. The casts to
+ * the integral types run over {@link #castValues}; a cast that does not fuse is owed to the row
+ * {@code casts.tsv} names.
  *
  * <p>In its own JVM: a cast to {@code DATE} runs a kernel of both lanes, whose int species is the
  * long species' width beside the int lane's own.
@@ -57,6 +58,28 @@ public final class VarkaTimestampConformanceSuite extends VarkaTypeConformance {
   @Override
   protected List<OverflowForm> overflowForms() {
     return List.of(new OverflowForm("x - y", "ntz_minus_ntz"));
+  }
+
+  /**
+   * A cast to an integral type takes the whole seconds, rounded down, and a target narrower than
+   * {@code BIGINT} raises past its range: the checks run over the counts at the ends of each
+   * target's seconds, so that the values Spark answers compare more than zeros.
+   */
+  @Override
+  protected long[] castValues(String to) {
+    return switch (to) {
+      case "int" -> secondsWithin(Integer.MIN_VALUE, Integer.MAX_VALUE);
+      case "short" -> secondsWithin(Short.MIN_VALUE, Short.MAX_VALUE);
+      case "byte" -> secondsWithin(Byte.MIN_VALUE, Byte.MAX_VALUE);
+      default -> null;
+    };
+  }
+
+  /** The microseconds around both ends of the seconds {@code [lo, hi]} and around zero. */
+  private static long[] secondsWithin(long lo, long hi) {
+    long second = 1_000_000L;
+    return new long[] {lo * second - 1, lo * second, lo * second + 1, -second - 1, -second, -1, 0,
+        1, second - 1, second, hi * second, (hi + 1) * second - 1, (hi + 1) * second};
   }
 
   /** A literal for the instant {@code micros}: the UTC wall clock it counts to, ending in Z. */

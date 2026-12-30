@@ -409,6 +409,7 @@ final class VarkaProofFiles {
     floorDivDay(out);
     truncDivDay(out);
     floorDivUnit(out, "unix_millis(ts)", DateTimeConstants.MICROS_PER_MILLIS);
+    secondsOfMicros(out);
     timeBucket(out);
     anyWidth(out);
     return out.toString();
@@ -707,6 +708,66 @@ final class VarkaProofFiles {
     unbiased.add("(define-fun q () Int (jlong.add (jlong.mul h " + a + ") (jlong.div (jlong.add "
         + "(jlong.mul h " + b + ") l) " + m + ")))");
     unbiased.add("(assert (not (= q (jlong.floorDiv x " + unit + "))))");
+    check(out, "without the bias the truncating division is not the floor", "sat", unbiased);
+  }
+
+  /**
+   * {@code CAST(ts AS BIGINT)}: {@code Math.floorDiv(x, 10^6)} as {@code
+   * VarkaNodeCompiler.secondsOfMicros} builds it (row 669). The odd part 15,625 leaves the shifted
+   * count 57 bits, past {@code ConstDivide}'s range, so the count is cut into a high part
+   * {@code h = x >> 38} and 32 low bits {@code l}, and only {@code s = h * B + l + K * 15625} is
+   * divided, which is non-negative and under the bound the compiler states. The steps are the
+   * wrapping operators of the prelude, so that nothing wraps is part of each claim. That both
+   * forms of the division by 15,625 are exact there is {@code decimal_divide.smt2}'s.
+   */
+  private static void secondsOfMicros(StringBuilder out) {
+    long million = DateTimeConstants.MICROS_PER_SECOND;
+    int k = Long.numberOfTrailingZeros(million);
+    long d = million >> k;
+    long low = 1L << 32;
+    long a = low / d;
+    long b = low % d;
+    long bias = 1L << (31 - k);
+    long bound = bias * (b + d) + low;
+    out.append("\n; CAST(ts AS BIGINT): floorDiv(x, ").append(million).append(") = h * ").append(a)
+        .append(" + s / ").append(d).append(" - ").append(bias).append(", h = x >> ")
+        .append(k + 32).append(", s = h * ").append(b).append(" + l + ").append(bias * d)
+        .append(", l the low 32 bits of x >> ").append(k).append("\n");
+    var parts = List.of("(declare-const x Int)", "(assert (jlong.in x))",
+        "(define-fun h () Int (jlong.shr x " + (k + 32) + "))",
+        "(define-fun l () Int (jlong.and.low (jlong.shr x " + k + ") " + low + "))");
+    var cut = new ArrayList<>(parts);
+    cut.add("(assert (not (and (= (jlong.shr x " + k + ") (+ (* h " + low + ") l)) (<= 0 l) (< l "
+        + low + ") (<= " + lit(-bias) + " h) (< h " + bias + "))))");
+    check(out, "the high part and the low 32 bits are the shifted count, the high part in ["
+        + -bias + ", " + bias + ")", "unsat", cut);
+    var steps = new ArrayList<>(parts);
+    steps.add("(define-fun s () Int (jlong.add (jlong.add (jlong.mul h " + b + ") l) " + bias * d
+        + "))");
+    var dividend = new ArrayList<>(steps);
+    dividend.add("(assert (not (and (<= 0 s) (< s " + bound + "))))");
+    check(out, "the dividend s lies in [0, " + bound + "), the bound the compiler states",
+        "unsat", dividend);
+    // The identity in two linear steps, which cvc5 does not find in one: the shift, then the split
+    // over a high part and low bits that are any the first claim allows.
+    check(out, "the seconds are the shifted count floor-divided by " + d + ", for every long x",
+        "unsat", List.of("(declare-const x Int)", "(assert (jlong.in x))",
+            "(assert (not (= (jlong.floorDiv (jlong.shr x " + k + ") " + d + ") (jlong.floorDiv x "
+                + million + "))))"));
+    check(out, "and h * " + a + " + s / " + d + " - " + bias + " is that quotient, for every high "
+        + "part and low bits", "unsat",
+        List.of("(declare-const h Int)", "(declare-const l Int)",
+            "(assert (and (<= " + lit(-bias) + " h) (< h " + bias + ")))",
+            "(assert (and (<= 0 l) (< l " + low + ")))",
+            "(define-fun s () Int (jlong.add (jlong.add (jlong.mul h " + b + ") l) " + bias * d
+                + "))",
+            "(define-fun q () Int (jlong.add (jlong.mul h " + a + ") (jlong.sub (jlong.div s "
+                + d + ") " + bias + ")))",
+            "(assert (not (= q (jlong.floorDiv (+ (* h " + low + ") l) " + d + "))))"));
+    var unbiased = new ArrayList<>(parts);
+    unbiased.add("(define-fun q () Int (jlong.add (jlong.mul h " + a + ") (jlong.div (jlong.add "
+        + "(jlong.mul h " + b + ") l) " + d + ")))");
+    unbiased.add("(assert (not (= q (jlong.floorDiv x " + million + "))))");
     check(out, "without the bias the truncating division is not the floor", "sat", unbiased);
   }
 

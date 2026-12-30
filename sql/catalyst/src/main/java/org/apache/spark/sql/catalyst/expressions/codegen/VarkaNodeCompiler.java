@@ -1221,6 +1221,49 @@ final class VarkaNodeCompiler {
   }
 
   /**
+   * {@code Math.floorDiv(x, 1000000)} over every long {@code x}: the whole seconds of a count of
+   * microseconds, rounded down. {@link #floorDivLong} refuses a million, whose odd part 15,625
+   * leaves a shifted dividend of 57 bits, past {@link ConstDivide}'s exact range, so the shifted
+   * count is cut in two and only a remainder of 40 bits is divided.
+   *
+   * <p>With {@code y = x >> 6}, {@code D = 15625}, {@code h = y >> 32} and {@code l} the low 32
+   * bits of {@code y}, and {@code 2^32 = A * D + B}:
+   *
+   * <pre>floorDiv(x, 10^6) = floorDiv(h * 2^32 + l, D) = h * A + floorDiv(h * B + l, D)</pre>
+   *
+   * <p>{@code h} is at least {@code -2^25}, so adding {@code K * D} with {@code K = 2^25} makes
+   * the last dividend non-negative, where the truncating division floors, and its quotient is
+   * {@code K} too great. Nothing here wraps. {@code long_divide.smt2} holds each step for every
+   * long. The split is the one vechrono's {@code EpochUnits} divides by.
+   */
+  static VarkaVectorIR secondsOfMicros(VarkaVectorIR x, DeclineSink sink) {
+    VarkaVectorIR high = new BitOp(BitOpKind.SHR, x, sink.longSlot(SECONDS_SHIFT + 32));
+    VarkaVectorIR low = new BitOp(BitOpKind.AND,
+        new BitOp(BitOpKind.SHR, x, sink.longSlot(SECONDS_SHIFT)), sink.longSlot(0xFFFF_FFFFL));
+    VarkaVectorIR rest = wrapping(IntOp.ADD, wrapping(IntOp.ADD,
+        wrapping(IntOp.MUL, high, sink.longSlot((1L << 32) % SECONDS_ODD)), low),
+        sink.longSlot(SECONDS_BIAS * SECONDS_ODD));
+    return wrapping(IntOp.ADD,
+        wrapping(IntOp.MUL, high, sink.longSlot((1L << 32) / SECONDS_ODD)),
+        wrapping(IntOp.SUB, new ConstDivide(rest, SECONDS_ODD, SECONDS_REST_BOUND),
+            sink.longSlot(SECONDS_BIAS)));
+  }
+
+  /** {@code 10^6 = 2^6 * 15625}: the shift and the odd part of {@link #secondsOfMicros}. */
+  private static final int SECONDS_SHIFT =
+      Long.numberOfTrailingZeros(DateTimeConstants.MICROS_PER_SECOND);
+  private static final long SECONDS_ODD = DateTimeConstants.MICROS_PER_SECOND >> SECONDS_SHIFT;
+  /** The magnitude of the least high half: {@code 2^(63 - 6 - 32)}. */
+  private static final long SECONDS_BIAS = 1L << (31 - SECONDS_SHIFT);
+  /** Above every dividend: the greatest high half's part, the bias and the low half. */
+  private static final long SECONDS_REST_BOUND =
+      SECONDS_BIAS * ((1L << 32) % SECONDS_ODD + SECONDS_ODD) + (1L << 32);
+
+  private static IntArith wrapping(IntOp op, VarkaVectorIR left, VarkaVectorIR right) {
+    return new IntArith(op, Overflow.WRAP, left, right);
+  }
+
+  /**
    * The microsecond of the day of an NTZ count {@code t}, {@code Math.floorMod(t, D)}: the count
    * less its day times {@code D}. The product wraps only at the lowest day, where the difference
    * wraps back, so the result is exact modulo {@code 2^64} and lies in {@code [0, D)}; that it is

@@ -4132,6 +4132,31 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
     }
   }
 
+  test("a TIMESTAMP cast to an integral type declines on a two-lane host: the narrower targets " +
+      "always, BIGINT where the conversions fall back") {
+    // The range guard of a narrower target is a long-lane mask, slow at two long lanes with
+    // AVX512DQ too; the BIGINT cast is the division alone, which that feature makes fast.
+    val instant = AttributeReference("ts", TimestampType)()
+    val twoLane = new VarkaAdmission(java.util.Set.of(), true)
+    def reasons(e: Expression, admission: VarkaAdmission,
+        options: VarkaEmitOptions = VarkaEmitOptions.DEFAULTS): Seq[String] =
+      VarkaExpressionCompiler.declines(Seq(out(e)), Seq(instant), options,
+        admission).asScala.values.map(_.reason).toSeq
+    val avx2 = VarkaEmitOptions.DEFAULTS.withUseAVX(2)
+    val avx512 = VarkaEmitOptions.DEFAULTS.withUseAVX(VarkaEmitOptions.AVX512_LEVEL)
+    val declined = Seq(VarkaKernelPlan.TWO_LANE_INSTANT_CAST_REASON)
+    for (target <- Seq(LongType, IntegerType, ShortType, ByteType)) {
+      val e = Cast(instant, target)
+      for (o <- Seq(VarkaEmitOptions.DEFAULTS, avx2)) {
+        assert(reasons(e, twoLane, o) === declined, e)
+      }
+      assert(reasons(e, twoLane, avx512) === (if (target == LongType) Nil else declined), e)
+      for (o <- Seq(VarkaEmitOptions.DEFAULTS, avx2, avx512)) {
+        assert(reasons(e, VarkaAdmission.NO_HOST_REFUSAL, o).isEmpty, e)
+      }
+    }
+  }
+
   test("time_bucket of an NTZ value by two long divisions declines on a two-lane host whose " +
       "conversions fall back") {
     // A width under a day that divides it, or more than one whole day, divides by a long

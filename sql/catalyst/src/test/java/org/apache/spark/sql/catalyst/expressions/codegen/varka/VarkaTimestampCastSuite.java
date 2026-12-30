@@ -1,0 +1,290 @@
+/*
+ * Licensed to the Apache Software Foundation (ASF) under one or more
+ * contributor license agreements.  See the NOTICE file distributed with
+ * this work for additional information regarding copyright ownership.
+ * The ASF licenses this file to You under the Apache License, Version 2.0
+ * (the "License"); you may not use this file except in compliance with
+ * the License.  You may obtain a copy of the License at
+ *
+ *    http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package org.apache.spark.sql.catalyst.expressions.codegen.varka;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.fail;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
+
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+import java.util.Random;
+import java.util.TreeSet;
+import java.util.concurrent.atomic.AtomicInteger;
+
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+
+import scala.Enumeration;
+import scala.Option;
+import scala.jdk.javaapi.CollectionConverters;
+
+import org.apache.spark.sql.catalyst.expressions.Attribute;
+import org.apache.spark.sql.catalyst.expressions.Cast;
+import org.apache.spark.sql.catalyst.expressions.EvalMode;
+import org.apache.spark.sql.catalyst.expressions.Expression;
+import org.apache.spark.sql.catalyst.expressions.codegen.CompiledVarkaProjection;
+import org.apache.spark.sql.catalyst.expressions.codegen.VarkaDecline;
+import org.apache.spark.sql.catalyst.expressions.codegen.VarkaExpressionCompiler;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaKernelChecks.LongBatch;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaKernelChecks.SparkAnswers;
+import org.apache.spark.sql.catalyst.util.DateTimeConstants;
+import org.apache.spark.sql.types.DataType;
+import org.apache.spark.sql.types.DataTypes;
+
+/**
+ * The casts of a {@code TIMESTAMP} that read no time zone, at their edges (row 669 of
+ * `m9/PLAN.md`): to {@code BIGINT}, {@code INT}, {@code SMALLINT} and {@code TINYINT}. Each is
+ * the whole seconds since the epoch, rounded down, and a target that cannot hold them raises
+ * under ANSI and is null under LEGACY and TRY. Every kernel's rows are held to
+ * {@link VarkaSparkOracle}, Spark's own {@code Cast.eval}, dense and with nulls, on both narrow
+ * arms and at two and eight long lanes as well as the default.
+ *
+ * <p>In its own JVM: a cast to a narrower type runs a kernel of two lanes, whose narrow species is
+ * the long species' lane count.
+ */
+@VarkaSuite(ownJvm = true)
+public final class VarkaTimestampCastSuite {
+
+  private static final long SECOND = DateTimeConstants.MICROS_PER_SECOND;
+
+  private static final AtomicInteger CLASS_COUNTER = new AtomicInteger();
+
+  private static final Attribute TS = VarkaSqlResolve.column("ts", DataTypes.TimestampType);
+
+  /** A target, with the seconds it holds. */
+  private record Target(DataType type, long min, long max) {}
+
+  private static final Target BIGINT =
+      new Target(DataTypes.LongType, Long.MIN_VALUE, Long.MAX_VALUE);
+
+  private static final List<Target> NARROWER = List.of(
+      new Target(DataTypes.IntegerType, Integer.MIN_VALUE, Integer.MAX_VALUE),
+      new Target(DataTypes.ShortType, Short.MIN_VALUE, Short.MAX_VALUE),
+      new Target(DataTypes.ByteType, Byte.MIN_VALUE, Byte.MAX_VALUE));
+
+  private static final List<Enumeration.Value> MODES =
+      List.of(EvalMode.LEGACY(), EvalMode.ANSI(), EvalMode.TRY());
+
+  /** The options each cast runs at: both narrow arms at the default, 128 and 512 bits. */
+  private static List<VarkaEmitOptions> arms() {
+    var out = new ArrayList<VarkaEmitOptions>();
+    for (int lanes : new int[] {0, 2, 8}) {
+      for (boolean narrow : new boolean[] {true, false}) {
+        var arm = VarkaMatrixRuns.BASE.toBuilder().narrowLanes(narrow);
+        out.add((lanes == 0 ? arm : arm.lanesOverride(lanes)).build());
+      }
+    }
+    return out;
+  }
+
+  /** {@code v} and its neighbours, but those past an end of the long range. */
+  private static void around(long v, TreeSet<Long> out) {
+    for (long delta = -2; delta <= 2; delta++) {
+      if (delta < 0 ? v >= Long.MIN_VALUE - delta : v <= Long.MAX_VALUE - delta) {
+        out.add(v + delta);
+      }
+    }
+  }
+
+  /**
+   * The counts the division is cut at: zero, the long range's ends, the seconds on both sides of
+   * the epoch and beside both ends, the counts where the high half steps ({@code 2^38}) at its
+   * least, middle and greatest, each power of two, and a spread of every magnitude.
+   */
+  private static long[] counts() {
+    var out = new TreeSet<Long>();
+    for (long v : new long[] {0, Long.MIN_VALUE, Long.MAX_VALUE, Long.MAX_VALUE / SECOND * SECOND,
+        Long.MIN_VALUE / SECOND * SECOND, -62135596800000000L, 253402300799999999L}) {
+      around(v, out);
+    }
+    for (long s : new long[] {-3, -2, -1, 1, 2, 3, 15_624, 15_625, 15_626}) {
+      around(s * SECOND, out);
+      around(s << 38, out);
+      around(Long.MIN_VALUE + (Math.abs(s) << 38), out);
+      around(Long.MAX_VALUE - (Math.abs(s) << 38), out);
+    }
+    for (int k = 0; k < 63; k++) {
+      around(1L << k, out);
+      around(-(1L << k), out);
+    }
+    var random = new Random(669);
+    for (int n = 0; n < 4000; n++) {
+      long v = random.nextLong() >> random.nextInt(64);
+      out.add(v);
+      out.add(Math.floorDiv(v, SECOND) == Long.MIN_VALUE / SECOND - 1
+          ? v : Math.floorDiv(v, SECOND) * SECOND);
+    }
+    return out.stream().mapToLong(Long::longValue).toArray();
+  }
+
+  /** The first and last microsecond of the seconds at both ends of {@code to}, inside it. */
+  private static long[] inside(Target to) {
+    return new long[] {to.min() * SECOND, to.min() * SECOND + 1, to.min() * SECOND + SECOND - 1,
+        -SECOND - 1, -SECOND, -1, 0, 1, SECOND - 1, SECOND, to.max() * SECOND,
+        to.max() * SECOND + SECOND - 1};
+  }
+
+  /** The nearest counts past each end of {@code to}, and the long range's ends. */
+  private static long[] outside(Target to) {
+    return new long[] {to.min() * SECOND - 1, (to.max() + 1) * SECOND, Long.MIN_VALUE,
+        Long.MAX_VALUE};
+  }
+
+  @Test
+  @DisplayName("a TIMESTAMP cast to BIGINT is its seconds rounded down, for counts across the "
+      + "whole long range, in each mode; it cannot fail")
+  void toBigint() {
+    long[] counts = counts();
+    for (var mode : MODES) {
+      for (VarkaEmitOptions options : arms()) {
+        Kernel k = kernel(BIGINT, mode, options);
+        assertTrue(k.answers(counts), k.name() + " declined a batch");
+      }
+    }
+  }
+
+  @Test
+  @DisplayName("a TIMESTAMP cast to INT, SMALLINT and TINYINT answers every second the type holds; "
+      + "one past an end declines the batch under ANSI, where Spark raises, and is null under "
+      + "LEGACY and TRY")
+  void toNarrower() {
+    var cancelled = new ArrayList<String>();
+    for (Target to : NARROWER) {
+      for (var mode : MODES) {
+        for (VarkaEmitOptions options : arms()) {
+          Kernel k;
+          try {
+            k = kernel(to, mode, options);
+          } catch (WidthDecline e) {
+            cancelled.add(e.getMessage());
+            continue;
+          }
+          assertTrue(k.answers(inside(to)), k.name() + " declined seconds the type holds");
+          for (long past : outside(to)) {
+            long[] batch = {0, past, -1, SECOND};
+            if (mode == EvalMode.ANSI()) {
+              assertNotEquals(0, k.status(batch), k.name() + " answered " + past);
+              assertEquals(0, k.statusOverNull(past), k.name() + " declined a null row's " + past);
+            } else {
+              assertTrue(k.answers(batch), k.name() + " declined " + past + "; it is null there");
+            }
+          }
+          if (mode != EvalMode.ANSI()) {
+            assertTrue(k.answers(counts()), k.name() + " declined a batch; it cannot raise");
+          }
+        }
+      }
+    }
+    assumeTrue(cancelled.isEmpty(), "declined by width: " + cancelled);
+  }
+
+  // -------------------------------------------------------------------------------------------
+  // Running a kernel
+  // -------------------------------------------------------------------------------------------
+
+  /** A width the matrix's configuration gives no narrow species at. */
+  private static final class WidthDecline extends RuntimeException {
+    private static final long serialVersionUID = 1L;
+
+    WidthDecline(String message) {
+      super(message);
+    }
+  }
+
+  private static Kernel kernel(Target to, Enumeration.Value mode, VarkaEmitOptions options) {
+    Expression cast = new Cast(TS, to.type(), Option.empty(), mode);
+    String name = "CAST(ts AS " + to.type().sql() + ") " + mode + " at " + options.lanesOverride()
+        + " long lanes, narrow lanes " + options.narrowLanes();
+    var entries = CollectionConverters.asScala(List.of(VarkaSqlResolve.named(cast, "c"))).toSeq();
+    var columns = CollectionConverters.asScala(List.of(TS)).toSeq();
+    var plan = VarkaExpressionCompiler.compile(entries, columns, options);
+    if (plan.isEmpty()) {
+      String reason = VarkaExpressionCompiler.declines(entries, columns, options).values().stream()
+          .findFirst().map(VarkaDecline::reason).orElse("no reason");
+      if (reason.contains("needs a baked") || reason.contains("has no load at")) {
+        throw new WidthDecline(name + ": " + reason);
+      }
+      return fail(name + " declines: " + reason);
+    }
+    String className = "org.apache.spark.sql.varka.execution.VarkaTimestampCast"
+        + CLASS_COUNTER.incrementAndGet();
+    CompiledVarkaProjection p = plan.get();
+    return new Kernel(name, className, VarkaLoopEmitter.emit(className, p.outputs(), 1,
+        p.numLiterals(), null, null, options), p, new VarkaSparkOracle(
+            CollectionConverters.asScala(List.of(cast)).toSeq(), columns));
+  }
+
+  /** One emitted cast, with Spark's evaluation of it for the answers. */
+  private record Kernel(String name, String className, byte[] bytes, CompiledVarkaProjection plan,
+      VarkaSparkOracle oracle) {
+
+    private long[] longLits() {
+      return plan.longLiterals().stream().mapToLong(Long::longValue).toArray();
+    }
+
+    /** Whether the kernel answers {@code values}, each beside a null, every row as Spark's. */
+    boolean answers(long[] values) {
+      int n = values.length * 2;
+      var data = new long[1][n];
+      var nulls = new boolean[1][n];
+      Arrays.setAll(data[0], i -> values[i / 2]);
+      for (int i = 1; i < n; i += 2) {
+        nulls[0][i] = true;
+      }
+      return VarkaKernelChecks.runAndCompareLong(name, className, bytes, plan.outputs(), 1,
+          longLits(), new int[0], new LongBatch(n, nulls, data, false), false, sparkAnswers());
+    }
+
+    /** The kernel's status over {@code values}, none null: other than 0 where it declines. */
+    int status(long[] values) {
+      return VarkaKernelChecks.runAndCompareLongStatus(name, className, bytes, plan.outputs(), 1,
+          longLits(), new LongBatch(values.length, new boolean[1][values.length],
+              new long[][] {values}, false), true);
+    }
+
+    /** The masked body's status over two live rows and a null one that stores {@code v}. */
+    int statusOverNull(long v) {
+      return VarkaKernelChecks.runEachBodyLongStatus(name, className, bytes, plan.outputs(), 1,
+          longLits(), new LongBatch(3, new boolean[][] {{false, false, true}},
+              new long[][] {{0, 1, v}}, false)).get(0);
+    }
+
+    private SparkAnswers sparkAnswers() {
+      return new SparkAnswers() {
+        @Override
+        public VarkaKernelChecks.Answer answer(int output, long[] values, boolean[] isNull) {
+          Option<Object> cell = isNull[0] ? Option.empty() : Option.apply((Object) values[0]);
+          return switch (oracle.answer(output,
+              CollectionConverters.asScala(List.of(cell)).toList())) {
+            case VarkaSparkOracle.Value v -> new VarkaKernelChecks.Answer.Value(v.v());
+            case VarkaSparkOracle.Raised r -> new VarkaKernelChecks.Answer.Raised(r.e());
+            default -> new VarkaKernelChecks.Answer.Null();
+          };
+        }
+
+        @Override
+        public String sql(int output) {
+          return oracle.sql(output);
+        }
+      };
+    }
+  }
+}
