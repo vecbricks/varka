@@ -152,6 +152,8 @@ THROUGHPUT_WINS = [
     "datediff + 1 (VARKA-63)",
     "try_add over datediff (VARKA-63)",
     "mixed projection, arithmetic entry fused (VARKA-63)",
+    # The committed files' title; the benchmark renamed it for its STRING residual (VARKA-30),
+    # and a pair whose table a file lacks is skipped, so it stays gated until the next run.
     "mixed projection (partial fusion)",
     "chain depth 1",
     "chain depth 2",
@@ -179,7 +181,7 @@ READ_BACK_FLOOR = [
     "chain depth 4, row consumer",
     "chain depth 8, row consumer",
     "date_add, row consumer",
-    "mixed projection, row consumer",
+    "mixed projection, STRING residual, row consumer",
     "residual-heavy projection, row consumer",
     "datediff, row consumer",
     "nested projection, row consumer",
@@ -190,6 +192,13 @@ THROUGHPUT_UNGATED = {
     for t in READ_BACK_FLOOR
 }
 THROUGHPUT_UNGATED["dayofweek" + THRU] = "not an invariant: 1 loss in 27 revisions, at an early one"
+# Row 30 lowers `%` over INT, so this shape's residual entry became `int(string(i)) % 7` and the
+# table was renamed (VARKA-30). Its old title won in every revision; the new one has none yet,
+# and a pair here is derived, not asserted. Both arms now pay the STRING round trip, so the
+# margin may be thin: move it to THROUGHPUT_WINS only if its runs show the win.
+THROUGHPUT_UNGATED["mixed projection (partial fusion, STRING residual)" + THRU] = (
+    "no committed revision yet: the residual goes through STRING for VARKA-30"
+)
 
 
 # The long lane's end-to-end file (VARKA-144). Every table pairs one shape at two widths, so
@@ -252,6 +261,9 @@ LONG_LANE_UNGATED = {
 # report broken invariants, not the ordinary fact that sections get renamed.
 RETIRED = {
     "mixed projection (fallback) over 2000000 Arrow-cached rows",
+    # Renamed for its STRING residual, since row 30 lowers `%` over INT (VARKA-30). The
+    # committed results files hold this title until the benchmark's next run.
+    "mixed projection, row consumer" + THRU,
 }
 
 

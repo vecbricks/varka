@@ -900,7 +900,8 @@ corpus audit below.
   (`m9/VARKA-662.md` 4.8 to 4.10): four representations, a measured cost an operation in
   each and a cost a conversion between each two
   (`m9/results/VARKA-662/nanos_representation_costs.tsv`), with what a cost model may and
-  may not conclude from them, and each conversion an equality under a range condition in
+  may not conclude from them (`m9/VARKA-662-PARTS.md` since 29 December 2026: whole loops
+  and conversions, no derived cost), and each conversion an equality under a range condition in
   `proofs/nanos_representations.smt2`. No conversion node exists yet: row 699 adds one a
   conversion it builds.
 * Keep analyses semilattice-shaped (make, join, modify), as `dayRange` is;

@@ -607,7 +607,8 @@ class VarkaDifferentialSuite extends QueryTest with VarkaMaybeThrows with VarkaT
     cacheDates(varkaSpark)
     varkaSpark.conf.set(SQLConf.ADAPTIVE_EXECUTION_ENABLED.key, "true")
     try {
-      val query = "SELECT date_add(d, 3) AS a, i, i % 7 AS inc FROM varka_dates ORDER BY a"
+      val query =
+        "SELECT date_add(d, 3) AS a, i, int(string(i)) % 7 AS inc FROM varka_dates ORDER BY a"
       val expected = spark.sql(query)
       val actual = varkaSpark.sql(query)
       checkAnswer(actual, expected)
@@ -653,7 +654,8 @@ class VarkaDifferentialSuite extends QueryTest with VarkaMaybeThrows with VarkaT
     cacheDates(varkaSpark)
     VarkaColumnarToRowExec.setFailKernelForTesting(true)
     try {
-      val q = "SELECT date_add(d, 3) AS a, i, i % 7 AS inc FROM varka_dates ORDER BY a"
+      val q =
+        "SELECT date_add(d, 3) AS a, i, int(string(i)) % 7 AS inc FROM varka_dates ORDER BY a"
       val expected = spark.sql(q)
       val actual = varkaSpark.sql(q)
       val plan = actual.queryExecution.executedPlan
@@ -782,7 +784,8 @@ class VarkaDifferentialSuite extends QueryTest with VarkaMaybeThrows with VarkaT
     cacheDatesBig(spark, 1024)
     cacheDatesBig(varkaSpark, 1024)
     val plan = checkDifferential(spark, varkaSpark,
-      "SELECT i FROM varka_dates_big WHERE d < DATE'2020-06-01' AND i % 3 = 0 ORDER BY i",
+      "SELECT i FROM varka_dates_big WHERE d < DATE'2020-06-01' AND int(string(i)) % 3 = 0 " +
+        "ORDER BY i",
       expectFused = true)
     // The int conjunct cannot fuse: it must survive as a row FilterExec above the Varka
     // node, seeing only the rows the mask kernel let through.
@@ -798,8 +801,10 @@ class VarkaDifferentialSuite extends QueryTest with VarkaMaybeThrows with VarkaT
     // only this harness can plan the Varka node - and asserts on the status store, the same
     // surface the SQL tab renders.
     cacheDates(varkaSpark)
-    // One fused entry keeps the projection eligible; `i % 7` is residual beside it.
-    varkaSpark.sql("SELECT date_add(d, 1) AS a, i % 7 AS b FROM varka_dates").collect()
+    // One fused entry keeps the projection eligible; `int(string(i)) % 7` is residual beside
+    // it, since no lane holds a STRING.
+    varkaSpark.sql("SELECT date_add(d, 1) AS a, int(string(i)) % 7 AS b FROM varka_dates")
+      .collect()
     varkaSpark.sparkContext.listenerBus.waitUntilEmpty()
     val statusStore = varkaSpark.sharedState.statusStore
     val executionId = statusStore.executionsList().reverse

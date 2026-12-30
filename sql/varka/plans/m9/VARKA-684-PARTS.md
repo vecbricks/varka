@@ -242,24 +242,48 @@ The kernels, each at 128, 256 and 512 bits: `a + b` and `if(a > b, a, b)` over `
 
 **Done when** each file holds under both solvers in a run by hand, or under the exception of 3.6.
 
-**Build sheet, 26 December 2026.** Test code again, and past the cap of 1000 lines, so two pull
-requests, the second on the first:
+**Build sheet, 26 December 2026.** Test code again, and past the cap of 1000 lines, so three pull
+requests, each on the one before:
 
 | step | branch and title | files |
 | :--- | :--- | :--- |
 | 4b1 | `varka-684e1`, `[VARKA-684] State a kernel's contract and its trees' meaning as terms` | `VarkaKernelBatch`, `VarkaTermReference`, `VarkaKernelProofs` (the list), `VarkaTermReferenceSuite`, this sheet |
-| 4b2 | `varka-684e`, the title above | `VarkaKernelWalk`, the proof files in `VarkaKernelProofs`, `VarkaKernelProofsSuite` |
+| 4b2 | `varka-684e`, `[VARKA-684] Follow an emitted kernel's bytecode into claims` | `VarkaKernelWalk` |
+| 4b3 | `varka-684e3`, the title above | the proof files in `VarkaKernelProofs`, `VarkaKernelProofsSuite`, the results below |
 
-*Premises.* The kernels are built from IR and not from SQL, so no config decides what is proved. The
-fifteen classes were compared with the ones `VarkaEmitDump` writes for the SQL, each in a JVM of its
-own width: the bytecode is the same. One JVM emits all three widths by `lanesOverride`, and wrote the
-same fifteen files under AVX-512, under `-XX:UseAVX=2 -XX:MaxVectorSize=32` and under
-`-XX:MaxVectorSize=16`. The emitter was again the one built in the worktree of `varka-654b-ltz`.
+*Premises.* The kernels are built from IR and not from SQL, under `VarkaEmitOptions.DEFAULTS`, so no
+config and no cell of the option matrix decides what is proved. The fifteen classes were compared
+with the ones `VarkaEmitDump` writes for the SQL, each in a JVM of its own width: the bytecode is
+the same. One JVM emits all three widths by `lanesOverride`, and wrote the same fifteen files under
+AVX-512, under `-XX:UseAVX=2 -XX:MaxVectorSize=32` and under `-XX:MaxVectorSize=16`. The emitter was
+again the one built in the worktree of `varka-654b-ltz`.
 
-*What is taken as given*: `VarkaKernelBatch`, which is section 2's `requires`, `VarkaTermReference`,
-and the rules of 4a. Nothing else is: each requirement and promise of a rule is a claim where the
-rule is used, and so is each fact of a loop. The contract is held to a few real batches by a test,
-the reference to `VarkaReference` on seeded rows.
+*What is claimed at each use*: every requirement and promise of a rule, and every fact the walk
+takes as given of the counter at the loop's head, of the first row and again of the next.
+
+*What is taken as given and proved by no solver.* A review found the loop's step missing here, so
+this is the whole list:
+
+- The contract, `VarkaKernelBatch`. As terms: the bounds of `n` and of the null counts, the bitmaps'
+  addresses, and that an output's bitmap overlaps no other bitmap. In words only: an output's values
+  overlap no other buffer and its bitmap no buffer of values, a null count agrees with its bitmap, a
+  buffer holds the batch's rows and lives as long as the call, and each array is there with an entry
+  for every column, output and literal. A test holds the terms to a few real batches.
+- The meaning, `VarkaTermReference`: held by a test to `VarkaReference`, and its declines to
+  `Math.addExact` and the guard's bounds, on seeded rows.
+- What a rule of 4a gives. The rules are tested on the machine's own Vector API and not proved.
+- `VarkaMaskGuard.ones` is -1, which `VarkaMaskOfWordSuite` holds. `OPEN` is any long.
+- The walk's own reading of the JVM's instructions, and that the class verifies. A number of another
+  width than its opcode, array or call names is refused.
+- The argument that joins the claims, which is in words: one turn at any row stands for all turns;
+  `loop` and then `epilogue`, known by their names, cover the rows below `n & -lanes` and the rest;
+  and a store changes no memory but the group's window, which is all its rule speaks of.
+- That the kernels' trees and options are the ones the compiler uses for the SQL, compared by hand.
+- The solvers, two that agree, and `Script`, which prints the terms for them.
+
+Not claimed at all: which nonzero number a decline returns, and the value stored under a null. The
+walk refuses what its cut would lose: a value on the stack, or a store, that crosses the loop's head
+or its way out, a loop inside an epilogue, a jump into a loop, and an exception handler.
 
 *How the walk goes.*
 
@@ -278,15 +302,51 @@ the reference to `VarkaReference` on seeded rows.
   overflow.
 
 `VarkaKernelWalk` refuses what the fifteen classes do not have, by name: another instruction, a
-second loop, a body in several groups. 4c brings the rules for `OR`, `LE` and `GE`.
+second loop, a body in several groups. 4c brings the rules for `OR`, `LE`, `GE` and a compare by
+`LT` with a vector: without that one its fault of `LT` for `GT` stops the walk and is not refused by
+a claim.
 
 *Commands.* `build/sbt 'catalyst/testOnly *VarkaTermReferenceSuite *VarkaKernelProofsSuite'` writes
 the files, and
 
-    VARKA_PROVE_LIMIT_MS=30000 VARKA_PROVE_RUN_LIMIT=600 dev/varka_prove.sh --solver both \
-      target/varka-kernel-proofs/{add,if,date_add}_*.smt2
+    VARKA_PROVE_LIMIT_MS=30000 VARKA_PROVE_RUN_LIMIT=600 xargs dev/varka_prove.sh --solver both \
+      < target/varka-kernel-proofs/kernels.txt
 
-proves them.
+proves them. The suite deletes the old files before it walks and writes that list last, so a kernel
+that is renamed, dropped or refused leaves no file to prove in its place.
+
+*What it showed, 26 December 2026, on the laptop.* Both solvers prove all fifteen files, 22411
+checks in all, run eight at a time:
+
+| kernel | Z3 at 128, 256, 512 bits, seconds | cvc5, seconds |
+| :--- | ---: | ---: |
+| `a + b`, `bigint` | 16, 20, 61 | 20, 36, 96 |
+| `a + b`, `int` | 24, 32, 111 | 37, 84, 253 |
+| `if(a > b, a, b)`, `bigint` | 5, 8, 18 | 16, 32, 77 |
+| `if(a > b, a, b)`, `int` | 13, 13, 45 | 29, 66, 203 |
+| `date_add(d, 7)` | 6, 4, 18 | 3, 6, 23 |
+
+No exception of 3.6 was needed, and no kernel has a wrong answer. Z3 left some claims about all of 8
+or 16 lanes undecided at 30 seconds, so a load's bounds, a row's null bit and its value are now a
+claim a lane. The slowest file takes cvc5 253 of its 600 seconds, which 4c has to watch on a slower
+runner.
+
+Faults were tried by hand at 128 bits on `a + b` and `if` over `bigint` and on `date_add`: one
+instruction or constant changed at a time, 496 changes under Z3. The walk stopped at 61 and the
+solver refused 352. The 83 it accepted were classified by what reads the changed value: none changes
+a row or whether the batch declines. They are values no path reads, a flag of 2 for 1, a range check
+that starts one day inside the range, a shortcut taken less often, and the number of a nonzero
+status. That number is outside the claims, which ask only that a status is not zero: it names the
+reason in the metrics. The group store that overwrites its byte is refused by "keeps the other
+groups' validity", at 2 and at 4 lanes.
+
+Three more faults were planted for what the review and the reading after it found, and both solvers
+refuse them. Two held under the walk before: a loop with masked loads and stores that runs to `n`,
+now refused by "the next row is not past the whole groups", and a `bigint` kernel that reads its
+literal from the int array, refused by its values. The third, a loop whose head resets what its
+range check kept, broke another claim before, and now "the loop answers what its head asks" too. In
+the test of the reference, a guard's low bound left out of `mustDecline` and a `mayDecline` that is
+always true both fail.
 
 ### 4.3 Part 4c: the planted faults and the nightly job
 
@@ -312,6 +372,66 @@ The nightly job is a new one in `varka-fuzz.yml`, shaped like `fuzz`: it compile
 writes the files, and runs them under both solvers. The `proofs` job has no JDK and stays as it is.
 
 **Done when** the job is green on a dispatch in under 90 minutes, and every fault is refused.
+
+**Build sheet, 29 and 30 December 2026.** One pull request, on the branch
+`varka-684f-planted-faults`:
+
+| file | what |
+| :--- | :--- |
+| `VarkaKernelFaults`, new | the faults of the table, where each goes, and the files that hold them |
+| `VarkaKernelProofsSuite` | writes those files beside the kernels' own |
+| `VarkaVectorRules` and its suite | the rules for `OR`, `LE`, `GE` and a compare by `LT` with a vector, 38 rules in all |
+| `varka-fuzz.yml` | the job `bytecode-proofs`, and its place among the jobs whose failure is reported |
+
+*How a fault is held to be refused.* A file that fails does not say why: a solver out of time fails
+it too. So `faults_<kernel>.smt2` asks for the opposite: does some batch take a path of the changed
+method and break the named claim there? It expects `sat`. The same claims of the class as emitted
+are proved in the kernel's own file. The control, `control_<kernel>.smt2`, is a whole file of the
+kernel with `GE` for `GT`, for `bigint` and `int` at 128 bits, and has to hold as any other.
+
+*Where the faults go.* Into every kernel of the table's expression, at each width, and into each
+method that has the place: both loops and both epilogues, or the masked ones alone for the validity
+word. All of a kernel's methods are changed at once and each is asked about by itself. That is the
+same as a class for each, since a claim about one method reads nothing of another's body. The suite
+fails when a fault finds more or fewer places than it names, when the class does not change or does
+not verify, and when the walk makes no claim of the name. A kernel added to the list with no fault
+stops it too, so 4d has to bring its own.
+
+*The claims, and three faults that differ from the table's words.*
+
+| fault | claim that refuses it |
+| :--- | :--- |
+| `or` for `and` in the validity word | the output is valid when lane 0's row is |
+| a store of validity to the whole byte | the other groups' validity is kept |
+| `LT` for `GT` | the output has the right value in lane 0 |
+| `or` for `and` in the overflow test, `LE` for `LT` | only a row that may decline is asked for |
+| a store one lane off | the store is at the group's first row |
+| the epilogue's mask dropped | the output is not written past the batch |
+
+- The store to the whole byte is the call of `orValidityBitsAt8` where `orValidityBitsAt2` or `4`
+  stood. It ORs a byte and does not overwrite it, but it is one instruction with a tested rule, and
+  it sets bits of the other groups' rows. It has a place in the masked loop alone.
+- The mask is not taken out but opened: `indexInRange` is given 2^31 - 1 for the batch's end, so
+  every lane is in it, and the call and its rule stay.
+- The store one lane off takes two instructions more, which add a lane's bytes to its offset.
+
+*What the solvers answered on the laptop.* No Java ran for this step, so nobody has yet compiled
+it, planted a fault through it or proved a file it wrote. What was run is the text of 4b's fifteen
+files, changed by a script as each fault changes the terms. Every fault was refused by its claim in
+every method, at each width and lane type it has, by both solvers. The same claims of four of 4b's
+own mutants, written by the real walk at 128 bits over `bigint`, were refused as well: the `or` in
+the validity word of the loop and of the epilogue, and the open mask in both epilogues. The claims
+unchanged hold at 128 bits, and so do the two controls. A file of faults takes a solver under a
+second. The largest file, `a + b` over `int` at 512 bits, took cvc5 about 130 seconds on an idle
+laptop, against 253 beside seven others.
+
+*The job.* It runs the four suites through sbt, then a run for each file and solver, one a core,
+the 32 files of the kernels and also `terms.smt2` and `rules.smt2`. A file has 1800 seconds and not
+the 600 of 3.6, since four runs share a runner's cores; a check keeps its 30. A run counts only when
+its log says that it holds.
+
+*Owed to GitHub*: the two suites in a Build, and a dispatch of `varka-fuzz.yml`, which closes the
+"Done when".
 
 ### 4.4 Part 4d: `ToLocal`
 

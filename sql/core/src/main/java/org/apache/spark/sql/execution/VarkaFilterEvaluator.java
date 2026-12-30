@@ -203,7 +203,7 @@ public class VarkaFilterEvaluator extends VarkaEvaluatorBase {
    */
   public VarkaSelection filterMask(ColumnarBatch input) {
     int len = input.numRows();
-    VarkaKernelRunner runner = fusedRunner();
+    VarkaKernelRunner runner = batchRunner(input);
     CompiledVarkaPredicate predicate = predicate();
     // The memory sanitizer's window: the bitmaps' buffer is registered below, and the mapping of
     // it after the kernel runs is checked against its real capacity.

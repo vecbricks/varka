@@ -225,7 +225,9 @@ class VarkaFallbackReasonSuite extends QueryTest with VarkaSharedSessions with V
     aqe.conf.set(SQLConf.VARKA_EMIT_EXACT_REFUSAL_STATUS.key, "true")
     cacheDatesFarOffset(spark)
     cacheDatesFarOffset(aqe)
-    val query = "SELECT year(date_add(d, off)) AS y, off % 7 AS r FROM varka_dates_far_offset"
+    // `off` goes through STRING, which no lane holds, so `r` stays residual as `%` fuses.
+    val query = "SELECT year(date_add(d, off)) AS y, int(string(off)) % 7 AS r " +
+      "FROM varka_dates_far_offset"
     withDayGuard {
       val actual = aqe.sql(query).repartition(2, col("y"))
       checkAnswer(actual, spark.sql(query))
@@ -246,7 +248,8 @@ class VarkaFallbackReasonSuite extends QueryTest with VarkaSharedSessions with V
     // residual conjunct's reason was printed nowhere. Catches a regression to that rendering.
     cacheDatesFarOffset(varkaSpark)
     val df = varkaSpark.sql(
-      "SELECT d FROM varka_dates_far_offset WHERE d < date'2024-01-02' AND off % 7 = 1")
+      "SELECT d FROM varka_dates_far_offset WHERE d < date'2024-01-02' " +
+        "AND int(string(off)) % 7 = 1")
     val explained = df.queryExecution.explainString(ExplainMode.fromString("formatted"))
     assert(explained.contains("residual ("), explained)
     assert(explained.contains(": fused"), explained)
