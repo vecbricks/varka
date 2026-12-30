@@ -1,0 +1,6 @@
+timestampdiff: the moved end date is the start's plus the whole days, 1000000 pairs
+changes in a year of Los Angeles: ts: 2
+changes in a year of Los Angeles: ts + INTERVAL '1' MONTH: 2
+changes in a year of Los Angeles: ts + dt, dt within 500 days: 8
+changes in a year of Los Angeles: timestampadd(DAY, q, ts), q within 1000: 12
+changes in a year of Los Angeles: timestampadd(MONTH, q, ts), q within 1000: 319
