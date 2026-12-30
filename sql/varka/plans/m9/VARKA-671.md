@@ -288,6 +288,55 @@ reads the zone, 2 times where it does not; no section slower at either width.
    each batch declines. If either is over 5 percent slower than the row path, the cost of the
    refused batch is a finding of its own.
 
+### 6.2 The chain cap of a tree that mixes lanes: the measurement and its predictions
+
+For section 10, question 1, and the same question of `VARKA-670.md`. No row of this milestone owns
+the cap, so its measurement is recorded here. Written on 30 December 2026, before any run and
+before the benchmark was compiled: it was written on a machine where no Java runs.
+
+`VarkaChainDepthBenchmark` gains two sections after its two of one lane each, "chain depth past the
+cap: INT and BIGINT lanes, months between two timestamps" and "chain depth past the cap: INT and
+BIGINT lanes, month buckets". Each has rungs of 16, 24 and 32 levels under `maxChainDepth=32`,
+beside Spark's row path, which is what the default cap of 16 leaves the two deeper ones to. All are
+over `TIMESTAMP_NTZ`, which compiles today; a zone node would add its own cost and is not priced.
+
+| depth | months between two timestamps | month buckets |
+| ---: | :--- | :--- |
+| 16 | the packed months of two dates, subtracted | `time_bucket` by a month |
+| 24 | the month index of `y + INTERVAL '1' MONTH` less that of `x` | the day number of that bucket |
+| 32 | the packed months of `x` moved by the whole days to `y`, less those of `x`: 3.1's tree | `time_bucket` by a quarter of `x + INTERVAL '1' MONTH` |
+
+Counted on paper the shapes are 14, 24, 28 and 15, 22, 30 levels high. The benchmark reads the
+height from the compiled tree, adds single-level steps up to the label, and notes both.
+`vecbricks/vechrono` measures no chain by depth, so nothing was taken from it.
+
+The runs: an EPYC 7763 at 256 bits and under `-XX:MaxVectorSize=16`; for 512 bits an EPYC 9V45,
+with the same CPU at 256 bits as its pair.
+
+**Predictions.**
+
+1. Every rung fuses under a cap of 32, every dense loop is C2 code, and no method passes 5000
+   bytes of the 8000 limit.
+2. At 256 bits the fused arm is at least 5 times faster than the row path at every rung.
+3. At 256 bits the ratio at 32 is at least two thirds of the ratio at 16 in both sections: the
+   calendar work that grows with the depth is dear on both arms.
+4. At 512 bits every ratio is at least that of the same CPU at 256 bits.
+5. 128 bits is the width that may lose. `ntz + INTERVAL '1' MONTH`, a mixed tree of about 12, is
+   1.4 times faster than the row path there and 1.1 with nulls, against 4.2 at 256 bits
+   (`VarkaTimestampNtzArithmeticBaselineBenchmark`, EPYC 7763). Every rung is expected between 1
+   and 3 times faster, the nearest to even being the 32 between two timestamps, which holds a
+   checked difference, a guard and a checked sum of longs, each a 64-bit mask.
+6. Spark's one call of `timestampdiff(MONTH)` is at least twice as fast as its row path over the
+   tree. The fused arm still beats the call 3 times at 256 bits, and loses to it at 128.
+
+**The rule.** A width supports a cap of 32 where the fused arm is faster than Spark's row path at
+24 and at 32 in both sections. A ratio under 1.3 is run again and read by its minimums first. If
+every width does, the cap of a mixed tree becomes 32. If 128 bits alone fails, the cap can still
+rise where the long vector is 256 bits or wider, as the long lane's does; the owner's words were
+"if no width loses", so that is asked, not assumed. A width that loses at 16 too loses for a reason
+other than depth. The call of prediction 6 decides nothing about the cap: where it wins,
+`timestampdiff` by months declines at that width by its own reason.
+
 ## 7. Risks
 
 1. An operand's range wider than its values makes a batch decline that need not. It costs speed,
