@@ -169,9 +169,11 @@ public final class VarkaZonedDeclinesSuite {
         later("CAST(TIME(6) AS TIMESTAMP)", 669));
     casts.put(parse("CAST(ts AS TIME)"), later("CAST(TIMESTAMP AS TIME(6))", 669));
 
+    // A configuration that bakes no long lane count declines the narrow casts by that reason.
     var failures = new ArrayList<String>();
     casts.forEach((e, text) -> outcome(e)
-        .filter(why -> !why.equals(text))
+        .filter(why -> !why.equals(text)
+            && !VarkaMatrixRuns.isUnbakedWidthDecline(VarkaMatrixRuns.BASE, why))
         .ifPresent(why -> failures.add(e.sql() + ": " + why)));
     assertEquals(List.of(), failures);
   }
