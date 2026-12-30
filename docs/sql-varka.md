@@ -318,7 +318,7 @@ A form is *fused* where the compiler fuses it at emit level 2, the level an x86 
 | `TimeType` (`time`) | LONG | 53 | 38 | 3 | semantics 12 | 0 | 49 |
 | `YearMonthIntervalType` (`ym`) | INT | 55 | 47 | 3 | semantics 5 | 0 | 56 |
 | `DayTimeIntervalType` (`dt`) | LONG | 57 | 51 | 2 | semantics 4 | 0 | 55 |
-| `TimestampType` (`ltz`) | LONG | 76 | 49 | 5 | plumbing 4, semantics 18 | 0 | 82 |
+| `TimestampType` (`ltz`) | LONG | 76 | 50 | 5 | plumbing 4, semantics 17 | 0 | 82 |
 | `TimestampNTZNanosType` (`ntz_ns`) | plain | 5 | 0 | 0 | plumbing 1, semantics 4 | 0 | 0 |
 | `TimestampLTZNanosType` (`ltz_ns`) | plain | 5 | 0 | 0 | plumbing 1, semantics 4 | 0 | 0 |
 
@@ -338,7 +338,7 @@ One row per section of Spark's function registry, and per family of the operator
 | misc | 2 | 2 | 2 | 0 |  |  |
 | conversion, no registry entry | 1 | 0 | 0 | 1 | bool, byte, short, int, bigint, float, double, dec, date, ntz, time, ym, dt, ltz, ntz_ns, ltz_ns | 332, 343, 350, 364, 365, 366, 368, 669, 674 |
 | predicate, no registry entry | 1 | 0 | 1 | 0 | bool, dec | 329, 341, 348, 359, 497, 656, 667 |
-| datetime, no registry entry | 10 | 5 | 9 | 3 | ltz | 339, 671, 690 |
+| datetime, no registry entry | 10 | 6 | 9 | 3 | ltz | 339, 671 |
 | interval, no registry entry | 10 | 6 | 10 | 0 | byte, short, int, bigint, dec, ym | 89, 103, 329, 342, 361, 363 |
 | internals, no registry entry | 1 | 0 | 0 | 0 | bool, byte, short, int, bigint, float, double, dec, date, ntz, time, ym, dt, ltz | 330, 342, 667 |
 
