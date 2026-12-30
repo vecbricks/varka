@@ -492,7 +492,7 @@ class VarkaTimestampNtzSuite extends VarkaMaybeThrows with VarkaTestWatchdog {
   }
 
   // varka-session-lint: allow a path: the date under each function through the plan, in both
-  // modes, and the raise from the row engine a declined batch goes to
+  // modes
   test("datediff, date_add and date_sub of a TIMESTAMP_NTZ at the long range's ends run on the " +
     "kernel, in every mode") {
     for (ansi <- Seq(false, true)) withAnsi(ansi) {
@@ -501,6 +501,13 @@ class VarkaTimestampNtzSuite extends VarkaMaybeThrows with VarkaTestWatchdog {
         checkServed(s"SELECT i, $form AS v FROM varka_ntz_values")
       }
       checkServed("SELECT i, datediff(t, t2) AS v FROM varka_ntz_arith_inside")
+    }
+  }
+
+  // varka-session-lint: allow a path: the declined batch's way to the row engine, which raises
+  test("date_add of a TIMESTAMP_NTZ past INT raises from the row engine its batch goes to, in " +
+    "every mode") {
+    for (ansi <- Seq(false, true)) withAnsi(ansi) {
       // Every date after 1 January 1970 leaves INT: a DATETIME_OVERFLOW under LEGACY too.
       val query = s"SELECT i, date_add(t, ${Int.MaxValue}) AS v FROM varka_ntz_values"
       assertFused(varkaSpark.sql(query).queryExecution.executedPlan)
