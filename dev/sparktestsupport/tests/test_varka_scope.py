@@ -26,6 +26,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -52,7 +53,7 @@ EMITTER = (
 )
 SQL_CONF = "sql/catalyst/src/main/scala/org/apache/spark/sql/internal/SQLConf.scala"
 # The files of a change and the jobs it selects, beside the linters, which run on every change.
-# `<workflow>#<job>` is an edit inside that job.
+# `<workflow>#<job>` is an edit inside that job, and `<old> > <new>` moves a file.
 TABLE = [
     (["dev/varka_cpu_class.py"], DOCS),
     (["dev/varka_regen_apply.sh", "dev/varka_ops/pre-pr.sh"], DOCS),
@@ -61,7 +62,9 @@ TABLE = [
     ([f"sql/core/{RESULTS}", f"sql/catalyst/{RESULTS}"], DOCS),
     (["sql/varka/plans/m9/PLAN.md"], DOCS),
     # What a suite or a Varka job reads, and what is not Varka's, keeps its jobs.
-    (["dev/varka_emit.sh"], ROOT | DOCS | {"varka-scoped"}),
+    (["dev/varka_emit.sh"], SUITES | DOCS),
+    (["dev/varka_emit.sh > dev/varka_emit_kernel.sh"], SUITES | DOCS),
+    (["sql/varka/ci/never-slower-compositions.tsv", f"{WORKFLOW}#varka-docs"], SUITES),
     (["dev/varka_msg_check.py", f"{WORKFLOW}#varka-scoped"], EVERY),
     (["dev/varka_msg_check.py", f"{WORKFLOW}#lint"], EVERY),
     ([EMITTER], SUITES),
@@ -87,7 +90,7 @@ class Scratch:
 
     def __init__(self, root, plant=None):
         self.root = Path(root)
-        for path in ("dev/is-changed.py", "dev/varka_scope.py", WORKFLOW):
+        for path in ("dev/is-changed.py", "dev/varka_scope.py", "dev/varka_emit.sh", WORKFLOW):
             (self.root / path).parent.mkdir(parents=True, exist_ok=True)
             shutil.copy(Path(SPARK_HOME, path), self.root / path)
         support = "dev/sparktestsupport"
@@ -97,9 +100,12 @@ class Scratch:
             text = path.read_text(encoding="utf-8")
             assert plant[0] in text
             path.write_text(text.replace(*plant), encoding="utf-8")
+        # The step calls `python`, which a machine may have as `python3` only.
+        (self.root / ".bin").mkdir()
+        (self.root / ".bin/python").symlink_to(sys.executable)
         # Neither the caller's settings nor its variables, such as this build's own diff.
         self.env = {
-            "PATH": os.environ["PATH"],
+            "PATH": f"{self.root / '.bin'}{os.pathsep}{os.environ['PATH']}",
             "GIT_CONFIG_GLOBAL": os.devnull,
             "PYTHONDONTWRITEBYTECODE": "1",
             "GITHUB_OUTPUT": str(self.root / ".git/output"),
@@ -124,6 +130,9 @@ class Scratch:
         """The jobs the step selects for a commit that changes the files."""
         self.git("checkout", "-q", self.base)
         for name in files:
+            if " > " in name:
+                self.git("mv", *name.split(" > "))
+                continue
             path, _, job = name.partition("#")
             path = self.root / path
             path.parent.mkdir(parents=True, exist_ok=True)
@@ -200,7 +209,9 @@ def files_read(tracked):
         text = code_of(path)
         # `"sql", "varka"` is `"sql/varka"` too.
         for form in (text, re.sub(r'"\s*[,/]\s*"', "/", text)):
-            named.update(re.findall(r'"((?:dev|sql|docs|\.github)/[\w./-]+)"', form))
+            for name in re.findall(r'"([\w.-]+/[\w./-]+)"', form):
+                # A suite may name the file from sql/varka, as `varkaFile("ci/x.tsv")` does.
+                named.update((name, f"sql/varka/{name}"))
     # Roots that suites complete: for a source under src/main, and for a .tsv of the census.
     named -= {"sql/catalyst", "sql/core", "sql/varka", "sql/varka/plans"}
     text = "\n" + code_of(WORKFLOW).split("\njobs:\n", 1)[1]

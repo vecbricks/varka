@@ -227,6 +227,7 @@ varka_scoped_regexes = (
     r"^dev/varka_",
     r"^dev/\.gitattributes$",  # its generated Varka files (VARKA-554)
     r"^\.github/workflows/varka-",
+    r"^\.github/workflows/build_and_test\.yml#varka-docs$",  # VARKA_DOCS_JOB
     # Varka's compiler classes in Catalyst's codegen package that do not carry the name: only
     # Varka's compilers read them (VARKA-562).
     r"^sql/catalyst/src/main/java/org/apache/spark/sql/catalyst/expressions/codegen/"
@@ -245,6 +246,7 @@ varka_suite_read_regexes = (
     r"dev/varka_(deopt_cycle\.py|emit\.sh|generated_merge|hsdis_build|inlining_cliff\.py)",
     r"dev/varka_(new_lane|new_tests|platform|prove\.sh|rows|tier_split)",
     r"docs/sql-varka\.md$",
+    r"sql/varka/ci/never-slower-compositions\.tsv$",
     r"sql/varka/plans/m8/(results|rows)/",
 )
 
@@ -256,7 +258,7 @@ varka_results_regex = r"sql/[^/]+/benchmarks/[^/]+\.txt$"
 # Build's docs job alone.
 varka_suite_free_regexes = (
     r"dev/varka_",
-    r"sql/varka/ci/(step-budget|never-slower[a-z-]*)\.tsv$",
+    r"sql/varka/ci/(step-budget|never-slower)\.tsv$",
     varka_results_regex,
     r"(README|CHANGELOG|SKILLS|CONTRIBUTING)\.md$",
     r"sql/varka/([^/]+|(\.agents|plans|skills)/.*)\.md$",
@@ -287,11 +289,29 @@ def is_suite_free(filename: str) -> bool:
     )
 
 
+def is_tool_change(filenames) -> bool:
+    """
+    Return whether a whole change is of Varka's tools, prose, results and data, with a reader
+    among the suites or without one, so that Spark's modules cannot see it. One other file, and
+    every file of the change selects what it always did.
+
+    >>> is_tool_change(["dev/varka_msg_check.py", "dev/varka_emit.sh"])
+    True
+    >>> is_tool_change(["dev/varka_msg_check.py", "sql/varka/coverage.json"])
+    False
+    """
+    return all(
+        is_ignored_file(f)
+        or is_suite_free(f)
+        or any(re.match(r, f) for r in varka_suite_read_regexes)
+        for f in filenames
+    )
+
+
 def is_suite_free_change(filenames) -> bool:
     """
     Return whether a whole change is of files no suite reads (`is_suite_free`), so that the docs
-    checks and the linters are all it needs. One other file, and every file of the change selects
-    what it always did.
+    checks and the linters are all it needs.
 
     >>> is_suite_free_change(["dev/varka_msg_check.py", "sql/varka/plans/m9/VARKA-801.md"])
     True

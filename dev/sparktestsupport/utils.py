@@ -52,8 +52,13 @@ def determine_modules_for_files(filenames):
     >>> tool = ["dev/varka_regen_apply.sh", "sql/core/benchmarks/VarkaFilterBenchmark-results.txt"]
     >>> [x.name for x in determine_modules_for_files(tool)]
     ['varka-docs']
+
+    A tool that a suite reads selects catalyst, whose suites Varka's own jobs run:
+    >>> [x.name for x in determine_modules_for_files(["dev/varka_emit.sh"])]
+    ['catalyst']
     """
     changed_modules = set()
+    tools = modules.is_tool_change(filenames)
     suite_free = modules.is_suite_free_change(filenames)
     if suite_free:
         changed_modules.add(modules.varka_docs)
@@ -72,21 +77,24 @@ def determine_modules_for_files(filenames):
             if module.contains_file(filename):
                 changed_modules.add(module)
                 matched_at_least_one_module = True
-        if not matched_at_least_one_module and not suite_free:
-            changed_modules.add(modules.root)
+        if not matched_at_least_one_module:
+            if not tools:
+                changed_modules.add(modules.root)
+            elif not modules.is_suite_free(filename):
+                changed_modules.add(modules.catalyst)
     return changed_modules
 
 
 def name_docs_job_edit(filenames, base, head):
     """
     Return the changed files, with build_and_test.yml named `modules.VARKA_DOCS_JOB` when its
-    `varka-docs` job is all that differs between the two commits and no suite reads any other file
-    of the change. A Varka tool's self-test is a line of that job, which nothing else reads, while
-    an edit elsewhere in the file runs every job.
+    `varka-docs` job is all that differs between the two commits and the other files of the change
+    are Varka's tools and the like (`modules.is_tool_change`). A Varka tool's self-test is a line
+    of that job, which nothing else reads, while an edit elsewhere in the file runs every job.
     """
     workflow = ".github/workflows/build_and_test.yml"
     named = [modules.VARKA_DOCS_JOB if f == workflow else f for f in filenames]
-    if named == filenames or not modules.is_suite_free_change(named):
+    if named == filenames or not modules.is_tool_change(named):
         return filenames
     texts = []
     for commit in (base, head):
