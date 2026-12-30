@@ -213,16 +213,16 @@ dateadd	DateAdd	datetimeExpressions	in		byte,short,int,bigint,date,ntz,ltz	date	
 date_format	DateFormatClass	datetimeExpressions	out	STRING input or output: owner's decision, 14 October 2026								
 date_sub	DateSub	datetimeExpressions	in		byte,short,int,bigint,date,ntz,ltz	date	byte,short,int,bigint,date	ltz	semantics	329,672,668	a byte or short offset column is read widened to the int lane, as date_add's is (VARKA-329); a bigint offset fuses cast to int, `date_add(d, CAST(l AS INT))` and `date_sub(d, CAST(l AS INT))` (VARKA-778): the cast's own range guard under ANSI, a wrap otherwise; a timestamp through its date, the cast to DATE under the node: ntz is row 672's, ltz row 668's	
 day	DayOfMonth	datetimeExpressions	in		date,ntz,ltz	int	date,ntz,ltz	ltz	done	340,668	ntz through its date, the cast to DATE under the node: `day(ntz)`; ltz in `day(ltzy)`	
-dayofyear	DayOfYear	datetimeExpressions	in		date,ntz,ltz	int	date,ntz	ltz	semantics	340,668	ntz through its date, the cast to DATE under the node: `dayofyear(ntz)`; ltz is row 668's	
-dayofmonth	DayOfMonth	datetimeExpressions	in		date,ntz,ltz	int	date,ntz	ltz	semantics	340,668	ntz through its date, the cast to DATE under the node: `day(ntz)`; ltz is row 668's	
+dayofyear	DayOfYear	datetimeExpressions	in		date,ntz,ltz	int	date,ntz,ltz	ltz	done	340,668	ntz through its date, the cast to DATE under the node: `dayofyear(ntz)`; ltz in `dayofyear(ltzy)`	
+dayofmonth	DayOfMonth	datetimeExpressions	in		date,ntz,ltz	int	date,ntz,ltz	ltz	done	340,668	ntz through its date, the cast to DATE under the node: `day(ntz)`; ltz in `day(ltzy)`	
 from_unixtime	FromUnixTime	datetimeExpressions	out	STRING input or output: owner's decision, 14 October 2026								
 from_utc_timestamp	FromUTCTimestamp	datetimeExpressions	in		ltz	ltz	ltz	ltz	done	670	a literal zone; a zone column is out of scope (m9/PLAN.md 1.3)	
 hour	HourExpressionBuilder	datetimeExpressions	in		ntz,time,ltz	int	ntz,time,ltz	ltz	done	340,657	ntz in UTC: the TIME lowering over the nanosecond of the day (VARKA-340); ltz in the session time zone: the NTZ lowering over the local time (VARKA-657)	
-last_day	LastDay	datetimeExpressions	in		date,ntz,ltz	date	date,ntz	ltz	semantics	340,668	ntz through its date, the cast to DATE under the node: `last_day(ntz)`; ltz is row 668's	
+last_day	LastDay	datetimeExpressions	in		date,ntz,ltz	date	date,ntz,ltz	ltz	done	340,668	ntz through its date, the cast to DATE under the node: `last_day(ntz)`; ltz in `last_day(ltzy)`	
 minute	MinuteExpressionBuilder	datetimeExpressions	in		ntz,time,ltz	int	ntz,time,ltz	ltz	done	340,657	ntz in UTC: the TIME lowering over the nanosecond of the day (VARKA-340); ltz in the session time zone: the NTZ lowering over the local time (VARKA-657)	
 month	Month	datetimeExpressions	in		date,ntz,ltz	int	date,ntz,ltz	ltz	done	340,668	ntz through its date, the cast to DATE under the node: `month(ntz)`; ltz in `month(ltzy)`	
 months_between	MonthsBetween	datetimeExpressions	in		ltz	double		ltz	semantics	670	both ends in the session zone; roundOff a literal	
-next_day	NextDay	datetimeExpressions	in		date,ntz,ltz	date	date,ntz	ltz	semantics	340,668	ntz through its date, the cast to DATE under the node: `next_day(ntz, 'MONDAY')`; ltz is row 668's	
+next_day	NextDay	datetimeExpressions	in		date,ntz,ltz	date	date,ntz,ltz	ltz	done	340,668	ntz through its date, the cast to DATE under the node: `next_day(ntz, 'MONDAY')`; ltz in `next_day(ltzy, 'MONDAY')`	
 now	NowExpressionBuilder	datetimeExpressions	out	a constant per query: folded to a literal before Varka sees it								
 quarter	Quarter	datetimeExpressions	in		date,ntz,ltz	int	date,ntz,ltz	ltz	done	340,668	ntz through its date, the cast to DATE under the node: `quarter(ntz)`; ltz in `quarter(ltzy)`	
 second	SecondExpressionBuilder	datetimeExpressions	in		ntz,time,ltz	int,dec	ntz,time,ltz	ltz	done	340,351,657	whole seconds of ntz fuse (VARKA-340); the fractional form is a decimal (row 157), ntz's is row 351's; ltz in the session time zone: the NTZ lowering over the local time (VARKA-657)	
@@ -234,13 +234,13 @@ to_unix_timestamp	ToUnixTimestamp	datetimeExpressions	out	STRING input or output
 to_utc_timestamp	ToUTCTimestamp	datetimeExpressions	in		ltz	ltz	ltz	ltz	done	670	a literal zone; a zone column is out of scope (m9/PLAN.md 1.3)	
 to_timestamp_ntz	ParseToTimestampNTZExpressionBuilder	datetimeExpressions	out	STRING input or output: owner's decision, 14 October 2026								
 to_timestamp_ltz	ParseToTimestampLTZExpressionBuilder	datetimeExpressions	out	STRING input or output: owner's decision, 14 October 2026								
-trunc	TruncDate	datetimeExpressions	in		date,ntz,ltz	date	date,ntz	ltz	semantics	340,668	ntz through its date, the cast to DATE under the node: `trunc(ntz, 'YEAR')`; ltz is row 668's	
+trunc	TruncDate	datetimeExpressions	in		date,ntz,ltz	date	date,ntz,ltz	ltz	done	340,668	ntz through its date, the cast to DATE under the node: `trunc(ntz, 'YEAR')`; ltz in `trunc(ltzy, 'YEAR')`	
 date_trunc	TruncTimestamp	datetimeExpressions	in		ltz	ltz		ltz	semantics	670	truncated in the session zone; a unit of a second or finer reads no zone	
 unix_timestamp	UnixTimestamp	datetimeExpressions	out	STRING input or output: owner's decision, 14 October 2026								
-dayofweek	DayOfWeek	datetimeExpressions	in		date,ntz,ltz	int	date,ntz	ltz	semantics	340,668	ntz through its date, the cast to DATE under the node: `dayofweek(ntz)`; ltz is row 668's	
-weekday	WeekDay	datetimeExpressions	in		date,ntz,ltz	int	date,ntz	ltz	semantics	340,668	ntz through its date, the cast to DATE under the node: `weekday(ntz)`; ltz is row 668's	
+dayofweek	DayOfWeek	datetimeExpressions	in		date,ntz,ltz	int	date,ntz,ltz	ltz	done	340,668	ntz through its date, the cast to DATE under the node: `dayofweek(ntz)`; ltz in `dayofweek(ltzy)`	
+weekday	WeekDay	datetimeExpressions	in		date,ntz,ltz	int	date,ntz,ltz	ltz	done	340,668	ntz through its date, the cast to DATE under the node: `weekday(ntz)`; ltz in `weekday(ltzy)`	
 dayname	DayName	datetimeExpressions	out	STRING input or output: owner's decision, 14 October 2026								
-weekofyear	WeekOfYear	datetimeExpressions	in		date,ntz,ltz	int	date,ntz	ltz	semantics	340,668	ntz through its date, the cast to DATE under the node: `weekofyear(ntz)`; ltz is row 668's	
+weekofyear	WeekOfYear	datetimeExpressions	in		date,ntz,ltz	int	date,ntz,ltz	ltz	done	340,668	ntz through its date, the cast to DATE under the node: `weekofyear(ntz)`; ltz in `weekofyear(ltzy)`	
 year	Year	datetimeExpressions	in		date,ntz,ltz	int	date,ntz,ltz	ltz	done	340,668	ntz through its date, the cast to DATE under the node: `year(ntz)`; ltz in `year(ltzy)`	
 window	TimeWindow	datetimeExpressions	out	STRUCT result: nested types, no representation								
 session_window	SessionWindow	datetimeExpressions	out	STRUCT result: nested types, no representation								

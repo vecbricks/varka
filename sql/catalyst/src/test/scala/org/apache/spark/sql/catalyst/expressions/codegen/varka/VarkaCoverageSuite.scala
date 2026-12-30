@@ -1974,6 +1974,19 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
       Row("quarter(ltzy)", domain = Some(ltzyFieldDays)),
       Row("month(ltzy)", domain = Some(ltzyFieldDays)),
       Row("day(ltzy)", domain = Some(ltzyFieldDays)),
+      Row("dayofyear(ltzy)", domain = Some(ltzyFieldDays)),
+      Row("dayofweek(ltzy)", "the day of the week of the local date; exact over every day, so no " +
+        "guard"),
+      Row("weekday(ltzy)"),
+      Row("extract(DAYOFWEEK_ISO FROM ltzy)"),
+      Row("weekofyear(ltzy)", domain = Some(ltzyFieldDays)),
+      Row("extract(YEAROFWEEK FROM ltzy)", domain = Some(ltzyFieldDays)),
+      Row("last_day(ltzy)", domain = Some(ltzyFieldDays)),
+      Row("next_day(ltzy, 'MONDAY')"),
+      Row("trunc(ltzy, 'YEAR')", domain = Some(ltzyFieldDays)),
+      Row("trunc(ltzy, 'QUARTER')", domain = Some(ltzyFieldDays)),
+      Row("trunc(ltzy, 'MONTH')", domain = Some(ltzyFieldDays)),
+      Row("trunc(ltzy, 'WEEK')"),
       Row("ltzy - TIMESTAMP '2021-06-01 00:00:00'", "the difference of the two local times, " +
         "checked, so that a day in which the clocks move is one day; the difference of the " +
         "instants in a zone of one offset",

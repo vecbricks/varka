@@ -21,8 +21,10 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.time.DayOfWeek;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.temporal.TemporalAdjusters;
 import java.time.zone.ZoneRules;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -354,10 +356,11 @@ public final class VarkaTimestampZoneSuite {
   }
 
   @Test
-  @DisplayName("next_day and trunc to a week, whose day has no guard, are served up to the ends of "
-      + "a long that the zone serves")
+  @DisplayName("the day of the week, next_day and trunc to a week, whose day has no guard, are "
+      + "served up to the ends of a long that the zone serves")
   void weekFormsAtTheEndsOfLong() {
-    String sql = "SELECT next_day(ts, 'MONDAY') AS n, trunc(ts, 'WEEK') AS w FROM t";
+    String sql = "SELECT dayofweek(ts) AS d, weekday(ts) AS e, next_day(ts, 'MONDAY') AS n, "
+        + "trunc(ts, 'WEEK') AS w FROM t";
     long room = 18 * HOUR;
     for (String zone : List.of("UTC", "+01:00", LOS_ANGELES)) {
       // UTC adds no offset, so every instant's local time is a long.
@@ -375,6 +378,78 @@ public final class VarkaTimestampZoneSuite {
         assertTrue(outcome.ok(), String.join("\n", outcome.findings));
         assertEquals(0, outcome.residual, context);
         assertEquals(c[1], outcome.batches.getFirst().status(), context);
+      }
+    }
+  }
+
+  @Test
+  @DisplayName("the numbers of the local day, in its month, its year and its week, equal Spark's "
+      + "across every change of a year, with ANSI on and off")
+  void dayNumbersAcrossTheChanges() {
+    List<String> lists = List.of(
+        "dayofmonth(ts) AS a, dayofyear(ts) AS b",
+        "dayofweek(ts) AS a, weekday(ts) AS b, extract(DAYOFWEEK_ISO FROM ts) AS c");
+    for (Window w : WINDOWS) {
+      List<Long> instants = shuffled(instants(w));
+      for (boolean ansi : new boolean[] {true, false}) {
+        SQLConf conf = SQLConf.get().clone();
+        conf.setConfString(SQLConf.ANSI_ENABLED().key(), Boolean.toString(ansi));
+        VarkaCoverageHarnessSuite.withConf(conf, () -> {
+          for (String list : lists) {
+            servedAcross("SELECT " + list + " FROM t", w, instants);
+          }
+          return null;
+        });
+      }
+    }
+  }
+
+  /** Checks {@code sql} over the rows of {@code w}, one batch that is served and many small. */
+  private static void servedAcross(String sql, Window w, List<Long> instants) {
+    for (Consumer consumer : Consumer.values()) {
+      assertEquals(List.of(Batch.ANSWERED),
+          check(sql, w.zone(), ZoneForm.STEPS_8, 10_000, instants, consumer));
+      check(sql, w.zone(), ZoneForm.STEPS_2, 64, instants, consumer);
+    }
+  }
+
+  /**
+   * The local midnights of a window, and the microsecond before each, that begin 31 December,
+   * 1 January and the first Monday of a year.
+   */
+  private static List<Long> turnsOfYears(Window w) {
+    var id = DateTimeUtils.getZoneId(w.zone());
+    var turns = new ArrayList<Long>();
+    int last = LocalDate.ofEpochDay(w.to() / DAY).getYear();
+    for (int year = LocalDate.ofEpochDay(w.from() / DAY).getYear(); year <= last; year++) {
+      var january = LocalDate.of(year, 1, 1);
+      for (LocalDate day : List.of(january.minusDays(1), january,
+          january.with(TemporalAdjusters.nextOrSame(DayOfWeek.MONDAY)))) {
+        long midnight = DateTimeUtils.daysToMicros((int) day.toEpochDay(), id);
+        if (midnight >= w.from() - 2 * DAY && midnight <= w.to() + 2 * DAY) {
+          turns.addAll(List.of(midnight - 1, midnight));
+        }
+      }
+    }
+    return turns;
+  }
+
+  @Test
+  @DisplayName("the week and its year, last_day, next_day and trunc by each unit equal Spark's "
+      + "across every change of a year, and where a year and its first week begin")
+  void weeksAndTruncationAcrossTheChanges() {
+    List<String> lists = List.of(
+        "weekofyear(ts) AS a, extract(YEAROFWEEK FROM ts) AS b, last_day(ts) AS c",
+        "next_day(ts, 'MONDAY') AS a, next_day(ts, 'SU') AS b, trunc(ts, 'WEEK') AS c",
+        "trunc(ts, 'YEAR') AS a, trunc(ts, 'QUARTER') AS b, trunc(ts, 'MONTH') AS c");
+    for (Window w : WINDOWS) {
+      var rows = new ArrayList<Long>(instants(w));
+      List<Long> turns = turnsOfYears(w);
+      assertTrue(turns.size() >= 6, w + ": " + turns);
+      rows.addAll(turns);
+      List<Long> instants = shuffled(rows);
+      for (String list : lists) {
+        servedAcross("SELECT " + list + " FROM t", w, instants);
       }
     }
   }

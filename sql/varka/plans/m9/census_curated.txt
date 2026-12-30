@@ -146,20 +146,20 @@ date_add|date,INTEGRAL,ntz,ltz|date|date,int,byte,short,bigint~|semantics|329,67
 dateadd|date,INTEGRAL,ntz,ltz|date|date,int,byte,short,bigint~|semantics|329,672,668|alias of date_add; a bigint offset fuses cast to int, `date_add(d, CAST(l AS INT))` and `date_sub(d, CAST(l AS INT))` (VARKA-778): the cast's own range guard under ANSI, a wrap otherwise; a timestamp through its date, the cast to DATE under the node: ntz is row 672's, ltz row 668's
 date_sub|date,INTEGRAL,ntz,ltz|date|date,int,byte,short,bigint~|semantics|329,672,668|a byte or short offset column is read widened to the int lane, as date_add's is (VARKA-329); a bigint offset fuses cast to int, `date_add(d, CAST(l AS INT))` and `date_sub(d, CAST(l AS INT))` (VARKA-778): the cast's own range guard under ANSI, a wrap otherwise; a timestamp through its date, the cast to DATE under the node: ntz is row 672's, ltz row 668's
 day|date,ntz,ltz|int|date,ntz~,ltz~|done|340,668|ntz through its date, the cast to DATE under the node: `day(ntz)`; ltz in `day(ltzy)`
-dayofyear|date,ntz,ltz|int|date,ntz~|semantics|340,668|ntz through its date, the cast to DATE under the node: `dayofyear(ntz)`; ltz is row 668's
-dayofmonth|date,ntz,ltz|int|date,ntz~|semantics|340,668|ntz through its date, the cast to DATE under the node: `day(ntz)`; ltz is row 668's
+dayofyear|date,ntz,ltz|int|date,ntz~,ltz~|done|340,668|ntz through its date, the cast to DATE under the node: `dayofyear(ntz)`; ltz in `dayofyear(ltzy)`
+dayofmonth|date,ntz,ltz|int|date,ntz~,ltz~|done|340,668|ntz through its date, the cast to DATE under the node: `day(ntz)`; ltz in `day(ltzy)`
 hour|time,ntz,ltz|int|time,ntz,ltz|done|340,657|ntz in UTC: the TIME lowering over the nanosecond of the day (VARKA-340); ltz in the session time zone: the NTZ lowering over the local time (VARKA-657)
-last_day|date,ntz,ltz|date|date,ntz~|semantics|340,668|ntz through its date, the cast to DATE under the node: `last_day(ntz)`; ltz is row 668's
+last_day|date,ntz,ltz|date|date,ntz~,ltz~|done|340,668|ntz through its date, the cast to DATE under the node: `last_day(ntz)`; ltz in `last_day(ltzy)`
 minute|time,ntz,ltz|int|time,ntz,ltz|done|340,657|ntz in UTC: the TIME lowering over the nanosecond of the day (VARKA-340); ltz in the session time zone: the NTZ lowering over the local time (VARKA-657)
 month|date,ntz,ltz|int|date,ntz~,ltz~|done|340,668|ntz through its date, the cast to DATE under the node: `month(ntz)`; ltz in `month(ltzy)`
-next_day|date,ntz,ltz|date|date,ntz~|semantics|340,668|ntz through its date, the cast to DATE under the node: `next_day(ntz, 'MONDAY')`; ltz is row 668's
+next_day|date,ntz,ltz|date|date,ntz~,ltz~|done|340,668|ntz through its date, the cast to DATE under the node: `next_day(ntz, 'MONDAY')`; ltz in `next_day(ltzy, 'MONDAY')`
 quarter|date,ntz,ltz|int|date,ntz~,ltz~|done|340,668|ntz through its date, the cast to DATE under the node: `quarter(ntz)`; ltz in `quarter(ltzy)`
 second|time,ntz,ltz|int,dec|time,ntz,ltz|done|340,351,657|whole seconds of ntz fuse (VARKA-340); the fractional form is a decimal (row 157), ntz's is row 351's; ltz in the session time zone: the NTZ lowering over the local time (VARKA-657)
 time_diff|time|bigint|time|done||
-trunc|date,ntz,ltz|date|date,ntz~|semantics|340,668|ntz through its date, the cast to DATE under the node: `trunc(ntz, 'YEAR')`; ltz is row 668's
-dayofweek|date,ntz,ltz|int|date,ntz~|semantics|340,668|ntz through its date, the cast to DATE under the node: `dayofweek(ntz)`; ltz is row 668's
-weekday|date,ntz,ltz|int|date,ntz~|semantics|340,668|ntz through its date, the cast to DATE under the node: `weekday(ntz)`; ltz is row 668's
-weekofyear|date,ntz,ltz|int|date,ntz~|semantics|340,668|ntz through its date, the cast to DATE under the node: `weekofyear(ntz)`; ltz is row 668's
+trunc|date,ntz,ltz|date|date,ntz~,ltz~|done|340,668|ntz through its date, the cast to DATE under the node: `trunc(ntz, 'YEAR')`; ltz in `trunc(ltzy, 'YEAR')`
+dayofweek|date,ntz,ltz|int|date,ntz~,ltz~|done|340,668|ntz through its date, the cast to DATE under the node: `dayofweek(ntz)`; ltz in `dayofweek(ltzy)`
+weekday|date,ntz,ltz|int|date,ntz~,ltz~|done|340,668|ntz through its date, the cast to DATE under the node: `weekday(ntz)`; ltz in `weekday(ltzy)`
+weekofyear|date,ntz,ltz|int|date,ntz~,ltz~|done|340,668|ntz through its date, the cast to DATE under the node: `weekofyear(ntz)`; ltz in `weekofyear(ltzy)`
 year|date,ntz,ltz|int|date,ntz~,ltz~|done|340,668|ntz through its date, the cast to DATE under the node: `year(ntz)`; ltz in `year(ltzy)`
 make_date|int|date|int|done||
 make_time|int,dec|time||semantics|351|seconds arrive as DECIMAL(16,6)
