@@ -1,0 +1,39 @@
+# The one card of the row that needs care: under LEGACY this cast raises where the cast of an INT
+# to a DECIMAL nulls. Read section 3.1 of VARKA-672.md first.
+id: VARKA-672-year-month-to-decimal
+row: 672
+title: Fuse the casts of a year-month interval to DECIMAL
+branch: varka-672d-year-month-to-decimal
+unit: cast ym dec
+spark: Cast.castToDecimal from a YearMonthIntervalType: Decimal(yearMonthIntervalToInt), the months, or for a YEAR end the months divided by 12 toward zero, then changePrecision with nullOnOverflow = false
+spark: past the digits of the target it raises NUMERIC_VALUE_OUT_OF_RANGE under LEGACY as under ANSI; under TRY the catch of Cast gives null
+sibling: 0b682025e09 | sql/catalyst/src/test/java/org/apache/spark/sql/catalyst/expressions/codegen/varka/VarkaEmitterIntervalCastSuite.java | The casts of an interval to the integral types: the method toIntegral of VarkaIntervalCastCompiler, whose guard fails under LEGACY and ANSI and nulls under TRY.
+lowering: No new node. The count is the interval operand, over ConstDivide(m, 12) for a YEAR end, widened to the long lane; then the path of an INT into a decimal: a guard of 10^(p - s), times 10^s, and for a target past 18 digits the pair of longPair. The guard is FAIL under LEGACY and ANSI and NULL under TRY, not decimalOverflow, which nulls under LEGACY. The count has at most 10 digits, 9 for a YEAR end, so a target with 10 integral digits needs no guard.
+edit: sql/catalyst/src/main/java/org/apache/spark/sql/catalyst/expressions/codegen/VarkaDecimalCastCompiler.java | where: the methods claimsIntoDecimal, sourceCanOverflow, intoDecimal and integralIntoWide, and a new method monthCount beside integralOperand; when: the source of a cast into a decimal is a YearMonthIntervalType; copy: the method toIntegral of VarkaIntervalCastCompiler for the count and its guard mode, and the last lines of intoDecimal for the scale; result: the cast is claimed, its count is on the long lane and its guard follows the lowering above
+edit: sql/catalyst/src/main/java/org/apache/spark/sql/catalyst/expressions/codegen/VarkaDecimalCompiler.java | where: the method integralPair, and the javadoc of longPair; when: a wide cast whose source is a year-month interval; copy: the call of integralOperand in that method; result: the pair is longPair over monthCount
+edit: sql/catalyst/src/main/java/org/apache/spark/sql/catalyst/expressions/codegen/varka/VarkaFamily.java | where: the description string of the DECIMAL_CAST constant; when: always; copy: nothing, it is a text alone; result: the string names the casts of a year-month interval to a decimal, checked under LEGACY as under ANSI
+edit: sql/core/src/test/java/org/apache/spark/sql/execution/VarkaAnsiForm.java | where: the method declined, its first list; when: a guard that fails sits on the right side of an AND; copy: the entry of CAST(ymy AS SMALLINT); result: CAST(ym AS DECIMAL(10, 2)) is listed with the same reason
+add: sql/catalyst/src/test/java/org/apache/spark/sql/catalyst/expressions/codegen/varka/VarkaYearMonthDecimalCastSuite.java | where: a new suite; when: an interval of each year-month field range is cast to each decimal of the cast matrix; copy: the methods kernel and cast of VarkaEmitterIntervalCastSuite; result: the least and the greatest month count, 11 and 12 months each way, the last count each target holds and the next are answered as Spark does in the three modes, and a batch declines exactly where Spark raises; the null test of the cast and the cast as a branch of a choice each fuse or decline by the reason the cast of an INT column has
+edit: dev/varka_census.py | where: the method cast_rows, ahead of the line on the decimal and interval casts both ways; when: a year-month interval cast to a decimal; copy: the branch for ntz below it; result: the pair is claimed by row 672, and the cast back stays with row 103
+edit: sql/core/src/test/java/org/apache/spark/sql/execution/benchmark/VarkaIntegralCastBaselineBenchmark.java | where: the two sections CAST(ym AS DECIMAL(10, 2)) that the baseline part of VARKA-672.md added; when: always; copy: a section there that is Fusion.WHOLE; result: both are Fusion.WHOLE, and Fusion.NONE where the session declines the cast at two long lanes
+coverage: CAST(ym AS DECIMAL(10, 2))
+coverage-family: Decimal casts
+coverage-form: projection
+coverage-note: the month count under a guard of eight digits, times 100; past it Spark raises under LEGACY too
+coverage-domain: CAST(ym AS INT) BETWEEN -99999999 AND 99999999
+coverage: CAST(ymy AS DECIMAL(20, 5))
+coverage-family: Decimal casts
+coverage-form: projection
+coverage-note: the whole years, the months divided by 12 toward zero, as a pair; every count fits, so no mode can fail
+coverage: try_cast(ym AS DECIMAL(10, 2))
+coverage-family: Decimal casts
+coverage-form: projection
+coverage-note: the same guard nulling the lane
+test: sql/catalyst/src/test/java/org/apache/spark/sql/catalyst/expressions/codegen/varka/VarkaYearMonthDecimalCastSuite.java | everyFieldRange()
+test: sql/catalyst/src/test/java/org/apache/spark/sql/catalyst/expressions/codegen/varka/VarkaYearMonthDecimalCastSuite.java | pastTheDigits()
+test: sql/catalyst/src/test/java/org/apache/spark/sql/catalyst/expressions/codegen/varka/VarkaYearMonthDecimalCastSuite.java | nullTestAndChoice()
+suite: catalyst | VarkaYearMonthDecimalCastSuite
+suite: catalyst | VarkaCastMatrixSuite
+suite: sql | VarkaIntegralCastBaselineQueriesSuite
+not-here: A day-time interval to DECIMAL, and a DECIMAL to either interval: row 103, part 103c.
+bench: none | the baseline part of VARKA-672.md adds the section CAST(ym AS DECIMAL(10, 2)); until it is measured, CAST(i AS DECIMAL(10, 2)) is the nearest
