@@ -89,6 +89,7 @@ import org.apache.spark.sql.types.DataType;
 import org.apache.spark.sql.types.DataTypes;
 import org.apache.spark.sql.types.Decimal;
 import org.apache.spark.sql.types.DecimalType;
+import org.apache.spark.sql.types.YearMonthIntervalType;
 
 /**
  * The decimal values a kernel computes on the long lane (VARKA-347 to VARKA-349): each is a
@@ -981,8 +982,14 @@ final class VarkaDecimalCompiler {
               () -> cutCast(c, from, type, inputs, literals, sink), c, sink);
       case Cast c when DataTypes.LongType.equals(c.child().dataType()) ->
           bigintPair(c, type, inputs, literals, sink);
-      // A TINYINT, SMALLINT, INT or year-month interval under its cast into a type whose integral
-      // digits hold every value of it, which cannot fail: the long, as a BIGINT is.
+      // A year-month interval under its cast into a type whose integral digits hold every value of
+      // it, which cannot fail: its whole units as a long, as a BIGINT is.
+      case Cast c when c.child().dataType() instanceof YearMonthIntervalType
+          && VarkaDecimalCastCompiler.integralIntoWide(c) ->
+          VarkaNodeCompiler.inFamily(VarkaFamily.DECIMAL_CAST,
+              () -> integralPair(c, type, inputs, literals, sink), c, sink);
+      // A TINYINT, SMALLINT or INT column under its cast into a type whose integral digits hold
+      // every value of it, which Spark emits without a check: the long, as a BIGINT is.
       case Cast c when VarkaDecimalCastCompiler.integralIntoWide(c) ->
           integralPair(c, type, inputs, literals, sink);
       // A cut by one digit, the product within 128 bits or the sum or difference of one scale

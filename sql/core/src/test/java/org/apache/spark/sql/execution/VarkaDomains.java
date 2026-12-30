@@ -174,7 +174,8 @@ public final class VarkaDomains {
    * in from it beside a one-microsecond {@code dt2}, whose sum overflows at the top, and at the
    * bottom and one in from it beside the same, whose difference overflows at the bottom;
    * {@code ym} at the month range on both
-   * signs, at the one count whose negation overflows and one in from it, and at the counts whose
+   * signs, at the counts of eight digits that its cast to {@code DECIMAL(10, 2)} admits, at the
+   * one count whose negation overflows and one in from it, and at the counts whose
    * difference with {@code ymm} leaves the int, {@code ymm} at its most negative; a time at each
    * end of the day; the narrow lanes' bounds. Then rows null in those columns, one column group at
    * a time and all at once, which the {@code IS NULL} partitions select. The other columns hold
@@ -275,6 +276,8 @@ public final class VarkaDomains {
     rows.add(row("d2", "NULL", "d", day(lastNtzDay + 1)));
     var months = new ArrayList<>(around(minMonths, maxMonths));
     months.addAll(around(-maxMonths, -minMonths));
+    // The counts of eight digits, which a DECIMAL(10, 2) holds.
+    months.addAll(around(-99_999_999, 99_999_999));
     months.forEach(n -> rows.add(ymRow(n, "0")));
     rows.addAll(List.of(ymRow(Integer.MIN_VALUE, "0"), ymRow(Integer.MIN_VALUE, "1"),
         ymRow(Integer.MIN_VALUE + 1L, "0"), ymRow(Integer.MAX_VALUE, "0"),

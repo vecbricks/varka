@@ -207,10 +207,15 @@ final class VarkaDecimalCastCompiler {
     if (from instanceof DecimalType f) {
       return !VarkaDecimalCompiler.keepsDigits(f, to);
     }
+    // A pair, past 18 digits, is claimed where it is built: the family's switch holds the cast of
+    // an interval at every width.
+    if (from instanceof YearMonthIntervalType) {
+      return to.precision() <= MAX_PRECISION || integralIntoWide(c);
+    }
     // A target wider than 18 digits is the wide rows', whose reason value() names.
     return to.precision() <= MAX_PRECISION
         && (integralLane(from).isPresent() || DataTypes.BooleanType.equals(from)
-            || isFloating(from) || from instanceof YearMonthIntervalType);
+            || isFloating(from));
   }
 
   /** Whether {@code type} is {@code DOUBLE} or {@code FLOAT}. */

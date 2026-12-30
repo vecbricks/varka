@@ -21,6 +21,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
@@ -28,6 +29,7 @@ import java.util.Optional;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
 import scala.collection.immutable.Seq;
@@ -223,6 +225,30 @@ public final class VarkaYearMonthDecimalCastSuite {
           assertEquals(raised, outcome.sparkRaised);
           assertEquals(raised, outcome.rowPathErrors.size());
         }
+      }
+    }
+  }
+
+  @Test
+  @Tag(VarkaSuite.PINS_DEFAULTS)
+  @DisplayName("in the arm of a CASE that a row does not take, a count past the digits declines "
+      + "nothing, and in the arm it takes the batch is declined under LEGACY as under ANSI")
+  void guardUnderChoice() {
+    var fixture = fixture("INTERVAL MONTH", Arrays.asList(1, null, 100_000_000, -100_000_000, 7));
+    for (Mode mode : List.of(Mode.LEGACY, Mode.ANSI)) {
+      SQLConf conf = conf(mode.ansi, 10_000);
+      for (boolean taken : new boolean[] {false, true}) {
+        String sql = "CASE WHEN m IS " + (taken ? "NOT " : "") + "NULL THEN "
+            + mode.cast(new Target(10, 2)) + " ELSE CAST(0 AS DECIMAL(10, 2)) END";
+        Outcome outcome = VarkaCoverageHarnessSuite.withConf(conf, () ->
+            VarkaExpressionHarness.projection(mode + " " + sql,
+                VarkaHarnessPlans.projection(sql, fixture.columns()), fixture, conf,
+                Consumer.COLUMNS, Options.COLUMN_PATH));
+        assertTrue(outcome.ok(), String.join("\n", outcome.findings));
+        assertEquals(0, outcome.residual, mode + " " + sql);
+        assertEquals(!taken, outcome.served(), mode + " " + sql + ": " + outcome.batches);
+        assertEquals(taken ? 2 : 0, outcome.sparkRaised);
+        assertEquals(taken ? 1 : 0, outcome.rowPathErrors.size());
       }
     }
   }

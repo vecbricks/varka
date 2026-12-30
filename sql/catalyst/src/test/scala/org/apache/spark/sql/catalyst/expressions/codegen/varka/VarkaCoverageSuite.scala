@@ -3929,6 +3929,10 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
       "VarkaEmitterFloatDecimalCastSuite",
       "a double cast to a decimal of 18 digits or fewer is Spark's unscaled value"),
     "CAST(CAST(f AS DECIMAL(9, 1)) AS BIGINT)" -> Differential,
+    // decimal_casts.smt2 states no interval's count and no pair.
+    "CAST(ym AS DECIMAL(10, 2))" -> Differential,
+    "CAST(ymy AS DECIMAL(20, 5))" -> Differential,
+    "try_cast(ym AS DECIMAL(10, 2))" -> Differential,
     // The casts with TIMESTAMP_NTZ (VARKA-338): the floor division proven over every long, and
     // the multiply's guard and factor, read from the compiled tree, held to multiplyExact over
     // every int day (the kernel itself runs at the guard's edges).
