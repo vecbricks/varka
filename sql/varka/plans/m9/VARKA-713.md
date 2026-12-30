@@ -695,7 +695,8 @@ follows for them waits on the V2: a `loss` that the V2 repeats asks a later row 
 reads a `loss`. 3.3 names a family by the reason that declines it on x86. The long split's is
 `TWO_LANE_CONDITION_REASON`. The int split has none, so 3.3 does not say what its loss asks for.
 
-**Step 2, for the owner to decide.** It is not scheduled. By 3.2 it is one `c8g` instance
+**Step 2, for the owner to decide.** It is not scheduled. *Answered on 30 December 2026: not now;
+the owner will rent the machine later.* By 3.2 it is one `c8g` instance
 (Graviton4) with at least 16 vCPUs and 32 GB, running `VarkaSplitFilterBaselineBenchmark` and the
 control `VarkaFloatingCastBaselineBenchmark` twice each, by hand, by 8.3. This plan quotes no
 price. The two classes' jobs took 16 to 20 minutes on the N2, build included, so an estimate is two
