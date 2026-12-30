@@ -1099,11 +1099,16 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
         domain = Some(
           s"$dayBound AND ym BETWEEN ${ymLiteral(-maxMonths)} AND ${ymLiteral(-minMonths)}")),
       Row("make_ym_interval(year(d), month(d))",
-        "the operands must be bounded - over a bare int column the checked multiply inside "
-          + "it keeps its overflow test and declines", domain = Some(dayBound)),
+        "`m + 12 * y`, two checked operations in every mode, neither of which bounded operands "
+          + "can overflow", domain = Some(dayBound)),
       Row("make_ym_interval(year(d), month(d)) * 2",
         "a checked multiply, so bounded operands again: `ym * 2` over a stored interval "
           + "column declines", domain = Some(dayBound)),
+      Row("make_ym_interval(i, i)",
+        "over int columns a range guard on the years, inside which the product by twelve is "
+          + "exact, and a checked sum: a count past the int declines the batch in every mode, "
+          + "and the row engine raises",
+        domain = Some(s"i BETWEEN ${Int.MinValue / 13} AND ${Int.MaxValue / 13}")),
       Row("try_abs(ym)", "NULL on the one count whose negation overflows, where `abs(ym)` "
         + "declines the batch"),
       Row("try_negative(ym)", "NULL on the least count in every mode"),

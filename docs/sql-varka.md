@@ -63,9 +63,11 @@ one; where it may appear is decided by Spark's own typing, so it fuses in
 `MONTH`-unit interval is a relabel in both directions and emits nothing, as is
 the cast between two year-month units that ends at `MONTH` - the one type
 coercion inserts when two units meet, so `ymm + ymy` fuses like `ymm + ymm2`.
-Since VARKA-68 the `INT`-to-`YEAR` cast, which multiplies by twelve, fuses
-wherever the compile-time bound rules that multiply's overflow out - over a
-calendar field it does, over a bare int column it does not. The direction that
+The `INT`-to-`YEAR` cast and `make_ym_interval(y, m)` multiply the years by
+twelve. Where the compile-time bound rules that multiply's overflow out, as over
+a calendar field, nothing is checked. Over any other operand, such as a bare int
+column, the kernel checks that the years are within 178956970 either way, and a
+batch with a row outside goes to the row engine, which raises. The direction that
 divides by twelve fuses too: `EXTRACT(YEAR FROM ym)`, `CAST(ymy AS INT)`, `ym / k` for a literal integral
 `k` (rounded half away from zero, as Spark does) and a cast that narrows a year-month interval to a
 `YEAR`-ended unit. The emitter's range-narrowed magic division covers about a forty-thousandth of a full
@@ -79,7 +81,9 @@ wrapping form - Spark computes every one with `addExact`, `subtractExact`,
 `negateExact` or `multiplyExact` whatever the session's ANSI mode - so the check
 is unconditional and only a compile-time bound takes it off. A checked `*` has
 no int-lane overflow test, so `ym * k` fuses only where the bound proves it safe
-and is residual otherwise, exactly as VARKA-63's int multiply is; `abs` is not an
+and is residual otherwise, exactly as VARKA-63's int multiply is (the twelve of
+`make_ym_interval` is a constant, so a range of the years stands for the test);
+`abs` is not an
 op the IR has but the blend `if (ym < 0) -ym else ym`, whose negation arm alone
 can condemn a batch. In the `try_` form the operation's own error nulls the lane
 instead: `try_add` and `try_subtract` of two intervals of one kind, `try_multiply`
