@@ -31,12 +31,8 @@
 name: Varka regenerate
 
 on:
-  push:
-    # A change to this workflow tries it out on its own branch.
-    branches-ignore:
-      - master
-    paths:
-      - '.github/workflows/varka-regenerate.yml'
+  # By hand only. A push trigger on this file's path would also start a run, of up to 150 minutes, on
+  # every branch that merges a master with a newer copy of it.
   workflow_dispatch:
 
 permissions:
