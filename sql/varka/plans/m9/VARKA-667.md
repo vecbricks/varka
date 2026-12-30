@@ -127,7 +127,8 @@ ns a row for each. Predictions, registered before the run, against G7's bar of t
 
 ## 7. Open questions
 
-1. **Should `try_eval` leave the denominator?** Nothing builds a `TryEval`, as nothing but the
+1. *Answered 30 December 2026: (a), done in row 672's part e.* **Should `try_eval` leave the
+   denominator?** Nothing builds a `TryEval`, as nothing but the
    optimizer builds `known_not_null`. Options: (a) exclude it with the same reason, the
    recommendation and the default if nobody objects; (b) keep it, a pair no row can fuse. The
    branch changes no census line.

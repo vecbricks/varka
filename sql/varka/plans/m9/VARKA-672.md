@@ -18,6 +18,10 @@ Row 672 of `PLAN.md` and goal G3: nine tenths of the (entry, type) pairs over `D
 Nine tenths of 296 is 267, so 30 pairs are needed. `PLAN.md` 1.2 item 3 still says 251 of 278,
 the count of November.
 
+*30 December 2026, the owner's answers to section 10:* `try_eval` left the count, so the target is
+262 of 291, 25 pairs from the 237; `SECOND` of a `TIMESTAMP_NTZ` is part e of this row; the eight
+null casts of `DATE` stay declined. The tables below are of the day before.
+
 ## 2. The admission check, done
 
 Read from the compiler, the census and Spark's sources. No JVM was run, so "fuses" for a form with
@@ -51,7 +55,7 @@ Spark SQL reaches it. None needs a `STRING`.
 | 5 | `boolean`, `tinyint`, `smallint`, `int`, `bigint` | date | L | 672 | always null, `LEGACY` only (2.4) |
 | 3 | `float`, `double`, `decimal` | date | L | 343; 350, 364 | the same null casts |
 | 1 | `time_bucket` | ym | C | 664 | a width over one month is 18 or 19 levels deep |
-| 5 | `try_eval` | all five | S | 667, unclaimed | nothing builds `TryEval` since SPARK-62950 (`VARKA-665.md`) |
+| 5 | `try_eval` | all five | S | out of the count | nothing builds `TryEval` since SPARK-62950 (`VARKA-665.md`) |
 
 By class: E 26, L 22, D 5, C 1, S 5. Spark rejects no pair outright. It rejects the eight null
 casts of `DATE` under ANSI and `TRY`, which leaves them `LEGACY`.
@@ -88,6 +92,10 @@ The owner answered the same design on 28 November 2026 for `FLOAT` and `DOUBLE`:
 reason (`VARKA-343.md` A.12, question 2). This plan keeps that answer for all eight.
 
 ### 2.5 Can G3 reach 267 in milestone 9?
+
+*After the answers the question is 262 of 291.* Class E's 263 meets it with one pair to spare, and
+part e makes that 266. Without 2.2's additions they give 259, so the rest must come from the rows of
+the second table.
 
 **Yes, if rows 667 and 670 cover what 2.2 asks, but not by row 672, nor by class E alone.** Class E
 ends at 263, and at 256 without 2.2's additions.
@@ -259,13 +267,14 @@ Not built: parts a to e, g and h.
 
 ## 10. Questions for the owner or the lead
 
-1. **`SECOND` of a `TIMESTAMP_NTZ` in this milestone?** (a) Yes, as part e, taken from row 351:
+1. *Answered 30 December 2026: (a), this field alone.* **`SECOND` of a `TIMESTAMP_NTZ` in this
+   milestone?** (a) Yes, as part e, taken from row 351:
    3 pairs for one arm. (b) No, with row 351 in milestone 10. *Recommended: (a).* Default: (b),
    since the owner moved the row.
-2. **`try_eval` out of the count?** No SQL builds it, the ground on which the entries that only the
+2. *Answered 30 December 2026: (a).* **`try_eval` out of the count?** No SQL builds it, the ground on which the entries that only the
    optimizer builds left the count on 13 December 2026. (a) Out: G3 is then 262 of 291.
    (b) In, and never fused. *Recommended: (a).* Default: (b), since it changes a goal's count.
-3. **The eight null casts of `DATE`?** (a) Declined, as answered on 28 November 2026. (b) A null
+3. *Answered 30 December 2026: (a).* **The eight null casts of `DATE`?** (a) Declined, as answered on 28 November 2026. (b) A null
    that reads the column's validity word, and a `LEGACY` coverage row: 8 pairs, for a cast whose
    answer is always null. *Recommended and default: (a).*
 4. **For the lead: part d here or in 103c?** (a) Here, narrow and wide together. (b) In 103c,

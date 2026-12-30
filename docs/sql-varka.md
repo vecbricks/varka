@@ -309,20 +309,20 @@ A form is *fused* where the compiler fuses it at emit level 2, the level an x86 
 
 | Type | Lanes | Entries | Fused | In part | Left, by need | Declined | Coverage rows |
 | :--- | :--- | ---: | ---: | ---: | :--- | ---: | :--- |
-| `BooleanType` (`bool`) | bitmap | 41 | 32 | 3 | plumbing 2, semantics 4 | 0 | 45 |
-| `ByteType` (`byte`) | BYTE, INT | 81 | 59 | 2 | plumbing 1, semantics 19 | 0 | 69 |
-| `ShortType` (`short`) | SHORT, INT | 81 | 59 | 2 | plumbing 1, semantics 19 | 0 | 67 |
-| `IntegerType` (`int`) | INT | 100 | 75 | 2 | plumbing 1, semantics 22 | 0 | 154 |
-| `LongType` (`bigint`) | LONG | 91 | 69 | 3 | plumbing 1, semantics 18 | 0 | 128 |
-| `FloatType` (`float`) | FLOAT | 66 | 49 | 3 | plumbing 1, semantics 13 | 0 | 80 |
-| `DoubleType` (`double`) | DOUBLE | 102 | 85 | 3 | semantics 14 | 0 | 134 |
-| `DecimalType` (`dec`) | LONG, words per value: 1 to precision 18, 2 to precision 38 | 72 | 29 | 18 | plumbing 1, semantics 24 | 3 | 220: 106 to precision 18, 114 at precision 19 to 38 |
-| `DateType` (`date`) | INT | 67 | 52 | 2 | semantics 13 | 0 | 122 |
-| `TimestampNTZType` (`ntz`) | LONG | 64 | 49 | 5 | plumbing 3, semantics 7 | 0 | 87 |
-| `TimeType` (`time`) | LONG | 53 | 38 | 3 | semantics 12 | 0 | 49 |
-| `YearMonthIntervalType` (`ym`) | INT | 55 | 47 | 3 | semantics 5 | 0 | 56 |
-| `DayTimeIntervalType` (`dt`) | LONG | 57 | 51 | 2 | semantics 4 | 0 | 55 |
-| `TimestampType` (`ltz`) | LONG | 76 | 50 | 5 | plumbing 4, semantics 17 | 0 | 82 |
+| `BooleanType` (`bool`) | bitmap | 40 | 32 | 3 | plumbing 2, semantics 3 | 0 | 45 |
+| `ByteType` (`byte`) | BYTE, INT | 80 | 59 | 2 | plumbing 1, semantics 18 | 0 | 69 |
+| `ShortType` (`short`) | SHORT, INT | 80 | 59 | 2 | plumbing 1, semantics 18 | 0 | 67 |
+| `IntegerType` (`int`) | INT | 99 | 75 | 2 | plumbing 1, semantics 21 | 0 | 154 |
+| `LongType` (`bigint`) | LONG | 90 | 69 | 3 | plumbing 1, semantics 17 | 0 | 128 |
+| `FloatType` (`float`) | FLOAT | 65 | 49 | 3 | plumbing 1, semantics 12 | 0 | 80 |
+| `DoubleType` (`double`) | DOUBLE | 101 | 85 | 3 | semantics 13 | 0 | 134 |
+| `DecimalType` (`dec`) | LONG, words per value: 1 to precision 18, 2 to precision 38 | 71 | 29 | 18 | plumbing 1, semantics 23 | 3 | 220: 106 to precision 18, 114 at precision 19 to 38 |
+| `DateType` (`date`) | INT | 66 | 52 | 2 | semantics 12 | 0 | 122 |
+| `TimestampNTZType` (`ntz`) | LONG | 63 | 49 | 5 | plumbing 3, semantics 6 | 0 | 87 |
+| `TimeType` (`time`) | LONG | 52 | 38 | 3 | semantics 11 | 0 | 49 |
+| `YearMonthIntervalType` (`ym`) | INT | 54 | 47 | 3 | semantics 4 | 0 | 56 |
+| `DayTimeIntervalType` (`dt`) | LONG | 56 | 51 | 2 | semantics 3 | 0 | 55 |
+| `TimestampType` (`ltz`) | LONG | 75 | 50 | 5 | plumbing 4, semantics 16 | 0 | 82 |
 | `TimestampNTZNanosType` (`ntz_ns`) | plain | 5 | 0 | 0 | plumbing 1, semantics 4 | 0 | 0 |
 | `TimestampLTZNanosType` (`ltz_ns`) | plain | 5 | 0 | 0 | plumbing 1, semantics 4 | 0 | 0 |
 
@@ -344,7 +344,6 @@ One row per section of Spark's function registry, and per family of the operator
 | predicate, no registry entry | 1 | 0 | 1 | 0 | bool, dec | 329, 341, 348, 359, 497, 656, 667 |
 | datetime, no registry entry | 10 | 6 | 9 | 3 | ltz | 339, 671 |
 | interval, no registry entry | 10 | 6 | 10 | 0 | byte, short, int, bigint, dec, ym | 89, 103, 329, 342, 361, 363 |
-| internals, no registry entry | 1 | 0 | 0 | 0 | bool, byte, short, int, bigint, float, double, dec, date, ntz, time, ym, dt, ltz | 330, 342, 667 |
 
 #### Math functions
 
