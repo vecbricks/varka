@@ -55,9 +55,9 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaTerm.Const;
 import org.apache.spark.sql.varka.vector.VarkaVectorSupport;
 
 /**
- * What each Vector API method and {@code VarkaVectorSupport} helper of a proved kernel does, as
- * terms (VARKA-684 part 4). {@code VarkaVectorRulesSuite} runs every rule beside the real method
- * at 128, 256 and 512 bits.
+ * What each Vector API method and {@code VarkaVectorSupport} helper of a proved kernel does, or of
+ * one with a fault of {@link VarkaKernelFaults}, as terms (VARKA-684 part 4).
+ * {@code VarkaVectorRulesSuite} runs every rule beside the real method at 128, 256 and 512 bits.
  *
  * <p>A rule reads the call's operands and gives its result, each as a list of terms: a vector or a
  * mask is a term a lane, lane 0 first; a scalar is a list of one; an array is its elements and a
@@ -142,10 +142,14 @@ final class VarkaVectorRules {
     r.put("Vector.min(Vector)", lanewise((x, y) -> ite(lt(x, y), x, y)));
     r.put("Vector.max(Vector)", lanewise((x, y) -> ite(lt(y, x), x, y)));
     r.put("Vector.lanewise(AND, Vector)", lanewise(VarkaTerm::and));
+    r.put("Vector.lanewise(OR, Vector)", lanewise(VarkaTerm::or));
     r.put("Vector.lanewise(XOR, Vector)", lanewise(VarkaTerm::xor));
     r.put("Vector.compare(LT, long)", lanewise(VarkaTerm::lt));
+    r.put("Vector.compare(LE, long)", lanewise(VarkaTerm::le));
     r.put("Vector.compare(GT, long)", lanewise((x, y) -> lt(y, x)));
+    r.put("Vector.compare(LT, Vector)", lanewise(VarkaTerm::lt));
     r.put("Vector.compare(GT, Vector)", lanewise((x, y) -> lt(y, x)));
+    r.put("Vector.compare(GE, Vector)", lanewise((x, y) -> le(y, x)));
     r.put("Vector.blend(Vector, VectorMask)", new Rule((s, a) ->
         lanes(s, j -> ite(a.get(2).get(j), a.get(1).get(j), a.get(0).get(j)))));
 
