@@ -26,7 +26,7 @@ import org.apache.spark.{SparkArithmeticException, SparkFunSuite}
 import org.apache.spark.sql.catalyst.InternalRow
 import org.apache.spark.sql.catalyst.analysis.BinaryArithmeticWithDatetimeResolver
 import org.apache.spark.sql.catalyst.analysis.FunctionRegistry
-import org.apache.spark.sql.catalyst.expressions.{Abs, AbsOrNull, Add, AddMonths, Alias, And, Attribute, AttributeReference, BoundReference, BRound, CaseWhen, Cast, Ceil, Coalesce, CollationAwareMurmur3Hash, Concat, CurrentTime, DateAdd, DateAddYMInterval, DateDiff, DateFromUnixDate, DateSub, DayOfMonth, DayOfWeek, DayOfYear, Divide, DivideDTInterval, DivideYMInterval, EqualNullSafe, EqualTo, EvalMode, Expression, Extract, ExtractANSIIntervalMonths, ExtractANSIIntervalYears, Floor, GreaterThan, GreaterThanOrEqual, Greatest, HoursOfTime, If, In, InheritAnalysisRules, InSet, IsNotNull, IsNull, KnownFloatingPointNormalized, LastDay, LeafExpression, Least, LessThan, LessThanOrEqual, Literal, MakeDate, MakeTime, MakeTimestampNTZ, MakeYMInterval, MinutesOfTime, Month, Multiply, MultiplyDTInterval, MultiplyYMInterval, Murmur3Hash, NamedExpression, NegateOrNull, NextDay, Not, NumericEvalContext, Nvl, Nvl2, Or, Quarter, Rand, Remainder, Rint, Round, RuntimeReplaceable, SecondsOfTime, SecondsOfTimeWithFraction, Subtract, SubtractDates, SubtractTimes, SubtractTimestamps, TimeAddInterval, TimeBucket, TimeDiff, TimeExpression, TimeFromMicros, TimeFromMillis, TimeFromSeconds, TimestampAddInterval, TimeToMicros, TimeToMillis, TimeToSeconds, TimeTrunc, TimeZoneAwareExpression, ToTime, Truncate, TruncDate, TryAbs, TryNegative, UnaryMinus, UnixDate, Upper, WeekDay, WeekOfYear, XxHash64, Year, YearOfWeek}
+import org.apache.spark.sql.catalyst.expressions.{Abs, AbsOrNull, Add, AddMonths, Alias, And, Attribute, AttributeReference, BoundReference, BRound, CaseWhen, Cast, Ceil, Coalesce, CollationAwareMurmur3Hash, Concat, CurrentTime, DateAdd, DateAddYMInterval, DateDiff, DateFromUnixDate, DateSub, DayOfMonth, DayOfWeek, DayOfYear, Divide, DivideDTInterval, DivideYMInterval, EqualNullSafe, EqualTo, EvalMode, Expression, Extract, ExtractANSIIntervalMonths, ExtractANSIIntervalYears, Floor, GreaterThan, GreaterThanOrEqual, Greatest, HoursOfTime, If, In, InheritAnalysisRules, InSet, IsNotNull, IsNull, KnownFloatingPointNormalized, LastDay, LeafExpression, Least, LessThan, LessThanOrEqual, Literal, MakeDate, MakeTime, MakeTimestampNTZ, MakeYMInterval, MicrosToTimestamp, MillisToTimestamp, MinutesOfTime, Month, Multiply, MultiplyDTInterval, MultiplyYMInterval, Murmur3Hash, NamedExpression, NegateOrNull, NextDay, Not, NumericEvalContext, Nvl, Nvl2, Or, Quarter, Rand, Remainder, Rint, Round, RuntimeReplaceable, SecondsOfTime, SecondsOfTimeWithFraction, SecondsToTimestamp, Subtract, SubtractDates, SubtractTimes, SubtractTimestamps, TimeAddInterval, TimeBucket, TimeDiff, TimeExpression, TimeFromMicros, TimeFromMillis, TimeFromSeconds, TimestampAddInterval, TimeToMicros, TimeToMillis, TimeToSeconds, TimeTrunc, TimeZoneAwareExpression, ToTime, Truncate, TruncDate, TryAbs, TryNegative, UnaryMinus, UnixDate, UnixMicros, UnixMillis, UnixSeconds, Upper, WeekDay, WeekOfYear, XxHash64, Year, YearOfWeek}
 import org.apache.spark.sql.catalyst.expressions.codegen.VarkaOutputSpec.{ForwardedOutput, FusedOutput, KernelOutput}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.{VarkaChrono, VarkaDerivedKind, VarkaEmitOptions, VarkaEmitterHashSuite, VarkaEmitterTestSupport, VarkaLoopEmitter, VarkaMatrix, VarkaMatrixRuns, VarkaShapeCache, VarkaVectorIR}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.{VarkaAdmission, VarkaFamily,
@@ -4068,6 +4068,68 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
     val day = Cast(dayEnd, LongType)
     assert(reasons(day, twoLane).isEmpty)
     assert(reasons(day, VarkaAdmission.NO_HOST_REFUSAL).isEmpty)
+  }
+
+  test("the conversions with the epoch decline on a two-lane host where they hold a 64-bit " +
+      "guard, or a division whose conversions fall back; the rest fuse") {
+    val twoLane = new VarkaAdmission(java.util.Set.of(), true)
+    val avx512 = VarkaEmitOptions.DEFAULTS.withUseAVX(VarkaEmitOptions.AVX512_LEVEL)
+    val avx2 = VarkaEmitOptions.DEFAULTS.withUseAVX(2)
+    val Seq(l, i, s, y, x, f, ts, ntz) = Seq(LongType, IntegerType, ShortType, ByteType,
+      DoubleType, FloatType, TimestampType, TimestampNTZType).zipWithIndex.map { case (t, k) =>
+        AttributeReference("epoch" + k, t)()
+      }
+    def reasons(e: Expression, admission: VarkaAdmission, o: VarkaEmitOptions): Seq[String] =
+      VarkaExpressionCompiler.declines(Seq(out(e)), Seq(l, i, s, y, x, f, ts, ntz), o,
+        admission).asScala.values.map(_.reason).toSeq
+    val guarded =
+      Seq(SecondsToTimestamp(l), MillisToTimestamp(l), SecondsToTimestamp(x), SecondsToTimestamp(f))
+    val divided = Seq(ts, ntz).flatMap(t => Seq(UnixSeconds(t), UnixMillis(t)))
+    // No mask and no division, so two lanes gain as the wider species do.
+    val free = Seq(MicrosToTimestamp(l), UnixMicros(ts), UnixMicros(ntz)) ++
+      Seq(i, s, y).flatMap(n =>
+        Seq(SecondsToTimestamp(n), MillisToTimestamp(n), MicrosToTimestamp(n)))
+    for (e <- guarded; o <- Seq(avx2, avx512)) {
+      assert(reasons(e, twoLane, o) === Seq(VarkaKernelPlan.TWO_LANE_EPOCH_COUNT_REASON), e)
+    }
+    for (e <- divided) {
+      for (o <- Seq(VarkaEmitOptions.DEFAULTS, avx2)) {
+        assert(reasons(e, twoLane, o) === Seq(VarkaKernelPlan.TWO_LANE_EPOCH_UNIT_REASON), e)
+      }
+      assert(reasons(e, twoLane, avx512).isEmpty, e)
+    }
+    for (e <- free) assert(reasons(e, twoLane, avx512).isEmpty, e)
+    for (e <- guarded ++ divided ++ free) {
+      assert(reasons(e, VarkaAdmission.NO_HOST_REFUSAL, avx512).isEmpty, e)
+    }
+    // At four lanes and no named level the plan refuses a double's conversion to a long.
+    val unknown = VarkaEmitOptions.DEFAULTS.withLanesOverride(4)
+    for (e <- Seq(SecondsToTimestamp(x), SecondsToTimestamp(f))) {
+      assert(reasons(e, VarkaAdmission.NO_HOST_REFUSAL, unknown)
+        .exists(_.contains("at an unknown emit level")), e)
+    }
+  }
+
+  test("timestamp_seconds and timestamp_millis guard a BIGINT count to the exact products and " +
+      "no narrower one") {
+    val l = AttributeReference("l", LongType)()
+    val i = AttributeReference("i", IntegerType)()
+    def root(e: Expression): VarkaVectorIR =
+      VarkaExpressionCompiler.compile(Seq(out(e)), Seq(l, i), VarkaEmitOptions.DEFAULTS)
+        .toScala.getOrElse(fail(s"$e declines")).outputs().get(0)
+    for ((e, bound) <- Seq(SecondsToTimestamp(l) -> 9223372036854L,
+        MillisToTimestamp(l) -> 9223372036854775L)) {
+      root(e) match {
+        case m: IntArith =>
+          assert(m.op === IntOp.MUL && m.mode === Overflow.WRAP)
+          assert(m.left === new GuardedRange(new ColumnRef(0, LaneType.LONG), -bound, bound))
+        case other => fail(s"$e compiles to $other")
+      }
+    }
+    for (e <- Seq(SecondsToTimestamp(i), MillisToTimestamp(i))) {
+      assert(root(e).asInstanceOf[IntArith].left ===
+        new WidenLane(new ColumnRef(0, LaneType.INT), LaneType.LONG), e)
+    }
   }
 
   test("time_bucket of an NTZ value by two long divisions declines on a two-lane host whose " +

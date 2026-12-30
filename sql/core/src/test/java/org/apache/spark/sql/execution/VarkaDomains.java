@@ -53,6 +53,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaSqlResolve;
 import org.apache.spark.sql.catalyst.parser.CatalystSqlParser$;
 import org.apache.spark.sql.catalyst.plans.logical.LogicalPlan;
 import org.apache.spark.sql.catalyst.plans.logical.Project;
+import org.apache.spark.sql.catalyst.util.DateTimeConstants;
 import org.apache.spark.sql.execution.varka.VarkaFallbackAccounting;
 import org.apache.spark.sql.execution.varka.VarkaKernelRunner;
 import org.apache.spark.sql.internal.SQLConf;
@@ -212,6 +213,13 @@ public final class VarkaDomains {
     for (long l : List.of(Long.MIN_VALUE, Long.MIN_VALUE + 1, Long.MAX_VALUE - 1,
         Long.MAX_VALUE)) {
       rows.add(row("l", Long.toString(l)));
+    }
+    // The seconds and the milliseconds whose microseconds a long holds, and one past each end,
+    // for the conversions from the epoch (row 667).
+    for (long unit : List.of(DateTimeConstants.MICROS_PER_SECOND,
+        DateTimeConstants.MICROS_PER_MILLIS)) {
+      around(-(Long.MAX_VALUE / unit), Long.MAX_VALUE / unit)
+          .forEach(l -> rows.add(row("l", Long.toString(l))));
     }
     // The sums' second operand (VARKA-610): a null beside a live `l`, which only the domain's
     // `l2 IS NULL` term puts under unknown, and an overflow `l2` alone causes each way, so the

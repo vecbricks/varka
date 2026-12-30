@@ -408,6 +408,7 @@ final class VarkaProofFiles {
     }
     floorDivDay(out);
     truncDivDay(out);
+    floorDivUnit(out, "unix_millis(ts)", DateTimeConstants.MICROS_PER_MILLIS);
     timeBucket(out);
     anyWidth(out);
     return out.toString();
@@ -650,6 +651,63 @@ final class VarkaProofFiles {
         magnitude);
     magnitude.add("(assert (not (= x " + lit(Long.MIN_VALUE) + ")))");
     check(out, "and Long.MIN_VALUE is the only long where it differs", "unsat", magnitude);
+  }
+
+  /**
+   * {@code Math.floorDiv(x, unit)} as {@code VarkaNodeCompiler.floorDivUnit} builds it, for the
+   * expression {@code sql}. The shifted count {@code x >> k} is past {@code ConstDivide}'s range,
+   * so it is cut into a high part {@code h} and 32 low bits {@code l}, and only
+   * {@code s = h * B + l + K * m} is divided, which is non-negative and under the bound the
+   * compiler states. The steps are the wrapping operators of the prelude, so that nothing wraps is
+   * part of each claim. That both forms of the division by the odd part {@code m} are exact there
+   * is {@code decimal_divide.smt2}'s, a power of five.
+   */
+  private static void floorDivUnit(StringBuilder out, String sql, long unit) {
+    int k = Long.numberOfTrailingZeros(unit);
+    long m = unit >> k;
+    long low = 1L << 32;
+    long a = low / m;
+    long b = low % m;
+    long bias = 1L << (31 - k);
+    long bound = bias * (b + m) + low;
+    out.append("\n; ").append(sql).append(": floorDiv(x, ").append(unit).append(") = h * ")
+        .append(a).append(" + s / ").append(m).append(" - ").append(bias).append(", h = x >> ")
+        .append(k + 32).append(", s = h * ").append(b).append(" + l + ").append(bias * m)
+        .append(", l the low 32 bits of x >> ").append(k).append("\n");
+    var parts = List.of("(declare-const x Int)", "(assert (jlong.in x))",
+        "(define-fun h () Int (jlong.shr x " + (k + 32) + "))",
+        "(define-fun l () Int (jlong.and.low (jlong.shr x " + k + ") " + low + "))");
+    var cut = new ArrayList<>(parts);
+    cut.add("(assert (not (and (= (jlong.shr x " + k + ") (+ (* h " + low + ") l)) (<= 0 l) (< l "
+        + low + ") (<= " + lit(-bias) + " h) (< h " + bias + "))))");
+    check(out, "the high part and the low 32 bits are the shifted count, the high part in ["
+        + -bias + ", " + bias + ")", "unsat", cut);
+    var steps = new ArrayList<>(parts);
+    steps.add("(define-fun s () Int (jlong.add (jlong.add (jlong.mul h " + b + ") l) " + bias * m
+        + "))");
+    steps.add("(assert (not (and (<= 0 s) (< s " + bound + "))))");
+    check(out, "the dividend s lies in [0, " + bound + "), the bound the compiler states",
+        "unsat", steps);
+    // The identity in two linear steps, which cvc5 does not find in one.
+    check(out, "the units are the shifted count floor-divided by " + m + ", for every long x",
+        "unsat", List.of("(declare-const x Int)", "(assert (jlong.in x))",
+            "(assert (not (= (jlong.floorDiv (jlong.shr x " + k + ") " + m + ") (jlong.floorDiv x "
+                + unit + "))))"));
+    check(out, "and h * " + a + " + s / " + m + " - " + bias + " is that quotient, for every high "
+        + "part and low bits", "unsat",
+        List.of("(declare-const h Int)", "(declare-const l Int)",
+            "(assert (and (<= " + lit(-bias) + " h) (< h " + bias + ")))",
+            "(assert (and (<= 0 l) (< l " + low + ")))",
+            "(define-fun s () Int (jlong.add (jlong.add (jlong.mul h " + b + ") l) " + bias * m
+                + "))",
+            "(define-fun q () Int (jlong.add (jlong.mul h " + a + ") (jlong.sub (jlong.div s "
+                + m + ") " + bias + ")))",
+            "(assert (not (= q (jlong.floorDiv (+ (* h " + low + ") l) " + m + "))))"));
+    var unbiased = new ArrayList<>(parts);
+    unbiased.add("(define-fun q () Int (jlong.add (jlong.mul h " + a + ") (jlong.div (jlong.add "
+        + "(jlong.mul h " + b + ") l) " + m + ")))");
+    unbiased.add("(assert (not (= q (jlong.floorDiv x " + unit + "))))");
+    check(out, "without the bias the truncating division is not the floor", "sat", unbiased);
   }
 
   /**

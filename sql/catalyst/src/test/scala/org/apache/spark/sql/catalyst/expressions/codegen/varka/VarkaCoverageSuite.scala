@@ -36,7 +36,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.VarkaOutputSpec.{Forwar
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMatrix.PinsDefaults
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.MathFn
 import org.apache.spark.sql.catalyst.parser.CatalystSqlParser
-import org.apache.spark.sql.catalyst.util.DateTimeConstants.{MICROS_PER_DAY, MICROS_PER_HOUR, MICROS_PER_MINUTE, MICROS_PER_SECOND, NANOS_PER_DAY, NANOS_PER_MICROS, NANOS_PER_MILLIS}
+import org.apache.spark.sql.catalyst.util.DateTimeConstants.{MICROS_PER_DAY, MICROS_PER_HOUR, MICROS_PER_MILLIS, MICROS_PER_MINUTE, MICROS_PER_SECOND, NANOS_PER_DAY, NANOS_PER_MICROS, NANOS_PER_MILLIS}
 import org.apache.spark.sql.internal.SQLConf
 import org.apache.spark.sql.types.{
   BooleanType, ByteType, DataType, DateType, DayTimeIntervalType, Decimal, DecimalType, DoubleType,
@@ -2231,6 +2231,41 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
   )
 
   private def coverageRows5: Seq[Family] = Seq(
+    // The conversions between a timestamp and a count since the epoch (row 667). A TIMESTAMP and
+    // a TIMESTAMP_NTZ are both their microseconds, so no row reads a time zone.
+    Family("Conversions with the epoch", predicates = false, Seq(
+      Row("timestamp_seconds(l)", "multiplyExact in every mode: the count guarded to the " +
+        "seconds whose microseconds a long holds, then one multiply",
+        domain = Some(s"l BETWEEN ${-secondBound} AND $secondBound")),
+      Row("timestamp_seconds(i)", "an int column, widened; its product cannot leave a long, " +
+        "so no guard"),
+      Row("timestamp_seconds(s1)"),
+      Row("timestamp_seconds(y1)"),
+      Row("timestamp_seconds(x)", "NaN and the infinities null, any other value times 10^6 in " +
+        "the double lane and truncated to a long, saturating in every mode; below emit level 3 " +
+        "a batch past 2^51 microseconds is declined; declined at an unknown level",
+        domain = Some("x BETWEEN -2251799813.0D AND 2251799813.0D OR " +
+          "isnan(x) OR abs(x) = CAST('Infinity' AS DOUBLE)")),
+      Row("timestamp_seconds(f)", "the float widened exactly, then the same",
+        domain = Some("f BETWEEN -2251799808.0F AND 2251799808.0F OR " +
+          "isnan(f) OR abs(f) = CAST('Infinity' AS FLOAT)")),
+      Row("timestamp_millis(l)", "the same guard at the milliseconds",
+        domain = Some(s"l BETWEEN ${-Long.MaxValue / MICROS_PER_MILLIS} AND " +
+          s"${Long.MaxValue / MICROS_PER_MILLIS}")),
+      Row("timestamp_millis(i)"),
+      Row("timestamp_millis(s1)"),
+      Row("timestamp_millis(y1)"),
+      Row("timestamp_micros(l)", "the count itself"),
+      Row("timestamp_micros(i)", "the int column widened"),
+      Row("timestamp_micros(s1)"),
+      Row("timestamp_micros(y1)"),
+      Row("unix_seconds(ts)", "the floor division by 10^6 over every long: the shifted count " +
+        "is split in two and one bounded division taken"),
+      Row("unix_seconds(ntz)"),
+      Row("unix_millis(ts)", "the same split at 10^3"),
+      Row("unix_millis(ntz)"),
+      Row("unix_micros(ts)", "the microseconds themselves"),
+      Row("unix_micros(ntz)"))),
     // DOUBLE and FLOAT on their own lanes (VARKA-341), in Spark's order: NaN equals NaN and is
     // above every other value, and -0.0 equals 0.0. A comparison is the IEEE compare corrected
     // for NaN, and every pick moves the bits, so a NaN's payload and a zero's sign pass
@@ -2497,6 +2532,8 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
       Row("xxhash64(t)"),
       Row("hash(ntz)", "a TIMESTAMP_NTZ is its microseconds"),
       Row("xxhash64(ntz)"),
+      Row("hash(ts)", "a TIMESTAMP is its microseconds too, whatever the time zone"),
+      Row("xxhash64(ts)"),
       Row("hash(x)", "the bits of the canonical double: -0.0 hashes as 0.0 and every NaN as "
         + "the one NaN, Spark's genHashDouble"),
       Row("xxhash64(x)"),
@@ -2960,7 +2997,8 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
         + "multiply: the target's precision check moved onto the operand, so the multiply "
         + "never wraps", domain = Some("abs(d9) < 100000")),
       Row("CAST(CAST(l AS DECIMAL(18, 2)) AS BIGINT)", "the bigint guarded below 10^16, then "
-        + "times 100", domain = Some("l > -10000000000000000 AND l < 10000000000000000")))),
+        + "times 100, and the truncation's guard below 2^54, the narrower of the two",
+        domain = Some("l BETWEEN -180143985094819 AND 180143985094819")))),
 
     Family("Decimal cast predicates", predicates = true, Seq(
       Row("CAST(d9 AS BOOLEAN)", "the unscaled value against zero, which cannot fail"),
@@ -3928,6 +3966,8 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
     "dt * 1.5" -> Proved("dt_arith.smt2"),
     "dt / 1.5" -> Proved("dt_arith.smt2"),
     "extract(DAY FROM dt)" -> Proved("long_divide.smt2"),
+    "unix_millis(ts)" -> Proved("long_divide.smt2"),
+    "unix_millis(ntz)" -> Proved("long_divide.smt2"),
     "ym / 12" -> Proved("ym_divide.smt2"),
     "ym / -7" -> Proved("ym_divide.smt2"),
     "extract(YEAR FROM ym)" -> Refined("extract(YEAR FROM ym)"),

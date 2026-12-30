@@ -23,8 +23,6 @@ import org.apache.spark.sql.catalyst.expressions.ConvertTimezone;
 import org.apache.spark.sql.catalyst.expressions.Expression;
 import org.apache.spark.sql.catalyst.expressions.KnownNotNull;
 import org.apache.spark.sql.catalyst.expressions.MakeTimestamp;
-import org.apache.spark.sql.catalyst.expressions.MicrosToTimestamp;
-import org.apache.spark.sql.catalyst.expressions.MillisToTimestamp;
 import org.apache.spark.sql.catalyst.expressions.MonthsBetween;
 import org.apache.spark.sql.catalyst.expressions.SecondsToTimestamp;
 import org.apache.spark.sql.catalyst.expressions.SubtractTimestamps;
@@ -33,9 +31,6 @@ import org.apache.spark.sql.catalyst.expressions.TimestampAdd;
 import org.apache.spark.sql.catalyst.expressions.TimestampAddInterval;
 import org.apache.spark.sql.catalyst.expressions.TimestampAddYMInterval;
 import org.apache.spark.sql.catalyst.expressions.TryEval;
-import org.apache.spark.sql.catalyst.expressions.UnixMicros;
-import org.apache.spark.sql.catalyst.expressions.UnixMillis;
-import org.apache.spark.sql.catalyst.expressions.UnixSeconds;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaTypes;
 import org.apache.spark.sql.types.DataType;
 import org.apache.spark.sql.types.StringType;
@@ -46,14 +41,15 @@ import org.apache.spark.sql.types.TimestampNTZNanosType;
  * The reason an expression over a {@code TIMESTAMP} that no arm claimed declines with. Both ends
  * of the fallback ask it, {@code VarkaNodeCompiler.fallback} and the end of
  * {@code VarkaConditionCompiler.compileCond}, and so do the sites that answer before either: the
- * floating check, the hash's word and the decimal compiler.
+ * floating check and the decimal compiler.
  *
  * <p>It answers for an expression with a {@code TIMESTAMP} operand or result, and for a
  * {@code ConvertTimezone} of a nanosecond timestamp. A {@code RuntimeReplaceable} is compiled as
  * its replacement before this is asked, so the classes named here are the ones the compiler sees,
  * not the ones SQL writes. A text is {@code <what> is row <n>'s: not fused yet}, naming the row
  * that fuses the expression, but where no row does: a cast to or from a {@code STRING}, a form
- * that is NULL on an error ({@link #nullOnErrorReason}), and what no row of the milestone names.
+ * that is NULL on an error ({@link #nullOnErrorReason}), {@code timestamp_seconds} of a
+ * {@code DECIMAL}, the two wrappers no SQL reaches, and what no row of the milestone names.
  */
 final class VarkaZonedDeclines {
 
@@ -101,14 +97,13 @@ final class VarkaZonedDeclines {
       case TimestampAddYMInterval _ ->
           notYet("a TIMESTAMP plus a year-month interval", 671);
       case TimestampAdd _ -> notYet("timestampadd of a TIMESTAMP by months", 671);
-      case SecondsToTimestamp _ -> notYet("timestamp_seconds", 667);
-      case MillisToTimestamp _ -> notYet("timestamp_millis", 667);
-      case MicrosToTimestamp _ -> notYet("timestamp_micros", 667);
-      case UnixSeconds _ -> notYet("unix_seconds", 667);
-      case UnixMillis _ -> notYet("unix_millis", 667);
-      case UnixMicros _ -> notYet("unix_micros", 667);
-      case KnownNotNull _ -> notYet("known_not_null of a TIMESTAMP", 667);
-      case TryEval _ -> notYet("try_eval of a TIMESTAMP", 667);
+      // VarkaTimeCompiler claims every other count.
+      case SecondsToTimestamp _ -> "timestamp_seconds of a DECIMAL: Spark raises where the "
+          + "product with a million has a fraction or passes a long, and no lowering checks both";
+      case KnownNotNull _ -> "known_not_null of a TIMESTAMP: only the optimizer builds it, and "
+          + "no arm takes it";
+      case TryEval _ -> "try_eval of a TIMESTAMP: no function's replacement builds it, and no "
+          + "arm takes it";
       default -> e.nodeName() + " over a TIMESTAMP: no row of milestone 9 fuses it";
     });
   }

@@ -195,23 +195,26 @@ public final class VarkaZonedDeclinesSuite {
   }
 
   @Test
-  @DisplayName("every expression over a TIMESTAMP that reads no time zone and is a later row's "
-      + "declines naming that row, while it declines")
-  void eachZoneFreeFormNamesItsRow() {
+  @DisplayName("a form over a TIMESTAMP that no row fuses declines with its reason, while it "
+      + "declines")
+  void formsNoRowFuses() {
     var forms = new LinkedHashMap<String, String>();
-    put(forms, later("timestamp_seconds", 667),
-        "timestamp_seconds(l)", "timestamp_seconds(x)", "timestamp_seconds(f)");
-    put(forms, later("timestamp_millis", 667), "timestamp_millis(l)");
-    put(forms, later("timestamp_micros", 667), "timestamp_micros(l)");
-    put(forms, later("unix_seconds", 667), "unix_seconds(ts)");
-    put(forms, later("unix_millis", 667), "unix_millis(ts)");
-    put(forms, later("unix_micros", 667), "unix_micros(ts)");
-    put(forms, later("a hash of a TIMESTAMP", 667), "hash(ts)", "xxhash64(ts)");
     put(forms, "DateFormatClass over a TIMESTAMP: no row of milestone 9 fuses it",
         "date_format(ts, 'yyyy')");
     put(forms, "CAST(TIMESTAMP AS STRING): a STRING side is out by the owner's decision of "
         + "14 October 2026", "CAST(ts AS STRING)");
     assertDeclines(forms);
+  }
+
+  @Test
+  @DisplayName("timestamp_seconds of a DECIMAL declines by name, alone and in an expression")
+  void decimalSecondsDecline() {
+    String reason = "timestamp_seconds of a DECIMAL: Spark raises where the product with a million "
+        + "has a fraction or passes a long, and no lowering checks both";
+    for (String sql : List.of("timestamp_seconds(d18)", "greatest(ts, timestamp_seconds(d18))",
+        "timestamp_seconds(CAST(l AS DECIMAL(20, 0)))")) {
+      assertEquals(Optional.of(reason), outcome(parse(sql)), sql);
+    }
   }
 
   @Test
@@ -261,9 +264,11 @@ public final class VarkaZonedDeclinesSuite {
   @DisplayName("the arms that no SQL reaches answer by their class")
   void armsNoSqlReaches() {
     Attribute ts = column("ts");
-    assertEquals(Optional.of(later("known_not_null of a TIMESTAMP", 667)),
+    assertEquals(Optional.of("known_not_null of a TIMESTAMP: only the optimizer builds it, and "
+            + "no arm takes it"),
         VarkaZonedDeclines.reason(new KnownNotNull(ts)));
-    assertEquals(Optional.of(later("try_eval of a TIMESTAMP", 667)),
+    assertEquals(Optional.of("try_eval of a TIMESTAMP: no function's replacement builds it, and "
+            + "no arm takes it"),
         VarkaZonedDeclines.reason(new TryEval(ts)));
     assertEquals(Optional.of("Cast over a TIMESTAMP: no row of milestone 9 fuses it"),
         VarkaZonedDeclines.reason(

@@ -417,11 +417,13 @@ public final class VarkaMatrixRuns {
 
   /**
    * The rows whose one guard is the bounded forms' window: a long converted to a double, and a
-   * {@code try_cast} to {@code BIGINT}, whose own range guard only nulls a lane. Another form
+   * {@code try_cast} to {@code BIGINT} or a {@code timestamp_seconds} of a floating value, whose
+   * own range guard only nulls a lane. Another form
    * guards nothing there, so the recorded domain stands only where {@link #boundedForms} holds.
    */
   private static final Set<String> WINDOW_ONLY_ROWS =
-      Set.of("CAST(l AS DOUBLE)", "try_cast(x AS BIGINT)", "try_cast(f AS BIGINT)");
+      Set.of("CAST(l AS DOUBLE)", "try_cast(x AS BIGINT)", "try_cast(f AS BIGINT)",
+          "timestamp_seconds(x)", "timestamp_seconds(f)");
 
   /**
    * The domain of {@code floor(x)} and {@code ceil(x)} to a bigint under the bounded forms: the
