@@ -3018,7 +3018,13 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
         + "never wraps", domain = Some("abs(d9) < 100000")),
       Row("CAST(CAST(l AS DECIMAL(18, 2)) AS BIGINT)", "the bigint guarded below 10^16, then "
         + "times 100, and the truncation's guard below 2^54, the narrower of the two",
-        domain = Some("l BETWEEN -180143985094819 AND 180143985094819")))),
+        domain = Some("l BETWEEN -180143985094819 AND 180143985094819")),
+      Row("CAST(ym AS DECIMAL(10, 2))", "the month count under a guard of eight digits, times "
+        + "100; past it Spark raises under LEGACY too",
+        domain = Some("CAST(ym AS INT) BETWEEN -99999999 AND 99999999")),
+      Row("CAST(ymy AS DECIMAL(20, 5))", "the whole years, the months divided by 12 toward zero, "
+        + "as a pair; every count fits, so no mode can fail"),
+      Row("try_cast(ym AS DECIMAL(10, 2))", "the same guard nulling the lane"))),
 
     Family("Decimal cast predicates", predicates = true, Seq(
       Row("CAST(d9 AS BOOLEAN)", "the unscaled value against zero, which cannot fail"),
@@ -4021,6 +4027,10 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
       "VarkaEmitterFloatDecimalCastSuite",
       "a double cast to a decimal of 18 digits or fewer is Spark's unscaled value"),
     "CAST(CAST(f AS DECIMAL(9, 1)) AS BIGINT)" -> Differential,
+    // decimal_casts.smt2 states no interval's count and no pair.
+    "CAST(ym AS DECIMAL(10, 2))" -> Differential,
+    "CAST(ymy AS DECIMAL(20, 5))" -> Differential,
+    "try_cast(ym AS DECIMAL(10, 2))" -> Differential,
     // The casts with TIMESTAMP_NTZ (VARKA-338): the floor division proven over every long, and
     // the multiply's guard and factor, read from the compiled tree, held to multiplyExact over
     // every int day (the kernel itself runs at the guard's edges).
