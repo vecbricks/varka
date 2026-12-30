@@ -170,8 +170,12 @@ final class VarkaZoneLowering {
     cb.aload(analysis.lane.pLongArgs);
     cb.loadConstant(offset);
     if (readsIndexMap(n, analysis.options)) {
+      Integer start = s.indexMapStart.get(VarkaBatchArgs.operandColumn(n));
+      if (start == null) {
+        throw VarkaErrors.illegalState("a zone node with no index map planned: " + n);
+      }
       cb.aload(P_SCALAR_ARGS);
-      cb.iload(s.indexMapStart.get(VarkaBatchArgs.operandColumn(n)));
+      cb.iload(start);
       cb.iload(s.iVar);
       cb.iadd();
     } else {
