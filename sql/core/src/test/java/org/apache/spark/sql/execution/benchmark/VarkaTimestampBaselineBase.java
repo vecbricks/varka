@@ -111,6 +111,8 @@ public abstract class VarkaTimestampBaselineBase extends VarkaSqlBenchmarkBase {
     TS("timestamp_micros(%s)"),
     NTZ("timestampadd(MICROSECOND, %s, TIMESTAMP_NTZ '1970-01-01 00:00:00')"),
     DATE("date_from_unix_date(cast(%s div 86400000000L as int))"),
+    /** The time of day in UTC. */
+    TIME("time_from_micros(pmod(%s, 86400000000L))"),
     MICROS("%s"),
     MILLIS("%s div 1000L"),
     SECONDS("%s div 1000000L"),
