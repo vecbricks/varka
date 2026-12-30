@@ -6235,7 +6235,7 @@
     "operands" : [ "TimeBucket:ntz", "TimeBucket:ym" ],
     "switches" : [ "spark.sql.codegen.varka.family.calendar.enabled" ],
     "domain" : "unix_date(CAST(ntz AS DATE)) BETWEEN -748017 AND 747682",
-    "note" : "two month shifts of the origin's date, the later one where it is not past the value's date; a wider width passes the chain cap",
+    "note" : "two month shifts of the origin's date, the later one where it is not past the value's date; a wider width by one more division, past the chain cap where a long vector has two lanes",
     "verified" : "differential"
   }, {
     "sql" : "year(ntz)",
@@ -7267,7 +7267,7 @@
     "operands" : [ "TimestampDiff:ltz" ],
     "switches" : [ "spark.sql.codegen.varka.family.zone.enabled" ],
     "domain" : "unix_date(CAST(ltzy AS DATE)) BETWEEN -5394207 AND 11382643",
-    "note" : "the whole months from the start's local date to the day its whole days end on, both guarded as year(ltzy)'s is; under a comparison, a CASE or a coalesce the tree is past the chain cap",
+    "note" : "the whole months from the start's local date to the day its whole days end on, both guarded as year(ltzy)'s is; where a long vector has two lanes a comparison of it is past the chain cap",
     "verified" : "differential"
   }, {
     "sql" : "timestampdiff(QUARTER, ltzy, TIMESTAMP '2019-08-20 12:00:00')",
@@ -7292,6 +7292,18 @@
     "switches" : [ "spark.sql.codegen.varka.family.zone.enabled" ],
     "domain" : "unix_date(CAST(ltzy AS DATE)) BETWEEN -5394207 AND 11382643",
     "note" : "twelve months, truncated toward zero",
+    "verified" : "differential"
+  }, {
+    "sql" : "timestampdiff(MONTH, dy, ltzy)",
+    "executable" : "timestampdiff(MONTH, dy, ltzy)",
+    "family" : "TIMESTAMP in the session time zone",
+    "form" : "projection",
+    "catalyst" : [ "Cast", "TimestampDiff" ],
+    "casts" : [ "date>ltz:ansi" ],
+    "operands" : [ "Cast:date", "TimestampDiff:ltz" ],
+    "switches" : [ "spark.sql.codegen.varka.family.zone.enabled" ],
+    "domain" : "unix_date(CAST(ltzy AS DATE)) BETWEEN -5394207 AND 11382643 AND unix_date(dy) BETWEEN -5394207 AND 11382643",
+    "note" : "from the instant at which the date begins; past the chain cap where a long vector has two lanes",
     "verified" : "differential"
   }, {
     "sql" : "ltzy + (ntzy - TIMESTAMP_NTZ '2021-06-01 00:00:00')",
@@ -7544,6 +7556,30 @@
     "switches" : [ "spark.sql.codegen.varka.family.zone.enabled" ],
     "domain" : "unix_date(CAST(ltzy AS DATE)) BETWEEN -5394207 AND 11382643",
     "note" : "as ltzy - INTERVAL '12' MONTH",
+    "verified" : "differential"
+  }, {
+    "sql" : "hour(ltzy + INTERVAL '1' MONTH)",
+    "executable" : "hour(ltzy + INTERVAL '1' MONTH)",
+    "family" : "TIMESTAMP in the session time zone",
+    "form" : "projection",
+    "catalyst" : [ "Hour", "TimestampAddYMInterval" ],
+    "casts" : [ ],
+    "operands" : [ "Hour:ltz", "TimestampAddYMInterval:ltz", "TimestampAddYMInterval:ym" ],
+    "switches" : [ "spark.sql.codegen.varka.family.zone.enabled" ],
+    "domain" : "unix_date(CAST(ltzy AS DATE)) BETWEEN -5394207 AND 11382643",
+    "note" : "the sum, and hour(ltzy) of it; past the chain cap where a long vector has two lanes",
+    "verified" : "differential"
+  }, {
+    "sql" : "CAST(date_trunc('MONTH', ltzy) AS DATE)",
+    "executable" : "CAST(date_trunc('MONTH', ltzy) AS DATE)",
+    "family" : "TIMESTAMP in the session time zone",
+    "form" : "projection",
+    "catalyst" : [ "Cast", "TruncTimestamp" ],
+    "casts" : [ "ltz>date:ansi" ],
+    "operands" : [ "Cast:ltz", "TruncTimestamp:ltz" ],
+    "switches" : [ "spark.sql.codegen.varka.family.zone.enabled" ],
+    "domain" : "unix_date(CAST(ltzy AS DATE)) BETWEEN -5394207 AND 11382643",
+    "note" : "the cut, and the local date of it; past the chain cap where a long vector has two lanes",
     "verified" : "differential"
   }, {
     "sql" : "timestampadd(HOUR, i, ts)",
@@ -14777,7 +14813,7 @@
     "switches" : [ "spark.sql.codegen.varka.family.decimalCast.enabled" ],
     "domain" : "",
     "note" : "the seconds in microseconds: the unscaled value times 10^4, whose low 64 bits are Spark's answer past a long too",
-    "verified" : "proof: decimal_casts.smt2"
+    "verified" : "differential"
   }, {
     "sql" : "CAST(d16s9 AS TIMESTAMP)",
     "executable" : "CAST(d16s9 AS TIMESTAMP)",
