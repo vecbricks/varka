@@ -74,5 +74,5 @@ skips	mathPortHypot=false:751	lead	1	2027-03-31	by design: the expression fuses 
 skips	cse=false:751	lead	1	2027-03-31	by design: without shared words the kernel is over the size limits or needs them
 skips	methodByteBudget=0:751	lead	1	2027-03-31	by design: off, the emitter caps a kernel at 64 distinct ops
 skips	checkIntOverflow=false:809	lead	14	2027-03-31	by design: with the overflow check off a lane wraps
-skips	zoneForm=ONE:-	lead	13	2027-03-31	by design: one offset a batch declines a batch that spans a change of offset
+skips	zoneForm=ONE:-	lead	18	2027-03-31	by design: one offset a batch declines a batch that spans a change of offset
 flaky	VarkaWarmupEndToEndSuite	lead	1	2027-02-10	C2 compile order on a four-core 256-bit host; m10/SCOPE.md item 103

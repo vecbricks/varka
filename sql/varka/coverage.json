@@ -54,7 +54,8 @@
     "d38s0" : "decimal(38,0)",
     "dtd" : "interval day",
     "ltzy" : "timestamp",
-    "ntzy" : "timestamp_ntz"
+    "ntzy" : "timestamp_ntz",
+    "dy" : "date"
   },
   "expressions" : [ {
     "sql" : "date_add(d, 3)",
@@ -6525,6 +6526,18 @@
     "note" : "the local time less the zone's offset: the earlier one for a time the clocks repeated, and the one before the change for a time they skipped; the column itself under UTC, one sum under a fixed offset, and up to eight steps a batch in a zone whose offset changes",
     "verified" : "differential"
   }, {
+    "sql" : "CAST(dy AS TIMESTAMP)",
+    "executable" : "CAST(dy AS TIMESTAMP)",
+    "family" : "TIMESTAMP in the session time zone",
+    "form" : "projection",
+    "catalyst" : [ "Cast" ],
+    "casts" : [ "date>ltz:ansi" ],
+    "operands" : [ "Cast:date" ],
+    "switches" : [ "spark.sql.codegen.varka.family.zone.enabled" ],
+    "domain" : "unix_date(dy) BETWEEN -106751991 AND 106751991",
+    "note" : "the instant the day begins: its midnight less the zone's offset, and for a midnight that the clocks skipped the end of the gap; as CAST(ntzy AS TIMESTAMP) in the forms it takes, and left to the row engine on an x86 host of two 64-bit lanes in a zone whose offset changes",
+    "verified" : "differential"
+  }, {
     "sql" : "hour(ltzy + INTERVAL '1' HOUR)",
     "executable" : "hour(ltzy + INTERVAL '1' HOUR)",
     "family" : "TIMESTAMP in the session time zone",
@@ -6582,6 +6595,18 @@
     "operands" : [ "Cast:ntz", "LessThan:ltz" ],
     "switches" : [ "spark.sql.codegen.varka.family.predicate.enabled", "spark.sql.codegen.varka.family.zone.enabled" ],
     "domain" : "",
+    "note" : "",
+    "verified" : "differential"
+  }, {
+    "sql" : "CAST(dy AS TIMESTAMP) <= ltzy",
+    "executable" : "CAST(dy AS TIMESTAMP) <= ltzy",
+    "family" : "TIMESTAMP in the session time zone, in a condition",
+    "form" : "predicate",
+    "catalyst" : [ "Cast", "LessThanOrEqual" ],
+    "casts" : [ "date>ltz:ansi" ],
+    "operands" : [ "Cast:date", "LessThanOrEqual:ltz" ],
+    "switches" : [ "spark.sql.codegen.varka.family.predicate.enabled", "spark.sql.codegen.varka.family.zone.enabled" ],
+    "domain" : "unix_date(dy) BETWEEN -106751991 AND 106751991",
     "note" : "",
     "verified" : "differential"
   }, {

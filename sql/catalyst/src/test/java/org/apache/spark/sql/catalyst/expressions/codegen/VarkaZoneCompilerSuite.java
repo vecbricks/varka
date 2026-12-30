@@ -514,7 +514,12 @@ public final class VarkaZoneCompilerSuite {
 
   /** The kernel of {@code entry} over {@link #NTZ} with {@code off} switched off, if it fuses. */
   private static Optional<CompiledVarkaProjection> ofNtz(Expression entry, Set<VarkaFamily> off) {
-    Seq<Attribute> columns = CollectionConverters.asScala(List.of(NTZ)).toSeq();
+    return ofColumn(NTZ, entry, off);
+  }
+
+  private static Optional<CompiledVarkaProjection> ofColumn(
+      Attribute column, Expression entry, Set<VarkaFamily> off) {
+    Seq<Attribute> columns = CollectionConverters.asScala(List.of(column)).toSeq();
     Seq<NamedExpression> entries =
         CollectionConverters.asScala(List.of(VarkaSqlResolve.named(entry, "o"))).toSeq();
     return VarkaExpressionCompiler.compilePartial(
@@ -535,6 +540,55 @@ public final class VarkaZoneCompilerSuite {
       assertEquals(Optional.empty(), ofNtz(zoned, Set.of(VarkaFamily.ZONE)));
       var utc = new Cast(NTZ, DataTypes.TimestampType, Option.apply("UTC"), mode);
       assertEquals(List.of(INSTANT), ofNtz(utc, Set.of()).orElseThrow().outputs());
+    }
+  }
+
+  @Test
+  @DisplayName("the cast of a DATE to TIMESTAMP is the gap's end over the day's midnight, which "
+      + "under UTC is the cast to TIMESTAMP_NTZ")
+  void castOfDate() {
+    Attribute day = VarkaSqlResolve.column("d", DataTypes.DateType);
+    for (var mode : List.of(EvalMode.ANSI(), EvalMode.LEGACY(), EvalMode.TRY())) {
+      var ntz = ofColumn(day, new Cast(day, DataTypes.TimestampNTZType, Option.empty(), mode),
+          Set.of()).orElseThrow();
+      var midnight = ntz.outputs().getFirst();
+      var utc = ofColumn(day, new Cast(day, DataTypes.TimestampType, Option.apply("UTC"), mode),
+          Set.of()).orElseThrow();
+      assertEquals(ntz.outputs(), utc.outputs());
+      assertEquals(ntz.longLiterals(), utc.longLiterals());
+      var zoned = new Cast(day, DataTypes.TimestampType, Option.apply("PST"), mode);
+      var kernel = ofColumn(day, zoned, Set.of()).orElseThrow();
+      assertEquals(List.of(new ToInstant(midnight, 0, Resolve.GAP_END)), kernel.outputs());
+      assertEquals(ntz.longLiterals(), kernel.longLiterals());
+      assertEquals(List.of("America/Los_Angeles"), kernel.zones());
+      assertEquals(Optional.empty(), ofColumn(day, zoned, Set.of(VarkaFamily.ZONE)));
+      var fixed = ofColumn(day, new Cast(day, DataTypes.TimestampType, Option.apply("+01:00"),
+          mode), Set.of()).orElseThrow();
+      assertEquals(new IntArith(IntOp.ADD, Overflow.WRAP, new GuardedRange(midnight,
+          Long.MIN_VALUE + EIGHTEEN_HOURS, Long.MAX_VALUE - EIGHTEEN_HOURS),
+          new LiteralSlot(1, LaneType.LONG)), fixed.outputs().getFirst());
+      assertEquals(List.of(86_400_000_000L, -3_600_000_000L), fixed.longLiterals());
+    }
+  }
+
+  @Test
+  @DisplayName("on a host of two long lanes the cast of a DATE declines by name where the offset "
+      + "changes and leaves nothing behind, and fuses under UTC")
+  void castOfDateAtTwoLanes() {
+    Attribute day = VarkaSqlResolve.column("d", DataTypes.DateType);
+    Seq<Attribute> columns = CollectionConverters.asScala(List.of(day)).toSeq();
+    var admission = new VarkaAdmission(Set.of(), true);
+    for (boolean utc : new boolean[] {true, false}) {
+      var cast = new Cast(day, DataTypes.TimestampType, Option.apply(utc ? "UTC" : "PST"),
+          EvalMode.ANSI());
+      Seq<NamedExpression> entries =
+          CollectionConverters.asScala(List.of(VarkaSqlResolve.named(cast, "o"))).toSeq();
+      var declines =
+          VarkaExpressionCompiler.declines(entries, columns, VarkaMatrixRuns.BASE, admission);
+      assertEquals(utc, declines.isEmpty());
+      if (!utc) {
+        assertEquals(VarkaZoneCompiler.TWO_LANE_LOCAL_RULE_REASON, declines.get(0).reason());
+      }
     }
   }
 

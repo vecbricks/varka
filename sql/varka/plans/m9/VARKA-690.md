@@ -43,6 +43,9 @@ The base is row 657's part D. Where this section and a later one differ, this on
    ladder reaches eight steps for these nodes too, so no stop of 5.2 is needed: `readsLocalLine`
    is for row 686, whose table reads instants alone. One test of `VarkaBatchArgRunnerSuite` holds
    the form of a batch across a gap and across an overlap, for each rule.
+   Row 688's parts a to d are under parts e and f. Its `VarkaOperandRange` widens the range of a
+   `ToInstant` and of a `ToInstantKept` by 18 hours each way over any operand it has a rule for,
+   and its tests hold every value to that, so parts e and f add no rule.
 7. **`VarkaLaneTypeSuite` emits each node under the default form, `STEPS_2`.** Parts a and b give
    the new records the form `ONE` there, and part c takes that away.
 8. **Part c's tests are in `VarkaLocalLineSuite`,** the suite of these nodes, and not in
@@ -2235,6 +2238,14 @@ onto row 685's part c, and these suites pass on the laptop, with the IR fuzzer.
 Owed: the regeneration with `casts_fused.tsv` and the census among its files; Spark's three cast
 suites under Varka; `VarkaWarmupReachSuite`; the option matrix under `zoneForm=ONE`, which says
 which tests need a skip line; and the measurement, part i's.
+
+Part e built on `varka-690e-date-cast` on 27 December 2026: `CAST(DATE AS TIMESTAMP)` fuses in the
+three modes by the gap's end over the day's midnight, and with it a comparison of a `DATE` and a
+`TIMESTAMP`. `VarkaZonedDeclines` has no text for row 690 any more. On a host of two long lanes the
+cast declines by name in a zone with changes, and the baselines' `refusing` lists it so. Two
+coverage rows over the new column `dy`, two tests of the compiler and four of
+`VarkaTimestampZoneSuite`, over every day of sixteen years, `Africa/Cairo` 2023 among them. They
+pass on the laptop since 29 December. Owed: as part d.
 
 ## 12. Seams with the plans written beside this one
 

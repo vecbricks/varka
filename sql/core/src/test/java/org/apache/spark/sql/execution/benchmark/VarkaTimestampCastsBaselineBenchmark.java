@@ -70,7 +70,7 @@ public class VarkaTimestampCastsBaselineBenchmark extends VarkaTimestampBaseline
     return List.of(
         Form.lead("CAST(ts@ AS DATE)", Fusion.WHOLE, BatchCheck.ALL_FALL_BACK),
         Form.lead("CAST(ntz@ AS TIMESTAMP)", Fusion.WHOLE, BatchCheck.ALL_FALL_BACK),
-        Form.lead("CAST(d@ AS TIMESTAMP)", Fusion.NONE, BatchCheck.KERNEL),
+        Form.lead("CAST(d@ AS TIMESTAMP)", Fusion.WHOLE, BatchCheck.ALL_FALL_BACK),
         Form.one("CAST(ts@ AS TIMESTAMP_NTZ)", Fusion.NONE),
         Form.one("CAST(ts@ AS TIME)", Fusion.NONE),
         Form.one("CAST(ts@ AS BIGINT)", Fusion.NONE),
@@ -134,6 +134,6 @@ public class VarkaTimestampCastsBaselineBenchmark extends VarkaTimestampBaseline
 
   @Override
   List<Timed> timed(boolean declinesLongConditions) {
-    return grid(VIEW, forms());
+    return refusing(grid(VIEW, forms()), declinesLongConditions);
   }
 }

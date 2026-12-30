@@ -44,7 +44,6 @@ import org.apache.spark.sql.catalyst.expressions.UnixSeconds;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaTypes;
 import org.apache.spark.sql.catalyst.expressions.objects.StaticInvoke;
 import org.apache.spark.sql.types.DataType;
-import org.apache.spark.sql.types.DataTypes;
 import org.apache.spark.sql.types.StringType;
 import org.apache.spark.sql.types.TimestampLTZNanosType;
 import org.apache.spark.sql.types.TimestampNTZNanosType;
@@ -164,7 +163,6 @@ final class VarkaZonedDeclines {
     if (VarkaTypes.idOf(other) == null) {
       return c.nodeName() + " over a TIMESTAMP: no row of milestone 9 fuses it";
     }
-    boolean ofDate = VarkaTypes.isLtz(to) && DataTypes.DateType.equals(from);
-    return notYet(spelled, ofDate ? 690 : 669);
+    return notYet(spelled, 669);
   }
 }
