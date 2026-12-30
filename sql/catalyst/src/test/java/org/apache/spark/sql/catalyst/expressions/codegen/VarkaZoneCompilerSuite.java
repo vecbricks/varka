@@ -55,7 +55,7 @@ import org.apache.spark.sql.catalyst.expressions.Hour;
 import org.apache.spark.sql.catalyst.expressions.Literal;
 import org.apache.spark.sql.catalyst.expressions.Minute;
 import org.apache.spark.sql.catalyst.expressions.NamedExpression;
-import org.apache.spark.sql.catalyst.expressions.NumericEvalContext;
+import org.apache.spark.sql.catalyst.expressions.NumericEvalContext$;
 import org.apache.spark.sql.catalyst.expressions.Second;
 import org.apache.spark.sql.catalyst.expressions.SecondWithFraction;
 import org.apache.spark.sql.catalyst.expressions.SubtractTimestamps;
@@ -1030,8 +1030,8 @@ public final class VarkaZoneCompilerSuite {
       boolean utc = zone.equals("UTC");
       var months = new TimestampDiff("MONTH", TS2, TS, id);
       cases.add(new Case(months, true, true));
-      cases.add(new Case(new Add(months, L, new NumericEvalContext(EvalMode.ANSI(), false)),
-          false, utc));
+      var ansi = NumericEvalContext$.MODULE$.apply(EvalMode.ANSI(), false);
+      cases.add(new Case(new Add(months, L, ansi), false, utc));
       cases.add(new Case(new TimestampDiff("MONTH", TS2,
           new Cast(NTZ, DataTypes.TimestampType, id, EvalMode.ANSI()), id), false, utc));
       cases.add(new Case(new TimestampDiff("MONTH", TS2,
