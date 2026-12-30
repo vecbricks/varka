@@ -206,6 +206,27 @@ public final class VarkaTimestampZoneSuite {
     }
   }
 
+  /**
+   * The status expected of a batch that a range guard declines in a kernel that has checked
+   * arithmetic too, in {@link #assertStatus}. A kernel's body has one mask for all its checks and
+   * reports the bits of each kind it has, so the overflow bit is set with no overflow on any
+   * lane. It is a matter of options: {@code exactRefusalStatus} gives each kind its own mask, and
+   * without {@code checkIntOverflow} the arithmetic has no check. The guard's bit is always there.
+   */
+  private static final int RANGE_BESIDE_CHECK =
+      VarkaFusedKernel.STATUS_VALUE_RANGE | VarkaFusedKernel.STATUS_INT_OVERFLOW;
+
+  /** Checks the status of the first batch, exactly but for {@link #RANGE_BESIDE_CHECK}. */
+  private static void assertStatus(long expected, Outcome outcome, String context) {
+    int status = outcome.batches.getFirst().status();
+    if (expected == RANGE_BESIDE_CHECK) {
+      assertEquals(VarkaFusedKernel.STATUS_VALUE_RANGE,
+          status & ~VarkaFusedKernel.STATUS_INT_OVERFLOW, context);
+    } else {
+      assertEquals(expected, status, context);
+    }
+  }
+
   private static Seq<NamedExpression> planned(String sql, Seq<Attribute> columns) {
     return ((VarkaHarnessPlans.Query.Projection) VarkaHarnessPlans.query(sql, columns)).list();
   }
@@ -364,17 +385,19 @@ public final class VarkaTimestampZoneSuite {
       + "has no guard, are served up to the ends of a long that the zone serves")
   void weekFormsAtTheEndsOfLong() {
     weekFormsAtTheEndsOfLong("SELECT dayofweek(ts) AS d, weekday(ts) AS e, "
-        + "next_day(ts, 'MONDAY') AS n, trunc(ts, 'WEEK') AS w FROM t");
+        + "next_day(ts, 'MONDAY') AS n, trunc(ts, 'WEEK') AS w FROM t",
+        VarkaFusedKernel.STATUS_VALUE_RANGE);
     weekFormsAtTheEndsOfLong("SELECT datediff(ts, DATE'2021-06-01') AS n, date_add(ts, 1) AS a, "
-        + "date_sub(ts, 1) AS s FROM t");
+        + "date_sub(ts, 1) AS s FROM t", RANGE_BESIDE_CHECK);
   }
 
-  private static void weekFormsAtTheEndsOfLong(String sql) {
+  /** {@code guarded} is the status of a batch that the guard of a fixed offset declines. */
+  private static void weekFormsAtTheEndsOfLong(String sql, int guarded) {
     long room = 18 * HOUR;
     for (String zone : List.of("UTC", "+01:00", LOS_ANGELES)) {
       // UTC adds no offset, so every instant's local time is a long.
       int end = zone.equals("UTC") ? Batch.ANSWERED : zone.equals(LOS_ANGELES)
-          ? VarkaKernelRunner.STATUS_BATCH_ARGS : VarkaFusedKernel.STATUS_VALUE_RANGE;
+          ? VarkaKernelRunner.STATUS_BATCH_ARGS : guarded;
       long[][] cases = {{Long.MIN_VALUE + room, Batch.ANSWERED},
           {Long.MAX_VALUE - room, Batch.ANSWERED}, {Long.MIN_VALUE, end}, {Long.MAX_VALUE, end}};
       for (long[] c : cases) {
@@ -386,7 +409,7 @@ public final class VarkaTimestampZoneSuite {
                 Options.COLUMN_PATH));
         assertTrue(outcome.ok(), String.join("\n", outcome.findings));
         assertEquals(0, outcome.residual, context);
-        assertEquals(c[1], outcome.batches.getFirst().status(), context);
+        assertStatus(c[1], outcome, context);
       }
     }
   }
@@ -1664,7 +1687,8 @@ public final class VarkaTimestampZoneSuite {
         new End("MONTH", "UTC", past, range),
         new End("DAY", LOS_ANGELES, least, args),
         new End("DAY", LOS_ANGELES, greatest, args),
-        new End("HOUR", "+01:00", greatest, range))) {
+        // The offset's guard declines it. The checked difference beside it does not overflow.
+        new End("HOUR", "+01:00", greatest, RANGE_BESIDE_CHECK))) {
       boolean raises = false;
       try {
         cut(end.value(), end.unit(), end.zone());
@@ -1679,7 +1703,7 @@ public final class VarkaTimestampZoneSuite {
                   + "'2021-01-01 00:00:00' AS b FROM t", fixture.columns()), fixture, conf,
               Consumer.ROWS, Options.COLUMN_PATH));
       assertTrue(outcome.ok(), String.join("\n", outcome.findings));
-      assertEquals(end.status(), outcome.batches.getFirst().status(), end.toString());
+      assertStatus(end.status(), outcome, end.toString());
       assertEquals(raises, outcome.sparkRaised > 0, end.toString());
       assertEquals(raises, !outcome.rowPathErrors.isEmpty(), end.toString());
     }
@@ -2252,8 +2276,7 @@ public final class VarkaTimestampZoneSuite {
     record End(String sql, String zone, Sum row, int status, boolean raises) {}
     for (End end : List.of(
         // -1 less the least long is the greatest, a wrong answer that is no overflow of its own.
-        new End("ts - dt", "UTC", new Sum(-1L, Long.MIN_VALUE, 0),
-            VarkaFusedKernel.STATUS_VALUE_RANGE, true),
+        new End("ts - dt", "UTC", new Sum(-1L, Long.MIN_VALUE, 0), RANGE_BESIDE_CHECK, true),
         new End("ts - dt", LOS_ANGELES, new Sum(-1L, Long.MIN_VALUE, 0), args, true),
         new End("ts + dt", "UTC", new Sum(june, Long.MAX_VALUE, 0),
             VarkaFusedKernel.STATUS_INT_OVERFLOW, true),
@@ -2261,7 +2284,7 @@ public final class VarkaTimestampZoneSuite {
         new End("ts + dt", LOS_ANGELES, new Sum(Long.MIN_VALUE + 1, DAY, 0), args, false),
         new End("ts - dt", LOS_ANGELES, new Sum(Long.MAX_VALUE - 1, DAY, 0), args, false),
         new End("timestampadd(DAY, q, ts)", "UTC", new Sum(june, 0L, Integer.MAX_VALUE),
-            VarkaFusedKernel.STATUS_VALUE_RANGE, true),
+            RANGE_BESIDE_CHECK, true),
         new End("timestampadd(DAY, q, ts)", LOS_ANGELES, new Sum(june, 0L, Integer.MAX_VALUE),
             args, true),
         new End("timestampadd(HOUR, q, ts)", LOS_ANGELES, new Sum(Long.MAX_VALUE, 0L, 1),
@@ -2272,7 +2295,7 @@ public final class VarkaTimestampZoneSuite {
               planned("SELECT " + end.sql() + " AS v FROM t", fixture.columns()), fixture, conf,
               Consumer.ROWS, Options.COLUMN_PATH));
       assertTrue(outcome.ok(), String.join("\n", outcome.findings));
-      assertEquals(end.status(), outcome.batches.getFirst().status(), end.toString());
+      assertStatus(end.status(), outcome, end.toString());
       assertEquals(end.raises() ? 1 : 0, outcome.sparkRaised, end.toString());
       assertEquals(end.raises(), !outcome.rowPathErrors.isEmpty(), end.toString());
     }
