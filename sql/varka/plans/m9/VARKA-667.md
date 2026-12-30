@@ -108,7 +108,7 @@ Row 669's branches are not merged and are not this branch's base.
 | `VarkaExpressionCompilerSuite`, two tests | a kernel at two long lanes that should decline, and the guards' exact bounds |
 | `VarkaZonedDeclinesSuite` | a `DECIMAL` count taken by the floating or integral arm |
 | `VarkaTimestampSuite`, two tests | a node or a cached vector that loses an output's type; an overflow that a session answers |
-| the 16 coverage rows, `ntz` ones for the three `unix_` functions among them | each entry through the harness, its ANSI form, its domain and the option matrix |
+| the 22 coverage rows, `ntz` ones for the three `unix_` functions among them | each entry through the harness, its ANSI form, its domain and the option matrix |
 
 The new edge counts showed one recorded domain too wide: `CAST(CAST(l AS DECIMAL(18, 2)) AS
 BIGINT)` said 10^16 where its kernel declines from 2^54 / 100. The row's domain is corrected here;

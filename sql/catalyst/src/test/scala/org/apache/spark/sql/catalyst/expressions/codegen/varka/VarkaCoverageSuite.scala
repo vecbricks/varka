@@ -2201,6 +2201,8 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
         domain = Some(s"l BETWEEN ${-secondBound} AND $secondBound")),
       Row("timestamp_seconds(i)", "an int column, widened; its product cannot leave a long, " +
         "so no guard"),
+      Row("timestamp_seconds(s1)"),
+      Row("timestamp_seconds(y1)"),
       Row("timestamp_seconds(x)", "NaN and the infinities null, any other value times 10^6 in " +
         "the double lane and truncated to a long, saturating in every mode; below emit level 3 " +
         "a batch past 2^51 microseconds is declined; declined at an unknown level",
@@ -2213,8 +2215,12 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
         domain = Some(s"l BETWEEN ${-Long.MaxValue / MICROS_PER_MILLIS} AND " +
           s"${Long.MaxValue / MICROS_PER_MILLIS}")),
       Row("timestamp_millis(i)"),
+      Row("timestamp_millis(s1)"),
+      Row("timestamp_millis(y1)"),
       Row("timestamp_micros(l)", "the count itself"),
       Row("timestamp_micros(i)", "the int column widened"),
+      Row("timestamp_micros(s1)"),
+      Row("timestamp_micros(y1)"),
       Row("unix_seconds(ts)", "the floor division by 10^6 over every long: the shifted count " +
         "is split in two and one bounded division taken"),
       Row("unix_seconds(ntz)"),
