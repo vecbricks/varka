@@ -583,9 +583,11 @@ jobs:
         # HEAD or a commit of the checkout, or else a branch or commit of the base repository,
         # fetched from it, never the checkout's own origin.
         url="https://github.com/$VARKA_BASE_REPO.git"
+        # Fetched whatever the base: the summary dates the committed baseline against this
+        # master, and on a fork origin/master is apache/spark's.
+        git fetch --no-tags -q "$url" +master:refs/remotes/varka/master
         if [ -z "$BASE" ]; then
-          git fetch --no-tags -q "$url" master
-          base="$(git merge-base HEAD FETCH_HEAD)"
+          base="$(git merge-base HEAD refs/remotes/varka/master)"
           how="the merge base with $VARKA_BASE_REPO master"
         elif [ "$BASE" = HEAD ] || { [[ "$BASE" =~ ^[0-9a-f]{7,40}$ ]] \
             && git rev-parse -q --verify "$BASE^{commit}" > /dev/null; }; then
@@ -636,6 +638,32 @@ jobs:
         # From the comparison's header to its last line, "<n> rows, ... the widest change ...".
         table="$(awk '/^ median     best  row$/ { on = 1 } on { print } on && /^[0-9]+ rows, / { exit }' \
           target/pair/pair.log 2>/dev/null || true)"
+        # Beside the verdict, which it does not change: the last head round against the committed
+        # results of this runner's CPU class, with the pair's age. Outside the group below, whose
+        # pipe would hide a failure.
+        cpu="$(grep -m1 'model name' /proc/cpuinfo | sed 's/.*: //')"
+        width="$(java -XX:+PrintFlagsFinal -version 2>/dev/null \
+          | awk '$2 == "MaxVectorSize" { print $4 }')"
+        # A failure here is kept in `failed`, so that the verdict is still written; the step
+        # fails after it.
+        failed=0
+        baseline="$(python3 "$TOOLS/dev/varka_cpu_class.py" baseline "$BENCHMARK_CLASS" \
+          --cpu "$cpu" --width "$width" 2> target/pair/baseline.err)" || baseline=''
+        last="$(find target/pair -name 'head-*.txt' ! -name '*-provenance.txt' | sort -V | tail -1)"
+        if [ -z "$baseline" ]; then
+          # A class with no results file committed yet has none of this CPU's either.
+          committed="no baseline of this class"
+        elif [ -z "$last" ]; then
+          committed="no head round to compare with $baseline"
+        else
+          rc=0
+          committed="$(python3 "$TOOLS/dev/varka_bench_diff.py" "$baseline" "$last" \
+            --new-provenance "${last%.txt}-provenance.txt" --master varka/master \
+            --threshold "$THRESHOLD" 2>&1)" || rc=$?
+          # 3 is the refusal of two CPU classes, whose text says why.
+          [ "$rc" = 0 ] || [ "$rc" = 3 ] || failed="$rc"
+          committed="$baseline against $last"$'\n'"$committed"
+        fi
         {
           echo "### Benchmark pair: $BENCHMARK_CLASS"
           echo
@@ -660,9 +688,16 @@ jobs:
           echo '```'
           echo "${table:-no table: the pair did not reach its comparison}"
           echo '```'
+          echo
+          echo "Against the committed results of this runner's CPU class (not part of the verdict):"
+          echo
+          echo '```'
+          echo "$committed"
+          echo '```'
         } | tee target/pair/summary.md >> "$GITHUB_STEP_SUMMARY"
         widest="$(printf '%s\n' "$table" | tail -1)"
         [ -z "$widest" ] || echo "::notice::$BENCHMARK_CLASS pair: $widest"
+        exit "$failed"
     - name: Upload the pair's files
       if: always()
       uses: actions/upload-artifact@v7
