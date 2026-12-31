@@ -1301,6 +1301,7 @@ To be written when the row closes.
   this plan expects. On an EPYC 9V45, `int.MIN`, `long.gather`, `long.gather_then_int` and
   `long.int_then_gather` are `I` with 0.0 bytes a row at 512 and at 256 bits; at 128 bits `int.MIN`
   is `I` and `long.gather` is `F`, 120 bytes a row. On the Arm runner, which has SVE, both are `I`.
+  The files are `results/VARKA-686-census-52610079092-x86_64.json` and `-aarch64.json`.
 - **Owed:** `operator_census.json`, on the laptop; the
   three planted faults, which need a JVM.
 
