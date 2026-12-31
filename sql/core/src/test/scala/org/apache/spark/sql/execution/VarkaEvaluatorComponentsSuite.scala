@@ -19,8 +19,9 @@ package org.apache.spark.sql.execution
 
 import java.io.File
 import java.lang.foreign.{Arena, MemorySegment, ValueLayout}
+import java.lang.management.ManagementFactory
 import java.nio.file.Files
-import java.util.concurrent.CountDownLatch
+import java.util.concurrent.{CountDownLatch, TimeUnit}
 
 import scala.collection.mutable
 import scala.jdk.CollectionConverters._
@@ -28,7 +29,7 @@ import scala.jdk.CollectionConverters._
 import org.apache.logging.log4j.Level
 import org.mockito.Mockito.{doAnswer, doThrow, mock, never, verify}
 
-import org.apache.spark.{SparkFunSuite, SparkIllegalStateException, TaskContext}
+import org.apache.spark.{SparkFunSuite, TaskContext}
 import org.apache.spark.sql.catalyst.expressions.{Add, Alias, AttributeReference, EvalMode,
   Expression, NamedExpression}
 import org.apache.spark.sql.catalyst.expressions.codegen.{VarkaExpressionCompiler, VarkaOutputSpec}
@@ -118,15 +119,31 @@ class VarkaEvaluatorComponentsSuite extends SparkFunSuite {
       buffer.setLong(0, 1L)
       buffer.close()
     })
-    working.await()
+    assert(working.await(60, TimeUnit.SECONDS), s"the work did not start: $failure")
     val end = start(context.markTaskCompleted(None))
-    while (end.isAlive && end.getState != Thread.State.BLOCKED) Thread.sleep(1)
+    def waitsForLedger: Boolean = {
+      val info = ManagementFactory.getThreadMXBean.getThreadInfo(end.getId)
+      info != null && info.getLockInfo != null &&
+        info.getLockInfo.getIdentityHashCode == System.identityHashCode(ledger)
+    }
+    while (end.isAlive && !waitsForLedger) Thread.sleep(1)
     assert(end.isAlive, "the task end did not wait")
     finish.countDown()
     Seq(reader, end).foreach(_.join())
     assert(failure === null)
-    start(ledger.whileOpen(() => fail("ran after the task"))).join()
-    assert(failure.isInstanceOf[SparkIllegalStateException], failure)
+    assert(!ledger.whileOpen(() => fail("ran after the task")))
+  }
+
+  test("work that starts while the task's listeners run is refused") {
+    // Catches: a ledger that knows of the task's end from its own listener only. Added while
+    // another listener runs, that one is queued, and the memory of the input may be freed.
+    var ran: Option[Boolean] = None
+    inTask {
+      TaskContext.get().addTaskCompletionListener[Unit] { _ =>
+        ran = Some(new VarkaBatchLedger().whileOpen(() => fail("ran as the task ended")))
+      }
+    }
+    assert(ran === Some(false))
   }
 
   test("a close that re-enters the ledger does not skip the rest of the task end") {
