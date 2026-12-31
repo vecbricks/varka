@@ -37,7 +37,8 @@ the description names a line of master's dev/varka_ops/merge-exceptions.tsv, or 
 It reads GitHub with `gh` and fetches the commits it lacks into no ref. It writes nothing there,
 but with --post, which judges the matrix alone (the Build has its own check) on every open pull
 request, or on one's head, and writes a check run on each head: success for a pass, neutral for
-an exception (which counts from a member of the repository alone), failure for a refusal, in
+an exception (which counts from a member of the repository, or from an author who may write to
+it), failure for a refusal, in
 progress for a wait, and failure titled `unknown:` when GitHub or git could not be read. A head
 that two pull requests share gets the worse of their verdicts. --post exits 0, or 2 if a verdict
 is unknown or a write failed, or 3 if one still waits.
@@ -808,7 +809,11 @@ def trusted(api, raw):
     login = (raw.get("user") or {}).get("login") or ""
     if not re.fullmatch(r"[A-Za-z0-9_-]+", login):
         return False
-    return api.get(f"repos/{REPO}/collaborators/{login}/permission")["permission"] in WRITERS
+    try:
+        found = api.get(f"repos/{REPO}/collaborators/{login}/permission")
+    except NotFound:  # An author who is no user, as an app without the suffix `[bot]`.
+        return False
+    return found["permission"] in WRITERS
 
 
 def run_url(url, fork):
@@ -846,7 +851,7 @@ def _check(api, number, repo, exceptions, allow_unstable, today, matrix_only, ra
     def grant():
         given = parse_exception(pr.body, read_registry(repo, master, exceptions), number, day)
         if given and matrix_only and not trusted(api, raw):
-            raise ValueError("its author is not a member of the repository")
+            raise ValueError("its author is not a member of the repository and may not write to it")
         return given
 
     verdict = judge(need, build, heads, grant, allow_unstable, batches)
@@ -1257,6 +1262,8 @@ class FakeGitHub:
             return {"sha": self.scratch.master}
         if path.endswith("/permission"):
             assert path == f"repos/{REPO}/collaborators/{self.user['login']}/permission", path
+            if any(part in path for part in self.missing):
+                raise NotFound(f"gh api {path}: HTTP 404")
             return {"permission": self.permission}
         return self.pull()
 
@@ -1719,6 +1726,12 @@ class Tests(unittest.TestCase):
                 said = hub.sent[0][2]
                 self.assertEqual(said["conclusion"], conclusion)
                 self.assertIn(title, said["output"]["title"])
+        # An author GitHub knows as no user is refused, not unknown.
+        hub = self.hub(body=line)
+        hub.association, hub.missing = "NONE", ("/permission",)
+        self.posted(hub)
+        self.assertEqual(hub.sent[0][2]["conclusion"], "failure")
+        self.assertIn(refused, hub.sent[0][2]["output"]["title"])
         # What cannot be read is no pass.
         hub = self.hub(body=line)
         hub.association, hub.broken = "NONE", ("/permission",)
