@@ -934,8 +934,9 @@ class VarkaBatchArgRunnerSuite extends SharedSparkSession with VarkaTestWatchdog
 
   test("under the ladder a zone with a table of instants alone declines ten years of local times " +
       "by name") {
+    // Over the production data, since the reference fills no steps of a local time.
     val instantsAlone: VarkaZoneData.Provider = id =>
-      new CountingZone(VarkaJavaTimeZoneData.PROVIDER.of(id), new AtomicInteger()) {
+      new CountingZone(VarkaChronoZone.PROVIDER.of(id), new AtomicInteger()) {
         override def toInstantTable(args: Array[Long], first: Int): Boolean = false
       }
     withTask(ZoneForm.LADDER) { batch =>
