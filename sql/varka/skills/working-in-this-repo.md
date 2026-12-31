@@ -416,3 +416,28 @@ opens the pull request, and writes the ledger's line. On the entry of #1584 the 
 upper bound; `regen` was its largest step, at 2663 s (44%), and the two suite runs most of the
 rest (`sql/varka/plans/m9/results/VARKA-658-oracle.txt`). Plan a fan-out's rate from that, not
 from the 20 minutes the plan predicted.
+
+What the pilot taught (VARKA-659, the casts of a `TIME` to the integral types, built by a Claude
+Sonnet agent and finished by a Claude Opus agent, December 2026):
+
+* **The card merges before the code.** `check --branch` reads the card from the branch's base, so it
+  refuses a card that comes with its code. Give the card and its rendered plan a pull request of
+  their own and base the builder's branch on it. Neither replaces the row's plan file, which
+  `dev/varka_task_new.sh --part` asks for: start a fan-out branch with the plan's own `Set up`
+  lines.
+* **Write the matrix skips into the card.** The builder's one defect was four skip lines that the
+  card did not have. A cast to `TINYINT` or `SMALLINT` needs a line for its filter form under
+  `validityByWidth=false` and one under `lanesOverride=16`, and the count of each in
+  `accepted.tsv`. The lines of the nearest cast that has them are the model.
+* **A brief may not contradict the plan.** The brief asked for a hand edit of `casts_suites.tsv`,
+  which the plan leaves to the regeneration, and forbade the JVM that the oracle needs. The builder
+  followed the brief, so the oracle, `ready` and the seconds of the ledger's line do not exist. Say
+  in the brief which of the plan's sections it replaces.
+* **Built with no JVM, it owes the generated files.** Four conformance tests failed until
+  `casts_fused.tsv` was regenerated, and two reviews reported it as a finding. Name the files owed
+  in the review's brief.
+* **Look at the library first, then say why not.** The builder read `vechrono`'s form of the same
+  division and kept Varka's, which the machine's level picks and `second(t)` shares. Two sentences
+  in the outcome were enough for the review.
+* **Mark a merged card.** `plan <card> --check` refuses a card whose pair the census already has, so
+  a card gets its `merged:` line when its code lands.

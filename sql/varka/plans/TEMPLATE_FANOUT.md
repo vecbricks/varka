@@ -68,6 +68,13 @@ So every command block of section 4 starts with these two lines; type them each 
     export JAVA_HOME=/usr/lib/jvm/java-25-openjdk-amd64 SPARK_LOCAL_IP=127.0.0.1
     LOCK="${VARKA_HEAVY_LOCK:-$HOME/proj/.varka-locks/heavy.lock}"
 
+**Where the lead's brief allows no JVM,** you run no `build/sbt`, no regeneration, no oracle and
+no `ready`; the lead runs them on GitHub. You still write everything of section 3 that is not
+class `record`, `census` or `casts`, and leave those three as they are, though a check that reads
+them fails until the lead regenerates them. Read each changed file whole for its imports and
+types, commit as in section 4, step 3, write `not run, by the brief` in the field `Oracle
+failures`, and end the report of section 8 with that line in place of the oracle's.
+
 The laptop runs one heavy JVM at a time. Start every `build/sbt` command as `flock "$LOCK"
 build/sbt ...`, so that it waits for its turn. Start `dev/varka_regen_generated.sh` and
 `dev/varka_fanout.py oracle` with no `flock`: they take the lock themselves, and a second
@@ -134,7 +141,10 @@ rows:
 
 {{curated}}
 
-**The matrix skips.**
+**The matrix skips.** A pair whose result is a `tinyint` or a `smallint` needs them: its coverage
+row is compared with a narrow column as a filter too, and that form has no kernel under
+`validityByWidth=false` and under `lanesOverride=16`. If section 1 has such a pair and none is
+listed here, stop and report.
 
 {{skips}}
 
@@ -158,10 +168,11 @@ and pass:
 
 1. each pair of section 1 compiles to a fused kernel;
 2. the kernel's answer equals the row engine's over a batch that holds a null row, zero, the
-   least and the greatest value of the operand's type and the values next to them, in LEGACY
-   and in ANSI mode, at a batch length that is no multiple of the lane count; and where an
-   operand or the result is a 64-bit type (`bigint`, `time`, `ntz`, `ltz`, `dt`, `double`), at
-   the default lane count, at two long lanes and at eight;
+   least and the greatest value of the operand's type and the values next to them, in LEGACY and
+   in ANSI mode, and in TRY where the pair has a `try_` form, at a batch length that is no
+   multiple of the lane count; and where an operand or the result is a 64-bit type (`bigint`,
+   `time`, `ntz`, `ltz`, `dt`, `double`), at the default lane count, at two long lanes and at
+   eight;
 3. a batch with no live row runs and answers nothing;
 4. one case for each decline of section 5, which asserts the reason's text.
 
