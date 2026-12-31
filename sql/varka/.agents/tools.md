@@ -278,6 +278,10 @@ an idle machine and refuse a busy one.
   than Spark's row path and are not on `sql/varka/ci/never-slower.tsv`, and which to time again.
   `lint` checks that list and `never-slower-compositions.tsv` beside it. `[no JVM]`
   `dev/varka_never_slower.py check --width 128 RESULTS...`
+- `dev/varka_never_slower_ci.py`: the steps of the nightly never-slower gate
+  (`.github/workflows/varka-never-slower.yml`): which shards run, on which CPU (`WANTED_CPU`), a
+  shard's JVMs and the run's report. `[java]` for `run`, on a build that exists.
+  `dev/varka_never_slower_ci.py plan --plant "date_add(d, 3)"`
 - `dev/varka_bench_repeat.sh`: run a class N times with nothing changed, to learn its own
   spread; `--band` writes the committed band file. `[sbt]`
   `dev/varka_bench_repeat.sh catalyst VarkaEmitterParityBenchmark 3`
