@@ -1573,6 +1573,50 @@ public final class VarkaIntervalCompiler {
   }
 
   /**
+   * The cast of a {@code DECIMAL(p, s)} to an interval, {@code HALF_UP(v * a / b)} of the unscaled
+   * {@code v} ({@code VarkaDecimalCastCompiler.toInterval}): {@code a / b} the unit over
+   * {@code 10^s} less the zeros they share, so {@code b} is a power of ten; {@code [least,
+   * greatest]} the values of the type whose interval fits the int, for months, or the long; and
+   * {@code guarded} whether some value of the type is outside. Public for the proof renderer.
+   */
+  public record UnitRatio(long a, long b, long least, long greatest, boolean guarded) {
+
+    public static UnitRatio of(long unit, boolean months, int precision, int scale) {
+      long a = unit;
+      int k = scale;
+      while (k > 0 && a % 10 == 0) {
+        a /= 10;
+        k--;
+      }
+      long b = Decimal.POW_10()[k];
+      long digits = Decimal.POW_10()[precision] - 1;
+      BigInteger last = BigInteger.valueOf(months ? Integer.MAX_VALUE : Long.MAX_VALUE);
+      long greatest = lastWithin(last, a, b).min(BigInteger.valueOf(digits)).longValue();
+      long least = -lastWithin(last.add(BigInteger.ONE), a, b)
+          .min(BigInteger.valueOf(digits)).longValue();
+      return new UnitRatio(a, b, least, greatest, greatest < digits);
+    }
+
+    /** The greatest {@code v} with {@code HALF_UP(v * a / b) <= last}: 2va < b(2 last + 1). */
+    private static BigInteger lastWithin(BigInteger last, long a, long b) {
+      return last.shiftLeft(1).add(BigInteger.ONE).multiply(BigInteger.valueOf(b))
+          .subtract(BigInteger.ONE).divide(BigInteger.valueOf(a).shiftLeft(1));
+    }
+
+    /** Whether every admitted product, moved by half of {@code b}, is below 2^52. */
+    public boolean oneDivision() {
+      return BigInteger.valueOf(least).negate().multiply(BigInteger.valueOf(a))
+          .add(BigInteger.valueOf(b >> 1))
+          .compareTo(BigInteger.valueOf(ConstDivide.EXACT_DIVIDEND_BOUND)) < 0;
+    }
+
+    /** Whether a form computes the cast. */
+    public boolean fuses() {
+      return b == 1 || oneDivision() || VarkaNodeCompiler.dividesDay(b);
+    }
+  }
+
+  /**
    * A decimal literal's value as {@code {u, 10^s}}, its unscaled value over a power of ten, or
    * {@code null} after declining one past the long's arithmetic: after its trailing zeros are
    * dropped, an unscaled value past the long or a scale past 18.

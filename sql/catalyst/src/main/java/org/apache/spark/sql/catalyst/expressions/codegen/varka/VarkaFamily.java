@@ -113,7 +113,7 @@ public enum VarkaFamily {
       + " tinyint, smallint, int, bigint, boolean, double (to precision 15, or at scale 0) and"
       + " float (to precision 7, or at scale 0), and into such a decimal from another, from an"
       + " integral type and from boolean, rounding half up where the scale drops (checked under"
-      + " ANSI, null on overflow under LEGACY and TRY), from a year-month interval, checked"
+      + " ANSI, null on overflow under LEGACY and TRY), between a decimal and an interval, checked"
       + " under LEGACY as under ANSI, and between a decimal and a TIMESTAMP;"
       + " the widening rescale between two decimals"
       + " that type coercion puts under a comparison is not the family's, its cast of an integral"

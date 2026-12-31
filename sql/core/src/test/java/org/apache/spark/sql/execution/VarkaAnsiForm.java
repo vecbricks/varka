@@ -313,6 +313,7 @@ public final class VarkaAnsiForm {
         "CAST(i AS INTERVAL DAY)", "CAST(l AS INTERVAL MONTH)", "CAST(l AS INTERVAL YEAR)",
         "CAST(l AS INTERVAL SECOND)", "CAST(ymy AS SMALLINT)", "CAST(ym AS TINYINT)",
         "CAST(ym AS DECIMAL(10, 2))",
+        "CAST(CAST(dt AS DECIMAL(18, 6)) AS BIGINT)", "CAST(d18 AS INTERVAL SECOND)",
         "CAST(dt AS INT)", "CAST(dt AS SMALLINT)", "try_cast(dt AS TINYINT)",
         "CAST(t AS SMALLINT)", "CAST(t AS TINYINT)",
         "date_add(d, CAST(l AS INT))", "date_sub(d, CAST(l AS INT))",

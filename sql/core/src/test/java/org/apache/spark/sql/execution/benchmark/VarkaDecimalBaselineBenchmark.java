@@ -160,6 +160,10 @@ import org.apache.spark.sql.internal.SQLConf;
  * part 363b2 fuses the 256-bit cut product. Their columns
  * ({@link #CUT_COLUMNS}) come after those of {@link #PRODUCT_COLUMNS}.
  *
+ * <p>Four more time the casts of a decimal to an interval (VARKA-103) at both null densities:
+ * {@code CAST(x AS INTERVAL DAY)} at {@code DECIMAL(9, 2)}, a product, and
+ * {@code CAST(x AS INTERVAL SECOND)} at {@code DECIMAL(18, 14)}, the day split's two divisions.
+ *
  * <p>Each section has two arms, named so the labels survive the lanes landing:
  * {@code spark row path (varka off)}, a session without the Varka rule, and {@code varka on}, a
  * session with it. Where nothing fuses both are the row path, so they should tie.
@@ -658,7 +662,8 @@ public class VarkaDecimalBaselineBenchmark extends VarkaSqlBenchmarkBase {
    * shapes in the same order; then the 64-bit arithmetic's six at each null density; then the
    * two remainders, each remainder precision, then each null density; then the widening
    * arithmetic's eleven at each null density; then the casts' twenty, row 362's four products
-   * and row 363's three cut scales, each group at each null density. Every filter that fuses
+   * and row 363's three cut scales, each group at each null density; then the two casts to an
+   * interval at each null density. Every filter that fuses
    * and every projection entry that reads a decimal column is {@code NONE} when the session
    * refuses a 64-bit condition ({@code declinesLongConditions}), since every decimal lane, the
    * lane pair's words among them, is a 64-bit one and the decimal readers decline there
@@ -813,6 +818,15 @@ public class VarkaDecimalBaselineBenchmark extends VarkaSqlBenchmarkBase {
     }
     for (Density d : Density.values()) {
       addCutScales(out, d, fusedDeep);
+    }
+    // The casts to an interval (VARKA-103): a product, and the day split's two divisions.
+    for (Density d : Density.values()) {
+      String tail = ", " + d.words();
+      String value = " AS a FROM varka_decimal";
+      out.add(new Section("DECIMAL(9, 2) CAST(x AS INTERVAL DAY)" + tail,
+          "SELECT CAST(" + d.column("x9") + " AS INTERVAL DAY)" + value, fusedFilter));
+      out.add(new Section("DECIMAL(18, 14) CAST(x AS INTERVAL SECOND)" + tail,
+          "SELECT CAST(" + d.column("x18s14") + " AS INTERVAL SECOND)" + value, fusedFilter));
     }
     return out;
   }

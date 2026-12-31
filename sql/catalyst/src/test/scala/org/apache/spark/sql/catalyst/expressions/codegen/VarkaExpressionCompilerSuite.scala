@@ -4648,6 +4648,39 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
     }
   }
 
+  test("a cast between a decimal and an interval declines on a two-lane host, past 18 digits and " +
+      "at a scale no division is exact for, and fuses elsewhere") {
+    val day = DayTimeIntervalType(DayTimeIntervalType.DAY)
+    val year = YearMonthIntervalType(YearMonthIntervalType.YEAR)
+    val x = AttributeReference("x", DecimalType(18, 9))()
+    val y = AttributeReference("y", DecimalType(18, 17))()
+    val short = AttributeReference("short", DecimalType(14, 14))()
+    val w = AttributeReference("w", DecimalType(20, 2))()
+    val dt = AttributeReference("dt", DayTimeIntervalType())()
+    val dh = AttributeReference("dh", DayTimeIntervalType(DayTimeIntervalType.HOUR))()
+    val columns = withLong ++ Seq(x, y, short, w, dt, dh)
+    def reasons(e: Expression, admission: VarkaAdmission): Seq[String] =
+      VarkaExpressionCompiler.declines(Seq(out(e)), columns, VarkaEmitOptions.DEFAULTS,
+        admission).asScala.values.map(_.reason).toSeq
+    for (e <- Seq(Cast(x, day), Cast(short, day), Cast(short, year), Cast(dt, DecimalType(18, 6)),
+        Cast(dt, DecimalType(10, 2)), Cast(dt, DecimalType(38, 10)), Cast(dh, DecimalType(10, 2)),
+        Cast(dh, DecimalType(20, 5)))) {
+      assert(reasons(e, VarkaAdmission.NO_HOST_REFUSAL).isEmpty, e)
+      assert(reasons(e, new VarkaAdmission(java.util.Set.of(), true)) ===
+        Seq(VarkaDecimalCompiler.TWO_LANE_READ_REASON), e)
+    }
+    for ((e, reason) <- Seq(
+        // Nine factors of five, where a day has eight.
+        Cast(x, year) -> "its division by 1000000000 is exact neither",
+        Cast(y, day) -> "a cast of a decimal(18,17) to an interval: its division",
+        Cast(w, day) -> "a cast of a decimal wider than 18 digits to an interval",
+        // A pair of microseconds rounded to fewer than six digits has no form.
+        Cast(dt, DecimalType(30, 4)) -> "wider than 18 digits that can round or overflow")) {
+      val got = reasons(e, VarkaAdmission.NO_HOST_REFUSAL)
+      assert(got.size === 1 && got.head.contains(reason), s"$e: $got")
+    }
+  }
+
   test("a value that reads a decimal column declines on a two-lane host, and fuses elsewhere") {
     // VARKA-597. Catches: a reader that forgets the test (the pair's lines fail alone when
     // columnPair does), a decline that reaches a filter, and a host test other than "x86 at
