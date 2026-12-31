@@ -463,7 +463,7 @@ double	Cast	conversionExpressions	in		bool,byte,short,int,bigint,float,double,de
 decimal	Cast	conversionExpressions	in		bool,byte,short,int,bigint,float,double,dec,date,time,ym,dt,ltz	dec	byte,short,int,ym	ltz	semantics	350,364,366,669	cast alias; DECIMAL(10,0) by default; ltz is row 669's	bool,bigint,float,double,dec,ltz
 date	Cast	conversionExpressions	in		date,ntz,ltz,ntz_ns,ltz_ns	date	date,ntz,ltz	ltz,ntz_ns,ltz_ns	semantics	340,657,674	cast alias; ltz in the session time zone (VARKA-657); the nanosecond types are row 674's	
 timestamp	Cast	conversionExpressions	in		bool,byte,short,int,bigint,float,double,dec,date,ntz,time,ltz,ntz_ns,ltz_ns	ltz	byte,short,int,bigint,float,double,date,ntz,time,ltz	ltz,ntz_ns,ltz_ns	semantics	669,674	the cast alias; its pairs are the cast matrix's; the nanosecond types are row 674's	dec
-time	Cast	conversionExpressions	in		ntz,time,ltz,ntz_ns,ltz_ns	time	ntz	ltz,ntz_ns,ltz_ns	plumbing	340,669,674	cast alias; TIME widening fuses, a narrowing does not yet (VARKA-340); ltz is row 669's; the nanosecond types are row 674's	time
+time	Cast	conversionExpressions	in		ntz,time,ltz,ntz_ns,ltz_ns	time	ntz	ltz,ntz_ns,ltz_ns	plumbing	340,669,674,873	cast alias; ltz is row 669's; the nanosecond types are row 674's	time
 binary	Cast	conversionExpressions	out	BINARY: outside the type set								
 string	Cast	conversionExpressions	out	STRING input or output: owner's decision, 14 October 2026								
 from_csv	CsvToStructs	csvExpressions	out	parses or produces STRING: owner's decision, 14 October 2026								

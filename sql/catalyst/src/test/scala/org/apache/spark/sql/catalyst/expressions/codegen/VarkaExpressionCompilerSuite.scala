@@ -4055,11 +4055,13 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
     def reasons(e: Expression, admission: VarkaAdmission): Seq[String] =
       VarkaExpressionCompiler.declines(Seq(out(e)), withLong, VarkaEmitOptions.DEFAULTS,
         admission).asScala.values.map(_.reason).toSeq
-    for (e <- Seq(Cast(ntz, TimeType(3)), Cast(ntz, TimeType(0)))) {
+    // The cast through a finer TIME is the same kernel.
+    for (e <- Seq(Cast(ntz, TimeType(3)), Cast(ntz, TimeType(0)),
+        Cast(Cast(ntz, TimeType(6)), TimeType(3)))) {
       assert(reasons(e, twoLane) === Seq(VarkaKernelPlan.TWO_LANE_NTZ_TIME_TRUNCATE_REASON), e)
       assert(reasons(e, VarkaAdmission.NO_HOST_REFUSAL).isEmpty, e)
     }
-    for (e <- Seq(Cast(ntz, TimeType()), Cast(ntz, TimeType(6)))) {
+    for (e <- Seq(Cast(ntz, TimeType()), Cast(ntz, TimeType(6)), Cast(t6, TimeType(3)))) {
       assert(reasons(e, twoLane).isEmpty, e)
       assert(reasons(e, VarkaAdmission.NO_HOST_REFUSAL).isEmpty, e)
     }

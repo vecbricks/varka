@@ -471,5 +471,8 @@ step and the fix. Write `none` where there is nothing to say.
   units of `ChronoUnit` alone. The quotient and product stay, since they serve every power of ten
   and are the tree that `time_trunc` and the casts of a timestamp already share.
 - Plan gaps: the narrowing cast beside an entry on the int lane does not decline: it takes a second
-  kernel, so the compiler suite asserts that.
+  kernel, so the compiler suite asserts that. Over a timestamp cast to a finer `TIME` the arm as
+  planned rebuilt the kernel that declines at two long lanes (VARKA-709), so a cast of a cast
+  compiles as the one cast. The hand-kept census note of `time` said that a narrowing does not
+  fuse; it is mended. Both coverage rows name `long_divide.smt2`, as the casts of a timestamp do.
 - Oracle failures: none; the oracle was not run, for it needs a JVM.

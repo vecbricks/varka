@@ -40,6 +40,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaKernelChecks
 import org.apache.spark.sql.catalyst.util.DateTimeConstants;
 import org.apache.spark.sql.internal.SQLConf;
 import org.apache.spark.sql.internal.SQLConf$;
+import org.apache.spark.sql.types.DataTypes;
 import org.apache.spark.sql.types.Decimal;
 import org.apache.spark.sql.types.TimeType;
 
@@ -110,13 +111,17 @@ public final class VarkaTimeNarrowingCastSuite {
     return values.stream().mapToLong(Long::longValue).toArray();
   }
 
-  /** Each value once live and once null, so both bodies and a null lane run. */
+  /**
+   * Each value once live and once null, so both bodies and a null lane run, and the first value
+   * live again: an odd count, so each lane count leaves a last vector that is not full and holds a
+   * live row.
+   */
   private static LongBatch halfNull(long[] values) {
-    int n = values.length * 2;
+    int n = values.length * 2 + 1;
     var data = new long[1][n];
     var nulls = new boolean[1][n];
     for (int i = 0; i < n; i++) {
-      data[0][i] = values[i / 2];
+      data[0][i] = values[i / 2 % values.length];
       nulls[0][i] = i % 2 == 1;
     }
     return new LongBatch(n, nulls, data, false);
@@ -186,5 +191,21 @@ public final class VarkaTimeNarrowingCastSuite {
       }
     }
     assertEquals(45 * 3 * LANES.length, kernels);
+  }
+
+  @Test
+  @DisplayName("a cast to a TIME cast again to a lower precision is the one cast to the lower")
+  void castOfCast() {
+    Attribute ntz = VarkaSqlResolve.column("x", DataTypes.TimestampNTZType);
+    Attribute time = VarkaSqlResolve.column("x", new TimeType(4));
+    for (Attribute column : List.of(ntz, time)) {
+      for (int middle : new int[] {4, 6, 9}) {
+        var twice = compile(resolve(
+            "CAST(CAST(x AS TIME(" + middle + ")) AS TIME(3))", column, true), column);
+        var once = compile(resolve("CAST(x AS TIME(3))", column, true), column);
+        assertEquals(once.outputs(), twice.outputs(), column.sql() + " through " + middle);
+        assertEquals(once.longLiterals(), twice.longLiterals());
+      }
+    }
   }
 }

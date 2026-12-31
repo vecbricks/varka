@@ -313,13 +313,20 @@ final class VarkaTimeCompiler {
       // `Cast.castToTime` truncates again to the target precision, so a cast to an equal or wider
       // precision - the one type coercion inserts when two precisions meet in a comparison -
       // returns its operand unchanged and compiles to the child, as the year-month MONTH relabel
-      // does in the interval family. A lower precision drops digits, and no mode can fail. It
-      // divides once, as `time_to_millis` does, so it has no refusal at two long lanes, unlike
-      // the casts of a timestamp in `timeOfLocal`, which divide for the day first.
+      // does in the interval family. A lower precision drops digits, and no mode can fail.
       case Cast c when c.dataType() instanceof TimeType to
           && c.child().dataType() instanceof TimeType from
           && to.precision() >= from.precision() ->
           () -> VarkaNodeCompiler.compileNode(c.child(), inputs, literals, sink);
+      // Rounding down to more digits and then to fewer is rounding down to the fewer, whatever
+      // the first cast reads, so a cast of a cast is one cast. Over a timestamp that saves a
+      // division, and `timeOfLocal` makes its refusal at two long lanes.
+      case Cast c when c.dataType() instanceof TimeType to
+          && c.child() instanceof Cast inner && inner.dataType() instanceof TimeType ->
+          () -> VarkaNodeCompiler.compileNode(
+              new Cast(inner.child(), to, inner.timeZoneId(), inner.evalMode()),
+              inputs, literals, sink);
+      // One division, as `time_to_millis` has, so no refusal at two long lanes.
       case Cast c when c.dataType() instanceof TimeType to
           && c.child().dataType() instanceof TimeType ->
           () -> longOperand(c.child(), inputs, literals, sink)
@@ -1409,8 +1416,8 @@ final class VarkaTimeCompiler {
   }
 
   /**
-   * The operand on the long lane. The arguments are TIME and interval columns, literals and their
-   * widening casts, all of which the leaf arms above put on the long lane; anything else declined
+   * The operand on the long lane: a TIME or interval column, a literal, or a value computed from
+   * them, such as a TIME rounded down by a cast. An operand that does not compile declined
    * already, and one on another lane is dropped here without a note of its own.
    */
   private static Optional<VarkaVectorIR> longOperand(
