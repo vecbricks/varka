@@ -30,12 +30,13 @@ import java.nio.ByteOrder;
  * drift apart in format.
  *
  * <p>{@link #isSet}, {@link #orInto} and {@link #andInto} hold for any segment of at least
- * {@code (length + 7) / 8} bytes, the size the kernel zeroes. {@link #countSet} reads whole
- * 64-bit words, so it needs {@code ((length + 63) / 64) * 8} bytes, the whole-word stride the
- * filter evaluator lays each bitmap out in. No helper lets a bit at or above {@code length}
- * change its answer: the first three never read one, and {@link #countSet} masks the last word,
- * so a reused buffer's stale tail cannot leak into a count. The two combining helpers write the
- * bytes they read, and a bit past {@code length} they compute is as stale as its operands.
+ * {@code (length + 7) / 8} bytes, the size the kernel zeroes. {@link #countSet} and {@link #word}
+ * read whole 64-bit words, so they need {@code ((length + 63) / 64) * 8} bytes, the whole-word
+ * stride the filter evaluator lays each bitmap out in. No helper lets a bit at or above
+ * {@code length} change its answer: the first three never read one, and the other two mask the
+ * last word, so a reused buffer's stale tail cannot leak into an answer. The two combining helpers
+ * write the bytes they read, and a bit past {@code length} they compute is as stale as its
+ * operands.
  */
 public final class VarkaSelectionBitmap {
 
@@ -51,6 +52,16 @@ public final class VarkaSelectionBitmap {
   public static boolean isSet(MemorySegment mask, int row) {
     byte b = mask.get(ValueLayout.JAVA_BYTE, row >>> 3);
     return (b >>> (row & 7) & 1) != 0;
+  }
+
+  /**
+   * The bits of the 64 rows at {@code first}, a multiple of 64 under {@code length}: row
+   * {@code first + b} is bit {@code b}, and the bits at and above {@code length} are 0.
+   */
+  public static long word(MemorySegment mask, int first, int length) {
+    long bits = mask.get(WORD, first >>> 3);
+    int rows = length - first;
+    return rows < Long.SIZE ? bits & ((1L << rows) - 1) : bits;
   }
 
   /**

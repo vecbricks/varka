@@ -342,8 +342,8 @@ public class VarkaFilterEvaluator extends VarkaEvaluatorBase {
         if (input.column(j) instanceof ArrowColumnVector acv
             && acv.getValueVector() instanceof BaseFixedWidthVector src
             && src.getValueCount() == len) {
-          // One arm serves every fixed-width Arrow type: getTransferPair conjures an empty vector
-          // of the source's own type, and copyFromSafe copies value and validity together.
+          // getTransferPair conjures an empty vector of the source's own type, so these two copies
+          // serve every fixed-width Arrow type.
           var dst = (BaseFixedWidthVector) src.getTransferPair("varka" + j, taskAllocator())
               .getTo();
           columns[j] = src.getTypeWidth() == 4 || src.getTypeWidth() == 8
@@ -492,11 +492,11 @@ public class VarkaFilterEvaluator extends VarkaEvaluatorBase {
 
   /**
    * {@link #compactLanes} for the struct of a nanosecond timestamp. The microseconds are copied as
-   * a bigint column is, under the struct's own bitmap, and the nanoseconds a row at a time; the
-   * bitmap that the first copy makes is the struct's and both inner vectors'. The source's inner
-   * bitmaps are not read, since they may call a row valid that the struct says is null. The new
-   * vector is made of the source's field, whose tag is what the next Varka node and Spark's reader
-   * know the type by.
+   * a bigint column is, under the struct's own bitmap, and the nanoseconds a kept row at a time;
+   * the bitmap that the first copy makes is the struct's and both inner vectors'. The source's
+   * inner bitmaps are not read, since they may call a row valid that the struct says is null. The
+   * new vector is made of the source's field, whose tag is what the next Varka node and Spark's
+   * reader know the type by.
    */
   private ColumnVector compactNanos(StructVector src, VarkaSelection selection, int len, int count,
       List<ColumnVector> owned) {
@@ -519,12 +519,13 @@ public class VarkaFilterEvaluator extends VarkaEvaluatorBase {
       var dstNanos = (SmallIntVector) dst.getChildByOrdinal(1);
       ArrowBuf from = src.getChildByOrdinal(1).getDataBuffer();
       ArrowBuf to = dstNanos.getDataBuffer();
-      int pos = 0;
-      for (int i = 0; i < len; i++) {
-        if (VarkaSelectionBitmap.isSet(selection.mask(), i)) {
-          to.setShort((long) pos * SmallIntVector.TYPE_WIDTH,
-              from.getShort((long) i * SmallIntVector.TYPE_WIDTH));
-          pos++;
+      long pos = 0;
+      for (int first = 0; first < len; first += Long.SIZE) {
+        long kept = VarkaSelectionBitmap.word(selection.mask(), first, len);
+        for (; kept != 0; kept &= kept - 1) {
+          long row = first + Long.numberOfTrailingZeros(kept);
+          to.setShort(pos++ * SmallIntVector.TYPE_WIDTH,
+              from.getShort(row * SmallIntVector.TYPE_WIDTH));
         }
       }
       long bytes = (count + 7) / 8L;

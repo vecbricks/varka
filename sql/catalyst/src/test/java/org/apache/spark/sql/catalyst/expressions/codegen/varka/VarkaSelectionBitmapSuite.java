@@ -64,15 +64,20 @@ public final class VarkaSelectionBitmapSuite {
     return new byte[((length + 63) / 64) * 8];
   }
 
-  /** Asserts countSet agrees with the oracle on {@code bytes} over {@code length} rows. */
+  /** Asserts countSet and word agree with the oracles on {@code bytes} over {@code length} rows. */
   private static void check(byte[] bytes, int length, String what) {
     MemorySegment mask = MemorySegment.ofArray(bytes);
     assertEquals(byteLoopCount(mask, length), VarkaSelectionBitmap.countSet(mask, length),
         what + " at length " + length);
+    for (int row = 0; row < (length + 63) / 64 * 64; row++) {
+      boolean set = row < length && VarkaSelectionBitmap.isSet(mask, row);
+      assertEquals(set, (VarkaSelectionBitmap.word(mask, row & -64, length) >>> row & 1) != 0,
+          what + " at length " + length + ", row " + row);
+    }
   }
 
   @Test
-  @DisplayName("countSet counts as the byte loop did over random bits")
+  @DisplayName("countSet and word read random bits as a read of each row does")
   void randomBits() {
     Random random = new Random(27);
     for (int length : lengths()) {
@@ -85,7 +90,7 @@ public final class VarkaSelectionBitmapSuite {
   }
 
   @Test
-  @DisplayName("countSet ignores stale bits past the length")
+  @DisplayName("countSet and word ignore stale bits past the length")
   void staleBitsPastTheEnd() {
     Random random = new Random(2700);
     for (int length : lengths()) {
