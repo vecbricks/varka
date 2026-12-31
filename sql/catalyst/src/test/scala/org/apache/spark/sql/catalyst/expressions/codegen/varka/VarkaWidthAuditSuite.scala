@@ -640,24 +640,28 @@ class VarkaWidthAuditSuite extends SparkFunSuite with VarkaTestWatchdog {
   /**
    * The shapes the defaults' unknown emit level declines, the known limit of a host that may lack
    * AVX512DQ (VARKA-343): the BIGINT conversions to FLOAT and DOUBLE and the floating ones to
-   * BIGINT, over a bare column or under a decimal's widening, and time_from_seconds over a DOUBLE
-   * or FLOAT, whose last step is that conversion (part 343b3). Any other shape declining for that
-   * reason is a new limit and fails, where the committed census does not record it.
+   * BIGINT, over a bare column or under a decimal's widening, time_from_seconds over a DOUBLE
+   * or FLOAT, whose last step is that conversion (part 343b3), as timestamp_seconds' is, and the
+   * casts between a TIMESTAMP and a floating type, which hold one. Any other shape
+   * declining for that reason is a new limit and fails, where the committed census does not
+   * record it.
    */
   private val unknownLevelShapes = Set(
     "CAST(l AS FLOAT)", "CAST(l AS DOUBLE)", "CAST(d9 AS DOUBLE)",
     "CAST(CAST(d9 AS DECIMAL(7, 2)) AS FLOAT)",
     "CAST(x AS BIGINT)", "try_cast(x AS BIGINT)", "CAST(f AS BIGINT)", "try_cast(f AS BIGINT)",
-    "time_from_seconds(x)", "time_from_seconds(f)")
+    "time_from_seconds(x)", "time_from_seconds(f)",
+    "timestamp_seconds(x)", "timestamp_seconds(f)",
+    "CAST(ts AS DOUBLE)", "CAST(ts AS FLOAT)", "CAST(x AS TIMESTAMP)", "CAST(f AS TIMESTAMP)")
 
   /**
    * The declines the committed census records for one width, shape to the reason the file keeps
    * behind its `declined:` prefix, the same shape a live census's `declined` map has. Empty when
-   * the file or the width is absent, and empty at 128 bits since the part-form widening load:
-   * a TINYINT column there reads a 64-bit byte species and converts it in two parts, so the
-   * width declines no shape any more (VARKA-329). The emitter's decline is a function of the
-   * shape and the width alone, not of the CPU, so a column another host recorded is the
-   * expectation a host of that width is held to.
+   * the file or the width is absent. A decline is the emitter's verdict on the shape, the width
+   * and one fact of the host: x86 alone refuses long-lane masks at two lanes, and that refusal
+   * comes first. So the x86 column's 128-bit reasons are the expectation of an x86 host, and an
+   * aarch64 host of that width meets the next reason, the chain cap, for the shapes over it
+   * (VARKA-712.md 9).
    */
   private def recordedDeclines(bits: Int): Map[String, String] = {
     val path = getWorkspaceFilePath("sql", "varka", "width_audit.json")
@@ -754,6 +758,9 @@ class VarkaWidthAuditSuite extends SparkFunSuite with VarkaTestWatchdog {
   test("at the host's preferred width, every shape is emitted and C2 has a lowering for every " +
       "Vector API call in it, the 64-bit converts below AVX-512 excepted") {
     val census = atPreferred
+    // Every check below runs and the test fails once with all that they found, since each finding
+    // is another fact of the host: a decline must not hide a refusal.
+    val found = Seq.newBuilder[String]
     // A decline at the preferred width would mean a coverage row the default emission cannot
     // serve on the host it runs on, which no width choice explains - unless the committed
     // census records that decline for this width. Since the part-form widening load (VARKA-329)
@@ -769,12 +776,12 @@ class VarkaWidthAuditSuite extends SparkFunSuite with VarkaTestWatchdog {
       .filterNot { case (shape, reason) =>
         unknownLevelShapes.contains(shape) && VarkaMatrixRuns.isUnknownLevelDecline(reason)
       }
-    assert(unexplained.isEmpty,
-      s"on $cpuModel at ${census.preferredBits} bits (UseAVX ${census.useAVX}), the emitter " +
-        s"declined ${census.declined.size} shape(s), and the committed census records " +
-        s"${recorded.size} for this width; unexplained:\n" + unexplained.map {
-          case (name, reason) => s"  $name: $reason"
-        }.mkString("\n"))
+    if (unexplained.nonEmpty) {
+      found += s"on $cpuModel at ${census.preferredBits} bits (UseAVX ${census.useAVX}), the " +
+        s"emitter declined ${census.declined.size} shape(s), and the committed census records " +
+        s"${recorded.size} for this width; ${unexplained.size} unexplained:\n" +
+        unexplained.toSeq.sorted.map { case (name, reason) => s"  $name: $reason" }.mkString("\n")
+    }
     // An x86 probe that could not read its feature list answers "converts" whatever its CPU,
     // so the converts' refusal it may meet is not admitted; that is the unread list, and it is
     // reported as such rather than as a refusal nobody expected.
@@ -784,12 +791,13 @@ class VarkaWidthAuditSuite extends SparkFunSuite with VarkaTestWatchdog {
         val converts = census.refusals.filter { case (name, _) => !name.contains(magicForm) }
           .values.flatten
           .filter(o => isRefusal(o) && knownConversionRefusal(conversionsFallBack = true, o))
-        assert(converts.isEmpty,
-          s"on $cpuModel at ${census.preferredBits} bits (UseAVX ${census.useAVX}): feature " +
-            s"list unreadable in the audit probe's JVM ($failure), so the converts' refusal " +
-            "below cannot be keyed on its answer; an IllegalAccessException there means " +
+        if (converts.nonEmpty) {
+          found += s"on $cpuModel at ${census.preferredBits} bits (UseAVX ${census.useAVX}): " +
+            s"feature list unreadable in the audit probe's JVM ($failure), so the converts' " +
+            "refusal below cannot be keyed on its answer; an IllegalAccessException there means " +
             "the fork's --add-exports of java.base/jdk.internal.vm.vector is missing:\n" +
-            converts.toSeq.distinct.map(o => s"    ** $o").mkString("\n"))
+            converts.toSeq.distinct.map(o => s"    ** $o").mkString("\n")
+        }
       }
     // The epilogues' masked subword refusals, admitted below, logged as the work list they are.
     val epilogueWork = census.epilogueOnly.map { case (name, ops) =>
@@ -808,11 +816,17 @@ class VarkaWidthAuditSuite extends SparkFunSuite with VarkaTestWatchdog {
         isRefusal(o) && !knownConversionRefusal(census.conversionsFallBack, o) &&
           !knownEpilogueRefusal(census.subwordMasksFallBack, epilogue, o))
     }.filter { case (name, ops) => ops.nonEmpty && !name.contains(magicForm) }
-    assert(refused.isEmpty,
-      s"on $cpuModel at ${census.preferredBits} bits (UseAVX ${census.useAVX}), C2 refused a " +
-        s"lowering in ${refused.size} shape(s):\n" + refused.map { case (n, ops) =>
+    if (refused.nonEmpty) {
+      found += s"on $cpuModel at ${census.preferredBits} bits (UseAVX ${census.useAVX}), C2 " +
+        s"refused a lowering in ${refused.size} shape(s):\n" +
+        refused.toSeq.sortBy(_._1).map { case (n, ops) =>
           s"  $n\n" + ops.map(o => s"    ** $o").mkString("\n")
-        }.mkString("\n"))
+        }.mkString("\n")
+    }
+    val findings = found.result()
+    if (findings.nonEmpty) {
+      fail(findings.mkString("\n"))
+    }
   }
 
   private def render(): String = {

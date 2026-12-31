@@ -639,6 +639,7 @@ final class VarkaVectorTemplateWarmup {
       }
       int[] gatherIndex = new int[Math.max(8, ds.length())];
       double[] gatherData = new double[gatherIndex.length];
+      long[] gatherLongs = new long[gatherIndex.length];
       for (int i = 0; i < gatherIndex.length; i++) {
         gatherIndex[i] = gatherIndex.length - 1 - i;
         gatherData[i] = i + 0.5;
@@ -651,6 +652,7 @@ final class VarkaVectorTemplateWarmup {
       for (int round = 0; round < ROUNDS; round++) {
         acc += indexVectors();
         acc += gathers(ds, gatherData, gatherIndex);
+        acc += longGathers(ls, gatherLongs, gatherIndex);
         acc += ints(is, ia, ib, segment);
         acc += longs(ls, la, lb, segment);
         acc += doubles(ds, da, db, segment);
@@ -703,6 +705,22 @@ final class VarkaVectorTemplateWarmup {
               + (long) DoubleVector.fromArray(DoubleVector.SPECIES_512, data, 0, index, 0).lane(0);
         } catch (RuntimeException e) {
           // A gather that fails is left cold; it must not cut off the groups after it.
+        }
+      }
+      return acc;
+    }
+
+    /**
+     * The gather of a zone's table (VARKA-686), at the preferred long width alone: its index vector
+     * is of the class that {@link #gathers} sends at that width.
+     */
+    private static long longGathers(VectorSpecies<Long> preferred, long[] data, int[] index) {
+      long acc = 0;
+      for (int r = 0; r < THIN_CALLS_PER_ROUND; r++) {
+        try {
+          acc += LongVector.fromArray(preferred, data, 0, index, 0).lane(0);
+        } catch (RuntimeException e) {
+          // As in gathers: left cold, and the groups after it still run.
         }
       }
       return acc;

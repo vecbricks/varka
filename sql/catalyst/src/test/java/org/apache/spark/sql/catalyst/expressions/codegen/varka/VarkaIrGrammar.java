@@ -480,6 +480,10 @@ public final class VarkaIrGrammar {
           "a hash step, which no production draws: " + n);
       case VarkaZoneNodes.ToLocal n -> throw new IllegalArgumentException(
           "ToLocal has no production draw (VARKA-684): " + n);
+      case VarkaZoneNodes.ToInstant n -> throw new IllegalArgumentException(
+          "ToInstant has no production draw (VARKA-690): " + n);
+      case VarkaZoneNodes.ToInstantKept n -> throw new IllegalArgumentException(
+          "ToInstantKept has no production draw (VARKA-690): " + n);
       // A condition as a value is 0 or 1; its condition's operands may hold producers.
       case CondValue n -> new Bounds(1L, guard(n.cond()));
       // Null everywhere, its vector zero, and no producer below it.
@@ -1304,8 +1308,8 @@ public final class VarkaIrGrammar {
           return switch (rnd.nextInt(3)) {
             case 0 -> new Gen(new IntArith(IntOp.ADD, mode(safe), a.node(), b.node()), sumBound);
             case 1 -> new Gen(new IntArith(IntOp.SUB, mode(safe), a.node(), b.node()), sumBound);
-            // A checked multiply has no int-lane overflow test at all, so the compiler
-            // declines one and the emitter refuses one: WRAP is the only mode that exists.
+            // WRAP only here: the checked multiply's draws are owed (VARKA-95.md 10), in a
+            // sequence of their own seed so that they do not move the committed blocks.
             default -> new Gen(new IntArith(IntOp.MUL, Overflow.WRAP, a.node(), b.node()),
                 satMul(a.bound(), b.bound()));
           };

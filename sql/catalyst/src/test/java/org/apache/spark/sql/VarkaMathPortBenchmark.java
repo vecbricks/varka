@@ -123,10 +123,9 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Lan
  * <p>To run this benchmark, on a GitHub runner (the results come back as an artifact):
  * <pre>
  *   gh workflow run benchmark.yml -f class=VarkaMathPortBenchmark -f jdk=25 \
- *     -f expected-cpu="AMD EPYC 7763" \
  *     -f extra-java-options="-XX:CompileCommand=inline,io.github.vecbricks.vfdlibm.*::*"
  *   gh workflow run benchmark.yml -f class=VarkaMathPortBenchmark -f jdk=25 \
- *     -f expected-cpu="AMD EPYC 7763" -f extra-java-options="-XX:MaxVectorSize=16 \
+ *     -f extra-java-options="-XX:MaxVectorSize=16 \
  *     -XX:CompileCommand=inline,io.github.vecbricks.vfdlibm.*::*"
  * </pre>
  * and on the laptop:

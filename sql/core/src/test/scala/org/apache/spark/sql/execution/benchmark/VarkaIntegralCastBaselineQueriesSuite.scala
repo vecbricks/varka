@@ -42,7 +42,8 @@ import org.apache.spark.sql.types._
  * in two hundred each, `l` inside the short range, past it on both sides and past the int range,
  * `b` both true and false, `m` at both ends of the range `CAST(m AS INTERVAL YEAR)` accepts, and
  * `dt` of both signs under `2^31` seconds, with negative values that truncate toward zero and
- * its minus half second. A section over the columns with no null must answer no null, except
+ * its minus half second, and `ym` at both ends of the eight digits of months that a
+ * `DECIMAL(10, 2)` holds. A section over the columns with no null must answer no null, except
  * `try_cast`, which must answer null exactly on the rows of `k` past the byte range, so a value
  * that left its type into a null fails here rather than going into the timed run as a cheap
  * null. A section over the columns with one row in ten null must answer exactly those nulls, and
@@ -56,7 +57,7 @@ class VarkaIntegralCastBaselineQueriesSuite extends QueryTest with VarkaSharedSe
   /** The result type of each cast, in the order `sections()` lists them for one density. */
   private val resultTypes = Seq(ByteType, ByteType, ByteType, ByteType, ShortType, LongType,
     IntegerType, IntegerType, YearMonthIntervalType(YearMonthIntervalType.YEAR), LongType,
-    LongType)
+    DecimalType(10, 2), LongType)
 
   /** Runs `body` with the section's SQL settings on both sessions; a section has at most one. */
   private def withSettings(s: VarkaIntegralCastBaselineBenchmark.Section)(
@@ -106,7 +107,8 @@ class VarkaIntegralCastBaselineQueriesSuite extends QueryTest with VarkaSharedSe
            |       count_if(abs(cast(dt as bigint)) >= power(2, 31)),
            |       count_if(i_n is null), count_if(j_n is null), count_if(k_n is null),
            |       count_if(l_n is null), count_if(y_n is null), count_if(b_n is null),
-           |       count_if(m_n is null), count_if(dt_n is null)
+           |       count_if(m_n is null), count_if(dt_n is null), count_if(ym_n is null),
+           |       min(cast(ym as int)), max(cast(ym as int)), count_if(cast(ym as int) % 12 <> 0)
            |from $view""".stripMargin).head()
       assert(r.getBoolean(0) && r.getBoolean(1))
       assert(r.getLong(2) === rows / 8)
@@ -121,9 +123,11 @@ class VarkaIntegralCastBaselineQueriesSuite extends QueryTest with VarkaSharedSe
       assert(r.getLong(17) > 0 && r.getLong(18) > 0 && r.getLong(19) > 0)
       assert(r.getLong(20) === rows / 1000)
       assert(r.getLong(21) === 0)
-      for (column <- 22 until 30) {
+      for (column <- 22 until 31) {
         assert(r.getLong(column) === rows / 10)
       }
+      assert(r.getInt(31) === -99999999 && r.getInt(32) === 99999999)
+      assert(r.getLong(33) > rows / 2)
       // LEGACY's casts keep the low bits of the values past the narrow type, rather than null:
       // the low bits read as a signed number are ((v + 2^(w-1)) & (2^w - 1)) - 2^(w-1), the sum
       // wrapping under LEGACY without changing them.
@@ -152,6 +156,7 @@ class VarkaIntegralCastBaselineQueriesSuite extends QueryTest with VarkaSharedSe
         "BIGINT CAST(l AS SMALLINT), LEGACY",
         "TINYINT CAST(y AS BIGINT)", "BOOLEAN CAST(b AS INT)", "INT filter CAST(i AS BOOLEAN)",
         "INT CAST(m AS INTERVAL YEAR)", "INTERVAL DAY TO SECOND CAST(dt AS BIGINT)",
+        "INTERVAL YEAR TO MONTH CAST(ym AS DECIMAL(10, 2))",
         "INT CAST(i AS BIGINT), control, fuses today")
       assert(sections.filter(_.fusion != VarkaSqlBenchmarkBase.Fusion.NONE).map(_.title) ===
         Seq("no nulls", "one row in ten null").flatMap(d => fused.map(t => s"$t, $d")))

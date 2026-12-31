@@ -300,6 +300,21 @@ final class VarkaDescriptors {
   /** {@code LongVector LongVector.lanewise(VectorOperators.Binary, long)} - the shifts. */
   static final MethodTypeDesc LONG_LANEWISE_BINARY =
       MethodTypeDesc.of(LONG_VECTOR, VO_BINARY, ConstantDescs.CD_long);
+  /** {@code LongVector.fromArray(species, long[], offset, int[] indexMap, mapOffset)}: a gather. */
+  static final MethodTypeDesc LONG_GATHER = MethodTypeDesc.of(LONG_VECTOR, VECTOR_SPECIES,
+      ConstantDescs.CD_long.arrayType(), ConstantDescs.CD_int, ConstantDescs.CD_int.arrayType(),
+      ConstantDescs.CD_int);
+  static final ClassDesc ZONE_INDEX_MAP = ClassDesc.of(VarkaZoneIndexMap.class.getName());
+  /** {@code VarkaZoneIndexMap.start(numLiterals, map, rows)}. */
+  static final MethodTypeDesc INDEX_MAP_START = MethodTypeDesc.of(ConstantDescs.CD_int,
+      ConstantDescs.CD_int, ConstantDescs.CD_int, ConstantDescs.CD_int);
+  /** {@code VarkaZoneIndexMap.write(column, rows, map, start)}. */
+  static final MethodTypeDesc INDEX_MAP_WRITE = MethodTypeDesc.of(ConstantDescs.CD_void,
+      ConstantDescs.CD_long, ConstantDescs.CD_int, ConstantDescs.CD_int.arrayType(),
+      ConstantDescs.CD_int);
+  /** {@code IntVector.intoArray(int[], offset)}. */
+  static final MethodTypeDesc INT_INTO_ARRAY = MethodTypeDesc.of(ConstantDescs.CD_void,
+      ConstantDescs.CD_int.arrayType(), ConstantDescs.CD_int);
   /** {@code VectorShuffle Vector.toShuffle()}: lane values as source indices. */
   static final MethodTypeDesc TO_SHUFFLE = MethodTypeDesc.of(VECTOR_SHUFFLE);
   /**

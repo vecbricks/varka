@@ -207,10 +207,10 @@ public final class VarkaReproductionSuite {
         // The single-rounding multiply-add over double columns and a literal (VARKA-342).
         new VarkaMathNodes.Fma(new ColumnRef(0, LaneType.DOUBLE), new ColumnRef(1, LaneType.DOUBLE),
             new LiteralSlot(0, LaneType.DOUBLE)),
-        // Java's floating remainder over two double columns (VARKA-346).
         // An int pmod by a column through the double route, its zero divisor nulled (VARKA-30).
         new VarkaDivisionNodes.IntDivide(VarkaVectorIR.DivKind.PMOD, Overflow.NULL,
             new ColumnRef(0), new ColumnRef(1)),
+        // Java's floating remainder over two double columns (VARKA-346).
         new VarkaDivisionNodes.FloatRemainder(new ColumnRef(0, LaneType.DOUBLE),
             new ColumnRef(1, LaneType.DOUBLE)),
         // A table lookup at a narrowed, masked long (VARKA-772).
@@ -247,6 +247,9 @@ public final class VarkaReproductionSuite {
                 VarkaRoundingNodes.CanonicalFloat.of(new ColumnRef(0, LaneType.DOUBLE)))),
         // An instant in the kernel's second zone.
         new VarkaZoneNodes.ToLocal(x, 1),
+        // A local time back to its instant there.
+        new VarkaZoneNodes.ToInstant(x, 1, VarkaZoneNodes.Resolve.GAP_END),
+        new VarkaZoneNodes.ToInstantKept(x, new ColumnRef(2, LaneType.LONG), 1),
         // A double comparison crossed to the long lane of the choice's values (VARKA-343).
         new IfElse(new CrossLane(new Compare(CompareOp.GT, new ColumnRef(2, LaneType.DOUBLE),
             new LiteralSlot(1, LaneType.DOUBLE)), LaneType.LONG), x,

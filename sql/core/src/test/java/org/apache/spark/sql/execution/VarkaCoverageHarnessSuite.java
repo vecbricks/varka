@@ -65,6 +65,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes.Compare;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes.Or;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.GuardedRange;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCoverageRows;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaFusedKernel;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaGuardSpecs;
@@ -203,6 +204,19 @@ public final class VarkaCoverageHarnessSuite {
     return conf;
   }
 
+  /**
+   * {@link #conf(boolean)} for {@code row}. A row that reads a TIMESTAMP in the session time zone
+   * runs in one whose offset changes, whatever the machine's is: a runner's is UTC, where the
+   * row is another kernel, the TIMESTAMP_NTZ one.
+   */
+  private static SQLConf conf(Row row, boolean ansi) {
+    SQLConf conf = conf(ansi);
+    if (VarkaCoverageRows.readsZoned(row.executable())) {
+      conf.setConfString(SQLConf.SESSION_LOCAL_TIMEZONE().key(), "America/Los_Angeles");
+    }
+    return conf;
+  }
+
   /** {@code body} with {@code conf} as the thread's conf, which the analyzer reads ANSI from. */
   static <T> T withConf(SQLConf conf, java.util.function.Supplier<T> body) {
     return SQLConf.withExistingConf(conf, body::get);
@@ -210,7 +224,7 @@ public final class VarkaCoverageHarnessSuite {
 
   /** {@code row} on every answer fixture: what the checks found, and whether a kernel answered. */
   private static VarkaExpressionHarness.Outcome check(Row row) {
-    SQLConf conf = conf(SQLConf.get().ansiEnabled());
+    SQLConf conf = conf(row, SQLConf.get().ansiEnabled());
     return withConf(conf, () -> checkUnder(row, conf));
   }
 
@@ -313,7 +327,7 @@ public final class VarkaCoverageHarnessSuite {
     return slice(predicates(), SLICE).stream()
         .map(row -> DynamicTest.dynamicTest(row.family() + ": "
         + row.sql() + " splits every fixture into true, false and unknown rows", () -> {
-          SQLConf base = conf(SQLConf.get().ansiEnabled());
+          SQLConf base = conf(row, SQLConf.get().ansiEnabled());
           var settings = new LinkedHashMap<String, SQLConf>();
           settings.put("default optimizer", base);
           settings.put("rewrites excluded", excluding(base, VarkaPartitionOracle.REWRITES));
@@ -384,7 +398,7 @@ public final class VarkaCoverageHarnessSuite {
     return slice(predicates(), SLICE).stream()
         .map(row -> DynamicTest.dynamicTest(row.family() + ": "
         + row.sql() + " under IS NULL and IS NOT NULL fuses as a CASE condition", () -> {
-          SQLConf conf = excluding(conf(SQLConf.get().ansiEnabled()),
+          SQLConf conf = excluding(conf(row, SQLConf.get().ansiEnabled()),
               VarkaPartitionOracle.REWRITES);
           var findings = new ArrayList<String>();
           withConf(conf, () -> {
@@ -551,7 +565,7 @@ public final class VarkaCoverageHarnessSuite {
           // Under the partition oracle's exclusions, so that the predicate reaches Varka as
           // written: NullDownPropagation would turn (d < d2) IS NULL into null tests on the
           // columns, and NullPropagation fold a null-safe row's null test.
-          SQLConf conf = excluding(conf(SQLConf.get().ansiEnabled()),
+          SQLConf conf = excluding(conf(row, SQLConf.get().ansiEnabled()),
               VarkaPartitionOracle.isNullSafe(row.executable())
                   ? VarkaPartitionOracle.NULL_SAFE_REWRITES : VarkaPartitionOracle.REWRITES);
           var findings = new ArrayList<String>();
@@ -678,7 +692,7 @@ public final class VarkaCoverageHarnessSuite {
     return slice(ROWS, SLICE).stream()
         .map(row -> DynamicTest.dynamicTest(row.family() + ": " + row.sql()
         + " raises under ANSI only where the row engine does", () -> {
-          SQLConf conf = conf(true);
+          SQLConf conf = conf(row, true);
           List<String> findings = withConf(conf, () -> VarkaAnsiForm.check(row, EXTREMES, conf,
               VarkaMatrixRuns.CONFIG.isEmpty()));
           assertTrue(findings.isEmpty(), String.join("\n\n", findings));
@@ -815,7 +829,7 @@ public final class VarkaCoverageHarnessSuite {
           // guards that fired only under exact refusal statuses. The cache's batch pruning,
           // which the end-to-end suite turned off, has no counterpart: no batch statistics
           // stand between the harness and the evaluator.
-          SQLConf conf = conf(true);
+          SQLConf conf = conf(row, true);
           VarkaDomains.Result result;
           try {
             VarkaColumnarToRowExec$.MODULE$.setEmitOptionsForTesting(

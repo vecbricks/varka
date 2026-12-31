@@ -100,7 +100,10 @@ object VarkaSparkFuzz {
    * are what overflow. The TIMESTAMP_NTZ columns are derived, `ntz` from `d` at the time `t` and
    * `ntz2` from `d2` at `t2`, as the differential suite derives them; every date drawn here
    * converts without overflow. `ts` and `ts2` are the instants of the same counts, built by
-   * `timestamp_micros`, which reads no time zone (VARKA-656). The
+   * `timestamp_micros`, which reads no time zone (VARKA-656), and `ltzy` is the differential
+   * suite's instant of 2021, for the rows that read one in the session time zone (VARKA-657), as
+   * `ntzy` is its local time of 2021 and `dy` the day of it, for those that make an instant of
+   * one (VARKA-690). The
    * floating columns are the differential suite's (VARKA-341),
    * each picked by the value of `l`, `l2`, `i` or `d2` modulo the lists' length. The narrow
    * columns `y1`, `y2` (TINYINT), `s1`, `s2` (SMALLINT) and the BOOLEAN `b`, `b2` are `VALUES`
@@ -140,6 +143,9 @@ object VarkaSparkFuzz {
        |       CAST(d2 AS TIMESTAMP_NTZ) + (t2 - TIME'00:00:00') AS ntz2,
        |       timestamp_micros(unix_date(d) * 86400000000L + time_to_micros(t)) AS ts,
        |       timestamp_micros(unix_date(d2) * 86400000000L + time_to_micros(t2)) AS ts2,
+       |       ${VarkaCoverageDifferentialSuite.instantOf2021} AS ltzy,
+       |       ${VarkaCoverageDifferentialSuite.localTimeOf2021} AS ntzy,
+       |       ${VarkaCoverageDifferentialSuite.dayOf2021} AS dy,
        |       $floating,
        |       ${VarkaCoverageDifferentialSuite.decimalColumns(D9s4Unscaled).mkString(",\n       ")}
        |FROM VALUES ${valueRows.mkString(",\n  ")}

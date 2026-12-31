@@ -40,18 +40,17 @@ import org.apache.spark.sql.internal.SQLConf;
  *
  * <p>Each section has two arms, named so the labels survive the row landing:
  * {@code spark row path (varka off)}, a session without the Varka rule, and {@code varka on}, a
- * session with it. A section listed as {@code NONE} plans no Varka node, so both its arms are the
- * row path and should tie.
+ * session with it. The varka-off arm is the baseline; a section listed as {@code WHOLE} runs
+ * fused kernels on the varka-on arm.
  *
- * <p>A baseline is only one while nothing fuses: before any section is timed, the run checks
+ * <p>Before any section is timed, the run checks
  * each section's plan on the Varka session against the section's {@link Fusion} class, and fails
  * when the plan's class differs
- * ({@link VarkaSqlBenchmarkBase#requireBaseline(SparkSession, String, String, Fusion)}). Every
- * checked multiply declines today, its operands' bounds not ruling out overflow, so every section
- * but the control is {@code NONE}, the filter included: the rule that leaves a filter to Spark
- * when only its inferred {@code IS NOT NULL} tests would fuse (VARKA-598) leaves it whole. The
- * control is {@code WHOLE} and must also run every batch as a kernel
- * ({@link VarkaSizeLadder#varkaFused}). Every section is on the int lane, so the session's
+ * ({@link VarkaSqlBenchmarkBase#requireBaseline(SparkSession, String, String, Fusion)}). With
+ * the checked int multiply fused (VARKA-95), its overflow test the product's high word, every
+ * section is {@code WHOLE}, and each projection must also run every batch as a kernel
+ * ({@link VarkaSizeLadder#varkaFused}), which it does because no product here overflows; the
+ * filter's node is no projection. Every section is on the int lane, so the session's
  * refusal of a 64-bit kernel's masks at two lanes (VARKA-503) moves none of them. A row that
  * fuses more of a section sets its new class, so that its fusion cannot turn a baseline section
  * into a fused one unnoticed.
@@ -62,8 +61,7 @@ import org.apache.spark.sql.internal.SQLConf;
  *
  * <p>To run this benchmark, on a GitHub runner (the results come back as an artifact):
  * <pre>
- *   gh workflow run benchmark.yml -f class=VarkaIntArithmeticBaselineBenchmark -f jdk=25 \
- *     -f expected-cpu="AMD EPYC 7763"
+ *   gh workflow run benchmark.yml -f class=VarkaIntArithmeticBaselineBenchmark -f jdk=25
  *   (and again with -f extra-java-options=-XX:MaxVectorSize=16 for the 128-bit companion)
  * </pre>
  * The run that measures a row which fuses these sections against the committed files lifts the
@@ -71,9 +69,8 @@ import org.apache.spark.sql.internal.SQLConf;
  * fuses:
  * <pre>
  *   gh workflow run benchmark.yml -f class=VarkaIntArithmeticBaselineBenchmark -f jdk=25 \
- *     -f expected-cpu="AMD EPYC 7763" -f extra-java-options=-Dvarka.baseline.fuseCheck=false
+ *     -f extra-java-options=-Dvarka.baseline.fuseCheck=false
  *   gh workflow run benchmark.yml -f class=VarkaIntArithmeticBaselineBenchmark -f jdk=25 \
- *     -f expected-cpu="AMD EPYC 7763" \
  *     -f extra-java-options="-XX:MaxVectorSize=16 -Dvarka.baseline.fuseCheck=false"
  * </pre>
  */
@@ -144,15 +141,15 @@ public class VarkaIntArithmeticBaselineBenchmark extends VarkaSqlBenchmarkBase {
       String density = ", " + (nulls.isEmpty() ? "no nulls" : "one row in ten null");
       String from = " AS a FROM " + VIEW;
       out.add(new Section("i * j, ANSI" + density,
-          "SELECT " + i + " * j" + from, ansi, Fusion.NONE));
+          "SELECT " + i + " * j" + from, ansi, Fusion.WHOLE));
       out.add(new Section("i * 3, ANSI" + density,
-          "SELECT " + i + " * 3" + from, ansi, Fusion.NONE));
+          "SELECT " + i + " * 3" + from, ansi, Fusion.WHOLE));
       out.add(new Section("try_multiply(i, j)" + density,
-          "SELECT try_multiply(" + i + ", j)" + from, Map.of(), Fusion.NONE));
+          "SELECT try_multiply(" + i + ", j)" + from, Map.of(), Fusion.WHOLE));
       out.add(new Section("datediff(d2, d) * i, ANSI" + density,
-          "SELECT datediff(d2, d) * " + i + from, ansi, Fusion.NONE));
+          "SELECT datediff(d2, d) * " + i + from, ansi, Fusion.WHOLE));
       out.add(new Section("filter i * j > 0, ANSI" + density,
-          "SELECT " + i + from + " WHERE " + i + " * j > 0", ansi, Fusion.NONE));
+          "SELECT " + i + from + " WHERE " + i + " * j > 0", ansi, Fusion.WHOLE));
       out.add(new Section("i * j, LEGACY, control, fuses today" + density,
           "SELECT " + i + " * j" + from, legacy, Fusion.WHOLE));
     }

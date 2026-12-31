@@ -402,6 +402,10 @@ public final class VarkaCanonicalIr {
       case "canonBits" -> new CanonicalBits(node());
       case "hash" -> new HashStep(HashMix.valueOf(parts[1]), node(), node());
       case "toLocal" -> new VarkaZoneNodes.ToLocal(node(), Integer.parseInt(parts[1]));
+      case "toInstant" -> new VarkaZoneNodes.ToInstant(node(), Integer.parseInt(parts[1]),
+          VarkaZoneNodes.Resolve.valueOf(parts[2]));
+      case "toInstantKept" ->
+          new VarkaZoneNodes.ToInstantKept(node(), node(), Integer.parseInt(parts[1]));
       default -> throw new IllegalArgumentException("no IR node is rendered as '" + head + "'");
     };
     expect(")");
