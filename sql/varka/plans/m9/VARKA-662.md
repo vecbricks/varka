@@ -1170,7 +1170,9 @@ it builds a node, and its proof is then the line of this table.
 ### 4.10 The decision rule
 
 *29 December 2026:* `VARKA-662-PARTS.md` section 7 amends this section: the classes, the layouts,
-the forms with no scalar loop, two more arriving lines, and no laptop reading.
+the forms with no scalar loop, two more arriving lines, and no laptop reading. *31 December 2026:*
+its item 3 replaces what this section says of a fallback. A loop that fell back is no longer *no
+data*, and no scalar loop stands in for it: the readings are refused.
 
 `python3 dev/varka_nanos_costs.py rule <table>` applies it; this section is its text, and the
 tool's self-test holds the twenty-nine made-up tables below to their outcomes. It has no

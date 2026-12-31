@@ -399,7 +399,7 @@ jobs:
           "$BENCHMARK_CLASS"
         # The machine the numbers are from: its CPU name and the vector width its JVM picks with
         # no option, which is what tells the two kinds of EPYC 9V74 apart (dev/varka_cpu_class.py).
-        CPU="${PROBE_CPU:-$(grep -m1 'model name' /proc/cpuinfo | sed 's/.*: //')}"
+        CPU="${PROBE_CPU:-$("$TOOLS/dev/varka_datapath.sh" --cpu)}"
         DEFAULTS="$(java -XX:+PrintFlagsFinal -version 2>/dev/null | awk \
           '$2 ~ /^(MaxVectorSize|UseAVX|UseSVE)$/ { printf "%s%s=%s", sep, $2, $4; sep = " " }')"
         DEFAULT_WIDTH="$(echo "$DEFAULTS" | sed -n 's/.*MaxVectorSize=\([0-9]*\).*/\1/p')"
@@ -641,7 +641,7 @@ jobs:
         # Beside the verdict, which it does not change: the last head round against the committed
         # results of this runner's CPU class, with the pair's age. Outside the group below, whose
         # pipe would hide a failure.
-        cpu="$(grep -m1 'model name' /proc/cpuinfo | sed 's/.*: //')"
+        cpu="$("$TOOLS/dev/varka_datapath.sh" --cpu)"
         width="$(java -XX:+PrintFlagsFinal -version 2>/dev/null \
           | awk '$2 == "MaxVectorSize" { print $4 }')"
         # A failure here is kept in `failed`, so that the verdict is still written; the step
@@ -673,7 +673,7 @@ jobs:
           echo "| base | \`$BASE_SHA\`, $HOW |"
           echo "| head | \`$(git rev-parse HEAD)\` |"
           echo "| rounds | at most $ROUNDS |"
-          echo "| runner CPU | $(grep -m1 'model name' /proc/cpuinfo | sed 's/.*: //') |"
+          echo "| runner CPU | $cpu |"
           if [ -n "$PROBE_RATIO" ]; then
             echo "| datapath | $PROBE_LANES lane-ops/ns at 128 / 256 / 512 bits;" \
               "256:128 = $PROBE_CONTROL (control), 512:256 = $PROBE_RATIO |"

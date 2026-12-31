@@ -109,8 +109,14 @@ public interface VarkaIntNodes {
       // one; a wrapping narrow node is the op and the shift pair it may reduce with at the
       // int lane (Analysis.wrapAt), the larger form, since the arm and the readers are not
       // known here. A floating division is the divide, and under FAIL and NULL the zero
-      // test's compare.
+      // test's compare. A checked int multiply is the wrapped product and the high word's
+      // test (VARKA-95): per half two widenings, the long multiply, the shift and the
+      // narrowing, then the OR that rejoins the halves, the low word's sign shift and the
+      // compare. A kernel driven at a 64-bit lane emits one half, so it is overcounted there.
+      boolean checkedIntProduct = op == IntOp.MUL && mode != Overflow.WRAP
+          && laneType() == LaneType.INT;
       int weight = op == IntOp.DIV ? (mode == Overflow.WRAP ? 1 : 2)
+          : checkedIntProduct ? 14
           : mode != Overflow.WRAP ? 5 : laneType().isNarrow() ? 3 : 1;
       // An integral node's FAIL and NULL modes are its overflow check; a floating division's
       // are its zero test, which checkIntOverflow does not drop.

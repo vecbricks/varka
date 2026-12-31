@@ -100,6 +100,14 @@ final class VarkaEmitCostFit {
       .filter(lane -> !lane.isNarrow() && !lane.isFloating())
       .toList();
 
+  /**
+   * Emittable features with no price until VARKA-352's refit: the checked int multiply's
+   * (VARKA-95.md 2.6), which no committed corpus holds. A group holding one is unpredictable, so
+   * the budget answers it by the weights ({@code VarkaEmitBudget}).
+   */
+  static final Set<String> AWAITING_REFIT =
+      Set.of("IntArith/MUL/FAIL/INT", "IntArith/MUL/NULL/INT");
+
   /** The register's prices and the probe groups they were read from. */
   record Register(Map<String, double[]> prices, List<Group> probes) {}
 
@@ -111,9 +119,10 @@ final class VarkaEmitCostFit {
    * Every feature {@code VarkaEmitCost.kindOf} and the tally can produce, enumerated from the
    * IR's own enums rather than from what a grammar happens to draw: both tables must price all
    * of them, or a group holding the missing one is silently unpredictable. A lowering variant
-   * the emitter refuses - an int-lane checked multiply has no overflow test - is left out, since
-   * no group can hold it. The lane variants are over {@link #PRICED_LANES} only: a feature of a
-   * narrow lane is unpriced until VARKA-352's refit. So is a {@code NULL} range guard's,
+   * the emitter refuses - a long-lane checked multiply has no overflow test - is left out, since
+   * no group can hold it, and so are the features of {@link #AWAITING_REFIT}. The lane variants
+   * are over {@link #PRICED_LANES} only: a feature of a narrow lane is unpriced until
+   * VARKA-352's refit. So is a {@code NULL} range guard's,
    * {@code GuardedRange/NULL/<lane>}, which only {@code try_abs} and {@code try_negative} build
    * (VARKA-779), unpriced until a refit; the {@code GuardedRange} features enumerated here are
    * the failing guard's.
@@ -121,6 +130,9 @@ final class VarkaEmitCostFit {
   static Set<String> expectedFeatures() {
     Set<String> f = new TreeSet<>();
     for (String feature : enumeratedFeatures()) {
+      if (AWAITING_REFIT.contains(feature)) {
+        continue;
+      }
       VarkaVectorIR node = synthetic(feature);
       if (node == null || emittable(node)) {
         f.add(feature);

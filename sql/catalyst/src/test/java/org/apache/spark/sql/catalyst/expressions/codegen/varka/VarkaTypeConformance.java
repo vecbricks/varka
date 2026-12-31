@@ -761,13 +761,11 @@ public abstract class VarkaTypeConformance {
    * compiler declines their checked form under ANSI.
    *
    * <p>The key has no mode or operand shape, so an entry owes every ANSI form of its operator
-   * over the type. When the checked form fuses - row 95's bounded ANSI {@code int *} - the check
-   * reports it as drift ("fuses, and the register owes it"): remove the entry then, and if the
-   * new form fuses only for some operands, key the gap more narrowly rather than letting it owe
-   * the forms that now fuse.
+   * over the type. When the checked form fuses the check reports it as drift ("fuses, and the
+   * register owes it"): remove the entry then, and if the new form fuses only for some
+   * operands, key the gap more narrowly rather than letting it owe the forms that now fuse.
    */
   private static final Map<String, String> CHECKED_GAPS = Map.of(
-      "int *", "95 (a checked int multiply has no int-lane overflow test)",
       "bigint *", "104 (a checked bigint multiply fuses only where its operands' bounds rule out "
           + "overflow, VARKA-104.md 3.3)");
 

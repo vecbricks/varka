@@ -1,0 +1,126 @@
+/*
+ * Licensed to the Apache Software Foundation (ASF) under one or more
+ * contributor license agreements.  See the NOTICE file distributed with
+ * this work for additional information regarding copyright ownership.
+ * The ASF licenses this file to You under the Apache License, Version 2.0
+ * (the "License"); you may not use this file except in compliance with
+ * the License.  You may obtain a copy of the License at
+ *
+ *    http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+package org.apache.spark.sql.execution.benchmark
+
+import java.util.Optional
+
+import scala.jdk.CollectionConverters._
+
+import com.fasterxml.jackson.databind.ObjectMapper
+
+import org.apache.spark.sql.{QueryTest, SparkSession}
+import org.apache.spark.sql.catalyst.parser.CatalystSqlParser
+import org.apache.spark.sql.execution.VarkaSharedSessions
+import org.apache.spark.sql.execution.benchmark.VarkaNeverSlowerBenchmark.{Planned, Row, Status, Times, Values}
+
+/**
+ * The never-slower benchmark's tables and rows in every build (VARKA-680), so that a coverage
+ * column the tables lack, or a row that does not resolve on them, fails the pull request that
+ * adds it rather than the nightly that times it. It times nothing.
+ */
+class VarkaNeverSlowerQueriesSuite extends QueryTest with VarkaSharedSessions {
+
+  private val rows = 500
+
+  override protected def beforeAll(): Unit = {
+    super.beforeAll()
+    for (session <- Seq(disabledSpark, varkaSpark)) {
+      VarkaNeverSlowerBenchmark.configure(session)
+      for (values <- Values.values()) {
+        session.sql(VarkaNeverSlowerBenchmark.tableSql(rows, values))
+          .createOrReplaceTempView(values.view())
+        session.catalog.cacheTable(values.view())
+      }
+    }
+  }
+
+  private def plan(session: SparkSession, row: Row, values: Values): Planned =
+    VarkaNeverSlowerBenchmark.plan(session, row.query(values.view()))
+
+  test("both tables hold every coverage column at its type, with nulls and values") {
+    val columns = new ObjectMapper()
+      .readTree(VarkaNeverSlowerBenchmark.varkaFile("coverage.json").toFile).get("columns")
+    val types = columns.properties().asScala.map(e => e.getKey -> e.getValue.asText()).toSeq
+    assert(types.nonEmpty)
+    for (values <- Values.values()) {
+      val table = varkaSpark.table(values.view())
+      for ((name, sqlType) <- types) {
+        assert(table.schema(name).dataType === CatalystSqlParser.parseDataType(sqlType),
+          s"$name of $values")
+      }
+      val counts = table.selectExpr(types.map { case (name, _) => s"count($name)" }: _*).head()
+      for (((name, _), k) <- types.zipWithIndex) {
+        val held = counts.getLong(k)
+        assert(held > rows / 2 && held < rows, s"$name of $values holds $held values")
+      }
+    }
+  }
+
+  test("every row to time resolves on both tables") {
+    val all = VarkaNeverSlowerBenchmark.allRows().asScala
+    assert(all.map(_.sql()).distinct.size === all.size)
+    assert(all.exists(_.sql() == "(d < d2) AND (l < l2)"))
+    for (row <- all; values <- Values.values()) {
+      withClue(s"$row on $values: ") {
+        varkaSpark.sql(row.query(values.view())).queryExecution.assertAnalyzed()
+      }
+    }
+  }
+
+  test("what ran is read from the plan and its batches, and a raise is not a failure") {
+    val sum = new Row("i + 1", "projection", "Integer arithmetic")
+    val month = new Row("make_date(2021, i, 1)", "projection", "Calendar fields")
+    assert(plan(disabledSpark, sum, Values.WIDE).status() === Status.DECLINED)
+    val served = plan(varkaSpark, sum, Values.WIDE)
+    assert(served.status() === Status.KERNEL)
+    assert(served.kernelBatches() > 0 && served.otherBatches() === 0)
+    // WIDE's `i` is no month, so the row is left to NARROW.
+    assert(plan(disabledSpark, month, Values.WIDE).status() === Status.ERROR)
+    assert(plan(disabledSpark, month, Values.NARROW).status() === Status.DECLINED)
+  }
+
+  test("a line holds the fields dev/varka_never_slower.py reads") {
+    val row = new Row("i + 1", "projection", "Integer arithmetic")
+    val planned = new Planned(Status.KERNEL, "WHOLE", 3, 0, Optional.empty(), "")
+    val times = java.util.List.of(new Times(40, 50), new Times(10, 20))
+    assert(VarkaNeverSlowerBenchmark.line(row, Values.WIDE, false, planned,
+      Optional.of(times)) ===
+      "row\ti + 1\tprojection\tInteger arithmetic\tkernel\tWHOLE\twide\t3\t0\t40\t50\t10\t20")
+    val raised = new Planned(Status.ERROR, "-", 0, 0, Optional.empty(), "why")
+    assert(VarkaNeverSlowerBenchmark.line(row, Values.NARROW, true, raised,
+      Optional.empty()) === "row\ti + 1\tprojection\tInteger arithmetic\terror\t-\t" +
+      "narrow-after-fallback\t0\t0\t-\t-\t-\t-")
+  }
+
+  test("a slice and a list of names select rows, and refuse what they cannot read") {
+    val all = Seq("a", "b", "c", "e").map(new Row(_, "projection", "F")).asJava
+    def names(selected: java.util.List[Row]): Seq[String] =
+      selected.asScala.map(_.sql()).toSeq
+    assert(names(VarkaNeverSlowerBenchmark.slice(all, "")) === Seq("a", "b", "c", "e"))
+    assert(names(VarkaNeverSlowerBenchmark.slice(all, "1/3")) === Seq("b"))
+    assert(names(VarkaNeverSlowerBenchmark.slice(all, "0/3")) === Seq("a", "e"))
+    for (bad <- Seq("3/3", "-1/3", "1")) {
+      intercept[IllegalArgumentException](VarkaNeverSlowerBenchmark.slice(all, bad))
+    }
+    assert(names(VarkaNeverSlowerBenchmark.named(all, java.util.List.of("e", "", "b"))) ===
+      Seq("b", "e"))
+    intercept[IllegalArgumentException] {
+      VarkaNeverSlowerBenchmark.named(all, java.util.List.of("gone"))
+    }
+  }
+}

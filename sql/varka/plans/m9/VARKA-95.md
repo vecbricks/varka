@@ -499,6 +499,62 @@ row 30's constant-divisor part (`VARKA-30.md` 2.4), is local and not yet a pull 
 `i % 16` and the filter `i % 16 = 0` (its 2.4) and `try_mod(i, k)` (its 2.2), their baseline
 sections included; #1660 built none of them.
 
+**95b, the checked multiply by `HALVES`** (built on 20 and 23 November 2026 on `varka-95b-r2`,
+never a pull request; re-applied on `varka-95b-checked-mul` on 26 December 2026): an `INT`
+`Multiply` or `try_multiply` whose bounds do not clear it compiles to `IntArith(MUL, FAIL)` or
+`IntArith(MUL, NULL)` (`arithOver`), and `emitIntArith` lowers it by 2.2's halves form
+(`emitIntMultiplyOverflowMask`): per half two `I2L`, the long multiply, `LSHR 32` and `L2I`, the
+halves ORed, compared `NE` with `r >> 31`, and the mask to `emitOverflowMask`, so `FAIL` joins
+`INT_OVERFLOW` (the `MUL` exclusion lifted for the int lane in `Analysis`) and `NULL` clears the
+node's word. A long-driven kernel skips part 1; a width with no long species is refused in
+`Analysis`; `checkIntOverflow` off makes it wrap, as a checked add does. The node's weight is 14.
+Tests: `VarkaEmitterLongLaneSuite`'s "a checked int multiply nulls or condemns exactly where
+multiplyExact throws", every pair of 186 edge values (34596 lanes) under `NULL`, the fitting pairs
+under `FAIL`, and single overflowing lanes, not under a null, and wrapping with the check off; the
+reference is held to `Math.multiplyExact` first. Coverage rows `i * 3`, `i * i`,
+`try_multiply(i, i)`, `datediff(d2, d) * i` and `CAST(i * i AS BIGINT) + l`; the compiler suite's
+bound tests assert the kept mode instead of a decline; the baseline's sections move to `WHOLE`.
+
+*What changed in the re-application (26 December 2026).* Row 104 landed its `BIGINT` half only, so
+the int form was still this row's to build. (1) The weight moved from `VarkaEmitBudget` to
+`IntArith.props()`, where the IR states its weights now. (2) Decision 8's refusal of an ANSI int
+multiply in a long-driven kernel on a two-lane host is dropped, with its reason constant and its
+compiler test: the kernel plan refuses no check since `VARKA-612.md` 9 (the owner's decision 8a),
+only the families measured slower at 128 bits are declined, and this one is unmeasured, as the
+checked int add in the same position is. Its 128-bit measurement is owed
+(`results/VARKA-95-128bit-probe.txt` shows the long mask operations C2 refuses there). (3) The
+emitter test moved from `VarkaEmitterArithmeticSuite` to `VarkaEmitterLongLaneSuite`: the kernel
+holds an int and a long species, which `VarkaSpeciesGuard` refuses in the shared test JVM. (4) The
+coverage rows, the harness's declined list and the `checkIntOverflow=false` skips were written onto
+today's files; the generated files were not regenerated on the laptop.
+
+*Re-applied again on `varka-95b-checked-mul-r` (29 December 2026),* onto the refactored compiler and
+emitter. Only the harness's list of ANSI forms conflicted. The emitter and compiler changes apply
+as written. `VarkaEmitterMixedLaneSuite` gained the long-driven case, where one half is emitted.
+The Java and Scala were compiled and checked statically on the laptop; no suite was run.
+
+With the generated files goes one hand edit, held back because the pre-commit hook refuses it
+without the regenerated `census.tsv`: in `plans/m9/census_curated.txt`, `*` marks `int` whole
+rather than `int~`, `try_multiply` lists `int` among its fused types, and both notes name the
+high-word test and row 95. `VarkaIntConformanceSuite` fails until it is made.
+
+*Checked on the laptop (26 December 2026, JDK 25, 512, 256 and 128 bits):* a driver over the 34596
+edge pairs, int-driven and long-driven, with and without nulls, `FAIL` and `NULL`, the check on and
+off, against Java's arithmetic: no difference. `VarkaExpressionCompilerSuite` and
+`VarkaEmitterArithmeticSuite` (235 tests), `VarkaEmitterLongLaneSuite` (13) and `VarkaEmitCostSuite`
+passed in small JVMs at the preferred width; `VarkaCoverageSuite` failed its three checks of
+generated files and nothing else. `sql/core`'s suites were not run or compiled. The planted faults
+of November (the compare's `>>` as `>>>`, and part 1 skipped) were not repeated.
+
+*The default is provisional.* `HALVES` is the only form built: `LONG_TREE` is 95c, row 104's
+extension, so there is nothing to choose between and no option. Section 4's rule stands for 95c:
+the default is the form that measures faster on the EPYC 7763 at 256 and 128 bits.
+
+Not built in 95b, owed: the option `checkedIntMultiply` (decision 4), the two proof files of 3.4,
+the grammar's checked `MUL` draws and the Spark-level fuzzer's (3.6), the multiply section of
+`VarkaArithmeticBenchmark`, a two-lane measurement of `CAST(i * j AS BIGINT)`, the opt-in sweeps and
+the runner measurements of section 4.
+
 ## Decisions taken while the owner was away (20 November 2026)
 
 1. **The baseline is built without its `%` half.** The build sheet's premise 1 reads 0: row 30's
@@ -511,6 +567,27 @@ sections included; #1660 built none of them.
    *23 November 2026:* row 30's class landed (#1570), and row 30 fuses `%` by a literal itself
    (30a4), so the split stands: this row's baseline is the multiply half.
    (The heading's date is the window's; the work was done from the evening of 19 November.)
+
+2. **A power-of-two divisor takes the shift form** (95a's). It is row 30's with 95a, which row
+   30's part 30a4 (`VARKA-30.md` 2.4) supersedes.
+3. **The emitted-kernel check runs at the JVM's preferred width only.** The shared test JVM holds
+   one species per lane type (VARKA-246), so the per-width loop of test 2 cannot run in one suite;
+   the build's runs at 256 and 128 bits and the option matrix give the other widths.
+4. **95b adds no `checkedIntMultiply` option yet.** A one-valued enum is a record component, a
+   table entry and a matrix configuration that select nothing, so it is left for the change that
+   gives it a second arm; that change names it `checkedIntMultiply` as 2.1 proposes, and
+   `emitIntMultiplyOverflowMask` is the `HALVES` arm it switches.
+5. **An interval product keeps declining.** `arithOver` serves the interval arms too; the checked
+   form is admitted only where the expression is Spark's `Multiply` (and so `try_multiply`), the
+   row's own scope. Opening `MultiplyYMInterval`, `MakeYMInterval` and the YEAR-unit casts is the
+   same emitter arm and a test each, recorded here rather than built.
+6. **The proof files are not written.** 3.4's gate file needs its runner time read under both
+   solvers inside the lint job's minute before it lands; the exhaustive edge pairs stand for it
+   until then.
+7. **The 128-bit width audit's failures in November were load, not a fallback**
+   (`results/VARKA-95-128bit-probe.txt`).
+8. **Superseded on 26 December 2026** (the outcome, point 2): until then an ANSI int multiply in a
+   long-driven kernel was refused on a two-lane host.
 
 ## Build sheet (11 November 2026)
 

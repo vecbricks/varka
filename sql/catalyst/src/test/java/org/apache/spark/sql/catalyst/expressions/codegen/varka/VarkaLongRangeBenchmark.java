@@ -75,7 +75,7 @@ import org.apache.spark.sql.VarkaBenchmarkBase;
  * <pre>
  *   gh workflow run benchmark.yml --repo vecbricks/varka --ref master -f pr=N \
  *     -f class=VarkaLongRangeBenchmark -f jdk=25 -f scala=2.13 -f num-splits=1 \
- *     -f create-commit=false -f expected-cpu="AMD EPYC 7763"
+ *     -f create-commit=false
  * </pre>
  */
 public class VarkaLongRangeBenchmark extends VarkaBenchmarkBase {
