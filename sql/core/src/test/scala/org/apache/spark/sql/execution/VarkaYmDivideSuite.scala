@@ -28,8 +28,8 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaTestWatchdog
 import org.apache.spark.sql.types.{IntegerType, StructField, StructType, YearMonthIntervalType}
 
 /**
- * `ym / num` for a literal integral `num`, the two YEAR-unit casts, and the error of
- * `make_ym_interval` over int columns, against the row engine.
+ * `ym / num` for a literal integral `num`, the two YEAR-unit casts, and the errors of
+ * `make_ym_interval` and `make_dt_interval` over int columns, against the row engine.
  * Spark rounds the quotient half away from zero (`IntMath.divide(.., HALF_UP)`) and raises on a
  * zero divisor and on `Int.MinValue / -1`; the kernel keeps the rounding on the int lane and
  * leaves both errors to the row engine, so the error tests run both engines and compare what each
@@ -207,6 +207,24 @@ class VarkaYmDivideSuite extends QueryTest with VarkaMaybeThrows with VarkaTestW
         assert(got.getMessage === want.getMessage)
         assert(got.getMessage.contains("== SQL"), got.getMessage)
         assert(got.getMessage.contains("make_ym_interval(y, m)"), got.getMessage)
+      }
+    }
+  }
+
+  test("make_dt_interval over an int column raises INTERVAL_ARITHMETIC_OVERFLOW with the " +
+      "query's context, as the row engine does, after the kernel declines its batch",
+      PinsDefaults) {
+    // The first row's days are the last that fit a long, and its five hours pass it.
+    val query = "SELECT make_dt_interval(i + 106751991, 5) AS a FROM varka_ymd_rows"
+    for (ansi <- Seq(false, true)) withAnsi(ansi) {
+      withClue(s"$query, ansi $ansi") {
+        val actual = varkaSpark.sql(query)
+        assertFused(actual.queryExecution.executedPlan)
+        val got = intercept[SparkArithmeticException](actual.collect())
+        val want = intercept[SparkArithmeticException](spark.sql(query).collect())
+        assert(got.getCondition === "INTERVAL_ARITHMETIC_OVERFLOW.WITHOUT_SUGGESTION")
+        assert(got.getMessage === want.getMessage)
+        assert(got.getMessage.contains("make_dt_interval(i + 106751991, 5)"), got.getMessage)
       }
     }
   }

@@ -56,8 +56,9 @@ public enum VarkaFamily {
       + " months"),
   /** {@code VarkaIntervalCompiler}. */
   INTERVAL("interval", "interval", "year-month and day-time interval arithmetic, negation and"
-      + " abs, make_ym_interval, the year and month extractions, extract(DAY) of a day-time"
-      + " interval, the multiply by an int and the casts between year-month intervals and ints"),
+      + " abs, make_ym_interval, make_dt_interval, the year and month extractions,"
+      + " extract(DAY) of a day-time interval, the multiply by an int and the casts between"
+      + " year-month intervals and ints"),
   /** {@code VarkaTimeCompiler}. */
   TIME("time", "time", "the TIME functions (hour, minute, second, time_trunc, time_diff, the"
       + " conversions to and from micros and millis, a time plus a day-time interval), the"

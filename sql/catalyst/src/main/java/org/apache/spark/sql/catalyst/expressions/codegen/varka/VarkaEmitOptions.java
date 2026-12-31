@@ -1174,7 +1174,13 @@ public record VarkaEmitOptions(
      * {@code |k| >> 1}, for a negative one too: a negative half then rounds toward zero, so
      * {@code -3 / 2} answers {@code -1} for Guava's {@code -2}.
      */
-    HALF_UP_BIAS_UNSIGNED;
+    HALF_UP_BIAS_UNSIGNED,
+    /**
+     * {@code make_dt_interval}'s partial sums checked out of Spark's order, the days last: a sum
+     * that leaves the long after the days and comes back with the hours is never formed, so the
+     * kernel answers a row Spark raises on.
+     */
+    DAYS_ADDED_LAST;
   }
 
   /**

@@ -102,8 +102,8 @@ the suite's name in backticks, the word case, and the case's whole name in doubl
 * **Varka depends on it** in the fused `ym / x` and `dt / x` by a floating divisor
   (`floatingQuotient` in `VarkaIntervalCompiler`): a zero divisor declines the batch, and the
   fallback, compiled on the executor, must raise with the query's context. So must that of
-  `make_ym_interval` over int columns (`makeInterval` there). It also still works
-  around the old behaviour: the same class declines `DivideYMInterval` by `-1`, and
+  `make_ym_interval` over int columns (`makeInterval` there) and of `make_dt_interval`
+  (`makeDayTime`). It also still works around the old behaviour: the same class declines `DivideYMInterval` by `-1`, and
   `DivideDTInterval` by `-1` or by a decimal under one, for a reason that is gone.
 * **Pin.** `VarkaFloatingLaneSuite` case "ym / x by a zero divisor raises
   INTERVAL_DIVIDED_BY_ZERO with the query's context, and past the int Guava's error, as the row
@@ -112,7 +112,7 @@ the suite's name in backticks, the word case, and the case's whole name in doubl
   INTERVAL_ARITHMETIC_OVERFLOW, as the row engine does (VARKA-342, 342f)", and
   `VarkaYmDivideSuite` case "make_ym_interval over int columns raises
   INTERVAL_ARITHMETIC_OVERFLOW with the query's context, as the row engine does, after the kernel
-  declines its batch". Each requires `== SQL` in the error of the fallback and compares it with
+  declines its batch", and its twin for `make_dt_interval` over an int column. Each requires `== SQL` in the error of the fallback and compares it with
   Spark's.
 * **When upstream changes it.** The cases fail. The fused forms then raise an error that is
   not Spark's: decline them until the context is kept again. Row 873 lifts the three declines,

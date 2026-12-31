@@ -19,6 +19,7 @@ package org.apache.spark.sql.catalyst.expressions.codegen;
 
 import java.math.BigDecimal;
 import java.math.BigInteger;
+import java.util.List;
 import java.util.Optional;
 import java.util.function.DoubleFunction;
 import java.util.function.LongFunction;
@@ -43,6 +44,7 @@ import org.apache.spark.sql.catalyst.expressions.ExtractANSIIntervalMonths;
 import org.apache.spark.sql.catalyst.expressions.ExtractANSIIntervalSeconds;
 import org.apache.spark.sql.catalyst.expressions.ExtractANSIIntervalYears;
 import org.apache.spark.sql.catalyst.expressions.Literal;
+import org.apache.spark.sql.catalyst.expressions.MakeDTInterval;
 import org.apache.spark.sql.catalyst.expressions.MakeYMInterval;
 import org.apache.spark.sql.catalyst.expressions.MultiplyDTInterval;
 import org.apache.spark.sql.catalyst.expressions.MultiplyYMInterval;
@@ -87,8 +89,8 @@ import org.apache.spark.sql.types.YearMonthIntervalType;
  * multiply - which are the int32 arithmetic nodes with an interval-typed output and every one of
  * them checked, since Spark computes them with the exact methods in every evaluation mode. The
  * day-time half is the same algebra on the long lane: add, subtract, negate, {@code abs}, the
- * multiply by an integral literal and {@code extract(DAY)}, a count of microseconds under the
- * same exact methods (VARKA-103 2.1-2.3).
+ * multiply by an integral literal, {@code extract(DAY)} and {@code make_dt_interval}, a count of
+ * microseconds under the same exact methods (VARKA-103 2.1-2.3, 2.6).
  *
  * <p>{@link #arm} is the family's one entry from the chain {@code VarkaExpressionCompiler}
  * dispatches through: a {@code switch} whose cases test and deconstruct a node and return the
@@ -285,6 +287,7 @@ public final class VarkaIntervalCompiler {
           () -> dayTimeOperand(x.child(), "the interval", inputs, literals, sink)
               .map(micros -> (VarkaVectorIR) new NarrowLane(days(micros, sink)));
       case MakeYMInterval m -> () -> makeInterval(m, inputs, literals, sink);
+      case MakeDTInterval m -> () -> makeDayTime(m, inputs, literals, sink);
       // `IntervalUtils.getYears(months)` is `months / 12` - Java's `/`, truncating toward zero -
       // over a stored month count that nothing bounds. The calendar's magic multiply is exact
       // over 0..49,151 only, about one forty-thousandth of the type, so this is a plain
@@ -525,6 +528,107 @@ public final class VarkaIntervalCompiler {
     return rolledBack(VarkaNodeCompiler.arithOver(
         IntOp.ADD, Overflow.FAIL, months.get(), scaled.get(), m, literals, mark, sink),
         literals, mark);
+  }
+
+  /**
+   * A term of {@code make_dt_interval}'s sum, or the sum of its first terms: microseconds on the
+   * long lane, {@code null} for a literal zero, and the largest magnitude they can have.
+   */
+  private record Micros(@Nullable VarkaVectorIR value, long most) { }
+
+  /**
+   * {@code IntervalUtils.makeDayTimeInterval}: the seconds, a {@code DECIMAL(18, 6)} whose
+   * unscaled value is microseconds, plus the days, the hours and the minutes in microseconds,
+   * with {@code multiplyExact} and {@code addExact} in that order and in every mode. The days are
+   * guarded to the ints whose product fits, and the hours' and minutes' products fit for every
+   * int, so the products wrap. Each sum is checked in Spark's order, since one that leaves the
+   * long raises there even where the next term would bring it back: days 106751991, hours -1 and
+   * 14454.775808 seconds. A sum whose terms cannot leave the long takes no check, and a literal
+   * zero, which is what an argument left out is, adds nothing. The guard and the checks read only
+   * their own operands' validity, so a row past the long that is null for another argument
+   * declines the batch too, and the row path answers its null.
+   */
+  private static Optional<VarkaVectorIR> makeDayTime(MakeDTInterval m, VarkaSlotTable inputs,
+      VarkaSlotTable literals, DeclineSink sink) {
+    int mark = literals.size();
+    int longMark = sink.longMark();
+    Optional<Micros> days = micros(m.days(), MICROS_PER_DAY, inputs, literals, sink);
+    Optional<Micros> hours = days.flatMap(
+        d -> micros(m.hours(), MICROS_PER_HOUR, inputs, literals, sink));
+    Optional<Micros> mins = hours.flatMap(
+        h -> micros(m.mins(), MICROS_PER_MINUTE, inputs, literals, sink));
+    Optional<Micros> secs = mins.flatMap(n -> seconds(m.secs(), inputs, literals, sink));
+    if (secs.isEmpty()) {
+      return rolledBack(Optional.empty(), literals, mark, sink, longMark);
+    }
+    Micros sum = secs.get();
+    List<Micros> terms = sink.intervalFault() == IntervalFault.DAYS_ADDED_LAST
+        ? List.of(hours.get(), mins.get(), days.get())
+        : List.of(days.get(), hours.get(), mins.get());
+    boolean checked = false;
+    for (Micros term : terms) {
+      if (sum.value() == null || term.value() == null) {
+        sum = sum.value() == null ? term : sum;
+        continue;
+      }
+      boolean bounded = sum.most() <= Long.MAX_VALUE - term.most();
+      boolean fits = bounded || VarkaNodeCompiler.cannotOverflow(
+          IntOp.ADD, sum.value(), term.value(), literals, sink);
+      checked |= !fits;
+      sum = new Micros(
+          new IntArith(IntOp.ADD, fits ? Overflow.WRAP : Overflow.FAIL, sum.value(), term.value()),
+          bounded ? sum.most() + term.most() : Long.MAX_VALUE);
+    }
+    if (checked && sink.declinesTwoLaneChecks()) {
+      // The checked sums are dt + dt2's, which ran slower than the row path there (VARKA-612).
+      return rolledBack(sink.decline(VarkaKernelPlan.TWO_LANE_CHECK_REASON, m), literals, mark,
+          sink, longMark);
+    }
+    return Optional.of(sum.value() == null ? sink.longSlot(0L) : sum.value());
+  }
+
+  /** An int count of {@code unit} microseconds as a term of {@link #makeDayTime}'s sum. */
+  private static Optional<Micros> micros(Expression count, long unit, VarkaSlotTable inputs,
+      VarkaSlotTable literals, DeclineSink sink) {
+    long limit = Long.MAX_VALUE / unit;
+    if (count instanceof Literal l && l.value() instanceof Integer n) {
+      if (n < -limit || n > limit) {
+        return sink.decline("make_dt_interval of " + n + " days, past the long on every row",
+            count);
+      }
+      return Optional.of(new Micros(n == 0 ? null : sink.longSlot(n * unit), Math.abs(n * unit)));
+    }
+    return VarkaNodeCompiler.intOperand(count, inputs, literals, sink).map(x -> {
+      VarkaVectorIR factor = sink.longSlot(unit);
+      boolean guarded = limit < Integer.MAX_VALUE && !VarkaNodeCompiler.cannotOverflow(
+          IntOp.MUL, VarkaIntervalCastCompiler.widen(x), factor, literals, sink);
+      VarkaVectorIR inside =
+          guarded ? new GuardedRange(x, -limit, limit, Overflow.FAIL) : x;
+      return new Micros(new IntArith(IntOp.MUL, Overflow.WRAP,
+          VarkaIntervalCastCompiler.widen(inside), factor), Math.min(limit, 1L << 31) * unit);
+    });
+  }
+
+  /**
+   * The seconds of {@code make_dt_interval}: a {@code DECIMAL(18, 6)}'s unscaled value. The call
+   * is entered and left as a decimal cast's operand is, so that no choice's condition outlives it.
+   */
+  private static Optional<Micros> seconds(Expression secs, VarkaSlotTable inputs,
+      VarkaSlotTable literals, DeclineSink sink) {
+    if (!(secs.dataType() instanceof DecimalType type) || type.scale() != 6) {
+      return sink.decline("seconds of type " + secs.dataType().simpleString()
+          + ", not a decimal of scale 6", secs);
+    }
+    if (secs instanceof Literal l && l.value() instanceof Decimal d && d.isZero()) {
+      return Optional.of(new Micros(null, 0));
+    }
+    sink.enterDecimal();
+    try {
+      return VarkaDecimalCompiler.value(secs, inputs, literals, sink)
+          .map(s -> new Micros(s.unscaled(), 999_999_999_999_999_999L));
+    } finally {
+      sink.exitDecimal();
+    }
   }
 
   /**

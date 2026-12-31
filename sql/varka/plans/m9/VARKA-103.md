@@ -952,6 +952,18 @@ and MINUTE ends decline, since they divide by a long constant twice as `dt / 24`
 stored numbers are of the row path. Left of 103c: decimal to either interval, and day-time to a
 decimal.
 
+**`make_dt_interval` is built (31 December 2026).** As section 2.6 has it, with two sums less in
+the common cases: an argument left out, a literal zero, adds nothing, and a sum of terms whose
+largest magnitudes together fit the long, or whose proven ranges do, takes no check
+(`make_dt_interval(0, h, m)`, `make_dt_interval(day(d), hour(t), minute(t))`). The order
+is Spark's; the planted fault that adds the days last is `IntervalFault.DAYS_ADDED_LAST`. A form
+with a checked sum declines on an x86 host with two 64-bit lanes, as `dt + dt2` does. Tested by
+`VarkaMakeDtIntervalSuite`, two coverage rows and `dt_arith.smt2`. Owed: the generated files; after
+them the census line of `make_dt_interval`, whose fused types become `int,dec~` and whose need
+becomes `plumbing` (a bigint count has no coverage row), since the census reads
+`coverage.json`; and the two `make_dt_interval` sections of `VarkaDayTimeIntervalBaselineBenchmark` on an EPYC 7763 at
+256 bits.
+
 ### 103a3 on the split IR (26 and 29 December 2026)
 
 103a3 built on `varka-103a3-ym-times-r`: the November pieces (`ym * k` and the product case of the

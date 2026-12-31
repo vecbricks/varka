@@ -164,7 +164,8 @@ public final class VarkaDomains {
    * carry, its bound and one past it on both sides, in the column the guard reads. {@code i} at
    * the int extremes and one in from each, at the day-interval limit, at the month range and at
    * the months of {@code make_date}, at the ends of {@code make_ym_interval(i, i)}'s sum and of its
-   * guard on the years, and at the ends of the positions {@code bit_get} reads;
+   * guard on the years, at the ends of {@code make_dt_interval(i, i, i)}'s sum, and at the ends of
+   * the positions {@code bit_get} reads;
    * {@code d} of year 9999 beside the {@code i} that takes
    * {@code year(d) + i} to the int's top and one past, and {@code d} at the column bound's ends
    * and one past each (VARKA-379), and at the days a DATE converts to TIMESTAMP_NTZ without
@@ -201,6 +202,10 @@ public final class VarkaDomains {
     // make_ym_interval(i, i), 13 times the count: its checked sum's ends, and its years' guard's.
     ints.addAll(around(Integer.MIN_VALUE / 13, Integer.MAX_VALUE / 13));
     ints.addAll(around(-(Integer.MAX_VALUE / 12), Integer.MAX_VALUE / 12));
+    // make_dt_interval(i, i, i): the ends of its checked sums; its days' guard is dayLimit.
+    long dtLimit = Long.MAX_VALUE / (DateTimeConstants.MICROS_PER_DAY
+        + DateTimeConstants.MICROS_PER_HOUR + DateTimeConstants.MICROS_PER_MINUTE);
+    ints.addAll(around(-dtLimit, dtLimit));
     // The positions bit_get admits at a SMALLINT, an INT and a BIGINT and one past each end: -1
     // and 0, then each last position and the width.
     ints.addAll(List.of(-1L, 0L));

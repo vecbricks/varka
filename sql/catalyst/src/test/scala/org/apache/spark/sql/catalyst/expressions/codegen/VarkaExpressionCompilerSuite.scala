@@ -26,7 +26,7 @@ import org.apache.spark.{SparkArithmeticException, SparkFunSuite}
 import org.apache.spark.sql.catalyst.InternalRow
 import org.apache.spark.sql.catalyst.analysis.BinaryArithmeticWithDatetimeResolver
 import org.apache.spark.sql.catalyst.analysis.FunctionRegistry
-import org.apache.spark.sql.catalyst.expressions.{Abs, AbsOrNull, Add, AddMonths, Alias, And, Attribute, AttributeReference, BoundReference, BRound, CaseWhen, Cast, Ceil, Coalesce, CollationAwareMurmur3Hash, Concat, CurrentTime, DateAdd, DateAddYMInterval, DateDiff, DateFromUnixDate, DateSub, DayOfMonth, DayOfWeek, DayOfYear, Divide, DivideDTInterval, DivideYMInterval, EqualNullSafe, EqualTo, EvalMode, Expression, Extract, ExtractANSIIntervalMonths, ExtractANSIIntervalYears, Floor, GreaterThan, GreaterThanOrEqual, Greatest, HoursOfTime, If, In, InheritAnalysisRules, InSet, IntegralDivide, IsNotNull, IsNull, KnownFloatingPointNormalized, LastDay, LeafExpression, Least, LessThan, LessThanOrEqual, Literal, MakeDate, MakeTime, MakeTimestampNTZ, MakeYMInterval, MicrosToTimestamp, MillisToTimestamp, MinutesOfTime, Month, Multiply, MultiplyDTInterval, MultiplyYMInterval, Murmur3Hash, NamedExpression, NegateOrNull, NextDay, Not, NumericEvalContext, Nvl, Nvl2, Or, Quarter, Rand, Remainder, Rint, Round, RuntimeReplaceable, SecondsOfTime, SecondsOfTimeWithFraction, SecondsToTimestamp, Subtract, SubtractDates, SubtractTimes, SubtractTimestamps, TimeAddInterval, TimeBucket, TimeDiff, TimeExpression, TimeFromMicros, TimeFromMillis, TimeFromSeconds, TimestampAddInterval, TimeToMicros, TimeToMillis, TimeToSeconds, TimeTrunc, TimeZoneAwareExpression, ToTime, Truncate, TruncDate, TryAbs, TryNegative, UnaryMinus, UnixDate, UnixMicros, UnixMillis, UnixSeconds, Upper, WeekDay, WeekOfYear, XxHash64, Year, YearOfWeek}
+import org.apache.spark.sql.catalyst.expressions.{Abs, AbsOrNull, Add, AddMonths, Alias, And, Attribute, AttributeReference, BoundReference, BRound, CaseWhen, Cast, Ceil, Coalesce, CollationAwareMurmur3Hash, Concat, CurrentTime, DateAdd, DateAddYMInterval, DateDiff, DateFromUnixDate, DateSub, DayOfMonth, DayOfWeek, DayOfYear, Divide, DivideDTInterval, DivideYMInterval, EqualNullSafe, EqualTo, EvalMode, Expression, Extract, ExtractANSIIntervalMonths, ExtractANSIIntervalYears, Floor, GreaterThan, GreaterThanOrEqual, Greatest, HoursOfTime, If, In, InheritAnalysisRules, InSet, IntegralDivide, IsNotNull, IsNull, KnownFloatingPointNormalized, LastDay, LeafExpression, Least, LessThan, LessThanOrEqual, Literal, MakeDate, MakeDTInterval, MakeTime, MakeTimestampNTZ, MakeYMInterval, MicrosToTimestamp, MillisToTimestamp, MinutesOfTime, Month, Multiply, MultiplyDTInterval, MultiplyYMInterval, Murmur3Hash, NamedExpression, NegateOrNull, NextDay, Not, NumericEvalContext, Nvl, Nvl2, Or, Quarter, Rand, Remainder, Rint, Round, RuntimeReplaceable, SecondsOfTime, SecondsOfTimeWithFraction, SecondsToTimestamp, Subtract, SubtractDates, SubtractTimes, SubtractTimestamps, TimeAddInterval, TimeBucket, TimeDiff, TimeExpression, TimeFromMicros, TimeFromMillis, TimeFromSeconds, TimestampAddInterval, TimeToMicros, TimeToMillis, TimeToSeconds, TimeTrunc, TimeZoneAwareExpression, ToTime, Truncate, TruncDate, TryAbs, TryNegative, UnaryMinus, UnixDate, UnixMicros, UnixMillis, UnixSeconds, Upper, WeekDay, WeekOfYear, XxHash64, Year, YearOfWeek}
 import org.apache.spark.sql.catalyst.expressions.codegen.VarkaOutputSpec.{ForwardedOutput, FusedOutput, KernelOutput}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.{VarkaChrono, VarkaDerivedKind, VarkaEmitOptions, VarkaEmitterHashSuite, VarkaEmitterTestSupport, VarkaLoopEmitter, VarkaMatrix, VarkaMatrixRuns, VarkaShapeCache, VarkaVectorIR}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.{VarkaAdmission, VarkaFamily,
@@ -63,7 +63,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.{
 import org.apache.spark.sql.catalyst.expressions.objects.StaticInvoke
 import org.apache.spark.sql.catalyst.optimizer.{ConstantFolding, NormalizeNaNAndZero, ReplaceExpressions, UnwrapCastInBinaryComparison}
 import org.apache.spark.sql.catalyst.plans.logical.{LocalRelation, OneRowRelation, Project}
-import org.apache.spark.sql.catalyst.util.DateTimeConstants.{MICROS_PER_DAY, MICROS_PER_MINUTE}
+import org.apache.spark.sql.catalyst.util.DateTimeConstants.{MICROS_PER_DAY, MICROS_PER_HOUR, MICROS_PER_MINUTE}
 import org.apache.spark.sql.catalyst.util.IntervalUtils
 import org.apache.spark.sql.internal.SQLConf
 import org.apache.spark.sql.types.{BooleanType, ByteType, DataType, DateType, DayTimeIntervalType, Decimal, DecimalType, DoubleType, FloatType, IntegerType, LongType, ShortType, StringType, TimestampNTZType, TimestampType, TimeType, YearMonthIntervalType}
@@ -1678,6 +1678,51 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
     assert(declineReason(MakeYMInterval(Literal(178956971), i), withIntervals) ===
       "checked year-month interval multiply whose operands do not rule out overflow (only " +
         "an int * has the high-word test, VARKA-95.md decision 5)")
+  }
+
+  test("make_dt_interval sums its arguments in Spark's order, checked where a sum can leave " +
+      "the long, and declines a checked form on a two-lane host") {
+    val zero = Literal(Decimal(0L, 18, 6), DecimalType(18, 6))
+    def make(days: Expression, hours: Expression, mins: Expression): MakeDTInterval =
+      new MakeDTInterval(days, hours, mins, zero)
+    val input = Seq(i, d)
+    def compiled(e: Expression): (VarkaVectorIR, Seq[Long]) = {
+      val plan = VarkaExpressionCompiler.compile(Seq(out(e)), input).get
+      assert(plan.outputTypes.asScala.toSeq === Seq(DayTimeIntervalType()))
+      (plan.outputs.asScala.head, plan.longLiterals.asScala.map(_.longValue).toSeq)
+    }
+    def term(count: VarkaVectorIR, slot: Int): VarkaVectorIR = new IntArith(IntOp.MUL,
+      Overflow.WRAP, new WidenLane(count, LaneType.LONG), new LiteralSlot(slot, LaneType.LONG))
+    val column = new ColumnRef(0)
+    val days = term(new GuardedRange(column, -106751991L, 106751991L, Overflow.FAIL), 0)
+    // The hours can take the days past the long, and the minutes their sum.
+    assert(compiled(make(i, i, i)) === ((
+      new IntArith(IntOp.ADD, Overflow.FAIL,
+        new IntArith(IntOp.ADD, Overflow.FAIL, days, term(column, 1)), term(column, 2)),
+      Seq(MICROS_PER_DAY, MICROS_PER_HOUR, MICROS_PER_MINUTE))))
+    // Without days no int takes the sum out, and an argument left out adds nothing.
+    assert(compiled(make(Literal(0), i, i)) === ((
+      new IntArith(IntOp.ADD, Overflow.WRAP, term(column, 0), term(column, 1)),
+      Seq(MICROS_PER_HOUR, MICROS_PER_MINUTE))))
+    assert(compiled(make(i, Literal(0), Literal(0))) === ((days, Seq(MICROS_PER_DAY))))
+    // The bounds of a day of the month rule out both the guard and the checks.
+    val bounded = make(DayOfMonth(d), Month(d), Month(d))
+    def checks(e: VarkaVectorIR): Boolean = e match {
+      case a: IntArith => a.mode == Overflow.FAIL || checks(a.left) || checks(a.right)
+      case w: WidenLane => checks(w.child)
+      case _: GuardedRange => true
+      case _ => false
+    }
+    assert(!checks(compiled(bounded)._1))
+
+    assert(declineReason(make(Literal(106751992), i, i), input) ===
+      "make_dt_interval of 106751992 days, past the long on every row")
+    val twoLane = new VarkaAdmission(java.util.Set.of(), true)
+    def reasons(e: Expression): Seq[String] = VarkaExpressionCompiler.declines(
+      Seq(out(e)), input, VarkaEmitOptions.DEFAULTS, twoLane).asScala.values.map(_.reason).toSeq
+    assert(reasons(make(i, i, i)) === Seq(VarkaKernelPlan.TWO_LANE_CHECK_REASON))
+    assert(reasons(make(Literal(0), i, i)).isEmpty)
+    assert(reasons(bounded).isEmpty)
   }
 
   test("the unit relabel type coercion inserts is admitted, the truncating one not") {

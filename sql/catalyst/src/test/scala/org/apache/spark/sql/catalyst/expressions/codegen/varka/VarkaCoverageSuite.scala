@@ -447,6 +447,13 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
     s"dt BETWEEN INTERVAL '$lower' DAY TO SECOND AND INTERVAL '$upper' DAY TO SECOND"
   }
   /**
+   * The largest `i` whose days, hours and minutes together are a long of microseconds: with one
+   * sign, no partial sum passes the whole.
+   */
+  private val makeDtLimit: Long = Long.MaxValue /
+    (MICROS_PER_DAY + MICROS_PER_HOUR + MICROS_PER_MINUTE)
+
+  /**
    * The domain of a row whose kernel answers exactly where the row does not raise: unknown where
    * an operand is null, and otherwise whether Spark's `try_` form of the row has a value, which
    * it has exactly where the guard does not fire. For an NTZ row Spark's own arithmetic is the
@@ -1371,7 +1378,13 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
         + "exact over every long; Spark raises in no mode"),
       Row("CAST(dt AS INTERVAL HOUR)", "the whole days, then the whole hours of the rest, which "
         + "is under a day"),
-      Row("CAST(dt AS INTERVAL MINUTE)", "the same form one unit down"))),
+      Row("CAST(dt AS INTERVAL MINUTE)", "the same form one unit down"),
+      Row("make_dt_interval(i, i, i)", "the days, the hours and the minutes in microseconds, "
+        + "summed in Spark's order: the days are guarded to the ints whose product fits and each "
+        + "sum is checked, so a batch Spark raises on declines",
+        domain = Some(s"i BETWEEN -$makeDtLimit AND $makeDtLimit")),
+      Row("make_dt_interval(0, i, 0, d9)", "the seconds are their DECIMAL(18, 6)'s unscaled "
+        + "value; no hours beside no days leave the long, so nothing is checked"))),
 
     Family("Integer arithmetic", predicates = false, Seq(
       Row("i + 1", "checked under ANSI; the legacy mode wraps as Spark does and declines nothing",
@@ -4249,6 +4262,7 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
     "abs(ym)" -> Refined("abs(ym)"),
     "ym - ymm" -> Refined("a - b"),
     // `make_ym_interval(year(d), month(d)) * 2`: no refinement states make_ym_interval.
+    "make_dt_interval(i, i, i)" -> Proved("dt_arith.smt2"),
     "CAST(ymy AS INT)" -> Owed(490),
     "CAST(ym AS INTERVAL YEAR)" -> Owed(490),
     "CAST(i AS INTERVAL YEAR)" -> Exhausted("VarkaEmitterIntervalCastSuite",
