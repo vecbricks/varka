@@ -1846,26 +1846,26 @@ The *Switches* column names the family switches that keep the row off Varka, eac
 
 | Expression | Switches | Domain | Notes | 128-bit lanes |
 |---|---|---|---|---|
-| `y1 % i` | `intArithmetic` | `CASE WHEN y1 IS NOT NULL THEN i <> 0 END` | Java's truncated remainder, the dividend's sign, through doubles: a zero divisor raises REMAINDER_BY_ZERO under ANSI, so the batch declines and the row engine raises; the legacy mode answers null | not audited |
-| `pmod(s1, i)` | `intArithmetic` | `CASE WHEN s1 IS NOT NULL THEN i <> 0 END` | MathUtils.pmod, its wrap at r + n included, so pmod(-1, -2147483648) is 2147483647; raises REMAINDER_BY_ZERO under ANSI | not audited |
-| `try_mod(y1, i)` | `intArithmetic` |  | null on a zero divisor in every mode | not audited |
-| `i % 7` | `intArithmetic` |  | a non-zero literal divisor has no zero test: a - (i / 7) * 7 over the multiply-high quotient | not audited |
-| `pmod(i, -7)` | `intArithmetic` |  | a negative divisor answers a non-positive remainder: the row engine's (r + n) % n where r < 0, a second remainder by the literal | not audited |
-| `pmod(i, 7)` | `intArithmetic` |  | r + (7 & (r >> 31)), the divisor added where the remainder is negative | not audited |
-| `pmod(i, 8)` | `intArithmetic` |  | a power of two is i & 7, two's complement's non-negative residue | not audited |
-| `i % -2147483648` | `intArithmetic` |  | 0 where i is -2147483648 and i everywhere else | not audited |
-| `s1 % s2` | `intArithmetic` | `CASE WHEN s1 IS NOT NULL THEN s2 <> 0 END` | two SMALLINT operands divide through floats at the int lane's count, exact below 2^24, and narrow back; raises REMAINDER_BY_ZERO under ANSI | not audited |
-| `y1 % y2` | `intArithmetic` | `CASE WHEN y1 IS NOT NULL THEN y2 <> 0 END` | two TINYINT operands through floats, as SMALLINT ones | not audited |
-| `pmod(s1, s2)` | `intArithmetic` | `CASE WHEN s1 IS NOT NULL THEN s2 <> 0 END` | the int pmod over the widened operands, whose r + n never wraps | not audited |
-| `pmod(y1, y2)` | `intArithmetic` | `CASE WHEN y1 IS NOT NULL THEN y2 <> 0 END` | the int pmod over the widened operands | not audited |
-| `try_mod(s1, s2)` | `intArithmetic` |  | null on a zero divisor in every mode | not audited |
-| `pmod(s1, -3S)` | `intArithmetic` |  | a narrow literal divisor takes the int constant forms, narrowed | not audited |
-| `y1 div i` | `intArithmetic` | `CASE WHEN y1 IS NOT NULL THEN i <> 0 END` | a BIGINT: the int quotient through doubles, widened; a zero divisor raises DIVIDE_BY_ZERO under ANSI, so the batch declines; the legacy mode answers null | not audited |
-| `i div -1` | `intArithmetic` |  | -2147483648 div -1 is 2^31: the long negation of the widened i | not audited |
-| `i div s1` | `intArithmetic` | `CASE WHEN i IS NOT NULL THEN s1 <> 0 END` | -2147483648 div -1 is 2^31: the saturated int quotient plus one at the long lane | not audited |
-| `i div 7` | `intArithmetic` |  | a non-zero literal divisor has no zero test: the multiply-high quotient, widened | not audited |
-| `i div -2147483648` | `intArithmetic` |  | 1 where i is -2147483648 and 0 everywhere else | not audited |
-| `s1 div s2` | `intArithmetic` | `CASE WHEN s1 IS NOT NULL THEN s2 <> 0 END` | a BIGINT of two SMALLINT operands: the quotient through floats, widened, -32768 div -1 an int | not audited |
+| `y1 % i` | `intArithmetic` | `CASE WHEN y1 IS NOT NULL THEN i <> 0 END` | Java's truncated remainder, the dividend's sign, through doubles: a zero divisor raises REMAINDER_BY_ZERO under ANSI, so the batch declines and the row engine raises; the legacy mode answers null | vector |
+| `pmod(s1, i)` | `intArithmetic` | `CASE WHEN s1 IS NOT NULL THEN i <> 0 END` | MathUtils.pmod, its wrap at r + n included, so pmod(-1, -2147483648) is 2147483647; raises REMAINDER_BY_ZERO under ANSI | vector |
+| `try_mod(y1, i)` | `intArithmetic` |  | null on a zero divisor in every mode | vector |
+| `i % 7` | `intArithmetic` |  | a non-zero literal divisor has no zero test: a - (i / 7) * 7 over the multiply-high quotient | vector |
+| `pmod(i, -7)` | `intArithmetic` |  | a negative divisor answers a non-positive remainder: the row engine's (r + n) % n where r < 0, a second remainder by the literal | vector |
+| `pmod(i, 7)` | `intArithmetic` |  | r + (7 & (r >> 31)), the divisor added where the remainder is negative | vector |
+| `pmod(i, 8)` | `intArithmetic` |  | a power of two is i & 7, two's complement's non-negative residue | vector |
+| `i % -2147483648` | `intArithmetic` |  | 0 where i is -2147483648 and i everywhere else | vector |
+| `s1 % s2` | `intArithmetic` | `CASE WHEN s1 IS NOT NULL THEN s2 <> 0 END` | two SMALLINT operands divide through floats at the int lane's count, exact below 2^24, and narrow back; raises REMAINDER_BY_ZERO under ANSI | vector |
+| `y1 % y2` | `intArithmetic` | `CASE WHEN y1 IS NOT NULL THEN y2 <> 0 END` | two TINYINT operands through floats, as SMALLINT ones | vector |
+| `pmod(s1, s2)` | `intArithmetic` | `CASE WHEN s1 IS NOT NULL THEN s2 <> 0 END` | the int pmod over the widened operands, whose r + n never wraps | vector |
+| `pmod(y1, y2)` | `intArithmetic` | `CASE WHEN y1 IS NOT NULL THEN y2 <> 0 END` | the int pmod over the widened operands | vector |
+| `try_mod(s1, s2)` | `intArithmetic` |  | null on a zero divisor in every mode | vector |
+| `pmod(s1, -3S)` | `intArithmetic` |  | a narrow literal divisor takes the int constant forms, narrowed | vector |
+| `y1 div i` | `intArithmetic` | `CASE WHEN y1 IS NOT NULL THEN i <> 0 END` | a BIGINT: the int quotient through doubles, widened; a zero divisor raises DIVIDE_BY_ZERO under ANSI, so the batch declines; the legacy mode answers null | not emitted: an ANSI integral division in a kernel driven at a 64-bit lane, on an x86 host whose 64-bit species have two lanes or fewer: its zero test's mask joins the drive lane's long masks, which C2 does not lower there, so the kernel would run the Vector API's Java fallback |
+| `i div -1` | `intArithmetic` |  | -2147483648 div -1 is 2^31: the long negation of the widened i | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
+| `i div s1` | `intArithmetic` | `CASE WHEN i IS NOT NULL THEN s1 <> 0 END` | -2147483648 div -1 is 2^31: the saturated int quotient plus one at the long lane | not emitted: an ANSI integral division in a kernel driven at a 64-bit lane, on an x86 host whose 64-bit species have two lanes or fewer: its zero test's mask joins the drive lane's long masks, which C2 does not lower there, so the kernel would run the Vector API's Java fallback |
+| `i div 7` | `intArithmetic` |  | a non-zero literal divisor has no zero test: the multiply-high quotient, widened | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
+| `i div -2147483648` | `intArithmetic` |  | 1 where i is -2147483648 and 0 everywhere else | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
+| `s1 div s2` | `intArithmetic` | `CASE WHEN s1 IS NOT NULL THEN s2 <> 0 END` | a BIGINT of two SMALLINT operands: the quotient through floats, widened, -32768 div -1 an int | not emitted: an ANSI integral division in a kernel driven at a 64-bit lane, on an x86 host whose 64-bit species have two lanes or fewer: its zero test's mask joins the drive lane's long masks, which C2 does not lower there, so the kernel would run the Vector API's Java fallback |
 
 #### Rounding
 
