@@ -163,8 +163,8 @@ milestone 9 (rows 682 to 690). `BoundedDivide` is a ready example of a form nobo
 - `VarkaEmitCostTable.java` holds fitted prices: **bytes and call sites, not time**, at 16 int lanes
   and default options. Some prices are negative (`And/INT`, `:55`). On methods of 2,000 to 7,999
   bytes the median error is 2.5% (`emit_cost_audit.json`).
-- **No committed table gives the time of a node.** `m9/VARKA-662.md` 4.8 to 4.10 gives times for one
-  family and warns that a chain is not the sum of its parts.
+- **No committed table gives the time of a node.** `m9/VARKA-662.md` 4.10 warns that a chain is not
+  the sum of its parts, and row 662 times whole loops of one family.
 - Sharing can lose. 64 outputs `year(d) + k` take 2.6 ns a row in 5 methods and 243.1 ns in one
   method past the call-site budget (`VarkaSharedPrefixBenchmark-jdk25-results.txt`).
 

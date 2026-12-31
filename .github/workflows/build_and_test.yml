@@ -161,11 +161,13 @@ jobs:
             transpile=false
             static_only=false
             if [ -n "$VARKA_DIFF_BASE" ] && [ -n "$VARKA_DIFF_HEAD" ]; then
-              changed_files=$(git diff --name-only "$VARKA_DIFF_BASE" "$VARKA_DIFF_HEAD" 2>/dev/null)
+              changed_files=$(git diff --name-only --no-renames "$VARKA_DIFF_BASE" \
+                "$VARKA_DIFF_HEAD" 2>/dev/null)
             else
-              changed_files=$(git diff --name-only "$APACHE_SPARK_REF" \
+              changed_files=$(git diff --name-only --no-renames "$APACHE_SPARK_REF" \
                 "${VARKA_DIFF_HEAD:-HEAD}" 2>/dev/null)
             fi
+            # A moved file is listed by its old path too, which a suite may still read.
             # Printed because its size is the tell. The first form is the pull request's own
             # change - the branch's head, not its merge with master (VARKA-590), against its merge
             # base with Varka's master, both set by checkout-and-sync. The second is the fallback
@@ -1117,7 +1119,7 @@ jobs:
         master: ${{ needs.precondition.outputs.varka_master }}
         tree: ${{ needs.precondition.outputs.tree_sha }}
     # A Varka pull request stays under 1000 changed lines of hand-written source and docs
-    # (VARKA-554), against the merge base the checkout found; a run of master counts nothing.
+    # (VARKA-554), against a merge base with Varka's master; a run of master counts nothing.
     # Here because this job runs on every change, and first because it reads git alone. It
     # does not stop the job: the lint steps after it still run, and the job's last step fails
     # it if this one failed, so an oversized change is still linted (VARKA-588).
@@ -1144,8 +1146,23 @@ jobs:
         case "${GITHUB_HEAD_REF:-$GITHUB_REF_NAME}" in varka-sync-apache-*)
           git fetch -q https://github.com/apache/spark.git master:refs/apache/master || true ;;
         esac
-        python3 dev/varka_msg_check.py size --base "$VARKA_DIFF_BASE" \
-          --head "${VARKA_DIFF_HEAD:-HEAD}"
+        # A rerun of the failed jobs keeps the master the first attempt pinned. A stacked pull
+        # request is rerun once its parent has merged, so its lines are also counted from each
+        # merge base with master as it is now, which holds the parent's commits. Every base is an
+        # ancestor of the head that master has, so each count holds all of this change, and maybe
+        # some of master's: the smallest is the closest, and one under the cap is enough.
+        head="${VARKA_DIFF_HEAD:-HEAD}"
+        bases="$VARKA_DIFF_BASE"
+        if git fetch -q "${VARKA_UPSTREAM_URL:-https://github.com/vecbricks/varka.git}" \
+            +master:refs/varka/size-master; then
+          bases="$bases $(git merge-base --all refs/varka/size-master "$head" || true)"
+        fi
+        for base in $bases; do
+          if python3 dev/varka_msg_check.py size --base "$base" --head "$head"; then
+            exit 0
+          fi
+        done
+        exit 1
     - name: Setup build environment
       uses: ./.github/actions/setup-build-env
       with:
@@ -2129,10 +2146,13 @@ jobs:
         python3 dev/varka_msg_check.py --selftest
         python3 dev/varka_merge_pr.py --self-test
         python3 dev/varka_merge_check.py --selftest
+        python3 dev/varka_batch.py --selftest
         python3 dev/varka_matrix_shards.py --selftest
         python3 dev/varka_bench_cpu_retry.py --selftest
         python3 dev/varka_matrix_stragglers.py --selftest
         python3 dev/varka_cpu_class.py --selftest
+        python3 dev/varka_never_slower.py --selftest
+        python3 dev/varka_never_slower.py lint
         python3 dev/varka_bench_sections.py --selftest
         python3 dev/varka_bench_diff.py --selftest
         dev/varka_bench_regen.sh --selftest
@@ -2140,6 +2160,7 @@ jobs:
         python3 dev/varka_accel_bench.py selftest
         dev/varka_precommit.sh --selftest
         dev/varka_surface_build.sh --selftest
+        dev/varka_regen_apply.sh --self-test
         dev/varka_ops/review-covers.sh --self-test
         python3 dev/varka_ops/stale_prs.py --self-test
         python3 dev/varka_plan_lint.py --self-test

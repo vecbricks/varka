@@ -17,6 +17,8 @@
 
 package org.apache.spark.sql.execution
 
+import org.apache.arrow.vector.{BaseFixedWidthVector, BitVectorHelper}
+
 import org.apache.spark.TaskContext
 import org.apache.spark.sql.QueryTest
 import org.apache.spark.sql.catalyst.expressions.{Alias, And, Attribute, AttributeReference, DateAdd, EqualTo, GreaterThan, IsNotNull, LessThan, Literal, Rand, Round}
@@ -27,10 +29,10 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaTestWatchdog
 import org.apache.spark.sql.execution.vectorized.OnHeapColumnVector
 import org.apache.spark.sql.internal.SQLConf
 import org.apache.spark.sql.test.SharedSparkSession
-import org.apache.spark.sql.types.{DateType, DecimalType, DoubleType, IntegerType, LongType,
-  StringType}
+import org.apache.spark.sql.types.{DateType, DayTimeIntervalType, DecimalType, DoubleType,
+  IntegerType, LongType, StringType, TimestampNTZType, TimestampType, TimeType}
 import org.apache.spark.sql.util.ArrowUtils
-import org.apache.spark.sql.vectorized.ColumnarBatch
+import org.apache.spark.sql.vectorized.{ArrowColumnVector, ColumnarBatch}
 
 /**
  * Unit tests for the two Varka filter nodes (VARKA-21): [[VarkaFilterExec]] - the mask kernel
@@ -163,6 +165,75 @@ class VarkaFilterExecSuite extends QueryTest with SharedSparkSession with VarkaT
     val plan = columnarNode(
       dLess10, Seq(BatchSpec("arrow", Seq(dates, ints))), Seq(attrD, intAttr))
     assert(batchRows(plan) === Seq(Seq(1, 7), Seq(3, null)))
+  }
+
+  test("a column of every 8-byte type keeps its bits and nulls through the compaction") {
+    // Values and nulls are written to and read from Arrow's buffers, so one loop serves the six
+    // types and all 64 bits are compared. The condition reads the date alone. 200 rows end in a
+    // partial word and select two rows in three; column 0 has no null.
+    val rows = 200
+    val types = Seq(LongType, DoubleType, TimestampType, TimestampNTZType, TimeType(),
+      DayTimeIntervalType())
+    def value(c: Int, i: Int): Long = (c * rows + i + 1) * 0x9E3779B97F4A7C15L
+    def isNull(c: Int, i: Int): Boolean = c > 0 && (i + c) % 5 == 0
+    val selected = (0 until rows).filter(_ % 3 != 0)
+    val allocator = ArrowUtils.rootAllocator.newChildAllocator("varka-test", 0, Long.MaxValue)
+    val context = TaskContext.empty()
+    TaskContext.setTaskContext(context)
+    try {
+      val dates = VarkaColumnarToRowExecSuite.buildBatch(
+        BatchSpec("arrow", Seq((0 until rows).map(i => Int.box(if (i % 3 == 0) 50 else 1)))),
+        Seq(attrD), allocator)
+      val sources = types.zipWithIndex.map { case (dt, c) =>
+        val vector = ArrowUtils.toArrowField(s"c$c", dt, nullable = true, "UTC")
+          .createVector(allocator).asInstanceOf[BaseFixedWidthVector]
+        assert(vector.getTypeWidth === 8, s"$dt")
+        vector.allocateNew(rows)
+        for (i <- 0 until rows) {
+          vector.getDataBuffer.setLong(i * 8L, value(c, i))
+          if (isNull(c, i)) {
+            vector.setNull(i)
+          } else {
+            BitVectorHelper.setBit(vector.getValidityBuffer, i.toLong)
+          }
+        }
+        vector.setValueCount(rows)
+        vector
+      }
+      val batch = new ColumnarBatch(
+        (dates.column(0) +: sources.map(new ArrowColumnVector(_))).toArray)
+      batch.setNumRows(rows)
+      val attrs = attrD +: types.zipWithIndex.map { case (dt, c) =>
+        AttributeReference(s"c$c", dt)()
+      }
+      val kernels = new VarkaFilterEvaluator(dLess10, attrs, false, "Filter")
+      assert(kernels.canRun(batch))
+      // What stays allocated after a batch is released is the selection buffer, which is reused.
+      val left = (0 until 2).map { _ =>
+        val out = kernels.filterCompact(batch)
+        assert(out.numRows() === selected.size)
+        types.zipWithIndex.foreach { case (dt, c) =>
+          val copy = out.column(c + 1).asInstanceOf[ArrowColumnVector].getValueVector
+            .asInstanceOf[BaseFixedWidthVector]
+          assert(copy.getClass === sources(c).getClass, s"$dt")
+          assert(copy.getValueCount === selected.size, s"$dt")
+          selected.zipWithIndex.foreach { case (i, pos) =>
+            assert(copy.isNull(pos) === isNull(c, i), s"$dt, row $i")
+            if (!isNull(c, i)) {
+              assert(copy.getDataBuffer.getLong(pos * 8L) === value(c, i), s"$dt, row $i")
+            }
+          }
+        }
+        kernels.release(out)
+        ArrowUtils.rootAllocator.getAllocatedMemory
+      }
+      assert(left.distinct.size === 1, s"a released batch left memory allocated: $left")
+      batch.close()
+    } finally {
+      context.markTaskCompleted(None)
+      TaskContext.unset()
+      allocator.close()
+    }
   }
 
   test("a column outside the typed compaction goes through the generic row pass") {

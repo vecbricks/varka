@@ -11,12 +11,12 @@ VARKA-241 added the long lane's division forms, and VARKA-242 the calendar's div
 | `java.smt2` | the prelude: Java's `int` and `long` operators over SMT-LIB's integers, each defined as the JLS defines it, and doubles by their rounding | hand |
 | `java_check.smt2` | the prelude against the JVM: each operator over boundary operands, the expected values computed by Java | `VarkaProofFiles` |
 | `int_mulhi_divide.smt2` | the int lane's multiply-high division (VARKA-149) exact for every divisor in use, with `signedMagic`'s constants | `VarkaProofFiles` |
-| `long_divide.smt2` | the long lane's division forms (floor and, for a day, truncating) exact under `ConstDivide.EXACT_DIVIDEND_BOUND` for every divisor in use (the day split's division of a remainder under `2D` only for the coverage rows' divisors, 24 and 3, VARKA-103), and the conversion form's exact bound past it (VARKA-241); `VarkaDivisorProofSuite` fails on a divisor the compiler builds that it leaves out (VARKA-496), `time_bucket`'s width apart, the query's literal, of which the coverage rows' are proven (VARKA-339) | `VarkaProofFiles` |
+| `long_divide.smt2` | the long lane's division forms (floor and, for a day, truncating) exact under `ConstDivide.EXACT_DIVIDEND_BOUND` for every divisor in use (the day split's division of a remainder under `2D` only for the coverage rows' divisors, 24 and 3, VARKA-103), and the conversion form's exact bound past it (VARKA-241); `VarkaDivisorProofSuite` fails on a divisor the compiler builds that it leaves out (VARKA-496), `time_bucket`'s width apart, the query's literal, proven for any divisor (VARKA-339) | `VarkaProofFiles` |
 | `chrono_divide.smt2` | every calendar division site (`ChronoDivide`): the magic form with its carry exact over the site's dividends and first failing where the table says, and both double forms exact over the range (VARKA-242) | `VarkaProofFiles` |
-| `floor_mod7.smt2` | `emitFloorMod7`'s three forms, `Math.floorMod(v, 7)` for every int, by lemmas over each fold's digits (VARKA-242) | `VarkaProofFiles` |
+| `floor_mod7.smt2` | `emitFloorMod7`'s four forms, `Math.floorMod(v, 7)` for every int, by lemmas over each fold's digits (VARKA-242), and `LOW_PRODUCT`'s last step, a multiply that wraps, by one lemma for the wrap and one for the top bits (VARKA-826) | `VarkaProofFiles` |
 | `leap_hash.smt2` | the leap flag's perfect hash and its unsigned compare exact over every biased year to `LEAP_HASH_MAX_BIASED_YEAR`, over bit-vectors (VARKA-242) | `VarkaProofFiles` |
 | `value_range.smt2` | the value-range lattice (`VarkaValueRange.Bounded`): each of its eleven operations sound over symbolic ends, `mul` over the reals, every stated rule pinned to the code at sample intervals (VARKA-281) | `VarkaProofFiles` |
-| `range_analysis.smt2` | the range analysis's arithmetic arms (`VarkaRangeAnalysis`) sound over Java's wrapping, in the witness form below, each pinned to the analysis's own answer on a sample tree (VARKA-281); and that a checked int `+`, `-`, `*` or negation whose check the compiler removes does not overflow on the lane values, an operand past int32 read as any int | `VarkaProofFiles` |
+| `range_analysis.smt2` | the range analysis's arithmetic arms (`VarkaRangeAnalysis`) sound over Java's wrapping, in the witness form below, each pinned to the analysis's own answer on a sample tree (VARKA-281); and that a checked int `+`, `-`, `*` or negation whose check the compiler removes does not overflow on the lane values, an operand past int32 read as any int; the leaves, division by any constant with the divisor symbolic, and the arms that rest on a premise (a guard, the producer guard under `ARMED`, the admission of a calendar node), each premise stated as an assertion ("The range analysis, arm by arm") | `VarkaProofFiles` |
 | `range_calendar.smt2` | the analysis's calendar rules - `add_months` with the month count symbolic, `last_day`, `trunc`, `make_date`, the fields - over `java.time`'s closed forms, pinned to the JVM; swept independently by `VarkaRangeRulesSuite` (VARKA-281) | `VarkaProofFiles` |
 | `time_bounds.smt2` | the six bounds `VarkaTimeCompiler` states on the long lane, under the `TIME` type's range (VARKA-281) | `VarkaProofFiles` |
 | `zone_fold.smt2` | the sum of an instant and the offset of a time zone that never changes, as `VarkaZoneCompiler` emits it: no wrap under its 18-hour guard for any offset, and a wrap one microsecond outside (VARKA-657) | `VarkaProofFiles` |
@@ -149,6 +149,87 @@ The leaves are premises, not theorems. A bare date column's interval is the colu
 discharged at run time - a compile that rests on it guards the column in the kernel, which declines
 a batch with a live day outside it - so what is proven here holds of every batch a kernel
 serves; before, it was assumed, and a cached far day was served wrong.
+
+`VarkaRangeProofsSuite` holds the analysis to these files. It lists every record of the IR with
+sample trees, the queries (`INT` or `DAY`, guards armed or not) the analysis answers each for, and
+either the proofs of those answers - a check's label here, or a test that enforces a premise - or
+the reason nothing is claimed. It fails on a record with no entry, on an arm that starts or stops
+answering a sample, and on a named proof that is gone, so a new node or a new claim is not left
+unproven by silence. It sees an arm only through its samples; `VarkaRangeHoles` searches generated
+trees beside it.
+
+The suite's `INT` and `DAY` are the two kinds. "Lanes" says which lanes are answered; a lane or
+kind not named is unknown. "Child" says what the claim needs of a child that may have wrapped past
+its lane, and what gives it that. `ra` is `range_analysis.smt2`, `rc` is `range_calendar.smt2`.
+A claim marked *premise* is not derived from the node: its `ra` check assumes what a guard or the
+compiler enforces, and only pins the analysis's ends to it; the enforcement is the test's.
+
+| arm or helper | kinds, lanes | claim | child | proof |
+| :--- | :--- | :--- | :--- | :--- |
+| `ColumnRef` | `DAY`, int | the column bound | *premise*: guarded where an answer rests on it | `VarkaGuardEdgeSuite`, the column bound |
+| `ColumnRef` | `INT`, byte and short | the type's range | none: the representation | `ra` |
+| `LiteralSlot` | `DAY` int; `INT` int and long | `[v, v]`; int under `INT`: `[-\|v\|, \|v\|]` | none | `ra` |
+| `NullValue` | both, int; `INT`, long | `[0, 0]` | *premise*: a null's vector is zero | `ra` |
+| `GuardedRange` | both, int; `INT`, long | its bounds | none: *premise*, the guard (under `NULL`, live lanes only) | guard edges; `narrow_range.smt2` |
+| `GuardedDay` | `DAY`, int | `NARROW` | none: *premise*, the guard | guard edges |
+| `AddDays`, `SubDays`, literal (`dayShift`) | `DAY`, int | child moved by `v` | may have wrapped: holds modulo 2^32 | `ra` |
+| `AddDays`, `SubDays`, column (`dayShift`) | `DAY` under `ARMED`, int | `NARROW`, the child's range known | may have wrapped: *premise*, the producer guard checks the result | guard edges |
+| `NextDay`, `ThursdayOf` | `DAY`, int | child + `[1, 7]`, `[-3, 3]` | may have wrapped: modulo 2^32 | `ra` |
+| `LastDay`, `TruncDate`, `TruncDateDynamic` | `DAY`, int | child + `[0, 30]`, `[-365, 0]` | must not have: *premise*, the compiler admits the day | `ra`, `rc` |
+| `AddMonths` (`addMonths`) | `DAY`, int | child + 28 to 31 days a month | must not have: admitted day; a column count is guarded | `ra`, `rc` |
+| `MakeDate` | `DAY`, int | `MAKE_DATE` | not asked: *premise*, the year guard | `rc` |
+| `Year`, `Month`, `DayOfMonth`, `Quarter`, `DayOfYear`, `WeekOfYear` (`field`) | `INT`, int | `[-m, m]` | not asked: *premise*, admitted day | `rc`, `VarkaRangeRulesSuite` |
+| `DayOfWeek`, `DayOfWeekIso`, `WeekDay` (`field`) | `INT`, int | `[-m, m]` | not asked: holds of any int day | `rc`, `VarkaRangeRulesSuite` |
+| `Greatest`, `Least`, `IfElse` (`hull`) | `DAY`, int | the hull | may have wrapped: modulo 2^32 | `ra` |
+| `DateDiff` (`dateDiff`) | `INT`, int | `[-m, m]` | must not have: an operand past int32 gives unknown | `ra` |
+| `CondValue` | `INT`, int and long | `[0, 1]` on live rows | none | `ra` |
+| `IntArith` `+ - *` (`arith`, `combine`), `IntNeg` | `INT`, int | the lattice's operation | may have wrapped: modulo 2^32; `abs` is unknown | `ra`, `value_range.smt2` |
+| the same on the long lane | `INT`, long | the lattice's operation | must not have: a long interval saturates to unknown | `ra` |
+| `ConstDivide`, int | `INT`, int | `divideBy` of the child, of the int range past int32 (`onIntLane`) | may have wrapped: the int range then | `ra`, any divisor |
+| `ConstDivide`, long | `INT`, long | `divideBy` of the child | must not have: saturation; the lowering is `/` under the builder's dividend bound | `ra`, any divisor; `long_divide.smt2`, `VarkaDivisorProofSuite` |
+| `BoundedDivide` | `INT`, int | `[0, (bound - 1) / d]` | *premise*: the dividend in `[0, bound)`; no compiler site builds the node | `ra` |
+| `BitCount` | `INT`, int | `[0, 64]` | none | `ra` |
+| `WidenLane` | `INT`, int and long | the child's interval; from int to long, the int range where the child leaves it | may have wrapped: the int range then | `ra` |
+| `NarrowLane` | `INT`, int | `[0, 64]` over `BitCount`, else unknown | none | `ra` |
+| `ToLocal` | `INT`, long | child + 18 hours either way | must not have: saturation; *premise*, an offset is within 18 hours | `ra`, `VarkaChronoZoneSuite` |
+| `onIntLane` (an operand) | | the interval, or any int past int32 | it is what reads a wrapped child | `ra`, "Lane range" |
+| `operationMagnitude`, `cannotOverflow`, int | | no overflow where at most `Int.MaxValue` | may have wrapped: operands through `onIntLane` | `ra`, "Removed check" |
+| `cannotOverflow`, long | | no overflow where the range is bounded | must not have: saturation | `ra`, the long lane |
+| `boundedByIntMax` | | the lane lies within the magnitude | must not have: true when it answers yes | `ra` |
+| `guardColumns` | | not a claim: wraps the column in the guard | | `VarkaRangeAnalysisSuite`, `VarkaGuardEdgeSuite` |
+| `dayRange` | `DAY`, int | `range` under `ARMED` below a calendar consumer, else `NONE` | | the rows above |
+| `shiftNeedsNoCheck`, literal offset | `DAY`, int | the moved day is an int32: the exact sum | the operand's lane is its exact day | `ra` |
+| `shiftNeedsNoCheck`, column offset | `DAY`, int | a sum that wrapped fails the consumer's guard | *premise*: a calendar consumer guards the sum; the operand within 2^30 | `ra`, guard edges |
+| `clearOfDateEnds` | `DAY`, int | `next_day`, and `trunc` to a week over `d - 7`, stay in int32 from `Int.MinValue + 11` to `Int.MaxValue - 7` | the operand's lane is its exact day | `ra` |
+
+Every day node's lane is its exact day: a guarded column, an admitted shift or calendar result.
+A `TIMESTAMP_NTZ`'s date is admitted untested, within 106,751,992 days of the epoch.
+
+Nothing is claimed of the decimal nodes, `WordConst`, `BitOp`, `ConvertLane`, `ReinterpretLane`,
+the math, rounding and hash nodes, `CanonicalFloat`, `BoolOutput` and the conditions; the suite
+gives each its reason.
+
+A `ConstDivide` by -1 is refused by the plan, so the one quotient that leaves a lane is never
+emitted. The divisions of the lattice are proven for every divisor; what a lowering computes is
+the division proofs' subject.
+
+### Any long divisor
+
+`time_bucket` over a `TIMESTAMP_NTZ` divides by the query's width. For integers
+`0 <= v < 2^52` and `d >= 1` with `q = floor(v / d)`: where `d` divides `v` the quotient `q` is a
+double and the division gives it; otherwise `v / d` is at least `1 / d` from both `q` and `q + 1`,
+and rounding moves it by at most `(v / d) / (2^53 - 1)`, which is less than `1 / d`, so the
+truncated double quotient is `q`. `long_divide.smt2` ("any width") proves this with `d` free, for
+the conversion form and the magic form's floor; a negative dividend mirrors. The three sites of
+`VarkaTimeCompiler.bucketStart` keep their dividends there:
+
+| site | dividend | bound the node states |
+| :--- | :--- | :--- |
+| a width dividing a day | the time of day, `[0, D)` | `D` |
+| `n` whole days | the day count moved down by `n - 1` | `DAY_QUOTIENT_MAGNITUDE + n - 1` |
+| any other width `b <= 2^51` | the difference the guard holds to `2^52 - b`, moved down by `b - 1` | `EXACT_DIVIDEND_BOUND` (`2^52`) |
+
+That the compiler passes these bounds is read from the code; no test pins them.
 
 ## Adding a proof
 

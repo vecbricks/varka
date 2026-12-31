@@ -32,8 +32,9 @@ import java.util.List;
  * instants read in UTC: the twin fuses today, and its difference from the form is the zone's
  * price.
  *
- * <p>A baseline is only one while nothing fuses. Every {@code TIMESTAMP} form is listed
- * {@code Fusion.NONE} in {@link #forms()}; the run and the class's queries suite fail
+ * <p>A baseline is only one while nothing fuses. A {@code TIMESTAMP} form is listed
+ * {@code Fusion.NONE} in {@link #forms()} until a row fuses it, as the sum with a literal under a
+ * day is; the run and the class's queries suite fail
  * when a section's plan has another class. A row that fuses a form sets the form's class
  * in its line of {@link #forms()} and, for a lead form, what its kernel does with the
  * batches of the ten years, which span more changes of offset than a kernel's form may
@@ -60,11 +61,11 @@ public class VarkaTimestampArithmeticBaselineBenchmark extends VarkaTimestampBas
    */
   static List<Form> forms() {
     return List.of(
-        Form.lead("ts@ + INTERVAL '1' DAY", Fusion.NONE, BatchCheck.KERNEL),
+        Form.lead("ts@ + INTERVAL '1' DAY", Fusion.WHOLE, BatchCheck.ALL_FALL_BACK),
         Form.one("ts@ - ts2@", Fusion.NONE),
         Form.one("ts@ + dt#", Fusion.NONE),
         Form.one("ts@ + INTERVAL '1' MONTH", Fusion.NONE),
-        Form.one("ts@ + INTERVAL '1' HOUR", Fusion.NONE),
+        Form.one("ts@ + INTERVAL '1' HOUR", Fusion.WHOLE),
         Form.one("timestampadd(HOUR, q#, ts@)", Fusion.NONE),
         Form.one("timestampadd(DAY, q#, ts@)", Fusion.NONE),
         Form.one("timestampadd(MONTH, q#, ts@)", Fusion.NONE),
@@ -104,6 +105,6 @@ public class VarkaTimestampArithmeticBaselineBenchmark extends VarkaTimestampBas
 
   @Override
   List<Timed> timed(boolean declinesLongConditions) {
-    return grid(VIEW, forms());
+    return refusing(grid(VIEW, forms()), declinesLongConditions);
   }
 }
