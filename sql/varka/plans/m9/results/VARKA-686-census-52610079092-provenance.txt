@@ -1,0 +1,8 @@
+suite:       VarkaOperatorCensusSuite, through .github/workflows/varka-width-audit.yml
+run:         https://github.com/MaxGekk/spark/actions/runs/52610079092 (attempt 1, by a push)
+commit:      db1ab744dc2 (branch varka-686a-zone-table)
+date:        2026-12-29T20:44:48Z (the run's start)
+files:       VARKA-686-census-52610079092-x86_64.json, on an AMD EPYC 9V45, at 128, 256 and 512 bits
+             VARKA-686-census-52610079092-aarch64.json, on GitHub's Arm runner, at 128 bits
+             Each is the operator_census.json of the artifact operator-census-<arch>, unchanged.
+read for:    the cells int.MIN, long.gather, long.gather_then_int and long.int_then_gather
