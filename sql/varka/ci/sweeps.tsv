@@ -12,6 +12,8 @@ VarkaEmitterMixedLaneSuite	java	varka.sweep	class	-	varka-sweeps	runs whole; its
 VarkaEmitterNarrowArithSuite	java	varka.sweep	shard	pair for + in	varka-sweeps	SMALLINT pairs for +: 6 sweeps, 1111 s on the laptop
 VarkaEmitterNarrowArithSuite	java	varka.sweep	shard	pair for - in	varka-sweeps	SMALLINT pairs for -: 6 sweeps, 1065 s
 VarkaEmitterNarrowArithSuite	java	varka.sweep	shard	pair for * in	varka-sweeps	SMALLINT pairs for *: 6 sweeps, 1177 s
+VarkaEmitterNarrowArithSuite	java	varka.sweep	shard	pair for % in	varka-sweeps	SMALLINT pairs for % (VARKA-30): 2 sweeps, LEGACY at both arms; not yet timed
+VarkaEmitterNarrowArithSuite	java	varka.sweep	shard	pair for pmod in	varka-sweeps	SMALLINT pairs for pmod (VARKA-30): 2 sweeps, LEGACY at both arms; not yet timed
 VarkaEmitterNarrowArithSuite	java	varka.sweep	shard	oracle's share	varka-sweeps	times the oracle's share of a sweep batch; a few seconds
 VarkaEmitterIntegralCastSuite	java	varka.sweep	shard	every INT value casts to TINYINT	varka-sweeps	INT to TINYINT: 3 sweeps of 2^32, about 3138 s on the laptop at the slowest sweep timed (1046 s)
 VarkaEmitterIntegralCastSuite	java	varka.sweep	shard	every INT value casts to SMALLINT	varka-sweeps	INT to SMALLINT: 3 sweeps of 2^32, about 3138 s on the laptop at the slowest sweep timed (1046 s)

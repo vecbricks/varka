@@ -573,6 +573,39 @@ final class VarkaDivisionLowering {
     }
   }
 
+  /**
+   * {@code [] -> [a / b]}, truncated, for two int vectors in the locals {@code a} and {@code b}
+   * that hold sign-extended {@code TINYINT} or {@code SMALLINT} values: the float route. Both
+   * convert with {@code I2F} into the float species of the same width, which has the int
+   * species' lane count, so there are no halves; the float quotient truncates back by
+   * {@code F2I}. Each operand is at most {@code 2^15} in magnitude and exact as a float, and the
+   * quotient truncates to the true one: a non-integral quotient lies at least {@code 1 / |b|}
+   * from an integer, and the division's error, at most {@code |a / b| * 2^-24}, is smaller than
+   * that for every {@code |a| < 2^24}. A zero divisor's lane is left to the caller, as on the
+   * double route.
+   */
+  static void emitIntFloatDivide(CodeBuilder cb, Lane lane, String species, int a, int b) {
+    cb.aload(a);
+    emitToFloats(cb, species);
+    cb.aload(b);
+    emitToFloats(cb, species);
+    cb.invokevirtual(Lane.FLOAT.vector, "div", Lane.FLOAT.lanewiseVV);
+    cb.getstatic(VECTOR_OPERATORS, "F2I", VO_CONVERSION);
+    cb.getstatic(lane.vector, species, VECTOR_SPECIES);
+    cb.loadConstant(0);
+    cb.invokevirtual(VECTOR, "convertShape", CONVERT_SHAPE);
+    cb.checkcast(lane.vector);
+  }
+
+  /** {@code [v] -> [v as floats]}: {@code I2F} into the float species of the same width. */
+  private static void emitToFloats(CodeBuilder cb, String species) {
+    cb.getstatic(VECTOR_OPERATORS, "I2F", VO_CONVERSION);
+    cb.getstatic(Lane.FLOAT.vector, species, VECTOR_SPECIES);
+    cb.loadConstant(0);
+    cb.invokevirtual(VECTOR, "convertShape", CONVERT_SHAPE);
+    cb.checkcast(Lane.FLOAT.vector);
+  }
+
   /** {@code [v] -> [part of v as doubles]}: {@code I2D} into the double species. */
   private static void emitToDoubles(CodeBuilder cb, String species, int part) {
     cb.getstatic(VECTOR_OPERATORS, "I2D", VO_CONVERSION);

@@ -751,9 +751,10 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
       Row("pmod(x, x2)", "MathUtils.pmod: a negative remainder plus the divisor, then its "
         + "remainder again", domain = Some(remainderDomain("x2"))))),
 
-    // The integral division family's int forms (VARKA-30, parts 30a1 and 30a2): `%`, `try_mod`,
-    // `pmod` and `div` over INT operands, the quotient through doubles. A narrow column meets
-    // the int `i` widened.
+    // The integral division family's int and narrow forms (VARKA-30, parts 30a1 to 30a4):
+    // `%`, `try_mod`, `pmod` and `div` over INT operands, the quotient through doubles; over two
+    // narrow operands through floats; by a literal through the constant forms. A narrow column
+    // meets the int `i` widened.
     Family("Integral division", predicates = false, Seq(
       Row("y1 % i", "Java's truncated remainder, the dividend's sign, through doubles: a zero "
         + "divisor raises REMAINDER_BY_ZERO under ANSI, so the batch declines and the row engine "
@@ -763,14 +764,36 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
         + s"${Int.MinValue}) is ${Int.MaxValue}; raises REMAINDER_BY_ZERO under ANSI",
         domain = Some("CASE WHEN s1 IS NOT NULL THEN i <> 0 END")),
       Row("try_mod(y1, i)", "null on a zero divisor in every mode"),
-      Row("i % 7", "a non-zero literal divisor has no zero test; the constant forms are owed"),
-      Row("pmod(i, -7)", "a negative divisor answers a non-positive remainder"),
+      Row("i % 7", "a non-zero literal divisor has no zero test: a - (i / 7) * 7 over the "
+        + "multiply-high quotient"),
+      Row("pmod(i, -7)", "a negative divisor answers a non-positive remainder: the row engine's "
+        + "(r + n) % n where r < 0, a second remainder by the literal"),
+      Row("pmod(i, 7)", "r + (7 & (r >> 31)), the divisor added where the remainder is negative"),
+      Row("pmod(i, 8)", "a power of two is i & 7, two's complement's non-negative residue"),
+      Row(s"i % ${Int.MinValue}", s"0 where i is ${Int.MinValue} and i everywhere else"),
+      Row("s1 % s2", "two SMALLINT operands divide through floats at the int lane's count, "
+        + "exact below 2^24, and narrow back; raises REMAINDER_BY_ZERO under ANSI",
+        domain = Some("CASE WHEN s1 IS NOT NULL THEN s2 <> 0 END")),
+      Row("y1 % y2", "two TINYINT operands through floats, as SMALLINT ones",
+        domain = Some("CASE WHEN y1 IS NOT NULL THEN y2 <> 0 END")),
+      Row("pmod(s1, s2)", "the int pmod over the widened operands, whose r + n never wraps",
+        domain = Some("CASE WHEN s1 IS NOT NULL THEN s2 <> 0 END")),
+      Row("pmod(y1, y2)", "the int pmod over the widened operands",
+        domain = Some("CASE WHEN y1 IS NOT NULL THEN y2 <> 0 END")),
+      Row("try_mod(s1, s2)", "null on a zero divisor in every mode"),
+      Row("pmod(s1, -3S)", "a narrow literal divisor takes the int constant forms, narrowed"),
       Row("y1 div i", "a BIGINT: the int quotient through doubles, widened; a zero divisor "
         + "raises DIVIDE_BY_ZERO under ANSI, so the batch declines; the legacy mode answers null",
         domain = Some("CASE WHEN y1 IS NOT NULL THEN i <> 0 END")),
-      Row("i div -1", s"${Int.MinValue} div -1 is 2^31: the saturated int quotient plus one at "
-        + "the long lane"),
-      Row("i div 7", "a non-zero literal divisor has no zero test")))
+      Row("i div -1", s"${Int.MinValue} div -1 is 2^31: the long negation of the widened i"),
+      Row("i div s1", s"${Int.MinValue} div -1 is 2^31: the saturated int quotient plus one at "
+        + "the long lane", domain = Some("CASE WHEN i IS NOT NULL THEN s1 <> 0 END")),
+      Row("i div 7", "a non-zero literal divisor has no zero test: the multiply-high "
+        + "quotient, widened"),
+      Row(s"i div ${Int.MinValue}", s"1 where i is ${Int.MinValue} and 0 everywhere else"),
+      Row("s1 div s2", "a BIGINT of two SMALLINT operands: the quotient through floats, "
+        + "widened, -32768 div -1 an int",
+        domain = Some("CASE WHEN s1 IS NOT NULL THEN s2 <> 0 END"))))
   )
 
   /**

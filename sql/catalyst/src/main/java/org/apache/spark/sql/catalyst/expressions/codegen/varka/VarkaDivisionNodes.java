@@ -360,10 +360,17 @@ public interface VarkaDivisionNodes {
    * is: {@code NULL} nulls a lane whose divisor is 0, the legacy mode's and {@code try_mod}'s
    * answer; {@code FAIL} condemns the batch on a live lane whose divisor is 0, so the row engine
    * raises Spark's {@code REMAINDER_BY_ZERO}, or {@code DIVIDE_BY_ZERO} for {@code div};
-   * {@code WRAP} tests nothing, for a non-zero literal
-   * divisor. A null dividend over a zero divisor is null in every mode, as Spark's
-   * {@code DivModLike} answers it, so it does not condemn. The test is the node's own
-   * correctness and is never behind {@code checkIntOverflow}.
+   * {@code WRAP} tests nothing, for a divisor known not
+   * to be zero (the compiler sends a literal divisor to the constant forms instead). A null
+   * dividend over a zero divisor is null in every mode, as Spark's {@code DivModLike} answers
+   * it, so it does not condemn. The test is the node's own correctness and is never behind
+   * {@code checkIntOverflow}.
+   *
+   * <p>Where both operands are narrow values widened to the int lane ({@link #floatRoute}), the
+   * quotient takes the float route instead: one {@code I2F} of each operand at the int lane's
+   * own count, a float divide and {@code F2I}, with no halves. A narrow dividend is at most
+   * {@code 2^15} in magnitude, far inside the {@code 2^24} below which binary32's quotient of two
+   * exact integers truncates to the true one, and {@code -32768 / -1} is an int.
    */
   record IntDivide(DivKind kind, Overflow mode, VarkaVectorIR dividend, VarkaVectorIR divisor,
       int hash) implements VarkaVectorIR {
@@ -382,20 +389,36 @@ public interface VarkaDivisionNodes {
     }
     @Override public int hashCode() { return hash; }
 
+    /**
+     * Whether both operands are {@code TINYINT} or {@code SMALLINT} values widened to the int
+     * lane, so that the quotient takes the float route. It is read from the operands rather than
+     * stated, so a node rebuilt over other children can never claim a route their range does
+     * not admit; the double route is exact for every pair and is the answer otherwise.
+     */
+    public boolean floatRoute() {
+      return isWidenedNarrow(dividend) && isWidenedNarrow(divisor);
+    }
+
+    private static boolean isWidenedNarrow(VarkaVectorIR v) {
+      return v instanceof VarkaConversionNodes.WidenLane w && w.child().laneType().isNarrow();
+    }
+
     @Override
     public VarkaNodeProps props() {
-      // Two halves of two I2D, a divide and a D2I (8) and the join; for a remainder the -1 move
-      // (2), the product and the difference; pmod's correction (9); the zero test where the mode
-      // has one. Under NULL the word is the operands' AND narrowed by that test, its own. A
-      // kernel driven at a 64-bit lane divides one half only; the weight, which cannot see the
-      // drive, counts both and so is an upper bound there.
-      int weight = switch (kind) {
-        case QUOT -> 9;
-        case REM -> 13;
-        case PMOD -> 22;
+      // The quotient: two halves of two I2D, a divide and a D2I and the join (9), or the float
+      // route's two I2F, divide and F2I (4). A remainder adds the -1 move (2), the product and
+      // the difference; pmod's correction is 9 more; then the zero test where the mode has one.
+      // Under NULL the word is the operands' AND narrowed by that test, its own. A kernel driven
+      // at a 64-bit lane divides one half only on the double route; the weight, which cannot see
+      // the drive, counts both and so is an upper bound there.
+      int weight = (floatRoute() ? 4 : 9) + switch (kind) {
+        case QUOT -> 0;
+        case REM -> 4;
+        case PMOD -> 13;
       } + (mode == Overflow.WRAP ? 0 : 1);
       return new VarkaNodeProps(NEVER, false, mode == Overflow.NULL ? OWN : STRICT, weight,
-          getClass().getSimpleName() + '/' + kind + '/' + mode + '/' + laneType(), FILLS_NOTHING,
+          getClass().getSimpleName() + '/' + kind + '/' + mode
+              + (floatRoute() ? "/float/" : "/double/") + laneType(), FILLS_NOTHING,
           RESTRICTS_NOTHING, LongNarrowReader.NONE);
     }
   }

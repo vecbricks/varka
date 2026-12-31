@@ -538,6 +538,52 @@ Owed for these two: the generated files (`coverage.json`, the docs blocks,
 `VarkaIntegralDivisionBenchmark`, `int_divide.smt2`, the cost refit, a fuzz-grammar draw, the
 narrow types, the constant forms and 30b.
 
+**30a4, the narrow types and the constant forms** (26 and 29 December 2026): 30a4 built
+on `varka-30a4-v2-r`, stacked on 30a2.
+- `%`, `try_mod` and `pmod` over two `TINYINT` or two `SMALLINT` operands are the int node over
+  both widened, narrowed back (`NarrowLane`).
+- Where both operands of the node are narrow values widened (`IntDivide.floatRoute()`), the
+  quotient takes the float route: `I2F`, one float divide and `F2I` at the int lane's own count,
+  exact below `2^24`. `div` over two narrow operands takes it too.
+- A literal divisor no longer reaches `IntDivide`. `%` and `pmod` take the forms of 2.4 built of
+  existing nodes (`ConstDivide`, an `AND` for a power of two, `IfElse` for `Integer.MIN_VALUE`);
+  `div` takes the widened `ConstDivide`, the dividend, its long negation or `a == MIN`.
+
+*Re-applied by hand from the November branch `varka-30a4-r`.* What changed and why:
+- The route's weight and cost kind (`/float/`, `/double/`) are in `IntDivide.props()`.
+- The long-lane null-test lift, the `div` arm's operand-type guard, the folded `BIGINT` literal and
+  the raising fold are on the base already. The two-lane compiler decline is not ported:
+  `VarkaKernelPlan.hostRefusal` covers these shapes, and a literal builds no `FAIL` node.
+- `div` by each literal is held to Spark's `eval` by `divRowPathAgrees`, which November left to
+  30b1's `VarkaEmitterLongDivideSuite`.
+- The baseline's `SMALLINT` sections fuse: 36 `WHOLE`, 32 where 64-bit conditions are refused.
+  November's literal sections of the baseline (its part 30a1b, not the 30a1b above) are not on this
+  base and not added.
+- `skips.tsv` gains 24 lines. Under `validityByWidth=false` a kernel that reads a narrow column
+  declines, so the coverage rows of this part that read one, the four new tests of
+  `VarkaEmitterNarrowArithSuite` and the harness's filter on `div` have 19, as those of row 329 do.
+  Under `lanesOverride=16` the `div` rows that read one and that filter have 5, since a kernel at
+  the long lane has no baked lane count there (31 December 2026).
+
+A constant division at the int lane divides through `ConstDivide`'s own lowering (multiply-high,
+or doubles with `mulHiDivide` off), which works on both halves in a long-driven kernel too; the
+one-half form of 30a2 is the value divisor's only. That is wasted work and not a wrong answer: the
+upper half of such an int vector holds no row, and a guard's mask, a word and a store keep the low
+half alone. It costs `i div 7` a second widening, multiply, shift and narrowing on the default
+multiply-high route. Dividing one half there changes the emitted bytes of kernels that are on
+master already, so it is owed as a change of its own, with its measurement (29 December 2026).
+
+The constant forms are deeper than the one `IntDivide` they replace: 3 levels for `%`, up to 8 for
+`pmod` by a negative literal. So a tree of mixed lanes that nests them, such as
+`pmod(pmod(i, -7), -5) + l`, can pass the automatic chain cap and stay on the row engine
+(29 December 2026, from the review; accepted, since the nesting is rare and the answers stay right).
+
+Owed: the generated files (`coverage.json`, the docs blocks, `VARKA-612-refused.txt`), the census's
+curated claims (`%`, `mod`, `pmod`, `try_mod` fused for `byte`, `short` and `int`, `div` for the
+three as derived), which wait for `coverage.json`, the four opt-in `SMALLINT` sweeps' times, the
+baseline's results files, `VarkaIntegralDivisionBenchmark`, `int_divide.smt2`, the cost refit, a
+fuzz-grammar draw and 30b.
+
 ## Build sheet (11 November 2026)
 
 The step this sheet builds is section 5's step 1, **the baseline**, and nothing else: a benchmark of

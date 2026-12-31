@@ -318,6 +318,10 @@ public final class VarkaDomains {
         row("s1", "100", "s2", "3"),
         row("y1", "-128", "y2", "-128", "s1", "-32768", "s2", "-32768"),
         row("y1", "127", "y2", "-128", "s1", "32767", "s2", "-32768"),
+        // A zero narrow divisor beside a live dividend (VARKA-30): `s1 % s2`, `y1 % y2`, their
+        // `pmod`s and `s1 div s2` raise under ANSI, so their kernels decline the batch, as
+        // `i div s1` does for its zero s1.
+        row("y2", "0", "s1", "0", "s2", "0"),
         row("y1", "NULL", "y2", "NULL", "s1", "NULL", "s2", "NULL"),
         // Both bigints zero, so a checked product of two wide columns, or of a wide one and a
         // BIGINT, has a row inside its 10^38 - 1 bound (VARKA-362b2).
