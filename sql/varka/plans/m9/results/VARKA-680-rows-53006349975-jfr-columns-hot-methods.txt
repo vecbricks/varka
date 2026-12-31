@@ -1,0 +1,30 @@
+
+                                                                         Java Methods that Execute the Most
+
+Method                                                                                                                                                              Samples Percent
+------------------------------------------------------------------------------------------------------------------------------------------------------------------- ------- -------
+org.apache.spark.sql.catalyst.expressions.GeneratedClass$GeneratedIteratorForCodegenStage1.project_doConsume_0$(...)                                                  2,636  27.51%
+org.apache.spark.sql.catalyst.expressions.GeneratedClass$GeneratedIteratorForCodegenStage1.project_doConsume_0$(...)                                                  2,554  26.65%
+org.apache.spark.sql.execution.arrow.ArrowFieldWriter.getSizeInBytes()                                                                                                  124   1.29%
+org.apache.spark.unsafe.Platform.copyMemory(Object, long, Object, long, long)                                                                                            74   0.77%
+java.math.BigInteger.toByteArray()                                                                                                                                       60   0.63%
+org.apache.spark.sql.execution.columnar.InternalRowToArrowCachedBatchIterator.$anonfun$next$1(InternalRowToArrowCachedBatchIterator, IntRef)                             57   0.59%
+java.math.BigDecimal.valueOf(long)                                                                                                                                       56   0.58%
+java.math.BigDecimal.precision()                                                                                                                                         55   0.57%
+org.apache.spark.sql.catalyst.expressions.UnsafeRow.getDecimal(int, int, int)                                                                                            53   0.55%
+java.math.BigInteger.stripLeadingZeroBytes(int, byte[], int, int)                                                                                                        49   0.51%
+java.math.BigInteger.<init>(byte[], int, int)                                                                                                                            46   0.48%
+org.apache.arrow.vector.DecimalVector.setSafe(int, BigDecimal)                                                                                                           45   0.47%
+java.math.BigDecimal.longDigitLength(long)                                                                                                                               44   0.46%
+org.apache.spark.sql.types.Decimal.changePrecision(int, int, Enumeration$Value)                                                                                          43   0.45%
+org.apache.arrow.vector.BitVectorHelper.setBit(ArrowBuf, long)                                                                                                           42   0.44%
+org.apache.arrow.vector.util.DecimalUtility.writeByteArrayToArrowBufHelper(byte[], ArrowBuf, int, int)                                                                   42   0.44%
+java.math.BigDecimal.<init>(char[], int, int, MathContext)                                                                                                               42   0.44%
+scala.math.BigDecimal.bigDecimal()                                                                                                                                       41   0.43%
+org.apache.spark.unsafe.hash.Murmur3_x86_32.fmix(int, int)                                                                                                               40   0.42%
+java.math.BigInteger.numberOfTrailingZeroInts()                                                                                                                          40   0.42%
+java.util.Arrays.copyOf(byte[], int)                                                                                                                                     38   0.40%
+java.math.BigInteger.makePositive(int, byte[], int, int)                                                                                                                 35   0.37%
+scala.math.BigDecimal$.apply(BigDecimal)                                                                                                                                 33   0.34%
+org.apache.spark.sql.types.Decimal.changePrecision(int, int)                                                                                                             32   0.33%
+java.io.ByteArrayOutputStream.ensureCapacity(int)                                                                                                                        30   0.31%

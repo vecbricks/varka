@@ -1,0 +1,30 @@
+jvm	-Xmx4g -XX:MaxMetaspaceSize=1300m -Dspark.test.home=/home/runner/work/spark/spark -Dspark.testing=1 -Dspark.port.maxRetries=100 -Dspark.master.rest.enabled=false -Dspark.memory.debugFill=true -Dspark.ui.enabled=false -Dspark.ui.showConsoleProgress=false -Dspark.unsafe.exceptionOnMemoryLeak=true -Dspark.hadoop.hadoop.caller.context.enabled=true -Dhive.conf.validation=false -Dsun.io.serialization.extendedDebugInfo=false -Dderby.system.durability=test -ea -XX:ErrorFile=/home/runner/work/spark/spark/sql/core/target/hs_err_pid%p.log -Xmx4g -Xss4m -XX:MaxMetaspaceSize=1300m -XX:ReservedCodeCacheSize=128m -Dfile.encoding=UTF-8 -XX:+IgnoreUnrecognizedVMOptions -Dio.netty.tryReflectionSetAccessible=true -Dio.netty.allocator.type=pooled -Dio.netty.handler.ssl.defaultEndpointVerificationAlgorithm=NONE --sun-misc-unsafe-memory-access=allow --enable-native-access=ALL-UNNAMED -XX:+EnableDynamicAgentLoading -XX:-OmitStackTraceInFastThrow -Xms8g -Xmx8g -da -Dspark.memory.debugFill=false -XX:MaxVectorSize=32 -Djava.io.tmpdir=/home/runner/work/spark/spark/target/probe/tmp -Dlog4j2.configurationFile=/home/runner/work/spark/spark/target/probe/tmp/log4j2.properties -XX:ErrorFile=/home/runner/work/spark/spark/target/probe/hs_err_%p.log -Dvarka.rowProbe.arms=spark: row path;varka: row node;varka: columns, rows one at a time;varka: columns, rows by the block -Dvarka.rowProbe.expressions=date_add(d, 3);CAST(l AS TIMESTAMP);coalesce(d9, d9s4) -Dvarka.rowProbe.tables=m10k -Dvarka.rowProbe.rounds=1200
+arrow	debug=null assertions=false bounds=true nullCheck=true
+arm	-	SELECT 1	off	1976861	3642502
+settle	-	SELECT 1	off	8872706	7832913	6734691	5945692	3006429
+arm	-	SELECT 1	on	1426909	2183039
+settle	-	SELECT 1	on	2919738	2598938	2294141	2425841	2007077
+arm	m10k	date_add(d, 3)	spark: row path	34113321	35363159
+settle	m10k	date_add(d, 3)	spark: row path	37505886	36374184	35708768	35538996	35184801
+arm	m10k	date_add(d, 3)	varka: columns, rows one at a time	24573022	27186553
+settle	m10k	date_add(d, 3)	varka: columns, rows one at a time	30193011	29035018	27811463	27326339	26996202
+arm	m10k	date_add(d, 3)	varka: row node	38203074	39854195
+settle	m10k	date_add(d, 3)	varka: row node	43028464	41595485	40500339	40049047	39653830
+arm	m10k	date_add(d, 3)	varka: columns, rows by the block	20649034	22541072
+settle	m10k	date_add(d, 3)	varka: columns, rows by the block	25677236	23923563	23056190	22656989	22386918
+arm	m10k	CAST(l AS TIMESTAMP)	spark: row path	37072501	38203821
+settle	m10k	CAST(l AS TIMESTAMP)	spark: row path	38262914	37975595	38179318	38215501	38215685
+arm	m10k	CAST(l AS TIMESTAMP)	varka: columns, rows one at a time	27563775	28805740
+settle	m10k	CAST(l AS TIMESTAMP)	varka: columns, rows one at a time	29244818	28905991	28951302	28820303	28772290
+arm	m10k	CAST(l AS TIMESTAMP)	varka: row node	40181520	41708173
+settle	m10k	CAST(l AS TIMESTAMP)	varka: row node	42289112	42003119	42023833	41835600	41628582
+arm	m10k	CAST(l AS TIMESTAMP)	varka: columns, rows by the block	16632725	18125438
+settle	m10k	CAST(l AS TIMESTAMP)	varka: columns, rows by the block	18540756	18261675	18346343	18238911	18078237
+arm	m10k	coalesce(d9, d9s4)	spark: row path	74873956	76049978
+settle	m10k	coalesce(d9, d9s4)	spark: row path	76228184	76104193	76196021	76067661	76013735
+arm	m10k	coalesce(d9, d9s4)	varka: columns, rows one at a time	59531753	61189812
+settle	m10k	coalesce(d9, d9s4)	varka: columns, rows one at a time	61487866	61321203	61165025	61230732	61140937
+arm	m10k	coalesce(d9, d9s4)	varka: row node	74412160	77653121
+settle	m10k	coalesce(d9, d9s4)	varka: row node	78169692	77796032	77695735	77712213	77614218
+arm	m10k	coalesce(d9, d9s4)	varka: columns, rows by the block	20369150	21907851
+settle	m10k	coalesce(d9, d9s4)	varka: columns, rows by the block	22216762	21989258	22038723	21975393	21847450

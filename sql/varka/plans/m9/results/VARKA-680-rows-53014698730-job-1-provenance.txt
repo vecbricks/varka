@@ -1,0 +1,14 @@
+benchmark:   VarkaRowHandoverProbe, the probe of VARKA-680-ROWS.md
+where:       a GitHub-hosted runner, through a scratch workflow of the fork
+run:         https://github.com/MaxGekk/spark/actions/runs/53014698730 (attempt 1), job 1
+commit:      03984397194 (branch scratch-680-rows), over master c17d85f4e7a of vecbricks/varka
+date:        2026-12-31T18:11:48Z (the run's start)
+cpu:         AMD EPYC 9V74 80-Core Processor, 4 cores
+vector:      MaxVectorSize=64 UseAVX=3 (the JVM's defaults); the probe ran at 256 bits
+files:       VARKA-680-rows-53014698730-job-1-<name>, one JVM each, for the artifact's
+             full-1.txt
+             full-2.txt
+             full-3.txt
+             The lines that start with # are left out: they print the plans of the queries. An arm
+             line ends in the best and the median time in nanoseconds.
+digest:      VARKA-680-rows.txt, which takes the medians over the JVMs of a run and job
