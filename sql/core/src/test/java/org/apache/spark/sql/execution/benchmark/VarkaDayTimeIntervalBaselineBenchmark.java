@@ -77,7 +77,8 @@ import org.apache.spark.sql.execution.VarkaSessionEmit;
  * of each time the row path. The same refusal leaves the checked day-time arithmetic measured
  * slower there to the row path (VARKA-612), so {@code dt + dt2 - dt},
  * {@code abs(dt)} and {@code dt * 3} are {@code NONE} there too, and so are {@code dt / 24} and
- * {@code dt / 1.5}, whose quotients divide by a long constant twice (VARKA-710). The filter
+ * {@code dt / 1.5}, whose quotients divide by a long constant twice (VARKA-710), as
+ * {@code CAST(dt AS INTERVAL HOUR)} does. The filter
  * control is thus the 256-bit control: its title, a label of the committed results, still says
  * it fuses, but under the refusal it is {@code NONE} and its kernel check is not made. The blend
  * control is the one the refusal never touches, since it makes no check: it is {@code WHOLE},
