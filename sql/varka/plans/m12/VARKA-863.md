@@ -326,8 +326,8 @@ For `AMD EPYC 9V45` the same commands with that `expected-cpu`.
 | 863b | groups in a learned order | 860 | 863a with a yes, 858a, 859a | 863c |
 | 863c | ranges from the filter to the compiler | 520 | 857e, 861a | 863a, 863b |
 
-Whether 863c is worth its lines is question 10 of `PLAN.md` section 7. Its default is yes, so the
-part does not wait for an answer; a "no" ends it.
+Whether 863c is worth its lines was question 10 of `PLAN.md` section 7. The owner said yes on
+1 January 2027; its benchmark for each type decides whether it stays.
 
 ### 8.1 Part 863a
 

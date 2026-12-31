@@ -37,10 +37,11 @@ ready to publish.
    - January 2024 has 2,964,624 rows in three row groups and 50 MB; 19 columns: `INT`, `BIGINT`,
      `DOUBLE`, two times without a zone in microseconds, one string; all optional; **Zstd**, written
      by `parquet-cpp-arrow` 14.0.2, **no page index**.
-   - January 2019 is one row group of 7,696,617 rows in **Gzip**, and 2009 has times as strings.
-   So they are what we did not choose: another writer, another codec, nothing to skip pages by.
-   Their page says "TLC makes no representations as to the accuracy of these data" and states no
-   licence. Question 14 of `PLAN.md`: **the files are fetched by the run and never committed.**
+   - January 2019 is one row group of 7,696,617 rows in **Gzip**, and 2009 has times as strings. So
+     they are what we did not choose: another writer, another codec, nothing to skip pages by. Their
+     page says "TLC makes no representations as to the accuracy of these data" and states no
+     licence. The owner allowed their use on 1 January 2027 (question 14 of `PLAN.md`): **the files
+     are fetched by the run and never committed**, and the post names the source.
 5. **This row closes the milestone**, as 825 closes milestone 10. The root's `CONTRIBUTING.md`,
    "Finding work", says what a closing task does; 3.7 lists it.
 
@@ -129,15 +130,25 @@ difference fails the job. **A file that our reader did not read fails the job to
 column is left out by name: `airport_fee` of 2019, an `INT32` with the annotation "unknown", which
 Spark reads as `NullType` and 854 refuses.
 
-### 3.4 The decision about the decompressors (868c)
+### 3.4 Two decisions at the end (868c)
 
-A step for the owner, prepared and not taken. Section 9 gets half a page: the table of 861d (ours,
-`aircompressor`, native; by codec and CPU), what each would have to be given (tests, damaged pages,
-licences: the Zstd one is partly derived from `aircompressor`), and the ways:
+**First, where the Parquet code goes.** The owner said on 1 January 2027: "initially in Varka but
+later in a separate repo". This part prepares the move and does not make it. Section 9 gets: the
+packages and tests of the two layers of `PLAN.md` 2.11, with their lines; every import that would
+have to go, from the test of 855; what a release would hold and need (name, licence, notices, the
+workflow of `vechrono` as the model); and what Varka's own build then takes from it. The owner
+chooses the day and the name. The move is a row of its own afterwards. *Recommended*: right after
+the close, when no part of this milestone is open.
+
+**Second, the decompressors.** A step for the owner, prepared and not taken. Section 9 gets half a
+page: the table of 861d (ours, `aircompressor`, native; by codec and CPU), what each would have to
+be given (tests, damaged pages, licences: the Zstd one is partly derived from `aircompressor`), and
+the ways:
 
 - *offer the measured parts to `aircompressor`*, which is Apache 2.0 and is what Trino uses:
   recommended if ours is faster than theirs on both CPUs for a codec, by the ratios of 861d;
-- a library of our own, as with the other two; recommended if theirs cannot take code that needs the
+- a library of our own, as with the other two, or a part of the Parquet repository above;
+  recommended if theirs cannot take code that needs the
   Vector API of an incubator module, which its owners must answer;
 - keep them in Varka: recommended if ours is not faster.
 
@@ -186,7 +197,8 @@ or run that shows it. A "no" is a line for the lead, not something to be mended 
 8. Every plan of the milestone has an outcome; each prediction in its 6.1 is marked right or wrong
    with the number, the wrong ones first. They are the best source for the post.
 9. Trials: 861, 862 and 863 kept or dropped, by which numbers; the code of a dropped one is gone.
-10. Each question of `PLAN.md` section 7 has the owner's answer, and the code does what it says.
+10. The code does what the owner's answers in `PLAN.md` section 7 say (1 January 2027; question 5
+    was not asked and is Spark's).
 11. Fuzzing: a week of 867a and 867b without an unknown failure; no line in the list of known ones
     without an open row.
 12. Defaults: which switches are on, off, internal; the page for users says the same. Both `impl`
@@ -277,7 +289,8 @@ If 853c built the workflow without `expected-cpu` or `data`, this part adds the 
   each engine has its newest release; the script is public and its command is in the post.
 - **A goal that is missed.** Then the post says so; the list of 3.1 is made for that.
 - **The files vanish or change.** The hash says so. The run then takes the new ones, all six jobs
-  again, or does without them by question 14, (b).
+  again. If they are gone for good, the tables of 853 are left, and G7's words are the owner's to
+  change.
 - **The numbers age.** The post names commit, date and versions.
 
 ## 8. Sequencing
@@ -286,7 +299,7 @@ If 853c built the workflow without `expected-cpu` or `data`, this part adds the 
 | :--- | :--- | ---: | :--- | :--- |
 | 868a | the cases of G3, a first look | 480 | 855d, 861a | all of 856 to 867 |
 | 868a's verdict | the class again, results only | 60 | 855 to 863, 865, 866 settled | 864, 867 |
-| 868b | stock Spark, real files, engines | 460 | 868a's verdict, 867e, questions 13, 14 | 867c |
+| 868b | stock Spark, real files, engines | 460 | 868a's verdict, 867e | 867c |
 | 868c | the list, the decision, the post, the close | 980 | 868b, 864, all of 867 | nothing |
 
 A loss that the first look finds is cheap to mend. The verdict counts only on the finished build.
@@ -310,8 +323,7 @@ A loss that the first look finds is cheap to mend. The verdict counts only on th
 **Size:** about 460 counted lines: 220 of Python, 170 of Java, 70 of workflow and data list.
 
 1. The stock arm with tests 4 and 5; `VarkaTlcFiles` with test 6.
-2. The list of files: fetch each, write size and hash, and the date. Only if question 14 is answered
-   (a); else the script's `--data` keeps 853's tables alone, and the post opens on q6.
+2. The list of files: fetch each, write size and hash, and the date.
 3. Six dispatches, the table with four threads, the results, section 9.
 
 ### 8.3 Part 868c

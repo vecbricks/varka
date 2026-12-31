@@ -38,10 +38,11 @@ whole query on real compressed files, in each of five starts.
 4. **`DOUBLE`, nulls and pages that do not align** cost the loop more than the spike shows: its
    columns had one page border and one null pattern. A no is therefore not made more likely by a
    trial that uses the easy case; a yes has to be confirmed by the emitted form (3.4).
-5. **The seams for a yes exist in plans only**: the packed form (850e, `VarkaFormVector.packed`), a
-   kernel whose output is the folded state (`VARKA-815.md` 3.2, "the seam for an in-kernel fold"),
-   and the cap of four kernels a projection (`VarkaKernelSet`, 848). If milestone 11's gate says no,
-   850e is not built. The trial needs none of them.
+5. **The seams for a yes exist in plans only**: the packed form with its node that unpacks inside
+   the loop (850e, `VarkaFormVector.packed`, `UNPACK`), a kernel whose output is the folded state
+   (`VARKA-815.md` 3.2, "the seam for an in-kernel fold"), and the cap of four kernels a projection
+   (`VarkaKernelSet`, 848). If milestone 11's gate says no, 850e is not built. The trial needs none
+   of them.
 
 **What needs a run**: 3.1, then 3.2.
 
@@ -73,8 +74,8 @@ used: they are of one loop over one column and bound nothing.
 0.10` in each of the five starts on each of its two CPUs in 3.2's table. In every other case, a
 mixed one too, 862b is built for that width. Both widths a no: the answer of the row is no. **Snappy
 decides**, since Spark writes it by default (`SQLConf.scala:2473`). LZ4 and Zstd are recorded; if
-one of them passes and Snappy does not, the answer is still no, and question 7 of `PLAN.md` asks the
-owner whether that is right.
+one of them passes and Snappy does not, the answer is still no: the owner chose that on 1 January
+2027 (question 7 of `PLAN.md`).
 
 ### 3.2 Step two: the loop by hand (862b)
 
@@ -134,7 +135,8 @@ needs it: the trial reads the pages itself (`PLAN.md` 2.6).
 The lead then writes the build sheets of 862c, the emitted loop, and 862d, the choice on the
 executor, into this file. Their limits are set here, so that a good number does not loosen them:
 
-- **One new leaf**, `VarkaLeafNodes.PackedCode(ordinal)`, over an input in the form `PACKED`. Its
+- **One leaf**, over an input in the form `PACKED`: milestone 11's `UNPACK` (`VARKA-850.md` 3.5) if
+  850e was built, else new, `VarkaLeafNodes.PackedCode(ordinal)`. Its
   lowering is the load, shuffle, shift and mask of 3.2. **The bit width and the start bit
   are data**: shuffle, shifts and mask are read from the kernel's arguments, so there is no loop per
   width. Widths 0 to 25; a
@@ -216,7 +218,7 @@ Every results file has the width its JVM chose; a run whose width is not the tab
 ## 7. Risks
 
 - **The question is too narrow.** Files that are not compressed, or LZ4, could gain. The record of
-  3.1 has them, and question 7 lets the owner reopen it with numbers.
+  3.1 has them, and the owner can reopen question 7 with numbers.
 - **862b is built for nothing.** The bound of 3.1 is what a loop of no cost would save, so a no
   there is safe and a yes says little. That is the price of not refusing a good loop.
 - **The finished design is not finished.** If a later part of rows 857 to 860 makes `whole` faster,

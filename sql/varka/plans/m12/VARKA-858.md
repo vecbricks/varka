@@ -25,10 +25,12 @@ corrects it.
 
 1. **What milestone 11 gives.** `VarkaFormVector` with `plain`, `dictionary`, `oneValue` and `runs`;
    the producer owns all memory; `close` does nothing (`VARKA-850.md` 3.1). The evaluator runs a
-   part over the distinct values, keeps up to eight results by (part's key, `dictionaryId`), and
-   turns a decline into the plain way (3.3). `VarkaAcceptedForm` and the trait `VarkaFormSource`
-   carry costs to the scan (`VARKA-851.md` 3.1, 3.2). So "answers kept while the dictionary stays",
-   "error only if a live row has the value" and "decoding for everyone else" need no code here.
+   part over the distinct values and a null, keeps up to eight results by (part's key,
+   `dictionaryId`), marks a value that declines so that only a live row with it declines the batch,
+   and the kernel gathers the results by the codes (3.3, 3.8). `VarkaAcceptedForm` and the trait
+   `VarkaFormSource` carry costs to the scan (`VARKA-851.md` 3.1, 3.2). So "answers kept while the
+   dictionary stays", "error only if a live row has the value" and "decoding for everyone else" need
+   no code here.
 2. **What it leaves out**: strings. A record is given only for types of `VarkaLaneArrow.of`, and
    `VarkaFormDecode` decodes only those. So Spark's `length(s_few)` and milestone 10's
    `STRING_MATCH` would get plain values.
@@ -53,8 +55,10 @@ corrects it.
 rule, and the trait. Step 0 of 858a finds out:
 `git grep -n 'trait VarkaFormSource\|class VarkaFormVector' -- sql/core/src/main`. If a name is
 missing, build first, each as its own pull request under this row, 850a by `VARKA-850.md` 8.1, 850c
-by its 3.3, and the trait by `VARKA-851.md` 3.2 with the fixed record of 3.1 below. The lead is told
-before the first of them.
+by its 3.3, and the trait by `VARKA-851.md` 3.2 with the fixed record of 3.1 below. Without a graph
+there is no decoding node (parts f, b and g of row 850). The results of a part are then spread into
+a column by the loop of 850a, and a batch with a live row at a marked value takes the row path, which
+a pass over the codes finds. The lead is told before the first of them.
 
 ## 3. The design
 
@@ -69,8 +73,9 @@ before the first of them.
   bridge and for a partition column too: `VarkaFormVector.plain(...)`.
 - `doCanonicalize` keeps the field, and `ParquetScan.equals` compares it: a scan that gives forms
   cannot stand in for one that does not.
-- The fixed record, if there are no costs: `new VarkaAcceptedForm(column, 1, 0, 0)`, by value for
-  each column that a filter or a key reads. No record for others.
+- The fixed record, if there are no costs: `VarkaAcceptedForm.byValue(column)`, whose cost a row is
+  1 for plain values, 0 for a dictionary and for one value, and -1, "not taken", for the other
+  forms. For each column that a filter or a key reads. No record for others.
 
 **Switch:** `spark.sql.codegen.varka.parquet.forms.enabled`, internal, true. False: the scan answers
 `withAcceptedForms` with itself, and 3.3 gives plain columns.
@@ -166,7 +171,7 @@ encodings*: it can only say what the pages say anyway.
 - Not used for `FLOAT` and `DOUBLE`: Spark wraps such a key in a normalization of zero and NaN, so
   it is no bare column.
 - *Who asks for the form.* `VarkaColumnarRule`, where it builds the aggregate: for each bare key
-  column of a type of `VarkaLaneArrow.of` a record `(column, 1, 0, 0)`, in place of the kernel's
+  column of a type of `VarkaLaneArrow.of` the fixed record of 3.1, in place of the kernel's
   record if there is one: the hash that is saved is larger than a gather. Strings have it by 3.3.
 - **Metric** `numCodeGroupedBatches`.
 
@@ -270,7 +275,7 @@ grouped ones; *d* the sorted files.
 - *Runs (858d)*: `oneValue` merges by the rule above. For `RUNS` time `key` of the sorted file with
   codes and with runs, by a branch that is not merged. *Rule*: built if it is at least 1.2 times
   faster at both widths; else section 9 has the numbers and `RUNS` is dropped.
-- After b, G3 for strings is judged: question 4 of `PLAN.md` section 7.
+- After b, G3 for strings is judged: question 4 of `PLAN.md` section 7, answered (a).
 
 ### 6.1 Predictions, registered before the run
 
