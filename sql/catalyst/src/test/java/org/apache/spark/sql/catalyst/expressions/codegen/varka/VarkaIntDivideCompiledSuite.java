@@ -36,10 +36,10 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Lan
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Overflow;
 
 /**
- * The integral division's edges in C2's code (VARKA-30): a zero divisor and
- * {@code Integer.MIN_VALUE} by {@code -1}, met by a kernel that was warmed on other values, through
- * the histories of {@link VarkaCompiledCheck}. {@code VarkaEmitterIntDivideSuite} holds the same
- * answers in kernels run once, which no compiler reaches.
+ * The integral division's edges in C2's code (VARKA-30), at the int lane and at the long one: a
+ * zero divisor and the lane's least value by {@code -1}, met by a kernel that was warmed on other
+ * values, through the histories of {@link VarkaCompiledCheck}. {@code VarkaEmitterIntDivideSuite}
+ * holds the same answers in kernels run once, which no compiler reaches.
  *
  * <p>A suite and a JVM of its own, since that one emits at several lane counts: once a JVM has met
  * a second species of a lane, C2 boxes the vectors of every later kernel, which no user's JVM
@@ -48,8 +48,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Ove
 @VarkaSuite(ownJvm = true)
 public final class VarkaIntDivideCompiledSuite {
 
-  private static final ColumnRef A = new ColumnRef(0);
-  private static final ColumnRef B = new ColumnRef(1);
+  private static final List<LaneType> LANES = List.of(LaneType.INT, LaneType.LONG);
 
   /** The tries a case gets to end its warm-up in C2's code. */
   private static final int TRIES = 3;
@@ -57,25 +56,33 @@ public final class VarkaIntDivideCompiledSuite {
   /**
    * One division as a case of the compiled check, over the edge pairs in turn, its first row plain
    * and nulls in both columns. A zero divisor is among the pairs except under {@code FAIL}, where
-   * {@code quiet-guard} adds one.
+   * {@code quiet-guard} adds one, and so is the least value by {@code -1} except where it
+   * condemns the batch too. The long lane is emitted at the level whose conversions it needs.
    */
-  private static VarkaFuzzCase edgeCase(DivKind kind, Overflow mode) {
-    int[] as = {7, Integer.MIN_VALUE, Integer.MIN_VALUE, 5, 0, Integer.MAX_VALUE,
-        Integer.MIN_VALUE, -7};
-    int[] bs = {3, -1, 0, 0, 0, -1, Integer.MIN_VALUE, -4};
+  private static VarkaFuzzCase edgeCase(LaneType lane, DivKind kind, Overflow mode) {
+    var root = division(lane, kind, mode);
+    long min = lane.minValue();
+    long max = lane.maxValue();
+    long[] as = {7, min, min, 5, 0, max, min, -7};
+    long[] bs = {3, root.checksOverflow() ? 1 : -1, 0, 0, 0, -1, min, -4};
     int rows = 43;
     var data = new long[2][rows];
     var nulls = new boolean[2][rows];
     for (int i = 0; i < rows; i++) {
       data[0][i] = as[i % as.length];
-      int b = bs[i % bs.length];
+      long b = bs[i % bs.length];
       data[1][i] = b == 0 && mode == Overflow.FAIL ? 1 : b;
       nulls[0][i] = i % 5 == 4;
       nulls[1][i] = i % 7 == 6;
     }
-    return new VarkaFuzzCase(LaneType.INT, List.of(new IntDivide(kind, mode, A, B)), 2,
-        new long[0], rows, nulls, data, false, VarkaMatrixRuns.BASE.withLanesOverride(0), -1, -1,
-        kind + " " + mode);
+    var options = VarkaMatrixRuns.BASE.withLanesOverride(0);
+    return new VarkaFuzzCase(lane, List.of(root), 2, new long[0], rows, nulls, data, false,
+        lane == LaneType.LONG ? options.withUseAVX(VarkaEmitOptions.AVX512_LEVEL) : options,
+        -1, -1, lane + " " + kind + " " + mode);
+  }
+
+  private static IntDivide division(LaneType lane, DivKind kind, Overflow mode) {
+    return new IntDivide(kind, mode, new ColumnRef(0, lane), new ColumnRef(1, lane));
   }
 
   /** {@code c} in history {@code h} on the kernel of {@code emitted}, failing on a wrong answer. */
@@ -111,24 +118,26 @@ public final class VarkaIntDivideCompiledSuite {
   }
 
   @Test
-  @DisplayName("C2 code warmed without the edges answers Integer.MIN_VALUE by -1 and nulls or "
-      + "declines a zero divisor")
+  @DisplayName("C2 code warmed without the edges answers the least value by -1 and nulls or "
+      + "declines a zero divisor, at the int and the long lane")
   public void compiledCodeMeetsTheEdges() {
     assumeC2();
     var missed = new ArrayList<String>();
     try {
-      for (DivKind kind : DivKind.values()) {
-        var nulling = edgeCase(kind, Overflow.NULL);
-        var failing = edgeCase(kind, Overflow.FAIL);
-        // Warmed on another draw of the columns, which holds an edge only by a rare chance.
-        if (!reached(nulling, History.WARM_OTHER)) {
-          missed.add(nulling.label() + " " + History.WARM_OTHER.label);
-        }
-        if (!reached(failing, History.WARM_OTHER)) {
-          missed.add(failing.label() + " " + History.WARM_OTHER.label);
-        }
-        if (!reached(failing, History.QUIET_GUARD)) {
-          missed.add(failing.label() + " " + History.QUIET_GUARD.label);
+      for (LaneType lane : LANES) {
+        for (DivKind kind : DivKind.values()) {
+          var nulling = edgeCase(lane, kind, Overflow.NULL);
+          var failing = edgeCase(lane, kind, Overflow.FAIL);
+          // Warmed on another draw of the columns, which holds an edge only by a rare chance.
+          if (!reached(nulling, History.WARM_OTHER)) {
+            missed.add(nulling.label() + " " + History.WARM_OTHER.label);
+          }
+          if (!reached(failing, History.WARM_OTHER)) {
+            missed.add(failing.label() + " " + History.WARM_OTHER.label);
+          }
+          if (!reached(failing, History.QUIET_GUARD)) {
+            missed.add(failing.label() + " " + History.QUIET_GUARD.label);
+          }
         }
       }
     } finally {
@@ -142,15 +151,17 @@ public final class VarkaIntDivideCompiledSuite {
   @DisplayName("the compiled check fails a kernel that answers a zero divisor FAIL must decline")
   public void compiledCheckCatchesAMissedZero() {
     assumeC2();
-    var c = edgeCase(DivKind.REM, Overflow.FAIL);
-    var untested = new IntDivide(DivKind.REM, Overflow.WRAP, A, B);
     // The tier is not the subject, so the warm-up is cut short.
     var settings = VarkaCompiledCheck.Settings.fromProperties().withSettleMillis(1L);
     try {
-      var failure = assertThrows(VarkaCompiledCheck.HistoryFailure.class,
-          () -> run(c, untested, History.QUIET_GUARD, settings));
-      assertTrue(failure.getMessage().contains("column 1 at 0, past its guard"),
-          failure.getMessage());
+      for (LaneType lane : LANES) {
+        var c = edgeCase(lane, DivKind.REM, Overflow.FAIL);
+        var untested = division(lane, DivKind.REM, Overflow.WRAP);
+        var failure = assertThrows(VarkaCompiledCheck.HistoryFailure.class,
+            () -> run(c, untested, History.QUIET_GUARD, settings));
+        assertTrue(failure.getMessage().contains("column 1 at 0, past its guard"),
+            failure.getMessage());
+      }
     } finally {
       VarkaTierWitness.close();
     }

@@ -268,6 +268,9 @@ public final class VarkaIrGrammar {
    */
   public static final long INT_DIVIDE_FUZZ_SEED = 20261231L;
 
+  /** The seed of its long lane's draw ({@link #drawLongDivideShape}), for the same reason. */
+  public static final long LONG_DIVIDE_FUZZ_SEED = 20270101L;
+
   // The generator's magnitude bounds saturate rather than wrap, in *every* arm that combines
   // two of them - `boundsOf` and the generator alike. Four nested multiplies of a column's own
   // bound pass 2^63, and a bound that came back negative would let `fitsUnderChrono` admit an
@@ -464,7 +467,8 @@ public final class VarkaIrGrammar {
       // saturating under it; pmod's wrap reaches Integer.MAX_VALUE.
       case IntDivide n -> n.kind() != VarkaVectorIR.DivKind.PMOD
           ? over(n.dividend(), n.divisor(), (a, b) -> a)
-          : new Bounds(INT_LANE_BOUND, guard(n.dividend(), n.divisor()));
+          : new Bounds(n.laneType() == LaneType.LONG ? Long.MAX_VALUE : INT_LANE_BOUND,
+              guard(n.dividend(), n.divisor()));
       // Either word of a product reaches any long.
       case WideMul n -> new Bounds(Long.MAX_VALUE, guard(n.left(), n.right()));
       case ScaleDown n -> new Bounds(Long.MAX_VALUE,
@@ -939,6 +943,60 @@ public final class VarkaIrGrammar {
           new LiteralSlot(0));
       case 1 -> new IntDivide(kind, tested, dividend, new LiteralSlot(1));
       default -> new IntDivide(kind, tested, dividend, new ColumnRef(1));
+    };
+  }
+
+  /** The columns of {@link #drawLongDivideShape}: two {@code BIGINT}s and an {@code INT}. */
+  public static final int LONG_DIVIDE_COLUMNS = 3;
+
+  /**
+   * {@link #drawIntDivideShape} at the long lane: one to three roots holding {@link IntDivide}
+   * over a {@code BIGINT} dividend and divisor, the divisor in one draw of five an {@code INT}
+   * column widened. The literal slots are the long table's, with the same meaning.
+   */
+  public static List<VarkaVectorIR> drawLongDivideShape(Random rnd) {
+    rnd.nextLong(); // See drawCastShape: consecutive seeds vary a first draw's low bits only.
+    int count = 1 + rnd.nextInt(3);
+    var a = new ColumnRef(0, LaneType.LONG);
+    var b = new ColumnRef(1, LaneType.LONG);
+    List<CompareOp> ops = CompareOp.signed();
+    var roots = new ArrayList<VarkaVectorIR>();
+    for (int i = 0; i < count; i++) {
+      VarkaVectorIR n = longDivide(rnd, 1);
+      roots.add(switch (rnd.nextInt(6)) {
+        case 0 -> new IntArith(IntOp.ADD, Overflow.WRAP, n, a);
+        case 1 -> new IfElse(new Compare(ops.get(rnd.nextInt(ops.size())), a, b), n, a);
+        case 2 -> new Greatest(n, longDivide(rnd, 0));
+        default -> n;
+      });
+    }
+    return distinct(roots);
+  }
+
+  private static VarkaVectorIR longDivide(Random rnd, int depth) {
+    var kinds = VarkaVectorIR.DivKind.values();
+    var kind = kinds[rnd.nextInt(kinds.length)];
+    Overflow tested = rnd.nextBoolean() ? Overflow.NULL : Overflow.FAIL;
+    VarkaVectorIR dividend = depth > 0 && rnd.nextInt(4) == 0
+        ? longDivide(rnd, depth - 1) : new ColumnRef(0, LaneType.LONG);
+    return switch (rnd.nextInt(5)) {
+      case 0 -> new IntDivide(kind, rnd.nextInt(3) == 0 ? Overflow.WRAP : tested, dividend,
+          new LiteralSlot(0, LaneType.LONG));
+      case 1 -> new IntDivide(kind, tested, dividend, new LiteralSlot(1, LaneType.LONG));
+      case 2 -> new IntDivide(kind, tested, dividend, new WidenLane(new ColumnRef(2)));
+      default -> new IntDivide(kind, tested, dividend, new ColumnRef(1, LaneType.LONG));
+    };
+  }
+
+  /** {@link #intDivideValue} for a {@code BIGINT} operand. */
+  public static long longDivideValue(Random rnd) {
+    return switch (rnd.nextInt(6)) {
+      case 0 -> Long.MIN_VALUE;
+      case 1 -> rnd.nextInt(3) - 1;
+      case 2 -> ((rnd.nextBoolean() ? 1L : -1L) << rnd.nextInt(Long.SIZE - 1))
+          + rnd.nextInt(3) - 1;
+      case 3 -> Long.MAX_VALUE;
+      default -> rnd.nextLong() >> rnd.nextInt(Long.SIZE);
     };
   }
 
