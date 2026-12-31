@@ -153,3 +153,82 @@ tests and prose. Then the runs after, and the later part of 3.2.
 ## 9. Outcome
 
 *30 December 2026:* built, compiled nowhere yet, not measured.
+
+*31 December 2026:* merged (#2594) and measured by two pair runs, off the EPYC 7763. The runs before
+the change are committed; the runs after it on the EPYC 7763 are owed.
+
+**The files.** Runs 52700981285 and 52700988639 replace the EPYC 7763 files of their two classes, so
+the `TIMESTAMP` filters have a kernel there for the first time. Sections 1, 2 and 6.1 quote the files
+they replace: run 48147352005 of `d328da2c9b5` for the first class and 51484839507 of `7496a16b6c4`
+for the second, which is also the baseline of row 656's part D. In the new file `ntz < ntz2` reads
+33.0 ns a row against 50.3. `VarkaTwoLaneLongBenchmark` has its first x86 runner files, of the EPYC
+7763 and the Xeon 6975P-C. All four ran at the CPU's own width: **none of them is at 128 bits**,
+which section 6 left open. The pairs, five rounds a side of `8e4e34ec70d` against `e5ae62f3e50`, are
+under `results/VARKA-870-pair-<run>/`.
+
+One reading of the new file is not to be used: `timestamp_seconds(sec)` with one row in ten null, a
+projection that does not fuse, reads 65.8 ns with Varka on against 40.2 with it off.
+
+**The 8-byte copy is no longer slow** (`VARKA-870-pair-52783689304`, Xeon 6975P-C, 512 bits). ns a
+row, medians, 20,000,000 rows:
+
+| section | before | after |
+|---|---:|---:|
+| crossed, compare int64, output int64 | 8.7 | 2.6 |
+| crossed, int64 and int32, either way | 10.1 and 10.0 | 3.8 and 3.7 |
+| crossed, compare int32, output int32 | 1.6 | 1.5 |
+| filter, column against column, int64 lane | 19.2 | 6.5 |
+| filter, column against literal, int64 lane | 8.9 | 2.6 |
+
+At 2,000,000 rows the same int64 filters gain 22 and 23 per cent, and the day-time interval's
+comparison goes from 26.7 to 12.6. No row of 42 is slower by a tenth, by both the median and the best
+round.
+
+**The timestamp filters reach the bar on this CPU.** The bar is twice the row path's rate under a
+daylight-saving zone with the instants in no order (`PLAN.md` 1.2 item 10): the `America/Los_Angeles`
+rows below and their `TIMESTAMP_NTZ` twin. UTC and +01:00 are controls, and miss it with nulls (`VARKA-870-pair-52783698834`, EPYC 9V74, 256 bits). ns a row, medians:
+
+| section | row path | before | after | times the row path |
+|---|---:|---:|---:|---:|
+| `ts < ts2`, UTC | 57.9 | 40.0 | 26.4 | 2.2 |
+| `ts < ts2`, +01:00 | 54.0 | 32.1 | 18.9 | 2.9 |
+| `ts < ts2`, America/Los_Angeles | 50.1 | 31.8 | 16.5 | 3.0 |
+| the same in time order | 49.5 | 30.4 | 16.2 | 3.1 |
+| `ntz < ntz2` | 55.8 | 31.5 | 16.4 | 3.4 |
+| `ts < ts2`, UTC, one in ten null | 50.1 | 30.4 | 30.0 | **1.7** |
+| `ts < ts2`, +01:00, one in ten null | 47.3 | 28.1 | 27.2 | **1.7** |
+| `ts < ts2`, America/Los_Angeles, one in ten null | 63.0 | 27.5 | 26.5 | 2.4 |
+| the same in time order | 63.0 | 26.9 | 26.2 | 2.4 |
+| `ntz < ntz2`, one in ten null | 62.3 | 28.8 | 25.9 | 2.4 |
+
+No row of 100 is slower by a tenth, by both the median and the best round. The row path is unsteady
+with nulls: under `America/Los_Angeles` its five rounds before the change read 47.6 to 63.8 ns, so the
+2.4 there is 1.8 at the lowest round.
+
+**The part that still costs** is the filter over columns with nulls: 26 to 30 ns a row where the
+same filter without nulls takes 16 to 19 (26 under UTC, the first section of the class). The change
+took 13 to 15 ns off the one and 0.4 to 2.9 off the other. Why is not known. The vector loop's only
+extra work with nulls is one `Long.compress` and one read of the validity bits for each lane group,
+which does not explain 10 ns. A profile of that section comes before any change.
+
+**The predictions.** They name the EPYC 7763, which has no run after the change, so none is settled;
+this is what the other CPUs say. 1: 2.6 ns against at most 5, from 8.7 and at 512 bits. 2: 16.4 against at most 18, 3.4X. 3:
+`ts` equals its twin in `America/Los_Angeles`, reads 26.4 and 18.9 against 16.4 in the first and
+the seventh section of the class, and with nulls 30.0 under UTC against 25.9. 4: one projection of the two classes moves by more than a tenth by its
+median, `greatest(ts, ts2)` with nulls, 10.6 per cent faster; by its best round it does not; of the int32 cases the most is 9.3 per cent faster. 5: no
+run at 128 bits.
+
+**Owed**, on `vecbricks/varka`, each on an EPYC 7763. The runs below are of master, which has had
+rows 671, 686 and 811 since, so they say whether the bar is met and not what this change gave. For
+that, at 256 bits, a pair run of `8e4e34ec70d` against `e5ae62f3e50` on the 7763; at 128, where a pair
+run takes no JVM option, prediction 5 needs both commits run by themselves.
+
+```
+run() { gh workflow run benchmark.yml -R vecbricks/varka --ref master -f create-commit=false \
+  -f generate-tpcds=false -f expected-cpu="AMD EPYC 7763" "$@"; }
+for class in VarkaLongLaneThroughputBenchmark VarkaTimestampBaselineBenchmark \
+    VarkaTwoLaneLongBenchmark; do
+  run -f class="*.$class"
+  run -f class="*.$class" -f extra-java-options=-XX:MaxVectorSize=16
+done
+```
