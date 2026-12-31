@@ -130,7 +130,8 @@ and CI run. And, read against a merged pull request, it is the done-when's first
 - **Type**: a census type, by its census name in `sql/varka/types.tsv`: `int`, `bigint`,
   `ntz`, `time`, `dt`, and from row 654 on `ltz`.
 - **Unit**: what a fan-out task fuses, one of two kinds. `entry <name> <type>` is an entry over
-  a type. `cast <from> <to>` is a cast pair of the cast table. A task holds one to four units;
+  a type; `<type>~` is the same where a row reads the type through another expression (4.2).
+  `cast <from> <to>` is a cast pair of the cast table. A task holds one to four units;
   the milestone plan calls them "sibling entries a part".
 - **Coverage row**: one SQL expression that the compiler fuses, with its family, its note and
   its domain. Since row 653's part E a new one is a **row file**,
@@ -407,7 +408,7 @@ builder learns one. The keys:
 | `title` | once | the pull request's goal; with `[VARKA-<row>] ` before it at most 80 characters; no `"`, backtick, `$` or backslash, since the plan puts it on a shell's command line |
 | `branch` | once | the branch the builder works on, `varka-<row><letter>-<words>` |
 | `merged` | at most once | a pilot's alone: the commit that merged the entry. Such a card's units may be fused already, `files` refuses it, and `check` holds the commit to the plan |
-| `unit` | one to four | `entry <name> <type>` or `cast <from> <to>`, the names as the census has them |
+| `unit` | one to four | `entry <name> <type>[~][ \| <coverage row>]` or `cast <from> <to>`, the names as the census has them; the mark and the row are below |
 | `spark` | once or more | `<Class>.<method>: <what it defines>`: Spark's code that defines the answer |
 | `sibling` | once | `<commit> \| <a test file of that commit> \| <what to copy from it>`: the merged kernel of the nearest type, the one test file whose shape the task's tests copy (a path with `/src/test/` that the commit changed), and one sentence that names the arm |
 | `lowering` | once | one sentence: the nodes the arm builds, the guard, what declines |
@@ -424,6 +425,16 @@ builder learns one. The keys:
 
 A value's fields are parted by ` | `, a space, a bar and a space, and only the first such bar
 parts (the first two in a `sibling` line): a `what goes in` text may hold bars.
+
+**A unit's mark and its row.** The census marks a type `~` where the coverage row that shows it
+reads the type through another expression: `year(ltzy)` reads the date of `ltzy`, so its `Year`
+node takes no `ltz` operand and a plain `ltz` is refused by `dev/varka_census.py`. Such a unit
+is `entry year ltz~ | year(ltzy)`. The type counts as fused, as a plain one does. The row's SQL
+is required with the mark, since the census asks the entry's note to quote a row that names the
+entry's class; a plain type may give one too. It is a row the card adds or one the tree has, it
+has a node of the entry's class and an operand of the type, which the census does not ask, and
+it holds no bar and no backtick. The other mark, `^`, says that one form of the type fuses and
+the pair is not counted, so no unit takes it.
 
 **What an `edit` or an `add` line holds.** Four parts, in this order, each after its word and
 a colon, parted by `; `. The parser refuses a line without all four. The two pilot cards are
@@ -499,11 +510,13 @@ oracle's `card` step fails while the heading or a field is missing or a field is
 **The census line.** For a unit `entry <name> <type>` the generator finds the entry's line in
 the curated census of the branch's merge base: the line whose first field, before the first
 `|`, is the name, with seven fields (the `[registered]` section) or nine (`[implicit]`). The
-new line has the type added last among the fused types (the fourth field of seven, the sixth
-of nine) and the task row's number added last among the rows (two fields later) unless it is
-there. A type marked `~` or `^` there counts as present. Two units of one entry give one old
-line and one new line. An entry that is no line of the file, or a type that is fused already
-on a card with no `merged` line, is an error (exit 2). The merge base, not the worktree: the
+new line has the type added last, with the unit's mark, among the fused types (the fourth field
+of seven, the sixth of nine) and the task row's number added last among the rows (two fields
+later) unless it is there. Where the unit gives a coverage row, the note says ``<type> in
+`<row>` ``, in place of its words `<type> is row <row number>'s` (or without `is`) where it has
+them, else at its end. A type marked `~` or `^` there counts as present. Two units of one entry
+give one old line and one new line. An entry that is no line of the file, or a type that is
+fused already on a card with no `merged` line, is an error (exit 2). The merge base, not the worktree: the
 plan describes what the task starts from, so `plan --check` gives the same answer before and
 after the builder's edit, and says `is behind` once a merge of master has changed the entry's
 line.
@@ -1032,7 +1045,10 @@ which are pilot 2's six `test` lines, each found in the commit's added lines (fa
 | five units, or none | `one to four `unit` lines`, exit 2 |
 | a unit of a type the census does not have, or of an entry it does not have | `plan`: `` `<name>` is no entry of the curated census``, exit 2. A type is not checked against `types.tsv`: the `checks` step fails later, since the census never counts the unit |
 | a unit fused already | `plan` and `files`: `` `<name>` is fused over `<type>` already; a pilot's card says `merged:` ``, exit 2 |
-| an entry whose type is marked `^` or `~` (fused in part, or over a derived operand) | counted as present: the task is no fan-out task, and the card is refused as fused already |
+| an entry whose type the census marks `^` or `~` already (fused in part, or over a derived operand) | counted as present: the task is no fan-out task, and the card is refused as fused already, with the type as the census spells it |
+| a unit with `~` and no coverage row; with `^`; with another mark, or a mark on a cast | exit 2: ``a `~` type names the coverage row its note quotes``; ``a `^` type, fused in part, is not counted as fused``; ``is no `entry <name> <type>[~]...`` |
+| a unit that quotes a row the card does not add and the merge base's `coverage.json` does not hold, or a row with no node of the entry or no operand of the type, as `year(ntz)` for `ltz~` | `plan` and `files`: `is no coverage row of the tree`, ``has no node of `<name>` `` or ``reads no `<type>` ``, exit 2. A row the card adds: the `checks` step fails with the same words after the regeneration |
+| a census line whose mark is not the unit's | the `checks` step fails: ``the card says `<type>~` `` |
 | two units of one entry | one old line and one new line, with both types |
 | two coverage rows whose SQL differs only in case or spacing | two files: the slug ends in eight hex digits of the SQL's hash |
 | a card with no `edit` and no `add` | allowed: a task may be a coverage row and a census line alone, where a kernel fuses already. Its `test` lines are `coverage` ones, and it needs no `no-own-test` |
@@ -1902,6 +1918,13 @@ script that pushes; the guide.
 
 ### 5.5 Part E: the guide
 
+*Sheet refresh, 29 December 2026.* The guide was rewritten after this sheet was written (step 0,
+the lanes, the closing flow), and row 653's row files are not built: there is no `sql/varka/rows`.
+So step 1 does not replace the guide with appendix B, which would undo that work and name files
+that do not exist. Part E keeps the guide of today and adds appendix B's two sections to it, "Two
+ways to take the path" and "A fan-out task", written for today's layout; premises 2, 3 and 5 and
+command 2 do not apply.
+
 **B0, the premises.**
 
     grep -c "^# ---- The ledger (part D) \|^# ---- The oracle (part C) \|^# ---- Plans (part B) " dev/varka_fanout.py   # 1: 3 (parts B, C and D merged)
@@ -2305,7 +2328,11 @@ sections named beside them were rewritten.
 
 ## 14. Outcome
 
-To be written when the row closes. Each part adds a dated paragraph here (5.0).
+**The row closed on 29 December 2026** with parts D and E: every clause of its done-when has its
+check. A generated plan names every file of each pilot's merged commit (parts A and B), the
+oracle passes on #1584's entry and fails with its kernel reverted, its time is measured (part C),
+the ledger holds its columns and one line (part D), and the guide names today's tree (part E).
+Each part's paragraph follows.
 
 **Part A, 26 December 2026**, built on `varka-658a-cards`. `dev/varka_fanout.py`, the two
 pilot cards, the docs job's three calls, and `results/VARKA-658-pilots.txt`: 13 of 13 and 23
@@ -2373,6 +2400,39 @@ Run without a JVM: `--self-test` (5 groups), ruff 0.14.8, `oracle --only card,sc
 on both pilots, `ready` on a planted `PASSED` line, the `fused` and `suites` steps with `run`
 replaced and reports planted, and the report reader over the 192 reports of other worktrees in
 which every test passed.
+
+**Part D, 29 December 2026**, built on `varka-658d-ledger`. `ledger`, `ledger --summary` and
+`ledger --add` in `dev/varka_fanout.py`, from appendix A.4 with the review's changes below; the first line,
+`fanout/ledger/varka-1584.tsv`; a bullet each in `dev/varka_ops/AGENTS.md`, the root
+`AGENTS.md` and `sql/varka/.agents/tools.md`. No JVM: nothing here starts one.
+
+- The premises print as written, except that the tool had grown since (6 self-test groups and
+  not 5, and more lines than the 1804 of the sheet).
+- Commands 1 to 4 print as written; both planted faults of command 5 fail as written.
+  `dev/agent_docs_lint.py` of command 6 is `dev/lint-agent-docs` today, and it passes.
+- From the review: `ledger` and `check` read the ledger of every milestone, not the current
+  one's alone, so the lines do not vanish when the census moves to milestone 10; `--add` refuses
+  a line end in a cell, a pair with no `=` and a repeated column; a line's repository and dates
+  are checked.
+- Premise 8 printed nothing, so no line of kind `other` was written. Row 655's parts B and C
+  were built by Claude Sonnet 5.6, which is none of decision 3's three models, and section 11 of
+  `VARKA-655.md` does not mark them "not fan-out": whether they get lines is the lead's call.
+
+**Part E, 29 December 2026**, built on `varka-658d-ledger`, with part D. The guide kept its text
+and gained the fan-out's two sections (see the refresh note of section 5.5). Its stale statements
+went with it: the milestone in flight's rule, a `unix_seconds` example that the census now holds
+`in`, the comment beside three `unix_` entries of `NAME_EXCLUSIONS` that are gone, and the
+two-lane census missing from the list of generated files. No JVM. `check` passes on the guide and
+fails on a planted `VarkaNodeStroller.java`; `dev/varka_quote_check.py` reports 0 orphans, and
+`dev/varka_toc.py --check` and `dev/lint-agent-docs` pass. The guide's `build/sbt` and
+`dev/varka_emit.sh` commands were not run.
+
+The predictions of section 7: 1 missed and 2 and 3 held, as parts A and C record above. 4: in
+part A's Build (run 51979520066) the step "The fan-out cards match the tree" took under 1 s; the
+self-test shares a step there and has no time of its own; part E's Build is not run yet. 5 holds:
+837 counted lines for A against 755, 964 for B against 830, 749 for C against 600, 229 for D
+against 240, and part E under its 390. 6 is scored by row 659's first task and 7 by the fan-out's
+first ten pull requests.
 
 ## Appendix A. The tool
 

@@ -28,6 +28,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDateNodes.Ad
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.IntArith;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.ColumnRef;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.LiteralSlot;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaTerm.Script;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.CompareOp;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IntOp;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LaneType;
@@ -50,6 +51,14 @@ final class VarkaKernelProofs {
       return VarkaLoopEmitter.emit("org.apache.spark.sql.varka.execution.VarkaProved", outputs,
           columns, literals, null, null,
           VarkaEmitOptions.DEFAULTS.withLanesOverride(shape.lanes()));
+    }
+
+    /** The file {@code dev/varka_prove.sh} proves the class {@code bytes} by. */
+    String proof(byte[] bytes) {
+      var script = new Script();
+      VarkaKernelWalk.checks(bytes, this)
+          .forEach(c -> script.check(c.what(), c.verdict(), c.asserted()));
+      return script.toString();
     }
   }
 
