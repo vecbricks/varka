@@ -518,9 +518,11 @@ still a non-foldable, non-column offset expression" is how the next reader
 learns the fixture's purpose, and a stale one teaches the wrong thing.
 
 When you replace such a fixture, pick the replacement from the far side of the
-frontier and say so in the comment: `i % 7` is residual because integer
-division has no arm, and the comment says that rather than "not a kernel op",
-so the next task to lower `%` finds a sentence that tells it to look.
+frontier and say so in the comment: `i % 7` was residual because integer
+division had no arm, and the comment said that rather than "not a kernel op",
+so row 30, which lowers `%` over INT, found a sentence that told it to look.
+Its replacement, `int(string(i)) % 7`, is residual because no lane holds a
+STRING (VARKA-30), and its comments say that.
 
 ## A refusal shared by two positions carries one reason, and it can be true of only one
 
@@ -821,13 +823,14 @@ than a scalar loop (`VARKA-28.md` 9.3). Two causes, each found from the JIT rath
 
 ## The class-file cap on a method is met before it can be measured: the JDK refuses the class, and the emitter reads the refusal
 
-The IR caps (`MAX_FUSED_NODES` 64, `MAX_CHAIN_DEPTH` 16, and 64 for a long-lane tree at 256 bits or wider) bound what one kernel can carry, and
-the heaviest shapes they admit stop well short of the class-file format's caps of 65535 bytes of
-code in a method and 65535 constant pool entries. The heaviest ladder the op cap admits - sixty-two
-`add_months(d, k)` outputs - puts the legacy single epilogue at 49339 bytes, and a balanced
-`greatest` over thirty-two `add_months`, the heaviest single output, at 25629 bytes for its masked
-loop method; the constant pool stays in the hundreds either way (VARKA-87, step 5). So no test can
-reach those caps with an expression, and a test that claimed to would be pinning a shape's
+The IR caps (`MAX_FUSED_NODES` 64, and `MAX_CHAIN_DEPTH` 16, but 64 for a tree of the int lane alone
+and, at 256 bits or wider, 64 for a long-lane tree and 32 for one of both lanes) bound what one
+kernel can carry, and the heaviest shapes they admit stop well short of the class-file format's caps
+of 65535 bytes of code in a method and 65535 constant pool entries. The heaviest ladder the op cap
+admits - sixty-two `add_months(d, k)` outputs - puts the legacy single epilogue at 49339 bytes, and
+a balanced `greatest` over thirty-two `add_months`, the heaviest single output, at 25629 bytes for
+its masked loop method; the constant pool stays in the hundreds either way (VARKA-87, step 5). So no
+test can reach those caps with an expression, and a test that claimed to would be pinning a shape's
 current size, not the cap. `VarkaEmitBudget.overLimits` reads the caps from a `VarkaEmittedClass`
 measurement, and the test that pins the readings builds the measurement by hand. A change that
 raises the IR caps has to re-read this: past roughly 80 `add_months`-weight outputs the legacy
@@ -1150,3 +1153,26 @@ count. It is an ordinary row node over a columnar child; the rule never plans it
 always with an aggregate or Spark's result projection above it. It overrides `producedAttributes`
 to `AttributeSet(output)` because the result attribute is made by the node, not read from the
 child; without that `QueryPlan.missingInput` counts it as a missing input and a plan prints a `!`.
+
+## A value that changes with each batch is a scalar argument after the literals, not a literal
+
+VARKA-682. A time zone's offset is known only once a batch's range is, so a kernel cannot have it
+as a literal, and a class for each zone would defeat the cache of shapes.
+
+* **The arguments start at the count of the literals** in the kernel's long array, one program
+  after another in the order of the outputs. `VarkaBatchArgs.layout` works that out from the final
+  IR and the options, for the emitter and for the runner, so neither can move a literal's slot. A
+  test needs several literals to see a slot move: with one, a shift of slot 1 goes unseen.
+* **The values are no part of the shape**, only their count is. Two tasks in two zones run one
+  class, so everything that a batch changes is in the task's own array and never in the class.
+* **The kernel broadcasts scalars** and takes no vector: a vector passed to a method that C2 leaves
+  a call is an object for every batch. Whether broadcasts before the loop beat those in it is row
+  691's to measure.
+* **A change belongs to the rows at or after it**: `instant >= at` adds the change, and the zone
+  data gives those after the least instant and at or before the greatest. A list that is shorter
+  than the form is padded with `Long.MAX_VALUE` and a change of 0, so that even an instant of
+  `Long.MAX_VALUE`, which reaches the padding, stays right.
+* **An allocation test of such a kernel mixes the kinds of batch**, after a run of one kind alone,
+  and serves each kind often enough that one object a batch of one kind passes the allowance. A
+  warmed kernel may still allocate the segments it maps (row 795), so the test bounds the kernel by
+  those and holds only the fill to zero.

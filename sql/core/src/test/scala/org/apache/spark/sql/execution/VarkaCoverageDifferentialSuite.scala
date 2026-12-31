@@ -85,6 +85,8 @@ class VarkaCoverageDifferentialSuite extends QueryTest with VarkaMaybeThrows
     fixtures.foreach { case (name, sql) =>
       session.sql(sql).createOrReplaceTempView(name)
       session.catalog.cacheTable(name)
+      session.sql(sql).coalesce(1).createOrReplaceTempView(onePartition(name))
+      session.catalog.cacheTable(onePartition(name))
     }
     // One partition, so both rows are one batch and an error is the same row's on both engines
     // rather than whichever failing task reaches the driver first (VARKA-42's discipline).
@@ -135,9 +137,39 @@ class VarkaCoverageDifferentialSuite extends QueryTest with VarkaMaybeThrows
       case _ => outcomeDifference(expected, actual)
     }
 
+  /** The view of `fixture`'s rows, in their order, in one partition. */
+  private def onePartition(fixture: String): String = s"${fixture}_one_partition"
+
+  /**
+   * [[sameOutcome]] of a query over a fixture, held to one partition where only the raising row
+   * may tell the two errors apart. A fixture's rows lie in several partitions, so where two of
+   * them raise, the error that reaches the driver is that of whichever task fails first, on
+   * either engine, and some errors carry the row's value inside a parameter that is not `value`:
+   * `timestamp_seconds(l)` names its count in `operation`. So two raises of one condition,
+   * SQLSTATE and exception class that differ elsewhere are compared again as `inOnePartition`
+   * gives them, Spark's and Varka's outcome over the same rows in one task, where both engines
+   * meet the same row first and every parameter has to agree.
+   */
+  private def sameOutcome(expected: Outcome, actual: Outcome,
+      inOnePartition: => (Outcome, Outcome)): Option[String] =
+    sameOutcome(expected, actual).flatMap { diff =>
+      (expected, actual) match {
+        case (e: Raised, a: Raised)
+            if e.condition == a.condition && e.sqlState == a.sqlState &&
+              e.exceptionClass == a.exceptionClass =>
+          val (onSpark, onVarka) = inOnePartition
+          sameOutcome(onSpark, onVarka).map(d => s"in one partition, $d")
+        case _ => Some(diff)
+      }
+    }
+
   /** The row consumer: the plan a direct query gets, checked warm as well as cold. */
   private def checkRowConsumer(row: CoverageRow, fixture: String): Unit = {
     val query = queryFor(row, fixture)
+    def inOnePartition: (Outcome, Outcome) = {
+      val again = queryFor(row, onePartition(fixture))
+      (outcome(spark, again), outcome(varkaSpark, again))
+    }
     val context = s"row consumer, $fixture, ${row.family}: ${row.sql}"
     val actual = varkaSpark.sql(query)
     val expected = expectedSql(query, actual)
@@ -151,7 +183,7 @@ class VarkaCoverageDifferentialSuite extends QueryTest with VarkaMaybeThrows
       // A row whose value over the fixture leaves the type raises under ANSI (CAST(x AS INT)
       // over x = Double.Max is one), and both consumers must raise the same condition; a row
       // that answers must answer alike. `sameOutcome` compares the two, values or raises.
-      val diff = sameOutcome(expectedOutcome, varkaOutcome)
+      val diff = sameOutcome(expectedOutcome, varkaOutcome, inOnePartition)
       assert(diff.isEmpty, diff.getOrElse(""))
       // A predicate that selects nothing on a fixture may never reach the kernel: the in-memory
       // scan prunes a batch its column statistics rule out - an all-null batch under a
@@ -169,7 +201,7 @@ class VarkaCoverageDifferentialSuite extends QueryTest with VarkaMaybeThrows
           case _: Answered => assertKernelsRan(plan)
         }
       }
-      val warmDiff = sameOutcome(expectedOutcome, outcome(varkaSpark, query))
+      val warmDiff = sameOutcome(expectedOutcome, outcome(varkaSpark, query), inOnePartition)
       assert(warmDiff.isEmpty, warmDiff.getOrElse(""))
     }
   }
@@ -201,11 +233,7 @@ class VarkaCoverageDifferentialSuite extends QueryTest with VarkaMaybeThrows
     val query = queryFor(row, fixture)
     val context = s"columnar consumer, $fixture, ${row.family}: ${row.sql}"
     val view = "varka_coverage_out"
-    for (session <- Seq(spark, varkaSpark)) {
-      session.sql(query).createOrReplaceTempView(view)
-      session.catalog.cacheTable(view)
-    }
-    try {
+    withCachedView(view, query) {
       withClue(context) {
         val cached = varkaSpark.table(view).queryExecution.executedPlan.collectFirst {
           case scan: InMemoryTableScanExec => scan.relation.cachedPlan
@@ -216,11 +244,25 @@ class VarkaCoverageDifferentialSuite extends QueryTest with VarkaMaybeThrows
         val served = varkaSpark.table(view)
         sameCacheReads(spark.table(view).queryExecution.executedPlan,
           served.queryExecution.executedPlan, view, mustRead = true)
-        val diff = sameOutcome(outcome(spark, s"SELECT * FROM $view"),
-          outcome(varkaSpark, s"SELECT * FROM $view"))
+        def outcomesOf(name: String): (Outcome, Outcome) =
+          (outcome(spark, s"SELECT * FROM $name"), outcome(varkaSpark, s"SELECT * FROM $name"))
+        val (onSpark, onVarka) = outcomesOf(view)
+        val diff = sameOutcome(onSpark, onVarka, {
+          val again = onePartition(view)
+          withCachedView(again, queryFor(row, onePartition(fixture)))(outcomesOf(again))
+        })
         assert(diff.isEmpty, diff.getOrElse(""))
       }
-    } finally {
+    }
+  }
+
+  /** Runs `body` with `query` cached as `view` in both sessions. */
+  private def withCachedView[T](view: String, query: String)(body: => T): T = {
+    for (session <- Seq(spark, varkaSpark)) {
+      session.sql(query).createOrReplaceTempView(view)
+      session.catalog.cacheTable(view)
+    }
+    try body finally {
       for (session <- Seq(spark, varkaSpark)) session.catalog.uncacheTable(view)
     }
   }
@@ -411,14 +453,20 @@ class VarkaCoverageDifferentialSuite extends QueryTest with VarkaMaybeThrows
     test(s"$condition reaches the user as the row engine raises it, from $sql", PinsDefaults) {
       val row = rows.find(_.sql == sql).getOrElse(fail(s"no coverage row $sql"))
       val q = s"SELECT ${row.executable} AS v FROM $extremesTable"
-      withAnsi(enabled = true) {
-        withBothConf(SQLConf.IN_MEMORY_PARTITION_PRUNING.key, "false") {
-          val (_, plan) = runOutcome(varkaSpark, q)
-          assert(plan.exists(p => find(p)(isVarkaNode).isDefined),
-            plan.map(_.treeString).getOrElse("(no plan)"))
-          checkSparkAnswerMaybeThrows(q) match {
-            case r: Raised => assert(r.condition === condition, r)
-            case other => fail(s"expected $condition, got $other")
+      // A cast that converts a double to a long has a kernel only at a named emit level, which
+      // these sessions leave unnamed.
+      val level = if (condition == "CAST_INVALID_INPUT") "2"
+        else varkaSpark.conf.get(SQLConf.VARKA_EMIT_USE_AVX.key)
+      withBothConf(SQLConf.VARKA_EMIT_USE_AVX.key, level) {
+        withAnsi(enabled = true) {
+          withBothConf(SQLConf.IN_MEMORY_PARTITION_PRUNING.key, "false") {
+            val (_, plan) = runOutcome(varkaSpark, q)
+            assert(plan.exists(p => find(p)(isVarkaNode).isDefined),
+              plan.map(_.treeString).getOrElse("(no plan)"))
+            checkSparkAnswerMaybeThrows(q) match {
+              case r: Raised => assert(r.condition === condition, r)
+              case other => fail(s"expected $condition, got $other")
+            }
           }
         }
       }
@@ -620,6 +668,25 @@ private object VarkaCoverageDifferentialSuite {
   /** The last day whose midnight is a long count of microseconds: the NTZ cast's bound. */
   val lastNtzDay: Long = Long.MaxValue / DateTimeConstants.MICROS_PER_DAY
 
+  /**
+   * An instant of 2021 in UTC from the columns `i` and `t`: the start of the year plus as many
+   * twelfths of it as `i` says, modulo twelve, plus the time `t`; null where one of them is. No
+   * value of `i` overflows it. The rows lie on both sides of both changes of 2021 in a zone with
+   * daylight saving time, and no batch of them spans more, which is what a kernel follows.
+   */
+  val instantOf2021: String =
+    "timestamp_micros(1609459200000000L + pmod(i, 12) * 2629800000000L + time_to_micros(t))"
+
+  /**
+   * A local time of 2021 from the same columns, null where one of them is: a day of twelve, thirty
+   * days apart from the first of January, at the time `t` (VARKA-690).
+   */
+  val localTimeOf2021: String =
+    "CAST(date_add(DATE'2021-01-01', pmod(i, 12) * 30) AS TIMESTAMP_NTZ) + (t - TIME'00:00:00')"
+
+  /** The day of [[localTimeOf2021]], null where `i` is. */
+  val dayOf2021: String = "date_add(DATE'2021-01-01', pmod(i, 12) * 30)"
+
   /** How many values each floating column picks from: `floatingColumns`' lists. */
   val floatingPicks: Int = 10
 
@@ -760,6 +827,9 @@ private object VarkaCoverageDifferentialSuite {
    * or both bigints are, which leaves rows where only `d9`, only `d9s4` or only `d16s9` is.
    * `ts` and `ts2` are the instants of the same counts as `ntz` and `ntz2`, built by
    * `timestamp_micros`, which reads no time zone (VARKA-656).
+   * `ltzy` is [[instantOf2021]] (VARKA-657), read in the session time zone by the zoned rows,
+   * and `ntzy` is [[localTimeOf2021]], a local time that those rows turn into an instant, as
+   * they do `dy`, [[dayOf2021]].
    * The 128-bit pair's columns (VARKA-359) are derived from both bigints, so their two words
    * both carry bits: `d38` and `d3810` from `l` and `l2`, `d38b` the other way round, null where
    * their first bigint is; `d19` is `l` plus a thirteenth of it, so that near the bigint's
@@ -803,6 +873,9 @@ private object VarkaCoverageDifferentialSuite {
        |       ${ntz("d2", "t2")} AS ntz2,
        |       ${ltz("d", "t")} AS ts,
        |       ${ltz("d2", "t2")} AS ts2,
+       |       $instantOf2021 AS ltzy,
+       |       $localTimeOf2021 AS ntzy,
+       |       $dayOf2021 AS dy,
        |       $floating,
        |       ${decimalColumns(d9s4Unscaled, wideDecimals).mkString(",\n       ")}
        |FROM VALUES ${withIds.mkString(",\n  ")}

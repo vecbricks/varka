@@ -27,8 +27,10 @@ import jdk.incubator.vector.VectorOperators;
 import jdk.incubator.vector.VectorSpecies;
 
 /**
- * A range check over an int32 Arrow column: whether every <i>live</i> value lies in a closed
- * interval. The evaluator runs it over an input column the compiler has bounded -
+ * Passes over an int32 Arrow column: {@link #allWithin}, whether every <i>live</i> value lies in a
+ * closed interval, and {@link #leastAndGreatest}, the range of the live values, which the
+ * evaluator reads for a time zone node over a date. The evaluator runs the first over an input
+ * column the compiler has bounded -
  * first use: a day offset that came from {@code CAST(i AS INTERVAL DAY)}, which Spark's cast
  * throws on past {@link VarkaChrono#INTERVAL_DAY_LIMIT_DAYS} - and declines the batch to the
  * row engine when the answer is no, so the row engine can raise the error the kernel cannot.
@@ -53,6 +55,7 @@ public final class IntRangeOps {
     VarkaVectorTemplateWarmup.beforeVectorCode();
   }
   private static final ByteOrder ORDER = ByteOrder.LITTLE_ENDIAN;
+  private static final ValueLayout.OfInt INT = ValueLayout.JAVA_INT_UNALIGNED.withOrder(ORDER);
   private IntRangeOps() {}
 
   /**
@@ -84,7 +87,7 @@ public final class IntRangeOps {
     long i = 0;
     for (; i < loopBound; i += lanes) {
       VectorMask<Integer> mask = hasNulls
-          ? VectorMask.fromLong(SPECIES, bitsAt(validity, i, lanes))
+          ? VectorMask.fromLong(SPECIES, bitsAt(validity, 0L, i, lanes))
           : VectorMask.fromLong(SPECIES, -1L);
       IntVector v = IntVector.fromMemorySegment(SPECIES, src, i * 4L, ORDER, mask);
       // Outside means below lo or above hi on a live lane; the mask on the compares keeps a
@@ -104,7 +107,7 @@ public final class IntRangeOps {
     int rows = (int) (length - i);
     VectorMask<Integer> bounds = SPECIES.indexInRange((int) i, length);
     VectorMask<Integer> mask = hasNulls
-        ? VectorMask.fromLong(SPECIES, bitsAt(validity, i, rows)).and(bounds)
+        ? VectorMask.fromLong(SPECIES, bitsAt(validity, 0L, i, rows)).and(bounds)
         : bounds;
     IntVector v = IntVector.fromMemorySegment(SPECIES, src, i * 4L, ORDER, mask);
     VectorMask<Integer> outside = v.compare(VectorOperators.LT, loVec, mask)
@@ -113,13 +116,100 @@ public final class IntRangeOps {
   }
 
   /**
-   * The {@code rows} validity bits starting at row {@code row}, lane 0 at bit 0, reading only
-   * the bytes those rows span - the same read {@link SelectionVectorOps} keeps privately, for
-   * the reason its class doc gives (the layout is Arrow's and fixed, and the engine's copy is
-   * not on this classpath).
+   * Writes the least live value of {@code src[0 .. length)} to {@code out[0]} and the greatest to
+   * {@code out[1]}, widened to long, with {@link LongRangeOps#leastAndGreatest}'s contract: a
+   * null lane's storage is undefined and counts for nothing, the validity is read only where
+   * {@code 0 < srcNullCount < length}, and a call with no live row returns false and leaves
+   * {@code Long.MAX_VALUE} and {@code Long.MIN_VALUE}.
    */
-  private static long bitsAt(MemorySegment bitmap, long row, int rows) {
-    long byteOffset = row / 8;
+  public static boolean leastAndGreatest(long srcData, long srcValidity, int srcNullCount,
+      int length, long[] out) {
+    out[0] = Long.MAX_VALUE;
+    out[1] = Long.MIN_VALUE;
+    if (length == 0 || srcNullCount == length) {
+      return false;
+    }
+    // As in LongRangeOps, no call here gets a segment or a vector: where C2 leaves the call, each
+    // would be an object on the heap for every batch.
+    if (srcNullCount > 0) {
+      nulls(srcData, srcValidity, length, out);
+    } else {
+      dense(srcData, length, out);
+    }
+    // A range with its least above its greatest holds the two int identities: no live row.
+    if (out[0] > out[1]) {
+      out[0] = Long.MAX_VALUE;
+      out[1] = Long.MIN_VALUE;
+      return false;
+    }
+    return true;
+  }
+
+  /** The loop over a column with no null row. */
+  private static void dense(long srcData, int length, long[] out) {
+    MemorySegment src = VarkaSegments.memory(srcData, length * 4L);
+    IntVector least = IntVector.broadcast(SPECIES, Integer.MAX_VALUE);
+    IntVector greatest = IntVector.broadcast(SPECIES, Integer.MIN_VALUE);
+    long loopBound = SPECIES.loopBound(length);
+    long i = 0;
+    for (; i < loopBound; i += SPECIES.length()) {
+      IntVector v = IntVector.fromMemorySegment(SPECIES, src, srcData + i * 4L, ORDER);
+      least = least.min(v);
+      greatest = greatest.max(v);
+    }
+    // With no whole lane group the lanes hold the int identities, which any live value replaces.
+    for (int j = 0; j < SPECIES.length(); j++) {
+      take(least.lane(j), greatest.lane(j), out);
+    }
+    for (; i < length; i++) {
+      int value = src.get(INT, srcData + i * 4L);
+      take(value, value, out);
+    }
+  }
+
+  /** The loop that skips null rows: a null lane takes the identity of each accumulator. */
+  private static void nulls(long srcData, long srcValidity, int length, long[] out) {
+    MemorySegment src = VarkaSegments.memory(srcData, length * 4L);
+    MemorySegment validity = VarkaSegments.memory(srcValidity, (length + 7) / 8L);
+    IntVector noLeast = IntVector.broadcast(SPECIES, Integer.MAX_VALUE);
+    IntVector noGreatest = IntVector.broadcast(SPECIES, Integer.MIN_VALUE);
+    IntVector least = noLeast;
+    IntVector greatest = noGreatest;
+    int lanes = SPECIES.length();
+    long loopBound = SPECIES.loopBound(length);
+    long i = 0;
+    for (; i < loopBound; i += lanes) {
+      IntVector v = IntVector.fromMemorySegment(SPECIES, src, srcData + i * 4L, ORDER);
+      VectorMask<Integer> live =
+          VectorMask.fromLong(SPECIES, bitsAt(validity, srcValidity, i, lanes));
+      least = least.min(noLeast.blend(v, live));
+      greatest = greatest.max(noGreatest.blend(v, live));
+    }
+    for (int j = 0; j < lanes; j++) {
+      take(least.lane(j), greatest.lane(j), out);
+    }
+    for (; i < length; i++) {
+      if (bitsAt(validity, srcValidity, i, 1) != 0) {
+        int value = src.get(INT, srcData + i * 4L);
+        take(value, value, out);
+      }
+    }
+  }
+
+  /** Folds a least and a greatest value, widened, into {@code out}. */
+  private static void take(int least, int greatest, long[] out) {
+    out[0] = Math.min(out[0], least);
+    out[1] = Math.max(out[1], greatest);
+  }
+
+  /**
+   * The {@code rows} validity bits starting at row {@code row} of the bitmap at the offset
+   * {@code start}, lane 0 at bit 0, reading only the bytes those rows span - the same read
+   * {@link SelectionVectorOps} keeps privately, for the reason its class doc gives (the layout is
+   * Arrow's and fixed, and the engine's copy is not on this classpath).
+   */
+  private static long bitsAt(MemorySegment bitmap, long start, long row, int rows) {
+    long byteOffset = start + row / 8;
     int shift = (int) (row % 8);
     int spanned = (shift + rows + 7) / 8;
     long bits = 0L;

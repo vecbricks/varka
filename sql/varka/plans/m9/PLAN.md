@@ -40,7 +40,16 @@ cheaper models from written task plans?
    order, the shell commands to run, a one-command oracle with the output it must print, and the
    house rules it must keep, with the repository's `AGENTS.md` files as their only other input.
    The same review holds their pull requests to the same bar as any other.
+   *29 December 2026:* this no longer holds, by the owner's word of that day: "assign to Claude
+   Opus agents". The pilot (row 659) and the fan-out rows (667 to 669 and 672 to 674) are built
+   by Claude Opus agents. The pilot's first code was written earlier that day by a Claude Sonnet
+   agent; an Opus agent reviews and finishes it, and the ledger takes the builder from the
+   commits' `Generated-by` lines. What the decision changes elsewhere in this plan is marked where it
+   stands, with the same date; the text before each mark is what was planned.
+   The same day the owner widened it: every part that the plans of rows 655, 661, 662, 679 and 682
+   give to "a cheaper model", and that is not built yet, is built by a Claude Opus agent.
 4. Delivery by cheaper models is a goal of the milestone (G5), not only its method.
+   *29 December 2026:* it rested on decision 3 and ends with it; G5 below says what stays.
 5. The milestone ends in a post (G6).
 6. The rows milestone 8 leaves - 30, 95, 103, 351, 364 and 366 - are this milestone's (section
    3). Rows 30, 95, 364 and 366 are not datetime rows; they come as milestone 8's carry-over.
@@ -59,11 +68,16 @@ cheaper models from written task plans?
 10. The cheaper models implement on the laptop (2.7).
     *23 December 2026:* the owner confirmed it: the whole task is done there, the one named
     exception to the rule that the laptop runs no suite before a push.
+    *29 December 2026:* the exception was made for those models. A Claude Opus agent works on
+    the laptop too. The oracle and `ready` stay the end of a task; where the lead's brief allows
+    no sbt, which the oracle needs, 2.7 says what stands in for them.
 11. The rows that bring a new type into the census, 654 and 656, wait for milestone 8's close
     (section 4).
 12. The pilot's first task goes to one of the three models, not to all three (2.7).
     *23 December 2026:* the owner confirmed the reading: the other two take theirs once it has
     merged.
+    *29 December 2026:* with decision 3 gone there is one builder, and the four casts are one
+    task (2.7).
 13. The batch forms of `java.time` get a library of their own, as vfdlibm is for the math: the
     first implementation of a form, and what Varka's tests check against (2.10).
 14. The milestone takes five more items of the scope catalogue, each for a goal (2.11): the gate
@@ -116,8 +130,14 @@ cheaper models from written task plans?
   from a template, with a one-command oracle; most fan-out pull requests are built by the cheaper
   models, each through the same review, and a ledger (row 658) records each one's builder and
   what its review found.
+  *29 December 2026* (decision 3): the builders are Claude Opus agents, so "most by the cheaper
+  models" is no longer sought. The rest of the goal stays: one task plan a task from the
+  template, a one-command oracle, the same review, and the ledger.
 - **G6. The post.** What of Spark's datetime surface now runs in kernels, how that is known, how
-  much faster it is, and how much of it the cheaper models built.
+  much faster it is, and how much of it the cheaper models built. *29 December 2026*
+  (decision 3): in place of the last, how the fan-out was built, from the ledger.
+  *30 December 2026*, by the owner's word: two posts, one on `TIMESTAMP` with microseconds, drafted
+  now (row 869), and one on the nanosecond timestamps at the milestone's end (row 676).
 - **G7. Speed where a time zone is read.** A fused `TIMESTAMP_LTZ` expression runs significantly
   faster than vanilla Spark: than the row path of the same build, section by section, and than
   the newest stock Spark release on a timestamp surface. No fused shape is slower than the row
@@ -144,6 +164,10 @@ entries and rows 654 and 661 add the new types.
    *27 November 2026:* milestone 9's census counts the seven date functions that take a `DATE`
    over `TIMESTAMP_NTZ` and `TIMESTAMP_LTZ` too (`VARKA-660.md` 16): 7 pairs more in this
    item's count, and 7 more in item 1's, which then reads 77 entries.
+   *30 December 2026,* by the owner's word: `try_eval`, which no function builds any more, leaves
+   the count, as the optimizer's own entries did on 13 December; the fractional `SECOND` of a
+   `TIMESTAMP_NTZ` comes back from milestone 10 (row 351) for its three pairs, in row 672; and the
+   eight casts of a `DATE` that are always null under `LEGACY` stay declined.
 4. **G4:** at least three quarters of each nanosecond type's pairs fused under the flag, and at
    least two thirds of the nanosecond types' cast pairs row 661 adds (20, `VARKA-660.md` 4.2)
    fused or declined with their reason. On the counts of `VARKA-660.md` 4.2 that is 52 of
@@ -158,7 +182,12 @@ entries and rows 654 and 661 add the new types.
    decision, a function Spark itself rejects over the type, or a named row of the next milestone.
 8. **G5:** the share of fan-out pull requests the cheaper models built, and their review finding
    counts, reported from row 658's ledger; no threshold.
-9. **G6:** the post is published.
+   *29 December 2026* (decision 3): the item counts, from the same ledger, the fan-out pull
+   requests of each builder that landed, with their fix rounds and their review finding counts;
+   still no threshold. They are counted from the ledger's lines of kind `fanout` whose outcome is
+   `merged` or `taken-over`: the summary's line a builder adds up every kind but `reference`. The
+   ledger's own line for the cheaper models' share stays, and is expected to read 0.
+9. **G6:** the post is published. *30 December 2026:* both posts are, rows 869 and 676.
 10. **G7:** on the AMD EPYC 7763 at 256 bits, in the baseline classes of row 655 under a
     daylight-saving zone with a year of instants in no order, every `TIMESTAMP_LTZ` section whose
     kernel reads the zone runs at least five times the row path's rate and every other section at
@@ -204,7 +233,8 @@ Section 4 has the waves. In short:
    (rows 656, 657 and 682 to 692), built at full strength; then the fan-out over G1 and G3
    (rows 667 to 669 and 672), with the full-strength rows 664 to 666, 670 and 671 beside it.
 2. **Phase 2:** how precisions 7 to 9 enter the census (row 660), then the census with the
-   nanosecond types (row 661) and their layout (row 662), built both ways and measured; then the
+   nanosecond types (row 661), the measurement of their layouts (row 662) and the kernels (row 699);
+   then the
    fan-out over G4 (rows 673 and 674), with row 675 at full strength.
 
 ### 1.5 Defaults, until a row's design says otherwise
@@ -218,10 +248,10 @@ Section 4 has the waves. In short:
 - **The nanosecond layout:** the cache's pair of a microsecond long and a nanosecond short, and
   one long at the column's precision, both built and measured.
 - **The oracle:** Spark's row engine; `java.time` a second reference at the edges.
-- **Speed:** a baseline on the unchanged engine before a kernel, in its own pull request; every
-  number from the AMD EPYC 7763 at 256 and 128 bits (until row 801 makes the 9V74 and 9V45
-  classes comparable within their own class); a ratio under 1.3 run again and compared by
-  minimums. The bar of decision 9 has this behind it: on the same runner the fused `BIGINT`
+- **Speed:** a baseline on the unchanged engine before a kernel, in its own pull request; a number is
+  compared only within its CPU class (`VARKA-801.md`), and one set against a stored number pins
+  that CPU; a ratio under 1.3 run again and compared by
+  minimums. The bar of decision 9 has this behind it: on the EPYC 7763 the fused `BIGINT`
   arithmetic sections average 7.0X over their 50 sections
   (`VarkaBigintArithmeticBaselineBenchmark`'s committed results), and row 340 registered five
   times for `year(ntz)`.
@@ -512,6 +542,7 @@ files, most of its lines generated.
   699. The two layouts above are no longer assumed. A representation is not fixed for the type:
   the table and the equalities are kept so that a choice by query and by source (`m10/SCOPE.md`
   item 11) stays open.
+  *29 December 2026:* the study runs in `vechrono`, in five parts (`VARKA-662-PARTS.md`).
 - **Floor, never round.** A cast to a lower precision floors in Spark. Trino rounds half up,
   DuckDB rounds half away from zero and Arrow truncates toward zero, so none of the three is a
   reference here.
@@ -551,6 +582,16 @@ and the skip list keep what they hold and take a new entry as a file; the docs' 
 rendered in a commit of their own. By the owner's word the census's files are row 696's.
 
 ### 2.7 The cheaper models' work (rows 658 and 659)
+
+*29 December 2026, by the owner's decision of that day (decision 3):* the builders of the pilot
+and of the fan-out are Claude Opus agents, not the three cheaper models. Read "a model" below as
+the agent that builds the task. What stays: the generated task plan, the oracle, `ready`, the
+lead's review with one fix round, the lead opening every pull request, and the ledger. What
+ends, marked again where it stands: the choice among three models and the admission rule. A
+brief may allow no sbt on the laptop, as the pilot's did. Then the oracle and `ready` cannot run:
+the builder's report names them as not run and lists what ran instead, the Build and the option
+matrix verify the pull request before it merges, and the lead, not `ready`, takes the task as
+ended. The rest of this section is the text as it was planned.
 
 **The task plan** is generated, not written by hand, so that it holds nothing to decide. For one
 entry and one type it names:
@@ -609,6 +650,10 @@ no zone.
   rounds. One that does not gets a second task, one of the five always-null casts from `DATE`;
   after that its share goes to the others or to the coordinator, and G5 reports the share as it
   is.
+- *29 December 2026* (decision 3): there is no second and third model, so the four casts are one
+  task with one card, `fanout/VARKA-659-time-to-integral.txt`, and no model is admitted or
+  refused: the fan-out rows follow the pilot. The casts of row 669 that read no zone start beside
+  it, on the lead's order of the same day, since they need nothing the pilot decides.
 
 *27 November 2026:* `VARKA-658.md` is the plan. One tool, `dev/varka_fanout.py`, renders a
 task's plan from a card, holds a change to the files that plan names, runs the oracle and
@@ -689,12 +734,14 @@ a test-scope dependency of `sql/catalyst`, and never a runtime dependency of a k
 - **What waits, and what does not.** *23 December 2026, the owner:* "We should check all our ideas
   and approaches on vechrono first of all." A row that builds a datetime algorithm or layout waits
   until the library's form of it has merged, and a choice among forms until it is measured
-  (`VARKA-679.md` 4.0b). No row but 662 waits on a release: a suite reads `java.time` alone until
-  the release holds what it calls.
+  (`VARKA-679.md` 4.0b). No row but 662 waited on a release, and 0.1.0 is out: a
+  suite reads `java.time` alone until the release holds what it calls.
 - *27 November 2026, from the plan of row 679:* a Varka suite can name only a class of the
   library's pinned release, so the cross-check against the library joins with the Varka pull
   request that raises the pinned version. And the cheaper models' pull requests in the library
   count for G5 only if row 658's ledger takes them: that row's plan decides how.
+  *29 December 2026:* decision 3's new text names the pilot and the fan-out rows, not the
+  library; who builds there is row 679's to say.
 
 ### 2.11 What the scope catalogue gives this plan
 
@@ -744,9 +791,9 @@ The table is one file a row under `rows/`, named by the row's number; `dev/varka
 | G2 every zone | 679, 678, 657, 684, 686, 693, and the tests of 668 to 671 |
 | G3 remaining features | 30, 89, 95, 103, 664 to 666, 672, and 681 for the upstream they wait on (351, 364 and 366 moved to milestone 10 on 21 December 2026) |
 | G4 nanoseconds | 660 to 662, 673 to 675, 681 and 699 |
-| G5 cheaper models | 653, 696, 658, 659, 590, the fan-out rows (667 to 669 and 672 to 674), the library's functions (679), and 642 and 646 under them; 801 to 805, from the review at milestone 8's close; 807 and 808; 810 |
-| G6 the post | 676 |
-| G7 speed | 655, 678, 657, 685 to 687, 689, 691, 692, 680, 712 for the Arm host's answers, 713 for the two-lane shapes' speed on Arm, and a benchmark section in every `TIMESTAMP_LTZ` row |
+| G5 delivery from task plans (cheaper models until 29 December 2026, decision 3) | 653, 696, 658, 659, 590, the fan-out rows (667 to 669 and 672 to 674), the library's functions (679), and 642 and 646 under them; 801 to 805, from the review at milestone 8's close; 807 and 808; 810 |
+| G6 the posts | 869 (`TIMESTAMP` with microseconds), 676 (the nanosecond timestamps, at the end) |
+| G7 speed | 655, 678, 657, 685 to 687, 689, 691, 692, 680, 712 for the Arm host's answers, 713 for the two-lane shapes' speed on Arm, 870 for the copy a filter makes of 8-byte columns, and a benchmark section in every `TIMESTAMP_LTZ` row |
 
 ### 3.2 What the carried rows hold
 
@@ -812,6 +859,7 @@ request that runs Spark's matrix can time out in the catalyst job.
 
 **Wave 2.** Behind row 807, rows 682 and 683, then row 657, and behind it rows 684 to 690; the pilot
 (row 659); then the fan-out that reads no zone: row 672, row 667 and the first 16 pairs of row 669.
+*29 December 2026:* the first 16 pairs of row 669 start beside the pilot, not behind it (2.7).
 Row 696 (the census's files, split from row 653), behind rows 654, 656 and 653, and before the
 pilot's second round where it is ready by then.
 
@@ -824,13 +872,14 @@ classes, 662.
 
 **Wave 5.** Rows 673 to 675.
 
-**Wave 6.** Rows 676 and 677.
+**Wave 6.** Rows 676 and 677. Row 869, the first post, waits for waves 2 and 3 alone.
 
 **The paths that set the length.** Zones: row 806 and the new sync, then 654, 655 and 656, with
 679's L2 to L7 and then 678 beside them, 807, then 682, 657 and 690, then 668 to 671. The cheaper
 models' machinery: 646, 642 and 653, then 658, 659, then every fan-out row. Nanoseconds: 660, 803,
-661, `vechrono`'s 0.1.0, 662, 699, then 673 to 675. The carried decimals: none left (351, 364 and
-366 moved to milestone 10).
+661, 662, 699, then 673 to 675 (`vechrono`'s 0.1.0, which 662 waited for, is out; what of 699 needs
+no numbers of 662 is in `VARKA-662-PARTS.md` section 8). The carried decimals: none left (351, 364
+and 366 moved to milestone 10).
 
 **The length.** About 130 pull requests and about seven working weeks from row 663's merge (section
 6), at the rate of 9 to 25 November 2026, when the last 200 merges took 17 days and 37 of them were
@@ -852,12 +901,13 @@ eight pull requests more; prediction 1 of section 6 stays as registered and is s
   share one heavy JVM at a time (decision 10). The oracle's time a task is the fan-out's rate;
   the pilot measures it before the fan-out is sized.
 - **The cheaper models fail the pilot.** The generated plans and the oracle still pay: the
-  coordinator builds the same tasks at less cost, and G5 has no threshold.
+  coordinator builds the same tasks at less cost, and G5 has no threshold. *29 December 2026:*
+  the risk is gone with decision 3; no cheaper model took the pilot.
 - **Row 653 is late.** Then the fan-out runs one pull request at a time, each merge costing the
   others a regeneration.
 - **Spark's nanosecond surface moves.** Row 661 reads Spark at the last sync; one sync is fixed
   before wave 5.
-- **The first column of two Arrow vectors.** Row 662 leans on row 359's two words; if that
+- **The first column of two Arrow vectors.** Row 699 leans on row 359's two words; if that
   path does not carry a struct, the row grows.
 - **The review's load.** About 50 pull requests from the cheaper models, each with one review;
   the findings go on the pull request so that a model can act on them.
@@ -869,8 +919,8 @@ eight pull requests more; prediction 1 of section 6 stays as registered and is s
 - **The gate finds losers outside the datetime families.** Row 680 puts each on its committed
   list with the row that owns it and fixes none of them here; the gate then fails on a new
   loser or a worse one only, so a `TIMESTAMP_LTZ` row that loses is not hidden among them.
-- **A benchmark's runner.** Every G7 number needs an EPYC 7763; a run on another CPU is
-  dispatched again, as the house does.
+- **A benchmark's runner.** G7 is stated on the EPYC 7763, so a run made for it pins that CPU
+  (`expected-cpu`); a run on another CPU is kept under its own class and is no G7 number.
 
 ## 6. Predictions, registered 25 November 2026
 
@@ -893,5 +943,7 @@ Scored at the close, each against the record.
 6. Both nanosecond layouts run the fields at the same rate, and the single long wins only on
    the arithmetic.
 7. The pilot's first pull request merges within two fix rounds, and not with no finding.
-8. The cheaper models build at least half of the fan-out's pull requests.
+8. The cheaper models build at least half of the fan-out's pull requests. *29 December 2026:*
+   decision 3 changed before the first fan-out pull request, so the close scores this as not
+   tested, not as wrong.
 9. The close is seven working weeks after the sync's merge, between five and ten.

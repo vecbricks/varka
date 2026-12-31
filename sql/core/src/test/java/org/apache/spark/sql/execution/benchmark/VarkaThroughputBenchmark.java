@@ -442,13 +442,13 @@ public class VarkaThroughputBenchmark extends VarkaSqlBenchmarkBase {
     // The same projection twice, which is the end-to-end worth of lowering arithmetic.
     // The first row is one fused date entry, one forwarded column and `i + 1`, which fuses
     // (VARKA-63), so the projection is whole and the row prices that. The second keeps a
-    // residual entry by using an operator no arm lowers, so the partial-fusion shape the
-    // file tracks is still tracked. Read together they say what the residual entry costs the
-    // whole projection.
+    // residual entry by sending its operand through STRING, which no lane holds, so the
+    // partial-fusion shape the file tracks stays tracked as `%` fuses (VARKA-30).
+    // Read together they say what the residual entry costs the whole projection.
     runQueries(baseline, varka, "mixed projection, arithmetic entry fused (VARKA-63)",
         "SELECT date_add(d, 3) AS a, i, i + 1 AS inc FROM varka_dates");
-    runQueries(baseline, varka, "mixed projection (partial fusion)",
-        "SELECT date_add(d, 3) AS a, i, i % 7 AS inc FROM varka_dates");
+    runQueries(baseline, varka, "mixed projection (partial fusion, STRING residual)",
+        "SELECT date_add(d, 3) AS a, i, int(string(i)) % 7 AS inc FROM varka_dates");
     // Chain-depth scaling (VARKA-14.md 2.3): the fused loop pays one load and one store
     // whatever the depth; Janino pays per-row per-op overhead. Columnar consumer here, the
     // same chains through the row consumer below - their crossing is the break-even depth
@@ -465,8 +465,8 @@ public class VarkaThroughputBenchmark extends VarkaSqlBenchmarkBase {
     // per-row read-back this node always pays, as opposed to the merge itself.
     runRowQueries(baseline, varka, "date_add, row consumer",
         "SELECT date_add(d, 3) AS a FROM varka_dates");
-    runRowQueries(baseline, varka, "mixed projection, row consumer",
-        "SELECT date_add(d, 3) AS a, i, i % 7 AS inc FROM varka_dates");
+    runRowQueries(baseline, varka, "mixed projection, STRING residual, row consumer",
+        "SELECT date_add(d, 3) AS a, i, int(string(i)) % 7 AS inc FROM varka_dates");
     // A projection with more residual entries than fused ones is no case here: it is left whole
     // to Spark (VarkaPartialDecline), so there is no kernel to time.
     // The heavy-op row twins (VARKA-19): every row-consumer case above fuses only cheap

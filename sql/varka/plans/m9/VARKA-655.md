@@ -1254,9 +1254,9 @@ The rule covers comments too. Each part's commands run the four greps.
 | :--- | :--- |
 | any kernel, any change of production code, the type in the registry | rows 656, 657 and after |
 | a section for `IN`, a null test, `least`, `in_set`, `known_not_null`, `try_eval` | row 667 adds each in a baseline pull request before its kernel (the owner, 27 November 2026) |
-| a section for each of the other eleven numeric and boolean cast pairs, and for `TIME` to `TIMESTAMP`, which reads the current date | row 669, each in a baseline pull request before its kernel (the owner, 27 November 2026) |
+| a section for each of the other eleven numeric and boolean cast pairs, and for `TIME` to `TIMESTAMP`, which reads the current date | row 669, each in a baseline pull request before its kernel (the owner, 27 November 2026); the eleven are built on `varka-669-cast-baseline`: nine in `VarkaTimestampCastsBaselineBenchmark`, 70 sections with them, and the two of `BOOLEAN`, which ANSI mode does not allow, in `VarkaTimestampBooleanCastsBaselineBenchmark`, 4 sections with ANSI mode off |
 | the A/B arms of the zone forms, the laptop's 512 bits | row 691 |
-| the nanosecond representations measured in hand loops | row 662, in a spike class of its own (`VARKA-662.md` 4.7) |
+| the nanosecond representations measured in hand loops | row 662, in the library's benchmarks (`VARKA-662-PARTS.md` section 4) |
 | the nanosecond kernels measured | row 699, on parts F and G's classes |
 | the surface's runs with the kernels on, and their figures | row 691 first, then row 676 for the post (the owner, 27 November 2026) |
 | a band file (`<C>-jdk25-band.txt`) | the first row that has to read a move in a class, as `sql/varka/AGENTS.md` has it |
@@ -2560,6 +2560,43 @@ reads `getAll`, which holds only what was set. The shard merge knows the new sur
 
 ### 5.6 Part F: the nanosecond zone-free forms and fields
 
+**Sheet refresh (29 December 2026, master at `36a63f7e32b`).** Where this note and the sheet
+below differ, the note holds.
+
+- Every form of 4.8's two rows still analyzes over its type. Part B of row 661 asked Spark's
+  analyzer for the comparison, `least`, the choice, `unix_micros` and the fields; `unix_nanos` and
+  `timestamp_nanos` it does not ask, and both accept their operand by their declared input types
+  and in Spark's golden files. The casts that build the `NTZ9` columns are in Spark's `Cast`. No
+  form is removed: `N` stays 26 and 50.
+- What Spark evaluates: `Hour`, `Minute` and `Second` over a nanosecond type are the microsecond
+  field over a cast that Spark inserts, and the calendar fields, `last_day` and `next_day` are the
+  date's field over an inserted cast to a date. `extract(SECOND FROM ...)` alone reads the
+  nanoseconds. The class says so. So prediction 17 prices the inserted cast with the field, not a
+  second word that the field reads.
+- B0 line 1 counts the builder's own branch, `varka-655f-nanos-baseline`. Lines 2 to 7 print as
+  said. Line 8 prints 8: row 661's part A put the two types in the registry as declined, so
+  `VarkaTypes.idOf` names them, where 4.8 says it returns null. No kernel reads them.
+- The trait expected no null over the null columns for `greatest` and the hashes alone. `least`
+  skips a null as `greatest` does, so it joins that list; without it the suite would fail on the
+  three `least` sections with nulls.
+- The fourth test reads the two column types from the view's schema, and checks `nt_y` beside
+  `ts_y`. The sheet's query put `typeof(ts_y)` beside an aggregate with no `GROUP BY`, which
+  Spark rejects (`MISSING_GROUP_BY`).
+- Part B's fields class now lists three fused forms and has another comment, so the text that the
+  steps edit is part B's first commit's.
+- `ts` and `ts2` of a row hold the same nanoseconds within the microsecond (4.8's third hash takes
+  no tag), so the microseconds settle every comparison. The forms are the plan's; a row that
+  measures how a kernel compares the second word needs a data set of its own.
+- The library `vechrono` was read as the reference, its `InstantVector` and the data of its
+  benchmarks. 4.8's data already has what they have: instants in no order over a week and over a
+  year, a nanosecond of the second drawn uniformly, and one row in ten that is not valid. Two
+  things differ on purpose: the layout, a second and its nanosecond there against the microseconds
+  and the nanoseconds within one that Spark's cache stores; and the range, up to 68 years there
+  against the week, year and ten years that every class of this row shares.
+- The row's state is its own file, `rows/655.md`. The size is read from
+  `dev/varka_msg_check.py size --base origin/master`. Both parts are on one branch, one commit
+  each.
+
 **B0, the premises.**
 
     git branch -a --list '*varka-655f*' | wc -l                                            # 1: 0
@@ -2747,6 +2784,21 @@ this file, and four new files.
 first kernel. **Not here:** a census type, a registry entry, any reader of the struct.
 
 ### 5.7 Part G: the nanosecond casts and functions
+
+**Sheet refresh (29 December 2026, master at `36a63f7e32b`).** As the note of 5.6, and:
+
+- Every form of 4.8's two rows still analyzes over its type. Part B of row 661 asked Spark's
+  analyzer for the sums, `timestampadd`, `date_trunc`, the two UTC functions and `convert_timezone`
+  over a `TIMESTAMP_NTZ(9)`; it asked the last with both zones named, and the form with one passes
+  the session zone as the other to the same expression. `Cast` allows each pair of the casts class,
+  and the cast table (`casts.tsv`) lists each as legal. `N` stays 36 and 42.
+- What Spark rejects has not grown: the difference of two timestamps, `months_between`,
+  `timestampdiff` and, over the zoned type, `convert_timezone`. The functions class says so.
+- No form of either class rests on a cast of a timestamp that Spark inserts. The casts class times
+  the two kinds that it does insert under the fields, to a date and to the microsecond type.
+- `convert_timezone` with one zone named reads the session zone, while its section's title, as that
+  of every `TIMESTAMP_NTZ(9)` form, names none. It runs under the zone with changes.
+- B0 line 1 prints 0, as said: the part is on part F's branch. The other lines print as said.
 
 **B0, the premises.**
 
@@ -2945,6 +2997,9 @@ not among them, and it is no fan-out row: the generated task plan of 2.7 (row 65
 exist in wave 0. **The owner decided on 27 November 2026:** cheaper models may build parts B
 and C from their sheets once part A has merged, and parts A and E stay at full strength.
 
+*29 December 2026:* by the owner's word of that day (`m9/PLAN.md` decision 3), a part below
+that is given to "a cheaper model" and is not built yet is built by a Claude Opus agent.
+
 | part | builder | why |
 | :--- | :--- | :--- |
 | A | full strength (the owner, 27 November 2026) | the base and the trait are the logic of eight later classes, and the class is the seam with row 656's greps |
@@ -3106,6 +3161,13 @@ Part C: the arithmetic and the zone functions classes; results pending. Built on
 `varka-655c-arithmetic-zone`, stacked on part B's branch, from the text of 5.3, with the refresh
 note there. The commands that start a JVM, the planted faults among them, are CI's and the
 lead's: nothing was compiled or run on the laptop.
+
+Part F: the nanosecond zone-free and fields classes; results pending. Built on
+`varka-655f-nanos-baseline` from the text of 5.6, with the refresh note there. The Java and Scala
+were compiled on the laptop; the suites, the dry runs and the planted faults were not run there.
+
+Part G: the nanosecond casts and functions classes; results pending. Built on the branch of part F
+from the text of 5.7, with the refresh note there, and checked as part F was.
 
 ## 12. Seams with the plans written beside this one
 

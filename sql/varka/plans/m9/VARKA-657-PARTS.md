@@ -747,6 +747,12 @@ did not move. **Not here:** the cast; coverage rows; the emitter, the lowering, 
 
 ### 5.3 Part C: the coverage rows, the census cells, the documentation
 
+**Refreshed on 27 December 2026.** Branch `varka-657c-coverage`. `VarkaSparkFuzzSuite` asks that its
+view hold every column of the coverage table, so `ltzy` is in the view, and the zoned rows are drawn
+there: whole queries fill the batch arguments, and the filter that names row 684 is the composition
+fuzzer's alone. The cells of `hour`, `minute` and `second` can be claimed only once `coverage.json`
+holds their rows, so they go in with the regeneration.
+
 **B0, the premises.**
 
 | command | must print |
@@ -840,6 +846,10 @@ two sessions, the census counts them, and the documentation holds them. **Not he
 cast; a fuzzer that draws a zone (row 684); a change of the existing fixtures' values.
 
 ### 5.4 Part D: `CAST(ts AS DATE)`
+
+**Refreshed on 27 December 2026.** Branch `varka-657d-cast-date`. `dayofweek(ts)` and `weekday(ts)`
+read any day, so they fuse with the cast, and their sections of row 655's fields class are listed.
+`VarkaZonedDeclines` loses the pair, and `year(ts)` declines by the calendar's reason there too.
 
 **B0, the premises.**
 
@@ -1079,3 +1089,12 @@ runs in a plain JVM failed at every width: 40 to 80 bytes a fill, from the pass 
 branch `varka-683-range-allocation` cures (`VARKA-683.md` 11). Two tests of `VarkaZoneCompilerSuite`
 hold the rollback of the zone list. `VarkaProofFiles.zoneFold` renders the proof of the fixed zone's sum. Owed: the
 timed run of `VarkaTimestampFieldsBaselineBenchmark` at both widths, which is part E's.
+
+Part C built on 27 December 2026, in one pull request with part D on `varka-657d-cast-date`: four
+coverage rows over the column `ltzy`, the filter of the composition fuzzer, the arguments of the
+width audit's probe, `VarkaTimestampZoneQuerySuite` with three tests, and the section of the
+documentation. Step 9's two runs of the option matrix under `zoneForm=ONE`, one with the JVM in UTC
+and one in Los Angeles, agree: eight tests of the zoned rows have a skip line, and no other failed.
+
+Part D built on 27 December 2026: `CAST(ts AS DATE)` fuses in the three modes, with two coverage
+rows and three tests more. The four entries of the row now fuse. Owed: part E's measurement.

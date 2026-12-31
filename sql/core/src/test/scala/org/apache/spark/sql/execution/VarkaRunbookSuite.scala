@@ -177,7 +177,8 @@ class VarkaRunbookSuite extends QueryTest with VarkaSharedSessions with VarkaTes
     show("slow 3 EXPLAIN of a projection with a residual entry", residualLines)
     assert(residualLines.contains("b: residual (unsupported expression"), residualLines)
     val mixed = varkaSpark.sql(
-      "SELECT d FROM varka_dates_far_offset WHERE d < date'2024-01-02' AND off % 7 = 1")
+      "SELECT d FROM varka_dates_far_offset WHERE d < date'2024-01-02' " +
+        "AND int(string(off)) % 7 = 1")
     val mixedText = mixed.queryExecution.explainString(ExplainMode.fromString("formatted"))
     show("slow 3 EXPLAIN of a filter with a residual conjunct", mixedText)
     assert(mixedText.contains(": fused") && mixedText.contains(": residual (unsupported"),

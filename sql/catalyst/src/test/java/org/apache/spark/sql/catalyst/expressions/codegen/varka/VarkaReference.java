@@ -21,7 +21,12 @@ import java.math.BigInteger;
 import java.time.DateTimeException;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
+import java.time.ZonedDateTime;
 import java.time.temporal.IsoFields;
+import java.time.zone.ZoneOffsetTransition;
 import java.util.ArrayList;
 import java.util.IdentityHashMap;
 import java.util.List;
@@ -101,6 +106,9 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaRoundingNode
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaRoundingNodes.RoundToIntegral;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaRoundingNodes.RoundToScale;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.*;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaZoneNodes.Resolve;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaZoneNodes.ToInstant;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaZoneNodes.ToInstantKept;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaZoneNodes.ToLocal;
 import org.apache.spark.sql.catalyst.optimizer.NormalizeFloatingNumbers$;
 import org.apache.spark.sql.catalyst.util.DateTimeUtils;
@@ -225,6 +233,10 @@ public final class VarkaReference {
       case ReinterpretLane n when n.target().bits() == Integer.SIZE ->
           value(n.child(), row, isNull, lits);
       case ToLocal n -> throw new IllegalArgumentException("ToLocal is on the long lane: " + n);
+      case ToInstant n -> throw new IllegalArgumentException(
+          "ToInstant is on the long lane: " + n);
+      case ToInstantKept n -> throw new IllegalArgumentException(
+          "ToInstantKept is on the long lane: " + n);
       case ReinterpretLane n -> throw new IllegalArgumentException(
           "a 64-bit view is evaluated through longValue: " + n);
       case DateDiff(var end, var start, _) -> both(end, start, row, isNull, lits, (e, s) -> e - s);
@@ -887,6 +899,10 @@ public final class VarkaReference {
           longValue(n.child(), row, isNull, lits);
       case ToLocal n -> throw new IllegalArgumentException(
           "ToLocal is answered by mixedValue with the zone ids: " + n);
+      case ToInstant n -> throw new IllegalArgumentException(
+          "ToInstant is answered by mixedValue with the zone ids: " + n);
+      case ToInstantKept n -> throw new IllegalArgumentException(
+          "ToInstantKept is answered by mixedValue with the zone ids: " + n);
       case ReinterpretLane n -> throw new IllegalArgumentException(
           "a 32-bit view is evaluated through value: " + n);
       // At the DOUBLE lane by Spark's ordering, the first of two equal operands kept.
@@ -984,7 +1000,8 @@ public final class VarkaReference {
         case ADD -> Math.addExact(a, b);
         case SUB -> Math.subtractExact(a, b);
         // No checked multiply exists at the long lane: it would need 128 bits, which is
-        // VARKA-104's. The int lane's checked multiply is a narrow one's, evaluated by intArith.
+        // VARKA-104's. The int lane's checked multiply, a narrow one's or an int one's, is
+        // evaluated by intArith.
         case MUL -> throw new IllegalArgumentException(
             "a checked multiply has no long-lane overflow test: " + n);
         case DIV -> throw new IllegalArgumentException("an integral lane has no division: " + n);
@@ -1399,6 +1416,20 @@ public final class VarkaReference {
         return column(v.isPresent()
             ? OptionalLong.of(toLocal(v.getAsLong(), zones.get(t.zone()))) : v, LaneType.LONG);
       }
+      if (node instanceof ToInstant t) {
+        OptionalLong v = mixedOf(t.local(), intLits, longLits);
+        return column(v.isPresent()
+            ? OptionalLong.of(toInstant(v.getAsLong(), zones.get(t.zone()), t.rule())) : v,
+            LaneType.LONG);
+      }
+      if (node instanceof ToInstantKept t) {
+        OptionalLong local = mixedOf(t.local(), intLits, longLits);
+        OptionalLong kept = mixedOf(t.kept(), intLits, longLits);
+        return column(local.isPresent() && kept.isPresent()
+            ? OptionalLong.of(
+                toInstantKept(local.getAsLong(), kept.getAsLong(), zones.get(t.zone())))
+            : OptionalLong.empty(), LaneType.LONG);
+      }
       if (node instanceof ConvertLane c) {
         OptionalLong v = mixedOf(c.child(), intLits, longLits);
         return column(v.isPresent()
@@ -1421,6 +1452,25 @@ public final class VarkaReference {
           Math.floorMod(micros, 1_000_000L) * 1000L);
       var offset = DateTimeUtils.getZoneId(zone).getRules().getOffset(at);
       return micros + offset.getTotalSeconds() * 1_000_000L;
+    }
+
+    /** The instant of a local time, by the JDK's rules for a gap and an overlap. */
+    private static long toInstant(long local, String zone, Resolve rule) {
+      ZoneId id = DateTimeUtils.getZoneId(zone);
+      LocalDateTime time = DateTimeUtils.microsToLocalDateTime(local);
+      ZoneOffsetTransition change = id.getRules().getTransition(time);
+      boolean toEnd = rule == Resolve.GAP_END && change != null && change.isGap();
+      return DateTimeUtils.instantToMicros(
+          toEnd ? change.getInstant() : time.atZone(id).toInstant());
+    }
+
+    /** The same with the offset a value had, none for one that is no offset of java.time's. */
+    private static long toInstantKept(long local, long kept, String zone) {
+      boolean offset = kept % 1_000_000L == 0
+          && kept >= -VarkaBatchArgs.MAX_OFFSET_MICROS && kept <= VarkaBatchArgs.MAX_OFFSET_MICROS;
+      return DateTimeUtils.instantToMicros(ZonedDateTime.ofLocal(
+          DateTimeUtils.microsToLocalDateTime(local), DateTimeUtils.getZoneId(zone),
+          offset ? ZoneOffset.ofTotalSeconds((int) (kept / 1_000_000L)) : null).toInstant());
     }
 
     private OptionalLong mixedOf(VarkaVectorIR child, int[] intLits, long[] longLits) {

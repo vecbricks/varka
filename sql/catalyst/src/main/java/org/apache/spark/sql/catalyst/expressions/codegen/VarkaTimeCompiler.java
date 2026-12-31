@@ -37,12 +37,16 @@ import org.apache.spark.sql.catalyst.expressions.HoursOfTime;
 import org.apache.spark.sql.catalyst.expressions.Literal;
 import org.apache.spark.sql.catalyst.expressions.MakeTime;
 import org.apache.spark.sql.catalyst.expressions.MakeTimestampNTZ;
+import org.apache.spark.sql.catalyst.expressions.MicrosToTimestamp;
+import org.apache.spark.sql.catalyst.expressions.MillisToTimestamp;
 import org.apache.spark.sql.catalyst.expressions.Minute;
 import org.apache.spark.sql.catalyst.expressions.MinutesOfTime;
 import org.apache.spark.sql.catalyst.expressions.RuntimeReplaceable;
 import org.apache.spark.sql.catalyst.expressions.Second;
+import org.apache.spark.sql.catalyst.expressions.SecondWithFraction;
 import org.apache.spark.sql.catalyst.expressions.SecondsOfTime;
 import org.apache.spark.sql.catalyst.expressions.SecondsOfTimeWithFraction;
+import org.apache.spark.sql.catalyst.expressions.SecondsToTimestamp;
 import org.apache.spark.sql.catalyst.expressions.SubtractTimes;
 import org.apache.spark.sql.catalyst.expressions.SubtractTimestamps;
 import org.apache.spark.sql.catalyst.expressions.TimeAddInterval;
@@ -58,6 +62,11 @@ import org.apache.spark.sql.catalyst.expressions.TimeTrunc;
 import org.apache.spark.sql.catalyst.expressions.TimestampAdd;
 import org.apache.spark.sql.catalyst.expressions.TimestampAddInterval;
 import org.apache.spark.sql.catalyst.expressions.UnaryMinus;
+import org.apache.spark.sql.catalyst.expressions.UnixMicros;
+import org.apache.spark.sql.catalyst.expressions.UnixMillis;
+import org.apache.spark.sql.catalyst.expressions.UnixSeconds;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.IfElse;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes.Compare;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.ConvertLane;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.GuardedRange;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.NarrowLane;
@@ -70,6 +79,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.Int
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaKernelPlan;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaTypes;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.CompareOp;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.BitOpKind;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IntOp;
@@ -82,6 +92,7 @@ import org.apache.spark.sql.types.DataTypes;
 import org.apache.spark.sql.types.DayTimeIntervalType;
 import org.apache.spark.sql.types.Decimal;
 import org.apache.spark.sql.types.DecimalType;
+import org.apache.spark.sql.types.FractionalType;
 import org.apache.spark.sql.types.IntegralType;
 import org.apache.spark.sql.types.TimeType;
 import org.apache.spark.unsafe.types.UTF8String;
@@ -93,7 +104,8 @@ import org.apache.spark.unsafe.types.UTF8String;
  * {@code RuntimeReplaceable} rewrote into and are matched by the method they invoke through
  * {@link #TIME_TARGETS}; and the {@code TIMESTAMP_NTZ} arithmetic that is long arithmetic, the
  * difference of two NTZ values, an NTZ value plus or minus a day-time interval,
- * {@code timestampadd} up to a week and {@code time_bucket} by a day-time width.
+ * {@code timestampadd} up to a week and {@code time_bucket} by a day-time width; and the
+ * conversions between a timestamp and a count since the epoch, which read no time zone.
  *
  * <p>{@link #arm} is the family's one entry from the chain {@code VarkaExpressionCompiler}
  * dispatches through, in the form {@code VarkaIntervalCompiler} set: a {@code switch} that tests
@@ -160,6 +172,8 @@ final class VarkaTimeCompiler {
    * declines.
    */
   static final long BUCKET_WINDOW_MAX_WIDTH = 1L << 51;
+
+  static final String NULL_BUCKET_REASON = "time_bucket's width or origin folds to null or raises";
 
   /**
    * One past {@code -floorDiv(Long.MIN_VALUE, D)}, the magnitude of the day of every long count
@@ -352,7 +366,7 @@ final class VarkaTimeCompiler {
       // compute them, and a batch with a lane that overflows goes to the row engine, which
       // raises Spark's error on the row. The legacy CalendarInterval difference is a type no
       // kernel carries. A zoned TIMESTAMP computes these in the session time zone, so these arms
-      // ask for NTZ operands, and the zoned forms decline naming row 671.
+      // ask for NTZ operands, and VarkaZoneCompiler has the zoned forms.
       case SubtractTimestamps s when VarkaTypes.isNtz(s.left().dataType())
           && VarkaTypes.isNtz(s.right().dataType()) ->
           () -> s.legacyInterval()
@@ -360,31 +374,45 @@ final class VarkaTimeCompiler {
               : ntzDifference(s, inputs, literals, sink);
       case TimestampAddInterval a when VarkaTypes.isNtz(a.start().dataType())
           && a.interval().dataType() instanceof DayTimeIntervalType ->
-          () -> ntzPlusInterval(a, inputs, literals, sink);
+          () -> plusInterval(a, inputs, literals, sink);
       // `timestampadd` up to a week over an NTZ value: the quantity times the unit, added. The
       // month units are the calendar family's arm; every other unit, NANOSECOND and an unknown
       // one among them, is this arm's.
       case TimestampAdd n when VarkaTypes.isNtz(n.timestamp().dataType())
           && !VarkaChronoCompiler.isMonthUnit(n.unit()) ->
-          () -> ntzTimestampAdd(n, inputs, literals, sink);
+          () -> timestampAdd(n, inputs, literals, sink);
       // `time_bucket` over an NTZ value by a day-time width: the start of the bucket its count
       // falls in, by long arithmetic at UTC, the raise points Spark's checked. A year-month width
       // is the calendar family's arm.
       case TimeBucket tb when VarkaTypes.isNtz(tb.ts().dataType())
           && tb.bucketSize().dataType() instanceof DayTimeIntervalType ->
-          () -> ntzTimeBucket(tb, inputs, literals, sink);
+          () -> timeBucket(tb, inputs, literals, sink);
       // The time of day of a TIMESTAMP_NTZ (VARKA-340): the count read at UTC, so the fields are
       // the TIME lowerings over the microsecond of the day. The analyzer fills in the session
       // zone these expressions carry, and an NTZ value does not read it.
       case Hour h when VarkaTypes.isNtz(h.child().dataType()) ->
           () -> longOperand(h.child(), inputs, literals, sink).map(t -> hourOfLocal(t, sink));
       case Minute m when VarkaTypes.isNtz(m.child().dataType()) ->
-          () -> longOperand(m.child(), inputs, literals, sink).map(t -> minuteOfLocal(t, sink));
+          () -> declinesMinute(sink) ? sink.decline(VarkaKernelPlan.TWO_LANE_MINUTE_REASON, m)
+              : longOperand(m.child(), inputs, literals, sink).map(t -> minuteOfLocal(t, sink));
       case Second s when VarkaTypes.isNtz(s.child().dataType()) ->
-          () -> longOperand(s.child(), inputs, literals, sink).map(t -> secondOfLocal(t, sink));
+          () -> declinesMinute(sink) ? sink.decline(VarkaKernelPlan.TWO_LANE_MINUTE_REASON, s)
+              : longOperand(s.child(), inputs, literals, sink).map(t -> secondOfLocal(t, sink));
+      // The decimal compiler lowers it, as an output or a decimal operand, without passing here.
+      case SecondWithFraction s when VarkaTypes.isNtz(s.child().dataType()) ->
+          () -> sink.decline(VarkaZoneCompiler.FRACTION_REASON, s);
       case Cast c when c.dataType() instanceof TimeType to
           && VarkaTypes.isNtz(c.child().dataType()) ->
           () -> ntzToTime(c, to, inputs, literals, sink);
+      // CAST(ts AS TINYINT | SMALLINT | INT | BIGINT): the whole seconds since the epoch, which
+      // no time zone moves.
+      case Cast c when VarkaTypes.isLtz(c.child().dataType())
+          && c.dataType() instanceof IntegralType ->
+          () -> instantToIntegral(c, inputs, literals, sink);
+      // CAST(<integral> AS TIMESTAMP): the seconds since the epoch in microseconds.
+      case Cast c when VarkaTypes.isLtz(c.dataType())
+          && c.child().dataType() instanceof IntegralType ->
+          () -> integralToInstant(c, inputs, literals, sink);
       // CAST(time AS TIMESTAMP_NTZ) takes its date from CURRENT_DATE. The optimizer's
       // ComputeCurrentTime rewrites it to `make_timestamp_ntz(<the query's date>, time)` before
       // a plan reaches Varka, which the StaticInvoke arm above lowers; a cast left unrewritten
@@ -393,6 +421,28 @@ final class VarkaTimeCompiler {
           && VarkaTypes.isNtz(c.dataType()) ->
           () -> sink.decline("CAST(time AS TIMESTAMP_NTZ) not rewritten by ComputeCurrentTime "
               + "reads the current date on every evaluation", c);
+      // CAST(time AS TINYINT | SMALLINT | INT | BIGINT): the whole seconds of the day.
+      case Cast c when c.child().dataType() instanceof TimeType
+          && c.dataType() instanceof IntegralType ->
+          () -> timeToIntegral(c, inputs, literals, sink);
+      // The conversions with the epoch. A timestamp is its microseconds since the epoch in every
+      // zone, so none of these reads one, and the two micros forms are their operand. The unix_
+      // functions take a TIMESTAMP_NTZ too, whose count they convert as they do a TIMESTAMP's.
+      // A DECIMAL count reaches no arm and declines by VarkaZonedDeclines' text.
+      case SecondsToTimestamp s when s.child().dataType() instanceof IntegralType ->
+          () -> instantOfUnits(s, s.child(), MICROS_PER_SECOND, inputs, literals, sink);
+      case SecondsToTimestamp s when s.child().dataType() instanceof FractionalType
+          && !(s.child().dataType() instanceof DecimalType) ->
+          () -> instantOfFloatingSeconds(s, inputs, literals, sink);
+      case MillisToTimestamp m -> () -> instantOfUnits(
+          m, m.child(), DateTimeConstants.MICROS_PER_MILLIS, inputs, literals, sink);
+      case MicrosToTimestamp m -> () -> longCount(m.child(), inputs, literals, sink);
+      case UnixSeconds u when countsMicros(u.child().dataType()) ->
+          () -> unitsOfInstant(u, u.child(), MICROS_PER_SECOND, inputs, literals, sink);
+      case UnixMillis u when countsMicros(u.child().dataType()) -> () -> unitsOfInstant(
+          u, u.child(), DateTimeConstants.MICROS_PER_MILLIS, inputs, literals, sink);
+      case UnixMicros u when countsMicros(u.child().dataType()) ->
+          () -> longOperand(u.child(), inputs, literals, sink);
       default -> null;
     };
   }
@@ -441,6 +491,25 @@ final class VarkaTimeCompiler {
   }
 
   /**
+   * The microseconds of the minute of {@code local}, a count of microseconds on a local clock: 0
+   * to 59,999,999, the unscaled value of the {@code DECIMAL(8, 6)} that Spark's
+   * {@code extract(SECOND)} of a timestamp is. A minute divides a day, so it is the remainder of
+   * the time of day.
+   */
+  static VarkaVectorIR microsOfLocalMinute(VarkaVectorIR local, DeclineSink sink) {
+    long minute = DateTimeConstants.MICROS_PER_MINUTE;
+    VarkaVectorIR ofDay = VarkaNodeCompiler.microsOfDay(local, sink);
+    return new IntArith(IntOp.SUB, Overflow.WRAP, ofDay, new IntArith(IntOp.MUL, Overflow.WRAP,
+        new ConstDivide(ofDay, minute, ONE_DAY_MICROS), sink.longSlot(minute)));
+  }
+
+  /** {@code extract(SECOND FROM ntz)}: the count is on a local clock already. */
+  static Optional<VarkaVectorIR> fractionalSecond(SecondWithFraction s, VarkaSlotTable inputs,
+      VarkaSlotTable literals, DeclineSink sink) {
+    return longOperand(s.child(), inputs, literals, sink).map(t -> microsOfLocalMinute(t, sink));
+  }
+
+  /**
    * The microsecond of the day of the NTZ operand {@code ntz}. It runs the floor division by a
    * day that {@code CAST(ntz AS DATE)} runs, but as a part of this family's own node: a switch
    * covers the nodes its family claims (VARKA-318), and {@code hour(ntz)} holds no cast for the
@@ -453,6 +522,101 @@ final class VarkaTimeCompiler {
       DeclineSink sink) {
     return longOperand(ntz, inputs, literals, sink)
         .map(t -> VarkaNodeCompiler.microsOfDay(t, sink));
+  }
+
+  /**
+   * {@code CAST(time AS <integral>)}: Spark's {@code timeToLong}, the floor division of the
+   * nanoseconds of the day by the nanoseconds of a second ({@code Cast.castToByte} and its kin).
+   * The count is non-negative, so the truncating division is the floor, and its quotient is the
+   * node {@code second(t)} divides by sixty, so the two share it. The quotient is under 86,400:
+   * a {@code BIGINT} and an {@code INT} hold every one, and the {@code INT} is a bare narrowing.
+   * A {@code SMALLINT} (past 09:06:07) and a {@code TINYINT} (past 00:02:07) do not, so there
+   * the quotient is range-guarded first. Spark raises {@code CAST_OVERFLOW} under ANSI and
+   * answers null under {@code LEGACY} and {@code TRY}, unlike a narrowing of an integral value,
+   * which keeps the low bits under {@code LEGACY}: the guard fails under ANSI and nulls
+   * otherwise.
+   */
+  private static Optional<VarkaVectorIR> timeToIntegral(
+      Cast c,
+      VarkaSlotTable inputs,
+      VarkaSlotTable literals,
+      DeclineSink sink) {
+    LaneType target = VarkaTypes.lane(c.dataType()).orElseThrow();
+    return longOperand(c.child(), inputs, literals, sink).map(t -> {
+      VarkaVectorIR seconds = new ConstDivide(t, DateTimeConstants.NANOS_PER_SECOND, DAY_OF_NANOS);
+      if (target == LaneType.LONG) {
+        return seconds;
+      }
+      VarkaTypes.IntegralRange range = VarkaTypes.integralRange(target);
+      if (range.max() >= DateTimeConstants.SECONDS_PER_DAY - 1) {
+        return new NarrowLane(seconds, target);
+      }
+      Overflow mode = VarkaNodeCompiler.overflowOf(c.evalMode()) == Overflow.FAIL
+          ? Overflow.FAIL : Overflow.NULL;
+      return new NarrowLane(new GuardedRange(seconds, range.min(), range.max(), mode), target);
+    });
+  }
+
+  /**
+   * {@code CAST(ts AS <integral>)}: Spark's {@code timestampToLong}, the floor division of the
+   * instant's microseconds by a million ({@code Cast.castToLong} and its kin), so an instant
+   * before the epoch rounds down. A {@code BIGINT} holds every quotient and cannot fail. A
+   * narrower target takes the quotient under a guard of its range: past it Spark raises {@code
+   * CAST_OVERFLOW} under ANSI and answers null under {@code LEGACY} and {@code TRY}, unlike a
+   * narrowing of an integral value, which keeps the low bits under {@code LEGACY}. At two long
+   * lanes the guarded casts decline, and the {@code BIGINT} one does without AVX512DQ.
+   */
+  private static Optional<VarkaVectorIR> instantToIntegral(
+      Cast c,
+      VarkaSlotTable inputs,
+      VarkaSlotTable literals,
+      DeclineSink sink) {
+    LaneType target = VarkaTypes.lane(c.dataType()).orElseThrow();
+    if (sink.declinesTwoLaneChecks() && (target != LaneType.LONG || conversionsFallBack(sink))) {
+      return sink.decline(VarkaKernelPlan.TWO_LANE_INSTANT_CAST_REASON, c);
+    }
+    return longOperand(c.child(), inputs, literals, sink).map(t -> {
+      VarkaVectorIR seconds = VarkaNodeCompiler.floorDivUnit(t, MICROS_PER_SECOND, sink);
+      if (target == LaneType.LONG) {
+        return seconds;
+      }
+      VarkaTypes.IntegralRange range = VarkaTypes.integralRange(target);
+      Overflow mode = VarkaNodeCompiler.overflowOf(c.evalMode()) == Overflow.FAIL
+          ? Overflow.FAIL : Overflow.NULL;
+      return new NarrowLane(new GuardedRange(seconds, range.min(), range.max(), mode), target);
+    });
+  }
+
+  /**
+   * {@code CAST(<integral> AS TIMESTAMP)}: Spark's {@code longToTimestamp}, {@code
+   * TimeUnit.SECONDS.toMicros}, a product with a million that saturates at the ends of a long and
+   * so fails in no mode. An {@code INT}'s product is below 2^51 and a narrower type's smaller, so
+   * each is one multiply. A {@code BIGINT} past {@code Long.MAX_VALUE / 10^6} on either side takes
+   * that end of the long, by two selects: a guard would send the whole batch to the row engine
+   * for a value Spark answers. The selects are long-lane masks, so the {@code BIGINT} cast
+   * declines at two long lanes.
+   */
+  private static Optional<VarkaVectorIR> integralToInstant(
+      Cast c,
+      VarkaSlotTable inputs,
+      VarkaSlotTable literals,
+      DeclineSink sink) {
+    LaneType source = VarkaTypes.lane(c.child().dataType()).orElseThrow();
+    if (source == LaneType.LONG && sink.declinesTwoLaneChecks()) {
+      return sink.decline(VarkaKernelPlan.TWO_LANE_SECONDS_CAST_REASON, c);
+    }
+    return VarkaDecimalCastCompiler.integralOperand(c, source, inputs, literals, sink).map(s -> {
+      VarkaVectorIR micros = new IntArith(IntOp.MUL, Overflow.WRAP, s,
+          sink.longSlot(DateTimeConstants.MICROS_PER_SECOND));
+      if (source != LaneType.LONG) {
+        return micros;
+      }
+      long most = Long.MAX_VALUE / DateTimeConstants.MICROS_PER_SECOND;
+      return new IfElse(new Compare(CompareOp.GT, s, sink.longSlot(most)),
+          sink.longSlot(Long.MAX_VALUE),
+          new IfElse(new Compare(CompareOp.LT, s, sink.longSlot(-most)),
+              sink.longSlot(Long.MIN_VALUE), micros));
+    });
   }
 
   /**
@@ -519,8 +683,10 @@ final class VarkaTimeCompiler {
    * takes: the optimizer's {@code ConstantFolding} folds {@code UnaryMinus} over a literal. It
    * raises at planning on the one literal it cannot negate, except in a conditional branch, where
    * it leaves the negation for this guard to send each batch the branch reads to the row engine.
+   *
+   * <p>A {@code TIMESTAMP} in a time zone of one offset takes this sum too.
    */
-  private static Optional<VarkaVectorIR> ntzPlusInterval(
+  static Optional<VarkaVectorIR> plusInterval(
       TimestampAddInterval a,
       VarkaSlotTable inputs,
       VarkaSlotTable literals,
@@ -556,8 +722,22 @@ final class VarkaTimeCompiler {
    * or raises. An int quantity, widened, is inside every bound from an hour down, so it takes no
    * guard; a literal one folds to its product, or declines when it is past the bound. MICROSECOND
    * forms no product, so its quantity is the amount itself, any long, a literal as a column.
+   *
+   * <p>A {@code TIMESTAMP} takes this sum too, by a unit under a day and in a time zone of one
+   * offset.
    */
-  private static Optional<VarkaVectorIR> ntzTimestampAdd(
+  static Optional<VarkaVectorIR> timestampAdd(
+      TimestampAdd n,
+      VarkaSlotTable inputs,
+      VarkaSlotTable literals,
+      DeclineSink sink) {
+    return timestampAddAmount(n, inputs, literals, sink).flatMap(amount ->
+        VarkaNodeCompiler.longOperand(n.timestamp(), inputs, literals, sink)
+            .map(t -> new IntArith(IntOp.ADD, Overflow.FAIL, t, amount)));
+  }
+
+  /** The microseconds that {@link #timestampAdd} adds, {@code q * f}, under its guard. */
+  static Optional<VarkaVectorIR> timestampAddAmount(
       TimestampAdd n,
       VarkaSlotTable inputs,
       VarkaSlotTable literals,
@@ -568,34 +748,27 @@ final class VarkaTimeCompiler {
           + "timestamp", n);
     }
     long bound = Long.MAX_VALUE / f;
-    Optional<VarkaVectorIR> amount;
     if (n.quantity().foldable()) {
       Optional<Long> folded = foldedQuantity(n.quantity());
       if (folded.isEmpty()) {
         return sink.decline("timestampadd's quantity folds to null or raises", n);
       }
       long q = folded.get();
-      amount = f != 1 && (q < -bound || q > bound)
+      return f != 1 && (q < -bound || q > bound)
           ? sink.decline("timestampadd's literal quantity is past the range whose product by "
               + "the unit is a long", n)
           : Optional.of(sink.longSlot(q * f));
-    } else {
-      boolean widenedInt = n.quantity() instanceof Cast c
-          && DataTypes.IntegerType.equals(c.child().dataType());
-      amount = VarkaNodeCompiler.longOperand(n.quantity(), inputs, literals, sink).map(q -> {
-        if (f == 1) {
-          return q;
-        }
-        VarkaVectorIR guarded = widenedInt && bound >= -(long) Integer.MIN_VALUE ? q
-            : new GuardedRange(q, -bound, bound);
-        return new IntArith(IntOp.MUL, Overflow.WRAP, guarded, sink.longSlot(f));
-      });
     }
-    if (amount.isEmpty()) {
-      return amount;
-    }
-    return VarkaNodeCompiler.longOperand(n.timestamp(), inputs, literals, sink)
-        .map(t -> new IntArith(IntOp.ADD, Overflow.FAIL, t, amount.get()));
+    boolean widenedInt = n.quantity() instanceof Cast c
+        && DataTypes.IntegerType.equals(c.child().dataType());
+    return VarkaNodeCompiler.longOperand(n.quantity(), inputs, literals, sink).map(q -> {
+      if (f == 1) {
+        return q;
+      }
+      VarkaVectorIR guarded = widenedInt && bound >= -(long) Integer.MIN_VALUE ? q
+          : new GuardedRange(q, -bound, bound);
+      return new IntArith(IntOp.MUL, Overflow.WRAP, guarded, sink.longSlot(f));
+    });
   }
 
   /**
@@ -612,12 +785,14 @@ final class VarkaTimeCompiler {
   }
 
   /**
-   * {@code time_bucket(b, t, o)} over an NTZ value by a day-time width ({@code VARKA-339.md} 2.5):
+   * {@code time_bucket(b, t, o)} by a day-time width ({@code VARKA-339.md} 2.5) over an NTZ value,
+   * or over a {@code TIMESTAMP} where no day of the width depends on a time zone, as
+   * {@code VarkaZoneCompiler} finds:
    * Spark's {@code timeBucketDTInterval} at UTC, the start {@code o + floorDiv(t - o, b) * b} of
    * the bucket {@code t} falls in. The width and the origin are foldable, as the analyzer requires;
    * a null one declines, as does a width the windowed arm of {@link #bucketStart} cannot take.
    */
-  private static Optional<VarkaVectorIR> ntzTimeBucket(
+  static Optional<VarkaVectorIR> timeBucket(
       TimeBucket tb,
       VarkaSlotTable inputs,
       VarkaSlotTable literals,
@@ -625,7 +800,7 @@ final class VarkaTimeCompiler {
     Optional<Long> width = foldedQuantity(tb.bucketSize());
     Optional<Long> origin = foldedQuantity(tb.originTs());
     if (width.isEmpty() || origin.isEmpty()) {
-      return sink.decline("time_bucket's width or origin folds to null or raises", tb);
+      return sink.decline(NULL_BUCKET_REASON, tb);
     }
     long b = width.get();
     if (b <= 0) {
@@ -655,6 +830,14 @@ final class VarkaTimeCompiler {
    */
   static boolean conversionsFallBack(DeclineSink sink) {
     return sink.options().convertsFallBack() || sink.options().levelUnknown();
+  }
+
+  /**
+   * Whether {@code minute} and {@code second} of a timestamp decline on this host, by
+   * {@link VarkaKernelPlan#TWO_LANE_MINUTE_REASON}.
+   */
+  static boolean declinesMinute(DeclineSink sink) {
+    return sink.declinesTwoLaneChecks() && conversionsFallBack(sink);
   }
 
   /**
@@ -1086,7 +1269,8 @@ final class VarkaTimeCompiler {
       }
       case "makeTimestampNTZ" -> {
         if (args.size() == 2) {
-          return makeTimestampNtz(si, label, args.get(0), args.get(1), inputs, literals, sink);
+          return makeTimestampNtz(si, label, args.get(0), args.get(1),
+              VarkaKernelPlan.TWO_LANE_NTZ_MAKE_REASON, inputs, literals, sink);
         }
       }
       case "getSecondsOfTimeWithFraction", "timeToSeconds" ->
@@ -1168,12 +1352,17 @@ final class VarkaTimeCompiler {
    * <p>A date column is guarded to those days, and a batch holding a live day outside goes to the
    * row engine. A date literal, the one a rewritten cast carries, is checked here instead: it is
    * a slot, so its value is not part of the kernel's shape, and one kernel serves every date.
+   *
+   * <p>{@code make_timestamp} of a date and a time takes the same local time and makes it an
+   * instant ({@code VarkaZoneCompiler}). {@code twoLaneReason} is the caller's text for a date that
+   * is not a literal on a host of two 64-bit lanes.
    */
-  private static Optional<VarkaVectorIR> makeTimestampNtz(
+  static Optional<VarkaVectorIR> makeTimestampNtz(
       StaticInvoke si,
       String label,
       Expression date,
       Expression time,
+      String twoLaneReason,
       VarkaSlotTable inputs,
       VarkaSlotTable literals,
       DeclineSink sink) {
@@ -1186,7 +1375,7 @@ final class VarkaTimeCompiler {
     // than the row path at two 64-bit lanes (VARKA-710). A date literal, the form a rewritten
     // CAST(time AS TIMESTAMP_NTZ) carries, has no guard, did not lose, and stays fused.
     if (!(date instanceof Literal) && sink.declinesTwoLaneChecks()) {
-      return sink.decline(VarkaKernelPlan.TWO_LANE_NTZ_MAKE_REASON, si);
+      return sink.decline(twoLaneReason, si);
     }
     Optional<VarkaVectorIR> d = VarkaNodeCompiler.compileNode(date, inputs, literals, sink);
     if (d.isEmpty()) {
@@ -1267,15 +1456,7 @@ final class VarkaTimeCompiler {
       VarkaSlotTable inputs,
       VarkaSlotTable literals,
       DeclineSink sink) {
-    // A byte, short or int count is widened to the long lane first: a sign extension, so the
-    // guard and the multiply see the value Spark's `timeFrom*(Long)` receives.
-    Optional<VarkaVectorIR> n = count.dataType() instanceof IntegralType
-        && !count.dataType().equals(DataTypes.LongType)
-        ? (count instanceof BoundReference br && br.dataType().equals(DataTypes.IntegerType)
-            ? Optional.<VarkaVectorIR>of(VarkaNodeCompiler.columnRef(br, inputs, LaneType.INT))
-            : VarkaNodeCompiler.compileNode(count, inputs, literals, sink))
-            .map(c -> c.laneType() == LaneType.LONG ? c : new WidenLane(c, LaneType.LONG))
-        : longOperand(count, inputs, literals, sink);
+    Optional<VarkaVectorIR> n = longCount(count, inputs, literals, sink);
     if (n.isEmpty()) {
       return n;
     }
@@ -1283,6 +1464,95 @@ final class VarkaTimeCompiler {
         n.get(), 0L, (DateTimeConstants.NANOS_PER_DAY - 1) / nanosPerUnit);
     return Optional.of(new IntArith(
         IntOp.MUL, Overflow.WRAP, guarded, sink.longSlot(nanosPerUnit)));
+  }
+
+  /**
+   * An integral count on the long lane. A byte, short or int one is widened first: a sign
+   * extension, so what follows sees the value Spark's functions of a {@code long} receive.
+   */
+  private static Optional<VarkaVectorIR> longCount(
+      Expression count,
+      VarkaSlotTable inputs,
+      VarkaSlotTable literals,
+      DeclineSink sink) {
+    if (!(count.dataType() instanceof IntegralType)
+        || count.dataType().equals(DataTypes.LongType)) {
+      return longOperand(count, inputs, literals, sink);
+    }
+    Optional<VarkaVectorIR> n =
+        count instanceof BoundReference br && br.dataType().equals(DataTypes.IntegerType)
+            ? Optional.of(VarkaNodeCompiler.columnRef(br, inputs, LaneType.INT))
+            : VarkaNodeCompiler.compileNode(count, inputs, literals, sink);
+    return n.map(c -> c.laneType() == LaneType.LONG ? c : new WidenLane(c, LaneType.LONG));
+  }
+
+  /** Whether {@code t} is a timestamp the long lane holds as microseconds since the epoch. */
+  private static boolean countsMicros(DataType t) {
+    return VarkaTypes.isLtz(t) || VarkaTypes.isNtz(t);
+  }
+
+  /**
+   * {@code timestamp_seconds} and {@code timestamp_millis} of an integral count: Spark's {@code
+   * multiplyExact(count, unit)}, which raises past a long in every mode. A {@code BIGINT} count
+   * is guarded to {@code +-(Long.MAX_VALUE / unit)}, the counts whose product is a long: neither
+   * end of the long is a multiple of a thousand, so the two bounds have one magnitude. A batch
+   * with a count outside goes to the row engine, which raises. A narrower count cannot leave a
+   * long and has no guard. The guard is a long-lane mask, so at two long lanes it declines.
+   */
+  private static Optional<VarkaVectorIR> instantOfUnits(
+      Expression e,
+      Expression count,
+      long microsPerUnit,
+      VarkaSlotTable inputs,
+      VarkaSlotTable literals,
+      DeclineSink sink) {
+    boolean guarded = count.dataType().equals(DataTypes.LongType);
+    if (guarded && sink.declinesTwoLaneChecks()) {
+      return sink.decline(VarkaKernelPlan.TWO_LANE_EPOCH_COUNT_REASON, e);
+    }
+    long bound = Long.MAX_VALUE / microsPerUnit;
+    return longCount(count, inputs, literals, sink)
+        .map(n -> new IntArith(IntOp.MUL, Overflow.WRAP,
+            guarded ? new GuardedRange(n, -bound, bound) : n, sink.longSlot(microsPerUnit)));
+  }
+
+  /**
+   * {@code timestamp_seconds} of a {@code DOUBLE} or {@code FLOAT}: null for NaN and the
+   * infinities, else Java's {@code (long) (seconds * 1e6)}, a {@code FLOAT} widened first,
+   * exactly. The cast drops the fraction of a microsecond toward zero and saturates, so no mode
+   * raises, and the one guard nulls: the LEGACY cast's kernel ({@code
+   * VarkaFloatingCastCompiler.microsOfSeconds}). The guard is a double-lane mask, so at two long
+   * lanes it declines.
+   */
+  private static Optional<VarkaVectorIR> instantOfFloatingSeconds(
+      SecondsToTimestamp s,
+      VarkaSlotTable inputs,
+      VarkaSlotTable literals,
+      DeclineSink sink) {
+    if (sink.declinesTwoLaneChecks()) {
+      return sink.decline(VarkaKernelPlan.TWO_LANE_EPOCH_COUNT_REASON, s);
+    }
+    return VarkaNodeCompiler.compileNode(s.child(), inputs, literals, sink)
+        .map(x -> VarkaFloatingCastCompiler.microsOfSeconds(x, Overflow.WRAP, sink));
+  }
+
+  /**
+   * {@code unix_seconds} and {@code unix_millis}: Spark's {@code Math.floorDiv} of the
+   * microseconds, so an instant before the epoch rounds down. No instant can fail. At two long
+   * lanes it declines where the division's conversions are not instructions.
+   */
+  private static Optional<VarkaVectorIR> unitsOfInstant(
+      Expression e,
+      Expression instant,
+      long microsPerUnit,
+      VarkaSlotTable inputs,
+      VarkaSlotTable literals,
+      DeclineSink sink) {
+    if (sink.declinesTwoLaneChecks() && conversionsFallBack(sink)) {
+      return sink.decline(VarkaKernelPlan.TWO_LANE_EPOCH_UNIT_REASON, e);
+    }
+    return longOperand(instant, inputs, literals, sink)
+        .map(t -> VarkaNodeCompiler.floorDivUnit(t, microsPerUnit, sink));
   }
 
   /**
