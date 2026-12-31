@@ -15,7 +15,6 @@
  * limitations under the License.
  */
 package org.apache.spark.sql.execution
-package org.apache.spark.sql.execution
 
 /** The functions of a nanosecond timestamp, other than its fields, against the row engine. */
 class VarkaNanosFunctionsSuite extends VarkaNanosTable {
