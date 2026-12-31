@@ -903,14 +903,15 @@ ROW_FIELDS = ("note", "domain", "executable")
 
 def completes(types, fused, unit_type):
     """Whether `unit_type` is the last of the types the entry admits (groups expanded, a `!` type
-    left out) that is not fused (a `^` type is not), as dev/varka_census.py holds `need`."""
+    left out) that is not fused (a `^` type is not), as dev/varka_census.py holds `need`: over the
+    types but the nanosecond ones, whose need its section [nanos] gives."""
     if types == "legal" or fused == "matrix":
         return False
-    from varka_census import expand
+    from varka_census import NS, expand
 
     admitted = expand(",".join(x for x in types.split(",") if x and not x.endswith("!")))
     done = expand(",".join(x for x in fused.split(",") if x and not x.endswith("^")))
-    return set(done) | {unit_type} == set(admitted)
+    return (set(done) | {unit_type}) - set(NS) == set(admitted) - set(NS)
 
 
 def marked(fields, unit_type):
@@ -1273,6 +1274,9 @@ def test_plans():
     last = "year|date,ntz,ltz|int|date,ntz~|semantics|340,668|note"
     new = curated_edit(last, last.split("|"), "ltz", "999")
     assert new == "year|date,ntz,ltz|int|date,ntz~,ltz|done|340,668,999|note", new
+    # The group ALL holds the nanosecond types, which the need of an entry's line leaves out.
+    assert completes("NS,ntz,ltz", "ntz", "ltz") and completes("ntz,ltz", "ntz,ntz_ns", "ltz")
+    assert not completes("ALL", "ntz", "ltz")
     part = "abs|NUM|same|byte,dec^|semantics|330|note"
     assert curated_edit(part, part.split("|"), "dec", "9") is None
     assert row_blocks("c", card) == (

@@ -3368,3 +3368,37 @@ Where the base differed from this plan:
 - The title is the plan's; the branch is `varka-661b-admission`, not `varka-661b-nanos-admission`.
 - The review found that a line missing from the table passed every check. `admission_errors` now
   reports it, and the suite compares its lines with the asked entries it reads from `census.tsv`.
+
+**Part C, 29 December 2026,** built on `varka-661c-census-admission`, on top of part B. The census
+admits the two types from `nanos_admission.tsv`: 60 entries over `ntz_ns` and 59 over `ltz_ns` (`a`
+and `b` of 4.5), each cell with its row, and four entries carry `Spark rejects`. No JVM ran.
+
+- **The totals**, on the base of 31 December 2026. 1002 to 1126 pairs: 60, 59 and the 5 of
+  `timestamp_nanos`. `ntz_ns` reads `0 / 65` and `ltz_ns` `0 / 64`; 818 are fused both times and no
+  fused claim moved. 196 to 197 entries are in scope. The entries fused for every admitted type go
+  from 144 to 91: 53 were `done` over every other type and now owe these two. The cast tables did
+  not move.
+- **`unix_nanos` is not in scope yet**, against 5.3's step 3. Its two answers are Spark's and need
+  the suite, so it keeps its exclusion, and `VARKA-660.md` 6.1's edits 4 and 6 were not applied.
+  What is owed: those two edits, the curated line of `VARKA-660.md` 6.3 after
+  `timestamp_nanos`'s, `--asked`, the suite with its regeneration variable (its call is in
+  `CALLS`), and the census. The entries in scope and each type's pairs then grow by one.
+- **The rows are a section of their own**, `[nanos]` of `census_curated.txt`, and not edits of 60
+  lines, against 5.3's step 6. The zone stack and master change some of the same lines, and an edit
+  of each conflicted with both. An entry's own line leaves the two types out of its need, its rows
+  and its note, and `owe_nanos` adds them to `census.tsv`. An admitted entry that no line of the
+  section names is an error. So a cell Spark newly accepts asks for its row by name. Part D's step 3 says to add that row to the entry's `rows`: it is
+  added to `[nanos]`.
+- **The rows name 699, not 662.** `VARKA-660.md` 4.5 still says 662 (section 11).
+- **Predictions.** 8: `a + 5` and `b + 5` hold, `E + 2` does not yet, and four entries are
+  rejected, not three, as part B found `timestampdiff`. 9: yes, every admitted entry is on a list of
+  `VARKA-660.md` 4.5. 5: no clause `Spark takes` is written.
+- **Two error classes.** Where the precisions differ in the class they raise, the reason names each
+  one and not the first alone.
+- **`row`'s doctests** hold the table's rules: a type typed by hand that Spark rejects, one it takes
+  that no line lists, its result type, a claim over a cell of one ANSI setting, a cast entry.
+- **`dev/varka_fanout.py`** leaves the two types out too when it decides whether an entry's line is
+  `done`. Since part A the group `ALL` holds them, so it wrote `done` for no such entry.
+- The planted faults of 5.3 were run, the deletion of `unix_nanos`'s line on `timestamp_nanos`'s
+  instead, and each failed. The first one now fails by name, since `months_between` is on no line of
+  `[nanos]`. The planted difference passed.

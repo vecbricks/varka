@@ -312,21 +312,21 @@ A form is *fused* where the compiler fuses it at emit level 2, the level an x86 
 | Type | Lanes | Entries | Fused | In part | Left, by need | Declined | Coverage rows |
 | :--- | :--- | ---: | ---: | ---: | :--- | ---: | :--- |
 | `BooleanType` (`bool`) | bitmap | 40 | 32 | 3 | plumbing 2, semantics 3 | 0 | 45 |
-| `ByteType` (`byte`) | BYTE, INT | 80 | 65 | 0 | semantics 15 | 0 | 73 |
-| `ShortType` (`short`) | SHORT, INT | 80 | 65 | 0 | semantics 15 | 0 | 71 |
-| `IntegerType` (`int`) | INT | 99 | 82 | 0 | semantics 17 | 0 | 164 |
-| `LongType` (`bigint`) | LONG | 90 | 73 | 3 | semantics 14 | 0 | 133 |
+| `ByteType` (`byte`) | BYTE, INT | 81 | 65 | 0 | semantics 16 | 0 | 73 |
+| `ShortType` (`short`) | SHORT, INT | 81 | 65 | 0 | semantics 16 | 0 | 71 |
+| `IntegerType` (`int`) | INT | 100 | 82 | 0 | semantics 18 | 0 | 164 |
+| `LongType` (`bigint`) | LONG | 91 | 73 | 3 | semantics 15 | 0 | 133 |
 | `FloatType` (`float`) | FLOAT | 65 | 51 | 3 | plumbing 1, semantics 10 | 0 | 82 |
 | `DoubleType` (`double`) | DOUBLE | 101 | 87 | 3 | semantics 11 | 0 | 136 |
-| `DecimalType` (`dec`) | LONG, words per value: 1 to precision 18, 2 to precision 38 | 71 | 29 | 19 | plumbing 1, semantics 22 | 3 | 222: 108 to precision 18, 114 at precision 19 to 38 |
+| `DecimalType` (`dec`) | LONG, words per value: 1 to precision 18, 2 to precision 38 | 72 | 29 | 19 | plumbing 1, semantics 23 | 3 | 222: 108 to precision 18, 114 at precision 19 to 38 |
 | `DateType` (`date`) | INT | 66 | 56 | 2 | semantics 8 | 0 | 131 |
 | `TimestampNTZType` (`ntz`) | LONG | 63 | 61 | 2 |  | 0 | 96 |
 | `TimeType` (`time`) | LONG | 52 | 47 | 3 | semantics 2 | 0 | 63 |
 | `YearMonthIntervalType` (`ym`) | INT | 54 | 50 | 1 | semantics 3 | 0 | 59 |
 | `DayTimeIntervalType` (`dt`) | LONG | 56 | 51 | 2 | semantics 3 | 0 | 55 |
 | `TimestampType` (`ltz`) | LONG | 75 | 69 | 3 | plumbing 1, semantics 2 | 0 | 112 |
-| `TimestampNTZNanosType` (`ntz_ns`) | plain | 5 | 0 | 0 | plumbing 1, semantics 4 | 0 | 0 |
-| `TimestampLTZNanosType` (`ltz_ns`) | plain | 5 | 0 | 0 | plumbing 1, semantics 4 | 0 | 0 |
+| `TimestampNTZNanosType` (`ntz_ns`) | plain | 65 | 0 | 0 | plumbing 24, semantics 41 | 0 | 0 |
+| `TimestampLTZNanosType` (`ltz_ns`) | plain | 64 | 0 | 0 | plumbing 24, semantics 40 | 0 | 0 |
 
 #### By family
 
@@ -334,17 +334,17 @@ One row per section of Spark's function registry, and per family of the operator
 
 | Family | Entries | Every type | Some type | In part | Types owed | Rows |
 | :--- | ---: | ---: | ---: | ---: | :--- | :--- |
-| conditional | 11 | 10 | 11 | 1 | float, dec | 348, 359, 778 |
-| predicate | 16 | 15 | 16 | 1 | bool, dec | 329, 341, 348, 359, 497, 656 |
-| math | 62 | 44 | 54 | 4 | bool, byte, short, int, bigint, float, double, dec, time, ym, dt | 30, 95, 103, 104, 329, 330, 341, 342, 344, 346, 348, 349, 351, 359, 361, 362, 363, 577, 656 |
+| conditional | 11 | 2 | 11 | 1 | float, dec, ntz_ns, ltz_ns | 329, 331, 338, 341, 348, 359, 656, 699, 778 |
+| predicate | 16 | 5 | 16 | 1 | bool, dec, ntz_ns, ltz_ns | 329, 331, 333, 334, 336, 338, 341, 347, 348, 359, 497, 656, 699 |
+| math | 62 | 44 | 54 | 4 | bool, byte, short, int, bigint, float, double, dec, time, ym, dt, ntz_ns, ltz_ns | 30, 95, 103, 104, 329, 330, 341, 342, 344, 346, 348, 349, 351, 359, 361, 362, 363, 577, 656, 699 |
 | bitwise | 13 | 13 | 13 | 0 |  |  |
-| datetime | 56 | 44 | 52 | 1 | byte, short, int, bigint, dec, ym, ltz | 103, 339, 340, 343, 351, 664, 667, 668, 670 |
-| hash | 2 | 0 | 2 | 2 | dec | 337, 359, 368, 667 |
+| datetime | 57 | 13 | 52 | 1 | byte, short, int, bigint, dec, ym, ltz, ntz_ns, ltz_ns | 103, 329, 339, 340, 343, 351, 657, 664, 667, 668, 670, 672, 673, 675, 699 |
+| hash | 2 | 0 | 2 | 2 | dec, ntz_ns, ltz_ns | 337, 359, 368, 667, 699 |
 | conversion | 12 | 0 | 12 | 11 | bool, bigint, float, double, dec, date, ntz, time, dt, ltz, ntz_ns, ltz_ns | 28, 332, 338, 340, 343, 350, 364, 365, 366, 368, 657, 669, 674 |
 | misc | 2 | 2 | 2 | 0 |  |  |
 | conversion, no registry entry | 1 | 0 | 1 | 1 | bool, bigint, float, double, dec, date, ntz, time, dt, ltz, ntz_ns, ltz_ns | 332, 343, 350, 364, 365, 366, 368, 669, 674 |
-| predicate, no registry entry | 1 | 0 | 1 | 0 | bool, dec | 329, 341, 348, 359, 497, 656, 667 |
-| datetime, no registry entry | 10 | 10 | 10 | 0 |  |  |
+| predicate, no registry entry | 1 | 0 | 1 | 0 | bool, dec, ntz_ns, ltz_ns | 329, 341, 348, 359, 497, 656, 667, 699 |
+| datetime, no registry entry | 10 | 6 | 10 | 0 | ntz_ns, ltz_ns | 339, 671, 675, 690 |
 | interval, no registry entry | 10 | 6 | 10 | 0 | byte, short, int, bigint, dec, ym | 89, 103, 329, 342, 361, 363 |
 
 #### Math functions
