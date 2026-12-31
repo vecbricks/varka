@@ -22,6 +22,8 @@ repository and written for its developers: `MAP.md` says where things live, `WAL
    detail, up to the source code and the assembly with its SIMD instructions.
 3. It is an **interactive book** of several levels, with a playground: a reader explores an
    expression and sees how Varka transforms it, with comments and explanations.
+4. After the milestone, Varka can switch to **spec-driven development**: a change starts in the
+   documents, and the documents are the one source of truth.
 
 ### 1.1 Goals
 
@@ -40,6 +42,10 @@ repository and written for its developers: `MAP.md` says where things live, `WAL
   feeds it values of their own (2.5).
 - **G6. Agents understand it too.** *Done when* an agent with the public pages alone answers a fixed
   list of questions about Varka, and the wrong answers are fixed or listed.
+
+- **G7. The spec comes first.** *Done when* two changes, a new expression and a new lowering of an
+  old one, were built from a spec merged before any code, each rule of theirs has a check, and the
+  owner has decided whether every later change works so (2.6, row M).
 
 ### 1.2 What is out
 
@@ -113,21 +119,56 @@ A typed expression that is not among the recorded ones needs Varka itself. The l
 does that on the reader's machine, in the same page. Every page also reads well with scripts off
 and on paper, which is also how agents read it.
 
+### 2.6 The documents as the one source of truth
+
+A document is the truth only if the build fails when the code disagrees. So the book has two kinds
+of text, and a page shows which is which:
+
+| kind | what it holds | who writes it | what holds it true |
+| :--- | :--- | :--- | :--- |
+| **Spec** | what must be: the forms accepted, the domain, when a batch declines, the IR it lowers to, the promises (no allocation, vector code at each width), how it is shown right | a person or an agent, before the code | each rule has an id, and at least one test, proof or pin names that id |
+| **Record** | what is: the bytecode, the assembly, the timings | the generator | made again from the code; nobody edits it |
+
+Levels 1 to 3 are spec in prose, with ids on the rules that can be checked. Level 4 is a spec in a
+form that a program reads, one file an expression, with its text beside it. Level 5 has both: the
+IR that the spec asks for and the one that was compiled, which must be equal. Levels 6 and 7 are
+records.
+
+**One fact has one home.** Today the row of an expression is written in `VarkaCoverageSuite`, and
+`coverage.json` and the tables of `docs/sql-varka.md` are rendered from it. That turns round: the
+suite reads the spec files, and the same tables come out.
+
+**Spark stays above the spec for answers.** What a row must return is what vanilla Spark returns.
+The spec says it in words, and the comparison with Spark checks it.
+
+**How a change goes, once the switch is made:**
+
+1. The spec changes in a pull request of its own, or in the first commit. Its new rules have no
+   check yet, and are listed as open.
+2. The tests are written from the rules, and fail.
+3. The code is written until they pass. No rule of the change may stay open.
+4. The records are made again.
+
+A task's plan file keeps its place. It says how and why a change is made, and is history once
+merged; the spec says what holds now.
+
 ## 3. Rows
 
 | row | what | after | size |
 | :--- | :--- | :--- | :--- |
 | A | **One example through all levels**, `hour(ts)`, from `WALKTHROUGH.md`'s `hour(t)`. It measures 2.3 and shows the format, with the steps of 2.5 | milestone 11 (question 1) | medium |
-| B | The generator: levels 4 and 5 from `coverage.json`, the emit dump, the proofs and the results; step 1 of item 159 | A | large |
+| B | The generator: levels 4 and 5 from the spec files, the emit dump, the proofs and the results; step 1 of item 159 | A, L | large |
 | C | Levels 6 and 7: the emitted class, links to source lines, assembly from three hosts | A, B | large |
 | D | The checks: links, stale pages, and a moved kernel | B | medium |
 | E | The overview, a query's path and the parts, with figures | A | medium |
 | F | The texts of the deep set | C, E | large |
 | G | A local tool: any expression in, its pages out; step 2 of item 159 | J | medium |
-| H | The readers' test and the agents' test, and the fixes | D, E, F, J, K | medium |
+| H | The readers' test and the agents' test, and the fixes | D, E, F, J, K, M | medium |
 | I | The post, and the close | H | small |
 | J | The interactive page of 2.5: the steps, the marks across forms, the comparison | B, C | large |
 | K | Values in the browser: the interpreter of the IR and its check | B, J | large |
+| L | The spec's form: a file an expression, ids on rules, the check that each id is named by a test, proof or pin; the coverage rows moved into it | A | large |
+| M | The trial of G7: a new expression and a new lowering, spec first | D, L | medium |
 
 ## 4. Risks
 
@@ -140,6 +181,11 @@ and on paper, which is also how agents read it.
   of recorded rows, and G5 loses the reader's own values.
 - **G2 may be out of reach** where C2 loses positions (2.3). Row A says so before anything is built
   on it.
+
+- **A spec that nobody checks is worse than none**, because it is believed. A rule without a check is
+  shown as open on its page and counted.
+- **Moving about 1,260 rows into spec files** touches what every branch in flight edits. It is one
+  mechanical change, made when no other expression work is open.
 
 ## 5. Questions for the owner
 
@@ -156,3 +202,7 @@ and on paper, which is also how agents read it.
    (a) *No: the recorded expressions are public, and the local tool takes any other.* Recommended:
    no server, no cost and no risk. (b) Yes, by a hosted service: item 159's step 3 of
    `m10/SCOPE.md`, with limits on time and memory and someone to pay for it.
+5. **When the code and the spec disagree, which one is wrong?**
+   (a) *The code, unless vanilla Spark's answer sides with it; then the spec is fixed first, by a
+   change of its own.* Recommended. (b) It is decided case by case, and the spec is then a guide
+   and no source of truth.
