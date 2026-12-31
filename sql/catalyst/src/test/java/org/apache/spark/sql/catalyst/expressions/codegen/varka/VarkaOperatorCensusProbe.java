@@ -112,6 +112,16 @@ public final class VarkaOperatorCensusProbe {
         VectorShape.forBitSize(Math.max(64, BS.vectorBitSize() / 4)));
   }
 
+  /**
+   * The float species with as many lanes as the preferred double species, half its width and
+   * never under 64 bits: the float half of a kernel of two lane counts. It sits in a holder so
+   * that only the entries that use it define it in their JVM.
+   */
+  private static final class HalfFloat {
+    static final VectorSpecies<Float> SPECIES = VectorSpecies.of(float.class,
+        VectorShape.forBitSize(Math.max(64, DS.vectorBitSize() / 2)));
+  }
+
   /** The 64-bit byte species: a widening load that takes the int species in one or two parts. */
   private static final class Narrow64 {
     static final VectorSpecies<Byte> SPECIES = ByteVector.SPECIES_64;
@@ -259,6 +269,17 @@ public final class VarkaOperatorCensusProbe {
   static void op_bin_long() {
     for (int i = 0; i < ROWS; i += LS.length()) {
       LongVector.fromArray(LS, LA, i).lanewise(BinOp.OP, LongVector.fromArray(LS, LB, i))
+          .intoArray(LO, i);
+    }
+  }
+
+  /**
+   * {@code op_bin_long} over the divisor {@code LC}, which holds no zero: an integral
+   * {@code DIV} throws on a zero lane before it reaches the intrinsic.
+   */
+  static void op_div_long() {
+    for (int i = 0; i < ROWS; i += LS.length()) {
+      LongVector.fromArray(LS, LA, i).lanewise(BinOp.OP, LongVector.fromArray(LS, LC, i))
           .intoArray(LO, i);
     }
   }
@@ -527,6 +548,20 @@ public final class VarkaOperatorCensusProbe {
         var v = DoubleVector.fromArray(DS, DA, i + p * DS.length());
         ((FloatVector) v.convertShape(ConvOp.OP, FS, -p)).intoArray(FO, i);
       }
+    }
+  }
+
+  static void op_conv_D2F_count() {
+    for (int i = 0; i < ROWS; i += DS.length()) {
+      var v = DoubleVector.fromArray(DS, DA, i);
+      ((FloatVector) v.convertShape(ConvOp.OP, HalfFloat.SPECIES, 0)).intoArray(FO, i);
+    }
+  }
+
+  static void op_conv_F2D_count() {
+    for (int i = 0; i < ROWS; i += DS.length()) {
+      var v = FloatVector.fromArray(HalfFloat.SPECIES, FA, i);
+      ((DoubleVector) v.convertShape(ConvOp.OP, DS, 0)).intoArray(DO, i);
     }
   }
 
@@ -1219,6 +1254,7 @@ public final class VarkaOperatorCensusProbe {
         case "store.i2b64.combined" -> op_store_i2b64_combined();
         case "two.fullshort" -> op_two_fullshort();
         case "bin.long" -> op_bin_long();
+        case "div.long" -> op_div_long();
         case "gather.long" -> op_gather_long();
         case "un.long" -> op_un_long();
         case "mulc.long" -> op_mulc_long();
@@ -1248,6 +1284,8 @@ public final class VarkaOperatorCensusProbe {
         case "conv.D2L" -> op_conv_D2L();
         case "conv.F2D" -> op_conv_F2D();
         case "conv.D2F" -> op_conv_D2F();
+        case "conv.D2F.count" -> op_conv_D2F_count();
+        case "conv.F2D.count" -> op_conv_F2D_count();
         case "conv.I2D" -> op_conv_I2D();
         case "conv.L2F" -> op_conv_L2F();
         case "conv.I2L" -> op_conv_I2L();
@@ -1303,6 +1341,7 @@ public final class VarkaOperatorCensusProbe {
       IB[i] = i * 3 + 1;
       LA[i] = i * 7L - 3000;
       LB[i] = (i * 5L) % LS.length();
+      LC[i] = i * 3L + 1;
       FA[i] = i * 0.7f;
       FB[i] = i * 0.3f + 1f;
       FC[i] = i;

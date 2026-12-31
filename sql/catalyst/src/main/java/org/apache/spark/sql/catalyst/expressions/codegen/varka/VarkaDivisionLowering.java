@@ -544,15 +544,19 @@ final class VarkaDivisionLowering {
    * {@code b}: {@link #emitDoubleDivide}'s int-lane form with a vector divisor. Each half of
    * both operands converts to the double species of the same width, the halves divide, and
    * {@code D2I} truncates each back into the lanes the other half left at zero, so an {@code or}
-   * rejoins them. Every int converts to a double exactly and the IEEE quotient of two of them
+   * rejoins them. {@code parts} is 2 in a kernel driven at the int lane, and 1 in one driven at a
+   * 64-bit lane, whose rows are in the int vector's low half only: the low half alone is divided,
+   * with no {@code or}, and the lanes above the group are zero in the answer, where nothing reads
+   * them. Every int converts to a double exactly and the IEEE quotient of two of them
    * truncates to the true one, since a non-integral quotient lies at least {@code 1 / |b|} from
    * an integer and the division's relative error is at most {@code 2^-53}; the one pair whose
    * quotient leaves the int range, {@code Integer.MIN_VALUE / -1}, saturates, and a zero
    * divisor's lane answers whatever {@code D2I} makes of an infinity or a NaN, so the caller
    * keeps both away from what it reads ({@code VarkaVectorWalk}'s {@code emitIntDivide}).
    */
-  static void emitIntColumnDivide(CodeBuilder cb, Lane lane, String species, int a, int b) {
-    for (int part = 0; part < 2; part++) {
+  static void emitIntColumnDivide(CodeBuilder cb, Lane lane, String species, int a, int b,
+      int parts) {
+    for (int part = 0; part < parts; part++) {
       cb.aload(a);
       emitToDoubles(cb, species, part);
       cb.aload(b);
@@ -564,7 +568,9 @@ final class VarkaDivisionLowering {
       cb.invokevirtual(VECTOR, "convertShape", CONVERT_SHAPE);
       cb.checkcast(lane.vector);
     }
-    cb.invokevirtual(lane.vector, "or", lane.lanewiseVV);
+    if (parts == 2) {
+      cb.invokevirtual(lane.vector, "or", lane.lanewiseVV);
+    }
   }
 
   /** {@code [v] -> [part of v as doubles]}: {@code I2D} into the double species. */

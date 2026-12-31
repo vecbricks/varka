@@ -105,13 +105,6 @@ import java.util.List;
  * spelling of the same shape. A chain that folds is worth knowing about but not worth timing:
  * {@code datediff(date_from_unix_date(unix_date(d) + i), d)} collapses to 9 ops, because
  * {@code date_from_unix_date(unix_date(d))} is the identity and the compiler knows it.
- *
- * <p><b>Shapes that decline, found while choosing these and worth recording.</b>
- * {@code datediff(d2, d) * i} and {@code i % 20} both decline - an int multiply by a column
- * and an int remainder - although multiplying by a literal is fine, as
- * {@code CAST(month(d) AS INTERVAL YEAR) * 3} in {@link Surface} shows. These are coverage
- * gaps in the int32 arm rather than anything wrong here, and they are why several otherwise
- * natural mixed-type spellings are absent.
  */
 public final class Chains {
 

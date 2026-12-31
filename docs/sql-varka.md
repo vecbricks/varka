@@ -250,11 +250,11 @@ widens to a sub-day interval and becomes timestamp arithmetic instead:
   it. A checked int multiply without such a bound fuses with its check: the
   product's high word, from two long multiplies of the operands' halves, is
   compared with the low word's sign (VARKA-95). A checked year-month interval
-  multiply without such a bound declines. `%`, `try_mod` and `pmod` over `INT`
-  operands are lowered, and a live zero divisor under ANSI declines the batch,
-  so the row engine raises `REMAINDER_BY_ZERO`; `DIV` is not lowered. The
-  64-bit, narrow and floating arithmetic are families of their own (What fuses,
-  by type).
+  multiply without such a bound declines. `%`, `try_mod`, `pmod` and `DIV` over
+  `INT` operands are lowered, and a live zero divisor under ANSI declines the
+  batch, so the row engine raises `REMAINDER_BY_ZERO` or `DIVIDE_BY_ZERO`; over
+  `BIGINT` operands they are not lowered. The 64-bit, narrow and floating
+  arithmetic are families of their own (What fuses, by type).
 * Common subtrees shared *across* outputs are computed once per lane group
   (DAG-CSE), which no per-row engine can keep in a vector register.
 

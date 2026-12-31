@@ -400,8 +400,9 @@ final class Analysis {
      * A FAIL-mode floating {@link IntArith} {@code DIV}: a live lane whose divisor is {@code 0.0}
      * or {@code -0.0}, which Spark's ANSI division raises on; and a FAIL-mode {@link IntDivide}: a
      * live lane whose divisor is {@code 0}, on which the row engine raises {@code
-     * REMAINDER_BY_ZERO}. The node's own correctness, so never behind an option. The divisor is
-     * tested off the operand stack, so it parks nothing.
+     * REMAINDER_BY_ZERO} for {@code %} and {@code pmod} and {@code DIVIDE_BY_ZERO} for
+     * {@code div}. The node's own correctness, so never behind an option. The divisor is tested
+     * off the operand stack, so it parks nothing.
      */
     DIVIDE_BY_ZERO(Family.SELF, false, true, VarkaFusedKernel.STATUS_DIVIDE_BY_ZERO),
     /**
@@ -1044,8 +1045,8 @@ final class Analysis {
             refuse(node, Refusal.DIVIDE_BY_ZERO);
           }
         }
-        // An integral division's zero test under FAIL is the same reason, the row engine
-        // raising REMAINDER_BY_ZERO rather than DIVIDE_BY_ZERO on the declined batch.
+        // An integral division's zero test under FAIL is the same reason; on the declined batch
+        // the row engine raises REMAINDER_BY_ZERO for REM and PMOD, DIVIDE_BY_ZERO for QUOT.
         case IntDivide n -> {
           if (n.mode() == Overflow.FAIL) {
             refuse(node, Refusal.DIVIDE_BY_ZERO);

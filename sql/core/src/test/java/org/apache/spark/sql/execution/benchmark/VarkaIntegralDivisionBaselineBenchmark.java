@@ -54,12 +54,14 @@ import org.apache.spark.sql.internal.SQLConf;
  * each section's plan on the Varka session against the section's {@link Fusion} class, and fails
  * when the plan's class differs
  * ({@link VarkaSqlBenchmarkBase#requireBaseline(SparkSession, String, String, Fusion)}).
- * {@code %}, {@code try_mod} and {@code pmod} over {@code INT} operands fuse whole, projections
- * and filters alike, 20 sections (VARKA-30). Every other section but the control
- * plans no Varka node and is {@code NONE}: no other operator of the family fuses, and a
- * filter's inferred {@code IS NOT NULL} tests, the only conjuncts that would, are left to Spark
- * beside the division the row path keeps (VARKA-598), at either setting of the
- * session's refusal of 64-bit conditions (VARKA-503). The control is {@code WHOLE} and must also
+ * {@code div}, {@code %}, {@code try_mod} and {@code pmod} over {@code INT} operands fuse
+ * whole, projections and filters alike, 26 sections (VARKA-30). Where the session refuses 64-bit
+ * conditions (VARKA-503), the ANSI {@code div} projections and filters are {@code NONE}: the
+ * quotient is a {@code BIGINT}, so their kernels are driven at the long lane. Every other section
+ * but the control plans no Varka node and is {@code NONE}: no {@code BIGINT} or {@code SMALLINT}
+ * form fuses, and a filter's inferred {@code IS NOT NULL} tests, the only conjuncts that would,
+ * are left to Spark beside the division the row path keeps (VARKA-598). The control is
+ * {@code WHOLE} and must also
  * run every batch as a kernel ({@link VarkaSizeLadder#varkaFused}). A row that fuses more of a
  * section sets its new class, so that its fusion cannot turn a baseline section into a fused one
  * unnoticed.
@@ -149,8 +151,8 @@ public class VarkaIntegralDivisionBaselineBenchmark extends VarkaSqlBenchmarkBas
   /**
    * Every section, in the order they run: each null density, then each type, then each
    * operator. {@code declinesLongConditions} is the session's refusal of 64-bit conditions
-   * (VARKA-503), the 128-bit companion's host's default; no section's class depends on it today,
-   * and a row that fuses a {@code BIGINT} filter reads it here.
+   * (VARKA-503), the 128-bit companion's host's default; the ANSI {@code INT} {@code div}
+   * sections' classes depend on it.
    */
   static List<Section> sections(boolean declinesLongConditions) {
     List<Section> out = new ArrayList<>();
@@ -168,13 +170,15 @@ public class VarkaIntegralDivisionBaselineBenchmark extends VarkaSqlBenchmarkBas
         String b = t[2];
         String an = t[1];
         Fusion nullTests = "INT".equals(t[0]) ? intNullTests : longNullTests;
-        // `%`, `try_mod` and `pmod` over INT operands fuse whole, projections and filters alike
-        // (VARKA-30 part 30a1); `div` and every BIGINT form still decline.
+        // `%`, `try_mod`, `pmod` and `div` over INT operands fuse whole, projections and
+        // filters alike (VARKA-30); every BIGINT form still declines. ANSI `div` is driven at
+        // the long lane, so the refusal of 64-bit conditions keeps it on the row path.
         Fusion rem = "INT".equals(t[0]) ? Fusion.WHOLE : Fusion.NONE;
+        Fusion ansiDiv = declinesLongConditions ? Fusion.NONE : rem;
         out.add(new Section(type + an + " div " + b + ", LEGACY" + density,
-            "SELECT " + a + " div " + b + from, legacy, Fusion.NONE));
+            "SELECT " + a + " div " + b + from, legacy, rem));
         out.add(new Section(type + an + " div " + b + ", ANSI" + density,
-            "SELECT " + a + " div " + b + from, ansi, Fusion.NONE));
+            "SELECT " + a + " div " + b + from, ansi, ansiDiv));
         out.add(new Section(type + an + " % " + b + ", LEGACY" + density,
             "SELECT " + a + " % " + b + from, legacy, rem));
         out.add(new Section(type + an + " % " + b + ", ANSI" + density,
@@ -190,7 +194,8 @@ public class VarkaIntegralDivisionBaselineBenchmark extends VarkaSqlBenchmarkBas
         out.add(new Section(type + an + " % 7, ANSI" + density,
             "SELECT " + a + " % 7" + from, ansi, rem));
         out.add(new Section(type + "filter " + an + " div " + b + " > 0, ANSI" + density,
-            "SELECT " + a + from + " WHERE " + a + " div " + b + " > 0", ansi, nullTests));
+            "SELECT " + a + from + " WHERE " + a + " div " + b + " > 0", ansi,
+            "INT".equals(t[0]) ? ansiDiv : nullTests));
         out.add(new Section(type + "filter " + an + " % " + b + " > 0, ANSI" + density,
             "SELECT " + a + from + " WHERE " + a + " % " + b + " > 0", ansi, rem));
         out.add(new Section(type + "filter pmod(" + an + ", " + b + ") > 0, ANSI" + density,
