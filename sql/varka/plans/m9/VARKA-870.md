@@ -83,6 +83,22 @@ bits. Both arms answer alike, so a wrong choice costs time only.
   (`TIMESTAMP ts < ts2, UTC, ...`); the committed results are matched by title, so the class
   comment says which sections are filters instead.
 
+### 3.3 The validity, in a pass of its own
+
+Added on 31 December 2026; section 9.1 has the reason. 3.1 packs a column's validity with one
+`Long.compress` for each lane group. On the runners' JDK that call is not an instruction. Both
+kernels now move the values first and then call `compactValidity`, which reads the selection and
+the source's validity 64 rows at a time:
+
+- the source has no null: the first `count` bits are set, and nothing is read;
+- no kept row of the word is null: as many ones as rows kept, with no `Long.compress`. A condition
+  that compares a column drops its null rows, so every word of such a column goes this way;
+- otherwise: one `Long.compress` for the 64 rows.
+
+The cost depends on neither the lane count nor the width of the value, and hardly on whether the
+JDK has the intrinsic. There is no option and no test of the JDK: this is less work with the
+intrinsic too. The set-bit arm loses its bit gathered per kept row to the same pass.
+
 ## 4. Files
 
 | file | what |
@@ -106,6 +122,11 @@ bits. Both arms answer alike, so a wrong choice costs time only.
 
 The int suite has no sliced buffer, and none is added: `filterCompact` takes a vector's whole
 buffers. The memory sanitizer sees the four buffers of either arm, mapped by `VarkaSegments.map`.
+
+| a null row kept or dropped word by word: words that drop every null, words that keep some, the two in turn, only nulls kept, in both widths and forms, with and without stale bits past the length | the short way taken for a word that keeps a null; a word's bits lost where the output is not at a multiple of 64 |
+
+The last row came with 3.3. The arithmetic of the pass was also run as a Python model against a
+per-row reference, over buffers of exactly the bytes `count` rows need.
 
 ## 6. The measurement
 
@@ -143,7 +164,8 @@ At 256 bits, against the committed files of sections 1 and 2:
 1. The set-bit arm loses to `compress` where both could run, or the reverse at two SVE lanes: no run
    compares them. Both are reachable from a test in the package, so a benchmark can.
 2. A CPU whose `PEXT` is microcoded (AMD before Zen 3) runs `Long.compress` slowly. `compactInts` has
-   the same cost today.
+   the same cost today. *This happened in another form, on every CPU: section 9.1. With 3.3 the call
+   runs at most once for 64 rows.*
 
 ## 8. Sequencing
 
@@ -184,7 +206,8 @@ At 2,000,000 rows the same int64 filters gain 22 and 23 per cent, and the day-ti
 comparison goes from 26.7 to 12.6. No row of 42 is slower by a tenth, by both the median and the best
 round.
 
-**The timestamp filters reach the bar on this CPU.** The bar is twice the row path's rate under a
+**The timestamp filters reach the bar on this CPU.** (*By the bar as it then read; 9.1 has the
+owner's decision that it holds in every zone.*) The bar is twice the row path's rate under a
 daylight-saving zone with the instants in no order (`PLAN.md` 1.2 item 10): the `America/Los_Angeles`
 rows below and their `TIMESTAMP_NTZ` twin. UTC and +01:00 are controls, and miss it with nulls (`VARKA-870-pair-52783698834`, EPYC 9V74, 256 bits). ns a row, medians:
 
@@ -209,7 +232,8 @@ with nulls: under `America/Los_Angeles` its five rounds before the change read 4
 same filter without nulls takes 16 to 19 (26 under UTC, the first section of the class). The change
 took 13 to 15 ns off the one and 0.4 to 2.9 off the other. Why is not known. The vector loop's only
 extra work with nulls is one `Long.compress` and one read of the validity bits for each lane group,
-which does not explain 10 ns. A profile of that section comes before any change.
+which does not explain 10 ns. A profile of that section comes before any change. *It does explain
+it: section 9.1.*
 
 **The predictions.** They name the EPYC 7763, which has no run after the change, so none is settled;
 this is what the other CPUs say. 1: 2.6 ns against at most 5, from 8.7 and at 512 bits. 2: 16.4 against at most 18, 3.4X. 3:
@@ -232,3 +256,88 @@ for class in VarkaLongLaneThroughputBenchmark VarkaTimestampBaselineBenchmark \
   run -f class="*.$class" -f extra-java-options=-XX:MaxVectorSize=16
 done
 ```
+
+### 9.1 The cost with nulls: the owner's decision, the cause and the fix
+
+*31 December 2026, later.* **The owner decided that the bar of twice the row path's rate holds in
+every zone**, not only under daylight saving. So UTC and +01:00 are not controls for the bar, as
+the text above has them: with one row in ten null both miss it, at 1.7.
+
+**The cause is `Long.compress`, which the runners' JDK no longer compiles to an instruction.** The
+OpenJDK update tree's commit `86b58b61cf` ("8390852: Improve integer compression") makes
+`C2Compiler::is_intrinsic_supported` answer false for `Long.compress`, `Integer.compress` and both
+`expand`s, on every CPU, because of the wrong answers of JDK-8350896. The tag 25.0.5+8 does not have
+it and 25.0.5.1+2, the build in the provenance of every file of both pairs, does. A call there is
+the method's Java body: six rounds, each a chain of six shifts and exclusive ors and some ten
+operations more, every one waiting for the last. "The vector loop's only extra work with nulls is
+one `Long.compress`" above was right; that it costs an instruction was not.
+
+What says so, none of it a profile:
+
+- **It is in the copy.** The projections that make the same comparison and write a validity cost the
+  same with nulls: `greatest(ntz, ntz2)` reads 7.2 without and 7.3 with them. So the scan, the reads
+  of validity and the kernel are not it. The consumer does nothing for each row: the project
+  above the filter forwards a column, and `noop`'s columnar writer drops the batch. The counters and
+  the vectors allocated are per batch.
+- **The change took 13 to 15 ns off the filter without nulls and 0.4 to 2.9 off the other**, though
+  both had the same slow copy before it. The new copy is slow with nulls only.
+- **The 4-byte copy makes the same call and shows it, by the lane group.** `INT filter CAST(i AS
+  BOOLEAN)`, one column, on an EPYC 7763 with 25.0.5.1: 9.1 without nulls and 11.0 with them at 8
+  lanes (`VarkaIntegralCastBaselineBenchmark-jdk25-runner-epyc7763-2-results.txt`), 10.2 and 14.3 at
+  4 (`VarkaIntegralCastBaselineBenchmark-jdk25-runner-epyc7763-128bit-2-results.txt`). Both are about 16 ns a call. With 25.0.5+8 a filter on two `DATE`
+  columns read 15.2 without nulls and 14.2 with them: no such cost
+  (`VarkaBooleanOutputBenchmark-jdk25-runner-epyc7763-results.txt`).
+- **The sum.** `ts < ts2` copies two columns, four rows a group, and with nulls 87 groups in a hundred
+  keep a row: 0.43 calls a row. At 16 ns a call that is 7 ns a row, and at 29 it is 12, all that
+  the copy with nulls seems to cost over the one without. The int filter keeps nearly every row, so its
+  calls overlap; here the mispredicted branches of a random selection may stop that. The part between
+  7 and 12 is not shown by anything read.
+
+**The fix is 3.3.** It is written on `varka-870-null-copy`, compiled nowhere yet and not measured.
+
+**Which types.** Every fixed-width column of 4 or 8 bytes: `TIMESTAMP`, `TIMESTAMP_NTZ`, `BIGINT`,
+`DOUBLE`, `TIME`, the intervals, `DATE`, `INT`, `FLOAT`. The cost was the lane group's, so it is
+greatest at two long lanes that compress (the Neoverse N2) and under half of that at 512 bits.
+Columns of 1, 2 and 16 bytes and the nanosecond structs copy a row at a time and never made the call.
+
+**Still there, for its own row:** `emitShuffleFreeCheck` (`VarkaVectorWalk`) writes two `Long.expand`
+calls a lane group into the check of a wide decimal column with nulls, in Java on the same JDK.
+
+**Predictions, registered before any run**, for the EPYC 9V74 at 256 bits, ns a row, medians. The
+range is 7 to 12 ns off the reading above, a little widened:
+
+| section, one in ten null | now | after | the bar |
+|---|---:|---:|---:|
+| `ts < ts2`, UTC | 30.0 | 17 to 23 | 25.0 |
+| `ts < ts2`, +01:00 | 27.2 | 15 to 20 | 23.6 |
+| `ts < ts2`, America/Los_Angeles, either order | 26.5 | 14 to 20 | 31 |
+| `ntz < ntz2` | 25.9 | 13 to 19 | 31 |
+
+1. Every zone reaches the bar. UTC has the least room. The bar of the last two rows is half of a row
+   path that has read much lower; at its lowest, 47 ns, it would be 23.
+2. The same filters without nulls do not get slower, and gain at most 2 ns.
+3. At 8 lanes a filter that copies two 4-byte columns with nulls, `d < d2`, gains 4 to 7 ns, and one
+   that copies one column about 2. Without nulls neither moves by a tenth.
+4. `l < l2` with nulls gains as `ntz < ntz2` does. On the Neoverse N2 it gains more, 10 ns or more.
+5. No projection moves by a tenth.
+
+**What would prove it wrong.** If the sections with nulls gain under 5 ns, the cause is mostly
+elsewhere and a profile is next. On the code before the fix it must show the shifts of
+`Long.compress` inlined in `compressLanes`, no `pext`, and `-XX:+PrintInlining` must not say
+`(intrinsic)` beside `java.lang.Long::compress`; the share of those shifts, times the reading, is the
+cost of the call.
+
+**Owed for the fix.** First the pair, on any CPU, `<n>` being the pull request and `base` the commit
+before the fix, so that nothing else is in the difference; then the same on Arm.
+
+```
+pair() { gh workflow run benchmark.yml -R vecbricks/varka --ref master -f pr=<n> -f pair=true \
+  -f base=67b2dde82f1 -f rounds=5 -f generate-tpcds=false "$@"; }
+pair -f class=VarkaTimestampBaselineBenchmark,VarkaBooleanOutputBenchmark,VarkaTwoLaneLongBenchmark
+pair -f class=VarkaTwoLaneLongBenchmark -f runner=ubuntu-24.04-arm
+```
+
+A pair run takes no JVM option, so at 128 bits `VarkaBooleanOutputBenchmark` is run by itself on both
+commits, on the EPYC 7763, with `-XX:MaxVectorSize=16`. The six runs on the EPYC 7763 above are
+better dispatched after the fix is merged. No class times a filter that keeps rows with a null, so
+the third way of 3.3 has tests and no reading.

@@ -20,6 +20,8 @@ package org.apache.spark.sql.catalyst.expressions.codegen.varka;
 import java.lang.foreign.MemorySegment;
 import java.lang.foreign.ValueLayout;
 
+import javax.annotation.Nullable;
+
 import jdk.incubator.vector.IntVector;
 import jdk.incubator.vector.LongVector;
 import jdk.incubator.vector.VectorMask;
@@ -46,8 +48,7 @@ import jdk.incubator.vector.VectorSpecies;
  * per-value copy for each selected row. The vector version does one lane group at a time:
  * {@link IntVector#compress} moves the selected lanes to the low end of the vector -
  * {@code VPCOMPRESSD} on a machine with AVX-512, and a much slower emulation without one,
- * which is why this is measured at both vector widths before it is believed - and
- * {@link Long#compress} does the same for the validity bits, which is {@code PEXT} on x86-64.
+ * which is why this is measured at both vector widths before it is believed.
  *
  * <p>Two things make this fast enough to be worth having, and both are load-bearing:
  *
@@ -63,10 +64,11 @@ import jdk.incubator.vector.VectorSpecies;
  *       cheap.</li>
  * </ul>
  *
- * <p>The output's validity cannot be written a whole group at a time the way a kernel's can:
- * the compacted rows start at an arbitrary bit offset, so each group's bits are shifted into
- * place and ORed across the two or three bytes they span. The destination is zeroed first so
- * those ORs do not have to trust the allocator.
+ * <p>The output's validity is written by a pass of its own, {@code compactValidity}, 64 rows at a
+ * time whatever the lane count. {@link Long#compress} moves the bits, and it is an instruction
+ * ({@code PEXT} on x86-64) only where C2 has the intrinsic: JDK 25.0.5.1 turned it off, and there
+ * a call is a loop of six rounds in Java, too dear to run once a lane group
+ * ({@code sql/varka/UPSTREAM.md} 11).
  *
  * <p>{@link #compactLongs} is the same for 8-byte values, where the host lowers a mask made from
  * the selection's bits and the {@code compress} under it. Elsewhere it runs a loop over the set
@@ -160,8 +162,8 @@ public final class SelectionVectorOps {
       int count, long dstData, long dstDataBytes, long dstValidity, long dstValidityBytes) {
     checkSlack(dstDataBytes, count, SPECIES.length(), 4);
     MemorySegment dstVal = segment(dstValidity, dstValidityBytes);
-    // The per-group validity writes below OR into this, so it starts clean rather than
-    // trusting the allocator to have zeroed it.
+    // The validity writes below OR into this, so it starts clean rather than trusting the
+    // allocator to have zeroed it.
     dstVal.fill((byte) 0);
     if (len <= 0) {
       return;
@@ -185,19 +187,15 @@ public final class SelectionVectorOps {
       // slack the caller allocated. compress leaves the selected lanes at the low end.
       IntVector.fromMemorySegment(SPECIES, src, (long) i * 4, ORDER)
           .compress(m).intoMemorySegment(dst, (long) pos * 4, ORDER);
-      int selected = Long.bitCount(sel);
-      long bits = hasNulls
-          ? Long.compress(bitsAt(srcVal, i, lanes), sel)
-          : lowBits(selected);
-      orBitsAt(dstVal, pos, bits, selected);
-      pos += selected;
+      pos += Long.bitCount(sel);
     }
     // The final partial group, in its own method: it is the only place a masked load appears,
     // and DateVectorOps records what leaving that shape inline in a loop-bearing method costs.
     if (i < len) {
-      pos += compactEpilogue(src, dst, srcVal, hasNulls, selection, dstVal, i, len, pos);
+      pos += compactEpilogue(src, dst, selection, i, len, pos);
     }
     checkCount(pos, count);
+    compactValidity(srcVal, selection, dstVal, len, count);
   }
 
   /**
@@ -205,8 +203,7 @@ public final class SelectionVectorOps {
    * Returns how many rows it selected, for the caller's closing consistency check.
    */
   private static int compactEpilogue(MemorySegment src, MemorySegment dst,
-      MemorySegment srcVal, boolean hasNulls, MemorySegment selection, MemorySegment dstVal,
-      int i, int len, int pos) {
+      MemorySegment selection, int i, int len, int pos) {
     int rows = len - i;
     long sel = bitsAt(selection, i, rows);
     if (sel == 0) {
@@ -215,12 +212,7 @@ public final class SelectionVectorOps {
     VectorMask<Integer> m = VectorMask.fromLong(SPECIES, sel);
     IntVector.fromMemorySegment(SPECIES, src, (long) i * 4, ORDER, SPECIES.indexInRange(i, len))
         .compress(m).intoMemorySegment(dst, (long) pos * 4, ORDER);
-    int selected = Long.bitCount(sel);
-    long bits = hasNulls
-        ? Long.compress(bitsAt(srcVal, i, rows), sel)
-        : lowBits(selected);
-    orBitsAt(dstVal, pos, bits, selected);
-    return selected;
+    return Long.bitCount(sel);
   }
 
   /**
@@ -242,7 +234,7 @@ public final class SelectionVectorOps {
       boolean compress) {
     checkSlack(dstDataBytes, count, LONG_SPECIES.length(), 8);
     MemorySegment dstVal = segment(dstValidity, dstValidityBytes);
-    // Both forms OR into this.
+    // The validity writes OR into this.
     dstVal.fill((byte) 0);
     if (len <= 0) {
       return;
@@ -251,15 +243,15 @@ public final class SelectionVectorOps {
     MemorySegment dst = segment(dstData, dstDataBytes);
     MemorySegment srcVal = hasNulls ? segment(srcValidity, (len + 7) / 8L) : null;
     int pos = compress
-        ? compressLanes(src, dst, srcVal, hasNulls, selection, dstVal, len)
-        : copySetBits(src, dst, srcVal, hasNulls, selection, dstVal, len);
+        ? compressLanes(src, dst, selection, len)
+        : copySetBits(src, dst, selection, len);
     checkCount(pos, count);
+    compactValidity(srcVal, selection, dstVal, len, count);
   }
 
   /** The vector form of {@link #compactLongs}: the loop of {@link #compactInts}. */
   private static int compressLanes(MemorySegment src, MemorySegment dst,
-      MemorySegment srcVal, boolean hasNulls, MemorySegment selection, MemorySegment dstVal,
-      int len) {
+      MemorySegment selection, int len) {
     int lanes = LONG_SPECIES.length();
     int loopBound = LONG_SPECIES.loopBound(len);
     int pos = 0;
@@ -272,23 +264,17 @@ public final class SelectionVectorOps {
       VectorMask<Long> m = VectorMask.fromLong(LONG_SPECIES, sel);
       LongVector.fromMemorySegment(LONG_SPECIES, src, (long) i * 8, ORDER)
           .compress(m).intoMemorySegment(dst, (long) pos * 8, ORDER);
-      int selected = Long.bitCount(sel);
-      long bits = hasNulls
-          ? Long.compress(bitsAt(srcVal, i, lanes), sel)
-          : lowBits(selected);
-      orBitsAt(dstVal, pos, bits, selected);
-      pos += selected;
+      pos += Long.bitCount(sel);
     }
     if (i < len) {
-      pos += compressEpilogue(src, dst, srcVal, hasNulls, selection, dstVal, i, len, pos);
+      pos += compressEpilogue(src, dst, selection, i, len, pos);
     }
     return pos;
   }
 
   /** {@link #compactEpilogue} over longs. */
   private static int compressEpilogue(MemorySegment src, MemorySegment dst,
-      MemorySegment srcVal, boolean hasNulls, MemorySegment selection, MemorySegment dstVal,
-      int i, int len, int pos) {
+      MemorySegment selection, int i, int len, int pos) {
     int rows = len - i;
     long sel = bitsAt(selection, i, rows);
     if (sel == 0) {
@@ -298,22 +284,16 @@ public final class SelectionVectorOps {
     LongVector.fromMemorySegment(LONG_SPECIES, src, (long) i * 8, ORDER,
             LONG_SPECIES.indexInRange(i, len))
         .compress(m).intoMemorySegment(dst, (long) pos * 8, ORDER);
-    int selected = Long.bitCount(sel);
-    long bits = hasNulls
-        ? Long.compress(bitsAt(srcVal, i, rows), sel)
-        : lowBits(selected);
-    orBitsAt(dstVal, pos, bits, selected);
-    return selected;
+    return Long.bitCount(sel);
   }
 
   /**
    * The scalar form of {@link #compactLongs}: 64 rows of the selection at a time, one copy for
    * each set bit. No row is tested, so a selection in no order costs no mispredicted branch but
-   * the inner loop's exit. The kept rows' validity bits are gathered in a word, written once.
+   * the inner loop's exit.
    */
   private static int copySetBits(MemorySegment src, MemorySegment dst,
-      MemorySegment srcVal, boolean hasNulls, MemorySegment selection, MemorySegment dstVal,
-      int len) {
+      MemorySegment selection, int len) {
     int words = (int) ((len + 63L) >>> 6);
     int pos = 0;
     for (int w = 0; w < words; w++) {
@@ -321,21 +301,50 @@ public final class SelectionVectorOps {
       int rows = Math.min(64, len - first);
       long sel = wordAt(selection, first, rows);
       int selected = Long.bitCount(sel);
-      long valid = hasNulls ? wordAt(srcVal, first, rows) : -1L;
-      long bits = 0L;
       for (int k = 0; k < selected; k++) {
         int bit = Long.numberOfTrailingZeros(sel);
         dst.set(WORD, ((long) pos + k) * 8, src.get(WORD, ((long) first + bit) * 8));
-        bits |= ((valid >>> bit) & 1L) << k;
         sel &= sel - 1;
       }
+      pos += selected;
+    }
+    return pos;
+  }
+
+  /**
+   * The validity of the {@code count} copied rows, for values of either width, into a bitmap the
+   * caller has zeroed: 64 rows of the selection at a time, so that {@link Long#compress} runs at
+   * most once for them and its price does not depend on the lanes. It runs only where a kept row
+   * is null. A condition that compares a column drops the column's null rows, so there no word
+   * calls it.
+   *
+   * @param srcVal the source's validity, or null where the source has no null row
+   */
+  private static void compactValidity(@Nullable MemorySegment srcVal, MemorySegment selection,
+      MemorySegment dstVal, int len, int count) {
+    if (srcVal == null) {
+      int bytes = count >>> 3;
+      dstVal.asSlice(0, bytes).fill((byte) -1);
+      if ((count & 7) != 0) {
+        dstVal.set(ValueLayout.JAVA_BYTE, bytes, (byte) lowBits(count & 7));
+      }
+      return;
+    }
+    int words = (int) ((len + 63L) >>> 6);
+    int pos = 0;
+    for (int w = 0; w < words; w++) {
+      int first = w << 6;
+      int rows = Math.min(64, len - first);
+      long sel = wordAt(selection, first, rows);
+      long live = sel & wordAt(srcVal, first, rows);
+      int selected = Long.bitCount(sel);
+      long bits = live == sel ? lowBits(selected) : Long.compress(live, sel);
       // Two halves: orBitsAt shifts its bits by up to 7, which 64 of them do not survive.
       int low = Math.min(selected, 32);
       orBitsAt(dstVal, pos, bits, low);
       orBitsAt(dstVal, (long) pos + low, bits >>> low, selected - low);
       pos += selected;
     }
-    return pos;
   }
 
   /** The slack rule of the class doc, as a precondition. */

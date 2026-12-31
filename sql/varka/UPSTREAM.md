@@ -197,3 +197,20 @@ the suite's name in backticks, the word case, and the case's whole name in doubl
   the census asks".
 * **When upstream changes it.** The case fails and names the entries. Follow
   `sql/varka/skills/working-in-this-repo.md`, "Spark's nanosecond surface is asked, not listed".
+
+## 11. C2 does not compile Long.compress and Long.expand to an instruction (JDK-8350896)
+
+* **Upstream.** C2 could give `java.lang.Long.compress` a wrong type and so a wrong answer. The
+  update release turns the intrinsics of `compress` and `expand` off, for `int` and `long`, on every
+  CPU. The answers are right, and each call is a loop of six rounds in Java where it was one
+  instruction (`PEXT`, `PDEP`).
+* **Version.** Off in 25.0.5.1 (commit `86b58b61cf` of the JDK 25 update tree); on in 25.0.5 and
+  before, and in the main line, which has the real fix.
+* **Issue.** https://bugs.openjdk.org/browse/JDK-8350896
+* **Varka depends on it** for speed alone. `SelectionVectorOps` calls `compress` at most once for 64
+  rows of a column with a kept null (`sql/varka/plans/m9/VARKA-870.md` 9.1). `VarkaVectorWalk`
+  (`emitShuffleFreeCheck`) still calls `expand` twice a lane group for a wide decimal column with
+  nulls.
+* **Pin.** None: only a time shows it.
+* **When upstream changes it.** Nothing turns red and nothing has to change. Do not put either call
+  in a loop over lane groups until the oldest JDK 25 in use has the intrinsic back.
