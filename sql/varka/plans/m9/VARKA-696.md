@@ -2,7 +2,8 @@
 
 *Planned on 31 December 2026. The code facts were read at `9f8b787a344`, the tip of batch 4 of the
 milestone (branch `varka-batch4-31dec`, which holds batch 3), because batches 3 and 4 change the
-census tool and three of its five files. They are not master's facts until that batch is merged:
+census tool and four of its five files. The branch has moved to `7789f7e7e70` since, with batch 2
+merged into it; no file that this plan reads changed. They are not master's facts until that batch is merged:
 premise 1 of 3.6. No JVM ran.*
 
 ## 1. Where this came from
@@ -29,6 +30,10 @@ TIMESTAMP_NTZ and to TIME, and the three are merged in all six orders with `git 
 | :--- | :--- |
 | the tables whole, as they are | `casts.tsv`, `casts_fused.tsv` |
 | `casts_fused.tsv` and `casts_suites.tsv` one file a pair, `casts.tsv` not committed | none |
+
+Outside the tables, `UNSHOWN_CASTS` in `dev/varka_census.py` lists the fused pairs that no fixture
+column can show. A coverage row that comes to show such a pair takes its line off, so two sibling
+casts can still conflict there. The list is short and this plan leaves it.
 
 ### 2.2 The design of appendix A, run on today's files
 
@@ -68,7 +73,8 @@ Neither happened.
         row: 657
         note: ltz in the session time zone
 
-`note` is optional, and lines that start with `#` are comments. The slug is `varka_rows.slug`,
+`note` is optional and lines that start with `#` are comments. The pair `row` and `note` may come
+again, for a later row that widens the claim (choice 1). The slug is `varka_rows.slug`,
 whose hash keeps `<` and `<=` apart. `fused` is one census type with the marks `~` and `^` of the
 curated file. `dev/varka_census.py` folds each claim into its entry's parsed line before any rule
 runs, so every rule holds a claim as it holds a line.
@@ -76,6 +82,7 @@ runs, so every rule holds a claim as it holds a line.
 The fold, as it was run (`at` is the index of the fused types: 3 for a registered entry, 5 for an
 implicit one):
 
+        # for each pair (row, note) of the claim, the lines on row and note
         held = [p for p in line[at].split(",") if p]
         line[at] = ",".join([p for p in held if p != t + "^"] + [fused])
         rows = [r for r in line[at + 2].split(",") if r]
@@ -88,8 +95,10 @@ implicit one):
 
 Choices, each with the default this plan takes:
 
-1. **A claim over a type held in part.** A claim of `t` takes the place of `t^` in the line. A claim
-   of a type that the line holds in full is an error: "delete the claim".
+1. **A type held in part.** A claim of `t` takes the place of `t^` in the curated line. Where a claim
+   holds `t^`, the row that completes the type edits that file: `fused` becomes `t`, and its own
+   `row` and `note` are added after the first pair, so the census keeps both rows, as a line does
+   today. A claim of a type that the line holds in full is an error: "delete the claim".
 2. **A cast entry** (`cast`, `try_cast` and the aliases) takes its fused types from the matrix, so
    it has no type to claim. Its claim says `fused: matrix`, is named `<slug>.row<row>.claim`, and
    adds the row and the note alone. `matrix` over another entry is an error, and so is a type over
@@ -103,13 +112,24 @@ Choices, each with the default this plan takes:
 6. **The close of a milestone** folds the claims into the curated file (`--fold`) and deletes them,
    so that the next milestone starts from one file. Never in between: the fold rewrites lines that
    open branches read.
-7. **Lines edited as before stay valid**, so branches open when part A lands need no change.
-8. **The matrix's scope** of a claim is the curated file's: `dev/varka_matrix_scope.py` asks the
-   whole matrix for a change to it, since `VarkaTypeConformance` reads what the census renders.
+7. **A bad claim never raises.** `expand` and `parse_table` end the script on an unknown type or a
+   malformed line. So a claim is checked before the fold: its keys, a type the census knows, an
+   entry that exists, its file's name, and no `|` or tab in any value, since `|` parts the fields of
+   the curated file and a tab those of `census.tsv`. A claim that fails is an error of `--check` and
+   is left out of the fold.
+8. **A note that hands the type over.** An entry's note may say "ltz is row 668's". The fold drops
+   those words for the claimed type and row, by the pattern of `quoting` in `dev/varka_fanout.py`,
+   which moves to the census tool. Without a claim for the row the words stay.
+9. **Lines edited as before stay valid**, so branches open when part A lands need no change.
+10. **The matrix's scope** of a claim is the curated file's: `dev/varka_matrix_scope.py` asks the
+    whole matrix for a change to it, since `VarkaTypeConformance` reads what the census renders.
 
-`dev/varka_fanout.py` writes the claim where it edits the line today (`curated_edits`,
-`given_files`), its plan's file list names it (`names`), and `MOVED` maps an old pull request's
-`census_curated.txt` to it. A new entry still adds its line to the curated file.
+`dev/varka_fanout.py` changes in five places. It writes the claim where it edits the line today
+(`curated_edits`, `given_files`). Its plan's file list names it (`names`), with a class of its own,
+and `tree_errors` takes that class as it takes `add`: the merge base must not have the file, or must
+hold it with `^`. `unit_errors` reads a type's mark from the folded line, where it reads the curated
+file's today and would call a claimed type missing. `MOVED` maps an old pull request's
+`census_curated.txt` to the claim. A new entry still adds its line to the curated file.
 
 ### 3.2 A cast pair's lines are two files (part B)
 
@@ -117,8 +137,19 @@ Choices, each with the default this plan takes:
 target `-`, beside `_casts_fused.tsv` and `_casts_suites.tsv` that hold the headers. The two whole
 tables become views: assembled by `dev/varka_census.py --views` and ignored by git.
 
-- `VarkaCastMatrixSuite` and `VarkaSuiteRecord` keep their code that renders a table, and hand the
-  text to `dev/varka_census.py --split fused|suites --from <file>`, as `VarkaRowFiles.write` does.
+- **The door comes with this part**, since on a fresh checkout nothing else writes the two views.
+  `VarkaCensusFiles.of` runs `--views` once a JVM before it gives the path of a view.
+  `VarkaRowFiles.run` has the process and its time budget, and takes the script's name.
+- **The lock is the tool's.** `VarkaRowFiles.run` has none; it is `lock` in `dev/varka_rows.py`,
+  with `write_if_changed`, which writes through a rename. `--views` and `--split` use both, where the
+  census tool writes its files in place today.
+- `VarkaCastMatrixSuite` hands its whole table to `dev/varka_census.py --split fused --from <file>`,
+  as `VarkaRowFiles.write` does. `VarkaSuiteRecord` hands over **its suite's lines alone**, with
+  `--split suites --suite <name>`, and the tool replaces that suite's lines under its lock. Today
+  the JVM reads the table, merges and writes it, so two suites in two JVMs can lose one's lines.
+- **The tool becomes code to CI.** `dev/sparktestsupport/modules.py` files `dev/varka_census.py`
+  under documents. From this part on every test JVM may run it, so it moves to the code side and to
+  catalyst's `source_file_regexes`, as `dev/varka_rows.py` is.
 - Two jobs hold the committed record with `git diff --exit-code` on `casts_suites.tsv`
   (`varka-fuzz.yml` and `dev/varka_nightly.sh`). On a folder that command passes over a new file, so
   it becomes `git status --porcelain -- sql/varka/plans/m9/casts`, which must print nothing.
@@ -129,12 +160,21 @@ tables become views: assembled by `dev/varka_census.py --views` and ignored by g
 `census.tsv` and `casts.tsv` are rendered from committed files in 0.3 seconds. They leave git, and
 `--views` writes them with the cast tables.
 
-- **The door.** `VarkaCensusFiles.of` runs `--views` once a JVM before it gives the path of a view.
-  `VarkaRowFiles.run` has the process, the budget and the lock already; it takes the script's name.
 - **`--views` writes even where a rule fails**, and exits 0: the suite that regenerates the cast
-  probe reads `casts.tsv` first, and a broken claim must fail `--check`, not every test JVM.
+  probe reads `casts.tsv` first, and a broken claim must fail `--check`, not every test JVM (3.1,
+  choice 7).
+- **The census tool reads its own output in two places**, and both must change with this part.
+  `conformance_errors` reads the committed `census.tsv` and passes over its rule when the file is
+  absent, so on a fresh checkout the rule would end without a word: it takes the rows that `build`
+  just made. `stale` compares the committed files with the rendered ones and would not find the two:
+  it keeps the docs' block alone.
 - **`dev/varka_fanout.py` reads `census.tsv` at the merge base**, where git no longer has it. It
-  takes from it only an entry's class, which no task changes, so it reads the view of the tree.
+  takes from it only an entry's class, which no task changes, so it reads the view of the tree. The
+  views leave `names`, or `tree_errors` would refuse every card.
+- **The pre-commit hook** runs `dev/varka_new_lane.py --check` when `census.tsv` is committed
+  (`lane_inputs`), which will not happen again: the curated file and the claims take its place.
+- **`dev/varka_regen_inputs.py`** tests a changed path with `path in generated`, an exact match, and
+  has `sql/varka/plans/` on its safe list. For `casts/` it must match the folder (part B).
 - **A closed milestone keeps its five files whole and committed.** `M8_CLOSED` holds milestone 8's
   by digest. Closing milestone 9 folds the claims, writes the four tables, commits them, deletes the
   records and records the digests.
@@ -144,8 +184,9 @@ tables become views: assembled by `dev/varka_census.py --views` and ignored by g
 ### 3.4 The demonstration (part D)
 
 `dev/varka_rows_demo.py` gets a sixth and a seventh branch, two sibling casts, merged with the three
-siblings' round; round 2 writes claims where the tree has the folder; and round 2 decides the exit
-status with round 1.
+siblings' round, and round 2 decides the exit status with round 1. Until then the script must not
+break, so parts A and C change it too: round 2 writes claims once the tree has the folder (A), and it
+passes over `census.tsv` once git ignores it (C).
 
 ### 3.5 What is deliberately unchanged
 
@@ -154,8 +195,8 @@ The rules of the census, the columns of its tables, milestone 8's files, the doc
 
 ### 3.6 Premises, each checked before a part starts
 
-1. Batches 2, 3 and 4 are on master. For 3 and 4,
-   `git grep -c 'def owe_nanos' origin/master -- dev/varka_census.py` prints a count of 1.
+1. Batches 2, 3 and 4 are on master: `git merge-base --is-ancestor 7789f7e7e70 origin/master` exits
+   0, or, if they were merged another way, the lead's word names their merge commits.
 2. `python3 dev/varka_census.py --check` exits 0 on the base.
 3. The round trip of 2.2 holds on the base's files: `--split`, then `--views`, then `cmp`.
 
@@ -164,11 +205,12 @@ The rules of the census, the columns of its tables, milestone 8's files, the doc
 | part | what | needs | counted lines, estimate |
 | :--- | :--- | :--- | ---: |
 | A | claims, their fold, `--fold`, the fan-out's writer, the documents | batches 2, 3 and 4 merged | 450 |
-| B | cast records, `--split`, `--views`, the two suites' writers, the two jobs | A | 400 |
-| C | the two rendered files as views, the door, the readers of 3.3 | B | 300 |
+| B | cast records, `--split`, `--views`, the door, the two suites' writers, the two jobs | A | 500 |
+| C | the two rendered files as views, and the readers of 3.3 | B | 300 |
 | D | the demonstration, and the row **Done** | C, and row 653 through its part F | 150 |
 
-**The order after the batches.** Batch 2 changes `coverage.json` and the coverage suite; batch 3
+**The order after the batches.** The tip `7789f7e7e70` holds all three, so one merge may bring
+them. Batch 2 changes `coverage.json` and the coverage suite; batch 3
 changes `dev/varka_census.py` (about 550 lines), `dev/varka_fanout.py`, `census_curated.txt` and
 `census.tsv`; batch 4, which holds batch 3, adds lines to `casts.tsv` and `casts_fused.tsv`. So no
 part starts before batch 4 is merged, and batch 2 before it or after it is the same to this row.
@@ -190,11 +232,13 @@ regenerates, so they land when no cast task is open.
 | `dev/varka_census.py` | A, B, C | the claims, `--fold`, `--split`, `--views`, `READERS` |
 | `dev/varka_fanout.py` | A, B, C | the claim's writer, the file lists, the class from the view |
 | `dev/varka_rows.py` | B | `Disk` and `Revision` read a second folder |
-| `dev/varka_rows_demo.py` | D | 3.4 |
+| `dev/varka_rows_demo.py` | A, C, D | 3.4 |
+| `dev/varka_precommit.sh` | C | the hook of 3.3 |
+| `README.md`, `docs/sql-varka.md` | B, C | both cite the tables by path: they name the curated file and the command that writes the views, and so does the generated support block |
 | `dev/varka_generated_merge.py`, `dev/varka_regen_generated.sh`, `dev/varka_regen_inputs.py` | B, C | the tables leave the driver; the owed list names the folder |
-| `dev/varka_new_lane.py`, `dev/varka_matrix_scope.py`, `dev/sparktestsupport/modules.py` | A, C | the claims' path beside the curated file's; the view first |
+| `dev/varka_new_lane.py`, `dev/varka_matrix_scope.py`, `dev/sparktestsupport/modules.py` | A, B, C | the claims' path beside the curated file's; the view first; the census tool as code (B) |
 | `dev/varka_nightly.sh`, `.github/workflows/varka-fuzz.yml` | B | the comparison of 3.2 |
-| `VarkaCensusFiles`, `VarkaRowFiles` | B, C | the door |
+| `VarkaCensusFiles`, `VarkaRowFiles` | B | the door |
 | `VarkaCastMatrixSuite`, `VarkaSuiteRecord` | B | the writers |
 | `sql/varka/.gitattributes`, `.gitignore`, `dev/.rat-excludes` | A, B, C | the views; `.*\.claim`, a name that no file has today |
 | `ADDING_AN_EXPRESSION.md`, `ADDING_A_TYPE.md`, `MAP.md`, `AGENTS.md`, `TEMPLATE_FANOUT.md`, `skills/working-in-this-repo.md` | each | where a claim goes, and that the tables are views |
@@ -207,14 +251,21 @@ own rule fails on a file that names none.
 
 1. **The fold's doctest**, with a planted fault for each of these: a claim that its line already
    holds, a claim in full over one in part, a cast entry with a type, a claim whose name is not its
-   entry's, an entry that does not exist, and `done` for an entry that admits `ALL`. The last is the
-   fault found in 2.2, and the old rule must fail it.
+   entry's, an entry that does not exist, a type the census does not know, a note with a `|`, a
+   second row on a claim, and `done` for an entry that admits `ALL`. The last is the fault found in
+   2.2, and the old rule must fail it. `--fold` on the folded text gives the same census.
 2. **Every reader gives the same output before and after.** In parts B and C, the four tables of the
    parent commit against `--views`, with `cmp`, printed in the pull request. For the JVM: the
    suites of section 5 in the matrix.
 3. **The record's jobs.** A planted new file under `casts/` must fail the comparison of 3.2.
-4. **`--views` with a broken claim** writes the four files and exits 0, and `--check` exits 1.
-5. **`dev/varka_rows_demo.py`** in part D.
+4. **`--views` with a broken claim**, one of them `fused: lzt`, writes the four files and exits 0,
+   and `--check` exits 1.
+5. **A fresh checkout.** `--check` with no view on disk passes, and with an entry fused over a type
+   that names no conformance it fails, as it does today.
+6. **The fan-out's self-test** has a card with a claim: `tree_errors` passes it, `unit_errors` finds
+   a `~` in the claim, and a wrong mark there fails.
+7. **Two suites at once.** Two `--split suites` of two suites, started together, keep both.
+8. **`dev/varka_rows_demo.py`** after each part.
 
 No generated kernel changes, so no pinned bytes move and no benchmark is owed. Parts B and C change
 suites' readers and owe the option matrix that `dev/varka_merge_check.py` asks of them; part A is
@@ -222,8 +273,8 @@ Python and documents alone.
 
 ### 6.1 Predictions, registered before the build
 
-1. After part C, round 2 of the demonstration, run with 653 as it then is, names none of the five
-   files.
+1. After part A, round 2 of the demonstration names `census.tsv` and no longer the curated file;
+   after part C it names none of the five.
 2. `--views` takes under one second, so the suites' time does not move.
 3. Part A changes no line of `census.tsv`, `casts.tsv` or the docs' support table.
 
@@ -233,9 +284,9 @@ Python and documents alone.
    written, or none. Section 5 lists the readers; `git grep` for the four names is part C's check.
 2. *A test JVM that cannot start.* `python3` must be in every bin of the matrix and of Build. It is
    today where `VarkaRowFilesSuite` passes, and that suite is in both.
-3. *Two JVMs that write one record.* `VarkaSuiteRecord` reads the table, replaces its suite's lines
-   and writes it back. With two of its suites in two JVMs one would lose, as today. The lock is held
-   over the read and the write.
+3. *A row that lands on another row's claim.* Two rows that widen one type of one entry edit one
+   file and conflict, which is wanted, but the second must keep the first's `row` line. Test 1 has a
+   claim of two rows; that a builder does not replace the first is for review.
 4. *A claim that is forgotten at the close.* `--milestone <n> --check` of a closed milestone fails
    if its folder holds a claim or a record.
 
