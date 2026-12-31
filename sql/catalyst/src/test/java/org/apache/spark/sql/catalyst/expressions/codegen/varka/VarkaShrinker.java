@@ -28,10 +28,13 @@ import java.util.function.Predicate;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChronoNodes.AddMonths;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChronoNodes.TruncDateDynamic;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes.IsNotNull;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.IntArith;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.ColumnRef;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.LiteralSlot;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Cond;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IntOp;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LaneType;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Overflow;
 
 /**
  * Reduces a failing fuzz case to a small one that fails the same way (VARKA-277): delta
@@ -339,6 +342,18 @@ public final class VarkaShrinker {
     return out;
   }
 
+  /**
+   * Whether {@code node} holds an int multiply in the {@code FAIL} mode whose operands' bounds let
+   * it overflow. The grammar draws none, and a kernel is right to decline one's batch, so a move
+   * that makes one would turn a wrong decline into a right one of the same signature.
+   */
+  private static boolean mayFail(VarkaVectorIR node) {
+    return node instanceof IntArith n && n.op() == IntOp.MUL && n.mode() == Overflow.FAIL
+        && n.laneType() == LaneType.INT
+        && VarkaIrGrammar.boundsOf(n).value() > Integer.MAX_VALUE
+        || Arrays.stream(VarkaVectorIR.childrenOf(node)).anyMatch(VarkaShrinker::mayFail);
+  }
+
   private static VarkaFuzzCase shrinkTrees(VarkaFuzzCase c, Predicate<VarkaFuzzCase> fails) {
     VarkaFuzzCase current = c;
     for (int i = 0; i < current.roots().size(); i++) {
@@ -348,6 +363,7 @@ public final class VarkaShrinker {
         VarkaVectorIR root = current.roots().get(i);
         int rootSize = size(root);
         VarkaVectorIR found = null;
+        boolean bounded = !mayFail(root);
         search:
         for (List<Integer> p : levelOrder(root)) {
           if (isProtected(root, p)) {
@@ -355,7 +371,7 @@ public final class VarkaShrinker {
           }
           for (VarkaVectorIR r : replacements(nodeAt(root, p), current)) {
             Optional<VarkaVectorIR> t = replaceAt(root, p, r);
-            if (t.isPresent() && size(t.get()) < rootSize
+            if (t.isPresent() && size(t.get()) < rootSize && !(bounded && mayFail(t.get()))
                 && fails.test(current.withRoots(updated(current.roots(), i, t.get())))) {
               found = t.get();
               break search;

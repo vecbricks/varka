@@ -202,6 +202,12 @@ public final class VarkaCatalystGrammar {
     out.add(new Production(i, "($0 + $1)", List.of(i, i), 2));
     out.add(new Production(i, "($0 - $1)", List.of(i, i), 2));
     out.add(new Production(i, "($0 * 2)", List.of(i), 1));
+    // The checked multiply of two values (VARKA-95), and the remainder by a literal. The product
+    // that raises under ANSI is by a month: one of any two values overflows on the safe pool too,
+    // where a raised error leaves no row to compare. The nulling one takes any two.
+    out.add(new Production(i, "($0 * month($1))", List.of(i, d), 1));
+    out.add(new Production(i, "try_multiply($0, $1)", List.of(i, i), 1));
+    out.add(new Production(i, "($0 % 7)", List.of(i), 1));
     out.add(new Production(i, "(- $0)", List.of(i), 1));
     choices(out, i, i, 1);
     // BIGINT: an INT beside a BIGINT in every position that widens, then the long lane's own.

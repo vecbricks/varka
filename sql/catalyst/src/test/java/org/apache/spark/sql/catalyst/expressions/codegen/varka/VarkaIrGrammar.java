@@ -177,6 +177,13 @@ public final class VarkaIrGrammar {
   public static final long NULLING_FUZZ_SEED = 20261030L;
 
   /**
+   * The seed of {@link #drawCheckedProductShape}, a sequence of its own for the reason
+   * {@link #NARROW_FUZZ_SEED} gives. {@code VarkaIrFuzzSuite} runs it against the reference
+   * evaluator; nothing pins its bytes.
+   */
+  public static final long CHECKED_PRODUCT_FUZZ_SEED = 20270101L;
+
+  /**
    * The seed of {@link #drawDecimalShape}, the decimal store's sequence (VARKA-157 3 item 6): a
    * sequence of its own for the reason {@link #NARROW_FUZZ_SEED} gives, so no committed corpus or
    * hash moves. {@code VarkaIrFuzzSuite} runs it against the reference evaluator; nothing pins
@@ -831,7 +838,7 @@ public final class VarkaIrGrammar {
    * lane values and null patterns picks up.
    */
   public static Drawn drawShape(Random rnd) {
-    return drawShape(rnd, false);
+    return drawShape(rnd, false, false);
   }
 
   /**
@@ -840,10 +847,19 @@ public final class VarkaIrGrammar {
    * {@code emitted_bytes.json} and the cost tables pin, do not depend on it.
    */
   public static Drawn drawNullingShape(Random rnd) {
-    return drawShape(rnd, true);
+    return drawShape(rnd, true, false);
   }
 
-  private static Drawn drawShape(Random rnd, boolean nullingGuards) {
+  /**
+   * {@link #drawShape} with a checked int multiply in one position in four ({@link
+   * Shapes#checkedProduct}, VARKA-95), from {@link #CHECKED_PRODUCT_FUZZ_SEED}. Its options must
+   * have {@code checkIntOverflow} on, since with it off a multiply that overflows wraps.
+   */
+  public static Drawn drawCheckedProductShape(Random rnd) {
+    return drawShape(rnd, false, true);
+  }
+
+  private static Drawn drawShape(Random rnd, boolean nullingGuards, boolean checkedProducts) {
     int numInputs = 1 + rnd.nextInt(3);
     int numLiterals = rnd.nextInt(3);
     // The last input, when there is more than one, holds month-count-magnitude values so a
@@ -854,7 +870,7 @@ public final class VarkaIrGrammar {
     // trunc levels would leave a single day column and starve every other arm.
     int levelOrdinal = numInputs > 2 ? numInputs - 2 : -1;
     var shapes = new Shapes(rnd, numInputs, numLiterals, smallOrdinal, levelOrdinal,
-        nullingGuards);
+        nullingGuards, checkedProducts);
     int depth = 1 + rnd.nextInt(4);
     // Either a projection of value roots or one selection root: the two kinds of kernel
     // production emits, never mixed in one class.
@@ -1307,22 +1323,42 @@ public final class VarkaIrGrammar {
     private final int smallOrdinal;
     private final int levelOrdinal;
     private final boolean nullingGuards;
+    private final boolean checkedProducts;
     private int budget = 20;
 
     public Shapes(Random rnd, int numInputs, int numLiterals, int smallOrdinal,
         int levelOrdinal) {
-      this(rnd, numInputs, numLiterals, smallOrdinal, levelOrdinal, false);
+      this(rnd, numInputs, numLiterals, smallOrdinal, levelOrdinal, false, false);
     }
 
-    /** With {@code nullingGuards}, the range guard is a nulling one a third of the time. */
-    public Shapes(Random rnd, int numInputs, int numLiterals, int smallOrdinal,
-        int levelOrdinal, boolean nullingGuards) {
+    /**
+     * With {@code nullingGuards}, the range guard is a nulling one a third of the time; with
+     * {@code checkedProducts}, a value is a {@link #checkedProduct} a quarter of the time.
+     */
+    private Shapes(Random rnd, int numInputs, int numLiterals, int smallOrdinal,
+        int levelOrdinal, boolean nullingGuards, boolean checkedProducts) {
       this.rnd = rnd;
       this.numInputs = numInputs;
       this.numLiterals = numLiterals;
       this.smallOrdinal = smallOrdinal;
       this.levelOrdinal = levelOrdinal;
       this.nullingGuards = nullingGuards;
+      this.checkedProducts = checkedProducts;
+    }
+
+    /**
+     * An int multiply of a value and a literal, a column or another value. Where the bounds let it
+     * overflow it nulls the lane, which the reference spells, or wraps; a failing one is drawn
+     * where they do not, since its firing declines the batch and leaves nothing to compare. A
+     * nulled lane keeps its value, so the bound is the wrapping product's.
+     */
+    private Gen checkedProduct(int depth) {
+      Gen a = value(depth - 1);
+      Gen b = rnd.nextBoolean() ? literal() : value(depth - 1);
+      long bound = satMul(a.bound(), b.bound());
+      Overflow mode = bound <= Integer.MAX_VALUE ? mode(true)
+          : rnd.nextInt(4) == 0 ? Overflow.WRAP : Overflow.NULL;
+      return new Gen(new IntArith(IntOp.MUL, mode, a.node(), b.node()), bound);
     }
 
     /**
@@ -1369,6 +1405,9 @@ public final class VarkaIrGrammar {
         return leaf();
       }
       budget -= 1;
+      if (checkedProducts && rnd.nextInt(4) == 0) {
+        return checkedProduct(depth);
+      }
       int arm = rnd.nextInt(26);
       switch (arm) {
         case 0: {
@@ -1476,8 +1515,8 @@ public final class VarkaIrGrammar {
           return switch (rnd.nextInt(3)) {
             case 0 -> new Gen(new IntArith(IntOp.ADD, mode(safe), a.node(), b.node()), sumBound);
             case 1 -> new Gen(new IntArith(IntOp.SUB, mode(safe), a.node(), b.node()), sumBound);
-            // WRAP only here: the checked multiply's draws are owed (VARKA-95.md 10), in a
-            // sequence of their own seed so that they do not move the committed blocks.
+            // WRAP only here: the checked multiply is drawCheckedProductShape's, a sequence of
+            // its own seed so that it does not move the committed blocks.
             default -> new Gen(new IntArith(IntOp.MUL, Overflow.WRAP, a.node(), b.node()),
                 satMul(a.bound(), b.bound()));
           };

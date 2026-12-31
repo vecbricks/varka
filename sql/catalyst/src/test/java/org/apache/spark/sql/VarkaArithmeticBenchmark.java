@@ -76,11 +76,13 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Ove
  * outer add checked, which is what the emitter would produce without the analysis.
  *
  * <p><b>The checked multiply.</b> An overflowing {@code i * j} shows in the product's upper half,
- * which the int lanes do not hold, so its check costs more than a sum's. The last section prices
- * the two forms of {@code checkedIntMultiply} (VARKA-95) against each other and against the
- * wrapping product: {@code HALVES} takes the high word from long lanes and stays on the int lane,
- * and {@code LONG_TREE} runs the whole kernel at the long lane. The faster one at each width is
- * what the option's default is to be chosen by.
+ * which the int lanes do not hold, so its check costs more than a sum's. The section "the checked
+ * multiply" prices the two forms of {@code checkedIntMultiply} (VARKA-95) against each other and
+ * against the wrapping product: {@code HALVES} takes the high word from long lanes and stays on
+ * the int lane, and {@code LONG_TREE} runs the whole kernel at the long lane. The faster one at
+ * each width is what the option's default is to be chosen by. A section of its own prices them
+ * under {@code CAST(i * j AS BIGINT)}, whose kernel runs at the long lane under either form, so
+ * that {@code HALVES} takes one half of the high word there.
  *
  * <p>To run this benchmark:
  * <pre>
@@ -158,7 +160,8 @@ public class VarkaArithmeticBenchmark extends VarkaBenchmarkBase {
 
   /** The columns and destinations every case runs over. */
   private record Columns(Column nf, Column mx, Column nf2, Column mx2, MemorySegment dst,
-      MemorySegment dstValidity, MemorySegment dst2, MemorySegment dst2Validity) {
+      MemorySegment dstValidity, MemorySegment dst2, MemorySegment dst2Validity,
+      MemorySegment longDst) {
 
     /** One input, null-free or mixed, with the literal values a case's slots expect. */
     void run1(VarkaFusedKernel kernel, boolean mixed, int[] literals) {
@@ -178,11 +181,16 @@ public class VarkaArithmeticBenchmark extends VarkaBenchmarkBase {
 
     /** {@link #run2} for a kernel driven at the long lane, which reads no literal here. */
     void run2Long(VarkaFusedKernel kernel, boolean mixed) {
+      run2Long(kernel, mixed, dst);
+    }
+
+    /** {@link #run2Long(VarkaFusedKernel, boolean)} into {@code out}, a BIGINT output's one. */
+    void run2Long(VarkaFusedKernel kernel, boolean mixed, MemorySegment out) {
       Column a = mixed ? mx : nf;
       Column b = mixed ? mx2 : nf2;
       int status = kernel.run(new long[] {a.data().address(), b.data().address()},
           mixed ? new long[] {a.validity().address(), b.validity().address()} : new long[2],
-          new int[] {a.nulls(), b.nulls()}, new long[] {dst.address()},
+          new int[] {a.nulls(), b.nulls()}, new long[] {out.address()},
           new long[] {dstValidity.address()}, NO_LITERALS, new long[0], NUM_ROWS);
       if (status != 0) {
         throw requirementFailed("the kernel declined a batch: status " + status);
@@ -225,6 +233,11 @@ public class VarkaArithmeticBenchmark extends VarkaBenchmarkBase {
         Integer.MIN_VALUE, Integer.MAX_VALUE, mode)));
   }
 
+  /** The one int output of {@code roots} as a BIGINT, Spark's cast of it. */
+  private static List<VarkaVectorIR> widened(List<VarkaVectorIR> roots) {
+    return List.of(new WidenLane(roots.getFirst(), LaneType.LONG));
+  }
+
   private static List<VarkaVectorIR> binary(IntOp op, Overflow mode, VarkaVectorIR col,
       VarkaVectorIR lit) {
     return List.of(new IntArith(op, mode, col, lit));
@@ -254,7 +267,8 @@ public class VarkaArithmeticBenchmark extends VarkaBenchmarkBase {
       Column mx2 = fill(arena, i -> i % 11 == 0, 137);
       var c = new Columns(nf, mx, nf2, mx2,
           arena.allocate(NUM_ROWS * 4L, 8), arena.allocate((NUM_ROWS + 7) / 8L, 8),
-          arena.allocate(NUM_ROWS * 4L, 8), arena.allocate((NUM_ROWS + 7) / 8L, 8));
+          arena.allocate(NUM_ROWS * 4L, 8), arena.allocate((NUM_ROWS + 7) / 8L, 8),
+          arena.allocate(NUM_ROWS * 8L, 8));
 
       VarkaVectorIR col = new ColumnRef(0);
       VarkaVectorIR col1 = new ColumnRef(1);
@@ -362,6 +376,26 @@ public class VarkaArithmeticBenchmark extends VarkaBenchmarkBase {
             i -> c.run2(tryHalves, true, NO_LITERALS));
         benchmark.addCase("try_multiply(i, j), LONG_TREE, mixed nulls",
             i -> c.run2Long(tryTree, true));
+        runCases(benchmark);
+      });
+
+      section("the checked multiply widened: CAST(i * j AS BIGINT)", () -> {
+        var benchmark = benchmark("one output over " + NUM_ROWS + " rows", NUM_ROWS).timed()
+            .build();
+        var wrap = emit(widened(binary(IntOp.MUL, Overflow.WRAP, col, col1)), 2, 0, loader, 996);
+        var halves =
+            emit(widened(binary(IntOp.MUL, Overflow.FAIL, col, col1)), 2, 0, loader, 997);
+        var tree = emit(widened(longTree(Overflow.FAIL, col, col1)), 2, 0, loader, 998);
+
+        for (boolean mixed : new boolean[] {false, true}) {
+          String nulls = mixed ? ", mixed nulls" : "";
+          benchmark.addCase("CAST(i * j AS BIGINT), LEGACY wrapping" + nulls,
+              i -> c.run2Long(wrap, mixed, c.longDst()));
+          benchmark.addCase("CAST(i * j AS BIGINT), ANSI, HALVES" + nulls,
+              i -> c.run2Long(halves, mixed, c.longDst()));
+          benchmark.addCase("CAST(i * j AS BIGINT), ANSI, LONG_TREE" + nulls,
+              i -> c.run2Long(tree, mixed, c.longDst()));
+        }
         runCases(benchmark);
       });
     } finally {
