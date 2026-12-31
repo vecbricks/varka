@@ -21,7 +21,6 @@ import static org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDescr
 import static org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorWalk.*;
 
 import java.lang.classfile.CodeBuilder;
-import java.lang.classfile.Label;
 import java.util.Set;
 
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.ZoneForm;
@@ -656,16 +655,19 @@ final class VarkaZoneLowering {
    * it, and the first into itself less the least long; both wrap, and so does the sum that undoes
    * them. It goes from the last step to the first, so that each reads an end not yet replaced. A
    * step to spare gets 0, as a lane may well take what stands under its sign word
-   * ({@link #emitSign}).
+   * ({@link #emitSign}). A sign word chooses that 0 and not a branch: C2 would compile a branch by
+   * the counts of changes the warm-up saw, and leave the kernel at the first batch with another.
    */
   private static void emitEndDifferences(CodeBuilder cb, int width, int[] locals) {
     for (int at = locals.length - width; at > 0; at -= width) {
-      Label spare = cb.newLabel();
-      Label store = cb.newLabel();
       cb.lload(locals[at]);
       cb.loadConstant(VarkaBatchArgs.NEVER);
-      cb.lcmp();
-      cb.ifeq(spare);
+      cb.lxor();                                                         // [0 for a spare step]
+      cb.dup2();
+      cb.lneg();
+      cb.lor();
+      cb.loadConstant(Long.SIZE - 1);
+      cb.lshr();                                                         // [0, or -1 for a change]
       cb.lload(locals[at]);
       if (at == 1) {
         cb.loadConstant(Long.MIN_VALUE);
@@ -673,10 +675,7 @@ final class VarkaZoneLowering {
         cb.lload(locals[at - width]);
       }
       cb.lsub();
-      cb.goto_(store);
-      cb.labelBinding(spare);
-      cb.loadConstant(0L);
-      cb.labelBinding(store);
+      cb.land();
       cb.lstore(locals[at]);
     }
   }
