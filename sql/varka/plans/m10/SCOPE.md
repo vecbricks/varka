@@ -6729,6 +6729,10 @@ finish. Done when the wait holds no runner: a short scheduled job (or a dispatch
 reads the failed runs and reruns the CPU misses, and a day's retries cost minutes, not hours. Filed
 at milestone 8's close by the owner's answer of 21 December 2026.
 
+**Closed on 31 December 2026**, by the owner's answer 1(a) quoted in item 153: row 801 is done
+(`m9/VARKA-801.md` 9), and an unpinned benchmark is kept on whatever CPU it draws. The workflow of
+this item is unchanged and still retries a dispatch that names a pin.
+
 ### Item 153. A CPU retry for the surface benchmarks
 
 `varka-surface-benchmark.yml` fails on the wrong CPU like `benchmark.yml`, but no workflow reruns
@@ -6739,6 +6743,9 @@ owner's answer of 21 December 2026. *21 December 2026, later:* by the owner's an
 review at milestone 8's close (`m8/PLAN.md` 14), milestone 9's row 801 compares benchmarks within
 a CPU class instead of retrying them; items 152 and 153 close with it and are built only if row
 801 is not.
+
+**Closed on 31 December 2026** with item 152: since #2572 the surface workflow measures on any
+machine by default and names the class it drew. It has not been dispatched since.
 
 ### Item 154. Moved from milestone 9 on 21 December 2026
 

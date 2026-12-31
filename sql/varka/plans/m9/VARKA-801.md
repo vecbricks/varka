@@ -493,3 +493,43 @@ added since), `skills/benchmarking.md` states the class rule, and the coupling t
 benchmark's text and no command of that skill pins an AMD EPYC. Plan files of other rows, which
 quote pinned commands as the record or as their build sheets, are left as they are.
 
+### The three classes, drawn and kept
+
+*31 December 2026.* This replaces "Still owed" above. 801a merged as #2383 and #2391, 801b as
+#2541, 801c as #2572 and 801d as #2605. Three dispatches of `benchmark.yml` with no pin, each green
+at its first attempt, left results files named by the class they drew:
+
+| class | run | a file of its artifact |
+|---|---|---|
+| `epyc7763` | [52798605492](https://github.com/vecbricks/varka/actions/runs/52798605492) | `VarkaTimestampFieldsBaselineBenchmark-jdk25-runner-epyc7763-results.txt` |
+| `epyc9v45` | [52817844199](https://github.com/vecbricks/varka/actions/runs/52817844199) | `VarkaTimestampFieldsBaselineBenchmark-jdk25-runner-epyc9v45-results.txt` |
+| `epyc9v74avx512` | [52921840369](https://github.com/vecbricks/varka/actions/runs/52921840369) | `VarkaZoneIndexBenchmark-jdk25-runner-epyc9v74avx512-256bit-results.txt` |
+
+`dev/varka_bench_diff.py` on the first two files ends with "not compared: 176 row(s) are not of one
+known CPU class" and exit 3. On the committed 7763 file and the first it compares, exit 0, and opens
+with "0 commit(s) only in old, 1037 only in new; 4.8 days apart" and the warnings past one day and
+of another master.
+
+**Predictions.**
+
+1. *Right.* Of the runs of `benchmark.yml` read from after #2391's merge (26 to 31 December), 25
+   jobs ran at a first attempt with no pin. The three classes were all drawn by the fifth. The 25
+   drew six 9V74, six 9V45, two 7763, ten Intel Xeons of three models and one Neoverse N2. So the
+   9V45 is no longer one draw in eighteen, and the 7763 is now the rare one.
+2. *Right.* None of the 25 was refused for its CPU: two failed, both on a 9V45, one for an
+   `IllegalAccessError` of the branch's code and one for a benchmark row whose plan was not the one
+   listed. 32 runs of those days were retried, and each of them names a pin.
+3. *Half right.* The pair run
+   [52783698834](https://github.com/vecbricks/varka/actions/runs/52783698834) passed its
+   regeneration step on a 9V74, in every round. It printed no "not compared", since its benchmark
+   has no committed file under the plain name. The refusal in that script is shown by its self-test
+   alone.
+
+**What this row does not end.** A dispatch that names a pin is still retried by
+`varka-bench-cpu-retry.yml`, which holds a runner while it waits. One such run took ten attempts
+(52710577989). Before and after runs need one CPU, so the pin stays; the remedy is to dispatch
+without it, or with the pair job.
+
+**Owed, outside the done-when.** `varka-surface-benchmark.yml` last ran on 24 December and
+`varka-accelerator-benchmark.yml` on 20 December, before 801c, so the names they give are shown by
+self-tests alone. The next dispatch of each shows them.
