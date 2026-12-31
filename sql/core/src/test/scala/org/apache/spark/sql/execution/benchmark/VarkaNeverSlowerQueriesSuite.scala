@@ -26,7 +26,7 @@ import com.fasterxml.jackson.databind.ObjectMapper
 import org.apache.spark.sql.{QueryTest, SparkSession}
 import org.apache.spark.sql.catalyst.parser.CatalystSqlParser
 import org.apache.spark.sql.execution.VarkaSharedSessions
-import org.apache.spark.sql.execution.benchmark.VarkaNeverSlowerBenchmark.{Planned, Row, Status, Times, Values}
+import org.apache.spark.sql.execution.benchmark.VarkaNeverSlowerBenchmark.{Consumer, Planned, Row, Status, Times, Values}
 
 /**
  * The never-slower benchmark's tables and rows in every build (VARKA-680), so that a coverage
@@ -75,7 +75,9 @@ class VarkaNeverSlowerQueriesSuite extends QueryTest with VarkaSharedSessions {
     val all = VarkaNeverSlowerBenchmark.allRows().asScala
     assert(all.map(_.sql()).distinct.size === all.size)
     assert(all.exists(_.sql() == "(d < d2) AND (l < l2)"))
-    for (row <- all; values <- Values.values()) {
+    val each = VarkaNeverSlowerBenchmark.underEach(all.asJava).asScala
+    assert(each.size === 2 * all.size)
+    for (row <- each; values <- Values.values()) {
       withClue(s"$row on $values: ") {
         varkaSpark.sql(row.query(values.view())).queryExecution.assertAnalyzed()
       }
@@ -83,8 +85,8 @@ class VarkaNeverSlowerQueriesSuite extends QueryTest with VarkaSharedSessions {
   }
 
   test("what ran is read from the plan and its batches, and a raise is not a failure") {
-    val sum = new Row("i + 1", "projection", "Integer arithmetic")
-    val month = new Row("make_date(2021, i, 1)", "projection", "Calendar fields")
+    val sum = new Row("i + 1", "projection", "Integer arithmetic", Consumer.COUNT)
+    val month = new Row("make_date(2021, i, 1)", "projection", "Calendar fields", Consumer.COUNT)
     assert(plan(disabledSpark, sum, Values.WIDE).status() === Status.DECLINED)
     val served = plan(varkaSpark, sum, Values.WIDE)
     assert(served.status() === Status.KERNEL)
@@ -94,21 +96,37 @@ class VarkaNeverSlowerQueriesSuite extends QueryTest with VarkaSharedSessions {
     assert(plan(disabledSpark, month, Values.NARROW).status() === Status.DECLINED)
   }
 
+  test("under max a kernel serves the row too, and no plan holds an exchange") {
+    val sum = new Row("i + 1", "projection", "Integer arithmetic", Consumer.MAX)
+    assert(sum.query("t") === "SELECT max(v) FROM (SELECT i + 1 AS v FROM t)")
+    val less = new Row("d < d2", "predicate", "Predicates", Consumer.MAX)
+    assert(less.query("t") === "SELECT max(d), max(d2), max(i) FROM t WHERE d < d2")
+    for (row <- Seq(sum, less)) {
+      // An exchange in the plan would fail the call.
+      val served = plan(varkaSpark, row, Values.WIDE)
+      assert(served.status() === Status.KERNEL, row)
+      assert(served.fusion() === "WHOLE", "the aggregate above counts as no part of the row")
+      assert(plan(disabledSpark, row, Values.WIDE).status() === Status.DECLINED, row)
+    }
+  }
+
   test("a line holds the fields dev/varka_never_slower.py reads") {
-    val row = new Row("i + 1", "projection", "Integer arithmetic")
+    val row = new Row("i + 1", "projection", "Integer arithmetic", Consumer.MAX)
     val planned = new Planned(Status.KERNEL, "WHOLE", 3, 0, Optional.empty(), "")
     val times = java.util.List.of(new Times(40, 50), new Times(10, 20))
     assert(VarkaNeverSlowerBenchmark.line(row, Values.WIDE, false, planned,
       Optional.of(times)) ===
-      "row\ti + 1\tprojection\tInteger arithmetic\tkernel\tWHOLE\twide\t3\t0\t40\t50\t10\t20")
+      "row\ti + 1\tmax\tprojection\tInteger arithmetic\tkernel\tWHOLE\twide\t3\t0" +
+      "\t40\t50\t10\t20")
     val raised = new Planned(Status.ERROR, "-", 0, 0, Optional.empty(), "why")
     assert(VarkaNeverSlowerBenchmark.line(row, Values.NARROW, true, raised,
-      Optional.empty()) === "row\ti + 1\tprojection\tInteger arithmetic\terror\t-\t" +
+      Optional.empty()) === "row\ti + 1\tmax\tprojection\tInteger arithmetic\terror\t-\t" +
       "narrow-after-fallback\t0\t0\t-\t-\t-\t-")
   }
 
   test("a slice and a list of names select rows, and refuse what they cannot read") {
-    val all = Seq("a", "b", "c", "e").map(new Row(_, "projection", "F")).asJava
+    val all = Seq("a", "b", "c", "e").map(new Row(_, "projection", "F", Consumer.COUNT))
+      .asJava
     def names(selected: java.util.List[Row]): Seq[String] =
       selected.asScala.map(_.sql()).toSeq
     assert(names(VarkaNeverSlowerBenchmark.slice(all, "")) === Seq("a", "b", "c", "e"))
@@ -117,10 +135,13 @@ class VarkaNeverSlowerQueriesSuite extends QueryTest with VarkaSharedSessions {
     for (bad <- Seq("3/3", "-1/3", "1")) {
       intercept[IllegalArgumentException](VarkaNeverSlowerBenchmark.slice(all, bad))
     }
-    assert(names(VarkaNeverSlowerBenchmark.named(all, java.util.List.of("e", "", "b"))) ===
-      Seq("b", "e"))
+    val each = VarkaNeverSlowerBenchmark.underEach(all)
+    val found =
+      VarkaNeverSlowerBenchmark.named(each, java.util.List.of("max\te", "", "count\tb"))
+    assert(found.asScala.map(row => row.sql() -> row.consumer()) ===
+      Seq("b" -> Consumer.COUNT, "e" -> Consumer.MAX))
     intercept[IllegalArgumentException] {
-      VarkaNeverSlowerBenchmark.named(all, java.util.List.of("gone"))
+      VarkaNeverSlowerBenchmark.named(each, java.util.List.of("max\tgone"))
     }
   }
 }

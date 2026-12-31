@@ -234,26 +234,26 @@ Part R1 is row 871; parts R2 and R3 are row 872. This file is the plan of both.
 
 1. The slow projections go on `never-slower.tsv` with R1's row as their owner, so that the gate can
    fail on a new loser meanwhile (`VARKA-680.md` 3.3). They have one cause and need one row.
-2. R3's arms, whose losses R2's row owns. Then R1 and the gate's run.
+2. R3's arms, whose losses R2's row owns, and a run of the gate. Then R1 and the gate's run again.
 3. R2, only after that run, since prediction 3 may drop it. Each part is one pull request.
 
 ## 9. Outcome
 
 *R1, 31 December 2026: written, not measured.* It is 3.2 with one addition. A script's writer thread
-can read on after its task freed the batch, and the writer reads by address, so the task's end
-closes the writer first; before, Arrow's own check raised there. The wide decimal's shifts are
-equal to `BigInteger.toByteArray` for every 128-bit value by z3, run by hand and not committed.
+can read on after its task freed the batch, and the writer reads by address, so the node uses the
+task's memory only under `VarkaBatchLedger.whileOpen`: the end of the task waits for that work, and
+work after it fails. The wide decimal's shifts are proved in `proofs/wide_decimal_row.smt2`.
 
 ## 10. The owner's decisions
 
-*Not answered on 31 December 2026.* The defaults below hold until they are, and rows 871 and 872 are
-filed on them: the milestone (1), the shapes that stay fused (2) and the gate under `max` (3).
+*Answered on 31 December 2026, (a) to each:* rows 871 and 872 are milestone 9's (1), the slow shapes
+stay fused and listed, an exception to G7 until the writer is in (2), and the gate judges `max` (3).
 
 1. **Which row owns this?** (a) New rows in milestone 9 for R1 and R2, because G7 cannot hold
    without them; (b) milestone 10's SCOPE item 13, with the slow projections listed until then.
-   *Recommended: (a).* Default if unanswered: (a).
+   *Recommended: (a).* **Decided: (a).**
 2. **Until R1 is in, do the slow shapes stay fused?** G7 says a slower shape declines. (a) They stay
    fused and listed; (b) a decline by a list, taken out again by R1. *Recommended: (a)*: (b) is 300
-   lines to be removed, and the count of losers changed by 8 between two runs. Default: (a).
+   lines to be removed, and the count of losers changed by 8 between two runs. **Decided: (a).**
 3. **Does the gate also judge `max`?** (a) Yes, R3; (b) no, a row consumer stays `count`.
-   *Recommended: (a)*, though more rows fail until R1 is in. Default: (a).
+   *Recommended: (a)*, though more rows fail until R1 is in. **Decided: (a).**
