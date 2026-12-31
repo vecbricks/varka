@@ -991,8 +991,56 @@
     "operands" : [ "Multiply:int", "Year:date" ],
     "switches" : [ "spark.sql.codegen.varka.family.calendar.enabled", "spark.sql.codegen.varka.family.intArithmetic.enabled" ],
     "domain" : "unix_date(d) BETWEEN -719162 AND 2932896",
-    "note" : "a multiply is checked, and only bounded operands take the check off: `i * 2` over a bare int column declines",
+    "note" : "a multiply is checked, and bounded operands take the check off",
     "verified" : "refinement: year(d), month(d), day(d); a * 2"
+  }, {
+    "sql" : "i * 3",
+    "executable" : "i * 3",
+    "family" : "Integer arithmetic",
+    "form" : "projection",
+    "catalyst" : [ "Multiply" ],
+    "casts" : [ ],
+    "operands" : [ "Multiply:int" ],
+    "switches" : [ "spark.sql.codegen.varka.family.intArithmetic.enabled" ],
+    "domain" : "if(i IS NULL, NULL, try_multiply(i, 3) IS NOT NULL)",
+    "note" : "the checked multiply over an unbounded column (VARKA-95): the product's high word, from long lanes, against the low word's sign; an overflowing lane declines its batch under ANSI",
+    "verified" : "differential"
+  }, {
+    "sql" : "i * i",
+    "executable" : "i * i",
+    "family" : "Integer arithmetic",
+    "form" : "projection",
+    "catalyst" : [ "Multiply" ],
+    "casts" : [ ],
+    "operands" : [ "Multiply:int" ],
+    "switches" : [ "spark.sql.codegen.varka.family.intArithmetic.enabled" ],
+    "domain" : "if(i IS NULL, NULL, try_multiply(i, i) IS NOT NULL)",
+    "note" : "two columns, the same test",
+    "verified" : "differential"
+  }, {
+    "sql" : "try_multiply(i, i)",
+    "executable" : "try_multiply(i, i)",
+    "family" : "Integer arithmetic",
+    "form" : "projection",
+    "catalyst" : [ "Multiply", "TryMultiply" ],
+    "casts" : [ ],
+    "operands" : [ "Multiply:int", "TryMultiply:int" ],
+    "switches" : [ "spark.sql.codegen.varka.family.intArithmetic.enabled" ],
+    "domain" : "",
+    "note" : "an overflowing lane is null, so the kernel declines nothing",
+    "verified" : "differential"
+  }, {
+    "sql" : "datediff(d2, d) * i",
+    "executable" : "datediff(d2, d) * i",
+    "family" : "Integer arithmetic",
+    "form" : "projection",
+    "catalyst" : [ "DateDiff", "Multiply" ],
+    "casts" : [ ],
+    "operands" : [ "DateDiff:date", "Multiply:int" ],
+    "switches" : [ "spark.sql.codegen.varka.family.calendar.enabled", "spark.sql.codegen.varka.family.intArithmetic.enabled" ],
+    "domain" : "unix_date(d) BETWEEN -719162 AND 2932896 AND unix_date(d2) BETWEEN -719162 AND 2932896 AND (if(d IS NULL OR d2 IS NULL OR i IS NULL, NULL, try_multiply(datediff(d2, d), i) IS NOT NULL))",
+    "note" : "a bounded day count by an unbounded column keeps the check",
+    "verified" : "differential"
   }, {
     "sql" : "-i",
     "executable" : "-i",
@@ -1352,6 +1400,18 @@
     "switches" : [ "spark.sql.codegen.varka.family.intArithmetic.enabled" ],
     "domain" : "l < 9223372036854775807",
     "note" : "a literal does not bound a bigint column, so the check stays",
+    "verified" : "differential"
+  }, {
+    "sql" : "CAST(i * i AS BIGINT) + l",
+    "executable" : "CAST(i * i AS BIGINT) + l",
+    "family" : "Bigint arithmetic",
+    "form" : "projection",
+    "catalyst" : [ "Add", "Cast", "Multiply" ],
+    "casts" : [ "int>bigint:ansi" ],
+    "operands" : [ "Add:bigint", "Cast:int", "Multiply:int" ],
+    "switches" : [ "spark.sql.codegen.varka.family.intArithmetic.enabled" ],
+    "domain" : "if(i IS NULL OR l IS NULL, NULL, try_add(CAST(try_multiply(i, i) AS BIGINT), l) IS NOT NULL)",
+    "note" : "the checked int multiply in a kernel driven at the long lane, which computes one part of the product's high word (VARKA-95)",
     "verified" : "differential"
   }, {
     "sql" : "CAST(i AS BIGINT) * 1000L",
