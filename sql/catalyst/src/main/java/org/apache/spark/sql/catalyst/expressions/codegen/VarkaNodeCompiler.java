@@ -96,12 +96,14 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNo
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.NarrowLane;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.WidenLane;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.ConstDivide;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.IntDivide;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.BitCount;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.BitOp;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.IntArith;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.IntNeg;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.ColumnRef;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.LiteralSlot;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.DivKind;
 import org.apache.spark.sql.catalyst.expressions.objects.StaticInvoke;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChrono;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDerivedKind;
@@ -659,6 +661,14 @@ final class VarkaNodeCompiler {
           () -> intArith(IntOp.SUB, a.evalMode(), a.left(), a.right(), a, inputs, literals, sink);
       case Multiply a when isInt(a) ->
           () -> intArith(IntOp.MUL, a.evalMode(), a.left(), a.right(), a, inputs, literals, sink);
+      // The integral division family's int forms (VARKA-30): `%`, `try_mod` and `pmod` over two
+      // INT operands, through the double route. Each node's own failOnError says what a zero
+      // divisor does: Remainder raises under ANSI only, so `try_mod` nulls as the legacy mode
+      // does; Pmod raises under ANSI and TRY, though no SQL function builds a TRY one.
+      case Remainder m when isInt(m) -> () -> intDivide(
+          DivKind.REM, m.failOnError(), m.left(), m.right(), m, inputs, literals, sink);
+      case Pmod m when isInt(m) -> () -> intDivide(
+          DivKind.PMOD, m.failOnError(), m.left(), m.right(), m, inputs, literals, sink);
       // BIGINT arithmetic (VARKA-104): the int arms' nodes on the long lane, with the overflow
       // test at 64 bits. A checked sum or difference keeps its test unless the long lattice
       // bounds every leaf (`CAST(i AS BIGINT) + 1`); a bare bigint column is unbounded, so
@@ -1656,6 +1666,43 @@ final class VarkaNodeCompiler {
       sink.truncateLong(longMark);
     }
     return built;
+  }
+
+  /**
+   * {@code l % r} or {@code pmod(l, r)} over two int operands, as an {@link IntDivide}. A zero
+   * divisor is null under {@code failOnError} off and raises with it on, so the node's mode is
+   * {@code NULL} or {@code FAIL}; a literal divisor is known at compile time, and a zero one
+   * declines by name, since every live lane would be null or raise, while any other needs no
+   * test and is {@code WRAP}. A literal divisor takes the value route like a column for now: the
+   * constant forms of {@code VARKA-30.md} 2.4 replace it in a later part.
+   */
+  private static Optional<VarkaVectorIR> intDivide(
+      DivKind kind,
+      boolean failOnError,
+      Expression l,
+      Expression r,
+      Expression whole,
+      VarkaSlotTable inputs,
+      VarkaSlotTable literals,
+      DeclineSink sink) {
+    Overflow mode = failOnError ? Overflow.FAIL : Overflow.NULL;
+    if (r instanceof Literal lit && lit.value() instanceof Integer v) {
+      if (v == 0) {
+        return sink.decline("an integral division by a literal zero", whole);
+      }
+      mode = Overflow.WRAP;
+    }
+    int mark = literals.size();
+    Optional<VarkaVectorIR> x = intOperand(l, inputs, literals, sink);
+    if (x.isEmpty()) {
+      return x;
+    }
+    Optional<VarkaVectorIR> y = intOperand(r, inputs, literals, sink);
+    if (y.isEmpty()) {
+      literals.truncate(mark);
+      return y;
+    }
+    return Optional.of(new IntDivide(kind, mode, x.get(), y.get()));
   }
 
   /**
