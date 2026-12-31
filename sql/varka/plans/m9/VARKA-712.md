@@ -591,6 +591,48 @@ item 175: measured on the N2, and then set for aarch64. Neither is built in this
 
 The operator census's step has the same `| tail` without `pipefail`. Its suite passed in this run.
 
+### 712b, read on Arm
+
+*31 December 2026.* 712b merged as #2551 on 30 December. This replaces "No Arm run of it has been
+made" above. Its head was in the test branch of that day's batch, whose full matrix is
+[52783554114](https://github.com/MaxGekk/spark/actions/runs/52783554114) of the fork (`e85f16dbe1b`).
+Read from the JUnit files of its nine `isa=arm` bins: 7422 tests passed, 472 cancelled, none failed.
+Six bins ran on a Neoverse N2 and three on a Neoverse V3, each with `MaxVectorSize=16 UseSVE=2`, so
+GitHub's Arm runner is no longer one core. The suites below ran on the N2, but for
+`VarkaAvx2SelectSuite`, which ran on the V3.
+
+| suite | bin | on Arm |
+|---|---|---|
+| `VarkaHostIsaSuite` | b004 | the read of the Arm host passed; the x86 read cancels, as meant |
+| `VarkaLongRangeAllocationSuite` | b004 | the allowance and the batches of different kinds passed; the third test cancelled (712c) |
+| the same, the form that makes a mask | b004 | `at most 0 bytes a call of 4096 rows, 2 long lanes on aarch64` |
+| `VarkaLongRangeWideAllocationSuite` | b065 | three cancel: two long lanes and not four, and 712c's guard |
+| `VarkaDecimalRemainderAllocationSuite` | b003 | cancels, "split F is the form built for x86 at two long lanes" |
+| `VarkaTwoLaneDefault128Suite`, `VarkaTwoLaneHost128Suite`, `VarkaTwoLaneConditionSuite` | b065, b065, b060 | 11 of the first cancel, "not x86"; its session default and the other two passed |
+| `VarkaAvx2SelectSuite`, `VarkaShapeCacheSuite` | b063, b059 | passed |
+
+The masked form read no allocation at all, so on this core C2 compiles it. Whether the pass should
+take it there is a question of speed that nobody has asked.
+
+The width audit's Arm job says now what it hid. In run
+[52996711274](https://github.com/vecbricks/varka/actions/runs/52996711274) (31 December,
+`ca296d99ae5`) the page has the warning "The width audit's suite failed 1 test(s)", and the summary
+"1 of 1286 shapes have a refusal, the compiler declines 57". They were 52 of 1107 on 26 December;
+what the five more are was not read. The job is still green, by way 1 above.
+
+So each test of section 2 item 3 has an Arm reading or its reason, and the row is **Done**. The
+weekly run of 2 January 2027 is the first with 712b in it.
+
+### 712c, built on `varka-712c-default-pass-arm`
+
+Row 811 added a third test to `VarkaLongRangeAllocationSuite` after 712b was written: the default
+pass over words all live, all null and mixed. It cancels off x86 with "UseAVX is an x86 flag", the
+reason that 712b took from the other two, since the suite's flags are ignored on Arm and the host has
+its two long lanes. The guard is now the suite's own, on the width alone. On Arm the default pass
+skips nulls without a mask, the form that the batches of different kinds hold to the same bound
+there, so I expect it to pass. No Arm run of it has been made: the `isa=arm` bins of its matrix are
+the first.
+
 ## 10. Questions for the owner
 
 *Answered by the owner on 29 November 2026:* 1 yes, the weekly run (712a, as planned); 3 yes, an

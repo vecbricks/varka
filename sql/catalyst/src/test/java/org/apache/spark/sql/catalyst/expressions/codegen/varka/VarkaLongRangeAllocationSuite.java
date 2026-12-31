@@ -48,8 +48,9 @@ import org.junit.jupiter.api.TestMethodOrder;
  * <p>The allowance is no reading of one machine: it is production's own, 4096 bytes a call and
  * one a row, 8192 for the 4096 rows here. One heap vector a lane group is over it at any width
  * the suites run: an array of {@code n} longs is more than {@code 8 * n} bytes for {@code n} rows,
- * so more than 8 a row. The mixed batches are held to a bound that no width moves either. So both
- * tests ask the same on every architecture, and an Arm host runs them at its own two long lanes.
+ * so more than 8 a row. The mixed batches and words are held to a bound that no width moves
+ * either. So the tests ask the same on every architecture, and an Arm host runs them at its own
+ * two long lanes.
  *
  * <p>The public entry is held to more: it runs once a batch, so it allocates nothing at all.
  *
@@ -221,9 +222,7 @@ public class VarkaLongRangeAllocationSuite {
   @DisplayName("the default pass allocates nothing over words all live, all null and mixed")
   void defaultFormsAllocateNothing() {
     assumeTrue(VarkaAllocationSampler.supported(), "no per-thread allocation counter");
-    assumeTrue(VarkaHostIsa.isX86(System.getProperty("os.arch", "")), "UseAVX is an x86 flag");
-    assumeTrue(LongVector.SPECIES_PREFERRED.length() == lanes(),
-        "the preferred species is not of " + lanes() + " long lanes; the JVM flags did not take");
+    assumeWidth();
     try (Arena arena = Arena.ofConfined()) {
       MemorySegment data = arena.allocate(ROWS * 8L, 64);
       MemorySegment validity = arena.allocate(ROWS / 8L, 64);
