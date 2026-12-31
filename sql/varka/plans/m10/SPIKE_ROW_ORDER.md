@@ -1,9 +1,9 @@
 # Spike: order rows once, use the order many times
 
 31 December 2026, on the owner's word of that day. It belongs to item 178 of milestone 10's
-catalogue (`SCOPE.md`; the item is on the branch `varka-m10-order-items` until that merges). This
-file holds the question, the rule, what each experiment measures, a prediction for every arm written
-before any run, and the tables for the outcome. No production code changes.
+catalogue (`SCOPE.md`). This file holds the question, the rule, what each experiment measures, a
+prediction for every arm written before any run, and the tables for the outcome. No production code
+changes.
 
 ## 1. The question and the rule
 
