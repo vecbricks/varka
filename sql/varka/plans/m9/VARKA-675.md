@@ -22,7 +22,7 @@ Read from Spark's `datetimeExpressions.scala` and `DateTimeUtils.scala`. No JVM 
 | `ts + dt`, `ts - dt`, `ts + ym`, `ts - ym` | the microsecond sum of `m`; `n` kept | as the microsecond sum |
 | `timestampadd` of a microsecond or more | the same | the same |
 | `timestampadd(NANOSECOND, q, ts)` | the sum with the carry, below; `n` floored to `p` digits | where a sum leaves a long |
-| `date_trunc` | the microsecond cut of `m`; `n` is 0, for `MICROSECOND` too | never |
+| `date_trunc` | the microsecond cut of `m`; `n` is 0, for `MICROSECOND` too | as the microsecond cut: where it leaves a long, so never for `MICROSECOND` |
 | `from_utc_timestamp`, `to_utc_timestamp`, `convert_timezone` (`NTZ` alone) | the microsecond form of `m`; `n` kept | as the microsecond form |
 | `timestamp_nanos(count)` | `floorDiv(count, 1000)` and `floorMod(count, 1000)` | a `DECIMAL` count past a long of microseconds |
 | `unix_nanos` | one `DECIMAL(21, 0)`: `m * 1000 + n` | past 21 digits |
@@ -97,9 +97,10 @@ None new.
 
 ## 6. Measurement
 
-Part a adds no benchmark: its kernels are row 667's over another buffer. Parts b and c turn the
-`Fusion.NONE` lines of `VarkaTimestampNanosFunctionsBaselineBenchmark`; the runner's before and
-after is owed then.
+Part a adds no benchmark: its kernels are row 667's over another buffer. It turns one line of
+`VarkaTimestampNanosBaselineBenchmark`, `unix_micros`, and part c turns that class's `unix_nanos` and
+`timestamp_nanos`. Parts b and c turn the `Fusion.NONE` lines of
+`VarkaTimestampNanosFunctionsBaselineBenchmark`. The runner's before and after is owed for each.
 
 ## 7. Risks
 
