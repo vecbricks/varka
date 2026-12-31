@@ -24,6 +24,7 @@ import static org.junit.jupiter.api.Assertions.fail;
 import java.time.LocalDate;
 import java.time.zone.ZoneOffsetTransition;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.atomic.LongAdder;
 import java.util.stream.IntStream;
 import java.util.stream.LongStream;
@@ -82,8 +83,8 @@ public final class VarkaZoneLocalSweepSuite {
   private static final List<String> FAULT_ZONES =
       List.of("Africa/Casablanca", "America/Los_Angeles", "Asia/Kathmandu", "Pacific/Apia");
 
-  private static Kernels kernels;
-  private static Kernel toLocal;
+  private static Kernels kernels = new Kernels(Map.of());
+  private static List<Kernel> toLocal = List.of();
 
   private static final LongAdder ROWS = new LongAdder();
   private static long started;
@@ -92,13 +93,14 @@ public final class VarkaZoneLocalSweepSuite {
   static void emitKernels() {
     started = System.nanoTime();
     kernels = Kernels.emit();
-    toLocal = Kernel.of(VarkaZoneKernels.TO_LOCAL, ZoneForm.STEPS_8, VarkaMatrixRuns.BASE);
+    toLocal = List.of(
+        Kernel.of(VarkaZoneKernels.TO_LOCAL, ZoneForm.STEPS_8, VarkaMatrixRuns.BASE));
   }
 
   @AfterAll
   static void releaseKernels() {
     kernels.release();
-    toLocal.loader().release();
+    toLocal.forEach(kernel -> kernel.loader().release());
     System.out.printf("VarkaZoneLocalSweepSuite: tzdata %s, %d ids, rows of %s, %d local rows, "
         + "%.1f s for the rules%n", VarkaChronoZoneFixtures.tzdata(), IDS.size(), WINDOWS,
         ROWS.sum(), (System.nanoTime() - started) / 1e9);
@@ -234,7 +236,7 @@ public final class VarkaZoneLocalSweepSuite {
   @DisplayName("there and back: the local time of an instant, with the offset of that instant to "
       + "keep, is the instant")
   void thereAndBack() {
-    passes(VarkaZoneLocalRules.thereAndBack(IDS, VarkaZoneKernels.PRODUCTION, toLocal,
+    passes(VarkaZoneLocalRules.thereAndBack(IDS, VarkaZoneKernels.PRODUCTION, toLocal.getFirst(),
         kernels.withSteps(Case.KEPT_AFTER), WINDOWS));
   }
 

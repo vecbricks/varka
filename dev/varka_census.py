@@ -1803,8 +1803,9 @@ def ltz_cast_kind(src, dst):
 
 
 # The proof of a pair that reads the session time zone: the sweep over every zone the session can
-# name, at each change of offset (m9/PLAN.md 2.2).
+# name, at each change of offset (m9/PLAN.md 2.2): from an instant to a local time, and back.
 ZONE_PROOF = "zone sweep (VarkaZoneSweepSuite) over every zone's changes, and the fuzzer"
+LOCAL_PROOF = "zone sweep (VarkaZoneLocalSweepSuite) over every zone's changes, and the fuzzer"
 
 
 def cast_proof(src, dst):
@@ -1814,7 +1815,7 @@ def cast_proof(src, dst):
     useful time (VARKA-241.md); the sweep of every zone where the pair reads the session time
     zone, which no proof over one long decides."""
     if (src in LTZ_KIND) != (dst in LTZ_KIND) and {src, dst} & {"date", "ntz", "time", "ntz_ns"}:
-        return ZONE_PROOF
+        return LOCAL_PROOF if dst in LTZ_KIND else ZONE_PROOF
     if src in ("bool", "byte", "short", "int", "date", "ym", "float"):
         return "exhaustion"
     if src in ("bigint", "dt", "time", "ntz", "ltz", "dec", *NS) and dst not in ("float", "double"):

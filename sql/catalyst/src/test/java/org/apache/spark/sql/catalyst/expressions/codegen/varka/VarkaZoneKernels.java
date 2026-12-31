@@ -93,7 +93,11 @@ final class VarkaZoneKernels {
   private VarkaZoneKernels() {
   }
 
-  /** The operands to read around a change. */
+  /**
+   * The operands to read around a change, as a rule of one cut has them. A rule of two, the ends of
+   * a gap or an overlap, reads both sides of each cut for {@link #BESIDE}, a microsecond more and
+   * the middle for {@link #EDGES}, and for the others two hours either side of the two.
+   */
   enum Points {
     /** The change, and a microsecond either side of it. */
     BESIDE,
@@ -433,7 +437,10 @@ final class VarkaZoneKernels {
 
   static final Filler PRODUCTION = production(VarkaChronoZone.PROVIDER);
 
-  /** A wrong row: {@code got} is a value, {@code null}, or why its batch has no answer. */
+  /**
+   * A wrong row: {@code got} is a value, {@code null}, why its batch has no answer, or {@link
+   * #ANSWERED}.
+   */
   record Mismatch(String zoneId, ZoneForm form, long operand, String got, long want) {}
 
   /** What was read, and the first wrong row in the order of the sets of rules. */
@@ -518,8 +525,14 @@ final class VarkaZoneKernels {
         int from = bounds[b - 1];
         int to = bounds[b];
         if (secondOfThreeDeclines && b % 3 == 2) {
-          if (fill(kernel, x, from, to)) {
-            return new Mismatch(set.id(), kernel.form(), x[from], ANSWERED, want[from]);
+          String answer;
+          try {
+            answer = fill(kernel, x, from, to) ? ANSWERED : DECLINED;
+          } catch (RuntimeException e) {
+            answer = e.toString();
+          }
+          if (!answer.equals(DECLINED)) {
+            return new Mismatch(set.id(), kernel.form(), x[from], answer, want[from]);
           }
           continue;
         }
