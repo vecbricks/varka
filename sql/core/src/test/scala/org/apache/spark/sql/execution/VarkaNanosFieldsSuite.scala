@@ -53,4 +53,33 @@ class VarkaNanosFieldsSuite extends VarkaNanosTable {
       }
     }
   }
+
+  /** `time_bucket` of `c`, of the type `to`, by `width` from `origin`, a literal's text. */
+  private def bucket(width: String, c: String, to: String, origin: String): String =
+    s"time_bucket(INTERVAL $width, $c, CAST('$origin' AS $to))"
+
+  private val kinds = Seq("n9" -> "TIMESTAMP_NTZ(9)", "z9" -> "TIMESTAMP_LTZ(9)")
+
+  for (zone <- Seq("+05:45", "America/Los_Angeles")) {
+    test(s"time_bucket of each precision from an origin on a microsecond, in $zone") {
+      inZone(zone) {
+        val widths = Seq("'0.000001' SECOND", "'1' SECOND", "'15' MINUTE", "'1' DAY", "'7' DAY")
+        checkPairs(precisions.flatMap(p => Seq(s"n$p", s"z$p")).flatMap(c =>
+          widths.map(w => s"time_bucket(INTERVAL $w, $c)")) ++
+          kinds.flatMap { case (c, to) =>
+            widths.map(bucket(_, c, to, "2021-03-13 02:30:00.000001"))
+          } :+ "time_bucket(INTERVAL '1' MONTH, n9)")
+      }
+    }
+
+    test(s"time_bucket by months of an instant and from between two microseconds, in $zone") {
+      inZone(zone) {
+        checkAnswers(Seq("time_bucket(INTERVAL '1' MONTH, z9)") ++
+          kinds.flatMap { case (c, to) =>
+            Seq("'0.000001' SECOND", "'1' HOUR", "'1' DAY", "'1' MONTH")
+              .map(bucket(_, c, to, "2021-03-13 02:30:00.000000500"))
+          })
+      }
+    }
+  }
 }

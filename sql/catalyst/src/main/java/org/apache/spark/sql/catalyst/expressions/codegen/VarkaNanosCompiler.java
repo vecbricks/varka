@@ -110,6 +110,14 @@ final class VarkaNanosCompiler {
       + " kernel divides by a long constant to truncate, the form that ran slower than the row path"
       + " there for a TIMESTAMP_NTZ (VARKA-709)";
 
+  /**
+   * The refusal of a bucket whose own start has a second word. Its operand would take one step more
+   * where the value's second word is the lesser, in a tree with a {@code SHORT} lane, which may be
+   * 16 nodes deep: the bucket alone takes 13.
+   */
+  static final String BETWEEN_MICROS_ORIGIN_REASON = "time_bucket of a nanosecond timestamp from an"
+      + " origin that is null, raises or lies between two microseconds";
+
   private static final Option<String> UTC = Option.apply("UTC");
 
   private VarkaNanosCompiler() {
@@ -376,7 +384,8 @@ final class VarkaNanosCompiler {
             : nanosOfTime(si, inputs, literals, sink);
       }
       case TimestampAddInterval _, TimestampAddYMInterval _, TimestampAdd _, TruncTimestamp _,
-          FromUTCTimestamp _, ToUTCTimestamp _, ConvertTimezone _ when twin(e) != null -> {
+          FromUTCTimestamp _, ToUTCTimestamp _, ConvertTimezone _, TimeBucket _
+          when twin(e) != null -> {
         sink.used(VarkaFamily.NANOS);
         Twin twin = twin(e);
         yield first ? VarkaNodeCompiler.compileNode(twin.micros(), inputs, literals, sink)
@@ -490,8 +499,27 @@ final class VarkaNanosCompiler {
           new Twin(new ToUTCTimestamp(asInstant(u.left()), u.right()), u.left(), null, false);
       case ConvertTimezone c -> new Twin(new ConvertTimezone(c.sourceTz(), c.targetTz(),
           firstWord(c.sourceTs())), c.sourceTs(), null, false);
+      case TimeBucket b -> bucketTwin(b);
       default -> null;
     };
+  }
+
+  /**
+   * The {@link Twin} of {@code b}, or null where its origin is null or lies between two
+   * microseconds. A bucket starts a whole number of microseconds from the origin, so its second
+   * word is the origin's. Where that is 0, no value lies before the start of its first word's
+   * bucket, and the bucket is that of the first word.
+   */
+  private static @Nullable Twin bucketTwin(TimeBucket b) {
+    try {
+      return b.originTs().eval(null) instanceof TimestampNanosVal at && at.nanosWithinMicro == 0
+          ? new Twin(new TimeBucket(b.bucketSize(), firstWord(b.ts()),
+              new Literal(at.epochMicros, microsType(b.ts().dataType())), b.timeZoneId()),
+              b.ts(), null, true)
+          : null;
+    } catch (RuntimeException raised) {
+      return null;
+    }
   }
 
   /**
@@ -600,7 +628,7 @@ final class VarkaNanosCompiler {
           + "): no kernel makes a nanosecond timestamp of this cast as it stands";
       case If _, CaseWhen _, Greatest _, Least _ -> VarkaZonedDeclines.notYet(
           e.nodeName() + " of a nanosecond timestamp", 699);
-      case TimeBucket _ -> VarkaZonedDeclines.notYet("time_bucket of a nanosecond timestamp", 673);
+      case TimeBucket _ -> BETWEEN_MICROS_ORIGIN_REASON;
       default -> VarkaZonedDeclines.notYet(e.nodeName() + " of a nanosecond timestamp", 675);
     };
   }

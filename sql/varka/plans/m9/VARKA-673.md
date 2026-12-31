@@ -88,7 +88,7 @@ The library has no bucket function.
 ## 6. Measurement
 
 None for part a: the kernels are the twins', and `VarkaTimestampNanosFieldsBaselineBenchmark` lists
-the fields as fused already. Part b adds sections of `time_bucket` to the functions' benchmark.
+the fields as fused already. Part b adds a section of `time_bucket` to the functions' benchmark.
 
 ## 7. Risks
 
@@ -103,3 +103,12 @@ a, then b on row 674's part b; c with 699c. The row is done when c is.
 
 *Part a, 31 December 2026.* Built. The premise that this row had fields left to fuse was wrong: 699a2
 had fused them. No Java ran.
+
+*Part b, 31 December 2026.* Built for an origin on a microsecond, the default one among them. This
+corrects sections 2, 3.1, 3.2 and 5: an origin between two microseconds declines at every width and
+in every zone, with a reason that a test pins, and the row engine answers it. The operand
+`m + ((n - on) >> 63)` is four nodes over a `SHORT` lane, and a tree with that lane may be 16 nodes
+deep (`VarkaEmitBudget.chainDepthCap`), where a bucket of minutes from an origin takes 13 already. So
+the planned second word of the origin, the refusal by `VarkaOperandRange` and the tests a microsecond
+either side of a start were not written. The second root is 0, valid on the rows the operand is. No
+Java ran.
