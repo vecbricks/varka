@@ -150,11 +150,12 @@ next two numbers, `-2-` and `-3-`, so row 584's quoted file stays as it is. The 
 *Changed on 31 December 2026 by the owner's answer to question 6, which was written before the runs
 were dispatched.* Step 2 is two runs of the split filter's class and of its control on GitHub's
 Neoverse V3 runners, 128 bits, at step 1's commit `674eae7c474`: 53034993933 and 53035003560 of
-MaxGekk/spark, from the branch `varka-713-v3-runs`. No machine is rented. The files are in
+MaxGekk/spark so far, from the branch `varka-713-v3-runs`. No machine is rented. The files are in
 `results/`, as `VARKA-713-v3-<class>[-2]-results.txt` with a provenance file each, and their scored
-table is `results/VARKA-713-arm-v3.txt`. "When" below stands, and so do the classes and the two runs
-of each. The rest is the Graviton4 session as it was planned, and is not run. Where this plan says
-that the V2 decides, the V3 does.
+table is `results/VARKA-713-arm-v3.txt`. They stand there and not beside the N2's in
+`sql/core/benchmarks`, so that this change to a plan needs no option matrix. "When" below stands,
+and so do the classes and the two runs of each. The rest is the Graviton4 session as it was planned,
+and is not run. Where this plan says that the V2 decides, the V3 does.
 
 **When.** Only if step 1 scores a fused section `loss` or `tie`, or once for a published number
 (the post, row 676, on the owner's word). A step 1 of wins and clears ends the row without it.
@@ -239,8 +240,8 @@ None: no emitted code changes.
 | `sql/varka/plans/m9/results/VARKA-713-arm-n2.txt` | 713b | the scored table |
 | `sql/varka/plans/m9/results/VARKA-713-v3-<class>[-2]-{results,provenance}.txt` | step 2 | the V3 runs (3.2) |
 | `sql/varka/plans/m9/results/VARKA-713-arm-v3.txt` | step 2 | their scored table (until 31 December 2026 these two were the Graviton4's files, with a line in `sql/varka/skills/benchmarking.md` for their names) |
-| `sql/varka/plans/m9/rows/713.md` (`PLAN.md` when 713b was built) | 713b, 713d | row 713's state |
-| `sql/varka/plans/m9/VARKA-713.md` | 713b, 713d | section 9 |
+| `sql/varka/plans/m9/rows/713.md` (`PLAN.md` when 713b was built) | 713b, step 2 | row 713's state |
+| `sql/varka/plans/m9/VARKA-713.md` | 713b, step 2 | section 9 |
 
 ## 5. Tests, and what each is for
 
@@ -583,6 +584,9 @@ Hand 713d's builder the directory and step 1's commit.
 
 ### 8.4 Part 713d, the build sheet (only after 713c)
 
+*Not run: since 31 December 2026 the Neoverse V3's runs stand in for the session, and 9.2 is their
+record (3.2).*
+
 - **Title:** `[VARKA-713] Record the two-lane shapes on a Graviton4 host` (58 characters).
 - **Branch:** `varka-713d-graviton4-results`, from `origin/master`. **Builder:** Sonnet-class.
 - **Size:** about 40 counted lines: section 9.2 about 30, the row about 5, the benchmarking
@@ -774,12 +778,14 @@ lines too. 713d must do the same.
 
 **What is missing.** 3.2 asks for two runs of each class. In 53035003560 the control's job has drawn
 a Neoverse N2 in each of five attempts so far, and the CPU check stopped each before the build. When
-an attempt draws a V3, its file is committed as the control's second run and the table is scored
-again. Until then the row is not done.
+one draws a V3, its file is committed as the control's second run and the table is scored again. If
+the retries of that run end first, a new dispatch from the same branch at the same commit serves as
+well. Until then the row is not done.
 
-**The split filter**, both runs, by the minimums of the two. The noise `n` is 0.05. The six fused
-sections that are not below are a `win` on both CPUs, 2.00 or more on the V3
-(`results/VARKA-713-arm-v3.txt`):
+**The split filter**, both runs, by the minimums of the two. Its residual is the old one, `hash(i) %
+7 <> 0`, as in 9.1 and 9.3. The class on master has another since 29 December 2026, and the two do
+not compare. The noise `n` is 0.05. The six fused sections that are not below are a `win` on both
+CPUs, 2.00 or more on the V3 (`results/VARKA-713-arm-v3.txt`):
 
 | section, 90% of rows kept | V3, run 1 | run 2 | both | V3 | N2 | line of 3.3 |
 |---|---|---|---|---|---|---|
@@ -798,10 +804,14 @@ the N2. A gain of 1.3 or more is one that a single run can state (3.1).
 - **The three ties** ask for nothing (line 2).
 - **The two losses with no nulls** repeat the N2's, which is line 3. As it was first written it asks
   for an aarch64 arm of the refusal of the section's family. Question 6 changed it: no Arm decline
-  is filed for a shape that loses on x86 too, and both do in 9.3. The int split reads 0.90 on the
-  EPYC 9V74 and 0.95 on the EPYC 7763, the long one 0.91 on the 7763 and 0.94 on the Xeon 8573C at
-  512 bits. So none is filed. Those x86 readings are single runs on a later commit, `9250b2b6405`,
-  and 9.3 says that one run cannot settle a section near 1: 0.90 and 0.91 are the clear ones.
+  is filed for a shape that loses on x86 too, and both do in 9.3. The long split loses wherever x86
+  times a kernel for it: 0.91 on the EPYC 7763 and 0.94 on the Xeon 8573C at 512 bits. The int split
+  loses in two of four readings, 0.90 on the EPYC 9V74 and 0.95 on the EPYC 7763, and ties in two,
+  1.00 and 0.99 on the Xeon 8573C at 512 and at 128 bits. The question does not say how many x86
+  readings make a loss. It was asked with these four known, and 9.3 calls the loss not Arm's alone,
+  so it is read as meaning this shape, and none is filed. Those x86 readings are single runs on a
+  later commit, `9250b2b6405`, and 9.3 says that one run cannot settle a section near 1: 0.90 and
+  0.91 are the clear ones.
 - **The long split with nulls has no line, so it is open.** It is a tie on the N2 and a loss on the
   V3. Line 2 has a tie that the second host does not lose, and line 5 a loss after a `win` or a
   `clear`. No line is added to the table now that the reading is known; the lead or the owner
@@ -872,9 +882,10 @@ the split while the 90% loss is under 10%: x86's worst reading, 0.90, is at that
 
 ### 9.4 What is left
 
-*1 January 2027:* the control's second run on the V3 (9.2), and the word on the section that has no
-line. 713c and 713d, the Graviton4 session and its record, are not run: 3.2. The text below is as it
-stood the day before.
+*1 January 2027:* the control's second run on the V3 (9.2), the word on the section that has no
+line, and the question to row 680 below, which three losses on the V3 now ask too. The
+recommendation there stands: no Arm arm for the split filter. 713c and 713d, the Graviton4 session
+and its record, are not run: 3.2. The text below is as it stood the day before.
 
 *31 December 2026.* Step 1 is whole: both runs of the nine classes are committed with their
 provenance and scored (#2521, #2530), and 9.1 names the rows of 3.3 that follow. Left are step 2,
@@ -932,7 +943,7 @@ they were asked.
 ## 11. Done when
 
 Step 1's two runs of the nine classes are committed with their provenance and scored, section 9
-names the row of 3.3's table that follows, and, where that row calls for step 2, the Neoverse V3's
-runs (53034993933 and 53035003560) are committed and scored the same way, and any decline 3.3 asks
-for is filed as a row of its own. *Until 31 December 2026 this named the Graviton4 session's runs;
-question 6 changed it.*
+names the row of 3.3's table that follows, and, where that row calls for step 2, two Neoverse V3
+runs of each class of 3.2, at commit `674eae7c474`, are committed and scored the same way (so far
+from 53034993933 and 53035003560), and any decline 3.3 asks for is filed as a row of its own. *Until
+31 December 2026 this named the Graviton4 session's runs; question 6 changed it.*

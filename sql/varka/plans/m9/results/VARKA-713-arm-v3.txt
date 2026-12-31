@@ -10,8 +10,13 @@ floating casts, run 1: the first of them, attempt 1
 cpu:      Neoverse-V3, MaxVectorSize=16 UseSVE=2
 jdk:      OpenJDK Runtime Environment Zulu25.38+201-CA (build 25.0.5.1+2-LTS)
 inputs:   jdk=25, expected-cpu=Neoverse-V3, extra-java-options=<none>
-scored:   by the script of VARKA-713.md 8.2, step 4, over Best Time(ms). "V3" is the ratio of both
-          runs' minimums, or of the one run where there is one. "N2" is the same from step 1's files.
+scored:   by the rules and the parser of the script of VARKA-713.md 8.2, step 4, over Best Time(ms),
+          with another layout: a column for each run, as in VARKA-713-arm-n2.txt, and step 1's
+          ratio and verdict beside the V3's in place of the x86 file's column. A run's column is the
+          script given that run's file twice. "V3" is the script given both files, or the one file
+          twice where there is one run. "N2" is the script given step 1's two files.
+residual: hash(i) % 7 <> 0 in the split filter, as at 674eae7c474. The class on master has had
+          another since 29 December 2026, and the two do not compare.
 
 == VarkaSplitFilterBaselineBenchmark, 2 runs
 # noise n = 0.05, the largest |1 - ratio| of the two sections that run the row path on both arms, at least 0.05
