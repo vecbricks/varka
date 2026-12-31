@@ -96,7 +96,8 @@ public final class VarkaDecimalRescaleSweepSuite {
    * The integral forms that decline at some types as the chain-depth cap: a comparison beside an
    * int whose exact form holds a rounding cut and a floor or ceiling. The int and the long lane
    * in one tree have a cap of 32 at best ({@code VarkaEmitBudget.chainDepthCap}). An output is
-   * held to it whole and a condition one conjunct at a time.
+   * held to it whole and a condition one conjunct at a time. {@code BETWEEN} meets the
+   * {@code BIGINT}'s common type too, which cuts a scale from 19 up.
    */
   private static final List<String> BUDGET_FORMS = List.of("a = i", "i < a",
       "a BETWEEN i AND l");
@@ -300,8 +301,8 @@ public final class VarkaDecimalRescaleSweepSuite {
         }
         for (String reason : Arrays.asList(out, cond)) {
           boolean cap = reason != null && reason.startsWith(BUDGET)
-              && (BUDGET_FORMS.contains(sql)
-                  || WIDEST_SCALE_FORMS.contains(sql) && ta.scale() >= 37);
+              && (BUDGET_FORMS.contains(sql) || WIDEST_SCALE_FORMS.contains(sql))
+              && ta.scale() >= (sql.contains("BETWEEN") ? 19 : 37);
           if (reason != null && !cap) {
             stray.add(sql + " over " + ta.simpleString() + ": " + reason);
           }

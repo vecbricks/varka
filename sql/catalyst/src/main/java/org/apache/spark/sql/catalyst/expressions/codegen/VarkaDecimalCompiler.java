@@ -394,7 +394,7 @@ final class VarkaDecimalCompiler {
   private static Optional<String> wideArithmeticBelow(Expression e) {
     if (!(e instanceof Cast || e instanceof UnaryMinus || e instanceof Abs || e instanceof If
         || e instanceof CaseWhen || e instanceof Coalesce || e instanceof Greatest
-        || e instanceof Least)) {
+        || e instanceof Least || e instanceof ExactDecimalBound)) {
       return Optional.empty();
     }
     var reasons = new TreeSet<String>();
