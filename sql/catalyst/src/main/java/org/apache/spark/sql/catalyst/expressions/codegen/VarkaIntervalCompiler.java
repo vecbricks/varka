@@ -485,9 +485,12 @@ public final class VarkaIntervalCompiler {
 
   /**
    * {@code toIntExact(addExact(months, multiplyExact(years, 12)))} - two of the int32 arithmetic
-   * nodes composed, both checked. Over bounded operands the bound removes both checks, which is
-   * what makes {@code make_ym_interval(year(d), month(d))} fuse with none; over an unbounded int
-   * column the multiply keeps its check and declines, as every checked multiply does.
+   * nodes composed, both checked in every evaluation mode. Over bounded operands the bound removes
+   * both checks, so {@code make_ym_interval(year(d), month(d))} fuses with none. Other years are
+   * guarded by {@code [-MAX_YEARS, MAX_YEARS]}, inside which the wrapping multiply is exact, as in
+   * {@link #yearsToMonths}. Spark checks the product before it adds the months, so the guard is
+   * exact too: a sum that the months would bring back into an int raises there as well. A literal
+   * year past the bound declines, since every row raises.
    */
   private static Optional<VarkaVectorIR> makeInterval(
       MakeYMInterval m,
@@ -505,8 +508,15 @@ public final class VarkaIntervalCompiler {
     if (months.isEmpty()) {
       return rolledBack(months, literals, mark);
     }
+    VarkaVectorIR y = years.get();
+    LiteralSlot twelve = twelve(literals);
+    if (!(y instanceof LiteralSlot)
+        && !VarkaNodeCompiler.cannotOverflow(IntOp.MUL, y, twelve, literals, sink)) {
+      y = new GuardedRange(y, -MAX_YEARS, MAX_YEARS, Overflow.FAIL);
+    }
+    // The guard's range rules the product's overflow out, so the multiply wraps.
     Optional<VarkaVectorIR> scaled = VarkaNodeCompiler.arithOver(
-        IntOp.MUL, Overflow.FAIL, years.get(), twelve(literals), m, literals, mark, sink);
+        IntOp.MUL, Overflow.FAIL, y, twelve, m, literals, mark, sink);
     if (scaled.isEmpty()) {
       return rolledBack(scaled, literals, mark);
     }

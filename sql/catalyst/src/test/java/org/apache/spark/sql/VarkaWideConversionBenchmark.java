@@ -74,12 +74,13 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Lan
  * the magic, and the default flips to the magic only if the ratio passes 1.3 at 256 bits.
  *
  * <p>On a host with AVX-512 the forms run as written only under {@code -XX:UseAVX=2}; the EPYC
- * 7763 runners have no AVX-512, so they need no flag:
+ * 7763 runners have no AVX-512, so they need no flag, and a dispatch whose files are not named
+ * {@code epyc7763} drew another CPU, where it is repeated with
+ * {@code -f extra-java-options="-XX:UseAVX=2 -XX:MaxVectorSize=32"}:
  * <pre>
  *   build/sbt "project catalyst" 'set Test/javaOptions += "-XX:UseAVX=2"' \
  *     "Test/runMain org.apache.spark.sql.VarkaWideConversionBenchmark"
- *   gh workflow run benchmark.yml -f class=VarkaWideConversionBenchmark -f jdk=25 \
- *     -f expected-cpu="AMD EPYC 7763"
+ *   gh workflow run benchmark.yml -f class=VarkaWideConversionBenchmark -f jdk=25
  *   (and again with -f extra-java-options=-XX:MaxVectorSize=16 for the 128-bit companion)
  * </pre>
  */

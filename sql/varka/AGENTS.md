@@ -162,7 +162,9 @@ a stale file with its command (`sql/varka/plans/m10/VARKA-546.md`).
 Adding an expression is the most common change here and has its own recipe:
 `ADDING_AN_EXPRESSION.md`, ten numbered steps each ending in a command whose result
 says whether that step is done. Step 7 is the coverage table, and it cannot be
-skipped quietly - the suite fails until the new expression is documented.
+skipped quietly - the suite fails until the new expression is documented. A fan-out task
+takes a generated plan instead: `dev/varka_fanout.py plan` writes it from a card, and
+`dev/varka_fanout.py oracle` says in one command whether the task is done.
 
 Adding a type is the milestone's own change and has its own path:
 `ADDING_A_TYPE.md`, fifteen numbered steps from the lane's facts to the matrix run, each ending in

@@ -11,9 +11,13 @@ These add to `sql/varka/AGENTS.md`. The tools are listed in `INDEX.md` and the f
   needs no compile, lint, suite or `pre-pr-slot.sh` run on the laptop first: heavy JVMs queue there
   one at a time, while CI runs many jobs at once. Since nothing compiled the change, reread each
   changed file for syntax, imports and types before the push. A red run is a normal fix round.
-- **Three regenerations still run on the laptop,** each `dev/varka_regen_generated.sh --all`,
-  committed under a subject that starts "Regenerate the generated files" (`review-covers.sh`
-  passes over that subject alone; under any other the push asks for a new review):
+- **Three regenerations a branch may owe,** each `dev/varka_regen_generated.sh --all`. They run on
+  a runner: `gh workflow run varka-regenerate.yml -R <fork> --ref <branch>`, then
+  `dev/varka_regen_apply.sh -R <fork> <run id>`. The runner reads the branch on the fork, so in
+  case 1 push it first with `VARKA_PUSH_CHECK_SKIP=R3`. Only `width_audit.json` needs the laptop, on
+  the CPU its `host.cpu` names. Each is committed under a subject that starts
+  "Regenerate the generated files" (`review-covers.sh` passes over that subject alone; under any
+  other the push asks for a new review):
   1. before the push, when the merge driver or the pre-push hook's rule R3 says one is owed;
   2. before the merge, when the branch changes what the emitter writes: `width_audit.json` is
      compared on the CPU its `host.cpu` names alone, so CI is green on a stale one. On another
@@ -34,6 +38,11 @@ These add to `sql/varka/AGENTS.md`. The tools are listed in `INDEX.md` and the f
 - **Never `git push` by hand.** Use `open-pr.sh`, `push-ci.sh` or `push-no-ci.sh`; they refuse
   a dirty worktree, a head without the current `origin/master` and one no review covers, and push
   to the fork remote only.
+- **A fan-out task ends at `READY`, and the lead opens it.** Its builder runs
+  `python3 dev/varka_fanout.py ready`, reports and stops; it never pushes. The lead gates
+  and reviews the branch and opens the pull request through the scripts above, as for every
+  other pull request. A fix round's `findings.md` starts with the lead's own line, `pushed:
+  <the head the lead pushed>` (`sql/varka/plans/m9/VARKA-658.md` 4.6).
 - **Two full gates at a time.** `PRE_PR_SLOTS` is 2 and the width audit's probes get 2400 s
   (`PRE_PR_WIDTH_AUDIT_TIMEOUT`); do not raise either without a trial. `PRE_PR_EXCLUSIVE=1` runs
   a gate alone. A smoke test and a light full gate take no slot (`README.md`).

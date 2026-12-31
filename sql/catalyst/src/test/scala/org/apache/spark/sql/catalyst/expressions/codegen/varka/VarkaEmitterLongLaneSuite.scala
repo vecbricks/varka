@@ -26,7 +26,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes.{
   And, Compare, IsNotNull, Not, Or}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.{
-  GuardedRange, NarrowLane, WidenLane}
+  ConvertLane, GuardedRange, NarrowLane, WidenLane}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.ConstDivide
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.{IntArith, IntNeg}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.{
@@ -189,11 +189,14 @@ class VarkaEmitterLongLaneSuite extends VarkaEmitterTestBase with VarkaOwnJvm {
       refused(new And(long(longCap + 1), lifted(2)), options, longCap)
       refused(new And(long(2), lifted(65)), options, 64)
       // A comparison of a BIGINT value with a widened int one is a tree of two lanes, as it is
-      // alone: 16 at either width.
-      val mixed = new Compare(CompareOp.GT, chain(LaneType.LONG, 0, 16),
-        new WidenLane(intLit, LaneType.LONG))
-      refused(new And(mixed, long(2)), options, 16)
-      refused(mixed, options, 16)
+      // alone: 16 at two lanes, 32 at four (VARKA-671).
+      val mixedCap = if (lanes == 2) 16 else 32
+      def mixed(levels: Int): Cond = new Compare(CompareOp.GT,
+        chain(LaneType.LONG, 0, levels - 1), new WidenLane(intLit, LaneType.LONG))
+      assert(verdict(new And(mixed(mixedCap), long(2)), options).isEmpty, lanes)
+      assert(verdict(mixed(mixedCap), options).isEmpty, lanes)
+      refused(new And(mixed(mixedCap + 1), long(2)), options, mixedCap)
+      refused(mixed(mixedCap + 1), options, mixedCap)
       // An explicit cap is every conjunct's.
       refused(new And(long(18), lifted(2)), options.withMaxChainDepth(17), 17)
       assert(verdict(new And(long(17), lifted(17)), options.withMaxChainDepth(17)).isEmpty)
@@ -205,12 +208,14 @@ class VarkaEmitterLongLaneSuite extends VarkaEmitterTestBase with VarkaOwnJvm {
     }
   }
 
-  test("the default chain cap of every tree but a long-lane one is the same at every width " +
-      "(VARKA-697)") {
-    // Only a tree that holds the long lane alone reads the width. The int lane keeps 64 at every
-    // width (VARKA-629). The narrow lanes, FLOAT and DOUBLE keep 16: no depth benchmark measured
-    // them, and DOUBLE's vector being as wide as the long one does not make the BIGINT reading
-    // its own. A tree of two lanes keeps 16 too, whichever lane its root is on.
+  test("the default chain cap follows the width for a tree of the long lane, alone or beside " +
+      "the int one, and for no other (VARKA-697, VARKA-671)") {
+    // The int lane keeps 64 at every width (VARKA-629). The narrow lanes, FLOAT and DOUBLE keep
+    // 16: no depth benchmark measured them, and DOUBLE's vector being as wide as the long one
+    // does not make the BIGINT reading its own. A tree of the int and the long lane has 32 from
+    // 256 bits up, whichever lane its root is on, and one with any other lane in it keeps 16.
+    // Catches: a rule that reads the root's lane, or that asks only whether the long lane is
+    // there, which would admit a chain of DOUBLEs beside a BIGINT.
     val auto = VarkaMatrix.base.withMaxChainDepth(VarkaEmitBudget.AUTO_CHAIN_DEPTH)
       .withValidityByWidth(true).withChainCapLongBits(0)
     def greatests(lane: LaneType): VarkaVectorIR =
@@ -219,6 +224,10 @@ class VarkaEmitterLongLaneSuite extends VarkaEmitterTestBase with VarkaOwnJvm {
     val long = greatests(LaneType.LONG)
     val widened = new Greatest(long, new WidenLane(new ColumnRef(2, LaneType.INT), LaneType.LONG))
     val narrowed = new NarrowLane(long, LaneType.INT)
+    val unmeasured = Seq[VarkaVectorIR](
+      new Greatest(long, new WidenLane(new ColumnRef(2, LaneType.SHORT), LaneType.LONG)),
+      new Greatest(widened, new WidenLane(new ColumnRef(3, LaneType.SHORT), LaneType.LONG)),
+      new ConvertLane(long, LaneType.DOUBLE), new ConvertLane(widened, LaneType.DOUBLE))
     assert(widened.laneType() == LaneType.LONG && narrowed.laneType() == LaneType.INT)
     for (lanes <- Seq(2, 4, 8)) {
       val options = auto.withLanesOverride(lanes)
@@ -227,8 +236,11 @@ class VarkaEmitterLongLaneSuite extends VarkaEmitterTestBase with VarkaOwnJvm {
       for (lane <- Seq(LaneType.BYTE, LaneType.SHORT, LaneType.FLOAT, LaneType.DOUBLE)) {
         assert(cap(greatests(lane)) === VarkaEmitBudget.MAX_CHAIN_DEPTH, s"$lane at $lanes lanes")
       }
-      assert(cap(widened) === VarkaEmitBudget.MAX_CHAIN_DEPTH, lanes)
-      assert(cap(narrowed) === VarkaEmitBudget.MAX_CHAIN_DEPTH, lanes)
+      for (root <- unmeasured) {
+        assert(cap(root) === VarkaEmitBudget.MAX_CHAIN_DEPTH, s"$root at $lanes lanes")
+      }
+      assert(cap(widened) === (if (lanes == 2) 16 else 32), lanes)
+      assert(cap(narrowed) === (if (lanes == 2) 16 else 32), lanes)
       assert(cap(long) === (if (lanes == 2) 16 else 64), lanes)
       // An explicit cap is every tree's, at every width.
       for (root <- Seq(long, widened, greatests(LaneType.INT), greatests(LaneType.DOUBLE))) {
@@ -296,10 +308,10 @@ class VarkaEmitterLongLaneSuite extends VarkaEmitterTestBase with VarkaOwnJvm {
       checkLongMatrix(Seq[VarkaVectorIR](new IntNeg(Overflow.FAIL, a, true)), 1, noLits,
         lengths, combos(1), smallLong, "abs FAIL inside the long range", Some(lanes))
     }
-    // The two refusals the int lane pins, re-pinned at this one: a checked multiply has no
-    // correct emission at either lane - the 128-bit product VARKA-104 needs is missing at both
-    // - and `try_negative` guards its operand rather than negating in a NULL mode, so a NULL
-    // negate is a shape nothing produces and is refused rather than lowered into a plain one.
+    // Two refusals at this lane: a checked multiply has no correct emission here - the 128-bit
+    // product VARKA-104 needs is missing - and `try_negative` guards its operand rather than
+    // negating in a NULL mode, so a NULL negate is a shape nothing produces and is refused
+    // rather than lowered into a plain one.
     for (mode <- Seq(Overflow.FAIL, Overflow.NULL)) {
       val refused = intercept[IllegalArgumentException] {
         emitMulti(Seq[VarkaVectorIR](new IntArith(IntOp.MUL, mode, a, b)), 2, 0)
@@ -613,5 +625,76 @@ class VarkaEmitterLongLaneSuite extends VarkaEmitterTestBase with VarkaOwnJvm {
     // A guard fails or nulls: one that wrapped would let every value through.
     val wrap = intercept[IllegalArgumentException](new GuardedRange(col, 0L, 4L, Overflow.WRAP))
     assert(wrap.getMessage.contains("WRAP guards nothing"), wrap.getMessage)
+  }
+
+  test("a checked int multiply nulls or condemns exactly where multiplyExact throws, over " +
+      "every pair of the edge values") {
+    // VARKA-95.md 3.2: every pair of the edge values in one batch, so each lane position of a
+    // vector meets products that fit and products that do not. The reference answers a checked
+    // MUL from the exact product; it is first held to Math.multiplyExact itself, so the oracle
+    // does not rest on the reference alone.
+    val powers = (0 to 31).flatMap { j =>
+      val p = 1L << j
+      Seq(p - 1, p, p + 1, -p - 1, -p, -p + 1)
+    }
+    val edges = (powers ++ Seq(0L, 3L, -3L, 46340L, -46340L, 46341L, -46341L, 65535L, 65536L,
+      -65536L, Int.MaxValue.toLong, Int.MinValue.toLong))
+      .filter(v => v >= Int.MinValue && v <= Int.MaxValue).map(_.toInt).distinct.toArray
+    val pairs = for (x <- edges; y <- edges) yield (x, y)
+    def fits(x: Int, y: Int): Boolean = scala.util.Try(Math.multiplyExact(x, y)).isSuccess
+    val a = new ColumnRef(0)
+    val b = new ColumnRef(1)
+    val tryMul = new IntArith(IntOp.MUL, Overflow.NULL, a, b)
+    for ((x, y) <- pairs) {
+      val expected =
+        if (fits(x, y)) java.util.OptionalInt.of(x * y) else java.util.OptionalInt.empty
+      assert(VarkaReference.value(tryMul, Array(x, y), Array(false, false), Array.empty[Int]) ===
+        expected, s"$x * $y")
+    }
+    assert(pairs.count(p => !fits(p._1, p._2)) > pairs.length / 4)
+    def column(of: Array[(Int, Int)])(c: Int, i: Int): Int = if (c == 0) of(i)._1 else of(i)._2
+    val someNulls = Seq(Seq(nullPatterns(0)._2, nullPatterns(0)._2),
+      Seq(nullPatterns(1)._2, nullPatterns(0)._2), Seq(nullPatterns(0)._2, nullPatterns(3)._2))
+    // TRY: an overflowing lane is null and the batch runs on.
+    checkMatrix(Seq(tryMul), 2, Array.empty[Int], Seq(pairs.length), someNulls,
+      data = column(pairs), ctx = "MUL NULL over every edge pair")
+    // ANSI: over the pairs whose product fits the batch is answered whole...
+    val fitting = pairs.filter(p => fits(p._1, p._2))
+    checkMatrix(Seq(new IntArith(IntOp.MUL, Overflow.FAIL, a, b)), 2, Array.empty[Int],
+      Seq(fitting.length), someNulls, data = column(fitting),
+      ctx = "MUL FAIL over the fitting edge pairs")
+    // ...and one overflowing valid lane anywhere condemns it, where a null one does not.
+    val root = new IntArith(IntOp.MUL, Overflow.FAIL, a, b)
+    val (kernel, loader) = load(emitMulti(Seq[VarkaVectorIR](root), 2, 0))
+    val (kernelOff, loaderOff) = load(emitMulti(Seq[VarkaVectorIR](root), 2, 0, checkOff))
+    try {
+      val arena = Arena.ofConfined()
+      try {
+        // Nulls are not poisoned here, because poison would replace the very product under test.
+        def status(k: VarkaFusedKernel, length: Int, at: Int, x: Int, y: Int,
+            nullL: Int => Boolean): Int = {
+          val l = makeInputData(arena, length, nullL, i => if (i == at) x else i % 5,
+            poisonNulls = false)
+          val r = makeInputData(arena, length, _ => false, i => if (i == at) y else i % 3,
+            poisonNulls = false)
+          runKernel2(k, l, r, makeOutput(arena, length), length)
+        }
+        val none = (_: Int) => false
+        for (length <- Seq(1, 7, 8, 17, 33, 64, 65); at <- Seq(0, length / 2, length - 1);
+             (x, y) <- Seq((46341, 46341), (Int.MinValue, -1), (65536, -32769))) {
+          val where = s"$x * $y at $at of $length"
+          assert(status(kernel, length, at, x, y, none) === VarkaFusedKernel.STATUS_INT_OVERFLOW,
+            where)
+          assert(status(kernel, length, at, x, y, _ == at) === 0, s"$where, null")
+          // With the check off the same batch is computed, wrapping, as a checked add's is.
+          assert(status(kernelOff, length, at, x, y, none) === 0, s"$where, check off")
+        }
+      } finally {
+        arena.close()
+      }
+    } finally {
+      loader.release()
+      loaderOff.release()
+    }
   }
 }

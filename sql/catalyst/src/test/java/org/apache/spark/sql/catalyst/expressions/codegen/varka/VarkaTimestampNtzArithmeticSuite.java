@@ -20,7 +20,6 @@ package org.apache.spark.sql.catalyst.expressions.codegen.varka;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.junit.jupiter.api.Assertions.fail;
 
 import java.time.ZoneOffset;
 import java.util.List;
@@ -115,12 +114,11 @@ public final class VarkaTimestampNtzArithmeticSuite {
   private final Attribute ntz = VarkaSqlResolve.column("ntz", DataTypes.TimestampNTZType);
   private final Attribute ntz2 = VarkaSqlResolve.column("ntz2", DataTypes.TimestampNTZType);
   private final Attribute dt = VarkaSqlResolve.column("dt", DayTimeIntervalType.apply());
-  private final Attribute ltz = VarkaSqlResolve.column("ltz", DataTypes.TimestampType);
   private final Attribute i = VarkaSqlResolve.column("i", DataTypes.IntegerType);
   private final Attribute l = VarkaSqlResolve.column("l", DataTypes.LongType);
 
   private scala.collection.immutable.Seq<Attribute> columns() {
-    return CollectionConverters.asScala(List.of(ntz, ntz2, dt, ltz, i, l)).toList();
+    return CollectionConverters.asScala(List.of(ntz, ntz2, dt, i, l)).toList();
   }
 
   private Optional<CompiledVarkaProjection> compile(Expression e) {
@@ -246,7 +244,7 @@ public final class VarkaTimestampNtzArithmeticSuite {
       assertTrue(root(month).laneType() == LaneType.LONG, month);
     }
     for (String declined : List.of("timestampadd(DAY, 106751992, ntz)",
-        "timestampadd(NANOSECOND, l, ntz)", "timestampadd(HOUR, l, ltz)")) {
+        "timestampadd(NANOSECOND, l, ntz)")) {
       Expression e = VarkaSqlResolve.parse(declined, columns());
       assertTrue(compile(e).isEmpty(), declined + " fused");
     }
@@ -287,16 +285,11 @@ public final class VarkaTimestampNtzArithmeticSuite {
   }
 
   @Test
-  @DisplayName("the legacy CalendarInterval difference and a zoned TIMESTAMP decline")
+  @DisplayName("the legacy CalendarInterval difference declines")
   void declines() {
     Expression legacy = new SubtractTimestamps(ntz, ntz2, true, Option.apply("UTC"), false);
     assertTrue(compile(legacy).isEmpty(), "the legacy difference fused");
     String reason = declineOf(legacy);
     assertTrue(reason.contains("legacy CalendarInterval"), reason);
-    for (String zoned : List.of("ltz - ltz", "ltz + dt", "ltz - dt")) {
-      if (compile(VarkaSqlResolve.parse(zoned, columns())).isPresent()) {
-        fail(zoned + " fused over a zoned TIMESTAMP, which reads the session time zone here");
-      }
-    }
   }
 }

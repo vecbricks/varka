@@ -34,10 +34,11 @@ import org.apache.spark.sql.execution.VarkaSessionEmit;
  * the fused conjunct keeps, so that a rule declining the splits that lose rests on a committed
  * file.
  *
- * <p>The residual conjunct of every split is {@code hash(i) % 7 <> 0}: no Varka family computes
- * {@code hash}, so it stays on the row path, and it keeps six rows in seven. The sections, each
- * with no nulls and with one row in ten null in the fused conjunct's column, are those of
- * {@code VARKA-601.md} 3.1:
+ * <p>The residual conjunct of every split is {@code int(string(hash(i))) % 7 <> 0}: no lane holds a
+ * {@code STRING}, so it stays on the row path, and it keeps six rows in seven, the same rows as
+ * {@code hash(i) % 7 <> 0}, which the files committed before 29 December 2026 time under titles
+ * that say {@code residual} alone; the two are not comparable. The sections, each with no nulls and
+ * with one row in ten null in the fused conjunct's column, are those of {@code VARKA-601.md} 3.1:
  *
  * <ul>
  *   <li>{@code u < 900} and {@code u < 100} beside the residual, an int split whose fused
@@ -72,8 +73,7 @@ import org.apache.spark.sql.execution.VarkaSessionEmit;
  *
  * <p>To run this benchmark, on a GitHub runner (the results come back as an artifact):
  * <pre>
- *   gh workflow run benchmark.yml -f class=VarkaSplitFilterBaselineBenchmark -f jdk=25 \
- *     -f expected-cpu="AMD EPYC 7763"
+ *   gh workflow run benchmark.yml -f class=VarkaSplitFilterBaselineBenchmark -f jdk=25
  *   (and again with -f extra-java-options=-XX:MaxVectorSize=16 for the 128-bit companion)
  * </pre>
  * The run that measures a row which changes a section's class against the committed files lifts
@@ -87,8 +87,8 @@ public class VarkaSplitFilterBaselineBenchmark extends VarkaSqlBenchmarkBase {
   /** The table's view name. */
   static final String VIEW = "varka_split_filter";
 
-  /** The residual conjunct every split shares: no kernel computes it. */
-  static final String RESIDUAL = "hash(i) % 7 <> 0";
+  /** The residual conjunct every split shares: its {@code STRING} operand keeps it off a kernel. */
+  static final String RESIDUAL = "int(string(hash(i))) % 7 <> 0";
 
   /**
    * A section: its title, its query, and how much of it the Varka session fuses today, the
@@ -134,8 +134,8 @@ public class VarkaSplitFilterBaselineBenchmark extends VarkaSqlBenchmarkBase {
       String from = " FROM " + VIEW + " WHERE ";
       // The share is of the rows whose fused column is not null: at one row in ten null the
       // splits keep about 81% and 9% of all rows.
-      String high = " < 900 AND residual, keeps 90% of non-null rows";
-      String low = " < 100 AND residual, keeps 10% of non-null rows";
+      String high = " < 900 AND STRING residual, keeps 90% of non-null rows";
+      String low = " < 100 AND STRING residual, keeps 10% of non-null rows";
       out.add(new Section("int split " + u + high + density,
           "SELECT l" + from + u + " < 900 AND " + RESIDUAL, Fusion.SPLIT));
       out.add(new Section("int split " + u + low + density,
@@ -150,7 +150,7 @@ public class VarkaSplitFilterBaselineBenchmark extends VarkaSqlBenchmarkBase {
           "SELECT l" + from + u + " < 900", Fusion.WHOLE));
       // The null test keeps each density's rows those of its splits; of this filter only the
       // null test would fuse, so it stays whole on the row path (VARKA-598).
-      out.add(new Section("residual AND " + u + " IS NOT NULL, control, row path" + density,
+      out.add(new Section("STRING residual AND " + u + " IS NOT NULL, control, row path" + density,
           "SELECT l" + from + RESIDUAL + " AND " + u + " IS NOT NULL", Fusion.NONE));
     }
     return out;

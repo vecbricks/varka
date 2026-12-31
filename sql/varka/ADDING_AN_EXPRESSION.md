@@ -2,8 +2,10 @@
 
 How to teach Varka one Spark function (a "port"), in the order the code runs: a lookup that says
 whether the function is yours to port now (step 0), ten steps that each end in a check, then the
-regeneration and the closing flow. Words such as *lane*, *word* and *morsel* are defined in the
-`## Glossary` section of `docs/sql-varka.md`; read that section alone, not the page.
+regeneration and the closing flow. `dev/varka_fanout.py check` (no JVM; the docs job of every
+Build runs it) fails when a `Varka...` class, or a path that starts with `dev/`, `sql/`, `docs/`,
+`build/` or `.github/`, named here in backticks is not in the tree; other paths it does not see. Words such as *lane*, *word* and *morsel* are defined in
+the `## Glossary` section of `docs/sql-varka.md`; read that section alone, not the page.
 
 Every `build/sbt` command and every `dev/` script marked **JVM** starts a JVM and takes minutes;
 JDK 25 is required: the build refuses any other (`checkJavaVersion` in `project/SparkBuild.scala`)
@@ -18,6 +20,17 @@ Where the code is:
   the emitter and the type registry.
 - `sql/catalyst/src/test/{java,scala}/.../codegen/` and `.../codegen/varka/`: the catalyst suites.
 - `sql/core/src/test/{java,scala}/org/apache/spark/sql/execution/`: the suites that need a session.
+
+## Two ways to take the path
+
+- **A fan-out task** fuses one to four units, a function over a type or a cast pair, with no new
+  IR node, family or option: an arm in a family compiler, its coverage rows and its tests. Its
+  plan is generated from a card by `dev/varka_fanout.py`, and names every file the task may
+  change. If you were given such a plan, follow it and not this page's commands: it sends you
+  here only to see where things are (steps 3 to 7). "A fan-out task" below says what the tool
+  does.
+- **A row of its own** is everything else: a new IR node, a new bounded lowering, a new family, a
+  changed default. Its plan is written by hand, and it takes all of this page, from step 0.
 
 ## Step 0. Is this function yours to port now?
 
@@ -41,9 +54,6 @@ Do this before any edit. The function's name is `<f>` below; the commands start 
    `grep -rnw '<f>' sql/varka/plans/m*/rows sql/varka/plans/m*/PLAN.md
    sql/varka/plans/m10/SCOPE.md`, and if no table row names it, `grep -rnw '<f>' sql/varka/plans/m9 sql/varka/plans/m10`: a row often names a group
    of functions, and the row plans (`VARKA-<n>.md`) list the functions with the row's number.
-   An `out` function's later row is named in `plans/m9/VARKA-654.md` (the census of the zoned
-   `TIMESTAMP`); for `unix_seconds`, `unix_millis` and `unix_micros`, also in a comment beside
-   their entries in `NAME_EXCLUSIONS` of `dev/varka_census.py`.
 4. **Read the row.** A table row is `| number | text | provenance | size |`. The first bold word
    of the text is the state: `Filed`, `Planned`, `Started`, `Done in part`, `Done`, `Withdrawn`
    or `Moved to milestone <n>` (then the row lives in that milestone's table). The provenance
@@ -54,17 +64,16 @@ Do this before any edit. The function's name is `<f>` below; the commands start 
 **The rule. Stop and report, and do not port, when any of these holds:**
 
 - a row the function's row waits on is not `Done`;
-- the row is in a milestone that has not started. `plans/README.md` names the milestone in
-  flight; the next milestone's rows are planned and not started, and are built only from the
-  owner's word (row 708 of `m8/PLAN.md` set that rule for milestone 9);
+- the row is in a milestone that is not in flight. `plans/README.md`, "The milestone in
+  flight", names that milestone, and its rows are built from the owner's word;
 - the row is `Done`, `Withdrawn` or moved to the scope catalogue (`m10/SCOPE.md`);
 - the census says `out`. A reason that looks wrong for your type is a finding to report, not a
   permission: a later row may already plan to change it;
 - no row owns the function. New work gets a row first, and the owner files it.
 
 A task that names a function, not a row, is not a row you were given: when the rule stops you,
-the finished answer is the stop's reason with the row and milestone when there are any (for
-example `unix_seconds: out, row 667, milestone 9`), and you end there. A function that is not
+the finished answer is the stop's reason with the row and milestone when there are any (in the
+form `<f>: <reason>, row <n>, milestone <k>`), and you end there. A function that is not
 stopped and has an owning row is that row's: ask the owner whether to start it.
 Otherwise the row is yours when you were given it. Start it with
 `dev/varka_task_new.sh <n> "<title>"` (no JVM): it makes the worktree `../varka-<n>` on branch
@@ -202,14 +211,16 @@ Check (**JVM**): `dev/varka_emit.sh "<expression>" --table`, the op counts the p
 right file under `sql/varka/skills/`, then `dev/varka_toc.py SKILLS.md --from sql/varka/skills`.
 Check: `dev/varka_toc.py --check SKILLS.md --from sql/varka/skills` exits 0 (no JVM).
 
-**10. Close it out:** "Closing a row" below.
+**10. Close it out:** "Closing a row" below. A fan-out task does not: it ends at `ready`
+("A fan-out task" below), and the lead opens its pull request.
 
 ## Regenerating the generated files
 
 `dev/varka_regen_generated.sh --all` (**JVM**) rewrites, in the order they read each other:
 `types.tsv`, `fuzz/types.tsv`, the cast tables (`plans/m9/casts_fused.tsv`, `casts_suites.tsv`,
-`casts.tsv`), `coverage.json` and the generated blocks of `docs/sql-varka.md`,
-`width_audit.json`, `emitted_bytes.json`, and last `plans/m9/census.tsv`.
+`casts.tsv`), `coverage.json` with the generated blocks of `docs/sql-varka.md` and the two-lane
+census `plans/m8/results/VARKA-612-refused.txt`, `width_audit.json`, `emitted_bytes.json`, and
+last `plans/m9/census.tsv`.
 `python3 dev/varka_generated_merge.py --list` prints the list. Done when the script prints
 `varka regen: done`; then read `git diff`, see that only your rows moved, and commit the files.
 
@@ -255,10 +266,32 @@ Each prints its usage when run with no argument. `<w>` is the worktree's directo
 7. **The merge is the owner's.** A code pull request is merged by the owner, not by its author.
    The row is done when it is merged with a green Build and a green matrix.
 
+## A fan-out task
+
+The coordinator writes the card, `sql/varka/plans/m9/fanout/<id>.txt` in the milestone in
+flight, one `key: value` a line, and renders the plan beside it. The builder follows the plan,
+never pushes and opens no pull request. The lead gates and reviews the branch, opens the pull
+request, and writes the ledger's line in a plan-only pull request of its own. `sql/varka/plans/TEMPLATE_FANOUT.md` is the text that
+every plan shares, and `sql/varka/plans/m9/VARKA-658.md` the design. Each command below is
+`dev/varka_fanout.py <command>`; all but `oracle` start no JVM.
+
+| command | what it does |
+| :--- | :--- |
+| `plan <card> --write` | renders the plan from the card and the template; `plan <card> --check` says whether the committed plan is still what the card and the tree give |
+| `files <card>` | writes the census's lines and the matrix skips that the plan gives; the coverage rows are written by hand |
+| `scope <card>` | prints each changed file with its class in the plan, and fails on a file the plan does not name |
+| `oracle <card>` | **JVM.** Says whether the task is done: the steps `card`, `scope`, `fused`, `regen`, `suites`, `checks` and `bench`, stopping at the first that fails; on success it prints `fanout: PASSED <id> tree <tree> in <n> s`. It takes the heavy lock itself |
+| `ready <card> --body-file <file>` | says whether the head is the tree the oracle passed on and the body file carries its line; the builder stops here |
+| `ledger [--summary]` | the lead's table, one line a pull request; `--summary` counts what the cheaper models built |
+
+Exit status: 0 passed, 1 a check or a step failed, 2 a usage error or a card that does not parse.
+The entry `abs` over an `INT` is the worked example: its card and plan are
+`sql/varka/plans/m9/fanout/VARKA-621-abs-int.txt` and
+`sql/varka/plans/m9/fanout/VARKA-621-abs-int.md`, and the oracle's runs on it, with their times,
+are in `sql/varka/plans/m9/results/VARKA-658-oracle.txt`.
+
 ## Declining is a feature
 
 Every stage may refuse: the compiler an expression, the emitter a shape, the kernel a batch
 whose values leave the range it proved. Each falls back to Spark and the answer stays right.
 Write the refusal as deliberately as the acceptance, and test it.
-
-*Row 658 of `plans/m9/PLAN.md` adds the fan-out task's sections to this guide.*
