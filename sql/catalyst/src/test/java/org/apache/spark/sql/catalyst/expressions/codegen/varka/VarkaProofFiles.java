@@ -98,6 +98,7 @@ final class VarkaProofFiles {
     files.put("time_bounds.smt2", timeBounds());
     files.put("zone_fold.smt2", zoneFold());
     files.put("zone_bucket.smt2", zoneBucket());
+    files.put("zone_local_bucket.smt2", zoneLocalBucket());
     files.put("bitmap.smt2", bitmap());
     files.put("narrow_wrap.smt2", narrowWrap());
     files.put("narrow_overflow.smt2", narrowOverflow());
@@ -2997,6 +2998,109 @@ final class VarkaProofFiles {
     check(out, "an instant from 1900 to 2100 plus an offset does not wrap", "unsat",
         List.of(live, after, "(assert (not (= (jlong.add x (* " + unit + " a)) (+ x (* " + unit
             + " a)))))"));
+    return out.toString();
+  }
+
+  /**
+   * {@code zone_local_bucket.smt2}: the buckets of local times ({@link VarkaZoneTable#packLocal}).
+   * The end of a change's window and its two offsets give {@code java.time}'s instant under each
+   * rule, a window meets two buckets at the most, and which buckets must hold it.
+   */
+  static String zoneLocalBucket() {
+    String origin = lit(VarkaZoneTable.ORIGIN);
+    String limit = lit(VarkaZoneTable.LIMIT);
+    String shift = lit(VarkaZoneTable.SHIFT);
+    String width = lit(1L << VarkaZoneTable.SHIFT);
+    String last = lit(VarkaZoneTable.BUCKETS - 1);
+    String most = lit(VarkaBatchArgs.MAX_OFFSET_MICROS);
+    String least = lit(-VarkaBatchArgs.MAX_OFFSET_MICROS);
+    String widest = lit(2 * VarkaBatchArgs.MAX_OFFSET_MICROS);
+    String never = lit(VarkaBatchArgs.NEVER);
+    var out = new StringBuilder(LICENSE);
+    out.append("""
+        ; The bucket table of a time zone on the line of local times (VARKA-693),
+        ; VarkaZoneTable.packLocal. A change at the instant t, from the offset p to q, has a window
+        ; of local times, from lo = t + min(p, q) to before hi = t + max(p, q): those it skips, a
+        ; gap, where p < q, and those it repeats, an overlap, where p > q. A bucket that meets the
+        ; window holds hi and the two offsets. Per row, for a local time x of that bucket:
+        ;
+        ;   EARLIER  x - (x >= hi ? q : p)
+        ;   GAP_END  x >= hi ? x - q : min(x, hi - max(q - p, 0)) - p
+        ;   KEPT     x - (x >= (k == q ? hi - max(p - q, 0) : hi) ? q : p), k the offset to keep
+        ;
+        ; All are microseconds. The bucket of x and the word that packs the offsets are those of
+        ; the table of instants, and zone_bucket.smt2 has their proofs: any long reads inside the
+        ; table, and a word gives both offsets back. That a table holds the changes of java.time is
+        ; not claimed here: VarkaZoneLocalTableSuite tests it.
+        """);
+    out.append(rendered("ALL"));
+    out.append("\n(define-fun raw ((x Int)) Int (jlong.ushr (jlong.sub x " + origin + ") " + shift
+        + "))\n");
+    out.append("(define-fun bucket ((x Int)) Int (ite (< (l2i (raw x)) " + last + ") (l2i (raw x)) "
+        + last + "))\n");
+    out.append("; The three reads of a bucket.\n");
+    out.append("(define-fun atLeast0 ((d Int)) Int (ite (>= d 0) d 0))\n");
+    out.append("(define-fun earlier ((hi Int) (p Int) (q Int) (x Int)) Int\n"
+        + "  (jlong.sub x (ite (>= x hi) q p)))\n");
+    out.append("(define-fun least ((a Int) (b Int)) Int (ite (< a b) a b))\n");
+    out.append("(define-fun gapEnd ((hi Int) (p Int) (q Int) (x Int)) Int\n"
+        + "  (ite (>= x hi) (jlong.sub x q)\n"
+        + "    (jlong.sub (least x (jlong.sub hi (atLeast0 (jlong.sub q p)))) p)))\n");
+    out.append("(define-fun kept ((hi Int) (p Int) (q Int) (x Int) (k Int)) Int (jlong.sub x\n"
+        + "  (ite (>= x (ite (= k q) (jlong.sub hi (atLeast0 (jlong.sub p q))) hi)) q p)))\n");
+    String live = "(declare-const x Int)\n(assert (and (<= " + origin + " x) (< x " + limit + ")))";
+    String keep = "(declare-const k Int)\n(assert (jlong.in k))";
+    String offsets = "(declare-const p Int)\n(declare-const q Int)\n(assert (and (<= " + least
+        + " p) (<= p " + most + ") (<= " + least + " q) (<= q " + most + ")))";
+    String change = "(declare-const t Int)\n(assert (and (<= (- " + origin + " " + most
+        + ") t) (<= t (+ " + limit + " " + most + "))))\n"
+        + "(define-fun lo () Int (+ t (ite (< p q) p q)))\n"
+        + "(define-fun hi () Int (+ t (ite (< p q) q p)))\n"
+        + "(define-fun inside () Bool (and (<= lo x) (< x hi)))\n"
+        + "(define-fun plain () Int (- x (ite (>= x hi) q p)))";
+    check(out, "EARLIER is the local time less the offset before the change up to its window's "
+        + "end, and less the one after it from there on", "unsat", List.of(live, offsets, change,
+        "(assert (not (= (earlier hi p q x) plain)))"));
+    check(out, "GAP_END is the change's instant in a gap, and EARLIER anywhere else", "unsat",
+        List.of(live, offsets, change,
+            "(assert (not (= (gapEnd hi p q x) (ite (and (< p q) inside) t plain))))"));
+    check(out, "KEPT takes the offset after the change in an overlap where that is the one to "
+        + "keep, and is EARLIER anywhere else, for any long to keep", "unsat",
+        List.of(live, offsets, change, keep, "(assert (not (= (kept hi p q x k)\n"
+            + "  (ite (and (> p q) inside (= k q)) (- x q) plain))))"));
+    check(out, "KEPT from the window's start on in a gap too is wrong there", "sat",
+        List.of(live, offsets, change, "(assert (and (< p q) inside))",
+            "(assert (not (= (jlong.sub x (ite (>= x lo) q p)) plain)))"));
+    check(out, "a bucket that no window meets holds one offset twice and the greatest long, and "
+        + "every rule takes that offset", "unsat", List.of(live, offsets, keep, "(assert (= p q))",
+        "(assert (not (and (= (earlier " + never + " p q x) (- x p))\n"
+            + "  (= (gapEnd " + never + " p q x) (- x p)) (= (kept " + never
+            + " p q x k) (- x p)))))"));
+    check(out, "the instant of a change, hi less the greater offset, wraps in such a bucket, so "
+        + "GAP_END does not take the lesser of it and x - p", "sat", List.of(offsets,
+        "(assert (= p q))",
+        "(assert (not (= (jlong.sub " + never + " p) (- " + never + " p))))"));
+    String window = "(declare-const lo Int)\n(declare-const hi Int)\n(assert (and (<= " + origin
+        + " lo) (< lo hi) (< lo " + limit + ") (<= (- hi lo) " + widest + ")))";
+    check(out, "a window, 36 hours at the widest, meets one bucket or two next to each other, and "
+        + "never the spare one", "unsat", List.of(window,
+        "(assert (not (and (<= (bucket lo) (bucket (- hi 1)))\n"
+            + "  (<= (bucket (- hi 1)) (+ (bucket lo) 1)) (< (bucket (- hi 1)) " + last + "))))"));
+    check(out, "a local time inside a window can be in the bucket before that of the window's end, "
+        + "so both hold the change", "sat", List.of(live, window,
+        "(assert (and (<= lo x) (< x hi) (< (bucket x) (bucket (- hi 1)))))"));
+    check(out, "a local time in a bucket after those a window meets is past it, and one in a "
+        + "bucket before them is before it", "unsat", List.of(live, window,
+        "(assert (or (and (> (bucket x) (bucket (- hi 1))) (< x hi))\n"
+            + "  (and (< (bucket x) (bucket lo)) (>= x lo))))"));
+    String two = "(declare-const end Int)\n(declare-const start Int)\n(assert (and (< " + origin
+        + " end) (<= end start) (< start " + limit + ")))";
+    String together = "(assert (= (bucket (- end 1)) (bucket start)))";
+    check(out, "two windows with a bucket's width less a microsecond or more from the end of one "
+        + "to the start of the other meet no bucket together", "unsat",
+        List.of(two, "(assert (>= (- start end) (- " + width + " 1)))", together));
+    check(out, "with one microsecond less between them they can", "sat",
+        List.of(two, "(assert (= (- start end) (- " + width + " 2)))", together));
     return out.toString();
   }
 
