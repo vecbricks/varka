@@ -530,8 +530,8 @@ public class VarkaTwoWordSpikeBenchmark extends VarkaBenchmarkBase {
    * The Vector API calls C2 left in Java in {@code arm}'s loop, counted by method; empty where it
    * lowered every one. A child JVM with this one's flags (the width, any {@code UseAVX}) compiles
    * the loop alone under {@code PrintInlining}, and the remainder spike's parser reads the
-   * decisions of its last C2 compile, a body left out of line among them. The parser throws where
-   * it finds no such compile, or nothing to read in it, so an empty answer says none was left.
+   * decisions of its last C2 compile, a body C2 did not inline among them. The parser throws where
+   * it finds no such compile, or no such call in it, so an empty answer says none was left.
    */
   static Map<String, Integer> fallbacks(Arm arm) {
     var command = new ArrayList<String>();

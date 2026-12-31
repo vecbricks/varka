@@ -94,4 +94,18 @@ public final class VarkaTwoWordSpikeSuite {
     assertTrue(lowDecides[0] > rows / 64 && lowDecides[1] > rows / 64,
         lowDecides[0] + " and " + lowDecides[1] + " rows decided by the low words");
   }
+
+  @Test
+  @DisplayName("the intrinsic check counts a body that C2 left out of the loop")
+  void intrinsicCheckCountsABodyLeftOut() {
+    String owner = VarkaTwoWordSpikeBenchmark.class.getName();
+    String site = "    @ 155   " + owner + "::bodyAdd (380 bytes)   ";
+    var lines = List.of("  3339 3066    b  4       " + owner + "::loopAdd (72 bytes)",
+        "    @ 90   jdk.internal.vm.vector.VectorSupport::load (38 bytes)   (intrinsic)", site);
+    assertEquals(0, VarkaDecimalRemainderSpikeBenchmark.fallbacks(lines, owner, "loopAdd", false)
+        .size());
+    assertEquals(1, VarkaDecimalRemainderSpikeBenchmark.fallbacks(List.of(lines.get(0),
+        lines.get(1), site + "failed to inline: callee is too large"), owner, "loopAdd", false)
+        .size());
+  }
 }

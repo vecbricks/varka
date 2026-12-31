@@ -1540,7 +1540,8 @@ public class VarkaDecimalRemainderSpikeBenchmark extends VarkaBenchmarkBase {
         // The body's own call site; a later site's type profile may name the body too.
         inlined |= line.contains("force inline by CompileCommand");
       } else if (current != null && (line.contains("jdk.internal.vm.vector.VectorSupport::")
-          || line.contains("jdk.incubator.vector.") || !body && line.contains(owner + "::body"))) {
+          || line.contains("jdk.incubator.vector.")
+          || !body && line.contains(owner + "::body") && line.contains("failed to inline"))) {
         // Without a body to find, the method's own vector code is what shows it was read.
         inlined |= !body && current == last;
         // A site's messages are separated by runs of spaces, its verdict the last of them.

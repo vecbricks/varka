@@ -71,9 +71,8 @@ form's and the arithmetic's, 9 for ADD and 19 for LT. What two expressions share
 - `S_BITS` is LT's scalar loop with LT's formula and no branch. The branching loop's time is mostly
   mispredictions past L2 (1.4 ns a row there, 5.9 in L3), and a vector form must not be credited
   for those.
-- Left out: the reference's two-vector `rearrange` on int lanes, which is `SWAP` with twice the
-  permutes; a gather, whose Java index check needs masks; and a block transposed by scalar
-  moves, which adds a store and a load a word (`VARKA-577.md` 10.4 has both).
+- Left out: a gather, whose Java index check needs masks, and a block transposed by scalar moves,
+  which adds a store and a load a word (`VARKA-577.md` 10.4 has both).
 
 ### 3.3 The evidence, printed by the run
 
@@ -89,12 +88,11 @@ what `VARKA-577.md` 10.2 does, with its parser:
 3. After it times a loop it writes the bytes a row the loop allocates in the shared JVM, where a
    loop with no call left in Java can still box.
 
-The reference is timed last, in a section of its own, so its Java code cannot disturb the profiles
-the other forms compile with. The scalar loop is timed in both sections, first in each table, so
-the `Relative` column reads as the ratio to it.
+The reference is timed last, in a section of its own, so its Java code cannot disturb the other
+forms' profiles. The scalar loop is first in each table, so `Relative` is the ratio to it.
 
-This departs from the row in two places. It reads inlining decisions where the row says assembly.
-And it leaves out the row's laptop reading: the owner wants no Java there.
+This departs from the row twice: it reads inlining decisions and not assembly, and it leaves out the
+laptop's reading, since the owner wants no Java there.
 
 ## 4. Files
 
@@ -111,7 +109,7 @@ catalyst tests; the two decimal spikes each make one helper visible to the packa
   low ones deciding both ways.
 - **At 128 bits**, in a JVM of its own, since a runner prefers four long lanes or eight and would
   never run the two-lane code.
-- **The intrinsic check can see a fallback**: it reads calls left in Java in the reference's sum.
+- **The intrinsic check sees a fallback**, in the reference's sum, and a body left out of a loop.
 
 ## 6. The measurement
 
@@ -143,9 +141,8 @@ Read on the EPYC 7763 at 128 bits, in L2 and past L3, by best times.
 
 **The row path is another question, and the easier one.** On the 7763 at 128 bits Spark's row path
 takes 385.7 ns a row for a query that compares two `DECIMAL(38, 10)` columns
-(`VarkaDecimalBaselineBenchmark-jdk25-runner-epyc7763-128bit-results.txt`), far above any loop
-near the scalar one. So if the rule says "level" or "loses", a scalar pair body at two lanes is the
-candidate for beating the row path, as row 662's scalar arms are, and the owner decides on it.
+(`VarkaDecimalBaselineBenchmark-jdk25-runner-epyc7763-128bit-results.txt`). So if the rule says
+"level" or "loses", a scalar pair body is the candidate there, and the owner decides on it.
 
 ### 6.2 Predictions, registered before the run
 
@@ -156,7 +153,7 @@ candidate for beating the row path, as row 662's scalar arms are, and the owner 
    than `SWAP` in ADD although they have no more operations: an insert is two
    micro-operations and crosses from the general registers.
 4. Against the scalar loop the best form is level in ADD. The scalar sum takes about 3.5
-   cycles a row, and 17 vector operations for two rows on four pipes take at least 2.1.
+   cycles a row; 17 vector operations for two rows on four pipes take at least 2.1.
 5. In LT the best form is level with `S_BITS` and wins over `S` past L2 by 3 times or more.
 6. So the verdict is "level": not worth a row as a vector kernel. All five forms are at least 20
    times faster than `REARRANGE`.
@@ -167,6 +164,4 @@ candidate for beating the row path, as row 662's scalar arms are, and the owner 
 
 This plan and the spike in one pull request; the runs' results and section 8 in a second.
 
-## 8. Outcome
-
-*Open: nothing has run.*
+## 8. Outcome: open, nothing has run
