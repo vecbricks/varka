@@ -1008,7 +1008,9 @@ stack changed what 4.8 to 4.10 start from, and the code follows it:
   with none, and the values that were null then widen the range.
 - `FUZZ_ZONES` is in `VarkaIrGrammar`, which sql/core can see. `VarkaZoneKernels` is not public.
 - The share of zone compositions on a kernel is asked for under the default `zoneForm` alone: a
-  configuration that sets `ONE` declines them by design.
+  configuration that sets `ONE` declines them by design. A composition counts where an output of
+  the zone family is in a kernel, not only where some output is. In 4.10 every node's kernel of
+  each form must run at least one batch.
 - 4.10's kernels take one conversion a case, and the cases run in parallel, for the nightly's two
   million. The centre of a range is the change after a random instant, half the time before 2040,
   since a walk of a zone's changes to 9999 in each case is too slow.

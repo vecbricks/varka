@@ -234,6 +234,9 @@ trait VarkaSparkDifferential extends QueryTest with VarkaSharedSessions with Var
   protected var servedBatches = 0L
   protected var declinedBatches = 0L
 
+  /** The outputs, by name, that a projection of the checks' runs on Varka gave to its kernels. */
+  protected val kernelOutputNames = scala.collection.mutable.Set.empty[String]
+
   /** How a check that met a raise is compared again, `-Dvarka.sparkfuzz.errorRerun`. */
   protected val errorRerun: VarkaErrorRerun =
     VarkaErrorRerun.fromProperty(sys.props.get(VarkaErrorRerun.PROPERTY).orNull)
@@ -291,7 +294,8 @@ trait VarkaSparkDifferential extends QueryTest with VarkaSharedSessions with Var
 
   /**
    * `sql`'s outcome on `session`, as [[VarkaSparkFuzz.outcome]] gives it, and the residual
-   * entries the Varka nodes of the plan it ran with reported. Their batches are counted.
+   * entries the Varka nodes of the plan it ran with reported. Their batches are counted, and the
+   * outputs their kernels hold are noted.
    */
   private def outcomeAndResidual(session: SparkSession, sql: String): (Outcome, Long) = {
     val df = session.sql(sql)
@@ -301,7 +305,21 @@ trait VarkaSparkDifferential extends QueryTest with VarkaSharedSessions with Var
     def total(name: String): Long = nodes.flatMap(_.metrics.get(name)).map(_.value).sum
     servedBatches += total("numVarkaBatches")
     declinedBatches += total("numFallbackBatchesDeclined")
+    kernelOutputNames ++= nodes.flatMap(fusedNames)
     (out, total("numResidualEntries"))
+  }
+
+  /** The names of the outputs that a Varka projection does not leave to the row engine. */
+  private def fusedNames(node: SparkPlan): Seq[String] = {
+    def fused(c: java.util.Optional[PartialVarkaProjection]): Seq[String] =
+      c.toScala.toSeq.flatMap(p => node.output.zipWithIndex.collect {
+        case (a, k) if !p.declines.containsKey(k) => a.name
+      })
+    node match {
+      case p: VarkaColumnarToRowExec => fused(p.classification)
+      case p: VarkaProjectExec => fused(p.classification)
+      case _ => Nil
+    }
   }
 
   /**

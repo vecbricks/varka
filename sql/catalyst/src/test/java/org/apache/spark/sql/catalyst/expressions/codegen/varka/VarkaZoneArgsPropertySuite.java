@@ -27,6 +27,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.Random;
+import java.util.concurrent.atomic.AtomicLongArray;
 import java.util.concurrent.atomic.LongAdder;
 import java.util.function.Function;
 import java.util.stream.IntStream;
@@ -97,6 +98,14 @@ public final class VarkaZoneArgsPropertySuite {
   private static List<List<Kernel>> kernels = List.of();
 
   private static final LongAdder DECLINED = new LongAdder();
+
+  /** The batches with a live row that each kernel of {@link #kernels} ran, node by node. */
+  private static final AtomicLongArray RUN =
+      new AtomicLongArray(NODES.size() * VarkaZoneKernels.FORMS.size());
+
+  /** From this many cases on, each kernel must have run one. */
+  private static final int ENOUGH = 10_000;
+
   private static long started;
 
   private static long second(int year) {
@@ -254,17 +263,28 @@ public final class VarkaZoneArgsPropertySuite {
   @DisplayName("the same zones, ranges and instants through the kernel of the drawn form")
   void kernelsAgainstJavaTime() {
     eachCase(c -> {
-      runKernel(c, NODES.get(c.node()), kernels.get(c.node()).get(c.form()));
+      boolean ran = runKernel(c, NODES.get(c.node()), kernels.get(c.node()).get(c.form()));
+      if (ran && c.live().length > 0) {
+        RUN.incrementAndGet(c.node() * VarkaZoneKernels.FORMS.size() + c.form());
+      }
       return null;
     });
+    if (ONLY == null && CASES >= ENOUGH) {
+      for (int k = 0; k < RUN.length(); k++) {
+        assertTrue(RUN.get(k) > 0, "a kernel declined every batch; batches run, node by node and "
+            + "form by form: " + RUN);
+      }
+    }
   }
 
   /**
    * Runs {@code kernel} over the case, unless its arguments decline it. A conversion to an instant
    * reads local times: a row's by the offset at it or by the one two hours before, which gives the
    * times that a gap skips. The offset it keeps is the other of the two.
+   *
+   * @return whether the kernel ran
    */
-  private static void runKernel(Case c, VarkaVectorIR node, Kernel kernel) {
+  private static boolean runKernel(Case c, VarkaVectorIR node, Kernel kernel) {
     int n = c.x().length;
     long[][] data = {c.x().clone(), new long[n]};
     if (!(node instanceof ToLocal)) {
@@ -283,6 +303,7 @@ public final class VarkaZoneArgsPropertySuite {
       VarkaKernelChecks.runLoadedZoned(node.toString(), kernel.kernel(), List.of(node), 2, zones,
           args, batch);
     }
+    return args != null;
   }
 
   @Test

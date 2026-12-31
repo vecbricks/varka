@@ -94,6 +94,10 @@ class VarkaSparkFuzzSuite extends VarkaSparkDifferential {
   private lazy val rows: Seq[CoverageRow] =
     coverageRows(getWorkspaceFilePath("sql", "varka", "coverage.json").toFile)
 
+  /** The projections of the zone family, by their text (VARKA-684). */
+  private lazy val zoneOutputs: Set[String] =
+    rows.filter(r => r.zoned && r.form == "projection").map(_.executable).toSet
+
   private val seed = sys.props.get("varka.sparkfuzz.seed").map(_.toLong).getOrElse(20261008L)
   private val iterations = sys.props.get("varka.sparkfuzz.iterations").map(_.toInt).getOrElse(200)
   private val onlyIteration = sys.props.get("varka.sparkfuzz.only").map(_.toInt)
@@ -237,8 +241,8 @@ class VarkaSparkFuzzSuite extends VarkaSparkDifferential {
     var nested = 0
     var nestedErrored = 0
     var nestedFailed = 0
-    // Per zone (VARKA-684): its compositions, its zone compositions, and those of them a kernel
-    // served with no batch declined.
+    // Per zone (VARKA-684): its compositions, its zone compositions, and those of them with an
+    // output of the zone family in a kernel that declined no batch.
     val zones = scala.collection.mutable.TreeMap.empty[String, (Int, Int, Int)]
     val pins = new Pins
     // The counters are the suite's, so this test's share is what they gained during it.
@@ -250,8 +254,10 @@ class VarkaSparkFuzzSuite extends VarkaSparkDifferential {
       val options = pins.of(c)
       val errorsBefore = bothErrored
       val (servedBefore, declinedBefore) = (servedBatches, declinedBatches)
+      kernelOutputNames.clear()
       val result = withEmitOptions(options)(kindOf(c, partitions, forcesOf(c, it)))
-      val onKernel = servedBatches > servedBefore && declinedBatches == declinedBefore
+      val onKernel = servedBatches > servedBefore && declinedBatches == declinedBefore &&
+        c.outputs.indices.exists(k => zoneOutputs(c.outputs(k)) && kernelOutputNames(s"c$k"))
       c.zone.foreach { z =>
         val (all, own, served) = zones.getOrElse(z, (0, 0, 0))
         val isOwn = zoneComposition(c, it)
@@ -278,7 +284,8 @@ class VarkaSparkFuzzSuite extends VarkaSparkDifferential {
     info(s"  with nested trees: $nested compositions, $nestedErrored errored on both sides, " +
       s"$nestedFailed disagreed")
     zones.foreach { case (z, (all, own, served)) =>
-      info(s"  $z: $all compositions, $own with an added zone row, $served of them on a kernel")
+      info(s"  $z: $all compositions, $own with an added zone row, $served of them with one on " +
+        "a kernel")
     }
     val (zoned, zonedServed) = (zones.values.map(_._2).sum, zones.values.map(_._3).sum)
     // A zone that only declines tests nothing. A run that sets a form of fewer steps than a year's
@@ -654,13 +661,12 @@ class VarkaSparkFuzzSuite extends VarkaSparkDifferential {
   }
 
   test("a zone composition holds an output of the zone family, over a zone whose offset changes") {
-    val zoned = rows.filter(r => r.zoned && r.form == "projection").map(_.executable).toSet
-    assert(zoned.nonEmpty, "no projection of the table is of the zone family")
+    assert(zoneOutputs.nonEmpty, "no projection of the table is of the zone family")
     val drawn = (0 until 28).map(it => it -> draw(rows, seed, it)).filter { case (it, c) =>
       zoneComposition(c, it)
     }
     assert(drawn.map(_._2.zone.get).toSet == Zones.toSet -- Set("UTC", "+01:00"))
-    drawn.foreach { case (it, c) => assert(c.outputs.exists(zoned), s"composition $it") }
+    drawn.foreach { case (it, c) => assert(c.outputs.exists(zoneOutputs), s"composition $it") }
   }
 
   test("a pivot case's rectified filter selects its pivot row on the row engine") {
