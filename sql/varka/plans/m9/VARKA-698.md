@@ -138,8 +138,8 @@ Read on the EPYC 7763 at 128 bits, in L2 and past L3, by best times.
 3. **The load that wins** is the counting form with the least time summed over the two
    operations in L2.
 4. A two-lane pair kernel **is worth a row** if that form wins one operation at both sizes and
-   loses none. If it is level everywhere, it is not worth one as a vector kernel: a scalar body
-   gives the same time. If it loses one, the two-lane decline stays.
+   loses none. If it loses one, or no form counts, the two-lane decline stays. Any other outcome,
+   a win at one size alone among them, reads as level: a scalar body gives about the same time.
 
 **The row path is another question, and the easier one.** On the 7763 at 128 bits Spark's row path
 takes 385.7 ns a row for a query that compares two `DECIMAL(38, 10)` columns

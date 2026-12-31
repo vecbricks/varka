@@ -43,7 +43,7 @@ public final class VarkaTwoWordSpikeSuite {
 
   /** Row counts below a group, around a selection word, and past every edge in every lane. */
   static final List<Integer> ROWS =
-      List.of(1, 2, 3, 63, 64, 65, 129, VarkaTwoWordSpikeBenchmark.EDGE_ROWS + 1);
+      List.of(1, 2, 3, 63, 64, 65, 129, VarkaTwoWordSpikeBenchmark.EDGE_ROWS / 64 * 64 + 65);
 
   @Test
   @DisplayName("every loop in every form agrees with BigInteger")
