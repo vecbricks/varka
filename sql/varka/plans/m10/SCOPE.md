@@ -7468,3 +7468,75 @@ Best after item 175, which may leave the list of declines nearly empty.
 
 **Done when** the audit's suite passes on the N2 against the list, a planted extra line and a
 planted missing one each fail it, and a finding reaches someone who has not opened the run.
+
+### Item 177. A kernel hands on the smallest and largest value it wrote (31 December 2026)
+
+*Items 177 and 178 were added by the owner's word of 31 December 2026, from a question about the
+post on `TIMESTAMP`.*
+
+Milestone 9 reads the smallest and largest value of a column before the kernel runs (rows 683 and
+688), or takes them from the cache's statistics (row 687), and picks the form of a zone lookup by
+them. One reading can serve every expression over that column. An expression over a computed value
+can often take its range from the input's: `ts + INTERVAL '1' DAY` lies about a day later. A `CASE`,
+or the rows a filter kept, give a range that is far too wide or none at all.
+
+**The proposal.** While a kernel writes an output, it keeps the smallest and largest live value, and
+the batch carries the two to the next operator. The same pass can say whether the batch is in order.
+Who could read them:
+
+| reader | what it gains |
+|---|---|
+| the next projection or filter | no pass of its own; the narrow form of a lookup or a cast |
+| a `GROUP BY` on an integer or a date | an array indexed by the key in place of a hash table, when the range is small |
+| a sum | how many rows it can add with no overflow check (item 168) |
+| a filter | a batch that no value can pass, or that all pass, is decided at once (item 166) |
+| a calendar function | one answer for a batch that lies in one day or month ("Bucket short-circuit" above) |
+
+**What to watch.** The two values are a claim that later code trusts, so a range that is too narrow
+gives a wrong answer. A consumer that writes to the batch, or drops rows, must drop the claim or
+leave it wider. Without AVX-512 the smallest and largest of longs are a compare and a blend at each
+step, so the cost must be read at each width.
+
+**Done when** the cost a row of keeping both values is committed at 128, 256 and 512 bits, with and
+without nulls; one reader is built and measured against its own pass; a planted range one too narrow
+is caught by a test; and no output that nobody reads pays for it.
+
+### Item 178. Order rows once, use the order many times (31 December 2026)
+
+Sorting a batch for one expression does not pay today. `CAST(ts AS DATE)` takes 6.4 ns a row over
+one year in no order and 6.9 over ten, where the table answers
+(`m9/results/VARKA-686-table-casts-6975p-c-results.txt`), so an order could save about half a
+nanosecond a row. The question is what happens when the order is used many times: by a chain of
+operators, or by every query over a cached table.
+
+**The rule, set before any run.** Ordering pays after
+
+    uses = (cost of ordering once) / (gain of one use)
+
+The cost holds the sort, the moving of every other column, and putting the rows back where their
+order may be seen. An idea whose `uses` is above 10 for a cached table, or above 1 inside one query,
+is declined with its number.
+
+**The experiments**, each a benchmark on GitHub's runners with committed results:
+
+1. *What ordering costs.* Batches of 4,096 and 10,000 rows, `INT` and `BIGINT` keys, in no order,
+   nearly in order and in order; then 1, 4 and 16 more columns moved. Three arms: a full sort; a
+   split into buckets of time without a full sort, which may be enough for a lookup; and a check
+   that finds the batch in order already. No number for this is known yet.
+2. *What each use gains.* The same query over ordered and unordered data: the zone functions,
+   `GROUP BY` of a day and of an integer key, a selective filter, `CASE`, a join's probe.
+3. *Order at the time of caching.* The table is ordered as it is cached: the size of the cache, the
+   time to build it, and how many batches a filter skips. Item 7's packed columns are smaller for
+   data in order.
+4. *A chain.* One query with three to five uses of one order, against the same query without it.
+
+Experiment 1 runs first and may end the idea inside a query. 3 stands without it, since a cache is
+built once.
+
+**What to watch.** A table in another order may answer `LIMIT`, `first`, `collect_list`,
+`monotonically_increasing_id` or a sum of doubles in another way than vanilla Spark. So rows are
+only moved where Spark promises no order and the result cannot show it, or the user asks for it. The
+gain of data that arrives in order comes free: time series and logs often do.
+
+**Done when** the four experiments are committed, each use has its number of `uses`, and each arm is
+kept as a row or declined by the rule.
