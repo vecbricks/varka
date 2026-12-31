@@ -146,6 +146,20 @@ and the 11 other sections over ten years are at 0.97 to 1.00. The rule takes the
 two runs or more, so one slow run does not decide. If a form is refused by such a section alone, the
 runs say nothing of its kernel, and question 3 of section 15 is open again.
 
+**The holders as built** (1 January 2027, on `varka-689c-record`, from the tool's branch).
+`VarkaZoneCompiler` has `TwoLaneForm`, `TWO_LANE_REFUSED` and `twoLaneReason`, and `converted`
+takes the form in place of the boolean, so the three callers and the fold of a fixed offset ask one
+set. The set is the two forms it refused, so no expression changes sides and only the text of a
+reason moves. The baselines keep one list, `TWO_LANE_REFUSED_DST`: `FIXED` is kept, and a list for
+it comes with a reading that refuses it. Two of the seven kernels of 4.9 are not in the suite's
+test, `minute` and `second`: a host without AVX512DQ refuses them by another reason.
+
+**What part d must not do alone.** The runs of the reading have steps with no mask, so a line
+`kept` that they give is true of a session whose steps have none. A session's steps have a mask
+until 0.6 has turned that for the hosts of `VarkaKernelPlan.twoLaneMasksFallBack`. So where the
+record turns `GAP_END` or `KEPT` to `kept`, that default goes in first or with it; if 0.6 reads a
+tie or a loss, the two stay refused, whatever the record's runs say.
+
 ### 0.5 Part d: the reading, the verdicts and the close
 
 As 5.4, on route A, with `<OFF>` these two options in every fused dispatch:

@@ -159,11 +159,34 @@ final class VarkaZoneCompiler {
       + " two lanes or fewer: the kernel guards the date's range on the long lane as"
       + " make_timestamp_ntz does, whose fused form ran slower than the row path there (VARKA-710)";
   static final String LANE_REASON = "a timestamp operand that is not on the long lane";
-  static final String TWO_LANE_LOCAL_RULE_REASON =
-      "a local time resolved by the gap's end or by the kept offset, on an x86 host whose 64-bit"
-      + " species have two lanes or fewer: each step compares and blends long lanes under a mask,"
-      + " which C2 does not lower there, so the kernel would run the Vector API's Java fallback,"
-      + " no faster than the row engine";
+
+  /** A conversion through a time zone, as the record of two long lanes names it (VARKA-689). */
+  enum TwoLaneForm {
+    TO_LOCAL("a TIMESTAMP read in a time zone with changes"),
+    EARLIER("a local time resolved to an instant by the earlier offset"),
+    GAP_END("a local time resolved to an instant by the gap's end"),
+    KEPT("a local time resolved to an instant by the offset it had"),
+    FIXED("a TIMESTAMP moved by a fixed offset");
+
+    private final String what;
+
+    TwoLaneForm(String what) {
+      this.what = what;
+    }
+  }
+
+  /**
+   * The conversions an x86 host of two 64-bit lanes leaves to the row engine: the lines
+   * {@code refused} of {@code sql/varka/plans/m9/results/VARKA-689-two-lanes.txt}, which
+   * {@code VarkaZoneCompilerSuite} holds this set to.
+   */
+  static final Set<TwoLaneForm> TWO_LANE_REFUSED = Set.of(TwoLaneForm.GAP_END, TwoLaneForm.KEPT);
+
+  /** Why a conversion of {@link #TWO_LANE_REFUSED} declines on such a host. */
+  static String twoLaneReason(TwoLaneForm form) {
+    return form.what + ", on an x86 host whose 64-bit species have two lanes or fewer: refused"
+        + " there, since its kernel was not measured faster than the row engine (VARKA-689)";
+  }
 
   /**
    * The units {@code timestampdiff} counts in that have one length, in microseconds, and which
@@ -954,8 +977,8 @@ final class VarkaZoneCompiler {
    */
   static Optional<VarkaVectorIR> toLocal(
       Expression whole, Option<String> timeZoneId, VarkaVectorIR instant, DeclineSink sink) {
-    return converted(
-        whole, timeZoneId, instant, 1, zone -> new ToLocal(instant, zone), false, sink);
+    return converted(whole, timeZoneId, instant, 1, zone -> new ToLocal(instant, zone),
+        TwoLaneForm.TO_LOCAL, sink);
   }
 
   /**
@@ -973,13 +996,16 @@ final class VarkaZoneCompiler {
    * microseconds: {@link #toLocal} the other way, with the same answers for each kind of zone. A
    * fixed offset is taken away, and a zone whose offset changes gives a {@link ToInstant} node.
    * {@code rule} is for the local times that a change skips or repeats, so it matters in such a
-   * zone alone. A rule other than {@code EARLIER} declines there on a host of two long lanes, where
-   * its kernel is no faster than the row engine.
+   * zone alone. Each rule is a form of its own on an x86 host of two long lanes
+   * ({@link #TWO_LANE_REFUSED}).
    */
   static Optional<VarkaVectorIR> toInstant(Expression whole, Option<String> timeZoneId,
       VarkaVectorIR local, Resolve rule, DeclineSink sink) {
     return converted(whole, timeZoneId, local, -1, zone -> new ToInstant(local, zone, rule),
-        rule != Resolve.EARLIER, sink);
+        switch (rule) {
+          case EARLIER -> TwoLaneForm.EARLIER;
+          case GAP_END -> TwoLaneForm.GAP_END;
+        }, sink);
   }
 
   /**
@@ -990,16 +1016,16 @@ final class VarkaZoneCompiler {
   static Optional<VarkaVectorIR> toInstantKept(Expression whole, Option<String> timeZoneId,
       VarkaVectorIR local, VarkaVectorIR kept, DeclineSink sink) {
     return converted(whole, timeZoneId, local, -1, zone -> new ToInstantKept(local, kept, zone),
-        true, sink);
+        TwoLaneForm.KEPT, sink);
   }
 
   /**
    * {@code operand} moved by the offset of the time zone: a sum with {@code sign} times a fixed
-   * offset, or {@code node} of the zone's index. {@code slowAtTwoLanes} says that the node's kernel
-   * gains nothing on a host of two long lanes.
+   * offset, or {@code node} of the zone's index. A host of two long lanes may refuse the node as
+   * {@code form}, and the sum as {@link TwoLaneForm#FIXED}.
    */
   private static Optional<VarkaVectorIR> converted(Expression whole, Option<String> timeZoneId,
-      VarkaVectorIR operand, int sign, IntFunction<Zoned> node, boolean slowAtTwoLanes,
+      VarkaVectorIR operand, int sign, IntFunction<Zoned> node, TwoLaneForm form,
       DeclineSink sink) {
     if (operand.laneType() != LaneType.LONG) {
       return sink.decline(LANE_REASON, whole);
@@ -1016,10 +1042,12 @@ final class VarkaZoneCompiler {
     }
     if (zone instanceof ZoneOffset offset) {
       long micros = (long) sign * offset.getTotalSeconds() * VarkaChronoZoneChanges.MICROS;
-      return Optional.of(plusMicros(operand, micros, sink));
+      return micros != 0 && twoLaneRefuses(TwoLaneForm.FIXED, sink)
+          ? sink.decline(twoLaneReason(TwoLaneForm.FIXED), whole)
+          : Optional.of(plusMicros(operand, micros, sink));
     }
-    if (slowAtTwoLanes && sink.declinesTwoLaneChecks()) {
-      return sink.decline(TWO_LANE_LOCAL_RULE_REASON, whole);
+    if (twoLaneRefuses(form, sink)) {
+      return sink.decline(twoLaneReason(form), whole);
     }
     String unranged = VarkaOperandRange.unsupported(operand);
     if (unranged != null) {
@@ -1032,6 +1060,10 @@ final class VarkaZoneCompiler {
       return sink.decline(unservedReason(zone.getId()), whole);
     }
     return Optional.of(node.apply(sink.zone(zone.getId())));
+  }
+
+  private static boolean twoLaneRefuses(TwoLaneForm form, DeclineSink sink) {
+    return sink.declinesTwoLaneChecks() && TWO_LANE_REFUSED.contains(form);
   }
 
   private static VarkaVectorIR plusMicros(VarkaVectorIR operand, long micros, DeclineSink sink) {
