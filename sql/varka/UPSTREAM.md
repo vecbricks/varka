@@ -125,12 +125,12 @@ the suite's name in backticks, the word case, and the case's whole name in doubl
 * **Version.** JIRA lists the fix in 4.4.0 and 4.5.0; this repository holds it (commit
   `9cfdfbd4603`).
 * **Issue.** https://issues.apache.org/jira/browse/SPARK-61538
-* **Varka depends on it** nowhere yet: it holds no kernel over the nanosecond types. Rows 661
-  and 662 bring them.
+* **Varka depends on it** nowhere yet: its kernels over the nanosecond types read columns, and no
+  shape they fuse holds a cast from a string.
 * **Pin.** None in Varka. Upstream's `TimestampNanosSpecialValuesSuiteBase` case
   "SPARK-61538: foldable casts of special strings equal the micro value" checks the behaviour.
-* **When upstream changes it.** Nothing in Varka changes today. The rows that add the
-  nanosecond types decide whether a fused shape meets such a cast, and then pin it here.
+* **When upstream changes it.** Nothing in Varka changes today. The rows that make values of the
+  nanosecond types, 674 first, decide whether a fused shape meets such a cast, and then pin it here.
 
 ## 7. Every zone of the JDK's time-zone data fits a sorted array of changes
 
@@ -156,11 +156,13 @@ the suite's name in backticks, the word case, and the case's whole name in doubl
   The preview may change in any release.
 * **Version.** The flag's definition says 4.3.0.
 * **Issue.** https://issues.apache.org/jira/browse/SPARK-56822
-* **Varka depends on it** in the type registry, `VarkaTypes`, whose two nanosecond entries decline
-  every kernel, and in the census, `dev/varka_census.py`: its types `NS`, and `PRECISION` and
+* **Varka depends on it** in the type registry, `VarkaTypes`, whose two nanosecond entries say how
+  a kernel reads the types, in `VarkaInputVectors`, which reads the struct Spark's cache writes for
+  them, recognised by `ArrowUtils.isTimestampNanosStructField`, and in the census, `dev/varka_census.py`: its types `NS`, and `PRECISION` and
   `reads_precision`, which list where Spark's answer depends on `p`.
 * **Pin.** `VarkaNanosAdmissionSuite` case "the flag and ANSI are the ones this suite sets, and a
-  broken call is no answer" for the flag. The two lists have no pin.
+  broken call is no answer" for the flag, and `VarkaTimestampNanosSuite` for the struct: its forms
+  fuse only where a batch of the cache is admitted. The two lists have no pin.
 * **When upstream changes it.** The case fails if the flag goes or changes its meaning: set the
   types up as Spark then does. **After each sync, check the two lists by hand** with the three
   commands of `sql/varka/plans/m9/VARKA-660.md` 4.4, "The upkeep of the list".

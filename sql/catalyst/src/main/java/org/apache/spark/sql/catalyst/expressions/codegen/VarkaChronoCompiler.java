@@ -1174,12 +1174,14 @@ final class VarkaChronoCompiler {
 
   /**
    * Whether {@code e} is the date of a timestamp: the cast to {@code DATE} of a
-   * {@code TIMESTAMP_NTZ}, or of a {@code TIMESTAMP}. Both are the floor division of a local time,
-   * a long count of microseconds, by a day, so what bounds the one bounds the other.
+   * {@code TIMESTAMP_NTZ} or of a {@code TIMESTAMP}, of microseconds or of nanoseconds. Each is
+   * the floor division of a local time, a long count of microseconds, by a day, so what bounds the
+   * one bounds the others.
    */
   private static boolean isTimestampDate(Expression e) {
     return e instanceof Cast c && DataTypes.DateType.equals(c.dataType())
-        && (VarkaTypes.isNtz(c.child().dataType()) || VarkaTypes.isLtz(c.child().dataType()));
+        && (VarkaTypes.isNtz(c.child().dataType()) || VarkaTypes.isLtz(c.child().dataType())
+            || VarkaTypes.isNanos(c.child().dataType()));
   }
 
   /**

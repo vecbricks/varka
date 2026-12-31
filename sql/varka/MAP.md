@@ -236,7 +236,8 @@ change how outputs are grouped into methods, the `run` dispatch or the class fil
 - `VarkaConjunctOrder` 746: which fused conjuncts of a split filter would change Spark's errors.
 - Under 500 lines, same form: `VarkaDecimalCastCompiler`, `VarkaRoundingCompiler`,
   `VarkaIntegralCastCompiler`, `VarkaFloatingCompiler`, `VarkaMathCompiler`, `VarkaZoneCompiler`,
-  `VarkaHashCompiler`, `VarkaFloatingCastCompiler`.
+  `VarkaHashCompiler`, `VarkaFloatingCastCompiler`, `VarkaNanosCompiler` (a nanosecond
+  timestamp's two words; `EX/varka/VarkaInputVectors` finds them in the batch's struct).
 
 Which file holds one expression's arm: take the row's `catalyst` class from
 `sql/varka/coverage.json` and run `grep -ln '<Class>' CG/Varka*Compiler.java` with `CG/` spelled

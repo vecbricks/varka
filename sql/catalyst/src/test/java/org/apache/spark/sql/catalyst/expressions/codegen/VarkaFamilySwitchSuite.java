@@ -102,11 +102,12 @@ public final class VarkaFamilySwitchSuite {
   private static final VarkaEmitOptions OPTIONS = VarkaMatrixRuns.credited(VarkaMatrixRuns.BASE);
 
   /**
-   * The families whose arm fuses nothing yet, each with an expression of the family that a row of
+   * The families no coverage row holds yet, each with an expression of the family that a row of
    * the plan will fuse, on which its switch is checked until a coverage row holds the family and
    * the switch test makes it leave this map.
    */
-  private static final Map<VarkaFamily, String> UNBUILT = Map.of();
+  private static final Map<VarkaFamily, String> UNBUILT = Map.of(
+      VarkaFamily.NANOS, "CAST(CAST(ntz AS TIMESTAMP_NTZ(9)) AS DATE)");
 
   /** The prefix the width census gives a shape the compiler declines at that width. */
   private static final String DECLINED = "declined: ";
@@ -201,7 +202,11 @@ public final class VarkaFamilySwitchSuite {
 
   /** A projection row of {@code sql} over the coverage table's columns. */
   private static Row probe(String sql) {
-    return new Row(sql, sql, false, VarkaSqlResolve.parse(sql, columns));
+    // A nanosecond type's name parses only with the preview flag on.
+    SQLConf conf = SQLConf.get().clone();
+    conf.setConfString(SQLConf.TIMESTAMP_NANOS_TYPES_ENABLED().key(), "true");
+    return SQLConf$.MODULE$.withExistingConf(conf,
+        () -> new Row(sql, sql, false, VarkaSqlResolve.parse(sql, columns)));
   }
 
   private Outcome compile(Row row, Set<VarkaFamily> off) {

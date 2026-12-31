@@ -43,7 +43,8 @@ import java.util.stream.Collectors;
  * overflow decision of the int and interval arithmetic, the pick fold {@code greatest} and
  * {@code least} borrow from the condition family, the validity test {@code coalesce} folds onto -
  * runs under the switch of the node it serves. A column or literal read, and a cast of one that
- * lowers to the bare read, is no family's.
+ * lowers to the bare read, is no family's, but for a nanosecond timestamp's, which the nanoseconds
+ * family reads out of two vectors: its switch covers every read of one, a null test's among them.
  */
 public enum VarkaFamily {
   /** {@code VarkaChronoCompiler}. */
@@ -139,6 +140,12 @@ public enum VarkaFamily {
       + " TIMESTAMP to a literal unit, and make_timestamp and its forms of a date and a time, and"
       + " the cast of a TIME to TIMESTAMP, and extract(SECOND) of a TIMESTAMP, and time_bucket of a"
       + " TIMESTAMP by a day-time width under a day or of whole days"),
+  /** {@code VarkaNanosCompiler}. */
+  NANOS("nanoseconds", "nanos", "every kernel that reads a TIMESTAMP_NTZ or TIMESTAMP_LTZ column"
+      + " of precision 7 to 9: its IS NULL and IS NOT NULL, and its casts to the microsecond type"
+      + " of its kind and to DATE, which the clock and calendar fields read, and coalesce, ifnull"
+      + " and nvl of such columns; the predicate family holds the null tests too, the condition"
+      + " family the choices, and the family of the microsecond type's own cast to DATE that cast"),
   /** {@code VarkaHashCompiler}. */
   HASH("hash", "hash", "hash and xxhash64 over boolean, tinyint, smallint, int, bigint, float,"
       + " double, date, timestamp, timestamp_ntz, time, the interval types and a decimal of"

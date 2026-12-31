@@ -25,10 +25,12 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaErrors;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaFamily;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaKernelPlan;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaTypes;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LaneType;
 import org.apache.spark.sql.types.BooleanType;
 import org.apache.spark.sql.types.DataType;
+import org.apache.spark.sql.types.DataTypes;
 
 /**
  * A whole projection compiled to the Varka vector IR: the trees {@code VarkaLoopEmitter} turns
@@ -97,6 +99,19 @@ public record CompiledVarkaProjection(
               + ": a root writes bitmaps exactly when its type is boolean");
         }
         if (bitmaps) {
+          continue;
+        }
+        // A nanosecond timestamp's column is two roots (VARKA-699): this one, its microseconds,
+        // under the column's own type, and the next, the nanoseconds within one, a SMALLINT. The
+        // evaluator makes one struct of the two.
+        if (VarkaTypes.isNanos(outputTypes.get(i))) {
+          if (root.laneType() != LaneType.LONG || i + 1 == outputs.size()
+              || outputs.get(i + 1).laneType() != LaneType.SHORT
+              || !outputTypes.get(i + 1).equals(DataTypes.ShortType)) {
+            throw VarkaErrors.illegalArgument("output " + i + " is of type "
+                + outputTypes.get(i).simpleString() + ", which takes a root at the LONG lane and "
+                + "after it one at the SHORT lane typed smallint");
+          }
           continue;
         }
         // A wide decimal's two words are its type's sixteen bytes (VARKA-359); a decimal of

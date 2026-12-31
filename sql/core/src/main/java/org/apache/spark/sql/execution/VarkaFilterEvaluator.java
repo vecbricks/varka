@@ -29,6 +29,7 @@ import scala.jdk.javaapi.CollectionConverters;
 
 import org.apache.arrow.memory.ArrowBuf;
 import org.apache.arrow.vector.BaseFixedWidthVector;
+import org.apache.arrow.vector.complex.StructVector;
 
 import org.apache.spark.internal.SparkLogger;
 import org.apache.spark.internal.SparkLoggerFactory;
@@ -49,6 +50,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaSegments;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaSelectionBitmap;
 import org.apache.spark.sql.catalyst.types.DataTypeUtils$;
 import org.apache.spark.sql.execution.varka.VarkaBatchLedger;
+import org.apache.spark.sql.execution.varka.VarkaInputVectors;
 import org.apache.spark.sql.execution.varka.VarkaKernelFailure;
 import org.apache.spark.sql.execution.varka.VarkaKernelRunner;
 import org.apache.spark.sql.execution.vectorized.OffHeapColumnVector;
@@ -295,9 +297,10 @@ public class VarkaFilterEvaluator extends VarkaEvaluatorBase {
    *
    * <p>Columns whose input is a fixed-width Arrow vector with exactly the batch's rows compact by a
    * typed copy into a fresh Arrow vector of the same type (keeping them kernel-servable upstream
-   * of the next Varka node), the 4-byte and 8-byte ones by {@link SelectionVectorOps};
-   * every other column goes through one per-row pass with the standard row-to-column converter,
-   * the same machinery as the projection residuals.
+   * of the next Varka node), the 4-byte and 8-byte ones by {@link SelectionVectorOps}. So does the
+   * struct of a nanosecond timestamp, into a struct of the same field. Every other column goes
+   * through one per-row pass with the standard row-to-column converter, the same machinery as the
+   * projection residuals.
    *
    * <p>Two selectivity extremes skip that work entirely. At {@code count == len} nothing has to be
    * shortened, and a vector that does not have to be shortened does not have to be copied, so the
@@ -342,6 +345,10 @@ public class VarkaFilterEvaluator extends VarkaEvaluatorBase {
           columns[j] = src.getTypeWidth() == 4 || src.getTypeWidth() == 8
               ? compactLanes(dst, src, selection, len, count, owned)
               : compactFixed(dst, src, selection, len, count, owned);
+        } else if (input.column(j) instanceof ArrowColumnVector acv
+            && VarkaInputVectors.isNanosStruct(acv.getValueVector(), len)) {
+          columns[j] = compactNanos(
+              (StructVector) acv.getValueVector(), selection, len, count, owned);
         } else {
           generic[genericCount++] = j;
         }
@@ -463,6 +470,45 @@ public class VarkaFilterEvaluator extends VarkaEvaluatorBase {
       for (int i = 0; i < len; i++) {
         if (VarkaSelectionBitmap.isSet(selection.mask(), i)) {
           dst.copyFromSafe(i, pos, src);
+          pos++;
+        }
+      }
+    }
+    dst.setValueCount(count);
+    return wrapped;
+  }
+
+  /**
+   * {@link #compactFixed} for the struct of a nanosecond timestamp: both inner vectors, and the
+   * struct's own validity. The new vector is made of the source's field, whose tag is what the next
+   * Varka node and Spark's reader know the type by.
+   */
+  private ColumnVector compactNanos(StructVector src, VarkaSelection selection, int len, int count,
+      List<ColumnVector> owned) {
+    var dst = (StructVector) src.getField().createVector(taskAllocator());
+    try {
+      dst.setInitialCapacity(Math.max(count, 1));
+      dst.allocateNew();
+    } catch (Throwable e) {
+      closeQuietly(dst, "a Varka compaction vector after a failed allocation");
+      throw e;
+    }
+    var wrapped = new VarkaOwnedArrowColumnVector(dst);
+    owned.add(wrapped);
+    if (count > 0) {
+      var srcMicros = (BaseFixedWidthVector) src.getChildByOrdinal(0);
+      var srcNanos = (BaseFixedWidthVector) src.getChildByOrdinal(1);
+      var dstMicros = (BaseFixedWidthVector) dst.getChildByOrdinal(0);
+      var dstNanos = (BaseFixedWidthVector) dst.getChildByOrdinal(1);
+      int pos = 0;
+      for (int i = 0; i < len; i++) {
+        if (VarkaSelectionBitmap.isSet(selection.mask(), i)) {
+          // A row the struct does not mark stays null, whatever its inner vectors say.
+          if (!src.isNull(i)) {
+            dst.setIndexDefined(pos);
+            dstMicros.copyFromSafe(i, pos, srcMicros);
+            dstNanos.copyFromSafe(i, pos, srcNanos);
+          }
           pos++;
         }
       }

@@ -238,10 +238,11 @@ final class VarkaNodeCompiler {
 
   /**
    * The chain, in order: the date leaves, the calendar, the intervals, the TIME functions, what
-   * reads a TIMESTAMP in the session time zone, the conditionals, then the int arithmetic and the
-   * picks, then the floating arithmetic, which claims only floating-valued nodes, then the
-   * floating casts, the integral casts row 28's arms do not hold, the decimal casts, the rounding
-   * functions, the math functions and last the two hashes. The int arithmetic comes after the
+   * reads a TIMESTAMP in the session time zone, the casts of a nanosecond timestamp, the
+   * conditionals, then the int arithmetic and the picks, then the floating arithmetic, which
+   * claims only floating-valued nodes, then the floating casts, the integral casts row 28's arms
+   * do not hold, the decimal casts, the rounding functions, the math functions and last the two
+   * hashes. The int arithmetic comes after the
    * calendar family so that the {@code Add(WeekDay, 1)} shape keeps its dedicated node, and its
    * guard says so as well.
    */
@@ -251,6 +252,7 @@ final class VarkaNodeCompiler {
       new Family(VarkaFamily.INTERVAL, VarkaIntervalCompiler::arm),
       new Family(VarkaFamily.TIME, VarkaTimeCompiler::arm),
       new Family(VarkaFamily.ZONE, VarkaZoneCompiler::arm),
+      new Family(VarkaFamily.NANOS, VarkaNanosCompiler::arm),
       new Family(VarkaFamily.CONDITION, VarkaConditionCompiler::arm),
       new Family(VarkaFamily.INT_ARITHMETIC, VarkaNodeCompiler::arithmeticArm),
       new Family(VarkaFamily.FLOATING_ARITHMETIC, VarkaFloatingCompiler::arm),
@@ -2364,10 +2366,10 @@ final class VarkaNodeCompiler {
   /**
    * {@code columnRef}'s twin for an input the evaluator derives from {@code br}: interned under
    * {@code VarkaDerivedInput.key} beside the child ordinals, so it takes the next kernel input
-   * index and shares the table's rollback.
+   * index and shares the table's rollback. It is on the kind's lane.
    */
   static ColumnRef derivedRef(
       BoundReference br, VarkaDerivedKind kind, VarkaSlotTable inputs) {
-    return new ColumnRef(inputs.intern(VarkaDerivedInput.key(br.ordinal(), kind)), LaneType.INT);
+    return new ColumnRef(inputs.intern(VarkaDerivedInput.key(br.ordinal(), kind)), kind.lane);
   }
 }
