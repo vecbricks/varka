@@ -388,11 +388,11 @@ final class Analysis {
      */
     MAKE_DATE(Family.SELF, false, true, VarkaFusedKernel.STATUS_MAKE_DATE),
     /**
-     * A FAIL-mode {@link IntArith} (not {@code MUL}) or {@link IntNeg}: a lane that overflows,
-     * behind {@link VarkaEmitOptions#checkIntOverflow}. The arithmetic parks its operands and
-     * result in {@link Slots#intArithTmp}, and {@code emitIntNeg} reads its operand back with
-     * {@code dup}, so it parks nothing here. A NULL-mode node checks too, but narrows its own word
-     * instead of refusing the batch, so it has no reason.
+     * A FAIL-mode {@link IntArith} (not a long {@code MUL}) or {@link IntNeg}: a lane that
+     * overflows, behind {@link VarkaEmitOptions#checkIntOverflow}. The arithmetic parks its
+     * operands and result in {@link Slots#intArithTmp}, and {@code emitIntNeg} reads its operand
+     * back with {@code dup}, so it parks nothing here. A NULL-mode node checks too, but narrows
+     * its own word instead of refusing the batch, so it has no reason.
      */
     INT_OVERFLOW(Family.CHECKED, false, true, VarkaFusedKernel.STATUS_INT_OVERFLOW),
     /**
@@ -577,6 +577,8 @@ final class Analysis {
   /** The runs of the kernel's batch arguments, in layout order, and each by its node. */
   List<VarkaBatchArgs.Program> batchArgs = List.of();
   Map<VarkaVectorIR, VarkaBatchArgs.Program> programOf = Map.of();
+  /** The inputs whose index maps the driver writes ({@link VarkaZoneIndexMap}), in map order. */
+  final List<Integer> indexMaps = new ArrayList<>();
   /** How many value roots the pass declined for a mixed AND/OR tree - the safety net in
    *  VARKA-70.md 3.1, which the suite holds at zero over its fixtures. */
   int declinedBitmapRoots;
@@ -666,6 +668,12 @@ final class Analysis {
     programOf = new HashMap<>();
     for (VarkaBatchArgs.Program program : programs) {
       programOf.put(program.node(), program);
+      if (VarkaZoneLowering.readsIndexMap(program.node(), options)) {
+        int column = VarkaBatchArgs.operandColumn(program.node());
+        if (!indexMaps.contains(column)) {
+          indexMaps.add(column);
+        }
+      }
     }
   }
 
@@ -1020,12 +1028,13 @@ final class Analysis {
           }
         }
         case MakeDate n -> refuse(node, Refusal.MAKE_DATE);
-        // A checked MUL at the int lane never reaches here: the emitter has no int-lane test for
+        // A checked MUL at the long lane never reaches here: the emitter has no 64-bit test for
         // it, so the compiler declines it and emitIntArith throws if one ever did - the guard is
-        // defensive rather than load-bearing there. A narrow MUL is the exception and the reason
-        // this condition reads the lane: its product of two narrow operands is exact in the int
-        // lane, so the widened arm checks it with the lane's own range compare, and the native
-        // arm would widen it - either way it needs its refusal like any other checked node.
+        // defensive rather than load-bearing there, and the reason this condition reads the
+        // lane. At the int lane the product's high word is the test (VARKA-95), and a narrow
+        // MUL's product of two narrow operands is exact in the int lane, so the widened arm
+        // checks it with the lane's own range compare, and the native arm would widen it - each
+        // needs its refusal like any other checked node.
         // A floating division's zero test under FAIL is its own correctness, so it is never
         // behind checkIntOverflow; no other floating node has a check.
         case IntArith n when n.laneType().isFloating() -> {
@@ -1035,7 +1044,7 @@ final class Analysis {
         }
         case IntArith n -> {
           if (checksIntOverflow(n) && n.mode() == Overflow.FAIL
-              && (n.op() != IntOp.MUL || n.laneType().isNarrow())) {
+              && (n.op() != IntOp.MUL || n.laneType() != VarkaVectorIR.LaneType.LONG)) {
             refuse(node, Refusal.INT_OVERFLOW);
           }
         }
@@ -2047,6 +2056,14 @@ final class Analysis {
         analyzeOp(node, false, n.left(), n.right());
         if (n.mode() == Overflow.NULL) {
           nullsFromValidInputs = true;
+        }
+        // A checked int multiply takes its high word through long lanes of the kernel's width,
+        // so a width with no long species to convert into cannot emit it; refused here, as a
+        // constant division's conversion is below, rather than emitted as a wrapping multiply.
+        if (n.op() == IntOp.MUL && n.laneType() == VarkaVectorIR.LaneType.INT
+            && checksIntOverflow(n) && !divider.canConvert()) {
+          throw VarkaErrors.illegalArgument("a checked int multiply needs a long species to "
+              + "widen into, which " + lane.laneType + " at " + lanes + " lanes has not: " + node);
         }
       }
       case IntNeg n -> {

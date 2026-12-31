@@ -28,7 +28,9 @@
 # cherry-pick, revert or rebase uncommitted or stopped, never an aborted one's (the comment
 # above its owed_live says how, and what it cannot see). This script turns those files
 # into steps and runs them in the order the files read each other: types.tsv, fuzz/types.tsv,
-# casts_fused.tsv and casts_suites.tsv (whose suites read it), then coverage.json and the docs
+# casts_fused.tsv, nanos_admission.tsv (its lines from the census's --asked, its answers from
+# its suite) and casts_suites.tsv (whose suites read casts_fused.tsv), then coverage.json and
+# the docs
 # blocks or the two-lane census where owed, the width audit (it reads coverage.json), the bytes
 # file (likewise), coverage again after an audit that ran (the docs read the width audit, and
 # nothing else of coverage's reads the other two), and last the census, which reads them all,
@@ -90,6 +92,9 @@ want sql/varka/fuzz/types.tsv && {
   envs+=(VARKA_FUZZ_TYPES_REGEN=true); steps+=("catalyst/testOnly *VarkaFuzzTypesSuite"); }
 want sql/varka/plans/m9/casts_fused.tsv && {
   envs+=(VARKA_CASTS_REGEN=true); steps+=("catalyst/testOnly *VarkaCastMatrixSuite"); }
+want sql/varka/plans/m9/nanos_admission.tsv && {
+  envs+=(VARKA_NANOS_ADMISSION_REGEN=true)
+  steps+=("catalyst/testOnly *VarkaNanosAdmissionSuite"); }
 want sql/varka/plans/m9/casts_suites.tsv && {
   envs+=(VARKA_SUITES_REGEN=true)
   steps+=("sql/testOnly *VarkaCastWithAnsiOffSuite *VarkaCastWithAnsiOnSuite *VarkaTryCastSuite"); }
@@ -138,6 +143,15 @@ fi
 echo "varka regen: python3 dev/varka_census.py"
 [ $dry = 1 ] && exit 0
 
+# The admission table's lines are the census's and its answers the suite's: the lines first,
+# so that the suite answers every entry the census asks, and a line that waits for its answer
+# owes the suite even where the other JVM steps are skipped.
+if want sql/varka/plans/m9/nanos_admission.tsv; then
+  python3 dev/varka_census.py --asked
+  if [ ${#steps[@]} -eq 0 ] && grep -q -P '\t\?\t' sql/varka/plans/m9/nanos_admission.tsv; then
+    steps+=("catalyst/testOnly *VarkaNanosAdmissionSuite")
+  fi
+fi
 if [ ${#steps[@]} -gt 0 ]; then
   # flock creates the lock file; its directory is created here, so the JVM steps never run
   # outside the heavy slot.

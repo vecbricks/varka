@@ -660,7 +660,7 @@ public final class DateSurfaceBenchmark {
    * {@code ts2}, two {@code TIMESTAMP} columns over the 365 days from 1 January 2024 UTC,
    * the second and the microsecond of each value picked by hashes of the row id, so every
    * batch spans both of the year's changes of offset in {@code America/Los_Angeles}. It is
-   * {@code VarkaTimestampBaselineBase}'s year in no order. Every 31st row is null, at rows
+   * the timestamp baselines' year in no order. Every 31st row is null, at rows
    * 0 and 15 of each 31 so the two never share a null row.
    *
    * <p>The session's time zone is set here, as {@link #buildTimesTable} sets the

@@ -31,7 +31,7 @@ import org.apache.arrow.vector.types.pojo.ArrowType
 
 import org.apache.spark.TaskContext
 import org.apache.spark.sql.QueryTest
-import org.apache.spark.sql.catalyst.expressions.{Add, Alias, AttributeReference, CaseWhen, Coalesce, DateAdd, DateAddYMInterval, EqualNullSafe, GreaterThan, Greatest, Hour, If, In, IsNull, LessThan, Literal, NamedExpression, NextDay, Remainder, TruncDate, Year}
+import org.apache.spark.sql.catalyst.expressions.{Add, Alias, AttributeReference, CaseWhen, Cast, Coalesce, DateAdd, DateAddYMInterval, EqualNullSafe, GreaterThan, Greatest, Hour, If, In, IsNull, LessThan, Literal, NamedExpression, NextDay, Remainder, TruncDate, Year}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.{VarkaDebugInfoReader, VarkaEmissionEvent, VarkaJfrTestSupport, VarkaMatrix, VarkaReproduction, VarkaShapeCache, VarkaShapeKey, VarkaZoneLadder}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.ZoneForm
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMatrix.PinsDefaults
@@ -64,6 +64,10 @@ class VarkaKernelEvaluatorSuite extends QueryTest with SharedSparkSession with V
 
   private val attrD = AttributeReference("d", DateType)()
   private val intAttr = AttributeReference("i", IntegerType)()
+  // `i % 7` with its operand sent through STRING, which no lane holds (the owner's decision of
+  // 14 October 2026, `census.tsv`): a per-row int expression nothing fuses, as `%` over an int
+  // does (VARKA-30). Its values are `i % 7`'s.
+  private val residualInc = Remainder(Cast(Cast(intAttr, StringType), IntegerType), Literal(7))
   private val childOutput = Seq(attrD, intAttr)
 
   // One fused entry, one forwarded, one residual - the canonical mixed projection. The
@@ -72,7 +76,7 @@ class VarkaKernelEvaluatorSuite extends QueryTest with SharedSparkSession with V
   private val mixedList: Seq[NamedExpression] = Seq(
     Alias(DateAdd(attrD, Literal(3)), "a")(),
     intAttr,
-    Alias(Remainder(intAttr, Literal(7)), "inc")())
+    Alias(residualInc, "inc")())
 
   private val dates: Seq[java.lang.Integer] = Seq(0, null, -5, 20000)
   private val ints: Seq[java.lang.Integer] = Seq(10, 11, null, 13)
@@ -173,7 +177,7 @@ class VarkaKernelEvaluatorSuite extends QueryTest with SharedSparkSession with V
     // two kernels (VARKA-190.md 11); the forwarded and residual entries sit between them.
     val adds = (0 until 200).map(k => Alias(DateAdd(attrD, Literal(k)), s"a$k")())
     val projectList = (adds.take(100) :+ intAttr) ++ adds.drop(100) :+
-      Alias(Remainder(intAttr, Literal(7)), "inc")()
+      Alias(residualInc, "inc")()
     VarkaColumnarToRowExec.setEmitOptionsForTesting(
       VarkaMatrix.base.withDriverOutputTable(false).withSeveralKernels(true))
     try {
@@ -356,10 +360,11 @@ class VarkaKernelEvaluatorSuite extends QueryTest with SharedSparkSession with V
                     .withZoneForm(form), false))
                 events.filter(_.getString("shapeHash") == hash).map(_.getBoolean("defined")).sorted
               }
-              // The plan admits the widest rung, which its first batch defines from those bytes;
-              // the other rungs are built by the batch that needs them; none under the ladder.
+              // The plan admits the widest rung of steps, which its first batch defines from those
+              // bytes; the other rungs are built by the batch that needs them, so not the table;
+              // none under the ladder.
               assert(VarkaZoneLadder.RUNGS.asScala.toSeq.map(emissions) ===
-                Seq(Seq(true), Seq(true), Seq(false, true)))
+                Seq(Seq(true), Seq(true), Seq(false, true), Nil))
               assert(emissions(ZoneForm.LADDER) === Nil)
               completeTask()
             } finally {
@@ -539,8 +544,8 @@ class VarkaKernelEvaluatorSuite extends QueryTest with SharedSparkSession with V
 
   test("a declined offset reports its own reason, and a missing ELSE fuses") {
     // A bare int column offset fuses (VARKA-38) and so does int arithmetic over one (VARKA-63),
-    // so the declining shape here is `i % 7`: an offset expression built from an operator
-    // neither lowers, which is what reaches this reason.
+    // so the declining shape here is `i % 7`: the offset arm admits only `+`, `-`, `*` and a
+    // negation, which is what reaches this reason.
     val nonLiteralOffset = Seq[NamedExpression](
       Alias(DateAdd(attrD, Remainder(intAttr, Literal(7))), "shifted")(),
       Alias(DateAdd(attrD, Literal(1)), "fused")())

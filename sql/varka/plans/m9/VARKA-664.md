@@ -152,3 +152,11 @@ matrix. On 28 December master was merged in; the node records had moved to their
 (VARKA-807), and the lowering names them there. On that merge the catalyst
 codegen main sources, its Varka Java tests and `VarkaCoverageSuite` compile with `javac` and
 `scalac`; `sql/core` was not compiled and no test was run on it, so CI verifies it.
+
+*29 December 2026.* Merged as #2523, with a green Build and full option matrix 52323634528 of the
+fork, so `sql/core` has compiled and its tests have run. The `TIMESTAMP_LTZ` half still waits for
+row 657.
+
+*30 December 2026.* The first way of section 7 was taken: `VARKA-671.md`, section 9, part f raises the
+cap of such a tree to 32 where the long vector has 256 bits or more, so every width fuses there. At
+128 bits a width over one month still declines.

@@ -58,8 +58,8 @@ class VarkaEndToEndSuite extends QueryTest with VarkaSharedSessions with VarkaTe
 
   test("a non-foldable, non-column offset is not fused but still returns correct results") {
     // A bare int column offset fuses (VARKA-38) and so does int arithmetic over one (VARKA-63),
-    // both with their own differential coverage in VarkaDifferentialSuite; `i % 7` is built
-    // from an operator neither lowers, so it stays declined.
+    // both with their own differential coverage in VarkaDifferentialSuite; the offset arm
+    // admits only `+`, `-`, `*` and a negation, so `i % 7` as an offset stays declined.
     cacheDates(spark)
     val query = "SELECT date_add(d, i % 7) AS a FROM varka_dates ORDER BY a"
     val expected = spark.sql(query)

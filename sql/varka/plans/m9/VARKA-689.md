@@ -44,8 +44,10 @@ the tests and the tool they spell out.
 7. **The proof file is part a's.** Row 684's part 2, which was to add `zone_step.smt2` and
    `STEP_NO_MASK_MAX_SPAN`, is not built. Part a adds both, with the checks this form needs. Row
    684's builder extends that file and does not add it.
-8. **A seam with row 686.** Its branch gives `VarkaZoneData` a seventh method, `toLocalTable`, with
-   a default. The merge must make `InstantLine` pass it on, or a table form never fills.
+8. **A seam with row 686.** `VarkaZoneData` has a method `toLocalTable` whose default says that
+   there is no table, so `InstantLine` passes it on: without that no batch would take the table
+   form and no answer would show it. `VarkaZoneTableSuite` holds the view to it (31 December 2026).
+   The table reads no `zoneStepMask`: it has no steps.
 
 ### 0.2 What is taken from `vechrono`
 

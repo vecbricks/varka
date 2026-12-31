@@ -36,7 +36,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.VarkaOutputSpec.{Forwar
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMatrix.PinsDefaults
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.MathFn
 import org.apache.spark.sql.catalyst.parser.CatalystSqlParser
-import org.apache.spark.sql.catalyst.util.DateTimeConstants.{MICROS_PER_DAY, MICROS_PER_HOUR, MICROS_PER_MINUTE, MICROS_PER_SECOND, NANOS_PER_DAY, NANOS_PER_MICROS, NANOS_PER_MILLIS}
+import org.apache.spark.sql.catalyst.util.DateTimeConstants.{MICROS_PER_DAY, MICROS_PER_HOUR, MICROS_PER_MILLIS, MICROS_PER_MINUTE, MICROS_PER_SECOND, NANOS_PER_DAY, NANOS_PER_MICROS, NANOS_PER_MILLIS}
 import org.apache.spark.sql.internal.SQLConf
 import org.apache.spark.sql.types.{
   BooleanType, ByteType, DataType, DateType, DayTimeIntervalType, Decimal, DecimalType, DoubleType,
@@ -382,6 +382,10 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
   /** The days `CAST(d AS TIMESTAMP_NTZ)` converts without overflow: the cast's range guard. */
   private val ntzDayBound = s"unix_date(d) BETWEEN -$maxDateDiffDays AND $maxDateDiffDays"
   private val dyDayBound = s"unix_date(dy) BETWEEN -$maxDateDiffDays AND $maxDateDiffDays"
+
+  /** As `make_timestamp_ntz(d, t)`'s, over `dy`: the local time that `make_timestamp` makes. */
+  private val dyTimeDomain =
+    s"$dyDayBound AND " + tryDomain("try_make_timestamp_ntz(dy, t)", "dy", "t")
   /**
    * The days of an NTZ value a calendar field answers for: the guard `ntzDay` puts on the date of
    * the count (VARKA-340), from 1 March -12799 to 15 August 33134. A day outside goes to the row
@@ -389,6 +393,24 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
    */
   private val ntzFieldDays = "unix_date(CAST(ntz AS DATE)) BETWEEN " +
     s"${VarkaRangeAnalysis.NTZ_MIN_DAYS} AND ${VarkaChrono.NARROW_MAX_DAYS}"
+  /** The days from the date of `ntz2` to the date of `ntz`, where an INT. */
+  private val ntzDaysBetween = "CAST(unix_date(CAST(ntz AS DATE)) AS BIGINT) - " +
+    s"unix_date(CAST(ntz2 AS DATE)) BETWEEN ${Int.MinValue} AND ${Int.MaxValue}"
+  /** [[ntzFieldDays]] of the date of a TIMESTAMP in the session time zone (VARKA-668). */
+  private val ltzyFieldDays = "unix_date(CAST(ltzy AS DATE)) BETWEEN " +
+    s"${VarkaRangeAnalysis.NTZ_MIN_DAYS} AND ${VarkaChrono.NARROW_MAX_DAYS}"
+  /** The days from `dy` to the date of a TIMESTAMP in the session time zone, where an INT. */
+  private val ltzyDaysFromDy = "CAST(unix_date(CAST(ltzy AS DATE)) AS BIGINT) - unix_date(dy) " +
+    s"BETWEEN ${Int.MinValue} AND ${Int.MaxValue}"
+  /**
+   * The local days `date_trunc` to a week or finer answers for in every zone (VARKA-670). In the
+   * two weeks left at each end of a long, the zone and the unit decide.
+   */
+  private val ltzyCutDays = "unix_date(CAST(ltzy AS DATE)) BETWEEN " +
+    s"-${maxDateDiffDays - 14} AND ${maxDateDiffDays - 14}"
+  /** The local days a bucket of a week answers for: its guard is thirty days from a long's ends. */
+  private val ltzyWeekBucketDays = "unix_date(CAST(ltzy AS DATE)) BETWEEN " +
+    s"-${maxDateDiffDays - 32} AND ${maxDateDiffDays - 32}"
   /**
    * The microseconds `CAST(dt AS BIGINT)` divides without a wider dividend: the cast's range
    * guard admits `|micros| <= 2^52 - 1`, the bound of the exact-division lowering.
@@ -454,14 +476,14 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
   }
 
   /**
-   * The domain of `timestampadd(unit, q, ntz)` up to a week (VARKA-339): Spark's sum with `q`
+   * The domain of `timestampadd(unit, q, ts)` up to a week (VARKA-339): Spark's sum with `q`
    * times the unit's interval, both tried, which is null exactly where `timestampadd` raises for
    * a quantity inside `guard`, the bound the kernel puts on `q` alone when it has one.
    */
   private def timestampAddDomain(unit: String, interval: String, q: String,
-      guard: Option[Long]): Row = {
-    val tried = tryDomain(s"try_add(ntz, try_multiply($interval, $q))", "ntz", q)
-    Row(s"timestampadd($unit, $q, ntz)", domain = Some(guard.fold(tried)(b =>
+      guard: Option[Long], ts: String = "ntz"): Row = {
+    val tried = tryDomain(s"try_add($ts, try_multiply($interval, $q))", ts, q)
+    Row(s"timestampadd($unit, $q, $ts)", domain = Some(guard.fold(tried)(b =>
       s"$q BETWEEN -$b AND $b AND $tried")))
   }
 
@@ -1002,6 +1024,10 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
   // swaps in its run's bound (XOR_SPLIT's is the long's).
   private val bigintCastBound: String = VarkaMatrixRuns.bigintCastBound(VarkaMatrixRuns.CREDIT)
 
+  /** The instants whose microseconds the bounded conversion to a double holds, within 2^51. */
+  private val instantWindow: String = "ts BETWEEN TIMESTAMP '1898-08-23 12:03:06.314752Z' AND " +
+    "TIMESTAMP '2041-05-10 11:56:53.685247Z'"
+
   // The long's end as a double, 2^63: a TRY cast nulls a lane at or past it (or below its negation,
   // which is inside), so such a lane never meets the bounded form's window.
   private val longEnd: String = "9.223372036854776E18"
@@ -1087,11 +1113,16 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
         domain = Some(
           s"$dayBound AND ym BETWEEN ${ymLiteral(-maxMonths)} AND ${ymLiteral(-minMonths)}")),
       Row("make_ym_interval(year(d), month(d))",
-        "the operands must be bounded - over a bare int column the checked multiply inside "
-          + "it keeps its overflow test and declines", domain = Some(dayBound)),
+        "`m + 12 * y`, two checked operations in every mode, neither of which bounded operands "
+          + "can overflow", domain = Some(dayBound)),
       Row("make_ym_interval(year(d), month(d)) * 2",
         "a checked multiply, so bounded operands again: `ym * 2` over a stored interval "
           + "column declines", domain = Some(dayBound)),
+      Row("make_ym_interval(i, i)",
+        "over int columns a range guard on the years, inside which the product by twelve is "
+          + "exact, and a checked sum: a count past the int declines the batch in every mode, "
+          + "and the row engine raises",
+        domain = Some(s"i BETWEEN ${Int.MinValue / 13} AND ${Int.MaxValue / 13}")),
       Row("try_abs(ym)", "NULL on the one count whose negation overflows, where `abs(ym)` "
         + "declines the batch"),
       Row("try_negative(ym)", "NULL on the least count in every mode"),
@@ -1205,8 +1236,16 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
         domain = Some(s"i < ${Int.MaxValue}")),
       Row("i - 1", "checked under ANSI", domain = Some(s"i > ${Int.MinValue}")),
       Row("year(d) * 2",
-        "a multiply is checked, and only bounded operands take the check off: `i * 2` over "
-          + "a bare int column declines", domain = Some(dayBound)),
+        "a multiply is checked, and bounded operands take the check off", domain = Some(dayBound)),
+      Row("i * 3", "the checked multiply over an unbounded column (VARKA-95): the product's high "
+        + "word, from long lanes, against the low word's sign; an overflowing lane declines its "
+        + "batch under ANSI", domain = Some(tryDomain("try_multiply(i, 3)", "i"))),
+      Row("i * i", "two columns, the same test", domain = Some(tryDomain("try_multiply(i, i)",
+        "i"))),
+      Row("try_multiply(i, i)", "an overflowing lane is null, so the kernel declines nothing"),
+      Row("datediff(d2, d) * i", "a bounded day count by an unbounded column keeps the check",
+        domain = Some(s"$pairBound AND (if(d IS NULL OR d2 IS NULL OR i IS NULL, NULL, "
+          + "try_multiply(datediff(d2, d), i) IS NOT NULL))")),
       Row("-i", "checked under ANSI", domain = Some(s"i > ${Int.MinValue}")),
       Row("try_abs(i)", "NULL on `Int.MinValue`, the one input whose absolute value overflows, "
         + "in every mode; the kernel declines nothing"),
@@ -1250,7 +1289,7 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
       Row("try_multiply(s1, s2)", "an overflowing lane is null"))),
 
     // BIGINT arithmetic (VARKA-104): the int arms' nodes on the long lane, checked at 64 bits.
-    // A checked multiply over a bigint column declines, as an int one does; only a product the
+    // A checked multiply over a bigint column declines, having no wider lane; only a product the
     // long lattice bounds fuses under ANSI. The sums name their guards' own conditions
     // (VARKA-610), through the try_ form: a batch outside one holds an overflowing row however
     // the rows are batched.
@@ -1261,6 +1300,9 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
         domain = Some(tryDomain("try_subtract(l, l2)", "l", "l2"))),
       Row("l + 1", "a literal does not bound a bigint column, so the check stays",
         domain = Some(s"l < ${Long.MaxValue}")),
+      Row("CAST(i * i AS BIGINT) + l", "the checked int multiply in a kernel driven at the long "
+        + "lane, which computes one part of the product's high word (VARKA-95)",
+        domain = Some(tryDomain("try_add(CAST(try_multiply(i, i) AS BIGINT), l)", "i", "l"))),
       Row("CAST(i AS BIGINT) * 1000L", "a widened int times a literal cannot leave the long, "
         + "so the multiply fuses with no check; `l * 3` over a bigint column declines"),
       Row("-l", "negation raises on Long.MinValue only", domain = Some(s"l > ${Long.MinValue}")),
@@ -1652,7 +1694,21 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
           + s"AND CAST(dt AS BIGINT) BETWEEN ${Short.MinValue} AND ${Short.MaxValue}")),
       Row("try_cast(dt AS TINYINT)", "the whole seconds, null past the byte's range; the "
         + "division's 2^52 guard still declines; differential",
-        domain = Some(intervalCastDomain)))),
+        domain = Some(intervalCastDomain)),
+      // CAST(time AS <integral>): the whole seconds of the day, range-checked for a narrow
+      // target; Spark raises under ANSI and nulls under the legacy mode and TRY.
+      Row("CAST(t AS BIGINT)", "the whole seconds of the day, one division; no mode can fail; "
+        + "differential"),
+      Row("CAST(t AS INT)", "the whole seconds narrowed to the int lane, which holds every one; "
+        + "differential"),
+      Row("CAST(t AS SMALLINT)", "the whole seconds under the short's range guard, which raises "
+        + "under ANSI and nulls under the legacy mode; differential",
+        domain = Some("t < TIME'09:06:08'")),
+      Row("CAST(t AS TINYINT)", "the whole seconds under the byte's range guard, which raises "
+        + "under ANSI and nulls under the legacy mode; differential",
+        domain = Some("t < TIME'00:02:08'")),
+      Row("try_cast(t AS SMALLINT)", "the nulling guard over the short's range; differential"),
+      Row("try_cast(t AS TINYINT)", "the nulling guard over the byte's range; differential"))),
 
     Family("Integral cast predicates", predicates = true, Seq(
       Row("CAST(y1 AS BOOLEAN)", "x != 0, which cannot fail; exhaustive"),
@@ -1868,9 +1924,10 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
           s"SECOND AND INTERVAL '${daySecond(bucketWindow)}' DAY TO SECOND")),
       // time_bucket by one month (VARKA-664): the origin moved by whole months, the two AddMonths
       // counts under the month guard, which from the epoch is the count of months to the value. A
-      // wider width is over the chain cap of a mixed-lane kernel.
+      // wider width is 18 or 19 levels deep, over the chain cap of a mixed-lane kernel at 128 bits.
       Row("time_bucket(INTERVAL '1' MONTH, ntz)", "two month shifts of the origin's date, the " +
-        "later one where it is not past the value's date; a wider width passes the chain cap",
+        "later one where it is not past the value's date; a wider width by one more division, " +
+        "past the chain cap where a long vector has two lanes",
         domain = Some("unix_date(CAST(ntz AS DATE)) BETWEEN " +
           s"${LocalDate.EPOCH.plusMonths(minMonths).toEpochDay} AND " +
           s"${LocalDate.EPOCH.plusMonths(maxMonths + 1L).toEpochDay - 1}")))),
@@ -1902,12 +1959,23 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
       Row("extract(DAYOFWEEK_ISO FROM ntz)"),
       Row("next_day(ntz, 'MONDAY')"),
       Row("trunc(ntz, 'WEEK')"),
+      Row("datediff(ntz, ntz2)", "the days between the two dates; the time of day is dropped",
+        domain = Some(ntzDaysBetween)),
+      Row("date_diff(ntz, ntz2)", domain = Some(ntzDaysBetween)),
+      Row("date_add(ntz, 1)", "the date and a day; a DATE, where ntz + INTERVAL '1' DAY keeps " +
+        "the time", domain = Some(s"unix_date(CAST(ntz AS DATE)) < ${Int.MaxValue}")),
+      Row("date_sub(ntz, 1)",
+        domain = Some(s"unix_date(CAST(ntz AS DATE)) > ${Int.MinValue}")),
+      Row("dateadd(ntz, 7)",
+        domain = Some(s"unix_date(CAST(ntz AS DATE)) <= ${Int.MaxValue - 7}")),
       Row("add_months(ntz, i)", "the guarded date moved by a column month count",
         domain = Some(s"$ntzFieldDays AND i BETWEEN $minMonths AND $maxMonths")),
       Row("hour(ntz)", "the microsecond of the day divided; never guarded"),
       Row("minute(ntz)"),
       Row("second(ntz)", "the whole second, an int; the fraction of `extract(SECOND ...)` is a " +
         "decimal"),
+      Row("extract(SECOND FROM ntz)", "the microseconds of the minute, the unscaled value of a " +
+        "DECIMAL(8, 6)"),
       Row("CAST(ntz AS TIME(6))", "the nanosecond of the day, a multiple of a thousand"),
       Row("CAST(ntz AS TIME(3))", "truncated to milliseconds: a quotient and a product"),
       Row("CAST(ntz AS TIME(0))"),
@@ -1941,6 +2009,35 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
         "offset, and for a midnight that the clocks skipped the end of the gap; as " +
         "CAST(ntzy AS TIMESTAMP) in the forms it takes, and left to the row engine on an x86 " +
         "host of two 64-bit lanes in a zone whose offset changes", domain = Some(dyDayBound)),
+      // The conversions in zones given as literals, in place of the session's (VARKA-670).
+      Row("from_utc_timestamp(ltzy, 'America/Los_Angeles')", "the instant plus the literal " +
+        "zone's offset, whatever the session's zone is; in the forms of hour(ltzy)"),
+      Row("to_utc_timestamp(ltzy, 'America/Los_Angeles')", "the value read as a local time of " +
+        "the literal zone, less its offset; a repeated and a skipped time as in " +
+        "CAST(ntzy AS TIMESTAMP)"),
+      Row("hour(from_utc_timestamp(ltzy, 'Asia/Kathmandu'))", "a field in the session's zone " +
+        "over a conversion in another: a kernel holds both"),
+      Row("convert_timezone('America/Los_Angeles', 'Europe/Amsterdam', ntzy)", "the instant of " +
+        "the local time in the first zone, as CAST(ntzy AS TIMESTAMP) finds it, plus the second " +
+        "zone's offset; with no first zone, the session's"),
+      // date_trunc (VARKA-670): the cut is checked, or its day guarded as year(ltzy)'s is.
+      Row("date_trunc('SECOND', ltzy)", "the instant less what is past its second, in every " +
+        "zone; so is a cut to a millisecond, and one to a microsecond is the instant",
+        domain = Some(ltzyCutDays)),
+      Row("date_trunc('MINUTE', ltzy)", "as date_trunc('DAY', ltzy)", domain = Some(ltzyCutDays)),
+      Row("date_trunc('HOUR', ltzy)", "as date_trunc('DAY', ltzy)", domain = Some(ltzyCutDays)),
+      Row("date_trunc('DAY', ltzy)", "the local time less its time of day, and back to an " +
+        "instant by the offset the value had where the clocks repeated it; left to the row " +
+        "engine as CAST(dy AS TIMESTAMP) is", domain = Some(ltzyCutDays)),
+      Row("date_trunc('WEEK', ltzy)", "as date_trunc('MONTH', ltzy), over the date's Monday",
+        domain = Some(ltzyCutDays)),
+      Row("date_trunc('MONTH', ltzy)", "the midnight of the month's first day, as trunc of a " +
+        "date finds it, and back to an instant as from a day; a midnight that the clocks " +
+        "skipped is the end of the gap", domain = Some(ltzyFieldDays)),
+      Row("date_trunc('QUARTER', ltzy)", "as date_trunc('MONTH', ltzy)",
+        domain = Some(ltzyFieldDays)),
+      Row("date_trunc('YEAR', ltzy)", "as date_trunc('MONTH', ltzy)",
+        domain = Some(ltzyFieldDays)),
       Row("hour(ltzy + INTERVAL '1' HOUR)", "a zoned field over a computed timestamp: the " +
         "batch's offsets follow the operand's range, worked out from the column's range " +
         "(VARKA-688)", domain = Some(tryDomain("try_add(ltzy, INTERVAL '1' HOUR)", "ltzy"))),
@@ -1954,7 +2051,134 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
       Row("ltzy + INTERVAL '-1 02:30:00' DAY TO SECOND",
         "the whole days as above, then the rest of the interval on the instant",
         domain = Some(tryDomain("try_add(ltzy, INTERVAL '-1 02:30:00' DAY TO SECOND)",
-          "ltzy"))))),
+          "ltzy"))),
+      Row("year(ltzy)", "the date in the zone, held to the calendar lowering's range as " +
+        "year(ntz) is", domain = Some(ltzyFieldDays)),
+      Row("quarter(ltzy)", domain = Some(ltzyFieldDays)),
+      Row("month(ltzy)", domain = Some(ltzyFieldDays)),
+      Row("day(ltzy)", domain = Some(ltzyFieldDays)),
+      Row("dayofyear(ltzy)", domain = Some(ltzyFieldDays)),
+      Row("dayofweek(ltzy)", "the day of the week of the local date; exact over every day, so no " +
+        "guard"),
+      Row("weekday(ltzy)"),
+      Row("extract(DAYOFWEEK_ISO FROM ltzy)"),
+      Row("weekofyear(ltzy)", domain = Some(ltzyFieldDays)),
+      Row("extract(YEAROFWEEK FROM ltzy)", domain = Some(ltzyFieldDays)),
+      Row("last_day(ltzy)", domain = Some(ltzyFieldDays)),
+      Row("next_day(ltzy, 'MONDAY')"),
+      Row("trunc(ltzy, 'YEAR')", domain = Some(ltzyFieldDays)),
+      Row("trunc(ltzy, 'QUARTER')", domain = Some(ltzyFieldDays)),
+      Row("trunc(ltzy, 'MONTH')", domain = Some(ltzyFieldDays)),
+      Row("trunc(ltzy, 'WEEK')"),
+      Row("datediff(ltzy, dy)", "the days between the local date and a date",
+        domain = Some(ltzyDaysFromDy)),
+      Row("date_diff(ltzy, dy)", domain = Some(ltzyDaysFromDy)),
+      Row("date_add(ltzy, 1)", "the local date and a day; a DATE, not the instant " +
+        "ltzy + INTERVAL '1' DAY gives",
+        domain = Some(s"unix_date(CAST(ltzy AS DATE)) < ${Int.MaxValue}")),
+      Row("date_sub(ltzy, 1)",
+        domain = Some(s"unix_date(CAST(ltzy AS DATE)) > ${Int.MinValue}")),
+      Row("dateadd(ltzy, 7)",
+        domain = Some(s"unix_date(CAST(ltzy AS DATE)) <= ${Int.MaxValue - 7}")),
+      Row("add_months(ltzy, 1)", "the guarded local date moved by a month; a DATE",
+        domain = Some(ltzyFieldDays)),
+      Row("add_months(ltzy, i)",
+        domain = Some(s"$ltzyFieldDays AND i BETWEEN $minMonths AND $maxMonths")),
+      Row("ltzy - TIMESTAMP '2021-06-01 00:00:00'", "the difference of the two local times, " +
+        "checked, so that a day in which the clocks move is one day; the difference of the " +
+        "instants in a zone of one offset",
+        domain = Some(tryDomain("try_subtract(ltzy, TIMESTAMP '2021-06-01 00:00:00')", "ltzy"))),
+      Row("ltzy - INTERVAL '1' DAY", "as ltzy + INTERVAL '1' DAY, by the negated literal",
+        domain = Some(tryDomain("try_subtract(ltzy, INTERVAL '1' DAY)", "ltzy"))),
+      Row("ltzy - dy", "the date is the instant at which it begins in the zone, as " +
+        "CAST(dy AS TIMESTAMP), and is left to the row engine as that is",
+        domain = Some(dyDayBound)),
+      Row("timestampdiff(HOUR, TIMESTAMP '2021-06-01 00:00:00', ltzy)", "the difference's whole " +
+        "days, then the hours in the rest; each quotient is truncated toward zero",
+        domain = Some(tryDomain("try_subtract(ltzy, TIMESTAMP '2021-06-01 00:00:00')", "ltzy"))),
+      Row("timestampdiff(HOUR, dy, ltzy)", "from the instant at which the date begins",
+        domain = Some(dyDayBound)),
+      Row("timestampdiff(DAY, dy, ltzy)", "the difference of the local times over a day, " +
+        "truncated toward zero", domain = Some(dyDayBound)),
+      Row("timestampdiff(WEEK, dy, ltzy)", domain = Some(dyDayBound)),
+      Row("timestampdiff(MICROSECOND, dy, ltzy)", "the difference itself",
+        domain = Some(dyDayBound)),
+      Row("timestampdiff(MONTH, TIMESTAMP '2019-08-20 12:00:00', ltzy)", "the whole months from " +
+        "the start's local date to the day its whole days end on, both guarded as year(ltzy)'s " +
+        "is; where a long vector has two lanes a comparison of it is past the chain cap",
+        domain = Some(ltzyFieldDays)),
+      Row("timestampdiff(QUARTER, ltzy, TIMESTAMP '2019-08-20 12:00:00')", "three months, " +
+        "truncated toward zero", domain = Some(ltzyFieldDays)),
+      Row("timestampdiff(YEAR, TIMESTAMP '2019-08-20 12:00:00', ltzy)", "twelve months, " +
+        "truncated toward zero", domain = Some(ltzyFieldDays)),
+      Row("timestampdiff(MONTH, dy, ltzy)", "from the instant at which the date begins; past " +
+        "the chain cap where a long vector has two lanes",
+        domain = Some(s"$ltzyFieldDays AND unix_date(dy) BETWEEN " +
+          s"${VarkaRangeAnalysis.NTZ_MIN_DAYS} AND ${VarkaChrono.NARROW_MAX_DAYS}")),
+      Row("ltzy + (ntzy - TIMESTAMP_NTZ '2021-06-01 00:00:00')", "an interval that differs by " +
+        "row: its whole days, truncated toward zero, move the local time, and its rest the instant",
+        domain = Some(tryDomain("try_add(ltzy, ntzy - TIMESTAMP_NTZ '2021-06-01 00:00:00')",
+          "ltzy", "ntzy"))),
+      Row("ltzy - (ntzy - TIMESTAMP_NTZ '2021-06-01 00:00:00')", "the sum with the interval's " +
+        "checked negation",
+        domain = Some(tryDomain("try_subtract(ltzy, ntzy - TIMESTAMP_NTZ '2021-06-01 00:00:00')",
+          "ltzy", "ntzy"))),
+      Row("timestampadd(DAY, unix_date(dy) - 18628, ltzy)", "a count of calendar days in the " +
+        "zone, guarded to the products by a day that a long holds",
+        domain = Some(tryDomain(
+          "try_add(ltzy, try_multiply(INTERVAL '1' DAY, unix_date(dy) - 18628))", "ltzy", "dy"))),
+      Row("timestampadd(WEEK, 1, ltzy)", "as ltzy + INTERVAL '7' DAY",
+        domain = Some(tryDomain("try_add(ltzy, INTERVAL '7' DAY)", "ltzy"))),
+      Row("make_timestamp(dy, t)", "the local time make_timestamp_ntz makes, and then the " +
+        "instant in the session zone, as the cast of a TIMESTAMP_NTZ has it",
+        domain = Some(dyTimeDomain)),
+      Row("make_timestamp(dy, t, 'America/Los_Angeles')", "as make_timestamp(dy, t), in the " +
+        "literal zone", domain = Some(dyTimeDomain)),
+      Row("make_timestamp(dy)", "the time is midnight; one that the clocks skipped moves later " +
+        "by the length of the gap, where CAST(dy AS TIMESTAMP) is the end of the gap",
+        domain = Some(dyDayBound)),
+      Row("make_timestamp_ltz(dy, t)", "as make_timestamp(dy, t)", domain = Some(dyTimeDomain)),
+      Row("try_make_timestamp(dy, t)", "as make_timestamp(dy, t); of a date and a time Spark's " +
+        "try_ form raises as the plain one does", domain = Some(dyTimeDomain)),
+      Row("try_make_timestamp_ltz(dy, t)", "as try_make_timestamp(dy, t)",
+        domain = Some(dyTimeDomain)),
+      Row("CAST(t AS TIMESTAMP)", "the query's current date at the time of day: the optimizer " +
+        "rewrites the cast to make_timestamp of the date literal",
+        domain = Some(tryDomain("try_make_timestamp_ntz(current_date(), t)", "t"))),
+      Row("extract(SECOND FROM ltzy)", "the microseconds of the local minute, the unscaled value " +
+        "of a DECIMAL(8, 6)"),
+      Row("extract(YEAR FROM ltzy)", "as year(ltzy)", domain = Some(ltzyFieldDays)),
+      Row("time_bucket(INTERVAL '15' MINUTE, ltzy)", "counted from the origin's instant, so it " +
+        "reads no zone: the TIMESTAMP_NTZ kernel. So is any width under a day, and one of days " +
+        "in a zone of one offset", domain = Some(ltzyCutDays)),
+      Row("time_bucket(INTERVAL '7' DAY, ltzy)", "a whole number of days on the clock from the " +
+        "origin's local time: of the bucket the local time falls in and its two neighbours, each " +
+        "start back to an instant by the origin's offset, the last one not past the row's",
+        domain = Some(ltzyWeekBucketDays)),
+      // Months move the local date, guarded as year(ltzy)'s is. A column of counts is of a year
+      // either way here: a batch with the extremes of `i` or `ym` spans too many changes.
+      Row("ltzy + INTERVAL '1' MONTH", "the local date moved by add_months and the time of day " +
+        "kept, and back to an instant as ltzy + INTERVAL '1' DAY is", domain = Some(ltzyFieldDays)),
+      Row("ltzy - INTERVAL '1' MONTH", "as ltzy + INTERVAL '1' MONTH, by the negated literal",
+        domain = Some(ltzyFieldDays)),
+      Row("ltzy - CAST(hour(t) - 12 AS INTERVAL MONTH)", "a count that differs by row, negated " +
+        "and held to the range of the month arithmetic",
+        domain = Some(s"$ltzyFieldDays AND hour(t) - 12 BETWEEN ${-maxMonths} AND ${-minMonths}")),
+      Row("timestampadd(MONTH, hour(t) - 12, ltzy)", "a count of months, held to that range",
+        domain = Some(s"$ltzyFieldDays AND hour(t) - 12 BETWEEN $minMonths AND $maxMonths")),
+      Row("timestampadd(QUARTER, 1, ltzy)", "as ltzy + INTERVAL '3' MONTH",
+        domain = Some(ltzyFieldDays)),
+      Row("timestampadd(YEAR, -1, ltzy)", "as ltzy - INTERVAL '12' MONTH",
+        domain = Some(ltzyFieldDays)),
+      // A calendar step and a field or the date of its result: int and long lanes, 23 and 21 deep.
+      Row("hour(ltzy + INTERVAL '1' MONTH)", "the sum, and hour(ltzy) of it; past the chain cap " +
+        "where a long vector has two lanes", domain = Some(ltzyFieldDays)),
+      Row("CAST(date_trunc('MONTH', ltzy) AS DATE)", "the cut, and the local date of it; past " +
+        "the chain cap where a long vector has two lanes", domain = Some(ltzyFieldDays)),
+      // A unit under a day is added to the instant in every zone: the TIMESTAMP_NTZ kernel.
+      timestampAddDomain("HOUR", "INTERVAL '1' HOUR", "i", None, "ts"),
+      timestampAddDomain("HOUR", "INTERVAL '1' HOUR", "l",
+        Some(Long.MaxValue / MICROS_PER_HOUR), "ts"))),
     Family("TIMESTAMP in the session time zone, in a condition", predicates = true, Seq(
       Row("hour(ltzy) > 12"),
       Row("CAST(ltzy AS DATE) = d"),
@@ -2018,6 +2242,25 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
       Row("CASE WHEN ts < ts2 THEN ts ELSE ts2 END"),
       Row("if(ts IS NULL, ts2, ts)"),
       Row("coalesce(ts, ts2)"))),
+    // CAST(timestamp AS <integral>): the whole seconds since the epoch, which no time zone moves.
+    Family("Casts of TIMESTAMP columns to integral types", predicates = false, Seq(
+      Row("CAST(ts AS BIGINT)", "the seconds rounded down, exact over every long: the shifted " +
+        "count is split in two and one bounded division taken; no mode can fail"),
+      Row("CAST(ts AS INT)", "the seconds under the int's range guard, which raises under ANSI " +
+        "and nulls under the legacy mode", domain = Some(
+          "ts BETWEEN TIMESTAMP '1901-12-13 20:45:52Z' AND " +
+          "TIMESTAMP '2038-01-19 03:14:07.999999Z'")),
+      Row("CAST(ts AS SMALLINT)", "the seconds under the short's range guard", domain = Some(
+        "ts BETWEEN TIMESTAMP '1969-12-31 14:53:52Z' AND " +
+        "TIMESTAMP '1970-01-01 09:06:07.999999Z'")),
+      Row("try_cast(ts AS TINYINT)", "the nulling guard over the byte's range"))),
+    // CAST(<integral> AS timestamp): the seconds in microseconds, saturating, so total.
+    Family("Casts of integral columns to TIMESTAMP", predicates = false, Seq(
+      Row("CAST(l AS TIMESTAMP)", "the product with a million, and an end of the long past it, " +
+        "as Spark saturates in every mode"),
+      Row("CAST(i AS TIMESTAMP)", "one multiply, which an int cannot take past a long"),
+      Row("CAST(s1 AS TIMESTAMP)"),
+      Row("CAST(y1 AS TIMESTAMP)"))),
     Family("Null family on TIMESTAMP columns", predicates = false, Seq(
       Row("nvl(ts, ts2)"),
       Row("ifnull(ts, ts2)"),
@@ -2085,6 +2328,41 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
   )
 
   private def coverageRows5: Seq[Family] = Seq(
+    // The conversions between a timestamp and a count since the epoch (row 667). A TIMESTAMP and
+    // a TIMESTAMP_NTZ are both their microseconds, so no row reads a time zone.
+    Family("Conversions with the epoch", predicates = false, Seq(
+      Row("timestamp_seconds(l)", "multiplyExact in every mode: the count guarded to the " +
+        "seconds whose microseconds a long holds, then one multiply",
+        domain = Some(s"l BETWEEN ${-secondBound} AND $secondBound")),
+      Row("timestamp_seconds(i)", "an int column, widened; its product cannot leave a long, " +
+        "so no guard"),
+      Row("timestamp_seconds(s1)"),
+      Row("timestamp_seconds(y1)"),
+      Row("timestamp_seconds(x)", "NaN and the infinities null, any other value times 10^6 in " +
+        "the double lane and truncated to a long, saturating in every mode; below emit level 3 " +
+        "a batch past 2^51 microseconds is declined; declined at an unknown level",
+        domain = Some("x BETWEEN -2251799813.0D AND 2251799813.0D OR " +
+          "isnan(x) OR abs(x) = CAST('Infinity' AS DOUBLE)")),
+      Row("timestamp_seconds(f)", "the float widened exactly, then the same",
+        domain = Some("f BETWEEN -2251799808.0F AND 2251799808.0F OR " +
+          "isnan(f) OR abs(f) = CAST('Infinity' AS FLOAT)")),
+      Row("timestamp_millis(l)", "the same guard at the milliseconds",
+        domain = Some(s"l BETWEEN ${-Long.MaxValue / MICROS_PER_MILLIS} AND " +
+          s"${Long.MaxValue / MICROS_PER_MILLIS}")),
+      Row("timestamp_millis(i)"),
+      Row("timestamp_millis(s1)"),
+      Row("timestamp_millis(y1)"),
+      Row("timestamp_micros(l)", "the count itself"),
+      Row("timestamp_micros(i)", "the int column widened"),
+      Row("timestamp_micros(s1)"),
+      Row("timestamp_micros(y1)"),
+      Row("unix_seconds(ts)", "the floor division by 10^6 over every long: the shifted count " +
+        "is split in two and one bounded division taken"),
+      Row("unix_seconds(ntz)"),
+      Row("unix_millis(ts)", "the same split at 10^3"),
+      Row("unix_millis(ntz)"),
+      Row("unix_micros(ts)", "the microseconds themselves"),
+      Row("unix_micros(ntz)"))),
     // DOUBLE and FLOAT on their own lanes (VARKA-341), in Spark's order: NaN equals NaN and is
     // above every other value, and -0.0 equals 0.0. A comparison is the IEEE compare corrected
     // for NaN, and every pick moves the bits, so a NaN's payload and a zero's sign pass
@@ -2351,6 +2629,8 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
       Row("xxhash64(t)"),
       Row("hash(ntz)", "a TIMESTAMP_NTZ is its microseconds"),
       Row("xxhash64(ntz)"),
+      Row("hash(ts)", "a TIMESTAMP is its microseconds too, whatever the time zone"),
+      Row("xxhash64(ts)"),
       Row("hash(x)", "the bits of the canonical double: -0.0 hashes as 0.0 and every NaN as "
         + "the one NaN, Spark's genHashDouble"),
       Row("xxhash64(x)"),
@@ -2430,6 +2710,17 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
         domain = Some(VarkaMatrixRuns.LONG_WINDOW_DOMAIN)),
       Row("CAST(l AS FLOAT)", "rounded to odd without a mask at emit level 2, one "
         + "convertShape at level 3; declined at an unknown level"),
+      // Between a timestamp and a floating type: seconds, by one double operation with a million.
+      Row("CAST(ts AS DOUBLE)", "the count converted and divided, both rounded as Java rounds; " +
+        "below emit level 3 a batch past 2^51 microseconds, the year 2041, is declined",
+        domain = Some(instantWindow)),
+      Row("CAST(ts AS FLOAT)", "that quotient narrowed", domain = Some(instantWindow)),
+      Row("CAST(x AS TIMESTAMP)", "the product truncated to a long; ANSI declines a batch " +
+        "holding NaN, an infinity or a product past a long, LEGACY nulls the first two and " +
+        "saturates; below emit level 3 a batch past 2^51 microseconds is declined",
+        domain = Some("x BETWEEN -2251799813.0D AND 2251799813.0D")),
+      Row("CAST(f AS TIMESTAMP)", "the float widened exactly, then the same",
+        domain = Some("f BETWEEN -2251799552.0F AND 2251799552.0F")),
       // A choice's condition of the other kind than its values, crossed to their lane (2.2.1).
       Row("CASE WHEN f > 1.5F THEN i END", "the float condition crossed to the int values' lane"),
       Row("IF(i > 3, x, x2)", "the int condition crossed up to the double values by its word"),
@@ -2664,6 +2955,8 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
       Row("CAST(d16s9 AS DECIMAL(36, 29))", "a 64-bit value times 10^20, the constant's two "
         + "words"),
       Row("CAST(l AS DECIMAL(38, 4))", "a BIGINT times 10^4, its 19 integral digits kept"),
+      Row("CAST(ts AS DECIMAL(20, 6))", "the microseconds, which are the unscaled value at scale "
+        + "6, sign-extended"),
       Row("d38 + d9s4", "capped at DECIMAL(38, 4): d38 times 10^2 behind the guard |d38| <= "
         + "10^36 - 1, both words then checked against 10^38 - 1 (VARKA-360c2); it fuses at "
         + "four and eight long lanes only: 25 levels (maxChainDepth measured: compiles at 25, "
@@ -2814,7 +3107,21 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
         + "multiply: the target's precision check moved onto the operand, so the multiply "
         + "never wraps", domain = Some("abs(d9) < 100000")),
       Row("CAST(CAST(l AS DECIMAL(18, 2)) AS BIGINT)", "the bigint guarded below 10^16, then "
-        + "times 100", domain = Some("l > -10000000000000000 AND l < 10000000000000000")))),
+        + "times 100, and the truncation's guard below 2^54, the narrower of the two",
+        domain = Some("l BETWEEN -180143985094819 AND 180143985094819")),
+      Row("CAST(ym AS DECIMAL(10, 2))", "the month count under a guard of eight digits, times "
+        + "100; past it Spark raises under LEGACY too",
+        domain = Some("CAST(ym AS INT) BETWEEN -99999999 AND 99999999")),
+      Row("CAST(ymy AS DECIMAL(20, 5))", "the whole years, the months divided by 12 toward zero, "
+        + "as a pair; every count fits, so no mode can fail"),
+      Row("try_cast(ym AS DECIMAL(10, 2))", "the same guard nulling the lane"),
+      Row("CAST(d18 AS TIMESTAMP)", "the seconds in microseconds: the unscaled value times 10^4, "
+        + "whose low 64 bits are Spark's answer past a long too"),
+      Row("CAST(d16s9 AS TIMESTAMP)", "past six digits of scale the quotient by 10^3, truncated"),
+      Row("CAST(CAST(ts AS DECIMAL(18, 6)) AS BIGINT)", "the microseconds are the unscaled value "
+        + "at scale 6, behind the precision check, then the truncation, whose division's guard "
+        + "declines a batch past 2^58 microseconds, the year 11103",
+        domain = Some("abs(CAST(ts AS DECIMAL(20, 6))) < 288230376151.711744")))),
 
     Family("Decimal cast predicates", predicates = true, Seq(
       Row("CAST(d9 AS BOOLEAN)", "the unscaled value against zero, which cannot fail"),
@@ -3782,6 +4089,11 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
     "dt * 1.5" -> Proved("dt_arith.smt2"),
     "dt / 1.5" -> Proved("dt_arith.smt2"),
     "extract(DAY FROM dt)" -> Proved("long_divide.smt2"),
+    "CAST(ts AS BIGINT)" -> Proved("long_divide.smt2"),
+    "unix_seconds(ts)" -> Proved("long_divide.smt2"),
+    "unix_seconds(ntz)" -> Proved("long_divide.smt2"),
+    "unix_millis(ts)" -> Proved("long_divide.smt2"),
+    "unix_millis(ntz)" -> Proved("long_divide.smt2"),
     "ym / 12" -> Proved("ym_divide.smt2"),
     "ym / -7" -> Proved("ym_divide.smt2"),
     "extract(YEAR FROM ym)" -> Refined("extract(YEAR FROM ym)"),
@@ -3815,6 +4127,12 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
       "VarkaEmitterFloatDecimalCastSuite",
       "a double cast to a decimal of 18 digits or fewer is Spark's unscaled value"),
     "CAST(CAST(f AS DECIMAL(9, 1)) AS BIGINT)" -> Differential,
+    // decimal_casts.smt2 states no interval's count and no pair.
+    "CAST(ym AS DECIMAL(10, 2))" -> Differential,
+    "CAST(ymy AS DECIMAL(20, 5))" -> Differential,
+    "try_cast(ym AS DECIMAL(10, 2))" -> Differential,
+    // decimal_casts.smt2 states a rescale up behind a guard, and this one has none: it wraps.
+    "CAST(d18 AS TIMESTAMP)" -> Differential,
     // The casts with TIMESTAMP_NTZ (VARKA-338): the floor division proven over every long, and
     // the multiply's guard and factor, read from the compiled tree, held to multiplyExact over
     // every int day (the kernel itself runs at the guard's edges).

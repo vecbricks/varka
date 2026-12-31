@@ -80,6 +80,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaZoneNodes.To
  *     -f class=VarkaZoneStepBenchmark -f runner=ubuntu-24.04-arm \
  *     -f extra-java-options="$EXCLUDE"
  * </pre>
+ * The files are named for the CPU the run drew and for its {@code MaxVectorSize}.
  */
 public class VarkaZoneStepBenchmark extends VarkaBenchmarkBase {
 

@@ -17271,6 +17271,2041 @@
 (check-sat)
 (pop 1)
 
+; d = 73828125
+
+(echo "d = 73828125: the conversion form's quotients for 0 < v < 2^53 lie in binades 2^-26 to 2^-79: expect unsat")
+(push 1)
+(declare-const v Int)
+(assert (and (<= 1 v) (< v 9007199254740992)))
+(assert (not (and (>= (* v 604462909807314587353088) 332492316239462400000000) (not (>= (* v 67108864) 664984632478924800000000)))))
+(check-sat)
+(pop 1)
+
+(echo "d = 73828125: the conversion form is v / d for 0 < |v| < 2^53, quotient in binade 2^-25: expect unsat")
+(push 1)
+(declare-const v Int)
+(declare-const M Int)
+(declare-const r Int)
+(assert (and (< 0 (abs v)) (< (abs v) 9007199254740992)))
+; L2D leaves v as it is (the lemma); |v| / |d| rounds to M * 2^-25; D2L truncates it
+(assert (jdouble.rne (abs v) 73828125 M 1 33554432))
+(assert (jdouble.d2l.mag r M 1 33554432))
+(assert (not (= (ite (= (< v 0) false) r (- r)) (jlong.div v 73828125))))
+(check-sat)
+(pop 1)
+
+(echo "d = 73828125: the conversion form is v / d for 0 < |v| < 2^53, quotient in binade 2^-26: expect unsat")
+(push 1)
+(declare-const v Int)
+(declare-const M Int)
+(declare-const r Int)
+(assert (and (< 0 (abs v)) (< (abs v) 9007199254740992)))
+; L2D leaves v as it is (the lemma); |v| / |d| rounds to M * 2^-26; D2L truncates it
+(assert (jdouble.rne (abs v) 73828125 M 1 67108864))
+(assert (jdouble.d2l.mag r M 1 67108864))
+(assert (not (= (ite (= (< v 0) false) r (- r)) (jlong.div v 73828125))))
+(check-sat)
+(pop 1)
+
+(echo "d = 73828125: the conversion form is v / d for 0 < |v| < 2^53, quotient in binade 2^-27: expect unsat")
+(push 1)
+(declare-const v Int)
+(declare-const M Int)
+(declare-const r Int)
+(assert (and (< 0 (abs v)) (< (abs v) 9007199254740992)))
+; L2D leaves v as it is (the lemma); |v| / |d| rounds to M * 2^-27; D2L truncates it
+(assert (jdouble.rne (abs v) 73828125 M 1 134217728))
+(assert (jdouble.d2l.mag r M 1 134217728))
+(assert (not (= (ite (= (< v 0) false) r (- r)) (jlong.div v 73828125))))
+(check-sat)
+(pop 1)
+
+(echo "d = 73828125: the conversion form is v / d for 0 < |v| < 2^53, quotient in binade 2^-28: expect unsat")
+(push 1)
+(declare-const v Int)
+(declare-const M Int)
+(declare-const r Int)
+(assert (and (< 0 (abs v)) (< (abs v) 9007199254740992)))
+; L2D leaves v as it is (the lemma); |v| / |d| rounds to M * 2^-28; D2L truncates it
+(assert (jdouble.rne (abs v) 73828125 M 1 268435456))
+(assert (jdouble.d2l.mag r M 1 268435456))
+(assert (not (= (ite (= (< v 0) false) r (- r)) (jlong.div v 73828125))))
+(check-sat)
+(pop 1)
+
+(echo "d = 73828125: the conversion form is v / d for 0 < |v| < 2^53, quotient in binade 2^-29: expect unsat")
+(push 1)
+(declare-const v Int)
+(declare-const M Int)
+(declare-const r Int)
+(assert (and (< 0 (abs v)) (< (abs v) 9007199254740992)))
+; L2D leaves v as it is (the lemma); |v| / |d| rounds to M * 2^-29; D2L truncates it
+(assert (jdouble.rne (abs v) 73828125 M 1 536870912))
+(assert (jdouble.d2l.mag r M 1 536870912))
+(assert (not (= (ite (= (< v 0) false) r (- r)) (jlong.div v 73828125))))
+(check-sat)
+(pop 1)
+
+(echo "d = 73828125: the conversion form is v / d for 0 < |v| < 2^53, quotient in binade 2^-30: expect unsat")
+(push 1)
+(declare-const v Int)
+(declare-const M Int)
+(declare-const r Int)
+(assert (and (< 0 (abs v)) (< (abs v) 9007199254740992)))
+; L2D leaves v as it is (the lemma); |v| / |d| rounds to M * 2^-30; D2L truncates it
+(assert (jdouble.rne (abs v) 73828125 M 1 1073741824))
+(assert (jdouble.d2l.mag r M 1 1073741824))
+(assert (not (= (ite (= (< v 0) false) r (- r)) (jlong.div v 73828125))))
+(check-sat)
+(pop 1)
+
+(echo "d = 73828125: the conversion form is v / d for 0 < |v| < 2^53, quotient in binade 2^-31: expect unsat")
+(push 1)
+(declare-const v Int)
+(declare-const M Int)
+(declare-const r Int)
+(assert (and (< 0 (abs v)) (< (abs v) 9007199254740992)))
+; L2D leaves v as it is (the lemma); |v| / |d| rounds to M * 2^-31; D2L truncates it
+(assert (jdouble.rne (abs v) 73828125 M 1 2147483648))
+(assert (jdouble.d2l.mag r M 1 2147483648))
+(assert (not (= (ite (= (< v 0) false) r (- r)) (jlong.div v 73828125))))
+(check-sat)
+(pop 1)
+
+(echo "d = 73828125: the conversion form is v / d for 0 < |v| < 2^53, quotient in binade 2^-32: expect unsat")
+(push 1)
+(declare-const v Int)
+(declare-const M Int)
+(declare-const r Int)
+(assert (and (< 0 (abs v)) (< (abs v) 9007199254740992)))
+; L2D leaves v as it is (the lemma); |v| / |d| rounds to M * 2^-32; D2L truncates it
+(assert (jdouble.rne (abs v) 73828125 M 1 4294967296))
+(assert (jdouble.d2l.mag r M 1 4294967296))
+(assert (not (= (ite (= (< v 0) false) r (- r)) (jlong.div v 73828125))))
+(check-sat)
+(pop 1)
+
+(echo "d = 73828125: the conversion form is v / d for 0 < |v| < 2^53, quotient in binade 2^-33: expect unsat")
+(push 1)
+(declare-const v Int)
+(declare-const M Int)
+(declare-const r Int)
+(assert (and (< 0 (abs v)) (< (abs v) 9007199254740992)))
+; L2D leaves v as it is (the lemma); |v| / |d| rounds to M * 2^-33; D2L truncates it
+(assert (jdouble.rne (abs v) 73828125 M 1 8589934592))
+(assert (jdouble.d2l.mag r M 1 8589934592))
+(assert (not (= (ite (= (< v 0) false) r (- r)) (jlong.div v 73828125))))
+(check-sat)
+(pop 1)
+
+(echo "d = 73828125: the conversion form is v / d for 0 < |v| < 2^53, quotient in binade 2^-34: expect unsat")
+(push 1)
+(declare-const v Int)
+(declare-const M Int)
+(declare-const r Int)
+(assert (and (< 0 (abs v)) (< (abs v) 9007199254740992)))
+; L2D leaves v as it is (the lemma); |v| / |d| rounds to M * 2^-34; D2L truncates it
+(assert (jdouble.rne (abs v) 73828125 M 1 17179869184))
+(assert (jdouble.d2l.mag r M 1 17179869184))
+(assert (not (= (ite (= (< v 0) false) r (- r)) (jlong.div v 73828125))))
+(check-sat)
+(pop 1)
+
+(echo "d = 73828125: the conversion form is v / d for 0 < |v| < 2^53, quotient in binade 2^-35: expect unsat")
+(push 1)
+(declare-const v Int)
+(declare-const M Int)
+(declare-const r Int)
+(assert (and (< 0 (abs v)) (< (abs v) 9007199254740992)))
+; L2D leaves v as it is (the lemma); |v| / |d| rounds to M * 2^-35; D2L truncates it
+(assert (jdouble.rne (abs v) 73828125 M 1 34359738368))
+(assert (jdouble.d2l.mag r M 1 34359738368))
+(assert (not (= (ite (= (< v 0) false) r (- r)) (jlong.div v 73828125))))
+(check-sat)
+(pop 1)
+
+(echo "d = 73828125: the conversion form is v / d for 0 < |v| < 2^53, quotient in binade 2^-36: expect unsat")
+(push 1)
+(declare-const v Int)
+(declare-const M Int)
+(declare-const r Int)
+(assert (and (< 0 (abs v)) (< (abs v) 9007199254740992)))
+; L2D leaves v as it is (the lemma); |v| / |d| rounds to M * 2^-36; D2L truncates it
+(assert (jdouble.rne (abs v) 73828125 M 1 68719476736))
+(assert (jdouble.d2l.mag r M 1 68719476736))
+(assert (not (= (ite (= (< v 0) false) r (- r)) (jlong.div v 73828125))))
+(check-sat)
+(pop 1)
+
+(echo "d = 73828125: the conversion form is v / d for 0 < |v| < 2^53, quotient in binade 2^-37: expect unsat")
+(push 1)
+(declare-const v Int)
+(declare-const M Int)
+(declare-const r Int)
+(assert (and (< 0 (abs v)) (< (abs v) 9007199254740992)))
+; L2D leaves v as it is (the lemma); |v| / |d| rounds to M * 2^-37; D2L truncates it
+(assert (jdouble.rne (abs v) 73828125 M 1 137438953472))
+(assert (jdouble.d2l.mag r M 1 137438953472))
+(assert (not (= (ite (= (< v 0) false) r (- r)) (jlong.div v 73828125))))
+(check-sat)
+(pop 1)
+
+(echo "d = 73828125: the conversion form is v / d for 0 < |v| < 2^53, quotient in binade 2^-38: expect unsat")
+(push 1)
+(declare-const v Int)
+(declare-const M Int)
+(declare-const r Int)
+(assert (and (< 0 (abs v)) (< (abs v) 9007199254740992)))
+; L2D leaves v as it is (the lemma); |v| / |d| rounds to M * 2^-38; D2L truncates it
+(assert (jdouble.rne (abs v) 73828125 M 1 274877906944))
+(assert (jdouble.d2l.mag r M 1 274877906944))
+(assert (not (= (ite (= (< v 0) false) r (- r)) (jlong.div v 73828125))))
+(check-sat)
+(pop 1)
+
+(echo "d = 73828125: the conversion form is v / d for 0 < |v| < 2^53, quotient in binade 2^-39: expect unsat")
+(push 1)
+(declare-const v Int)
+(declare-const M Int)
+(declare-const r Int)
+(assert (and (< 0 (abs v)) (< (abs v) 9007199254740992)))
+; L2D leaves v as it is (the lemma); |v| / |d| rounds to M * 2^-39; D2L truncates it
+(assert (jdouble.rne (abs v) 73828125 M 1 549755813888))
+(assert (jdouble.d2l.mag r M 1 549755813888))
+(assert (not (= (ite (= (< v 0) false) r (- r)) (jlong.div v 73828125))))
+(check-sat)
+(pop 1)
+
+(echo "d = 73828125: the conversion form is v / d for 0 < |v| < 2^53, quotient in binade 2^-40: expect unsat")
+(push 1)
+(declare-const v Int)
+(declare-const M Int)
+(declare-const r Int)
+(assert (and (< 0 (abs v)) (< (abs v) 9007199254740992)))
+; L2D leaves v as it is (the lemma); |v| / |d| rounds to M * 2^-40; D2L truncates it
+(assert (jdouble.rne (abs v) 73828125 M 1 1099511627776))
+(assert (jdouble.d2l.mag r M 1 1099511627776))
+(assert (not (= (ite (= (< v 0) false) r (- r)) (jlong.div v 73828125))))
+(check-sat)
+(pop 1)
+
+(echo "d = 73828125: the conversion form is v / d for 0 < |v| < 2^53, quotient in binade 2^-41: expect unsat")
+(push 1)
+(declare-const v Int)
+(declare-const M Int)
+(declare-const r Int)
+(assert (and (< 0 (abs v)) (< (abs v) 9007199254740992)))
+; L2D leaves v as it is (the lemma); |v| / |d| rounds to M * 2^-41; D2L truncates it
+(assert (jdouble.rne (abs v) 73828125 M 1 2199023255552))
+(assert (jdouble.d2l.mag r M 1 2199023255552))
+(assert (not (= (ite (= (< v 0) false) r (- r)) (jlong.div v 73828125))))
+(check-sat)
+(pop 1)
+
+(echo "d = 73828125: the conversion form is v / d for 0 < |v| < 2^53, quotient in binade 2^-42: expect unsat")
+(push 1)
+(declare-const v Int)
+(declare-const M Int)
+(declare-const r Int)
+(assert (and (< 0 (abs v)) (< (abs v) 9007199254740992)))
+; L2D leaves v as it is (the lemma); |v| / |d| rounds to M * 2^-42; D2L truncates it
+(assert (jdouble.rne (abs v) 73828125 M 1 4398046511104))
+(assert (jdouble.d2l.mag r M 1 4398046511104))
+(assert (not (= (ite (= (< v 0) false) r (- r)) (jlong.div v 73828125))))
+(check-sat)
+(pop 1)
+
+(echo "d = 73828125: the conversion form is v / d for 0 < |v| < 2^53, quotient in binade 2^-43: expect unsat")
+(push 1)
+(declare-const v Int)
+(declare-const M Int)
+(declare-const r Int)
+(assert (and (< 0 (abs v)) (< (abs v) 9007199254740992)))
+; L2D leaves v as it is (the lemma); |v| / |d| rounds to M * 2^-43; D2L truncates it
+(assert (jdouble.rne (abs v) 73828125 M 1 8796093022208))
+(assert (jdouble.d2l.mag r M 1 8796093022208))
+(assert (not (= (ite (= (< v 0) false) r (- r)) (jlong.div v 73828125))))
+(check-sat)
+(pop 1)
+
+(echo "d = 73828125: the conversion form is v / d for 0 < |v| < 2^53, quotient in binade 2^-44: expect unsat")
+(push 1)
+(declare-const v Int)
+(declare-const M Int)
+(declare-const r Int)
+(assert (and (< 0 (abs v)) (< (abs v) 9007199254740992)))
+; L2D leaves v as it is (the lemma); |v| / |d| rounds to M * 2^-44; D2L truncates it
+(assert (jdouble.rne (abs v) 73828125 M 1 17592186044416))
+(assert (jdouble.d2l.mag r M 1 17592186044416))
+(assert (not (= (ite (= (< v 0) false) r (- r)) (jlong.div v 73828125))))
+(check-sat)
+(pop 1)
+
+(echo "d = 73828125: the conversion form is v / d for 0 < |v| < 2^53, quotient in binade 2^-45: expect unsat")
+(push 1)
+(declare-const v Int)
+(declare-const M Int)
+(declare-const r Int)
+(assert (and (< 0 (abs v)) (< (abs v) 9007199254740992)))
+; L2D leaves v as it is (the lemma); |v| / |d| rounds to M * 2^-45; D2L truncates it
+(assert (jdouble.rne (abs v) 73828125 M 1 35184372088832))
+(assert (jdouble.d2l.mag r M 1 35184372088832))
+(assert (not (= (ite (= (< v 0) false) r (- r)) (jlong.div v 73828125))))
+(check-sat)
+(pop 1)
+
+(echo "d = 73828125: the conversion form is v / d for 0 < |v| < 2^53, quotient in binade 2^-46: expect unsat")
+(push 1)
+(declare-const v Int)
+(declare-const M Int)
+(declare-const r Int)
+(assert (and (< 0 (abs v)) (< (abs v) 9007199254740992)))
+; L2D leaves v as it is (the lemma); |v| / |d| rounds to M * 2^-46; D2L truncates it
+(assert (jdouble.rne (abs v) 73828125 M 1 70368744177664))
+(assert (jdouble.d2l.mag r M 1 70368744177664))
+(assert (not (= (ite (= (< v 0) false) r (- r)) (jlong.div v 73828125))))
+(check-sat)
+(pop 1)
+
+(echo "d = 73828125: the conversion form is v / d for 0 < |v| < 2^53, quotient in binade 2^-47: expect unsat")
+(push 1)
+(declare-const v Int)
+(declare-const M Int)
+(declare-const r Int)
+(assert (and (< 0 (abs v)) (< (abs v) 9007199254740992)))
+; L2D leaves v as it is (the lemma); |v| / |d| rounds to M * 2^-47; D2L truncates it
+(assert (jdouble.rne (abs v) 73828125 M 1 140737488355328))
+(assert (jdouble.d2l.mag r M 1 140737488355328))
+(assert (not (= (ite (= (< v 0) false) r (- r)) (jlong.div v 73828125))))
+(check-sat)
+(pop 1)
+
+(echo "d = 73828125: the conversion form is v / d for 0 < |v| < 2^53, quotient in binade 2^-48: expect unsat")
+(push 1)
+(declare-const v Int)
+(declare-const M Int)
+(declare-const r Int)
+(assert (and (< 0 (abs v)) (< (abs v) 9007199254740992)))
+; L2D leaves v as it is (the lemma); |v| / |d| rounds to M * 2^-48; D2L truncates it
+(assert (jdouble.rne (abs v) 73828125 M 1 281474976710656))
+(assert (jdouble.d2l.mag r M 1 281474976710656))
+(assert (not (= (ite (= (< v 0) false) r (- r)) (jlong.div v 73828125))))
+(check-sat)
+(pop 1)
+
+(echo "d = 73828125: the conversion form is v / d for 0 < |v| < 2^53, quotient in binade 2^-49: expect unsat")
+(push 1)
+(declare-const v Int)
+(declare-const M Int)
+(declare-const r Int)
+(assert (and (< 0 (abs v)) (< (abs v) 9007199254740992)))
+; L2D leaves v as it is (the lemma); |v| / |d| rounds to M * 2^-49; D2L truncates it
+(assert (jdouble.rne (abs v) 73828125 M 1 562949953421312))
+(assert (jdouble.d2l.mag r M 1 562949953421312))
+(assert (not (= (ite (= (< v 0) false) r (- r)) (jlong.div v 73828125))))
+(check-sat)
+(pop 1)
+
+(echo "d = 73828125: the conversion form is v / d for 0 < |v| < 2^53, quotient in binade 2^-50: expect unsat")
+(push 1)
+(declare-const v Int)
+(declare-const M Int)
+(declare-const r Int)
+(assert (and (< 0 (abs v)) (< (abs v) 9007199254740992)))
+; L2D leaves v as it is (the lemma); |v| / |d| rounds to M * 2^-50; D2L truncates it
+(assert (jdouble.rne (abs v) 73828125 M 1 1125899906842624))
+(assert (jdouble.d2l.mag r M 1 1125899906842624))
+(assert (not (= (ite (= (< v 0) false) r (- r)) (jlong.div v 73828125))))
+(check-sat)
+(pop 1)
+
+(echo "d = 73828125: the conversion form is v / d for 0 < |v| < 2^53, quotient in binade 2^-51: expect unsat")
+(push 1)
+(declare-const v Int)
+(declare-const M Int)
+(declare-const r Int)
+(assert (and (< 0 (abs v)) (< (abs v) 9007199254740992)))
+; L2D leaves v as it is (the lemma); |v| / |d| rounds to M * 2^-51; D2L truncates it
+(assert (jdouble.rne (abs v) 73828125 M 1 2251799813685248))
+(assert (jdouble.d2l.mag r M 1 2251799813685248))
+(assert (not (= (ite (= (< v 0) false) r (- r)) (jlong.div v 73828125))))
+(check-sat)
+(pop 1)
+
+(echo "d = 73828125: the conversion form is v / d for 0 < |v| < 2^53, quotient in binade 2^-52: expect unsat")
+(push 1)
+(declare-const v Int)
+(declare-const M Int)
+(declare-const r Int)
+(assert (and (< 0 (abs v)) (< (abs v) 9007199254740992)))
+; L2D leaves v as it is (the lemma); |v| / |d| rounds to M * 2^-52; D2L truncates it
+(assert (jdouble.rne (abs v) 73828125 M 1 4503599627370496))
+(assert (jdouble.d2l.mag r M 1 4503599627370496))
+(assert (not (= (ite (= (< v 0) false) r (- r)) (jlong.div v 73828125))))
+(check-sat)
+(pop 1)
+
+(echo "d = 73828125: the conversion form is v / d for 0 < |v| < 2^53, quotient in binade 2^-53: expect unsat")
+(push 1)
+(declare-const v Int)
+(declare-const M Int)
+(declare-const r Int)
+(assert (and (< 0 (abs v)) (< (abs v) 9007199254740992)))
+; L2D leaves v as it is (the lemma); |v| / |d| rounds to M * 2^-53; D2L truncates it
+(assert (jdouble.rne (abs v) 73828125 M 1 9007199254740992))
+(assert (jdouble.d2l.mag r M 1 9007199254740992))
+(assert (not (= (ite (= (< v 0) false) r (- r)) (jlong.div v 73828125))))
+(check-sat)
+(pop 1)
+
+(echo "d = 73828125: the conversion form is v / d for 0 < |v| < 2^53, quotient in binade 2^-54: expect unsat")
+(push 1)
+(declare-const v Int)
+(declare-const M Int)
+(declare-const r Int)
+(assert (and (< 0 (abs v)) (< (abs v) 9007199254740992)))
+; L2D leaves v as it is (the lemma); |v| / |d| rounds to M * 2^-54; D2L truncates it
+(assert (jdouble.rne (abs v) 73828125 M 1 18014398509481984))
+(assert (jdouble.d2l.mag r M 1 18014398509481984))
+(assert (not (= (ite (= (< v 0) false) r (- r)) (jlong.div v 73828125))))
+(check-sat)
+(pop 1)
+
+(echo "d = 73828125: the conversion form is v / d for 0 < |v| < 2^53, quotient in binade 2^-55: expect unsat")
+(push 1)
+(declare-const v Int)
+(declare-const M Int)
+(declare-const r Int)
+(assert (and (< 0 (abs v)) (< (abs v) 9007199254740992)))
+; L2D leaves v as it is (the lemma); |v| / |d| rounds to M * 2^-55; D2L truncates it
+(assert (jdouble.rne (abs v) 73828125 M 1 36028797018963968))
+(assert (jdouble.d2l.mag r M 1 36028797018963968))
+(assert (not (= (ite (= (< v 0) false) r (- r)) (jlong.div v 73828125))))
+(check-sat)
+(pop 1)
+
+(echo "d = 73828125: the conversion form is v / d for 0 < |v| < 2^53, quotient in binade 2^-56: expect unsat")
+(push 1)
+(declare-const v Int)
+(declare-const M Int)
+(declare-const r Int)
+(assert (and (< 0 (abs v)) (< (abs v) 9007199254740992)))
+; L2D leaves v as it is (the lemma); |v| / |d| rounds to M * 2^-56; D2L truncates it
+(assert (jdouble.rne (abs v) 73828125 M 1 72057594037927936))
+(assert (jdouble.d2l.mag r M 1 72057594037927936))
+(assert (not (= (ite (= (< v 0) false) r (- r)) (jlong.div v 73828125))))
+(check-sat)
+(pop 1)
+
+(echo "d = 73828125: the conversion form is v / d for 0 < |v| < 2^53, quotient in binade 2^-57: expect unsat")
+(push 1)
+(declare-const v Int)
+(declare-const M Int)
+(declare-const r Int)
+(assert (and (< 0 (abs v)) (< (abs v) 9007199254740992)))
+; L2D leaves v as it is (the lemma); |v| / |d| rounds to M * 2^-57; D2L truncates it
+(assert (jdouble.rne (abs v) 73828125 M 1 144115188075855872))
+(assert (jdouble.d2l.mag r M 1 144115188075855872))
+(assert (not (= (ite (= (< v 0) false) r (- r)) (jlong.div v 73828125))))
+(check-sat)
+(pop 1)
+
+(echo "d = 73828125: the conversion form is v / d for 0 < |v| < 2^53, quotient in binade 2^-58: expect unsat")
+(push 1)
+(declare-const v Int)
+(declare-const M Int)
+(declare-const r Int)
+(assert (and (< 0 (abs v)) (< (abs v) 9007199254740992)))
+; L2D leaves v as it is (the lemma); |v| / |d| rounds to M * 2^-58; D2L truncates it
+(assert (jdouble.rne (abs v) 73828125 M 1 288230376151711744))
+(assert (jdouble.d2l.mag r M 1 288230376151711744))
+(assert (not (= (ite (= (< v 0) false) r (- r)) (jlong.div v 73828125))))
+(check-sat)
+(pop 1)
+
+(echo "d = 73828125: the conversion form is v / d for 0 < |v| < 2^53, quotient in binade 2^-59: expect unsat")
+(push 1)
+(declare-const v Int)
+(declare-const M Int)
+(declare-const r Int)
+(assert (and (< 0 (abs v)) (< (abs v) 9007199254740992)))
+; L2D leaves v as it is (the lemma); |v| / |d| rounds to M * 2^-59; D2L truncates it
+(assert (jdouble.rne (abs v) 73828125 M 1 576460752303423488))
+(assert (jdouble.d2l.mag r M 1 576460752303423488))
+(assert (not (= (ite (= (< v 0) false) r (- r)) (jlong.div v 73828125))))
+(check-sat)
+(pop 1)
+
+(echo "d = 73828125: the conversion form is v / d for 0 < |v| < 2^53, quotient in binade 2^-60: expect unsat")
+(push 1)
+(declare-const v Int)
+(declare-const M Int)
+(declare-const r Int)
+(assert (and (< 0 (abs v)) (< (abs v) 9007199254740992)))
+; L2D leaves v as it is (the lemma); |v| / |d| rounds to M * 2^-60; D2L truncates it
+(assert (jdouble.rne (abs v) 73828125 M 1 1152921504606846976))
+(assert (jdouble.d2l.mag r M 1 1152921504606846976))
+(assert (not (= (ite (= (< v 0) false) r (- r)) (jlong.div v 73828125))))
+(check-sat)
+(pop 1)
+
+(echo "d = 73828125: the conversion form is v / d for 0 < |v| < 2^53, quotient in binade 2^-61: expect unsat")
+(push 1)
+(declare-const v Int)
+(declare-const M Int)
+(declare-const r Int)
+(assert (and (< 0 (abs v)) (< (abs v) 9007199254740992)))
+; L2D leaves v as it is (the lemma); |v| / |d| rounds to M * 2^-61; D2L truncates it
+(assert (jdouble.rne (abs v) 73828125 M 1 2305843009213693952))
+(assert (jdouble.d2l.mag r M 1 2305843009213693952))
+(assert (not (= (ite (= (< v 0) false) r (- r)) (jlong.div v 73828125))))
+(check-sat)
+(pop 1)
+
+(echo "d = 73828125: the conversion form is v / d for 0 < |v| < 2^53, quotient in binade 2^-62: expect unsat")
+(push 1)
+(declare-const v Int)
+(declare-const M Int)
+(declare-const r Int)
+(assert (and (< 0 (abs v)) (< (abs v) 9007199254740992)))
+; L2D leaves v as it is (the lemma); |v| / |d| rounds to M * 2^-62; D2L truncates it
+(assert (jdouble.rne (abs v) 73828125 M 1 4611686018427387904))
+(assert (jdouble.d2l.mag r M 1 4611686018427387904))
+(assert (not (= (ite (= (< v 0) false) r (- r)) (jlong.div v 73828125))))
+(check-sat)
+(pop 1)
+
+(echo "d = 73828125: the conversion form is v / d for 0 < |v| < 2^53, quotient in binade 2^-63: expect unsat")
+(push 1)
+(declare-const v Int)
+(declare-const M Int)
+(declare-const r Int)
+(assert (and (< 0 (abs v)) (< (abs v) 9007199254740992)))
+; L2D leaves v as it is (the lemma); |v| / |d| rounds to M * 2^-63; D2L truncates it
+(assert (jdouble.rne (abs v) 73828125 M 1 9223372036854775808))
+(assert (jdouble.d2l.mag r M 1 9223372036854775808))
+(assert (not (= (ite (= (< v 0) false) r (- r)) (jlong.div v 73828125))))
+(check-sat)
+(pop 1)
+
+(echo "d = 73828125: the conversion form is v / d for 0 < |v| < 2^53, quotient in binade 2^-64: expect unsat")
+(push 1)
+(declare-const v Int)
+(declare-const M Int)
+(declare-const r Int)
+(assert (and (< 0 (abs v)) (< (abs v) 9007199254740992)))
+; L2D leaves v as it is (the lemma); |v| / |d| rounds to M * 2^-64; D2L truncates it
+(assert (jdouble.rne (abs v) 73828125 M 1 18446744073709551616))
+(assert (jdouble.d2l.mag r M 1 18446744073709551616))
+(assert (not (= (ite (= (< v 0) false) r (- r)) (jlong.div v 73828125))))
+(check-sat)
+(pop 1)
+
+(echo "d = 73828125: the conversion form is v / d for 0 < |v| < 2^53, quotient in binade 2^-65: expect unsat")
+(push 1)
+(declare-const v Int)
+(declare-const M Int)
+(declare-const r Int)
+(assert (and (< 0 (abs v)) (< (abs v) 9007199254740992)))
+; L2D leaves v as it is (the lemma); |v| / |d| rounds to M * 2^-65; D2L truncates it
+(assert (jdouble.rne (abs v) 73828125 M 1 36893488147419103232))
+(assert (jdouble.d2l.mag r M 1 36893488147419103232))
+(assert (not (= (ite (= (< v 0) false) r (- r)) (jlong.div v 73828125))))
+(check-sat)
+(pop 1)
+
+(echo "d = 73828125: the conversion form is v / d for 0 < |v| < 2^53, quotient in binade 2^-66: expect unsat")
+(push 1)
+(declare-const v Int)
+(declare-const M Int)
+(declare-const r Int)
+(assert (and (< 0 (abs v)) (< (abs v) 9007199254740992)))
+; L2D leaves v as it is (the lemma); |v| / |d| rounds to M * 2^-66; D2L truncates it
+(assert (jdouble.rne (abs v) 73828125 M 1 73786976294838206464))
+(assert (jdouble.d2l.mag r M 1 73786976294838206464))
+(assert (not (= (ite (= (< v 0) false) r (- r)) (jlong.div v 73828125))))
+(check-sat)
+(pop 1)
+
+(echo "d = 73828125: the conversion form is v / d for 0 < |v| < 2^53, quotient in binade 2^-67: expect unsat")
+(push 1)
+(declare-const v Int)
+(declare-const M Int)
+(declare-const r Int)
+(assert (and (< 0 (abs v)) (< (abs v) 9007199254740992)))
+; L2D leaves v as it is (the lemma); |v| / |d| rounds to M * 2^-67; D2L truncates it
+(assert (jdouble.rne (abs v) 73828125 M 1 147573952589676412928))
+(assert (jdouble.d2l.mag r M 1 147573952589676412928))
+(assert (not (= (ite (= (< v 0) false) r (- r)) (jlong.div v 73828125))))
+(check-sat)
+(pop 1)
+
+(echo "d = 73828125: the conversion form is v / d for 0 < |v| < 2^53, quotient in binade 2^-68: expect unsat")
+(push 1)
+(declare-const v Int)
+(declare-const M Int)
+(declare-const r Int)
+(assert (and (< 0 (abs v)) (< (abs v) 9007199254740992)))
+; L2D leaves v as it is (the lemma); |v| / |d| rounds to M * 2^-68; D2L truncates it
+(assert (jdouble.rne (abs v) 73828125 M 1 295147905179352825856))
+(assert (jdouble.d2l.mag r M 1 295147905179352825856))
+(assert (not (= (ite (= (< v 0) false) r (- r)) (jlong.div v 73828125))))
+(check-sat)
+(pop 1)
+
+(echo "d = 73828125: the conversion form is v / d for 0 < |v| < 2^53, quotient in binade 2^-69: expect unsat")
+(push 1)
+(declare-const v Int)
+(declare-const M Int)
+(declare-const r Int)
+(assert (and (< 0 (abs v)) (< (abs v) 9007199254740992)))
+; L2D leaves v as it is (the lemma); |v| / |d| rounds to M * 2^-69; D2L truncates it
+(assert (jdouble.rne (abs v) 73828125 M 1 590295810358705651712))
+(assert (jdouble.d2l.mag r M 1 590295810358705651712))
+(assert (not (= (ite (= (< v 0) false) r (- r)) (jlong.div v 73828125))))
+(check-sat)
+(pop 1)
+
+(echo "d = 73828125: the conversion form is v / d for 0 < |v| < 2^53, quotient in binade 2^-70: expect unsat")
+(push 1)
+(declare-const v Int)
+(declare-const M Int)
+(declare-const r Int)
+(assert (and (< 0 (abs v)) (< (abs v) 9007199254740992)))
+; L2D leaves v as it is (the lemma); |v| / |d| rounds to M * 2^-70; D2L truncates it
+(assert (jdouble.rne (abs v) 73828125 M 1 1180591620717411303424))
+(assert (jdouble.d2l.mag r M 1 1180591620717411303424))
+(assert (not (= (ite (= (< v 0) false) r (- r)) (jlong.div v 73828125))))
+(check-sat)
+(pop 1)
+
+(echo "d = 73828125: the conversion form is v / d for 0 < |v| < 2^53, quotient in binade 2^-71: expect unsat")
+(push 1)
+(declare-const v Int)
+(declare-const M Int)
+(declare-const r Int)
+(assert (and (< 0 (abs v)) (< (abs v) 9007199254740992)))
+; L2D leaves v as it is (the lemma); |v| / |d| rounds to M * 2^-71; D2L truncates it
+(assert (jdouble.rne (abs v) 73828125 M 1 2361183241434822606848))
+(assert (jdouble.d2l.mag r M 1 2361183241434822606848))
+(assert (not (= (ite (= (< v 0) false) r (- r)) (jlong.div v 73828125))))
+(check-sat)
+(pop 1)
+
+(echo "d = 73828125: the conversion form is v / d for 0 < |v| < 2^53, quotient in binade 2^-72: expect unsat")
+(push 1)
+(declare-const v Int)
+(declare-const M Int)
+(declare-const r Int)
+(assert (and (< 0 (abs v)) (< (abs v) 9007199254740992)))
+; L2D leaves v as it is (the lemma); |v| / |d| rounds to M * 2^-72; D2L truncates it
+(assert (jdouble.rne (abs v) 73828125 M 1 4722366482869645213696))
+(assert (jdouble.d2l.mag r M 1 4722366482869645213696))
+(assert (not (= (ite (= (< v 0) false) r (- r)) (jlong.div v 73828125))))
+(check-sat)
+(pop 1)
+
+(echo "d = 73828125: the conversion form is v / d for 0 < |v| < 2^53, quotient in binade 2^-73: expect unsat")
+(push 1)
+(declare-const v Int)
+(declare-const M Int)
+(declare-const r Int)
+(assert (and (< 0 (abs v)) (< (abs v) 9007199254740992)))
+; L2D leaves v as it is (the lemma); |v| / |d| rounds to M * 2^-73; D2L truncates it
+(assert (jdouble.rne (abs v) 73828125 M 1 9444732965739290427392))
+(assert (jdouble.d2l.mag r M 1 9444732965739290427392))
+(assert (not (= (ite (= (< v 0) false) r (- r)) (jlong.div v 73828125))))
+(check-sat)
+(pop 1)
+
+(echo "d = 73828125: the conversion form is v / d for 0 < |v| < 2^53, quotient in binade 2^-74: expect unsat")
+(push 1)
+(declare-const v Int)
+(declare-const M Int)
+(declare-const r Int)
+(assert (and (< 0 (abs v)) (< (abs v) 9007199254740992)))
+; L2D leaves v as it is (the lemma); |v| / |d| rounds to M * 2^-74; D2L truncates it
+(assert (jdouble.rne (abs v) 73828125 M 1 18889465931478580854784))
+(assert (jdouble.d2l.mag r M 1 18889465931478580854784))
+(assert (not (= (ite (= (< v 0) false) r (- r)) (jlong.div v 73828125))))
+(check-sat)
+(pop 1)
+
+(echo "d = 73828125: the conversion form is v / d for 0 < |v| < 2^53, quotient in binade 2^-75: expect unsat")
+(push 1)
+(declare-const v Int)
+(declare-const M Int)
+(declare-const r Int)
+(assert (and (< 0 (abs v)) (< (abs v) 9007199254740992)))
+; L2D leaves v as it is (the lemma); |v| / |d| rounds to M * 2^-75; D2L truncates it
+(assert (jdouble.rne (abs v) 73828125 M 1 37778931862957161709568))
+(assert (jdouble.d2l.mag r M 1 37778931862957161709568))
+(assert (not (= (ite (= (< v 0) false) r (- r)) (jlong.div v 73828125))))
+(check-sat)
+(pop 1)
+
+(echo "d = 73828125: the conversion form is v / d for 0 < |v| < 2^53, quotient in binade 2^-76: expect unsat")
+(push 1)
+(declare-const v Int)
+(declare-const M Int)
+(declare-const r Int)
+(assert (and (< 0 (abs v)) (< (abs v) 9007199254740992)))
+; L2D leaves v as it is (the lemma); |v| / |d| rounds to M * 2^-76; D2L truncates it
+(assert (jdouble.rne (abs v) 73828125 M 1 75557863725914323419136))
+(assert (jdouble.d2l.mag r M 1 75557863725914323419136))
+(assert (not (= (ite (= (< v 0) false) r (- r)) (jlong.div v 73828125))))
+(check-sat)
+(pop 1)
+
+(echo "d = 73828125: the conversion form is v / d for 0 < |v| < 2^53, quotient in binade 2^-77: expect unsat")
+(push 1)
+(declare-const v Int)
+(declare-const M Int)
+(declare-const r Int)
+(assert (and (< 0 (abs v)) (< (abs v) 9007199254740992)))
+; L2D leaves v as it is (the lemma); |v| / |d| rounds to M * 2^-77; D2L truncates it
+(assert (jdouble.rne (abs v) 73828125 M 1 151115727451828646838272))
+(assert (jdouble.d2l.mag r M 1 151115727451828646838272))
+(assert (not (= (ite (= (< v 0) false) r (- r)) (jlong.div v 73828125))))
+(check-sat)
+(pop 1)
+
+(echo "d = 73828125: the conversion form is v / d for 0 < |v| < 2^53, quotient in binade 2^-78: expect unsat")
+(push 1)
+(declare-const v Int)
+(declare-const M Int)
+(declare-const r Int)
+(assert (and (< 0 (abs v)) (< (abs v) 9007199254740992)))
+; L2D leaves v as it is (the lemma); |v| / |d| rounds to M * 2^-78; D2L truncates it
+(assert (jdouble.rne (abs v) 73828125 M 1 302231454903657293676544))
+(assert (jdouble.d2l.mag r M 1 302231454903657293676544))
+(assert (not (= (ite (= (< v 0) false) r (- r)) (jlong.div v 73828125))))
+(check-sat)
+(pop 1)
+
+(echo "d = 73828125: the conversion form is v / d for 0 < |v| < 2^53, quotient in binade 2^-79: expect unsat")
+(push 1)
+(declare-const v Int)
+(declare-const M Int)
+(declare-const r Int)
+(assert (and (< 0 (abs v)) (< (abs v) 9007199254740992)))
+; L2D leaves v as it is (the lemma); |v| / |d| rounds to M * 2^-79; D2L truncates it
+(assert (jdouble.rne (abs v) 73828125 M 1 604462909807314587353088))
+(assert (jdouble.d2l.mag r M 1 604462909807314587353088))
+(assert (not (= (ite (= (< v 0) false) r (- r)) (jlong.div v 73828125))))
+(check-sat)
+(pop 1)
+
+(echo "d = 73828125: both forms take 0 to 0: expect unsat")
+(push 1)
+(assert (not (= 0 (jlong.div 0 73828125))))
+(check-sat)
+(pop 1)
+
+(echo "d = 73828125: the magic form's quotients for 0 < a < 2^52 lie in binades 2^-27 to 2^-79: expect unsat")
+(push 1)
+(declare-const a Int)
+(assert (and (<= 1 a) (< a 4503599627370496)))
+(assert (not (and (>= (* a 604462909807314587353088) 332492316239462400000000) (not (>= (* a 134217728) 664984632478924800000000)))))
+(check-sat)
+(pop 1)
+
+(echo "d = 73828125: the magic form is v / d for 0 < |v| < 2^52, quotient in binade 2^-26: expect unsat")
+(push 1)
+(declare-const v Int)
+(declare-const Mq Int)
+(declare-const Ms Int)
+(declare-const s Int)
+(assert (and (< 0 (abs v)) (< (abs v) 4503599627370496)))
+; a = |v|; x = 2^52 + a (the second lemma); x - 2^52 = a (the first); a / |d| rounds to Mq * 2^-26
+(define-fun a () Int (ite (< v 0) (jlong.neg v) v))
+(assert (jdouble.rne a 73828125 Mq 1 67108864))
+; q + 2^52 rounds into 2^52's binade or onto 2^53
+(assert (or (and (jdouble.rne (+ Mq 302231454903657293676544) 67108864 Ms 1 1) (= s Ms))
+            (and (jdouble.rne (+ Mq 302231454903657293676544) 67108864 Ms 2 1) (= s (* 2 Ms)))))
+; - 2^52 is exact, as are r1 - 1 and fl + 2^52 (the first lemma); y is fl + 2^52's bits
+; masked to the low 52
+(define-fun r1 () Int (- s 4503599627370496))
+(define-fun fl () Int (ite (> (* r1 67108864) Mq) (- r1 1) r1))
+(define-fun y () Int (jlong.and.low (jdouble.bits (+ fl 4503599627370496) 0) 4503599627370496))
+(define-fun r () Int (ite (< v 0) (jlong.neg y) y))
+(assert (not (and (<= 0 r1) (<= r1 4503599627370496) (<= 0 fl) (< fl 4503599627370496)
+  (= r (jlong.div v 73828125)))))
+(check-sat)
+(pop 1)
+
+(echo "d = 73828125: the magic form is v / d for 0 < |v| < 2^52, quotient in binade 2^-27: expect unsat")
+(push 1)
+(declare-const v Int)
+(declare-const Mq Int)
+(declare-const Ms Int)
+(declare-const s Int)
+(assert (and (< 0 (abs v)) (< (abs v) 4503599627370496)))
+; a = |v|; x = 2^52 + a (the second lemma); x - 2^52 = a (the first); a / |d| rounds to Mq * 2^-27
+(define-fun a () Int (ite (< v 0) (jlong.neg v) v))
+(assert (jdouble.rne a 73828125 Mq 1 134217728))
+; q + 2^52 rounds into 2^52's binade or onto 2^53
+(assert (or (and (jdouble.rne (+ Mq 604462909807314587353088) 134217728 Ms 1 1) (= s Ms))
+            (and (jdouble.rne (+ Mq 604462909807314587353088) 134217728 Ms 2 1) (= s (* 2 Ms)))))
+; - 2^52 is exact, as are r1 - 1 and fl + 2^52 (the first lemma); y is fl + 2^52's bits
+; masked to the low 52
+(define-fun r1 () Int (- s 4503599627370496))
+(define-fun fl () Int (ite (> (* r1 134217728) Mq) (- r1 1) r1))
+(define-fun y () Int (jlong.and.low (jdouble.bits (+ fl 4503599627370496) 0) 4503599627370496))
+(define-fun r () Int (ite (< v 0) (jlong.neg y) y))
+(assert (not (and (<= 0 r1) (<= r1 4503599627370496) (<= 0 fl) (< fl 4503599627370496)
+  (= r (jlong.div v 73828125)))))
+(check-sat)
+(pop 1)
+
+(echo "d = 73828125: the magic form is v / d for 0 < |v| < 2^52, quotient in binade 2^-28: expect unsat")
+(push 1)
+(declare-const v Int)
+(declare-const Mq Int)
+(declare-const Ms Int)
+(declare-const s Int)
+(assert (and (< 0 (abs v)) (< (abs v) 4503599627370496)))
+; a = |v|; x = 2^52 + a (the second lemma); x - 2^52 = a (the first); a / |d| rounds to Mq * 2^-28
+(define-fun a () Int (ite (< v 0) (jlong.neg v) v))
+(assert (jdouble.rne a 73828125 Mq 1 268435456))
+; q + 2^52 rounds into 2^52's binade or onto 2^53
+(assert (or (and (jdouble.rne (+ Mq 1208925819614629174706176) 268435456 Ms 1 1) (= s Ms))
+            (and (jdouble.rne (+ Mq 1208925819614629174706176) 268435456 Ms 2 1) (= s (* 2 Ms)))))
+; - 2^52 is exact, as are r1 - 1 and fl + 2^52 (the first lemma); y is fl + 2^52's bits
+; masked to the low 52
+(define-fun r1 () Int (- s 4503599627370496))
+(define-fun fl () Int (ite (> (* r1 268435456) Mq) (- r1 1) r1))
+(define-fun y () Int (jlong.and.low (jdouble.bits (+ fl 4503599627370496) 0) 4503599627370496))
+(define-fun r () Int (ite (< v 0) (jlong.neg y) y))
+(assert (not (and (<= 0 r1) (<= r1 4503599627370496) (<= 0 fl) (< fl 4503599627370496)
+  (= r (jlong.div v 73828125)))))
+(check-sat)
+(pop 1)
+
+(echo "d = 73828125: the magic form is v / d for 0 < |v| < 2^52, quotient in binade 2^-29: expect unsat")
+(push 1)
+(declare-const v Int)
+(declare-const Mq Int)
+(declare-const Ms Int)
+(declare-const s Int)
+(assert (and (< 0 (abs v)) (< (abs v) 4503599627370496)))
+; a = |v|; x = 2^52 + a (the second lemma); x - 2^52 = a (the first); a / |d| rounds to Mq * 2^-29
+(define-fun a () Int (ite (< v 0) (jlong.neg v) v))
+(assert (jdouble.rne a 73828125 Mq 1 536870912))
+; q + 2^52 rounds into 2^52's binade or onto 2^53
+(assert (or (and (jdouble.rne (+ Mq 2417851639229258349412352) 536870912 Ms 1 1) (= s Ms))
+            (and (jdouble.rne (+ Mq 2417851639229258349412352) 536870912 Ms 2 1) (= s (* 2 Ms)))))
+; - 2^52 is exact, as are r1 - 1 and fl + 2^52 (the first lemma); y is fl + 2^52's bits
+; masked to the low 52
+(define-fun r1 () Int (- s 4503599627370496))
+(define-fun fl () Int (ite (> (* r1 536870912) Mq) (- r1 1) r1))
+(define-fun y () Int (jlong.and.low (jdouble.bits (+ fl 4503599627370496) 0) 4503599627370496))
+(define-fun r () Int (ite (< v 0) (jlong.neg y) y))
+(assert (not (and (<= 0 r1) (<= r1 4503599627370496) (<= 0 fl) (< fl 4503599627370496)
+  (= r (jlong.div v 73828125)))))
+(check-sat)
+(pop 1)
+
+(echo "d = 73828125: the magic form is v / d for 0 < |v| < 2^52, quotient in binade 2^-30: expect unsat")
+(push 1)
+(declare-const v Int)
+(declare-const Mq Int)
+(declare-const Ms Int)
+(declare-const s Int)
+(assert (and (< 0 (abs v)) (< (abs v) 4503599627370496)))
+; a = |v|; x = 2^52 + a (the second lemma); x - 2^52 = a (the first); a / |d| rounds to Mq * 2^-30
+(define-fun a () Int (ite (< v 0) (jlong.neg v) v))
+(assert (jdouble.rne a 73828125 Mq 1 1073741824))
+; q + 2^52 rounds into 2^52's binade or onto 2^53
+(assert (or (and (jdouble.rne (+ Mq 4835703278458516698824704) 1073741824 Ms 1 1) (= s Ms))
+            (and (jdouble.rne (+ Mq 4835703278458516698824704) 1073741824 Ms 2 1) (= s (* 2 Ms)))))
+; - 2^52 is exact, as are r1 - 1 and fl + 2^52 (the first lemma); y is fl + 2^52's bits
+; masked to the low 52
+(define-fun r1 () Int (- s 4503599627370496))
+(define-fun fl () Int (ite (> (* r1 1073741824) Mq) (- r1 1) r1))
+(define-fun y () Int (jlong.and.low (jdouble.bits (+ fl 4503599627370496) 0) 4503599627370496))
+(define-fun r () Int (ite (< v 0) (jlong.neg y) y))
+(assert (not (and (<= 0 r1) (<= r1 4503599627370496) (<= 0 fl) (< fl 4503599627370496)
+  (= r (jlong.div v 73828125)))))
+(check-sat)
+(pop 1)
+
+(echo "d = 73828125: the magic form is v / d for 0 < |v| < 2^52, quotient in binade 2^-31: expect unsat")
+(push 1)
+(declare-const v Int)
+(declare-const Mq Int)
+(declare-const Ms Int)
+(declare-const s Int)
+(assert (and (< 0 (abs v)) (< (abs v) 4503599627370496)))
+; a = |v|; x = 2^52 + a (the second lemma); x - 2^52 = a (the first); a / |d| rounds to Mq * 2^-31
+(define-fun a () Int (ite (< v 0) (jlong.neg v) v))
+(assert (jdouble.rne a 73828125 Mq 1 2147483648))
+; q + 2^52 rounds into 2^52's binade or onto 2^53
+(assert (or (and (jdouble.rne (+ Mq 9671406556917033397649408) 2147483648 Ms 1 1) (= s Ms))
+            (and (jdouble.rne (+ Mq 9671406556917033397649408) 2147483648 Ms 2 1) (= s (* 2 Ms)))))
+; - 2^52 is exact, as are r1 - 1 and fl + 2^52 (the first lemma); y is fl + 2^52's bits
+; masked to the low 52
+(define-fun r1 () Int (- s 4503599627370496))
+(define-fun fl () Int (ite (> (* r1 2147483648) Mq) (- r1 1) r1))
+(define-fun y () Int (jlong.and.low (jdouble.bits (+ fl 4503599627370496) 0) 4503599627370496))
+(define-fun r () Int (ite (< v 0) (jlong.neg y) y))
+(assert (not (and (<= 0 r1) (<= r1 4503599627370496) (<= 0 fl) (< fl 4503599627370496)
+  (= r (jlong.div v 73828125)))))
+(check-sat)
+(pop 1)
+
+(echo "d = 73828125: the magic form is v / d for 0 < |v| < 2^52, quotient in binade 2^-32: expect unsat")
+(push 1)
+(declare-const v Int)
+(declare-const Mq Int)
+(declare-const Ms Int)
+(declare-const s Int)
+(assert (and (< 0 (abs v)) (< (abs v) 4503599627370496)))
+; a = |v|; x = 2^52 + a (the second lemma); x - 2^52 = a (the first); a / |d| rounds to Mq * 2^-32
+(define-fun a () Int (ite (< v 0) (jlong.neg v) v))
+(assert (jdouble.rne a 73828125 Mq 1 4294967296))
+; q + 2^52 rounds into 2^52's binade or onto 2^53
+(assert (or (and (jdouble.rne (+ Mq 19342813113834066795298816) 4294967296 Ms 1 1) (= s Ms))
+            (and (jdouble.rne (+ Mq 19342813113834066795298816) 4294967296 Ms 2 1) (= s (* 2 Ms)))))
+; - 2^52 is exact, as are r1 - 1 and fl + 2^52 (the first lemma); y is fl + 2^52's bits
+; masked to the low 52
+(define-fun r1 () Int (- s 4503599627370496))
+(define-fun fl () Int (ite (> (* r1 4294967296) Mq) (- r1 1) r1))
+(define-fun y () Int (jlong.and.low (jdouble.bits (+ fl 4503599627370496) 0) 4503599627370496))
+(define-fun r () Int (ite (< v 0) (jlong.neg y) y))
+(assert (not (and (<= 0 r1) (<= r1 4503599627370496) (<= 0 fl) (< fl 4503599627370496)
+  (= r (jlong.div v 73828125)))))
+(check-sat)
+(pop 1)
+
+(echo "d = 73828125: the magic form is v / d for 0 < |v| < 2^52, quotient in binade 2^-33: expect unsat")
+(push 1)
+(declare-const v Int)
+(declare-const Mq Int)
+(declare-const Ms Int)
+(declare-const s Int)
+(assert (and (< 0 (abs v)) (< (abs v) 4503599627370496)))
+; a = |v|; x = 2^52 + a (the second lemma); x - 2^52 = a (the first); a / |d| rounds to Mq * 2^-33
+(define-fun a () Int (ite (< v 0) (jlong.neg v) v))
+(assert (jdouble.rne a 73828125 Mq 1 8589934592))
+; q + 2^52 rounds into 2^52's binade or onto 2^53
+(assert (or (and (jdouble.rne (+ Mq 38685626227668133590597632) 8589934592 Ms 1 1) (= s Ms))
+            (and (jdouble.rne (+ Mq 38685626227668133590597632) 8589934592 Ms 2 1) (= s (* 2 Ms)))))
+; - 2^52 is exact, as are r1 - 1 and fl + 2^52 (the first lemma); y is fl + 2^52's bits
+; masked to the low 52
+(define-fun r1 () Int (- s 4503599627370496))
+(define-fun fl () Int (ite (> (* r1 8589934592) Mq) (- r1 1) r1))
+(define-fun y () Int (jlong.and.low (jdouble.bits (+ fl 4503599627370496) 0) 4503599627370496))
+(define-fun r () Int (ite (< v 0) (jlong.neg y) y))
+(assert (not (and (<= 0 r1) (<= r1 4503599627370496) (<= 0 fl) (< fl 4503599627370496)
+  (= r (jlong.div v 73828125)))))
+(check-sat)
+(pop 1)
+
+(echo "d = 73828125: the magic form is v / d for 0 < |v| < 2^52, quotient in binade 2^-34: expect unsat")
+(push 1)
+(declare-const v Int)
+(declare-const Mq Int)
+(declare-const Ms Int)
+(declare-const s Int)
+(assert (and (< 0 (abs v)) (< (abs v) 4503599627370496)))
+; a = |v|; x = 2^52 + a (the second lemma); x - 2^52 = a (the first); a / |d| rounds to Mq * 2^-34
+(define-fun a () Int (ite (< v 0) (jlong.neg v) v))
+(assert (jdouble.rne a 73828125 Mq 1 17179869184))
+; q + 2^52 rounds into 2^52's binade or onto 2^53
+(assert (or (and (jdouble.rne (+ Mq 77371252455336267181195264) 17179869184 Ms 1 1) (= s Ms))
+            (and (jdouble.rne (+ Mq 77371252455336267181195264) 17179869184 Ms 2 1) (= s (* 2 Ms)))))
+; - 2^52 is exact, as are r1 - 1 and fl + 2^52 (the first lemma); y is fl + 2^52's bits
+; masked to the low 52
+(define-fun r1 () Int (- s 4503599627370496))
+(define-fun fl () Int (ite (> (* r1 17179869184) Mq) (- r1 1) r1))
+(define-fun y () Int (jlong.and.low (jdouble.bits (+ fl 4503599627370496) 0) 4503599627370496))
+(define-fun r () Int (ite (< v 0) (jlong.neg y) y))
+(assert (not (and (<= 0 r1) (<= r1 4503599627370496) (<= 0 fl) (< fl 4503599627370496)
+  (= r (jlong.div v 73828125)))))
+(check-sat)
+(pop 1)
+
+(echo "d = 73828125: the magic form is v / d for 0 < |v| < 2^52, quotient in binade 2^-35: expect unsat")
+(push 1)
+(declare-const v Int)
+(declare-const Mq Int)
+(declare-const Ms Int)
+(declare-const s Int)
+(assert (and (< 0 (abs v)) (< (abs v) 4503599627370496)))
+; a = |v|; x = 2^52 + a (the second lemma); x - 2^52 = a (the first); a / |d| rounds to Mq * 2^-35
+(define-fun a () Int (ite (< v 0) (jlong.neg v) v))
+(assert (jdouble.rne a 73828125 Mq 1 34359738368))
+; q + 2^52 rounds into 2^52's binade or onto 2^53
+(assert (or (and (jdouble.rne (+ Mq 154742504910672534362390528) 34359738368 Ms 1 1) (= s Ms))
+            (and (jdouble.rne (+ Mq 154742504910672534362390528) 34359738368 Ms 2 1) (= s (* 2 Ms)))))
+; - 2^52 is exact, as are r1 - 1 and fl + 2^52 (the first lemma); y is fl + 2^52's bits
+; masked to the low 52
+(define-fun r1 () Int (- s 4503599627370496))
+(define-fun fl () Int (ite (> (* r1 34359738368) Mq) (- r1 1) r1))
+(define-fun y () Int (jlong.and.low (jdouble.bits (+ fl 4503599627370496) 0) 4503599627370496))
+(define-fun r () Int (ite (< v 0) (jlong.neg y) y))
+(assert (not (and (<= 0 r1) (<= r1 4503599627370496) (<= 0 fl) (< fl 4503599627370496)
+  (= r (jlong.div v 73828125)))))
+(check-sat)
+(pop 1)
+
+(echo "d = 73828125: the magic form is v / d for 0 < |v| < 2^52, quotient in binade 2^-36: expect unsat")
+(push 1)
+(declare-const v Int)
+(declare-const Mq Int)
+(declare-const Ms Int)
+(declare-const s Int)
+(assert (and (< 0 (abs v)) (< (abs v) 4503599627370496)))
+; a = |v|; x = 2^52 + a (the second lemma); x - 2^52 = a (the first); a / |d| rounds to Mq * 2^-36
+(define-fun a () Int (ite (< v 0) (jlong.neg v) v))
+(assert (jdouble.rne a 73828125 Mq 1 68719476736))
+; q + 2^52 rounds into 2^52's binade or onto 2^53
+(assert (or (and (jdouble.rne (+ Mq 309485009821345068724781056) 68719476736 Ms 1 1) (= s Ms))
+            (and (jdouble.rne (+ Mq 309485009821345068724781056) 68719476736 Ms 2 1) (= s (* 2 Ms)))))
+; - 2^52 is exact, as are r1 - 1 and fl + 2^52 (the first lemma); y is fl + 2^52's bits
+; masked to the low 52
+(define-fun r1 () Int (- s 4503599627370496))
+(define-fun fl () Int (ite (> (* r1 68719476736) Mq) (- r1 1) r1))
+(define-fun y () Int (jlong.and.low (jdouble.bits (+ fl 4503599627370496) 0) 4503599627370496))
+(define-fun r () Int (ite (< v 0) (jlong.neg y) y))
+(assert (not (and (<= 0 r1) (<= r1 4503599627370496) (<= 0 fl) (< fl 4503599627370496)
+  (= r (jlong.div v 73828125)))))
+(check-sat)
+(pop 1)
+
+(echo "d = 73828125: the magic form is v / d for 0 < |v| < 2^52, quotient in binade 2^-37: expect unsat")
+(push 1)
+(declare-const v Int)
+(declare-const Mq Int)
+(declare-const Ms Int)
+(declare-const s Int)
+(assert (and (< 0 (abs v)) (< (abs v) 4503599627370496)))
+; a = |v|; x = 2^52 + a (the second lemma); x - 2^52 = a (the first); a / |d| rounds to Mq * 2^-37
+(define-fun a () Int (ite (< v 0) (jlong.neg v) v))
+(assert (jdouble.rne a 73828125 Mq 1 137438953472))
+; q + 2^52 rounds into 2^52's binade or onto 2^53
+(assert (or (and (jdouble.rne (+ Mq 618970019642690137449562112) 137438953472 Ms 1 1) (= s Ms))
+            (and (jdouble.rne (+ Mq 618970019642690137449562112) 137438953472 Ms 2 1) (= s (* 2 Ms)))))
+; - 2^52 is exact, as are r1 - 1 and fl + 2^52 (the first lemma); y is fl + 2^52's bits
+; masked to the low 52
+(define-fun r1 () Int (- s 4503599627370496))
+(define-fun fl () Int (ite (> (* r1 137438953472) Mq) (- r1 1) r1))
+(define-fun y () Int (jlong.and.low (jdouble.bits (+ fl 4503599627370496) 0) 4503599627370496))
+(define-fun r () Int (ite (< v 0) (jlong.neg y) y))
+(assert (not (and (<= 0 r1) (<= r1 4503599627370496) (<= 0 fl) (< fl 4503599627370496)
+  (= r (jlong.div v 73828125)))))
+(check-sat)
+(pop 1)
+
+(echo "d = 73828125: the magic form is v / d for 0 < |v| < 2^52, quotient in binade 2^-38: expect unsat")
+(push 1)
+(declare-const v Int)
+(declare-const Mq Int)
+(declare-const Ms Int)
+(declare-const s Int)
+(assert (and (< 0 (abs v)) (< (abs v) 4503599627370496)))
+; a = |v|; x = 2^52 + a (the second lemma); x - 2^52 = a (the first); a / |d| rounds to Mq * 2^-38
+(define-fun a () Int (ite (< v 0) (jlong.neg v) v))
+(assert (jdouble.rne a 73828125 Mq 1 274877906944))
+; q + 2^52 rounds into 2^52's binade or onto 2^53
+(assert (or (and (jdouble.rne (+ Mq 1237940039285380274899124224) 274877906944 Ms 1 1) (= s Ms))
+            (and (jdouble.rne (+ Mq 1237940039285380274899124224) 274877906944 Ms 2 1) (= s (* 2 Ms)))))
+; - 2^52 is exact, as are r1 - 1 and fl + 2^52 (the first lemma); y is fl + 2^52's bits
+; masked to the low 52
+(define-fun r1 () Int (- s 4503599627370496))
+(define-fun fl () Int (ite (> (* r1 274877906944) Mq) (- r1 1) r1))
+(define-fun y () Int (jlong.and.low (jdouble.bits (+ fl 4503599627370496) 0) 4503599627370496))
+(define-fun r () Int (ite (< v 0) (jlong.neg y) y))
+(assert (not (and (<= 0 r1) (<= r1 4503599627370496) (<= 0 fl) (< fl 4503599627370496)
+  (= r (jlong.div v 73828125)))))
+(check-sat)
+(pop 1)
+
+(echo "d = 73828125: the magic form is v / d for 0 < |v| < 2^52, quotient in binade 2^-39: expect unsat")
+(push 1)
+(declare-const v Int)
+(declare-const Mq Int)
+(declare-const Ms Int)
+(declare-const s Int)
+(assert (and (< 0 (abs v)) (< (abs v) 4503599627370496)))
+; a = |v|; x = 2^52 + a (the second lemma); x - 2^52 = a (the first); a / |d| rounds to Mq * 2^-39
+(define-fun a () Int (ite (< v 0) (jlong.neg v) v))
+(assert (jdouble.rne a 73828125 Mq 1 549755813888))
+; q + 2^52 rounds into 2^52's binade or onto 2^53
+(assert (or (and (jdouble.rne (+ Mq 2475880078570760549798248448) 549755813888 Ms 1 1) (= s Ms))
+            (and (jdouble.rne (+ Mq 2475880078570760549798248448) 549755813888 Ms 2 1) (= s (* 2 Ms)))))
+; - 2^52 is exact, as are r1 - 1 and fl + 2^52 (the first lemma); y is fl + 2^52's bits
+; masked to the low 52
+(define-fun r1 () Int (- s 4503599627370496))
+(define-fun fl () Int (ite (> (* r1 549755813888) Mq) (- r1 1) r1))
+(define-fun y () Int (jlong.and.low (jdouble.bits (+ fl 4503599627370496) 0) 4503599627370496))
+(define-fun r () Int (ite (< v 0) (jlong.neg y) y))
+(assert (not (and (<= 0 r1) (<= r1 4503599627370496) (<= 0 fl) (< fl 4503599627370496)
+  (= r (jlong.div v 73828125)))))
+(check-sat)
+(pop 1)
+
+(echo "d = 73828125: the magic form is v / d for 0 < |v| < 2^52, quotient in binade 2^-40: expect unsat")
+(push 1)
+(declare-const v Int)
+(declare-const Mq Int)
+(declare-const Ms Int)
+(declare-const s Int)
+(assert (and (< 0 (abs v)) (< (abs v) 4503599627370496)))
+; a = |v|; x = 2^52 + a (the second lemma); x - 2^52 = a (the first); a / |d| rounds to Mq * 2^-40
+(define-fun a () Int (ite (< v 0) (jlong.neg v) v))
+(assert (jdouble.rne a 73828125 Mq 1 1099511627776))
+; q + 2^52 rounds into 2^52's binade or onto 2^53
+(assert (or (and (jdouble.rne (+ Mq 4951760157141521099596496896) 1099511627776 Ms 1 1) (= s Ms))
+            (and (jdouble.rne (+ Mq 4951760157141521099596496896) 1099511627776 Ms 2 1) (= s (* 2 Ms)))))
+; - 2^52 is exact, as are r1 - 1 and fl + 2^52 (the first lemma); y is fl + 2^52's bits
+; masked to the low 52
+(define-fun r1 () Int (- s 4503599627370496))
+(define-fun fl () Int (ite (> (* r1 1099511627776) Mq) (- r1 1) r1))
+(define-fun y () Int (jlong.and.low (jdouble.bits (+ fl 4503599627370496) 0) 4503599627370496))
+(define-fun r () Int (ite (< v 0) (jlong.neg y) y))
+(assert (not (and (<= 0 r1) (<= r1 4503599627370496) (<= 0 fl) (< fl 4503599627370496)
+  (= r (jlong.div v 73828125)))))
+(check-sat)
+(pop 1)
+
+(echo "d = 73828125: the magic form is v / d for 0 < |v| < 2^52, quotient in binade 2^-41: expect unsat")
+(push 1)
+(declare-const v Int)
+(declare-const Mq Int)
+(declare-const Ms Int)
+(declare-const s Int)
+(assert (and (< 0 (abs v)) (< (abs v) 4503599627370496)))
+; a = |v|; x = 2^52 + a (the second lemma); x - 2^52 = a (the first); a / |d| rounds to Mq * 2^-41
+(define-fun a () Int (ite (< v 0) (jlong.neg v) v))
+(assert (jdouble.rne a 73828125 Mq 1 2199023255552))
+; q + 2^52 rounds into 2^52's binade or onto 2^53
+(assert (or (and (jdouble.rne (+ Mq 9903520314283042199192993792) 2199023255552 Ms 1 1) (= s Ms))
+            (and (jdouble.rne (+ Mq 9903520314283042199192993792) 2199023255552 Ms 2 1) (= s (* 2 Ms)))))
+; - 2^52 is exact, as are r1 - 1 and fl + 2^52 (the first lemma); y is fl + 2^52's bits
+; masked to the low 52
+(define-fun r1 () Int (- s 4503599627370496))
+(define-fun fl () Int (ite (> (* r1 2199023255552) Mq) (- r1 1) r1))
+(define-fun y () Int (jlong.and.low (jdouble.bits (+ fl 4503599627370496) 0) 4503599627370496))
+(define-fun r () Int (ite (< v 0) (jlong.neg y) y))
+(assert (not (and (<= 0 r1) (<= r1 4503599627370496) (<= 0 fl) (< fl 4503599627370496)
+  (= r (jlong.div v 73828125)))))
+(check-sat)
+(pop 1)
+
+(echo "d = 73828125: the magic form is v / d for 0 < |v| < 2^52, quotient in binade 2^-42: expect unsat")
+(push 1)
+(declare-const v Int)
+(declare-const Mq Int)
+(declare-const Ms Int)
+(declare-const s Int)
+(assert (and (< 0 (abs v)) (< (abs v) 4503599627370496)))
+; a = |v|; x = 2^52 + a (the second lemma); x - 2^52 = a (the first); a / |d| rounds to Mq * 2^-42
+(define-fun a () Int (ite (< v 0) (jlong.neg v) v))
+(assert (jdouble.rne a 73828125 Mq 1 4398046511104))
+; q + 2^52 rounds into 2^52's binade or onto 2^53
+(assert (or (and (jdouble.rne (+ Mq 19807040628566084398385987584) 4398046511104 Ms 1 1) (= s Ms))
+            (and (jdouble.rne (+ Mq 19807040628566084398385987584) 4398046511104 Ms 2 1) (= s (* 2 Ms)))))
+; - 2^52 is exact, as are r1 - 1 and fl + 2^52 (the first lemma); y is fl + 2^52's bits
+; masked to the low 52
+(define-fun r1 () Int (- s 4503599627370496))
+(define-fun fl () Int (ite (> (* r1 4398046511104) Mq) (- r1 1) r1))
+(define-fun y () Int (jlong.and.low (jdouble.bits (+ fl 4503599627370496) 0) 4503599627370496))
+(define-fun r () Int (ite (< v 0) (jlong.neg y) y))
+(assert (not (and (<= 0 r1) (<= r1 4503599627370496) (<= 0 fl) (< fl 4503599627370496)
+  (= r (jlong.div v 73828125)))))
+(check-sat)
+(pop 1)
+
+(echo "d = 73828125: the magic form is v / d for 0 < |v| < 2^52, quotient in binade 2^-43: expect unsat")
+(push 1)
+(declare-const v Int)
+(declare-const Mq Int)
+(declare-const Ms Int)
+(declare-const s Int)
+(assert (and (< 0 (abs v)) (< (abs v) 4503599627370496)))
+; a = |v|; x = 2^52 + a (the second lemma); x - 2^52 = a (the first); a / |d| rounds to Mq * 2^-43
+(define-fun a () Int (ite (< v 0) (jlong.neg v) v))
+(assert (jdouble.rne a 73828125 Mq 1 8796093022208))
+; q + 2^52 rounds into 2^52's binade or onto 2^53
+(assert (or (and (jdouble.rne (+ Mq 39614081257132168796771975168) 8796093022208 Ms 1 1) (= s Ms))
+            (and (jdouble.rne (+ Mq 39614081257132168796771975168) 8796093022208 Ms 2 1) (= s (* 2 Ms)))))
+; - 2^52 is exact, as are r1 - 1 and fl + 2^52 (the first lemma); y is fl + 2^52's bits
+; masked to the low 52
+(define-fun r1 () Int (- s 4503599627370496))
+(define-fun fl () Int (ite (> (* r1 8796093022208) Mq) (- r1 1) r1))
+(define-fun y () Int (jlong.and.low (jdouble.bits (+ fl 4503599627370496) 0) 4503599627370496))
+(define-fun r () Int (ite (< v 0) (jlong.neg y) y))
+(assert (not (and (<= 0 r1) (<= r1 4503599627370496) (<= 0 fl) (< fl 4503599627370496)
+  (= r (jlong.div v 73828125)))))
+(check-sat)
+(pop 1)
+
+(echo "d = 73828125: the magic form is v / d for 0 < |v| < 2^52, quotient in binade 2^-44: expect unsat")
+(push 1)
+(declare-const v Int)
+(declare-const Mq Int)
+(declare-const Ms Int)
+(declare-const s Int)
+(assert (and (< 0 (abs v)) (< (abs v) 4503599627370496)))
+; a = |v|; x = 2^52 + a (the second lemma); x - 2^52 = a (the first); a / |d| rounds to Mq * 2^-44
+(define-fun a () Int (ite (< v 0) (jlong.neg v) v))
+(assert (jdouble.rne a 73828125 Mq 1 17592186044416))
+; q + 2^52 rounds into 2^52's binade or onto 2^53
+(assert (or (and (jdouble.rne (+ Mq 79228162514264337593543950336) 17592186044416 Ms 1 1) (= s Ms))
+            (and (jdouble.rne (+ Mq 79228162514264337593543950336) 17592186044416 Ms 2 1) (= s (* 2 Ms)))))
+; - 2^52 is exact, as are r1 - 1 and fl + 2^52 (the first lemma); y is fl + 2^52's bits
+; masked to the low 52
+(define-fun r1 () Int (- s 4503599627370496))
+(define-fun fl () Int (ite (> (* r1 17592186044416) Mq) (- r1 1) r1))
+(define-fun y () Int (jlong.and.low (jdouble.bits (+ fl 4503599627370496) 0) 4503599627370496))
+(define-fun r () Int (ite (< v 0) (jlong.neg y) y))
+(assert (not (and (<= 0 r1) (<= r1 4503599627370496) (<= 0 fl) (< fl 4503599627370496)
+  (= r (jlong.div v 73828125)))))
+(check-sat)
+(pop 1)
+
+(echo "d = 73828125: the magic form is v / d for 0 < |v| < 2^52, quotient in binade 2^-45: expect unsat")
+(push 1)
+(declare-const v Int)
+(declare-const Mq Int)
+(declare-const Ms Int)
+(declare-const s Int)
+(assert (and (< 0 (abs v)) (< (abs v) 4503599627370496)))
+; a = |v|; x = 2^52 + a (the second lemma); x - 2^52 = a (the first); a / |d| rounds to Mq * 2^-45
+(define-fun a () Int (ite (< v 0) (jlong.neg v) v))
+(assert (jdouble.rne a 73828125 Mq 1 35184372088832))
+; q + 2^52 rounds into 2^52's binade or onto 2^53
+(assert (or (and (jdouble.rne (+ Mq 158456325028528675187087900672) 35184372088832 Ms 1 1) (= s Ms))
+            (and (jdouble.rne (+ Mq 158456325028528675187087900672) 35184372088832 Ms 2 1) (= s (* 2 Ms)))))
+; - 2^52 is exact, as are r1 - 1 and fl + 2^52 (the first lemma); y is fl + 2^52's bits
+; masked to the low 52
+(define-fun r1 () Int (- s 4503599627370496))
+(define-fun fl () Int (ite (> (* r1 35184372088832) Mq) (- r1 1) r1))
+(define-fun y () Int (jlong.and.low (jdouble.bits (+ fl 4503599627370496) 0) 4503599627370496))
+(define-fun r () Int (ite (< v 0) (jlong.neg y) y))
+(assert (not (and (<= 0 r1) (<= r1 4503599627370496) (<= 0 fl) (< fl 4503599627370496)
+  (= r (jlong.div v 73828125)))))
+(check-sat)
+(pop 1)
+
+(echo "d = 73828125: the magic form is v / d for 0 < |v| < 2^52, quotient in binade 2^-46: expect unsat")
+(push 1)
+(declare-const v Int)
+(declare-const Mq Int)
+(declare-const Ms Int)
+(declare-const s Int)
+(assert (and (< 0 (abs v)) (< (abs v) 4503599627370496)))
+; a = |v|; x = 2^52 + a (the second lemma); x - 2^52 = a (the first); a / |d| rounds to Mq * 2^-46
+(define-fun a () Int (ite (< v 0) (jlong.neg v) v))
+(assert (jdouble.rne a 73828125 Mq 1 70368744177664))
+; q + 2^52 rounds into 2^52's binade or onto 2^53
+(assert (or (and (jdouble.rne (+ Mq 316912650057057350374175801344) 70368744177664 Ms 1 1) (= s Ms))
+            (and (jdouble.rne (+ Mq 316912650057057350374175801344) 70368744177664 Ms 2 1) (= s (* 2 Ms)))))
+; - 2^52 is exact, as are r1 - 1 and fl + 2^52 (the first lemma); y is fl + 2^52's bits
+; masked to the low 52
+(define-fun r1 () Int (- s 4503599627370496))
+(define-fun fl () Int (ite (> (* r1 70368744177664) Mq) (- r1 1) r1))
+(define-fun y () Int (jlong.and.low (jdouble.bits (+ fl 4503599627370496) 0) 4503599627370496))
+(define-fun r () Int (ite (< v 0) (jlong.neg y) y))
+(assert (not (and (<= 0 r1) (<= r1 4503599627370496) (<= 0 fl) (< fl 4503599627370496)
+  (= r (jlong.div v 73828125)))))
+(check-sat)
+(pop 1)
+
+(echo "d = 73828125: the magic form is v / d for 0 < |v| < 2^52, quotient in binade 2^-47: expect unsat")
+(push 1)
+(declare-const v Int)
+(declare-const Mq Int)
+(declare-const Ms Int)
+(declare-const s Int)
+(assert (and (< 0 (abs v)) (< (abs v) 4503599627370496)))
+; a = |v|; x = 2^52 + a (the second lemma); x - 2^52 = a (the first); a / |d| rounds to Mq * 2^-47
+(define-fun a () Int (ite (< v 0) (jlong.neg v) v))
+(assert (jdouble.rne a 73828125 Mq 1 140737488355328))
+; q + 2^52 rounds into 2^52's binade or onto 2^53
+(assert (or (and (jdouble.rne (+ Mq 633825300114114700748351602688) 140737488355328 Ms 1 1) (= s Ms))
+            (and (jdouble.rne (+ Mq 633825300114114700748351602688) 140737488355328 Ms 2 1) (= s (* 2 Ms)))))
+; - 2^52 is exact, as are r1 - 1 and fl + 2^52 (the first lemma); y is fl + 2^52's bits
+; masked to the low 52
+(define-fun r1 () Int (- s 4503599627370496))
+(define-fun fl () Int (ite (> (* r1 140737488355328) Mq) (- r1 1) r1))
+(define-fun y () Int (jlong.and.low (jdouble.bits (+ fl 4503599627370496) 0) 4503599627370496))
+(define-fun r () Int (ite (< v 0) (jlong.neg y) y))
+(assert (not (and (<= 0 r1) (<= r1 4503599627370496) (<= 0 fl) (< fl 4503599627370496)
+  (= r (jlong.div v 73828125)))))
+(check-sat)
+(pop 1)
+
+(echo "d = 73828125: the magic form is v / d for 0 < |v| < 2^52, quotient in binade 2^-48: expect unsat")
+(push 1)
+(declare-const v Int)
+(declare-const Mq Int)
+(declare-const Ms Int)
+(declare-const s Int)
+(assert (and (< 0 (abs v)) (< (abs v) 4503599627370496)))
+; a = |v|; x = 2^52 + a (the second lemma); x - 2^52 = a (the first); a / |d| rounds to Mq * 2^-48
+(define-fun a () Int (ite (< v 0) (jlong.neg v) v))
+(assert (jdouble.rne a 73828125 Mq 1 281474976710656))
+; q + 2^52 rounds into 2^52's binade or onto 2^53
+(assert (or (and (jdouble.rne (+ Mq 1267650600228229401496703205376) 281474976710656 Ms 1 1) (= s Ms))
+            (and (jdouble.rne (+ Mq 1267650600228229401496703205376) 281474976710656 Ms 2 1) (= s (* 2 Ms)))))
+; - 2^52 is exact, as are r1 - 1 and fl + 2^52 (the first lemma); y is fl + 2^52's bits
+; masked to the low 52
+(define-fun r1 () Int (- s 4503599627370496))
+(define-fun fl () Int (ite (> (* r1 281474976710656) Mq) (- r1 1) r1))
+(define-fun y () Int (jlong.and.low (jdouble.bits (+ fl 4503599627370496) 0) 4503599627370496))
+(define-fun r () Int (ite (< v 0) (jlong.neg y) y))
+(assert (not (and (<= 0 r1) (<= r1 4503599627370496) (<= 0 fl) (< fl 4503599627370496)
+  (= r (jlong.div v 73828125)))))
+(check-sat)
+(pop 1)
+
+(echo "d = 73828125: the magic form is v / d for 0 < |v| < 2^52, quotient in binade 2^-49: expect unsat")
+(push 1)
+(declare-const v Int)
+(declare-const Mq Int)
+(declare-const Ms Int)
+(declare-const s Int)
+(assert (and (< 0 (abs v)) (< (abs v) 4503599627370496)))
+; a = |v|; x = 2^52 + a (the second lemma); x - 2^52 = a (the first); a / |d| rounds to Mq * 2^-49
+(define-fun a () Int (ite (< v 0) (jlong.neg v) v))
+(assert (jdouble.rne a 73828125 Mq 1 562949953421312))
+; q + 2^52 rounds into 2^52's binade or onto 2^53
+(assert (or (and (jdouble.rne (+ Mq 2535301200456458802993406410752) 562949953421312 Ms 1 1) (= s Ms))
+            (and (jdouble.rne (+ Mq 2535301200456458802993406410752) 562949953421312 Ms 2 1) (= s (* 2 Ms)))))
+; - 2^52 is exact, as are r1 - 1 and fl + 2^52 (the first lemma); y is fl + 2^52's bits
+; masked to the low 52
+(define-fun r1 () Int (- s 4503599627370496))
+(define-fun fl () Int (ite (> (* r1 562949953421312) Mq) (- r1 1) r1))
+(define-fun y () Int (jlong.and.low (jdouble.bits (+ fl 4503599627370496) 0) 4503599627370496))
+(define-fun r () Int (ite (< v 0) (jlong.neg y) y))
+(assert (not (and (<= 0 r1) (<= r1 4503599627370496) (<= 0 fl) (< fl 4503599627370496)
+  (= r (jlong.div v 73828125)))))
+(check-sat)
+(pop 1)
+
+(echo "d = 73828125: the magic form is v / d for 0 < |v| < 2^52, quotient in binade 2^-50: expect unsat")
+(push 1)
+(declare-const v Int)
+(declare-const Mq Int)
+(declare-const Ms Int)
+(declare-const s Int)
+(assert (and (< 0 (abs v)) (< (abs v) 4503599627370496)))
+; a = |v|; x = 2^52 + a (the second lemma); x - 2^52 = a (the first); a / |d| rounds to Mq * 2^-50
+(define-fun a () Int (ite (< v 0) (jlong.neg v) v))
+(assert (jdouble.rne a 73828125 Mq 1 1125899906842624))
+; q + 2^52 rounds into 2^52's binade or onto 2^53
+(assert (or (and (jdouble.rne (+ Mq 5070602400912917605986812821504) 1125899906842624 Ms 1 1) (= s Ms))
+            (and (jdouble.rne (+ Mq 5070602400912917605986812821504) 1125899906842624 Ms 2 1) (= s (* 2 Ms)))))
+; - 2^52 is exact, as are r1 - 1 and fl + 2^52 (the first lemma); y is fl + 2^52's bits
+; masked to the low 52
+(define-fun r1 () Int (- s 4503599627370496))
+(define-fun fl () Int (ite (> (* r1 1125899906842624) Mq) (- r1 1) r1))
+(define-fun y () Int (jlong.and.low (jdouble.bits (+ fl 4503599627370496) 0) 4503599627370496))
+(define-fun r () Int (ite (< v 0) (jlong.neg y) y))
+(assert (not (and (<= 0 r1) (<= r1 4503599627370496) (<= 0 fl) (< fl 4503599627370496)
+  (= r (jlong.div v 73828125)))))
+(check-sat)
+(pop 1)
+
+(echo "d = 73828125: the magic form is v / d for 0 < |v| < 2^52, quotient in binade 2^-51: expect unsat")
+(push 1)
+(declare-const v Int)
+(declare-const Mq Int)
+(declare-const Ms Int)
+(declare-const s Int)
+(assert (and (< 0 (abs v)) (< (abs v) 4503599627370496)))
+; a = |v|; x = 2^52 + a (the second lemma); x - 2^52 = a (the first); a / |d| rounds to Mq * 2^-51
+(define-fun a () Int (ite (< v 0) (jlong.neg v) v))
+(assert (jdouble.rne a 73828125 Mq 1 2251799813685248))
+; q + 2^52 rounds into 2^52's binade or onto 2^53
+(assert (or (and (jdouble.rne (+ Mq 10141204801825835211973625643008) 2251799813685248 Ms 1 1) (= s Ms))
+            (and (jdouble.rne (+ Mq 10141204801825835211973625643008) 2251799813685248 Ms 2 1) (= s (* 2 Ms)))))
+; - 2^52 is exact, as are r1 - 1 and fl + 2^52 (the first lemma); y is fl + 2^52's bits
+; masked to the low 52
+(define-fun r1 () Int (- s 4503599627370496))
+(define-fun fl () Int (ite (> (* r1 2251799813685248) Mq) (- r1 1) r1))
+(define-fun y () Int (jlong.and.low (jdouble.bits (+ fl 4503599627370496) 0) 4503599627370496))
+(define-fun r () Int (ite (< v 0) (jlong.neg y) y))
+(assert (not (and (<= 0 r1) (<= r1 4503599627370496) (<= 0 fl) (< fl 4503599627370496)
+  (= r (jlong.div v 73828125)))))
+(check-sat)
+(pop 1)
+
+(echo "d = 73828125: the magic form is v / d for 0 < |v| < 2^52, quotient in binade 2^-52: expect unsat")
+(push 1)
+(declare-const v Int)
+(declare-const Mq Int)
+(declare-const Ms Int)
+(declare-const s Int)
+(assert (and (< 0 (abs v)) (< (abs v) 4503599627370496)))
+; a = |v|; x = 2^52 + a (the second lemma); x - 2^52 = a (the first); a / |d| rounds to Mq * 2^-52
+(define-fun a () Int (ite (< v 0) (jlong.neg v) v))
+(assert (jdouble.rne a 73828125 Mq 1 4503599627370496))
+; q + 2^52 rounds into 2^52's binade or onto 2^53
+(assert (or (and (jdouble.rne (+ Mq 20282409603651670423947251286016) 4503599627370496 Ms 1 1) (= s Ms))
+            (and (jdouble.rne (+ Mq 20282409603651670423947251286016) 4503599627370496 Ms 2 1) (= s (* 2 Ms)))))
+; - 2^52 is exact, as are r1 - 1 and fl + 2^52 (the first lemma); y is fl + 2^52's bits
+; masked to the low 52
+(define-fun r1 () Int (- s 4503599627370496))
+(define-fun fl () Int (ite (> (* r1 4503599627370496) Mq) (- r1 1) r1))
+(define-fun y () Int (jlong.and.low (jdouble.bits (+ fl 4503599627370496) 0) 4503599627370496))
+(define-fun r () Int (ite (< v 0) (jlong.neg y) y))
+(assert (not (and (<= 0 r1) (<= r1 4503599627370496) (<= 0 fl) (< fl 4503599627370496)
+  (= r (jlong.div v 73828125)))))
+(check-sat)
+(pop 1)
+
+(echo "d = 73828125: the magic form is v / d for 0 < |v| < 2^52, quotient in binade 2^-53: expect unsat")
+(push 1)
+(declare-const v Int)
+(declare-const Mq Int)
+(declare-const Ms Int)
+(declare-const s Int)
+(assert (and (< 0 (abs v)) (< (abs v) 4503599627370496)))
+; a = |v|; x = 2^52 + a (the second lemma); x - 2^52 = a (the first); a / |d| rounds to Mq * 2^-53
+(define-fun a () Int (ite (< v 0) (jlong.neg v) v))
+(assert (jdouble.rne a 73828125 Mq 1 9007199254740992))
+; q + 2^52 rounds into 2^52's binade or onto 2^53
+(assert (or (and (jdouble.rne (+ Mq 40564819207303340847894502572032) 9007199254740992 Ms 1 1) (= s Ms))
+            (and (jdouble.rne (+ Mq 40564819207303340847894502572032) 9007199254740992 Ms 2 1) (= s (* 2 Ms)))))
+; - 2^52 is exact, as are r1 - 1 and fl + 2^52 (the first lemma); y is fl + 2^52's bits
+; masked to the low 52
+(define-fun r1 () Int (- s 4503599627370496))
+(define-fun fl () Int (ite (> (* r1 9007199254740992) Mq) (- r1 1) r1))
+(define-fun y () Int (jlong.and.low (jdouble.bits (+ fl 4503599627370496) 0) 4503599627370496))
+(define-fun r () Int (ite (< v 0) (jlong.neg y) y))
+(assert (not (and (<= 0 r1) (<= r1 4503599627370496) (<= 0 fl) (< fl 4503599627370496)
+  (= r (jlong.div v 73828125)))))
+(check-sat)
+(pop 1)
+
+(echo "d = 73828125: the magic form is v / d for 0 < |v| < 2^52, quotient in binade 2^-54: expect unsat")
+(push 1)
+(declare-const v Int)
+(declare-const Mq Int)
+(declare-const Ms Int)
+(declare-const s Int)
+(assert (and (< 0 (abs v)) (< (abs v) 4503599627370496)))
+; a = |v|; x = 2^52 + a (the second lemma); x - 2^52 = a (the first); a / |d| rounds to Mq * 2^-54
+(define-fun a () Int (ite (< v 0) (jlong.neg v) v))
+(assert (jdouble.rne a 73828125 Mq 1 18014398509481984))
+; q + 2^52 rounds into 2^52's binade or onto 2^53
+(assert (or (and (jdouble.rne (+ Mq 81129638414606681695789005144064) 18014398509481984 Ms 1 1) (= s Ms))
+            (and (jdouble.rne (+ Mq 81129638414606681695789005144064) 18014398509481984 Ms 2 1) (= s (* 2 Ms)))))
+; - 2^52 is exact, as are r1 - 1 and fl + 2^52 (the first lemma); y is fl + 2^52's bits
+; masked to the low 52
+(define-fun r1 () Int (- s 4503599627370496))
+(define-fun fl () Int (ite (> (* r1 18014398509481984) Mq) (- r1 1) r1))
+(define-fun y () Int (jlong.and.low (jdouble.bits (+ fl 4503599627370496) 0) 4503599627370496))
+(define-fun r () Int (ite (< v 0) (jlong.neg y) y))
+(assert (not (and (<= 0 r1) (<= r1 4503599627370496) (<= 0 fl) (< fl 4503599627370496)
+  (= r (jlong.div v 73828125)))))
+(check-sat)
+(pop 1)
+
+(echo "d = 73828125: the magic form is v / d for 0 < |v| < 2^52, quotient in binade 2^-55: expect unsat")
+(push 1)
+(declare-const v Int)
+(declare-const Mq Int)
+(declare-const Ms Int)
+(declare-const s Int)
+(assert (and (< 0 (abs v)) (< (abs v) 4503599627370496)))
+; a = |v|; x = 2^52 + a (the second lemma); x - 2^52 = a (the first); a / |d| rounds to Mq * 2^-55
+(define-fun a () Int (ite (< v 0) (jlong.neg v) v))
+(assert (jdouble.rne a 73828125 Mq 1 36028797018963968))
+; q + 2^52 rounds into 2^52's binade or onto 2^53
+(assert (or (and (jdouble.rne (+ Mq 162259276829213363391578010288128) 36028797018963968 Ms 1 1) (= s Ms))
+            (and (jdouble.rne (+ Mq 162259276829213363391578010288128) 36028797018963968 Ms 2 1) (= s (* 2 Ms)))))
+; - 2^52 is exact, as are r1 - 1 and fl + 2^52 (the first lemma); y is fl + 2^52's bits
+; masked to the low 52
+(define-fun r1 () Int (- s 4503599627370496))
+(define-fun fl () Int (ite (> (* r1 36028797018963968) Mq) (- r1 1) r1))
+(define-fun y () Int (jlong.and.low (jdouble.bits (+ fl 4503599627370496) 0) 4503599627370496))
+(define-fun r () Int (ite (< v 0) (jlong.neg y) y))
+(assert (not (and (<= 0 r1) (<= r1 4503599627370496) (<= 0 fl) (< fl 4503599627370496)
+  (= r (jlong.div v 73828125)))))
+(check-sat)
+(pop 1)
+
+(echo "d = 73828125: the magic form is v / d for 0 < |v| < 2^52, quotient in binade 2^-56: expect unsat")
+(push 1)
+(declare-const v Int)
+(declare-const Mq Int)
+(declare-const Ms Int)
+(declare-const s Int)
+(assert (and (< 0 (abs v)) (< (abs v) 4503599627370496)))
+; a = |v|; x = 2^52 + a (the second lemma); x - 2^52 = a (the first); a / |d| rounds to Mq * 2^-56
+(define-fun a () Int (ite (< v 0) (jlong.neg v) v))
+(assert (jdouble.rne a 73828125 Mq 1 72057594037927936))
+; q + 2^52 rounds into 2^52's binade or onto 2^53
+(assert (or (and (jdouble.rne (+ Mq 324518553658426726783156020576256) 72057594037927936 Ms 1 1) (= s Ms))
+            (and (jdouble.rne (+ Mq 324518553658426726783156020576256) 72057594037927936 Ms 2 1) (= s (* 2 Ms)))))
+; - 2^52 is exact, as are r1 - 1 and fl + 2^52 (the first lemma); y is fl + 2^52's bits
+; masked to the low 52
+(define-fun r1 () Int (- s 4503599627370496))
+(define-fun fl () Int (ite (> (* r1 72057594037927936) Mq) (- r1 1) r1))
+(define-fun y () Int (jlong.and.low (jdouble.bits (+ fl 4503599627370496) 0) 4503599627370496))
+(define-fun r () Int (ite (< v 0) (jlong.neg y) y))
+(assert (not (and (<= 0 r1) (<= r1 4503599627370496) (<= 0 fl) (< fl 4503599627370496)
+  (= r (jlong.div v 73828125)))))
+(check-sat)
+(pop 1)
+
+(echo "d = 73828125: the magic form is v / d for 0 < |v| < 2^52, quotient in binade 2^-57: expect unsat")
+(push 1)
+(declare-const v Int)
+(declare-const Mq Int)
+(declare-const Ms Int)
+(declare-const s Int)
+(assert (and (< 0 (abs v)) (< (abs v) 4503599627370496)))
+; a = |v|; x = 2^52 + a (the second lemma); x - 2^52 = a (the first); a / |d| rounds to Mq * 2^-57
+(define-fun a () Int (ite (< v 0) (jlong.neg v) v))
+(assert (jdouble.rne a 73828125 Mq 1 144115188075855872))
+; q + 2^52 rounds into 2^52's binade or onto 2^53
+(assert (or (and (jdouble.rne (+ Mq 649037107316853453566312041152512) 144115188075855872 Ms 1 1) (= s Ms))
+            (and (jdouble.rne (+ Mq 649037107316853453566312041152512) 144115188075855872 Ms 2 1) (= s (* 2 Ms)))))
+; - 2^52 is exact, as are r1 - 1 and fl + 2^52 (the first lemma); y is fl + 2^52's bits
+; masked to the low 52
+(define-fun r1 () Int (- s 4503599627370496))
+(define-fun fl () Int (ite (> (* r1 144115188075855872) Mq) (- r1 1) r1))
+(define-fun y () Int (jlong.and.low (jdouble.bits (+ fl 4503599627370496) 0) 4503599627370496))
+(define-fun r () Int (ite (< v 0) (jlong.neg y) y))
+(assert (not (and (<= 0 r1) (<= r1 4503599627370496) (<= 0 fl) (< fl 4503599627370496)
+  (= r (jlong.div v 73828125)))))
+(check-sat)
+(pop 1)
+
+(echo "d = 73828125: the magic form is v / d for 0 < |v| < 2^52, quotient in binade 2^-58: expect unsat")
+(push 1)
+(declare-const v Int)
+(declare-const Mq Int)
+(declare-const Ms Int)
+(declare-const s Int)
+(assert (and (< 0 (abs v)) (< (abs v) 4503599627370496)))
+; a = |v|; x = 2^52 + a (the second lemma); x - 2^52 = a (the first); a / |d| rounds to Mq * 2^-58
+(define-fun a () Int (ite (< v 0) (jlong.neg v) v))
+(assert (jdouble.rne a 73828125 Mq 1 288230376151711744))
+; q + 2^52 rounds into 2^52's binade or onto 2^53
+(assert (or (and (jdouble.rne (+ Mq 1298074214633706907132624082305024) 288230376151711744 Ms 1 1) (= s Ms))
+            (and (jdouble.rne (+ Mq 1298074214633706907132624082305024) 288230376151711744 Ms 2 1) (= s (* 2 Ms)))))
+; - 2^52 is exact, as are r1 - 1 and fl + 2^52 (the first lemma); y is fl + 2^52's bits
+; masked to the low 52
+(define-fun r1 () Int (- s 4503599627370496))
+(define-fun fl () Int (ite (> (* r1 288230376151711744) Mq) (- r1 1) r1))
+(define-fun y () Int (jlong.and.low (jdouble.bits (+ fl 4503599627370496) 0) 4503599627370496))
+(define-fun r () Int (ite (< v 0) (jlong.neg y) y))
+(assert (not (and (<= 0 r1) (<= r1 4503599627370496) (<= 0 fl) (< fl 4503599627370496)
+  (= r (jlong.div v 73828125)))))
+(check-sat)
+(pop 1)
+
+(echo "d = 73828125: the magic form is v / d for 0 < |v| < 2^52, quotient in binade 2^-59: expect unsat")
+(push 1)
+(declare-const v Int)
+(declare-const Mq Int)
+(declare-const Ms Int)
+(declare-const s Int)
+(assert (and (< 0 (abs v)) (< (abs v) 4503599627370496)))
+; a = |v|; x = 2^52 + a (the second lemma); x - 2^52 = a (the first); a / |d| rounds to Mq * 2^-59
+(define-fun a () Int (ite (< v 0) (jlong.neg v) v))
+(assert (jdouble.rne a 73828125 Mq 1 576460752303423488))
+; q + 2^52 rounds into 2^52's binade or onto 2^53
+(assert (or (and (jdouble.rne (+ Mq 2596148429267413814265248164610048) 576460752303423488 Ms 1 1) (= s Ms))
+            (and (jdouble.rne (+ Mq 2596148429267413814265248164610048) 576460752303423488 Ms 2 1) (= s (* 2 Ms)))))
+; - 2^52 is exact, as are r1 - 1 and fl + 2^52 (the first lemma); y is fl + 2^52's bits
+; masked to the low 52
+(define-fun r1 () Int (- s 4503599627370496))
+(define-fun fl () Int (ite (> (* r1 576460752303423488) Mq) (- r1 1) r1))
+(define-fun y () Int (jlong.and.low (jdouble.bits (+ fl 4503599627370496) 0) 4503599627370496))
+(define-fun r () Int (ite (< v 0) (jlong.neg y) y))
+(assert (not (and (<= 0 r1) (<= r1 4503599627370496) (<= 0 fl) (< fl 4503599627370496)
+  (= r (jlong.div v 73828125)))))
+(check-sat)
+(pop 1)
+
+(echo "d = 73828125: the magic form is v / d for 0 < |v| < 2^52, quotient in binade 2^-60: expect unsat")
+(push 1)
+(declare-const v Int)
+(declare-const Mq Int)
+(declare-const Ms Int)
+(declare-const s Int)
+(assert (and (< 0 (abs v)) (< (abs v) 4503599627370496)))
+; a = |v|; x = 2^52 + a (the second lemma); x - 2^52 = a (the first); a / |d| rounds to Mq * 2^-60
+(define-fun a () Int (ite (< v 0) (jlong.neg v) v))
+(assert (jdouble.rne a 73828125 Mq 1 1152921504606846976))
+; q + 2^52 rounds into 2^52's binade or onto 2^53
+(assert (or (and (jdouble.rne (+ Mq 5192296858534827628530496329220096) 1152921504606846976 Ms 1 1) (= s Ms))
+            (and (jdouble.rne (+ Mq 5192296858534827628530496329220096) 1152921504606846976 Ms 2 1) (= s (* 2 Ms)))))
+; - 2^52 is exact, as are r1 - 1 and fl + 2^52 (the first lemma); y is fl + 2^52's bits
+; masked to the low 52
+(define-fun r1 () Int (- s 4503599627370496))
+(define-fun fl () Int (ite (> (* r1 1152921504606846976) Mq) (- r1 1) r1))
+(define-fun y () Int (jlong.and.low (jdouble.bits (+ fl 4503599627370496) 0) 4503599627370496))
+(define-fun r () Int (ite (< v 0) (jlong.neg y) y))
+(assert (not (and (<= 0 r1) (<= r1 4503599627370496) (<= 0 fl) (< fl 4503599627370496)
+  (= r (jlong.div v 73828125)))))
+(check-sat)
+(pop 1)
+
+(echo "d = 73828125: the magic form is v / d for 0 < |v| < 2^52, quotient in binade 2^-61: expect unsat")
+(push 1)
+(declare-const v Int)
+(declare-const Mq Int)
+(declare-const Ms Int)
+(declare-const s Int)
+(assert (and (< 0 (abs v)) (< (abs v) 4503599627370496)))
+; a = |v|; x = 2^52 + a (the second lemma); x - 2^52 = a (the first); a / |d| rounds to Mq * 2^-61
+(define-fun a () Int (ite (< v 0) (jlong.neg v) v))
+(assert (jdouble.rne a 73828125 Mq 1 2305843009213693952))
+; q + 2^52 rounds into 2^52's binade or onto 2^53
+(assert (or (and (jdouble.rne (+ Mq 10384593717069655257060992658440192) 2305843009213693952 Ms 1 1) (= s Ms))
+            (and (jdouble.rne (+ Mq 10384593717069655257060992658440192) 2305843009213693952 Ms 2 1) (= s (* 2 Ms)))))
+; - 2^52 is exact, as are r1 - 1 and fl + 2^52 (the first lemma); y is fl + 2^52's bits
+; masked to the low 52
+(define-fun r1 () Int (- s 4503599627370496))
+(define-fun fl () Int (ite (> (* r1 2305843009213693952) Mq) (- r1 1) r1))
+(define-fun y () Int (jlong.and.low (jdouble.bits (+ fl 4503599627370496) 0) 4503599627370496))
+(define-fun r () Int (ite (< v 0) (jlong.neg y) y))
+(assert (not (and (<= 0 r1) (<= r1 4503599627370496) (<= 0 fl) (< fl 4503599627370496)
+  (= r (jlong.div v 73828125)))))
+(check-sat)
+(pop 1)
+
+(echo "d = 73828125: the magic form is v / d for 0 < |v| < 2^52, quotient in binade 2^-62: expect unsat")
+(push 1)
+(declare-const v Int)
+(declare-const Mq Int)
+(declare-const Ms Int)
+(declare-const s Int)
+(assert (and (< 0 (abs v)) (< (abs v) 4503599627370496)))
+; a = |v|; x = 2^52 + a (the second lemma); x - 2^52 = a (the first); a / |d| rounds to Mq * 2^-62
+(define-fun a () Int (ite (< v 0) (jlong.neg v) v))
+(assert (jdouble.rne a 73828125 Mq 1 4611686018427387904))
+; q + 2^52 rounds into 2^52's binade or onto 2^53
+(assert (or (and (jdouble.rne (+ Mq 20769187434139310514121985316880384) 4611686018427387904 Ms 1 1) (= s Ms))
+            (and (jdouble.rne (+ Mq 20769187434139310514121985316880384) 4611686018427387904 Ms 2 1) (= s (* 2 Ms)))))
+; - 2^52 is exact, as are r1 - 1 and fl + 2^52 (the first lemma); y is fl + 2^52's bits
+; masked to the low 52
+(define-fun r1 () Int (- s 4503599627370496))
+(define-fun fl () Int (ite (> (* r1 4611686018427387904) Mq) (- r1 1) r1))
+(define-fun y () Int (jlong.and.low (jdouble.bits (+ fl 4503599627370496) 0) 4503599627370496))
+(define-fun r () Int (ite (< v 0) (jlong.neg y) y))
+(assert (not (and (<= 0 r1) (<= r1 4503599627370496) (<= 0 fl) (< fl 4503599627370496)
+  (= r (jlong.div v 73828125)))))
+(check-sat)
+(pop 1)
+
+(echo "d = 73828125: the magic form is v / d for 0 < |v| < 2^52, quotient in binade 2^-63: expect unsat")
+(push 1)
+(declare-const v Int)
+(declare-const Mq Int)
+(declare-const Ms Int)
+(declare-const s Int)
+(assert (and (< 0 (abs v)) (< (abs v) 4503599627370496)))
+; a = |v|; x = 2^52 + a (the second lemma); x - 2^52 = a (the first); a / |d| rounds to Mq * 2^-63
+(define-fun a () Int (ite (< v 0) (jlong.neg v) v))
+(assert (jdouble.rne a 73828125 Mq 1 9223372036854775808))
+; q + 2^52 rounds into 2^52's binade or onto 2^53
+(assert (or (and (jdouble.rne (+ Mq 41538374868278621028243970633760768) 9223372036854775808 Ms 1 1) (= s Ms))
+            (and (jdouble.rne (+ Mq 41538374868278621028243970633760768) 9223372036854775808 Ms 2 1) (= s (* 2 Ms)))))
+; - 2^52 is exact, as are r1 - 1 and fl + 2^52 (the first lemma); y is fl + 2^52's bits
+; masked to the low 52
+(define-fun r1 () Int (- s 4503599627370496))
+(define-fun fl () Int (ite (> (* r1 9223372036854775808) Mq) (- r1 1) r1))
+(define-fun y () Int (jlong.and.low (jdouble.bits (+ fl 4503599627370496) 0) 4503599627370496))
+(define-fun r () Int (ite (< v 0) (jlong.neg y) y))
+(assert (not (and (<= 0 r1) (<= r1 4503599627370496) (<= 0 fl) (< fl 4503599627370496)
+  (= r (jlong.div v 73828125)))))
+(check-sat)
+(pop 1)
+
+(echo "d = 73828125: the magic form is v / d for 0 < |v| < 2^52, quotient in binade 2^-64: expect unsat")
+(push 1)
+(declare-const v Int)
+(declare-const Mq Int)
+(declare-const Ms Int)
+(declare-const s Int)
+(assert (and (< 0 (abs v)) (< (abs v) 4503599627370496)))
+; a = |v|; x = 2^52 + a (the second lemma); x - 2^52 = a (the first); a / |d| rounds to Mq * 2^-64
+(define-fun a () Int (ite (< v 0) (jlong.neg v) v))
+(assert (jdouble.rne a 73828125 Mq 1 18446744073709551616))
+; q + 2^52 rounds into 2^52's binade or onto 2^53
+(assert (or (and (jdouble.rne (+ Mq 83076749736557242056487941267521536) 18446744073709551616 Ms 1 1) (= s Ms))
+            (and (jdouble.rne (+ Mq 83076749736557242056487941267521536) 18446744073709551616 Ms 2 1) (= s (* 2 Ms)))))
+; - 2^52 is exact, as are r1 - 1 and fl + 2^52 (the first lemma); y is fl + 2^52's bits
+; masked to the low 52
+(define-fun r1 () Int (- s 4503599627370496))
+(define-fun fl () Int (ite (> (* r1 18446744073709551616) Mq) (- r1 1) r1))
+(define-fun y () Int (jlong.and.low (jdouble.bits (+ fl 4503599627370496) 0) 4503599627370496))
+(define-fun r () Int (ite (< v 0) (jlong.neg y) y))
+(assert (not (and (<= 0 r1) (<= r1 4503599627370496) (<= 0 fl) (< fl 4503599627370496)
+  (= r (jlong.div v 73828125)))))
+(check-sat)
+(pop 1)
+
+(echo "d = 73828125: the magic form is v / d for 0 < |v| < 2^52, quotient in binade 2^-65: expect unsat")
+(push 1)
+(declare-const v Int)
+(declare-const Mq Int)
+(declare-const Ms Int)
+(declare-const s Int)
+(assert (and (< 0 (abs v)) (< (abs v) 4503599627370496)))
+; a = |v|; x = 2^52 + a (the second lemma); x - 2^52 = a (the first); a / |d| rounds to Mq * 2^-65
+(define-fun a () Int (ite (< v 0) (jlong.neg v) v))
+(assert (jdouble.rne a 73828125 Mq 1 36893488147419103232))
+; q + 2^52 rounds into 2^52's binade or onto 2^53
+(assert (or (and (jdouble.rne (+ Mq 166153499473114484112975882535043072) 36893488147419103232 Ms 1 1) (= s Ms))
+            (and (jdouble.rne (+ Mq 166153499473114484112975882535043072) 36893488147419103232 Ms 2 1) (= s (* 2 Ms)))))
+; - 2^52 is exact, as are r1 - 1 and fl + 2^52 (the first lemma); y is fl + 2^52's bits
+; masked to the low 52
+(define-fun r1 () Int (- s 4503599627370496))
+(define-fun fl () Int (ite (> (* r1 36893488147419103232) Mq) (- r1 1) r1))
+(define-fun y () Int (jlong.and.low (jdouble.bits (+ fl 4503599627370496) 0) 4503599627370496))
+(define-fun r () Int (ite (< v 0) (jlong.neg y) y))
+(assert (not (and (<= 0 r1) (<= r1 4503599627370496) (<= 0 fl) (< fl 4503599627370496)
+  (= r (jlong.div v 73828125)))))
+(check-sat)
+(pop 1)
+
+(echo "d = 73828125: the magic form is v / d for 0 < |v| < 2^52, quotient in binade 2^-66: expect unsat")
+(push 1)
+(declare-const v Int)
+(declare-const Mq Int)
+(declare-const Ms Int)
+(declare-const s Int)
+(assert (and (< 0 (abs v)) (< (abs v) 4503599627370496)))
+; a = |v|; x = 2^52 + a (the second lemma); x - 2^52 = a (the first); a / |d| rounds to Mq * 2^-66
+(define-fun a () Int (ite (< v 0) (jlong.neg v) v))
+(assert (jdouble.rne a 73828125 Mq 1 73786976294838206464))
+; q + 2^52 rounds into 2^52's binade or onto 2^53
+(assert (or (and (jdouble.rne (+ Mq 332306998946228968225951765070086144) 73786976294838206464 Ms 1 1) (= s Ms))
+            (and (jdouble.rne (+ Mq 332306998946228968225951765070086144) 73786976294838206464 Ms 2 1) (= s (* 2 Ms)))))
+; - 2^52 is exact, as are r1 - 1 and fl + 2^52 (the first lemma); y is fl + 2^52's bits
+; masked to the low 52
+(define-fun r1 () Int (- s 4503599627370496))
+(define-fun fl () Int (ite (> (* r1 73786976294838206464) Mq) (- r1 1) r1))
+(define-fun y () Int (jlong.and.low (jdouble.bits (+ fl 4503599627370496) 0) 4503599627370496))
+(define-fun r () Int (ite (< v 0) (jlong.neg y) y))
+(assert (not (and (<= 0 r1) (<= r1 4503599627370496) (<= 0 fl) (< fl 4503599627370496)
+  (= r (jlong.div v 73828125)))))
+(check-sat)
+(pop 1)
+
+(echo "d = 73828125: the magic form is v / d for 0 < |v| < 2^52, quotient in binade 2^-67: expect unsat")
+(push 1)
+(declare-const v Int)
+(declare-const Mq Int)
+(declare-const Ms Int)
+(declare-const s Int)
+(assert (and (< 0 (abs v)) (< (abs v) 4503599627370496)))
+; a = |v|; x = 2^52 + a (the second lemma); x - 2^52 = a (the first); a / |d| rounds to Mq * 2^-67
+(define-fun a () Int (ite (< v 0) (jlong.neg v) v))
+(assert (jdouble.rne a 73828125 Mq 1 147573952589676412928))
+; q + 2^52 rounds into 2^52's binade or onto 2^53
+(assert (or (and (jdouble.rne (+ Mq 664613997892457936451903530140172288) 147573952589676412928 Ms 1 1) (= s Ms))
+            (and (jdouble.rne (+ Mq 664613997892457936451903530140172288) 147573952589676412928 Ms 2 1) (= s (* 2 Ms)))))
+; - 2^52 is exact, as are r1 - 1 and fl + 2^52 (the first lemma); y is fl + 2^52's bits
+; masked to the low 52
+(define-fun r1 () Int (- s 4503599627370496))
+(define-fun fl () Int (ite (> (* r1 147573952589676412928) Mq) (- r1 1) r1))
+(define-fun y () Int (jlong.and.low (jdouble.bits (+ fl 4503599627370496) 0) 4503599627370496))
+(define-fun r () Int (ite (< v 0) (jlong.neg y) y))
+(assert (not (and (<= 0 r1) (<= r1 4503599627370496) (<= 0 fl) (< fl 4503599627370496)
+  (= r (jlong.div v 73828125)))))
+(check-sat)
+(pop 1)
+
+(echo "d = 73828125: the magic form is v / d for 0 < |v| < 2^52, quotient in binade 2^-68: expect unsat")
+(push 1)
+(declare-const v Int)
+(declare-const Mq Int)
+(declare-const Ms Int)
+(declare-const s Int)
+(assert (and (< 0 (abs v)) (< (abs v) 4503599627370496)))
+; a = |v|; x = 2^52 + a (the second lemma); x - 2^52 = a (the first); a / |d| rounds to Mq * 2^-68
+(define-fun a () Int (ite (< v 0) (jlong.neg v) v))
+(assert (jdouble.rne a 73828125 Mq 1 295147905179352825856))
+; q + 2^52 rounds into 2^52's binade or onto 2^53
+(assert (or (and (jdouble.rne (+ Mq 1329227995784915872903807060280344576) 295147905179352825856 Ms 1 1) (= s Ms))
+            (and (jdouble.rne (+ Mq 1329227995784915872903807060280344576) 295147905179352825856 Ms 2 1) (= s (* 2 Ms)))))
+; - 2^52 is exact, as are r1 - 1 and fl + 2^52 (the first lemma); y is fl + 2^52's bits
+; masked to the low 52
+(define-fun r1 () Int (- s 4503599627370496))
+(define-fun fl () Int (ite (> (* r1 295147905179352825856) Mq) (- r1 1) r1))
+(define-fun y () Int (jlong.and.low (jdouble.bits (+ fl 4503599627370496) 0) 4503599627370496))
+(define-fun r () Int (ite (< v 0) (jlong.neg y) y))
+(assert (not (and (<= 0 r1) (<= r1 4503599627370496) (<= 0 fl) (< fl 4503599627370496)
+  (= r (jlong.div v 73828125)))))
+(check-sat)
+(pop 1)
+
+(echo "d = 73828125: the magic form is v / d for 0 < |v| < 2^52, quotient in binade 2^-69: expect unsat")
+(push 1)
+(declare-const v Int)
+(declare-const Mq Int)
+(declare-const Ms Int)
+(declare-const s Int)
+(assert (and (< 0 (abs v)) (< (abs v) 4503599627370496)))
+; a = |v|; x = 2^52 + a (the second lemma); x - 2^52 = a (the first); a / |d| rounds to Mq * 2^-69
+(define-fun a () Int (ite (< v 0) (jlong.neg v) v))
+(assert (jdouble.rne a 73828125 Mq 1 590295810358705651712))
+; q + 2^52 rounds into 2^52's binade or onto 2^53
+(assert (or (and (jdouble.rne (+ Mq 2658455991569831745807614120560689152) 590295810358705651712 Ms 1 1) (= s Ms))
+            (and (jdouble.rne (+ Mq 2658455991569831745807614120560689152) 590295810358705651712 Ms 2 1) (= s (* 2 Ms)))))
+; - 2^52 is exact, as are r1 - 1 and fl + 2^52 (the first lemma); y is fl + 2^52's bits
+; masked to the low 52
+(define-fun r1 () Int (- s 4503599627370496))
+(define-fun fl () Int (ite (> (* r1 590295810358705651712) Mq) (- r1 1) r1))
+(define-fun y () Int (jlong.and.low (jdouble.bits (+ fl 4503599627370496) 0) 4503599627370496))
+(define-fun r () Int (ite (< v 0) (jlong.neg y) y))
+(assert (not (and (<= 0 r1) (<= r1 4503599627370496) (<= 0 fl) (< fl 4503599627370496)
+  (= r (jlong.div v 73828125)))))
+(check-sat)
+(pop 1)
+
+(echo "d = 73828125: the magic form is v / d for 0 < |v| < 2^52, quotient in binade 2^-70: expect unsat")
+(push 1)
+(declare-const v Int)
+(declare-const Mq Int)
+(declare-const Ms Int)
+(declare-const s Int)
+(assert (and (< 0 (abs v)) (< (abs v) 4503599627370496)))
+; a = |v|; x = 2^52 + a (the second lemma); x - 2^52 = a (the first); a / |d| rounds to Mq * 2^-70
+(define-fun a () Int (ite (< v 0) (jlong.neg v) v))
+(assert (jdouble.rne a 73828125 Mq 1 1180591620717411303424))
+; q + 2^52 rounds into 2^52's binade or onto 2^53
+(assert (or (and (jdouble.rne (+ Mq 5316911983139663491615228241121378304) 1180591620717411303424 Ms 1 1) (= s Ms))
+            (and (jdouble.rne (+ Mq 5316911983139663491615228241121378304) 1180591620717411303424 Ms 2 1) (= s (* 2 Ms)))))
+; - 2^52 is exact, as are r1 - 1 and fl + 2^52 (the first lemma); y is fl + 2^52's bits
+; masked to the low 52
+(define-fun r1 () Int (- s 4503599627370496))
+(define-fun fl () Int (ite (> (* r1 1180591620717411303424) Mq) (- r1 1) r1))
+(define-fun y () Int (jlong.and.low (jdouble.bits (+ fl 4503599627370496) 0) 4503599627370496))
+(define-fun r () Int (ite (< v 0) (jlong.neg y) y))
+(assert (not (and (<= 0 r1) (<= r1 4503599627370496) (<= 0 fl) (< fl 4503599627370496)
+  (= r (jlong.div v 73828125)))))
+(check-sat)
+(pop 1)
+
+(echo "d = 73828125: the magic form is v / d for 0 < |v| < 2^52, quotient in binade 2^-71: expect unsat")
+(push 1)
+(declare-const v Int)
+(declare-const Mq Int)
+(declare-const Ms Int)
+(declare-const s Int)
+(assert (and (< 0 (abs v)) (< (abs v) 4503599627370496)))
+; a = |v|; x = 2^52 + a (the second lemma); x - 2^52 = a (the first); a / |d| rounds to Mq * 2^-71
+(define-fun a () Int (ite (< v 0) (jlong.neg v) v))
+(assert (jdouble.rne a 73828125 Mq 1 2361183241434822606848))
+; q + 2^52 rounds into 2^52's binade or onto 2^53
+(assert (or (and (jdouble.rne (+ Mq 10633823966279326983230456482242756608) 2361183241434822606848 Ms 1 1) (= s Ms))
+            (and (jdouble.rne (+ Mq 10633823966279326983230456482242756608) 2361183241434822606848 Ms 2 1) (= s (* 2 Ms)))))
+; - 2^52 is exact, as are r1 - 1 and fl + 2^52 (the first lemma); y is fl + 2^52's bits
+; masked to the low 52
+(define-fun r1 () Int (- s 4503599627370496))
+(define-fun fl () Int (ite (> (* r1 2361183241434822606848) Mq) (- r1 1) r1))
+(define-fun y () Int (jlong.and.low (jdouble.bits (+ fl 4503599627370496) 0) 4503599627370496))
+(define-fun r () Int (ite (< v 0) (jlong.neg y) y))
+(assert (not (and (<= 0 r1) (<= r1 4503599627370496) (<= 0 fl) (< fl 4503599627370496)
+  (= r (jlong.div v 73828125)))))
+(check-sat)
+(pop 1)
+
+(echo "d = 73828125: the magic form is v / d for 0 < |v| < 2^52, quotient in binade 2^-72: expect unsat")
+(push 1)
+(declare-const v Int)
+(declare-const Mq Int)
+(declare-const Ms Int)
+(declare-const s Int)
+(assert (and (< 0 (abs v)) (< (abs v) 4503599627370496)))
+; a = |v|; x = 2^52 + a (the second lemma); x - 2^52 = a (the first); a / |d| rounds to Mq * 2^-72
+(define-fun a () Int (ite (< v 0) (jlong.neg v) v))
+(assert (jdouble.rne a 73828125 Mq 1 4722366482869645213696))
+; q + 2^52 rounds into 2^52's binade or onto 2^53
+(assert (or (and (jdouble.rne (+ Mq 21267647932558653966460912964485513216) 4722366482869645213696 Ms 1 1) (= s Ms))
+            (and (jdouble.rne (+ Mq 21267647932558653966460912964485513216) 4722366482869645213696 Ms 2 1) (= s (* 2 Ms)))))
+; - 2^52 is exact, as are r1 - 1 and fl + 2^52 (the first lemma); y is fl + 2^52's bits
+; masked to the low 52
+(define-fun r1 () Int (- s 4503599627370496))
+(define-fun fl () Int (ite (> (* r1 4722366482869645213696) Mq) (- r1 1) r1))
+(define-fun y () Int (jlong.and.low (jdouble.bits (+ fl 4503599627370496) 0) 4503599627370496))
+(define-fun r () Int (ite (< v 0) (jlong.neg y) y))
+(assert (not (and (<= 0 r1) (<= r1 4503599627370496) (<= 0 fl) (< fl 4503599627370496)
+  (= r (jlong.div v 73828125)))))
+(check-sat)
+(pop 1)
+
+(echo "d = 73828125: the magic form is v / d for 0 < |v| < 2^52, quotient in binade 2^-73: expect unsat")
+(push 1)
+(declare-const v Int)
+(declare-const Mq Int)
+(declare-const Ms Int)
+(declare-const s Int)
+(assert (and (< 0 (abs v)) (< (abs v) 4503599627370496)))
+; a = |v|; x = 2^52 + a (the second lemma); x - 2^52 = a (the first); a / |d| rounds to Mq * 2^-73
+(define-fun a () Int (ite (< v 0) (jlong.neg v) v))
+(assert (jdouble.rne a 73828125 Mq 1 9444732965739290427392))
+; q + 2^52 rounds into 2^52's binade or onto 2^53
+(assert (or (and (jdouble.rne (+ Mq 42535295865117307932921825928971026432) 9444732965739290427392 Ms 1 1) (= s Ms))
+            (and (jdouble.rne (+ Mq 42535295865117307932921825928971026432) 9444732965739290427392 Ms 2 1) (= s (* 2 Ms)))))
+; - 2^52 is exact, as are r1 - 1 and fl + 2^52 (the first lemma); y is fl + 2^52's bits
+; masked to the low 52
+(define-fun r1 () Int (- s 4503599627370496))
+(define-fun fl () Int (ite (> (* r1 9444732965739290427392) Mq) (- r1 1) r1))
+(define-fun y () Int (jlong.and.low (jdouble.bits (+ fl 4503599627370496) 0) 4503599627370496))
+(define-fun r () Int (ite (< v 0) (jlong.neg y) y))
+(assert (not (and (<= 0 r1) (<= r1 4503599627370496) (<= 0 fl) (< fl 4503599627370496)
+  (= r (jlong.div v 73828125)))))
+(check-sat)
+(pop 1)
+
+(echo "d = 73828125: the magic form is v / d for 0 < |v| < 2^52, quotient in binade 2^-74: expect unsat")
+(push 1)
+(declare-const v Int)
+(declare-const Mq Int)
+(declare-const Ms Int)
+(declare-const s Int)
+(assert (and (< 0 (abs v)) (< (abs v) 4503599627370496)))
+; a = |v|; x = 2^52 + a (the second lemma); x - 2^52 = a (the first); a / |d| rounds to Mq * 2^-74
+(define-fun a () Int (ite (< v 0) (jlong.neg v) v))
+(assert (jdouble.rne a 73828125 Mq 1 18889465931478580854784))
+; q + 2^52 rounds into 2^52's binade or onto 2^53
+(assert (or (and (jdouble.rne (+ Mq 85070591730234615865843651857942052864) 18889465931478580854784 Ms 1 1) (= s Ms))
+            (and (jdouble.rne (+ Mq 85070591730234615865843651857942052864) 18889465931478580854784 Ms 2 1) (= s (* 2 Ms)))))
+; - 2^52 is exact, as are r1 - 1 and fl + 2^52 (the first lemma); y is fl + 2^52's bits
+; masked to the low 52
+(define-fun r1 () Int (- s 4503599627370496))
+(define-fun fl () Int (ite (> (* r1 18889465931478580854784) Mq) (- r1 1) r1))
+(define-fun y () Int (jlong.and.low (jdouble.bits (+ fl 4503599627370496) 0) 4503599627370496))
+(define-fun r () Int (ite (< v 0) (jlong.neg y) y))
+(assert (not (and (<= 0 r1) (<= r1 4503599627370496) (<= 0 fl) (< fl 4503599627370496)
+  (= r (jlong.div v 73828125)))))
+(check-sat)
+(pop 1)
+
+(echo "d = 73828125: the magic form is v / d for 0 < |v| < 2^52, quotient in binade 2^-75: expect unsat")
+(push 1)
+(declare-const v Int)
+(declare-const Mq Int)
+(declare-const Ms Int)
+(declare-const s Int)
+(assert (and (< 0 (abs v)) (< (abs v) 4503599627370496)))
+; a = |v|; x = 2^52 + a (the second lemma); x - 2^52 = a (the first); a / |d| rounds to Mq * 2^-75
+(define-fun a () Int (ite (< v 0) (jlong.neg v) v))
+(assert (jdouble.rne a 73828125 Mq 1 37778931862957161709568))
+; q + 2^52 rounds into 2^52's binade or onto 2^53
+(assert (or (and (jdouble.rne (+ Mq 170141183460469231731687303715884105728) 37778931862957161709568 Ms 1 1) (= s Ms))
+            (and (jdouble.rne (+ Mq 170141183460469231731687303715884105728) 37778931862957161709568 Ms 2 1) (= s (* 2 Ms)))))
+; - 2^52 is exact, as are r1 - 1 and fl + 2^52 (the first lemma); y is fl + 2^52's bits
+; masked to the low 52
+(define-fun r1 () Int (- s 4503599627370496))
+(define-fun fl () Int (ite (> (* r1 37778931862957161709568) Mq) (- r1 1) r1))
+(define-fun y () Int (jlong.and.low (jdouble.bits (+ fl 4503599627370496) 0) 4503599627370496))
+(define-fun r () Int (ite (< v 0) (jlong.neg y) y))
+(assert (not (and (<= 0 r1) (<= r1 4503599627370496) (<= 0 fl) (< fl 4503599627370496)
+  (= r (jlong.div v 73828125)))))
+(check-sat)
+(pop 1)
+
+(echo "d = 73828125: the magic form is v / d for 0 < |v| < 2^52, quotient in binade 2^-76: expect unsat")
+(push 1)
+(declare-const v Int)
+(declare-const Mq Int)
+(declare-const Ms Int)
+(declare-const s Int)
+(assert (and (< 0 (abs v)) (< (abs v) 4503599627370496)))
+; a = |v|; x = 2^52 + a (the second lemma); x - 2^52 = a (the first); a / |d| rounds to Mq * 2^-76
+(define-fun a () Int (ite (< v 0) (jlong.neg v) v))
+(assert (jdouble.rne a 73828125 Mq 1 75557863725914323419136))
+; q + 2^52 rounds into 2^52's binade or onto 2^53
+(assert (or (and (jdouble.rne (+ Mq 340282366920938463463374607431768211456) 75557863725914323419136 Ms 1 1) (= s Ms))
+            (and (jdouble.rne (+ Mq 340282366920938463463374607431768211456) 75557863725914323419136 Ms 2 1) (= s (* 2 Ms)))))
+; - 2^52 is exact, as are r1 - 1 and fl + 2^52 (the first lemma); y is fl + 2^52's bits
+; masked to the low 52
+(define-fun r1 () Int (- s 4503599627370496))
+(define-fun fl () Int (ite (> (* r1 75557863725914323419136) Mq) (- r1 1) r1))
+(define-fun y () Int (jlong.and.low (jdouble.bits (+ fl 4503599627370496) 0) 4503599627370496))
+(define-fun r () Int (ite (< v 0) (jlong.neg y) y))
+(assert (not (and (<= 0 r1) (<= r1 4503599627370496) (<= 0 fl) (< fl 4503599627370496)
+  (= r (jlong.div v 73828125)))))
+(check-sat)
+(pop 1)
+
+(echo "d = 73828125: the magic form is v / d for 0 < |v| < 2^52, quotient in binade 2^-77: expect unsat")
+(push 1)
+(declare-const v Int)
+(declare-const Mq Int)
+(declare-const Ms Int)
+(declare-const s Int)
+(assert (and (< 0 (abs v)) (< (abs v) 4503599627370496)))
+; a = |v|; x = 2^52 + a (the second lemma); x - 2^52 = a (the first); a / |d| rounds to Mq * 2^-77
+(define-fun a () Int (ite (< v 0) (jlong.neg v) v))
+(assert (jdouble.rne a 73828125 Mq 1 151115727451828646838272))
+; q + 2^52 rounds into 2^52's binade or onto 2^53
+(assert (or (and (jdouble.rne (+ Mq 680564733841876926926749214863536422912) 151115727451828646838272 Ms 1 1) (= s Ms))
+            (and (jdouble.rne (+ Mq 680564733841876926926749214863536422912) 151115727451828646838272 Ms 2 1) (= s (* 2 Ms)))))
+; - 2^52 is exact, as are r1 - 1 and fl + 2^52 (the first lemma); y is fl + 2^52's bits
+; masked to the low 52
+(define-fun r1 () Int (- s 4503599627370496))
+(define-fun fl () Int (ite (> (* r1 151115727451828646838272) Mq) (- r1 1) r1))
+(define-fun y () Int (jlong.and.low (jdouble.bits (+ fl 4503599627370496) 0) 4503599627370496))
+(define-fun r () Int (ite (< v 0) (jlong.neg y) y))
+(assert (not (and (<= 0 r1) (<= r1 4503599627370496) (<= 0 fl) (< fl 4503599627370496)
+  (= r (jlong.div v 73828125)))))
+(check-sat)
+(pop 1)
+
+(echo "d = 73828125: the magic form is v / d for 0 < |v| < 2^52, quotient in binade 2^-78: expect unsat")
+(push 1)
+(declare-const v Int)
+(declare-const Mq Int)
+(declare-const Ms Int)
+(declare-const s Int)
+(assert (and (< 0 (abs v)) (< (abs v) 4503599627370496)))
+; a = |v|; x = 2^52 + a (the second lemma); x - 2^52 = a (the first); a / |d| rounds to Mq * 2^-78
+(define-fun a () Int (ite (< v 0) (jlong.neg v) v))
+(assert (jdouble.rne a 73828125 Mq 1 302231454903657293676544))
+; q + 2^52 rounds into 2^52's binade or onto 2^53
+(assert (or (and (jdouble.rne (+ Mq 1361129467683753853853498429727072845824) 302231454903657293676544 Ms 1 1) (= s Ms))
+            (and (jdouble.rne (+ Mq 1361129467683753853853498429727072845824) 302231454903657293676544 Ms 2 1) (= s (* 2 Ms)))))
+; - 2^52 is exact, as are r1 - 1 and fl + 2^52 (the first lemma); y is fl + 2^52's bits
+; masked to the low 52
+(define-fun r1 () Int (- s 4503599627370496))
+(define-fun fl () Int (ite (> (* r1 302231454903657293676544) Mq) (- r1 1) r1))
+(define-fun y () Int (jlong.and.low (jdouble.bits (+ fl 4503599627370496) 0) 4503599627370496))
+(define-fun r () Int (ite (< v 0) (jlong.neg y) y))
+(assert (not (and (<= 0 r1) (<= r1 4503599627370496) (<= 0 fl) (< fl 4503599627370496)
+  (= r (jlong.div v 73828125)))))
+(check-sat)
+(pop 1)
+
+(echo "d = 73828125: the magic form is v / d for 0 < |v| < 2^52, quotient in binade 2^-79: expect unsat")
+(push 1)
+(declare-const v Int)
+(declare-const Mq Int)
+(declare-const Ms Int)
+(declare-const s Int)
+(assert (and (< 0 (abs v)) (< (abs v) 4503599627370496)))
+; a = |v|; x = 2^52 + a (the second lemma); x - 2^52 = a (the first); a / |d| rounds to Mq * 2^-79
+(define-fun a () Int (ite (< v 0) (jlong.neg v) v))
+(assert (jdouble.rne a 73828125 Mq 1 604462909807314587353088))
+; q + 2^52 rounds into 2^52's binade or onto 2^53
+(assert (or (and (jdouble.rne (+ Mq 2722258935367507707706996859454145691648) 604462909807314587353088 Ms 1 1) (= s Ms))
+            (and (jdouble.rne (+ Mq 2722258935367507707706996859454145691648) 604462909807314587353088 Ms 2 1) (= s (* 2 Ms)))))
+; - 2^52 is exact, as are r1 - 1 and fl + 2^52 (the first lemma); y is fl + 2^52's bits
+; masked to the low 52
+(define-fun r1 () Int (- s 4503599627370496))
+(define-fun fl () Int (ite (> (* r1 604462909807314587353088) Mq) (- r1 1) r1))
+(define-fun y () Int (jlong.and.low (jdouble.bits (+ fl 4503599627370496) 0) 4503599627370496))
+(define-fun r () Int (ite (< v 0) (jlong.neg y) y))
+(assert (not (and (<= 0 r1) (<= r1 4503599627370496) (<= 0 fl) (< fl 4503599627370496)
+  (= r (jlong.div v 73828125)))))
+(check-sat)
+(pop 1)
+
 ; d = 60000000
 
 (echo "d = 60000000: the conversion form's quotients for 0 < v < 2^53 lie in binades 2^-25 to 2^-78: expect unsat")
@@ -50571,6 +52606,194 @@
 (check-sat)
 (pop 1)
 
+; the whole days of ts + dt and of timestampdiff: x / 86400000000 = ((x + ((x >> 63) & 8191)) >> 13) / 10546875
+
+(echo "the small bias of a unit of 86400000000 leaves x + b a long: expect unsat")
+(push 1)
+(declare-const x Int)
+(assert (jlong.in x))
+(define-fun b () Int (* (- (jlong.shr x 63)) 8191))
+(define-fun y () Int (jlong.shr (+ x b) 13))
+(assert (not (jlong.in (+ x b))))
+(check-sat)
+(pop 1)
+
+(echo "the shift and the division are Java's x / 86400000000 for every long x: expect unsat")
+(push 1)
+(declare-const x Int)
+(assert (jlong.in x))
+(define-fun b () Int (* (- (jlong.shr x 63)) 8191))
+(define-fun y () Int (jlong.shr (+ x b) 13))
+(assert (not (= (jlong.div y 10546875) (jlong.div x 86400000000))))
+(check-sat)
+(pop 1)
+
+(echo "the shifted dividend of x / 86400000000 is under 1125899906842625, the bound the compiler states: expect unsat")
+(push 1)
+(declare-const x Int)
+(assert (jlong.in x))
+(define-fun b () Int (* (- (jlong.shr x 63)) 8191))
+(define-fun y () Int (jlong.shr (+ x b) 13))
+(assert (not (< (abs y) 1125899906842625)))
+(check-sat)
+(pop 1)
+
+(echo "without the small bias they are not x / 86400000000: expect sat")
+(push 1)
+(declare-const x Int)
+(assert (jlong.in x))
+(assert (not (= (jlong.div (jlong.shr x 13) 10546875) (jlong.div x 86400000000))))
+(check-sat)
+(pop 1)
+
+; timestampdiff(WEEK, ...): x / 604800000000 = ((x + ((x >> 63) & 8191)) >> 13) / 73828125
+
+(echo "the small bias of a unit of 604800000000 leaves x + b a long: expect unsat")
+(push 1)
+(declare-const x Int)
+(assert (jlong.in x))
+(define-fun b () Int (* (- (jlong.shr x 63)) 8191))
+(define-fun y () Int (jlong.shr (+ x b) 13))
+(assert (not (jlong.in (+ x b))))
+(check-sat)
+(pop 1)
+
+(echo "the shift and the division are Java's x / 604800000000 for every long x: expect unsat")
+(push 1)
+(declare-const x Int)
+(assert (jlong.in x))
+(define-fun b () Int (* (- (jlong.shr x 63)) 8191))
+(define-fun y () Int (jlong.shr (+ x b) 13))
+(assert (not (= (jlong.div y 73828125) (jlong.div x 604800000000))))
+(check-sat)
+(pop 1)
+
+(echo "the shifted dividend of x / 604800000000 is under 1125899906842625, the bound the compiler states: expect unsat")
+(push 1)
+(declare-const x Int)
+(assert (jlong.in x))
+(define-fun b () Int (* (- (jlong.shr x 63)) 8191))
+(define-fun y () Int (jlong.shr (+ x b) 13))
+(assert (not (< (abs y) 1125899906842625)))
+(check-sat)
+(pop 1)
+
+(echo "without the small bias they are not x / 604800000000: expect sat")
+(push 1)
+(declare-const x Int)
+(assert (jlong.in x))
+(assert (not (= (jlong.div (jlong.shr x 13) 73828125) (jlong.div x 604800000000))))
+(check-sat)
+(pop 1)
+
+; unix_millis(ts): floorDiv(x, 1000) = h * 34359738 + s / 125 - 268435456, h = x >> 35, s = h * 46 + l + 33554432000, l the low 32 bits of x >> 3
+
+(echo "the high part and the low 32 bits are the shifted count, the high part in [-268435456, 268435456): expect unsat")
+(push 1)
+(declare-const x Int)
+(assert (jlong.in x))
+(define-fun h () Int (jlong.shr x 35))
+(define-fun l () Int (jlong.and.low (jlong.shr x 3) 4294967296))
+(assert (not (and (= (jlong.shr x 3) (+ (* h 4294967296) l)) (<= 0 l) (< l 4294967296) (<= (- 268435456) h) (< h 268435456))))
+(check-sat)
+(pop 1)
+
+(echo "the dividend s lies in [0, 50197430272), the bound the compiler states: expect unsat")
+(push 1)
+(declare-const x Int)
+(assert (jlong.in x))
+(define-fun h () Int (jlong.shr x 35))
+(define-fun l () Int (jlong.and.low (jlong.shr x 3) 4294967296))
+(define-fun s () Int (jlong.add (jlong.add (jlong.mul h 46) l) 33554432000))
+(assert (not (and (<= 0 s) (< s 50197430272))))
+(check-sat)
+(pop 1)
+
+(echo "the units are the shifted count floor-divided by 125, for every long x: expect unsat")
+(push 1)
+(declare-const x Int)
+(assert (jlong.in x))
+(assert (not (= (jlong.floorDiv (jlong.shr x 3) 125) (jlong.floorDiv x 1000))))
+(check-sat)
+(pop 1)
+
+(echo "and h * 34359738 + s / 125 - 268435456 is that quotient, for every high part and low bits: expect unsat")
+(push 1)
+(declare-const h Int)
+(declare-const l Int)
+(assert (and (<= (- 268435456) h) (< h 268435456)))
+(assert (and (<= 0 l) (< l 4294967296)))
+(define-fun s () Int (jlong.add (jlong.add (jlong.mul h 46) l) 33554432000))
+(define-fun q () Int (jlong.add (jlong.mul h 34359738) (jlong.sub (jlong.div s 125) 268435456)))
+(assert (not (= q (jlong.floorDiv (+ (* h 4294967296) l) 125))))
+(check-sat)
+(pop 1)
+
+(echo "without the bias the truncating division is not the floor: expect sat")
+(push 1)
+(declare-const x Int)
+(assert (jlong.in x))
+(define-fun h () Int (jlong.shr x 35))
+(define-fun l () Int (jlong.and.low (jlong.shr x 3) 4294967296))
+(define-fun q () Int (jlong.add (jlong.mul h 34359738) (jlong.div (jlong.add (jlong.mul h 46) l) 125)))
+(assert (not (= q (jlong.floorDiv x 1000))))
+(check-sat)
+(pop 1)
+
+; unix_seconds(ts) and CAST(ts AS BIGINT): floorDiv(x, 1000000) = h * 274877 + s / 15625 - 33554432, h = x >> 38, s = h * 14171 + l + 524288000000, l the low 32 bits of x >> 6
+
+(echo "the high part and the low 32 bits are the shifted count, the high part in [-33554432, 33554432): expect unsat")
+(push 1)
+(declare-const x Int)
+(assert (jlong.in x))
+(define-fun h () Int (jlong.shr x 38))
+(define-fun l () Int (jlong.and.low (jlong.shr x 6) 4294967296))
+(assert (not (and (= (jlong.shr x 6) (+ (* h 4294967296) l)) (<= 0 l) (< l 4294967296) (<= (- 33554432) h) (< h 33554432))))
+(check-sat)
+(pop 1)
+
+(echo "the dividend s lies in [0, 1004082823168), the bound the compiler states: expect unsat")
+(push 1)
+(declare-const x Int)
+(assert (jlong.in x))
+(define-fun h () Int (jlong.shr x 38))
+(define-fun l () Int (jlong.and.low (jlong.shr x 6) 4294967296))
+(define-fun s () Int (jlong.add (jlong.add (jlong.mul h 14171) l) 524288000000))
+(assert (not (and (<= 0 s) (< s 1004082823168))))
+(check-sat)
+(pop 1)
+
+(echo "the units are the shifted count floor-divided by 15625, for every long x: expect unsat")
+(push 1)
+(declare-const x Int)
+(assert (jlong.in x))
+(assert (not (= (jlong.floorDiv (jlong.shr x 6) 15625) (jlong.floorDiv x 1000000))))
+(check-sat)
+(pop 1)
+
+(echo "and h * 274877 + s / 15625 - 33554432 is that quotient, for every high part and low bits: expect unsat")
+(push 1)
+(declare-const h Int)
+(declare-const l Int)
+(assert (and (<= (- 33554432) h) (< h 33554432)))
+(assert (and (<= 0 l) (< l 4294967296)))
+(define-fun s () Int (jlong.add (jlong.add (jlong.mul h 14171) l) 524288000000))
+(define-fun q () Int (jlong.add (jlong.mul h 274877) (jlong.sub (jlong.div s 15625) 33554432)))
+(assert (not (= q (jlong.floorDiv (+ (* h 4294967296) l) 15625))))
+(check-sat)
+(pop 1)
+
+(echo "without the bias the truncating division is not the floor: expect sat")
+(push 1)
+(declare-const x Int)
+(assert (jlong.in x))
+(define-fun h () Int (jlong.shr x 38))
+(define-fun l () Int (jlong.and.low (jlong.shr x 6) 4294967296))
+(define-fun q () Int (jlong.add (jlong.mul h 274877) (jlong.div (jlong.add (jlong.mul h 14171) l) 15625)))
+(assert (not (= q (jlong.floorDiv x 1000000))))
+(check-sat)
+(pop 1)
+
 ; time_bucket: r = floorMod(x, b), x = t - o, in the three forms of VarkaTimeCompiler.bucketStart
 
 (echo "a width of 900000000 dividing a day: over a time of day r1 in [0, 86400000000), r1 - (r1 / 900000000) * 900000000 in the long's arithmetic is floorMod(r1, 900000000): expect unsat")
@@ -50716,5 +52939,1760 @@
 (define-fun r () Int (jlong.sub x (jlong.mul k 25200000000)))
 (assert (= x (- 4503574427370497)))
 (assert (not (< (abs y) 4503599627370496)))
+(check-sat)
+(pop 1)
+
+; Any width. jdouble.rne uses b and sn only as the product S = d * sn, so one check with S
+; and sd free covers every divisor and binade. A negative dividend mirrors the positive one
+; in both forms, and 0 gives 0.0.
+
+(echo "any width: the double nearest a / d is within (a / d) / 9007199254740991 of it: expect unsat")
+(push 1)
+(declare-const a Int) (declare-const S Int) (declare-const sd Int)
+(declare-const M Int)
+(assert (and (< 0 a) (< 0 S) (< 0 sd)))
+(assert (jdouble.rne a S M 1 sd))
+(assert (not (<= (* (abs (- (* M S) (* a sd))) 9007199254740991) (* a sd))))
+(check-sat)
+(pop 1)
+
+(echo "any width: the double nearest a / d is within (a / d) / 18014398509481984 of it: expect sat")
+(push 1)
+(declare-const a Int) (declare-const S Int) (declare-const sd Int)
+(declare-const M Int)
+(assert (and (< 0 a) (< 0 S) (< 0 sd)))
+(assert (jdouble.rne a S M 1 sd))
+(assert (not (<= (* (abs (- (* M S) (* a sd))) 18014398509481984) (* a sd))))
+(check-sat)
+(pop 1)
+
+(echo "any width: for a = q d + r < 4503599627370496 with 0 < r < d, a double that close to a / d floors to q: expect unsat")
+(push 1)
+(declare-const a Int) (declare-const d Int) (declare-const q Int)
+(declare-const r Int) (declare-const N Int) (declare-const sd Int)
+(assert (and (< a 4503599627370496) (<= 0 q) (< 0 r) (< r d) (< 0 sd)))
+(assert (= a (+ (* q d) r)))
+(assert (<= (* (abs (- (* N d) (* a sd))) 9007199254740991) (* a sd)))
+(assert (not (and (<= (* q sd) N) (< N (* (+ q 1) sd)))))
+(check-sat)
+(pop 1)
+
+(echo "any width: for a = q d + r < 18014398509481984 with 0 < r < d, a double that close to a / d floors to q: expect sat")
+(push 1)
+(declare-const a Int) (declare-const d Int) (declare-const q Int)
+(declare-const r Int) (declare-const N Int) (declare-const sd Int)
+(assert (and (< a 18014398509481984) (<= 0 q) (< 0 r) (< r d) (< 0 sd)))
+(assert (= a (+ (* q d) r)))
+(assert (<= (* (abs (- (* N d) (* a sd))) 9007199254740991) (* a sd)))
+(assert (not (and (<= (* q sd) N) (< N (* (+ q 1) sd)))))
+(assert (and (= d 2) (= r 1) (= q 9007199254740991)))
+(check-sat)
+(pop 1)
+
+(echo "any width: where d divides a, a / d rounds as the integer q does, which the lemma above keeps: jdouble.rne compares products that both carry d > 0: expect unsat")
+(push 1)
+(declare-const x Int) (declare-const y Int) (declare-const d Int) (assert (< 0 d))
+(assert (not (and (= (<= (* x d) (* y d)) (<= x y)) (= (< (* x d) (* y d)) (< x y)))))
+(check-sat)
+(pop 1)
+
+(echo "any width: the magic form floors a quotient in binade 2^-1: expect unsat")
+(push 1)
+(declare-const Mq Int) (declare-const Ms Int) (declare-const s Int)
+(assert (jdouble.M.in Mq))
+; q + 2^52 rounds into 2^52's binade or onto 2^53
+(assert (or (and (jdouble.rne (+ Mq 9007199254740992) 2 Ms 1 1) (= s Ms))
+            (and (jdouble.rne (+ Mq 9007199254740992) 2 Ms 2 1) (= s (* 2 Ms)))))
+; - 2^52 is exact, as are r1 - 1 and fl + 2^52 (the first lemma); y is fl + 2^52's bits
+; masked to the low 52
+(define-fun r1 () Int (- s 4503599627370496))
+(define-fun fl () Int (ite (> (* r1 2) Mq) (- r1 1) r1))
+(define-fun y () Int (jlong.and.low (jdouble.bits (+ fl 4503599627370496) 0) 4503599627370496))
+(assert (not (and (= y fl) (<= (* fl 2) Mq) (< Mq (* (+ fl 1) 2)))))
+(check-sat)
+(pop 1)
+
+(echo "any width: the magic form floors a quotient in binade 2^-2: expect unsat")
+(push 1)
+(declare-const Mq Int) (declare-const Ms Int) (declare-const s Int)
+(assert (jdouble.M.in Mq))
+; q + 2^52 rounds into 2^52's binade or onto 2^53
+(assert (or (and (jdouble.rne (+ Mq 18014398509481984) 4 Ms 1 1) (= s Ms))
+            (and (jdouble.rne (+ Mq 18014398509481984) 4 Ms 2 1) (= s (* 2 Ms)))))
+; - 2^52 is exact, as are r1 - 1 and fl + 2^52 (the first lemma); y is fl + 2^52's bits
+; masked to the low 52
+(define-fun r1 () Int (- s 4503599627370496))
+(define-fun fl () Int (ite (> (* r1 4) Mq) (- r1 1) r1))
+(define-fun y () Int (jlong.and.low (jdouble.bits (+ fl 4503599627370496) 0) 4503599627370496))
+(assert (not (and (= y fl) (<= (* fl 4) Mq) (< Mq (* (+ fl 1) 4)))))
+(check-sat)
+(pop 1)
+
+(echo "any width: the magic form floors a quotient in binade 2^-3: expect unsat")
+(push 1)
+(declare-const Mq Int) (declare-const Ms Int) (declare-const s Int)
+(assert (jdouble.M.in Mq))
+; q + 2^52 rounds into 2^52's binade or onto 2^53
+(assert (or (and (jdouble.rne (+ Mq 36028797018963968) 8 Ms 1 1) (= s Ms))
+            (and (jdouble.rne (+ Mq 36028797018963968) 8 Ms 2 1) (= s (* 2 Ms)))))
+; - 2^52 is exact, as are r1 - 1 and fl + 2^52 (the first lemma); y is fl + 2^52's bits
+; masked to the low 52
+(define-fun r1 () Int (- s 4503599627370496))
+(define-fun fl () Int (ite (> (* r1 8) Mq) (- r1 1) r1))
+(define-fun y () Int (jlong.and.low (jdouble.bits (+ fl 4503599627370496) 0) 4503599627370496))
+(assert (not (and (= y fl) (<= (* fl 8) Mq) (< Mq (* (+ fl 1) 8)))))
+(check-sat)
+(pop 1)
+
+(echo "any width: the magic form floors a quotient in binade 2^-4: expect unsat")
+(push 1)
+(declare-const Mq Int) (declare-const Ms Int) (declare-const s Int)
+(assert (jdouble.M.in Mq))
+; q + 2^52 rounds into 2^52's binade or onto 2^53
+(assert (or (and (jdouble.rne (+ Mq 72057594037927936) 16 Ms 1 1) (= s Ms))
+            (and (jdouble.rne (+ Mq 72057594037927936) 16 Ms 2 1) (= s (* 2 Ms)))))
+; - 2^52 is exact, as are r1 - 1 and fl + 2^52 (the first lemma); y is fl + 2^52's bits
+; masked to the low 52
+(define-fun r1 () Int (- s 4503599627370496))
+(define-fun fl () Int (ite (> (* r1 16) Mq) (- r1 1) r1))
+(define-fun y () Int (jlong.and.low (jdouble.bits (+ fl 4503599627370496) 0) 4503599627370496))
+(assert (not (and (= y fl) (<= (* fl 16) Mq) (< Mq (* (+ fl 1) 16)))))
+(check-sat)
+(pop 1)
+
+(echo "any width: the magic form floors a quotient in binade 2^-5: expect unsat")
+(push 1)
+(declare-const Mq Int) (declare-const Ms Int) (declare-const s Int)
+(assert (jdouble.M.in Mq))
+; q + 2^52 rounds into 2^52's binade or onto 2^53
+(assert (or (and (jdouble.rne (+ Mq 144115188075855872) 32 Ms 1 1) (= s Ms))
+            (and (jdouble.rne (+ Mq 144115188075855872) 32 Ms 2 1) (= s (* 2 Ms)))))
+; - 2^52 is exact, as are r1 - 1 and fl + 2^52 (the first lemma); y is fl + 2^52's bits
+; masked to the low 52
+(define-fun r1 () Int (- s 4503599627370496))
+(define-fun fl () Int (ite (> (* r1 32) Mq) (- r1 1) r1))
+(define-fun y () Int (jlong.and.low (jdouble.bits (+ fl 4503599627370496) 0) 4503599627370496))
+(assert (not (and (= y fl) (<= (* fl 32) Mq) (< Mq (* (+ fl 1) 32)))))
+(check-sat)
+(pop 1)
+
+(echo "any width: the magic form floors a quotient in binade 2^-6: expect unsat")
+(push 1)
+(declare-const Mq Int) (declare-const Ms Int) (declare-const s Int)
+(assert (jdouble.M.in Mq))
+; q + 2^52 rounds into 2^52's binade or onto 2^53
+(assert (or (and (jdouble.rne (+ Mq 288230376151711744) 64 Ms 1 1) (= s Ms))
+            (and (jdouble.rne (+ Mq 288230376151711744) 64 Ms 2 1) (= s (* 2 Ms)))))
+; - 2^52 is exact, as are r1 - 1 and fl + 2^52 (the first lemma); y is fl + 2^52's bits
+; masked to the low 52
+(define-fun r1 () Int (- s 4503599627370496))
+(define-fun fl () Int (ite (> (* r1 64) Mq) (- r1 1) r1))
+(define-fun y () Int (jlong.and.low (jdouble.bits (+ fl 4503599627370496) 0) 4503599627370496))
+(assert (not (and (= y fl) (<= (* fl 64) Mq) (< Mq (* (+ fl 1) 64)))))
+(check-sat)
+(pop 1)
+
+(echo "any width: the magic form floors a quotient in binade 2^-7: expect unsat")
+(push 1)
+(declare-const Mq Int) (declare-const Ms Int) (declare-const s Int)
+(assert (jdouble.M.in Mq))
+; q + 2^52 rounds into 2^52's binade or onto 2^53
+(assert (or (and (jdouble.rne (+ Mq 576460752303423488) 128 Ms 1 1) (= s Ms))
+            (and (jdouble.rne (+ Mq 576460752303423488) 128 Ms 2 1) (= s (* 2 Ms)))))
+; - 2^52 is exact, as are r1 - 1 and fl + 2^52 (the first lemma); y is fl + 2^52's bits
+; masked to the low 52
+(define-fun r1 () Int (- s 4503599627370496))
+(define-fun fl () Int (ite (> (* r1 128) Mq) (- r1 1) r1))
+(define-fun y () Int (jlong.and.low (jdouble.bits (+ fl 4503599627370496) 0) 4503599627370496))
+(assert (not (and (= y fl) (<= (* fl 128) Mq) (< Mq (* (+ fl 1) 128)))))
+(check-sat)
+(pop 1)
+
+(echo "any width: the magic form floors a quotient in binade 2^-8: expect unsat")
+(push 1)
+(declare-const Mq Int) (declare-const Ms Int) (declare-const s Int)
+(assert (jdouble.M.in Mq))
+; q + 2^52 rounds into 2^52's binade or onto 2^53
+(assert (or (and (jdouble.rne (+ Mq 1152921504606846976) 256 Ms 1 1) (= s Ms))
+            (and (jdouble.rne (+ Mq 1152921504606846976) 256 Ms 2 1) (= s (* 2 Ms)))))
+; - 2^52 is exact, as are r1 - 1 and fl + 2^52 (the first lemma); y is fl + 2^52's bits
+; masked to the low 52
+(define-fun r1 () Int (- s 4503599627370496))
+(define-fun fl () Int (ite (> (* r1 256) Mq) (- r1 1) r1))
+(define-fun y () Int (jlong.and.low (jdouble.bits (+ fl 4503599627370496) 0) 4503599627370496))
+(assert (not (and (= y fl) (<= (* fl 256) Mq) (< Mq (* (+ fl 1) 256)))))
+(check-sat)
+(pop 1)
+
+(echo "any width: the magic form floors a quotient in binade 2^-9: expect unsat")
+(push 1)
+(declare-const Mq Int) (declare-const Ms Int) (declare-const s Int)
+(assert (jdouble.M.in Mq))
+; q + 2^52 rounds into 2^52's binade or onto 2^53
+(assert (or (and (jdouble.rne (+ Mq 2305843009213693952) 512 Ms 1 1) (= s Ms))
+            (and (jdouble.rne (+ Mq 2305843009213693952) 512 Ms 2 1) (= s (* 2 Ms)))))
+; - 2^52 is exact, as are r1 - 1 and fl + 2^52 (the first lemma); y is fl + 2^52's bits
+; masked to the low 52
+(define-fun r1 () Int (- s 4503599627370496))
+(define-fun fl () Int (ite (> (* r1 512) Mq) (- r1 1) r1))
+(define-fun y () Int (jlong.and.low (jdouble.bits (+ fl 4503599627370496) 0) 4503599627370496))
+(assert (not (and (= y fl) (<= (* fl 512) Mq) (< Mq (* (+ fl 1) 512)))))
+(check-sat)
+(pop 1)
+
+(echo "any width: the magic form floors a quotient in binade 2^-10: expect unsat")
+(push 1)
+(declare-const Mq Int) (declare-const Ms Int) (declare-const s Int)
+(assert (jdouble.M.in Mq))
+; q + 2^52 rounds into 2^52's binade or onto 2^53
+(assert (or (and (jdouble.rne (+ Mq 4611686018427387904) 1024 Ms 1 1) (= s Ms))
+            (and (jdouble.rne (+ Mq 4611686018427387904) 1024 Ms 2 1) (= s (* 2 Ms)))))
+; - 2^52 is exact, as are r1 - 1 and fl + 2^52 (the first lemma); y is fl + 2^52's bits
+; masked to the low 52
+(define-fun r1 () Int (- s 4503599627370496))
+(define-fun fl () Int (ite (> (* r1 1024) Mq) (- r1 1) r1))
+(define-fun y () Int (jlong.and.low (jdouble.bits (+ fl 4503599627370496) 0) 4503599627370496))
+(assert (not (and (= y fl) (<= (* fl 1024) Mq) (< Mq (* (+ fl 1) 1024)))))
+(check-sat)
+(pop 1)
+
+(echo "any width: the magic form floors a quotient in binade 2^-11: expect unsat")
+(push 1)
+(declare-const Mq Int) (declare-const Ms Int) (declare-const s Int)
+(assert (jdouble.M.in Mq))
+; q + 2^52 rounds into 2^52's binade or onto 2^53
+(assert (or (and (jdouble.rne (+ Mq 9223372036854775808) 2048 Ms 1 1) (= s Ms))
+            (and (jdouble.rne (+ Mq 9223372036854775808) 2048 Ms 2 1) (= s (* 2 Ms)))))
+; - 2^52 is exact, as are r1 - 1 and fl + 2^52 (the first lemma); y is fl + 2^52's bits
+; masked to the low 52
+(define-fun r1 () Int (- s 4503599627370496))
+(define-fun fl () Int (ite (> (* r1 2048) Mq) (- r1 1) r1))
+(define-fun y () Int (jlong.and.low (jdouble.bits (+ fl 4503599627370496) 0) 4503599627370496))
+(assert (not (and (= y fl) (<= (* fl 2048) Mq) (< Mq (* (+ fl 1) 2048)))))
+(check-sat)
+(pop 1)
+
+(echo "any width: the magic form floors a quotient in binade 2^-12: expect unsat")
+(push 1)
+(declare-const Mq Int) (declare-const Ms Int) (declare-const s Int)
+(assert (jdouble.M.in Mq))
+; q + 2^52 rounds into 2^52's binade or onto 2^53
+(assert (or (and (jdouble.rne (+ Mq 18446744073709551616) 4096 Ms 1 1) (= s Ms))
+            (and (jdouble.rne (+ Mq 18446744073709551616) 4096 Ms 2 1) (= s (* 2 Ms)))))
+; - 2^52 is exact, as are r1 - 1 and fl + 2^52 (the first lemma); y is fl + 2^52's bits
+; masked to the low 52
+(define-fun r1 () Int (- s 4503599627370496))
+(define-fun fl () Int (ite (> (* r1 4096) Mq) (- r1 1) r1))
+(define-fun y () Int (jlong.and.low (jdouble.bits (+ fl 4503599627370496) 0) 4503599627370496))
+(assert (not (and (= y fl) (<= (* fl 4096) Mq) (< Mq (* (+ fl 1) 4096)))))
+(check-sat)
+(pop 1)
+
+(echo "any width: the magic form floors a quotient in binade 2^-13: expect unsat")
+(push 1)
+(declare-const Mq Int) (declare-const Ms Int) (declare-const s Int)
+(assert (jdouble.M.in Mq))
+; q + 2^52 rounds into 2^52's binade or onto 2^53
+(assert (or (and (jdouble.rne (+ Mq 36893488147419103232) 8192 Ms 1 1) (= s Ms))
+            (and (jdouble.rne (+ Mq 36893488147419103232) 8192 Ms 2 1) (= s (* 2 Ms)))))
+; - 2^52 is exact, as are r1 - 1 and fl + 2^52 (the first lemma); y is fl + 2^52's bits
+; masked to the low 52
+(define-fun r1 () Int (- s 4503599627370496))
+(define-fun fl () Int (ite (> (* r1 8192) Mq) (- r1 1) r1))
+(define-fun y () Int (jlong.and.low (jdouble.bits (+ fl 4503599627370496) 0) 4503599627370496))
+(assert (not (and (= y fl) (<= (* fl 8192) Mq) (< Mq (* (+ fl 1) 8192)))))
+(check-sat)
+(pop 1)
+
+(echo "any width: the magic form floors a quotient in binade 2^-14: expect unsat")
+(push 1)
+(declare-const Mq Int) (declare-const Ms Int) (declare-const s Int)
+(assert (jdouble.M.in Mq))
+; q + 2^52 rounds into 2^52's binade or onto 2^53
+(assert (or (and (jdouble.rne (+ Mq 73786976294838206464) 16384 Ms 1 1) (= s Ms))
+            (and (jdouble.rne (+ Mq 73786976294838206464) 16384 Ms 2 1) (= s (* 2 Ms)))))
+; - 2^52 is exact, as are r1 - 1 and fl + 2^52 (the first lemma); y is fl + 2^52's bits
+; masked to the low 52
+(define-fun r1 () Int (- s 4503599627370496))
+(define-fun fl () Int (ite (> (* r1 16384) Mq) (- r1 1) r1))
+(define-fun y () Int (jlong.and.low (jdouble.bits (+ fl 4503599627370496) 0) 4503599627370496))
+(assert (not (and (= y fl) (<= (* fl 16384) Mq) (< Mq (* (+ fl 1) 16384)))))
+(check-sat)
+(pop 1)
+
+(echo "any width: the magic form floors a quotient in binade 2^-15: expect unsat")
+(push 1)
+(declare-const Mq Int) (declare-const Ms Int) (declare-const s Int)
+(assert (jdouble.M.in Mq))
+; q + 2^52 rounds into 2^52's binade or onto 2^53
+(assert (or (and (jdouble.rne (+ Mq 147573952589676412928) 32768 Ms 1 1) (= s Ms))
+            (and (jdouble.rne (+ Mq 147573952589676412928) 32768 Ms 2 1) (= s (* 2 Ms)))))
+; - 2^52 is exact, as are r1 - 1 and fl + 2^52 (the first lemma); y is fl + 2^52's bits
+; masked to the low 52
+(define-fun r1 () Int (- s 4503599627370496))
+(define-fun fl () Int (ite (> (* r1 32768) Mq) (- r1 1) r1))
+(define-fun y () Int (jlong.and.low (jdouble.bits (+ fl 4503599627370496) 0) 4503599627370496))
+(assert (not (and (= y fl) (<= (* fl 32768) Mq) (< Mq (* (+ fl 1) 32768)))))
+(check-sat)
+(pop 1)
+
+(echo "any width: the magic form floors a quotient in binade 2^-16: expect unsat")
+(push 1)
+(declare-const Mq Int) (declare-const Ms Int) (declare-const s Int)
+(assert (jdouble.M.in Mq))
+; q + 2^52 rounds into 2^52's binade or onto 2^53
+(assert (or (and (jdouble.rne (+ Mq 295147905179352825856) 65536 Ms 1 1) (= s Ms))
+            (and (jdouble.rne (+ Mq 295147905179352825856) 65536 Ms 2 1) (= s (* 2 Ms)))))
+; - 2^52 is exact, as are r1 - 1 and fl + 2^52 (the first lemma); y is fl + 2^52's bits
+; masked to the low 52
+(define-fun r1 () Int (- s 4503599627370496))
+(define-fun fl () Int (ite (> (* r1 65536) Mq) (- r1 1) r1))
+(define-fun y () Int (jlong.and.low (jdouble.bits (+ fl 4503599627370496) 0) 4503599627370496))
+(assert (not (and (= y fl) (<= (* fl 65536) Mq) (< Mq (* (+ fl 1) 65536)))))
+(check-sat)
+(pop 1)
+
+(echo "any width: the magic form floors a quotient in binade 2^-17: expect unsat")
+(push 1)
+(declare-const Mq Int) (declare-const Ms Int) (declare-const s Int)
+(assert (jdouble.M.in Mq))
+; q + 2^52 rounds into 2^52's binade or onto 2^53
+(assert (or (and (jdouble.rne (+ Mq 590295810358705651712) 131072 Ms 1 1) (= s Ms))
+            (and (jdouble.rne (+ Mq 590295810358705651712) 131072 Ms 2 1) (= s (* 2 Ms)))))
+; - 2^52 is exact, as are r1 - 1 and fl + 2^52 (the first lemma); y is fl + 2^52's bits
+; masked to the low 52
+(define-fun r1 () Int (- s 4503599627370496))
+(define-fun fl () Int (ite (> (* r1 131072) Mq) (- r1 1) r1))
+(define-fun y () Int (jlong.and.low (jdouble.bits (+ fl 4503599627370496) 0) 4503599627370496))
+(assert (not (and (= y fl) (<= (* fl 131072) Mq) (< Mq (* (+ fl 1) 131072)))))
+(check-sat)
+(pop 1)
+
+(echo "any width: the magic form floors a quotient in binade 2^-18: expect unsat")
+(push 1)
+(declare-const Mq Int) (declare-const Ms Int) (declare-const s Int)
+(assert (jdouble.M.in Mq))
+; q + 2^52 rounds into 2^52's binade or onto 2^53
+(assert (or (and (jdouble.rne (+ Mq 1180591620717411303424) 262144 Ms 1 1) (= s Ms))
+            (and (jdouble.rne (+ Mq 1180591620717411303424) 262144 Ms 2 1) (= s (* 2 Ms)))))
+; - 2^52 is exact, as are r1 - 1 and fl + 2^52 (the first lemma); y is fl + 2^52's bits
+; masked to the low 52
+(define-fun r1 () Int (- s 4503599627370496))
+(define-fun fl () Int (ite (> (* r1 262144) Mq) (- r1 1) r1))
+(define-fun y () Int (jlong.and.low (jdouble.bits (+ fl 4503599627370496) 0) 4503599627370496))
+(assert (not (and (= y fl) (<= (* fl 262144) Mq) (< Mq (* (+ fl 1) 262144)))))
+(check-sat)
+(pop 1)
+
+(echo "any width: the magic form floors a quotient in binade 2^-19: expect unsat")
+(push 1)
+(declare-const Mq Int) (declare-const Ms Int) (declare-const s Int)
+(assert (jdouble.M.in Mq))
+; q + 2^52 rounds into 2^52's binade or onto 2^53
+(assert (or (and (jdouble.rne (+ Mq 2361183241434822606848) 524288 Ms 1 1) (= s Ms))
+            (and (jdouble.rne (+ Mq 2361183241434822606848) 524288 Ms 2 1) (= s (* 2 Ms)))))
+; - 2^52 is exact, as are r1 - 1 and fl + 2^52 (the first lemma); y is fl + 2^52's bits
+; masked to the low 52
+(define-fun r1 () Int (- s 4503599627370496))
+(define-fun fl () Int (ite (> (* r1 524288) Mq) (- r1 1) r1))
+(define-fun y () Int (jlong.and.low (jdouble.bits (+ fl 4503599627370496) 0) 4503599627370496))
+(assert (not (and (= y fl) (<= (* fl 524288) Mq) (< Mq (* (+ fl 1) 524288)))))
+(check-sat)
+(pop 1)
+
+(echo "any width: the magic form floors a quotient in binade 2^-20: expect unsat")
+(push 1)
+(declare-const Mq Int) (declare-const Ms Int) (declare-const s Int)
+(assert (jdouble.M.in Mq))
+; q + 2^52 rounds into 2^52's binade or onto 2^53
+(assert (or (and (jdouble.rne (+ Mq 4722366482869645213696) 1048576 Ms 1 1) (= s Ms))
+            (and (jdouble.rne (+ Mq 4722366482869645213696) 1048576 Ms 2 1) (= s (* 2 Ms)))))
+; - 2^52 is exact, as are r1 - 1 and fl + 2^52 (the first lemma); y is fl + 2^52's bits
+; masked to the low 52
+(define-fun r1 () Int (- s 4503599627370496))
+(define-fun fl () Int (ite (> (* r1 1048576) Mq) (- r1 1) r1))
+(define-fun y () Int (jlong.and.low (jdouble.bits (+ fl 4503599627370496) 0) 4503599627370496))
+(assert (not (and (= y fl) (<= (* fl 1048576) Mq) (< Mq (* (+ fl 1) 1048576)))))
+(check-sat)
+(pop 1)
+
+(echo "any width: the magic form floors a quotient in binade 2^-21: expect unsat")
+(push 1)
+(declare-const Mq Int) (declare-const Ms Int) (declare-const s Int)
+(assert (jdouble.M.in Mq))
+; q + 2^52 rounds into 2^52's binade or onto 2^53
+(assert (or (and (jdouble.rne (+ Mq 9444732965739290427392) 2097152 Ms 1 1) (= s Ms))
+            (and (jdouble.rne (+ Mq 9444732965739290427392) 2097152 Ms 2 1) (= s (* 2 Ms)))))
+; - 2^52 is exact, as are r1 - 1 and fl + 2^52 (the first lemma); y is fl + 2^52's bits
+; masked to the low 52
+(define-fun r1 () Int (- s 4503599627370496))
+(define-fun fl () Int (ite (> (* r1 2097152) Mq) (- r1 1) r1))
+(define-fun y () Int (jlong.and.low (jdouble.bits (+ fl 4503599627370496) 0) 4503599627370496))
+(assert (not (and (= y fl) (<= (* fl 2097152) Mq) (< Mq (* (+ fl 1) 2097152)))))
+(check-sat)
+(pop 1)
+
+(echo "any width: the magic form floors a quotient in binade 2^-22: expect unsat")
+(push 1)
+(declare-const Mq Int) (declare-const Ms Int) (declare-const s Int)
+(assert (jdouble.M.in Mq))
+; q + 2^52 rounds into 2^52's binade or onto 2^53
+(assert (or (and (jdouble.rne (+ Mq 18889465931478580854784) 4194304 Ms 1 1) (= s Ms))
+            (and (jdouble.rne (+ Mq 18889465931478580854784) 4194304 Ms 2 1) (= s (* 2 Ms)))))
+; - 2^52 is exact, as are r1 - 1 and fl + 2^52 (the first lemma); y is fl + 2^52's bits
+; masked to the low 52
+(define-fun r1 () Int (- s 4503599627370496))
+(define-fun fl () Int (ite (> (* r1 4194304) Mq) (- r1 1) r1))
+(define-fun y () Int (jlong.and.low (jdouble.bits (+ fl 4503599627370496) 0) 4503599627370496))
+(assert (not (and (= y fl) (<= (* fl 4194304) Mq) (< Mq (* (+ fl 1) 4194304)))))
+(check-sat)
+(pop 1)
+
+(echo "any width: the magic form floors a quotient in binade 2^-23: expect unsat")
+(push 1)
+(declare-const Mq Int) (declare-const Ms Int) (declare-const s Int)
+(assert (jdouble.M.in Mq))
+; q + 2^52 rounds into 2^52's binade or onto 2^53
+(assert (or (and (jdouble.rne (+ Mq 37778931862957161709568) 8388608 Ms 1 1) (= s Ms))
+            (and (jdouble.rne (+ Mq 37778931862957161709568) 8388608 Ms 2 1) (= s (* 2 Ms)))))
+; - 2^52 is exact, as are r1 - 1 and fl + 2^52 (the first lemma); y is fl + 2^52's bits
+; masked to the low 52
+(define-fun r1 () Int (- s 4503599627370496))
+(define-fun fl () Int (ite (> (* r1 8388608) Mq) (- r1 1) r1))
+(define-fun y () Int (jlong.and.low (jdouble.bits (+ fl 4503599627370496) 0) 4503599627370496))
+(assert (not (and (= y fl) (<= (* fl 8388608) Mq) (< Mq (* (+ fl 1) 8388608)))))
+(check-sat)
+(pop 1)
+
+(echo "any width: the magic form floors a quotient in binade 2^-24: expect unsat")
+(push 1)
+(declare-const Mq Int) (declare-const Ms Int) (declare-const s Int)
+(assert (jdouble.M.in Mq))
+; q + 2^52 rounds into 2^52's binade or onto 2^53
+(assert (or (and (jdouble.rne (+ Mq 75557863725914323419136) 16777216 Ms 1 1) (= s Ms))
+            (and (jdouble.rne (+ Mq 75557863725914323419136) 16777216 Ms 2 1) (= s (* 2 Ms)))))
+; - 2^52 is exact, as are r1 - 1 and fl + 2^52 (the first lemma); y is fl + 2^52's bits
+; masked to the low 52
+(define-fun r1 () Int (- s 4503599627370496))
+(define-fun fl () Int (ite (> (* r1 16777216) Mq) (- r1 1) r1))
+(define-fun y () Int (jlong.and.low (jdouble.bits (+ fl 4503599627370496) 0) 4503599627370496))
+(assert (not (and (= y fl) (<= (* fl 16777216) Mq) (< Mq (* (+ fl 1) 16777216)))))
+(check-sat)
+(pop 1)
+
+(echo "any width: the magic form floors a quotient in binade 2^-25: expect unsat")
+(push 1)
+(declare-const Mq Int) (declare-const Ms Int) (declare-const s Int)
+(assert (jdouble.M.in Mq))
+; q + 2^52 rounds into 2^52's binade or onto 2^53
+(assert (or (and (jdouble.rne (+ Mq 151115727451828646838272) 33554432 Ms 1 1) (= s Ms))
+            (and (jdouble.rne (+ Mq 151115727451828646838272) 33554432 Ms 2 1) (= s (* 2 Ms)))))
+; - 2^52 is exact, as are r1 - 1 and fl + 2^52 (the first lemma); y is fl + 2^52's bits
+; masked to the low 52
+(define-fun r1 () Int (- s 4503599627370496))
+(define-fun fl () Int (ite (> (* r1 33554432) Mq) (- r1 1) r1))
+(define-fun y () Int (jlong.and.low (jdouble.bits (+ fl 4503599627370496) 0) 4503599627370496))
+(assert (not (and (= y fl) (<= (* fl 33554432) Mq) (< Mq (* (+ fl 1) 33554432)))))
+(check-sat)
+(pop 1)
+
+(echo "any width: the magic form floors a quotient in binade 2^-26: expect unsat")
+(push 1)
+(declare-const Mq Int) (declare-const Ms Int) (declare-const s Int)
+(assert (jdouble.M.in Mq))
+; q + 2^52 rounds into 2^52's binade or onto 2^53
+(assert (or (and (jdouble.rne (+ Mq 302231454903657293676544) 67108864 Ms 1 1) (= s Ms))
+            (and (jdouble.rne (+ Mq 302231454903657293676544) 67108864 Ms 2 1) (= s (* 2 Ms)))))
+; - 2^52 is exact, as are r1 - 1 and fl + 2^52 (the first lemma); y is fl + 2^52's bits
+; masked to the low 52
+(define-fun r1 () Int (- s 4503599627370496))
+(define-fun fl () Int (ite (> (* r1 67108864) Mq) (- r1 1) r1))
+(define-fun y () Int (jlong.and.low (jdouble.bits (+ fl 4503599627370496) 0) 4503599627370496))
+(assert (not (and (= y fl) (<= (* fl 67108864) Mq) (< Mq (* (+ fl 1) 67108864)))))
+(check-sat)
+(pop 1)
+
+(echo "any width: the magic form floors a quotient in binade 2^-27: expect unsat")
+(push 1)
+(declare-const Mq Int) (declare-const Ms Int) (declare-const s Int)
+(assert (jdouble.M.in Mq))
+; q + 2^52 rounds into 2^52's binade or onto 2^53
+(assert (or (and (jdouble.rne (+ Mq 604462909807314587353088) 134217728 Ms 1 1) (= s Ms))
+            (and (jdouble.rne (+ Mq 604462909807314587353088) 134217728 Ms 2 1) (= s (* 2 Ms)))))
+; - 2^52 is exact, as are r1 - 1 and fl + 2^52 (the first lemma); y is fl + 2^52's bits
+; masked to the low 52
+(define-fun r1 () Int (- s 4503599627370496))
+(define-fun fl () Int (ite (> (* r1 134217728) Mq) (- r1 1) r1))
+(define-fun y () Int (jlong.and.low (jdouble.bits (+ fl 4503599627370496) 0) 4503599627370496))
+(assert (not (and (= y fl) (<= (* fl 134217728) Mq) (< Mq (* (+ fl 1) 134217728)))))
+(check-sat)
+(pop 1)
+
+(echo "any width: the magic form floors a quotient in binade 2^-28: expect unsat")
+(push 1)
+(declare-const Mq Int) (declare-const Ms Int) (declare-const s Int)
+(assert (jdouble.M.in Mq))
+; q + 2^52 rounds into 2^52's binade or onto 2^53
+(assert (or (and (jdouble.rne (+ Mq 1208925819614629174706176) 268435456 Ms 1 1) (= s Ms))
+            (and (jdouble.rne (+ Mq 1208925819614629174706176) 268435456 Ms 2 1) (= s (* 2 Ms)))))
+; - 2^52 is exact, as are r1 - 1 and fl + 2^52 (the first lemma); y is fl + 2^52's bits
+; masked to the low 52
+(define-fun r1 () Int (- s 4503599627370496))
+(define-fun fl () Int (ite (> (* r1 268435456) Mq) (- r1 1) r1))
+(define-fun y () Int (jlong.and.low (jdouble.bits (+ fl 4503599627370496) 0) 4503599627370496))
+(assert (not (and (= y fl) (<= (* fl 268435456) Mq) (< Mq (* (+ fl 1) 268435456)))))
+(check-sat)
+(pop 1)
+
+(echo "any width: the magic form floors a quotient in binade 2^-29: expect unsat")
+(push 1)
+(declare-const Mq Int) (declare-const Ms Int) (declare-const s Int)
+(assert (jdouble.M.in Mq))
+; q + 2^52 rounds into 2^52's binade or onto 2^53
+(assert (or (and (jdouble.rne (+ Mq 2417851639229258349412352) 536870912 Ms 1 1) (= s Ms))
+            (and (jdouble.rne (+ Mq 2417851639229258349412352) 536870912 Ms 2 1) (= s (* 2 Ms)))))
+; - 2^52 is exact, as are r1 - 1 and fl + 2^52 (the first lemma); y is fl + 2^52's bits
+; masked to the low 52
+(define-fun r1 () Int (- s 4503599627370496))
+(define-fun fl () Int (ite (> (* r1 536870912) Mq) (- r1 1) r1))
+(define-fun y () Int (jlong.and.low (jdouble.bits (+ fl 4503599627370496) 0) 4503599627370496))
+(assert (not (and (= y fl) (<= (* fl 536870912) Mq) (< Mq (* (+ fl 1) 536870912)))))
+(check-sat)
+(pop 1)
+
+(echo "any width: the magic form floors a quotient in binade 2^-30: expect unsat")
+(push 1)
+(declare-const Mq Int) (declare-const Ms Int) (declare-const s Int)
+(assert (jdouble.M.in Mq))
+; q + 2^52 rounds into 2^52's binade or onto 2^53
+(assert (or (and (jdouble.rne (+ Mq 4835703278458516698824704) 1073741824 Ms 1 1) (= s Ms))
+            (and (jdouble.rne (+ Mq 4835703278458516698824704) 1073741824 Ms 2 1) (= s (* 2 Ms)))))
+; - 2^52 is exact, as are r1 - 1 and fl + 2^52 (the first lemma); y is fl + 2^52's bits
+; masked to the low 52
+(define-fun r1 () Int (- s 4503599627370496))
+(define-fun fl () Int (ite (> (* r1 1073741824) Mq) (- r1 1) r1))
+(define-fun y () Int (jlong.and.low (jdouble.bits (+ fl 4503599627370496) 0) 4503599627370496))
+(assert (not (and (= y fl) (<= (* fl 1073741824) Mq) (< Mq (* (+ fl 1) 1073741824)))))
+(check-sat)
+(pop 1)
+
+(echo "any width: the magic form floors a quotient in binade 2^-31: expect unsat")
+(push 1)
+(declare-const Mq Int) (declare-const Ms Int) (declare-const s Int)
+(assert (jdouble.M.in Mq))
+; q + 2^52 rounds into 2^52's binade or onto 2^53
+(assert (or (and (jdouble.rne (+ Mq 9671406556917033397649408) 2147483648 Ms 1 1) (= s Ms))
+            (and (jdouble.rne (+ Mq 9671406556917033397649408) 2147483648 Ms 2 1) (= s (* 2 Ms)))))
+; - 2^52 is exact, as are r1 - 1 and fl + 2^52 (the first lemma); y is fl + 2^52's bits
+; masked to the low 52
+(define-fun r1 () Int (- s 4503599627370496))
+(define-fun fl () Int (ite (> (* r1 2147483648) Mq) (- r1 1) r1))
+(define-fun y () Int (jlong.and.low (jdouble.bits (+ fl 4503599627370496) 0) 4503599627370496))
+(assert (not (and (= y fl) (<= (* fl 2147483648) Mq) (< Mq (* (+ fl 1) 2147483648)))))
+(check-sat)
+(pop 1)
+
+(echo "any width: the magic form floors a quotient in binade 2^-32: expect unsat")
+(push 1)
+(declare-const Mq Int) (declare-const Ms Int) (declare-const s Int)
+(assert (jdouble.M.in Mq))
+; q + 2^52 rounds into 2^52's binade or onto 2^53
+(assert (or (and (jdouble.rne (+ Mq 19342813113834066795298816) 4294967296 Ms 1 1) (= s Ms))
+            (and (jdouble.rne (+ Mq 19342813113834066795298816) 4294967296 Ms 2 1) (= s (* 2 Ms)))))
+; - 2^52 is exact, as are r1 - 1 and fl + 2^52 (the first lemma); y is fl + 2^52's bits
+; masked to the low 52
+(define-fun r1 () Int (- s 4503599627370496))
+(define-fun fl () Int (ite (> (* r1 4294967296) Mq) (- r1 1) r1))
+(define-fun y () Int (jlong.and.low (jdouble.bits (+ fl 4503599627370496) 0) 4503599627370496))
+(assert (not (and (= y fl) (<= (* fl 4294967296) Mq) (< Mq (* (+ fl 1) 4294967296)))))
+(check-sat)
+(pop 1)
+
+(echo "any width: the magic form floors a quotient in binade 2^-33: expect unsat")
+(push 1)
+(declare-const Mq Int) (declare-const Ms Int) (declare-const s Int)
+(assert (jdouble.M.in Mq))
+; q + 2^52 rounds into 2^52's binade or onto 2^53
+(assert (or (and (jdouble.rne (+ Mq 38685626227668133590597632) 8589934592 Ms 1 1) (= s Ms))
+            (and (jdouble.rne (+ Mq 38685626227668133590597632) 8589934592 Ms 2 1) (= s (* 2 Ms)))))
+; - 2^52 is exact, as are r1 - 1 and fl + 2^52 (the first lemma); y is fl + 2^52's bits
+; masked to the low 52
+(define-fun r1 () Int (- s 4503599627370496))
+(define-fun fl () Int (ite (> (* r1 8589934592) Mq) (- r1 1) r1))
+(define-fun y () Int (jlong.and.low (jdouble.bits (+ fl 4503599627370496) 0) 4503599627370496))
+(assert (not (and (= y fl) (<= (* fl 8589934592) Mq) (< Mq (* (+ fl 1) 8589934592)))))
+(check-sat)
+(pop 1)
+
+(echo "any width: the magic form floors a quotient in binade 2^-34: expect unsat")
+(push 1)
+(declare-const Mq Int) (declare-const Ms Int) (declare-const s Int)
+(assert (jdouble.M.in Mq))
+; q + 2^52 rounds into 2^52's binade or onto 2^53
+(assert (or (and (jdouble.rne (+ Mq 77371252455336267181195264) 17179869184 Ms 1 1) (= s Ms))
+            (and (jdouble.rne (+ Mq 77371252455336267181195264) 17179869184 Ms 2 1) (= s (* 2 Ms)))))
+; - 2^52 is exact, as are r1 - 1 and fl + 2^52 (the first lemma); y is fl + 2^52's bits
+; masked to the low 52
+(define-fun r1 () Int (- s 4503599627370496))
+(define-fun fl () Int (ite (> (* r1 17179869184) Mq) (- r1 1) r1))
+(define-fun y () Int (jlong.and.low (jdouble.bits (+ fl 4503599627370496) 0) 4503599627370496))
+(assert (not (and (= y fl) (<= (* fl 17179869184) Mq) (< Mq (* (+ fl 1) 17179869184)))))
+(check-sat)
+(pop 1)
+
+(echo "any width: the magic form floors a quotient in binade 2^-35: expect unsat")
+(push 1)
+(declare-const Mq Int) (declare-const Ms Int) (declare-const s Int)
+(assert (jdouble.M.in Mq))
+; q + 2^52 rounds into 2^52's binade or onto 2^53
+(assert (or (and (jdouble.rne (+ Mq 154742504910672534362390528) 34359738368 Ms 1 1) (= s Ms))
+            (and (jdouble.rne (+ Mq 154742504910672534362390528) 34359738368 Ms 2 1) (= s (* 2 Ms)))))
+; - 2^52 is exact, as are r1 - 1 and fl + 2^52 (the first lemma); y is fl + 2^52's bits
+; masked to the low 52
+(define-fun r1 () Int (- s 4503599627370496))
+(define-fun fl () Int (ite (> (* r1 34359738368) Mq) (- r1 1) r1))
+(define-fun y () Int (jlong.and.low (jdouble.bits (+ fl 4503599627370496) 0) 4503599627370496))
+(assert (not (and (= y fl) (<= (* fl 34359738368) Mq) (< Mq (* (+ fl 1) 34359738368)))))
+(check-sat)
+(pop 1)
+
+(echo "any width: the magic form floors a quotient in binade 2^-36: expect unsat")
+(push 1)
+(declare-const Mq Int) (declare-const Ms Int) (declare-const s Int)
+(assert (jdouble.M.in Mq))
+; q + 2^52 rounds into 2^52's binade or onto 2^53
+(assert (or (and (jdouble.rne (+ Mq 309485009821345068724781056) 68719476736 Ms 1 1) (= s Ms))
+            (and (jdouble.rne (+ Mq 309485009821345068724781056) 68719476736 Ms 2 1) (= s (* 2 Ms)))))
+; - 2^52 is exact, as are r1 - 1 and fl + 2^52 (the first lemma); y is fl + 2^52's bits
+; masked to the low 52
+(define-fun r1 () Int (- s 4503599627370496))
+(define-fun fl () Int (ite (> (* r1 68719476736) Mq) (- r1 1) r1))
+(define-fun y () Int (jlong.and.low (jdouble.bits (+ fl 4503599627370496) 0) 4503599627370496))
+(assert (not (and (= y fl) (<= (* fl 68719476736) Mq) (< Mq (* (+ fl 1) 68719476736)))))
+(check-sat)
+(pop 1)
+
+(echo "any width: the magic form floors a quotient in binade 2^-37: expect unsat")
+(push 1)
+(declare-const Mq Int) (declare-const Ms Int) (declare-const s Int)
+(assert (jdouble.M.in Mq))
+; q + 2^52 rounds into 2^52's binade or onto 2^53
+(assert (or (and (jdouble.rne (+ Mq 618970019642690137449562112) 137438953472 Ms 1 1) (= s Ms))
+            (and (jdouble.rne (+ Mq 618970019642690137449562112) 137438953472 Ms 2 1) (= s (* 2 Ms)))))
+; - 2^52 is exact, as are r1 - 1 and fl + 2^52 (the first lemma); y is fl + 2^52's bits
+; masked to the low 52
+(define-fun r1 () Int (- s 4503599627370496))
+(define-fun fl () Int (ite (> (* r1 137438953472) Mq) (- r1 1) r1))
+(define-fun y () Int (jlong.and.low (jdouble.bits (+ fl 4503599627370496) 0) 4503599627370496))
+(assert (not (and (= y fl) (<= (* fl 137438953472) Mq) (< Mq (* (+ fl 1) 137438953472)))))
+(check-sat)
+(pop 1)
+
+(echo "any width: the magic form floors a quotient in binade 2^-38: expect unsat")
+(push 1)
+(declare-const Mq Int) (declare-const Ms Int) (declare-const s Int)
+(assert (jdouble.M.in Mq))
+; q + 2^52 rounds into 2^52's binade or onto 2^53
+(assert (or (and (jdouble.rne (+ Mq 1237940039285380274899124224) 274877906944 Ms 1 1) (= s Ms))
+            (and (jdouble.rne (+ Mq 1237940039285380274899124224) 274877906944 Ms 2 1) (= s (* 2 Ms)))))
+; - 2^52 is exact, as are r1 - 1 and fl + 2^52 (the first lemma); y is fl + 2^52's bits
+; masked to the low 52
+(define-fun r1 () Int (- s 4503599627370496))
+(define-fun fl () Int (ite (> (* r1 274877906944) Mq) (- r1 1) r1))
+(define-fun y () Int (jlong.and.low (jdouble.bits (+ fl 4503599627370496) 0) 4503599627370496))
+(assert (not (and (= y fl) (<= (* fl 274877906944) Mq) (< Mq (* (+ fl 1) 274877906944)))))
+(check-sat)
+(pop 1)
+
+(echo "any width: the magic form floors a quotient in binade 2^-39: expect unsat")
+(push 1)
+(declare-const Mq Int) (declare-const Ms Int) (declare-const s Int)
+(assert (jdouble.M.in Mq))
+; q + 2^52 rounds into 2^52's binade or onto 2^53
+(assert (or (and (jdouble.rne (+ Mq 2475880078570760549798248448) 549755813888 Ms 1 1) (= s Ms))
+            (and (jdouble.rne (+ Mq 2475880078570760549798248448) 549755813888 Ms 2 1) (= s (* 2 Ms)))))
+; - 2^52 is exact, as are r1 - 1 and fl + 2^52 (the first lemma); y is fl + 2^52's bits
+; masked to the low 52
+(define-fun r1 () Int (- s 4503599627370496))
+(define-fun fl () Int (ite (> (* r1 549755813888) Mq) (- r1 1) r1))
+(define-fun y () Int (jlong.and.low (jdouble.bits (+ fl 4503599627370496) 0) 4503599627370496))
+(assert (not (and (= y fl) (<= (* fl 549755813888) Mq) (< Mq (* (+ fl 1) 549755813888)))))
+(check-sat)
+(pop 1)
+
+(echo "any width: the magic form floors a quotient in binade 2^-40: expect unsat")
+(push 1)
+(declare-const Mq Int) (declare-const Ms Int) (declare-const s Int)
+(assert (jdouble.M.in Mq))
+; q + 2^52 rounds into 2^52's binade or onto 2^53
+(assert (or (and (jdouble.rne (+ Mq 4951760157141521099596496896) 1099511627776 Ms 1 1) (= s Ms))
+            (and (jdouble.rne (+ Mq 4951760157141521099596496896) 1099511627776 Ms 2 1) (= s (* 2 Ms)))))
+; - 2^52 is exact, as are r1 - 1 and fl + 2^52 (the first lemma); y is fl + 2^52's bits
+; masked to the low 52
+(define-fun r1 () Int (- s 4503599627370496))
+(define-fun fl () Int (ite (> (* r1 1099511627776) Mq) (- r1 1) r1))
+(define-fun y () Int (jlong.and.low (jdouble.bits (+ fl 4503599627370496) 0) 4503599627370496))
+(assert (not (and (= y fl) (<= (* fl 1099511627776) Mq) (< Mq (* (+ fl 1) 1099511627776)))))
+(check-sat)
+(pop 1)
+
+(echo "any width: the magic form floors a quotient in binade 2^-41: expect unsat")
+(push 1)
+(declare-const Mq Int) (declare-const Ms Int) (declare-const s Int)
+(assert (jdouble.M.in Mq))
+; q + 2^52 rounds into 2^52's binade or onto 2^53
+(assert (or (and (jdouble.rne (+ Mq 9903520314283042199192993792) 2199023255552 Ms 1 1) (= s Ms))
+            (and (jdouble.rne (+ Mq 9903520314283042199192993792) 2199023255552 Ms 2 1) (= s (* 2 Ms)))))
+; - 2^52 is exact, as are r1 - 1 and fl + 2^52 (the first lemma); y is fl + 2^52's bits
+; masked to the low 52
+(define-fun r1 () Int (- s 4503599627370496))
+(define-fun fl () Int (ite (> (* r1 2199023255552) Mq) (- r1 1) r1))
+(define-fun y () Int (jlong.and.low (jdouble.bits (+ fl 4503599627370496) 0) 4503599627370496))
+(assert (not (and (= y fl) (<= (* fl 2199023255552) Mq) (< Mq (* (+ fl 1) 2199023255552)))))
+(check-sat)
+(pop 1)
+
+(echo "any width: the magic form floors a quotient in binade 2^-42: expect unsat")
+(push 1)
+(declare-const Mq Int) (declare-const Ms Int) (declare-const s Int)
+(assert (jdouble.M.in Mq))
+; q + 2^52 rounds into 2^52's binade or onto 2^53
+(assert (or (and (jdouble.rne (+ Mq 19807040628566084398385987584) 4398046511104 Ms 1 1) (= s Ms))
+            (and (jdouble.rne (+ Mq 19807040628566084398385987584) 4398046511104 Ms 2 1) (= s (* 2 Ms)))))
+; - 2^52 is exact, as are r1 - 1 and fl + 2^52 (the first lemma); y is fl + 2^52's bits
+; masked to the low 52
+(define-fun r1 () Int (- s 4503599627370496))
+(define-fun fl () Int (ite (> (* r1 4398046511104) Mq) (- r1 1) r1))
+(define-fun y () Int (jlong.and.low (jdouble.bits (+ fl 4503599627370496) 0) 4503599627370496))
+(assert (not (and (= y fl) (<= (* fl 4398046511104) Mq) (< Mq (* (+ fl 1) 4398046511104)))))
+(check-sat)
+(pop 1)
+
+(echo "any width: the magic form floors a quotient in binade 2^-43: expect unsat")
+(push 1)
+(declare-const Mq Int) (declare-const Ms Int) (declare-const s Int)
+(assert (jdouble.M.in Mq))
+; q + 2^52 rounds into 2^52's binade or onto 2^53
+(assert (or (and (jdouble.rne (+ Mq 39614081257132168796771975168) 8796093022208 Ms 1 1) (= s Ms))
+            (and (jdouble.rne (+ Mq 39614081257132168796771975168) 8796093022208 Ms 2 1) (= s (* 2 Ms)))))
+; - 2^52 is exact, as are r1 - 1 and fl + 2^52 (the first lemma); y is fl + 2^52's bits
+; masked to the low 52
+(define-fun r1 () Int (- s 4503599627370496))
+(define-fun fl () Int (ite (> (* r1 8796093022208) Mq) (- r1 1) r1))
+(define-fun y () Int (jlong.and.low (jdouble.bits (+ fl 4503599627370496) 0) 4503599627370496))
+(assert (not (and (= y fl) (<= (* fl 8796093022208) Mq) (< Mq (* (+ fl 1) 8796093022208)))))
+(check-sat)
+(pop 1)
+
+(echo "any width: the magic form floors a quotient in binade 2^-44: expect unsat")
+(push 1)
+(declare-const Mq Int) (declare-const Ms Int) (declare-const s Int)
+(assert (jdouble.M.in Mq))
+; q + 2^52 rounds into 2^52's binade or onto 2^53
+(assert (or (and (jdouble.rne (+ Mq 79228162514264337593543950336) 17592186044416 Ms 1 1) (= s Ms))
+            (and (jdouble.rne (+ Mq 79228162514264337593543950336) 17592186044416 Ms 2 1) (= s (* 2 Ms)))))
+; - 2^52 is exact, as are r1 - 1 and fl + 2^52 (the first lemma); y is fl + 2^52's bits
+; masked to the low 52
+(define-fun r1 () Int (- s 4503599627370496))
+(define-fun fl () Int (ite (> (* r1 17592186044416) Mq) (- r1 1) r1))
+(define-fun y () Int (jlong.and.low (jdouble.bits (+ fl 4503599627370496) 0) 4503599627370496))
+(assert (not (and (= y fl) (<= (* fl 17592186044416) Mq) (< Mq (* (+ fl 1) 17592186044416)))))
+(check-sat)
+(pop 1)
+
+(echo "any width: the magic form floors a quotient in binade 2^-45: expect unsat")
+(push 1)
+(declare-const Mq Int) (declare-const Ms Int) (declare-const s Int)
+(assert (jdouble.M.in Mq))
+; q + 2^52 rounds into 2^52's binade or onto 2^53
+(assert (or (and (jdouble.rne (+ Mq 158456325028528675187087900672) 35184372088832 Ms 1 1) (= s Ms))
+            (and (jdouble.rne (+ Mq 158456325028528675187087900672) 35184372088832 Ms 2 1) (= s (* 2 Ms)))))
+; - 2^52 is exact, as are r1 - 1 and fl + 2^52 (the first lemma); y is fl + 2^52's bits
+; masked to the low 52
+(define-fun r1 () Int (- s 4503599627370496))
+(define-fun fl () Int (ite (> (* r1 35184372088832) Mq) (- r1 1) r1))
+(define-fun y () Int (jlong.and.low (jdouble.bits (+ fl 4503599627370496) 0) 4503599627370496))
+(assert (not (and (= y fl) (<= (* fl 35184372088832) Mq) (< Mq (* (+ fl 1) 35184372088832)))))
+(check-sat)
+(pop 1)
+
+(echo "any width: the magic form floors a quotient in binade 2^-46: expect unsat")
+(push 1)
+(declare-const Mq Int) (declare-const Ms Int) (declare-const s Int)
+(assert (jdouble.M.in Mq))
+; q + 2^52 rounds into 2^52's binade or onto 2^53
+(assert (or (and (jdouble.rne (+ Mq 316912650057057350374175801344) 70368744177664 Ms 1 1) (= s Ms))
+            (and (jdouble.rne (+ Mq 316912650057057350374175801344) 70368744177664 Ms 2 1) (= s (* 2 Ms)))))
+; - 2^52 is exact, as are r1 - 1 and fl + 2^52 (the first lemma); y is fl + 2^52's bits
+; masked to the low 52
+(define-fun r1 () Int (- s 4503599627370496))
+(define-fun fl () Int (ite (> (* r1 70368744177664) Mq) (- r1 1) r1))
+(define-fun y () Int (jlong.and.low (jdouble.bits (+ fl 4503599627370496) 0) 4503599627370496))
+(assert (not (and (= y fl) (<= (* fl 70368744177664) Mq) (< Mq (* (+ fl 1) 70368744177664)))))
+(check-sat)
+(pop 1)
+
+(echo "any width: the magic form floors a quotient in binade 2^-47: expect unsat")
+(push 1)
+(declare-const Mq Int) (declare-const Ms Int) (declare-const s Int)
+(assert (jdouble.M.in Mq))
+; q + 2^52 rounds into 2^52's binade or onto 2^53
+(assert (or (and (jdouble.rne (+ Mq 633825300114114700748351602688) 140737488355328 Ms 1 1) (= s Ms))
+            (and (jdouble.rne (+ Mq 633825300114114700748351602688) 140737488355328 Ms 2 1) (= s (* 2 Ms)))))
+; - 2^52 is exact, as are r1 - 1 and fl + 2^52 (the first lemma); y is fl + 2^52's bits
+; masked to the low 52
+(define-fun r1 () Int (- s 4503599627370496))
+(define-fun fl () Int (ite (> (* r1 140737488355328) Mq) (- r1 1) r1))
+(define-fun y () Int (jlong.and.low (jdouble.bits (+ fl 4503599627370496) 0) 4503599627370496))
+(assert (not (and (= y fl) (<= (* fl 140737488355328) Mq) (< Mq (* (+ fl 1) 140737488355328)))))
+(check-sat)
+(pop 1)
+
+(echo "any width: the magic form floors a quotient in binade 2^-48: expect unsat")
+(push 1)
+(declare-const Mq Int) (declare-const Ms Int) (declare-const s Int)
+(assert (jdouble.M.in Mq))
+; q + 2^52 rounds into 2^52's binade or onto 2^53
+(assert (or (and (jdouble.rne (+ Mq 1267650600228229401496703205376) 281474976710656 Ms 1 1) (= s Ms))
+            (and (jdouble.rne (+ Mq 1267650600228229401496703205376) 281474976710656 Ms 2 1) (= s (* 2 Ms)))))
+; - 2^52 is exact, as are r1 - 1 and fl + 2^52 (the first lemma); y is fl + 2^52's bits
+; masked to the low 52
+(define-fun r1 () Int (- s 4503599627370496))
+(define-fun fl () Int (ite (> (* r1 281474976710656) Mq) (- r1 1) r1))
+(define-fun y () Int (jlong.and.low (jdouble.bits (+ fl 4503599627370496) 0) 4503599627370496))
+(assert (not (and (= y fl) (<= (* fl 281474976710656) Mq) (< Mq (* (+ fl 1) 281474976710656)))))
+(check-sat)
+(pop 1)
+
+(echo "any width: the magic form floors a quotient in binade 2^-49: expect unsat")
+(push 1)
+(declare-const Mq Int) (declare-const Ms Int) (declare-const s Int)
+(assert (jdouble.M.in Mq))
+; q + 2^52 rounds into 2^52's binade or onto 2^53
+(assert (or (and (jdouble.rne (+ Mq 2535301200456458802993406410752) 562949953421312 Ms 1 1) (= s Ms))
+            (and (jdouble.rne (+ Mq 2535301200456458802993406410752) 562949953421312 Ms 2 1) (= s (* 2 Ms)))))
+; - 2^52 is exact, as are r1 - 1 and fl + 2^52 (the first lemma); y is fl + 2^52's bits
+; masked to the low 52
+(define-fun r1 () Int (- s 4503599627370496))
+(define-fun fl () Int (ite (> (* r1 562949953421312) Mq) (- r1 1) r1))
+(define-fun y () Int (jlong.and.low (jdouble.bits (+ fl 4503599627370496) 0) 4503599627370496))
+(assert (not (and (= y fl) (<= (* fl 562949953421312) Mq) (< Mq (* (+ fl 1) 562949953421312)))))
+(check-sat)
+(pop 1)
+
+(echo "any width: the magic form floors a quotient in binade 2^-50: expect unsat")
+(push 1)
+(declare-const Mq Int) (declare-const Ms Int) (declare-const s Int)
+(assert (jdouble.M.in Mq))
+; q + 2^52 rounds into 2^52's binade or onto 2^53
+(assert (or (and (jdouble.rne (+ Mq 5070602400912917605986812821504) 1125899906842624 Ms 1 1) (= s Ms))
+            (and (jdouble.rne (+ Mq 5070602400912917605986812821504) 1125899906842624 Ms 2 1) (= s (* 2 Ms)))))
+; - 2^52 is exact, as are r1 - 1 and fl + 2^52 (the first lemma); y is fl + 2^52's bits
+; masked to the low 52
+(define-fun r1 () Int (- s 4503599627370496))
+(define-fun fl () Int (ite (> (* r1 1125899906842624) Mq) (- r1 1) r1))
+(define-fun y () Int (jlong.and.low (jdouble.bits (+ fl 4503599627370496) 0) 4503599627370496))
+(assert (not (and (= y fl) (<= (* fl 1125899906842624) Mq) (< Mq (* (+ fl 1) 1125899906842624)))))
+(check-sat)
+(pop 1)
+
+(echo "any width: the magic form floors a quotient in binade 2^-51: expect unsat")
+(push 1)
+(declare-const Mq Int) (declare-const Ms Int) (declare-const s Int)
+(assert (jdouble.M.in Mq))
+; q + 2^52 rounds into 2^52's binade or onto 2^53
+(assert (or (and (jdouble.rne (+ Mq 10141204801825835211973625643008) 2251799813685248 Ms 1 1) (= s Ms))
+            (and (jdouble.rne (+ Mq 10141204801825835211973625643008) 2251799813685248 Ms 2 1) (= s (* 2 Ms)))))
+; - 2^52 is exact, as are r1 - 1 and fl + 2^52 (the first lemma); y is fl + 2^52's bits
+; masked to the low 52
+(define-fun r1 () Int (- s 4503599627370496))
+(define-fun fl () Int (ite (> (* r1 2251799813685248) Mq) (- r1 1) r1))
+(define-fun y () Int (jlong.and.low (jdouble.bits (+ fl 4503599627370496) 0) 4503599627370496))
+(assert (not (and (= y fl) (<= (* fl 2251799813685248) Mq) (< Mq (* (+ fl 1) 2251799813685248)))))
+(check-sat)
+(pop 1)
+
+(echo "any width: the magic form floors a quotient in binade 2^-52: expect unsat")
+(push 1)
+(declare-const Mq Int) (declare-const Ms Int) (declare-const s Int)
+(assert (jdouble.M.in Mq))
+; q + 2^52 rounds into 2^52's binade or onto 2^53
+(assert (or (and (jdouble.rne (+ Mq 20282409603651670423947251286016) 4503599627370496 Ms 1 1) (= s Ms))
+            (and (jdouble.rne (+ Mq 20282409603651670423947251286016) 4503599627370496 Ms 2 1) (= s (* 2 Ms)))))
+; - 2^52 is exact, as are r1 - 1 and fl + 2^52 (the first lemma); y is fl + 2^52's bits
+; masked to the low 52
+(define-fun r1 () Int (- s 4503599627370496))
+(define-fun fl () Int (ite (> (* r1 4503599627370496) Mq) (- r1 1) r1))
+(define-fun y () Int (jlong.and.low (jdouble.bits (+ fl 4503599627370496) 0) 4503599627370496))
+(assert (not (and (= y fl) (<= (* fl 4503599627370496) Mq) (< Mq (* (+ fl 1) 4503599627370496)))))
+(check-sat)
+(pop 1)
+
+(echo "any width: the magic form floors a quotient in binade 2^-53: expect unsat")
+(push 1)
+(declare-const Mq Int) (declare-const Ms Int) (declare-const s Int)
+(assert (jdouble.M.in Mq))
+; q + 2^52 rounds into 2^52's binade or onto 2^53
+(assert (or (and (jdouble.rne (+ Mq 40564819207303340847894502572032) 9007199254740992 Ms 1 1) (= s Ms))
+            (and (jdouble.rne (+ Mq 40564819207303340847894502572032) 9007199254740992 Ms 2 1) (= s (* 2 Ms)))))
+; - 2^52 is exact, as are r1 - 1 and fl + 2^52 (the first lemma); y is fl + 2^52's bits
+; masked to the low 52
+(define-fun r1 () Int (- s 4503599627370496))
+(define-fun fl () Int (ite (> (* r1 9007199254740992) Mq) (- r1 1) r1))
+(define-fun y () Int (jlong.and.low (jdouble.bits (+ fl 4503599627370496) 0) 4503599627370496))
+(assert (not (and (= y fl) (<= (* fl 9007199254740992) Mq) (< Mq (* (+ fl 1) 9007199254740992)))))
+(check-sat)
+(pop 1)
+
+(echo "any width: the magic form floors a quotient in binade 2^-54: expect unsat")
+(push 1)
+(declare-const Mq Int) (declare-const Ms Int) (declare-const s Int)
+(assert (jdouble.M.in Mq))
+; q + 2^52 rounds into 2^52's binade or onto 2^53
+(assert (or (and (jdouble.rne (+ Mq 81129638414606681695789005144064) 18014398509481984 Ms 1 1) (= s Ms))
+            (and (jdouble.rne (+ Mq 81129638414606681695789005144064) 18014398509481984 Ms 2 1) (= s (* 2 Ms)))))
+; - 2^52 is exact, as are r1 - 1 and fl + 2^52 (the first lemma); y is fl + 2^52's bits
+; masked to the low 52
+(define-fun r1 () Int (- s 4503599627370496))
+(define-fun fl () Int (ite (> (* r1 18014398509481984) Mq) (- r1 1) r1))
+(define-fun y () Int (jlong.and.low (jdouble.bits (+ fl 4503599627370496) 0) 4503599627370496))
+(assert (not (and (= y fl) (<= (* fl 18014398509481984) Mq) (< Mq (* (+ fl 1) 18014398509481984)))))
+(check-sat)
+(pop 1)
+
+(echo "any width: the magic form floors a quotient in binade 2^-55: expect unsat")
+(push 1)
+(declare-const Mq Int) (declare-const Ms Int) (declare-const s Int)
+(assert (jdouble.M.in Mq))
+; q + 2^52 rounds into 2^52's binade or onto 2^53
+(assert (or (and (jdouble.rne (+ Mq 162259276829213363391578010288128) 36028797018963968 Ms 1 1) (= s Ms))
+            (and (jdouble.rne (+ Mq 162259276829213363391578010288128) 36028797018963968 Ms 2 1) (= s (* 2 Ms)))))
+; - 2^52 is exact, as are r1 - 1 and fl + 2^52 (the first lemma); y is fl + 2^52's bits
+; masked to the low 52
+(define-fun r1 () Int (- s 4503599627370496))
+(define-fun fl () Int (ite (> (* r1 36028797018963968) Mq) (- r1 1) r1))
+(define-fun y () Int (jlong.and.low (jdouble.bits (+ fl 4503599627370496) 0) 4503599627370496))
+(assert (not (and (= y fl) (<= (* fl 36028797018963968) Mq) (< Mq (* (+ fl 1) 36028797018963968)))))
+(check-sat)
+(pop 1)
+
+(echo "any width: the magic form floors a quotient in binade 2^-56: expect unsat")
+(push 1)
+(declare-const Mq Int) (declare-const Ms Int) (declare-const s Int)
+(assert (jdouble.M.in Mq))
+; q + 2^52 rounds into 2^52's binade or onto 2^53
+(assert (or (and (jdouble.rne (+ Mq 324518553658426726783156020576256) 72057594037927936 Ms 1 1) (= s Ms))
+            (and (jdouble.rne (+ Mq 324518553658426726783156020576256) 72057594037927936 Ms 2 1) (= s (* 2 Ms)))))
+; - 2^52 is exact, as are r1 - 1 and fl + 2^52 (the first lemma); y is fl + 2^52's bits
+; masked to the low 52
+(define-fun r1 () Int (- s 4503599627370496))
+(define-fun fl () Int (ite (> (* r1 72057594037927936) Mq) (- r1 1) r1))
+(define-fun y () Int (jlong.and.low (jdouble.bits (+ fl 4503599627370496) 0) 4503599627370496))
+(assert (not (and (= y fl) (<= (* fl 72057594037927936) Mq) (< Mq (* (+ fl 1) 72057594037927936)))))
+(check-sat)
+(pop 1)
+
+(echo "any width: the magic form floors a quotient in binade 2^-57: expect unsat")
+(push 1)
+(declare-const Mq Int) (declare-const Ms Int) (declare-const s Int)
+(assert (jdouble.M.in Mq))
+; q + 2^52 rounds into 2^52's binade or onto 2^53
+(assert (or (and (jdouble.rne (+ Mq 649037107316853453566312041152512) 144115188075855872 Ms 1 1) (= s Ms))
+            (and (jdouble.rne (+ Mq 649037107316853453566312041152512) 144115188075855872 Ms 2 1) (= s (* 2 Ms)))))
+; - 2^52 is exact, as are r1 - 1 and fl + 2^52 (the first lemma); y is fl + 2^52's bits
+; masked to the low 52
+(define-fun r1 () Int (- s 4503599627370496))
+(define-fun fl () Int (ite (> (* r1 144115188075855872) Mq) (- r1 1) r1))
+(define-fun y () Int (jlong.and.low (jdouble.bits (+ fl 4503599627370496) 0) 4503599627370496))
+(assert (not (and (= y fl) (<= (* fl 144115188075855872) Mq) (< Mq (* (+ fl 1) 144115188075855872)))))
+(check-sat)
+(pop 1)
+
+(echo "any width: the magic form floors a quotient in binade 2^-58: expect unsat")
+(push 1)
+(declare-const Mq Int) (declare-const Ms Int) (declare-const s Int)
+(assert (jdouble.M.in Mq))
+; q + 2^52 rounds into 2^52's binade or onto 2^53
+(assert (or (and (jdouble.rne (+ Mq 1298074214633706907132624082305024) 288230376151711744 Ms 1 1) (= s Ms))
+            (and (jdouble.rne (+ Mq 1298074214633706907132624082305024) 288230376151711744 Ms 2 1) (= s (* 2 Ms)))))
+; - 2^52 is exact, as are r1 - 1 and fl + 2^52 (the first lemma); y is fl + 2^52's bits
+; masked to the low 52
+(define-fun r1 () Int (- s 4503599627370496))
+(define-fun fl () Int (ite (> (* r1 288230376151711744) Mq) (- r1 1) r1))
+(define-fun y () Int (jlong.and.low (jdouble.bits (+ fl 4503599627370496) 0) 4503599627370496))
+(assert (not (and (= y fl) (<= (* fl 288230376151711744) Mq) (< Mq (* (+ fl 1) 288230376151711744)))))
+(check-sat)
+(pop 1)
+
+(echo "any width: the magic form floors a quotient in binade 2^-59: expect unsat")
+(push 1)
+(declare-const Mq Int) (declare-const Ms Int) (declare-const s Int)
+(assert (jdouble.M.in Mq))
+; q + 2^52 rounds into 2^52's binade or onto 2^53
+(assert (or (and (jdouble.rne (+ Mq 2596148429267413814265248164610048) 576460752303423488 Ms 1 1) (= s Ms))
+            (and (jdouble.rne (+ Mq 2596148429267413814265248164610048) 576460752303423488 Ms 2 1) (= s (* 2 Ms)))))
+; - 2^52 is exact, as are r1 - 1 and fl + 2^52 (the first lemma); y is fl + 2^52's bits
+; masked to the low 52
+(define-fun r1 () Int (- s 4503599627370496))
+(define-fun fl () Int (ite (> (* r1 576460752303423488) Mq) (- r1 1) r1))
+(define-fun y () Int (jlong.and.low (jdouble.bits (+ fl 4503599627370496) 0) 4503599627370496))
+(assert (not (and (= y fl) (<= (* fl 576460752303423488) Mq) (< Mq (* (+ fl 1) 576460752303423488)))))
+(check-sat)
+(pop 1)
+
+(echo "any width: the magic form floors a quotient in binade 2^-60: expect unsat")
+(push 1)
+(declare-const Mq Int) (declare-const Ms Int) (declare-const s Int)
+(assert (jdouble.M.in Mq))
+; q + 2^52 rounds into 2^52's binade or onto 2^53
+(assert (or (and (jdouble.rne (+ Mq 5192296858534827628530496329220096) 1152921504606846976 Ms 1 1) (= s Ms))
+            (and (jdouble.rne (+ Mq 5192296858534827628530496329220096) 1152921504606846976 Ms 2 1) (= s (* 2 Ms)))))
+; - 2^52 is exact, as are r1 - 1 and fl + 2^52 (the first lemma); y is fl + 2^52's bits
+; masked to the low 52
+(define-fun r1 () Int (- s 4503599627370496))
+(define-fun fl () Int (ite (> (* r1 1152921504606846976) Mq) (- r1 1) r1))
+(define-fun y () Int (jlong.and.low (jdouble.bits (+ fl 4503599627370496) 0) 4503599627370496))
+(assert (not (and (= y fl) (<= (* fl 1152921504606846976) Mq) (< Mq (* (+ fl 1) 1152921504606846976)))))
+(check-sat)
+(pop 1)
+
+(echo "any width: the magic form floors a quotient in binade 2^-61: expect unsat")
+(push 1)
+(declare-const Mq Int) (declare-const Ms Int) (declare-const s Int)
+(assert (jdouble.M.in Mq))
+; q + 2^52 rounds into 2^52's binade or onto 2^53
+(assert (or (and (jdouble.rne (+ Mq 10384593717069655257060992658440192) 2305843009213693952 Ms 1 1) (= s Ms))
+            (and (jdouble.rne (+ Mq 10384593717069655257060992658440192) 2305843009213693952 Ms 2 1) (= s (* 2 Ms)))))
+; - 2^52 is exact, as are r1 - 1 and fl + 2^52 (the first lemma); y is fl + 2^52's bits
+; masked to the low 52
+(define-fun r1 () Int (- s 4503599627370496))
+(define-fun fl () Int (ite (> (* r1 2305843009213693952) Mq) (- r1 1) r1))
+(define-fun y () Int (jlong.and.low (jdouble.bits (+ fl 4503599627370496) 0) 4503599627370496))
+(assert (not (and (= y fl) (<= (* fl 2305843009213693952) Mq) (< Mq (* (+ fl 1) 2305843009213693952)))))
+(check-sat)
+(pop 1)
+
+(echo "any width: the magic form floors a quotient in binade 2^-62: expect unsat")
+(push 1)
+(declare-const Mq Int) (declare-const Ms Int) (declare-const s Int)
+(assert (jdouble.M.in Mq))
+; q + 2^52 rounds into 2^52's binade or onto 2^53
+(assert (or (and (jdouble.rne (+ Mq 20769187434139310514121985316880384) 4611686018427387904 Ms 1 1) (= s Ms))
+            (and (jdouble.rne (+ Mq 20769187434139310514121985316880384) 4611686018427387904 Ms 2 1) (= s (* 2 Ms)))))
+; - 2^52 is exact, as are r1 - 1 and fl + 2^52 (the first lemma); y is fl + 2^52's bits
+; masked to the low 52
+(define-fun r1 () Int (- s 4503599627370496))
+(define-fun fl () Int (ite (> (* r1 4611686018427387904) Mq) (- r1 1) r1))
+(define-fun y () Int (jlong.and.low (jdouble.bits (+ fl 4503599627370496) 0) 4503599627370496))
+(assert (not (and (= y fl) (<= (* fl 4611686018427387904) Mq) (< Mq (* (+ fl 1) 4611686018427387904)))))
+(check-sat)
+(pop 1)
+
+(echo "any width: the magic form floors a quotient in binade 2^-63: expect unsat")
+(push 1)
+(declare-const Mq Int) (declare-const Ms Int) (declare-const s Int)
+(assert (jdouble.M.in Mq))
+; q + 2^52 rounds into 2^52's binade or onto 2^53
+(assert (or (and (jdouble.rne (+ Mq 41538374868278621028243970633760768) 9223372036854775808 Ms 1 1) (= s Ms))
+            (and (jdouble.rne (+ Mq 41538374868278621028243970633760768) 9223372036854775808 Ms 2 1) (= s (* 2 Ms)))))
+; - 2^52 is exact, as are r1 - 1 and fl + 2^52 (the first lemma); y is fl + 2^52's bits
+; masked to the low 52
+(define-fun r1 () Int (- s 4503599627370496))
+(define-fun fl () Int (ite (> (* r1 9223372036854775808) Mq) (- r1 1) r1))
+(define-fun y () Int (jlong.and.low (jdouble.bits (+ fl 4503599627370496) 0) 4503599627370496))
+(assert (not (and (= y fl) (<= (* fl 9223372036854775808) Mq) (< Mq (* (+ fl 1) 9223372036854775808)))))
+(check-sat)
+(pop 1)
+
+(echo "any width: the magic form floors a quotient in binade 2^-64: expect unsat")
+(push 1)
+(declare-const Mq Int) (declare-const Ms Int) (declare-const s Int)
+(assert (jdouble.M.in Mq))
+; q + 2^52 rounds into 2^52's binade or onto 2^53
+(assert (or (and (jdouble.rne (+ Mq 83076749736557242056487941267521536) 18446744073709551616 Ms 1 1) (= s Ms))
+            (and (jdouble.rne (+ Mq 83076749736557242056487941267521536) 18446744073709551616 Ms 2 1) (= s (* 2 Ms)))))
+; - 2^52 is exact, as are r1 - 1 and fl + 2^52 (the first lemma); y is fl + 2^52's bits
+; masked to the low 52
+(define-fun r1 () Int (- s 4503599627370496))
+(define-fun fl () Int (ite (> (* r1 18446744073709551616) Mq) (- r1 1) r1))
+(define-fun y () Int (jlong.and.low (jdouble.bits (+ fl 4503599627370496) 0) 4503599627370496))
+(assert (not (and (= y fl) (<= (* fl 18446744073709551616) Mq) (< Mq (* (+ fl 1) 18446744073709551616)))))
+(check-sat)
+(pop 1)
+
+(echo "any width: the magic form floors a quotient in binade 2^-65: expect unsat")
+(push 1)
+(declare-const Mq Int) (declare-const Ms Int) (declare-const s Int)
+(assert (jdouble.M.in Mq))
+; q + 2^52 rounds into 2^52's binade or onto 2^53
+(assert (or (and (jdouble.rne (+ Mq 166153499473114484112975882535043072) 36893488147419103232 Ms 1 1) (= s Ms))
+            (and (jdouble.rne (+ Mq 166153499473114484112975882535043072) 36893488147419103232 Ms 2 1) (= s (* 2 Ms)))))
+; - 2^52 is exact, as are r1 - 1 and fl + 2^52 (the first lemma); y is fl + 2^52's bits
+; masked to the low 52
+(define-fun r1 () Int (- s 4503599627370496))
+(define-fun fl () Int (ite (> (* r1 36893488147419103232) Mq) (- r1 1) r1))
+(define-fun y () Int (jlong.and.low (jdouble.bits (+ fl 4503599627370496) 0) 4503599627370496))
+(assert (not (and (= y fl) (<= (* fl 36893488147419103232) Mq) (< Mq (* (+ fl 1) 36893488147419103232)))))
+(check-sat)
+(pop 1)
+
+(echo "any width: the magic form floors a quotient in binade 2^-66: expect unsat")
+(push 1)
+(declare-const Mq Int) (declare-const Ms Int) (declare-const s Int)
+(assert (jdouble.M.in Mq))
+; q + 2^52 rounds into 2^52's binade or onto 2^53
+(assert (or (and (jdouble.rne (+ Mq 332306998946228968225951765070086144) 73786976294838206464 Ms 1 1) (= s Ms))
+            (and (jdouble.rne (+ Mq 332306998946228968225951765070086144) 73786976294838206464 Ms 2 1) (= s (* 2 Ms)))))
+; - 2^52 is exact, as are r1 - 1 and fl + 2^52 (the first lemma); y is fl + 2^52's bits
+; masked to the low 52
+(define-fun r1 () Int (- s 4503599627370496))
+(define-fun fl () Int (ite (> (* r1 73786976294838206464) Mq) (- r1 1) r1))
+(define-fun y () Int (jlong.and.low (jdouble.bits (+ fl 4503599627370496) 0) 4503599627370496))
+(assert (not (and (= y fl) (<= (* fl 73786976294838206464) Mq) (< Mq (* (+ fl 1) 73786976294838206464)))))
+(check-sat)
+(pop 1)
+
+(echo "any width: the magic form floors a quotient in binade 2^-67: expect unsat")
+(push 1)
+(declare-const Mq Int) (declare-const Ms Int) (declare-const s Int)
+(assert (jdouble.M.in Mq))
+; q + 2^52 rounds into 2^52's binade or onto 2^53
+(assert (or (and (jdouble.rne (+ Mq 664613997892457936451903530140172288) 147573952589676412928 Ms 1 1) (= s Ms))
+            (and (jdouble.rne (+ Mq 664613997892457936451903530140172288) 147573952589676412928 Ms 2 1) (= s (* 2 Ms)))))
+; - 2^52 is exact, as are r1 - 1 and fl + 2^52 (the first lemma); y is fl + 2^52's bits
+; masked to the low 52
+(define-fun r1 () Int (- s 4503599627370496))
+(define-fun fl () Int (ite (> (* r1 147573952589676412928) Mq) (- r1 1) r1))
+(define-fun y () Int (jlong.and.low (jdouble.bits (+ fl 4503599627370496) 0) 4503599627370496))
+(assert (not (and (= y fl) (<= (* fl 147573952589676412928) Mq) (< Mq (* (+ fl 1) 147573952589676412928)))))
+(check-sat)
+(pop 1)
+
+(echo "any width: the magic form floors a quotient in binade 2^-68: expect unsat")
+(push 1)
+(declare-const Mq Int) (declare-const Ms Int) (declare-const s Int)
+(assert (jdouble.M.in Mq))
+; q + 2^52 rounds into 2^52's binade or onto 2^53
+(assert (or (and (jdouble.rne (+ Mq 1329227995784915872903807060280344576) 295147905179352825856 Ms 1 1) (= s Ms))
+            (and (jdouble.rne (+ Mq 1329227995784915872903807060280344576) 295147905179352825856 Ms 2 1) (= s (* 2 Ms)))))
+; - 2^52 is exact, as are r1 - 1 and fl + 2^52 (the first lemma); y is fl + 2^52's bits
+; masked to the low 52
+(define-fun r1 () Int (- s 4503599627370496))
+(define-fun fl () Int (ite (> (* r1 295147905179352825856) Mq) (- r1 1) r1))
+(define-fun y () Int (jlong.and.low (jdouble.bits (+ fl 4503599627370496) 0) 4503599627370496))
+(assert (not (and (= y fl) (<= (* fl 295147905179352825856) Mq) (< Mq (* (+ fl 1) 295147905179352825856)))))
+(check-sat)
+(pop 1)
+
+(echo "any width: the magic form floors a quotient in binade 2^-69: expect unsat")
+(push 1)
+(declare-const Mq Int) (declare-const Ms Int) (declare-const s Int)
+(assert (jdouble.M.in Mq))
+; q + 2^52 rounds into 2^52's binade or onto 2^53
+(assert (or (and (jdouble.rne (+ Mq 2658455991569831745807614120560689152) 590295810358705651712 Ms 1 1) (= s Ms))
+            (and (jdouble.rne (+ Mq 2658455991569831745807614120560689152) 590295810358705651712 Ms 2 1) (= s (* 2 Ms)))))
+; - 2^52 is exact, as are r1 - 1 and fl + 2^52 (the first lemma); y is fl + 2^52's bits
+; masked to the low 52
+(define-fun r1 () Int (- s 4503599627370496))
+(define-fun fl () Int (ite (> (* r1 590295810358705651712) Mq) (- r1 1) r1))
+(define-fun y () Int (jlong.and.low (jdouble.bits (+ fl 4503599627370496) 0) 4503599627370496))
+(assert (not (and (= y fl) (<= (* fl 590295810358705651712) Mq) (< Mq (* (+ fl 1) 590295810358705651712)))))
+(check-sat)
+(pop 1)
+
+(echo "any width: the magic form floors a quotient in binade 2^-70: expect unsat")
+(push 1)
+(declare-const Mq Int) (declare-const Ms Int) (declare-const s Int)
+(assert (jdouble.M.in Mq))
+; q + 2^52 rounds into 2^52's binade or onto 2^53
+(assert (or (and (jdouble.rne (+ Mq 5316911983139663491615228241121378304) 1180591620717411303424 Ms 1 1) (= s Ms))
+            (and (jdouble.rne (+ Mq 5316911983139663491615228241121378304) 1180591620717411303424 Ms 2 1) (= s (* 2 Ms)))))
+; - 2^52 is exact, as are r1 - 1 and fl + 2^52 (the first lemma); y is fl + 2^52's bits
+; masked to the low 52
+(define-fun r1 () Int (- s 4503599627370496))
+(define-fun fl () Int (ite (> (* r1 1180591620717411303424) Mq) (- r1 1) r1))
+(define-fun y () Int (jlong.and.low (jdouble.bits (+ fl 4503599627370496) 0) 4503599627370496))
+(assert (not (and (= y fl) (<= (* fl 1180591620717411303424) Mq) (< Mq (* (+ fl 1) 1180591620717411303424)))))
+(check-sat)
+(pop 1)
+
+(echo "any width: the magic form floors a quotient in binade 2^-71: expect unsat")
+(push 1)
+(declare-const Mq Int) (declare-const Ms Int) (declare-const s Int)
+(assert (jdouble.M.in Mq))
+; q + 2^52 rounds into 2^52's binade or onto 2^53
+(assert (or (and (jdouble.rne (+ Mq 10633823966279326983230456482242756608) 2361183241434822606848 Ms 1 1) (= s Ms))
+            (and (jdouble.rne (+ Mq 10633823966279326983230456482242756608) 2361183241434822606848 Ms 2 1) (= s (* 2 Ms)))))
+; - 2^52 is exact, as are r1 - 1 and fl + 2^52 (the first lemma); y is fl + 2^52's bits
+; masked to the low 52
+(define-fun r1 () Int (- s 4503599627370496))
+(define-fun fl () Int (ite (> (* r1 2361183241434822606848) Mq) (- r1 1) r1))
+(define-fun y () Int (jlong.and.low (jdouble.bits (+ fl 4503599627370496) 0) 4503599627370496))
+(assert (not (and (= y fl) (<= (* fl 2361183241434822606848) Mq) (< Mq (* (+ fl 1) 2361183241434822606848)))))
+(check-sat)
+(pop 1)
+
+(echo "any width: the magic form floors a quotient in binade 2^-72: expect unsat")
+(push 1)
+(declare-const Mq Int) (declare-const Ms Int) (declare-const s Int)
+(assert (jdouble.M.in Mq))
+; q + 2^52 rounds into 2^52's binade or onto 2^53
+(assert (or (and (jdouble.rne (+ Mq 21267647932558653966460912964485513216) 4722366482869645213696 Ms 1 1) (= s Ms))
+            (and (jdouble.rne (+ Mq 21267647932558653966460912964485513216) 4722366482869645213696 Ms 2 1) (= s (* 2 Ms)))))
+; - 2^52 is exact, as are r1 - 1 and fl + 2^52 (the first lemma); y is fl + 2^52's bits
+; masked to the low 52
+(define-fun r1 () Int (- s 4503599627370496))
+(define-fun fl () Int (ite (> (* r1 4722366482869645213696) Mq) (- r1 1) r1))
+(define-fun y () Int (jlong.and.low (jdouble.bits (+ fl 4503599627370496) 0) 4503599627370496))
+(assert (not (and (= y fl) (<= (* fl 4722366482869645213696) Mq) (< Mq (* (+ fl 1) 4722366482869645213696)))))
+(check-sat)
+(pop 1)
+
+(echo "any width: the magic form floors a quotient in binade 2^-73: expect unsat")
+(push 1)
+(declare-const Mq Int) (declare-const Ms Int) (declare-const s Int)
+(assert (jdouble.M.in Mq))
+; q + 2^52 rounds into 2^52's binade or onto 2^53
+(assert (or (and (jdouble.rne (+ Mq 42535295865117307932921825928971026432) 9444732965739290427392 Ms 1 1) (= s Ms))
+            (and (jdouble.rne (+ Mq 42535295865117307932921825928971026432) 9444732965739290427392 Ms 2 1) (= s (* 2 Ms)))))
+; - 2^52 is exact, as are r1 - 1 and fl + 2^52 (the first lemma); y is fl + 2^52's bits
+; masked to the low 52
+(define-fun r1 () Int (- s 4503599627370496))
+(define-fun fl () Int (ite (> (* r1 9444732965739290427392) Mq) (- r1 1) r1))
+(define-fun y () Int (jlong.and.low (jdouble.bits (+ fl 4503599627370496) 0) 4503599627370496))
+(assert (not (and (= y fl) (<= (* fl 9444732965739290427392) Mq) (< Mq (* (+ fl 1) 9444732965739290427392)))))
+(check-sat)
+(pop 1)
+
+(echo "any width: the magic form floors a quotient in binade 2^-74: expect unsat")
+(push 1)
+(declare-const Mq Int) (declare-const Ms Int) (declare-const s Int)
+(assert (jdouble.M.in Mq))
+; q + 2^52 rounds into 2^52's binade or onto 2^53
+(assert (or (and (jdouble.rne (+ Mq 85070591730234615865843651857942052864) 18889465931478580854784 Ms 1 1) (= s Ms))
+            (and (jdouble.rne (+ Mq 85070591730234615865843651857942052864) 18889465931478580854784 Ms 2 1) (= s (* 2 Ms)))))
+; - 2^52 is exact, as are r1 - 1 and fl + 2^52 (the first lemma); y is fl + 2^52's bits
+; masked to the low 52
+(define-fun r1 () Int (- s 4503599627370496))
+(define-fun fl () Int (ite (> (* r1 18889465931478580854784) Mq) (- r1 1) r1))
+(define-fun y () Int (jlong.and.low (jdouble.bits (+ fl 4503599627370496) 0) 4503599627370496))
+(assert (not (and (= y fl) (<= (* fl 18889465931478580854784) Mq) (< Mq (* (+ fl 1) 18889465931478580854784)))))
+(check-sat)
+(pop 1)
+
+(echo "any width: the magic form floors a quotient in binade 2^-75: expect unsat")
+(push 1)
+(declare-const Mq Int) (declare-const Ms Int) (declare-const s Int)
+(assert (jdouble.M.in Mq))
+; q + 2^52 rounds into 2^52's binade or onto 2^53
+(assert (or (and (jdouble.rne (+ Mq 170141183460469231731687303715884105728) 37778931862957161709568 Ms 1 1) (= s Ms))
+            (and (jdouble.rne (+ Mq 170141183460469231731687303715884105728) 37778931862957161709568 Ms 2 1) (= s (* 2 Ms)))))
+; - 2^52 is exact, as are r1 - 1 and fl + 2^52 (the first lemma); y is fl + 2^52's bits
+; masked to the low 52
+(define-fun r1 () Int (- s 4503599627370496))
+(define-fun fl () Int (ite (> (* r1 37778931862957161709568) Mq) (- r1 1) r1))
+(define-fun y () Int (jlong.and.low (jdouble.bits (+ fl 4503599627370496) 0) 4503599627370496))
+(assert (not (and (= y fl) (<= (* fl 37778931862957161709568) Mq) (< Mq (* (+ fl 1) 37778931862957161709568)))))
+(check-sat)
+(pop 1)
+
+(echo "any width: the magic form floors a quotient in binade 2^-76: expect unsat")
+(push 1)
+(declare-const Mq Int) (declare-const Ms Int) (declare-const s Int)
+(assert (jdouble.M.in Mq))
+; q + 2^52 rounds into 2^52's binade or onto 2^53
+(assert (or (and (jdouble.rne (+ Mq 340282366920938463463374607431768211456) 75557863725914323419136 Ms 1 1) (= s Ms))
+            (and (jdouble.rne (+ Mq 340282366920938463463374607431768211456) 75557863725914323419136 Ms 2 1) (= s (* 2 Ms)))))
+; - 2^52 is exact, as are r1 - 1 and fl + 2^52 (the first lemma); y is fl + 2^52's bits
+; masked to the low 52
+(define-fun r1 () Int (- s 4503599627370496))
+(define-fun fl () Int (ite (> (* r1 75557863725914323419136) Mq) (- r1 1) r1))
+(define-fun y () Int (jlong.and.low (jdouble.bits (+ fl 4503599627370496) 0) 4503599627370496))
+(assert (not (and (= y fl) (<= (* fl 75557863725914323419136) Mq) (< Mq (* (+ fl 1) 75557863725914323419136)))))
+(check-sat)
+(pop 1)
+
+(echo "any width: the magic form floors a quotient in binade 2^-77: expect unsat")
+(push 1)
+(declare-const Mq Int) (declare-const Ms Int) (declare-const s Int)
+(assert (jdouble.M.in Mq))
+; q + 2^52 rounds into 2^52's binade or onto 2^53
+(assert (or (and (jdouble.rne (+ Mq 680564733841876926926749214863536422912) 151115727451828646838272 Ms 1 1) (= s Ms))
+            (and (jdouble.rne (+ Mq 680564733841876926926749214863536422912) 151115727451828646838272 Ms 2 1) (= s (* 2 Ms)))))
+; - 2^52 is exact, as are r1 - 1 and fl + 2^52 (the first lemma); y is fl + 2^52's bits
+; masked to the low 52
+(define-fun r1 () Int (- s 4503599627370496))
+(define-fun fl () Int (ite (> (* r1 151115727451828646838272) Mq) (- r1 1) r1))
+(define-fun y () Int (jlong.and.low (jdouble.bits (+ fl 4503599627370496) 0) 4503599627370496))
+(assert (not (and (= y fl) (<= (* fl 151115727451828646838272) Mq) (< Mq (* (+ fl 1) 151115727451828646838272)))))
+(check-sat)
+(pop 1)
+
+(echo "any width: the magic form floors a quotient in binade 2^-78: expect unsat")
+(push 1)
+(declare-const Mq Int) (declare-const Ms Int) (declare-const s Int)
+(assert (jdouble.M.in Mq))
+; q + 2^52 rounds into 2^52's binade or onto 2^53
+(assert (or (and (jdouble.rne (+ Mq 1361129467683753853853498429727072845824) 302231454903657293676544 Ms 1 1) (= s Ms))
+            (and (jdouble.rne (+ Mq 1361129467683753853853498429727072845824) 302231454903657293676544 Ms 2 1) (= s (* 2 Ms)))))
+; - 2^52 is exact, as are r1 - 1 and fl + 2^52 (the first lemma); y is fl + 2^52's bits
+; masked to the low 52
+(define-fun r1 () Int (- s 4503599627370496))
+(define-fun fl () Int (ite (> (* r1 302231454903657293676544) Mq) (- r1 1) r1))
+(define-fun y () Int (jlong.and.low (jdouble.bits (+ fl 4503599627370496) 0) 4503599627370496))
+(assert (not (and (= y fl) (<= (* fl 302231454903657293676544) Mq) (< Mq (* (+ fl 1) 302231454903657293676544)))))
+(check-sat)
+(pop 1)
+
+(echo "any width: the magic form floors a quotient in binade 2^-79: expect unsat")
+(push 1)
+(declare-const Mq Int) (declare-const Ms Int) (declare-const s Int)
+(assert (jdouble.M.in Mq))
+; q + 2^52 rounds into 2^52's binade or onto 2^53
+(assert (or (and (jdouble.rne (+ Mq 2722258935367507707706996859454145691648) 604462909807314587353088 Ms 1 1) (= s Ms))
+            (and (jdouble.rne (+ Mq 2722258935367507707706996859454145691648) 604462909807314587353088 Ms 2 1) (= s (* 2 Ms)))))
+; - 2^52 is exact, as are r1 - 1 and fl + 2^52 (the first lemma); y is fl + 2^52's bits
+; masked to the low 52
+(define-fun r1 () Int (- s 4503599627370496))
+(define-fun fl () Int (ite (> (* r1 604462909807314587353088) Mq) (- r1 1) r1))
+(define-fun y () Int (jlong.and.low (jdouble.bits (+ fl 4503599627370496) 0) 4503599627370496))
+(assert (not (and (= y fl) (<= (* fl 604462909807314587353088) Mq) (< Mq (* (+ fl 1) 604462909807314587353088)))))
+(check-sat)
+(pop 1)
+
+(echo "any width: the magic form floors a quotient in binade 2^-80: expect unsat")
+(push 1)
+(declare-const Mq Int) (declare-const Ms Int) (declare-const s Int)
+(assert (jdouble.M.in Mq))
+; q + 2^52 rounds into 2^52's binade or onto 2^53
+(assert (or (and (jdouble.rne (+ Mq 5444517870735015415413993718908291383296) 1208925819614629174706176 Ms 1 1) (= s Ms))
+            (and (jdouble.rne (+ Mq 5444517870735015415413993718908291383296) 1208925819614629174706176 Ms 2 1) (= s (* 2 Ms)))))
+; - 2^52 is exact, as are r1 - 1 and fl + 2^52 (the first lemma); y is fl + 2^52's bits
+; masked to the low 52
+(define-fun r1 () Int (- s 4503599627370496))
+(define-fun fl () Int (ite (> (* r1 1208925819614629174706176) Mq) (- r1 1) r1))
+(define-fun y () Int (jlong.and.low (jdouble.bits (+ fl 4503599627370496) 0) 4503599627370496))
+(assert (not (and (= y fl) (<= (* fl 1208925819614629174706176) Mq) (< Mq (* (+ fl 1) 1208925819614629174706176)))))
+(check-sat)
+(pop 1)
+
+(echo "any width: the magic form floors a quotient in binade 2^-81: expect unsat")
+(push 1)
+(declare-const Mq Int) (declare-const Ms Int) (declare-const s Int)
+(assert (jdouble.M.in Mq))
+; q + 2^52 rounds into 2^52's binade or onto 2^53
+(assert (or (and (jdouble.rne (+ Mq 10889035741470030830827987437816582766592) 2417851639229258349412352 Ms 1 1) (= s Ms))
+            (and (jdouble.rne (+ Mq 10889035741470030830827987437816582766592) 2417851639229258349412352 Ms 2 1) (= s (* 2 Ms)))))
+; - 2^52 is exact, as are r1 - 1 and fl + 2^52 (the first lemma); y is fl + 2^52's bits
+; masked to the low 52
+(define-fun r1 () Int (- s 4503599627370496))
+(define-fun fl () Int (ite (> (* r1 2417851639229258349412352) Mq) (- r1 1) r1))
+(define-fun y () Int (jlong.and.low (jdouble.bits (+ fl 4503599627370496) 0) 4503599627370496))
+(assert (not (and (= y fl) (<= (* fl 2417851639229258349412352) Mq) (< Mq (* (+ fl 1) 2417851639229258349412352)))))
+(check-sat)
+(pop 1)
+
+(echo "any width: the magic form floors a quotient in binade 2^-82: expect unsat")
+(push 1)
+(declare-const Mq Int) (declare-const Ms Int) (declare-const s Int)
+(assert (jdouble.M.in Mq))
+; q + 2^52 rounds into 2^52's binade or onto 2^53
+(assert (or (and (jdouble.rne (+ Mq 21778071482940061661655974875633165533184) 4835703278458516698824704 Ms 1 1) (= s Ms))
+            (and (jdouble.rne (+ Mq 21778071482940061661655974875633165533184) 4835703278458516698824704 Ms 2 1) (= s (* 2 Ms)))))
+; - 2^52 is exact, as are r1 - 1 and fl + 2^52 (the first lemma); y is fl + 2^52's bits
+; masked to the low 52
+(define-fun r1 () Int (- s 4503599627370496))
+(define-fun fl () Int (ite (> (* r1 4835703278458516698824704) Mq) (- r1 1) r1))
+(define-fun y () Int (jlong.and.low (jdouble.bits (+ fl 4503599627370496) 0) 4503599627370496))
+(assert (not (and (= y fl) (<= (* fl 4835703278458516698824704) Mq) (< Mq (* (+ fl 1) 4835703278458516698824704)))))
+(check-sat)
+(pop 1)
+
+(echo "any width: the magic form floors a quotient in binade 2^-83: expect unsat")
+(push 1)
+(declare-const Mq Int) (declare-const Ms Int) (declare-const s Int)
+(assert (jdouble.M.in Mq))
+; q + 2^52 rounds into 2^52's binade or onto 2^53
+(assert (or (and (jdouble.rne (+ Mq 43556142965880123323311949751266331066368) 9671406556917033397649408 Ms 1 1) (= s Ms))
+            (and (jdouble.rne (+ Mq 43556142965880123323311949751266331066368) 9671406556917033397649408 Ms 2 1) (= s (* 2 Ms)))))
+; - 2^52 is exact, as are r1 - 1 and fl + 2^52 (the first lemma); y is fl + 2^52's bits
+; masked to the low 52
+(define-fun r1 () Int (- s 4503599627370496))
+(define-fun fl () Int (ite (> (* r1 9671406556917033397649408) Mq) (- r1 1) r1))
+(define-fun y () Int (jlong.and.low (jdouble.bits (+ fl 4503599627370496) 0) 4503599627370496))
+(assert (not (and (= y fl) (<= (* fl 9671406556917033397649408) Mq) (< Mq (* (+ fl 1) 9671406556917033397649408)))))
+(check-sat)
+(pop 1)
+
+(echo "any width: the magic form floors a quotient in binade 2^-84: expect unsat")
+(push 1)
+(declare-const Mq Int) (declare-const Ms Int) (declare-const s Int)
+(assert (jdouble.M.in Mq))
+; q + 2^52 rounds into 2^52's binade or onto 2^53
+(assert (or (and (jdouble.rne (+ Mq 87112285931760246646623899502532662132736) 19342813113834066795298816 Ms 1 1) (= s Ms))
+            (and (jdouble.rne (+ Mq 87112285931760246646623899502532662132736) 19342813113834066795298816 Ms 2 1) (= s (* 2 Ms)))))
+; - 2^52 is exact, as are r1 - 1 and fl + 2^52 (the first lemma); y is fl + 2^52's bits
+; masked to the low 52
+(define-fun r1 () Int (- s 4503599627370496))
+(define-fun fl () Int (ite (> (* r1 19342813113834066795298816) Mq) (- r1 1) r1))
+(define-fun y () Int (jlong.and.low (jdouble.bits (+ fl 4503599627370496) 0) 4503599627370496))
+(assert (not (and (= y fl) (<= (* fl 19342813113834066795298816) Mq) (< Mq (* (+ fl 1) 19342813113834066795298816)))))
+(check-sat)
+(pop 1)
+
+(echo "any width: the magic form floors a quotient in binade 2^-85: expect unsat")
+(push 1)
+(declare-const Mq Int) (declare-const Ms Int) (declare-const s Int)
+(assert (jdouble.M.in Mq))
+; q + 2^52 rounds into 2^52's binade or onto 2^53
+(assert (or (and (jdouble.rne (+ Mq 174224571863520493293247799005065324265472) 38685626227668133590597632 Ms 1 1) (= s Ms))
+            (and (jdouble.rne (+ Mq 174224571863520493293247799005065324265472) 38685626227668133590597632 Ms 2 1) (= s (* 2 Ms)))))
+; - 2^52 is exact, as are r1 - 1 and fl + 2^52 (the first lemma); y is fl + 2^52's bits
+; masked to the low 52
+(define-fun r1 () Int (- s 4503599627370496))
+(define-fun fl () Int (ite (> (* r1 38685626227668133590597632) Mq) (- r1 1) r1))
+(define-fun y () Int (jlong.and.low (jdouble.bits (+ fl 4503599627370496) 0) 4503599627370496))
+(assert (not (and (= y fl) (<= (* fl 38685626227668133590597632) Mq) (< Mq (* (+ fl 1) 38685626227668133590597632)))))
+(check-sat)
+(pop 1)
+
+(echo "any width: the magic form floors a quotient in binade 2^-86: expect unsat")
+(push 1)
+(declare-const Mq Int) (declare-const Ms Int) (declare-const s Int)
+(assert (jdouble.M.in Mq))
+; q + 2^52 rounds into 2^52's binade or onto 2^53
+(assert (or (and (jdouble.rne (+ Mq 348449143727040986586495598010130648530944) 77371252455336267181195264 Ms 1 1) (= s Ms))
+            (and (jdouble.rne (+ Mq 348449143727040986586495598010130648530944) 77371252455336267181195264 Ms 2 1) (= s (* 2 Ms)))))
+; - 2^52 is exact, as are r1 - 1 and fl + 2^52 (the first lemma); y is fl + 2^52's bits
+; masked to the low 52
+(define-fun r1 () Int (- s 4503599627370496))
+(define-fun fl () Int (ite (> (* r1 77371252455336267181195264) Mq) (- r1 1) r1))
+(define-fun y () Int (jlong.and.low (jdouble.bits (+ fl 4503599627370496) 0) 4503599627370496))
+(assert (not (and (= y fl) (<= (* fl 77371252455336267181195264) Mq) (< Mq (* (+ fl 1) 77371252455336267181195264)))))
+(check-sat)
+(pop 1)
+
+(echo "any width: the magic form floors a quotient in binade 2^-87: expect unsat")
+(push 1)
+(declare-const Mq Int) (declare-const Ms Int) (declare-const s Int)
+(assert (jdouble.M.in Mq))
+; q + 2^52 rounds into 2^52's binade or onto 2^53
+(assert (or (and (jdouble.rne (+ Mq 696898287454081973172991196020261297061888) 154742504910672534362390528 Ms 1 1) (= s Ms))
+            (and (jdouble.rne (+ Mq 696898287454081973172991196020261297061888) 154742504910672534362390528 Ms 2 1) (= s (* 2 Ms)))))
+; - 2^52 is exact, as are r1 - 1 and fl + 2^52 (the first lemma); y is fl + 2^52's bits
+; masked to the low 52
+(define-fun r1 () Int (- s 4503599627370496))
+(define-fun fl () Int (ite (> (* r1 154742504910672534362390528) Mq) (- r1 1) r1))
+(define-fun y () Int (jlong.and.low (jdouble.bits (+ fl 4503599627370496) 0) 4503599627370496))
+(assert (not (and (= y fl) (<= (* fl 154742504910672534362390528) Mq) (< Mq (* (+ fl 1) 154742504910672534362390528)))))
+(check-sat)
+(pop 1)
+
+(echo "any width: the magic form floors a quotient in binade 2^-88: expect unsat")
+(push 1)
+(declare-const Mq Int) (declare-const Ms Int) (declare-const s Int)
+(assert (jdouble.M.in Mq))
+; q + 2^52 rounds into 2^52's binade or onto 2^53
+(assert (or (and (jdouble.rne (+ Mq 1393796574908163946345982392040522594123776) 309485009821345068724781056 Ms 1 1) (= s Ms))
+            (and (jdouble.rne (+ Mq 1393796574908163946345982392040522594123776) 309485009821345068724781056 Ms 2 1) (= s (* 2 Ms)))))
+; - 2^52 is exact, as are r1 - 1 and fl + 2^52 (the first lemma); y is fl + 2^52's bits
+; masked to the low 52
+(define-fun r1 () Int (- s 4503599627370496))
+(define-fun fl () Int (ite (> (* r1 309485009821345068724781056) Mq) (- r1 1) r1))
+(define-fun y () Int (jlong.and.low (jdouble.bits (+ fl 4503599627370496) 0) 4503599627370496))
+(assert (not (and (= y fl) (<= (* fl 309485009821345068724781056) Mq) (< Mq (* (+ fl 1) 309485009821345068724781056)))))
+(check-sat)
+(pop 1)
+
+(echo "any width: the magic form floors a quotient in binade 2^-89: expect unsat")
+(push 1)
+(declare-const Mq Int) (declare-const Ms Int) (declare-const s Int)
+(assert (jdouble.M.in Mq))
+; q + 2^52 rounds into 2^52's binade or onto 2^53
+(assert (or (and (jdouble.rne (+ Mq 2787593149816327892691964784081045188247552) 618970019642690137449562112 Ms 1 1) (= s Ms))
+            (and (jdouble.rne (+ Mq 2787593149816327892691964784081045188247552) 618970019642690137449562112 Ms 2 1) (= s (* 2 Ms)))))
+; - 2^52 is exact, as are r1 - 1 and fl + 2^52 (the first lemma); y is fl + 2^52's bits
+; masked to the low 52
+(define-fun r1 () Int (- s 4503599627370496))
+(define-fun fl () Int (ite (> (* r1 618970019642690137449562112) Mq) (- r1 1) r1))
+(define-fun y () Int (jlong.and.low (jdouble.bits (+ fl 4503599627370496) 0) 4503599627370496))
+(assert (not (and (= y fl) (<= (* fl 618970019642690137449562112) Mq) (< Mq (* (+ fl 1) 618970019642690137449562112)))))
+(check-sat)
+(pop 1)
+
+(echo "any width: the magic form floors a quotient in binade 2^-90: expect unsat")
+(push 1)
+(declare-const Mq Int) (declare-const Ms Int) (declare-const s Int)
+(assert (jdouble.M.in Mq))
+; q + 2^52 rounds into 2^52's binade or onto 2^53
+(assert (or (and (jdouble.rne (+ Mq 5575186299632655785383929568162090376495104) 1237940039285380274899124224 Ms 1 1) (= s Ms))
+            (and (jdouble.rne (+ Mq 5575186299632655785383929568162090376495104) 1237940039285380274899124224 Ms 2 1) (= s (* 2 Ms)))))
+; - 2^52 is exact, as are r1 - 1 and fl + 2^52 (the first lemma); y is fl + 2^52's bits
+; masked to the low 52
+(define-fun r1 () Int (- s 4503599627370496))
+(define-fun fl () Int (ite (> (* r1 1237940039285380274899124224) Mq) (- r1 1) r1))
+(define-fun y () Int (jlong.and.low (jdouble.bits (+ fl 4503599627370496) 0) 4503599627370496))
+(assert (not (and (= y fl) (<= (* fl 1237940039285380274899124224) Mq) (< Mq (* (+ fl 1) 1237940039285380274899124224)))))
+(check-sat)
+(pop 1)
+
+(echo "any width: the magic form floors a quotient in binade 2^-91: expect unsat")
+(push 1)
+(declare-const Mq Int) (declare-const Ms Int) (declare-const s Int)
+(assert (jdouble.M.in Mq))
+; q + 2^52 rounds into 2^52's binade or onto 2^53
+(assert (or (and (jdouble.rne (+ Mq 11150372599265311570767859136324180752990208) 2475880078570760549798248448 Ms 1 1) (= s Ms))
+            (and (jdouble.rne (+ Mq 11150372599265311570767859136324180752990208) 2475880078570760549798248448 Ms 2 1) (= s (* 2 Ms)))))
+; - 2^52 is exact, as are r1 - 1 and fl + 2^52 (the first lemma); y is fl + 2^52's bits
+; masked to the low 52
+(define-fun r1 () Int (- s 4503599627370496))
+(define-fun fl () Int (ite (> (* r1 2475880078570760549798248448) Mq) (- r1 1) r1))
+(define-fun y () Int (jlong.and.low (jdouble.bits (+ fl 4503599627370496) 0) 4503599627370496))
+(assert (not (and (= y fl) (<= (* fl 2475880078570760549798248448) Mq) (< Mq (* (+ fl 1) 2475880078570760549798248448)))))
+(check-sat)
+(pop 1)
+
+(echo "any width: the magic form floors a quotient in binade 2^-92: expect unsat")
+(push 1)
+(declare-const Mq Int) (declare-const Ms Int) (declare-const s Int)
+(assert (jdouble.M.in Mq))
+; q + 2^52 rounds into 2^52's binade or onto 2^53
+(assert (or (and (jdouble.rne (+ Mq 22300745198530623141535718272648361505980416) 4951760157141521099596496896 Ms 1 1) (= s Ms))
+            (and (jdouble.rne (+ Mq 22300745198530623141535718272648361505980416) 4951760157141521099596496896 Ms 2 1) (= s (* 2 Ms)))))
+; - 2^52 is exact, as are r1 - 1 and fl + 2^52 (the first lemma); y is fl + 2^52's bits
+; masked to the low 52
+(define-fun r1 () Int (- s 4503599627370496))
+(define-fun fl () Int (ite (> (* r1 4951760157141521099596496896) Mq) (- r1 1) r1))
+(define-fun y () Int (jlong.and.low (jdouble.bits (+ fl 4503599627370496) 0) 4503599627370496))
+(assert (not (and (= y fl) (<= (* fl 4951760157141521099596496896) Mq) (< Mq (* (+ fl 1) 4951760157141521099596496896)))))
+(check-sat)
+(pop 1)
+
+(echo "any width: the magic form floors a quotient in binade 2^-93: expect unsat")
+(push 1)
+(declare-const Mq Int) (declare-const Ms Int) (declare-const s Int)
+(assert (jdouble.M.in Mq))
+; q + 2^52 rounds into 2^52's binade or onto 2^53
+(assert (or (and (jdouble.rne (+ Mq 44601490397061246283071436545296723011960832) 9903520314283042199192993792 Ms 1 1) (= s Ms))
+            (and (jdouble.rne (+ Mq 44601490397061246283071436545296723011960832) 9903520314283042199192993792 Ms 2 1) (= s (* 2 Ms)))))
+; - 2^52 is exact, as are r1 - 1 and fl + 2^52 (the first lemma); y is fl + 2^52's bits
+; masked to the low 52
+(define-fun r1 () Int (- s 4503599627370496))
+(define-fun fl () Int (ite (> (* r1 9903520314283042199192993792) Mq) (- r1 1) r1))
+(define-fun y () Int (jlong.and.low (jdouble.bits (+ fl 4503599627370496) 0) 4503599627370496))
+(assert (not (and (= y fl) (<= (* fl 9903520314283042199192993792) Mq) (< Mq (* (+ fl 1) 9903520314283042199192993792)))))
+(check-sat)
+(pop 1)
+
+(echo "any width: the magic form floors a quotient in binade 2^-94: expect unsat")
+(push 1)
+(declare-const Mq Int) (declare-const Ms Int) (declare-const s Int)
+(assert (jdouble.M.in Mq))
+; q + 2^52 rounds into 2^52's binade or onto 2^53
+(assert (or (and (jdouble.rne (+ Mq 89202980794122492566142873090593446023921664) 19807040628566084398385987584 Ms 1 1) (= s Ms))
+            (and (jdouble.rne (+ Mq 89202980794122492566142873090593446023921664) 19807040628566084398385987584 Ms 2 1) (= s (* 2 Ms)))))
+; - 2^52 is exact, as are r1 - 1 and fl + 2^52 (the first lemma); y is fl + 2^52's bits
+; masked to the low 52
+(define-fun r1 () Int (- s 4503599627370496))
+(define-fun fl () Int (ite (> (* r1 19807040628566084398385987584) Mq) (- r1 1) r1))
+(define-fun y () Int (jlong.and.low (jdouble.bits (+ fl 4503599627370496) 0) 4503599627370496))
+(assert (not (and (= y fl) (<= (* fl 19807040628566084398385987584) Mq) (< Mq (* (+ fl 1) 19807040628566084398385987584)))))
+(check-sat)
+(pop 1)
+
+(echo "any width: the magic form floors a quotient in binade 2^-95: expect unsat")
+(push 1)
+(declare-const Mq Int) (declare-const Ms Int) (declare-const s Int)
+(assert (jdouble.M.in Mq))
+; q + 2^52 rounds into 2^52's binade or onto 2^53
+(assert (or (and (jdouble.rne (+ Mq 178405961588244985132285746181186892047843328) 39614081257132168796771975168 Ms 1 1) (= s Ms))
+            (and (jdouble.rne (+ Mq 178405961588244985132285746181186892047843328) 39614081257132168796771975168 Ms 2 1) (= s (* 2 Ms)))))
+; - 2^52 is exact, as are r1 - 1 and fl + 2^52 (the first lemma); y is fl + 2^52's bits
+; masked to the low 52
+(define-fun r1 () Int (- s 4503599627370496))
+(define-fun fl () Int (ite (> (* r1 39614081257132168796771975168) Mq) (- r1 1) r1))
+(define-fun y () Int (jlong.and.low (jdouble.bits (+ fl 4503599627370496) 0) 4503599627370496))
+(assert (not (and (= y fl) (<= (* fl 39614081257132168796771975168) Mq) (< Mq (* (+ fl 1) 39614081257132168796771975168)))))
+(check-sat)
+(pop 1)
+
+(echo "any width: the magic form floors a quotient in binade 2^-96: expect unsat")
+(push 1)
+(declare-const Mq Int) (declare-const Ms Int) (declare-const s Int)
+(assert (jdouble.M.in Mq))
+; q + 2^52 rounds into 2^52's binade or onto 2^53
+(assert (or (and (jdouble.rne (+ Mq 356811923176489970264571492362373784095686656) 79228162514264337593543950336 Ms 1 1) (= s Ms))
+            (and (jdouble.rne (+ Mq 356811923176489970264571492362373784095686656) 79228162514264337593543950336 Ms 2 1) (= s (* 2 Ms)))))
+; - 2^52 is exact, as are r1 - 1 and fl + 2^52 (the first lemma); y is fl + 2^52's bits
+; masked to the low 52
+(define-fun r1 () Int (- s 4503599627370496))
+(define-fun fl () Int (ite (> (* r1 79228162514264337593543950336) Mq) (- r1 1) r1))
+(define-fun y () Int (jlong.and.low (jdouble.bits (+ fl 4503599627370496) 0) 4503599627370496))
+(assert (not (and (= y fl) (<= (* fl 79228162514264337593543950336) Mq) (< Mq (* (+ fl 1) 79228162514264337593543950336)))))
+(check-sat)
+(pop 1)
+
+(echo "any width: the magic form floors a quotient in binade 2^-97: expect unsat")
+(push 1)
+(declare-const Mq Int) (declare-const Ms Int) (declare-const s Int)
+(assert (jdouble.M.in Mq))
+; q + 2^52 rounds into 2^52's binade or onto 2^53
+(assert (or (and (jdouble.rne (+ Mq 713623846352979940529142984724747568191373312) 158456325028528675187087900672 Ms 1 1) (= s Ms))
+            (and (jdouble.rne (+ Mq 713623846352979940529142984724747568191373312) 158456325028528675187087900672 Ms 2 1) (= s (* 2 Ms)))))
+; - 2^52 is exact, as are r1 - 1 and fl + 2^52 (the first lemma); y is fl + 2^52's bits
+; masked to the low 52
+(define-fun r1 () Int (- s 4503599627370496))
+(define-fun fl () Int (ite (> (* r1 158456325028528675187087900672) Mq) (- r1 1) r1))
+(define-fun y () Int (jlong.and.low (jdouble.bits (+ fl 4503599627370496) 0) 4503599627370496))
+(assert (not (and (= y fl) (<= (* fl 158456325028528675187087900672) Mq) (< Mq (* (+ fl 1) 158456325028528675187087900672)))))
+(check-sat)
+(pop 1)
+
+(echo "any width: the magic form floors a quotient in binade 2^-98: expect unsat")
+(push 1)
+(declare-const Mq Int) (declare-const Ms Int) (declare-const s Int)
+(assert (jdouble.M.in Mq))
+; q + 2^52 rounds into 2^52's binade or onto 2^53
+(assert (or (and (jdouble.rne (+ Mq 1427247692705959881058285969449495136382746624) 316912650057057350374175801344 Ms 1 1) (= s Ms))
+            (and (jdouble.rne (+ Mq 1427247692705959881058285969449495136382746624) 316912650057057350374175801344 Ms 2 1) (= s (* 2 Ms)))))
+; - 2^52 is exact, as are r1 - 1 and fl + 2^52 (the first lemma); y is fl + 2^52's bits
+; masked to the low 52
+(define-fun r1 () Int (- s 4503599627370496))
+(define-fun fl () Int (ite (> (* r1 316912650057057350374175801344) Mq) (- r1 1) r1))
+(define-fun y () Int (jlong.and.low (jdouble.bits (+ fl 4503599627370496) 0) 4503599627370496))
+(assert (not (and (= y fl) (<= (* fl 316912650057057350374175801344) Mq) (< Mq (* (+ fl 1) 316912650057057350374175801344)))))
+(check-sat)
+(pop 1)
+
+(echo "any width: the magic form floors a quotient in binade 2^-99: expect unsat")
+(push 1)
+(declare-const Mq Int) (declare-const Ms Int) (declare-const s Int)
+(assert (jdouble.M.in Mq))
+; q + 2^52 rounds into 2^52's binade or onto 2^53
+(assert (or (and (jdouble.rne (+ Mq 2854495385411919762116571938898990272765493248) 633825300114114700748351602688 Ms 1 1) (= s Ms))
+            (and (jdouble.rne (+ Mq 2854495385411919762116571938898990272765493248) 633825300114114700748351602688 Ms 2 1) (= s (* 2 Ms)))))
+; - 2^52 is exact, as are r1 - 1 and fl + 2^52 (the first lemma); y is fl + 2^52's bits
+; masked to the low 52
+(define-fun r1 () Int (- s 4503599627370496))
+(define-fun fl () Int (ite (> (* r1 633825300114114700748351602688) Mq) (- r1 1) r1))
+(define-fun y () Int (jlong.and.low (jdouble.bits (+ fl 4503599627370496) 0) 4503599627370496))
+(assert (not (and (= y fl) (<= (* fl 633825300114114700748351602688) Mq) (< Mq (* (+ fl 1) 633825300114114700748351602688)))))
+(check-sat)
+(pop 1)
+
+(echo "any width: the magic form floors a quotient in binade 2^-100: expect unsat")
+(push 1)
+(declare-const Mq Int) (declare-const Ms Int) (declare-const s Int)
+(assert (jdouble.M.in Mq))
+; q + 2^52 rounds into 2^52's binade or onto 2^53
+(assert (or (and (jdouble.rne (+ Mq 5708990770823839524233143877797980545530986496) 1267650600228229401496703205376 Ms 1 1) (= s Ms))
+            (and (jdouble.rne (+ Mq 5708990770823839524233143877797980545530986496) 1267650600228229401496703205376 Ms 2 1) (= s (* 2 Ms)))))
+; - 2^52 is exact, as are r1 - 1 and fl + 2^52 (the first lemma); y is fl + 2^52's bits
+; masked to the low 52
+(define-fun r1 () Int (- s 4503599627370496))
+(define-fun fl () Int (ite (> (* r1 1267650600228229401496703205376) Mq) (- r1 1) r1))
+(define-fun y () Int (jlong.and.low (jdouble.bits (+ fl 4503599627370496) 0) 4503599627370496))
+(assert (not (and (= y fl) (<= (* fl 1267650600228229401496703205376) Mq) (< Mq (* (+ fl 1) 1267650600228229401496703205376)))))
+(check-sat)
+(pop 1)
+
+(echo "any width: the magic form floors a quotient in binade 2^-101: expect unsat")
+(push 1)
+(declare-const Mq Int) (declare-const Ms Int) (declare-const s Int)
+(assert (jdouble.M.in Mq))
+; q + 2^52 rounds into 2^52's binade or onto 2^53
+(assert (or (and (jdouble.rne (+ Mq 11417981541647679048466287755595961091061972992) 2535301200456458802993406410752 Ms 1 1) (= s Ms))
+            (and (jdouble.rne (+ Mq 11417981541647679048466287755595961091061972992) 2535301200456458802993406410752 Ms 2 1) (= s (* 2 Ms)))))
+; - 2^52 is exact, as are r1 - 1 and fl + 2^52 (the first lemma); y is fl + 2^52's bits
+; masked to the low 52
+(define-fun r1 () Int (- s 4503599627370496))
+(define-fun fl () Int (ite (> (* r1 2535301200456458802993406410752) Mq) (- r1 1) r1))
+(define-fun y () Int (jlong.and.low (jdouble.bits (+ fl 4503599627370496) 0) 4503599627370496))
+(assert (not (and (= y fl) (<= (* fl 2535301200456458802993406410752) Mq) (< Mq (* (+ fl 1) 2535301200456458802993406410752)))))
+(check-sat)
+(pop 1)
+
+(echo "any width: the magic form floors a quotient in binade 2^-102: expect unsat")
+(push 1)
+(declare-const Mq Int) (declare-const Ms Int) (declare-const s Int)
+(assert (jdouble.M.in Mq))
+; q + 2^52 rounds into 2^52's binade or onto 2^53
+(assert (or (and (jdouble.rne (+ Mq 22835963083295358096932575511191922182123945984) 5070602400912917605986812821504 Ms 1 1) (= s Ms))
+            (and (jdouble.rne (+ Mq 22835963083295358096932575511191922182123945984) 5070602400912917605986812821504 Ms 2 1) (= s (* 2 Ms)))))
+; - 2^52 is exact, as are r1 - 1 and fl + 2^52 (the first lemma); y is fl + 2^52's bits
+; masked to the low 52
+(define-fun r1 () Int (- s 4503599627370496))
+(define-fun fl () Int (ite (> (* r1 5070602400912917605986812821504) Mq) (- r1 1) r1))
+(define-fun y () Int (jlong.and.low (jdouble.bits (+ fl 4503599627370496) 0) 4503599627370496))
+(assert (not (and (= y fl) (<= (* fl 5070602400912917605986812821504) Mq) (< Mq (* (+ fl 1) 5070602400912917605986812821504)))))
+(check-sat)
+(pop 1)
+
+(echo "any width: the magic form floors a quotient in binade 2^-103: expect unsat")
+(push 1)
+(declare-const Mq Int) (declare-const Ms Int) (declare-const s Int)
+(assert (jdouble.M.in Mq))
+; q + 2^52 rounds into 2^52's binade or onto 2^53
+(assert (or (and (jdouble.rne (+ Mq 45671926166590716193865151022383844364247891968) 10141204801825835211973625643008 Ms 1 1) (= s Ms))
+            (and (jdouble.rne (+ Mq 45671926166590716193865151022383844364247891968) 10141204801825835211973625643008 Ms 2 1) (= s (* 2 Ms)))))
+; - 2^52 is exact, as are r1 - 1 and fl + 2^52 (the first lemma); y is fl + 2^52's bits
+; masked to the low 52
+(define-fun r1 () Int (- s 4503599627370496))
+(define-fun fl () Int (ite (> (* r1 10141204801825835211973625643008) Mq) (- r1 1) r1))
+(define-fun y () Int (jlong.and.low (jdouble.bits (+ fl 4503599627370496) 0) 4503599627370496))
+(assert (not (and (= y fl) (<= (* fl 10141204801825835211973625643008) Mq) (< Mq (* (+ fl 1) 10141204801825835211973625643008)))))
+(check-sat)
+(pop 1)
+
+(echo "any width: the magic form floors a quotient in binade 2^-104: expect unsat")
+(push 1)
+(declare-const Mq Int) (declare-const Ms Int) (declare-const s Int)
+(assert (jdouble.M.in Mq))
+; q + 2^52 rounds into 2^52's binade or onto 2^53
+(assert (or (and (jdouble.rne (+ Mq 91343852333181432387730302044767688728495783936) 20282409603651670423947251286016 Ms 1 1) (= s Ms))
+            (and (jdouble.rne (+ Mq 91343852333181432387730302044767688728495783936) 20282409603651670423947251286016 Ms 2 1) (= s (* 2 Ms)))))
+; - 2^52 is exact, as are r1 - 1 and fl + 2^52 (the first lemma); y is fl + 2^52's bits
+; masked to the low 52
+(define-fun r1 () Int (- s 4503599627370496))
+(define-fun fl () Int (ite (> (* r1 20282409603651670423947251286016) Mq) (- r1 1) r1))
+(define-fun y () Int (jlong.and.low (jdouble.bits (+ fl 4503599627370496) 0) 4503599627370496))
+(assert (not (and (= y fl) (<= (* fl 20282409603651670423947251286016) Mq) (< Mq (* (+ fl 1) 20282409603651670423947251286016)))))
+(check-sat)
+(pop 1)
+
+(echo "any width: floorDivBounded over |x| <= bound - d keeps the moved dividend under the bound, and its truncating quotient is k = floorDiv(x, d): expect unsat")
+(push 1)
+(declare-const x Int) (declare-const d Int) (declare-const bound Int)
+(declare-const k Int) (declare-const m Int)
+(assert (and (< 0 d) (<= bound 4503599627370496)))
+(assert (and (<= (- d (+ bound 0)) x) (<= x (- (+ bound 0) d))))
+(assert (and (= x (+ (* k d) m)) (<= 0 m) (< m d)))
+(define-fun v () Int (jlong.add x (ite (= (jlong.shr x 63) (- 1)) (- 1 d) 0)))
+(assert (not (and (< (abs v) bound) (ite (>= v 0)
+  (and (<= (* k d) v) (< v (* (+ k 1) d)))
+  (and (< (* (- k 1) d) v) (<= v (* k d)))))))
+(check-sat)
+(pop 1)
+
+(echo "any width: floorDivBounded over |x| <= bound - d + 1 keeps the moved dividend under the bound, and its truncating quotient is k = floorDiv(x, d): expect sat")
+(push 1)
+(declare-const x Int) (declare-const d Int) (declare-const bound Int)
+(declare-const k Int) (declare-const m Int)
+(assert (and (< 0 d) (<= bound 4503599627370496)))
+(assert (and (<= (- d (+ bound 1)) x) (<= x (- (+ bound 1) d))))
+(assert (and (= x (+ (* k d) m)) (<= 0 m) (< m d)))
+(define-fun v () Int (jlong.add x (ite (= (jlong.shr x 63) (- 1)) (- 1 d) 0)))
+(assert (not (and (< (abs v) bound) (ite (>= v 0)
+  (and (<= (* k d) v) (< v (* (+ k 1) d)))
+  (and (< (* (- k 1) d) v) (<= v (* k d)))))))
+(check-sat)
+(pop 1)
+
+(echo "any width: a width of n whole days divides a day count within the bound it states, 106751993 + n - 1, itself within 2^52: expect unsat")
+(push 1)
+(declare-const x Int) (declare-const n Int)
+(assert (and (jlong.in x) (<= 2 n) (<= n 106751991)))
+(define-fun bound () Int (+ 106751993 n (- 1)))
+(assert (not (and (<= bound 4503599627370496) (<= (abs (jlong.floorDiv x 86400000000)) (- bound n)))))
 (check-sat)
 (pop 1)

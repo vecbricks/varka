@@ -1,0 +1,77 @@
+================================================================================================
+the least and greatest live value of a long column
+================================================================================================
+
+lanes of 64 bits: 4; default forms: ONE_PAIR with no nulls, MASK with nulls
+checked: every arm's range equals the scalar loop's, no nulls, 4096 rows a call
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+no nulls, 4096 rows a call:               Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+------------------------------------------------------------------------------------------------------------------------
+a scalar loop (the control)                          84             84           0       1604.8           0.6       1.0X
+LongRangeOps.leastAndGreatest                        53             53           0       2524.8           0.4       1.6X
+the scalar form                                      84             84           0       1598.0           0.6       1.0X
+one pair of accumulators                             48             51           1       2781.1           0.4       1.7X
+two pairs of accumulators                            29             29           0       4702.6           0.2       2.9X
+
+bytes allocated by one call, no nulls, 4096 rows a call, a scalar loop (the control): 0
+bytes allocated by one call, no nulls, 4096 rows a call, LongRangeOps.leastAndGreatest: 0
+bytes allocated by one call, no nulls, 4096 rows a call, the scalar form: 0
+bytes allocated by one call, no nulls, 4096 rows a call, one pair of accumulators: 0
+bytes allocated by one call, no nulls, 4096 rows a call, two pairs of accumulators: 40
+the next table times the same column every call, which a branch predictor can learn; the tables after it walk 64 different columns
+checked: every arm's range equals the scalar loop's, one row in ten null, 4096 rows a call
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+one row in ten null, 4096 rows a call:    Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+------------------------------------------------------------------------------------------------------------------------
+a scalar loop (the control)                         164            165           2        817.5           1.2       1.0X
+the scalar form                                     313            316           3        428.4           2.3       0.5X
+nulls skipped with a mask                           137            138           2        978.0           1.0       1.2X
+nulls skipped with no mask                          132            132           1       1020.1           1.0       1.2X
+two pairs of accumulators, no mask                  164            165           4        820.5           1.2       1.0X
+a validity word for each 64 rows                     52             53           0       2559.7           0.4       3.1X
+
+bytes allocated by one call, one row in ten null, 4096 rows a call, a scalar loop (the control): 0
+bytes allocated by one call, one row in ten null, 4096 rows a call, the scalar form: 80
+bytes allocated by one call, one row in ten null, 4096 rows a call, nulls skipped with a mask: 0
+bytes allocated by one call, one row in ten null, 4096 rows a call, nulls skipped with no mask: 0
+bytes allocated by one call, one row in ten null, 4096 rows a call, two pairs of accumulators, no mask: 80
+bytes allocated by one call, one row in ten null, 4096 rows a call, a validity word for each 64 rows: 80
+checked: every arm's range equals the scalar loop's, one row in ten null, 64 columns in turn
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+one row in ten null, 64 columns in turn:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+------------------------------------------------------------------------------------------------------------------------
+a scalar loop (the control)                         283            283           0        474.6           2.1       1.0X
+the scalar form                                     390            391           3        344.3           2.9       0.7X
+nulls skipped with a mask                           139            139           0        964.9           1.0       2.0X
+nulls skipped with no mask                          134            136           3       1004.2           1.0       2.1X
+two pairs of accumulators, no mask                  165            166           1        811.7           1.2       1.7X
+a validity word for each 64 rows                     55             55           0       2462.6           0.4       5.2X
+
+bytes allocated by one call, one row in ten null, 64 columns in turn, a scalar loop (the control): 0
+bytes allocated by one call, one row in ten null, 64 columns in turn, the scalar form: 80
+bytes allocated by one call, one row in ten null, 64 columns in turn, nulls skipped with a mask: 0
+bytes allocated by one call, one row in ten null, 64 columns in turn, nulls skipped with no mask: 0
+bytes allocated by one call, one row in ten null, 64 columns in turn, two pairs of accumulators, no mask: 80
+bytes allocated by one call, one row in ten null, 64 columns in turn, a validity word for each 64 rows: 80
+checked: every arm's range equals the scalar loop's, one row in a thousand null, 64 columns in turn
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+one row in a thousand null, 64 columns in turn:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+------------------------------------------------------------------------------------------------------------------------------
+a scalar loop (the control)                               167            168           2        804.0           1.2       1.0X
+the scalar form                                           292            293           2        459.1           2.2       0.6X
+nulls skipped with a mask                                 139            139           1        967.6           1.0       1.2X
+nulls skipped with no mask                                133            134           2       1006.0           1.0       1.3X
+two pairs of accumulators, no mask                        166            167           2        808.0           1.2       1.0X
+a validity word for each 64 rows                           49             49           0       2740.8           0.4       3.4X
+
+bytes allocated by one call, one row in a thousand null, 64 columns in turn, a scalar loop (the control): 0
+bytes allocated by one call, one row in a thousand null, 64 columns in turn, the scalar form: 80
+bytes allocated by one call, one row in a thousand null, 64 columns in turn, nulls skipped with a mask: 0
+bytes allocated by one call, one row in a thousand null, 64 columns in turn, nulls skipped with no mask: 0
+bytes allocated by one call, one row in a thousand null, 64 columns in turn, two pairs of accumulators, no mask: 80
+bytes allocated by one call, one row in a thousand null, 64 columns in turn, a validity word for each 64 rows: 80
+

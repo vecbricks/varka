@@ -44,8 +44,11 @@ import org.apache.spark.sql.types.{DateType, DayTimeIntervalType, IntegerType, L
  *
  * And the fields (VARKA-340): the calendar fields read the date of the count inside a guard, from
  * 1 March -12799 to 15 August 33134, and a batch holding a live count outside it, the long range's
- * ends among them, goes to the row engine alone; the weekday forms, `hour`, `minute`, `second` and
- * the cast to `TIME` answer every long on the kernel.
+ * ends among them, goes to the row engine alone; the weekday forms, `hour`, `minute`, `second`,
+ * the second with its fraction (VARKA-672) and the cast to `TIME` answer every long on the kernel.
+ * The days between two dates and a date moved by days (VARKA-672) answer every long too, and a sum
+ * of days past INT raises in every mode;
+ * `add_months` reads the date inside the fields' guard.
  *
  * And `make_timestamp_ntz(d, tm)` with the cast of a `TIME` it serves (VARKA-340): the date's
  * midnight plus the time's microseconds, raising past the long in every mode, so the last day
@@ -414,7 +417,7 @@ class VarkaTimestampNtzSuite extends VarkaMaybeThrows with VarkaTestWatchdog {
   /** The fields that answer every long: the weekday forms and the time of day. */
   private val openFields = Seq("dayofweek(t)", "weekday(t)", "extract(DAYOFWEEK_ISO FROM t)",
     "next_day(t, 'MONDAY')", "trunc(t, 'WEEK')", "hour(t)", "minute(t)", "second(t)",
-    "CAST(t AS TIME)", "CAST(t AS TIME(3))")
+    "CAST(t AS TIME)", "CAST(t AS TIME(3))", "extract(SECOND FROM t)", "date_part('SECOND', t)")
 
   // varka-session-lint: allow a path: each field of the family through the plan, in both modes,
   // batch declined; the answers themselves are the kernel suite's
@@ -461,6 +464,30 @@ class VarkaTimestampNtzSuite extends VarkaMaybeThrows with VarkaTestWatchdog {
     }
   }
 
+  // varka-session-lint: allow a path: the guarded date moved by months and the unguarded one by
+  // days, through the plan, with the batch past the guard counted for the first alone
+  test("dateadd and add_months of a TIMESTAMP_NTZ at the date guard's ends run on the kernel, " +
+    "and a count past it declines add_months alone") {
+    for (ansi <- Seq(false, true)) withAnsi(ansi) {
+      for (form <- Seq("dateadd(t, 7)", "add_months(t, 1)", "add_months(t, -1)",
+          "add_months(t, i)")) {
+        checkServed(s"SELECT i, $form AS v FROM varka_ntz_guard")
+      }
+      for (table <- Seq("varka_ntz_below", "varka_ntz_above")) {
+        checkServed(s"SELECT i, dateadd(t, 7) AS v FROM $table")
+        val query = s"SELECT i, add_months(t, 1) AS v FROM $table"
+        val actual = varkaSpark.sql(query)
+        val plan = actual.queryExecution.executedPlan
+        assertFused(plan)
+        checkSparkAnswerMaybeThrows(query)
+        actual.collect()
+        val node = varkaNode(plan)
+        assert(node.metrics("numFallbackBatchesDeclined").value === 1L, query)
+        assert(node.metrics("numVarkaBatches").value === 2L, query)
+      }
+    }
+  }
+
   // varka-session-lint: allow a path: which batches of one table decline, and which fields
   // stay on the kernel
   test("the long range's ends: a calendar field's batches go to the row engine, the weekday " +
@@ -489,6 +516,32 @@ class VarkaTimestampNtzSuite extends VarkaMaybeThrows with VarkaTestWatchdog {
       assert(years(i) === t.getYear, s"row $i: $t")
     }
   }
+
+  // varka-session-lint: allow a path: the date under each function through the plan, in both
+  // modes
+  test("datediff, date_add and date_sub of a TIMESTAMP_NTZ at the long range's ends run on the " +
+    "kernel, in every mode") {
+    for (ansi <- Seq(false, true)) withAnsi(ansi) {
+      for (form <- Seq("datediff(t, DATE'2021-06-01')", "datediff(DATE'2021-06-01', t)",
+          "date_add(t, 1)", "date_sub(t, 400)", "date_add(t, i)")) {
+        checkServed(s"SELECT i, $form AS v FROM varka_ntz_values")
+      }
+      checkServed("SELECT i, datediff(t, t2) AS v FROM varka_ntz_arith_inside")
+    }
+  }
+
+  // varka-session-lint: allow a path: the declined batch's way to the row engine, which raises
+  test("date_add of a TIMESTAMP_NTZ past INT raises from the row engine its batch goes to, in " +
+    "every mode") {
+    for (ansi <- Seq(false, true)) withAnsi(ansi) {
+      // Every date after 1 January 1970 leaves INT: a DATETIME_OVERFLOW under LEGACY too.
+      val query = s"SELECT i, date_add(t, ${Int.MaxValue}) AS v FROM varka_ntz_values"
+      assertFused(varkaSpark.sql(query).queryExecution.executedPlan)
+      assert(checkSparkAnswerMaybeThrows(query).isInstanceOf[Raised],
+        s"ansi=$ansi: $query: answered where Spark raises")
+    }
+  }
+
   // varka-session-lint: allow a path: each unit's guard through the plan, in both modes, with
   // the batch past it declined
   test("timestampadd at each unit's guard runs on the kernel, and a quantity one past goes to " +
