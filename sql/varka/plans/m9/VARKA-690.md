@@ -121,7 +121,7 @@ and how a reader checks it.
 | goal, as written | item of 1.2, as written | what this row moves, and the check |
 | :--- | :--- | :--- |
 | "**G1. `TIMESTAMP_LTZ` at microseconds (phase 1).**" | "at least three quarters of `TIMESTAMP_LTZ`'s (entry, type) pairs fused" | none counted: the sum of a timestamp and a day-time interval stays fused in part (`ltz^`) until row 671 takes an interval column. Check: `python3 dev/varka_census.py --summary`, the line of `ltz`, is the same before and after part f |
-| "**G2. Every time zone, proven.**" | "the every-zone sweep passes in CI under each rule by which Spark resolves a local time in a gap or an overlap (2.1); every kernel that reads a time zone has a test whose rows straddle both of a year's changes of offset" | both clauses, for the way back. Check: `VarkaZoneSweepSuite` in the Build's log with the tests of 4.12; `VarkaTimestampZoneSuite` with the tests of parts d, e and f. The ten-year clause is served only through row 693: here a batch of more than eight local changes declines |
+| "**G2. Every time zone, proven.**" | "the every-zone sweep passes in CI under each rule by which Spark resolves a local time in a gap or an overlap (2.1); every kernel that reads a time zone has a test whose rows straddle both of a year's changes of offset" | both clauses, for the way back. Check: `VarkaZoneLocalSweepSuite` in the Build's log; `VarkaTimestampZoneSuite` with the tests of parts d, e and f. The ten-year clause is served only through row 693: here a batch of more than eight local changes declines |
 | "**G3. The remaining datetime features (phase 1).**" | "at least two thirds of the microsecond temporal casts fused or declined with their reason" | two cast pairs, `ntz` to `ltz` and `date` to `ltz`, fused in the three modes. Check: `casts_fused.tsv` of milestone 9 reads `fused` three times on each line |
 | "**G7. Speed where a time zone is read.**" | "every `TIMESTAMP_LTZ` section whose kernel reads the zone runs at least five times the row path's rate" | three sections are listed as fused and measured at both widths (part i). The bar is read by row 691 |
 | G4, G5, G6 | items 4, 8 and 9 | only through later rows: the nanosecond casts take these conversions on their microsecond word (row 673); every part here is built at full strength (section 8); the post quotes the measurement (row 676) |
@@ -2260,6 +2260,33 @@ rows, three tests of the compiler, one of the range, four of `VarkaTimestampZone
 laptop since 29 December. Owed: as part d; and the curated census line of `ntz_plus_dt`, which quotes a coverage
 row that the regeneration writes: `~/varka-ops/state/varka-690f-census.py` edits it, after row
 688's patch of the same line.
+
+Part g built on `varka-690g-sweep` on 31 December 2026, on batch 4 of that day. Nothing was compiled
+or run where it was written, so the printed line, the times and prediction 10 are owed by the first
+Build. `VarkaZoneLocalSweepSuite` holds tests 12 to 18, `VarkaZoneLocalRules` the five cases, their
+kernels and the two checks with no oracle, and `VarkaZoneKernels` takes a second column and the
+batches that must decline. What it has otherwise than 4.12 and 5.7, and why:
+
+- **Files of its own,** since row 684's suites were being edited at the same time. `runLoaded`,
+  `lo(change)` and `hi(change)` of `VarkaLocalLineKernels` do not exist: `Batch` runs every kernel,
+  and it works a batch's range out by a loop, so the rows of test 17 need not ascend.
+- **The time rule is one property.** A Build reads each window's edges and one row a minute from two
+  hours before it to two hours after it. `-Dvarka.sweep=true`, the weekly job of `VARKA-684.md`
+  section 11, reads one row a second. `-Dvarka.zone.dense` and one change in four are not used.
+- **All five cases read the two hours either side,** as `vechrono`'s `Sweep` does, where 4.12
+  narrowed the gap's end and the kept offset to a minute and left the rest to test 16.
+- **From `Sweep` too:** every other row is the last microsecond of its second, and the third offset
+  kept is a quarter of an hour past the greater of the two. 4.12's, an hour past the one before, is
+  the offset after in a gap of an hour. `Sweep`'s ranges put each change in each of eight steps, and
+  runs of eight changes do the same here.
+- **The years from 2100 on** are read whole by the weekly job alone, in the widest form. A Build
+  reads 2100 to 2199 and 9900 to 9999 in every form: `java.time` works the rules of such a year out
+  again at each call, and five cases read about seven times the rows of `ToLocal`'s test.
+- **The five cases of a test are one parameterized test,** where an opt-in sweep is a `@Test` a case,
+  so that a shard can name it. These tests run in every Build and only read more rows in the weekly
+  job, whose row takes the whole class. If the class is too slow for one job, split them first.
+- **Step 4's hand plant is a test:** an answer a microsecond off fails each check against
+  `java.time`, for each case and in each form alone.
 
 ## 12. Seams with the plans written beside this one
 

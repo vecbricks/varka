@@ -55,6 +55,9 @@ import org.apache.spark.sql.catalyst.util.DateTimeUtils;
  * kernel use no answer of {@code java.time}, so they hold where kernel and oracle might be wrong
  * alike.
  *
+ * <p>Around each change a Build reads the edges and one row a minute, and the weekly sweeps ({@code
+ * -Dvarka.sweep=true}) one row a second. {@code VarkaZoneLocalSweepSuite} is the way back.
+ *
  * <p>No count and no date of the time-zone data is pinned, since each JDK build has its own. The
  * suite prints what it read and how long it took.
  */
@@ -70,6 +73,10 @@ public final class VarkaZoneSweepSuite {
   private static final long FROM = Math.floorDiv(LEAST, MICROS);
   private static final long YEAR_2100 = year(2100);
   private static final long YEAR_10000 = year(10_000);
+
+  /** The rows of the two hours either side of a change: those of the weekly sweeps, or a Build. */
+  private static final Points WINDOWS =
+      Boolean.getBoolean("varka.sweep") ? Points.BOTH : Points.MINUTES;
 
   /** Every zone id the sweep reads. */
   private static final List<String> IDS = VarkaZoneKernels.allIds();
@@ -124,10 +131,10 @@ public final class VarkaZoneSweepSuite {
     return report;
   }
 
-  /** Every second of two hours either side of each change before 2100, and the change's edges. */
+  /** Two hours either side of each change before 2100, and the change's edges. */
   private static Report windows(Rule rule, List<String> ids) {
     return VarkaZoneKernels.sweep(new Spec(rule, ids, VarkaZoneKernels.PRODUCTION, kernels,
-        Points.BOTH, false), FROM, YEAR_2100);
+        WINDOWS, false), FROM, YEAR_2100);
   }
 
   /** The edges of each change before 2100, each batch with a null row, in the masked body. */
@@ -236,9 +243,9 @@ public final class VarkaZoneSweepSuite {
   }
 
   @Test
-  @DisplayName("ToLocal equals java.time two hours either side of every change before 2100 at one "
-      + "second, and at the change's edges, in each form")
-  void everySecondAroundEachChange() {
+  @DisplayName("ToLocal equals java.time two hours either side of every change before 2100, at one "
+      + "minute or with -Dvarka.sweep=true at one second, and at the change's edges, in each form")
+  void windowAroundEachChange() {
     changesTo2100 = passes(windows(VarkaZoneKernels.TO_LOCAL, IDS)).changes();
   }
 
