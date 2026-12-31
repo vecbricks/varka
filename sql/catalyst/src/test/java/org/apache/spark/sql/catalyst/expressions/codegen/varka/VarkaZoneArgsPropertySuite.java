@@ -356,7 +356,9 @@ public final class VarkaZoneArgsPropertySuite {
       long[] live = IntStream.range(0, n).filter(i -> !c.nulls()[i]).mapToLong(i -> data[0][i])
           .toArray();
       if (LongStream.of(live).allMatch(x -> x >= TABLE_LEAST && x <= TABLE_GREATEST)) {
-        throw new IllegalStateException(node + " declined values inside the table's years");
+        throw new IllegalStateException(node + " declined values inside the table's years, in "
+            + c.zoneId() + ": a wrong decline, or a zone with no table under this JVM's "
+            + "rules");
       }
     }
     return args != null;

@@ -3041,8 +3041,8 @@ final class VarkaProofFiles {
         ;
         ; Five checks are of the faults VarkaZonePlantedFaultSuite plants in a batch's
         ; arguments: a threshold a microsecond later is > for >=, a negated delta is the delta
-        ; subtracted, and the sum with either, or with a threshold a microsecond earlier,
-        ; differs from the step.
+        ; subtracted, a step with either moved threshold differs from the step, and the sum with
+        ; a negated delta differs from the sum.
         """);
     out.append(RENDERED);
     out.append("\n(define-fun signs ((at Int) (x Int)) Int\n"

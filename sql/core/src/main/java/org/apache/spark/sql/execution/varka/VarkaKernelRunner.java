@@ -88,9 +88,10 @@ public final class VarkaKernelRunner {
   /**
    * The decline status of a batch whose arguments cannot be prepared, bit 13: its instants or
    * local times span more changes of a zone's offset than the kernel has steps for, and no table
-   * of the zone serves it (a value is outside the years 1900 to 2099, or the host or the zone has
-   * no table); or they hold a change and span more than a long; or one of them is so near an end
-   * of a long that the converted value may not be a long.
+   * of the zone serves it (a value is outside the years 1900 to 2099, the host or the zone has no
+   * table, or a forced form other than the ladder and the table reads none); or they hold a change
+   * and span more than a long; or one of them is so near an end of a long that the converted value
+   * may not be a long; or the range of a computed operand is not known.
    */
   public static final int STATUS_BATCH_ARGS = 1 << 13;
 

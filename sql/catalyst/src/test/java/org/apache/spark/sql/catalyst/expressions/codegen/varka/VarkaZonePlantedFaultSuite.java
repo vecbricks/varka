@@ -103,8 +103,12 @@ public final class VarkaZonePlantedFaultSuite {
   /** Daylight saving from 1918 on: its first change after 1900 is a gap, the next an overlap. */
   private static final RuleSet LOS_ANGELES = ruleSet("America/Los_Angeles");
 
+  // Its tests run in a JVM of their own, and the hooks in the parent too, which needs no kernel.
   @BeforeAll
   static void emitKernels() {
+    if (!VarkaChildJvm.inChild()) {
+      return;
+    }
     kernels = VarkaZoneKernels.FORMS.stream()
         .map(form -> Kernel.of(VarkaZoneKernels.TO_LOCAL, form, VarkaMatrixRuns.BASE)).toList();
     tableKernels = List.of(TO_LOCAL, EARLIER, GAP_END, KEPT).stream()
@@ -114,6 +118,9 @@ public final class VarkaZonePlantedFaultSuite {
 
   @AfterAll
   static void releaseKernels() {
+    if (!VarkaChildJvm.inChild()) {
+      return;
+    }
     kernels.forEach(kernel -> kernel.loader().release());
     tableKernels.values().forEach(kernel -> kernel.loader().release());
   }

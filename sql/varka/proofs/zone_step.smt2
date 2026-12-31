@@ -26,8 +26,8 @@
 ;
 ; Five checks are of the faults VarkaZonePlantedFaultSuite plants in a batch's
 ; arguments: a threshold a microsecond later is > for >=, a negated delta is the delta
-; subtracted, and the sum with either, or with a threshold a microsecond earlier,
-; differs from the step.
+; subtracted, a step with either moved threshold differs from the step, and the sum with
+; a negated delta differs from the sum.
 ;
 ; Rendered by VarkaProofFiles. VarkaProofFilesSuite fails when this file differs from its
 ; rendering, and VARKA_PROOFS_REGEN=true build/sbt 'catalyst/testOnly *VarkaProofFilesSuite'
