@@ -123,16 +123,16 @@ class VarkaIntegralDivisionBaselineQueriesSuite extends QueryTest with VarkaShar
       }
 
       val sections = VarkaIntegralDivisionBaselineBenchmark.sections(false).asScala.toSeq
-      // 31 sections at each of the two null densities: the control, the INT `div`, `%`,
-      // `try_mod` and `pmod` sections and the SMALLINT ones fuse whole (VARKA-30), the BIGINT
-      // ones are unfused. Where 64-bit
-      // conditions are refused, the two ANSI `div` forms at each density are unfused too.
-      assert(sections.size === 2 * 31)
+      // 33 sections at each of the two null densities: the control, the INT `div`, `%`,
+      // `try_mod` and `pmod` sections, the SMALLINT ones and the five of BIGINT `% 7` fuse whole
+      // (VARKA-30), the BIGINT ones by a column are unfused. Where 64-bit conditions are
+      // refused, the two ANSI `div` forms and the five of `% 7` at each density are unfused too.
+      assert(sections.size === 2 * 33)
       for (declines <- Seq(false, true)) {
         val classes = VarkaIntegralDivisionBaselineBenchmark.sections(declines).asScala
           .groupBy(_.fusion.toString).map { case (k, v) => k -> v.size }
-        val whole = if (declines) 32 else 36
-        assert(classes === Map("WHOLE" -> whole, "NONE" -> (62 - whole)), s"refusal $declines")
+        val whole = if (declines) 32 else 46
+        assert(classes === Map("WHOLE" -> whole, "NONE" -> (66 - whole)), s"refusal $declines")
       }
       for (s <- sections) {
         withClue(s.title) {

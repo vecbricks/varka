@@ -302,6 +302,7 @@ public final class VarkaAnsiForm {
         "timestampadd(YEAR, l, ntz)", "add_months(ntz, i)", "add_months(ltzy, i)",
         "round(i, -1)", "bround(i, -1)",
         "round(y1, -1)", "bround(y1, -1)", "round(s1, -1)", "bround(s1, -2)", "l + 1",
+        "l div 7", "l % 7", "pmod(l, -7)", "try_mod(l, 7)",
         "l - l2", "dt - dt2", "dt + INTERVAL '1' DAY", "dt * 3", "-2 * dt", "dt * 1.5",
         "dt / 1.5", "bit_get(i, i)", "bit_get(s1, i)", "bit_get(l, i)", "CAST(d18 AS BIGINT)",
         "d38 * d38b", "d20 * l", "d18 * d38", "d38s10 * d38s10b",

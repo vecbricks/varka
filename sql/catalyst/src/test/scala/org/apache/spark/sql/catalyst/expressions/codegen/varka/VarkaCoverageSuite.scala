@@ -793,8 +793,25 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
       Row(s"i div ${Int.MinValue}", s"1 where i is ${Int.MinValue} and 0 everywhere else"),
       Row("s1 div s2", "a BIGINT of two SMALLINT operands: the quotient through floats, "
         + "widened, -32768 div -1 an int",
-        domain = Some("CASE WHEN s1 IS NOT NULL THEN s2 <> 0 END"))))
+        domain = Some("CASE WHEN s1 IS NOT NULL THEN s2 <> 0 END")),
+      // A BIGINT dividend by a literal (part 30b1), whose quotient is exact below 2^52.
+      Row("l div 7", "the long constant division under a guard of |l| < 2^52: a batch with a "
+        + "live value past it is the row engine's", domain = Some(longDividendDomain)),
+      Row("l div -8", "minus the shift of l moved toward zero, exact over every long"),
+      Row("l % 7", "l - (l / 7) * 7 over the guarded quotient",
+        domain = Some(longDividendDomain)),
+      Row("pmod(l, 8)", "l & 7, exact over every long"),
+      Row("pmod(l, -7)", "the remainder itself: r + n wraps only below n = -2^62",
+        domain = Some(longDividendDomain)),
+      Row("try_mod(l, 7)", "a non-zero literal divisor never nulls",
+        domain = Some(longDividendDomain))))
   )
+
+  /** The guard of a BIGINT dividend before a constant division (VARKA-30): |l| < 2^52. */
+  private def longDividendDomain: String = {
+    val bound = VarkaDivisionNodes.ConstDivide.EXACT_DIVIDEND_BOUND - 1
+    s"l BETWEEN ${-bound} AND $bound"
+  }
 
   /**
    * The predicate rows over every type (VARKA-29 and its kin). In a method, so the suite's
@@ -4161,6 +4178,12 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
     "CAST(i AS INTERVAL YEAR)" -> Exhausted("VarkaEmitterIntervalCastSuite",
       "the guard of INT to INTERVAL YEAR is multiplyExact's, over every int"),
     "CAST(dt AS BIGINT)" -> Proved("long_divide.smt2"),
+    "l div 7" -> Proved("long_divide.smt2"),
+    "l % 7" -> Proved("long_divide.smt2"),
+    "try_mod(l, 7)" -> Proved("long_divide.smt2"),
+    "l div -8" -> Proved("long_literal_divide.smt2"),
+    "pmod(l, 8)" -> Proved("long_literal_divide.smt2"),
+    "pmod(l, -7)" -> Proved("long_literal_divide.smt2"),
     "dt * 3" -> Proved("dt_arith.smt2"),
     "-2 * dt" -> Proved("dt_arith.smt2"),
     "dt / 24" -> Proved("dt_arith.smt2"),

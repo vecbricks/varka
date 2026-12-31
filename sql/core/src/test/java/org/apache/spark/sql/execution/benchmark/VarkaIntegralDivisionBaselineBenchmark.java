@@ -56,13 +56,18 @@ import org.apache.spark.sql.internal.SQLConf;
  * ({@link VarkaSqlBenchmarkBase#requireBaseline(SparkSession, String, String, Fusion)}).
  * {@code div}, {@code %}, {@code try_mod} and {@code pmod} over {@code INT} operands, and
  * {@code %} and {@code try_mod} over {@code SMALLINT} ones, fuse whole, projections and filters
- * alike, 34 sections (VARKA-30). Where the session refuses 64-bit
- * conditions (VARKA-503), the ANSI {@code div} projections and filters are {@code NONE}: the
+ * alike, 34 sections (VARKA-30), and so do the ten sections of {@code %} by 7 over a
+ * {@code BIGINT}, under a guard of {@code |l| < 2^52}. The table's {@code l} passes that bound in
+ * every batch, so {@code l % 7} times a declined kernel and then the row path, and
+ * {@code shiftright(l, 11) % 7}, whose dividend stays below {@code 2^51}, times the fused form.
+ * Where the session refuses 64-bit
+ * conditions (VARKA-503), those ten and the ANSI {@code div} projections and filters are
+ * {@code NONE}: the
  * quotient is a {@code BIGINT}, so their kernels are driven at the long lane. Every other section
- * but the control plans no Varka node and is {@code NONE}: no {@code BIGINT} form fuses, and a
- * filter's inferred {@code IS NOT NULL} tests, the only conjuncts that would,
+ * but the control plans no Varka node and is {@code NONE}: no {@code BIGINT} form by a column
+ * fuses, and a filter's inferred {@code IS NOT NULL} tests, the only conjuncts that would,
  * are left to Spark beside the division the row path keeps (VARKA-598). The control is
- * {@code WHOLE} and must also
+ * {@code WHOLE} and, as every {@code WHOLE} projection that is not {@code l % 7}, must also
  * run every batch as a kernel ({@link VarkaSizeLadder#varkaFused}). A row that fuses more of a
  * section sets its new class, so that its fusion cannot turn a baseline section into a fused one
  * unnoticed.
@@ -96,14 +101,20 @@ public class VarkaIntegralDivisionBaselineBenchmark extends VarkaSqlBenchmarkBas
    * before it times anything. The control {@code i ^ j} cannot raise either, but is pinned to
    * ANSI all the same, so that its plan does not follow the session's default.
    */
-  record Section(String title, String query, Map<String, String> conf, Fusion fusion) {
+  record Section(String title, String query, Map<String, String> conf, Fusion fusion,
+      boolean guarded) {
+
+    Section(String title, String query, Map<String, String> conf, Fusion fusion) {
+      this(title, query, conf, fusion, false);
+    }
 
     /**
      * Whether the run checks every batch ran as a kernel: a {@code WHOLE} projection's, which
-     * {@link VarkaSizeLadder#varkaFused} reads; a filter's node is no projection.
+     * {@link VarkaSizeLadder#varkaFused} reads. A filter's node is no projection, and a
+     * {@code guarded} section's kernel declines the batches with a dividend past its guard.
      */
     boolean checksKernels() {
-      return fusion == Fusion.WHOLE && !query.contains(" WHERE ");
+      return fusion == Fusion.WHOLE && !guarded && !query.contains(" WHERE ");
     }
   }
 
@@ -172,11 +183,13 @@ public class VarkaIntegralDivisionBaselineBenchmark extends VarkaSqlBenchmarkBas
         String an = t[1];
         Fusion nullTests = "INT".equals(t[0]) ? intNullTests : longNullTests;
         // `%`, `try_mod`, `pmod` and `div` over INT operands fuse whole, projections and
-        // filters alike, as the SMALLINT forms below do (VARKA-30); every BIGINT form still
+        // filters alike, as the SMALLINT forms below do (VARKA-30); a BIGINT by a column still
         // declines. ANSI `div` is driven at the long lane, so the refusal of 64-bit conditions
-        // keeps it on the row path.
+        // keeps it on the row path, and the guarded BIGINT `% 7` with it.
         Fusion rem = "INT".equals(t[0]) ? Fusion.WHOLE : Fusion.NONE;
         Fusion ansiDiv = declinesLongConditions ? Fusion.NONE : rem;
+        boolean bigint = "BIGINT".equals(t[0]);
+        Fusion bySeven = bigint && declinesLongConditions ? Fusion.NONE : Fusion.WHOLE;
         out.add(new Section(type + an + " div " + b + ", LEGACY" + density,
             "SELECT " + a + " div " + b + from, legacy, rem));
         out.add(new Section(type + an + " div " + b + ", ANSI" + density,
@@ -192,9 +205,17 @@ public class VarkaIntegralDivisionBaselineBenchmark extends VarkaSqlBenchmarkBas
         out.add(new Section(type + "pmod(" + an + ", " + b + "), ANSI" + density,
             "SELECT pmod(" + a + ", " + b + ")" + from, ansi, rem));
         out.add(new Section(type + an + " % 7, LEGACY" + density,
-            "SELECT " + a + " % 7" + from, legacy, rem));
+            "SELECT " + a + " % 7" + from, legacy, bySeven, bigint));
         out.add(new Section(type + an + " % 7, ANSI" + density,
-            "SELECT " + a + " % 7" + from, ansi, rem));
+            "SELECT " + a + " % 7" + from, ansi, bySeven, bigint));
+        if (bigint) {
+          // The guarded form where it runs: every dividend is inside the guard.
+          String inside = "shiftright(" + a + ", 11) % 7";
+          out.add(new Section(type + "shiftright(" + an + ", 11) % 7, LEGACY" + density,
+              "SELECT " + inside + from, legacy, bySeven));
+          out.add(new Section(type + "shiftright(" + an + ", 11) % 7, ANSI" + density,
+              "SELECT " + inside + from, ansi, bySeven));
+        }
         out.add(new Section(type + "filter " + an + " div " + b + " > 0, ANSI" + density,
             "SELECT " + a + from + " WHERE " + a + " div " + b + " > 0", ansi,
             "INT".equals(t[0]) ? ansiDiv : nullTests));
@@ -203,7 +224,7 @@ public class VarkaIntegralDivisionBaselineBenchmark extends VarkaSqlBenchmarkBas
         out.add(new Section(type + "filter pmod(" + an + ", " + b + ") > 0, ANSI" + density,
             "SELECT " + a + from + " WHERE pmod(" + a + ", " + b + ") > 0", ansi, rem));
         out.add(new Section(type + "filter " + an + " % 7 = 0, ANSI" + density,
-            "SELECT " + a + from + " WHERE " + a + " % 7 = 0", ansi, rem));
+            "SELECT " + a + from + " WHERE " + a + " % 7 = 0", ansi, bySeven));
       }
       String s = "s" + nulls;
       out.add(new Section("SMALLINT s % s2, LEGACY" + density,
