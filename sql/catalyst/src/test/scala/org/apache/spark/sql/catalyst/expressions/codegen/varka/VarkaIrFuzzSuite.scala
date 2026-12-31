@@ -1232,7 +1232,9 @@ class VarkaIrFuzzSuite extends SparkFunSuite with VarkaMatrixTests with VarkaOwn
 
   test("every known failure still reproduces") {
     val replay = (e: VarkaKnownFailures.Entry) => e.lane match {
-      case "int" => outcomeOf(drawInt(e.iteration, e.seed))
+      // The entry does not say which of the int lane's three draws failed.
+      case "int" => Seq(drawInt(e.iteration, e.seed), drawInt(e.iteration, e.seed, nulling = true),
+        drawInt(e.iteration, e.seed, products = true)).flatMap(outcomeOf(_)).find(_ == e.signature)
       case "long" => outcomeOf(drawLong(e.iteration, e.seed))
       // A narrow draw the plan refuses for this host's width cannot be replayed here, so it
       // stands, as a composition fuzzer's entry does; any other refusal no longer reproduces it.
@@ -2673,12 +2675,19 @@ class VarkaIrFuzzSuite extends SparkFunSuite with VarkaMatrixTests with VarkaOwn
       roots.asScala.toSeq.flatMap(walk)
     }
     val draws = 0 until 2000
-    val drawn = draws.flatMap(k => checked(VarkaIrGrammar.drawCheckedProductShape(
-      VarkaIrGrammar.shapeRandom(VarkaIrGrammar.CHECKED_PRODUCT_FUZZ_SEED, k)).roots))
-    assert(drawn.map(_.mode()).toSet === Set(Overflow.FAIL, Overflow.NULL))
-    // Two columns' product leaves the int on most rows, so the nulling arm fires.
-    assert(drawn.exists(a => a.mode() == Overflow.NULL &&
-      a.left().isInstanceOf[ColumnRef] && a.right().isInstanceOf[ColumnRef]))
+    val shapes = draws.map(k => VarkaIrGrammar.drawCheckedProductShape(
+      VarkaIrGrammar.shapeRandom(VarkaIrGrammar.CHECKED_PRODUCT_FUZZ_SEED, k)))
+    assert(shapes.flatMap(s => checked(s.roots)).map(_.mode()).toSet ===
+      Set(Overflow.FAIL, Overflow.NULL))
+    // Two day columns' product leaves the int on many rows, so the nulling arm fires; the month
+    // and the level columns hold small values.
+    assert(shapes.exists { s =>
+      def day(n: VarkaVectorIR): Boolean = n match {
+        case c: ColumnRef => c.ordinal() != s.smallOrdinal && c.ordinal() != s.levelOrdinal
+        case _ => false
+      }
+      checked(s.roots).exists(a => a.mode() == Overflow.NULL && day(a.left()) && day(a.right()))
+    })
     val committed = draws.flatMap(k => checked(
       VarkaIrGrammar.drawShape(VarkaIrGrammar.shapeRandom(fuzzSeed, k)).roots))
     assert(committed.isEmpty, s"a committed draw holds a checked multiply: ${committed.headOption}")

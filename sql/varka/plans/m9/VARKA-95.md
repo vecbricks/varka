@@ -577,8 +577,9 @@ END` stays on the row path under `LONG_TREE` and fuses under `HALVES`.
   first as a null. `FAIL` is drawn where they do not, against 3.6, which wanted it to overflow
   too: a batch it declines has no answer to compare. `VarkaCheckedIntMultiplySuite` holds that
   firing. The draw is of the `HALVES` form alone, since `LONG_TREE` is a tree the compiler builds.
-- **The SQL grammar** draws `i * j`, `try_multiply` and `i % 7` over any int operands, under ANSI
-  on and off. Its recorded seeds draw other queries from here on, as after every new production.
+- **The SQL grammar** draws `i * month(d)`, `try_multiply` of any two ints and `i % 7`, under ANSI
+  on and off. A product of any two ints would raise under ANSI on data drawn to raise nothing. Its
+  recorded seeds draw other queries from here on, as after every new production.
 - **The benchmark** has a section "the checked multiply widened: CAST(i * j AS BIGINT)": the
   wrapping product and both forms, with and without nulls. Such a kernel runs at the long lane
   under either form.

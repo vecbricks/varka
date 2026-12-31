@@ -1347,14 +1347,14 @@ public final class VarkaIrGrammar {
     }
 
     /**
-     * An int multiply of a value and a literal or column. Where the bounds let it overflow it
-     * nulls the lane, which the reference spells, or wraps; a failing one is drawn where they do
-     * not, since its firing declines the batch and leaves nothing to compare. A nulled lane keeps
-     * its value, so the bound is the wrapping product's.
+     * An int multiply of a value and a literal, a column or another value. Where the bounds let it
+     * overflow it nulls the lane, which the reference spells, or wraps; a failing one is drawn
+     * where they do not, since its firing declines the batch and leaves nothing to compare. A
+     * nulled lane keeps its value, so the bound is the wrapping product's.
      */
     private Gen checkedProduct(int depth) {
       Gen a = value(depth - 1);
-      Gen b = literal();
+      Gen b = rnd.nextBoolean() ? literal() : value(depth - 1);
       long bound = satMul(a.bound(), b.bound());
       Overflow mode = bound <= Integer.MAX_VALUE ? mode(true)
           : rnd.nextInt(4) == 0 ? Overflow.WRAP : Overflow.NULL;

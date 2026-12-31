@@ -76,13 +76,13 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Ove
  * outer add checked, which is what the emitter would produce without the analysis.
  *
  * <p><b>The checked multiply.</b> An overflowing {@code i * j} shows in the product's upper half,
- * which the int lanes do not hold, so its check costs more than a sum's. The last section prices
- * the two forms of {@code checkedIntMultiply} (VARKA-95) against each other and against the
- * wrapping product: {@code HALVES} takes the high word from long lanes and stays on the int lane,
- * and {@code LONG_TREE} runs the whole kernel at the long lane. The faster one at each width is
- * what the option's default is to be chosen by. A section of its own prices them under
- * {@code CAST(i * j AS BIGINT)}, whose kernel runs at the long lane under either form, so that
- * {@code HALVES} takes one half of the high word there.
+ * which the int lanes do not hold, so its check costs more than a sum's. The section "the checked
+ * multiply" prices the two forms of {@code checkedIntMultiply} (VARKA-95) against each other and
+ * against the wrapping product: {@code HALVES} takes the high word from long lanes and stays on
+ * the int lane, and {@code LONG_TREE} runs the whole kernel at the long lane. The faster one at
+ * each width is what the option's default is to be chosen by. A section of its own prices them
+ * under {@code CAST(i * j AS BIGINT)}, whose kernel runs at the long lane under either form, so
+ * that {@code HALVES} takes one half of the high word there.
  *
  * <p>To run this benchmark:
  * <pre>
