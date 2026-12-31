@@ -25,7 +25,8 @@ repository and written for its developers: `MAP.md` says where things live, `WAL
    expression and sees how Varka transforms it, with comments and explanations.
 4. It is rich in **visual elements**, above all at the high levels.
 5. After the milestone, Varka can switch to **spec-driven development**: a change starts in the
-   documents, and the documents are the one source of truth.
+   documents, and the documents are the one source of truth. The specs are files of our own, and no
+   tool for them is installed (2.6).
 
 ### 1.1 Goals
 
@@ -203,8 +204,8 @@ So the plan **borrows the form and keeps its own checks**:
 - **From Spec Kit**, the last step: after the code, a fresh agent reads the spec and lists what is
   missing. It comes on top of the checks and replaces none.
 
-Row L tries the same small change twice, once with OpenSpec itself and once with files of our own in
-its form, and the plan keeps the one that costs less (question 6).
+**The owner's decision (31 December 2026):** files of our own in this form, from the start. None of
+the three tools is installed.
 
 ### 2.7 Pictures
 
@@ -245,7 +246,7 @@ At levels 1 to 3 the picture carries the page, and the text explains the picture
 | I | The post, and the close | H | small |
 | J | The interactive page of 2.5: the steps, the marks across forms, the comparison | B, C, N | large |
 | K | Values in the browser: the interpreter of the IR and its check | B, J | large |
-| L | The spec's form: a file for each class or family, ids on rules, the check that each id is named by a test, proof or pin; the coverage rows moved into it. First, the small trial of 2.6 with OpenSpec | A | large |
+| L | The spec's form: a file for each class or family, ids on rules, the check that each id is named by a test, proof or pin; the coverage rows moved into it. | A | large |
 | M | The trial of G8: a new expression and a new lowering, spec first | D, L | medium |
 | N | The links of 2.3: from a node to its SQL and to the line that emits it, and Spark's forms beside Varka's | A | large |
 
@@ -287,7 +288,3 @@ At levels 1 to 3 the picture carries the page, and the text explains the picture
    (a) *The code, unless vanilla Spark's answer sides with it; then the spec is fixed first, by a
    change of its own.* Recommended. (b) It is decided case by case, and the spec is then a guide
    and no source of truth.
-6. **May row L install OpenSpec for its trial?** It is MIT-licensed, from Fission AI, and runs on
-   Node.js.
-   (a) *Yes, in a container, for the trial alone.* Recommended: reading does not show what it costs
-   in use. (b) No: files of our own in its form, from the start.
