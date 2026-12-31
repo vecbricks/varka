@@ -175,7 +175,8 @@ seven null:
 - *At 256 bits* both runs meet its numbers. The default waits for the sweep of stack depths (risk 1),
   and the two runs give a reason for it: `LOW_PRODUCT` without nulls agrees between them to 2%,
   while `MAGIC` differs by 23% to 31% on the four functions (`dayofweek`: 3533.5 and 2865.6 M
-  rows/s). At its best `MAGIC` is still 26% slower, so the sweep is likely to confirm the change.
+  rows/s). Against its better run `LOW_PRODUCT` still takes 26% to 29%
+  less time, so the sweep is likely to confirm the change.
 - *At 512 bits* there is one run of the two it asks for, and `weekday` with nulls does not gain 5%.
 - *At 128 bits* nothing is known.
 
