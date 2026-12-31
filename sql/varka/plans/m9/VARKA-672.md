@@ -175,11 +175,11 @@ None new: every part builds trees of existing nodes.
 | :--- | :--- | ---: | :--- | ---: | :--- |
 | a | `VARKA-672-ntz-day-sums` | 4 | no | 150 | - |
 | b | `VARKA-672-ntz-day-shifts` | 2 | no | 120 | a |
-| c | `VARKA-672-time-narrowing` | 1 | `VarkaTimeCompiler` | 260 | 659a, h |
+| c (row 873) | `VARKA-873-time-narrowing` | 1 | `VarkaTimeCompiler` | 260 | 659a, h |
 | d | `VARKA-672-year-month-to-decimal` | 3 | `VarkaDecimalCastCompiler`, `VarkaDecimalCompiler` | 460 | h |
 | e | `SECOND` of a `TIMESTAMP_NTZ`, by hand, since it moves a lowering that exists | 3 | one arm | 200 | 668f |
 | f | `make_ym_interval` over int columns, by hand, full strength | 0 | `VarkaIntervalCompiler` | 350 | - |
-| g | the three divisions and the reason of the null casts, by hand | 0 | `VarkaIntervalCompiler`, one decline | 350 | f |
+| g (row 873) | the three divisions and the reason of the null casts, by hand | 0 | `VarkaIntervalCompiler`, one decline | 350 | f |
 | h | baseline sections: `datediff(ntz, d)`, `add_months(ntz, 1)` and `CAST(tm AS TIME(3))` in `VarkaTimestampNtzFieldsBaselineBenchmark`, `CAST(ym AS DECIMAL(10, 2))`, over a new column, in `VarkaIntegralCastBaselineBenchmark`, with their queries suites. The first two fuse already and are listed so; the parts c and d turn the other two | 0 | no | 120 | first |
 
 Sizes are counted lines, estimated from the parts of row 668 already built and from row 332's

@@ -1,0 +1,29 @@
+# One arm over nodes that exist: part c of VARKA-672.md 3.1, which row 873 builds.
+id: VARKA-873-time-narrowing
+row: 873
+title: Fuse the cast of a TIME to a lower precision
+branch: varka-873c-time-narrowing
+unit: cast time time
+spark: Cast.castToTime from a TIME: DateTimeUtils.truncateTimeToPrecision, the nanoseconds rounded down to the precision; no mode raises or nulls
+sibling: a9fe1959ea9 | sql/catalyst/src/test/java/org/apache/spark/sql/catalyst/expressions/codegen/varka/VarkaTimestampNtzCastSuite.java | The cast of a TIMESTAMP_NTZ to a TIME: the method timeOfLocal of VarkaTimeCompiler, whose truncation is a quotient by a power of ten and a product.
+lowering: The end of timeOfLocal over the TIME itself: ConstDivide(t, 10^(9 - p), a day of nanoseconds) times 10^(9 - p), a wrapping product that is at most t. No guard and one tree for every mode. A cast to an equal or a higher precision stays the child. long_divide.smt2 proves the quotient for each of the nine powers, 10 to 10^9, under a bound of 2^52, which a day of nanoseconds is under.
+edit: sql/catalyst/src/main/java/org/apache/spark/sql/catalyst/expressions/codegen/VarkaTimeCompiler.java | where: the arm of the method arm that declines a TIME narrowed to a lower precision, and a new private method truncateTime that the method timeOfLocal calls too; when: the target precision is under the source precision; copy: the last statement of the method timeOfLocal; result: the quotient times the unit on the long lane; the refusal at two long lanes stays in timeOfLocal alone, since this form divides once, as time_to_millis does
+edit: sql/catalyst/src/test/scala/org/apache/spark/sql/catalyst/expressions/codegen/VarkaExpressionCompilerSuite.scala | where: the test of TIME literals, its three cases of a narrowing cast; when: always; copy: the case of the widening cast in the same test; result: the narrowing cast fuses in the filter and in the two projections, and the test's name says that it truncates
+edit: dev/varka_census.py | where: the method cast_rows, ahead of the line that returns unclaimed; when: a TIME cast to a TIME; copy: the branch for ntz above it; result: the pair is claimed by row 873
+add: sql/catalyst/src/test/java/org/apache/spark/sql/catalyst/expressions/codegen/varka/VarkaTimeNarrowingCastSuite.java | where: a new suite; when: a TIME of each precision 0 to 9 is cast to each lower one; copy: the methods resolve, compile and modes of VarkaTimestampNtzCastSuite; result: midnight, the last nanosecond of the day, each unit less one and more one, and drawn times are answered as Spark does in the three modes on both arms, and no batch is declined
+edit: sql/core/src/test/java/org/apache/spark/sql/execution/benchmark/VarkaTimestampNtzFieldsBaselineBenchmark.java | where: the two sections CAST(tm AS TIME(3)) that the baseline part of VARKA-672.md added; when: always; copy: a section there that fuses; result: both are listed as fusing, so the check of the plans passes
+edit: sql/catalyst/src/test/scala/org/apache/spark/sql/catalyst/expressions/codegen/varka/VarkaCoverageSuite.scala | where: the note of the row CAST(TIME'12:34:56.789' AS TIME(6)) = t; when: always; copy: nothing, it is a text alone; result: the note says that a narrowing is a quotient and a product
+coverage: CAST(t AS TIME(3))
+coverage-family: Time arithmetic
+coverage-form: projection
+coverage-note: rounded down to milliseconds: a quotient and a product; no mode can fail
+coverage: CAST(t AS TIME(0))
+coverage-family: Time arithmetic
+coverage-form: projection
+test: sql/catalyst/src/test/java/org/apache/spark/sql/catalyst/expressions/codegen/varka/VarkaTimeNarrowingCastSuite.java | everyLowerPrecision()
+suite: catalyst | VarkaTimeNarrowingCastSuite
+suite: catalyst | VarkaExpressionCompilerSuite
+suite: catalyst | VarkaCastMatrixSuite
+suite: sql | VarkaTimestampNtzFieldsBaselineQueriesSuite
+not-here: The casts of a TIME to the integral types: row 659. To a DECIMAL: rows 350 and 364, milestone 10.
+bench: none | the sections CAST(tm AS TIME(3)) of VarkaTimestampNtzFieldsBaselineBenchmark are measured with the cast on the row path; the runs with it fused, at 256 and at 128 bits on an EPYC 7763, are owed
