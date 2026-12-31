@@ -166,7 +166,7 @@ final class VarkaZoneCompiler {
     EARLIER("a local time resolved to an instant by the earlier offset"),
     GAP_END("a local time resolved to an instant by the gap's end"),
     KEPT("a local time resolved to an instant by the offset it had"),
-    FIXED("a TIMESTAMP moved by a fixed offset");
+    FIXED("a conversion in a time zone of one offset");
 
     private final String what;
 

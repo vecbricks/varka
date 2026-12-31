@@ -154,11 +154,13 @@ reason moves. The baselines keep one list, `TWO_LANE_REFUSED_DST`: `FIXED` is ke
 it comes with a reading that refuses it. Two of the seven kernels of 4.9 are not in the suite's
 test, `minute` and `second`: a host without AVX512DQ refuses them by another reason.
 
-**What part d must not do alone.** The runs of the reading have steps with no mask, so a line
-`kept` that they give is true of a session whose steps have none. A session's steps have a mask
-until 0.6 has turned that for the hosts of `VarkaKernelPlan.twoLaneMasksFallBack`. So where the
-record turns `GAP_END` or `KEPT` to `kept`, that default goes in first or with it; if 0.6 reads a
-tie or a loss, the two stay refused, whatever the record's runs say.
+**What part d must not do alone.** The runs of the reading have steps with no mask, so a line `kept`
+that they give is true of a session whose steps have none. A session's steps have a mask until 0.6
+has turned that for the hosts of `VarkaKernelPlan.twoLaneMasksFallBack`. So a record in which the
+runs turn `GAP_END` or `KEPT` to `kept` is committed only with that default or after it. If 0.6
+reads a tie or a loss, the rendered record is not committed: the unmeasured one stays, both stay
+refused, and the runs' files go in beside it with a line in section 11. Neither the tool nor the
+suite takes a record that its runs do not render.
 
 ### 0.5 Part d: the reading, the verdicts and the close
 

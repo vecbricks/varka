@@ -1660,7 +1660,9 @@ public final class VarkaZoneCompilerSuite {
               List.of(TwoLaneForm.TO_LOCAL, TwoLaneForm.KEPT)))) {
         List<TwoLaneForm> forms = switch (zone) {
           case "UTC" -> List.of();
-          case "+01:00" -> List.of(TwoLaneForm.FIXED);
+          // A day added there is a plain sum, which converts nothing.
+          case "+01:00" -> c.forms().contains(TwoLaneForm.KEPT)
+              ? List.of() : List.of(TwoLaneForm.FIXED);
           default -> c.forms();
         };
         String refused = forms.stream().filter(VarkaZoneCompiler.TWO_LANE_REFUSED::contains)
