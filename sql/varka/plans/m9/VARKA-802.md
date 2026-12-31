@@ -708,8 +708,8 @@ private: the API gives `MEMBER` for such a pull request to his own token and `NO
 without one.
 
 The correction is in 3.6. Its self-test has an author who may write, one who may only read, a bot,
-an author GitHub knows as no user, a deleted account and an endpoint that fails. Planted, each failing that self-test and then
-restored: `read` counted as writing; any permission counted; the association alone, as before.
+an author GitHub knows as no user, a deleted account and an endpoint that fails. Planted, each
+failing that self-test and then restored: a 404 let through as an error; `read` counted as writing; any permission counted; the association alone, as before.
 
 Read on GitHub for the other two showings of the done-when: a refusal on an open pull request
 (#2551's check 162693571112, "the diff needs a full matrix: saw no covering run", 29 December) and
