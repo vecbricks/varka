@@ -128,6 +128,16 @@ Branch `varka-689c-record`, from part b. 5.3 holds the tool whole; what changed 
 Its size is over 700 lines with the tool, so it is cut in two as 5.3 says: the tool, then its
 holders.
 
+**The tool as built** (1 January 2027, on `varka-689c-tool`). `dev/varka_zone_two_lane.py` is
+appendix A's text but for this: a run must name both options of the list above, and the property
+of route B is gone; `--selftest` holds that a run with masked steps is refused; and the header of
+the record says that the steps of its runs have no mask. Read with `--ratios`, the two committed
+files of an EPYC 7763 at 128 bits, whose sections under `America/Los_Angeles` have no kernel that
+answers, show how wide the threshold of 4.10 is for noise: `minute(ts)` over ten years, no nulls,
+is at 0.81, and the 11 other sections over ten years are at 0.97 to 1.00. The rule takes the least
+best time of two runs or more, so one slow run does not decide. If a form is refused by such a
+section alone, the runs say nothing of its kernel, and question 3 of section 15 is open again.
+
 ### 0.5 Part d: the reading, the verdicts and the close
 
 As 5.4, on route A, with `<OFF>` these two options in every fused dispatch:

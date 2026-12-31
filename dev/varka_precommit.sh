@@ -572,7 +572,7 @@ fi
 # which is the closing step of every regeneration.
 for tool in varka_bench_diff varka_bench_gate varka_lint varka_msg_check varka_matrix_shards \
     varka_session_lint varka_cpu_class varka_bench_sections varka_never_slower \
-    varka_nanos_costs varka_never_slower_ci; do
+    varka_nanos_costs varka_never_slower_ci varka_zone_two_lane; do
   if printf '%s\n' "${files[@]}" | grep -qx "dev/$tool.py"; then
     if ! out="$(python3 "dev/$tool.py" --selftest 2>&1)"; then
       echo "$out" | sed "s|^|$tool selftest: |"
@@ -632,6 +632,15 @@ if printf '%s\n' "${files[@]}" \
     echo "$out" | sed 's/^/calibration: /'
     findings=$((findings + rc))
   fi
+fi
+
+# The two-lane record of the zone conversions is what its named runs render (VARKA-689).
+two_lane_inputs='^(dev/varka_zone_two_lane\.py|sql/varka/plans/m9/results/VARKA-689-)'
+if printf '%s\n' "${files[@]}" | grep -qE "$two_lane_inputs"; then
+  out="$(python3 dev/varka_zone_two_lane.py --check 2>&1)" || {
+    echo "$out" | sed 's/^/two-lane record: /'
+    findings=$((findings + 1))
+  }
 fi
 
 # A milestone counts its progress in the census and the cast matrix, rendered from the registry,
