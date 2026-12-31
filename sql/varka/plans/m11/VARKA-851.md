@@ -53,6 +53,8 @@ public record VarkaAcceptedForm(int column, long[] perRow, long perDistinct) {
   public long cost(Form form, long r, long n);
   /** The cheapest of the forms offered; PLAIN among equals. */
   public Form cheapest(Set<Form> offered, long r, long n);
+  /** A fixed rule for a reader with no costs: PLAIN 1 a row, DICTIONARY, ONE_VALUE 0, else -1. */
+  public static VarkaAcceptedForm byValue(int column);
 }
 ```
 
