@@ -2305,6 +2305,29 @@ data, gives the first wrong row and the error that each test asserts, in both fo
   offsets is UTC, as in Casablanca in 1913, the change's instant is the window's end. The test reads
   Los Angeles. Under `ONE` the same fault answers a batch inside the window, which is found first.
 
+Part h built on `varka-690h-fuzz` on 1 January 2027, on batch 5 of 31 December. Nothing was
+compiled or run where it was written. Most of the part was there already, from row 684's part C
+(`VarkaIrGrammar.zoneColumn`): the zone sequence draws both rules of `ToInstant` and
+`ToInstantKept`, over a column or its sum with a literal, `boundsOf` has their bound, the fill goes
+through `dataOf`, and the two names are out of the lists. The property suite runs all four nodes
+through their kernels, too. Its draw is one of three bare and three of fifteen a local rule, not
+4.13's one of six each, and it stays. What this part adds:
+
+- **The property suite's fourth test** reads the arguments of a local range alone, by the scalar
+  meaning of 2.5, and holds a decline to the windows that the range touches, counted by
+  `ZoneRules`: the kernels' test takes any decline of steps. It covers the table of local times,
+  which 5.8 did not know. Outside the years 1 to 9999 a covered batch may decline, as in the
+  suite's first test, so the clamps at the ends of a long and `LOCAL_MAX_SPAN` need no case of
+  their own. The scalar steps and the count were run as a Python model against `zoneinfo`: 527,880
+  rows of eleven zones, 43,759 batches that touch a window, no difference.
+- **The reach of each rule** is asserted in `VarkaIrFuzzSuite`, under arithmetic and under a
+  comparison, in the test that already asks this of each zone, and the comparison's test asserts
+  that over a third of the draws with a local rule are answered. That count is owed by the first
+  Build.
+
+The fourth line of 5.8's B0 fails: part g has no `TO_INSTANT_EARLIER`, and its rules are the enum
+`VarkaZoneLocalRules.Case`. Part i, the results, is what is left.
+
 ## 12. Seams with the plans written beside this one
 
 Plans for rows 653, 655 and 660 are written beside this one and could not be read.

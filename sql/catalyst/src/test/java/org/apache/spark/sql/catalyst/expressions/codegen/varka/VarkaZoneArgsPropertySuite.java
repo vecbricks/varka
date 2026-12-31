@@ -22,6 +22,8 @@ import static org.junit.jupiter.api.Assertions.fail;
 
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.ZoneId;
+import java.time.zone.ZoneOffsetTransition;
 import java.time.zone.ZoneRules;
 import java.util.ArrayList;
 import java.util.List;
@@ -30,6 +32,7 @@ import java.util.Random;
 import java.util.concurrent.atomic.AtomicLongArray;
 import java.util.concurrent.atomic.LongAdder;
 import java.util.function.Function;
+import java.util.function.IntFunction;
 import java.util.stream.IntStream;
 import java.util.stream.LongStream;
 import javax.annotation.Nullable;
@@ -44,6 +47,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaKernelChecks.LongBatch;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.ColumnRef;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LaneType;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Zoned;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaZoneKernels.Kernel;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaZoneNodes.Resolve;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaZoneNodes.ToInstant;
@@ -57,6 +61,8 @@ import org.apache.spark.sql.catalyst.util.DateTimeUtils;
  * kernels. The sweep ({@code VarkaZoneSweepSuite}) reads every change of every zone with batches it
  * lays out around them; this suite draws the batches the sweep has no pattern for, and for the form
  * that reads its offsets from a zone's table ({@link VarkaZoneTable}) batches of up to 200 years.
+ * It does so on both time lines, for instants and for local times under each rule for a gap and an
+ * overlap ({@link VarkaZoneLocalRules}).
  *
  * <p>Case {@code k} of a seed depends on the two numbers alone, and a failure names them.
  * {@code -Dvarka.zone.seed}, {@code -Dvarka.zone.cases} and {@code -Dvarka.zone.only=<k>} replace
@@ -75,6 +81,10 @@ public final class VarkaZoneArgsPropertySuite {
   private static final long LEAST = VarkaZoneKernels.LEAST;
   private static final long GREATEST = VarkaZoneKernels.GREATEST;
   private static final long TWO_HOURS = 7200 * MICROS;
+
+  /** The least and the greatest local time a batch may hold: 36 hours inside the ends of a long. */
+  private static final long LOCAL_LEAST = Long.MIN_VALUE + 2 * VarkaBatchArgs.MAX_OFFSET_MICROS;
+  private static final long LOCAL_GREATEST = Long.MAX_VALUE - 2 * VarkaBatchArgs.MAX_OFFSET_MICROS;
 
   /** Spark's timestamps, the years 1 to 9999. Outside them a batch may decline at any time. */
   private static final long SPARK_LEAST = second(1) * MICROS;
@@ -112,6 +122,10 @@ public final class VarkaZoneArgsPropertySuite {
   private static final AtomicLongArray RUN =
       new AtomicLongArray(NODES.size() * FORMS.size());
 
+  /** The batches of local times that each form answered, rule by rule. */
+  private static final AtomicLongArray FILLED =
+      new AtomicLongArray(VarkaZoneLocalRules.Case.values().length * FORMS.size());
+
   /** From this many cases on, each kernel must have run one. */
   private static final int ENOUGH = 10_000;
 
@@ -135,9 +149,16 @@ public final class VarkaZoneArgsPropertySuite {
         CASES, DECLINED.sum(), (System.nanoTime() - started) / 1e9);
   }
 
+  /** A drawn batch, which a failure names. */
+  private interface Drawn {
+    String zoneId();
+
+    ZoneForm zoneForm();
+  }
+
   /** One batch of instants, null where {@code nulls} says, for a zone, a form and a node. */
   private record Case(String zoneId, ZoneRules rules, int form, int node, long[] x,
-      boolean[] nulls) {
+      boolean[] nulls) implements Drawn {
 
     static Case draw(long seed, int k) {
       // The seeds lie far apart, so that two nights, whose seeds are two dates, share no case.
@@ -180,12 +201,7 @@ public final class VarkaZoneArgsPropertySuite {
     /** A change up to the year 9999, half of them of the years with a history, or any instant. */
     private static long centre(Random rnd, ZoneRules rules) {
       if (rnd.nextInt(4) != 0) {
-        long from = rnd.nextBoolean() ? rnd.nextLong(second(1880), second(2040))
-            : rnd.nextLong(second(1880), second(9999));
-        var change = rules.nextTransition(Instant.ofEpochSecond(from));
-        if (change == null) {
-          change = rules.previousTransition(Instant.ofEpochSecond(from));
-        }
+        var change = someChange(rnd, rules);
         if (change != null) {
           return change.toEpochSecond() * MICROS;
         }
@@ -208,7 +224,8 @@ public final class VarkaZoneArgsPropertySuite {
           .toArray();
     }
 
-    ZoneForm zoneForm() {
+    @Override
+    public ZoneForm zoneForm() {
       return FORMS.get(form);
     }
 
@@ -228,6 +245,113 @@ public final class VarkaZoneArgsPropertySuite {
     }
   }
 
+  /** One batch of local times, with an offset for each to keep, for a zone, a form and a rule. */
+  private record LocalCase(String zoneId, ZoneRules rules, int form, VarkaZoneLocalRules.Case rule,
+      long[] x, long[] kept) implements Drawn {
+
+    static LocalCase draw(long seed, int k) {
+      var rnd = new Random(seed * 1000003L + k + 690);
+      String zoneId = IDS.get(rnd.nextInt(IDS.size()));
+      ZoneRules rules = DateTimeUtils.getZoneId(zoneId).getRules();
+      int form = rnd.nextInt(FORMS.size());
+      boolean table = FORMS.get(form) == ZoneForm.TABLE;
+      var rule = VarkaZoneLocalRules.Case.values()[
+          rnd.nextInt(VarkaZoneLocalRules.Case.values().length)];
+      long centre = table ? rnd.nextLong(second(1890), second(2110)) * MICROS
+          : centre(rnd, rules);
+      long half = 1L << (table ? 36 + rnd.nextInt(17) : rnd.nextInt(62));
+      long lo = centre < LOCAL_LEAST + half ? LOCAL_LEAST : centre - half;
+      long hi = centre > LOCAL_GREATEST - half ? LOCAL_GREATEST : centre + half;
+      if (table && rnd.nextInt(4) != 0) {
+        lo = Math.clamp(lo, TABLE_LEAST, TABLE_GREATEST);
+        hi = Math.clamp(hi, TABLE_LEAST, TABLE_GREATEST);
+      }
+      var windows = new ArrayList<ZoneOffsetTransition>();
+      if (table) {
+        for (int i = 0; i < CHANGES; i++) {
+          windows.addAll(windows(rules, rnd.nextLong(lo, hi + 1), hi, 1));
+        }
+      } else {
+        windows.addAll(windows(rules, lo, hi, CHANGES));
+      }
+      int n = VarkaEmitterFixtures.LENGTHS[rnd.nextInt(VarkaEmitterFixtures.LENGTHS.length)];
+      long[] x = new long[n];
+      long[] kept = new long[n];
+      for (int i = 0; i < n; i++) {
+        if (windows.isEmpty()) {
+          x[i] = rnd.nextLong(lo, hi + 1);
+          continue;
+        }
+        ZoneOffsetTransition window = windows.get(rnd.nextInt(windows.size()));
+        long at = rnd.nextBoolean() ? VarkaZoneLocalRules.start(window)
+            : VarkaZoneLocalRules.end(window);
+        long drawn = switch (rnd.nextInt(4)) {
+          case 0 -> at;
+          case 1 -> rnd.nextBoolean() ? at + 1 : at - 1;
+          case 2 -> at + rnd.nextLong(-TWO_HOURS, TWO_HOURS + 1);
+          default -> rnd.nextLong(lo, hi + 1);
+        };
+        x[i] = Math.clamp(drawn, lo, hi);
+        kept[i] = rule.rule().kept(window);
+      }
+      return new LocalCase(zoneId, rules, form, rule, x, kept);
+    }
+
+    /** Where the window of a change starts, or any local time. */
+    private static long centre(Random rnd, ZoneRules rules) {
+      if (rnd.nextInt(4) != 0) {
+        var change = someChange(rnd, rules);
+        if (change != null) {
+          return VarkaZoneLocalRules.start(change);
+        }
+      }
+      return rnd.nextLong(LOCAL_LEAST, LOCAL_GREATEST + 1);
+    }
+
+    @Override
+    public ZoneForm zoneForm() {
+      return FORMS.get(form);
+    }
+
+    /** Whether the form answers a batch of these ends, by java.time and the years of a table. */
+    boolean covers(long least, long greatest) {
+      if (zoneForm() == ZoneForm.TABLE) {
+        return least >= TABLE_LEAST && greatest <= TABLE_GREATEST;
+      }
+      int steps = zoneForm().steps();
+      return windows(rules, least, greatest, steps + 1).size() <= steps;
+    }
+  }
+
+  /** A change up to the year 9999, half of them of the years with a history; null if none is. */
+  private static @Nullable ZoneOffsetTransition someChange(Random rnd, ZoneRules rules) {
+    Instant from = Instant.ofEpochSecond(rnd.nextBoolean()
+        ? rnd.nextLong(second(1880), second(2040)) : rnd.nextLong(second(1880), second(9999)));
+    ZoneOffsetTransition change = rules.nextTransition(from);
+    return change != null ? change : rules.previousTransition(from);
+  }
+
+  /**
+   * The first {@code limit} changes whose window, the local times the change skips or repeats,
+   * meets the local times from {@code least} to {@code greatest}. A window is within 18 hours of
+   * its change.
+   */
+  private static List<ZoneOffsetTransition> windows(
+      ZoneRules rules, long least, long greatest, int limit) {
+    long reach = VarkaBatchArgs.MAX_OFFSET_MICROS / MICROS;
+    long last = Math.floorDiv(greatest, MICROS) + reach;
+    var found = new ArrayList<ZoneOffsetTransition>();
+    var next = rules.nextTransition(
+        Instant.ofEpochSecond(Math.floorDiv(least, MICROS) - reach - 1));
+    while (next != null && found.size() < limit && next.toEpochSecond() <= last) {
+      if (VarkaZoneLocalRules.end(next) > least && VarkaZoneLocalRules.start(next) <= greatest) {
+        found.add(next);
+      }
+      next = rules.nextTransition(next.getInstant());
+    }
+    return found;
+  }
+
   /** The first {@code limit} changes after {@code least} and at or before {@code greatest}. */
   private static long[] changes(ZoneRules rules, long least, long greatest, int limit) {
     var found = LongStream.builder();
@@ -240,11 +364,11 @@ public final class VarkaZoneArgsPropertySuite {
     return found.build().toArray();
   }
 
-  /** Fails with the first case for which {@code check} says what is wrong. */
-  private static void eachCase(Function<Case, String> check) {
+  /** Fails with the first case of {@code draw} for which {@code check} says what is wrong. */
+  private static <C extends Drawn> void eachCase(IntFunction<C> draw, Function<C, String> check) {
     IntStream ks = ONLY == null ? IntStream.range(0, CASES) : IntStream.of(ONLY);
     ks.parallel().mapToObj(k -> {
-      Case c = Case.draw(SEED, k);
+      C c = draw.apply(k);
       String wrong;
       try {
         wrong = check.apply(c);
@@ -260,7 +384,7 @@ public final class VarkaZoneArgsPropertySuite {
   @DisplayName("a random zone, range and instants: the fill answers exactly when the form covers "
       + "the range, and its arguments give java.time's local time on every row")
   void fillAgainstJavaTime() {
-    eachCase(c -> {
+    eachCase(k -> Case.draw(SEED, k), c -> {
       long[] live = c.live();
       if (live.length == 0) {
         return null;
@@ -300,9 +424,87 @@ public final class VarkaZoneArgsPropertySuite {
   }
 
   @Test
+  @DisplayName("a random zone, rule and local range: the fill answers exactly when the form covers "
+      + "the windows the range touches, and its arguments give java.time's instant on every row")
+  void localFillAgainstJavaTime() {
+    eachCase(k -> LocalCase.draw(SEED, k), c -> {
+      if (c.x().length == 0) {
+        return null;
+      }
+      long least = LongStream.of(c.x()).min().getAsLong();
+      long greatest = LongStream.of(c.x()).max().getAsLong();
+      Zoned node = c.rule().root();
+      Program program = kernels.get(NODES.indexOf(node)).get(c.form()).programs().getFirst();
+      long[] args = new long[program.count()];
+      boolean covered = c.covers(least, greatest);
+      boolean filled = VarkaZoneKernels.fill(program, VarkaZoneKernels.data(c.zoneId()),
+          c.zoneForm(), least, greatest, args);
+      String batch = c.rule() + " from " + least + " to " + greatest;
+      if (!filled) {
+        DECLINED.increment();
+        boolean mayDecline = least < SPARK_LEAST || greatest > SPARK_GREATEST;
+        return covered && !mayDecline ? "declined " + batch : null;
+      }
+      if (!covered) {
+        return "answered " + batch + ", which the form does not cover";
+      }
+      ZoneId zone = DateTimeUtils.getZoneId(c.zoneId());
+      for (int i = 0; i < c.x().length; i++) {
+        long x = c.x()[i];
+        long kept = c.kept()[i];
+        long want = c.rule().rule().expected(zone, x, kept);
+        long got = c.zoneForm() == ZoneForm.TABLE ? byTable(node, args, x, kept)
+            : byLocalSteps(node, args, x, kept);
+        if (got != want) {
+          return batch + ": local time " + x + " keeping " + kept + " gives " + got + ", not "
+              + want;
+        }
+      }
+      FILLED.incrementAndGet(c.rule().ordinal() * FORMS.size() + c.form());
+      return null;
+    });
+    if (ONLY == null && CASES >= ENOUGH) {
+      for (int k = 0; k < FILLED.length(); k++) {
+        assertTrue(FILLED.get(k) > 0, "a form answered no batch under some rule; batches answered, "
+            + "rule by rule and form by form: " + FILLED);
+      }
+    }
+  }
+
+  private static long byTable(Zoned node, long[] args, long x, long kept) {
+    return switch (node) {
+      case ToInstant n -> VarkaZoneTable.toInstant(n.rule(), args, 0, x);
+      case ToInstantKept _ -> VarkaZoneTable.toInstantKept(args, 0, x, kept);
+      case ToLocal n -> throw new IllegalArgumentException(n + " reads no local time");
+    };
+  }
+
+  /**
+   * What the steps in {@code args} make of the local time {@code x}. A step holds first the end of
+   * its change's window and last the difference of the offsets. Between them is the start of the
+   * window for the two rules that look into one, then the offset after the change for the kept one.
+   */
+  private static long byLocalSteps(Zoned node, long[] args, long x, long kept) {
+    int width = VarkaBatchArgs.stepWidth(node);
+    long local = x;
+    if (node instanceof ToInstant n && n.rule() == Resolve.GAP_END) {
+      for (int step = 1; step < args.length; step += width) {
+        local = x >= args[step + 1] && x < args[step] ? args[step] : local;
+      }
+    }
+    long instant = local - args[0];
+    for (int step = 1; step < args.length; step += width) {
+      boolean after = local >= args[step] || (node instanceof ToInstantKept
+          && local >= args[step + 1] && kept == args[step + 2]);
+      instant -= after ? args[step + width - 1] : 0;
+    }
+    return instant;
+  }
+
+  @Test
   @DisplayName("the same zones, ranges and instants through the kernel of the drawn form")
   void kernelsAgainstJavaTime() {
-    eachCase(c -> {
+    eachCase(k -> Case.draw(SEED, k), c -> {
       boolean ran = runKernel(c, NODES.get(c.node()), kernels.get(c.node()).get(c.form()));
       if (ran && c.live().length > 0) {
         RUN.incrementAndGet(c.node() * FORMS.size() + c.form());

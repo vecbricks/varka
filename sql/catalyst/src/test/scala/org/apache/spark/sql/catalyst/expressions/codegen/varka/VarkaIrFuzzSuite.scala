@@ -47,6 +47,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIrGrammar.Dr
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.{ColumnRef, LiteralSlot}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMathNodes.{Fma, MathUnary}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR._
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaZoneNodes.{ToInstant, ToLocal}
 import org.apache.spark.sql.catalyst.util.{DateTimeConstants, DateTimeUtils}
 import org.apache.spark.sql.types.{DateType, TimestampNTZType}
 
@@ -3106,12 +3107,16 @@ class VarkaIrFuzzSuite extends SparkFunSuite with VarkaMatrixTests with VarkaOwn
       s"(seed $zoneSeed, $iterations iterations)") {
     val ks = only.map(Seq(_)).getOrElse(0 until iterations)
     var (converted, answered, declined, tables, tablesDeclined) = (0, 0, 0, 0, 0)
+    var (locals, localsAnswered) = (0, 0)
     for (k <- ks) {
       val (c, ids) = drawZone(k)
       val zone = c.roots.asScala.exists(r => zoned(r).nonEmpty)
+      val local = c.roots.asScala.exists(r => zoned(r).exists(!_._1.isInstanceOf[ToLocal]))
       if (zone) converted += 1
+      if (local) locals += 1
       runZone(c, ids).foreach { served =>
         if (served) answered += 1 else declined += 1
+        if (local && served) localsAnswered += 1
         if (zone && c.options.zoneForm == ZoneForm.TABLE) {
           if (served) tables += 1 else tablesDeclined += 1
         }
@@ -3119,9 +3124,11 @@ class VarkaIrFuzzSuite extends SparkFunSuite with VarkaMatrixTests with VarkaOwn
     }
     val counts = s"of ${ks.size} draws $converted hold a zone node, $answered were answered, " +
       s"$declined declined and ${ks.size - answered - declined} skipped; a table answered " +
-      s"$tables and declined $tablesDeclined"
+      s"$tables and declined $tablesDeclined; $locals draws hold a local time to an instant, of " +
+      s"which $localsAnswered were answered"
     info(counts)
     if (ks.size >= 100) {
+      assert(localsAnswered * 3 > locals && locals > 0, counts)
       assert(converted * 2 > ks.size && answered * 2 > ks.size && tables * 10 > ks.size, counts)
     }
     // One table in four may read outside its years, which a few draws can miss.
@@ -3141,6 +3148,16 @@ class VarkaIrFuzzSuite extends SparkFunSuite with VarkaMatrixTests with VarkaOwn
           classOf[IfElse])) {
       assert(drawn.exists { case (z, above) => z.zone == zone && above.contains(parent) },
         s"no conversion in zone $zone under ${parent.getSimpleName}")
+    }
+    // Each rule for a local time apart, since one node holds two of them.
+    def conversion(z: Zoned): String = z match {
+      case i: ToInstant => s"ToInstant under ${i.rule}"
+      case _ => z.getClass.getSimpleName
+    }
+    for (rule <- Seq("ToInstant under EARLIER", "ToInstant under GAP_END", "ToInstantKept");
+        parent <- Seq(classOf[IntArith], classOf[Compare])) {
+      assert(drawn.exists { case (z, above) => conversion(z) == rule && above.contains(parent) },
+        s"no $rule under ${parent.getSimpleName}")
     }
     val conversions = Set("ToLocal", "ToInstant", "ToInstantKept")
     assert(drawn.map(_._1.getClass.getSimpleName).toSet == conversions)
