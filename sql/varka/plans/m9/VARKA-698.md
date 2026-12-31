@@ -6,8 +6,7 @@ Row 698, by the owner's word of 28 November 2026. A wide decimal or a nanosecond
 64-bit words, low then high, in a sixteen-byte slot. At 128 bits on x86 every pair kernel declines,
 because the loops of `VarkaDecimalPairSpikeBenchmark` lose there by two orders: on the EPYC 7763,
 at 4,096 rows, the sum takes 243.5 ns a row with the mask-free carry and the scalar loop 1.1
-(`VarkaDecimalPairSpikeBenchmark-jdk25-runner-epyc7763-128bit-results.txt`). That spike is on
-master: pull request #1799 merged on 28 November 2026, after the row was filed.
+(`VarkaDecimalPairSpikeBenchmark-jdk25-runner-epyc7763-128bit-results.txt`).
 
 The question: can such a value win at 128 bits on x86 at all, once its load and store call nothing
 that C2 leaves to the Vector API's Java code? The decimal pair waits for the answer. Row 662's
@@ -26,10 +25,9 @@ Read again on 29 December 2026 in the JDK 25 sources (`6c48f4ed7`). No Java ran.
 - `lane(k)` and `withLane(k, v)` of `Long128Vector` switch on `k` and call the `extract` and
   `insert` intrinsics with a constant: `movq` or `pextrq`, and `pinsrq`. Each goes through a general
   register. A broadcast of a loaded long is `vpbroadcastq` from memory (`ReplL_mem`).
-- **What is known already.** `VARKA-577.md` 10.4 and 10.5 built a remainder on lane inserts at two
-  lanes. No call was left in Java, and it still ran at 373.3 to 375.4 ns a row on the 7763, because
-  its 200 or so Vector API calls boxed in the shared JVM (2,192 bytes a row). These loops have 15
-  to 50 calls and may not box; the run reads the bytes.
+- **Known already.** `VARKA-577.md` 10.4 and 10.5 built a remainder on lane inserts at two lanes. No
+  call was left in Java, and it still took 373.3 to 375.4 ns a row on the 7763: its 200 or so calls
+  boxed in the shared JVM (2,192 bytes a row). These loops have 15 to 50, so they may not.
 
 ## 3. The design
 
@@ -81,16 +79,13 @@ what `VARKA-577.md` 10.2 does, with its parser:
 1. First it compiles each vector loop alone in a child JVM with the run's flags, reads C2's
    inlining decisions, and writes a line for each: `intrinsic check, <loop>: no call of the
    fallback`, or the calls left in Java.
-2. `REARRANGE` is the control: at two lanes on x86 it must show such calls, or the check proves
-   nothing, and the run says so.
+2. `REARRANGE` is the control: at two lanes on x86 it must show such calls, or the run says so.
 3. After a loop is timed it writes the bytes a row it allocates in the shared JVM, where a loop with
    no call left in Java can still box.
 
 The reference is timed last, in a section of its own, so its Java code cannot disturb the other
-forms' profiles. The scalar loop is first in each table, so `Relative` is the ratio to it.
-
-This departs from the row twice: it reads inlining decisions and not assembly, and it leaves out the
-laptop's reading, since the owner wants no Java there.
+forms' profiles. The scalar loop is first in each table, so `Relative` is the ratio to it. The
+inlining decisions replace the row's assembly, and there is no laptop reading: no Java runs there.
 
 ## 4. Files
 
@@ -99,12 +94,11 @@ catalyst tests; the two decimal spikes each make one helper visible to the packa
 
 ## 5. Tests, and what each is for
 
-- **Every loop agrees with `BigInteger`**, the scalar loops included, at 1 to 28,813 rows, odd
+- **Every loop agrees with `BigInteger`**, the scalar loops included, at 1 to 28,865 rows, odd
   counts among them. The columns hold every pairing of seven edge values in the four words, each in
   every lane, so a wrong carry, borrow or sign shows. Inputs are exactly as long as their rows, so
   a read past the end throws, and the output's bytes past the last row must stay as they were.
-- **The columns reach every outcome**: carry and borrow at both signs, high words equal with the
-  low ones deciding both ways.
+- **The columns reach every outcome**: carry, borrow, and equal high words, both ways.
 - **At 128 bits**, in a JVM of its own, since a runner prefers more long lanes.
 - **The intrinsic check sees a fallback**, in the reference's sum, and a body left out of a loop.
 
@@ -158,6 +152,6 @@ takes 385.7 ns a row for a query that compares two `DECIMAL(38, 10)` columns
 
 ## 7. Sequencing
 
-This plan and the spike in one pull request; the runs' results and section 8 in a second.
+This plan and the spike in one pull request; the results and section 8 in a second.
 
 ## 8. Outcome: open, nothing has run
