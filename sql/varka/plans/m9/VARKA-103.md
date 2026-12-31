@@ -940,3 +940,12 @@ argues for declining the day-time arms at two 64-bit lanes as the two-lane condi
 declines filters. And `extract DAY, HOUR, MINUTE and SECOND together`, which fuses only in part,
 runs at 0.7x of the row path at both widths (66.1 against 47.2 ns a row at 256), so its blend is
 slower than not fusing it. `dt * 1.5` and `dt / 24` stay on the row path here; 103a2 owns them.
+
+**The coarser day-time casts (31 December 2026), the first half of 103c.** `CAST(dt AS INTERVAL
+...)` to every DAY, HOUR and MINUTE end fuses, from a coarser source too, where the stored count
+need not be whole units. The lowering is `x - x % unit` as the whole days plus the whole units of
+the rest, on nodes the engine had, with no guard: Spark raises in no mode, and
+`long_divide.smt2` states the identity and that nothing wraps for every long. So `dt dt` is 90 of
+90. A cast to the operand's own type is the operand, as Spark's is. Owed: the baseline class's
+`CAST(dt AS INTERVAL HOUR)` section at 256 and 128 bits, whose stored numbers are of the row path.
+Left of 103c: decimal to either interval, and day-time to a decimal.

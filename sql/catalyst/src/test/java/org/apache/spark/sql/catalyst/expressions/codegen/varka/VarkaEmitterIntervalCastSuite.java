@@ -263,6 +263,33 @@ public final class VarkaEmitterIntervalCastSuite {
   }
 
   @Test
+  @DisplayName("a day-time interval casts to every other field range as Spark does over every "
+      + "long, in the three modes: whole units of the target's end field, toward zero")
+  void dayTimeToDayTime() {
+    var rnd = new Random(1034);
+    var types = new ArrayList<DayTimeIntervalType>();
+    for (int start = 0; start <= 3; start++) {
+      for (int end = start; end <= 3; end++) {
+        types.add(new DayTimeIntervalType((byte) start, (byte) end));
+      }
+    }
+    for (DayTimeIntervalType from : types) {
+      Attribute dt = VarkaSqlResolve.column("dt", from);
+      for (DayTimeIntervalType to : types) {
+        long unit = unit(to.endField());
+        long[] values = LongStream.concat(LongStream.concat(LongStream.of(namedCells()),
+            LongStream.of(dayTimeValues(unit))), LongStream.concat(
+            LongStream.of(aboutMultiples(unit, rnd)), LongStream.of(drawn(rnd, 1000)))).toArray();
+        // The mode cannot change the answer, so one source runs under all three.
+        for (Enumeration.Value mode : from.equals(DT) ? MODES : List.of(EvalMode.ANSI())) {
+          assertTrue(kernel(cast(dt, to, mode), List.of(dt)).answers(values),
+              from.simpleString() + " to " + to.simpleString() + " " + mode);
+        }
+      }
+    }
+  }
+
+  @Test
   @DisplayName("an overflowing value that sits only in a NULL row never makes the kernel answer "
       + "differently from Spark, which does not evaluate the cast on a null input; the kernel "
       + "may decline such a batch, and the row engine then answers it")

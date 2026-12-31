@@ -433,6 +433,8 @@ final class VarkaProofFiles {
     truncDivDay(out);
     wholeUnits(out, "the whole days of ts + dt and of timestampdiff", NTZ_DAY_ODD << 13);
     wholeUnits(out, "timestampdiff(WEEK, ...)", WEEK_ODD << 13);
+    truncatedTo(out, "HOUR", DateTimeConstants.MICROS_PER_HOUR);
+    truncatedTo(out, "MINUTE", DateTimeConstants.MICROS_PER_MINUTE);
     floorDivUnit(out, "unix_millis(ts)", DateTimeConstants.MICROS_PER_MILLIS);
     floorDivUnit(out, "unix_seconds(ts) and CAST(ts AS BIGINT)",
         DateTimeConstants.MICROS_PER_SECOND);
@@ -814,6 +816,45 @@ final class VarkaProofFiles {
         "(assert (not (= (jlong.div (jlong.shr x " + k + ") " + m + ") (jlong.div x "
             + unit + "))))");
     check(out, "without the small bias they are not x / " + unit, "sat", wrong);
+  }
+
+  /**
+   * The cast of a day-time interval to an HOUR or a MINUTE end, {@code x - x % unit} by Java's
+   * remainder, as {@code VarkaTimeCompiler.truncatedTo} builds it: the whole days {@code q},
+   * whose quotient the section before states, then the whole units {@code p} of the rest. A DAY
+   * end is the first product alone. The identity is stated on the quotients, since a day is
+   * {@code k} units, and the wrapping operations apart from it: the two in one check are past
+   * cvc5, which the linters' job runs on this file.
+   */
+  private static void truncatedTo(StringBuilder out, String field, long unit) {
+    long day = DateTimeConstants.MICROS_PER_DAY;
+    long k = day / unit;
+    out.append("\n; CAST(dt AS INTERVAL ").append(field).append("): x - x % ").append(unit)
+        .append(" = q * ").append(day).append(" + p * ").append(unit).append(", q = x / ")
+        .append(day).append(", p = (x - q * ").append(day).append(") / ").append(unit)
+        .append(";\n; a day is ").append(k).append(" units, so it is q * ").append(k)
+        .append(" + p = x / ").append(unit).append(" where nothing wraps\n");
+    var steps = List.of("(declare-const x Int)", "(assert (jlong.in x))",
+        "(define-fun q () Int (jlong.div x " + day + "))",
+        "(define-fun r () Int (- x (* q " + day + ")))",
+        "(define-fun p () Int (jlong.div r " + unit + "))");
+    var bounded = new ArrayList<>(steps);
+    bounded.add("(assert (not (and (jlong.in (* q " + day + ")) (< (abs r) " + day + "))))");
+    check(out, field + ": the days are a long and the rest is under a day, the bound the "
+        + "compiler states", "unsat", bounded);
+    var identity = new ArrayList<>(steps);
+    identity.add("(assert (not (= (+ (* q " + k + ") p) (jlong.div x " + unit + "))))");
+    check(out, field + ": the units of the days and of the rest are x / " + unit
+        + " for every long x", "unsat", identity);
+    var inRange = new ArrayList<>(steps);
+    inRange.add("(assert (not (and (jlong.in (* p " + unit + ")) (jlong.in (+ (* q " + day
+        + ") (* p " + unit + "))))))");
+    check(out, field + ": neither the product of the rest nor the sum wraps", "unsat", inRange);
+    var floored = List.of("(declare-const x Int)", "(assert (jlong.in x))",
+        "(assert (not (= (- x (jlong.floorMod x " + unit + ")) (- x (jlong.rem x " + unit
+            + ")))))");
+    check(out, field + ": rounding down is not the cast, which rounds toward zero", "sat",
+        floored);
   }
 
   /**

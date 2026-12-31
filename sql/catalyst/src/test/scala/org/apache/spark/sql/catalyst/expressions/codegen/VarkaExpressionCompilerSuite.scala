@@ -63,6 +63,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.{
 import org.apache.spark.sql.catalyst.expressions.objects.StaticInvoke
 import org.apache.spark.sql.catalyst.optimizer.{ConstantFolding, NormalizeNaNAndZero, ReplaceExpressions, UnwrapCastInBinaryComparison}
 import org.apache.spark.sql.catalyst.plans.logical.{LocalRelation, OneRowRelation, Project}
+import org.apache.spark.sql.catalyst.util.DateTimeConstants.{MICROS_PER_DAY, MICROS_PER_MINUTE}
 import org.apache.spark.sql.catalyst.util.IntervalUtils
 import org.apache.spark.sql.internal.SQLConf
 import org.apache.spark.sql.types.{BooleanType, ByteType, DataType, DateType, DayTimeIntervalType, Decimal, DecimalType, DoubleType, FloatType, IntegerType, LongType, ShortType, StringType, TimestampNTZType, TimestampType, TimeType, YearMonthIntervalType}
@@ -3671,7 +3672,7 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
   }
 
   test("a day-time interval literal of a narrower unit reaches the column through the cast " +
-      "type coercion inserts; a coarser end field declines") {
+      "type coercion inserts; a coarser end field truncates") {
     // What the analyzer builds for `dt < INTERVAL '0' SECOND` before the optimizer folds it:
     // the SECOND-typed literal cast up to the column's DAY TO SECOND, which keeps the
     // microseconds whole. The coverage suite compiles the analyzed form, so this is the shape
@@ -3683,12 +3684,21 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
     assert(widened.outputs.asScala.toSeq === Seq(new Compare(CompareOp.LT, longCol, longSlot(0))))
     assert(widened.longLiterals.asScala.toSeq === Seq(0L))
     val coarser = DayTimeIntervalType(DayTimeIntervalType.DAY, DayTimeIntervalType.MINUTE)
-    val narrowed = VarkaExpressionCompiler.compilePartial(
-      Seq(out(DateAdd(d, Literal(1))), out(Greatest(Seq(Cast(dt, coarser), Cast(dt, coarser))))),
-      withLong).get
-    assert(narrowed.specs.asScala.toSeq === Seq(new FusedOutput(0), VarkaOutputSpec.RESIDUAL))
-    assert(narrowed.declines.asScala(1).reason ===
-      "day-time interval narrowed to a coarser end field, which truncates")
+    // `micros - micros % MINUTE`: the whole days, then the whole minutes of the rest.
+    val truncated = VarkaExpressionCompiler.compile(Seq(out(Cast(dt, coarser))), withLong).get
+    assert(truncated.outputTypes.asScala.toSeq === Seq(coarser))
+    truncated.outputs.asScala.head match {
+      case sum: IntArith =>
+        assert((sum.op, sum.mode, sum.laneType) === ((IntOp.ADD, Overflow.WRAP, LaneType.LONG)))
+      case other => fail(s"not a sum of the days and the minutes: $other")
+    }
+    val factors = truncated.longLiterals.asScala.map(_.longValue).toSet
+    assert(factors(MICROS_PER_DAY) && factors(MICROS_PER_MINUTE), factors)
+    // A cast to the column's own type is Spark's identity, never a truncation.
+    val hours = AttributeReference("h", DayTimeIntervalType(DayTimeIntervalType.HOUR))()
+    val same = VarkaExpressionCompiler.compile(
+      Seq(out(Cast(hours, hours.dataType))), withLong :+ hours).get
+    assert(same.outputs.asScala.toSeq === Seq(new ColumnRef(0, LaneType.LONG)))
   }
 
   test("a zoned timestamp column fuses at the long lane, as an NTZ one does") {

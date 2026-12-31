@@ -231,6 +231,26 @@ final class VarkaTimeCompiler {
   }
 
   /**
+   * {@code micros - micros % unit}, Java's remainder, over every long: the day-time interval cast
+   * to a DAY, HOUR or MINUTE end ({@code SparkIntervalUtils.durationToMicros}), which no value
+   * and no mode can fail. With {@code q} the whole days and {@code r = micros - q * D} the rest,
+   * under a day in magnitude and of the count's sign, it is {@code q * D}, and for a unit that
+   * divides a day {@code q * D + (r / unit) * unit}. Each product and the sum are at most the
+   * count in magnitude, so nothing wraps ({@code long_divide.smt2}).
+   */
+  private static VarkaVectorIR truncatedTo(VarkaVectorIR micros, long unit, DeclineSink sink) {
+    long day = DateTimeConstants.MICROS_PER_DAY;
+    VarkaVectorIR days = new IntArith(IntOp.MUL, Overflow.WRAP,
+        VarkaNodeCompiler.wholeUnitsOf(micros, day, sink), sink.longSlot(day));
+    if (unit == day) {
+      return days;
+    }
+    VarkaVectorIR rest = new IntArith(IntOp.SUB, Overflow.WRAP, micros, days);
+    return new IntArith(IntOp.ADD, Overflow.WRAP, days, new IntArith(IntOp.MUL, Overflow.WRAP,
+        new ConstDivide(rest, unit, day), sink.longSlot(unit)));
+  }
+
+  /**
    * {@code CAST(dt AS BIGINT)}; see the arm in {@link #arm}. {@code quotientIsResult} is false
    * when a narrower target's cast reads this quotient and range-checks it
    * ({@code VarkaIntervalCastCompiler.toIntegral}), whose own form the 128-bit baseline has not
@@ -327,17 +347,19 @@ final class VarkaTimeCompiler {
       // The day-time interval's unit relabel, the twin of the year-month MONTH arm: type
       // coercion casts `INTERVAL '0' SECOND` to the column's DAY TO SECOND before comparing, and
       // `castToDayTimeInterval` keeps the microseconds whole for a SECOND end field
-      // (`SparkIntervalUtils.durationToMicros`), so the cast is the child. A coarser end field
-      // truncates to that unit - `micros - micros % unit`, a division - and declines with its
-      // reason rather than falling through as unsupported.
+      // (`SparkIntervalUtils.durationToMicros`), so the cast is the child, as a cast to the
+      // operand's own type is, whatever its end field.
       case Cast c when c.dataType() instanceof DayTimeIntervalType to
-          && to.endField() == DayTimeIntervalType.SECOND()
-          && c.child().dataType() instanceof DayTimeIntervalType ->
+          && c.child().dataType() instanceof DayTimeIntervalType from
+          && (to.endField() == DayTimeIntervalType.SECOND() || to.equals(from)) ->
           () -> VarkaNodeCompiler.compileNode(c.child(), inputs, literals, sink);
-      case Cast c when c.dataType() instanceof DayTimeIntervalType
+      // Any other DAY, HOUR or MINUTE end truncates to that unit, from a finer end field and from
+      // a coarser one alike, since a stored count need not be whole units of its own type.
+      case Cast c when c.dataType() instanceof DayTimeIntervalType to
           && c.child().dataType() instanceof DayTimeIntervalType ->
-          () -> sink.decline(
-              "day-time interval narrowed to a coarser end field, which truncates", c);
+          () -> VarkaIntervalCompiler.dayTimeOperand(
+              c.child(), "the cast interval", inputs, literals, sink)
+              .map(x -> truncatedTo(x, unitMicros(to.endField()), sink));
       // `CAST(dt AS BIGINT)`: the day-time interval's whole units, `v / unit` for the end field's
       // unit over Java's truncating `/` (`IntervalUtils.dayTimeIntervalToLong`). It cannot fail in
       // any mode, so LEGACY, ANSI and TRY are one kernel. A DAY end is the exact division over
