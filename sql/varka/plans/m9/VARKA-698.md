@@ -140,8 +140,8 @@ takes 385.7 ns a row for a query that compares two `DECIMAL(38, 10)` columns
 1. At 128 bits on the 7763 all five forms read `no call of the fallback` in all their loops, and
    `REARRANGE` reads calls left in Java in both.
 2. None of the five allocates over a byte a row in the shared JVM. This is the least sure one.
-3. `BCAST` wins, with `SWAP` within 1.3 of it. `LANE` and `INSERT` are slower than `SWAP` in ADD:
-   an insert is two micro-operations and crosses from the general registers.
+3. `BCAST` is the load that wins, with `SWAP` within 1.3 of it. `LANE` and `INSERT` are slower than
+   `SWAP` in ADD: an insert is two micro-operations and crosses from the general registers.
 4. Against the scalar loop the best form is level in ADD. The scalar sum takes about 3.5
    cycles a row; 17 vector operations for two rows on four pipes take at least 2.1.
 5. In LT the best form is level with `S_BITS` and wins over `S` past L2 by 3 times or more.
@@ -154,4 +154,6 @@ takes 385.7 ns a row for a query that compares two `DECIMAL(38, 10)` columns
 
 This plan and the spike in one pull request; the results and section 8 in a second.
 
-## 8. Outcome: open, nothing has run
+## 8. Outcome
+
+*Open: nothing has run.*
