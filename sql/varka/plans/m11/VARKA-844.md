@@ -221,14 +221,15 @@ cases and not in the old ones.
 **844a**: timing whole corpora with both options is the gate's business (row 846). For this part
 three pairs in `VarkaGroupingBenchmark`: `year(d), year(d2), month(d)`; eight fields of
 two dates in turn; and the 64 outputs of 2.4 in an order that mixes them with 64 of another date.
-Off against on, once at 256 and once at 128 bits:
+Off against on, once at 256, once at 128 and once at 512 bits:
 
     gh workflow run benchmark.yml -R vecbricks/varka --ref master -f pr=<n> -f jdk=25 \
       -f expected-cpu="AMD EPYC 7763" -f create-commit=false -f class=VarkaGroupingBenchmark
 
-and with `-f extra-java-options=-XX:MaxVectorSize=16`. **If one of the three is slower gathered** by
-over `t` of `PLAN.md` 4, the price is wrong there; the part merges with the option off and section 9
-gives the pair to row 846, which may correct one price.
+with `-f extra-java-options=-XX:MaxVectorSize=16`, and with `-f expected-cpu="AMD EPYC 9V45"` for
+512 bits. **If one of the three is slower gathered** at a width by over that width's `t` of
+`PLAN.md` 4, the price is wrong there; the part merges with the option off and section 9 gives the
+pair to row 846, which may correct one price.
 
 **844b**: `VarkaCompileBenchmark` and `VarkaFirstRunBenchmark`, one run each per setting tried, at
 most four settings, with the same command. Both arms are in one run, on one machine.

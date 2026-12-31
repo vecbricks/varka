@@ -97,10 +97,12 @@ through every child, a plain sum's too, so a calendar function above still finds
 `year` over a day moved by a column and then by two literals.
 
 **The first step decides these eight and `gather-add`.** `VarkaRulePairsBenchmark` times the left
-form against the right one (5, 6). **Kept** if B/A is at most `1 - t` at 256 bits in both runs, and
-at most `1 + t` at 128 bits, where `t` is the noise that row 845c measured and wrote into `PLAN.md`
-4 (3% at least). Otherwise they are not added, the results stay committed, and section 9 says so. No
-hoisting of sums is built in this row: that is an emitter change with bytes of its own.
+form against the right one (5, 6). **Kept** if B/A is at most `1 - t` at 512 bits in both runs, and
+at most `1 + t` at 256 and at 128 bits, where `t` is the noise that row 845c measured for the width
+and wrote into `PLAN.md` 4 (3% at least). (*Until 1 January 2027 the gain had to show at 256 bits.
+The owner's answer to question 8 puts it at 512; a rule dropped here for want of a gain at 256 could
+not help the gate there.*) Otherwise they are not added, the results stay committed, and section 9
+says so. No hoisting of sums is built in this row: that is an emitter change with bytes of its own.
 
 ### 3.3 840b: a part of a date by itself
 
@@ -265,7 +267,8 @@ it together, `year(make_date(y, m, d))`.
     gh workflow run benchmark.yml -R vecbricks/varka --ref master -f pr=<n> -f jdk=25 \
       -f expected-cpu="AMD EPYC 7763" -f create-commit=false -f class=VarkaRulePairsBenchmark
 
-and the same with `-f extra-java-options=-XX:MaxVectorSize=16`; each twice.
+and the same with `-f extra-java-options=-XX:MaxVectorSize=16`, and the same with `-f
+expected-cpu="AMD EPYC 9V45"` for 512 bits; each twice.
 
 ### 6.1 Predictions, registered before the run
 
