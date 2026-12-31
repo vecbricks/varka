@@ -20,7 +20,7 @@ package org.apache.spark.sql.execution
 import scala.jdk.CollectionConverters._
 import scala.jdk.OptionConverters._
 
-import org.apache.spark.{PartitionEvaluator, PartitionEvaluatorFactory}
+import org.apache.spark.{PartitionEvaluator, PartitionEvaluatorFactory, TaskContext}
 import org.apache.spark.internal.Logging
 import org.apache.spark.rdd.RDD
 import org.apache.spark.sql.catalyst.InternalRow
@@ -292,7 +292,8 @@ private[sql] class VarkaColumnarToRowEvaluatorFactory(
     sessionEmit: VarkaSessionEmit = VarkaSessionEmit.DEFAULTS,
     warmupEnabled: Boolean = false,
     readsArrowCache: Boolean = false,
-    sessionTimeZone: String = "UTC")
+    sessionTimeZone: String = "UTC",
+    blockBytes: Int = VarkaBlockRowWriter.BLOCK_BYTES)
     extends PartitionEvaluatorFactory[ColumnarBatch, InternalRow] with Logging {
 
   override def createEvaluator(): PartitionEvaluator[ColumnarBatch, InternalRow] = {
@@ -324,9 +325,15 @@ private[sql] class VarkaColumnarToRowEvaluatorFactory(
     }
 
     // Writes the rows of an all-fused batch, or null where a type has no loop there and `toRow`
-    // copies them one at a time.
-    private lazy val blockWriter: VarkaBlockRowWriter = VarkaBlockRowWriter.of(
-      projectList.map(_.dataType).toArray, VarkaBlockRowWriter.BLOCK_BYTES)
+    // copies them one at a time. First asked for once a kernel batch is there, so its listener is
+    // added after the one that frees the batches, and runs before it: the last added runs first.
+    private lazy val blockWriter: VarkaBlockRowWriter = {
+      val writer = VarkaBlockRowWriter.of(projectList.map(_.dataType).toArray, blockBytes)
+      if (writer != null) {
+        TaskContext.get().addTaskCompletionListener[Unit](_ => writer.close())
+      }
+      writer
+    }
 
     private val kernels = new VarkaKernelEvaluator(
       projectList, childOutput, offHeapColumnVectorEnabled, "ProjectToRow",

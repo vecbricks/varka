@@ -62,18 +62,19 @@ class VarkaRowConsumersSuite extends VarkaMaybeThrows with VarkaTestWatchdog {
   private val ints = s"SELECT date_add(d, 3) AS a, i + 1 AS b, i - 7 AS c FROM $table"
 
   /**
-   * Varka's answer is Spark's, over a plan with a node all of whose entries one kernel computes:
-   * the form whose rows are written a block at a time.
+   * Varka's answer is Spark's, over a plan with a node all of whose entries one kernel computes,
+   * the form whose rows are written a block at a time, and each such node's kernel ran.
    */
   private def check(query: String): Unit = {
     val actual = varkaSpark.sql(query)
     checkAnswer(actual, expectedSql(query, actual))
     val plan = actual.queryExecution.executedPlan
-    val blocks = collectFirst(plan) {
+    val blocks = collect(plan) {
       case v: VarkaColumnarToRowExec if v.classification.isPresent &&
         v.classification.get.specs.asScala.forall(_.isInstanceOf[FusedOutput]) => v
     }
     assert(blocks.nonEmpty, s"no Varka row node that fuses whole in the plan of $query:\n$plan")
+    blocks.foreach(node => assert(node.metrics("numVarkaBatches").value > 0, node))
   }
 
   test("collect, limit, a sort, a grouping, a shuffle and a union over the node's rows") {
