@@ -1454,7 +1454,7 @@ public class VarkaDecimalRemainderSpikeBenchmark extends VarkaBenchmarkBase {
    * loaders were given. Under {@code spark-submit}, which is how the benchmark workflow runs a
    * benchmark, the test jars that hold the probe come in through {@code --jars} and are only there.
    */
-  private static String childClassPath() {
+  static String childClassPath() {
     var entries = new LinkedHashSet<String>();
     for (String entry : System.getProperty("java.class.path").split(File.pathSeparator)) {
       if (!entry.isEmpty()) {
