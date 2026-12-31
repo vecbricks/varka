@@ -1,0 +1,14 @@
+benchmark:   VarkaNeverSlowerBenchmark, shard 0 of 8 at 256 bits, the gate of VARKA-680
+where:       a GitHub-hosted runner, through .github/workflows/varka-never-slower.yml
+run:         https://github.com/vecbricks/varka/actions/runs/52997580073 (attempt 1, dispatched by hand)
+commit:      c17d85f4e7a (master of vecbricks/varka)
+date:        2026-12-31T16:14:35Z (the run's start)
+cpu:         AMD EPYC 9V45 96-Core Processor, 4 cores
+vector:      MaxVectorSize=64 UseAVX=3 (the JVM's defaults); the benchmark ran at 256 bits
+planted row: none
+files:       VARKA-680-gate-52997580073-jvm-1.txt to -jvm-3.txt, the artifact's 256-0-1.txt to 256-0-3.txt
+             unchanged. One JVM wrote each: the first times all 159 rows of the shard, the other two
+             the suspects among them again.
+verdict:     46 projections slow, no predicate. Printed again from the three files by
+             dev/varka_never_slower.py check --width 256 VARKA-680-gate-52997580073-jvm-*.txt
+             whose --out file is byte for byte the one in the run's report.
