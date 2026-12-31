@@ -141,7 +141,10 @@ class VarkaTimestampNanosSuite extends QueryTest with VarkaSharedSessions with V
   }
 
   test("the date and the hour of an instant are read in the session time zone") {
-    val fields = "SELECT i, CAST(z9 AS DATE) AS d, hour(z9) AS h, year(z9) AS y FROM varka_nanos"
+    // The offset of 1677 in America/Los_Angeles has seconds.
+    val fields = "SELECT i, CAST(z9 AS DATE) AS d, hour(z9) AS h, year(z9) AS y, " +
+      (precisions.map(p => s"extract(SECOND FROM z$p)") :+ "extract(SECOND FROM n9)")
+        .mkString(", ") + " FROM varka_nanos"
     inZone("+05:45")(checkServed(fields))
     // A batch of ten thousand years needs the zone's whole table, which some hosts leave to the
     // row engine.
@@ -238,9 +241,10 @@ class VarkaTimestampNanosSuite extends QueryTest with VarkaSharedSessions with V
     }
   }
 
-  test("each comparison fuses under the default options", PinsDefaults) {
+  test("each comparison and extract(SECOND) fuse under the default options", PinsDefaults) {
     inZone("UTC") {
-      for (query <- compared.map(e => s"SELECT $e AS v FROM varka_nanos") :+ comparingFilter) {
+      val entries = compared ++ Seq("extract(SECOND FROM n9)", "extract(SECOND FROM z9)")
+      for (query <- entries.map(e => s"SELECT $e AS v FROM varka_nanos") :+ comparingFilter) {
         val plan = varkaSpark.sql(query).queryExecution.executedPlan
         assert(VarkaSqlBenchmarkBase.fusion(plan).toScala === Some(Fusion.WHOLE), query)
       }

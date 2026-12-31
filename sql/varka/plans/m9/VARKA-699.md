@@ -553,6 +553,20 @@ second word added before the multiplication. The library's day is `ClockFields`'
 microsecond kernel's own, so the results are compared and not the code. **Done when** `extract` and
 `hour` fuse; row 673 has the rest of the fields.
 
+**Built on 31 December 2026** on `varka-699g-second`, over part d, whose allocation suite and family
+text it extends. `VarkaNanosCompiler` holds the form and `VarkaDecimalCompiler` one arm. `hour` was
+fused by part a2, and `extract(HOUR)` is now held to the same kernel, which reads the first word
+alone. It differs from the plan above in these places:
+
+- The coverage rows of `hour` are row 673's, whose suites hold every field; none is added here.
+- The arms of `VarkaTimeCompiler` and `VarkaZoneCompiler` stay the microsecond type's. This class
+  asks the switch of the same family for each kind.
+- vechrono's `secondParts` takes the minute away by one division and its multiplication by halves.
+  Ours goes by the day, as the microsecond kernel does, so that a query with both shares the node.
+  The answers are one.
+- At two long lanes on x86 it fuses, as the microsecond type's does. Its timing is owed there and
+  at 256 bits, in `VarkaTimestampNanosFieldsBaselineBenchmark`.
+
 ### 5.8 Part h: a filter keeps the struct
 
 **Branch:** `varka-699h-compaction` from master after 699a merged.
@@ -791,4 +805,4 @@ so.
 
 ## 9. Outcome
 
-Parts a, a2, b, n and d are built; section 5 records each beside its plan. Nothing is measured.
+Parts a, a2, b, n, d and g are built; section 5 records each beside its plan. Nothing is measured.

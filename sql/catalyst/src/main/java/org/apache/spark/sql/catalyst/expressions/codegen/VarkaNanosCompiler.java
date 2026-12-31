@@ -34,6 +34,7 @@ import org.apache.spark.sql.catalyst.expressions.If;
 import org.apache.spark.sql.catalyst.expressions.Least;
 import org.apache.spark.sql.catalyst.expressions.Literal;
 import org.apache.spark.sql.catalyst.expressions.RuntimeReplaceable;
+import org.apache.spark.sql.catalyst.expressions.SecondWithFractionNanos;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.NanosWords;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.IfElse;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes.IsNotNull;
@@ -41,13 +42,17 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNo
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.WidenLane;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDerivedKind;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaFamily;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.IntArith;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.ColumnRef;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.NullValue;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaTypes;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.CompareOp;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Cond;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IntOp;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LaneType;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Overflow;
+import org.apache.spark.sql.catalyst.util.DateTimeConstants;
 import org.apache.spark.sql.types.DataType;
 import org.apache.spark.sql.types.DataTypes;
 import org.apache.spark.sql.types.TimestampLTZNanosType;
@@ -84,13 +89,17 @@ final class VarkaNanosCompiler {
   /**
    * The family's claim: a cast of a nanosecond timestamp to the microsecond type of its kind, or to
    * {@code DATE}. A cast to the other kind's microsecond type moves the value by the session time
-   * zone; it is claimed to decline by name.
+   * zone; it is claimed to decline by name. {@code extract(SECOND)} is claimed to decline outside
+   * the decimal compiler, which alone lowers it ({@link #secondsWithNanos}).
    */
   static @Nullable VarkaFamilyArm arm(
       Expression e,
       VarkaSlotTable inputs,
       VarkaSlotTable literals,
       DeclineSink sink) {
+    if (e instanceof SecondWithFractionNanos s) {
+      return () -> sink.decline(VarkaZoneCompiler.FRACTION_REASON, s);
+    }
     if (!(e instanceof Cast c) || !VarkaTypes.isNanos(c.child().dataType())) {
       return null;
     }
@@ -135,6 +144,26 @@ final class VarkaNanosCompiler {
   static Optional<VarkaVectorIR> micros(
       Expression e, VarkaSlotTable inputs, DeclineSink sink) {
     return word(e, VarkaDerivedKind.NANOS_MICROS, inputs, sink);
+  }
+
+  /**
+   * {@code extract(SECOND FROM ts)}, the unscaled value of its {@code DECIMAL(11, 9)}: the
+   * microseconds of the local minute times a thousand, and the second word, so 0 to
+   * 59,999,999,999. An offset is whole seconds, so the zone moves the first word alone. As the
+   * microsecond type's, it is the zone family's for an instant and the time family's otherwise.
+   */
+  static Optional<VarkaVectorIR> secondsWithNanos(
+      SecondWithFractionNanos s, VarkaSlotTable inputs, DeclineSink sink) {
+    boolean instant = microsType(s.child().dataType()).equals(DataTypes.TimestampType);
+    return VarkaNodeCompiler.inFamily(instant ? VarkaFamily.ZONE : VarkaFamily.TIME,
+        () -> parts(s.child(), inputs, sink).flatMap(p -> {
+          Optional<VarkaVectorIR> local = instant
+              ? VarkaZoneCompiler.toLocal(s, s.timeZoneId(), p.micros(), sink)
+              : Optional.of(p.micros());
+          return local.map(t -> new IntArith(IntOp.ADD, Overflow.WRAP,
+              new IntArith(IntOp.MUL, Overflow.WRAP, VarkaTimeCompiler.microsOfLocalMinute(t, sink),
+                  sink.longSlot(DateTimeConstants.NANOS_PER_MICROS)), p.nanos()));
+        }), s, sink);
   }
 
   /** {@code left op right}, two nanosecond timestamps of one kind ({@link NanosWords#compare}). */

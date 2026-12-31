@@ -144,9 +144,9 @@ public enum VarkaFamily {
   NANOS("nanoseconds", "nanos", "every kernel that reads a TIMESTAMP_NTZ or TIMESTAMP_LTZ column"
       + " of precision 7 to 9: its IS NULL and IS NOT NULL, its comparisons, IN and BETWEEN, and"
       + " its casts to the microsecond type of its kind and to DATE, which the clock and calendar"
-      + " fields read, and coalesce, ifnull and nvl of such columns; the predicate family holds the"
-      + " null tests and the comparisons too, the condition family the choices, and the family of"
-      + " the microsecond type's own cast to DATE that cast"),
+      + " fields read, extract(SECOND), and coalesce, ifnull and nvl of such columns; the predicate"
+      + " family holds the null tests and the comparisons too, the condition family the choices,"
+      + " and the family of the microsecond type's own cast to DATE and extract(SECOND) those two"),
   /** {@code VarkaHashCompiler}. */
   HASH("hash", "hash", "hash and xxhash64 over boolean, tinyint, smallint, int, bigint, float,"
       + " double, date, timestamp, timestamp_ntz, time, the interval types and a decimal of"

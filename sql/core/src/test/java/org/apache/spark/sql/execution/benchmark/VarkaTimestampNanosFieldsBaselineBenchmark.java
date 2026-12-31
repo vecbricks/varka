@@ -75,7 +75,7 @@ public class VarkaTimestampNanosFieldsBaselineBenchmark extends VarkaTimestampBa
     return List.of(
         Form.nanosLead("extract(HOUR FROM ts@)", Fusion.WHOLE, instantsOverTenYears()),
         Form.nanos("extract(MINUTE FROM ts@)", "", Fusion.WHOLE),
-        Form.nanos("extract(SECOND FROM ts@)", "", Fusion.NONE),
+        Form.nanos("extract(SECOND FROM ts@)", "", Fusion.WHOLE),
         Form.nanos("second(ts@)", "", Fusion.WHOLE),
         Form.nanos("year(ts@)", "", Fusion.WHOLE),
         Form.nanos("quarter(ts@)", "", Fusion.WHOLE),
@@ -88,7 +88,7 @@ public class VarkaTimestampNanosFieldsBaselineBenchmark extends VarkaTimestampBa
         Form.nanos("last_day(ts@)", "", Fusion.WHOLE),
         Form.nanos("next_day(ts@, 'MONDAY')", "", Fusion.WHOLE),
         Form.nanosNtz("extract(HOUR FROM nt@)", "", Fusion.WHOLE),
-        Form.nanosNtz("extract(SECOND FROM nt@)", "", Fusion.NONE),
+        Form.nanosNtz("extract(SECOND FROM nt@)", "", Fusion.WHOLE),
         Form.nanosNtz("year(nt@)", "", Fusion.WHOLE),
         Form.twin("extract(HOUR FROM ntz@)", Fusion.WHOLE),
         Form.twin("second(ntz@)", Fusion.WHOLE),
