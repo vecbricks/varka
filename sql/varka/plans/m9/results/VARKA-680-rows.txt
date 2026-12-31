@@ -1,0 +1,608 @@
+VARKA-680-ROWS: where the time of a row goes when the consumer of a projection reads rows.
+Probe: VarkaRowHandoverProbe on the scratch branch scratch-680-rows of the fork (121fe836430 for
+the first run, 03984397194 for the second), over master c17d85f4e7a, 256 bits, one task, 1 row in
+10 null. m10k: 1000000 rows in batches of 10000; m1k: the same in batches of 1000; one: 10000 rows
+in one batch. An arm ends in rdd.count(). Values are milliseconds, which for m10k and m1k are also
+ns a row: the best of 21 rounds and, in brackets, the median, each the median over the JVMs; the
+last number is the spread of the best over the JVMs. Each arm was warmed for one second.
+
+== run 53006349975, Intel Xeon Platinum 8370C, 3 JVMs
+-- -: SELECT 1
+  off                                     7.4 (8.8)   0.2
+  on                                      5.9 (7.1)   1.0
+-- m10k: date_add(d, 3)
+  spark: scan to rows                    25.1 (25.8)   0.3
+  spark: row path                        42.6 (43.6)   0.8
+  spark: max                             24.2 (24.8)   0.7
+  varka: scan to batches                  6.2 (6.8)   0.4
+  varka: columns                          7.1 (7.9)   0.3
+  varka: columns, row views              14.7 (15.3)   0.2
+  varka: columns, rows one at a time     29.7 (30.4)   0.4
+  varka: row node                        49.5 (50.7)   4.8
+  varka: columns, generated rows         38.9 (40.1)   0.5
+  varka: max                             45.2 (45.8)   4.1
+  varka: max, generated rows             18.7 (19.3)   0.5
+  varka: columns, rows by the block      17.9 (18.6)   0.6
+-- m10k: CAST(l AS TIMESTAMP)
+  spark: scan to rows                    25.4 (25.9)   1.2
+  spark: row path                        43.1 (44.1)   0.5
+  spark: max                             25.0 (25.5)   0.3
+  varka: scan to batches                  6.3 (6.7)   0.5
+  varka: columns                          8.2 (8.6)   0.3
+  varka: columns, row views              15.8 (16.4)   0.6
+  varka: columns, rows one at a time     32.6 (33.2)   0.9
+  varka: row node                        49.9 (51.2)   4.2
+  varka: columns, generated rows         40.1 (41.0)   0.3
+  varka: max                             46.5 (47.5)   3.4
+  varka: max, generated rows             19.4 (20.1)   0.8
+  varka: columns, rows by the block      18.6 (19.6)   0.6
+-- m10k: x / 3.0D
+  spark: scan to rows                    27.8 (28.9)   1.7
+  spark: row path                        46.2 (47.0)   0.9
+  spark: max                             25.8 (26.6)   0.5
+  varka: scan to batches                  6.2 (6.7)   0.4
+  varka: columns                          7.6 (8.1)   0.2
+  varka: columns, row views              15.1 (15.7)   0.7
+  varka: columns, rows one at a time     32.1 (33.0)   0.9
+  varka: row node                        50.8 (51.8)   4.8
+  varka: columns, generated rows         40.2 (41.1)   0.2
+  varka: max                             47.8 (48.9)   3.2
+  varka: max, generated rows             19.3 (20.2)   0.2
+  varka: columns, rows by the block      18.2 (19.2)   0.8
+-- m10k: dayofweek(d)
+  spark: scan to rows                    31.2 (31.9)   1.6
+  spark: row path                        64.6 (65.5)   0.8
+  spark: max                             45.6 (46.1)   1.8
+  varka: scan to batches                  5.9 (6.3)   0.2
+  varka: columns                          6.7 (6.9)   0.2
+  varka: columns, row views              14.1 (14.5)   0.1
+  varka: columns, rows one at a time     32.4 (33.0)   0.6
+  varka: row node                        50.4 (51.0)   4.7
+  varka: columns, generated rows         38.1 (38.7)   0.3
+  varka: max                             45.9 (46.6)   3.0
+  varka: max, generated rows             18.0 (18.4)   0.7
+  varka: columns, rows by the block      17.3 (17.6)   0.6
+-- m10k: coalesce(d9, d9s4)
+  spark: scan to rows                    47.4 (48.1)   2.5
+  spark: row path                        73.9 (74.4)   1.0
+  spark: max                             55.2 (55.7)   0.5
+  varka: scan to batches                  8.2 (8.6)   0.1
+  varka: columns                         13.5 (14.1)   0.4
+  varka: columns, row views              21.0 (21.6)   0.5
+  varka: columns, rows one at a time     74.1 (75.0)   1.8
+  varka: row node                        93.2 (94.5)   5.0
+  varka: columns, generated rows         82.3 (83.1)   2.9
+  varka: max                             96.2 (97.2)   4.6
+  varka: max, generated rows             46.6 (47.6)   7.5
+  varka: columns, rows by the block      24.8 (25.4)   0.7
+-- m10k: CAST(l AS DECIMAL(38, 4))
+  spark: scan to rows                    31.9 (32.3)   1.5
+  spark: row path                        93.4 (94.4)   1.6
+  spark: max                             36.6 (37.2)   2.3
+  varka: scan to batches                  6.1 (6.5)   0.2
+  varka: columns                          7.8 (8.2)   0.1
+  varka: columns, row views              15.1 (15.9)   0.2
+  varka: columns, rows one at a time    116.9 (117.5)   3.2
+  varka: row node                       138.2 (139.4)   8.6
+  varka: columns, generated rows        125.4 (126.3)   3.1
+  varka: max                            174.5 (175.9)   6.4
+  varka: max, generated rows             78.3 (79.0)   2.6
+-- one: date_add(d, 3)
+  spark: scan to rows                     3.8 (3.9)   0.1
+  spark: row path                         3.9 (4.2)   0.1
+  spark: max                              3.7 (3.9)   0.1
+  varka: scan to batches                  3.3 (3.6)   0.1
+  varka: columns                          3.9 (4.1)   0.1
+  varka: columns, row views               4.0 (4.2)   0.1
+  varka: columns, rows one at a time      4.4 (4.6)   0.1
+  varka: row node                         4.5 (4.8)   0.1
+  varka: columns, generated rows          4.2 (4.5)   0.1
+  varka: max                              4.6 (4.8)   0.1
+  varka: max, generated rows              4.0 (4.1)   0.1
+  varka: columns, rows by the block       4.0 (4.1)   0.0
+-- one: CAST(l AS TIMESTAMP)
+  spark: scan to rows                     3.7 (3.9)   0.1
+  spark: row path                         3.8 (4.1)   0.1
+  spark: max                              3.7 (3.8)   0.2
+  varka: scan to batches                  3.3 (3.5)   0.1
+  varka: columns                          3.8 (4.0)   0.2
+  varka: columns, row views               4.0 (4.1)   0.1
+  varka: columns, rows one at a time      4.4 (4.5)   0.1
+  varka: row node                         4.5 (4.7)   0.1
+  varka: columns, generated rows          4.2 (4.4)   0.1
+  varka: max                              4.6 (4.7)   0.1
+  varka: max, generated rows              4.1 (4.2)   0.1
+  varka: columns, rows by the block       4.0 (4.1)   0.1
+-- one: x / 3.0D
+  spark: scan to rows                     3.7 (3.8)   0.1
+  spark: row path                         3.9 (4.0)   0.1
+  spark: max                              3.6 (3.8)   0.1
+  varka: scan to batches                  3.3 (3.4)   0.1
+  varka: columns                          3.7 (4.0)   0.1
+  varka: columns, row views               3.9 (4.0)   0.1
+  varka: columns, rows one at a time      4.3 (4.4)   0.2
+  varka: row node                         4.4 (4.6)   0.1
+  varka: columns, generated rows          4.1 (4.3)   0.1
+  varka: max                              4.3 (4.6)   0.1
+  varka: max, generated rows              3.9 (4.1)   0.1
+  varka: columns, rows by the block       3.8 (4.1)   0.1
+-- one: dayofweek(d)
+  spark: scan to rows                     3.7 (3.8)   0.1
+  spark: row path                         4.0 (4.2)   0.1
+  spark: max                              3.8 (4.0)   0.0
+  varka: scan to batches                  3.3 (3.4)   0.0
+  varka: columns                          3.6 (3.8)   0.1
+  varka: columns, row views               3.7 (3.9)   0.1
+  varka: columns, rows one at a time      4.1 (4.4)   0.1
+  varka: row node                         4.3 (4.5)   0.1
+  varka: columns, generated rows          4.0 (4.2)   0.1
+  varka: max                              4.4 (4.5)   0.1
+  varka: max, generated rows              3.9 (4.0)   0.1
+  varka: columns, rows by the block       3.8 (3.9)   0.0
+-- one: coalesce(d9, d9s4)
+  spark: scan to rows                     3.8 (4.0)   0.1
+  spark: row path                         4.1 (4.3)   0.1
+  spark: max                              3.9 (4.1)   0.1
+  varka: scan to batches                  3.2 (3.4)   0.1
+  varka: columns                          3.9 (4.1)   0.1
+  varka: columns, row views               4.0 (4.1)   0.1
+  varka: columns, rows one at a time      4.7 (4.9)   0.1
+  varka: row node                         4.9 (5.1)   0.1
+  varka: columns, generated rows          4.6 (4.7)   0.2
+  varka: max                              4.9 (5.2)   0.1
+  varka: max, generated rows              4.3 (4.4)   0.1
+  varka: columns, rows by the block       4.0 (4.1)   0.1
+-- one: CAST(l AS DECIMAL(38, 4))
+  spark: scan to rows                     3.6 (3.8)   0.1
+  spark: row path                         4.3 (4.5)   0.1
+  spark: max                              3.7 (3.9)   0.1
+  varka: scan to batches                  3.2 (3.4)   0.0
+  varka: columns                          3.7 (4.0)   0.1
+  varka: columns, row views               3.8 (4.0)   0.0
+  varka: columns, rows one at a time      5.1 (5.4)   0.0
+  varka: row node                         5.2 (5.5)   0.1
+  varka: columns, generated rows          5.0 (5.2)   0.0
+  varka: max                              5.7 (6.0)   0.0
+  varka: max, generated rows              4.6 (4.7)   0.1
+-- m1k: date_add(d, 3)
+  spark: scan to rows                    30.5 (31.0)   2.0
+  spark: row path                        45.1 (45.7)   0.3
+  spark: max                             25.8 (26.3)   0.4
+  varka: scan to batches                  5.1 (5.5)   0.3
+  varka: columns                          5.7 (6.0)   0.2
+  varka: columns, row views              13.2 (13.5)   0.2
+  varka: columns, rows one at a time     31.5 (32.0)   0.4
+  varka: row node                        50.4 (50.8)   4.0
+  varka: columns, generated rows         37.0 (37.9)   1.2
+  varka: max                             45.8 (46.8)   2.7
+  varka: max, generated rows             16.3 (16.9)   0.3
+  varka: columns, rows by the block      16.3 (16.8)   0.2
+-- m1k: CAST(l AS TIMESTAMP)
+  spark: scan to rows                    31.1 (31.7)   1.8
+  spark: row path                        45.0 (45.5)   0.6
+  spark: max                             25.7 (26.0)   0.6
+  varka: scan to batches                  5.3 (5.7)   0.4
+  varka: columns                          7.1 (7.5)   0.3
+  varka: columns, row views              14.4 (14.7)   0.3
+  varka: columns, rows one at a time     31.2 (31.7)   1.6
+  varka: row node                        49.4 (49.9)   3.5
+  varka: columns, generated rows         38.3 (39.0)   1.7
+  varka: max                             44.4 (45.6)   1.9
+  varka: max, generated rows             18.0 (18.6)   1.0
+  varka: columns, rows by the block      17.9 (18.2)   0.7
+-- m1k: x / 3.0D
+  spark: scan to rows                    30.6 (31.0)   1.8
+  spark: row path                        45.3 (45.6)   0.5
+  spark: max                             24.7 (25.2)   0.7
+  varka: scan to batches                  5.2 (5.6)   0.3
+  varka: columns                          6.6 (7.0)   0.1
+  varka: columns, row views              14.0 (14.5)   0.3
+  varka: columns, rows one at a time     30.8 (31.5)   0.2
+  varka: row node                        48.8 (49.6)   3.8
+  varka: columns, generated rows         38.1 (39.1)   2.1
+  varka: max                             45.6 (46.4)   2.8
+  varka: max, generated rows             18.0 (18.5)   0.6
+  varka: columns, rows by the block      17.3 (17.7)   1.1
+-- m1k: dayofweek(d)
+  spark: scan to rows                    30.7 (31.1)   1.6
+  spark: row path                        64.4 (64.9)   0.0
+  spark: max                             44.8 (45.3)   1.7
+  varka: scan to batches                  5.1 (5.7)   0.2
+  varka: columns                          6.0 (6.2)   0.2
+  varka: columns, row views              13.4 (13.8)   0.3
+  varka: columns, rows one at a time     31.4 (32.1)   0.4
+  varka: row node                        50.6 (51.2)   4.4
+  varka: columns, generated rows         37.1 (37.8)   1.3
+  varka: max                             46.2 (46.8)   3.4
+  varka: max, generated rows             16.4 (17.2)   0.5
+  varka: columns, rows by the block      16.4 (17.0)   0.2
+-- m1k: coalesce(d9, d9s4)
+  spark: scan to rows                    47.1 (47.6)   2.6
+  spark: row path                        69.7 (70.3)   1.2
+  spark: max                             54.7 (55.5)   3.1
+  varka: scan to batches                  7.7 (8.0)   0.0
+  varka: columns                         13.1 (13.6)   0.1
+  varka: columns, row views              20.7 (21.1)   0.3
+  varka: columns, rows one at a time     71.6 (72.1)   5.7
+  varka: row node                        91.3 (91.8)   1.3
+  varka: columns, generated rows         79.7 (80.7)   4.3
+  varka: max                             94.3 (95.1)   0.6
+  varka: max, generated rows             45.5 (46.3)   8.5
+  varka: columns, rows by the block      23.9 (24.3)   0.5
+-- m1k: CAST(l AS DECIMAL(38, 4))
+  spark: scan to rows                    31.5 (32.1)   1.3
+  spark: row path                        93.1 (94.1)   2.5
+  spark: max                             35.2 (35.5)   0.2
+  varka: scan to batches                  5.6 (5.9)   0.3
+  varka: columns                          7.2 (7.6)   0.2
+  varka: columns, row views              14.8 (15.1)   0.4
+  varka: columns, rows one at a time    116.4 (117.2)   4.2
+  varka: row node                       135.3 (136.1)   7.3
+  varka: columns, generated rows        124.8 (125.5)   1.6
+  varka: max                            177.8 (178.3)   7.5
+  varka: max, generated rows             75.5 (76.0)   7.3
+
+== run 53006349975, Intel Xeon Platinum 8370C, Arrow's bounds and null checks off, 1 JVM
+-- -: SELECT 1
+  off                                     6.7 (8.9)   0.0
+  on                                      5.8 (6.4)   0.0
+-- m10k: date_add(d, 3)
+  spark: scan to rows                    22.2 (22.5)   0.0
+  spark: row path                        36.5 (37.4)   0.0
+  spark: max                             20.3 (21.1)   0.0
+  varka: scan to batches                  6.1 (6.6)   0.0
+  varka: columns                          7.2 (7.5)   0.0
+  varka: columns, row views              14.3 (14.9)   0.0
+  varka: columns, rows one at a time     26.7 (27.4)   0.0
+  varka: row node                        43.8 (45.1)   0.0
+  varka: columns, generated rows         34.7 (35.7)   0.0
+  varka: max                             39.4 (40.7)   0.0
+  varka: max, generated rows             10.3 (11.1)   0.0
+  varka: columns, rows by the block      26.2 (26.6)   0.0
+-- m10k: CAST(l AS TIMESTAMP)
+  spark: scan to rows                    22.1 (22.7)   0.0
+  spark: row path                        39.1 (39.7)   0.0
+  spark: max                             21.0 (21.4)   0.0
+  varka: scan to batches                  6.1 (6.4)   0.0
+  varka: columns                          7.9 (8.4)   0.0
+  varka: columns, row views              15.6 (16.0)   0.0
+  varka: columns, rows one at a time     27.7 (28.2)   0.0
+  varka: row node                        44.9 (45.8)   0.0
+  varka: columns, generated rows         34.9 (35.9)   0.0
+  varka: max                             40.8 (41.7)   0.0
+  varka: max, generated rows             11.6 (12.0)   0.0
+  varka: columns, rows by the block      18.9 (19.6)   0.0
+-- m10k: x / 3.0D
+  spark: scan to rows                    25.0 (25.7)   0.0
+  spark: row path                        42.6 (43.6)   0.0
+  spark: max                             22.8 (23.4)   0.0
+  varka: scan to batches                  5.8 (6.5)   0.0
+  varka: columns                          7.3 (8.0)   0.0
+  varka: columns, row views              14.9 (15.5)   0.0
+  varka: columns, rows one at a time     27.9 (28.4)   0.0
+  varka: row node                        44.3 (45.5)   0.0
+  varka: columns, generated rows         35.1 (35.8)   0.0
+  varka: max                             41.7 (42.7)   0.0
+  varka: max, generated rows             11.3 (11.7)   0.0
+  varka: columns, rows by the block      18.2 (19.1)   0.0
+-- m10k: dayofweek(d)
+  spark: scan to rows                    28.1 (28.6)   0.0
+  spark: row path                        64.1 (64.5)   0.0
+  spark: max                             43.3 (43.8)   0.0
+  varka: scan to batches                  5.7 (6.1)   0.0
+  varka: columns                          6.6 (6.9)   0.0
+  varka: columns, row views              13.8 (14.2)   0.0
+  varka: columns, rows one at a time     26.9 (27.4)   0.0
+  varka: row node                        43.7 (44.6)   0.0
+  varka: columns, generated rows         33.3 (34.2)   0.0
+  varka: max                             39.5 (40.3)   0.0
+  varka: max, generated rows              9.7 (10.3)   0.0
+  varka: columns, rows by the block      25.1 (25.7)   0.0
+-- m10k: coalesce(d9, d9s4)
+  spark: scan to rows                    44.1 (44.6)   0.0
+  spark: row path                        71.1 (71.5)   0.0
+  spark: max                             51.7 (52.3)   0.0
+  varka: scan to batches                  8.2 (8.6)   0.0
+  varka: columns                         13.6 (14.1)   0.0
+  varka: columns, row views              21.3 (21.8)   0.0
+  varka: columns, rows one at a time     70.2 (71.0)   0.0
+  varka: row node                        86.5 (87.4)   0.0
+  varka: columns, generated rows         75.9 (76.8)   0.0
+  varka: max                             90.4 (91.3)   0.0
+  varka: max, generated rows             42.7 (43.4)   0.0
+  varka: columns, rows by the block      24.7 (25.1)   0.0
+-- m10k: CAST(l AS DECIMAL(38, 4))
+  spark: scan to rows                    29.2 (29.7)   0.0
+  spark: row path                        88.8 (89.6)   0.0
+  spark: max                             32.6 (32.9)   0.0
+  varka: scan to batches                  6.1 (6.4)   0.0
+  varka: columns                          7.7 (8.2)   0.0
+  varka: columns, row views              15.1 (15.5)   0.0
+  varka: columns, rows one at a time    116.5 (117.3)   0.0
+  varka: row node                       140.5 (141.2)   0.0
+  varka: columns, generated rows        126.2 (127.3)   0.0
+  varka: max                            178.0 (179.7)   0.0
+  varka: max, generated rows             74.8 (75.4)   0.0
+
+== run 53006349975, Intel Xeon Platinum 8370C, one arm in the JVM, 1 JVM
+-- -: SELECT 1
+  off                                     7.3 (9.7)   0.0
+  on                                      6.0 (6.6)   0.0
+-- m10k: date_add(d, 3)
+  spark: row path                        40.6 (42.5)   0.0
+
+== run 53006349975, Intel Xeon Platinum 8370C, one arm in the JVM, 1 JVM
+-- -: SELECT 1
+  off                                     7.1 (9.5)   0.0
+  on                                      6.5 (7.7)   0.0
+-- m10k: date_add(d, 3)
+  varka: row node                        49.3 (52.1)   0.0
+
+== run 53006349975, Intel Xeon Platinum 8370C, one arm in the JVM, 1 JVM
+-- -: SELECT 1
+  off                                     8.0 (9.1)   0.0
+  on                                      6.1 (6.5)   0.0
+-- m10k: date_add(d, 3)
+  varka: columns, rows by the block      16.9 (20.6)   0.0
+
+== run 53014698730, job 1, AMD EPYC 9V74, 3 JVMs
+-- -: SELECT 1
+  off                                     6.5 (8.3)   1.7
+  on                                      6.0 (7.4)   1.8
+-- m10k: date_add(d, 3)
+  spark: scan to rows                    22.1 (22.7)   1.8
+  spark: row path                        35.4 (36.3)   2.0
+  spark: max                             20.8 (21.5)   1.8
+  varka: scan to batches                  5.1 (6.1)   1.6
+  varka: columns                          6.0 (6.5)   1.4
+  varka: columns, row views              14.2 (15.2)   1.5
+  varka: columns, rows one at a time     27.3 (29.0)   2.0
+  varka: row node                        48.9 (50.0)   9.9
+  varka: columns, generated rows         33.4 (33.9)   1.7
+  varka: max                             50.0 (51.1)   9.0
+  varka: max, rows one at a time         30.0 (30.4)   1.9
+  varka: max, generated rows             16.1 (17.0)   1.8
+  varka: columns, rows by the block      22.9 (24.2)   1.7
+  varka: max, rows by the block          25.5 (26.2)   2.2
+-- m10k: CAST(l AS TIMESTAMP)
+  spark: scan to rows                    22.3 (22.9)   1.0
+  spark: row path                        35.7 (37.1)   1.3
+  spark: max                             20.8 (21.4)   0.7
+  varka: scan to batches                  5.0 (5.5)   0.6
+  varka: columns                          6.5 (6.9)   0.5
+  varka: columns, row views              14.5 (15.5)   1.3
+  varka: columns, rows one at a time     28.8 (30.1)   1.2
+  varka: row node                        47.8 (49.6)   7.1
+  varka: columns, generated rows         33.7 (34.5)   0.7
+  varka: max                             49.8 (50.4)   6.9
+  varka: max, rows one at a time         31.6 (32.2)   0.5
+  varka: max, generated rows             16.7 (17.5)   1.0
+  varka: columns, rows by the block      17.4 (18.6)   1.6
+  varka: max, rows by the block          19.2 (20.4)   2.4
+-- m10k: dayofweek(d)
+  spark: scan to rows                    21.8 (22.1)   1.4
+  spark: row path                        51.7 (52.2)   0.7
+  spark: max                             35.2 (35.7)   0.7
+  varka: scan to batches                  4.8 (5.1)   0.3
+  varka: columns                          5.3 (5.5)   0.2
+  varka: columns, row views              13.5 (14.1)   0.1
+  varka: columns, rows one at a time     28.2 (28.9)   0.5
+  varka: row node                        47.0 (48.7)   5.8
+  varka: columns, generated rows         33.6 (34.1)   0.6
+  varka: max                             48.1 (49.6)   5.8
+  varka: max, rows one at a time         30.5 (31.0)   0.2
+  varka: max, generated rows             15.6 (16.1)   0.0
+  varka: columns, rows by the block      17.3 (17.9)   5.9
+  varka: max, rows by the block          19.1 (19.7)   5.6
+-- m10k: coalesce(d9, d9s4)
+  spark: scan to rows                    32.3 (33.0)   0.9
+  spark: row path                        60.3 (60.7)   1.1
+  spark: max                             42.6 (43.1)   0.9
+  varka: scan to batches                  6.1 (6.6)   0.2
+  varka: columns                         10.1 (10.9)   0.1
+  varka: columns, row views              17.9 (19.2)   0.5
+  varka: columns, rows one at a time     59.8 (60.9)   1.6
+  varka: row node                        80.6 (82.2)   7.6
+  varka: columns, generated rows         66.5 (67.0)   0.3
+  varka: max                             87.7 (88.5)   6.4
+  varka: max, rows one at a time         68.8 (69.2)   1.0
+  varka: max, generated rows             38.1 (38.6)   1.5
+  varka: columns, rows by the block      22.1 (22.8)   1.2
+  varka: max, rows by the block          27.5 (29.0)   0.8
+-- m10k: date_add(d, 3) AS a, CAST(l AS TIMESTAMP) AS b, date_add(d2, 3) AS c, x / 3.0D
+  spark: scan to rows                    71.4 (71.9)   1.6
+  spark: row path                        93.1 (94.0)   0.9
+  spark: max                             72.6 (73.0)   1.6
+  varka: scan to batches                  6.2 (6.5)   0.1
+  varka: columns                          9.2 (9.9)   0.5
+  varka: columns, row views              17.5 (18.4)   0.6
+  varka: columns, rows one at a time     62.9 (63.4)   0.8
+  varka: row node                        87.5 (87.9)   1.4
+  varka: columns, generated rows         68.1 (68.4)   1.9
+  varka: max                             93.2 (93.6)   1.2
+  varka: max, rows one at a time         69.4 (70.2)   1.0
+  varka: max, generated rows             48.4 (49.3)   0.4
+  varka: columns, rows by the block      27.7 (28.6)   1.5
+  varka: max, rows by the block          35.9 (36.6)   1.0
+
+== run 53014698730, job 2, AMD EPYC 7763, 3 JVMs
+-- -: SELECT 1
+  off                                     8.1 (10.5)   1.7
+  on                                      6.2 (6.9)   0.5
+-- m10k: date_add(d, 3)
+  spark: scan to rows                    25.2 (25.7)   1.1
+  spark: row path                        41.2 (42.1)   1.0
+  spark: max                             23.4 (23.7)   1.7
+  varka: scan to batches                  5.3 (5.6)   1.1
+  varka: columns                          6.5 (6.7)   0.8
+  varka: columns, row views              15.8 (16.8)   1.2
+  varka: columns, rows one at a time     30.4 (31.2)   1.6
+  varka: row node                        48.7 (49.6)   7.9
+  varka: columns, generated rows         38.1 (38.8)   1.4
+  varka: max                             50.9 (51.9)   7.8
+  varka: max, rows one at a time         33.4 (34.1)   1.9
+  varka: max, generated rows             18.6 (19.0)   1.7
+  varka: columns, rows by the block      26.6 (27.6)   1.4
+  varka: max, rows by the block          29.4 (30.0)   1.5
+-- m10k: CAST(l AS TIMESTAMP)
+  spark: scan to rows                    26.0 (26.5)   1.2
+  spark: row path                        41.8 (42.2)   0.7
+  spark: max                             23.7 (24.0)   1.4
+  varka: scan to batches                  5.0 (5.3)   0.9
+  varka: columns                          7.3 (7.8)   0.6
+  varka: columns, row views              17.1 (17.6)   0.9
+  varka: columns, rows one at a time     33.4 (33.9)   1.2
+  varka: row node                        50.7 (51.5)   6.9
+  varka: columns, generated rows         39.1 (40.0)   1.2
+  varka: max                             52.8 (53.5)   6.8
+  varka: max, rows one at a time         36.8 (37.4)   1.7
+  varka: max, generated rows             19.7 (20.3)   1.3
+  varka: columns, rows by the block      21.4 (22.2)   8.9
+  varka: max, rows by the block          23.8 (24.7)   8.3
+-- m10k: dayofweek(d)
+  spark: scan to rows                    25.4 (25.8)   0.8
+  spark: row path                        59.3 (59.9)   1.3
+  spark: max                             39.6 (40.0)   1.9
+  varka: scan to batches                  4.6 (5.0)   0.9
+  varka: columns                          5.7 (6.1)   0.6
+  varka: columns, row views              15.4 (15.9)   0.9
+  varka: columns, rows one at a time     32.2 (32.5)   1.0
+  varka: row node                        50.2 (50.8)   7.6
+  varka: columns, generated rows         38.5 (39.9)   1.2
+  varka: max                             52.6 (53.1)   6.2
+  varka: max, rows one at a time         35.0 (35.8)   1.2
+  varka: max, generated rows             18.1 (18.7)   1.1
+  varka: columns, rows by the block      19.2 (20.2)   7.5
+  varka: max, rows by the block          21.7 (22.7)   7.7
+-- m10k: coalesce(d9, d9s4)
+  spark: scan to rows                    38.4 (39.4)   1.2
+  spark: row path                        72.0 (72.5)   0.9
+  spark: max                             50.5 (51.4)   0.6
+  varka: scan to batches                  6.3 (6.7)   0.4
+  varka: columns                         12.5 (12.8)   0.2
+  varka: columns, row views              21.7 (22.7)   0.5
+  varka: columns, rows one at a time     72.9 (74.0)   4.4
+  varka: row node                       102.4 (104.3)   8.5
+  varka: columns, generated rows         82.0 (83.0)   5.0
+  varka: max                            107.3 (109.0)   4.0
+  varka: max, rows one at a time         83.2 (84.9)   3.9
+  varka: max, generated rows             45.5 (46.6)   0.2
+  varka: columns, rows by the block      25.2 (26.4)   1.4
+  varka: max, rows by the block          32.9 (33.4)   0.4
+-- m10k: date_add(d, 3) AS a, CAST(l AS TIMESTAMP) AS b, date_add(d2, 3) AS c, x / 3.0D
+  spark: scan to rows                    83.6 (84.1)   0.8
+  spark: row path                       110.6 (111.3)   1.4
+  spark: max                             86.1 (86.8)   1.2
+  varka: scan to batches                  6.1 (6.6)   0.6
+  varka: columns                         10.1 (10.5)   0.8
+  varka: columns, row views              19.8 (20.1)   1.0
+  varka: columns, rows one at a time     71.2 (72.7)   2.0
+  varka: row node                       102.1 (103.1)   1.5
+  varka: columns, generated rows         79.0 (80.4)   1.3
+  varka: max                            111.2 (112.0)   1.8
+  varka: max, rows one at a time         81.2 (82.3)   1.4
+  varka: max, generated rows             55.7 (56.6)   1.4
+  varka: columns, rows by the block      32.0 (32.7)   2.0
+  varka: max, rows by the block          42.9 (43.9)   1.3
+
+== run 53014698730, job 3, AMD EPYC 9V74, 3 JVMs
+-- -: SELECT 1
+  off                                     6.1 (7.6)   3.1
+  on                                      5.8 (6.7)   1.8
+-- m10k: date_add(d, 3)
+  spark: scan to rows                    21.9 (22.7)   0.4
+  spark: row path                        35.1 (35.9)   0.8
+  spark: max                             20.6 (21.3)   1.0
+  varka: scan to batches                  5.3 (5.8)   0.9
+  varka: columns                          5.9 (6.5)   0.6
+  varka: columns, row views              14.0 (15.0)   0.8
+  varka: columns, rows one at a time     27.7 (28.9)   2.6
+  varka: row node                        40.6 (41.6)   1.0
+  varka: columns, generated rows         32.7 (33.6)   1.3
+  varka: max                             42.5 (43.4)   1.1
+  varka: max, rows one at a time         29.7 (30.4)   1.1
+  varka: max, generated rows             16.1 (16.7)   1.1
+  varka: columns, rows by the block      22.2 (23.4)   5.5
+  varka: max, rows by the block          23.9 (25.5)   5.1
+-- m10k: CAST(l AS TIMESTAMP)
+  spark: scan to rows                    22.6 (23.6)   0.9
+  spark: row path                        35.1 (35.9)   1.3
+  spark: max                             20.0 (20.7)   1.1
+  varka: scan to batches                  4.5 (5.1)   0.7
+  varka: columns                          6.0 (6.5)   0.6
+  varka: columns, row views              14.0 (14.8)   1.1
+  varka: columns, rows one at a time     28.2 (29.2)   1.2
+  varka: row node                        41.6 (42.5)   1.1
+  varka: columns, generated rows         32.9 (34.0)   1.6
+  varka: max                             42.6 (44.1)   1.8
+  varka: max, rows one at a time         30.5 (31.7)   1.4
+  varka: max, generated rows             16.0 (17.3)   1.0
+  varka: columns, rows by the block      16.9 (18.0)   0.9
+  varka: max, rows by the block          18.7 (19.6)   1.0
+-- m10k: dayofweek(d)
+  spark: scan to rows                    22.3 (23.0)   1.2
+  spark: row path                        50.6 (51.6)   1.1
+  spark: max                             34.8 (35.3)   1.1
+  varka: scan to batches                  4.2 (4.7)   1.0
+  varka: columns                          4.8 (5.1)   0.7
+  varka: columns, row views              12.9 (13.4)   0.8
+  varka: columns, rows one at a time     27.4 (28.2)   1.6
+  varka: row node                        40.7 (41.9)   1.4
+  varka: columns, generated rows         32.8 (33.7)   1.2
+  varka: max                             43.1 (44.3)   1.8
+  varka: max, rows one at a time         29.5 (30.5)   1.8
+  varka: max, generated rows             14.9 (15.5)   1.2
+  varka: columns, rows by the block      16.1 (17.0)   0.4
+  varka: max, rows by the block          18.2 (19.0)   0.5
+-- m10k: coalesce(d9, d9s4)
+  spark: scan to rows                    33.4 (33.9)   1.2
+  spark: row path                        59.2 (60.1)   1.5
+  spark: max                             42.4 (43.1)   1.2
+  varka: scan to batches                  5.8 (6.3)   0.8
+  varka: columns                          9.9 (10.3)   0.4
+  varka: columns, row views              17.3 (18.4)   1.0
+  varka: columns, rows one at a time     61.1 (61.5)   1.9
+  varka: row node                        77.0 (77.8)   2.3
+  varka: columns, generated rows         66.7 (67.7)   0.5
+  varka: max                             83.7 (84.3)   1.7
+  varka: max, rows one at a time         69.6 (70.0)   0.9
+  varka: max, generated rows             38.4 (38.8)   2.0
+  varka: columns, rows by the block      21.1 (22.5)   1.2
+  varka: max, rows by the block          27.4 (28.5)   1.4
+-- m10k: date_add(d, 3) AS a, CAST(l AS TIMESTAMP) AS b, date_add(d2, 3) AS c, x / 3.0D
+  spark: scan to rows                    71.9 (74.0)   0.8
+  spark: row path                        93.0 (93.8)   0.4
+  spark: max                             73.2 (73.8)   2.1
+  varka: scan to batches                  5.8 (6.1)   0.3
+  varka: columns                          8.6 (9.0)   0.4
+  varka: columns, row views              16.4 (17.0)   0.4
+  varka: columns, rows one at a time     61.4 (61.8)   1.0
+  varka: row node                        86.6 (87.2)   2.5
+  varka: columns, generated rows         67.0 (67.6)   1.3
+  varka: max                             92.3 (93.2)   2.8
+  varka: max, rows one at a time         68.6 (69.1)   1.3
+  varka: max, generated rows             48.1 (48.7)   1.9
+  varka: columns, rows by the block      27.0 (27.8)   0.7
+  varka: max, rows by the block          34.8 (35.2)   1.1
+
+== The gate itself, VarkaNeverSlowerBenchmark at 256 bits, shard 0, AMD EPYC 9V45, 112 projections
+gap: Varka less the row path, ns a row, the median over 3 JVMs of best less best. "left slow after
+a cut": projections whose Varka time, cut by that share, would still be over the row path's.
+run 52997580073: slow 46; median gap of the slow 6.8
+  Varka, deciles of the best: 27.1 28.4 29.1 29.7 30.4 30.9 31.8 33.1 42.2
+  row path, deciles of the best: 22.2 22.7 23.6 28.4 30.5 37.1 41.0 58.1 98.8
+  left slow after a cut of 20, 25, 30, 35 percent: 28, 8, 2, 0
+  row path under 26 ms: 39 slow of 40; at or over: 7 of 72
+  the worst: CAST(l AS DECIMAL(38, 4)) +28.7; coalesce(d9, d9s4) +17.6; acosh(x) +10.1
+run 53004317245: slow 38; median gap of the slow 5.1
+  Varka, deciles of the best: 27.5 28.3 29.6 30.0 30.8 31.4 31.9 32.7 40.6
+  row path, deciles of the best: 23.5 24.3 25.4 30.8 32.0 38.9 43.7 60.7 101.3
+  left slow after a cut of 20, 25, 30, 35 percent: 11, 2, 1, 0
+  row path under 26 ms: 31 slow of 35; at or over: 7 of 77
+  the worst: CAST(l AS DECIMAL(38, 4)) +31.4; coalesce(d9, d9s4) +16.9; acosh(x) +9.1
+
+== The profile, run 53006349975, date_add(d, 3), JFR samples after the tables were built
+Varka row node, 4329 samples: 62 percent in the iterator chain (JIteratorWrapper 28.5,
+CompletionIterator 8.5, ColumnarBatch$1 11.5, scala Iterator$$anon$9 and $10 13.7).
+Row path, 3976 samples: BufferedRowIterator and its ArrayDeque 32, the rest over Arrow's reads and
+the two UnsafeRowWriters.
