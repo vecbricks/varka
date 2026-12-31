@@ -47,12 +47,12 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaZoneTable;
  * no order inside one. Two arms only ask whether the batch is in order already. The sections after
  * those move 1, 4 and 16 other columns by the positions, and put a result column back.
  *
- * <p>Nothing sorts its own answer: the keys are packed anew each time, by a pass that is an arm of
- * its own. Every arm is checked, cold and once it is compiled, against positions that an object
- * sort of the JDK gives. The loops allocate nothing, and the tables have a column that shows it:
- * only the control may. A drive goes over {@link #batches} batches of rows of their own, so that
- * the CPU does not learn the branches of one. The reading is the median of a sweep of stack
- * depths, as {@link VarkaStackSweepBenchmark} explains.
+ * <p>Nothing sorts its own answer: the keys are packed anew each time. The pass that packs them
+ * into longs is an arm of its own. Every arm is checked, cold and once it is compiled, against
+ * positions that an object sort of the JDK gives. The loops allocate nothing, and the tables have a
+ * column that shows it: only the control may. A drive goes over {@link #batches} batches of rows
+ * of their own, so that the CPU does not learn the branches of one. The reading is the median of a
+ * sweep of stack depths, as {@link VarkaStackSweepBenchmark} explains.
  *
  * <p>A dry run ({@code -Dvarka.bench.dryRun=true}) sweeps four depths, once. The workflow cannot
  * dispatch one, since it writes a results file: {@code VarkaRowOrderBenchmarkSuite} makes the

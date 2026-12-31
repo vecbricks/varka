@@ -52,8 +52,8 @@ that the CPU cannot learn the branches of one batch.
 - *In order?*, a row at a time and a vector at a time: compares each key with the next, and stops at
   the first that falls.
 - *Pack*: finds the smallest key and writes `(key - smallest) << 14 | row` in one long for each row.
-  The two sorts below start with it, so it is timed alone too. It also gives the sorts a fresh copy
-  each time. 14 bits hold 16,384 rows and leave 49 for the key.
+  The two sorts of longs below start with it, so it is timed alone too. It also gives them a fresh
+  copy each time. 14 bits hold 16,384 rows and leave 49 for the key.
 - *Radix sort*, the full sort: least significant digit first, 8 bits a pass, over the packed longs.
   Chosen because its work grows with the bits of the range and not with `n log n`, it has no branch
   to mispredict, it is stable, and a digit that all rows share is skipped. 8 bits, because 256 places
@@ -63,9 +63,11 @@ that the CPU cannot learn the branches of one batch.
   source (`Matcher::supports_simd_sort`, `supports_avx512_simd_sort`) an array of longs is sorted by
   a vectorized library only with AVX-512 and never on Zen 4, and by a scalar quicksort elsewhere, so
   on the EPYC 7763, the 9V74 and Arm. An array of ints is vectorized with AVX2 too. The `INT` key
-  and the row fit in 31 bits, so that key has a second control, *`Arrays.sort` of packed ints*.
-- *Split into buckets*: at most 256 equal ranges of the key, by one count and one pass. Rows of a
-  bucket keep their order. It is the cheapest order that a lookup by time could use.
+  and the row fit in 31 bits, so that key has a second control, *`Arrays.sort` of packed ints*. It
+  packs into ints by a pass of its own, which is not timed alone.
+- *Split into buckets*: at most 256 equal ranges of the key, by a pass for the range, one to count
+  and one to place. Rows of a bucket keep their order. It is the cheapest order that a lookup by
+  time could use, and a caller that knows the batch's range would save the first pass.
 
 **The arms that move.** By the positions of the `BIGINT` key: 1, 4 and 16 columns of `BIGINT` moved
 a row at a time, 4 moved by gathers, and one result column put back.
@@ -77,8 +79,11 @@ that data turns out to matter.
 
 ### 2.1 Predictions
 
-Nanoseconds a row at 10,000 rows on an x86 runner; 4,096 rows are within a fifth of it. A prediction
-holds if the reading is within a factor of 1.5, or within 0.2 ns.
+Nanoseconds a row at 10,000 rows on an x86 runner. A prediction holds if the reading is within a
+factor of 1.5, or within 0.2 ns. At 4,096 rows the same numbers hold, but for the radix sort of the
+`INT` key nearly in order and in order: its range takes 8 bits there and not 9, so one pass and not
+two, and 2.5 ns and not 4. On Arm the same numbers hold too, with these changes: both controls are
+scalar, 45 / 20 / 2, and 4 columns move by gathers in 4 / 3 / 3, no faster than a row at a time.
 
 | arm | `INT`: no order / nearly / in order | `BIGINT`: no order / nearly / in order |
 |---|---|---|
@@ -104,30 +109,40 @@ The reasoning: a pass of the radix sort is a count and a scatter, about 5 cycles
 passes for the `INT` key in no order and 7 for the `BIGINT`. A nearly ordered batch does not help
 `Arrays.sort` as much as it could, since it gives up merging runs shorter than about 128 rows. The
 library's `-XX:MaxVectorSize=16` should not change the controls, which are chosen by the CPU's
-features. The gathers are timed only where C2 compiles one.
+features. Two arms are not timed where C2 compiles no instruction for them, so in the x86 runs at
+128 bits: the gathers, and the `BIGINT` check by vectors.
 
-**What this says before the run.** The cheapest full order of a batch by a `BIGINT` with 4 columns
-to move and one result to put back is about 16 ns a row, or 6 with buckets. Inside a query one use
-would have to gain that much.
+**What this says before the run.** To order a batch in no order by a `BIGINT`, move 4 columns and
+put one result back takes about 16 ns a row with the radix sort, and about 11 with the vectorized
+`Arrays.sort` where a CPU has it (AVX-512, but not Zen 4). Buckets take about 6. Inside a query one
+use would have to gain that much.
 
 ### 2.2 Outcome
 
-Not run. One table for each CPU and width, from the results files.
+Not run. The two tables of 2.1 again for each CPU and width, from the results files, with the
+readings in place of the predictions and the misses in bold. A row whose drive allocates, in an arm
+other than the controls, is not read. The best full order goes here:
 
-| CPU, bits | rows | key, order | in order? | radix | `Arrays.sort` | buckets | move 1 / 4 / 16 | put back |
-|---|---|---|---|---|---|---|---|---|
-| | | | | | | | | |
+| CPU, bits | rows | key, order | cheapest full order, its ns | + 1 / 4 / 16 columns, 1 back |
+|---|---|---|---|---|
+| | | | | |
 
 ## 3. Experiment 2: what each use gains
 
-`VarkaOrderGainBenchmark` (sql/core, on the branch `varka-order-gain`): the same query over the same
-2,000,000 rows cached in the three orders of section 1, with Varka off and on. The run compares the
-rows of all six answers of a query, and fails if one differs. It also counts how often the key falls
-from one row to the next, so that each table is known to have the order it is named for, and it
-fails if a query's plan depends on the order of its table.
+`VarkaOrderGainBenchmark` (sql/core, on the branch `varka-order-gain`, which merges after this one):
+the same query over the same 2,000,000 rows cached in the three orders of section 1, with Varka off
+and on. The run compares the rows of all six answers of a query, and fails if one differs. It also
+counts how often the key falls from one row to the next, so that each table is known to have the
+order it is named for, and it fails if a query's plan depends on the order of its table, or if a
+scan skips a batch in a section that reads them all.
 
 Spark is not told that a table is in order: the sort key is no column of the table. Told, it could
 plan a sort aggregate, which is a gain of experiment 3 and not of this one.
+
+Spark compiles one class for each text of a query's code, so the three tables would run code that C2
+compiled for the branches of the first. The table in no order therefore gets a class of its own, by
+`spark.sql.codegen.useIdInClassName`. Code that the class calls is shared all the same: the lookup in
+a hash table, and the row path that a Varka kernel falls back to.
 
 ### 3.1 Predictions
 
@@ -139,8 +154,8 @@ holds if the reading is within a factor of 1.5, or within 0.5 ns.
 | `CAST(ts AS DATE)`, ten years | 3 | 4 | 0 | 0.5 |
 | `hour(ts)`, ten years | 3 | 4 | 0 | 0.5 |
 | `date_trunc('DAY', ts)`, ten years | 4 | 6 | 4 | 90 |
-| `date_trunc('DAY', ts)`, a year | 4 | 5 | 0 | 0.3 |
-| `GROUP BY` of a day, 3,653 groups | 4 | 6 | 1 | 3 |
+| `date_trunc('DAY', ty)`, a year | 4 | 5 | 0 | 0.3 |
+| `GROUP BY` of a day, 3,654 groups | 4 | 6 | 1 | 3 |
 | `GROUP BY` of an `INT`, 100,000 groups | 2 | 25 | 2 | 25 |
 | filter that keeps 1%, every batch read | 0.3 | 0.5 | 0 | 0 |
 | filter that keeps 1%, batches skipped | 0.3 | 4 | 0 | 2 |
@@ -184,8 +199,9 @@ putting back, over the gain of "the table". Its cost is only a lower bound, sinc
 **3. Order at the time of caching.** It needs:
 
 - experiment 2's last column, to say whether a table in order gains anything worth a sort;
-- a way to order as a table is cached. `CACHE TABLE t AS SELECT ... SORT BY k` does it today with
-  Spark's own sort, so no Varka code is needed for a first number;
+- a way to order as a table is cached. `CACHE TABLE t AS SELECT ... ORDER BY k` does it today with
+  Spark's own sort and a shuffle, so no Varka code is needed for a first number. `SORT BY k` has no
+  shuffle, but orders each partition alone;
 - a benchmark of three readings: the time to build the cache in order and in no order, the bytes of
   the cache, and the batches that a filter reads (the scan's metrics). The size changes only where
   the encoding depends on the order: with `spark.sql.execution.arrow.compression.codec` set, or with
@@ -194,8 +210,8 @@ putting back, over the gain of "the table". Its cost is only a lower bound, sinc
 
 **4. A chain.** It needs:
 
-- the outcome of experiment 1, which may end it: at the predicted 16 ns, or 6 for buckets, three to
-  five uses would each have to gain more than 1 ns with Varka on;
+- the outcome of experiment 1, which may end it. At the predicted 11 to 16 ns, five uses would each
+  have to gain 2 to 3 ns with Varka on, and three uses 4 to 5. At the 6 of buckets, 1 to 2;
 - an operator that orders a batch, or a hand-written one in a benchmark: a loop over Arrow batches
   that sorts the key, moves the columns and calls the emitted kernels in turn, with the rows put
   back at the end. The loops of experiment 1 are its parts;
