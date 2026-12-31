@@ -136,32 +136,55 @@ batch holds a null.
 
 ### 6.1 Predictions, registered before the run
 
-None registered: nothing was measured.
+`VARKA-671.md` 6.2 has them, six for both sections. Prediction 5 expected every rung at 128 bits
+between 1 and 3 times faster than the row path. For the month buckets it holds on the Xeon 6975P-C
+and is missed on the EPYC 7763 at 24 levels, 0.91.
 
-## 7. Why a width over one month declines at 128 bits
+## 7. A width over one month, and why it declines at 128 bits
 
 Settled on 30 December 2026 for 256 bits and wider: the cap of a tree of the int and the long lane
-is 32 there (`VARKA-671.md` 9, part f), and every width fuses. At 128 bits the cap is 16, and a
-width over one month, 18 or 19 levels high, stays on Spark's row path. The evidence is section 6:
+is 32 there (`VARKA-671.md` 9, part f), and every width fuses. This was the first of the three ways
+that this section named on 26 December, the others being an IR node for the month index and
+`TruncDate` for widths of 3 and 12 months.
 
-- `VARKA-671.md` 6.2 fixed the rule before the runs. A width of vector takes a cap of 32 where the
-  kernel is faster than the row path at 24 and at 32 levels, and a ratio under 1.5 does not pass a
-  width alone. On the EPYC 7763 at 128 bits the month buckets read 1.25, 0.91 and 1.34, so the
-  kernel loses at 24 levels and is under 1.5 everywhere.
-- The Xeon 6975P-C at 128 bits reads 1.7 at each of the three, so by it alone the width would pass.
-  It has AVX-512, and the EPYC 7763 does not: there a long divided by a day, and a mask of two
-  longs, run through Java's fallback (`VARKA-671.md` 6.2, prediction 5). The cap reads the width of
-  the vector and not the CPU, so one of the two losing keeps it.
+At 128 bits the cap is 16, and a width over one month, 18 or 19 levels high, stays on Spark's row
+path. The cap is one number for every tree of both lanes, so its evidence is of such trees and not
+of this bucket:
+
+- **The rule** of `VARKA-671.md` 6.2, fixed before the runs: a width of vector takes a cap of 32
+  where the kernel is faster than the row path at 24 and at 32 levels in both sections. A ratio
+  under 1.3 is run again first, and one under 1.5 needs a reading with nulls as well.
+- **On the EPYC 7763** the month buckets read 1.25, 0.91 and 1.34 at 16, 24 and 32 levels, and the
+  months between two timestamps, in the same file, 1.07, 1.05 and 1.24. So the month buckets lose
+  at 24 levels, and no reading at 24 or 32 levels reaches the 1.5 that would do without nulls.
+- **On the Xeon 6975P-C** at 128 bits the month buckets read 1.7 at each of the three. By that CPU
+  alone the width would pass. It turns a long into a double in one instruction, which the EPYC 7763
+  lacks, so a long divided by a day runs through Java's fallback on the EPYC alone. A mask of two
+  longs falls back on both. The cap reads the width and not the CPU.
 - The owner kept 16 at 128 bits on 30 December 2026.
 
-What this does not show: the bucket of a quarter alone was not timed at 128 bits. A shallower tree,
-such as an IR node for the month index or `TruncDate` for widths of 3 and 12 months, would pass the
-cap of 16. It would run the same divisions and two `AddMonths` that take the time here, and the
-bucket of one month, which has them and fits the cap, is only 1.25 times faster than the row path.
-So none is built.
+**What this does not show.**
+
+- *That a bucket of a quarter is slower than Spark.* It was not timed alone. The reading that lost
+  is the day number of a bucket of one month, which divides a long by a day twice; a wider bucket
+  from a midnight origin does so once. The one rung that holds a wider width, 32 levels, reads 1.34.
+  And the rungs at 16 and 32 levels hold one and two sums that only fill them up, each with a mask
+  of two longs, so the bucket alone may be faster than they say.
+- *The spread.* Each figure is one run. Five of the six on the EPYC 7763 are under 1.3 and are
+  owed the second run that the rule asks for, and none was taken with nulls.
+- *Arm.* A Neoverse has 128 bits, so its cap is 16 too, by the width alone. No Arm CPU was measured,
+  and neither fallback is one there.
+
+**The other two ways are open at 128 bits.** `TruncDate` for a width of 3 or 12 months from an
+origin that starts such a period works from the date alone and needs neither `AddMonths` nor the
+step back. Its depth and its speed are not measured. An IR node for the month index keeps both
+`AddMonths`, and the bucket of one month, which has them and fits the cap, is the nearest reading of
+it.
 
 An origin with a time of day declines at two lanes whatever the width, by
-`TWO_LANE_TIME_BUCKET_REASON` (3.1), which rests on the day-time bucket's figure.
+`TWO_LANE_TIME_BUCKET_REASON`, on a host whose long-to-double conversions fall back (3.1). That
+rests on the day-time bucket's figure: every rung here starts at midnight, so the month form there
+is still unmeasured.
 
 ## 8. Sequencing
 
@@ -190,8 +213,12 @@ cap of such a tree to 32 where the long vector has 256 bits or more, so every wi
 128 bits a width over one month still declines.
 
 *1 January 2027.* The reason for the decline at 128 bits is in section 7 with its readings. The
-`TIMESTAMP_LTZ` half is part j of row 668, built on `varka-668j-year-month-bucket`
-(`VARKA-668.md` 9). The one clause left is the sweep: `VarkaTimestampNtzMonthSuite` takes its finer
-sample of the buckets under `-Dvarka.sweep=true` alone, in the weekly workflow
-`varka-sweeps.yml`, whose last run on master, 51921295888 of 26 December, is older than the bucket.
-The row is **Done** when the next one is green with that suite in it and part j is on master.
+`TIMESTAMP_LTZ` half is part j of row 668, built on `varka-668j-year-month-bucket` (`VARKA-668.md`
+9). Two things are left. One is the sweep: `VarkaTimestampNtzMonthSuite` takes its finer sample of
+the buckets under `-Dvarka.sweep=true` alone, in the weekly workflow `varka-sweeps.yml`, whose last
+run on master, 51921295888 of 26 December, is older than the bucket. The other is part j on master.
+The row is **Done** when the next sweep is green with that suite in it and part j is merged.
+
+Not asked by the row's done-when, and owed to a run of `benchmark.yml` on an EPYC 7763 with
+`-XX:MaxVectorSize=16`, for whoever takes up 128 bits again: the bucket of a quarter alone, with
+and without nulls, and a bucket from an origin with a time of day, to keep or lift 3.1's refusal.
