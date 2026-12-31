@@ -5741,7 +5741,9 @@ by its own kind's ratio only; (4) each entry of the retry list in `dev/varka_sco
 passed. With (4) go the two findings of #923's post-merge review: the message for a quiet run that
 fails with every JUnit report clean names that case instead of a missing report, and the stub runner
 `m7/VARKA-390.md` 5 used is committed beside the script. **Done when** each of the four checks is in
-and has failed once on purpose in its own test.
+and has failed once on purpose in its own test. *31 December 2026:* check (2) is built by milestone
+9's row 801 (#2541, #2572): the pair job's summary prints the comparison with the committed file of
+the runner's CPU class. The other three are open.
 
 ### Item 113. The laptop nightly's two failed JVM arms
 

@@ -47,8 +47,9 @@ none, and the provenance says so. Spark's own files keep the plain name. A run w
 options than the committed file's, or one that lacks some of its tables, goes to a name tagged
 `-opts<hash>`, `-partial` or `-unmatched` and leaves that file as it is.
 
-**2. The CPU class.** The pool hands out an EPYC 7763, 9V74 or 9V45, and now and then a Xeon,
-and a run is kept on whichever it gets. Nothing is pinned or retried for a run that commits a
+**2. The CPU class.** The pool hands out an EPYC 7763, 9V74 or 9V45, or a Xeon (10 of 26 draws
+in the last days of December 2026, against 3 of a 7763), and a run is kept on whichever it gets,
+under that CPU's name: one draw may not refresh the baseline you want. Nothing is pinned or retried for a run that commits a
 baseline:
 
     gh workflow run benchmark.yml -R vecbricks/varka -f pr=<n> -f class=<Class> \
@@ -1003,13 +1004,15 @@ needs first:
 ## An Arm benchmark is a dispatch of `benchmark.yml` with `runner=ubuntu-24.04-arm`
 
 The benchmark jobs run on `ubuntu-latest` unless the dispatch names a `runner`. Name
-`ubuntu-24.04-arm` for GitHub's Arm pool, a Neoverse N2 with 128-bit vectors only, and, for a
+`ubuntu-24.04-arm` for GitHub's Arm pool, a Neoverse N2 or, since December 2026, a Neoverse V3,
+both with 128-bit vectors only, and, for a
 Spark class, set `generate-tpcds` to false (the TPC-DS
 data job stays on `ubuntu-latest`; a Varka class skips it by default). `dev/varka_datapath.sh` reads the model from `lscpu` there, since an aarch64
 `/proc/cpuinfo` has no `model name`, and does not run the width probe, whose 128/256/512 comparison
 has nothing to measure on a 128-bit core; the summary then reads `n/a` for the lanes, the control
-and the ratio. A result from the Arm runner is comparable only with another from it, and an x86
-result only with one of its own CPU class.
+and the ratio. A result is comparable only with another of its own CPU class, on Arm as on x86: an
+N2's file is named `arm` and a V3's `neoverse-v3`. For a before and after use the pair job, or
+name the CPU with `expected-cpu`.
 
 ## A probe pass whose fused control loses is not read
 

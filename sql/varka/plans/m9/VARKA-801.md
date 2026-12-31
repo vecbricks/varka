@@ -508,17 +508,18 @@ at its first attempt, left results files named by the class they drew:
 `dev/varka_bench_diff.py` on the first two files ends with "not compared: 176 row(s) are not of one
 known CPU class" and exit 3. On the committed 7763 file and the first it compares, exit 0, and opens
 with "0 commit(s) only in old, 1037 only in new; 4.8 days apart" and the warnings past one day and
-of another master.
+of another master. GitHub deletes the three runs' artifacts on 30 and 31 March 2027; the files are not
+committed, since a baseline is committed by the row that needs it.
 
 **Predictions.**
 
-1. *Right.* Of the runs of `benchmark.yml` read from after #2391's merge (26 to 31 December), 25
-   jobs ran at a first attempt with no pin. The three classes were all drawn by the fifth. The 25
-   drew six 9V74, six 9V45, two 7763, ten Intel Xeons of three models and one Neoverse N2. So the
-   9V45 is no longer one draw in eighteen, and the 7763 is now the rare one.
-2. *Right.* None of the 25 was refused for its CPU: two failed, both on a 9V45, one for an
+1. *Right.* Of the runs of `benchmark.yml` made from #2391's merge on 26 December to the morning of
+   31 December, 26 jobs ran at a first attempt with no pin. The three classes were all drawn by the
+   sixth. The 26 drew six 9V74, six 9V45, three 7763, ten Intel Xeons of three models and one
+   Neoverse N2. So the 9V45 is no longer one draw in eighteen, and the 7763 is the rarest EPYC.
+2. *Right.* None of the 26 was refused for its CPU: two failed, both on a 9V45, one for an
    `IllegalAccessError` of the branch's code and one for a benchmark row whose plan was not the one
-   listed. 32 runs of those days were retried, and each of them names a pin.
+   listed. 34 runs of those days have more than one attempt, and each of them names a pin.
 3. *Half right.* The pair run
    [52783698834](https://github.com/vecbricks/varka/actions/runs/52783698834) passed its
    regeneration step on a 9V74, in every round. It printed no "not compared", since its benchmark
@@ -526,9 +527,10 @@ of another master.
    alone.
 
 **What this row does not end.** A dispatch that names a pin is still retried by
-`varka-bench-cpu-retry.yml`, which holds a runner while it waits. One such run took ten attempts
-(52710577989). Before and after runs need one CPU, so the pin stays; the remedy is to dispatch
-without it, or with the pair job.
+`varka-bench-cpu-retry.yml`, up to six attempts, and it holds a runner while it waits. Reruns by hand
+come on top: run 52710577989 took ten attempts, and of those read the sixth alone was the
+workflow's. So a single measurement is dispatched with no pin, a before and after is one pair job,
+whose two sides share a runner, and a pin is for a claim against a stored number of one CPU.
 
 **Owed, outside the done-when.** `varka-surface-benchmark.yml` last ran on 24 December and
 `varka-accelerator-benchmark.yml` on 20 December, before 801c, so the names they give are shown by
