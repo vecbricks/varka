@@ -342,6 +342,16 @@ running at every moment). The updater's job now runs both.
   starts the updater. So two writers may meet. `post_check` ends every older run of its own that
   is still in progress, and leaves a run added since its verdict's reads began.
 
+*Corrected on 31 December 2026. This holds over "an exception counts only from an owner, member or
+collaborator" above.* GitHub shows a private membership of the organization to its members alone, so
+the token of the workflow read the owner's own pull requests as an outsider's, while
+`varka_merge_pr.py`, which runs with the owner's token, took the same line. The check now also
+counts an exception of an author who may write to the repository, which it asks GitHub for
+(`collaborators/<login>/permission`). It asks only where a description names an exception and the
+association does not settle it. A 404, for an author who
+is no user, is a plain refusal; any other answer that cannot be read is "unknown", a `failure`.
+`varka_merge_pr.py` keeps its reading.
+
 ### 3.7 One green matrix for a batch of pull requests
 
 *Added on 29 December 2026.* The owner's words of that day: "test first, then merge". Pull requests
@@ -570,6 +580,10 @@ merges alone and leaves master working.
   **Title:** `[VARKA-802] Accept one green matrix for a batch of pull requests`.
   **Branch:** `varka-802-batch-check`, from master.
 
+- **802g, the owner's exception** (added on 31 December 2026). The correction in 3.6.
+  **Title:** `[VARKA-802] Count the owner's exception in the matrix check on a pull request`.
+  **Branch:** `varka-802g-owner-exception`, from master.
+
 After 802d merges, the lead reads the check on three open pull requests: one whose matrix is green,
 one with no run, and a plan.
 
@@ -680,3 +694,37 @@ merged them as git does without settings. With master at #2543's merge the rule 
 batch for #2546, and with today's master, which holds #2540 as well, it refuses.
 
 Not yet seen: a live run of a batch, and members landing after one.
+
+### 802g, built on `varka-802g-owner-exception`
+
+*31 December 2026.* Why no pass by an exception has shown on an open pull request, although 27
+merges from 29 to 31 December have one in their `Varka-Matrix:` trailer. The check run was read on
+the last head of each pull request whose description names an exception. None of them ever got a
+`neutral` one. On those that were judged after the line was written, the check says "the exception
+does not count: its author is not a member of the repository": sixteen while they
+were open (#2535, #2566, #2568, #2570, #2576, #2579, #2581 to #2584, #2586, #2588 to #2591 and
+#2595) and four after their merge. The author is the owner, whose membership of the organization is
+private: the API gives `MEMBER` for such a pull request to his own token and `NONE` to a reader
+without one.
+
+The correction is in 3.6. Its self-test has an author who may write, one who may only read, a bot,
+an author GitHub knows as no user, a deleted account and an endpoint that fails. Planted, each
+failing that self-test and then restored: a 404 let through as an error; `read` counted as writing; any permission counted; the association alone, as before.
+
+Read on GitHub for the other two showings of the done-when: a refusal on an open pull request
+(#2551's check 162693571112, "the diff needs a full matrix: saw no covering run", 29 December) and
+a pass with no matrix needed (#2613's check 164078502190, "Varka-Matrix: none", 31 December).
+
+Left as it was: a member or a collaborator who may only read still counts, by the rule of 3.6.
+
+Still owed from 802c, and outside the done-when: the `--dry-run` over the open pull requests of
+section 6, which scores prediction 1 of 6.1.
+
+Not yet seen: that the workflow's token may read the permission. GitHub's documentation asks for
+"Metadata" read, which every workflow token has. The first open pull request that names an
+exception after this merges shows it, and is the third showing.
+
+Also read: no merge has a `Varka-Matrix: batch` trailer, so the rule of 3.7 has not passed a pull
+request yet. The batches of 30 and 31 December were merged by the owner's exception instead: the
+first holds more pull requests than the four that 3.7 allows, and the second was fixed after its
+matrix, by the words of the exception.
