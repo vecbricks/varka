@@ -28,6 +28,7 @@ import java.util.OptionalLong;
 import java.util.Set;
 
 import scala.jdk.javaapi.CollectionConverters;
+import scala.util.control.NonFatal;
 
 import org.apache.spark.sql.catalyst.expressions.BoundReference;
 import org.apache.spark.sql.catalyst.expressions.Cast;
@@ -771,12 +772,16 @@ final class VarkaTimeCompiler {
   /**
    * A foldable long operand's value - a {@code timestampadd} quantity, a {@code time_bucket} width
    * or origin - or empty where it is null or its evaluation raises; the row engine then answers
-   * null on every row or raises on every row, and the caller declines.
+   * null on every row or raises on every row it reaches, and the caller declines. Scala code may
+   * raise a checked exception without declaring it, and that declines too.
    */
   static Optional<Long> foldedQuantity(Expression q) {
     try {
       return q.eval(null) instanceof Long v ? Optional.of(v) : Optional.empty();
-    } catch (RuntimeException e) {
+    } catch (Throwable t) {
+      if (!NonFatal.apply(t)) {
+        throw t;
+      }
       return Optional.empty();
     }
   }

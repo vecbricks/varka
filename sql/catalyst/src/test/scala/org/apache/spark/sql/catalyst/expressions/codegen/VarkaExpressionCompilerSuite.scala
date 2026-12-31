@@ -4547,6 +4547,36 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
       "IN list has a null or non-literal element")
   }
 
+  test("a count, width, origin or scale whose evaluation throws a checked exception declines") {
+    import org.apache.spark.sql.catalyst.expressions.TimestampAdd
+    // ConstantFolding leaves such a count or origin in a CASE branch, which may run without
+    // reaching it. Spark evaluates a width and a scale in planning too, so for those the test
+    // holds the decline alone.
+    val zone = Some("America/Los_Angeles")
+    val origin = Literal.create(0L, TimestampNTZType)
+    val day = Literal.create(24L * 60 * 60 * 1000000L, DayTimeIntervalType())
+    val month = Literal.create(1, YearMonthIntervalType())
+    for (e <- Seq(TimestampAdd("HOUR", ThrowsChecked(LongType), ntz),
+        TimestampAdd("MONTH", ThrowsChecked(LongType), ntz),
+        TimeBucket(ThrowsChecked(DayTimeIntervalType()), ntz, origin),
+        TimeBucket(ThrowsChecked(YearMonthIntervalType()), ntz, origin),
+        TimeBucket(day, ntz, ThrowsChecked(TimestampNTZType)),
+        TimeBucket(month, ntz, ThrowsChecked(TimestampNTZType)),
+        TimestampAdd("DAY", ThrowsChecked(LongType), ts, zone),
+        TimestampAdd("MONTH", ThrowsChecked(LongType), ts, zone),
+        TimeBucket(ThrowsChecked(DayTimeIntervalType()), ts, Literal.create(0L, TimestampType),
+          zone),
+        TimeBucket(day, ts, ThrowsChecked(TimestampType), zone))) {
+      val reason = declineReason(e, withLong)
+      assert(reason.contains("folds to null or raises"), s"$e: $reason")
+    }
+    val dbl = AttributeReference("dbl", DoubleType)()
+    for (e <- Seq(Round(i, ThrowsChecked(), false), Round(dbl, ThrowsChecked(), false))) {
+      val reason = declineReason(e, withLong :+ dbl)
+      assert(reason === "a scale whose evaluation fails", e)
+    }
+  }
+
   // --- VARKA-169: the emitter's size decline, taken at plan time -------------------------------
 
   /** A balanced `greatest` over `add_months(d, lo..hi)`: one output, as heavy as it is wide. */
@@ -5216,14 +5246,14 @@ object VarkaExpressionCompilerSuite {
   }
 
   /**
-   * A foldable INT constant whose evaluation throws a checked exception, as Scala code may
-   * without declaring it: an `IN` element the compiler evaluates must decline on it, not let it
-   * fail the plan.
+   * A foldable constant whose evaluation throws a checked exception, as Scala code may
+   * without declaring it: an expression whose constant the compiler evaluates must decline on it,
+   * not let it fail the plan.
    */
-  private case class ThrowsChecked() extends LeafExpression with CodegenFallback {
+  private case class ThrowsChecked(override val dataType: DataType = IntegerType)
+    extends LeafExpression with CodegenFallback {
     override def foldable: Boolean = true
     override def nullable: Boolean = false
-    override def dataType: DataType = IntegerType
     override def eval(input: InternalRow): Any = throw new IOException("checked, from Scala")
   }
 }
