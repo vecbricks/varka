@@ -87,10 +87,15 @@ public final class VarkaDecimalIntervalCastSuite {
   private static final List<Interval> YEAR_MONTHS = List.of(
       new Interval("INTERVAL YEAR", 12, true), new Interval("INTERVAL YEAR TO MONTH", 1, true));
 
+  /**
+   * The run's options, with the chain cap of a plan from a driver whose long vector has 256 bits,
+   * whatever this host's has: the cast of an {@code INTERVAL DAY} to {@code DECIMAL(38, 10)} is 17
+   * levels deep, one past the cap at two long lanes.
+   */
   @BeforeAll
   static void matrixOptions() {
     VarkaColumnarToRowExec$.MODULE$.setEmitOptionsForTesting(
-        VarkaMatrixRuns.credited(VarkaMatrixRuns.BASE));
+        VarkaMatrixRuns.credited(VarkaMatrixRuns.BASE).withChainCapLongBits(256));
   }
 
   @AfterAll
