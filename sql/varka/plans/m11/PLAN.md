@@ -2,14 +2,16 @@
 
 *Written 28 December 2026, while milestone 9 runs. The owner set the theme on 27 December 2026:
 `m10/SCOPE.md` item 174. The decisions in section 1 are fixed; this plan works inside them. No row
-starts, and no spike starts early, before milestones 9 and 10 close.*
+starts, and no spike starts early, before milestones 9 and 10 close. The owner answered the
+questions of section 8 on 1 January 2027; decisions 11 to 17 say what the answers changed.*
 
-The rows have letters, and since 28 December 2026 the numbers 827 (A) to 852 (Z); section 5 has
-both. Varka was read at master `255d642d054`, and line numbers are of that commit. Most files named
-are in `sql/catalyst`, package `org.apache.spark.sql.catalyst.expressions.codegen` and its
-subpackage `varka`. jegg was read at its commit `2e13186`, and milestone 12's plan at commit
-`b0139a7e928` of its own branch; neither is in this tree. Milestones 9 and 10 will add nodes and
-move lines, so each row counts again before it starts.
+The rows have letters, and since 28 December 2026 the numbers 827 (A) to 852 (Z); 876 (AA) and 877
+(AB) were added on 1 January 2027. Section 5 has both. Varka was read at master `255d642d054`, and
+line numbers are of that commit. Most files named are in `sql/catalyst`, package
+`org.apache.spark.sql.catalyst.expressions.codegen` and its subpackage `varka`. jegg was read at its
+commit `2e13186`, and milestone 12's plan at commit `b0139a7e928` of its own branch; neither is in
+this tree. Milestones 9 and 10 will add nodes and move lines, so each row counts again before it
+starts.
 
 Words used below:
 
@@ -59,6 +61,22 @@ shared between outputs, and most of the emit options.
 10. **Nothing is built before milestones 9 and 10 close**, jegg's missing cost over children's facts
     (its issue #122) included.
 
+**The owner's decisions (1 January 2027)**, where they differ from what this plan had as its
+default; section 8 has every answer:
+
+11. **The gain counts at 512 bits.** In the owner's words: "Yes, I mostly care of 512 bits". The
+    gate's gain must show there. At 256 and at 128 bits no kernel may get slower (section 4).
+12. **After a no the graph is kept as a test tool** that looks for missed rewrites (section 4).
+13. **The tests move to the node table too**, after the gate (row AB).
+14. **The low word of a decimal product becomes a form** as well (row W, part 849c).
+15. **Column forms are built as 3.6 says**, without the five simplifications that row X had planned.
+16. **A trial comes early: three nodes are described once**, and the vector code, the scalar code
+    and the solver's form are made from that one description (row AA, section 3.7).
+17. **No trial of an "inventor"** that looks for new rules at night.
+
+Decided later, and in no row here: whether scalar code of Varka's replaces Catalyst's code
+generation, and whether Varka is used outside Spark.
+
 ### 1.1 Goals
 
 - **G1. One table.** *Done when* no class under `src/main` reads a node as a Java record, and
@@ -71,13 +89,16 @@ shared between outputs, and most of the emit options.
 - **G4. Same answers.** *Done when* the fuzzers have run seven nights with the graph on and no
   mismatch is open.
 - **G5. The gate is answered** with the numbers of section 4, committed, whichever way it goes.
-- **G6. Fewer hand-made choices** (only after a yes). *Done when* at least three choices that are
-  emit options today are members of a class, chosen by cost, and are never slower than the option's
-  default at 256 and 128 bits.
+- **G6. Fewer hand-made choices** (only after a yes). *Done when* three choices that are emit
+  options or fixed forms today are members of a class, priced, and never slower than the default at
+  512, 256 and 128 bits: the zone lookup, the division by a constant and the low word of a decimal
+  product. **Two of them are real choices. The third is built for completeness**: no price is
+  expected to pick the other low word, unless a run says otherwise (`VARKA-849.md` 2). And of the
+  two, the zone lookup has had nothing to choose at the widths measured so far (`VARKA-848.md` 2).
 - **G7. A column in its own form** (only after a yes). *Done when* a kernel takes a column as plain
   values, as a dictionary, as packed codes, as one value, as runs and as a base plus offsets, each
-  correct against the plain form, and the plan gives milestone 12's scan the accepted forms with
-  their costs.
+  correct against the plain form and read by nodes inside the kernel (3.6), and the plan gives
+  milestone 12's scan the accepted forms with their costs.
 
 ### 1.2 What is out
 
@@ -199,10 +220,12 @@ The decisions stand. There are **eight** points, each with how the plan reads it
 1. **The compile-time half of the gate.** Saturation adds work: jegg's 0.21 ms is about three times
    what `year(d)` takes from expression to class. "No worse" read strictly on a warm compile of a
    new shape cannot be met. Nor can it cold: the band of a first run is under 3% for 32 outputs
-   (143 ms), and jegg's 8.7 ms is 6%. Section 4 caps the added time instead. Question 1.
+   (143 ms), and jegg's 8.7 ms is 6%. Section 4 caps the added time instead; the owner agreed
+   (question 1).
 2. **A budget "of nodes and time".** With a clock, one query could compile to two kernels on two
    machines, and committed hashes would stop being stable. Item 11 forbids a wall-clock limit for
-   that reason, and jegg has none. The plan counts work instead of time. Question 2.
+   that reason, and jegg has none. The plan counts work instead of time; the owner agreed
+   (question 2).
 3. **"Measured cost".** The only fitted prices are bytes, and some are negative, which jegg's
    extraction refuses. A table of times has to be made first (row P).
 4. **"About 45 of the 65 operations"** that `year`, `month` and `day` share: the 65 of
@@ -266,7 +289,10 @@ exempted by position in `Analysis.java:2246`, already works this way.
 4. The records and the translator **move to the test tree**. 6,113 constructions in tests stay as
    they are, and the grammars, the shrinker and the reference evaluator go on reading records. A new
    node then needs a kind in main and a record in test; the exhaustive switches fail to compile
-   until both exist (question 5).
+   until both exist.
+5. **After a yes at the gate the tests build rows too** (question 5, row AB), and the records go.
+   Not before: that no test was touched is the proof of part 1, and the gate compares kernels that
+   the same tests hold.
 
 A consumer is moved in one pull request, and its old code goes with it.
 
@@ -347,8 +373,8 @@ or none, and a proof or the reason for having none.
 lane decline, is the value non-null, and the value where it is not null. **Two forms are equal only
 if, for every input, they decline on the same lanes, are non-null on the same lanes that do not
 decline, and hold the same value where they are non-null.** A value stored under a null may differ:
-a proof for each node shows that no parent reads it (`VARKA-838.md` 3.1). *This is the default of
-question 6 of section 8, which is open.* This is what makes classes safe:
+a proof for each node shows that no parent reads it (`VARKA-838.md` 3.1). *The owner chose this on
+1 January 2027 (question 6).* This is what makes classes safe:
 
 - *Null semantics* are in the second part.
 - *Errors*: a rule may not remove or add a decline. If "one side may decline" counted as equal, two
@@ -412,9 +438,11 @@ graph, so the evaluator binds batches as before.
 
 ### 3.4 Part 4: extraction by measured cost
 
-**The table of times.** For each kind and lane: ns a row at 256 and at 128 bits on the EPYC 7763,
-measured in a loop of its own and in a chain. `VARKA-662.md` 4.10 says a sum of node times is
-not the time of a loop. So the cost of a kernel has four parts:
+**The table of times.** For each kind and lane: ns a row at 512 bits on the EPYC 9V45 and at 256 and
+128 bits on the EPYC 7763, measured in a loop of its own and in a chain. The column for 512 bits is
+measured and never copied from the one for 256, since the gate's gain is judged there.
+`VARKA-662.md` 4.10 says a sum of node times is not the time of a loop. So the cost of a kernel has
+four parts:
 
 - for each method, the sum of its nodes' times, each shared node once;
 - a fixed price for each method, its loop and its loads and stores;
@@ -424,8 +452,8 @@ not the time of a loop. So the cost of a kernel has four parts:
 
 The model is kept simple until its order is shown to be wrong. **It is accepted if**, over pairs of
 kernels it was not fitted on that differ by more than 5% in measured time, it orders at least 85%
-correctly, and the pair of `VARKA-58` (0.58x) is among them. If not, extraction uses the number of
-operations and bytes, and the report of the gate says so.
+correctly at each of the three widths, and the pair of `VARKA-58` (0.58x) is among them. If not,
+extraction uses the number of operations and bytes, and the report of the gate says so.
 
 **The choice.** jegg's `extractAll` works on all outputs together: it takes the cheapest node of
 each class first, then tries single changes and keeps those that lower the cost of the whole. The
@@ -452,13 +480,14 @@ cheaper by at least 2%, today's is emitted.
 - **Offset**: this class is that class plus a constant, for wrapping integers. The Thursday shift, a
   frame of reference and `datediff(date_add(d, k), d)` are cases. The fact is about values that are
   not null; the two classes may differ in their nulls, and a rule that uses it must keep them.
-- **Encoding**: which physical form the class's values have (3.6).
+- **Encoding**: which physical form the class's values have (3.6). Row X builds it, with the forms.
 - **Unconditional or guarded.** A column's date range is not known; it is an obligation that is
   checked per batch (`CONTRACT`, `:181`). A fact from it is marked with its guard. A rule that uses
   it gives a kernel that is right only behind the guard. So **extraction runs once per set of
   assumptions**: one kernel for batches in range, one for the others. That is the ladder that
   milestone 9 builds by hand for zones (`m9/VARKA-657.md` 3.5), with ranges filled once a batch
-  (row 688). At most three kernels per shape.
+  (row 688). At most four kernels per shape, the last place kept for the one that serves most
+  batches (question 10).
 - **Literal values** may be read by a fact, but then the value's range is part of the result's key.
 - **Cost that reads children's facts**, jegg's issue #122: the cost gets the row and the facts of
   its child classes. A division costs less when its dividend is known to be small.
@@ -472,11 +501,12 @@ price and, if needed, a fact as condition:
 | :--- | :--- | :--- |
 | division by a constant | `ConstDivide`, `BoundedDivide` | range of the dividend |
 | `zoneForm` | one offset, 2 steps, 8 steps, later a table | range of the batch |
-| `decimalWideMulLow`, `decimalSignWord` | their values today | none; the machine's price |
-| `decimalIntLane`, the lane of a value | int or long, per value | up to 9 digits, or a range |
+| `decimalWideMulLow` | one multiply, or the sum of limb products | none; the machine's price |
+| `decimalSignWord` | stays an option: nothing around it changes which is best | |
+| `decimalIntLane`, the lane of a value | stays an option (question 13) | |
 
-An option disappears only when the extraction's choice is as fast as the best arm on both widths.
-Options stay as test arms where a suite needs to force one.
+An option disappears only when the extraction's choice is as fast as the best arm at all three
+widths. Options stay as test arms where a suite needs to force one.
 
 **A date** as a day number or as its civil fields, and a **time** as nanoseconds or as seconds and a
 rest, are forms of one class (row W). They exist inside kernels only, never in memory between
@@ -490,10 +520,10 @@ it is read:
 | :--- | :--- | :--- | :--- |
 | plain values | `Column` | every source | the form every kernel takes |
 | codes and a dictionary | `Decode(codes, dict)` | Arrow, 8-32 bits | work once a distinct value |
-| packed codes | `Decode(Unpack(w, bits), dict)` | milestone 12 | no unpacking to memory |
+| packed codes | `Decode(Unpack(w, bits), dict)` | milestone 12 | no unpacked column in memory |
 | one value for the batch | `Splat(slot)` | a run, a partition column | work once per batch |
 | runs (value and end) | `Expand(values, ends)` | Arrow, run-end | work once per run |
-| base plus small offsets | `Add(base, narrow)` | Parquet's delta blocks | a narrower lane |
+| base plus small offsets | `Add(base, narrow)` | nobody yet (`VARKA-850.md` 3.5) | a narrower lane, for comparisons |
 | derived codes | today's weekday and trunc-level leaves | the evaluator | there today |
 | a narrower lane | today's widened columns | the evaluator | more rows a vector |
 | no nulls in the batch | today's dense body | the evaluator | no masks |
@@ -511,11 +541,53 @@ filter becomes a set of codes. `f` reads one such column and otherwise literals.
 - `base + offset` is computed on the wide lane and must not overflow for a row that is not null.
 - A sum of `DOUBLE` over a run still adds row by row, because the rounding is per addition.
 
+**This is built as written** (the owner, 1 January 2027, question 12). `VARKA-850.md` 3 has the
+nodes. Two notes on the reading:
+
+- `Expand(values, ends)` is a `Decode` whose codes are the numbers of the runs, so it needs no
+  lowering of its own.
+- The narrow lane of `base + offset` is reached by *comparisons*: `base + x < k` is `x < k - base`,
+  computed on the narrow lane and joined to the rest as a condition of another lane is today. Any
+  other use of the value is computed on the wide lane, inside the loop. So the lane of a *value* is
+  not a choice of the graph, as question 13 has it.
+
 **What milestone 12 gets.** For each column of a kernel, the plan carries the forms it accepts with
 a price each. The scan gives the cheapest one it has. A kernel is compiled for a form when the first
 batch in that form arrives, under the same cap as in 3.5. Decoding to plain values is always
 possible. Milestone 12's row on columns in their own form does not wait for this part; without it
 the scan uses a fixed rule.
+
+### 3.7 The trial: one description of a node
+
+*New on 1 January 2027 (question 36 of the list that the owner answered that day). No scope document
+has notes on the idea; this section and `VARKA-876.md` are its first.*
+
+Today a node is described three times, by hand: the lowering that writes its vector code, the
+`switch` arm of `VarkaReference` that computes one row in Java, and the arm of `VarkaSmtNodes` that
+gives the solver its meaning, or the reason for having none. The three can drift apart, and a fourth
+reader, a kernel in scalar code, would be a fourth description.
+
+The trial writes **three nodes once**, over a small set of operations (add, compare, choose, shift,
+"decline if"), and gives that set three implementations: one writes vector bytecode, one writes
+scalar bytecode, one builds the solver's term. The three nodes are a checked `INT` sum, `greatest`
+of two ints and the division of a long by a constant: a decline, a rule for nulls, and a node whose
+best code depends on the machine.
+
+- **It is made early**, beside row S's part 1, in the test tree. No main code changes. Its answer is
+  read before row F's first part rewrites the lowerings, if it is there by then: row F does not wait
+  for it. Row AB, which rewrites the reference and the solver's side, does.
+- **`VarkaReference` stays written by hand.** If the check came from the same description as the
+  kernel, one mistake in it would be in both, and no test would see it.
+- **The stop rule**: one pull request and one correction. It is a yes if the vector code of all
+  three nodes is today's, or differs in a named place and is no slower, the scalar code agrees with
+  the reference, the solvers accept the form, and the lines get fewer. It is a no if one of these
+  fails, or if a node needs a special case that only one of the three implementations understands in
+  more than one of its steps (`VARKA-876.md` 3.4). A fourth node needs the owner's word.
+- A yes changes no row by itself. The owner is shown the numbers and decides whether rows F and AB
+  are planned again.
+
+The scalar kernel of the trial says nothing about replacing Catalyst's code generation, which the
+owner decides later.
 
 ## 4. The gate after part 4
 
@@ -533,35 +605,64 @@ pair run on one machine. The numbers that row S commits are a record.
 | K3, `coverage.json` | 1,099 rows | every supported expression, mostly one output |
 | K4, what fuses of the TPC and milestone 10 queries | row S counts | real queries |
 
-**Where**: EPYC 7763 through `benchmark.yml`, at 256 and 128 bits. An AVX-512 machine is reported if
-one is drawn, and does not decide. Shapes with the same bytes under both compilers are equal and are
-not timed. Of the rest all are timed, or 300 drawn with a fixed seed if there are more, K2 and K4
-first. K2 is part of K1. K1 and K3 come from different sources, but a fuzz shape may repeat another
-or be a coverage row, so 2,259 and 1,099 are counts of entries; row S counts the distinct shapes.
+**Where, and what each width decides.** *The owner's answer to question 8 was "512 bits", which was
+not one of the offered ones. It is read so, and the owner confirmed the reading on 1 January 2027
+("Yes, I mostly care of 512 bits"): the gain must show at 512 bits, and at 256 and at 128 bits it is
+enough that no shape gets slower.*
+
+| width | machine, through `benchmark.yml` | decides |
+| :--- | :--- | :--- |
+| 512 bits | EPYC 9V45 | the gain (N6), and that nothing is slower (N2, N3) |
+| 256 bits | EPYC 7763 | that nothing is slower (N2, N3) |
+| 128 bits | EPYC 7763, `-XX:MaxVectorSize=16` | that nothing is slower (N2, N3) |
+
+- **Which AVX-512 machine.** GitHub's pool has several, and they are not alike. By the probe of
+  `HARDWARE.md` a 512-bit loop does 1.99 times the work of a 256-bit one on the EPYC 9V45, and 1.33
+  to 1.36 times on two Xeons; the EPYC 9V74 comes with AVX-512 and without. A gain must not depend
+  on the draw, so one class is named: the 9V45. It was 6 of 26 draws in the last days of December
+  2026, more than the 7763.
+- **A draw of another CPU.** Every run of the gate is pinned with `expected-cpu`, since each is
+  compared with another run of its width. On another CPU the job stops before it builds, and the
+  workflow sends it again an hour later, up to six attempts. If no 9V45 comes, the run is dispatched
+  once more a day later. After three days the rule of milestone 12's plan (its 6.1) holds: the
+  first CPU with 512 bits that a run with no pin draws takes the 9V45's place. **Then it takes it in
+  every run at 512 bits**: the A/A run is made again on it, the prices for 512 bits too, and the
+  verdict names the CPU. No run on one class is ever paired with a run on another.
+- **What changes with the width.** A form is chosen by the prices of the width, so the kernels that
+  differ from today's are not the same at 512 bits as at 256. The list of shapes to time is made for
+  each width by itself. K1 to K4, the 259 of K2 and the cap of 250 rows are counted before
+  any width is known and stay as they are.
+
+Shapes with the same bytes under both compilers are equal and are not timed. Of the rest all are
+timed, or 300 drawn with a fixed seed if there are more, K2 and K4 first. K2 is part of K1. K1 and
+K3 come from different sources, but a fuzz shape may repeat another or be a coverage row, so 2,259
+and 1,099 are counts of entries; row S counts the distinct shapes.
 
 **Go on only if all of these hold:**
 
 - **N1, answers.** No mismatch in the corpora and in seven nights of fuzzing.
 - **N2, speed no worse.** The limit `t` comes from an A/A run (row S): today's kernels as two
   separately defined classes, timed as in the gate, for as many shapes and widths as the gate may
-  time (300 and 2). A *run* is one dispatch, both arms in turn on one machine; a second run is
-  another dispatch. `t` is the largest slowdown that an A/A pair shows in *both* of two runs, and
-  at least 3%. A shape is suspect if it is slower than `t` in both runs. With 600 comparisons
-  about one suspect by chance is expected, so suspects alone are timed in two more runs. A shape
-  fails if it is slower than `t` in all four.
-- **N3, bytes no worse.** No kernel's methods are larger in total than today's, and no method is
-  newly over 8,000 bytes. So today's predicted bytes are a hard limit in extraction, and the gate
-  measures the emitted ones.
+  time (300 and 3). A *run* is one dispatch, both arms in turn on one machine; a second run is
+  another dispatch. **Each width has a `t` of its own**, since 512 bits are measured on another CPU:
+  the largest slowdown that an A/A pair shows in *both* of two runs at that width, and at least 3%.
+  A shape is suspect at a width if it is slower than `t` in both runs. With 900 comparisons one or
+  two suspects by chance are expected, so suspects alone are timed in two more runs. A shape fails
+  if it is slower than `t` in all four runs of a width, whichever width it is.
+- **N3, bytes no worse**, at each of the three widths. No kernel's methods are larger in total than
+  today's, and no method is newly over 8,000 bytes. So today's predicted bytes are a hard limit in
+  extraction, and the gate measures the emitted ones.
 - **N4, cold compile.** The first run of a query in a fresh JVM is at most 10% longer, for each
   size of `VarkaColdPathBenchmark`, measured on the runner with `VarkaFirstRunBenchmark` of row S.
 - **N5, warm compile.** A repeated shape is no slower than today. A new shape takes at most 0.5 ms
   more at the median and 5 ms more at worst, once per JVM. jegg's times fit: 0.21 ms at a limit of
   200 nodes and 2.9 ms at 1,000. The JIT then needs about 2 s for a kernel of 16 outputs.
-- **N6, better.** At least 26 of the 259 shapes of K2 (one in ten) are faster by 5% or by `t`,
-  whichever is more, in both runs, and so is at least one entry of K4, the same one at both widths.
-  Shapes of K2 past the row cap of 3.3 stay in the 259 and count as not better. Row S counts them
-  before the gate; if fewer than 52 shapes are under the cap, the owner is asked again before
-  anything is timed.
+- **N6, better, at 512 bits.** At least 26 of the 259 shapes of K2 (one in ten) are faster by 5% or
+  by `t`, whichever is more, in both runs at 512 bits. So is at least one entry of K4, and that one
+  in two more runs too: with 200 noisy entries one is easily lucky twice (`VARKA-846.md` 3.9). What
+  256 and 128 bits gain is reported and decides nothing. Shapes of K2 past the row cap of 3.3 stay
+  in the 259 and count as not better. Row S counts them before the gate; if fewer than 52 shapes are
+  under the cap, the owner is asked again before anything is timed.
 
 One shape that fails N2 or N3 does not end it: it is studied, and either the price or the rule is
 corrected **once**, then everything is measured again. A second failure is a no.
@@ -569,6 +670,9 @@ corrected **once**, then everything is measured again. A second failure is a no.
 **Prediction, to be scored.** N1, N2 and N5 hold after the one correction. N3 and N4 are the
 closest: the byte prediction is off by 2.5% to 9% at the median, and cold is 10%. N6 is met
 by grouping and by the shared calendar steps, not by algebra, and in K4 by one or two entries.
+*Added on 1 January 2027, with the gain at 512 bits*: N6 is easier to meet than at 256 and 128
+together. A 512-bit kernel has 32 registers and not 16, so sharing pays more. N2 is harder, with a
+third width where a shape may be slower by chance.
 
 **If the answer is no**, this stays and this goes:
 
@@ -576,9 +680,19 @@ by grouping and by the shared calendar steps, not by algebra, and in K4 by one o
   equal, no exponential walks, no private keys for the calendar.
 - A single rule that won somewhere stays as an ordinary rewrite, with its proof.
 - The table of times stays, and grouping by cost too if it alone passed N2 to N5.
-- The graph, the matcher and the extraction leave the main tree. The last commit that has them is
-  written here, as was done for the layout spike (`m7/VARKA-291.md` 9.9).
-- Rows U to Y are withdrawn. Milestone 12 uses its fixed rule for column forms.
+- **The graph, the matcher, the rules and the extraction move to the test tree and become a tool**
+  (question 4). Main code keeps nothing that calls them, and no option turns them on. The last
+  commit that has them in main is written here.
+- **What the tool does.** It runs K1 to K4 through the rules and prints each kernel for which the
+  graph holds a form at least 2% cheaper by the prices, with the rules that lead to it: a *missed
+  rewrite*. The fuzzers go on comparing the graph's kernels with today's, so the rules stay honest.
+  `VARKA-846.md` 3.6 has the list of what moves, stays and goes.
+- **What it may lead to.** A find is a prediction. It becomes a row of its own only when the two
+  kernels have been timed and the cheaper form wins. Then it is an ordinary rewrite in its compiler.
+- **What it costs**: about 5,700 lines and their tests are kept up with every new kind of node. When
+  milestone 12 closes, the finds are counted, and the owner is told if there were none.
+- Rows U to Y are withdrawn, and row AB: the tests go on writing records. Milestone 12 uses its
+  fixed rule for column forms.
 
 ## 5. Tasks
 
@@ -626,38 +740,42 @@ the numbers are:
 | M | 839 | Today's rewrites as rules | 2 | H, K, L |
 | N | 840 | The new rules | 3 | I, M |
 | O | 841 | The graph beside the compiler; the kept results | 2 | Q, G but its last part; S |
-| P | 842 | The table of times | 1 | H, S |
+| P | 842 | The table of times, at three widths | 1 | H, S |
 | Q | 843 | Port of extraction, and Varka's cost | 4 | K; part 4 also M, P, S |
 | R | 844 | Grouping by cost; then the limits | 2 | N, O; part 1 only Q |
 | S | 845 | Baseline; the gate's corpora; the harness | 3 | milestones 9 and 10; part 2 also A |
 | T | 846 | **The gate**; then the graph on, or out | 2 | G, R, S |
 | U | 847 | Facts: range, nulls, offset; cost that reads them | 3 | T says yes |
 | V | 848 | Guarded facts, one kernel per assumption | 1 | U |
-| W | 849 | Lowerings as forms; a date as its fields; a time in two parts | 2 | U |
-| X | 850 | Column forms: all of 3.6 that are not there today | 5 | V |
+| W | 849 | Lowerings as forms; a date as its fields; a time in two parts; the low word | 3 | U |
+| X | 850 | Column forms: all of 3.6 that are not there today, as nodes | 8 | V |
 | Y | 851 | Column forms: accepted forms and costs in the plan | 1 | X |
 | Z | 852 | Results, documentation, the post | 1 | T; after a yes W, X, Y |
+| AA | 876 | The trial: three nodes described once (3.7) | 1 | milestones 9 and 10 |
+| AB | 877 | The tests build rows, and the records go | 16 | T says yes; AA |
 
-Rows W and X have fewer parts than first guessed, and row U others: an offset is a row of the graph
-and no fact (`VARKA-847.md` 2.7); the int lane, the sign word and the forms of `trunc` are not worth
-building (`VARKA-849.md` 2); packed codes and offsets are one part (`VARKA-850.md` 8).
+Row W has fewer parts than first guessed, row X more, and row U others: an offset is a row of the
+graph and no fact (`VARKA-847.md` 2.7); the int lane, the sign word and the forms of `trunc` are not
+worth building (`VARKA-849.md` 2); row X had five parts until its five simplifications were refused
+(question 12), and has eight with a node for each form (`VARKA-850.md` 8).
 
 <!-- varka-task-table -->
 
 **Goals to rows**: G1, A to G. G2, H and I. G3, L to N. G4, O and T. G5, P to T. G6, U to W. G7, X
-and Y.
+and Y. Row AA serves none of them: it answers a question of its own. Row AB finishes what G1 began.
 
 ## 6. Order, and what runs side by side
 
 | wave | side by side | why they do not meet |
 | :--- | :--- | :--- |
-| 1 | S part 1, then A | everything reads the table |
+| 1 | S part 1, then A; AA beside both | everything reads the table; AA is in the tests alone |
 | 2 | B, C; J; S parts 2, 3 | keys, ranges, a separate package, a separate harness |
 | 3 | D; G's first parts; K, L | emitter; compilers; package |
 | 4 | E, then F; G | emitter files one after another, compilers beside |
 | 5 | H; then I, M and P | calendar; rules; measurements |
 | 6 | N; Q, then O, then R | rules; extraction |
 | 7 | T, then U; then V and W; then X, Y; then Z | |
+| 7, beside it | AB, a few files a pull request | it changes tests that no open row edits |
 
 **The critical path** to the gate is S, A, B or C, D, E, F, G's 833m, H, then both P, Q, O and I, M,
 N, then R and T. The port (J, K, L) is 7 pull requests beside part 1, so it must start right after
@@ -666,8 +784,11 @@ A.
 `Analysis`, `Slots` and the walk are the files that most pull requests touch. During D, E and F no
 other row may add a node kind. That is one more reason to start after milestones 9 and 10 close.
 
-**Who builds.** A strong model plans A, J, L, Q and U and reviews every rule. B to I are mechanical
-and tightly checked, so a cheaper model can build them.
+**AB and the close.** Row Z does not wait for AB, since no user sees it. The milestone closes after
+both.
+
+**Who builds.** A strong model plans A, J, L, Q and U, builds AA and reviews every rule. B to I and
+most of AB are mechanical and tightly checked, so a cheaper model can build them.
 
 **From milestone 9**: the zone nodes with users (rows 682 to 690), the ranges of a batch (688), and
 the gate that nothing is slower than Spark (680), which N2 does not replace. **From milestone 10**:
@@ -690,11 +811,23 @@ its queries for K4, and the aggregate's nodes, which are then kinds like the oth
   or carries its reason; the milestone does not wait for it.
 - **A false proof.** The meanings in `VarkaSmtNodes` are written by hand. The fuzzers compare with
   Spark itself, independently of them.
-- **Milestone 12 changes its forms.** Its plan is not merged. Rows X and Y read it again first.
+- **Milestone 12 changes its forms.** Rows X and Y read its plan again first.
+- **The gain hangs on one kind of machine.** If the 9V45 leaves GitHub's pool, the rule of section 4
+  names the next one, and everything at 512 bits is measured again. A machine rented for this would
+  cost money and is the owner's to decide; the plan does not need one.
+- **A form of a column is a gather in the loop** (row X), and gathers are slow on the EPYC 7763 and
+  missing on some hosts. The price of the width decides, and the loop that decodes before the kernel
+  stays as the other form. So the risk is work that seldom pays, and not a slower kernel.
+- **Moving the tests may weaken them** (row AB). A test that was rewritten can go on passing and
+  test less. Each part therefore shows that its suites emit the same kernels as before.
+- **A tool that nobody reads** (after a no). Its report goes into the weekly run's summary, and the
+  count at milestone 12's close is the check.
 
 ## 8. Questions for the owner
 
-Each has the recommended answer first.
+Each has the recommended answer first. **The owner answered all of them on 1 January 2027.** The
+answer stands under each question. Where it is not (a), the options are left as they were written,
+and the answer says what changed.
 
 **1. What does "no worse on compile time" mean at the gate?**
 - (a) *As N4 and N5*: the first run at most 10% longer, a repeated shape no slower, a new shape at
@@ -704,10 +837,14 @@ Each has the recommended answer first.
 - (b) Strictly no slower, new shapes too. For: simple. Against: the graph adds work, so the answer
   is no before anything is measured.
 
+**Answer (1 January 2027): (a).** N4 and N5 stand.
+
 **2. May the budget count work instead of time?**
 - (a) *Yes: rows, rounds and matches.* For: the same query gives the same kernel everywhere, and
   committed hashes stay stable. Against: a slow machine can take longer than hoped.
 - (b) A clock as well. For: a hard bound. Against: a failure may not come back when run again.
+
+**Answer (1 January 2027): (a).** The limits are counts.
 
 **3. What share must be better?**
 - (a) *One in ten of the 259 shapes with several outputs, by 5%, and one real query entry.* For: it
@@ -718,11 +855,17 @@ Each has the recommended answer first.
 - (c) A share of all 3,358 entries of K1 and K3. Against: most are one small expression, and it
   cannot be met.
 
+**Answer (1 January 2027): (a).** One in ten of K2, by 5%, and one entry of K4; counted at 512 bits
+by the answer to question 8.
+
 **4. If the answer is no, does the ported graph leave the main tree?**
 - (a) *Yes; the table, shared nodes, proofs of kept rules and the times stay.* For: no unused
   compiler code to maintain. Against: bringing it back means a merge.
 - (b) It stays as a test tool that looks for missed rewrites. For: it could find work for later.
   Against: about 5,700 lines and their tests kept for a use nobody has asked for.
+
+**Answer (1 January 2027): (b).** After a no the graph stays, as a test tool that looks for missed
+rewrites. Section 4, "If the answer is no", and `VARKA-846.md` 3.6 are written for it.
 
 **5. Do the records stay in the test tree for good?**
 - (a) *Yes, as the way tests write a tree.* For: 6,113 constructions, the grammars and the
@@ -730,6 +873,10 @@ Each has the recommended answer first.
   written down twice.
 - (b) Move the tests too, after the gate. For: one description. Against: a very large change with no
   gain in what is tested.
+
+**Answer (1 January 2027): (b).** The tests move to the node table too, after the gate: row AB
+(`VARKA-877.md`). *The plan's reading, not the owner's word*: only after a yes. After a no the graph
+is a tool of the tests, and the tests stay on records.
 
 **6. What must two equal forms agree on?** New with `VARKA-838.md`; (a) is built unless the owner
 says otherwise.
@@ -740,11 +887,15 @@ says otherwise.
 - (b) The value under a null too. For: nothing to argue about. Against: it forbids the swap of
   `greatest` and `least` and the calendar rule of 3.3. `VARKA-838.md` 3.1 lists all that drops.
 
+**Answer (1 January 2027): (a).** `VARKA-838.md` 3.1 stands as written.
+
 **7. Does `year(add_months(d, k))` keep its rule if no shape of K1 and K3 has it?** New with
 `VARKA-840.md`; (a) is the default.
 - (a) *Yes, if a query of K4 has it or the measured kernel is faster by more than `t`.* For: people
   write it, and the corpora were not made to show it. Against: a rule that no corpus holds.
 - (b) No, by the letter of "a rule that never fires is not kept".
+
+**Answer (1 January 2027): (a).** The measured kernel of `VARKA-840.md` 6 decides if K4 has none.
 
 **8. Must the gate's gain show at both widths?** New with `VARKA-846.md`; (a) is built.
 - (a) *Yes: 26 of the 259 shapes and one real entry at 256 bits, and the same at 128.* For: users
@@ -753,11 +904,18 @@ says otherwise.
 - (b) At 256 bits alone, 128 only for "no shape slower". For: closer to what most servers have.
   Against: a gain that half of the measured machines do not see.
 
+**Answer (1 January 2027): "512 bits"**, in the owner's own words and not an offered answer. Read
+as: the gain must show at 512 bits, and 256 and 128 bits keep the condition that no shape gets
+slower. The owner confirmed it the same day: "Yes, I mostly care of 512 bits". Section 4 has the
+machines, what happens on a draw of another CPU, and what it means for the counted shapes.
+
 **9. After a yes, is the graph on by default at once?** New with `VARKA-846.md`; (a) is planned.
 - (a) *Yes, in a pull request of its own, 846b.* For: rows 847 to 851 build on a graph that runs,
   and the gate measured exactly this setting. Against: every user gets it with the next release.
 - (b) It stays an option until the milestone closes. For: more nights. Against: the later rows are
   measured on kernels that nobody runs.
+
+**Answer (1 January 2027): (a).** Part 846b turns the graph on.
 
 **10. How many kernels may a shape have?** New with `VARKA-848.md`; (a) is planned. Section 3.5 says
 three; with row 686 the zone ladder alone has four forms.
@@ -767,6 +925,8 @@ three; with row 686 the zone ladder alone has four forms.
 - (b) Three, the last place kept in the same way. For: less for the JIT. Against: with batches of
   three spreads in one task, the third runs the table: 0.829 against 0.755 ns a row at four lanes,
   0.621 against 0.289 at eight.
+
+**Answer (1 January 2027): (a).** Four; section 3.5 says so now.
 
 **11. Is G6 met, if the price decides only one of today's options?** New with `VARKA-849.md`; (a) is
 planned. The goal says three. The division by a constant is a real choice. The zone lookup's forms
@@ -779,6 +939,9 @@ are in one class, but on the laptop eight steps beat the table at both widths, 0
 - (b) No: part 849c, about 350 lines, puts the low word into a class too. For: closer to the goal.
   Against: a rule that the price is not expected to pick at 256 or 128 bits, and still not three
   real choices.
+
+**Answer (1 January 2027): (b).** Part 849c is built. G6 says honestly what that gives: two real
+choices and one that is built for completeness, unless a run says otherwise.
 
 **12. May column forms be built more simply than section 3.6 says?** New with `VARKA-850.md`; (a) is
 planned. Each point departs from 3.5 or 3.6, two of them from its "This must hold". A single point
@@ -799,6 +962,11 @@ may be refused; the others stand without it, but the first two go together.
   Against: a node kind with lowerings, and a second kind of kernel that marks rows; two or three
   parts more, for a source that does not exist yet.
 
+**Answer (1 January 2027): (b).** Section 3.6 is built as written. All five points are undone in
+`VARKA-850.md`, which has eight parts now: a node that decodes, the fact "encoding", a mark on a
+value that declines, `f(NULL)` beside the dictionary, and a base plus offsets read inside the
+kernel.
+
 **13. May the choice between an int and a long lane stay out?** New with `VARKA-849.md`; (a) is
 planned. Item 174 of `m10/SCOPE.md` names it among the choices that one cost should make.
 - (a) *Yes; `decimalIntLane` stays an option.* For: ints ran at 0.64 to 1.06 of the best long form
@@ -806,3 +974,7 @@ planned. Item 174 of `m10/SCOPE.md` names it among the choices that one cost sho
   hand stays, and it must be opened again when a scan gives narrow columns.
 - (b) No: two graphs a kernel, one a lane, and the cheaper kernel. For: item 174 as written.
   Against: twice the graph's time at each new shape.
+
+**Answer (1 January 2027): (a).** `decimalIntLane` stays an option. The comparisons of 3.6 on the
+narrow lane of a base plus offsets are no exception: the choice there is of a condition's lane,
+which row 839 has, and not of a value's.

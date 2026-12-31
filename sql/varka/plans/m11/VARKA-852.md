@@ -6,7 +6,8 @@ milestone's rows and the repository's `AGENTS.md` files. Row Z of `PLAN.md`. Cod
 `f455fddc143`. Nothing was run.*
 
 One part, **one pull request**: results, documentation and post together, as the owner wants posts.
-It starts after rows 849, 850 and 851 if the gate said yes, and right after 846b if it said no.
+It starts after rows 849, 850 and 851 if the gate said yes, and right after 846b if it said no. It
+does not wait for row 877, which changes tests alone.
 **Both ways are planned here**, since a post about a compiler change that did not pay is worth as
 much as one that did. Publishing is the owner's.
 
@@ -52,10 +53,11 @@ A pair is
       -f pair=true -f base=<commit> -f rounds=5
 
 and the others are the same without the last line, with their options in `extra-java-options`. Each
-twice; the first, third and fourth also at 128 bits: `-XX:MaxVectorSize=16` in
-`extra-java-options`, two plain dispatches for a pair, one a commit. **512 bits**: the first and
-fourth without `expected-cpu`, at most six dispatches, one at a time. If none draws an AVX-512
-machine, that column is "not measured".
+twice; the first, third and fourth also at 128 bits: `-XX:MaxVectorSize=16` in `extra-java-options`,
+two plain dispatches for a pair, one a commit. **512 bits**, which the post leads with, since the
+gate's gain is judged there: the first four with `-f expected-cpu="AMD EPYC 9V45"`, or the class
+that row 845c named in its place. The workflow sends a run again that draws another CPU (`PLAN.md`
+4).
 
 If `A` has no class of the table, since the class came later, the file of the row that made it is
 the "before", and the results say which commit it is of.
@@ -101,7 +103,8 @@ chose the order by hand?
 
 1. After a yes: three fields of a time cost less than the one that was asked first; or a kernel that
    got faster because two outputs were *not* put together.
-2. After a no: the graph found equal forms in many kernels, and nearly all cost the same.
+2. After a no: the graph found equal forms in many kernels, and nearly all cost the same. What it
+   does now, looking for rewrites that the compiler misses, is then the post's last section.
 3. Either way: how few of the rules ever fired on real queries.
 
 | section | what it says | figure, from |
@@ -183,7 +186,7 @@ Section 3.1.
 
 | part | what | counted lines | waits for | beside |
 | :--- | :--- | ---: | :--- | :--- |
-| 852 | results, documentation, post | about 900 | 849, 850d, 850e, 851; or 846b after a no | none |
+| 852 | results, documentation, post | about 900 | 849, 850d, 850e, 850h, 851; or 846b after a no | 877 |
 
 The documentation names what each of them built, so none may be open. 847, 848 and 850a to c come
 before them.
@@ -191,17 +194,17 @@ before them.
 ### 8.1 The build sheet
 
 - **Title:** `[VARKA-852] Say what the graph of equal forms gained, and what it cost`
-- **Branch:** `varka-852-results-post`, from master after 849a, 849b, 850d, 850e and 851 merged.
-  **Builder:** Opus-class.
+- **Branch:** `varka-852-results-post`, from master after 849a, 849b, 849c, 850d, 850e, 850h and 851
+  merged. **Builder:** Opus-class.
 - **Size:** results 120, documentation 180, test 40, post 260, figures 260, plan and row 40.
 
 **B0.** Structure:
 
 1. Section 9 of `VARKA-846.md` has the owner's answer: it picks the way through this plan.
-2. Every row 827 to 851 has an outcome or is marked withdrawn: `python3 dev/varka_plan_rows.py table
-   m11`. One without is asked of the lead, and does not stop the runs.
+2. Every row 827 to 851, and 876, has an outcome or is marked withdrawn: `python3
+   dev/varka_plan_rows.py table m11`. One without is asked of the lead, and does not stop the runs.
 3. `git ls-files | grep -E 'Varka(TargetQueries|Compile|FirstRun|EGraphGate)Benchmark'` prints four
-   classes; after a no the last is gone, and its line of 3.1 with it.
+   classes; after a no the last serves the test tool alone, and its line of 3.1 falls.
 
 Steps:
 

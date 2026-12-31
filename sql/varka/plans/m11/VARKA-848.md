@@ -212,19 +212,22 @@ Hand-kept lists: the option's text in `docs/sql-varka.md` ("zoneForm"), which na
 
 ## 6. The measurement
 
-Row 685's own benchmark, before and after, at both widths, twice:
+Row 685's own benchmark, before and after, at three widths, twice each:
 
     gh workflow run benchmark.yml -R vecbricks/varka --ref master -f pr=<n> -f jdk=25 \
       -f expected-cpu="AMD EPYC 7763" -f create-commit=false -f class=VarkaZoneLadderBenchmark \
       -f pair=true -f base=<the commit before this row> -f rounds=5
 
 A pair run takes no `extra-java-options`, so 128 bits are one plain dispatch of each commit with
-`-f extra-java-options=-XX:MaxVectorSize=16`. And one dispatch of `VarkaNodeTimesBenchmark` a width
-for the prices, before the pull request is opened.
+`-f extra-java-options=-XX:MaxVectorSize=16`. **512 bits**, which G6 names too: the pair
+once more with `-f expected-cpu="AMD EPYC 9V45"`, twice. And one dispatch of
+`VarkaNodeTimesBenchmark` a width for the prices, 512 on the 9V45, before the pull request is
+opened.
 
-**"No slower"** means: no section under `zoneForm=LADDER` is slower by more than `t` of `PLAN.md` 4
-in both runs. If one is, the price has picked the wrong form. Then row 691's `tableFromChanges` is
-put back as a condition of `zone-table`, and section 9 says that the price does not order the two.
+**"No slower"** means: no section under `zoneForm=LADDER` is slower by more than the width's `t` of
+`PLAN.md` 4 in both runs of a width. If one is, the price has picked the wrong form. Then row 691's
+`tableFromChanges` is put back as a condition of `zone-table`, and section 9 says that the price
+does not order the two.
 
 ### 6.1 Predictions, registered before the run
 
@@ -250,9 +253,8 @@ put back as a condition of `zone-table`, and section 9 says that the price does 
 | :--- | :--- | ---: | :--- | :--- |
 | 848 | assumptions, the set of kernels, zone forms by price | about 830 | 847b, 686 | 849 |
 
-**Question 10 of `PLAN.md`** is this row's: that plan says three kernels a shape, and with row 686
-the ladder alone has four forms. Built is the recommended answer (a), four. With (b), `CAP` is 3 and
-the first two needs get a kernel of their own; nothing else changes.
+**Question 10 of `PLAN.md`** was this row's: that plan said three kernels a shape, and with row 686
+the ladder alone has four forms. The owner chose four on 1 January 2027, and `CAP` is 4.
 
 ### 8.1 The build sheet
 
