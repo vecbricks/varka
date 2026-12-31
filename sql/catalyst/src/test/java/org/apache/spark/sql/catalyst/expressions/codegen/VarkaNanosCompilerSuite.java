@@ -219,12 +219,8 @@ public final class VarkaNanosCompilerSuite {
   }
 
   @Test
-  @DisplayName("a cast to the other kind, and a choice of two values, decline naming their rows")
+  @DisplayName("a choice of two values declines naming its row")
   void declinesByName() {
-    for (var why : List.of(reason(NTZ9, "CAST(t AS TIMESTAMP)", Set.of()),
-        reason(LTZ9, "CAST(t AS TIMESTAMP_NTZ)", Set.of()))) {
-      assertTrue(why.endsWith(" is row 674's: not fused yet"), why);
-    }
     assertEquals("Greatest of a nanosecond timestamp is row 699's: not fused yet",
         reason(NTZ9, "CAST(greatest(t, t2) AS DATE)", Set.of()));
   }

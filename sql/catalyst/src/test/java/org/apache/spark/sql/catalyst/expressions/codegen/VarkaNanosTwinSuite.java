@@ -99,7 +99,12 @@ public final class VarkaNanosTwinSuite {
 
   /** Holds each of {@code forms}, of either kind, precision and ANSI mode, to its twin. */
   private static void assertTwins(List<String> forms) {
-    for (boolean instant : List.of(false, true)) {
+    assertTwins(forms, List.of(false, true));
+  }
+
+  /** {@link #assertTwins(List)} over the kinds that {@code instants} names. */
+  private static void assertTwins(List<String> forms, List<Boolean> instants) {
+    for (boolean instant : instants) {
       DataType micros = instant ? DataTypes.TimestampType : DataTypes.TimestampNTZType;
       for (String sql : forms) {
         for (boolean ansi : List.of(false, true)) {
@@ -156,6 +161,39 @@ public final class VarkaNanosTwinSuite {
           var declines = VarkaExpressionCompiler.declines(entry(columns, sql, true), columns,
               VarkaMatrixRuns.BASE, new VarkaAdmission(Set.of(off), false));
           assertEquals(off.offReason(), declines.get(0).reason(), sql);
+        }
+      }
+    }
+  }
+
+  @Test
+  @DisplayName("a local time's casts to TIMESTAMP and to a TIME of up to 6 digits")
+  void castsOfALocalTime() {
+    assertTwins(List.of("CAST(t AS TIMESTAMP_LTZ)", "CAST(t AS TIME(0))", "CAST(t AS TIME(3))",
+        "CAST(t AS TIME(6))"), List.of(false));
+  }
+
+  @Test
+  @DisplayName("a cast to TIME reads the second word past 6 digits alone, and floors it only "
+      + "where digits are cut")
+  void castsToTime() {
+    for (boolean instant : List.of(false, true)) {
+      for (int from = 7; from <= 9; from++) {
+        DataType type = instant ? new TimestampLTZNanosType(from) : new TimestampNTZNanosType(from);
+        for (int to = 0; to <= 9; to++) {
+          String what = "TIME(" + to + ") of " + type.sql();
+          var columns = columns(type);
+          // The second word is a short whose load names its species, so the lanes are counted.
+          var kernel = VarkaExpressionCompiler.compile(
+              entry(columns, "CAST(t AS TIME(" + to + "))", true), columns,
+              VarkaMatrixRuns.BASE.withValidityByWidth(true).withLanesOverride(0));
+          assertTrue(kernel.isPresent(), what);
+          var kinds = kernel.get().derivedInputs().stream().map(VarkaDerivedInput::kind).toList();
+          assertEquals(to <= 6 ? List.of(VarkaDerivedKind.NANOS_MICROS)
+              : List.of(VarkaDerivedKind.NANOS_MICROS, VarkaDerivedKind.NANOS_WITHIN_MICRO),
+              kinds, what);
+          assertEquals(to >= 7 && from > to,
+              kernel.get().longLiterals().contains(to == 7 ? 41L : 205L), what);
         }
       }
     }

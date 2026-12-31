@@ -1894,7 +1894,11 @@ UNSHOWN_CASTS: dict[tuple[str, str], str] = {
     ("ltz", "bool"): "legal under LEGACY alone (row 669)",
     ("ntz_ns", "date"): "the table has no nanosecond column before row 699's part c",
     ("ntz_ns", "ntz"): "the table has no nanosecond column before row 699's part c",
+    ("ntz_ns", "time"): "the table has no nanosecond column before row 699's part c",
+    ("ntz_ns", "ltz"): "the table has no nanosecond column before row 699's part c",
     ("ltz_ns", "date"): "the table has no nanosecond column before row 699's part c",
+    ("ltz_ns", "ntz"): "the table has no nanosecond column before row 699's part c",
+    ("ltz_ns", "time"): "the table has no nanosecond column before row 699's part c",
     ("ltz_ns", "ltz"): "the table has no nanosecond column before row 699's part c",
 }
 
