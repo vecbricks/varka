@@ -22,15 +22,14 @@ import java.util.Map;
 import org.apache.spark.sql.internal.SQLConf;
 
 /**
- * The baseline for the expressions over the nanosecond timestamps that read no time zone,
- * before Varka reads the types (VARKA-655): Spark's row path over an Arrow-cached table,
- * which stores a value as a struct of a long of microseconds and a short of nanoseconds,
- * so that the rows that build a layout for the types report what they change against a
- * committed file.
+ * The baseline for the expressions over the nanosecond timestamps that read no time zone
+ * (VARKA-655): Spark's row path over an Arrow-cached table, which stores a value as a
+ * struct of a long of microseconds and a short of nanoseconds, so that the rows that build
+ * a layout for the types report what they change against a committed file.
  *
  * <p>The forms run over a {@code TIMESTAMP_LTZ(9)} under the zone with changes and over a
  * {@code TIMESTAMP_NTZ(9)}, each over a year of instants in no order. Three have a
- * microsecond {@code TIMESTAMP_NTZ} twin, which fuses today: on the row path, its
+ * microsecond {@code TIMESTAMP_NTZ} twin, which fuses: on the row path, its
  * difference from the form is what the second word costs. Both sessions set
  * {@code spark.sql.timestampNanosTypes.enabled}, the internal flag the types are behind.
  *
@@ -38,10 +37,10 @@ import org.apache.spark.sql.internal.SQLConf;
  * date or to microseconds in any of them. Two columns of a row hold the same nanoseconds
  * within the microsecond, so the microseconds settle every comparison.
  *
- * <p>A baseline is only one while nothing fuses. Every nanosecond form is listed
- * {@code Fusion.NONE} in {@link #forms(boolean)}; the run and the class's queries suite
- * fail when a section's plan has another class. A row that fuses a form sets the form's
- * class in its line of {@link #forms(boolean)}.
+ * <p>A nanosecond form that does not fuse is listed {@code Fusion.NONE} in {@link
+ * #forms(boolean)}; the run and the class's queries suite fail when a section's plan has
+ * another class. A row that fuses a form sets the form's class in its line of {@link
+ * #forms(boolean)}.
  *
  * <p>To run this benchmark, on a GitHub runner (the results come back as an artifact):
  * <pre>
@@ -68,7 +67,7 @@ public class VarkaTimestampNanosBaselineBenchmark extends VarkaTimestampBaseline
         Form.nanos("least(ts@, ts2@)", "", Fusion.NONE),
         Form.nanos("CASE WHEN ts@ < ts2@ THEN ts@ ELSE ts2@ END", "", Fusion.NONE),
         Form.nanos("unix_nanos(ts@)", "", Fusion.NONE),
-        Form.nanos("unix_micros(ts@)", "", Fusion.NONE),
+        Form.nanos("unix_micros(ts@)", "", Fusion.WHOLE),
         Form.nanos("timestamp_nanos(ns@)", "", Fusion.NONE),
         Form.nanosNtz("nt@", "nt@ < nt2@", Fusion.NONE),
         Form.nanosNtz("least(nt@, nt2@)", "", Fusion.NONE),
