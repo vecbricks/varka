@@ -1617,11 +1617,11 @@ final class VarkaNodeCompiler {
 
   /**
    * The shared body of the three binary arithmetic arms, on the int lane and, for a
-   * {@code BIGINT} node, on the long one. A checked multiply declines unless the operands' bounds
-   * prove it cannot overflow: the overflow test for {@code *} needs the product at twice the
-   * lane's width or a lane division, and the emitter has neither, so an unprovable {@code ANSI} or
-   * {@code TRY} multiply stays on the row engine ({@code VARKA-63.md} 3.4, {@code VARKA-104.md}
-   * 3.3).
+   * {@code BIGINT} node, on the long one. A checked bigint multiply declines unless the operands'
+   * bounds prove it cannot overflow: its overflow test needs the product at twice the lane's
+   * width, which the long lane has not, so an unprovable {@code ANSI} or {@code TRY} one stays on
+   * the row engine ({@code VARKA-104.md} 3.3). A checked int multiply keeps its check in the
+   * kernel ({@link #arithOver}).
    */
   private static Optional<VarkaVectorIR> intArith(
       IntOp op,
@@ -1728,9 +1728,12 @@ final class VarkaNodeCompiler {
    * The overflow decision, shared by the int arithmetic arms and the interval ones so that the
    * bound rule and the checked-multiply refusal are stated once rather than in two places that
    * can drift. A checked operation whose operands' bounds rule out overflow needs no check at all
-   * and emits as {@code WRAP} - fewer ops, and the only way a checked multiply fuses; an int lane
-   * has no cheap overflow test for {@code *}, so one that keeps its check declines and
-   * {@code literals} is rolled back to {@code mark} so a declining entry leaves no slot behind.
+   * and emits as {@code WRAP}, fewer ops. A checked int {@code *} that keeps its check fuses with
+   * it when it is Spark's {@code Multiply} or {@code try_multiply}: the emitter tests the product's
+   * high word, which it takes from long lanes (VARKA-95). An interval product keeps its check and
+   * declines, as does a checked bigint {@code *}, whose test would need a 128-bit product
+   * (row 104); a declining entry rolls {@code literals} back to {@code mark}, so it leaves no slot
+   * behind.
    *
    * <p>A narrow node keeps the mode it was given ({@code VARKA-329.md} 2.1, review 9.1): the
    * proof {@link #cannotOverflow} runs asks the range of the candidate node, which is on the
@@ -1760,12 +1763,14 @@ final class VarkaNodeCompiler {
     Overflow overflow = declared != Overflow.WRAP && cannotOverflow(op, x, y, literals, sink)
         ? Overflow.WRAP
         : declared;
-    if (op == IntOp.MUL && overflow != Overflow.WRAP && !narrow) {
+    boolean intProduct = x.laneType() == LaneType.INT && whole instanceof Multiply;
+    if (op == IntOp.MUL && overflow != Overflow.WRAP && !narrow && !intProduct) {
       literals.truncate(mark);
       return sink.decline(x.laneType() == LaneType.LONG
           ? "checked bigint multiply whose operands do not rule out overflow (row 104's 128-bit "
               + "product, VARKA-104.md 3.3)"
-          : "checked int multiply whose operands do not rule out overflow", whole);
+          : "checked year-month interval multiply whose operands do not rule out overflow "
+              + "(only an int * has the high-word test, VARKA-95.md decision 5)", whole);
     }
     return Optional.of(new IntArith(op, overflow, x, y));
   }
