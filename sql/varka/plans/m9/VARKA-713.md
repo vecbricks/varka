@@ -506,6 +506,13 @@ the reading falls in.
 Only on 3.2's condition, read from 713b's merged table. On the owner's machine, with the owner's
 AWS account; no step puts a credential on the instance.
 
+*Refreshed on 31 December 2026.* The condition is met (9.1). The classes are two:
+`VarkaSplitFilterBaselineBenchmark` and the control `VarkaFloatingCastBaselineBenchmark`. Step 4 as
+first written would have ended the session with nothing measured: at step 1's commit
+`dev/varka_bench_regen.sh` looks for `model name` in `/proc/cpuinfo`, which an aarch64 kernel does
+not have, and under `pipefail` it stops there without a message. Row 714 (#2613) mended the script.
+So step 4 now takes the scripts from a later commit and the code that is measured from step 1's.
+
 1. Launch one `c8g` instance (3.2: virtualized first), the Ubuntu release of `ubuntu-24.04-arm`
    for arm64, no IAM instance profile, a security group that admits SSH from the owner's address
    alone, a root volume of at least 100 GB with "delete on termination" set, and a key pair whose
@@ -520,8 +527,16 @@ AWS account; no step puts a credential on the instance.
    Azul's site, checked with `sha256sum -c` against the SHA-256 Azul publishes for it, unpacked,
    and `JAVA_HOME` pointed at it. Then `java -XX:+PrintFlagsFinal -version | grep -E
    ' (MaxVectorSize|UseSVE) '` prints `16` and `2`.
-4. `git clone https://github.com/vecbricks/varka.git && cd varka && git checkout <step 1's
-   commit>`, with no credential: the repository is public.
+4. With no credential, since the repository is public:
+
+        git clone https://github.com/vecbricks/varka.git && cd varka
+        git checkout 674eae7c474          # step 1's commit for both classes
+        git checkout 067a23e5c67 -- dev   # the scripts of row 714; nothing measured is in dev/
+        dev/varka_bench_regen.sh --selftest    # varka_bench_regen selftest: ok
+        dev/varka_datapath.sh --cpu            # Neoverse-V2
+
+   The provenance then reads `commit: 674eae7c474 (working tree dirty)`: the scripts are what
+   differs, and step 8 says so.
 5. `export SPARK_LOCAL_IP=127.0.0.1`, then `build/sbt sql/Test/compile` once.
 6. `dev/varka_bench_canary.sh --record`, once: the session's own canary baseline, which stays on
    the instance, so that each later run's canary says whether the host drifted during the session.
@@ -537,8 +552,8 @@ AWS account; no step puts a credential on the instance.
    service (IMDSv2: `TOKEN=$(curl -s -X PUT http://169.254.169.254/latest/api/token -H
    'X-aws-ec2-metadata-token-ttl-seconds: 60')`, then `curl -s -H "X-aws-ec2-metadata-token:
    $TOKEN" http://169.254.169.254/latest/meta-data/instance-type`); `cpu model:` and `cpu part:`
-   of step 2; `threads per core: 1`; `ami:` its name; and `where: a rented AWS instance, run by
-   hand; no GitHub runner; terminated after`.
+   of step 2; `threads per core: 1`; `ami:` its name; `scripts: dev/ of 067a23e5c67`; and `where: a
+   rented AWS instance, run by hand; no GitHub runner; terminated after`.
 9. From the laptop: `scp -r <user>@<host>:out <scratch>/graviton4/`.
 10. Terminate the instance (not stop), then check that its state reads `terminated` and that no
     volume of it is left; delete the session's key pair from the account if it was made for it.
@@ -564,8 +579,9 @@ No sbt and no JVM. `<D>` is the directory the lead gave you.
 3. `grep -L '^cpu model: *Neoverse-V2' <D>/*-graviton4*-provenance.txt` prints nothing, and
    `grep -l '^where: a rented AWS instance' <D>/*-graviton4*-provenance.txt | wc -l` prints twice
    that count.
-4. `grep -h '^commit:' <D>/*-graviton4*-provenance.txt | sort -u` prints one line, and its sha is
-   the commit `VARKA-713-arm-n2.txt` names.
+4. `grep -h '^commit:' <D>/*-graviton4*-provenance.txt | sort -u` prints one line, with the sha
+   `674eae7c474`, which `VARKA-713-arm-n2.txt` names for both classes, and `(working tree dirty)`
+   (8.3, step 4).
 
 **Steps.**
 
@@ -576,7 +592,8 @@ No sbt and no JVM. `<D>` is the directory the lead gave you.
    sql/core/benchmarks/C-jdk25-graviton4-2-results.txt` (the third column then reads the N2's
    class of each section; for `VarkaFloatingCastBaselineBenchmark` take its `-128bit-2-` N2
    file). A
-   `missing` line is a stop.
+   `missing` line is a stop. If the session also ran `VarkaTwoLaneLongBenchmark`, widen the script's
+   `if title is None` as 9.1 says, since that class writes its notes after the tables.
 3. `sql/varka/plans/m9/results/VARKA-713-graviton4.txt`, as 8.2's step 5 with the instance's
    provenance in the header, and, per class, each section's N2 verdict beside its V2 verdict.
 4. `sql/varka/skills/benchmarking.md`, "Start here", point 1: after the bullet that lists
@@ -775,6 +792,23 @@ a section at 50% would. `VARKA-601.md` 10.1 asks the owner the same question and
 the split while the 90% loss is under 10%: x86's worst reading, 0.90, is at that limit and the N2's
 0.87 past it. I found no recorded answer.
 
+### 9.4 What is left
+
+*31 December 2026.* Step 1 is whole: both runs of the nine classes are committed with their
+provenance and scored (#2521, #2530), and 9.1 names the rows of 3.3 that follow. Left are step 2,
+the Graviton4 session, and 713d, its record. The owner put the session off on 30 December 2026, and
+no other part can stand in for it, so the row stays open. 8.3 and 8.4 were read again for that day
+and mended.
+
+No decline is owed meanwhile. 9.3 found that the split filter loses on x86 as well, and what to do
+with a filter whose fused part keeps most rows is row 601's successor's question.
+
+**A free reading that did not exist when 3.2 was written.** GitHub's Arm runner now draws a
+Neoverse V3 as well: attempt 1 of the control class on 28 December (9.1), and three of the nine Arm
+bins of run 52783554114 of the fork on 30 December. It has 128-bit SVE2, as the N2 and the V2 have,
+and row 801 keeps such a run under a name of its own (`-runner-neoverse-v3-`). It is not the V2, so
+by 3.3 it decides nothing unless the owner says that it may (question 6).
+
 ## 10. Questions for the owner
 
 *Answered by the owner on 29 November 2026:* (1) all nine classes; (2) two runs from the start;
@@ -798,6 +832,12 @@ they were asked.
 5. **An Arm gate.** Row 680's gate runs at 128 and 256 bits on the EPYC 7763 alone. If this
    row's step 1 is all wins, a nightly on the N2 adds little; if not, the gate's Arm arm is a
    question for row 680's plan.
+
+6. *Asked on 31 December 2026.* **May a Neoverse V3 decide in place of the V2?** Two runs of the two
+   classes on GitHub's Arm runner, pinned to `Neoverse-V3`, cost nothing but the draws that miss.
+   Graviton4 is the host that Spark users rent, which is why the V2 was chosen. Recommended: yes,
+   since 9.3 leaves nothing for the V2's answer to change, and the row could then close with no
+   rented machine.
 
 ## 11. Done when
 
