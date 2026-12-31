@@ -143,10 +143,18 @@ public class VarkaTimestampFieldsBaselineBenchmark extends VarkaTimestampBaselin
     return refusing(grid(VIEW, forms()), declinesLongConditions);
   }
 
-  /** The refusals of {@link #TWO_LANE_REFUSED}, which depend on the session's level too. */
+  /**
+   * The refusals of {@link #TWO_LANE_REFUSED}, which depend on the session's level too; and the
+   * bucket of a month under {@link #DST}, whose tree is past the chain cap where a long vector has
+   * two lanes, whether the session refuses such hosts' conditions or not.
+   */
   @Override
   List<Timed> timed(VarkaSessionEmit emit) {
     List<Timed> all = super.timed(emit);
+    if (emit.longBits() < 256) {
+      all = refusing(all, t -> t.zone().equals(DST)
+          && t.title().startsWith("TIMESTAMP time_bucket(INTERVAL '1' MONTH, ts), "));
+    }
     return VarkaTimestampNtzArithmeticBaselineBenchmark.declinesBucket(emit)
         ? refusing(all, t -> TWO_LANE_REFUSED.stream().anyMatch(t.title()::startsWith)) : all;
   }

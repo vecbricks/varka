@@ -2155,7 +2155,7 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
         "origin's local time: of the bucket the local time falls in and its two neighbours, each " +
         "start back to an instant by the origin's offset, the last one not past the row's",
         domain = Some(ltzyWeekBucketDays)),
-      // One day short of the NTZ row's days at each end, since the local date is the session's.
+      // One month short of the NTZ row's months at each end, which holds in every zone.
       Row("time_bucket(INTERVAL '1' MONTH, ltzy)", "as time_bucket(INTERVAL '1' MONTH, ntz) over " +
         "the local time, but the two starts are instants by the origin's offset before the later " +
         "one is compared with the row's; past the chain cap where a long vector has two lanes",

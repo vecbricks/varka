@@ -1862,6 +1862,32 @@ public final class VarkaZoneCompilerSuite {
     }
   }
 
+  /**
+   * The run's options at the defaults of sharing, budget and chain cap for a long vector of {@code
+   * bits}, under the zone form that reads local times too. A month's tree is past the cap at 128.
+   */
+  private static VarkaEmitOptions deepLadder(int bits) {
+    return ofDefaultSize().withMaxChainDepth(VarkaEmitOptions.DEFAULTS.maxChainDepth())
+        .withChainCapLongBits(bits).withZoneForm(VarkaEmitOptions.ZoneForm.LADDER);
+  }
+
+  private static String declineOf(Expression e, VarkaEmitOptions options) {
+    Seq<NamedExpression> entry =
+        CollectionConverters.asScala(List.of(VarkaSqlResolve.named(e, "o"))).toSeq();
+    var declines = VarkaExpressionCompiler.declines(
+        entry, COLUMNS, options, new VarkaAdmission(Set.of(), false));
+    return declines.isEmpty() ? null : declines.get(0).reason();
+  }
+
+  private static Optional<CompiledVarkaProjection> ofMonths(
+      Attribute column, Expression entry, Set<VarkaFamily> off) {
+    Seq<NamedExpression> entries =
+        CollectionConverters.asScala(List.of(VarkaSqlResolve.named(entry, "o"))).toSeq();
+    return VarkaExpressionCompiler.compilePartial(entries,
+        CollectionConverters.asScala(List.of(column)).toSeq(), deepLadder(256),
+        new VarkaAdmission(off, false)).map(PartialVarkaProjection::fused);
+  }
+
   private static TimeBucket monthBucket(Integer months, Attribute ts, Long origin, String zone) {
     return new TimeBucket(new Literal(months, YearMonthIntervalType.apply()), ts,
         new Literal(origin, ts.dataType()), Option.apply(zone));
@@ -1874,14 +1900,14 @@ public final class VarkaZoneCompilerSuite {
     for (int months : new int[] {1, 3, 12}) {
       for (long origin : new long[] {0, 8 * HOUR}) {
         String context = months + " from " + origin;
-        var ntz = ofColumn(NTZ, monthBucket(months, NTZ, origin, "UTC"), Set.of()).orElseThrow();
-        var utc = ofColumn(TS, monthBucket(months, TS, origin, "UTC"), Set.of()).orElseThrow();
+        var ntz = ofMonths(NTZ, monthBucket(months, NTZ, origin, "UTC"), Set.of()).orElseThrow();
+        var utc = ofMonths(TS, monthBucket(months, TS, origin, "UTC"), Set.of()).orElseThrow();
         assertEquals(ntz.outputs(), utc.outputs(), context);
         assertEquals(ntz.longLiterals(), utc.longLiterals(), context);
         assertEquals(ntz.literals(), utc.literals(), context);
         assertEquals(List.of(VarkaFamily.ZONE), utc.families(), context);
         // An origin at 08:00 of UTC is at 09:00 of the clock.
-        var hour = ofColumn(TS, monthBucket(months, TS, origin - HOUR, "+01:00"), Set.of())
+        var hour = ofMonths(TS, monthBucket(months, TS, origin - HOUR, "+01:00"), Set.of())
             .orElseThrow();
         assertEquals(ntz.literals(), hour.literals(), context);
         assertTrue(hour.longLiterals().containsAll(List.of(HOUR, -HOUR)), context);
@@ -1889,7 +1915,7 @@ public final class VarkaZoneCompilerSuite {
       }
     }
     assertEquals(Optional.empty(),
-        ofColumn(TS, monthBucket(1, TS, 0L, "UTC"), Set.of(VarkaFamily.ZONE)));
+        ofMonths(TS, monthBucket(1, TS, 0L, "UTC"), Set.of(VarkaFamily.ZONE)));
   }
 
   @Test
@@ -1901,7 +1927,7 @@ public final class VarkaZoneCompilerSuite {
     for (int months : new int[] {1, 3}) {
       for (long origin : new long[] {8 * HOUR, SECOND_HALF_PAST_ONE}) {
         String context = months + " from " + origin;
-        var kernel = ofColumn(TS, monthBucket(months, TS, origin, zone), Set.of()).orElseThrow();
+        var kernel = ofMonths(TS, monthBucket(months, TS, origin, zone), Set.of()).orElseThrow();
         var longs = kernel.longLiterals();
         var root = (IfElse) kernel.outputs().getFirst();
         var start = (ToInstantKept) root.thenNode();
@@ -1938,12 +1964,10 @@ public final class VarkaZoneCompilerSuite {
     for (String zone : List.of("UTC", "America/Los_Angeles")) {
       for (int months : new int[] {1, 3}) {
         var bucket = monthBucket(months, TS, zone.equals("UTC") ? 0 : 8 * HOUR, zone);
-        assertNull(declineAtWidth(256, bucket, COLUMNS, new VarkaAdmission(Set.of(), false)),
-            bucket.toString());
+        assertNull(declineOf(bucket, deepLadder(256)), bucket.toString());
         assertEquals(zone.equals("UTC") && months == 1
             ? null : "exceeds the emitter's fused budget",
-            declineAtWidth(128, bucket, COLUMNS, new VarkaAdmission(Set.of(), false)),
-            bucket.toString());
+            declineOf(bucket, deepLadder(128)), bucket.toString());
       }
     }
   }
@@ -1974,7 +1998,7 @@ public final class VarkaZoneCompilerSuite {
       Seq<NamedExpression> entry =
           CollectionConverters.asScala(List.of(VarkaSqlResolve.named(c.bucket(), "o"))).toSeq();
       var declines = VarkaExpressionCompiler.declines(
-          entry, COLUMNS, VarkaMatrixRuns.BASE, new VarkaAdmission(Set.of(), c.twoLanes()));
+          entry, COLUMNS, deepLadder(256), new VarkaAdmission(Set.of(), c.twoLanes()));
       assertEquals(c.reason(), declines.isEmpty() ? null : declines.get(0).reason(), c.toString());
     }
   }

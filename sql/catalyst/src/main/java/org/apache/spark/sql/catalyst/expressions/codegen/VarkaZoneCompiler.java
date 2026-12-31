@@ -260,7 +260,6 @@ final class VarkaZoneCompiler {
       // Its operand can be a nanosecond timestamp too, which no arm takes.
       case TruncTimestamp t when VarkaTypes.isLtz(t.timestamp().dataType()) ->
           () -> truncated(t, inputs, literals, sink);
-      // No arm takes a year-month width.
       case TimeBucket b when VarkaTypes.isLtz(b.ts().dataType())
           && b.bucketSize().dataType() instanceof DayTimeIntervalType ->
           () -> zonedBucket(b, inputs, literals, sink);

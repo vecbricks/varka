@@ -371,6 +371,10 @@ where it was written, and the generated files and the census note wait for GitHu
 - **At two lanes** on an x86 host it declines, as every form that keeps an offset.
 - **The coverage row** is a week, whose divisor `timestampdiff(WEEK, ...)` had proved by name.
 
+Part h is merged (#2595), and its run came before the kernels. Its section of
+`time_bucket(INTERVAL '1' DAY, ts@)` was listed `NONE` there: with this part it is `WHOLE`, and
+`NONE` where the session refuses two-lane conditions.
+
 **Part j is built** on `varka-668j-year-month-bucket`: `time_bucket` by a year-month width. Nothing
 was compiled or run where it was written, and the generated files wait for GitHub. Not measured.
 
@@ -388,10 +392,6 @@ was compiled or run where it was written, and the generated files wait for GitHu
   the chain cap: only a width of one month at UTC fits it.
 - **From the library:** `vecbricks/vechrono` has no `time_bucket`. Its `InstantVector.atZone` and
   `ZonedDateTimeVector.ofLocal` are the two conversions here.
-
-Part h is merged (#2595), and its run came before the kernels. Its section of
-`time_bucket(INTERVAL '1' DAY, ts@)` was listed `NONE` there: with this part it is `WHOLE`, and
-`NONE` where the session refuses two-lane conditions.
 
 ## 10. Questions for the owner or the lead
 
