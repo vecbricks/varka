@@ -34,7 +34,8 @@ class, relative to the current directory, the repository's root; it prints nothi
 none. CLASS may also be a results file's path, whose class it takes.
 
 The self-test also reads the benchmark workflows: none may set a default for `expected-cpu`,
-`benchmark.yml` must name its results files through `varka_bench_sections.py place`, and the
+`benchmark.yml` must name its results files through `varka_bench_sections.py place`, no
+benchmark's Javadoc or command in the benchmarking skill may pin an AMD EPYC, and the
 surface's `require-datapath` defaults to `any`, under the step names `varka_surface_shards.py`
 reads.
 """
@@ -287,6 +288,39 @@ def check_workflows(texts):
     return findings
 
 
+# `expected-cpu` given an AMD EPYC, however it is quoted.
+PINNED_EPYC = re.compile(r"""expected-cpu(?:=|[ \t]+)[\\"']*AMD EPYC""")
+# Where a dispatch is written for a reader to copy.
+SKILL = "sql/varka/skills/benchmarking.md"
+
+
+def check_commands(texts):
+    """The findings on {path: text}: a command that pins a run to one EPYC. A benchmark is run on
+    whatever CPU it draws; a model is named only to compare with a number stored from it."""
+    return [
+        f"{path}:{number}: pins an AMD EPYC"
+        for path, text in sorted(texts.items())
+        for number, line in enumerate(text.splitlines(), 1)
+        if PINNED_EPYC.search(line)
+    ]
+
+
+def command_texts():
+    """The benchmarking skill and every file with a Benchmark name under sql/, by path."""
+    paths = [SKILL]
+    for folder, _d, names in os.walk(os.path.join(ROOT, "sql")):
+        paths += [
+            os.path.relpath(os.path.join(folder, n), ROOT)
+            for n in names
+            if n.endswith(("Benchmark.java", "Benchmark.scala"))
+        ]
+    out = {}
+    for path in paths:
+        with open(os.path.join(ROOT, path), encoding="utf-8") as f:
+            out[path] = f.read()
+    return out
+
+
 def read_workflows():
     out = {}
     for name in PINNED_INPUT:
@@ -389,6 +423,13 @@ def selftest():
         changed = dict(workflows, **{"varka-surface-benchmark.yml": surface.replace(old, new)})
         assert check_workflows(changed), old
     baseline_cases()
+    commands = command_texts()
+    assert len(commands) > 1 and check_commands(commands) == [], check_commands(commands)
+    for pin in ('="AMD EPYC 7763"', "='AMD EPYC 9V45'", "=AMD EPYC 9V74", ' "AMD EPYC 7763"'):
+        for quote in ("", '"'):
+            line = f"-f {quote}expected-cpu{pin}"
+            assert check_commands({"x": "one\n" + line}) == ["x:2: pins an AMD EPYC"], line
+    assert check_commands({"x": 'the `expected-cpu` input; expected-cpu="Neoverse-N2"'}) == []
     print("varka_cpu_class: selftest passed")
 
 

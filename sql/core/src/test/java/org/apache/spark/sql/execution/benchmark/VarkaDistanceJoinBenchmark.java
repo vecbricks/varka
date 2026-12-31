@@ -68,10 +68,10 @@ import org.apache.spark.sql.execution.SparkPlan;
  * <p>To run this benchmark, on a GitHub runner (the results come back as an artifact):
  * <pre>
  *   gh workflow run benchmark.yml -R vecbricks/varka -f pr=&lt;n&gt; \
- *     -f class=VarkaDistanceJoinBenchmark -f jdk=25 -f expected-cpu="AMD EPYC 7763"
- *   gh workflow run benchmark.yml -R vecbricks/varka -f pr=&lt;n&gt; \
- *     -f class=VarkaDistanceJoinBenchmark -f jdk=25 -f expected-cpu="AMD EPYC 9V45"
+ *     -f class=VarkaDistanceJoinBenchmark -f jdk=25
  * </pre>
+ * The files are named for the CPU the run drew; a 512-bit reading is a run that drew a host
+ * with AVX-512, such as the EPYC 9V45.
  * and on the laptop (exploration only):
  * <pre>
  *   dev/varka_bench_regen.sh sql VarkaDistanceJoinBenchmark --no-narrow
