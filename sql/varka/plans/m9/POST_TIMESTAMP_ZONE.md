@@ -68,7 +68,8 @@ back to Spark's own code.
 <!-- Twenty: facts.txt, "America/Los_Angeles 2016 to 2025, in no order, batches of 10000 rows ... at most 20 changes"; the benchmark's ten years, 2020 to 2029, also hold 20 by zoneinfo. Eight: row 685. -->
 
 Sorted data does not have this problem. If the ten years are stored in time order, a batch of this
-size meets at most one change.
+size meets at most one change. Varka does not need to know that the data is sorted. It looks only at
+the smallest and largest timestamp of each batch.
 <!-- facts.txt, "2016 to 2025, in time order, batches of 10000 rows: 20 of 1000 span a change, at most 1 changes". Not timed: no benchmark section has ten years in time order. -->
 
 For the rest there is a table. It cuts the time from 1900 to 2100 into slices of about six days, so
