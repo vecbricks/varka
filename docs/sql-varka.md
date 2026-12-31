@@ -2832,8 +2832,8 @@ attributes alone did not answer:
   column gets its own reasons: "non-integer day offset column of type ..."
   for a column that is not an integer one (`ByteType` and `ShortType` ones
   fuse since VARKA-329), "day offset is not a foldable literal,
-  an integer column or int arithmetic" for anything else (e.g. `i % 7`, whose
-  operator no arm lowers). "Checked year-month interval multiply whose operands
+  an integer column or int arithmetic" for anything else (e.g. `i % 7`, since
+  the offset admits only `+`, `-`, `*` and a negation). "Checked year-month interval multiply whose operands
   do not rule out overflow" names an unbounded `ym * k` (VARKA-68), the one
   checked int-lane `*` that declines, since an int `*` keeps its check through
   the high-word test (VARKA-95) - and "day offset
