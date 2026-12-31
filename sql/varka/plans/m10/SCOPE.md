@@ -7534,6 +7534,10 @@ is declined with its number.
 Experiment 1 runs first and may end the idea inside a query. 3 stands without it, since a cache is
 built once.
 
+*1 January 2027:* experiment 1 is read on three CPUs (`SPIKE_ROW_ORDER.md` 2.2). A full order of a
+batch by a `BIGINT` key, with 4 columns moved and 1 put back, costs 16 to 21 ns a row, and a split
+into buckets about 6. The rule waits for the gains of experiment 2.
+
 **What to watch.** A table in another order may answer `LIMIT`, `first`, `collect_list`,
 `monotonically_increasing_id` or a sum of doubles in another way than vanilla Spark. So rows are
 only moved where Spark promises no order and the result cannot show it, or the user asks for it. The

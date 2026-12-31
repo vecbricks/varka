@@ -1,0 +1,235 @@
+================================================================================================
+order a batch by INT, 100,000 values, in no order, 4096 rows
+================================================================================================
+
+256-bit vectors, 65536 rows a drive, 512 depths of each helper, 4 passes
+| arm | median ns/row | least | greatest | slow depths | bytes allocated |
+| in order? a row at a time | 0.0013 | 0.0013 | 0.0024 | 3 | 0 |
+| in order? a vector at a time | 0.0011 | 0.0011 | 0.0031 | 4 | 0 |
+| pack the key and the row | 0.5930 | 0.5873 | 0.7014 | 0 | 0 |
+| radix sort | 9.3796 | 8.7851 | 9.9569 | 0 | 0 |
+| Arrays.sort of longs | 40.9572 | 40.8420 | 41.2808 | 0 | 0 |
+| Arrays.sort of ints | 7.8849 | 7.8318 | 8.0652 | 0 | 21384 |
+| split into 256 buckets | 1.4803 | 1.4641 | 1.4886 | 0 | 0 |
+
+================================================================================================
+order a batch by INT, 100,000 values, nearly in order, 4096 rows
+================================================================================================
+
+256-bit vectors, 65536 rows a drive, 512 depths of each helper, 4 passes
+| arm | median ns/row | least | greatest | slow depths | bytes allocated |
+| in order? a row at a time | 0.0258 | 0.0257 | 0.0265 | 0 | 0 |
+| in order? a vector at a time | 0.0048 | 0.0047 | 0.0052 | 0 | 0 |
+| pack the key and the row | 0.5944 | 0.5888 | 0.6017 | 0 | 0 |
+| radix sort | 3.8447 | 3.8238 | 3.8944 | 0 | 0 |
+| Arrays.sort of longs | 5.8771 | 5.8316 | 6.0250 | 0 | 5808 |
+| Arrays.sort of ints | 4.7261 | 4.6519 | 4.8173 | 0 | 25488 |
+| split into 256 buckets | 3.2788 | 3.2462 | 3.2991 | 0 | 0 |
+
+================================================================================================
+order a batch by INT, 100,000 values, in order, 4096 rows
+================================================================================================
+
+256-bit vectors, 65536 rows a drive, 512 depths of each helper, 4 passes
+| arm | median ns/row | least | greatest | slow depths | bytes allocated |
+| in order? a row at a time | 0.2033 | 0.2019 | 0.2065 | 0 | 0 |
+| in order? a vector at a time | 0.1206 | 0.1203 | 0.1238 | 0 | 0 |
+| pack the key and the row | 0.5887 | 0.5874 | 0.5930 | 0 | 0 |
+| radix sort | 6.8920 | 6.2935 | 7.0094 | 0 | 0 |
+| Arrays.sort of longs | 0.9549 | 0.9527 | 0.9609 | 0 | 0 |
+| Arrays.sort of ints | 0.4219 | 0.4172 | 0.4271 | 0 | 0 |
+| split into 256 buckets | 2.1263 | 2.1063 | 2.2158 | 0 | 0 |
+
+================================================================================================
+order a batch by BIGINT, ten years of microseconds, in no order, 4096 rows
+================================================================================================
+
+256-bit vectors, 65536 rows a drive, 512 depths of each helper, 4 passes
+| arm | median ns/row | least | greatest | slow depths | bytes allocated |
+| in order? a row at a time | 0.0012 | 0.0012 | 0.0017 | 3 | 0 |
+| in order? a vector at a time | 0.0014 | 0.0014 | 0.0018 | 1 | 0 |
+| pack the key and the row | 1.2276 | 1.2096 | 1.2551 | 0 | 0 |
+| radix sort | 17.4536 | 16.3999 | 18.4822 | 0 | 0 |
+| Arrays.sort of longs | 42.3336 | 42.1744 | 42.5156 | 0 | 0 |
+| split into 256 buckets | 2.1777 | 2.1684 | 2.2434 | 0 | 0 |
+
+================================================================================================
+order a batch by BIGINT, ten years of microseconds, nearly in order, 4096 rows
+================================================================================================
+
+256-bit vectors, 65536 rows a drive, 512 depths of each helper, 4 passes
+| arm | median ns/row | least | greatest | slow depths | bytes allocated |
+| in order? a row at a time | 0.0165 | 0.0163 | 0.0169 | 0 | 0 |
+| in order? a vector at a time | 0.0058 | 0.0057 | 0.0063 | 0 | 0 |
+| pack the key and the row | 1.2199 | 1.2052 | 1.2465 | 0 | 0 |
+| radix sort | 9.3298 | 9.2546 | 9.8371 | 0 | 0 |
+| Arrays.sort of longs | 6.8490 | 6.7640 | 6.9530 | 0 | 7920 |
+| split into 256 buckets | 4.3044 | 4.2566 | 4.3405 | 0 | 0 |
+
+================================================================================================
+order a batch by BIGINT, ten years of microseconds, in order, 4096 rows
+================================================================================================
+
+256-bit vectors, 65536 rows a drive, 512 depths of each helper, 4 passes
+| arm | median ns/row | least | greatest | slow depths | bytes allocated |
+| in order? a row at a time | 0.2314 | 0.2296 | 0.2385 | 0 | 0 |
+| in order? a vector at a time | 0.2429 | 0.2420 | 0.2478 | 0 | 0 |
+| pack the key and the row | 1.2306 | 1.2085 | 1.3192 | 0 | 0 |
+| radix sort | 9.4416 | 9.2621 | 26.2937 | 12 | 0 |
+| Arrays.sort of longs | 1.5925 | 1.5682 | 1.6466 | 0 | 0 |
+| split into 256 buckets | 3.9123 | 3.8769 | 4.9134 | 5 | 0 |
+
+================================================================================================
+move other columns, in no order, 4096 rows
+================================================================================================
+
+256-bit vectors, 65536 rows a drive, 512 depths of each helper, 4 passes
+| arm | median ns/row | least | greatest | slow depths | bytes allocated |
+| move 1 column | 0.5062 | 0.4994 | 0.5226 | 0 | 0 |
+| move 4 columns | 2.0168 | 1.9835 | 2.0662 | 0 | 0 |
+| move 16 columns | 8.3078 | 8.2030 | 8.6748 | 0 | 0 |
+| move 4 columns by gathers | 3.6960 | 3.6349 | 3.7947 | 0 | 0 |
+| put 1 column back | 0.7180 | 0.7106 | 0.7284 | 0 | 0 |
+
+================================================================================================
+move other columns, nearly in order, 4096 rows
+================================================================================================
+
+256-bit vectors, 65536 rows a drive, 512 depths of each helper, 4 passes
+| arm | median ns/row | least | greatest | slow depths | bytes allocated |
+| move 1 column | 0.4757 | 0.4700 | 0.4837 | 0 | 0 |
+| move 4 columns | 1.9229 | 1.9148 | 1.9506 | 0 | 0 |
+| move 16 columns | 7.7341 | 7.7020 | 8.0576 | 0 | 0 |
+| move 4 columns by gathers | 3.2763 | 3.2369 | 3.3692 | 0 | 0 |
+| put 1 column back | 0.5803 | 0.5739 | 0.5930 | 0 | 0 |
+
+================================================================================================
+move other columns, in order, 4096 rows
+================================================================================================
+
+256-bit vectors, 65536 rows a drive, 512 depths of each helper, 4 passes
+| arm | median ns/row | least | greatest | slow depths | bytes allocated |
+| move 1 column | 0.4726 | 0.4698 | 0.4837 | 0 | 0 |
+| move 4 columns | 1.8966 | 1.8756 | 1.9282 | 0 | 0 |
+| move 16 columns | 7.5600 | 7.5365 | 7.8768 | 0 | 0 |
+| move 4 columns by gathers | 3.2471 | 3.2103 | 3.3032 | 0 | 0 |
+| put 1 column back | 0.5625 | 0.5573 | 0.5706 | 0 | 0 |
+
+================================================================================================
+order a batch by INT, 100,000 values, in no order, 10000 rows
+================================================================================================
+
+256-bit vectors, 80000 rows a drive, 512 depths of each helper, 4 passes
+| arm | median ns/row | least | greatest | slow depths | bytes allocated |
+| in order? a row at a time | 0.0005 | 0.0005 | 0.0007 | 3 | 0 |
+| in order? a vector at a time | 0.0005 | 0.0005 | 0.0007 | 1 | 0 |
+| pack the key and the row | 0.8274 | 0.8145 | 0.8348 | 0 | 0 |
+| radix sort | 9.0556 | 8.0687 | 9.5392 | 0 | 0 |
+| Arrays.sort of longs | 46.0908 | 45.9330 | 46.4379 | 0 | 0 |
+| Arrays.sort of ints | 8.2498 | 8.1997 | 8.4158 | 0 | 24312 |
+| split into 256 buckets | 1.4407 | 1.4334 | 1.4978 | 0 | 0 |
+
+================================================================================================
+order a batch by INT, 100,000 values, nearly in order, 10000 rows
+================================================================================================
+
+256-bit vectors, 80000 rows a drive, 512 depths of each helper, 4 passes
+| arm | median ns/row | least | greatest | slow depths | bytes allocated |
+| in order? a row at a time | 0.0054 | 0.0054 | 0.0055 | 0 | 0 |
+| in order? a vector at a time | 0.0029 | 0.0029 | 0.0030 | 0 | 0 |
+| pack the key and the row | 0.8291 | 0.8178 | 0.8408 | 0 | 0 |
+| radix sort | 6.2436 | 6.1764 | 6.3056 | 0 | 0 |
+| Arrays.sort of longs | 6.5337 | 6.4816 | 6.6992 | 0 | 4224 |
+| Arrays.sort of ints | 5.6558 | 5.5601 | 5.7530 | 0 | 27720 |
+| split into 256 buckets | 3.3864 | 3.3093 | 3.4201 | 0 | 0 |
+
+================================================================================================
+order a batch by INT, 100,000 values, in order, 10000 rows
+================================================================================================
+
+256-bit vectors, 80000 rows a drive, 512 depths of each helper, 4 passes
+| arm | median ns/row | least | greatest | slow depths | bytes allocated |
+| in order? a row at a time | 0.2001 | 0.1998 | 0.2055 | 0 | 0 |
+| in order? a vector at a time | 0.1197 | 0.1186 | 0.1202 | 0 | 0 |
+| pack the key and the row | 0.8234 | 0.8111 | 0.8359 | 0 | 0 |
+| radix sort | 5.1775 | 5.1065 | 5.2666 | 0 | 0 |
+| Arrays.sort of longs | 1.1895 | 1.1730 | 1.2070 | 0 | 0 |
+| Arrays.sort of ints | 0.4350 | 0.4301 | 0.4443 | 0 | 0 |
+| split into 256 buckets | 2.0597 | 2.0263 | 2.0936 | 0 | 0 |
+
+================================================================================================
+order a batch by BIGINT, ten years of microseconds, in no order, 10000 rows
+================================================================================================
+
+256-bit vectors, 80000 rows a drive, 512 depths of each helper, 4 passes
+| arm | median ns/row | least | greatest | slow depths | bytes allocated |
+| in order? a row at a time | 0.0006 | 0.0005 | 0.0007 | 0 | 0 |
+| in order? a vector at a time | 0.0005 | 0.0005 | 0.0006 | 0 | 0 |
+| pack the key and the row | 1.2245 | 1.2087 | 1.2382 | 0 | 0 |
+| radix sort | 17.7244 | 15.1583 | 19.1652 | 0 | 0 |
+| Arrays.sort of longs | 47.2803 | 47.1067 | 47.6072 | 0 | 0 |
+| split into 256 buckets | 2.2003 | 2.1698 | 2.7498 | 0 | 0 |
+
+================================================================================================
+order a batch by BIGINT, ten years of microseconds, nearly in order, 10000 rows
+================================================================================================
+
+256-bit vectors, 80000 rows a drive, 512 depths of each helper, 4 passes
+| arm | median ns/row | least | greatest | slow depths | bytes allocated |
+| in order? a row at a time | 0.0024 | 0.0024 | 0.0026 | 0 | 0 |
+| in order? a vector at a time | 0.0024 | 0.0023 | 0.0025 | 0 | 0 |
+| pack the key and the row | 1.2282 | 1.2016 | 1.2597 | 0 | 0 |
+| radix sort | 15.6190 | 13.9819 | 16.9917 | 0 | 0 |
+| Arrays.sort of longs | 6.6310 | 6.5751 | 6.8142 | 0 | 3696 |
+| split into 256 buckets | 4.2064 | 4.1914 | 4.2693 | 0 | 0 |
+
+================================================================================================
+order a batch by BIGINT, ten years of microseconds, in order, 10000 rows
+================================================================================================
+
+256-bit vectors, 80000 rows a drive, 512 depths of each helper, 4 passes
+| arm | median ns/row | least | greatest | slow depths | bytes allocated |
+| in order? a row at a time | 0.2267 | 0.2256 | 0.2366 | 0 | 0 |
+| in order? a vector at a time | 0.2401 | 0.2367 | 0.2435 | 0 | 0 |
+| pack the key and the row | 1.2241 | 1.2050 | 1.2427 | 0 | 0 |
+| radix sort | 15.9888 | 14.2384 | 17.0065 | 0 | 0 |
+| Arrays.sort of longs | 1.5853 | 1.5643 | 1.6096 | 0 | 0 |
+| split into 256 buckets | 3.0921 | 3.0589 | 3.1228 | 0 | 0 |
+
+================================================================================================
+move other columns, in no order, 10000 rows
+================================================================================================
+
+256-bit vectors, 80000 rows a drive, 512 depths of each helper, 4 passes
+| arm | median ns/row | least | greatest | slow depths | bytes allocated |
+| move 1 column | 0.6365 | 0.6283 | 0.6585 | 0 | 0 |
+| move 4 columns | 2.6172 | 2.5775 | 2.6915 | 0 | 0 |
+| move 16 columns | 10.4844 | 10.2724 | 10.9417 | 0 | 0 |
+| move 4 columns by gathers | 3.8120 | 3.7532 | 3.9448 | 0 | 0 |
+| put 1 column back | 0.9251 | 0.9140 | 0.9394 | 0 | 0 |
+
+================================================================================================
+move other columns, nearly in order, 10000 rows
+================================================================================================
+
+256-bit vectors, 80000 rows a drive, 512 depths of each helper, 4 passes
+| arm | median ns/row | least | greatest | slow depths | bytes allocated |
+| move 1 column | 0.4674 | 0.4622 | 0.4755 | 0 | 0 |
+| move 4 columns | 1.8923 | 1.8708 | 1.9701 | 0 | 0 |
+| move 16 columns | 7.5534 | 7.5012 | 7.8493 | 0 | 0 |
+| move 4 columns by gathers | 3.3266 | 3.2852 | 3.3841 | 0 | 0 |
+| put 1 column back | 0.5728 | 0.5713 | 0.5865 | 0 | 0 |
+
+================================================================================================
+move other columns, in order, 10000 rows
+================================================================================================
+
+256-bit vectors, 80000 rows a drive, 512 depths of each helper, 4 passes
+| arm | median ns/row | least | greatest | slow depths | bytes allocated |
+| move 1 column | 0.4646 | 0.4634 | 0.4788 | 0 | 0 |
+| move 4 columns | 1.8934 | 1.8715 | 1.9297 | 0 | 0 |
+| move 16 columns | 7.5017 | 7.4699 | 7.7261 | 0 | 0 |
+| move 4 columns by gathers | 3.2587 | 3.2169 | 3.3233 | 0 | 0 |
+| put 1 column back | 0.5675 | 0.5613 | 0.5746 | 0 | 0 |
+
+checksum -91922992069844338

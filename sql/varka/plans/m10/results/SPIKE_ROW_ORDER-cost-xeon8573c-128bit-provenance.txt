@@ -1,0 +1,12 @@
+benchmark:   *.VarkaRowOrderBenchmark
+where:       a GitHub-hosted runner, through .github/workflows/benchmark.yml
+run:         https://github.com/vecbricks/varka/actions/runs/53044071591
+commit:      f983b12f0ec (refs/pull/2640/head of vecbricks/varka)
+date:        2026-12-31T22:13:51Z
+inputs:      jdk=25 scala=2.13 num-splits=1 extra-java-options=-XX:CompileCommand=exclude,org.apache.spark.sql.VarkaStackSweepBenchmark::descend* -XX:MaxVectorSize=16
+jdk:         OpenJDK Runtime Environment Zulu25.38+201-CA (build 25.0.5.1+2-LTS)
+kernel:      7.0.0-1024-azure
+cpu:         INTEL(R) XEON(R) PLATINUM 8573C
+vector:      MaxVectorSize=64 UseAVX=3 (the JVM's defaults)
+datapath:    34.5 / 69.1 / 93.2 lane-ops/ns at 128 / 256 / 512 bits; 256:128 = 2.00 (control), 512:256 = 1.35 (dev/varka_datapath.sh)
+pinned to:   none (the runner is not pinned)
