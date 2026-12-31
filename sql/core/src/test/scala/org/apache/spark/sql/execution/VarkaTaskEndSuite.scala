@@ -26,6 +26,7 @@ import org.apache.spark.TaskContext
 import org.apache.spark.sql.QueryTest
 import org.apache.spark.sql.catalyst.InternalRow
 import org.apache.spark.sql.catalyst.expressions.{Alias, AttributeReference, DateAdd, LessThan, Literal, NamedExpression}
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaTestWatchdog
 import org.apache.spark.sql.execution.metric.{SQLMetric, SQLMetrics}
 import org.apache.spark.sql.execution.varka.VarkaBatchLedger
 import org.apache.spark.sql.execution.vectorized.OnHeapColumnVector
@@ -39,7 +40,7 @@ import org.apache.spark.sql.vectorized.{ArrowColumnVector, ColumnarBatch}
  * thread that feeds a script or a pipe does (VARKA-875): the end of the task waits for the batch
  * in hand before anything is freed, and a batch that comes later takes the row path.
  */
-class VarkaTaskEndSuite extends QueryTest with SharedSparkSession {
+class VarkaTaskEndSuite extends QueryTest with SharedSparkSession with VarkaTestWatchdog {
 
   private val attrD = AttributeReference("d", DateType)()
   private def dLess10 = LessThan(attrD, Literal(10, DateType))
