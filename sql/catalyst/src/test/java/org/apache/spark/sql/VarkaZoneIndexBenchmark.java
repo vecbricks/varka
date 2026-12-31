@@ -64,15 +64,14 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaZoneTable;
  *
  * <p>A host where C2 compiles no gather is refused. A dry run ({@code -Dvarka.bench.dryRun=true})
  * emits, checks and settles every kernel and sweeps four depths. A timed run needs {@link
- * VarkaStackSweepBenchmark#EXCLUDE_FLAG}. For 256 bits, and for 512 bits on a host with AVX-512:
+ * VarkaStackSweepBenchmark#EXCLUDE_FLAG}. On whatever CPU the run draws, at its own width and at
+ * 256 bits:
  * <pre>
  *   EXCLUDE="-XX:CompileCommand=exclude,org.apache.spark.sql.VarkaStackSweepBenchmark::descend*"
  *   gh workflow run benchmark.yml -R vecbricks/varka -f pr=&lt;n&gt; -f jdk=25 \
- *     -f class=VarkaZoneIndexBenchmark -f expected-cpu="AMD EPYC 7763" \
- *     -f extra-java-options="$EXCLUDE"
+ *     -f class=VarkaZoneIndexBenchmark -f extra-java-options="$EXCLUDE"
  *   gh workflow run benchmark.yml -R vecbricks/varka -f pr=&lt;n&gt; -f jdk=25 \
- *     -f class=VarkaZoneIndexBenchmark -f expected-cpu="AMD EPYC 9V45" \
- *     -f extra-java-options="$EXCLUDE"
+ *     -f class=VarkaZoneIndexBenchmark -f extra-java-options="$EXCLUDE -XX:MaxVectorSize=32"
  * </pre>
  */
 public class VarkaZoneIndexBenchmark extends VarkaBenchmarkBase {
