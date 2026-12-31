@@ -360,10 +360,11 @@ class VarkaKernelEvaluatorSuite extends QueryTest with SharedSparkSession with V
                     .withZoneForm(form), false))
                 events.filter(_.getString("shapeHash") == hash).map(_.getBoolean("defined")).sorted
               }
-              // The plan admits the widest rung, which its first batch defines from those bytes;
-              // the other rungs are built by the batch that needs them; none under the ladder.
+              // The plan admits the widest rung of steps, which its first batch defines from those
+              // bytes; the other rungs are built by the batch that needs them, so not the table;
+              // none under the ladder.
               assert(VarkaZoneLadder.RUNGS.asScala.toSeq.map(emissions) ===
-                Seq(Seq(true), Seq(true), Seq(false, true)))
+                Seq(Seq(true), Seq(true), Seq(false, true), Nil))
               assert(emissions(ZoneForm.LADDER) === Nil)
               completeTask()
             } finally {

@@ -1163,6 +1163,17 @@ public final class VarkaLoopEmitter {
               cb.ireturn();
             });
       }
+      if (!analysis.indexMaps.isEmpty()) {
+        b.withMethodBody("scalarArgsLength",
+            MethodTypeDesc.of(ConstantDescs.CD_int, ConstantDescs.CD_int),
+            AccessFlag.PUBLIC.mask(), (CodeBuilder cb) -> {
+              cb.loadConstant(numLiterals);
+              cb.loadConstant(analysis.indexMaps.size());
+              cb.iload(1);
+              cb.invokestatic(ZONE_INDEX_MAP, "start", INDEX_MAP_START);
+              cb.ireturn();
+            });
+      }
       // A kernel that nulls a valid input (non-ANSI make_date) has no dense methods: the dense body
       // writes no per-lane validity, so the dispatch takes the masked methods for every batch, and
       // the masked body treats a null-free input as a constant word. Nor has a kernel where a

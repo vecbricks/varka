@@ -23,6 +23,8 @@ import java.util.function.Predicate;
 
 import org.apache.spark.sql.SparkSession;
 import org.apache.spark.sql.VarkaBenchmark;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaHostIsa;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaZoneTable;
 import org.apache.spark.sql.execution.VarkaSessionEmit;
 import org.apache.spark.sql.internal.SQLConf;
 
@@ -52,6 +54,15 @@ public abstract class VarkaTimestampBaselineBase extends VarkaSqlBenchmarkBase {
 
   /** The zones, in the order their sections run. */
   static final List<String> ZONES = List.of(UTC, FIXED, DST);
+
+  /**
+   * The batch check of the ten years of a form that reads instants alone: its batches run on the
+   * kernel that reads the zone's table, where C2 compiles one.
+   */
+  static BatchCheck instantsOverTenYears() {
+    return VarkaZoneTable.gatherFallsBack(VarkaHostIsa.host())
+        ? BatchCheck.ALL_FALL_BACK : BatchCheck.KERNEL;
+  }
 
   /** How a title ends: over the columns with no null, or over those with one in ten. */
   static final String NO_NULLS = "no nulls";
@@ -274,10 +285,23 @@ public abstract class VarkaTimestampBaselineBase extends VarkaSqlBenchmarkBase {
           "date_trunc('DAY', ts@)", "date_trunc('HOUR', ts@)", "date_trunc('MONTH', ts@)",
           "make_timestamp(d#, t#)", "time_bucket(INTERVAL '1' DAY, ts@)");
 
-  /** {@code all} as a session plans it that refuses two-lane conditions where {@code declines}. */
+  /**
+   * {@code all} as a session runs it that refuses two-lane conditions where {@code declines}: it
+   * leaves some forms to the row path, and has no kernel that reads a table for ten years.
+   */
   static List<Timed> refusing(List<Timed> all, boolean declines) {
-    return declines ? refusing(all, t -> t.zone().equals(DST) && TWO_LANE_REFUSED_DST.stream()
-        .anyMatch(f -> t.title().startsWith("TIMESTAMP " + shown(f) + ", "))) : all;
+    if (!declines) {
+      return all;
+    }
+    var noTable = new ArrayList<Timed>();
+    for (Timed t : all) {
+      boolean tenYears = t.zone().equals(DST) && t.fusion() == Fusion.WHOLE
+          && t.title().contains(", " + Data.TEN_YEARS.label + ", ");
+      noTable.add(tenYears
+          ? new Timed(t.zone(), t.title(), t.query(), t.fusion(), BatchCheck.ALL_FALL_BACK) : t);
+    }
+    return refusing(noTable, t -> t.zone().equals(DST) && TWO_LANE_REFUSED_DST.stream()
+        .anyMatch(f -> t.title().startsWith("TIMESTAMP " + shown(f) + ", ")));
   }
 
   /** {@code all} as a session plans it that leaves the sections {@code refused} to the row path. */

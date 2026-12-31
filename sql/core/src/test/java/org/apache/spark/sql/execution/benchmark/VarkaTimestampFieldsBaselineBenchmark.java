@@ -42,8 +42,8 @@ import org.apache.spark.sql.internal.SQLConf;
  * #forms()}; the run and the class's queries suite fail when a section's plan has another
  * class. A row that fuses a form sets the form's class
  * in its line of {@link #forms()} and, for a lead form, what its kernel does with the
- * batches of the ten years, which span more changes of offset than a kernel's form may
- * cover.
+ * batches of the ten years. They span more changes of offset than any form of steps covers,
+ * so only the form that reads the zone's table serves them ({@link #instantsOverTenYears}).
  *
  * <p>To run this benchmark, on a GitHub runner (the results come back as an artifact):
  * <pre>
@@ -72,9 +72,9 @@ public class VarkaTimestampFieldsBaselineBenchmark extends VarkaTimestampBaselin
    */
   static List<Form> forms() {
     return List.of(
-        Form.lead("hour(ts@)", Fusion.WHOLE, BatchCheck.ALL_FALL_BACK),
-        Form.lead("minute(ts@)", Fusion.WHOLE, BatchCheck.ALL_FALL_BACK),
-        Form.lead("second(ts@)", Fusion.WHOLE, BatchCheck.ALL_FALL_BACK),
+        Form.lead("hour(ts@)", Fusion.WHOLE, instantsOverTenYears()),
+        Form.lead("minute(ts@)", Fusion.WHOLE, instantsOverTenYears()),
+        Form.lead("second(ts@)", Fusion.WHOLE, instantsOverTenYears()),
         Form.one("year(ts@)", Fusion.WHOLE),
         Form.one("quarter(ts@)", Fusion.WHOLE),
         Form.one("month(ts@)", Fusion.WHOLE),

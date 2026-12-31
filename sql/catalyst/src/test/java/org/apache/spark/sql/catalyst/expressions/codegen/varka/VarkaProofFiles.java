@@ -97,6 +97,7 @@ final class VarkaProofFiles {
     files.put("range_calendar.smt2", rangeCalendar());
     files.put("time_bounds.smt2", timeBounds());
     files.put("zone_fold.smt2", zoneFold());
+    files.put("zone_bucket.smt2", zoneBucket());
     files.put("bitmap.smt2", bitmap());
     files.put("narrow_wrap.smt2", narrowWrap());
     files.put("narrow_overflow.smt2", narrowOverflow());
@@ -2884,6 +2885,118 @@ final class VarkaProofFiles {
         List.of(offset, instant, "(assert (= x " + lit(hi + 1) + "))", wraps));
     check(out, "x + o wraps for some offset one microsecond under the guard", "sat",
         List.of(offset, instant, "(assert (= x " + lit(lo - 1) + "))", wraps));
+    return out.toString();
+  }
+
+  /**
+   * {@code zone_bucket.smt2}: the bucket table of a time zone ({@link VarkaZoneTable}). Any long
+   * reads a bucket of the table and an instant of its range reads its own, a word gives back the
+   * two offsets it was packed from, and two changes as far apart as every zone's are in two
+   * buckets.
+   */
+  static String zoneBucket() {
+    String origin = lit(VarkaZoneTable.ORIGIN);
+    String limit = lit(VarkaZoneTable.LIMIT);
+    String shift = lit(VarkaZoneTable.SHIFT);
+    String width = lit(1L << VarkaZoneTable.SHIFT);
+    String last = lit(VarkaZoneTable.BUCKETS - 1);
+    String units = lit(VarkaZoneTable.UNITS_A_SECOND);
+    String unit = lit(1L << VarkaZoneTable.UNIT_SHIFT);
+    String down = lit(32 - VarkaZoneTable.UNIT_SHIFT);
+    String most = lit(64_800L * VarkaZoneTable.UNITS_A_SECOND);
+    String least = lit(-64_800L * VarkaZoneTable.UNITS_A_SECOND);
+    var out = new StringBuilder(LICENSE);
+    out.append("""
+        ; The bucket table of a time zone's offsets, VarkaZoneTable (VARKA-686). Per row, for an
+        ; instant x in microseconds, over a table that starts at index first of a long array:
+        ;
+        ;   int b = min((int) ((x - ORIGIN) >>> SHIFT), BUCKETS - 1);
+        ;   long at = args[first + (b << 1)], w = args[first + (b << 1) + 1];
+        ;   long half = x >= at ? w : w >>> 32;
+        ;   return x + ((half << 32) >> (32 - UNIT_SHIFT));
+        ;
+        ; w = (before << 32) | (after & 0xFFFFFFFF), the offset before the bucket's change and the
+        ; one from it on, each at most 18 hours either way in units of 64 microseconds. A bucket
+        ; with no change has the same offset in both halves, so there the compare decides nothing.
+        ; That a table holds the offsets of java.time is not claimed here: VarkaZoneTableSuite
+        ; tests it.
+        ;
+        ; The logic is ALL, since cvc5 does not decide the shifts of a word under QF_NIA.
+        """);
+    out.append(rendered("ALL"));
+    out.append("\n(define-fun raw ((x Int)) Int (jlong.ushr (jlong.sub x " + origin + ") " + shift
+        + "))\n");
+    out.append("(define-fun bucket ((x Int)) Int (ite (< (l2i (raw x)) " + last + ") (l2i (raw x)) "
+        + last + "))\n");
+    out.append("; An int as the low half of a long holds it, and the int such a half holds.\n");
+    out.append("(define-fun low ((a Int)) Int (ite (>= a 0) a (+ a 4294967296)))\n");
+    out.append("(define-fun signed ((l Int)) Int (ite (>= l 2147483648) (- l 4294967296) l))\n");
+    out.append("(define-fun micros ((half Int)) Int (jlong.shr (jlong.shl half 32) " + down
+        + "))\n");
+    String any = "(declare-const x Int)\n(assert (jlong.in x))";
+    String live = "(declare-const x Int)\n(assert (and (<= " + origin + " x) (< x " + limit + ")))";
+    String quotient = "(div (- x " + origin + ") " + width + ")";
+    String before = "(declare-const b Int)\n(assert (and (<= " + least + " b) (<= b " + most
+        + ")))";
+    String after = "(declare-const a Int)\n(assert (and (<= " + least + " a) (<= a " + most
+        + ")))";
+    String word = "(declare-const h Int)\n(declare-const l Int)\n"
+        + "(assert (and (jint.in h) (<= 0 l) (< l 4294967296)))\n"
+        + "(define-fun w () Int (+ (* h 4294967296) l))";
+    check(out, "the bucket of an instant from 1900 to 2100 is its floor quotient by the bucket's "
+        + "width from the origin, and is not the spare one", "unsat", List.of(live,
+        "(assert (not (and (= (bucket x) " + quotient + ") (<= 0 (bucket x)) (< (bucket x) " + last
+            + "))))"));
+    check(out, "the bucket of every long is inside the table", "unsat", List.of(any,
+        "(assert (not (and (<= 0 (bucket x)) (<= (bucket x) " + last + "))))"));
+    check(out, "before the clamp the shifted difference of every long is below 2^25, so the cast "
+        + "to an int keeps it", "unsat", List.of(any,
+        "(assert (not (and (<= 0 (raw x)) (< (raw x) 33554432) (= (l2i (raw x)) (raw x)))))"));
+    check(out, "twice the bucket of every long does not wrap an int, and it and the next index are "
+        + "inside the table", "unsat", List.of(any,
+        "(assert (not (and (= (jint.shl (bucket x) 1) (* 2 (bucket x)))\n"
+            + "  (<= (+ (* 2 (bucket x)) 1) (+ (* 2 " + last + ") 1)))))"));
+    check(out, "with no clamp some long leaves the table", "sat", List.of(any,
+        "(assert (> (l2i (raw x)) " + last + "))"));
+    check(out, "the last bucket but the spare one is read by an instant before 2100, so a table "
+        + "two buckets shorter is wrong", "sat", List.of(live,
+        "(assert (= " + quotient + " (- " + last + " 1)))"));
+    check(out, "an offset of whole seconds within 18 hours fits half a word in units of 64 "
+        + "microseconds, and is its microseconds", "unsat", List.of("(declare-const s Int)",
+        "(assert (and (<= (- 64800) s) (<= s 64800)))",
+        "(assert (not (and (= (* " + unit + " (* s " + units + ")) (* s 1000000))\n"
+            + "  (jint.in (* s " + units + ")) (<= " + least + " (* s " + units + ")) (<= (* s "
+            + units + ") " + most + "))))"));
+    check(out, "the parts of a word do not overlap and their sum is a long: the offset before is a "
+        + "multiple of 2^32, and the masked one after is below it", "unsat", List.of(before, after,
+        "(assert (not (and (= (jlong.shl b 32) (* b 4294967296))\n"
+            + "  (= (jlong.and.low a 4294967296) (low a)) (<= 0 (low a)) (< (low a) 4294967296)\n"
+            + "  (jlong.in (+ (* b 4294967296) (low a))))))"));
+    check(out, "the low half read as an int is the offset after", "unsat", List.of(after,
+        "(assert (not (= (signed (low a)) a)))"));
+    check(out, "the low half of a word, shifted to the top and down, is 64 times its int", "unsat",
+        List.of(word, "(assert (not (= (micros w) (* " + unit + " (signed l)))))"));
+    check(out, "a word shifted right by 32 has the high half as its low one", "unsat", List.of(word,
+        "(assert (not (= (jlong.ushr w 32) (low h))))"));
+    check(out, "a row from the bucket's change on has the offset after it, and one before the "
+        + "change the offset before it", "unsat", List.of(any, before, after,
+        "(declare-const at Int)\n(assert (jlong.in at))",
+        "(define-fun w () Int (+ (* b 4294967296) (low a)))",
+        "(define-fun half () Int (ite (>= x at) w (jlong.ushr w 32)))",
+        "(assert (not (= (micros half) (* " + unit + " (ite (>= x at) a b)))))"));
+    check(out, "a half one past an int is not given back", "sat", List.of("(declare-const a Int)",
+        "(assert (= a 2147483648))",
+        "(assert (not (= (signed (jlong.and.low a 4294967296)) a)))"));
+    String two = "(declare-const t Int)\n(declare-const u Int)\n(assert (and (<= " + origin
+        + " t) (< t u) (< u " + limit + ")))";
+    String together = "(assert (= (bucket t) (bucket u)))";
+    check(out, "two changes 601200 s apart, the closest of any zone, are in two buckets", "unsat",
+        List.of(two, "(assert (>= (- u t) 601200000000))", together));
+    check(out, "two changes one microsecond less than a bucket's width apart can share one", "sat",
+        List.of(two, "(assert (= (- u t) (- " + width + " 1)))", together));
+    check(out, "an instant from 1900 to 2100 plus an offset does not wrap", "unsat",
+        List.of(live, after, "(assert (not (= (jlong.add x (* " + unit + " a)) (+ x (* " + unit
+            + " a)))))"));
     return out.toString();
   }
 

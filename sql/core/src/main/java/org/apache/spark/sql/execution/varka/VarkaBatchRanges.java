@@ -30,6 +30,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMemorySaniti
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaOperandRange;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LaneType;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaZoneData;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaZoneTable;
 import org.apache.spark.sql.vectorized.ArrowColumnVector;
 import org.apache.spark.sql.vectorized.ColumnarBatch;
 
@@ -68,6 +69,7 @@ public final class VarkaBatchRanges {
   private final boolean[] live;
   private final long[] least;
   private final long[] greatest;
+  private boolean insideTable;
   /** Where a pass and a range program write their two values. */
   private final long[] pair = new long[2];
 
@@ -126,11 +128,14 @@ public final class VarkaBatchRanges {
       VarkaMemorySanitizer.end();
     }
     int need = 0;
+    insideTable = true;
     for (int p = 0; p < operand.length; p++) {
       VarkaOperandRange.State state = operand[p].range(inLive, inNulls, inLeast, inGreatest,
           pair);
       live[p] = state == VarkaOperandRange.State.LIVE;
       if (state == VarkaOperandRange.State.UNKNOWN) {
+        // Not live, and yet some row may be.
+        insideTable = false;
         need = NOT_COVERED;
       }
       if (!live[p]) {
@@ -138,6 +143,7 @@ public final class VarkaBatchRanges {
       }
       least[p] = pair[0];
       greatest[p] = pair[1];
+      insideTable &= VarkaZoneTable.covers(least[p], greatest[p]);
       if (least[p] < Long.MIN_VALUE + VarkaBatchArgs.MAX_OFFSET_MICROS
           || greatest[p] > Long.MAX_VALUE - VarkaBatchArgs.MAX_OFFSET_MICROS) {
         need = NOT_COVERED;
@@ -164,6 +170,15 @@ public final class VarkaBatchRanges {
     inNulls[slot] = nullCount != 0;
     inLeast[slot] = pair[0];
     inGreatest[slot] = pair[1];
+  }
+
+  /**
+   * Whether a kernel that reads a table ({@link VarkaZoneTable}) covers the batch measured: every
+   * program's range is known, and each live one lies between the table's ends. The count of changes
+   * does not matter to it.
+   */
+  public boolean insideTable() {
+    return insideTable;
   }
 
   /** Whether program {@code p}'s operand has a live row in the batch measured. */

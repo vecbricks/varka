@@ -36,7 +36,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalNodes
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.{
   BoundedDivide, ConstDivide, FloatRemainder}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.{
-  DecimalStore, ZoneForm, ZoneStep}
+  DecimalStore, ZoneForm, ZoneIndex, ZoneStep}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaHashNodes.{
   CanonicalBits, HashStep}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.{
@@ -515,11 +515,16 @@ class VarkaEmitterBudgetSuite extends VarkaEmitterTestBase with VarkaOwnJvm {
       (new ReinterpretLane(new IntNeg(Overflow.WRAP, lc), LaneType.DOUBLE), 1, 0,
         VarkaMatrix.base),
       (new CrossLane(new Compare(CompareOp.LT, c, c1), LaneType.LONG), 2, 0, VarkaMatrix.base),
-      // A local time under each count of steps, and under the other form of a step (VARKA-682).
+      // A local time under each count of steps, under the other form of a step (VARKA-682), and by
+      // its zone's table (VARKA-686).
       (new ToLocal(lc, 0), 1, 0, VarkaMatrix.base),
       (new ToLocal(lc, 0), 1, 0, VarkaMatrix.base.withZoneForm(ZoneForm.ONE)),
       (new ToLocal(lc, 0), 1, 0, VarkaMatrix.base.withZoneForm(ZoneForm.STEPS_8)),
       (new ToLocal(lc, 0), 1, 0, VarkaMatrix.base.withZoneStep(ZoneStep.MASKED_ADD)),
+      (new ToLocal(lc, 0), 1, 0, VarkaMatrix.base.withZoneForm(ZoneForm.TABLE)
+        .withZoneIndex(ZoneIndex.MAP)),
+      (new ToLocal(lc, 0), 1, 0, VarkaMatrix.base.withZoneForm(ZoneForm.TABLE)
+        .withZoneIndex(ZoneIndex.SPILL)),
       (new DecimalColumn(0, LaneType.LONG, 9), 1, 0, VarkaMatrix.base),
       // The int arm, in a kernel driven at the int lane (VARKA-347 2.3).
       (new DecimalColumn(0, LaneType.INT, 9), 1, 0, VarkaMatrix.base),
@@ -555,7 +560,8 @@ class VarkaEmitterBudgetSuite extends VarkaEmitterTestBase with VarkaOwnJvm {
       // A local time to an instant by each rule, under each count of steps and form of a step
       // (VARKA-690).
       (for {
-        options <- VarkaZoneLadder.RUNGS.asScala.toSeq.map(VarkaMatrix.base.withZoneForm) :+
+        options <- VarkaZoneLadderSuite.STEP_FORMS.asScala.toSeq
+            .map(VarkaMatrix.base.withZoneForm) :+
           VarkaMatrix.base.withZoneForm(ZoneForm.STEPS_2).withZoneStep(ZoneStep.MASKED_ADD)
         (node, inputs) <- Resolve.values.toSeq.map(r => (new ToInstant(lc, 0, r), 1)) :+
           ((new ToInstantKept(lc, lc1, 0), 2))
