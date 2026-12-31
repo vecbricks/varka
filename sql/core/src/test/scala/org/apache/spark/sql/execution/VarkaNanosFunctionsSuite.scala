@@ -32,7 +32,7 @@ class VarkaNanosFunctionsSuite extends VarkaNanosTable {
   /** The forms of `c`, of the first letter's kind, that keep the second word or write 0 there. */
   private def moved(c: String): Seq[String] = Seq(
     s"$c + INTERVAL '1' DAY", s"$c + INTERVAL '1' MONTH", s"$c - INTERVAL '0.000001' SECOND",
-    s"$c + dt", s"$c - dt", s"$c + ym", s"$c - ym",
+    s"$c + dt", s"$c - dt",
     s"timestampadd(MICROSECOND, q, $c)", s"timestampadd(MINUTE, k, $c)",
     s"timestampadd(DAY, k, $c)", s"timestampadd(QUARTER, k, $c)",
     s"date_trunc('MICROSECOND', $c)", s"date_trunc('SECOND', $c)", s"date_trunc('HOUR', $c)",
@@ -45,12 +45,20 @@ class VarkaNanosFunctionsSuite extends VarkaNanosTable {
       Nil
     })
 
+  /** Sums that spread a batch over four years: more changes of offset than a kernel follows. */
+  private def movedByYears(c: String): Seq[String] = Seq(s"$c + ym", s"$c - ym")
+
   test("the sums, the cuts and the changes of zone, in a zone of one offset") {
-    inZone("+05:45")(checkPairs(Seq("n7", "z7", "n9", "z9").flatMap(moved)))
+    inZone("+05:45") {
+      checkPairs(Seq("n7", "z7", "n9", "z9").flatMap(c => moved(c) ++ movedByYears(c)))
+    }
   }
 
   test("the sums, the cuts and the changes of zone, in a zone whose offset changes") {
-    inZone("America/Los_Angeles")(checkPairs(Seq("n8", "z8").flatMap(moved)))
+    inZone("America/Los_Angeles") {
+      checkPairs(Seq("n8", "z8").flatMap(moved))
+      checkAnswers(Seq("n8", "z8").flatMap(movedByYears))
+    }
   }
 
   test("a sum that leaves the range raises Spark's error") {

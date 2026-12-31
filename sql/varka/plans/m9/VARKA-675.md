@@ -56,9 +56,12 @@ does, and the row engine raises Spark's error.
 - **The carry** (part c), as in section 2.
 
 **Both words are valid on the same rows** (`VARKA-699.md` 3.2). A kept `n` is valid where `ts` is,
-and the sum also needs its interval. So where the other operand can be null, the second word is
-`n | (m' & 0)`, `m'` the first root: a bitwise node is null where either side is. A second word of 0
-is `m' & 0`. Without it a kernel comparing two such values would read a null row as unequal.
+and the sum also needs its interval or its count, `q`. So where `q` can be null, the second word is
+`n | (q & 0)`: a bitwise node is null where either side is. The second word of a cut is `m & 0`, `m`
+the operand's first word. Neither is built on the answer's first word: a tree with a `SHORT` lane
+may be 16 nodes deep and one of ints and longs 32 (`VarkaEmitBudget.chainDepthCap`), and the first
+word of `date_trunc('WEEK', ts)` is 15 already. Without the zero a kernel comparing two such values
+would read a null row as unequal.
 
 **Taken from the library** (`vecbricks/vechrono`). The carry by a sign mask is `PlusNanos`'s, which
 adds a pair to a pair; here the second word counts to 1000 and not to 10^9. The split of a count is

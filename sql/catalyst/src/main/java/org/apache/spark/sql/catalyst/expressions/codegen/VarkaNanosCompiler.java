@@ -393,61 +393,77 @@ final class VarkaNanosCompiler {
   }
 
   /**
-   * An expression that moves a nanosecond timestamp by whole microseconds, or cuts it to them.
-   * Its first word is {@code micros}, the same expression over the operand's first word. Its second
-   * is that of {@code kept}, or 0 where {@code kept} is null; {@code other} is the operand that can
-   * be null where {@code kept} is not, or null where there is none.
+   * An expression over {@code operand}, a nanosecond timestamp, that moves it by whole microseconds
+   * or, where {@code cuts}, cuts it to them. Its first word is {@code micros}, the same expression
+   * over the operand's first word. Its second is the operand's, or 0 for a cut. {@code by} is the
+   * interval or the count that is added, null where there is none.
    */
   private record Twin(
-      Expression micros, @Nullable Expression kept, @Nullable Expression other) {}
+      Expression micros, Expression operand, @Nullable Expression by, boolean cuts) {}
 
   /** The {@link Twin} of {@code e}, or null where it has none. */
   private static @Nullable Twin twin(Expression e) {
     return switch (e) {
       case TimestampAddInterval a -> new Twin(new TimestampAddInterval(firstWord(a.start()),
-          a.interval(), a.timeZoneId(), a.nullOnError()), a.start(), a.interval());
+          a.interval(), a.timeZoneId(), a.nullOnError()), a.start(), a.interval(), false);
       case TimestampAddYMInterval a -> new Twin(new TimestampAddYMInterval(firstWord(a.timestamp()),
-          a.interval(), a.timeZoneId(), a.nullOnError()), a.timestamp(), a.interval());
+          a.interval(), a.timeZoneId(), a.nullOnError()), a.timestamp(), a.interval(), false);
       // A count of nanoseconds carries from one word to the other.
       case TimestampAdd a when !a.unit().equalsIgnoreCase("NANOSECOND") ->
           new Twin(new TimestampAdd(a.unit(), a.quantity(), firstWord(a.timestamp()),
-              a.timeZoneId()), a.timestamp(), a.quantity());
-      // The fields of a local time are cut as those of an instant in UTC.
+              a.timeZoneId()), a.timestamp(), a.quantity(), false);
+      // The fields of a local time are cut as those of an instant in UTC. The unit is a literal.
       case TruncTimestamp t -> new Twin(new TruncTimestamp(t.format(), asInstant(t.timestamp()),
           t.timestamp().dataType() instanceof TimestampNTZNanosType ? UTC : t.timeZoneId()),
-          null, null);
+          t.timestamp(), null, true);
       // The three take a time zone that is a literal alone, so no other operand is null.
       case FromUTCTimestamp f ->
-          new Twin(new FromUTCTimestamp(asInstant(f.left()), f.right()), f.left(), null);
+          new Twin(new FromUTCTimestamp(asInstant(f.left()), f.right()), f.left(), null, false);
       case ToUTCTimestamp u ->
-          new Twin(new ToUTCTimestamp(asInstant(u.left()), u.right()), u.left(), null);
+          new Twin(new ToUTCTimestamp(asInstant(u.left()), u.right()), u.left(), null, false);
       case ConvertTimezone c -> new Twin(new ConvertTimezone(c.sourceTz(), c.targetTz(),
-          firstWord(c.sourceTs())), c.sourceTs(), null);
+          firstWord(c.sourceTs())), c.sourceTs(), null, false);
       default -> null;
     };
   }
 
   /**
-   * The second word of {@code twin}. An offset, an interval and a unit of a microsecond or more
-   * move none of it. It is null where the first word is: a bitwise node is where either side is.
+   * The second word of {@code twin}: an offset, an interval and a unit of a microsecond or more
+   * move none of it. It is null where the first word is, by the operands and not by that word: a
+   * tree with a {@code SHORT} lane may be half as deep as the first word's
+   * ({@code VarkaEmitBudget.chainDepthCap}), so it is not built on it.
    */
   private static Optional<VarkaVectorIR> nanosOfTwin(
       Twin twin, VarkaSlotTable inputs, VarkaSlotTable literals, DeclineSink sink) {
-    if (twin.kept() != null && (twin.other() == null
-        || twin.other() instanceof Literal l && l.value() != null)) {
-      return word(twin.kept(), VarkaDerivedKind.NANOS_WITHIN_MICRO, inputs, literals, sink);
+    if (twin.cuts()) {
+      return micros(twin.operand(), inputs, literals, sink).map(m -> zeroWhereValid(m, sink));
     }
-    Optional<VarkaVectorIR> zero =
-        VarkaNodeCompiler.compileNode(twin.micros(), inputs, literals, sink)
-            .map(m -> zeroWhereValid(m, sink));
-    return twin.kept() == null ? zero : zero.flatMap(z ->
-        word(twin.kept(), VarkaDerivedKind.NANOS_WITHIN_MICRO, inputs, literals, sink)
-            .map(n -> new BitOp(BitOpKind.OR, n, z)));
+    Optional<VarkaVectorIR> nanos =
+        word(twin.operand(), VarkaDerivedKind.NANOS_WITHIN_MICRO, inputs, literals, sink);
+    if (twin.by() == null || isKnown(twin.by())) {
+      return nanos;
+    }
+    Optional<VarkaVectorIR> by = VarkaNodeCompiler.compileNode(twin.by(), inputs, literals, sink);
+    // A bitwise node is null where either side is.
+    return nanos.flatMap(n -> by.map(q -> new BitOp(BitOpKind.OR, n, zeroWhereValid(
+        q.laneType() == LaneType.INT ? new WidenLane(q, LaneType.LONG) : q, sink))));
   }
 
-  /** 0 on the rows where {@code micros} is valid, null on the others: both words share a null. */
-  private static VarkaVectorIR zeroWhereValid(VarkaVectorIR micros, DeclineSink sink) {
-    return new BitOp(BitOpKind.AND, micros, sink.longSlot(0));
+  /** Whether {@code e} is a constant that is not null. */
+  private static boolean isKnown(Expression e) {
+    if (!e.foldable()) {
+      return false;
+    }
+    try {
+      return e.eval(null) != null;
+    } catch (RuntimeException raised) {
+      return false;
+    }
+  }
+
+  /** 0 on the rows where {@code value} is valid, null on the others: both words share a null. */
+  private static VarkaVectorIR zeroWhereValid(VarkaVectorIR value, DeclineSink sink) {
+    return new BitOp(BitOpKind.AND, value, sink.longSlot(0));
   }
 
   /**

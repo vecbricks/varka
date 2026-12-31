@@ -47,6 +47,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaSqlResolve;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaSuite;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.BitOpKind;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LaneType;
 import org.apache.spark.sql.internal.SQLConf;
 import org.apache.spark.sql.types.DataType;
 import org.apache.spark.sql.types.DataTypes;
@@ -292,7 +293,7 @@ public final class VarkaNanosTwinSuite {
           if (tied) {
             var or = (BitOp) second;
             assertEquals(BitOpKind.OR, or.op(), what);
-            assertEquals(form.get(0), ((BitOp) or.right()).left(), what);
+            assertEquals(BitOpKind.AND, ((BitOp) or.right()).op(), what);
             second = or.left();
           }
           assertInstanceOf(ColumnRef.class, ((WidenLane) second).child(), what);
@@ -311,7 +312,7 @@ public final class VarkaNanosTwinSuite {
       for (var form : List.of(instant, words(new TimestampNTZNanosType(9), sql, true))) {
         var zero = (BitOp) ((NarrowLane) form.get(1)).child();
         assertEquals(BitOpKind.AND, zero.op(), sql);
-        assertEquals(form.get(0), zero.left(), sql);
+        assertEquals(new ColumnRef(0, LaneType.LONG), zero.left(), sql);
         assertInstanceOf(LiteralSlot.class, zero.right(), sql);
       }
     }
