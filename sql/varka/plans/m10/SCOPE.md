@@ -1152,7 +1152,9 @@ boundary for the targets in section 3, and the two are complementary: item
 *31 December 2026:* the admission check is done, in `../m9/VARKA-680-ROWS.md`, on four CPU models:
 the copy of the row is about 15 ns of the 34 to 45 and the chain of iterators most of the rest.
 Lever 2 is row 871 of milestone 9. Lever 1 is part R2 of its row 872, built only if the gate still
-finds a loss under a generated consumer after row 871; part R3, which looks for it, is built first.
+finds a loss under a generated consumer after row 871; part R3, which looks for it, is built first. The expectation above missed for
+`date_add` on the Xeon 8370C: the block writer adds about 11 ns a row to the columns, not under 3, and
+the generated read under `max` about 12, not under 8.
 
 ### Item 14. The columnar floor: 2.5 ns/row around a 0.1 ns/row kernel
 

@@ -763,8 +763,8 @@ rate and safety rest on (G5).
   checks of item 112.
 - **Related, and left in the catalogue.** The mechanisms for a choice by host (items 73, 101,
   118, 119, 131 and 134), by decision 15. The levers that a missed bar of G7 would call for
-  (items 13, 14, 37 and 99). The tuning of calendar kernels that already fuse (item 87, and the
-  calendar rows of item 15's table). Fork-only date functions (item 12) and a date column's
+  (items 14, 37 and 99; item 13 is rows 871 and 872 since 31 December 2026). The tuning of
+  calendar kernels that already fuse (item 87, and the calendar rows of item 15's table). Fork-only date functions (item 12) and a date column's
   bound past the year 9999 (item 102), which are not Spark's surface and not Spark's data. CI
   throughput (item 122 and the matrix and harness rows of item 138's table): the length of
   section 4 needs about four merges a working day, and the last 200 merges took 17 days.
@@ -871,6 +871,9 @@ classes, 662.
 **Wave 5.** Rows 673 to 675.
 
 **Wave 6.** Rows 676 and 677. Row 869, the first post, waits for waves 2 and 3 alone.
+
+*31 December 2026:* the handover of rows goes beside the waves, in this order: part R3 of row 872,
+row 871, a run of the gate, and part R2 of row 872 if that run asks for it. Row 680 closes after them.
 
 **The paths that set the length.** Zones: row 806 and the new sync, then 654, 655 and 656, with
 679's L2 to L7 and then 678 beside them, 807, then 682, 657 and 690, then 668 to 671. The cheaper
