@@ -1319,7 +1319,7 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
       Row("dt / 7", "a divisor that does not divide a day: half of it, with the interval's sign, "
         + "added to the interval, and one truncating division, exact under a guard near 2^52",
         domain = Some(dtSeventhDomain)),
-      Row("dt div INTERVAL '7' SECOND", "the BIGINT division of the two counts by a literal",
+      Row("dt div INTERVAL '1' MINUTE", "the BIGINT division of the two counts by a literal",
         domain = Some(intervalCastDomain)),
       Row("ym div ymm", s"the int quotient of the two counts, widened; ${Int.MinValue} div -1 "
         + "wraps at the int, as Spark's does",
