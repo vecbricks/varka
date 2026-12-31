@@ -948,3 +948,23 @@ Scored at the close, each against the record.
    decision 3 changed before the first fan-out pull request, so the close scores this as not
    tested, not as wrong.
 9. The close is seven working weeks after the sync's merge, between five and ten.
+
+## 7. Debt register
+
+One bullet per debt: what it is, why it is a debt, and what closing it would take. Opened on 1
+January 2027, at the close of row 802. Per `sql/varka/AGENTS.md`, a swept entry is rewritten in the
+past tense with what the sweep found, never deleted.
+
+* **Scripts outside the repository can merge without the matrix checker.** In the lead's
+  `~/varka-ops`, `merge-verified.sh` and a few like it call `gh pr merge`, and matrix drivers that
+  are still in use reach them, `matrix-vb.sh` when the scope is `none`. No merge has gone that way
+  since the merge script was in place (`VARKA-802.md` 9, "The close"), but nothing stops one, and it
+  would leave no verdict, no trailer and no line in the log. Closing it: point the live callers at
+  `dev/varka_merge_pr.py`, delete `merge-verified*.sh` and the one-off scripts, and dispatch with
+  `scope=auto` in place of `matrix-scope.sh`. It is the lead's work, with no pull request.
+* **A change to the matrix checker reaches the check on a pull request hours late.** The job of
+  `update_build_status.yml` clones master once and runs `varka_merge_check.py --post --watch` from
+  that clone, for up to 340 minutes. On 31 December 2026 the old code turned a right verdict on
+  #2622 back to a `failure`, 20 minutes after the fix had shown it. Closing it: refresh the clone
+  when the checker on master changes, and start the child again, since a running one keeps the code
+  it loaded.

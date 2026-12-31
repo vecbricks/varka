@@ -487,8 +487,9 @@ or a merge API call in any tracked file under `dev/` or `.github/` other than th
 on "Who merges" no longer naming the script. Neither sees a merge by the web button or by a
 script outside the repository; the check of 3.6 shows the verdict before one.
 
-**Added CI time.** Both self-tests use fixtures, a scratch repository and a stub; my estimate
-is under 30 s together in "The house rules' checks". No run measured it.
+**Added CI time.** Both self-tests use fixtures, a scratch repository and a stub; my estimate is
+under 30 s together in "The house rules' checks". No run measured it. *1 January 2027:* it held, by
+about 19 s ("The close" in 9).
 
 ## 6. The measurement
 
@@ -574,8 +575,9 @@ merges alone and leaves master working.
   `~/varka-ops` merge only through `dev/varka_merge_pr.py`: the four that call `gh pr merge` and the
   live callers of `merge-verified*.sh` point at it, the one-off ones and `merge-verified*.sh` go,
   and dispatches take `scope=auto` in place of `matrix-scope.sh`. Until then nothing is enforced, so
-  the row is not **Done**. *1 January 2027:* it is enforced without the tidying, see "The close" in
-  9, and the row's done-when does not name this step.
+  the row is not **Done**. *1 January 2027:* this step is not finished, and the row closes without
+  it: its done-when does not name the step, and since 31 December the row's text puts it outside.
+  What is left is a debt in `m9/PLAN.md` 7; see "The close" in 9.
 
 - **802f, a batch.** 3.7: the rule in the checker, `dev/varka_batch.py` and the documents.
   **Title:** `[VARKA-802] Accept one green matrix for a batch of pull requests`.
@@ -760,17 +762,28 @@ An exception shows as `neutral` by design (3.6, the correction of 26 December).
 same. Its job, 53013038574, had started at 18:00 UTC, before the merge at 19:33, and a job clones
 master once, at its start. The next job, 53055849295, has the fixed checker: it turned #2622 and
 #2619 to `neutral` on heads that had read `failure`. So **a change to the checker reaches the check
-only with the watcher's next job, up to five and a half hours after its merge.** Until then a
-dispatch of `varka-matrix-check.yml` shows the new verdict, and the old watcher may overwrite it.
-Fetching master again before each pass would close the gap; it is not built, and no row owns it.
+only with the watcher's next job, up to about five hours and forty minutes after its merge,** or
+later if that job waits for a runner. Until then a dispatch of `varka-matrix-check.yml` shows the
+new verdict, and the old watcher may overwrite it. `m9/PLAN.md` 7 has this as a debt, with what
+closing it takes.
 
-**The switch, and what stays outside the done-when.**
+**What stays outside the done-when.**
 
-- *Every merge goes through the script.* Each of the 184 commits on master's first-parent line after
-  802c (`b2d852d682b`) up to `680609c30e3` has the `Varka-Matrix:` trailer that
-  `dev/varka_merge_pr.py` writes. So nothing passed around it, and section 8's reason to hold the
-  row open is gone. Old scripts that call `gh pr merge` still lie in `~/varka-ops`; deleting them is
-  tidying.
+- *The switch of section 8 is followed and not enforced.* Each of the 184 commits on master's
+  first-parent line after 802c (`b2d852d682b`) up to `680609c30e3` has the `Varka-Matrix:` trailer
+  that `dev/varka_merge_pr.py` writes, so no merge has gone around the script so far. But one still
+  can: in `~/varka-ops`, `merge-verified.sh` calls `gh pr merge` with no word from the checker, and
+  `matrix-vb.sh`, `fork-matrix-after-build.sh`, `fork-matrix-serial3.sh`, `rearm-all.sh` and others
+  still reach it. Nor do all dispatches take `scope=auto`: the same drivers ask `matrix-scope.sh`.
+  Both are a debt in `m9/PLAN.md` 7.
+- *The check of a green matrix on an open pull request,* which section 8 asks the lead to read
+  beside a refusal and a plan: check run 163658772994, `success`, on #2597 at 06:18 UTC on 31
+  December, "Varka-Matrix: green full" with the link of run 52862093153, 75 minutes before the
+  merge.
+- *The cost prediction of section 5 holds.* "The house rules' checks pass their own cases" took 52 s
+  on 802a's head, before either self-test (run 51866611509), 60 s on 802b's (51912914237) and 71 s
+  on 802c's (51980706512): 19 s for both, one run each, with whatever else merged between them.
+  Predicted: under 30 s. It is in the calibration table.
 - *The `--dry-run` over the open pull requests of section 6 was not taken,* so prediction 1 of 6.1
   has no score. It was about the pull requests open when 802c merged.
 - *Prediction 2 of 6.1 holds:* of the first ten merges after 802c whose diff needed a matrix, none
