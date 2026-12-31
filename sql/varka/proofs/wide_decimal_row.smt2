@@ -13,7 +13,6 @@
 ; See the License for the specific language governing permissions and
 ; limitations under the License.
 
-; The bitmap functions' lowering (VARKA-335) is Spark's for every long. Spark's
 ; The bytes of a decimal over 18 digits in a row (VARKA-871), as VarkaBlockRowWriter.wideDecimals
 ; writes them, are those of BigInteger.toByteArray for every 128-bit value: the shortest
 ; big-endian two's complement form. With the value v = high * 2^64 + low:
@@ -30,7 +29,7 @@
 ; and that one byte fewer does not. Java's nlz is stated by its definition over a free z, the
 ; number of zeros above the highest one bit, and Java's shifts mask their count to 6 bits.
 ;
-; Written by hand: no constant here is the code's but the shifts above. Over bit-vectors, so the
+; Written by hand: a change of wideDecimals must be made here too. Over bit-vectors, so the
 ; file declares ALL for the prelude, which it does not use. Run by dev/varka_prove.sh, which
 ; inserts java.smt2 after the set-logic line.
 
@@ -72,6 +71,46 @@
        (or (= length #x0000000000000001)
            (not (wd.holds v (bvsub length #x0000000000000001))))))
 
+(echo "every word has a count of leading zeros, so no value is left out below: expect unsat")
+(push 1)
+(declare-const x (_ BitVec 64))
+(assert (not (or
+  (wd.nlz x #x0000000000000000) (wd.nlz x #x0000000000000001)
+  (wd.nlz x #x0000000000000002) (wd.nlz x #x0000000000000003)
+  (wd.nlz x #x0000000000000004) (wd.nlz x #x0000000000000005)
+  (wd.nlz x #x0000000000000006) (wd.nlz x #x0000000000000007)
+  (wd.nlz x #x0000000000000008) (wd.nlz x #x0000000000000009)
+  (wd.nlz x #x000000000000000a) (wd.nlz x #x000000000000000b)
+  (wd.nlz x #x000000000000000c) (wd.nlz x #x000000000000000d)
+  (wd.nlz x #x000000000000000e) (wd.nlz x #x000000000000000f)
+  (wd.nlz x #x0000000000000010) (wd.nlz x #x0000000000000011)
+  (wd.nlz x #x0000000000000012) (wd.nlz x #x0000000000000013)
+  (wd.nlz x #x0000000000000014) (wd.nlz x #x0000000000000015)
+  (wd.nlz x #x0000000000000016) (wd.nlz x #x0000000000000017)
+  (wd.nlz x #x0000000000000018) (wd.nlz x #x0000000000000019)
+  (wd.nlz x #x000000000000001a) (wd.nlz x #x000000000000001b)
+  (wd.nlz x #x000000000000001c) (wd.nlz x #x000000000000001d)
+  (wd.nlz x #x000000000000001e) (wd.nlz x #x000000000000001f)
+  (wd.nlz x #x0000000000000020) (wd.nlz x #x0000000000000021)
+  (wd.nlz x #x0000000000000022) (wd.nlz x #x0000000000000023)
+  (wd.nlz x #x0000000000000024) (wd.nlz x #x0000000000000025)
+  (wd.nlz x #x0000000000000026) (wd.nlz x #x0000000000000027)
+  (wd.nlz x #x0000000000000028) (wd.nlz x #x0000000000000029)
+  (wd.nlz x #x000000000000002a) (wd.nlz x #x000000000000002b)
+  (wd.nlz x #x000000000000002c) (wd.nlz x #x000000000000002d)
+  (wd.nlz x #x000000000000002e) (wd.nlz x #x000000000000002f)
+  (wd.nlz x #x0000000000000030) (wd.nlz x #x0000000000000031)
+  (wd.nlz x #x0000000000000032) (wd.nlz x #x0000000000000033)
+  (wd.nlz x #x0000000000000034) (wd.nlz x #x0000000000000035)
+  (wd.nlz x #x0000000000000036) (wd.nlz x #x0000000000000037)
+  (wd.nlz x #x0000000000000038) (wd.nlz x #x0000000000000039)
+  (wd.nlz x #x000000000000003a) (wd.nlz x #x000000000000003b)
+  (wd.nlz x #x000000000000003c) (wd.nlz x #x000000000000003d)
+  (wd.nlz x #x000000000000003e) (wd.nlz x #x000000000000003f)
+  (wd.nlz x #x0000000000000040))))
+(check-sat)
+(pop 1)
+
 (declare-const hi (_ BitVec 64))
 (declare-const lo (_ BitVec 64))
 (declare-const z (_ BitVec 64))
@@ -105,11 +144,13 @@
 (check-sat)
 (pop 1)
 
-(echo "with no byte for the sign the length is wrong: expect sat")
+(echo "with no bit for the sign 128 would get one byte, which does not hold it: expect sat")
 (push 1)
-(assert (not (wd.shortest (concat hi lo)
-                          (bvlshr (bvadd (wd.bits hi lo z) #x0000000000000007)
-                                  #x0000000000000003))))
+(define-fun unsigned () (_ BitVec 64)
+  (bvlshr (bvadd (wd.bits hi lo z) #x0000000000000007) #x0000000000000003))
+(assert (= (concat hi lo) #x00000000000000000000000000000080))
+(assert (= unsigned #x0000000000000001))
+(assert (not (wd.holds (concat hi lo) unsigned)))
 (check-sat)
 (pop 1)
 
