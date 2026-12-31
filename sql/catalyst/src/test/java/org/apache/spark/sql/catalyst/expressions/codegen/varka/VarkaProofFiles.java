@@ -4321,6 +4321,9 @@ final class VarkaProofFiles {
         ;
         ; By a column y, q = x / y and r = x - q * y as Java computes them, and q moves one from
         ; zero where |r| - (|y| - |r|) >= 0 in wrapping arithmetic. JLS 15.17.3 gives |r| < |y|.
+        ;
+        ; By a decimal column u / 10^s, the form of a column y = u over 10^s * x, under the guard
+        ; that keeps 10^s * x a long. Spark cuts the quotient at 39 digits before it rounds.
         """);
     // ALL rather than QF_NIA, as in dt_arith.smt2: every claim is linear.
     out.append(rendered("ALL"));
@@ -4365,6 +4368,39 @@ final class VarkaProofFiles {
     check(out, "x / y: the doubled remainder against |y| wraps", "sat",
         List.of("(assert (not (= (>= (jlong.mul 2 (jabs r)) (jabs y)) "
             + "(>= (* 2 (abs2 r)) (abs2 y)))))"));
+    out.append("(pop 1)\n");
+    for (int scale = 0; scale <= VarkaIntervalCompiler.MOST_DIVISOR_SCALE; scale++) {
+      long most = VarkaIntervalCompiler.decimalDivisorLimit(scale);
+      BigInteger power = BigInteger.TEN.pow(scale);
+      String by = "x / a decimal of scale " + scale;
+      check(out, by + ": the dividend is a long inside the bound", "unsat",
+          List.of("(assert (and (<= " + lit(-most) + " x) (<= x " + most + ")))",
+              "(assert (not (jlong.in (* " + power + " x))))"));
+      check(out, by + ": one past the bound it is none", "sat",
+          List.of("(assert (= x " + BigInteger.valueOf(most).add(BigInteger.ONE) + "))",
+              "(assert (not (jlong.in (* " + power + " x))))"));
+    }
+    String half = BigInteger.TEN.pow(39).shiftRight(1).toString();
+    String one = BigInteger.TEN.pow(39).toString();
+    out.append("""
+
+        ; w is a quotient's magnitude times 10^39 and t its whole part, where Spark cuts it; n is
+        ; the long that t's digits round to.
+        (push 1)
+        (declare-const w Real)
+        (declare-const t Int)
+        (declare-const n Int)
+        (assert (and (<= 0.0 w) (<= (to_real t) w) (< w (to_real (+ t 1)))))
+        """);
+    String rounded = "(<= (* %s n) (+ t %s)) (< (+ t %s) (* %s (+ n 1)))".formatted(
+        one, half, half, one);
+    String exact = "(<= (to_real (* %s n)) (+ w %s.0)) (< (+ w %s.0) (to_real (* %s (+ n 1))))"
+        .formatted(one, half, half, one);
+    check(out, "cut at 39 digits, then rounded HALF_UP, is HALF_UP of the quotient", "unsat",
+        List.of("(assert (and " + rounded + "))", "(assert (not (and " + exact + ")))"));
+    check(out, "rounded up at 39 digits first, it is not", "sat",
+        List.of("(assert (and " + rounded.replace("(+ t ", "(+ t 1 ") + "))",
+            "(assert (not (and " + exact + ")))"));
     out.append("(pop 1)\n");
     return out.toString();
   }

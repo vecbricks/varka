@@ -23,6 +23,9 @@
 ; By a column y, q = x / y and r = x - q * y as Java computes them, and q moves one from
 ; zero where |r| - (|y| - |r|) >= 0 in wrapping arithmetic. JLS 15.17.3 gives |r| < |y|.
 ;
+; By a decimal column u / 10^s, the form of a column y = u over 10^s * x, under the guard
+; that keeps 10^s * x a long. Spark cuts the quotient at 39 digits before it rounds.
+;
 ; Rendered by VarkaProofFiles. VarkaProofFilesSuite fails when this file differs from its
 ; rendering, and VARKA_PROOFS_REGEN=true build/sbt 'catalyst/testOnly *VarkaProofFilesSuite'
 ; rewrites it. Run by dev/varka_prove.sh, which inserts java.smt2 after the set-logic line.
@@ -246,6 +249,155 @@
 (echo "x / y: the doubled remainder against |y| wraps: expect sat")
 (push 1)
 (assert (not (= (>= (jlong.mul 2 (jabs r)) (jabs y)) (>= (* 2 (abs2 r)) (abs2 y)))))
+(check-sat)
+(pop 1)
+(pop 1)
+
+(echo "x / a decimal of scale 0: the dividend is a long inside the bound: expect unsat")
+(push 1)
+(assert (and (<= (- 9223372036854775807) x) (<= x 9223372036854775807)))
+(assert (not (jlong.in (* 1 x))))
+(check-sat)
+(pop 1)
+
+(echo "x / a decimal of scale 0: one past the bound it is none: expect sat")
+(push 1)
+(assert (= x 9223372036854775808))
+(assert (not (jlong.in (* 1 x))))
+(check-sat)
+(pop 1)
+
+(echo "x / a decimal of scale 1: the dividend is a long inside the bound: expect unsat")
+(push 1)
+(assert (and (<= (- 922337203685477580) x) (<= x 922337203685477580)))
+(assert (not (jlong.in (* 10 x))))
+(check-sat)
+(pop 1)
+
+(echo "x / a decimal of scale 1: one past the bound it is none: expect sat")
+(push 1)
+(assert (= x 922337203685477581))
+(assert (not (jlong.in (* 10 x))))
+(check-sat)
+(pop 1)
+
+(echo "x / a decimal of scale 2: the dividend is a long inside the bound: expect unsat")
+(push 1)
+(assert (and (<= (- 92233720368547758) x) (<= x 92233720368547758)))
+(assert (not (jlong.in (* 100 x))))
+(check-sat)
+(pop 1)
+
+(echo "x / a decimal of scale 2: one past the bound it is none: expect sat")
+(push 1)
+(assert (= x 92233720368547759))
+(assert (not (jlong.in (* 100 x))))
+(check-sat)
+(pop 1)
+
+(echo "x / a decimal of scale 3: the dividend is a long inside the bound: expect unsat")
+(push 1)
+(assert (and (<= (- 9223372036854775) x) (<= x 9223372036854775)))
+(assert (not (jlong.in (* 1000 x))))
+(check-sat)
+(pop 1)
+
+(echo "x / a decimal of scale 3: one past the bound it is none: expect sat")
+(push 1)
+(assert (= x 9223372036854776))
+(assert (not (jlong.in (* 1000 x))))
+(check-sat)
+(pop 1)
+
+(echo "x / a decimal of scale 4: the dividend is a long inside the bound: expect unsat")
+(push 1)
+(assert (and (<= (- 922337203685477) x) (<= x 922337203685477)))
+(assert (not (jlong.in (* 10000 x))))
+(check-sat)
+(pop 1)
+
+(echo "x / a decimal of scale 4: one past the bound it is none: expect sat")
+(push 1)
+(assert (= x 922337203685478))
+(assert (not (jlong.in (* 10000 x))))
+(check-sat)
+(pop 1)
+
+(echo "x / a decimal of scale 5: the dividend is a long inside the bound: expect unsat")
+(push 1)
+(assert (and (<= (- 92233720368547) x) (<= x 92233720368547)))
+(assert (not (jlong.in (* 100000 x))))
+(check-sat)
+(pop 1)
+
+(echo "x / a decimal of scale 5: one past the bound it is none: expect sat")
+(push 1)
+(assert (= x 92233720368548))
+(assert (not (jlong.in (* 100000 x))))
+(check-sat)
+(pop 1)
+
+(echo "x / a decimal of scale 6: the dividend is a long inside the bound: expect unsat")
+(push 1)
+(assert (and (<= (- 9223372036854) x) (<= x 9223372036854)))
+(assert (not (jlong.in (* 1000000 x))))
+(check-sat)
+(pop 1)
+
+(echo "x / a decimal of scale 6: one past the bound it is none: expect sat")
+(push 1)
+(assert (= x 9223372036855))
+(assert (not (jlong.in (* 1000000 x))))
+(check-sat)
+(pop 1)
+
+(echo "x / a decimal of scale 7: the dividend is a long inside the bound: expect unsat")
+(push 1)
+(assert (and (<= (- 922337203685) x) (<= x 922337203685)))
+(assert (not (jlong.in (* 10000000 x))))
+(check-sat)
+(pop 1)
+
+(echo "x / a decimal of scale 7: one past the bound it is none: expect sat")
+(push 1)
+(assert (= x 922337203686))
+(assert (not (jlong.in (* 10000000 x))))
+(check-sat)
+(pop 1)
+
+(echo "x / a decimal of scale 8: the dividend is a long inside the bound: expect unsat")
+(push 1)
+(assert (and (<= (- 92233720368) x) (<= x 92233720368)))
+(assert (not (jlong.in (* 100000000 x))))
+(check-sat)
+(pop 1)
+
+(echo "x / a decimal of scale 8: one past the bound it is none: expect sat")
+(push 1)
+(assert (= x 92233720369))
+(assert (not (jlong.in (* 100000000 x))))
+(check-sat)
+(pop 1)
+
+; w is a quotient's magnitude times 10^39 and t its whole part, where Spark cuts it; n is
+; the long that t's digits round to.
+(push 1)
+(declare-const w Real)
+(declare-const t Int)
+(declare-const n Int)
+(assert (and (<= 0.0 w) (<= (to_real t) w) (< w (to_real (+ t 1)))))
+
+(echo "cut at 39 digits, then rounded HALF_UP, is HALF_UP of the quotient: expect unsat")
+(push 1)
+(assert (and (<= (* 1000000000000000000000000000000000000000 n) (+ t 500000000000000000000000000000000000000)) (< (+ t 500000000000000000000000000000000000000) (* 1000000000000000000000000000000000000000 (+ n 1)))))
+(assert (not (and (<= (to_real (* 1000000000000000000000000000000000000000 n)) (+ w 500000000000000000000000000000000000000.0)) (< (+ w 500000000000000000000000000000000000000.0) (to_real (* 1000000000000000000000000000000000000000 (+ n 1)))))))
+(check-sat)
+(pop 1)
+
+(echo "rounded up at 39 digits first, it is not: expect sat")
+(push 1)
+(assert (and (<= (* 1000000000000000000000000000000000000000 n) (+ t 1 500000000000000000000000000000000000000)) (< (+ t 1 500000000000000000000000000000000000000) (* 1000000000000000000000000000000000000000 (+ n 1)))))
+(assert (not (and (<= (to_real (* 1000000000000000000000000000000000000000 n)) (+ w 500000000000000000000000000000000000000.0)) (< (+ w 500000000000000000000000000000000000000.0) (to_real (* 1000000000000000000000000000000000000000 (+ n 1)))))))
 (check-sat)
 (pop 1)
 (pop 1)

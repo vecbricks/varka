@@ -360,8 +360,11 @@ public final class VarkaIntervalCompiler {
     });
   }
 
-  /** The greatest scale at which {@link #decimalDivisorLimit} is a day or more. */
-  private static final int MOST_DIVISOR_SCALE = 8;
+  /**
+   * The greatest scale at which {@link #decimalDivisorLimit} is a day or more. Public for the
+   * proof renderer.
+   */
+  public static final int MOST_DIVISOR_SCALE = 8;
 
   private static final long MICROS_PER_DAY = DateTimeConstants.MICROS_PER_DAY;
   private static final long MICROS_PER_HOUR = DateTimeConstants.MICROS_PER_HOUR;
@@ -1469,6 +1472,13 @@ public final class VarkaIntervalCompiler {
       return sink.decline("day-time interval divisor of type " + type.simpleString()
           + ": the division is exact for intervals of less than a day alone", m);
     }
+    if (m.interval() instanceof Literal l && l.value() instanceof Long x && type.scale() >= 0) {
+      long most = decimalDivisorLimit(type.scale());
+      if (x < -most || x > most) {
+        return sink.decline("a day-time interval literal divided by a " + type.simpleString()
+            + ": times ten to the scale it is no long", m);
+      }
+    }
     if (sink.declinesTwoLaneChecks()) {
       return sink.decline(VarkaKernelPlan.TWO_LANE_BIGINT_COLUMN_DIVIDE_REASON, m);
     }
@@ -1489,7 +1499,8 @@ public final class VarkaIntervalCompiler {
 
   /**
    * The greatest magnitude of an interval that {@link #dayTimeByDecimalColumn} admits for a
-   * divisor of the scale. Public for the end-to-end suite, which states the compiler's own bound.
+   * divisor of the scale. Public for the proof renderer and the end-to-end
+   * suite, which state the compiler's own bound.
    */
   public static long decimalDivisorLimit(int scale) {
     return Long.MAX_VALUE / powerOfTen(scale);

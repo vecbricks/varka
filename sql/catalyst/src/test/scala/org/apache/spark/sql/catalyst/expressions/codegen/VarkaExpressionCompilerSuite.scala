@@ -1958,8 +1958,18 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
       assert(declineReason(DivideDTInterval(dt, c), cols :+ c) === reason, c)
     }
     val wide = decimal(19, 2)
-    assert(VarkaExpressionCompiler.compile(
-      Seq(out(DivideDTInterval(dt, wide))), cols :+ wide, level3).isEmpty)
+    val c = decimal(18, 6)
+    for ((e, reason) <- Seq(
+        DivideDTInterval(dt, wide) -> "a decimal column wider than 18 digits is row 359's",
+        DivideDTInterval(Literal(9223372036855L, DayTimeIntervalType()), c) ->
+          ("a day-time interval literal divided by a decimal(18,6): times ten to the scale it is " +
+            "no long"))) {
+      val declines = VarkaExpressionCompiler.declines(Seq(out(e)), cols ++ Seq(wide, c), level3)
+      assert(declines.asScala.values.map(_.reason).toSeq === Seq(reason), e)
+    }
+    assert(VarkaExpressionCompiler.declines(
+      Seq(out(DivideDTInterval(Literal(9223372036854L, DayTimeIntervalType()), c))), cols :+ c,
+      level3).isEmpty)
     // Spark checks Long.MinValue div -1 for BIGINT operands alone, so the literal -1 wraps.
     def div(l: Expression, r: Expression, mode: EvalMode.Value): Expression =
       IntegralDivide(l, r, mode)

@@ -706,15 +706,17 @@ to large (section 8, open points).
 
 ## 6. What it unlocks in the census
 
-The day-time pairs of `abs`, `negative`, `+` and `-` count when 103a lands; `extract_dt_days`
-with it, and `extract_dt_hours` and `extract_dt_minutes` with 103b; `extract_dt_seconds` and
+The day-time pairs of `abs`, `negative`, `+` and `-` count when 103a lands; `extract_dt_days` with
+it, and `extract_dt_hours` and `extract_dt_minutes` with 103b; `extract_dt_seconds` and
 `make_dt_interval` with 103b over 157's store and 347's leaf; `extract`, `date_part` and `datepart`
 over `dt` when the four fields fuse; `ym_times_num`'s literal integral factor with 103a2;
-`dt_times_num` and `dt_div_num` for an integral or decimal literal with 103a (a divisor of `D`)
-and 103d (the rest), for an integral column with 103d, their `float` and `double` cells being 342's
-lowering and their decimal column cells 361's and 363's; `div` over `dt` with 103d; the interval
-rows of the cast register with 103c. `try_add` and `try_subtract` over `dt` stay with `TryEval`,
-which no row builds; the census edits that record it are the lead's (section 8, open points).
+`dt_times_num` and `dt_div_num` for an integral or decimal literal with 103a (a divisor of `D`) and
+103d (the rest), for an integral column with 103d, their `float` and `double` cells being 342's
+lowering and their decimal column cells 361's and 363's (*1 January 2027:* the quotient's is 103e's,
+and the product by an integral column is milestone 10's, section 10); `div` over `dt` with 103d; the
+interval rows of the cast register with 103c. `try_add` and `try_subtract` over `dt` stay with
+`TryEval`, which no row builds; the census edits that record it are the lead's (section 8, open
+points).
 
 ## 7. Out of this row, and declines that stay
 
@@ -1080,12 +1082,26 @@ divisor `u` and `dt * 10^s`: it is 103d's quotient of one by the other. So:
   from zero. A half has one fractional digit, so the cut never crosses it. 537162 pairs in Python,
   with the ends, every sign and half of them beside a tie, over the scales 0 to 8, agree with
   Spark's arithmetic or are declined; so do all 188 whose quotient leaves the long.
+- **The proof** is `dt_quotient.smt2`: the bound of each scale, tight, and that the cut at 39
+  digits changes no answer. The quotient itself is that of an integral column.
+- **An interval literal past the bound** declines when the query is compiled, since every batch
+  would.
 - **Where it runs** is where `dt / i` by a column runs: not at two long lanes, nor at an emit level
   whose long conversions are not known to be instructions. Its coverage row waits with that one's.
 
-`dt * c` by a decimal column stays with rows 361 and 363.
+An open point for the lead: the scales 7 and 8, whose bounds are 10 days and 25 hours. A column of
+longer intervals would run the kernel and then Spark's row path on every batch. (a) The default:
+they fuse, by 103d's rule that a form needs a day of intervals at least. (b) They decline, and 6 is
+the greatest scale. (a) is recommended until a query shows such a divisor.
+
+`dt * c` by a decimal column stays with rows 361 and 363. Owed with the generated files: the notes
+of `dt_times_num` and `dt_div_num` in `census_curated.txt`, which the pre-commit hook takes only
+with a rebuilt `coverage.json`.
 
 **`dt * i` by an integral column is not this row's any more.** It is row 104's checked long multiply
 of two columns, whose redesign, row 611, is milestone 10's (`m10/SCOPE.md` items 140 and 151). The
 product by the operand's own form lands with it, and the clause of section 9 on "an integral column"
 holds here for the quotients alone. It declines until then, in the words of today.
+
+**Left of the row:** 103f, which is the sweep of 3.4 and the planted faults of 3.7 that no part has;
+and the measurement of section 4.
