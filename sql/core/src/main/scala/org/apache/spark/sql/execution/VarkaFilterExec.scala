@@ -17,6 +17,8 @@
 
 package org.apache.spark.sql.execution
 
+import java.lang.foreign.ValueLayout
+
 import scala.jdk.CollectionConverters._
 import scala.util.control.NonFatal
 
@@ -26,7 +28,6 @@ import org.apache.spark.rdd.RDD
 import org.apache.spark.sql.catalyst.InternalRow
 import org.apache.spark.sql.catalyst.expressions.{And, Attribute, AttributeSeq, BasePredicate, BindReferences, EquivalentExpressions, Expression, ExprUtils, IsNotNull, LeafExpression, NamedExpression, PredicateHelper, SortOrder, UnsafeProjection}
 import org.apache.spark.sql.catalyst.expressions.codegen.{CodegenFallback, ExpressionCanonicalizer, VarkaConjunctOrder, VarkaExpressionCompiler}
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaSelectionBitmap
 import org.apache.spark.sql.catalyst.plans.physical.Partitioning
 import org.apache.spark.sql.catalyst.types.DataTypeUtils
 import org.apache.spark.sql.execution.metric.SQLMetric
@@ -419,7 +420,9 @@ private[sql] class VarkaFilterEvaluatorFactory(
      */
     private def fallback(input: ColumnarBatch): ColumnarBatch = {
       val capacity = math.max(input.numRows(), 1)
-      val vectors: Seq[WritableColumnVector] = if (offHeapColumnVectorEnabled) {
+      // Nothing would free off-heap vectors made once the task has ended.
+      val offHeap = offHeapColumnVectorEnabled && !kernels.taskEnded
+      val vectors: Seq[WritableColumnVector] = if (offHeap) {
         OffHeapColumnVector.allocateColumns(capacity, outputSchema).toImmutableArraySeq
       } else {
         OnHeapColumnVector.allocateColumns(capacity, outputSchema).toImmutableArraySeq
@@ -622,12 +625,13 @@ private[sql] class VarkaFilterToRowEvaluatorFactory(
      * The selected rows of the batch, in order: one sequential pass over the batch's rows,
      * skipping every row whose selection bit is unset. The conversion to the caller's own
      * bytes happens before the iterator advances, because `rowIterator` reuses its row.
-     * The bitmap is read fully before the next batch's mask overwrites it - guaranteed by
-     * `flatMap`'s one-batch-at-a-time pull.
+     * The bitmap is copied, since these rows are read outside `serveBatch` and the end of the task
+     * can free the kernel's buffer meanwhile. Bit `r % 8` of byte `r / 8` is row `r`'s.
      */
     private def selectedRows(input: ColumnarBatch, selection: VarkaSelection)
         : Iterator[InternalRow] = {
       val rows = kernels.inputRows(input)
+      val bits = selection.mask.toArray(ValueLayout.JAVA_BYTE)
       new Iterator[InternalRow] {
         private var index = -1
         private var pending: InternalRow = null
@@ -638,7 +642,7 @@ private[sql] class VarkaFilterToRowEvaluatorFactory(
           while (pending == null && rows.hasNext) {
             val row = rows.next()
             index += 1
-            if (VarkaSelectionBitmap.isSet(selection.mask, index)) {
+            if ((bits(index >>> 3) >>> (index & 7) & 1) != 0) {
               pending = row
             }
           }

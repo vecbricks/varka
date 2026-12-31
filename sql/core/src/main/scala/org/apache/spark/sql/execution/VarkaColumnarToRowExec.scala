@@ -383,8 +383,9 @@ private[sql] class VarkaColumnarToRowEvaluatorFactory(
      * compute the next batch but never writes a row: only `next()` does. A kernel batch is
      * released when its last row is written; the kernel evaluator's task-completion listener
      * closes it if the task stops reading early. A thread can outlive the task and read on. What
-     * reads by address, the kernels and the block writer, runs under `whileOpen`: the rest of a
-     * kernel batch is then an error, and a new batch takes the row path, no safer than Spark's.
+     * reads by address, the kernels in `serveBatch` and the block writer, is waited for by the
+     * end of the task. After it the rest of a kernel batch is an error, and a new batch takes the
+     * row path, no safer than Spark's.
      */
     private final class Rows(inputs: Iterator[ColumnarBatch]) extends Iterator[InternalRow] {
       // The batch in hand: its rows, how many of them are written, the kernel's batch (null on the
@@ -428,7 +429,7 @@ private[sql] class VarkaColumnarToRowEvaluatorFactory(
       private def wrote(rows: Int): Unit = {
         written += rows
         if (written == total && fusedBatch != null) {
-          kernels.whileOpen(() => kernels.release(fusedBatch))
+          kernels.release(fusedBatch)
           fusedBatch = null
         }
       }
@@ -441,25 +442,20 @@ private[sql] class VarkaColumnarToRowEvaluatorFactory(
           numOutputRows += input.numRows()
           // The evaluator's serveBatch runs the shared per-batch dispatch and cause accounting
           // (task-21 review, both passes) and routes every degradation to the fallback.
-          val open = kernels.whileOpen { () =>
-            kernels.serveBatch[Unit](input,
-              () => {
-                runKernels(input)
-                VarkaExecMetrics.inc(varkaMetrics.varkaBatches)
-              },
-              () => fallback(kernels.inputRows(input)))
-          }
-          if (!open) {
-            // Not by the kernels' row view, which the end of the task releases.
-            fallback(input.rowIterator())
-          }
+          kernels.serveBatch[Unit](input,
+            () => {
+              runKernels(input)
+              VarkaExecMetrics.inc(varkaMetrics.varkaBatches)
+            },
+            () => fallback(input))
           written = 0
           total = input.numRows()
         }
         written < total
       }
 
-      private def fallback(rows: java.util.Iterator[InternalRow]): Unit = {
+      private def fallback(input: ColumnarBatch): Unit = {
+        val rows = kernels.inputRows(input)
         nextRow = () => fallbackProjection(inputRows(rows.next()))
       }
 
