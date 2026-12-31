@@ -164,9 +164,8 @@ public final class VarkaExpressionCompiler {
    * vector mask (VARKA-104, {@code DeclineSink.declinesTwoLaneChecks}), and the checked day-time
    * interval arithmetic measured slower there (VARKA-612), the forms of VARKA-710 (a day-time
    * interval divided by a literal whose reciprocal's denominator is not a power of two,
-   * {@code make_timestamp_ntz} over a date that is not a literal), a {@code TIMESTAMP_NTZ}
-   * or {@code TIMESTAMP_LTZ(p)} cast to a {@code TIME} below microsecond precision (VARKA-709)
-   * and a day-time interval cast
+   * {@code make_timestamp_ntz} over a date that is not a literal), a timestamp of any type
+   * cast to a {@code TIME} below microsecond precision (VARKA-709) and a day-time interval cast
    * to {@code BIGINT} at a sub-day end field (VARKA-729), and the forms of VARKA-798
    * ({@code signum} of a {@code DOUBLE}, the ANSI cast of a {@code DOUBLE} to {@code INT},
    * {@code ym * x}, {@code dt / x} and {@code dt * x} at emit level 3), through the same sink.
@@ -599,9 +598,8 @@ public final class VarkaExpressionCompiler {
     // and the measured day-time interval checks there through the sink (VARKA-104, VARKA-612),
     // with the forms of VARKA-710 (a day-time interval divided by a literal whose reciprocal's
     // denominator is not a power of two, make_timestamp_ntz over a date that is not a literal),
-    // a TIMESTAMP_NTZ or TIMESTAMP_LTZ(p) cast to a TIME below microsecond precision
-    // (VARKA-709), and an entry
-    // that reads a decimal column through the readers (VARKA-597), as the predicate's
+    // a timestamp of any type cast to a TIME below microsecond precision (VARKA-709), and an
+    // entry that reads a decimal column through the readers (VARKA-597), as the predicate's
     // admission refuses a condition.
     private final VarkaAdmission admission;
     private final VarkaSlotTable inputs = new VarkaSlotTable();

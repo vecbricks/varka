@@ -130,7 +130,8 @@ public final class VarkaZoneCompilerSuite {
       CollectionConverters.asScala(List.of(TS)).toSeq();
 
   private static final List<String> FIELDS = List.of(
-      "hour(ts)", "minute(ts)", "second(ts)", "CAST(ts AS DATE)");
+      "hour(ts)", "minute(ts)", "second(ts)", "CAST(ts AS DATE)", "CAST(ts AS TIME)",
+      "CAST(ts AS TIME(3))", "CAST(ts AS TIME(0))");
 
   private static final ColumnRef INSTANT = new ColumnRef(0, LaneType.LONG);
 
@@ -269,7 +270,7 @@ public final class VarkaZoneCompilerSuite {
   }
 
   @Test
-  @DisplayName("the family's switch covers the three fields and the cast, and the TIME family's "
+  @DisplayName("the family's switch covers the three fields and the casts, and the TIME family's "
       + "does not")
   void oneSwitch() {
     for (String sql : FIELDS) {
@@ -339,6 +340,48 @@ public final class VarkaZoneCompilerSuite {
           VarkaMatrixRuns.BASE, Set.of());
       assertEquals(ansi.outputs(), other.outputs(), mode.toString());
       assertEquals(ansi.longLiterals(), other.longLiterals(), mode.toString());
+    }
+  }
+
+  @Test
+  @DisplayName("the cast to TIMESTAMP_NTZ is the local time itself in every mode, and the cast to "
+      + "TIME one kernel")
+  void castsToTheLocalTime() {
+    var zone = Option.apply("America/Los_Angeles");
+    var time = compiled(List.of(new Cast(TS, new TimeType(3), zone, EvalMode.ANSI())),
+        VarkaMatrixRuns.BASE, Set.of());
+    for (var mode : List.of(EvalMode.ANSI(), EvalMode.LEGACY(), EvalMode.TRY())) {
+      var local = compiled(List.of(new Cast(TS, DataTypes.TimestampNTZType, zone, mode)),
+          VarkaMatrixRuns.BASE, Set.of());
+      assertEquals(List.of(new ToLocal(INSTANT, 0)), local.outputs(), mode.toString());
+      assertEquals(List.of(VarkaFamily.ZONE), local.families(), mode.toString());
+      assertEquals(List.of("America/Los_Angeles"), local.zones(), mode.toString());
+      var other = compiled(List.of(new Cast(TS, new TimeType(3), zone, mode)),
+          VarkaMatrixRuns.BASE, Set.of());
+      assertEquals(time.outputs(), other.outputs(), mode.toString());
+      assertEquals(time.longLiterals(), other.longLiterals(), mode.toString());
+    }
+    assertEquals(VarkaFamily.ZONE.offReason(),
+        reason("CAST(ts AS TIMESTAMP_NTZ)", Set.of(VarkaFamily.ZONE)));
+  }
+
+  @Test
+  @DisplayName("on a host of two long lanes a cast to a TIME below the microsecond declines by "
+      + "name in every zone, and the casts to TIME and to TIMESTAMP_NTZ do not")
+  void castsToTheLocalTimeAtTwoLanes() {
+    for (String zone : List.of("+01:00", "America/Los_Angeles")) {
+      for (boolean twoLanes : new boolean[] {true, false}) {
+        for (DataType to : List.of(new TimeType(0), new TimeType(3), new TimeType(5),
+            new TimeType(6), DataTypes.TimestampNTZType)) {
+          boolean cut = to instanceof TimeType t && t.precision() < 6;
+          Seq<NamedExpression> entry = CollectionConverters.asScala(List.of(VarkaSqlResolve.named(
+              new Cast(TS, to, Option.apply(zone), EvalMode.ANSI()), "o"))).toSeq();
+          var declines = VarkaExpressionCompiler.declines(
+              entry, COLUMNS, VarkaMatrixRuns.BASE, new VarkaAdmission(Set.of(), twoLanes));
+          assertEquals(twoLanes && cut ? VarkaZoneCompiler.TWO_LANE_TIME_TRUNCATE_REASON : null,
+              declines.isEmpty() ? null : declines.get(0).reason(), zone + ", " + to);
+        }
+      }
     }
   }
 
@@ -1676,6 +1719,24 @@ public final class VarkaZoneCompilerSuite {
     var nanos = new ConvertTimezone(zoneId("UTC"), zoneId("UTC"),
         VarkaSqlResolve.column("n", new TimestampNTZNanosType(9)));
     assertNull(VarkaZoneCompiler.arm(nanos, new VarkaSlotTable(), new VarkaSlotTable(), sink()));
+  }
+
+  @Test
+  @DisplayName("convert_timezone of a TIMESTAMP is that of its local time in the session's zone")
+  void convertOfAnInstant() {
+    var kernel = compiled(List.of(VarkaSqlResolve.parse(
+        "convert_timezone('Asia/Kathmandu', 'Europe/Amsterdam', ts)", COLUMNS)),
+        VarkaMatrixRuns.BASE, Set.of());
+    assertEquals(List.of(new ToLocal(
+        new ToInstant(new ToLocal(INSTANT, 0), 1, Resolve.EARLIER), 2)), kernel.outputs());
+    assertEquals(List.of("America/Los_Angeles", "Asia/Kathmandu", "Europe/Amsterdam"),
+        kernel.zones());
+    // With no source zone the session's is read twice, by the cast and as the source.
+    var fromSession = compiled(List.of(VarkaSqlResolve.parse(
+        "convert_timezone('Europe/Amsterdam', ts)", COLUMNS)), VarkaMatrixRuns.BASE, Set.of());
+    assertEquals(List.of(new ToLocal(
+        new ToInstant(new ToLocal(INSTANT, 0), 0, Resolve.EARLIER), 1)), fromSession.outputs());
+    assertEquals(List.of("America/Los_Angeles", "Europe/Amsterdam"), fromSession.zones());
   }
 
   @Test

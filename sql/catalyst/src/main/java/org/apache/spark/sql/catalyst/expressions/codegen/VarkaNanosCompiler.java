@@ -475,7 +475,7 @@ final class VarkaNanosCompiler {
       return VarkaNodeCompiler.compileNode(c.child(), inputs, literals, sink);
     }
     if (VarkaTypes.isLtz(from)) {
-      // TIMESTAMP to a local time. The cast to TIMESTAMP_NTZ itself has no arm yet (row 669).
+      // TIMESTAMP to a local time, with a refusal noted against the cast that the query has.
       return VarkaNodeCompiler.compileNode(c.child(), inputs, literals, sink)
           .flatMap(instant -> onLocalClock(c, instant, sink));
     }

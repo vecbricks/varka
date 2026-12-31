@@ -77,6 +77,6 @@ skips	cse=false:751	lead	1	2027-03-31	by design: without shared words the kernel
 skips	methodByteBudget=0:751	lead	1	2027-03-31	by design: off, the emitter caps a kernel at 64 distinct ops
 skips	lanesOverride=2,decimalRemainderTwoLane=true:751	lead	1	2027-03-31	by design: hypot's port would box its blends at two long lanes, so the shape declines
 skips	checkIntOverflow=false:809	lead	14	2027-03-31	by design: with the overflow check off a lane wraps
-skips	zoneForm=ONE:-	lead	77	2027-03-31	by design: one offset a batch declines a batch that spans a change of offset
+skips	zoneForm=ONE:-	lead	80	2027-03-31	by design: one offset a batch declines a batch that spans a change of offset
 skips	zoneForm=STEPS_2:-	lead	5	2027-03-31	by design: two steps a batch decline a batch that spans more than two changes of offset
 flaky	VarkaWarmupEndToEndSuite	lead	1	2027-02-10	C2 compile order on a four-core 256-bit host; m10/SCOPE.md item 103

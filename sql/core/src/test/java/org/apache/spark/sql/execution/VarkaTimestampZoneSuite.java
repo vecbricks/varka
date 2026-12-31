@@ -86,7 +86,8 @@ import org.apache.spark.unsafe.types.UTF8String;
 
 /**
  * {@code hour}, {@code minute}, {@code second} and the date of a {@code TIMESTAMP} in the session
- * time zone, the calendar fields of that date, the casts of a {@code TIMESTAMP_NTZ} and a {@code
+ * time zone, the calendar fields of that date, its casts to {@code TIMESTAMP_NTZ} and {@code TIME},
+ * the casts of a {@code TIMESTAMP_NTZ} and a {@code
  * DATE} to {@code TIMESTAMP}, a {@code TIMESTAMP} plus an interval or a count of units, a literal
  * or a column, the difference of two, {@code date_trunc}, {@code time_bucket}, and {@code
  * from_utc_timestamp}, {@code to_utc_timestamp} and {@code convert_timezone} in literal zones, each
@@ -601,6 +602,93 @@ public final class VarkaTimestampZoneSuite {
     }
   }
 
+  // The hour is an output that a kernel computes under UTC too, where the first two are none.
+  private static final String TO_LOCAL =
+      "CAST(ts AS TIMESTAMP_NTZ) AS n, try_cast(ts AS TIMESTAMP_NTZ) AS t, hour(ts) AS h";
+
+  private static final String TO_TIME =
+      "CAST(ts AS TIME) AS a, CAST(ts AS TIME(3)) AS b, try_cast(ts AS TIME(0)) AS c";
+
+  @Test
+  @DisplayName("the casts to TIMESTAMP_NTZ and to TIME equal Spark's across every change of a "
+      + "year, with ANSI on and off")
+  void localTimesAcrossTheChanges() {
+    servedInBothModes(List.of(TO_LOCAL, TO_TIME));
+  }
+
+  @Test
+  @DisplayName("within 18 hours of an end of a long the casts to TIMESTAMP_NTZ and to TIME decline "
+      + "their batch by name, and Spark raises where the local time is no long, and only there")
+  void localTimesAtTheEnds() {
+    record End(String list, String zone, long value, int status, boolean raises) {}
+    int args = VarkaKernelRunner.STATUS_BATCH_ARGS;
+    int range = VarkaFusedKernel.STATUS_VALUE_RANGE;
+    long least = Long.MIN_VALUE;
+    long greatest = Long.MAX_VALUE;
+    for (End end : List.of(
+        new End(TO_LOCAL, LOS_ANGELES, least + 18 * HOUR, Batch.ANSWERED, false),
+        new End(TO_LOCAL, LOS_ANGELES, least + 18 * HOUR - 1, args, false),
+        new End(TO_LOCAL, LOS_ANGELES, least, args, true),
+        new End(TO_LOCAL, LOS_ANGELES, greatest, args, false),
+        new End(TO_LOCAL, "Asia/Kathmandu", greatest, args, true),
+        new End(TO_LOCAL, "+01:00", greatest - 18 * HOUR, Batch.ANSWERED, false),
+        new End(TO_LOCAL, "+01:00", greatest, range, true),
+        // A time of day is of every instant.
+        new End(TO_TIME, LOS_ANGELES, least + 18 * HOUR, Batch.ANSWERED, false),
+        new End(TO_TIME, LOS_ANGELES, least, args, false),
+        new End(TO_TIME, "Asia/Kathmandu", greatest, args, false),
+        new End(TO_TIME, "+01:00", greatest, range, false))) {
+      var fixture = fixture(List.of(end.value()));
+      Outcome outcome = under(end.zone(), ZoneForm.STEPS_2, 1000,
+          conf -> VarkaExpressionHarness.projection(end.toString(),
+              planned("SELECT " + end.list() + " FROM t", fixture.columns()), fixture, conf,
+              Consumer.ROWS, Options.COLUMN_PATH));
+      assertTrue(outcome.ok(), String.join("\n", outcome.findings));
+      assertEquals(end.status(), outcome.batches.getFirst().status(), end.toString());
+      assertEquals(end.raises(), outcome.sparkRaised > 0, end.toString());
+      assertEquals(end.raises(), !outcome.rowPathErrors.isEmpty(), end.toString());
+    }
+  }
+
+  @Test
+  @DisplayName("what reads the casts to TIMESTAMP_NTZ and to TIME, convert_timezone among them, "
+      + "answers as Spark does, in a projection and in a filter")
+  void readersOfTheLocalTime() {
+    for (Window w : WINDOWS) {
+      var fixture = fixture(shuffled(instants(w)));
+      for (String list : List.of(
+          "year(CAST(ts AS TIMESTAMP_NTZ)) AS y, hour(CAST(ts AS TIME)) AS h",
+          "greatest(CAST(ts AS TIME), TIME'06:00:00') AS g, "
+              + "CAST(ts AS TIMESTAMP_NTZ) + INTERVAL '1' HOUR AS a")) {
+        Outcome outcome = under(w.zone(), ZoneForm.STEPS_8, 10_000,
+            conf -> VarkaExpressionHarness.projection(list + ": " + w,
+                planned("SELECT " + list + " FROM t", fixture.columns()), fixture, conf,
+                Consumer.COLUMNS, Options.COLUMN_PATH));
+        assertTrue(outcome.ok(), String.join("\n", outcome.findings));
+        assertTrue(outcome.served(), list + ": " + w + ": " + outcome.batches);
+      }
+      // Kathmandu has no change in any of the windows but one of its own, and a second zone's
+      // instants are counted from 18 hours around the batch's.
+      String converted = "SELECT convert_timezone('Asia/Kathmandu', '+01:00', ts) AS c, "
+          + "hour(ts) AS h FROM t";
+      Outcome both = under(w.zone(), ZoneForm.STEPS_8, 10_000,
+          conf -> VarkaExpressionHarness.projection(converted + ": " + w,
+              planned(converted, fixture.columns()), fixture, conf, Consumer.COLUMNS,
+              Options.COLUMN_PATH));
+      assertTrue(both.ok(), String.join("\n", both.findings));
+      assertTrue(both.served(), w + ": " + both.batches);
+      for (String condition : List.of(
+          "CAST(ts AS TIMESTAMP_NTZ) < TIMESTAMP_NTZ'2021-06-01 00:00:00'",
+          "CAST(ts AS TIME) < TIME'12:00:00'")) {
+        Outcome filter = under(w.zone(), ZoneForm.STEPS_8, 10_000,
+            conf -> VarkaExpressionHarness.filter(condition + ": " + w,
+                VarkaHarnessPlans.condition(condition, fixture.columns()), fixture, conf));
+        assertTrue(filter.ok(), String.join("\n", filter.findings));
+        assertTrue(filter.served(), condition + ": " + w + ": " + filter.batches);
+      }
+    }
+  }
+
   @Test
   @DisplayName("what reads the local date answers as Spark does, in a kernel or beside one")
   void readersOfTheDate() {
@@ -1085,6 +1173,7 @@ public final class VarkaTimestampZoneSuite {
   void garbageUnderNulls() {
     garbageUnderNulls(FIELDS, "TIMESTAMP");
     garbageUnderNulls(CALENDAR_FIELDS, "TIMESTAMP");
+    garbageUnderNulls("SELECT " + TO_LOCAL + ", " + TO_TIME + " FROM t", "TIMESTAMP");
     garbageUnderNulls(TO_TIMESTAMP, "TIMESTAMP_NTZ");
     garbageUnderNulls(DAY_TO_TIMESTAMP, "DATE");
     garbageUnderNulls("SELECT ts + INTERVAL '1' DAY AS a, "

@@ -134,10 +134,9 @@ final class DeclineSink {
    * A projection's sink under the session's admission settings: its families off, and whether a
    * checked {@code BIGINT} operation, the measured day-time interval arithmetic, the forms of
    * VARKA-710 (a day-time interval divided by a literal whose reciprocal's denominator is not a
-   * power of two, {@code make_timestamp_ntz} over a date that is not a literal), a
-   * {@code TIMESTAMP_NTZ} or {@code TIMESTAMP_LTZ(p)} cast to a {@code TIME} below microsecond
-   * precision (VARKA-709) and a
-   * day-time interval cast to {@code BIGINT} at a sub-day end field (VARKA-729), and the forms
+   * power of two, {@code make_timestamp_ntz} over a date that is not a literal), a timestamp of
+   * any type cast to a {@code TIME} below microsecond precision (VARKA-709) and a day-time
+   * interval cast to {@code BIGINT} at a sub-day end field (VARKA-729), and the forms
    * of VARKA-798 ({@code signum} of a {@code DOUBLE}, a range guard on a {@code DOUBLE} lane: the
    * ANSI cast of a {@code DOUBLE} to {@code INT}, a year-month interval multiplied by a
    * {@code DOUBLE}, and at emit level 3 a day-time interval divided by one) decline on a host
@@ -181,9 +180,8 @@ final class DeclineSink {
    * Whether a checked {@code BIGINT} operation - one that raises or nulls on overflow - and the
    * checked day-time interval arithmetic measured slower there (VARKA-612) decline, with the forms
    * of VARKA-710 (a day-time interval divided by a literal whose reciprocal's denominator is not a
-   * power of two, {@code make_timestamp_ntz} over a date that is not a literal), a {@code
-   * TIMESTAMP_NTZ} or {@code TIMESTAMP_LTZ(p)} cast to a {@code TIME} below microsecond precision
-   * (VARKA-709) and a day-time
+   * power of two, {@code make_timestamp_ntz} over a date that is not a literal), a timestamp
+   * of any type cast to a {@code TIME} below microsecond precision (VARKA-709) and a day-time
    * interval cast to {@code BIGINT} at a sub-day end field (VARKA-729), and the forms of VARKA-798
    * ({@code signum} of a {@code DOUBLE}, the ANSI cast of a {@code DOUBLE} to {@code INT}, {@code
    * ym * x}, and {@code dt / x} and {@code dt * x} at emit level 3) and of VARKA-796 ({@code
