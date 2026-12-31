@@ -148,9 +148,9 @@ class VarkaBatchArgRunnerSuite extends SharedSparkSession with VarkaTestWatchdog
 
     /**
      * The batch through the dispatch of an exec node: whether the kernel answered it, and each
-     * output's rows, or none for a batch that went to the row path: no SQL expression makes such
-     * a kernel yet, so there is no row path to run. `beforeRun` happens once the arguments are
-     * filled and before the kernel runs.
+     * output's rows, or none for a batch that went to the row path: the kernel is built by hand
+     * here, from no expression, so there is no row path to run. `beforeRun` happens once the
+     * arguments are filled and before the kernel runs.
      */
     def serve(input: ColumnarBatch, beforeRun: () => Unit = () => ()): (Boolean, Seq[Rows]) =
       serveBatch[(Boolean, Seq[Rows])](input,

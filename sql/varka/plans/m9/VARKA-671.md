@@ -362,8 +362,8 @@ three rows' parts is in `VARKA-668.md`, section 8.
 
 ## 9. Outcome
 
-**Part a is built** on the branch `varka-671a-differences`, by the build sheet with one change. No
-part of it has been compiled or run yet.
+**Part a is built** on the branch `varka-671a-differences`, by the build sheet with one change. On
+master since 31 December 2026 (#2597).
 
 *The depth of an hour's count over a date.* The depths of section 2 leave out the operands. A
 `DATE` operand adds four nodes, the cast to `TIMESTAMP`, and makes the tree one of two lanes, whose
@@ -438,8 +438,8 @@ other skip the new coverage rows need, as under `zoneForm=ONE`, follows the firs
 two words, with one carry by the sign; a timestamp here is one word of microseconds, and the checked
 sum is the whole of that step. `VChrono.toInstantKept` is the rule `ToInstantKept` has already.
 
-**Part c is built** on the branch `varka-671c-month-interval`, by section 3.1. It has not been
-compiled or run yet.
+**Part c is built** on the branch `varka-671c-month-interval`, by section 3.1. On master
+since 31 December 2026 (#2597).
 
 *The range rule's proof.* `AddMonths` has its rule in `VarkaOperandRange`: the ends are the least day
 moved by the least count and the greatest by the greatest. Section 4 names `range_analysis.smt2`.

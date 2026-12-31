@@ -393,12 +393,12 @@ class VarkaEmittedBytesSuite extends SparkFunSuite with VarkaTestWatchdog {
    * The emissions the oracle pins beyond the defaults: those a session can select, and two
    * reference forms whose frames span the kernel.
    *
-   * Only one field of `VarkaEmitOptions` has a configuration in front of it -
+   * A few fields of `VarkaEmitOptions` have a configuration in front of them. The first was
    * `spark.sql.codegen.varka.emit.useAVX`, which VARKA-121 added so that a machine whose
-   * converts do not become instructions can ask for the magic form. Everything else on the
-   * record reaches the emitter through a test hook alone, and the audit test below records
-   * which of those move bytes. The oracle therefore pins the defaults in full, shape by
-   * shape, and each of these arms as one digest per width: a digest is enough to catch a
+   * converts do not become instructions can ask for the magic form; `VarkaSessionEmit` lists the
+   * others. The rest of the record reaches the emitter through a test hook alone, and the audit
+   * test below records which of those move bytes. The oracle therefore pins the defaults in full,
+   * shape by shape, and each of these arms as one digest per width: a digest is enough to catch a
    * change, and pinning every arm shape by shape would multiply a large file by the arms to
    * say the same thing.
    *

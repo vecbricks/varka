@@ -63,7 +63,8 @@ import com.sun.management.HotSpotDiagnosticMXBean;
  * emissions a user can select are pinned per value in {@code emitted_bytes.json}'s
  * {@code option_arms}, and the test-only ones are covered by the defaults, with
  * {@code VarkaEmittedBytesSuite}'s opt-in audit recording which of them move bytes at all.
- * A field that gains a configuration has to gain a pinned arm with it.
+ * A field that gains a configuration has to gain a pinned arm with it;
+ * {@link #exactRefusalStatus} has none yet.
  *
  * <p><b>Two fields exist to break the emitter.</b> {@link #misdescribeAdd} and
  * {@link #misdescribeWordLiveness} feed it a wrong descriptor and an inverted liveness verdict

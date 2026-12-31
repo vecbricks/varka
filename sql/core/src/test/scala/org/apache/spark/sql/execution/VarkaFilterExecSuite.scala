@@ -247,11 +247,12 @@ class VarkaFilterExecSuite extends QueryTest with SharedSparkSession with VarkaT
     val allocator = ArrowUtils.rootAllocator.newChildAllocator("varka-test", 0, Long.MaxValue)
     val context = TaskContext.empty()
     TaskContext.setTaskContext(context)
+    val onheap = new OnHeapColumnVector(3, IntegerType)
+    var arrowBatch: ColumnarBatch = null
     try {
-      val arrowBatch = VarkaColumnarToRowExecSuite.buildBatch(
+      arrowBatch = VarkaColumnarToRowExecSuite.buildBatch(
         BatchSpec("arrow", Seq(Seq(Int.box(1), Int.box(50), Int.box(3)))),
         Seq(attrD), allocator)
-      val onheap = new OnHeapColumnVector(3, IntegerType)
       onheap.putInt(0, 7)
       onheap.putNull(1)
       onheap.putInt(2, 9)
@@ -266,9 +267,10 @@ class VarkaFilterExecSuite extends QueryTest with SharedSparkSession with VarkaT
       assert(out.column(1).getInt(0) === 7)
       assert(out.column(1).getInt(1) === 9)
       kernels.release(out)
-      arrowBatch.close()
-      onheap.close()
     } finally {
+      // The batch is closed here for the same reason as the evaluator's cleanup below.
+      if (arrowBatch != null) arrowBatch.close()
+      onheap.close()
       // In the finally (task-21 review, second pass): a failed assertion above must not
       // skip the evaluator's task cleanup, or the allocator close below reports leaked
       // buffers instead of the real failure. markTaskCompleted is idempotent.

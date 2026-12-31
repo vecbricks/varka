@@ -2229,12 +2229,12 @@ greatest span: only its arm with no mask subtracts a local time from a threshold
 it takes the arm with compares. Here such a batch is declined, which costs no answer.
 
 Part c built on `varka-690c-steps` on 27 December 2026: the steps of the three rules in both forms of
-a step, by section 0's lowering. Six tests of `VarkaLocalLineSuite` run them over fifteen years of
-eleven zones and two fixed offsets, over days added before and after each change, over the nulls of
-a kept conversion, over steps set by hand and at two, four and eight lanes; one more pins the lane
-calls. On 29 December the branch was merged onto part b. Owed: the code
-lengths of the loops, which a first run prints, and the eight steps at two lanes, whose nodes
-`VARKA-679.md` 4.0d, finding 11, asks to count before a two-lane form is built.
+a step, by section 0's lowering. Six tests of `VarkaLocalLineSuite` run them over fourteen years of
+twelve zones and one of each of two fixed offsets, over days added before and after each change,
+over the nulls of a kept conversion, over steps set by hand and at two, four and eight lanes; one
+more pins the lane calls. On 29 December the branch was merged onto part b. Owed: the code lengths
+of the loops, which a first run prints, and the eight steps at two lanes, whose nodes `VARKA-679.md`
+4.0d, finding 11, asks to count before a two-lane form is built.
 
 Part d built on `varka-690d-ntz-cast` on 27 December 2026: `CAST(TIMESTAMP_NTZ AS TIMESTAMP)` fuses
 in the three modes, with two coverage rows over the new column `ntzy`, the decline by name of the
