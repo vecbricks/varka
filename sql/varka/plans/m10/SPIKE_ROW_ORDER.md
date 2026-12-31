@@ -56,9 +56,9 @@ that the CPU cannot learn the branches of one batch.
   copy each time. 14 bits hold 16,384 rows and leave 49 for the key.
 - *Radix sort*, the full sort: least significant digit first, 8 bits a pass, over the packed longs.
   Chosen because its work grows with the bits of the range and not with `n log n`, it has no branch
-  to mispredict, it is stable, and a digit that all rows share is skipped. 8 bits, because 256 places
-  to write to fit in the first-level cache and 2,048 do not. ClickHouse makes the same choice for a
-  block of 256 rows or more (`src/Columns/ColumnVector.cpp`, `getPermutation`).
+  to mispredict, it is stable, and a digit that all rows share is skipped. 8 bits, because 256
+  places to write to fit in the first-level cache and 2,048 do not. ClickHouse makes the same choice
+  for a block of 256 rows or more (`src/Columns/ColumnVector.cpp`, `getPermutation`).
 - *`Arrays.sort` of the packed longs*, the control. **It is not one algorithm.** By JDK 25's HotSpot
   source (`Matcher::supports_simd_sort`, `supports_avx512_simd_sort`) an array of longs is sorted by
   a vectorized library only with AVX-512 and never on Zen 4, and by a scalar quicksort elsewhere, so
@@ -198,19 +198,23 @@ order / in order, in nanoseconds a row. A bold reading missed its prediction.
   the vectorized `Arrays.sort` of longs on the Xeon: 11 to 12 ns, not 7.
 - *The radix sort of the `INT` key* costs more than predicted in most cells on x86, up to 2.8
   times. On the N2 it held in every one.
-- *`Arrays.sort` does gain from a batch nearly in order.* Predicted at 20 ns where it is scalar,
-  it takes 5 to 7. For the `BIGINT` key nearly in order it beats the radix sort on all three CPUs.
+- *`Arrays.sort` does gain from a batch nearly in order.* Predicted at 20 ns where it is scalar, it
+  takes 4.7 to 6.9. For the `BIGINT` key nearly in order it beats the radix sort on all three CPUs.
+- *`Arrays.sort` of a batch in order* came out cheaper than predicted for the `INT` key on every
+  CPU, for longs and for ints. *The sort of packed ints in no order* takes about 8 ns on the EPYC,
+  not 5.
 - *The split into buckets* held in no order, and costs up to 2.2 times its prediction when the
   rows are in order or nearly so. Why was not looked into.
 - *Moving columns* held, but for three readings that came out cheaper. Putting one back cost more
   than predicted in one cell, 10,000 rows in no order on the Xeon. Gathers move columns no faster
   than a row at a time on the two CPUs that time them.
-- *The check for order* held on x86. On the N2 the vectors lose to a row at a time for both keys,
-  0.58 against 0.26 ns for the `BIGINT` one.
-- **Not read:** AVX-512 at its own width, so the prediction for gathers there has no score. There
-  is one run a CPU, so no ratio under 1.3 between two arms is claimed from it.
+- *The check for order* held on x86. On the N2 the vectors lose to a row at a time over a batch in
+  order, for both keys: 0.58 against 0.26 ns for the `BIGINT` one.
+- **Not read:** AVX-512 at its own width, so the prediction for gathers there has no score. There is
+  one run a CPU, so a ratio under 1.3 between two arms is a reading and no claim.
 
-**The cheapest full order**, for a batch that needs one:
+**The cheapest full order**, for a batch that needs one. In 7 of the 24 lines, all of the `INT` key,
+the next cheapest is within 1.3 times, so there one run does not settle which arm it is:
 
 | CPU, bits | rows | key, order | cheapest full order, its ns | + 1 / 4 / 16 columns, 1 back |
 |---|---|---|---|---|
@@ -246,20 +250,23 @@ sort and 11 with the vectorized one. The positions that moved the columns are th
 in full order, so the sums for the `INT` key and for the buckets suppose that theirs cost the same
 to follow.
 
-**The rule of section 1, as far as this goes.** `uses` is this cost over the gain of one use, and
-no gain is measured yet: experiment 2 has not run. So nothing is kept or declined here. What the
-rule now asks of a gain, for a `BIGINT` key in no order, 10,000 rows and 4 other columns, EPYC /
-Xeon / N2:
+**The rule of section 1, as far as this goes.** `uses` is this cost over the gain of one use, and no
+gain is measured yet: experiment 2 has not run. So nothing is kept or declined here. What the rule
+asks of the gain of one use, for a `BIGINT` key in no order, 10,000 rows and 4 other columns, on the
+EPYC / the Xeon / the N2:
 
 | | full order | buckets |
 |---|---|---|
-| inside a query, one use must gain at least | 21.27 / 16.27 / 18.38 | 5.74 / 6.54 / 6.50 |
-| a chain of five uses, each at least | 4.25 / 3.25 / 3.68 | 1.15 / 1.31 / 1.30 |
-| for a cached table, one use at least | 2.03 / 1.50 / 1.76 | 0.48 / 0.53 / 0.57 |
+| inside a query, `uses` of 1 at most | 21.27 / 16.27 / 18.38 | 5.74 / 6.54 / 6.50 |
+| for a cached table, `uses` of 10 at most | 2.03 / 1.50 / 1.76 | 0.48 / 0.53 / 0.57 |
 
-The last line has no putting back, and is a lower bound (3.2). None of the gains that 3.1 predicts
-for a batch in order with Varka on, 5 ns at the most, would pay with one use for the full order of
-a batch in no order. That is a prediction against a reading, and not yet the rule's answer.
+The second line has no putting back, and is a lower bound (3.2). Section 4 also counts a chain,
+which section 1 has no threshold for: five uses of one order pay for it from 4.25 / 3.25 / 3.68 ns
+each with the full order and 1.15 / 1.31 / 1.30 with the buckets.
+
+None of the gains that 3.1 predicts for a batch in order with Varka on, 5 ns at the most, would pay
+with one use for the full order of a batch in no order. That is a prediction against a reading, and
+not yet the rule's answer.
 
 ## 3. Experiment 2: what each use gains
 
@@ -275,8 +282,8 @@ plan a sort aggregate, which is a gain of experiment 3 and not of this one.
 
 Spark compiles one class for each text of a query's code, so the three tables would run code that C2
 compiled for the branches of the first. The table in no order therefore gets a class of its own, by
-`spark.sql.codegen.useIdInClassName`. Code that the class calls is shared all the same: the lookup in
-a hash table, and the row path that a Varka kernel falls back to.
+`spark.sql.codegen.useIdInClassName`. Code that the class calls is shared all the same: the lookup
+in a hash table, and the row path that a Varka kernel falls back to.
 
 ### 3.1 Predictions
 
