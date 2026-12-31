@@ -117,23 +117,51 @@ run 63 width and origin pairs.
 
 ## 6. The measurement
 
-Owed. No benchmark section times a month bucket: add `time_bucket(INTERVAL '1' MONTH, ...)` to
-`VarkaTimestampNtzArithmeticBaselineBenchmark` and run it from `benchmark.yml`.
+*1 January 2027.* `VarkaChainDepthBenchmark` times the month buckets of a `TIMESTAMP_NTZ` in its
+section "chain depth past the cap: INT and BIGINT lanes, month buckets": the bucket of one month,
+its day number, and the bucket of a quarter of `x + INTERVAL '1' MONTH`, brought to 16, 24 and 32
+levels. Nanoseconds a row, the kernel against Spark's row path, no nulls, 30 December 2026:
+
+| CPU, bits | 16 levels | 24 levels | 32 levels |
+| :--- | ---: | ---: | ---: |
+| EPYC 7763, 256 | 15.1 / 136.4 | 17.0 / 111.6 | 33.5 / 263.6 |
+| EPYC 7763, 128 | 109.5 / 136.7 | 122.0 / 111.4 | 196.2 / 262.5 |
+| Xeon 6975P-C, 128 | 57.2 / 97.9 | 49.1 / 81.5 | 108.1 / 179.7 |
+
+The files are `sql/catalyst/benchmarks/VarkaChainDepthBenchmark-jdk25-runner-`, then
+`epyc7763-results.txt`, `epyc7763-128bit-results.txt` (run 52710463787) and
+`intel-r-xeon-r-6975p-c-128bit-results.txt` (run 52703699266). `VARKA-671.md` 9 has the readings at
+256 and 512 bits on the other CPUs. No rung is the bucket of a quarter alone, 18 levels high, and no
+batch holds a null.
 
 ### 6.1 Predictions, registered before the run
 
 None registered: nothing was measured.
 
-## 7. Risks and the open decision
+## 7. Why a width over one month declines at 128 bits
 
-A width past one month (quarter and year among them) stays declined, by the fused budget, because
-it stands 18 or 19 levels high against a cap of 16. Three ways on, not chosen here: raise the cap
-for this shape, which needs a reading of mixed-lane chains; an IR node for the month index, one
-level high; or `TruncDate` for widths of 3 and 12 months from an origin whose date starts such a
-period, whose depth was not measured.
+Settled on 30 December 2026 for 256 bits and wider: the cap of a tree of the int and the long lane
+is 32 there (`VARKA-671.md` 9, part f), and every width fuses. At 128 bits the cap is 16, and a
+width over one month, 18 or 19 levels high, stays on Spark's row path. The evidence is section 6:
 
-Unmeasured: the two-lane refusal of 3.1 rests on the day-time bucket's figure. The benchmark of 6
-should also run with `-XX:MaxVectorSize=16`, to keep or lift it.
+- `VARKA-671.md` 6.2 fixed the rule before the runs. A width of vector takes a cap of 32 where the
+  kernel is faster than the row path at 24 and at 32 levels, and a ratio under 1.5 does not pass a
+  width alone. On the EPYC 7763 at 128 bits the month buckets read 1.25, 0.91 and 1.34, so the
+  kernel loses at 24 levels and is under 1.5 everywhere.
+- The Xeon 6975P-C at 128 bits reads 1.7 at each of the three, so by it alone the width would pass.
+  It has AVX-512, and the EPYC 7763 does not: there a long divided by a day, and a mask of two
+  longs, run through Java's fallback (`VARKA-671.md` 6.2, prediction 5). The cap reads the width of
+  the vector and not the CPU, so one of the two losing keeps it.
+- The owner kept 16 at 128 bits on 30 December 2026.
+
+What this does not show: the bucket of a quarter alone was not timed at 128 bits. A shallower tree,
+such as an IR node for the month index or `TruncDate` for widths of 3 and 12 months, would pass the
+cap of 16. It would run the same divisions and two `AddMonths` that take the time here, and the
+bucket of one month, which has them and fits the cap, is only 1.25 times faster than the row path.
+So none is built.
+
+An origin with a time of day declines at two lanes whatever the width, by
+`TWO_LANE_TIME_BUCKET_REASON` (3.1), which rests on the day-time bucket's figure.
 
 ## 8. Sequencing
 
@@ -160,3 +188,10 @@ row 657.
 *30 December 2026.* The first way of section 7 was taken: `VARKA-671.md`, section 9, part f raises the
 cap of such a tree to 32 where the long vector has 256 bits or more, so every width fuses there. At
 128 bits a width over one month still declines.
+
+*1 January 2027.* The reason for the decline at 128 bits is in section 7 with its readings. The
+`TIMESTAMP_LTZ` half is part j of row 668, built on `varka-668j-year-month-bucket`
+(`VARKA-668.md` 9). The one clause left is the sweep: `VarkaTimestampNtzMonthSuite` takes its finer
+sample of the buckets under `-Dvarka.sweep=true` alone, in the weekly workflow
+`varka-sweeps.yml`, whose last run on master, 51921295888 of 26 December, is older than the bucket.
+The row is **Done** when the next one is green with that suite in it and part j is on master.
