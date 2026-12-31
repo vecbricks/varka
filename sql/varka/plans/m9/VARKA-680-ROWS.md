@@ -242,7 +242,7 @@ Part R1 is row 871; parts R2 and R3 are row 872. This file is the plan of both.
 *R1, 31 December 2026: written, not measured.* It is 3.2 with one addition. A script's writer thread
 can read on after its task freed the batch, and the writer reads by address, so the node uses the
 task's memory only under `VarkaBatchLedger.whileOpen`: the end of the task waits for that work, and
-work after it fails. The wide decimal's shifts are proved in `proofs/wide_decimal_row.smt2`.
+work after it fails.
 
 ## 10. The owner's decisions
 
