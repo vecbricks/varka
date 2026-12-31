@@ -182,16 +182,63 @@ public final class VarkaBatchArgs {
   public static final long LOCAL_MAX_SPAN = Long.MAX_VALUE - 2 * MAX_OFFSET_MICROS;
 
   /**
-   * The data that fills {@code node}'s program: {@code zone} itself for a node that reads
-   * instants, and for one that reads local times a view of it, whose {@code changes} and {@code
-   * toLocalArgs} are those of the local times. So a caller counts the changes of a range and
-   * writes its arguments in one way for every node.
+   * The data that fills {@code node}'s program, a view of {@code zone}. For a node that reads
+   * local times its {@code changes} and {@code toLocalArgs} are those of the local times. So a
+   * caller counts the changes of a range and writes its arguments in one way for every node.
+   * Either view counts a range that is too wide for a step with no mask as {@code MANY} changes,
+   * under every option, so that the caller declines the batch.
    */
   public static VarkaZoneData dataOf(Zoned node, VarkaZoneData zone) {
     return switch (node) {
-      case ToLocal _ -> zone;
+      case ToLocal _ -> new InstantLine(zone);
       case ToInstant _, ToInstantKept _ -> new LocalLine(node, zone);
     };
+  }
+
+  /**
+   * {@link #dataOf} for a {@link ToLocal}: {@code zone} but for a range that holds a change and is
+   * wider than {@link VarkaZoneLowering#STEP_NO_MASK_MAX_SPAN}. With no change there is no step.
+   */
+  private record InstantLine(VarkaZoneData zone) implements VarkaZoneData {
+
+    @Override
+    public String id() {
+      return zone.id();
+    }
+
+    @Override
+    public boolean fixed() {
+      return zone.fixed();
+    }
+
+    @Override
+    public int changes(long least, long greatest) {
+      int changes = zone.changes(least, greatest);
+      // A span over Long.MAX_VALUE wraps to a negative number.
+      boolean tooWide = greatest > least && greatest - least < 0;
+      return changes > 0 && tooWide ? VarkaChronoZoneChanges.MANY : changes;
+    }
+
+    @Override
+    public int localChanges(long least, long greatest) {
+      return zone.localChanges(least, greatest);
+    }
+
+    @Override
+    public void toLocalArgs(long least, long greatest, int steps, long[] args, int first) {
+      zone.toLocalArgs(least, greatest, steps, args, first);
+    }
+
+    @Override
+    public boolean toLocalTable(long[] args, int first) {
+      return zone.toLocalTable(args, first);
+    }
+
+    @Override
+    public void toInstantArgs(Zoned node, long least, long greatest, int steps, long[] args,
+        int first) {
+      zone.toInstantArgs(node, least, greatest, steps, args, first);
+    }
   }
 
   /** {@link #dataOf} for {@code node}, which reads local times. */

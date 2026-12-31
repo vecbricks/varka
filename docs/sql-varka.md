@@ -588,10 +588,12 @@ What goes to the row engine:
   the same kernel also reads a local time (a cast to `TIMESTAMP`, or a sum with a day or more), or
   the host compiles no gather, as an Arm host without SVE. Where 64-bit masks at two lanes fall
   back to Java there is no table either, and the limit is two changes. Most zones with daylight
-  saving time change twice in a calendar year; some have had years with more. A batch with an instant within 18 hours of the ends of the
-  range of a long goes there too, or a local time within 36. Both are counted under `batch-args`,
-  and the second under `value-range` where the offset is fixed. For `convert_timezone` both limits
-  hold, the first for the instant between its two zones.
+  saving time change twice in a calendar year; some have had years with more. A batch that holds a
+  change and spans more than a long of microseconds, about 292,000 years, goes there too, and a
+  batch with an instant within 18 hours of the ends of the range of a long, or a local time within
+  36. All are counted under `batch-args`, and the last two under `value-range` where the offset is
+  fixed. For `convert_timezone` the limits of 18 and of 36 hours both hold, the first for the
+  instant between its two zones.
 * A batch with a local date before 1 March -12799 or after 15 August 33134, for `year(ts)` to
   `weekofyear(ts)`, `last_day(ts)`, `add_months(ts, n)`, `trunc(ts, fmt)` by a month or more and a
   `TIMESTAMP` plus months. They fuse, and are exact between those days only. `dayofweek(ts)`,
@@ -633,6 +635,9 @@ What goes to the row engine:
   data is one.
 
 `spark.sql.codegen.varka.family.zone.enabled` switches these kernels off.
+`spark.sql.codegen.varka.emit.zoneStepMask=false` (internal, unset by default) makes the kernels
+that turn an instant into a local time follow each change of offset with no vector mask, which is
+the form for an x86 host whose 64-bit vectors have two lanes. The answers are the same.
 
 ## Expression coverage
 
@@ -2897,7 +2902,8 @@ VARKA-22 extends the account to the SQL UI and to JDK Flight Recorder:
   it served, `numZoneFormBatches[<form>]` (`ONE`, `STEPS_2`, `STEPS_8`, `TABLE`).
   `batch-args` is a batch whose time zone offsets cannot be prepared for the kernel: its
   timestamps span more changes of the zone's offset than any form with steps follows and the
-  zone's table cannot serve them, one is within 18
+  zone's table cannot serve them, they hold such a change and span more than a long of
+  microseconds (about 292,000 years), one is within 18
   hours of the ends of the range of a long, or a computed timestamp's range in the batch cannot
   be worked out, because a value on the way to it would leave a long. A reason reads as a count,
   0 included, where every

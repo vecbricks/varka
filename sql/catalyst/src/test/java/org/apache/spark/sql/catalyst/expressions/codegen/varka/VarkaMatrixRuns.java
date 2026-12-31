@@ -304,7 +304,8 @@ public final class VarkaMatrixRuns {
    * pair since row 361a, so {@code decimalWideMulLow=MULVL} and
    * {@code decimalSignWord}'s two other arms run (VARKA-361.md 361b). A {@code Zoned} node is
    * what a field of a {@code TIMESTAMP} compiles to in a zone whose offset changes, so
-   * {@code zoneForm}'s, {@code zoneStep}'s and {@code zoneIndex}'s other arms run.
+   * {@code zoneForm}'s, {@code zoneStep}'s, {@code zoneIndex}'s and {@code zoneStepMask}'s other
+   * arms run.
    */
   static final Set<Class<? extends VarkaVectorIR>> COMPILED_NODE_KINDS = Set.of(
       VarkaDecimalNodes.WidenDecimal.class, VarkaConversionNodes.ConvertLane.class,

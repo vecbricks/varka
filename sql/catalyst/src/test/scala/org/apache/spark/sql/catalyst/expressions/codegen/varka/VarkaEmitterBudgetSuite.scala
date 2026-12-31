@@ -519,12 +519,16 @@ class VarkaEmitterBudgetSuite extends VarkaEmitterTestBase with VarkaOwnJvm {
       (new ReinterpretLane(new IntNeg(Overflow.WRAP, lc), LaneType.DOUBLE), 1, 0,
         VarkaMatrix.base),
       (new CrossLane(new Compare(CompareOp.LT, c, c1), LaneType.LONG), 2, 0, VarkaMatrix.base),
-      // A local time under each count of steps, under the other form of a step (VARKA-682), and by
-      // its zone's table (VARKA-686).
+      // A local time under each count of steps, under the other forms of a step (VARKA-682,
+      // VARKA-689), and by its zone's table (VARKA-686).
       (new ToLocal(lc, 0), 1, 0, VarkaMatrix.base),
       (new ToLocal(lc, 0), 1, 0, VarkaMatrix.base.withZoneForm(ZoneForm.ONE)),
       (new ToLocal(lc, 0), 1, 0, VarkaMatrix.base.withZoneForm(ZoneForm.STEPS_8)),
       (new ToLocal(lc, 0), 1, 0, VarkaMatrix.base.withZoneStep(ZoneStep.MASKED_ADD)),
+      (new ToLocal(lc, 0), 1, 0,
+        VarkaMatrix.base.withZoneForm(ZoneForm.STEPS_2).withZoneStepMask(false)),
+      (new ToLocal(lc, 0), 1, 0,
+        VarkaMatrix.base.withZoneForm(ZoneForm.STEPS_8).withZoneStepMask(false)),
       (new ToLocal(lc, 0), 1, 0, VarkaMatrix.base.withZoneForm(ZoneForm.TABLE)
         .withZoneIndex(ZoneIndex.MAP)),
       (new ToLocal(lc, 0), 1, 0, VarkaMatrix.base.withZoneForm(ZoneForm.TABLE)

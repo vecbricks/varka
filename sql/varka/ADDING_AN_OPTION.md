@@ -139,8 +139,8 @@ also do the AVX2 recheck that `sql/varka/.agents/checks.md` describes.
 > `git status` shows no generated file changed when the default kept every kernel.
 
 **7. A session setting, only if a session must select the option.** There are two surfaces: the
-emit option, and a `spark.sql.codegen.varka.*` configuration a user sets. Three options have
-both (`useAVX`, `exactRefusalStatus`, `mathUlpContract`); every other option is test-only and
+emit option, and a `spark.sql.codegen.varka.*` configuration a user sets. Four options have both
+(`useAVX`, `exactRefusalStatus`, `mathUlpContract`, `zoneStepMask`); every other is test-only and
 gets no configuration and no line in `docs/sql-varka.md`. If the option needs one, copy
 `exactRefusalStatus`: the entry in `SQLConf.scala` (with `.withBindingPolicy`, which
 `dev/varka_lint.py` requires) and its accessor, the binding in

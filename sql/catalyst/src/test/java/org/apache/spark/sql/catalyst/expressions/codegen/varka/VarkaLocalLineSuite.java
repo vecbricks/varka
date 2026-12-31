@@ -23,7 +23,6 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
-import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -347,7 +346,12 @@ public final class VarkaLocalLineSuite {
       + "is not")
   void theView() {
     var zone = new Recorder(new ArrayList<>());
-    assertSame(zone, VarkaBatchArgs.dataOf(new ToLocal(COL, 0), zone));
+    VarkaZoneData instants = VarkaBatchArgs.dataOf(new ToLocal(COL, 0), zone);
+    assertEquals("recorder", instants.id());
+    assertFalse(instants.fixed());
+    assertEquals(9, instants.changes(5, 6));
+    instants.toLocalArgs(5, 6, 2, new long[9], 1);
+    assertEquals(List.of("toLocalArgs"), zone.calls());
     for (Zoned node : List.of(EARLIER, GAP_END, KEPT)) {
       zone.calls().clear();
       VarkaZoneData view = VarkaBatchArgs.dataOf(node, zone);
@@ -378,6 +382,24 @@ public final class VarkaLocalLineSuite {
         assertEquals(VarkaChronoZoneChanges.MANY, view.changes(wide[0], wide[1]));
       }
       assertEquals(List.of(), zone.calls());
+    }
+  }
+
+  @Test
+  @DisplayName("a batch of instants wider than a long is declined where it holds a change, one as "
+      + "wide as a long is not")
+  void theWidestSpanOfInstants() {
+    var node = new ToLocal(COL, 0);
+    VarkaZoneData changing = VarkaBatchArgs.dataOf(node, new Recorder(new ArrayList<>()));
+    VarkaZoneData fixed = VarkaBatchArgs.dataOf(node, VarkaChronoZone.of("+05:30"));
+    long most = VarkaZoneLowering.STEP_NO_MASK_MAX_SPAN;
+    for (long[] served : new long[][] {{5, 5}, {0, most}, {-1, most - 1}, {Long.MIN_VALUE, -1}}) {
+      assertEquals(9, changing.changes(served[0], served[1]));
+    }
+    for (long[] wide : new long[][] {{-1, most}, {Long.MIN_VALUE, 0}, {-most, most},
+        {Long.MIN_VALUE, Long.MAX_VALUE}}) {
+      assertEquals(VarkaChronoZoneChanges.MANY, changing.changes(wide[0], wide[1]));
+      assertEquals(0, fixed.changes(wide[0], wide[1]));
     }
   }
 

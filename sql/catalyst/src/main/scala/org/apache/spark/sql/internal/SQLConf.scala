@@ -3959,6 +3959,22 @@ object SQLConf {
       .booleanConf
       .createOptional
 
+  val VARKA_EMIT_ZONE_STEP_MASK =
+    buildConf("spark.sql.codegen.varka.emit.zoneStepMask")
+      .internal()
+      .doc("Whether a Varka kernel that turns an instant into a local time applies each change of" +
+        " the zone's offset under a vector mask (true) or by a sign word and an AND (false)." +
+        " Every answer is the same. False is for an x86 host whose 64-bit vector species have two" +
+        " lanes or fewer, where the JIT lowers no vector mask. Unset, the emitter's own setting," +
+        " true. Set to false, it is part of the shape hash, so such a session emits and caches" +
+        " its own classes.")
+      .version("5.0.0")
+      // An emitter lowering choice: it changes how a kernel computes a value, never what a view
+      // body resolves to.
+      .withBindingPolicy(ConfigBindingPolicy.NOT_APPLICABLE)
+      .booleanConf
+      .createOptional
+
   val VARKA_DECLINE_TWO_LANE_CONDITIONS =
     buildConf("spark.sql.codegen.varka.declineTwoLaneConditions")
       .internal()
@@ -12057,6 +12073,8 @@ class SQLConf extends Serializable with Logging with SqlApiConf {
   def varkaEmitExactRefusalStatus: Option[Boolean] = getConf(VARKA_EMIT_EXACT_REFUSAL_STATUS)
 
   def varkaMathUlpContract: Option[Boolean] = getConf(VARKA_MATH_ULP_CONTRACT)
+
+  def varkaEmitZoneStepMask: Option[Boolean] = getConf(VARKA_EMIT_ZONE_STEP_MASK)
 
   def varkaDeclineTwoLaneConditions: Option[Boolean] = getConf(VARKA_DECLINE_TWO_LANE_CONDITIONS)
 

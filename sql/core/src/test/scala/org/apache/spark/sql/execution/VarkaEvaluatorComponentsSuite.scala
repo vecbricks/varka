@@ -307,6 +307,24 @@ class VarkaEvaluatorComponentsSuite extends SparkFunSuite {
       assert(VarkaSessionEmit.of(conf).apply(contractBase).mathUlpContract() === set)
     }
     conf.unsetConf(SQLConf.VARKA_MATH_ULP_CONTRACT.key)
+    // The form of a zone kernel's steps (VARKA-689): unset leaves the base's on every host, one
+    // whose masks fall back included, and either value set is laid over a base with the other.
+    val noMaskBase = base.withZoneStepMask(false)
+    val twoLanes = new VarkaHostIsa.Reading("amd64", "avx, avx2", null, 256)
+    assert(VarkaSessionEmit.of(conf, twoLanes, 2).zoneStepMask === null)
+    assert(VarkaSessionEmit.of(conf).apply(base).zoneStepMask())
+    assert(!VarkaSessionEmit.of(conf).apply(noMaskBase).zoneStepMask())
+    for (set <- Seq(true, false)) {
+      conf.setConfString(SQLConf.VARKA_EMIT_ZONE_STEP_MASK.key, set.toString)
+      assert(VarkaSessionEmit.of(conf).apply(base).zoneStepMask() === set)
+      assert(VarkaSessionEmit.of(conf).apply(noMaskBase).zoneStepMask() === set)
+      // The setting alone is enough to change the options.
+      val alone = new VarkaSessionEmit(
+        VarkaEmitOptions.USE_AVX_UNKNOWN, null, java.util.Set.of(), false, null, 0, set)
+      assert(alone.apply(base) === base.withZoneStepMask(set))
+      assert(alone.apply(noMaskBase) === base.withZoneStepMask(set))
+    }
+    conf.unsetConf(SQLConf.VARKA_EMIT_ZONE_STEP_MASK.key)
     for (set <- Seq(true, false)) {
       conf.setConfString(SQLConf.VARKA_DECLINE_TWO_LANE_CONDITIONS.key, set.toString)
       assert(VarkaSessionEmit.of(conf).declineTwoLaneConditions === set)

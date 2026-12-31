@@ -44,10 +44,11 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Lan
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaZoneNodes.ToLocal;
 
 /**
- * Which way of writing a step of a time zone kernel is faster (VARKA-682, part b): the blend of
- * the offset after a change or the masked add of the difference it makes, the two values of the
- * emit option {@code zoneStep}, with two and with eight steps ({@code zoneForm}). The kernel of
- * one offset, which has no step, is timed beside them for scale.
+ * Which way of writing a step of a time zone kernel is faster (VARKA-682, part b, and VARKA-689):
+ * the blend of the offset after a change or the masked add of the difference it makes, the two
+ * values of the emit option {@code zoneStep}, or the add of that difference under a sign word, with
+ * no mask ({@code zoneStepMask=false}); with two and with eight steps ({@code zoneForm}). The
+ * kernel of one offset, which has no step, is timed beside them for scale.
  *
  * <p>Each kernel is {@code (toLocal:0 col:0:long)} over a dense column, in batches of
  * {@link #CHUNK} rows, its batch arguments written here. Every step stands for a change, half a
@@ -57,23 +58,29 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaZoneNodes.To
  * <p><b>Before timing</b> each kernel's answers are compared with a Java loop over the same
  * arguments. Then it is swept over the stack depths of {@link VarkaStackSweepBenchmark}, since on
  * an AVX2 host the same machine code can run up to twice as slowly at a few depths
- * ({@code VARKA-715.md}): the reading is the median of the sweep, and the last section gives the
- * masked add's median over the blend's. The bytes a warmed pass allocates are printed too, as a
- * mask that C2 makes no instruction of shows there first.
+ * ({@code VARKA-715.md}): the reading is the median of the sweep. The last section gives, for each
+ * count of steps, the masked add's median over the blend's, and the median with no mask over the
+ * lower of those two, which {@code VARKA-689.md} 0.6 reads. The bytes a warmed pass allocates are
+ * printed too, as a mask that C2 makes no instruction of shows there first.
  *
- * <p>Two lanes are refused: C2 lowers no mask of two long lanes on x86, so both forms run in Java
- * there, and row 689 has a form for them.
+ * <p>At two lanes on x86 C2 lowers no mask, so there the masked kernels run the Vector API's Java
+ * code and allocate: they are slower by far, and the run takes some minutes more.
  *
  * <p>A dry run ({@code -Dvarka.bench.dryRun=true}) emits, checks and settles every kernel and
- * sweeps four depths. A timed run needs {@link VarkaStackSweepBenchmark#EXCLUDE_FLAG}:
+ * sweeps four depths. A timed run needs {@link VarkaStackSweepBenchmark#EXCLUDE_FLAG}. The arms are
+ * compared inside one run, so any CPU serves. At 256 bits, at 128 bits, and on Arm; with no
+ * {@code MaxVectorSize} an x86 run is as wide as its CPU, 512 bits on one with AVX-512:
  * <pre>
  *   EXCLUDE="-XX:CompileCommand=exclude,org.apache.spark.sql.VarkaStackSweepBenchmark::descend*"
  *   gh workflow run benchmark.yml -R vecbricks/varka -f pr=&lt;n&gt; -f jdk=25 \
- *     -f class=VarkaZoneStepBenchmark \
+ *     -f class=VarkaZoneStepBenchmark -f extra-java-options="$EXCLUDE -XX:MaxVectorSize=32"
+ *   gh workflow run benchmark.yml -R vecbricks/varka -f pr=&lt;n&gt; -f jdk=25 \
+ *     -f class=VarkaZoneStepBenchmark -f extra-java-options="$EXCLUDE -XX:MaxVectorSize=16"
+ *   gh workflow run benchmark.yml -R vecbricks/varka -f pr=&lt;n&gt; -f jdk=25 \
+ *     -f class=VarkaZoneStepBenchmark -f runner=ubuntu-24.04-arm \
  *     -f extra-java-options="$EXCLUDE"
  * </pre>
- * The files are named for the CPU the run drew, so a 256-bit reading and, on a host with
- * AVX-512, a 512-bit one are two such runs.
+ * The files are named for the CPU the run drew and for its {@code MaxVectorSize}.
  */
 public class VarkaZoneStepBenchmark extends VarkaBenchmarkBase {
 
@@ -91,22 +98,25 @@ public class VarkaZoneStepBenchmark extends VarkaBenchmarkBase {
   private static final ToLocal ROOT = new ToLocal(new ColumnRef(0, LaneType.LONG), 0);
 
   /** One kernel's options, under which it is emitted from {@link VarkaEmitOptions#DEFAULTS}. */
-  private record Form(ZoneForm form, ZoneStep step) {
+  private record Form(ZoneForm form, ZoneStep step, boolean mask) {
     String label() {
-      return form == ZoneForm.ONE ? "ONE" : form + ", " + step;
+      return form == ZoneForm.ONE ? "ONE" : form + ", " + (mask ? step : "no mask");
     }
 
     VarkaEmitOptions options() {
-      return VarkaEmitOptions.DEFAULTS.withZoneForm(form).withZoneStep(step);
+      return VarkaEmitOptions.DEFAULTS.withZoneForm(form).withZoneStep(step)
+          .withZoneStepMask(mask);
     }
   }
 
   private static final List<Form> FORMS = List.of(
-      new Form(ZoneForm.ONE, ZoneStep.BLEND),
-      new Form(ZoneForm.STEPS_2, ZoneStep.BLEND),
-      new Form(ZoneForm.STEPS_2, ZoneStep.MASKED_ADD),
-      new Form(ZoneForm.STEPS_8, ZoneStep.BLEND),
-      new Form(ZoneForm.STEPS_8, ZoneStep.MASKED_ADD));
+      new Form(ZoneForm.ONE, ZoneStep.BLEND, true),
+      new Form(ZoneForm.STEPS_2, ZoneStep.BLEND, true),
+      new Form(ZoneForm.STEPS_2, ZoneStep.MASKED_ADD, true),
+      new Form(ZoneForm.STEPS_2, ZoneStep.BLEND, false),
+      new Form(ZoneForm.STEPS_8, ZoneStep.BLEND, true),
+      new Form(ZoneForm.STEPS_8, ZoneStep.MASKED_ADD, true),
+      new Form(ZoneForm.STEPS_8, ZoneStep.BLEND, false));
 
   /** The batch arguments of {@code form}: a first offset, and every step a change. */
   private static long[] args(ZoneForm form) {
@@ -200,7 +210,7 @@ public class VarkaZoneStepBenchmark extends VarkaBenchmarkBase {
     require(dryRun() || ManagementFactory.getRuntimeMXBean().getInputArguments().contains(exclude),
         "a timed run needs " + exclude + " on the JVM, or the depths move as the helpers compile");
     int lanes = LongVector.SPECIES_PREFERRED.length();
-    require(lanes >= 4, "a step's mask has no instruction at " + lanes + " long lanes on x86");
+    require(lanes >= 2, "a vector of one long has no lanes to choose between");
     int depths = dryRun() ? 4 : VarkaStackSweepBenchmark.DEPTHS;
     int passes = dryRun() ? 1 : VarkaStackSweepBenchmark.PASSES;
     var loader = new VarkaGeneratedClassLoader(getClass().getClassLoader());
@@ -248,10 +258,12 @@ public class VarkaZoneStepBenchmark extends VarkaBenchmarkBase {
               r.median(), r.least(), r.greatest(), r.slow().size(), slow));
         }
       });
-      section("the masked add's median over the blend's", () -> {
-        for (int blend : new int[] {1, 3}) {
-          note(String.format(Locale.ROOT, "%s: %.3f", FORMS.get(blend).form(),
-              medians.get(blend + 1) / medians.get(blend)));
+      section("a step's median over another's", () -> {
+        note("| steps | masked add over blend | no mask over the lower of the two |");
+        for (int blend : new int[] {1, 4}) {
+          double masked = Math.min(medians.get(blend), medians.get(blend + 1));
+          note(String.format(Locale.ROOT, "| %s | %.3f | %.3f |", FORMS.get(blend).form(),
+              medians.get(blend + 1) / medians.get(blend), medians.get(blend + 2) / masked));
         }
       });
     } finally {

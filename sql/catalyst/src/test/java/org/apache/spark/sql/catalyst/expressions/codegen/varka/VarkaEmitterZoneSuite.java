@@ -107,14 +107,18 @@ public final class VarkaEmitterZoneSuite {
     return changes.size() > steps ? Math.min(last, changes.getLast() - 1) : last;
   }
 
-  /** Every form of a kernel: each count of steps, and each way to write one. */
+  /** Every form of a kernel: each count of steps, and each way to write one, a mask or none. */
   private static List<VarkaEmitOptions> forms() {
     var forms = new ArrayList<VarkaEmitOptions>();
     for (ZoneForm form : VarkaZoneLadderSuite.STEP_FORMS) {
       for (ZoneStep step : ZoneStep.values()) {
         if (form != ZoneForm.ONE || step == ZoneStep.BLEND) {
-          forms.add(VarkaMatrixRuns.BASE.withZoneForm(form).withZoneStep(step));
+          forms.add(VarkaMatrixRuns.BASE.withZoneForm(form).withZoneStep(step)
+              .withZoneStepMask(true));
         }
+      }
+      if (form != ZoneForm.ONE) {
+        forms.add(VarkaMatrixRuns.BASE.withZoneForm(form).withZoneStepMask(false));
       }
     }
     return forms;
@@ -133,8 +137,8 @@ public final class VarkaEmitterZoneSuite {
     // What an earlier batch left: an argument that is not written gives wrong rows.
     Arrays.fill(args, 0x5555_5555_5555L);
     int n = instants.length;
-    String context = zone + ", " + options.zoneForm() + ", " + options.zoneStep() + ", " + n
-        + " rows, row ";
+    String context = zone + ", " + options.zoneForm() + ", "
+        + (options.zoneStepMask() ? options.zoneStep() : "no mask") + ", " + n + " rows, row ";
     var loaded = VarkaEmitterFixtures.load(VarkaEmitterFixtures.emit(roots, 1, 0, options));
     try (Arena arena = Arena.ofConfined()) {
       var in = VarkaEmitterFixtures.makeLongInput(arena, n, isNull, i -> instants[i], true);
@@ -442,7 +446,9 @@ public final class VarkaEmitterZoneSuite {
           var options = VarkaMatrixRuns.BASE.withZoneForm(ZoneForm.STEPS_2)
               .withLanesOverride(lanes);
           for (IntPredicate isNull : NULLS) {
-            checkFields(options, zone, fields, columns, instants, isNull);
+            for (boolean mask : new boolean[] {true, false}) {
+              checkFields(options.withZoneStepMask(mask), zone, fields, columns, instants, isNull);
+            }
           }
         }
       }

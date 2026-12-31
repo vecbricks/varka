@@ -616,6 +616,21 @@ public final class VarkaZoneTableSuite {
     assertTrue(VarkaKernelPlan.of(List.of(node), TABLE).refusal().isEmpty());
   }
 
+  @Test
+  @DisplayName("the view that fills a node of instants gives its zone's table, and says so where "
+      + "the zone has none")
+  void theViewOfInstantsGivesTheTable() {
+    var node = new ToLocal(COL, 0);
+    var zone = VarkaChronoZone.of("America/Los_Angeles");
+    var want = new long[LONGS + 1];
+    assertTrue(zone.toLocalTable(want, 1));
+    var got = new long[LONGS + 1];
+    assertTrue(VarkaBatchArgs.dataOf(node, zone).toLocalTable(got, 1));
+    assertArrayEquals(want, got);
+    var none = VarkaBatchArgs.dataOf(node, zone(rules(946_684_800L, 946_688_400L)));
+    assertFalse(none.toLocalTable(got, 1));
+  }
+
   /** The rows of a batch of the allocation test: an object a vector is over what is allowed. */
   private static final int ROWS = 1024;
 

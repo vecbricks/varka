@@ -291,9 +291,19 @@ public final class VarkaBatchArgsSuite {
     assertEquals(133, VarkaEmitterTestSupport.codeSize(bytes, "loopDense0"));
   }
 
-  /** The options of {@code form} with its steps written as {@code step}. */
-  private static VarkaEmitOptions steps(ZoneForm form, ZoneStep step) {
-    return VarkaMatrixRuns.BASE.withZoneForm(form).withZoneStep(step);
+  /** The ways to write a step: the two values of {@code zoneStep}, and with no mask. */
+  private enum Written {
+    BLEND, MASKED_ADD, NO_MASK;
+
+    /** The options of {@code form} with its steps written so. */
+    VarkaEmitOptions steps(ZoneForm form) {
+      var options = VarkaMatrixRuns.BASE.withZoneForm(form);
+      return switch (this) {
+        case BLEND -> options.withZoneStepMask(true).withZoneStep(ZoneStep.BLEND);
+        case MASKED_ADD -> options.withZoneStepMask(true).withZoneStep(ZoneStep.MASKED_ADD);
+        case NO_MASK -> options.withZoneStepMask(false);
+      };
+    }
   }
 
   /**
@@ -343,7 +353,7 @@ public final class VarkaBatchArgsSuite {
   }
 
   @Test
-  @DisplayName("a kernel with steps adds every change an instant has reached, in both forms")
+  @DisplayName("a kernel with steps adds every change an instant has reached, in every form")
   void addsTheStepsReached() {
     var root = new ToLocal(COL, 0);
     for (ZoneForm form : List.of(ZoneForm.STEPS_2, ZoneForm.STEPS_8)) {
@@ -351,10 +361,10 @@ public final class VarkaBatchArgsSuite {
         long[] args = program(form, changes);
         // Rows of one change after another, each just before it, at it and just after it.
         IntToLongFunction value = i -> args[1 + 2 * (i / 3 % changes)] + i % 3 - 1;
-        for (ZoneStep step : ZoneStep.values()) {
+        for (Written step : Written.values()) {
           for (int n : VarkaEmitterFixtures.LENGTHS) {
             for (IntPredicate isNull : NULLS) {
-              long[] got = run(steps(form, step), List.of(root), 0, new int[0], args, n, isNull,
+              long[] got = run(step.steps(form), List.of(root), 0, new int[0], args, n, isNull,
                   value).get(0);
               assertRows(i -> local(value.applyAsLong(i), args), got, isNull,
                   form + ", " + step + ", " + changes + " changes");
@@ -378,9 +388,9 @@ public final class VarkaBatchArgsSuite {
       System.arraycopy(program, 0, args, 1, program.length);
       // Each row's sum is just before a change, at it or just after it; its column is not.
       IntToLongFunction value = i -> program[1 + 2 * (i / 3 % form.steps())] + i % 3 - 1 - offset;
-      for (ZoneStep step : ZoneStep.values()) {
+      for (Written step : Written.values()) {
         for (IntPredicate isNull : NULLS) {
-          long[] got = run(steps(form, step), List.of(root), 1, new int[0], args, 1001, isNull,
+          long[] got = run(step.steps(form), List.of(root), 1, new int[0], args, 1001, isNull,
               value).get(0);
           assertRows(i -> local(value.applyAsLong(i) + offset, program), got, isNull,
               form + ", " + step);
@@ -415,13 +425,31 @@ public final class VarkaBatchArgsSuite {
     IntToLongFunction value = i -> i % 2 == 0 ? greatest - i : -greatest + i;
     for (ZoneForm form : List.of(ZoneForm.STEPS_2, ZoneForm.STEPS_8)) {
       long[] args = program(form, 0);
-      for (ZoneStep step : ZoneStep.values()) {
+      for (Written step : Written.values()) {
         for (IntPredicate isNull : NULLS) {
-          long[] got = run(steps(form, step), List.of(new ToLocal(COL, 0)), 0, new int[0], args,
+          long[] got = run(step.steps(form), List.of(new ToLocal(COL, 0)), 0, new int[0], args,
               1001, isNull, value).get(0);
           assertRows(i -> value.applyAsLong(i) + HOUR, got, isNull, form + ", " + step);
         }
       }
+    }
+  }
+
+  @Test
+  @DisplayName("a step with no mask is right over the widest span a caller lets through, and wrong "
+      + "two microseconds past it")
+  void theWidestSpan() {
+    record Span(long least, long greatest, boolean exact) {}
+    long half = 1L << 62;
+    long delta = -2 * HOUR;
+    for (Span span : List.of(new Span(-half, half - 1, true), new Span(-half - 1, half, false))) {
+      // The change is at the greatest instant, so the least one is as far from it as can be.
+      long[] args = {HOUR, span.greatest(), delta, VarkaBatchArgs.NEVER, 0};
+      long[] got = run(Written.NO_MASK.steps(ZoneForm.STEPS_2), List.of(new ToLocal(COL, 0)), 0,
+          new int[0], args, 64, i -> false, i -> i % 2 == 0 ? span.least() : span.greatest())
+          .get(0);
+      assertRows(i -> i % 2 == 0 ? span.least() + HOUR + (span.exact() ? 0 : delta)
+          : span.greatest() + HOUR + delta, got, i -> false, span.toString());
     }
   }
 
@@ -439,9 +467,9 @@ public final class VarkaBatchArgsSuite {
     args[0] = mask;
     System.arraycopy(first, 0, args, 1, 5);
     System.arraycopy(second, 0, args, 6, 5);
-    for (ZoneStep step : ZoneStep.values()) {
+    for (Written step : Written.values()) {
       for (IntPredicate isNull : NULLS) {
-        List<long[]> got = run(steps(ZoneForm.STEPS_2, step), roots, 1, new int[0], args, 1001,
+        List<long[]> got = run(step.steps(ZoneForm.STEPS_2), roots, 1, new int[0], args, 1001,
             isNull, VarkaBatchArgsSuite::instant);
         assertRows(i -> local(instant(i), first) & mask, got.get(0), isNull, "first, " + step);
         assertRows(i -> (int) local(instant(i), second), got.get(1), isNull, "second, " + step);
@@ -498,27 +526,30 @@ public final class VarkaBatchArgsSuite {
   void eachFormHasItsKey() {
     var keys = new HashSet<String>();
     for (ZoneForm form : ZoneForm.values()) {
-      for (ZoneStep step : ZoneStep.values()) {
-        keys.add(steps(form, step).canonical());
+      for (Written step : Written.values()) {
+        keys.add(step.steps(form).canonical());
       }
     }
-    assertEquals(ZoneForm.values().length * ZoneStep.values().length, keys.size());
+    assertEquals(ZoneForm.values().length * Written.values().length, keys.size());
     assertEquals("", VarkaEmitOptions.DEFAULTS.withZoneForm(ZoneForm.LADDER)
-        .withZoneStep(ZoneStep.BLEND).canonical());
+        .withZoneStep(ZoneStep.BLEND).withZoneStepMask(true).canonical());
   }
 
   @Test
   @Tag(VarkaSuite.PINS_DEFAULTS)
-  @DisplayName("the loops with steps are this long, with two lane calls a step and no mask call")
+  @DisplayName("the loops with steps are this long, with two lane calls a masked step, four a step "
+      + "with no mask, and no call on a mask")
   void theStepLoopsSize() {
-    record Pin(ZoneForm form, ZoneStep step, int calls, int bytes) {}
+    record Pin(ZoneForm form, Written step, int calls, int bytes) {}
     for (Pin pin : List.of(
-        new Pin(ZoneForm.STEPS_2, ZoneStep.BLEND, 8, 202),
-        new Pin(ZoneForm.STEPS_8, ZoneStep.BLEND, 20, 393),
-        new Pin(ZoneForm.STEPS_2, ZoneStep.MASKED_ADD, 7, 190),
-        new Pin(ZoneForm.STEPS_8, ZoneStep.MASKED_ADD, 19, 363))) {
+        new Pin(ZoneForm.STEPS_2, Written.BLEND, 8, 202),
+        new Pin(ZoneForm.STEPS_8, Written.BLEND, 20, 393),
+        new Pin(ZoneForm.STEPS_2, Written.MASKED_ADD, 7, 190),
+        new Pin(ZoneForm.STEPS_8, Written.MASKED_ADD, 19, 363),
+        new Pin(ZoneForm.STEPS_2, Written.NO_MASK, 12, 214),
+        new Pin(ZoneForm.STEPS_8, Written.NO_MASK, 36, 441))) {
       byte[] bytes = VarkaEmitterFixtures.emit(List.of(new ToLocal(COL, 0)), 1, 0,
-          steps(pin.form(), pin.step()).withLanesOverride(8)).bytes();
+          pin.step().steps(pin.form()).withLanesOverride(8)).bytes();
       assertEquals(pin.calls(), VarkaEmitterTestSupport.invocationCount(bytes, "loopDense0",
           "jdk.incubator.vector.LongVector"), pin.toString());
       assertEquals(0, VarkaEmitterTestSupport.invocationCount(bytes, "loopDense0",

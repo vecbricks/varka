@@ -783,6 +783,12 @@ import com.sun.management.HotSpotDiagnosticMXBean;
  * @param zoneIndex where a zone node over a plain column has the indices of its table's gathers
  *        from ({@link ZoneIndex}). Only a node under {@link ZoneForm#TABLE} reads it, and the
  *        answers are the same. {@code VarkaZoneIndexBenchmark} says which is faster.
+ * @param zoneStepMask whether a step of a zone node selects its lanes by a vector mask, in the way
+ *        {@link #zoneStep} says, or, off, by the sign word of a difference and an AND. C2 lowers no
+ *        mask of two 64-bit lanes on x86, where a masked step runs as a Java loop that allocates.
+ *        The two answer alike for every batch a caller passes ({@link VarkaBatchArgs#dataOf}).
+ *        Only {@code ToLocal} has the form with no mask; the steps of the nodes that read a local
+ *        time stay masked. On by default; {@code VarkaZoneStepBenchmark} times both.
  */
 public record VarkaEmitOptions(
     int groupBudget,
@@ -873,7 +879,8 @@ public record VarkaEmitOptions(
     boolean mathPortCos,
     ZoneForm zoneForm,
     ZoneStep zoneStep,
-    ZoneIndex zoneIndex) {
+    ZoneIndex zoneIndex,
+    boolean zoneStepMask) {
 
   /**
    * The four mod-7 lowerings. {@link #MAGIC} is what ships: two 15-bit digit-sum folds followed
@@ -1319,6 +1326,7 @@ public record VarkaEmitOptions(
       .zoneForm(ZoneForm.LADDER)
       .zoneStep(ZoneStep.BLEND)
       .zoneIndex(ZoneIndex.MAP)
+      .zoneStepMask(true)
       .build();
 
   public VarkaEmitOptions {
@@ -1509,6 +1517,7 @@ public record VarkaEmitOptions(
       b.zoneForm = zoneForm;
       b.zoneStep = zoneStep;
       b.zoneIndex = zoneIndex;
+      b.zoneStepMask = zoneStepMask;
     return b;
   }
 
@@ -1603,6 +1612,7 @@ public record VarkaEmitOptions(
     private ZoneForm zoneForm;
     private ZoneStep zoneStep;
     private ZoneIndex zoneIndex;
+    private boolean zoneStepMask;
 
     private Builder() {
     }
@@ -2052,6 +2062,11 @@ public record VarkaEmitOptions(
       return this;
     }
 
+    public Builder zoneStepMask(boolean mask) {
+      this.zoneStepMask = mask;
+      return this;
+    }
+
     public VarkaEmitOptions build() {
       return new VarkaEmitOptions(
           groupBudget,
@@ -2142,7 +2157,8 @@ public record VarkaEmitOptions(
           mathPortCos,
           zoneForm,
           zoneStep,
-          zoneIndex);
+          zoneIndex,
+          zoneStepMask);
     }
   }
 
@@ -2533,6 +2549,11 @@ public record VarkaEmitOptions(
   /** Where a table's gathers have their indices from ({@link #zoneIndex}). */
   public VarkaEmitOptions withZoneIndex(ZoneIndex index) {
     return toBuilder().zoneIndex(index).build();
+  }
+
+  /** Whether a step of a zone node may use a vector mask ({@link #zoneStepMask}). */
+  public VarkaEmitOptions withZoneStepMask(boolean mask) {
+    return toBuilder().zoneStepMask(mask).build();
   }
 
   public boolean isDefault() {

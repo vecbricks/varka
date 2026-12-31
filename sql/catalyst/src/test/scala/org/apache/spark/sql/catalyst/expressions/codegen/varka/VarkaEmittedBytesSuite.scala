@@ -425,12 +425,16 @@ class VarkaEmittedBytesSuite extends SparkFunSuite with VarkaTestWatchdog {
    * so its digest is the defaults', and today the pin holds only that: the flag leaves every
    * emission alone. It covers a contracted form once the row that fuses a math function adds
    * coverage rows for it; the fuzz shapes hold no math node.
+   *
+   * And the steps of a time zone kernel with no mask, `zoneStepMask=false`, which a session
+   * reaches through `spark.sql.codegen.varka.emit.zoneStepMask` (VARKA-689). It moves the
+   * coverage rows that turn an instant into a local time.
    */
   private def pinnedArms: Seq[(String, VarkaEmitOptions => VarkaEmitOptions)] =
     Seq(VarkaEmitOptions.USE_AVX_UNKNOWN, 0, 1, 2, 3).map { level =>
       s"useAVX=$level" -> ((o: VarkaEmitOptions) => o.withUseAVX(level))
     } ++ subjectArms ++ laneArms ++ storeArms ++ referenceArms ++ contractArms ++ maskArms ++
-      wideArms
+      wideArms ++ zoneArms
 
   /**
    * The widening product's two machine options (VARKA-361.md 361b), pinned for the reason the
@@ -475,6 +479,13 @@ class VarkaEmittedBytesSuite extends SparkFunSuite with VarkaTestWatchdog {
   private def contractArms: Seq[(String, VarkaEmitOptions => VarkaEmitOptions)] = {
     val arm = optionArms.find(_.name == "mathUlpContract=true").getOrElse(
       fail("the options table has no arm mathUlpContract=true to pin"))
+    Seq(arm.name -> arm.arm)
+  }
+
+  /** The zone steps with no mask, by their table name, as the opt-in arm is pinned. */
+  private def zoneArms: Seq[(String, VarkaEmitOptions => VarkaEmitOptions)] = {
+    val arm = optionArms.find(_.name == "zoneStepMask=false").getOrElse(
+      fail("the options table has no arm zoneStepMask=false to pin"))
     Seq(arm.name -> arm.arm)
   }
 
@@ -700,7 +711,9 @@ class VarkaEmittedBytesSuite extends SparkFunSuite with VarkaTestWatchdog {
         "without VectorMask.fromLong (VARKA-375); and the widening product's two machine " +
         "options (VARKA-361 361b), its low word as one long multiply " +
         "(decimalWideMulLow=MULVL) and its sign word as a negated logical shift or a compare " +
-        "and choice (decimalSignWord=NEG_LSHR, BLEND). The rest of VarkaEmitOptions is " +
+        "and choice (decimalSignWord=NEG_LSHR, BLEND); and the steps of a time zone kernel with " +
+        "no mask (zoneStepMask=false), which spark.sql.codegen.varka.emit.zoneStepMask " +
+        "reaches. The rest of VarkaEmitOptions is " +
         "test-only."),
       // Always empty: a row that does not resolve or fuse fails `coverageOf`. The key stays so
       // the file keeps its bytes, and the check's skip comparison below stays with it.
