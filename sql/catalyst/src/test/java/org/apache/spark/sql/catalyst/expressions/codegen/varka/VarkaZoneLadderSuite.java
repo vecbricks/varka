@@ -33,8 +33,6 @@ import org.junit.jupiter.api.Test;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.ZoneForm;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.ColumnRef;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LaneType;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaZoneNodes.Resolve;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaZoneNodes.ToInstant;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaZoneNodes.ToLocal;
 
 /** The rules of {@link VarkaZoneLadder}: the rungs, the choice of one and the emission of none. */
@@ -59,22 +57,13 @@ public final class VarkaZoneLadderSuite {
   }
 
   @Test
-  @DisplayName("a ladder has a table where masks and gathers are compiled and no local time is "
-      + "read, and in none of the seven other cases")
-  void tableNeedsAllThree() {
-    boolean[] either = {false, true};
-    for (boolean masked : either) {
-      for (boolean gather : either) {
-        for (boolean local : either) {
-          assertEquals(!(masked || gather || local), VarkaZoneLadder.table(masked, gather, local),
-              masked + ", " + gather + ", " + local);
-        }
-      }
-    }
-    var instants = new ToLocal(new ColumnRef(0, LaneType.LONG), 0);
-    var local = new ToInstant(new ColumnRef(1, LaneType.LONG), 0, Resolve.EARLIER);
-    assertFalse(VarkaBatchArgs.readsLocalLine(List.of(instants)));
-    assertTrue(VarkaBatchArgs.readsLocalLine(List.of(instants, local)));
+  @DisplayName("a ladder has a table where masks and gathers are compiled, and in none of the "
+      + "three other cases")
+  void tableNeedsBoth() {
+    assertTrue(VarkaZoneLadder.table(false, false));
+    assertFalse(VarkaZoneLadder.table(true, false));
+    assertFalse(VarkaZoneLadder.table(false, true));
+    assertFalse(VarkaZoneLadder.table(true, true));
   }
 
   @Test

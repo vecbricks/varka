@@ -179,6 +179,10 @@ trait VarkaSharedSessions extends SharedSparkSession with AdaptiveSparkPlanHelpe
   protected def withAnsi[T](enabled: Boolean)(body: => T): T =
     withBothConf(SQLConf.ANSI_ENABLED.key, enabled.toString)(body)
 
+  /** Runs `body` under the session time zone `zone` on both sessions, or as they are for None. */
+  protected def withSessionZone[T](zone: Option[String])(body: => T): T =
+    zone.fold(body)(withBothConf(SQLConf.SESSION_LOCAL_TIMEZONE.key, _)(body))
+
   /**
    * Runs `body` with the SQL conf `key` set to `value` on `spark` and `varkaSpark`, restoring
    * each session's previous value afterwards, or unsetting the key where it had none, so that

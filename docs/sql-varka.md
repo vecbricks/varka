@@ -506,9 +506,9 @@ and goes on as it does for a `TIMESTAMP_NTZ`:
 A kernel follows a fixed number of changes, none, two or eight, and each batch runs on the least of
 them that covers the changes it spans. A batch that spans more, such as ten years in no order, runs
 on a fourth kernel, which looks each instant's offset up in a table of the zone from 1900 to 2100
-(VARKA-686). The node counts the batches of each in `numZoneFormBatches[<form>]`. A task that meets
-every range looks up a class for each, so `numVarkaCacheHits` and `numVarkaCacheMisses` can count
-four for one kernel.
+(VARKA-686), and that of each local time in another table (VARKA-693). The node counts the batches
+of each in `numZoneFormBatches[<form>]`. A task that meets every range looks up a class for each, so
+`numVarkaCacheHits` and `numVarkaCacheMisses` can count four for one kernel.
 
 The cast of a `TIMESTAMP_NTZ` column to `TIMESTAMP` fuses too (VARKA-690). It goes the other way: a
 kernel takes the offset away from the local time, and the range of a batch is of local times. A
@@ -533,8 +533,8 @@ months goes to the row engine.
 
 A batch of a sum with a column spans the changes from the least instant plus the least interval to
 the greatest plus the greatest. Over a year of rows in a zone with two changes a year, intervals
-within about 500 days either way stay within the eight changes that a kernel follows. A batch with
-longer ones goes to the row engine.
+within about 500 days either way stay within eight changes. A batch with longer ones reads the
+zone's tables.
 
 The difference of two `TIMESTAMP`s and `timestampdiff` are between the local times, so a day in
 which the clocks move is one day. By months, quarters or years `timestampdiff` counts the months
@@ -582,10 +582,10 @@ Each executor reads the time zone rules of its own JVM, as the row engine does t
 What goes to the row engine:
 
 * A batch that spans more than eight changes of offset, about four years of a zone with daylight
-  saving time, if the table cannot serve it: one of its instants is before 1900 or from 2100 on,
-  the same kernel also reads a local time (a cast to `TIMESTAMP`, or a sum with a day or more), or
-  the host compiles no gather, as an Arm host without SVE. Where 64-bit masks at two lanes fall
-  back to Java there is no table either, and the limit is two changes. Most zones with daylight
+  saving time, if the tables cannot serve it: an instant or a local time that its kernel reads is
+  before 1900 or from 2100 on, or the host compiles no gather, as an Arm host without SVE. The
+  local time of a sum is known to 18 hours either way, so its years end that much earlier. Where
+  64-bit masks at two lanes fall back to Java there is no table either, and the limit is two changes. Most zones with daylight
   saving time change twice in a calendar year; some have had years with more. A batch with an instant within 18 hours of the ends of the
   range of a long goes there too, or a local time within 36. Both are counted under `batch-args`,
   and the second under `value-range` where the offset is fixed. For `convert_timezone` both limits
@@ -1408,11 +1408,11 @@ The *Switches* column names the family switches that keep the row off Varka, eac
 
 | Expression | Switches | Domain | Notes | 128-bit lanes |
 |---|---|---|---|---|
-| `hour(ltzy)` | `zone` |  | the instant plus the zone's offset, then the TIMESTAMP_NTZ field: the instant itself under UTC, one sum under a fixed offset, and up to eight steps a batch, in the least form that covers the batch, in a zone whose offset changes; a batch that spans more goes to the row engine | per-lane: mask broadcast, blend, compare to mask, mask test, mask logic, load or store, other |
+| `hour(ltzy)` | `zone` |  | the instant plus the zone's offset, then the TIMESTAMP_NTZ field: the instant itself under UTC, one sum under a fixed offset, and in a zone whose offset changes up to eight steps a batch, in the least form that covers the batch; a batch that spans more reads the zone's table from 1900 to 2100, or goes to the row engine | per-lane: mask broadcast, blend, compare to mask, mask test, mask logic, load or store, other |
 | `minute(ltzy)` | `zone` |  | as hour(ltzy) | not emitted: minute or second of a timestamp, on an x86 host whose 64-bit species have two lanes or fewer and whose long-to-double conversions fall back (no AVX512DQ): the fused form divides by a long constant three times, and that form ran slower than the row path there (VARKA-668) |
 | `second(ltzy)` | `zone` |  | as hour(ltzy) | not emitted: minute or second of a timestamp, on an x86 host whose 64-bit species have two lanes or fewer and whose long-to-double conversions fall back (no AVX512DQ): the fused form divides by a long constant three times, and that form ran slower than the row path there (VARKA-668) |
 | `CAST(ltzy AS DATE)` | `zone` |  | the local date: the instant plus the zone's offset, floor-divided by a day; it cannot fail in any mode | per-lane: mask broadcast, blend, compare to mask, mask test, mask logic, load or store, other |
-| `CAST(ntzy AS TIMESTAMP)` | `zone` |  | the local time less the zone's offset: the earlier one for a time the clocks repeated, and the one before the change for a time they skipped; the column itself under UTC, one sum under a fixed offset, and up to eight steps a batch in a zone whose offset changes | per-lane: mask broadcast, blend, compare to mask, mask test, mask logic, load or store, other |
+| `CAST(ntzy AS TIMESTAMP)` | `zone` |  | the local time less the zone's offset: the earlier one for a time the clocks repeated, and the one before the change for a time they skipped; the column itself under UTC, one sum under a fixed offset, and the forms of hour(ltzy) in a zone whose offset changes, its table being of local times | per-lane: mask broadcast, blend, compare to mask, mask test, mask logic, load or store, other |
 | `CAST(dy AS TIMESTAMP)` | `zone` | `unix_date(dy) BETWEEN -106751991 AND 106751991` | the instant the day begins: its midnight less the zone's offset, and for a midnight that the clocks skipped the end of the gap; as CAST(ntzy AS TIMESTAMP) in the forms it takes, and left to the row engine on an x86 host of two 64-bit lanes in a zone whose offset changes | not emitted: a local time resolved by the gap's end or by the kept offset, on an x86 host whose 64-bit species have two lanes or fewer: each step compares and blends long lanes under a mask, which C2 does not lower there, so the kernel would run the Vector API's Java fallback, no faster than the row engine |
 | `from_utc_timestamp(ltzy, 'America/Los_Angeles')` | `zone` |  | the instant plus the literal zone's offset, whatever the session's zone is; in the forms of hour(ltzy) | per-lane: mask broadcast, blend, compare to mask, mask test, mask logic, load or store, other |
 | `to_utc_timestamp(ltzy, 'America/Los_Angeles')` | `zone` |  | the value read as a local time of the literal zone, less its offset; a repeated and a skipped time as in CAST(ntzy AS TIMESTAMP) | per-lane: mask broadcast, blend, compare to mask, mask test, mask logic, load or store, other |

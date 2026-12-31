@@ -228,13 +228,10 @@ class VarkaCoverageCompositionFuzzSuite
     VarkaExpressionCompiler.declines(Seq(Alias(entry, "c")()), over, opts).asScala.values
       .exists(d => VarkaMatrixRuns.isUnknownLevelDecline(d.reason))
 
-  /**
-   * [[isProjectionDecline]], or entry `i`'s own decline at the unknown level, or that of a local
-   * time under a case's table form, which has a table of the instant line alone until VARKA-693.
-   */
+  /** [[isProjectionDecline]], or entry `i`'s own decline at the unknown level. */
   private def isProjectionDecline(reason: String, c: VarkaCompositionCase, i: Int,
       over: Seq[Attribute]): Boolean =
-    isProjectionDecline(reason, c) || reason == VarkaKernelPlan.ZONE_LOCAL_TABLE_REASON ||
+    isProjectionDecline(reason, c) ||
       (VarkaMatrixRuns.isUnknownLevelDecline(reason) &&
         declinesAloneAtUnknownLevel(c.entries(i).expr, over, c.options))
 

@@ -122,10 +122,26 @@ public final class VarkaJavaTimeZoneData implements VarkaZoneData {
 
   @Override
   public boolean toLocalTable(long[] args, int first) {
-    // The walk leaves out its first second, and a change may be at the table's.
-    long before = second(VarkaZoneTable.ORIGIN) - 1;
+    return packed(VarkaZoneTable::pack, VarkaZoneTable.ORIGIN, VarkaZoneTable.LIMIT, args, first);
+  }
+
+  @Override
+  public boolean toInstantTable(long[] args, int first) {
+    return packed(VarkaZoneTable::packLocal, VarkaZoneTable.LOCAL_CHANGES_FROM,
+        VarkaZoneTable.LOCAL_CHANGES_UNTIL, args, first);
+  }
+
+  /** {@link VarkaZoneTable#pack} or {@link VarkaZoneTable#packLocal}. */
+  private interface Packer {
+    boolean pack(long[] at, int[] offsetSeconds, long[] args, int first);
+  }
+
+  /** Packs the changes from {@code from} to before {@code until}. */
+  private boolean packed(Packer packer, long from, long until, long[] args, int first) {
+    // The walk leaves out its first second, and a change may be at the range's.
+    long before = second(from) - 1;
     List<ZoneOffsetTransition> changes =
-        walk(before, second(VarkaZoneTable.LIMIT) - 1, Integer.MAX_VALUE, t -> true);
+        walk(before, second(until) - 1, Integer.MAX_VALUE, t -> true);
     long[] at = new long[changes.size()];
     int[] offsets = new int[at.length + 1];
     offsets[0] = rules.getOffset(Instant.ofEpochSecond(before)).getTotalSeconds();
@@ -133,7 +149,7 @@ public final class VarkaJavaTimeZoneData implements VarkaZoneData {
       at[i] = changes.get(i).toEpochSecond() * MICROS;
       offsets[i + 1] = changes.get(i).getOffsetAfter().getTotalSeconds();
     }
-    return VarkaZoneTable.pack(at, offsets, args, first);
+    return packer.pack(at, offsets, args, first);
   }
 
   @Override

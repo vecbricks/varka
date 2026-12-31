@@ -43,7 +43,7 @@ import org.apache.spark.sql.internal.SQLConf;
  * class. A row that fuses a form sets the form's class
  * in its line of {@link #forms()} and, for a lead form, what its kernel does with the
  * batches of the ten years. They span more changes of offset than any form of steps covers,
- * so only the form that reads the zone's table serves them ({@link #instantsOverTenYears}).
+ * so only the form that reads the zone's table serves them ({@link #overTenYears}).
  *
  * <p>To run this benchmark, on a GitHub runner (the results come back as an artifact):
  * <pre>
@@ -72,9 +72,9 @@ public class VarkaTimestampFieldsBaselineBenchmark extends VarkaTimestampBaselin
    */
   static List<Form> forms() {
     return List.of(
-        Form.lead("hour(ts@)", Fusion.WHOLE, instantsOverTenYears()),
-        Form.lead("minute(ts@)", Fusion.WHOLE, instantsOverTenYears()),
-        Form.lead("second(ts@)", Fusion.WHOLE, instantsOverTenYears()),
+        Form.lead("hour(ts@)", Fusion.WHOLE, overTenYears()),
+        Form.lead("minute(ts@)", Fusion.WHOLE, overTenYears()),
+        Form.lead("second(ts@)", Fusion.WHOLE, overTenYears()),
         Form.one("year(ts@)", Fusion.WHOLE),
         Form.one("quarter(ts@)", Fusion.WHOLE),
         Form.one("month(ts@)", Fusion.WHOLE),

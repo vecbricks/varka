@@ -31,6 +31,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.Co
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.DecimalColumn;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Chrono;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LaneType;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaZoneNodes.ToLocal;
 
 /**
  * What the two fuzzers know of each type, in one place (VARKA-352): which seeded sequence of the
@@ -222,8 +223,7 @@ public final class VarkaFuzzTypes {
       n -> n instanceof AddMonths a && column(a.months(), LaneType.INT));
 
   // The long corpus, the second committed one. Its grammar is the lane's integer arithmetic and
-  // has no node of TIMESTAMP, TIMESTAMP_NTZ, TIME or DT_INTERVAL: they share the lane's column
-  // untyped.
+  // has no node of TIMESTAMP_NTZ, TIME or DT_INTERVAL: they share the lane's column untyped.
   private static IrLeaf longCorpus(String form, boolean typed, Predicate<VarkaVectorIR> reads) {
     return new IrLeaf(form, typed, reads, VarkaIrGrammar.LONG_FUZZ_SEED,
         rnd -> VarkaIrGrammar.drawLongShape(rnd).roots(), "values:LONG");
@@ -256,6 +256,11 @@ public final class VarkaFuzzTypes {
     return new IrLeaf(form, true, reads, VarkaIrGrammar.CAST_FUZZ_SEED,
         rnd -> List.of(VarkaIrGrammar.drawCastShape(rnd)), "castValue");
   }
+
+  // The time zone sequence (VARKA-684), every cell drawn around a change of a zone's offset.
+  private static final IrLeaf ZONE_LEAF = new IrLeaf("ToLocal(col:long)", true,
+      n -> n instanceof ToLocal t && column(t.instant(), LaneType.LONG),
+      VarkaIrGrammar.ZONE_FUZZ_SEED, rnd -> VarkaIrGrammar.drawZoneShape(rnd).roots(), "zone draw");
 
   // The decimal values' sequence (VARKA-348), every cell drawn by its column's precision there.
   private static final IrLeaf DECIMAL_LEAF = new IrLeaf("dec", true,
@@ -407,7 +412,7 @@ public final class VarkaFuzzTypes {
       case DT_INTERVAL -> entry(id, new Present<>(LONG_COLUMN),
           columns(col("dt", "INTERVAL DAY TO SECOND"), col("dt2", "INTERVAL DAY TO SECOND")),
           new Present<>(DT_VALUES));
-      case TIMESTAMP -> entry(id, new Present<>(LONG_COLUMN),
+      case TIMESTAMP -> entry(id, new Present<>(ZONE_LEAF),
           columns(derived("ts", "TIMESTAMP"), derived("ts2", "TIMESTAMP")),
           new Present<>(LTZ_VALUES));
       case TIMESTAMP_NTZ_NANOS, TIMESTAMP_LTZ_NANOS ->
