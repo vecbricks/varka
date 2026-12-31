@@ -573,14 +573,16 @@ scalar bytecode, one builds the solver's term. The three nodes are a checked `IN
 of two ints and the division of a long by a constant: a decline, a rule for nulls, and a node whose
 best code depends on the machine.
 
-- **It is made early**, beside row S's part 1, in the test tree. No main code changes. Its answer
-  is needed before row F's first part rewrites the lowerings and before row AB rewrites the
-  reference and the solver's side.
+- **It is made early**, beside row S's part 1, in the test tree. No main code changes. Its answer is
+  read before row F's first part rewrites the lowerings, if it is there by then: row F does not wait
+  for it. Row AB, which rewrites the reference and the solver's side, does.
 - **`VarkaReference` stays written by hand.** If the check came from the same description as the
   kernel, one mistake in it would be in both, and no test would see it.
-- **The stop rule**: one pull request and one correction. It ends with a no if the vector code is
-  not byte for byte today's, or if a node needs a branch that only one of the three implementations
-  understands in more than one of its operations. A fourth node needs the owner's word.
+- **The stop rule**: one pull request and one correction. It is a yes if the vector code of all
+  three nodes is today's, or differs in a named place and is no slower, the scalar code agrees with
+  the reference, the solvers accept the form, and the lines get fewer. It is a no if one of these
+  fails, or if a node needs a special case that only one of the three implementations understands in
+  more than one of its steps (`VARKA-876.md` 3.4). A fourth node needs the owner's word.
 - A yes changes no row by itself. The owner is shown the numbers and decides whether rows F and AB
   are planned again.
 

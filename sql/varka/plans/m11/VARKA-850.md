@@ -161,7 +161,7 @@ first batch. A batch without form vectors costs one `instanceof` a column.
 
 ### 3.2 The nodes, the rule and the fact (850f), and the cut (850b)
 
-**The nodes** (850f), four kinds in the table of row 827. A new kind needs a builder method with its
+**The nodes** (850f), five kinds in the table of row 827. A new kind needs a builder method with its
 checks, its facts, a record in the test tree while records exist, a line of the canonical text, a
 template for the solver and an arm of `VarkaReference`:
 
@@ -171,6 +171,7 @@ template for the solver and an arm of `VarkaReference`:
 | `ENTRIES` | -, column | a leaf over *entries*: value `k` of the dictionary; entry `n` is NULL |
 | `DECODE` | codes, value | the outcome of `value` at entry `codes(i)`: its decline, its null, its data |
 | `SPLAT` | value | the outcome of `value` at the one entry the batch has |
+| `TABLE` | -, number, lane, states | a leaf over entries: what a part wrote for each (850b, below) |
 
 `value` is a row over `ENTRIES` of the same column and literals. So a graph holds rows of two kinds:
 those that have a value for each row of the batch, and those that have one for each entry. The
@@ -218,8 +219,10 @@ equal codes must give equal outcomes in the fuzzers' batches.
 over `COLUMN(d)`, over `DECODE(CODES(d), ENTRIES(d))`, and `DECODE(CODES(d), ENTRIES(d)'s year =
 2020)`. The prices:
 
-- `DECODE` costs `gather/<lane>` of row 842's table, measured again by 850g in the form it emits;
-  `CODES` costs `codes`, once a column: the map of 3.8 is written once.
+- `DECODE` costs `gather/<lane>` and `CODES` costs `codes`, once a column: the map of 3.8 is written
+  once. Both are new features, which 850g measures in the form it emits; row 842's table has no
+  gather. Until 850g is merged the suite of 850b plants prices of its own, and no batch in a form
+  reaches a kernel before 850c.
 - **A row over entries costs nothing in the main kernel.** It costs its price once a distinct value.
   How many there are is not known when a kernel is made. Row 851 brings the two together for a scan,
   and 3.3 for a batch.
@@ -469,10 +472,10 @@ the operator census (`VarkaOperatorCensusSuite`) for the int gather by a map. No
   kind that reads its neighbour's row.
 - **`VarkaValueSplitSuite`** (b): `year(d) = 2020 AND x > 1` with `d` in codes: `main` reads one
   table and `x`, the part has the `CIVIL`. `coalesce(year(d), 0)`: the whole is the part, and its
-  table has states. `1 / d` likewise. `d + 1, d`: one gather and an add with today's prices. `d +
-  x`: one gather, the sum in `main`. A kernel with nothing to split is `keyOf`'s object. Two queries
-  that differ inside the part alone have one main key. `main` has no row over entries: the emitter's
-  check says so.
+  table has states. `1 / d` likewise. `d + 1, d`: one gather and an add with the planted prices.
+  `d + x`: one gather, the sum in `main`. A kernel with nothing to split is `keyOf`'s object. Two
+  queries that differ inside the part alone have one main key. `main` has no row over entries: the
+  emitter's check says so.
 - **`VarkaDecodeLoweringSuite`** (g): kernels written by hand over a table and codes, each lane,
   each body and width, with and without states, with codes 2^31-1 and -1 under null rows, against
   the reference; one entry; 65,536 entries; a dictionary longer than the last one, then a shorter
@@ -564,7 +567,7 @@ Of 1 January 2027:
 | part | what | counted lines | waits for | beside |
 | :--- | :--- | ---: | :--- | :--- |
 | 850a | the vector class, dictionaries, decoding | about 930 | 846b | 847 to 849 |
-| 850f | the nodes, the rule, the fact "encoding" | about 900 | 847c, 848 | 850a |
+| 850f | the nodes, the rule, the fact "encoding" | about 930 | 847c, 848 | 850a |
 | 850b | a kernel cut in main and parts | about 640 | 850f | 850a, 850g |
 | 850g | the vector code of a decoding, its prices | about 940 | 850f | 850a, 850b |
 | 850c | once a distinct value: tables, marks, NULL | about 980 | 850a, 850b, 850g | none |
@@ -598,7 +601,7 @@ kernels over K3; section 9.
   `[VARKA-850] Split off what a kernel computes from one column alone`
 - **Branches:** `varka-850f-decode-rule`, from master after 847c and 848 merged;
   `varka-850b-value-split`, from master after 850f merged. **Builder:** Opus-class, both.
-- **Size:** f: kinds and builder 160, facts 60, rule 110, templates and reference 120, proofs 60,
+- **Size:** f: kinds and builder 190, facts 60, rule 110, templates and reference 120, proofs 60,
   suite 320, plan and lists 70. b: cut 240, prices and `offered` 90, suite 260, plan 50.
 
 **B0.** `git grep -n 'reads(\|nulls(' -- '*VarkaFacts.java'` shows row 847c's two facts. `git grep

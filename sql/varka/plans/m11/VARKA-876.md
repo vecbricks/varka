@@ -152,8 +152,8 @@ vector code is equal, or 3.4 names the difference.
 | :--- | :--- | ---: | :--- | :--- |
 | 876 | the trial | about 850 | milestones 9 and 10 closed | 845, 827 |
 
-Its answer is read before 832a and before row 877 is planned in detail. It holds up no other row: if
-it is late, they go on by their plans.
+Its answer is read before 832a, if it is there by then: row 832 does not wait for it. Row 877 does,
+long after. It holds up nothing else.
 
 ### 8.1 The build sheet
 

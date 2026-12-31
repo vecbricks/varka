@@ -211,7 +211,8 @@ tried by hand, z3 5.1.0 and cvc5 1.4.1: the six equalities and "the product stay
   table does not have.
 
 **Kept if**, by question 7 of `PLAN.md`, a query of K4 has one, or the measured kernel gains more
-than `t`. If neither, the rules go and the row's "done when" for a date rests on 840c.
+than `t` at 512 bits in both runs and is not slower by more than the width's `t` at 256 and at 128.
+If neither, the rules go and the row's "done when" for a date rests on 840c.
 
 ### 3.4 849c: the low word of a product
 
@@ -310,7 +311,7 @@ no kernel may change unless the prices say that a form is ahead by more than `t`
 | :--- | :--- | ---: | :--- | :--- |
 | 849a | division by multiply; a time as seconds | about 880 | 847c | 848, 849b |
 | 849b | fields of a truncated date | about 430 | 847b | 848, 849a |
-| 849c | the low word of a decimal product | about 350 | 847c; 849a's first step | 848, 849b |
+| 849c | the low word of a decimal product | about 350 | 847c, 849a | 848, 849b |
 
 `PLAN.md` first guessed five parts. The int lane, the sign word and the forms of `trunc` fall away
 (2.5 to 2.8). `VarkaRules.java` is touched by three pull requests here and in 848, each at its own

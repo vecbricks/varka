@@ -213,8 +213,7 @@ The owner decides, with the table. The pull request says what the script says an
 `DEFAULTS`, the two tags turned round (`noEgraph`, `noGather`), the generated files by
 `dev/varka_regen_generated.sh --all`, the pinned suites, `docs/sql-varka.md` if a figure moves. A
 suite that `skips.tsv` skipped under `egraph=true` pins what the emitter does with a given tree: it
-now sets the option to off itself, and its line goes. `PLAN.md` gives this step to no row, though
-rows 847 to 851 build on a graph that runs.
+now sets the option to off itself, and its line goes. Rows 847 to 851 build on a graph that runs.
 
 **On a no**, one dispatch of G1 a width and run with `arms=gather`, G3 the same, and the script on
 them: `gatherOutputs` stays if N2 to N5 hold, and then becomes the default. Then **the graph moves
