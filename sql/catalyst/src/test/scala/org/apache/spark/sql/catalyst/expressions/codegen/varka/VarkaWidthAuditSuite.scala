@@ -640,15 +640,19 @@ class VarkaWidthAuditSuite extends SparkFunSuite with VarkaTestWatchdog {
   /**
    * The shapes the defaults' unknown emit level declines, the known limit of a host that may lack
    * AVX512DQ (VARKA-343): the BIGINT conversions to FLOAT and DOUBLE and the floating ones to
-   * BIGINT, over a bare column or under a decimal's widening, and time_from_seconds over a DOUBLE
-   * or FLOAT, whose last step is that conversion (part 343b3). Any other shape declining for that
-   * reason is a new limit and fails, where the committed census does not record it.
+   * BIGINT, over a bare column or under a decimal's widening, time_from_seconds over a DOUBLE
+   * or FLOAT, whose last step is that conversion (part 343b3), as timestamp_seconds' is, and the
+   * casts between a TIMESTAMP and a floating type, which hold one. Any other shape
+   * declining for that reason is a new limit and fails, where the committed census does not
+   * record it.
    */
   private val unknownLevelShapes = Set(
     "CAST(l AS FLOAT)", "CAST(l AS DOUBLE)", "CAST(d9 AS DOUBLE)",
     "CAST(CAST(d9 AS DECIMAL(7, 2)) AS FLOAT)",
     "CAST(x AS BIGINT)", "try_cast(x AS BIGINT)", "CAST(f AS BIGINT)", "try_cast(f AS BIGINT)",
-    "time_from_seconds(x)", "time_from_seconds(f)")
+    "time_from_seconds(x)", "time_from_seconds(f)",
+    "timestamp_seconds(x)", "timestamp_seconds(f)",
+    "CAST(ts AS DOUBLE)", "CAST(ts AS FLOAT)", "CAST(x AS TIMESTAMP)", "CAST(f AS TIMESTAMP)")
 
   /**
    * The declines the committed census records for one width, shape to the reason the file keeps

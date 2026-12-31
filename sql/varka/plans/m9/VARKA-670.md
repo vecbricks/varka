@@ -64,14 +64,27 @@ tree subtracts the day's start and does not take the time of day. The rounding `
 `floor(y)`, plus 1 where `y - floor(y)` is at least a half: equal at 2,000,009 doubles.
 
 **The chain cap.** A tree that mixes lanes may be 16 deep. Counted on paper: `date_trunc` to a
-day 10 to 13, above it 14, and 15 for `WEEK`; `make_timestamp(date, time)` under 10. `months_between` comes to
+day 10 to 13, above it 14, and 15 for `WEEK`, and under a fixed offset 12 to 15; `make_timestamp(date, time)` under 10. `months_between` comes to
 about 26.
 
 **From the library.** `vecbricks/vechrono` #84's `truncatedTo` cuts the local time down and
 resolves it by the row's own offset, for units to a day: the same tree. Taken: that shape, for
 `MINUTE` to `DAY`. Different: it divides seconds, `floorDiv(s >> k, m)`, where Varka's lane holds
-microseconds and takes the day out first. It has nothing above a day, nothing for the other
-entries, and its cut at 128 bits loses to a plain loop (#120), which 6.1 watches.
+microseconds and takes the day out first. It has nothing above a day, nothing for `months_between`,
+and its cut at 128 bits loses to a plain loop (#120), which 6.1 watches.
+Its other device, a remainder through doubles for a unit of seconds, is not needed: the time of day
+is under 2^37, and `ConstDivide` is exact there.
+`from_utc_timestamp` and `to_utc_timestamp` are its `InstantVector.atZone` and
+`LocalDateTimeVector.atZone` (`ToLocal`, and `ToInstant` by `Resolve.EARLIER`), which the stack's
+two nodes already follow. Part a takes nothing more from it. What differs: the lane holds one long
+of microseconds and not a second and a nanosecond; a batch of more than eight changes goes to the
+row engine, where the library has a table or a loop; and a zone's id is read by Spark's `getZoneId`,
+which takes `+1:00` and the short ids too.
+`convert_timezone` has no method there: a caller writes `LocalDateTimeVector.atZone(s).toInstant()`
+and then `LocalDateTimeVector.ofInstant(instant, g)`. Part a2 takes that order of the two steps,
+with `atZone`'s rule, and nothing else. What differs: both steps are in one loop over a batch, so the
+second reads instants that no pass has measured, and takes the range of the local times, 18 hours
+wider at each end where the source zone's offset changes.
 
 ## 3. The design
 
@@ -110,7 +123,7 @@ No new IR node before part d. `D` is a day of microseconds.
 | the `try_make_timestamp` forms | null on an error, and all but the date and time form are the six fields |
 | a form with `GAP_END` or a kept offset on an x86 host of two 64-bit lanes | `TWO_LANE_LOCAL_RULE_REASON`, until row 689's measurement |
 | `convert_timezone` over a `TIMESTAMP` | its cast to `TIMESTAMP_NTZ` is row 669's; it fuses with no change here once that does |
-| nanosecond timestamps | row 674 |
+| nanosecond timestamps | row 675 |
 
 ### 3.3 Registered op counts
 
@@ -132,7 +145,8 @@ By zone nodes, whose lane calls `VarkaZoneLowering.laneCalls` gives at `s` steps
 
 | part | what | pairs in full | main files | about, lines |
 | :--- | :--- | ---: | :--- | ---: |
-| a | `from_utc_timestamp`, `to_utc_timestamp`, `convert_timezone` | 2, and 1 of `ntz` | `$C/VarkaZoneCompiler.java`, `$C/VarkaZonedDeclines.java` | 450 |
+| a | `from_utc_timestamp`, `to_utc_timestamp` | 2 | `$C/VarkaZoneCompiler.java`, `$C/VarkaZonedDeclines.java` | 450 |
+| a2 | `convert_timezone`, by part a's `literalZone` | 1 of `ntz` | the same | 150 |
 | b | `date_trunc` and the four range rules | 1 | the same, `$C/varka/VarkaOperandRange.java`, `$C/VarkaChronoCompiler.java` for its `trunc`, `range_analysis.smt2` | 900 |
 | c | `make_timestamp(date, time)`, `make_timestamp_ltz`, `CAST(time AS TIMESTAMP)` | 0 | `$C/VarkaTimeCompiler.java`, `$C/VarkaZoneCompiler.java` | 350 |
 | d | `months_between` | 1 | `$C/VarkaZoneCompiler.java`, and question 1 | 600 |
@@ -155,7 +169,28 @@ If b passes 1000 lines, the range rules and their proofs go first as a part of t
 
 ### 5.1 The build sheet of part a
 
-**Branch:** `varka-670a-utc-timestamps`, from master after 690f merged.
+**Branch:** `varka-670a-utc-shifts`, from master after 690f merged.
+
+**Sheet refresh** (29 December 2026, when it was built). What was built differs from the steps:
+
+- The branch starts from part 690f's, before the stack merged.
+- `convert_timezone` is not in it: its steps, tests and fault below are part a2's.
+- Both arms ask for a `TIMESTAMP` operand: Spark gives the two functions nanosecond timestamps too.
+- The two reasons of the stack that said "the session time zone" say "a time zone whose offset
+  changes", since these functions read another.
+- `VarkaZoneCompilerSuite` gains five tests, `VarkaTimestampZoneSuite` five and
+  `VarkaTimestampSuite` one.
+
+**Part a2** (29 December 2026) is built from the same steps, on `varka-670a2-convert-timezone`, from
+part a's branch. What differs from them:
+
+- `VarkaZonedDeclines` keeps an answer for `convert_timezone`, for its nanosecond operand alone, by
+  row 675's number. Without it that form would say "unsupported expression".
+- The arm of `VarkaZonedDeclinesSuite` for a `TIMESTAMP` operand stays, with the text of its cast.
+- The form of two arguments has its tree, its coverage note, a test under each session zone and a
+  query.
+- `VarkaZoneCompilerSuite` gains four tests, `VarkaTimestampZoneSuite` five and
+  `VarkaTimestampZoneQuerySuite` two.
 
 Shell prelude: `export JAVA_HOME=/usr/lib/jvm/java-25-openjdk-amd64 SPARK_LOCAL_IP=127.0.0.1`,
 `LOCK="${VARKA_HEAVY_LOCK:-$HOME/proj/.varka-locks/heavy.lock}"`; every `build/sbt` under `flock
@@ -164,7 +199,7 @@ Shell prelude: `export JAVA_HOME=/usr/lib/jvm/java-25-openjdk-amd64 SPARK_LOCAL_
 
 **B0.**
 
-    git branch --list 'varka-670a-utc-timestamps' | wc -l                   # 0
+    git branch --list 'varka-670a-utc-shifts' | wc -l                   # 0
     grep -c 'toInstantKept(' $C/VarkaZoneCompiler.java                      # at least 2: 690f merged
     grep -n 'static Optional<VarkaVectorIR> toInstant(\|static Optional<VarkaVectorIR> toLocal(' $C/VarkaZoneCompiler.java   # two lines
     grep -n 'static @Nullable VarkaFamilyArm arm(' $C/VarkaZoneCompiler.java            # one line
@@ -283,14 +318,123 @@ slower at either width.
 
 ## 8. Sequencing
 
-a, b, c, d. a is beside every part of row 668 and beside 671a: they meet in the switch of
+a, b, c, d, and a2 at any time after a. a is beside every part of row 668 and beside 671a: they meet in the switch of
 `VarkaZoneCompiler.arm` and in lists of tests and rows. b goes before 671c, which uses its rule of
 `microsOfDay`, and before part i of row 668, `time_bucket` by whole days. c edits other methods than b and can
 be built beside it. The table of all three rows' parts is in `VARKA-668.md`, section 8.
 
 ## 9. Outcome
 
-Not built.
+**Part a** is built on `varka-670a-utc-shifts`: `from_utc_timestamp` and `to_utc_timestamp` of a
+`TIMESTAMP` in a literal zone, each one node of the stack. Its suites have not run: nothing was
+compiled where it was written, and the generated files wait for a run on GitHub. Not measured.
+The two census lines wait with them, `ltz` fused and `done`, since the census refuses a claim that
+`coverage.json` does not show yet.
+
+What stays on the row engine: a zone that is no literal and a null one, by the two texts beside
+`literalZone`; an id that names no zone, by `unresolvedReason`, where Spark raises
+`INVALID_TIMEZONE`; and the batches near an end of a long. An instant within 18 hours of one, a
+local time within 36, and either within 18 under a fixed offset decline their batch. Spark then
+answers, or raises an `ArithmeticException` where its answer is no long.
+
+**Part a2** is built on `varka-670a2-convert-timezone`: `convert_timezone` of a `TIMESTAMP_NTZ`
+between two literal zones, both nodes in one kernel. As for part a, nothing was compiled or run, and
+the generated files and the census line (`ntz` fused and `done`) wait for GitHub. Not measured.
+
+- **Equal zones** keep both nodes where the offset changes: a skipped time comes back later by the
+  gap's length, in Spark too. UTC on either side leaves one node, and on both the column.
+- **Two arguments:** the optimizer's `ComputeCurrentTime` puts the session's zone in as a literal, so
+  that form fuses with no arm of its own. An expression that has not been through it declines, as a
+  zone that is no literal.
+- **A `TIMESTAMP` operand** stays on the row engine for its cast to `TIMESTAMP_NTZ`, row 669's. A
+  zone column, a null zone and an id of no zone decline as in part a, on either side.
+- **The ends of a long.** From a zone whose offset changes, a local time within 36 hours of an end
+  declines its batch; from a fixed one, an instant within 18, and the local time too. Spark's instant
+  may be past an end where its answer is a long, so there Spark answers and no kernel does.
+- **The steps of a batch** are the greater of the two nodes' counts, not their sum. The second node's
+  range is 18 hours wider at each end, so a batch near a change of the target zone can take a wider
+  form than its rows need.
+
+**Part b** is built on `varka-670b-date-trunc`: `date_trunc` of a `TIMESTAMP` to a literal unit, by
+the two trees of section 2, and the four range rules. As for the parts before it, nothing was
+compiled or run where it was written, and the generated files and the census line (`ltz` fused and
+`done`) wait for GitHub. Not measured. What differs from the plan:
+
+- **All ten units fit the cap of 16**, by the depths that `VarkaZoneCompilerSuite` writes down:
+
+| unit | UTC | one offset | a zone that changes |
+| :--- | ---: | ---: | ---: |
+| `MILLISECOND`, `SECOND` | 11 | 11 | 11 |
+| `MINUTE`, `HOUR` | 11 | 15 | 13 |
+| `DAY` | 8 | 12 | 10 |
+| `WEEK` | 11 | 15 | 15 |
+| `MONTH`, `QUARTER`, `YEAR` | 10 | 14 | 14 |
+
+- **What waits for a cap of 32** (section 10, question 1) is not a unit but an expression around one,
+  in a zone whose offset changes. Over a `DATE` column, whose cast is 4 levels: `MINUTE` and `HOUR`
+  (17), `MONTH`, `QUARTER` and `YEAR` (18) and `WEEK` (19). `DAY` over one is 14 and fuses. And a
+  field, or the cast to `DATE`, of a cut to any unit but `MICROSECOND`: the date is at least 17 deep,
+  and 21 over a month. They compile and are left to the row engine as "exceeds the emitter's fused
+  budget". The raise needs no change here.
+- **In a zone of one offset** the way through the gap's end is left out. It would change nothing and
+  would make `WEEK` 19 deep.
+- **Only `WEEK` guards its midnight.** The calendar's guard already keeps those of the other three.
+- **No new solver check.** The remainder's rule is a check that `long_divide.smt2` has, and
+  `NextDay`'s and `SubDays`' are in `range_analysis.smt2`. `TruncDate`'s, that a later day has no
+  earlier first day, is tested against Spark on every day of two cycles of 400 years.
+- **The remainder is known by its shape,** a subtraction of `floorDiv(x, m) * m` from the same `x`.
+  Without the rule a year of rows would have a time of day of a year either way, and be declined. A
+  remainder by a unit under a day keeps the plain rules, so the range of such a cut is up to a day
+  wider at each end.
+
+What stays on the row engine by name: a unit that is no literal, and one that is null or no unit; a
+cut past a second in a zone whose offset changes on a host of two 64-bit lanes; a batch near an end
+of a long; and to `MONTH`, `QUARTER` and `YEAR` a batch with a day outside the calendar's range. A
+unit under a day divides by two long constants, the form of `time_bucket` that lost to the row path
+at two lanes without AVX512DQ (row 790), so in every zone it is declined there too, on that
+measurement: none has timed `date_trunc`.
+
+**Part c** is built on `varka-670c-make-timestamp`: `make_timestamp` of a date and a time, by the
+tree of section 3.1, with its date alone and `CAST(time AS TIMESTAMP)`. As before, nothing was
+compiled or run where it was written, and the generated files and the four census lines (the date
+and time form fused) wait for GitHub. Not measured. What differs from the plan:
+
+- **The `try_` forms fuse too.** Section 3.2 left them out as null on an error. Spark gives
+  `try_make_timestamp` and `try_make_timestamp_ltz` of a date and a time the same call as the plain
+  ones, which raises, so they are the same kernel.
+- **On a host of two 64-bit lanes a date that is no literal declines,** in every zone. The kernel
+  guards the date on the long lane as `make_timestamp_ntz` does, whose fused form lost to the row
+  path there (`VARKA-710`). This form was not timed itself. `CAST(time AS TIMESTAMP)` holds a
+  literal date and fuses there.
+- **The local time is shared code.** `VarkaTimeCompiler.makeTimestampNtz` builds it for both
+  functions, with the caller's text for the decline above.
+- **No new range rule.** The rules at hand cover the tree. A batch's local times go from its least
+  day at its least time to its greatest day at its greatest time.
+- **Eight pairs, not none.** Section 4 counts `TIMESTAMP` alone. The census counts the `DATE` and the
+  `TIME` argument for each of the four names, so each has its coverage row over the two, and in
+  `dev/varka_census.py` the class it is checked against, `MakeTimestampFromDateTime`.
+- **vechrono** has no constructor from a date and a time of its own; its `atZone` resolves a local
+  time by the earlier offset, which is the step taken here. It holds seconds and nanoseconds where a
+  kernel holds one long of microseconds.
+
+What stays on the row engine by name: the six fields, for row 351's decimal seconds; a zone that is
+a column, null or unknown; a literal date whose midnight is no long; and a batch near an end of a
+long, where Spark raises or answers.
+
+**What waited for a cap of 32,** beside the list of part b. `VARKA-671.md`, section 9, part f raised
+the cap where the long vector has 256 bits or more, so all of it fuses there but `months_between`:
+its tree holds `DOUBLE` beside the int and the long lane, whose cap stays 16, and its lowering is not
+written. Part d owes both, the cap by a measurement of three lanes or a form of two:
+
+- **Part d, `months_between`.** Its default form rounds to 8 digits and passes 16 steps even under
+  UTC, and each side in a zone that changes needs the end of the month and of the gap: about 26 by
+  hand. The one form that comes to about 16 is `roundOff = false` under UTC with its sum reordered, which
+  is not worth an arm of its own. It declines as this row's.
+- **A field of a made timestamp.** In a zone whose offset changes `hour` is 15 deep and fuses, and
+  the date is 12; `minute` and `second` are past 16. Under a fixed offset that is not UTC `hour` is
+  17, since each conversion there is a guard and a sum.
+
+Open: part d.
 
 ## 10. Questions for the owner or the lead
 

@@ -80,16 +80,23 @@ class VarkaEmitterBudgetSuite extends VarkaEmitterTestBase with VarkaOwnJvm {
     val intCap = VarkaEmitBudget.INT_LANE_MAX_CHAIN_DEPTH
     assert(fits(Seq(chain(0, intCap)), 1, VarkaMatrix.base))
     assert(!fits(Seq(chain(0, intCap + 1)), 1, VarkaMatrix.base))
-    // The tree, not the root, decides: the same count of long-lane XORs narrowed to an int root
-    // holds the long lane beside the int one, and a tree of two lanes keeps 16 at every width
-    // (VARKA-697), where 17 int levels fit under 64.
+    // The tree, not the root, decides: a chain of long-lane XORs narrowed to an int root holds
+    // the long lane beside the int one, and such a tree is capped at 32 where the long vector is
+    // 256 bits or wider and at 16 at 128 (VARKA-671), where 33 int levels fit under 64 at any
+    // width. The width is pinned, so the verdicts are the same on any host.
     val lit = new LiteralSlot(0, LaneType.LONG)
-    val narrowed = new NarrowLane(
-      (0 until 20).foldLeft[VarkaVectorIR](new DecimalColumn(0, LaneType.LONG, 9))(
+    def narrowed(depth: Int): VarkaVectorIR = new NarrowLane(
+      (1 until depth).foldLeft[VarkaVectorIR](new DecimalColumn(0, LaneType.LONG, 9))(
         (n, _) => new BitOp(BitOpKind.XOR, n, lit)), LaneType.INT)
-    assert(narrowed.laneType() == LaneType.INT)
-    assert(!fits(Seq(narrowed), 1, VarkaMatrix.base))
-    assert(fits(Seq(chain(0, 17)), 1, VarkaMatrix.base))
+    assert(narrowed(2).laneType() == LaneType.INT)
+    val auto = VarkaMatrix.base.withMaxChainDepth(VarkaEmitBudget.AUTO_CHAIN_DEPTH)
+      .withValidityByWidth(true).withChainCapLongBits(0)
+    for ((lanes, cap) <- Seq(2 -> 16, 4 -> 32, 8 -> 32)) {
+      val options = auto.withLanesOverride(lanes)
+      assert(fits(Seq(narrowed(cap)), 1, options), lanes)
+      assert(!fits(Seq(narrowed(cap + 1)), 1, options), lanes)
+      assert(fits(Seq(chain(0, 33)), 1, options), lanes)
+    }
     // Five disjoint depth-13 chains are 65 distinct ops - the same shape the emitter's own
     // rejection test uses against MAX_FUSED_NODES - and under the byte budget they fit.
     val five: Seq[VarkaVectorIR] = (0 until 5).map(k => chain(k, 13))

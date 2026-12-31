@@ -23,7 +23,7 @@ import scala.jdk.CollectionConverters._
 
 import org.apache.spark.sql.QueryTest
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMatrix.PinsDefaults
-import org.apache.spark.sql.execution.VarkaSharedSessions
+import org.apache.spark.sql.execution.{VarkaSessionEmit, VarkaSharedSessions}
 import org.apache.spark.sql.execution.benchmark.VarkaTimestampBaselineBase.Data
 import org.apache.spark.sql.internal.SQLConf
 import org.apache.spark.sql.types.{TimestampLTZNanosType, TimestampNTZNanosType}
@@ -61,6 +61,9 @@ trait VarkaTimestampBaselineQueries extends QueryTest with VarkaSharedSessions {
   private val zones = VarkaTimestampBaselineBase.ZONES.asScala.toSeq
   private val rows = 2000
 
+  /** The emit settings the Varka session resolves now, which the benchmark lists its classes by. */
+  private def emit: VarkaSessionEmit = VarkaSessionEmit.of(varkaSpark.sessionState.conf)
+
   /** Runs `body` under `zone`, the table at `count` rows cached on both sessions. */
   private def withZone(zone: String, count: Int)(body: => Unit): Unit = {
     def under(left: Seq[(String, String)]): Unit = left match {
@@ -96,7 +99,7 @@ trait VarkaTimestampBaselineQueries extends QueryTest with VarkaSharedSessions {
     // A test JVM enables every preview type by default, so a section cannot show that
     // the benchmark sets its type's flag: the settings are held to the suite's list.
     assert(bench.settings().asScala.toMap === settings)
-    val all = bench.timed(false).asScala.toSeq
+    val all = bench.timed(emit).asScala.toSeq
     assert(all.size === sectionCount)
     assert(all.map(_.title).distinct.size === all.size)
     assert(all.map(_.zone).toSet.subsetOf(zones.toSet))
@@ -140,7 +143,7 @@ trait VarkaTimestampBaselineQueries extends QueryTest with VarkaSharedSessions {
           // over a plan it could not see into, fails here rather than passing all.
           assert(VarkaSqlBenchmarkBase.fusedPlan(varkaSpark,
             s"SELECT CAST(ntz_y AS DATE) AS v FROM $view").isPresent)
-          for (t <- bench.timed(declines).asScala if t.zone == zone) {
+          for (t <- bench.timed(emit).asScala if t.zone == zone) {
             withClue(s"${t.title}, refusal $declines") {
               VarkaSqlBenchmarkBase.requireSection(
                 varkaSpark, t.title, t.query, t.fusion, t.check)
