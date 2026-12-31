@@ -280,7 +280,7 @@ one to rely on, since a compiler and a JVM have faults.
   JVM that was started before and has served nobody. No request can see another.
 - **No network**, in or out, but for the one answer. No credential of any kind is in it: no token of
   GitHub, no key of the provider. The disk is read-only but for a small scratch in memory. The
-  process has no rights, no children but the disassembler, and a fixed count of threads.
+  process has no rights, starts no other process, and has a fixed count of threads.
 - The service lives in an account that holds nothing else of the project. Whoever takes it over
   finds a public program and a public page.
 - **The answer is data**: JSON of a fixed shape. The page writes it as text and never as HTML, so an

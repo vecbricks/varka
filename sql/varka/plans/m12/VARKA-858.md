@@ -57,8 +57,8 @@ rule, and the trait. Step 0 of 858a finds out:
 missing, build first, each as its own pull request under this row, 850a by `VARKA-850.md` 8.1, 850c
 by its 3.3, and the trait by `VARKA-851.md` 3.2 with the fixed record of 3.1 below. Without a graph
 there is no decoding node (parts f, b and g of row 850). The results of a part are then spread into
-a column by the loop of 850a, and a batch with a live row at a marked value takes the row path, which
-a pass over the codes finds. The lead is told before the first of them.
+a column by the loop of 850a, and a batch with a live row at a marked value takes the row path; a
+pass over the codes finds such a row. The lead is told before the first of them.
 
 ## 3. The design
 
