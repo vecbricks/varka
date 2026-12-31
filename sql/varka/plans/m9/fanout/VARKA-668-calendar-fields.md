@@ -496,6 +496,19 @@ Keep the heading and the three fields. Write after each colon: what was built; e
 place where the plan was wrong or left a choice; each oracle run that failed, with its
 step and the fix. Write `none` where there is nothing to say.
 
-- Built:
-- Plan gaps:
-- Oracle failures:
+- Built: `isTimestampDate` in `VarkaChronoCompiler`, which holds the date of a `TIMESTAMP` to
+  `ntzDay`'s range; the four coverage rows and census marks; the tests of section 6. No Java ran on
+  the machine that wrote it, so the generated files and every suite are GitHub's to run.
+  Beside the card's four entries this also fuses, over a `TIMESTAMP`, `dayofmonth`, `dayofyear`,
+  `weekofyear`, `last_day`, `next_day` and `trunc` (by a literal or a column), `add_months`
+  (likewise), `CAST(ts AS DATE)` plus or minus a year-month interval, and `extract`, `date_part`
+  and `datepart` of `YEAR`, `QUARTER`, `MONTH`, `DAY`, `DOY`, `WEEK` and `YEAROFWEEK`. `next_day`
+  and `trunc` to a week need no guard: a local date is at most 107 million days from 1970.
+  Nothing is taken from vechrono, whose zoned getters have the same shape, the offset added and then
+  the local getters. Its calendar serves every day of a `LocalDateTime` with no guard, for it finds
+  the 400-year era by a division of doubles, where Varka multiplies and shifts on int lanes.
+- Plan gaps: the card's `edit` line called `isNtzDate` "the method", which the tool's `check`
+  refuses once the edit renames it, so the line had to change. The card also missed the stale title
+  of a test of `VarkaExpressionCompilerSuite` and the Javadoc of `ntzDay`, and named no test of the
+  guard's days, of the turns of months or of the other forms that fuse.
+- Oracle failures: none; the oracle was not run, for it needs a JVM.

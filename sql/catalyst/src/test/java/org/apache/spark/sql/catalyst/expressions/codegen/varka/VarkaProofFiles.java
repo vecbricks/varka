@@ -238,11 +238,18 @@ final class VarkaProofFiles {
       >> Long.numberOfTrailingZeros(DateTimeConstants.MICROS_PER_DAY);
 
   /**
+   * The odd part of a week's microseconds, {@code 2^13 * 73,828,125}: the divisor under {@code
+   * timestampdiff(WEEK, ...)}'s truncating division (VARKA-671).
+   */
+  static final long WEEK_ODD = DateTimeConstants.DAYS_PER_WEEK * NTZ_DAY_ODD;
+
+  /**
    * The long-lane constant divisors: every one the {@code TIME} compiler divides by
    * ({@code VarkaTimeCompiler}'s {@code subtractTimes}, {@code timeDiff}, {@code timeTrunc}, the
    * conversions to milliseconds and microseconds, the field extracts and
    * {@code remainderOfSixty}), which are all a long-lane {@code ConstDivide} the compiler builds,
-   * -60, which takes the sign branch a positive divisor does not, and {@link #NTZ_DAY_ODD}.
+   * -60, which takes the sign branch a positive divisor does not, {@link #NTZ_DAY_ODD} and
+   * {@link #WEEK_ODD}.
    * {@code VarkaDivisorProofSuite} holds the list to the compiler (VARKA-496): it fails on a
    * long-lane divisor the coverage rows or the cast matrix compile that is missing here, and on
    * one here that none compiles, -60 apart.
@@ -257,6 +264,7 @@ final class VarkaProofFiles {
       (long) DateTimeConstants.SECONDS_PER_MINUTE,
       -60L,
       NTZ_DAY_ODD,
+      WEEK_ODD,
       // CAST(dt AS BIGINT) of a day-time interval ending in MINUTE or HOUR divides microseconds
       // by these under a 2^52 guard (VARKA-332); the SECOND end's 10^6 is above, the DAY end's is
       // the odd part of a day.
@@ -391,8 +399,9 @@ final class VarkaProofFiles {
       conversionExact(out, d, m);
       // Where the conversion form first goes wrong past 2^53 is a fact about the TIME divisors,
       // whose dividends reach the bound. The day's odd part is still exact at the dividend the
-      // rule renders - both solvers say so - and its caller states a bound near 2^50.
-      if (d != NTZ_DAY_ODD && !DAY_SPLIT_DIVISORS.contains(d)
+      // rule renders - both solvers say so - and its caller states a bound near 2^50, as the
+      // week's does.
+      if (d != NTZ_DAY_ODD && d != WEEK_ODD && !DAY_SPLIT_DIVISORS.contains(d)
           && !DECIMAL_SHIFT_DIVISORS.contains(d)) {
         conversionBound(out, d, m);
       }
@@ -400,6 +409,11 @@ final class VarkaProofFiles {
     }
     floorDivDay(out);
     truncDivDay(out);
+    wholeUnits(out, "the whole days of ts + dt and of timestampdiff", NTZ_DAY_ODD << 13);
+    wholeUnits(out, "timestampdiff(WEEK, ...)", WEEK_ODD << 13);
+    floorDivUnit(out, "unix_millis(ts)", DateTimeConstants.MICROS_PER_MILLIS);
+    floorDivUnit(out, "unix_seconds(ts) and CAST(ts AS BIGINT)",
+        DateTimeConstants.MICROS_PER_SECOND);
     timeBucket(out);
     anyWidth(out);
     return out.toString();
@@ -642,6 +656,97 @@ final class VarkaProofFiles {
         magnitude);
     magnitude.add("(assert (not (= x " + lit(Long.MIN_VALUE) + ")))");
     check(out, "and Long.MIN_VALUE is the only long where it differs", "unsat", magnitude);
+  }
+
+  /**
+   * The whole days or weeks of an interval as {@code VarkaNodeCompiler.wholeUnitsOf} builds them:
+   * {@code ((x + ((x >> 63) & (2^k - 1))) >> k) / m} for a {@code unit} of {@code 2^k * m}
+   * microseconds. That the division by {@code m} is exact under its bound is stated above.
+   */
+  private static void wholeUnits(StringBuilder out, String sql, long unit) {
+    int k = Long.numberOfTrailingZeros(unit);
+    long m = unit >> k;
+    long low = (1L << k) - 1;
+    long bound = (1L << (63 - k)) + 1;
+    out.append("\n; ").append(sql).append(": x / ").append(unit)
+        .append(" = ((x + ((x >> 63) & ").append(low).append(")) >> ").append(k).append(") / ")
+        .append(m).append("\n");
+    var steps = List.of("(declare-const x Int)", "(assert (jlong.in x))",
+        "(define-fun b () Int (* (- (jlong.shr x 63)) " + low + "))",
+        "(define-fun y () Int (jlong.shr (+ x b) " + k + "))");
+    var fits = new ArrayList<>(steps);
+    fits.add("(assert (not (jlong.in (+ x b))))");
+    check(out, "the small bias of a unit of " + unit + " leaves x + b a long", "unsat", fits);
+    var identity = new ArrayList<>(steps);
+    identity.add("(assert (not (= (jlong.div y " + m + ") (jlong.div x " + unit
+        + "))))");
+    check(out, "the shift and the division are Java's x / " + unit + " for every long x", "unsat",
+        identity);
+    var bounded = new ArrayList<>(steps);
+    bounded.add("(assert (not (< (abs y) " + bound + ")))");
+    check(out, "the shifted dividend of x / " + unit + " is under " + bound
+        + ", the bound the compiler states", "unsat", bounded);
+    var wrong = List.of("(declare-const x Int)", "(assert (jlong.in x))",
+        "(assert (not (= (jlong.div (jlong.shr x " + k + ") " + m + ") (jlong.div x "
+            + unit + "))))");
+    check(out, "without the small bias they are not x / " + unit, "sat", wrong);
+  }
+
+  /**
+   * {@code Math.floorDiv(x, unit)} as {@code VarkaNodeCompiler.floorDivUnit} builds it, for the
+   * expression {@code sql}. The shifted count {@code x >> k} is past {@code ConstDivide}'s range,
+   * so it is cut into a high part {@code h} and 32 low bits {@code l}, and only
+   * {@code s = h * B + l + K * m} is divided, which is non-negative and under the bound the
+   * compiler states. The steps are the wrapping operators of the prelude, so that nothing wraps is
+   * part of each claim. That both forms of the division by the odd part {@code m} are exact there
+   * is {@code decimal_divide.smt2}'s, a power of five.
+   */
+  private static void floorDivUnit(StringBuilder out, String sql, long unit) {
+    int k = Long.numberOfTrailingZeros(unit);
+    long m = unit >> k;
+    long low = 1L << 32;
+    long a = low / m;
+    long b = low % m;
+    long bias = 1L << (31 - k);
+    long bound = bias * (b + m) + low;
+    out.append("\n; ").append(sql).append(": floorDiv(x, ").append(unit).append(") = h * ")
+        .append(a).append(" + s / ").append(m).append(" - ").append(bias).append(", h = x >> ")
+        .append(k + 32).append(", s = h * ").append(b).append(" + l + ").append(bias * m)
+        .append(", l the low 32 bits of x >> ").append(k).append("\n");
+    var parts = List.of("(declare-const x Int)", "(assert (jlong.in x))",
+        "(define-fun h () Int (jlong.shr x " + (k + 32) + "))",
+        "(define-fun l () Int (jlong.and.low (jlong.shr x " + k + ") " + low + "))");
+    var cut = new ArrayList<>(parts);
+    cut.add("(assert (not (and (= (jlong.shr x " + k + ") (+ (* h " + low + ") l)) (<= 0 l) (< l "
+        + low + ") (<= " + lit(-bias) + " h) (< h " + bias + "))))");
+    check(out, "the high part and the low 32 bits are the shifted count, the high part in ["
+        + -bias + ", " + bias + ")", "unsat", cut);
+    var steps = new ArrayList<>(parts);
+    steps.add("(define-fun s () Int (jlong.add (jlong.add (jlong.mul h " + b + ") l) " + bias * m
+        + "))");
+    steps.add("(assert (not (and (<= 0 s) (< s " + bound + "))))");
+    check(out, "the dividend s lies in [0, " + bound + "), the bound the compiler states",
+        "unsat", steps);
+    // The identity in two linear steps, which cvc5 does not find in one.
+    check(out, "the units are the shifted count floor-divided by " + m + ", for every long x",
+        "unsat", List.of("(declare-const x Int)", "(assert (jlong.in x))",
+            "(assert (not (= (jlong.floorDiv (jlong.shr x " + k + ") " + m + ") (jlong.floorDiv x "
+                + unit + "))))"));
+    check(out, "and h * " + a + " + s / " + m + " - " + bias + " is that quotient, for every high "
+        + "part and low bits", "unsat",
+        List.of("(declare-const h Int)", "(declare-const l Int)",
+            "(assert (and (<= " + lit(-bias) + " h) (< h " + bias + ")))",
+            "(assert (and (<= 0 l) (< l " + low + ")))",
+            "(define-fun s () Int (jlong.add (jlong.add (jlong.mul h " + b + ") l) " + bias * m
+                + "))",
+            "(define-fun q () Int (jlong.add (jlong.mul h " + a + ") (jlong.sub (jlong.div s "
+                + m + ") " + bias + ")))",
+            "(assert (not (= q (jlong.floorDiv (+ (* h " + low + ") l) " + m + "))))"));
+    var unbiased = new ArrayList<>(parts);
+    unbiased.add("(define-fun q () Int (jlong.add (jlong.mul h " + a + ") (jlong.div (jlong.add "
+        + "(jlong.mul h " + b + ") l) " + m + ")))");
+    unbiased.add("(assert (not (= q (jlong.floorDiv x " + unit + "))))");
+    check(out, "without the bias the truncating division is not the floor", "sat", unbiased);
   }
 
   /**

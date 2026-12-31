@@ -308,19 +308,31 @@ public final class VarkaKernelPlan {
       + "than the row path there (VARKA-709)";
 
   /**
-   * The refusal of {@code time_bucket} of a TIMESTAMP_NTZ by a width that divides a day and is
+   * The refusal of {@code time_bucket} of a timestamp by a width that divides a day and is
    * under it, or by whole days of more than one, at two long lanes on a host whose
    * long-to-double conversions fall back, one without AVX512DQ (VARKA-790): the kernel divides by
    * a long constant twice. A host with AVX512DQ keeps the kernel, which measured 1.6x ahead there.
    * A year-month width from an origin with a time of day divides by a day twice too (VARKA-664)
    * and is refused alike, on that measurement: no run has timed the month form there.
    */
-  public static final String TWO_LANE_TIME_BUCKET_REASON = "time_bucket of a TIMESTAMP_NTZ by a "
+  public static final String TWO_LANE_TIME_BUCKET_REASON = "time_bucket of a timestamp by a "
       + "width under a day that divides it, or by more than one whole day, or by months from an "
       + "origin with a time of day, on an x86 host whose "
       + "64-bit species have two lanes or fewer and whose long-to-double conversions fall back "
       + "(no AVX512DQ): the fused form divides by a long constant twice, and that form ran "
       + "slower than the row path there (VARKA-790)";
+
+  /**
+   * The refusal of {@code minute} and {@code second} of a timestamp at two long lanes on a host
+   * whose long-to-double conversions fall back, one without AVX512DQ: the kernel divides by a long
+   * constant three times, by the day, by the unit and by sixty, and ran at 0.7x of the row path
+   * there, 84 to 87 ns a row against 58 to 60 (VARKA-668). {@code hour} divides twice, took 60 ns
+   * and is no slower than the row path, so it stays.
+   */
+  public static final String TWO_LANE_MINUTE_REASON = "minute or second of a timestamp, on an x86 "
+      + "host whose 64-bit species have two lanes or fewer and whose long-to-double conversions "
+      + "fall back (no AVX512DQ): the fused form divides by a long constant three times, and that "
+      + "form ran slower than the row path there (VARKA-668)";
 
   /**
    * The refusal of a {@code CAST(dt AS BIGINT)} whose day-time interval end field is HOUR, MINUTE
@@ -332,6 +344,46 @@ public final class VarkaKernelPlan {
       + "two lanes or fewer: the fused form guards the dividend's range with a long-lane mask, "
       + "which C2 does not lower there, so the kernel would run the Vector API's Java fallback, "
       + "and that form ran slower than the row path there (VARKA-729)";
+
+  /**
+   * The refusal of {@code timestamp_seconds} and {@code timestamp_millis} over a {@code BIGINT},
+   * and of {@code timestamp_seconds} over a {@code DOUBLE} or {@code FLOAT}, at two long lanes
+   * (row 667). A narrower count has no guard and keeps its kernel.
+   */
+  public static final String TWO_LANE_EPOCH_COUNT_REASON = "timestamp_seconds or timestamp_millis "
+      + "of a BIGINT, DOUBLE or FLOAT, on an x86 host whose 64-bit species have two lanes or "
+      + "fewer: its range guard is a mask of a 64-bit lane, which C2 does not lower there, so "
+      + "the kernel would run the Vector API's Java fallback (VARKA-667)";
+
+  /**
+   * The refusal of {@code unix_seconds} and {@code unix_millis} at two long lanes where the
+   * long-to-double conversions of their division fall back (row 667). A host with AVX512DQ keeps
+   * the kernel.
+   */
+  public static final String TWO_LANE_EPOCH_UNIT_REASON = "unix_seconds or unix_millis, on an x86 "
+      + "host whose 64-bit species have two lanes or fewer and whose long-to-double conversions "
+      + "fall back (no AVX512DQ): the division by a long constant converts through no "
+      + "instruction there (VARKA-667)";
+
+  /**
+   * The refusal of a {@code TIMESTAMP} cast to an integral type at two long lanes (row 669): to a
+   * type narrower than {@code BIGINT}, whose range guard is a long-lane mask, and to {@code
+   * BIGINT} where the long-to-double conversions of the division fall back. A host with AVX512DQ
+   * keeps the {@code BIGINT} kernel.
+   */
+  public static final String TWO_LANE_INSTANT_CAST_REASON = "a TIMESTAMP cast to an integral "
+      + "type, on an x86 host whose 64-bit species have two lanes or fewer: the range guard of a "
+      + "type narrower than BIGINT is a long-lane mask, which C2 does not lower there, and "
+      + "without AVX512DQ the division by a long constant converts through no instruction, so "
+      + "the kernel gains little or nothing on the row path there (VARKA-669)";
+
+  /**
+   * The refusal of a {@code BIGINT} cast to a {@code TIMESTAMP} at two long lanes (row 669), whose
+   * product saturates through two compares and selects.
+   */
+  public static final String TWO_LANE_SECONDS_CAST_REASON = "a BIGINT cast to a TIMESTAMP, on an "
+      + "x86 host whose 64-bit species have two lanes or fewer: the selects that keep the product "
+      + "at the ends of a long read long-lane masks, which C2 does not lower there (VARKA-669)";
 
   /**
    * The refusal of {@code signum(x)} over a {@code DOUBLE} at two long lanes (VARKA-798): the
@@ -354,6 +406,14 @@ public final class VarkaKernelPlan {
       + "are double-lane masks, which C2 does not lower there, so the kernel would run the "
       + "Vector API's Java fallback, and those forms read no faster than the row path there, "
       + "0.97 and 0.69 times (VARKA-798)";
+
+  /**
+   * The refusal of a {@code FLOAT} or {@code DOUBLE} cast to a {@code TIMESTAMP} at two long lanes
+   * (row 669), whose range guard is on the double lane in every mode.
+   */
+  public static final String TWO_LANE_FLOATING_INSTANT_REASON = "a FLOAT or DOUBLE cast to a "
+      + "TIMESTAMP, on an x86 host whose 64-bit species have two lanes or fewer: its range guard "
+      + "is a double-lane mask, which C2 does not lower there (VARKA-669)";
 
   /**
    * The refusal of {@code time_from_seconds} over a {@code FLOAT} or {@code DOUBLE} at two long

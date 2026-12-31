@@ -1168,7 +1168,14 @@ class VarkaEmittedBytesSuite extends SparkFunSuite with VarkaTestWatchdog {
         (name, roots, numInputs, numLiterals) <- shapes
         // The table is of instants, so the plan refuses it to a node of local times.
         if rung != ZoneForm.TABLE || !roots.exists(readsLocal)) {
-      val hashes = methodHashes(roots, numInputs, numLiterals, lanes, _.withZoneForm(rung))
+      // Four int lanes are two long ones, where a tree of both keeps the chain cap of 16 and a
+      // deeper shape declines by design (VARKA-671). The cap of the wider hosts is given here, so
+      // that a shape which no rung may refuse for another reason is emitted at every width.
+      val hashes = methodHashes(roots, numInputs, numLiterals, lanes, o => {
+        val onRung = o.withZoneForm(rung)
+        if (lanes == 4) onRung.withMaxChainDepth(VarkaEmitBudget.INT_LONG_MAX_CHAIN_DEPTH)
+        else onRung
+      })
       assert(hashes.head._1 === "<class>", s"$name at $rung, $lanes lanes")
     }
   }
