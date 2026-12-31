@@ -3980,10 +3980,10 @@ object SQLConf {
         " LEGACY forms stay fused. The day-time interval forms measured slower there decline" +
         " too: the checked sum, difference, abs and product, the quotient by a literal whose" +
         " reciprocal's denominator is not a power of two (dt / 24, dt / 1.5), and" +
-        " make_timestamp_ntz over a date that is not a literal; a TIMESTAMP_NTZ cast to a TIME" +
-        " below microsecond precision declines too, as does a day-time interval cast to BIGINT" +
-        " at a sub-day end field, signum of a DOUBLE, the ANSI cast of a DOUBLE to INT or" +
-        " BIGINT, a year-month interval multiplied by a DOUBLE, time_from_seconds of a DOUBLE" +
+        " make_timestamp_ntz over a date that is not a literal; a TIMESTAMP_NTZ or TIMESTAMP cast" +
+        " to a TIME below microsecond precision declines too, as does a day-time interval cast" +
+        " to BIGINT at a sub-day end field, signum of a DOUBLE, the ANSI cast of a DOUBLE to INT" +
+        " or BIGINT, a year-month interval multiplied by a DOUBLE, time_from_seconds of a DOUBLE" +
         " or FLOAT, floor and ceil of a DOUBLE or FLOAT, timestamp_seconds of a BIGINT, DOUBLE" +
         " or FLOAT, timestamp_millis of a BIGINT, unix_seconds and unix_millis below emit level" +
         " 3, a TIMESTAMP cast to TINYINT, SMALLINT, INT or DECIMAL, and to BIGINT below emit" +

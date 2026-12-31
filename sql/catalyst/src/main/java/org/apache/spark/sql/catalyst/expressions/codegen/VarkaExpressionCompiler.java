@@ -592,8 +592,8 @@ public final class VarkaExpressionCompiler {
     // and the measured day-time interval checks there through the sink (VARKA-104, VARKA-612),
     // with the forms of VARKA-710 (a day-time interval divided by a literal whose reciprocal's
     // denominator is not a power of two, make_timestamp_ntz over a date that is not a literal),
-    // a TIMESTAMP_NTZ cast to a TIME below microsecond precision (VARKA-709), and an entry
-    // that reads a decimal column through the readers (VARKA-597), as the predicate's
+    // a timestamp of either type cast to a TIME below microsecond precision (VARKA-709), and an
+    // entry that reads a decimal column through the readers (VARKA-597), as the predicate's
     // admission refuses a condition.
     private final VarkaAdmission admission;
     private final VarkaSlotTable inputs = new VarkaSlotTable();

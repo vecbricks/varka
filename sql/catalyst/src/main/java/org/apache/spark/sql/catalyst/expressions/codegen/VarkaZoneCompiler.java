@@ -78,18 +78,19 @@ import org.apache.spark.sql.catalyst.util.DateTimeUtils;
 import org.apache.spark.sql.catalyst.util.DateTimeUtils$;
 import org.apache.spark.sql.types.DataTypes;
 import org.apache.spark.sql.types.DayTimeIntervalType;
+import org.apache.spark.sql.types.TimeType;
 import org.apache.spark.sql.types.TimestampType;
 import org.apache.spark.unsafe.types.UTF8String;
 
 /**
  * The expressions that read a {@code TIMESTAMP} in the session time zone: {@code hour}, {@code
- * minute}, {@code second}, the cast to {@code DATE}, the difference of two, as an interval or in
- * any unit, and the sum with an interval of either kind or, by {@code timestampadd}, with a count
- * of units, whose days and months are the zone's. A {@code TIMESTAMP} is an instant, so each is the
- * same expression over a {@code TIMESTAMP_NTZ} that holds the zone's local time, which {@link
- * #toLocal} makes. And the casts of a {@code TIMESTAMP_NTZ} and of a {@code DATE} to {@code
- * TIMESTAMP}, which go the other way ({@link #toInstant}), as a sum of days or of months does at
- * its end.
+ * minute}, {@code second}, the casts to {@code DATE}, {@code TIME} and {@code TIMESTAMP_NTZ}, the
+ * difference of two, as an interval or in any unit, and the sum with an interval of either kind or,
+ * by {@code timestampadd}, with a count of units, whose days and months are the zone's. A {@code
+ * TIMESTAMP} is an instant, so each is the same expression over a {@code TIMESTAMP_NTZ} that holds
+ * the zone's local time, which {@link #toLocal} makes. And the casts of a {@code TIMESTAMP_NTZ}
+ * and of a {@code DATE} to {@code TIMESTAMP}, which go the other way ({@link #toInstant}), as a sum
+ * of days or of months does at its end.
  *
  * <p>{@code from_utc_timestamp} and {@code to_utc_timestamp} are the same two conversions, in the
  * time zone they are given in place of the session's. Each answers with a {@code TIMESTAMP}: the
@@ -126,6 +127,11 @@ final class VarkaZoneCompiler {
       + " fewer and whose long-to-double conversions fall back (no AVX512DQ): the kernel divides by"
       + " a long constant twice, the form of time_bucket that ran slower than the row path there"
       + " (VARKA-790)";
+  static final String TWO_LANE_TIME_TRUNCATE_REASON =
+      "a TIMESTAMP cast to a TIME below microsecond precision, on an x86 host whose 64-bit species"
+      + " have two lanes or fewer: the kernel divides by a long constant to truncate, as the cast"
+      + " of a TIMESTAMP_NTZ does, whose fused form ran slower than the row path there"
+      + " (VARKA-709)";
   static final String FRACTION_REASON =
       "extract(SECOND FROM timestamp) returns a decimal, which fuses as a projection's output and"
       + " as a decimal operand";
@@ -230,6 +236,18 @@ final class VarkaZoneCompiler {
           // The same in every evaluation mode: no instant is without a local date.
           () -> local(c, c.timeZoneId(), c.child(), inputs, literals, sink)
               .map(t -> VarkaNodeCompiler.dateOfLocal(t, sink));
+      // Spark raises in every mode where the local time is no long; that batch declines.
+      case Cast c when VarkaTypes.isNtz(c.dataType())
+          && VarkaTypes.isLtz(c.child().dataType()) ->
+          () -> local(c, c.timeZoneId(), c.child(), inputs, literals, sink);
+      // Every instant has a local time of day, so no mode raises: a batch that leaves the kernel
+      // near an end of a long is answered by the row engine.
+      case Cast c when c.dataType() instanceof TimeType to
+          && VarkaTypes.isLtz(c.child().dataType()) ->
+          () -> VarkaTimeCompiler.truncatesAtTwoLanes(to, sink)
+              ? sink.decline(TWO_LANE_TIME_TRUNCATE_REASON, c)
+              : local(c, c.timeZoneId(), c.child(), inputs, literals, sink)
+                  .map(t -> VarkaTimeCompiler.timeOfLocal(t, to, sink));
       case Cast c when VarkaTypes.isLtz(c.dataType())
           && VarkaTypes.isNtz(c.child().dataType()) ->
           // The same in every mode too: a result that is no long raises in each of them, and

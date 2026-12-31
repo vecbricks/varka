@@ -2001,6 +2001,9 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
       Row("second(ltzy)", "as hour(ltzy)"),
       Row("CAST(ltzy AS DATE)", "the local date: the instant plus the zone's offset, " +
         "floor-divided by a day; it cannot fail in any mode"),
+      Row("CAST(ltzy AS TIMESTAMP_NTZ)", "the local time itself, in the forms of hour(ltzy)"),
+      Row("CAST(ltzy AS TIME(6))", "the nanosecond of the local day, as CAST(ntz AS TIME(6))"),
+      Row("CAST(ltzy AS TIME(3))", "truncated to milliseconds, as CAST(ntz AS TIME(3))"),
       Row("CAST(ntzy AS TIMESTAMP)", "the local time less the zone's offset: the earlier one for " +
         "a time the clocks repeated, and the one before the change for a time they skipped; the " +
         "column itself under UTC, one sum under a fixed offset, and up to eight steps a batch in " +
@@ -2020,6 +2023,8 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
       Row("convert_timezone('America/Los_Angeles', 'Europe/Amsterdam', ntzy)", "the instant of " +
         "the local time in the first zone, as CAST(ntzy AS TIMESTAMP) finds it, plus the second " +
         "zone's offset; with no first zone, the session's"),
+      Row("convert_timezone('America/Los_Angeles', 'Europe/Amsterdam', ltzy)", "as over ntzy, " +
+        "after CAST(ltzy AS TIMESTAMP_NTZ), which Spark puts under it"),
       // date_trunc (VARKA-670): the cut is checked, or its day guarded as year(ltzy)'s is.
       Row("date_trunc('SECOND', ltzy)", "the instant less what is past its second, in every " +
         "zone; so is a cut to a millisecond, and one to a microsecond is the instant",
@@ -2182,6 +2187,7 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
     Family("TIMESTAMP in the session time zone, in a condition", predicates = true, Seq(
       Row("hour(ltzy) > 12"),
       Row("CAST(ltzy AS DATE) = d"),
+      Row("CAST(ltzy AS TIME(6)) < TIME'12:00:00'"),
       Row("CAST(ntzy AS TIMESTAMP) < ltzy"),
       Row("CAST(dy AS TIMESTAMP) <= ltzy", domain = Some(dyDayBound)))),
     // The same fields as a filter's condition, where a batch the guard declines is the filter's

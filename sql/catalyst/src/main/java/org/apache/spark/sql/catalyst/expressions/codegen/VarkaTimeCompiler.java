@@ -510,21 +510,6 @@ final class VarkaTimeCompiler {
   }
 
   /**
-   * The microsecond of the day of the NTZ operand {@code ntz}. It runs the floor division by a
-   * day that {@code CAST(ntz AS DATE)} runs, but as a part of this family's own node: a switch
-   * covers the nodes its family claims (VARKA-318), and {@code hour(ntz)} holds no cast for the
-   * int arithmetic family to claim, as {@code year(ntz)} does.
-   */
-  private static Optional<VarkaVectorIR> ntzMicros(
-      Expression ntz,
-      VarkaSlotTable inputs,
-      VarkaSlotTable literals,
-      DeclineSink sink) {
-    return longOperand(ntz, inputs, literals, sink)
-        .map(t -> VarkaNodeCompiler.microsOfDay(t, sink));
-  }
-
-  /**
    * {@code CAST(time AS <integral>)}: Spark's {@code timeToLong}, the floor division of the
    * nanoseconds of the day by the nanoseconds of a second ({@code Cast.castToByte} and its kin).
    * The count is non-negative, so the truncating division is the floor, and its quotient is the
@@ -633,22 +618,32 @@ final class VarkaTimeCompiler {
       VarkaSlotTable inputs,
       VarkaSlotTable literals,
       DeclineSink sink) {
-    // The nanosecond of the day, under 2^47, so under the bound every TIME divisor is proven for.
-    Optional<VarkaVectorIR> n = ntzMicros(c.child(), inputs, literals, sink).map(v ->
-        new IntArith(IntOp.MUL, Overflow.WRAP, v,
-            sink.longSlot(DateTimeConstants.NANOS_PER_MICROS)));
-    if (n.isEmpty() || to.precision() >= TimeType.MICROS_PRECISION()) {
-      return n;
-    }
     // The truncation adds a second division by a long constant, which at two long lanes lowers
     // to the conversion form and ran slower than the row path there (VARKA-709). The untruncated
     // forms keep only the day's floor division, which measured a win there, and stay fused.
-    if (sink.declinesTwoLaneChecks()) {
-      return sink.decline(VarkaKernelPlan.TWO_LANE_NTZ_TIME_TRUNCATE_REASON, c);
+    return longOperand(c.child(), inputs, literals, sink).flatMap(t ->
+        truncatesAtTwoLanes(to, sink)
+            ? sink.decline(VarkaKernelPlan.TWO_LANE_NTZ_TIME_TRUNCATE_REASON, c)
+            : Optional.of(timeOfLocal(t, to, sink)));
+  }
+
+  /** Whether a cast to {@code to} truncates on a host of two long lanes, where it is refused. */
+  static boolean truncatesAtTwoLanes(TimeType to, DeclineSink sink) {
+    return to.precision() < TimeType.MICROS_PRECISION() && sink.declinesTwoLaneChecks();
+  }
+
+  /** The time of day of {@code local}, a local time in microseconds, truncated to {@code to}. */
+  static VarkaVectorIR timeOfLocal(VarkaVectorIR local, TimeType to, DeclineSink sink) {
+    // The nanosecond of the day, under 2^47, so under the bound every TIME divisor is proven for.
+    VarkaVectorIR nanos = new IntArith(IntOp.MUL, Overflow.WRAP,
+        VarkaNodeCompiler.microsOfDay(local, sink),
+        sink.longSlot(DateTimeConstants.NANOS_PER_MICROS));
+    if (to.precision() >= TimeType.MICROS_PRECISION()) {
+      return nanos;
     }
     long unit = Decimal.POW_10()[TimeType.NANOS_PRECISION() - to.precision()];
-    return n.map(v -> new IntArith(IntOp.MUL, Overflow.WRAP,
-        new ConstDivide(v, unit, DAY_OF_NANOS), sink.longSlot(unit)));
+    return new IntArith(IntOp.MUL, Overflow.WRAP,
+        new ConstDivide(nanos, unit, DAY_OF_NANOS), sink.longSlot(unit));
   }
 
   /**

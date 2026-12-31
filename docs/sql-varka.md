@@ -510,6 +510,9 @@ on a fourth kernel, which looks each instant's offset up in a table of the zone 
 every range looks up a class for each, so `numVarkaCacheHits` and `numVarkaCacheMisses` can count
 four for one kernel.
 
+The casts of a `TIMESTAMP` to `TIMESTAMP_NTZ` and to `TIME` fuse as the fields do: the first is the
+local time itself, and the second its time of day, cut to the precision of the `TIME`.
+
 The cast of a `TIMESTAMP_NTZ` column to `TIMESTAMP` fuses too (VARKA-690). It goes the other way: a
 kernel takes the offset away from the local time, and the range of a batch is of local times. A
 time that the clocks repeated is the earlier of its two instants, and one that they skipped moves
@@ -547,12 +550,14 @@ literal. They are the same two conversions in that zone, and do not read the ses
 adds the offset to the instant, and the second takes it away from the value read as a local time,
 with the rules of the cast of a `TIMESTAMP_NTZ` for a time that the clocks repeated or skipped.
 
-`convert_timezone` of a `TIMESTAMP_NTZ` fuses for two time zones given as literals. It is both
+`convert_timezone` fuses for two time zones given as literals. Of a `TIMESTAMP_NTZ` it is both
 conversions, one after the other: the instant of the local time in the first zone, by the same
 rules, and the local time of that instant in the second. With two arguments the first zone is the
 session's. Between equal zones it still moves a time that the clocks skipped. A batch follows as
 many changes in each zone as any other. Those of the second zone are counted from 18 hours before
 the batch's least local time to 18 hours after its greatest, where the first zone's offset changes.
+Of a `TIMESTAMP` it is the same over the local time in the session time zone, to which Spark casts
+the operand first.
 
 `date_trunc` of a `TIMESTAMP` fuses for a unit given as a literal. The offset of every zone is whole
 seconds, so a cut to a second or finer reads no zone. A longer unit cuts the local time, which then
@@ -609,7 +614,8 @@ What goes to the row engine:
   that names no zone goes there too, and raises Spark's error.
 * `date_trunc` whose unit is a column, and one whose unit is null or names none, which is null in
   every row. To `MONTH`, `QUARTER` and `YEAR` a batch with a year outside -12799 to 33134 goes there, under `value-range`.
-* `convert_timezone` of a `TIMESTAMP`, for now: Spark casts it to `TIMESTAMP_NTZ` first.
+* The cast of a `TIMESTAMP` to a `TIME` of fewer than six digits, on an x86 host whose 64-bit
+  vectors have two lanes, as that of a `TIMESTAMP_NTZ` does.
 * `make_timestamp` and its forms of six fields, whose seconds are a `DECIMAL`, or with a time zone
   that is a column. Over a date that is not a literal they go there in every zone on an x86 host
   whose 64-bit vectors have two lanes.

@@ -127,16 +127,16 @@ public enum VarkaFamily {
       + " fuses only as its fdlibm port, behind its emit flag, on by default, and otherwise"
       + " declines naming why"),
   /** {@code VarkaZoneCompiler}. */
-  ZONE("zone", "zone", "hour, minute and second of a TIMESTAMP and the cast of a TIMESTAMP to"
-      + " DATE, which the calendar fields of a TIMESTAMP read, each in the session time zone, and"
-      + " the cast of a TIMESTAMP_NTZ or of a DATE to TIMESTAMP, and a TIMESTAMP plus or minus an"
-      + " interval, and the difference of two TIMESTAMPs, and timestampadd of a TIMESTAMP and"
-      + " timestampdiff of two, under every zone; and from_utc_timestamp and"
-      + " to_utc_timestamp of a TIMESTAMP, each in the literal zone it is given, and"
-      + " convert_timezone of a TIMESTAMP_NTZ between two literal zones, and date_trunc of a"
-      + " TIMESTAMP to a literal unit, and make_timestamp and its forms of a date and a time, and"
-      + " the cast of a TIME to TIMESTAMP, and extract(SECOND) of a TIMESTAMP, and time_bucket of a"
-      + " TIMESTAMP by a day-time width under a day or of whole days"),
+  ZONE("zone", "zone", "hour, minute and second of a TIMESTAMP and the cast of a TIMESTAMP to DATE,"
+      + " which the calendar fields of a TIMESTAMP read, and to TIMESTAMP_NTZ and TIME, each in the"
+      + " session time zone, and the cast of a TIMESTAMP_NTZ or of a DATE to TIMESTAMP, and a"
+      + " TIMESTAMP plus or minus an interval, and the difference of two TIMESTAMPs, and"
+      + " timestampadd of a TIMESTAMP and timestampdiff of two, under every zone; and"
+      + " from_utc_timestamp and to_utc_timestamp of a TIMESTAMP, each in the literal zone it is"
+      + " given, and convert_timezone of either timestamp between two literal zones, and date_trunc"
+      + " of a TIMESTAMP to a literal unit, and make_timestamp and its forms of a date and a time,"
+      + " and the cast of a TIME to TIMESTAMP, and extract(SECOND) of a TIMESTAMP, and time_bucket"
+      + " of a TIMESTAMP by a day-time width under a day or of whole days"),
   /** {@code VarkaHashCompiler}. */
   HASH("hash", "hash", "hash and xxhash64 over boolean, tinyint, smallint, int, bigint, float,"
       + " double, date, timestamp, timestamp_ntz, time, the interval types and a decimal of"
