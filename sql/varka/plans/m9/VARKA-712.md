@@ -612,6 +612,13 @@ GitHub's Arm runner is no longer one core. The suites below ran on the N2, but f
 | `VarkaTwoLaneDefault128Suite`, `VarkaTwoLaneHost128Suite`, `VarkaTwoLaneConditionSuite` | b065, b065, b060 | 11 of the first cancel, "not x86"; its session default and the other two passed |
 | `VarkaAvx2SelectSuite`, `VarkaShapeCacheSuite` | b063, b059 | passed |
 
+Section 2 item 3 names two suites outside the matrix. `VarkaOperatorCensusSuite` ran on the N2 in
+the width audit's run below, 7 passed and 2 cancelled: its `UseAVX` cells hold x86's levels ("UseAVX
+is an x86 flag", a true reason there), and "a host of 128 bits prefers one of the two" for the call
+site of two species. `VarkaWidthAuditSuite` passes its two x86-only readings by design. Other suites
+cancel on Arm too, such as `VarkaMathExactSuite` and `VarkaSinCosPortSuite`, where HotSpot's `Math`
+is not the x86 stub; they are not item 3's.
+
 The masked form read no allocation at all, so on this core C2 compiles it. Whether the pass should
 take it there is a question of speed, which the Arm run of `VarkaLongRangeBenchmark` that row 811
 still owes can answer (`VARKA-811.md` 9.7).
