@@ -79,7 +79,7 @@ VARKA-68 also admits the algebra whose operands and result are both intervals:
 and, in `ADD_MONTHS`' month-count position, `d - ym_col`. None of these has a
 wrapping form - Spark computes every one with `addExact`, `subtractExact`,
 `negateExact` or `multiplyExact` whatever the session's ANSI mode - so the check
-is unconditional and only a compile-time bound takes it off. A checked int `*`
+is unconditional and, but for `ym * k`, only a compile-time bound takes it off. A checked int `*`
 keeps its check through the high-word test (VARKA-95), but the interval `*` does
 not take it. For an integral literal `k` the month count of `ym * k` is
 range-guarded to the ints whose product fits (VARKA-103), and a column factor

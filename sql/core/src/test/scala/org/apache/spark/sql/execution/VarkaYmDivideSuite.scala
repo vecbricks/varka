@@ -222,21 +222,16 @@ class VarkaYmDivideSuite extends QueryTest with VarkaMaybeThrows with VarkaTestW
    * the answer is rows the kernel serves the query; the raise is the row engine's, after the
    * kernel declined the batch the checked arithmetic could not finish.
    */
-  private def checkComposed(query: String, table: String, raises: Boolean,
-      fuses: Boolean = true): Unit = {
+  private def checkComposed(query: String, table: String, raises: Boolean): Unit = {
     val sql = query.replace("TABLE", table)
     val (onVarka, plan) = runOutcome(varkaSpark, sql)
     val onSpark = expectedOutcome(sql, plan)
     VarkaMaybeThrows.difference(onSpark, onVarka).foreach(d => fail(s"$sql\n$d"))
     assert(onSpark.isInstanceOf[VarkaMaybeThrows.Raised] === raises, s"$sql: $onSpark")
-    if (fuses) {
-      // The plan is the executed one even when the query raised: the kernel is in it, and the
-      // raise came out of the row engine after the kernel declined the batch.
-      assertFused(plan.get)
-      if (!raises) assertKernelsRan(plan.get)
-    } else {
-      assertNotFused(plan.get)
-    }
+    // The plan is the executed one even when the query raised: the kernel is in it, and the
+    // raise came out of the row engine after the kernel declined the batch.
+    assertFused(plan.get)
+    if (!raises) assertKernelsRan(plan.get)
   }
 
   test("a division over a checked sum, product, literal interval or narrowing answers or " +

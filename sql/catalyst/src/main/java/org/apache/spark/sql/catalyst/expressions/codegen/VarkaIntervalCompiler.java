@@ -223,7 +223,8 @@ public final class VarkaIntervalCompiler {
       // one of them is checked in every evaluation mode - Spark computes them with `addExact`,
       // `subtractExact`, `negateExact` and `multiplyExact` - so the mode is `FAIL`, or `NULL` in
       // the `try_` form of an add, a subtract, a product or a quotient (`ownError`), and the
-      // bound is the only thing that takes the check off.
+      // bound is the only thing that takes the check off, but for a product by an integral literal,
+      // which a range guard ahead of a wrapping multiply checks (`yearMonthTimesLiteral`).
       case Add a when a.dataType() instanceof YearMonthIntervalType ->
           () -> intervalArith(IntOp.ADD, a.left(), a.right(), a, inputs, literals, sink);
       case Subtract s when s.dataType() instanceof YearMonthIntervalType ->

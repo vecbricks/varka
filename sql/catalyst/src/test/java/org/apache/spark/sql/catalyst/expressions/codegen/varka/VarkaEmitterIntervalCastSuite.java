@@ -54,11 +54,14 @@ import org.apache.spark.sql.catalyst.expressions.ExtractANSIIntervalDays;
 import org.apache.spark.sql.catalyst.expressions.GenericInternalRow;
 import org.apache.spark.sql.catalyst.expressions.InterpretedUnsafeProjection;
 import org.apache.spark.sql.catalyst.expressions.Literal;
+import org.apache.spark.sql.catalyst.expressions.MakeYMInterval;
+import org.apache.spark.sql.catalyst.expressions.Month;
 import org.apache.spark.sql.catalyst.expressions.MultiplyDTInterval;
 import org.apache.spark.sql.catalyst.expressions.MultiplyYMInterval;
 import org.apache.spark.sql.catalyst.expressions.NumericEvalContext$;
 import org.apache.spark.sql.catalyst.expressions.Subtract;
 import org.apache.spark.sql.catalyst.expressions.UnsafeProjection;
+import org.apache.spark.sql.catalyst.expressions.Year;
 import org.apache.spark.sql.catalyst.expressions.codegen.CompiledVarkaProjection;
 import org.apache.spark.sql.catalyst.expressions.codegen.GenerateUnsafeProjection;
 import org.apache.spark.sql.catalyst.expressions.codegen.VarkaExpressionCompiler;
@@ -375,7 +378,7 @@ public final class VarkaEmitterIntervalCastSuite {
   void yearMonthTimesLiteral() {
     Attribute ym = VarkaSqlResolve.column("ym", new YearMonthIntervalType(
         YearMonthIntervalType.YEAR(), YearMonthIntervalType.MONTH()));
-    for (long k : new long[] {2, -2, 3, Integer.MIN_VALUE, 1L << 31}) {
+    for (long k : new long[] {2, -2, 3, Integer.MIN_VALUE, 1L << 31, (1L << 32) + 3}) {
       Literal factor = k == (int) k ? new Literal((int) k, DataTypes.IntegerType)
           : new Literal(k, DataTypes.LongType);
       Kernel kernel = kernel(new MultiplyYMInterval(ym, factor, false), List.of(ym));
@@ -393,6 +396,18 @@ public final class VarkaEmitterIntervalCastSuite {
           .filter(x -> x >= Integer.MIN_VALUE && x <= Integer.MAX_VALUE).toArray();
       assertTrue(nulling.answers(ends), "try_multiply, k = " + k);
     }
+  }
+
+  @Test
+  @DisplayName("ym * (2^32 + 3) over a bounded operand keeps the guard, though its low bits are 3")
+  void factorWithSmallLowBitsKeepsTheGuard() {
+    Attribute d = VarkaSqlResolve.column("d", DataTypes.DateType);
+    var ym = new MakeYMInterval(new Year(d), new Month(d));
+    long k = (1L << 32) + 3;
+    Kernel kernel = kernel(new MultiplyYMInterval(ym, new Literal(k, DataTypes.LongType), false),
+        List.of(d));
+    assertNotEquals(0, kernel.status(new long[] {0}), "1970-01 is 23641 months, which times "
+        + k + " leaves the int");
   }
 
   @Test

@@ -3335,10 +3335,11 @@ final class VarkaProofFiles {
 
   /**
    * The literal factors of {@code ym * k} it proves the month count's guard for, the int lane's
-   * twin: the coverage row's and the tests', a {@code BIGINT} one past the int among them.
+   * twin: the coverage row's and the tests', {@code BIGINT} ones past the int among them, one of
+   * them with the low bits of 3.
    */
   static final List<Long> YM_FACTORS = List.of(2L, -2L, 3L, -1L, (long) Integer.MIN_VALUE,
-      (long) Integer.MAX_VALUE, 1L << 31, Long.MIN_VALUE);
+      (long) Integer.MAX_VALUE, 1L << 31, (1L << 32) + 3, Long.MIN_VALUE);
 
   /**
    * {@code dt_arith.smt2}: the range guard {@code VarkaIntervalCompiler.dayTimeMultiply} puts
@@ -3366,10 +3367,10 @@ final class VarkaProofFiles {
         ; shows that the guard admits x exactly when the true product is in the lane, and that
         ; under the guard the wrapping product is the true one; and, beside them, that a bound
         ; moved one further out admits a product past the lane, and that the symmetric bound
-        ; +-(MAX / |k|) refuses one inside it - rendered only for k = 2, -2, Integer.MIN_VALUE
-        ; and, at the long lane, Long.MIN_VALUE, the factors whose product that reaches the
-        ; lane's least value exactly lies outside the symmetric bound. Last, the quotients by a
-        ; divisor of a day and the decimal literal forms (VARKA-103 2.4), below.
+        ; +-(MAX / |k|) refuses one inside it - rendered only for k = 2, -2, Integer.MIN_VALUE,
+        ; 2^31 at the int lane and Long.MIN_VALUE at the long lane, the factors whose product
+        ; that reaches the lane's least value exactly lies outside the symmetric bound. Last, the
+        ; quotients by a divisor of a day and the decimal literal forms (VARKA-103 2.4), below.
         """);
     // ALL rather than QF_NIA: every claim is linear, multiplies and divides by constants, and
     // under QF_NIA cvc5 answers unknown on the day split's checks in the 10 s limit, where under
@@ -3574,6 +3575,7 @@ final class VarkaProofFiles {
     // Long.MIN_VALUE only at the long lane: at the int lane its product stays in the lane only
     // at x = 0, which the symmetric bound +-0 admits.
     if (k == 2 || k == -2 || k == Integer.MIN_VALUE
+        || (k == 1L << 31 && least == Integer.MIN_VALUE)
         || (k == Long.MIN_VALUE && least == Long.MIN_VALUE)) {
       long m = greatest / Math.abs(k);
       check(out, lane + " k = " + k + ": the symmetric bound +-" + m + " refuses a product "
