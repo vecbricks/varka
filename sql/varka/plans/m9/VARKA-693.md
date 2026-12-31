@@ -355,6 +355,8 @@ changes. It is written without a JVM, so nothing here has run.
   pinned alone. A run that finds another number is read before a pin moves.
 - **The evaluator did not change.** It asks each program's view for its table, and the view of a
   node of local times answers with that of local times.
+- **The warm-up calls `LongVector.max(long)`,** the one method of the Vector API that no kernel
+  called before these. `VarkaWarmupReachSuite` found it cold in CI.
 - **The 23 skip lines are gone,** with their group. `docs/sql-varka.md` stays as it is until part
   c.
 - **Owed:** Build; the option matrix with its arm `zoneForm=TABLE`, which reads those 23 tests for
