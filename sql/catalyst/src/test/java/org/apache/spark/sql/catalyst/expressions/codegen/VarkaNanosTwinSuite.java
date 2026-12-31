@@ -317,4 +317,43 @@ public final class VarkaNanosTwinSuite {
       }
     }
   }
+
+  @Test
+  @DisplayName("time_bucket is the first word's bucket, and its second word is the origin's 0")
+  void buckets() {
+    for (boolean instant : List.of(false, true)) {
+      DataType micros = instant ? DataTypes.TimestampType : DataTypes.TimestampNTZType;
+      DataType nanos = instant ? new TimestampLTZNanosType(7) : new TimestampNTZNanosType(7);
+      var widths = new ArrayList<>(List.of("'15' MINUTE", "'1' DAY", "'7' DAY", "'7' SECOND"));
+      if (!instant) {
+        widths.add("'1' MONTH");
+      }
+      for (String width : widths) {
+        for (String origin : List.of("", ", CAST(DATE '2021-01-03' AS %s)")) {
+          String sql = "time_bucket(INTERVAL " + width + ", t" + origin + ")";
+          var twin = words(micros, sql.formatted(micros.sql()), true);
+          var form = words(nanos, sql.formatted(nanos.sql()), true);
+          assertEquals(twin.get(0), form.get(0), sql);
+          var zero = (BitOp) ((NarrowLane) form.get(1)).child();
+          assertEquals(new ColumnRef(0, LaneType.LONG), zero.left(), sql);
+          assertInstanceOf(LiteralSlot.class, zero.right(), sql);
+        }
+      }
+    }
+  }
+
+  @Test
+  @DisplayName("time_bucket declines an origin between two microseconds, and a null one")
+  void bucketOrigins() {
+    for (DataType type : List.of(new TimestampNTZNanosType(9), new TimestampLTZNanosType(9))) {
+      var columns = columns(type);
+      for (String origin : List.of("'2021-01-01 00:00:00.000000001'", "NULL")) {
+        String sql =
+            "time_bucket(INTERVAL '1' HOUR, t, CAST(" + origin + " AS " + type.sql() + "))";
+        assertEquals(VarkaNanosCompiler.BETWEEN_MICROS_ORIGIN_REASON,
+            VarkaExpressionCompiler.declines(entry(columns, sql, true), columns,
+                VarkaMatrixRuns.BASE).get(0).reason(), sql);
+      }
+    }
+  }
 }

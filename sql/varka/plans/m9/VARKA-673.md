@@ -34,9 +34,7 @@ start is before `m`, it is not after `m - 1`, so both have one bucket. Checked i
 Spark's two calls and against exact floor division in nanoseconds: 6,073,312 cases, with every pair
 of second words, widths of 1 to 13 microseconds and wide random ones.
 
-The argument needs starts that increase with the instant. A width of a day or more in a zone whose
-offset changes has a counterexample: where the clock goes back across midnight, the microsecond
-before the change has the later local date. Part b declines a second word there (3.2).
+The default origin's `on` is 0, and then `n < on` never holds: the bucket is the first word's.
 
 ## 3. The design
 
@@ -45,20 +43,20 @@ before the change has the later local date. Part b declines a second word there 
 - **a.** Tests. The twin of a form is the same SQL over the microsecond type. The two must compile
   to equal trees, literals, bounds and zones, in both ANSI modes and at each precision, the only
   difference being that the kernel reads the struct's first word where the twin reads its column.
-- **b.** `time_bucket` compiles as the microsecond `TimeBucket` over the first word and the origin's
-  first word, and so keeps the twin's guards, refusals and reasons. The second root is the origin's
-  second word, valid on the rows the first is. The default origin's second word is 0, no row is
-  below it, and the twin's tree is unchanged. For another origin the operand is
-  `m + ((n - on) >> 63)`, a checked sum.
+- **b.** `time_bucket` compiles as the microsecond `TimeBucket` over the first word and the origin's,
+  where the origin's second word is 0, and so keeps the twin's guards, refusals and reasons. The
+  second root is 0, valid on the rows the operand is.
 
 ### 3.2 What is deliberately unchanged
 
 - `extract(SECOND)`: 699g, with the decimal pair.
 - What the twin declines: a year-month width over a `TIMESTAMP`, and a width past a day that is not
   whole days in a zone whose offset changes.
-- A width of a day or more in such a zone, with an origin whose second word is not 0: the operand
-  then holds the widened short, for which `VarkaOperandRange` has no rule, so the zone's node
-  declines it. That refusal is wanted for the reason in section 2, so a test pins it.
+- An origin between two microseconds. Its operand would be `m + ((n - on) >> 63)`, four nodes over
+  a `SHORT` lane, and a tree with that lane may be 16 nodes deep (`VarkaEmitBudget.chainDepthCap`);
+  a bucket of minutes from an origin takes 13 more. And in a zone whose offset changes the rule of
+  section 2 fails for a width of a day or more: where the clock goes back across midnight, the
+  microsecond before the change has the later local date. The row engine answers such an origin.
 
 ### 3.3 Registered op counts
 
@@ -82,13 +80,13 @@ The library has no bucket function.
 - `VarkaNanosTwinSuite`: part a's equality of kernels, which is why the answers need no sweep.
 - `VarkaNanosFieldsSuite`: each form as a query on the two sessions, alone in its projection, in a
   zone of one offset and across both changes of America/Los_Angeles in 2021, in both ANSI modes.
-- Part b: the answers against the row engine with origins below, at and above the rows' second
-  word, on a bucket's start and one microsecond either side; the pinned refusal; a null row.
+- Part b: the first word's tree is the twin's; the answers of each width against the row engine, in
+  both zones; an origin between two microseconds and a null one, whose reason is pinned.
 
 ## 6. Measurement
 
 None for part a: the kernels are the twins', and `VarkaTimestampNanosFieldsBaselineBenchmark` lists
-the fields as fused already. Part b adds sections of `time_bucket` to the functions' benchmark.
+the fields as fused already. Part b adds a section of `time_bucket` to the functions' benchmark.
 
 ## 7. Risks
 
@@ -103,3 +101,6 @@ a, then b on row 674's part b; c with 699c. The row is done when c is.
 
 *Part a, 31 December 2026.* Built. The premise that this row had fields left to fuse was wrong: 699a2
 had fused them. No Java ran.
+
+*Part b, 31 December 2026.* Built. The carry for an origin between two microseconds was designed and
+left out, for its depth (3.2). No Java ran.

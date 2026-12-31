@@ -77,6 +77,7 @@ public class VarkaTimestampNanosFunctionsBaselineBenchmark extends VarkaTimestam
         Form.nanosWide("timestampadd(DAY, q#, ts@)"),
         Form.nanos("date_trunc('DAY', ts@)", "", Fusion.WHOLE),
         Form.nanos("date_trunc('MICROSECOND', ts@)", "", Fusion.WHOLE),
+        Form.nanos("time_bucket(INTERVAL '1' DAY, ts@)", "", Fusion.WHOLE),
         Form.nanos("from_utc_timestamp(ts@, 'Europe/Amsterdam')", "", Fusion.WHOLE),
         Form.nanos("to_utc_timestamp(ts@, 'Europe/Amsterdam')", "", Fusion.WHOLE),
         Form.nanosNtz("nt@ + INTERVAL '1' DAY", "", Fusion.WHOLE),
