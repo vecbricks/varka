@@ -71,9 +71,9 @@ import org.apache.spark.sql.types.DecimalType;
  *
  * <p>A form's draw stays among the rows its kernel must answer, half of it beside the halves where
  * a quotient's rounding turns. Every combination of a form's edges, the ends of the long among
- * them, runs besides in a batch of its own: the kernel must decline a row Spark raises on, and
- * answer or decline the others. The faults planted in these lowerings must each fail the Build's
- * part.
+ * them, runs besides alone and in a longer batch, in its loop and in its tail: the kernel must
+ * decline a row Spark raises on, and answer or decline the others. The faults planted in these
+ * lowerings must each fail the Build's part.
  */
 @VarkaSuite(ownJvm = true)
 public final class VarkaDayTimeSweepSuite {
@@ -92,9 +92,16 @@ public final class VarkaDayTimeSweepSuite {
 
   private static final DataType DT = new DayTimeIntervalType((byte) 0, (byte) 3);
 
-  /** The long conversions' level, at which every form compiles; the answers do not depend on it. */
-  private static final VarkaEmitOptions OPTIONS =
-      VarkaMatrixRuns.BASE.withUseAVX(VarkaEmitOptions.AVX512_LEVEL);
+  /**
+   * The long conversions' level, at which every form compiles; the answers do not depend on it.
+   * The overflow check is on under every configuration, since {@code make_dt_interval}'s sums wrap
+   * without it.
+   */
+  private static final VarkaEmitOptions OPTIONS = VarkaMatrixRuns.BASE
+      .withUseAVX(VarkaEmitOptions.AVX512_LEVEL).withCheckIntOverflow(true);
+
+  /** The batch an edge row sits in: two groups of 64 rows, a loop at any width, and three more. */
+  private static final int EDGE_BATCH = 131;
 
   /** Fills a row's inputs, a decimal's as its unscaled value. */
   private interface Draw {
@@ -116,22 +123,28 @@ public final class VarkaDayTimeSweepSuite {
       (rnd, row) -> row[0] = near(rnd, DAY, 0, MAX));
 
   private static final Form BY_24 = byLiteral("dt / 24", new Literal(24, DataTypes.IntegerType),
-      false, 24, MIN, MAX);
+      false, 24, new long[] {12}, MIN, MAX);
 
   private static final List<Form> FORMS = List.of(EXTRACT_DAY, BY_24,
-      byLiteral("dt * 3", new Literal(3, DataTypes.IntegerType), true, 1,
+      byLiteral("dt * 3", new Literal(3, DataTypes.IntegerType), true, 1, new long[] {0},
           VarkaIntervalCompiler.dayTimeProductBounds(3)),
-      byLiteral("dt * 1.5", decimal("1.5"), true, 2,
+      byLiteral("dt * 1.5", decimal("1.5"), true, 2, new long[] {1},
           VarkaIntervalCompiler.dayTimeProductBounds(3)),
-      byLiteral("dt / 1.5", decimal("1.5"), false, 3,
+      byLiteral("dt / 1.5", decimal("1.5"), false, 3, new long[] {1},
           VarkaIntervalCompiler.dayTimeProductBounds(2)),
-      byLiteral("dt / 7", new Literal(7, DataTypes.IntegerType), false, 7,
+      byLiteral("dt / 7", new Literal(7, DataTypes.IntegerType), false, 7, new long[] {3},
           -halfUpLimit(1, 7), halfUpLimit(1, 7)),
-      byLiteral("dt / 1.3", decimal("1.3"), false, 13, -halfUpLimit(10, 13), halfUpLimit(10, 13)),
+      // 10 * x leaves 6 and 7 of 13, either side of the half, where x leaves 11 and 2.
+      byLiteral("dt / 1.3", decimal("1.3"), false, 13, new long[] {2, 11}, -halfUpLimit(10, 13),
+          halfUpLimit(10, 13)),
       byColumn(), byDecimalColumn(18, 2), byDecimalColumn(18, 6), quotient(), makeInterval());
 
-  /** {@code dt * k}, or {@code dt / k}, whose kernel answers from {@code bounds[0]} on. */
-  private static Form byLiteral(String name, Literal k, boolean product, long halves,
+  /**
+   * {@code dt * k}, or {@code dt / k}, whose kernel answers from {@code bounds[0]} to
+   * {@code bounds[1]}, and which rounds the other way beside the multiples of {@code step} plus one
+   * of {@code pasts}.
+   */
+  private static Form byLiteral(String name, Literal k, boolean product, long step, long[] pasts,
       long... bounds) {
     long most = bounds[1];
     long[] edges = LongStream.concat(LongStream.of(DT_EDGES), LongStream.of(bounds[0], bounds[1],
@@ -141,13 +154,17 @@ public final class VarkaDayTimeSweepSuite {
         in -> product ? new MultiplyDTInterval(in.get(0), k, false)
             : new DivideDTInterval(in.get(0), k, false),
         new long[][] {edges}, row -> bounds[0] <= row[0] && row[0] <= bounds[1],
-        (rnd, row) -> row[0] = near(rnd, halves, halves >> 1, most));
+        (rnd, row) -> row[0] = near(rnd, step, pasts[rnd.nextInt(pasts.length)], most));
   }
 
   private static Form byColumn() {
+    // Half the magnitude of the greatest divisors and of the least one is 2^62 or beside it.
+    long half = 1L << 62;
+    long[] edges = LongStream.concat(LongStream.of(DT_EDGES), LongStream.of(-half - 1, -half,
+        -half + 1, half - 1, half, half + 1)).toArray();
     return new Form("dt / l", List.of(DT, DataTypes.LongType),
         in -> new DivideDTInterval(in.get(0), in.get(1), false),
-        new long[][] {DT_EDGES, {MIN, MIN + 1, -7, -2, -1, 0, 1, 2, 7, MAX - 1, MAX}},
+        new long[][] {edges, {MIN, MIN + 1, -7, -2, -1, 0, 1, 2, 7, MAX - 1, MAX}},
         row -> row[1] != 0 && !(row[0] == MIN && row[1] == -1),
         (rnd, row) -> {
           row[1] = nonZero(rnd, MAX);
@@ -253,10 +270,10 @@ public final class VarkaDayTimeSweepSuite {
    * plus {@code past}, {@code 0 <= past < step}.
    */
   private static long near(SplittableRandom rnd, long step, long past, long most) {
-    long count = step <= 0 ? 0 : most / step - 1;
-    if (count <= 0 || rnd.nextBoolean()) {
+    if (past >= most || rnd.nextBoolean()) {
       return bounded(rnd, most);
     }
+    long count = (most - past - 1) / step + 1;
     long v = (rnd.nextLong(count) >> rnd.nextInt(Long.SIZE - 1)) * step + past
         + rnd.nextInt(3) - 1;
     return rnd.nextBoolean() ? v : -v;
@@ -289,8 +306,17 @@ public final class VarkaDayTimeSweepSuite {
         case DAYS_ADDED_LAST -> makeInterval();
       };
       if (form != null) {
+        // The wrong answer the fault gives, and not a declined batch, which any fault may cause.
+        String wrong = switch (fault) {
+          case NONE -> "";
+          case DAY_BY_MAGNITUDE -> "valid true, for -106751991";
+          case HALF_UP_BIAS_UNSIGNED -> "[-36]: -1, valid true, for -2";
+          case HALF_BY_WRAPPING_SUM -> "[" + MIN + ", " + MIN + "]: 2, valid true, for 1";
+          case DAYS_ADDED_LAST -> "where Spark raises";
+        };
         try (var kernel = new Kernel(form, fault)) {
-          assertTrue(kernel.edges().isPresent(), fault + " passes the edges of " + form.name());
+          String found = kernel.edges().orElse("no wrong row");
+          assertTrue(found.contains(wrong), fault + " in " + form.name() + ": " + found);
         }
       }
     }
@@ -305,10 +331,11 @@ public final class VarkaDayTimeSweepSuite {
     private final VarkaEmitterFixtures.Loaded loaded;
     private final int[] ints;
     private final long[] longs;
+    private final VarkaEmitOptions options;
 
     Kernel(Form form, IntervalFault fault) {
       this.form = form;
-      var options = OPTIONS.withIntervalFault(fault);
+      this.options = OPTIONS.withIntervalFault(fault);
       var columns = new ArrayList<Attribute>();
       for (int c = 0; c < form.types().size(); c++) {
         columns.add(VarkaSqlResolve.column("c" + c, form.types().get(c)));
@@ -329,7 +356,10 @@ public final class VarkaDayTimeSweepSuite {
       loaded.loader().release();
     }
 
-    /** The first wrong row among the combinations of the edges, each a batch of one row. */
+    /**
+     * The first wrong row among the combinations of the edges: each alone, then in a batch of
+     * drawn rows in the loop, in the loop beside a null row, and in the tail.
+     */
     Optional<String> edges() {
       var rows = new ArrayList<long[]>(List.of(new long[form.types().size()]));
       for (int c = 0; c < form.types().size(); c++) {
@@ -344,26 +374,44 @@ public final class VarkaDayTimeSweepSuite {
         rows = longer;
       }
       Expression spark = spark();
+      var rnd = new SplittableRandom(103);
       for (long[] row : rows) {
-        try (Arena arena = Arena.ofConfined()) {
-          var batch = new Batch(arena, 1);
-          batch.set(0, row, -1);
-          int status = batch.run();
-          Answer expected = answer(spark, row);
-          String at = form.name() + " at " + Arrays.toString(row) + ": ";
-          if (status != 0) {
-            if (form.admitted().test(row)) {
-              return Optional.of(at + "declined with status " + status);
-            }
-          } else if (expected.raises()) {
-            return Optional.of(at + batch.value(0) + " where Spark raises");
-          } else if (!batch.valid(0) || batch.value(0) != expected.value()) {
-            return Optional.of(at + batch.value(0) + ", valid " + batch.valid(0) + ", for "
-                + expected.value());
-          }
+        Answer expected = answer(spark, row);
+        Optional<String> wrong = edge(row, expected, 1, 0, -1, rnd)
+            .or(() -> edge(row, expected, EDGE_BATCH, 70, -1, rnd))
+            .or(() -> edge(row, expected, EDGE_BATCH, 70, 3, rnd))
+            .or(() -> edge(row, expected, EDGE_BATCH, EDGE_BATCH - 1, -1, rnd));
+        if (wrong.isPresent()) {
+          return wrong;
         }
       }
       return Optional.empty();
+    }
+
+    /** What is wrong with {@code row} at {@code at} among drawn rows, one of them null if any. */
+    private Optional<String> edge(long[] row, Answer expected, int length, int at, int nullRow,
+        SplittableRandom rnd) {
+      try (Arena arena = Arena.ofConfined()) {
+        var batch = new Batch(arena, length);
+        var drawn = new long[row.length];
+        for (int i = 0; i < length; i++) {
+          form.draw().fill(rnd, drawn);
+          batch.set(i, i == at ? row : drawn, i == nullRow ? 0 : -1);
+        }
+        int status = batch.run();
+        String where = form.name() + ", row " + at + " of " + length + " at "
+            + Arrays.toString(row) + ": ";
+        if (status != 0) {
+          return form.admitted().test(row)
+              ? Optional.of(where + "declined with status " + status) : Optional.empty();
+        }
+        if (expected.raises()) {
+          return Optional.of(where + batch.value(at) + " where Spark raises");
+        }
+        return batch.valid(at) && batch.value(at) == expected.value() ? Optional.empty()
+            : Optional.of(where + batch.value(at) + ", valid " + batch.valid(at) + ", for "
+                + expected.value());
+      }
     }
 
     /** The first wrong row of {@code count} drawn ones, every other batch with null rows. */
@@ -373,8 +421,9 @@ public final class VarkaDayTimeSweepSuite {
     }
 
     private Optional<String> drawnBatch(long k) {
-      // The multiplier spreads the batches' seeds, whose streams otherwise start side by side.
-      var rnd = new SplittableRandom(103 + k * 0x9E3779B97F4A7C15L);
+      // Consecutive seeds: a stream steps by the generator's own odd constant and mixes each
+      // state, so only seeds a multiple of that constant apart would repeat each other's rows.
+      var rnd = new SplittableRandom(103 + k);
       int columns = form.types().size();
       var rows = new long[BATCH][columns];
       var nulls = new int[BATCH];
@@ -459,7 +508,8 @@ public final class VarkaDayTimeSweepSuite {
           validity[c] = arena.allocate((length + 7) / 8L, 8);
         }
         this.out = arena.allocate(length * 8L, 8);
-        this.outValidity = arena.allocate((length + 7) / 8L, 8);
+        this.outValidity = arena.allocate(
+            VarkaEmitterFixtures.outputValidityBytes(options, length), 8);
       }
 
       private int width(int c) {
