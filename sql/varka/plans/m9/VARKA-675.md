@@ -86,7 +86,7 @@ None new.
 | :--- | :--- | :--- | :--- |
 | a | `varka-675a-epoch-counts` | `unix_seconds`, `unix_millis`, `unix_micros` | row 699's a2; row 673's part a for its tests |
 | b | `varka-675b-kept-word` | the interval sums, `timestampadd` from a microsecond up, `date_trunc`, the zone functions | row 674's part b, which writes any form's two words |
-| c | to be named | `timestampadd` of nanoseconds, `timestamp_nanos` of an integral count, `unix_nanos` | b; the decimal pair of row 699's part g |
+| c | `varka-675c-nanosecond-counts` | `timestampadd` of nanoseconds, `timestamp_nanos` of an integral count, `unix_nanos` | b; the decimal pair of row 699's part g |
 | d | with 699c | the coverage rows and the census cells | 699c |
 
 ## 5. Tests, and what each is for
@@ -121,3 +121,12 @@ a; b after row 674's part b; c; d with 699c. The row is done when d is.
 *Part b, 31 December 2026.* Built as designed. `date_trunc`, `from_utc_timestamp` and
 `to_utc_timestamp` have no form over a microsecond `TIMESTAMP_NTZ`: over a `TIMESTAMP_NTZ(p)` the
 twin is the `TIMESTAMP` form over the local time read in UTC. No Java ran.
+
+*Part c, 31 December 2026.* `timestampadd(NANOSECOND)` and `timestamp_nanos` of an integral count are
+built. A column's count is guarded to 2^51 nanoseconds, 26 days, so that one division under 2^52
+gives the quotient and the remainder; a batch past it goes to the row engine. The split of any long
+takes five nodes more, and a tree with a `SHORT` lane may be 16 deep. Not built: `unix_nanos`, which
+needs row 699's decimal pair (part g), and `timestamp_nanos` of a `DECIMAL`. At two long
+lanes a guarded count and `timestamp_nanos` decline as `timestamp_millis` and `unix_millis` do, by
+analogy and not by a run of their own. A sum over another such sum declines, since each word reads
+both words below it and a chain would double. `nanos_count.smt2` proves the split and the carry. No Java ran.

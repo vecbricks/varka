@@ -19,6 +19,7 @@ package org.apache.spark.sql.execution.benchmark;
 import java.util.List;
 import java.util.Map;
 
+import org.apache.spark.sql.execution.VarkaSessionEmit;
 import org.apache.spark.sql.internal.SQLConf;
 
 /**
@@ -68,7 +69,7 @@ public class VarkaTimestampNanosBaselineBenchmark extends VarkaTimestampBaseline
         Form.nanos("CASE WHEN ts@ < ts2@ THEN ts@ ELSE ts2@ END", "", Fusion.NONE),
         Form.nanos("unix_nanos(ts@)", "", Fusion.NONE),
         Form.nanos("unix_micros(ts@)", "", Fusion.WHOLE),
-        Form.nanos("timestamp_nanos(ns@)", "", Fusion.NONE),
+        Form.nanos("timestamp_nanos(ns@)", "", Fusion.WHOLE),
         Form.nanosNtz("nt@", "nt@ < nt2@", filter),
         Form.nanosNtz("least(nt@, nt2@)", "", Fusion.NONE),
         Form.nanosNtz("CASE WHEN nt@ < nt2@ THEN nt@ ELSE nt2@ END", "", Fusion.NONE),
@@ -105,5 +106,13 @@ public class VarkaTimestampNanosBaselineBenchmark extends VarkaTimestampBaseline
   @Override
   List<Timed> timed(boolean declinesLongConditions) {
     return grid(VIEW, forms(declinesLongConditions));
+  }
+
+  /** {@code timestamp_nanos} divides by a long constant, which some hosts refuse by their level. */
+  @Override
+  List<Timed> timed(VarkaSessionEmit emit) {
+    List<Timed> all = super.timed(emit);
+    return VarkaTimestampNtzArithmeticBaselineBenchmark.declinesBucket(emit)
+        ? refusing(all, t -> t.title().contains("timestamp_nanos(")) : all;
   }
 }
