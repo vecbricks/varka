@@ -21,6 +21,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -30,6 +31,7 @@ import scala.jdk.javaapi.CollectionConverters;
 
 import org.apache.spark.sql.catalyst.expressions.Attribute;
 import org.apache.spark.sql.catalyst.expressions.NamedExpression;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaAdmission;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDerivedKind;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaFamily;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMatrixRuns;
@@ -135,5 +137,27 @@ public final class VarkaNanosTwinSuite {
         "trunc(t, 'WEEK')", "date_add(t, 1)", "date_add(t, i)", "dateadd(t, i)", "date_sub(t, i)",
         "datediff(t, t2)", "date_diff(t, t2)", "datediff(t, DATE '2021-03-14')",
         "add_months(t, 1)", "add_months(t, i)"));
+  }
+
+  @Test
+  @DisplayName("the counts of seconds, milliseconds and microseconds since the epoch")
+  void epochCounts() {
+    assertTwins(List.of("unix_seconds(t)", "unix_millis(t)", "unix_micros(t)",
+        "unix_seconds(t) - unix_seconds(t2)"));
+  }
+
+  @Test
+  @DisplayName("a count since the epoch is under the nanosecond family's switch and its twin's")
+  void epochCountSwitches() {
+    for (DataType type : List.of(new TimestampNTZNanosType(9), new TimestampLTZNanosType(9))) {
+      var columns = columns(type);
+      for (VarkaFamily off : List.of(VarkaFamily.NANOS, VarkaFamily.TIME)) {
+        for (String sql : List.of("unix_seconds(t)", "unix_millis(t)", "unix_micros(t)")) {
+          var declines = VarkaExpressionCompiler.declines(entry(columns, sql, true), columns,
+              VarkaMatrixRuns.BASE, new VarkaAdmission(Set.of(off), false));
+          assertEquals(off.offReason(), declines.get(0).reason(), sql);
+        }
+      }
+    }
   }
 }

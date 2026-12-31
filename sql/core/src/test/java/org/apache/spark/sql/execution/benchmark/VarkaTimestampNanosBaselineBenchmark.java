@@ -67,7 +67,7 @@ public class VarkaTimestampNanosBaselineBenchmark extends VarkaTimestampBaseline
         Form.nanos("least(ts@, ts2@)", "", Fusion.NONE),
         Form.nanos("CASE WHEN ts@ < ts2@ THEN ts@ ELSE ts2@ END", "", Fusion.NONE),
         Form.nanos("unix_nanos(ts@)", "", Fusion.NONE),
-        Form.nanos("unix_micros(ts@)", "", Fusion.NONE),
+        Form.nanos("unix_micros(ts@)", "", Fusion.WHOLE),
         Form.nanos("timestamp_nanos(ns@)", "", Fusion.NONE),
         Form.nanosNtz("nt@", "nt@ < nt2@", filter),
         Form.nanosNtz("least(nt@, nt2@)", "", Fusion.NONE),

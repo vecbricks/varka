@@ -22,12 +22,14 @@ import java.util.Optional;
 
 import javax.annotation.Nullable;
 
+import scala.Option;
 import scala.jdk.javaapi.CollectionConverters;
 
 import org.apache.spark.sql.catalyst.expressions.BoundReference;
 import org.apache.spark.sql.catalyst.expressions.CaseWhen;
 import org.apache.spark.sql.catalyst.expressions.Cast;
 import org.apache.spark.sql.catalyst.expressions.Coalesce;
+import org.apache.spark.sql.catalyst.expressions.EvalMode;
 import org.apache.spark.sql.catalyst.expressions.Expression;
 import org.apache.spark.sql.catalyst.expressions.Greatest;
 import org.apache.spark.sql.catalyst.expressions.If;
@@ -35,6 +37,9 @@ import org.apache.spark.sql.catalyst.expressions.Least;
 import org.apache.spark.sql.catalyst.expressions.Literal;
 import org.apache.spark.sql.catalyst.expressions.RuntimeReplaceable;
 import org.apache.spark.sql.catalyst.expressions.SecondWithFractionNanos;
+import org.apache.spark.sql.catalyst.expressions.UnixMicros;
+import org.apache.spark.sql.catalyst.expressions.UnixMillis;
+import org.apache.spark.sql.catalyst.expressions.UnixSeconds;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.NanosWords;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.IfElse;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes.IsNotNull;
@@ -68,9 +73,10 @@ import org.apache.spark.unsafe.types.TimestampNanosVal;
  *
  * <p>Both words are computed on the long lane, and both are valid on the same rows. Much of what
  * Spark does with the types reads the first word alone, since that word is the value floored to a
- * microsecond: the null tests, the cast to the microsecond type of the same kind, and the cast to
- * {@code DATE}. The analyzer puts one of the two casts under the clock and the calendar fields, so
- * {@code hour(nt)} and {@code year(nt)} are the microsecond type's own kernels over the first word.
+ * microsecond: the null tests, the cast to the microsecond type of the same kind, the cast to
+ * {@code DATE}, and the counts of seconds, milliseconds and microseconds since the epoch. The
+ * analyzer puts one of the two casts under the clock and the calendar fields, so {@code hour(nt)}
+ * and {@code year(nt)} are the microsecond type's own kernels over the first word.
  *
  * <p>An entry of a projection that makes a value of the types has two roots, one for each word
  * ({@link #output}), which the evaluator points at the two vectors of one struct.
@@ -87,22 +93,46 @@ final class VarkaNanosCompiler {
   record Parts(VarkaVectorIR micros, VarkaVectorIR nanos) {}
 
   /**
-   * The family's claim: a cast of a nanosecond timestamp to the microsecond type of its kind, or to
-   * {@code DATE}. A cast to the other kind's microsecond type moves the value by the session time
-   * zone; it is claimed to decline by name. {@code extract(SECOND)} is claimed to decline outside
-   * the decimal compiler, which alone lowers it ({@link #secondsWithNanos}).
+   * The family's claim: what reads a nanosecond timestamp and makes a value of another type. A
+   * comparison and a null test are conditions, and a form that makes a nanosecond timestamp is
+   * reached through {@link #parts}. {@code extract(SECOND)} is claimed to decline outside the
+   * decimal compiler, which alone lowers it ({@link #secondsWithNanos}).
    */
   static @Nullable VarkaFamilyArm arm(
       Expression e,
       VarkaSlotTable inputs,
       VarkaSlotTable literals,
       DeclineSink sink) {
-    if (e instanceof SecondWithFractionNanos s) {
-      return () -> sink.decline(VarkaZoneCompiler.FRACTION_REASON, s);
-    }
-    if (!(e instanceof Cast c) || !VarkaTypes.isNanos(c.child().dataType())) {
-      return null;
-    }
+    return switch (e) {
+      case SecondWithFractionNanos s ->
+          () -> sink.decline(VarkaZoneCompiler.FRACTION_REASON, s);
+      case Cast c when VarkaTypes.isNanos(c.child().dataType()) ->
+          castArm(c, inputs, literals, sink);
+      // The counts since the epoch, each the floor of the value to its unit. The first word is the
+      // floor to a microsecond, and a floor of it to a coarser unit is the floor of the value.
+      case UnixSeconds u when VarkaTypes.isNanos(u.child().dataType()) ->
+          () -> VarkaNodeCompiler.compileNode(
+              new UnixSeconds(firstWord(u.child())), inputs, literals, sink);
+      case UnixMillis u when VarkaTypes.isNanos(u.child().dataType()) ->
+          () -> VarkaNodeCompiler.compileNode(
+              new UnixMillis(firstWord(u.child())), inputs, literals, sink);
+      case UnixMicros u when VarkaTypes.isNanos(u.child().dataType()) ->
+          () -> VarkaNodeCompiler.compileNode(
+              new UnixMicros(firstWord(u.child())), inputs, literals, sink);
+      default -> null;
+    };
+  }
+
+  /**
+   * The claim of a cast of a nanosecond timestamp: to the microsecond type of its kind, or to
+   * {@code DATE}. A cast to the other kind's microsecond type moves the value by the session time
+   * zone; it is claimed to decline by name.
+   */
+  private static @Nullable VarkaFamilyArm castArm(
+      Cast c,
+      VarkaSlotTable inputs,
+      VarkaSlotTable literals,
+      DeclineSink sink) {
     DataType micros = microsType(c.child().dataType());
     if (c.dataType().equals(micros)) {
       return () -> micros(c.child(), inputs, sink);
@@ -110,15 +140,23 @@ final class VarkaNanosCompiler {
     if (c.dataType().equals(DataTypes.DateType)) {
       // The date of the first word, by the microsecond type's own cast and under its switch. For
       // an instant it is the date in the session time zone, which that cast reads.
-      Cast whole = new Cast(c.child(), micros, c.timeZoneId(), c.evalMode());
       return () -> VarkaNodeCompiler.compileNode(
-          new Cast(whole, DataTypes.DateType, c.timeZoneId(), c.evalMode()),
+          new Cast(firstWord(c.child()), DataTypes.DateType, c.timeZoneId(), c.evalMode()),
           inputs, literals, sink);
     }
     if (VarkaTypes.isNtz(c.dataType()) || VarkaTypes.isLtz(c.dataType())) {
       return () -> sink.decline(notBuilt(c), c);
     }
     return null;
+  }
+
+  /**
+   * {@code nanos} as a value of the microsecond type of its kind, which is its first word. An
+   * expression that reads the first word alone is compiled as itself over this cast, by the family
+   * of the microsecond type and with that family's checks. The cast reads no zone and never fails.
+   */
+  private static Expression firstWord(Expression nanos) {
+    return new Cast(nanos, microsType(nanos.dataType()), Option.empty(), EvalMode.LEGACY());
   }
 
   /**
