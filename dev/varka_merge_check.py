@@ -37,7 +37,8 @@ the description names a line of master's dev/varka_ops/merge-exceptions.tsv, or 
 It reads GitHub with `gh` and fetches the commits it lacks into no ref. It writes nothing there,
 but with --post, which judges the matrix alone (the Build has its own check) on every open pull
 request, or on one's head, and writes a check run on each head: success for a pass, neutral for
-an exception (which counts from a member of the repository alone), failure for a refusal, in
+an exception (which counts from a member of the repository, or from an author who may write to
+it), failure for a refusal, in
 progress for a wait, and failure titled `unknown:` when GitHub or git could not be read. A head
 that two pull requests share gets the worse of their verdicts. --post exits 0, or 2 if a verdict
 is unknown or a write failed, or 3 if one still waits.
@@ -96,6 +97,9 @@ INTERVAL = 600
 UNKNOWN_PASSES = 3
 # Whose description may name an exception for the check run: anyone may open a pull request.
 TRUSTED = ("OWNER", "MEMBER", "COLLABORATOR")
+# GitHub shows a private membership of the organization to its members alone, so the workflow's
+# token reads such an author as an outsider. It can read the author's permission here instead.
+WRITERS = ("admin", "write")
 # Seconds for one git command, and for all that one pull request asks of git and GitHub.
 GIT_SECONDS, PR_SECONDS = 120, 300
 # The scope rule runs a `git grep` for each changed benchmark class under src/test.
@@ -797,6 +801,21 @@ def check(
         )
 
 
+def trusted(api, raw):
+    """Whether the author of the pull request `raw` may name an exception: a member as the reader
+    sees it, or someone who may write to this repository."""
+    if raw.get("author_association") in TRUSTED:
+        return True
+    login = (raw.get("user") or {}).get("login") or ""
+    if not re.fullmatch(r"[A-Za-z0-9_-]+", login):
+        return False
+    try:
+        found = api.get(f"repos/{REPO}/collaborators/{login}/permission")
+    except NotFound:  # An author who is no user, as an app without the suffix `[bot]`.
+        return False
+    return found["permission"] in WRITERS
+
+
 def run_url(url, fork):
     """`url` if it is a run of this repository or of the head's, else "": it is what the check
     run's Details link opens."""
@@ -831,8 +850,8 @@ def _check(api, number, repo, exceptions, allow_unstable, today, matrix_only, ra
 
     def grant():
         given = parse_exception(pr.body, read_registry(repo, master, exceptions), number, day)
-        if given and matrix_only and raw.get("author_association") not in TRUSTED:
-            raise ValueError("its author is not a member of the repository")
+        if given and matrix_only and not trusted(api, raw):
+            raise ValueError("its author is not a member of the repository and may not write to it")
         return given
 
     verdict = judge(need, build, heads, grant, allow_unstable, batches)
@@ -1163,6 +1182,8 @@ class FakeGitHub:
         self.checks, self.sent, self.broken = [], [], ()
         # The other open pull requests with this head, and what GitHub says of the author.
         self.others, self.association = [], "MEMBER"
+        # What GitHub says the author may do here.
+        self.user, self.permission = {"login": "ann"}, "read"
         self.missing = ()
         self.build()
 
@@ -1239,12 +1260,18 @@ class FakeGitHub:
             raise CheckError(f"gh api {path}: HTTP 502")
         if path.endswith("/commits/master"):
             return {"sha": self.scratch.master}
+        if path.endswith("/permission"):
+            assert path == f"repos/{REPO}/collaborators/{self.user['login']}/permission", path
+            if any(part in path for part in self.missing):
+                raise NotFound(f"gh api {path}: HTTP 404")
+            return {"permission": self.permission}
         return self.pull()
 
     def pull(self, number=7):
         head = {"sha": self.head, "ref": "work", "repo": {"full_name": self.fork}}
         said = {"head": head, "body": self.body, "created_at": "2026-12-19T00:00:00Z"}
-        return {"number": number, "author_association": self.association, **said}
+        said.update(number=number, user=self.user, author_association=self.association)
+        return said
 
     def items(self, path, key=None):
         self.asked.append(path)
@@ -1671,10 +1698,46 @@ class Tests(unittest.TestCase):
                 said = hub.sent[0][2]
                 self.assertEqual(said["conclusion"], conclusion)
                 self.assertIn(title, said["output"]["title"])
+        # Without an exception nobody is asked about the author.
+        hub = self.hub()
+        hub.association = "NONE"
+        self.posted(hub)
+        self.assertFalse([p for p in hub.asked if p.endswith("/permission")])
         # The command line is the merger's own reading, and takes the line as before.
         hub = self.hub(body=line)
         hub.association = "NONE"
         self.expect(hub, PASS, "exception owner")
+
+    def test_an_author_who_may_write_counts_where_the_membership_is_hidden(self):
+        refused, line = "its author is not a member", "Matrix-Exception: owner -- yes (1 May 2026)"
+        ann, bot = {"login": "ann"}, {"login": "x[bot]"}
+        for user, permission, conclusion, title in (
+            (ann, "admin", "neutral", "exception, not a green matrix: owner -- yes"),
+            (ann, "write", "neutral", "exception, not a green matrix: owner -- yes"),
+            (ann, "read", "failure", refused),
+            (ann, "none", "failure", refused),
+            (bot, "admin", "failure", refused),
+            (None, "admin", "failure", refused),
+        ):
+            with self.subTest(user=user, permission=permission):
+                hub = self.hub(body=line)
+                hub.association, hub.user, hub.permission = "NONE", user, permission
+                self.posted(hub)
+                said = hub.sent[0][2]
+                self.assertEqual(said["conclusion"], conclusion)
+                self.assertIn(title, said["output"]["title"])
+        # An author GitHub knows as no user is refused, not unknown.
+        hub = self.hub(body=line)
+        hub.association, hub.missing = "NONE", ("/permission",)
+        self.posted(hub)
+        self.assertEqual(hub.sent[0][2]["conclusion"], "failure")
+        self.assertIn(refused, hub.sent[0][2]["output"]["title"])
+        # What cannot be read is no pass.
+        hub = self.hub(body=line)
+        hub.association, hub.broken = "NONE", ("/permission",)
+        self.posted(hub)
+        self.assertEqual(hub.sent[0][2]["conclusion"], "failure")
+        self.assertIn("unknown: ", hub.sent[0][2]["output"]["title"])
 
     def test_a_shared_head_gets_one_verdict_the_worst(self):
         # The run on vecbricks/varka is #7's by its title: #8 has the same head and no run.

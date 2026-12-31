@@ -21,7 +21,6 @@ import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
-import java.time.ZonedDateTime;
 import java.time.zone.ZoneOffsetTransition;
 import java.time.zone.ZoneRules;
 import java.util.ArrayList;
@@ -111,39 +110,12 @@ public final class VarkaChronoZoneLocalSuite {
     return x - offset;
   }
 
-  /** An offset of microseconds as java.time's, or null for a value that is none. */
-  private static ZoneOffset offset(long micros) {
-    return micros % MICROS == 0 && Math.abs(micros) <= VarkaChronoZoneChanges.MAX_OFFSET_MICROS
-        ? ZoneOffset.ofTotalSeconds((int) (micros / MICROS)) : null;
-  }
-
-  /** java.time's instant of one local time. */
-  private static long expected(RuleSet set, Rule rule, long local, long kept) {
-    LocalDateTime time = VarkaChronoZoneFixtures.local(local);
-    ZoneOffsetTransition change = set.rules().getTransition(time);
-    if (rule == Rule.GAP_END && change != null && change.isGap()) {
-      return change.toEpochSecond() * MICROS;
-    }
-    if (set.ids().isEmpty()) {
-      // Made-up rules have no zone id to call the methods below with.
-      boolean keeps = rule == Rule.KEPT && change != null && change.isOverlap()
-          && change.getOffsetAfter().equals(offset(kept));
-      ZoneOffset offset = change == null ? set.rules().getOffset(time)
-          : keeps ? change.getOffsetAfter() : change.getOffsetBefore();
-      return local - offset.getTotalSeconds() * MICROS;
-    }
-    ZoneId zone = ZoneId.of(set.id());
-    ZonedDateTime zoned = rule == Rule.KEPT
-        ? ZonedDateTime.ofLocal(time, zone, offset(kept)) : time.atZone(zone);
-    return VarkaChronoZoneFixtures.micros(zoned.toInstant());
-  }
-
   /** Compares one local time, with the arguments of the day before it to the day after. */
   private static void compare(RuleSet set, VarkaChronoZoneChanges data, Rule rule, long local,
       long kept, long[] args, List<String> wrong) {
     data.toInstantArgs(rule, local - DAY, local + DAY, STEPS, args, 0);
     long got = instant(rule, args, local, kept);
-    long expected = expected(set, rule, local, kept);
+    long expected = VarkaChronoZoneFixtures.javaInstant(set, rule, local, kept);
     if (got != expected) {
       wrong.add(rule + " at " + local + (rule == Rule.KEPT ? " kept " + kept : "")
           + " expected " + expected + " got " + got);
@@ -323,7 +295,8 @@ public final class VarkaChronoZoneLocalSuite {
       for (long local : new long[] {START, END}) {
         data.toInstantArgs(Rule.EARLIER, local, local, STEPS, args, 0);
         if (data.localChanges(local, local) > 1
-            || instant(Rule.EARLIER, args, local, 0) != expected(set, Rule.EARLIER, local, 0)) {
+            || instant(Rule.EARLIER, args, local, 0)
+                != VarkaChronoZoneFixtures.javaInstant(set, Rule.EARLIER, local, 0)) {
           wrong.add("at the local time " + local);
         }
       }
@@ -341,8 +314,8 @@ public final class VarkaChronoZoneLocalSuite {
     long[] args = new long[1 + 2 * STEPS];
     for (long local = data.hiOf(1) - 2; local <= data.hiOf(1); local++) {
       data.toInstantArgs(Rule.EARLIER, local, local, STEPS, args, 0);
-      assertEquals(
-          expected(set, Rule.EARLIER, local, 0), instant(Rule.EARLIER, args, local, 0));
+      assertEquals(VarkaChronoZoneFixtures.javaInstant(set, Rule.EARLIER, local, 0),
+          instant(Rule.EARLIER, args, local, 0));
     }
     for (int hours : new int[] {37, 1, 0}) {
       var near = VarkaChronoZoneChanges.build(VarkaChronoZoneFixtures.gapBeforeTheEnd(hours));
