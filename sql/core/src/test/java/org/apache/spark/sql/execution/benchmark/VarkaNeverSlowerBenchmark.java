@@ -388,7 +388,7 @@ public class VarkaNeverSlowerBenchmark extends VarkaSqlBenchmarkBase {
       QueryExecution execution = session.sql(query).queryExecution();
       // A shuffle's files outlive the job, so all counts after the first would time their reading.
       if (operators(execution.executedPlan()).stream().anyMatch(Exchange.class::isInstance)) {
-        throw new AssertionError("the plan holds an exchange: " + query);
+        throw new IllegalStateException("the plan holds an exchange: " + query);
       }
       RDD<?> rdd = execution.toRdd();
       rdd.count();
