@@ -1,0 +1,116 @@
+/*
+ * Licensed to the Apache Software Foundation (ASF) under one or more
+ * contributor license agreements.  See the NOTICE file distributed with
+ * this work for additional information regarding copyright ownership.
+ * The ASF licenses this file to You under the Apache License, Version 2.0
+ * (the "License"); you may not use this file except in compliance with
+ * the License.  You may obtain a copy of the License at
+ *
+ *    http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package org.apache.spark.sql.catalyst.expressions.codegen;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.util.List;
+import java.util.Set;
+
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+
+import scala.collection.immutable.Seq;
+import scala.jdk.javaapi.CollectionConverters;
+
+import org.apache.spark.sql.catalyst.expressions.Attribute;
+import org.apache.spark.sql.catalyst.expressions.NamedExpression;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaAdmission;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.GuardedRange;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaFamily;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMatrixRuns;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaSqlResolve;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaSuite;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR;
+import org.apache.spark.sql.internal.SQLConf;
+import org.apache.spark.sql.types.DataTypes;
+import org.apache.spark.sql.types.TimestampLTZNanosType;
+import org.apache.spark.sql.types.TimestampNTZNanosType;
+
+/**
+ * What of the counts of nanoseconds compiles: {@code timestampadd(NANOSECOND)} and
+ * {@code timestamp_nanos}. Their answers are held to the row engine's by queries,
+ * {@code VarkaNanosCountsQuerySuite}.
+ */
+@VarkaSuite
+public final class VarkaNanosCountsSuite {
+
+  private static final Seq<Attribute> COLUMNS = CollectionConverters.asScala(List.<Attribute>of(
+      VarkaSqlResolve.column("i", DataTypes.IntegerType),
+      VarkaSqlResolve.column("l", DataTypes.LongType),
+      VarkaSqlResolve.column("s", DataTypes.ShortType),
+      VarkaSqlResolve.column("c", DataTypes.createDecimalType(18, 0)),
+      VarkaSqlResolve.column("n7", new TimestampNTZNanosType(7)),
+      VarkaSqlResolve.column("n9", new TimestampNTZNanosType(9)),
+      VarkaSqlResolve.column("z8", new TimestampLTZNanosType(8)))).toSeq();
+
+  private static Seq<NamedExpression> entry(String sql) {
+    SQLConf conf = SQLConf.get().clone();
+    conf.setConfString(SQLConf.TIMESTAMP_NANOS_TYPES_ENABLED().key(), "true");
+    return SQLConf.withExistingConf(conf, () -> CollectionConverters.asScala(
+        List.of(VarkaSqlResolve.named(VarkaSqlResolve.parse(sql, COLUMNS), "o"))).toSeq());
+  }
+
+  /** The reasons {@code sql} declines for with the long lanes counted, none where it fuses. */
+  private static List<String> reasons(String sql, Set<VarkaFamily> off) {
+    return VarkaExpressionCompiler.declines(entry(sql), COLUMNS,
+        VarkaMatrixRuns.BASE.withValidityByWidth(true).withLanesOverride(0),
+        new VarkaAdmission(off, false)).values().stream().map(d -> d.reason()).toList();
+  }
+
+  @Test
+  @DisplayName("a count of each integral type fuses, and the family's switch stops it")
+  void fuses() {
+    for (String sql : List.of("timestampadd(NANOSECOND, i, n7)", "timestampadd(NANOSECOND, l, n7)",
+        "timestampadd(NANOSECOND, l, n9)", "timestampadd(NANOSECOND, l, z8)",
+        "timestampadd(NANOSECOND, -1, n9)", "timestamp_nanos(l)", "timestamp_nanos(i)",
+        "timestamp_nanos(s)", "timestampadd(NANOSECOND, i, timestamp_nanos(l))")) {
+      assertEquals(List.of(), reasons(sql, Set.of()), sql);
+      assertEquals(List.of(VarkaFamily.NANOS.offReason()),
+          reasons(sql, Set.of(VarkaFamily.NANOS)), sql);
+    }
+  }
+
+  @Test
+  @DisplayName("a null count and a count in DECIMAL decline by name")
+  void declines() {
+    assertEquals(List.of("timestampadd's quantity folds to null or raises"),
+        reasons("timestampadd(NANOSECOND, CAST(NULL AS BIGINT), n9)", Set.of()));
+    assertEquals(List.of("timestamp_nanos of a DECIMAL is row 675's: not fused yet"),
+        reasons("timestamp_nanos(c)", Set.of()));
+  }
+
+  @Test
+  @DisplayName("a BIGINT count is guarded to the division's exact range, an INT one is not")
+  void guards() {
+    assertTrue(guarded("timestampadd(NANOSECOND, l, n9)"));
+    assertFalse(guarded("timestampadd(NANOSECOND, i, n9)"));
+  }
+
+  private static boolean guarded(String sql) {
+    return holdsGuard(VarkaExpressionCompiler.compile(entry(sql), COLUMNS,
+        VarkaMatrixRuns.BASE.withValidityByWidth(true).withLanesOverride(0)).orElseThrow()
+        .outputs().get(0));
+  }
+
+  private static boolean holdsGuard(VarkaVectorIR node) {
+    return node instanceof GuardedRange
+        || VarkaVectorIR.childrenOf(node).stream().anyMatch(VarkaNanosCountsSuite::holdsGuard);
+  }
+}

@@ -49,8 +49,8 @@ import org.apache.spark.sql.internal.SQLConf;
  * <p>A nanosecond form that does not fuse is listed {@code Fusion.NONE} in {@link
  * #forms()}; the run and the class's queries suite fail when a section's plan has another
  * class. A row that fuses a form sets the form's class in its line of {@link #forms()} and,
- * for a lead form, what its kernel does with the batches of the ten years, which span more
- * changes of offset than a kernel's form may cover.
+ * for a lead form, what its kernel does with the batches of the ten years, which only the
+ * form that reads the zone's tables serves ({@link #overTenYears}).
  *
  * <p>To run this benchmark, on a GitHub runner (the results come back as an artifact):
  * <pre>
@@ -73,7 +73,7 @@ public class VarkaTimestampNanosFunctionsBaselineBenchmark extends VarkaTimestam
         Form.nanosLead("ts@ + INTERVAL '1' DAY", Fusion.WHOLE, overTenYears()),
         Form.nanos("ts@ + INTERVAL '1' MONTH", "", Fusion.WHOLE),
         Form.nanos("ts@ + dt#", "", Fusion.WHOLE),
-        Form.nanos("timestampadd(NANOSECOND, q#, ts@)", "", Fusion.NONE),
+        Form.nanos("timestampadd(NANOSECOND, q#, ts@)", "", Fusion.WHOLE),
         Form.nanosWide("timestampadd(DAY, q#, ts@)"),
         Form.nanos("date_trunc('DAY', ts@)", "", Fusion.WHOLE),
         Form.nanos("date_trunc('MICROSECOND', ts@)", "", Fusion.WHOLE),
@@ -82,7 +82,7 @@ public class VarkaTimestampNanosFunctionsBaselineBenchmark extends VarkaTimestam
         Form.nanos("to_utc_timestamp(ts@, 'Europe/Amsterdam')", "", Fusion.WHOLE),
         Form.nanosNtz("nt@ + INTERVAL '1' DAY", "", Fusion.WHOLE),
         Form.nanosNtz("nt@ + INTERVAL '1' MONTH", "", Fusion.WHOLE),
-        Form.nanosNtz("timestampadd(NANOSECOND, q#, nt@)", "", Fusion.NONE),
+        Form.nanosNtz("timestampadd(NANOSECOND, q#, nt@)", "", Fusion.WHOLE),
         Form.nanosNtz("date_trunc('DAY', nt@)", "", Fusion.WHOLE),
         Form.nanosNtz("convert_timezone('Europe/Amsterdam', nt@)", "", Fusion.WHOLE),
         Form.twin("ntz@ + INTERVAL '1' DAY", Fusion.WHOLE),
