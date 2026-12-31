@@ -246,10 +246,10 @@ Section 4 has the waves. In short:
 - **The nanosecond layout:** the cache's pair of a microsecond long and a nanosecond short, and
   one long at the column's precision, both built and measured.
 - **The oracle:** Spark's row engine; `java.time` a second reference at the edges.
-- **Speed:** a baseline on the unchanged engine before a kernel, in its own pull request; every
-  number from the AMD EPYC 7763 at 256 and 128 bits (until row 801 makes the 9V74 and 9V45
-  classes comparable within their own class); a ratio under 1.3 run again and compared by
-  minimums. The bar of decision 9 has this behind it: on the same runner the fused `BIGINT`
+- **Speed:** a baseline on the unchanged engine before a kernel, in its own pull request; a number is
+  compared only within its CPU class (`VARKA-801.md`), and one set against a stored number pins
+  that CPU; a ratio under 1.3 run again and compared by
+  minimums. The bar of decision 9 has this behind it: on the EPYC 7763 the fused `BIGINT`
   arithmetic sections average 7.0X over their 50 sections
   (`VarkaBigintArithmeticBaselineBenchmark`'s committed results), and row 340 registered five
   times for `year(ntz)`.
@@ -917,8 +917,8 @@ eight pull requests more; prediction 1 of section 6 stays as registered and is s
 - **The gate finds losers outside the datetime families.** Row 680 puts each on its committed
   list with the row that owns it and fixes none of them here; the gate then fails on a new
   loser or a worse one only, so a `TIMESTAMP_LTZ` row that loses is not hidden among them.
-- **A benchmark's runner.** Every G7 number needs an EPYC 7763; a run on another CPU is
-  dispatched again, as the house does.
+- **A benchmark's runner.** G7 is stated on the EPYC 7763, so a run made for it pins that CPU
+  (`expected-cpu`); a run on another CPU is kept under its own class and is no G7 number.
 
 ## 6. Predictions, registered 25 November 2026
 

@@ -168,14 +168,14 @@ import org.apache.spark.sql.types.DataTypes;
  *
  * <p>To run this benchmark, on a GitHub runner (the results come back as an artifact):
  * <pre>
+ *   gh workflow run benchmark.yml -f class=VarkaHaversineBenchmark -f jdk=25
  *   gh workflow run benchmark.yml -f class=VarkaHaversineBenchmark -f jdk=25 \
- *     -f expected-cpu="AMD EPYC 7763"
- *   gh workflow run benchmark.yml -f class=VarkaHaversineBenchmark -f jdk=25 \
- *     -f expected-cpu="AMD EPYC 7763" -f extra-java-options="-XX:MaxVectorSize=16"
+ *     -f extra-java-options="-XX:MaxVectorSize=16"
  * </pre>
  * and, for VARKA-785's arms, add the flag that inlines vfdlibm's bodies (without it the library
  * arm's vectors are heap objects) to each, the 9V45 once with {@code -XX:MaxVectorSize=64} and
- * once with {@code =32} (the 256-bit species of a 512-bit host), and on Arm {@code -f
+ * once with {@code =32} (the 256-bit species of a 512-bit host; a run draws its CPU, so repeat
+ * one whose files are not named {@code epyc9v45}), and on Arm {@code -f
  * runner=ubuntu-24.04-arm}:
  * <pre>
  *   -f extra-java-options="-XX:MaxVectorSize=32 \
