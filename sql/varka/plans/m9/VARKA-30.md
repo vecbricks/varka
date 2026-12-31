@@ -513,7 +513,8 @@ own code, `varka-30a4-r`* (26 December 2026). What changed and why:
   64-bit conditions are refused.
 - `checkIntOverflow=false` needs no `skips.tsv` line: the zero test is the node's mode and the
   `+ 1` wraps. `validityByWidth=false` declines a narrow column (VARKA-329), so the rows over `y1`
-  and `s1` of this part and of 30a1 owe theirs, the lead's to add.
+  and `s1` of this part and of 30a1 owe theirs, and `lanesOverride=16` declines one in a kernel
+  driven at the long lane, which `y1 div i` is. The lines are the lead's to add.
 - A kernel driven at a 64-bit lane (`div`, or `%` beside a long operand) divides the low half of
   the int vectors only, where its rows are; the int-driven kernel divides both (26 December 2026,
   from the review of this part). The node's weight counts both halves in either case.
