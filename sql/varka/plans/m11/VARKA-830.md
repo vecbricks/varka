@@ -218,8 +218,8 @@ merge over 10%.
 If 830a passes 1,000 lines, the word algebra (`wordOwner`, `pureWord`, the bitmap pass) becomes a
 pull request between the two.
 
-Owner's questions of `PLAN.md`: no answer changes this row. Were question 4 answered otherwise and
-the graph dropped, this row would still stand: facts by row are worth having for themselves.
+Owner's questions of `PLAN.md`: no answer changes this row. It stands after a no at the gate too:
+facts by row are worth having for themselves.
 
 ### 8.1 Part 830a, the build sheet
 

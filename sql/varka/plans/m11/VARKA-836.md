@@ -360,7 +360,9 @@ None: nothing calls the graph. Row 837 times a run, row 844 sets limits.
 | 836c | rules, the slow algorithms | about 600 | 836b | the same |
 
 `PLAN.md` had nine parts; its section 5 and `rows/836.md` say three with this plan. Owner's
-questions of `PLAN.md`: if question 4 is answered (b), nothing here changes.
+questions of `PLAN.md`: by the answer to question 4 (1 January 2027) the graph moves to the test
+tree after a no and is not deleted; nothing here changes, and section 4's notice moves with it by
+`VARKA-846.md` 3.6.
 
 ### 8.1 Part 836a, the build sheet
 

@@ -142,8 +142,8 @@ named); and the entries where a rule fired, by rule.
 3. **Then the times.** With all four set: N4, the first run of each size at most 10% over the same
    run without the graph; N5, a new shape at most 0.5 ms more at the median of the
    `VarkaCompileBenchmark` shapes and 5 ms more for the slowest of 3.2; a repeated shape no slower
-   than 3% and the A/A's widest change. (The numbers are question 1(a) of `PLAN.md`. For 1(b) they
-   are 0, and no setting of a limit can meet them.)
+   than 3% and the A/A's widest change. (The numbers are answer (a) to question 1 of `PLAN.md`,
+   given on 1 January 2027.)
 4. **If a time does not hold**, one after the other until it does: the rules that fired in no entry
    get into a list `VarkaRules.IDLE`, which `rules(context)` leaves out, unless `LEFT_IN_ANYWAY`
    (row 840) names them. They stay in `ALL`, with their proofs, because the suites of rows 838 and
@@ -262,8 +262,8 @@ most four settings, with the same command. Both arms are in one run, on one mach
 `PLAN.md` lets the row wait for 840 and 841. 844a needs neither, only the cost of 843d, so it can be
 built beside them.
 
-Owner's questions of `PLAN.md`: 1 gives the numbers of 3.3; 2(b), a clock, would add a time to
-`Limits` and take away what 3.3 sets, equal kernels everywhere.
+Owner's questions of `PLAN.md`, both answered (a) on 1 January 2027: 1 gives the numbers of 3.3; 2
+says that `Limits` holds counts alone.
 
 ### 8.1 Part 844a, the build sheet
 

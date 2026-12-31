@@ -182,9 +182,8 @@ It may be built before row 828. Then `EntryPass` and `predicateOnce` keep their 
 `sink.rows()` is used for ranges alone, and row 828 takes it for interning. The second of the two to
 merge does what 3.1 says of `sink.rows()`.
 
-Owner's questions of `PLAN.md`: question 5 (records stay in the tests) keeps `VarkaRanges`. If they
-go, those tests build rows, which is row 833's work and not this row's. The others change nothing
-here.
+Owner's questions of `PLAN.md`: `VarkaRanges` stays as long as the tests have records. By the answer
+to question 5 that is until row 877, after the gate. The others change nothing here.
 
 ### 8.1 The build sheet
 

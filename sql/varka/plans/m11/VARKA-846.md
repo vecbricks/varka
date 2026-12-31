@@ -126,9 +126,8 @@ out**, whatever it says.
 | | holds if | read from |
 | :--- | :--- | :--- |
 | N1 | `VarkaGraphCorporaSuite` is green at the gate's commit, with B's options; seven nights | CI |
-| N2 | at 512, 256 and 128 bits: no shape has a ratio over `1 + t` in all four runs of one width |
-G1, G2 | | N3 | at each of the three: no entry has more bytes in all, and none a method over 8,000
-where A has none | `bytes` |
+| N2 | at 512, 256 and 128 bits: no shape has a ratio over `1 + t` in all four runs of one width | G1, G2 |
+| N3 | at each of the three: no entry has more bytes in all, and none a method over 8,000 where A has none | `bytes` |
 | N4 | no size has a median first run over 1.10 of today's in both runs | G3 |
 | N5 | a repeated shape, a new one and the slowest one: see below | G3 |
 | N6 | at 512 bits: K2: 26 entries or more; K4: one or more | G1, G2 |
@@ -321,8 +320,7 @@ halved and doubled beside it. N1, N3, N4 and N5 are taken to hold.
 | `VarkaEGraphGateBenchmark.java` (catalyst test) | a | 3.1 |
 | `VarkaGraphCorpora.java`, `VarkaGraphCorporaSuite.java` (test) | a | `without`; B's options |
 | `dev/varka_egraph_gate.py` (new) | a | `verdict`, `suspects`, `--self-test` |
-| `sql/varka/egraph/gate/`: `verdict.txt`, `nights.tsv`, `suspects-*.tsv`, `better-512.tsv` (new) |
-a | the record |
+| `sql/varka/egraph/gate/`: `verdict.txt`, `nights.tsv`, `suspects-*.tsv`, `better-512.tsv` (new) | a | the record |
 | results under `sql/catalyst/benchmarks`, `sql/core/benchmarks` | a | |
 | see 3.6 | b, c | |
 

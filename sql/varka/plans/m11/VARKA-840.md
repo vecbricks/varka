@@ -298,11 +298,11 @@ expected-cpu="AMD EPYC 9V45"` for 512 bits; each twice.
 
 `PLAN.md` guessed two parts. The third is 840b: without an emission there is nothing to choose.
 
-Two of `PLAN.md`'s questions touch this row. **Question 6**, what equal forms agree on:
-`VARKA-838.md` 3.1 lists what goes with the other answer. **Question 7**, whether the civil rule
-stays if it fires in no shape of K1 and K3. The default, which `rows/840.md` states and this plan
-builds: it stays if it fires in K1, K3 or K4, or else if the pair `year(add_months(d, k))` of 6 has
-B/A at most `1 - t`, with that reason in `LEFT_IN_ANYWAY`. 840b stays in any case, for row 849.
+Two of `PLAN.md`'s questions touch this row, and both were answered (a) on 1 January 2027.
+**Question 6**, what equal forms agree on: as `VARKA-838.md` 3.1 has it, so 840c is built.
+**Question 7**, whether the civil rule stays if it fires in no shape of K1 and K3, as `rows/840.md`
+states it: it stays if it fires in K1, K3 or K4, or else if the pair `year(add_months(d, k))` of 6
+has B/A at most `1 - t`, with that reason in `LEFT_IN_ANYWAY`. 840b stays in any case, for row 849.
 
 ### 8.1 Part 840a, the build sheet
 

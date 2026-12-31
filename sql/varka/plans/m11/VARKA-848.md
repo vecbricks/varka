@@ -250,9 +250,8 @@ put back as a condition of `zone-table`, and section 9 says that the price does 
 | :--- | :--- | ---: | :--- | :--- |
 | 848 | assumptions, the set of kernels, zone forms by price | about 830 | 847b, 686 | 849 |
 
-**Question 10 of `PLAN.md`** is this row's: that plan says three kernels a shape, and with row 686
-the ladder alone has four forms. Built is the recommended answer (a), four. With (b), `CAP` is 3 and
-the first two needs get a kernel of their own; nothing else changes.
+**Question 10 of `PLAN.md`** was this row's: that plan said three kernels a shape, and with row 686
+the ladder alone has four forms. The owner chose four on 1 January 2027, and `CAP` is 4.
 
 ### 8.1 The build sheet
 

@@ -131,8 +131,9 @@ right). Checks and messages are copied, with `VarkaNodeKind.recordName` where th
 class name. **One check is new**: a component typed `Cond` says in Java that only a condition fits,
 and a row is an `int`. So each method refuses, with `IllegalArgumentException`, a value where the
 record's component is a `Cond`; `VarkaNodeKind.isCondition()` answers which kinds are conditions.
-**The records keep their own checks**: they stay in the tests for good (`PLAN.md`, question 5), and
-a test compares the two (section 5). `BoundedDivide.of` gets a twin, `boundedDivideOf`.
+**The records keep their own checks** while they live in the tests, and a test compares the two
+(section 5). They leave with row 877, after the gate, which then puts a list of refused trees in the
+place of that comparison. `BoundedDivide.of` gets a twin, `boundedDivideOf`.
 
 **One end point, two modes.** No kind's method calls the table. Each ends in the private `emit(kind,
 lane, children, w0, w1)` or `emitWithSide(kind, lane, children, entry, w1)`. A builder made by `new
@@ -354,9 +355,9 @@ for the 250 rows of `PLAN.md` 3.3.
 
 If a part passes 1,000 lines, its last family becomes a pull request of its own.
 
-Owner's questions of `PLAN.md`: question 5 (records stay in the tests for good) decides that checks
-are copied and compared. If the answer were that they go, nothing in this row changes, since they
-are needed until row 833 either way. The others change nothing here.
+Owner's questions of `PLAN.md`: question 5 was answered on 1 January 2027 with "move the tests too,
+after the gate". Nothing in this row changes: the records are needed until then, and row 877 takes
+them out. The others change nothing here.
 
 ### 8.1 Part 827a, the build sheet
 

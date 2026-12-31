@@ -750,7 +750,7 @@ the numbers are:
 | Y | 851 | Column forms: accepted forms and costs in the plan | 1 | X |
 | Z | 852 | Results, documentation, the post | 1 | T; after a yes W, X, Y |
 | AA | 876 | The trial: three nodes described once (3.7) | 1 | milestones 9 and 10 |
-| AB | 877 | The tests build rows, and the records go | 13 | T says yes; AA |
+| AB | 877 | The tests build rows, and the records go | 16 | T says yes; AA |
 
 Row W has fewer parts than first guessed, row X more, and row U others: an offset is a row of the
 graph and no fact (`VARKA-847.md` 2.7); the int lane, the sign word and the forms of `trunc` are not

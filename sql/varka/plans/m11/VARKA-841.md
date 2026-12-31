@@ -130,9 +130,8 @@ rule list and row 846's harness (`VARKA-847.md` 3.4 has the table).
 
 ### 3.3 841b: the comparing mode
 
-Both kernels, the same data, equal answers in the sense of question 6 of `PLAN.md`, answer (a):
-equal validity, equal values where valid, and declines as follows. With answer (b) values under a
-null are compared too, one line in the check.
+Both kernels, the same data, equal answers in the sense of question 6 of `PLAN.md`, as the
+owner answered it: equal validity, equal values where valid, and declines as follows.
 
 *Declines.* A rule may neither add nor take away one. A kernel that answers where `VarkaReference`
 raises is wrong, always. A kernel that declines where the reference raises nowhere is wrong too,
@@ -283,9 +282,9 @@ None. Row 844 times the compile with the option on, row 846 the kernels.
 `PLAN.md` guessed one part. The comparing mode is a part of its own: together they pass 1,000
 lines, and the first is green without it, since nobody can turn the option on but a test.
 
-Owner's questions of `PLAN.md`: 2(a), a count, is what `Limits` has. With 2(b) a result could
-differ from run to run, and "a second task finds it" would hide that. With question 4(b), the graph
-stays as a test tool after a no, 841b's mode is what stays.
+Owner's questions of `PLAN.md`, answered on 1 January 2027: 2(a), a count, is what `Limits` has.
+4(b): after a no the graph stays as a test tool, and with it 841b's comparing mode, which then calls
+the tool and not an option (`VARKA-846.md` 3.6).
 
 ### 8.1 Part 841a, the build sheet
 
