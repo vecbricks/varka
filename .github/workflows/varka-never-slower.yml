@@ -17,11 +17,11 @@
 
 # Is any kernel slower than Spark's row path? (VARKA-680, sql/varka/plans/m9/VARKA-680.md)
 # VarkaNeverSlowerBenchmark times every row of sql/varka/coverage.json on both, at 128 and at 256
-# bits, and dev/varka_never_slower.py fails the run on a row under 1.0X that
-# sql/varka/ci/never-slower.tsv does not list. One job builds the classpath, eight shards time the
-# rows, each on an EPYC 7763 or not at all (varka-never-slower-shard.yml), and one job gives the
-# verdict. The steps' logic, its defaults included, is in dev/varka_never_slower_ci.py: the CPU to
-# measure on is WANTED_CPU there.
+# bits, under a count of its rows and under max of its values, and dev/varka_never_slower.py fails
+# the run on a row under 1.0X that sql/varka/ci/never-slower.tsv does not list. One job builds the
+# classpath, eight shards time the rows, each on an EPYC 7763 or not at all
+# (varka-never-slower-shard.yml), and one job gives the verdict. The steps' logic, its defaults
+# included, is in dev/varka_never_slower_ci.py: the CPU to measure on is WANTED_CPU there.
 name: Varka never slower
 
 on:
@@ -51,7 +51,7 @@ on:
         required: false
         default: ''
       plant:
-        description: 'The SQL of one row of coverage.json whose two sides are exchanged, so that the run must fail and name it'
+        description: 'The SQL of one row of coverage.json whose two sides are exchanged under count, so that the run must fail and name it'
         required: false
         default: ''
 

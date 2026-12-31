@@ -30,17 +30,18 @@ every shard, both widths, WANTED_CPU, no plant. A planted row without a shard ru
 name, or `any`; WANTED_CPU below is the one place that says what the nightly measures on. It
 answers `drawn=true` or `drawn=false`, and a miss is no failure: the shard's next try draws again.
 
-`run` times one shard, the rows k mod SHARDS, with VarkaNeverSlowerBenchmark. At each width one JVM
-times every row, and then two more time the rows `dev/varka_never_slower.py suspects` names. A JVM
-that exits with an error, runs past JVM_MINUTES or writes other rows than it was given fails the
-shard, since the verdict's tool would see only missing rows. Its lines are kept as `.partial`,
-which `report` does not read.
+`run` times one shard, the rows k mod SHARDS, with VarkaNeverSlowerBenchmark, each under every
+consumer the verdict's tool names. At each width one JVM times every row, and then two more time
+the rows `dev/varka_never_slower.py suspects` names. A JVM that exits with an error, runs past
+JVM_MINUTES or writes other rows than it was given fails the shard, since the verdict's tool would
+see only missing rows. Its lines are kept as `.partial`, which `report` does not read.
 
 `report` reads the directories the shards' tries uploaded, one a try, and hands each width's files
 to `dev/varka_never_slower.py check`, those of each CPU apart. It fails when a verdict fails, or
 when a shard failed or left no record. A shard that never drew the CPU is named and does not fail,
-so a night on which none did ends green, with a warning. With a plant it says whether the planted
-row was found slow; the run fails either way, and also when the row was not measured.
+so a night on which none did ends green, with a warning. The plant is under the consumer `count`
+alone. With one it says whether the planted row was found slow; the run fails either way, and also
+when the row was not measured.
 """
 
 import argparse
@@ -106,6 +107,11 @@ def annotate(level, title, text):
 def all_rows():
     """The rows in the order the benchmark slices them: the table's, then the compositions."""
     return list(gate.read_table(gate.COVERAGE, gate.COMPOSITIONS)[0])
+
+
+def shard_rows(shard):
+    """The (consumer, sql) a shard times: a row of it under every consumer."""
+    return [(consumer, sql) for sql in all_rows()[shard::SHARDS] for consumer in gate.CONSUMERS]
 
 
 def plan(shard, widths, cpu, plant):
@@ -210,7 +216,7 @@ def time_rows(rows, width, name, properties, build_dir, out, start):
 
 def run_width(shard, width, plant, build_dir, out, start):
     """The shard at one width: every row in one JVM, then the suspects in the ones after it."""
-    rows, files, said = all_rows()[shard::SHARDS], [], []
+    rows, files, said = shard_rows(shard), [], []
     given = {"slice": f"{shard}/{SHARDS}"}
     for k in range(1, gate.MIN_READINGS + 1):
         if files:
@@ -219,7 +225,7 @@ def run_width(shard, width, plant, build_dir, out, start):
                 break
             # The file alone picks the rows: the benchmark would take a slice of the file's rows.
             given = {"rows": out / f"{width}-{shard}-{k}.rows"}
-            given["rows"].write_text("".join(f"{sql}\n" for sql in rows))
+            given["rows"].write_text("".join("\t".join(row) + "\n" for row in rows))
         if plant:
             given["plant"] = plant
         name = f"{width}-{shard}-{k}"
@@ -281,12 +287,13 @@ def judge(cpu, width, files, plant, out):
     if failing:
         annotate("error", f"Never slower, {width} bits", lines[-1] if lines else "no verdict")
     if plant:
-        rows = {c[0]: c[1] for _, c in gate.fields(table)} if table.exists() else {}
-        caught = rows.get(plant) == "slow"
+        kinds = {(c[1], c[0]): c[2] for _, c in gate.fields(table)} if table.exists() else {}
+        kind = kinds.get(("count", plant), "unread")
+        caught = kind == "slow"
         lines.append(
             f"The planted row is found slow, as it must be: {plant}"
             if caught
-            else f"THE PLANTED ROW IS NOT FOUND SLOW, but `{rows.get(plant, 'unread')}`: {plant}"
+            else f"THE PLANTED ROW IS NOT FOUND SLOW, but `{kind}`: {plant}"
         )
         if not caught:
             annotate("error", "The plant", lines[-1])
@@ -367,16 +374,17 @@ def selftest():
             calls.append(command)
             assert ("slice" in given) != ("rows" in given)
             if "rows" in given:
-                mine = Path(given["rows"]).read_text().splitlines()
+                lines = Path(given["rows"]).read_text().splitlines()
+                mine = [tuple(line.split("\t")) for line in lines]
             else:
                 k, n = map(int, given["slice"].split("/"))
-                mine = rows[k::n]
+                mine = [(c, sql) for sql in rows[k::n] for c in gate.CONSUMERS]
             asked = next(int(a.split("=")[1]) * 8 for a in command if "MaxVectorSize" in a)
             text = [f"run\t{bits or asked}\t{cpu}", "floor\t1\t1"]
-            for sql in mine[:stop_after]:
-                ratio = 0.5 if sql in slow else 3
-                ratio = 1 / ratio if sql == given.get("plant") else ratio
-                cells = ["row", sql, "projection", "F", "kernel", "WHOLE", "wide", 8, 0]
+            for consumer, sql in mine[:stop_after]:
+                ratio = 0.5 if (consumer, sql) in slow else 3
+                ratio = 1 / ratio if (consumer, sql) == ("count", given.get("plant")) else ratio
+                cells = ["row", sql, consumer, "projection", "F", "kernel", "WHOLE", "wide", 8, 0]
                 text.append("\t".join(map(str, [*cells, ratio * 1e6, ratio * 1e6, 1e6, 1e6])))
             out.write_text("\n".join(text) + "\n")
             err.write_text("")
@@ -408,13 +416,15 @@ def selftest():
         assert calls[0].index("-ea") < calls[0].index("-da") and "-Da=b c" in calls[0]
 
         calls.clear()
-        failing, text = night("slow", [0], jvm(slow=rows[:1]))
+        failing, text = night("slow", [0], jvm(slow=[("max", rows[0])]))
         assert failing and "FAIL, slow: 1\n" in text and len(calls) == gate.MIN_READINGS
+        repeats = Path(tmp) / "slow" / "s0-1" / "128-0-2.rows"
+        assert repeats.read_text() == f"max\t{rows[0]}\n"
 
         # The plant reaches every JVM, so that the repeats do not outvote it.
         failing, text = night("plant", [2], jvm(), plant=planted)
         assert failing and "The planted row is found slow" in text and "FAIL, slow: 1\n" in text
-        blind = night("blind", [2], jvm(slow=[planted]), plant=planted)
+        blind = night("blind", [2], jvm(slow=[("count", planted)]), plant=planted)
         assert blind[0] and "THE PLANTED ROW IS NOT FOUND SLOW" in blind[1]
 
         # A JVM that died, one that ended early and said nothing, one without a row, and one that
