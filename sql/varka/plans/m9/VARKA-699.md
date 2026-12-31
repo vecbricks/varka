@@ -28,8 +28,8 @@ and no part here depends on a number to be built that he said is built anyway:
 
 **Row 662 has no timings yet.** The readings of 31 December 2026 are withdrawn: the loops allocated,
 because C2 stops inlining at 18,000 nodes. They are retaken from fixed loops. This plan quotes none
-of them, and section 5 says of each part whether it waits for the new ones. Fourteen parts of
-eighteen do not.
+of them, and section 5 says of each part whether it waits for the new ones. Sixteen parts of twenty
+do not.
 
 ## 2. The admission check, done
 
@@ -82,11 +82,12 @@ under a cast that names itself.
 | does the short's load exist at two long lanes? | yes, four shorts of a 64-bit species, two of them used; only a byte is read a row at a time there | `VarkaVectorWalk.java:1236`, `:1311` |
 | two words compared, picked and coalesced | row 359's decimal pair: `DecimalWords.compare`, and the pair compiler's choices. Its low word compares unsigned; ours is never negative, so signed | `DecimalWords.java:116`, `VarkaDecimalCompiler.java:201` |
 | `hash(l, s)` over a bigint and a smallint | the very chain of 2.2 | `VarkaHashCompiler.java:109`, `:152` |
-| floor division of any long by a constant | by a day of microseconds, yes: `floorDivLong` shifts out the divisor's power of two first. By 1,000 and by 1,000,000 it refuses: what is left of the dividend is past the 2^52 a `ConstDivide` is exact to | `VarkaNodeCompiler.java:1161`, `VarkaDivisionNodes.java:114` |
+| floor division of any long by a constant | by a day of microseconds, `floorDivLong`; by 1,000 and by 1,000,000, `floorDivUnit`, which cuts the dividend in two as the library's `EpochUnits` does. Both are trees of nodes that exist, proved in `long_divide.smt2` | `VarkaNodeCompiler.java:1161`, `:1198` |
 
 ### 2.4 Every place that takes one column, or one output, for one vector
 
-No compiler run finds these on the laptop, and only the first group fails to compile when missed.
+No compiler run finds these on the laptop, and only the exhaustive switches fail to compile when
+missed.
 
 | place | what it assumes |
 | :--- | :--- |
@@ -98,6 +99,9 @@ No compiler run finds these on the laptop, and only the first group fails to com
 | `VarkaEvaluatorBase.java:1282`, `:1351` to `:1353` | nullability by child ordinal; which vectors are admitted, and that a derived input is a string |
 | `VarkaEvaluatorBase.java:888` to `:912`, `:1266`; `VarkaKernelEvaluator.java:564`, `:458`, `:463` | an entry has one root, one `outputTypes` element, one destination |
 | `CompiledVarkaProjection.java`, the width check of its constructor; `PartialVarkaProjection.java:97` to `:103` | a root's stored width is its Spark type's default size; an entry's index is its root's |
+| `VarkaExpressionCompiler.java:128`, `:407`, `:565` | an entry that fused is a `FusedOutput`: compile without an arm, then answer empty, drop an entry of a further kernel, or leave a null slot |
+| `VarkaColumnarToRowExec.scala:345` to `:358`; `VarkaColumnarRule.scala:287` | the row node's merge numbers the fused columns by `outputTypes`, two for a struct, and refuses an output it does not know; the rule counts what fused |
+| `VarkaEvaluatorBase.java:624` | a zone node's operand never reads a derived input: throws, so `hour(ts)` would answer every batch by rows |
 | `VarkaNodeCompiler.derivedRef` | a derived input is an int |
 | `VarkaFilterEvaluator.java:336` | a struct is no fixed-width vector, so it is compacted a row at a time into vectors that are not Arrow's, and the Varka node above falls back |
 | tests: `VarkaTypeConformance.java:988`, `VarkaCoverageCompositionFuzzSuite.scala:819`, `:897`, `VarkaDomains.java:800` | a plan with a derived input is refused, or its kind is a level |
@@ -114,17 +118,15 @@ No compiler run finds these on the laptop, and only the first group fails to com
    Row 655's query suites run such forms unfused; part a's test puts one beside a fused entry.
 3. How many bytes each kernel is, and whether C2 keeps it off the heap (3.7).
 
-### 2.6 Two claims of the design, tried in Python
+### 2.6 Two claims of the design
 
-A script of exact integers and wrapping longs, not committed, on 31 December 2026:
+Each was tried in Python with exact integers against wrapping longs, on 31 December 2026, and held.
+The script was thrown away, so this is no evidence: parts j and m carry the proofs.
 
-- **A pick needs no guard (3.5).** 200,010 values of `m`, the ends of a long among them, each to R3
-  and to R4 and back with wrapping sums: every one comes back, those whose first word is outside the
-  windows included. The check would have failed had the wrapped product mattered.
+- **A pick needs no guard (3.5).** Any `m` goes to R3 or R4 and back exactly by wrapping sums, also
+  where its first word there lies outside the window.
 - **The signs of part m.** The sign of `nanos_less.smt2`, the equality of 5.13 and the pick by `and`
-  and `xor`, over 106,032 pairs with second words up to each form's largest: all as the exact order.
-
-Random values are not a proof. Parts j and m carry the proofs.
+  and `xor` agree with the exact order, for second words up to each form's largest.
 
 ## 3. The design
 
@@ -192,19 +194,23 @@ A bare column stays `ForwardedOutput`, which copies nothing and already works fo
 ### 3.4 The first word alone
 
 `CAST(ns AS` its microsecond type`)` compiles to `parts(ns).micros`, one arm in `VarkaNodeCompiler`.
-Then `hour`, `minute`, `second` and the date fields over it are the kernels that exist: for `NTZ` at
-once, for `LTZ` by row 682's `ToLocal` over the same word. This is why rows 673 to 675 need so
-little of this row (section 8).
+`CAST(ns AS DATE)` is the microsecond type's own cast over that word. Then `hour`, `minute`,
+`second` and the date fields are the kernels that exist: for `NTZ` at once, for `LTZ` by row 682's
+`ToLocal` over the same word. This is why rows 673 to 675 need so little of this row (section 8).
+Part a builds both arms; row 674 claims the cell of the cast to `DATE`.
 
 `extract(SECOND)` is `microsOfLocalMinute(m) * 1000 + n`, a one-word `DECIMAL(11, 9)`, in the arms
 beside `SecondWithFraction` of `VarkaTimeCompiler`, `VarkaZoneCompiler` and `VarkaDecimalCompiler`.
 
-### 3.5 The conversions as nodes
+### 3.5 The conversions
 
-One new node, `VarkaNanosNodes.NanosConvert(Edge edge, Word word, first, second)`: one result word
-of one edge of `VARKA-662.md` 4.9. `Edge` holds the edge's name, the range of the first word it is
-exact over, and the name of its proof. The second word's node
-holds the first word's as a child, so the quotient is computed once.
+Row 699's line asks for the conversions as IR nodes with their ranges and guards. **They are trees
+of nodes that exist, and no new node is needed:** `floorDivUnit` gives E13 and E21, `floorDivLong`
+gives E14, and the way back is a `ConstDivide` of a number under a day of nanoseconds, a product and
+a sum. What the line wants to be readable is a table, `NanosEdges`: for each edge its range, whether
+it needs a guard, and the check of `nanos_representations.smt2` that proves it. A second word reads
+three values, `f = (m - s * 1000000) * 1000 + n`; the tree of `s` stands in it as a child, and the
+emitter computes it once for both words.
 
 | edges | the range of the first word | guard |
 | :--- | :--- | :--- |
@@ -219,13 +225,12 @@ the batch with an existing status. **No guard where a form only picks.** A pick 
 E13 or E14 made of a real `m`, so the exact count is a long, and the lanes' wrapping sum gives it
 even where the product alone wraps. The last second and the last day at each end of a long lie
 outside the windows, which are whole seconds and days, so with a guard such batches would decline
-for nothing (2.6). Part j adds the check to the proof file, which 662d does not have.
+for nothing. Part j adds the check to the proof file, which 662d does not have.
 
-**The lowering is the library's, not `ConstDivide`'s.** E13 and E21 divide any long by 1,000,000 and
-by 1,000, which `floorDivLong` refuses (2.3). E14 could use it, but `ConstDivide` corrects its
-estimate by a compare, which is a mask. So the node takes `EpochUnits.floorDivide` for the first two
-and `ClockFields.quotient` for the day: half a divisor is subtracted first and nothing is corrected,
-and the same code serves two lanes. This is the port `VARKA-662-PARTS.md` section 8 asked for.
+**At two lanes** `ConstDivide` corrects its estimate by a compare, which is a mask. The library's
+`ClockFields.quotient` takes half a divisor off first and corrects nothing. Part n gives
+`ConstDivide` that second lowering. `VARKA-662-PARTS.md` section 8 asked for the port, and every
+microsecond field can use it too.
 
 ### 3.6 The option
 
@@ -248,34 +253,47 @@ to Varka's support class. Its methods for a kernel take a segment, a row and a w
 so a refusal costs a call a lane group and boxes nothing. It has gone wrong once: a mask built by a
 helper was refused and allocated on each call (`VarkaVectorWalk.emitFromLong`, its Javadoc). So:
 
-1. **No lowering here calls a method of Varka's that takes or returns a vector or a mask.** The
-   conversions, the sign compare and the picks are written out. Reviewed in parts j, k, l, m.
+1. **No kernel here calls a method of Varka's that takes or returns a vector or a mask.** The
+   conversions, the sign compare and the picks are IR nodes, so they are emitted as calls of the
+   Vector API. `LongRangeOps` does pass vectors between its own methods; no kernel calls it, but the
+   range pass before a zone kernel does, once a batch, and so `hour` of an `LTZ` column. Another
+   branch is mending that class.
 2. **The bitmap writes stay out of the loop where they can.** For a column, a cast, a conversion or
    a hash, the output's bitmap is an AND of inputs' and `validityByBitmap`, on by default, writes it
    once a batch. A choice's bitmap depends on the condition, so its write is the last call of the
    loop: it is the one to be refused.
-3. **The node counts go into `VarkaEmitBudget`.** `NanosConvert` gets a weight of its own, from part
-   j's measured bytes and calls. The budget never splits inside one output, so an R3 choice of two
-   columns, two divisions and more, is one group and is near the limit by the figures above. If it
-   passes it, the two roots go to two groups, each computing the condition again.
-4. **Each kernel part has a test** that its heaviest kernel, once compiled, allocates under one byte
-   a row, at 512, 256 and 128 bits. Row 693's part b has the form of it.
+3. **R3's choice of two columns is past the limit by the library's figures:** two divisions to
+   seconds are 22,000 nodes. Splitting the two roots into two groups does not help, as each needs
+   the condition and so both divisions. By item 2 what is then refused is the write of the bitmap, a
+   call with a segment and a word, once a lane group and root. The kernel stays off the heap and is
+   slower by that call. If part p shows that it matters, the way out is the one
+   `materializeChronoPrefix` has: the conversions run in a group of their own, once a batch, into
+   the scratch, and the choice loads them. That is built only then, since for one consumer it adds a
+   pass over memory.
+4. **The nodes are counted, not assumed.** The figures are of the library's lowering and not of
+   ours. Part j records the calls and bytes of each conversion, and `VarkaEmitBudget` prices a
+   `ConstDivide` on the long lane already.
+5. **Each kernel part has a test** that its heaviest kernel, once compiled, allocates under one byte
+   a row, at 512 and 256 bits. At 128 bits the masks allocate until parts m and n, so those two add
+   that width, for every kernel that exists by then, and a part that merges later runs all three.
+   Row 693's part b has the form of the test.
 
 ### 3.8 Two long lanes on x86
 
 C2 has no instruction for a mask of two 64-bit lanes there (`VarkaKernelPlan.java:484`). What each
 kind of kernel does until part m, and after:
 
-| kernel | before part m | after |
+| kernel | before parts m and n | after |
 | :--- | :--- | :--- |
-| loads, stores, the cast to microseconds, the hashes, the conversions | no mask: as at other widths | the same |
-| `hour`, `extract(SECOND)` | as the microsecond type's: they fuse, with the division's mask in Java | the same; `minute` and `second` decline without AVX512DQ by the reason that exists (`TWO_LANE_MINUTE_REASON`) |
-| a filter over nanosecond columns | refused by the rule that exists, `TWO_LANE_CONDITION` | a comparison of two values as a sign word: fuses under `nanosTwoLanes=SIGN` |
+| loads, stores, the cast to microseconds, the hashes | no mask: as at other widths | the same |
+| the conversions | fuse, with the division's mask in Java | no mask, after part n |
+| `hour`, `extract(SECOND)` | as the microsecond type's: they fuse, with the division's mask in Java. `minute` and `second` decline without AVX512DQ, by the reason that exists (`TWO_LANE_MINUTE_REASON`) | no mask; the refusal stays until it is measured again |
+| a filter over nanosecond columns | refused by the rule that exists, `TWO_LANE_CONDITION` | comparisons as sign words and null tests as bitmap words: fuses under `nanosTwoLanes=SIGN` |
 | `greatest`, `least`, `IF` and `CASE` | fuse, with masks in Java, as the microsecond timestamps' do | a comparison's sign picks by `and` and `xor` |
 | anything with a window guard | the entry declines at compile, with a reason that names this row | the window's sign form of `VARKA-662.md` 4.3 |
 
 The choices are admitted before they are measured because the rule in force refuses only what was
-measured slower than the row path (`VarkaKernelPlan.hostRefusal`, its Javadoc). Part n measures
+measured slower than the row path (`VarkaKernelPlan.hostRefusal`, its Javadoc). Part p measures
 them.
 
 ### 3.9 A column that arrives as epoch nanoseconds
@@ -284,19 +302,24 @@ A plan is compiled before its batches are seen, and the vector's class is a batc
 door is `VarkaEvaluatorBase.isArrowBacked`, which the projection and the filter share: for a column
 of the two types it also takes a `TimeStampNanoVector` or a `TimeStampNanoTZVector`. The two derived
 kinds of 3.1 are then computed: one pass splits the longs into the runner's scratch, by E21, floored
-to the type's precision as `ArrowColumnVector.java:952` floors. Every kernel of this row serves the
-column from that day, with no second kernel and no range limit.
+to the type's precision as `ArrowColumnVector.java:952` floors. The split runs in `prepare`, before
+the range pass: `measure` is called there (`VarkaEvaluatorBase.java:701`), ahead of `fill`, and
+would otherwise read nanoseconds as microseconds, or the scratch of the batch before, and give a
+zone kernel the offsets of other years. Every kernel of this row serves the column from that day,
+with no second kernel and no range limit.
 
-The owner's answer is that the column is admitted *as it is*, computed in R2. That is a second
-kernel of the same plan, chosen by the batch's vector, and part p builds it for the classes where
-the rule's arriving lines say it gains. No source hands a kernel such a column today, so tests build
-the batches.
+The owner's answer is that the column is admitted *as it is*, computed in R2 with the form's range,
+and `VARKA-662-PARTS.md` section 8 reads it as needing no number. So part o builds it before any: a
+second kernel of the same plan reads the column's own longs, chosen by the batch's vector. It needs
+no guard, as every long is a value, and no split. It serves precision 9; below that the column goes
+through the split, which floors it. Part 662e's arriving lines can then turn a class back to the
+split, no more. No source hands a kernel such a column today, so the tests build the batches.
 
 ### 3.10 The scalar bodies
 
 Where the rule's default is a scalar body, the kernel runs one row at a time inside the fused
 method's own loop. The emitter has such a loop: the scalar strip that calls a library function a row
-(`VarkaStripEmitter`), with its scratch, tail and validity, for doubles only today. Part q gives it
+(`VarkaStripEmitter`), with its scratch, tail and validity, for doubles only today. Part s gives it
 longs and a second kind of step, a class's body in place of a call. Which classes need it is not
 known, and part m may leave none.
 
@@ -312,13 +335,12 @@ known, and part m may leave none.
 | new | in |
 | :--- | :--- |
 | `VarkaNanosCompiler`, with `Parts` | `codegen/` |
-| `NanosWords`, `VarkaNanosNodes`, `VarkaNanosLowering`, `NanosSplitOps` | `codegen/varka/` |
+| `NanosWords`, `NanosEdges`, `NanosSplitOps` | `codegen/varka/` |
 | `VarkaTimestampNtzNanosConformanceSuite`, `VarkaTimestampLtzNanosConformanceSuite` | tests, `codegen/varka/` |
-| `VarkaNanosCompilerSuite`, `VarkaEmitterNanosSuite`, `VarkaNanosFormSuite`, `VarkaNanosTwoLanesSuite` | tests, `codegen/` and `codegen/varka/` |
+| `VarkaNanosCompilerSuite`, `VarkaEmitterNanosSuite`, `VarkaNanosFormSuite`, `VarkaNanosTwoLanesSuite`, `VarkaLongDivideFormSuite` | tests, `codegen/` and `codegen/varka/` |
 | `VarkaTimestampNanosSuite`, against Spark's rows over the cache | tests, `sql/core` |
 
-Changed: the places of 2.4, each in the part that needs it. A new family switch, `NANOS`, names the
-compiler for a kernel failure.
+Changed: the places of 2.4, each in the part that needs it.
 
 ## 5. The parts
 
@@ -326,45 +348,82 @@ Counted lines are estimates; each part is under 1000 and stops to split at 900.
 
 | part | what | lines | after | waits for a timing | can start now |
 | :--- | :--- | ---: | :--- | :--- | :--- |
-| a | the struct in: two inputs, null tests, the cast to microseconds | 800 | - | no | **yes** |
+| a | the struct in: two inputs, null tests, the casts to microseconds and `DATE` | 850 | - | no | **yes** |
 | b | the struct out: two roots, `coalesce`, `ifnull`, `nvl` | 750 | a | no | after a |
-| c | the conformance suites, the coverage, the census claims | 850 | b, row 661 whole | no | after b |
+| c | the conformance suites, the coverage, the census claims | 900 | b, d, row 661 whole | no | after b, d |
 | d | comparisons, `IN`, `between`, `equal_null` | 650 | a | no | after a |
 | e | `IF`, `CASE`, `nullif`, `nvl2`, `greatest`, `least` | 600 | b, d | no | after b, d |
 | f | `hash`, `xxhash64` | 250 | a | no | after a |
 | g | `extract(SECOND)`; `hour` proved over the first word | 400 | a | no | after a |
 | h | a filter keeps the struct an Arrow vector | 400 | a | no | after a |
 | i | epoch nanoseconds in, split | 600 | a | no | after a |
-| j | the conversion nodes and the option | 950 | a, 662d | no | after a, 662d |
-| k | R3's kernels | 850 | e, f, g, j | no | after j |
+| j | the conversions and the option | 700 | a, 662d | no | after a, 662d |
+| k | R3's kernels | 850 | e, f, g, j | no | after e, f, g, j |
 | l | R4's kernels | 700 | k | no | after k |
-| m | two lanes with no mask | 850 | e, 662d | no | after e |
-| n | the measurement's sections | 500 | l, m | no | after l, m |
-| o | the defaults | 350 | n, 662e | **yes** | no |
-| p | R2's kernels, and epoch nanoseconds as they are | 950 | i, j, 662e | **yes** | no |
-| q | the scalar bodies | 900 | m, 662e | **yes** | no |
-| r | the measurement read, and the row closed | 300 | o, p, q | **yes** | no |
+| m | two lanes: comparisons, picks, null tests and guards with no mask | 900 | e, j | no | after e, j |
+| n | two lanes: the long division with no mask | 500 | - | no | **yes** |
+| o | epoch nanoseconds as they are: R2's kernels | 850 | e, g, i, j | no | after e, g, i, j |
+| p | the measurement's sections | 500 | l, m, n, o | no | after l, m, n, o |
+| r | R2 over Spark's parts, behind its guard | 500 | o, 662e | **yes** | no |
+| s | the scalar bodies | 900 | m, 662e | **yes** | no |
+| q | the defaults | 400 | p, r, s, 662e | **yes** | no |
+| t | the measurement read, and the row closed | 300 | q | **yes** | no |
 
-**Side by side.** After a: b, d, f, g, h and i touch different compilers and different halves of the
-evaluator, so up to six agents. j starts as soon as 662d merges. k then l, not together: one file.
-The longest chain without a number is a, b, e, k, l, n.
+**Side by side.** Part n beside a. After a: b, d, f, g, h and i touch different compilers and
+different halves of the evaluator, so up to six agents. j starts as soon as 662d merges. k then l,
+not together: one file. The longest chain without a number is a, b, e, k, l, p, with d beside b.
 
 **Row 662d and row 661.** The type ids are on master. `nanos_representations.smt2`,
-`nanos_guards.smt2` and `nanos_less.smt2` are on branch `varka-662d-r` alone, and the census's
-`[nanos]` section is row 661's part c. Neither is on master as this is written.
+`nanos_guards.smt2` and `nanos_less.smt2` are on branch `varka-662d-r` and in the second batch, and
+the census's `[nanos]` section is in the third. None is on master as this is written.
 
-Common to every part: the reference semantics in `VarkaReference` for a node it adds; the family
-switch; a run of the query suites of row 655, whose forms the part fuses change from `Fusion.NONE`
-in the same pull request; and `dev/varka_regen_generated.sh --all` on GitHub for the files named.
+**The five fields every part owes.** "Core" is the matrix of `core-configs.tsv`, which every pull
+request runs. "Row 655" means that the forms the part fuses change from `Fusion.NONE` in its pull
+request, and that no run is owed before part p. `bytes`, `audit`, `coverage`, `casts` and `census`
+are `emitted_bytes.json`, `width_audit.json`, `coverage.json` with its docs table, the `casts*.tsv`
+files and `census.tsv`.
+
+| part | option and default | matrix arms | benchmark | generated files | compared with, in `vechrono` |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| a | none | core | row 655 | `types.tsv`, `fuzz/types.tsv` | none: no arithmetic but the day, `ClockFields.dayMicros` |
+| b | none | core | row 655 | none | none |
+| c | none | core | none | coverage, audit, bytes, casts, census | none |
+| d | none | core | row 655 | after c: coverage, audit, bytes, census | `lessParts` |
+| e | none | core | row 655 | as d | `chooseParts`, `choosePartsNarrow` |
+| f | none | core | none until p | as d | none: it has no hash |
+| g | none | core | row 655 | as d | `hourParts`, `secondParts`; `ClockFields` |
+| h | none | core | none until p | none | none |
+| i | none | core | none until p | none | `SplitNanos`, `convertOneLongToParts` |
+| j | `nanosForm`, `AUTO`, which is `PARTS` | `PARTS`, `SECONDS`, `DAYS` | none | `option-classes.tsv` by hand; the proof file | `EpochUnits`; `convertPartsToSeconds`, `convertSecondsToParts`, `convertPartsToDays`, `convertDaysToParts` |
+| k | `nanosForm=SECONDS` works | as j | none until p | bytes: pinned arms | the `...Seconds` loops |
+| l | `nanosForm=DAYS` works | as j | none until p | bytes: pinned arms | the `...Days` loops |
+| m | `nanosTwoLanes`, `AUTO`: `SIGN` on x86 at two long lanes, else `MASK` | `MASK`, `SIGN` | none until p | bytes: pinned arms; two proof files | `lessSign`, `choose`, `bitsOf` of `NanosFormsState` |
+| n | `longDivide`, `CORRECTED` | `HALF_FIRST` | none until p | bytes: pinned arms; `long_divide.smt2` | `ClockFields.quotient` |
+| o | `nanosForm=ONE_LONG`, for an arriving column alone; the default there | `ONE_LONG` | none until p | bytes: pinned arms | the `...FromOneLong` and `...OneLong` loops |
+| p | none | core | its own, below | the results files | none |
+| q | `AUTO` of `nanosForm`, and of `longDivide`, by class and width | all of them | part p's class again, with the forms of r and s | bytes, audit, coverage | none |
+| r | `nanosForm=ONE_LONG` over the struct, for the rule's classes | `ONE_LONG` | part q's run | as q | the `...OneLong` loops |
+| s | `nanosForm=SCALAR` | `SCALAR` | part q's run | as q | the `...PartsScalar` loops |
+| t | none | core | the closing run | the docs' numbers | none |
+
+**The census and the coverage.** Both need columns, fixtures and suites that part c brings. So a
+part that merges before c adds no coverage row and claims no cell, and c does both for all of them;
+a part that merges after c does its own. From part a on, the registry's `Conformance` is `Owed` to
+row 699.
+
+Common to every part: a new family switch, `NANOS`, names the compiler for a kernel failure; the
+warm-up block for the long lane covers any call the part's kernels add (`VarkaWarmupReachSuite`);
+and `dev/varka_regen_generated.sh --all` runs on GitHub for the files named.
 
 ### 5.1 Part a: the struct in
 
 **Branch:** `varka-699a-struct-in` from master.
 
 `Admission.AsParts`; the two kinds, with their lane; `derivedRef` by the kind's lane; the evaluator,
-the runner, the capture and the range pass each read a child with the struct's validity;
-`VarkaNanosCompiler.parts` for a column, a literal, a null and a widening cast; `IS NULL`, `IS NOT
-NULL`; the cast to the family's microsecond type. `hour(nt)` fuses here by itself.
+the runner, the capture and the range pass each read a child with the struct's validity, and a zone
+node's operand may read a kind that is not computed; `VarkaNanosCompiler.parts` for a column, a
+literal, a null and a widening cast; `IS NULL`, `IS NOT NULL`; the casts to the family's microsecond
+type and to `DATE`. `hour(nt)` and `year(nt)` fuse here by themselves.
 
 | test | the failure only it catches |
 | :--- | :--- |
@@ -377,11 +436,8 @@ NULL`; the cast to the family's microsecond type. `hour(nt)` fuses here by itsel
 | `hour(ts)` in a zone with a change inside the batch | the range pass of 2.4 reading the struct |
 
 **Planted faults:** the first child's bitmap in place of the struct's; `NANOS_WITHIN_MICRO` read
-from child 0. **Generated:** `types.tsv`, `fuzz/types.tsv`, coverage rows of the null tests and the
-cast, `emitted_bytes.json`, `width_audit.json`, the docs table. **Options:** none. **Matrix arms:**
-none new; the core configurations. **Benchmark:** none; row 655's forms that fuse are marked.
-**Compared with:** nothing, no arithmetic. **Done when** Build and the matrix are green, both casts
-and both null tests fuse over both types, and the emitted bytes of every older shape stand still.
+from child 0. **Done when** Build and the matrix are green, both casts and both null tests fuse over
+both types, and the emitted bytes of every older shape stand still.
 
 ### 5.2 Part b: the struct out
 
@@ -398,14 +454,15 @@ once.
 | 100 entries, so that several kernels are made | `firstIndex` read in kernel 0 |
 | a nanosecond entry between an int one and a decimal one | an output's index taken for its entry's |
 | a task that fails after the allocation | a struct's child leaked |
+| a projection that ends in rows, with a residual entry beside | the row node's merge |
+| an entry declined for its size beside a nanosecond one | a null slot in the compiler's positions |
 
-**Planted faults:** the struct's bitmap not copied; the two destinations swapped in type.
-**Generated:** as part a. **Options, arms, benchmark:** none new. **Done when** the three functions
-fuse over both types, and the round trip gives Spark's rows.
+**Planted faults:** the struct's bitmap not copied; the two destinations swapped in type. **Done
+when** the three functions fuse over both types, and the round trip gives Spark's rows.
 
 ### 5.3 Part c: the conformance suites and the census
 
-**Branch:** `varka-699c-conformance` from master after 699b merged.
+**Branch:** `varka-699c-conformance` from master after 699b, 699d and all of row 661 merged.
 
 The contract holds a type's values in a `long[]`. A decimal's are indices into `decimalSlots()`; the
 nanosecond types take the same way, `nanosSlots()`, 52 values: the microsecond suite's, each with a
@@ -413,14 +470,14 @@ second word of 0, 1 and 999 where they fit, and pairs that differ in the second 
 form is `x < y`, as a decimal's is, since Spark rejects `x - y` over the types. The registry's
 `Conformance` becomes the two suites. Casts and operators not built are owed to rows 673 to 675 by
 the lines the census has. Columns `nt`, `nt2`, `ns`, `ns2` join the coverage table and the two
-fixtures that must build them.
+fixtures that must build them. `VarkaTypeConformance.java:988`, which refuses a plan with a derived
+input, is narrowed here to the computed kinds.
 
-The census claims, for the parts merged by then: `isnull`, `isnotnull`, `coalesce`, `ifnull`, `nvl`.
-Each later part flips its own.
+The coverage rows and the census claims of every part merged by then: at least the null tests,
+`coalesce`, `ifnull`, `nvl` and part d's.
 
-**Tests:** the two suites; question 1 of 2.5 first. **Generated:** `census.tsv`, `casts*.tsv`,
-`coverage.json`, `width_audit.json`, the docs. **Done when** both suites are green in Build, and the
-check fails on a planted claim.
+**Tests:** the two suites; question 1 of 2.5 first. **Done when** both suites are green in Build,
+and the check fails on a planted claim.
 
 ### 5.4 Part d: the comparisons
 
@@ -437,10 +494,8 @@ equalities, `between` as Spark rewrites it. A literal is Spark's own at its prec
 | nulls on one side, `=` against `<=>` | a null-safe equality of one word |
 
 **Planted faults:** the second word's compare without the first's equality; `LE` for `LT` in the
-first word. **Matrix arms:** none new. **Compared with** `NanosFormsBenchmark.lessParts`, its
-arithmetic. **Generated:** as part a, and `census.tsv` for nine entries. **Done when** the nine
-entries and `equal_null` fuse at four lanes and more, and a filter at two lanes on x86 is refused by
-the existing reason.
+first word. **Done when** the nine entries and `equal_null` fuse at four lanes and more, and a
+filter at two lanes on x86 is refused by the existing reason.
 
 ### 5.5 Part e: the choices
 
@@ -453,10 +508,10 @@ compiler's of the decimals, with a word more.
 **Tests:** all pairs and triples of ten values with nulls, against Spark's rows; a `CASE` with no
 `ELSE`; a choice as the operand of a comparison and of the cast to microseconds; the emitted loop
 computes the condition once. **Planted faults:** the second word picked from the other arm; a tie of
-the first word decided by the first operand. **Compared with** `chooseParts` and
-`choosePartsNarrow`: the second blends in shorts, which our second word cannot (2.3), so if 662e
-finds the narrow form faster by the band, a short choice in a long kernel is a follow-up and not
-this row's. **Generated:** as part d. **Done when** the choices fuse, and the allocation test holds.
+the first word decided by the first operand. `choosePartsNarrow` of the library blends in shorts,
+which our second word cannot (2.3), so if 662e finds the narrow form faster by the band, a short
+choice in a long kernel is a follow-up and not this row's. **Done when** the choices fuse, and the
+allocation test holds.
 
 ### 5.6 Part f: the hashes
 
@@ -465,9 +520,8 @@ this row's. **Generated:** as part d. **Done when** the choices fuse, and the al
 `word` answers one word a child, so the fold takes a list of words; a nanosecond child gives `m`,
 then `n` widened to an int, which is what `hash(l, s)` gives. **Tests:** both hashes against Spark
 over the values, alone, twice and between other children, with nulls. The kernel's shape equals that
-of the same hash over a bigint and a smallint column. **Planted fault:** the words swapped.
-**Compared with** nothing: the library has no hash. **Done when** both fuse and prediction 1 is
-scored.
+of the same hash over a bigint and a smallint column. **Planted fault:** the words swapped. **Done
+when** both fuse and prediction 1 is scored.
 
 ### 5.7 Part g: the seconds with their fraction, and `hour`
 
@@ -476,20 +530,19 @@ scored.
 3.4, for both families, and coverage rows for `hour`. **Tests:** the ends of a minute before and
 after 1970, with a second word of 0 and 999; precision 7, 8 and 9, all `DECIMAL(11, 9)`; `LTZ` in a
 zone whose offset has seconds; `extract(HOUR)` and `hour` give one shape. **Planted fault:** the
-second word added before the multiplication. **Compared with** `secondParts` and `hourParts`; the
-day is `ClockFields`'s, ours the microsecond kernel's own, so the results are compared and not the
-code. **Done when** `extract` and `hour` fuse, their census cells are claimed for row 699's part,
-and row 673 has the rest.
+second word added before the multiplication. The library's day is `ClockFields`'s, ours the
+microsecond kernel's own, so the results are compared and not the code. **Done when** `extract` and
+`hour` fuse; row 673 has the rest of the fields.
 
 ### 5.8 Part h: a filter keeps the struct
 
 **Branch:** `varka-699h-compaction` from master after 699a merged.
 
 `filterCompact` takes a tagged struct: the long child by `compactLongs`, the short one by the typed
-copy, each with the struct's bitmap, and the struct's from the first. **Tests:** nothing, one row,
-half and all kept; nulls; a projection above the filter is served by its kernel, counted. **Planted
-fault:** a child's own bitmap read. **Benchmark:** row 655's filter form `nt@ < nt2@` covers it.
-**Generated:** none. **Done when** no batch of that query falls back.
+copy, each with the struct's bitmap, and the struct's from the first. **Tests:** the filter is on an
+int column, so part d is not needed: nothing, one row, half and all kept; nulls; a projection above
+the filter is served by its kernel, counted. **Planted fault:** a child's own bitmap read. **Done
+when** no batch of that query falls back.
 
 ### 5.9 Part i: epoch nanoseconds, split
 
@@ -498,35 +551,30 @@ fault:** a child's own bitmap read. **Benchmark:** row 655's filter form `nt@ < 
 3.9's first half: `NanosSplitOps.split`, one loop over a batch, in calls of the Vector API with a
 scalar tail; the runner's scratch gets a long and a short buffer. **Tests:** every value of 662's
 E21 cases, both ends of a long among them, at each precision, against `ArrowColumnVector`; both
-vector classes; a column whose class changes from one batch to the next. **Planted faults:** a
-truncating division; the floor to the precision left out. **Compared with** `SplitNanos` and
-`convertOneLongToParts`. **Options:** none. **Done when** each form of parts a to g gives the row
-path's answer over such a batch, and no batch of the test falls back.
+vector classes; a column whose class changes from one batch to the next; `hour(ts)` over two batches
+of different years, in a zone with changes. **Planted faults:** a truncating division; the floor to
+the precision left out; the split after the range pass. **Done when** each form of parts a to g
+gives the row path's answer over such a batch, and no batch of the test falls back.
 
-### 5.10 Part j: the conversion nodes and the option
+### 5.10 Part j: the conversions and the option
 
 **Branch:** `varka-699j-convert` from master after 699a and 662d merged.
 
-3.5 and 3.6. `NanosConvert` with its arm in every switch over the IR (the compiler lists them); the
-range analysis reads `Edge`; `VarkaNanosLowering`; `VarkaReference`; the budget's weight; the cost
-model's feature name; `nanosForm` by `ADDING_AN_OPTION.md`'s eight steps, reason `REFERENCE` until
-part o; one check more in `nanos_representations.smt2`, for a pick at the ends (3.5). Nothing but
-the tests builds the node yet.
-
-If it comes near 900 lines, the option goes first as a pull request of its own.
+3.5 and 3.6: `NanosEdges` with its trees; `nanosForm` by `ADDING_AN_OPTION.md`'s eight steps, reason
+`REFERENCE` until part q; one check more in `nanos_representations.smt2`, for a pick at the ends. No
+IR node, so no switch over the IR and none of the registry suites change. Nothing but the tests
+builds the trees yet.
 
 | test | the failure only it catches |
 | :--- | :--- |
-| each edge over its cases of 662d and a million random values, against `Math.floorDiv` | a rounding at a multiple |
+| each edge over its cases of 662d and a million random values, against `Math.floorDiv` | a wrong unit or a wrong half of the split |
 | the first word one outside each end of each range | a guard off by one |
 | there and back by R3 and by R4, at the least and the greatest long | the pick's claim of 3.5 |
-| at lane overrides of two, four and eight | a step that uses a mask |
-| the emitted code calls no method of Varka's with a vector in its signature | rule 1 of 3.7 |
+| at lane overrides of two, four and eight | a width's own slip |
+| the calls and bytes of each edge, recorded | 3.7's item 4 |
 
-**Planted faults:** the half divisor left out; `floor` as a truncation. **Matrix arms:**
-`nanosForm=PARTS`, `SECONDS`, `DAYS`; the last two change nothing until k and l. **Compared with**
-`convertPartsToSeconds`, `convertSecondsToParts`, `convertPartsToDays`, `convertDaysToParts`. **Done
-when** both solvers hold the file and the default moved no committed byte.
+**Planted faults:** the remainder taken by the wrong unit; `floor` as a truncation. **Done when**
+both solvers hold the file and the default moved no committed byte.
 
 ### 5.11 Part k: R3's kernels
 
@@ -536,93 +584,134 @@ Under `SECONDS`, `parts` of a column becomes E13 of its words, and each class co
 `f`: `NanosWords` as it is; the choices; `IN` with literals already in R3; `hour` by the second of
 the day; the fraction of a second as `(s mod 60) * 10^9 + f`; the cast to microseconds and the
 hashes by E31. **Tests:** `VarkaNanosFormSuite` runs the suites of d to g under the form and
-compares each answer with R1's; the allocation test for `least` of two columns, the heaviest.
-**Matrix arms:** `nanosForm=SECONDS` now does something. **Compared with** the `...Seconds` loops of
-`NanosWiderFormsBenchmark`. **Generated:** pinned arms in `emitted_bytes.json`. **Done when** every
-class of the row answers in R3 as in R1, over the range's ends, and no batch falls back on a pick.
+compares each answer with R1's; the allocation test for `least` of two columns, the heaviest. **Done
+when** every class of the row answers in R3 as in R1, over the range's ends, and no batch falls back
+on a pick.
 
 ### 5.12 Part l: R4's kernels
 
 **Branch:** `varka-699l-days` from master after 699k merged.
 
 The same with E14, `d` and `t`, both on the long lane. `VARKA-662.md` holds `d` in an int; a long
-word keeps one kind of pair and one node, and costs no load, since no column of ours holds R4. The
-int day serves the calendar fields, which are row 673's. **Compared with** the `...Days` loops.
-**Tests, arms and done-when** as part k's, for `DAYS`.
+word keeps one kind of pair and costs no load, since no column of ours holds R4. The int day serves
+the calendar fields, which are row 673's. **Tests and done-when** as part k's, for `DAYS`.
 
 If 662e's order line arrives first and puts R4 before R3, k and l swap: they differ in constants.
 
-### 5.13 Part m: two lanes with no mask
+### 5.13 Part m: comparisons, picks and guards with no mask
 
-**Branch:** `varka-699m-two-lanes` from master after 699e and 662d merged.
+**Branch:** `varka-699m-two-lanes` from master after 699e and 699j merged.
 
-`nanosTwoLanes`: `MASK`, `SIGN`, and `AUTO` (`SIGN` on x86 at two long lanes, else `MASK`). Under
-`SIGN` a comparison of two values is the sign of `nanos_less.smt2`; equality is the sign of `(d |
--d)`, complemented, with `d` the `or` of the two words' `xor`, which needs two checks more in that
-file. A pick is `b ^ ((a ^ b) & sign)`. A filter's word is the signs' bits gathered by an `and` and
-an OR reduction, so `hostRefusal` lets through a condition built only of these. The window guards
-take their sign form. A condition of another type beside them keeps the refusal.
+Under `SIGN` a comparison of two values is the sign of `nanos_less.smt2`; equality is the sign of
+`(d | -d)`, complemented, with `d` the `or` of the two words' `xor`, which needs two checks more in
+that file. A pick is `b ^ ((a ^ b) & (sign >> 63))`. All of these are trees of `BitOp` and wrapping
+sums, which exist. One node is new, `SignCond`, a condition that is true where a long is negative,
+for a filter: its word is the signs' bits gathered by an `and` and an OR reduction. `hostRefusal`
+lets through a condition built of it and of null tests, and one beside a condition of another type
+stays refused. The window guards of part j take the sign form that `nanos_guards.smt2` proves.
 
-**Tests:** the suites of d and e under `SIGN` at two, four and eight lanes; the allocation test at
-128 bits, which is what fails today; the refusal of a mixed filter. **Planted faults:** the borrow
-left out; `sign >>> 63` in place of the arithmetic shift. **Compared with** `lessSign`, `choose` and
-`bitsOf` of `NanosFormsState`. **Done when** no kernel of parts d and e leaves a mask in Java at two
-lanes, by the inlining log.
+**The null tests need a form too.** Spark adds `IS NOT NULL` for each nullable operand of a filter,
+so `nt < nt2` arrives as three conjuncts, and a refused null test keeps the filter on the row path.
+In a filter its word is the bitmap's own, so the conjunction is an `and` of words. In a choice it is
+needed as a sign: `0 - (w & {1, 2})`, with `w` the group's bits broadcast, is negative where the bit
+is set.
 
-The option's default waits for no timing of row 662: a mask there is a Java loop that allocates.
-Part n's 128-bit run can still turn it.
+`SignCond` is a new IR record, so the part runs the suites that walk every sealed type:
+`VarkaWithChildrenSuite`, `VarkaLaneTypeSuite`, `VarkaEmitterBudgetSuite`, `VarkaReproductionSuite`,
+`VarkaEmitCostSuite` and `VarkaIrFuzzSuite`.
 
-### 5.14 Part n: the measurement's sections
+**Tests:** the suites of d and e under `SIGN` at two, four and eight lanes; all of them over
+nullable and null-free columns; the allocation test at 128 bits, which is what fails before; the
+refusal of a mixed filter. **Planted faults:** the borrow left out; an unsigned shift for the
+arithmetic one. **Done when** no kernel of parts d and e leaves a mask in Java at two lanes, by the
+inlining log.
 
-**Branch:** `varka-699n-benchmark` from master after 699l and 699m merged.
+The default waits for no reading of row 662: a mask there is a Java loop that allocates. Part p's
+128-bit run can still turn it.
 
-Row 655's four classes time each form as `Fusion.NONE`. The fused forms get their gates, and a new
-class, `VarkaTimestampNanosFormsBenchmark`, times each class of operator under each `nanosForm`,
-from the cache and from epoch nanoseconds, with and without nulls. Dispatched on the EPYC 7763 at
-256 bits and, with `-XX:MaxVectorSize=16`, at 128; the AVX-512 runs keep whatever CPU they draw.
-**Done when** the results are committed for each built form at both widths.
+### 5.14 Part n: the long division with no mask
 
-### 5.15 Part o: the defaults
+**Branch:** `varka-699n-long-divide` from master.
 
-**Branch:** `varka-699o-defaults` from master after 699n and 662e merged.
+`HALF_FIRST`, a second lowering of `ConstDivide` on the long lane, for a dividend that is not
+negative and under 2^51: half a divisor off, the product by the reciprocal, a rounding, and no
+correction. `floorDivUnit`'s dividend is such, and so is every division of a time of day;
+`floorDivLong`'s can be negative, so under the option it adds a bias as `floorDivUnit` does. A
+division whose dividend is not known to be so keeps the old form. It serves the microsecond fields
+too, so nothing of it is about nanoseconds.
+
+**Tests:** for each divisor the engine uses, every multiple's neighbours at both ends of the range
+and a million random values; at two, four and eight lanes; the allocation test for `hour(ntz)` at
+128 bits. **Planted faults:** the half left out; a bound one power too wide. **Proof:** the margin
+for each divisor, in `long_divide.smt2`. **Done when** the default moved no byte and no mask is left
+in the option's loops.
+
+### 5.15 Part o: epoch nanoseconds as they are
+
+**Branch:** `varka-699o-one-long` from master after 699e, 699g, 699i and 699j merged.
+
+3.9's second half. The compiler gives the plan a twin whose nanosecond columns are one long each,
+and the evaluator takes the twin where every nanosecond column of the batch is a nanosecond vector
+of precision 9; a batch that mixes them takes the split. In the twin: a comparison is one compare, a
+choice one pick, `IN` one compare a literal; the cast to microseconds, the fields, the hashes and
+every stored value go through E21. A literal outside R2's range makes the entry's twin decline, and
+the split serves it.
+
+**Tests:** the suites of parts a to g over such batches, both ends of a long among the values; a
+query whose batches change class; a literal of the year 3000. **Planted faults:** the twin's literal
+in microseconds; the twin taken at precision 7. **Done when** each class answers as the row path
+from the column itself, with no batch split at precision 9.
+
+### 5.16 Part p: the measurement's sections
+
+**Branch:** `varka-699p-benchmark` from master after 699l, 699m, 699n and 699o merged.
+
+Row 655's four classes time each form unfused. The fused forms get their gates, and a new class,
+`VarkaTimestampNanosFormsBenchmark`, times each class of operator under each `nanosForm`, from the
+cache and from epoch nanoseconds, with and without nulls. Dispatched on the EPYC 7763 at 256 bits
+and, with `-XX:MaxVectorSize=16`, at 128; the AVX-512 runs keep whatever CPU they draw. **Done
+when** the results are committed for each built form at both widths.
+
+### 5.17 Part q: the defaults
+
+**Branch:** `varka-699q-defaults` from master after 699p, 699r, 699s and 662e merged, or r and s
+dropped. It comes last but one, so that the table can name `ONE_LONG` and `SCALAR`: the class of
+part p first runs again with the forms r and s added.
 
 `AUTO` becomes the rule's table, `default` lines by class and width; where one default is named, the
 AVX-512 reading decides. The reason in the option's table becomes `MACHINE`. The kernels are then
-held to the study: a default that part n shows slower than R1 by more than the band of 1.3 goes back
-to R1, with the row in the outcome. **Generated:** all, for the classes that move.
+held to the study: a default that runs slower than R1 there by more than the band of 1.3 goes back
+to R1, with the row in the outcome. `longDivide` takes its default at two lanes from part p.
 
-### 5.16 Part p: R2's kernels
+### 5.18 Part r: R2 over Spark's parts
 
-**Branch:** `varka-699p-one-long` from master after 699i, 699j and 662e merged.
+**Branch:** `varka-699r-guarded-long` from master after 699o and 662e merged.
 
-For the classes on the rule's `r2` line: E12 at each column behind its window, then one long. A
-batch with a live value outside it takes the row path by the status that exists, and is counted. For
-the arriving lines: a second kernel of the plan reads the `TimeStampNanoVector` itself, with no
-guard and no split; below precision 9 the column still goes through the split, which floors it.
+For the classes on the rule's `r2` line: E12 at each column behind its window, then part o's twin. A
+batch with a live value outside it takes the row path by the status that exists, and is counted.
 **Tests:** each end of the range and one step outside, live and null; a query over a year outside it
-gives Spark's rows with every batch counted as declined. **Matrix arm:** `nanosForm=ONE_LONG`.
-**Compared with** the `...OneLong` loops. **Done when** the rule's classes answer as the row path.
-If the line is empty, only the arriving half is built.
+gives Spark's rows with every batch counted as declined. **Done when** the rule's classes answer as
+the row path. If the line is empty, the part is dropped and the outcome says so.
 
-### 5.17 Part q: the scalar bodies
+### 5.19 Part s: the scalar bodies
 
-**Branch:** `varka-699q-scalar` from master after 699m and 662e merged.
+**Branch:** `varka-699s-scalar` from master after 699m and 662e merged.
 
 3.10, for the classes and widths whose default line names one, read after part m's and row 698's
-verdicts. A `ScalarBody` value of `nanosForm` for tests. **Compared with** the `...PartsScalar`
-loops. **Done when** such a class runs inside a kernel and answers as the vector kernels do. If no
-line names one, the part is dropped and the outcome says so.
+verdicts. **Tests:** the suites of parts d to g with `nanosForm=SCALAR`, and a filter's word written
+from scalar answers. **Done when** such a class runs inside a kernel and answers as the vector
+kernels do. If no line names one, the part is dropped and the outcome says so.
 
-### 5.18 Part r: the close
+### 5.20 Part t: the close
 
-**Branch:** `varka-699r-close` from master after 699o, 699p and 699q merged.
+**Branch:** `varka-699t-close` from master after 699q merged.
 
 A last run on master, the outcome, the predictions scored, the row's line, and what rows 673 to 675
 inherit.
 
 ## 6. The measurement
 
-Parts n and r. The rows are row 655's: `ts < ts2` as a filter, `least`, `CASE`, `extract(HOUR)`,
+Parts p and t. The rows are row 655's: `ts < ts2` as a filter, `least`, `CASE`, `extract(HOUR)`,
 `extract(SECOND)`, the cast to microseconds, the hashes, and a filter below a projection. The
 baseline is Spark's row path in the same run. A ratio is between the lesser means of two runs, and
 under 1.3 is a tie, as in `VARKA-662.md` 4.10.
@@ -632,45 +721,46 @@ under 1.3 is a tie, as in `VARKA-662.md` 4.10.
 1. `hash(ns)` and `hash(l, s)` emit the same bytes, and so do the `xxhash64` pair.
 2. No kernel in R1 is over 3 KB of bytecode for two columns; every kernel in R3 or R4 that reads two
    columns has at least twice the bytes of its R1 twin.
-3. In R1 no kernel of parts d to g meets a refused call at 256 or 512 bits. In R3, `least` of two
-   columns does.
+3. In R1 no kernel of parts d to g meets a refused call at 256 or 512 bits. In R3 `least` of two
+   columns does, and still allocates nothing.
 4. R1 is the default of every class of this row at every width, by a win or a tie; the study's
    `chain` class has no expression here.
 5. The fused filter at 128 bits is slower than the row path with masks and faster with signs.
-6. Part a is the largest of the first nine parts in counted lines, and none of the nine is split.
+6. Part c is the largest of parts a to i in counted lines, and none of the nine is split.
 
 ## 7. Risks
 
 1. **An entry of two roots.** The evaluator's one root an entry is in a dozen places, and a slip
    shows as the wrong column and no error. 2.4 is the list; part b's test of mixed entries is the
    check.
-2. **C2's limit.** The heaviest kernels are R3's choices. The way out is in 3.7, item 3, and costs a
-   second computation of the condition.
+2. **C2's limit.** R3's and R4's choices pass it by the library's figures. 3.7 says what is refused
+   then and what would mend it.
 3. **The conflicts.** Six parts side by side each touch the census, the coverage and the docs. They
-   regenerate inside the merge commit, and part c merges first where it can.
+   regenerate inside the merge commit, and part c merges as soon as b and d are in.
 4. **Spark moves.** The types are a preview behind a switch; a sync may change the struct. Its shape
    is read through `ArrowUtils`, and part b's round trip fails on a change.
-5. **The numbers come late or say little.** Parts a to n stand without them, on R1.
+5. **The numbers come late or say little.** Parts a to p stand without them, on R1.
 6. **R3 and R4 may win nothing.** They are built by the owner's answer, and then stay as arms: about
    1,550 lines and two configurations of the matrix.
 
 **For the owner:** nothing. What was open is settled here by the record or by the rule in force: the
 second word is not checked (3.1), the choices fuse at two lanes before they are measured (3.8), R4's
-day is a long (5.12).
+day is a long (5.12), and an arriving column is computed as it is by default before its gain is
+known (3.9), which is his answer of 28 November 2026.
 
 ## 8. Sequencing
 
-Part a, then b, d, f, g, h and i together, then c and e; j when 662d is in; then k, l, m, n. Parts o
-to r wait for 662e.
+Parts a and n, then b, d, f, g, h and i together, then c and e; j when 662d is in; then k, l, m and
+o, then p. After 662e: r and s, then q, then t.
 
 **What rows 673, 674 and 675 need, so that they start early.** Their lines say "rows 662 and 699
 first". They need one or two parts of it:
 
 | row | entries | needs |
 | :--- | :--- | :--- |
-| 673 | the date and clock fields, `date_part`, `add_months`, `datediff`, the sums of a date | part a alone: each reads the first word through a cast to the microsecond type or a date |
+| 673 | the date and clock fields, `date_part`, `add_months`, `datediff`, the sums of a date | part a alone, which builds both casts they arrive under |
 | 673 | `time_bucket` | parts a and b |
-| 674 | to microseconds, `DATE` and `TIME` | part a; a `TIME` of 7 to 9 digits also takes the second word |
+| 674 | to microseconds and `DATE`, built by part a; to `TIME` | part a; a `TIME` of 7 to 9 digits also takes the second word |
 | 674 | from `DATE`, `TIME` and microseconds, and the changes of precision | parts a and b |
 | 675 | `unix_seconds`, `unix_millis`, `unix_micros` | part a |
 | 675 | the sums with an interval, `date_trunc`, the zone functions, `timestampadd`, `timestamp_nanos` | parts a and b |
