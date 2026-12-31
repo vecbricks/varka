@@ -39,6 +39,39 @@ class VarkaNanosCastsSuite extends VarkaNanosTable {
     }
   }
 
+  /** The two kinds of a nanosecond timestamp, and the first letter of a column of each. */
+  private val kinds = Seq("NTZ" -> "n", "LTZ" -> "z")
+
+  test("a cast from a DATE and from a microsecond timestamp of either kind") {
+    inEachZone {
+      checkPairs(for ((kind, _) <- kinds; to <- precisions;
+          c <- Seq("d", "CAST(nw AS TIMESTAMP_NTZ)", "CAST(zw AS TIMESTAMP_LTZ)"))
+        yield s"CAST($c AS TIMESTAMP_$kind($to))")
+    }
+  }
+
+  test("a cast between two nanosecond timestamps") {
+    inEachZone {
+      checkPairs(for ((kind, letter) <- kinds; to <- precisions; c <- columns
+          if c != s"$letter$to") yield s"CAST($c AS TIMESTAMP_$kind($to))")
+    }
+  }
+
+  test("a cast from TIME keeps the time and takes the query's date") {
+    // The date can change between the two sessions' queries, so it is not in the answer.
+    inZone("+05:45") {
+      checkPairs(for ((kind, _) <- kinds; to <- precisions)
+        yield s"CAST(CAST(tm AS TIMESTAMP_$kind($to)) AS TIME(9))")
+    }
+    // The date itself, and a TIME of fewer digits: against the date the query reads.
+    inEachZone {
+      checkAnswers(for ((kind, _) <- kinds;
+          e <- Seq("datediff(CAST(tm AS TIMESTAMP_%s(9)), current_date())",
+            "CAST(CAST(CAST(tm AS TIME(6)) AS TIMESTAMP_%s(9)) AS TIME(9))"))
+        yield e.format(kind))
+    }
+  }
+
   test("every count of nanoseconds within a microsecond is floored as Spark floors it") {
     inZone("UTC") {
       for (session <- Seq(spark, varkaSpark)) {

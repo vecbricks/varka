@@ -145,11 +145,11 @@ public enum VarkaFamily {
       + " of precision 7 to 9: its IS NULL and IS NOT NULL, its comparisons, IN and BETWEEN, its"
       + " extract(SECOND), its casts to the microsecond timestamps, to TIME and to DATE, one of"
       + " which the clock and calendar fields read, unix_seconds, unix_millis and unix_micros of"
-      + " it, coalesce, ifnull and nvl of such columns, and hash and xxhash64 of them; the"
-      + " predicate family holds the null tests and the comparisons too, the condition family the"
-      + " choices, the hash family the hashes, the zone family what reads the session time zone,"
-      + " and the family of the microsecond type's own form the casts to DATE and TIME, the unix_"
-      + " functions and extract(SECOND)"),
+      + " it, hash and xxhash64 of it, and what makes one: the casts from a timestamp, a DATE and a"
+      + " TIME, and coalesce, ifnull and nvl of such columns; the predicate family holds the null"
+      + " tests and the comparisons too, the condition family the choices, the hash family the"
+      + " hashes, the zone family what reads the session time zone, and the family of the"
+      + " microsecond type's own form the other casts, the unix_ functions and extract(SECOND)"),
   /** {@code VarkaHashCompiler}. */
   HASH("hash", "hash", "hash and xxhash64 over boolean, tinyint, smallint, int, bigint, float,"
       + " double, date, timestamp and timestamp_ntz of any precision, time, the interval types and"

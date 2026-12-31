@@ -33,6 +33,7 @@ import java.util.stream.IntStream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
+import scala.Option;
 import scala.collection.immutable.Seq;
 import scala.jdk.javaapi.CollectionConverters;
 
@@ -45,6 +46,8 @@ import org.apache.spark.sql.catalyst.expressions.Expression;
 import org.apache.spark.sql.catalyst.expressions.In;
 import org.apache.spark.sql.catalyst.expressions.InSet;
 import org.apache.spark.sql.catalyst.expressions.Literal;
+import org.apache.spark.sql.catalyst.expressions.MakeTimestampLTZNanos;
+import org.apache.spark.sql.catalyst.expressions.MakeTimestampNTZNanos;
 import org.apache.spark.sql.catalyst.expressions.NamedExpression;
 import org.apache.spark.sql.catalyst.expressions.SecondWithFractionNanos;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.NanosWords;
@@ -58,6 +61,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalNodes
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDerivedKind;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaFamily;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.BitOp;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.IntArith;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaKernelPlan;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.ColumnRef;
@@ -67,7 +71,9 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLoopEmitter;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMatrixRuns;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaSqlResolve;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaSuite;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaTypes;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.BitOpKind;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.CompareOp;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IntOp;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LaneType;
@@ -76,6 +82,7 @@ import org.apache.spark.sql.internal.SQLConf;
 import org.apache.spark.sql.types.DataType;
 import org.apache.spark.sql.types.DataTypes;
 import org.apache.spark.sql.types.DecimalType;
+import org.apache.spark.sql.types.TimeType;
 import org.apache.spark.sql.types.TimestampLTZNanosType;
 import org.apache.spark.sql.types.TimestampNTZNanosType;
 import org.apache.spark.unsafe.types.TimestampNanosVal;
@@ -153,25 +160,111 @@ public final class VarkaNanosCompilerSuite {
       var sink = sink(type);
       var want = new VarkaNanosCompiler.Parts(new ColumnRef(1, LaneType.LONG),
           new WidenLane(new ColumnRef(2, LaneType.SHORT), LaneType.LONG));
-      assertEquals(Optional.of(want), VarkaNanosCompiler.parts(column, inputs, sink));
+      assertEquals(Optional.of(want),
+          VarkaNanosCompiler.parts(column, inputs, new VarkaSlotTable(), sink));
       var keys = List.of(7, VarkaDerivedInput.key(1, VarkaDerivedKind.NANOS_MICROS),
           VarkaDerivedInput.key(1, VarkaDerivedKind.NANOS_WITHIN_MICRO));
       assertEquals(keys, inputs.keys());
       // A second read takes no new input, and neither does a cast to more digits.
-      assertEquals(Optional.of(want), VarkaNanosCompiler.parts(column, inputs, sink));
+      assertEquals(Optional.of(want),
+          VarkaNanosCompiler.parts(column, inputs, new VarkaSlotTable(), sink));
       assertEquals(keys, inputs.keys());
     }
   }
 
   @Test
-  @DisplayName("a cast to more digits is the value itself, and one to fewer declines")
+  @DisplayName("a cast to more digits is the value itself, and one to fewer floors the second word")
   void castsOfPrecision() {
-    var from7 = new BoundReference(1, new TimestampNTZNanosType(7), true);
-    var widened = new Cast(from7, NTZ9, scala.Option.empty(), EvalMode.ANSI());
-    assertEquals(VarkaNanosCompiler.parts(from7, new VarkaSlotTable(), sink(NTZ9)),
-        VarkaNanosCompiler.parts(widened, new VarkaSlotTable(), sink(NTZ9)));
-    var why = reason(NTZ9, "CAST(CAST(t AS TIMESTAMP_NTZ(7)) AS DATE)", Set.of());
-    assertTrue(why.endsWith(" is row 674's: not fused yet"), why);
+    for (int from = 7; from <= 9; from++) {
+      for (int to = 7; to <= 9; to++) {
+        var type = new TimestampNTZNanosType(from);
+        var column = new BoundReference(1, type, true);
+        var cast = new Cast(column, new TimestampNTZNanosType(to), Option.empty(), EvalMode.ANSI());
+        var sink = sink(type);
+        var read = VarkaNanosCompiler.parts(
+            column, new VarkaSlotTable(), new VarkaSlotTable(), sink).orElseThrow();
+        var made = VarkaNanosCompiler.parts(
+            cast, new VarkaSlotTable(), new VarkaSlotTable(), sink).orElseThrow();
+        assertEquals(read.micros(), made.micros());
+        assertEquals(VarkaNanosCompiler.floored(read.nanos(), from, to, sink), made.nanos());
+        assertEquals(from <= to, made.nanos().equals(read.nanos()), from + " to " + to);
+      }
+    }
+  }
+
+  @Test
+  @DisplayName("a value made of another type is the microsecond cast, and a 0 null where it is")
+  void madeValues() {
+    for (boolean instant : List.of(false, true)) {
+      DataType nanos = instant ? LTZ9 : NTZ9;
+      String to = instant ? "TIMESTAMP_LTZ" : "TIMESTAMP_NTZ";
+      for (DataType from : List.of(DataTypes.DateType, DataTypes.TimestampNTZType,
+          DataTypes.TimestampType)) {
+        String what = from.sql() + " to " + to;
+        var form = compiled(from, "CAST(t AS " + to + "(9))");
+        assertEquals(List.of(nanos, DataTypes.ShortType), form.outputTypes(), what);
+        var micros = form.outputs().get(0);
+        if (from.equals(DataTypes.DateType) || (instant && !VarkaTypes.isLtz(from))) {
+          assertEquals(compiled(from, "CAST(t AS " + to + ")").outputs().get(0), micros, what);
+        }
+        var zero = new LiteralSlot(form.longLiterals().indexOf(0L), LaneType.LONG);
+        assertEquals(new NarrowLane(new BitOp(BitOpKind.AND, micros, zero), LaneType.SHORT),
+            form.outputs().get(1), what);
+        boolean zoned = instant != VarkaTypes.isLtz(from)
+            && (instant || !from.equals(DataTypes.DateType));
+        assertEquals(zoned ? 1 : 0, form.zones().size(), what);
+      }
+    }
+  }
+
+  @Test
+  @DisplayName("a computed date's words share its calendar work, the guard on its column included")
+  void wordsShareAComputedDate() {
+    var form = compiled(DataTypes.DateType, "CAST(last_day(t) AS TIMESTAMP_NTZ(9))");
+    var zero = new LiteralSlot(form.longLiterals().indexOf(0L), LaneType.LONG);
+    assertEquals(new NarrowLane(new BitOp(BitOpKind.AND, form.outputs().get(0), zero),
+        LaneType.SHORT), form.outputs().get(1));
+  }
+
+  @Test
+  @DisplayName("a cast between the kinds is the microsecond one and the floored second word")
+  void castsBetweenKinds() {
+    for (DataType from : List.of(NTZ9, LTZ9)) {
+      String to = from == NTZ9 ? "TIMESTAMP_LTZ" : "TIMESTAMP_NTZ";
+      var form = compiled(COUNTED, from, "CAST(t AS " + to + "(8))");
+      assertEquals(compiled(COUNTED, from, "CAST(t AS " + to + ")").outputs().get(0),
+          form.outputs().get(0));
+      assertEquals(1, form.zones().size());
+      assertTrue(form.longLiterals().contains(205L));
+    }
+  }
+
+  @Test
+  @DisplayName("a cast from TIME is made of the query's date, and keeps the time's last digits")
+  void castsFromTime() {
+    var date = new Literal(20000, DataTypes.DateType);
+    for (int digits = 6; digits <= 9; digits++) {
+      var time = new TimeType(digits);
+      var columns = columns(time);
+      for (Expression made : List.<Expression>of(
+          new MakeTimestampNTZNanos(date, columns.apply(1), 9),
+          new MakeTimestampLTZNanos(date, columns.apply(1), 9, Option.apply("Asia/Kolkata")))) {
+        var entry = CollectionConverters.asScala(List.of(VarkaSqlResolve.named(made, "o"))).toSeq();
+        var form = VarkaExpressionCompiler.compile(entry, columns, COUNTED).orElseThrow();
+        assertEquals(List.of(made.dataType(), DataTypes.ShortType), form.outputTypes());
+        var nanos = ((NarrowLane) form.outputs().get(1)).child();
+        // Up to 6 digits there is nothing past the microsecond.
+        assertEquals(digits > 6, nanos instanceof IntArith, made + " of " + time);
+        assertEquals(digits <= 6, nanos instanceof BitOp, made + " of " + time);
+      }
+    }
+  }
+
+  @Test
+  @DisplayName("a cast from a string says that it is out")
+  void stringsAreOut() {
+    var why = reason(DataTypes.StringType, "CAST(t AS TIMESTAMP_NTZ(9))", Set.of());
+    assertTrue(why.contains("a STRING side is out"), why);
   }
 
   @Test
@@ -183,11 +276,11 @@ public final class VarkaNanosCompilerSuite {
     assertEquals(
         Optional.of(new VarkaNanosCompiler.Parts(
             new LiteralSlot(0, LaneType.LONG), new LiteralSlot(1, LaneType.LONG))),
-        VarkaNanosCompiler.parts(before, inputs, sink));
+        VarkaNanosCompiler.parts(before, inputs, new VarkaSlotTable(), sink));
     assertEquals(List.of(-1L, 999L), sink.longLiteralValues());
     var none = new NullValue(LaneType.LONG);
     assertEquals(Optional.of(new VarkaNanosCompiler.Parts(none, none)),
-        VarkaNanosCompiler.parts(new Literal(null, LTZ9), inputs, sink));
+        VarkaNanosCompiler.parts(new Literal(null, LTZ9), inputs, new VarkaSlotTable(), sink));
     assertEquals(0, inputs.size());
   }
 
@@ -503,14 +596,6 @@ public final class VarkaNanosCompilerSuite {
           partial.specs().get(k), "entry " + k);
       assertEquals(k >= fused, partial.declines().containsKey(k), "entry " + k);
     }
-  }
-
-  @Test
-  @DisplayName("a cast to more digits is no output by itself")
-  void bareCastDeclines() {
-    var columns = columns(new TimestampNTZNanosType(7));
-    assertTrue(VarkaExpressionCompiler.compile(entries(columns, "CAST(t AS TIMESTAMP_NTZ(9))"),
-        columns, COUNTED).isEmpty());
   }
 
   @Test

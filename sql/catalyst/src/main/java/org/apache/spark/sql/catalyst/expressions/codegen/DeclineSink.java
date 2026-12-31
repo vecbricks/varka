@@ -304,6 +304,14 @@ final class DeclineSink {
    * evaluator's check. The child-ordinal bounds stay too; they are not date columns.
    */
   VarkaVectorIR guardDayColumns(VarkaVectorIR compiled, int mark) {
+    return guardDayColumns(List.of(compiled), mark).getFirst();
+  }
+
+  /**
+   * {@link #guardDayColumns(VarkaVectorIR, int)} over the roots of one entry. Each takes the same
+   * guards, so what the roots share stays equal and is computed once.
+   */
+  List<VarkaVectorIR> guardDayColumns(List<VarkaVectorIR> roots, int mark) {
     var slots = new LinkedHashSet<Integer>();
     for (Bound b : bounds.subList(mark, bounds.size())) {
       if (b.slot()) {
@@ -311,10 +319,13 @@ final class DeclineSink {
       }
     }
     if (slots.isEmpty()) {
-      return compiled;
+      return roots;
     }
     var unguarded = new LinkedHashSet<Integer>();
-    VarkaVectorIR guarded = VarkaRangeAnalysis.guardColumns(compiled, slots, unguarded);
+    var guarded = new ArrayList<VarkaVectorIR>(roots.size());
+    for (VarkaVectorIR root : roots) {
+      guarded.add(VarkaRangeAnalysis.guardColumns(root, slots, unguarded));
+    }
     bounds.subList(mark, bounds.size())
         .removeIf(b -> b.slot() && !unguarded.contains(b.key()));
     return guarded;

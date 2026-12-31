@@ -66,16 +66,16 @@ public class VarkaTimestampNanosCastsBaselineBenchmark extends VarkaTimestampBas
     return List.of(
         Form.nanosLead("ts@ :: date", Fusion.WHOLE, overTenYears()),
         Form.nanos("CAST(ts@ AS TIMESTAMP_LTZ)", "", Fusion.WHOLE),
-        Form.nanos("CAST(ts@ AS TIMESTAMP_LTZ(7))", "", Fusion.NONE),
-        Form.nanos("CAST(tsm@ AS TIMESTAMP_LTZ(9))", "", Fusion.NONE),
-        Form.nanos("CAST(ts@ AS TIMESTAMP_NTZ(9))", "", Fusion.NONE),
-        Form.nanos("CAST(nt@ AS TIMESTAMP_LTZ(9))", "", Fusion.NONE),
-        Form.nanos("CAST(d@ AS TIMESTAMP_LTZ(9))", "", Fusion.NONE),
+        Form.nanos("CAST(ts@ AS TIMESTAMP_LTZ(7))", "", Fusion.WHOLE),
+        Form.nanos("CAST(tsm@ AS TIMESTAMP_LTZ(9))", "", Fusion.WHOLE),
+        Form.nanos("CAST(ts@ AS TIMESTAMP_NTZ(9))", "", Fusion.WHOLE),
+        Form.nanos("CAST(nt@ AS TIMESTAMP_LTZ(9))", "", Fusion.WHOLE),
+        Form.nanos("CAST(d@ AS TIMESTAMP_LTZ(9))", "", Fusion.WHOLE),
         Form.nanosNtz("nt@ :: date", "", Fusion.WHOLE),
         Form.nanosNtz("CAST(nt@ AS TIMESTAMP_NTZ)", "", Fusion.WHOLE),
-        Form.nanosNtz("CAST(nt@ AS TIMESTAMP_NTZ(7))", "", Fusion.NONE),
-        Form.nanosNtz("CAST(ntz@ AS TIMESTAMP_NTZ(9))", "", Fusion.NONE),
-        Form.nanosNtz("CAST(d@ AS TIMESTAMP_NTZ(9))", "", Fusion.NONE),
+        Form.nanosNtz("CAST(nt@ AS TIMESTAMP_NTZ(7))", "", Fusion.WHOLE),
+        Form.nanosNtz("CAST(ntz@ AS TIMESTAMP_NTZ(9))", "", Fusion.WHOLE),
+        Form.nanosNtz("CAST(d@ AS TIMESTAMP_NTZ(9))", "", Fusion.WHOLE),
         Form.twin("ntz@ :: date", Fusion.WHOLE));
   }
 
@@ -103,6 +103,9 @@ public class VarkaTimestampNanosCastsBaselineBenchmark extends VarkaTimestampBas
 
   @Override
   List<Timed> timed(boolean declinesLongConditions) {
-    return refusing(grid(VIEW, forms()), declinesLongConditions);
+    // The cast of a date is refused with the microsecond one, which the list names.
+    return refusing(refusing(grid(VIEW, forms()), declinesLongConditions),
+        t -> declinesLongConditions && t.zone().equals(DST)
+            && t.title().startsWith("TIMESTAMP_LTZ(9) CAST(d AS TIMESTAMP_LTZ(9)), "));
   }
 }

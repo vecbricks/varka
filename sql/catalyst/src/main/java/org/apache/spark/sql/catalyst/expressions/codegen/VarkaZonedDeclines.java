@@ -122,6 +122,12 @@ final class VarkaZonedDeclines {
     return Optional.of(what + " that is NULL on an error: no row fuses it yet");
   }
 
+  /** The reason of a fused cast, {@code spelled}, under an expression that takes no such value. */
+  static String nanosOperand(String spelled) {
+    return spelled + " is an operand of an expression that no kernel computes from a nanosecond"
+        + " timestamp yet";
+  }
+
   /** A cast with a TIMESTAMP side: the row of the pair, as the cast matrix has it. */
   private static String cast(Cast c) {
     DataType from = c.child().dataType();
@@ -131,9 +137,9 @@ final class VarkaZonedDeclines {
       return spelled + ": a STRING side is out by the owner's decision of 14 October 2026";
     }
     DataType other = VarkaTypes.isLtz(from) ? to : from;
-    // Ahead of the registry's lookup: the nanosecond casts are one row's, whatever it holds.
+    // VarkaNanosCompiler builds these casts, so what declines is the expression over the cast.
     if (other instanceof TimestampLTZNanosType || other instanceof TimestampNTZNanosType) {
-      return notYet(spelled, 674);
+      return nanosOperand(spelled);
     }
     if (VarkaTypes.idOf(other) == null) {
       return c.nodeName() + " over a TIMESTAMP: no row of milestone 9 fuses it";

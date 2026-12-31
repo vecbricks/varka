@@ -44,10 +44,10 @@ import org.apache.spark.sql.catalyst.expressions.And;
 import org.apache.spark.sql.catalyst.expressions.Attribute;
 import org.apache.spark.sql.catalyst.expressions.BindReferences;
 import org.apache.spark.sql.catalyst.expressions.BoundReference;
-import org.apache.spark.sql.catalyst.expressions.Coalesce;
 import org.apache.spark.sql.catalyst.expressions.Expression;
 import org.apache.spark.sql.catalyst.expressions.IsNotNull;
 import org.apache.spark.sql.catalyst.expressions.KnownFloatingPointNormalized;
+import org.apache.spark.sql.catalyst.expressions.Literal;
 import org.apache.spark.sql.catalyst.expressions.NamedExpression;
 import org.apache.spark.sql.catalyst.expressions.RuntimeReplaceable;
 import org.apache.spark.sql.catalyst.expressions.codegen.VarkaOutputSpec.ForwardedOutput;
@@ -687,8 +687,8 @@ public final class VarkaExpressionCompiler {
       // The date columns the entry's admission rested on are guarded in the tree now, before the
       // budgets below see it (DeclineSink.guardDayColumns).
       Optional<List<VarkaVectorIR>> compiled = compileRoots(e, inputs, literals, sink)
-          .map(roots -> roots.stream()
-              .map(ir -> interner.intern(sink.guardDayColumns(ir, marks.bounds()))).toList());
+          .map(roots -> sink.guardDayColumns(roots, marks.bounds()).stream()
+              .map(interner::intern).toList());
       if (compiled.isPresent()) {
         List<VarkaVectorIR> roots = compiled.get();
         // The kernel's plan decides whether the entry can join it (VARKA-488): first the entry
@@ -778,7 +778,7 @@ public final class VarkaExpressionCompiler {
       VarkaSlotTable own = new VarkaSlotTable();
       DeclineSink ownSink = new DeclineSink(childOutput, options, admission);
       return compileRoots(e, own, new VarkaSlotTable(), ownSink)
-          .map(roots -> roots.stream().map(ir -> ownSink.guardDayColumns(ir, 0)).toList())
+          .map(roots -> ownSink.guardDayColumns(roots, 0))
           .map(roots -> VarkaLoopEmitter.fitsBudgets(roots, own.size(), options))
           .orElse(false);
     }
@@ -1330,8 +1330,10 @@ public final class VarkaExpressionCompiler {
     if (expr instanceof RuntimeReplaceable r) {
       return compileRoots(r.replacement(), inputs, literals, sink);
     }
-    if (expr instanceof Coalesce c && VarkaTypes.isNanos(c.dataType())) {
-      return VarkaNanosCompiler.output(c, inputs, sink);
+    // A bare column and a literal make no value, and are left to compileRoot as every other type's.
+    if (VarkaTypes.isNanos(expr.dataType())
+        && !(expr instanceof BoundReference || expr instanceof Literal)) {
+      return VarkaNanosCompiler.output(expr, inputs, literals, sink);
     }
     return compileRoot(expr, inputs, literals, sink).map(ir -> List.of(ir));
   }

@@ -60,9 +60,12 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Con
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IntOp;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LaneType;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Overflow;
+import org.apache.spark.sql.catalyst.expressions.objects.StaticInvoke;
 import org.apache.spark.sql.catalyst.util.DateTimeConstants;
+import org.apache.spark.sql.catalyst.util.DateTimeUtils$;
 import org.apache.spark.sql.types.DataType;
 import org.apache.spark.sql.types.DataTypes;
+import org.apache.spark.sql.types.StringType;
 import org.apache.spark.sql.types.TimeType;
 import org.apache.spark.sql.types.TimestampLTZNanosType;
 import org.apache.spark.sql.types.TimestampNTZNanosType;
@@ -84,7 +87,9 @@ import org.apache.spark.unsafe.types.TimestampNanosVal;
  * kernels over the first word.
  *
  * <p>An entry of a projection that makes a value of the types has two roots, one for each word
- * ({@link #output}), which the evaluator points at the two vectors of one struct.
+ * ({@link #output}), which the evaluator points at the two vectors of one struct. The first is the
+ * answer of the microsecond type's own form. The second comes from the operand's, or is 0, and is
+ * null on the same rows.
  *
  * <p>The comparisons are the predicate family's, which asks this class for the condition over the
  * words ({@link #comparison}, {@link #nullSafeEqual}, {@link #equalsConstant}).
@@ -145,7 +150,7 @@ final class VarkaNanosCompiler {
       DeclineSink sink) {
     DataType micros = microsType(c.child().dataType());
     if (c.dataType().equals(micros)) {
-      return () -> micros(c.child(), inputs, sink);
+      return () -> micros(c.child(), inputs, literals, sink);
     }
     if (c.dataType().equals(DataTypes.DateType)) {
       // The date of the first word, by the microsecond type's own cast and under its switch. For
@@ -161,10 +166,10 @@ final class VarkaNanosCompiler {
           inputs, literals, sink);
     }
     if (VarkaTypes.isNtz(c.dataType())) {
-      return () -> local(c, inputs, sink);
+      return () -> local(c, inputs, literals, sink);
     }
     if (c.dataType() instanceof TimeType to) {
-      return () -> time(c, to, inputs, sink);
+      return () -> time(c, to, inputs, literals, sink);
     }
     return null;
   }
@@ -175,17 +180,21 @@ final class VarkaNanosCompiler {
    * switch.
    */
   private static Optional<VarkaVectorIR> local(
-      Cast c, VarkaSlotTable inputs, DeclineSink sink) {
-    Optional<VarkaVectorIR> micros = micros(c.child(), inputs, sink);
-    if (c.child().dataType() instanceof TimestampNTZNanosType) {
-      return micros;
-    }
+      Cast c, VarkaSlotTable inputs, VarkaSlotTable literals, DeclineSink sink) {
+    Optional<VarkaVectorIR> micros = micros(c.child(), inputs, literals, sink);
+    return c.child().dataType() instanceof TimestampNTZNanosType
+        ? micros : micros.flatMap(m -> onLocalClock(c, m, sink));
+  }
+
+  /** {@code instant}, the operand of {@code c}, as the local time in the session time zone. */
+  private static Optional<VarkaVectorIR> onLocalClock(
+      Cast c, VarkaVectorIR instant, DeclineSink sink) {
     // Under UTC the step is no node, and inFamily takes the cast for a relabel no switch declines.
     if (sink.off(VarkaFamily.ZONE)) {
       return sink.decline(VarkaFamily.ZONE.offReason(), c);
     }
-    return micros.flatMap(m -> VarkaNodeCompiler.inFamily(VarkaFamily.ZONE,
-        () -> VarkaZoneCompiler.toLocal(c, c.timeZoneId(), m, sink), c, sink));
+    return VarkaNodeCompiler.inFamily(VarkaFamily.ZONE,
+        () -> VarkaZoneCompiler.toLocal(c, c.timeZoneId(), instant, sink), c, sink);
   }
 
   /**
@@ -194,19 +203,20 @@ final class VarkaNanosCompiler {
    * the first word. Past 6 the second word, floored to {@code p} digits, is added to it.
    */
   private static Optional<VarkaVectorIR> time(
-      Cast c, TimeType to, VarkaSlotTable inputs, DeclineSink sink) {
+      Cast c, TimeType to, VarkaSlotTable inputs, VarkaSlotTable literals, DeclineSink sink) {
     String reason = c.child().dataType() instanceof TimestampNTZNanosType
         ? VarkaKernelPlan.TWO_LANE_NTZ_TIME_TRUNCATE_REASON : TWO_LANE_INSTANT_TIME_REASON;
-    Optional<VarkaVectorIR> ofDay = local(c, inputs, sink).flatMap(t ->
+    Optional<VarkaVectorIR> ofDay = local(c, inputs, literals, sink).flatMap(t ->
         VarkaNodeCompiler.inFamily(VarkaFamily.TIME,
             () -> VarkaTimeCompiler.timeOfLocal(c, to, t, reason, sink), c, sink));
     if (to.precision() <= TimeType.MICROS_PRECISION()) {
       return ofDay;
     }
     int digits = precision(c.child().dataType());
-    return ofDay.flatMap(t -> word(c.child(), VarkaDerivedKind.NANOS_WITHIN_MICRO, inputs, sink)
-        .map(n -> new IntArith(IntOp.ADD, Overflow.WRAP, t,
-            floored(n, digits, to.precision(), sink))));
+    return ofDay.flatMap(t ->
+        word(c.child(), VarkaDerivedKind.NANOS_WITHIN_MICRO, inputs, literals, sink)
+            .map(n -> new IntArith(IntOp.ADD, Overflow.WRAP, t,
+                floored(n, digits, to.precision(), sink))));
   }
 
   /**
@@ -241,8 +251,8 @@ final class VarkaNanosCompiler {
    * wants them: the first word, and the second at the width the struct stores it in.
    */
   static Optional<List<VarkaVectorIR>> output(
-      Coalesce e, VarkaSlotTable inputs, DeclineSink sink) {
-    return parts(e, inputs, sink)
+      Expression e, VarkaSlotTable inputs, VarkaSlotTable literals, DeclineSink sink) {
+    return parts(e, inputs, literals, sink)
         .map(p -> List.of(p.micros(), new NarrowLane(p.nanos(), LaneType.SHORT)));
   }
 
@@ -250,9 +260,11 @@ final class VarkaNanosCompiler {
    * Both words of {@code e}, a nanosecond timestamp. A form that needs the first alone asks
    * {@link #micros}, which reads no second input.
    */
-  static Optional<Parts> parts(Expression e, VarkaSlotTable inputs, DeclineSink sink) {
-    return micros(e, inputs, sink).flatMap(m ->
-        word(e, VarkaDerivedKind.NANOS_WITHIN_MICRO, inputs, sink).map(n -> new Parts(m, n)));
+  static Optional<Parts> parts(
+      Expression e, VarkaSlotTable inputs, VarkaSlotTable literals, DeclineSink sink) {
+    return micros(e, inputs, literals, sink).flatMap(m ->
+        word(e, VarkaDerivedKind.NANOS_WITHIN_MICRO, inputs, literals, sink)
+            .map(n -> new Parts(m, n)));
   }
 
   /**
@@ -261,16 +273,16 @@ final class VarkaNanosCompiler {
    * the hash of a value and that of its two words as columns are one kernel.
    */
   static Optional<List<VarkaVectorIR>> hashWords(
-      Expression e, VarkaSlotTable inputs, DeclineSink sink) {
-    return parts(e, inputs, sink).map(p -> List.of(p.micros(),
+      Expression e, VarkaSlotTable inputs, VarkaSlotTable literals, DeclineSink sink) {
+    return parts(e, inputs, literals, sink).map(p -> List.of(p.micros(),
         p.nanos() instanceof WidenLane w && w.child() instanceof ColumnRef column
             ? new WidenLane(column, LaneType.INT) : new NarrowLane(p.nanos(), LaneType.INT)));
   }
 
   /** The first word of {@code e}, a nanosecond timestamp: its value floored to a microsecond. */
   static Optional<VarkaVectorIR> micros(
-      Expression e, VarkaSlotTable inputs, DeclineSink sink) {
-    return word(e, VarkaDerivedKind.NANOS_MICROS, inputs, sink);
+      Expression e, VarkaSlotTable inputs, VarkaSlotTable literals, DeclineSink sink) {
+    return word(e, VarkaDerivedKind.NANOS_MICROS, inputs, literals, sink);
   }
 
   /**
@@ -279,11 +291,11 @@ final class VarkaNanosCompiler {
    * 59,999,999,999. An offset is whole seconds, so the zone moves the first word alone. As the
    * microsecond type's, it is the zone family's for an instant and the time family's otherwise.
    */
-  static Optional<VarkaVectorIR> secondsWithNanos(
-      SecondWithFractionNanos s, VarkaSlotTable inputs, DeclineSink sink) {
+  static Optional<VarkaVectorIR> secondsWithNanos(SecondWithFractionNanos s,
+      VarkaSlotTable inputs, VarkaSlotTable literals, DeclineSink sink) {
     boolean instant = microsType(s.child().dataType()).equals(DataTypes.TimestampType);
     return VarkaNodeCompiler.inFamily(instant ? VarkaFamily.ZONE : VarkaFamily.TIME,
-        () -> parts(s.child(), inputs, sink).flatMap(p -> {
+        () -> parts(s.child(), inputs, literals, sink).flatMap(p -> {
           Optional<VarkaVectorIR> local = instant
               ? VarkaZoneCompiler.toLocal(s, s.timeZoneId(), p.micros(), sink)
               : Optional.of(p.micros());
@@ -295,16 +307,18 @@ final class VarkaNanosCompiler {
 
   /** {@code left op right}, two nanosecond timestamps of one kind ({@link NanosWords#compare}). */
   static Optional<Cond> comparison(CompareOp op, Expression left, Expression right,
-      VarkaSlotTable inputs, DeclineSink sink) {
-    return parts(left, inputs, sink).flatMap(x -> parts(right, inputs, sink).map(y ->
-        NanosWords.compare(op, x.micros(), x.nanos(), y.micros(), y.nanos())));
+      VarkaSlotTable inputs, VarkaSlotTable literals, DeclineSink sink) {
+    return parts(left, inputs, literals, sink).flatMap(x ->
+        parts(right, inputs, literals, sink).map(y ->
+            NanosWords.compare(op, x.micros(), x.nanos(), y.micros(), y.nanos())));
   }
 
   /** {@code left <=> right}, as {@link #comparison}. */
   static Optional<Cond> nullSafeEqual(Expression left, Expression right,
-      VarkaSlotTable inputs, DeclineSink sink) {
-    return parts(left, inputs, sink).flatMap(x -> parts(right, inputs, sink).map(y ->
-        NanosWords.nullSafeEqual(x.micros(), x.nanos(), y.micros(), y.nanos())));
+      VarkaSlotTable inputs, VarkaSlotTable literals, DeclineSink sink) {
+    return parts(left, inputs, literals, sink).flatMap(x ->
+        parts(right, inputs, literals, sink).map(y ->
+            NanosWords.nullSafeEqual(x.micros(), x.nanos(), y.micros(), y.nanos())));
   }
 
   /** {@code x = v}, one element of an {@code IN}. */
@@ -314,8 +328,8 @@ final class VarkaNanosCompiler {
   }
 
   /** The word {@code kind} of {@code e} on the long lane. */
-  private static Optional<VarkaVectorIR> word(
-      Expression e, VarkaDerivedKind kind, VarkaSlotTable inputs, DeclineSink sink) {
+  private static Optional<VarkaVectorIR> word(Expression e, VarkaDerivedKind kind,
+      VarkaSlotTable inputs, VarkaSlotTable literals, DeclineSink sink) {
     if (sink.off(VarkaFamily.NANOS)) {
       return sink.decline(VarkaFamily.NANOS.offReason(), e);
     }
@@ -331,13 +345,20 @@ final class VarkaNanosCompiler {
         sink.used(VarkaFamily.NANOS);
         yield Optional.of(sink.longSlot(first ? v.epochMicros : v.nanosWithinMicro));
       }
-      // More digits of the fraction hold the same nanoseconds.
-      case Cast c when widens(c.child().dataType(), c.dataType()) ->
-          word(c.child(), kind, inputs, sink);
+      case Cast c when makes(c) -> {
+        sink.used(VarkaFamily.NANOS);
+        yield first ? microsOfCast(c, inputs, literals, sink)
+            : nanosOfCast(c, inputs, literals, sink);
+      }
+      case StaticInvoke si when isMadeOfTime(si) -> {
+        sink.used(VarkaFamily.NANOS);
+        yield first ? microsOfTime(si, inputs, literals, sink)
+            : nanosOfTime(si, inputs, literals, sink);
+      }
       case Coalesce c when c.children().nonEmpty() ->
           VarkaNodeCompiler.inFamily(VarkaFamily.CONDITION, () -> coalesce(
-              CollectionConverters.asJava(c.children()), 0, kind, inputs, sink), c, sink);
-      case RuntimeReplaceable r -> word(r.replacement(), kind, inputs, sink);
+              CollectionConverters.asJava(c.children()), 0, kind, inputs, literals, sink), c, sink);
+      case RuntimeReplaceable r -> word(r.replacement(), kind, inputs, literals, sink);
       default -> sink.decline(notBuilt(e), e);
     };
   }
@@ -348,38 +369,122 @@ final class VarkaNanosCompiler {
    * child before the last is a bare column, whose validity a kernel has before it computes.
    */
   private static Optional<VarkaVectorIR> coalesce(List<Expression> children, int from,
-      VarkaDerivedKind kind, VarkaSlotTable inputs, DeclineSink sink) {
+      VarkaDerivedKind kind, VarkaSlotTable inputs, VarkaSlotTable literals, DeclineSink sink) {
     Expression head = children.get(from);
     if (from == children.size() - 1) {
-      return word(head, kind, inputs, sink);
+      return word(head, kind, inputs, literals, sink);
     }
-    Optional<VarkaVectorIR> tested = micros(head, inputs, sink);
+    Optional<VarkaVectorIR> tested = micros(head, inputs, literals, sink);
     if (tested.isEmpty()) {
       return tested;
     }
     if (!(tested.get() instanceof ColumnRef column)) {
       return sink.decline("coalesce operand before the last is not a bare column", head);
     }
-    return word(head, kind, inputs, sink).flatMap(value ->
-        coalesce(children, from + 1, kind, inputs, sink).map(rest ->
+    return word(head, kind, inputs, literals, sink).flatMap(value ->
+        coalesce(children, from + 1, kind, inputs, literals, sink).map(rest ->
             new IfElse(new IsNotNull(column), value, rest)));
+  }
+
+  /**
+   * Whether {@code c}, a cast to a nanosecond timestamp, is of a value that a kernel reads: a
+   * {@code DATE} or a timestamp of either kind and any precision. The optimizer rewrites the cast
+   * of a {@code TIME} to a call ({@link #isMadeOfTime}), and a {@code STRING} is none of Varka's.
+   */
+  private static boolean makes(Cast c) {
+    DataType from = c.child().dataType();
+    return VarkaTypes.isNanos(from) || VarkaTypes.isNtz(from) || VarkaTypes.isLtz(from)
+        || from.equals(DataTypes.DateType);
+  }
+
+  /**
+   * The first word of {@code c}, a cast that makes a nanosecond timestamp: the value of the same
+   * cast to the microsecond type of the kind, whose arms compile it.
+   */
+  private static Optional<VarkaVectorIR> microsOfCast(
+      Cast c, VarkaSlotTable inputs, VarkaSlotTable literals, DeclineSink sink) {
+    DataType from = c.child().dataType();
+    DataType to = microsType(c.dataType());
+    if (from.equals(to)) {
+      return VarkaNodeCompiler.compileNode(c.child(), inputs, literals, sink);
+    }
+    if (VarkaTypes.isLtz(from)) {
+      // TIMESTAMP to a local time. The cast to TIMESTAMP_NTZ itself has no arm yet (row 669).
+      return VarkaNodeCompiler.compileNode(c.child(), inputs, literals, sink)
+          .flatMap(instant -> onLocalClock(c, instant, sink));
+    }
+    return VarkaNodeCompiler.compileNode(
+        new Cast(c.child(), to, c.timeZoneId(), c.evalMode()), inputs, literals, sink);
+  }
+
+  /**
+   * The second word of {@code c}: the operand's, floored to the digits of the type, or 0 where the
+   * operand counts microseconds or days. A time zone's offset is whole seconds and moves none of
+   * it.
+   */
+  private static Optional<VarkaVectorIR> nanosOfCast(
+      Cast c, VarkaSlotTable inputs, VarkaSlotTable literals, DeclineSink sink) {
+    DataType from = c.child().dataType();
+    if (!VarkaTypes.isNanos(from)) {
+      return microsOfCast(c, inputs, literals, sink).map(m -> zeroWhereValid(m, sink));
+    }
+    return word(c.child(), VarkaDerivedKind.NANOS_WITHIN_MICRO, inputs, literals, sink)
+        .map(n -> floored(n, precision(from), precision(c.dataType()), sink));
+  }
+
+  /** 0 on the rows where {@code micros} is valid, null on the others: both words share a null. */
+  private static VarkaVectorIR zeroWhereValid(VarkaVectorIR micros, DeclineSink sink) {
+    return new BitOp(BitOpKind.AND, micros, sink.longSlot(0));
+  }
+
+  /**
+   * Whether {@code si} is what the optimizer makes of a cast from {@code TIME} to a nanosecond
+   * timestamp: {@code makeTimestampNTZNanos(date, time, precision)}, or {@code
+   * makeTimestampLTZNanos} with a time zone after them. The date is the query's, a literal, so the
+   * answer is null on the rows where the time is.
+   */
+  private static boolean isMadeOfTime(StaticInvoke si) {
+    if (si.staticObject() != DateTimeUtils$.class) {
+      return false;
+    }
+    int arguments = switch (si.functionName()) {
+      case "makeTimestampNTZNanos" -> 3;
+      case "makeTimestampLTZNanos" -> 4;
+      default -> -1;
+    };
+    return si.arguments().length() == arguments
+        && si.arguments().apply(0) instanceof Literal date && date.value() != null;
+  }
+
+  /** The first word of a date and a time: what the microsecond functions make of the two. */
+  private static Optional<VarkaVectorIR> microsOfTime(
+      StaticInvoke si, VarkaSlotTable inputs, VarkaSlotTable literals, DeclineSink sink) {
+    if (si.dataType() instanceof TimestampLTZNanosType) {
+      return VarkaNodeCompiler.inFamily(VarkaFamily.ZONE, () -> VarkaZoneCompiler.madeOfDateAndTime(
+          si, si.arguments().apply(3), inputs, literals, sink), si, sink);
+    }
+    return VarkaNodeCompiler.inFamily(VarkaFamily.TIME, () -> VarkaTimeCompiler.makeTimestampNtz(
+        si, "make_timestamp_ntz", si.arguments().apply(0), si.arguments().apply(1),
+        VarkaKernelPlan.TWO_LANE_NTZ_MAKE_REASON, inputs, literals, sink), si, sink);
+  }
+
+  /** The second word of a date and a time: the time's nanoseconds past its microsecond. */
+  private static Optional<VarkaVectorIR> nanosOfTime(
+      StaticInvoke si, VarkaSlotTable inputs, VarkaSlotTable literals, DeclineSink sink) {
+    Expression time = si.arguments().apply(1);
+    int digits = time.dataType() instanceof TimeType t ? t.precision() : 0;
+    if (digits <= TimeType.MICROS_PRECISION()) {
+      return microsOfTime(si, inputs, literals, sink).map(m -> zeroWhereValid(m, sink));
+    }
+    return VarkaNodeCompiler.compileNode(time, inputs, literals, sink).map(t ->
+        floored(VarkaTimeCompiler.nanosWithinMicro(t, sink), digits, precision(si.dataType()),
+            sink));
   }
 
   /** The digits of the fraction that {@code nanos}, a nanosecond type, holds: 7 to 9. */
   private static int precision(DataType nanos) {
     return nanos instanceof TimestampNTZNanosType t
         ? t.precision() : ((TimestampLTZNanosType) nanos).precision();
-  }
-
-  /** Whether a cast between the two is of one kind and drops no digit. */
-  private static boolean widens(DataType from, DataType to) {
-    return switch (from) {
-      case TimestampNTZNanosType f ->
-          to instanceof TimestampNTZNanosType t && f.precision() <= t.precision();
-      case TimestampLTZNanosType f ->
-          to instanceof TimestampLTZNanosType t && f.precision() <= t.precision();
-      default -> false;
-    };
   }
 
   /** The microsecond type of the kind of {@code nanos}, a nanosecond type. */
@@ -391,8 +496,12 @@ final class VarkaNanosCompiler {
   /** Why {@code e}, which makes a nanosecond timestamp, declines: the row that fuses it. */
   private static String notBuilt(Expression e) {
     return switch (e) {
-      case Cast c -> VarkaZonedDeclines.notYet(
-          "CAST(" + c.child().dataType().sql() + " AS " + c.dataType().sql() + ")", 674);
+      case Cast c when c.child().dataType() instanceof StringType ->
+          "CAST(STRING AS " + c.dataType().sql()
+              + "): a STRING side is out by the owner's decision of 14 October 2026";
+      // One from TIME, which the optimizer rewrites to a call before a query is compiled.
+      case Cast c -> "CAST(" + c.child().dataType().sql() + " AS " + c.dataType().sql()
+          + "): no kernel makes a nanosecond timestamp of this cast as it stands";
       case If _, CaseWhen _, Greatest _, Least _ -> VarkaZonedDeclines.notYet(
           e.nodeName() + " of a nanosecond timestamp", 699);
       default -> VarkaZonedDeclines.notYet(e.nodeName() + " of a nanosecond timestamp", 675);

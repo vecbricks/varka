@@ -1094,7 +1094,7 @@ final class VarkaConditionCompiler {
           ? () -> compileDecimalIn(value, t, info, whole, inputs, literals, sink) : null;
       case VarkaTypes.Admission.AsCondition condition -> null;
       case VarkaTypes.Admission.AsParts parts ->
-          () -> compileNanosIn(value, info, whole, inputs, sink);
+          () -> compileNanosIn(value, info, whole, inputs, literals, sink);
       case VarkaTypes.Admission.Owed owed -> null;
       case VarkaTypes.Admission.Declined declined -> null;
     };
@@ -1207,9 +1207,11 @@ final class VarkaConditionCompiler {
       VarkaTypes.Info info,
       Expression whole,
       VarkaSlotTable inputs,
+      VarkaSlotTable literals,
       DeclineSink sink) {
     // The value first: a switched-off family, or a cast it holds, is the reason that is kept.
-    Optional<VarkaNanosCompiler.Parts> compiled = VarkaNanosCompiler.parts(value, inputs, sink);
+    Optional<VarkaNanosCompiler.Parts> compiled =
+        VarkaNanosCompiler.parts(value, inputs, literals, sink);
     if (compiled.isEmpty()) {
       return Optional.empty();
     }
@@ -1436,7 +1438,7 @@ final class VarkaConditionCompiler {
     Optional<VarkaVectorIR> compiled;
     if (VarkaTypes.isNanos(child.dataType())) {
       // Both words of a nanosecond timestamp are valid on the same rows, so the first says it.
-      compiled = VarkaNanosCompiler.micros(child, inputs, sink);
+      compiled = VarkaNanosCompiler.micros(child, inputs, literals, sink);
     } else if (child instanceof BoundReference br && br.dataType().equals(DataTypes.IntegerType)) {
       compiled = Optional.of(VarkaNodeCompiler.columnRef(br, inputs, LaneType.INT));
     } else {
@@ -1656,7 +1658,7 @@ final class VarkaConditionCompiler {
     // Two nanosecond timestamps compare over the two words of each. Type coercion gives them one
     // type, an operand of fewer digits or of microseconds under a cast that names itself.
     if (VarkaTypes.isNanos(cmp.left().dataType())) {
-      return VarkaNanosCompiler.comparison(op, cmp.left(), cmp.right(), inputs, sink);
+      return VarkaNanosCompiler.comparison(op, cmp.left(), cmp.right(), inputs, literals, sink);
     }
     // A floating value against a literal of its type (VARKA-341): the constant's bits choose
     // the lowering, so the literal is read here and only the other operand compiled. A literal
@@ -1817,7 +1819,7 @@ final class VarkaConditionCompiler {
       return VarkaDecimalCompiler.nullSafeEqual(n, n.left(), n.right(), inputs, literals, sink);
     }
     if (VarkaTypes.isNanos(n.left().dataType())) {
-      return VarkaNanosCompiler.nullSafeEqual(n.left(), n.right(), inputs, sink);
+      return VarkaNanosCompiler.nullSafeEqual(n.left(), n.right(), inputs, literals, sink);
     }
     Optional<VarkaVectorIR> left = operand(n.left(), inputs, literals, sink);
     if (left.isEmpty()) {

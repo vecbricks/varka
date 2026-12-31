@@ -120,7 +120,7 @@ final class VarkaHashCompiler {
       }
       // A nanosecond timestamp's words are its microseconds, then its nanoseconds.
       Optional<List<VarkaVectorIR>> words = VarkaTypes.isNanos(child.dataType())
-          ? VarkaNanosCompiler.hashWords(child, inputs, sink)
+          ? VarkaNanosCompiler.hashWords(child, inputs, literals, sink)
           : word(whole, child, inputs, literals, sink).map(List::of);
       if (words.isEmpty()) {
         return Optional.empty();

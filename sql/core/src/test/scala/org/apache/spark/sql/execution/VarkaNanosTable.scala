@@ -29,7 +29,7 @@ import org.apache.spark.sql.types._
  * The table holds `i`, a row number; `k`, a small count; `q`, a count of either sign past a
  * microsecond's thousand; `d`, a date; `dt` and `ym`, an interval of each kind; `n7` to `n9` and
  * `z7` to `z9`, one value a row as `TIMESTAMP_NTZ(p)` and `TIMESTAMP_LTZ(p)`; and `nw` and `zw`,
- * another row's value of 9 digits.
+ * another row's value of 9 digits, with `tm` its `TIME(9)`.
  */
 trait VarkaNanosTable extends QueryTest with VarkaSharedSessions with VarkaTestWatchdog {
 
@@ -65,7 +65,8 @@ trait VarkaNanosTable extends QueryTest with VarkaSharedSessions with VarkaTestW
       StructField("q", LongType), StructField("s", StringType), StructField("w", StringType)))
     val columns = Seq("i", "k", "q", "CAST(w AS DATE) AS d",
       "make_dt_interval(k, k, k, k + 0.000001) AS dt", "make_ym_interval(k, k) AS ym",
-      "CAST(w AS TIMESTAMP_NTZ(9)) AS nw", "CAST(concat(w, 'Z') AS TIMESTAMP_LTZ(9)) AS zw") ++
+      "CAST(w AS TIMESTAMP_NTZ(9)) AS nw", "CAST(concat(w, 'Z') AS TIMESTAMP_LTZ(9)) AS zw",
+      "CAST(CAST(w AS TIMESTAMP_NTZ(9)) AS TIME(9)) AS tm") ++
       precisions.flatMap(p => Seq(s"CAST(s AS TIMESTAMP_NTZ($p)) AS n$p",
         s"CAST(concat(s, 'Z') AS TIMESTAMP_LTZ($p)) AS z$p"))
     session.createDataFrame(session.sparkContext.parallelize(rows, 1), schema)
