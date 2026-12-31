@@ -431,13 +431,17 @@ class VarkaIrFuzzSuite extends SparkFunSuite with VarkaMatrixTests with VarkaOwn
   }
 
   private def drawInt(iteration: Int, drawSeed: Long = seed,
-      base: VarkaEmitOptions = VarkaMatrix.base, nulling: Boolean = false): VarkaFuzzCase = {
+      base: VarkaEmitOptions = VarkaMatrix.base, nulling: Boolean = false,
+      products: Boolean = false): VarkaFuzzCase = {
     val rnd = VarkaIrGrammar.shapeRandom(drawSeed, iteration)
     // The shape itself comes from the shared draw, so this suite and the emitted-bytes oracle
     // run over one corpus; `rnd` is left where the lane values and null patterns below pick up.
-    // The nulling draw is the same grammar with nulling range guards among its guards.
+    // The nulling draw is the same grammar with nulling range guards among its guards, and the
+    // products' draw is it with checked multiplies among its values.
     val drawn =
-      if (nulling) VarkaIrGrammar.drawNullingShape(rnd) else VarkaIrGrammar.drawShape(rnd)
+      if (nulling) VarkaIrGrammar.drawNullingShape(rnd)
+      else if (products) VarkaIrGrammar.drawCheckedProductShape(rnd)
+      else VarkaIrGrammar.drawShape(rnd)
     val roots = drawn.roots
     val (numInputs, numLiterals) = (drawn.numInputs, drawn.numLiterals)
     val (smallOrdinal, levelOrdinal) = (drawn.smallOrdinal, drawn.levelOrdinal)
@@ -450,7 +454,9 @@ class VarkaIrFuzzSuite extends SparkFunSuite with VarkaMatrixTests with VarkaOwn
     // all-null column, and the fuzzer's first run found exactly that contradiction (44 cases,
     // every one at length 1) before it found anything about the kernel.
     val forceMasked = length > 1 && rnd.nextInt(4) == 0
-    val options = randomOptions(rnd, base, drawSeed, iteration)
+    val drawnOptions = randomOptions(rnd, base, drawSeed, iteration)
+    // A drawn product may overflow, and the reference nulls it; with the check off it would wrap.
+    val options = if (products) drawnOptions.withCheckIntOverflow(true) else drawnOptions
     val values = valueStream(drawSeed, iteration)
     val data = Array.tabulate(numInputs, length) { (c, _) =>
       if (c == levelOrdinal) {
@@ -2636,6 +2642,46 @@ class VarkaIrFuzzSuite extends SparkFunSuite with VarkaMatrixTests with VarkaOwn
     }
     reportReach(reach)
     reportSkipped()
+  }
+
+  // The checked int multiply (VARKA-95): its own draw at the int lane, run as the nulling guard's
+  // is. A product that overflows nulls its lane, as the reference does.
+  private val productSeed = sys.props.get("varka.fuzz.seed").map(_.toLong)
+    .getOrElse(VarkaIrGrammar.CHECKED_PRODUCT_FUZZ_SEED)
+
+  test(s"random IR trees with checked int multiplies match the reference evaluator (seed " +
+      s"$productSeed, $iterations iterations)") {
+    val reach = VarkaEmitReach.attach(randomTrace, "checked-product draws")
+    try {
+      only.map(Seq(_)).getOrElse(0 until iterations)
+        .foreach(k => runChecked(drawInt(k, productSeed, products = true)))
+    } finally {
+      VarkaEmitReach.detach(randomTrace)
+    }
+    reportReach(reach)
+    reportSkipped()
+  }
+
+  test("the checked-product draw reaches a failing and a nulling int multiply, one of two " +
+      "columns among them, and the committed draws hold none") {
+    def checked(roots: java.util.List[VarkaVectorIR]): Seq[IntArith] = {
+      def walk(n: VarkaVectorIR): Seq[IntArith] = (n match {
+        case a: IntArith if a.op() == VarkaVectorIR.IntOp.MUL && a.mode() != Overflow.WRAP =>
+          Seq(a)
+        case _ => Seq.empty
+      }) ++ VarkaVectorIR.childrenOf(n).toSeq.flatMap(walk)
+      roots.asScala.toSeq.flatMap(walk)
+    }
+    val draws = 0 until 2000
+    val drawn = draws.flatMap(k => checked(VarkaIrGrammar.drawCheckedProductShape(
+      VarkaIrGrammar.shapeRandom(VarkaIrGrammar.CHECKED_PRODUCT_FUZZ_SEED, k)).roots))
+    assert(drawn.map(_.mode()).toSet === Set(Overflow.FAIL, Overflow.NULL))
+    // Two columns' product leaves the int on most rows, so the nulling arm fires.
+    assert(drawn.exists(a => a.mode() == Overflow.NULL &&
+      a.left().isInstanceOf[ColumnRef] && a.right().isInstanceOf[ColumnRef]))
+    val committed = draws.flatMap(k => checked(
+      VarkaIrGrammar.drawShape(VarkaIrGrammar.shapeRandom(fuzzSeed, k)).roots))
+    assert(committed.isEmpty, s"a committed draw holds a checked multiply: ${committed.headOption}")
   }
 
   // The 64-bit decimal (VARKA-348): its own draw over decimal columns, each column's slots

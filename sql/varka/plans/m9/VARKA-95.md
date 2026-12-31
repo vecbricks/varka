@@ -567,8 +567,27 @@ both forms against Spark, and `VarkaArithmeticBenchmark` has the section of 4. O
 on an EPYC 7763 at 256 and at 128 bits, by which the default is chosen; until then `HALVES` stays
 provisional. Speed is not all the choice costs: a kernel at the long lane has no lowering for
 narrow arithmetic or a narrow choice beside the product, so `CASE WHEN y1 > 0Y THEN i * j ELSE 0
-END` stays on the row path under `LONG_TREE` and fuses under `HALVES`. Of 95b's list the grammar's checked `MUL` draws, the measurement of
-`CAST(i * j AS BIGINT)` at two lanes and the opt-in sweeps remain.
+END` stays on the row path under `LONG_TREE` and fuses under `HALVES`.
+
+**95d: the fuzz draws and the widened case (1 January 2027)**, on `varka-95d-fuzz-census-bench`.
+
+- **The IR grammar** draws a checked int multiply in one position in four of a sequence of its own
+  (`CHECKED_PRODUCT_FUZZ_SEED`), so no pinned block moves. Where the operands' bounds let the
+  product overflow it is `NULL` three times in four and else `WRAP`: the reference spells the
+  first as a null. `FAIL` is drawn where they do not, against 3.6, which wanted it to overflow
+  too: a batch it declines has no answer to compare. `VarkaCheckedIntMultiplySuite` holds that
+  firing. The draw is of the `HALVES` form alone, since `LONG_TREE` is a tree the compiler builds.
+- **The SQL grammar** draws `i * j`, `try_multiply` and `i % 7` over any int operands, under ANSI
+  on and off. Its recorded seeds draw other queries from here on, as after every new production.
+- **The benchmark** has a section "the checked multiply widened: CAST(i * j AS BIGINT)": the
+  wrapping product and both forms, with and without nulls. Such a kernel runs at the long lane
+  under either form.
+- **The census** needs nothing: 95b's hand edit was made with its generated files, and the `*` line
+  marks `int` whole, with the high word named, and `try_multiply` lists `int`.
+
+Owed to `benchmark.yml` on an EPYC 7763, at 256 and at 128 bits: both multiply sections of
+`VarkaArithmeticBenchmark`, by which `checkedIntMultiply` gets its default. Still to build: the opt-in
+sweeps of 3.3, and 352's property that `try_multiply` is null exactly where ANSI raises.
 
 ## Decisions taken while the owner was away (20 November 2026)
 
