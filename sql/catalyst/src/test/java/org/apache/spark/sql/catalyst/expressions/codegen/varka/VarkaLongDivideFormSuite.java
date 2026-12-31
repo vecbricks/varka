@@ -126,7 +126,9 @@ public final class VarkaLongDivideFormSuite {
       var nulls = new boolean[1][rows];
       for (int i = 0, next = 0; i < rows; i++) {
         nulls[0][i] = i % 7 == 6;
-        data[0][i] = nulls[0][i] ? Long.MIN_VALUE : values.get(Math.min(next++, values.size() - 1));
+        // Under a null too, a value the node's bound admits: the check runs the dense body over the
+        // same data, and there every row is live.
+        data[0][i] = nulls[0][i] ? 1 - BOUND : values.get(Math.min(next++, values.size() - 1));
       }
       for (int lanes : LANES) {
         var options = form(VarkaMatrixRuns.BASE, LongDivide.HALF_FIRST).withLanesOverride(lanes);

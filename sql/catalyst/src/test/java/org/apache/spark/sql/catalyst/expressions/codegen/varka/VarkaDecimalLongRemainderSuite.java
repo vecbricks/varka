@@ -151,9 +151,7 @@ public final class VarkaDecimalLongRemainderSuite {
       for (String divisor : List.of("7.5", "-7.5", "1", "-1", "8", "3", "99")) {
         for (String sql : List.of("a % " + divisor, "pmod(a, " + divisor + ")")) {
           for (VarkaEmitOptions options : List.of(LEVEL_2, LEVEL_3)) {
-            var roots = VarkaExpressionCompiler.compilePredicate(
-                VarkaSqlResolve.parse(sql + " > 0", seq(columns(ta, tb))), seq(columns(ta, tb)),
-                options, VarkaAdmission.NO_HOST_REFUSAL).orElseThrow().fused().outputs();
+            var roots = predicate(sql + " > 0", ta, tb, options);
             assertTrue(nodes(roots, IntDivide.class).isEmpty(), sql);
             assertTrue(nodes(roots, GuardedRange.class).isEmpty(), sql);
           }
@@ -183,9 +181,7 @@ public final class VarkaDecimalLongRemainderSuite {
       for (String sql : List.of("a % 7.5", "pmod(a, 7.5)", "pmod(a, -0.7)")) {
         assertEquals(VarkaKernelPlan.BIGINT_COLUMN_DIVIDE_LEVEL_REASON,
             reason(sql, ta, tb, LEVEL_2, false), sql);
-        var roots = VarkaExpressionCompiler.compilePredicate(
-            VarkaSqlResolve.parse(sql + " > 0", seq(columns(ta, tb))), seq(columns(ta, tb)),
-            LEVEL_3, VarkaAdmission.NO_HOST_REFUSAL).orElseThrow().fused().outputs();
+        var roots = predicate(sql + " > 0", ta, tb, LEVEL_3);
         assertEquals(List.of(Overflow.WRAP),
             nodes(roots, IntDivide.class).stream().map(IntDivide::mode).toList(), sql);
         for (boolean ansi : new boolean[] {false, true}) {
@@ -205,9 +201,7 @@ public final class VarkaDecimalLongRemainderSuite {
     var t = dec(9, 2);
     for (boolean ansi : new boolean[] {false, true}) {
       inMode(ansi, () -> {
-        var roots = VarkaExpressionCompiler.compilePredicate(
-            VarkaSqlResolve.parse("a % 0.0 > 0", seq(columns(t, t))), seq(columns(t, t)), LEVEL_3,
-            VarkaAdmission.NO_HOST_REFUSAL).orElseThrow().fused().outputs();
+        var roots = predicate("a % 0.0 > 0", t, t, LEVEL_3);
         assertEquals(List.of(ansi ? Overflow.FAIL : Overflow.NULL),
             nodes(roots, IntDivide.class).stream().map(IntDivide::mode).toList());
         checkStored("CAST(1234.5678 % b AS DECIMAL(38, 4))", t, t, answered(rows(t, t)),
@@ -236,6 +230,15 @@ public final class VarkaDecimalLongRemainderSuite {
 
   private static List<Attribute> columns(DecimalType ta, DecimalType tb) {
     return List.of(VarkaSqlResolve.column("a", ta), VarkaSqlResolve.column("b", tb));
+  }
+
+  /** The kernel's roots of a condition over the two columns. */
+  private static List<VarkaVectorIR> predicate(String sql, DecimalType ta, DecimalType tb,
+      VarkaEmitOptions options) {
+    // One list for both calls: a column is found by the id it gets where it is made.
+    var columns = seq(columns(ta, tb));
+    return VarkaExpressionCompiler.compilePredicate(VarkaSqlResolve.parse(sql, columns), columns,
+        options, VarkaAdmission.NO_HOST_REFUSAL).orElseThrow().fused().outputs();
   }
 
   /** The decline reason of {@code sql} as a projection's one output, or "fused". */
