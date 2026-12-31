@@ -48,6 +48,7 @@ import org.apache.spark.sql.catalyst.expressions.TimestampDiff;
 import org.apache.spark.sql.catalyst.expressions.ToUTCTimestamp;
 import org.apache.spark.sql.catalyst.expressions.TruncTimestamp;
 import org.apache.spark.sql.catalyst.expressions.UnaryMinus;
+import org.apache.spark.sql.catalyst.expressions.codegen.VarkaChronoCompiler.MonthGrid;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaBatchArgs;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.IfElse;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChronoZone;
@@ -80,6 +81,7 @@ import org.apache.spark.sql.types.DataTypes;
 import org.apache.spark.sql.types.DayTimeIntervalType;
 import org.apache.spark.sql.types.TimeType;
 import org.apache.spark.sql.types.TimestampType;
+import org.apache.spark.sql.types.YearMonthIntervalType;
 import org.apache.spark.unsafe.types.UTF8String;
 
 /**
@@ -99,7 +101,7 @@ import org.apache.spark.unsafe.types.UTF8String;
  * {@code date_trunc} is both in one zone, with the local time cut down between ({@link
  * #truncated}). {@code make_timestamp} of a date and a time is the way back alone, from the local
  * time that the two make ({@link #madeOfDateAndTime}). {@code time_bucket} reads a zone only for a
- * width of a day or more ({@link #zonedBucket}).
+ * width of a day or more ({@link #zonedBucket}), or of months ({@link #zonedMonthBucket}).
  */
 final class VarkaZoneCompiler {
 
@@ -275,10 +277,12 @@ final class VarkaZoneCompiler {
       // Over a nanosecond timestamp, built as the two above.
       case TruncTimestamp t when VarkaTypes.isLtz(t.timestamp().dataType()) ->
           () -> truncated(t, inputs, literals, sink);
-      // No arm takes a year-month width.
       case TimeBucket b when VarkaTypes.isLtz(b.ts().dataType())
           && b.bucketSize().dataType() instanceof DayTimeIntervalType ->
           () -> zonedBucket(b, inputs, literals, sink);
+      case TimeBucket b when VarkaTypes.isLtz(b.ts().dataType())
+          && b.bucketSize().dataType() instanceof YearMonthIntervalType ->
+          () -> zonedMonthBucket(b, inputs, literals, sink);
       case StaticInvoke si when isMakeTimestamp(si) ->
           () -> madeOfDateAndTime(si, si.arguments().apply(2), inputs, literals, sink);
       case TimestampAddInterval a when a.start().dataType() instanceof TimestampType
@@ -665,6 +669,61 @@ final class VarkaZoneCompiler {
                         new IfElse(new Compare(CompareOp.LE, start, held), start, previous)))));
       });
     });
+  }
+
+  /**
+   * {@code time_bucket(width, ts, origin)} by a year-month width, as Spark's {@code
+   * timeBucketYMInterval} has it. Bucket {@code k} starts at the origin moved by {@code k} widths
+   * on the calendar of the zone, its day held to the end of the month it lands in, and that local
+   * time becomes an instant by the offset the origin has where it can ({@link #toInstantKept}).
+   * Spark takes {@code k} from the months between the two local dates, floored, and steps back once
+   * where that bucket starts past the timestamp. So does the kernel, from the origin both times,
+   * and it compares the instants, whose order a change of offset can turn from the clock's.
+   *
+   * <p>Where the zone has one offset for ever it is the {@code TIMESTAMP_NTZ} form over the local
+   * time. A batch goes to the row engine as it does there: for a date outside the calendar's range
+   * and for a bucket more than about 2048 years from the origin.
+   */
+  private static Optional<VarkaVectorIR> zonedMonthBucket(
+      TimeBucket b, VarkaSlotTable inputs, VarkaSlotTable literals, DeclineSink sink) {
+    // Before the operand is compiled, so that a refused width leaves no zone and no literal.
+    Optional<Long> origin = VarkaTimeCompiler.foldedQuantity(b.originTs());
+    if (origin.isEmpty()) {
+      return sink.decline(VarkaChronoCompiler.NULL_MONTH_BUCKET_REASON, b);
+    }
+    long at = origin.get();
+    if (at < -FARTHEST_ORIGIN || at > FARTHEST_ORIGIN) {
+      return sink.decline(VarkaChronoCompiler.FAR_MONTH_ORIGIN_REASON, b);
+    }
+    return localOrigin(b, at, sink).flatMap(first ->
+        VarkaChronoCompiler.monthGrid(b, first, sink).flatMap(grid -> hasOneOffset(b.timeZoneId())
+            ? monthsUnderOneOffset(b, grid, inputs, literals, sink)
+            : monthsWithinChanges(b, grid, first - at, inputs, literals, sink)));
+  }
+
+  private static Optional<VarkaVectorIR> monthsUnderOneOffset(TimeBucket b, MonthGrid grid,
+      VarkaSlotTable inputs, VarkaSlotTable literals, DeclineSink sink) {
+    if (grid.dividesTwiceAtTwoLanes(sink)) {
+      return sink.decline(VarkaKernelPlan.TWO_LANE_TIME_BUCKET_REASON, b);
+    }
+    return local(b, b.timeZoneId(), b.ts(), inputs, literals, sink)
+        .flatMap(local -> VarkaChronoCompiler.monthBucketStart(b, local, grid, literals, sink))
+        .flatMap(start -> toInstant(b, b.timeZoneId(), start, Resolve.EARLIER, sink));
+  }
+
+  /** {@code offset} is the origin's, in microseconds. */
+  private static Optional<VarkaVectorIR> monthsWithinChanges(TimeBucket b, MonthGrid grid,
+      long offset, VarkaSlotTable inputs, VarkaSlotTable literals, DeclineSink sink) {
+    return instant(b, b.ts(), inputs, literals, sink).flatMap(ts ->
+        toLocal(b, b.timeZoneId(), ts, sink)
+            .flatMap(local -> VarkaChronoCompiler.monthStarts(b, local, grid, literals, sink))
+            .flatMap(starts -> {
+              var kept = sink.longSlot(offset);
+              return toInstantKept(b, b.timeZoneId(), starts.candidate(), kept, sink).flatMap(
+                  start -> toInstantKept(b, b.timeZoneId(), starts.previous(), kept, sink).map(
+                      previous -> new IfElse(
+                          new Compare(CompareOp.LE, start, ts), start, previous)));
+            }));
   }
 
   /** The instant of the local time {@code days + from}, by the offset {@code kept} where it can. */

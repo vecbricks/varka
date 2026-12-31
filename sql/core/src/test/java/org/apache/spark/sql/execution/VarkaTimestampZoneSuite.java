@@ -18,6 +18,7 @@
 package org.apache.spark.sql.execution;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -1165,6 +1166,95 @@ public final class VarkaTimestampZoneSuite {
               fixture, conf));
       assertTrue(filter.ok(), String.join("\n", filter.findings));
       assertTrue(filter.served(), w + ": " + filter.batches);
+    }
+  }
+
+  /**
+   * The outcome of {@code time_bucket} by {@code months} over {@code instants}, under {@link
+   * #wideDriver}'s options, since at two lanes the tree is over the chain cap.
+   */
+  private static Outcome monthBuckets(int months, String origin, String zone, ZoneForm form,
+      int batchRows, List<Long> instants, Consumer consumer) {
+    String call = "time_bucket(INTERVAL '" + months + "' MONTH, ts"
+        + (origin.isEmpty() ? "" : ", TIMESTAMP '" + origin + "'") + ")";
+    String context = call + ": " + zone + ", " + form + ", by " + batchRows + ", " + consumer;
+    var fixture = fixture(instants);
+    Outcome outcome = under(zone, wideDriver().withZoneForm(form), batchRows,
+        conf -> VarkaExpressionHarness.projection(context,
+            planned("SELECT " + call + " AS b FROM t", fixture.columns()), fixture, conf,
+            consumer, Options.COLUMN_PATH));
+    assertTrue(outcome.ok(), String.join("\n", outcome.findings));
+    assertEquals(0, outcome.residual, context + ": left to the row path");
+    return outcome;
+  }
+
+  @Test
+  @DisplayName("time_bucket by one, three and twelve months equals Spark's across every change of "
+      + "a year, from midnight, from the end of a month and from a time that a change repeats")
+  void monthBucketsAcrossTheChanges() {
+    for (Window w : WINDOWS) {
+      List<Long> instants = shuffled(instants(w));
+      for (int months : new int[] {1, 3, 12}) {
+        for (String origin : List.of("", "2020-01-31 10:20:30.5", "2021-11-07 09:30:00Z")) {
+          for (Consumer consumer : Consumer.values()) {
+            Outcome whole = monthBuckets(
+                months, origin, w.zone(), ZoneForm.LADDER, 10_000, instants, consumer);
+            // A wider bucket can start more changes of offset before the window than a form has.
+            assertTrue(months > 1 || whole.served(), w + ": " + whole.batches);
+          }
+          monthBuckets(months, origin, w.zone(), ZoneForm.STEPS_2, 64, instants, Consumer.COLUMNS);
+        }
+      }
+    }
+  }
+
+  @Test
+  @DisplayName("a month's bucket starts at the origin's day held to the month's end, counted from "
+      + "the origin each time, by the origin's offset where the clocks repeated it")
+  void monthBucketsByHand() {
+    record Bucket(int months, String origin, String from, String to) {}
+    for (Bucket b : List.of(
+        // Midnight of the first in winter, from a day in summer; and a quarter before 1970.
+        new Bucket(1, "", "2021-03-15T07:30:00Z", "2021-03-01T08:00:00Z"),
+        new Bucket(3, "", "1969-12-31T12:00:00Z", "1969-10-01T07:00:00Z"),
+        // From 31 January: 28 February, and the instant before it is of 31 January, not of 28.
+        new Bucket(1, "2020-01-31 08:00:00Z", "2021-02-28T08:00:00Z", "2021-02-28T08:00:00Z"),
+        new Bucket(1, "2020-01-31 08:00:00Z", "2021-02-28T07:59:59Z", "2021-01-31T08:00:00Z"),
+        // 01:30 on 7 November 2021 was twice: the first for an origin in summer, the second for one
+        // in winter, which is past 09:00 of UTC, so that the bucket is October's.
+        new Bucket(1, "2021-07-07 08:30:00Z", "2021-11-07T09:00:00Z", "2021-11-07T08:30:00Z"),
+        new Bucket(1, "2021-01-07 09:30:00Z", "2021-11-07T09:00:00Z", "2021-10-07T08:30:00Z"),
+        // 02:30 on 14 March 2021 was skipped, and is 03:30.
+        new Bucket(1, "2021-02-14 10:30:00Z", "2021-03-14T10:30:00Z", "2021-03-14T10:30:00Z"),
+        new Bucket(1, "2021-02-14 10:30:00Z", "2021-03-14T10:29:59Z", "2021-02-14T10:30:00Z"))) {
+      var zone = DateTimeUtils.getZoneId(LOS_ANGELES);
+      long from = DateTimeUtils.instantToMicros(Instant.parse(b.from()));
+      long origin = b.origin().isEmpty() ? DateTimeUtils.daysToMicros(0, zone)
+          : DateTimeUtils.instantToMicros(Instant.parse(b.origin().replace(' ', 'T')));
+      assertEquals(DateTimeUtils.instantToMicros(Instant.parse(b.to())),
+          DateTimeUtils.timeBucketYMInterval(b.months(), from, origin, zone), b.toString());
+      assertTrue(monthBuckets(b.months(), b.origin(), LOS_ANGELES, ZoneForm.LADDER, 64,
+          Arrays.asList(from, null, from), Consumer.COLUMNS).served(), b.toString());
+    }
+  }
+
+  @Test
+  @DisplayName("time_bucket by a month is served about 2047 years from the origin, and past that "
+      + "and at the ends of a long its batch goes to the row engine, which answers or raises")
+  void monthBucketsFarFromTheOrigin() {
+    for (String zone : List.of("UTC", LOS_ANGELES)) {
+      for (var c : Map.of("4000-01-01T00:00:00Z", true, "0001-01-01T00:00:00Z", true,
+          "5000-01-01T00:00:00Z", false, "-0200-01-01T00:00:00Z", false).entrySet()) {
+        long ts = DateTimeUtils.instantToMicros(Instant.parse(c.getKey()));
+        Outcome outcome = monthBuckets(
+            1, "", zone, ZoneForm.LADDER, 1000, List.of(ts), Consumer.ROWS);
+        assertEquals(c.getValue(), outcome.served(), zone + ", " + c.getKey());
+      }
+      for (long ts : new long[] {Long.MIN_VALUE, Long.MAX_VALUE}) {
+        Outcome outcome = monthBuckets(
+            1, "", zone, ZoneForm.LADDER, 1000, List.of(ts), Consumer.ROWS);
+        assertFalse(outcome.served(), zone + ", " + ts);
+      }
     }
   }
 

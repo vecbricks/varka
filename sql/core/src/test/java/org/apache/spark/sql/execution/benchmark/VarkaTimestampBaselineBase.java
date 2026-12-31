@@ -298,7 +298,8 @@ public abstract class VarkaTimestampBaselineBase extends VarkaSqlBenchmarkBase {
           "ts@ + INTERVAL '1' MONTH", "timestampadd(DAY, q#, ts@)", "timestampadd(DAY, k#, ts@)",
           "timestampadd(MONTH, q#, ts@)", "timestampadd(MONTH, k#, ts@)",
           "date_trunc('DAY', ts@)", "date_trunc('HOUR', ts@)", "date_trunc('MONTH', ts@)",
-          "make_timestamp(d#, t#)", "time_bucket(INTERVAL '1' DAY, ts@)");
+          "make_timestamp(d#, t#)", "time_bucket(INTERVAL '1' DAY, ts@)",
+          "time_bucket(INTERVAL '1' MONTH, ts@)");
 
   /**
    * {@code all} as a session runs it that refuses two-lane conditions where {@code declines}: it

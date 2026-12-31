@@ -25,7 +25,6 @@ import org.apache.spark.sql.catalyst.expressions.MakeTimestamp;
 import org.apache.spark.sql.catalyst.expressions.MonthsBetween;
 import org.apache.spark.sql.catalyst.expressions.SecondsToTimestamp;
 import org.apache.spark.sql.catalyst.expressions.SubtractTimestamps;
-import org.apache.spark.sql.catalyst.expressions.TimeBucket;
 import org.apache.spark.sql.catalyst.expressions.TimestampAddInterval;
 import org.apache.spark.sql.catalyst.expressions.TimestampAddYMInterval;
 import org.apache.spark.sql.catalyst.expressions.TryEval;
@@ -84,7 +83,6 @@ final class VarkaZonedDeclines {
       return Optional.empty();
     }
     return Optional.of(switch (e) {
-      case TimeBucket _ -> notYet("time_bucket of a TIMESTAMP by a year-month width", 668);
       case Cast c -> cast(c);
       case MonthsBetween _ -> notYet("months_between", 670);
       // The form of six fields. That of a date and a time is VarkaZoneCompiler's.
