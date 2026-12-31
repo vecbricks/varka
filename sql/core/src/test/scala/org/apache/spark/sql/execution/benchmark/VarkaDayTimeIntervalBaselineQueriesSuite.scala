@@ -58,7 +58,7 @@ class VarkaDayTimeIntervalBaselineQueriesSuite extends QueryTest with VarkaShare
    */
   private val resultTypes = Seq(
     Seq(dayTime), Seq(dayTime), Seq(dayTime), Seq(dayTime), Seq(dayTime), Seq(dayTime),
-    Seq(dayTime),
+    Seq(dayTime), Seq(dayTime),
     Seq(IntegerType), Seq(ByteType),
     Seq(IntegerType, ByteType, ByteType, DecimalType(8, 6)),
     Seq(dayTime), Seq(dayTime),
@@ -145,18 +145,19 @@ class VarkaDayTimeIntervalBaselineQueriesSuite extends QueryTest with VarkaShare
       // The projections row 103 fuses, and the extracts of row 778: the hour, and the four fields
       // together, which fuse whole. The checked arms hold a check on the long lane, which
       // the refusal below leaves to the row path (VARKA-612), and dt / 24, dt / 1.5 and the cast
-      // to whole hours, which divide by a long constant twice, are left there too (VARKA-710).
-      // The others fuse at both widths: the extract has no check, the range guard of dt * 1.5 is
-      // under its half-up divide, a form the refusal leaves fused until it is measured, and dt /
-      // 2 divides once.
+      // to whole hours, which divide by a long constant twice, are left there too (VARKA-710), as
+      // is dt / 7 for the guard of its dividend. The others fuse at both widths: the extract has
+      // no check, the range guard of dt * 1.5 is under its half-up divide, a form the refusal
+      // leaves fused until it is measured, and dt / 2 divides once.
       val checked = Seq("dt + dt2 - dt", "abs(dt)", "dt * 3")
       val made = Seq("make_dt_interval(i, i2, i3)",
         "make_dt_interval(i, i2, i3, s), DECIMAL(18, 6) seconds")
-      val declined = checked ++ made ++ Seq("dt / 24", "dt / 1.5", "CAST(dt AS INTERVAL HOUR)")
+      val declined = checked ++ made ++
+        Seq("dt / 24", "dt / 1.5", "dt / 7", "CAST(dt AS INTERVAL HOUR)")
       val projections = checked ++
-        Seq("dt * 1.5", "dt / 24", "dt / 1.5", "dt / 2", "extract(DAY FROM dt)",
-          "extract(HOUR FROM dt)", "extract DAY, HOUR, MINUTE and SECOND together",
-          "CAST(dt AS INTERVAL HOUR)") ++ made
+        Seq("dt * 1.5", "dt / 24", "dt / 1.5", "dt / 7", "dt / 2", "extract(DAY FROM dt)",
+          "extract(HOUR FROM dt)", "extract DAY, HOUR, MINUTE and SECOND together") ++ made ++
+        Seq("CAST(dt AS INTERVAL HOUR)")
       def density(d: String): Seq[(String, String)] = projections.map(p => (s"$p, $d", "WHOLE"))
       def refusedDensity(d: String): Seq[(String, String)] =
         density(d).filterNot { case (title, _) => declined.exists(c => title == s"$c, $d") }

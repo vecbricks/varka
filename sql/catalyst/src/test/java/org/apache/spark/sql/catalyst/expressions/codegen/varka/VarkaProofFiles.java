@@ -112,6 +112,7 @@ final class VarkaProofFiles {
     files.put("narrow_deferred.smt2", narrowDeferred());
     files.put("ym_divide.smt2", ymDivide());
     files.put("dt_arith.smt2", dtArith());
+    files.put("dt_quotient.smt2", dtQuotient());
     files.put("int_checked_multiply.smt2", intCheckedMultiply());
     files.put("decimal_slot.smt2", decimalSlot());
     files.put("decimal64.smt2", decimal64());
@@ -4290,6 +4291,80 @@ final class VarkaProofFiles {
             "(assert (make.exact (+ secs make.h make.m) make.d))",
             "(assert (not make.spark))"));
     out.append("(pop 1)\n");
+  }
+
+  /**
+   * The {@code {n, d}} of {@code dt_quotient.smt2}, {@code n / d} in lowest terms with {@code d}
+   * no divisor of a day: the coverage row's and the tests', and the least numerator and
+   * denominators near the ends of what fuses.
+   */
+  static final List<long[]> DT_GUARDED = List.of(new long[] {1, 7}, new long[] {1, 14},
+      new long[] {1, 365}, new long[] {10, 13}, new long[] {4, 1461},
+      new long[] {1, 1_000_000_007L}, new long[] {52_124, 7}, new long[] {1, 1L << 50 | 1});
+
+  /**
+   * {@code dt_quotient.smt2}: {@code dt} over a literal that does not divide a day
+   * ({@code VarkaIntervalCompiler.halfUpGuarded}) and over a column ({@code halfUpQuotient}), both
+   * Guava's {@code HALF_UP} (VARKA-103 2.4, 2.5).
+   */
+  static String dtQuotient() {
+    var out = new StringBuilder(LICENSE);
+    out.append("""
+        ; The day-time interval's quotients that round half away from zero (VARKA-103 2.4, 2.5).
+        ;
+        ; By n / d in lowest terms, d no divisor of a day: under the guard |x| <= most,
+        ;
+        ;   m = n * x + h where x >= 0, n * x - h elsewhere     h = d >> 1
+        ;   q = m / d truncated                                 ConstDivide, exact for |m| < 2^52
+        ;
+        ; By a column y, q = x / y and r = x - q * y as Java computes them, and q moves one from
+        ; zero where |r| - (|y| - |r|) >= 0 in wrapping arithmetic. JLS 15.17.3 gives |r| < |y|.
+        """);
+    // ALL rather than QF_NIA, as in dt_arith.smt2: every claim is linear.
+    out.append(rendered("ALL"));
+    out.append("""
+
+        (declare-const x Int)
+        (declare-const y Int)
+        (declare-const r Int)
+        (define-fun abs2 ((v Int)) Int (ite (>= v 0) v (- v)))
+        """);
+    for (long[] f : DT_GUARDED) {
+      long n = f[0];
+      long d = f[1];
+      long most = VarkaIntervalCompiler.halfUpLimit(BigInteger.valueOf(n), BigInteger.valueOf(d));
+      String by = n + "/" + d;
+      out.append("\n(push 1)\n(assert (and (<= " + lit(-most) + " x) (<= x " + most + ")))\n");
+      out.append("(define-fun m () Int (ite (>= x 0) (+ (* " + n + " x) " + (d >> 1) + ") (- (* "
+          + n + " x) " + (d >> 1) + ")))\n");
+      // HALF_UP of a magnitude: the floor of itself plus a half.
+      out.append("(define-fun up () Int (div (+ (* 2 (abs2 (* " + n + " x))) " + d + ") "
+          + (2 * d) + "))\n");
+      check(out, "x * " + by + ": the moved product is inside the division's bound", "unsat",
+          List.of("(assert (not (< (abs2 m) 4503599627370496)))"));
+      check(out, "x * " + by + ": the truncated quotient is HALF_UP", "unsat",
+          List.of("(assert (not (= (trunc.div m " + d + ") (ite (>= x 0) up (- up)))))"));
+      check(out, "x * " + by + ": half added to a negative x too is wrong", "sat",
+          List.of("(assert (not (= (trunc.div (+ (* " + n + " x) " + (d >> 1) + ") " + d
+              + ") (ite (>= x 0) up (- up)))))"));
+      out.append("(pop 1)\n");
+    }
+    out.append("""
+
+        (push 1)
+        (assert (and (jlong.in y) (not (= y 0)) (jlong.in r) (< (abs2 r) (abs2 y))))
+        (define-fun jabs ((v Int)) Int (ite (>= v 0) v (jlong.neg v)))
+        (define-fun past () Int (jlong.sub (jabs r) (jlong.sub (jabs y) (jabs r))))
+        """);
+    check(out, "x / y: the wrapping test is |r| >= |y| / 2, for the least y too", "unsat",
+        List.of("(assert (not (= (>= past 0) (>= (* 2 (abs2 r)) (abs2 y)))))"));
+    check(out, "x / y: an exact quotient does not move", "unsat",
+        List.of("(assert (and (= r 0) (>= past 0)))"));
+    check(out, "x / y: the doubled remainder against |y| wraps", "sat",
+        List.of("(assert (not (= (>= (jlong.mul 2 (jabs r)) (jabs y)) "
+            + "(>= (* 2 (abs2 r)) (abs2 y)))))"));
+    out.append("(pop 1)\n");
+    return out.toString();
   }
 
   /**

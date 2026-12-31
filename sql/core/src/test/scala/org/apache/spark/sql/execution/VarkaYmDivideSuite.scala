@@ -25,6 +25,7 @@ import org.apache.spark.sql.{QueryTest, Row, SparkSession}
 import org.apache.spark.sql.catalyst.expressions.codegen.VarkaIntervalCompiler
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMatrix.PinsDefaults
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaTestWatchdog
+import org.apache.spark.sql.internal.SQLConf
 import org.apache.spark.sql.types.{IntegerType, StructField, StructType, YearMonthIntervalType}
 
 /**
@@ -225,6 +226,26 @@ class VarkaYmDivideSuite extends QueryTest with VarkaMaybeThrows with VarkaTestW
         assert(got.getCondition === "INTERVAL_ARITHMETIC_OVERFLOW.WITHOUT_SUGGESTION")
         assert(got.getMessage === want.getMessage)
         assert(got.getMessage.contains("make_dt_interval(i + 106751991, 5)"), got.getMessage)
+      }
+    }
+  }
+
+  test("a day-time interval over a zero column raises INTERVAL_DIVIDED_BY_ZERO with the " +
+      "query's context, as the row engine does, after the kernel declines its batch",
+      PinsDefaults) {
+    val query = "SELECT CAST(i AS INTERVAL DAY) / i AS a FROM varka_ymd_rows"
+    // The level whose long conversions a column's division needs.
+    withBothConf(SQLConf.VARKA_EMIT_USE_AVX.key, "3") {
+      for (ansi <- Seq(false, true)) withAnsi(ansi) {
+        withClue(s"$query, ansi $ansi") {
+          val actual = varkaSpark.sql(query)
+          assertFused(actual.queryExecution.executedPlan)
+          val got = intercept[SparkArithmeticException](actual.collect())
+          val want = intercept[SparkArithmeticException](spark.sql(query).collect())
+          assert(got.getCondition === "INTERVAL_DIVIDED_BY_ZERO")
+          assert(got.getMessage === want.getMessage)
+          assert(got.getMessage.contains("CAST(i AS INTERVAL DAY) / i"), got.getMessage)
+        }
       }
     }
   }

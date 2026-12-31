@@ -132,6 +132,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Ove
 import org.apache.spark.sql.catalyst.optimizer.NormalizeNaNAndZero;
 import org.apache.spark.sql.catalyst.util.DateTimeConstants;
 import org.apache.spark.sql.types.DataTypes;
+import org.apache.spark.sql.types.DayTimeIntervalType;
 import org.apache.spark.sql.types.DecimalType;
 
 /**
@@ -692,7 +693,7 @@ final class VarkaNodeCompiler {
       // `div` is a BIGINT over two operands cast to BIGINT (IntegralDivisionTypeCoercion); over
       // two int-valued ones it divides at the int lane and widens (VARKA-30 2.1), and over any
       // other BIGINT operand at the long lane. The guard reads the operands'
-      // types, so a DECIMAL or interval `div` stays unclaimed.
+      // types, so a DECIMAL `div` stays unclaimed, and an interval one is the interval family's.
       case IntegralDivide d when isLong(d.left()) && isLong(d.right()) -> () ->
           isIntValued(d.left()) && isIntValued(d.right())
               ? intQuotient(d, inputs, literals, sink)
@@ -1832,7 +1833,7 @@ final class VarkaNodeCompiler {
    * {@code a = c} and 0 elsewhere, as a condition's value, null where {@code a} is; otherwise
    * {@link ConstDivide}'s truncated quotient, which no other divisor takes out of the int range.
    */
-  private static VarkaVectorIR constQuotient(VarkaVectorIR a, int c, VarkaSlotTable literals) {
+  static VarkaVectorIR constQuotient(VarkaVectorIR a, int c, VarkaSlotTable literals) {
     return switch (c) {
       case 1 -> new WidenLane(a);
       case -1 -> new IntNeg(Overflow.WRAP, new WidenLane(a));
@@ -1856,7 +1857,7 @@ final class VarkaNodeCompiler {
    * zero divisor and {@code NULL} where it nulls the row. A literal divisor never reaches the
    * node.
    */
-  private static Overflow zeroDivisorMode(boolean failOnError) {
+  static Overflow zeroDivisorMode(boolean failOnError) {
     return failOnError ? Overflow.FAIL : Overflow.NULL;
   }
 
@@ -2011,7 +2012,7 @@ final class VarkaNodeCompiler {
    * does a division of a bounded dividend where the conversions fall back too, as the other
    * constant divisions of the long lane do ({@link VarkaTimeCompiler#conversionsFallBack}).
    */
-  private static Optional<VarkaVectorIR> dividendUnderBound(VarkaVectorIR x, long c,
+  static Optional<VarkaVectorIR> dividendUnderBound(VarkaVectorIR x, long c,
       Expression whole, VarkaSlotTable literals, DeclineSink sink) {
     if (!needsDividendBound(c)) {
       return Optional.of(x);
@@ -2043,7 +2044,7 @@ final class VarkaNodeCompiler {
    * {@code x} is, for any other divisor of magnitude {@code 2^52} and more, above every dividend;
    * and otherwise {@link ConstDivide}'s truncated quotient.
    */
-  private static VarkaVectorIR longConstQuotient(VarkaVectorIR x, long c, boolean failOnError,
+  static VarkaVectorIR longConstQuotient(VarkaVectorIR x, long c, boolean failOnError,
       VarkaSlotTable literals, DeclineSink sink) {
     if (c == 1) {
       return x;
@@ -2137,15 +2138,17 @@ final class VarkaNodeCompiler {
   }
 
   /**
-   * A {@code BIGINT} literal's value, or a foldable {@code BIGINT} expression's: {@code div}'s
+   * The value of a literal a long holds, a {@code BIGINT} or a day-time interval, or of a foldable
+   * expression of either type, as an interval literal cast to another unit is: {@code div}'s
    * type coercion casts an int literal to {@code BIGINT}, which the optimizer's
    * {@code ConstantFolding} folds, and an expression compiled before it still holds the cast.
    */
-  private static Optional<Long> foldedLong(Expression e) {
+  static Optional<Long> foldedLong(Expression e) {
     if (e instanceof Literal lit) {
       return lit.value() instanceof Long v ? Optional.of(v) : Optional.empty();
     }
-    if (e.foldable() && DataTypes.LongType.equals(e.dataType())) {
+    if (e.foldable() && (DataTypes.LongType.equals(e.dataType())
+        || e.dataType() instanceof DayTimeIntervalType)) {
       // A fold that raises - `1 div 0` under ANSI, left unfolded in a CASE branch - is no
       // literal: the operand declines, and the row engine raises where Spark evaluates it.
       try {

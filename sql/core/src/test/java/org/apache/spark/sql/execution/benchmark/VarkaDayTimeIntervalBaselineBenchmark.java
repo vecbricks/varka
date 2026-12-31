@@ -178,7 +178,8 @@ public class VarkaDayTimeIntervalBaselineBenchmark extends VarkaSqlBenchmarkBase
    * kernel driven at 64 bits, which both filters' conditions over the long lane are, and with it
    * a projection holding a check on the long lane, which {@code dt + dt2 - dt}, {@code abs(dt)},
    * {@code dt * 3} and both forms of {@code make_dt_interval} are, and the quotients
-   * {@code dt / 24} and {@code dt / 1.5}, which the same session declines (VARKA-710).
+   * {@code dt / 24}, {@code dt / 1.5} (VARKA-710) and {@code dt / 7}, which the same session
+   * declines.
    */
   static List<Section> sections(boolean declinesLongConditions) {
     List<Section> out = new ArrayList<>();
@@ -207,6 +208,9 @@ public class VarkaDayTimeIntervalBaselineBenchmark extends VarkaSqlBenchmarkBase
           "SELECT " + dt + " / 24 AS a" + from, Map.of(), dividesTwice));
       out.add(new Section("dt / 1.5" + density,
           "SELECT " + dt + " / 1.5 AS a" + from, Map.of(), dividesTwice));
+      // Declined at two lanes for the guard of its dividend.
+      out.add(new Section("dt / 7" + density,
+          "SELECT " + dt + " / 7 AS a" + from, Map.of(), dividesTwice));
       out.add(new Section("dt / 2" + density,
           "SELECT " + dt + " / 2 AS a" + from, Map.of(), Fusion.WHOLE));
       out.add(new Section("extract(DAY FROM dt)" + density,
