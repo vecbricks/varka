@@ -498,7 +498,7 @@ Owed: `VarkaIntegralDivisionBenchmark`, the baseline's results files, the genera
 constant forms. A day offset such as `date_add(d, i % 7)` still declines.
 
 **30a2, `div` over `INT` operands, and 30a3, the census cells** (26 and 29 December 2026): 30a2 built
-on `varka-30a2-v2-r`, stacked on 30a1. `DivKind.QUOT` is the int quotient through the same double
+on `varka-30a2-v2-r`, stacked on 30a1b. `DivKind.QUOT` is the int quotient through the same double
 route with the divisor kept at `-1`, so `Integer.MIN_VALUE / -1` saturates. The compiler's
 `IntegralDivide` arm strips the two casts to `BIGINT` (a narrow operand widened to the int lane,
 a long literal inside the int range read as an int slot), widens the quotient and adds
@@ -523,9 +523,9 @@ own code, `varka-30a4-r`* (26 December 2026). What changed and why:
 - The integral division baseline lists `div` over `INT` as fused: 28 sections `WHOLE`, 24 where
   64-bit conditions are refused.
 - `checkIntOverflow=false` needs no `skips.tsv` line: the zero test is the node's mode and the
-  `+ 1` wraps. `validityByWidth=false` declines a narrow column (VARKA-329), so the rows over `y1`
-  and `s1` of this part and of 30a1 owe theirs, and `lanesOverride=16` declines one in a kernel
-  driven at the long lane, which `y1 div i` is. The lines are the lead's to add.
+  `+ 1` wraps. `y1 div i` has two lines under each of `validityByWidth=false` and `lanesOverride=16`:
+  its kernel is driven at the long lane, neither configuration bakes a long lane count, and a narrow
+  column cannot be loaded there without one, so the row declines (VARKA-329, VARKA-332).
 - A kernel driven at a 64-bit lane (`div`, or `%` beside a long operand) divides the low half of
   the int vectors only, where its rows are; the int-driven kernel divides both (26 December 2026,
   from the review of this part). The node's weight counts both halves in either case.
