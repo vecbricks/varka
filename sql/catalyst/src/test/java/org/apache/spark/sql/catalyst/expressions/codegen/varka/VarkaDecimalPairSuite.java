@@ -395,6 +395,21 @@ public final class VarkaDecimalPairSuite {
     }
   }
 
+  /** Holds that {@code sql}'s kernel hands the batch of {@code rows} on, at every width. */
+  static void checkDeclines(String sql, DataType ta, DecimalType tb, List<Row> rows,
+      VarkaEmitOptions options) {
+    List<Attribute> columns =
+        List.of(VarkaSqlResolve.column("a", ta), VarkaSqlResolve.column("b", tb));
+    CompiledVarkaPredicate compiled = VarkaExpressionCompiler.compilePredicate(
+        VarkaSqlResolve.parse(sql, seq(columns)), seq(columns), options,
+        VarkaAdmission.NO_HOST_REFUSAL)
+        .orElseThrow(() -> new AssertionError(sql + " does not fuse"));
+    for (int lanes : WIDTHS) {
+      int status = runCondition(compiled, rows, ta, tb, options, lanes, new Long[rows.size()]);
+      assertTrue(status != 0, () -> sql + " answered " + rows + " " + label(lanes));
+    }
+  }
+
   /**
    * {@link #check} for a condition whose kernel may decline a batch, as
    * {@link #storedOrDeclined} is for a stored shape: the rows Spark answers run as one batch and
@@ -885,12 +900,15 @@ public final class VarkaDecimalPairSuite {
 
   @Test
   @DisplayName("two wide scales compare by the rescale up, and by the cut where the common "
-      + "type cuts a scale: the operand of the finer scale rounds HALF_UP")
+      + "type cuts a scale: the operand of the finer scale by its floor or ceiling, and under "
+      + "a cast rounded HALF_UP")
   void unequalScalesFuse() {
     // DECIMAL(22, 4) keeps every digit of both, so coercion's cast up is pair's rescale.
     check("a < b", new DecimalType(20, 2), new DecimalType(20, 4), DEEP);
     // DECIMAL(38, 10) beside DECIMAL(38, 2) is DECIMAL(38, 2): the finer operand cut by 8.
-    // Spark compares the uncast pair exactly, which no kernel does (VARKA-810).
+    // Spark compares the uncast pair exactly, by its floor and ceiling, and a cast one rounded.
+    check("a < b", new DecimalType(38, 10), new DecimalType(38, 2), DEEP);
+    check("a = b", new DecimalType(38, 10), new DecimalType(38, 2), DEEP);
     String cut = "CAST(a AS DECIMAL(38, 2))";
     check(cut + " < b", new DecimalType(38, 10), new DecimalType(38, 2), DEEP);
     check(cut + " = b", new DecimalType(38, 10), new DecimalType(38, 2), DEEP);

@@ -721,6 +721,33 @@ final class VarkaDecimalCastCompiler {
   }
 
   /**
+   * {@code floor(u / 10^k)}, or {@code ceil(u / 10^k)} where {@code ceiling}, for
+   * {@code |u| <= 10^p - 1} and {@code 1 <= k <= p}. The ceiling is the floor of
+   * {@code u + 10^k - 1}. An arithmetic shift floors the division by {@code 2^k}; the
+   * {@link ConstDivide} by {@code 5^k} truncates, so a negative dividend first takes
+   * {@code 1 - 5^k}, which makes that the floor too. Where the dividend can reach {@code 2^52} -
+   * {@link #magnitudeQuotient}'s twelve {@code (p, k)} - the shifted value is first guarded to
+   * what keeps it below, failing the batch past it. {@code decimal_bound.smt2} proves it.
+   */
+  static VarkaVectorIR flooredQuotient(VarkaVectorIR u, int p, int k, boolean ceiling,
+      DeclineSink sink) {
+    long five = fivePow(k);
+    long lift = ceiling ? Decimal.POW_10()[k] - 1L : 0L;
+    VarkaVectorIR x = ceiling ? new IntArith(IntOp.ADD, Overflow.WRAP, u, sink.longSlot(lift))
+        : u;
+    long bound = ((Decimal.POW_10()[p] - 1L + lift) >> k) + five + 1;
+    if (bound > DIVIDEND_BOUND) {
+      x = new GuardedRange(x, (five - DIVIDEND_BOUND) << k, (DIVIDEND_BOUND << k) - 1,
+          Overflow.FAIL);
+      bound = DIVIDEND_BOUND;
+    }
+    VarkaVectorIR y = new BitOp(BitOpKind.SHR, x, sink.longSlot(k));
+    VarkaVectorIR down = new BitOp(BitOpKind.AND,
+        new BitOp(BitOpKind.SHR, y, sink.longSlot(Long.SIZE - 1)), sink.longSlot(1L - five));
+    return new ConstDivide(new IntArith(IntOp.ADD, Overflow.WRAP, y, down), five, bound);
+  }
+
+  /**
    * {@code floor(m / 10^k)} for {@code 0 <= m <= most}: {@code (m >>> k) / 5^k}. Where
    * {@code most >> k} still reaches {@code 2^52} - the twelve {@code (p, k)} of `VARKA-350.md`
    * item 0.15, precision 16 to 18 at the small {@code k} - the magnitude is first guarded below

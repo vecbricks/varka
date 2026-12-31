@@ -38,6 +38,7 @@ import org.apache.spark.sql.catalyst.expressions.Coalesce;
 import org.apache.spark.sql.catalyst.expressions.Contains;
 import org.apache.spark.sql.catalyst.expressions.EndsWith;
 import org.apache.spark.sql.catalyst.expressions.EvalMode$;
+import org.apache.spark.sql.catalyst.expressions.ExactDecimalBound;
 import org.apache.spark.sql.catalyst.expressions.ExprUtils;
 import org.apache.spark.sql.catalyst.expressions.Expression;
 import org.apache.spark.sql.catalyst.expressions.GetDateField;
@@ -690,6 +691,9 @@ public final class VarkaConjunctOrder {
       case If _, CaseWhen _, Coalesce _ -> true;
       case StartsWith _, EndsWith _, Contains _, Upper _, Lower _, Length _, Substring _ -> true;
       case IsNaN _ -> true;
+      // The floor or ceiling of an exact decimal comparison: past its type it is null, in every
+      // mode.
+      case ExactDecimalBound _ -> true;
       // year(d), month(d) and the other fields of a date read a day count every date has.
       case GetDateField _ -> true;
       // A pattern that does not parse raises, so only a constant one, which Spark checks when it

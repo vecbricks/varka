@@ -38,6 +38,7 @@ import org.apache.spark.sql.catalyst.expressions.BoundReference;
 import org.apache.spark.sql.catalyst.expressions.CaseWhen;
 import org.apache.spark.sql.catalyst.expressions.Cast;
 import org.apache.spark.sql.catalyst.expressions.Coalesce;
+import org.apache.spark.sql.catalyst.expressions.ExactDecimalBound;
 import org.apache.spark.sql.catalyst.expressions.Expression;
 import org.apache.spark.sql.catalyst.expressions.ExtractANSIIntervalSeconds;
 import org.apache.spark.sql.catalyst.expressions.Greatest;
@@ -411,7 +412,7 @@ final class VarkaDecimalCompiler {
   private static Optional<String> wideArithmeticBelow(Expression e) {
     if (!(e instanceof Cast || e instanceof UnaryMinus || e instanceof Abs || e instanceof If
         || e instanceof CaseWhen || e instanceof Coalesce || e instanceof Greatest
-        || e instanceof Least)) {
+        || e instanceof Least || e instanceof ExactDecimalBound)) {
       return Optional.empty();
     }
     var reasons = new TreeSet<String>();
@@ -966,6 +967,8 @@ final class VarkaDecimalCompiler {
    * as the whole units of a year-month interval are,
    * a {@code TIMESTAMP} under its cast to a type that holds its microseconds
    * ({@link #instantPair}),
+   * a cast that cuts the scale and cannot overflow ({@link #cutCast}) and the floor or ceiling
+   * that compares such a value exactly ({@link #exactBound}),
    * an uncapped sum or difference and one capped at 38 digits with its scale kept
    * ({@link #widePair}, {@link #cappedKeepingScale}), a product of two 64-bit values
    * ({@link #wideningProduct}), one whose operands' digits sum to 38 or fewer
@@ -1019,6 +1022,10 @@ final class VarkaDecimalCompiler {
       case Cast c when c.child().dataType() instanceof DecimalType from
           && cutsExactly(from, type) -> VarkaNodeCompiler.inFamily(VarkaFamily.DECIMAL_CAST,
               () -> cutCast(c, from, type, inputs, literals, sink), c, sink);
+      // The floor or the ceiling coercion puts beside that cast in a comparison, which it makes
+      // exact.
+      case ExactDecimalBound b when boundsExactly(b) -> VarkaNodeCompiler.inFamily(
+          VarkaFamily.DECIMAL_CAST, () -> exactBound(b, type, inputs, literals, sink), b, sink);
       case Cast c when DataTypes.LongType.equals(c.child().dataType()) ->
           bigintPair(c, type, inputs, literals, sink);
       // A year-month interval under its cast into a type whose integral digits hold every value of
@@ -2831,6 +2838,8 @@ final class VarkaDecimalCompiler {
       case Cast c when c.child().dataType() instanceof DecimalType from
           && (keepsDigits(from, type) || cutsExactly(from, type)) ->
           wideProbe(c.child(), inputs, literals, sink).map(_ -> type);
+      case ExactDecimalBound b when boundsExactly(b) ->
+          wideProbe(b.child(), inputs, literals, sink).map(_ -> type);
       case RuntimeReplaceable r -> wideProbe(r.replacement(), inputs, literals, sink);
       case If i -> VarkaNodeCompiler.inFamily(VarkaFamily.CONDITION, () -> allProbed(
           List.of(i.trueValue(), i.falseValue()), type, inputs, literals, sink), i, sink);
@@ -2920,6 +2929,9 @@ final class VarkaDecimalCompiler {
               + "engine (VARKA-350)", c);
       case Cast c -> sink.decline("the validity of a decimal cast that can overflow: its null "
           + "test is left to the row engine (VARKA-350)", c);
+      // It has no overflow to null: null where its operand is.
+      case ExactDecimalBound b when boundsExactly(b) ->
+          valid(b.child(), inputs, literals, sink);
       case UnaryMinus m -> valid(m.child(), inputs, literals, sink);
       case Abs a -> valid(a.child(), inputs, literals, sink);
       case If i -> condition(i.predicate(), i, inputs, literals, sink).flatMap(k ->
@@ -3292,6 +3304,59 @@ final class VarkaDecimalCompiler {
       BigInteger bound = BigInteger.TEN.pow(from.precision()).subtract(BigInteger.ONE);
       return rounded(x.lo(), x.hi(), sign, new Cut(k, bound, false), type, sink);
     });
+  }
+
+  /**
+   * Whether {@code b} is the floor or the ceiling of a decimal at a constant scale below its own,
+   * the shape type coercion builds. Its type is then {@code DECIMAL(38, target)}, which holds
+   * every rounded value, so {@code b} is null only where its operand is and raises in no mode.
+   */
+  private static boolean boundsExactly(ExactDecimalBound b) {
+    return b.child().dataType() instanceof DecimalType from
+        && b.scale() instanceof Literal at && at.value() instanceof Integer target
+        && target >= 0 && target < from.scale();
+  }
+
+  /**
+   * The floor or the ceiling {@code b} of a {@code DECIMAL(p, s)} value at {@code type}'s scale,
+   * {@code k} digits fewer, as a {@link Pair}: a value within 18 digits by
+   * {@link VarkaDecimalCastCompiler#flooredQuotient} and sign-extended, a wide one by
+   * {@link #flooredPair}.
+   */
+  private static Optional<Pair> exactBound(ExactDecimalBound b, DecimalType type,
+      VarkaSlotTable inputs, VarkaSlotTable literals, DeclineSink sink) {
+    DecimalType from = (DecimalType) b.child().dataType();
+    int p = from.precision();
+    int k = from.scale() - type.scale();
+    if (!isWide(b.child())) {
+      return value(b.child(), inputs, literals, sink).map(x -> signExtended(
+          VarkaDecimalCastCompiler.flooredQuotient(x.unscaled(), p, k, b.ceiling(), sink), type,
+          sink));
+    }
+    return pair(b.child(), inputs, literals, sink)
+        .map(x -> flooredPair(x, p, k, b.ceiling(), type, sink));
+  }
+
+  /**
+   * {@code floor(x / 10^k)}, or the ceiling where {@code ceiling}, for {@code |x| <= 10^p - 1}
+   * and {@code 1 <= k <= p}: {@code floor((x + 10^p + c) / 10^k) - 10^(p - k)}, {@code c} being 0
+   * for the floor and {@code 10^k - 1} for the ceiling. {@code 10^p} is a multiple of
+   * {@code 10^k}, so it moves the quotient by {@code 10^(p - k)} exactly, and it leaves a dividend
+   * in {@code [1, 3 * 10^38)}, below {@code 2^128}: {@link ScaleDown} reads its words unsigned.
+   * {@code decimal_bound.smt2} proves it.
+   */
+  static Pair flooredPair(Pair x, int p, int k, boolean ceiling, DecimalType type,
+      DeclineSink sink) {
+    BigInteger c = ceiling ? BigInteger.TEN.pow(k).subtract(BigInteger.ONE) : BigInteger.ZERO;
+    BigInteger offset = BigInteger.TEN.pow(p).add(c);
+    // The words of an offset past 2^127 are those of the signed value 2^128 below it.
+    BigInteger signed = offset.bitLength() < 2 * Long.SIZE ? offset
+        : offset.subtract(BigInteger.ONE.shiftLeft(2 * Long.SIZE));
+    List<VarkaVectorIR> dividend = words(plusConstant(x, signed, type, sink));
+    BigInteger bound = offset.add(BigInteger.TEN.pow(p)).subtract(BigInteger.ONE);
+    var quotient = new Pair(new ScaleDown(dividend, k, bound, ScaleRound.DOWN, 0),
+        new ScaleDown(dividend, k, bound, ScaleRound.DOWN, 1), type);
+    return plusConstant(quotient, BigInteger.TEN.pow(p - k).negate(), type, sink);
   }
 
   /**

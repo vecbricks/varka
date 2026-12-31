@@ -118,6 +118,7 @@ final class VarkaProofFiles {
     files.put("casts.smt2", casts());
     files.put("decimal_casts.smt2", VarkaDecimalCastProofFile.render());
     files.put("decimal_divide.smt2", VarkaDecimalCastProofFile.renderDivide());
+    files.put("decimal_bound.smt2", VarkaDecimalBoundProofFile.render());
     files.put("round_to_odd.smt2", roundToOdd());
     files.put("fp_half_up.smt2", fpHalfUp());
     files.put("decimal128.smt2", decimal128());
