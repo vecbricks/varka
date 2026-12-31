@@ -1369,7 +1369,7 @@ class VarkaIrFuzzSuite extends SparkFunSuite with VarkaMatrixTests with VarkaOwn
       "BoolColumn" - "CondConst" - "BoolCompare" - "CondIf" - "BoolNullSafeEq" - "CondValue" -
       "BoolOutput" - "DecimalColumn" - "DecimalWord" - "DecimalPair" - "NullValue" -
       "WidenDecimal" - "MathUnary" -
-      "Fma" - "FloatRemainder" - "TableLookup" - "RoundToIntegral" - "RoundToScale" -
+      "Fma" - "FloatRemainder" - "IntDivide" - "TableLookup" - "RoundToIntegral" - "RoundToScale" -
       "InterleaveDecimal" - "CanonicalFloat" -
       "HashStep" - "CanonicalBits" - "ConvertLane" - "CrossLane" - "ReinterpretLane" -
       "MathBinary" - "MathFinish" -

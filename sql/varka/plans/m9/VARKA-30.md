@@ -465,6 +465,20 @@ the counts 1.3 expects after #1486. Both planted faults of 3 failed as stated an
 EPYC 7763 results at 256 and 128 bits are the owner's dispatch. Section 4's predictions are the
 kernel's, scored by 30a and 30b.
 
+**30a1, the node of the `INT` remainder and `pmod` by a value** (26 to 31 December 2026): 30a1
+built on `varka-30a1-remainder-r`. The IR node `IntDivide` (`REM`, `PMOD`) at the int lane divides
+through doubles (two halves of `I2D`, a divide, `D2I`, rejoined) with the divisor moved off `-1`.
+Nothing compiles to it in this part: the compiler's arm, the coverage rows and the baseline are part
+30a1b, on `varka-30a1b-remainder-queries`. Decisions, as taken in November:
+- The zero divisor is an `Overflow` mode: `NULL` (LEGACY, `try_mod`), `FAIL` (ANSI), which
+  declines the batch under `Refusal.DIVIDE_BY_ZERO` so that the row engine raises
+  `REMAINDER_BY_ZERO`, and `WRAP` for a non-zero literal.
+- `pmod` is `r`, `r + n` or `r + n + n` by two blends, with no second division.
+- `DivisorPrep` waits for the `BIGINT` form, where a shared reciprocal pays for a node.
+
+The range analysis claims nothing of the node, and `VarkaRangeProofsSuite` says so. Owed for the
+node: `int_divide.smt2` (3.3), a fuzz-grammar draw, the census cells (3.1), the cost refit.
+
 ## Build sheet (11 November 2026)
 
 The step this sheet builds is section 5's step 1, **the baseline**, and nothing else: a benchmark of

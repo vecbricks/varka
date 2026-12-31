@@ -28,6 +28,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes.{
   NullSafeEqual}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.{
   ConvertLane, GuardedRange, NarrowLane, ReinterpretLane, WidenLane}
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.IntDivide
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaHashNodes.{
   CanonicalBits, HashStep}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.IntArith
@@ -101,7 +102,7 @@ class VarkaWithChildrenSuite extends SparkFunSuite {
     val undrawn = permitted -- seen - "NullSafeEqual" - "BoolColumn" - "CondConst" -
       "BoolCompare" - "CondIf" - "BoolNullSafeEq" - "CondValue" - "BoolOutput" - "DecimalColumn" -
       "DecimalWord" - "DecimalPair" - "MathUnary" - "MathBinary" - "MathFinish" - "Fma" -
-      "FloatRemainder" - "TableLookup" - "RoundToIntegral" - "RoundToScale" -
+      "FloatRemainder" - "IntDivide" - "TableLookup" - "RoundToIntegral" - "RoundToScale" -
       "CanonicalFloat" - "ConvertLane" -
       "HashStep" - "CanonicalBits" - "ReinterpretLane" - "InterleaveDecimal" -
       "CrossLane" - // the crossing is drawn from 343a5
@@ -110,6 +111,20 @@ class VarkaWithChildrenSuite extends SparkFunSuite {
       "ToInstantKept" - // the same (VARKA-690)
       "IsNull"
     assert(undrawn.isEmpty, s"the grammars never drew: ${undrawn.toSeq.sorted.mkString(", ")}")
+  }
+
+  test("an integral division keeps its kind and mode when rebuilt over its own children") {
+    val nodes = for {
+      kind <- DivKind.values().toSeq
+      mode <- Seq(Overflow.WRAP, Overflow.NULL, Overflow.FAIL)
+    } yield new IntDivide(kind, mode, new ColumnRef(0), new ColumnRef(1))
+    for (node <- nodes) {
+      val rebuilt = VarkaVectorIR.withChildren(node, VarkaVectorIR.childrenOf(node): _*)
+      assert(rebuilt == node, s"${VarkaVectorIR.canonical(node)} rebuilt as " +
+        VarkaVectorIR.canonical(rebuilt))
+    }
+    assert(nodes.map(VarkaVectorIR.canonical(_)).distinct.size === nodes.size,
+      "each kind and mode renders apart")
   }
 
   test("a conversion keeps its target when rebuilt, and its rendering names it") {

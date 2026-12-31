@@ -88,6 +88,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalNodes
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.BoundedDivide;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.ConstDivide;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.FloatRemainder;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.IntDivide;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.NarrowGroupStore;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.ZoneForm;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaHashNodes.CanonicalBits;
@@ -219,6 +220,11 @@ final class Slots {
   /** the left operand, the right operand and the result of a checked
    *  {@link IntArith}, parked so the overflow mask can read all three. */
   final Map<VarkaVectorIR, int[]> intArithTmp = new HashMap<>();
+  /**
+   * The four locals of an {@link IntDivide}: its dividend, its divisor moved off {@code -1},
+   * its remainder and {@code pmod}'s running sum, planned in both bodies.
+   */
+  final Map<VarkaVectorIR, int[]> intDivideTmp = new HashMap<>();
   /** The four vector locals {@code emitMagicDivide} needs; empty where it is not emitted. */
   final Map<VarkaVectorIR, int[]> constDivideTmp = new HashMap<>();
   /** The locals of a conversion's AVX2 form ({@link VarkaConversionLowering#scratch}). */
@@ -1140,6 +1146,11 @@ final class Slots {
           if (node instanceof IntArith && analysis.checksIntOverflow(node)) {
             s.intArithTmp.put(node, new int[] {slot++, slot++, slot++});
           }
+          // An integral division by a value holds its two operands, its remainder and pmod's
+          // sum in both bodies: the double route reads each operand twice, once per half.
+          if (node instanceof IntDivide) {
+            s.intDivideTmp.put(node, new int[] {slot++, slot++, slot++, slot++});
+          }
           // The magic-number division builds its floor by hand, which needs the quotient, its
           // rounding and the mask saying where the rounding went up held at once. The
           // conversion form needs none, so the slots follow the form rather than the node, and
@@ -1947,6 +1958,12 @@ final class Slots {
         // exactly as MakeDate's arm demands its own. Under WRAP and FAIL nothing is read
         // here: the word is the plain AND, demanded by a root write or by the guard.
         case IntArith x -> {
+          if (x.mode() == Overflow.NULL) {
+            demand(new WordOwner.Own(x));
+          }
+        }
+        // The same rule for a division: under NULL the node stores its own word.
+        case IntDivide x -> {
           if (x.mode() == Overflow.NULL) {
             demand(new WordOwner.Own(x));
           }

@@ -34,7 +34,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDateNodes.{
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalNodes.{
   PairMul, ScaleDown, WideMul, WidenDecimal}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.{
-  BoundedDivide, ConstDivide, FloatRemainder}
+  BoundedDivide, ConstDivide, FloatRemainder, IntDivide}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.{
   DecimalStore, ZoneForm, ZoneIndex, ZoneStep}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaHashNodes.{
@@ -424,6 +424,10 @@ class VarkaEmitterBudgetSuite extends VarkaEmitterTestBase with VarkaOwnJvm {
       (new MathUnary(MathFn.SIN, dc), 1, 0, laneForm8),
       (new Fma(dc, dc, dc), 1, 0, VarkaMatrix.base),
       (new FloatRemainder(dc, dc), 1, 0, VarkaMatrix.base),
+      // The int division by a value through doubles (VARKA-30), with and without a zero test.
+      (new IntDivide(DivKind.REM, Overflow.WRAP, c, c1), 2, 0, VarkaMatrix.base),
+      (new IntDivide(DivKind.REM, Overflow.NULL, c, c1), 2, 0, VarkaMatrix.base),
+      (new IntDivide(DivKind.PMOD, Overflow.FAIL, c, c1), 2, 0, VarkaMatrix.base),
       // A lookup gathers at four lanes or more: the spill and the load, and a clamp of a guarded
       // index (VARKA-772).
       (VarkaMathNodes.TableLookup.of(new NarrowLane(new BitOp(BitOpKind.AND, lc,

@@ -206,9 +206,9 @@ compiler enforces, and only pins the analysis's ends to it; the enforcement is t
 Every day node's lane is its exact day: a guarded column, an admitted shift or calendar result.
 A `TIMESTAMP_NTZ`'s date is admitted untested, within 106,751,992 days of the epoch.
 
-Nothing is claimed of the decimal nodes, `WordConst`, `BitOp`, `ConvertLane`, `ReinterpretLane`,
-the math, rounding and hash nodes, `CanonicalFloat`, `BoolOutput` and the conditions; the suite
-gives each its reason.
+Nothing is claimed of the decimal nodes, `WordConst`, `BitOp`, `IntDivide`, `ConvertLane`,
+`ReinterpretLane`, the math, rounding and hash nodes, `CanonicalFloat`, `BoolOutput` and the
+conditions; the suite gives each its reason.
 
 A `ConstDivide` by -1 is refused by the plan, so the one quotient that leaves a lane is never
 emitted. The divisions of the lattice are proven for every divisor; what a lowering computes is

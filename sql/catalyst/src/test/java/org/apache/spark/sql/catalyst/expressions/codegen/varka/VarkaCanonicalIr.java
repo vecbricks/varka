@@ -72,6 +72,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalNodes
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.BoundedDivide;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.ConstDivide;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.FloatRemainder;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.IntDivide;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaHashNodes.CanonicalBits;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaHashNodes.HashStep;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.BitCount;
@@ -315,6 +316,8 @@ public final class VarkaCanonicalIr {
       case "makeDate" -> new MakeDate(node(), node(), node(), parts[1].equals("ANSI"));
       case "int" -> new IntArith(IntOp.valueOf(parts[1]), Overflow.valueOf(parts[2]), node(),
           node());
+      case "idiv" -> new IntDivide(VarkaVectorIR.DivKind.valueOf(parts[1]),
+          Overflow.valueOf(parts[2]), node(), node());
       case "neg" -> new IntNeg(Overflow.valueOf(parts[1]), node());
       case "abs" -> new IntNeg(Overflow.valueOf(parts[1]), node(), true);
       case "divc" -> {
