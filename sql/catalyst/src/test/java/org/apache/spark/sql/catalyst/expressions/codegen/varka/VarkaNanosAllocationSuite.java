@@ -67,12 +67,14 @@ public final class VarkaNanosAllocationSuite {
    * Holds {@code root}, over the words of one timestamp, to under a byte a row: the least of the
    * rounds of {@link #CALLS} batches, which end at the first one under it.
    */
-  private static void allocatesNoVector(String name, VarkaVectorIR root, long[] literals) {
+  private static void allocatesNoVector(
+      String name, VarkaVectorIR root, int[] ints, long[] literals) {
     assumeTrue(VarkaAllocationSampler.supported(), "no per-thread allocation counter");
     int lanes = LongVector.SPECIES_PREFERRED.length();
     assumeTrue(lanes >= 4, lanes + " long lanes at the host's width, not 4");
     var loaded = VarkaEmitterFixtures.load(VarkaEmitterFixtures.emit(List.of(root), 2,
-        literals.length, VarkaEmitOptions.DEFAULTS.withLanesOverride(lanes)));
+        Math.max(ints.length, literals.length),
+        VarkaEmitOptions.DEFAULTS.withLanesOverride(lanes)));
     try (Arena arena = Arena.ofConfined()) {
       var micros = VarkaEmitterFixtures.makeLongInput(arena, ROWS, i -> false,
           i -> i * 7_919_003L - 9_999_999_999L, false);
@@ -94,7 +96,7 @@ public final class VarkaNanosAllocationSuite {
         long before = VarkaAllocationSampler.allocatedBytes();
         for (int i = 0; i < CALLS; i++) {
           assertEquals(0, loaded.kernel().run(src, srcValidity, nullCounts, dst, dstValidity,
-              new int[0], literals, ROWS, scratch));
+              ints, literals, ROWS, scratch));
         }
         least = Math.min(least, VarkaAllocationSampler.allocatedBytes() - before);
       }
@@ -111,7 +113,18 @@ public final class VarkaNanosAllocationSuite {
   void seconds() {
     var plan = VarkaEmitterNanosSuite.seconds(VarkaEmitOptions.DEFAULTS);
     allocatesNoVector("extract(SECOND)", plan.outputs().getFirst(),
-        VarkaEmitterNanosSuite.longs(plan));
+        VarkaEmitterNanosSuite.ints(plan), VarkaEmitterNanosSuite.longs(plan));
+  }
+
+  @Test
+  @Tag(VarkaSuite.C2_CODE)
+  @DisplayName("the hashes, which read the second word at the int width")
+  void hashes() {
+    for (boolean xxh64 : List.of(false, true)) {
+      var plan = VarkaEmitterNanosSuite.hash(xxh64, true, VarkaEmitOptions.DEFAULTS);
+      allocatesNoVector(xxh64 ? "xxhash64" : "hash", plan.outputs().getFirst(),
+          VarkaEmitterNanosSuite.ints(plan), VarkaEmitterNanosSuite.longs(plan));
+    }
   }
 
   @Test
@@ -127,6 +140,6 @@ public final class VarkaNanosAllocationSuite {
           new LiteralSlot(2 * k, LaneType.LONG), new LiteralSlot(2 * k + 1, LaneType.LONG));
       any = any == null ? one : new Or(any, one);
     }
-    allocatesNoVector("IN of eight values", any, literals);
+    allocatesNoVector("IN of eight values", any, new int[0], literals);
   }
 }
