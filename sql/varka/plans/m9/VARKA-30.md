@@ -479,6 +479,24 @@ Nothing compiles to it in this part: the compiler's arm, the coverage rows and t
 The range analysis claims nothing of the node, and `VarkaRangeProofsSuite` says so. Owed for the
 node: `int_divide.smt2` (3.3), a fuzz-grammar draw, the census cells (3.1), the cost refit.
 
+**30a1b, the queries of the `INT` remainder and `pmod`** (26 to 31 December 2026): 30a1b built on
+`varka-30a1b-remainder-queries`, stacked on 30a1, from which it was cut on 31 December for the size
+cap. `%`, `try_mod` and `pmod` over `INT` operands compile to the node.
+- A literal zero divisor declines at compile. Any other literal takes the value route; the constant
+  forms of 2.4 come later.
+- The suite's `rowPathAgrees` holds the compiled `Remainder` and `Pmod` to Spark's `eval` in all
+  three modes.
+- The integral division baseline lists the `INT` `%`, `try_mod` and `pmod` sections as fused: 22
+  `WHOLE` with the control.
+- `skips.tsv` gains six lines for the coverage rows over `y1` and `s1`: `validityByWidth=false`
+  bakes no lane count, so a narrow column cannot be widened and the row declines (VARKA-329).
+- The Varka suites' residual stand-in `i % 7` goes through `STRING` (`int(string(i)) % 7`), in a
+  pull request of its own that merges first (`varka-30a1-standins-r`).
+
+Owed: `VarkaIntegralDivisionBenchmark`, the baseline's results files, the generated files
+(`coverage.json`, the docs blocks, `VARKA-612-refused.txt`), `div`, the narrow types and the
+constant forms. A day offset such as `date_add(d, i % 7)` still declines.
+
 ## Build sheet (11 November 2026)
 
 The step this sheet builds is section 5's step 1, **the baseline**, and nothing else: a benchmark of

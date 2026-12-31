@@ -26,13 +26,27 @@ import java.lang.foreign.MemorySegment;
 import java.lang.foreign.ValueLayout;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.SplittableRandom;
 import java.util.function.IntUnaryOperator;
 import java.util.stream.IntStream;
 
+import scala.jdk.javaapi.CollectionConverters;
+
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
+import org.apache.spark.SparkArithmeticException;
+import org.apache.spark.sql.catalyst.expressions.Attribute;
+import org.apache.spark.sql.catalyst.expressions.EvalMode;
+import org.apache.spark.sql.catalyst.expressions.Expression;
+import org.apache.spark.sql.catalyst.expressions.GenericInternalRow;
+import org.apache.spark.sql.catalyst.expressions.Literal;
+import org.apache.spark.sql.catalyst.expressions.NumericEvalContext;
+import org.apache.spark.sql.catalyst.expressions.Pmod;
+import org.apache.spark.sql.catalyst.expressions.Remainder;
+import org.apache.spark.sql.catalyst.expressions.codegen.CompiledVarkaProjection;
+import org.apache.spark.sql.catalyst.expressions.codegen.VarkaExpressionCompiler;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.WidenLane;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.IntDivide;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitterFixtures.Col;
@@ -44,11 +58,15 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Int
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LaneType;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Overflow;
 import org.apache.spark.sql.catalyst.util.MathUtils;
+import org.apache.spark.sql.types.DataTypes;
 
 /**
  * The integral division by a value (VARKA-30, part 30a1): {@code %} and {@code pmod} over two
  * {@code INT} columns through the double route, held to Java's own {@code %} and Spark's
  * {@code MathUtils.pmod}, the definitions the row engine evaluates, at several lane counts.
+ *
+ * <p>{@code rowPathAgrees} compiles Spark's own {@code Remainder} and {@code Pmod} and holds each
+ * kernel to their {@code eval}, the row path, in the modes a query can ask for.
  *
  * <p>The pairs are the plan's corners ({@code VARKA-30.md} 3.2): 0, {@code +-1},
  * {@code Integer.MIN_VALUE} and {@code Integer.MAX_VALUE}, every {@code +-2^k},
@@ -196,6 +214,82 @@ public final class VarkaEmitterIntDivideSuite {
     int[][] pairs = cross(CORNERS, CORNERS);
     for (DivKind kind : DivKind.values()) {
       checkPairs(kind, pairs[0], pairs[1]);
+    }
+  }
+
+  @Test
+  @DisplayName("compiled %, try_mod and pmod, ANSI on and off, over a column and a literal "
+      + "divisor, answer as Spark's eval does: nulls, a zero, -1 and Integer.MIN_VALUE")
+  public void rowPathAgrees() {
+    Attribute x = VarkaSqlResolve.column("x", DataTypes.IntegerType);
+    Attribute y = VarkaSqlResolve.column("y", DataTypes.IntegerType);
+    for (scala.Enumeration.Value m : List.of(EvalMode.LEGACY(), EvalMode.TRY(), EvalMode.ANSI())) {
+      var forms = new ArrayList<Expression>();
+      for (Expression divisor : List.of(y, Literal.create(-1, DataTypes.IntegerType),
+          Literal.create(Integer.MIN_VALUE, DataTypes.IntegerType),
+          Literal.create(7, DataTypes.IntegerType))) {
+        forms.add(new Remainder(x, divisor, NumericEvalContext.apply(m, false)));
+        // No query builds a TRY pmod, so it is left out.
+        if (!m.equals(EvalMode.TRY())) {
+          forms.add(new Pmod(x, divisor, NumericEvalContext.apply(m, false)));
+        }
+      }
+      for (Expression e : forms) {
+        checkAgainstRowPath(e, x, y);
+      }
+    }
+  }
+
+  /**
+   * Runs {@code e}'s kernel over every corner pair, and nulls on either side, and compares each
+   * row with {@code eval}. Where {@code eval} raises, those rows leave the batch, and the kernel
+   * must decline the batch that holds one of them.
+   */
+  private static void checkAgainstRowPath(Expression e, Attribute x, Attribute y) {
+    var cols = CollectionConverters.asScala(List.of(x, y)).toSeq();
+    var entry = CollectionConverters.asScala(List.of(VarkaSqlResolve.named(e, "c"))).toSeq();
+    Optional<CompiledVarkaProjection> plan =
+        VarkaExpressionCompiler.compile(entry, cols, VarkaMatrixRuns.BASE);
+    assertTrue(plan.isPresent(), e + " does not compile");
+    var loaded = VarkaEmitterFixtures.load(VarkaEmitterFixtures.emit(plan.get().outputs(), 2,
+        plan.get().numLiterals(), VarkaMatrixRuns.BASE));
+    int[] lits = plan.get().literals().stream().mapToInt(Integer::intValue).toArray();
+    Expression bound = VarkaSqlResolve.bind(e, cols);
+
+    var rows = new ArrayList<Integer[]>();
+    var raising = new ArrayList<Integer[]>();
+    var expected = new ArrayList<Object>();
+    Integer[] values = {null, 0, 1, -1, 7, -7, Integer.MIN_VALUE, Integer.MAX_VALUE};
+    for (Integer a : values) {
+      for (Integer b : values) {
+        var row = new Integer[] {a, b};
+        try {
+          expected.add(bound.eval(new GenericInternalRow(new Object[] {a, b})));
+          rows.add(row);
+        } catch (SparkArithmeticException ex) {
+          assertEquals("REMAINDER_BY_ZERO", ex.getCondition(), e + ": " + a + ", " + b);
+          raising.add(row);
+        }
+      }
+    }
+    try {
+      // A null row's lane holds an extreme, then 0: a zero under a null divisor raises nothing.
+      for (boolean poison : new boolean[] {true, false}) {
+        Ran ran = run(loaded, rows, lits, poison);
+        assertEquals(0, ran.status(), e + " poison=" + poison);
+        for (int i = 0; i < rows.size(); i++) {
+          assertEquals(expected.get(i), ran.values()[i],
+              e + ": " + rows.get(i)[0] + ", " + rows.get(i)[1] + " poison=" + poison);
+        }
+      }
+      for (Integer[] row : raising) {
+        var batch = new ArrayList<>(rows);
+        batch.add(row);
+        assertEquals(VarkaFusedKernel.STATUS_DIVIDE_BY_ZERO,
+            run(loaded, batch, lits, true).status(), e + ": " + row[0] + ", " + row[1]);
+      }
+    } finally {
+      loaded.loader().release();
     }
   }
 
