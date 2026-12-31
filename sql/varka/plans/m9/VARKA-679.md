@@ -3082,7 +3082,7 @@ below was written before 4.0, so these parts of it were built another way:
   the jar brings no other with it, and nothing in `dev/deps`, `LICENSE` or `NOTICE` lists a test jar.
 - **The library's zone data is in seconds** and Varka's in microseconds, so no argument array is
   compared (cases 1 and 3). What is compared is what the arrays mean: each zone's changes and
-  offsets from 1800 to 2500, the counts over 200 ranges of instants and of local times, whether there
+  offsets from 1800 to 2500, the counts over 400 ranges of instants and of local times, whether there
   is a table, the answers, and which batches either refuses for too many changes.
 - **The forms are the `Micros` ones**: `toLocalMicros` over steps and over the table,
   `toInstantMicros`, `toInstantGapEndMicros` and `toInstantKeptMicros`.
@@ -3090,7 +3090,10 @@ below was written before 4.0, so these parts of it were built another way:
   suite of its own, so this one fills its kernels from the production data.
 - **No helper was split.** `VarkaLocalLineKernels.filled` and `run` give a kernel's rows, and
   `VarkaZoneTableSuite.run` those of the table form; the last lost its `private`.
-- **The zones are `VarkaLocalLineKernels.YEARS`**, 16 zones and years with every kind of change.
+- **The zones are `VarkaLocalLineKernels.YEARS`**, 16 zones and years with every kind of change. So a
+  rule of local times is checked by its answers there, and not by its arguments in every zone.
+- **Two checks are left to other suites:** the kernels against `java.time` (`VarkaEmitterZoneSuite`,
+  `VarkaLocalLineSuite`), and a batch whose every row is null, of which the library has no form.
 
 *Amended by 4.0 (23 December 2026): rewrite this sheet to 4.0 in its pull request before building.*
 
@@ -3504,7 +3507,7 @@ on the same JVM, with that JVM's rules. No expected value is committed (4.6).
 | `PlantedFaultTest` | the planted faults, each failing one named case in a JVM of its own | a test that passes for another reason |
 | `*BenchmarkTest` | each benchmark row's output against the oracle | a number that times a wrong answer |
 | `NightlyTest`, then `Sweep` every night | every second around every change of every set of rules, under each rule, at each width | a change or a zone no written case holds; a tzdb update |
-| `VarkaChronoLibrarySuite` (Varka, catalyst, JUnit 5) | Varka's reference, production data and emitted kernels against the library | a kernel and a library form that differ |
+| `VarkaChronoLibrarySuite` (Varka, catalyst, JUnit 5) | Varka's production data and emitted kernels against the library | a kernel and a library form that differ |
 
 **The hard cases** are inputs only, and nanosecond-native: `hard-cases/zones.txt` (L2), and the
 mismatch lines a failed night prints, which go into `hard-cases/<form>.txt` (`<zone> <micros>
@@ -3718,8 +3721,8 @@ that is given to "a cheaper model" and is not built yet is built by a Claude Opu
    built on the shape. Then the part stops, and the owner chooses between a species-bound
    object that holds broadcast vectors and static methods that take the vectors.
 3. **One design in two repositories drifts.** Varka's two files are ports of the library's merged
-   files (4.0b), each checked by a `diff` that row 678's pull requests show; V1's case 3 compares
-   the two classes long for long; rule 7 of 5.4 says where a later change is made first.
+   files (4.0b), each checked by a `diff` that row 678's pull requests show; V1 compares
+   the changes, offsets and counts of every zone, but no argument array (5.2, V1); rule 7 of 5.4 says where a later change is made first.
 4. **Time-zone data differs** between the JDK of CI and of an executor (`m9/PLAN.md` section
    5). The library holds none, commits no expected value but test 8 of L4, and names its
    tzdb version in every run (4.6). A newer tzdb that breaks a structural premise (a check
@@ -3780,7 +3783,7 @@ vecbricks/varka#1782). Its section 11 states the seam, and this plan follows it.
   merged files." 4.2 here is a restatement for the reader; 4.2.10 lists the four places
   where the library's files differ on purpose.
 - **The cross-check** is this row's: V1's case 3, in `VarkaChronoLibrarySuite`, compares the
-  two classes long for long for every set of rules. No suite of row 678 reads the library.
+  two classes' changes, offsets and counts for every set of rules. No suite of row 678 reads the library.
 - **One meaning of `localChanges`** in both: the windows with `hi > least` and `lo <=
   greatest`, capped at `MANY`, and `MANY` outside the clamp. Only Varka's test reference
   `VarkaJavaTimeZoneData` (row 682) counts an upper bound, and row 678's plan edits row

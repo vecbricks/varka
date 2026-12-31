@@ -19,6 +19,7 @@ package org.apache.spark.sql.catalyst.expressions.codegen.varka;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.ArrayList;
@@ -27,7 +28,9 @@ import java.util.List;
 import java.util.SplittableRandom;
 import java.util.TreeSet;
 import java.util.function.IntFunction;
+import java.util.function.Supplier;
 import java.util.stream.IntStream;
+import java.util.stream.LongStream;
 
 import io.github.vecbricks.vechrono.LocalSteps;
 import io.github.vecbricks.vechrono.VChrono;
@@ -128,43 +131,63 @@ public final class VarkaChronoLibrarySuite {
         values.addAll(List.of(change - by, change + by));
       }
     }
-    return shuffled(values.stream().mapToLong(Long::longValue).toArray());
+    return gapped(shuffled(values.stream().mapToLong(Long::longValue).toArray()));
   }
 
-  /** {@code x} as a column whose every tenth row is null. */
+  /** Whether {@link #column} makes row {@code i} null. */
+  private static boolean isNull(int i) {
+    return i % 10 == 3;
+  }
+
+  /**
+   * {@code values} with a copy of the next one at each row that {@link #column} makes null, so that
+   * every value is in a live row too and the ends of the live rows are those of the array.
+   */
+  private static long[] gapped(long[] values) {
+    long[] out = new long[2 * values.length];
+    int n = 0;
+    for (long value : values) {
+      if (isNull(n)) {
+        out[n++] = value;
+      }
+      out[n++] = value;
+    }
+    return Arrays.copyOf(out, n);
+  }
+
+  /** {@code x}, of {@link #gapped}, as a column whose every tenth row is null. */
   private static Long[] column(long[] x) {
     return IntStream.range(0, x.length)
-        .mapToObj(i -> i % 10 == 3 ? null : (Long) x[i]).toArray(Long[]::new);
+        .mapToObj(i -> isNull(i) ? null : (Long) x[i]).toArray(Long[]::new);
   }
 
-  /** The rows of {@code x} that {@link #column} keeps. */
-  private static long[] live(long[] x) {
-    return IntStream.range(0, x.length).filter(i -> i % 10 != 3).mapToLong(i -> x[i]).toArray();
+  /** How many changes, by the library, a batch between two ends in seconds spans. */
+  private interface Count {
+    int of(long least, long greatest);
   }
 
   /**
    * Runs the kernel of {@code root} in {@code form} over {@code x}, and over a second column where
-   * one is given, and holds it to {@code library}, whose answers are to every row. The library
-   * throws where it refuses the range of the live rows, and the kernel's batch must be refused
-   * then and only then.
+   * one is given, and holds it to {@code library}, which takes the numbers of a batch for a count
+   * of steps and then gives its answers to every row. It throws where the range of the rows spans
+   * more changes than that, by {@code count}, and the kernel's batch must be refused then and only
+   * then.
    *
    * @return whether the two answered
    */
   private static boolean equal(Zoned root, ZoneForm form, String zone, long[] x, Long[] second,
-      IntFunction<long[]> library) {
+      Count count, IntFunction<Supplier<long[]>> library) {
     String context = root + ", " + form + ", " + zone;
     Long[] rows = column(x);
-    long[] want;
-    try {
-      want = library.apply(form.steps());
-    } catch (IllegalArgumentException e) {
-      want = null;
-    }
+    boolean refused = count.of(Math.floorDiv(least(x), MICROS), Math.floorDiv(greatest(x), MICROS))
+        > form.steps();
     long[] args = VarkaLocalLineKernels.filled(root, form, VarkaChronoZone.of(zone), rows);
-    assertEquals(want == null, args == null, context + ": one of the two refuses the batch");
-    if (want == null) {
+    assertEquals(refused, args == null, context + ": one of the two refuses the batch");
+    if (refused) {
+      assertThrows(IllegalArgumentException.class, () -> library.apply(form.steps()), context);
       return false;
     }
+    long[] want = library.apply(form.steps()).get();
     VarkaEmitOptions options = VarkaMatrixRuns.BASE.withZoneForm(form);
     Long[] got = second == null ? VarkaLocalLineKernels.run(root, options, args, rows)
         : VarkaLocalLineKernels.run(root, options, args, rows, second);
@@ -176,11 +199,11 @@ public final class VarkaChronoLibrarySuite {
   }
 
   private static long least(long[] x) {
-    return Arrays.stream(live(x)).min().getAsLong();
+    return Arrays.stream(x).min().getAsLong();
   }
 
   private static long greatest(long[] x) {
-    return Arrays.stream(live(x)).max().getAsLong();
+    return Arrays.stream(x).max().getAsLong();
   }
 
   @Test
@@ -193,9 +216,10 @@ public final class VarkaChronoLibrarySuite {
       ZoneData zone = library(year.zone());
       long[] x = instants(year);
       for (ZoneForm form : FORMS) {
-        boolean both = equal(new ToLocal(COLUMN, 0), form, year.zone(), x, null, steps -> {
+        var root = new ToLocal(COLUMN, 0);
+        boolean both = equal(root, form, year.zone(), x, null, zone::changes, steps -> {
           ZoneSteps numbers = ZoneSteps.ofMicros(zone, least(x), greatest(x), steps);
-          return answers(x, (v, _) -> VChrono.toLocalMicros(v, numbers),
+          return () -> answers(x, (v, _) -> VChrono.toLocalMicros(v, numbers),
               (v, _) -> VChrono.toLocalMicros(v, zone));
         });
         answered += both ? 1 : 0;
@@ -212,19 +236,21 @@ public final class VarkaChronoLibrarySuite {
     int answered = 0;
     for (ZoneYear year : VarkaLocalLineKernels.YEARS) {
       ZoneData zone = library(year.zone());
-      long[] x = shuffled(year.localTimes());
+      long[] x = gapped(shuffled(year.localTimes()));
       for (Resolve rule : Resolve.values()) {
         var theirs = io.github.vecbricks.vechrono.Resolve.valueOf(rule.name());
         for (ZoneForm form : FORMS) {
-          answered += equal(new ToInstant(COLUMN, 0, rule), form, year.zone(), x, null, steps -> {
+          var root = new ToInstant(COLUMN, 0, rule);
+          boolean both = equal(root, form, year.zone(), x, null, zone::localChanges, steps -> {
             LocalSteps numbers =
                 LocalSteps.ofMicros(zone, theirs, least(x), greatest(x), steps);
             Lanes lanes = switch (rule) {
               case EARLIER -> (v, _) -> VChrono.toInstantMicros(v, numbers);
               case GAP_END -> (v, _) -> VChrono.toInstantGapEndMicros(v, numbers);
             };
-            return answers(x, lanes, (v, _) -> VChrono.toInstantMicros(v, zone, theirs));
-          }) ? 1 : 0;
+            return () -> answers(x, lanes, (v, _) -> VChrono.toInstantMicros(v, zone, theirs));
+          });
+          answered += both ? 1 : 0;
         }
       }
     }
@@ -243,22 +269,25 @@ public final class VarkaChronoLibrarySuite {
       year.windows().forEach(w -> offsets.addAll(List.of(w.before(), w.after())));
       long[] times = year.localTimes();
       // Each local time with each offset.
-      long[] x = new long[times.length * offsets.size()];
-      long[] kept = new long[x.length];
-      for (int i = 0; i < x.length; i++) {
-        x[i] = times[i / offsets.size()];
-        kept[i] = offsets.get(i % offsets.size());
+      long[] each = new long[times.length * offsets.size()];
+      long[] with = new long[each.length];
+      for (int i = 0; i < each.length; i++) {
+        each[i] = times[i / offsets.size()];
+        with[i] = offsets.get(i % offsets.size());
       }
+      long[] x = gapped(each);
+      long[] kept = gapped(with);
       Long[] second = Arrays.stream(kept).boxed().toArray(Long[]::new);
       for (ZoneForm form : FORMS) {
-        answered += equal(root, form, year.zone(), x, second, steps -> {
+        boolean both = equal(root, form, year.zone(), x, second, zone::localChanges, steps -> {
           LocalSteps numbers = LocalSteps.ofMicros(zone,
               io.github.vecbricks.vechrono.Resolve.KEPT, least(x), greatest(x), steps);
-          return answers(x,
+          return () -> answers(x,
               (v, row) -> VChrono.toInstantKeptMicros(
                   v, LongVector.fromArray(SPECIES, kept, row), numbers),
               (v, row) -> VChrono.toInstantKeptMicros(v, kept[row], zone));
-        }) ? 1 : 0;
+        });
+        answered += both ? 1 : 0;
       }
     }
     assertTrue(answered >= 20, answered + " answered");
@@ -292,6 +321,18 @@ public final class VarkaChronoLibrarySuite {
   private static final long FROM = -5_364_662_400L;
   private static final long UNTIL = 16_725_225_600L;
 
+  /**
+   * Where a count of the zone's changes can move, in seconds and in order: each change as an
+   * instant, and the two ends of its window of local times.
+   */
+  private static long[] edges(ZoneData zone) {
+    long[] at = zone.changesAt(FROM, UNTIL);
+    int[] offsets = zone.changeOffsets(FROM, UNTIL);
+    return IntStream.range(0, at.length).boxed()
+        .flatMapToLong(i -> LongStream.of(at[i], at[i] + offsets[i], at[i] + offsets[i + 1]))
+        .sorted().toArray();
+  }
+
   @Test
   @DisplayName("the changes of every zone are the library's, and so are the counts over a range of "
       + "instants and of local times and whether the zone has a table")
@@ -316,14 +357,21 @@ public final class VarkaChronoLibrarySuite {
           ours.changeOffsets(FROM * MICROS, UNTIL * MICROS))) {
         wrong.add("the offsets differ");
       }
-      var random = new SplittableRandom(set.index());
-      for (int i = 0; i < 200; i++) {
+      long[] edges = edges(theirs);
+      var random = new SplittableRandom(VarkaChronoZoneFixtures.seed() + set.index());
+      for (int i = 0; i < 400; i++) {
         long least = random.nextLong(FROM, UNTIL);
-        // An end on a change or beside it every other time, where a zone has one.
-        if (i % 2 == 0 && at.length > 0) {
-          least = at[random.nextInt(at.length)] / MICROS + random.nextInt(-1, 2);
+        long greatest = least + random.nextLong(i % 8 < 4 ? 86_400L * 400 : 86_400L * 40_000);
+        // One end, the other or both at an edge or a second beside it, where a zone has one.
+        if (i % 4 != 3 && edges.length > 0) {
+          int from = random.nextInt(edges.length);
+          int to = Math.min(edges.length - 1, from + random.nextInt(24));
+          long length = greatest - least;
+          long low = edges[from] + random.nextInt(-1, 2);
+          long high = edges[to] + random.nextInt(-1, 2);
+          least = i % 4 == 1 ? high - length : low;
+          greatest = i % 4 == 0 ? low + length : high;
         }
-        long greatest = least + random.nextLong(i % 4 < 2 ? 86_400L * 400 : 86_400L * 40_000);
         if (ours.changes(least * MICROS, greatest * MICROS) != theirs.changes(least, greatest)
             || ours.localChanges(least * MICROS, greatest * MICROS)
                 != theirs.localChanges(least, greatest)) {
