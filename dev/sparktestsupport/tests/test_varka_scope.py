@@ -51,6 +51,9 @@ EMITTER = (
     "sql/catalyst/src/main/java/org/apache/spark/sql/catalyst/expressions/codegen/varka/"
     "VarkaLoopEmitter.java"
 )
+REGISTRY = (
+    "sql/catalyst/src/main/scala/org/apache/spark/sql/catalyst/analysis/FunctionRegistry.scala"
+)
 SQL_CONF = "sql/catalyst/src/main/scala/org/apache/spark/sql/internal/SQLConf.scala"
 # The files of a change and the jobs it selects, beside the linters, which run on every change.
 # `<workflow>#<job>` is an edit inside that job, and `<old> > <new>` moves a file.
@@ -60,7 +63,13 @@ TABLE = [
     (["dev/varka_msg_check.py", f"{WORKFLOW}#varka-docs", "sql/varka/ci/step-budget.tsv"], DOCS),
     ([".github/workflows/benchmark.yml", "dev/varka_bench_diff.py"], DOCS),
     ([f"sql/core/{RESULTS}", f"sql/catalyst/{RESULTS}"], DOCS),
-    (["sql/varka/plans/m9/PLAN.md"], DOCS),
+    (["sql/varka/plans/m9/PLAN.md", "sql/varka/plans/m9/rows/655.md"], DOCS),
+    # Inputs of the docs job that the suites read as well.
+    (["sql/varka/coverage.json"], SUITES | DOCS),
+    ([REGISTRY, "sql/varka/plans/m9/PLAN.md"], SUITES | DOCS),
+    (["docs/sql-varka.md"], {"varka-scoped", "docs"} | DOCS),
+    (["sql/varka/plans/m8/rows/780.md"], {"varka-scoped"} | DOCS),
+    (["sql/varka/plans/figures/fig21.py"], {"varka-scoped"} | DOCS),
     # What a suite or a Varka job reads, and what is not Varka's, keeps its jobs.
     (["dev/varka_emit.sh"], SUITES | DOCS),
     (["dev/varka_emit.sh > dev/varka_emit_kernel.sh"], SUITES | DOCS),
@@ -163,10 +172,19 @@ class VarkaScopeTests(unittest.TestCase):
                     self.assertEqual(scratch.jobs(files), expected)
 
     def test_table_fails_without_the_rule(self):
-        planted = ('    r"dev/varka_",\n', "")
-        with tempfile.TemporaryDirectory() as root:
-            files, expected = TABLE[1]
-            self.assertNotEqual(Scratch(root, planted).jobs(files), expected)
+        # A rule of modules.py without its effect, and a change of the table that needs it.
+        plants = (
+            (('    r"dev/varka_",\n', ""), "dev/varka_regen_apply.sh"),
+            (("in varka_docs_suite_regexes", "in ()"), "sql/varka/coverage.json"),
+            (("in varka_docs_suite_regexes", "in ()"), REGISTRY),
+            (("in varka_docs_suite_regexes", "in ()"), "docs/sql-varka.md"),
+            (("in varka_docs_suite_regexes", "in ()"), "sql/varka/plans/m8/rows/780.md"),
+            (("in varka_docs_suite_regexes", "in ()"), "sql/varka/plans/figures/fig21.py"),
+        )
+        for planted, first in plants:
+            with self.subTest(first=first), tempfile.TemporaryDirectory() as root:
+                files, expected = next(row for row in TABLE if row[0][0] == first)
+                self.assertNotEqual(Scratch(root, planted).jobs(files), expected)
 
     def test_suite_free_files_have_no_reader(self):
         tracked = git_lines("ls-files", "dev", "sql", "docs", "*.md")

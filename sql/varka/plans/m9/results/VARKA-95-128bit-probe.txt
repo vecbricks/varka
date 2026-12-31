@@ -1,0 +1,59 @@
+# The 128-bit width-audit probe on the checked int multiply (VARKA-95, decision 8)
+#
+# Laptop: AMD Ryzen AI 9 HX PRO 370 (UseAVX=3), JDK 25.0.5, 20 November 2026, other agents'
+# JVMs beside every run (load 9 to 37). Question: does the HALVES form fall back to Java code at
+# two long lanes (-XX:MaxVectorSize=16), and is that why the 128-bit probe passed its 600 s
+# watchdog on part 2's tree and was killed on part 3's?
+
+## Whole probes: VarkaWidthAuditSuite's own "took N s" lines (sql/catalyst/target/unit-tests.log)
+#
+# tree     start (UTC)  preferred  again  128-bit       256-bit  512-bit
+# 95a      00:03        139        226    352           345      361
+# 95b      01:14        307        472    600 (killed)  538      275
+# 95b      01:53        280        289    373           (run stopped)
+# 95b      02:19        450        289    600 (killed)  407      294
+#
+# The same tree passes in 373 s and is killed at 600 s an hour apart, and every width's probe
+# swings by as much: the 128-bit probe is the longest of the five, and load decides whether it
+# ends inside 600 s. Part 3 adds about a dozen shapes that run instead of declining.
+
+## One shape per JVM: VarkaWidthAuditProbe <coverage.json> <shape>, -XX:MaxVectorSize=16,
+## the suite's flags, CPU seconds from /usr/bin/time. A JVM loading and compiling every coverage
+## row before it runs its one shape takes about 25 s of that.
+#
+# shape                  user s, in run order (load at the run)
+# try_multiply(i, i)     84.6 95.0 (~30)  25.5 (~10, CITime: C2 15.3 s)  25.8 54.6 (~35)
+# try_add(i, 1)          43.0 52.7 (~30)  25.7 (~10, CITime: C2 15.5 s)  48.6 61.9 (~35)
+# i * 3                  43.2 46.2 (~30)
+# i * i                  47.8 65.4 (~30)
+#
+# At load ~10 the multiply and the add cost the same CPU and the same C2 time; under load
+# either one is the dearer in turn.
+
+## What C2 makes of it at 128 bits: dev/varka_emit.sh-style dump, PrintIntrinsics + print
+#
+# PrintIntrinsics, try_multiply(i, i): every VectorSupport::convert (the I2L and L2I parts) and
+# the long binaryOp intrinsified ("late inline succeeded"); the only "**" lines are
+# "operation not supported: op=10 bt=int" / "unbox failed v2=Phi" on a first attempt of an int
+# AND that then late-inlines as an intrinsic. try_add(i, 1) prints none of these.
+# loopDense0 of i * i2 at 128 bits: 10 vpmuldq, 20 vpmovsxdq, 10 vpsrlq, 10 vpshufd and the one
+# out-of-loop call every kernel has (the add's compile has the same one); no call into a Vector
+# API fallback.
+# Rounds of 1024 rows, ns a round, one JVM each, under load: i * i2 765, i + i2 393,
+# try_multiply 2269, try_add 601 - two to four times the add, against the eighteen-fold loss
+# and allocation of a Java fallback (m7/VARKA-374.md 2).
+
+## The regenerated audit on 95b, 04:00-04:20 UTC, load 35 to 60, childTimeoutSeconds=1800
+#
+# preferred 377 s, again 571 s, 128-bit 351 s, 256-bit 259 s, 512-bit 229 s; the census records
+# no refusal for the four checked multiply rows at any width.
+
+## A checked int node in a kernel driven at the long lane, MaxVectorSize=16, PrintIntrinsics
+#
+# "** not supported" lines per expression (one JVM, VarkaEmitDump, 50000 rounds):
+# CAST(i AS BIGINT)                  broadcast vlen=2 long mask x12, test/2 x6
+# CAST(try_multiply(i, i2) AS BIGINT) broadcast x4, test/2 x2: nothing the widening lacks
+# CAST(i * i2 AS BIGINT)             broadcast x26, test/2 x2, test/4 x5, opc=433 x2, opc=435 x10
+# CAST(i + i2 AS BIGINT)             the same set as the multiply
+# The ANSI forms' extra lines are the long mask logic their overflow mask joins; the multiply's
+# is refused at two long lanes (decision 8), the add's is row 612's.

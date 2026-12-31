@@ -1,7 +1,7 @@
 # The coverage table's value rows the two-lane rule refuses as projection entries at
 # emit level 2 (VARKA-612), rendered by VarkaCoverageSuite; regenerate with
 #   VARKA_COVERAGE_REGEN=true build/sbt 'catalyst/testOnly *VarkaCoverageSuite'
-# 192 of 869 value rows refused; family, row, reason:
+# 193 of 874 value rows refused; family, row, reason:
 Day-time interval arithmetic	dt + dt2	a checked operation on a 64-bit lane, on an x86 host whose 64-bit species have two lanes or fewer: its overflow test is a long-lane mask, which C2 does not lower there, so the kernel would run the Vector API's Java fallback
 Day-time interval arithmetic	dt - dt2	a checked operation on a 64-bit lane, on an x86 host whose 64-bit species have two lanes or fewer: its overflow test is a long-lane mask, which C2 does not lower there, so the kernel would run the Vector API's Java fallback
 Day-time interval arithmetic	try_add(dt, dt2)	a checked operation on a 64-bit lane, on an x86 host whose 64-bit species have two lanes or fewer: its overflow test is a long-lane mask, which C2 does not lower there, so the kernel would run the Vector API's Java fallback
@@ -19,6 +19,7 @@ Day-time interval arithmetic	dt / 1.5	a day-time interval divided by a literal w
 Bigint arithmetic	l + l2	a checked operation on a 64-bit lane, on an x86 host whose 64-bit species have two lanes or fewer: its overflow test is a long-lane mask, which C2 does not lower there, so the kernel would run the Vector API's Java fallback
 Bigint arithmetic	l - l2	a checked operation on a 64-bit lane, on an x86 host whose 64-bit species have two lanes or fewer: its overflow test is a long-lane mask, which C2 does not lower there, so the kernel would run the Vector API's Java fallback
 Bigint arithmetic	l + 1	a checked operation on a 64-bit lane, on an x86 host whose 64-bit species have two lanes or fewer: its overflow test is a long-lane mask, which C2 does not lower there, so the kernel would run the Vector API's Java fallback
+Bigint arithmetic	CAST(i * i AS BIGINT) + l	a checked operation on a 64-bit lane, on an x86 host whose 64-bit species have two lanes or fewer: its overflow test is a long-lane mask, which C2 does not lower there, so the kernel would run the Vector API's Java fallback
 Bigint arithmetic	-l	a checked operation on a 64-bit lane, on an x86 host whose 64-bit species have two lanes or fewer: its overflow test is a long-lane mask, which C2 does not lower there, so the kernel would run the Vector API's Java fallback
 Bigint arithmetic	try_abs(l)	a checked operation on a 64-bit lane, on an x86 host whose 64-bit species have two lanes or fewer: its overflow test is a long-lane mask, which C2 does not lower there, so the kernel would run the Vector API's Java fallback
 Bigint arithmetic	try_negative(l)	a checked operation on a 64-bit lane, on an x86 host whose 64-bit species have two lanes or fewer: its overflow test is a long-lane mask, which C2 does not lower there, so the kernel would run the Vector API's Java fallback

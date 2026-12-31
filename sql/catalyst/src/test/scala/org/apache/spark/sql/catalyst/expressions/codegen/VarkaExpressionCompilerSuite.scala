@@ -1487,6 +1487,16 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
     assert(VarkaExpressionCompiler.decimalConditionsCompiledForTesting() === 2)
   }
 
+  /**
+   * The mode of the root multiply `e` compiles to: `FAIL` or `NULL` where its operands' bounds do
+   * not rule out overflow, which the kernel then checks, and `WRAP` where they do (VARKA-95).
+   */
+  private def productMode(e: Expression, output: Seq[Attribute] = childOutput): Overflow =
+    VarkaExpressionCompiler.compile(Seq(out(e)), output).get.outputs.asScala.head match {
+      case a: IntArith if a.op == IntOp.MUL => a.mode
+      case other => fail(s"$e is not a root multiply: $other")
+    }
+
   private def declineReason(e: Expression, output: Seq[Attribute] = childOutput): String = {
     val partial = VarkaExpressionCompiler.compilePartial(
       Seq(out(e), out(DateAdd(d, Literal(1)))), output).get
@@ -1551,8 +1561,7 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
     assert(VarkaChrono.YEAR_FIELD_MAGNITUDE ===
       java.time.LocalDate.ofEpochDay(VarkaChrono.NARROW_DECOMPOSE_MAX_DAYS).getYear)
     val farYear = Year(DateAdd(DateAdd(d, i), Literal(3000000)))
-    assert(declineReason(Multiply(farYear, Literal(53000), EvalMode.ANSI), childOutput) ===
-      "checked int multiply whose operands do not rule out overflow")
+    assert(productMode(Multiply(farYear, Literal(53000), EvalMode.ANSI)) === Overflow.FAIL)
     // The corrected bound still proves the products it should: 42400 * 50000 is inside int32.
     val safe = VarkaExpressionCompiler.compile(
       Seq(out(Multiply(farYear, Literal(50000), EvalMode.ANSI))), childOutput).get
@@ -1666,7 +1675,8 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
       assert(columns.outputTypes.asScala.toSeq === Seq(YearMonthIntervalType()))
     }
     assert(declineReason(MakeYMInterval(Literal(178956971), i), withIntervals) ===
-      "checked int multiply whose operands do not rule out overflow")
+      "checked year-month interval multiply whose operands do not rule out overflow (only " +
+        "an int * has the high-word test, VARKA-95.md decision 5)")
   }
 
   test("the unit relabel type coercion inserts is admitted, the truncating one not") {
@@ -1879,7 +1889,7 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
 
   test("`ym * num` takes the int lane and names the types that are not one") {
     // A literal multiplier is bounded and the check comes off; an int column is an unbounded
-    // checked multiply and declines as every other does. Long, Decimal and Double are not
+    // checked multiply, which an interval product still declines. Long, Decimal and Double are not
     // int32 lanes and decline by type, rather than reaching intOperand and being reported as
     // "not an int column or literal", which would hide which of the two is wrong.
     val byLiteral = VarkaExpressionCompiler.compile(
@@ -1888,7 +1898,8 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
     // typing and correct: scaling a year interval can produce months.
     assert(byLiteral.outputTypes.asScala.toSeq === Seq(YearMonthIntervalType()))
     assert(declineReason(MultiplyYMInterval(ymm, i), withIntervals) ===
-      "checked int multiply whose operands do not rule out overflow")
+      "checked year-month interval multiply whose operands do not rule out overflow (only " +
+        "an int * has the high-word test, VARKA-95.md decision 5)")
     assert(declineReason(MultiplyYMInterval(ymm, Literal(3L)), withIntervals) ===
       "interval multiplier of type bigint is not an int32 lane")
   }
@@ -2922,12 +2933,8 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
       Seq(
         out(DateAdd(d, Literal(3))),
         i.asInstanceOf[NamedExpression],
-        // Residual because an int column is unbounded, so a checked multiply over it has no
-        // int-lane overflow test. `i + 1` fuses, with the check (VARKA-63). The mode is spelled out
-        // rather than taken from `SQLConf.get`, which this suite never sets: under
-        // `SPARK_ANSI_SQL_MODE=false` the ambient default is LEGACY, the multiply fuses, and the
-        // test would fail for a reason that has nothing to do with what it checks.
-        out(Multiply(i, Literal(7), EvalMode.ANSI)),
+        // Residual because its operand goes through STRING, which no lane holds.
+        out(Remainder(Cast(Cast(i, StringType), IntegerType), Literal(7))),
         out(DateSub(d2, Literal(2)))),
       childOutput).get
     // The int column forwards - forwarding does not care about lane types - and the fused
@@ -2951,16 +2958,14 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
   }
 
   test("forwards and residuals alone are not eligible: nothing to fuse gains nothing") {
-    // `i * 7` under ANSI is the residual here: VARKA-63 made `i + 1` fusible, but a checked
-    // multiply over an unbounded column still has no int-lane overflow test.
-    assert(VarkaExpressionCompiler.compilePartial(
-      Seq(out(Multiply(i, Literal(7), EvalMode.ANSI))), childOutput).isEmpty)
+    // `int(string(i)) % 7` is the residual here: no lane holds the STRING it goes through.
+    val residual = out(Remainder(Cast(Cast(i, StringType), IntegerType), Literal(7)))
+    assert(VarkaExpressionCompiler.compilePartial(Seq(residual), childOutput).isEmpty)
     assert(VarkaExpressionCompiler.compilePartial(
       Seq(d.asInstanceOf[NamedExpression], i.asInstanceOf[NamedExpression]),
       childOutput).isEmpty)
     assert(VarkaExpressionCompiler.compilePartial(
-      Seq(d.asInstanceOf[NamedExpression], out(Multiply(i, Literal(7), EvalMode.ANSI))),
-      childOutput).isEmpty)
+      Seq(d.asInstanceOf[NamedExpression], residual), childOutput).isEmpty)
   }
 
   test("a declining entry rolls the shared tables back to their pre-entry state") {
@@ -3291,7 +3296,7 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
   }
 
   test("a bound that rules out overflow removes the check, and an unprovable checked " +
-      "multiply declines") {
+      "multiply keeps its check") {
     // year(d) * 100 + month(d) under ANSI: both operands are bounded by the calendar, so the
     // product and the sum are proved to stay in the int range and every node emits as WRAP.
     // This is the shape VARKA-63.md section 6 measures - it is fast because there is no
@@ -3302,13 +3307,10 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
       new IntArith(IntOp.MUL, Overflow.WRAP, new IRYear(inBound(0)),
         new LiteralSlot(0)),
       new IRMonth(inBound(0)))))
-    // An int column carries no bound, so the same multiply over one keeps its declared mode -
-    // and a checked multiply has no int-lane overflow test, so it declines with that reason.
-    val partial = VarkaExpressionCompiler.compilePartial(
-      Seq(out(Multiply(i, Literal(3), EvalMode.ANSI)), out(DateAdd(d, Literal(1)))),
-      childOutput).get
-    assert(partial.declines.asScala(0).reason ===
-      "checked int multiply whose operands do not rule out overflow")
+    // An int column carries no bound, so the same multiply over one keeps its declared mode,
+    // which the kernel checks through the product's high word (VARKA-95); TRY keeps NULL.
+    assert(productMode(Multiply(i, Literal(3), EvalMode.ANSI)) === Overflow.FAIL)
+    assert(productMode(Multiply(i, i, EvalMode.TRY)) === Overflow.NULL)
     // The same tree under LEGACY has nothing to check and fuses.
     assert(VarkaExpressionCompiler.compile(
       Seq(out(Multiply(i, Literal(3), EvalMode.LEGACY))), childOutput).isPresent)
@@ -3317,18 +3319,14 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
   test("the bound is refused where it would be a fiction, not merely large") {
     // Three ways a bound analysis can be unsound, each removing a check that Spark's row engine
     // performs, so that the kernel answers where Spark raises. Every case below must
-    // keep its declared mode - FAIL for add and subtract, a decline for multiply.
+    // keep its declared mode - FAIL for add, subtract and multiply.
 
     // (1) A bound of exactly 2^31 is one past the largest int, so it may not pass. A test
     // against MIN_VALUE's magnitude would admit it.
-    assert(VarkaExpressionCompiler.compilePartial(
-      Seq(out(Multiply(Quarter(d), Literal(536870912), EvalMode.ANSI)), out(DateAdd(d,
-        Literal(1)))), childOutput).get.declines.asScala(0).reason ===
-      "checked int multiply whose operands do not rule out overflow",
+    assert(productMode(Multiply(Quarter(d), Literal(536870912), EvalMode.ANSI)) === Overflow.FAIL,
       "a bound of 4 * 2^29 = 2^31 overflows and must not prove the multiply safe")
-    // One below it still fuses, so the boundary is where it should be and not merely moved.
-    assert(VarkaExpressionCompiler.compile(
-      Seq(out(Multiply(Quarter(d), Literal(536870911), EvalMode.ANSI))), childOutput).isPresent)
+    // One below it loses its check, so the boundary is where it should be and not merely moved.
+    assert(productMode(Multiply(Quarter(d), Literal(536870911), EvalMode.ANSI)) === Overflow.WRAP)
 
     // (2) `datediff` is bounded by the date contract only when its operands are. A literal
     // shift big enough to wrap an int32 lane makes the difference anything at all, and the
@@ -3371,11 +3369,7 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
     // positive, and prove anything at all. This chain's product of bounds passes 2^63.
     val wide = Subtract(Add(DateDiff(d, d2), Literal(2147483647), EvalMode.LEGACY),
       Literal(2143831591), EvalMode.LEGACY)
-    assert(VarkaExpressionCompiler.compilePartial(
-      Seq(out(Multiply(wide, wide, EvalMode.ANSI)), out(DateAdd(d, Literal(1)))), childOutput)
-      .toScala
-      .get.declines.asScala(0).reason ===
-      "checked int multiply whose operands do not rule out overflow",
+    assert(productMode(Multiply(wide, wide, EvalMode.ANSI)) === Overflow.FAIL,
       "a bound that wraps Long must not prove a multiply safe")
   }
 
@@ -3943,6 +3937,20 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
     }
     for (e <- Seq(AbsOrNull(by), NegateOrNull(sh), AbsOrNull(i))) {
       assert(reasons(e).isEmpty, e)
+    }
+  }
+
+  test("a checked int multiply fuses on a two-lane host, in an int kernel and a widened one") {
+    // Its overflow mask is an int-lane one. In a kernel driven at the long lane the mask joins
+    // that lane's, as a checked int add's does, which the plan does not refuse either: only the
+    // families measured slower at two lanes are declined (VARKA-612, VARKA-95.md 10).
+    val twoLane = new VarkaAdmission(java.util.Set.of(), true)
+    def widened(e: Expression): Expression = Add(Cast(e, LongType), l, EvalMode.LEGACY)
+    val product = Multiply(i, i, EvalMode.ANSI)
+    for (e <- Seq(product, Multiply(i, i, EvalMode.TRY), widened(product),
+        widened(Add(i, i, EvalMode.ANSI)))) {
+      assert(VarkaExpressionCompiler.declines(Seq(out(e)), withLong, VarkaEmitOptions.DEFAULTS,
+        twoLane).isEmpty, e)
     }
   }
 

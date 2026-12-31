@@ -52,7 +52,8 @@
 # reading anything into it. A committed file of another CPU class (a runner's run against the
 # laptop's file) is not compared, and the run goes on.
 #
-#   dev/varka_bench_regen.sh --selftest    # that the refusal of the comparison is passed over
+#   dev/varka_bench_regen.sh --selftest    # that the refusal of the comparison is passed over,
+#                                          # and that an Arm host's CPU gets its name
 set -euo pipefail
 
 # The comparison with the committed wide file: `compare_committed DIFF_TOOL ARGS...`. The tool
@@ -79,6 +80,30 @@ if [ "${1:-}" = "--selftest" ]; then
   if compare_committed stub1; then echo "selftest: 1 passed over" >&2; exit 1; fi
   grep -q '^  compare_committed "$(dirname "$0")/varka_bench_diff.py"' "$0" \
     || { echo "selftest: the comparison is not made through compare_committed" >&2; exit 1; }
+  # The `cpu:` line, from a made-up host: the architecture, what lscpu names, the cpuinfo file.
+  tmp="$(mktemp -d)"
+  trap 'rm -rf "$tmp"' EXIT
+  printf '#!/bin/sh\necho "$FAKE_ARCH"\n' > "$tmp/uname"
+  printf '#!/bin/sh\necho "Architecture: $FAKE_ARCH"\necho "Model name:   $FAKE_LSCPU"\n' \
+    > "$tmp/lscpu"
+  chmod +x "$tmp/uname" "$tmp/lscpu"
+  printf 'processor\t: 0\nmodel name\t: AMD EPYC 7763 64-Core Processor\n' > "$tmp/x86"
+  printf 'processor\t: 0\nCPU implementer\t: 0x41\nCPU part\t: 0xd4f\n' > "$tmp/arm"
+  cpu_of() {
+    FAKE_ARCH="$1" FAKE_LSCPU="$2" VARKA_CPUINFO="$tmp/$3" PATH="$tmp:$PATH" \
+      "$(dirname "$0")/varka_datapath.sh" --cpu
+  }
+  while IFS='|' read -r arch lscpu file want; do
+    got="$(cpu_of "$arch" "$lscpu" "$file")"
+    [ "$got" = "$want" ] || { echo "selftest: $arch '$lscpu' named '$got'" >&2; exit 1; }
+  done <<'CASES'
+x86_64|unread|x86|AMD EPYC 7763 64-Core Processor
+aarch64|Neoverse-V2|arm|Neoverse-V2
+aarch64||arm|Arm part 0xd4f
+aarch64|-|arm|Arm part 0xd4f
+CASES
+  grep -q '^cpu="$("$(dirname "$0")/varka_datapath.sh" --cpu)"$' "$0" \
+    || { echo "selftest: the cpu: line is not varka_datapath.sh's" >&2; exit 1; }
   echo "varka_bench_regen selftest: ok"
   exit 0
 fi
@@ -206,7 +231,7 @@ dirty=""
 git diff --quiet HEAD -- . ':!sql/catalyst/benchmarks' ':!sql/core/benchmarks' \
   || dirty=" (working tree dirty)"
 jdk="$(java -version 2>&1 | sed -n 2p)"
-cpu="$(grep -m1 'model name' /proc/cpuinfo | sed 's/.*: //')"
+cpu="$("$(dirname "$0")/varka_datapath.sh" --cpu)"
 {
   echo "benchmark:   $fqcn"
   echo "commit:      $sha$dirty"
