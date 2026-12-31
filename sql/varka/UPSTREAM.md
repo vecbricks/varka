@@ -149,7 +149,24 @@ the suite's name in backticks, the word case, and the case's whole name in doubl
   zone with no data runs on Spark's row path. Read the reason that the entry's `check()` gives, and
   decide whether the layout is to hold such rules.
 
-## 8. The nanosecond timestamps are a preview behind a flag (SPARK-56822)
+## 8. The Arrow cache's bounds of a timestamp column hold every live value
+
+* **Upstream.** `ArrowCachedBatch` keeps five statistics a column, in the order lower bound, upper
+  bound, null count, row count and size. For `TIMESTAMP` and `TIMESTAMP_NTZ` the bounds are the
+  least and the greatest live value, in microseconds and not rounded, from both of the cache's
+  writers. Spark reads them only to skip batches, where a looser bound would be right too.
+* **Version.** The behaviour of the Spark this repository holds (5.0.0-SNAPSHOT).
+* **Issue.** None: it is how the cache computes them.
+* **Varka depends on it** in `VarkaRangedArrowColumnVector`, which reads the row by position, and
+  `VarkaColumnRange`, which hands the bounds to the time zone kernels in place of a pass. A bound
+  that left out a live value would be a wrong answer that nothing reports.
+* **Pin.** `VarkaCachedRangeSuite` case "a column written from rows carries each batch's own range"
+  and `VarkaCachedRangeSuite` case "a column written from columnar batches carries each batch's own
+  range". With the memory sanitizer on, every batch of every suite is compared too.
+* **When upstream changes it.** Both cases fail. Set the default of
+  `spark.sql.codegen.varka.cachedRange.enabled` to false until the reader follows the new row.
+
+## 9. The nanosecond timestamps are a preview behind a flag (SPARK-56822)
 
 * **Upstream.** `TIMESTAMP_NTZ(p)` and `TIMESTAMP_LTZ(p)` with `p` from 7 to 9 exist only while
   `spark.sql.timestampNanosTypes.enabled` is on, which it is under tests and not in production.
@@ -167,7 +184,7 @@ the suite's name in backticks, the word case, and the case's whole name in doubl
   types up as Spark then does. **After each sync, check the two lists by hand** with the three
   commands of `sql/varka/plans/m9/VARKA-660.md` 4.4, "The upkeep of the list".
 
-## 9. Spark does not narrow a nanosecond timestamp to fit a function (SPARK-60335)
+## 10. Spark does not narrow a nanosecond timestamp to fit a function (SPARK-60335)
 
 * **Upstream.** A function with no nanosecond support rejects such an argument in the analyzer.
   Before, the argument was cast to microseconds without a word. Which functions have the support

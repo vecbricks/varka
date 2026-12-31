@@ -36,7 +36,6 @@ import java.time.zone.ZoneRules;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
-import java.util.Optional;
 import java.util.SplittableRandom;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.IntPredicate;
@@ -63,7 +62,6 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Bit
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IntOp;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LaneType;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Overflow;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Zoned;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaZoneNodes.Resolve;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaZoneNodes.ToInstant;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaZoneNodes.ToInstantKept;
@@ -318,13 +316,13 @@ public final class VarkaZoneTableSuite {
   // The kernel that reads a table
   // ---------------------------------------------------------------------------------------------
 
-  private static final VarkaEmitOptions TABLE = VarkaMatrixRuns.BASE.withZoneForm(ZoneForm.TABLE);
+  static final VarkaEmitOptions TABLE = VarkaMatrixRuns.BASE.withZoneForm(ZoneForm.TABLE);
   private static final ColumnRef COL = new ColumnRef(0, LaneType.LONG);
   private static final ColumnRef OTHER = new ColumnRef(1, LaneType.LONG);
   private static final LiteralSlot LITERAL = new LiteralSlot(0, LaneType.LONG);
 
   /** The rows of a batch that are null: none, some, all. */
-  private static final List<IntPredicate> NULLS = List.of(i -> false, i -> i % 3 == 1, i -> true);
+  static final List<IntPredicate> NULLS = List.of(i -> false, i -> i % 3 == 1, i -> true);
 
   /** Changes of a hand table: at the first instant of a bucket, inside the next one, and late. */
   private static final long[] CHANGES =
@@ -351,7 +349,7 @@ public final class VarkaZoneTableSuite {
    * where it is not null. The kernel runs in each form of {@link ZoneIndex}, whose rows are
    * asserted to be the same.
    */
-  private static List<long[]> run(VarkaEmitOptions options, List<VarkaVectorIR> roots,
+  static List<long[]> run(VarkaEmitOptions options, List<VarkaVectorIR> roots,
       int numLiterals, int[] ints, long[] args, IntPredicate isNull, long[]... columns) {
     List<long[]> spilled = runForm(options.withZoneIndex(ZoneIndex.SPILL), roots, numLiterals,
         ints, args, isNull, columns);
@@ -407,7 +405,7 @@ public final class VarkaZoneTableSuite {
   }
 
   /** Asserts that {@code got}'s live rows are {@code want}'s. */
-  private static void assertRows(IntToLongFunction want, long[] got, IntPredicate isNull,
+  static void assertRows(IntToLongFunction want, long[] got, IntPredicate isNull,
       String context) {
     for (int i = 0; i < got.length; i++) {
       if (!isNull.test(i)) {
@@ -416,7 +414,7 @@ public final class VarkaZoneTableSuite {
     }
   }
 
-  private static long[] rows(int n, IntToLongFunction value) {
+  static long[] rows(int n, IntToLongFunction value) {
     return IntStream.range(0, n).mapToLong(value::applyAsLong).toArray();
   }
 
@@ -590,8 +588,8 @@ public final class VarkaZoneTableSuite {
   }
 
   @Test
-  @DisplayName("a table has no steps and no neutral batch, and none is read by local times")
-  void whatHasNoTable() {
+  @DisplayName("a table has no steps and no neutral batch")
+  void noStepsAndNoNeutralBatch() {
     var node = new ToLocal(COL, 0);
     assertEquals(LONGS, VarkaBatchArgs.count(node, ZoneForm.TABLE));
     var noSteps = assertThrows(IllegalStateException.class, ZoneForm.TABLE::steps);
@@ -599,21 +597,6 @@ public final class VarkaZoneTableSuite {
     var program = new VarkaBatchArgs.Program(node, 0, LONGS);
     assertThrows(IllegalArgumentException.class,
         () -> VarkaBatchArgs.neutral(program, new long[LONGS]));
-
-    var refusal = Optional.of(new VarkaKernelPlan.Refusal(VarkaKernelPlan.Kind.ZONE_LOCAL_FORM,
-        VarkaKernelPlan.ZONE_LOCAL_TABLE_REASON));
-    var local = new ArrayList<Zoned>();
-    for (Resolve rule : Resolve.values()) {
-      local.add(new ToInstant(COL, 0, rule));
-    }
-    local.add(new ToInstantKept(COL, OTHER, 0));
-    for (Zoned zoned : local) {
-      assertEquals(refusal, VarkaKernelPlan.of(List.of(zoned), TABLE).refusal());
-      assertEquals(refusal, VarkaKernelPlan.of(List.of(node, zoned), TABLE).refusal());
-      var data = VarkaBatchArgs.dataOf(zoned, VarkaChronoZone.of("America/Los_Angeles"));
-      assertThrows(IllegalStateException.class, () -> data.toLocalTable(new long[LONGS], 0));
-    }
-    assertTrue(VarkaKernelPlan.of(List.of(node), TABLE).refusal().isEmpty());
   }
 
   @Test
@@ -639,24 +622,32 @@ public final class VarkaZoneTableSuite {
   @Tag(VarkaSuite.C2_CODE)
   @DisplayName("once compiled, a kernel allocates under a byte a row")
   void allocatesNoVector(ZoneIndex index) {
+    long[] args = new long[LONGS];
+    packChanges(args, 0);
+    assertAllocatesNoVector(
+        TABLE.withZoneIndex(index), new ToLocal(COL, 0), args, VarkaZoneTableSuite::beside);
+  }
+
+  /**
+   * Asserts that the kernel of {@code root}, which reads the table {@code args}, makes no object a
+   * vector once C2 has compiled it. The JVM must have run no kernel at another count of lanes.
+   */
+  static void assertAllocatesNoVector(VarkaEmitOptions options, VarkaVectorIR root, long[] args,
+      IntToLongFunction... columns) {
     assumeTrue(VarkaAllocationSampler.supported(), "no per-thread allocation counter");
     var host = VarkaHostIsa.host();
     assumeFalse(VarkaKernelPlan.twoLaneMasksFallBack(host),
         "C2 compiles no gather of two lanes on x86");
     assumeFalse(VarkaHostIsa.AARCH64.equals(host.arch()) && host.readable()
         && !VarkaHostIsa.hasFeature(host.features(), "sve"), "C2 compiles no gather without SVE");
-    long[] args = new long[LONGS];
-    packChanges(args, 0);
     var loaded = VarkaEmitterFixtures.load(
-        VarkaEmitterFixtures.emit(
-            List.of(new ToLocal(COL, 0)), 1, 0, TABLE.withZoneIndex(index)));
+        VarkaEmitterFixtures.emit(List.of(root), columns.length, 0, options));
     try (Arena arena = Arena.ofConfined()) {
-      var in = VarkaEmitterFixtures.makeLongInput(arena, ROWS, i -> false,
-          VarkaZoneTableSuite::beside, false);
+      long[] src = Arrays.stream(columns).mapToLong(column -> VarkaEmitterFixtures.makeLongInput(
+          arena, ROWS, i -> false, column, false).data().address()).toArray();
       var out = VarkaEmitterFixtures.makeLongOutput(arena, ROWS);
-      long[] src = {in.data().address()};
-      long[] srcValidity = {0L};
-      int[] nullCount = {0};
+      long[] srcValidity = new long[columns.length];
+      int[] nullCount = new int[columns.length];
       long[] dst = {out.data().address()};
       long[] dstValidity = {out.validity().address()};
       int[] ints = VarkaZoneIndexMap.fit(loaded.kernel(), new int[0], ROWS);
@@ -674,7 +665,8 @@ public final class VarkaZoneTableSuite {
         least = Math.min(least, VarkaAllocationSampler.allocatedBytes() - before);
       }
       assertTrue(least < (long) calls * ROWS,
-          calls + " batches of " + ROWS + " rows allocated " + least + " bytes at the least");
+          root + ": " + calls + " batches of " + ROWS + " rows allocated " + least
+              + " bytes at the least");
     } finally {
       loaded.loader().release();
     }
@@ -685,26 +677,41 @@ public final class VarkaZoneTableSuite {
   @DisplayName("the loop of a table is this long: 14 lane calls with one spill, 8 with an index "
       + "map, and two gathers in both")
   void theTableLoopsSize() {
-    assertLoop(ZoneIndex.SPILL, 14, 1, 246);
-    assertLoop(ZoneIndex.MAP, 8, 0, 210);
+    assertTableLoop(new ToLocal(COL, 0), 1, ZoneIndex.SPILL, 14);
+    assertTableLoop(new ToLocal(COL, 0), 1, ZoneIndex.MAP, 8);
+    assertEquals(246, tableLoopBytes(new ToLocal(COL, 0), ZoneIndex.SPILL));
+    assertEquals(210, tableLoopBytes(new ToLocal(COL, 0), ZoneIndex.MAP));
   }
 
-  private static void assertLoop(ZoneIndex index, int calls, int spills, int size) {
-    byte[] bytes = VarkaEmitterFixtures.emit(List.of(new ToLocal(COL, 0)), 1, 0,
+  private static byte[] atEightLanes(VarkaVectorIR root, int inputs, ZoneIndex index) {
+    return VarkaEmitterFixtures.emit(List.of(root), inputs, 0,
         TABLE.withLanesOverride(8).withZoneIndex(index)).bytes();
+  }
+
+  /** The code length of the dense loop of {@code root}, which reads one column. */
+  static int tableLoopBytes(VarkaVectorIR root, ZoneIndex index) {
+    return VarkaEmitterTestSupport.codeSize(atEightLanes(root, 1, index), "loopDense0");
+  }
+
+  /**
+   * Asserts that the dense loop of {@code root}, which reads one table by a column, has so many
+   * lane calls, two gathers, and a spill where it has no index map.
+   */
+  static void assertTableLoop(VarkaVectorIR root, int inputs, ZoneIndex index, int laneCalls) {
+    byte[] bytes = atEightLanes(root, inputs, index);
+    String context = root + ", " + index;
     String longs = "jdk.incubator.vector.LongVector";
     String ints = "jdk.incubator.vector.IntVector";
-    // Beside the node's calls there are the column's load and the output's store.
+    // Beside the node's calls there are the columns' loads and the output's store.
     int ofLongs = VarkaEmitterTestSupport.invocationCount(bytes, "loopDense0", longs);
     int ofInts = VarkaEmitterTestSupport.invocationCount(bytes, "loopDense0", ints);
     int conversions = VarkaEmitterTestSupport.invocationCount(bytes, "loopDense0",
         "jdk.incubator.vector.Vector");
-    assertEquals(calls, ofLongs - 2 + ofInts + conversions, index.toString());
+    assertEquals(laneCalls, ofLongs - inputs - 1 + ofInts + conversions, context);
     assertEquals(2, ofLongs - VarkaEmitterTestSupport.invocationCount(bytes, "loopDense0", longs,
-        List.of("fromArray")));
-    assertEquals(spills, ofInts - VarkaEmitterTestSupport.invocationCount(bytes, "loopDense0", ints,
-        List.of("intoArray")));
-    assertEquals(size, VarkaEmitterTestSupport.codeSize(bytes, "loopDense0"), index.toString());
+        List.of("fromArray")), context);
+    assertEquals(index == ZoneIndex.SPILL ? 1 : 0, ofInts - VarkaEmitterTestSupport.invocationCount(
+        bytes, "loopDense0", ints, List.of("intoArray")), context);
   }
 
   // ---------------------------------------------------------------------------------------------
@@ -755,6 +762,10 @@ public final class VarkaZoneTableSuite {
     assertEquals(2, mapsWritten(twoColumns, 2));
     assertEquals(1, mapsWritten(mixed, 2));
     assertEquals(0, mapsWritten(List.of(sum), 2));
+    // An instant and a local time are looked up by the same index, and an offset to keep by none.
+    assertEquals(1, mapsWritten(
+        List.of(new ToLocal(COL, 0), new ToInstant(COL, 0, Resolve.GAP_END)), 1));
+    assertEquals(1, mapsWritten(List.of(new ToInstantKept(COL, OTHER, 0)), 2));
 
     long[] args = new long[1 + 2 * LONGS];
     args[0] = 11 * WIDTH;

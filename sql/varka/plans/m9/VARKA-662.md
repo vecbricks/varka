@@ -1127,6 +1127,8 @@ guards are one word wide so that each is one window of one lane (4.3).
   the 808 below, `Long.MIN_VALUE` to -9223372036854775001, E21 is exact and its first word is
   outside E12's condition, so a kernel that unpacks and packs again declines the batch. The
   proof file states both ends as `sat` checks.
+- *29 December 2026:* the files are rendered by `VarkaProofFiles`, not by the script
+  (`VARKA-662-PARTS.md` 6.3), with the same numbers.
 - Every constant is in the script (`R2_M`, `R1_S`, `R1_D`, `R2_S`, `R2_D`, `R4_S`,
   `R1_DAYS`), and the proof file is rendered with the same numbers.
 

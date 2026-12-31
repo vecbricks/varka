@@ -36,8 +36,8 @@ import java.util.List;
  * {@code Fusion.NONE} in {@link #forms()} until a row fuses it; the run and the class's queries
  * suite fail when a section's plan has another class. A row that fuses a form sets the form's class
  * in its line of {@link #forms()} and, for a lead form, what its kernel does with the
- * batches of the ten years, which span more changes of offset than a kernel's form may
- * cover.
+ * batches of the ten years. They span more changes of offset than any form of steps covers,
+ * so only the form that reads the zone's tables serves them ({@link #overTenYears}).
  *
  * <p>No sum leaves a timestamp's range: the interval column is within 500 days, the quantity
  * {@code q} within 1000 and {@code k} within 12.
@@ -60,7 +60,7 @@ public class VarkaTimestampArithmeticBaselineBenchmark extends VarkaTimestampBas
    */
   static List<Form> forms() {
     return List.of(
-        Form.lead("ts@ + INTERVAL '1' DAY", Fusion.WHOLE, BatchCheck.ALL_FALL_BACK),
+        Form.lead("ts@ + INTERVAL '1' DAY", Fusion.WHOLE, overTenYears()),
         Form.one("ts@ - ts2@", Fusion.WHOLE),
         Form.one("timestampdiff(HOUR, ts@, ts2@)", Fusion.WHOLE),
         Form.one("timestampdiff(DAY, ts@, ts2@)", Fusion.WHOLE),
@@ -69,9 +69,8 @@ public class VarkaTimestampArithmeticBaselineBenchmark extends VarkaTimestampBas
         Form.one("ts@ + INTERVAL '1' MONTH", Fusion.WHOLE),
         Form.one("ts@ + INTERVAL '1' HOUR", Fusion.WHOLE),
         Form.one("timestampadd(HOUR, q#, ts@)", Fusion.WHOLE),
-        // The local-line table of VARKA-693 is to serve the counts q: about twelve changes a
-        // batch in days and over three hundred in months.
-        Form.past("timestampadd(DAY, q#, ts@)"),
+        // About twelve changes a batch in days; in months over three hundred, and up to 2108.
+        Form.wide("timestampadd(DAY, q#, ts@)"),
         Form.one("timestampadd(DAY, k#, ts@)", Fusion.WHOLE),
         Form.past("timestampadd(MONTH, q#, ts@)"),
         Form.one("timestampadd(MONTH, k#, ts@)", Fusion.WHOLE),

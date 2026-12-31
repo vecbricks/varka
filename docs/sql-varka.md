@@ -507,13 +507,14 @@ and goes on as it does for a `TIMESTAMP_NTZ`:
   Before the kernel runs, one pass over the column finds the least and the greatest instant, and the
   offset at the first of them and the changes up to the second are handed to the kernel. The kernel's
   class does not hold the zone, so sessions in different zones share it.
+  Over the Arrow cache there is no pass: the cached batch's statistics hold the two instants.
 
 A kernel follows a fixed number of changes, none, two or eight, and each batch runs on the least of
 them that covers the changes it spans. A batch that spans more, such as ten years in no order, runs
 on a fourth kernel, which looks each instant's offset up in a table of the zone from 1900 to 2100
-(VARKA-686). The node counts the batches of each in `numZoneFormBatches[<form>]`. A task that meets
-every range looks up a class for each, so `numVarkaCacheHits` and `numVarkaCacheMisses` can count
-four for one kernel.
+(VARKA-686), and that of each local time in another table (VARKA-693). The node counts the batches
+of each in `numZoneFormBatches[<form>]`. A task that meets every range looks up a class for each, so
+`numVarkaCacheHits` and `numVarkaCacheMisses` can count four for one kernel.
 
 The cast of a `TIMESTAMP_NTZ` column to `TIMESTAMP` fuses too (VARKA-690). It goes the other way: a
 kernel takes the offset away from the local time, and the range of a batch is of local times. A
@@ -538,8 +539,8 @@ months goes to the row engine.
 
 A batch of a sum with a column spans the changes from the least instant plus the least interval to
 the greatest plus the greatest. Over a year of rows in a zone with two changes a year, intervals
-within about 500 days either way stay within the eight changes that a kernel follows. A batch with
-longer ones goes to the row engine.
+within about 500 days either way stay within eight changes. A batch with longer ones reads the
+zone's tables.
 
 The difference of two `TIMESTAMP`s and `timestampdiff` are between the local times, so a day in
 which the clocks move is one day. By months, quarters or years `timestampdiff` counts the months
@@ -587,16 +588,16 @@ Each executor reads the time zone rules of its own JVM, as the row engine does t
 What goes to the row engine:
 
 * A batch that spans more than eight changes of offset, about four years of a zone with daylight
-  saving time, if the table cannot serve it: one of its instants is before 1900 or from 2100 on,
-  the same kernel also reads a local time (a cast to `TIMESTAMP`, or a sum with a day or more), or
-  the host compiles no gather, as an Arm host without SVE. Where 64-bit masks at two lanes fall
-  back to Java there is no table either, and the limit is two changes. Most zones with daylight
-  saving time change twice in a calendar year; some have had years with more. A batch that holds a
-  change and spans more than a long of microseconds, about 292,000 years, goes there too, and a
-  batch with an instant within 18 hours of the ends of the range of a long, or a local time within
-  36. All are counted under `batch-args`, and the last two under `value-range` where the offset is
-  fixed. For `convert_timezone` the limits of 18 and of 36 hours both hold, the first for the
-  instant between its two zones.
+  saving time, if the tables cannot serve it: an instant or a local time that its kernel reads is
+  before 1900 or from 2100 on, or the host compiles no gather, as an Arm host without SVE. The
+  local time of a sum is known to 18 hours either way, so its years end that much earlier. Where
+  64-bit masks at two lanes fall back to Java there is no table either, and the limit is two
+  changes. Most zones with daylight saving time change twice in a calendar year; some have had
+  years with more. A batch that holds a change and spans more than a long of microseconds, about
+  292,000 years, goes there too, and a batch with an instant within 18 hours of the ends of the
+  range of a long, or a local time within 36. All are counted under `batch-args`, and the last two
+  under `value-range` where the offset is fixed. For `convert_timezone` the limits of 18 and of 36
+  hours both hold, the first for the instant between its two zones.
 * A batch with a local date before 1 March -12799 or after 15 August 33134, for `year(ts)` to
   `weekofyear(ts)`, `last_day(ts)`, `add_months(ts, n)`, `trunc(ts, fmt)` by a month or more and a
   `TIMESTAMP` plus months. They fuse, and are exact between those days only. `dayofweek(ts)`,
@@ -1418,11 +1419,11 @@ The *Switches* column names the family switches that keep the row off Varka, eac
 
 | Expression | Switches | Domain | Notes | 128-bit lanes |
 |---|---|---|---|---|
-| `hour(ltzy)` | `zone` |  | the instant plus the zone's offset, then the TIMESTAMP_NTZ field: the instant itself under UTC, one sum under a fixed offset, and up to eight steps a batch, in the least form that covers the batch, in a zone whose offset changes; a batch that spans more goes to the row engine | per-lane: mask broadcast, blend, compare to mask, mask test, mask logic, load or store, other |
+| `hour(ltzy)` | `zone` |  | the instant plus the zone's offset, then the TIMESTAMP_NTZ field: the instant itself under UTC, one sum under a fixed offset, and in a zone whose offset changes up to eight steps a batch, in the least form that covers the batch; a batch that spans more reads the zone's table from 1900 to 2100, or goes to the row engine | per-lane: mask broadcast, blend, compare to mask, mask test, mask logic, load or store, other |
 | `minute(ltzy)` | `zone` |  | as hour(ltzy) | not emitted: minute or second of a timestamp, on an x86 host whose 64-bit species have two lanes or fewer and whose long-to-double conversions fall back (no AVX512DQ): the fused form divides by a long constant three times, and that form ran slower than the row path there (VARKA-668) |
 | `second(ltzy)` | `zone` |  | as hour(ltzy) | not emitted: minute or second of a timestamp, on an x86 host whose 64-bit species have two lanes or fewer and whose long-to-double conversions fall back (no AVX512DQ): the fused form divides by a long constant three times, and that form ran slower than the row path there (VARKA-668) |
 | `CAST(ltzy AS DATE)` | `zone` |  | the local date: the instant plus the zone's offset, floor-divided by a day; it cannot fail in any mode | per-lane: mask broadcast, blend, compare to mask, mask test, mask logic, load or store, other |
-| `CAST(ntzy AS TIMESTAMP)` | `zone` |  | the local time less the zone's offset: the earlier one for a time the clocks repeated, and the one before the change for a time they skipped; the column itself under UTC, one sum under a fixed offset, and up to eight steps a batch in a zone whose offset changes | per-lane: mask broadcast, blend, compare to mask, mask test, mask logic, load or store, other |
+| `CAST(ntzy AS TIMESTAMP)` | `zone` |  | the local time less the zone's offset: the earlier one for a time the clocks repeated, and the one before the change for a time they skipped; the column itself under UTC, one sum under a fixed offset, and the forms of hour(ltzy) in a zone whose offset changes, its table being of local times | per-lane: mask broadcast, blend, compare to mask, mask test, mask logic, load or store, other |
 | `CAST(dy AS TIMESTAMP)` | `zone` | `unix_date(dy) BETWEEN -106751991 AND 106751991` | the instant the day begins: its midnight less the zone's offset, and for a midnight that the clocks skipped the end of the gap; as CAST(ntzy AS TIMESTAMP) in the forms it takes, and left to the row engine on an x86 host of two 64-bit lanes in a zone whose offset changes | not emitted: a local time resolved by the gap's end or by the kept offset, on an x86 host whose 64-bit species have two lanes or fewer: each step compares and blends long lanes under a mask, which C2 does not lower there, so the kernel would run the Vector API's Java fallback, no faster than the row engine |
 | `from_utc_timestamp(ltzy, 'America/Los_Angeles')` | `zone` |  | the instant plus the literal zone's offset, whatever the session's zone is; in the forms of hour(ltzy) | per-lane: mask broadcast, blend, compare to mask, mask test, mask logic, load or store, other |
 | `to_utc_timestamp(ltzy, 'America/Los_Angeles')` | `zone` |  | the value read as a local time of the literal zone, less its offset; a repeated and a skipped time as in CAST(ntzy AS TIMESTAMP) | per-lane: mask broadcast, blend, compare to mask, mask test, mask logic, load or store, other |
@@ -3344,9 +3345,9 @@ descriptors (strings), so a missing engine jar degrades to the fallback.
   away by overflowing.
 * **No unused configuration.** Every `spark.sql.codegen.varka.*` entry must be
   consumed. Today `enabled`, `classDumpDirectory`, `cache.maxEntries`,
-  `compilationWatch.enabled`, `emit.useAVX`, `warmup.enabled` and
-  `fusedCount.enabled` exist, and each is read on the execution path that documents
-  it.
+  `compilationWatch.enabled`, `emit.useAVX`, `warmup.enabled`,
+  `cachedRange.enabled` and `fusedCount.enabled` exist, and each is read on the
+  execution path that documents it.
 
 ## Module and file layout
 
@@ -3388,6 +3389,7 @@ cast) have no switch. The coverage table's *Switches* column names each row's.
 | `spark.sql.codegen.varka.emit.useAVX` | `-2` | The `-XX:UseAVX` level the emitter lowers for where a lowering depends on it (VARKA-121): `3` or above takes a 64-bit division through double lanes, `2` the magic-number form, because the converts do not become instructions without AVX512DQ. `-2` resolves it from the driver's JVM (VARKA-538): level `2` where HotSpot's feature list lacks AVX512DQ and the preferred `LongVector` species, which `-XX:MaxVectorSize` caps, is at least 256 bits wide (on the EPYC 7763 the magic form was ten to twenty times faster at 256 bits and about half as fast at 128), `3` on an x86 host whose list holds AVX512DQ and on an aarch64 host, whose matcher lowers both 64-bit conversions to instructions (VARKA-584), the emitter's default otherwise or where the list cannot be read (it needs `--add-exports=java.base/jdk.internal.vm.vector=ALL-UNNAMED`, which Spark's module options carry); the driver's host decides for the whole plan, and on a mixed cluster both forms are correct. `-1` leaves the emitter's own default, which is deliberately not the host's level so the shape hashes and the committed bytes describe no one machine; the Varka test sessions pin it. An explicit level wins over the host, and the level is part of the shape hash, so a session at a level emits and caches its own classes. |
 | `spark.sql.codegen.varka.cache.maxEntries` | `100` | Static (VARKA-18). Capacity of the JVM-wide cache of loaded fused-kernel classes, keyed on the kernel's structural shape; the least recently used class is released on eviction, bounding Metaspace by this size. `0` restores the per-task emit-and-unload lifecycle. |
 | `spark.sql.codegen.varka.warmup.enabled` | `true` | VARKA-212. When true, a newly emitted kernel serves no batch until C2 has compiled it: the shape's batches take the per-row path while a background thread runs the kernel on a copy of the first batch, and every task of the shape switches to the kernel once it runs without allocating. When false, a new kernel serves batches from the first and runs interpreted until enough batches have gone through it. |
+| `spark.sql.codegen.varka.cachedRange.enabled` | `true` | When true, a columnar scan of the Arrow cache attaches to each `TIMESTAMP` and `TIMESTAMP_NTZ` column vector the least and greatest value of the cached batch, from the batch's statistics, and a kernel that needs a batch's range takes it from there in place of a pass over the column. No expression's answer depends on it. |
 | `spark.sql.codegen.varka.fusedCount.enabled` | `true` | When true, the default, an ungrouped count(*) directly over a filter Varka fuses whole takes each batch's count from the filter kernel's selection bitmap, in a VarkaFilterCount node in place of the partial aggregate, or of the one aggregate Spark merges the two phases into over a single partition, and no selected row is converted for an aggregate to count. A count of a nullable column, a DISTINCT, a grouping, a second aggregate, a filter with a residual conjunct and a count over a bare scan plan as they do with it false. Set it false to plan such a count as Spark's aggregate over the filter's rows. |
 | `spark.sql.codegen.varka.math.ulpContract.enabled` | (none) | Opt-in. Unset or false, every math function Varka fuses returns Spark's answer bit for bit. When true, a math function may compute with the JDK's vector math library where its bound is contracted for the host's library: faster, and within that many representable doubles of Spark's answer rather than equal to it, so a value grouped, joined on, sorted or written as a partition key above the kernel may fall on the other side of a threshold. No function has a contracted bound yet and none computes under it, so it changes no plan today (What fuses, by type). True is part of the shape hash, so such a session emits and caches classes of its own. |
 

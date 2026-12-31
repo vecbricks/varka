@@ -30,7 +30,9 @@ import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
+import java.util.OptionalLong;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.BiFunction;
 import java.util.function.Function;
@@ -41,6 +43,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.VarkaGeneratedClassLoad
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaBatchArgs.Program;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChronoZoneFixtures.RuleSet;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.ZoneForm;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaKernelChecks.LongBatch;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaKernelChecks.ValidityFill;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.ColumnRef;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LaneType;
@@ -256,11 +259,16 @@ final class VarkaZoneKernels {
       List<Program> programs, int longArgs) {
 
     static Kernel of(Rule rule, ZoneForm form, VarkaEmitOptions base) {
+      return of(rule.root(), 1, form, base);
+    }
+
+    static Kernel of(VarkaVectorIR root, int numInputs, ZoneForm form, VarkaEmitOptions base) {
       VarkaEmitOptions options = base.withZoneForm(form);
-      List<VarkaVectorIR> roots = List.of(rule.root());
+      List<VarkaVectorIR> roots = List.of(root);
       List<Program> programs = VarkaBatchArgs.layout(roots, 0, options);
       Program last = programs.getLast();
-      var loaded = VarkaEmitterFixtures.load(VarkaEmitterFixtures.emit(roots, 1, 0, options));
+      var loaded =
+          VarkaEmitterFixtures.load(VarkaEmitterFixtures.emit(roots, numInputs, 0, options));
       return new Kernel(form, loaded.kernel(), loaded.loader(), programs,
           last.first() + last.count());
     }
@@ -285,19 +293,92 @@ final class VarkaZoneKernels {
       if (zone == null) {
         throw new IllegalStateException("no zone data serves " + zoneId);
       }
-      int steps = kernel.form().steps();
-      if (least < LEAST || greatest > GREATEST) {
-        return false;
-      }
-      for (Program p : kernel.programs()) {
-        VarkaZoneData view = VarkaBatchArgs.dataOf(p.node(), zone);
-        if (view.changes(least, greatest) > steps) {
-          return false;
-        }
-        view.toLocalArgs(least, greatest, steps, longArgs, p.first());
-      }
-      return true;
+      return kernel.programs().stream().allMatch(
+          p -> fill(p, zone, kernel.form(), least, greatest, longArgs));
     };
+  }
+
+  /**
+   * Writes one program's arguments for the operands from {@code least} to {@code greatest}. False
+   * for a range that {@code form} does not cover: too many changes for its steps, or for a table a
+   * value outside its years.
+   */
+  static boolean fill(Program program, VarkaZoneData zone, ZoneForm form, long least,
+      long greatest, long[] longArgs) {
+    if (least < LEAST || greatest > GREATEST) {
+      return false;
+    }
+    VarkaZoneData data = VarkaBatchArgs.dataOf(program.node(), zone);
+    if (form == ZoneForm.TABLE) {
+      return VarkaZoneTable.covers(least, greatest)
+          && data.toLocalTable(longArgs, program.first());
+    }
+    if (data.changes(least, greatest) > form.steps()) {
+      return false;
+    }
+    data.toLocalArgs(least, greatest, form.steps(), longArgs, program.first());
+    return true;
+  }
+
+  private static final Map<String, VarkaZoneData> DATA = new ConcurrentHashMap<>();
+
+  /** Production's data of {@code zoneId}. */
+  static VarkaZoneData data(String zoneId) {
+    return DATA.computeIfAbsent(zoneId, id ->
+        Objects.requireNonNull(VarkaChronoZone.PROVIDER.of(id), "no zone data serves " + id));
+  }
+
+  /**
+   * The {@code longArgs} of {@code batch}: {@code literals}, then the arguments of each program
+   * from the range of its operand over the live rows, as {@code VarkaBatchRanges} in sql/core works
+   * it out. Null if {@code form} does not cover some program's range, or if a range is unknown.
+   */
+  static @Nullable long[] batchArgs(List<Program> programs, ZoneForm form, List<String> zoneIds,
+      long[] literals, LongBatch batch) {
+    long[] args = VarkaBatchArgs.argsLength(literals, literals.length, programs);
+    Arrays.fill(args, literals.length, args.length, UNWRITTEN);
+    int columns = batch.data().length;
+    boolean[] live = new boolean[columns];
+    boolean[] nulls = new boolean[columns];
+    long[] least = new long[columns];
+    long[] greatest = new long[columns];
+    Arrays.fill(least, Long.MAX_VALUE);
+    Arrays.fill(greatest, Long.MIN_VALUE);
+    for (int c = 0; c < columns; c++) {
+      for (int i = 0; i < batch.length(); i++) {
+        if (batch.nulls()[c][i]) {
+          nulls[c] = true;
+        } else {
+          live[c] = true;
+          least[c] = Math.min(least[c], batch.data()[c][i]);
+          greatest[c] = Math.max(greatest[c], batch.data()[c][i]);
+        }
+      }
+    }
+    var values = new VarkaRangeAnalysis.Literals(slot -> {
+      throw new IllegalArgumentException("an int literal in a kernel of longs: " + slot);
+    }, slot -> OptionalLong.of(literals[slot]));
+    long[] range = new long[2];
+    for (Program p : programs) {
+      VarkaZoneData zone = data(zoneIds.get(p.node().zone()));
+      boolean covered = switch (VarkaOperandRange.compile(p.node().operand(), values)
+          .range(live, nulls, least, greatest, range)) {
+        case LIVE -> fill(p, zone, form, range[0], range[1], args);
+        case UNKNOWN -> false;
+        case EMPTY -> {
+          if (form == ZoneForm.TABLE) {
+            // A table is there whatever the batch holds, so any range inside it will do.
+            yield fill(p, zone, form, 0, 0, args);
+          }
+          VarkaBatchArgs.neutral(p, args);
+          yield true;
+        }
+      };
+      if (!covered) {
+        return null;
+      }
+    }
+    return args;
   }
 
   static final Filler PRODUCTION = production(VarkaChronoZone.PROVIDER);

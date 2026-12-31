@@ -35,14 +35,17 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaZoneNodes.To
  * The lowerings of the time zone nodes. Their offsets are batch arguments, which the body loads
  * into long locals beside its literals ({@code VarkaBodyEmitter.emitBatchArgs}) and which stay
  * scalars here: a broadcast vector kept across the loop would hold a register. A zone's table is
- * the exception: no local holds any of it, and {@link #emitToLocalTable} gathers from the array.
+ * the exception: no local holds any of it, and {@link #emitBucket} and {@link #emitGather} read it
+ * from the array.
  */
 final class VarkaZoneLowering {
 
   /**
    * The widest range of instants, greatest less least in microseconds, over which a step with no
-   * mask ({@link #emitToLocalNoMask}) is exact by {@code zone_step.smt2}: about 292,000 years. A
-   * wider batch with a change in it is declined ({@link VarkaBatchArgs#dataOf}).
+   * mask ({@link #emitToLocalNoMask}) is exact: about 292,000 years. Its sign word is the compare
+   * exactly where {@code at - 1 - x} is a long, and it is one while the batch's span is. The
+   * offset's bound on each instant does not give that. {@code zone_step.smt2} proves it. A wider
+   * batch with a change in it is declined ({@link VarkaBatchArgs#dataOf}).
    */
   static final long STEP_NO_MASK_MAX_SPAN = Long.MAX_VALUE;
 
@@ -137,45 +140,40 @@ final class VarkaZoneLowering {
   }
 
   /**
-   * {@code ToLocal} by its zone's table ({@link VarkaZoneTable}), which starts at the first index
-   * of the node's program. Each lane reads the two longs of its instant's bucket by two gathers
-   * and takes the offset before or after the bucket's change. The
-   * clamp keeps the index of any long inside the table, so a lane that is not live reads some
-   * bucket and nothing past them. It follows the cast to an int, as AVX2 has a minimum of ints and
-   * none of longs; {@code zone_bucket.smt2} has the proof that the cast loses nothing. Over a plain
-   * column the indices are there already ({@link #readsIndexMap}); else they are worked out here,
-   * one lane group's at a time, and stored in the body's spill.
+   * {@code ToLocal} by its zone's table ({@link VarkaZoneTable}): each lane takes the offset before
+   * or after its bucket's change.
    */
   private static void emitToLocalTable(CodeBuilder cb, ToLocal n, boolean dense,
       Analysis analysis, Slots s, Set<VarkaVectorIR> computed) {
     int instant = vectorLocals(s, n)[0];
+    emitValue(cb, n.instant(), dense, analysis, s, computed);
+    line(cb, analysis, n);
+    int table = emitBucket(cb, n, instant, analysis, s);
+    emitBucketOffset(cb, n, table, instant, analysis, s);
+    cb.aload(instant);
+    cb.invokevirtual(LONG_VECTOR, "add", Lane.LONG.lanewiseVV);
+  }
+
+  /**
+   * {@code [value] -> []}: keeps the value of {@code n}'s operand in local {@code x}, and sees to
+   * the index of each lane's bucket for {@link #emitGather}. Over a plain column the indices are
+   * there already ({@link #readsIndexMap}); else they are worked out here, one lane group's at a
+   * time, and stored in the body's spill. Returns where the table of {@code n}'s zone starts, the
+   * first index of the node's program.
+   */
+  private static int emitBucket(CodeBuilder cb, Zoned n, int x, Analysis analysis, Slots s) {
     VarkaBatchArgs.Program program = analysis.programOf.get(n);
     if (program == null) {
       throw VarkaErrors.illegalState("a zone node with no batch arguments planned: " + n);
     }
-    emitValue(cb, n.instant(), dense, analysis, s, computed);
-    line(cb, analysis, n);
     if (readsIndexMap(n, analysis.options)) {
-      cb.astore(instant);
+      cb.astore(x);
     } else {
       cb.dup();
-      cb.astore(instant);
+      cb.astore(x);
       emitIndices(cb, analysis, s);
     }
-    emitGather(cb, n, program.first() + 1, analysis, s);                 // [offsets]
-    cb.dup();
-    emitShift(cb, "LSHR", Integer.SIZE);
-    cb.swap();                                                           // [before, offsets]
-    cb.aload(instant);
-    cb.getstatic(VECTOR_OPERATORS, "GE", VO_COMPARISON);
-    emitGather(cb, n, program.first(), analysis, s);
-    cb.invokevirtual(LONG_VECTOR, "compare", Lane.LONG.compareVV);       // [before, offsets, mask]
-    cb.invokevirtual(LONG_VECTOR, "blend", Lane.LONG.blend);
-    // The chosen half goes to the top, and back down as far as its unit leaves it.
-    emitShift(cb, "LSHL", Integer.SIZE);
-    emitShift(cb, "ASHR", Integer.SIZE - VarkaZoneTable.UNIT_SHIFT);
-    cb.aload(instant);
-    cb.invokevirtual(LONG_VECTOR, "add", Lane.LONG.lanewiseVV);
+    return program.first();
   }
 
   /**
@@ -187,7 +185,13 @@ final class VarkaZoneLowering {
         && options.zoneIndex() == ZoneIndex.MAP && VarkaBatchArgs.operandColumn(node) >= 0;
   }
 
-  /** {@code [instants] -> []}: stores where each lane's bucket starts in a table to the spill. */
+  /**
+   * {@code [values] -> []}: stores where each lane's bucket starts in a table to the spill.
+   *
+   * <p>The clamp keeps the index of any long inside the table, so a lane that is not live reads
+   * some bucket and nothing past them. It follows the cast to an int, as AVX2 has a minimum of ints
+   * and none of longs; {@code zone_bucket.smt2} has the proof that the cast loses nothing.
+   */
   private static void emitIndices(CodeBuilder cb, Analysis analysis, Slots s) {
     cb.loadConstant(VarkaZoneTable.ORIGIN);
     cb.invokevirtual(LONG_VECTOR, "sub", Lane.LONG.lanewiseVI);
@@ -203,6 +207,130 @@ final class VarkaZoneLowering {
     cb.invokevirtual(INT_VECTOR, "intoArray", INT_INTO_ARRAY);
   }
 
+  /**
+   * Pushes the offset after the change of each lane's bucket where the value in local {@code x} has
+   * reached the bucket's first long, and the offset before it elsewhere, by two gathers.
+   */
+  private static void emitBucketOffset(CodeBuilder cb, Zoned n, int table, int x,
+      Analysis analysis, Slots s) {
+    emitGather(cb, n, table + 1, analysis, s);                           // [offsets]
+    cb.dup();
+    emitShift(cb, "LSHR", Integer.SIZE);
+    cb.swap();                                                           // [before, offsets]
+    cb.aload(x);
+    cb.getstatic(VECTOR_OPERATORS, "GE", VO_COMPARISON);
+    emitGather(cb, n, table, analysis, s);
+    cb.invokevirtual(LONG_VECTOR, "compare", Lane.LONG.compareVV);       // [before, offsets, mask]
+    cb.invokevirtual(LONG_VECTOR, "blend", Lane.LONG.blend);
+    // The chosen half goes to the top, and back down as far as its unit leaves it.
+    emitShift(cb, "LSHL", Integer.SIZE);
+    emitShift(cb, "ASHR", Integer.SIZE - VarkaZoneTable.UNIT_SHIFT);
+  }
+
+  /**
+   * Gathers what each lane's bucket of a table of local times holds into locals: the offsets before
+   * and after its change in microseconds, and the end of the change's window.
+   */
+  private static void emitWindow(CodeBuilder cb, Zoned n, int table, int before, int after,
+      int end, Analysis analysis, Slots s) {
+    emitGather(cb, n, table + 1, analysis, s);
+    cb.dup();
+    emitShift(cb, "ASHR", Integer.SIZE);
+    emitShift(cb, "LSHL", VarkaZoneTable.UNIT_SHIFT);
+    cb.astore(before);
+    emitShift(cb, "LSHL", Integer.SIZE);
+    emitShift(cb, "ASHR", Integer.SIZE - VarkaZoneTable.UNIT_SHIFT);
+    cb.astore(after);
+    emitGather(cb, n, table, analysis, s);
+    cb.astore(end);
+  }
+
+  /** Pushes {@code end - max(greater - lesser, 0)}, all three in locals. */
+  private static void emitWindowStart(CodeBuilder cb, int end, int greater, int lesser) {
+    cb.aload(end);
+    cb.aload(greater);
+    cb.aload(lesser);
+    cb.invokevirtual(LONG_VECTOR, "sub", Lane.LONG.lanewiseVV);
+    cb.loadConstant(0L);
+    cb.invokevirtual(LONG_VECTOR, "max", Lane.LONG.lanewiseVI);
+    cb.invokevirtual(LONG_VECTOR, "sub", Lane.LONG.lanewiseVV);
+  }
+
+  /**
+   * {@code [local] -> [instant]}: {@code ToInstant} by its zone's table of local times, each lane
+   * as {@link VarkaZoneTable#toInstant} has it.
+   */
+  private static void emitToInstantTable(CodeBuilder cb, ToInstant n, Analysis analysis, Slots s) {
+    int[] tmp = vectorLocals(s, n);
+    int local = tmp[0];
+    int table = emitBucket(cb, n, local, analysis, s);
+    switch (n.rule()) {
+      case EARLIER -> {
+        cb.aload(local);
+        emitBucketOffset(cb, n, table, local, analysis, s);
+        cb.invokevirtual(LONG_VECTOR, "sub", Lane.LONG.lanewiseVV);
+      }
+      case GAP_END -> {
+        int before = tmp[1];
+        int after = tmp[2];
+        int end = tmp[3];
+        emitWindow(cb, n, table, before, after, end, analysis, s);
+        // Before the window's end, a time in a gap is cut to the gap's start.
+        cb.aload(local);
+        emitWindowStart(cb, end, after, before);
+        cb.invokevirtual(LONG_VECTOR, "min", Lane.LONG.lanewiseVV);
+        cb.aload(before);
+        cb.invokevirtual(LONG_VECTOR, "sub", Lane.LONG.lanewiseVV);
+        cb.aload(local);
+        cb.aload(after);
+        cb.invokevirtual(LONG_VECTOR, "sub", Lane.LONG.lanewiseVV);
+        emitReachedLane(cb, local, end);                                 // [until, from, mask]
+        cb.invokevirtual(LONG_VECTOR, "blend", Lane.LONG.blend);
+      }
+    }
+  }
+
+  /**
+   * {@code [local, kept] -> [instant]}: {@code ToInstantKept} by its zone's table of local times,
+   * each lane as {@link VarkaZoneTable#toInstantKept} has it.
+   */
+  private static void emitToInstantKeptTable(CodeBuilder cb, ToInstantKept n, Analysis analysis,
+      Slots s) {
+    int[] tmp = vectorLocals(s, n);
+    int local = tmp[0];
+    int kept = tmp[1];
+    int before = tmp[2];
+    int after = tmp[3];
+    int end = tmp[4];
+    cb.astore(kept);
+    int table = emitBucket(cb, n, local, analysis, s);
+    emitWindow(cb, n, table, before, after, end, analysis, s);
+    cb.aload(local);
+    cb.aload(before);
+    cb.aload(after);
+    cb.aload(local);
+    cb.getstatic(VECTOR_OPERATORS, "GE", VO_COMPARISON);
+    // An overlap counts from its start where the offset after it is the one to keep.
+    cb.aload(end);
+    emitWindowStart(cb, end, before, after);
+    cb.aload(kept);
+    cb.getstatic(VECTOR_OPERATORS, "EQ", VO_COMPARISON);
+    cb.aload(after);
+    cb.invokevirtual(LONG_VECTOR, "compare", Lane.LONG.compareVV);
+    cb.invokevirtual(LONG_VECTOR, "blend", Lane.LONG.blend);    // [local, before, after, GE, from]
+    cb.invokevirtual(LONG_VECTOR, "compare", Lane.LONG.compareVV);
+    cb.invokevirtual(LONG_VECTOR, "blend", Lane.LONG.blend);             // [local, offset]
+    cb.invokevirtual(LONG_VECTOR, "sub", Lane.LONG.lanewiseVV);
+  }
+
+  /** As {@link #emitReached}, for a threshold of each lane's own in the vector local {@code at}. */
+  private static void emitReachedLane(CodeBuilder cb, int x, int at) {
+    cb.aload(x);
+    cb.getstatic(VECTOR_OPERATORS, "GE", VO_COMPARISON);
+    cb.aload(at);
+    cb.invokevirtual(LONG_VECTOR, "compare", Lane.LONG.compareVV);
+  }
+
   /** {@code [longs] -> [longs]}: every lane shifted by {@code bits}. */
   private static void emitShift(CodeBuilder cb, String shift, int bits) {
     cb.getstatic(VECTOR_OPERATORS, shift, VO_BINARY);
@@ -214,7 +342,7 @@ final class VarkaZoneLowering {
    * Pushes the batch argument at {@code offset} plus each lane's index, from the row's place on in
    * {@code n}'s index map or from the start of the spill.
    */
-  private static void emitGather(CodeBuilder cb, ToLocal n, int offset, Analysis analysis,
+  private static void emitGather(CodeBuilder cb, Zoned n, int offset, Analysis analysis,
       Slots s) {
     emitConstantSpecies(cb, Lane.LONG, analysis);
     cb.aload(analysis.lane.pLongArgs);
@@ -248,6 +376,10 @@ final class VarkaZoneLowering {
     int[] args = argLocals(s, n);
     emitValue(cb, n.local(), dense, analysis, s, computed);
     line(cb, analysis, n);
+    if (VarkaZoneLadder.emitted(analysis.options) == ZoneForm.TABLE) {
+      emitToInstantTable(cb, n, analysis, s);
+      return;
+    }
     Lane lane = analysis.laneOf(n);
     if (VarkaZoneLadder.emitted(analysis.options).steps() == 0) {
       cb.lload(args[0]);
@@ -284,7 +416,11 @@ final class VarkaZoneLowering {
     int[] args = argLocals(s, n);
     Lane lane = analysis.laneOf(n);
     emitValue(cb, n.local(), dense, analysis, s, computed);
-    if (VarkaZoneLadder.emitted(analysis.options).steps() == 0) {
+    if (VarkaZoneLadder.emitted(analysis.options) == ZoneForm.TABLE) {
+      emitValue(cb, n.kept(), dense, analysis, s, computed);
+      line(cb, analysis, n);
+      emitToInstantKeptTable(cb, n, analysis, s);
+    } else if (VarkaZoneLadder.emitted(analysis.options).steps() == 0) {
       // Without a change no row looks at the kept offset. It is computed all the same, since the
       // body's plan counts this use of it, and a guard below it may decline the batch.
       emitValue(cb, n.kept(), dense, analysis, s, computed);
@@ -386,19 +522,48 @@ final class VarkaZoneLowering {
   }
 
   /**
+   * How many vector locals {@code node} takes under {@code form}: its operand, which it compares
+   * with every step or with its bucket's change; the kept offset of a node that has one; and, for a
+   * node that reads both ends of a window in a table, the two offsets and the window's end.
+   */
+  static int vectorLocalCount(Zoned node, ZoneForm form) {
+    if (form == ZoneForm.TABLE) {
+      return switch (node) {
+        case ToLocal _ -> 1;
+        case ToInstant n -> switch (n.rule()) {
+          case EARLIER -> 1;
+          case GAP_END -> 4;
+        };
+        case ToInstantKept _ -> 5;
+      };
+    }
+    if (form.steps() == 0) {
+      return 0;
+    }
+    return switch (node) {
+      case ToLocal _, ToInstant _ -> 1;
+      case ToInstantKept _ -> 2;
+    };
+  }
+
+  /**
    * The vector operations of {@code node} under {@code options}, its operands' not counted. With
    * one offset that is an add or a subtraction. An offset that is followed through the steps is a
-   * broadcast and two operations a step ({@link #emitOffset}). A table's count is that of
-   * {@link #emitToLocalTable}, whatever the zone.
+   * broadcast and two operations a step ({@link #emitOffset}). A table's count is the same for
+   * every zone: six for the bucket's index, and then those of the node's own read.
    */
   static int laneCalls(Zoned node, VarkaEmitOptions options) {
     ZoneForm form = VarkaZoneLadder.emitted(options);
     if (form == ZoneForm.TABLE) {
+      // An index map's six are the driver's.
+      int indices = readsIndexMap(node, options) ? 0 : 6;
       return switch (node) {
-        // An index map's six are the driver's.
-        case ToLocal _ -> readsIndexMap(node, options) ? 8 : 14;
-        case ToInstant _, ToInstantKept _ ->
-            throw VarkaErrors.illegalState(VarkaKernelPlan.ZONE_LOCAL_TABLE_REASON);
+        case ToLocal _ -> indices + 8;
+        case ToInstant n -> switch (n.rule()) {
+          case EARLIER -> indices + 8;
+          case GAP_END -> indices + 14;
+        };
+        case ToInstantKept _ -> indices + 14;
       };
     }
     int steps = form.steps();

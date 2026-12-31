@@ -576,6 +576,34 @@ public final class VarkaKernelChecks {
             declineAllowed, spark, ValidityFill.BOTH))[0] == 0;
   }
 
+  /** Writes the {@code longArgs} of a batch, its literals first. */
+  @FunctionalInterface
+  public interface BatchArgs {
+    /** Null for a batch that the kernel does not cover, which a caller declines. */
+    long[] of(LongBatch batch);
+  }
+
+  /**
+   * {@link #runAndCompareLong} for a kernel of time zone nodes (VARKA-684): {@code args} writes the
+   * arguments of each body's batch, whose live rows differ, and {@code zones} are the ids its nodes
+   * index. False where they do not cover the batch as drawn, and nothing is run.
+   */
+  public static boolean runAndCompareZoned(String context, String className, byte[] bytes,
+      List<VarkaVectorIR> roots, int numInputs, List<String> zones, BatchArgs args,
+      LongBatch batch) {
+    return bodies(context, numInputs, batch.length(), batch.nulls(), batch.forceMasked(),
+        (label, nulls, forced) -> {
+          LongBatch own = batch.withNulls(nulls, forced);
+          long[] longArgs = args.of(own);
+          return longArgs == null ? NOT_COVERED : runOne(label, className, bytes, roots, numInputs,
+              new MixedLane(own, NO_INT_LITS, longArgs, roots, zones), false, null,
+              ValidityFill.BOTH);
+        })[0] == 0;
+  }
+
+  /** The status {@link #runAndCompareZoned} gives a batch with no arguments. */
+  private static final int NOT_COVERED = -1;
+
   /** {@link #runAndCompareStatus} for a kernel of both lanes. */
   public static int runAndCompareMixedStatus(String context, String className, byte[] bytes,
       List<VarkaVectorIR> roots, int numInputs, int[] intLits, long[] longLits, LongBatch batch,
@@ -665,6 +693,14 @@ public final class VarkaKernelChecks {
       boolean declineAllowed, CallHook hook) {
     return runLoaded(context, kernel, roots, numInputs, longLane(batch, lits, NO_INT_LITS, roots),
         declineAllowed, null, ValidityFill.BOTH, hook);
+  }
+
+  /** {@link #runLoadedLong} for a kernel of time zone nodes, with the arguments of its batch. */
+  static void runLoadedZoned(String context, VarkaFusedKernel kernel, List<VarkaVectorIR> roots,
+      int numInputs, List<String> zones, long[] longArgs, LongBatch batch) {
+    runLoaded(context, kernel, roots, numInputs,
+        new MixedLane(batch, NO_INT_LITS, longArgs, roots, zones), false, null, ValidityFill.BOTH,
+        CallHook.NONE);
   }
 
   /**
@@ -1321,14 +1357,21 @@ public final class VarkaKernelChecks {
    * bytes a row, its values the drawn ones narrowed - each output at its root's, the long lane's
    * eight-argument {@code run} with both literal tables, and {@link VarkaReference#mixedValue} as
    * the oracle. A column's lane is the one the roots read it at; one they do not read is held at
-   * eight bytes a row.
+   * eight bytes a row. {@code zones} are the ids the roots' time zone nodes index, whose batch
+   * arguments follow the literals in {@code longLits}.
    */
   private record MixedLane(LongBatch batch, int[] intLits, long[] longLits,
-      VarkaVectorIR.LaneType[] columnLanes, boolean[] bitColumns, boolean wideRoots)
+      VarkaVectorIR.LaneType[] columnLanes, boolean[] bitColumns, boolean wideRoots,
+      List<String> zones)
       implements Lane {
     MixedLane(LongBatch batch, int[] intLits, long[] longLits, List<VarkaVectorIR> roots) {
+      this(batch, intLits, longLits, roots, List.of());
+    }
+
+    MixedLane(LongBatch batch, int[] intLits, long[] longLits, List<VarkaVectorIR> roots,
+        List<String> zones) {
       this(batch, intLits, longLits, VarkaKernelChecks.columnLanes(roots, batch.data().length),
-          VarkaKernelChecks.bitColumns(roots, batch.data().length), holdsWideValue(roots));
+          VarkaKernelChecks.bitColumns(roots, batch.data().length), holdsWideValue(roots), zones);
     }
 
     /**
@@ -1479,19 +1522,20 @@ public final class VarkaKernelChecks {
 
     @Override public int run(VarkaFusedKernel kernel, long[] srcData, long[] srcValidity,
         int[] nullCounts, long[] outData, long[] outValidity, long scratch) {
+      // A kernel that reads a zone's table writes an index map after its int literals.
       return wide()
-          ? kernel.run(srcData, srcValidity, nullCounts, outData, outValidity, intLits,
-              longLits, length(), scratch)
+          ? kernel.run(srcData, srcValidity, nullCounts, outData, outValidity,
+              VarkaZoneIndexMap.fit(kernel, intLits, length()), longLits, length(), scratch)
           : kernel.run(srcData, srcValidity, nullCounts, outData, outValidity, intLits,
               length(), scratch);
     }
 
     @Override public OptionalLong reference(VarkaVectorIR root, long[] values, boolean[] isNull) {
-      return VarkaReference.mixedValue(root, values, isNull, intLits, longLits);
+      return VarkaReference.mixedValue(root, values, isNull, intLits, longLits, null, zones);
     }
 
     @Override public VarkaReference.Truth reference(Cond cond, long[] values, boolean[] isNull) {
-      return VarkaReference.mixedCond(cond, values, isNull, intLits, longLits);
+      return VarkaReference.mixedCond(cond, values, isNull, intLits, longLits, null, zones);
     }
 
     @Override public long got(MemorySegment out, int i, VarkaVectorIR root,

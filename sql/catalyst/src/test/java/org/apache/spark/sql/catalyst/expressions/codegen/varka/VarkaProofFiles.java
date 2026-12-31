@@ -99,8 +99,12 @@ final class VarkaProofFiles {
     files.put("range_calendar.smt2", rangeCalendar());
     files.put("time_bounds.smt2", timeBounds());
     files.put("zone_fold.smt2", zoneFold());
-    files.put("zone_bucket.smt2", zoneBucket());
     files.put("zone_step.smt2", zoneStep());
+    files.put("zone_bucket.smt2", zoneBucket());
+    files.put("zone_local_bucket.smt2", zoneLocalBucket());
+    files.put("nanos_representations.smt2", nanosRepresentations());
+    files.put("nanos_guards.smt2", nanosGuards());
+    files.put("nanos_less.smt2", nanosLess());
     files.put("bitmap.smt2", bitmap());
     files.put("narrow_wrap.smt2", narrowWrap());
     files.put("narrow_overflow.smt2", narrowOverflow());
@@ -3009,61 +3013,128 @@ final class VarkaProofFiles {
   }
 
   /**
-   * {@code zone_step.smt2}: a step that {@code VarkaZoneLowering.emitToLocalNoMask} emits adds its
-   * difference exactly where the instant has reached the change, over any batch that
-   * {@code VarkaBatchArgs.dataOf} lets through, and is wrong over a wider one.
+   * {@code zone_step.smt2}: one step of {@code VarkaZoneLowering}'s {@code ToLocal} adds the
+   * offset in force, in either form of {@code ZoneStep}, and the step with no mask is that step
+   * under {@link VarkaZoneLowering#STEP_NO_MASK_MAX_SPAN}.
    */
   static String zoneStep() {
+    long most = VarkaBatchArgs.MAX_OFFSET_MICROS;
     long span = VarkaZoneLowering.STEP_NO_MASK_MAX_SPAN;
-    var past = BigInteger.valueOf(span).add(BigInteger.TWO);
+    if (most != ZoneOffset.MAX.getTotalSeconds() * DateTimeConstants.MICROS_PER_SECOND) {
+      throw new IllegalStateException("the greatest offset is not 18 hours: " + most);
+    }
+    if (span != Long.MAX_VALUE) {
+      throw new IllegalStateException("the checks past the bound name 2^63, not one past " + span);
+    }
     var out = new StringBuilder(LICENSE);
     out.append("""
-        ; A step of a time zone kernel with no mask (VARKA-689). x is a live instant of a batch from
-        ; least to greatest, at the instant of a change inside it, and delta what the offset changes
-        ; by. VarkaZoneLowering.emitToLocalNoMask adds, in wrapping long arithmetic,
+        ; One step of the local time of an instant x (VARKA-684), all in microseconds: from the
+        ; instant at on, a zone's offset is greater by delta. VarkaZoneLowering compares, x >= at,
+        ; and adds delta under the mask (ZoneStep.MASKED_ADD) or blends in the offset after the
+        ; change (BLEND). Where two long lanes have no cheap mask the step can be the sign word
+        ; (at - 1 - x) >> 63, and delta. That is the compare exactly where at - 1 - x is a long.
         ;
-        ;   ((~x + at) >> 63) & delta
+        ; Two instants 18 hours inside the ends of a long do not give that. The span of the batch
+        ; does: a change of the batch has least < at <= greatest, and a row least <= x <= greatest,
+        ; so at - 1 - x is a long while greatest - least is one (STEP_NO_MASK_MAX_SPAN). A step to
+        ; spare, at = Long.MAX_VALUE and delta = 0, adds 0 for every long.
         ;
-        ; which is delta where x >= at and 0 elsewhere as long as at - 1 - x is a long. A batch
-        ; whose span is over STEP_NO_MASK_MAX_SPAN is declined: VarkaBatchArgs.dataOf finds it by
-        ; the sign of the wrapped greatest - least. The bound is one microsecond inside the widest
-        ; span the step is exact for, and the check past that has a counterexample.
+        ; The last four checks are the faults VarkaZonePlantedFaultSuite plants in a batch's
+        ; arguments: each is the faulty lowering it stands for, and differs from the step.
         """);
     out.append(RENDERED);
-    String batch = """
-        (declare-const x Int) (declare-const at Int)
-        (declare-const least Int) (declare-const greatest Int)
-        (assert (and (jlong.in least) (jlong.in greatest) (<= least x) (<= x greatest)))
-        (assert (and (< least at) (<= at greatest)))""";
-    String step = """
-        (define-fun sign () Int (jlong.shr (jlong.add (jlong.not x) at) 63))
-        (define-fun reached () Int (ite (>= x at) (- 1) 0))""";
-    String differs = "(assert (not (= sign reached)))";
-    check(out, "~x + at is the wrapped at - 1 - x for every two longs", "unsat",
-        List.of("(declare-const x Int) (declare-const at Int)",
-            "(assert (and (jlong.in x) (jlong.in at)))",
-            "(assert (not (= (jlong.add (jlong.not x) at) (jlong.wrap (- (- at 1) x)))))"));
-    check(out, "over a batch the caller lets through the sign word is -1 where the change is "
-        + "reached and 0 elsewhere", "unsat",
-        List.of(batch, step, "(assert (<= (- greatest least) " + span + "))", differs));
-    check(out, "and it is still so one microsecond past that bound", "unsat", List.of(batch, step,
-        "(assert (= (- greatest least) " + past.subtract(BigInteger.ONE) + "))", differs));
-    check(out, "two microseconds past it a row before the change takes the step", "sat",
-        List.of(batch, step, "(assert (= (- greatest least) " + past + "))", differs));
-    check(out, "for least <= greatest the wrapped difference is negative exactly where the span is "
-        + "over the bound", "unsat",
+    out.append("\n(define-fun signs ((at Int) (x Int)) Int\n"
+        + "  (jlong.shr (jlong.sub (jlong.sub at 1) x) 63))\n"
+        + "(define-fun unmasked ((at Int) (delta Int) (x Int)) Int\n"
+        + "  (jlong.and.sign (signs at x) delta))\n"
+        + "(define-fun masked ((at Int) (delta Int) (x Int)) Int (ite (>= x at) delta 0))\n"
+        + "(define-fun inside ((v Int)) Bool\n"
+        + "  (and (<= (+ jlong.MIN " + most + ") v) (<= v (- jlong.MAX " + most + "))))\n"
+        + "(define-fun offset ((v Int)) Bool (and (<= " + lit(-most) + " v) (<= v " + most
+        + ")))\n");
+    String longs = "(declare-const x Int) (declare-const at Int) (declare-const delta Int)\n"
+        + "(assert (and (jlong.in x) (jlong.in at) (jlong.in delta)))";
+    String batch = "(declare-const least Int) (declare-const greatest Int)\n"
+        + "(assert (and (jlong.in least) (jlong.in greatest)))\n"
+        + "(assert (and (<= least x) (<= x greatest) (< least at) (<= at greatest)))";
+    String served = "(assert (<= (- greatest least) " + span + "))";
+    String differs = "(assert (not (= (unmasked at delta x) (masked at delta x))))";
+    check(out, "the shift of at - 1 - x by 63 is a sign word, 0 or -1, for every pair of longs",
+        "unsat", List.of(longs, "(assert (not (or (= (signs at x) 0) (= (signs at x) (- 1)))))"));
+    check(out, "where at - 1 - x is a long, the step with no mask is the compare and select",
+        "unsat", List.of(longs, "(assert (jlong.in (- (- at 1) x)))", differs));
+    check(out, "a batch whose span is at most STEP_NO_MASK_MAX_SPAN: for an instant and a change "
+        + "of it, at - 1 and at - 1 - x are longs", "unsat", List.of(longs, batch, served,
+        "(assert (not (and (jlong.in (- at 1)) (jlong.in (- (- at 1) x)))))"));
+    check(out, "a batch whose span is at most STEP_NO_MASK_MAX_SPAN: the step with no mask is the "
+        + "compare and select", "unsat", List.of(longs, batch, served, differs));
+    check(out, "a span one past the bound, 2^63: at - 1 - x is still a long", "unsat",
+        List.of(longs, batch, "(assert (= (- greatest least) 9223372036854775808))",
+            "(assert (not (jlong.in (- (- at 1) x))))"));
+    check(out, "a span two past the bound, 2^63 + 1: at - 1 - x leaves a long and the step differs",
+        "sat", List.of(longs, batch, "(assert (= (- greatest least) 9223372036854775809))",
+            "(assert (not (jlong.in (- (- at 1) x))))", differs));
+    check(out, "the bounds of the sums alone do not give the step: an instant and a change 18 "
+        + "hours inside a long's ends", "sat",
+        List.of(longs, "(assert (and (inside x) (inside at)))", differs));
+    check(out, "the witness, x = Long.MIN_VALUE + 18 h, at = 18 h + 1 us, delta = 1 h: the step "
+        + "adds the delta where the select adds 0", "unsat",
+        List.of("(define-fun x () Int (+ jlong.MIN " + most + "))",
+            "(define-fun at () Int " + (most + 1) + ")", "(define-fun delta () Int 3600000000)",
+            "(assert (not (and (= (unmasked at delta x) delta) (= (masked at delta x) 0))))"));
+    check(out, "a step that never comes, at = Long.MAX_VALUE and delta = 0, adds 0 for every long",
+        "unsat", List.of("(declare-const x Int)", "(assert (jlong.in x))",
+            "(assert (not (and (= (unmasked " + VarkaBatchArgs.NEVER + " 0 x) 0) (= (masked "
+            + VarkaBatchArgs.NEVER + " 0 x) 0))))"));
+    String sum = "(declare-const x Int) (declare-const o Int)";
+    String wraps = "(assert (not (= (jlong.add x o) (+ x o))))";
+    check(out, "an instant 18 hours inside a long's ends plus an offset within 18 hours does not "
+        + "wrap", "unsat", List.of(sum, "(assert (and (inside x) (offset o)))", wraps));
+    check(out, "one microsecond nearer the high end the sum wraps", "sat", List.of(sum,
+        "(assert (= x (+ (- jlong.MAX " + most + ") 1)))", "(assert (offset o))", wraps));
+    check(out, "one microsecond nearer the low end the sum wraps", "sat", List.of(sum,
+        "(assert (= x (- (+ jlong.MIN " + most + ") 1)))", "(assert (offset o))", wraps));
+    check(out, "two wrapping adds are the wrap of the whole sum, so the order of the adds does not "
+        + "matter", "unsat",
+        List.of("(declare-const a Int) (declare-const b Int) (declare-const c Int)",
+            "(assert (and (jlong.in a) (jlong.in b) (jlong.in c)))",
+            "(assert (not (= (jlong.add (jlong.add a b) c) (jlong.wrap (+ a b c)))))"));
+    String change = "(declare-const x Int) (declare-const at Int)\n"
+        + "(declare-const before Int) (declare-const after Int)\n"
+        + "(assert (and (inside x) (jlong.in at) (offset before) (offset after)))\n"
+        + "(define-fun delta () Int (jlong.sub after before))\n"
+        + "(define-fun local () Int (+ x (ite (>= x at) after before)))";
+    check(out, "MASKED_ADD: the instant plus the offset before, plus the delta where x >= at, is "
+        + "the instant plus the offset in force", "unsat", List.of(change,
+        "(assert (not (= (jlong.add (jlong.add x before) (masked at delta x)) local)))"));
+    check(out, "BLEND: the instant plus the offset before, or the offset before plus the delta "
+        + "where x >= at, is the instant plus the offset in force", "unsat", List.of(change,
+        "(assert (not (= (jlong.add x (ite (>= x at) (jlong.add before delta) before)) local)))"));
+    check(out, "> for >= is the threshold one microsecond later", "unsat", List.of(longs,
+        "(assert (< at jlong.MAX))",
+        "(assert (not (= (ite (> x at) delta 0) (masked (+ at 1) delta x))))"));
+    check(out, "with > for >= the step differs at the change itself", "sat", List.of(longs,
+        "(assert (= x at))", "(assert (not (= (ite (> x at) delta 0) (masked at delta x))))"));
+    check(out, "with the threshold one microsecond earlier the step differs one microsecond before "
+        + "the change", "sat", List.of(longs, "(assert (= x (- at 1)))",
+        "(assert (not (= (masked (- at 1) delta x) (masked at delta x))))"));
+    check(out, "with the delta's sign flipped the sum differs where the step fires", "sat",
+        List.of(longs, "(assert (and (inside x) (<= (- " + 2 * most + ") delta) (<= delta "
+            + 2 * most + ")))", "(assert (>= x at))",
+            "(assert (not (= (jlong.add x (jlong.neg (masked at delta x)))\n"
+            + "  (jlong.add x (masked at delta x)))))"));
+    check(out, "~x + at, what VarkaZoneLowering.emitToLocalNoMask emits (VARKA-689), is the "
+        + "wrapped at - 1 - x for every pair of longs", "unsat", List.of(longs,
+        "(assert (not (= (jlong.add (jlong.not x) at) (jlong.sub (jlong.sub at 1) x))))"));
+    check(out, "for least <= greatest the wrapped greatest - least, which VarkaBatchArgs.dataOf "
+        + "tests, is negative exactly where the span is over STEP_NO_MASK_MAX_SPAN", "unsat",
         List.of("(declare-const least Int) (declare-const greatest Int)",
             "(assert (and (jlong.in least) (jlong.in greatest) (<= least greatest)))",
             "(assert (not (= (< (jlong.sub greatest least) 0) (> (- greatest least) " + span
                 + "))))"));
-    check(out, "a step to spare, whose difference is 0, adds 0 to every long, a null row's too",
-        "unsat", List.of("(declare-const x Int) (declare-const at Int)",
-            "(assert (and (jlong.in x) (= at " + VarkaBatchArgs.NEVER + ")))", step,
-            "(assert (not (= (jlong.and.sign sign 0) 0)))"));
-    check(out, "with a difference of 1 in its place some long takes it", "sat",
-        List.of("(declare-const x Int) (declare-const at Int)",
-            "(assert (and (jlong.in x) (= at " + VarkaBatchArgs.NEVER + ")))", step,
-            "(assert (not (= (jlong.and.sign sign 1) 0)))"));
+    check(out, "a step to spare with a delta of 1 in place of 0 changes some long", "sat",
+        List.of("(declare-const x Int)", "(assert (jlong.in x))",
+            "(assert (not (= (unmasked " + VarkaBatchArgs.NEVER + " 1 x) 0)))"));
     return out.toString();
   }
 
@@ -3180,6 +3251,109 @@ final class VarkaProofFiles {
   }
 
   /**
+   * {@code zone_local_bucket.smt2}: the buckets of local times ({@link VarkaZoneTable#packLocal}).
+   * The end of a change's window and its two offsets give {@code java.time}'s instant under each
+   * rule, a window meets two buckets at the most, and which buckets must hold it.
+   */
+  static String zoneLocalBucket() {
+    String origin = lit(VarkaZoneTable.ORIGIN);
+    String limit = lit(VarkaZoneTable.LIMIT);
+    String shift = lit(VarkaZoneTable.SHIFT);
+    String width = lit(1L << VarkaZoneTable.SHIFT);
+    String last = lit(VarkaZoneTable.BUCKETS - 1);
+    String most = lit(VarkaBatchArgs.MAX_OFFSET_MICROS);
+    String least = lit(-VarkaBatchArgs.MAX_OFFSET_MICROS);
+    String widest = lit(2 * VarkaBatchArgs.MAX_OFFSET_MICROS);
+    String never = lit(VarkaBatchArgs.NEVER);
+    var out = new StringBuilder(LICENSE);
+    out.append("""
+        ; The bucket table of a time zone on the line of local times (VARKA-693),
+        ; VarkaZoneTable.packLocal. A change at the instant t, from the offset p to q, has a window
+        ; of local times, from lo = t + min(p, q) to before hi = t + max(p, q): those it skips, a
+        ; gap, where p < q, and those it repeats, an overlap, where p > q. A bucket that meets the
+        ; window holds hi and the two offsets. Per row, for a local time x of that bucket:
+        ;
+        ;   EARLIER  x - (x >= hi ? q : p)
+        ;   GAP_END  x >= hi ? x - q : min(x, hi - max(q - p, 0)) - p
+        ;   KEPT     x - (x >= (k == q ? hi - max(p - q, 0) : hi) ? q : p), k the offset to keep
+        ;
+        ; All are microseconds. The bucket of x and the word that packs the offsets are those of
+        ; the table of instants, and zone_bucket.smt2 has their proofs: any long reads inside the
+        ; table, and a word gives both offsets back. That a table holds the changes of java.time is
+        ; not claimed here: VarkaZoneLocalTableSuite tests it.
+        """);
+    out.append(rendered("ALL"));
+    out.append("\n(define-fun raw ((x Int)) Int (jlong.ushr (jlong.sub x " + origin + ") " + shift
+        + "))\n");
+    out.append("(define-fun bucket ((x Int)) Int (ite (< (l2i (raw x)) " + last + ") (l2i (raw x)) "
+        + last + "))\n");
+    out.append("; The three reads of a bucket.\n");
+    out.append("(define-fun atLeast0 ((d Int)) Int (ite (>= d 0) d 0))\n");
+    out.append("(define-fun earlier ((hi Int) (p Int) (q Int) (x Int)) Int\n"
+        + "  (jlong.sub x (ite (>= x hi) q p)))\n");
+    out.append("(define-fun least ((a Int) (b Int)) Int (ite (< a b) a b))\n");
+    out.append("(define-fun gapEnd ((hi Int) (p Int) (q Int) (x Int)) Int\n"
+        + "  (ite (>= x hi) (jlong.sub x q)\n"
+        + "    (jlong.sub (least x (jlong.sub hi (atLeast0 (jlong.sub q p)))) p)))\n");
+    out.append("(define-fun kept ((hi Int) (p Int) (q Int) (x Int) (k Int)) Int (jlong.sub x\n"
+        + "  (ite (>= x (ite (= k q) (jlong.sub hi (atLeast0 (jlong.sub p q))) hi)) q p)))\n");
+    String live = "(declare-const x Int)\n(assert (and (<= " + origin + " x) (< x " + limit + ")))";
+    String keep = "(declare-const k Int)\n(assert (jlong.in k))";
+    String offsets = "(declare-const p Int)\n(declare-const q Int)\n(assert (and (<= " + least
+        + " p) (<= p " + most + ") (<= " + least + " q) (<= q " + most + ")))";
+    String change = "(declare-const t Int)\n(assert (and (<= (- " + origin + " " + most
+        + ") t) (<= t (+ " + limit + " " + most + "))))\n"
+        + "(define-fun lo () Int (+ t (ite (< p q) p q)))\n"
+        + "(define-fun hi () Int (+ t (ite (< p q) q p)))\n"
+        + "(define-fun inside () Bool (and (<= lo x) (< x hi)))\n"
+        + "(define-fun plain () Int (- x (ite (>= x hi) q p)))";
+    check(out, "EARLIER is the local time less the offset before the change up to its window's "
+        + "end, and less the one after it from there on", "unsat", List.of(live, offsets, change,
+        "(assert (not (= (earlier hi p q x) plain)))"));
+    check(out, "GAP_END is the change's instant in a gap, and EARLIER anywhere else", "unsat",
+        List.of(live, offsets, change,
+            "(assert (not (= (gapEnd hi p q x) (ite (and (< p q) inside) t plain))))"));
+    check(out, "KEPT takes the offset after the change in an overlap where that is the one to "
+        + "keep, and is EARLIER anywhere else, for any long to keep", "unsat",
+        List.of(live, offsets, change, keep, "(assert (not (= (kept hi p q x k)\n"
+            + "  (ite (and (> p q) inside (= k q)) (- x q) plain))))"));
+    check(out, "KEPT from the window's start on in a gap too is wrong there", "sat",
+        List.of(live, offsets, change, "(assert (and (< p q) inside))",
+            "(assert (not (= (jlong.sub x (ite (>= x lo) q p)) plain)))"));
+    check(out, "a bucket that no window meets holds one offset twice and the greatest long, and "
+        + "every rule takes that offset", "unsat", List.of(live, offsets, keep, "(assert (= p q))",
+        "(assert (not (and (= (earlier " + never + " p q x) (- x p))\n"
+            + "  (= (gapEnd " + never + " p q x) (- x p)) (= (kept " + never
+            + " p q x k) (- x p)))))"));
+    check(out, "the instant of a change, hi less the greater offset, wraps in such a bucket, so "
+        + "GAP_END does not take the lesser of it and x - p", "sat", List.of(offsets,
+        "(assert (= p q))",
+        "(assert (not (= (jlong.sub " + never + " p) (- " + never + " p))))"));
+    String window = "(declare-const lo Int)\n(declare-const hi Int)\n(assert (and (<= " + origin
+        + " lo) (< lo hi) (< lo " + limit + ") (<= (- hi lo) " + widest + ")))";
+    check(out, "a window, 36 hours at the widest, meets one bucket or two next to each other, and "
+        + "never the spare one", "unsat", List.of(window,
+        "(assert (not (and (<= (bucket lo) (bucket (- hi 1)))\n"
+            + "  (<= (bucket (- hi 1)) (+ (bucket lo) 1)) (< (bucket (- hi 1)) " + last + "))))"));
+    check(out, "a local time inside a window can be in the bucket before that of the window's end, "
+        + "so both hold the change", "sat", List.of(live, window,
+        "(assert (and (<= lo x) (< x hi) (< (bucket x) (bucket (- hi 1)))))"));
+    check(out, "a local time in a bucket after those a window meets is past it, and one in a "
+        + "bucket before them is before it", "unsat", List.of(live, window,
+        "(assert (or (and (> (bucket x) (bucket (- hi 1))) (< x hi))\n"
+            + "  (and (< (bucket x) (bucket lo)) (>= x lo))))"));
+    String two = "(declare-const end Int)\n(declare-const start Int)\n(assert (and (< " + origin
+        + " end) (<= end start) (< start " + limit + ")))";
+    String together = "(assert (= (bucket (- end 1)) (bucket start)))";
+    check(out, "two windows with a bucket's width less a microsecond or more from the end of one "
+        + "to the start of the other meet no bucket together", "unsat",
+        List.of(two, "(assert (>= (- start end) (- " + width + " 1)))", together));
+    check(out, "with one microsecond less between them they can", "sat",
+        List.of(two, "(assert (= (- start end) (- " + width + " 2)))", together));
+    return out.toString();
+  }
+
+  /**
    * {@code time_bounds.smt2}: the six bounds {@code VarkaTimeCompiler} states on the long lane,
    * under the {@code TIME} type's range.
    */
@@ -3281,6 +3455,371 @@ final class VarkaProofFiles {
               "(assert (= n " + (top + 1) + "))",
               "(assert (not (< (* n " + unit + ") " + day + ")))"));
     }
+    return out.toString();
+  }
+
+  // -----------------------------------------------------------------------------------------
+  // The nanosecond timestamps (VARKA-662): the forms' conversions, their guards and the compare.
+  // -----------------------------------------------------------------------------------------
+
+  /** The values {@code lo} to {@code hi} of a form's first word, a long. */
+  private record Words(long lo, long hi) {
+
+    /**
+     * The words that count units of {@code unit}, whose product with it leaves room in a long for
+     * every rest from 0 to {@code unit - 1}.
+     */
+    static Words of(long unit) {
+      return new Words(Long.MIN_VALUE / unit, (Long.MAX_VALUE - unit + 1) / unit);
+    }
+
+    String holds(String word) {
+      return "(and (<= " + lit(lo) + " " + word + ") (<= " + word + " " + lit(hi) + "))";
+    }
+
+    String leavesOut(String word) {
+      return "(or (< " + word + " " + lit(lo) + ") (> " + word + " " + lit(hi) + "))";
+    }
+  }
+
+  /**
+   * The range condition of each conversion that has one, on the first word of the form it reads
+   * (`VARKA-662.md` 4.9). R1 is Spark's epoch microseconds and the nanoseconds within one, R2 is
+   * epoch nanoseconds, R3 epoch seconds and the nanoseconds of the second, R4 epoch days and the
+   * nanoseconds of the day. No kernel converts yet: when row 699 builds the conversions, its nodes
+   * state these ranges, and this file is to read them from there.
+   */
+  private static final Words R1_TO_R2 = Words.of(DateTimeConstants.NANOS_PER_MICROS);
+  private static final Words R3_TO_R1 = Words.of(DateTimeConstants.MICROS_PER_SECOND);
+  private static final Words R4_TO_R1 = Words.of(DateTimeConstants.MICROS_PER_DAY);
+  private static final Words R3_TO_R2 = Words.of(DateTimeConstants.NANOS_PER_SECOND);
+  private static final Words R4_TO_R2 = Words.of(DateTimeConstants.NANOS_PER_DAY);
+
+  /** The seconds whose day is an int, which R4's first word is. */
+  private static final Words R3_TO_R4 =
+      new Words(Integer.MIN_VALUE * DateTimeConstants.SECONDS_PER_DAY,
+          (Integer.MAX_VALUE + 1L) * DateTimeConstants.SECONDS_PER_DAY - 1);
+
+  /** The days of every long of microseconds. */
+  private static final Words R1_DAYS =
+      new Words(Math.floorDiv(Long.MIN_VALUE, DateTimeConstants.MICROS_PER_DAY),
+          Long.MAX_VALUE / DateTimeConstants.MICROS_PER_DAY);
+
+  /**
+   * {@code nanos_representations.smt2}: each conversion between the four forms of a nanosecond
+   * timestamp is exact under its range condition and not one step outside it.
+   */
+  static String nanosRepresentations() {
+    var out = new StringBuilder(LICENSE);
+    out.append("""
+        ; The representations of a nanosecond timestamp and the conversions between them
+        ; (VARKA-662). R1 is (m, n): epoch microseconds and the nanoseconds within one, 0 to 999.
+        ; R2 is x: epoch nanoseconds. R3 is (s, f): epoch seconds and the nanoseconds of the
+        ; second. R4 is (d, t): epoch days, an int, and the nanoseconds of the day. Each conversion
+        ; below is written with Java's wrapping long operators and is the exact value under its
+        ; range condition; one step outside the condition it is not. The order of the first words
+        ; and then the second is the order of the values. No kernel converts yet (row 699).
+        """);
+    out.append(rendered("ALL"));
+    out.append("(define-fun DAYNS () Int ").append(DateTimeConstants.NANOS_PER_DAY).append(")\n");
+    out.append("(define-fun DAYUS () Int ").append(DateTimeConstants.MICROS_PER_DAY)
+        .append(")\n");
+    out.append("""
+        (declare-const m Int)
+        (declare-const nn Int)
+        (declare-const x Int)
+        (declare-const s Int)
+        (declare-const f Int)
+        (declare-const d Int)
+        (declare-const t Int)
+        (assert (and (jlong.in m) (jlong.in x) (jlong.in s) (jint.in d)))
+        (assert (and (<= 0 nn) (<= nn 999) (<= 0 f) (< f 1000000000) (<= 0 t) (< t DAYNS)))
+        ; The exact count of nanoseconds of each form.
+        (define-fun v1 () Int (+ (* m 1000) nn))
+        (define-fun v3 () Int (+ (* s 1000000000) f))
+        (define-fun v4 () Int (+ (* d DAYNS) t))
+        """);
+    exactInRange(out, "E12", "R1 to R2", "m", R1_TO_R2, "n", """
+        (define-fun x12 () Int (jlong.add (jlong.mul m 1000) nn))
+        """, "(= x12 v1)");
+    exactAlways(out, "E21", "R2 to R1", """
+        (define-fun m21 () Int (jlong.floorDiv x 1000))
+        (define-fun n21 () Int (jlong.sub x (jlong.mul m21 1000)))
+        """, "(and (<= 0 n21) (<= n21 999) (= (+ (* m21 1000) n21) x))");
+    long perMicro = DateTimeConstants.NANOS_PER_MICROS;
+    var back = new Words(R1_TO_R2.lo() * perMicro, R1_TO_R2.hi() * perMicro + perMicro - 1);
+    String declined = "(assert (not " + R1_TO_R2.holds("m21") + "))";
+    check(out, "E21 then E12: x comes back for x from " + back.lo() + " to " + back.hi(), "unsat",
+        List.of("(assert " + back.holds("x") + ")", declined));
+    check(out, "E21 then E12: at " + (back.hi() + 1) + " the first word is past E12's range",
+        "sat", List.of("(assert (= x " + lit(back.hi() + 1) + "))", declined));
+    check(out, "E21 then E12: at " + (back.lo() - 1) + " the first word is under E12's range",
+        "sat", List.of("(assert (= x " + lit(back.lo() - 1) + "))", declined));
+    exactAlways(out, "E13", "R1 to R3", """
+        (define-fun s13 () Int (jlong.floorDiv m 1000000))
+        (define-fun f13 () Int
+          (jlong.add (jlong.mul (jlong.sub m (jlong.mul s13 1000000)) 1000) nn))
+        """, "(and (<= 0 f13) (< f13 1000000000) (= (+ (* s13 1000000000) f13) v1))");
+    exactInRange(out, "E31", "R3 to R1", "s", R3_TO_R1, "f", """
+        (define-fun q31 () Int (div f 1000))
+        (define-fun m31 () Int (jlong.add (jlong.mul s 1000000) q31))
+        (define-fun n31 () Int (- f (* q31 1000)))
+        """, "(and (<= 0 n31) (<= n31 999) (= (+ (* m31 1000) n31) v3))");
+    exactAlways(out, "E14", "R1 to R4", """
+        (define-fun d14 () Int (jlong.floorDiv m DAYUS))
+        (define-fun t14 () Int
+          (jlong.add (jlong.mul (jlong.sub m (jlong.mul d14 DAYUS)) 1000) nn))
+        """, "(and (<= 0 t14) (< t14 DAYNS) (= (+ (* d14 DAYNS) t14) v1) " + R1_DAYS.holds("d14")
+        + ")");
+    exactInRange(out, "E41", "R4 to R1", "d", R4_TO_R1, "t", """
+        (define-fun q41 () Int (div t 1000))
+        (define-fun m41 () Int (jlong.add (jlong.mul d DAYUS) q41))
+        (define-fun n41 () Int (- t (* q41 1000)))
+        """, "(and (<= 0 n41) (<= n41 999) (= (+ (* m41 1000) n41) v4))");
+    exactAlways(out, "E23", "R2 to R3", """
+        (define-fun s23 () Int (jlong.floorDiv x 1000000000))
+        (define-fun f23 () Int (jlong.sub x (jlong.mul s23 1000000000)))
+        """, "(and (<= 0 f23) (< f23 1000000000) (= (+ (* s23 1000000000) f23) x))");
+    exactInRange(out, "E32", "R3 to R2", "s", R3_TO_R2, "f", """
+        (define-fun x32 () Int (jlong.add (jlong.mul s 1000000000) f))
+        """, "(= x32 v3)");
+    exactAlways(out, "E24", "R2 to R4", """
+        (define-fun d24 () Int (jlong.floorDiv x DAYNS))
+        (define-fun t24 () Int (jlong.sub x (jlong.mul d24 DAYNS)))
+        """, "(and (<= 0 t24) (< t24 DAYNS) (jint.in d24) (= (+ (* d24 DAYNS) t24) x))");
+    exactInRange(out, "E42", "R4 to R2", "d", R4_TO_R2, "t", """
+        (define-fun x42 () Int (jlong.add (jlong.mul d DAYNS) t))
+        """, "(= x42 v4)");
+    exactAlways(out, "E34", "R3 to R4", """
+        (define-fun d34 () Int (jlong.floorDiv s 86400))
+        (define-fun t34 () Int
+          (jlong.add (jlong.mul (jlong.sub s (jlong.mul d34 86400)) 1000000000) f))
+        """, "(and (<= 0 t34) (< t34 DAYNS) (= (+ (* d34 DAYNS) t34) v3) (=> "
+        + R3_TO_R4.holds("s") + " (jint.in d34)))");
+    check(out, "E34: one second over the range the day is no int", "sat",
+        List.of("(assert (= s " + lit(R3_TO_R4.hi() + 1) + "))", "(assert (not (jint.in d34)))"));
+    exactAlways(out, "E43", "R4 to R3", """
+        (define-fun q43 () Int (div t 1000000000))
+        (define-fun s43 () Int (jlong.add (jlong.mul d 86400) q43))
+        (define-fun f43 () Int (- t (* q43 1000000000)))
+        """, "(and (<= 0 f43) (< f43 1000000000) (= (+ (* s43 1000000000) f43) v4))");
+    out.append("""
+
+        ; A second value of each form, for the orders.
+        (declare-const m2 Int)
+        (declare-const nn2 Int)
+        (declare-const s2 Int)
+        (declare-const f2 Int)
+        (declare-const d2 Int)
+        (declare-const t2 Int)
+        (assert (and (jlong.in m2) (jlong.in s2) (jint.in d2)))
+        (assert (and (<= 0 nn2) (<= nn2 999) (<= 0 f2) (< f2 1000000000) (<= 0 t2) (< t2 DAYNS)))
+        """);
+    sameOrder(out, "R1", "m", "nn", "v1", "(+ (* m2 1000) nn2)");
+    sameOrder(out, "R3", "s", "f", "v3", "(+ (* s2 1000000000) f2)");
+    sameOrder(out, "R4", "d", "t", "v4", "(+ (* d2 DAYNS) t2)");
+    check(out, "cast to microseconds: the first word of R1 is the floor of the exact value by 1000",
+        "unsat", List.of("(assert (not (= m (div v1 1000))))"));
+    check(out, "cast to microseconds: the truncating quotient differs for some value", "sat",
+        List.of("(assert (not (= m (trunc.div v1 1000))))"));
+    return out.toString();
+  }
+
+  /** The conversion {@code define}: {@code exact} for every value of its form. */
+  private static void exactAlways(StringBuilder out, String tag, String forms, String define,
+      String exact) {
+    out.append('\n').append(define);
+    check(out, tag + ", " + forms + ": exact for every value", "unsat",
+        List.of("(assert (not " + exact + "))"));
+  }
+
+  /**
+   * The conversion {@code define}: {@code exact} where {@code word} is in {@code range}, and one
+   * step outside, at either end, not for some value of the second word {@code rest}.
+   */
+  private static void exactInRange(StringBuilder out, String tag, String forms, String word,
+      Words range, String rest, String define, String exact) {
+    String wrong = "(assert (not " + exact + "))";
+    out.append('\n').append(define);
+    check(out, tag + ", " + forms + ": exact for " + word + " in the range", "unsat",
+        List.of("(assert " + range.holds(word) + ")", wrong));
+    check(out, tag + ": one step under the range it wraps for some " + rest, "sat",
+        List.of("(assert (= " + word + " " + lit(range.lo() - 1) + "))", wrong));
+    check(out, tag + ": one step over the range it wraps for some " + rest, "sat",
+        List.of("(assert (= " + word + " " + lit(range.hi() + 1) + "))", wrong));
+  }
+
+  /**
+   * The order and the equality of a two-word form are those of the values {@code a} and {@code b},
+   * the second value's words being named as the first's with a 2.
+   */
+  private static void sameOrder(StringBuilder out, String form, String word, String rest, String a,
+      String b) {
+    String ties = "(= " + word + " " + word + "2)";
+    check(out, "order of " + form
+        + ": the first word, then the second, is the order of the exact values", "unsat",
+        List.of("(assert (not (= (or (< " + word + " " + word + "2) (and " + ties + " (< " + rest
+            + " " + rest + "2))) (< " + a + " " + b + "))))"));
+    check(out, "equality of " + form + ": equal words are equal values and the reverse", "unsat",
+        List.of("(assert (not (= (and " + ties + " (= " + rest + " " + rest + "2)) (= " + a + " "
+            + b + "))))"));
+  }
+
+  /**
+   * {@code nanos_guards.smt2}: the sign bit of each guard's lane formula is set exactly where the
+   * value is outside the guard's range (`VARKA-662.md` 4.3).
+   */
+  static String nanosGuards() {
+    // The interval 1:00:01.5 and the zone eight hours behind UTC are the study's own.
+    long literal = 3_601_500_000L;
+    long offset = -8 * DateTimeConstants.MICROS_PER_HOUR;
+    long perMicro = DateTimeConstants.NANOS_PER_MICROS;
+    var out = new StringBuilder(LICENSE);
+    out.append("""
+        ; The guards of a nanosecond timestamp's conversions and sums (VARKA-662). A guard is one
+        ; lane formula whose sign bit is set where a value is outside its range; a loop ORs it
+        ; into one accumulator and reads the sign once. Three forms: the window,
+        ; (v - lo) | (hi - v); the sum, (x ^ r) & (y ^ r) for r = x + y; and the floor, x & ~r for
+        ; r the floor of x to a multiple. Each is stated over the signs of its wrapping terms: the
+        ; sign of a | b is set where either's is, of a & b where both are, of a ^ b where the two
+        ; differ, and of ~a where a's is not. The literal is 1:00:01.5 and the zone's offset eight
+        ; hours behind UTC, those of the row's study. No kernel holds these guards yet (row 699).
+        """);
+    out.append(rendered("ALL"));
+    out.append("""
+        (declare-const v Int)
+        (declare-const x Int)
+        (declare-const y Int)
+        (declare-const lo Int)
+        (declare-const hi Int)
+        (declare-const w Int)
+        (assert (and (jlong.in v) (jlong.in x) (jlong.in y) (jlong.in lo) (jlong.in hi)
+          (jint.in w)))
+        ; The window's sign in long lanes and in int lanes; the sum's; the floor's.
+        (define-fun win ((a Int) (l Int) (h Int)) Bool
+          (or (< (jlong.sub a l) 0) (< (jlong.sub h a) 0)))
+        (define-fun wini ((a Int) (l Int) (h Int)) Bool
+          (or (< (jint.sub a l) 0) (< (jint.sub h a) 0)))
+        (define-fun ovf ((a Int) (b Int)) Bool
+          (and (distinct (< a 0) (< (jlong.add a b) 0))
+            (distinct (< b 0) (< (jlong.add a b) 0))))
+        (define-fun flr ((a Int) (h Int)) Int (jlong.mul (jlong.floorDiv a h) h))
+        (define-fun wrapped ((a Int) (h Int)) Bool (and (< a 0) (>= (flr a h) 0)))
+        """);
+    String inexact = "(assert (not (= (win v lo hi) (or (< v lo) (> v hi)))))";
+    check(out, "window: exact for every long, whatever the window, where hi - lo is under 2^63",
+        "unsat", List.of("(assert (and (<= lo hi) (<= (- hi lo) jlong.MAX)))", inexact));
+    check(out, "window: a window of 2^63 or more is not exact, so a bound at an end of a long "
+        + "takes another form", "sat", List.of("(assert (= lo jlong.MIN))",
+            "(assert (= hi " + lit(Long.MAX_VALUE - literal) + "))", inexact));
+    check(out, "window of int lanes: exact for every int where hi - lo is under 2^31", "unsat",
+        List.of("(assert (and (jint.in lo) (jint.in hi) (<= lo hi) (<= (- hi lo) jint.MAX)))",
+            "(assert (not (= (wini w lo hi) (or (< w lo) (> w hi)))))"));
+    window(out, "R1 to R2, m", R1_TO_R2);
+    window(out, "R3 to R1, s", R3_TO_R1);
+    window(out, "R3 to R2, s", R3_TO_R2);
+    window(out, "R3 to R4, s", R3_TO_R4);
+    window(out, "R4 to R1, d", R4_TO_R1);
+    window(out, "R4 to R2, d", R4_TO_R2);
+    window(out, "the interval of a sum in R2, q", R1_TO_R2);
+    intWindow(out, "R4 to R1, d", R4_TO_R1);
+    intWindow(out, "R4 to R2, d", R4_TO_R2);
+    check(out, "sum: the sign is set exactly where x + y is no long", "unsat",
+        List.of("(assert (not (= (ovf x y) (not (jlong.in (+ x y))))))"));
+    constantSum(out, "the literal in R1", literal);
+    constantSum(out, "the literal in R2", literal * perMicro);
+    constantSum(out, "the zone's offset in R1", offset);
+    constantSum(out, "the zone's offset in R2", offset * perMicro);
+    floorToHour(out, "R1", DateTimeConstants.MICROS_PER_HOUR, literal);
+    floorToHour(out, "R2", DateTimeConstants.MICROS_PER_HOUR * perMicro, literal * perMicro);
+    return out.toString();
+  }
+
+  /** The window over {@code range} in long lanes: for every long, and at its two ends. */
+  private static void window(StringBuilder out, String what, Words range) {
+    String of = " " + lit(range.lo()) + " " + lit(range.hi()) + ")";
+    check(out, "window " + what + " in " + range.lo() + " to " + range.hi()
+        + ": exact for every long", "unsat",
+        List.of("(assert (not (= (win v" + of + " " + range.leavesOut("v") + ")))"));
+    check(out, "window " + what + ": one under and one over decline, the two ends do not", "unsat",
+        List.of("(assert (not (and (win " + lit(range.lo() - 1) + of + " (win "
+            + lit(range.hi() + 1) + of + "\n  (not (win " + lit(range.lo()) + of + ") (not (win "
+            + lit(range.hi()) + of + "))))"));
+  }
+
+  private static void intWindow(StringBuilder out, String what, Words range) {
+    check(out, "window " + what + " in int lanes: exact for every int", "unsat",
+        List.of("(assert (not (= (wini w " + lit(range.lo()) + " " + lit(range.hi()) + ") "
+            + range.leavesOut("w") + ")))"));
+  }
+
+  /** The sum of a long and the constant {@code c} declines exactly the longs it wraps for. */
+  private static void constantSum(StringBuilder out, String what, long c) {
+    long last = c < 0 ? Long.MIN_VALUE - c : Long.MAX_VALUE - c;
+    String outside = "(" + (c < 0 ? "<" : ">") + " x " + lit(last) + ")";
+    check(out, "sum of " + what + ": declines exactly " + (c < 0 ? "under " : "above ") + last,
+        "unsat", List.of("(assert (not (= (ovf x " + lit(c) + ") " + outside + ")))"));
+  }
+
+  /** The floor to a multiple of {@code hour}, guarded, and unguarded after {@code literal}. */
+  private static void floorToHour(StringBuilder out, String form, long hour, long literal) {
+    long least = Long.MIN_VALUE / hour * hour;
+    String what = "floor to an hour in " + form;
+    check(out, what + ": the sign is set exactly under " + least, "unsat",
+        List.of("(assert (not (= (wrapped x " + hour + ") (< x " + lit(least) + "))))"));
+    check(out, what + ": from " + least + " on the lanes' floor is the exact one", "unsat",
+        List.of("(assert (>= x " + lit(least) + "))", "(assert (not (= (flr x " + hour
+            + ") (* (div x " + hour + ") " + hour + "))))"));
+    check(out, what + ": after the literal's sum it needs no guard", "unsat",
+        List.of("(assert (jlong.in (+ x " + literal + ")))",
+            "(assert (< (+ x " + literal + ") " + lit(least) + "))"));
+  }
+
+  /**
+   * {@code nanos_less.smt2}: the comparison of two nanosecond timestamps with no mask, which two
+   * long lanes need, since C2 has no instructions for their masks on x86.
+   */
+  static String nanosLess() {
+    var out = new StringBuilder(LICENSE);
+    out.append("""
+        ; Whether one nanosecond timestamp is before another, as a sign and with no mask
+        ; (VARKA-662), for two long lanes, whose masks C2 has no instructions for on x86. A value is
+        ; a first word a and a second word b, from 0 to under a day of nanoseconds, which holds the
+        ; second words of R1, R3 and R4; R2 is one word.
+        ;
+        ;   borrow = (b - b2) >> 63
+        ;   sign   = (a & ~a2) | (~(a ^ a2) & (a - a2 + borrow))      negative where before
+        ;
+        ; Over 64-bit vectors, whose operators here are Java's long operators exactly: the shift's
+        ; count is the constant 63. The prelude is inserted and not used.
+        """);
+    out.append(rendered("ALL"));
+    out.append("""
+        (declare-const a (_ BitVec 64))
+        (declare-const a2 (_ BitVec 64))
+        (declare-const b (_ BitVec 64))
+        (declare-const b2 (_ BitVec 64))
+        """);
+    out.append("(define-fun day () (_ BitVec 64) ").append(bv64(DateTimeConstants.NANOS_PER_DAY))
+        .append(")\n");
+    out.append("""
+        (define-fun zero () (_ BitVec 64) #x0000000000000000)
+        (define-fun before () Bool (or (bvslt a a2) (and (= a a2) (bvslt b b2))))
+        (define-fun borrow () (_ BitVec 64) (bvashr (bvsub b b2) #x000000000000003f))
+        (define-fun sign.of ((difference (_ BitVec 64))) (_ BitVec 64)
+          (bvor (bvand a (bvnot a2)) (bvand (bvnot (bvxor a a2)) difference)))
+        (define-fun sign () (_ BitVec 64) (sign.of (bvadd (bvsub a a2) borrow)))
+        """);
+    String rests = "(assert (and (bvsge b zero) (bvslt b day) (bvsge b2 zero) (bvslt b2 day)))";
+    String wrong = "(assert (not (= (bvslt sign zero) before)))";
+    check(out, "the sign is set exactly where the pair is before the other", "unsat",
+        List.of(rests, wrong));
+    check(out, "with any second words it is not", "sat", List.of(wrong));
+    check(out, "with the second words' difference in place of its sign it is not", "sat",
+        List.of(rests, "(assert (not (= (bvslt (sign.of (bvadd (bvsub a a2) (bvsub b b2))) zero) "
+            + "before)))"));
+    check(out, "of one word, with no borrow, the sign is set exactly where a is before a2",
+        "unsat", List.of("(assert (not (= (bvslt (sign.of (bvsub a a2)) zero) (bvslt a a2))))"));
     return out.toString();
   }
 

@@ -1019,9 +1019,9 @@ public record VarkaEmitOptions(
    * {@link #STEPS_2} and {@link #STEPS_8} have a step for each of up to two or eight changes. A
    * step that stands for no change does nothing ({@link VarkaBatchArgs#NEVER}). {@link #TABLE}
    * reads each row's offset from a table of its zone ({@link VarkaZoneTable}), for a batch of any
-   * number of changes from 1900 to 2100, and has no steps. Only a {@link VarkaZoneNodes.ToLocal}
-   * has a table. {@link #LADDER} is none of them: the evaluator takes one for each batch
-   * ({@link VarkaZoneLadder}).
+   * number of changes from 1900 to 2100, and has no steps. Every zone node reads the table of its
+   * own operand, of instants or of local times. {@link #LADDER} is none of them: the evaluator
+   * takes one for each batch ({@link VarkaZoneLadder}).
    */
   public enum ZoneForm {
     ONE(0), STEPS_2(2), STEPS_8(8), TABLE(-1), LADDER(-1);

@@ -17,6 +17,7 @@
 
 package org.apache.spark.sql.catalyst.expressions.codegen.varka
 
+import java.time.Instant
 import java.util.Random
 import java.util.concurrent.atomic.AtomicInteger
 
@@ -36,7 +37,10 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNo
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDateNodes.{
   AddDays, NextDay, ThursdayOf}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalNodes.WidenDecimal
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.IntDivide
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.{
+  ConstDivide, IntDivide}
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.{
+  ZoneForm, ZoneIndex, ZoneStep}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.{
   BitOp, IntArith, IntNeg}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIrGrammar.Drawn
@@ -1380,9 +1384,7 @@ class VarkaIrFuzzSuite extends SparkFunSuite with VarkaMatrixTests with VarkaOwn
       "ScaleDown" - // the scale-down's own draw (VARKA-363)
       "PairMul" - // in the wide products' draw (VARKA-362a)
       "PairRemainder" - // VarkaPairRemainderSuite's tables, drawn over 128-bit columns (VARKA-577)
-      "ToLocal" - // its offsets are batch arguments, which no draw fills yet (VARKA-684)
-      "ToInstant" - // the same (VARKA-690)
-      "ToInstantKept" - // the same (VARKA-690)
+      "ToLocal" - "ToInstant" - "ToInstantKept" - // the zone sequence's (VARKA-684)
       "IsNull" // the null test's own suite, a production with the next refit (VARKA-726)
     assert(missing.isEmpty,
       s"the generator never built: ${missing.toSeq.sorted.mkString(", ")} - add an arm, or " +
@@ -1404,9 +1406,7 @@ class VarkaIrFuzzSuite extends SparkFunSuite with VarkaMatrixTests with VarkaOwn
     "WideMul", "WordConst", // the wide products' own draw (VARKA-360)
     "ScaleDown", // the scale-down's own draw (VARKA-363)
     "PairMul", // in the wide products' draw (VARKA-362a)
-    "ToLocal", // no draw fills batch arguments yet (VARKA-684)
-    "ToInstant", // the same (VARKA-690)
-    "ToInstantKept", // the same (VARKA-690)
+    "ToLocal", "ToInstant", "ToInstantKept", // the zone sequence's (VARKA-684)
     "IsNull") // VARKA-726: the null test's own suite, a production with the next refit
 
   test("the long-lane generator reaches every node type that admits 64-bit lanes") {
@@ -2999,6 +2999,157 @@ class VarkaIrFuzzSuite extends SparkFunSuite with VarkaMatrixTests with VarkaOwn
       assert(scaledDown > 0, "the scale-down draw drew no scale-down")
     }
     reportSkipped()
+  }
+
+  // The time zone nodes (VARKA-684): their own draw at the long lane, each batch around a change of
+  // offset of one of its zones, its arguments written as production writes them, run against the
+  // reference evaluator's java.time.
+  private val zoneSeed =
+    sys.props.get("varka.fuzz.seed").map(_.toLong).getOrElse(VarkaIrGrammar.ZONE_FUZZ_SEED)
+
+  /**
+   * A change of a zone of `ids` from `lo` to `hi`, one time in three as the local time it falls on,
+   * or any instant there where a zone has no later change.
+   */
+  private def zoneChange(own: Random, ids: Seq[String], lo: Long, hi: Long): Long = {
+    val perSecond = DateTimeConstants.MICROS_PER_SECOND
+    val last = Math.floorDiv(hi, perSecond)
+    val any = own.nextLong(Math.floorDiv(lo, perSecond), last + 1)
+    val rules = DateTimeUtils.getZoneId(ids(own.nextInt(ids.size))).getRules
+    val local = own.nextInt(3) == 0
+    Option(rules.nextTransition(Instant.ofEpochSecond(any)))
+      .map(t => t.toEpochSecond + (if (local) t.getOffsetBefore.getTotalSeconds else 0))
+      .filter(_ < last).getOrElse(any) * perSecond
+  }
+
+  /**
+   * Case `k` of the zone sequence and the zones its indices name. The zones, the columns' values
+   * and the three options that a zone node alone reads come from a stream of their own. A form
+   * without a step answers few batches around a change, so it is drawn one time in seven. The
+   * columns of a table span up to all its years, each around changes anywhere in its range, and
+   * three batches in four stay inside those years.
+   */
+  private def drawZone(k: Int): (VarkaFuzzCase, Seq[String]) = {
+    val bound = VarkaIrGrammar.ZONE_COLUMN_BOUND
+    val own = ownStream(zoneSeed, k, "zone")
+    val form = own.nextInt(7) match {
+      case 0 => ZoneForm.ONE
+      case 1 | 2 => ZoneForm.STEPS_2
+      case 3 | 4 => ZoneForm.STEPS_8
+      case _ => ZoneForm.TABLE
+    }
+    val table = form == ZoneForm.TABLE
+    val (first, last) = if (table && own.nextInt(4) != 0) {
+      (VarkaZoneTable.ORIGIN, VarkaZoneTable.LIMIT - 1)
+    } else {
+      (-bound, bound)
+    }
+    val step = if (own.nextBoolean()) ZoneStep.BLEND else ZoneStep.MASKED_ADD
+    val index = if (own.nextBoolean()) ZoneIndex.MAP else ZoneIndex.SPILL
+    val ids = Seq.fill(VarkaIrGrammar.ZONE_INDICES)(
+      VarkaIrGrammar.FUZZ_ZONES.get(own.nextInt(VarkaIrGrammar.FUZZ_ZONES.size)))
+    val rnd = VarkaIrGrammar.shapeRandom(zoneSeed, k)
+    val source = new VarkaLaneFuzz.LaneSource(LaneType.LONG, longLiteralBound, longValues,
+      _ => bound, VarkaFuzzTypes.ValueSource.NO_EDGES)
+    val c = VarkaLaneFuzz.drawCase(zoneSeed, k, rnd, VarkaIrGrammar.drawZoneShape(rnd), source,
+      valueStream(zoneSeed, k),
+      randomOptions(_, VarkaMatrix.base, zoneSeed, k)
+        .withZoneForm(form).withZoneStep(step).withZoneIndex(index))
+    val data = Array.fill(c.numInputs) {
+      val centre = Math.clamp(zoneChange(own, ids, first, last), first, last)
+      val half = 1L << (if (table) 36 + own.nextInt(17) else own.nextInt(51))
+      val lo = math.max(centre - half, first)
+      val hi = math.min(centre + half, last)
+      Array.fill(c.length) {
+        if (own.nextInt(4) != 0) {
+          own.nextLong(lo, hi + 1)
+        } else {
+          val change = if (table) zoneChange(own, ids, lo, hi) else centre
+          Math.clamp(change + own.nextInt(3) - 1, lo, hi)
+        }
+      }
+    }
+    val label = s"zones=${ids.mkString(",")} replay=-Dvarka.fuzz.seed=$zoneSeed " +
+      s"-Dvarka.fuzz.only=$k ${c.label}"
+    (new VarkaFuzzCase(c.lane, c.roots, c.numInputs, c.lits, c.length, c.nulls, data,
+      c.forceMasked, c.options, -1, -1, label), ids)
+  }
+
+  /**
+   * Whether the kernel of zone case `c` answered its batch, every row compared; false where its
+   * form does not cover a range, and None for a shape past a cap of the emitter. A failure is not
+   * shrunk, as the mixed lanes' is not: the shrinker's case holds no zone.
+   */
+  private def runZone(c: VarkaFuzzCase, ids: Seq[String]): Option[Boolean] = {
+    val className = "org.apache.spark.sql.varka.execution.VarkaFusedFuzzZone" +
+      classCounter.addAndGet(1)
+    val programs = VarkaBatchArgs.layout(c.roots, c.lits.length, c.options)
+    emitOrSkip(c.label, c.options, !fitsWithoutBudget(c.roots, c.numInputs, c.options))(
+      VarkaLoopEmitter.emitTraced(className, c.roots, c.numInputs, c.lits.length, _, randomTrace)
+    ).map { bytes =>
+      VarkaKernelChecks.runAndCompareZoned(c.label, className, bytes, c.roots, c.numInputs,
+        ids.asJava, batch => VarkaZoneKernels.batchArgs(programs, c.options.zoneForm,
+          ids.asJava, c.lits, batch),
+        new VarkaKernelChecks.LongBatch(c.length, c.nulls, c.data, c.forceMasked))
+    }
+  }
+
+  /** The zone nodes of `node`'s tree, the outermost ones, each with the types above it. */
+  private def zoned(node: VarkaVectorIR, above: Set[Class[_]] = Set.empty)
+      : Seq[(Zoned, Set[Class[_]])] = node match {
+    case z: Zoned => Seq(z -> above)
+    case _ => VarkaVectorIR.childrenOf(node).toSeq.flatMap(zoned(_, above + node.getClass))
+  }
+
+  test(s"random long-lane IR trees with zone conversions match the reference evaluator " +
+      s"(seed $zoneSeed, $iterations iterations)") {
+    val ks = only.map(Seq(_)).getOrElse(0 until iterations)
+    var (converted, answered, declined, tables, tablesDeclined) = (0, 0, 0, 0, 0)
+    for (k <- ks) {
+      val (c, ids) = drawZone(k)
+      val zone = c.roots.asScala.exists(r => zoned(r).nonEmpty)
+      if (zone) converted += 1
+      runZone(c, ids).foreach { served =>
+        if (served) answered += 1 else declined += 1
+        if (zone && c.options.zoneForm == ZoneForm.TABLE) {
+          if (served) tables += 1 else tablesDeclined += 1
+        }
+      }
+    }
+    val counts = s"of ${ks.size} draws $converted hold a zone node, $answered were answered, " +
+      s"$declined declined and ${ks.size - answered - declined} skipped; a table answered " +
+      s"$tables and declined $tablesDeclined"
+    info(counts)
+    if (ks.size >= 100) {
+      assert(converted * 2 > ks.size && answered * 2 > ks.size && tables * 10 > ks.size, counts)
+    }
+    // One table in four may read outside its years, which a few draws can miss.
+    if (ks.size >= 300) {
+      assert(tablesDeclined > 0, counts)
+    }
+    reportSkipped()
+  }
+
+  test("the zone draw reaches a conversion under arithmetic, a division, a comparison and a " +
+      "choice at each zone index, and the committed draws hold none") {
+    val drawn = (0 until 2000).flatMap(k => VarkaIrGrammar.drawZoneShape(
+      VarkaIrGrammar.shapeRandom(VarkaIrGrammar.ZONE_FUZZ_SEED, k)).roots.asScala)
+      .flatMap(zoned(_))
+    for (zone <- 0 until VarkaIrGrammar.ZONE_INDICES;
+        parent <- Seq(classOf[IntArith], classOf[ConstDivide], classOf[Compare],
+          classOf[IfElse])) {
+      assert(drawn.exists { case (z, above) => z.zone == zone && above.contains(parent) },
+        s"no conversion in zone $zone under ${parent.getSimpleName}")
+    }
+    val conversions = Set("ToLocal", "ToInstant", "ToInstantKept")
+    assert(drawn.map(_._1.getClass.getSimpleName).toSet == conversions)
+    val overSums = drawn.map(_._1).filter(_.operand.isInstanceOf[IntArith])
+    assert(overSums.map(_.getClass.getSimpleName).toSet == conversions,
+      "no such conversion of a column plus a literal")
+    val committed = (0 until 2000).flatMap(k =>
+      VarkaIrGrammar.drawShape(VarkaIrGrammar.shapeRandom(fuzzSeed, k)).roots.asScala ++
+        VarkaIrGrammar.drawLongShape(VarkaIrGrammar.shapeRandom(longFuzzSeed, k)).roots.asScala)
+    assert(!committed.exists(r => zoned(r).nonEmpty), "a committed draw holds a zone node")
   }
 
   test("the nulling draw reaches a nulling range guard at both lanes, and the committed draws " +

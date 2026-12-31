@@ -187,6 +187,34 @@ jobs:
             "target/fuzz/compositions-$seed.log" || true
         } | tee -a "$GITHUB_STEP_SUMMARY"
         exit "$status"
+    # The arguments and the kernels of the time zone conversions over random zones and ranges
+    # (VARKA-684): a hundred times a Build's cases, which the suite spreads over the cores itself.
+    # A JUnit suite, so it goes through the project's runner.
+    - name: Run the zone property suite
+      if: ${{ !cancelled() }}
+      env:
+        SEED: ${{ inputs.seed }}
+      run: |
+        set -uo pipefail
+        CP="$(cat target/catalyst-test-classpath.txt)"
+        seed="${SEED:-$(date -u +%Y%m%d)}"
+        mkdir -p target/fuzz
+        set +e
+        java --add-modules jdk.incubator.vector --enable-native-access=ALL-UNNAMED \
+          -Dspark.testing=1 -Dspark.test.home="$GITHUB_WORKSPACE" \
+          -Dvarka.test.watchdog.minutes=45 -Dvarka.ownJvm=true \
+          -Dvarka.zone.cases=2000000 -Dvarka.zone.seed="$seed" \
+          -cp "$CP" org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaSuiteRunner -oW \
+          -s org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaZoneArgsPropertySuite \
+          2>&1 | tee target/fuzz/zone-$seed.log
+        status=${PIPESTATUS[0]}
+        set -e
+        {
+          echo "## Zone property suite: seed $seed"
+          grep -E "Tests: succeeded|FAILED|VarkaZoneArgsPropertySuite: seed|replay with" \
+            "target/fuzz/zone-$seed.log" || true
+        } | tee -a "$GITHUB_STEP_SUMMARY"
+        exit "$status"
     # Every small tree to size 4 in each of the eight variants of VARKA-278, one JVM per core,
     # each taking every n-th tree. Size 3 runs in pull requests; size 4 is a few minutes here.
     - name: Run every tree's variants to size 4, one JVM per core

@@ -104,6 +104,10 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Ove
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.ScaleRound;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.TruncLevel;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Word;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaZoneNodes.Resolve;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaZoneNodes.ToInstant;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaZoneNodes.ToInstantKept;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaZoneNodes.ToLocal;
 import org.apache.spark.sql.catalyst.util.DateTimeConstants;
 import org.apache.spark.sql.types.Decimal;
 
@@ -270,6 +274,30 @@ public final class VarkaIrGrammar {
 
   /** The seed of its long lane's draw ({@link #drawLongDivideShape}), for the same reason. */
   public static final long LONG_DIVIDE_FUZZ_SEED = 20270101L;
+
+  /**
+   * The seed of the time zone sequence ({@link #drawZoneShape}), which {@code VarkaIrFuzzSuite}
+   * runs: the long lane's trees over conversions between an instant and a local time (VARKA-684).
+   */
+  public static final long ZONE_FUZZ_SEED = 20261126L;
+
+  /**
+   * The bound of the zone sequence's columns, microseconds about 142 years either side of 1970, so
+   * from before the years of a zone's table to past them. It is 2^52 less room for a literal and
+   * an offset: a local time then stays under {@code ConstDivide.EXACT_DIVIDEND_BOUND}, so that the
+   * grammar divides it, as {@code hour(ts)} does.
+   */
+  public static final long ZONE_COLUMN_BOUND = (1L << 52) - (1L << 37);
+
+  /** How many zones a tree of the zone sequence may read. */
+  public static final int ZONE_INDICES = 2;
+
+  /**
+   * The zones the fuzzers draw, the IR one and Spark's: no zone, a fixed offset, daylight saving, a
+   * change of half an hour, an offset of 45 minutes, a skipped day, and many changes in a year.
+   */
+  public static final List<String> FUZZ_ZONES = List.of("UTC", "+01:00", "America/Los_Angeles",
+      "Australia/Lord_Howe", "Asia/Kathmandu", "Pacific/Apia", "Africa/Casablanca");
 
   // The generator's magnitude bounds saturate rather than wrap, in *every* arm that combines
   // two of them - `boundsOf` and the generator alike. Four nested multiplies of a column's own
@@ -491,12 +519,10 @@ public final class VarkaIrGrammar {
       // No production draws a hash step yet (VARKA-337 10); its value spans its whole lane.
       case VarkaHashNodes.HashStep n -> throw new IllegalArgumentException(
           "a hash step, which no production draws: " + n);
-      case VarkaZoneNodes.ToLocal n -> throw new IllegalArgumentException(
-          "ToLocal has no production draw (VARKA-684): " + n);
-      case VarkaZoneNodes.ToInstant n -> throw new IllegalArgumentException(
-          "ToInstant has no production draw (VARKA-690): " + n);
-      case VarkaZoneNodes.ToInstantKept n -> throw new IllegalArgumentException(
-          "ToInstantKept has no production draw (VARKA-690): " + n);
+      // An instant and its local time are at most 18 hours apart.
+      case VarkaVectorIR.Zoned n -> new Bounds(
+          satAdd(boundsOf(n.operand()).value(), VarkaBatchArgs.MAX_OFFSET_MICROS),
+          guard(VarkaVectorIR.childrenOf(n)));
       // A condition as a value is 0 or 1; its condition's operands may hold producers.
       case CondValue n -> new Bounds(1L, guard(n.cond()));
       // Null everywhere, its vector zero, and no producer below it.
@@ -1744,7 +1770,16 @@ public final class VarkaIrGrammar {
    * rounding.
    */
   public static DrawnLong drawScaleDownShape(Random rnd) {
-    return drawLaneShape(rnd, LaneType.LONG, false, false, false, true);
+    return drawLaneShape(rnd, LaneType.LONG, false, false, false, true, 0);
+  }
+
+  /**
+   * Shape {@code k} of {@link #ZONE_FUZZ_SEED}'s sequence: {@link #drawLongShape}'s draw with two
+   * column leaves in three under a conversion between an instant and a local time, in one of
+   * {@link #ZONE_INDICES} zones, of the column or of its sum with a literal.
+   */
+  public static DrawnLong drawZoneShape(Random rnd) {
+    return drawLaneShape(rnd, LaneType.LONG, false, false, false, false, ZONE_INDICES);
   }
 
   private static DrawnLong drawLongShape(Random rnd, boolean nullingGuards) {
@@ -1775,17 +1810,18 @@ public final class VarkaIrGrammar {
 
   private static DrawnLong drawLaneShape(Random rnd, LaneType lane, boolean nullingGuards,
       boolean unsignedCompares, boolean wideProducts) {
-    return drawLaneShape(rnd, lane, nullingGuards, unsignedCompares, wideProducts, false);
+    return drawLaneShape(rnd, lane, nullingGuards, unsignedCompares, wideProducts, false, 0);
   }
 
   private static DrawnLong drawLaneShape(Random rnd, LaneType lane, boolean nullingGuards,
-      boolean unsignedCompares, boolean wideProducts, boolean scaleDowns) {
+      boolean unsignedCompares, boolean wideProducts, boolean scaleDowns, int zones) {
     int numInputs = 1 + rnd.nextInt(3);
     int numLiterals = rnd.nextInt(3);
     var shapes = new LongShapes(rnd, numInputs, numLiterals, nullingGuards, unsignedCompares,
         lane);
     shapes.wideProducts = wideProducts;
     shapes.scaleDowns = scaleDowns;
+    shapes.zones = zones;
     int depth = 1 + rnd.nextInt(4);
     List<VarkaVectorIR> roots;
     if (rnd.nextInt(5) == 0) {
@@ -2045,6 +2081,8 @@ public final class VarkaIrGrammar {
     private boolean wideProducts;
     /** Whether a value may be a scale-down of two masked leaves (VARKA-363). */
     private boolean scaleDowns;
+    /** How many zones a column may be converted in, or 0 for a sequence with none (VARKA-684). */
+    private int zones;
 
     private static final long[] WORD_COUNTS = {0, 1, 31, 32, 63};
     private static final long[] WORD_MASKS = {0xFFFFFFFFL, 0, -1};
@@ -2160,8 +2198,39 @@ public final class VarkaIrGrammar {
 
     private Gen column() {
       int ordinal = rnd.nextInt(numInputs);
+      if (zones > 0) {
+        return zoneColumn(new ColumnRef(ordinal, lane));
+      }
       return new Gen(new ColumnRef(ordinal, lane),
           lane == LaneType.LONG ? LONG_COLUMN_BOUND : narrowColumnBound(lane, ordinal));
+    }
+
+    /**
+     * {@code column}, or two times in three its conversion, half the time that of its sum with a
+     * literal where the shape has one: a computed operand, whose range is not a column's and whose
+     * index in a table no map holds (VARKA-688). The offset a {@link ToInstantKept} keeps is the
+     * zone's own at another column's instant, as the compiler builds it.
+     */
+    private Gen zoneColumn(ColumnRef column) {
+      if (rnd.nextInt(3) == 0) {
+        return new Gen(column, ZONE_COLUMN_BOUND);
+      }
+      int zone = rnd.nextInt(zones);
+      boolean sum = numLiterals > 0 && rnd.nextBoolean();
+      VarkaVectorIR operand = sum ? new IntArith(IntOp.ADD, Overflow.WRAP, column,
+          new LiteralSlot(rnd.nextInt(numLiterals), lane)) : column;
+      long bound = sum ? satAdd(ZONE_COLUMN_BOUND, literalBound) : ZONE_COLUMN_BOUND;
+      VarkaVectorIR converted = switch (rnd.nextInt(5)) {
+        case 0 -> new ToInstant(operand, zone, Resolve.EARLIER);
+        case 1 -> new ToInstant(operand, zone, Resolve.GAP_END);
+        case 2 -> {
+          var at = new ColumnRef(rnd.nextInt(numInputs), lane);
+          yield new ToInstantKept(operand,
+              new IntArith(IntOp.SUB, Overflow.WRAP, new ToLocal(at, zone), at), zone);
+        }
+        default -> new ToLocal(operand, zone);
+      };
+      return new Gen(converted, satAdd(bound, VarkaBatchArgs.MAX_OFFSET_MICROS));
     }
 
     private Gen leaf() {
