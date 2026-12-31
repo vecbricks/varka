@@ -108,7 +108,7 @@ final class VarkaNanosCompiler {
    * 16 nodes deep: the bucket alone takes 13.
    */
   static final String BETWEEN_MICROS_ORIGIN_REASON = "time_bucket of a nanosecond timestamp from an"
-      + " origin that is null or lies between two microseconds";
+      + " origin that is null, raises or lies between two microseconds";
 
   private static final Option<String> UTC = Option.apply("UTC");
 

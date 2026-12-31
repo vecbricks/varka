@@ -335,6 +335,7 @@ public final class VarkaNanosTwinSuite {
           var form = words(nanos, sql.formatted(nanos.sql()), true);
           assertEquals(twin.get(0), form.get(0), sql);
           var zero = (BitOp) ((NarrowLane) form.get(1)).child();
+          assertEquals(BitOpKind.AND, zero.op(), sql);
           assertEquals(new ColumnRef(0, LaneType.LONG), zero.left(), sql);
           assertInstanceOf(LiteralSlot.class, zero.right(), sql);
         }
