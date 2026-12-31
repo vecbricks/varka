@@ -1377,5 +1377,5 @@ map's median over the spill's:
   (`sql/varka/.agents/measurements.md`); the rule asks only which side of 1 they are on.
 - **Not read:** an EPYC 7763, which has no AVX-512. The 256 bits here are a 9V74 that has it, held to
   32-byte vectors by `-XX:MaxVectorSize=32`.
-- The laptop's loops had said 0.92 at eight lanes and 0.95 at four, so the kernels gain more than the
-  loops did.
+- The laptop's loops had said 0.92 at eight lanes and 0.95 at four. The kernels here gain more, but on
+  other CPUs, so whether the kernel or the CPU makes the difference is not known.

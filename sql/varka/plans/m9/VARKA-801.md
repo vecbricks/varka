@@ -508,14 +508,15 @@ at its first attempt, left results files named by the class they drew:
 `dev/varka_bench_diff.py` on the first two files ends with "not compared: 176 row(s) are not of one
 known CPU class" and exit 3. On the committed 7763 file and the first it compares, exit 0, and opens
 with "0 commit(s) only in old, 1037 only in new; 4.8 days apart" and the warnings past one day and
-of another master. GitHub deletes the three runs' artifacts on 30 and 31 March 2027. The files are
-kept by the rows that read them, each once and as the run wrote it:
+of another master. GitHub deletes the three runs' artifacts on 30 and 31 March 2027. Each file is
+kept once, as the run wrote it, by the row that reads it. The first is committed with this text; the
+others are part of the change that adds row 869's readings, and are owed until it merges:
 
 - 52921840369: `results/VARKA-686-index-epyc9v74avx512-256bit-results.txt`, row 686's index map.
 - 52798605492: `results/VARKA-686-table-fields-epyc7763-results.txt`, and from its second job, on a
-  Xeon 6975P-C, `results/VARKA-686-table-casts-6975p-c-results.txt`. Both come with row 869.
+  Xeon 6975P-C, `results/VARKA-686-table-casts-6975p-c-results.txt`.
 - 52817844199: `VarkaTimestampFieldsBaselineBenchmark-jdk25-runner-epyc9v45-results.txt` in
-  `sql/core/benchmarks`, the first baseline of its class. It comes with row 869 too.
+  `sql/core/benchmarks`, the first baseline of its class.
 
 **Predictions.**
 
