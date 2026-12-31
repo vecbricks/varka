@@ -19,13 +19,14 @@ package org.apache.spark.sql.execution.varka;
 
 import java.util.concurrent.atomic.LongAdder;
 
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.IntRangeOps;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.LongRangeOps;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMemorySanitizer;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMemoryViolation;
 import org.apache.spark.sql.vectorized.ArrowColumnVector;
 
 /**
- * The range of a batch's column of longs: from the vector where it carries one ({@link
+ * The range of a batch's column of longs or of ints: from the vector where it carries one ({@link
  * VarkaRangedArrowColumnVector}), and by a pass over the rows where it does not.
  *
  * <p>A range that leaves out a live row gives that row another row's offset from UTC, and nothing
@@ -47,20 +48,21 @@ public final class VarkaColumnRange {
    * never the range it carries.
    *
    * @param column the vector whose buffers the addresses are
+   * @param wide whether the column holds longs; otherwise it holds ints, which are widened
    */
-  public static boolean of(ArrowColumnVector column, long srcData, long srcValidity,
+  public static boolean of(ArrowColumnVector column, boolean wide, long srcData, long srcValidity,
       int srcNullCount, int length, long[] out) {
-    return of(column, srcData, srcValidity, srcNullCount, length, out,
+    return of(column, wide, srcData, srcValidity, srcNullCount, length, out,
         VarkaMemorySanitizer.ENABLED);
   }
 
   /** The same with the check of a carried range named, so that a test has it in any JVM. */
-  public static boolean of(ArrowColumnVector column, long srcData, long srcValidity,
+  public static boolean of(ArrowColumnVector column, boolean wide, long srcData, long srcValidity,
       int srcNullCount, int length, long[] out, boolean check) {
     if (length > 0 && srcNullCount < length) {
       if (column instanceof VarkaRangedArrowColumnVector ranged) {
         if (check) {
-          verify(ranged, srcData, srcValidity, srcNullCount, length, out);
+          verify(ranged, wide, srcData, srcValidity, srcNullCount, length, out);
         }
         out[0] = ranged.least();
         out[1] = ranged.greatest();
@@ -69,13 +71,20 @@ public final class VarkaColumnRange {
       }
       PASSES.increment();
     }
-    return LongRangeOps.leastAndGreatest(srcData, srcValidity, srcNullCount, length, out);
+    return pass(wide, srcData, srcValidity, srcNullCount, length, out);
+  }
+
+  private static boolean pass(boolean wide, long srcData, long srcValidity, int srcNullCount,
+      int length, long[] out) {
+    return wide
+        ? LongRangeOps.leastAndGreatest(srcData, srcValidity, srcNullCount, length, out)
+        : IntRangeOps.leastAndGreatest(srcData, srcValidity, srcNullCount, length, out);
   }
 
   /** Fails where a live row of {@code ranged} is outside the range it carries. */
-  private static void verify(VarkaRangedArrowColumnVector ranged, long srcData, long srcValidity,
-      int srcNullCount, int length, long[] out) {
-    LongRangeOps.leastAndGreatest(srcData, srcValidity, srcNullCount, length, out);
+  private static void verify(VarkaRangedArrowColumnVector ranged, boolean wide, long srcData,
+      long srcValidity, int srcNullCount, int length, long[] out) {
+    pass(wide, srcData, srcValidity, srcNullCount, length, out);
     if (out[0] < ranged.least() || out[1] > ranged.greatest()) {
       // The one throwable no fallback catches: any other would send the batch to the row path.
       throw new VarkaMemoryViolation("the range a column carries, [" + ranged.least() + ", "

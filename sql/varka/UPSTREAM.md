@@ -149,12 +149,13 @@ the suite's name in backticks, the word case, and the case's whole name in doubl
   zone with no data runs on Spark's row path. Read the reason that the entry's `check()` gives, and
   decide whether the layout is to hold such rules.
 
-## 8. The Arrow cache's bounds of a timestamp column hold every live value
+## 8. The Arrow cache's bounds of a timestamp or date column hold every live value
 
 * **Upstream.** `ArrowCachedBatch` keeps five statistics a column, in the order lower bound, upper
   bound, null count, row count and size. For `TIMESTAMP` and `TIMESTAMP_NTZ` the bounds are the
-  least and the greatest live value, in microseconds and not rounded, from both of the cache's
-  writers. Spark reads them only to skip batches, where a looser bound would be right too.
+  least and the greatest live value, in microseconds and not rounded, and for `DATE` the least and
+  the greatest day, as ints, from both of the cache's writers. Spark reads them only to skip
+  batches, where a looser bound would be right too.
 * **Version.** The behaviour of the Spark this repository holds (5.0.0-SNAPSHOT).
 * **Issue.** None: it is how the cache computes them.
 * **Varka depends on it** in `VarkaRangedArrowColumnVector`, which reads the row by position, and
@@ -162,8 +163,9 @@ the suite's name in backticks, the word case, and the case's whole name in doubl
   that left out a live value would be a wrong answer that nothing reports.
 * **Pin.** `VarkaCachedRangeSuite` case "a column written from rows carries each batch's own range"
   and `VarkaCachedRangeSuite` case "a column written from columnar batches carries each batch's own
-  range". With the memory sanitizer on, every batch of every suite is compared too.
-* **When upstream changes it.** Both cases fail. Set the default of
+  range", and for `DATE` the case "a DATE column carries each batch's own range, from either
+  writer". With the memory sanitizer on, every batch of every suite is compared too.
+* **When upstream changes it.** These cases fail. Set the default of
   `spark.sql.codegen.varka.cachedRange.enabled` to false until the reader follows the new row.
 
 ## 9. The nanosecond timestamps are a preview behind a flag (SPARK-56822)
