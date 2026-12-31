@@ -697,6 +697,20 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
     s"if(dt IS NULL OR $divisor IS NULL, NULL, try_divide(dt, $divisor) IS NOT NULL)"
 
   /**
+   * The domain of `try_multiply(dt, x)` and `try_divide(dt, x)`. Spark's error is a NULL there
+   * and the kernel nulls that lane, so no clause of Spark's is left, only the window of the
+   * bounded L2D and D2L: the count's bound first and alone, then the bound of a result that is
+   * not NULL. The other forms of the conversions take every value, so a run without the window
+   * drops the domain (`VarkaMatrixRuns.atRunDomain`).
+   */
+  private def dtTryDomain(function: String, factor: String): String = {
+    val b = VarkaMatrixRuns.intervalSecondsBound(VarkaMatrixRuns.CREDIT)
+    val result = s"$function(dt, $factor)"
+    s"CAST(dt AS BIGINT) BETWEEN -$b AND $b AND if(dt IS NULL OR $factor IS NULL, NULL, " +
+      s"$result IS NULL OR CAST($result AS BIGINT) BETWEEN -$b AND $b)"
+  }
+
+  /**
    * The interval rows of the floating arithmetic family (VARKA-342): a year-month or day-time
    * interval times a FLOAT or DOUBLE factor, and either over it. In a method, so the
    * suite's constructor stays within the JVM's 64 KB method limit.
@@ -722,6 +736,9 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
       domain = Some(dtProductDomain("x"))),
     Row("dt * f", "the float factor widened exactly, then the same",
       domain = Some(dtProductDomain("f"))),
+    Row("try_multiply(dt, x)", "as `dt * x`, with the lane where Spark raises NULL; the bounded "
+      + "conversions still decline a count or a product past their window",
+      domain = Some(dtTryDomain("try_multiply", "x"))),
     Row("ym / x", "the double quotient, rounded to the months by HALF_UP; a zero divisor of "
       + "either sign declines its batch",
       domain = Some(ymQuotientDomain("x"))),
@@ -732,7 +749,10 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
       + "null where the row engine raises)",
       domain = Some(dtQuotientDomain("x"))),
     Row("dt / f", "the float divisor widened exactly, then the same",
-      domain = Some(dtQuotientDomain("f")))
+      domain = Some(dtQuotientDomain("f"))),
+    Row("try_divide(dt, x)", "as `dt / x`, with a zero divisor's lane NULL as every lane where "
+      + "Spark raises; the bounded conversions' window is the same",
+      domain = Some(dtTryDomain("try_divide", "x")))
   )
 
   /**

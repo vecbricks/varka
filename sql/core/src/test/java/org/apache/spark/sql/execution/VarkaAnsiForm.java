@@ -394,6 +394,14 @@ public final class VarkaAnsiForm {
         "dt / f")) {
       out.put(sql + "\t" + FALSE_AND, sql.contains("/") ? ymQuotientGuard : ymProductGuard);
     }
+    // The try_ forms of the day-time pair null the lanes Spark raises on, and keep the window of
+    // the bounded L2D and D2L, which the left side of an AND does not qualify either.
+    String tryWindow = "the bounded conversions' window declines the extremes batch with "
+        + "VALUE_RANGE from the day-time count's extreme lanes, which the left side of the AND "
+        + "rejected";
+    for (String sql : List.of("try_multiply(dt, x)", "try_divide(dt, x)")) {
+      out.put(sql + "\t" + FALSE_AND, tryWindow);
+    }
     // A bigint, a decimal, a day-time interval's whole units or a TIME's whole seconds, narrowed
     // to a narrow type, or the TINYINT bit of a bigint, as a COALESCE argument beside a narrow
     // column: a narrow choice in a long kernel, which has no lowering there (VARKA-332.md 10.1).
