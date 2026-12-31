@@ -34,12 +34,29 @@ batch, and a field in the same kernel stops with them. This row gives them one.
    a minimum and a maximum of longs beside them. `operator_census.json` has no cell for either, and
    AVX2 has no instruction for them. Part b's allocation test reads the three kernels.
 
-**The library.** `vechrono` (`main` at ce23bbd) has no table of local times: its issue #93 asks for
-one, and no branch holds it. So there is nothing to port, and this design can serve #93. *Taken:*
-from its `ZoneTable`, as row 686 did, the buckets, the word of two offsets, the packing with a
-cursor, and that a zone whose changes clash has no table; from its `ToInstant`, that the gap's end
-is found from the window and not from the change's instant. *Different:* the instants' table enters
-a change in one bucket and this one in each bucket its window meets.
+**The library.** The owner decided on 30 December 2026 that `vechrono` gets this table before Varka
+does. It has it now (`main` at ca04924): `LocalTable` is the data, `TableLookup.Loops` the lookup by
+gathers, `LocalTable.rows` that by loads, and `ZoneInstants` chooses among the forms. Part a was
+written before that, so it was read again against it.
+
+*The same,* so ported by being equal: the buckets are the instants' table's; a bucket holds the end
+of its window and the word of both offsets, and the start is the end less their difference; a window
+over an edge is in both buckets; the changes are taken by their windows and not by their instants;
+two windows in a bucket leave a zone without a table; `EARLIER` and `KEPT` read the same end. Both
+algorithms were run in Python over the system's 484 zones, around every window, at both sides of
+every edge of either table and at random: 40.9 million answers by the three rules, and none
+differed.
+
+*Different,* each for a reason of Varka's:
+
+| `vechrono` | here | why |
+| :--- | :--- | :--- |
+| seconds, buckets of 2^19 s, offsets in seconds | microseconds, 2^39, units of 64 microseconds | a kernel's lane is microseconds, and one word holds no two offsets of them; row 686 has the same |
+| no loop for `GAP_END`: its `LocalTableTest.layout` shows that the words give it | the third rule, from the same words | `CAST(d AS TIMESTAMP)` is `LocalDate.atStartOfDay(zone)` |
+| a second lookup for the offset of the result | none | a `TIMESTAMP` is the instant alone |
+| `LATER` | none | no expression of Spark's here asks for it |
+| a batch that goes past 1900 to 2100 is answered by the table, and each valid row outside searched for after it (`BLOCKS`) | the batch declines | a kernel has no search, and the instants' table declines too (`VarkaBatchRanges.insideTable`); the row engine answers the batch |
+| two lanes take a load a row | no table there | `VARKA-686.md` 4.7: the scalar form is its part e |
 
 ## 3. The design
 
@@ -178,7 +195,7 @@ b for row 686's parts b and c. No Java runs on the laptop: GitHub is the first t
 
 ### 5.1 Part a: the table's data and its proof
 
-**Branch:** `varka-693a-local-table`, from `varka-686c-ladder`. Nothing calls the table yet.
+**Branch:** `varka-693c-local-table`, from `varka-686f-index-map`. Nothing calls the table yet.
 `VarkaZoneLocalTableSuite`, JUnit 5, `ownJvm`:
 
 | test | the failure only it catches |
@@ -290,21 +307,28 @@ forms and, over four years, eight steps against the table.
 
 | question | options | recommended | built, or the default |
 | :--- | :--- | :--- | :--- |
-| the library has no such table (its issue #93) | (a) Varka first, and #93 takes this design; (b) wait for the library | (a) | (a) |
+| the library has no such table (its issue #93) | (a) Varka first, and #93 takes this design; (b) the library first | (a) | **Answered on 30 December 2026: (b).** The library has it, and part a was compared with it (section 2) |
 | where the table starts for the gap's end and the kept offset, whose eight steps cost more calls than the table | (a) after eight steps, as for every node, until row 691 has times; (b) after two steps for these two, now | (a): a rule by node with no measurement would be a guess | (a) |
 
 ## 8. Sequencing
 
-This file first, then parts a, b and c, each a pull request. Rows 669 to 671 bring more expressions
-over the same two nodes, and get the table with no work of their own.
+The library first, by the owner's answer (section 7), and it is done. Then parts a, b and c, each a
+pull request on the one before it, from `varka-686f-index-map`, which has the index maps of row
+686's part f and the functions of rows 669 to 671. Those bring more expressions over the same two
+nodes, and get the table with no work of their own.
+
+The first builds, `varka-693a-local-table` and `varka-693b-local-kernels`, were stopped for the
+library and are replaced by the branches below.
 
 ## 9. Outcome
 
-### Part a, built on `varka-693a-local-table`, 30 December 2026
+### Part a, built on `varka-693c-local-table`, 31 December 2026
 
 The table of local times, its data in the reference and in production, its proof and its suite. It
 is written without a JVM: no Java of it has been compiled or run.
 
+- **Against `vechrono`** (section 2): no line of the data changed. One case of its tests was missing
+  here and is added, a window that starts where the next bucket does.
 - **The proof holds** under both pinned solvers, 11 checks, each solver under a second. The
   committed file was rendered by a script that runs `zoneLocalBucket()` as Python, and which gives
   `zone_bucket.smt2` byte for byte from `zoneBucket()`. `VarkaProofFilesSuite` compares it in CI.

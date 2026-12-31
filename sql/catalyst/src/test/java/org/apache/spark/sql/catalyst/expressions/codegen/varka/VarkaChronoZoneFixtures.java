@@ -24,6 +24,7 @@ import java.time.LocalTime;
 import java.time.Month;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
+import java.time.ZonedDateTime;
 import java.time.zone.ZoneOffsetTransition;
 import java.time.zone.ZoneOffsetTransitionRule;
 import java.time.zone.ZoneOffsetTransitionRule.TimeDefinition;
@@ -36,6 +37,8 @@ import java.util.List;
 import java.util.function.BiConsumer;
 
 import static org.junit.jupiter.api.Assertions.fail;
+
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChronoZoneChanges.Rule;
 
 /**
  * The rules the zone suites test with: those of every zone of the running JVM, and made-up ones
@@ -329,6 +332,33 @@ final class VarkaChronoZoneFixtures {
   static LocalDateTime local(long micros) {
     return LocalDateTime.ofEpochSecond(Math.floorDiv(micros, 1_000_000L),
         (int) Math.floorMod(micros, 1_000_000L) * 1000, ZoneOffset.UTC);
+  }
+
+  /** An offset of microseconds as java.time's, or null for a value that is none. */
+  private static ZoneOffset offset(long micros) {
+    return micros % 1_000_000L == 0 && Math.abs(micros) <= VarkaChronoZoneChanges.MAX_OFFSET_MICROS
+        ? ZoneOffset.ofTotalSeconds((int) (micros / 1_000_000L)) : null;
+  }
+
+  /** java.time's instant of one local time, both in microseconds, as {@code kept} an offset. */
+  static long javaInstant(RuleSet set, Rule rule, long local, long kept) {
+    LocalDateTime time = local(local);
+    ZoneOffsetTransition change = set.rules().getTransition(time);
+    if (rule == Rule.GAP_END && change != null && change.isGap()) {
+      return change.toEpochSecond() * 1_000_000L;
+    }
+    if (set.ids().isEmpty()) {
+      // Made-up rules have no zone id to call the methods below with.
+      boolean keeps = rule == Rule.KEPT && change != null && change.isOverlap()
+          && change.getOffsetAfter().equals(offset(kept));
+      ZoneOffset offset = change == null ? set.rules().getOffset(time)
+          : keeps ? change.getOffsetAfter() : change.getOffsetBefore();
+      return local - offset.getTotalSeconds() * 1_000_000L;
+    }
+    ZoneId zone = ZoneId.of(set.id());
+    ZonedDateTime zoned = rule == Rule.KEPT
+        ? ZonedDateTime.ofLocal(time, zone, offset(kept)) : time.atZone(zone);
+    return micros(zoned.toInstant());
   }
 
   /** An instant of java.time in microseconds. */

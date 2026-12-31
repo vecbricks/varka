@@ -17,6 +17,8 @@
 
 package org.apache.spark.sql.catalyst.expressions.codegen.varka;
 
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaZoneNodes.Resolve;
+
 /**
  * The offsets of a zone from 1900 to 2100 as a table that a kernel looks each row up in, for a
  * batch of instants that spans more changes of offset than a kernel has steps for. A lookup costs
@@ -32,6 +34,15 @@ package org.apache.spark.sql.catalyst.expressions.codegen.varka;
  * <p>The layout is that of {@code ZoneTable} for microseconds in the library {@code vechrono}.
  * {@code sql/varka/proofs/zone_bucket.smt2} proves that no long reads outside the table, and that a
  * word gives its two offsets back.
+ *
+ * <p>A zone has a second table, of the same size and the same buckets, for the way back: {@link
+ * #packLocal} writes it, and its buckets are of local times. A change is not one point of that line
+ * but a window, the local times it skips (a gap) or repeats (an overlap): from the change's instant
+ * plus the lesser of its two offsets to before the instant plus the greater. A bucket that meets
+ * the window holds the window's end where the table of instants has the change, and the same word.
+ * The start is the end less the difference of the offsets. A window can meet two buckets, and then
+ * both hold it. {@code sql/varka/proofs/zone_local_bucket.smt2} proves that each rule for a gap and
+ * an overlap reads its instant from that.
  */
 public final class VarkaZoneTable {
 
@@ -62,6 +73,12 @@ public final class VarkaZoneTable {
 
   /** The units of {@link #UNIT_SHIFT} in a second. */
   public static final int UNITS_A_SECOND = 15_625;
+
+  /** A change before this has no local time in the table: its window ends by {@link #ORIGIN}. */
+  public static final long LOCAL_CHANGES_FROM = ORIGIN - VarkaBatchArgs.MAX_OFFSET_MICROS;
+
+  /** Nor has a change from this on: its window starts at {@link #LIMIT} or later. */
+  public static final long LOCAL_CHANGES_UNTIL = LIMIT + VarkaBatchArgs.MAX_OFFSET_MICROS;
 
   private static final int MAX_OFFSET_SECONDS =
       (int) (VarkaBatchArgs.MAX_OFFSET_MICROS / VarkaChronoZoneChanges.MICROS);
@@ -130,6 +147,34 @@ public final class VarkaZoneTable {
   }
 
   /**
+   * The instant of a local time that the table of local times at {@code args[first]} {@link
+   * #covers}, by {@code rule}: what each lane of a kernel computes.
+   */
+  public static long toInstant(Resolve rule, long[] args, int first, long local) {
+    int at = first + 2 * index(local);
+    long end = args[at];
+    long before = offsetMicros(args[at + 1], false);
+    long after = offsetMicros(args[at + 1], true);
+    return switch (rule) {
+      case EARLIER -> local - (local >= end ? after : before);
+      // A time in a gap counts as the gap's start, whose instant by the offset before it is the
+      // change's. An overlap has its end there, which no time before the end is cut to.
+      case GAP_END -> local >= end ? local - after
+          : Math.min(local, end - Math.max(after - before, 0)) - before;
+    };
+  }
+
+  /** As {@link #toInstant}, by the offset {@code kept} in an overlap that has it. */
+  public static long toInstantKept(long[] args, int first, long local, long kept) {
+    int at = first + 2 * index(local);
+    long before = offsetMicros(args[at + 1], false);
+    long after = offsetMicros(args[at + 1], true);
+    // From the start of an overlap on, but from the end of a gap.
+    long from = kept == after ? args[at] - Math.max(before - after, 0) : args[at];
+    return local - (local >= from ? after : before);
+  }
+
+  /**
    * Writes the table of a zone to {@code args} from {@code first} on, all {@link #LONGS} of it.
    * It allocates nothing, and it is meant to run once for a zone and not for a batch.
    *
@@ -142,10 +187,7 @@ public final class VarkaZoneTable {
    *     is not one offset more than there are changes
    */
   public static boolean pack(long[] at, int[] offsetSeconds, long[] args, int first) {
-    if (offsetSeconds.length != at.length + 1) {
-      throw VarkaErrors.illegalArgument(
-          offsetSeconds.length + " offsets for " + at.length + " changes");
-    }
+    requireOneOffsetMore(at, offsetSeconds);
     for (int i = 0; i < at.length; i++) {
       if (!covers(at[i], at[i]) || (i > 0 && at[i] <= at[i - 1])) {
         throw VarkaErrors.illegalArgument("a change out of range or out of order: " + at[i]);
@@ -163,6 +205,68 @@ public final class VarkaZoneTable {
       }
     }
     return true;
+  }
+
+  /**
+   * Writes the table of a zone's local times, as {@link #pack} writes that of its instants.
+   *
+   * @param at the instants of the zone's changes from {@link #LOCAL_CHANGES_FROM} to before {@link
+   *     #LOCAL_CHANGES_UNTIL}, ascending. Those with no local time in the table are passed over.
+   * @param offsetSeconds the offset before the first of them, then the one from each on
+   * @return false if some bucket meets the windows of two changes. The zone then has no such table,
+   *     and what was written is not one.
+   * @throws IllegalArgumentException if a change is out of the range, if a window starts before the
+   *     end of the one before it, or if there is not one offset more than there are changes
+   */
+  public static boolean packLocal(long[] at, int[] offsetSeconds, long[] args, int first) {
+    requireOneOffsetMore(at, offsetSeconds);
+    for (int i = 0; i < at.length; i++) {
+      if (at[i] < LOCAL_CHANGES_FROM || at[i] >= LOCAL_CHANGES_UNTIL
+          || (i > 0 && windowStart(at, offsetSeconds, i) < windowEnd(at, offsetSeconds, i - 1))) {
+        throw VarkaErrors.illegalArgument("a change out of range or out of order: " + at[i]);
+      }
+    }
+    int next = 0;
+    while (next < at.length && windowEnd(at, offsetSeconds, next) <= ORIGIN) {
+      next++;
+    }
+    int count = at.length;
+    while (count > next && windowStart(at, offsetSeconds, count - 1) >= LIMIT) {
+      count--;
+    }
+    for (int bucket = 0; bucket < BUCKETS; bucket++) {
+      long bucketEnd = ORIGIN + ((bucket + 1L) << SHIFT);
+      // No window before this one reaches into the bucket.
+      boolean change = next < count && windowStart(at, offsetSeconds, next) < bucketEnd;
+      long end = change ? windowEnd(at, offsetSeconds, next) : VarkaBatchArgs.NEVER;
+      args[first + 2 * bucket] = end;
+      args[first + 2 * bucket + 1] =
+          word(offsetSeconds[next], offsetSeconds[change ? next + 1 : next]);
+      if (change && end <= bucketEnd) {
+        next++;
+        if (next < count && windowStart(at, offsetSeconds, next) < bucketEnd) {
+          return false;
+        }
+      }
+    }
+    return true;
+  }
+
+  /** The first local time that change {@code i} skips or repeats. */
+  private static long windowStart(long[] at, int[] offsetSeconds, int i) {
+    return at[i] + Math.min(offsetSeconds[i], offsetSeconds[i + 1]) * VarkaChronoZoneChanges.MICROS;
+  }
+
+  /** The first local time past those that change {@code i} skips or repeats. */
+  private static long windowEnd(long[] at, int[] offsetSeconds, int i) {
+    return at[i] + Math.max(offsetSeconds[i], offsetSeconds[i + 1]) * VarkaChronoZoneChanges.MICROS;
+  }
+
+  private static void requireOneOffsetMore(long[] at, int[] offsetSeconds) {
+    if (offsetSeconds.length != at.length + 1) {
+      throw VarkaErrors.illegalArgument(
+          offsetSeconds.length + " offsets for " + at.length + " changes");
+    }
   }
 
   private static boolean inBucket(long[] at, int next, int bucket) {
