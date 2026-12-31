@@ -52,17 +52,19 @@ import com.sun.management.HotSpotDiagnosticMXBean;
  * are one enum, {@link FloorMod7}, rather than two booleans that could both be set at once and
  * leave the emitter to prefer one silently.
  *
- * <p><b>One field is reachable from SQL; the rest are test-only.</b>
+ * <p><b>A few fields are reachable from SQL; the rest are test-only.</b>
  * {@link #useAVX} has a session configuration in front of it,
  * {@code spark.sql.codegen.varka.emit.useAVX}, because which division lowering is right is a
  * property of the machine; the session resolves it from the driver's JVM where the conf asks for
- * that ({@code VarkaSessionEmit.of}, {@link VarkaHostIsa}), never here. Every other field on this
- * record is set by a suite, a fuzz iteration or a benchmark arm through a test hook, and no
+ * that ({@code VarkaSessionEmit.of}, {@link VarkaHostIsa}), never here. {@code VarkaSessionEmit}
+ * lists the others that a session sets, by a configuration or by its host. Every field besides
+ * those is set by a suite, a fuzz iteration or a benchmark arm through a test hook, and no
  * configuration reaches it. The distinction decides what the bytes oracle has to pin: the
  * emissions a user can select are pinned per value in {@code emitted_bytes.json}'s
  * {@code option_arms}, and the test-only ones are covered by the defaults, with
  * {@code VarkaEmittedBytesSuite}'s opt-in audit recording which of them move bytes at all.
- * A field that gains a configuration has to gain a pinned arm with it.
+ * A field that gains a configuration has to gain a pinned arm with it;
+ * {@link #exactRefusalStatus} has none yet.
  *
  * <p><b>Two fields exist to break the emitter.</b> {@link #misdescribeAdd} and
  * {@link #misdescribeWordLiveness} feed it a wrong descriptor and an inverted liveness verdict

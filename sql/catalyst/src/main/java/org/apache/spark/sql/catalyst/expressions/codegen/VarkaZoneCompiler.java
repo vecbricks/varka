@@ -260,8 +260,8 @@ final class VarkaZoneCompiler {
                   c, to, t, TWO_LANE_TIME_TRUNCATE_REASON, sink));
       case Cast c when VarkaTypes.isLtz(c.dataType())
           && VarkaTypes.isNtz(c.child().dataType()) ->
-          // The same in every mode too: a result that is no long raises in each of them, and
-          // the batch of such a row declines.
+          // The same in every mode too: a batch with a result that is no long declines, and the
+          // row engine raises, or answers null for a try_cast.
           () -> VarkaNodeCompiler.compileNode(c.child(), inputs, literals, sink)
               .flatMap(t -> toInstant(c, c.timeZoneId(), t, Resolve.EARLIER, sink));
       case Cast c when VarkaTypes.isLtz(c.dataType())

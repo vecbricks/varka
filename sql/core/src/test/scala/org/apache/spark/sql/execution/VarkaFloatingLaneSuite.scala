@@ -322,9 +322,10 @@ class VarkaFloatingLaneSuite extends QueryTest with VarkaSharedSessions with Var
     }
   }
 
-  test("a date filter forwards unread DOUBLE and FLOAT columns through the compaction") {
-    // The filter reads only the dates; the floating columns are copied by their width, eight bytes
-    // or four, now that a lane reads their Arrow vectors.
+  test("a date filter forwards unread DOUBLE and FLOAT columns") {
+    // The filter reads only the dates. This plan ends in rows, so the selected rows of the floating
+    // columns are read out of their Arrow vectors; `VarkaFilterExecSuite` tests the compaction of a
+    // DOUBLE column. A FLOAT one takes the copy of four bytes that an INT one does.
     checkFused("SELECT x1, x2, f1, f2 FROM $t WHERE d > d2")
   }
 

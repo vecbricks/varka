@@ -362,8 +362,8 @@ three rows' parts is in `VARKA-668.md`, section 8.
 
 ## 9. Outcome
 
-**Part a is built** on the branch `varka-671a-differences`, by the build sheet with one change. No
-part of it has been compiled or run yet.
+**Part a is built** on the branch `varka-671a-differences`, by the build sheet with one change. On
+master since 31 December 2026 (#2597).
 
 *The depth of an hour's count over a date.* The depths of section 2 leave out the operands. A
 `DATE` operand adds four nodes, the cast to `TIMESTAMP`, and makes the tree one of two lanes, whose
@@ -399,8 +399,8 @@ microseconds an hour leaves the dividend past 2^52. `EpochUnits.floorDivide` cut
 halves and corrects by the rests, for 1,000 and 1,000,000 alone. It would replace the two divisions
 of a `MILLISECOND` or `SECOND` by one, on products of 32-bit halves that Varka has no node for.
 
-**Part b is built** on the branch `varka-671b-interval-column`, by section 3.1 with one change. It
-has not been compiled or run yet.
+**Part b is built** on the branch `varka-671b-interval-column`, by section 3.1 with one change. On
+master since 31 December 2026 (#2597).
 
 *The negation.* `ts - dt` arrives as a sum with `UnaryMinus(dt)`, which the interval family
 compiles by its own checked negation. It declines the least interval as the plan's guard would, is
@@ -438,8 +438,8 @@ other skip the new coverage rows need, as under `zoneForm=ONE`, follows the firs
 two words, with one carry by the sign; a timestamp here is one word of microseconds, and the checked
 sum is the whole of that step. `VChrono.toInstantKept` is the rule `ToInstantKept` has already.
 
-**Part c is built** on the branch `varka-671c-month-interval`, by section 3.1. It has not been
-compiled or run yet.
+**Part c is built** on the branch `varka-671c-month-interval`, by section 3.1. On master
+since 31 December 2026 (#2597).
 
 *The range rule's proof.* `AddMonths` has its rule in `VarkaOperandRange`: the ends are the least day
 moved by the least count and the greatest by the greatest. Section 4 names `range_analysis.smt2`.
@@ -490,7 +490,7 @@ too. Under `zoneForm=ONE` the skips hold one row of each family, which part c do
 *Against vechrono.* Nothing is taken: its main sources move no value by months.
 
 **Part d is built** on the branch `varka-671d-months-between`, for every kind of zone, within the cap
-of 16. It has not been compiled or run yet.
+of 16. On master since 31 December 2026 (#2597).
 
 *The depth.* Section 2 counts about 24 for the tree of 3.1. Two changes, neither of which changes a
 value, bring it down.
@@ -548,7 +548,7 @@ deep in place of 12, and `CAST(ts + dt AS DATE)` 16 in place of 19: part e. `mon
 *Against vechrono.* Nothing is taken: its main sources have no difference in months.
 
 **Part e is built** on the branch `varka-671e-shorter-days`: part d's division in every form of parts
-a and b that counts whole days. It is not in section 4. It has not been compiled or run yet.
+a and b that counts whole days. It is not in section 4. On master since 31 December 2026 (#2597).
 
 *What changes.* `wholeDaysOf` is now `wholeUnitsOf`, for a day or a week. It replaces `truncDivLong`
 in `ts + dt`, `ts - dt` and `timestampdiff` by every unit from a millisecond to a week. The quotient
@@ -615,7 +615,7 @@ holds it.
 *Against vechrono.* As in part a: its `TruncatedTo.wholeUnits` shifts and then divides, rounding down.
 
 **Part f is built** on the branch `varka-671f-cap-32`: the chain cap of question 1. It is not in
-section 4. It has not been compiled or run yet.
+section 4. On master since 31 December 2026 (#2597).
 
 *The rule.* `VarkaEmitBudget.capOf` gives 32 (`INT_LONG_MAX_CHAIN_DEPTH`) to a tree that holds the
 int and the long lane and no other, where the long vector has 256 bits or more

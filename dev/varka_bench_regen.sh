@@ -204,6 +204,9 @@ esac
 bits=$((width * 8))
 narrow_file="$dir/$klass-jdk25-${bits}bit-results.txt"
 prov="$dir/$klass-jdk25-provenance.txt"
+# The committed provenance is of the wide file, so a run that leaves that file writes its own into
+# the narrow file's header alone.
+[ "$wide_run" -eq 1 ] || { prov="$(mktemp)"; trap 'rm -f "$prov"' EXIT; }
 
 load="$(cut -d' ' -f1 /proc/loadavg)"
 if [ "$force" -eq 0 ] && awk -v l="$load" 'BEGIN { exit !(l > 1.0) }'; then
@@ -249,8 +252,10 @@ cpu="$("$(dirname "$0")/varka_datapath.sh" --cpu)"
   echo "pinned to:   $pin_desc"
   echo "load at start: $load"
   echo "canary:      $canary"
-  echo "wide run:    SPARK_GENERATE_BENCHMARK_FILES=1 ${runner[*]} build/sbt" \
-    "$module/Test/runMain $fqcn"
+  if [ "$wide_run" -eq 1 ]; then
+    echo "wide run:    SPARK_GENERATE_BENCHMARK_FILES=1 ${runner[*]} build/sbt" \
+      "$module/Test/runMain $fqcn"
+  fi
   if [ "$narrow" -eq 1 ]; then
     echo "narrow run:  ${runner[*]} build/sbt \"project $module\"" \
       "'set Test/javaOptions += \"-XX:MaxVectorSize=$width\"' \"Test/runMain $fqcn\""
@@ -333,7 +338,10 @@ echo
 # went into three committed files before anyone remarked on it.
 echo "== invariants =="
 gate_rc=0
-for f in ${wide_run:+"$wide"} ${narrow:+"$narrow_file"}; do
+for f in "$wide" "$narrow_file"; do
+  # Only what this run wrote.
+  { [ "$f" = "$wide" ] && [ "$wide_run" -eq 1 ]; } \
+    || { [ "$f" = "$narrow_file" ] && [ "$narrow" -eq 1 ]; } || continue
   [ -f "$f" ] || continue
   "$(dirname "$0")/varka_bench_gate.py" "$f" || gate_rc=1
 done
@@ -341,4 +349,4 @@ done
 echo
 [ "$wide_run" -eq 1 ] && echo "wrote: $wide"
 [ "$narrow" -eq 1 ] && echo "wrote: $narrow_file"
-echo "wrote: $prov"
+if [ "$wide_run" -eq 1 ]; then echo "wrote: $prov"; fi

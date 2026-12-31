@@ -324,11 +324,10 @@ public class VarkaLongLaneThroughputBenchmark extends VarkaSqlBenchmarkBase {
           "SELECT i FROM varka_long_pairs_big WHERE i > 50000",
           "SELECT l FROM varka_long_pairs_big WHERE l > 5000050000", BIG_ROWS);
 
-      // Which half of a filter costs the lane: the comparison, or the surviving column's
-      // compaction? The four cases cross them. A Varka filter compacts every forwarded column
-      // to the selected rows, a four-byte one by `SelectionVectorOps.compactInts` and an
-      // eight-byte one by `compactLongs`. If the cost follows the *output* column rather than the
-      // compared one, that is the compaction and not the lane.
+      // Which half of a filter costs the lane: the comparison, or the read of the surviving
+      // column? The four cases cross them. These plans end in rows, so the selected rows of the
+      // forwarded column are read out of its Arrow vector, with no compaction. If the cost follows
+      // the *output* column rather than the compared one, that is the read and not the lane.
       section("filter: where the lane's cost is, " + BIG_ROWS + " rows", () -> {
         VarkaBenchmark benchmark = benchmark(
             "compare and output crossed over " + BIG_ROWS + " Arrow-cached rows", BIG_ROWS)

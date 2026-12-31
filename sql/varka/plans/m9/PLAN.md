@@ -158,7 +158,8 @@ entries and rows 654 and 661 add the new types.
    daylight-saving zone the kernels of the fields, of the casts and of the sum with an interval
    decline no batch.
 3. **G3:** at least nine tenths of the (entry, type) pairs over `DATE`, `TIMESTAMP_NTZ`, `TIME`
-   and the two interval types fused (203 of 278 today, so 251), and at least two thirds of the
+   and the two interval types fused (203 of 278 on 27 November 2026, where nine tenths is 251; 265
+   of 291 on 31 December 2026, where it is 262, `VARKA-672.md`), and at least two thirds of the
    microsecond temporal casts fused or declined with their reason: the 42 legal pairs of
    `m8/casts.tsv` with a temporal side, plus `TIMESTAMP_LTZ`'s pairs row 654 adds (23).
    *27 November 2026:* milestone 9's census counts the seven date functions that take a `DATE`
