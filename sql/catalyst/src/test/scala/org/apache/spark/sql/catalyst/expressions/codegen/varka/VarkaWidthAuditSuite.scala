@@ -640,9 +640,11 @@ class VarkaWidthAuditSuite extends SparkFunSuite with VarkaTestWatchdog {
   /**
    * The shapes the defaults' unknown emit level declines, the known limit of a host that may lack
    * AVX512DQ (VARKA-343): the BIGINT conversions to FLOAT and DOUBLE and the floating ones to
-   * BIGINT, over a bare column or under a decimal's widening, time_from_seconds over a DOUBLE
-   * or FLOAT, whose last step is that conversion (part 343b3), as timestamp_seconds' is, and the
-   * casts between a TIMESTAMP and a floating type, which hold one. Any other shape
+   * BIGINT, over a bare column or under a decimal's widening; time_from_seconds over a DOUBLE
+   * or FLOAT, whose last step is that conversion (part 343b3), as timestamp_seconds' is; the
+   * casts between a TIMESTAMP and a floating type, which hold one; and a day-time interval times
+   * or over a DOUBLE or FLOAT, plain or in the try_ form, which converts its count of microseconds
+   * to a DOUBLE first and the rounded result back (VARKA-342, VARKA-665). Any other shape
    * declining for that reason is a new limit and fails, where the committed census does not
    * record it.
    */
@@ -652,7 +654,8 @@ class VarkaWidthAuditSuite extends SparkFunSuite with VarkaTestWatchdog {
     "CAST(x AS BIGINT)", "try_cast(x AS BIGINT)", "CAST(f AS BIGINT)", "try_cast(f AS BIGINT)",
     "time_from_seconds(x)", "time_from_seconds(f)",
     "timestamp_seconds(x)", "timestamp_seconds(f)",
-    "CAST(ts AS DOUBLE)", "CAST(ts AS FLOAT)", "CAST(x AS TIMESTAMP)", "CAST(f AS TIMESTAMP)")
+    "CAST(ts AS DOUBLE)", "CAST(ts AS FLOAT)", "CAST(x AS TIMESTAMP)", "CAST(f AS TIMESTAMP)",
+    "dt * x", "dt * f", "dt / x", "dt / f", "try_multiply(dt, x)", "try_divide(dt, x)")
 
   /**
    * The declines the committed census records for one width, shape to the reason the file keeps
@@ -765,10 +768,10 @@ class VarkaWidthAuditSuite extends SparkFunSuite with VarkaTestWatchdog {
     // serve on the host it runs on, which no width choice explains - unless the committed
     // census records that decline for this width. Since the part-form widening load (VARKA-329)
     // the only ones recorded are `unknownLevelShapes`' (the BIGINT conversions to FLOAT and
-    // DOUBLE, the floating ones to BIGINT and time_from_seconds over a floating value),
-    // which only an x86 session's level fuses (VARKA-343, part 343L) and the defaults' unknown
-    // level, the one the audit emits at, declines: the known limit, not a width's. Every other
-    // decline fails.
+    // DOUBLE, the floating ones to BIGINT, the seconds functions over a floating value, the
+    // casts between a TIMESTAMP and one, and a day-time interval times or over one), which only an
+    // x86 session's level fuses (VARKA-343, part 343L) and the defaults' unknown level, the one
+    // the audit emits at, declines: the known limit, not a width's. Every other decline fails.
     val recorded = recordedDeclines(census.preferredBits)
     // A row only an x86 session's level fuses (VARKA-343, part 343L) declines at the
     // defaults' unknown level, which the audit emits at: the known limit, not a width's.

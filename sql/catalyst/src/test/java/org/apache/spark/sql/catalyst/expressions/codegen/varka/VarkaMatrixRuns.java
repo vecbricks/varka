@@ -417,15 +417,16 @@ public final class VarkaMatrixRuns {
 
   /**
    * The rows whose one guard is the bounded forms' window: a long or the microseconds of a
-   * {@code TIMESTAMP} converted to a double, and a {@code try_cast} to {@code BIGINT} or a
-   * {@code timestamp_seconds} of a floating value, whose own range guard only nulls a lane.
-   * Another form guards nothing there, so the recorded domain stands only where
-   * {@link #boundedForms} holds.
+   * {@code TIMESTAMP} converted to a double, and a {@code try_cast} to {@code BIGINT}, a
+   * {@code timestamp_seconds} of a floating value or a {@code try_} product or quotient of a
+   * day-time interval by a double, whose own guards only null a lane. Another form guards nothing
+   * there, so the recorded domain stands only where {@link #boundedForms} holds.
    */
   private static final Set<String> WINDOW_ONLY_ROWS =
       Set.of("CAST(l AS DOUBLE)", "CAST(ts AS DOUBLE)", "CAST(ts AS FLOAT)",
           "try_cast(x AS BIGINT)", "try_cast(f AS BIGINT)",
-          "timestamp_seconds(x)", "timestamp_seconds(f)");
+          "timestamp_seconds(x)", "timestamp_seconds(f)",
+          "try_multiply(dt, x)", "try_divide(dt, x)");
 
   /**
    * The domain of {@code floor(x)} and {@code ceil(x)} to a bigint under the bounded forms: the
