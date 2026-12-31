@@ -324,14 +324,14 @@ A form is *fused* where the compiler fuses it at emit level 2, the level an x86 
 | `IntegerType` (`int`) | INT | 100 | 82 | 0 | semantics 18 | 0 | 177 |
 | `LongType` (`bigint`) | LONG | 91 | 73 | 3 | semantics 15 | 0 | 139 |
 | `FloatType` (`float`) | FLOAT | 65 | 51 | 3 | plumbing 1, semantics 10 | 0 | 82 |
-| `DoubleType` (`double`) | DOUBLE | 101 | 87 | 3 | semantics 11 | 0 | 136 |
-| `DecimalType` (`dec`) | LONG, words per value: 1 to precision 18, 2 to precision 38 | 72 | 29 | 19 | plumbing 1, semantics 23 | 3 | 234: 110 to precision 18, 124 at precision 19 to 38 |
+| `DoubleType` (`double`) | DOUBLE | 101 | 87 | 3 | semantics 11 | 0 | 138 |
+| `DecimalType` (`dec`) | LONG, words per value: 1 to precision 18, 2 to precision 38 | 72 | 29 | 19 | plumbing 1, semantics 23 | 3 | 245: 110 to precision 18, 135 at precision 19 to 38 |
 | `DateType` (`date`) | INT | 66 | 56 | 2 | semantics 8 | 0 | 131 |
 | `TimestampNTZType` (`ntz`) | LONG | 63 | 61 | 2 |  | 0 | 96 |
 | `TimeType` (`time`) | LONG | 52 | 47 | 3 | semantics 2 | 0 | 63 |
-| `YearMonthIntervalType` (`ym`) | INT | 54 | 50 | 1 | semantics 3 | 0 | 59 |
-| `DayTimeIntervalType` (`dt`) | LONG | 56 | 51 | 2 | semantics 3 | 0 | 55 |
-| `TimestampType` (`ltz`) | LONG | 75 | 69 | 3 | plumbing 1, semantics 2 | 0 | 112 |
+| `YearMonthIntervalType` (`ym`) | INT | 54 | 50 | 1 | semantics 3 | 0 | 60 |
+| `DayTimeIntervalType` (`dt`) | LONG | 56 | 51 | 2 | semantics 3 | 0 | 57 |
+| `TimestampType` (`ltz`) | LONG | 76 | 72 | 2 | semantics 2 | 0 | 120 |
 | `TimestampNTZNanosType` (`ntz_ns`) | LONG, SHORT | 65 | 0 | 0 | plumbing 24, semantics 41 | 0 | 0 |
 | `TimestampLTZNanosType` (`ltz_ns`) | LONG, SHORT | 64 | 0 | 0 | plumbing 24, semantics 40 | 0 | 0 |
 
@@ -345,7 +345,7 @@ One row per section of Spark's function registry, and per family of the operator
 | predicate | 16 | 5 | 16 | 1 | bool, dec, ntz_ns, ltz_ns | 329, 331, 333, 334, 336, 338, 341, 347, 348, 359, 497, 656, 699 |
 | math | 62 | 44 | 54 | 4 | bool, byte, short, int, bigint, float, double, dec, time, ym, dt, ntz_ns, ltz_ns | 30, 95, 103, 104, 329, 330, 341, 342, 344, 346, 348, 349, 351, 359, 361, 362, 363, 577, 656, 699 |
 | bitwise | 13 | 13 | 13 | 0 |  |  |
-| datetime | 57 | 13 | 52 | 1 | byte, short, int, bigint, dec, ym, ltz, ntz_ns, ltz_ns | 103, 329, 339, 340, 343, 351, 657, 664, 667, 668, 670, 672, 673, 675, 699 |
+| datetime | 57 | 13 | 52 | 1 | byte, short, int, bigint, dec, ym, ltz, ntz_ns, ltz_ns | 103, 329, 339, 340, 343, 351, 657, 664, 667, 668, 669, 670, 672, 673, 675, 699 |
 | hash | 2 | 0 | 2 | 2 | dec, ntz_ns, ltz_ns | 337, 359, 368, 667, 699 |
 | conversion | 12 | 0 | 12 | 11 | bool, bigint, float, double, dec, date, ntz, time, dt, ltz, ntz_ns, ltz_ns | 28, 332, 338, 340, 343, 350, 364, 365, 366, 368, 657, 669, 674 |
 | misc | 2 | 2 | 2 | 0 |  |  |
@@ -370,40 +370,39 @@ One matrix per evaluation mode, rows the source type and columns the target, eac
 
 | from \ to | `bool` | `byte` | `short` | `int` | `bigint` | `float` | `double` | `dec` | `date` | `ntz` | `time` | `ym` | `dt` | `ltz` | `ntz_ns` | `ltz_ns` |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| `bool` | = | fused | fused | fused | fused | fused | fused | 2 of 5 |  |  |  |  |  | fused |  |  |
+| `bool` | = | fused | fused | fused | fused | fused | fused | 2 of 6 |  |  |  |  |  | fused |  |  |
 | `byte` | fused | = | fused | fused | fused | fused | fused | fused |  |  |  | fused | fused | fused |  |  |
 | `short` | fused | fused | = | fused | fused | fused | fused | fused |  |  |  | fused | fused | fused |  |  |
 | `int` | fused | fused | fused | = | fused | fused | fused | fused |  |  |  | fused | fused | fused |  |  |
-| `bigint` | fused | fused | fused | fused | = | fused | fused | 4 of 5 |  |  |  | fused | fused | fused |  |  |
-| `float` | fused | fused | fused | fused | fused | = | fused | 2 of 5 |  |  |  |  |  | fused |  |  |
-| `double` | fused | fused | fused | fused | fused | fused | = | 2 of 5 |  |  |  |  |  | fused |  |  |
-| `dec` | 2 of 5 | 2 of 5 | 2 of 5 | 2 of 5 | 2 of 5 | 1 of 5 | 2 of 5 | 11 of 20 |  |  |  | declined | declined | 2 of 5 |  |  |
+| `bigint` | fused | fused | fused | fused | = | fused | fused | 5 of 6 |  |  |  | fused | fused | fused |  |  |
+| `float` | fused | fused | fused | fused | fused | = | fused | 2 of 6 |  |  |  |  |  | fused |  |  |
+| `double` | fused | fused | fused | fused | fused | fused | = | 2 of 6 |  |  |  |  |  | fused |  |  |
+| `dec` | 2 of 6 | 2 of 6 | 2 of 6 | 2 of 6 | 2 of 6 | 1 of 6 | 2 of 6 | 16 of 30 |  |  |  | declined | declined | 5 of 6 |  |  |
 | `date` | declined | declined | declined | declined | declined | declined | declined | declined | = | fused |  |  |  | fused | fused | fused |
 | `ntz` |  |  |  |  |  |  |  |  | fused | = | fused |  |  | fused | fused | fused |
 | `time` |  | fused | fused | fused | fused |  |  | declined |  | fused | 3 of 6 |  |  | fused | fused | fused |
 | `ym` |  | fused | fused | fused | fused |  |  | fused |  |  |  | fused |  |  |  |  |
 | `dt` |  | fused | fused | fused | fused |  |  | declined |  |  |  |  | 36 of 90 |  |  |  |
-| `ltz` | fused | fused | fused | fused | fused | fused | fused | 2 of 5 | fused | declined | declined |  |  | = | fused | fused |
+| `ltz` | fused | fused | fused | fused | fused | fused | fused | fused | fused | fused | fused |  |  | = | fused | fused |
 | `ntz_ns` |  |  |  |  |  |  |  |  | fused | fused | fused |  |  | fused | fused | fused |
 | `ltz_ns` |  |  |  |  |  |  |  |  | fused | fused | fused |  |  | fused | fused | fused |
 
 
-* `bool` to `dec` (select), 2 of 5 forms; declined: BOOLEAN to DECIMAL precision 19 to 38
-* `bigint` to `dec` (scale up), 4 of 5 forms; declined: BIGINT to DECIMAL precision 19 to 38
-* `float` to `dec` (shortest digits), 2 of 5 forms; declined: FLOAT to DECIMAL precision 19 to 38
-* `double` to `dec` (shortest digits), 2 of 5 forms; declined: DOUBLE to DECIMAL precision 19 to 38
-* `dec` to `bool` (test), 2 of 5 forms; declined: DECIMAL precision 19 to 38 to BOOLEAN
-* `dec` to `byte` (truncation), 2 of 5 forms; declined: DECIMAL precision 19 to 38 to TINYINT
-* `dec` to `short` (truncation), 2 of 5 forms; declined: DECIMAL precision 19 to 38 to SMALLINT
-* `dec` to `int` (truncation), 2 of 5 forms; declined: DECIMAL precision 19 to 38 to INT
-* `dec` to `bigint` (truncation), 2 of 5 forms; declined: DECIMAL precision 19 to 38 to BIGINT
-* `dec` to `float` (rounding), 1 of 5 forms; declined: DECIMAL to precision 18 to FLOAT; DECIMAL precision 19 to 38 to FLOAT
-* `dec` to `double` (rounding), 2 of 5 forms; declined: DECIMAL precision 19 to 38 to DOUBLE
-* `dec` to `dec` (rescale), 11 of 20 forms; declined: DECIMAL precision 19 to 38 to DECIMAL to precision 18; DECIMAL precision 19 to 38 to DECIMAL precision 19 to 38
-* `dec` to `ltz` (scale up), 2 of 5 forms; declined: DECIMAL precision 19 to 38 to TIMESTAMP
+* `bool` to `dec` (select), 2 of 6 forms; declined: BOOLEAN to DECIMAL precision 19 to 38
+* `bigint` to `dec` (scale up), 5 of 6 forms; declined: BIGINT to DECIMAL precision 19 to 38
+* `float` to `dec` (shortest digits), 2 of 6 forms; declined: FLOAT to DECIMAL precision 19 to 38
+* `double` to `dec` (shortest digits), 2 of 6 forms; declined: DOUBLE to DECIMAL precision 19 to 38
+* `dec` to `bool` (test), 2 of 6 forms; declined: DECIMAL precision 19 to 38 to BOOLEAN
+* `dec` to `byte` (truncation), 2 of 6 forms; declined: DECIMAL precision 19 to 38 to TINYINT
+* `dec` to `short` (truncation), 2 of 6 forms; declined: DECIMAL precision 19 to 38 to SMALLINT
+* `dec` to `int` (truncation), 2 of 6 forms; declined: DECIMAL precision 19 to 38 to INT
+* `dec` to `bigint` (truncation), 2 of 6 forms; declined: DECIMAL precision 19 to 38 to BIGINT
+* `dec` to `float` (rounding), 1 of 6 forms; declined: DECIMAL to precision 18 to FLOAT; DECIMAL precision 19 to 38 to FLOAT
+* `dec` to `double` (rounding), 2 of 6 forms; declined: DECIMAL precision 19 to 38 to DOUBLE
+* `dec` to `dec` (rescale), 16 of 30 forms; declined: DECIMAL precision 19 to 38 to DECIMAL to precision 18; DECIMAL precision 19 to 38 to DECIMAL precision 19 to 38
+* `dec` to `ltz` (scale up), 5 of 6 forms; declined: DECIMAL precision 19 to 38 to TIMESTAMP
 * `time` to `time` (relabel or truncation), 3 of 6 forms; declined: TIME(3) to TIME(0); TIME(6) to TIME(0); TIME(6) to TIME(3)
 * `dt` to `dt` (relabel or unit narrowing), 36 of 90 forms; declined: INTERVAL DAY to INTERVAL DAY TO HOUR; INTERVAL DAY to INTERVAL DAY TO MINUTE; INTERVAL DAY to INTERVAL HOUR; INTERVAL DAY to INTERVAL HOUR TO MINUTE; INTERVAL DAY to INTERVAL MINUTE; INTERVAL DAY TO HOUR to INTERVAL DAY; INTERVAL DAY TO HOUR to INTERVAL DAY TO MINUTE; INTERVAL DAY TO HOUR to INTERVAL HOUR; INTERVAL DAY TO HOUR to INTERVAL HOUR TO MINUTE; INTERVAL DAY TO HOUR to INTERVAL MINUTE; INTERVAL DAY TO MINUTE to INTERVAL DAY; INTERVAL DAY TO MINUTE to INTERVAL DAY TO HOUR; INTERVAL DAY TO MINUTE to INTERVAL HOUR; INTERVAL DAY TO MINUTE to INTERVAL HOUR TO MINUTE; INTERVAL DAY TO MINUTE to INTERVAL MINUTE; INTERVAL DAY TO SECOND to INTERVAL DAY; INTERVAL DAY TO SECOND to INTERVAL DAY TO HOUR; INTERVAL DAY TO SECOND to INTERVAL DAY TO MINUTE; INTERVAL DAY TO SECOND to INTERVAL HOUR; INTERVAL DAY TO SECOND to INTERVAL HOUR TO MINUTE; INTERVAL DAY TO SECOND to INTERVAL MINUTE; INTERVAL HOUR to INTERVAL DAY; INTERVAL HOUR to INTERVAL DAY TO HOUR; INTERVAL HOUR to INTERVAL DAY TO MINUTE; INTERVAL HOUR to INTERVAL HOUR TO MINUTE; INTERVAL HOUR to INTERVAL MINUTE; INTERVAL HOUR TO MINUTE to INTERVAL DAY; INTERVAL HOUR TO MINUTE to INTERVAL DAY TO HOUR; INTERVAL HOUR TO MINUTE to INTERVAL DAY TO MINUTE; INTERVAL HOUR TO MINUTE to INTERVAL HOUR; INTERVAL HOUR TO MINUTE to INTERVAL MINUTE; INTERVAL HOUR TO SECOND to INTERVAL DAY; INTERVAL HOUR TO SECOND to INTERVAL DAY TO HOUR; INTERVAL HOUR TO SECOND to INTERVAL DAY TO MINUTE; INTERVAL HOUR TO SECOND to INTERVAL HOUR; INTERVAL HOUR TO SECOND to INTERVAL HOUR TO MINUTE; INTERVAL HOUR TO SECOND to INTERVAL MINUTE; INTERVAL MINUTE to INTERVAL DAY; INTERVAL MINUTE to INTERVAL DAY TO HOUR; INTERVAL MINUTE to INTERVAL DAY TO MINUTE; INTERVAL MINUTE to INTERVAL HOUR; INTERVAL MINUTE to INTERVAL HOUR TO MINUTE; INTERVAL MINUTE TO SECOND to INTERVAL DAY; INTERVAL MINUTE TO SECOND to INTERVAL DAY TO HOUR; INTERVAL MINUTE TO SECOND to INTERVAL DAY TO MINUTE; INTERVAL MINUTE TO SECOND to INTERVAL HOUR; INTERVAL MINUTE TO SECOND to INTERVAL HOUR TO MINUTE; INTERVAL MINUTE TO SECOND to INTERVAL MINUTE; INTERVAL SECOND to INTERVAL DAY; INTERVAL SECOND to INTERVAL DAY TO HOUR; INTERVAL SECOND to INTERVAL DAY TO MINUTE; INTERVAL SECOND to INTERVAL HOUR; INTERVAL SECOND to INTERVAL HOUR TO MINUTE; INTERVAL SECOND to INTERVAL MINUTE
-* `ltz` to `dec` (rescale), 2 of 5 forms; declined: TIMESTAMP to DECIMAL precision 19 to 38
 
 
 </details>
@@ -413,40 +412,39 @@ One matrix per evaluation mode, rows the source type and columns the target, eac
 
 | from \ to | `bool` | `byte` | `short` | `int` | `bigint` | `float` | `double` | `dec` | `date` | `ntz` | `time` | `ym` | `dt` | `ltz` | `ntz_ns` | `ltz_ns` |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| `bool` | = | fused | fused | fused | fused | fused | fused | 2 of 5 |  |  |  |  |  |  |  |  |
+| `bool` | = | fused | fused | fused | fused | fused | fused | 2 of 6 |  |  |  |  |  |  |  |  |
 | `byte` | fused | = | fused | fused | fused | fused | fused | fused |  |  |  | fused | fused | fused |  |  |
 | `short` | fused | fused | = | fused | fused | fused | fused | fused |  |  |  | fused | fused | fused |  |  |
 | `int` | fused | fused | fused | = | fused | fused | fused | fused |  |  |  | fused | fused | fused |  |  |
-| `bigint` | fused | fused | fused | fused | = | fused | fused | 4 of 5 |  |  |  | fused | fused | fused |  |  |
-| `float` | fused | fused | fused | fused | fused | = | fused | 2 of 5 |  |  |  |  |  | fused |  |  |
-| `double` | fused | fused | fused | fused | fused | fused | = | 2 of 5 |  |  |  |  |  | fused |  |  |
-| `dec` | 2 of 5 | 2 of 5 | 2 of 5 | 2 of 5 | 2 of 5 | 1 of 5 | 2 of 5 | 11 of 20 |  |  |  | declined | declined | 2 of 5 |  |  |
+| `bigint` | fused | fused | fused | fused | = | fused | fused | 5 of 6 |  |  |  | fused | fused | fused |  |  |
+| `float` | fused | fused | fused | fused | fused | = | fused | 2 of 6 |  |  |  |  |  | fused |  |  |
+| `double` | fused | fused | fused | fused | fused | fused | = | 2 of 6 |  |  |  |  |  | fused |  |  |
+| `dec` | 2 of 6 | 2 of 6 | 2 of 6 | 2 of 6 | 2 of 6 | 1 of 6 | 2 of 6 | 16 of 30 |  |  |  | declined | declined | 5 of 6 |  |  |
 | `date` |  |  |  |  |  |  |  |  | = | fused |  |  |  | fused | fused | fused |
 | `ntz` |  |  |  |  |  |  |  |  | fused | = | fused |  |  | fused | fused | fused |
 | `time` |  | fused | fused | fused | fused |  |  | declined |  | fused | 3 of 6 |  |  | fused | fused | fused |
 | `ym` |  | fused | fused | fused | fused |  |  | fused |  |  |  | fused |  |  |  |  |
 | `dt` |  | fused | fused | fused | fused |  |  | declined |  |  |  |  | 36 of 90 |  |  |  |
-| `ltz` |  | fused | fused | fused | fused | fused | fused | 2 of 5 | fused | declined | declined |  |  | = | fused | fused |
+| `ltz` |  | fused | fused | fused | fused | fused | fused | fused | fused | fused | fused |  |  | = | fused | fused |
 | `ntz_ns` |  |  |  |  |  |  |  |  | fused | fused | fused |  |  | fused | fused | fused |
 | `ltz_ns` |  |  |  |  |  |  |  |  | fused | fused | fused |  |  | fused | fused | fused |
 
 
-* `bool` to `dec` (select), 2 of 5 forms; declined: BOOLEAN to DECIMAL precision 19 to 38
-* `bigint` to `dec` (scale up), 4 of 5 forms; declined: BIGINT to DECIMAL precision 19 to 38
-* `float` to `dec` (shortest digits), 2 of 5 forms; declined: FLOAT to DECIMAL precision 19 to 38
-* `double` to `dec` (shortest digits), 2 of 5 forms; declined: DOUBLE to DECIMAL precision 19 to 38
-* `dec` to `bool` (test), 2 of 5 forms; declined: DECIMAL precision 19 to 38 to BOOLEAN
-* `dec` to `byte` (truncation), 2 of 5 forms; declined: DECIMAL precision 19 to 38 to TINYINT
-* `dec` to `short` (truncation), 2 of 5 forms; declined: DECIMAL precision 19 to 38 to SMALLINT
-* `dec` to `int` (truncation), 2 of 5 forms; declined: DECIMAL precision 19 to 38 to INT
-* `dec` to `bigint` (truncation), 2 of 5 forms; declined: DECIMAL precision 19 to 38 to BIGINT
-* `dec` to `float` (rounding), 1 of 5 forms; declined: DECIMAL to precision 18 to FLOAT; DECIMAL precision 19 to 38 to FLOAT
-* `dec` to `double` (rounding), 2 of 5 forms; declined: DECIMAL precision 19 to 38 to DOUBLE
-* `dec` to `dec` (rescale), 11 of 20 forms; declined: DECIMAL precision 19 to 38 to DECIMAL to precision 18; DECIMAL precision 19 to 38 to DECIMAL precision 19 to 38
-* `dec` to `ltz` (scale up), 2 of 5 forms; declined: DECIMAL precision 19 to 38 to TIMESTAMP
+* `bool` to `dec` (select), 2 of 6 forms; declined: BOOLEAN to DECIMAL precision 19 to 38
+* `bigint` to `dec` (scale up), 5 of 6 forms; declined: BIGINT to DECIMAL precision 19 to 38
+* `float` to `dec` (shortest digits), 2 of 6 forms; declined: FLOAT to DECIMAL precision 19 to 38
+* `double` to `dec` (shortest digits), 2 of 6 forms; declined: DOUBLE to DECIMAL precision 19 to 38
+* `dec` to `bool` (test), 2 of 6 forms; declined: DECIMAL precision 19 to 38 to BOOLEAN
+* `dec` to `byte` (truncation), 2 of 6 forms; declined: DECIMAL precision 19 to 38 to TINYINT
+* `dec` to `short` (truncation), 2 of 6 forms; declined: DECIMAL precision 19 to 38 to SMALLINT
+* `dec` to `int` (truncation), 2 of 6 forms; declined: DECIMAL precision 19 to 38 to INT
+* `dec` to `bigint` (truncation), 2 of 6 forms; declined: DECIMAL precision 19 to 38 to BIGINT
+* `dec` to `float` (rounding), 1 of 6 forms; declined: DECIMAL to precision 18 to FLOAT; DECIMAL precision 19 to 38 to FLOAT
+* `dec` to `double` (rounding), 2 of 6 forms; declined: DECIMAL precision 19 to 38 to DOUBLE
+* `dec` to `dec` (rescale), 16 of 30 forms; declined: DECIMAL precision 19 to 38 to DECIMAL to precision 18; DECIMAL precision 19 to 38 to DECIMAL precision 19 to 38
+* `dec` to `ltz` (scale up), 5 of 6 forms; declined: DECIMAL precision 19 to 38 to TIMESTAMP
 * `time` to `time` (relabel or truncation), 3 of 6 forms; declined: TIME(3) to TIME(0); TIME(6) to TIME(0); TIME(6) to TIME(3)
 * `dt` to `dt` (relabel or unit narrowing), 36 of 90 forms; declined: INTERVAL DAY to INTERVAL DAY TO HOUR; INTERVAL DAY to INTERVAL DAY TO MINUTE; INTERVAL DAY to INTERVAL HOUR; INTERVAL DAY to INTERVAL HOUR TO MINUTE; INTERVAL DAY to INTERVAL MINUTE; INTERVAL DAY TO HOUR to INTERVAL DAY; INTERVAL DAY TO HOUR to INTERVAL DAY TO MINUTE; INTERVAL DAY TO HOUR to INTERVAL HOUR; INTERVAL DAY TO HOUR to INTERVAL HOUR TO MINUTE; INTERVAL DAY TO HOUR to INTERVAL MINUTE; INTERVAL DAY TO MINUTE to INTERVAL DAY; INTERVAL DAY TO MINUTE to INTERVAL DAY TO HOUR; INTERVAL DAY TO MINUTE to INTERVAL HOUR; INTERVAL DAY TO MINUTE to INTERVAL HOUR TO MINUTE; INTERVAL DAY TO MINUTE to INTERVAL MINUTE; INTERVAL DAY TO SECOND to INTERVAL DAY; INTERVAL DAY TO SECOND to INTERVAL DAY TO HOUR; INTERVAL DAY TO SECOND to INTERVAL DAY TO MINUTE; INTERVAL DAY TO SECOND to INTERVAL HOUR; INTERVAL DAY TO SECOND to INTERVAL HOUR TO MINUTE; INTERVAL DAY TO SECOND to INTERVAL MINUTE; INTERVAL HOUR to INTERVAL DAY; INTERVAL HOUR to INTERVAL DAY TO HOUR; INTERVAL HOUR to INTERVAL DAY TO MINUTE; INTERVAL HOUR to INTERVAL HOUR TO MINUTE; INTERVAL HOUR to INTERVAL MINUTE; INTERVAL HOUR TO MINUTE to INTERVAL DAY; INTERVAL HOUR TO MINUTE to INTERVAL DAY TO HOUR; INTERVAL HOUR TO MINUTE to INTERVAL DAY TO MINUTE; INTERVAL HOUR TO MINUTE to INTERVAL HOUR; INTERVAL HOUR TO MINUTE to INTERVAL MINUTE; INTERVAL HOUR TO SECOND to INTERVAL DAY; INTERVAL HOUR TO SECOND to INTERVAL DAY TO HOUR; INTERVAL HOUR TO SECOND to INTERVAL DAY TO MINUTE; INTERVAL HOUR TO SECOND to INTERVAL HOUR; INTERVAL HOUR TO SECOND to INTERVAL HOUR TO MINUTE; INTERVAL HOUR TO SECOND to INTERVAL MINUTE; INTERVAL MINUTE to INTERVAL DAY; INTERVAL MINUTE to INTERVAL DAY TO HOUR; INTERVAL MINUTE to INTERVAL DAY TO MINUTE; INTERVAL MINUTE to INTERVAL HOUR; INTERVAL MINUTE to INTERVAL HOUR TO MINUTE; INTERVAL MINUTE TO SECOND to INTERVAL DAY; INTERVAL MINUTE TO SECOND to INTERVAL DAY TO HOUR; INTERVAL MINUTE TO SECOND to INTERVAL DAY TO MINUTE; INTERVAL MINUTE TO SECOND to INTERVAL HOUR; INTERVAL MINUTE TO SECOND to INTERVAL HOUR TO MINUTE; INTERVAL MINUTE TO SECOND to INTERVAL MINUTE; INTERVAL SECOND to INTERVAL DAY; INTERVAL SECOND to INTERVAL DAY TO HOUR; INTERVAL SECOND to INTERVAL DAY TO MINUTE; INTERVAL SECOND to INTERVAL HOUR; INTERVAL SECOND to INTERVAL HOUR TO MINUTE; INTERVAL SECOND to INTERVAL MINUTE
-* `ltz` to `dec` (rescale), 2 of 5 forms; declined: TIMESTAMP to DECIMAL precision 19 to 38
 
 
 </details>
@@ -456,40 +454,39 @@ One matrix per evaluation mode, rows the source type and columns the target, eac
 
 | from \ to | `bool` | `byte` | `short` | `int` | `bigint` | `float` | `double` | `dec` | `date` | `ntz` | `time` | `ym` | `dt` | `ltz` | `ntz_ns` | `ltz_ns` |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| `bool` | = | fused | fused | fused | fused | fused | fused | 2 of 5 |  |  |  |  |  |  |  |  |
+| `bool` | = | fused | fused | fused | fused | fused | fused | 2 of 6 |  |  |  |  |  |  |  |  |
 | `byte` | fused | = | fused | fused | fused | fused | fused | fused |  |  |  | fused | fused | fused |  |  |
 | `short` | fused | fused | = | fused | fused | fused | fused | fused |  |  |  | fused | fused | fused |  |  |
 | `int` | fused | fused | fused | = | fused | fused | fused | fused |  |  |  | fused | fused | fused |  |  |
-| `bigint` | fused | fused | fused | fused | = | fused | fused | 4 of 5 |  |  |  | fused | fused | fused |  |  |
-| `float` | fused | fused | fused | fused | fused | = | fused | 2 of 5 |  |  |  |  |  | fused |  |  |
-| `double` | fused | fused | fused | fused | fused | fused | = | 2 of 5 |  |  |  |  |  | fused |  |  |
-| `dec` | 2 of 5 | 2 of 5 | 2 of 5 | 2 of 5 | 2 of 5 | 1 of 5 | 2 of 5 | 11 of 20 |  |  |  | declined | declined | 2 of 5 |  |  |
+| `bigint` | fused | fused | fused | fused | = | fused | fused | 5 of 6 |  |  |  | fused | fused | fused |  |  |
+| `float` | fused | fused | fused | fused | fused | = | fused | 2 of 6 |  |  |  |  |  | fused |  |  |
+| `double` | fused | fused | fused | fused | fused | fused | = | 2 of 6 |  |  |  |  |  | fused |  |  |
+| `dec` | 2 of 6 | 2 of 6 | 2 of 6 | 2 of 6 | 2 of 6 | 1 of 6 | 2 of 6 | 16 of 30 |  |  |  | declined | declined | 5 of 6 |  |  |
 | `date` |  |  |  |  |  |  |  |  | = | fused |  |  |  | fused | fused | fused |
 | `ntz` |  |  |  |  |  |  |  |  | fused | = | fused |  |  | fused | fused | fused |
 | `time` |  | fused | fused | fused | fused |  |  | declined |  | fused | 3 of 6 |  |  | fused | fused | fused |
 | `ym` |  | fused | fused | fused | fused |  |  | fused |  |  |  | fused |  |  |  |  |
 | `dt` |  | fused | fused | fused | fused |  |  | declined |  |  |  |  | 36 of 90 |  |  |  |
-| `ltz` |  | fused | fused | fused | fused | fused | fused | 2 of 5 | fused | declined | declined |  |  | = | fused | fused |
+| `ltz` |  | fused | fused | fused | fused | fused | fused | fused | fused | fused | fused |  |  | = | fused | fused |
 | `ntz_ns` |  |  |  |  |  |  |  |  | fused | fused | fused |  |  | fused | fused | fused |
 | `ltz_ns` |  |  |  |  |  |  |  |  | fused | fused | fused |  |  | fused | fused | fused |
 
 
-* `bool` to `dec` (select), 2 of 5 forms; declined: BOOLEAN to DECIMAL precision 19 to 38
-* `bigint` to `dec` (scale up), 4 of 5 forms; declined: BIGINT to DECIMAL precision 19 to 38
-* `float` to `dec` (shortest digits), 2 of 5 forms; declined: FLOAT to DECIMAL precision 19 to 38
-* `double` to `dec` (shortest digits), 2 of 5 forms; declined: DOUBLE to DECIMAL precision 19 to 38
-* `dec` to `bool` (test), 2 of 5 forms; declined: DECIMAL precision 19 to 38 to BOOLEAN
-* `dec` to `byte` (truncation), 2 of 5 forms; declined: DECIMAL precision 19 to 38 to TINYINT
-* `dec` to `short` (truncation), 2 of 5 forms; declined: DECIMAL precision 19 to 38 to SMALLINT
-* `dec` to `int` (truncation), 2 of 5 forms; declined: DECIMAL precision 19 to 38 to INT
-* `dec` to `bigint` (truncation), 2 of 5 forms; declined: DECIMAL precision 19 to 38 to BIGINT
-* `dec` to `float` (rounding), 1 of 5 forms; declined: DECIMAL to precision 18 to FLOAT; DECIMAL precision 19 to 38 to FLOAT
-* `dec` to `double` (rounding), 2 of 5 forms; declined: DECIMAL precision 19 to 38 to DOUBLE
-* `dec` to `dec` (rescale), 11 of 20 forms; declined: DECIMAL precision 19 to 38 to DECIMAL to precision 18; DECIMAL precision 19 to 38 to DECIMAL precision 19 to 38
-* `dec` to `ltz` (scale up), 2 of 5 forms; declined: DECIMAL precision 19 to 38 to TIMESTAMP
+* `bool` to `dec` (select), 2 of 6 forms; declined: BOOLEAN to DECIMAL precision 19 to 38
+* `bigint` to `dec` (scale up), 5 of 6 forms; declined: BIGINT to DECIMAL precision 19 to 38
+* `float` to `dec` (shortest digits), 2 of 6 forms; declined: FLOAT to DECIMAL precision 19 to 38
+* `double` to `dec` (shortest digits), 2 of 6 forms; declined: DOUBLE to DECIMAL precision 19 to 38
+* `dec` to `bool` (test), 2 of 6 forms; declined: DECIMAL precision 19 to 38 to BOOLEAN
+* `dec` to `byte` (truncation), 2 of 6 forms; declined: DECIMAL precision 19 to 38 to TINYINT
+* `dec` to `short` (truncation), 2 of 6 forms; declined: DECIMAL precision 19 to 38 to SMALLINT
+* `dec` to `int` (truncation), 2 of 6 forms; declined: DECIMAL precision 19 to 38 to INT
+* `dec` to `bigint` (truncation), 2 of 6 forms; declined: DECIMAL precision 19 to 38 to BIGINT
+* `dec` to `float` (rounding), 1 of 6 forms; declined: DECIMAL to precision 18 to FLOAT; DECIMAL precision 19 to 38 to FLOAT
+* `dec` to `double` (rounding), 2 of 6 forms; declined: DECIMAL precision 19 to 38 to DOUBLE
+* `dec` to `dec` (rescale), 16 of 30 forms; declined: DECIMAL precision 19 to 38 to DECIMAL to precision 18; DECIMAL precision 19 to 38 to DECIMAL precision 19 to 38
+* `dec` to `ltz` (scale up), 5 of 6 forms; declined: DECIMAL precision 19 to 38 to TIMESTAMP
 * `time` to `time` (relabel or truncation), 3 of 6 forms; declined: TIME(3) to TIME(0); TIME(6) to TIME(0); TIME(6) to TIME(3)
 * `dt` to `dt` (relabel or unit narrowing), 36 of 90 forms; declined: INTERVAL DAY to INTERVAL DAY TO HOUR; INTERVAL DAY to INTERVAL DAY TO MINUTE; INTERVAL DAY to INTERVAL HOUR; INTERVAL DAY to INTERVAL HOUR TO MINUTE; INTERVAL DAY to INTERVAL MINUTE; INTERVAL DAY TO HOUR to INTERVAL DAY; INTERVAL DAY TO HOUR to INTERVAL DAY TO MINUTE; INTERVAL DAY TO HOUR to INTERVAL HOUR; INTERVAL DAY TO HOUR to INTERVAL HOUR TO MINUTE; INTERVAL DAY TO HOUR to INTERVAL MINUTE; INTERVAL DAY TO MINUTE to INTERVAL DAY; INTERVAL DAY TO MINUTE to INTERVAL DAY TO HOUR; INTERVAL DAY TO MINUTE to INTERVAL HOUR; INTERVAL DAY TO MINUTE to INTERVAL HOUR TO MINUTE; INTERVAL DAY TO MINUTE to INTERVAL MINUTE; INTERVAL DAY TO SECOND to INTERVAL DAY; INTERVAL DAY TO SECOND to INTERVAL DAY TO HOUR; INTERVAL DAY TO SECOND to INTERVAL DAY TO MINUTE; INTERVAL DAY TO SECOND to INTERVAL HOUR; INTERVAL DAY TO SECOND to INTERVAL HOUR TO MINUTE; INTERVAL DAY TO SECOND to INTERVAL MINUTE; INTERVAL HOUR to INTERVAL DAY; INTERVAL HOUR to INTERVAL DAY TO HOUR; INTERVAL HOUR to INTERVAL DAY TO MINUTE; INTERVAL HOUR to INTERVAL HOUR TO MINUTE; INTERVAL HOUR to INTERVAL MINUTE; INTERVAL HOUR TO MINUTE to INTERVAL DAY; INTERVAL HOUR TO MINUTE to INTERVAL DAY TO HOUR; INTERVAL HOUR TO MINUTE to INTERVAL DAY TO MINUTE; INTERVAL HOUR TO MINUTE to INTERVAL HOUR; INTERVAL HOUR TO MINUTE to INTERVAL MINUTE; INTERVAL HOUR TO SECOND to INTERVAL DAY; INTERVAL HOUR TO SECOND to INTERVAL DAY TO HOUR; INTERVAL HOUR TO SECOND to INTERVAL DAY TO MINUTE; INTERVAL HOUR TO SECOND to INTERVAL HOUR; INTERVAL HOUR TO SECOND to INTERVAL HOUR TO MINUTE; INTERVAL HOUR TO SECOND to INTERVAL MINUTE; INTERVAL MINUTE to INTERVAL DAY; INTERVAL MINUTE to INTERVAL DAY TO HOUR; INTERVAL MINUTE to INTERVAL DAY TO MINUTE; INTERVAL MINUTE to INTERVAL HOUR; INTERVAL MINUTE to INTERVAL HOUR TO MINUTE; INTERVAL MINUTE TO SECOND to INTERVAL DAY; INTERVAL MINUTE TO SECOND to INTERVAL DAY TO HOUR; INTERVAL MINUTE TO SECOND to INTERVAL DAY TO MINUTE; INTERVAL MINUTE TO SECOND to INTERVAL HOUR; INTERVAL MINUTE TO SECOND to INTERVAL HOUR TO MINUTE; INTERVAL MINUTE TO SECOND to INTERVAL MINUTE; INTERVAL SECOND to INTERVAL DAY; INTERVAL SECOND to INTERVAL DAY TO HOUR; INTERVAL SECOND to INTERVAL DAY TO MINUTE; INTERVAL SECOND to INTERVAL HOUR; INTERVAL SECOND to INTERVAL HOUR TO MINUTE; INTERVAL SECOND to INTERVAL MINUTE
-* `ltz` to `dec` (rescale), 2 of 5 forms; declined: TIMESTAMP to DECIMAL precision 19 to 38
 
 
 </details>
@@ -769,7 +766,8 @@ The *Switches* column names the family switches that keep the row off Varka, eac
 | `d + ym` | `calendar` | `unix_date(d) BETWEEN -719162 AND 2932896 AND ym BETWEEN INTERVAL '-2048-0' YEAR TO MONTH AND INTERVAL '2047-0' YEAR TO MONTH` | the interval's month count, under the same range | vector |
 | `d - ym` | `calendar`, `interval` | `unix_date(d) BETWEEN -719162 AND 2932896 AND ym BETWEEN INTERVAL '-2047-0' YEAR TO MONTH AND INTERVAL '2048-0' YEAR TO MONTH` | the negated count under the range, so the bounds change sides | vector |
 | `make_ym_interval(year(d), month(d))` | `calendar`, `interval` | `unix_date(d) BETWEEN -719162 AND 2932896` | `m + 12 * y`, two checked operations in every mode, neither of which bounded operands can overflow | vector |
-| `make_ym_interval(year(d), month(d)) * 2` | `calendar`, `interval` | `unix_date(d) BETWEEN -719162 AND 2932896` | a checked multiply, so bounded operands again: `ym * 2` over a stored interval column declines | vector |
+| `make_ym_interval(year(d), month(d)) * 2` | `calendar`, `interval` | `unix_date(d) BETWEEN -719162 AND 2932896` | a checked multiply whose bounded operands take the check off | vector |
+| `ym * 3` | `interval` | `ym BETWEEN INTERVAL '-59652323-6' YEAR TO MONTH AND INTERVAL '59652323-6' YEAR TO MONTH` | a stored interval column times an integral literal: the count is guarded to the ints whose product fits, exactly, and the multiply wraps; a column factor declines | not audited |
 | `make_ym_interval(i, i)` | `interval` | `i BETWEEN -165191049 AND 165191049` | over int columns a range guard on the years, inside which the product by twelve is exact, and a checked sum: a count past the int declines the batch in every mode, and the row engine raises | vector |
 | `try_abs(ym)` | `interval` |  | NULL on the one count whose negation overflows, where `abs(ym)` declines the batch | vector |
 | `try_negative(ym)` | `interval` |  | NULL on the least count in every mode | vector |
@@ -1441,12 +1439,16 @@ The *Switches* column names the family switches that keep the row off Varka, eac
 | `minute(ltzy)` | `zone` |  | as hour(ltzy) | not emitted: minute or second of a timestamp, on an x86 host whose 64-bit species have two lanes or fewer and whose long-to-double conversions fall back (no AVX512DQ): the fused form divides by a long constant three times, and that form ran slower than the row path there (VARKA-668) |
 | `second(ltzy)` | `zone` |  | as hour(ltzy) | not emitted: minute or second of a timestamp, on an x86 host whose 64-bit species have two lanes or fewer and whose long-to-double conversions fall back (no AVX512DQ): the fused form divides by a long constant three times, and that form ran slower than the row path there (VARKA-668) |
 | `CAST(ltzy AS DATE)` | `zone` |  | the local date: the instant plus the zone's offset, floor-divided by a day; it cannot fail in any mode | per-lane: mask broadcast, blend, compare to mask, mask test, mask logic, load or store, other |
+| `CAST(ltzy AS TIMESTAMP_NTZ)` | `zone` |  | the local time itself, in the forms of hour(ltzy) | not audited |
+| `CAST(ltzy AS TIME(6))` | `zone` |  | the nanosecond of the local day, as CAST(ntz AS TIME(6)) | not audited |
+| `CAST(ltzy AS TIME(3))` | `zone` |  | truncated to milliseconds, as CAST(ntz AS TIME(3)) | not audited |
 | `CAST(ntzy AS TIMESTAMP)` | `zone` |  | the local time less the zone's offset: the earlier one for a time the clocks repeated, and the one before the change for a time they skipped; the column itself under UTC, one sum under a fixed offset, and the forms of hour(ltzy) in a zone whose offset changes, its table being of local times | per-lane: mask broadcast, blend, compare to mask, mask test, mask logic, load or store, other |
 | `CAST(dy AS TIMESTAMP)` | `zone` | `unix_date(dy) BETWEEN -106751991 AND 106751991` | the instant the day begins: its midnight less the zone's offset, and for a midnight that the clocks skipped the end of the gap; as CAST(ntzy AS TIMESTAMP) in the forms it takes, and left to the row engine on an x86 host of two 64-bit lanes in a zone whose offset changes | not emitted: a local time resolved by the gap's end or by the kept offset, on an x86 host whose 64-bit species have two lanes or fewer: each step compares and blends long lanes under a mask, which C2 does not lower there, so the kernel would run the Vector API's Java fallback, no faster than the row engine |
 | `from_utc_timestamp(ltzy, 'America/Los_Angeles')` | `zone` |  | the instant plus the literal zone's offset, whatever the session's zone is; in the forms of hour(ltzy) | per-lane: mask broadcast, blend, compare to mask, mask test, mask logic, load or store, other |
 | `to_utc_timestamp(ltzy, 'America/Los_Angeles')` | `zone` |  | the value read as a local time of the literal zone, less its offset; a repeated and a skipped time as in CAST(ntzy AS TIMESTAMP) | per-lane: mask broadcast, blend, compare to mask, mask test, mask logic, load or store, other |
 | `hour(from_utc_timestamp(ltzy, 'Asia/Kathmandu'))` | `zone` |  | a field in the session's zone over a conversion in another: a kernel holds both | per-lane: mask broadcast, blend, compare to mask, mask test, mask logic, load or store, other |
 | `convert_timezone('America/Los_Angeles', 'Europe/Amsterdam', ntzy)` | `zone` |  | the instant of the local time in the first zone, as CAST(ntzy AS TIMESTAMP) finds it, plus the second zone's offset; with no first zone, the session's | per-lane: mask broadcast, blend, compare to mask, mask test, mask logic, load or store, other |
+| `convert_timezone('America/Los_Angeles', 'Europe/Amsterdam', ltzy)` | `zone` |  | as over ntzy, after CAST(ltzy AS TIMESTAMP_NTZ), which Spark puts under it | not audited |
 | `date_trunc('SECOND', ltzy)` | `zone` | `unix_date(CAST(ltzy AS DATE)) BETWEEN -106751977 AND 106751977` | the instant less what is past its second, in every zone; so is a cut to a millisecond, and one to a microsecond is the instant | not emitted: date_trunc to a unit under a day, on an x86 host whose 64-bit species have two lanes or fewer and whose long-to-double conversions fall back (no AVX512DQ): the kernel divides by a long constant twice, the form of time_bucket that ran slower than the row path there (VARKA-790) |
 | `date_trunc('MINUTE', ltzy)` | `zone` | `unix_date(CAST(ltzy AS DATE)) BETWEEN -106751977 AND 106751977` | as date_trunc('DAY', ltzy) | not emitted: date_trunc to a unit under a day, on an x86 host whose 64-bit species have two lanes or fewer and whose long-to-double conversions fall back (no AVX512DQ): the kernel divides by a long constant twice, the form of time_bucket that ran slower than the row path there (VARKA-790) |
 | `date_trunc('HOUR', ltzy)` | `zone` | `unix_date(CAST(ltzy AS DATE)) BETWEEN -106751977 AND 106751977` | as date_trunc('DAY', ltzy) | not emitted: date_trunc to a unit under a day, on an x86 host whose 64-bit species have two lanes or fewer and whose long-to-double conversions fall back (no AVX512DQ): the kernel divides by a long constant twice, the form of time_bucket that ran slower than the row path there (VARKA-790) |
@@ -1509,6 +1511,7 @@ The *Switches* column names the family switches that keep the row off Varka, eac
 | `extract(YEAR FROM ltzy)` | `calendar`, `zone` | `unix_date(CAST(ltzy AS DATE)) BETWEEN -5394207 AND 11382643` | as year(ltzy) | per-lane: mask broadcast, blend, compare to mask, mask test, mask logic, load or store, other |
 | `time_bucket(INTERVAL '15' MINUTE, ltzy)` | `zone` | `unix_date(CAST(ltzy AS DATE)) BETWEEN -106751977 AND 106751977` | counted from the origin's instant, so it reads no zone: the TIMESTAMP_NTZ kernel. So is any width under a day, and one of days in a zone of one offset | not emitted: time_bucket of a timestamp by a width under a day that divides it, or by more than one whole day, or by months from an origin with a time of day, on an x86 host whose 64-bit species have two lanes or fewer and whose long-to-double conversions fall back (no AVX512DQ): the fused form divides by a long constant twice, and that form ran slower than the row path there (VARKA-790) |
 | `time_bucket(INTERVAL '7' DAY, ltzy)` | `zone` | `unix_date(CAST(ltzy AS DATE)) BETWEEN -106751959 AND 106751959` | a whole number of days on the clock from the origin's local time: of the bucket the local time falls in and its two neighbours, each start back to an instant by the origin's offset, the last one not past the row's | not emitted: a local time resolved by the gap's end or by the kept offset, on an x86 host whose 64-bit species have two lanes or fewer: each step compares and blends long lanes under a mask, which C2 does not lower there, so the kernel would run the Vector API's Java fallback, no faster than the row engine |
+| `time_bucket(INTERVAL '1' MONTH, ltzy)` | `zone` | `unix_date(CAST(ltzy AS DATE)) BETWEEN -747986 AND 747651` | as time_bucket(INTERVAL '1' MONTH, ntz) over the local time, but the two starts are instants by the origin's offset before the later one is compared with the row's; past the chain cap where a long vector has two lanes | not audited |
 | `ltzy + INTERVAL '1' MONTH` | `zone` | `unix_date(CAST(ltzy AS DATE)) BETWEEN -5394207 AND 11382643` | the local date moved by add_months and the time of day kept, and back to an instant as ltzy + INTERVAL '1' DAY is | not emitted: a local time resolved by the gap's end or by the kept offset, on an x86 host whose 64-bit species have two lanes or fewer: each step compares and blends long lanes under a mask, which C2 does not lower there, so the kernel would run the Vector API's Java fallback, no faster than the row engine |
 | `ltzy - INTERVAL '1' MONTH` | `interval`, `zone` | `unix_date(CAST(ltzy AS DATE)) BETWEEN -5394207 AND 11382643` | as ltzy + INTERVAL '1' MONTH, by the negated literal | not emitted: a local time resolved by the gap's end or by the kept offset, on an x86 host whose 64-bit species have two lanes or fewer: each step compares and blends long lanes under a mask, which C2 does not lower there, so the kernel would run the Vector API's Java fallback, no faster than the row engine |
 | `ltzy - CAST(hour(t) - 12 AS INTERVAL MONTH)` | `interval`, `time`, `intArithmetic`, `zone` | `unix_date(CAST(ltzy AS DATE)) BETWEEN -5394207 AND 11382643 AND hour(t) - 12 BETWEEN -24564 AND 24576` | a count that differs by row, negated and held to the range of the month arithmetic | not emitted: a local time resolved by the gap's end or by the kept offset, on an x86 host whose 64-bit species have two lanes or fewer: each step compares and blends long lanes under a mask, which C2 does not lower there, so the kernel would run the Vector API's Java fallback, no faster than the row engine |
@@ -1526,6 +1529,7 @@ The *Switches* column names the family switches that keep the row off Varka, eac
 |---|---|---|---|---|
 | `hour(ltzy) > 12` | `predicate`, `zone` |  |  | not emitted: a filter's condition in a kernel driven at a 64-bit lane (BIGINT, DOUBLE, TIMESTAMP, TIMESTAMP_NTZ, TIME, day-time interval, DECIMAL), on an x86 host whose 64-bit species have two lanes or fewer: C2 lowers no mask there, and the selection would run the Vector API's Java fallback |
 | `CAST(ltzy AS DATE) = d` | `predicate`, `zone` |  |  | not emitted: a filter's condition in a kernel driven at a 64-bit lane (BIGINT, DOUBLE, TIMESTAMP, TIMESTAMP_NTZ, TIME, day-time interval, DECIMAL), on an x86 host whose 64-bit species have two lanes or fewer: C2 lowers no mask there, and the selection would run the Vector API's Java fallback |
+| `CAST(ltzy AS TIME(6)) < TIME'12:00:00'` | `predicate`, `zone` |  |  | not audited |
 | `CAST(ntzy AS TIMESTAMP) < ltzy` | `predicate`, `zone` |  |  | not emitted: a filter's condition in a kernel driven at a 64-bit lane (BIGINT, DOUBLE, TIMESTAMP, TIMESTAMP_NTZ, TIME, day-time interval, DECIMAL), on an x86 host whose 64-bit species have two lanes or fewer: C2 lowers no mask there, and the selection would run the Vector API's Java fallback |
 | `CAST(dy AS TIMESTAMP) <= ltzy` | `predicate`, `zone` | `unix_date(dy) BETWEEN -106751991 AND 106751991` |  | not emitted: a filter's condition in a kernel driven at a 64-bit lane (BIGINT, DOUBLE, TIMESTAMP, TIMESTAMP_NTZ, TIME, day-time interval, DECIMAL), on an x86 host whose 64-bit species have two lanes or fewer: C2 lowers no mask there, and the selection would run the Vector API's Java fallback |
 
@@ -1849,10 +1853,12 @@ The *Switches* column names the family switches that keep the row off Varka, eac
 | `ym * 0.5D` | `interval` | `ym BETWEEN INTERVAL '-178956970-8' YEAR TO MONTH AND INTERVAL '178956970-7' YEAR TO MONTH` | a literal factor, every odd month count a tie | per-lane: mask broadcast, mask cast, compare to mask, mask test, mask logic, other |
 | `dt * x` | `interval` | `if(dt IS NULL OR x IS NULL, NULL, try_multiply(dt, x) IS NOT NULL)` | the long count's double product, guarded to the doubles whose HALF_UP fits the long, truncated by D2L and stepped away from zero at a half; each row's own product is the bound (Spark's try_multiply is null where the row engine raises), as a batch of one row sees it | not emitted: a BIGINT conversion to DOUBLE at an unknown emit level, which may be a host's without AVX512DQ (row 343) |
 | `dt * f` | `interval` | `if(dt IS NULL OR f IS NULL, NULL, try_multiply(dt, f) IS NOT NULL)` | the float factor widened exactly, then the same | not emitted: a BIGINT conversion to DOUBLE at an unknown emit level, which may be a host's without AVX512DQ (row 343) |
+| `try_multiply(dt, x)` | `interval` | `CAST(dt AS BIGINT) BETWEEN -2.2E9 AND 2.2E9 AND if(dt IS NULL OR x IS NULL, NULL, try_multiply(dt, x) IS NULL OR CAST(try_multiply(dt, x) AS BIGINT) BETWEEN -2.2E9 AND 2.2E9)` | as `dt * x`, with the lane where Spark raises NULL; the bounded conversions still decline a count or a product past their window | not audited |
 | `ym / x` | `interval` | `CASE WHEN ym IS NULL THEN CAST(NULL AS BOOLEAN) WHEN x = 0.0D THEN false ELSE CAST(ym AS INT) / x > -2147483648.0D - 0.5D AND CAST(ym AS INT) / x < 2147483647.0D + 0.5D END` | the double quotient, rounded to the months by HALF_UP; a zero divisor of either sign declines its batch | per-lane: mask broadcast, mask cast, compare to mask, mask test, mask logic, load or store, other |
 | `ym / f` | `interval` | `CASE WHEN ym IS NULL THEN CAST(NULL AS BOOLEAN) WHEN CAST(f AS DOUBLE) = 0.0D THEN false ELSE CAST(ym AS INT) / CAST(f AS DOUBLE) > -2147483648.0D - 0.5D AND CAST(ym AS INT) / CAST(f AS DOUBLE) < 2147483647.0D + 0.5D END` | the float divisor widened exactly, then the same | per-lane: mask broadcast, mask cast, compare to mask, mask test, mask logic, other |
 | `dt / x` | `interval` | `if(dt IS NULL OR x IS NULL, NULL, try_divide(dt, x) IS NOT NULL)` | the long count's double quotient, rounded to the microseconds by HALF_UP as the product is; a zero divisor of either sign declines its batch (Spark's try_divide is null where the row engine raises) | not emitted: a BIGINT conversion to DOUBLE at an unknown emit level, which may be a host's without AVX512DQ (row 343) |
 | `dt / f` | `interval` | `if(dt IS NULL OR f IS NULL, NULL, try_divide(dt, f) IS NOT NULL)` | the float divisor widened exactly, then the same | not emitted: a BIGINT conversion to DOUBLE at an unknown emit level, which may be a host's without AVX512DQ (row 343) |
+| `try_divide(dt, x)` | `interval` | `CAST(dt AS BIGINT) BETWEEN -2.2E9 AND 2.2E9 AND if(dt IS NULL OR x IS NULL, NULL, try_divide(dt, x) IS NULL OR CAST(try_divide(dt, x) AS BIGINT) BETWEEN -2.2E9 AND 2.2E9)` | as `dt / x`, with a zero divisor's lane NULL as every lane where Spark raises; the bounded conversions' window is the same | not audited |
 
 #### Floating remainder
 
@@ -2349,19 +2355,28 @@ The *Switches* column names the family switches that keep the row off Varka, eac
 | Predicate | Switches | Domain | Notes | 128-bit lanes |
 |---|---|---|---|---|
 | `d19 < CAST(d38s38 AS DECIMAL(38, 21))` | `predicate`, `decimalCast` |  | DECIMAL(38, 21): d19 times 10^19 by two constant words, d38s38 cut by 17 digits and rounded HALF_UP | not emitted: a filter's condition in a kernel driven at a 64-bit lane (BIGINT, DOUBLE, TIMESTAMP, TIMESTAMP_NTZ, TIME, day-time interval, DECIMAL), on an x86 host whose 64-bit species have two lanes or fewer: C2 lowers no mask there, and the selection would run the Vector API's Java fallback |
+| `d19 < d38s38` | `predicate`, `decimalCast` |  | d19 < ceil(d38s38, 21), the ceiling over two words, beside the rounded comparison | not audited |
 | `CAST(d38s38 AS DECIMAL(38, 0)) = d38s0` | `predicate`, `decimalCast` |  | DECIMAL(38, 0): d38s38 cut by all 38 digits, so it equals 0 below one half and 1 from it | not emitted: a filter's condition in a kernel driven at a 64-bit lane (BIGINT, DOUBLE, TIMESTAMP, TIMESTAMP_NTZ, TIME, day-time interval, DECIMAL), on an x86 host whose 64-bit species have two lanes or fewer: C2 lowers no mask there, and the selection would run the Vector API's Java fallback |
+| `d38s38 = d38s0` | `predicate`, `decimalCast` |  | floor(d38s38, 0) >= d38s0 and ceil(d38s38, 0) <= d38s0, so only a whole number equals one | not audited |
 | `CAST(d3810 AS DECIMAL(38, 0)) >= d38s0` | `predicate`, `decimalCast` |  | DECIMAL(38, 0): d3810 cut by 10 digits | not emitted: a filter's condition in a kernel driven at a 64-bit lane (BIGINT, DOUBLE, TIMESTAMP, TIMESTAMP_NTZ, TIME, day-time interval, DECIMAL), on an x86 host whose 64-bit species have two lanes or fewer: C2 lowers no mask there, and the selection would run the Vector API's Java fallback |
+| `d3810 >= d38s0` | `predicate`, `decimalCast` |  | floor(d3810, 0) >= d38s0, beside the rounded comparison | not audited |
 | `CAST(d38s38 AS DECIMAL(38, 21)) <=> d19` | `predicate`, `decimalCast` |  | the null-safe equality at DECIMAL(38, 21) | not emitted: a filter's condition in a kernel driven at a 64-bit lane (BIGINT, DOUBLE, TIMESTAMP, TIMESTAMP_NTZ, TIME, day-time interval, DECIMAL), on an x86 host whose 64-bit species have two lanes or fewer: C2 lowers no mask there, and the selection would run the Vector API's Java fallback |
+| `d38s38 <=> d19` | `predicate`, `decimalCast` |  | the exact equality, and true where both are null | not audited |
 | `equal_null(d38, CAST(d38s38 AS DECIMAL(38, 2)))` | `predicate`, `decimalCast` |  | the null-safe equality at DECIMAL(38, 2), d38s38 cut by 36 digits | not emitted: a filter's condition in a kernel driven at a 64-bit lane (BIGINT, DOUBLE, TIMESTAMP, TIMESTAMP_NTZ, TIME, day-time interval, DECIMAL), on an x86 host whose 64-bit species have two lanes or fewer: C2 lowers no mask there, and the selection would run the Vector API's Java fallback |
+| `equal_null(d38, d38s38)` | `predicate`, `decimalCast` |  | the exact null-safe equality at DECIMAL(38, 2) | not audited |
 | `coalesce(d19, d38s38) >= d19` | `predicate`, `condition`, `decimalCast` |  | a choice of two scales, each branch cast to DECIMAL(38, 21) | not emitted: a filter's condition in a kernel driven at a 64-bit lane (BIGINT, DOUBLE, TIMESTAMP, TIMESTAMP_NTZ, TIME, day-time interval, DECIMAL), on an x86 host whose 64-bit species have two lanes or fewer: C2 lowers no mask there, and the selection would run the Vector API's Java fallback |
 | `IF(d9 > 0.00, d38s38, d19) >= d19` | `predicate`, `condition`, `decimalCast` |  | the choice's branches cast to DECIMAL(38, 21) | not emitted: a filter's condition in a kernel driven at a 64-bit lane (BIGINT, DOUBLE, TIMESTAMP, TIMESTAMP_NTZ, TIME, day-time interval, DECIMAL), on an x86 host whose 64-bit species have two lanes or fewer: C2 lowers no mask there, and the selection would run the Vector API's Java fallback |
 | `CASE WHEN d9 > 0.00 THEN d38s38 ELSE d19 END >= d19` | `predicate`, `condition`, `decimalCast` |  |  | not emitted: a filter's condition in a kernel driven at a 64-bit lane (BIGINT, DOUBLE, TIMESTAMP, TIMESTAMP_NTZ, TIME, day-time interval, DECIMAL), on an x86 host whose 64-bit species have two lanes or fewer: C2 lowers no mask there, and the selection would run the Vector API's Java fallback |
 | `d38s0 BETWEEN CAST(d38s38 AS DECIMAL(38, 0)) AND CAST(d3810 AS DECIMAL(38, 0))` | `predicate`, `decimalCast` |  | two comparisons at DECIMAL(38, 0) | not emitted: a filter's condition in a kernel driven at a 64-bit lane (BIGINT, DOUBLE, TIMESTAMP, TIMESTAMP_NTZ, TIME, day-time interval, DECIMAL), on an x86 host whose 64-bit species have two lanes or fewer: C2 lowers no mask there, and the selection would run the Vector API's Java fallback |
+| `d38s0 BETWEEN d38s38 AND d3810` | `predicate`, `decimalCast` |  | two exact comparisons at DECIMAL(38, 0) | not audited |
 | `nullif(d19, CAST(d38s38 AS DECIMAL(38, 21))) <=> d19` | `predicate`, `condition`, `decimalCast` |  | if(d19 = d38s38, null, d19), the test at DECIMAL(38, 21) | not emitted: a filter's condition in a kernel driven at a 64-bit lane (BIGINT, DOUBLE, TIMESTAMP, TIMESTAMP_NTZ, TIME, day-time interval, DECIMAL), on an x86 host whose 64-bit species have two lanes or fewer: C2 lowers no mask there, and the selection would run the Vector API's Java fallback |
+| `nullif(d38s38, d19) <=> d38s38` | `predicate`, `condition`, `decimalCast` |  | if(d38s38 = d19, null, d38s38), the test exact | not audited |
 | `CAST(nvl2(d38s38, d19, d3810) AS DECIMAL(38, 2)) > d38b` | `predicate`, `condition`, `decimalCast` |  | if(d38s38 IS NOT NULL, d19, d3810) at DECIMAL(38, 10), cut to DECIMAL(38, 2) | not emitted: a filter's condition in a kernel driven at a 64-bit lane (BIGINT, DOUBLE, TIMESTAMP, TIMESTAMP_NTZ, TIME, day-time interval, DECIMAL), on an x86 host whose 64-bit species have two lanes or fewer: C2 lowers no mask there, and the selection would run the Vector API's Java fallback |
+| `nvl2(d38s38, d19, d3810) > d38b` | `predicate`, `condition`, `decimalCast` |  | the choice at DECIMAL(38, 10), compared exactly by its ceiling at DECIMAL(38, 2) | not audited |
 | `ifnull(d38s38, d19) >= d19` | `predicate`, `condition`, `decimalCast` |  |  | not emitted: a filter's condition in a kernel driven at a 64-bit lane (BIGINT, DOUBLE, TIMESTAMP, TIMESTAMP_NTZ, TIME, day-time interval, DECIMAL), on an x86 host whose 64-bit species have two lanes or fewer: C2 lowers no mask there, and the selection would run the Vector API's Java fallback |
 | `nvl(d38s38, d3810) >= d3810` | `predicate`, `condition`, `decimalCast` |  |  | not emitted: a filter's condition in a kernel driven at a 64-bit lane (BIGINT, DOUBLE, TIMESTAMP, TIMESTAMP_NTZ, TIME, day-time interval, DECIMAL), on an x86 host whose 64-bit species have two lanes or fewer: C2 lowers no mask there, and the selection would run the Vector API's Java fallback |
 | `nullifzero(CAST(d38s38 AS DECIMAL(38, 28))) >= CAST(d38s38 AS DECIMAL(38, 28))` | `predicate`, `condition`, `decimalCast` |  |  | not emitted: a filter's condition in a kernel driven at a 64-bit lane (BIGINT, DOUBLE, TIMESTAMP, TIMESTAMP_NTZ, TIME, day-time interval, DECIMAL), on an x86 host whose 64-bit species have two lanes or fewer: C2 lowers no mask there, and the selection would run the Vector API's Java fallback |
+| `nullifzero(d38s38) >= d38s38` | `predicate`, `condition`, `decimalCast` |  | the zero test at DECIMAL(38, 37), exact | not audited |
 | `coalesce(d3810, i) >= d3810` | `predicate`, `condition` |  | an INT column cast to DECIMAL(38, 10): the int widened, times 10^10 | not emitted: a filter's condition in a kernel driven at a 64-bit lane (BIGINT, DOUBLE, TIMESTAMP, TIMESTAMP_NTZ, TIME, day-time interval, DECIMAL), on an x86 host whose 64-bit species have two lanes or fewer: C2 lowers no mask there, and the selection would run the Vector API's Java fallback |
 | `coalesce(d19, y1) >= d19` | `predicate`, `condition` |  | a TINYINT column cast to DECIMAL(19, 2) | not emitted: a filter's condition in a kernel driven at a 64-bit lane (BIGINT, DOUBLE, TIMESTAMP, TIMESTAMP_NTZ, TIME, day-time interval, DECIMAL), on an x86 host whose 64-bit species have two lanes or fewer: C2 lowers no mask there, and the selection would run the Vector API's Java fallback |
 | `IF(d9 > 0.00, s1, d38) >= d38` | `predicate`, `condition` |  | a SMALLINT branch cast to DECIMAL(38, 2) | not emitted: a filter's condition in a kernel driven at a 64-bit lane (BIGINT, DOUBLE, TIMESTAMP, TIMESTAMP_NTZ, TIME, day-time interval, DECIMAL), on an x86 host whose 64-bit species have two lanes or fewer: C2 lowers no mask there, and the selection would run the Vector API's Java fallback |
@@ -2436,6 +2451,10 @@ The *Switches* column names the family switches that keep the row off Varka, eac
 | `try_cast(ym AS DECIMAL(10, 2))` | `decimalCast` |  | the same guard nulling the lane | not emitted: a DECIMAL operand of a projection entry, on an x86 host whose 64-bit species have two lanes or fewer: C2 lowers no mask or two-vector rearrange there, so the decimal slots' load and check, and a lane pair's compares, would run the Vector API's Java fallback, slower than the row engine (VARKA-597) |
 | `CAST(d18 AS TIMESTAMP)` | `decimalCast` |  | the seconds in microseconds: the unscaled value times 10^4, whose low 64 bits are Spark's answer past a long too | not emitted: a DECIMAL operand of a projection entry, on an x86 host whose 64-bit species have two lanes or fewer: C2 lowers no mask or two-vector rearrange there, so the decimal slots' load and check, and a lane pair's compares, would run the Vector API's Java fallback, slower than the row engine (VARKA-597) |
 | `CAST(d16s9 AS TIMESTAMP)` | `decimalCast` |  | past six digits of scale the quotient by 10^3, truncated | not emitted: a DECIMAL operand of a projection entry, on an x86 host whose 64-bit species have two lanes or fewer: C2 lowers no mask or two-vector rearrange there, so the decimal slots' load and check, and a lane pair's compares, would run the Vector API's Java fallback, slower than the row engine (VARKA-597) |
+| `CAST(d20 AS TIMESTAMP)` | `decimalCast` |  | the low word alone times 10^4, for a decimal of up to 34 digits; Spark's two paths differ past that | not audited |
+| `CAST(d19s8 AS TIMESTAMP)` | `decimalCast` |  | the low word of the two words' quotient by 10^2, truncated; past the chain cap where a long vector has two lanes | not audited |
+| `CAST(ts AS DECIMAL(20, 2))` | `decimalCast` | `abs(CAST(ts AS DECIMAL(20, 6))) < 72057594037.922936` | the microseconds rounded half up by four digits, as a pair; only the division's guard declines a batch, past the year 4253 | not audited |
+| `CAST(ts AS DECIMAL(20, 8))` | `decimalCast` | `abs(CAST(ts AS DECIMAL(20, 6))) < 1000000000000` | the microseconds behind a bound of 18 digits, then times 100 in two words | not audited |
 | `CAST(CAST(ts AS DECIMAL(18, 6)) AS BIGINT)` | `decimalCast` | `abs(CAST(ts AS DECIMAL(20, 6))) < 288230376151.711744` | the microseconds are the unscaled value at scale 6, behind the precision check, then the truncation, whose division's guard declines a batch past 2^58 microseconds, the year 11103 | not emitted: a DECIMAL operand of a projection entry, on an x86 host whose 64-bit species have two lanes or fewer: C2 lowers no mask or two-vector rearrange there, so the decimal slots' load and check, and a lane pair's compares, would run the Vector API's Java fallback, slower than the row engine (VARKA-597) |
 
 #### Decimal cast predicates
@@ -2510,16 +2529,16 @@ operands (a row counts once for each type it reads):
 | `bool` | 44 | 0 | 0 | 1 | 14 | 0 | 29 |
 | `byte` | 78 | 0 | 0 | 1 | 0 | 10 | 67 |
 | `date` | 180 | 17 | 0 | 0 | 1 | 0 | 162 |
-| `dec` | 246 | 1 | 52 | 78 | 1 | 0 | 114 |
-| `double` | 152 | 0 | 0 | 1 | 12 | 0 | 139 |
-| `dt` | 71 | 2 | 0 | 11 | 0 | 0 | 58 |
+| `dec` | 257 | 1 | 52 | 78 | 1 | 0 | 125 |
+| `double` | 154 | 0 | 0 | 1 | 12 | 0 | 141 |
+| `dt` | 73 | 2 | 0 | 11 | 0 | 0 | 60 |
 | `float` | 83 | 0 | 0 | 0 | 0 | 0 | 83 |
-| `int` | 277 | 14 | 0 | 14 | 6 | 1 | 242 |
-| `ltz` | 112 | 0 | 0 | 5 | 0 | 0 | 107 |
-| `ntz` | 96 | 0 | 0 | 13 | 0 | 0 | 83 |
+| `int` | 287 | 14 | 0 | 15 | 6 | 1 | 251 |
+| `ltz` | 120 | 0 | 0 | 5 | 0 | 0 | 115 |
+| `ntz` | 97 | 0 | 0 | 13 | 0 | 0 | 84 |
 | `short` | 78 | 0 | 0 | 1 | 0 | 10 | 67 |
-| `time` | 64 | 6 | 0 | 1 | 1 | 2 | 54 |
-| `ym` | 67 | 7 | 0 | 2 | 0 | 2 | 56 |
+| `time` | 65 | 6 | 0 | 1 | 1 | 2 | 55 |
+| `ym` | 69 | 7 | 0 | 3 | 0 | 2 | 57 |
 
 <!-- END generated verification counts -->
 
