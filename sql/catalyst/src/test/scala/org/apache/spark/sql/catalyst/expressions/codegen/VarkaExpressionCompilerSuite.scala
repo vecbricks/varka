@@ -4529,7 +4529,10 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
 
   test("a count, width, origin or scale whose evaluation throws a checked exception declines") {
     import org.apache.spark.sql.catalyst.expressions.TimestampAdd
-    // ConstantFolding leaves such a constant in a CASE branch, which may run without reaching it.
+    // ConstantFolding leaves such a count or origin in a CASE branch, which may run without
+    // reaching it. Spark evaluates a width and a scale in planning too, so for those the test
+    // holds the decline alone.
+    val zone = Some("America/Los_Angeles")
     val origin = Literal.create(0L, TimestampNTZType)
     val day = Literal.create(24L * 60 * 60 * 1000000L, DayTimeIntervalType())
     val month = Literal.create(1, YearMonthIntervalType())
@@ -4538,7 +4541,12 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
         TimeBucket(ThrowsChecked(DayTimeIntervalType()), ntz, origin),
         TimeBucket(ThrowsChecked(YearMonthIntervalType()), ntz, origin),
         TimeBucket(day, ntz, ThrowsChecked(TimestampNTZType)),
-        TimeBucket(month, ntz, ThrowsChecked(TimestampNTZType)))) {
+        TimeBucket(month, ntz, ThrowsChecked(TimestampNTZType)),
+        TimestampAdd("DAY", ThrowsChecked(LongType), ts, zone),
+        TimestampAdd("MONTH", ThrowsChecked(LongType), ts, zone),
+        TimeBucket(ThrowsChecked(DayTimeIntervalType()), ts, Literal.create(0L, TimestampType),
+          zone),
+        TimeBucket(day, ts, ThrowsChecked(TimestampType), zone))) {
       val reason = declineReason(e, withLong)
       assert(reason.contains("folds to null or raises"), s"$e: $reason")
     }
