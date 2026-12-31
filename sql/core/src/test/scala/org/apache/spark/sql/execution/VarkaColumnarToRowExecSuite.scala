@@ -467,14 +467,19 @@ class VarkaColumnarToRowExecSuite extends QueryTest with SharedSparkSession with
     }
   }
 
-  test("rows read on after their task end with the block, by an error, not by freed memory") {
-    // The next block is of the same batch, then of another one, which no fallback may answer.
-    for (sizes <- Seq(Seq(5000), Seq(2048, 2048))) {
-      withRows(sizes) { (rows, _) =>
+  test("read on after its task, a kernel batch fails and a new batch takes the row path") {
+    for (sizes <- Seq(Seq(5000), Seq(2048, 3000))) {
+      withRows(sizes) { (rows, kernelMemory) =>
         assert(rows.next().getInt(0) === 3)
         TaskContext.get().markTaskCompleted(None)
         (1 until 2048).foreach(i => assert(rows.next().getInt(0) === i + 3))
-        intercept[SparkIllegalStateException](rows.next())
+        if (sizes.size == 1) {
+          intercept[SparkIllegalStateException](rows.next())
+        } else {
+          (2048 until 5048).foreach(i => assert(rows.next().getInt(0) === i + 3))
+          assert(!rows.hasNext)
+        }
+        assert(kernelMemory() === 0L)
       }
     }
   }
