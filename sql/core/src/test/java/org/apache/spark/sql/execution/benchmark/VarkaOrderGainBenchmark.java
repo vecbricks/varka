@@ -29,6 +29,7 @@ import org.apache.spark.sql.Row;
 import org.apache.spark.sql.SparkSession;
 import org.apache.spark.sql.VarkaBenchmark;
 import org.apache.spark.sql.execution.SparkPlan;
+import org.apache.spark.sql.execution.columnar.InMemoryTableScanExec;
 import org.apache.spark.sql.internal.SQLConf;
 
 /**
@@ -44,11 +45,17 @@ import org.apache.spark.sql.internal.SQLConf;
  * plans the three alike.
  *
  * <p>Before anything is timed, {@link #check} fails the run unless the six answers of a use hold
- * the same rows, whatever their order, and each session plans the use alike over the three tables.
- * {@link #cacheTables} fails it unless each table is in the order it is named for. The notes say
- * how many batches the Varka nodes ran as a kernel: none is required to, since a table in order
- * may reach a kernel that the table in no order does not, which is then the gain. The answers are
- * read as rows and the timed runs write to the {@code noop} sink, as the baselines do.
+ * the same rows, whatever their order, each session plans the use alike over the three tables, and
+ * the scan reads the batches that the section says. {@link #cacheTables} fails it unless each table
+ * is in the order it is named for. The notes say how many batches the Varka nodes ran as a kernel:
+ * the run requires none, since a table in order may reach a kernel that the table in no order does
+ * not, which is then the gain. The answers are read as rows and the timed runs write to the {@code
+ * noop} sink, as the baselines do.
+ *
+ * <p>Spark compiles a query once for each text of its generated class, and the text names no table,
+ * so C2 would compile the branches of a query for the table it ran over first. {@link #under} gives
+ * the table in no order a class of its own. The two others share one, since the branches of both
+ * are predictable. What the generated class calls, such as a hash table's lookup, all three share.
  *
  * <p>A scan skips a cached batch whose statistics rule out a filter. That is off, but for the one
  * section that is about it. The join builds its hash table in every run, over each table alike, so
@@ -111,9 +118,9 @@ public class VarkaOrderGainBenchmark extends VarkaSqlBenchmarkBase {
         new Use("hour(ts), ten years", "SELECT hour(ts) AS a FROM %s", false),
         new Use("date_trunc('DAY', ts), ten years",
             "SELECT date_trunc('DAY', ts) AS a FROM %s", false),
-        new Use("date_trunc('DAY', ts), a year",
+        new Use("date_trunc('DAY', ty), a year",
             "SELECT date_trunc('DAY', ty) AS a FROM %s", false),
-        new Use("GROUP BY of a day, 3653 groups", "SELECT CAST(ts AS DATE) AS a, count(*) AS c, "
+        new Use("GROUP BY of a day, 3654 groups", "SELECT CAST(ts AS DATE) AS a, count(*) AS c, "
             + "sum(v) AS s FROM %s GROUP BY CAST(ts AS DATE)", false),
         new Use("GROUP BY of an INT, 100000 groups",
             "SELECT k, count(*) AS c, sum(v) AS s FROM %s GROUP BY k", false),
@@ -166,13 +173,13 @@ public class VarkaOrderGainBenchmark extends VarkaSqlBenchmarkBase {
       }
     });
     for (Order order : Order.values()) {
-      long falls = falls(session, order);
+      Falls falls = falls(session, order);
       boolean right = switch (order) {
-        case NONE -> falls > rows / 4;
-        case BATCH_IN_ORDER -> falls > 0 && falls < rows / BATCH;
-        case TABLE_IN_ORDER -> falls == 0;
+        case NONE -> falls.inside() > rows / 4;
+        case BATCH_IN_ORDER -> falls.inside() == 0 && falls.between() == rows / BATCH - 1;
+        case TABLE_IN_ORDER -> falls.inside() == 0 && falls.between() == 0;
       };
-      require(right, order.view() + " is not in its order: its key falls " + falls + " times");
+      require(right, order.view() + " is not in its order: " + falls);
     }
   }
 
@@ -189,18 +196,27 @@ public class VarkaOrderGainBenchmark extends VarkaSqlBenchmarkBase {
     }
   }
 
-  /** How often {@code ts} is less than in the row before it. */
-  private static long falls(SparkSession session, Order order) {
+  /** How often {@code ts} falls from a row to the next, inside a batch and between two. */
+  private record Falls(long inside, long between) {}
+
+  private static Falls falls(SparkSession session, Order order) {
     Iterator<Row> rows =
         session.sql("SELECT unix_micros(ts) FROM " + order.view()).toLocalIterator();
-    long falls = 0;
+    long inside = 0;
+    long between = 0;
     long before = Long.MIN_VALUE;
-    while (rows.hasNext()) {
+    for (long row = 0; rows.hasNext(); row++) {
       long at = rows.next().getLong(0);
-      falls += at < before ? 1 : 0;
+      if (at < before) {
+        if (row % BATCH == 0) {
+          between++;
+        } else {
+          inside++;
+        }
+      }
       before = at;
     }
-    return falls;
+    return new Falls(inside, between);
   }
 
   // ---------------------------------------------------------------------------------------
@@ -236,23 +252,42 @@ public class VarkaOrderGainBenchmark extends VarkaSqlBenchmarkBase {
     return operators(plan).stream().map(p -> p.getClass().getSimpleName()).toList();
   }
 
-  /** Runs {@code body} with the scan of {@code session} skipping batches or not. */
-  private static void skipping(SparkSession session, boolean skips, Runnable body) {
-    withConf(session,
-        Map.of(SQLConf.IN_MEMORY_PARTITION_PRUNING().key(), String.valueOf(skips)), body);
+  /**
+   * Runs {@code body}, a use over the table of {@code order}, with the scan skipping batches or
+   * not, and with a name for the generated class that the table in no order shares with no other.
+   */
+  private static void under(SparkSession session, Use use, Order order, Runnable body) {
+    withConf(session, Map.of(
+        SQLConf.IN_MEMORY_PARTITION_PRUNING().key(), String.valueOf(use.skips()),
+        SQLConf.WHOLESTAGE_CODEGEN_USE_ID_IN_CLASS_NAME().key(),
+        String.valueOf(order == Order.NONE)), body);
+  }
+
+  /** Whether a scan of {@code plan} read all {@code rows} rows of a table. */
+  private static boolean readsAll(SparkPlan plan, int rows) {
+    return operators(plan).stream().filter(p -> p instanceof InMemoryTableScanExec)
+        .anyMatch(p -> p.metrics().apply("numOutputRows").value() == rows);
+  }
+
+  /** What the Varka nodes of a use ran over the table of {@code order}. */
+  record Fact(String use, Order order, KernelRun run) {
+    String line() {
+      return use + ", " + order.label + ", varka on: " + run.counts();
+    }
   }
 
   /**
-   * Fails unless {@code use} answers with the same rows over every table on both sessions, and
-   * each session plans it alike over them. Gives a line for each table: what Varka ran.
+   * Fails unless {@code use} answers with the same rows over every table on both sessions, each
+   * session plans it alike over them, and a scan reads every batch of a table of {@code rows} rows,
+   * but for a use that skips batches, over the table in order. Gives a fact for each table.
    */
-  static List<String> check(SparkSession baseline, SparkSession varka, Use use) {
-    var facts = new ArrayList<String>();
+  static List<Fact> check(SparkSession baseline, SparkSession varka, Use use, int rows) {
+    var facts = new ArrayList<Fact>();
     var digests = new ArrayList<Digest>();
     for (SparkSession session : List.of(baseline, varka)) {
-      skipping(session, use.skips(), () -> {
-        var shapes = new ArrayList<List<String>>();
-        for (Order order : Order.values()) {
+      var shapes = new ArrayList<List<String>>();
+      for (Order order : Order.values()) {
+        under(session, use, order, () -> {
           Dataset<Row> answer = session.sql(use.over(order));
           digests.add(digest(answer));
           SparkPlan plan = answer.queryExecution().executedPlan();
@@ -263,11 +298,14 @@ public class VarkaOrderGainBenchmark extends VarkaSqlBenchmarkBase {
               + digests.getLast() + ", and the first table " + digests.getFirst());
           require(shapes.getLast().equals(shapes.getFirst()),
               where + ": is planned in another way than over the first table:\n" + plan);
+          boolean skipped = use.skips() && order == Order.TABLE_IN_ORDER;
+          require(readsAll(plan, rows) != skipped, where + ": the scan "
+              + (skipped ? "skips no batch" : "does not read every row") + ":\n" + plan);
           if (session == varka) {
-            facts.add(where + ": " + kernelRun(plan).counts());
+            facts.add(new Fact(use.title(), order, kernelRun(plan)));
           }
-        }
-      });
+        });
+      }
     }
     require(digests.getFirst().rows() > 0, use.title() + " answers no row");
     return facts;
@@ -295,7 +333,7 @@ public class VarkaOrderGainBenchmark extends VarkaSqlBenchmarkBase {
       }
       // Every use is checked before the first is timed.
       for (Use use : uses()) {
-        check(baseline, varka, use).forEach(this::note);
+        check(baseline, varka, use, rows).forEach(fact -> note(fact.line()));
       }
       for (Use use : uses()) {
         section(use.title(), () -> time(baseline, varka, use, rows));
@@ -310,12 +348,15 @@ public class VarkaOrderGainBenchmark extends VarkaSqlBenchmarkBase {
     VarkaBenchmark benchmark = benchmark(
         use.title() + " over " + rows + " Arrow-cached rows", rows).timed().build();
     for (Order order : Order.values()) {
-      benchmark.addCase("varka off, " + order.label, i -> noop(baseline.sql(use.over(order))));
+      benchmark.addCase("varka off, " + order.label, i -> timed(baseline, use, order));
     }
     for (Order order : Order.values()) {
-      benchmark.addCase("varka on, " + order.label, i -> noop(varka.sql(use.over(order))));
+      benchmark.addCase("varka on, " + order.label, i -> timed(varka, use, order));
     }
-    skipping(baseline, use.skips(),
-        () -> skipping(varka, use.skips(), () -> runCases(benchmark)));
+    runCases(benchmark);
+  }
+
+  private static void timed(SparkSession session, Use use, Order order) {
+    under(session, use, order, () -> noop(session.sql(use.over(order))));
   }
 }
