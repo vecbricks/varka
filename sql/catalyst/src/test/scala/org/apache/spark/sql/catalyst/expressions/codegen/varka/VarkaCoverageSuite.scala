@@ -1341,7 +1341,7 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
       Row("try_subtract(dt, dt2)", "NULL where the difference leaves the long"),
       Row("try_multiply(dt, 3)", "the guard of `dt * 3`, exactly multiplyExact's domain, nulls "
         + "its lane; a fraction whose guard is wider than Spark's error stays on the row path"),
-      Row("try_divide(dt, 24)", "a literal divisor cannot raise, so the kernel is `dt / 24`'s; "
+      Row("try_divide(dt, 24)", "a division by 24 cannot raise, so the kernel is `dt / 24`'s; "
         + "a literal zero stays on the row path"),
       Row("-dt", "negateExact raises on the least interval alone",
         domain = Some(s"dt <> $leastInterval")),
@@ -1376,7 +1376,7 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
         + "Spark answers, which the row engine then does",
         domain = Some(tryDomain("try_multiply(dt, 3)", "dt"))),
       Row("dt / 1.5", "HALF_UP(2x / 3), the quotient by a decimal at least one in magnitude, "
-        + "which cannot raise; a divisor under one declines (VARKA-414)",
+        + "which cannot raise; by a divisor under one or by -1 it can, and that batch declines",
         domain = Some(tryDomain("try_multiply(dt, 2)", "dt"))),
       Row("extract(DAY FROM dt)", "Java's truncating division by a day, exact over every long "
         + "and never raising; `d + dt` and `d - dt` over a stored `INTERVAL DAY` column read "

@@ -1864,8 +1864,10 @@ def cast_rows(src, dst):
     # A TIME to an integral type, its whole seconds of the day (m9/PLAN.md 2.7).
     if src == "time" and dst in INTEGRAL:
         return "659"
-    # What is left - TIME to a coarser TIME, and DATE to a number or BOOLEAN under LEGACY - no
-    # row claims: VARKA-332.md section 7 suggests each one's home.
+    # A DATE to BOOLEAN or an integral type, null on every row under LEGACY: it stays declined.
+    if src == "date" and dst in INTEGRAL + ["bool"]:
+        return "873"
+    # What is left, a TIME to a coarser TIME, no row claims.
     return "unclaimed"
 
 

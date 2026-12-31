@@ -577,7 +577,8 @@ public final class VarkaEmitterIntervalCastSuite {
     Attribute dt = VarkaSqlResolve.column("dt", DT);
     String[][] cases = {{"0.5", "*"}, {"-0.5", "*"}, {"1.5", "*"}, {"-1.5", "*"}, {"0.70", "*"},
         {"1.0", "*"}, {"-1.0", "*"}, {"2.0", "*"}, {"0.0", "*"}, {"2.0", "/"}, {"1.5", "/"},
-        {"-1.5", "/"}, {"24.0", "/"}, {"2.5", "/"}, {"1.00", "/"}};
+        {"-1.5", "/"}, {"24.0", "/"}, {"2.5", "/"}, {"1.00", "/"}, {"-1.0", "/"}, {"0.5", "/"},
+        {"-0.5", "/"}, {"-0.4", "/"}, {"0.3", "/"}};
     long[] values = LongStream.concat(LongStream.of(namedCells()), LongStream.of(drawn(rnd,
         2000))).toArray();
     for (String[] c : cases) {

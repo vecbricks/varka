@@ -171,14 +171,17 @@ class VarkaYmDivideSuite extends QueryTest with VarkaMaybeThrows with VarkaTestW
     checkFused("SELECT ym / CAST(-2147483648 AS INT) AS a FROM varka_ymd_rows")
   }
 
-  test("a zero or minus-one divisor, a long, decimal or column divisor stays unfused, and the " +
-      "two that raise raise the same error in both engines") {
-    for (query <- Seq("SELECT ym / 0 AS a FROM varka_ymd_ok",
-        "SELECT ym / -1 AS a FROM varka_ymd_min")) {
-      assertNotFused(varkaSpark.sql(query).queryExecution.executedPlan)
-      assert(checkSparkAnswerMaybeThrows(query).isInstanceOf[VarkaMaybeThrows.Raised],
-        s"$query: the row engine answered where Spark raises")
-    }
+  test("ym / -1 is the negated interval, and try_divide(ym, -1) is NULL at the least one") {
+    checkFused("SELECT ym / -1 AS a, ym / CAST(-1 AS TINYINT) AS b FROM varka_ymd_ok")
+    checkFused("SELECT try_divide(ym, -1) AS a FROM varka_ymd_min")
+  }
+
+  test("a zero divisor, a long, decimal or column divisor stays unfused, and the zero raises " +
+      "the same error in both engines") {
+    val zero = "SELECT ym / 0 AS a FROM varka_ymd_ok"
+    assertNotFused(varkaSpark.sql(zero).queryExecution.executedPlan)
+    assert(checkSparkAnswerMaybeThrows(zero).isInstanceOf[VarkaMaybeThrows.Raised],
+      s"$zero: the row engine answered where Spark raises")
     for (query <- Seq("SELECT ym / 2L AS a FROM varka_ymd_rows",
         "SELECT ym / 2.5 AS a FROM varka_ymd_rows",
         "SELECT ym / (i % 7 + 1) AS a FROM varka_ymd_rows")) {
@@ -213,11 +216,13 @@ class VarkaYmDivideSuite extends QueryTest with VarkaMaybeThrows with VarkaTestW
   }
 
   test("ym / -1 raises INTERVAL_ARITHMETIC_OVERFLOW with the query's context, as the row " +
-      "engine does") {
+      "engine does, after the kernel declines its batch", PinsDefaults) {
     val query = "SELECT ym / -1 AS a FROM varka_ymd_min"
     for (ansi <- Seq(false, true)) withAnsi(ansi) {
       withClue(s"$query, ansi $ansi") {
-        val got = intercept[SparkArithmeticException](varkaSpark.sql(query).collect())
+        val actual = varkaSpark.sql(query)
+        assertFused(actual.queryExecution.executedPlan)
+        val got = intercept[SparkArithmeticException](actual.collect())
         val want = intercept[SparkArithmeticException](spark.sql(query).collect())
         assert(got.getCondition === "INTERVAL_ARITHMETIC_OVERFLOW.WITH_SUGGESTION")
         assert(got.getMessage === want.getMessage)

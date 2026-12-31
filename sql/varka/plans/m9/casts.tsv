@@ -81,11 +81,11 @@ dec	dec	yes	yes	yes	rescale	scale up multiplies by 10^k; scale down rounds HALF_
 dec	ym	yes	yes	yes	rescale	to the unit, HALF_UP; overflow raises under LEGACY and ANSI, TRY nulls	SMT (dev/varka_prove.sh) for the integer rule, sampled regions and the fuzzer		103	
 dec	dt	yes	yes	yes	rescale	to the unit, HALF_UP; overflow raises under LEGACY and ANSI, TRY nulls	SMT (dev/varka_prove.sh) for the integer rule, sampled regions and the fuzzer		103	
 dec	ltz	yes	yes	yes	scale up	seconds times a million, then BigDecimal.longValue: what is below a microsecond is dropped and a product past a long keeps its low 64 bits, in every mode	SMT (dev/varka_prove.sh) for the integer rule, sampled regions and the fuzzer	LEGACY,ANSI,TRY	669	2 of 5
-date	bool	yes	no	no	always null	LEGACY returns null for every date	exhaustion		unclaimed	
-date	byte	yes	no	no	always null	LEGACY returns null for every date	exhaustion		unclaimed	
-date	short	yes	no	no	always null	LEGACY returns null for every date	exhaustion		unclaimed	
-date	int	yes	no	no	always null	LEGACY returns null for every date	exhaustion		unclaimed	
-date	bigint	yes	no	no	always null	LEGACY returns null for every date	exhaustion		unclaimed	
+date	bool	yes	no	no	always null	LEGACY returns null for every date	exhaustion		873	
+date	byte	yes	no	no	always null	LEGACY returns null for every date	exhaustion		873	
+date	short	yes	no	no	always null	LEGACY returns null for every date	exhaustion		873	
+date	int	yes	no	no	always null	LEGACY returns null for every date	exhaustion		873	
+date	bigint	yes	no	no	always null	LEGACY returns null for every date	exhaustion		873	
 date	float	yes	no	no	always null	LEGACY returns null for every date	exhaustion		343	
 date	double	yes	no	no	always null	LEGACY returns null for every date	exhaustion		343	
 date	dec	yes	no	no	always null	LEGACY returns null for every date	exhaustion		350,364	

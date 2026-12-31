@@ -787,7 +787,7 @@
     "operands" : [ "DivideDTInterval:dt", "DivideDTInterval:int", "TryDivide:dt", "TryDivide:int" ],
     "switches" : [ "spark.sql.codegen.varka.family.interval.enabled" ],
     "domain" : "",
-    "note" : "a literal divisor cannot raise, so the kernel is `dt / 24`'s; a literal zero stays on the row path",
+    "note" : "a division by 24 cannot raise, so the kernel is `dt / 24`'s; a literal zero stays on the row path",
     "verified" : "differential"
   }, {
     "sql" : "-dt",
@@ -907,7 +907,7 @@
     "operands" : [ "DivideDTInterval:dec", "DivideDTInterval:dt" ],
     "switches" : [ "spark.sql.codegen.varka.family.interval.enabled" ],
     "domain" : "if(dt IS NULL, NULL, try_multiply(dt, 2) IS NOT NULL)",
-    "note" : "HALF_UP(2x / 3), the quotient by a decimal at least one in magnitude, which cannot raise; a divisor under one declines (VARKA-414)",
+    "note" : "HALF_UP(2x / 3), the quotient by a decimal at least one in magnitude, which cannot raise; by a divisor under one or by -1 it can, and that batch declines",
     "verified" : "proof: dt_arith.smt2"
   }, {
     "sql" : "extract(DAY FROM dt)",

@@ -22,6 +22,7 @@ import java.time.{Duration, LocalDate}
 import org.apache.spark.SparkArithmeticException
 import org.apache.spark.sql.{QueryTest, Row, SparkSession}
 import org.apache.spark.sql.catalyst.expressions.codegen.VarkaIntervalCompiler
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMatrix.PinsDefaults
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaTestWatchdog
 import org.apache.spark.sql.internal.SQLConf
 import org.apache.spark.sql.types.{DateType, DayTimeIntervalType, StructField, StructType}
@@ -327,7 +328,8 @@ class VarkaDayTimeArithmeticSuite extends QueryTest with VarkaMaybeThrows with V
   }
 
   test("dt / -1 and dt by a decimal under one raise INTERVAL_ARITHMETIC_OVERFLOW with the " +
-      "query's context, as the row engine does") {
+      "query's context, as the row engine does, after the kernel declines its batch",
+      PinsDefaults) {
     // -1 raises at the least long alone. The others raise at a quotient past the long, and
     // 10 / 3 has the guard on its product by 10.
     for ((divisor, table) <- Seq("-1" -> "varka_dta_min", "-1.0" -> "varka_dta_min",
@@ -335,7 +337,9 @@ class VarkaDayTimeArithmeticSuite extends QueryTest with VarkaMaybeThrows with V
         "0.3" -> "varka_dta_quotients_max"); ansi <- Seq(false, true)) withAnsi(ansi) {
       val sql = s"SELECT dt / $divisor AS a FROM $table"
       withClue(s"$sql, ansi $ansi") {
-        val got = intercept[SparkArithmeticException](varkaSpark.sql(sql).collect())
+        val actual = varkaSpark.sql(sql)
+        assertFused(actual.queryExecution.executedPlan)
+        val got = intercept[SparkArithmeticException](actual.collect())
         val want = intercept[SparkArithmeticException](spark.sql(sql).collect())
         assert(got.getCondition === "INTERVAL_ARITHMETIC_OVERFLOW.WITH_SUGGESTION")
         assert(got.getMessage === want.getMessage)
