@@ -33,6 +33,13 @@ of vecbricks/vechrono: a path, or <commit>:bench/results/<name>, which `git show
 on one CPU, and every file is of one commit. A file that lacks a loop or has one this tool does
 not know is refused, and nothing is written.
 
+A loop that fell back is refused too, by name, whatever its form, body and operation: `table`
+writes nothing, and `rule` reads no table that holds one. A loop fell back where a run allocated a
+byte a value or more, so that a call stayed in Java with its vectors on the heap. That says how C2
+compiled the loop, such as that it had made too many nodes to inline one more call, and nothing of
+the form. So a fallback is neither a time nor a lost class: the loop is written so that it
+fits, and the files are measured again.
+
 The table is tab-separated, one line a loop, host and width:
 
   host, width     the file's host, and its JVM's MaxVectorSize in bits
@@ -43,8 +50,6 @@ The table is tab-separated, one line a loop, host and width:
   body            vector; narrow, which chooses between the shorts as shorts; or scalar
   ns              nanoseconds a value: the lesser of the two runs' means, run1 and run2
   alloc           bytes a value, the greater of the two runs
-  jit             fallback where a run allocated a byte a value or more, so that a call of the
-                  Vector API stayed in Java; else ok. The rule never reads a fallback's time
   loop            the benchmark's method; then the two files, and the commit they measured
 
 Exit status: 0; 1 where a file or a table is refused, `check` differs or the self-test fails.
@@ -60,7 +65,7 @@ import sys
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TABLE = "sql/varka/plans/m9/results/VARKA-662/nanos_representation_costs.tsv"
 HEADER = (
-    "host width form arrival operation body ns run1 run2 alloc jit loop file1 file2 commit"
+    "host width form arrival operation body ns run1 run2 alloc loop file1 file2 commit"
 ).split()
 
 # The methods of the two benchmarks, in the order of the table.
@@ -128,6 +133,15 @@ class Refused(Exception):
 # ---- The table. ----------------------------------------------------------------------------------
 
 
+def refuse_fallbacks(readings):
+    """Refuses readings, each a loop, its bytes a value and where it is from, if one fell back."""
+    if fell := [f"{x} {alloc:.3f} ({at})" for x, alloc, at in readings if alloc >= FALLBACK]:
+        raise Refused(
+            "loops that fell back, whose times say how C2 compiled them and nothing of their "
+            f"forms; measure again without a fallback. Bytes a value: {', '.join(fell)}"
+        )
+
+
 def meaning(loop):
     """The form, the arrival, the operation and the body that a method's name gives."""
     if m := CONVERT.fullmatch(loop):
@@ -180,6 +194,11 @@ def tabulate(files):
     if len(commits := {r["commit"] for r in runs}) > 1:
         each = "; ".join(f"{r['name']} is of {r['commit'][:11]}" for r in runs)
         raise Refused(f"files of {len(commits)} commits: {each}")
+    refuse_fallbacks(
+        (loop, alloc, f"{r['name']}, {r['width']} bits")
+        for r in runs
+        for loop, alloc in r["allocs"].items()
+    )
     rows = []
     for width in sorted({r["width"] for r in runs}):
         pair = [r for r in runs if r["width"] == width]
@@ -194,10 +213,9 @@ def tabulate(files):
             form, arrival, operation, body = meaning(loop)
             run1, run2 = (r["times"][loop] for r in pair)
             alloc = max(r["allocs"][loop] for r in pair)
-            jit = "fallback" if alloc >= FALLBACK else "ok"
             names = [r["name"] for r in pair]
             values = [pair[0]["Host"], width, form, arrival, operation, body, min(run1, run2)]
-            values += [run1, run2, alloc, jit, loop, *names, pair[0]["commit"]]
+            values += [run1, run2, alloc, loop, *names, pair[0]["commit"]]
             rows.append(dict(zip(HEADER, values)))
     return sorted(rows, key=lambda r: (r["host"], r["width"]))
 
@@ -218,6 +236,7 @@ def read_table(text):
     for r in rows:
         r["width"] = int(r["width"])
         r.update({column: float(r[column]) for column in ("ns", "run1", "run2", "alloc")})
+    refuse_fallbacks((r["loop"], r["alloc"], f"{r['host']}, {r['width']} bits") for r in rows)
     return rows
 
 
@@ -225,29 +244,31 @@ def read_table(text):
 
 
 def times_of(rows, host, width, arrival):
-    """{(form, operation, body): ns} of one host, width and arrival; None for a fallback."""
+    """{(form, operation, body): ns} of one host, width and arrival."""
     return {
-        (r["form"], r["operation"], r["body"]): r["ns"] if r["jit"] == "ok" else None
+        (r["form"], r["operation"], r["body"]): r["ns"]
         for r in rows
         if (r["host"], r["width"], r["arrival"]) == (host, width, arrival)
     }
 
 
 def reading(loops, form, operations):
-    """A form's time in a class and the body that gives it. None where it has no time."""
+    """A form's time in a class and the body that gives it. None without its vector loops."""
 
     def mean(body):
         times = [loops.get((form, operation, body)) for operation in operations]
         return None if None in times else math.prod(times) ** (1 / len(times))
 
     vector, narrow, scalar = (mean(body) for body in ("vector", "narrow", "scalar"))
-    # A narrow or a scalar body stands for the form only where it is the faster by the band, the
-    # scalar one than each vector loop.
+    # A narrow or a scalar body stands for the form only where it is measured to be the faster by
+    # the band, the scalar one than each vector loop, and never for want of a vector loop.
+    if not vector:
+        return None
     if scalar and all(time / scalar >= BAND for time in (vector, narrow) if time):
         return scalar, "scalar"
-    if narrow and (not vector or vector / narrow >= BAND):
+    if narrow and vector / narrow >= BAND:
         return narrow, "narrow"
-    return (vector, "vector") if vector else None
+    return vector, "vector"
 
 
 def shown(form, body):
@@ -268,14 +289,7 @@ def judge(loops):
     for name, operations in CLASSES.items():
         forms = WHOLE + (("R2",) if name in R2_CLASSES else ())
         have = {f: got for f in forms if (got := reading(loops, f, operations))}
-        # R3 and R4 have no scalar loop, which would be R1's and a conversion: where their vector
-        # loop is a fallback they cannot win, so they are out and leave nothing undecided.
-        out = [
-            f
-            for f in ("R3", "R4")
-            if f not in have and all((f, operation, "vector") in loops for operation in operations)
-        ]
-        lacking = [f for f in forms if f not in have and f not in out]
+        lacking = [f for f in forms if f not in have]
         label = f"default   {name:<9}"
         if lacking:
             times = [f"{shown(f, have[f][1])} {have[f][0]:.3f}" for f in have]
@@ -309,13 +323,10 @@ def judge(loops):
                 vector = reading(
                     {k: v for k, v in loops.items() if k[2] != "scalar"}, f, operations
                 )
-                why = (
-                    f"its vector loop takes {vector[0] / have[f][0]:.2f} times its time"
-                    if vector
-                    else "no vector loop without a fallback"
+                lines.append(
+                    f"scalar    {name:<9} the scalar loop stands for {f}: its vector loop takes "
+                    f"{vector[0] / have[f][0]:.2f} times its time"
                 )
-                lines.append(f"scalar    {name:<9} the scalar loop stands for {f}: {why}")
-        lines += [f"out       {name:<9} {f}: a fallback, and it has no scalar loop" for f in out]
     return chosen, lines
 
 
@@ -354,8 +365,6 @@ def rule(rows):
         here = [r for r in rows if (r["host"], r["width"]) == (host, width)]
         chosen[(host, width)], lines = judge(times_of(here, host, width, "R1"))
         lines += arriving(here, host, width)[1]
-        fallbacks = [r["loop"] for r in here if r["jit"] != "ok"]
-        lines.append(f"fallbacks {', '.join(fallbacks) or 'none'}")
         lines += [
             f"apart     {r['loop']}: its two runs gave {r['run1']:.3f} and {r['run2']:.3f}"
             for r in here
@@ -456,10 +465,11 @@ def flat(ns, **changes):
     return dict({op: ns for ops in CLASSES.values() for op in ops}, **changes)
 
 
-def made_up(forms, host="epyc7763", width=256, scalar=4.0, narrow=None, fallback=(), arrive=None):
+def made_up(forms, host="epyc7763", width=256, scalar=4.0, narrow=None, drop=(), arrive=None):
     """Rows over Spark's parts: {form: {operation: ns}} for the vector loops, the scalar loops of
     R1 and R2 at `scalar` times those, `narrow` ns for R1's narrow choice; `arrive` the times of
-    the loops over the other arrivals, {(arrival, form, operation): ns}."""
+    the loops over the other arrivals, {(arrival, form, operation): ns}. The loops over Spark's
+    parts in `drop`, each its form, operation and body, have no row."""
     loops = {}
     for form, times in forms.items():
         for op, ns in times.items():
@@ -472,14 +482,11 @@ def made_up(forms, host="epyc7763", width=256, scalar=4.0, narrow=None, fallback
     loops.update({(*key, "vector"): ns for key, ns in (arrive or {}).items()})
     rows = []
     for (arrival, form, op, body), ns in loops.items():
-        jit = "fallback" if (form, op, body) in fallback else "ok"
-        values = [host, width, form, arrival, op, body, ns, ns, ns, 0.0, jit, f"{op} {form} {body}"]
+        if arrival == "R1" and (form, op, body) in drop:
+            continue
+        values = [host, width, form, arrival, op, body, ns, ns, ns, 0.0, f"{op} {form} {body}"]
         rows.append(dict(zip(HEADER, [*values, "a", "b", COMMIT])))
     return rows
-
-
-def fallbacks(forms, operations, bodies=("vector",)):
-    return {(f, op, body) for f in forms for op in operations for body in bodies}
 
 
 R1 = flat(2.0)
@@ -496,9 +503,7 @@ CASES = {
         "  project   clock     R1 (epyc7763 at 256 bits)\n",
         "  order     R1 (the storage; 9 classes), R3 (0), R4 (0)\n",
         "  r2        nowhere a default\n",
-        "  fallbacks none\n",
         "!scalar  ",
-        "!out  ",
         "!apart",
     ),
     "2": (
@@ -524,15 +529,6 @@ CASES = {
         made_up({"R1": R1, "R3": flat(2.2, year=1.1), "R4": flat(3.0, year=1.0)}),
         "date      R3 1.100 first of a tie of R3, R4; ",
     ),
-    "6": (
-        made_up(
-            dict(BASE, R4=flat(3.0, hour=1.0, second=1.0)),
-            fallback=fallbacks(["R4"], ["hour", "second"]),
-        ),
-        "clock     R1 2.000 wins; R3 3.000 (1.50 times)\n",
-        "out       clock     R4: a fallback, and it has no scalar loop\n",
-        "  fallbacks hour R4 vector, second R4 vector\n",
-    ),
     "7": (
         made_up({"R1": R1, "R3": flat(2.5), "R4": flat(2.4)}),
         "clock     R1 2.000 first of a tie of R1, R3, R4; ",
@@ -554,24 +550,10 @@ CASES = {
         made_up(dict(BASE, R3=flat(1.6))),
         "clock     R1 2.000 first of a tie of R1, R3; R3 1.600 (0.80 times)",
     ),
-    "C2": (
-        made_up(
-            dict(BASE, R3=flat(0.5), R4=flat(0.5)), fallback=fallbacks(["R3", "R4"], flat(1.0))
-        ),
-        "clock     R1 2.000 wins\n",
-        "compare   R1 2.000 wins; R2 3.000 (1.50 times)\n",
-        "!default   clock     undecided",
-        "!0.500",
-    ),
     "N": (
-        made_up(dict(BASE, R3=flat(1.0)), fallback=fallbacks(["R3"], ["hour"])),
-        "clock     R1 2.000 wins; R4 3.000",
-        "out       clock     R3: ",
+        made_up(dict(BASE, R3=flat(1.0)), drop=[("R3", "hour", "vector")]),
+        "default   clock     undecided: no data for R3; R1 2.000, R4 3.000\n",
         "date      R3 1.000 wins",
-    ),
-    "R": (
-        made_up(dict(BASE, R2=flat(3.0, less=1.0)), fallback=fallbacks(["R4"], ["less"])),
-        "compare   R2 1.000 wins; R1 2.000 (2.00 times), R3 3.000 (3.00 times); R2 holds",
     ),
     "Z": (
         made_up({f: {op: ns for op, ns in t.items() if op != "zone"} for f, t in BASE.items()}),
@@ -593,11 +575,11 @@ CASES = {
         made_up(BASE) + [dict(r, form="R2", ns=0.5) for r in made_up({"R1": R1})[4:]],
         "clock     R1 2.000 wins; R3 3.000 (1.50 times), R4 3.000 (1.50 times)\n",
     ),
+    # A scalar or a narrow loop never stands for a form for want of its vector loop.
     "S": (
-        made_up(dict(BASE, R2=flat(3.0, less=1.0)), fallback=fallbacks(ORDER, ["less"])),
-        "compare   R2 scalar 4.000 wins; R1 scalar 8.000 (2.00 times); R2 holds",
-        "hold every value: R1 scalar\n",
-        "scalar    compare   the scalar loop stands for R1: no vector loop without a fallback",
+        made_up(dict(BASE, R2=flat(3.0, less=1.0)), drop=[(f, "less", "vector") for f in ORDER]),
+        "default   compare   undecided: no data for R1, R3, R4, R2\n",
+        "!scalar  ",
     ),
     "S2": (
         made_up(BASE, scalar=0.7),
@@ -619,7 +601,7 @@ CASES = {
             dict(BASE, R3=flat(1.0)),
             "epyc9v74",
             512,
-            fallback=fallbacks(["R1"], ["hour"], ("vector", "scalar")),
+            drop=[("R1", "hour", "vector")],
         ),
         "clock     undecided: no data for R1; R3 1.000, R4 3.000\n",
         "  project   clock     R4 (epyc7763 at 256 bits)\n",
@@ -633,6 +615,10 @@ CASES = {
     "a narrow choice, the faster by the band": (
         made_up(BASE, narrow=1.5),
         "choice    R1 narrow 1.500 wins; ",
+    ),
+    "a narrow choice without the other vector loop": (
+        made_up(BASE, narrow=0.5, drop=[("R1", "choose", "vector")]),
+        "choice    undecided: no data for R1; R3 3.000, R4 3.000, R2 3.000\n",
     ),
     "a narrow choice inside the band": (
         made_up(BASE, narrow=1.6),
@@ -698,6 +684,15 @@ REFUSED = {
         "256 bits takes two runs and has 3",
     ),
     "one run given twice": (six(f2={"run": 101}), "one run is given twice"),
+    "a byte a value in the first run alone": (
+        six(f1={"allocs": {"zoneDays": 1.0}}),
+        "nothing of their forms; measure again without a fallback. Bytes a value: "
+        "zoneDays 1.000 (f1.txt, 256 bits)",
+    ),
+    "fallbacks at two widths": (
+        six(f4={"allocs": {"lessParts": 24.0}}, f5={"allocs": {"chainOneLong": 36.0}}),
+        ": lessParts 24.000 (f4.txt, 128 bits), chainOneLong 36.000 (f5.txt, 512 bits)",
+    ),
 }
 
 # Each fault, planted in the part of this file above the self-test, must fail a check below.
@@ -706,6 +701,8 @@ FAULTS = (
     ("BAND = 1.3 ", "BAND = 1.6 "),
     ("FALLBACK = 1.0 ", "FALLBACK = 1.1 "),
     ("alloc >= FALLBACK", "alloc > FALLBACK"),
+    ('for loop, alloc in r["allocs"].items()', "for loop, alloc in ()"),
+    ("    refuse_fallbacks((r[", "    list((r["),
     ("alloc = max(", "alloc = min("),
     ("body, min(run1, run2)]", "body, max(run1, run2)]"),
     ("return FORMS[m[2]], FORMS[m[1]], ", "return FORMS[m[1]], FORMS[m[2]], "),
@@ -720,12 +717,10 @@ FAULTS = (
     ('if len(commits := {r["commit"] for r in runs}) > 1:', "if commits := False:"),
     ("if len(pair) != 2:", "if len(pair) < 2:"),
     ("if pair[0][field] != pair[1][field]:", "if False:"),
-    ('r["ns"] if r["jit"] == "ok" else None', 'r["ns"]'),
     ("None if None in times else", "1.0 if None in times else"),
     ('ORDER = ("R1", "R3", "R4", "R2")', 'ORDER = ("R2", "R1", "R4", "R3")'),
     ('(("R2",) if name in R2_CLASSES else ())', '("R2",)'),
     ('(("R2",) if name in R2_CLASSES else ())', "()"),
-    ("if f not in have and all(", "if f not in have and not all("),
     ("if lacking:", "if False:"),
     ('if form == "R2":', "if False:"),
     (
@@ -742,14 +737,22 @@ FAULTS = (
     ("if scalar and all(", "if False and all("),
     ("for time in (vector, narrow) if time", "for time in (vector,) if time"),
     ("time / scalar >= BAND", "time > scalar"),
-    ("if narrow and (", "if False and ("),
+    (
+        "if not vector:\n        return None",
+        "if not vector:\n        return scalar and (scalar, 'scalar')",
+    ),
+    (
+        "if not vector:\n        return None",
+        "if not vector:\n        return narrow and (narrow, 'narrow')",
+    ),
+    ("if narrow and ", "if False and "),
     ("vector / narrow >= BAND", "vector > narrow"),
 )
 
 
-def refusal(files):
+def refusal(given, reader=tabulate):
     try:
-        tabulate(files)
+        reader(given)
         return "not refused"
     except Refused as e:
         return str(e)
@@ -776,9 +779,8 @@ def failures():
     check("the meanings differ", len({meaning(x) for loops in LOOPS.values() for x in loops}), 74)
 
     # From files to the rule, by way of the table's text.
-    f1 = {"times": {"hourParts": 0.8}, "allocs": {"zoneDays": 1.0, "lessDays": 0.999}}
-    f3 = {"allocs": {"chainParts": 12.0}}
-    files = six(f1=f1, f2={"times": {"hourParts": 1.2}}, f3=f3)
+    f1 = {"times": {"hourParts": 0.8}, "allocs": {"lessDays": 0.999}}
+    files = six(f1=f1, f2={"times": {"hourParts": 1.2}})
     text = render(tabulate(files))
     rows = read_table(text)
     check("the table reads back", render(rows), text)
@@ -786,19 +788,28 @@ def failures():
     check("the rows", len(rows), 3 * 74)
     at = {(r["width"], r["loop"]): r for r in rows}
     row = [at[(256, "hourParts")][column] for column in HEADER]
-    want = ["epyc7763", 256, "R1", "R1", "hour", "vector", 0.8, 0.8, 1.2, 0.0, "ok", "hourParts"]
+    want = ["epyc7763", 256, "R1", "R1", "hour", "vector", 0.8, 0.8, 1.2, 0.0, "hourParts"]
     check("a row", row, want + ["f1.txt", "f2.txt", COMMIT])
-    jit = [at[(256, loop)]["jit"] for loop in ("zoneDays", "lessDays")]
-    check("a byte a value in one run", jit, ["fallback", "ok"])
+    check("under a byte a value in one run", at[(256, "lessDays")]["alloc"], 0.999)
     held = rule(rows)
     for want in (
         "  apart     hourParts: its two runs gave 0.800 and 1.200\n",
-        "  out       zone      R4: ",
-        "  fallbacks zoneDays\n",
-        "  fallbacks chainParts\n",
-        "chain     R3 1.000 first of a tie of R3, R4, R2; R1 scalar 4.000 (4.00 times), ",
+        "chain     R1 1.000 first of a tie of R1, R3, R4, R2; ",
     ):
         check(want, want in held or held, True)
+
+    # A fallback is refused alike in every loop, and in a table that is given to the rule.
+    every = {loop: 1.0 for loops in LOOPS.values() for loop in loops}
+    got = refusal(six(f3={"allocs": every}))
+    check("every loop", [x for x in every if f" {x} 1.000 (f3.txt, 128 bits)" not in got], [])
+    for loop in ("lessParts", "lessOneLong", "lessSeconds", "lessDays", "lessPartsScalar"):
+        fell = [dict(r, alloc=1.0) if r is at[(256, loop)] else r for r in rows]
+        got = refusal(render(fell), read_table)
+        check(
+            f"a table with a fallback of {loop}",
+            got.split("value: ")[1:],
+            [f"{loop} 1.000 (epyc7763, 256 bits)"],
+        )
 
     for name, (files, want) in REFUSED.items():
         got = refusal(files)
