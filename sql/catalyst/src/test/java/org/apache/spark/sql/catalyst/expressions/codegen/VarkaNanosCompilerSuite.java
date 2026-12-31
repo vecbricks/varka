@@ -444,8 +444,10 @@ public final class VarkaNanosCompilerSuite {
               assertEquals(twin.longLiterals(), form.longLiterals(), hash + of);
               assertArrayEquals(bytes(twin), bytes(form), hash + of);
             });
-        assertTrue(VarkaExpressionCompiler.compile(entries(columns(type),
-            hash + "(coalesce(t, t2))"), columns(type), COUNTED).isPresent());
+        // One list for both calls: a column is found by the id it gets where it is made.
+        var columns = columns(type);
+        assertTrue(VarkaExpressionCompiler.compile(
+            entries(columns, hash + "(coalesce(t, t2))"), columns, COUNTED).isPresent());
         for (var family : List.of(VarkaFamily.HASH, VarkaFamily.NANOS)) {
           assertEquals(family.offReason(), reason(type, hash + "(t)", Set.of(family)));
         }
