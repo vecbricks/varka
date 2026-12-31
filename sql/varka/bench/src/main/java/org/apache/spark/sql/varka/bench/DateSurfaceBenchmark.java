@@ -27,6 +27,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.regex.Pattern;
 
@@ -68,7 +69,8 @@ import scala.jdk.javaapi.CollectionConverters;
  * the {@link TableShape} its entries read.
  *
  * {@code --expect-fused} (the fork with Varka on) fails the run, after writing the file, when an
- * entry the surface marks as fused planned without a Varka node; {@code --max-fixed-share}
+ * entry the surface marks as fused planned without a Varka node, unless Varka refuses it at the
+ * host's width ({@link Timestamps#REFUSED_AT_TWO_LANES}); {@code --max-fixed-share}
  * fails it when a Varka-planned row's fixed share, {@code (wall - executor) / wall}, is over the
  * given percent - the job-size rule, checked from the numbers the file carries.
  *
@@ -971,6 +973,31 @@ public final class DateSurfaceBenchmark {
     return sb.toString();
   }
 
+  /**
+   * What is wrong with the plan of {@code entry} under {@code --expect-fused}, or nothing. On an
+   * x86 host of {@code twoLanes} Varka refuses {@link Timestamps#REFUSED_AT_TWO_LANES} by name, so
+   * those may plan with no Varka node there.
+   */
+  static Optional<String> planViolation(Surface.Entry entry, Fusion fusion, boolean twoLanes) {
+    if (!entry.expectFused()) {
+      return Optional.empty();
+    }
+    return switch (fusion) {
+      case FUSED -> Optional.empty();
+      case PARTIAL -> Optional.of("expected fused, but a row-engine Filter or Project sits above "
+          + "the Varka node");
+      case PLAIN -> twoLanes && Timestamps.REFUSED_AT_TWO_LANES.contains(entry.label())
+          ? Optional.empty() : Optional.of("expected fused, planned without a Varka node");
+    };
+  }
+
+  /** Whether an x86 JVM's vectors, of {@code maxVectorSize} bytes at most, hold two longs. */
+  static boolean twoLongLanesOnX86(String arch, String maxVectorSize) {
+    // This module has no VarkaHostIsa: it compiles against the stock release.
+    boolean x86 = arch.equals("amd64") || arch.equals("x86_64"); // arch-list: ok
+    return x86 && maxVectorSize.equals("16");
+  }
+
   private static void measureShape(
       SparkSession spark, ExecutorTime executor, KernelBatches batches, Runnable drain,
       String caseName, String query, Runnable body, Args args, long warmup, long min,
@@ -992,12 +1019,9 @@ public final class DateSurfaceBenchmark {
     }
     Fusion fusion = plansVarka(spark, query);
     boolean varka = fusion != Fusion.PLAIN;
-    if (args.expectFused && entry.expectFused() && fusion == Fusion.PLAIN) {
-      violations.add("expected fused, planned without a Varka node: " + query);
-    }
-    if (args.expectFused && entry.expectFused() && fusion == Fusion.PARTIAL) {
-      violations.add("expected fused, but a row-engine Filter or Project sits above the Varka "
-          + "node: " + query);
+    if (args.expectFused) {
+      planViolation(entry, fusion, twoLongLanesOnX86(System.getProperty("os.arch"),
+          Provenance.vmOption("MaxVectorSize"))).ifPresent(v -> violations.add(v + ": " + query));
     }
     log.println("Running: " + query + "  [" + fusion.name().toLowerCase(Locale.ROOT) + "]");
     long kernelBefore = batches.kernel();
