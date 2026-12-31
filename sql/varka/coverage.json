@@ -907,7 +907,7 @@
     "operands" : [ "DivideDTInterval:dec", "DivideDTInterval:dt" ],
     "switches" : [ "spark.sql.codegen.varka.family.interval.enabled" ],
     "domain" : "if(dt IS NULL, NULL, try_multiply(dt, 2) IS NOT NULL)",
-    "note" : "HALF_UP(2x / 3), the quotient by a decimal at least one in magnitude, which cannot raise; by a divisor under one or by -1 it can, and that batch declines",
+    "note" : "HALF_UP(2x / 3), the quotient by a decimal at least one in magnitude, which cannot raise",
     "verified" : "proof: dt_arith.smt2"
   }, {
     "sql" : "extract(DAY FROM dt)",

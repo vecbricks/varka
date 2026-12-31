@@ -1317,6 +1317,8 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
           + "the divisor, all on the int lane with no widening or guard"),
       Row("ym / -7", "a negative divisor flips the direction the rounding moves, which a sign "
         + "slip would show only here"),
+      Row("ym / -1", "the checked negation: Spark raises on the least count alone",
+        domain = Some(s"ym > ${ymLiteral(Int.MinValue)}")),
       Row("extract(YEAR FROM ym)",
         "a division by twelve over a month count nothing bounds, so the calendar's "
           + "range-narrowed magic cannot serve it; a multiply-high through 64-bit lanes does"),
@@ -1376,8 +1378,13 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
         + "Spark answers, which the row engine then does",
         domain = Some(tryDomain("try_multiply(dt, 3)", "dt"))),
       Row("dt / 1.5", "HALF_UP(2x / 3), the quotient by a decimal at least one in magnitude, "
-        + "which cannot raise; by a divisor under one or by -1 it can, and that batch declines",
+        + "which cannot raise",
         domain = Some(tryDomain("try_multiply(dt, 2)", "dt"))),
+      Row("dt / 0.5", "a decimal under one in magnitude: the quotient, here the product by 2, can "
+        + "leave the long, and that batch declines",
+        domain = Some(tryDomain("try_multiply(dt, 2)", "dt"))),
+      Row("dt / -1", "the checked negation: Spark raises on the least interval alone",
+        domain = Some(s"dt <> $leastInterval")),
       Row("extract(DAY FROM dt)", "Java's truncating division by a day, exact over every long "
         + "and never raising; `d + dt` and `d - dt` over a stored `INTERVAL DAY` column read "
         + "it as the date's day offset"),
@@ -4308,6 +4315,7 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
     "dt / 7" -> Proved("dt_quotient.smt2"),
     "dt * 1.5" -> Proved("dt_arith.smt2"),
     "dt / 1.5" -> Proved("dt_arith.smt2"),
+    "dt / 0.5" -> Proved("dt_arith.smt2"),
     "ym * 3" -> Proved("dt_arith.smt2"),
     "extract(DAY FROM dt)" -> Proved("long_divide.smt2"),
     "CAST(dt AS INTERVAL DAY)" -> Proved("long_divide.smt2"),

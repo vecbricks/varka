@@ -112,8 +112,12 @@ the suite's name in backticks, the word case, and the case's whole name in doubl
   INTERVAL_ARITHMETIC_OVERFLOW, as the row engine does (VARKA-342, 342f)", and
   `VarkaYmDivideSuite` case "make_ym_interval over int columns raises
   INTERVAL_ARITHMETIC_OVERFLOW with the query's context, as the row engine does, after the kernel
-  declines its batch", and its twins for `make_dt_interval` over an int column and for `ym / -1`,
-  and `VarkaDayTimeArithmeticSuite` case "dt / -1 and dt by a decimal under one raise
+  declines its batch", and its twin for `make_dt_interval` over an int column,
+  and `VarkaYmDivideSuite` case "ym / -1 raises INTERVAL_ARITHMETIC_OVERFLOW with the query's
+  context, as the row engine does, alone, beside a fused entry and under a cast", and
+  `VarkaYmDivideSuite` case "a residual ym / 0 beside a fused entry raises
+  INTERVAL_DIVIDED_BY_ZERO with the query's context, as the row engine does", and
+  `VarkaDayTimeArithmeticSuite` case "dt / -1 and dt by a decimal under one raise
   INTERVAL_ARITHMETIC_OVERFLOW with the query's context, as the row engine does, after the kernel
   declines its batch". Each requires `== SQL` in the error of the fallback and compares it with
   Spark's.

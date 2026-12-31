@@ -305,7 +305,7 @@ public final class VarkaAnsiForm {
         "l div 7", "l % 7", "pmod(l, -7)", "try_mod(l, 7)",
         "l - l2", "dt - dt2", "dt + INTERVAL '1' DAY", "dt * 3", "-2 * dt", "ym * 3",
         "dt * 1.5", "dt / 1.5", "bit_get(i, i)", "bit_get(s1, i)", "bit_get(l, i)",
-        "CAST(d18 AS BIGINT)", "dt / 7", "dt div INTERVAL '1' MINUTE",
+        "CAST(d18 AS BIGINT)", "dt / 7", "dt / 0.5", "dt div INTERVAL '1' MINUTE",
         "d38 * d38b", "d20 * l", "d18 * d38", "d38s10 * d38s10b",
         "CAST(d18 AS INT)", "CAST(d9 AS SMALLINT)", "CAST(d9s4 AS TINYINT)",
         "try_cast(d18 AS INT)", "CAST(CAST(d18 AS DECIMAL(12, 2)) AS BIGINT)",

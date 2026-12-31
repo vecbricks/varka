@@ -215,21 +215,35 @@ class VarkaYmDivideSuite extends QueryTest with VarkaMaybeThrows with VarkaTestW
     }
   }
 
-  test("ym / -1 raises INTERVAL_ARITHMETIC_OVERFLOW with the query's context, as the row " +
-      "engine does, after the kernel declines its batch", PinsDefaults) {
-    val query = "SELECT ym / -1 AS a FROM varka_ymd_min"
+  /** Both engines raise `condition` with one message, whose query context holds `fragment`. */
+  private def checkRaise(query: String, condition: String, fragment: String): Unit = {
     for (ansi <- Seq(false, true)) withAnsi(ansi) {
       withClue(s"$query, ansi $ansi") {
         val actual = varkaSpark.sql(query)
         assertFused(actual.queryExecution.executedPlan)
         val got = intercept[SparkArithmeticException](actual.collect())
         val want = intercept[SparkArithmeticException](spark.sql(query).collect())
-        assert(got.getCondition === "INTERVAL_ARITHMETIC_OVERFLOW.WITH_SUGGESTION")
+        assert(got.getCondition === condition)
         assert(got.getMessage === want.getMessage)
         assert(got.getMessage.contains("== SQL"), got.getMessage)
-        assert(got.getMessage.contains("ym / -1"), got.getMessage)
+        assert(got.getMessage.contains(fragment), got.getMessage)
       }
     }
+  }
+
+  test("ym / -1 raises INTERVAL_ARITHMETIC_OVERFLOW with the query's context, as the row " +
+      "engine does, alone, beside a fused entry and under a cast", PinsDefaults) {
+    for (output <- Seq("ym / -1 AS a", "ym / 2 AS b, ym / -1 AS a",
+        "CAST(ym / -1 AS INTERVAL YEAR TO MONTH) AS a")) {
+      checkRaise(s"SELECT $output FROM varka_ymd_min",
+        "INTERVAL_ARITHMETIC_OVERFLOW.WITH_SUGGESTION", "ym / -1")
+    }
+  }
+
+  test("a residual ym / 0 beside a fused entry raises INTERVAL_DIVIDED_BY_ZERO with the " +
+      "query's context, as the row engine does", PinsDefaults) {
+    checkRaise("SELECT ym / 2 AS b, ym / 0 AS a FROM varka_ymd_ok", "INTERVAL_DIVIDED_BY_ZERO",
+      "ym / 0")
   }
 
   test("make_dt_interval over an int column raises INTERVAL_ARITHMETIC_OVERFLOW with the " +
