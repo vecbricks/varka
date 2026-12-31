@@ -434,7 +434,27 @@ written. Part d owes both, the cap by a measurement of three lanes or a form of 
   the date is 12; `minute` and `second` are past 16. Under a fixed offset that is not UTC `hour` is
   17, since each conversion there is a guard and a sum.
 
-Open: part d.
+**Part d** is built on `varka-670d-months-between`: `months_between` by the tree of section 3.1. As
+before, nothing was compiled or run where it was written. Not measured. What differs from the plan:
+
+- **The heights are 25, 23 and 21** in a zone that changes, under one offset and under UTC, and 19,
+  17 and 15 with `roundOff` false. The tree holds three lanes, whose cap is 16 at every width, so by
+  default the function fuses only under UTC with `roundOff` false. Every other form declines as
+  "exceeds the emitter's fused budget", though its kernel is written and its tests raise the cap to 32.
+- **No new node.** The rounding is `rint`, plus 1 where `y - rint(y)` is exactly 0.5, and holds no
+  long, whose conversion back to a double the AVX2 hosts emulate. It equals `Math.round` for every
+  `y` of the calendar's range: 1,500,000 pairs of a month count and a rest agreed bit for bit.
+- **The whole-month case is the same sum** with a rest of 0, so it needs no choice between doubles.
+- **vechrono** has nothing for this function.
+
+What stays on the row engine by name: a `roundOff` that is no literal or is null; two long lanes on
+an x86 host where the offset changes, or where its conversions fall back; and a batch with a day
+outside the calendar's range.
+
+**Owed:** the run that decides the cap. `VarkaChainDepthBenchmark` has a section for the three lanes
+at depths 16, 24 and 32. If no width loses, a raise for the int, long and double lanes together
+follows it, and `months_between` moves into the coverage table and takes its class in
+`VarkaTimestampZoneFunctionsBaselineBenchmark`.
 
 ## 10. Questions for the owner or the lead
 

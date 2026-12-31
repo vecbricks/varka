@@ -3603,6 +3603,8 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
     // in the table, and leaving it here would hide it from every reader of the generated docs.
     val stillDeclining = matchedOnlyToDecline.keys.toSeq.sorted.filter { name =>
       val expr = name match {
+        case "MonthsBetween" =>
+          expressionOf(Row("months_between(ltzy, TIMESTAMP '2021-06-01 00:00:00')"))
         case other => fail(s"no expression built for $other")
       }
       VarkaExpressionCompiler.compile(Seq(out(expr)), columns, VarkaMatrixRuns.CREDIT).isPresent
@@ -3938,9 +3940,11 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
    * reading as "unsupported expression", which would send a reader looking in the wrong place.
    * The value is what blocks it. The test below keeps the list honest: anything here that
    * starts fusing fails, so this cannot become a place to park work that has since landed.
-   * Empty since row 751 turned hypot's port on: its row stands in the math family's table.
    */
-  private val matchedOnlyToDecline = Map.empty[String, String]
+  private val matchedOnlyToDecline = Map(
+    // Its tree of three lanes keeps the cap of 16 levels, which it fits only under UTC and with no
+    // rounding. The rows are resolved in America/Los_Angeles.
+    "MonthsBetween" -> "the chain cap of a tree of int, long and double lanes (row 670)")
 
   // --- how each row is verified (VARKA-490) ----------------------------------------------------
 

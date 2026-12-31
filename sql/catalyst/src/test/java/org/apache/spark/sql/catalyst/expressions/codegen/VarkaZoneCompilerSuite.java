@@ -55,6 +55,7 @@ import org.apache.spark.sql.catalyst.expressions.FromUTCTimestamp;
 import org.apache.spark.sql.catalyst.expressions.Hour;
 import org.apache.spark.sql.catalyst.expressions.Literal;
 import org.apache.spark.sql.catalyst.expressions.Minute;
+import org.apache.spark.sql.catalyst.expressions.MonthsBetween;
 import org.apache.spark.sql.catalyst.expressions.NamedExpression;
 import org.apache.spark.sql.catalyst.expressions.NumericEvalContext$;
 import org.apache.spark.sql.catalyst.expressions.Second;
@@ -1360,6 +1361,71 @@ public final class VarkaZoneCompilerSuite {
     assertEquals("exceeds the emitter's fused budget",
         declineAtWidth(128, date, COLUMNS, admission));
     assertNull(declineAtWidth(256, date, COLUMNS, admission));
+  }
+
+  private static Expression monthsBetween(boolean roundOff, String zone) {
+    return new MonthsBetween(TS, TS2, Literal.create(roundOff, DataTypes.BooleanType),
+        Option.apply(zone));
+  }
+
+  @Test
+  @DisplayName("months_between is within the chain cap of three lanes only with no rounding and "
+      + "under UTC, declines past it at every width, and fuses under a cap of 32")
+  void monthsBetweenAndTheChainCap() {
+    Seq<Attribute> columns = CollectionConverters.asScala(List.of(TS, TS2)).toSeq();
+    var admission = new VarkaAdmission(Set.of(), false);
+    var heights = new LinkedHashMap<String, List<Integer>>();
+    for (String zone : List.of("UTC", "+01:00", "America/Los_Angeles")) {
+      var of = new ArrayList<Integer>();
+      for (boolean roundOff : new boolean[] {false, true}) {
+        Expression e = monthsBetween(roundOff, zone);
+        Seq<NamedExpression> entry =
+            CollectionConverters.asScala(List.of(VarkaSqlResolve.named(e, "o"))).toSeq();
+        var fused = VarkaExpressionCompiler.compilePartial(entry, columns,
+            ofDefaultSize().withMaxChainDepth(32), admission).orElseThrow().fused();
+        assertEquals(List.of(VarkaFamily.ZONE), fused.families(), e.toString());
+        int height = height(fused.outputs().getFirst());
+        of.add(height);
+        for (int bits : new int[] {128, 256, 512}) {
+          assertEquals(height <= 16 ? null : "exceeds the emitter's fused budget",
+              declineAtWidth(bits, e, columns, admission), e + " at " + bits);
+        }
+      }
+      heights.put(zone, of);
+    }
+    assertEquals(Map.of("UTC", List.of(15, 21), "+01:00", List.of(17, 23),
+        "America/Los_Angeles", List.of(19, 25)), heights);
+  }
+
+  @Test
+  @DisplayName("months_between declines by name for a roundOff that is a column or null and for an "
+      + "unknown zone, and on a host of two long lanes where the offset changes or conversions "
+      + "fall back")
+  void monthsBetweenDeclinesByName() {
+    Attribute b = VarkaSqlResolve.column("b", DataTypes.BooleanType);
+    Seq<Attribute> columns = CollectionConverters.asScala(List.of(TS, TS2, b)).toSeq();
+    var los = "America/Los_Angeles";
+    record Case(Expression e, boolean twoLanes, int level, String reason) {}
+    int fast = VarkaEmitOptions.AVX512_LEVEL;
+    for (Case c : List.of(
+        new Case(new MonthsBetween(TS, TS2, b, Option.apply(los)), false, fast,
+            VarkaZoneCompiler.ROUND_OFF_REASON),
+        new Case(new MonthsBetween(TS, TS2, Literal.create(null, DataTypes.BooleanType),
+            Option.apply(los)), false, fast, VarkaZoneCompiler.ROUND_OFF_REASON),
+        new Case(monthsBetween(true, "Nowhere/Land"), false, fast,
+            VarkaZoneCompiler.unresolvedReason("Nowhere/Land")),
+        new Case(monthsBetween(true, los), true, fast,
+            VarkaZoneCompiler.TWO_LANE_LOCAL_RULE_REASON),
+        new Case(monthsBetween(true, "UTC"), true, fast, null),
+        new Case(monthsBetween(true, "UTC"), true, 2, VarkaZoneCompiler.TWO_LANE_MONTHS_REASON),
+        new Case(monthsBetween(true, los), false, 2, null))) {
+      Seq<NamedExpression> entry =
+          CollectionConverters.asScala(List.of(VarkaSqlResolve.named(c.e(), "o"))).toSeq();
+      var declines = VarkaExpressionCompiler.declines(entry, columns,
+          ofDefaultSize().withMaxChainDepth(32).withUseAVX(c.level()),
+          new VarkaAdmission(Set.of(), c.twoLanes()));
+      assertEquals(c.reason(), declines.isEmpty() ? null : declines.get(0).reason(), c.toString());
+    }
   }
 
   @Test

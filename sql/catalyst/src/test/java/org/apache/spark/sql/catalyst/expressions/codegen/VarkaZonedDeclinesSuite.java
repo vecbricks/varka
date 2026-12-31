@@ -186,7 +186,8 @@ public final class VarkaZonedDeclinesSuite {
     put(forms, VarkaZoneCompiler.PART_DAY_BUCKET_REASON, "time_bucket(INTERVAL '30' HOUR, ts)");
     put(forms, later("time_bucket of a TIMESTAMP by a year-month width", 668),
         "time_bucket(INTERVAL '1' MONTH, ts)");
-    put(forms, later("months_between", 670), "months_between(ts, ts2)");
+    put(forms, VarkaZoneCompiler.ROUND_OFF_REASON, "months_between(ts, ts2, i > 0)",
+        "months_between(ts, ts2, CAST(NULL AS BOOLEAN))");
     // Its operand is a cast, which declines first.
     put(forms, later("CAST(TIMESTAMP AS TIMESTAMP_NTZ)", 669),
         "convert_timezone('Asia/Kathmandu', ts)", "convert_timezone('UTC', 'Asia/Kathmandu', ts)");

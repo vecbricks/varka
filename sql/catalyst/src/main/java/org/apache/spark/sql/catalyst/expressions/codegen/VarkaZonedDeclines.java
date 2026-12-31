@@ -23,7 +23,6 @@ import org.apache.spark.sql.catalyst.expressions.ConvertTimezone;
 import org.apache.spark.sql.catalyst.expressions.Expression;
 import org.apache.spark.sql.catalyst.expressions.KnownNotNull;
 import org.apache.spark.sql.catalyst.expressions.MakeTimestamp;
-import org.apache.spark.sql.catalyst.expressions.MonthsBetween;
 import org.apache.spark.sql.catalyst.expressions.SecondsToTimestamp;
 import org.apache.spark.sql.catalyst.expressions.SubtractTimestamps;
 import org.apache.spark.sql.catalyst.expressions.TimeBucket;
@@ -90,7 +89,6 @@ final class VarkaZonedDeclines {
     return Optional.of(switch (e) {
       case TimeBucket _ -> notYet("time_bucket of a TIMESTAMP by a year-month width", 668);
       case Cast c -> cast(c);
-      case MonthsBetween _ -> notYet("months_between", 670);
       // The form of six fields. That of a date and a time is VarkaZoneCompiler's.
       case MakeTimestamp _ -> notYet("make_timestamp of fields, with DECIMAL seconds,", 351);
       // VarkaTimeCompiler claims every other count.

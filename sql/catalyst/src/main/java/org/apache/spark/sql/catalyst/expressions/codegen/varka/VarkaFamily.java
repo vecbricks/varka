@@ -131,7 +131,7 @@ public enum VarkaFamily {
       + " DATE, which the calendar fields of a TIMESTAMP read, each in the session time zone, and"
       + " the cast of a TIMESTAMP_NTZ or of a DATE to TIMESTAMP, and a TIMESTAMP plus or minus an"
       + " interval, and the difference of two TIMESTAMPs, and timestampadd of a TIMESTAMP and"
-      + " timestampdiff of two, under every zone; and from_utc_timestamp and"
+      + " timestampdiff and months_between of two, under every zone; and from_utc_timestamp and"
       + " to_utc_timestamp of a TIMESTAMP, each in the literal zone it is given, and"
       + " convert_timezone of a TIMESTAMP_NTZ between two literal zones, and date_trunc of a"
       + " TIMESTAMP to a literal unit, and make_timestamp and its forms of a date and a time, and"

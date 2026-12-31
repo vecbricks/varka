@@ -37,6 +37,7 @@ import org.apache.spark.sql.catalyst.expressions.FromUTCTimestamp;
 import org.apache.spark.sql.catalyst.expressions.Hour;
 import org.apache.spark.sql.catalyst.expressions.Literal;
 import org.apache.spark.sql.catalyst.expressions.Minute;
+import org.apache.spark.sql.catalyst.expressions.MonthsBetween;
 import org.apache.spark.sql.catalyst.expressions.Second;
 import org.apache.spark.sql.catalyst.expressions.SecondWithFraction;
 import org.apache.spark.sql.catalyst.expressions.SubtractTimestamps;
@@ -54,6 +55,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChronoZone;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChronoZoneChanges;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes.Compare;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.GuardedRange;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.NarrowLane;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.WidenLane;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.ConstDivide;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaFamily;
@@ -83,13 +85,13 @@ import org.apache.spark.unsafe.types.UTF8String;
 
 /**
  * The expressions that read a {@code TIMESTAMP} in the session time zone: {@code hour}, {@code
- * minute}, {@code second}, the cast to {@code DATE}, the difference of two, as an interval or in
- * any unit, and the sum with an interval of either kind or, by {@code timestampadd}, with a count
- * of units, whose days and months are the zone's. A {@code TIMESTAMP} is an instant, so each is the
- * same expression over a {@code TIMESTAMP_NTZ} that holds the zone's local time, which {@link
- * #toLocal} makes. And the casts of a {@code TIMESTAMP_NTZ} and of a {@code DATE} to {@code
- * TIMESTAMP}, which go the other way ({@link #toInstant}), as a sum of days or of months does at
- * its end.
+ * minute}, {@code second}, the cast to {@code DATE}, the difference of two, as an interval, in
+ * any unit or by {@code months_between}, and the sum with an interval of either kind or, by {@code
+ * timestampadd}, with a count of units, whose days and months are the zone's. A {@code TIMESTAMP}
+ * is an instant, so each is the same expression over a {@code TIMESTAMP_NTZ} that holds the zone's
+ * local time, which {@link #toLocal} makes. And the casts of a {@code TIMESTAMP_NTZ} and of a
+ * {@code DATE} to {@code TIMESTAMP}, which go the other way ({@link #toInstant}), as a sum of days
+ * or of months does at its end.
  *
  * <p>{@code from_utc_timestamp} and {@code to_utc_timestamp} are the same two conversions, in the
  * time zone they are given in place of the session's. Each answers with a {@code TIMESTAMP}: the
@@ -121,6 +123,13 @@ final class VarkaZoneCompiler {
       + " unit";
   static final String NO_UNIT_REASON =
       "a date_trunc unit that is null or names no unit, whose result is always null";
+  static final String ROUND_OFF_REASON =
+      "a months_between whose roundOff is no literal or is null: a kernel rounds every row or none";
+  static final String TWO_LANE_MONTHS_REASON =
+      "months_between, on an x86 host whose 64-bit species have two lanes or fewer and whose"
+      + " long-to-double conversions fall back (no AVX512DQ): the kernel divides by a long constant"
+      + " twice for each timestamp, the form of time_bucket that ran slower than the row path there"
+      + " (VARKA-790)";
   static final String TWO_LANE_CUT_REASON =
       "date_trunc to a unit under a day, on an x86 host whose 64-bit species have two lanes or"
       + " fewer and whose long-to-double conversions fall back (no AVX512DQ): the kernel divides by"
@@ -245,6 +254,7 @@ final class VarkaZoneCompiler {
               ? sink.decline("legacy CalendarInterval subtraction of two timestamps", s)
               : localDifference(s, s.timeZoneId(), s.right(), s.left(), inputs, literals, sink);
       case TimestampDiff d -> () -> zonedDifference(d, inputs, literals, sink);
+      case MonthsBetween m -> () -> monthsBetween(m, inputs, literals, sink);
       // A nanosecond timestamp is an operand of these two as well, and no arm takes it.
       case FromUTCTimestamp f when VarkaTypes.isLtz(f.left().dataType()) ->
           () -> literalZone(f, f.right(), sink).flatMap(zone ->
@@ -495,6 +505,48 @@ final class VarkaZoneCompiler {
     return localDifference(
         d, d.timeZoneId(), d.startTimestamp(), d.endTimestamp(), inputs, literals, sink)
         .map(micros -> wholeUnits(micros, unit, sink));
+  }
+
+  /**
+   * {@code months_between(ts1, ts2, roundOff)}, as Spark's {@code monthsBetween} has it: the months
+   * between the two local dates, and a fraction of 31 days for the days and the seconds past them
+   * ({@link VarkaChronoCompiler#fractionalMonths}). The seconds are those since the instant at
+   * which the local day began, not the clock's: an hour that the clocks repeated counts twice.
+   */
+  private static Optional<VarkaVectorIR> monthsBetween(
+      MonthsBetween m, VarkaSlotTable inputs, VarkaSlotTable literals, DeclineSink sink) {
+    // Before the operands are compiled, so that a refused form leaves no zone and no literal.
+    if (!(m.roundOff() instanceof Literal l && l.value() instanceof Boolean roundOff)) {
+      return sink.decline(ROUND_OFF_REASON, m);
+    }
+    if (sink.declinesTwoLaneChecks() && VarkaTimeCompiler.conversionsFallBack(sink)) {
+      return sink.decline(TWO_LANE_MONTHS_REASON, m);
+    }
+    return dayAndSeconds(m, m.date1(), inputs, literals, sink).flatMap(later ->
+        dayAndSeconds(m, m.date2(), inputs, literals, sink).flatMap(earlier ->
+            VarkaChronoCompiler.fractionalMonths(m, later, earlier, roundOff, literals, sink)));
+  }
+
+  /**
+   * The local date of {@code operand} and the whole seconds since it began. No local day of any
+   * zone begins three days before an instant of it: a day is 24 hours on the clock, and no two
+   * offsets differ by more than 36.
+   */
+  private static Optional<VarkaChronoCompiler.DayAndSeconds> dayAndSeconds(MonthsBetween m,
+      Expression operand, VarkaSlotTable inputs, VarkaSlotTable literals, DeclineSink sink) {
+    Option<String> zone = m.timeZoneId();
+    return instant(m, operand, inputs, literals, sink).flatMap(instant ->
+        toLocal(m, zone, instant, sink).flatMap(local -> {
+          Optional<VarkaVectorIR> since = hasOneOffset(zone)
+              ? Optional.of(VarkaNodeCompiler.microsOfDay(local, sink))
+              : toInstant(m, zone, cutTo(DateTimeConstants.MICROS_PER_DAY, local, sink),
+                  Resolve.GAP_END, sink)
+                  .map(began -> new IntArith(IntOp.SUB, Overflow.WRAP, instant, began));
+          return since.map(micros -> new VarkaChronoCompiler.DayAndSeconds(
+              VarkaNodeCompiler.dateOfLocal(local, sink),
+              new NarrowLane(new ConstDivide(micros, DateTimeConstants.MICROS_PER_SECOND,
+                  3 * DateTimeConstants.MICROS_PER_DAY))));
+        }));
   }
 
   /**
