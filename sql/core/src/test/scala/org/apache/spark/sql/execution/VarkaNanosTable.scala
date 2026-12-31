@@ -101,7 +101,10 @@ trait VarkaNanosTable extends QueryTest with VarkaSharedSessions with VarkaTestW
         withBothConf(SQLConf.ANSI_ENABLED.key, ansi) {
           withBothConf(SQLConf.TIMESTAMP_NANOS_TYPES_ENABLED.key, "true") {
             withBothConf(SQLConf.DATETIME_JAVA8API_ENABLED.key, "true") {
-              withBothConf(SQLConf.SESSION_LOCAL_TIMEZONE.key, zone)(body)
+              // A host of two long lanes refuses some of these forms for their speed alone.
+              withBothConf(SQLConf.VARKA_DECLINE_TWO_LANE_CONDITIONS.key, "false") {
+                withBothConf(SQLConf.SESSION_LOCAL_TIMEZONE.key, zone)(body)
+              }
             }
           }
         }
