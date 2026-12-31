@@ -243,6 +243,7 @@ Part R1 is row 871; parts R2 and R3 are row 872. This file is the plan of both.
 can read on after its task freed the batch, and the writer reads by address, so the node uses the
 task's memory only under `VarkaBatchLedger.whileOpen`, which the end of the task waits for. After it
 the rest of a kernel batch is an error, and a new batch takes the row path, as in Spark.
+The wide decimal's shifts are proved in `proofs/wide_decimal_row.smt2`.
 
 ## 10. The owner's decisions
 

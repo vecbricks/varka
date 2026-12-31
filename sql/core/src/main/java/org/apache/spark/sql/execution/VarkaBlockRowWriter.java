@@ -285,7 +285,8 @@ final class VarkaBlockRowWriter {
    * Decimals over 18 digits. A row holds the bytes of {@code BigInteger.toByteArray}, the shortest
    * big-endian two's complement form, at the front of 16 bytes and zeros after them. That form has
    * {@code bits / 8 + 1} bytes, {@code bits} being the value's length without its sign bit, and
-   * shifted to the top of 128 bits the value is those bytes, first to last, then zeros.
+   * shifted to the top of 128 bits the value is those bytes, first to last, then zeros. Proved in
+   * {@code sql/varka/proofs/wide_decimal_row.smt2}, which a change here must change too.
    */
   private void wideDecimals(byte[] out, int f, int slot, int from, int n) {
     long values = data[f];
