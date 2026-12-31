@@ -49,6 +49,7 @@ import org.apache.spark.sql.catalyst.expressions.Pmod;
 import org.apache.spark.sql.catalyst.expressions.Remainder;
 import org.apache.spark.sql.catalyst.expressions.RuntimeReplaceable;
 import org.apache.spark.sql.catalyst.expressions.SecondWithFraction;
+import org.apache.spark.sql.catalyst.expressions.SecondWithFractionNanos;
 import org.apache.spark.sql.catalyst.expressions.Subtract;
 import org.apache.spark.sql.catalyst.expressions.UnaryMinus;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.DecimalWords;
@@ -300,6 +301,8 @@ final class VarkaDecimalCompiler {
           VarkaNodeCompiler.inFamily(VarkaFamily.TIME,
               () -> VarkaTimeCompiler.fractionalSecond(s, inputs, literals, sink)
                   .map(n -> new Scaled(n, (DecimalType) s.dataType())), s, sink);
+      case SecondWithFractionNanos s -> VarkaNanosCompiler.secondsWithNanos(s, inputs, sink)
+          .map(n -> new Scaled(n, (DecimalType) s.dataType()));
       // Neither can fail or leave the precision, |-u| = |u| (VARKA-348 0.5), so both wrap: the
       // one overflowing long, Long.MIN_VALUE, is outside every decimal's bound.
       case UnaryMinus m -> value(m.child(), inputs, literals, sink)

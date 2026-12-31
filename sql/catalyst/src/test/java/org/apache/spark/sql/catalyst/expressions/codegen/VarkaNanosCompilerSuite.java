@@ -45,6 +45,7 @@ import org.apache.spark.sql.catalyst.expressions.In;
 import org.apache.spark.sql.catalyst.expressions.InSet;
 import org.apache.spark.sql.catalyst.expressions.Literal;
 import org.apache.spark.sql.catalyst.expressions.NamedExpression;
+import org.apache.spark.sql.catalyst.expressions.SecondWithFractionNanos;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.NanosWords;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaAdmission;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.BoolOutput;
@@ -52,9 +53,11 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes.IsNotNull;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.NarrowLane;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.WidenLane;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalNodes.WidenDecimal;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDerivedKind;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaFamily;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.IntArith;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaKernelPlan;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.ColumnRef;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.LiteralSlot;
@@ -64,10 +67,13 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaSqlResolve;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaSuite;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.CompareOp;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IntOp;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LaneType;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Overflow;
 import org.apache.spark.sql.internal.SQLConf;
 import org.apache.spark.sql.types.DataType;
 import org.apache.spark.sql.types.DataTypes;
+import org.apache.spark.sql.types.DecimalType;
 import org.apache.spark.sql.types.TimestampLTZNanosType;
 import org.apache.spark.sql.types.TimestampNTZNanosType;
 import org.apache.spark.unsafe.types.TimestampNanosVal;
@@ -193,7 +199,8 @@ public final class VarkaNanosCompilerSuite {
         DataType nanos = instant
             ? new TimestampLTZNanosType(precision) : new TimestampNTZNanosType(precision);
         for (String sql : List.of("t IS NULL", "t IS NOT NULL", "CAST(t AS DATE)", "hour(t)",
-            "year(t)", "dayofweek(t)", "last_day(t)", "next_day(t, 'MONDAY')")) {
+            "extract(HOUR FROM t)", "year(t)", "dayofweek(t)", "last_day(t)",
+            "next_day(t, 'MONDAY')")) {
           String what = sql + " over " + nanos.sql();
           // The sum is there so that the timestamp is input 1.
           var twin = compiled(micros, "l + 1", sql);
@@ -262,6 +269,56 @@ public final class VarkaNanosCompilerSuite {
         // The switch is the reason, not the null of the list.
         assertEquals(family.offReason(), reason(type, "t IN (t2, NULL)", Set.of(family)));
       }
+    }
+  }
+
+  @Test
+  @DisplayName("extract(SECOND) is the microsecond type's times a thousand, and the second word")
+  void seconds() {
+    var second = new WidenLane(new ColumnRef(1, LaneType.SHORT), LaneType.LONG);
+    for (boolean instant : List.of(false, true)) {
+      var twin = compiled(COUNTED, instant ? DataTypes.TimestampType : DataTypes.TimestampNTZType,
+          "extract(SECOND FROM t)");
+      var microsOfMinute = ((WidenDecimal) twin.outputs().getFirst()).child();
+      var family = instant ? VarkaFamily.ZONE : VarkaFamily.TIME;
+      for (int precision = 7; precision <= 9; precision++) {
+        DataType type = instant
+            ? new TimestampLTZNanosType(precision) : new TimestampNTZNanosType(precision);
+        var form = compiled(COUNTED, type, "extract(SECOND FROM t)");
+        assertEquals(List.of(new DecimalType(11, 9)), form.outputTypes());
+        var thousand = new LiteralSlot(form.longLiterals().indexOf(1000L), LaneType.LONG);
+        assertEquals(List.<VarkaVectorIR>of(new WidenDecimal(new IntArith(IntOp.ADD,
+            Overflow.WRAP, new IntArith(IntOp.MUL, Overflow.WRAP, microsOfMinute, thousand),
+            second))), form.outputs());
+        assertEquals(twin.zones(), form.zones());
+        assertEquals(Set.of(VarkaFamily.NANOS, family), Set.copyOf(form.families()));
+        for (var off : List.of(VarkaFamily.NANOS, family)) {
+          assertEquals(off.offReason(), reason(type, "extract(SECOND FROM t)", Set.of(off)));
+        }
+      }
+    }
+  }
+
+  @Test
+  @DisplayName("extract(SECOND) is fused as a decimal operand, on a host of two long lanes too, "
+      + "and is named a decimal to any other reader")
+  void secondsAsAnOperand() {
+    for (DataType type : List.of(NTZ9, LTZ9)) {
+      var columns = columns(type);
+      compiled(COUNTED, type, "extract(SECOND FROM t) > 30.5", "extract(SECOND FROM t) + 1",
+          "extract(SECOND FROM coalesce(t, t2))");
+      for (int avx : new int[] {VarkaEmitOptions.USE_AVX_UNKNOWN, 2,
+          VarkaEmitOptions.AVX512_LEVEL}) {
+        assertEquals(Map.of(), VarkaExpressionCompiler.declines(
+            entries(columns, "extract(SECOND FROM t)"), columns, COUNTED.withUseAVX(avx),
+            new VarkaAdmission(Set.of(), true)));
+      }
+      var sink = sink(type);
+      var second = new SecondWithFractionNanos(
+          new BoundReference(1, type, true), scala.Option.apply("UTC"));
+      assertEquals(Optional.empty(), VarkaNodeCompiler.compileNode(
+          second, new VarkaSlotTable(), new VarkaSlotTable(), sink));
+      assertEquals(VarkaZoneCompiler.FRACTION_REASON, sink.take().orElseThrow().reason());
     }
   }
 

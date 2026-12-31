@@ -238,11 +238,11 @@ final class VarkaNodeCompiler {
 
   /**
    * The chain, in order: the date leaves, the calendar, the intervals, the TIME functions, what
-   * reads a TIMESTAMP in the session time zone, the casts of a nanosecond timestamp, the
-   * conditionals, then the int arithmetic and the picks, then the floating arithmetic, which
-   * claims only floating-valued nodes, then the floating casts, the integral casts row 28's arms
-   * do not hold, the decimal casts, the rounding functions, the math functions and last the two
-   * hashes. The int arithmetic comes after the
+   * reads a TIMESTAMP in the session time zone, the casts and {@code extract(SECOND)} of a
+   * nanosecond timestamp, the conditionals, then the int arithmetic and the picks, then the
+   * floating arithmetic, which claims only floating-valued nodes, then the floating casts, the
+   * integral casts row 28's arms do not hold, the decimal casts, the rounding functions, the math
+   * functions and last the two hashes. The int arithmetic comes after the
    * calendar family so that the {@code Add(WeekDay, 1)} shape keeps its dedicated node, and its
    * guard says so as well.
    */

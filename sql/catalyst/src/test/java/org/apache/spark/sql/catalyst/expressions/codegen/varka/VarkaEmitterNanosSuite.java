@@ -21,6 +21,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -30,23 +31,36 @@ import java.util.function.IntPredicate;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
+import scala.Option;
+import scala.jdk.javaapi.CollectionConverters;
+
+import org.apache.spark.sql.catalyst.expressions.Attribute;
+import org.apache.spark.sql.catalyst.expressions.SecondWithFractionNanos;
+import org.apache.spark.sql.catalyst.expressions.codegen.CompiledVarkaProjection;
+import org.apache.spark.sql.catalyst.expressions.codegen.VarkaExpressionCompiler;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.BoolOutput;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes.And;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes.Compare;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes.NullSafeEqual;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes.Or;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.WidenLane;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalNodes.WidenDecimal;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.IntArith;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.ColumnRef;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.CompareOp;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Cond;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IntOp;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LaneType;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Overflow;
+import org.apache.spark.sql.catalyst.util.DateTimeUtils;
+import org.apache.spark.sql.types.TimestampNTZNanosType;
 import org.apache.spark.unsafe.types.TimestampNanosVal;
 
 /**
  * The comparisons of {@link NanosWords} over the two words of a nanosecond timestamp, a long
  * column and a short one: every ordered pair of the values below, at two, four and eight long
- * lanes, against {@code TimestampNanosVal}'s own order and equality. In a JVM of its own, for the
- * several species.
+ * lanes, against {@code TimestampNanosVal}'s own order and equality, and {@code extract(SECOND)}
+ * against Spark's. In a JVM of its own, for the several species.
  */
 @VarkaSuite(ownJvm = true)
 public final class VarkaEmitterNanosSuite {
@@ -121,9 +135,10 @@ public final class VarkaEmitterNanosSuite {
       new Nulls("all null on one side", i -> false, i -> true));
 
   private static VarkaKernelChecks.LongBatch batch(List<long[]> rows, int length, Nulls pattern) {
-    var nulls = new boolean[4][length];
-    var data = new long[4][length];
-    for (int c = 0; c < 4; c++) {
+    int columns = rows.getFirst().length;
+    var nulls = new boolean[columns][length];
+    var data = new long[columns][length];
+    for (int c = 0; c < columns; c++) {
       for (int i = 0; i < length; i++) {
         nulls[c][i] = pattern.at(c, i);
         data[c][i] = rows.get(i)[c];
@@ -212,6 +227,88 @@ public final class VarkaEmitterNanosSuite {
     faults.put(same, CompareOp.EQ);
     faults.put(new NullSafeEqual(X, Y), CompareOp.EQ);
     faults.forEach((cond, op) -> assertTrue(wrong(cond, op) > 0, cond.toString()));
+  }
+
+  /** The ends of minutes on each side of the epoch and at the ends of the type's years. */
+  private static List<long[]> minuteEnds() {
+    var rows = new ArrayList<long[]>();
+    for (long minute : new long[] {-1_035_593_280L, -1441L, -1440L, -1L, 0L, 1L, 26_928_599L,
+        4_223_371_679L}) {
+      for (long micros : new long[] {0L, 1L, 59_999_999L}) {
+        for (long nanos : new long[] {0L, 1L, 999L}) {
+          rows.add(new long[] {minute * 60_000_000L + micros, nanos});
+        }
+      }
+    }
+    return rows;
+  }
+
+  /** The unscaled value of Spark's {@code extract(SECOND)} of a value on a local clock. */
+  private static long sparkSeconds(long[] row) {
+    return DateTimeUtils.getSecondsWithFractionNanos(value(row, 0), ZoneOffset.UTC)
+        .toUnscaledLong();
+  }
+
+  /** The kernel's {@code extract(SECOND)} of a {@code TIMESTAMP_NTZ(9)} column. */
+  static CompiledVarkaProjection seconds(VarkaEmitOptions options) {
+    var column = VarkaSqlResolve.column("t", new TimestampNTZNanosType(9));
+    var entry = VarkaSqlResolve.named(
+        new SecondWithFractionNanos(column, Option.apply("UTC")), "o");
+    return VarkaExpressionCompiler.compile(CollectionConverters.asScala(List.of(entry)).toSeq(),
+        CollectionConverters.asScala(List.<Attribute>of(column)).toSeq(), options).orElseThrow();
+  }
+
+  @Test
+  @DisplayName("extract(SECOND) is Spark's at the ends of a minute, before 1970 and after")
+  void seconds() {
+    var spark = new VarkaKernelChecks.SparkAnswers() {
+      @Override public VarkaKernelChecks.Answer answer(int output, long[] row, boolean[] isNull) {
+        return isNull[0] ? new VarkaKernelChecks.Answer.Null()
+            : new VarkaKernelChecks.Answer.Value(sparkSeconds(row));
+      }
+
+      @Override public String sql(int output) {
+        return "extract(SECOND FROM x)";
+      }
+    };
+    var rows = minuteEnds();
+    for (int lanes : WIDTHS) {
+      var options = VarkaMatrixRuns.BASE.withValidityByWidth(true).withLanesOverride(lanes);
+      var plan = seconds(options);
+      var emitted = VarkaEmitterFixtures.emit(
+          plan.outputs(), 2, plan.longLiterals().size(), options);
+      // The last two lengths leave rows past the last whole group at every width.
+      for (int length : new int[] {1, rows.size(), rows.size() - 1, 7}) {
+        for (Nulls pattern : NULLS.subList(0, 2)) {
+          VarkaKernelChecks.runAndCompareMixed("extract(SECOND) at " + lanes + " long lanes, "
+              + "length " + length + ", " + pattern.name(), emitted.className(), emitted.bytes(),
+              plan.outputs(), 2, new int[0], longs(plan), batch(rows, length, pattern), false,
+              spark);
+        }
+      }
+    }
+  }
+
+  static long[] longs(CompiledVarkaProjection plan) {
+    return plan.longLiterals().stream().mapToLong(Long::longValue).toArray();
+  }
+
+  @Test
+  @DisplayName("the ends of a minute tell the second word added before the multiplication")
+  void plantedSeconds() {
+    var plan = seconds(VarkaMatrixRuns.BASE.withValidityByWidth(true).withLanesOverride(4));
+    var right = ((WidenDecimal) plan.outputs().getFirst()).child();
+    var sum = (IntArith) right;
+    var product = (IntArith) sum.left();
+    var fault = new IntArith(IntOp.MUL, Overflow.WRAP,
+        new IntArith(IntOp.ADD, Overflow.WRAP, product.left(), sum.right()), product.right());
+    assertEquals(0L, wrongSeconds(right, plan));
+    assertTrue(wrongSeconds(fault, plan) > 0);
+  }
+
+  private static long wrongSeconds(VarkaVectorIR tree, CompiledVarkaProjection plan) {
+    return minuteEnds().stream().filter(row -> VarkaReference.mixedValue(tree, row, new boolean[2],
+        new int[0], longs(plan)).getAsLong() != sparkSeconds(row)).count();
   }
 
   @Test

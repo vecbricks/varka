@@ -80,7 +80,8 @@ public final class VarkaNanosAllocationSuite {
       for (int i = 0; i < ROWS; i++) {
         within.setAtIndex(ValueLayout.JAVA_SHORT, i, (short) (i % 1000));
       }
-      var out = VarkaEmitterFixtures.makeLongOutput(arena, ROWS);
+      // Room for a decimal's slot of sixteen bytes a row.
+      var out = VarkaEmitterFixtures.makeLongOutput(arena, 2 * ROWS);
       long[] src = {micros.data().address(), within.address()};
       long[] srcValidity = {0L, 0L};
       int[] nullCounts = {0, 0};
@@ -102,6 +103,15 @@ public final class VarkaNanosAllocationSuite {
     } finally {
       loaded.loader().release();
     }
+  }
+
+  @Test
+  @Tag(VarkaSuite.C2_CODE)
+  @DisplayName("extract(SECOND), whose two divisions are the largest arithmetic over the words")
+  void seconds() {
+    var plan = VarkaEmitterNanosSuite.seconds(VarkaEmitOptions.DEFAULTS);
+    allocatesNoVector("extract(SECOND)", plan.outputs().getFirst(),
+        VarkaEmitterNanosSuite.longs(plan));
   }
 
   @Test
