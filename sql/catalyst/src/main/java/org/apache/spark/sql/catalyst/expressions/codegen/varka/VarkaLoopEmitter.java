@@ -44,6 +44,7 @@ import java.lang.constant.MethodTypeDesc;
 import java.lang.reflect.AccessFlag;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -421,8 +422,22 @@ public final class VarkaLoopEmitter {
     }
     List<VarkaBatchRemainder> batch = VarkaBatchRemainder.of(outputs, options);
     if (!batch.isEmpty()) {
-      return emitBatchRemainders(className, sourceFile, planFragment, outputs, batch, numInputs,
-          numLiterals);
+      int[] before = trace.counters();
+      int budget = options.methodByteBudget();
+      int limit = budget == 0 ? VarkaEmitBudget.METHOD_CODE_CAP : budget;
+      int most = Math.max(1, (limit - BATCH_RUN_FIXED_BYTES) / BATCH_CALL_BYTES);
+      if (batch.size() > most) {
+        trace.plannedDeclines++;
+        trace.noteEmission(outputs, EnumSet.noneOf(VarkaEmitMechanism.class), before, 0, true);
+        throw new VarkaEmitDeclined(VarkaMethodNames.DISPATCH + " calls " + batch.size()
+            + " decimal remainders, over the " + most + " that " + limit + " bytes hold",
+            List.of(), most);
+      }
+      trace.builds++;
+      byte[] bytes = emitBatchRemainders(className, sourceFile, planFragment, outputs, batch,
+          numInputs, numLiterals);
+      trace.noteEmission(outputs, EnumSet.noneOf(VarkaEmitMechanism.class), before, 1, false);
+      return bytes;
     }
     // The batch arguments are laid out over the outputs the caller passed, since it lays them out
     // the same way to fill them, and the rewrites below may change the order a walk meets nodes.
@@ -518,6 +533,12 @@ public final class VarkaLoopEmitter {
         analysis, options, trace).run();
   }
 
+  /** The most bytes one call of {@link #emitBatchRemainders} takes in {@code run}: 27, rounded. */
+  private static final int BATCH_CALL_BYTES = 32;
+
+  /** The bytes of that {@code run} outside its calls, 8 at most, rounded. */
+  private static final int BATCH_RUN_FIXED_BYTES = 16;
+
   /** {@link VarkaDecimalRemainderOps#column}'s descriptor. */
   private static final MethodTypeDesc REMAINDER_COLUMN = MethodTypeDesc.of(ConstantDescs.CD_int,
       LONG_ARRAY, LONG_ARRAY, INT_ARRAY, ConstantDescs.CD_int, ConstantDescs.CD_int, LONG_ARRAY,
@@ -529,7 +550,8 @@ public final class VarkaLoopEmitter {
    * calls {@link VarkaDecimalRemainderOps#column} once an output, in output order, and returns the
    * OR of their statuses, with no driver, loop or epilogue (VARKA-604). The helper writes each
    * output's data and validity whole, so nothing is zeroed first, and it reads an input's validity
-   * by its null count as the drivers do; a batch with no rows returns at once there.
+   * by its null count as the drivers do; a batch with no rows returns at once there. {@code run}
+   * makes at most as many calls as the byte budget holds, which the caller checked.
    */
   private static byte[] emitBatchRemainders(String className, String sourceFile,
       String planFragment, List<VarkaVectorIR> outputs, List<VarkaBatchRemainder> forms,

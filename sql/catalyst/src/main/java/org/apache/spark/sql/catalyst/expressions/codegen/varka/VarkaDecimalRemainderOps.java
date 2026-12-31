@@ -189,7 +189,8 @@ public final class VarkaDecimalRemainderOps {
    * where {@code nullOnZero}, fails the batch where {@code failOnZero} (the row engine raises
    * {@code REMAINDER_BY_ZERO}) and is otherwise a valid 0. An input's validity is read only where
    * its null count is neither 0 nor {@code length}, as the kernels read it; the output's is
-   * written whole, {@code (length + 7) / 8} bytes, so no zeroing has to come first.
+   * written whole, {@code (length + 7) / 8} bytes, so no zeroing has to come first. Where a whole
+   * input is null every row is, and nothing is divided.
    *
    * @return 0, or {@link VarkaFusedKernel#STATUS_DIVIDE_BY_ZERO} where {@code failOnZero} met a
    *         valid row with a zero divisor; the outputs are then not answers
@@ -200,18 +201,18 @@ public final class VarkaDecimalRemainderOps {
     if (length <= 0) {
       return 0;
     }
+    MemorySegment ov = VarkaSegments.map(dstValidity[output], (length + 7L) / 8);
+    if (srcNullCount[x] == length || srcNullCount[y] == length) {
+      ov.fill((byte) 0);
+      return 0;
+    }
     long bytes = length * 16L;
     MemorySegment xs = VarkaSegments.map(srcData[x], bytes);
     MemorySegment ys = VarkaSegments.map(srcData[y], bytes);
     MemorySegment out = VarkaSegments.map(dstData[output], bytes);
     long words = (length + 63L) / 64 * 8;
-    MemorySegment xv = partlyNull(srcNullCount[x], length)
-        ? VarkaSegments.map(srcValidity[x], words) : null;
-    MemorySegment yv = partlyNull(srcNullCount[y], length)
-        ? VarkaSegments.map(srcValidity[y], words) : null;
-    MemorySegment ov = VarkaSegments.map(dstValidity[output], (length + 7L) / 8);
-    long xAll = srcNullCount[x] == 0 ? -1L : 0L;
-    long yAll = srcNullCount[y] == 0 ? -1L : 0L;
+    MemorySegment xv = srcNullCount[x] != 0 ? VarkaSegments.map(srcValidity[x], words) : null;
+    MemorySegment yv = srcNullCount[y] != 0 ? VarkaSegments.map(srcValidity[y], words) : null;
     MemorySegment block = BLOCK.get();
     int status = 0;
     for (int row = 0; row < length; row += BLOCK_ROWS) {
@@ -220,7 +221,7 @@ public final class VarkaDecimalRemainderOps {
       long zeros = loop64(block, pmod);
       transposeOut(block, out, row, live);
       long at = (row >>> 6) * 8L;
-      long valid = (xv == null ? xAll : xv.get(BITS, at)) & (yv == null ? yAll : yv.get(BITS, at));
+      long valid = (xv == null ? -1L : xv.get(BITS, at)) & (yv == null ? -1L : yv.get(BITS, at));
       if (live < BLOCK_ROWS) {
         valid &= (1L << live) - 1;
       }
@@ -241,11 +242,6 @@ public final class VarkaDecimalRemainderOps {
       }
     }
     return status;
-  }
-
-  /** Whether an input of {@code nullCount} nulls has a validity a kernel reads. */
-  private static boolean partlyNull(int nullCount, int length) {
-    return nullCount != 0 && nullCount != length;
   }
 
   /**

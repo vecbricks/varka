@@ -568,8 +568,8 @@ public final class VarkaKernelPlan {
    * filter to fuse: {@code d < d2} beside it stays an int kernel, and the long conjunct is the
    * row filter's.
    *
-   * <p>A projection entry that reads a decimal column never reaches this method on such a host:
-   * the decimal compiler's readers decline it first
+   * <p>A projection entry that reads a decimal column reaches this method on such a host only as
+   * the remainder named below: the decimal compiler's readers decline every other first
    * ({@code VarkaDecimalCompiler.declinesAtTwoLanes}, VARKA-597), a {@code BOOLEAN} output over a
    * decimal column among them, which row 596 refused here. A decimal output of the lane pair
    * ({@link VarkaDecimalNodes.InterleaveDecimal}) is still refused here, for the pair that reads no

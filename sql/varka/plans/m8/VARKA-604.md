@@ -340,7 +340,8 @@ on 20 November; the port differs from it in the first two points below.*
   different lanes (VARKA-480). The earlier build refused the mix at emission, where the whole
   projection fell back while EXPLAIN still named the kernel.
 - **The emitter** writes a class with a constructor and a `run` that calls
-  `VarkaDecimalRemainderOps.column` once an output and returns the OR of their statuses.
+  `VarkaDecimalRemainderOps.column` once an output and returns the OR of their statuses. A
+  projection of more calls than the byte budget holds declines with the cut that fits.
 - **`column`** writes the output's words and validity. A zero divisor is null, or fails the batch
   under ANSI. The form keys on two long lanes, not on x86, so a test can run it on any host.
 - **Tests.** `VarkaDecimalRemainderSuite`: the answers against Spark, the admission and the kernel

@@ -68,10 +68,12 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Wor
  * <p>A JVM of its own, apart from {@link VarkaDecimalRemainderAllocationSuite}: a loop that suite
  * had already compiled would make the warm-up's first probe clean, and a kernel whose first probe
  * is clean is released without the verdict this test asks for. At 128 bits under AVX2, the
- * runners' setting the form is for, with the template warm-up pinned on.
+ * runners' setting the form is for, with the template warm-up pinned on and a warm-up deadline
+ * a loaded runner meets, below the time the test waits.
  */
 @VarkaSuite(ownJvm = true, jvmFlags = {"-XX:+IgnoreUnrecognizedVMOptions", "-XX:UseAVX=2",
-    "-XX:MaxVectorSize=16", "-Dvarka.warmup.vectorTemplates=true"})
+    "-XX:MaxVectorSize=16", "-Dvarka.warmup.vectorTemplates=true",
+    "-Dvarka.warmup.deadlineSeconds=180"})
 public final class VarkaDecimalRemainderKernelSuite {
 
   private static final ValueLayout.OfLong WORD =

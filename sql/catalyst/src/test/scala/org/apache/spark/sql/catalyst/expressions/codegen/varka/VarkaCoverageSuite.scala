@@ -3371,6 +3371,8 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
     val configs = Seq(
       "validityByWidth=false" -> credit.withValidityByWidth(false),
       "lanesOverride=16" -> credit.withLanesOverride(16),
+      "lanesOverride=2,decimalRemainderTwoLane=true" ->
+        credit.withLanesOverride(2).withDecimalRemainderTwoLane(true),
       "mathPortHypot=false" -> credit.withMathPortHypot(false),
       "cse=false" -> credit.withCse(false),
       "methodByteBudget=0" -> credit.withMethodByteBudget(0))
