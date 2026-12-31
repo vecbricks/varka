@@ -526,46 +526,76 @@ public final class VarkaTimestampZoneSuite {
   @Test
   @DisplayName("trunc by a column of units and next_day by a column of names equal Spark's across "
       + "every change of a year, and at the local midnights where a unit begins, with ANSI on and "
-      + "off")
+      + "off; what is no day's name is null with ANSI off, and Spark's to raise with it on")
   void stringColumnsAcrossTheChanges() {
-    // A unit under a day and what is no unit are null in either mode; what is no day's name raises
-    // under ANSI, so every name here is one.
+    // A unit under a day and what is no unit are null in either mode.
     List<String> units = Arrays.asList("YEAR", "quarter", "MON", "Week", "HOUR", "no unit", null);
-    List<String> names = Arrays.asList("MONDAY", "su", "Thu", null, "SATURDAY");
+    List<String> days = Arrays.asList("MONDAY", "su", "Thu", null, "SATURDAY");
+    List<String> anyNames = Arrays.asList("MONDAY", "su", "no day", null, "SATURDAY");
     for (Window w : WINDOWS) {
       List<Long> instants = instantsAndMidnights(w, january -> List.of(january,
           january.plusMonths(3), january.plusMonths(4),
           january.with(TemporalAdjusters.nextOrSame(DayOfWeek.MONDAY))));
-      var rows = new ArrayList<Object[]>();
-      for (Long instant : instants) {
-        for (String unit : units) {
-          rows.add(new Object[] {rows.size(), instant, UTF8String.fromString(unit),
-              UTF8String.fromString(names.get(rows.size() % names.size()))});
-        }
-      }
-      var fixture = VarkaHarnessCases.source("SELECT * FROM VALUES (0, CAST(NULL AS TIMESTAMP), "
-          + "CAST(NULL AS STRING), CAST(NULL AS STRING)) AS v(rid, ts, unit, name)", rows)
-          .fixture();
       for (boolean ansi : new boolean[] {true, false}) {
+        List<String> names = ansi ? days : anyNames;
+        var rows = new ArrayList<Object[]>();
+        for (Long instant : instants) {
+          for (String unit : units) {
+            rows.add(new Object[] {rows.size(), instant, UTF8String.fromString(unit),
+                UTF8String.fromString(names.get(rows.size() % names.size()))});
+          }
+        }
+        var fixture = stringFixture(rows);
         SQLConf session = SQLConf.get().clone();
         session.setConfString(SQLConf.ANSI_ENABLED().key(), Boolean.toString(ansi));
         VarkaCoverageHarnessSuite.withConf(session, () -> {
-          for (String form : List.of("trunc(ts, unit)", "next_day(ts, name)")) {
-            String context = form + ": " + w + ", ANSI " + ansi;
+          for (String sql : List.of("trunc(ts, unit)", "next_day(ts, name)")) {
             for (Consumer consumer : Consumer.values()) {
-              Outcome outcome = under(w.zone(), ZoneForm.STEPS_8, 100_000,
-                  conf -> VarkaExpressionHarness.projection(context,
-                      planned("SELECT " + form + " AS v FROM t", fixture.columns()), fixture, conf,
-                      consumer, Options.COLUMN_PATH));
-              assertTrue(outcome.ok(), String.join("\n", outcome.findings));
-              assertEquals(0, outcome.residual, context + ": left to the row path");
-              assertTrue(outcome.served(), context + ": " + outcome.batches);
+              for (ZoneForm form : List.of(ZoneForm.STEPS_8, ZoneForm.LADDER)) {
+                Outcome outcome = checkStrings(sql, w.zone(), form, 100_000, fixture, consumer);
+                assertTrue(outcome.served(), sql + ": " + w + ", " + form + ", ANSI " + ansi
+                    + ": " + outcome.batches);
+              }
+              // Many batches, each with vectors of its own for the units and the names. One that
+              // spans more than two changes is declined.
+              checkStrings(sql, w.zone(), ZoneForm.STEPS_2, 64, fixture, consumer);
             }
           }
           return null;
         });
       }
     }
+    SQLConf raising = SQLConf.get().clone();
+    raising.setConfString(SQLConf.ANSI_ENABLED().key(), "true");
+    VarkaCoverageHarnessSuite.withConf(raising, () -> {
+      long june = LocalDate.parse("2021-06-08").toEpochDay() * DAY;
+      var fixture = stringFixture(List.<Object[]>of(new Object[] {0, june,
+          UTF8String.fromString("YEAR"), UTF8String.fromString("no day")}));
+      Outcome outcome = checkStrings("next_day(ts, name)", LOS_ANGELES, ZoneForm.LADDER, 1000,
+          fixture, Consumer.ROWS);
+      assertEquals(VarkaKernelRunner.STATUS_DERIVED_INPUT, outcome.batches.getFirst().status());
+      assertEquals(1, outcome.sparkRaised);
+      return null;
+    });
+  }
+
+  /** A fixture of rows of an id, a timestamp, a unit and a day's name. */
+  private static VarkaHarnessPlans.Fixture stringFixture(List<Object[]> rows) {
+    return VarkaHarnessCases.source("SELECT * FROM VALUES (0, CAST(NULL AS TIMESTAMP), "
+        + "CAST(NULL AS STRING), CAST(NULL AS STRING)) AS v(rid, ts, unit, name)", rows)
+        .fixture();
+  }
+
+  /** Checks that {@code sql} over {@code fixture} fuses and answers as Spark does. */
+  private static Outcome checkStrings(String sql, String zone, ZoneForm form, int batchRows,
+      VarkaHarnessPlans.Fixture fixture, Consumer consumer) {
+    String context = sql + ": " + zone + ", " + form + ", by " + batchRows + ", " + consumer;
+    Outcome outcome = under(zone, form, batchRows, conf -> VarkaExpressionHarness.projection(
+        context, planned("SELECT " + sql + " AS v FROM t", fixture.columns()), fixture, conf,
+        consumer, Options.COLUMN_PATH));
+    assertTrue(outcome.ok(), String.join("\n", outcome.findings));
+    assertEquals(0, outcome.residual, context + ": left to the row path");
+    return outcome;
   }
 
   @Test
@@ -2650,6 +2680,44 @@ public final class VarkaTimestampZoneSuite {
   }
 
   @Test
+  @DisplayName("a DATE plus and minus a day-time interval, a literal of a day and some hours or a "
+      + "column, equals Spark's on every day of a year")
+  void datesPlusIntervalsAcrossTheChanges() {
+    // The date becomes its first instant, by the end of the gap where its midnight is skipped, and
+    // that instant is moved on the clock by the whole days and then by the hours that are left.
+    long[] intervals = {26 * HOUR, -26 * HOUR, 23 * HOUR, DAY, -DAY, 47 * HOUR + 1, 0};
+    for (ZoneYear year : VarkaLocalLineKernels.YEARS) {
+      var rows = new ArrayList<Object[]>();
+      for (Integer day : days(year, true)) {
+        for (long interval : intervals) {
+          int i = rows.size();
+          rows.add(new Object[] {i, day, i % 11 == 5 ? null : (Long) interval});
+        }
+      }
+      var fixture = VarkaHarnessCases.source("SELECT * FROM VALUES (0, CAST(NULL AS DATE), "
+          + "CAST(NULL AS INTERVAL DAY TO SECOND)) AS v(rid, d, dt)", rows).fixture();
+      for (String list : List.of(
+          "d + INTERVAL '1 02:00:00' DAY TO SECOND AS a",
+          "d - INTERVAL '1 02:00:00' DAY TO SECOND AS a",
+          "d + INTERVAL '02:30:00' HOUR TO SECOND AS a",
+          "d + dt AS a", "d - dt AS a")) {
+        for (int batchRows : new int[] {64, 100_000}) {
+          for (Consumer consumer : Consumer.values()) {
+            String context = list + ": " + year + ", by " + batchRows + ", " + consumer;
+            Outcome outcome = under(year.zone(), ZoneForm.LADDER, batchRows,
+                conf -> VarkaExpressionHarness.projection(context,
+                    planned("SELECT " + list + " FROM t", fixture.columns()), fixture, conf,
+                    consumer, Options.COLUMN_PATH));
+            assertTrue(outcome.ok(), String.join("\n", outcome.findings));
+            assertEquals(0, outcome.residual, context + ": left to the row path");
+            assertTrue(outcome.served(), context + ": " + outcome.batches);
+          }
+        }
+      }
+    }
+  }
+
+  @Test
   @DisplayName("the date of a year of ts plus intervals within 300 days is served, since what is "
       + "left of an interval past its days is known to be under a day")
   void datesOfWideColumnSums() {
@@ -2768,9 +2836,27 @@ public final class VarkaTimestampZoneSuite {
         checkSums(List.of(ADD_BIGINT_YEARS), year.zone(), ZoneForm.STEPS_2, 64, sums,
             Consumer.COLUMNS);
       }
+      // Counts that differ from row to row, so that a row moved by another's shows. The batch
+      // spans three years, whose changes may be more than the ladder follows.
+      var moved = new ArrayList<Sum>();
+      for (Sum sum : sums(year)) {
+        if (sum.ts() != null) {
+          moved.add(new Sum(sum.ts(), 0L, moved.size() % 3 - 1));
+        }
+      }
+      List<Sum> mixed = withNulls(moved);
+      for (Consumer consumer : Consumer.values()) {
+        checkSums(List.of(ADD_BIGINT_YEARS), year.zone(), ZoneForm.LADDER, 100_000, mixed,
+            consumer);
+      }
+      checkSums(List.of(ADD_BIGINT_YEARS), year.zone(), ZoneForm.LADDER, 64, mixed,
+          Consumer.COLUMNS);
     }
-    // The low half of each count is a small int, which a narrowing with no guard would add.
+    // The low half of each count is a small int, which a narrowing with no guard would add: the
+    // guard declines the batch in UTC. In Los Angeles the range of the moved times is not known,
+    // which declines it before the kernel runs.
     long june = LocalDate.parse("2021-06-08").toEpochDay() * DAY;
+    int guards = VarkaFusedKernel.STATUS_VALUE_RANGE | VarkaFusedKernel.STATUS_MONTH_COUNT;
     for (String zone : List.of("UTC", LOS_ANGELES)) {
       for (long count : new long[] {1L << 32, (1L << 32) + 1, -(1L << 32) - 1}) {
         String context = zone + ", " + count;
@@ -2783,7 +2869,12 @@ public final class VarkaTimestampZoneSuite {
                 fixture, conf, Consumer.ROWS, Options.COLUMN_PATH));
         assertTrue(outcome.ok(), String.join("\n", outcome.findings));
         assertEquals(0, outcome.residual, context);
-        assertEquals(1, outcome.declined, context);
+        int status = outcome.batches.getFirst().status();
+        if (zone.equals("UTC")) {
+          assertTrue(status > 0 && (status & ~guards) == 0, context + ": status " + status);
+        } else {
+          assertEquals(VarkaKernelRunner.STATUS_BATCH_ARGS, status, context);
+        }
         assertEquals(1, outcome.sparkRaised, context);
       }
     }
@@ -3512,35 +3603,6 @@ public final class VarkaTimestampZoneSuite {
               VarkaHarnessPlans.condition(condition, pairs.columns()), pairs, conf));
       assertTrue(filter.ok(), String.join("\n", filter.findings));
       assertTrue(filter.served() && !filter.sparkTrue.isEmpty(), year + ": " + filter.batches);
-    }
-  }
-
-  @Test
-  @DisplayName("a DATE plus and minus a day-time interval, a literal of a day and some hours or a "
-      + "column, equals Spark's on every day of a year")
-  void datesPlusIntervalsAcrossTheChanges() {
-    // The date becomes its first instant, by the end of the gap where its midnight is skipped, and
-    // that instant is moved on the clock by the whole days and then by the hours that are left.
-    long[] intervals = {26 * HOUR, -26 * HOUR, 23 * HOUR, DAY, -DAY, 47 * HOUR + 1, 0};
-    for (ZoneYear year : VarkaLocalLineKernels.YEARS) {
-      var rows = new ArrayList<Object[]>();
-      for (Integer day : days(year, true)) {
-        for (long interval : intervals) {
-          int i = rows.size();
-          rows.add(new Object[] {i, day, i % 11 == 5 ? null : (Long) interval});
-        }
-      }
-      var fixture = VarkaHarnessCases.source("SELECT * FROM VALUES (0, CAST(NULL AS DATE), "
-          + "CAST(NULL AS INTERVAL DAY TO SECOND)) AS v(rid, d, dt)", rows).fixture();
-      for (int batchRows : new int[] {64, 100_000}) {
-        for (String list : List.of(
-            "d + INTERVAL '1 02:00:00' DAY TO SECOND AS a",
-            "d - INTERVAL '1 02:00:00' DAY TO SECOND AS a",
-            "d + INTERVAL '02:30:00' HOUR TO SECOND AS a",
-            "d + dt AS a", "d - dt AS a")) {
-          checkDeep(list, year, batchRows, true, fixture);
-        }
-      }
     }
   }
 }
