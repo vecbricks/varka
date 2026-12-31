@@ -25,7 +25,6 @@ import java.util.List;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
-import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions;
@@ -73,12 +72,13 @@ public final class VarkaCheckedIntMultiplySuite {
     return rows;
   }
 
-  /** {@code pairs} with a row null in each column and one null in both after every fifth. */
+  /** {@code pairs} with a row null in each column and one null in both after every fifth pair. */
   private static List<Integer[]> withNulls(List<Integer[]> pairs) {
     var rows = new ArrayList<Integer[]>();
+    int count = 0;
     for (Integer[] pair : pairs) {
       rows.add(pair);
-      if (rows.size() % 5 == 0) {
+      if (++count % 5 == 0) {
         rows.add(new Integer[] {null, pair[1]});
         rows.add(new Integer[] {pair[0], null});
         rows.add(new Integer[] {null, null});
@@ -90,9 +90,11 @@ public final class VarkaCheckedIntMultiplySuite {
   /** {@code list} over {@code rows} under {@code form}, {@code batchRows} to a batch. */
   private static Outcome run(CheckedIntMultiply form, String list, List<Integer[]> rows,
       int batchRows, boolean ansi, Consumer consumer) {
-    // The check is the subject: with it off both forms are the one node, which wraps.
+    // The check is the subject: with it off both forms are the one node, which wraps. A list
+    // whose outputs drive different lanes needs a kernel for each.
     VarkaColumnarToRowExec$.MODULE$.setEmitOptionsForTesting(
-        VarkaMatrixRuns.BASE.withCheckIntOverflow(true).withCheckedIntMultiply(form));
+        VarkaMatrixRuns.BASE.withCheckIntOverflow(true).withSeveralKernels(true)
+            .withCheckedIntMultiply(form));
     var numbered = new ArrayList<Object[]>();
     for (Integer[] row : rows) {
       numbered.add(new Object[] {numbered.size(), row[0], row[1]});
@@ -116,7 +118,6 @@ public final class VarkaCheckedIntMultiplySuite {
   }
 
   @Test
-  @Tag(VarkaSuite.PINS_DEFAULTS)
   @DisplayName("under ANSI each form of i * j declines a batch exactly where the product is no "
       + "int, and the row path raises as Spark does")
   void declinesWhereSparkRaises() {
@@ -134,6 +135,30 @@ public final class VarkaCheckedIntMultiplySuite {
         }
         assertEquals(raising, outcome.sparkRaised);
         assertEquals(raising, outcome.rowPathErrors.size());
+      }
+    }
+  }
+
+  @Test
+  @DisplayName("one product that is no int declines its batch at every lane position of the loop "
+      + "and its tail, and a null factor beside it does not")
+  void oneOverflowDeclinesItsBatch() {
+    int batch = 67;
+    for (CheckedIntMultiply form : CheckedIntMultiply.values()) {
+      var rows = new ArrayList<Integer[]>();
+      // Batch b overflows at row b alone; in the batch after them that row's factor is null.
+      for (int b = 0; b <= batch; b++) {
+        for (int i = 0; i < batch; i++) {
+          boolean over = i == b % batch;
+          rows.add(new Integer[] {over ? 65536 : i - 33, over && b == batch ? null
+              : over ? -65536 : 1000 + b});
+        }
+      }
+      Outcome outcome = run(form, "i * j AS v", rows, batch, true, Consumer.COLUMNS);
+      assertEquals(batch + 1, outcome.batches.size());
+      for (Batch b : outcome.batches) {
+        assertEquals(b.start() == batch * batch, b.status() == Batch.ANSWERED,
+            form + ", the batch at " + b.start() + ": status " + b.status());
       }
     }
   }

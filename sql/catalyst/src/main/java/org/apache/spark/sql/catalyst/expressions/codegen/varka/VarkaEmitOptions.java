@@ -1024,8 +1024,11 @@ public record VarkaEmitOptions(
    * emitter multiplies on the int lane and compares the product's high word, taken from long lanes
    * one half of the operands at a time, with the low word's sign. {@link #LONG_TREE} is a tree of
    * other nodes: the operands widened, their product guarded to the ints on the long lane and
-   * narrowed, so the whole kernel runs at the long lane. With {@link #checkIntOverflow} off the
-   * compiler builds {@link #HALVES}'s node under either value, which then wraps.
+   * narrowed, so the whole kernel runs at the long lane. An output that mixes the product with
+   * {@code TINYINT} or {@code SMALLINT} arithmetic or choices has no lowering there and stays on
+   * the row path, as does a day offset that is a {@code try_multiply}. With
+   * {@link #checkIntOverflow} off the compiler builds {@link #HALVES}'s node under either value,
+   * which then wraps.
    */
   public enum CheckedIntMultiply { HALVES, LONG_TREE }
 

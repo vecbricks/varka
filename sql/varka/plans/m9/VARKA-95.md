@@ -565,7 +565,9 @@ the range guard's status, not `STATUS_INT_OVERFLOW`; the row path raises Spark's
 minute decision 6 feared: only the first check is nonlinear. `VarkaCheckedIntMultiplySuite` runs
 both forms against Spark, and `VarkaArithmeticBenchmark` has the section of 4. Owed: that section
 on an EPYC 7763 at 256 and at 128 bits, by which the default is chosen; until then `HALVES` stays
-provisional. Of 95b's list the grammar's checked `MUL` draws, the measurement of
+provisional. Speed is not all the choice costs: a kernel at the long lane has no lowering for
+narrow arithmetic or a narrow choice beside the product, so `CASE WHEN y1 > 0Y THEN i * j ELSE 0
+END` stays on the row path under `LONG_TREE` and fuses under `HALVES`. Of 95b's list the grammar's checked `MUL` draws, the measurement of
 `CAST(i * j AS BIGINT)` at two lanes and the opt-in sweeps remain.
 
 ## Decisions taken while the owner was away (20 November 2026)

@@ -1694,6 +1694,11 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
     assert(compiled(Multiply(i, i, EvalMode.TRY)) === tree(column, Overflow.NULL))
     assert(compiled(Multiply(i, Literal(3), EvalMode.ANSI)) ===
       tree(new LiteralSlot(0), Overflow.FAIL))
+    // The product is a day offset and a month count as the int node is.
+    for (e <- Seq(DateAdd(d, Multiply(i, Literal(7), EvalMode.ANSI)),
+        DateSub(d, Multiply(i, i, EvalMode.ANSI)))) {
+      assert(VarkaExpressionCompiler.compile(Seq(out(e)), childOutput, options).isPresent, e)
+    }
     // No check to place: the wrapping product stays on the int lane under either form.
     for (e <- Seq(Multiply(i, i, EvalMode.LEGACY),
         Multiply(DayOfMonth(d), Literal(3), EvalMode.ANSI))) {
