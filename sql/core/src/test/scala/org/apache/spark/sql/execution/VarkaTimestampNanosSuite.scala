@@ -24,7 +24,7 @@ import org.apache.arrow.vector.complex.StructVector
 import org.apache.spark.TaskContext
 import org.apache.spark.sql.{QueryTest, Row, SparkSession}
 import org.apache.spark.sql.catalyst.InternalRow
-import org.apache.spark.sql.catalyst.expressions.{Add, Alias, AttributeReference, BindReferences, Expression, IsNotNull, IsNull, Literal, NamedExpression}
+import org.apache.spark.sql.catalyst.expressions.{Add, Alias, AttributeReference, BindReferences, Cast, Expression, IsNotNull, IsNull, Literal, NamedExpression}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.{VarkaDerivedKind, VarkaTestWatchdog}
 import org.apache.spark.sql.execution.varka.VarkaInputVectors
 import org.apache.spark.sql.internal.SQLConf
@@ -105,41 +105,77 @@ class VarkaTimestampNanosSuite extends QueryTest with VarkaSharedSessions with V
     }
   }
 
-  /** `query` runs in kernels, with no batch declined, and answers as the row engine does. */
-  private def checkServed(query: String): Unit = {
+  /** `query` runs in kernels and answers as the row engine; with `all`, no batch declined. */
+  private def checkServed(query: String, all: Boolean = true): Unit = {
     val actual = varkaSpark.sql(query)
     val plan = actual.queryExecution.executedPlan
     assertFused(plan)
     checkAnswer(actual, expectedSql(query, actual))
     assertKernelsRan(plan)
-    val node = collectFirst(plan) { case v if isVarkaNode(v) => v }.get
-    assert(node.metrics("numFallbackBatchesDeclined").value === 0L, query)
+    if (all) {
+      val node = collectFirst(plan) { case v if isVarkaNode(v) => v }.get
+      assert(node.metrics("numFallbackBatchesDeclined").value === 0L, query)
+    }
   }
 
-  test("the null tests of each precision fuse and answer as the row engine does") {
+  test("the null tests and the casts of each precision fuse and answer as the row engine does") {
     inZone("UTC") {
-      for (p <- precisions; c <- Seq(s"n$p", s"z$p")) {
-        checkServed(s"SELECT i, $c IS NULL AS a, $c IS NOT NULL AS b, l + 1 AS s FROM varka_nanos")
+      for (p <- precisions; (c, micros) <- Seq(s"n$p" -> "TIMESTAMP_NTZ", s"z$p" -> "TIMESTAMP")) {
+        checkServed(s"SELECT i, CAST($c AS $micros) AS m, CAST($c AS DATE) AS d, " +
+          s"$c IS NULL AS a, $c IS NOT NULL AS b, l + 1 AS s, hour($c) AS h, year($c) AS y " +
+          "FROM varka_nanos")
         checkServed(s"SELECT i FROM varka_nanos WHERE $c IS NULL")
+        checkServed(s"SELECT i FROM varka_nanos WHERE dayofweek($c) = 5")
       }
     }
+  }
+
+  test("the date and the hour of an instant are read in the session time zone") {
+    val fields = "SELECT i, CAST(z9 AS DATE) AS d, hour(z9) AS h, year(z9) AS y FROM varka_nanos"
+    inZone("+05:45")(checkServed(fields))
+    // A batch of ten thousand years needs the zone's whole table, which some hosts leave to the
+    // row engine.
+    inZone("America/Los_Angeles")(checkServed(fields, all = false))
   }
 
   test("a nanosecond column is forwarded, and read by a residual entry, beside a fused one") {
     inZone("UTC") {
       for (c <- Seq("n9", "z9")) {
-        checkServed(s"SELECT $c, CAST($c AS STRING) AS s, $c IS NULL AS a FROM varka_nanos")
+        checkServed(s"SELECT $c, CAST($c AS STRING) AS s, CAST($c AS DATE) AS d FROM varka_nanos")
+      }
+    }
+  }
+
+  test("a filter that drops some rows hands the projection above it a struct it reads") {
+    inZone("UTC") {
+      for (c <- Seq("n9", "z9")) {
+        // Two rows of the first batch, three of the second with its null, and all of the others.
+        val query = s"SELECT $c, CAST($c AS DATE) AS d, $c IS NULL AS a FROM varka_nanos " +
+          "WHERE i > 1 AND i <> 4"
+        val actual = varkaSpark.sql(query)
+        val plan = actual.queryExecution.executedPlan
+        checkAnswer(actual, expectedSql(query, actual))
+        val nodes = collect(plan) { case v if isVarkaNode(v) => v }
+        assert(nodes.size === 2, s"a filter and a projection:\n$plan")
+        for (node <- nodes; m <- Seq("NonArrow", "Declined", "Kernel", "RowPath")) {
+          assert(node.metrics(s"numFallbackBatches$m").value === 0L, s"$m of $node")
+        }
       }
     }
   }
 
   // The structs built here.
 
+  private val zone = Some("America/Los_Angeles")
   private val l = AttributeReference("l", LongType)()
 
   /** The entries over `ts`: a sum of `l` first, so that no input has its column's number. */
-  private def entries(ts: AttributeReference): Seq[Expression] =
-    Seq(Add(l, Literal(1L)), IsNull(ts), IsNotNull(ts))
+  private def entries(ts: AttributeReference): Seq[Expression] = {
+    val micros = if (ts.dataType.isInstanceOf[TimestampNTZNanosType]) TimestampNTZType
+      else TimestampType
+    Seq(Add(l, Literal(1L)), IsNull(ts), Cast(ts, micros, zone), Cast(ts, DateType, zone),
+      IsNotNull(ts))
+  }
 
   private def evaluator(ts: AttributeReference): VarkaKernelEvaluator = {
     val list: Seq[NamedExpression] = entries(ts).zipWithIndex.map { case (e, i) =>

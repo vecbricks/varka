@@ -614,7 +614,7 @@ public abstract class VarkaEvaluatorBase {
         longs(compiled.longLiterals()), compiled.numLiterals(), layout);
     if (ranges == null && !layout.isEmpty()) {
       // The programs' order does not follow the form, so the ranges serve every kernel.
-      ranges = new VarkaBatchRanges(operandsOf(compiled, layout), zones, inputOrdinals.length);
+      ranges = new VarkaBatchRanges(operandsOf(compiled, layout), zones, derived);
     }
     ZoneForm form = VarkaZoneLadder.emitted(kernel.options);
     kernel.steps = kernel.table ? -1 : form.steps();
@@ -639,9 +639,10 @@ public abstract class VarkaEvaluatorBase {
       operands[i] = VarkaOperandRange.compile(layout.get(i).node().operand(), literals);
       for (int k = 0; k < operands[i].columns(); k++) {
         int slot = operands[i].column(k);
-        // A range pass reads a column of the batch, and a derived input is none.
-        if (compiled.derivedAt(slot).isPresent()) {
-          throw VarkaErrors.illegalState("a zone node's operand reads the derived input " + slot);
+        // The range pass runs before the runner computes its inputs, so it reads a vector of the
+        // batch and none of those.
+        if (compiled.derivedAt(slot).filter(d -> d.kind().computed).isPresent()) {
+          throw VarkaErrors.illegalState("a zone node's operand reads the computed input " + slot);
         }
       }
     }

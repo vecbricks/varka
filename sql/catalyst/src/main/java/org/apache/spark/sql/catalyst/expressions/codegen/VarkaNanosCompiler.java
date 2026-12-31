@@ -50,8 +50,11 @@ import org.apache.spark.unsafe.types.TimestampNanosVal;
  * the two in vectors of their own inside a struct vector, and a kernel reads each as an input
  * ({@link VarkaDerivedKind#NANOS_MICROS}, {@link VarkaDerivedKind#NANOS_WITHIN_MICRO}).
  *
- * <p>Both words are computed on the long lane, and both are valid on the same rows. The null
- * tests read the first word alone.
+ * <p>Both words are computed on the long lane, and both are valid on the same rows. Much of what
+ * Spark does with the types reads the first word alone, since that word is the value floored to a
+ * microsecond: the null tests, the cast to the microsecond type of the same kind, and the cast to
+ * {@code DATE}. The analyzer puts one of the two casts under the clock and the calendar fields, so
+ * {@code hour(nt)} and {@code year(nt)} are the microsecond type's own kernels over the first word.
  */
 final class VarkaNanosCompiler {
 
@@ -62,8 +65,9 @@ final class VarkaNanosCompiler {
   record Parts(VarkaVectorIR micros, VarkaVectorIR nanos) {}
 
   /**
-   * The family's claim: a cast of a nanosecond timestamp to a microsecond type or to {@code DATE},
-   * each of which declines naming the row that fuses it.
+   * The family's claim: a cast of a nanosecond timestamp to the microsecond type of its kind, or to
+   * {@code DATE}. A cast to the other kind's microsecond type moves the value by the session time
+   * zone; it is claimed to decline by name.
    */
   static @Nullable VarkaFamilyArm arm(
       Expression e,
@@ -73,10 +77,20 @@ final class VarkaNanosCompiler {
     if (!(e instanceof Cast c) || !VarkaTypes.isNanos(c.child().dataType())) {
       return null;
     }
-    DataType to = c.dataType();
-    if (to.equals(DataTypes.DateType) || VarkaTypes.isNtz(to) || VarkaTypes.isLtz(to)) {
-      return () -> sink.off(VarkaFamily.NANOS)
-          ? sink.decline(VarkaFamily.NANOS.offReason(), c) : sink.decline(notBuilt(c), c);
+    DataType micros = microsType(c.child().dataType());
+    if (c.dataType().equals(micros)) {
+      return () -> micros(c.child(), inputs, sink);
+    }
+    if (c.dataType().equals(DataTypes.DateType)) {
+      // The date of the first word, by the microsecond type's own cast and under its switch. For
+      // an instant it is the date in the session time zone, which that cast reads.
+      Cast whole = new Cast(c.child(), micros, c.timeZoneId(), c.evalMode());
+      return () -> VarkaNodeCompiler.compileNode(
+          new Cast(whole, DataTypes.DateType, c.timeZoneId(), c.evalMode()),
+          inputs, literals, sink);
+    }
+    if (VarkaTypes.isNtz(c.dataType()) || VarkaTypes.isLtz(c.dataType())) {
+      return () -> sink.decline(notBuilt(c), c);
     }
     return null;
   }
@@ -130,18 +144,17 @@ final class VarkaNanosCompiler {
     };
   }
 
-  /** Whether a cast between the two reads the first word alone: to its own kind, or to a date. */
-  private static boolean dropsNanos(DataType from, DataType to) {
-    return to.equals(DataTypes.DateType)
-        || (from instanceof TimestampNTZNanosType ? VarkaTypes.isNtz(to) : VarkaTypes.isLtz(to));
+  /** The microsecond type of the kind of {@code nanos}, a nanosecond type. */
+  private static DataType microsType(DataType nanos) {
+    return nanos instanceof TimestampNTZNanosType
+        ? DataTypes.TimestampNTZType : DataTypes.TimestampType;
   }
 
-  /** Why {@code e}, over a nanosecond timestamp, declines: the row that fuses it. */
+  /** Why {@code e}, which makes a nanosecond timestamp, declines: the row that fuses it. */
   private static String notBuilt(Expression e) {
     return switch (e) {
       case Cast c -> VarkaZonedDeclines.notYet(
-          "CAST(" + c.child().dataType().sql() + " AS " + c.dataType().sql() + ")",
-          dropsNanos(c.child().dataType(), c.dataType()) ? 699 : 674);
+          "CAST(" + c.child().dataType().sql() + " AS " + c.dataType().sql() + ")", 674);
       case If _, CaseWhen _, Coalesce _, Greatest _, Least _ -> VarkaZonedDeclines.notYet(
           e.nodeName() + " of a nanosecond timestamp", 699);
       default -> VarkaZonedDeclines.notYet(e.nodeName() + " of a nanosecond timestamp", 675);

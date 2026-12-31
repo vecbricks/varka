@@ -57,7 +57,8 @@ import org.apache.spark.unsafe.types.TimestampNanosVal;
 
 /**
  * What {@link VarkaNanosCompiler} makes of a nanosecond timestamp: its two words, each a kernel
- * input of its own, and the null tests, which read the first word alone.
+ * input of its own, and the forms that read the first word alone, which are held to be the
+ * microsecond type's own kernels over it.
  */
 @VarkaSuite
 public final class VarkaNanosCompilerSuite {
@@ -132,7 +133,7 @@ public final class VarkaNanosCompilerSuite {
     var widened = new Cast(from7, NTZ9, scala.Option.empty(), EvalMode.ANSI());
     assertEquals(VarkaNanosCompiler.parts(from7, new VarkaSlotTable(), sink(NTZ9)),
         VarkaNanosCompiler.parts(widened, new VarkaSlotTable(), sink(NTZ9)));
-    var why = reason(NTZ9, "CAST(t AS TIMESTAMP_NTZ(7)) IS NULL", Set.of());
+    var why = reason(NTZ9, "CAST(CAST(t AS TIMESTAMP_NTZ(7)) AS DATE)", Set.of());
     assertTrue(why.endsWith(" is row 674's: not fused yet"), why);
   }
 
@@ -154,42 +155,70 @@ public final class VarkaNanosCompilerSuite {
   }
 
   @Test
-  @DisplayName("the null tests read the first word alone, numbered by its input and not its column")
-  void nullTests() {
-    for (DataType type : List.of(NTZ9, LTZ9)) {
-      for (String sql : List.of("t IS NULL", "t IS NOT NULL")) {
-        var twin = compiled(DataTypes.TimestampNTZType, sql, "l + 1");
-        var form = compiled(type, sql, "l + 1");
-        assertEquals(twin.outputs(), form.outputs(), sql);
-        assertEquals(List.of(1, 0), form.inputOrdinals(), sql);
-        assertEquals(List.of(new VarkaDerivedInput(0, 1, VarkaDerivedKind.NANOS_MICROS)),
-            form.derivedInputs(), sql);
-        assertTrue(form.families().contains(VarkaFamily.NANOS), sql);
+  @DisplayName("the null tests, the casts and the fields are the microsecond type's kernels over "
+      + "the first word, and read no second input")
+  void firstWordForms() {
+    for (boolean instant : List.of(false, true)) {
+      DataType micros = instant ? DataTypes.TimestampType : DataTypes.TimestampNTZType;
+      for (int precision = 7; precision <= 9; precision++) {
+        DataType nanos = instant
+            ? new TimestampLTZNanosType(precision) : new TimestampNTZNanosType(precision);
+        for (String sql : List.of("t IS NULL", "t IS NOT NULL", "CAST(t AS DATE)", "hour(t)",
+            "year(t)", "dayofweek(t)", "last_day(t)", "next_day(t, 'MONDAY')")) {
+          String what = sql + " over " + nanos.sql();
+          // The sum is there so that the timestamp is input 1.
+          var twin = compiled(micros, "l + 1", sql);
+          var form = compiled(nanos, "l + 1", sql);
+          assertEquals(twin.outputs(), form.outputs(), what);
+          assertEquals(twin.outputTypes(), form.outputTypes(), what);
+          assertEquals(twin.inputOrdinals(), form.inputOrdinals(), what);
+          assertEquals(twin.literals(), form.literals(), what);
+          assertEquals(twin.longLiterals(), form.longLiterals(), what);
+          assertEquals(twin.inputBounds(), form.inputBounds(), what);
+          assertEquals(twin.zones(), form.zones(), what);
+          assertEquals(List.of(new VarkaDerivedInput(1, 1, VarkaDerivedKind.NANOS_MICROS)),
+              form.derivedInputs(), what);
+          assertTrue(form.families().contains(VarkaFamily.NANOS), what);
+        }
       }
     }
   }
 
   @Test
-  @DisplayName("each cast, and a choice of two values, decline naming their rows")
+  @DisplayName("the cast to the microsecond type of the kind is the first word itself")
+  void castToMicros() {
+    for (DataType type : List.of(NTZ9, LTZ9)) {
+      var cast = compiled(type,
+          "CAST(t AS " + (type == NTZ9 ? "TIMESTAMP_NTZ" : "TIMESTAMP_LTZ") + ")");
+      assertEquals(List.of(new ColumnRef(0, LaneType.LONG)), cast.outputs());
+      assertEquals(List.of(1), cast.inputOrdinals());
+      assertEquals(List.of(new VarkaDerivedInput(0, 1, VarkaDerivedKind.NANOS_MICROS)),
+          cast.derivedInputs());
+      assertEquals(List.of(), cast.zones());
+    }
+  }
+
+  @Test
+  @DisplayName("a cast to the other kind, and a choice of two values, decline naming their rows")
   void declinesByName() {
     for (var why : List.of(reason(NTZ9, "CAST(t AS TIMESTAMP)", Set.of()),
         reason(LTZ9, "CAST(t AS TIMESTAMP_NTZ)", Set.of()))) {
       assertTrue(why.endsWith(" is row 674's: not fused yet"), why);
     }
-    assertEquals("CAST(TIMESTAMP_NTZ(9) AS DATE) is row 699's: not fused yet",
-        reason(NTZ9, "CAST(t AS DATE)", Set.of()));
     assertEquals("Coalesce of a nanosecond timestamp is row 699's: not fused yet",
-        reason(NTZ9, "coalesce(t, t) IS NULL", Set.of()));
+        reason(NTZ9, "CAST(coalesce(t, t) AS DATE)", Set.of()));
   }
 
   @Test
-  @DisplayName("the family's switch covers every read")
+  @DisplayName("the family's switch covers every read, and the zone's the date of an instant")
   void switches() {
-    for (String sql : List.of("t IS NULL", "CAST(t AS DATE)")) {
+    for (String sql : List.of("t IS NULL", "CAST(t AS DATE)", "hour(t)", "year(t)")) {
       for (DataType type : List.of(NTZ9, LTZ9)) {
         assertEquals(VarkaFamily.NANOS.offReason(),
             reason(type, sql, Set.of(VarkaFamily.NANOS)), sql);
       }
     }
+    assertEquals(VarkaFamily.ZONE.offReason(),
+        reason(LTZ9, "CAST(t AS DATE)", Set.of(VarkaFamily.ZONE)));
   }
 }

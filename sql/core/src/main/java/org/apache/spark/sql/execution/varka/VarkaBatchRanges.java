@@ -21,10 +21,12 @@ package org.apache.spark.sql.execution.varka;
 import java.util.BitSet;
 
 import org.apache.arrow.vector.BaseFixedWidthVector;
+import org.apache.arrow.vector.ValueVector;
 
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.IntRangeOps;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.LongRangeOps;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaBatchArgs;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDerivedKind;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaErrors;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMemorySanitizer;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaOperandRange;
@@ -57,6 +59,7 @@ public final class VarkaBatchRanges {
 
   private final VarkaOperandRange[] operand;
   private final VarkaZoneData[] zone;
+  private final VarkaDerivedKind[] derived;
   /** The kernel input slots that some operand reads, ascending, and which of them hold longs. */
   private final int[] slots;
   private final boolean[] wide;
@@ -76,11 +79,15 @@ public final class VarkaBatchRanges {
   /**
    * @param operand the range program of each program's operand
    * @param zone the offsets of each program's zone
-   * @param inputs the number of the kernel's inputs
+   * @param derived each kernel input's derivation, or null for a column read as it is; an input
+   *        that some operand reads is no computed one
    */
-  public VarkaBatchRanges(VarkaOperandRange[] operand, VarkaZoneData[] zone, int inputs) {
+  public VarkaBatchRanges(
+      VarkaOperandRange[] operand, VarkaZoneData[] zone, VarkaDerivedKind[] derived) {
     this.operand = operand;
     this.zone = zone;
+    this.derived = derived;
+    int inputs = derived.length;
     var read = new BitSet(inputs);
     this.wide = new boolean[inputs];
     for (VarkaOperandRange o : operand) {
@@ -121,8 +128,7 @@ public final class VarkaBatchRanges {
     try {
       for (int s : slots) {
         measureColumn(s,
-            (BaseFixedWidthVector)
-                ((ArrowColumnVector) batch.column(inputOrdinals[s])).getValueVector(), len);
+            ((ArrowColumnVector) batch.column(inputOrdinals[s])).getValueVector(), len);
       }
     } finally {
       VarkaMemorySanitizer.end();
@@ -154,16 +160,17 @@ public final class VarkaBatchRanges {
     return need;
   }
 
-  private void measureColumn(int slot, BaseFixedWidthVector v, int len) {
-    int nullCount = v.getNullCount();
+  private void measureColumn(int slot, ValueVector column, int len) {
+    BaseFixedWidthVector v = VarkaInputVectors.values(column, derived[slot]);
+    int nullCount = column.getNullCount();
     if (VarkaMemorySanitizer.ENABLED) {
       VarkaMemorySanitizer.register("input data", slot, v.getDataBuffer());
       if (nullCount != len) {
-        VarkaMemorySanitizer.register("input validity", slot, v.getValidityBuffer());
+        VarkaMemorySanitizer.register("input validity", slot, column.getValidityBuffer());
       }
     }
     long data = v.getDataBuffer().memoryAddress();
-    long validity = nullCount == len ? 0L : v.getValidityBuffer().memoryAddress();
+    long validity = nullCount == len ? 0L : column.getValidityBuffer().memoryAddress();
     inLive[slot] = wide[slot]
         ? LongRangeOps.leastAndGreatest(data, validity, nullCount, len, pair)
         : IntRangeOps.leastAndGreatest(data, validity, nullCount, len, pair);

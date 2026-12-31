@@ -1892,6 +1892,10 @@ CONTEXT_CASTS = {
 UNSHOWN_CASTS: dict[tuple[str, str], str] = {
     ("bool", "ltz"): "legal under LEGACY alone (row 669)",
     ("ltz", "bool"): "legal under LEGACY alone (row 669)",
+    ("ntz_ns", "date"): "the table has no nanosecond column before row 699's part c",
+    ("ntz_ns", "ntz"): "the table has no nanosecond column before row 699's part c",
+    ("ltz_ns", "date"): "the table has no nanosecond column before row 699's part c",
+    ("ltz_ns", "ltz"): "the table has no nanosecond column before row 699's part c",
 }
 
 
