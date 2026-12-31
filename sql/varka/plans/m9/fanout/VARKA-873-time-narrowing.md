@@ -102,11 +102,11 @@ kernel declines and the row engine answers.
 
 - Cast.castToTime from a TIME: DateTimeUtils.truncateTimeToPrecision, the nanoseconds rounded down to the precision; no mode raises or nulls
 
-**The lowering.** The end of timeOfLocal over the TIME itself: ConstDivide(t, 10^(9 - p), a day of nanoseconds) times 10^(9 - p), a wrapping product that is at most t. No guard and one tree for every mode. A cast to an equal or a higher precision stays the child. long_divide.smt2 proves the quotient for each of the nine powers, 10 to 10^9, under a bound of 2^52, which a day of nanoseconds is under.
+**The lowering.** The end of timeOfLocal over the TIME itself: ConstDivide(t, 10^(9 - p), a day of nanoseconds) times 10^(9 - p), a wrapping product that is at most t. No guard and one tree for every mode. A cast to an equal or a higher precision stays the child. A cast of a cast to a TIME is compiled as the one cast of the inner operand, whose value it has: over a timestamp two casts would rebuild the kernel that timeOfLocal declines at two long lanes. long_divide.smt2 proves the quotient for each of the nine powers, 10 to 10^9, under a bound of 2^52, which a day of nanoseconds is under, so both coverage rows go into the map rowVerified of VarkaCoverageSuite as Proved("long_divide.smt2"), beside the casts of a TIMESTAMP_NTZ. In the same suite the note of the row CAST(TIME'12:34:56.789' AS TIME(6)) = t says that a narrowing is a quotient and a product.
 
 ## 2. The sibling to copy
 
-The cast of a TIMESTAMP_NTZ to a TIME: the method timeOfLocal of VarkaTimeCompiler, whose truncation is a quotient by a power of ten and a product.
+The cast of a TIMESTAMP_NTZ to a TIME: the method ntzToTime that the commit adds to VarkaTimeCompiler, whose truncation is a quotient by a power of ten and a product; in the tree that truncation is the end of the method timeOfLocal, which ntzToTime calls.
 
 It is the commit below. Read it with `git diff <its hash>^1 <its hash> -- <file>`, one file at a time. Copy
 the shape of its arm from its main source, and the shape of your tests from the one test file
@@ -155,12 +155,12 @@ and `result` is what the new code does.
 
 | # | file | class | what goes in |
 | ---: | :--- | :--- | :--- |
-| 1 | `sql/catalyst/src/main/java/org/apache/spark/sql/catalyst/expressions/codegen/VarkaTimeCompiler.java` | edit | where: the arm of the method arm that declines a TIME narrowed to a lower precision, and a new private method truncateTime that the method timeOfLocal calls too; when: the target precision is under the source precision; copy: the last statement of the method timeOfLocal; result: the quotient times the unit on the long lane; the refusal at two long lanes stays in timeOfLocal alone, since this form divides once, as time_to_millis does |
-| 2 | `sql/catalyst/src/test/scala/org/apache/spark/sql/catalyst/expressions/codegen/VarkaExpressionCompilerSuite.scala` | edit | where: the test of TIME literals, its three cases of a narrowing cast; when: always; copy: the case of the widening cast in the same test; result: the narrowing cast fuses in the filter and in the two projections, and the test's name says that it truncates |
-| 3 | `dev/varka_census.py` | edit | where: the method cast_rows, ahead of the line that returns unclaimed; when: a TIME cast to a TIME; copy: the branch for ntz above it; result: the pair is claimed by row 873 |
-| 4 | `sql/core/src/test/java/org/apache/spark/sql/execution/benchmark/VarkaTimestampNtzFieldsBaselineBenchmark.java` | edit | where: the two sections CAST(tm AS TIME(3)) that the baseline part of VARKA-672.md added; when: always; copy: a section there that fuses; result: both are listed as fusing, so the check of the plans passes |
-| 5 | `sql/catalyst/src/test/scala/org/apache/spark/sql/catalyst/expressions/codegen/varka/VarkaCoverageSuite.scala` | row | the coverage rows, in the Scala table |
-| 6 | `sql/catalyst/src/test/java/org/apache/spark/sql/catalyst/expressions/codegen/varka/VarkaTimeNarrowingCastSuite.java` | add | where: a new suite; when: a TIME of each precision 0 to 9 is cast to each lower one; copy: the methods resolve, compile and modes of VarkaTimestampNtzCastSuite; result: midnight, the last nanosecond of the day, each unit less one and more one, and drawn times are answered as Spark does in the three modes on both arms, and no batch is declined |
+| 1 | `sql/catalyst/src/main/java/org/apache/spark/sql/catalyst/expressions/codegen/VarkaTimeCompiler.java` | edit | where: the arm of the method arm that declines a TIME narrowed to a lower precision, and a new private method truncateTime that the method timeOfLocal calls too; when: the target precision is under the source precision; copy: the last statement of the method timeOfLocal; result: the quotient times the unit on the long lane, after an arm that compiles a cast of a cast as one; the refusal at two long lanes stays in timeOfLocal alone, since this form divides once, as time_to_millis does |
+| 2 | `sql/catalyst/src/test/scala/org/apache/spark/sql/catalyst/expressions/codegen/VarkaExpressionCompilerSuite.scala` | edit | where: the test of TIME literals, its three cases of a narrowing cast; when: always; copy: the case of the widening cast in the same test; result: the narrowing cast fuses in the filter, alone in a projection, and in a kernel of its own beside an entry of the int lane, and the test's name says that it truncates; the test of the two-lane refusal holds the cast of a cast too |
+| 3 | `dev/varka_census.py` | edit | where: the method cast_rows, ahead of the line that returns unclaimed; when: a TIME cast to a TIME; copy: the branch for ntz above it; result: the pair is claimed by row 873, and the comment below no longer names it |
+| 4 | `sql/core/src/test/java/org/apache/spark/sql/execution/benchmark/VarkaTimestampNtzFieldsBaselineBenchmark.java` | edit | where: the two sections CAST(tm AS TIME(3)) that the baseline part of VARKA-672.md added; when: always; copy: a section there that fuses; result: both are listed as fusing, so the check of the plans passes, and the class comment says so |
+| 5 | `sql/catalyst/src/test/java/org/apache/spark/sql/catalyst/expressions/codegen/varka/VarkaTimeNarrowingCastSuite.java` | add | where: a new suite; when: a TIME of each precision 0 to 9 is cast to each lower one; copy: the methods resolve, compile and modes of VarkaTimestampNtzCastSuite; result: midnight, the last nanosecond of the day, each unit less one and more one, and drawn times are answered as Spark does in the three modes on both arms, and no batch is declined |
+| 6 | `sql/catalyst/src/test/scala/org/apache/spark/sql/catalyst/expressions/codegen/varka/VarkaCoverageSuite.scala` | row | the coverage rows, in the Scala table |
 | 7 | `sql/varka/coverage.json` | record | written by the regeneration |
 | 8 | `sql/varka/emitted_bytes.json` | record | written by the regeneration |
 | 9 | `sql/varka/width_audit.json` | record | written by the regeneration |
@@ -239,7 +239,8 @@ and pass:
 
 **The benchmark.**
 
-- the sections CAST(tm AS TIME(3)) of VarkaTimestampNtzFieldsBaselineBenchmark are measured with the cast on the row path; the runs with it fused, at 256 and at 128 bits on an EPYC 7763, are owed
+- `VarkaTimestampNtzFieldsBaselineBenchmark`, the section `TIME CAST(tm AS TIME(3)), no nulls`
+- `VarkaTimestampNtzFieldsBaselineBenchmark`, the section `TIME CAST(tm AS TIME(3)), one row in ten null`
 
 For a named section, set its fusion class in the benchmark class to `Fusion.WHOLE` where the
 files above say so. Run no benchmark: the lead dispatches it on the runners.

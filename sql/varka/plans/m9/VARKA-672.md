@@ -132,8 +132,8 @@ makes it 262 of 291, which the 263 meets with none of the four. The three pairs 
   reads the date through `calendarInput`, which guards it. The date of a count of microseconds is at
   most 106,751,992 days from 1970, so besides `add_months` only a shift of about two billion days
   can decline a batch.
-- **c: `TIME` to a lower precision.** `t / 10^(9 - p) * 10^(9 - p)`, the end of `ntzToTime`, in one
-  shared method. No guard, one tree for every mode. A `TIME` is never negative, so the truncating
+- **c: `TIME` to a lower precision.** `t / 10^(9 - p) * 10^(9 - p)`, the end of `timeOfLocal`, in
+  one shared method. No guard, one tree for every mode. A `TIME` is never negative, so the truncating
   quotient rounds down as Spark does.
 - **d: a year-month interval to `DECIMAL`.** The month count, or for a `YEAR` end the count divided
   by 12 toward zero, on the long lane; then the guard, the power of ten and, past 18 digits, the
