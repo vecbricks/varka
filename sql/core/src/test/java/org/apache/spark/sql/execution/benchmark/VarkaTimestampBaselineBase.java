@@ -101,15 +101,26 @@ public abstract class VarkaTimestampBaselineBase extends VarkaSqlBenchmarkBase {
     }
   }
 
-  /** What a column holds, as SQL over the microseconds {@code %s}; none reads a zone. */
+  /**
+   * What a column holds, as SQL over the microseconds {@code %s}. None reads a zone but
+   * {@code NTZ9}, the local time of an instant in the session zone the table is cached under.
+   * The three nanosecond kinds add 0 to 999 nanoseconds by a third hash of the row id, which
+   * takes no tag, so two such columns of a row hold the same nanoseconds within a microsecond.
+   */
   enum Kind {
     TS("timestamp_micros(%s)"),
     NTZ("timestampadd(MICROSECOND, %s, TIMESTAMP_NTZ '1970-01-01 00:00:00')"),
     DATE("date_from_unix_date(cast(%s div 86400000000L as int))"),
+    /** The time of day in UTC. */
+    TIME("time_from_micros(pmod(%s, 86400000000L))"),
     MICROS("%s"),
     MILLIS("%s div 1000L"),
     SECONDS("%s div 1000000L"),
-    DOUBLE_SECONDS("cast(%s as double) / 1000000.0D");
+    DOUBLE_SECONDS("cast(%s as double) / 1000000.0D"),
+    NANOS("(%s * 1000L + pmod(xxhash64(id, 200), 1000L))"),
+    LTZ9("timestamp_nanos(%s * 1000L + pmod(xxhash64(id, 200), 1000L))"),
+    NTZ9("cast(timestamp_nanos(%s * 1000L + pmod(xxhash64(id, 200), 1000L))"
+        + " as timestamp_ntz(9))");
 
     final String sql;
 
@@ -176,6 +187,29 @@ public abstract class VarkaTimestampBaselineBase extends VarkaSqlBenchmarkBase {
           BatchCheck.KERNEL);
     }
 
+    /** A {@code TIMESTAMP_LTZ(9)} form in the six cells of {@link #LEAD}. */
+    static Form nanosLead(String select, Fusion fusion, BatchCheck tenYears) {
+      return new Form("TIMESTAMP_LTZ(9)", true, select, "", LEAD, fusion, tenYears);
+    }
+
+    /**
+     * A {@code TIMESTAMP_LTZ(9)} form in {@link #G7} alone; a filter where {@code where}
+     * is not empty.
+     */
+    static Form nanos(String select, String where, Fusion fusion) {
+      return new Form("TIMESTAMP_LTZ(9)", true, select, where, List.of(G7), fusion,
+          BatchCheck.KERNEL);
+    }
+
+    /**
+     * A {@code TIMESTAMP_NTZ(9)} form, which reads no zone, over a year in no order; a filter
+     * where {@code where} is not empty.
+     */
+    static Form nanosNtz(String select, String where, Fusion fusion) {
+      return new Form("TIMESTAMP_NTZ(9)", false, select, where, List.of(G7), fusion,
+          BatchCheck.KERNEL);
+    }
+
     Timed at(String view, Cell cell, boolean nulls) {
       String shown = where.isEmpty() ? select : where;
       String title = type + " " + shown.replace("@", "").replace("#", "") + ", "
@@ -208,6 +242,26 @@ public abstract class VarkaTimestampBaselineBase extends VarkaSqlBenchmarkBase {
           }
         }
       }
+    }
+    return out;
+  }
+
+  /**
+   * The forms, as {@code forms()} writes them, that a session refusing two-lane conditions leaves
+   * to the row path under {@link #DST}: their kernels resolve a local time by the gap's end or by
+   * a kept offset, which gains nothing at two long lanes (VARKA-690).
+   */
+  static final List<String> TWO_LANE_REFUSED_DST =
+      List.of("CAST(d@ AS TIMESTAMP)", "ts@ + INTERVAL '1' DAY");
+
+  /** {@code all} as a session plans it that refuses two-lane conditions where {@code declines}. */
+  static List<Timed> refusing(List<Timed> all, boolean declines) {
+    var out = new ArrayList<Timed>();
+    for (Timed t : all) {
+      boolean refused = declines && t.zone().equals(DST) && TWO_LANE_REFUSED_DST.stream()
+          .anyMatch(f -> t.title().startsWith("TIMESTAMP " + f.replace("@", "") + ", "));
+      out.add(refused
+          ? new Timed(t.zone(), t.title(), t.query(), Fusion.NONE, BatchCheck.KERNEL) : t);
     }
     return out;
   }

@@ -942,10 +942,14 @@ public abstract class VarkaTypeConformance {
     return columns;
   }
 
-  /** {@code f}'s SQL resolved over the two columns, ANSI on or off as its mode says. */
+  /**
+   * {@code f}'s SQL resolved over the two columns, ANSI on or off as its mode says. The session
+   * time zone is UTC, in which a kernel reads no offsets: here it gets its literals alone.
+   */
   private Expression resolve(Form f) {
     SQLConf conf = SQLConf.get().clone();
     conf.setConfString(SQLConf.ANSI_ENABLED().key(), f.mode() == Mode.LEGACY ? "false" : "true");
+    conf.setConfString(SQLConf.SESSION_LOCAL_TIMEZONE().key(), "UTC");
     var cols = CollectionConverters.asScala(columns()).toSeq();
     return SQLConf$.MODULE$.withExistingConf(conf, () -> VarkaSqlResolve.parse(f.sql(), cols));
   }

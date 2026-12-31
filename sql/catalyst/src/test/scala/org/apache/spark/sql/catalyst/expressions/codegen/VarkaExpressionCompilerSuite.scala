@@ -2361,11 +2361,12 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
   private val inFloat = AttributeReference("inFloat", FloatType)()
   private val inDouble = AttributeReference("inDouble", DoubleType)()
   private val inNtz = AttributeReference("inNtz", TimestampNTZType)()
+  private val inLtz = AttributeReference("inLtz", TimestampType)()
   private val inLong = AttributeReference("inLong", LongType)()
   private val inTime = AttributeReference("inTime", TimeType(6))()
   private val inDt = AttributeReference("inDt", DayTimeIntervalType())()
   private val inOutput: Seq[Attribute] =
-    childOutput ++ Seq(inYm, inFloat, inDouble, inNtz, inLong, inTime, inDt)
+    childOutput ++ Seq(inYm, inFloat, inDouble, inNtz, inLtz, inLong, inTime, inDt)
 
   /**
    * The values of an IN per column, for the order test: each list holds values in no order, and
@@ -2382,6 +2383,7 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
     inDouble -> Seq(1.5, 0.0, -0.0, Double.NaN,
       java.lang.Double.longBitsToDouble(0x7ff8000000000001L), -2.5),
     inNtz -> Seq(5000000000L, -1L, 42L),
+    inLtz -> Seq(1615716000000000L, -1L, 253402300799999999L),
     i -> Seq(12, 3, Int.MinValue),
     inLong -> Seq(5000000000L, Long.MinValue, 0L),
     inTime -> Seq(43200000000000L, 0L, 21600000000000L),
@@ -2448,8 +2450,8 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
       assert(shape(in(values.reverse :+ values.head)) === first, column.dataType)
       // The literals take their table's slots in ascending order of their bits, each once.
       val sorted = values.map(bits).distinct.sorted
-      val longTable = Seq(DoubleType, TimestampNTZType, LongType, TimeType(6),
-        DayTimeIntervalType()).contains(column.dataType)
+      val longTable = Seq(DoubleType, TimestampNTZType, TimestampType, LongType,
+        TimeType(6), DayTimeIntervalType()).contains(column.dataType)
       assert((first._2, first._3) === (if (longTable) (Nil, sorted)
         else (sorted.map(_.toInt), Nil)), column.dataType)
       // An InSet is an IN over its set's values: Scala's set keeps one of two equal zeros, and
@@ -3397,14 +3399,13 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
       Seq(out(DateAdd(d, Multiply(i, Literal(7), EvalMode.LEGACY)))), childOutput).isPresent)
   }
 
-  test("declines a divide, a modulo and a mixed operand") {
-    // All three reach the same reason, and that is the point: the arithmetic arms are guarded on
+  test("declines a divide and a mixed operand") {
+    // Both reach the same reason, and that is the point: the arithmetic arms are guarded on
     // the integral types, so anything else never enters them and declines as the unsupported
     // expression it is, rather than through an arithmetic-specific message. A bigint add fuses
-    // (VARKA-104).
+    // (VARKA-104), and so does an int modulo (VARKA-30).
     for (e <- Seq(
         Divide(i, Literal(2), EvalMode.LEGACY),
-        Remainder(i, Literal(7)),
         // An operand of the wrong type inside an arm the compiler does take. `intOperand` has
         // a reason of its own for this ("int arithmetic operand of type ..."), but a resolved
         // tree cannot reach it: `BinaryOperator` requires both operands to share a type, so an
@@ -3446,8 +3447,9 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
           EvalMode.LEGACY)))), childOutput).get.outputs.asScala.toSeq ===
       Seq(new IntArith(IntOp.SUB, Overflow.FAIL, new ColumnRef(0),
         new IntArith(IntOp.ADD, Overflow.WRAP, new ColumnRef(1), new LiteralSlot(0)))))
-    // An offset built from an operator no arm lowers still declines, with the offset's own
-    // reason rather than a generic one - the message names this position.
+    // An offset built from an operator the offset arm does not admit (it takes `+`, `-`, `*`
+    // and a negation) still declines, with the offset's own reason rather than a generic one -
+    // the message names this position.
     val partial = VarkaExpressionCompiler.compilePartial(
       Seq(out(DateAdd(d, Remainder(i, Literal(7)))), out(DateAdd(d, Literal(1)))),
       childOutput).get
@@ -3510,8 +3512,7 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
       assert(scaled.dataType !== dayInterval, scaled)
       val plus = resolved(Add(d, scaled))
       assert(plus.isInstanceOf[TimestampAddInterval], plus)
-      assert(intervalDeclineReason(plus) ===
-        "a TIMESTAMP plus a day-time interval is row 671's: not fused yet")
+      assert(intervalDeclineReason(plus) === VarkaZoneCompiler.ZONED_INTERVAL_REASON)
     }
   }
 

@@ -185,7 +185,7 @@ public final class VarkaChronoZoneSuite {
     assertEquals(VarkaChronoZoneChanges.MANY, cap);
     assertEquals(cap,
         VarkaJavaTimeZoneData.PROVIDER.of(id).changes(Long.MIN_VALUE, Long.MAX_VALUE));
-    for (ZoneForm form : ZoneForm.values()) {
+    for (ZoneForm form : VarkaZoneLadder.RUNGS) {
       assertTrue(cap > form.steps(), form.toString());
     }
   }

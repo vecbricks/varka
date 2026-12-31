@@ -1,0 +1,53 @@
+# Coverage, tests and census alone, after the card calendar-fields. Built on the zone stack
+# (VARKA-668.md, section 1), so render its plan again once that is on master.
+id: VARKA-668-weeks-and-truncation
+row: 668
+title: Cover weekofyear, last_day, next_day and trunc of a TIMESTAMP
+branch: varka-668c-weeks-and-truncation
+unit: entry weekofyear ltz~ | weekofyear(ltzy)
+unit: entry last_day ltz~ | last_day(ltzy)
+unit: entry next_day ltz~ | next_day(ltzy, 'MONDAY')
+unit: entry trunc ltz~ | trunc(ltzy, 'YEAR')
+spark: WeekOfYear, LastDay, NextDay and TruncDate over CAST(ts AS DATE): the answer is an INT or a DATE, so nothing goes back to an instant
+spark: NextDay under ANSI raises for a name that is no weekday; a literal name is folded, so a kernel holds a weekday alone
+sibling: 2790bba66a4 | sql/core/src/test/java/org/apache/spark/sql/execution/VarkaTimestampZoneSuite.java | hour, minute and second of a TIMESTAMP: the NTZ tree over the local time, held to Spark across every change of offset by the method fieldsAcrossTheChanges.
+lowering: Nothing to build: all fuse since the card calendar-fields. next_day and trunc by WEEK take the bare local date, since no day of a count of microseconds is near the ends of int32; the others the guarded one.
+edit: sql/core/src/test/java/org/apache/spark/sql/execution/VarkaTimestampZoneSuite.java | where: after the method endsOfSparksRange, a new @Test method weeksAndTruncationAcrossTheChanges; when: always; copy: the test of the cast to DATE, dateAcrossTheChanges on the stack; result: weekofyear, last_day, next_day and trunc by each unit equal Spark's over every window of WINDOWS, shuffled, with 31 December and 1 January of the zone among the rows of each window
+edit: sql/core/src/test/java/org/apache/spark/sql/execution/VarkaDomains.java | where: the map TOTAL, after the entry of hour(ltzy + INTERVAL '1' HOUR) on the stack; when: the coverage rows weekofyear(ltzy), extract(YEAROFWEEK FROM ltzy), last_day(ltzy) and trunc(ltzy, ...) by YEAR, QUARTER and MONTH; copy: that entry; result: one Map.entry a row, with the reason that the fixture's instants are of 2021, so none is outside the domain
+coverage: weekofyear(ltzy)
+coverage-family: TIMESTAMP in the session time zone
+coverage-form: projection
+coverage-domain: unix_date(CAST(ltzy AS DATE)) BETWEEN -5394207 AND 11382643
+coverage: extract(YEAROFWEEK FROM ltzy)
+coverage-family: TIMESTAMP in the session time zone
+coverage-form: projection
+coverage-domain: unix_date(CAST(ltzy AS DATE)) BETWEEN -5394207 AND 11382643
+coverage: last_day(ltzy)
+coverage-family: TIMESTAMP in the session time zone
+coverage-form: projection
+coverage-domain: unix_date(CAST(ltzy AS DATE)) BETWEEN -5394207 AND 11382643
+coverage: next_day(ltzy, 'MONDAY')
+coverage-family: TIMESTAMP in the session time zone
+coverage-form: projection
+coverage: trunc(ltzy, 'YEAR')
+coverage-family: TIMESTAMP in the session time zone
+coverage-form: projection
+coverage-domain: unix_date(CAST(ltzy AS DATE)) BETWEEN -5394207 AND 11382643
+coverage: trunc(ltzy, 'QUARTER')
+coverage-family: TIMESTAMP in the session time zone
+coverage-form: projection
+coverage-domain: unix_date(CAST(ltzy AS DATE)) BETWEEN -5394207 AND 11382643
+coverage: trunc(ltzy, 'MONTH')
+coverage-family: TIMESTAMP in the session time zone
+coverage-form: projection
+coverage-domain: unix_date(CAST(ltzy AS DATE)) BETWEEN -5394207 AND 11382643
+coverage: trunc(ltzy, 'WEEK')
+coverage-family: TIMESTAMP in the session time zone
+coverage-form: projection
+test: sql/core/src/test/java/org/apache/spark/sql/execution/VarkaTimestampZoneSuite.java | weeksAndTruncationAcrossTheChanges()
+suite: sql | VarkaTimestampZoneSuite
+not-here: date_trunc, whose answer is an instant: row 670.
+bench: VarkaTimestampFieldsBaselineBenchmark | TIMESTAMP weekofyear(ts), America/Los_Angeles, a year in no order, no nulls
+bench: VarkaTimestampFieldsBaselineBenchmark | TIMESTAMP last_day(ts), America/Los_Angeles, a year in no order, no nulls
+bench: VarkaTimestampFieldsBaselineBenchmark | TIMESTAMP next_day(ts, 'MONDAY'), America/Los_Angeles, a year in no order, no nulls
+bench: VarkaTimestampFieldsBaselineBenchmark | TIMESTAMP trunc(ts, 'MONTH'), America/Los_Angeles, a year in no order, no nulls

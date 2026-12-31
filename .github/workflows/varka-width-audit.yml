@@ -32,7 +32,8 @@
 # census is written and uploaded either way. Nothing here is committed: a
 # census is a property of the CPU and the JDK, and the committed file stays the
 # laptop's; what a runner measured is recorded in the plan by hand from the
-# artifact.
+# artifact. Since the job stays green over that failure, the run's summary names it
+# with its message, and a warning on the run's page says that there is one.
 name: Varka width audit
 
 on:
@@ -111,6 +112,49 @@ jobs:
       # finding on a host whose story differs.
       if: always()
       run: grep -hE 'VARKA-AUDIT-PROBE|\*\*\* FAILED' "$RUNNER_TEMP/width-audit.log" || true
+    - name: Name the width audit's failures
+      # The step that took the census succeeds whatever the suite answered, so this is where a
+      # reader of a green run learns of a finding (VARKA-712).
+      if: always()
+      run: |
+        python3 - "$RUNNER_TEMP/width-audit.log" <<'PY'
+        import os, re, sys
+        try:
+            with open(sys.argv[1], encoding="utf-8", errors="replace") as f:
+                log = f.read()
+        except FileNotFoundError:
+            log = ""
+        # sbt's lines without their colours and their "[info] " head.
+        lines = [re.sub(r"^\[\w+\] ", "", ln)
+                 for ln in re.sub(r"\x1b\[[0-9;]*[A-Za-z]", "", log).splitlines()]
+        out = []
+        for i, line in enumerate(lines):
+            if not (line.startswith("- ") and "*** FAILED ***" in line):
+                continue
+            out += [f"**{line[2:]}**", "", "~~~"]
+            # The message is the indented lines before the stack trace.
+            for more in lines[i + 1 : i + 201]:
+                if not more.startswith("  ") or re.match(r" +(at |org\.scalatest\.)", more):
+                    break
+                out.append(more[2:])
+            out += ["~~~", ""]
+        failed = sum(ln == "~~~" for ln in out) // 2
+        # sbt prints this line for a suite that ran to its end.
+        ended = any(ln.startswith("Tests: succeeded") for ln in lines)
+        # ScalaTest prints that line after an aborted suite too, with no failed test.
+        aborted = [ln for ln in lines if "*** ABORTED ***" in ln]
+        out += [f"- {ln.strip()}" for ln in aborted]
+        if aborted:
+            title = "The width audit's suite aborted: the census below may be the committed one"
+        elif ended:
+            title = f"The width audit's suite failed {failed} test(s)" if failed else ""
+        else:
+            title = "The width audit's suite did not finish: the census below may be the committed one"
+        if title:
+            print(f"::warning title=Width audit on ${{ matrix.arch }}::{title}")
+            with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as f:
+                f.write("\n".join([f"### {title}", "", *out]) + "\n")
+        PY
     - name: Summarise the census
       run: |
         python3 - <<'PY' | tee -a "$GITHUB_STEP_SUMMARY"
@@ -129,9 +173,10 @@ jobs:
         for bits, shapes in d["widths"].items():
             refused = {s: [l for l in lines if l.startswith("not supported")] for s, lines in shapes.items()}
             refused = {s: ls for s, ls in refused.items() if ls}
-            other = sum(1 for lines in shapes.values() for l in lines if not l.startswith("not supported"))
-            print(f"\n**{bits} bits**: {len(refused)} of {len(shapes)} shapes have a refusal"
-                  f" ({other} non-verdict lines left aside)")
+            declined = sum(1 for lines in shapes.values() for l in lines if l.startswith("declined: "))
+            other = sum(1 for lines in shapes.values() for l in lines) - declined - sum(map(len, refused.values()))
+            print(f"\n**{bits} bits**: {len(refused)} of {len(shapes)} shapes have a refusal,"
+                  f" the compiler declines {declined} ({other} non-verdict lines left aside)")
             for s, lines in sorted(refused.items()):
                 cs = sorted({construction(l) for l in lines})
                 print(f"- `{s}`: {', '.join(cs)}")

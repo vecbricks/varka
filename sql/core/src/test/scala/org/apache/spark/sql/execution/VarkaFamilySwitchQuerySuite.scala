@@ -17,13 +17,13 @@
 
 package org.apache.spark.sql.execution
 
-import java.time.LocalTime
+import java.time.{Instant, LocalTime}
 
 import org.apache.spark.SparkIllegalArgumentException
 import org.apache.spark.sql.{QueryTest, Row}
 import org.apache.spark.sql.catalyst.expressions.codegen.VarkaExpressionCompiler
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.{VarkaFamily, VarkaMatrix, VarkaMatrixRuns, VarkaTestWatchdog}
-import org.apache.spark.sql.types.{DateType, IntegerType, StructField, StructType, TimeType}
+import org.apache.spark.sql.types.{DateType, IntegerType, StructField, StructType, TimestampType, TimeType}
 
 /**
  * The kill switch of each Varka expression family, set as a user sets it (VARKA-318): with
@@ -40,12 +40,13 @@ class VarkaFamilySwitchQuerySuite
 
   private def cacheView(): Unit = {
     val schema = StructType(Seq(StructField("d", DateType), StructField("i", IntegerType),
-      StructField("t", TimeType(6))))
+      StructField("t", TimeType(6)), StructField("ts", TimestampType)))
     val rows = Seq(
-      Row(date("2024-01-01"), 1, LocalTime.of(9, 30)),
-      Row(date("2024-02-29"), -4, LocalTime.of(23, 59, 59)),
-      Row(date("1969-12-31"), 7, LocalTime.MIDNIGHT),
-      Row(null, null, null))
+      Row(date("2024-01-01"), 1, LocalTime.of(9, 30), Instant.parse("2021-01-01T12:00:00Z")),
+      Row(date("2024-02-29"), -4, LocalTime.of(23, 59, 59),
+        Instant.parse("2021-07-01T23:59:59Z")),
+      Row(date("1969-12-31"), 7, LocalTime.MIDNIGHT, Instant.parse("2021-12-01T00:00:00Z")),
+      Row(null, null, null, null))
     Seq(spark, varkaSpark).foreach { session =>
       session.createDataFrame(session.sparkContext.parallelize(rows, 1), schema)
         .createOrReplaceTempView(view)
@@ -63,6 +64,7 @@ class VarkaFamilySwitchQuerySuite
     VarkaFamily.PREDICATE ->
       "SELECT if(d > DATE'2000-01-01', d, DATE'2000-01-01') AS a, year(d) AS b",
     VarkaFamily.TIME -> "SELECT hour(t) AS a, year(d) AS b",
+    VarkaFamily.ZONE -> "SELECT hour(ts) AS a, year(d) AS b",
     VarkaFamily.INTEGRAL_CAST -> "SELECT CAST(i AS TINYINT) AS a, year(d) AS b")
 
   test("each family switched off runs its entry on the row engine, named in the verbose " +
