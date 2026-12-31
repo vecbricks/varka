@@ -1933,6 +1933,33 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
       assert(quotients.head.kind === DivKind.QUOT, e)
       assert(guards(e) === checks, e)
     }
+    // A decimal column divides its unscaled long into the interval times 10^scale, whose guard is
+    // no error of Spark's and declines the batch in both forms.
+    def decimal(precision: Int, scale: Int): AttributeReference =
+      AttributeReference("c", DecimalType(precision, scale))()
+    for (scale <- Seq(0, 2, 8); tries <- Seq(false, true)) {
+      val c = decimal(18, scale)
+      val e = DivideDTInterval(dt, c, nullOnError = tries)
+      val all = VarkaExpressionCompiler.compile(Seq(out(e)), cols :+ c, level3).get.outputs
+      val seen = scala.collection.mutable.Set.empty[VarkaVectorIR]
+      def walk(n: VarkaVectorIR): Unit =
+        if (seen.add(n)) VarkaVectorIR.childrenOf(n).foreach(walk)
+      all.forEach(n => walk(n))
+      val most = Long.MaxValue / math.pow(10, scale).toLong
+      assert(seen.collect { case g: GuardedRange => (g.lo, g.hi, g.mode) } ===
+        Set((-most, most, Overflow.FAIL)), e)
+      assert(seen.collect { case q: IntDivide => (q.kind, q.mode) } ===
+        Set((DivKind.QUOT, if (tries) Overflow.NULL else Overflow.FAIL)), e)
+    }
+    for ((c, reason) <- Seq(
+        decimal(18, 9) -> ("day-time interval divisor of type decimal(18,9): the division is " +
+          "exact for intervals of less than a day alone"),
+        decimal(18, 2) -> VarkaKernelPlan.BIGINT_COLUMN_DIVIDE_UNKNOWN_REASON)) {
+      assert(declineReason(DivideDTInterval(dt, c), cols :+ c) === reason, c)
+    }
+    val wide = decimal(19, 2)
+    assert(VarkaExpressionCompiler.compile(
+      Seq(out(DivideDTInterval(dt, wide))), cols :+ wide, level3).isEmpty)
     // Spark checks Long.MinValue div -1 for BIGINT operands alone, so the literal -1 wraps.
     def div(l: Expression, r: Expression, mode: EvalMode.Value): Expression =
       IntegralDivide(l, r, mode)
@@ -4177,7 +4204,9 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
       assert(reasons(e, VarkaAdmission.NO_HOST_REFUSAL).isEmpty, e)
     }
     // A column divisor tests for zero; that reason comes before the emit level's.
-    for (e <- Seq(DivideDTInterval(dt, i), IntegralDivide(dt, dt, EvalMode.ANSI))) {
+    val cents = Cast(i, DecimalType(12, 2))
+    for (e <- Seq(DivideDTInterval(dt, i), DivideDTInterval(dt, cents),
+        IntegralDivide(dt, dt, EvalMode.ANSI))) {
       assert(reasons(e, twoLane) === Seq(VarkaKernelPlan.TWO_LANE_BIGINT_COLUMN_DIVIDE_REASON), e)
     }
     // The least long, -1, or a divisor under one in magnitude, 0.5 (whose reciprocal 2 / 1

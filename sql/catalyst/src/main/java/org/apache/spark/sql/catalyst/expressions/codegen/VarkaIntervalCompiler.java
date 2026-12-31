@@ -360,6 +360,9 @@ public final class VarkaIntervalCompiler {
     });
   }
 
+  /** The greatest scale at which {@link #decimalDivisorLimit} is a day or more. */
+  private static final int MOST_DIVISOR_SCALE = 8;
+
   private static final long MICROS_PER_DAY = DateTimeConstants.MICROS_PER_DAY;
   private static final long MICROS_PER_HOUR = DateTimeConstants.MICROS_PER_HOUR;
   private static final long MICROS_PER_MINUTE = DateTimeConstants.MICROS_PER_MINUTE;
@@ -621,10 +624,7 @@ public final class VarkaIntervalCompiler {
     });
   }
 
-  /**
-   * The seconds of {@code make_dt_interval}: a {@code DECIMAL(18, 6)}'s unscaled value. The call
-   * is entered and left as a decimal cast's operand is, so that no choice's condition outlives it.
-   */
+  /** The seconds of {@code make_dt_interval}: a {@code DECIMAL(18, 6)}'s unscaled value. */
   private static Optional<Micros> seconds(Expression secs, VarkaSlotTable inputs,
       VarkaSlotTable literals, DeclineSink sink) {
     if (!(secs.dataType() instanceof DecimalType type) || type.scale() != 6) {
@@ -634,13 +634,8 @@ public final class VarkaIntervalCompiler {
     if (secs instanceof Literal l && l.value() instanceof Decimal d && d.isZero()) {
       return Optional.of(new Micros(null, 0));
     }
-    sink.enterDecimal();
-    try {
-      return VarkaDecimalCompiler.value(secs, inputs, literals, sink)
-          .map(s -> new Micros(s.unscaled(), 999_999_999_999_999_999L));
-    } finally {
-      sink.exitDecimal();
-    }
+    return decimalOperand(secs, inputs, literals, sink)
+        .map(s -> new Micros(s, 999_999_999_999_999_999L));
   }
 
   /**
@@ -1214,7 +1209,8 @@ public final class VarkaIntervalCompiler {
 
   /**
    * {@code dt / k}, {@code DivideDTInterval}, over an integral or decimal literal {@code k}, and
-   * over an integral column by {@link #dayTimeByColumn}. Its every evaluation is
+   * over an integral or decimal column by {@link #dayTimeByColumn} and
+   * {@link #dayTimeByDecimalColumn}. Its every evaluation is
    * {@code IntervalMathUtils.divide} (VARKA-103 2.4). A {@code FLOAT} or {@code DOUBLE} divisor,
    * column or literal, is {@link #floatingQuotient}'s. An integral {@code k} is
    * {@code LongMath.divide(micros, k, HALF_UP)}: {@code k = 0} raises on every row and declines
@@ -1251,9 +1247,9 @@ public final class VarkaIntervalCompiler {
           + " is not an integral or decimal literal", m);
     }
     if (!(m.num() instanceof Literal l)) {
-      return type instanceof IntegralType ? dayTimeByColumn(m, inputs, literals, sink)
-          : sink.decline(
-              "day-time interval divisor is a decimal column: only a decimal literal fuses", m);
+      return type instanceof DecimalType decimal
+          ? dayTimeByDecimalColumn(m, decimal, inputs, literals, sink)
+          : dayTimeByColumn(m, inputs, literals, sink);
     }
     if (l.value() == null) {
       return sink.decline("day-time interval divisor is a NULL literal", m);
@@ -1447,6 +1443,75 @@ public final class VarkaIntervalCompiler {
                         : new GuardedRange(x, Long.MIN_VALUE + 1, Long.MAX_VALUE, Overflow.FAIL),
                     VarkaIntervalCastCompiler.widen(y), own, sink)));
     return rolledBack(built, literals, mark, sink, longMark);
+  }
+
+  /**
+   * {@code dt / c} for a decimal {@code c} of scale {@code s} that is no literal and whose
+   * unscaled value {@code u} a long holds: {@link #halfUpQuotient} of {@code dt * 10^s} by
+   * {@code u}. Spark cuts the quotient {@code DOWN} at 39 fractional digits before it rounds
+   * {@code HALF_UP}; a half has one digit, so the cut never crosses it and the answer is the exact
+   * quotient's.
+   *
+   * <p>The interval is guarded to the magnitudes whose product a long holds. The guard is not
+   * Spark's error, so in the {@code try_} form too it declines the batch, and the row engine
+   * answers it. Inside it no quotient leaves the long, since {@code |u| >= 1}, so a zero divisor
+   * is the one error a kernel meets: {@code FAIL} declines its batch and {@code try_divide} nulls
+   * its lane. A scale of 9 or more would leave less than a day of intervals to the kernel and
+   * declines, as {@link #halfUpGuarded}'s fractions do.
+   */
+  private static Optional<VarkaVectorIR> dayTimeByDecimalColumn(
+      DivideDTInterval m,
+      DecimalType type,
+      VarkaSlotTable inputs,
+      VarkaSlotTable literals,
+      DeclineSink sink) {
+    if (type.scale() > MOST_DIVISOR_SCALE) {
+      return sink.decline("day-time interval divisor of type " + type.simpleString()
+          + ": the division is exact for intervals of less than a day alone", m);
+    }
+    if (sink.declinesTwoLaneChecks()) {
+      return sink.decline(VarkaKernelPlan.TWO_LANE_BIGINT_COLUMN_DIVIDE_REASON, m);
+    }
+    int mark = literals.size();
+    int longMark = sink.longMark();
+    Optional<VarkaVectorIR> built =
+        dayTimeOperand(m.interval(), "the divided interval", inputs, literals, sink)
+            .flatMap(x -> decimalOperand(m.num(), inputs, literals, sink)
+                .map(y -> {
+                  long most = decimalDivisorLimit(type.scale());
+                  VarkaVectorIR guarded = new GuardedRange(x, -most, most, Overflow.FAIL);
+                  VarkaVectorIR scaled = type.scale() == 0 ? guarded
+                      : longOp(IntOp.MUL, guarded, sink.longSlot(powerOfTen(type.scale())));
+                  return halfUpQuotient(scaled, y, ownError(m), sink);
+                }));
+    return rolledBack(built, literals, mark, sink, longMark);
+  }
+
+  /**
+   * The greatest magnitude of an interval that {@link #dayTimeByDecimalColumn} admits for a
+   * divisor of the scale. Public for the end-to-end suite, which states the compiler's own bound.
+   */
+  public static long decimalDivisorLimit(int scale) {
+    return Long.MAX_VALUE / powerOfTen(scale);
+  }
+
+  private static long powerOfTen(int exponent) {
+    return BigInteger.TEN.pow(exponent).longValueExact();
+  }
+
+  /**
+   * The unscaled long of a decimal operand. The call is entered and left as a decimal cast's
+   * operand is, so that no choice's condition outlives it.
+   */
+  private static Optional<VarkaVectorIR> decimalOperand(Expression e, VarkaSlotTable inputs,
+      VarkaSlotTable literals, DeclineSink sink) {
+    sink.enterDecimal();
+    try {
+      return VarkaDecimalCompiler.value(e, inputs, literals, sink)
+          .map(VarkaDecimalCompiler.Scaled::unscaled);
+    } finally {
+      sink.exitDecimal();
+    }
   }
 
   /** An integral operand on its type's lane, an int one through the int leaf. */

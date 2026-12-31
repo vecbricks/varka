@@ -719,10 +719,11 @@ which no row builds; the census edits that record it are the lead's (section 8, 
 ## 7. Out of this row, and declines that stay
 
 Out: a floating factor's lowering (342; the named tests are this row's); a decimal column factor
-(361, 363); `TryEval` and the `try_` forms over an interval; the legacy `CalendarInterval` forms;
-`avg(dt)`, whose `DivideDTInterval(sum, count)` lives inside an aggregate
-(`expressions/aggregate/Average.scala:124`), which Varka does not fuse; `d + dt` over a stored
-`INTERVAL DAY` column (2.3).
+(361, 363; *1 January 2027:* a decimal column divisor is 103e's, section 10); the product by an
+integral column (*1 January 2027:* milestone 10's, with row 104's); `TryEval` and the `try_` forms
+over an interval; the legacy `CalendarInterval` forms; `avg(dt)`, whose `DivideDTInterval(sum,
+count)` lives inside an aggregate (`expressions/aggregate/Average.scala:124`), which Varka does not
+fuse; `d + dt` over a stored `INTERVAL DAY` column (2.3).
 
 Declines that stay: a literal zero divisor; `dt / -1` until row 414; until 103d, a literal divisor
 that does not divide `D`, naming row 30; a column factor before 104 and a column divisor before 30;
@@ -1060,3 +1061,31 @@ for `ym * 2^31` and its lane check included. What had to change:
 
 The generated files are owed: `coverage.json`, `docs/sql-varka.md`, `emitted_bytes.json`,
 `width_audit.json`, `plans/m8/results/VARKA-612-refused.txt` and `proofs/dt_arith.smt2`.
+
+### 103e, a decimal column divisor, and `dt * i` (1 January 2027)
+
+**`dt / c` for a decimal column `c`** is built on `varka-103e-decimal-divisor`. Section 7 and item
+13 of section 0 gave the decimal column cells to rows 361 and 363, since a quotient of
+two decimals needs a 128-bit division. This one does not where a long holds both the unscaled
+divisor `u` and `dt * 10^s`: it is 103d's quotient of one by the other. So:
+
+- **The divisor** is a decimal of up to 18 digits and of a scale `s` up to 8. The interval is
+  guarded to `(2^63 - 1) / 10^s` in magnitude, 106 days at scale 6 and 25 hours at 8; a scale of 9
+  would leave two and a half hours, and declines, as 103d's fractions of less than a day do. A
+  decimal of more digits declines with the register's reason.
+- **The guard is not Spark's error**, so it declines the batch in `try_divide` too. Inside it the
+  quotient cannot leave the long, since `|u| >= 1`; a zero divisor is the one error left, which
+  declines the batch, or nulls the lane in `try_divide`.
+- **The rounding.** Spark cuts the quotient down at 39 fractional digits and then rounds half away
+  from zero. A half has one fractional digit, so the cut never crosses it. 537162 pairs in Python,
+  with the ends, every sign and half of them beside a tie, over the scales 0 to 8, agree with
+  Spark's arithmetic or are declined; so do all 188 whose quotient leaves the long.
+- **Where it runs** is where `dt / i` by a column runs: not at two long lanes, nor at an emit level
+  whose long conversions are not known to be instructions. Its coverage row waits with that one's.
+
+`dt * c` by a decimal column stays with rows 361 and 363.
+
+**`dt * i` by an integral column is not this row's any more.** It is row 104's checked long multiply
+of two columns, whose redesign, row 611, is milestone 10's (`m10/SCOPE.md` items 140 and 151). The
+product by the operand's own form lands with it, and the clause of section 9 on "an integral column"
+holds here for the quotients alone. It declines until then, in the words of today.
