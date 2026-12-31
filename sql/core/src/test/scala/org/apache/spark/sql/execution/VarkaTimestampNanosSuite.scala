@@ -256,13 +256,19 @@ class VarkaTimestampNanosSuite extends QueryTest with VarkaSharedSessions with V
       VarkaSessionEmit.DEFAULTS, false, false)
   }
 
-  /** Runs `body` inside an empty task with an allocator that must be empty at the end. */
+  /**
+   * Runs `body` inside an empty task with an allocator that must be empty at the end, as must the
+   * task's own, a child of the root allocator that the evaluator's vectors come from.
+   */
   private def withTask(body: BufferAllocator => Unit): Unit = {
+    val before = ArrowUtils.rootAllocator.getAllocatedMemory
     val allocator = ArrowUtils.rootAllocator.newChildAllocator("varka-nanos", 0, Long.MaxValue)
     val context = TaskContext.empty()
     TaskContext.setTaskContext(context)
     try {
       try body(allocator) finally context.markTaskCompleted(None)
+      assert(ArrowUtils.rootAllocator.getAllocatedMemory === before,
+        "the task left Arrow memory allocated")
     } finally {
       TaskContext.unset()
       allocator.close()

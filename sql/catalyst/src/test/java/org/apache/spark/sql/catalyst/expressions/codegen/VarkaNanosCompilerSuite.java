@@ -21,6 +21,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -34,6 +35,7 @@ import scala.jdk.javaapi.CollectionConverters;
 import org.apache.spark.sql.catalyst.expressions.Attribute;
 import org.apache.spark.sql.catalyst.expressions.BoundReference;
 import org.apache.spark.sql.catalyst.expressions.Cast;
+import org.apache.spark.sql.catalyst.expressions.Coalesce;
 import org.apache.spark.sql.catalyst.expressions.EvalMode;
 import org.apache.spark.sql.catalyst.expressions.Expression;
 import org.apache.spark.sql.catalyst.expressions.Literal;
@@ -287,6 +289,37 @@ public final class VarkaNanosCompilerSuite {
       }
     }
     assertTrue(secondAlone > 0, "no depth admits the first word and refuses the second");
+  }
+
+  @Test
+  @DisplayName("an entry past the driver's size is residual whole, whichever word is over")
+  void sizeDeclineTakesBothWords() {
+    var columns = columns(NTZ9);
+    var many = new ArrayList<NamedExpression>();
+    for (int k = 0; k < 150; k++) {
+      var other = new Literal(TimestampNanosVal.fromParts(k, (short) 1), NTZ9);
+      many.add(VarkaSqlResolve.named(new Coalesce(CollectionConverters.asScala(
+          List.<Expression>of(columns.apply(1), other)).toSeq()), "o"));
+    }
+    // One kernel of the unrolled driver, whose size grows with every output.
+    var partial = VarkaExpressionCompiler.compilePartial(CollectionConverters.asScala(many).toSeq(),
+        columns, COUNTED.withDriverOutputTable(false).withSeveralKernels(false)).orElseThrow();
+    int fused = partial.fused().outputs().size() / 2;
+    assertTrue(fused > 0 && fused < many.size(), fused + " entries fused");
+    assertEquals(2 * fused, partial.fused().outputs().size());
+    for (int k = 0; k < many.size(); k++) {
+      assertEquals(k < fused ? new VarkaOutputSpec.FusedOutput(2 * k) : VarkaOutputSpec.RESIDUAL,
+          partial.specs().get(k), "entry " + k);
+      assertEquals(k >= fused, partial.declines().containsKey(k), "entry " + k);
+    }
+  }
+
+  @Test
+  @DisplayName("a cast to more digits is no output by itself")
+  void bareCastDeclines() {
+    var columns = columns(new TimestampNTZNanosType(7));
+    assertTrue(VarkaExpressionCompiler.compile(entries(columns, "CAST(t AS TIMESTAMP_NTZ(9))"),
+        columns, COUNTED).isEmpty());
   }
 
   @Test

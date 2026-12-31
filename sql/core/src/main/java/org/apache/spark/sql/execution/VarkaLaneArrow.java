@@ -217,8 +217,8 @@ final class VarkaLaneArrow {
   /**
    * An empty destination vector for an output of {@code dataType}, or null where no lane stores
    * the type; a decimal wider than a long is refused by its allocator, and a nanosecond timestamp's
-   * is the struct of its two vectors. {@code timeZone} is the
-   * zone's name a {@code TIMESTAMP}'s field carries, and no other type reads it.
+   * is the struct of its two vectors. {@code timeZone} is the zone's name a {@code TIMESTAMP}'s
+   * field carries, and no other type reads it.
    */
   static @Nullable ValueVector allocate(String name, DataType dataType, String timeZone,
       BufferAllocator allocator) {

@@ -340,9 +340,8 @@ private[sql] class VarkaColumnarToRowEvaluatorFactory(
       kernels.partialPlan.toScala.flatMap { partial =>
         // Every entry the one kernel's, each at its own position: the fused batch is the output,
         // with at most a column past it. A nanosecond timestamp takes two of the kernel's columns,
-        // so the entries after one are not at theirs. Several kernels
-        // lay their columns end to end, kernel by kernel, which is not the projection's order, so
-        // they always merge.
+        // so the entries after one are not at theirs. Several kernels lay their columns end to
+        // end, kernel by kernel, which is not the projection's order, so they always merge.
         val specs = partial.specs.asScala.toSeq
         if (specs.zipWithIndex.forall {
             case (f: FusedOutput, position) => f.fusedIndex == position
