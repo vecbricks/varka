@@ -125,12 +125,12 @@ the suite's name in backticks, the word case, and the case's whole name in doubl
 * **Version.** JIRA lists the fix in 4.4.0 and 4.5.0; this repository holds it (commit
   `9cfdfbd4603`).
 * **Issue.** https://issues.apache.org/jira/browse/SPARK-61538
-* **Varka depends on it** nowhere yet: its kernels over the nanosecond types read columns, and no
-  shape they fuse holds a cast from a string.
+* **Varka depends on it** nowhere: no shape it fuses holds a cast from a string, which declines by
+  name. A special string reaches a kernel as the literal upstream made of it.
 * **Pin.** None in Varka. Upstream's `TimestampNanosSpecialValuesSuiteBase` case
   "SPARK-61538: foldable casts of special strings equal the micro value" checks the behaviour.
-* **When upstream changes it.** Nothing in Varka changes today. The rows that make values of the
-  nanosecond types, 674 first, decide whether a fused shape meets such a cast, and then pin it here.
+* **When upstream changes it.** Nothing in Varka changes: `VarkaNanosCompilerSuite.stringsAreOut`
+  holds the cast itself to decline.
 
 ## 7. Every zone of the JDK's time-zone data fits a sorted array of changes
 

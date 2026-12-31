@@ -24,7 +24,7 @@ the evaluation mode.
 | to `TIME(q)` (2) | the local nanosecond of the day, `1000 * (m mod day) + n`, floored to `q` digits | part a |
 | from a microsecond timestamp or `DATE` (6) | the microsecond cast, and `n` is 0 | part b |
 | between two nanosecond types (4) | `m` as it is or moved by the session zone; `n` floored to the target's digits | part b |
-| from `TIME` (2) | the query's date at that time; `n` is the time's last three digits, floored | part c |
+| from `TIME` (2) | the query's date at that time; `n` is the time's last three digits, floored | part b |
 
 **A `TIME` of up to 6 digits reads `m` alone.** Its step is a whole number of microseconds, so
 `floor((1000 a + n) / f) f = floor(1000 a / f) f` for each `n` under 1000. Checked in Python for
@@ -51,7 +51,7 @@ No new IR node and no new option.
 - **b.** `VarkaExpressionCompiler.compileRoots` gives any form of the two types its two roots, where
   today it does so for `coalesce` alone. The first root is the microsecond cast; the second is the
   floored `n`, or `m & 0` where the source has none, so that both are valid on the same rows.
-- **c.** `ComputeCurrentTime` rewrites a cast from `TIME` to `makeTimestampNTZNanos` or
+- **The casts from `TIME`.** `ComputeCurrentTime` rewrites a cast from `TIME` to `makeTimestampNTZNanos` or
   `makeTimestampLTZNanos` of the query's date. The first root is that of the microsecond functions;
   the second is `time - time / 1000 * 1000`, whose quotient the first root computes already.
 
@@ -74,9 +74,8 @@ None new.
 | part | branch | work | after |
 | :--- | :--- | :--- | :--- |
 | a | `varka-674a-time-and-kind` | `VarkaNanosCompiler`, `VarkaTimeCompiler`; `casts_fused.tsv` | row 699's b, for the second word; row 675's part a, whose helper it uses |
-| b | `varka-674b-made-values` | `VarkaNanosCompiler`, `VarkaExpressionCompiler`; the benchmark's lines | a |
-| c | to be named | the casts from `TIME` | b |
-| d | with 699c | the coverage rows and the census cells | 699c |
+| b | `varka-674b-made-values` | `VarkaNanosCompiler`, `VarkaExpressionCompiler`; the benchmark's lines; the casts from `TIME` | a |
+| c | with 699c | the coverage rows and the census cells | 699c |
 
 ## 5. Tests, and what each is for
 
@@ -84,13 +83,17 @@ None new.
   word is read past 6 digits alone.
 - `VarkaNanosCastsSuite`: each pair against the row engine in three zones and both ANSI modes, with
   local times in the hour a zone skips and in the hour it repeats; each second word from 0 to 999.
+- `VarkaNanosCompilerSuite`: a made value's two roots, their validity, and the floors.
+- Spark's own cast suites run each literal cast through Varka. They cast day 2147483647 under
+  `try_cast`; its batch declines, as the microsecond twin's does, and `expression_declines.tsv`
+  lists it.
 - `VarkaCastMatrixSuite` holds `casts_fused.tsv` to the compiler, pair by pair.
 
 ## 6. Measurement
 
 Part a adds none: the benchmark of the casts has no section of its pairs. Part b turns eight
-`Fusion.NONE` lines of `VarkaTimestampNanosCastsBaselineBenchmark` and adds the sections of part a;
-the runner's before and after is owed then.
+`Fusion.NONE` lines of `VarkaTimestampNanosCastsBaselineBenchmark`; the runner's before and after is
+owed then.
 
 ## 7. Risks
 
@@ -99,8 +102,11 @@ the runner's before and after is owed then.
 
 ## 8. Sequencing
 
-a, b, c; d with 699c. The row is done when d is.
+a, b; c with 699c. The row is done when c is.
 
 ## 9. Outcome
 
 *Part a, 31 December 2026.* Built as designed. No Java ran.
+
+*Part b, 31 December 2026.* Built, with the casts from `TIME`, which were to be a part of their own:
+the two calls take the microsecond functions' lowering as it is. No Java ran.

@@ -376,14 +376,14 @@ One matrix per evaluation mode, rows the source type and columns the target, eac
 | `float` | fused | fused | fused | fused | fused | = | fused | 2 of 5 |  |  |  |  |  | fused |  |  |
 | `double` | fused | fused | fused | fused | fused | fused | = | 2 of 5 |  |  |  |  |  | fused |  |  |
 | `dec` | 2 of 5 | 2 of 5 | 2 of 5 | 2 of 5 | 2 of 5 | 1 of 5 | 2 of 5 | 11 of 20 |  |  |  | declined | declined | 2 of 5 |  |  |
-| `date` | declined | declined | declined | declined | declined | declined | declined | declined | = | fused |  |  |  | fused | declined | declined |
-| `ntz` |  |  |  |  |  |  |  |  | fused | = | fused |  |  | fused | declined | declined |
-| `time` |  | fused | fused | fused | fused |  |  | declined |  | fused | 3 of 6 |  |  | fused | declined | declined |
+| `date` | declined | declined | declined | declined | declined | declined | declined | declined | = | fused |  |  |  | fused | fused | fused |
+| `ntz` |  |  |  |  |  |  |  |  | fused | = | fused |  |  | fused | fused | fused |
+| `time` |  | fused | fused | fused | fused |  |  | declined |  | fused | 3 of 6 |  |  | fused | fused | fused |
 | `ym` |  | fused | fused | fused | fused |  |  | fused |  |  |  | fused |  |  |  |  |
 | `dt` |  | fused | fused | fused | fused |  |  | declined |  |  |  |  | 36 of 90 |  |  |  |
-| `ltz` | fused | fused | fused | fused | fused | fused | fused | 2 of 5 | fused | declined | declined |  |  | = | declined | declined |
-| `ntz_ns` |  |  |  |  |  |  |  |  | fused | fused | fused |  |  | fused | declined | declined |
-| `ltz_ns` |  |  |  |  |  |  |  |  | fused | fused | fused |  |  | fused | declined | declined |
+| `ltz` | fused | fused | fused | fused | fused | fused | fused | 2 of 5 | fused | declined | declined |  |  | = | fused | fused |
+| `ntz_ns` |  |  |  |  |  |  |  |  | fused | fused | fused |  |  | fused | fused | fused |
+| `ltz_ns` |  |  |  |  |  |  |  |  | fused | fused | fused |  |  | fused | fused | fused |
 
 
 * `bool` to `dec` (select), 2 of 5 forms; declined: BOOLEAN to DECIMAL precision 19 to 38
@@ -419,14 +419,14 @@ One matrix per evaluation mode, rows the source type and columns the target, eac
 | `float` | fused | fused | fused | fused | fused | = | fused | 2 of 5 |  |  |  |  |  | fused |  |  |
 | `double` | fused | fused | fused | fused | fused | fused | = | 2 of 5 |  |  |  |  |  | fused |  |  |
 | `dec` | 2 of 5 | 2 of 5 | 2 of 5 | 2 of 5 | 2 of 5 | 1 of 5 | 2 of 5 | 11 of 20 |  |  |  | declined | declined | 2 of 5 |  |  |
-| `date` |  |  |  |  |  |  |  |  | = | fused |  |  |  | fused | declined | declined |
-| `ntz` |  |  |  |  |  |  |  |  | fused | = | fused |  |  | fused | declined | declined |
-| `time` |  | fused | fused | fused | fused |  |  | declined |  | fused | 3 of 6 |  |  | fused | declined | declined |
+| `date` |  |  |  |  |  |  |  |  | = | fused |  |  |  | fused | fused | fused |
+| `ntz` |  |  |  |  |  |  |  |  | fused | = | fused |  |  | fused | fused | fused |
+| `time` |  | fused | fused | fused | fused |  |  | declined |  | fused | 3 of 6 |  |  | fused | fused | fused |
 | `ym` |  | fused | fused | fused | fused |  |  | fused |  |  |  | fused |  |  |  |  |
 | `dt` |  | fused | fused | fused | fused |  |  | declined |  |  |  |  | 36 of 90 |  |  |  |
-| `ltz` |  | fused | fused | fused | fused | fused | fused | 2 of 5 | fused | declined | declined |  |  | = | declined | declined |
-| `ntz_ns` |  |  |  |  |  |  |  |  | fused | fused | fused |  |  | fused | declined | declined |
-| `ltz_ns` |  |  |  |  |  |  |  |  | fused | fused | fused |  |  | fused | declined | declined |
+| `ltz` |  | fused | fused | fused | fused | fused | fused | 2 of 5 | fused | declined | declined |  |  | = | fused | fused |
+| `ntz_ns` |  |  |  |  |  |  |  |  | fused | fused | fused |  |  | fused | fused | fused |
+| `ltz_ns` |  |  |  |  |  |  |  |  | fused | fused | fused |  |  | fused | fused | fused |
 
 
 * `bool` to `dec` (select), 2 of 5 forms; declined: BOOLEAN to DECIMAL precision 19 to 38
@@ -462,14 +462,14 @@ One matrix per evaluation mode, rows the source type and columns the target, eac
 | `float` | fused | fused | fused | fused | fused | = | fused | 2 of 5 |  |  |  |  |  | fused |  |  |
 | `double` | fused | fused | fused | fused | fused | fused | = | 2 of 5 |  |  |  |  |  | fused |  |  |
 | `dec` | 2 of 5 | 2 of 5 | 2 of 5 | 2 of 5 | 2 of 5 | 1 of 5 | 2 of 5 | 11 of 20 |  |  |  | declined | declined | 2 of 5 |  |  |
-| `date` |  |  |  |  |  |  |  |  | = | fused |  |  |  | fused | declined | declined |
-| `ntz` |  |  |  |  |  |  |  |  | fused | = | fused |  |  | fused | declined | declined |
-| `time` |  | fused | fused | fused | fused |  |  | declined |  | fused | 3 of 6 |  |  | fused | declined | declined |
+| `date` |  |  |  |  |  |  |  |  | = | fused |  |  |  | fused | fused | fused |
+| `ntz` |  |  |  |  |  |  |  |  | fused | = | fused |  |  | fused | fused | fused |
+| `time` |  | fused | fused | fused | fused |  |  | declined |  | fused | 3 of 6 |  |  | fused | fused | fused |
 | `ym` |  | fused | fused | fused | fused |  |  | fused |  |  |  | fused |  |  |  |  |
 | `dt` |  | fused | fused | fused | fused |  |  | declined |  |  |  |  | 36 of 90 |  |  |  |
-| `ltz` |  | fused | fused | fused | fused | fused | fused | 2 of 5 | fused | declined | declined |  |  | = | declined | declined |
-| `ntz_ns` |  |  |  |  |  |  |  |  | fused | fused | fused |  |  | fused | declined | declined |
-| `ltz_ns` |  |  |  |  |  |  |  |  | fused | fused | fused |  |  | fused | declined | declined |
+| `ltz` |  | fused | fused | fused | fused | fused | fused | 2 of 5 | fused | declined | declined |  |  | = | fused | fused |
+| `ntz_ns` |  |  |  |  |  |  |  |  | fused | fused | fused |  |  | fused | fused | fused |
+| `ltz_ns` |  |  |  |  |  |  |  |  | fused | fused | fused |  |  | fused | fused | fused |
 
 
 * `bool` to `dec` (select), 2 of 5 forms; declined: BOOLEAN to DECIMAL precision 19 to 38
@@ -3413,7 +3413,7 @@ coverage table, and regenerated by the same command:
 | `spark.sql.codegen.varka.family.rounding.enabled` | `true` | The rounding family: rint over a double; floor, ceil and ceiling over double, bigint and int operands; factorial over an int; and round, bround and truncate over tinyint, smallint and int at a constant scale, and over bigint at every constant scale. |
 | `spark.sql.codegen.varka.family.math.enabled` | `true` | The math family: the math functions over double operands (sin, cos, tan, asin, acos, atan, atan2, sec, csc, cot, sinh, cosh, tanh, asinh, acosh, atanh, exp, expm1, ln, log, log10, log1p, log2, pow, hypot and cbrt), each bit for bit Spark's unless spark.sql.codegen.varka.math.ulpContract.enabled is true; hypot fuses only as its fdlibm port, behind its emit flag, on by default, and otherwise declines naming why. |
 | `spark.sql.codegen.varka.family.zone.enabled` | `true` | The zone family: hour, minute and second of a TIMESTAMP and the cast of a TIMESTAMP to DATE, which the calendar fields of a TIMESTAMP read, each in the session time zone, and the cast of a TIMESTAMP_NTZ or of a DATE to TIMESTAMP, and a TIMESTAMP plus or minus an interval, and the difference of two TIMESTAMPs, and timestampadd of a TIMESTAMP and timestampdiff of two, under every zone; and from_utc_timestamp and to_utc_timestamp of a TIMESTAMP, each in the literal zone it is given, and convert_timezone of a TIMESTAMP_NTZ between two literal zones, and date_trunc of a TIMESTAMP to a literal unit, and make_timestamp and its forms of a date and a time, and the cast of a TIME to TIMESTAMP, and extract(SECOND) of a TIMESTAMP, and time_bucket of a TIMESTAMP by a day-time width under a day or of whole days. |
-| `spark.sql.codegen.varka.family.nanos.enabled` | `true` | The nanoseconds family: every kernel that reads a TIMESTAMP_NTZ or TIMESTAMP_LTZ column of precision 7 to 9: its IS NULL and IS NOT NULL, and its casts to the microsecond timestamps, to TIME and to DATE, one of which the clock and calendar fields read, and unix_seconds, unix_millis and unix_micros of it, and coalesce, ifnull and nvl of such columns; the predicate family holds the null tests too, the condition family the choices, the zone family what reads the session time zone, and the family of the microsecond type's own form the casts to DATE and TIME and the unix_ functions. |
+| `spark.sql.codegen.varka.family.nanos.enabled` | `true` | The nanoseconds family: every kernel that reads a TIMESTAMP_NTZ or TIMESTAMP_LTZ column of precision 7 to 9: its IS NULL and IS NOT NULL, and its casts to the microsecond timestamps, to TIME and to DATE, one of which the clock and calendar fields read, and unix_seconds, unix_millis and unix_micros of it, and what makes one: the casts from a timestamp, a DATE and a TIME, and coalesce, ifnull and nvl of such columns; the predicate family holds the null tests too, the condition family the choices, the zone family what reads the session time zone, and the family of the microsecond type's own form the other casts and the unix_ functions. |
 | `spark.sql.codegen.varka.family.hash.enabled` | `true` | The hash family: hash and xxhash64 over boolean, tinyint, smallint, int, bigint, float, double, date, timestamp, timestamp_ntz, time, the interval types and a decimal of precision 18 or less, Spark's seed folded through the children and a null child skipped; a float or double child is canonicalised by the floating arithmetic family and a boolean child cast to int by the integral cast family, whose switches it asks too. |
 
 <!-- END generated family switches -->

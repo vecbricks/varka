@@ -1900,6 +1900,18 @@ UNSHOWN_CASTS: dict[tuple[str, str], str] = {
     ("ltz_ns", "ntz"): "the table has no nanosecond column before row 699's part c",
     ("ltz_ns", "time"): "the table has no nanosecond column before row 699's part c",
     ("ltz_ns", "ltz"): "the table has no nanosecond column before row 699's part c",
+    ("date", "ntz_ns"): "the table has no nanosecond column before row 699's part c",
+    ("date", "ltz_ns"): "the table has no nanosecond column before row 699's part c",
+    ("ntz", "ntz_ns"): "the table has no nanosecond column before row 699's part c",
+    ("ntz", "ltz_ns"): "the table has no nanosecond column before row 699's part c",
+    ("time", "ntz_ns"): "the table has no nanosecond column before row 699's part c",
+    ("time", "ltz_ns"): "the table has no nanosecond column before row 699's part c",
+    ("ltz", "ntz_ns"): "the table has no nanosecond column before row 699's part c",
+    ("ltz", "ltz_ns"): "the table has no nanosecond column before row 699's part c",
+    ("ntz_ns", "ntz_ns"): "the table has no nanosecond column before row 699's part c",
+    ("ntz_ns", "ltz_ns"): "the table has no nanosecond column before row 699's part c",
+    ("ltz_ns", "ntz_ns"): "the table has no nanosecond column before row 699's part c",
+    ("ltz_ns", "ltz_ns"): "the table has no nanosecond column before row 699's part c",
 }
 
 

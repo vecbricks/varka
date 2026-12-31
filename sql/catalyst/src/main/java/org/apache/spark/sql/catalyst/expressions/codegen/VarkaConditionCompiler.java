@@ -1391,7 +1391,7 @@ final class VarkaConditionCompiler {
     Optional<VarkaVectorIR> compiled;
     if (VarkaTypes.isNanos(child.dataType())) {
       // Both words of a nanosecond timestamp are valid on the same rows, so the first says it.
-      compiled = VarkaNanosCompiler.micros(child, inputs, sink);
+      compiled = VarkaNanosCompiler.micros(child, inputs, literals, sink);
     } else if (child instanceof BoundReference br && br.dataType().equals(DataTypes.IntegerType)) {
       compiled = Optional.of(VarkaNodeCompiler.columnRef(br, inputs, LaneType.INT));
     } else {

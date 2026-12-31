@@ -263,7 +263,7 @@ final class VarkaZoneCompiler {
           && b.bucketSize().dataType() instanceof DayTimeIntervalType ->
           () -> zonedBucket(b, inputs, literals, sink);
       case StaticInvoke si when isMakeTimestamp(si) ->
-          () -> madeOfDateAndTime(si, inputs, literals, sink);
+          () -> madeOfDateAndTime(si, si.arguments().apply(2), inputs, literals, sink);
       case TimestampAddInterval a when a.start().dataType() instanceof TimestampType
           && a.interval().dataType() instanceof DayTimeIntervalType ->
           () -> zonedPlusInterval(a, inputs, literals, sink);
@@ -675,16 +675,17 @@ final class VarkaZoneCompiler {
   }
 
   /**
-   * {@code makeTimestamp(date, time, zone)}: the local time {@code make_timestamp_ntz} makes of the
-   * two, and the instant at which a clock in the zone shows it, the earlier one of a repeated time.
-   * A skipped time moves later by the length of the gap, a skipped midnight too, where the cast of
-   * the {@code DATE} gives the end of the gap. Spark raises in every form, the {@code try_} ones
-   * too, where the answer is no long; the batch of such a row declines.
+   * {@code makeTimestamp(date, time, zoneId)}, or a call of the same first two arguments whose zone
+   * comes later: the local time {@code make_timestamp_ntz} makes of the two, and the instant at
+   * which a clock in the zone shows it, the earlier one of a repeated time. A skipped time moves
+   * later by the length of the gap, a skipped midnight too, where the cast of the {@code DATE}
+   * gives the end of the gap. Spark raises in every form, the {@code try_} ones too, where the
+   * answer is no long; the batch of such a row declines.
    */
-  private static Optional<VarkaVectorIR> madeOfDateAndTime(
-      StaticInvoke si, VarkaSlotTable inputs, VarkaSlotTable literals, DeclineSink sink) {
+  static Optional<VarkaVectorIR> madeOfDateAndTime(StaticInvoke si, Expression zoneId,
+      VarkaSlotTable inputs, VarkaSlotTable literals, DeclineSink sink) {
     var args = CollectionConverters.asJava(si.arguments());
-    return literalZone(si, args.get(2), sink).flatMap(zone ->
+    return literalZone(si, zoneId, sink).flatMap(zone ->
         VarkaTimeCompiler.makeTimestampNtz(si, "make_timestamp", args.get(0), args.get(1),
             TWO_LANE_MAKE_REASON, inputs, literals, sink)
             .flatMap(local -> toInstant(si, Option.apply(zone), local, Resolve.EARLIER, sink)));

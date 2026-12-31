@@ -1390,6 +1390,16 @@ final class VarkaTimeCompiler {
   }
 
   /**
+   * The nanoseconds of {@code time}, nanoseconds of a day, past its microsecond, 0 to 999. The
+   * quotient is the one {@link #makeTimestampNtz} takes, so a kernel that makes both divides once.
+   */
+  static VarkaVectorIR nanosWithinMicro(VarkaVectorIR time, DeclineSink sink) {
+    long unit = DateTimeConstants.NANOS_PER_MICROS;
+    return new IntArith(IntOp.SUB, Overflow.WRAP, time, new IntArith(IntOp.MUL, Overflow.WRAP,
+        new ConstDivide(time, unit, DAY_OF_NANOS), sink.longSlot(unit)));
+  }
+
+  /**
    * The operand on the long lane. The arguments are TIME and interval columns, literals and their
    * widening casts, all of which the leaf arms above put on the long lane; anything else declined
    * already, and one on another lane is dropped here without a note of its own.
