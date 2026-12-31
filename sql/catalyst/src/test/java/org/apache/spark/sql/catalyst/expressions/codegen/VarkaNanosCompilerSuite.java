@@ -45,6 +45,7 @@ import org.apache.spark.sql.catalyst.expressions.In;
 import org.apache.spark.sql.catalyst.expressions.InSet;
 import org.apache.spark.sql.catalyst.expressions.Literal;
 import org.apache.spark.sql.catalyst.expressions.NamedExpression;
+import org.apache.spark.sql.catalyst.expressions.SecondWithFractionNanos;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.NanosWords;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaAdmission;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.BoolOutput;
@@ -295,6 +296,29 @@ public final class VarkaNanosCompilerSuite {
           assertEquals(off.offReason(), reason(type, "extract(SECOND FROM t)", Set.of(off)));
         }
       }
+    }
+  }
+
+  @Test
+  @DisplayName("extract(SECOND) is fused as a decimal operand, on a host of two long lanes too, "
+      + "and is named a decimal to any other reader")
+  void secondsAsAnOperand() {
+    for (DataType type : List.of(NTZ9, LTZ9)) {
+      var columns = columns(type);
+      compiled(COUNTED, type, "extract(SECOND FROM t) > 30.5", "extract(SECOND FROM t) + 1",
+          "extract(SECOND FROM coalesce(t, t2))");
+      for (int avx : new int[] {VarkaEmitOptions.USE_AVX_UNKNOWN, 2,
+          VarkaEmitOptions.AVX512_LEVEL}) {
+        assertEquals(Map.of(), VarkaExpressionCompiler.declines(
+            entries(columns, "extract(SECOND FROM t)"), columns, COUNTED.withUseAVX(avx),
+            new VarkaAdmission(Set.of(), true)));
+      }
+      var sink = sink(type);
+      var second = new SecondWithFractionNanos(
+          new BoundReference(1, type, true), scala.Option.apply("UTC"));
+      assertEquals(Optional.empty(), VarkaNodeCompiler.compileNode(
+          second, new VarkaSlotTable(), new VarkaSlotTable(), sink));
+      assertEquals(VarkaZoneCompiler.FRACTION_REASON, sink.take().orElseThrow().reason());
     }
   }
 

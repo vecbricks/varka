@@ -564,6 +564,8 @@ alone. It differs from the plan above in these places:
 - vechrono's `secondParts` takes the minute away by one division and its multiplication by halves.
   Ours goes by the day, as the microsecond kernel does, so that a query with both shares the node.
   The answers are one.
+- A null test of it, or a `coalesce` with it before the last operand, still declines, as the
+  microsecond type's does: `VarkaDecimalCompiler.valid` has no arm for either.
 - At two long lanes on x86 it fuses, as the microsecond type's does. Its timing is owed there and
   at 256 bits, in `VarkaTimestampNanosFieldsBaselineBenchmark`.
 

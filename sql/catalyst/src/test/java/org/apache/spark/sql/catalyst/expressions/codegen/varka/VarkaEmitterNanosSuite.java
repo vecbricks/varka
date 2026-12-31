@@ -277,10 +277,14 @@ public final class VarkaEmitterNanosSuite {
       var plan = seconds(options);
       var emitted = VarkaEmitterFixtures.emit(
           plan.outputs(), 2, plan.longLiterals().size(), options);
-      for (Nulls pattern : NULLS.subList(0, 2)) {
-        VarkaKernelChecks.runAndCompareMixed("extract(SECOND) at " + lanes + " long lanes, "
-            + pattern.name(), emitted.className(), emitted.bytes(), plan.outputs(), 2, new int[0],
-            longs(plan), batch(rows, rows.size(), pattern), false, spark);
+      // The last two lengths leave rows past the last whole group at every width.
+      for (int length : new int[] {1, rows.size(), rows.size() - 1, 7}) {
+        for (Nulls pattern : NULLS.subList(0, 2)) {
+          VarkaKernelChecks.runAndCompareMixed("extract(SECOND) at " + lanes + " long lanes, "
+              + "length " + length + ", " + pattern.name(), emitted.className(), emitted.bytes(),
+              plan.outputs(), 2, new int[0], longs(plan), batch(rows, length, pattern), false,
+              spark);
+        }
       }
     }
   }

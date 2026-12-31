@@ -140,14 +140,14 @@ class VarkaTimestampNanosSuite extends QueryTest with VarkaSharedSessions with V
     }
   }
 
-  test("the date and the hour of an instant are read in the session time zone") {
-    // The offset of 1677 in America/Los_Angeles has seconds.
+  test("the date and the clock fields of an instant are read in the session time zone") {
     val fields = "SELECT i, CAST(z9 AS DATE) AS d, hour(z9) AS h, year(z9) AS y, " +
       (precisions.map(p => s"extract(SECOND FROM z$p)") :+ "extract(SECOND FROM n9)")
         .mkString(", ") + " FROM varka_nanos"
-    inZone("+05:45")(checkServed(fields))
-    // A batch of ten thousand years needs the zone's whole table, which some hosts leave to the
-    // row engine.
+    // One offset for ever, with seconds in it, so that it moves the seconds too.
+    inZone("-07:52:58")(checkServed(fields))
+    // The batch of ten thousand years has more changes of offset than a kernel takes, and is left
+    // to the row engine.
     inZone("America/Los_Angeles")(checkServed(fields, all = false))
   }
 
@@ -227,23 +227,27 @@ class VarkaTimestampNanosSuite extends QueryTest with VarkaSharedSessions with V
         s"$c BETWEEN ${twoTimes(t).replace(",", " AND")}", s"$c IN (${twoTimes(t)})")
     } yield entry
 
+  private val seconds: Seq[String] = Seq("extract(SECOND FROM n9)", "extract(SECOND FROM z9)",
+    "extract(SECOND FROM n9) > 30.5", "extract(SECOND FROM z9) + 1",
+    "extract(SECOND FROM coalesce(n9, nw))")
+
   private val comparingFilter = "SELECT i FROM varka_nanos WHERE " +
     s"(n7 < n9 OR n9 = nw OR z9 <=> zw) AND z9 NOT IN (${twoTimes("TIMESTAMP_LTZ")})"
 
-  test("the comparisons and IN read both words, in a projection and in a filter") {
+  test("the comparisons, IN and the seconds read both words, in a projection and in a filter") {
     // Left to the row engine beside them: a null in the list, and more values than a kernel takes.
     val many = (0 to 11).map(k => s"TIMESTAMP_NTZ '2021-03-14 09:59:59.9999999${k + 88}'")
     val left = Seq(s"n9 NOT IN (${twoTimes("TIMESTAMP_NTZ")}, NULL)",
       s"n9 IN (${many.mkString(", ")})")
     inZone("UTC") {
-      checkPair((compared ++ left).mkString("SELECT i, ", ", ", " FROM varka_nanos"))
+      checkPair((compared ++ seconds ++ left).mkString("SELECT i, ", ", ", " FROM varka_nanos"))
       checkPair(comparingFilter)
     }
   }
 
   test("each comparison and extract(SECOND) fuse under the default options", PinsDefaults) {
     inZone("UTC") {
-      val entries = compared ++ Seq("extract(SECOND FROM n9)", "extract(SECOND FROM z9)")
+      val entries = compared ++ seconds
       for (query <- entries.map(e => s"SELECT $e AS v FROM varka_nanos") :+ comparingFilter) {
         val plan = varkaSpark.sql(query).queryExecution.executedPlan
         assert(VarkaSqlBenchmarkBase.fusion(plan).toScala === Some(Fusion.WHOLE), query)
