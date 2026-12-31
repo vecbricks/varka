@@ -558,13 +558,15 @@ public final class VarkaDifferentialHarnessSuite {
         part(NULL_FREE, shape("datediff(d2, d) AS diff", RUNS)),
         part(ALL_NULL, shape("datediff(d2, d) AS diff", RUNS)))));
     // One ineligible entry does not poison the projection: the date entry runs on the kernel,
-    // the bare `i` forwards, and `i % 7` is evaluated per row beside them.
+    // the bare `i` forwards, and `int(string(i)) % 7` is evaluated per row beside them: no lane
+    // holds the STRING its operand goes through, so it stays residual as `%` fuses (VARKA-30).
     out.add(new Case("a mixed-eligibility projection fuses partially and matches the row engine",
-        DATES, List.of(shape("date_add(d, 3) AS a, i, i % 7 AS inc", RUNS))));
+        DATES, List.of(shape("date_add(d, 3) AS a, i, int(string(i)) % 7 AS inc", RUNS))));
     out.add(new Case("a projection of forwards and residuals alone stays unfused", DATES,
-        List.of(shape("i, i % 7 AS inc", NOT_FUSED))));
+        List.of(shape("i, int(string(i)) % 7 AS inc", NOT_FUSED))));
     out.add(new Case("a predicated entry fuses beside residual and forwarded ones", PAIRS,
-        List.of(shape("CASE WHEN d < d2 THEN date_add(d, 1) ELSE d2 END AS a, i, i % 7 AS inc",
+        List.of(shape(
+            "CASE WHEN d < d2 THEN date_add(d, 1) ELSE d2 END AS a, i, int(string(i)) % 7 AS inc",
             RUNS))));
     out.add(new Case("constant-folded offsets are fused and match the row engine", DATES,
         List.of(shape("date_add(d, 1 + 2) AS a", RUNS),
@@ -902,6 +904,33 @@ public final class VarkaDifferentialHarnessSuite {
     out.add(new Case("a bigint chain 24 levels deep fuses by default and matches the row engine "
         + "where the long vector is 256 bits or wider, runs on the row engine at 128 bits, and a "
         + "set cap decides at either width", chainParts));
+    // VARKA-671: a tree of the int and the long lane, the hour of a timestamp moved by a month,
+    // follows the same width at a cap of 32, and the driver's width decides for it as well.
+    // Catches: an executor that demotes what a wider driver planned, or serves what a 128-bit one
+    // left to the row engine. Sharing and the method budget are at their defaults, so that the
+    // depth alone decides.
+    UnaryOperator<VarkaEmitOptions> sized = o -> o.withCse(true)
+        .withMethodByteBudget(VarkaEmitOptions.DEFAULTS.methodByteBudget());
+    Source monthTable = table("ntz", null, "TIMESTAMP_NTZ '2021-01-31 23:59:59.999999'",
+        "TIMESTAMP_NTZ '1969-12-31 00:00:00'", "CAST(NULL AS TIMESTAMP_NTZ)",
+        "TIMESTAMP_NTZ '2020-02-29 12:30:00'", "TIMESTAMP_NTZ '1582-10-15 07:00:00.000001'");
+    String monthLater = "hour(ntz + INTERVAL '1' MONTH) AS deep, hour(ntz) AS near";
+    Shape fusedMonth = shape(monthLater, SERVED, "deep: fused");
+    Shape declinedMonth = shape(monthLater, RUNS,
+        "deep: residual (exceeds the emitter's fused budget", "near: fused");
+    var monthParts = new ArrayList<Part>();
+    for (int lanes : new int[] {4, 8}) {
+      monthParts.add(options(o -> atLanes(lanes, 0).apply(sized.apply(o)), monthTable,
+          fusedMonth));
+    }
+    monthParts.add(options(o -> atLanes(2, 0).apply(sized.apply(o)), monthTable, declinedMonth));
+    monthParts.add(options(o -> atLanes(2, 0).apply(sized.apply(o)).withChainCapLongBits(256),
+        monthTable, fusedMonth));
+    monthParts.add(options(o -> atLanes(4, 0).apply(sized.apply(o)).withChainCapLongBits(128),
+        monthTable, declinedMonth));
+    out.add(new Case("the hour of a timestamp moved by a month, a tree of two lanes past 16 "
+        + "levels, fuses and matches the row engine where the long vector is 256 bits or wider, "
+        + "by the driver's width, and runs on the row engine at 128", monthParts));
     // VARKA-697: in a filter the cap is each conjunct's own, by the lanes of its own values, so
     // which conjuncts fuse depends neither on their order nor on the lane they meet on. A
     // BIGINT conjunct 25 levels high beside an int one, and an int one 21 levels high beside a

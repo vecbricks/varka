@@ -78,12 +78,20 @@ public final class VarkaEmitterTestSupport {
   }
 
   /**
-   * The chain-depth cap {@code options} give the tree {@code root}
-   * ({@code VarkaEmitBudget.chainDepthCap}, which is package-private), for a test outside the
-   * package that reads where a chain stops.
+   * The chain cap of {@code root}'s tree under {@code options}
+   * ({@code VarkaEmitBudget.chainDepthCap}, whose class is package-private), for a caller outside
+   * the package. It is called by reflection: a benchmark job loads the test classes by another
+   * class loader than the engine's, and there this class is not in the engine's package.
    */
   public static int chainDepthCap(VarkaEmitOptions options, VarkaVectorIR root) {
-    return VarkaEmitBudget.chainDepthCap(options, root);
+    try {
+      var cap = Class.forName(VarkaLoopEmitter.class.getPackageName() + ".VarkaEmitBudget")
+          .getDeclaredMethod("chainDepthCap", VarkaEmitOptions.class, VarkaVectorIR.class);
+      cap.setAccessible(true);
+      return (int) cap.invoke(null, options, root);
+    } catch (ReflectiveOperationException e) {
+      throw new IllegalStateException(e);
+    }
   }
 
   private VarkaEmitterTestSupport() {

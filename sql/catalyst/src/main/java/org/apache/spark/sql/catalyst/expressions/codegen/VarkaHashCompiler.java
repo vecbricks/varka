@@ -74,11 +74,12 @@ import org.apache.spark.sql.types.YearMonthIntervalType;
  * <p>Each child's word is Spark's per-type rule ({@code computeHashWithTailRec}): a
  * {@code BOOLEAN} as the int 1 or 0, the narrow integers sign-extended, an {@code INT},
  * {@code DATE} or year-month interval as itself through {@code hashInt}; a {@code BIGINT},
- * {@code TIME}, {@code TIMESTAMP_NTZ} or day-time interval through {@code hashLong}; a
- * {@code FLOAT} or {@code DOUBLE} as the bits of its canonicalisation ({@code -0.0} to 0, every
- * NaN to the canonical one, which is {@code genHashFloat}'s and {@code genHashDouble}'s rule); a
- * decimal of precision 18 or less as its unscaled long. A decimal above 18 hashes its byte array
- * and is row 337b's; a null-typed child is skipped, as Spark's empty step is.
+ * {@code TIME}, {@code TIMESTAMP}, {@code TIMESTAMP_NTZ} or day-time interval through
+ * {@code hashLong}; a {@code FLOAT} or {@code DOUBLE} as the bits of its canonicalisation
+ * ({@code -0.0} to 0, every NaN to the canonical one, which is {@code genHashFloat}'s and
+ * {@code genHashDouble}'s rule); a decimal of precision 18 or less as its unscaled long. A
+ * decimal above 18 hashes its byte array and is row 337b's; a null-typed child is skipped, as
+ * Spark's empty step is.
  */
 final class VarkaHashCompiler {
 
@@ -169,6 +170,7 @@ final class VarkaHashCompiler {
       case YearMonthIntervalType y -> lane(child, LaneType.INT, inputs, literals, sink);
       case LongType l -> lane(child, LaneType.LONG, inputs, literals, sink);
       case TimeType tt -> lane(child, LaneType.LONG, inputs, literals, sink);
+      case TimestampType z -> lane(child, LaneType.LONG, inputs, literals, sink);
       case TimestampNTZType n -> lane(child, LaneType.LONG, inputs, literals, sink);
       case DayTimeIntervalType d -> lane(child, LaneType.LONG, inputs, literals, sink);
       case FloatType f -> floating(whole, child, LaneType.FLOAT, inputs, literals, sink);
@@ -177,8 +179,6 @@ final class VarkaHashCompiler {
           unscaled(child, inputs, literals, sink);
       case DecimalType d -> sink.decline("a hash of a decimal above precision 18, whose word is "
           + "its unscaled value's byte array (row 337b)", child);
-      case TimestampType _ ->
-          sink.decline(VarkaZonedDeclines.notYet("a hash of a TIMESTAMP", 667), child);
       default -> sink.decline("a hash of a " + t.simpleString() + " child, outside the types "
           + "Varka hashes (VARKA-337)", child);
     };

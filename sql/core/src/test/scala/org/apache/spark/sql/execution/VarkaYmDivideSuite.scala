@@ -20,12 +20,15 @@ package org.apache.spark.sql.execution
 
 import java.time.Period
 
+import org.apache.spark.SparkArithmeticException
 import org.apache.spark.sql.{QueryTest, Row, SparkSession}
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMatrix.PinsDefaults
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaTestWatchdog
 import org.apache.spark.sql.types.{IntegerType, StructField, StructType, YearMonthIntervalType}
 
 /**
- * `ym / num` for a literal integral `num`, and the two YEAR-unit casts, against the row engine.
+ * `ym / num` for a literal integral `num`, the two YEAR-unit casts, and the error of
+ * `make_ym_interval` over int columns, against the row engine.
  * Spark rounds the quotient half away from zero (`IntMath.divide(.., HALF_UP)`) and raises on a
  * zero divisor and on `Int.MinValue / -1`; the kernel keeps the rounding on the int lane and
  * leaves both errors to the row engine, so the error tests run both engines and compare what each
@@ -92,6 +95,18 @@ class VarkaYmDivideSuite extends QueryTest with VarkaMaybeThrows with VarkaTestW
     Row(-65536, -1, -1), Row(3, -1, 5), Row(0, 0, 0), Row(Int.MinValue, Int.MaxValue, 1),
     Row(null, null, null))
 
+  /**
+   * Years and months, one table a pair whose count is no int, after a pair that fits: a product
+   * past the int, one that the months would bring back, and a sum past each end.
+   */
+  private val makeSchema =
+    StructType(Seq(StructField("y", IntegerType), StructField("m", IntegerType)))
+
+  private val makeTables: Map[String, Seq[Row]] = Seq((178956971, 0), (178956971, Int.MinValue),
+      (178956970, 8), (-178956970, -9)).zipWithIndex.map { case ((y, m), k) =>
+    s"varka_ymd_make_$k" -> Seq(Row(1, 2), Row(y, m))
+  }.toMap
+
   private def cache(session: SparkSession): Unit = {
     def register(name: String, data: Seq[Row], rowSchema: StructType): Unit = {
       session.createDataFrame(session.sparkContext.parallelize(data, 1), rowSchema)
@@ -103,6 +118,7 @@ class VarkaYmDivideSuite extends QueryTest with VarkaMaybeThrows with VarkaTestW
     }
     for ((name, data) <- pairTables) register(name, data, pairSchema)
     register("varka_ymd_wrap", wrapRows, wrapSchema)
+    for ((name, data) <- makeTables) register(name, data, makeSchema)
   }
 
   override protected def beforeAll(): Unit = {
@@ -163,6 +179,23 @@ class VarkaYmDivideSuite extends QueryTest with VarkaMaybeThrows with VarkaTestW
       "legacy mode (VARKA-342, part 342q)") {
     for (ansi <- Seq(false, true)) withAnsi(ansi) {
       checkFused("SELECT ym / 2.5D AS a FROM varka_ymd_rows")
+    }
+  }
+
+  test("make_ym_interval over int columns raises INTERVAL_ARITHMETIC_OVERFLOW with the query's " +
+      "context, as the row engine does, after the kernel declines its batch", PinsDefaults) {
+    for (ansi <- Seq(false, true); table <- makeTables.keys) withAnsi(ansi) {
+      val query = s"SELECT make_ym_interval(y, m) AS a FROM $table"
+      withClue(s"$query, ansi $ansi") {
+        val actual = varkaSpark.sql(query)
+        assertFused(actual.queryExecution.executedPlan)
+        val got = intercept[SparkArithmeticException](actual.collect())
+        val want = intercept[SparkArithmeticException](spark.sql(query).collect())
+        assert(got.getCondition === "INTERVAL_ARITHMETIC_OVERFLOW.WITHOUT_SUGGESTION")
+        assert(got.getMessage === want.getMessage)
+        assert(got.getMessage.contains("== SQL"), got.getMessage)
+        assert(got.getMessage.contains("make_ym_interval(y, m)"), got.getMessage)
+      }
     }
   }
 

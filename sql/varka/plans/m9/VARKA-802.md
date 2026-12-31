@@ -342,6 +342,73 @@ running at every moment). The updater's job now runs both.
   starts the updater. So two writers may meet. `post_check` ends every older run of its own that
   is still in progress, and leaves a run added since its verdict's reads began.
 
+### 3.7 One green matrix for a batch of pull requests
+
+*Added on 29 December 2026.* The owner's words of that day: "test first, then merge". Pull requests
+that each need a full matrix are merged on one test branch, up to four on top of master, one full
+matrix runs there, and when it is green all of them are merged. The rule for that run:
+
+**Which runs.** Only the fork can test a branch that is no pull request. The branch is
+`varka-batch-<n>-<n>[-<n>[-<n>]].<8 hex of the tree>`, so the runs of a batch are found by name in
+the fork's listing. The name only finds them: every number in it is proved below. They are read
+when the pull request's own runs do not decide: its own green, red or running run comes first, so
+another member's failure does not take back a green one. The newest batch with evidence decides; a
+red or running one is red or running for each member.
+
+**What the run must have done.** Its record is of the batch's tip `T`, and covers the member's
+need by the test of 3.4: full, or `changed` for a member that needs no more, and `configs=all`.
+
+**What `T` must be.** From `T` down the first parents there is one merge commit for each number, in
+the name's order from the bottom, and below them a commit of master. Each is exactly the merge git
+makes of its two parents, without a conflict, in a repository without settings or attributes, which
+is how GitHub merges. So a resolution or a fix made only there does not count, in a generated file
+either: the merge driver of a clone could make a tree that GitHub's merge does not.
+
+**Whose commits.** The second parent of each merge is what was tested of that pull request:
+
+- of the one being judged, and of any other that is open, it is the head or an older one that
+  `carried_heads` reaches from it: only clean merges of master and changes no configuration tests
+  lie between;
+- of one that is merged, it is the head or an ancestor of it;
+- one that was closed unmerged, or pushed again, ends the batch for all, since what was tested
+  will not land.
+
+**What master may gain.** 3.4 does not cover this: there, master moving changes nothing, because
+the run tested the head alone. A batch's run tested the tree that is to land. So the
+check merges the tested heads of the members that landed into the master commit below `T`. Where
+today's master differs from that is what it gained besides. A member that landed as it was tested,
+by a merge commit or a squash and in any order, adds nothing there. The rest must be paths that no
+configuration tests, by the same `kind()` that lets an older run stand for a newer head; a
+conflict refuses. So code, a suite or a revert that lands between two members stops the
+second, and a plan does not.
+
+**What the verdict says**, on the check, in the commit and in the log:
+
+    Varka-Matrix: batch full <run url> of #<n>, #<n> and #<n> at <T>
+
+**The command**, `dev/varka_batch.py`, which writes nothing to GitHub:
+
+- `build N N [N [N]]` makes the branch from master and the heads, in that order, with the merge
+  above. It refuses a conflict, a pull request that is closed, a draft, not based on master,
+  without a green Build, or whose own matrix is red or running, and more than four. It prints the
+  branch, its tree and the commands that push it, dispatch its matrix and post the verdicts.
+  The push skips `dev/varka_push_check.py`, whose size cap and generated-file rule are for one
+  pull request.
+- `compare BRANCH` after the merges: whether master's tree is the tested one. Only files that no
+  configuration tests may differ.
+
+Each pull request whose own runs do not decide costs one more listing a pass, and each that a batch
+passes one request for each other member, so the budget of 3.6 holds.
+
+Not covered: a commit that lands between the verdict and the merge call, which `compare` shows
+afterwards; a member that never lands after the others did, which `compare` shows too; and master
+between two merges, which holds some members without the rest and which no run tested.
+
+Rejected: today's master merged with `T` and compared with `T`, the first build of this rule,
+since a member squashed and then reverted shows no difference there; a batch as a pull request of
+its own on vecbricks/varka, whose runs need one; the merge's subject for the numbers, which costs
+a fetch of each batch to find a member.
+
 ## 4. Files
 
 | file | what | part |
@@ -357,6 +424,7 @@ running at every moment). The updater's job now runs both.
 | `sql/varka/.agents/tools.md` | the script's bullet | 802c |
 | `.github/workflows/varka-matrix-check.yml` (new) | post the verdict on each open pull request (3.6) | 802d |
 | `dev/varka_merge_check.py` | `--post` and its self-test | 802d |
+| `dev/varka_merge_check.py`, `dev/varka_batch.py` (new) | batches (3.7) | 802f |
 
 ## 5. Tests, and what each is for
 
@@ -498,6 +566,10 @@ merges alone and leaves master working.
   and dispatches take `scope=auto` in place of `matrix-scope.sh`. Until then nothing is
   enforced, so the row is not **Done**.
 
+- **802f, a batch.** 3.7: the rule in the checker, `dev/varka_batch.py` and the documents.
+  **Title:** `[VARKA-802] Accept one green matrix for a batch of pull requests`.
+  **Branch:** `varka-802-batch-check`, from master.
+
 After 802d merges, the lead reads the check on three open pull requests: one whose matrix is green,
 one with no run, and a plan.
 
@@ -583,3 +655,28 @@ in `~/varka-ops`, the row's last step. `VARKA-805.md` 3.1 still names `merge-pr.
 
 *29 December 2026.* All five parts are merged and the check run has since refused and passed open
 pull requests. No pass by a named exception has been shown on one, which the row's done-when asks.
+
+### 802f, built on `varka-802-batch-check`
+
+The rule of 3.7 is in `dev/varka_merge_check.py`, and `dev/varka_batch.py` holds the command and the
+self-test of both, over the checker's scratch repository. A scratch clone merged #2547, #2550,
+#2551 and #2553 of 29 December 2026 without a conflict; `build` itself refused them, since the
+Build of #2547 was running.
+
+Planted in the checker, each failing that self-test and then restored: the merges of the test
+branch not compared with git's own; what master gained ignored; another member's new push ignored;
+the judged head not looked for in the branch; a branch that starts beside master; a member closed
+unmerged; a red batch skipped; a narrower scope accepted; the pull request's own red run
+overridden; the oldest batch first; the clone's merge drivers used; master merged with the tip in
+place of the landed members; the landed members left out; a merge later than the read of master.
+
+The review found that the push check of the pre-push hook refuses a batch of two pull requests
+that pass the size cap apart, and that a squashed member reverted on master went unnoticed; both
+are fixed above. The hook then passed the four merged heads in the scratch clone.
+
+Replayed on two pull requests that had landed one after the other: #2543 and #2546 merged by this
+rule onto the master before them give the tree master had after both (`5f1406ca077`), so GitHub
+merged them as git does without settings. With master at #2543's merge the rule accepts such a
+batch for #2546, and with today's master, which holds #2540 as well, it refuses.
+
+Not yet seen: a live run of a batch, and members landing after one.

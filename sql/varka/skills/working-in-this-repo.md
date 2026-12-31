@@ -402,3 +402,17 @@ A type enters the census by its census name in the registry, then the script's m
 `legal`, the cast functions, a cast test and the curated cells (`ADDING_A_TYPE.md` step 4). A
 milestone's census is closed as the comment above `CURRENT` in `dev/varka_census.py` says: its
 files' sha256 in `closed`, the next milestone added, and `CURRENT` and every reader moved to it.
+
+## A fan-out task is a card, a generated plan and one oracle (VARKA-658)
+
+A task that fuses a few expressions over one type, with no new IR node, is not planned by hand.
+The coordinator writes a card under the milestone's `fanout` folder, and
+`dev/varka_fanout.py plan <card> --write` renders the plan. The plan names every file the task may
+change; `scope` and the docs job fail on any other. `oracle` runs the task's seven steps and
+prints `fanout: PASSED <id> tree <tree> in <n> s`, the line the pull request's body carries;
+`ready` reads it back against the head, and there the builder stops: the lead gates, reviews and
+opens the pull request, and writes the ledger's line. On the entry of #1584 the oracle took
+5988 s on the laptop with every regeneration forced, while other regenerations ran, so it is an
+upper bound; `regen` was its largest step, at 2663 s (44%), and the two suite runs most of the
+rest (`sql/varka/plans/m9/results/VARKA-658-oracle.txt`). Plan a fan-out's rate from that, not
+from the 20 minutes the plan predicted.
