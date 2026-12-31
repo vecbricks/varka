@@ -320,10 +320,10 @@ A form is *fused* where the compiler fuses it at emit level 2, the level an x86 
 | `ByteType` (`byte`) | BYTE, INT | 81 | 65 | 0 | semantics 16 | 0 | 78 |
 | `ShortType` (`short`) | SHORT, INT | 81 | 65 | 0 | semantics 16 | 0 | 78 |
 | `IntegerType` (`int`) | INT | 100 | 82 | 0 | semantics 18 | 0 | 177 |
-| `LongType` (`bigint`) | LONG | 91 | 73 | 3 | semantics 15 | 0 | 133 |
+| `LongType` (`bigint`) | LONG | 91 | 73 | 3 | semantics 15 | 0 | 139 |
 | `FloatType` (`float`) | FLOAT | 65 | 51 | 3 | plumbing 1, semantics 10 | 0 | 82 |
 | `DoubleType` (`double`) | DOUBLE | 101 | 87 | 3 | semantics 11 | 0 | 136 |
-| `DecimalType` (`dec`) | LONG, words per value: 1 to precision 18, 2 to precision 38 | 72 | 29 | 19 | plumbing 1, semantics 23 | 3 | 222: 108 to precision 18, 114 at precision 19 to 38 |
+| `DecimalType` (`dec`) | LONG, words per value: 1 to precision 18, 2 to precision 38 | 72 | 29 | 19 | plumbing 1, semantics 23 | 3 | 234: 110 to precision 18, 124 at precision 19 to 38 |
 | `DateType` (`date`) | INT | 66 | 56 | 2 | semantics 8 | 0 | 131 |
 | `TimestampNTZType` (`ntz`) | LONG | 63 | 61 | 2 |  | 0 | 96 |
 | `TimeType` (`time`) | LONG | 52 | 47 | 3 | semantics 2 | 0 | 63 |
@@ -1869,6 +1869,12 @@ The *Switches* column names the family switches that keep the row off Varka, eac
 | `i div 7` | `intArithmetic` |  | a non-zero literal divisor has no zero test: the multiply-high quotient, widened | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
 | `i div -2147483648` | `intArithmetic` |  | 1 where i is -2147483648 and 0 everywhere else | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
 | `s1 div s2` | `intArithmetic` | `CASE WHEN s1 IS NOT NULL THEN s2 <> 0 END` | a BIGINT of two SMALLINT operands: the quotient through floats, widened, -32768 div -1 an int | not emitted: an ANSI integral division in a kernel driven at a 64-bit lane, on an x86 host whose 64-bit species have two lanes or fewer: its zero test's mask joins the drive lane's long masks, which C2 does not lower there, so the kernel would run the Vector API's Java fallback |
+| `l div 7` | `intArithmetic` | `l BETWEEN -4503599627370495 AND 4503599627370495` | the long constant division under a guard of \|l\| < 2^52: a batch with a live value past it is the row engine's | not audited |
+| `l div -8` | `intArithmetic` |  | minus the shift of l moved toward zero, exact over every long | not audited |
+| `l % 7` | `intArithmetic` | `l BETWEEN -4503599627370495 AND 4503599627370495` | l - (l / 7) * 7 over the guarded quotient | not audited |
+| `pmod(l, 8)` | `intArithmetic` |  | l & 7, exact over every long | not audited |
+| `pmod(l, -7)` | `intArithmetic` | `l BETWEEN -4503599627370495 AND 4503599627370495` | the remainder itself: r + n wraps only below n = -2^62 | not audited |
+| `try_mod(l, 7)` | `intArithmetic` | `l BETWEEN -4503599627370495 AND 4503599627370495` | a non-zero literal divisor never nulls | not audited |
 
 #### Rounding
 
@@ -2297,6 +2303,28 @@ The *Switches* column names the family switches that keep the row off Varka, eac
 | `d38s10 - d38s0` | none | `d38s0 BETWEEN -99999999999999999999999999999999 AND 99999999999999999999999999999999 AND if(d38s0 IS NULL OR d38s10 IS NULL, NULL, try_subtract(d38s10, d38s0) IS NOT NULL)` | the difference's two words, the operand of the smaller scale negated; 49 levels (maxChainDepth measured: compiles at 49, declines at 48) | not emitted: a decimal rescale, checked sum or product past 18 digits, on an x86 host whose 64-bit species have two lanes or fewer: a pair is loaded and stored by two-vector rearranges, which C2 does not lower there (VARKA-597, VARKA-698) |
 | `try_add(d38s0, d38s10)` | none | `d38s0 BETWEEN -99999999999999999999999999999999 AND 99999999999999999999999999999999 AND if(d38s0 IS NULL OR d38s10 IS NULL, NULL, try_add(d38s0, d38s10) IS NOT NULL)` | TRY's store is the same; 49 levels (maxChainDepth measured: compiles at 49, declines at 48) | not emitted: a decimal rescale, checked sum or product past 18 digits, on an x86 host whose 64-bit species have two lanes or fewer: a pair is loaded and stored by two-vector rearranges, which C2 does not lower there (VARKA-597, VARKA-698) |
 
+#### DECIMAL remainder
+
+| Predicate | Switches | Domain | Notes | 128-bit lanes |
+|---|---|---|---|---|
+| `try_mod(d38, d38b) > 0` | `predicate` |  | null on a zero divisor in every mode | not audited |
+| `try_mod(d38, d9b) = 0` | `predicate` |  | DECIMAL(9, 2), a pair by a 64-bit value: the low word alone | not audited |
+| `pmod(d38, 12345678901234567.89) < d38b` | `predicate` |  | the divisor added to a negative remainder; a non-zero literal divisor has no zero test | not audited |
+| `pmod(d9, 7.125) < 1.5` | `predicate` |  | DECIMAL(9, 2) by a literal: the remainder of two longs at scale 3, the BIGINT literal's form over a dividend always under 2^52 | not audited |
+
+#### DECIMAL remainder values
+
+| Expression | Switches | Domain | Notes | 128-bit lanes |
+|---|---|---|---|---|
+| `try_mod(d38, d38b)` | none |  | DECIMAL(38, 2): both words in Arrow's sixteen-byte slot | not audited |
+| `d38 % d19` | none | `CASE WHEN d38 IS NOT NULL THEN d19 <> 0 END` | DECIMAL(19, 2): the dividend's sign; a zero divisor raises REMAINDER_BY_ZERO under ANSI, so the batch declines and the row engine raises | not audited |
+| `mod(d38, d38b)` | none | `CASE WHEN d38 IS NOT NULL THEN d38b <> 0 END` | the same remainder | not audited |
+| `d38 % d9b` | none | `CASE WHEN d38 IS NOT NULL THEN d9b <> 0 END` | DECIMAL(9, 2): the low word and its sign extension | not audited |
+| `pmod(d38, d38b)` | none | `CASE WHEN d38 IS NOT NULL THEN d38b <> 0 END` | DECIMAL(38, 2) | not audited |
+| `try_mod(d18, d3810)` | none |  | DECIMAL(26, 10): the 64-bit dividend times 10^8 into the pair | not audited |
+| `d9 % 7.5` | none |  | DECIMAL(3, 2) within a long: the BIGINT literal's quotient, multiplied back and subtracted | not audited |
+| `d19 % 7.5` | none |  | DECIMAL(3, 2): the literal rescaled at compile time, and no zero test | not audited |
+
 #### DECIMAL rescale and cut
 
 | Predicate | Switches | Domain | Notes | 128-bit lanes |
@@ -2459,15 +2487,15 @@ operands (a row counts once for each type it reads):
 
 | Type | Rows | refinement | rendered | proof | exhaustive | owed | differential |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| `bigint` | 157 | 0 | 0 | 11 | 0 | 2 | 144 |
+| `bigint` | 163 | 0 | 0 | 17 | 0 | 2 | 144 |
 | `bool` | 44 | 0 | 0 | 1 | 14 | 0 | 29 |
 | `byte` | 78 | 0 | 0 | 1 | 0 | 10 | 67 |
 | `date` | 180 | 17 | 0 | 0 | 1 | 0 | 162 |
-| `dec` | 234 | 1 | 52 | 78 | 1 | 0 | 102 |
+| `dec` | 246 | 1 | 52 | 78 | 1 | 0 | 114 |
 | `double` | 152 | 0 | 0 | 1 | 12 | 0 | 139 |
 | `dt` | 71 | 2 | 0 | 11 | 0 | 0 | 58 |
 | `float` | 83 | 0 | 0 | 0 | 0 | 0 | 83 |
-| `int` | 269 | 14 | 0 | 8 | 6 | 1 | 240 |
+| `int` | 277 | 14 | 0 | 14 | 6 | 1 | 242 |
 | `ltz` | 112 | 0 | 0 | 5 | 0 | 0 | 107 |
 | `ntz` | 96 | 0 | 0 | 13 | 0 | 0 | 83 |
 | `short` | 78 | 0 | 0 | 1 | 0 | 10 | 67 |
