@@ -702,11 +702,14 @@ final class VarkaChronoCompiler {
     return new VarkaIntNodes.IntArith(op, Overflow.WRAP, left, right);
   }
 
-  /** A foldable year-month width's months, or empty where it is null or its evaluation raises. */
+  /** A foldable year-month width's months, or empty as {@link VarkaTimeCompiler#foldedQuantity}. */
   private static Optional<Integer> foldedMonths(Expression width) {
     try {
       return width.eval(null) instanceof Integer v ? Optional.of(v) : Optional.empty();
-    } catch (RuntimeException e) {
+    } catch (Throwable t) {
+      if (!NonFatal.apply(t)) {
+        throw t;
+      }
       return Optional.empty();
     }
   }
