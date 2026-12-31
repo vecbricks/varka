@@ -176,9 +176,10 @@ public final class VarkaLocalLineKernels {
       var out = VarkaEmitterFixtures.makeLongOutput(arena, n);
       long[] dst = {out.data().address()};
       long[] dstValidity = {out.validity().address()};
+      int[] ints = VarkaZoneIndexMap.fit(kernel, new int[0], n);
       int status = VarkaKernelChecks.sanitized(kernel, n, stride, new long[] {Long.BYTES}, data,
           validity, dst, dstValidity, scratch -> kernel.run(data, validity, nullCount, dst,
-              dstValidity, new int[0], longArgs, n, scratch));
+              dstValidity, ints, longArgs, n, scratch));
       assertEquals(0, status, "the status of a kernel that declined its batch");
       Long[] rows = new Long[n];
       for (int i = 0; i < n; i++) {

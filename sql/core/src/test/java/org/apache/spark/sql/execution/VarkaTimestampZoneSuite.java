@@ -159,7 +159,7 @@ public final class VarkaTimestampZoneSuite {
     return found;
   }
 
-  /** The forms that a node of local times has: every one but the table, which is of instants. */
+  /** The forms of steps, and the ladder, which has no table for a kernel that reads local times. */
   private static final List<ZoneForm> LOCAL_FORMS =
       Arrays.stream(ZoneForm.values()).filter(form -> form != ZoneForm.TABLE).toList();
 

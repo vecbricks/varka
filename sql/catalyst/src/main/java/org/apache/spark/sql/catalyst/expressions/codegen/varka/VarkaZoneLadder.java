@@ -80,7 +80,7 @@ public final class VarkaZoneLadder {
    * {@code maskedTwoLanes}, nor where the gathers do, {@code gatherFallsBack}
    * ({@link VarkaZoneTable#gatherFallsBack}), nor for a kernel that reads local times,
    * {@code readsLocalLine} ({@link VarkaBatchArgs#readsLocalLine}): one form serves every zone node
-   * of a kernel, and the table is of instants.
+   * of a kernel, and a ladder takes the table for instants alone so far.
    */
   public static boolean table(boolean maskedTwoLanes, boolean gatherFallsBack,
       boolean readsLocalLine) {

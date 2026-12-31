@@ -86,7 +86,7 @@ public final class VarkaScratch {
 
   /**
    * This thread's {@code int[]} for the index vector of a gathering {@code TableLookup}, or of a
-   * time zone node that reads a table ({@code VarkaZoneLowering.emitToLocalTable}):
+   * time zone node that reads a table ({@code VarkaZoneLowering.emitBucket}):
    * made once per thread and reused by every kernel body, so a warmed batch allocates nothing.
    * Unlike the scratch above it is a few hundred bytes, so a task's thread may hold it.
    *

@@ -352,6 +352,8 @@ class VarkaBatchArgRunnerSuite extends SharedSparkSession with VarkaTestWatchdog
           data.toInstantArgs(node, least, greatest, steps, args, first)
         override def toLocalTable(args: Array[Long], first: Int): Boolean =
           data.toLocalTable(args, first)
+        override def toInstantTable(args: Array[Long], first: Int): Boolean =
+          data.toInstantTable(args, first)
       }
     }
     withTask(ZoneForm.STEPS_8) { batch =>
@@ -608,6 +610,8 @@ class VarkaBatchArgRunnerSuite extends SharedSparkSession with VarkaTestWatchdog
       inner.toInstantArgs(node, least, greatest, steps, args, first)
     override def toLocalTable(args: Array[Long], first: Int): Boolean =
       inner.toLocalTable(args, first)
+    override def toInstantTable(args: Array[Long], first: Int): Boolean =
+      inner.toInstantTable(args, first)
   }
 
   private def counting(asked: AtomicInteger): VarkaZoneData.Provider =
@@ -710,6 +714,30 @@ class VarkaBatchArgRunnerSuite extends SharedSparkSession with VarkaTestWatchdog
       assertServed(evaluator, batch(Seq(spread(tenYears).updated(7, None))))
       assertServed(evaluator, batch(Seq(
         Seq(Some(VarkaZoneTable.ORIGIN), None, Some(VarkaZoneTable.LIMIT - 1)))))
+    }
+  }
+
+  test("a table of local times serves ten years in no order by each rule, and declines a batch " +
+      "with a live row outside it") {
+    withTask(ZoneForm.TABLE) { batch =>
+      for (provider <- Seq(VarkaJavaTimeZoneData.PROVIDER, VarkaChronoZone.PROVIDER);
+          node <- Seq(new ToInstant(column(0), 0, Resolve.EARLIER),
+            new ToInstant(column(0), 0, Resolve.GAP_END),
+            new ToInstantKept(column(0), column(1), 0))) {
+        val ordinals = if (node.isInstanceOf[ToInstantKept]) Seq(0, 1) else Seq(0)
+        val evaluator = new ZoneEvaluator(compiled(Seq(node), ordinals, Seq(losAngeles)),
+          provider = provider)
+        // The offset of summer and that of winter in turn.
+        def columns(local: Rows): ColumnarBatch =
+          batch(Seq(local, local.indices.map(i => Some((if (i % 2 == 0) -7 else -8) * hour))))
+        val rows = shuffled(spread(tenYears))
+        assertServed(evaluator, columns(rows))
+        assertServed(evaluator, columns(withNulls(rows)))
+        assert(evaluator.counts.batchArgs === 0)
+        assertDeclined(evaluator, columns(rows.updated(7, Some(VarkaZoneTable.LIMIT))))
+        assertDeclined(evaluator, columns(rows.updated(7, Some(VarkaZoneTable.ORIGIN - 1))))
+        assertServed(evaluator, columns(rows.updated(7, None)))
+      }
     }
   }
 

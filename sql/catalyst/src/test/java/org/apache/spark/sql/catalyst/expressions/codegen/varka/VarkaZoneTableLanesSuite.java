@@ -39,4 +39,12 @@ public final class VarkaZoneTableLanesSuite {
     VarkaZoneTableSuite.answersBesideEachChange(
         VarkaMatrixRuns.BASE.withZoneForm(ZoneForm.TABLE).withLanesOverride(lanes));
   }
+
+  @ParameterizedTest(name = "{0} lanes")
+  @ValueSource(ints = {2, 4, 8})
+  @DisplayName("a kernel of each rule answers beside each window of its table of local times")
+  void besideEachWindow(int lanes) {
+    VarkaZoneLocalTableSuite.answersBesideEachWindow(
+        VarkaMatrixRuns.BASE.withZoneForm(ZoneForm.TABLE).withLanesOverride(lanes));
+  }
 }

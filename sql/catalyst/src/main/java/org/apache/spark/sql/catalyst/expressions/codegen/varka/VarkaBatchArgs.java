@@ -82,15 +82,12 @@ public final class VarkaBatchArgs {
    * How many arguments {@code node} reads under {@code form}: the offset that holds first in the
    * batch, then {@link #stepWidth} numbers for each step. The changes rise, and steps to spare
    * come last ({@link #NEVER}). Under {@link ZoneForm#TABLE} it reads its zone's table
-   * ({@link VarkaZoneTable}), which does not depend on the batch.
+   * ({@link VarkaZoneTable}), of instants or of local times as its operand is, which does not
+   * depend on the batch.
    */
   public static int count(Zoned node, ZoneForm form) {
     if (form == ZoneForm.TABLE) {
-      return switch (node) {
-        case ToLocal _ -> VarkaZoneTable.LONGS;
-        case ToInstant _, ToInstantKept _ ->
-            throw VarkaErrors.illegalState(VarkaKernelPlan.ZONE_LOCAL_TABLE_REASON);
-      };
+      return VarkaZoneTable.LONGS;
     }
     return 1 + stepWidth(node) * form.steps();
   }
@@ -170,7 +167,7 @@ public final class VarkaBatchArgs {
     return zoned(outputs).stream().mapToInt(n -> n.zone() + 1).max().orElse(0);
   }
 
-  /** Whether some zone node of {@code outputs} reads local times, which have no table. */
+  /** Whether some zone node of {@code outputs} reads local times. A ladder has no table then. */
   public static boolean readsLocalLine(List<VarkaVectorIR> outputs) {
     return zoned(outputs).stream().anyMatch(n -> !(n instanceof ToLocal));
   }
@@ -183,9 +180,9 @@ public final class VarkaBatchArgs {
 
   /**
    * The data that fills {@code node}'s program: {@code zone} itself for a node that reads
-   * instants, and for one that reads local times a view of it, whose {@code changes} and {@code
-   * toLocalArgs} are those of the local times. So a caller counts the changes of a range and
-   * writes its arguments in one way for every node.
+   * instants, and for one that reads local times a view of it, whose {@code changes}, {@code
+   * toLocalArgs} and {@code toLocalTable} are those of the local times. So a caller counts the
+   * changes of a range and writes its arguments or its table in one way for every node.
    */
   public static VarkaZoneData dataOf(Zoned node, VarkaZoneData zone) {
     return switch (node) {
@@ -227,7 +224,7 @@ public final class VarkaBatchArgs {
 
     @Override
     public boolean toLocalTable(long[] args, int first) {
-      throw VarkaErrors.illegalState("no table form reads the local line (VARKA-693)");
+      return zone.toInstantTable(args, first);
     }
 
     @Override
