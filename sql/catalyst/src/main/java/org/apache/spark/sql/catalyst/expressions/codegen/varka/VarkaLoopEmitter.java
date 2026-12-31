@@ -419,6 +419,11 @@ public final class VarkaLoopEmitter {
       // VarkaShapeKey rejects a null the same way, so this closes the other door in.
       throw VarkaErrors.illegalArgument("emit options must not be null");
     }
+    List<VarkaBatchRemainder> batch = VarkaBatchRemainder.of(outputs, options);
+    if (!batch.isEmpty()) {
+      return emitBatchRemainders(className, sourceFile, planFragment, outputs, batch, numInputs,
+          numLiterals);
+    }
     // The batch arguments are laid out over the outputs the caller passed, since it lays them out
     // the same way to fill them, and the rewrites below may change the order a walk meets nodes.
     List<VarkaBatchArgs.Program> layout = VarkaBatchArgs.layout(outputs, numLiterals, options);
@@ -511,6 +516,76 @@ public final class VarkaLoopEmitter {
     // SizeLoop.fallBack's.
     return new SizeLoop(className, sourceFile, planFragment, outputs, numInputs, numLiterals,
         analysis, options, trace).run();
+  }
+
+  /** {@link VarkaDecimalRemainderOps#column}'s descriptor. */
+  private static final MethodTypeDesc REMAINDER_COLUMN = MethodTypeDesc.of(ConstantDescs.CD_int,
+      LONG_ARRAY, LONG_ARRAY, INT_ARRAY, ConstantDescs.CD_int, ConstantDescs.CD_int, LONG_ARRAY,
+      LONG_ARRAY, ConstantDescs.CD_int, ConstantDescs.CD_int, ConstantDescs.CD_boolean,
+      ConstantDescs.CD_boolean, ConstantDescs.CD_boolean);
+
+  /**
+   * The class of a kernel whose every output is a {@link VarkaBatchRemainder}: a {@code run} that
+   * calls {@link VarkaDecimalRemainderOps#column} once an output, in output order, and returns the
+   * OR of their statuses, with no driver, loop or epilogue (VARKA-604). The helper writes each
+   * output's data and validity whole, so nothing is zeroed first, and it reads an input's validity
+   * by its null count as the drivers do; a batch with no rows returns at once there.
+   */
+  private static byte[] emitBatchRemainders(String className, String sourceFile,
+      String planFragment, List<VarkaVectorIR> outputs, List<VarkaBatchRemainder> forms,
+      int numInputs, int numLiterals) {
+    for (VarkaBatchRemainder f : forms) {
+      if (f.x() >= numInputs || f.y() >= numInputs) {
+        throw VarkaErrors.illegalArgument("a decimal remainder over input " + Math.max(f.x(), f.y())
+            + " of " + numInputs);
+      }
+    }
+    ClassDesc classDesc = ClassDesc.of(className);
+    String source = sourceFile != null
+        ? sourceFile : className.substring(className.lastIndexOf('.') + 1) + ".java";
+    VarkaDebugInfo debugInfo = new VarkaDebugInfo(
+        "outputs=" + VarkaBodyEmitter.renderOutputs(outputs) + ", numInputs=" + numInputs
+            + ", numLiterals=" + numLiterals,
+        planFragment != null ? planFragment : "", "");
+    Lane lane = Lane.LONG;
+    ClassDesc ops = ClassDesc.of(VarkaDecimalRemainderOps.class.getName());
+    return ClassFile.of().build(classDesc, (ClassBuilder b) -> b
+        .withFlags(AccessFlag.PUBLIC, AccessFlag.FINAL)
+        .withInterfaceSymbols(FUSED_KERNEL)
+        .with(java.lang.classfile.attribute.SourceFileAttribute.of(source))
+        .with((java.lang.classfile.ClassElement) debugElement(debugInfo))
+        .withMethodBody("<init>", INIT, AccessFlag.PUBLIC.mask(), (CodeBuilder cb) -> {
+          cb.aload(0);
+          cb.invokespecial(ConstantDescs.CD_Object, "<init>", INIT);
+          cb.return_();
+        })
+        .withMethodBody(VarkaMethodNames.DISPATCH, lane.runDesc, AccessFlag.PUBLIC.mask(),
+            (CodeBuilder cb) -> {
+              int status = lane.pLength + 1;
+              cb.loadConstant(0);
+              cb.istore(status);
+              for (int o = 0; o < forms.size(); o++) {
+                VarkaBatchRemainder f = forms.get(o);
+                cb.aload(P_SRC_DATA);
+                cb.aload(P_SRC_VALIDITY);
+                cb.aload(P_NULL_COUNT);
+                cb.loadConstant(f.x());
+                cb.loadConstant(f.y());
+                cb.aload(P_DST_DATA);
+                cb.aload(P_DST_VALIDITY);
+                cb.loadConstant(o);
+                cb.iload(lane.pLength);
+                cb.loadConstant(f.kind() == VarkaVectorIR.DivKind.PMOD ? 1 : 0);
+                cb.loadConstant(f.mode() == VarkaVectorIR.Overflow.NULL ? 1 : 0);
+                cb.loadConstant(f.mode() == VarkaVectorIR.Overflow.FAIL ? 1 : 0);
+                cb.invokestatic(ops, "column", REMAINDER_COLUMN);
+                cb.iload(status);
+                cb.ior();
+                cb.istore(status);
+              }
+              cb.iload(status);
+              cb.ireturn();
+            }));
   }
 
   /**

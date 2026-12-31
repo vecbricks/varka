@@ -2304,8 +2304,7 @@ final class VarkaDecimalCompiler {
       return sink.decline("a decimal " + what + " of two operands within " + MAX_PRECISION
           + " digits at one scale is the long lane's, part 577a of row 577", whole);
     }
-    if (kind == DivKind.PMOD
-        && t2.precision() - t2.scale() > t1.precision() - t1.scale()) {
+    if (pmodCanOverflow(kind, t1, t2)) {
       return sink.decline("a decimal pmod whose divisor has more integral digits than its "
           + "dividend can overflow its type, which is left to the row engine (row 577)", whole);
     }
@@ -2317,11 +2316,56 @@ final class VarkaDecimalCompiler {
     if (y.isEmpty()) {
       return Optional.empty();
     }
-    Pair a = x.get();
-    Pair b = y.get();
+    return Optional.of(remainderWords(kind, failOnError, x.get(), y.get(), type));
+  }
+
+  /** Whether {@code pmod}'s sum with its divisor can pass the digits of its result type. */
+  private static boolean pmodCanOverflow(DivKind kind, DecimalType dividend,
+      DecimalType divisor) {
+    return kind == DivKind.PMOD && divisor.precision() - divisor.scale()
+        > dividend.precision() - dividend.scale();
+  }
+
+  /** The two words of the remainder of two pairs at one scale. */
+  private static Pair remainderWords(DivKind kind, boolean failOnError, Pair a, Pair b,
+      DecimalType type) {
     var low = new PairRemainder(kind, failOnError ? Overflow.FAIL : Overflow.NULL, a.lo(),
         a.hi(), b.lo(), b.hi(), Word.LOW);
-    return Optional.of(new Pair(low, low.sibling(), type));
+    return new Pair(low, low.sibling(), type);
+  }
+
+  /**
+   * The output root {@code e} on a host whose two long lanes decline every other decimal, where
+   * {@link DeclineSink#decimalRemainderTwoLane} is on and {@code e} is the remainder of two
+   * columns past 18 digits at one scale; otherwise empty, with nothing noted. The emitter writes
+   * it by a call outside the lane-group loop ({@code VarkaBatchRemainder}, VARKA-604), so neither
+   * the columns' load nor the remainder needs the masks and rearranges C2 does not lower there.
+   */
+  private static Optional<Pair> batchRemainder(Expression e, DecimalType type,
+      VarkaSlotTable inputs, DeclineSink sink) {
+    if (!sink.declinesTwoLaneChecks() || !sink.decimalRemainderTwoLane()) {
+      return Optional.empty();
+    }
+    Expression at = e instanceof RuntimeReplaceable r ? r.replacement() : e;
+    return switch (at) {
+      case Remainder r -> batchRemainder(DivKind.REM, r.failOnError(), r.left(), r.right(), type,
+          inputs, sink);
+      case Pmod m -> batchRemainder(DivKind.PMOD, m.failOnError(), m.left(), m.right(), type,
+          inputs, sink);
+      default -> Optional.empty();
+    };
+  }
+
+  private static Optional<Pair> batchRemainder(DivKind kind, boolean failOnError,
+      Expression left, Expression right, DecimalType type, VarkaSlotTable inputs,
+      DeclineSink sink) {
+    if (!(left instanceof BoundReference x && x.dataType() instanceof DecimalType t1 && isWide(x)
+        && right instanceof BoundReference y && y.dataType() instanceof DecimalType t2
+        && isWide(y) && t1.scale() == t2.scale() && !pmodCanOverflow(kind, t1, t2))) {
+      return Optional.empty();
+    }
+    return columnWords(x, t1, inputs, sink).flatMap(a -> columnWords(y, t2, inputs, sink)
+        .map(b -> remainderWords(kind, failOnError, a, b, type)));
   }
 
   /**
@@ -2467,9 +2511,12 @@ final class VarkaDecimalCompiler {
    */
   private static Optional<Pair> columnPair(BoundReference br, DecimalType type,
       VarkaSlotTable inputs, DeclineSink sink) {
-    if (declinesAtTwoLanes(br, sink)) {
-      return Optional.empty();
-    }
+    return declinesAtTwoLanes(br, sink) ? Optional.empty() : columnWords(br, type, inputs, sink);
+  }
+
+  /** {@link #columnPair} with no reading of the host, for {@link #batchRemainder}. */
+  private static Optional<Pair> columnWords(BoundReference br, DecimalType type,
+      VarkaSlotTable inputs, DeclineSink sink) {
     boolean twoLongWords = VarkaTypes.read(type).orElse(null)
         instanceof VarkaTypes.Read.Lanes(LaneType lane, int words, _)
         && lane == LaneType.LONG && words == 2;
@@ -2554,7 +2601,8 @@ final class VarkaDecimalCompiler {
     sink.enterDecimal();
     try {
       if (isWide(e)) {
-        return wideOperand(e, inputs, literals, sink)
+        Optional<Pair> batch = batchRemainder(e, type, inputs, sink);
+        return (batch.isPresent() ? batch : wideOperand(e, inputs, literals, sink))
             .map(p -> new InterleaveDecimal(p.lo(), p.hi()));
       }
       return value(e, inputs, literals, sink).flatMap(v -> widened(e, v, sink));

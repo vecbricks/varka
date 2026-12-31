@@ -27,6 +27,7 @@ import static org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecim
 import static org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalValueSuite.compile;
 import static org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalValueSuite.seq;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.lang.classfile.ClassFile;
@@ -35,6 +36,7 @@ import java.math.BigInteger;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
+import java.util.TreeSet;
 
 import scala.Enumeration;
 import scala.jdk.javaapi.CollectionConverters;
@@ -46,9 +48,11 @@ import org.apache.spark.sql.catalyst.expressions.Attribute;
 import org.apache.spark.sql.catalyst.expressions.EqualTo;
 import org.apache.spark.sql.catalyst.expressions.EvalMode$;
 import org.apache.spark.sql.catalyst.expressions.Expression;
+import org.apache.spark.sql.catalyst.expressions.NamedExpression;
 import org.apache.spark.sql.catalyst.expressions.NumericEvalContext$;
 import org.apache.spark.sql.catalyst.expressions.Pmod;
 import org.apache.spark.sql.catalyst.expressions.Remainder;
+import org.apache.spark.sql.catalyst.expressions.codegen.CompiledVarkaProjection;
 import org.apache.spark.sql.catalyst.expressions.codegen.VarkaExpressionCompiler;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.CondValue;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalPairSuite.Row;
@@ -210,6 +214,108 @@ public final class VarkaDecimalRemainderSuite {
         declines.get(declines.firstKey()).reason());
     assertTrue(VarkaExpressionCompiler.declines(entries, seq(columns),
         VarkaDecimalPairSuite.DEEP, new VarkaAdmission(Set.of(), false)).isEmpty());
+  }
+
+  private static final VarkaEmitOptions BATCH =
+      VarkaDecimalPairSuite.DEEP.withDecimalRemainderTwoLane(true);
+
+  /** An x86 host whose 64-bit species have two lanes. */
+  private static final VarkaAdmission TWO_LANE_HOST = new VarkaAdmission(Set.of(), true);
+
+  private static scala.collection.immutable.Seq<NamedExpression> entries(
+      List<Attribute> columns, String... sqls) {
+    var entries = new ArrayList<NamedExpression>();
+    for (String sql : sqls) {
+      entries.add(VarkaSqlResolve.named(VarkaSqlResolve.parse(sql, seq(columns)),
+          "c" + entries.size()));
+    }
+    return CollectionConverters.asScala(entries).toSeq();
+  }
+
+  private static List<Attribute> columns(DataType ta, DataType tb) {
+    return List.of(VarkaSqlResolve.column("a", ta), VarkaSqlResolve.column("b", tb));
+  }
+
+  private static Set<String> methods(CompiledVarkaProjection p, VarkaEmitOptions options) {
+    var emitted = VarkaEmitterFixtures.emit(p.outputs(), p.inputOrdinals().size(),
+        p.longLiterals().size(), options);
+    var names = new TreeSet<String>();
+    ClassFile.of().parse(emitted.bytes()).methods()
+        .forEach(m -> names.add(m.methodName().stringValue()));
+    return names;
+  }
+
+  @Test
+  @DisplayName("under decimalRemainderTwoLane a remainder of two wide columns answers as Spark, "
+      + "at two long lanes by a run that calls the helper with no loop")
+  void batchForm() {
+    for (DecimalType[] t : new DecimalType[][] {{dec(38, 10), dec(38, 10)},
+        {dec(20, 2), dec(20, 2)}, {dec(38, 2), dec(20, 2)}}) {
+      List<Row> rows = rows(t[0], t[1]);
+      List<Row> valid = rows.stream().filter(r -> r.a() != null && r.b() != null).toList();
+      for (String sql : List.of("a % b", "pmod(a, b)", "try_mod(a, b)")) {
+        for (List<Row> each : List.of(rows, valid)) {
+          inMode(false, () -> checkStored(sql, t[0], t[1], each, BATCH));
+        }
+        inMode(true, () -> checkStored(sql, t[0], t[1], answered(rows), BATCH));
+        var p = VarkaExpressionCompiler.compile(entries(columns(t[0], t[1]), sql),
+            seq(columns(t[0], t[1])), BATCH).orElseThrow();
+        assertEquals(Set.of("<init>", VarkaMethodNames.DISPATCH),
+            methods(p, BATCH.withLanesOverride(2)), sql);
+        assertTrue(methods(p, BATCH.withLanesOverride(4)).size() > 2, sql);
+      }
+    }
+  }
+
+  @Test
+  @DisplayName("on a two-lane x86 host decimalRemainderTwoLane admits a remainder of two wide "
+      + "columns at one scale as an output, and nothing else that reads a decimal")
+  void batchAdmission() {
+    var on = BATCH.withLanesOverride(2);
+    var wide = columns(dec(38, 2), dec(20, 2));
+    for (String sql : List.of("a % b", "mod(a, b)", "pmod(a, b)", "try_mod(a, b)")) {
+      assertEquals(1, VarkaExpressionCompiler.declines(entries(wide, sql), seq(wide),
+          VarkaDecimalPairSuite.DEEP.withLanesOverride(2), TWO_LANE_HOST).size(), sql);
+      assertTrue(VarkaExpressionCompiler.declines(entries(wide, sql), seq(wide), on,
+          TWO_LANE_HOST).isEmpty(), sql);
+    }
+    for (String sql : List.of("abs(a % b)", "-(a % b)", "a % (b % a)", "a % 5000000000000000000",
+        "pmod(b, a)", "a % b > 0", "coalesce(a, b)")) {
+      assertEquals(1, VarkaExpressionCompiler.declines(entries(wide, sql), seq(wide), on,
+          TWO_LANE_HOST).size(), sql);
+    }
+    for (DecimalType tb : List.of(dec(38, 4), dec(18, 2))) {
+      var other = columns(dec(38, 2), tb);
+      assertEquals(1, VarkaExpressionCompiler.declines(entries(other, "a % b"), seq(other), on,
+          TWO_LANE_HOST).size(), tb.simpleString());
+    }
+  }
+
+  @Test
+  @DisplayName("a remainder written outside the loop shares a kernel with its like alone: beside "
+      + "an output the loop writes it takes a kernel of its own, and the emitter refuses the mix")
+  void batchFormHasItsOwnKernel() {
+    var on = BATCH.withLanesOverride(2);
+    List<Attribute> columns = List.of(VarkaSqlResolve.column("a", dec(38, 2)),
+        VarkaSqlResolve.column("b", dec(38, 2)), VarkaSqlResolve.column("l", DataTypes.LongType));
+    for (String[] sqls : new String[][] {{"a % b", "l + 1", "pmod(a, b)"},
+        {"l + 1", "a % b", "pmod(a, b)"}}) {
+      // LEGACY, since a checked BIGINT sum declines on this host.
+      inMode(false, () -> {
+        var plan = VarkaExpressionCompiler.compilePartial(entries(columns, sqls), seq(columns),
+            on, TWO_LANE_HOST).orElseThrow();
+        assertEquals(2, plan.kernels().size(), () -> String.join(", ", sqls));
+        for (CompiledVarkaProjection k : plan.kernels()) {
+          assertEquals(k.outputs().size() == 2,
+              !VarkaBatchRemainder.of(k.outputs(), on).isEmpty());
+        }
+      });
+    }
+    var off = VarkaExpressionCompiler.compile(entries(columns, "a % b", "-a"), seq(columns),
+        VarkaDecimalPairSuite.DEEP).orElseThrow();
+    var refused = assertThrows(IllegalArgumentException.class, () -> methods(off, on));
+    assertTrue(refused.getMessage().contains(VarkaBatchRemainder.MIXED_REASON),
+        refused::getMessage);
   }
 
   /** Whether {@code a % b}, or {@code pmod(a, b)}, fuses by the types alone. */

@@ -32,6 +32,7 @@ import java.util.stream.Collectors;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.ConvertLane;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalNodes.WideMul;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalNodes.WidenDecimal;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.PairRemainder;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.Builder;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.DecimalLoad;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.DecimalSignWord;
@@ -666,6 +667,16 @@ public sealed interface VarkaEmitOption
           Builder::narrowGroupStore, new ChoiceTag("narrowGroupStore="),
           Optional.<Class<? extends VarkaVectorIR>>empty(),
           new Subject(o -> o.toBuilder().lanesOverride(4).build())),
+      // A machine choice (VARKA-604): at two long lanes the remainder of two 128-bit decimal
+      // columns as a kernel's every output runs as split F behind a 64-row transpose, outside the
+      // lane-group loop, where by default x86 declines it (VARKA-577.md 7.4). Only a shape with a
+      // PairRemainder can move, so the general draws leave it out; its subject is the two long
+      // lanes it reads. Its tag keeps the default's rendering empty.
+      new Flag("decimalRemainderTwoLane", Reason.MACHINE, false,
+          VarkaEmitOptions::decimalRemainderTwoLane, Builder::decimalRemainderTwoLane,
+          new FlagTag("remainderTwoLane", true),
+          new Subject(o -> o.toBuilder().lanesOverride(2).build()),
+          Optional.of(PairRemainder.class)),
       // The floating arithmetic's fault injector (m8/VARKA-504.md, m8/VARKA-548.md 2.3): a test
       // asks for one of the plausible wrong lowerings through the emission's own options rather
       // than a JVM-wide static, so the faulty compile keys apart and no other compile sees it.

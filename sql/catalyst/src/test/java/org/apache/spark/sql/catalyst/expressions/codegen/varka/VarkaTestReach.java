@@ -91,6 +91,7 @@ public final class VarkaTestReach {
         "splitConditions", "rangeSets", "materializeChronoPrefix")) {
       full.put(option, plan);
     }
+    full.put("lanesOverride=2,decimalRemainderTwoLane=true", plan);
     full.put("lanesOverride", "a second vector species in the JVM, which every later kernel's C2 "
         + "code meets");
     full.put(VarkaMatrixRuns.ARROW_BATCH_SIZE,

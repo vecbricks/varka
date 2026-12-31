@@ -72,8 +72,12 @@ import jdk.incubator.vector.VectorSpecies;
  * raises on them. A short last block is padded with dividend 0 and divisor 1, on which nothing
  * traps, and its word is masked to its live rows besides.
  *
- * <p>Like {@link IntRangeOps}, it runs vector code beside a kernel rather than inside one, so
- * the shared templates are warmed before its first use (VARKA-389).
+ * <p><b>Its callers.</b> {@link #column} is what a kernel's {@code run} calls for an output of
+ * the batch form ({@link VarkaBatchRemainder}, under
+ * {@code VarkaEmitOptions.decimalRemainderTwoLane}); {@link #remainder} is the same walk over a
+ * caller's word array, for the spike's arm and the suites. Like {@link IntRangeOps}, it is vector
+ * code that no emitted loop holds, so the shared templates are warmed before its first use
+ * (VARKA-389).
  */
 public final class VarkaDecimalRemainderOps {
 
@@ -86,6 +90,9 @@ public final class VarkaDecimalRemainderOps {
   private static final int L = LS.length();
   private static final ByteOrder LE = ByteOrder.LITTLE_ENDIAN;
   private static final ValueLayout.OfLong WORD = ValueLayout.JAVA_LONG.withOrder(LE);
+
+  /** A validity word, which a caller's slice of a bitmap need not align to eight bytes. */
+  private static final ValueLayout.OfLong BITS = ValueLayout.JAVA_LONG_UNALIGNED.withOrder(LE);
 
   /** The rows of a block, and so of one call of {@link #loop64}. */
   public static final int BLOCK_ROWS = 64;
@@ -170,6 +177,75 @@ public final class VarkaDecimalRemainderOps {
       zeroDivisors[row >>> 6] = live == BLOCK_ROWS ? word : word & ((1L << live) - 1);
       transposeOut(block, out, row, live);
     }
+  }
+
+  /**
+   * One output of a kernel that the remainder writes whole, outside any lane-group loop
+   * ({@code VarkaLoopEmitter}, under {@code VarkaEmitOptions.decimalRemainderTwoLane}): the
+   * remainder of input {@code x} by input {@code y} into output {@code output}, its data and its
+   * validity, with the kernel's own arguments as {@link VarkaFusedKernel#run} takes them.
+   *
+   * <p>A row is valid where both operands are, and a zero divisor among the valid rows is null
+   * where {@code nullOnZero}, fails the batch where {@code failOnZero} (the row engine raises
+   * {@code REMAINDER_BY_ZERO}) and is otherwise a valid 0. An input's validity is read only where
+   * its null count is neither 0 nor {@code length}, as the kernels read it; the output's is
+   * written whole, {@code (length + 7) / 8} bytes, so no zeroing has to come first.
+   *
+   * @return 0, or {@link VarkaFusedKernel#STATUS_DIVIDE_BY_ZERO} where {@code failOnZero} met a
+   *         valid row with a zero divisor; the outputs are then not answers
+   */
+  public static int column(long[] srcData, long[] srcValidity, int[] srcNullCount, int x, int y,
+      long[] dstData, long[] dstValidity, int output, int length, boolean pmod,
+      boolean nullOnZero, boolean failOnZero) {
+    if (length <= 0) {
+      return 0;
+    }
+    long bytes = length * 16L;
+    MemorySegment xs = VarkaSegments.map(srcData[x], bytes);
+    MemorySegment ys = VarkaSegments.map(srcData[y], bytes);
+    MemorySegment out = VarkaSegments.map(dstData[output], bytes);
+    long words = (length + 63L) / 64 * 8;
+    MemorySegment xv = partlyNull(srcNullCount[x], length)
+        ? VarkaSegments.map(srcValidity[x], words) : null;
+    MemorySegment yv = partlyNull(srcNullCount[y], length)
+        ? VarkaSegments.map(srcValidity[y], words) : null;
+    MemorySegment ov = VarkaSegments.map(dstValidity[output], (length + 7L) / 8);
+    long xAll = srcNullCount[x] == 0 ? -1L : 0L;
+    long yAll = srcNullCount[y] == 0 ? -1L : 0L;
+    MemorySegment block = BLOCK.get();
+    int status = 0;
+    for (int row = 0; row < length; row += BLOCK_ROWS) {
+      int live = Math.min(BLOCK_ROWS, length - row);
+      transposeIn(xs, ys, block, row, live);
+      long zeros = loop64(block, pmod);
+      transposeOut(block, out, row, live);
+      long at = (row >>> 6) * 8L;
+      long valid = (xv == null ? xAll : xv.get(BITS, at)) & (yv == null ? yAll : yv.get(BITS, at));
+      if (live < BLOCK_ROWS) {
+        valid &= (1L << live) - 1;
+      }
+      long zeroValid = valid & zeros;
+      if (zeroValid != 0) {
+        if (failOnZero) {
+          status = VarkaFusedKernel.STATUS_DIVIDE_BY_ZERO;
+        } else if (nullOnZero) {
+          valid &= ~zeroValid;
+        }
+      }
+      if (live == BLOCK_ROWS) {
+        ov.set(BITS, at, valid);
+      } else {
+        for (int k = 0; k * 8 < live; k++) {
+          ov.set(ValueLayout.JAVA_BYTE, at + k, (byte) (valid >>> (8 * k)));
+        }
+      }
+    }
+    return status;
+  }
+
+  /** Whether an input of {@code nullCount} nulls has a validity a kernel reads. */
+  private static boolean partlyNull(int nullCount, int length) {
+    return nullCount != 0 && nullCount != length;
   }
 
   /**

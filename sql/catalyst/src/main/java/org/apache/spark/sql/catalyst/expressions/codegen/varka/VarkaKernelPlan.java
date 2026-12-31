@@ -75,7 +75,9 @@ public final class VarkaKernelPlan {
     /** A time zone node over a value with no range rule ({@link #ZONE_OPERAND_REASON}). */
     ZONE_OPERAND,
     /** A local time to an instant under a form that has none ({@link #ZONE_LOCAL_TABLE_REASON}). */
-    ZONE_LOCAL_FORM
+    ZONE_LOCAL_FORM,
+    /** A batch remainder beside a root the loop writes ({@link VarkaBatchRemainder}). */
+    BATCH_REMAINDER
   }
 
   /** Why a time zone node over some values is refused: their batch arguments have no range. */
@@ -116,6 +118,9 @@ public final class VarkaKernelPlan {
   public static VarkaKernelPlan of(List<VarkaVectorIR> roots, VarkaEmitOptions options) {
     if (roots.isEmpty()) {
       throw VarkaErrors.illegalArgument("no output chains to plan");
+    }
+    if (VarkaBatchRemainder.mixed(roots, options)) {
+      return refused(new Refusal(Kind.BATCH_REMAINDER, VarkaBatchRemainder.MIXED_REASON));
     }
     // The decimal int arm is the plan's choice (VARKA-347 2.3); the emitter applies it too.
     roots = VarkaDecimalIntArm.apply(roots, options);
@@ -519,7 +524,7 @@ public final class VarkaKernelPlan {
     if (plan.refusal.isPresent()) {
       return plan.refusal;
     }
-    return twoLaneMasksFallBack ? hostRefusal(roots, plan) : Optional.empty();
+    return twoLaneMasksFallBack ? hostRefusal(roots, plan, options) : Optional.empty();
   }
 
   /**
@@ -568,7 +573,9 @@ public final class VarkaKernelPlan {
    * ({@code VarkaDecimalCompiler.declinesAtTwoLanes}, VARKA-597), a {@code BOOLEAN} output over a
    * decimal column among them, which row 596 refused here. A decimal output of the lane pair
    * ({@link VarkaDecimalNodes.InterleaveDecimal}) is still refused here, for the pair that reads no
-   * column: its store is two two-vector rearranges. A {@link VarkaDecimalNodes.WidenDecimal}
+   * column: its store is two two-vector rearranges. The one it admits is the remainder of two
+   * columns under {@code decimalRemainderTwoLane}, which the emitter writes outside the loop
+   * without them ({@link VarkaBatchRemainder}). A {@link VarkaDecimalNodes.WidenDecimal}
    * store, which interleaves in the same way, is not refused by itself: no measurement shows
    * that store losing, and this refusal follows the measured losses.
    *
@@ -580,7 +587,8 @@ public final class VarkaKernelPlan {
    * {@code TIMESTAMP_NTZ} cast to a {@code TIME} below microsecond precision (VARKA-709), so
    * that a family not measured there keeps fusing.
    */
-  private static Optional<Refusal> hostRefusal(List<VarkaVectorIR> roots, VarkaKernelPlan plan) {
+  private static Optional<Refusal> hostRefusal(List<VarkaVectorIR> roots, VarkaKernelPlan plan,
+      VarkaEmitOptions options) {
     if (plan.drive.bits() != 64) {
       return Optional.empty();
     }
@@ -588,7 +596,8 @@ public final class VarkaKernelPlan {
       if (root instanceof VarkaVectorIR.Cond) {
         return Optional.of(new Refusal(Kind.TWO_LANE_CONDITION, TWO_LANE_CONDITION_REASON));
       }
-      if (root instanceof VarkaDecimalNodes.InterleaveDecimal) {
+      if (root instanceof VarkaDecimalNodes.InterleaveDecimal
+          && VarkaBatchRemainder.of(List.of(root), options).isEmpty()) {
         return Optional.of(new Refusal(Kind.TWO_LANE_CONDITION,
             TWO_LANE_DECIMAL_PAIR_OUTPUT_REASON));
       }

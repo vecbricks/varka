@@ -1420,7 +1420,8 @@ public final class VarkaExpressionCompiler {
       return Optional.of(new Admission(alone.get().reason(), false));
     }
     return VarkaKernelPlan.of(with, options).refusal().map(r -> new Admission(
-        r.kind() == VarkaKernelPlan.Kind.LANE_MISMATCH ? r.reason()
+        r.kind() == VarkaKernelPlan.Kind.LANE_MISMATCH
+            || r.kind() == VarkaKernelPlan.Kind.BATCH_REMAINDER ? r.reason()
             : "joining drives the kernel's narrow entries at the int lane, where " + r.reason(),
         true));
   }
