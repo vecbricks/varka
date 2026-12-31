@@ -83,6 +83,7 @@ import org.apache.spark.sql.types.DataType;
 import org.apache.spark.sql.types.DataTypes;
 import org.apache.spark.sql.types.Decimal;
 import org.apache.spark.sql.types.DecimalType;
+import org.apache.spark.unsafe.types.TimestampNanosVal;
 
 /**
  * Two families of the compiler, each with its own switch (VARKA-318). The predicate family is the
@@ -1068,7 +1069,8 @@ final class VarkaConditionCompiler {
    * every type whose admission is a lane of its own. A decimal's literal is read instead at the
    * value's scale ({@link #compileDecimalIn}, VARKA-348): every decimal is claimed: one
    * whose common type passes 18 digits is read over two words ({@link #compileWideDecimalIn}),
-   * a rescale into it included, which the decimal compiler builds as a pair's.
+   * a rescale into it included, which the decimal compiler builds as a pair's. A nanosecond
+   * timestamp's literal is two words as well ({@link #compileNanosIn}).
    * The type is looked up once, here, and the arm reads its elements against the entry it found.
    */
   private static @Nullable Supplier<Optional<Cond>> inArm(
@@ -1091,7 +1093,8 @@ final class VarkaConditionCompiler {
       case VarkaTypes.Admission.ByPrecision by -> value.dataType() instanceof DecimalType t
           ? () -> compileDecimalIn(value, t, info, whole, inputs, literals, sink) : null;
       case VarkaTypes.Admission.AsCondition condition -> null;
-      case VarkaTypes.Admission.AsParts parts -> null;
+      case VarkaTypes.Admission.AsParts parts ->
+          () -> compileNanosIn(value, info, whole, inputs, sink);
       case VarkaTypes.Admission.Owed owed -> null;
       case VarkaTypes.Admission.Declined declined -> null;
     };
@@ -1193,7 +1196,49 @@ final class VarkaConditionCompiler {
     }
   }
 
-  /** The most values a wide decimal {@code IN} fuses ({@link #compileWideDecimalIn}). */
+  /**
+   * An {@code IN} over a nanosecond timestamp: the balanced {@code OR} of {@code x = c} over the
+   * two words of each, two long-table slots a literal, sorted and each value once. A null or
+   * non-constant element declines the list and an empty list declines, as for every other lane.
+   * A leaf is three nodes, as a wide decimal's is, so the cap is the same, {@link #MAX_WIDE_IN}.
+   */
+  private static Optional<Cond> compileNanosIn(
+      Expression value,
+      VarkaTypes.Info info,
+      Expression whole,
+      VarkaSlotTable inputs,
+      DeclineSink sink) {
+    // The value first: a switched-off family, or a cast it holds, is the reason that is kept.
+    Optional<VarkaNanosCompiler.Parts> compiled = VarkaNanosCompiler.parts(value, inputs, sink);
+    if (compiled.isEmpty()) {
+      return Optional.empty();
+    }
+    var values = new TreeSet<TimestampNanosVal>();
+    Iterator<Object> elements = inElements(whole, info.id()).iterator();
+    while (elements.hasNext()) {
+      if (!(elements.next() instanceof TimestampNanosVal v)) {
+        return sink.decline("IN list has a null or non-literal element", whole);
+      }
+      values.add(v);
+      if (values.size() > MAX_WIDE_IN) {
+        return sink.decline("IN list longer than the fused cap of " + MAX_WIDE_IN
+            + " for a nanosecond timestamp", whole);
+      }
+    }
+    if (values.isEmpty()) {
+      return sink.decline("IN list is empty", whole);
+    }
+    var leaves = new ArrayList<Cond>();
+    for (TimestampNanosVal v : values) {
+      leaves.add(VarkaNanosCompiler.equalsConstant(compiled.get(), v, sink));
+    }
+    return Optional.of(balancedOr(leaves));
+  }
+
+  /**
+   * The most values an {@code IN} over values of two words fuses ({@link #compileWideDecimalIn},
+   * {@link #compileNanosIn}).
+   */
   static final int MAX_WIDE_IN = VarkaNodeCompiler.MAX_IN_LITERALS / 2;
 
   /** An {@code In} element that is not a constant of the value's type, which declines the list. */
@@ -1608,6 +1653,11 @@ final class VarkaConditionCompiler {
       return VarkaDecimalCompiler.comparison(op, cmp, cmp.left(), cmp.right(), inputs, literals,
           sink);
     }
+    // Two nanosecond timestamps compare over the two words of each. Type coercion gives them one
+    // type, an operand of fewer digits or of microseconds under a cast that names itself.
+    if (VarkaTypes.isNanos(cmp.left().dataType())) {
+      return VarkaNanosCompiler.comparison(op, cmp.left(), cmp.right(), inputs, sink);
+    }
     // A floating value against a literal of its type (VARKA-341): the constant's bits choose
     // the lowering, so the literal is read here and only the other operand compiled. A literal
     // of another type, which only a hand-built tree holds, is left to the general form below,
@@ -1765,6 +1815,9 @@ final class VarkaConditionCompiler {
     // VARKA-359).
     if (VarkaDecimalCompiler.isDecimal(n.left())) {
       return VarkaDecimalCompiler.nullSafeEqual(n, n.left(), n.right(), inputs, literals, sink);
+    }
+    if (VarkaTypes.isNanos(n.left().dataType())) {
+      return VarkaNanosCompiler.nullSafeEqual(n.left(), n.right(), inputs, sink);
     }
     Optional<VarkaVectorIR> left = operand(n.left(), inputs, literals, sink);
     if (left.isEmpty()) {

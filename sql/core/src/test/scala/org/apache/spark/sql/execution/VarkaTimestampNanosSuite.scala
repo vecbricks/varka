@@ -17,6 +17,8 @@
 
 package org.apache.spark.sql.execution
 
+import scala.jdk.OptionConverters._
+
 import org.apache.arrow.memory.BufferAllocator
 import org.apache.arrow.vector.{BigIntVector, SmallIntVector}
 import org.apache.arrow.vector.complex.StructVector
@@ -26,6 +28,9 @@ import org.apache.spark.sql.{QueryTest, Row, SparkSession}
 import org.apache.spark.sql.catalyst.InternalRow
 import org.apache.spark.sql.catalyst.expressions.{Add, Alias, AttributeReference, BindReferences, Cast, Coalesce, Expression, IsNotNull, IsNull, Literal, NamedExpression}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.{VarkaDerivedKind, VarkaKernelPlan, VarkaMatrix, VarkaMatrixRuns, VarkaTestWatchdog}
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMatrix.PinsDefaults
+import org.apache.spark.sql.execution.benchmark.VarkaSqlBenchmarkBase
+import org.apache.spark.sql.execution.benchmark.VarkaSqlBenchmarkBase.Fusion
 import org.apache.spark.sql.execution.columnar.InMemoryTableScanExec
 import org.apache.spark.sql.execution.varka.VarkaInputVectors
 import org.apache.spark.sql.internal.SQLConf
@@ -176,8 +181,8 @@ class VarkaTimestampNanosSuite extends QueryTest with VarkaSharedSessions with V
   private val pairsFuse: Boolean =
     !VarkaMatrixRuns.isUnbakedWidthDecline(VarkaMatrix.base, VarkaKernelPlan.NO_BAKED_LONG_LANES)
 
-  /** [[checkServed]] of a query that writes a nanosecond type, or its answer alone. */
-  private def checkChoice(query: String): Unit = {
+  /** [[checkServed]] of a query that reads both words of a value, or its answer alone. */
+  private def checkPair(query: String): Unit = {
     if (pairsFuse) {
       checkServed(query)
     } else {
@@ -192,17 +197,52 @@ class VarkaTimestampNanosSuite extends QueryTest with VarkaSharedSessions with V
       for ((c, c7, w, t) <- Seq(("n9", "n7", "nw", "TIMESTAMP_NTZ(9)"),
           ("z9", "z7", "zw", "TIMESTAMP_LTZ(9)"))) {
         // Alone; last and first beside another kernel column; between an int and a decimal one.
-        checkChoice(s"SELECT coalesce($c, $w) AS v FROM varka_nanos")
-        checkChoice(s"SELECT l + 1 AS a, ifnull($c, $w) AS v FROM varka_nanos")
-        checkChoice(s"SELECT nvl($c, $w) AS v, l + 1 AS a FROM varka_nanos")
-        checkChoice(s"SELECT hour($c) AS h, coalesce($c, $w) AS v, " +
+        checkPair(s"SELECT coalesce($c, $w) AS v FROM varka_nanos")
+        checkPair(s"SELECT l + 1 AS a, ifnull($c, $w) AS v FROM varka_nanos")
+        checkPair(s"SELECT nvl($c, $w) AS v, l + 1 AS a FROM varka_nanos")
+        checkPair(s"SELECT hour($c) AS h, coalesce($c, $w) AS v, " +
           "CAST(l AS DECIMAL(12, 2)) AS d FROM varka_nanos")
         // Values of two precisions, a literal, and a date of the choice.
-        checkChoice(s"SELECT coalesce($c7, $w) AS v, coalesce($c, CAST($literal AS $t)) AS k, " +
+        checkPair(s"SELECT coalesce($c7, $w) AS v, coalesce($c, CAST($literal AS $t)) AS k, " +
           s"CAST(coalesce($c, $w) AS DATE) AS d FROM varka_nanos")
         // A forwarded entry and one evaluated a row at a time.
-        checkChoice(s"SELECT $c, coalesce($c, $w) AS v, CAST($c AS STRING) AS s, " +
+        checkPair(s"SELECT $c, coalesce($c, $w) AS v, CAST($c AS STRING) AS s, " +
           s"$w IS NULL AS a FROM varka_nanos")
+      }
+    }
+  }
+
+  private def twoTimes(t: String): String =
+    s"$t '1969-12-31 23:59:59.999999999', $t '1970-01-01 00:00:00.000000001'"
+
+  /** The comparisons a kernel takes. A value and its 7 digits differ in the second word alone. */
+  private val compared: Seq[String] =
+    for {
+      (c, c7, w, t) <- Seq(("n9", "n7", "nw", "TIMESTAMP_NTZ"), ("z9", "z7", "zw", "TIMESTAMP_LTZ"))
+      entry <- Seq("<", "<=", ">", ">=", "=", "<>", "<=>").flatMap(op =>
+        Seq(s"$c $op $w", s"$c7 $op $c")) ++ Seq(
+        s"$c BETWEEN ${twoTimes(t).replace(",", " AND")}", s"$c IN (${twoTimes(t)})")
+    } yield entry
+
+  private val comparingFilter = "SELECT i FROM varka_nanos WHERE " +
+    s"(n7 < n9 OR n9 = nw OR z9 <=> zw) AND z9 NOT IN (${twoTimes("TIMESTAMP_LTZ")})"
+
+  test("the comparisons and IN read both words, in a projection and in a filter") {
+    // Left to the row engine beside them: a null in the list, and more values than a kernel takes.
+    val many = (0 to 11).map(k => s"TIMESTAMP_NTZ '2021-03-14 09:59:59.9999999${k + 88}'")
+    val left = Seq(s"n9 NOT IN (${twoTimes("TIMESTAMP_NTZ")}, NULL)",
+      s"n9 IN (${many.mkString(", ")})")
+    inZone("UTC") {
+      checkPair((compared ++ left).mkString("SELECT i, ", ", ", " FROM varka_nanos"))
+      checkPair(comparingFilter)
+    }
+  }
+
+  test("each comparison fuses under the default options", PinsDefaults) {
+    inZone("UTC") {
+      for (query <- compared.map(e => s"SELECT $e AS v FROM varka_nanos") :+ comparingFilter) {
+        val plan = varkaSpark.sql(query).queryExecution.executedPlan
+        assert(VarkaSqlBenchmarkBase.fusion(plan).toScala === Some(Fusion.WHOLE), query)
       }
     }
   }
