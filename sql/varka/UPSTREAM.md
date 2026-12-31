@@ -104,7 +104,8 @@ the suite's name in backticks, the word case, and the case's whole name in doubl
   fallback, compiled on the executor, must raise with the query's context. So must that of
   `make_ym_interval` over int columns (`makeInterval` there). It also still works
   around the old behaviour: the same class declines `DivideYMInterval` by `-1`, and
-  `DivideDTInterval` by `-1` or by a decimal under one, for a reason that is gone.
+  `DivideDTInterval` by `-1` or by a decimal under one, for a reason that is gone. Row 873 of
+  milestone 9 ends that.
 * **Pin.** `VarkaFloatingLaneSuite` case "ym / x by a zero divisor raises
   INTERVAL_DIVIDED_BY_ZERO with the query's context, and past the int Guava's error, as the row
   engine does", and `VarkaFloatingLaneSuite` case "dt / x by a zero divisor raises
