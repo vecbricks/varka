@@ -23,6 +23,7 @@ import java.util.Collections;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Random;
+import java.util.Set;
 import java.util.function.IntFunction;
 
 /**
@@ -53,16 +54,25 @@ final class VarkaSteering {
       .toList();
 
   /**
+   * The options left to the compiler's tests: {@code checkedIntMultiply} chooses the tree of a
+   * multiply where the compiler builds it, so it changes no kernel of a drawn tree, and nearly
+   * every draw holds the {@code IntArith} it goes by.
+   */
+  private static final Set<String> COMPILER_ONLY = Set.of("checkedIntMultiply");
+
+  /**
    * The options a mutation of {@code c} redraws: {@link #FUZZED}, then, in table order, each drawn
    * option one node kind alone reads ({@link VarkaEmitOption#readOnlyBy}) whose node {@code c}'s
-   * shape holds, as {@code decimalStore} for a shape with a {@code WidenDecimal}. A case whose
+   * shape holds, as {@code decimalStore} for a shape with a {@code WidenDecimal}, except
+   * {@link #COMPILER_ONLY}. A case whose
    * shape holds no such node gets {@code FUZZED} itself, so its mutations draw the sequence they
    * always drew; one that holds it can have that option changed too.
    */
   static List<VarkaEmitOption> mutable(VarkaFuzzCase c) {
     List<VarkaEmitOption> read = new ArrayList<>();
     for (VarkaEmitOption option : VarkaEmitOption.TABLE) {
-      if (option.reason().drawn() && VarkaEmitOption.readOnlyBy(option)
+      if (option.reason().drawn() && !COMPILER_ONLY.contains(option.name())
+          && VarkaEmitOption.readOnlyBy(option)
           .filter(kind -> holds(c.roots(), kind)).isPresent()) {
         read.add(option);
       }

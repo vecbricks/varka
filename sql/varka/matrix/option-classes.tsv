@@ -23,7 +23,7 @@ guardDayProducers	global	-	-	guardDayProducers()	Analysis.java	Analysis.collectR
 validityByWidth	global	-	-	validityByWidth()	Lane.java	Lane.emitLanes() names the validity helper for every kernel's lane count.
 validityOrFirst	global	-	-	validityOrFirst()	VarkaBodyEmitter.java	VarkaBodyEmitter.emitLaneGroup() orders the validity OR of every value root.
 validityByBitmap	global	-	-	validityByBitmap()	Analysis.java,Slots.java	Slots.plan() and Analysis.planBitmapPass() move the validity write of every shape to the driver.
-checkIntOverflow	global	-	-	checkIntOverflow()	Analysis.java	Analysis.checksIntOverflow() arms the overflow check of every int arithmetic node in an ANSI or TRY shape.
+checkIntOverflow	global	-	-	checkIntOverflow()	Analysis.java,VarkaNodeCompiler.java	Analysis.checksIntOverflow() arms the overflow check of every int arithmetic node in an ANSI or TRY shape, and VarkaNodeCompiler.arithOver() keeps the node that reads it where the check is off.
 lanesOverride	global	-	-	lanesOverride()	Lane.java,VarkaMathCompiler.java	Lane.emitLanes() sets the lane count and species of every kernel emitted, not one node's form.
 truncDate	local	VarkaChrono	TruncDate	truncDate()	VarkaChronoLowering.java	VarkaChronoLowering.emitChrono() and prefixReads() choose the TruncDate node's form, and only the chrono compiler builds that node.
 floorMod7	local	VarkaChrono	DayOfWeek,WeekDay,ThursdayOf,DayOfWeekIso,NextDay,TruncDateDynamic	floorMod7()	VarkaChronoLowering.java	VarkaChronoLowering.emitFloorMod7() lowers the mod-7 of every chrono day-of-week node - DayOfWeek, WeekDay, ThursdayOf, DayOfWeekIso, NextDay and TruncDateDynamic's week result - and only the chrono compiler builds those.

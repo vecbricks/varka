@@ -902,8 +902,8 @@ public sealed interface VarkaEmitOption
       // A machine choice (VARKA-95): whether a checked int multiply keeps its kernel on the int
       // lane, with the product's high word from long lanes, or runs the kernel at the long lane.
       // Every answer is the same. The compiler reads it where it builds the multiply's IntArith,
-      // so no general draw, whose shapes are built with no compiler, has it. Its tag keeps the
-      // defaults' rendering empty.
+      // so no drawn tree, built with no compiler, changes with it, and neither the general draws
+      // nor the steering take it. Its tag keeps the defaults' rendering empty.
       new Choice<>("checkedIntMultiply", Reason.MACHINE, CheckedIntMultiply.class,
           CheckedIntMultiply.HALVES, VarkaEmitOptions::checkedIntMultiply,
           Builder::checkedIntMultiply, new ChoiceTag("checkedIntMultiply="),
