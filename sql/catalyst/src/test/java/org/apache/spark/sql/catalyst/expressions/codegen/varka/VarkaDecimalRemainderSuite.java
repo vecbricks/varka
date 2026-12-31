@@ -57,6 +57,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.CompiledVarkaProjection
 import org.apache.spark.sql.catalyst.expressions.codegen.VarkaExpressionCompiler;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.CondValue;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalPairSuite.Row;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.IntDivide;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.PairRemainder;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Cond;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.DivKind;
@@ -183,12 +184,11 @@ public final class VarkaDecimalRemainderSuite {
   }
 
   @Test
-  @DisplayName("what a remainder declines: two operands a long holds, a pmod that can pass its "
-      + "type, a wide operand rescaled past 38 digits by more than 18, and its null test")
+  @DisplayName("what a remainder declines: a pmod that can pass its type, a wide operand "
+      + "rescaled past 38 digits by more than 18, and its null test")
   void declines() {
     record Case(String sql, DecimalType ta, DecimalType tb, String reason) { }
     for (Case c : List.of(
-        new Case("a % b > 0", dec(18, 2), dec(10, 2), "part 577a of row 577"),
         new Case("pmod(a, b) > 0", dec(20, 2), dec(38, 2), "more integral digits"),
         new Case("a % b > 0", dec(38, 0), dec(38, 30), "rescaled by more than 18 digits"),
         new Case("(a % b) IS NULL", dec(38, 2), dec(38, 2), "the validity of a decimal "
@@ -344,12 +344,18 @@ public final class VarkaDecimalRemainderSuite {
         () -> cut + " calls take " + run + " bytes");
   }
 
-  /** Whether {@code a % b}, or {@code pmod(a, b)}, fuses by the types alone. */
+  /** Whether a long holds both operands at the larger scale, so their remainder is a long's. */
+  private static boolean longHolds(DecimalType ta, DecimalType tb) {
+    return Math.max(ta.precision() - ta.scale(), tb.precision() - tb.scale())
+        + Math.max(ta.scale(), tb.scale()) <= 18;
+  }
+
+  /** Whether {@code a % b}, or {@code pmod(a, b)}, fuses at level 3 by the types alone. */
   private static boolean fuses(boolean pmod, DecimalType ta, DecimalType tb) {
     int s = Math.max(ta.scale(), tb.scale());
     int ia = ta.precision() - ta.scale();
     int ib = tb.precision() - tb.scale();
-    return Math.max(ia, ib) + s > 18 && !(pmod && ib > ia) && rescales(ta, s) && rescales(tb, s);
+    return !(pmod && ib > ia) && rescales(ta, s) && rescales(tb, s);
   }
 
   private static boolean rescales(DecimalType t, int s) {
@@ -364,6 +370,7 @@ public final class VarkaDecimalRemainderSuite {
     var modes = EvalMode$.MODULE$;
     var types = List.of(dec(9, 2), dec(18, 0), dec(18, 2), dec(19, 0), dec(19, 2), dec(20, 10),
         dec(30, 20), dec(38, 0), dec(38, 2), dec(38, 18), dec(38, 19), dec(38, 37), dec(38, 38));
+    var options = VarkaDecimalPairSuite.DEEP.withUseAVX(VarkaEmitOptions.AVX512_LEVEL);
     int fused = 0;
     for (DecimalType ta : types) {
       for (DecimalType tb : types) {
@@ -376,7 +383,7 @@ public final class VarkaDecimalRemainderSuite {
                 : new Remainder(columns.get(0), columns.get(1), context);
             String at = r + " over " + ta + " and " + tb + " in " + mode;
             var compiled = VarkaExpressionCompiler.compilePredicate(new EqualTo(r, r),
-                seq(columns), VarkaDecimalPairSuite.DEEP, VarkaAdmission.NO_HOST_REFUSAL);
+                seq(columns), options, VarkaAdmission.NO_HOST_REFUSAL);
             boolean fuses = fuses(pmod, ta, tb);
             assertEquals(fuses, compiled.isPresent()
                 && compiled.get().residualConjuncts().isEmpty(), at);
@@ -386,11 +393,21 @@ public final class VarkaDecimalRemainderSuite {
             fused++;
             // Pmod raises on a zero divisor under TRY too; no SQL function builds that node.
             boolean raises = modes.ANSI().equals(mode) || pmod && modes.TRY().equals(mode);
-            List<PairRemainder> found = remainders(compiled.get().fused().outputs());
-            assertTrue(!found.isEmpty(), at);
+            Overflow zero = raises ? Overflow.FAIL : Overflow.NULL;
+            DivKind kind = pmod ? DivKind.PMOD : DivKind.REM;
+            var roots = compiled.get().fused().outputs();
+            List<PairRemainder> found = remainders(roots);
+            List<IntDivide> longs = nodes(roots, IntDivide.class);
+            assertEquals(longHolds(ta, tb), found.isEmpty(), at);
+            assertEquals(longHolds(ta, tb), !longs.isEmpty(), at);
             for (PairRemainder n : found) {
-              assertEquals(raises ? Overflow.FAIL : Overflow.NULL, n.mode(), at);
-              assertEquals(pmod ? DivKind.PMOD : DivKind.REM, n.kind(), at);
+              assertEquals(zero, n.mode(), at);
+              assertEquals(kind, n.kind(), at);
+            }
+            for (IntDivide n : longs) {
+              assertEquals(zero, n.mode(), at);
+              assertEquals(kind, n.kind(), at);
+              assertEquals(LaneType.LONG, n.laneType(), at);
             }
           }
         }
@@ -424,11 +441,17 @@ public final class VarkaDecimalRemainderSuite {
   }
 
   private static List<PairRemainder> remainders(List<? extends VarkaVectorIR> roots) {
+    return nodes(roots, PairRemainder.class);
+  }
+
+  /** Every node of {@code type} in the trees of {@code roots}, a shared one once a path. */
+  static <T extends VarkaVectorIR> List<T> nodes(List<? extends VarkaVectorIR> roots,
+      Class<T> type) {
     var seen = new ArrayList<VarkaVectorIR>(roots);
-    var found = new ArrayList<PairRemainder>();
+    var found = new ArrayList<T>();
     for (int i = 0; i < seen.size(); i++) {
-      if (seen.get(i) instanceof PairRemainder n) {
-        found.add(n);
+      if (type.isInstance(seen.get(i))) {
+        found.add(type.cast(seen.get(i)));
       }
       seen.addAll(List.of(VarkaVectorIR.childrenOf(seen.get(i))));
     }

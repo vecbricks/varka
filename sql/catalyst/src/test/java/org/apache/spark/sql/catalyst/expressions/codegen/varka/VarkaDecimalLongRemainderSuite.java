@@ -1,0 +1,242 @@
+/*
+ * Licensed to the Apache Software Foundation (ASF) under one or more
+ * contributor license agreements.  See the NOTICE file distributed with
+ * this work for additional information regarding copyright ownership.
+ * The ASF licenses this file to You under the Apache License, Version 2.0
+ * (the "License"); you may not use this file except in compliance with
+ * the License.  You may obtain a copy of the License at
+ *
+ *    http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+package org.apache.spark.sql.catalyst.expressions.codegen.varka;
+
+import static org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalPairSuite.bound;
+import static org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalPairSuite.check;
+import static org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalPairSuite.checkedOrDeclined;
+import static org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalPairSuite.checkStored;
+import static org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalPairSuite.inMode;
+import static org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalPairSuite.storedOrDeclined;
+import static org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalRemainderSuite.nodes;
+import static org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalValueSuite.seq;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.math.BigInteger;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Random;
+import java.util.Set;
+
+import scala.jdk.javaapi.CollectionConverters;
+
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+
+import org.apache.spark.sql.catalyst.expressions.Attribute;
+import org.apache.spark.sql.catalyst.expressions.codegen.VarkaExpressionCompiler;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.GuardedRange;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalPairSuite.Row;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.IntDivide;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Overflow;
+import org.apache.spark.sql.types.DecimalType;
+
+/**
+ * The decimal {@code %}, {@code mod}, {@code pmod} and {@code try_mod} over two operands that a
+ * long holds at their common scale (`m8/VARKA-577.md` 577a), compiled from SQL by the real
+ * compiler and run at every width by {@link VarkaDecimalPairSuite}'s harness, each answer held to
+ * Spark's own expression. A remainder is stored under a cast to 38 digits, which keeps every
+ * digit, so the value itself is compared. In a JVM of its own, for the several species
+ * (VARKA-246).
+ */
+@VarkaSuite(ownJvm = true, watchdogMinutes = 20)
+public final class VarkaDecimalLongRemainderSuite {
+
+  private static final VarkaEmitOptions LEVEL_3 =
+      VarkaDecimalPairSuite.DEEP.withUseAVX(VarkaEmitOptions.AVX512_LEVEL);
+  private static final VarkaEmitOptions LEVEL_2 = VarkaDecimalPairSuite.DEEP.withUseAVX(2);
+
+  private static DecimalType dec(int precision, int scale) {
+    return new DecimalType(precision, scale);
+  }
+
+  /**
+   * The two types' word edges and null patterns, small values of every sign pair, and drawn pairs
+   * of every magnitude, half of them beside a multiple of the divisor at the common scale.
+   */
+  private static List<Row> rows(DecimalType ta, DecimalType tb) {
+    var rows = new ArrayList<>(VarkaDecimalPairSuite.rows(ta, tb));
+    for (int a = -8; a <= 8; a++) {
+      for (int b = -3; b <= 3; b++) {
+        rows.add(new Row(BigInteger.valueOf(a), BigInteger.valueOf(b)));
+      }
+    }
+    var random = new Random(577);
+    int s = Math.max(ta.scale(), tb.scale());
+    BigInteger ua = BigInteger.TEN.pow(s - ta.scale());
+    BigInteger ub = BigInteger.TEN.pow(s - tb.scale());
+    for (int i = 0; i < 512; i++) {
+      BigInteger b = draw(random, tb);
+      BigInteger a = draw(random, ta);
+      if (i % 2 == 0 && b.signum() != 0) {
+        BigInteger n = b.multiply(ub);
+        a = a.multiply(ua).divide(n).multiply(n).divide(ua).add(BigInteger.valueOf(i % 3 - 1))
+            .remainder(bound(ta));
+      }
+      rows.add(new Row(a, b));
+    }
+    return rows;
+  }
+
+  private static BigInteger draw(Random random, DecimalType t) {
+    var v = new BigInteger(1 + random.nextInt(60), random).remainder(bound(t));
+    return random.nextBoolean() ? v : v.negate();
+  }
+
+  private static List<Row> answered(List<Row> rows) {
+    return rows.stream().filter(r -> r.a() == null || r.b() == null || r.b().signum() != 0)
+        .toList();
+  }
+
+  /** {@code sql} under the cast that stores its value as two words. */
+  private static String stored(String sql, DecimalType ta, DecimalType tb) {
+    return "CAST(" + sql + " AS DECIMAL(38, " + Math.max(ta.scale(), tb.scale()) + "))";
+  }
+
+  /** Types whose operands a long holds at the larger scale, equal scales and unequal. */
+  private static final List<DecimalType[]> TYPES = List.of(
+      new DecimalType[] {dec(9, 2), dec(9, 2)}, new DecimalType[] {dec(18, 4), dec(18, 4)},
+      new DecimalType[] {dec(18, 0), dec(5, 0)}, new DecimalType[] {dec(15, 2), dec(9, 4)},
+      new DecimalType[] {dec(18, 6), dec(12, 0)}, new DecimalType[] {dec(12, 0), dec(9, 6)},
+      new DecimalType[] {dec(18, 18), dec(3, 3)});
+
+  @Test
+  @DisplayName("by a column, over equal and unequal scales, each value is Spark's: a zero "
+      + "divisor null under LEGACY and TRY, and its batch declined under ANSI")
+  void byAColumn() {
+    for (DecimalType[] t : TYPES) {
+      List<Row> rows = rows(t[0], t[1]);
+      List<Row> dense = rows.stream().filter(r -> r.a() != null && r.b() != null).toList();
+      for (String sql : List.of("a % b", "pmod(a, b)", "try_mod(a, b)")) {
+        String cast = stored(sql, t[0], t[1]);
+        boolean raises = !sql.startsWith("try");
+        inMode(false, () -> checkStored(cast, t[0], t[1], rows, LEVEL_3));
+        inMode(false, () -> checkStored(cast, t[0], t[1], dense, LEVEL_3));
+        inMode(true, () -> checkStored(cast, t[0], t[1], raises ? answered(rows) : rows,
+            LEVEL_3));
+      }
+      for (String sql : List.of("mod(a, b) = 0", "pmod(a, b) >= 0")) {
+        inMode(false, () -> check(sql, t[0], t[1], rows, LEVEL_3));
+        // The edges alone: each row Spark raises on is a batch of its own at every width.
+        inMode(true, () -> checkedOrDeclined(sql, t[0], t[1],
+            VarkaDecimalPairSuite.rows(t[0], t[1]), LEVEL_3,
+            VarkaFusedKernel.STATUS_DIVIDE_BY_ZERO));
+      }
+    }
+  }
+
+  @Test
+  @DisplayName("by a non-zero literal a dividend within 15 digits at the common scale fuses at "
+      + "every emit level, with no zero test and no guard")
+  void byALiteral() {
+    for (DecimalType ta : List.of(dec(9, 2), dec(15, 2), dec(15, 0), dec(12, 3))) {
+      var tb = dec(9, 2);
+      List<Row> rows = rows(ta, tb);
+      for (String divisor : List.of("7.5", "-7.5", "1", "-1", "8", "3", "99")) {
+        for (String sql : List.of("a % " + divisor, "pmod(a, " + divisor + ")")) {
+          for (VarkaEmitOptions options : List.of(LEVEL_2, LEVEL_3)) {
+            var roots = VarkaExpressionCompiler.compilePredicate(
+                VarkaSqlResolve.parse(sql + " > 0", seq(columns(ta, tb))), seq(columns(ta, tb)),
+                options, VarkaAdmission.NO_HOST_REFUSAL).orElseThrow().fused().outputs();
+            assertTrue(nodes(roots, IntDivide.class).isEmpty(), sql);
+            assertEquals(ta.equals(dec(15, 0)) && divisor.contains("."),
+                !nodes(roots, GuardedRange.class).isEmpty(), () -> sql + " over " + ta);
+          }
+          if (!(ta.equals(dec(15, 0)) && divisor.contains("."))) {
+            for (boolean ansi : new boolean[] {false, true}) {
+              inMode(ansi, () -> checkStored(
+                  "CAST(" + sql + " AS DECIMAL(38, 4))", ta, tb, rows, LEVEL_2));
+            }
+          }
+        }
+      }
+    }
+  }
+
+  @Test
+  @DisplayName("a dividend past 15 digits by a literal is behind a guard: a batch holding one of "
+      + "2^52 and more declines in every mode, and every other answers as Spark")
+  void guardedDividend() {
+    var ta = dec(18, 4);
+    BigInteger past = BigInteger.ONE.shiftLeft(52);
+    List<Row> rows = VarkaDecimalPairSuite.rows(ta, dec(9, 2));
+    var all = new ArrayList<>(rows);
+    for (int i = -1; i <= 1; i++) {
+      all.add(new Row(past.add(BigInteger.valueOf(i)), BigInteger.ONE));
+      all.add(new Row(past.add(BigInteger.valueOf(i)).negate(), BigInteger.ONE));
+    }
+    for (String sql : List.of("a % 7.5", "pmod(a, 7.5)", "pmod(a, -0.0007)")) {
+      for (boolean ansi : new boolean[] {false, true}) {
+        storedOrDeclined("CAST(" + sql + " AS DECIMAL(38, 4))", ta, dec(9, 2), ansi, LEVEL_2,
+            all, r -> r.a() != null && r.a().abs().compareTo(past) >= 0);
+      }
+    }
+  }
+
+  @Test
+  @DisplayName("a literal zero divisor keeps the mode's zero test, and a literal dividend is "
+      + "read at the common scale")
+  void literalZeroAndLiteralDividend() {
+    var t = dec(9, 2);
+    for (boolean ansi : new boolean[] {false, true}) {
+      inMode(ansi, () -> {
+        var roots = VarkaExpressionCompiler.compilePredicate(
+            VarkaSqlResolve.parse("a % 0.0 > 0", seq(columns(t, t))), seq(columns(t, t)), LEVEL_3,
+            VarkaAdmission.NO_HOST_REFUSAL).orElseThrow().fused().outputs();
+        assertEquals(List.of(ansi ? Overflow.FAIL : Overflow.NULL),
+            nodes(roots, IntDivide.class).stream().map(IntDivide::mode).toList());
+        checkStored("CAST(1234.5678 % b AS DECIMAL(38, 4))", t, t, answered(rows(t, t)),
+            LEVEL_3);
+      });
+    }
+  }
+
+  @Test
+  @DisplayName("a column divisor declines below emit level 3, at an unknown level and at two "
+      + "long lanes on x86, and a pmod that can pass its type declines at every level")
+  void declines() {
+    var ta = dec(9, 2);
+    var tb = dec(18, 4);
+    var unknown = VarkaDecimalPairSuite.DEEP.withUseAVX(VarkaEmitOptions.USE_AVX_UNKNOWN);
+    for (String sql : List.of("a % b", "try_mod(a, b)", "pmod(b, a)")) {
+      assertEquals(VarkaKernelPlan.BIGINT_COLUMN_DIVIDE_LEVEL_REASON,
+          reason(sql, ta, tb, LEVEL_2, false), sql);
+      assertEquals(VarkaKernelPlan.BIGINT_COLUMN_DIVIDE_UNKNOWN_REASON,
+          reason(sql, ta, tb, unknown, false), sql);
+      assertEquals("fused", reason(sql, ta, tb, LEVEL_3, false), sql);
+      assertTrue(reason(sql, ta, tb, LEVEL_3, true).contains("two lanes or fewer"), sql);
+    }
+    assertTrue(reason("pmod(a, b)", ta, tb, LEVEL_3, false).contains("more integral digits"));
+  }
+
+  private static List<Attribute> columns(DecimalType ta, DecimalType tb) {
+    return List.of(VarkaSqlResolve.column("a", ta), VarkaSqlResolve.column("b", tb));
+  }
+
+  /** The decline reason of {@code sql} as a projection's one output, or "fused". */
+  private static String reason(String sql, DecimalType ta, DecimalType tb,
+      VarkaEmitOptions options, boolean twoLaneHost) {
+    List<Attribute> columns = columns(ta, tb);
+    var entries = CollectionConverters.asScala(List.of(VarkaSqlResolve.named(
+        VarkaSqlResolve.parse(sql, seq(columns)), "c"))).toSeq();
+    var declines = VarkaExpressionCompiler.declines(entries, seq(columns), options,
+        new VarkaAdmission(Set.of(), twoLaneHost));
+    return declines.isEmpty() ? "fused" : declines.get(declines.firstKey()).reason();
+  }
+}

@@ -98,6 +98,16 @@ Registered for 577b on 31 December 2026, before its first compile or run on this
 6. **No allocation in a shared JVM.** The fused remainder passes the warm-up's allocation check at
    four and eight long lanes after other vector code has run.
 
+Registered for 577a on 31 December 2026, before its first compile or run (10.7):
+
+7. **The answers are Spark's.** `VarkaDecimalLongRemainderSuite` agrees with Spark's expressions on
+   every row at one, two, four and eight long lanes, in each mode.
+8. **By a column the fused projection leads the row path.** On an AVX-512 host at 256 bits the
+   baseline's `x % y` and `pmod(x, y)` over `DECIMAL(9, 2)` and `DECIMAL(18, 4)` run at no less than
+   5 times the row path's rate, whose `BigDecimal` remainder is a call a row.
+9. **The EPYC 7763 does not move.** Its emit level is 2, so the eight 64-bit sections stay the row
+   path's there, within the run's noise.
+
 ## 5. Order, files and size
 
 1. **The spike** (2.3), with the baseline addition for `%` over decimals at 256 and 128 bits.
@@ -769,3 +779,41 @@ open, and would be measured first.
 
 **Left of the row:** 577a after 30b; the census cells of the four names (`dec` fused in part), which
 need the regenerated `coverage.json`; the SMT proof; predictions 3 to 6; the aarch64 reading.
+
+### 10.7 577a: two operands a long holds (31 December 2026)
+
+*Built without a compile or a test run on the laptop, as 577b was. Predictions 7 to 9 are open.*
+
+10.6's premise holds since row 30's part 30b2: `IntDivide` has a long lane, and 30b1 gave the
+`BIGINT` literal divisor its forms. Where both operands keep within 18 digits at the larger scale,
+`VarkaDecimalCompiler.longRemainder` is the `BIGINT` remainder of the two unscaled values. It adds
+no node and no option.
+
+- *By a column*, or by any divisor that is no literal, it is an `IntDivide` of the long lane. The
+  kernel's plan admits that at emit level 3 alone: a host with AVX512DQ, or aarch64. An EPYC 7763
+  keeps the row path.
+- *By a non-zero literal* it is 30b1's literal form, at every level. A dividend within 15 digits at
+  the larger scale is under `2^52`, which that form needs, so it has no guard. A wider one is
+  behind the form's guard, and a batch holding a value past it is the row engine's.
+- *The modes and declines are 577b's*: a zero divisor is null, or fails the batch where Spark
+  raises; a `pmod` whose divisor has more integral digits than its dividend declines; so do the
+  null test of a remainder and two long lanes on x86.
+- *No rescale can wrap*, and no guard is needed for one, since a long holds both operands at the
+  larger scale by the class's own test.
+- *Coverage.* The coverage records are credited at level 2, so the two new rows are literal ones,
+  and the column forms are `VarkaDecimalLongRemainderSuite`'s and the type sweep's.
+
+**Exactness.** The quotient is exact by `long_column_divide.smt2` and `long_literal_divide.smt2`.
+`sql/varka/plans/verify_decimal_long_remainder.py` holds the rest to Spark's definition: every pair
+of values of every two types of one or two digits, 200,000 drawn pairs of types of up to 18, and
+the type rules above over every pair of such types. Nothing differed, and leaving the rescale out
+was caught.
+
+**Owed**: `VarkaDecimalBaselineBenchmark` on a host with AVX512DQ, at 256 and 512 bits, which
+scores prediction 8, and on the EPYC 7763, prediction 9; the generated files.
+
+**Open for the lead**: whether level 2 should take 577b's `PairRemainder` over the two
+sign-extended longs, which needs no conversion instruction. Its cost there is 577b's to measure.
+
+**Left of the row**: that question; the census cells; 3.1's SMT proof of the pair's bound;
+predictions 3 to 9; the aarch64 reading.

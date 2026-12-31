@@ -316,10 +316,12 @@ class VarkaDecimalBaselineQueriesSuite extends QueryTest with VarkaSharedSession
         for (declines <- Seq(false, true)) {
           varkaSpark.conf.set(key, declines.toString)
           // The cast to DOUBLE at DECIMAL(9, 2) fuses at a named emit level, not at the unknown
-          // one the shared sessions have (VARKA-350.md 11.6).
+          // one the shared sessions have (VARKA-350.md 11.6), and the 64-bit remainders at
+          // level 3 alone (VARKA-577).
           for (level <- Seq(-1, 2, 3)) {
             withBothConf(SQLConf.VARKA_EMIT_USE_AVX.key, level.toString) {
-              val sections = VarkaDecimalBaselineBenchmark.sections(declines, level != -1)
+              val sections = VarkaDecimalBaselineBenchmark.sections(
+                declines, level != -1, 0, level == 3)
               for (s <- sections.asScala) {
                 withClue(s"${s.title}, refusal $declines, level $level") {
                   withSettings(s) {

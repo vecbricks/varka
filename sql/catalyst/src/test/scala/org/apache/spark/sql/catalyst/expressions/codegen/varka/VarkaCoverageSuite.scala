@@ -1031,7 +1031,9 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
         Row("try_mod(d38, d9b) = 0", "DECIMAL(9, 2), a pair by a 64-bit value: the low word "
           + "alone"),
         Row("pmod(d38, 12345678901234567.89) < d38b", "the divisor added to a negative "
-          + "remainder; a non-zero literal divisor has no zero test"))),
+          + "remainder; a non-zero literal divisor has no zero test"),
+        Row("pmod(d9, 7.125) < 1.5", "DECIMAL(9, 2) by a literal: the remainder of two longs at "
+          + "scale 3, the BIGINT literal's form over a dividend always under 2^52"))),
       Family("DECIMAL remainder values", predicates = false, Seq(
         Row("try_mod(d38, d38b)", "DECIMAL(38, 2): both words in Arrow's sixteen-byte slot"),
         Row("d38 % d19", "DECIMAL(19, 2): the dividend's sign; a zero divisor raises "
@@ -1043,6 +1045,8 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
         Row("pmod(d38, d38b)", "DECIMAL(38, 2)", domain = nonZero("d38", "d38b")),
         Row("try_mod(d18, d3810)", "DECIMAL(26, 10): the 64-bit dividend times 10^8 into the "
           + "pair"),
+        Row("d9 % 7.5", "DECIMAL(3, 2) within a long: the BIGINT literal's quotient, multiplied "
+          + "back and subtracted"),
         Row("d19 % 7.5", "DECIMAL(3, 2): the literal rescaled at compile time, and no zero test"))))
   }
 

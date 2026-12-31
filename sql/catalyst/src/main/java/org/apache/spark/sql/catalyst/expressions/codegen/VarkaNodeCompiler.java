@@ -1943,6 +1943,18 @@ final class VarkaNodeCompiler {
   }
 
   /**
+   * The remainder or {@code pmod} of the long {@code x} by the non-zero literal {@code c}, as
+   * {@link #longDivide} builds it: {@code bounded} is whether the caller proves {@code |x|} under
+   * {@link ConstDivide#EXACT_DIVIDEND_BOUND}, and otherwise {@link #dividendUnderBound} guards it.
+   */
+  static Optional<VarkaVectorIR> longRemainderByLiteral(DivKind kind, VarkaVectorIR x,
+      boolean bounded, long c, Expression whole, VarkaSlotTable literals, DeclineSink sink) {
+    return (bounded ? Optional.of(x) : dividendUnderBound(x, c, whole, literals, sink))
+        .map(d -> kind == DivKind.PMOD ? longConstPmod(d, c, sink)
+            : longConstRemainder(d, c, sink));
+  }
+
+  /**
    * {@link #longDivide} by a divisor that is no literal: an {@link IntDivide} at the long lane,
    * its zero divisor null or the batch's, as at the int lane. Under ANSI {@code div} also gives
    * the row engine a batch with a live {@code Long.MIN_VALUE div -1}, which the node tests. Its
