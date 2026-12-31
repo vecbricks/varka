@@ -70,11 +70,11 @@ public class VarkaTimestampNanosFunctionsBaselineBenchmark extends VarkaTimestam
    */
   static List<Form> forms() {
     return List.of(
-        Form.nanosLead("ts@ + INTERVAL '1' DAY", Fusion.WHOLE, BatchCheck.ALL_FALL_BACK),
+        Form.nanosLead("ts@ + INTERVAL '1' DAY", Fusion.WHOLE, overTenYears()),
         Form.nanos("ts@ + INTERVAL '1' MONTH", "", Fusion.WHOLE),
         Form.nanos("ts@ + dt#", "", Fusion.WHOLE),
         Form.nanos("timestampadd(NANOSECOND, q#, ts@)", "", Fusion.NONE),
-        Form.nanosPast("timestampadd(DAY, q#, ts@)"),
+        Form.nanosWide("timestampadd(DAY, q#, ts@)"),
         Form.nanos("date_trunc('DAY', ts@)", "", Fusion.WHOLE),
         Form.nanos("date_trunc('MICROSECOND', ts@)", "", Fusion.WHOLE),
         Form.nanos("from_utc_timestamp(ts@, 'Europe/Amsterdam')", "", Fusion.WHOLE),

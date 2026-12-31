@@ -231,10 +231,10 @@ public abstract class VarkaTimestampBaselineBase extends VarkaSqlBenchmarkBase {
           BatchCheck.KERNEL);
     }
 
-    /** {@link #past} over a {@code TIMESTAMP_LTZ(9)}. */
-    static Form nanosPast(String select) {
+    /** {@link #wide} over a {@code TIMESTAMP_LTZ(9)}. */
+    static Form nanosWide(String select) {
       return new Form("TIMESTAMP_LTZ(9)", true, select, "", List.of(G7), Fusion.WHOLE,
-          BatchCheck.ALL_FALL_BACK);
+          overTenYears());
     }
 
     /**

@@ -45,7 +45,10 @@ class VarkaNanosFunctionsSuite extends VarkaNanosTable {
       Nil
     })
 
-  /** Sums that spread a batch over four years: more changes of offset than a kernel follows. */
+  /**
+   * Sums that spread a batch over four years: more changes of offset than any form of steps
+   * covers, so whether a kernel serves the batch depends on the host.
+   */
   private def movedByYears(c: String): Seq[String] = Seq(s"$c + ym", s"$c - ym")
 
   test("the sums, the cuts and the changes of zone, in a zone of one offset") {
