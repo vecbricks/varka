@@ -26,7 +26,7 @@ import org.apache.spark.{SparkArithmeticException, SparkFunSuite}
 import org.apache.spark.sql.catalyst.InternalRow
 import org.apache.spark.sql.catalyst.analysis.BinaryArithmeticWithDatetimeResolver
 import org.apache.spark.sql.catalyst.analysis.FunctionRegistry
-import org.apache.spark.sql.catalyst.expressions.{Abs, AbsOrNull, Add, AddMonths, Alias, And, Attribute, AttributeReference, BoundReference, BRound, CaseWhen, Cast, Ceil, Coalesce, CollationAwareMurmur3Hash, Concat, CurrentTime, DateAdd, DateAddYMInterval, DateDiff, DateFromUnixDate, DateSub, DayOfMonth, DayOfWeek, DayOfYear, Divide, DivideDTInterval, DivideYMInterval, EqualNullSafe, EqualTo, EvalMode, Expression, Extract, ExtractANSIIntervalMonths, ExtractANSIIntervalYears, Floor, GreaterThan, GreaterThanOrEqual, Greatest, HoursOfTime, If, In, InheritAnalysisRules, InSet, IsNotNull, IsNull, KnownFloatingPointNormalized, LastDay, LeafExpression, Least, LessThan, LessThanOrEqual, Literal, MakeDate, MakeTime, MakeTimestampNTZ, MakeYMInterval, MinutesOfTime, Month, Multiply, MultiplyDTInterval, MultiplyYMInterval, Murmur3Hash, NamedExpression, NegateOrNull, NextDay, Not, NumericEvalContext, Nvl, Nvl2, Or, Quarter, Rand, Remainder, Rint, Round, RuntimeReplaceable, SecondsOfTime, SecondsOfTimeWithFraction, Subtract, SubtractDates, SubtractTimes, SubtractTimestamps, TimeAddInterval, TimeBucket, TimeDiff, TimeExpression, TimeFromMicros, TimeFromMillis, TimeFromSeconds, TimestampAddInterval, TimeToMicros, TimeToMillis, TimeToSeconds, TimeTrunc, ToTime, Truncate, TruncDate, TryAbs, TryNegative, UnaryMinus, UnixDate, Upper, WeekDay, WeekOfYear, XxHash64, Year, YearOfWeek}
+import org.apache.spark.sql.catalyst.expressions.{Abs, AbsOrNull, Add, AddMonths, Alias, And, Attribute, AttributeReference, BoundReference, BRound, CaseWhen, Cast, Ceil, Coalesce, CollationAwareMurmur3Hash, Concat, CurrentTime, DateAdd, DateAddYMInterval, DateDiff, DateFromUnixDate, DateSub, DayOfMonth, DayOfWeek, DayOfYear, Divide, DivideDTInterval, DivideYMInterval, EqualNullSafe, EqualTo, EvalMode, Expression, Extract, ExtractANSIIntervalMonths, ExtractANSIIntervalYears, Floor, GreaterThan, GreaterThanOrEqual, Greatest, HoursOfTime, If, In, InheritAnalysisRules, InSet, IsNotNull, IsNull, KnownFloatingPointNormalized, LastDay, LeafExpression, Least, LessThan, LessThanOrEqual, Literal, MakeDate, MakeTime, MakeTimestampNTZ, MakeYMInterval, MicrosToTimestamp, MillisToTimestamp, MinutesOfTime, Month, Multiply, MultiplyDTInterval, MultiplyYMInterval, Murmur3Hash, NamedExpression, NegateOrNull, NextDay, Not, NumericEvalContext, Nvl, Nvl2, Or, Quarter, Rand, Remainder, Rint, Round, RuntimeReplaceable, SecondsOfTime, SecondsOfTimeWithFraction, SecondsToTimestamp, Subtract, SubtractDates, SubtractTimes, SubtractTimestamps, TimeAddInterval, TimeBucket, TimeDiff, TimeExpression, TimeFromMicros, TimeFromMillis, TimeFromSeconds, TimestampAddInterval, TimeToMicros, TimeToMillis, TimeToSeconds, TimeTrunc, TimeZoneAwareExpression, ToTime, Truncate, TruncDate, TryAbs, TryNegative, UnaryMinus, UnixDate, UnixMicros, UnixMillis, UnixSeconds, Upper, WeekDay, WeekOfYear, XxHash64, Year, YearOfWeek}
 import org.apache.spark.sql.catalyst.expressions.codegen.VarkaOutputSpec.{ForwardedOutput, FusedOutput, KernelOutput}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.{VarkaChrono, VarkaDerivedKind, VarkaEmitOptions, VarkaEmitterHashSuite, VarkaEmitterTestSupport, VarkaLoopEmitter, VarkaMatrix, VarkaMatrixRuns, VarkaShapeCache, VarkaVectorIR}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.{VarkaAdmission, VarkaFamily,
@@ -1644,7 +1644,8 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
       new IntNeg(Overflow.FAIL, new ColumnRef(0)), new ColumnRef(0))))
 
     // make_ym_interval is `m + 12 * y`, two checked nodes composed; bounded operands remove
-    // both checks, which is the shape that fuses with none at all.
+    // both checks. Any other year is guarded by the counts whose months fit an int, so the
+    // product wraps and the sum alone keeps its check, unless the months cannot take it out.
     val mk = VarkaExpressionCompiler.compile(
       Seq(out(MakeYMInterval(Year(d), Month(d)))), withIntervals).get
     assert(mk.outputs.asScala.toSeq === Seq(new IntArith(IntOp.ADD, Overflow.WRAP,
@@ -1652,7 +1653,19 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
       new IntArith(IntOp.MUL, Overflow.WRAP, new IRYear(inBound(0)),
         new LiteralSlot(0)))))
     assert(mk.outputTypes.asScala.toSeq === Seq(YearMonthIntervalType()))
-    assert(declineReason(MakeYMInterval(i, i), withIntervals) ===
+    def guarded(months: VarkaVectorIR, mode: Overflow, twelve: Int): IntArith =
+      new IntArith(IntOp.ADD, mode, months, new IntArith(IntOp.MUL, Overflow.WRAP,
+        new GuardedRange(new ColumnRef(0), -178956970L, 178956970L), new LiteralSlot(twelve)))
+    for ((months, want) <- Seq(
+        i -> guarded(new ColumnRef(0), Overflow.FAIL, 0),
+        Literal(7) -> guarded(new LiteralSlot(0), Overflow.WRAP, 1),
+        Literal(8) -> guarded(new LiteralSlot(0), Overflow.FAIL, 1))) {
+      val columns = VarkaExpressionCompiler.compile(
+        Seq(out(MakeYMInterval(i, months))), withIntervals).get
+      assert(columns.outputs.asScala.toSeq === Seq(want), months)
+      assert(columns.outputTypes.asScala.toSeq === Seq(YearMonthIntervalType()))
+    }
+    assert(declineReason(MakeYMInterval(Literal(178956971), i), withIntervals) ===
       "checked int multiply whose operands do not rule out overflow")
   }
 
@@ -2125,13 +2138,14 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
       new IRYear(new IRTruncDateDynamic(inBound(0), new ColumnRef(1)))))
   }
 
-  test("declines year over a timestamp, which the analyzer casts") {
-    // GetDateField's input type is DateType, so year(timestamp) arrives as a Cast the compiler
-    // does not unwrap - only the identity DateType-to-DateType cast is transparent. It declines
-    // at the cast rather than at the extraction, exactly as dayofweek(timestamp) does today.
+  test("year over a timestamp's cast to DATE fuses with a time zone and declines with none") {
+    // GetDateField's input type is DateType, so year(timestamp) arrives as a Cast, to which the
+    // analyzer gives the session time zone. A cast that no analyzer saw has none, and declines.
     val ts = AttributeReference("t", TimestampType)()
-    val bound = Seq(out(Year(Cast(ts, DateType))))
-    assert(VarkaExpressionCompiler.compile(bound, Seq(ts)).isEmpty)
+    val zoned = Year(Cast(ts, DateType, Some("America/Los_Angeles")))
+    assert(VarkaExpressionCompiler.compile(Seq(out(zoned)), Seq(ts)).isPresent)
+    assert(declineReason(Year(Cast(ts, DateType)), childOutput :+ ts) ===
+      "a zone-aware expression with no time zone, which the analyzer sets")
   }
 
   test("unix_date/date_from_unix_date relabel rather than compiling to a node") {
@@ -3399,14 +3413,13 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
       Seq(out(DateAdd(d, Multiply(i, Literal(7), EvalMode.LEGACY)))), childOutput).isPresent)
   }
 
-  test("declines a divide, a modulo and a mixed operand") {
-    // All three reach the same reason, and that is the point: the arithmetic arms are guarded on
+  test("declines a divide and a mixed operand") {
+    // Both reach the same reason, and that is the point: the arithmetic arms are guarded on
     // the integral types, so anything else never enters them and declines as the unsupported
     // expression it is, rather than through an arithmetic-specific message. A bigint add fuses
-    // (VARKA-104).
+    // (VARKA-104), and so does an int modulo (VARKA-30).
     for (e <- Seq(
         Divide(i, Literal(2), EvalMode.LEGACY),
-        Remainder(i, Literal(7)),
         // An operand of the wrong type inside an arm the compiler does take. `intOperand` has
         // a reason of its own for this ("int arithmetic operand of type ..."), but a resolved
         // tree cannot reach it: `BinaryOperator` requires both operands to share a type, so an
@@ -3448,8 +3461,9 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
           EvalMode.LEGACY)))), childOutput).get.outputs.asScala.toSeq ===
       Seq(new IntArith(IntOp.SUB, Overflow.FAIL, new ColumnRef(0),
         new IntArith(IntOp.ADD, Overflow.WRAP, new ColumnRef(1), new LiteralSlot(0)))))
-    // An offset built from an operator no arm lowers still declines, with the offset's own
-    // reason rather than a generic one - the message names this position.
+    // An offset built from an operator the offset arm does not admit (it takes `+`, `-`, `*`
+    // and a negation) still declines, with the offset's own reason rather than a generic one -
+    // the message names this position.
     val partial = VarkaExpressionCompiler.compilePartial(
       Seq(out(DateAdd(d, Remainder(i, Literal(7)))), out(DateAdd(d, Literal(1)))),
       childOutput).get
@@ -3503,17 +3517,20 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
   test("i * INTERVAL '1' DAY leaves the date lane - the product widens to DAY TO " +
       "SECOND and the analyzer casts the date to a timestamp") {
     // The admission check's second finding: a multiplied interval is not a day interval,
-    // whatever the literal, so the resolver's timestamp branch takes the whole expression and
-    // it declines here on the cast, not on the offset. Recorded so the multiply form is not
-    // mistaken for a gap in this task's arm.
+    // whatever the literal, so the resolver's timestamp branch takes the whole expression, and
+    // it declines here on the product with an int column, not on the offset. Recorded so the
+    // multiply form is not mistaken for a gap in this task's arm. The resolver leaves the time
+    // zone to a later rule of the analyzer, without which the cast of the date declines first.
     val oneDay = Literal.create(java.time.Duration.ofDays(1), dayInterval)
     for (product <- Seq(Multiply(i, oneDay), Multiply(oneDay, i))) {
       val scaled = resolved(product)
       assert(scaled.dataType !== dayInterval, scaled)
-      val plus = resolved(Add(d, scaled))
+      val plus = resolved(Add(d, scaled)).transform {
+        case e: TimeZoneAwareExpression => e.withTimeZone("UTC")
+      }
       assert(plus.isInstanceOf[TimestampAddInterval], plus)
-      assert(intervalDeclineReason(plus) ===
-        "a TIMESTAMP plus a day-time interval is row 671's: not fused yet")
+      assert(intervalDeclineReason(plus) === "day-time interval factor is not a literal: " +
+        "a column factor needs the checked long multiply of row 104")
     }
   }
 
@@ -4064,6 +4081,179 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
     val day = Cast(dayEnd, LongType)
     assert(reasons(day, twoLane).isEmpty)
     assert(reasons(day, VarkaAdmission.NO_HOST_REFUSAL).isEmpty)
+  }
+
+  test("the conversions with the epoch decline on a two-lane host where they hold a 64-bit " +
+      "guard, or a division whose conversions fall back; the rest fuse") {
+    val twoLane = new VarkaAdmission(java.util.Set.of(), true)
+    val avx512 = VarkaEmitOptions.DEFAULTS.withUseAVX(VarkaEmitOptions.AVX512_LEVEL)
+    val avx2 = VarkaEmitOptions.DEFAULTS.withUseAVX(2)
+    val Seq(l, i, s, y, x, f, ts, ntz) = Seq(LongType, IntegerType, ShortType, ByteType,
+      DoubleType, FloatType, TimestampType, TimestampNTZType).zipWithIndex.map { case (t, k) =>
+        AttributeReference("epoch" + k, t)()
+      }
+    def reasons(e: Expression, admission: VarkaAdmission, o: VarkaEmitOptions): Seq[String] =
+      VarkaExpressionCompiler.declines(Seq(out(e)), Seq(l, i, s, y, x, f, ts, ntz), o,
+        admission).asScala.values.map(_.reason).toSeq
+    val guarded =
+      Seq(SecondsToTimestamp(l), MillisToTimestamp(l), SecondsToTimestamp(x), SecondsToTimestamp(f))
+    val divided = Seq(ts, ntz).flatMap(t => Seq(UnixSeconds(t), UnixMillis(t)))
+    // No mask and no division, so two lanes gain as the wider species do.
+    val free = Seq(MicrosToTimestamp(l), UnixMicros(ts), UnixMicros(ntz)) ++
+      Seq(i, s, y).flatMap(n =>
+        Seq(SecondsToTimestamp(n), MillisToTimestamp(n), MicrosToTimestamp(n)))
+    for (e <- guarded; o <- Seq(avx2, avx512)) {
+      assert(reasons(e, twoLane, o) === Seq(VarkaKernelPlan.TWO_LANE_EPOCH_COUNT_REASON), e)
+    }
+    for (e <- divided) {
+      for (o <- Seq(VarkaEmitOptions.DEFAULTS, avx2)) {
+        assert(reasons(e, twoLane, o) === Seq(VarkaKernelPlan.TWO_LANE_EPOCH_UNIT_REASON), e)
+      }
+      assert(reasons(e, twoLane, avx512).isEmpty, e)
+    }
+    for (e <- free) assert(reasons(e, twoLane, avx512).isEmpty, e)
+    for (e <- guarded ++ divided ++ free) {
+      assert(reasons(e, VarkaAdmission.NO_HOST_REFUSAL, avx512).isEmpty, e)
+    }
+    // At four lanes and no named level the plan refuses a double's conversion to a long.
+    val unknown = VarkaEmitOptions.DEFAULTS.withLanesOverride(4)
+    for (e <- Seq(SecondsToTimestamp(x), SecondsToTimestamp(f))) {
+      assert(reasons(e, VarkaAdmission.NO_HOST_REFUSAL, unknown)
+        .exists(_.contains("at an unknown emit level")), e)
+    }
+  }
+
+  test("timestamp_seconds and timestamp_millis guard a BIGINT count to the exact products and " +
+      "no narrower one") {
+    val l = AttributeReference("l", LongType)()
+    val i = AttributeReference("i", IntegerType)()
+    def root(e: Expression): VarkaVectorIR =
+      VarkaExpressionCompiler.compile(Seq(out(e)), Seq(l, i), VarkaEmitOptions.DEFAULTS)
+        .toScala.getOrElse(fail(s"$e declines")).outputs().get(0)
+    for ((e, bound) <- Seq(SecondsToTimestamp(l) -> 9223372036854L,
+        MillisToTimestamp(l) -> 9223372036854775L)) {
+      root(e) match {
+        case m: IntArith =>
+          assert(m.op === IntOp.MUL && m.mode === Overflow.WRAP)
+          assert(m.left === new GuardedRange(new ColumnRef(0, LaneType.LONG), -bound, bound))
+        case other => fail(s"$e compiles to $other")
+      }
+    }
+    for (e <- Seq(SecondsToTimestamp(i), MillisToTimestamp(i))) {
+      assert(root(e).asInstanceOf[IntArith].left ===
+        new WidenLane(new ColumnRef(0, LaneType.INT), LaneType.LONG), e)
+    }
+  }
+
+  test("a TIMESTAMP cast to an integral type declines on a two-lane host: the narrower targets " +
+      "always, BIGINT where the conversions fall back") {
+    // The range guard of a narrower target is a long-lane mask, slow at two long lanes with
+    // AVX512DQ too; the BIGINT cast is the division alone, which that feature makes fast.
+    val instant = AttributeReference("ts", TimestampType)()
+    val twoLane = new VarkaAdmission(java.util.Set.of(), true)
+    def reasons(e: Expression, admission: VarkaAdmission,
+        options: VarkaEmitOptions = VarkaEmitOptions.DEFAULTS): Seq[String] =
+      VarkaExpressionCompiler.declines(Seq(out(e)), Seq(instant), options,
+        admission).asScala.values.map(_.reason).toSeq
+    val avx2 = VarkaEmitOptions.DEFAULTS.withUseAVX(2)
+    val avx512 = VarkaEmitOptions.DEFAULTS.withUseAVX(VarkaEmitOptions.AVX512_LEVEL)
+    val declined = Seq(VarkaKernelPlan.TWO_LANE_INSTANT_CAST_REASON)
+    for (target <- Seq(LongType, IntegerType, ShortType, ByteType)) {
+      val e = Cast(instant, target)
+      for (o <- Seq(VarkaEmitOptions.DEFAULTS, avx2)) {
+        assert(reasons(e, twoLane, o) === declined, e)
+      }
+      assert(reasons(e, twoLane, avx512) === (if (target == LongType) Nil else declined), e)
+      for (o <- Seq(VarkaEmitOptions.DEFAULTS, avx2, avx512)) {
+        assert(reasons(e, VarkaAdmission.NO_HOST_REFUSAL, o).isEmpty, e)
+      }
+    }
+  }
+
+  test("a BIGINT cast to a TIMESTAMP declines on a two-lane host, for the selects that keep it " +
+      "at a long's ends; the narrower types' casts, one multiply, fuse") {
+    val twoLane = new VarkaAdmission(java.util.Set.of(), true)
+    for (source <- Seq(LongType, IntegerType, ShortType, ByteType)) {
+      val seconds = AttributeReference("s", source)()
+      val e = out(Cast(seconds, TimestampType))
+      def reasons(admission: VarkaAdmission): Seq[String] = VarkaExpressionCompiler.declines(
+        Seq(e), Seq(seconds), VarkaEmitOptions.DEFAULTS, admission).asScala.values
+        .map(_.reason).toSeq
+      assert(reasons(twoLane) === (if (source == LongType) {
+        Seq(VarkaKernelPlan.TWO_LANE_SECONDS_CAST_REASON)
+      } else {
+        Nil
+      }), e)
+      assert(reasons(VarkaAdmission.NO_HOST_REFUSAL).isEmpty, e)
+    }
+  }
+
+  test("a DOUBLE and a FLOAT cast to a TIMESTAMP decline on a two-lane host in every mode, for " +
+      "their guard, and a TIMESTAMP cast to either fuses; an unknown level refuses all") {
+    val twoLane = new VarkaAdmission(java.util.Set.of(), true)
+    val instant = AttributeReference("ts", TimestampType)()
+    val avx512 = VarkaEmitOptions.DEFAULTS.withUseAVX(VarkaEmitOptions.AVX512_LEVEL)
+    // At two lanes the default form of a double to a long is the scalar one, which needs no level.
+    val unknown = VarkaEmitOptions.DEFAULTS.withLanesOverride(4)
+    for (floating <- Seq(DoubleType, FloatType); mode <- EvalMode.values) {
+      val x = AttributeReference("x", floating)()
+      def reasons(e: Expression, admission: VarkaAdmission, o: VarkaEmitOptions): Seq[String] =
+        VarkaExpressionCompiler.declines(Seq(out(e)), Seq(instant, x), o, admission)
+          .asScala.values.map(_.reason).toSeq
+      val into = Cast(x, TimestampType, None, mode)
+      val from = Cast(instant, floating, None, mode)
+      assert(reasons(into, twoLane, avx512) ===
+        Seq(VarkaKernelPlan.TWO_LANE_FLOATING_INSTANT_REASON), into)
+      assert(reasons(from, twoLane, avx512).isEmpty, from)
+      for (e <- Seq(into, from)) {
+        assert(reasons(e, VarkaAdmission.NO_HOST_REFUSAL, avx512).isEmpty, e)
+        assert(reasons(e, VarkaAdmission.NO_HOST_REFUSAL, unknown)
+          .exists(_.contains("at an unknown emit level")), e)
+      }
+    }
+  }
+
+  test("the casts between a DECIMAL and a TIMESTAMP decline on a two-lane host, and those " +
+      "between a BOOLEAN and a TIMESTAMP fuse; a null test over one that cannot overflow fuses") {
+    val twoLane = new VarkaAdmission(java.util.Set.of(), true)
+    val instant = AttributeReference("ts", TimestampType)()
+    val x = AttributeReference("x", DecimalType(16, 9))()
+    val b = AttributeReference("b", BooleanType)()
+    def reasons(e: Expression, admission: VarkaAdmission): Seq[String] =
+      VarkaExpressionCompiler.declines(Seq(out(e)), Seq(instant, x, b), VarkaEmitOptions.DEFAULTS,
+        admission).asScala.values.map(_.reason).toSeq
+    val targets = Seq(DecimalType(12, 2), DecimalType(18, 6), DecimalType(20, 6),
+      DecimalType(38, 10))
+    for (e <- Cast(x, TimestampType) +: targets.map(Cast(instant, _))) {
+      assert(reasons(e, twoLane) === Seq(VarkaDecimalCompiler.TWO_LANE_READ_REASON), e)
+      assert(reasons(e, VarkaAdmission.NO_HOST_REFUSAL).isEmpty, e)
+    }
+    for (e <- Seq(Cast(instant, BooleanType, None, EvalMode.LEGACY),
+        Cast(b, TimestampType, None, EvalMode.LEGACY)); admission <- Seq(twoLane,
+        VarkaAdmission.NO_HOST_REFUSAL)) {
+      assert(reasons(e, admission).isEmpty, e)
+    }
+    for (to <- Seq(DecimalType(15, 2), DecimalType(20, 6))) {
+      assert(reasons(IsNull(Cast(instant, to)), VarkaAdmission.NO_HOST_REFUSAL).isEmpty, to)
+    }
+    // One whose guard nulls a lane or fails the batch is left to the row engine.
+    assert(reasons(IsNull(Cast(instant, DecimalType(12, 2))), VarkaAdmission.NO_HOST_REFUSAL)
+      .nonEmpty)
+  }
+
+  test("a DECIMAL cast to a TIMESTAMP declines where its division holds no present-day second") {
+    // The types of 16 to 18 digits whose magnitude, shifted by the digits dropped, reaches 2^52.
+    val guarded = Set((16, 7)) ++ (7 to 10).map((17, _)) ++ (7 to 13).map((18, _))
+    for (p <- 15 to 18; s <- 6 to p) {
+      val x = AttributeReference("x", DecimalType(p, s))()
+      val reasons = VarkaExpressionCompiler.declines(Seq(out(Cast(x, TimestampType))), Seq(x),
+        VarkaEmitOptions.DEFAULTS, VarkaAdmission.NO_HOST_REFUSAL).asScala.values.map(_.reason)
+      assert(reasons.toSeq === (if (guarded((p, s))) {
+        Seq(VarkaDecimalCastCompiler.INSTANT_WINDOW_REASON)
+      } else {
+        Nil
+      }), s"DECIMAL($p, $s)")
+    }
   }
 
   test("time_bucket of an NTZ value by two long divisions declines on a two-lane host whose " +

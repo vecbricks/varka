@@ -321,6 +321,10 @@ final class VarkaVectorWalk {
           VarkaHashLowering.emitHashStep(cb, n, dense, analysis, s, computed);
       case VarkaZoneNodes.ToLocal n ->
           VarkaZoneLowering.emitToLocal(cb, n, dense, analysis, s, computed);
+      case VarkaZoneNodes.ToInstant n ->
+          VarkaZoneLowering.emitToInstant(cb, n, dense, analysis, s, computed);
+      case VarkaZoneNodes.ToInstantKept n ->
+          VarkaZoneLowering.emitToInstantKept(cb, n, dense, analysis, s, computed);
       case DateDiff n -> {
         lane.requireInt(n);
         emitAndValidatedOp(cb, node, n.end(), n.start(), "sub", LANEWISE_VV,
@@ -626,7 +630,7 @@ final class VarkaVectorWalk {
    * it ("missing constant ... vlen_to=LoadI" under {@code PrintIntrinsics}, and the conversion
    * then runs as Java, `VARKA-28.md` 9.2).
    */
-  private static void emitConstantSpecies(CodeBuilder cb, Lane lane, Analysis analysis) {
+  static void emitConstantSpecies(CodeBuilder cb, Lane lane, Analysis analysis) {
     cb.getstatic(lane.vector, lane.speciesField(analysis.lanesOf(lane)), VECTOR_SPECIES);
   }
 

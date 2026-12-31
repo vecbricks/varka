@@ -121,7 +121,7 @@ public final class VarkaNodePropsSuite {
     }
     var records = new ArrayList<Class<?>>();
     leaves(VarkaVectorIR.class, records);
-    assertTrue(records.size() >= 62, "the walk found only " + records.size() + " records");
+    assertTrue(records.size() >= 64, "the walk found only " + records.size() + " records");
     for (Class<?> r : records) {
       Method own = r.getDeclaredMethod("props");
       assertEquals(VarkaNodeProps.class, own.getReturnType(), r.getSimpleName());

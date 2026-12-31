@@ -77,6 +77,7 @@ import org.apache.spark.sql.catalyst.expressions.Remainder;
 import org.apache.spark.sql.catalyst.expressions.Rint;
 import org.apache.spark.sql.catalyst.expressions.Round;
 import org.apache.spark.sql.catalyst.expressions.RuntimeReplaceable;
+import org.apache.spark.sql.catalyst.expressions.SecondsToTimestamp;
 import org.apache.spark.sql.catalyst.expressions.ShiftLeft;
 import org.apache.spark.sql.catalyst.expressions.ShiftRight;
 import org.apache.spark.sql.catalyst.expressions.ShiftRightUnsigned;
@@ -119,6 +120,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Int
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LaneType;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Overflow;
 import org.apache.spark.sql.catalyst.optimizer.NormalizeNaNAndZero;
+import org.apache.spark.sql.catalyst.util.DateTimeConstants;
 import org.apache.spark.sql.types.DataTypes;
 import org.apache.spark.sql.types.DecimalType;
 
@@ -473,11 +475,13 @@ final class VarkaNodeCompiler {
         // time_from_seconds over a floating value (VARKA-343, part 343b3): one guard on the
         // product in nanoseconds, then D2L.
         || (e instanceof StaticInvoke si && VarkaTimeCompiler.isTimeTarget(si)
-            && "timeFromSeconds".equals(si.functionName()))) {
+            && "timeFromSeconds".equals(si.functionName()))
+        // timestamp_seconds, which reads a floating count of seconds and answers a TIMESTAMP.
+        || e instanceof SecondsToTimestamp) {
       return Optional.empty();
     }
     // An expression over a TIMESTAMP is named by the row that fuses it, whether or not it
-    // has a floating side: a cast, months_between, timestamp_seconds of a double.
+    // has a floating side: a cast, months_between.
     Optional<String> zoned = VarkaZonedDeclines.reason(e);
     if (zoned.isPresent()) {
       return zoned;
@@ -1129,8 +1133,17 @@ final class VarkaNodeCompiler {
       if (t.laneType() != LaneType.LONG) {
         return sink.decline("a timestamp_ntz operand that is not on the long lane", c);
       }
-      return Optional.of((VarkaVectorIR) new NarrowLane(floorDivLong(t, MICROS_PER_DAY, sink)));
+      return Optional.of(dateOfLocal(t, sink));
     });
+  }
+
+  /**
+   * The date of {@code local}, a local time in microseconds, as {@link #dateOfNtz} has it: a
+   * {@code TIMESTAMP_NTZ}'s count, or a {@code TIMESTAMP} in the session time zone
+   * ({@link VarkaZoneCompiler#toLocal}).
+   */
+  static VarkaVectorIR dateOfLocal(VarkaVectorIR local, DeclineSink sink) {
+    return new NarrowLane(floorDivLong(local, MICROS_PER_DAY, sink));
   }
 
   /**
@@ -1167,6 +1180,47 @@ final class VarkaNodeCompiler {
   }
 
   /**
+   * {@code Math.floorDiv(x, unit)} over every long {@code x}, for the microseconds of a
+   * millisecond or of a second. {@link #floorDivLong} refuses both: their odd parts, 125 and
+   * 15,625, leave a shifted dividend past {@link ConstDivide}'s exact range. So the shifted count
+   * is cut in two, and only a remainder of 40 bits or fewer is divided.
+   *
+   * <p>With {@code unit = 2^k * m}, {@code y = x >> k}, {@code h = y >> 32}, {@code l} the low 32
+   * bits of {@code y} and {@code 2^32 = A * m + B}:
+   *
+   * <pre>floorDiv(x, unit) = floorDiv(h * 2^32 + l, m) = h * A + floorDiv(h * B + l, m)</pre>
+   *
+   * <p>{@code h} is at least {@code -K}, {@code K = 2^(31 - k)}, so adding {@code K * m} makes the
+   * last dividend non-negative, where the truncating division floors, and its quotient is
+   * {@code K} too great. Nothing here wraps. The split is the one vechrono's {@code EpochUnits}
+   * divides by. {@code long_divide.smt2} holds each step for both units.
+   */
+  static VarkaVectorIR floorDivUnit(VarkaVectorIR x, long unit, DeclineSink sink) {
+    if (unit != DateTimeConstants.MICROS_PER_MILLIS
+        && unit != DateTimeConstants.MICROS_PER_SECOND) {
+      throw VarkaErrors.illegalArgument("no split floor division by " + unit
+          + ": the divisor must be the microseconds of a millisecond or of a second");
+    }
+    int k = Long.numberOfTrailingZeros(unit);
+    long odd = unit >> k;
+    long low = 1L << 32;
+    long bias = 1L << (31 - k);
+    VarkaVectorIR high = new BitOp(BitOpKind.SHR, x, sink.longSlot(k + 32));
+    VarkaVectorIR rest = new IntArith(IntOp.ADD, Overflow.WRAP,
+        new IntArith(IntOp.ADD, Overflow.WRAP,
+            new IntArith(IntOp.MUL, Overflow.WRAP, high, sink.longSlot(low % odd)),
+            new BitOp(BitOpKind.AND, new BitOp(BitOpKind.SHR, x, sink.longSlot(k)),
+                sink.longSlot(low - 1))),
+        sink.longSlot(bias * odd));
+    // Above every dividend: the greatest high half's part, the bias and the low half.
+    long bound = bias * (low % odd + odd) + low;
+    return new IntArith(IntOp.ADD, Overflow.WRAP,
+        new IntArith(IntOp.MUL, Overflow.WRAP, high, sink.longSlot(low / odd)),
+        new IntArith(IntOp.SUB, Overflow.WRAP, new ConstDivide(rest, odd, bound),
+            sink.longSlot(bias)));
+  }
+
+  /**
    * The microsecond of the day of an NTZ count {@code t}, {@code Math.floorMod(t, D)}: the count
    * less its day times {@code D}. The product wraps only at the lowest day, where the difference
    * wraps back, so the result is exact modulo {@code 2^64} and lies in {@code [0, D)}; that it is
@@ -1178,8 +1232,9 @@ final class VarkaNodeCompiler {
   }
 
   /**
-   * The date of an NTZ count as a calendar node's day: {@code day}, the compiled
-   * {@code CAST(ntz AS DATE)} ({@link #dateOfNtz}'s narrowed quotient), held to
+   * The date of a local time as a calendar node's day: {@code day}, the compiled cast to
+   * {@code DATE} of a {@code TIMESTAMP_NTZ} or of a {@code TIMESTAMP}, whose narrowed quotient
+   * {@link #dateOfLocal} makes, held to
    * {@link VarkaRangeAnalysis#NTZ_MIN_DAYS} to {@code NARROW_MAX_DAYS}, so the calendar lowering,
    * exact over the narrowed range only, sees a day inside it, and a batch holding a live day
    * outside goes to the row engine. The floor leaves a year of room under
@@ -1188,6 +1243,27 @@ final class VarkaNodeCompiler {
    */
   static VarkaVectorIR ntzDay(VarkaVectorIR day) {
     return new GuardedRange(day, VarkaRangeAnalysis.NTZ_MIN_DAYS, VarkaChrono.NARROW_MAX_DAYS);
+  }
+
+  /**
+   * The whole {@code unit}s in {@code x} microseconds, truncated toward zero, for a unit of a day
+   * or a week: the value of {@link #truncDivLong}, three nodes shallower. With the unit being
+   * {@code 2^k * m}, a negative {@code x} is moved up by {@code 2^k - 1}, so that the shift by
+   * {@code k} rounds toward zero as {@link ConstDivide} by {@code m} does, and two truncating
+   * divisions by positive integers are one, by their product. The bias cannot overflow, and the
+   * shifted magnitude is at most {@code 2^50}. {@code long_divide.smt2} proves both.
+   */
+  static VarkaVectorIR wholeUnitsOf(VarkaVectorIR x, long unit, DeclineSink sink) {
+    if (unit != MICROS_PER_DAY && unit != 7 * MICROS_PER_DAY) {
+      throw VarkaErrors.illegalArgument("no proof of a short division of a long by " + unit
+          + ": the unit must be a day or a week");
+    }
+    int k = Long.numberOfTrailingZeros(unit);
+    VarkaVectorIR bias = new BitOp(BitOpKind.AND, new BitOp(BitOpKind.SHR, x, sink.longSlot(63)),
+        sink.longSlot((1L << k) - 1));
+    VarkaVectorIR shifted = new BitOp(BitOpKind.SHR,
+        new IntArith(IntOp.ADD, Overflow.WRAP, x, bias), sink.longSlot(k));
+    return new ConstDivide(shifted, unit >> k, (1L << (63 - k)) + 1);
   }
 
   /**

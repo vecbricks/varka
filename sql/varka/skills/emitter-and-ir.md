@@ -518,9 +518,11 @@ still a non-foldable, non-column offset expression" is how the next reader
 learns the fixture's purpose, and a stale one teaches the wrong thing.
 
 When you replace such a fixture, pick the replacement from the far side of the
-frontier and say so in the comment: `i % 7` is residual because integer
-division has no arm, and the comment says that rather than "not a kernel op",
-so the next task to lower `%` finds a sentence that tells it to look.
+frontier and say so in the comment: `i % 7` was residual because integer
+division had no arm, and the comment said that rather than "not a kernel op",
+so row 30, which lowers `%` over INT, found a sentence that told it to look.
+Its replacement, `int(string(i)) % 7`, is residual because no lane holds a
+STRING (VARKA-30), and its comments say that.
 
 ## A refusal shared by two positions carries one reason, and it can be true of only one
 
@@ -821,13 +823,14 @@ than a scalar loop (`VARKA-28.md` 9.3). Two causes, each found from the JIT rath
 
 ## The class-file cap on a method is met before it can be measured: the JDK refuses the class, and the emitter reads the refusal
 
-The IR caps (`MAX_FUSED_NODES` 64, `MAX_CHAIN_DEPTH` 16, and 64 for a long-lane tree at 256 bits or wider) bound what one kernel can carry, and
-the heaviest shapes they admit stop well short of the class-file format's caps of 65535 bytes of
-code in a method and 65535 constant pool entries. The heaviest ladder the op cap admits - sixty-two
-`add_months(d, k)` outputs - puts the legacy single epilogue at 49339 bytes, and a balanced
-`greatest` over thirty-two `add_months`, the heaviest single output, at 25629 bytes for its masked
-loop method; the constant pool stays in the hundreds either way (VARKA-87, step 5). So no test can
-reach those caps with an expression, and a test that claimed to would be pinning a shape's
+The IR caps (`MAX_FUSED_NODES` 64, and `MAX_CHAIN_DEPTH` 16, but 64 for a tree of the int lane alone
+and, at 256 bits or wider, 64 for a long-lane tree and 32 for one of both lanes) bound what one
+kernel can carry, and the heaviest shapes they admit stop well short of the class-file format's caps
+of 65535 bytes of code in a method and 65535 constant pool entries. The heaviest ladder the op cap
+admits - sixty-two `add_months(d, k)` outputs - puts the legacy single epilogue at 49339 bytes, and
+a balanced `greatest` over thirty-two `add_months`, the heaviest single output, at 25629 bytes for
+its masked loop method; the constant pool stays in the hundreds either way (VARKA-87, step 5). So no
+test can reach those caps with an expression, and a test that claimed to would be pinning a shape's
 current size, not the cap. `VarkaEmitBudget.overLimits` reads the caps from a `VarkaEmittedClass`
 measurement, and the test that pins the readings builds the measurement by hand. A change that
 raises the IR caps has to re-read this: past roughly 80 `add_months`-weight outputs the legacy

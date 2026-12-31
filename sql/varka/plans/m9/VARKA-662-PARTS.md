@@ -696,5 +696,6 @@ correction. Row 699's plan takes the second for two lanes.
 1. *Answer 8 of 28 November 2026*, that the loops' Java be generated in Varka's test sources, is
    not followed. (a) The default and the recommendation: 74 loops by hand over the library's tested
    forms, with no generator. (b) A generator in vechrono, about 900 lines more.
+   **Answered on 30 December 2026: (a).**
 2. *Question 4 of `VARKA-662.md` section 15*, which division the study times, lost both its
    candidates (section 3). The recommendation: withdraw it.
