@@ -456,3 +456,20 @@ run section 4's steps 4 and 5 again; replace the `fanout: PASSED` line in the bo
 over, or returns it.
 
 <!-- end of the generated plan -->
+
+## 9. Outcome
+
+To be written by the builder before the oracle runs (section 4, step 2).
+Keep the heading and the three fields. Write after each colon: what was built; each
+place where the plan was wrong or left a choice; each oracle run that failed, with its
+step and the fix. Write `none` where there is nothing to say.
+
+- Built: the arm, `truncateTime`, which `timeOfLocal` calls too, the two coverage rows, the census
+  claim, the new suite and the two benchmark sections listed as fusing. No Java ran on the machine
+  that wrote it, so that the cast fuses is read from the compiler; the generated files and every
+  suite are GitHub's to run. vechrono's `TruncatedTo` rounds a time down by a remainder, for the
+  units of `ChronoUnit` alone. The quotient and product stay, since they serve every power of ten
+  and are the tree that `time_trunc` and the casts of a timestamp already share.
+- Plan gaps: the narrowing cast beside an entry on the int lane does not decline: it takes a second
+  kernel, so the compiler suite asserts that.
+- Oracle failures: none; the oracle was not run, for it needs a JVM.
