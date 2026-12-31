@@ -315,8 +315,9 @@ an idle machine and refuse a busy one.
   `dev/varka_accel_bench.py run-all --help`
 - `dev/varka_nanos_costs.py`: which form of a nanosecond timestamp is the default for each class of
   operation (VARKA-662): `table` writes the cost table from the JMH results files of
-  `vecbricks/vechrono`, two runs a vector width, and refuses a loop that allocated, `check` holds the committed table to them, and
-  `rule` prints the defaults. `[no JVM]`
+  `vecbricks/vechrono`, two runs a CPU and vector width, `check` holds the committed table to them,
+  and `rule` prints the defaults. `table` writes nothing if any loop allocated a tenth of a byte a
+  value or more, and `rule` refuses a table that holds such a loop. `[no JVM]`
   `dev/varka_nanos_costs.py table origin/main:bench/results/<file> ...`
 - `dev/varka_canary/`: the Java probes and the per-host baselines that
   `dev/varka_bench_canary.sh` and `dev/varka_datapath.sh` run and read. `[data]`

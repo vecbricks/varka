@@ -170,12 +170,13 @@ FULL = re.compile(
 # reads a markdown file (a plan, a skill) checks its text, which no configuration changes. The
 # fan-out's cards, plans and ledger are read by `dev/varka_fanout.py` alone, in the docs job. A
 # post's figure is a script and the drawing it writes: `VarkaMethodNamesSuite` reads two of the
-# scripts for the names of methods, which no configuration changes either. The step budget and the
-# never-slower list are read by one tool each, no suite.
+# scripts for the names of methods, which no configuration changes either. The step budget, the
+# never-slower list and the nanosecond forms' cost table are read by one tool each, no suite.
 NONE = re.compile(
     r"\.md$|^docs/|^dev/|^\.github/|^sql/varka/plans/m\d+/fanout/"
     r"|^sql/varka/plans/figures/(fig[^/]+\.py|svg/fig[^/]+\.svg)$"
     r"|^sql/varka/ci/(step-budget|never-slower)\.tsv$"
+    r"|^sql/varka/plans/m9/results/VARKA-662/nanos_representation_costs\.tsv$"
 )
 # Benchmark-only code and its results: the `sql/varka/bench` module and the engine's JMH sources
 # and results, a benchmark class under any `src/test`, and a `benchmarks/` results file. No bin
@@ -1597,6 +1598,10 @@ class KindSelfTest(unittest.TestCase):
         ]
         for path in paths:
             self.assertEqual(kind([path]), "none", path)
+        # The nanosecond forms' cost table is one tool's; another table beside it is anybody's.
+        costs = "sql/varka/plans/m9/results/VARKA-662/nanos_representation_costs.tsv"
+        self.assertEqual(kind([costs]), "none")
+        self.assertEqual(kind([costs.replace("costs", "times")]), "full")
         self.assertEqual(kind(paths + ["a.md"]), "none")
         # With a suite the changed stage runs; deleting a benchmark needs nothing either.
         suite = "sql/core/src/test/scala/org/a/XSuite.scala"
