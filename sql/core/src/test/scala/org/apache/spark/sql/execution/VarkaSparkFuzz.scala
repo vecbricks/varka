@@ -41,7 +41,7 @@ import org.apache.spark.sql.catalyst.util.DateTimeUtils
  */
 object VarkaSparkFuzz {
 
-  /** One row of the coverage table; `zoned` if it reads the session time zone's offsets. */
+  /** One row of the coverage table; `zoned` if its switches hold the zone family's. */
   final case class CoverageRow(sql: String, executable: String, form: String,
       zoned: Boolean = false)
 
@@ -165,7 +165,10 @@ object VarkaSparkFuzz {
         e.get("switches").elements().asScala.exists(_.asText() == ZoneFamily))
     }
 
-  /** The switch of the rows that read a zone's offsets. */
+  /**
+   * The switch of the zone family. Most of its rows read the session time zone's offsets; a few
+   * name their zone, or, as a cut to the second does, need none.
+   */
   private val ZoneFamily = "spark.sql.codegen.varka.family.zone.enabled"
 
   /** The families the coverage table names, which the expected-errors list's rows cite. */
@@ -374,17 +377,17 @@ object VarkaSparkFuzz {
     new Random(seed ^ ZoneSalt).shuffle(Zones).apply(iteration % Zones.size)
 
   /**
-   * Whether `c`, composition `iteration`, is a zone composition, which has an output that reads its
-   * zone's offsets whatever its other rows are: seven in a row of every twenty-eight, less those
-   * whose zone has one offset for ever. Its zone columns lie in one year, whose changes a kernel
-   * covers.
+   * Whether `c`, composition `iteration`, is a zone composition, which has an output of the zone
+   * family whatever its other rows are: seven in a row of every twenty-eight, less those whose
+   * zone has one offset for ever. The columns that the family's rows read in a zone lie in one
+   * year, whose changes a kernel covers.
    */
   def zoneComposition(c: Case, iteration: Int): Boolean =
     (iteration / Zones.size) % 4 == 0 &&
       c.zone.exists(z => !DateTimeUtils.getZoneId(z).getRules.isFixedOffset)
 
   /**
-   * `c` with one more projection, a coverage row that reads the zone's offsets, at a random place.
+   * `c` with one more projection, a coverage row of the zone family, at a random place.
    * Both draws come from a stream of their own, so the rest of `c` is what it was without them.
    */
   private def withZoned(c: Case, rows: Seq[CoverageRow], seed: Long, iteration: Int): Case = {

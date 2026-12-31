@@ -653,9 +653,9 @@ class VarkaSparkFuzzSuite extends VarkaSparkDifferential {
     assert(drawn == (0 until 70).map(draw(rows, seed, _).zone.get))
   }
 
-  test("a zone composition holds an output that reads the zone, over a zone whose offset changes") {
+  test("a zone composition holds an output of the zone family, over a zone whose offset changes") {
     val zoned = rows.filter(r => r.zoned && r.form == "projection").map(_.executable).toSet
-    assert(zoned.nonEmpty, "no projection of the table reads a zone's offsets")
+    assert(zoned.nonEmpty, "no projection of the table is of the zone family")
     val drawn = (0 until 28).map(it => it -> draw(rows, seed, it)).filter { case (it, c) =>
       zoneComposition(c, it)
     }
