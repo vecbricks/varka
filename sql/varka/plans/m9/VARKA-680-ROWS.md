@@ -239,7 +239,10 @@ Part R1 is row 871; parts R2 and R3 are row 872. This file is the plan of both.
 
 ## 9. Outcome
 
-*Empty until R1 is measured.*
+*R1, 31 December 2026: written, not measured.* It is 3.2 with one addition. A script's writer thread
+can read on after its task freed the batch, and the writer reads by address, so the task's end
+closes the writer first; before, Arrow's own check raised there. The wide decimal's shifts are
+proved equal to `BigInteger.toByteArray` for every 128-bit value (z3), and its time is open.
 
 ## 10. The owner's decisions
 

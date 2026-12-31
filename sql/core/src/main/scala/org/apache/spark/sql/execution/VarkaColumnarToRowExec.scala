@@ -61,12 +61,12 @@ private[sql] trait VarkaFusedTransition extends ColumnarToRowTransition {
  * `DateDayVector` (or, for a day-offset column an `IntVector`), and the
  * projection is Varka-eligible (at least one entry compiles),
  * [[VarkaKernelEvaluator]] runs the fused kernel into freshly allocated Arrow
- * vectors. An all-fused projection writes that batch's rows a block at a time from the Arrow
- * buffers (`VarkaBlockRowWriter`); a mixed one merges at the row instead - forwarded and
- * residual entries are read and evaluated during the same per-row pass that produces the output
- * row, because materialising them into vectors just to read them back measured slower than
- * Janino (see `mergeProjection` below). The kernel batch is released as soon as its last row is
- * written, so only one is held at a time.
+ * vectors. An all-fused projection writes that batch's rows a block at a time (see
+ * `blockWriter`); a mixed one merges at the row instead - forwarded and residual entries are read
+ * and evaluated during the same per-row pass that produces the output row, because
+ * materialising them into vectors just to read them back measured slower than Janino (see
+ * `mergeProjection` below). The kernel batch is released as
+ * soon as its rows are written, so only one is held at a time.
  * Anything else - a non-Arrow batch, an empty batch, a kernel
  * failure - falls back to the standard per-row projection over the input batch, which is cheaper
  * here than materialising a batch just to read rows back out of it.
@@ -306,17 +306,17 @@ private[sql] class VarkaColumnarToRowEvaluatorFactory(
     // The two projections that turn batch rows into rows: the standard per-row (Janino)
     // projection, used as the fallback over the input columns it references, read once per row
     // (`VarkaInputRows`), and the copy projection that converts the result batch to rows,
-    // mirroring `ColumnarToRowEvaluatorFactory`, where `blockWriter` has no loop for some type.
+    // mirroring `ColumnarToRowEvaluatorFactory`.
     //
-    // Both, and the block writer, hand back their own `UnsafeRow`, rewritten on every call, and
-    // the rows are emitted as they come - uncopied, exactly as `ColumnarToRowExec` emits them. A
-    // `.copy()` per row would add an allocation plus a memcpy to the hot path for a guarantee
-    // this operator's consumers do not get from the standard path either. The projected row holds
-    // its own bytes rather than a view of the batch, so it also outlives the release of the
-    // kernel result batch it came from.
+    // Both hand back their own `UnsafeRow`, rewritten on every call, and the rows are emitted as
+    // they come - uncopied, exactly as `ColumnarToRowExec` emits them. A `.copy()` per row would
+    // add an allocation plus a memcpy to the hot path for a guarantee this operator's consumers
+    // do not get from the standard path either. The projected row holds its own bytes rather
+    // than a view of the batch, so it also outlives the release of the kernel result batch it
+    // came from.
     // All three projections are lazy: a task compiles only the ones its
-    // batches actually take - `toRow` on the all-fused kernel path without a block writer,
-    // `mergeProjection` on the mixed kernel path, `fallbackProjection` on the fallback path.
+    // batches actually take - `toRow` on the all-fused kernel path, `mergeProjection` on the
+    // mixed kernel path, `fallbackProjection` on the fallback path.
     private lazy val inputRows = new VarkaInputRows(projectList, childOutput)
     private lazy val fallbackProjection = UnsafeProjection.create(projectList, inputRows.attributes)
     private lazy val toRow = {
@@ -324,9 +324,9 @@ private[sql] class VarkaColumnarToRowEvaluatorFactory(
       UnsafeProjection.create(outputAttrs, outputAttrs)
     }
 
-    // Writes the rows of an all-fused batch, or null where a type has no loop there and `toRow`
-    // copies them one at a time. First asked for once a kernel batch is there, so its listener is
-    // added after the one that frees the batches, and runs before it: the last added runs first.
+    // Writes the rows of an all-fused batch in place of `toRow`, and hands them out uncopied too;
+    // null where a type has no loop there. First asked for once a kernel batch is there, so its
+    // listener is added after the one that frees the batches and runs before it, last added first.
     private lazy val blockWriter: VarkaBlockRowWriter = {
       val writer = VarkaBlockRowWriter.of(projectList.map(_.dataType).toArray, blockBytes)
       if (writer != null) {
@@ -347,7 +347,7 @@ private[sql] class VarkaColumnarToRowEvaluatorFactory(
     // The alternative (assembling a full output batch and reading it back) materialises the
     // residual columns into vectors for nothing; the head-to-head in `VARKA-12.md` 5
     // measured it at 0.5x-0.7x Janino end to end, which this shape recovers.
-    // None when every entry fuses: the fused batch is then the output, column for column.
+    // None when every entry fuses: the fused batch is then the output and `toRow` suffices.
     private lazy val mergeProjection: Option[UnsafeProjection] =
       kernels.partialPlan.toScala.flatMap { partial =>
         // Every entry the one kernel's, in order: the fused batch is the output. Several kernels
@@ -462,13 +462,10 @@ private[sql] class VarkaColumnarToRowEvaluatorFactory(
 
       private def runKernels(input: ColumnarBatch): Unit = {
         val batch = kernels.projectFused(input)
-        // `projectFused` has already registered the batch, and everything below can still throw:
-        // `mergeProjection` and `toRow` are lazy vals whose initialisers are Janino compiles.
-        // Without this the batch would stay registered until the task ended - and because a lazy
-        // val that throws re-runs its initialiser, the next batch would fail the same way and
-        // retain its own, so the retention grew with the partition instead of being bounded. The
-        // failure itself is handled upstream, where `serveBatch` counts it and falls back to the
-        // row path.
+        // The batch is registered, and everything below can still throw: `mergeProjection` and
+        // `toRow` are lazy vals whose initialisers are Janino compiles. Unreleased, the batch would
+        // stay until the task ended, and so would each later one, since a lazy val that throws runs
+        // its initialiser again. `serveBatch` counts the failure and takes the row path.
         try {
           nextRow = mergeProjection match {
             case Some(merge) =>
