@@ -1,6 +1,7 @@
 VARKA-680-ROWS: where the time of a row goes when the consumer of a projection reads rows.
 Probe: VarkaRowHandoverProbe on the scratch branch scratch-680-rows of the fork (121fe836430 for
-the first run, 03984397194 for the second), over master c17d85f4e7a, 256 bits, one task, 1 row in
+the first run, 03984397194 for the second, 401d3565b50 for the third), over master c17d85f4e7a,
+256 bits, one task, 1 row in
 10 null. m10k: 1000000 rows in batches of 10000; m1k: the same in batches of 1000; one: 10000 rows
 in one batch. An arm ends in rdd.count(). Values are milliseconds, which for m10k and m1k are also
 ns a row: the best of 21 rounds and, in brackets, the median, each the median over the JVMs; the
@@ -585,6 +586,88 @@ last number is the spread of the best over the JVMs. Each arm was warmed for one
   varka: columns, rows by the block      27.0 (27.8)   0.7
   varka: max, rows by the block          34.8 (35.2)   1.1
 
+== run 53019478852, job 1, Intel Xeon 6975P-C, 1200 rounds an arm, no profiler
+best, then the median of rounds 1-21, 22-100, 101-200, 201-400 and 401-1200
+-- long-count: date_add(d, 3)
+  spark: row path                        27.6    28.4   28.2   28.0   28.1   28.3
+  varka: columns, rows one at a time     21.1    22.5   22.3   21.8   21.8   22.1
+  varka: row node                        31.6    32.6   32.5   32.2   32.1   32.4
+  varka: columns, rows by the block      11.1    13.6   13.4   13.0   13.0   13.2
+-- long-count: CAST(l AS TIMESTAMP)
+  spark: row path                        28.4    29.1   29.1   29.0   29.1   29.1
+  varka: columns, rows one at a time     21.0    24.2   24.0   23.7   23.8   23.8
+  varka: row node                        32.8    34.0   34.1   33.8   33.9   33.9
+  varka: columns, rows by the block      13.1    14.5   14.4   14.3   14.2   14.3
+-- long-count: coalesce(d9, d9s4)
+  spark: row path                        60.7    61.8   62.2   62.0   62.4   61.7
+  varka: columns, rows one at a time     52.2    55.1   55.2   54.9   55.4   54.5
+  varka: row node                        64.4    67.1   67.3   67.0   67.5   66.6
+  varka: columns, rows by the block      17.0    19.4   19.5   19.2   19.6   18.9
+-- long-max: date_add(d, 3)
+  spark: max                             16.3    17.4   17.3   17.1   16.8   16.8
+  varka: max                             29.5    31.6   31.2   30.8   30.2   30.2
+  varka: max, generated rows             13.0    14.6   14.4   14.1   13.5   13.6
+  varka: max, rows by the block          11.8    13.3   13.0   12.8   12.3   12.3
+-- long-max: CAST(l AS TIMESTAMP)
+  spark: max                             17.9    18.6   18.5   18.5   18.5   18.4
+  varka: max                             31.1    32.2   32.1   32.0   32.0   31.9
+  varka: max, generated rows             14.2    15.3   15.3   15.3   15.1   15.1
+  varka: max, rows by the block          12.9    13.9   13.8   13.8   13.7   13.7
+-- long-max: coalesce(d9, d9s4)
+  spark: max                             36.7    37.4   37.7   37.7   37.5   38.5
+  varka: max                             65.4    67.1   67.2   67.1   66.9   68.2
+  varka: max, generated rows             33.8    35.4   35.7   35.7   35.4   36.4
+  varka: max, rows by the block          20.4    21.9   22.0   22.0   21.7   22.7
+-- long-alone-0: date_add(d, 3)
+  spark: row path                        24.7    29.3   27.3   26.4   26.1   25.8
+-- long-alone-1: date_add(d, 3)
+  varka: row node                        29.1    35.7   33.8   31.8   31.1   30.3
+-- long-alone-2: date_add(d, 3)
+  varka: columns, rows one at a time     18.3    24.1   22.0   20.0   19.8   19.0
+-- long-alone-3: date_add(d, 3)
+  varka: columns, rows by the block       9.1    13.6   13.2   10.4   10.2    9.9
+
+== run 53019478852, job 2, AMD EPYC 9V74, 1200 rounds an arm, no profiler
+best, then the median of rounds 1-21, 22-100, 101-200, 201-400 and 401-1200
+-- long-count: date_add(d, 3)
+  spark: row path                        34.1    37.5   36.4   35.7   35.5   35.2
+  varka: columns, rows one at a time     24.6    30.2   29.0   27.8   27.3   27.0
+  varka: row node                        38.2    43.0   41.6   40.5   40.0   39.7
+  varka: columns, rows by the block      20.6    25.7   23.9   23.1   22.7   22.4
+-- long-count: CAST(l AS TIMESTAMP)
+  spark: row path                        37.1    38.3   38.0   38.2   38.2   38.2
+  varka: columns, rows one at a time     27.6    29.2   28.9   29.0   28.8   28.8
+  varka: row node                        40.2    42.3   42.0   42.0   41.8   41.6
+  varka: columns, rows by the block      16.6    18.5   18.3   18.3   18.2   18.1
+-- long-count: coalesce(d9, d9s4)
+  spark: row path                        74.9    76.2   76.1   76.2   76.1   76.0
+  varka: columns, rows one at a time     59.5    61.5   61.3   61.2   61.2   61.1
+  varka: row node                        74.4    78.2   77.8   77.7   77.7   77.6
+  varka: columns, rows by the block      20.4    22.2   22.0   22.0   22.0   21.8
+-- long-max: date_add(d, 3)
+  spark: max                             18.4    20.6   20.3   20.1   20.0   19.3
+  varka: max                             33.6    36.9   36.5   35.9   35.6   35.0
+  varka: max, generated rows             14.3    17.4   16.7   16.2   16.0   15.4
+  varka: max, rows by the block          14.0    17.2   16.6   16.1   15.9   15.2
+-- long-max: CAST(l AS TIMESTAMP)
+  spark: max                             19.6    21.3   21.1   20.4   20.4   20.2
+  varka: max                             34.7    36.8   36.7   35.7   35.7   35.4
+  varka: max, generated rows             15.0    17.2   16.7   16.0   15.9   15.6
+  varka: max, rows by the block          13.6    15.7   15.4   14.5   14.4   14.1
+-- long-max: coalesce(d9, d9s4)
+  spark: max                             44.8    46.5   46.2   46.0   46.2   46.8
+  varka: max                             74.1    76.2   75.6   75.4   75.4   75.9
+  varka: max, generated rows             42.0    44.0   43.3   43.2   43.2   43.5
+  varka: max, rows by the block          22.6    24.1   23.7   23.5   23.5   24.1
+-- long-alone-0: date_add(d, 3)
+  spark: row path                        28.6    34.2   30.6   29.3   29.2   29.4
+-- long-alone-1: date_add(d, 3)
+  varka: row node                        32.4    43.8   37.0   35.3   35.0   34.0
+-- long-alone-2: date_add(d, 3)
+  varka: columns, rows one at a time     22.2    29.5   28.1   26.4   24.8   23.8
+-- long-alone-3: date_add(d, 3)
+  varka: columns, rows by the block      10.2    17.5   20.5   13.6   12.5   11.7
+
 == The gate itself, VarkaNeverSlowerBenchmark at 256 bits, shard 0, AMD EPYC 9V45, 112 projections
 gap: Varka less the row path, ns a row, the median over 3 JVMs of best less best. "left slow after
 a cut": projections whose Varka time, cut by that share, would still be over the row path's.
@@ -593,12 +676,16 @@ run 52997580073: slow 46; median gap of the slow 6.8
   row path, deciles of the best: 22.2 22.7 23.6 28.4 30.5 37.1 41.0 58.1 98.8
   left slow after a cut of 20, 25, 30, 35 percent: 28, 8, 2, 0
   row path under 26 ms: 39 slow of 40; at or over: 7 of 72
+  left slow after 30 percent: CAST(l AS DECIMAL(38, 4)), coalesce(d9, d9s4)
+  predicates: 47, slow: none; median of the best: row path 62.7, Varka 24.4
   the worst: CAST(l AS DECIMAL(38, 4)) +28.7; coalesce(d9, d9s4) +17.6; acosh(x) +10.1
 run 53004317245: slow 38; median gap of the slow 5.1
   Varka, deciles of the best: 27.5 28.3 29.6 30.0 30.8 31.4 31.9 32.7 40.6
   row path, deciles of the best: 23.5 24.3 25.4 30.8 32.0 38.9 43.7 60.7 101.3
   left slow after a cut of 20, 25, 30, 35 percent: 11, 2, 1, 0
   row path under 26 ms: 31 slow of 35; at or over: 7 of 77
+  left slow after 30 percent: CAST(l AS DECIMAL(38, 4))
+  predicates: 47, slow: year(ntz) = 2021 (planted); median of the best: row path 62.7, Varka 27.4
   the worst: CAST(l AS DECIMAL(38, 4)) +31.4; coalesce(d9, d9s4) +16.9; acosh(x) +9.1
 
 == The profile, run 53006349975, date_add(d, 3), JFR samples after the tables were built
@@ -606,3 +693,6 @@ Varka row node, 4329 samples: 62 percent in the iterator chain (JIteratorWrapper
 CompletionIterator 8.5, ColumnarBatch$1 11.5, scala Iterator$$anon$9 and $10 13.7).
 Row path, 3976 samples: BufferedRowIterator and its ArrayDeque 32, the rest over Arrow's reads and
 the two UnsafeRowWriters.
+row path in that JVM, 1200 rounds: best 36.1, median 37.2
+Varka row node in that JVM, 1200 rounds: best 38.7, median 40.0
+block writer in that JVM, 1200 rounds: best 11.8, median 13.0

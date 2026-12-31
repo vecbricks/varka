@@ -9,11 +9,13 @@ number is in `results/VARKA-680-rows.txt` unless another file is named. `CR` is
 
 The first run of the gate (52997580073, EPYC 9V45, 256 bits) called 46 of 112 projections slower
 than Spark's row path and none of the 47 predicates that are timed there as kernels. A second run
-(53004317245, same CPU model, its one slow predicate a planted one) called 38. G7 of `PLAN.md` asks that no fused shape be slower.
+(53004317245, same CPU model, its one slow predicate a planted one) called 38. G7 of `PLAN.md` says:
+"No fused shape is slower than the row path on a measured host; a shape that would be declines
+there."
 
 **The answer.** The kernel is not the cost: about 1 ns a row. Varka then hands its columns over as
 rows for 34 to 45 ns, about what Spark spends on reading the cache, computing and writing rows all
-together. Of that, 20 to 28 ns are a chain of nested iterators, not the copy. Writing the rows a
+together. The copy itself is 15 of them; the rest is a chain of nested iterators. Writing the rows a
 block at a time removes most of it, and beat Spark in all five shapes tried by the gate's method.
 
 ## 2. The admission check, done
@@ -35,9 +37,10 @@ steps are differences of arms timed in one JVM, rounded to 1 ns; the totals are 
 | **Varka:** the node's iterators around it | 20 | 18 | 13 |
 | **Varka, all** | 49.5 | 48.7 | 40.6 |
 
-Runs 53006349975 (Xeon) and 53014698730 (job 2 is the EPYC 7763, job 3 the 9V74; job 1, also a
-9V74, read 48.9 for Varka). Varka's own total differs by up to 10 ns between JVMs of one
-machine; the steps before it differ by under 3. That is why the last step is the least certain.
+Runs on the fork, `MaxGekk/spark`: 53006349975 (Xeon 8370C) and 53014698730 (job 2 is the EPYC
+7763, job 3 the 9V74; job 1, also a 9V74, read 48.9 for Varka). Varka's own total differs by up to
+10 ns between JVMs of one machine and the steps before it by under 3, so the last step is the least
+certain.
 
 The iterators are `CR:368-423`: `flatMap` over the batches, a `CompletionIterator`, `map(toRow)`, a
 `JIteratorWrapper` and `ColumnarBatch`'s own iterator. Each row passes `hasNext` and `next` of all
@@ -61,14 +64,20 @@ projection behind one flat iterator needs 29.7 on the Xeon in place of 49.5.
    Under 26 ms on the row path, 39 of 40 projections are slow; at or over it, 7 of 72.
 4. **Fixed costs are small.** With one batch of 10,000 rows Varka takes 4.5 ms and Spark 3.9: 0.6 ms
    a query, so 0.6 ns a row here. With batches of 1,000 rows the picture is the same.
-5. **Predicates pass** because their node reads rows by the selection bitmap and copies no output
-   column (`VarkaFilterColumnarToRowExec`), and because Spark's side pays for the same rows.
+5. **Predicates pass because of their query, not of a better node.** The gate times them as
+   `SELECT d, d2, i ... WHERE`, so Spark reads three columns and more for every row, 62.7 ms at the
+   median, while `VarkaFilterColumnarToRowExec` copies only the selected rows, 24.4. It copies them
+   one at a time too (`VarkaFilterExec.scala:628-660`). Under a generated consumer it is untimed.
 
 ### 2.3 Is the measurement fair?
 
 - **To Spark, yes.** Same data, same Arrow cache, same JVM and options. Arrow's bounds and null
   checks are on for both; with them off `date_add` reads 36.5 against 43.8, so they are not the
   cause. One arm alone in its JVM reads 40.6 against 49.3: the shared JVM is not the cause either.
+- **The loss is not a cold JVM.** The gate warms an arm for one second. Over 1,200 rounds (run
+  53019478852) the last 800 of `date_add` read 28.3 on Spark and 32.4 on Varka on a Xeon 6975P, and
+  35.2 and 39.7 on the 9V74. With one arm in the JVM both sides settle for longer and a third to a
+  half of the first gap goes, but 4 to 5 ns stay.
 - **It flatters Varka in one respect.** `rdd.count()` never reads a row, and it makes Spark write a
   row that a real query often does not. Under `SELECT max(v)` Spark's generated code reads the value
   directly: on the EPYC 7763 `date_add` takes 23.4 on Spark and 50.9 on Varka, more than twice.
@@ -78,9 +87,8 @@ projection behind one flat iterator needs 29.7 on the Xeon in place of 49.5.
 
 `m3/VARKA-19.md` 5 and 6 found the flat floor of about 25 ns on the laptop and kept fusing: no
 number at plan time tells winners from losers. `m10/SCOPE.md` item 13 names the two cures used below
-and guessed that the accessors carry the cost; its admission check was never run, and this is
-that check. `m10/VARKA-823.md` plans the block writer for the aggregate node, and
-leaves this node to item 13.
+and blames the accessors; its admission check was never run, and this is that check.
+`m10/VARKA-823.md` plans the block writer for the aggregate node and leaves this node to item 13.
 
 ## 3. The design
 
@@ -109,19 +117,25 @@ The first group is read by `count`, the second by `max`.
 |---|---|---|---|
 | A. flat iterator | 17 to 31 ns | about 44; the decimals stay | 150 |
 | B. block writer | 22 to 77 ns | all, if the wide decimal is written too | 550 |
-| C. generated transition | 32 to 62 ns under `max` | 18 to 38, by a 20 to 25 percent cut | 250 |
-| D. a kernel that writes rows | at most what B leaves, 13 to 20 ns | all | over 2000 |
+| C. generated transition | 32 to 62 ns under `max` | 18 to 38, by a 20 to 25 percent cut | 400 |
+| D. a kernel that writes rows | at most what B leaves, 13 to 22 ns | all | over 2000 |
 | E. decline cheap projections | to 1.0X at best | those on a list | 300 |
 
 "Of the 46 slow" is a projection onto the 9V45, where the probe has not run: a cut of 30 percent of
 Varka's time leaves 2 of the 112 slow, both decimals, and 35 percent leaves none. B cut 45 to 75
 percent on the 7763 and A 29 to 38.
 
-**Recommended: B first, then C where the consumer is generated code.** B is the only one that wins
-in all five shapes under `count`, and changes no plan. C is the only one that wins in all five under
-`max`. A is part of B. E is refused: it needs Spark's cost at plan time, which nothing gives (the
-weights of `VarkaPartialDecline` count operators, and both `date_add`, which loses, and `dayofweek`,
-which wins, are one), and it gives away gains of 1.5X and more that B gets from the same shapes.
+In the smaller JVMs of run 53019478852, with four arms in place of fourteen, B does better: under
+`max` it reads 12.3, 13.7 and 22.7 on the Xeon 6975P for the first, second and fourth shape, where
+Spark reads 16.8, 18.4 and 38.5 and C 13.6, 15.1 and 36.4. The 9V74 says the same.
+
+**Recommended: B, and C only if the gate still finds a loss under `max` after it.** B wins in all
+five shapes under `count` on every CPU tried and changes no plan. Under `max` its cheapest shapes
+win or lose by what else the JVM has run, where C won in every shape but the wide decimal (3.3). A
+is part of B. E is refused: it needs Spark's cost at plan time, which nothing gives (the weights of
+`VarkaPartialDecline` count operators, `VarkaEmitCost` predicts a method's bytes, and both
+`date_add`, which loses, and `dayofweek`, which wins, are one), and it gives away gains of 1.5X and
+more that B gets from the same shapes.
 
 ### 3.2 Part R1: the block writer
 
@@ -130,34 +144,44 @@ which wins, are one), and it gives away gains of 1.5X and more that B gets from 
   validity buffers by address. One reused `UnsafeRow` is pointed at each. It is the layout of
   `m10/VARKA-823.md` 3.1 and 3.2; the block size is that plan's choice, not measured.
 - One loop for each width: 1 bit, 1, 2, 4, 8 bytes, the low 8 of a decimal's 16, and all 16 for a
-  decimal over 18 digits, by 823's formula. A null's word is 0, and a narrow value leaves the rest
-  of its word 0, as `UnsafeRowWriter.java:144-181` does: rows are compared and hashed by bytes.
+  decimal over 18 digits, by 823's formula. A narrow value leaves the rest of its word 0 and a
+  null's word is 0 (`UnsafeRowWriter.java:144-181`), **except a null decimal over 18 digits**, whose
+  word keeps the slot's offset, `slot << 32`, over 16 zero bytes (`:197-223`). Rows are compared and
+  hashed by bytes, so each of these matters.
 - `CR` returns one iterator that holds the batch, the block and the position, in place of the five.
   It releases a batch when its last row has been *written*; the task listener still closes the rest.
   The mixed projection and the fallback keep their projections and use the same flat iterator.
-- **A row lives until the next one is asked for**, as today; a consumer that keeps one copies it.
+- **A row lives until the next `next()`**, as today; a consumer that keeps one copies it. So only
+  `next()` fills the block, never `hasNext()`, which a consumer may call while it reads the last
+  row.
 - A type without a loop, or a big-endian host, takes the projection behind the flat iterator.
 
-### 3.3 Part R2: generated consumers
+### 3.3 Part R2: generated consumers, if prediction 3 of 6.1 leaves a loss
 
-`RULE:134` turns every `ColumnarToRowExec(VarkaProjectExec)` into the row node. Where every entry of
-the projection fuses and the parent will be generated code, it leaves the pair as it is; Spark's
-transition then joins the parent's stage and no row is written. The batch lives until the next one
-is pulled, and the generated loop pulls after its last row, which is what Spark's own readers rely
-on. Exceptions that keep the row node with R1: a mixed projection (its residual entries are evaluated at
-the row, `CR` `mergeProjection`), and an output decimal over 18 digits, where C read 78.3 against
-Spark's 36.6 on the Xeon. The price: a batch the kernel declines is projected into columns and
-read back, which the row node avoids; R2 measures it.
+`RULE:134` turns every `ColumnarToRowExec(VarkaProjectExec)` into the row node, bottom-up, so it
+cannot see the parent there. R2 adds a second pass after it that matches from the parent: a node
+that `CollapseCodegenStages` will generate code for (`WholeStageCodegenExec.scala:1227-1242`: its
+own `supportCodegen`, no expression without generated code, not too many fields; that test becomes
+visible to the rule rather than copied). Under such a parent a row node goes back to
+`ColumnarToRowExec` over its `columnarSibling`, joins the parent's stage, and no row is written.
+
+- An exchange or a sink is no such parent, so under adaptive execution the root of a stage keeps the
+  row node and R1. If the test errs, the answers are the same and the cost is candidate C's.
+- The batch lives until the next one is pulled, and the generated loop pulls after its last row,
+  which is what Spark's own readers rely on.
+- Kept as row nodes: a mixed projection, whose residual entries are evaluated at the row, and an
+  output decimal over 18 digits, where C read 78.3 against Spark's 36.6 on the Xeon.
+- The price: a batch the kernel declines is projected into columns and read back. R2 measures it.
 
 ### 3.4 Part R3: the gate sees it
 
-A second pair of arms for each projection, under `max(v)` or `bit_xor(hash(v))` where `max` has no
-such type, so that a loss under a generated consumer cannot hide.
+A second pair of arms for each projection and each predicate, under `max(v)`, or `bit_xor(hash(v))`
+where `max` has no such type, so that a loss under a generated consumer cannot hide.
 
 ### 3.5 What is deliberately unchanged
 
-Predicates and their row node; `VarkaProjectExec`; the aggregate's writer (row 823), which should
-share R1's loops when it is built; every emitted kernel.
+The filter's row node, until R3 has timed it under `max`; `VarkaProjectExec`; the aggregate's writer
+(row 823), which should share R1's loops when it is built; every emitted kernel.
 
 ## 4. Files
 
@@ -165,7 +189,8 @@ share R1's loops when it is built; every emitted kernel.
 |---|---|
 | `VarkaBlockRowWriter.java`, new, and its suite | R1: the loops |
 | `CR` | R1: the flat iterator, the writer where the types allow |
-| `RULE`, `VarkaColumnarToRowExecSuite` | R2 |
+| `RULE`, `WholeStageCodegenExec.scala` (visibility), `VarkaColumnarToRowExecSuite` | R2 |
+| `VarkaDifferentialSuite`, `VarkaSqlBenchmarkBase` and about 17 more that match the node | R2 |
 | `VarkaNeverSlowerBenchmark.java`, `dev/varka_never_slower.py` | R3 |
 
 ## 5. Tests, and what each is for
@@ -175,6 +200,7 @@ share R1's loops when it is built; every emitted kernel.
 - Wide decimals at the powers of two, their neighbours and both signs: the shortest big-endian form.
 - A consumer that stops early, a kernel that fails in the second batch, a task that is killed: no
   vector is left open. Catches a release tied to the last row *read*.
+- The last row of a block and of a batch, read again after `hasNext()`: catches a fill in `hasNext`.
 - `collect`, a sort, a shuffle and a join over the node: catches a consumer that kept a row.
 - R2: the plan under a generated and under another parent, with adaptive execution on and off, and
   the answers of both; a declined batch in the middle of a partition.
@@ -188,29 +214,37 @@ on record. `VarkaThroughputBenchmark`'s row-consumer sections on one CPU model, 
 
 1. R1: no projection in the gate's shard 0 is slow at 256 bits, on any CPU of section 2.
 2. R1: one fixed-width column takes under 28 ns on the EPYC 7763 where it takes 49 to 51 today.
-3. R1 alone: under `max`, some one-column shapes stay slower than Spark. If none does,
-   R2 is dropped.
+3. R1 alone: under `max` no shape is slower than Spark by more than the gate's band, except a few of
+   the cheapest one-column shapes on the EPYC 7763. If there are none, R2 is dropped.
 4. R2: under `max` every shape of 3.1 is faster than Spark.
 
 ## 7. Risks
 
-1. The 4-byte loop is sometimes slow: `date_add` takes 26.6 where the 8-byte cast takes 21.4, and
-   JVMs differ by up to 9 ns. The cause is unknown; R1 reads the compiled loops before it is
-   benchmarked. Even the slow reading beats Spark under `count`.
+1. B is unstable at both widths: on the EPYC 7763 the 8-byte cast differs by 9 ns between JVMs, and
+   `date_add` is steadily at the slow end. The cause is unknown; R1 reads the compiled loops of both
+   widths before it is benchmarked. The slow readings still beat Spark under `count`.
 2. *Guesses, not measured:* the wide decimal in R1 (the copy costs over 100 ns today, and shifts
    should cost a few); mixed projections; 128 and 512 bits; more than four columns.
 3. 32 KB more a task. One array, reused.
 
 ## 8. Sequencing
 
-R3's arms, R1, the gate's run, then R2. R1 and R2 are each one pull request under 1000 lines and
-need nothing from each other. No row of the gate's slow list should be filed before R1: the slow
-projections have one cause.
+1. The slow projections go on `never-slower.tsv` with R1's row as their owner, so that the gate can
+   fail on a new loser meanwhile (`VARKA-680.md` 3.3). They have one cause and need one row.
+2. R3's arms, whose losses R2's row owns. Then R1 and the gate's run.
+3. R2, only after that run, since prediction 3 may drop it. Each part is one pull request.
 
-## 9. The owner's decisions
+## 9. Outcome
+
+*Empty until R1 is measured.*
+
+## 10. The owner's decisions
 
 1. **Which row owns this?** (a) New rows in milestone 9 for R1 and R2, because G7 cannot hold
    without them; (b) milestone 10's SCOPE item 13, with the slow projections listed until then.
    *Recommended: (a).* Default if unanswered: (a).
-2. **Does the gate also judge `max`?** (a) Yes, R3; (b) no, a row consumer stays `count`.
-   *Recommended: (a)*, though more rows fail until R2 is in.
+2. **Until R1 is in, do the slow shapes stay fused?** G7 says a slower shape declines. (a) They stay
+   fused and listed; (b) a decline by a list, taken out again by R1. *Recommended: (a)*: (b) is 300
+   lines to be removed, and the count of losers changed by 8 between two runs. Default: (a).
+3. **Does the gate also judge `max`?** (a) Yes, R3; (b) no, a row consumer stays `count`.
+   *Recommended: (a)*, though more rows fail until R1 is in. Default: (a).
