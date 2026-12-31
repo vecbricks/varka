@@ -20,6 +20,7 @@ package org.apache.spark.sql.execution
 import java.io.File
 import java.nio.charset.StandardCharsets
 import java.nio.file.Files
+import java.time.Instant
 
 import scala.jdk.CollectionConverters._
 
@@ -30,13 +31,15 @@ import org.apache.arrow.vector.types.pojo.ArrowType
 
 import org.apache.spark.TaskContext
 import org.apache.spark.sql.QueryTest
-import org.apache.spark.sql.catalyst.expressions.{Add, Alias, AttributeReference, CaseWhen, Cast, Coalesce, DateAdd, DateAddYMInterval, EqualNullSafe, GreaterThan, Greatest, If, In, IsNull, LessThan, Literal, NamedExpression, NextDay, Remainder, TruncDate, Year}
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.{VarkaDebugInfoReader, VarkaMatrix, VarkaReproduction, VarkaShapeCache, VarkaShapeKey}
+import org.apache.spark.sql.catalyst.expressions.{Add, Alias, AttributeReference, CaseWhen, Cast, Coalesce, DateAdd, DateAddYMInterval, EqualNullSafe, GreaterThan, Greatest, Hour, If, In, IsNull, LessThan, Literal, NamedExpression, NextDay, Remainder, TruncDate, Year}
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.{VarkaDebugInfoReader, VarkaEmissionEvent, VarkaJfrTestSupport, VarkaMatrix, VarkaReproduction, VarkaShapeCache, VarkaShapeKey, VarkaZoneLadder}
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.ZoneForm
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMatrix.PinsDefaults
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaTestWatchdog
 import org.apache.spark.sql.catalyst.util.DateTimeUtils
 import org.apache.spark.sql.execution.varka.{VarkaBatchDeclined, VarkaKernelRunner}
 import org.apache.spark.sql.execution.vectorized.OnHeapColumnVector
+import org.apache.spark.sql.internal.SQLConf
 import org.apache.spark.sql.test.SharedSparkSession
 import org.apache.spark.sql.types.{DateType, IntegerType, StringType, TimestampType,
   YearMonthIntervalType}
@@ -307,6 +310,71 @@ class VarkaKernelEvaluatorSuite extends QueryTest with SharedSparkSession with V
         kernels.release(kernels.project(input))
       }
       assert(VarkaShapeCache.hitCount + VarkaShapeCache.missCount === lookups)
+    }
+  }
+
+  test("a zoned projection's plan and its first batches build no class twice") {
+    val ts = AttributeReference("ts", TimestampType)()
+    val zone = "America/Los_Angeles"
+    val previous = VarkaColumnarToRowExec.currentEmitOptions
+    // A group budget no other test takes, so that these shapes are this test's alone.
+    val options = VarkaMatrix.base.withZoneForm(ZoneForm.LADDER)
+      .withGroupBudget(VarkaMatrix.base.groupBudget + 1)
+    VarkaColumnarToRowExec.setEmitOptionsForTesting(options)
+    try {
+      withSQLConf(SQLConf.VARKA_WARMUP_ENABLED.key -> "false") {
+        SQLConf.withExistingConf(spark.sessionState.conf) {
+          withTask { (_, completeTask) =>
+            val allocator =
+              ArrowUtils.rootAllocator.newChildAllocator("varka-zoned", 0, Long.MaxValue)
+            // Spanning no change of offset, one, and three: ONE, STEPS_2 and STEPS_8.
+            val spans = Seq(("2021-06-01", "2021-08-01"), ("2021-02-01", "2021-04-01"),
+              ("2021-01-01", "2022-06-01"))
+            val batches = spans.map { case (from, to) =>
+              val vector = new TimeStampMicroTZVector("ts", allocator, zone)
+              vector.allocateNew(2)
+              Seq(from, to).zipWithIndex.foreach { case (day, i) =>
+                vector.set(i, DateTimeUtils.instantToMicros(Instant.parse(s"${day}T00:00:00Z")))
+              }
+              vector.setValueCount(2)
+              new ColumnarBatch(Array[ColumnVector](new ArrowColumnVector(vector)), 2)
+            }
+            try {
+              val kernels = new VarkaKernelEvaluator(
+                Seq(Alias(Hour(ts, Some(zone)), "h")()), Seq(ts), false, "Test", None,
+                VarkaExecMetrics.NONE, VarkaSessionEmit.DEFAULTS, false, false)
+              // The cache's build count is the whole JVM's, so the builds are read from the
+              // emission events of this plan's shapes: the plan and the batches both emit.
+              val (_, events) = VarkaJfrTestSupport.withJfrRecording(classOf[VarkaEmissionEvent]) {
+                for (batch <- batches) {
+                  assert(kernels.canRun(batch))
+                  kernels.release(kernels.project(batch))
+                }
+              }
+              val plan = kernels.partialPlan.get.fused
+              // Whether each emission of the form's shape defined a class or only admitted it.
+              def emissions(form: ZoneForm): Seq[Boolean] = {
+                val hash = VarkaShapeCache.shapeHash(new VarkaShapeKey(plan.outputs,
+                  plan.inputOrdinals.size, plan.numLiterals,
+                  VarkaColumnarToRowExec.emitOptions(VarkaSessionEmit.DEFAULTS)
+                    .withZoneForm(form), false))
+                events.filter(_.getString("shapeHash") == hash).map(_.getBoolean("defined")).sorted
+              }
+              // The plan admits the widest rung, which its first batch defines from those bytes;
+              // the other rungs are built by the batch that needs them; none under the ladder.
+              assert(VarkaZoneLadder.RUNGS.asScala.toSeq.map(emissions) ===
+                Seq(Seq(true), Seq(true), Seq(false, true)))
+              assert(emissions(ZoneForm.LADDER) === Nil)
+              completeTask()
+            } finally {
+              batches.foreach(_.close())
+              allocator.close()
+            }
+          }
+        }
+      }
+    } finally {
+      VarkaColumnarToRowExec.setEmitOptionsForTesting(previous)
     }
   }
 

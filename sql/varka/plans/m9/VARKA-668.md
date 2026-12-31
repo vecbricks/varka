@@ -92,7 +92,7 @@ Each card is in `fanout/`, with the plan `dev/varka_fanout.py` wrote from it, bu
 | e | `VARKA-668-day-shifts` | 2 | no | a |
 | f | `VARKA-668-fractional-second` | 3 | one arm and one method | a |
 | g | `time_bucket` by a width under a day, by hand and not by a card | 1 | one arm | the stack |
-| h | baseline sections: `datediff(ts@, ts2@)`, `date_add(ts@, 1)`, `add_months(ts@, 1)`, `extract(SECOND FROM ts@)`; each adds two to `sectionCount` of the queries suite, 88 today. The prose of `docs/sql-varka.md`, which no card may edit: "The calendar fields ... for now" goes from what the row engine takes | 0 | no | a, at once |
+| h | baseline sections, on `varka-668h-baseline-sections`: `datediff(ts@, ts2@)`, `date_add(ts@, 1)`, `add_months(ts@, 1)`, `extract(SECOND FROM ts@)`, `time_bucket(INTERVAL '1' DAY, ts@)` for part i, and `minute(t@)` and `second(t@)` of a `TIME`; two sections each, 102 in the queries suite. From master and before the kernels, so that its run is a baseline. The prose of `docs/sql-varka.md`, which no card may edit: "The calendar fields ... for now" goes from what the row engine takes, with part a | 0 | no | nothing |
 | i | `time_bucket` by whole days, at full strength, with a build sheet of its own first | 0 | one arm | 670b, for its reviewed `ToInstantKept` trees |
 
 Part g is no card because its benchmark section needs a judgement: the arithmetic is refused at two
@@ -144,6 +144,14 @@ hold G7's bar: at least 5 times the row path where the kernel reads the zone.
 2. `dayofweek` and `weekday` are the fastest, `weekofyear` the slowest of the fields.
 3. No section is slower than the row path at 128 bits. If one is, its form declines at two lanes
    by name and the card's pair is claimed `ltz^`, which G1 does not count.
+
+Of part h's sections, registered before their run:
+
+4. `datediff`, `date_add` and `add_months` pass 5 times at 256 bits, as `day` does. `datediff`
+   gains most: Spark finds two local dates a row.
+5. `minute` and `second` of a `TIME` divide by a long constant twice, as `hour(ntz)` does, and at
+   128 bits come within a tenth of their row path. If one is slower, it declines at two lanes
+   without AVX512DQ by name.
 
 ## 7. Risks
 

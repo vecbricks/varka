@@ -890,15 +890,15 @@ public sealed interface VarkaEmitOption
           VarkaEmitOptions::mathPortCos, Builder::mathPortCos,
           new FlagTag("noPortCos", false), Subject.DEFAULTS, Optional.of(MathUnary.class)),
       // A machine choice (682): how many changes of a zone's offset one batch may span. The steps
-      // cost every row, by an amount that depends on the vector width, and spare a decline. Only
-      // the zone nodes read it, so no general draw has it. Its tag keeps the defaults' rendering
-      // empty.
-      new Choice<>("zoneForm", Reason.MACHINE, ZoneForm.class, ZoneForm.STEPS_2,
+      // cost every row, by an amount that depends on the vector width, and spare a decline; under
+      // the default the evaluator takes them per batch. Only the zone nodes read it, so no general
+      // draw has it. Its tag keeps the defaults' rendering empty.
+      new Choice<>("zoneForm", Reason.MACHINE, ZoneForm.class, ZoneForm.LADDER,
           VarkaEmitOptions::zoneForm, Builder::zoneForm, new ChoiceTag("zoneForm="),
           Optional.of(VarkaVectorIR.Zoned.class)),
       // A machine choice (682): how a step is written, by a blend of the offset after its change
       // or by a masked add of the difference it makes. The answers are the same. Its two values
-      // differ under a zoneForm with steps, which the default is.
+      // differ under a zoneForm with steps, which the default's admission form is.
       new Choice<>("zoneStep", Reason.MACHINE, ZoneStep.class, ZoneStep.BLEND,
           VarkaEmitOptions::zoneStep, Builder::zoneStep, new ChoiceTag("zoneStep="),
           Optional.of(VarkaVectorIR.Zoned.class)));

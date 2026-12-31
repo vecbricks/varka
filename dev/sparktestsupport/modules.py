@@ -159,7 +159,8 @@ varka_docs_regexes = (
     # The detail files behind the pointers of sql/varka/AGENTS.md, the tool index among them,
     # which the bare `.agents/*.md` pattern of `ignored_file_patterns` would otherwise drop.
     r"sql/varka/\.agents/",
-    r"sql/varka/plans/",
+    # Not the nanosecond admission table: a Varka suite holds it to Spark, so it is code.
+    r"sql/varka/plans/(?!m\d+/nanos_admission\.tsv$)",
     r"sql/varka/skills/",
     # The demos' committed outputs are results files the quote check reads.
     r"sql/varka/demo/",
@@ -193,6 +194,9 @@ varka_docs_regexes = (
 # sources add them, which `is-changed.py -m varka-docs` reads.
 varka_docs_check_regexes = (
     r"sql/varka/(width_audit|emitted_bytes)\.json$",
+    # The admission table (VARKA-661): the docs job's census reads it, and a catalyst suite
+    # holds it to Spark.
+    r"sql/varka/plans/m\d+/nanos_admission\.tsv$",
     # The row records' tool and the merge demonstration (VARKA-653): the docs job runs their
     # cases, and every test JVM runs the tool, so a change to either is code.
     r"dev/varka_rows(_demo)?\.py$",
@@ -426,6 +430,10 @@ def varka_change_scope(filenames) -> str:
     'spark'
     >>> varka_change_scope(["sql/varka/emitted_bytes.json"])
     'scoped'
+    >>> varka_change_scope(["sql/varka/plans/m9/nanos_admission.tsv"])
+    'scoped'
+    >>> varka_change_scope(["sql/varka/plans/m9/census.tsv"])
+    'docs'
     >>> varka_change_scope(["sql/varka/papers/neri-schneider-2022.md"])
     'none'
     >>> varka_change_scope([])
@@ -871,6 +879,8 @@ catalyst = Module(
         r"sql/varka/emitted_bytes\.json$",
         r"sql/varka/emit_cost_audit\.json$",
         r"sql/varka/width_audit\.json$",
+        # Spark's answers on the nanosecond types (`VarkaNanosAdmissionSuite`).
+        r"sql/varka/plans/m\d+/nanos_admission\.tsv$",
         # The row records' tool, which every test JVM runs (VARKA-653).
         r"dev/varka_rows\.py$",
     ],

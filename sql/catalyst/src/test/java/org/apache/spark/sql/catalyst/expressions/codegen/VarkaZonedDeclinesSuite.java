@@ -157,8 +157,6 @@ public final class VarkaZonedDeclinesSuite {
         later("CAST(TIMESTAMP AS DECIMAL(18,6))", 669));
     casts.put(parse("CAST(ts AS DECIMAL(20, 6))"),
         later("CAST(TIMESTAMP AS DECIMAL(20,6))", 669));
-    casts.put(parse("CAST(d AS TIMESTAMP)"), later("CAST(DATE AS TIMESTAMP)", 690));
-    casts.put(parse("CAST(ntz AS TIMESTAMP)"), later("CAST(TIMESTAMP_NTZ AS TIMESTAMP)", 690));
     casts.put(parse("CAST(ts AS TIMESTAMP_NTZ)"), later("CAST(TIMESTAMP AS TIMESTAMP_NTZ)", 669));
     casts.put(VarkaSqlResolve.parseAsWritten("CAST(t AS TIMESTAMP)", COLUMNS),
         later("CAST(TIME(6) AS TIMESTAMP)", 669));
@@ -181,8 +179,6 @@ public final class VarkaZonedDeclinesSuite {
     // The cast to DATE fuses, and says nothing of the range of the day it gives.
     put(forms, "day producer the calendar range analysis does not bound",
         "year(ts)", "last_day(ts)", "date_part('YEAR', ts)");
-    put(forms, later("CAST(DATE AS TIMESTAMP)", 690), "d < ts");
-    put(forms, later("CAST(TIMESTAMP_NTZ AS TIMESTAMP)", 690), "ntz < ts");
     put(forms, later("the fractional second of a TIMESTAMP", 668), "extract(SECOND FROM ts)");
     put(forms, later("time_bucket of a TIMESTAMP", 668), "time_bucket(INTERVAL '1' HOUR, ts)");
     put(forms, later("date_trunc", 670), "date_trunc('HOUR', ts)");
@@ -195,7 +191,7 @@ public final class VarkaZonedDeclinesSuite {
         "try_make_timestamp(i, i, i, i, i, i)", "make_timestamp_ltz(i, i, i, i, i, i)",
         "make_timestamp(d, t)", "make_timestamp_ltz(d, t)", "try_make_timestamp(d, t)");
     put(forms, later("TIMESTAMP minus TIMESTAMP", 671), "ts - ts2", "ts - d");
-    put(forms, later("a TIMESTAMP plus a day-time interval", 671), "ts + dt", "ts - dt");
+    put(forms, VarkaZoneCompiler.ZONED_INTERVAL_REASON, "ts + dt", "ts - dt");
     put(forms, later("a TIMESTAMP plus a year-month interval", 671), "ts + ym");
     put(forms, later("timestampadd of a TIMESTAMP", 671), "timestampadd(HOUR, i, ts)");
     put(forms, later("timestampdiff of a TIMESTAMP", 671), "timestampdiff(HOUR, ts, ts2)");

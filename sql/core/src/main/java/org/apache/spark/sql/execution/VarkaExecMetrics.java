@@ -26,7 +26,9 @@ import java.util.function.Function;
 import javax.annotation.Nullable;
 
 import org.apache.spark.SparkContext;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.ZoneForm;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaErrors;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaZoneLadder;
 import org.apache.spark.sql.execution.metric.SQLMetric;
 import org.apache.spark.sql.execution.metric.SQLMetrics;
 import org.apache.spark.sql.execution.varka.VarkaFallbackAccounting;
@@ -55,6 +57,8 @@ import org.apache.spark.sql.execution.varka.VarkaReasonMetric;
  * @param declinedByReason declined batches by refusal reason, in
  *        {@link VarkaFallbackAccounting#REASONS}' order, or empty where none is registered; each
  *        a {@link VarkaReasonMetric}, which keeps exact and unattributed declines apart
+ * @param servedByZoneForm batches served, by the zone form of the kernel that served them, in
+ *        {@link VarkaZoneLadder#RUNGS}' order, or empty where none is registered
  */
 public record VarkaExecMetrics(
     @Nullable SQLMetric varkaBatches,
@@ -68,13 +72,15 @@ public record VarkaExecMetrics(
     @Nullable SQLMetric suspectAllocationSamples,
     @Nullable SQLMetric warmupBatches,
     Paths paths,
-    List<SQLMetric> declinedByReason) implements Serializable {
+    List<SQLMetric> declinedByReason,
+    List<SQLMetric> servedByZoneForm) implements Serializable {
 
   private static final long serialVersionUID = 1L;
 
   /** The bundle with no metric: what a suite that builds an evaluator directly passes. */
   public static final VarkaExecMetrics NONE = new VarkaExecMetrics(
-      null, null, null, null, null, null, null, null, null, null, Paths.NONE, List.of());
+      null, null, null, null, null, null, null, null, null, null, Paths.NONE, List.of(),
+      List.of());
 
   /**
    * The rows and the time through each path. A batch's rows count once, under the path that
@@ -112,6 +118,11 @@ public record VarkaExecMetrics(
       throw VarkaErrors.illegalArgument("declinedByReason holds " + declinedByReason.size()
           + " metrics for " + VarkaFallbackAccounting.REASONS.size() + " reasons");
     }
+    servedByZoneForm = servedByZoneForm == null ? List.of() : List.copyOf(servedByZoneForm);
+    if (!servedByZoneForm.isEmpty() && servedByZoneForm.size() != VarkaZoneLadder.RUNGS.size()) {
+      throw VarkaErrors.illegalArgument("servedByZoneForm holds " + servedByZoneForm.size()
+          + " metrics for " + VarkaZoneLadder.RUNGS.size() + " forms");
+    }
   }
 
   /** Adds {@code n} to {@code metric}, or does nothing for an absent one. */
@@ -124,6 +135,21 @@ public record VarkaExecMetrics(
   /** The key a reason's metric is registered under on a node. */
   public static String reasonKey(String reason) {
     return "numDeclinedBatches[" + reason + "]";
+  }
+
+  /** The key the batches served by a zone form are registered under on a node. */
+  public static String zoneFormKey(ZoneForm form) {
+    return "numZoneFormBatches[" + form + "]";
+  }
+
+  /**
+   * Adds one batch served by the form at {@code rung} of {@link VarkaZoneLadder#RUNGS}, or does
+   * nothing where none is registered.
+   */
+  public static void incServed(VarkaExecMetrics metrics, int rung) {
+    if (!metrics.servedByZoneForm.isEmpty()) {
+      inc(metrics.servedByZoneForm.get(rung));
+    }
   }
 
   /** Adds one to {@code metric}, or does nothing for an absent one. */
@@ -178,6 +204,10 @@ public record VarkaExecMetrics(
       metrics.put(reasonKey(reason), VarkaReasonMetric.create(
           sc, "batches declined, reason " + reason));
     }
+    for (ZoneForm form : VarkaZoneLadder.RUNGS) {
+      metrics.put(zoneFormKey(form), SQLMetrics.createMetric(
+          sc, "batches served by a kernel of zone form " + form));
+    }
     return metrics;
   }
 
@@ -210,6 +240,10 @@ public record VarkaExecMetrics(
     for (String reason : VarkaFallbackAccounting.REASONS) {
       reasons.add(required.apply(reasonKey(reason)));
     }
+    var served = new ArrayList<SQLMetric>();
+    for (ZoneForm form : VarkaZoneLadder.RUNGS) {
+      served.add(required.apply(zoneFormKey(form)));
+    }
     return new VarkaExecMetrics(
         required.apply("numVarkaBatches"),
         required.apply("numVarkaCacheHits"),
@@ -223,7 +257,8 @@ public record VarkaExecMetrics(
         required.apply("numWarmupBatches"),
         new Paths(required.apply("numVarkaRows"), required.apply("numFallbackRows"),
             required.apply("varkaKernelTime"), metric.apply("fallbackTime")),
-        reasons);
+        reasons,
+        served);
   }
 
   public static Builder builder() {
@@ -244,6 +279,7 @@ public record VarkaExecMetrics(
     private @Nullable SQLMetric warmupBatches;
     private Paths paths = Paths.NONE;
     private List<SQLMetric> declinedByReason = List.of();
+    private List<SQLMetric> servedByZoneForm = List.of();
 
     private Builder() {
     }
@@ -309,10 +345,16 @@ public record VarkaExecMetrics(
       return this;
     }
 
+    /** One metric per {@link VarkaZoneLadder#RUNGS} entry, in its order. */
+    public Builder servedByZoneForm(List<SQLMetric> metrics) {
+      servedByZoneForm = metrics;
+      return this;
+    }
+
     public VarkaExecMetrics build() {
       return new VarkaExecMetrics(varkaBatches, cacheHits, cacheMisses, fallbackBatchesNonArrow,
           fallbackBatchesKernel, fallbackBatchesRowPath, fallbackBatchesDeclined, emissionFailures,
-          suspectAllocationSamples, warmupBatches, paths, declinedByReason);
+          suspectAllocationSamples, warmupBatches, paths, declinedByReason, servedByZoneForm);
     }
   }
 }

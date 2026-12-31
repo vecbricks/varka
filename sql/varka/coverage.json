@@ -53,7 +53,9 @@
     "d38s9" : "decimal(38,9)",
     "d38s0" : "decimal(38,0)",
     "dtd" : "interval day",
-    "ltzy" : "timestamp"
+    "ltzy" : "timestamp",
+    "ntzy" : "timestamp_ntz",
+    "dy" : "date"
   },
   "expressions" : [ {
     "sql" : "date_add(d, 3)",
@@ -6473,7 +6475,7 @@
     "operands" : [ "Hour:ltz" ],
     "switches" : [ "spark.sql.codegen.varka.family.zone.enabled" ],
     "domain" : "",
-    "note" : "the instant plus the zone's offset, then the TIMESTAMP_NTZ field: the instant itself under UTC, one sum under a fixed offset, and up to two steps a batch in a zone whose offset changes; a batch that spans more goes to the row engine",
+    "note" : "the instant plus the zone's offset, then the TIMESTAMP_NTZ field: the instant itself under UTC, one sum under a fixed offset, and up to eight steps a batch, in the least form that covers the batch, in a zone whose offset changes; a batch that spans more goes to the row engine",
     "verified" : "differential"
   }, {
     "sql" : "minute(ltzy)",
@@ -6512,6 +6514,78 @@
     "note" : "the local date: the instant plus the zone's offset, floor-divided by a day; it cannot fail in any mode",
     "verified" : "differential"
   }, {
+    "sql" : "CAST(ntzy AS TIMESTAMP)",
+    "executable" : "CAST(ntzy AS TIMESTAMP)",
+    "family" : "TIMESTAMP in the session time zone",
+    "form" : "projection",
+    "catalyst" : [ "Cast" ],
+    "casts" : [ "ntz>ltz:ansi" ],
+    "operands" : [ "Cast:ntz" ],
+    "switches" : [ "spark.sql.codegen.varka.family.zone.enabled" ],
+    "domain" : "",
+    "note" : "the local time less the zone's offset: the earlier one for a time the clocks repeated, and the one before the change for a time they skipped; the column itself under UTC, one sum under a fixed offset, and up to eight steps a batch in a zone whose offset changes",
+    "verified" : "differential"
+  }, {
+    "sql" : "CAST(dy AS TIMESTAMP)",
+    "executable" : "CAST(dy AS TIMESTAMP)",
+    "family" : "TIMESTAMP in the session time zone",
+    "form" : "projection",
+    "catalyst" : [ "Cast" ],
+    "casts" : [ "date>ltz:ansi" ],
+    "operands" : [ "Cast:date" ],
+    "switches" : [ "spark.sql.codegen.varka.family.zone.enabled" ],
+    "domain" : "unix_date(dy) BETWEEN -106751991 AND 106751991",
+    "note" : "the instant the day begins: its midnight less the zone's offset, and for a midnight that the clocks skipped the end of the gap; as CAST(ntzy AS TIMESTAMP) in the forms it takes, and left to the row engine on an x86 host of two 64-bit lanes in a zone whose offset changes",
+    "verified" : "differential"
+  }, {
+    "sql" : "hour(ltzy + INTERVAL '1' HOUR)",
+    "executable" : "hour(ltzy + INTERVAL '1' HOUR)",
+    "family" : "TIMESTAMP in the session time zone",
+    "form" : "projection",
+    "catalyst" : [ "Hour", "TimestampAddInterval" ],
+    "casts" : [ ],
+    "operands" : [ "Hour:ltz", "TimestampAddInterval:dt", "TimestampAddInterval:ltz" ],
+    "switches" : [ "spark.sql.codegen.varka.family.zone.enabled" ],
+    "domain" : "if(ltzy IS NULL, NULL, try_add(ltzy, INTERVAL '1' HOUR) IS NOT NULL)",
+    "note" : "a zoned field over a computed timestamp: the batch's offsets follow the operand's range, worked out from the column's range (VARKA-688)",
+    "verified" : "differential"
+  }, {
+    "sql" : "minute(greatest(ltzy, ltzy + INTERVAL '-90' MINUTE))",
+    "executable" : "minute(greatest(ltzy, ltzy + INTERVAL '-90' MINUTE))",
+    "family" : "TIMESTAMP in the session time zone",
+    "form" : "projection",
+    "catalyst" : [ "Greatest", "Minute", "TimestampAddInterval" ],
+    "casts" : [ ],
+    "operands" : [ "Greatest:ltz", "Minute:ltz", "TimestampAddInterval:dt", "TimestampAddInterval:ltz" ],
+    "switches" : [ "spark.sql.codegen.varka.family.intArithmetic.enabled", "spark.sql.codegen.varka.family.zone.enabled" ],
+    "domain" : "if(ltzy IS NULL, NULL, try_add(ltzy, INTERVAL '-90' MINUTE) IS NOT NULL)",
+    "note" : "as hour(ltzy + INTERVAL '1' HOUR)",
+    "verified" : "differential"
+  }, {
+    "sql" : "ltzy + INTERVAL '1' DAY",
+    "executable" : "ltzy + INTERVAL '1' DAY",
+    "family" : "TIMESTAMP in the session time zone",
+    "form" : "projection",
+    "catalyst" : [ "TimestampAddInterval" ],
+    "casts" : [ ],
+    "operands" : [ "TimestampAddInterval:dt", "TimestampAddInterval:ltz" ],
+    "switches" : [ "spark.sql.codegen.varka.family.zone.enabled" ],
+    "domain" : "if(ltzy IS NULL, NULL, try_add(ltzy, INTERVAL '1' DAY) IS NOT NULL)",
+    "note" : "a calendar day in the zone: the local time moved by it, and back to an instant by the offset the value had where the clocks repeated it; left to the row engine as CAST(dy AS TIMESTAMP) is",
+    "verified" : "differential"
+  }, {
+    "sql" : "ltzy + INTERVAL '-1 02:30:00' DAY TO SECOND",
+    "executable" : "ltzy + INTERVAL '-1 02:30:00' DAY TO SECOND",
+    "family" : "TIMESTAMP in the session time zone",
+    "form" : "projection",
+    "catalyst" : [ "TimestampAddInterval" ],
+    "casts" : [ ],
+    "operands" : [ "TimestampAddInterval:dt", "TimestampAddInterval:ltz" ],
+    "switches" : [ "spark.sql.codegen.varka.family.zone.enabled" ],
+    "domain" : "if(ltzy IS NULL, NULL, try_add(ltzy, INTERVAL '-1 02:30:00' DAY TO SECOND) IS NOT NULL)",
+    "note" : "the whole days as above, then the rest of the interval on the instant",
+    "verified" : "differential"
+  }, {
     "sql" : "hour(ltzy) > 12",
     "executable" : "hour(ltzy) > 12",
     "family" : "TIMESTAMP in the session time zone, in a condition",
@@ -6533,6 +6607,30 @@
     "operands" : [ "Cast:ltz", "EqualTo:date" ],
     "switches" : [ "spark.sql.codegen.varka.family.predicate.enabled", "spark.sql.codegen.varka.family.zone.enabled" ],
     "domain" : "",
+    "note" : "",
+    "verified" : "differential"
+  }, {
+    "sql" : "CAST(ntzy AS TIMESTAMP) < ltzy",
+    "executable" : "CAST(ntzy AS TIMESTAMP) < ltzy",
+    "family" : "TIMESTAMP in the session time zone, in a condition",
+    "form" : "predicate",
+    "catalyst" : [ "Cast", "LessThan" ],
+    "casts" : [ "ntz>ltz:ansi" ],
+    "operands" : [ "Cast:ntz", "LessThan:ltz" ],
+    "switches" : [ "spark.sql.codegen.varka.family.predicate.enabled", "spark.sql.codegen.varka.family.zone.enabled" ],
+    "domain" : "",
+    "note" : "",
+    "verified" : "differential"
+  }, {
+    "sql" : "CAST(dy AS TIMESTAMP) <= ltzy",
+    "executable" : "CAST(dy AS TIMESTAMP) <= ltzy",
+    "family" : "TIMESTAMP in the session time zone, in a condition",
+    "form" : "predicate",
+    "catalyst" : [ "Cast", "LessThanOrEqual" ],
+    "casts" : [ "date>ltz:ansi" ],
+    "operands" : [ "Cast:date", "LessThanOrEqual:ltz" ],
+    "switches" : [ "spark.sql.codegen.varka.family.predicate.enabled", "spark.sql.codegen.varka.family.zone.enabled" ],
+    "domain" : "unix_date(dy) BETWEEN -106751991 AND 106751991",
     "note" : "",
     "verified" : "differential"
   }, {

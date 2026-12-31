@@ -164,6 +164,10 @@ entries and rows 654 and 661 add the new types.
    *27 November 2026:* milestone 9's census counts the seven date functions that take a `DATE`
    over `TIMESTAMP_NTZ` and `TIMESTAMP_LTZ` too (`VARKA-660.md` 16): 7 pairs more in this
    item's count, and 7 more in item 1's, which then reads 77 entries.
+   *30 December 2026,* by the owner's word: `try_eval`, which no function builds any more, leaves
+   the count, as the optimizer's own entries did on 13 December; the fractional `SECOND` of a
+   `TIMESTAMP_NTZ` comes back from milestone 10 (row 351) for its three pairs, in row 672; and the
+   eight casts of a `DATE` that are always null under `LEGACY` stay declined.
 4. **G4:** at least three quarters of each nanosecond type's pairs fused under the flag, and at
    least two thirds of the nanosecond types' cast pairs row 661 adds (20, `VARKA-660.md` 4.2)
    fused or declined with their reason. On the counts of `VARKA-660.md` 4.2 that is 52 of
@@ -787,7 +791,7 @@ The table is one file a row under `rows/`, named by the row's number; `dev/varka
 | G4 nanoseconds | 660 to 662, 673 to 675, 681 and 699 |
 | G5 delivery from task plans (cheaper models until 29 December 2026, decision 3) | 653, 696, 658, 659, 590, the fan-out rows (667 to 669 and 672 to 674), the library's functions (679), and 642 and 646 under them; 801 to 805, from the review at milestone 8's close; 807 and 808; 810 |
 | G6 the posts | 869 (`TIMESTAMP` with microseconds), 676 (the nanosecond timestamps, at the end) |
-| G7 speed | 655, 678, 657, 685 to 687, 689, 691, 692, 680, 712 for the Arm host's answers, 713 for the two-lane shapes' speed on Arm, and a benchmark section in every `TIMESTAMP_LTZ` row |
+| G7 speed | 655, 678, 657, 685 to 687, 689, 691, 692, 680, 712 for the Arm host's answers, 713 for the two-lane shapes' speed on Arm, 870 for the copy a filter makes of 8-byte columns, and a benchmark section in every `TIMESTAMP_LTZ` row |
 
 ### 3.2 What the carried rows hold
 
