@@ -59,7 +59,8 @@ public final class VarkaBatchLedger {
   private final List<Runnable> cleanups = new ArrayList<>();
   private BufferAllocator allocator;
   private boolean cleanupRegistered;
-  private boolean completed;
+  private boolean endRegistered;
+  private boolean ended;
 
   /**
    * Adds a cleanup the task-completion listener runs after closing the open batches and before
@@ -77,24 +78,33 @@ public final class VarkaBatchLedger {
    * ({@code TaskInputThreads}), so an operator that such a thread may run does its work here. The
    * body must not wait for the task's own thread, nor pull the operator's input, which may block.
    *
-   * <p>Memory of the input is covered too where its listener was added before the first call, as
-   * the listener added last runs first. So make that call once the input has given a batch.
+   * <p>The end waits before any completion listener runs, so the input's memory is safe too, even
+   * where the input adds its listener later than this ledger does.
    */
   public boolean whileOpen(Runnable body) {
     // A harness may read rows outside a task.
     TaskContext context = TaskContext.get();
     if (context != null) {
       ensureCleanup();
+      if (!endRegistered) {
+        TaskCompletionListener listener = ending -> end();
+        context.addTaskPreCompletionListener(listener);
+        endRegistered = true;
+      }
     }
     synchronized (this) {
-      // A listener added as the task ends may run late or never, so the task is asked as well. If
-      // it has not completed here, the listener is in place and waits for this monitor.
-      if (completed || (context != null && context.isCompleted())) {
+      // A listener added once the task has completed may run late or never, so the task is asked as
+      // well. If it has not completed here, the listener is in place and waits for this monitor.
+      if (ended || (context != null && context.isCompleted())) {
         return false;
       }
       body.run();
       return true;
     }
+  }
+
+  private synchronized void end() {
+    ended = true;
   }
 
   /** Returns the task's Arrow child allocator, creating it on first use. */
@@ -132,7 +142,7 @@ public final class VarkaBatchLedger {
    * scratch release and the hook.
    */
   private synchronized void completeTask() {
-    completed = true;
+    ended = true;
     // A snapshot, closed and then cleared: a close that re-entered the ledger would otherwise
     // modify the map under the iteration and skip the cleanups and the allocator close below.
     for (ColumnVector[] owned : new ArrayList<>(openBatches.values())) {
