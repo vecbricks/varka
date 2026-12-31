@@ -250,9 +250,7 @@ widens to a sub-day interval and becomes timestamp arithmetic instead:
   it. A checked int multiply without such a bound fuses with its check: the
   product's high word, from two long multiplies of the operands' halves, is
   compared with the low word's sign (VARKA-95). A checked year-month interval
-  multiply without such a bound declines. `%`, `try_mod` and `pmod` over `INT`
-  operands are lowered, and a live zero divisor under ANSI declines the batch,
-  so the row engine raises `REMAINDER_BY_ZERO`; `DIV` is not lowered. The
+  multiply without such a bound declines. `DIV` and `%` are not lowered; the
   64-bit, narrow and floating arithmetic are families of their own (What fuses,
   by type).
 * Common subtrees shared *across* outputs are computed once per lane group
@@ -2948,7 +2946,7 @@ VARKA-22 extends the account to the SQL UI and to JDK Flight Recorder:
   own status bit (`VarkaFusedKernel`: day producer, month count,
   `make_date`, int overflow, re-armed day range, value range,
   `STATUS_DECIMAL_SLOT` for a decimal column's slot that holds no value of
-  its type, `STATUS_DIVIDE_BY_ZERO` for a division or remainder by zero under
+  its type, `STATUS_DIVIDE_BY_ZERO` for a floating division by zero under
   ANSI, `STATUS_ROUNDING_BAND` for a `round`, `bround` or `truncate` of a
   double in its scale's declined band, `STATUS_REMAINDER_BAND` for a floating remainder whose
   quotient reaches `2^53`), above them the evaluator's own

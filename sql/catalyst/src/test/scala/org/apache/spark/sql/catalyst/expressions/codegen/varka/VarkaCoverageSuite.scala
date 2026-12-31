@@ -749,21 +749,7 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
       Row("try_mod(x, x2)", "null on a zero divisor in every mode",
         domain = Some(remainderDomain("x2", zeroAnswers = true))),
       Row("pmod(x, x2)", "MathUtils.pmod: a negative remainder plus the divisor, then its "
-        + "remainder again", domain = Some(remainderDomain("x2"))))),
-
-    // The integral division family's int forms (VARKA-30, part 30a1): `%`, `try_mod` and `pmod`
-    // over INT operands, the quotient through doubles. A narrow column meets the int `i` widened.
-    Family("Integral division", predicates = false, Seq(
-      Row("y1 % i", "Java's truncated remainder, the dividend's sign, through doubles: a zero "
-        + "divisor raises REMAINDER_BY_ZERO under ANSI, so the batch declines and the row engine "
-        + "raises; the legacy mode answers null",
-        domain = Some("CASE WHEN y1 IS NOT NULL THEN i <> 0 END")),
-      Row("pmod(s1, i)", "MathUtils.pmod, its wrap at r + n included, so pmod(-1, "
-        + s"${Int.MinValue}) is ${Int.MaxValue}; raises REMAINDER_BY_ZERO under ANSI",
-        domain = Some("CASE WHEN s1 IS NOT NULL THEN i <> 0 END")),
-      Row("try_mod(y1, i)", "null on a zero divisor in every mode"),
-      Row("i % 7", "a non-zero literal divisor has no zero test; the constant forms are owed"),
-      Row("pmod(i, -7)", "a negative divisor answers a non-positive remainder")))
+        + "remainder again", domain = Some(remainderDomain("x2")))))
   )
 
   /**
