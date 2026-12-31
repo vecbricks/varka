@@ -17,11 +17,11 @@
 
 # Is any kernel slower than Spark's row path? (VARKA-680, sql/varka/plans/m9/VARKA-680.md)
 # VarkaNeverSlowerBenchmark times every row of sql/varka/coverage.json on both, at 128 and at 256
-# bits, and dev/varka_never_slower.py fails the run on a row under 1.0X that
-# sql/varka/ci/never-slower.tsv does not list. One job builds the classpath, eight shards time the
-# rows, each on an EPYC 7763 or not at all (varka-never-slower-shard.yml), and one job gives the
-# verdict. The steps' logic, its defaults included, is in dev/varka_never_slower_ci.py: the CPU to
-# measure on is WANTED_CPU there.
+# bits, under a count of its rows and under max of its values, and dev/varka_never_slower.py fails
+# the run on a row under 1.0X that sql/varka/ci/never-slower.tsv does not list. One job builds the
+# classpath, eight shards time the rows, each on an EPYC 7763 or not at all
+# (varka-never-slower-shard.yml), and one job gives the verdict. The steps' logic, its defaults
+# included, is in dev/varka_never_slower_ci.py: the CPU to measure on is WANTED_CPU there.
 name: Varka never slower
 
 on:
@@ -29,7 +29,7 @@ on:
     # 19:37 UTC, Monday to Friday. GitHub starts this repository's schedules five to eight hours
     # late: the fuzz of 02:00 at 07:15 to 09:05, the tier split of 03:00 at 08:59 to 11:05, and
     # Saturday's sweeps not before 07:36 (December 2026). So this one runs between the evening
-    # and about 05:30 whether it starts late or not, and the others at the hours they really take.
+    # and about 06:00 whether it starts late or not, and the others at the hours they really take.
     - cron: '37 19 * * 1-5'
   workflow_dispatch:
     inputs:
@@ -51,7 +51,7 @@ on:
         required: false
         default: ''
       plant:
-        description: 'The SQL of one row of coverage.json whose two sides are exchanged, so that the run must fail and name it'
+        description: 'The SQL of one row of coverage.json whose two sides are exchanged under count, so that the run must fail and name it'
         required: false
         default: ''
 

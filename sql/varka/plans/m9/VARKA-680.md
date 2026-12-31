@@ -72,7 +72,7 @@ baselines, Varka on and off, on one core.
 A filter whose kernel holds null tests alone is judged like the rest: item 119's case, at 0.8X, is
 one.
 
-One line a row, tab separated: `row`, the condition or entry, kind, family, status, class, values,
+One line a row and consumer, tab separated: `row`, the condition or entry, consumer, kind, family, status, class, values,
 the kernel's and other batches, then the best and the median nanoseconds of the row path and of Varka.
 
 | status | what it means | the gate |
@@ -105,7 +105,7 @@ larger of its best and its median ratio, row path over Varka, so a row is slow o
 7. `fallback` and `error` rows fail unless listed with the ratio `-`.
 8. A row no shard read is named as unread and does not fail. Its last reading is in an older run.
 
-**The list** is `sql/varka/ci/never-slower.tsv`: width, ratio, owner (`VARKA-<n>`), the row's SQL,
+**The list** is `sql/varka/ci/never-slower.tsv`: width, consumer, ratio, owner (`VARKA-<n>`), the row's SQL,
 and a note. An entry whose SQL is in neither the table nor the compositions fails, and so does one
 with no owner. G7 wants no temporal row on the list: each is to be made faster or declined. The
 tool counts those that are, and the row closes at a count of zero; until then an entry keeps the
@@ -157,13 +157,13 @@ nothing.
 **The time**: 19:37 UTC, Monday to Friday. GitHub starts this repository's schedules five to eight
 hours late (18 to 29 December: the fuzz of 02:00 between 07:15 and 09:05, the tier split of 03:00
 between 08:59 and 11:05), so the hours that matter are the real ones. This run falls between 19:37
-and about 05:30, clear of both and of Saturday's sweeps.
+and about 06:00, clear of both and of Saturday's sweeps.
 
 ## 4. Choices, each with its default
 
 | choice | default | why |
 |---|---|---|
-| consumer | rows (`toRdd`) | what a direct query pays, the copy out of the columns included |
+| consumer | `count` of the rows (`toRdd`), and `max` of each column (row 872) | under the first Spark writes a row too; under the second its generated code reads the value, and a loss shows that the first hides |
 | nulls | one in ten only | null-free doubles the cost; a second null pattern can come later |
 | suspect line | 1.30 | see 3.3; the first run says how many rows that is |
 | smallest band | 0.03 | under it a repeat says nothing |
@@ -202,7 +202,8 @@ pool, two widths each, and up to twelve lists to own.
 
 ### 6.1 Predictions, registered before the first run
 
-1. A shard takes under 60 minutes on a 7763, both widths and the repeats.
+1. A shard takes under 60 minutes on a 7763, both widths and the repeats. (Under `count` alone:
+   shard 0 took 30 at 256 bits, and a second consumer doubles it.)
 2. Under 15% of the rows are suspects at 256 bits, and more at 128.
 3. The slow rows at 128 bits are mostly predicates over long lanes.
 4. Under 5% of the rows are `fallback` or `error` on both sets of values.
