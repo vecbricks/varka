@@ -607,16 +607,17 @@ public final class VarkaDecimalPairSuite {
   }
 
   /**
-   * Runs {@code p}'s one output, a decimal pair's store, over {@code rows} at {@code lanes},
-   * emitted under {@code options}, fills {@code got} with each row's unscaled value or null, and
-   * returns the kernel's status.
+   * Runs {@code p}'s one output, a decimal's sixteen-byte store, over {@code rows} at
+   * {@code lanes}, emitted under {@code options}, fills {@code got} with each row's unscaled
+   * value or null, and returns the kernel's status.
    */
   private static int run(CompiledVarkaProjection p, List<Row> rows, DataType ta,
       DecimalType tb, VarkaEmitOptions options, int lanes, BigInteger[] got) {
     assertEquals(1, p.outputs().size());
     VarkaVectorIR root = p.outputs().get(0);
-    assertTrue(root instanceof VarkaDecimalNodes.InterleaveDecimal,
-        () -> "not the pair's store: " + VarkaVectorIR.canonical(root));
+    assertTrue(root instanceof VarkaDecimalNodes.InterleaveDecimal
+        || root instanceof VarkaDecimalNodes.WidenDecimal,
+        () -> "not a decimal store: " + VarkaVectorIR.canonical(root));
     long[] lits = new long[p.longLiterals().size()];
     for (int i = 0; i < lits.length; i++) {
       lits[i] = p.longLiterals().get(i);
@@ -694,6 +695,23 @@ public final class VarkaDecimalPairSuite {
     Expression e = VarkaSqlResolve.parse(sql, seq(columns));
     var type = (DecimalType) e.dataType();
     assertTrue(type.precision() > 18, () -> sql + " is not wide: " + type);
+    checkOutput(sql, e, type, columns, ta, tb, rows, options);
+  }
+
+  /** {@link #checkStored} for a decimal within 18 digits, one long and its sign extension. */
+  static void checkNarrowOutput(String sql, DataType ta, DecimalType tb, List<Row> rows,
+      VarkaEmitOptions options) {
+    List<Attribute> columns =
+        List.of(VarkaSqlResolve.column("a", ta), VarkaSqlResolve.column("b", tb));
+    Expression e = VarkaSqlResolve.parse(sql, seq(columns));
+    var type = (DecimalType) e.dataType();
+    assertTrue(type.precision() <= 18, () -> sql + " is wide: " + type);
+    checkOutput(sql, e, type, columns, ta, tb, rows, options);
+  }
+
+  private static void checkOutput(String sql, Expression e, DecimalType type,
+      List<Attribute> columns, DataType ta, DecimalType tb, List<Row> rows,
+      VarkaEmitOptions options) {
     NamedExpression entry = VarkaSqlResolve.named(e, "c");
     CompiledVarkaProjection p = VarkaExpressionCompiler.compile(
         CollectionConverters.asScala(List.of(entry)).toSeq(), seq(columns), options)

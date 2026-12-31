@@ -812,7 +812,9 @@ the type rules above over every pair of such types. Nothing differed, and leavin
 was caught.
 
 **Owed**: `VarkaDecimalBaselineBenchmark` on a host with AVX512DQ, at 256 and 512 bits, which
-scores prediction 8, and on the EPYC 7763, prediction 9; the generated files.
+scores prediction 8, and on the EPYC 7763, prediction 9; the generated files. The remainder by a
+literal fuses on every host and has no section in that baseline, so its speed is unread: two
+sections, `x9 % 7.5` and `x18 % 7.5`, are owed with the run.
 
 **Open for the lead**: whether level 2 should take 577b's `PairRemainder` over the two
 sign-extended longs, which needs no conversion instruction. Its cost there is 577b's to measure.

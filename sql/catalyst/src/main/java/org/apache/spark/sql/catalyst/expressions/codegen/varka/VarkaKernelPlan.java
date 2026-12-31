@@ -386,13 +386,13 @@ public final class VarkaKernelPlan {
    * lane divides through five of them, and the form that needs none is not built.
    */
   public static final String BIGINT_COLUMN_DIVIDE_LEVEL_REASON = "a BIGINT or DECIMAL division "
-      + "by a value that is not a literal at an emit level without AVX512DQ: it divides through "
-      + "conversions between BIGINT and DOUBLE, which run as a Java loop there";
+      + "that no form for a literal divisor computes, at an emit level without AVX512DQ: it "
+      + "divides through conversions between BIGINT and DOUBLE, which run as a Java loop there";
 
   /** {@link #BIGINT_COLUMN_DIVIDE_LEVEL_REASON} where the level is not known. */
   public static final String BIGINT_COLUMN_DIVIDE_UNKNOWN_REASON = "a BIGINT or DECIMAL "
-      + "division by a value that is not a literal at an unknown emit level, which may be a "
-      + "host's without AVX512DQ";
+      + "division that no form for a literal divisor computes, at an unknown emit level, which "
+      + "may be a host's without AVX512DQ";
 
   /**
    * The refusal of {@code timestamp_seconds} and {@code timestamp_millis} over a {@code BIGINT},

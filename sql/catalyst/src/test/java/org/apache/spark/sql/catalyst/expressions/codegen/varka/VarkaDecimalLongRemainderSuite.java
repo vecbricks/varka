@@ -20,6 +20,7 @@ package org.apache.spark.sql.catalyst.expressions.codegen.varka;
 import static org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalPairSuite.bound;
 import static org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalPairSuite.check;
 import static org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalPairSuite.checkedOrDeclined;
+import static org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalPairSuite.checkNarrowOutput;
 import static org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalPairSuite.checkStored;
 import static org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalPairSuite.inMode;
 import static org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalRemainderSuite.nodes;
@@ -50,9 +51,9 @@ import org.apache.spark.sql.types.DecimalType;
  * The decimal {@code %}, {@code mod}, {@code pmod} and {@code try_mod} over two operands that a
  * long holds at their common scale (`m8/VARKA-577.md` 577a), compiled from SQL by the real
  * compiler and run at every width by {@link VarkaDecimalPairSuite}'s harness, each answer held to
- * Spark's own expression. A remainder is stored under a cast to 38 digits, which keeps every
- * digit, so the value itself is compared. In a JVM of its own, for the several species
- * (VARKA-246).
+ * Spark's own expression. A remainder is an output of its own, one long and its sign extension,
+ * or is stored under a cast to 38 digits, which keeps every digit. In a JVM of its own, for the
+ * several species (VARKA-246).
  */
 @VarkaSuite(ownJvm = true, watchdogMinutes = 20)
 public final class VarkaDecimalLongRemainderSuite {
@@ -125,9 +126,9 @@ public final class VarkaDecimalLongRemainderSuite {
       for (String sql : List.of("a % b", "pmod(a, b)", "try_mod(a, b)")) {
         String cast = stored(sql, t[0], t[1]);
         boolean raises = !sql.startsWith("try");
-        inMode(false, () -> checkStored(cast, t[0], t[1], rows, LEVEL_3));
+        inMode(false, () -> checkNarrowOutput(sql, t[0], t[1], rows, LEVEL_3));
         inMode(false, () -> checkStored(cast, t[0], t[1], dense, LEVEL_3));
-        inMode(true, () -> checkStored(cast, t[0], t[1], raises ? answered(rows) : rows,
+        inMode(true, () -> checkNarrowOutput(sql, t[0], t[1], raises ? answered(rows) : rows,
             LEVEL_3));
       }
       for (String sql : List.of("mod(a, b) = 0", "pmod(a, b) >= 0")) {
