@@ -571,10 +571,11 @@ merges alone and leaves master working.
   **Title:** `[VARKA-802] The merge refuses a diff without its green matrix`.
   **Branch:** `varka-802c-merge`, from master after 802b merged.
 - **The switch, the row's last step** (the lead, no pull request). The lead's scripts in
-  `~/varka-ops` merge only through `dev/varka_merge_pr.py`: the four that call `gh pr merge` and the live
-  callers of `merge-verified*.sh` point at it, the one-off ones and `merge-verified*.sh` go,
-  and dispatches take `scope=auto` in place of `matrix-scope.sh`. Until then nothing is
-  enforced, so the row is not **Done**.
+  `~/varka-ops` merge only through `dev/varka_merge_pr.py`: the four that call `gh pr merge` and the
+  live callers of `merge-verified*.sh` point at it, the one-off ones and `merge-verified*.sh` go,
+  and dispatches take `scope=auto` in place of `matrix-scope.sh`. Until then nothing is enforced, so
+  the row is not **Done**. *1 January 2027:* it is enforced without the tidying, see "The close" in
+  9, and the row's done-when does not name this step.
 
 - **802f, a batch.** 3.7: the rule in the checker, `dev/varka_batch.py` and the documents.
   **Title:** `[VARKA-802] Accept one green matrix for a batch of pull requests`.
@@ -728,3 +729,50 @@ Also read: no merge has a `Varka-Matrix: batch` trailer, so the rule of 3.7 has 
 request yet. The batches of 30 and 31 December were merged by the owner's exception instead: the
 first holds more pull requests than the four that 3.7 allows, and the second was fixed after its
 matrix, by the words of the exception.
+
+### The close, 1 January 2027
+
+The row's done-when, clause by clause.
+
+**"A test refuses a code merge with no green matrix, passes one naming an exception and logs it, and
+passes a plan-only head with none."** Met. `dev/varka_merge_check.py --selftest` (35 cases) and
+`dev/varka_merge_pr.py --self-test` (25 cases) pass on master `680609c30e3`. In the script's,
+`test_an_exception_merges_and_is_recorded` reads the exception back from the log, and
+`test_no_verdict_but_a_pass_merges` refuses a missing and a red run; the checker's has the plan-only
+head.
+
+**"The check has shown each of the three on an open pull request."** Met, by the check run `Matrix
+verdict` read on GitHub:
+
+| showing | pull request, while it was open | check run | what it says |
+|---|---|---|---|
+| a refusal | #2551, 29 December 2026 | 162693571112, `failure` | "the diff needs a full matrix: saw no covering run" |
+| a plan-only head | #2611, 31 December, `m13/PLAN.md` alone | 164012489085, `success` | "Varka-Matrix: none" |
+| an exception | #2622, 31 December, 19:34 UTC | 164191401910, `neutral` | "exception, not a green matrix: owner -- ..." |
+| the same, by the watcher | #2622, 31 December, 23:39 UTC | 164291774956, `neutral` | the same |
+
+An exception shows as `neutral` by design (3.6, the correction of 26 December).
+
+**The third showing did not hold at first.** The run that showed it, 53026117961, was a dispatch of
+`varka-matrix-check.yml` in the minute after 802g merged. Twenty minutes later the watcher of
+`update_build_status.yml` turned the same head back to `failure` with the words from before 802g,
+"its author is not a member of the repository", and gave four other pull requests of that batch the
+same. Its job, 53013038574, had started at 18:00 UTC, before the merge at 19:33, and a job clones
+master once, at its start. The next job, 53055849295, has the fixed checker: it turned #2622 and
+#2619 to `neutral` on heads that had read `failure`. So **a change to the checker reaches the check
+only with the watcher's next job, up to five and a half hours after its merge.** Until then a
+dispatch of `varka-matrix-check.yml` shows the new verdict, and the old watcher may overwrite it.
+Fetching master again before each pass would close the gap; it is not built, and no row owns it.
+
+**The switch, and what stays outside the done-when.**
+
+- *Every merge goes through the script.* Each of the 184 commits on master's first-parent line after
+  802c (`b2d852d682b`) up to `680609c30e3` has the `Varka-Matrix:` trailer that
+  `dev/varka_merge_pr.py` writes. So nothing passed around it, and section 8's reason to hold the
+  row open is gone. Old scripts that call `gh pr merge` still lie in `~/varka-ops`; deleting them is
+  tidying.
+- *The `--dry-run` over the open pull requests of section 6 was not taken,* so prediction 1 of 6.1
+  has no score. It was about the pull requests open when 802c merged.
+- *Prediction 2 of 6.1 holds:* of the first ten merges after 802c whose diff needed a matrix, none
+  names an exception. Later ones do: 32 of the 93 up to `680609c30e3`, 31 of them for a batch or a
+  stack tested as one.
