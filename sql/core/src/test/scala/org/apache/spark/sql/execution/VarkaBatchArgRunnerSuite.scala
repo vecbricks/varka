@@ -991,6 +991,18 @@ class VarkaBatchArgRunnerSuite extends SharedSparkSession with VarkaTestWatchdog
     }
   }
 
+  test("under the ladder a kernel that reads one column as instants and as local times runs ten " +
+      "years on two tables") {
+    val oneColumn = compiled(
+      Seq(new ToLocal(column(0), 0), new ToInstant(column(0), 0, Resolve.EARLIER)), Seq(0),
+      Seq(losAngeles))
+    withTask(ZoneForm.LADDER) { batch =>
+      val evaluator = new ZoneEvaluator(oneColumn, provider = VarkaChronoZone.PROVIDER)
+      assertByTable(evaluator, batch(Seq(shuffled(spread(tenYears)))))
+      assert(evaluator.counts.emissionFailures.value === 0)
+    }
+  }
+
   test("under the ladder a zone with a table of instants alone declines ten years of local times " +
       "by name") {
     // Over the production data, since the reference fills no steps of a local time.

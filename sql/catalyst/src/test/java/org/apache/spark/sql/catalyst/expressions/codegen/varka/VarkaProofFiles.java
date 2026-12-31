@@ -3044,8 +3044,10 @@ final class VarkaProofFiles {
         ; so at - 1 - x is a long while greatest - least is one (STEP_NO_MASK_MAX_SPAN). A step to
         ; spare, at = Long.MAX_VALUE and delta = 0, adds 0 for every long.
         ;
-        ; The last four checks are the faults VarkaZonePlantedFaultSuite plants in a batch's
-        ; arguments: each is the faulty lowering it stands for, and differs from the step.
+        ; Five checks are of the faults VarkaZonePlantedFaultSuite plants in a batch's
+        ; arguments: a threshold a microsecond later is > for >=, a negated delta is the delta
+        ; subtracted, a step with either moved threshold differs from the step, and the sum with
+        ; a negated delta differs from the sum.
         """);
     out.append(RENDERED);
     out.append("\n(define-fun signs ((at Int) (x Int)) Int\n"
@@ -3123,6 +3125,10 @@ final class VarkaProofFiles {
     check(out, "with the threshold one microsecond earlier the step differs one microsecond before "
         + "the change", "sat", List.of(longs, "(assert (= x (- at 1)))",
         "(assert (not (= (masked (- at 1) delta x) (masked at delta x))))"));
+    check(out, "the step of a negated delta is the step subtracted, for a delta within 36 hours",
+        "unsat", List.of(longs, "(assert (and (<= (- " + 2 * most + ") delta) (<= delta "
+            + 2 * most + ")))",
+            "(assert (not (= (masked at (- delta) x) (jlong.neg (masked at delta x)))))"));
     check(out, "with the delta's sign flipped the sum differs where the step fires", "sat",
         List.of(longs, "(assert (and (inside x) (<= (- " + 2 * most + ") delta) (<= delta "
             + 2 * most + ")))", "(assert (>= x at))",
@@ -3340,6 +3346,11 @@ final class VarkaProofFiles {
         + "never the spare one", "unsat", List.of(window,
         "(assert (not (and (<= (bucket lo) (bucket (- hi 1)))\n"
             + "  (<= (bucket (- hi 1)) (+ (bucket lo) 1)) (< (bucket (- hi 1)) " + last + "))))"));
+    check(out, "a window that starts before the table and ends inside it meets the first bucket "
+        + "alone, and a local time of a later bucket is past it", "unsat", List.of(live,
+        "(declare-const lo Int)\n(declare-const hi Int)\n(assert (and (< lo " + origin + ") (< "
+            + origin + " hi) (<= (- hi lo) " + widest + ")))",
+        "(assert (not (and (= (bucket (- hi 1)) 0) (=> (> (bucket x) 0) (>= x hi)))))"));
     check(out, "a local time inside a window can be in the bucket before that of the window's end, "
         + "so both hold the change", "sat", List.of(live, window,
         "(assert (and (<= lo x) (< x hi) (< (bucket x) (bucket (- hi 1)))))"));
@@ -3522,8 +3533,11 @@ final class VarkaProofFiles {
         ; R2 is x: epoch nanoseconds. R3 is (s, f): epoch seconds and the nanoseconds of the
         ; second. R4 is (d, t): epoch days, an int, and the nanoseconds of the day. Each conversion
         ; below is written with Java's wrapping long operators and is the exact value under its
-        ; range condition; one step outside the condition it is not. The order of the first words
-        ; and then the second is the order of the values. No kernel converts yet (row 699).
+        ; range condition; one step outside the condition it is not. The quotient and the rest
+        ; of a second word are the exception: written with exact operators, they are Java's only
+        ; because f and t are never negative and are far inside a long. The order of the first
+        ; words and then the second is the order of the values. No kernel converts yet (row
+        ; 699).
         """);
     out.append(rendered("ALL"));
     out.append("(define-fun DAYNS () Int ").append(DateTimeConstants.NANOS_PER_DAY).append(")\n");
@@ -3554,8 +3568,8 @@ final class VarkaProofFiles {
     long perMicro = DateTimeConstants.NANOS_PER_MICROS;
     var back = new Words(R1_TO_R2.lo() * perMicro, R1_TO_R2.hi() * perMicro + perMicro - 1);
     String declined = "(assert (not " + R1_TO_R2.holds("m21") + "))";
-    check(out, "E21 then E12: x comes back for x from " + back.lo() + " to " + back.hi(), "unsat",
-        List.of("(assert " + back.holds("x") + ")", declined));
+    check(out, "E21 then E12: the first word is in E12's range for x from " + back.lo() + " to "
+        + back.hi(), "unsat", List.of("(assert " + back.holds("x") + ")", declined));
     check(out, "E21 then E12: at " + (back.hi() + 1) + " the first word is past E12's range",
         "sat", List.of("(assert (= x " + lit(back.hi() + 1) + "))", declined));
     check(out, "E21 then E12: at " + (back.lo() - 1) + " the first word is under E12's range",
@@ -3603,6 +3617,8 @@ final class VarkaProofFiles {
         + R3_TO_R4.holds("s") + " (jint.in d34)))");
     check(out, "E34: one second over the range the day is no int", "sat",
         List.of("(assert (= s " + lit(R3_TO_R4.hi() + 1) + "))", "(assert (not (jint.in d34)))"));
+    check(out, "E34: one second under the range the day is no int", "sat",
+        List.of("(assert (= s " + lit(R3_TO_R4.lo() - 1) + "))", "(assert (not (jint.in d34)))"));
     exactAlways(out, "E43", "R4 to R3", """
         (define-fun q43 () Int (div t 1000000000))
         (define-fun s43 () Int (jlong.add (jlong.mul d 86400) q43))

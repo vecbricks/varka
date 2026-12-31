@@ -1044,7 +1044,7 @@ above. Nothing was compiled or run.
   and here the table is broken, since a kernel is generated and production must hold no switch. So
   its `unclampedIndex` has no twin: the clamp is in the kernel. `zone_bucket.smt2` shows that the
   clamp is needed, and null rows over any value test it.
-- **The property suite** draws the table as one form in four, over ranges from two days long to longer
+- **The property suite** draws the table as one form in four, over ranges from 38 hours long to longer
   than its years, three in four of them inside. It has a JVM of its own, since every zone keeps two
   tables.
 - **The IR draw** takes the table two times in seven, draws `zoneIndex`, and converts `column +

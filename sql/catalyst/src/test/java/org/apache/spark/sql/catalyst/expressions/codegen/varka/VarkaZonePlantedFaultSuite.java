@@ -103,8 +103,12 @@ public final class VarkaZonePlantedFaultSuite {
   /** Daylight saving from 1918 on: its first change after 1900 is a gap, the next an overlap. */
   private static final RuleSet LOS_ANGELES = ruleSet("America/Los_Angeles");
 
+  // Its tests run in a JVM of their own, and the hooks in the parent too, which needs no kernel.
   @BeforeAll
   static void emitKernels() {
+    if (!VarkaChildJvm.inChild()) {
+      return;
+    }
     kernels = VarkaZoneKernels.FORMS.stream()
         .map(form -> Kernel.of(VarkaZoneKernels.TO_LOCAL, form, VarkaMatrixRuns.BASE)).toList();
     tableKernels = List.of(TO_LOCAL, EARLIER, GAP_END, KEPT).stream()
@@ -114,6 +118,9 @@ public final class VarkaZonePlantedFaultSuite {
 
   @AfterAll
   static void releaseKernels() {
+    if (!VarkaChildJvm.inChild()) {
+      return;
+    }
     kernels.forEach(kernel -> kernel.loader().release());
     tableKernels.values().forEach(kernel -> kernel.loader().release());
   }
@@ -125,8 +132,15 @@ public final class VarkaZonePlantedFaultSuite {
     return report;
   }
 
-  private static Report sweep(StepEdit edit, Points points) {
-    return sweep(VarkaZoneKernels.production(VarkaZoneFaults.edited(edit)), points, kernels);
+  /** The sweep of one kernel, since a sweep stops at the first kernel with a wrong row. */
+  private static Report sweep(StepEdit edit, Points points, Kernel kernel) {
+    return sweep(VarkaZoneKernels.production(VarkaZoneFaults.edited(edit)), points,
+        List.of(kernel));
+  }
+
+  /** The kernels whose form has steps. */
+  private static List<Kernel> stepped() {
+    return kernels.stream().filter(k -> k.form().steps() > 0).toList();
   }
 
   private static Kernel kernel(ZoneForm form) {
@@ -179,20 +193,24 @@ public final class VarkaZonePlantedFaultSuite {
       + "and passes the one-second windows without them")
   void earlyThreshold() {
     ZoneOffsetTransition change = changes(FIRST).getFirst();
-    assertWrong(sweep(VarkaZoneFaults.EARLY, Points.EDGES), ZoneForm.STEPS_2, at(change) - 1,
-        delta(change));
-    Report seconds = sweep(VarkaZoneFaults.EARLY, Points.SECONDS);
-    assertEquals(Optional.empty(), seconds.first());
-    assertTrue(seconds.rows() > 0);
+    for (Kernel kernel : stepped()) {
+      assertWrong(sweep(VarkaZoneFaults.EARLY, Points.EDGES, kernel), kernel.form(),
+          at(change) - 1, delta(change));
+      Report seconds = sweep(VarkaZoneFaults.EARLY, Points.SECONDS, kernel);
+      assertEquals(Optional.empty(), seconds.first());
+      assertTrue(seconds.rows() > 0);
+    }
   }
 
   @Test
   @DisplayName("a threshold one microsecond late, which is > for >=, fails at the change itself")
   void lateThreshold() {
     ZoneOffsetTransition change = changes(FIRST).getFirst();
-    for (Points points : List.of(Points.EDGES, Points.SECONDS)) {
-      assertWrong(sweep(VarkaZoneFaults.LATE, points), ZoneForm.STEPS_2, at(change),
-          -delta(change));
+    for (Kernel kernel : stepped()) {
+      for (Points points : List.of(Points.EDGES, Points.SECONDS)) {
+        assertWrong(sweep(VarkaZoneFaults.LATE, points, kernel), kernel.form(), at(change),
+            -delta(change));
+      }
     }
   }
 
@@ -200,8 +218,10 @@ public final class VarkaZonePlantedFaultSuite {
   @DisplayName("a delta with its sign flipped fails from the change on")
   void negatedDelta() {
     ZoneOffsetTransition change = changes(FIRST).getFirst();
-    assertWrong(sweep(VarkaZoneFaults.NEGATED, Points.EDGES), ZoneForm.STEPS_2, at(change),
-        -2 * delta(change));
+    for (Kernel kernel : stepped()) {
+      assertWrong(sweep(VarkaZoneFaults.NEGATED, Points.EDGES, kernel), kernel.form(), at(change),
+          -2 * delta(change));
+    }
   }
 
   @Test

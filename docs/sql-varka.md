@@ -545,7 +545,7 @@ months goes to the row engine.
 A batch of a sum with a column spans the changes from the least instant plus the least interval to
 the greatest plus the greatest. Over a year of rows in a zone with two changes a year, intervals
 within about 500 days either way stay within eight changes. A batch with longer ones reads the
-zone's tables.
+zone's tables where they can serve it; the list below says where they cannot.
 
 The difference of two `TIMESTAMP`s and `timestampdiff` are between the local times, so a day in
 which the clocks move is one day. By months, quarters or years `timestampdiff` counts the months
@@ -598,15 +598,15 @@ What goes to the row engine:
 
 * A batch that spans more than eight changes of offset, about four years of a zone with daylight
   saving time, if the tables cannot serve it: an instant or a local time that its kernel reads is
-  before 1900 or from 2100 on, or the host compiles no gather, as an Arm host without SVE. The
-  local time of a sum is known to 18 hours either way, so its years end that much earlier. Where
-  64-bit masks at two lanes fall back to Java there is no table either, and the limit is two
-  changes. Most zones with daylight saving time change twice in a calendar year; some have had
-  years with more. A batch that holds a change and spans more than a long of microseconds, about
-  292,000 years, goes there too, and a batch with an instant within 18 hours of the ends of the
-  range of a long, or a local time within 36. All are counted under `batch-args`, and the last two
-  under `value-range` where the offset is fixed. For `convert_timezone` the limits of 18 and of 36
-  hours both hold, the first for the instant between its two zones.
+  before 1900 or from 2100 on, or the host compiles no gather, as an Arm host without SVE. The local
+  time of a sum is known to 18 hours either way, so its years start that much later and end that
+  much earlier. Where 64-bit masks at two lanes fall back to Java there is no table either, and the
+  limit is two changes. Most zones with daylight saving time change twice in a calendar year; some
+  have had years with more. A batch that holds a change and spans more than a long of microseconds,
+  about 292,000 years, goes there too, and a batch with an instant within 18 hours of the ends of
+  the range of a long, or a local time within 36. All are counted under `batch-args`, and the last
+  two under `value-range` where the offset is fixed. For `convert_timezone` the limits of 18 and of
+  36 hours both hold, the first for the instant between its two zones.
 * A batch with a local date before 1 March -12799 or after 15 August 33134, for `year(ts)` to
   `weekofyear(ts)`, `last_day(ts)`, `add_months(ts, n)`, `trunc(ts, fmt)` by a month or more and a
   `TIMESTAMP` plus months. They fuse, and are exact between those days only. `dayofweek(ts)`,

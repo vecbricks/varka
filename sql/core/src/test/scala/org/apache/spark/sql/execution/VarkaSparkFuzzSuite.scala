@@ -542,6 +542,8 @@ class VarkaSparkFuzzSuite extends VarkaSparkDifferential {
     assert(rows.map(_.executable).toSet.subsetOf(seen), "a row of the table was not drawn")
   }
 
+  // Not looked for: a constant string cast to a date or a timestamp that reads the clock, as
+  // 'today' or a time of day alone does. No row of the table has one.
   test("no row of the draw reads the current day, which two queries may see on two days") {
     assert(rows.map(_.sql).toSet.intersect(AtOneDay.keySet) == AtOneDay.keySet,
       "a row given one day has left the table")

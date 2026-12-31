@@ -24,8 +24,10 @@
 ; so at - 1 - x is a long while greatest - least is one (STEP_NO_MASK_MAX_SPAN). A step to
 ; spare, at = Long.MAX_VALUE and delta = 0, adds 0 for every long.
 ;
-; The last four checks are the faults VarkaZonePlantedFaultSuite plants in a batch's
-; arguments: each is the faulty lowering it stands for, and differs from the step.
+; Five checks are of the faults VarkaZonePlantedFaultSuite plants in a batch's
+; arguments: a threshold a microsecond later is > for >=, a negated delta is the delta
+; subtracted, a step with either moved threshold differs from the step, and the sum with
+; a negated delta differs from the sum.
 ;
 ; Rendered by VarkaProofFiles. VarkaProofFilesSuite fails when this file differs from its
 ; rendering, and VARKA_PROOFS_REGEN=true build/sbt 'catalyst/testOnly *VarkaProofFilesSuite'
@@ -214,6 +216,15 @@
 (assert (and (jlong.in x) (jlong.in at) (jlong.in delta)))
 (assert (= x (- at 1)))
 (assert (not (= (masked (- at 1) delta x) (masked at delta x))))
+(check-sat)
+(pop 1)
+
+(echo "the step of a negated delta is the step subtracted, for a delta within 36 hours: expect unsat")
+(push 1)
+(declare-const x Int) (declare-const at Int) (declare-const delta Int)
+(assert (and (jlong.in x) (jlong.in at) (jlong.in delta)))
+(assert (and (<= (- 129600000000) delta) (<= delta 129600000000)))
+(assert (not (= (masked at (- delta) x) (jlong.neg (masked at delta x)))))
 (check-sat)
 (pop 1)
 

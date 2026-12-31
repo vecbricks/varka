@@ -339,7 +339,7 @@ Nothing was timed.
   though the value is not. `VarkaNanosSpikeCheck.result` now multiplies in exact integers. 5.0
   says what the stubs show and what they do not.
 - The three proof files under the solvers of `~/.cache/varka-solvers`.
-  `nanos_representations.smt2`: 34 checks, and `nanos_guards.smt2`: 30 checks, each as expected
+  `nanos_representations.smt2`: 35 checks, and `nanos_guards.smt2`: 30 checks, each as expected
   under Z3 5.1.0 and under cvc5 1.4.1 with `--incremental`, each run well under a second.
   `nanos_divisions.smt2`: 47 checks, each as expected under Z3 in one second; under cvc5 it
   answers four and does not finish the fifth within 60 seconds, so that file is Z3's (4.9).
@@ -1135,7 +1135,7 @@ guards are one word wide so that each is one window of one lane (4.3).
 The file also proves, for R1, R3 and R4, that the order of the first word and then the
 second is the order of the exact values and that equal words are equal values; and that the
 first word of R1 is the floor of the exact value by 1000, where the truncating quotient
-differs. 34 checks. Z3 5.1.0 and cvc5 1.4.1 answer each as expected.
+differs. 35 checks. Z3 5.1.0 and cvc5 1.4.1 answer each as expected.
 
 `sql/varka/proofs/nanos_guards.smt2`, from the same script, proves the three guard forms of
 4.3, each stated over the signs of its wrapping terms (the sign of `a | b` is set where

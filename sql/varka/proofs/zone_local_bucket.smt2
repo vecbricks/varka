@@ -154,6 +154,17 @@
 (check-sat)
 (pop 1)
 
+(echo "a window that starts before the table and ends inside it meets the first bucket alone, and a local time of a later bucket is past it: expect unsat")
+(push 1)
+(declare-const x Int)
+(assert (and (<= (- 2208988800000000) x) (< x 4102444800000000)))
+(declare-const lo Int)
+(declare-const hi Int)
+(assert (and (< lo (- 2208988800000000)) (< (- 2208988800000000) hi) (<= (- hi lo) 129600000000)))
+(assert (not (and (= (bucket (- hi 1)) 0) (=> (> (bucket x) 0) (>= x hi)))))
+(check-sat)
+(pop 1)
+
 (echo "a local time inside a window can be in the bucket before that of the window's end, so both hold the change: expect sat")
 (push 1)
 (declare-const x Int)

@@ -36,7 +36,8 @@ import org.apache.spark.sql.catalyst.util.DateTimeUtils
  *
  * A case is a list of outputs and a `WHERE` of conjuncts over eighteen columns of random data.
  * The outputs and conjuncts are the `executable` column of `sql/varka/coverage.json`, so a row
- * added to the table is drawn here with no change to this file; half the compositions add nested
+ * added to the table is drawn here with no change to this file, unless it reads the current day,
+ * which needs a text of one day in `AtOneDay`; half the compositions add nested
  * trees of neighbouring types from `VarkaCatalystGrammar` beside them (VARKA-298).
  */
 object VarkaSparkFuzz {
