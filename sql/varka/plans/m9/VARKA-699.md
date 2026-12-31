@@ -542,6 +542,15 @@ over the values, alone, twice and between other children, with nulls. The kernel
 of the same hash over a bigint and a smallint column. **Planted fault:** the words swapped. **Done
 when** both fuse and prediction 1 is scored.
 
+**Built on 31 December 2026** on `varka-699f-hash`, over parts d and g, whose suites it extends. It
+is as planned but for the second word's width: a column's is loaded at the int width at once, not
+widened to a long and cut back, since only then is the tree that of `hash(l, s)`.
+
+**Prediction 1** is a test: `VarkaNanosCompilerSuite` compares the outputs and literals of the two
+compilations, for both hashes, and the bytes the emitter writes for each. CI's first run scores it.
+
+vechrono has no hash, so there is nothing of the library's to compare with.
+
 ### 5.7 Part g: the seconds with their fraction, and `hour`
 
 **Branch:** `varka-699g-second` from master after 699a merged.
@@ -807,4 +816,4 @@ so.
 
 ## 9. Outcome
 
-Parts a, a2, b, n, d and g are built; section 5 records each beside its plan. Nothing is measured.
+Parts a, a2, b, n, d, g and f are built; section 5 records each beside its plan. Nothing is measured.

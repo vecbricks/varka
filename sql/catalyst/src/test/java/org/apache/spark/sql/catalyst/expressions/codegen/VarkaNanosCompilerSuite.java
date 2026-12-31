@@ -17,6 +17,7 @@
 
 package org.apache.spark.sql.catalyst.expressions.codegen;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -62,6 +63,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaKernelPlan;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.ColumnRef;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.LiteralSlot;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.NullValue;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLoopEmitter;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMatrixRuns;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaSqlResolve;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaSuite;
@@ -319,6 +321,42 @@ public final class VarkaNanosCompilerSuite {
       assertEquals(Optional.empty(), VarkaNodeCompiler.compileNode(
           second, new VarkaSlotTable(), new VarkaSlotTable(), sink));
       assertEquals(VarkaZoneCompiler.FRACTION_REASON, sink.take().orElseThrow().reason());
+    }
+  }
+
+  /** The class the emitter writes for {@code plan}, under a name that is the same for each. */
+  private static byte[] bytes(CompiledVarkaProjection plan) {
+    return VarkaLoopEmitter.emit("org.apache.spark.sql.varka.execution.VarkaNanosTwin",
+        plan.outputs(), plan.inputOrdinals().size(),
+        Math.max(plan.literals().size(), plan.longLiterals().size()), null, null, COUNTED);
+  }
+
+  @Test
+  @DisplayName("a hash is the hash of a bigint and a smallint column, which hold the two words")
+  void hashes() {
+    var twins = CollectionConverters.asScala(List.<Attribute>of(
+        VarkaSqlResolve.column("l", DataTypes.LongType),
+        VarkaSqlResolve.column("m", DataTypes.LongType),
+        VarkaSqlResolve.column("n", DataTypes.ShortType))).toSeq();
+    for (String hash : List.of("hash", "xxhash64")) {
+      for (DataType type : List.of(NTZ9, LTZ9)) {
+        // Alone, twice, and between two other children.
+        Map.of("(t)", "(m, n)", "(t, t)", "(m, n, m, n)", "(l, t, 5)", "(l, m, n, 5)")
+            .forEach((of, by) -> {
+              var form = compiled(COUNTED, type, hash + of);
+              var twin = VarkaExpressionCompiler.compile(
+                  entries(twins, hash + by), twins, COUNTED).orElseThrow();
+              assertEquals(twin.outputs(), form.outputs(), hash + of);
+              assertEquals(twin.literals(), form.literals(), hash + of);
+              assertEquals(twin.longLiterals(), form.longLiterals(), hash + of);
+              assertArrayEquals(bytes(twin), bytes(form), hash + of);
+            });
+        assertTrue(VarkaExpressionCompiler.compile(entries(columns(type),
+            hash + "(coalesce(t, t2))"), columns(type), COUNTED).isPresent());
+        for (var family : List.of(VarkaFamily.HASH, VarkaFamily.NANOS)) {
+          assertEquals(family.offReason(), reason(type, hash + "(t)", Set.of(family)));
+        }
+      }
     }
   }
 

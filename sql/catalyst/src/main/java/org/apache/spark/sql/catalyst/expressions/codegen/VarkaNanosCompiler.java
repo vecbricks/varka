@@ -140,6 +140,18 @@ final class VarkaNanosCompiler {
         word(e, VarkaDerivedKind.NANOS_WITHIN_MICRO, inputs, sink).map(n -> new Parts(m, n)));
   }
 
+  /**
+   * The words Spark hashes of {@code e}, in its order: the first as a long, then the second as an
+   * int. A column's second word is loaded at the int width, as a {@code SMALLINT} child's is, so
+   * the hash of a value and that of its two words as columns are one kernel.
+   */
+  static Optional<List<VarkaVectorIR>> hashWords(
+      Expression e, VarkaSlotTable inputs, DeclineSink sink) {
+    return parts(e, inputs, sink).map(p -> List.of(p.micros(),
+        p.nanos() instanceof WidenLane w && w.child() instanceof ColumnRef column
+            ? new WidenLane(column, LaneType.INT) : new NarrowLane(p.nanos(), LaneType.INT)));
+  }
+
   /** The first word of {@code e}, a nanosecond timestamp: its value floored to a microsecond. */
   static Optional<VarkaVectorIR> micros(
       Expression e, VarkaSlotTable inputs, DeclineSink sink) {
@@ -200,8 +212,10 @@ final class VarkaNanosCompiler {
         yield Optional.of(first ? column : new WidenLane(column, LaneType.LONG));
       }
       case Literal l when l.value() == null -> Optional.of(new NullValue(LaneType.LONG));
-      case Literal l when l.value() instanceof TimestampNanosVal v ->
-          Optional.of(sink.longSlot(first ? v.epochMicros : v.nanosWithinMicro));
+      case Literal l when l.value() instanceof TimestampNanosVal v -> {
+        sink.used(VarkaFamily.NANOS);
+        yield Optional.of(sink.longSlot(first ? v.epochMicros : v.nanosWithinMicro));
+      }
       // More digits of the fraction hold the same nanoseconds.
       case Cast c when widens(c.child().dataType(), c.dataType()) ->
           word(c.child(), kind, inputs, sink);

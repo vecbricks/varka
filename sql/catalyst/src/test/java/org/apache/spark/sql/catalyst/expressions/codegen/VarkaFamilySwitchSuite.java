@@ -277,8 +277,8 @@ public final class VarkaFamilySwitchSuite {
       if (isRead(e)) {
         continue;
       }
-      // A hash builds nodes of other families for its floating and boolean children
-      // (VARKA-337 2.3), which no node of the bound tree is.
+      // A hash builds nodes of other families for its floating, boolean and
+      // nanosecond timestamp children (VARKA-337 2.3), which no node of the bound tree is.
       if (e instanceof Murmur3Hash || e instanceof XxHash64) {
         found.addAll(VarkaHashCompiler.childFamilies(e));
       }

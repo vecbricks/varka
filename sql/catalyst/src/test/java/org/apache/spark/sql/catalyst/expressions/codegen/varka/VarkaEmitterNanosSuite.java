@@ -23,6 +23,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.time.ZoneOffset;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -35,7 +36,12 @@ import scala.Option;
 import scala.jdk.javaapi.CollectionConverters;
 
 import org.apache.spark.sql.catalyst.expressions.Attribute;
+import org.apache.spark.sql.catalyst.expressions.Expression;
+import org.apache.spark.sql.catalyst.expressions.Murmur3Hash;
+import org.apache.spark.sql.catalyst.expressions.Murmur3HashFunction;
 import org.apache.spark.sql.catalyst.expressions.SecondWithFractionNanos;
+import org.apache.spark.sql.catalyst.expressions.XxHash64;
+import org.apache.spark.sql.catalyst.expressions.XxHash64Function;
 import org.apache.spark.sql.catalyst.expressions.codegen.CompiledVarkaProjection;
 import org.apache.spark.sql.catalyst.expressions.codegen.VarkaExpressionCompiler;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.BoolOutput;
@@ -45,6 +51,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes.Nu
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes.Or;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.WidenLane;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalNodes.WidenDecimal;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaHashNodes.HashStep;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.IntArith;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.ColumnRef;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.CompareOp;
@@ -53,6 +60,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Int
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LaneType;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Overflow;
 import org.apache.spark.sql.catalyst.util.DateTimeUtils;
+import org.apache.spark.sql.types.DataType;
 import org.apache.spark.sql.types.TimestampNTZNanosType;
 import org.apache.spark.unsafe.types.TimestampNanosVal;
 
@@ -60,12 +68,14 @@ import org.apache.spark.unsafe.types.TimestampNanosVal;
  * The comparisons of {@link NanosWords} over the two words of a nanosecond timestamp, a long
  * column and a short one: every ordered pair of the values below, at two, four and eight long
  * lanes, against {@code TimestampNanosVal}'s own order and equality, and {@code extract(SECOND)}
- * against Spark's. In a JVM of its own, for the several species.
+ * and the hashes against Spark's. In a JVM of its own, for the several species.
  */
 @VarkaSuite(ownJvm = true)
 public final class VarkaEmitterNanosSuite {
 
   private static final int[] WIDTHS = {2, 4, 8};
+
+  private static final DataType NTZ9 = new TimestampNTZNanosType(9);
 
   // The words of x are columns 0 and 1, those of y columns 2 and 3.
   private static final VarkaVectorIR X = new ColumnRef(0, LaneType.LONG);
@@ -251,11 +261,15 @@ public final class VarkaEmitterNanosSuite {
 
   /** The kernel's {@code extract(SECOND)} of a {@code TIMESTAMP_NTZ(9)} column. */
   static CompiledVarkaProjection seconds(VarkaEmitOptions options) {
-    var column = VarkaSqlResolve.column("t", new TimestampNTZNanosType(9));
-    var entry = VarkaSqlResolve.named(
-        new SecondWithFractionNanos(column, Option.apply("UTC")), "o");
-    return VarkaExpressionCompiler.compile(CollectionConverters.asScala(List.of(entry)).toSeq(),
-        CollectionConverters.asScala(List.<Attribute>of(column)).toSeq(), options).orElseThrow();
+    var column = VarkaSqlResolve.column("t", NTZ9);
+    return compiled(new SecondWithFractionNanos(column, Option.apply("UTC")), options, column);
+  }
+
+  private static CompiledVarkaProjection compiled(
+      Expression entry, VarkaEmitOptions options, Attribute... columns) {
+    return VarkaExpressionCompiler.compile(
+        CollectionConverters.asScala(List.of(VarkaSqlResolve.named(entry, "o"))).toSeq(),
+        CollectionConverters.asScala(List.of(columns)).toSeq(), options).orElseThrow();
   }
 
   @Test
@@ -293,6 +307,10 @@ public final class VarkaEmitterNanosSuite {
     return plan.longLiterals().stream().mapToLong(Long::longValue).toArray();
   }
 
+  static int[] ints(CompiledVarkaProjection plan) {
+    return plan.literals().stream().mapToInt(Integer::intValue).toArray();
+  }
+
   @Test
   @DisplayName("the ends of a minute tell the second word added before the multiplication")
   void plantedSeconds() {
@@ -309,6 +327,103 @@ public final class VarkaEmitterNanosSuite {
   private static long wrongSeconds(VarkaVectorIR tree, CompiledVarkaProjection plan) {
     return minuteEnds().stream().filter(row -> VarkaReference.mixedValue(tree, row, new boolean[2],
         new int[0], longs(plan)).getAsLong() != sparkSeconds(row)).count();
+  }
+
+  /** {@code hash(x, y, x)} or {@code xxhash64(x, y, x)}, of {@code x} alone where {@code one}. */
+  static CompiledVarkaProjection hash(boolean xxh64, boolean one, VarkaEmitOptions options) {
+    var x = VarkaSqlResolve.column("x", NTZ9);
+    var y = VarkaSqlResolve.column("y", NTZ9);
+    var children = CollectionConverters.asScala(
+        one ? List.<Expression>of(x) : List.<Expression>of(x, y, x)).toSeq();
+    return compiled(xxh64 ? new XxHash64(children, 42L) : new Murmur3Hash(children, 42), options,
+        x, y);
+  }
+
+  /** Spark's own fold of the hash over {@code values}, a null left out. */
+  private static long sparkHash(boolean xxh64, List<TimestampNanosVal> values) {
+    long h = 42L;
+    for (TimestampNanosVal v : values) {
+      h = xxh64 ? XxHash64Function.hash(v, NTZ9, h, false, false)
+          : (int) Murmur3HashFunction.hash(v, NTZ9, (int) h, false, false);
+    }
+    return h;
+  }
+
+  /** {@link #sparkHash} of a row of {@link #pairs}, of {@code x} alone where {@code one}. */
+  private static long sparkHash(boolean xxh64, boolean one, long[] row, boolean[] isNull) {
+    var of = new ArrayList<TimestampNanosVal>();
+    for (int first : one ? new int[] {0} : new int[] {0, 2, 0}) {
+      if (!isNull[first]) {
+        of.add(value(row, first));
+      }
+    }
+    return sparkHash(xxh64, of);
+  }
+
+  @Test
+  @DisplayName("both hashes are Spark's, of one value and of three, and a null is skipped")
+  void hashes() {
+    var rows = pairs();
+    for (boolean xxh64 : List.of(false, true)) {
+      for (boolean one : List.of(true, false)) {
+        var spark = new VarkaKernelChecks.SparkAnswers() {
+          @Override public VarkaKernelChecks.Answer answer(
+              int output, long[] row, boolean[] isNull) {
+            return new VarkaKernelChecks.Answer.Value(sparkHash(xxh64, one, row, isNull));
+          }
+
+          @Override public String sql(int output) {
+            return (xxh64 ? "xxhash64" : "hash") + (one ? "(x)" : "(x, y, x)");
+          }
+        };
+        for (int lanes : WIDTHS) {
+          var options = VarkaMatrixRuns.BASE.withValidityByWidth(true).withLanesOverride(lanes);
+          var plan = hash(xxh64, one, options);
+          int inputs = one ? 2 : 4;
+          var emitted = VarkaEmitterFixtures.emit(plan.outputs(), inputs,
+              Math.max(plan.literals().size(), plan.longLiterals().size()), options);
+          for (Nulls pattern : NULLS) {
+            var all = batch(rows, rows.size(), pattern);
+            var read = new VarkaKernelChecks.LongBatch(rows.size(),
+                Arrays.copyOf(all.nulls(), inputs), Arrays.copyOf(all.data(), inputs), false);
+            VarkaKernelChecks.runAndCompareMixed(spark.sql(0) + " at " + lanes + " long lanes, "
+                + pattern.name(), emitted.className(), emitted.bytes(), plan.outputs(), inputs,
+                ints(plan), longs(plan), read, false, spark);
+          }
+        }
+      }
+    }
+  }
+
+  @Test
+  @DisplayName("the pairs tell a hash of the words in the other order")
+  void plantedHash() {
+    for (boolean xxh64 : List.of(false, true)) {
+      var plan = hash(xxh64, true,
+          VarkaMatrixRuns.BASE.withValidityByWidth(true).withLanesOverride(4));
+      // The step of the nanoseconds is the last, over the microseconds' one step under XXH64 and
+      // two under Murmur3.
+      var nanos = (HashStep) plan.outputs().getFirst();
+      var high = (HashStep) nanos.seed();
+      VarkaVectorIR fault;
+      if (xxh64) {
+        fault = new HashStep(high.mix(), new HashStep(nanos.mix(), high.seed(), nanos.word()),
+            high.word());
+      } else {
+        var low = (HashStep) high.seed();
+        fault = new HashStep(high.mix(), new HashStep(low.mix(),
+            new HashStep(nanos.mix(), low.seed(), nanos.word()), low.word()), high.word());
+      }
+      assertEquals(0L, wrongHashes(xxh64, nanos, plan));
+      assertTrue(wrongHashes(xxh64, fault, plan) > 0);
+    }
+  }
+
+  /** The pairs on which {@code tree}, of {@code plan}'s literals, is not Spark's hash of x. */
+  private static long wrongHashes(boolean xxh64, VarkaVectorIR tree, CompiledVarkaProjection plan) {
+    return pairs().stream().filter(row -> VarkaReference.mixedValue(tree, row, new boolean[4],
+        ints(plan), longs(plan)).getAsLong() != sparkHash(xxh64, true, row, new boolean[4]))
+        .count();
   }
 
   @Test

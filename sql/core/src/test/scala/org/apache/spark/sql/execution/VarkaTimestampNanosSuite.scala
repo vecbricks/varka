@@ -231,23 +231,29 @@ class VarkaTimestampNanosSuite extends QueryTest with VarkaSharedSessions with V
     "extract(SECOND FROM n9) > 30.5", "extract(SECOND FROM z9) + 1",
     "extract(SECOND FROM coalesce(n9, nw))")
 
+  private val hashed: Seq[String] = Seq("hash(n9)", "hash(z7, l, z9)", "xxhash64(z9)",
+    "xxhash64(n7, l, nw)", "hash(coalesce(n9, nw))", "xxhash64(coalesce(z9, zw))",
+    "hash(l, TIMESTAMP_NTZ '1969-12-31 23:59:59.999999999', n9)")
+
   private val comparingFilter = "SELECT i FROM varka_nanos WHERE " +
     s"(n7 < n9 OR n9 = nw OR z9 <=> zw) AND z9 NOT IN (${twoTimes("TIMESTAMP_LTZ")})"
 
-  test("the comparisons, IN and the seconds read both words, in a projection and in a filter") {
+  test("the comparisons, IN, the seconds and the hashes read both words, in a projection and in " +
+    "a filter") {
     // Left to the row engine beside them: a null in the list, and more values than a kernel takes.
     val many = (0 to 11).map(k => s"TIMESTAMP_NTZ '2021-03-14 09:59:59.9999999${k + 88}'")
     val left = Seq(s"n9 NOT IN (${twoTimes("TIMESTAMP_NTZ")}, NULL)",
       s"n9 IN (${many.mkString(", ")})")
     inZone("UTC") {
-      checkPair((compared ++ seconds ++ left).mkString("SELECT i, ", ", ", " FROM varka_nanos"))
+      checkPair((compared ++ seconds ++ hashed ++ left)
+        .mkString("SELECT i, ", ", ", " FROM varka_nanos"))
       checkPair(comparingFilter)
     }
   }
 
-  test("each comparison and extract(SECOND) fuse under the default options", PinsDefaults) {
+  test("each comparison, hash and extract(SECOND) fuse under the defaults", PinsDefaults) {
     inZone("UTC") {
-      val entries = compared ++ seconds
+      val entries = compared ++ seconds ++ hashed
       for (query <- entries.map(e => s"SELECT $e AS v FROM varka_nanos") :+ comparingFilter) {
         val plan = varkaSpark.sql(query).queryExecution.executedPlan
         assert(VarkaSqlBenchmarkBase.fusion(plan).toScala === Some(Fusion.WHOLE), query)
