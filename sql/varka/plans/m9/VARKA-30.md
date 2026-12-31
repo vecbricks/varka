@@ -547,9 +547,11 @@ on `varka-30a4-v2-r`, stacked on 30a2.
   30b1's `VarkaEmitterLongDivideSuite`.
 - The baseline's `SMALLINT` sections fuse: 36 `WHOLE`, 32 where 64-bit conditions are refused.
   November's literal sections of the baseline (part 30a1b) are not on this base and not added.
-- No `skips.tsv` line. Under `validityByWidth=false` a row that reads a narrow column declines, so
-  the coverage rows of this family that do need lines there, as those of row 329 have
-  (29 December 2026).
+- `skips.tsv` lines are owed, and are the lead's to add. Under `validityByWidth=false` a kernel that
+  reads a narrow column declines, so the coverage rows of this family that read one, the four new
+  tests of `VarkaEmitterNarrowArithSuite` and the harness's filter on `div` need lines, as those of
+  row 329 have. Under `lanesOverride=16` so do the `div` rows that read one and that filter, since a
+  kernel at the long lane has no baked lane count there (31 December 2026).
 
 A constant division at the int lane divides through `ConstDivide`'s own lowering (multiply-high,
 or doubles with `mulHiDivide` off), which works on both halves in a long-driven kernel too; the
