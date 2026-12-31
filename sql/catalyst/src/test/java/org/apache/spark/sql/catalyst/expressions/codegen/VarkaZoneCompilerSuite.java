@@ -1363,6 +1363,11 @@ public final class VarkaZoneCompilerSuite {
     assertNull(declineAtWidth(256, date, COLUMNS, admission));
   }
 
+  /** The run's options at the default size, under the zone form that reads local times too. */
+  private static VarkaEmitOptions ladder() {
+    return ofDefaultSize().withZoneForm(VarkaEmitOptions.ZoneForm.LADDER);
+  }
+
   private static Expression monthsBetween(boolean roundOff, String zone) {
     return new MonthsBetween(TS, TS2, Literal.create(roundOff, DataTypes.BooleanType),
         Option.apply(zone));
@@ -1382,13 +1387,16 @@ public final class VarkaZoneCompilerSuite {
         Seq<NamedExpression> entry =
             CollectionConverters.asScala(List.of(VarkaSqlResolve.named(e, "o"))).toSeq();
         var fused = VarkaExpressionCompiler.compilePartial(entry, columns,
-            ofDefaultSize().withMaxChainDepth(32), admission).orElseThrow().fused();
+            ladder().withMaxChainDepth(32), admission).orElseThrow().fused();
         assertEquals(List.of(VarkaFamily.ZONE), fused.families(), e.toString());
         int height = height(fused.outputs().getFirst());
         of.add(height);
         for (int bits : new int[] {128, 256, 512}) {
+          var declines = VarkaExpressionCompiler.declines(entry, columns, ladder()
+              .withMaxChainDepth(VarkaEmitOptions.DEFAULTS.maxChainDepth())
+              .withChainCapLongBits(bits), admission);
           assertEquals(height <= 16 ? null : "exceeds the emitter's fused budget",
-              declineAtWidth(bits, e, columns, admission), e + " at " + bits);
+              declines.isEmpty() ? null : declines.get(0).reason(), e + " at " + bits);
         }
       }
       heights.put(zone, of);
@@ -1399,8 +1407,8 @@ public final class VarkaZoneCompilerSuite {
 
   @Test
   @DisplayName("months_between declines by name for a roundOff that is a column or null and for an "
-      + "unknown zone, and on a host of two long lanes where the offset changes or conversions "
-      + "fall back")
+      + "unknown zone, and on a host of two long lanes where the answer is rounded, the offset "
+      + "changes or conversions fall back")
   void monthsBetweenDeclinesByName() {
     Attribute b = VarkaSqlResolve.column("b", DataTypes.BooleanType);
     Seq<Attribute> columns = CollectionConverters.asScala(List.of(TS, TS2, b)).toSeq();
@@ -1414,15 +1422,16 @@ public final class VarkaZoneCompilerSuite {
             Option.apply(los)), false, fast, VarkaZoneCompiler.ROUND_OFF_REASON),
         new Case(monthsBetween(true, "Nowhere/Land"), false, fast,
             VarkaZoneCompiler.unresolvedReason("Nowhere/Land")),
-        new Case(monthsBetween(true, los), true, fast,
+        new Case(monthsBetween(false, los), true, fast,
             VarkaZoneCompiler.TWO_LANE_LOCAL_RULE_REASON),
-        new Case(monthsBetween(true, "UTC"), true, fast, null),
-        new Case(monthsBetween(true, "UTC"), true, 2, VarkaZoneCompiler.TWO_LANE_MONTHS_REASON),
+        new Case(monthsBetween(false, "UTC"), true, fast, null),
+        new Case(monthsBetween(false, "UTC"), true, 2, VarkaZoneCompiler.TWO_LANE_MONTHS_REASON),
+        new Case(monthsBetween(true, "UTC"), true, fast, VarkaZoneCompiler.TWO_LANE_MONTHS_REASON),
         new Case(monthsBetween(true, los), false, 2, null))) {
       Seq<NamedExpression> entry =
           CollectionConverters.asScala(List.of(VarkaSqlResolve.named(c.e(), "o"))).toSeq();
       var declines = VarkaExpressionCompiler.declines(entry, columns,
-          ofDefaultSize().withMaxChainDepth(32).withUseAVX(c.level()),
+          ladder().withMaxChainDepth(32).withUseAVX(c.level()),
           new VarkaAdmission(Set.of(), c.twoLanes()));
       assertEquals(c.reason(), declines.isEmpty() ? null : declines.get(0).reason(), c.toString());
     }

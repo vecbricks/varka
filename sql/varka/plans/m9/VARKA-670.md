@@ -423,13 +423,12 @@ long, where Spark raises or answers.
 
 **What waited for a cap of 32,** beside the list of part b. `VARKA-671.md`, section 9, part f raised
 the cap where the long vector has 256 bits or more, so all of it fuses there but `months_between`:
-its tree holds `DOUBLE` beside the int and the long lane, whose cap stays 16, and its lowering is not
-written. Part d owes both, the cap by a measurement of three lanes or a form of two:
+its tree holds `DOUBLE` beside the int and the long lane, whose cap stays 16. Its lowering came with
+part d, and the cap waits for a measurement of three lanes:
 
 - **Part d, `months_between`.** Its default form rounds to 8 digits and passes 16 steps even under
   UTC, and each side in a zone that changes needs the end of the month and of the gap: about 26 by
-  hand. The one form that comes to about 16 is `roundOff = false` under UTC with its sum reordered, which
-  is not worth an arm of its own. It declines as this row's.
+  hand. The one form within 16 is `roundOff = false` under UTC. Part d below has what it became.
 - **A field of a made timestamp.** In a zone whose offset changes `hour` is 15 deep and fuses, and
   the date is 12; `minute` and `second` are past 16. Under a fixed offset that is not UTC `hour` is
   17, since each conversion there is a guard and a sum.
@@ -448,7 +447,7 @@ before, nothing was compiled or run where it was written. Not measured. What dif
 - **vechrono** has nothing for this function.
 
 What stays on the row engine by name: a `roundOff` that is no literal or is null; two long lanes on
-an x86 host where the offset changes, or where its conversions fall back; and a batch with a day
+an x86 host where the answer is rounded, the offset changes or conversions fall back; and a batch with a day
 outside the calendar's range.
 
 **Owed:** the run that decides the cap. `VarkaChainDepthBenchmark` has a section for the three lanes

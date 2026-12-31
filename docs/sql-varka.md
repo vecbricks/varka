@@ -615,7 +615,8 @@ What goes to the row engine:
   whose 64-bit vectors have two lanes.
 * `months_between`, which has more steps than a kernel that computes on dates, timestamps and
   doubles may have, at every vector width. In a session time zone of UTC, and with `roundOff`
-  false, it has few enough and fuses. A `roundOff` that is a column or null goes there too.
+  false, it has few enough and fuses, but not on an x86 host whose 64-bit vectors have two lanes,
+  without AVX512DQ. A `roundOff` that is a column or null goes there too.
 * `time_bucket` of a `TIMESTAMP` by a year-month width in every zone. In a zone whose offset changes
   also by a day and a part of one, such as 30 hours, by whole days past 2^60 microseconds or from an
   origin past 2^61, and a batch with a value that is within four buckets and two days of an end of a

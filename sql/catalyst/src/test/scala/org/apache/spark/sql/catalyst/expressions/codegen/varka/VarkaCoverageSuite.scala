@@ -3935,15 +3935,16 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
   /**
    * Expressions the compiler matches only in order to decline them with a specific reason.
    *
-   * <p>They are not coverage - nothing fuses, so a row in the table would be a false claim -
+   * <p>They are not coverage - nothing fuses in the session the rows are resolved for, so a row
+   * in the table would be a false claim -
    * but a {@code case} exists for each so that the decline names the real blocker rather than
    * reading as "unsupported expression", which would send a reader looking in the wrong place.
    * The value is what blocks it. The test below keeps the list honest: anything here that
    * starts fusing fails, so this cannot become a place to park work that has since landed.
    */
   private val matchedOnlyToDecline = Map(
-    // Its tree of three lanes keeps the cap of 16 levels, which it fits only under UTC and with no
-    // rounding. The rows are resolved in America/Los_Angeles.
+    // Its tree of three lanes keeps the cap of 16 levels. With no rounding and under UTC, and in no
+    // other form, it fits and fuses (VarkaZoneCompilerSuite). The zone of these rows changes.
     "MonthsBetween" -> "the chain cap of a tree of int, long and double lanes (row 670)")
 
   // --- how each row is verified (VARKA-490) ----------------------------------------------------

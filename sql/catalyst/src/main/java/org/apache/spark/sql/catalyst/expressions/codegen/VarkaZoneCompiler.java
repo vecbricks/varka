@@ -126,10 +126,10 @@ final class VarkaZoneCompiler {
   static final String ROUND_OFF_REASON =
       "a months_between whose roundOff is no literal or is null: a kernel rounds every row or none";
   static final String TWO_LANE_MONTHS_REASON =
-      "months_between, on an x86 host whose 64-bit species have two lanes or fewer and whose"
-      + " long-to-double conversions fall back (no AVX512DQ): the kernel divides by a long constant"
-      + " twice for each timestamp, the form of time_bucket that ran slower than the row path there"
-      + " (VARKA-790)";
+      "months_between, on an x86 host whose 64-bit species have two lanes or fewer: its rounding"
+      + " compares and blends double lanes under a mask, which C2 does not lower there, and without"
+      + " AVX512DQ it divides by a long constant twice for each timestamp, the form of time_bucket"
+      + " that ran slower than the row path there (VARKA-790)";
   static final String TWO_LANE_CUT_REASON =
       "date_trunc to a unit under a day, on an x86 host whose 64-bit species have two lanes or"
       + " fewer and whose long-to-double conversions fall back (no AVX512DQ): the kernel divides by"
@@ -519,7 +519,8 @@ final class VarkaZoneCompiler {
     if (!(m.roundOff() instanceof Literal l && l.value() instanceof Boolean roundOff)) {
       return sink.decline(ROUND_OFF_REASON, m);
     }
-    if (sink.declinesTwoLaneChecks() && VarkaTimeCompiler.conversionsFallBack(sink)) {
+    if (sink.declinesTwoLaneChecks()
+        && (roundOff || VarkaTimeCompiler.conversionsFallBack(sink))) {
       return sink.decline(TWO_LANE_MONTHS_REASON, m);
     }
     return dayAndSeconds(m, m.date1(), inputs, literals, sink).flatMap(later ->
