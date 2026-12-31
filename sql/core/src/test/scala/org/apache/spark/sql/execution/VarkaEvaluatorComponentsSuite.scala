@@ -359,7 +359,8 @@ class VarkaEvaluatorComponentsSuite extends SparkFunSuite {
     val unread = new VarkaHostIsa.Reading("amd64", "", "IllegalAccessException: no export", 256)
     val conf = new SQLConf
     // The two-lane refusal is resolved from the same reading (VARKA-503), and an x86 reading on a
-    // two-lane JVM would set it; set off here, the records compare alike on every host.
+    // two-lane JVM would set it; it is set off here. The form of a zone's steps follows that
+    // reading all the same (VARKA-689), so a whole record names it.
     conf.setConfString(SQLConf.VARKA_DECLINE_TWO_LANE_CONDITIONS.key, "false")
     conf.setConf(SQLConf.VARKA_EMIT_USE_AVX, VarkaSessionEmit.USE_AVX_FROM_HOST)
     assert(VarkaSessionEmit.of(conf, fallsBack).useAVX === 2)
@@ -492,9 +493,15 @@ class VarkaEvaluatorComponentsSuite extends SparkFunSuite {
     assert(VarkaSessionEmit.DEFAULTS.longBits === 0)
     assert(fuses(VarkaSessionEmit.DEFAULTS.apply(base.withLanesOverride(4))))
     assert(!fuses(VarkaSessionEmit.DEFAULTS.apply(base.withLanesOverride(2))))
-    // Not x86, where a JVM of two long lanes would set the form of a zone's steps (VARKA-689).
-    val unreadWidth = new VarkaHostIsa.Reading("aarch64", "fp, asimd", null, 0)
-    assert(VarkaSessionEmit.of(conf, unreadWidth).apply(base) eq base)
+    // An x86 host whose width was not read changes nothing but the form of a zone's steps, which
+    // follows this JVM's lanes (VARKA-689).
+    val unreadWidth = new VarkaHostIsa.Reading("amd64", "avx, avx2, fma", null, 0)
+    val unreadApplied = VarkaSessionEmit.of(conf, unreadWidth).apply(base)
+    if (VarkaKernelPlan.twoLaneMasksFallBack(unreadWidth)) {
+      assert(unreadApplied === base.withZoneStepMask(false))
+    } else {
+      assert(unreadApplied eq base)
+    }
     intercept[IllegalArgumentException](new VarkaSessionEmit(
       VarkaEmitOptions.USE_AVX_UNKNOWN, null, java.util.Set.of(), false, null, -1))
     // The binding the planner calls: the planted host's width, and a suite's pinned lane count
@@ -644,8 +651,8 @@ class VarkaEvaluatorComponentsSuite extends SparkFunSuite {
     // The bound is the constant the plan's verdict names, and it reaches the planner's binding.
     assert(VarkaSessionEmit.MAGIC_MIN_LONG_BITS === 256)
     val conf = new SQLConf
-    // The two-lane refusal reads this JVM's lanes for a planted x86 host (VARKA-503); set off,
-    // the record compares with DEFAULTS under -XX:MaxVectorSize=16 too.
+    // The two-lane refusal reads this JVM's lanes for a planted x86 host (VARKA-503), so it is set
+    // off; the form of a zone's steps follows the lanes all the same (stepMask below).
     conf.setConfString(SQLConf.VARKA_DECLINE_TWO_LANE_CONDITIONS.key, "false")
     conf.setConf(SQLConf.VARKA_EMIT_USE_AVX, VarkaSessionEmit.USE_AVX_FROM_HOST)
     val narrow = new VarkaHostIsa.Reading("amd64", avx2, null, 128)

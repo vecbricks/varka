@@ -175,6 +175,8 @@ Intel Xeon 6975P-C held to 128 bits, over batches with two changes:
 | `ToLocal` alone, run 53037985247 | `ZoneRules.getOffset` and an add | 30.0 ns, 232 bytes | 14.4 ns | 2.08 |
 | `hour(ts)`, run 52702480839 | Spark's row path | 84 ms | 121 ms | 0.69 |
 
+The first run's file is `results/VARKA-689-table-6975p-c-128bit-results.txt`, and the second's is
+`VarkaTimestampFieldsBaselineBenchmark-jdk25-runner-intel-r-xeon-r-6975p-c-128bit-results.txt`.
 The first row's other arm is a part of what Spark's row path does and not the whole. In the second
 run each field that fused read 1.3 to 2.2 times the row path's rate over such batches: `hour`,
 `minute`, `second`, `dayofweek` and `weekday`. So goal G7 holds there, and a refusal of `ToLocal`

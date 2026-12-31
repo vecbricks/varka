@@ -968,9 +968,8 @@ public final class VarkaTimestampZoneSuite {
       for (boolean mask : new boolean[] {true, false}) {
         String context = span + ", " + (mask ? "a mask" : "no mask");
         Outcome outcome = under(zone, ZoneForm.STEPS_8, 1000, conf -> {
-          // By the conf, since a host of two long lanes lays its own form over the options.
-          conf.setConfString(
-              SQLConf.VARKA_EMIT_ZONE_STEP_MASK().key(), Boolean.toString(mask));
+          VarkaColumnarToRowExec$.MODULE$.setEmitOptionsForTesting(
+              VarkaMatrixRuns.BASE.withZoneForm(ZoneForm.STEPS_8).withZoneStepMask(mask));
           return VarkaExpressionHarness.projection(context, planned(FIELDS, fixture.columns()),
               fixture, conf, Consumer.ROWS, Options.COLUMN_PATH);
         });

@@ -44,7 +44,9 @@ import org.apache.spark.sql.internal.SQLConf;
  * its kernels (VARKA-308). Each emit setting overrides the base options or, unset, leaves them
  * (the families switched off are not an emit setting and are passed beside the options instead):
  * a session that says nothing must not undo a variant a suite drives through the test hook, and a
- * session that sets a value, {@code false} included, must get it. The
+ * session that sets a value, {@code false} included, must get it. One setting differs on an x86
+ * host of two long lanes: unset, {@code zoneStepMask} is false there and is laid over the test
+ * hook's, so a suite that wants the masked steps there sets the configuration. The
  * executors cannot read the session's configuration, so the settings travel with the plan, and a
  * kernel's options are derived from them in one place, {@code VarkaColumnarToRowExec.emitOptions},
  * which the compiler asks at planning and the evaluator asks on the executor: the two must agree,
@@ -209,7 +211,8 @@ public record VarkaSessionEmit(
 
   /**
    * The same, with the host given: the level {@link #USE_AVX_FROM_HOST} resolves from it, and so
-   * do the two-lane refusal where the session does not set it and the long vector's width.
+   * do the two-lane refusal and the form of a zone kernel's steps, each where the session does not
+   * set it, and the long vector's width.
    * Unlike {@link #of(SQLConf)} it reads no width from the test hook's options, so the session
    * carries {@code host}'s own; an explicit {@code chainCapLongBits} in a base still wins in
    * {@link #apply}.
@@ -220,7 +223,8 @@ public record VarkaSessionEmit(
 
   /**
    * The same, with this many lanes in the host's preferred long species in place of this JVM's:
-   * a test's way to state the two-lane default for a host its own JVM is not. It reads no width
+   * a test's way to state the two-lane defaults, the refusal's and that of a zone kernel's steps,
+   * for a host its own JVM is not. It reads no width
    * from the test hook's options, as {@link #of(SQLConf, VarkaHostIsa.Reading)} does not.
    */
   static VarkaSessionEmit of(SQLConf conf, VarkaHostIsa.Reading host, int preferredLongLanes) {

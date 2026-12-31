@@ -78,7 +78,8 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaZoneTable;
  * The reading is the median of a sweep of stack depths, as {@link VarkaZoneStepBenchmark} explains:
  * at one depth a ratio near 1 says nothing on an AVX2 host. A kernel that no batch reaches on the
  * host is not timed: the table's where C2 compiles no gather of longs, and that of eight steps
- * where it compiles no mask of two long lanes. The loops still are, for what they lose. A form that
+ * where it compiles no mask of two long lanes. There the kernel of two steps is timed as a session
+ * emits it, with no mask, and is named so. The loops still are, for what they lose. A form that
  * reads the table with no gather would be timed beside them.
  *
  * <p>A dry run ({@code -Dvarka.bench.dryRun=true}) emits and checks every arm and sweeps four
@@ -313,13 +314,18 @@ public class VarkaZoneTableBenchmark extends VarkaBenchmarkBase {
     }
   }
 
-  /** The emitted kernel of {@code form} over {@code in}, its batch arguments filled once. */
-  private Arm kernel(int id, ZoneForm form, Span span, MemorySegment in, MemorySegment rows,
+  /**
+   * The emitted kernel of {@code form} over {@code in}, its batch arguments filled once; its steps
+   * take a mask, as a session's do, unless {@code noMask}.
+   */
+  private Arm kernel(
+      int id, ZoneForm form, boolean noMask, Span span, MemorySegment in, MemorySegment rows,
       VarkaGeneratedClassLoader loader, VarkaTierWitness witness, Arena arena) {
     claimCaseId(id);
     String className = "org.apache.spark.sql.varka.execution.VarkaZoneTableBench" + id;
     VarkaFusedKernel kernel = defineKernel(loader, className, VarkaLoopEmitter.emit(className,
-        List.of(ROOT), 1, 0, null, null, VarkaEmitOptions.DEFAULTS.withZoneForm(form)));
+        List.of(ROOT), 1, 0, null, null,
+        VarkaEmitOptions.DEFAULTS.withZoneForm(form).withZoneStepMask(!noMask)));
     // Watched before it first runs, so that the witness sees its every compile.
     witness.watch(className);
     long[] args = new long[VarkaBatchArgs.count(ROOT, form)];
@@ -336,7 +342,7 @@ public class VarkaZoneTableBenchmark extends VarkaBenchmarkBase {
     long[] dstValidity = {arena.allocate(CHUNK / 8 + 8, 64).address()};
     int[] ints = VarkaZoneIndexMap.fit(kernel, new int[0], CHUNK);
     long scratch = VarkaEmitterTestSupport.scratch(kernel, CHUNK);
-    String name = "kernel " + form;
+    String name = "kernel " + form + (noMask && form != ZoneForm.TABLE ? ", no mask" : "");
     return new Arm(name, (column, at, _) -> {
       src[0] = column.address() + at;
       int status = kernel.run(
@@ -368,9 +374,9 @@ public class VarkaZoneTableBenchmark extends VarkaBenchmarkBase {
         arms.add(new Arm("java.time a row", VarkaZoneTableBenchmark::javaTime, in, rows, null));
         switch (span) {
           case DAYS_297 -> arms.add(
-              kernel(id++, ZoneForm.STEPS_2, span, in, rows, loader, witness, arena));
+              kernel(id++, ZoneForm.STEPS_2, noMask, span, in, rows, loader, witness, arena));
           case DAYS_1389 -> (eightSteps ? arms : untimed).add(
-              kernel(id++, ZoneForm.STEPS_8, span, in, rows, loader, witness, arena));
+              kernel(id++, ZoneForm.STEPS_8, noMask, span, in, rows, loader, witness, arena));
           case TEN_YEARS, WHOLE_TABLE -> {
             int[] index = new int[INDEX.length()];
             int[] map = new int[CHUNK + INDEX.length()];
@@ -383,7 +389,7 @@ public class VarkaZoneTableBenchmark extends VarkaBenchmarkBase {
           }
         }
         (noGather ? untimed : arms).add(
-            kernel(id++, ZoneForm.TABLE, span, in, rows, loader, witness, arena));
+            kernel(id++, ZoneForm.TABLE, noMask, span, in, rows, loader, witness, arena));
         section("local time in " + ZONE + ", " + span.label, () -> measure(arms, untimed));
       }
       reportCaseIds();
