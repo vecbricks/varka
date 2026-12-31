@@ -599,7 +599,7 @@ made" above. Its head was in the test branch of that day's batch, whose full mat
 Read from the JUnit files of its nine `isa=arm` bins: 7422 tests passed, 472 cancelled, none failed.
 Six bins ran on a Neoverse N2 and three on a Neoverse V3, each with `MaxVectorSize=16 UseSVE=2`, so
 GitHub's Arm runner is no longer one core. The suites below ran on the N2, but for
-`VarkaAvx2SelectSuite`, which ran on the V3.
+`VarkaTwoLaneConditionSuite` and `VarkaAvx2SelectSuite`, which ran on the V3.
 
 | suite | bin | on Arm |
 |---|---|---|
