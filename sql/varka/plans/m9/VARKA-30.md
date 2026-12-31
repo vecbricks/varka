@@ -494,8 +494,9 @@ cap. `%`, `try_mod` and `pmod` over `INT` operands compile to the node.
   pull request of its own that merges first (`varka-30a1-standins-r`).
 
 Owed: `VarkaIntegralDivisionBenchmark`, the baseline's results files, the generated files
-(`coverage.json`, the docs blocks, `VARKA-612-refused.txt`), `div`, the narrow types and the
-constant forms. A day offset such as `date_add(d, i % 7)` still declines.
+(`coverage.json`, the docs blocks, `VARKA-612-refused.txt`) and, with them, `int` claimed for `%`,
+`mod`, `pmod` and `try_mod` in `census_curated.txt`; `div`, the narrow types and the constant forms.
+A day offset such as `date_add(d, i % 7)` still declines.
 
 **30a2, `div` over `INT` operands, and 30a3, the census cells** (26 and 29 December 2026): 30a2 built
 on `varka-30a2-v2-r`, stacked on 30a1b. `DivKind.QUOT` is the int quotient through the same double
