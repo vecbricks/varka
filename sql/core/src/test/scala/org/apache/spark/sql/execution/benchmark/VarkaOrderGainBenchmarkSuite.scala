@@ -34,26 +34,30 @@ import org.apache.spark.sql.internal.SQLConf
 class VarkaOrderGainBenchmarkSuite extends QueryTest with VarkaSharedSessions {
 
   test("each use answers alike over the rows in every order, with Varka off and on", PinsDefaults) {
-    withBothConf(SQLConf.SESSION_LOCAL_TIMEZONE.key, VarkaOrderGainBenchmark.ZONE) {
-      val sessions = Seq(spark, varkaSpark)
-      try {
-        sessions.foreach(VarkaOrderGainBenchmark.cacheTables(_, VarkaOrderGainBenchmark.DRY_ROWS))
-        // Also as a run at 128 bits on x86 plans them, where Varka leaves some to the row path.
-        forEachTwoLaneRefusal { _ =>
-          for (use <- VarkaOrderGainBenchmark.uses().asScala) {
-            val facts = VarkaOrderGainBenchmark.check(
-              spark, varkaSpark, use, VarkaOrderGainBenchmark.DRY_ROWS).asScala
-            assert(facts.map(_.order()).toSeq === Order.values().toSeq)
-            // A comparison of ints is a kernel at every width. Were it not one here, the uses would
-            // set the row engine against itself. The zone functions may take the row path: a batch
-            // of this small table spans years.
-            if (use.title().startsWith("a filter that keeps half")) {
-              facts.foreach(fact => assert(fact.run().ranAsKernel(), fact.line()))
+    // As in the benchmark's sessions: with adaptive execution on, the scan of a cached table that
+    // was sorted sits inside an adaptive plan, where the check of the cache does not look.
+    withBothConf(SQLConf.ADAPTIVE_EXECUTION_ENABLED.key, "false") {
+      withBothConf(SQLConf.SESSION_LOCAL_TIMEZONE.key, VarkaOrderGainBenchmark.ZONE) {
+        val sessions = Seq(spark, varkaSpark)
+        try {
+          sessions.foreach(VarkaOrderGainBenchmark.cacheTables(_, VarkaOrderGainBenchmark.DRY_ROWS))
+          // Also as a run at 128 bits on x86 plans them, where Varka leaves some to the row path.
+          forEachTwoLaneRefusal { _ =>
+            for (use <- VarkaOrderGainBenchmark.uses().asScala) {
+              val facts = VarkaOrderGainBenchmark.check(
+                spark, varkaSpark, use, VarkaOrderGainBenchmark.DRY_ROWS).asScala
+              assert(facts.map(_.order()).toSeq === Order.values().toSeq)
+              // A comparison of ints is a kernel at every width. Were it not one here, the uses
+              // would set the row engine against itself. The zone functions may take the row path:
+              // a batch of this small table spans years.
+              if (use.title().startsWith("a filter that keeps half")) {
+                facts.foreach(fact => assert(fact.run().ranAsKernel(), fact.line()))
+              }
             }
           }
+        } finally {
+          sessions.foreach(VarkaOrderGainBenchmark.uncacheTables)
         }
-      } finally {
-        sessions.foreach(VarkaOrderGainBenchmark.uncacheTables)
       }
     }
   }
