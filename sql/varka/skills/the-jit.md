@@ -1464,3 +1464,17 @@ follows the AVX2 instruction set, or one compiled form on one runner CPU, does n
 is a C2 form until shown otherwise: record the lane fingerprint and the compile batch (JFR) beside
 the mismatch, and verify a fix only on a bin whose `CPU:` line names the CPU that failed. A laptop
 pass, even under `-XX:UseAVX=2`, verifies nothing about a runner-only form.
+
+## An update of the JDK can turn an intrinsic off, and only a time shows it
+
+JDK 25.0.5.1 runs `Long.compress` and `Long.expand` as plain Java; 25.0.5 compiled each to one
+instruction (`UPSTREAM.md` 11). Every test passed, no allocation appeared, and the match rule in
+`x86.ad` still names the instruction. A filter's copy that called `compress` once a lane group cost
+about 10 ns a row more with nulls than without (`m9/VARKA-870.md` 9.1).
+
+**How to apply:** when a cost has no reason in the code, read the `jdk:` line of the results' provenance
+file and look the call up in `C2Compiler::is_intrinsic_supported`
+(`src/hotspot/share/opto/c2compiler.cpp`) *at that build's tag*, not at the GA tag. Match rules say what
+C2 could emit, and that function says whether it is asked. In a loop over lane groups prefer work on
+a 64-row word, where a lost intrinsic
+costs 8 to 32 times less than once a group.

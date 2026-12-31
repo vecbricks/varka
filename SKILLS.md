@@ -222,6 +222,7 @@ the pre-commit hook also checks. Groups below are in file order.
 * [A long-lane kernel unsettled in the compiled test is row 383's back-edge trap, not the sanitizer](sql/varka/skills/the-jit.md#a-long-lane-kernel-unsettled-in-the-compiled-test-is-row-383s-back-edge-trap-not-the-sanitizer)
 * [A compiler directive's inline list binds only the compiles its match names as their root](sql/varka/skills/the-jit.md#a-compiler-directives-inline-list-binds-only-the-compiles-its-match-names-as-their-root)
 * [Two C2 wrong-answer forms of JDK 25, and why the AVX-512 laptop never sees either](sql/varka/skills/the-jit.md#two-c2-wrong-answer-forms-of-jdk-25-and-why-the-avx-512-laptop-never-sees-either)
+* [An update of the JDK can turn an intrinsic off, and only a time shows it](sql/varka/skills/the-jit.md#an-update-of-the-jdk-can-turn-an-intrinsic-off-and-only-a-time-shows-it)
 
 #### [The Vector API and vector width](sql/varka/skills/vector-api-and-width.md)
 * [Vector API on HotSpot, Measured (JDK 25, x86-64)](sql/varka/skills/vector-api-and-width.md#vector-api-on-hotspot-measured-jdk-25-x86-64)
