@@ -115,7 +115,7 @@ the suite's name in backticks, the word case, and the case's whole name in doubl
   declines its batch". Each requires `== SQL` in the error of the fallback and compares it with
   Spark's.
 * **When upstream changes it.** The cases fail. The fused forms then raise an error that is
-  not Spark's: decline them until the context is kept again. Row 672 lifts the three declines,
+  not Spark's: decline them until the context is kept again. Row 873 lifts the three declines,
   which no run has yet shown to raise with the context.
 
 ## 6. Special datetime strings cast to nanosecond timestamps (SPARK-61538)
