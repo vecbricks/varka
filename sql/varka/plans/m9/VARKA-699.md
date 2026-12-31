@@ -82,7 +82,7 @@ under a cast that names itself.
 | does the short's load exist at two long lanes? | yes, four shorts of a 64-bit species, two of them used; only a byte is read a row at a time there | `VarkaVectorWalk.java:1236`, `:1311` |
 | two words compared, picked and coalesced | row 359's decimal pair: `DecimalWords.compare`, and the pair compiler's choices. Its low word compares unsigned; ours is never negative, so signed | `DecimalWords.java:116`, `VarkaDecimalCompiler.java:201` |
 | `hash(l, s)` over a bigint and a smallint | the very chain of 2.2 | `VarkaHashCompiler.java:109`, `:152` |
-| floor division of any long by a constant | not in one node: a `ConstDivide` takes a dividend under 2^52 | `VarkaDivisionNodes.java:114` |
+| floor division of any long by a constant | by a day of microseconds, yes: `floorDivLong` shifts out the divisor's power of two first. By 1,000 and by 1,000,000 it refuses: what is left of the dividend is past the 2^52 a `ConstDivide` is exact to | `VarkaNodeCompiler.java:1161`, `VarkaDivisionNodes.java:114` |
 
 ### 2.4 Every place that takes one column, or one output, for one vector
 
@@ -221,11 +221,11 @@ even where the product alone wraps. The last second and the last day at each end
 outside the windows, which are whole seconds and days, so with a guard such batches would decline
 for nothing (2.6). Part j adds the check to the proof file, which 662d does not have.
 
-**The lowering is the library's, not `ConstDivide`'s.** The dividend is any long, and `ConstDivide`
-corrects its estimate by a compare, which is a mask. The node takes `EpochUnits.floorDivide` for the
-second and `ClockFields.quotient` for the day: half a divisor is subtracted first and nothing is
-corrected, so the same code serves two lanes. This is the port `VARKA-662-PARTS.md` section 8 asked
-for.
+**The lowering is the library's, not `ConstDivide`'s.** E13 and E21 divide any long by 1,000,000 and
+by 1,000, which `floorDivLong` refuses (2.3). E14 could use it, but `ConstDivide` corrects its
+estimate by a compare, which is a mask. So the node takes `EpochUnits.floorDivide` for the first two
+and `ClockFields.quotient` for the day: half a divisor is subtracted first and nothing is corrected,
+and the same code serves two lanes. This is the port `VARKA-662-PARTS.md` section 8 asked for.
 
 ### 3.6 The option
 
@@ -268,7 +268,8 @@ kind of kernel does until part m, and after:
 
 | kernel | before part m | after |
 | :--- | :--- | :--- |
-| loads, stores, the first word, the hashes, `extract(SECOND)` for `NTZ`, the conversions | no mask: as at other widths | the same |
+| loads, stores, the cast to microseconds, the hashes, the conversions | no mask: as at other widths | the same |
+| `hour`, `extract(SECOND)` | as the microsecond type's: they fuse, with the division's mask in Java | the same; `minute` and `second` decline without AVX512DQ by the reason that exists (`TWO_LANE_MINUTE_REASON`) |
 | a filter over nanosecond columns | refused by the rule that exists, `TWO_LANE_CONDITION` | a comparison of two values as a sign word: fuses under `nanosTwoLanes=SIGN` |
 | `greatest`, `least`, `IF` and `CASE` | fuse, with masks in Java, as the microsecond timestamps' do | a comparison's sign picks by `and` and `xor` |
 | anything with a window guard | the entry declines at compile, with a reason that names this row | the window's sign form of `VARKA-662.md` 4.3 |
@@ -295,8 +296,9 @@ the batches.
 
 Where the rule's default is a scalar body, the kernel runs one row at a time inside the fused
 method's own loop. The emitter has such a loop: the scalar strip that calls a library function a row
-(`VarkaStripEmitter`), with its scratch, tail and validity. Part q gives it a second kind of step, a
-class's body in place of a call. Which classes need it is not known, and part m may leave none.
+(`VarkaStripEmitter`), with its scratch, tail and validity, for doubles only today. Part q gives it
+longs and a second kind of step, a class's body in place of a call. Which classes need it is not
+known, and part m may leave none.
 
 ### 3.11 What is deliberately unchanged
 
