@@ -47,7 +47,8 @@ and c are the "first part" that rows 858 and 863 wait for.
 
    No line for signed zeros was found in Spark's Parquet sources (`git grep -- "-0\.0"`). Apache
    Spark has tickets with open pull requests: SPARK-61739 (constants in the days of 1582 that the
-   calendar lacks), SPARK-61738 (precision of timestamp constants) and SPARK-60322 (zeros).
+   calendar lacks), SPARK-61738 (precision of timestamp constants) and SPARK-60322 (zeros). The old
+   calendars (the first line above) are SPARK-63352, apache/spark#61907, open on 1 January 2027.
 3. **What is guarded already**, by parquet-java 1.18.1 where no other is named, so that it needs a
    test and no code of ours:
 
@@ -129,7 +130,8 @@ with `RebaseSpec(CORRECTED)` if the mode was `LEGACY`**, and with the file's own
 
 It is called where `ParquetFilters` is made, in `PF` and in `V2/ParquetPartitionReaderFactory`, only
 if `OPTION` is present: for our reader and for files on the bridge, whose answers are ours too.
-Spark's own reader is not changed: SPARK-61739, SPARK-61738 and SPARK-60322 are about it. The filter
+Spark's own reader is not changed: SPARK-61739, SPARK-61738, SPARK-60322 and SPARK-63352 are about
+it, all in others' hands (`PLAN.md` section 7, question 5). The filter
 reaches parquet-java before `ParquetFileReader` is made, as today, so row groups are pruned by it
 there, by dictionaries that parquet-java decompresses itself (`VARKA-855.md` 3.2, two modes).
 

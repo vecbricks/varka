@@ -109,10 +109,10 @@ notice goes into `LICENSE` and `LICENSE-binary`, or `VARKA-864.md` 3.2's script 
         sys.env.get("SPARK_PARQUET_WRITER_IMPL").filter(_.nonEmpty).getOrElse("spark"))
 
 beside `spark.sql.parquet.impl` (`VARKA-854.md` 3.1). It is a switch of its own: a bad reader is
-switched off and the answer is right again, a bad writer leaves files. Question 12 of `PLAN.md` asks
-the owner. A write by the name `parrow` stays what row 854 made it, a write of ordinary Parquet by
-the configured writer. **What proves who wrote a file is in the file** (the extra key of 3.3); tests
-read it, and no strict write exists.
+switched off and the answer is right again, a bad writer leaves files. The owner agreed on 1 January
+2027 (question 12 of `PLAN.md`). A write by the name `parrow` stays what row 854 made it, a write of
+ordinary Parquet by the configured writer. **What proves who wrote a file is in the file** (the
+extra key of 3.3); tests read it, and no strict write exists.
 
     public record VarkaParquetWriteChoice(boolean varka, String reason) {
       public static VarkaParquetWriteChoice of(SQLConf conf, Configuration job, StructType data,
@@ -382,9 +382,10 @@ the extra key, since the check then reads another writer's work. The plan of the
 Spark's reader for this; its converted values would need a second hash for each form, and the tests
 read by it anyway.
 
-**Leaving a column uncompressed** (question 1 of `PLAN.md`): `spark.sql.parquet.writer.varka.
-leaveUncompressed`, false. When true, a chunk's compressed pages are kept until its end; if they are
-not at least a tenth smaller together, the chunk is written with codec `UNCOMPRESSED`. In 865h.
+**Leaving a column uncompressed** (question 1 of `PLAN.md`, answered (a): off by default):
+`spark.sql.parquet.writer.varka.leaveUncompressed`, false. When true, a chunk's compressed pages
+are kept until its end; if they are not at least a tenth smaller together, the chunk is written with
+codec `UNCOMPRESSED`. In 865h.
 
 ### 3.10 What is deliberately unchanged
 

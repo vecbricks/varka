@@ -18,17 +18,18 @@ answer equals the one with forms switched off.
 
 **It is four parts.** The vector class, its accessors, decoding for a kernel, the costs in the plan
 and "once a distinct value" with the results kept are milestone 11's rows 850 and 851, planned and
-not built here (`VARKA-850.md` 3.6). `rows/858.md` still lists them as this row's; this plan
-corrects it.
+not built here (`VARKA-850.md` 3.6).
 
 ## 2. The admission check, done
 
 1. **What milestone 11 gives.** `VarkaFormVector` with `plain`, `dictionary`, `oneValue` and `runs`;
    the producer owns all memory; `close` does nothing (`VARKA-850.md` 3.1). The evaluator runs a
-   part over the distinct values, keeps up to eight results by (part's key, `dictionaryId`), and
-   turns a decline into the plain way (3.3). `VarkaAcceptedForm` and the trait `VarkaFormSource`
-   carry costs to the scan (`VARKA-851.md` 3.1, 3.2). So "answers kept while the dictionary stays",
-   "error only if a live row has the value" and "decoding for everyone else" need no code here.
+   part over the distinct values and a null, keeps up to eight results by (part's key,
+   `dictionaryId`), marks a value that declines so that only a live row with it declines the batch,
+   and the kernel gathers the results by the codes (3.3, 3.8). `VarkaAcceptedForm` and the trait
+   `VarkaFormSource` carry costs to the scan (`VARKA-851.md` 3.1, 3.2). So "answers kept while the
+   dictionary stays", "error only if a live row has the value" and "decoding for everyone else" need
+   no code here.
 2. **What it leaves out**: strings. A record is given only for types of `VarkaLaneArrow.of`, and
    `VarkaFormDecode` decodes only those. So Spark's `length(s_few)` and milestone 10's
    `STRING_MATCH` would get plain values.
@@ -49,12 +50,21 @@ corrects it.
 
 **What needs a run**: the scan's own price of a gather, and whether runs pay (section 6).
 
-**If milestone 11's gate said no**, rows 850 and 851 are withdrawn but for 850a, 850c with a fixed
-rule, and the trait. Step 0 of 858a finds out:
-`git grep -n 'trait VarkaFormSource\|class VarkaFormVector' -- sql/core/src/main`. If a name is
-missing, build first, each as its own pull request under this row, 850a by `VARKA-850.md` 8.1, 850c
-by its 3.3, and the trait by `VARKA-851.md` 3.2 with the fixed record of 3.1 below. The lead is told
-before the first of them.
+**If milestone 11's gate said no**, rows 850 and 851 are withdrawn but for 850a and the trait. Step
+0 of 858a finds out: `git grep -n 'trait VarkaFormSource\|class VarkaFormVector' --
+sql/core/src/main`. If a name is missing, build first, each as its own pull request under this row:
+
+1. 850a by `VARKA-850.md` 8.1;
+2. the trait by `VARKA-851.md` 3.2, with the fixed record of 3.1 below;
+3. *once a distinct value, in a small form of this row's own*, about 500 lines. There is no graph
+   that cuts a kernel and no node that decodes (parts f, b, g and c of row 850 are not built). So
+   only a kernel that reads one column alone runs over the values and a NULL, as `VARKA-850.md` 3.3
+   says: results kept by (kernel's key, `dictionaryId`), a value that declines found by halves and
+   marked. The loop of 850a spreads the results through the codes. A batch with a live row at a
+   marked value takes the row path; a pass over the codes finds such a row.
+
+The lead is told before the first of them. Where the rest of this plan says 850c, it means this
+third part then.
 
 ## 3. The design
 
@@ -69,8 +79,9 @@ before the first of them.
   bridge and for a partition column too: `VarkaFormVector.plain(...)`.
 - `doCanonicalize` keeps the field, and `ParquetScan.equals` compares it: a scan that gives forms
   cannot stand in for one that does not.
-- The fixed record, if there are no costs: `new VarkaAcceptedForm(column, 1, 0, 0)`, by value for
-  each column that a filter or a key reads. No record for others.
+- The fixed record, if there are no costs: `VarkaAcceptedForm.byValue(column)`, whose cost a row is
+  1 for plain values, 0 for a dictionary and for one value, and -1, "not taken", for the other
+  forms. For each column that a filter or a key reads. No record for others.
 
 **Switch:** `spark.sql.codegen.varka.parquet.forms.enabled`, internal, true. False: the scan answers
 `withAcceptedForms` with itself, and 3.3 gives plain columns.
@@ -166,7 +177,7 @@ encodings*: it can only say what the pages say anyway.
 - Not used for `FLOAT` and `DOUBLE`: Spark wraps such a key in a normalization of zero and NaN, so
   it is no bare column.
 - *Who asks for the form.* `VarkaColumnarRule`, where it builds the aggregate: for each bare key
-  column of a type of `VarkaLaneArrow.of` a record `(column, 1, 0, 0)`, in place of the kernel's
+  column of a type of `VarkaLaneArrow.of` the fixed record of 3.1, in place of the kernel's
   record if there is one: the hash that is saved is larger than a gather. Strings have it by 3.3.
 - **Metric** `numCodeGroupedBatches`.
 
@@ -270,7 +281,7 @@ grouped ones; *d* the sorted files.
 - *Runs (858d)*: `oneValue` merges by the rule above. For `RUNS` time `key` of the sorted file with
   codes and with runs, by a branch that is not merged. *Rule*: built if it is at least 1.2 times
   faster at both widths; else section 9 has the numbers and `RUNS` is dropped.
-- After b, G3 for strings is judged: question 4 of `PLAN.md` section 7.
+- After b, G3 for strings is judged: question 4 of `PLAN.md` section 7, answered (a).
 
 ### 6.1 Predictions, registered before the run
 
