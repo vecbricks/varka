@@ -20,6 +20,8 @@ repository and written for its developers: `MAP.md` says where things live, `WAL
    understandable.
 2. It is public, and it goes level by level: a bird's-eye view first, then links to more and more
    detail, up to the source code and the assembly with its SIMD instructions.
+3. It is an **interactive book** of several levels, with a playground: a reader explores an
+   expression and sees how Varka transforms it, with comments and explanations.
 
 ### 1.1 Goals
 
@@ -33,15 +35,17 @@ repository and written for its developers: `MAP.md` says where things live, `WAL
 - **G4. People understand it.** *Done when* three readers who know Spark and not Varka each spend 30
   minutes and then explain, in their own words, how one expression runs and when it declines. What
   they could not find is fixed or listed.
-- **G5. Agents understand it too.** *Done when* an agent with the public pages alone answers a fixed
+- **G5. A reader can explore, and not only read.** *Done when* the reader steps through each
+  expression of the deep set (2.2) one transformation at a time, each with its explanation, and
+  feeds it values of their own (2.5).
+- **G6. Agents understand it too.** *Done when* an agent with the public pages alone answers a fixed
   list of questions about Varka, and the wrong answers are fixed or listed.
 
 ### 1.2 What is out
 
 - New speed, new types and new expressions.
 - Plans and reviews as public reading. They are records for developers; a page may link to one.
-- A hosted service that compiles what strangers type: step 3 of item 159 of `m10/SCOPE.md`, which
-  needs the owner's word.
+- A hosted service that compiles what strangers type (question 4).
 
 ## 2. Design
 
@@ -87,19 +91,43 @@ Assembly depends on the CPU, the vector width and the JDK's build. Each listing 
 commit and the command that makes it again. Three hosts are enough: AVX2, AVX-512 and Arm. A time is
 quoted only from a committed results file, as `dev/varka_quote_check.py` demands.
 
+### 2.5 The interactive book
+
+The levels are the book's chapters. What makes it interactive is one page for an expression, the
+playground, with four things to do on it:
+
+1. **Pick an expression** from the documented ones, and a vector width.
+2. **Step through it.** One step is one change of form: SQL, Spark's tree, the IR, the bytecode, the
+   assembly. A sentence or two says what changed and why. Pointing at a part marks the same part in
+   the other forms, down and up (2.3).
+3. **Feed it values.** The reader types a few rows, a null among them, and sees each lane after each
+   IR step, and where the batch is declined.
+4. **Compare**: two widths side by side, or Varka beside the Java that Spark generates.
+
+Points 1, 2 and 4 show **recorded** output, made by the generator, so the book is static files and
+needs no server. Point 3 needs something that computes in the browser: a small interpreter of the
+IR in JavaScript. It shows values and never speed. It is a second meaning of the IR, so it can be
+wrong; a check runs it against `VarkaReferenceEvaluator` on the same rows, node by node.
+
+A typed expression that is not among the recorded ones needs Varka itself. The local tool (row G)
+does that on the reader's machine, in the same page. Every page also reads well with scripts off
+and on paper, which is also how agents read it.
+
 ## 3. Rows
 
 | row | what | after | size |
 | :--- | :--- | :--- | :--- |
-| A | **One example through all levels**, `hour(ts)`, from `WALKTHROUGH.md`'s `hour(t)`. It measures 2.3 and shows the format | milestone 11 (question 1) | medium |
+| A | **One example through all levels**, `hour(ts)`, from `WALKTHROUGH.md`'s `hour(t)`. It measures 2.3 and shows the format, with the steps of 2.5 | milestone 11 (question 1) | medium |
 | B | The generator: levels 4 and 5 from `coverage.json`, the emit dump, the proofs and the results; step 1 of item 159 | A | large |
 | C | Levels 6 and 7: the emitted class, links to source lines, assembly from three hosts | A, B | large |
 | D | The checks: links, stale pages, and a moved kernel | B | medium |
 | E | The overview, a query's path and the parts, with figures | A | medium |
 | F | The texts of the deep set | C, E | large |
-| G | A local tool: any expression in, its pages out; step 2 of item 159 | B, C | medium |
-| H | The readers' test and the agents' test, and the fixes | D, E, F | medium |
+| G | A local tool: any expression in, its pages out; step 2 of item 159 | J | medium |
+| H | The readers' test and the agents' test, and the fixes | D, E, F, J, K | medium |
 | I | The post, and the close | H | small |
+| J | The interactive page of 2.5: the steps, the marks across forms, the comparison | B, C | large |
+| K | Values in the browser: the interpreter of the IR and its check | B, J | large |
 
 ## 4. Risks
 
@@ -108,6 +136,8 @@ quoted only from a committed results file, as `dev/varka_quote_check.py` demands
   a pull request makes only the pages it moved.
 - **Milestones 11 and 12 change what is described.** So nothing but row A may start before
   milestone 11 closes.
+- **The interpreter of the IR is new code to keep.** If row K costs too much, the page shows the lanes
+  of recorded rows, and G5 loses the reader's own values.
 - **G2 may be out of reach** where C2 loses positions (2.3). Row A says so before anything is built
   on it.
 
@@ -122,3 +152,7 @@ quoted only from a committed results file, as `dev/varka_quote_check.py` demands
 3. **Which language level?**
    (a) *Someone who has written Spark SQL and some Java; no SIMD knowledge assumed.* Recommended.
    (b) Engineers who know compilers.
+4. **May strangers type any expression into the public book?**
+   (a) *No: the recorded expressions are public, and the local tool takes any other.* Recommended:
+   no server, no cost and no risk. (b) Yes, by a hosted service: item 159's step 3 of
+   `m10/SCOPE.md`, with limits on time and memory and someone to pay for it.
