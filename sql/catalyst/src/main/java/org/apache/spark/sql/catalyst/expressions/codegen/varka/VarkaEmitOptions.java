@@ -803,7 +803,8 @@ import com.sun.management.HotSpotDiagnosticMXBean;
  *        mask of two 64-bit lanes on x86, where a masked step runs as a Java loop that allocates.
  *        The two answer alike for every batch a caller passes ({@link VarkaBatchArgs#dataOf}).
  *        Only {@code ToLocal} has the form with no mask; the steps of the nodes that read a local
- *        time stay masked. On by default; {@code VarkaZoneStepBenchmark} times both.
+ *        time stay masked. On by default, and a session on such a host turns it off
+ *        ({@code VarkaSessionEmit}); {@code VarkaZoneStepBenchmark} times both.
  */
 public record VarkaEmitOptions(
     int groupBudget,

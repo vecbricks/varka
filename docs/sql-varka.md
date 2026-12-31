@@ -657,9 +657,9 @@ What goes to the row engine:
   data is one.
 
 `spark.sql.codegen.varka.family.zone.enabled` switches these kernels off.
-`spark.sql.codegen.varka.emit.zoneStepMask=false` (internal, unset by default) makes the kernels
-that turn an instant into a local time follow each change of offset with no vector mask, which is
-the form for an x86 host whose 64-bit vectors have two lanes. The answers are the same.
+`spark.sql.codegen.varka.emit.zoneStepMask` (internal) says whether the kernels that turn an
+instant into a local time follow each change of offset with a vector mask. Unset, they do, except
+on an x86 host whose 64-bit vectors have two lanes. The answers are the same.
 
 ## Expression coverage
 

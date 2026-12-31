@@ -273,28 +273,31 @@ class VarkaEvaluatorComponentsSuite extends SparkFunSuite {
     // that cannot override a base with the setting on.
     val conf = new SQLConf
     // The emitter's default level, so the binding is held without the host (VARKA-538). Unset,
-    // the two-lane refusal is the host's answer (VARKA-503); everything else is unset.
+    // the two-lane refusal and the form of a zone's steps are the host's answer (VARKA-503,
+    // VARKA-689); everything else is unset.
     conf.setConf(SQLConf.VARKA_EMIT_USE_AVX, VarkaEmitOptions.USE_AVX_UNKNOWN)
     val host = VarkaKernelPlan.twoLaneMasksFallBack(VarkaHostIsa.host())
     // The long vector's width is the driver's own fact, not a setting (VARKA-697): the suite's
     // explicit chainCapLongBits, else the lane count its options pin, the host's otherwise.
     val pinned = VarkaColumnarToRowExec.currentEmitOptions.pinnedLongBits()
     val bits = if (pinned != 0) pinned else VarkaHostIsa.host().longBits()
+    val stepMask: java.lang.Boolean = if (host) false else null
     assert(VarkaSessionEmit.of(conf) === new VarkaSessionEmit(
-      VarkaEmitOptions.USE_AVX_UNKNOWN, null, java.util.Set.of(), host, null, bits))
+      VarkaEmitOptions.USE_AVX_UNKNOWN, null, java.util.Set.of(), host, null, bits, stepMask))
     val base = VarkaEmitOptions.DEFAULTS
     assert(VarkaSessionEmit.DEFAULTS.apply(base) eq base)
     conf.setConf(SQLConf.VARKA_EMIT_USE_AVX, 2)
     conf.setConfString(SQLConf.VARKA_EMIT_EXACT_REFUSAL_STATUS.key, "true")
     val session = VarkaSessionEmit.of(conf)
     assert(session ===
-      new VarkaSessionEmit(2, java.lang.Boolean.TRUE, java.util.Set.of(), host, null, bits))
-    assert(session.apply(base) ===
-      base.withUseAVX(2).withExactRefusalStatus(true).withChainCapLongBits(bits))
+      new VarkaSessionEmit(
+        2, java.lang.Boolean.TRUE, java.util.Set.of(), host, null, bits, stepMask))
+    assert(session.apply(base) === base.withUseAVX(2).withExactRefusalStatus(true)
+      .withChainCapLongBits(bits).withZoneStepMask(!host))
     conf.setConfString(SQLConf.VARKA_EMIT_EXACT_REFUSAL_STATUS.key, "false")
     val exactBase = base.withExactRefusalStatus(true)
     assert(VarkaSessionEmit.of(conf).apply(exactBase) === exactBase.withExactRefusalStatus(false)
-      .withUseAVX(2).withChainCapLongBits(bits))
+      .withUseAVX(2).withChainCapLongBits(bits).withZoneStepMask(!host))
     intercept[IllegalArgumentException](new VarkaSessionEmit(-2, null))
     // The math family's opt-in mode (VARKA-345.md 2.6): unset leaves the base's, which is off,
     // and either value set is laid over a base with the other.
@@ -307,15 +310,28 @@ class VarkaEvaluatorComponentsSuite extends SparkFunSuite {
       assert(VarkaSessionEmit.of(conf).apply(contractBase).mathUlpContract() === set)
     }
     conf.unsetConf(SQLConf.VARKA_MATH_ULP_CONTRACT.key)
-    // The form of a zone kernel's steps (VARKA-689): unset leaves the base's on every host, one
-    // whose masks fall back included, and either value set is laid over a base with the other.
+    // The form of a zone kernel's steps (VARKA-689): unset, no mask on an x86 host of two long
+    // lanes or fewer, whatever the refusal is set to, and the base's form on every other. Either
+    // value set is laid over a base with the other, on every host. The lane counts are stated, so
+    // each answer is held to a constant.
     val noMaskBase = base.withZoneStepMask(false)
-    val twoLanes = new VarkaHostIsa.Reading("amd64", "avx, avx2", null, 256)
-    assert(VarkaSessionEmit.of(conf, twoLanes, 2).zoneStepMask === null)
-    assert(VarkaSessionEmit.of(conf).apply(base).zoneStepMask())
-    assert(!VarkaSessionEmit.of(conf).apply(noMaskBase).zoneStepMask())
+    val x86 = new VarkaHostIsa.Reading("amd64", "avx, avx2", null, 256)
+    val arm = new VarkaHostIsa.Reading("aarch64", "fp, asimd", null, 128)
+    for (refusal <- Seq(None, Some(true), Some(false));
+        (reading, lanes, masked) <- Seq((x86, 1, false), (x86, 2, false), (x86, 4, true),
+          (x86, 8, true), (arm, 2, true))) {
+      refusal.foreach(r =>
+        conf.setConfString(SQLConf.VARKA_DECLINE_TWO_LANE_CONDITIONS.key, r.toString))
+      val unset = VarkaSessionEmit.of(conf, reading, lanes)
+      val clue = s"${reading.arch} at $lanes long lanes, the refusal $refusal"
+      assert(unset.zoneStepMask === (if (masked) null else java.lang.Boolean.FALSE), clue)
+      assert(unset.apply(base).zoneStepMask() === masked, clue)
+      assert(!unset.apply(noMaskBase).zoneStepMask(), clue)
+      conf.unsetConf(SQLConf.VARKA_DECLINE_TWO_LANE_CONDITIONS.key)
+    }
     for (set <- Seq(true, false)) {
       conf.setConfString(SQLConf.VARKA_EMIT_ZONE_STEP_MASK.key, set.toString)
+      assert(VarkaSessionEmit.of(conf, x86, 2).zoneStepMask === set)
       assert(VarkaSessionEmit.of(conf).apply(base).zoneStepMask() === set)
       assert(VarkaSessionEmit.of(conf).apply(noMaskBase).zoneStepMask() === set)
       // The setting alone is enough to change the options.
@@ -355,8 +371,11 @@ class VarkaEvaluatorComponentsSuite extends SparkFunSuite {
     // aarch64 lowers both 64-bit conversions to instructions (VARKA-584), so it names level 3.
     assert(VarkaSessionEmit.of(conf, arm).useAVX === VarkaEmitOptions.AVX512_LEVEL)
     // An unreadable feature list sets no level; the width, read apart from it, still travels.
+    val unreadStepMask: java.lang.Boolean =
+      if (VarkaKernelPlan.twoLaneMasksFallBack(unread)) false else null
     assert(VarkaSessionEmit.of(conf, unread) === new VarkaSessionEmit(
-      VarkaEmitOptions.USE_AVX_UNKNOWN, null, java.util.Set.of(), false, null, 256))
+      VarkaEmitOptions.USE_AVX_UNKNOWN, null, java.util.Set.of(), false, null, 256,
+      unreadStepMask))
     for (level <- Seq(VarkaEmitOptions.USE_AVX_UNKNOWN, 2, 3)) {
       conf.setConf(SQLConf.VARKA_EMIT_USE_AVX, level)
       assert(VarkaSessionEmit.of(conf, fallsBack).useAVX === level, s"level $level")
@@ -453,8 +472,9 @@ class VarkaEvaluatorComponentsSuite extends SparkFunSuite {
     val conf = new SQLConf
     conf.setConfString(SQLConf.VARKA_DECLINE_TWO_LANE_CONDITIONS.key, "false")
     conf.setConf(SQLConf.VARKA_EMIT_USE_AVX, VarkaEmitOptions.USE_AVX_UNKNOWN)
-    def driver(bits: Int): VarkaSessionEmit =
-      VarkaSessionEmit.of(conf, new VarkaHostIsa.Reading("amd64", "avx, avx2, fma", null, bits))
+    // The lanes are the driver's too, so its default form of a zone's steps is not this JVM's.
+    def driver(bits: Int): VarkaSessionEmit = VarkaSessionEmit.of(
+      conf, new VarkaHostIsa.Reading("amd64", "avx, avx2, fma", null, bits), bits / 64)
     // The executor's own vector: this JVM's, then two, four and eight long lanes.
     for (lanes <- Seq(0, 2, 4, 8)) {
       val executor = base.withLanesOverride(lanes)
@@ -472,7 +492,8 @@ class VarkaEvaluatorComponentsSuite extends SparkFunSuite {
     assert(VarkaSessionEmit.DEFAULTS.longBits === 0)
     assert(fuses(VarkaSessionEmit.DEFAULTS.apply(base.withLanesOverride(4))))
     assert(!fuses(VarkaSessionEmit.DEFAULTS.apply(base.withLanesOverride(2))))
-    val unreadWidth = new VarkaHostIsa.Reading("amd64", "avx, avx2, fma", null, 0)
+    // Not x86, where a JVM of two long lanes would set the form of a zone's steps (VARKA-689).
+    val unreadWidth = new VarkaHostIsa.Reading("aarch64", "fp, asimd", null, 0)
     assert(VarkaSessionEmit.of(conf, unreadWidth).apply(base) eq base)
     intercept[IllegalArgumentException](new VarkaSessionEmit(
       VarkaEmitOptions.USE_AVX_UNKNOWN, null, java.util.Set.of(), false, null, -1))
@@ -627,13 +648,17 @@ class VarkaEvaluatorComponentsSuite extends SparkFunSuite {
     // the record compares with DEFAULTS under -XX:MaxVectorSize=16 too.
     conf.setConfString(SQLConf.VARKA_DECLINE_TWO_LANE_CONDITIONS.key, "false")
     conf.setConf(SQLConf.VARKA_EMIT_USE_AVX, VarkaSessionEmit.USE_AVX_FROM_HOST)
-    VarkaSessionEmit.setHostForTesting(new VarkaHostIsa.Reading("amd64", avx2, null, 128))
+    val narrow = new VarkaHostIsa.Reading("amd64", avx2, null, 128)
+    val stepMask: java.lang.Boolean =
+      if (VarkaKernelPlan.twoLaneMasksFallBack(narrow)) false else null
+    VarkaSessionEmit.setHostForTesting(narrow)
     try {
       // Nothing set but the long vector's width, which the record carries beside the level
-      // (VARKA-697): the planted host's, or the lane count this suite's options pin.
+      // (VARKA-697): the planted host's, or the lane count this suite's options pin; and, on a
+      // JVM of two long lanes, the form of a zone's steps (VARKA-689).
       val planned = VarkaSessionEmit.of(conf)
       assert(planned === new VarkaSessionEmit(
-        unknown, null, java.util.Set.of(), false, null, planned.longBits))
+        unknown, null, java.util.Set.of(), false, null, planned.longBits, stepMask))
     } finally {
       VarkaSessionEmit.setHostForTesting(null)
     }

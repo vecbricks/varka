@@ -3964,10 +3964,10 @@ object SQLConf {
       .internal()
       .doc("Whether a Varka kernel that turns an instant into a local time applies each change of" +
         " the zone's offset under a vector mask (true) or by a sign word and an AND (false)." +
-        " Every answer is the same. False is for an x86 host whose 64-bit vector species have two" +
-        " lanes or fewer, where the JIT lowers no vector mask. Unset, the emitter's own setting," +
-        " true. Set to false, it is part of the shape hash, so such a session emits and caches" +
-        " its own classes.")
+        " Every answer is the same. Unset, the host's answer: false on an x86 host whose 64-bit" +
+        " vector species have two lanes or fewer, where the JIT lowers no vector mask, and the" +
+        " emitter's own setting, true, everywhere else, aarch64 included. False is part of the" +
+        " shape hash, so such a session emits and caches its own classes.")
       .version("5.0.0")
       // An emitter lowering choice: it changes how a kernel computes a value, never what a view
       // body resolves to.

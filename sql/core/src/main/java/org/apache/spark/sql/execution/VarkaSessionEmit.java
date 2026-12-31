@@ -93,8 +93,10 @@ import org.apache.spark.sql.internal.SQLConf;
  *        own lane count: the answers are the same, and a deep chain is slower there than on the row
  *        path ({@code VARKA-620.md} 9).
  * @param zoneStepMask whether the steps of a time zone kernel may use a vector mask
- *        ({@code spark.sql.codegen.varka.emit.zoneStepMask}, VARKA-689), null to leave the base
- *        options' setting, on every host. An emit option.
+ *        ({@code spark.sql.codegen.varka.emit.zoneStepMask}, VARKA-689). Unset, the host's answer:
+ *        false where {@link VarkaKernelPlan#twoLaneMasksFallBack(VarkaHostIsa.Reading)} holds,
+ *        whatever the two-lane refusal is set to, since each masked step runs as a Java loop
+ *        there; null, which leaves the base options' setting, on any other host. An emit option.
  */
 public record VarkaSessionEmit(
     int useAVX, @Nullable Boolean exactRefusalStatus, Set<VarkaFamily> familiesOff,
@@ -228,8 +230,8 @@ public record VarkaSessionEmit(
   }
 
   /**
-   * The binding itself, with the host's two-lane answer asked only where the session does not
-   * set the refusal.
+   * The binding itself. The host's two-lane answer is the default of two settings, the refusal and
+   * the form of a zone kernel's steps, and setting one leaves the other's default alone.
    */
   private static VarkaSessionEmit bind(SQLConf conf, VarkaHostIsa.Reading host,
       BooleanSupplier twoLaneMasksFallBack, int longBits) {
@@ -243,12 +245,15 @@ public record VarkaSessionEmit(
     Option<Object> twoLane = conf.varkaDeclineTwoLaneConditions();
     Option<Object> contract = conf.varkaMathUlpContract();
     Option<Object> stepMask = conf.varkaEmitZoneStepMask();
+    boolean fallsBack = twoLaneMasksFallBack.getAsBoolean();
+    // Null and not true elsewhere, so that a base with the other form keeps it.
+    Boolean hostStepMask = fallsBack ? Boolean.FALSE : null;
     int level = conf.varkaEmitUseAVX();
     return new VarkaSessionEmit(level == USE_AVX_FROM_HOST ? resolve(host) : level,
         exact.isDefined() ? (Boolean) exact.get() : null, off,
-        twoLane.isDefined() ? (Boolean) twoLane.get() : twoLaneMasksFallBack.getAsBoolean(),
+        twoLane.isDefined() ? (Boolean) twoLane.get() : fallsBack,
         contract.isDefined() ? (Boolean) contract.get() : null, longBits,
-        stepMask.isDefined() ? (Boolean) stepMask.get() : null);
+        stepMask.isDefined() ? (Boolean) stepMask.get() : hostStepMask);
   }
 
   /**
