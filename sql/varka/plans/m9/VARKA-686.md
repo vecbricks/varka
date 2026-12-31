@@ -1374,7 +1374,7 @@ one run is compared with one of the other. Every arm gave `java.time`'s rows in 
   whole table in these loops, and the readings overlap both times. In a kernel the question is part
   f's.
 - **The steps stay cheaper where they cover a batch.** The `TABLE` kernel takes 4.41 times `STEPS_2`
-  at 2 changes and 2.46 times `STEPS_8` at 8, so nothing here asks for a rung below them.
+  at 2 changes and 2.46 times `STEPS_8` at 8, so nothing here asks to change the ladder's order.
 - **Not explained:** the `TABLE` kernel costs more over 297 and 1389 days than over ten years, 0.92
   and 0.95 against 0.69, and the readings do not overlap.
 
