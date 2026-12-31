@@ -25,9 +25,9 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaZoneKernels.
 
 /**
  * Broken inputs of a time zone kernel, for {@link VarkaZonePlantedFaultSuite} to show that the
- * sweep's checks fail on them. Each breaks the arguments of a batch, and none is an emit option, so
- * production has no way to reach one. Where a fault stands for a faulty lowering, {@code
- * zone_step.smt2} proves that the arguments give that lowering's answers.
+ * checks against java.time fail on them. Each breaks the arguments of a batch, and none is an emit
+ * option, so production has no way to reach one. Where a fault stands for a faulty lowering,
+ * {@code zone_step.smt2} proves that the arguments give that lowering's answers.
  */
 final class VarkaZoneFaults {
 
@@ -64,6 +64,59 @@ final class VarkaZoneFaults {
       args[at + 1] = before[at + 1];
     }
   };
+
+  /** An edit of a zone's whole table ({@link VarkaZoneTable}), which starts at index 0. */
+  interface TableEdit {
+    void edit(long[] table);
+  }
+
+  /** Each bucket has the change and the offsets of the bucket before it. */
+  static final TableEdit BUCKET_LATE =
+      table -> System.arraycopy(table, 0, table, 2, table.length - 2);
+
+  /** The offsets before and after each change are read the wrong way round. */
+  static final TableEdit HALVES_SWAPPED = table -> {
+    for (int word = 1; word < table.length; word += 2) {
+      table[word] = Long.rotateLeft(table[word], Integer.SIZE);
+    }
+  };
+
+  /** Each window of a table of local times has its start where its end belongs. */
+  static final TableEdit START_FOR_END = table -> {
+    for (int at = 0; at < table.length; at += 2) {
+      if (table[at] != VarkaBatchArgs.NEVER) {
+        table[at] -= Math.abs(VarkaZoneTable.offsetMicros(table[at + 1], true)
+            - VarkaZoneTable.offsetMicros(table[at + 1], false));
+      }
+    }
+  };
+
+  /** The instant or the window's end in each bucket is {@code micros} later. */
+  static TableEdit moved(long micros) {
+    return table -> {
+      for (int at = 0; at < table.length; at += 2) {
+        table[at] += table[at] == VarkaBatchArgs.NEVER ? 0 : micros;
+      }
+    };
+  }
+
+  /**
+   * A window of local times across the edge of a bucket is entered in one of its two buckets: the
+   * first, so that the second has the offset after it, or the second, so that the first has the
+   * offset before it.
+   */
+  static TableEdit oneBucket(boolean first) {
+    return table -> {
+      for (int at = 0; at + 2 < table.length; at += 2) {
+        if (table[at] != VarkaBatchArgs.NEVER && table[at] == table[at + 2]) {
+          int lost = first ? at + 2 : at;
+          long half = first ? table[at + 1] & 0xFFFF_FFFFL : table[at + 1] >>> 32;
+          table[lost] = VarkaBatchArgs.NEVER;
+          table[lost + 1] = half << 32 | half;
+        }
+      }
+    };
+  }
 
   /** Production's zone data, with {@code edit} made to each step it writes for an instant. */
   static VarkaZoneData.Provider edited(StepEdit edit) {

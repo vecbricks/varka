@@ -157,11 +157,24 @@ object VarkaSparkFuzz {
   }
 
   /**
-   * The coverage table's rows: every column the table names is one of the fixture's.
+   * The rows of the table that read the current day, each with the form that the optimizer makes
+   * of it for a day: here the same day in every query. Each query takes the day from the clock when
+   * it is planned, and no hook sets that clock, so the two sides of a comparison that spans a
+   * midnight of the session time zone would differ with no fault in either.
+   */
+  private[execution] val AtOneDay: Map[String, String] = Map(
+    "CAST(t AS TIMESTAMP_NTZ)" -> "make_timestamp_ntz(DATE'2021-07-01', t)",
+    "CAST(t AS TIMESTAMP)" -> "make_timestamp(DATE'2021-07-01', t)")
+
+  /**
+   * The coverage table's rows, with those of [[AtOneDay]] over their one day: every column the
+   * table names is one of the fixture's.
    */
   def coverageRows(file: java.io.File): Seq[CoverageRow] =
     new ObjectMapper().readTree(file).get("expressions").elements().asScala.toSeq.map { e =>
-      CoverageRow(e.get("sql").asText(), e.get("executable").asText(), e.get("form").asText(),
+      val executable = e.get("executable").asText()
+      CoverageRow(e.get("sql").asText(), AtOneDay.getOrElse(executable, executable),
+        e.get("form").asText(),
         e.get("switches").elements().asScala.exists(_.asText() == ZoneFamily))
     }
 
