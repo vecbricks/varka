@@ -1592,9 +1592,11 @@ final class VarkaVectorWalk {
           s.wordRef.get(n.divisor()));
     }
     if (n.floatRoute()) {
+      analysis.reach(VarkaEmitMechanism.DIVIDE_VALUE_FLOAT);
       // One divide at the int species' own count, whatever lane drives the kernel.
       VarkaDivisionLowering.emitIntFloatDivide(cb, lane, analysis.divider.species(), a, b);
     } else {
+      analysis.reach(VarkaEmitMechanism.DIVIDE_VALUE_DOUBLE);
       // A kernel driven at a 64-bit lane holds its rows in the int vector's low half, so only that
       // half is divided. The zero test below still reads the whole of the divisor's vector, and
       // misses no live row and takes no row above the group: the accumulator keeps the low half of

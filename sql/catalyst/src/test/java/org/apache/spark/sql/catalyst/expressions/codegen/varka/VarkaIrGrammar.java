@@ -261,6 +261,12 @@ public final class VarkaIrGrammar {
   public static final long FLOAT_ARITH_FUZZ_SEED = 20261122L;
   public static final long DOUBLE_ARITH_FUZZ_SEED = 20261123L;
 
+  /**
+   * The seed of the integral division's draw ({@link #drawIntDivideShape}), a sequence of its own
+   * so that no committed corpus moves (VARKA-30).
+   */
+  public static final long INT_DIVIDE_FUZZ_SEED = 20261231L;
+
   // The generator's magnitude bounds saturate rather than wrap, in *every* arm that combines
   // two of them - `boundsOf` and the generator alike. Four nested multiplies of a column's own
   // bound pass 2^63, and a bound that came back negative would let `fitsUnderChrono` admit an
@@ -878,6 +884,78 @@ public final class VarkaIrGrammar {
         LaneType lane = lanes[rnd.nextInt(4)];
         yield new CondValue(new BoolColumn(CAST_BOOL_COLUMN, lane), lane);
       }
+    };
+  }
+
+  /**
+   * The columns of {@link #drawIntDivideShape}: an {@code INT} dividend and divisor, then a
+   * dividend and a divisor of the shape's one narrow lane.
+   */
+  public static final int INT_DIVIDE_COLUMNS = 4;
+
+  /**
+   * One to three roots holding {@link IntDivide}: each kind, a zero divisor nulled or declined, by
+   * an {@code INT} column or a literal, and in a third of the shapes also over two widened narrow
+   * columns, the float route. A root is a division alone or under an addition, a conditional's
+   * arm or a pick, and a division's dividend may be another. Literal slot 0 is a divisor the
+   * caller never gives a zero, the only one under {@code WRAP}, whose lane a zero leaves
+   * unspecified; slot 1 may hold one.
+   */
+  public static List<VarkaVectorIR> drawIntDivideShape(Random rnd) {
+    rnd.nextLong(); // See drawCastShape: consecutive seeds vary a first draw's low bits only.
+    LaneType narrow = rnd.nextInt(3) != 0 ? null
+        : rnd.nextBoolean() ? LaneType.BYTE : LaneType.SHORT;
+    int count = 1 + rnd.nextInt(3);
+    List<CompareOp> ops = CompareOp.signed();
+    var roots = new ArrayList<VarkaVectorIR>();
+    for (int i = 0; i < count; i++) {
+      VarkaVectorIR n = intDivide(rnd, narrow, 1);
+      roots.add(switch (rnd.nextInt(6)) {
+        case 0 -> new IntArith(IntOp.ADD, Overflow.WRAP, n, new ColumnRef(0));
+        case 1 -> new IfElse(new Compare(ops.get(rnd.nextInt(ops.size())), new ColumnRef(0),
+            new ColumnRef(1)), n, new ColumnRef(0));
+        case 2 -> new Greatest(n, intDivide(rnd, narrow, 0));
+        default -> n;
+      });
+    }
+    return distinct(roots);
+  }
+
+  private static VarkaVectorIR intDivide(Random rnd, LaneType narrow, int depth) {
+    var kinds = VarkaVectorIR.DivKind.values();
+    var kind = kinds[rnd.nextInt(kinds.length)];
+    Overflow tested = rnd.nextBoolean() ? Overflow.NULL : Overflow.FAIL;
+    if (narrow != null && rnd.nextBoolean()) {
+      return new IntDivide(kind, tested, new WidenLane(new ColumnRef(2, narrow), LaneType.INT),
+          new WidenLane(new ColumnRef(3, narrow), LaneType.INT));
+    }
+    VarkaVectorIR dividend = depth > 0 && rnd.nextInt(4) == 0
+        ? intDivide(rnd, narrow, depth - 1) : new ColumnRef(0);
+    return switch (rnd.nextInt(4)) {
+      case 0 -> new IntDivide(kind, rnd.nextInt(3) == 0 ? Overflow.WRAP : tested, dividend,
+          new LiteralSlot(0));
+      case 1 -> new IntDivide(kind, tested, dividend, new LiteralSlot(1));
+      default -> new IntDivide(kind, tested, dividend, new ColumnRef(1));
+    };
+  }
+
+  /**
+   * An operand of {@link #drawIntDivideShape} at an integral {@code lane} of at most 32 bits: an
+   * end of the lane, 0, 1 or -1, or a power of two of either sign, two times in three, and
+   * otherwise a value of any magnitude.
+   */
+  public static int intDivideValue(Random rnd, LaneType lane) {
+    int v = switch (rnd.nextInt(6)) {
+      case 0 -> (int) lane.minValue();
+      case 1 -> rnd.nextInt(3) - 1;
+      case 2 -> (rnd.nextBoolean() ? 1 : -1) << rnd.nextInt(lane.bits() - 1);
+      case 3 -> (int) lane.maxValue();
+      default -> rnd.nextInt() >> rnd.nextInt(Integer.SIZE);
+    };
+    return switch (lane) {
+      case BYTE -> (byte) v;
+      case SHORT -> (short) v;
+      default -> v;
     };
   }
 

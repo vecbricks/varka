@@ -585,6 +585,23 @@ three as derived), which wait for `coverage.json`, the four opt-in `SMALLINT` sw
 baseline's results files, `VarkaIntegralDivisionBenchmark`, `int_divide.smt2`, the cost refit, a
 fuzz-grammar draw and 30b.
 
+**The node's test follow-up** (31 December 2026), built on `varka-30-tests`, stacked on 30a4. It
+closes the fuzz-grammar draw that the parts above owe, and two gaps beside it:
+- The IR fuzzer draws `IntDivide` on a seed of its own (`drawIntDivideShape`): every kind and mode,
+  by a column or a literal and over two narrow columns, the operands often 0, 1, -1, a power of two
+  or an end of the lane. One zero declines a whole `FAIL` batch, so such a batch holds zeros one
+  time in four, and each body's status is then held to the guards' verdict. A model of the draw
+  puts the batches answered at about nine in ten of those emitted; the test prints the count.
+- `VarkaCompiledCheck`'s `quiet-guard` history puts a 0 in the divisor's column of a `FAIL`
+  division, and `VarkaEmitterIntDivideSuite` runs C2 code warmed on other values into a zero
+  divisor and `Integer.MIN_VALUE` by -1, for each kind.
+- The reach report names the two routes of a division by a value (`DIVIDE_VALUE_DOUBLE`,
+  `DIVIDE_VALUE_FLOAT`). The reach reports and `emitter.md` are generated and owed.
+
+The draw drives its kernels at the int lane only; a long-driven kernel's one-half division stays
+with `longDrivenKernelDividesOneHalf` and the coverage rows. Still owed by section 3 item 6: the
+Spark-level fuzzer's operators and the cross-mode property for `try_mod`.
+
 ## Build sheet (11 November 2026)
 
 The step this sheet builds is section 5's step 1, **the baseline**, and nothing else: a benchmark of

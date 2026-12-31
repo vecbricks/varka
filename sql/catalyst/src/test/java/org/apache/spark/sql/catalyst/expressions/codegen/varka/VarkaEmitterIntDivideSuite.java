@@ -19,6 +19,8 @@ package org.apache.spark.sql.catalyst.expressions.codegen.varka;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
@@ -53,6 +55,7 @@ import org.apache.spark.sql.catalyst.expressions.Pmod;
 import org.apache.spark.sql.catalyst.expressions.Remainder;
 import org.apache.spark.sql.catalyst.expressions.codegen.CompiledVarkaProjection;
 import org.apache.spark.sql.catalyst.expressions.codegen.VarkaExpressionCompiler;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCompiledCheck.History;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.WidenLane;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.IntDivide;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitterFixtures.Col;
@@ -423,6 +426,102 @@ public final class VarkaEmitterIntDivideSuite {
         assertEquals(0, ran.status(), where);
         assertEquals(null, ran.values()[16], where);
       }
+    }
+  }
+
+  /**
+   * One division as a case of the compiled check, over the edge pairs in turn, its first row plain
+   * and nulls in both columns. A zero divisor is among the pairs except under {@code FAIL}, where
+   * the check itself adds one.
+   */
+  private static VarkaFuzzCase compiledCase(DivKind kind, Overflow mode) {
+    int[] as = {7, Integer.MIN_VALUE, Integer.MIN_VALUE, 5, 0, Integer.MAX_VALUE,
+        Integer.MIN_VALUE, -7};
+    int[] bs = {3, -1, 0, 0, 0, -1, Integer.MIN_VALUE, -4};
+    int rows = 43;
+    var data = new long[2][rows];
+    var nulls = new boolean[2][rows];
+    for (int i = 0; i < rows; i++) {
+      data[0][i] = as[i % as.length];
+      int b = bs[i % bs.length];
+      data[1][i] = b == 0 && mode == Overflow.FAIL ? 1 : b;
+      nulls[0][i] = i % 5 == 4;
+      nulls[1][i] = i % 7 == 6;
+    }
+    return new VarkaFuzzCase(LaneType.INT, List.of(new IntDivide(kind, mode, A, B)), 2,
+        new long[0], rows, nulls, data, false, VarkaMatrixRuns.BASE.withLanesOverride(0), -1, -1,
+        kind + " " + mode);
+  }
+
+  /** {@code c} in history {@code h}, on the kernel of {@code emitted}, which must not skip it. */
+  private static void runCompiled(VarkaFuzzCase c, VarkaVectorIR emitted, History h,
+      VarkaCompiledCheck.Settings settings) {
+    var result = VarkaCompiledCheck.run(c,
+        name -> VarkaLoopEmitter.emit(name, List.of(emitted), 2, 0, null, null, c.options()),
+        settings.withOnly(h), c.label());
+    assertNull(result.runs().getFirst().skipped(), c.label() + " " + h.label);
+  }
+
+  @Test
+  @DisplayName("C2 code warmed without the edges answers Integer.MIN_VALUE by -1 and nulls or "
+      + "declines a zero divisor")
+  public void compiledCodeMeetsTheEdges() {
+    assumeTrue(VarkaKernelCompileDirective.readyForWarmup(), "this JVM cannot warm a kernel");
+    var settings = VarkaCompiledCheck.Settings.fromProperties();
+    try {
+      for (DivKind kind : DivKind.values()) {
+        for (Overflow mode : List.of(Overflow.NULL, Overflow.FAIL)) {
+          // Warmed on another draw of the columns, which holds neither edge but by chance.
+          var c = compiledCase(kind, mode);
+          runCompiled(c, c.roots().getFirst(), History.WARM_OTHER, settings);
+        }
+        var c = compiledCase(kind, Overflow.FAIL);
+        runCompiled(c, c.roots().getFirst(), History.QUIET_GUARD, settings);
+      }
+    } finally {
+      VarkaTierWitness.close();
+    }
+  }
+
+  @Test
+  @DisplayName("the compiled check fails a kernel that answers a zero divisor FAIL must decline")
+  public void compiledCheckCatchesAMissedZero() {
+    assumeTrue(VarkaKernelCompileDirective.readyForWarmup(), "this JVM cannot warm a kernel");
+    var c = compiledCase(DivKind.REM, Overflow.FAIL);
+    var untested = new IntDivide(DivKind.REM, Overflow.WRAP, A, B);
+    // The tier is not the subject, so the warm-up is cut short.
+    var settings = VarkaCompiledCheck.Settings.fromProperties().withSettleMillis(1L);
+    try {
+      var failure = assertThrows(VarkaCompiledCheck.HistoryFailure.class,
+          () -> runCompiled(c, untested, History.QUIET_GUARD, settings));
+      assertTrue(failure.getMessage().contains("column 1 at 0, past its guard"),
+          failure.getMessage());
+    } finally {
+      VarkaTierWitness.close();
+    }
+  }
+
+  @Test
+  @DisplayName("the reach report names the division's route and its zero-divisor guard")
+  public void reachNamesTheRoute() {
+    var narrow = new IntDivide(DivKind.QUOT, Overflow.NULL,
+        new WidenLane(new ColumnRef(0, LaneType.SHORT), LaneType.INT),
+        new WidenLane(new ColumnRef(1, LaneType.SHORT), LaneType.INT));
+    var options = VarkaMatrixRuns.BASE.withLanesOverride(8).withValidityByWidth(true);
+    for (IntDivide root : List.of(new IntDivide(DivKind.REM, Overflow.FAIL, A, B), narrow)) {
+      var trace = new VarkaEmitTrace();
+      var reach = VarkaEmitReach.attach(trace, "one division");
+      try {
+        VarkaLoopEmitter.emitTraced("org.apache.spark.sql.varka.execution.VarkaIntDivideReach",
+            List.of(root), 2, 0, options, trace);
+      } finally {
+        VarkaEmitReach.detach(trace);
+      }
+      boolean floats = root.floatRoute();
+      assertEquals(floats, reach.firstAt(VarkaEmitMechanism.DIVIDE_VALUE_FLOAT) > 0);
+      assertEquals(!floats, reach.firstAt(VarkaEmitMechanism.DIVIDE_VALUE_DOUBLE) > 0);
+      assertEquals(root.mode() == Overflow.FAIL,
+          reach.firstAt(VarkaEmitMechanism.GUARD_DIVIDE_BY_ZERO) > 0);
     }
   }
 
