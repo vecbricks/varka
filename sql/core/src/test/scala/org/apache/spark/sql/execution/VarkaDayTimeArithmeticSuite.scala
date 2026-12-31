@@ -282,6 +282,18 @@ class VarkaDayTimeArithmeticSuite extends QueryTest with VarkaMaybeThrows with V
     }
   }
 
+  test("a product of a stored INTERVAL DAY's day count as a date offset answers as the row " +
+      "engine does") {
+    // Only the answer is asserted: whether the offset position takes the checked product is the
+    // int multiply's and the date arm's to decide.
+    withAnsi(true) {
+      val sql = "SELECT date_add(d, extract(DAY FROM dd) * 2) AS a FROM varka_dta_dates"
+      val (onVarka, plan) = runOutcome(varkaSpark, sql)
+      VarkaMaybeThrows.difference(expectedOutcome(sql, plan), onVarka).foreach(d =>
+        fail(s"$sql\n$d"))
+    }
+  }
+
   test("dt * k answers at the guard's ends and raises one past each, as multiplyExact does") {
     for ((k, x, raises) <- productCells) {
       withClue(s"dt * $k at $x") {

@@ -100,8 +100,9 @@ import org.apache.spark.sql.types.YearMonthIntervalType;
  *
  * <p>The literal and input tables are the classifier's {@link VarkaSlotTable}s.
  *
- * <p>The class is public for {@link #dayTimeProductBounds}, which the proof renderer and the
- * end-to-end suite read from other packages so that they state the compiler's own bounds.
+ * <p>The class is public for {@link #dayTimeProductBounds} and {@link #yearMonthProductBounds},
+ * which the proof renderer and the end-to-end suite read from other packages so that they state
+ * the compiler's own bounds.
  */
 public final class VarkaIntervalCompiler {
 
@@ -222,7 +223,8 @@ public final class VarkaIntervalCompiler {
       // one of them is checked in every evaluation mode - Spark computes them with `addExact`,
       // `subtractExact`, `negateExact` and `multiplyExact` - so the mode is `FAIL`, or `NULL` in
       // the `try_` form of an add, a subtract, a product or a quotient (`ownError`), and the
-      // bound is the only thing that takes the check off.
+      // bound is the only thing that takes the check off, but for a product by an integral literal,
+      // which a range guard ahead of a wrapping multiply checks (`yearMonthTimesLiteral`).
       case Add a when a.dataType() instanceof YearMonthIntervalType ->
           () -> intervalArith(IntOp.ADD, a.left(), a.right(), a, inputs, literals, sink);
       case Subtract s when s.dataType() instanceof YearMonthIntervalType ->
@@ -527,11 +529,10 @@ public final class VarkaIntervalCompiler {
 
   /**
    * {@code Math.multiplyExact(months, num)} for the int-family arms. Both operands have to be
-   * bounded before the check comes off, and a stored interval column never is, so a literal
-   * multiplier alone does not buy it: {@code ym * 2} declines, while
-   * {@code make_ym_interval(year(d), month(d)) * 2} fuses over a bounded interval. The
-   * {@code Long} and {@code Decimal} arms are not int32 lanes and decline by type rather than
-   * reaching {@code intOperand}, which would report them as "not an int column or
+   * bounded before the check comes off, and a stored interval column never is, so an int column
+   * multiplier declines; an integral literal of any width is {@link #yearMonthTimesLiteral}. A
+   * {@code BIGINT} column and the {@code Decimal} arm are not int32 lanes and decline by type
+   * rather than reaching {@code intOperand}, which would report them as "not an int column or
    * literal" and hide which of the two is wrong. A {@code FLOAT} or {@code DOUBLE} factor is
    * {@link #floatingProduct}'s.
    */
@@ -542,6 +543,9 @@ public final class VarkaIntervalCompiler {
       DeclineSink sink) {
     if (VarkaFloatingCompiler.floatingLane(m.num().dataType()).isPresent()) {
       return floatingProduct(m.interval(), m.num(), LaneType.INT, m, inputs, literals, sink);
+    }
+    if (m.num() instanceof Literal l && l.dataType() instanceof IntegralType) {
+      return yearMonthTimesLiteral(m, l, inputs, literals, sink);
     }
     if (!m.num().dataType().equals(DataTypes.IntegerType)) {
       return sink.decline("interval multiplier of type " + m.num().dataType().simpleString()
@@ -559,6 +563,51 @@ public final class VarkaIntervalCompiler {
     }
     return rolledBack(VarkaNodeCompiler.arithOver(
         IntOp.MUL, Overflow.FAIL, x.get(), k.get(), m, literals, mark, sink), literals, mark);
+  }
+
+  /**
+   * {@code ym * k} for an integral literal {@code k} (VARKA-103 2.2): Spark's
+   * {@code multiplyExact(months, k)}, or {@code toIntExact} of the long product for a
+   * {@code BIGINT} {@code k}, raising exactly where the true product leaves the int. Unless the
+   * bounds prove it fits, the count is guarded to {@link #yearMonthProductBounds}; the wrapping
+   * multiply by {@code (int) k} is then exact, agreeing with the true product modulo {@code 2^32}.
+   * Under {@code try_multiply} the guard nulls the lane instead of declining the batch
+   * ({@link #ownError}), which is Spark's NULL on overflow.
+   */
+  private static Optional<VarkaVectorIR> yearMonthTimesLiteral(
+      MultiplyYMInterval m,
+      Literal l,
+      VarkaSlotTable inputs,
+      VarkaSlotTable literals,
+      DeclineSink sink) {
+    if (!(l.value() instanceof Number n)) {
+      return sink.decline("interval multiplier is a NULL literal", m);
+    }
+    long k = n.longValue();
+    int mark = literals.size();
+    int longMark = sink.longMark();
+    Optional<VarkaVectorIR> x =
+        intervalOperand(m.interval(), "the multiplied interval", inputs, literals, sink);
+    if (x.isEmpty()) {
+      return rolledBack(x, literals, mark, sink, longMark);
+    }
+    VarkaVectorIR months = x.get();
+    if (months.laneType() != LaneType.INT) {
+      literals.truncate(mark);
+      sink.truncateLong(longMark);
+      return sink.decline("the multiplied interval computed on the " + months.laneType()
+          + " lane, not the int", m);
+    }
+    if (k == 1) {
+      return x;
+    }
+    LiteralSlot factor = VarkaNodeCompiler.intSlot((int) k, literals);
+    if (k != 0 && (k != (int) k
+        || !VarkaNodeCompiler.cannotOverflow(IntOp.MUL, months, factor, literals, sink))) {
+      long[] bounds = yearMonthProductBounds(k);
+      months = new GuardedRange(months, bounds[0], bounds[1], ownError(m));
+    }
+    return Optional.of(new IntArith(IntOp.MUL, Overflow.WRAP, months, factor));
   }
 
   /**
@@ -1236,6 +1285,15 @@ public final class VarkaIntervalCompiler {
    */
   public static long[] dayTimeProductBounds(long k) {
     return productBounds(k, Long.MIN_VALUE, Long.MAX_VALUE);
+  }
+
+  /**
+   * {@link #dayTimeProductBounds} for the month count: the ints {@code x} whose true product by
+   * {@code k} is an int, which is where {@code ym * k} does not raise, as {@code [lo, hi]}
+   * clamped to the int.
+   */
+  public static long[] yearMonthProductBounds(long k) {
+    return productBounds(k, Integer.MIN_VALUE, Integer.MAX_VALUE);
   }
 
   private static long[] productBounds(long k, long least, long greatest) {

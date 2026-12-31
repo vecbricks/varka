@@ -79,11 +79,13 @@ VARKA-68 also admits the algebra whose operands and result are both intervals:
 and, in `ADD_MONTHS`' month-count position, `d - ym_col`. None of these has a
 wrapping form - Spark computes every one with `addExact`, `subtractExact`,
 `negateExact` or `multiplyExact` whatever the session's ANSI mode - so the check
-is unconditional and only a compile-time bound takes it off. A checked int `*`
+is unconditional and, but for `ym * k`, only a compile-time bound takes it off. A checked int `*`
 keeps its check through the high-word test (VARKA-95), but the interval `*` does
-not take it, so `ym * k` fuses only where the bound proves it safe and is
-residual otherwise (the twelve of `make_ym_interval` is a constant, so a range of
-the years stands for the test); `abs` is not an
+not take it. For an integral literal `k` the month count of `ym * k` is
+range-guarded to the ints whose product fits (VARKA-103), and a column factor
+fuses only where the bound proves it safe and is residual otherwise (the twelve
+of `make_ym_interval` is a constant, so a range of the years stands for the
+test); `abs` is not an
 op the IR has but the blend `if (ym < 0) -ym else ym`, whose negation arm alone
 can condemn a batch. In the `try_` form the operation's own error nulls the lane
 instead: `try_add` and `try_subtract` of two intervals of one kind, `try_multiply`
@@ -2902,7 +2904,7 @@ attributes alone did not answer:
   fuse since VARKA-329), "day offset is not a foldable literal,
   an integer column or int arithmetic" for anything else (e.g. `i % 7`, since
   the offset admits only `+`, `-`, `*` and a negation). "Checked year-month interval multiply whose operands
-  do not rule out overflow" names an unbounded `ym * k` (VARKA-68), the one
+  do not rule out overflow" names `ym * k` by an unbounded column (VARKA-68), the one
   checked int-lane `*` that declines, since an int `*` keeps its check through
   the high-word test (VARKA-95) - and "day offset
   arithmetic that lowers to a node the offset

@@ -30,7 +30,7 @@ import org.apache.spark.SparkFunSuite
 import org.apache.spark.sql.catalyst.expressions.{Add, AddMonths, Alias, And, Attribute, AttributeReference, Cast, Coalesce, DateAdd, Expression, GreaterThan, Greatest, InheritAnalysisRules, InSet, LastDay, Length, Literal, NamedExpression, Rand}
 import org.apache.spark.sql.catalyst.expressions.codegen.{CompiledVarkaPredicate,
   CompiledVarkaProjection, PartialVarkaProjection, VarkaConjunctSpec, VarkaDecline,
-  VarkaExpressionCompiler, VarkaOutputSpec}
+  VarkaExpressionCompiler, VarkaIntervalCompiler, VarkaOutputSpec}
 import org.apache.spark.sql.catalyst.expressions.codegen.VarkaOutputSpec.{ForwardedOutput,
   FusedOutput, KernelOutput, ResidualOutput}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMatrix.PinsDefaults
@@ -350,6 +350,9 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
   private val dayLimit = VarkaChrono.INTERVAL_DAY_LIMIT_DAYS
   private val minMonths = VarkaChrono.MONTH_ARITH_MIN_MONTHS
   private val maxMonths = VarkaChrono.MONTH_ARITH_MAX_MONTHS
+
+  /** `ym * 3`'s guard, the compiler's own: the ints whose product by three is an int. */
+  private val ymTimesThree = VarkaIntervalCompiler.yearMonthProductBounds(3)
 
   /**
    * The note of a null test over an ordered comparison, which Spark's default
@@ -1213,8 +1216,11 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
         "`m + 12 * y`, two checked operations in every mode, neither of which bounded operands "
           + "can overflow", domain = Some(dayBound)),
       Row("make_ym_interval(year(d), month(d)) * 2",
-        "a checked multiply, so bounded operands again: `ym * 2` over a stored interval "
-          + "column declines", domain = Some(dayBound)),
+        "a checked multiply whose bounded operands take the check off", domain = Some(dayBound)),
+      Row("ym * 3", "a stored interval column times an integral literal: the count is guarded "
+        + "to the ints whose product fits, exactly, and the multiply wraps; a column factor "
+        + "declines", domain = Some(
+          s"ym BETWEEN ${ymLiteral(ymTimesThree(0))} AND ${ymLiteral(ymTimesThree(1))}")),
       Row("make_ym_interval(i, i)",
         "over int columns a range guard on the years, inside which the product by twelve is "
           + "exact, and a checked sum: a count past the int declines the batch in every mode, "
@@ -4193,6 +4199,7 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
     "dt / 24" -> Proved("dt_arith.smt2"),
     "dt * 1.5" -> Proved("dt_arith.smt2"),
     "dt / 1.5" -> Proved("dt_arith.smt2"),
+    "ym * 3" -> Proved("dt_arith.smt2"),
     "extract(DAY FROM dt)" -> Proved("long_divide.smt2"),
     "CAST(ts AS BIGINT)" -> Proved("long_divide.smt2"),
     "unix_seconds(ts)" -> Proved("long_divide.smt2"),

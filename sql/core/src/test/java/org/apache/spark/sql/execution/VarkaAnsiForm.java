@@ -303,9 +303,9 @@ public final class VarkaAnsiForm {
         "round(i, -1)", "bround(i, -1)",
         "round(y1, -1)", "bround(y1, -1)", "round(s1, -1)", "bround(s1, -2)", "l + 1",
         "l div 7", "l % 7", "pmod(l, -7)", "try_mod(l, 7)",
-        "l - l2", "dt - dt2", "dt + INTERVAL '1' DAY", "dt * 3", "-2 * dt", "dt * 1.5",
-        "dt / 1.5", "bit_get(i, i)", "bit_get(s1, i)", "bit_get(l, i)", "CAST(d18 AS BIGINT)",
-        "d38 * d38b", "d20 * l", "d18 * d38", "d38s10 * d38s10b",
+        "l - l2", "dt - dt2", "dt + INTERVAL '1' DAY", "dt * 3", "-2 * dt", "ym * 3",
+        "dt * 1.5", "dt / 1.5", "bit_get(i, i)", "bit_get(s1, i)", "bit_get(l, i)",
+        "CAST(d18 AS BIGINT)", "d38 * d38b", "d20 * l", "d18 * d38", "d38s10 * d38s10b",
         "CAST(d18 AS INT)", "CAST(d9 AS SMALLINT)", "CAST(d9s4 AS TINYINT)",
         "try_cast(d18 AS INT)", "CAST(CAST(d18 AS DECIMAL(12, 2)) AS BIGINT)",
         "CAST(CAST(d9 AS DECIMAL(9, 4)) AS BIGINT)", "CAST(CAST(l AS DECIMAL(18, 2)) AS BIGINT)",
@@ -487,7 +487,7 @@ public final class VarkaAnsiForm {
       Map.entry("INVALID_PARAMETER_VALUE.BIT_POSITION_RANGE", "bit_get(i, i)"),
       Map.entry("NUMERIC_VALUE_OUT_OF_RANGE.DEFAULT", "d38 * d38b"),
       Map.entry("REMAINDER_BY_ZERO", "x % x2"),
-      Map.entry("java.lang.ArithmeticException", "dt * 3"));
+      Map.entry("java.lang.ArithmeticException", "ym * 3"));
 
   /**
    * The condition Spark's interpreter raises evaluating {@code expression} over the fixture's
@@ -514,10 +514,10 @@ public final class VarkaAnsiForm {
 
   /**
    * The condition {@code values} raises, or empty. Spark's one overflow with no condition, the
-   * TIMESTAMP_NTZ arithmetic's long overflow from {@code java.lang.Math}'s exact arithmetic, is
-   * named by its class, as {@code VarkaMaybeThrows.raised} names an error with no condition for
-   * the end-to-end suite ({@link #isExactLongOverflow}); any other error is the harness's own
-   * and is thrown.
+   * overflow of {@code java.lang.Math}'s exact arithmetic (TIMESTAMP_NTZ arithmetic's and an
+   * interval product's), is named by its class, as {@code VarkaMaybeThrows.raised} names an
+   * error with no condition for the end-to-end suite ({@link #isExactOverflow}); any other error
+   * is the harness's own and is thrown.
    */
   static Optional<String> condition(Supplier<List<InternalRow>> values) {
     try {
@@ -527,16 +527,16 @@ public final class VarkaAnsiForm {
       if (e instanceof SparkThrowable t && t.getCondition() != null) {
         return Optional.of(t.getCondition());
       }
-      if (e instanceof ArithmeticException a && isExactLongOverflow(a)) {
+      if (e instanceof ArithmeticException a && isExactOverflow(a)) {
         return Optional.of(e.getClass().getName());
       }
       throw e;
     }
   }
 
-  /** The methods of {@code java.lang.Math} whose long overflow Spark raises with no condition. */
-  private static final Set<String> EXACT_LONG_METHODS =
-      Set.of("addExact", "subtractExact", "multiplyExact", "negateExact");
+  /** The methods of {@code java.lang.Math} whose overflow Spark raises with no condition. */
+  private static final Set<String> EXACT_METHODS =
+      Set.of("addExact", "subtractExact", "multiplyExact", "negateExact", "toIntExact");
 
   /**
    * Whether {@code trace} is {@code BigDecimal.longValueExact}'s overflow raised for a Catalyst
@@ -555,27 +555,34 @@ public final class VarkaAnsiForm {
   }
 
   /**
-   * Whether {@code e} is the overflow of {@code Math}'s exact long arithmetic: the message
-   * {@code long overflow}, thrown from one of {@link #EXACT_LONG_METHODS}, or {@code Overflow}
-   * from {@code BigDecimal.longValueExact} called by a Catalyst expression, {@code dt * c}'s
-   * decimal product. Or the JVM's preallocated {@code ArithmeticException}, with no message and
+   * Whether {@code e} is the overflow of {@code Math}'s exact arithmetic: the message
+   * {@code long overflow} thrown from one of {@link #EXACT_METHODS}, or
+   * {@code integer overflow} thrown from one of them called by a Catalyst expression,
+   * {@code ym * k}'s int product or its {@code BIGINT} factor's {@code toIntExact} (an int
+   * overflow the harness's own arithmetic throws is called from elsewhere), or {@code Overflow}
+   * from {@code BigDecimal.longValueExact} called by one, {@code dt * c}'s decimal product. Or
+   * the JVM's preallocated {@code ArithmeticException}, with no message and
    * no stack trace: once such a site has trapped often enough, C2 throws that shared instance in
    * place of the overflow ({@code inline_math_mathExact}, under the default
    * {@code OmitStackTraceInFastThrow}), as {@code VarkaMaybeThrows.sameError} records. That
    * instance is also what a hot implicit division by zero throws, so it cannot be told apart; a
-   * {@code / by zero} with its message, an int overflow, or a long overflow thrown anywhere but
-   * {@code Math} is the harness's own.
+   * {@code / by zero} with its message, or an overflow thrown anywhere else is the harness's own.
    * {@code VarkaUpstreamPinsSuite} pins the dropped message.
    */
-  static boolean isExactLongOverflow(ArithmeticException e) {
+  static boolean isExactOverflow(ArithmeticException e) {
     StackTraceElement[] trace = e.getStackTrace();
     if (e.getMessage() == null) {
       return trace.length == 0;
     }
+    boolean fromMath = trace.length > 0 && trace[0].getClassName().equals("java.lang.Math")
+        && EXACT_METHODS.contains(trace[0].getMethodName());
+    // A Catalyst expression or its generated class, not Varka's own compilers and helpers.
+    String caller = trace.length > 1 ? trace[1].getClassName() : "";
+    boolean byExpression = caller.startsWith("org.apache.spark.sql.catalyst.expressions.")
+        && !caller.startsWith("org.apache.spark.sql.catalyst.expressions.codegen.");
     return switch (e.getMessage()) {
-      case "long overflow" -> trace.length > 0
-          && trace[0].getClassName().equals("java.lang.Math")
-          && EXACT_LONG_METHODS.contains(trace[0].getMethodName());
+      case "long overflow" -> fromMath;
+      case "integer overflow" -> fromMath && byExpression;
       // A day-time interval times a decimal, rounded to a long by BigDecimal.longValueExact,
       // which throws itself or from its LongOverflow.check, for a 19-digit value.
       case "Overflow" -> fromLongValueExact(trace);

@@ -940,3 +940,46 @@ argues for declining the day-time arms at two 64-bit lanes as the two-lane condi
 declines filters. And `extract DAY, HOUR, MINUTE and SECOND together`, which fuses only in part,
 runs at 0.7x of the row path at both widths (66.1 against 47.2 ns a row at 256), so its blend is
 slower than not fusing it. `dt * 1.5` and `dt / 24` stay on the row path here; 103a2 owns them.
+
+### 103a3 on the split IR (26 and 29 December 2026)
+
+103a3 built on `varka-103a3-ym-times-r`: the November pieces (`ym * k` and the product case of the
+`d - dt` cell), re-applied by hand from `varka-103a3-r2` against its merge base, the review's fix
+for `ym * 2^31` and its lane check included. What had to change:
+
+* *29 December 2026:* master fuses `d - dd` and `d + dd` (VARKA-666), so of that cell only the
+  product case remains, asserting the answer alone. The two rows at the day count's ends are
+  left out: they would send the whole batch of master's fused test to the row engine, and
+  `VarkaFarDaySuite` covers far days. The decline comment is master's.
+* *26 December 2026:* `multiply` now sends a floating factor to `floatingProduct` first, so the
+  integral literal's dispatch follows it. `MultiplyYMInterval` gained `nullOnError`, the
+  `try_multiply` spelling, whose guard nulls its lane as the other interval families' do
+  (VARKA-665), and the compiler and emitter suites pin it. The IR nodes are imported from their
+  family files.
+* *26 December 2026:* `VarkaAnsiForm` had grown `longValueExact`'s and Guava's overflows;
+  `isExactLongOverflow` is now `isExactOverflow`, which also takes `integer overflow` from an
+  expression's `Math` call, and the parity test keeps master's cases beside the two new ones.
+* *26 December 2026:* `CAST(CAST(ym * 2 AS INTERVAL YEAR) / 12 AS INT)` fuses now (in November no
+  arm fused that cast), so every query of `VarkaYmDivideSuite`'s checked-operand test fuses.
+* *26 December 2026:* the fuzz grammar draws int literals as well as columns, so its note on the
+  absent interval products no longer says that only a column can be drawn; no production is added.
+* *26 December 2026:* vechrono (`origin/main`, `a683ded`) has no interval arithmetic: its two
+  `multiplyExact` calls scale seconds to a unit in `LocalSteps` and `ZoneSteps`. Nothing was
+  taken, and this part adds no datetime kernel: the lowering is the range guard and wrapping
+  multiply that `dt * k` already uses, on the int lane.
+* *26 December 2026:* one `skips.tsv` line, for `checkIntOverflow=false` over the checked subtract
+  on the `2^31` product, which is a test of its own so that the guard's ends still run there.
+
+* *29 December 2026:* `VarkaYmDivideSuite` holds `try_multiply(ym, k)` through a session for `2`,
+  `-2` and `2^31`: NULL one past each end of the guard, as Spark answers, with no batch declined.
+* *29 December 2026:* the census's `ym_times_num` marks `ym` whole rather than `ym~`, as
+  `dt_times_num` marks `dt`: a stored column fuses. Its integral factor stays `int~`, a literal.
+
+* *31 December 2026:* re-applied by hand on master after row 95's 95b, which gave the int `*` a
+  high-word test and left the interval `*` without one (`VARKA-95.md`, decision 5). So `ym * k` by a
+  literal keeps this part's guard, which is one range test where the high word takes two long
+  multiplies, and `ym * i` by a column still declines, in 95b's words. The compiler suite and
+  `docs/sql-varka.md` hold both sentences.
+
+The generated files are owed: `coverage.json`, `docs/sql-varka.md`, `emitted_bytes.json`,
+`width_audit.json`, `plans/m8/results/VARKA-612-refused.txt` and `proofs/dt_arith.smt2`.
