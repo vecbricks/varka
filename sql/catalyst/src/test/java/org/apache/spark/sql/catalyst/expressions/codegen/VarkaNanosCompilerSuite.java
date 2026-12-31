@@ -202,6 +202,15 @@ public final class VarkaNanosCompilerSuite {
   }
 
   @Test
+  @DisplayName("a computed date's words share its calendar work, the guard on its column included")
+  void wordsShareAComputedDate() {
+    var form = compiled(DataTypes.DateType, "CAST(last_day(t) AS TIMESTAMP_NTZ(9))");
+    var zero = new LiteralSlot(form.longLiterals().indexOf(0L), LaneType.LONG);
+    assertEquals(new NarrowLane(new BitOp(BitOpKind.AND, form.outputs().get(0), zero),
+        LaneType.SHORT), form.outputs().get(1));
+  }
+
+  @Test
   @DisplayName("a cast between the kinds is the microsecond one and the floored second word")
   void castsBetweenKinds() {
     for (DataType from : List.of(NTZ9, LTZ9)) {

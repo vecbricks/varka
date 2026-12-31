@@ -687,8 +687,8 @@ public final class VarkaExpressionCompiler {
       // The date columns the entry's admission rested on are guarded in the tree now, before the
       // budgets below see it (DeclineSink.guardDayColumns).
       Optional<List<VarkaVectorIR>> compiled = compileRoots(e, inputs, literals, sink)
-          .map(roots -> roots.stream()
-              .map(ir -> interner.intern(sink.guardDayColumns(ir, marks.bounds()))).toList());
+          .map(roots -> sink.guardDayColumns(roots, marks.bounds()).stream()
+              .map(interner::intern).toList());
       if (compiled.isPresent()) {
         List<VarkaVectorIR> roots = compiled.get();
         // The kernel's plan decides whether the entry can join it (VARKA-488): first the entry
@@ -778,7 +778,7 @@ public final class VarkaExpressionCompiler {
       VarkaSlotTable own = new VarkaSlotTable();
       DeclineSink ownSink = new DeclineSink(childOutput, options, admission);
       return compileRoots(e, own, new VarkaSlotTable(), ownSink)
-          .map(roots -> roots.stream().map(ir -> ownSink.guardDayColumns(ir, 0)).toList())
+          .map(roots -> ownSink.guardDayColumns(roots, 0))
           .map(roots -> VarkaLoopEmitter.fitsBudgets(roots, own.size(), options))
           .orElse(false);
     }
