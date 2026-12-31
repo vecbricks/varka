@@ -25,7 +25,7 @@ import org.apache.spark.TaskContext
 import org.apache.spark.sql.{QueryTest, Row, SparkSession}
 import org.apache.spark.sql.catalyst.InternalRow
 import org.apache.spark.sql.catalyst.expressions.{Add, Alias, AttributeReference, BindReferences, Cast, Coalesce, Expression, IsNotNull, IsNull, Literal, NamedExpression}
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.{VarkaDerivedKind, VarkaMatrix, VarkaTestWatchdog}
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.{VarkaDerivedKind, VarkaKernelPlan, VarkaMatrix, VarkaMatrixRuns, VarkaTestWatchdog}
 import org.apache.spark.sql.execution.columnar.InMemoryTableScanExec
 import org.apache.spark.sql.execution.varka.VarkaInputVectors
 import org.apache.spark.sql.internal.SQLConf
@@ -169,22 +169,39 @@ class VarkaTimestampNanosSuite extends QueryTest with VarkaSharedSessions with V
     }
   }
 
+  /**
+   * Whether the configuration under test counts the long lanes. One that does not leaves an entry
+   * of a nanosecond type to the row engine, for the reason `VarkaNanosCompilerSuite` holds.
+   */
+  private val pairsFuse: Boolean =
+    !VarkaMatrixRuns.isUnbakedWidthDecline(VarkaMatrix.base, VarkaKernelPlan.NO_BAKED_LONG_LANES)
+
+  /** [[checkServed]] of a query that writes a nanosecond type, or its answer alone. */
+  private def checkChoice(query: String): Unit = {
+    if (pairsFuse) {
+      checkServed(query)
+    } else {
+      val actual = varkaSpark.sql(query)
+      checkAnswer(actual, expectedSql(query, actual))
+    }
+  }
+
   test("coalesce, ifnull and nvl write a struct that Spark reads, beside every kind of entry") {
     val literal = "'1969-12-31 23:59:59.999999999Z'"
     inZone("UTC") {
       for ((c, c7, w, t) <- Seq(("n9", "n7", "nw", "TIMESTAMP_NTZ(9)"),
           ("z9", "z7", "zw", "TIMESTAMP_LTZ(9)"))) {
         // Alone; last and first beside another kernel column; between an int and a decimal one.
-        checkServed(s"SELECT coalesce($c, $w) AS v FROM varka_nanos")
-        checkServed(s"SELECT l + 1 AS a, ifnull($c, $w) AS v FROM varka_nanos")
-        checkServed(s"SELECT nvl($c, $w) AS v, l + 1 AS a FROM varka_nanos")
-        checkServed(s"SELECT hour($c) AS h, coalesce($c, $w) AS v, " +
+        checkChoice(s"SELECT coalesce($c, $w) AS v FROM varka_nanos")
+        checkChoice(s"SELECT l + 1 AS a, ifnull($c, $w) AS v FROM varka_nanos")
+        checkChoice(s"SELECT nvl($c, $w) AS v, l + 1 AS a FROM varka_nanos")
+        checkChoice(s"SELECT hour($c) AS h, coalesce($c, $w) AS v, " +
           "CAST(l AS DECIMAL(12, 2)) AS d FROM varka_nanos")
         // Values of two precisions, a literal, and a date of the choice.
-        checkServed(s"SELECT coalesce($c7, $w) AS v, coalesce($c, CAST($literal AS $t)) AS k, " +
+        checkChoice(s"SELECT coalesce($c7, $w) AS v, coalesce($c, CAST($literal AS $t)) AS k, " +
           s"CAST(coalesce($c, $w) AS DATE) AS d FROM varka_nanos")
         // A forwarded entry and one evaluated a row at a time.
-        checkServed(s"SELECT $c, coalesce($c, $w) AS v, CAST($c AS STRING) AS s, " +
+        checkChoice(s"SELECT $c, coalesce($c, $w) AS v, CAST($c AS STRING) AS s, " +
           s"$w IS NULL AS a FROM varka_nanos")
       }
     }
@@ -202,8 +219,10 @@ class VarkaTimestampNanosSuite extends QueryTest with VarkaSharedSessions with V
         val built = collectFirst(df.queryExecution.executedPlan) {
           case scan: InMemoryTableScanExec => scan.relation.cachedPlan
         }.getOrElse(fail("the query does not read the projection's cache"))
-        assertFused(built)
-        assertKernelsRan(built)
+        if (pairsFuse) {
+          assertFused(built)
+          assertKernelsRan(built)
+        }
       } finally {
         df.unpersist()
       }
@@ -326,8 +345,10 @@ class VarkaTimestampNanosSuite extends QueryTest with VarkaSharedSessions with V
     val ts = AttributeReference("ts", dt)()
     val list = (0 until 150).map(choice(ts, _))
     val values = (0 until 70).map(i => if (i % 3 == 1) None else Some(value(i)))
+    // The lane count is set too, since an entry of the type declines without one.
     VarkaColumnarToRowExec.setEmitOptionsForTesting(
-      VarkaMatrix.base.withDriverOutputTable(false).withSeveralKernels(true))
+      VarkaMatrix.base.withDriverOutputTable(false).withSeveralKernels(true)
+        .withValidityByWidth(true).withLanesOverride(0))
     try {
       withTask { allocator =>
         val input = batch(struct(dt, allocator), values, allocator)

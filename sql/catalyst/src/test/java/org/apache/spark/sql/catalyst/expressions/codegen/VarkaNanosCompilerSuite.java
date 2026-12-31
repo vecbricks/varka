@@ -44,7 +44,9 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes.Is
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.NarrowLane;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.WidenLane;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDerivedKind;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaFamily;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaKernelPlan;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.ColumnRef;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.LiteralSlot;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.NullValue;
@@ -70,6 +72,13 @@ public final class VarkaNanosCompilerSuite {
   private static final DataType NTZ9 = new TimestampNTZNanosType(9);
   private static final DataType LTZ9 = new TimestampLTZNanosType(9);
 
+  /**
+   * The configuration under test with the long lanes counted: the short word of a written value is
+   * widened by a load that names its species, and an entry without a lane count declines.
+   */
+  private static final VarkaEmitOptions COUNTED =
+      VarkaMatrixRuns.BASE.withValidityByWidth(true).withLanesOverride(0);
+
   /** A bigint {@code l}, and {@code t} and {@code t2} of {@code type}: child columns 1 and 2. */
   private static Seq<Attribute> columns(DataType type) {
     return CollectionConverters.asScala(List.<Attribute>of(
@@ -91,8 +100,13 @@ public final class VarkaNanosCompilerSuite {
 
   /** The kernel of {@code sql}, one entry each, over {@link #columns} of {@code type}. */
   private static CompiledVarkaProjection compiled(DataType type, String... sql) {
+    return compiled(VarkaMatrixRuns.BASE, type, sql);
+  }
+
+  private static CompiledVarkaProjection compiled(VarkaEmitOptions options, DataType type,
+      String... sql) {
     var columns = columns(type);
-    return VarkaExpressionCompiler.compile(entries(columns, sql), columns, VarkaMatrixRuns.BASE)
+    return VarkaExpressionCompiler.compile(entries(columns, sql), columns, options)
         .orElseThrow(() -> new AssertionError(List.of(sql) + " over " + type + " declines"));
   }
 
@@ -219,7 +233,7 @@ public final class VarkaNanosCompilerSuite {
     for (DataType type : List.of(NTZ9, LTZ9)) {
       for (String sql : List.of("coalesce(t, t2)", "ifnull(t, t2)", "nvl(t, t2)")) {
         // Between two sums, so that an output numbered by its entry would show.
-        var form = compiled(type, "l + 1", sql, "l + 2");
+        var form = compiled(COUNTED, type, "l + 1", sql, "l + 2");
         var first = new ColumnRef(1, LaneType.LONG);
         var known = new IsNotNull(first);
         var micros = new IfElse(known, first, new ColumnRef(2, LaneType.LONG));
@@ -234,7 +248,7 @@ public final class VarkaNanosCompilerSuite {
         assertEquals(List.of(0, 1, 2, 1, 2), form.inputOrdinals(), sql);
         var columns = columns(type);
         var specs = VarkaExpressionCompiler.compilePartial(
-            entries(columns, "l + 1", sql, "l + 2"), columns, VarkaMatrixRuns.BASE)
+            entries(columns, "l + 1", sql, "l + 2"), columns, COUNTED)
             .orElseThrow().specs();
         assertEquals(List.of(new VarkaOutputSpec.FusedOutput(0),
             new VarkaOutputSpec.FusedOutput(1), new VarkaOutputSpec.FusedOutput(3)), specs, sql);
@@ -260,7 +274,7 @@ public final class VarkaNanosCompilerSuite {
   void bothWordsOrNeither() {
     int secondAlone = 0;
     for (int depth = 2; depth <= 8; depth++) {
-      var options = VarkaMatrixRuns.BASE.withMaxChainDepth(depth);
+      var options = COUNTED.withMaxChainDepth(depth);
       var micros = columns(DataTypes.TimestampNTZType);
       boolean first = VarkaExpressionCompiler.compile(
           entries(micros, "coalesce(t, t2)"), micros, options).isPresent();
@@ -273,6 +287,19 @@ public final class VarkaNanosCompilerSuite {
       }
     }
     assertTrue(secondAlone > 0, "no depth admits the first word and refuses the second");
+  }
+
+  @Test
+  @DisplayName("without a long lane count the entry declines whole, and its date still fuses")
+  void uncountedLanes() {
+    var options = COUNTED.withValidityByWidth(false);
+    var columns = columns(NTZ9);
+    var declines = VarkaExpressionCompiler.declines(
+        entries(columns, "coalesce(t, t2)", "CAST(coalesce(t, t2) AS DATE)"), columns, options,
+        new VarkaAdmission(Set.of(), false));
+    assertEquals(Set.of(0), declines.keySet());
+    var why = declines.get(0).reason();
+    assertTrue(why.startsWith(VarkaKernelPlan.NO_BAKED_LONG_LANES), why);
   }
 
   @Test
