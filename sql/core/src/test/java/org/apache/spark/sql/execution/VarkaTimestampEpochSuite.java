@@ -147,6 +147,16 @@ public final class VarkaTimestampEpochSuite {
   }
 
   @Test
+  @DisplayName("unix_seconds and unix_millis are the same with the long division that has no mask")
+  void unitsWithNoMask() {
+    for (String type : List.of("TIMESTAMP", "TIMESTAMP_NTZ")) {
+      check(column(type, instants().stream()),
+          o -> o.withLongDivide(VarkaEmitOptions.LongDivide.HALF_FIRST), SERVED,
+          "unix_seconds(v)", "unix_millis(v)");
+    }
+  }
+
+  @Test
   @DisplayName("hash and xxhash64 of a TIMESTAMP equal Spark's over the whole long")
   void hashes() {
     check(column("TIMESTAMP", instants().stream()), UnaryOperator.identity(), SERVED,

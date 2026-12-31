@@ -198,6 +198,7 @@ class VarkaEmitOptionSuite extends SparkFunSuite with VarkaTestWatchdog {
         "decimalWideMulLow" -> classOf[VarkaDecimalNodes.WideMul],
         "decimalSignWord" -> classOf[VarkaDecimalNodes.WideMul],
         "tableLookup" -> classOf[VarkaMathNodes.TableLookup],
+        "longDivide" -> classOf[VarkaDivisionNodes.ConstDivide],
         "mathPortSin" -> classOf[VarkaMathNodes.MathUnary],
         "mathPortCos" -> classOf[VarkaMathNodes.MathUnary],
         "zoneForm" -> classOf[VarkaVectorIR.Zoned],
@@ -233,6 +234,7 @@ class VarkaEmitOptionSuite extends SparkFunSuite with VarkaTestWatchdog {
       "decimalWideMulLow",
       "decimalSignWord",
       "tableLookup",
+      "longDivide",
       "zoneForm",
       "zoneStep",
       "zoneIndex",
@@ -251,6 +253,10 @@ class VarkaEmitOptionSuite extends SparkFunSuite with VarkaTestWatchdog {
         "zoneStep=MASKED_ADD",
         "zoneIndex=SPILL",
         "zoneStepMask=false"))
+    // And the form of a long division, which every time of day and every epoch function compiles
+    // to (VARKA-699).
+    assert(VarkaMatrixRuns.configurations().asScala.filter(_.startsWith("longDivide")) ===
+      Seq("longDivide=HALF_FIRST"))
     // The matrix runs an option of a node the compiler builds end to end (VARKA-157 157b): the
     // decimal store's, whose node every decimal output's root is, and the decimal load's forms,
     // which every kernel over a 64-bit decimal column reads (VARKA-347).

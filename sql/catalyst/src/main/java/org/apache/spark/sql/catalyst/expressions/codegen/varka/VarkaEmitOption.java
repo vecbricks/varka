@@ -32,6 +32,7 @@ import java.util.stream.Collectors;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.ConvertLane;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalNodes.WideMul;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalNodes.WidenDecimal;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.ConstDivide;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.Builder;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.DecimalLoad;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.DecimalSignWord;
@@ -40,6 +41,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.DecimalWideMulLow;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.Division;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.FloorMod7;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.LongDivide;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.NarrowConversionForm;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.NarrowGroupStore;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.TruncDateForm;
@@ -877,6 +879,14 @@ public sealed interface VarkaEmitOption
       new Choice<>("tableLookup", Reason.MACHINE, TableLookupForm.class, TableLookupForm.AUTO,
           VarkaEmitOptions::tableLookup, Builder::tableLookup, new ChoiceTag("tableLookup="),
           Optional.of(TableLookup.class)),
+      // A machine choice (699): whether a long division's rounding is corrected after the divide
+      // or before it. The corrected forms need a mask or a convert, and at two long lanes on x86
+      // C2 compiles no mask, and a convert only with AVX-512DQ; HALF_FIRST needs neither. Only a
+      // long ConstDivide reads it, so no general draw has it. Its tag keeps the defaults'
+      // rendering empty.
+      new Choice<>("longDivide", Reason.MACHINE, LongDivide.class, LongDivide.CORRECTED,
+          VarkaEmitOptions::longDivide, Builder::longDivide, new ChoiceTag("longDivide="),
+          Optional.of(ConstDivide.class)),
       // Intel's sin and cos as ports (VARKA-774): IR nodes in place of the per-lane Math call,
       // Math's bits either way on an x86 JDK 25 whose start-up probe agrees. The compiler reads
       // each where it builds the function's MathUnary. On by default, provisionally (row 774d

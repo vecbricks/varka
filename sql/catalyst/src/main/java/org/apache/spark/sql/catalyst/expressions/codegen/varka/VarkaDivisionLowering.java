@@ -25,6 +25,7 @@ import java.util.Set;
 
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChronoLowering.ChronoDivide;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.ConstDivide;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.LongDivide;
 
 /**
  * The lowerings of division by a constant, and {@link Divider}, the record that says which of
@@ -36,7 +37,9 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNode
  * calendar's ranges do not bound, so {@link #emitConstDivide} chooses among the forms that are
  * exact over what the node admits: the multiply-high through 64-bit lanes at the int lane, the
  * conversion through double lanes, or the magic-number floor at the long lane on a host whose
- * converts do not become instructions. At the int lane that is the whole lane; at the long lane
+ * converts do not become instructions, or the form with neither a convert nor a mask where
+ * {@link VarkaEmitOptions#longDivide} asks for it. At the int lane that is the whole lane; at the
+ * long lane
  * it is a dividend under {@code ConstDivide.EXACT_DIVIDEND_BOUND}, which the node states and its
  * caller proves ({@link ConstDivide}'s javadoc). Every form's quotient is exact over that
  * domain, which is why none of them is followed by a carry, a guard or an overflow mask.
@@ -132,7 +135,8 @@ final class VarkaDivisionLowering {
    * ({@link #emitMulHiDivide}, VARKA-149), which is exact over the whole lane, or - with
    * {@link VarkaEmitOptions#mulHiDivide()} off, the reference arm - the conversion through
    * double lanes. At the long lane it is the conversion form, or the magic-number
-   * form on a host whose converts do not intrinsify. The conversion is always the true divide:
+   * form on a host whose converts do not intrinsify, or under {@link LongDivide#HALF_FIRST} the
+   * form with no mask ({@link #emitHalfFirstDivide}). The conversion is always the true divide:
    * the reciprocal is exact only for divisors a closed form admits, and choosing between them
    * per divisor is a performance question this node does not need to answer to be correct.
    *
@@ -147,6 +151,10 @@ final class VarkaDivisionLowering {
     line(cb, analysis, n);
     if (n.divisor() == 1) {
       // The identity, which the compiler does not have to have folded for this to be correct.
+      return;
+    }
+    if (takesHalfFirst(analysis, n)) {
+      emitHalfFirstDivide(cb, n, s);
       return;
     }
     if (takesMagicDivide(analysis, n)) {
@@ -361,7 +369,24 @@ final class VarkaDivisionLowering {
    */
   static boolean takesMagicDivide(Analysis analysis, ConstDivide n) {
     return analysis.laneOf(n) == Lane.LONG && n.divisor() != 1
-        && analysis.options.convertsFallBack();
+        && !takesHalfFirst(analysis, n) && analysis.options.convertsFallBack();
+  }
+
+  /**
+   * Whether this division takes the form that corrects its rounding before the divide: at the long
+   * lane, where {@link VarkaEmitOptions#longDivide} asks for it, for a divisor of at least 2 and
+   * under {@code 2^52} in magnitude, which the proof needs. A larger divisor's quotient is zero
+   * over the whole domain; it keeps the form the host's level chooses. The
+   * emission and {@code Slots.plan} both ask here, so they cannot disagree.
+   *
+   * <p>The node's own {@code dividendBound} is not asked, because no form may depend on it:
+   * {@code VarkaVectorIR.canonical}, the key of the kernel cache, does not render it.
+   */
+  static boolean takesHalfFirst(Analysis analysis, ConstDivide n) {
+    long magnitude = Math.abs(n.divisor());
+    return analysis.options.longDivide() == LongDivide.HALF_FIRST
+        && analysis.laneOf(n) == Lane.LONG
+        && magnitude >= 2 && magnitude < ConstDivide.EXACT_DIVIDEND_BOUND;
   }
 
   /**
@@ -471,6 +496,74 @@ final class VarkaDivisionLowering {
       cb.invokevirtual(VECTOR_MASK, "not", MASK_NOT);
     }
     cb.invokevirtual(LONG_VECTOR, "lanewise", LANEWISE_UNARY_L_MASKED);  // [v / d]
+  }
+
+  /**
+   * {@code [v] -> [v / d]} at the long lane with no conversion and no mask (VARKA-699): thirteen
+   * lane operations, each of which C2 compiles at two lanes on x86, where it compiles no compare
+   * and no masked operation.
+   *
+   * <p>With {@code D = |d|} and {@code u = |v|}, the magnitude is divided and the sign put back,
+   * as {@link #emitMagicDivide} does. The difference is where the rounding is corrected. That form
+   * rounds {@code u / D} to nearest and steps down in the lanes where it went up, which it selects
+   * by a mask. This one takes {@code (D - 1) / 2} from {@code u} first. For {@code u = k*D + r}
+   * the quotient is then {@code k + (2r - D + 1) / 2D}, whose distance from {@code k} is at most
+   * {@code 1/2 - 1/2D}, so rounding to nearest gives {@code k}, the floor, in every lane.
+   *
+   * <p>The arithmetic is exact where it has to be. {@code u} becomes a double by its own bits,
+   * {@code u - (D-1)/2} is a multiple of a half under {@code 2^52} in magnitude, and the divide's
+   * rounding error is under {@code u / (D * 2^53)}, less than the {@code 1/2D} it has to spare. The
+   * quotient can be as low as {@code -1/2 + 1/2D}, so it is rounded by adding
+   * {@code 1.5 * 2^52} and not {@code 2^52}: the sum stays where a double's step is one, and its
+   * bits less that constant's are the integer. {@code long_divide.smt2} has the proof, for every
+   * divisor the form takes and every dividend under {@code 2^52}.
+   *
+   * <p>The signs are words, not masks: {@code s = v >> 63} is zero or all ones, and
+   * {@code (x ^ s) - s} is {@code x} or its negation. A negative divisor turns the last subtraction
+   * around, {@code s - (x ^ s)}, for no operation more.
+   */
+  private static void emitHalfFirstDivide(CodeBuilder cb, ConstDivide n, Slots s) {
+    int sign = s.constDivideTmp.get(n)[0];
+    long magnitude = Math.abs(n.divisor());
+
+    cb.dup();                                                   // [v, v]
+    cb.getstatic(VECTOR_OPERATORS, "ASHR", VO_BINARY);
+    cb.loadConstant(63L);
+    cb.invokevirtual(LONG_VECTOR, "lanewise", LONG_LANEWISE_BINARY);
+    cb.astore(sign);                                            // [v]
+    emitXorWord(cb, sign);
+    cb.aload(sign);
+    cb.invokevirtual(LONG_VECTOR, "sub", Lane.LONG.lanewiseVV); // [u]
+
+    cb.loadConstant(TWO_52_BITS);
+    cb.invokevirtual(LONG_VECTOR, "or", Lane.LONG.lanewiseVI);
+    cb.invokevirtual(VECTOR, "reinterpretAsDoubles", REINTERPRET_D);
+    cb.loadConstant(TWO_52);
+    cb.invokevirtual(DOUBLE_VECTOR, "sub", LANEWISE_VD);        // [(double) u]
+    cb.loadConstant((magnitude - 1) / 2.0);
+    cb.invokevirtual(DOUBLE_VECTOR, "sub", LANEWISE_VD);        // [u - (D-1)/2]
+    cb.loadConstant((double) magnitude);
+    cb.invokevirtual(DOUBLE_VECTOR, "div", LANEWISE_VD);        // [q]
+
+    cb.loadConstant(VarkaConversionLowering.MAGIC);
+    cb.invokevirtual(DOUBLE_VECTOR, "add", LANEWISE_VD);
+    cb.invokevirtual(VECTOR, "reinterpretAsLongs", REINTERPRET_L);
+    cb.loadConstant(VarkaConversionLowering.MAGIC_BITS);
+    cb.invokevirtual(LONG_VECTOR, "sub", Lane.LONG.lanewiseVI); // [u / D]
+
+    emitXorWord(cb, sign);                                      // [(u / D) ^ s]
+    cb.aload(sign);
+    if (n.divisor() < 0) {
+      cb.swap();
+    }
+    cb.invokevirtual(LONG_VECTOR, "sub", Lane.LONG.lanewiseVV); // [v / d]
+  }
+
+  /** {@code [x] -> [x ^ w]} at the long lane, {@code w} the vector in {@code slot}. */
+  private static void emitXorWord(CodeBuilder cb, int slot) {
+    cb.getstatic(VECTOR_OPERATORS, "XOR", VO_ASSOCIATIVE);
+    cb.aload(slot);
+    cb.invokevirtual(LONG_VECTOR, "lanewise", Lane.LONG.integral().lanewiseBinaryV());
   }
 
   /**

@@ -225,7 +225,11 @@ final class Slots {
    * for a remainder), its remainder and {@code pmod}'s running sum, planned in both bodies.
    */
   final Map<VarkaVectorIR, int[]> intDivideTmp = new HashMap<>();
-  /** The four vector locals {@code emitMagicDivide} needs; empty where it is not emitted. */
+  /**
+   * The vector locals of a long-lane {@link ConstDivide}: four for {@code emitMagicDivide}, one
+   * for {@code emitHalfFirstDivide}, none for the conversion form; and the multiply-high form's
+   * one at the int lane.
+   */
   final Map<VarkaVectorIR, int[]> constDivideTmp = new HashMap<>();
   /** The locals of a conversion's AVX2 form ({@link VarkaConversionLowering#scratch}). */
   final Map<VarkaVectorIR, int[]> convertTmp = new HashMap<>();
@@ -1158,6 +1162,11 @@ final class Slots {
           if (node instanceof ConstDivide n
               && VarkaDivisionLowering.takesMagicDivide(analysis, n)) {
             s.constDivideTmp.put(node, new int[] {slot++, slot++, slot++, slot++});
+          }
+          // The form that takes the half first holds the dividend's sign and nothing else.
+          if (node instanceof ConstDivide n
+              && VarkaDivisionLowering.takesHalfFirst(analysis, n)) {
+            s.constDivideTmp.put(node, new int[] {slot++});
           }
           if (node instanceof RoundToIntegral n) {
             int[] tmp = new int[VarkaRoundingLowering.scratch(n)];

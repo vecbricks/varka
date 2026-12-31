@@ -863,8 +863,9 @@ final class VarkaEmitBudget {
 
   /**
    * {@link VarkaDivisionNodes.ConstDivide}'s weight at the long lane: the fourteen lane operations
-   * {@code emitMagicDivide} spends, the larger of the lane's two lowerings - the conversion form
-   * spends three. See the note in {@code ConstDivide.props()}.
+   * {@code emitMagicDivide} spends, the largest of the lane's three lowerings - the conversion
+   * form spends three and {@code emitHalfFirstDivide} thirteen. See the note in
+   * {@code ConstDivide.props()}.
    */
   static final int LONG_CONST_DIVIDE_WEIGHT = 14;
 

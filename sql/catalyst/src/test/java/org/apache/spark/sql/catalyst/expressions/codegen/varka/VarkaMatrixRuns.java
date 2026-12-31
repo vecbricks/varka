@@ -305,12 +305,14 @@ public final class VarkaMatrixRuns {
    * {@code decimalSignWord}'s two other arms run (VARKA-361.md 361b). A {@code Zoned} node is
    * what a field of a {@code TIMESTAMP} compiles to in a zone whose offset changes, so
    * {@code zoneForm}'s, {@code zoneStep}'s, {@code zoneIndex}'s and {@code zoneStepMask}'s other
-   * arms run.
+   * arms run. A {@code ConstDivide} is built by every time of day, epoch and interval row, so
+   * {@code longDivide=HALF_FIRST} runs.
    */
   static final Set<Class<? extends VarkaVectorIR>> COMPILED_NODE_KINDS = Set.of(
       VarkaDecimalNodes.WidenDecimal.class, VarkaConversionNodes.ConvertLane.class,
       VarkaMathNodes.MathUnary.class, VarkaMathNodes.MathBinary.class,
-      VarkaDecimalNodes.WideMul.class, VarkaVectorIR.Zoned.class);
+      VarkaDecimalNodes.WideMul.class, VarkaVectorIR.Zoned.class,
+      VarkaDivisionNodes.ConstDivide.class);
 
   /**
    * The options of a {@code DecimalColumn} the matrix runs: the decimal load's forms, which every
