@@ -17,9 +17,10 @@ Where this section and a later one differ, this one is right.
    the addresses come from one object, and 5.1's last planted fault (another column at the site)
    cannot be written.
 2. **The site has two passes since row 688's part d:** over a column of longs and over one of
-   ints. The reader stands before the first alone. So `ToInstant` over a `TIMESTAMP_NTZ` and the
+   ints. In part a the reader stands before the first alone; part a2 puts it before both and counts
+   both (item 11). So `ToInstant` over a `TIMESTAMP_NTZ` and the
    computed operands over timestamp columns take the statistics with no code of their own, and
-   `VarkaColumnRange.passes()` counts passes over longs.
+   `VarkaColumnRange.passes()` counts, in part a, passes over longs.
 3. **4.6's "no program reads them today" is out of date for `DATE`:** `CAST(d AS TIMESTAMP)` (row
    690's part e) reads a `DATE` column by the pass over ints, also over the cache. Its bounds are
    ints, so `ranged`, `of` and the site change together: part a2, built (item 11). **The cut line**

@@ -163,8 +163,9 @@ the suite's name in backticks, the word case, and the case's whole name in doubl
   that left out a live value would be a wrong answer that nothing reports.
 * **Pin.** `VarkaCachedRangeSuite` case "a column written from rows carries each batch's own range"
   and `VarkaCachedRangeSuite` case "a column written from columnar batches carries each batch's own
-  range", and for `DATE` the case "a DATE column carries each batch's own range, from either
-  writer". With the memory sanitizer on, every batch of every suite is compared too.
+  range", and for `DATE` `VarkaCachedRangeSuite` case "a DATE column carries each batch's own
+  range, from either writer". With the memory sanitizer on, every batch of every suite is compared
+  too.
 * **When upstream changes it.** These cases fail. Set the default of
   `spark.sql.codegen.varka.cachedRange.enabled` to false until the reader follows the new row.
 
