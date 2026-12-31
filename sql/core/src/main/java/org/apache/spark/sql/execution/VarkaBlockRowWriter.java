@@ -111,11 +111,10 @@ final class VarkaBlockRowWriter {
     }
     var loops = new Loop[types.length];
     for (int f = 0; f < types.length; f++) {
-      Loop loop = loopOf(types[f]);
-      if (loop == null) {
+      loops[f] = loopOf(types[f]);
+      if (loops[f] == null) {
         return null;
       }
-      loops[f] = loop;
     }
     return new VarkaBlockRowWriter(loops, blockBytes);
   }

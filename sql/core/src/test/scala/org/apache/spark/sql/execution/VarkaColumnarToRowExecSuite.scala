@@ -393,9 +393,8 @@ class VarkaColumnarToRowExecSuite extends QueryTest with SharedSparkSession with
   }
 
   /**
-   * Runs `body` over the rows of `exprs` for batches of consecutive days of the given
-   * sizes, each of a [[BatchSpec]]'s `kind`, then completes the task. Its second argument reads
-   * the memory the kernels hold.
+   * Runs `body` over the rows of `exprs` for batches of consecutive days, each of a [[BatchSpec]]'s
+   * `kind`, then completes the task. Its second argument reads the memory the kernels hold.
    */
   private def withRows(
       sizes: Seq[Int],

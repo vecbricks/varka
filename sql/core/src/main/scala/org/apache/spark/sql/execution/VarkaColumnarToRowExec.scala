@@ -391,9 +391,8 @@ private[sql] class VarkaColumnarToRowEvaluatorFactory(
      * closes it if the task stops reading early.
      */
     private final class Rows(inputs: Iterator[ColumnarBatch]) extends Iterator[InternalRow] {
-      // The batch in hand: how many rows it has, how many of them are written, the kernel's
-      // batch they come from (null on the fallback path), and what makes its next row, or null
-      // where `writer` does.
+      // The batch in hand: its rows, how many of them are written, the kernel's batch (null on the
+      // fallback path), and what makes its next row, or null where `writer` does.
       private var total = 0
       private var written = 0
       private var fusedBatch: ColumnarBatch = _
@@ -407,15 +406,13 @@ private[sql] class VarkaColumnarToRowEvaluatorFactory(
       override def hasNext: Boolean = handedOut < filled || written < total || advance()
 
       override def next(): InternalRow = {
-        if (handedOut == filled) {
-          if (!hasNext) {
-            throw new NoSuchElementException("next on an exhausted row iterator")
-          }
-          if (nextRow == null) {
-            filled = writer.fill(written, total)
-            handedOut = 0
-            wrote(filled)
-          }
+        if (!hasNext) {
+          throw new NoSuchElementException("next on an exhausted row iterator")
+        }
+        if (handedOut == filled && nextRow == null) {
+          filled = writer.fill(written, total)
+          handedOut = 0
+          wrote(filled)
         }
         if (handedOut < filled) {
           handedOut += 1
