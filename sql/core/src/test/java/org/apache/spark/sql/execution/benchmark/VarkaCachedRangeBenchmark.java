@@ -29,15 +29,16 @@ import org.apache.spark.sql.internal.SQLConf;
  * What a time zone kernel saves when the least and the greatest value of a batch come from the
  * Arrow cache's statistics and not from a pass over the rows (VARKA-687).
  *
- * <p>Each section reads {@code hour(ts)} in {@code America/Los_Angeles} over an Arrow-cached
- * column, on Spark's row path and on the same kernel twice, once with each source of the range
- * ({@code spark.sql.codegen.varka.cachedRange.enabled}). The two columns are a week with no change
- * of offset, whose kernel has no step, so that the pass is the largest share of it, and a year in
- * no order, whose every batch spans the zone's two changes. Each is read with no null and with one
- * row in ten null.
+ * <p>Each section reads one Arrow-cached column in {@code America/Los_Angeles}, on Spark's row path
+ * and on the same kernel twice, once with each source of the range ({@code
+ * spark.sql.codegen.varka.cachedRange.enabled}). Four read {@code hour(ts)} over a week with no
+ * change of offset, whose kernel has no step, so that the pass is the largest share of it, and over
+ * a year in no order, whose every batch spans the zone's two changes, each with no null and with
+ * one row in ten null. The fifth reads the days of the year, a column of ints, through a cast that
+ * every width runs as a kernel.
  *
- * <p>Before a section is timed, each kernel arm is run once and must have taken its ranges from the
- * source its name says, and every batch by a kernel.
+ * <p>Before anything is timed, each kernel arm of each section is run and must have served every
+ * batch by a kernel and taken its ranges from the source its name says.
  *
  * <p>To run this benchmark, on a GitHub runner (the results come back as an artifact):
  * <pre>
@@ -47,7 +48,8 @@ import org.apache.spark.sql.internal.SQLConf;
  */
 public class VarkaCachedRangeBenchmark extends VarkaSqlBenchmarkBase {
 
-  private static final int NUM_ROWS = 2_000_000;
+  /** So many that a tenth of a nanosecond a row is a millisecond of the best time. */
+  private static final int NUM_ROWS = 10_000_000;
 
   private static final String VIEW = "varka_cached_range_bench";
 
@@ -60,17 +62,19 @@ public class VarkaCachedRangeBenchmark extends VarkaSqlBenchmarkBase {
   private static final int WEEK_SECONDS = 604_800;
   private static final int YEAR_SECONDS = 31_536_000;
 
-  private record Section(String title, String column) {
+  private record Section(String title, String value) {
     String query() {
-      return "SELECT hour(" + column + ") AS h FROM " + VIEW;
+      return "SELECT " + value + " AS v FROM " + VIEW;
     }
   }
 
   private static final List<Section> SECTIONS = List.of(
-      new Section("hour(ts), a week, no nulls", "wk"),
-      new Section("hour(ts), a year in no order, no nulls", "yr"),
-      new Section("hour(ts), a week, one row in ten null", "wk_n"),
-      new Section("hour(ts), a year in no order, one row in ten null", "yr_n"));
+      new Section("hour(ts), a week, no nulls", "hour(wk)"),
+      new Section("hour(ts), a year in no order, no nulls", "hour(yr)"),
+      new Section("hour(ts), a week, one row in ten null", "hour(wk_n)"),
+      new Section("hour(ts), a year in no order, one row in ten null", "hour(yr_n)"),
+      new Section("CAST(CAST(d AS TIMESTAMP_NTZ) AS TIMESTAMP), a year in no order, no nulls",
+          "CAST(CAST(d AS TIMESTAMP_NTZ) AS TIMESTAMP)"));
 
   @Override
   public void runBenchmarkSuite(String[] mainArgs) {
@@ -78,10 +82,15 @@ public class VarkaCachedRangeBenchmark extends VarkaSqlBenchmarkBase {
     SparkSession rows = session(false);
     SparkSession varka = session(true);
     try {
+      cacheTable(rows);
+      cacheTable(varka);
       for (Section s : SECTIONS) {
-        requireKernel(varka, s.title(), s.query());
-        withRange(varka, true, () -> requireSource(varka, s, true));
-        withRange(varka, false, () -> requireSource(varka, s, false));
+        for (boolean statistics : new boolean[] {true, false}) {
+          withRange(varka, statistics, () -> {
+            requireKernel(varka, s.title(), s.query());
+            requireSource(varka, s, statistics);
+          });
+        }
       }
       for (Section s : SECTIONS) {
         section(s.title(), () -> {
@@ -101,20 +110,24 @@ public class VarkaCachedRangeBenchmark extends VarkaSqlBenchmarkBase {
     }
   }
 
-  /** A session of one core with the table cached in it, with the Varka rule or without. */
+  /** A session of one core, with the Varka rule or without. */
   private static SparkSession session(boolean varka) {
     SparkSession session = VarkaArrowSessions.createSession(
         "varka-cached-range", varka, false, "local[1]");
     clearSessions();
+    return session;
+  }
+
+  private static void cacheTable(SparkSession session) {
     session.conf().set(SQLConf.SESSION_LOCAL_TIMEZONE().key(), ZONE);
     String week = instants(JUNE, WEEK_SECONDS);
     String year = instants(NEW_YEAR, YEAR_SECONDS);
     session.sql("""
         SELECT %1$s AS wk, %2$s AS yr,
-               IF(id %% 10 = 3, NULL, %1$s) AS wk_n, IF(id %% 10 = 3, NULL, %2$s) AS yr_n
+               IF(id %% 10 = 3, NULL, %1$s) AS wk_n, IF(id %% 10 = 3, NULL, %2$s) AS yr_n,
+               date_add(DATE'2024-01-01', CAST(id * 7919 %% 366 AS INT)) AS d
         FROM range(0, %3$d)""".formatted(week, year, NUM_ROWS)).createOrReplaceTempView(VIEW);
     VarkaArrowSessions.cache(session, VIEW);
-    return session;
   }
 
   /** The seconds of a span from {@code start}, in an order that visits all of it in a batch. */

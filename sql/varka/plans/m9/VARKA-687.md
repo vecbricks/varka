@@ -882,14 +882,21 @@ sheet. Nothing was compiled or run where it was built. Left: part b; part a2 (`D
 `varka-687a2-date-range` (section 0, item 11).
 
 **Part b, the class alone, on `varka-687b-measure`** (1 January 2027, on part a2).
-`VarkaCachedRangeBenchmark` is step 1 as written. It was neither compiled nor run, so step 2 is
-all owed, and steps 3 to 5 follow its results. What each outcome of the A/B decides, at each width:
+`VarkaCachedRangeBenchmark` is step 1 but for this: it has 10,000,000 rows and not 2,000,000, since
+P1's least saving is a third of a millisecond over the latter, less than the spread of such a
+section; and a fifth section reads a `DATE` column's pass over ints, through
+`CAST(CAST(d AS TIMESTAMP_NTZ) AS TIMESTAMP)`, as `CAST(d AS TIMESTAMP)` is refused at 128 bits on
+x86. It was neither compiled nor run, so step 2 is all owed, and steps 3 to 5 follow its results.
 
-| The statistics arm against the pass arm | Decision |
+**What the A/B decides of the default**, over two runs at each width, by minimums. "Slower" is by
+more than 2 percent in the same section of both runs:
+
+| The statistics arm against the pass arm | The default of `cachedRange.enabled` |
 |---|---|
-| at least as fast in all four sections | the default stays on; P1 to P4 are scored and the row closes |
-| slower in a section, and again in a second run, by minimums | a cause is looked for first, since the reader does strictly less work; with none found the default goes to false in a part of its own |
-| the two within 2 percent in all four | the default stays on for the pass it removes, and the row closes with P1 to P3 scored wrong |
+| slower in no section at either width | stays on |
+| slower in a section at one width or at both | the cause is looked for first, since the reader does strictly less work; with none found, a part of its own turns it off, at that width alone if the other shows no loss |
 
-The pass over ints that part a2 removes has no section: at 128 bits on x86 its one kernel,
-`CAST(d AS TIMESTAMP)`, is refused, and it reads half the bytes of the pass that is timed.
+The table says nothing of the predictions: P1 and P2 are scored in picoseconds a row, whatever the
+percents are. They were registered for a pass that VARKA-811 has since made faster, to about 0.21 ns
+a row at 256 bits and 0.40 at 128 (`VARKA-811.md` 9.1), so a miss is read against that. The row
+closes when 5.2's "Done when" holds, with row 655's classes run again.
