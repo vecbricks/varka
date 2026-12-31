@@ -151,7 +151,7 @@ public class VarkaTimestampFieldsBaselineBenchmark extends VarkaTimestampBaselin
   @Override
   List<Timed> timed(VarkaSessionEmit emit) {
     List<Timed> all = super.timed(emit);
-    if (emit.longBits() < 256) {
+    if (emit.longBits() != 0 && emit.longBits() < 256) {
       all = refusing(all, t -> t.zone().equals(DST)
           && t.title().startsWith("TIMESTAMP time_bucket(INTERVAL '1' MONTH, ts), "));
     }
