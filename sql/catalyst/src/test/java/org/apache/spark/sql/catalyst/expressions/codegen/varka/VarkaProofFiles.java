@@ -97,6 +97,7 @@ final class VarkaProofFiles {
     files.put("range_calendar.smt2", rangeCalendar());
     files.put("time_bounds.smt2", timeBounds());
     files.put("zone_fold.smt2", zoneFold());
+    files.put("zone_step.smt2", zoneStep());
     files.put("zone_bucket.smt2", zoneBucket());
     files.put("zone_local_bucket.smt2", zoneLocalBucket());
     files.put("bitmap.smt2", bitmap());
@@ -2886,6 +2887,120 @@ final class VarkaProofFiles {
         List.of(offset, instant, "(assert (= x " + lit(hi + 1) + "))", wraps));
     check(out, "x + o wraps for some offset one microsecond under the guard", "sat",
         List.of(offset, instant, "(assert (= x " + lit(lo - 1) + "))", wraps));
+    return out.toString();
+  }
+
+  /**
+   * {@code zone_step.smt2}: one step of {@code VarkaZoneLowering}'s {@code ToLocal} adds the
+   * offset in force, in either form of {@code ZoneStep}, and the step with no mask is that step
+   * under {@link VarkaZoneLowering#STEP_NO_MASK_MAX_SPAN}.
+   */
+  static String zoneStep() {
+    long most = VarkaBatchArgs.MAX_OFFSET_MICROS;
+    long span = VarkaZoneLowering.STEP_NO_MASK_MAX_SPAN;
+    if (most != ZoneOffset.MAX.getTotalSeconds() * DateTimeConstants.MICROS_PER_SECOND) {
+      throw new IllegalStateException("the greatest offset is not 18 hours: " + most);
+    }
+    if (span != Long.MAX_VALUE) {
+      throw new IllegalStateException("the checks past the bound name 2^63, not one past " + span);
+    }
+    var out = new StringBuilder(LICENSE);
+    out.append("""
+        ; One step of the local time of an instant x (VARKA-684), all in microseconds: from the
+        ; instant at on, a zone's offset is greater by delta. VarkaZoneLowering compares, x >= at,
+        ; and adds delta under the mask (ZoneStep.MASKED_ADD) or blends in the offset after the
+        ; change (BLEND). Where two long lanes have no cheap mask the step can be the sign word
+        ; (at - 1 - x) >> 63, and delta. That is the compare exactly where at - 1 - x is a long.
+        ;
+        ; Two instants 18 hours inside the ends of a long do not give that. The span of the batch
+        ; does: a change of the batch has least < at <= greatest, and a row least <= x <= greatest,
+        ; so at - 1 - x is a long while greatest - least is one (STEP_NO_MASK_MAX_SPAN). A step to
+        ; spare, at = Long.MAX_VALUE and delta = 0, adds 0 for every long.
+        ;
+        ; The last four checks are the faults VarkaZonePlantedFaultSuite plants in a batch's
+        ; arguments: each is the faulty lowering it stands for, and differs from the step.
+        """);
+    out.append(RENDERED);
+    out.append("\n(define-fun signs ((at Int) (x Int)) Int\n"
+        + "  (jlong.shr (jlong.sub (jlong.sub at 1) x) 63))\n"
+        + "(define-fun unmasked ((at Int) (delta Int) (x Int)) Int\n"
+        + "  (jlong.and.sign (signs at x) delta))\n"
+        + "(define-fun masked ((at Int) (delta Int) (x Int)) Int (ite (>= x at) delta 0))\n"
+        + "(define-fun inside ((v Int)) Bool\n"
+        + "  (and (<= (+ jlong.MIN " + most + ") v) (<= v (- jlong.MAX " + most + "))))\n"
+        + "(define-fun offset ((v Int)) Bool (and (<= " + lit(-most) + " v) (<= v " + most
+        + ")))\n");
+    String longs = "(declare-const x Int) (declare-const at Int) (declare-const delta Int)\n"
+        + "(assert (and (jlong.in x) (jlong.in at) (jlong.in delta)))";
+    String batch = "(declare-const least Int) (declare-const greatest Int)\n"
+        + "(assert (and (jlong.in least) (jlong.in greatest)))\n"
+        + "(assert (and (<= least x) (<= x greatest) (< least at) (<= at greatest)))";
+    String served = "(assert (<= (- greatest least) " + span + "))";
+    String differs = "(assert (not (= (unmasked at delta x) (masked at delta x))))";
+    check(out, "the shift of at - 1 - x by 63 is a sign word, 0 or -1, for every pair of longs",
+        "unsat", List.of(longs, "(assert (not (or (= (signs at x) 0) (= (signs at x) (- 1)))))"));
+    check(out, "where at - 1 - x is a long, the step with no mask is the compare and select",
+        "unsat", List.of(longs, "(assert (jlong.in (- (- at 1) x)))", differs));
+    check(out, "a batch whose span is at most STEP_NO_MASK_MAX_SPAN: for an instant and a change "
+        + "of it, at - 1 and at - 1 - x are longs", "unsat", List.of(longs, batch, served,
+        "(assert (not (and (jlong.in (- at 1)) (jlong.in (- (- at 1) x)))))"));
+    check(out, "a batch whose span is at most STEP_NO_MASK_MAX_SPAN: the step with no mask is the "
+        + "compare and select", "unsat", List.of(longs, batch, served, differs));
+    check(out, "a span one past the bound, 2^63: at - 1 - x is still a long", "unsat",
+        List.of(longs, batch, "(assert (= (- greatest least) 9223372036854775808))",
+            "(assert (not (jlong.in (- (- at 1) x))))"));
+    check(out, "a span two past the bound, 2^63 + 1: at - 1 - x leaves a long and the step differs",
+        "sat", List.of(longs, batch, "(assert (= (- greatest least) 9223372036854775809))",
+            "(assert (not (jlong.in (- (- at 1) x))))", differs));
+    check(out, "the bounds of the sums alone do not give the step: an instant and a change 18 "
+        + "hours inside a long's ends", "sat",
+        List.of(longs, "(assert (and (inside x) (inside at)))", differs));
+    check(out, "the witness, x = Long.MIN_VALUE + 18 h, at = 18 h + 1 us, delta = 1 h: the step "
+        + "adds the delta where the select adds 0", "unsat",
+        List.of("(define-fun x () Int (+ jlong.MIN " + most + "))",
+            "(define-fun at () Int " + (most + 1) + ")", "(define-fun delta () Int 3600000000)",
+            "(assert (not (and (= (unmasked at delta x) delta) (= (masked at delta x) 0))))"));
+    check(out, "a step that never comes, at = Long.MAX_VALUE and delta = 0, adds 0 for every long",
+        "unsat", List.of("(declare-const x Int)", "(assert (jlong.in x))",
+            "(assert (not (and (= (unmasked " + VarkaBatchArgs.NEVER + " 0 x) 0) (= (masked "
+            + VarkaBatchArgs.NEVER + " 0 x) 0))))"));
+    String sum = "(declare-const x Int) (declare-const o Int)";
+    String wraps = "(assert (not (= (jlong.add x o) (+ x o))))";
+    check(out, "an instant 18 hours inside a long's ends plus an offset within 18 hours does not "
+        + "wrap", "unsat", List.of(sum, "(assert (and (inside x) (offset o)))", wraps));
+    check(out, "one microsecond nearer the high end the sum wraps", "sat", List.of(sum,
+        "(assert (= x (+ (- jlong.MAX " + most + ") 1)))", "(assert (offset o))", wraps));
+    check(out, "one microsecond nearer the low end the sum wraps", "sat", List.of(sum,
+        "(assert (= x (- (+ jlong.MIN " + most + ") 1)))", "(assert (offset o))", wraps));
+    check(out, "two wrapping adds are the wrap of the whole sum, so the order of the adds does not "
+        + "matter", "unsat",
+        List.of("(declare-const a Int) (declare-const b Int) (declare-const c Int)",
+            "(assert (and (jlong.in a) (jlong.in b) (jlong.in c)))",
+            "(assert (not (= (jlong.add (jlong.add a b) c) (jlong.wrap (+ a b c)))))"));
+    String change = "(declare-const x Int) (declare-const at Int)\n"
+        + "(declare-const before Int) (declare-const after Int)\n"
+        + "(assert (and (inside x) (jlong.in at) (offset before) (offset after)))\n"
+        + "(define-fun delta () Int (jlong.sub after before))\n"
+        + "(define-fun local () Int (+ x (ite (>= x at) after before)))";
+    check(out, "MASKED_ADD: the instant plus the offset before, plus the delta where x >= at, is "
+        + "the instant plus the offset in force", "unsat", List.of(change,
+        "(assert (not (= (jlong.add (jlong.add x before) (masked at delta x)) local)))"));
+    check(out, "BLEND: the instant plus the offset before, or the offset before plus the delta "
+        + "where x >= at, is the instant plus the offset in force", "unsat", List.of(change,
+        "(assert (not (= (jlong.add x (ite (>= x at) (jlong.add before delta) before)) local)))"));
+    check(out, "> for >= is the threshold one microsecond later", "unsat", List.of(longs,
+        "(assert (< at jlong.MAX))",
+        "(assert (not (= (ite (> x at) delta 0) (masked (+ at 1) delta x))))"));
+    check(out, "with > for >= the step differs at the change itself", "sat", List.of(longs,
+        "(assert (= x at))", "(assert (not (= (ite (> x at) delta 0) (masked at delta x))))"));
+    check(out, "with the threshold one microsecond earlier the step differs one microsecond before "
+        + "the change", "sat", List.of(longs, "(assert (= x (- at 1)))",
+        "(assert (not (= (masked (- at 1) delta x) (masked at delta x))))"));
+    check(out, "with the delta's sign flipped the sum differs where the step fires", "sat",
+        List.of(longs, "(assert (and (inside x) (<= (- " + 2 * most + ") delta) (<= delta "
+            + 2 * most + ")))", "(assert (>= x at))",
+            "(assert (not (= (jlong.add x (jlong.neg (masked at delta x)))\n"
+            + "  (jlong.add x (masked at delta x)))))"));
     return out.toString();
   }
 
