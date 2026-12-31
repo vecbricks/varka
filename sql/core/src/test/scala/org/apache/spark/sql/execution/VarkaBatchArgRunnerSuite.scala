@@ -942,6 +942,7 @@ class VarkaBatchArgRunnerSuite extends SharedSparkSession with VarkaTestWatchdog
       val years = shuffled(spread(tenYears))
       val both = new ZoneEvaluator(bothLines, provider = instantsAlone)
       assertDeclined(both, batch(Seq(years, years)))
+      assert(servedBy(both, batch(Seq(spread(summer), spread(summer)))) === 0)
       assert(both.counts.emissionFailures.value === 0)
       assertByTable(new ZoneEvaluator(toLocal(losAngeles), provider = instantsAlone),
         batch(Seq(years)))
