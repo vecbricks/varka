@@ -18,7 +18,7 @@
 package org.apache.spark.sql.execution
 
 import org.apache.spark.sql.Row
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaTestWatchdog
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.{VarkaMatrix, VarkaTestWatchdog}
 import org.apache.spark.sql.execution.VarkaMaybeThrows.{Answered, Raised}
 import org.apache.spark.sql.internal.SQLConf
 import org.apache.spark.sql.types.{BooleanType, ByteType, DataType, DecimalType, IntegerType,
@@ -154,6 +154,38 @@ class VarkaDecimalCastQuerySuite extends VarkaMaybeThrows with VarkaTestWatchdog
     }
   }
 
+  private val wideView = "varka_decimal_cast_wide"
+
+  /**
+   * Seconds wider than 18 digits: `w20` and `w28`, whose microseconds wrap a long, at the ends of
+   * one and of the types; `w34`, with digits past the microsecond at both sides of zero; and `p34`
+   * and `p35`, a digit short of a whole second, which 35 nines reach in a product of 34 digits.
+   */
+  private def cacheWideView(): Unit = {
+    val columns = Seq(
+      Column("w20", DecimalType(20, 2), decimals(2, "999999999999999999.99",
+        "-999999999999999999.99", "9223372036854.77", "9223372036854.78", "-9223372036854.78",
+        "18446744073709.55", "1704067200.12", "0.01", "-0.01")),
+      Column("w28", DecimalType(28, 6), decimals(6, "9999999999999999999999.999999",
+        "-9999999999999999999999.999999", "9223372036854.775807", "9223372036854.775808",
+        "-9223372036854.775808", "-9223372036854.775809", "18446744073709.551616", "0.000001")),
+      Column("w34", DecimalType(34, 9), decimals(9, "9999999999999999999999999.999999999",
+        "-9999999999999999999999999.999999999", "9223372036854.775807999",
+        "9223372036854.775808000", "-9223372036854.775808999", "-9223372036854.775809000",
+        "1704067200.123456999", "0.000000999", "-0.000000999", "-0.000001000")),
+      Column("p34", DecimalType(34, 34), decimals(34, "0." + "9" * 34, "-0." + "9" * 34,
+        "0.0000009" + "9" * 27, "0")),
+      Column("p35", DecimalType(35, 35), decimals(35, "0." + "9" * 35, "-0." + "9" * 35, "0")))
+    val schema = StructType(columns.map(c => StructField(c.name, c.dataType)))
+    val rows = columns.map(_.values.length).max
+    val data = (0 until rows).map(r => Row.fromSeq(columns.map(_.values.lift(r).orNull)))
+    Seq(spark, varkaSpark).foreach { session =>
+      session.createDataFrame(session.sparkContext.parallelize(data, 1), schema)
+        .createOrReplaceTempView(wideView)
+      session.catalog.cacheTable(wideView)
+    }
+  }
+
   private val instantView = "varka_decimal_cast_instants"
 
   /**
@@ -182,6 +214,7 @@ class VarkaDecimalCastQuerySuite extends VarkaMaybeThrows with VarkaTestWatchdog
     cacheView()
     cacheGuardView()
     cacheInstantView()
+    cacheWideView()
   }
 
   override protected def afterAll(): Unit = {
@@ -190,6 +223,7 @@ class VarkaDecimalCastQuerySuite extends VarkaMaybeThrows with VarkaTestWatchdog
         session.catalog.uncacheTable(view)
         session.catalog.uncacheTable(guardView)
         session.catalog.uncacheTable(instantView)
+        session.catalog.uncacheTable(wideView)
       }
     } finally {
       super.afterAll()
@@ -482,7 +516,8 @@ class VarkaDecimalCastQuerySuite extends VarkaMaybeThrows with VarkaTestWatchdog
       "guarded and multiplied above it, and two words past 18 digits") {
     val targets = Seq("DECIMAL(18, 6)", "DECIMAL(12, 6)", "DECIMAL(18, 8)", "DECIMAL(7, 7)",
       "DECIMAL(10, 2)", "DECIMAL(15, 2)", "DECIMAL(18, 5)", "DECIMAL(18, 0)", "DECIMAL(19, 6)",
-      "DECIMAL(20, 6)", "DECIMAL(38, 10)", "DECIMAL(38, 25)")
+      "DECIMAL(20, 6)", "DECIMAL(38, 10)", "DECIMAL(38, 25)", "DECIMAL(20, 2)", "DECIMAL(19, 5)",
+      "DECIMAL(20, 0)", "DECIMAL(20, 8)", "DECIMAL(38, 26)", "DECIMAL(38, 38)")
     for (c <- Seq("ts", "near"); to <- targets) {
       checkProjection(s"CAST($c AS $to)", from = instantView)
     }
@@ -495,12 +530,26 @@ class VarkaDecimalCastQuerySuite extends VarkaMaybeThrows with VarkaTestWatchdog
       }
     }
     // A cast that cannot overflow is valid where its column is.
-    for (to <- Seq("DECIMAL(18, 0)", "DECIMAL(20, 6)")) {
+    for (to <- Seq("DECIMAL(18, 0)", "DECIMAL(20, 6)", "DECIMAL(20, 2)")) {
       checkProjection(s"CAST(ts AS $to) IS NULL", tryToo = false, from = instantView)
     }
-    // Two words that would need rounding, or a check of 12 integral digits.
-    checkDeclined("CAST(ts AS DECIMAL(20, 2))", instantView)
-    checkDeclined("CAST(ts AS DECIMAL(20, 8))", instantView)
+    // One with a check of 12 integral digits can be null where its column is not.
+    checkDeclined("CAST(ts AS DECIMAL(20, 8)) IS NULL", instantView)
+  }
+
+  test("a decimal of 19 to 34 digits into a TIMESTAMP is the same product, exact in every digit, " +
+      "and one of 35 digits, whose product Spark's interpreter rounds, is the row engine's") {
+    // The quotient's chain is past the cap of two long lanes, which a host may have.
+    VarkaColumnarToRowExec.setEmitOptionsForTesting(VarkaMatrix.base.withChainCapLongBits(256))
+    try {
+      for (c <- Seq("w20", "w28", "w34", "p34")) {
+        checkProjection(s"CAST(CAST($c AS TIMESTAMP) AS DECIMAL(20, 6))", from = wideView)
+      }
+      checkProjection("CAST(w34 AS TIMESTAMP)", from = wideView)
+      checkDeclined("CAST(CAST(p35 AS TIMESTAMP) AS DECIMAL(20, 6))", wideView)
+    } finally {
+      VarkaColumnarToRowExec.setEmitOptionsForTesting(VarkaMatrix.base)
+    }
   }
 
   test("a decimal into a TIMESTAMP is its seconds in microseconds, truncated, the low 64 bits " +

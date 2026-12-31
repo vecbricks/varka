@@ -137,6 +137,30 @@ public final class VarkaZonedDeclinesSuite {
   }
 
   @Test
+  @DisplayName("a decimal of 35 digits or more into a TIMESTAMP declines since Spark's interpreter "
+      + "and generated code differ there, and one of 34 and a TIMESTAMP into any wide type fuse")
+  void widestDecimalsIntoTimestamp() {
+    // The chains are past the cap of two long lanes, so the caps are those of a wider vector.
+    var defaults = VarkaEmitOptions.DEFAULTS;
+    var options = VarkaMatrixRuns.credited(VarkaMatrixRuns.BASE).withCse(true)
+        .withMaxChainDepth(defaults.maxChainDepth()).withChainCapLongBits(256)
+        .withMethodByteBudget(defaults.methodByteBudget());
+    for (int scale : new int[] {2, 6, 7, 18}) {
+      for (int digits : new int[] {34, 35, 38}) {
+        String sql = "CAST(CAST(d18 AS DECIMAL(" + digits + ", " + scale + ")) AS TIMESTAMP)";
+        assertEquals(digits == 34 ? Optional.empty()
+                : Optional.of(VarkaDecimalCastCompiler.INSTANT_DIGITS_REASON),
+            outcome(parse(sql), Set.of(), options), sql);
+      }
+    }
+    for (String type : List.of("(19, 0)", "(20, 2)", "(19, 5)", "(20, 6)", "(20, 8)", "(38, 25)",
+        "(38, 38)")) {
+      assertEquals(Optional.empty(),
+          outcome(parse("CAST(ts AS DECIMAL" + type + ")"), Set.of(), options), type);
+    }
+  }
+
+  @Test
   @DisplayName("each cast of a TIMESTAMP that is no identity declines naming the row of its pair, "
       + "while it declines")
   void eachCastNamesItsRow() {
@@ -158,12 +182,6 @@ public final class VarkaZonedDeclinesSuite {
     casts.put(parse("CAST(d18 AS TIMESTAMP)"), later("CAST(DECIMAL(18,2) AS TIMESTAMP)", 669));
     casts.put(parse("CAST(ts AS DECIMAL(18, 6))"),
         later("CAST(TIMESTAMP AS DECIMAL(18,6))", 669));
-    casts.put(parse("CAST(ts AS DECIMAL(20, 6))"),
-        later("CAST(TIMESTAMP AS DECIMAL(20,6))", 669));
-    casts.put(parse("CAST(ts AS DECIMAL(20, 2))"),
-        later("CAST(TIMESTAMP AS DECIMAL(20,2))", 669));
-    casts.put(parse("CAST(CAST(d18 AS DECIMAL(20, 2)) AS TIMESTAMP)"),
-        later("CAST(DECIMAL(20,2) AS TIMESTAMP)", 669));
     casts.put(parse("CAST(ts AS TIMESTAMP_NTZ)"), later("CAST(TIMESTAMP AS TIMESTAMP_NTZ)", 669));
     casts.put(VarkaSqlResolve.parseAsWritten("CAST(t AS TIMESTAMP)", COLUMNS),
         later("CAST(TIME(6) AS TIMESTAMP)", 669));
