@@ -24,9 +24,9 @@ the two kernels over real batches. **850d**, **850e** and **850h** bring the oth
 
 **Nothing in Spark gives Varka such a column today** (2.1), so no query gets faster by this row
 before milestone 12's scan. **On a no** the row is withdrawn. **850a is worth building all the
-same**, as the first pull request of milestone 12's row 858, which needs exactly it. That row's
-fixed rule then runs a part over the dictionary and spreads its results by the loop of 850a. It has
-no node.
+same**, as the first pull request of milestone 12's row 858, which needs exactly it. That row then
+builds a small form of 3.3 of its own, for a kernel that reads one column alone, and spreads the
+results by the loop of 850a (`m12/VARKA-858.md` 2). It has no node.
 
 ## 1. Where this came from
 
@@ -360,8 +360,10 @@ ints for a column of longs, and of 8 or 16 bits for a column of ints or longs.
 - **Not more than comparisons.** `x + 5` or `year(ts)` stay on the wide lane. A lane for each value
   is what question 13 leaves out.
 - **Never by distinct value**: the form has no entries, and `encoding` is -1.
-- Milestone 12's table of forms does not have this one today, so no scan gives it. That plan may add
-  it when its delta blocks are read; the vector class is ready then.
+- Milestone 12's table of forms does not have this one today, so no scan gives it. A Parquet
+  delta block does not hold it either: its values are differences of neighbours, and only their
+  running sum would be offsets from the block's first value. That plan may propose it when its delta
+  decoder is measured; the vector class is ready then.
 
 ### 3.6 Who owns what, with milestone 12
 

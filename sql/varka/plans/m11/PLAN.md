@@ -523,7 +523,7 @@ it is read:
 | packed codes | `Decode(Unpack(w, bits), dict)` | milestone 12 | no unpacked column in memory |
 | one value for the batch | `Splat(slot)` | a run, a partition column | work once per batch |
 | runs (value and end) | `Expand(values, ends)` | Arrow, run-end | work once per run |
-| base plus small offsets | `Add(base, narrow)` | Parquet's delta blocks | a narrower lane |
+| base plus small offsets | `Add(base, narrow)` | nobody yet (`VARKA-850.md` 3.5) | a narrower lane, for comparisons |
 | derived codes | today's weekday and trunc-level leaves | the evaluator | there today |
 | a narrower lane | today's widened columns | the evaluator | more rows a vector |
 | no nulls in the batch | today's dense body | the evaluator | no masks |
