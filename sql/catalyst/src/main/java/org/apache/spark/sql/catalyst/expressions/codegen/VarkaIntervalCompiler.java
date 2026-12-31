@@ -1206,6 +1206,16 @@ public final class VarkaIntervalCompiler {
   }
 
   /**
+   * {@code unit / 10^scale} in lowest terms, the months or microseconds an interval has per
+   * unscaled unit of a decimal cast to it. Public for the proof renderer.
+   */
+  public static long[] unitFraction(long unit, int scale) {
+    long ten = Decimal.POW_10()[scale];
+    long g = BigInteger.valueOf(unit).gcd(BigInteger.valueOf(ten)).longValue();
+    return new long[] {unit / g, ten / g};
+  }
+
+  /**
    * A decimal literal's value as {@code {u, 10^s}}, its unscaled value over a power of ten, or
    * {@code null} after declining one past the long's arithmetic: after its trailing zeros are
    * dropped, an unscaled value past the long or a scale past 18.

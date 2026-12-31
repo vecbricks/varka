@@ -940,3 +940,25 @@ argues for declining the day-time arms at two 64-bit lanes as the two-lane condi
 declines filters. And `extract DAY, HOUR, MINUTE and SECOND together`, which fuses only in part,
 runs at 0.7x of the row path at both widths (66.1 against 47.2 ns a row at 256), so its blend is
 slower than not fusing it. `dt * 1.5` and `dt / 24` stay on the row path here; 103a2 owns them.
+
+**103c's decimal casts are built (31 December 2026).** 2.7's three pairs with a decimal of 18
+digits or fewer, in the decimal cast family:
+
+- **Decimal to an interval.** With `a / b` the end unit over `10^s` in lowest terms: a product
+  behind the exact guard where `b` is 1; one division with half of `b` added by the sign where the
+  type's widest product stays below 2^52, which 2.7 does not name and which takes any `b`; and
+  otherwise 2.4's day split. `b` divides a day further than 2.7 says, to scale 14 for a SECOND
+  end, 15 for MINUTE and 16 for HOUR and DAY; for a year-month end it is scale 8. A wider scale
+  whose product also passes 2^52 declines by name. `decimal_interval.smt2` proves the forms.
+- **Day-time to a decimal.** A SECOND end is microseconds at scale 6, which is how Spark casts a
+  `TIMESTAMP`, so it takes row 669's path; a DAY, HOUR or MINUTE end is its whole units, as row
+  672's months are, by 332's quotient, whose guard of 2^52 microseconds declines a batch in every
+  mode. Both fuse past 18 digits where the target keeps every digit.
+- **The modes.** Spark raises under LEGACY as under ANSI, so the guards fail in both and null under
+  TRY. The two guards that are not Spark's error, the day split's product and the quotients'
+  2^52, decline the batch under TRY too.
+
+A decimal wider than 18 digits as the source, and a SECOND end into a wide decimal of scale under
+6, stay on the row engine. Owed: the generated files and the cast tables;
+`VarkaDecimalBaselineBenchmark`'s two sections of casts to an interval on a runner at 256 bits; and
+a section for a day-time interval to a decimal, whose nearest measured form is a `TIMESTAMP`'s.

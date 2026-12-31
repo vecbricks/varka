@@ -3212,6 +3212,20 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
       Row("CAST(ymy AS DECIMAL(20, 5))", "the whole years, the months divided by 12 toward zero, "
         + "as a pair; every count fits, so no mode can fail"),
       Row("try_cast(ym AS DECIMAL(10, 2))", "the same guard nulling the lane"),
+      Row("CAST(dtd AS DECIMAL(20, 5))", "the whole days as a pair; every count fits, so no mode "
+        + "can fail"),
+      Row("CAST(CAST(dt AS DECIMAL(18, 6)) AS BIGINT)", "the microseconds are the unscaled value "
+        + "at scale 6, as a TIMESTAMP's are; past 18 digits Spark raises under LEGACY too, and "
+        + "the truncation's guard declines a batch past 2^58 microseconds",
+        domain = Some("abs(CAST(dt AS DECIMAL(20, 6))) < 288230376151.711744")),
+      Row("CAST(d9 AS INTERVAL DAY)", "the unscaled value times 864000000, which every value of "
+        + "nine digits keeps in a long"),
+      Row("CAST(d18 AS INTERVAL SECOND)", "the unscaled value times 10^4 under a guard at the "
+        + "long's end; past it Spark raises in every mode",
+        domain = Some("abs(d18) <= 9223372036854.77")),
+      Row("try_cast(d18 AS INTERVAL SECOND)", "the same guard nulling the lane"),
+      Row("CAST(d9s4 AS INTERVAL MONTH)", "the months half away from zero: half of 10^4 added "
+        + "with the sign and one division, then narrowed to the int"),
       Row("CAST(d18 AS TIMESTAMP)", "the seconds in microseconds: the unscaled value times 10^4, "
         + "whose low 64 bits are Spark's answer past a long too"),
       Row("CAST(d16s9 AS TIMESTAMP)", "past six digits of scale the quotient by 10^3, truncated"),
@@ -4236,6 +4250,12 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
     "CAST(ym AS DECIMAL(10, 2))" -> Differential,
     "CAST(ymy AS DECIMAL(20, 5))" -> Differential,
     "try_cast(ym AS DECIMAL(10, 2))" -> Differential,
+    "CAST(dtd AS DECIMAL(20, 5))" -> Differential,
+    "CAST(CAST(dt AS DECIMAL(18, 6)) AS BIGINT)" -> Differential,
+    "CAST(d9 AS INTERVAL DAY)" -> Proved("decimal_interval.smt2"),
+    "CAST(d18 AS INTERVAL SECOND)" -> Proved("decimal_interval.smt2"),
+    "try_cast(d18 AS INTERVAL SECOND)" -> Proved("decimal_interval.smt2"),
+    "CAST(d9s4 AS INTERVAL MONTH)" -> Proved("decimal_interval.smt2"),
     // decimal_casts.smt2 states a rescale up behind a guard, and this one has none: it wraps.
     "CAST(d18 AS TIMESTAMP)" -> Differential,
     // The casts with TIMESTAMP_NTZ (VARKA-338): the floor division proven over every long, and

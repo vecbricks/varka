@@ -186,7 +186,7 @@ public final class VarkaDomains {
    * the integral casts' guards, and at the long's own ends for its arithmetic; {@code l2} is null
    * beside a live {@code l}, and overflows the sum on its own, for the checked sums' domains, and
    * the day-time interval sits at the cast's guard, +/- (2^52 - 1) microseconds and one past each
-   * side (VARKA-610).
+   * side (VARKA-610), and at the guards of its cast to a decimal and of a decimal's to it.
    */
   static String edgesSql() {
     long dayLimit = VarkaChrono.INTERVAL_DAY_LIMIT_DAYS;
@@ -268,6 +268,15 @@ public final class VarkaDomains {
     rows.add(row("dt", "INTERVAL '-52124 23:53:47.370495' DAY TO SECOND"));
     rows.add(row("dt", "INTERVAL '52124 23:53:47.370496' DAY TO SECOND"));
     rows.add(row("dt", "INTERVAL '-52124 23:53:47.370496' DAY TO SECOND"));
+    // The guard of 2^58 - 1 microseconds that truncates a DECIMAL(18, 6), and one past each side.
+    for (String bound : List.of("3335999 17:22:31.711743", "3335999 17:22:31.711744")) {
+      rows.add(row("dt", "INTERVAL '" + bound + "' DAY TO SECOND"));
+      rows.add(row("dt", "INTERVAL '-" + bound + "' DAY TO SECOND"));
+    }
+    // The hundredths of a second whose microseconds a long holds, and one past each side: d18 is
+    // the bigint at scale 2.
+    around(-(Long.MAX_VALUE / 10_000), Long.MAX_VALUE / 10_000)
+        .forEach(l -> rows.add(row("l", Long.toString(l))));
     // The whole seconds at the narrow types' bounds and one past each side, for the casts of a
     // day-time interval to TINYINT and SMALLINT (VARKA-332).
     for (String bound : List.of("00:02:07.999999", "00:02:08", "09:06:07.999999", "09:06:08")) {
