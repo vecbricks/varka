@@ -212,6 +212,21 @@ class VarkaYmDivideSuite extends QueryTest with VarkaMaybeThrows with VarkaTestW
     }
   }
 
+  test("ym / -1 raises INTERVAL_ARITHMETIC_OVERFLOW with the query's context, as the row " +
+      "engine does") {
+    val query = "SELECT ym / -1 AS a FROM varka_ymd_min"
+    for (ansi <- Seq(false, true)) withAnsi(ansi) {
+      withClue(s"$query, ansi $ansi") {
+        val got = intercept[SparkArithmeticException](varkaSpark.sql(query).collect())
+        val want = intercept[SparkArithmeticException](spark.sql(query).collect())
+        assert(got.getCondition === "INTERVAL_ARITHMETIC_OVERFLOW.WITH_SUGGESTION")
+        assert(got.getMessage === want.getMessage)
+        assert(got.getMessage.contains("== SQL"), got.getMessage)
+        assert(got.getMessage.contains("ym / -1"), got.getMessage)
+      }
+    }
+  }
+
   test("make_dt_interval over an int column raises INTERVAL_ARITHMETIC_OVERFLOW with the " +
       "query's context, as the row engine does, after the kernel declines its batch",
       PinsDefaults) {
