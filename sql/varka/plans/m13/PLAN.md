@@ -1,0 +1,124 @@
+# Varka Milestone 13 Plan: Varka that anyone can understand
+
+*Opened 31 December 2026, while milestone 9 runs. The owner set the theme the same day. No row
+starts before milestone 11 closes, because that milestone rebuilds the IR and two of the levels
+below describe it. The rows have letters; they get numbers when the milestone is near.*
+
+## 1. The question, and what "done" means
+
+**Can a reader who knows Spark, and has never seen Varka, start at one public page and follow links
+down to the machine instructions that ran the query, and from an instruction back up to the SQL?**
+
+Today they cannot. Varka writes code that nobody normally sees. What explains it is spread over the
+repository and written for its developers: `MAP.md` says where things live, `WALKTHROUGH.md` follows
+`hour(t)` from the SQL text to C2's instructions, `docs/sql-varka.md` lists what fuses, and
+`dev/varka_emit.sh` prints the IR, the methods and the assembly of one expression.
+
+**The owner's decisions (31 December 2026).**
+
+1. Documentation is the main theme of the milestone. The owner holds that Varka must be
+   understandable.
+2. It is public, and it goes level by level: a bird's-eye view first, then links to more and more
+   detail, up to the source code and the assembly with its SIMD instructions.
+
+### 1.1 Goals
+
+- **G1. One way down.** *Done when* each expression of the deep set (2.2) can be followed from the
+  overview to its assembly by links alone.
+- **G2. A way back up.** *Done when* every page below the overview names the page above it, and each
+  listing of the deep set says, for each of its instructions, which IR node it came from, or that
+  this is not known.
+- **G3. It cannot go out of date in silence.** *Done when* a change that moves an emitted kernel, a
+  linked source line or a domain fails a check until the pages are made again.
+- **G4. People understand it.** *Done when* three readers who know Spark and not Varka each spend 30
+  minutes and then explain, in their own words, how one expression runs and when it declines. What
+  they could not find is fixed or listed.
+- **G5. Agents understand it too.** *Done when* an agent with the public pages alone answers a fixed
+  list of questions about Varka, and the wrong answers are fixed or listed.
+
+### 1.2 What is out
+
+- New speed, new types and new expressions.
+- Plans and reviews as public reading. They are records for developers; a page may link to one.
+- A hosted service that compiles what strangers type: step 3 of item 159 of `m10/SCOPE.md`, which
+  needs the owner's word.
+
+## 2. Design
+
+### 2.1 The levels
+
+| level | the question it answers | how it is made |
+| :--- | :--- | :--- |
+| 1. Overview | What is Varka, and why is it fast? | by hand, one page |
+| 2. A query's path | What happens to my SQL? | by hand |
+| 3. Parts | What do the compiler, the emitter, the shape cache and the fallback do? | by hand, about ten pages |
+| 4. Expression | How does it work, when does it decline, how fast is it, what shows it is right? | generated |
+| 5. IR | Which steps does Varka compile it to? | generated |
+| 6. Source and bytecode | Which class does Varka emit, and which lines of Varka wrote it? | generated |
+| 7. Assembly | Which instructions run? | generated on GitHub's runners |
+
+A reader may stop at any level and have a whole answer. So each page starts with its answer in two
+or three sentences, and the links down come after it.
+
+### 2.2 Which expressions get which levels
+
+- **Every row of `coverage.json`** gets levels 4 and 5. What level 4 says is there already: the
+  domain, the note and what verified it are fields of a row, and a benchmark's results are files.
+- **A deep set of about twenty** gets all seven, with a text by hand on why the kernel looks as it
+  does. The set is chosen so that each lowering that matters appears once: a division by a
+  constant, a guard, a null mask, a narrowing, a time zone's table, a choice, and so on.
+
+Pages that all look alike teach nothing. That is why the text by hand goes to a few.
+
+### 2.3 How a link goes up
+
+Half of it exists. Each IR node is emitted under a line number of its own, and the class carries the
+key that turns a line back into its node, with the plan fragment it was compiled from
+(`VarkaDebugInfo`). So a bytecode instruction already leads to its node and to the query.
+
+What is new is the step from an instruction of the CPU to that line. The JDK's assembly listing
+names a method and a bytecode index beside an instruction. **Not checked:** how many instructions of
+a hot loop keep one after C2 has moved and merged them. Row A measures it, and G2 stands as written
+only if most do. The listing says so where a position is lost.
+
+### 2.4 What a listing must say about itself
+
+Assembly depends on the CPU, the vector width and the JDK's build. Each listing names all three, the
+commit and the command that makes it again. Three hosts are enough: AVX2, AVX-512 and Arm. A time is
+quoted only from a committed results file, as `dev/varka_quote_check.py` demands.
+
+## 3. Rows
+
+| row | what | after | size |
+| :--- | :--- | :--- | :--- |
+| A | **One example through all levels**, `hour(ts)`, from `WALKTHROUGH.md`'s `hour(t)`. It measures 2.3 and shows the format | milestone 11 (question 1) | medium |
+| B | The generator: levels 4 and 5 from `coverage.json`, the emit dump, the proofs and the results; step 1 of item 159 | A | large |
+| C | Levels 6 and 7: the emitted class, links to source lines, assembly from three hosts | A, B | large |
+| D | The checks: links, stale pages, and a moved kernel | B | medium |
+| E | The overview, a query's path and the parts, with figures | A | medium |
+| F | The texts of the deep set | C, E | large |
+| G | A local tool: any expression in, its pages out; step 2 of item 159 | B, C | medium |
+| H | The readers' test and the agents' test, and the fixes | D, E, F | medium |
+| I | The post, and the close | H | small |
+
+## 4. Risks
+
+- **It makes no query faster**, and may lose to rows that do. The milestone has no such rows.
+- **The generated pages are many** and may slow the build. They are built apart from the tests, and
+  a pull request makes only the pages it moved.
+- **Milestones 11 and 12 change what is described.** So nothing but row A may start before
+  milestone 11 closes.
+- **G2 may be out of reach** where C2 loses positions (2.3). Row A says so before anything is built
+  on it.
+
+## 5. Questions for the owner
+
+1. **May row A start when milestone 9 closes?**
+   (a) *Yes, as a trial of one page.* Recommended: it shows early whether the format works, and it
+   is small enough to redo after milestone 11. (b) No, all of it after milestone 11.
+2. **Where are the pages published?**
+   (a) *On `vecbricks.github.io`, beside the posts.* Recommended: nothing new to run.
+   (b) A site and a domain of its own.
+3. **Which language level?**
+   (a) *Someone who has written Spark SQL and some Java; no SIMD knowledge assumed.* Recommended.
+   (b) Engineers who know compilers.
