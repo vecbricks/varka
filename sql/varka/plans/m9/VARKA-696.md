@@ -3,7 +3,8 @@
 *Planned on 31 December 2026. The code facts were read at `9f8b787a344`, the tip of batch 4 of the
 milestone (branch `varka-batch4-31dec`, which holds batch 3), because batches 3 and 4 change the
 census tool and four of its five files. The branch has moved to `7789f7e7e70` since, with batch 2
-merged into it; no file that this plan reads changed. They are not master's facts until that batch is merged:
+merged into it: of the files that this plan names it moves `varka-fuzz.yml`, where the line of 3.2
+is still as read, and `docs/sql-varka.md`. They are not master's facts until that batch is merged:
 premise 1 of 3.6. No JVM ran.*
 
 ## 1. Where this came from
@@ -185,7 +186,7 @@ tables become views: assembled by `dev/varka_census.py --views` and ignored by g
 
 `dev/varka_rows_demo.py` gets a sixth and a seventh branch, two sibling casts, merged with the three
 siblings' round, and round 2 decides the exit status with round 1. Until then the script must not
-break, so parts A and C change it too: round 2 writes claims once the tree has the folder (A), and it
+break, so parts A and C change it too: round 2 writes claims once the census tool reads them (A), and it
 passes over `census.tsv` once git ignores it (C).
 
 ### 3.5 What is deliberately unchanged
