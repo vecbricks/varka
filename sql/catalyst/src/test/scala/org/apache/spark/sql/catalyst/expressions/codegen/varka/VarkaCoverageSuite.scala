@@ -793,8 +793,25 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
       Row(s"i div ${Int.MinValue}", s"1 where i is ${Int.MinValue} and 0 everywhere else"),
       Row("s1 div s2", "a BIGINT of two SMALLINT operands: the quotient through floats, "
         + "widened, -32768 div -1 an int",
-        domain = Some("CASE WHEN s1 IS NOT NULL THEN s2 <> 0 END"))))
+        domain = Some("CASE WHEN s1 IS NOT NULL THEN s2 <> 0 END")),
+      // A BIGINT dividend by a literal (part 30b1), whose quotient is exact below 2^52.
+      Row("l div 7", "the long constant division under a guard of |l| < 2^52: a batch with a "
+        + "live value past it is the row engine's", domain = Some(longDividendDomain)),
+      Row("l div -8", "minus the shift of l moved toward zero, exact over every long"),
+      Row("l % 7", "l - (l / 7) * 7 over the guarded quotient",
+        domain = Some(longDividendDomain)),
+      Row("pmod(l, 8)", "l & 7, exact over every long"),
+      Row("pmod(l, -7)", "the remainder itself: r + n wraps only below n = -2^62",
+        domain = Some(longDividendDomain)),
+      Row("try_mod(l, 7)", "a non-zero literal divisor never nulls",
+        domain = Some(longDividendDomain))))
   )
+
+  /** The guard of a BIGINT dividend before a constant division (VARKA-30): |l| < 2^52. */
+  private def longDividendDomain: String = {
+    val bound = VarkaDivisionNodes.ConstDivide.EXACT_DIVIDEND_BOUND - 1
+    s"l BETWEEN ${-bound} AND $bound"
+  }
 
   /**
    * The predicate rows over every type (VARKA-29 and its kin). In a method, so the suite's
@@ -995,6 +1012,42 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
         + "measured: compiles at 49, declines at 48)",
         domain = Some(s"d38s0 BETWEEN -$guard AND $guard AND "
           + tryDomain("try_add(d38s0, d38s10)", "d38s0", "d38s10"))))))
+  }
+
+  /**
+   * The decimal `%`, `try_mod` and `pmod` over operands a long does not hold at their common
+   * scale (VARKA-577): both words of one remainder of the two pairs, exact, so Spark's precision
+   * check never fires. A zero divisor nulls the row under LEGACY and TRY and declines the batch
+   * under ANSI, so the rows of a computed divisor name a domain and are values: a predicate row
+   * must be served over fixtures that hold a zero divisor. In a method, so the suite's
+   * constructor stays within the JVM's 64 KB method limit.
+   */
+  private def decimalRemainderFamilies: Seq[Family] = {
+    def nonZero(dividend: String, divisor: String): Option[String] =
+      Some(s"CASE WHEN $dividend IS NOT NULL THEN $divisor <> 0 END")
+    Seq(
+      Family("DECIMAL remainder", predicates = true, Seq(
+        Row("try_mod(d38, d38b) > 0", "null on a zero divisor in every mode"),
+        Row("try_mod(d38, d9b) = 0", "DECIMAL(9, 2), a pair by a 64-bit value: the low word "
+          + "alone"),
+        Row("pmod(d38, 12345678901234567.89) < d38b", "the divisor added to a negative "
+          + "remainder; a non-zero literal divisor has no zero test"),
+        Row("pmod(d9, 7.125) < 1.5", "DECIMAL(9, 2) by a literal: the remainder of two longs at "
+          + "scale 3, the BIGINT literal's form over a dividend always under 2^52"))),
+      Family("DECIMAL remainder values", predicates = false, Seq(
+        Row("try_mod(d38, d38b)", "DECIMAL(38, 2): both words in Arrow's sixteen-byte slot"),
+        Row("d38 % d19", "DECIMAL(19, 2): the dividend's sign; a zero divisor raises "
+          + "REMAINDER_BY_ZERO under ANSI, so the batch declines and the row engine raises",
+          domain = nonZero("d38", "d19")),
+        Row("mod(d38, d38b)", "the same remainder", domain = nonZero("d38", "d38b")),
+        Row("d38 % d9b", "DECIMAL(9, 2): the low word and its sign extension",
+          domain = nonZero("d38", "d9b")),
+        Row("pmod(d38, d38b)", "DECIMAL(38, 2)", domain = nonZero("d38", "d38b")),
+        Row("try_mod(d18, d3810)", "DECIMAL(26, 10): the 64-bit dividend times 10^8 into the "
+          + "pair"),
+        Row("d9 % 7.5", "DECIMAL(3, 2) within a long: the BIGINT literal's quotient, multiplied "
+          + "back and subtracted"),
+        Row("d19 % 7.5", "DECIMAL(3, 2): the literal rescaled at compile time, and no zero test"))))
   }
 
   /**
@@ -3257,7 +3310,7 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
     coverageRows6 ++
     coverageRows7 ++
     cutFamilies ++ wideCutFamilies ++ splitFamilies ++ digitFamilies ++ guardedFamilies ++
-    rescaleFamilies ++
+    decimalRemainderFamilies ++ rescaleFamilies ++
     coverageRows8
 
   private def out(e: Expression): NamedExpression = Alias(e, "c")()
@@ -3339,6 +3392,8 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
     val configs = Seq(
       "validityByWidth=false" -> credit.withValidityByWidth(false),
       "lanesOverride=16" -> credit.withLanesOverride(16),
+      "lanesOverride=2,decimalRemainderTwoLane=true" ->
+        credit.withLanesOverride(2).withDecimalRemainderTwoLane(true),
       "mathPortHypot=false" -> credit.withMathPortHypot(false),
       "cse=false" -> credit.withCse(false),
       "methodByteBudget=0" -> credit.withMethodByteBudget(0))
@@ -4127,6 +4182,12 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
     "CAST(i AS INTERVAL YEAR)" -> Exhausted("VarkaEmitterIntervalCastSuite",
       "the guard of INT to INTERVAL YEAR is multiplyExact's, over every int"),
     "CAST(dt AS BIGINT)" -> Proved("long_divide.smt2"),
+    "l div 7" -> Proved("long_divide.smt2"),
+    "l % 7" -> Proved("long_divide.smt2"),
+    "try_mod(l, 7)" -> Proved("long_divide.smt2"),
+    "l div -8" -> Proved("long_literal_divide.smt2"),
+    "pmod(l, 8)" -> Proved("long_literal_divide.smt2"),
+    "pmod(l, -7)" -> Proved("long_literal_divide.smt2"),
     "dt * 3" -> Proved("dt_arith.smt2"),
     "-2 * dt" -> Proved("dt_arith.smt2"),
     "dt / 24" -> Proved("dt_arith.smt2"),

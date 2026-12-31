@@ -428,6 +428,7 @@ public final class VarkaRangeAnalysis {
       // A remainder is smaller than its divisor, but the lattice keeps no rule for it yet: a
       // node over one keeps whatever check it has (VARKA-30).
       case VarkaDivisionNodes.IntDivide n -> VarkaValueRange.UNKNOWN;
+      case VarkaDivisionNodes.PairRemainder n -> VarkaValueRange.UNKNOWN;
       // A count of the 64 bits of the widened value, whatever the operand; answered at the int
       // lane only. The long lane's count is answered where it is narrowed, by the NarrowLane arm
       // above.

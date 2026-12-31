@@ -1410,7 +1410,8 @@ public final class VarkaExpressionCompiler {
    * joining is what moved the kernel to the int lane. Where {@code twoLaneHost}, the entry's plan
    * is also asked the host's refusal, which reaches the condition roots and the lane pair's
    * output; an entry that reads a decimal column has already declined in the decimal readers
-   * (VARKA-597).
+   * (VARKA-597), but for a remainder of two 128-bit columns under {@code decimalRemainderTwoLane}
+   * (VARKA-604).
    */
   private static Optional<Admission> admission(VarkaVectorIR entry, List<VarkaVectorIR> with,
       VarkaEmitOptions options, boolean twoLaneHost) {
@@ -1420,7 +1421,8 @@ public final class VarkaExpressionCompiler {
       return Optional.of(new Admission(alone.get().reason(), false));
     }
     return VarkaKernelPlan.of(with, options).refusal().map(r -> new Admission(
-        r.kind() == VarkaKernelPlan.Kind.LANE_MISMATCH ? r.reason()
+        r.kind() == VarkaKernelPlan.Kind.LANE_MISMATCH
+            || r.kind() == VarkaKernelPlan.Kind.BATCH_REMAINDER ? r.reason()
             : "joining drives the kernel's narrow entries at the int lane, where " + r.reason(),
         true));
   }

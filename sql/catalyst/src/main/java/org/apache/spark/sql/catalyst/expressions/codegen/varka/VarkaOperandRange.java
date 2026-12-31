@@ -769,7 +769,7 @@ public final class VarkaOperandRange {
           VarkaDecimalNodes.WideMul _, VarkaDecimalNodes.ScaleDown _,
           VarkaDecimalNodes.PairMul _ -> nameOf(node);
       case VarkaDivisionNodes.BoundedDivide _, VarkaDivisionNodes.FloatRemainder _,
-          VarkaDivisionNodes.IntDivide _,
+          VarkaDivisionNodes.IntDivide _, VarkaDivisionNodes.PairRemainder _,
           VarkaIntNodes.BitCount _, VarkaHashNodes.HashStep _, VarkaHashNodes.CanonicalBits _ ->
           nameOf(node);
       case VarkaMathNodes.MathUnary _, VarkaMathNodes.Fma _, VarkaMathNodes.TableLookup _,

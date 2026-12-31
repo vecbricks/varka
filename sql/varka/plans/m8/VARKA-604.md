@@ -324,6 +324,39 @@ form of 5.3, through `VarkaKernelWarmup`, waits for 577b's kernel.
   `VarkaDecimalConformanceSuite.java` (test 5.2). Part 2 is built after both merge. Part 1
   touches none of their files.
 
+### 9.4 Part 2: the option, the admission and the call (31 December 2026)
+
+*Built on 577b (`VARKA-577.md` 10.6), without a compile or a test run on the laptop, by the owner's
+rule of 29 December. An earlier build of this part, on a base that never merged, passed its suites
+on 20 November; the port differs from it in the first two points below.*
+
+- **The option** is `VarkaEmitOptions.decimalRemainderTwoLane`, off by default. The matrix runs it
+  over `lanesOverride=2`.
+- **The compiler** admits an output root that is `%`, `mod`, `pmod` or `try_mod` of two columns
+  past 18 digits at one scale (`VarkaDecimalCompiler.batchRemainder`). It reads the columns without
+  the decline every decimal column takes on this host (VARKA-597). Any other remainder declines.
+- **A kernel of its own.** The kernel plan refuses the form beside an output the loop writes, so
+  the compiler puts the remainders in a kernel of their own, as it does for entries on
+  different lanes (VARKA-480). The earlier build refused the mix at emission, where the whole
+  projection fell back while EXPLAIN still named the kernel.
+- **The emitter** writes a class with a constructor and a `run` that calls
+  `VarkaDecimalRemainderOps.column` once an output and returns the OR of their statuses. A
+  projection of more calls than the byte budget holds declines with the cut that fits.
+- **`column`** writes the output's words and validity. A zero divisor is null, or fails the batch
+  under ANSI. The form keys on two long lanes, not on x86, so a test can run it on any host.
+- **Tests.** `VarkaDecimalRemainderSuite`: the answers against Spark, the admission and the kernel
+  split. `VarkaDecimalRemainderKernelSuite`: the allocation check through the production warm-up
+  after other vector code, in a JVM of its own at two real lanes, with `pmod` and the ANSI batch.
+
+**Predictions, before the first run on this base.** (3) The form answers as Spark on every row and
+null pattern. (4) The kernel-level check finds no call over the allowance.
+
+**Not checked by the form:** a slot past its precision. The loop's load declines such a batch and
+the helper computes on. Well-formed Arrow decimals never hold one.
+
+**Left of the row:** the runner readings of 6; the long representation, which waits on 577a, so the
+first item of 11 is met for the pair alone; question 3, a session setting for the option.
+
 ## 10. Questions for the owner
 
 1. **Order.** Build after 577b, which defines the node and the decline this option changes?

@@ -88,6 +88,8 @@ final class VarkaProofFiles {
     files.put("java_check.smt2", javaCheck());
     files.put("int_mulhi_divide.smt2", intMulHiDivide());
     files.put("long_divide.smt2", longDivide());
+    files.put("long_literal_divide.smt2", VarkaLiteralDivideProofFile.render());
+    files.put("long_column_divide.smt2", VarkaColumnDivideProofFile.render());
     files.put("round_divide.smt2", roundDivide());
     files.put("chrono_divide.smt2", chronoDivide());
     files.put("floor_mod7.smt2", floorMod7());
@@ -293,7 +295,11 @@ final class VarkaProofFiles {
       // 30 days' division of the day, and a seven-hour width's under its window.
       15 * DateTimeConstants.MICROS_PER_MINUTE,
       30L,
-      7 * DateTimeConstants.MICROS_PER_HOUR);
+      7 * DateTimeConstants.MICROS_PER_HOUR,
+      // A BIGINT by a literal (VARKA-30, part 30b1): the coverage rows' divisors. The "any width"
+      // statements prove the positive ones a query may name, and a negative one mirrors them.
+      7L,
+      -7L);
 
   /**
    * The divisors of the integral rounding's pre-shift over a {@code BIGINT}
@@ -344,6 +350,13 @@ final class VarkaProofFiles {
    * rule's first failure past it does not hold for {@code 5^7} and {@code 5^9}.
    */
   private static final List<Long> DECIMAL_SHIFT_DIVISORS = List.of(25L, 78_125L, 1_953_125L);
+
+  /**
+   * The divisors of {@link #LONG_DIVISORS} that only a query's literal divides by (VARKA-30):
+   * their dividend is guarded below {@code 2^52}, and the rule's first failure past {@code 2^53}
+   * does not hold for 7, whose division is still exact there.
+   */
+  private static final List<Long> LITERAL_DIVISORS = List.of(7L, -7L);
 
   private static final long P52 = 1L << 52;
   private static final long P53 = 1L << 53;
@@ -403,7 +416,7 @@ final class VarkaProofFiles {
       // rule renders - both solvers say so - and its caller states a bound near 2^50, as the
       // week's does.
       if (d != NTZ_DAY_ODD && d != WEEK_ODD && !DAY_SPLIT_DIVISORS.contains(d)
-          && !DECIMAL_SHIFT_DIVISORS.contains(d)) {
+          && !DECIMAL_SHIFT_DIVISORS.contains(d) && !LITERAL_DIVISORS.contains(d)) {
         conversionBound(out, d, m);
       }
       magicExact(out, d, m);

@@ -75,7 +75,9 @@ public final class VarkaKernelPlan {
     /** A time zone node over a value with no range rule ({@link #ZONE_OPERAND_REASON}). */
     ZONE_OPERAND,
     /** A local time to an instant under a form that has none ({@link #ZONE_LOCAL_TABLE_REASON}). */
-    ZONE_LOCAL_FORM
+    ZONE_LOCAL_FORM,
+    /** A batch remainder beside a root the loop writes ({@link VarkaBatchRemainder}). */
+    BATCH_REMAINDER
   }
 
   /** Why a time zone node over some values is refused: their batch arguments have no range. */
@@ -116,6 +118,9 @@ public final class VarkaKernelPlan {
   public static VarkaKernelPlan of(List<VarkaVectorIR> roots, VarkaEmitOptions options) {
     if (roots.isEmpty()) {
       throw VarkaErrors.illegalArgument("no output chains to plan");
+    }
+    if (VarkaBatchRemainder.mixed(roots, options)) {
+      return refused(new Refusal(Kind.BATCH_REMAINDER, VarkaBatchRemainder.MIXED_REASON));
     }
     // The decimal int arm is the plan's choice (VARKA-347 2.3); the emitter applies it too.
     roots = VarkaDecimalIntArm.apply(roots, options);
@@ -355,6 +360,41 @@ public final class VarkaKernelPlan {
       + "and that form ran slower than the row path there (VARKA-729)";
 
   /**
+   * The refusal of a {@code BIGINT} divided by a literal, {@code div}, {@code %} or {@code pmod},
+   * at two long lanes (VARKA-30): where the dividend is guarded to {@code 2^52}, as in
+   * {@link #TWO_LANE_DAY_TIME_CAST_REASON}, whose measurement it takes, and where it is bounded, a
+   * widened {@code INT} say, but the division's conversions fall back. A power of two divides
+   * nothing and fuses.
+   */
+  public static final String TWO_LANE_BIGINT_DIVIDE_REASON = "a BIGINT division by a literal that "
+      + "is not a power of two, on an x86 host whose 64-bit species have two lanes or fewer: the "
+      + "fused form guards the dividend's range with a long-lane mask, or converts it without "
+      + "AVX512DQ, which C2 does not lower there, and the guarded form in a day-time interval's "
+      + "cast to BIGINT ran slower than the row path there (VARKA-729)";
+
+  /**
+   * The refusal of a {@code BIGINT} divided by a value at two long lanes, in every mode
+   * (VARKA-30): the zero test, and {@code pmod}'s two corrections, are long-lane masks.
+   */
+  public static final String TWO_LANE_BIGINT_COLUMN_DIVIDE_REASON = "a BIGINT division by a value "
+      + "that is not a literal, on an x86 host whose 64-bit species have two lanes or fewer: its "
+      + "zero test is a long-lane mask, which C2 does not lower there";
+
+  /**
+   * The refusal of a {@code BIGINT}, or of a decimal a long holds, divided by a value at an emit
+   * level whose long and double conversions are not known to be instructions (VARKA-30): each
+   * lane divides through five of them, and the form that needs none is not built.
+   */
+  public static final String BIGINT_COLUMN_DIVIDE_LEVEL_REASON = "a BIGINT or DECIMAL division "
+      + "that no form for a literal divisor computes, at an emit level without AVX512DQ: it "
+      + "divides through conversions between BIGINT and DOUBLE, which run as a Java loop there";
+
+  /** {@link #BIGINT_COLUMN_DIVIDE_LEVEL_REASON} where the level is not known. */
+  public static final String BIGINT_COLUMN_DIVIDE_UNKNOWN_REASON = "a BIGINT or DECIMAL "
+      + "division that no form for a literal divisor computes, at an unknown emit level, which "
+      + "may be a host's without AVX512DQ";
+
+  /**
    * The refusal of {@code timestamp_seconds} and {@code timestamp_millis} over a {@code BIGINT},
    * and of {@code timestamp_seconds} over a {@code DOUBLE} or {@code FLOAT}, at two long lanes
    * (row 667). A narrower count has no guard and keeps its kernel.
@@ -519,7 +559,7 @@ public final class VarkaKernelPlan {
     if (plan.refusal.isPresent()) {
       return plan.refusal;
     }
-    return twoLaneMasksFallBack ? hostRefusal(roots, plan) : Optional.empty();
+    return twoLaneMasksFallBack ? hostRefusal(roots, plan, options) : Optional.empty();
   }
 
   /**
@@ -563,12 +603,14 @@ public final class VarkaKernelPlan {
    * filter to fuse: {@code d < d2} beside it stays an int kernel, and the long conjunct is the
    * row filter's.
    *
-   * <p>A projection entry that reads a decimal column never reaches this method on such a host:
-   * the decimal compiler's readers decline it first
+   * <p>A projection entry that reads a decimal column reaches this method on such a host only as
+   * the remainder named below: the decimal compiler's readers decline every other first
    * ({@code VarkaDecimalCompiler.declinesAtTwoLanes}, VARKA-597), a {@code BOOLEAN} output over a
    * decimal column among them, which row 596 refused here. A decimal output of the lane pair
    * ({@link VarkaDecimalNodes.InterleaveDecimal}) is still refused here, for the pair that reads no
-   * column: its store is two two-vector rearranges. A {@link VarkaDecimalNodes.WidenDecimal}
+   * column: its store is two two-vector rearranges. The one it admits is the remainder of two
+   * columns under {@code decimalRemainderTwoLane}, which the emitter writes outside the loop
+   * without them ({@link VarkaBatchRemainder}). A {@link VarkaDecimalNodes.WidenDecimal}
    * store, which interleaves in the same way, is not refused by itself: no measurement shows
    * that store losing, and this refusal follows the measured losses.
    *
@@ -580,7 +622,8 @@ public final class VarkaKernelPlan {
    * {@code TIMESTAMP_NTZ} cast to a {@code TIME} below microsecond precision (VARKA-709), so
    * that a family not measured there keeps fusing.
    */
-  private static Optional<Refusal> hostRefusal(List<VarkaVectorIR> roots, VarkaKernelPlan plan) {
+  private static Optional<Refusal> hostRefusal(List<VarkaVectorIR> roots, VarkaKernelPlan plan,
+      VarkaEmitOptions options) {
     if (plan.drive.bits() != 64) {
       return Optional.empty();
     }
@@ -588,7 +631,8 @@ public final class VarkaKernelPlan {
       if (root instanceof VarkaVectorIR.Cond) {
         return Optional.of(new Refusal(Kind.TWO_LANE_CONDITION, TWO_LANE_CONDITION_REASON));
       }
-      if (root instanceof VarkaDecimalNodes.InterleaveDecimal) {
+      if (root instanceof VarkaDecimalNodes.InterleaveDecimal
+          && VarkaBatchRemainder.of(List.of(root), options).isEmpty()) {
         return Optional.of(new Refusal(Kind.TWO_LANE_CONDITION,
             TWO_LANE_DECIMAL_PAIR_OUTPUT_REASON));
       }
@@ -947,6 +991,9 @@ public final class VarkaKernelPlan {
    * cast and a lane insert, right on every host - so it is admitted at the unknown level, which
    * the default {@code wideConversionForm} resolves to at two baked long lanes. {@code L2D} and
    * {@code L2F} have no scalar form there and stay refused.
+   *
+   * <p>A {@code BIGINT} division by a value ({@code VarkaLongDivideLowering}) converts too, with
+   * no form of its own below level 3, so it is refused there and at the unknown level.
    */
   private static Optional<Refusal> conversionRefusal(List<VarkaVectorIR> roots,
       VarkaEmitOptions options) {
@@ -956,6 +1003,11 @@ public final class VarkaKernelPlan {
       VarkaVectorIR node = todo.pop();
       if (!seen.add(node)) {
         continue;
+      }
+      if (node instanceof VarkaDivisionNodes.IntDivide d && d.laneType() == LaneType.LONG
+          && (options.levelUnknown() || options.convertsFallBack())) {
+        return Optional.of(new Refusal(Kind.CONVERSION, options.levelUnknown()
+            ? BIGINT_COLUMN_DIVIDE_UNKNOWN_REASON : BIGINT_COLUMN_DIVIDE_LEVEL_REASON));
       }
       if (node instanceof ConvertLane c) {
         if (c.target() == LaneType.LONG && options.levelUnknown() && !c.portK()
@@ -1108,7 +1160,8 @@ public final class VarkaKernelPlan {
           WidenLane _, VarkaDateNodes.AddDays _, VarkaDateNodes.SubDays _,
           VarkaDateNodes.DateDiff _, IntArith _, VarkaIntNodes.IntNeg _,
           VarkaDivisionNodes.ConstDivide _, VarkaDivisionNodes.BoundedDivide _,
-          VarkaDivisionNodes.IntDivide _, VarkaIntNodes.BitOp _,
+          VarkaDivisionNodes.IntDivide _, VarkaDivisionNodes.PairRemainder _,
+          VarkaIntNodes.BitOp _,
           VarkaIntNodes.BitCount _, VarkaMathNodes.MathUnary _, VarkaMathNodes.Fma _,
           VarkaDivisionNodes.FloatRemainder _, VarkaMathNodes.MathBinary _,
               VarkaMathNodes.MathFinish _,

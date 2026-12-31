@@ -87,6 +87,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNode
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.ConstDivide;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.FloatRemainder;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.IntDivide;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.PairRemainder;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaHashNodes.CanonicalBits;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaHashNodes.HashStep;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.BitCount;
@@ -169,7 +170,10 @@ final class VarkaSmtNodes {
       entry(TruncDateDynamic.class, CALENDAR), entry(WeekOfYear.class, CALENDAR),
       entry(ConstDivide.class, DIVISION), entry(BoundedDivide.class, DIVISION),
       entry(IntDivide.class, "a division through doubles or floats, whose proof "
-          + "is owed: int_divide.smt2 (VARKA-30.md 3.3)"),
+          + "is owed at the int lane: int_divide.smt2 (VARKA-30.md 3.3), and is "
+          + "long_column_divide.smt2 at the long one"),
+      entry(PairRemainder.class, "a remainder through doubles, whose estimate's rounding is a "
+          + "hand argument (VARKA-577.md 3.1)"),
       entry(BitCount.class, "a popcount has no linear integer meaning"),
       entry(DecimalPair.class, "the projection key of a column's two words, which "
           + "carry its load and check"),
@@ -376,7 +380,7 @@ final class VarkaSmtNodes {
           ThursdayOf _, Year _, Month _, DayOfMonth _, Quarter _, DayOfYear _, LastDay _,
           TruncDate _, TruncDateDynamic _, WeekOfYear _, AddMonths _, MakeDate _, GuardedDay _,
           ConstDivide _, BoundedDivide _, BitCount _, MathUnary _, Fma _,
-          FloatRemainder _, IntDivide _, TableLookup _, MathBinary _,
+          FloatRemainder _, IntDivide _, PairRemainder _, TableLookup _, MathBinary _,
           MathFinish _, RoundToIntegral _, RoundToScale _, ConvertLane _, ReinterpretLane _,
           InterleaveDecimal _,
           CrossLane _, InRanges _, BoolCompare _, BoolNullSafeEq _, CanonicalFloat _,

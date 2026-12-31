@@ -73,6 +73,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNode
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.ConstDivide;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.FloatRemainder;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.IntDivide;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.PairRemainder;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaHashNodes.CanonicalBits;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaHashNodes.HashStep;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.BitCount;
@@ -318,6 +319,15 @@ public final class VarkaCanonicalIr {
           node());
       case "idiv" -> new IntDivide(VarkaVectorIR.DivKind.valueOf(parts[1]),
           Overflow.valueOf(parts[2]), node(), node());
+      case "prem" -> {
+        if (parts.length != 4 || !(parts[3].equals("lo") || parts[3].equals("hi"))) {
+          throw new IllegalArgumentException("a pair remainder is prem:<kind>:<mode>:lo or :hi, "
+              + "not '" + head + "'");
+        }
+        yield new PairRemainder(VarkaVectorIR.DivKind.valueOf(parts[1]),
+            Overflow.valueOf(parts[2]), node(), node(), node(), node(),
+            parts[3].equals("lo") ? VarkaVectorIR.Word.LOW : VarkaVectorIR.Word.HIGH);
+      }
       case "neg" -> new IntNeg(Overflow.valueOf(parts[1]), node());
       case "abs" -> new IntNeg(Overflow.valueOf(parts[1]), node(), true);
       case "divc" -> {

@@ -101,6 +101,7 @@ final class DeclineSink {
   private final IntervalFault intervalFault;
   private final Set<VarkaFamily> familiesOff;
   private final boolean declinesTwoLaneChecks;
+  private final boolean decimalRemainderTwoLane;
   private final List<VarkaFamily> used = new ArrayList<>();
   private final List<Bound> bounds = new ArrayList<>();
   private final LinkedHashMap<Long, Integer> longLiterals = new LinkedHashMap<>();
@@ -149,6 +150,7 @@ final class DeclineSink {
     this.intervalFault = options.intervalFault();
     this.familiesOff = Set.copyOf(admission.familiesOff());
     this.declinesTwoLaneChecks = admission.declineTwoLaneConditions();
+    this.decimalRemainderTwoLane = options.decimalRemainderTwoLane();
   }
 
   boolean rangeSets() {
@@ -208,6 +210,15 @@ final class DeclineSink {
    */
   boolean twoLaneMasksFallBack() {
     return declinesTwoLaneChecks;
+  }
+
+  /**
+   * Whether the remainder of two 128-bit decimal columns as an output root is admitted where
+   * {@link #declinesTwoLaneChecks} holds: the emitter then writes it outside the lane-group loop
+   * ({@code VarkaEmitOptions.decimalRemainderTwoLane}, VARKA-604).
+   */
+  boolean decimalRemainderTwoLane() {
+    return decimalRemainderTwoLane;
   }
 
   /** Whether the session has switched {@code family} off. */

@@ -23,7 +23,7 @@ import scala.jdk.CollectionConverters._
 
 import org.apache.spark.sql.QueryTest
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMatrix.PinsDefaults
-import org.apache.spark.sql.execution.VarkaSharedSessions
+import org.apache.spark.sql.execution.{VarkaSessionEmit, VarkaSharedSessions}
 import org.apache.spark.sql.types._
 
 /**
@@ -122,17 +122,18 @@ class VarkaIntegralDivisionBaselineQueriesSuite extends QueryTest with VarkaShar
         assert(r.getLong(column) === rows / 10, s"nulls, column $column")
       }
 
-      val sections = VarkaIntegralDivisionBaselineBenchmark.sections(false).asScala.toSeq
-      // 31 sections at each of the two null densities: the control, the INT `div`, `%`,
-      // `try_mod` and `pmod` sections and the SMALLINT ones fuse whole (VARKA-30), the BIGINT
-      // ones are unfused. Where 64-bit
-      // conditions are refused, the two ANSI `div` forms at each density are unfused too.
-      assert(sections.size === 2 * 31)
-      for (declines <- Seq(false, true)) {
-        val classes = VarkaIntegralDivisionBaselineBenchmark.sections(declines).asScala
-          .groupBy(_.fusion.toString).map { case (k, v) => k -> v.size }
-        val whole = if (declines) 32 else 36
-        assert(classes === Map("WHOLE" -> whole, "NONE" -> (62 - whole)), s"refusal $declines")
+      val sections = VarkaIntegralDivisionBaselineBenchmark.sections(false, false).asScala.toSeq
+      // 33 sections at each of the two null densities: the control, the INT `div`, `%`,
+      // `try_mod` and `pmod` sections, the SMALLINT ones and the five of BIGINT `% 7` fuse whole
+      // (VARKA-30), and the ten BIGINT ones by a column do at emit level 3. Where 64-bit
+      // conditions are refused, those ten, the two ANSI `div` forms and the five of `% 7` at each
+      // density are unfused.
+      assert(sections.size === 2 * 33)
+      for (declines <- Seq(false, true); level3 <- Seq(false, true)) {
+        val whole = VarkaIntegralDivisionBaselineBenchmark.sections(declines, level3).asScala
+          .count(_.fusion == VarkaSqlBenchmarkBase.Fusion.WHOLE)
+        assert(whole === (if (declines) 32 else if (level3) 66 else 46),
+          s"refusal $declines, level 3 $level3")
       }
       for (s <- sections) {
         withClue(s.title) {
@@ -170,7 +171,10 @@ class VarkaIntegralDivisionBaselineQueriesSuite extends QueryTest with VarkaShar
       s"-D${VarkaSqlBenchmarkBase.FUSE_CHECK_PROPERTY}=false times the sections fused")
     withTable {
       forEachTwoLaneRefusal { declines =>
-        for (s <- VarkaIntegralDivisionBaselineBenchmark.sections(declines).asScala) {
+        // The level is the host's, as the benchmark reads it.
+        val level3 = VarkaIntegralDivisionBaselineBenchmark.fusesLongColumns(
+          VarkaSessionEmit.of(varkaSpark.sessionState.conf))
+        for (s <- VarkaIntegralDivisionBaselineBenchmark.sections(declines, level3).asScala) {
           withClue(s"${s.title}, refusal $declines") {
             withSettings(s) {
               val plan = varkaSpark.sql(s.query).queryExecution.executedPlan

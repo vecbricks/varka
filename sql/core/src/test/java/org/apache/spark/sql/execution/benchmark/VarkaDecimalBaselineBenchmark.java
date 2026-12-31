@@ -668,16 +668,18 @@ public class VarkaDecimalBaselineBenchmark extends VarkaSqlBenchmarkBase {
    * {@link VarkaFloatingCastBaselineBenchmark#fusesLongCasts} answers it).
    */
   static List<Section> sections(boolean declinesLongConditions, boolean fusesLongCasts) {
-    return sections(declinesLongConditions, fusesLongCasts, 0);
+    return sections(declinesLongConditions, fusesLongCasts, 0, false);
   }
 
   /**
    * {@link #sections(boolean, boolean)} for a session whose long vector is {@code longBits} wide,
    * 0 where that is not known. Under 256 bits the sections whose trees are deeper than the long
-   * lane's cap there are {@code NONE}.
+   * lane's cap there are {@code NONE}. The 64-bit remainders fuse where the session admits a
+   * {@code BIGINT} division by a column ({@code fusesLongColumns}, as
+   * {@link VarkaIntegralDivisionBaselineBenchmark#fusesLongColumns} answers it).
    */
   static List<Section> sections(boolean declinesLongConditions, boolean fusesLongCasts,
-      int longBits) {
+      int longBits, boolean fusesLongColumns) {
     // A form that reads a decimal column, a filter's condition or a value root, fuses whole, or
     // not at all where the session refuses a 64-bit condition (VARKA-597).
     Fusion fusedFilter = declinesLongConditions ? Fusion.NONE : Fusion.WHOLE;
@@ -785,16 +787,19 @@ public class VarkaDecimalBaselineBenchmark extends VarkaSqlBenchmarkBase {
       out.add(new Section(type + " x8 * y as a value, x8 a DECIMAL(8, 2), " + density,
           "SELECT " + x8 + " * " + y + " AS a FROM varka_decimal", fusedFilter));
     }
-    // The remainders by a column (VARKA-577): no decimal remainder fuses at any precision.
+    // The remainders by a column (VARKA-577): the lane pair's fuse whole, as every value over a
+    // decimal column does where the session takes a 64-bit condition, and the 64-bit ones do
+    // where it takes a BIGINT division by a column as well.
     for (Precision p : REMAINDER_PRECISIONS) {
+      Fusion remainder = p.precision() > 18 || fusesLongColumns ? fusedFilter : Fusion.NONE;
       for (Density d : Density.values()) {
         String x = d.column("x" + p.suffix());
         String y = d.column("y" + p.suffix());
         String tail = " as a value, " + d.words();
         out.add(new Section(p.type() + " x % y" + tail,
-            "SELECT " + x + " % " + y + " AS a FROM varka_decimal", Fusion.NONE));
+            "SELECT " + x + " % " + y + " AS a FROM varka_decimal", remainder));
         out.add(new Section(p.type() + " pmod(x, y)" + tail,
-            "SELECT pmod(" + x + ", " + y + ") AS a FROM varka_decimal", Fusion.NONE));
+            "SELECT pmod(" + x + ", " + y + ") AS a FROM varka_decimal", remainder));
       }
     }
     for (Density d : Density.values()) {
@@ -1069,7 +1074,8 @@ public class VarkaDecimalBaselineBenchmark extends VarkaSqlBenchmarkBase {
       // The two-lane refusal and the emit level as the Varka session resolves them.
       VarkaSessionEmit emit = VarkaSessionEmit.of(varka.sessionState().conf());
       List<Section> sections = sections(emit.declineTwoLaneConditions(),
-          VarkaFloatingCastBaselineBenchmark.fusesLongCasts(emit), emit.longBits());
+          VarkaFloatingCastBaselineBenchmark.fusesLongCasts(emit), emit.longBits(),
+          VarkaIntegralDivisionBaselineBenchmark.fusesLongColumns(emit));
       for (Section s : sections) {
         withConf(varka, s.conf(),
             () -> requireBaseline(varka, s.title(), s.query(), s.fusion(), s.batchCheck()));

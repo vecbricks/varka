@@ -558,6 +558,16 @@ import com.sun.management.HotSpotDiagnosticMXBean;
  *        {@code COMBINED} the group count counts the narrow roots stored as well as the narrow
  *        values loaded, since a store's parts, unlike a load's, need not be counted by any input
  *        (a {@code CAST(i AS TINYINT)} reads no narrow value at all).
+ * @param decimalRemainderTwoLane whether a kernel at two long lanes whose every output is the
+ *        remainder of two 128-bit decimal columns ({@code x % y}, {@code mod}, {@code pmod},
+ *        {@code try_mod}) writes them by {@code VarkaDecimalRemainderOps.column}, split F behind a
+ *        64-row transpose, outside the lane-group loop (VARKA-604), where the remainder otherwise
+ *        declines on x86 ({@code VARKA-577.md} 7.4): the lane form's masks and rearranges run as
+ *        the Vector API's Java fallback there. False, the default: the owner's answer to 7.4 made
+ *        the form opt-in, since a loop of its kind kept 16 bytes a row after other vector code in
+ *        JVMs without the template warm-up. Read by the compiler, which admits such an output
+ *        on that host under it, and by the kernel plan and the emitter; at more lanes no byte
+ *        moves.
  * @param floatingFault a fault injector for the floating arithmetic (milestone 8 row 504): one
  *        of the plausible wrong lowerings a test asks the compiler and the emitter for, so that
  *        the checks over them can be shown to fail. It travels as an option rather than a
@@ -848,6 +858,7 @@ public record VarkaEmitOptions(
     NarrowConversionForm narrowConversionForm,
     boolean mathUlpContract,
     NarrowGroupStore narrowGroupStore,
+    boolean decimalRemainderTwoLane,
     FloatingFault floatingFault,
     IntervalFault intervalFault,
     int maxChainDepth,
@@ -1294,6 +1305,7 @@ public record VarkaEmitOptions(
       .narrowConversionForm(NarrowConversionForm.ROUND_TO_ODD)
       .mathUlpContract(false)
       .narrowGroupStore(NarrowGroupStore.MASKED)
+      .decimalRemainderTwoLane(false)
       .floatingFault(FloatingFault.NONE)
       .intervalFault(IntervalFault.NONE)
       .maxChainDepth(VarkaEmitBudget.AUTO_CHAIN_DEPTH)
@@ -1485,6 +1497,7 @@ public record VarkaEmitOptions(
       b.narrowConversionForm = narrowConversionForm;
       b.mathUlpContract = mathUlpContract;
       b.narrowGroupStore = narrowGroupStore;
+      b.decimalRemainderTwoLane = decimalRemainderTwoLane;
       b.floatingFault = floatingFault;
       b.intervalFault = intervalFault;
       b.maxChainDepth = maxChainDepth;
@@ -1580,6 +1593,7 @@ public record VarkaEmitOptions(
     private NarrowConversionForm narrowConversionForm;
     private boolean mathUlpContract;
     private NarrowGroupStore narrowGroupStore;
+    private boolean decimalRemainderTwoLane;
     private FloatingFault floatingFault;
     private IntervalFault intervalFault;
     private int maxChainDepth;
@@ -1902,6 +1916,11 @@ public record VarkaEmitOptions(
       return this;
     }
 
+    public Builder decimalRemainderTwoLane(boolean enabled) {
+      this.decimalRemainderTwoLane = enabled;
+      return this;
+    }
+
     public Builder floatingFault(FloatingFault fault) {
       this.floatingFault = fault;
       return this;
@@ -2126,6 +2145,7 @@ public record VarkaEmitOptions(
           narrowConversionForm,
           mathUlpContract,
           narrowGroupStore,
+          decimalRemainderTwoLane,
           floatingFault,
           intervalFault,
           maxChainDepth,
@@ -2451,6 +2471,11 @@ public record VarkaEmitOptions(
    */
   public VarkaEmitOptions withNarrowGroupStore(NarrowGroupStore form) {
     return toBuilder().narrowGroupStore(form).build();
+  }
+
+  /** The decimal remainder's batch form at two long lanes ({@link #decimalRemainderTwoLane}). */
+  public VarkaEmitOptions withDecimalRemainderTwoLane(boolean enabled) {
+    return toBuilder().decimalRemainderTwoLane(enabled).build();
   }
 
   public VarkaEmitOptions withWideConversionForm(WideConversionForm form) {

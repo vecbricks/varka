@@ -34,7 +34,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDateNodes.{
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalNodes.{
   PairMul, ScaleDown, WideMul, WidenDecimal}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.{
-  BoundedDivide, ConstDivide, FloatRemainder, IntDivide}
+  BoundedDivide, ConstDivide, FloatRemainder, IntDivide, PairRemainder}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.{
   DecimalStore, ZoneForm, ZoneIndex, ZoneStep}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaHashNodes.{
@@ -396,6 +396,7 @@ class VarkaEmitterBudgetSuite extends VarkaEmitterTestBase with VarkaOwnJvm {
     val monthStep = monthStepOps(VarkaMatrix.base)
     // The long lane's division weighs its larger form, the magic one AVX2 hosts emit.
     val avx2 = VarkaMatrix.base.withUseAVX(2)
+    val avx512 = VarkaMatrix.base.withUseAVX(VarkaEmitOptions.AVX512_LEVEL)
     // The weight of a per-lane call is its lane form's extracts and inserts, which the scalar strip
     // (on by default, VARKA-784c) does not emit; the strip's re-walks are priced apart.
     val laneForm8 = VarkaMatrix.base.withLanesOverride(8).withStripCalls(false)
@@ -428,6 +429,15 @@ class VarkaEmitterBudgetSuite extends VarkaEmitterTestBase with VarkaOwnJvm {
       (new IntDivide(DivKind.REM, Overflow.WRAP, c, c1), 2, 0, VarkaMatrix.base),
       (new IntDivide(DivKind.REM, Overflow.NULL, c, c1), 2, 0, VarkaMatrix.base),
       (new IntDivide(DivKind.PMOD, Overflow.FAIL, c, c1), 2, 0, VarkaMatrix.base),
+      // The long lane's, through two reciprocals, at the one level that admits it.
+      (new IntDivide(DivKind.REM, Overflow.WRAP, lc, lc1), 2, 0, avx512),
+      (new IntDivide(DivKind.PMOD, Overflow.NULL, lc, lc1), 2, 0, avx512),
+      (new IntDivide(DivKind.QUOT, Overflow.FAIL, lc, lc1), 2, 0, avx512),
+      // One word of a pair remainder emits the whole computation (VARKA-577).
+      (new PairRemainder(DivKind.REM, Overflow.WRAP, lc, lc1, lc1, lc, Word.LOW), 2, 0,
+        VarkaMatrix.base),
+      (new PairRemainder(DivKind.PMOD, Overflow.NULL, lc, lc1, lc1, lc, Word.HIGH), 2, 0,
+        VarkaMatrix.base),
       // A lookup gathers at four lanes or more: the spill and the load, and a clamp of a guarded
       // index (VARKA-772).
       (VarkaMathNodes.TableLookup.of(new NarrowLane(new BitOp(BitOpKind.AND, lc,

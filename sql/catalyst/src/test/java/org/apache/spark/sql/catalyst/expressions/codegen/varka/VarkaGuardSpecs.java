@@ -54,6 +54,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNode
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.ConstDivide;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.FloatRemainder;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.IntDivide;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.PairRemainder;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaHashNodes.CanonicalBits;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaHashNodes.HashStep;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.BitCount;
@@ -764,6 +765,9 @@ public final class VarkaGuardSpecs {
       if (node instanceof IntDivide n) {
         return integralZeroDivisor(n, values);
       }
+      if (node instanceof PairRemainder n) {
+        return pairZeroDivisor(n, values);
+      }
       return zeroDivisor((IntArith) node, values);
     }
     if (reason == Analysis.Refusal.DECIMAL_SLOT) {
@@ -862,7 +866,7 @@ public final class VarkaGuardSpecs {
           IfElse _, Greatest _, Least _,
           DayOfWeek _, WeekDay _, DayOfWeekIso _, NextDay _, ThursdayOf _, Chrono _, ConstDivide _,
           BoundedDivide _, BitOp _, BitCount _, MathUnary _, Fma _, FloatRemainder _, TableLookup _,
-          MathBinary _, IntDivide _,
+          MathBinary _, IntDivide _, PairRemainder _,
           MathFinish _, RoundToScale _, Cond _, CondValue _,
           VarkaLeafNodes.NullValue _, BoolOutput _, WidenLane _, NarrowLane _,
           ReinterpretLane _,
@@ -893,12 +897,22 @@ public final class VarkaGuardSpecs {
 
   /**
    * Whether a FAIL integral division's guard fires on the row: both operands valid and the
-   * divisor 0, Spark's {@code DivModLike} test (VARKA-30).
+   * divisor 0, Spark's {@code DivModLike} test, or for a {@code BIGINT} quotient
+   * {@code Long.MIN_VALUE} by {@code -1}, its {@code checkDivideOverflow} one (VARKA-30).
    */
   private static boolean integralZeroDivisor(IntDivide n, Values values) {
     BigInteger l = values.value(n.dividend());
     BigInteger r = l == null ? null : values.value(n.divisor());
-    return r != null && r.signum() == 0;
+    return r != null && (r.signum() == 0 || n.checksOverflow()
+        && l.longValue() == Long.MIN_VALUE && r.longValue() == -1);
+  }
+
+  /** The same for a FAIL pair remainder: all four operand words valid, both divisor words 0. */
+  private static boolean pairZeroDivisor(PairRemainder n, Values values) {
+    BigInteger lo = values.value(n.yLo());
+    BigInteger hi = values.value(n.yHi());
+    return values.value(n.xLo()) != null && values.value(n.xHi()) != null
+        && lo != null && hi != null && lo.signum() == 0 && hi.signum() == 0;
   }
 
   /** The two operands' sum, or difference where {@code subtract}; null where either is null. */

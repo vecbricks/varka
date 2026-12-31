@@ -45,6 +45,8 @@ import org.apache.spark.sql.catalyst.expressions.If;
 import org.apache.spark.sql.catalyst.expressions.Least;
 import org.apache.spark.sql.catalyst.expressions.Literal;
 import org.apache.spark.sql.catalyst.expressions.Multiply;
+import org.apache.spark.sql.catalyst.expressions.Pmod;
+import org.apache.spark.sql.catalyst.expressions.Remainder;
 import org.apache.spark.sql.catalyst.expressions.RuntimeReplaceable;
 import org.apache.spark.sql.catalyst.expressions.SecondWithFraction;
 import org.apache.spark.sql.catalyst.expressions.Subtract;
@@ -66,6 +68,9 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalNodes
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalNodes.ScaleDown;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalNodes.WideMul;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalNodes.WidenDecimal;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.ConstDivide;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.IntDivide;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.PairRemainder;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaErrors;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaFamily;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.BitOp;
@@ -79,6 +84,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.BitOpKind;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.CompareOp;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Cond;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.DivKind;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IntOp;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LaneType;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Overflow;
@@ -140,7 +146,8 @@ import org.apache.spark.sql.types.YearMonthIntervalType;
  * is within 38 digits (VARKA-360, {@link #widePair}), a product of two 64-bit values whose
  * scale Spark keeps (VARKA-361, {@link #wideningProduct}), a product whose operands' digits
  * sum to 38 or fewer (VARKA-362, {@link #pairProduct}), or one past that with its scale kept,
- * whose 256-bit product is checked (VARKA-362, {@link #checkedProduct}), and compares the words
+ * whose 256-bit product is checked (VARKA-362, {@link #checkedProduct}), or a remainder over an
+ * operand no long holds (VARKA-577, {@link #remainder}), and compares the words
  * ({@code DecimalWords.compare}). An output of such a type is its {@link Pair}, a sum or
  * difference or a product included, stored by an {@code InterleaveDecimal} root.
  *
@@ -321,9 +328,13 @@ final class VarkaDecimalCompiler {
       case Add a -> sum(a, IntOp.ADD, a.left(), a.right(), type, inputs, literals, sink);
       case Subtract a -> sum(a, IntOp.SUB, a.left(), a.right(), type, inputs, literals, sink);
       case Multiply m -> product(m, type, inputs, literals, sink);
+      case Remainder r -> narrowRemainder(r, DivKind.REM, r.failOnError(), r.left(), r.right(),
+          type, inputs, literals, sink);
+      case Pmod m -> narrowRemainder(m, DivKind.PMOD, m.failOnError(), m.left(), m.right(),
+          type, inputs, literals, sink);
       default -> sink.decline(VarkaZonedDeclines.reason(e).orElse("a decimal operator no arm "
-          + "builds yet: the rounding functions are row 351's, and a quotient or a remainder is "
-          + "no row's in this milestone"), e);
+          + "builds yet: the rounding functions are row 351's, and a quotient is no row's in "
+          + "this milestone"), e);
     };
   }
 
@@ -362,6 +373,9 @@ final class VarkaDecimalCompiler {
           sumReason("difference", a, t1, t2);
       case Multiply m when m.left().dataType() instanceof DecimalType t1
           && m.right().dataType() instanceof DecimalType t2 -> productReason(m, t1, t2);
+      case Expression a when a instanceof Remainder || a instanceof Pmod -> "a decimal remainder "
+          + "past " + MAX_PRECISION + " digits is two words, which a consumer of one long does "
+          + "not read (row 359's)";
       default -> {
         boolean rescales = rescalesUp(e, type);
         if (rescales && lowersOverRescale(e)) {
@@ -529,6 +543,14 @@ final class VarkaDecimalCompiler {
     /** A product's: {@code (p1 + p2 + 1, s1 + s2)}. */
     static ResultType ofProduct(DecimalType t1, DecimalType t2) {
       return new ResultType(t1.precision() + t2.precision() + 1, t1.scale() + t2.scale());
+    }
+
+    /** A remainder's: {@code (min(p1 - s1, p2 - s2) + S, S)}, {@code S} the larger scale. It is
+     *  within 38 digits: at most the precision of the operand whose scale is {@code S}. */
+    static ResultType ofRemainder(DecimalType t1, DecimalType t2) {
+      int s = Math.max(t1.scale(), t2.scale());
+      return new ResultType(Math.min(t1.precision() - t1.scale(),
+          t2.precision() - t2.scale()) + s, s);
     }
 
     /** As {@code DecimalType.simpleString} renders a type, whatever the precision. */
@@ -1027,6 +1049,10 @@ final class VarkaDecimalCompiler {
       case Multiply m when pairChecked(m) -> checkedProduct(m, type, inputs, literals, sink);
       case Multiply m when pairWidening(m) ->
           wideningProduct(m, type, inputs, literals, sink);
+      case Remainder r -> remainder(r, DivKind.REM, r.failOnError(), r.left(), r.right(), type,
+          inputs, literals, sink);
+      case Pmod m -> remainder(m, DivKind.PMOD, m.failOnError(), m.left(), m.right(), type,
+          inputs, literals, sink);
       // Neither can fail or leave the precision: |-v| = |v| <= 10^p - 1, and Spark negates a
       // wide value exactly (Decimal.unary_-, SPARK-45438), so the words' borrow is its answer.
       case UnaryMinus m -> pair(m.child(), inputs, literals, sink)
@@ -2245,6 +2271,207 @@ final class VarkaDecimalCompiler {
   }
 
   /**
+   * {@code left % right} or {@code pmod(left, right)} as the two words of one
+   * {@link PairRemainder} (`m8/VARKA-577.md` 577b), or empty with the reason noted. Spark takes
+   * the exact remainder of the two values, which at the larger scale {@code S} is the remainder of
+   * their unscaled values. Its magnitude is at most the dividend's and below the divisor's, so it
+   * fits the type rule's {@code min(p1 - s1, p2 - s2) + S} digits and no precision check can fire.
+   * {@code pmod} adds the divisor to a negative remainder, and that sum is within the type where
+   * the divisor has no more integral digits than the dividend; with more, Spark nulls or raises on
+   * some rows, so that shape declines. A zero divisor fails the batch where the node raises
+   * ({@code failOnError}), for the row engine to raise, and nulls the lane elsewhere.
+   *
+   * <p>Two operands a long holds at {@code S} are {@link #longRemainder}'s, and only a hand-built
+   * tree, typed wider than the rule, brings them here.
+   */
+  private static Optional<Pair> remainder(Expression whole, DivKind kind, boolean failOnError,
+      Expression left, Expression right, DecimalType type, VarkaSlotTable inputs,
+      VarkaSlotTable literals, DeclineSink sink) {
+    String what = kind == DivKind.PMOD ? "pmod" : "remainder";
+    if (!(left.dataType() instanceof DecimalType t1)
+        || !(right.dataType() instanceof DecimalType t2)) {
+      return sink.decline("a decimal " + what + " with an operand that is not a decimal", whole);
+    }
+    if (sink.declinesTwoLaneChecks()) {
+      return sink.decline(TWO_LANE_WIDE_REASON, whole);
+    }
+    ResultType rule = ResultType.ofRemainder(t1, t2);
+    Optional<String> mistyped = mistyped(whole, what, rule, type);
+    if (mistyped.isPresent()) {
+      return sink.decline(mistyped.get(), whole);
+    }
+    int s = rule.scale();
+    if (pmodCanOverflow(kind, t1, t2)) {
+      return sink.decline(PMOD_OVERFLOW_REASON, whole);
+    }
+    Optional<Pair> x = atRemainderScale(whole, left, t1, s, inputs, literals, sink);
+    if (x.isEmpty()) {
+      return Optional.empty();
+    }
+    Optional<Pair> y = atRemainderScale(whole, right, t2, s, inputs, literals, sink);
+    if (y.isEmpty()) {
+      return Optional.empty();
+    }
+    // A non-zero constant divisor needs no zero test, as in Spark. The constant folds: its words
+    // are built above.
+    boolean nonZero = right.foldable() && folded(right, sink)
+        .filter(f -> f.value() instanceof Decimal d && d.toJavaBigDecimal().signum() != 0)
+        .isPresent();
+    Overflow mode = nonZero ? Overflow.WRAP : zeroDivisorMode(failOnError);
+    return Optional.of(remainderWords(kind, mode, x.get(), y.get(), type));
+  }
+
+  private static final String PMOD_OVERFLOW_REASON = "a decimal pmod whose divisor has more "
+      + "integral digits than its dividend can overflow its type, which is left to the row engine "
+      + "(row 577)";
+
+  /**
+   * A remainder within 18 digits as one long: {@link #longRemainder} where a long holds both
+   * operands at the larger scale, and otherwise the low word of {@link #remainder}, which read
+   * signed is the value, since {@code |r| < 10^18}.
+   */
+  private static Optional<Scaled> narrowRemainder(Expression whole, DivKind kind,
+      boolean failOnError, Expression left, Expression right, DecimalType type,
+      VarkaSlotTable inputs, VarkaSlotTable literals, DeclineSink sink) {
+    return left.dataType() instanceof DecimalType t1 && right.dataType() instanceof DecimalType t2
+        && Math.max(t1.precision() - t1.scale(), t2.precision() - t2.scale())
+            + Math.max(t1.scale(), t2.scale()) <= MAX_PRECISION
+        ? longRemainder(whole, kind, failOnError, left, t1, right, t2, type, inputs, literals,
+            sink)
+        : remainder(whole, kind, failOnError, left, right, type, inputs, literals, sink)
+            .map(p -> new Scaled(p.lo(), type));
+  }
+
+  /**
+   * {@link #remainder} where a long holds both operands at the larger scale {@code S}
+   * (`m8/VARKA-577.md` 577a): the {@code BIGINT} remainder of the two unscaled values, whose sign
+   * rules are Spark's decimal ones, its {@code pmod}'s {@code (r + n) % n} included. No rescale
+   * wraps, and the declines are {@link #remainder}'s.
+   *
+   * <p>A non-zero literal divisor takes the {@code BIGINT} literal's form, on every host, where
+   * that form is exact: over a dividend under {@code 2^52}, which one of 15 digits at {@code S}
+   * always is, or by a power of two. Any other divisor is an {@link IntDivide} of the long lane,
+   * exact for every long, which the kernel's plan admits at emit level 3 alone (VARKA-30). So a
+   * wider dividend by a literal needs no guard, whose batches past {@code 2^52} would be computed
+   * twice; it has no zero test, as in Spark.
+   */
+  private static Optional<Scaled> longRemainder(Expression whole, DivKind kind,
+      boolean failOnError, Expression left, DecimalType t1, Expression right, DecimalType t2,
+      DecimalType type, VarkaSlotTable inputs, VarkaSlotTable literals, DeclineSink sink) {
+    if (declinesAtTwoLanes(whole, sink)) {
+      return Optional.empty();
+    }
+    ResultType rule = ResultType.ofRemainder(t1, t2);
+    Optional<String> mistyped = mistyped(whole, kind == DivKind.PMOD ? "pmod" : "remainder", rule,
+        type);
+    if (mistyped.isPresent()) {
+      return sink.decline(mistyped.get(), whole);
+    }
+    if (pmodCanOverflow(kind, t1, t2)) {
+      return sink.decline(PMOD_OVERFLOW_REASON, whole);
+    }
+    int s = rule.scale();
+    Optional<Scaled> x = atLongScale(left, t1, s, inputs, literals, sink);
+    if (x.isEmpty()) {
+      return Optional.empty();
+    }
+    OptionalLong divisor = right.foldable() && t2.scale() >= 0 ? folded(right, sink)
+        .map(f -> f.value() instanceof Decimal d ? exactUnscaled(d, s) : OptionalLong.empty())
+        .orElse(OptionalLong.empty()) : OptionalLong.empty();
+    boolean nonZero = divisor.isPresent() && divisor.getAsLong() != 0;
+    if (nonZero && (bound(x.get().type()) < ConstDivide.EXACT_DIVIDEND_BOUND
+        || Long.bitCount(Math.abs(divisor.getAsLong())) == 1)) {
+      return Optional.of(new Scaled(VarkaNodeCompiler.longRemainderByLiteral(kind,
+          x.get().unscaled(), divisor.getAsLong(), sink), type));
+    }
+    Overflow mode = nonZero ? Overflow.WRAP : zeroDivisorMode(failOnError);
+    return atLongScale(right, t2, s, inputs, literals, sink).map(y -> new Scaled(
+        new IntDivide(kind, mode, x.get().unscaled(), y.unscaled()), type));
+  }
+
+  /** The operand {@code e} at scale {@code s}, within 18 digits there, a constant folded at it. */
+  private static Optional<Scaled> atLongScale(Expression e, DecimalType t, int s,
+      VarkaSlotTable inputs, VarkaSlotTable literals, DeclineSink sink) {
+    int k = s - t.scale();
+    return e.foldable() && t.scale() >= 0
+        ? literal(e, new DecimalType(t.precision() + k, s), sink)
+        : value(e, inputs, literals, sink).map(x -> rescale(x, k, sink));
+  }
+
+  /** What a computed divisor's zero does: it fails the batch where Spark raises, or is null. */
+  private static Overflow zeroDivisorMode(boolean failOnError) {
+    return failOnError ? Overflow.FAIL : Overflow.NULL;
+  }
+
+  /** Whether {@code pmod}'s sum with its divisor can pass the digits of its result type. */
+  private static boolean pmodCanOverflow(DivKind kind, DecimalType dividend,
+      DecimalType divisor) {
+    return kind == DivKind.PMOD && divisor.precision() - divisor.scale()
+        > dividend.precision() - dividend.scale();
+  }
+
+  /** The two words of the remainder of two pairs at one scale. */
+  private static Pair remainderWords(DivKind kind, Overflow mode, Pair a, Pair b,
+      DecimalType type) {
+    var low = new PairRemainder(kind, mode, a.lo(), a.hi(), b.lo(), b.hi(), Word.LOW);
+    return new Pair(low, low.sibling(), type);
+  }
+
+  /**
+   * The output root {@code e} on a host whose two long lanes decline every other decimal, where
+   * {@link DeclineSink#decimalRemainderTwoLane} is on and {@code e} is the remainder of two
+   * columns past 18 digits at one scale; otherwise empty, with nothing noted. The emitter writes
+   * it by a call outside the lane-group loop ({@code VarkaBatchRemainder}, VARKA-604), so neither
+   * the columns' load nor the remainder needs the masks and rearranges C2 does not lower there.
+   */
+  private static Optional<Pair> batchRemainder(Expression e, DecimalType type,
+      VarkaSlotTable inputs, DeclineSink sink) {
+    if (!sink.declinesTwoLaneChecks() || !sink.decimalRemainderTwoLane()) {
+      return Optional.empty();
+    }
+    Expression at = e instanceof RuntimeReplaceable r ? r.replacement() : e;
+    return switch (at) {
+      case Remainder r -> batchRemainder(DivKind.REM, r.failOnError(), r.left(), r.right(), type,
+          inputs, sink);
+      case Pmod m -> batchRemainder(DivKind.PMOD, m.failOnError(), m.left(), m.right(), type,
+          inputs, sink);
+      default -> Optional.empty();
+    };
+  }
+
+  private static Optional<Pair> batchRemainder(DivKind kind, boolean failOnError,
+      Expression left, Expression right, DecimalType type, VarkaSlotTable inputs,
+      DeclineSink sink) {
+    if (!(left instanceof BoundReference x && x.dataType() instanceof DecimalType t1 && isWide(x)
+        && right instanceof BoundReference y && y.dataType() instanceof DecimalType t2
+        && isWide(y) && t1.scale() == t2.scale() && !pmodCanOverflow(kind, t1, t2))) {
+      return Optional.empty();
+    }
+    return columnWords(x, t1, inputs, sink).flatMap(a -> columnWords(y, t2, inputs, sink)
+        .map(b -> remainderWords(kind, zeroDivisorMode(failOnError), a, b, type)));
+  }
+
+  /**
+   * An operand of a {@link #remainder} at its scale {@code s}: {@link #atPairScale} where the
+   * rescaled value keeps within 38 digits, and {@link #atCappedPairScale} where it can leave them,
+   * whose guard declines the batch for the row engine in every mode, since the remainder itself
+   * always fits. A pair rescaled past 38 digits by more than 18 has no form.
+   */
+  private static Optional<Pair> atRemainderScale(Expression whole, Expression e, DecimalType t,
+      int s, VarkaSlotTable inputs, VarkaSlotTable literals, DeclineSink sink) {
+    int k = s - t.scale();
+    if (t.precision() + k <= DecimalType.MAX_PRECISION()) {
+      return atPairScale(whole, e, t, s, inputs, literals, sink);
+    }
+    if (k > MAX_PRECISION && isWide(e) && !e.foldable() && !coercedBigint(e, t)) {
+      return sink.decline("a decimal remainder over a wide operand rescaled by more than "
+          + MAX_PRECISION + " digits, which can leave " + DecimalType.MAX_PRECISION()
+          + " digits (row 577)", whole);
+    }
+    return atCappedPairScale(whole, e, t, s, inputs, literals, sink);
+  }
+
+  /**
    * The operand {@code e} of type {@code t} of a {@link #widePair} at scale {@code s}: its
    * {@link #pair} where its scale is {@code s}; a constant's two slots at {@code s}, folded at
    * compile time; a value within 18 digits whose rescale stays within 18 ({@link #rescale}),
@@ -2367,9 +2594,12 @@ final class VarkaDecimalCompiler {
    */
   private static Optional<Pair> columnPair(BoundReference br, DecimalType type,
       VarkaSlotTable inputs, DeclineSink sink) {
-    if (declinesAtTwoLanes(br, sink)) {
-      return Optional.empty();
-    }
+    return declinesAtTwoLanes(br, sink) ? Optional.empty() : columnWords(br, type, inputs, sink);
+  }
+
+  /** {@link #columnPair} with no reading of the host, for {@link #batchRemainder}. */
+  private static Optional<Pair> columnWords(BoundReference br, DecimalType type,
+      VarkaSlotTable inputs, DeclineSink sink) {
     boolean twoLongWords = VarkaTypes.read(type).orElse(null)
         instanceof VarkaTypes.Read.Lanes(LaneType lane, int words, _)
         && lane == LaneType.LONG && words == 2;
@@ -2454,7 +2684,8 @@ final class VarkaDecimalCompiler {
     sink.enterDecimal();
     try {
       if (isWide(e)) {
-        return wideOperand(e, inputs, literals, sink)
+        Optional<Pair> batch = batchRemainder(e, type, inputs, sink);
+        return (batch.isPresent() ? batch : wideOperand(e, inputs, literals, sink))
             .map(p -> new InterleaveDecimal(p.lo(), p.hi()));
       }
       return value(e, inputs, literals, sink).flatMap(v -> widened(e, v, sink));
@@ -2752,6 +2983,9 @@ final class VarkaDecimalCompiler {
       case Add a -> allValid(List.of(a.left(), a.right()), inputs, literals, sink);
       case Subtract a -> allValid(List.of(a.left(), a.right()), inputs, literals, sink);
       case Multiply m -> allValid(List.of(m.left(), m.right()), inputs, literals, sink);
+      case Expression a when a instanceof Remainder || a instanceof Pmod -> sink.decline("the "
+          + "validity of a decimal remainder: a zero divisor nulls or fails rows its operands do "
+          + "not, so its null test, coalesce or pick is left to the row engine (VARKA-577)", a);
       default -> sink.decline("the validity of a decimal value no arm builds", e);
     };
   }

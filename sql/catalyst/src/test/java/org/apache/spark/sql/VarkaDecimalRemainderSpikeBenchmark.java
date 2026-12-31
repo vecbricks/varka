@@ -1122,7 +1122,7 @@ public class VarkaDecimalRemainderSpikeBenchmark extends VarkaBenchmarkBase {
    * the dividend and its negation, exact multiples and remainders of {@code |y| - 1}; otherwise
    * two values of any digit count.
    */
-  static BigInteger[] row(int i, Random r) {
+  public static BigInteger[] row(int i, Random r) {
     BigInteger x = anyValue(r, 38);
     BigInteger y = anyValue(r, 38);
     switch (i % 32) {

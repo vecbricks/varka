@@ -25,11 +25,15 @@ import static org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaNodeP
 import static org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaNodeProps.Validity.STRICT;
 import static org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.hashOf;
 
+import java.util.List;
+
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.GuardedRange;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaNodeProps.LongNarrowReader;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Cond;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.DivKind;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LaneType;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Overflow;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Word;
 
 /**
  * The IR's division nodes. A namespace for them in the package, not a type of the IR: each is a
@@ -347,8 +351,8 @@ public interface VarkaDivisionNodes {
   /**
    * An integral division by a divisor that is a value rather than a constant: Spark's
    * {@code %} ({@code Remainder}, and {@code try_mod}) and {@code pmod} over two {@code INT}
-   * operands, and the int quotient Spark's {@code div} widens, {@link DivKind} saying which
-   * (VARKA-30). The lane has no integer divide
+   * operands, and the int quotient Spark's {@code div} widens, {@link DivKind} saying which; or
+   * the three over two {@code BIGINT} operands (VARKA-30). The int lane has no integer divide
    * ({@code VARKA-30.md} 0 item 12), so the quotient is the double route's: each half of the two
    * operands converted to doubles, divided, and truncated back by {@code D2I}, which is exact for
    * every pair but {@code Integer.MIN_VALUE / -1}, whose quotient {@code 2^31} saturates. For a
@@ -356,12 +360,18 @@ public interface VarkaDivisionNodes {
    * {@code a % 1} are both 0, so the saturated quotient never reaches {@code a - q * b}, which
    * wraps as Java's does; a quotient keeps its {@code -1} ({@link DivKind}).
    *
+   * <p>At the long lane the quotient is {@link VarkaLongDivideLowering}'s, Java's {@code /} for
+   * every pair with a divisor other than 0, {@code Long.MIN_VALUE / -1} wrapping. It needs the
+   * long and double conversions as instructions, and {@code VarkaKernelPlan} refuses it at an
+   * emit level without them. Under {@code FAIL} a quotient condemns that pair too, on which the
+   * row engine raises {@code ARITHMETIC_OVERFLOW}.
+   *
    * <p>{@code mode} is the zero divisor's disposal, as a floating {@code IntArith} {@code DIV}'s
    * is: {@code NULL} nulls a lane whose divisor is 0, the legacy mode's and {@code try_mod}'s
    * answer; {@code FAIL} condemns the batch on a live lane whose divisor is 0, so the row engine
    * raises Spark's {@code REMAINDER_BY_ZERO}, or {@code DIVIDE_BY_ZERO} for {@code div};
    * {@code WRAP} tests nothing, for a divisor known not
-   * to be zero (the compiler sends a literal divisor to the constant forms instead). A null
+   * to be zero (a literal one takes the constant forms wherever their bound holds). A null
    * dividend over a zero divisor is null in every mode, as Spark's {@code DivModLike} answers
    * it, so it does not condemn. The test is the node's own correctness and is never behind
    * {@code checkIntOverflow}.
@@ -377,9 +387,9 @@ public interface VarkaDivisionNodes {
     @Override public String toString() { return VarkaVectorIR.boundedToString(this); }
     public IntDivide {
       requireSameLane("an integral division", dividend, divisor);
-      if (dividend.laneType() != LaneType.INT) {
-        throw VarkaErrors.illegalArgument("an integral division by a value is at the int lane "
-            + "only, not " + dividend.laneType());
+      if (dividend.laneType() != LaneType.INT && dividend.laneType() != LaneType.LONG) {
+        throw VarkaErrors.illegalArgument("an integral division by a value is at the int or the "
+            + "long lane, not " + dividend.laneType());
       }
       hash = hashOf(kind, mode, dividend, divisor);
     }
@@ -396,7 +406,12 @@ public interface VarkaDivisionNodes {
      * not admit; the double route is exact for every pair and is the answer otherwise.
      */
     public boolean floatRoute() {
-      return isWidenedNarrow(dividend) && isWidenedNarrow(divisor);
+      return laneType() == LaneType.INT && isWidenedNarrow(dividend) && isWidenedNarrow(divisor);
+    }
+
+    /** Whether a live {@code Long.MIN_VALUE / -1} condemns the batch, as a zero divisor does. */
+    public boolean checksOverflow() {
+      return laneType() == LaneType.LONG && kind == DivKind.QUOT && mode == Overflow.FAIL;
     }
 
     private static boolean isWidenedNarrow(VarkaVectorIR v) {
@@ -406,20 +421,87 @@ public interface VarkaDivisionNodes {
     @Override
     public VarkaNodeProps props() {
       // The quotient: two halves of two I2D, a divide and a D2I and the join (9), or the float
-      // route's two I2F, divide and F2I (4). A remainder adds the -1 move (2), the product and
-      // the difference; pmod's correction is 9 more; then the zero test where the mode has one.
+      // route's two I2F, divide and F2I (4), or the long lane's sequence. A remainder adds the
+      // product and the difference, and at the int lane the -1 move (2); pmod's correction is 9
+      // more; then the zero test where the mode has one, and the overflow's two compares.
       // Under NULL the word is the operands' AND narrowed by that test, its own. A kernel driven
       // at a 64-bit lane divides one half only on the double route; the weight, which cannot see
       // the drive, counts both and so is an upper bound there.
-      int weight = (floatRoute() ? 4 : 9) + switch (kind) {
+      boolean isLong = laneType() == LaneType.LONG;
+      int weight = (isLong ? VarkaLongDivideLowering.WEIGHT : floatRoute() ? 4 : 9)
+          + switch (kind) {
         case QUOT -> 0;
-        case REM -> 4;
-        case PMOD -> 13;
-      } + (mode == Overflow.WRAP ? 0 : 1);
+        case REM -> isLong ? 2 : 4;
+        case PMOD -> isLong ? 11 : 13;
+      } + (mode == Overflow.WRAP ? 0 : 1) + (checksOverflow() ? 2 : 0);
       return new VarkaNodeProps(NEVER, false, mode == Overflow.NULL ? OWN : STRICT, weight,
-          getClass().getSimpleName() + '/' + kind + '/' + mode
-              + (floatRoute() ? "/float/" : "/double/") + laneType(), FILLS_NOTHING,
+          getClass().getSimpleName() + '/' + kind + '/' + mode + (isLong ? "/paper/"
+              : floatRoute() ? "/float/" : "/double/") + laneType(), FILLS_NOTHING,
           RESTRICTS_NOTHING, LongNarrowReader.NONE);
+    }
+  }
+
+  /**
+   * One word of the remainder of two 128-bit lane pairs: Spark's decimal {@code %}
+   * ({@code Remainder}, and {@code try_mod}) or {@code pmod} over the unscaled values of two
+   * operands at one scale, {@link DivKind} saying which (VARKA-577). The remainder is truncated,
+   * with the dividend's sign; {@code PMOD} adds the divisor to a negative one where the divisor is
+   * positive, which is Spark's {@code (r + n) % n}, and leaves it as it is where the divisor is
+   * negative. A quotient has no answer here and is refused.
+   *
+   * <p>The two words of one remainder are two nodes over the same four operands. They share one
+   * computation a body, as the two {@link VarkaLeafNodes.DecimalWord}s of a column share one
+   * load: both key it by {@link #low()}, the first one a body visits emits it and parks both
+   * words, and the other reads its own ({@code Slots.remainderComputed}). The lowering and the
+   * argument that it is exact are {@link VarkaPairRemainderLowering}'s; it asks that both operands
+   * lie within {@code +-(2^127 - 1)}, which every 38-digit decimal does.
+   *
+   * <p>{@code mode} disposes of a zero divisor as an {@link IntDivide}'s does: {@code NULL} nulls
+   * the lane in both words, {@code FAIL} condemns the batch on a live lane, so that the row
+   * engine raises {@code REMAINDER_BY_ZERO}, and {@code WRAP} tests nothing, its answer there 0.
+   */
+  record PairRemainder(DivKind kind, Overflow mode, VarkaVectorIR xLo, VarkaVectorIR xHi,
+      VarkaVectorIR yLo, VarkaVectorIR yHi, Word word, int hash) implements VarkaVectorIR {
+    @Override public String toString() { return VarkaVectorIR.boundedToString(this); }
+    public PairRemainder {
+      if (kind == DivKind.QUOT) {
+        throw VarkaErrors.illegalArgument("a pair remainder answers a remainder or a pmod, not a "
+            + "quotient");
+      }
+      for (VarkaVectorIR operand : List.of(xLo, xHi, yLo, yHi)) {
+        if (operand instanceof Cond || operand.laneType() != LaneType.LONG) {
+          throw VarkaErrors.illegalArgument("a pair remainder's operands are long-lane words, not "
+              + VarkaVectorIR.canonicalBrief(operand));
+        }
+      }
+      hash = hashOf(kind, mode, xLo, xHi, yLo, yHi, word);
+    }
+
+    public PairRemainder(DivKind kind, Overflow mode, VarkaVectorIR xLo, VarkaVectorIR xHi,
+        VarkaVectorIR yLo, VarkaVectorIR yHi, Word word) {
+      this(kind, mode, xLo, xHi, yLo, yHi, word, 0);
+    }
+    @Override public int hashCode() { return hash; }
+
+    /** The node of the low word, which both words key their shared computation by. */
+    public PairRemainder low() {
+      return word == Word.LOW ? this : sibling();
+    }
+
+    /** The node of the remainder's other word. */
+    public PairRemainder sibling() {
+      return new PairRemainder(kind, mode, xLo, xHi, yLo, yHi,
+          word == Word.LOW ? Word.HIGH : Word.LOW);
+    }
+
+    @Override
+    public VarkaNodeProps props() {
+      // Each word weighs the whole computation, so that a body holding one word is never
+      // under-charged, and GroupOps takes it back from the second. Under NULL the word is the
+      // four operands' AND narrowed by the zero divisors, its own.
+      return new VarkaNodeProps(NEVER, false, mode == Overflow.NULL ? OWN : STRICT,
+          VarkaEmitBudget.pairRemainderWeight(kind), getClass().getSimpleName() + '/' + kind
+              + '/' + mode, FILLS_NOTHING, RESTRICTS_NOTHING, LongNarrowReader.NONE);
     }
   }
 }

@@ -880,6 +880,8 @@ final class VarkaVectorTemplateWarmup {
         acc += a.viewAsIntegralLanes().lane(0);
         // The per-lane table lookup's zero vector (VARKA-774).
         acc += (long) DoubleVector.zero(s).lane(0);
+        // The pair remainder's reciprocal divides a broadcast 1.0 (VARKA-577).
+        acc += (long) a.broadcast(1.0).lane(0);
         for (Comparison op : DOUBLE_COMPARISONS) {
           acc += a.compare(op, b).toLong();
         }
