@@ -1,0 +1,68 @@
+VARKA-590, steps 3 and 4: Builds and option matrices of the fork (MaxGekk/spark) that already
+show what the two steps ask. Read on 31 December 2026 from the runs' job logs, artifacts and
+annotations, which GitHub deletes in time; the lines that matter are copied here. No run was
+dispatched for this file. 48 Builds carried the mark varka-build-tree-merged when it was read
+(gh api repos/MaxGekk/spark/actions/artifacts?name=varka-build-tree-merged; the newest mark was
+of 31 December 21:20:42 UTC). A run is https://github.com/MaxGekk/spark/actions/runs/<id>, and
+master's are https://github.com/vecbricks/varka/actions/runs/<id>.
+
+1. The master fix
+   98254895878 (31 December 14:44 +0200) clears three Error Prone warnings of
+   VarkaOperandRange.java, which aad693cbec7 (09:33) had brought in. Lint job of master's Builds:
+     52924342572  aad693cbec7  failure   VarkaOperandRange.java:496, :540, :744
+     52932628534  082073d32c4  failure   the same three
+     52966882361  98254895878  success
+
+2. The branch that predates it: varka-95b-checked-mul-r, which last took master at aad693cbec7,
+   by the merge 5529db1505a of 31 December 09:41 +0200
+     Build 52935868492, head fc2d633e370, before the fix: lint failed on the same three lines
+       head fc2d633e3708c5b638337bda5cb9b77995bc8f2e merged with master 082073d32c4efe8287cebfbbd998437ad6518f86
+     Build 52979899792, head e57d281c7e9, after the fix: success
+       head e57d281c7e9de9ad39c3d1e7289312cfac88cd30 merged with master 7c377a3b7fd820ddb3a6f8f15ddf8358d7751d24
+       varka_errorprone: 174 files, 16 s, 37 classes pending NullAway
+   Neither head contains 98254895878. VarkaOperandRange.java is blob 4dad11c4883 at aad693cbec7
+   and at both heads, and cc402e702ba at 98254895878. Between the two heads the branch changed
+   docs/sql-varka.md, VarkaCoverageCompositionFuzzSuite.scala and skips.tsv only. The Error Prone
+   script and its pending list are the same at aad693cbec7 and 7c377a3b7fd.
+   One tree: the precondition job and the 17 jobs after it all print the "merged with master"
+   line, and the 17 were all given tree 1d32bc60622a0b52894a957d7be6b5e1004fc5a9, on which a job
+   must end or fail. The aarch64 engine job and the container jobs are among them.
+   VarkaWidthAuditSuite ran in "Varka suites: catalyst 1 of 4" (job 164039138446):
+     configuration                    exit  secs    ok fail canc abort unfused atdef
+     defaults                            0  1994   443    0   34     0       0     0
+     VARKA-AUDIT-PROBE the audit probe at the host's preferred width took 544 s on 4 processors
+   The "*** FAILED ***" line in the log of catalyst 4 of 4 is the planted failure of
+   VarkaSuiteHarnessSuite's TemplateFixture; that job counts 0 failures.
+
+3. What the change was measured as (size line and "Check changes" of the same runs)
+     52979899792  644 counted lines of 1024 changed in e57d281c7e9 against aad693cbec7
+                  scope scoped, modules catalyst,sql
+     52968419760  777 counted lines of 777 changed in bb0638153d0 against 082073d32c4
+                  scope docs, no module, lint-errorprone false; success, merged with 02b89ea45ce
+   The second head is varka-699-plan, two plan files. Master's own delta there, 082073d32c4 to
+   02b89ea45ce, changes VarkaOperandRange.java and dev/sparktestsupport/modules.py.
+   Master's delta under the first, aad693cbec7 to 7c377a3b7fd, is 2129 counted lines
+   (dev/varka_msg_check.py size), over the cap of 1000.
+
+4. The merge step's time in the 18 jobs of 52979899792, from the start of "Merge Varka's master"
+   to the "merged with master" line: 0.15 s to 2.51 s, mean 0.38 s. The longest is the
+   precondition job's, which alone runs the generated files' checks.
+
+5. Builds that kept the head, with the warning "Not merged with master"
+     52613850630  c14f98140a8  success  conflicts in VarkaKernelEvaluatorSuite.scala
+     52741423623  39eae7aa95f  failure  conflicts in plan files of row 672; each job that checks
+                                        out says "alone, as the precondition job decided"
+     52682970823  baf9e5d3acd  failure  the merged tree is stale by
+                                        dev/varka_generated_merge.py --check
+
+6. Option matrices of a head whose Build was merged. In each, the build job says "Build run <id>
+   tested this commit merged with Varka's master", compiles the head itself, and the verdict job
+   records the head and "the build, every bin, the gate and the report passed".
+     matrix       head         its Build    the Build's master   bins  record
+     52602210361  333b0757d83  52587781082  7851da5fbac          205   scope=full matrix=auto configs=all
+     52818151030  6db8594acc6  52710013337  20595475b53          205   scope=full matrix=auto configs=all
+     52997454537  f2dcf9609c5  52997436640  c17d85f4e7a          213   scope=full matrix=auto configs=all
+   333b0757d83 lacked 39 commits of that master, among them changes to test sources of catalyst
+   and sql. In none of the three did the missing commits change skips.tsv or the matrix's
+   scripts. Builds 52587781082 and 52997436640 were red; their lint job failed, and in the
+   second a Spark sql job too. Build 52710013337 was green.

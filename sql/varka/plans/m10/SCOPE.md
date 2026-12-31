@@ -7518,7 +7518,8 @@ The cost holds the sort, the moving of every other column, and putting the rows 
 order may be seen. An idea whose `uses` is above 10 for a cached table, or above 1 inside one query,
 is declined with its number.
 
-**The experiments**, each a benchmark on GitHub's runners with committed results:
+**The experiments**, each a benchmark on GitHub's runners with committed results
+(`SPIKE_ROW_ORDER.md` has the predictions, and what each of the four needs):
 
 1. *What ordering costs.* Batches of 4,096 and 10,000 rows, `INT` and `BIGINT` keys, in no order,
    nearly in order and in order; then 1, 4 and 16 more columns moved. Three arms: a full sort; a
