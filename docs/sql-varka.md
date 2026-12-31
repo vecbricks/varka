@@ -3259,8 +3259,10 @@ and a Varka projection stacks directly on top - while
 boundary, emitting only the selected rows during row conversion with no
 compaction at all. Compaction copies fixed-width Arrow columns Arrow-to-Arrow
 (keeping them kernel-servable), those of 4 and 8 bytes a value by
-`SelectionVectorOps` and other widths a row at a time, and everything else through the standard row-to-column
-converter; a selection vector never travels to a non-Varka consumer, because
+`SelectionVectorOps` and other widths a row at a time, and the struct of a
+nanosecond timestamp, its microseconds by `SelectionVectorOps` and its
+nanoseconds a row at a time; everything else goes through the standard
+row-to-column converter; a selection vector never travels to a non-Varka consumer, because
 no Spark operator understands one. Output nullability follows `FilterExec`'s
 tightening rule exactly.
 

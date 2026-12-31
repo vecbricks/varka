@@ -580,13 +580,21 @@ alone. It differs from the plan above in these places:
 
 ### 5.8 Part h: a filter keeps the struct
 
-**Branch:** `varka-699h-compaction` from master after 699a merged.
+**Branch:** `varka-699h-filter` from master after 699a merged.
 
 `filterCompact` takes a tagged struct: the long child by `compactLongs`, the short one by the typed
 copy, each with the struct's bitmap, and the struct's from the first. **Tests:** the filter is on an
 int column, so part d is not needed: nothing, one row, half and all kept; nulls; a projection above
 the filter is served by its kernel, counted. **Planted fault:** a child's own bitmap read. **Done
 when** no batch of that query falls back.
+
+**Built on 31 December 2026** on `varka-699h-filter`, over parts a, a2, b and n. Part a2 had already
+made the filter keep the struct, a row at a time; this part makes the copy of the microseconds the
+vector one of a bigint column, and copies the nanoseconds one kept row at a time from buffer to
+buffer. It differs from the plan above in one place: the bitmap is computed once, by the first copy,
+and handed to the struct and to both inner vectors, where the plan had each child's copy compute it.
+The timing is owed: the two filters of `VarkaTimestampNanosBaselineBenchmark` keep about half of
+their rows, and need part d.
 
 ### 5.9 Part i: epoch nanoseconds, split
 
@@ -816,4 +824,4 @@ so.
 
 ## 9. Outcome
 
-Parts a, a2, b, n, d, g and f are built; section 5 records each beside its plan. Nothing is measured.
+Parts a, a2, b, n, d, g, f and h are built; section 5 records each beside its plan. Nothing is measured.
