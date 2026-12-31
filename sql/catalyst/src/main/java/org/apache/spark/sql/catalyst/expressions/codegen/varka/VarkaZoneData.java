@@ -79,6 +79,17 @@ public interface VarkaZoneData {
   }
 
   /**
+   * As {@link #toLocalTable}, for the way back: writes the zone's table of local times ({@link
+   * VarkaZoneTable#packLocal}), which serves every rule for a gap and an overlap.
+   *
+   * @return false if there is no such table: the gaps or overlaps of two changes meet one bucket,
+   *     or this object, as by default, makes none
+   */
+  default boolean toInstantTable(long[] args, int first) {
+    return false;
+  }
+
+  /**
    * Writes the arguments of {@code node}, which turns a local time into its instant, for the local
    * times from {@code least} to {@code greatest}.
    *

@@ -1,0 +1,41 @@
+VARKA-313: exact refusal status, a mask per reason against one folded mask
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.4.1+1-LTS on Linux 6.17.0-1022-azure
+AMD EPYC 7763 64-Core Processor
+year(date_add(d, i + i)) under ANSI over 1000000 rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+-------------------------------------------------------------------------------------------------------------------------------------
+one folded mask (the default), null-free                           1              1           0       1038.9           1.0       1.0X
+a mask per reason (exactRefusalStatus), null-free                  1              1           0       1012.7           1.0       1.0X
+one folded mask (the default), mixed nulls                         1              1           0        847.8           1.2       0.8X
+a mask per reason (exactRefusalStatus), mixed nulls                1              1           0        860.0           1.2       0.8X
+================================================================================================
+the week functions: two folds and a magic divide vs one fold and a low product (VARKA-826)
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+week functions, 20000000 rows in 4096-row chunks:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+--------------------------------------------------------------------------------------------------------------------------------
+dayofweek, MAGIC, null-free                                   7              7           0       2865.6           0.3       1.0X
+dayofweek, LOW_PRODUCT, null-free                             4              4           0       4805.8           0.2       1.7X
+dayofweek, MAGIC, mixed nulls                                 7              7           0       2892.9           0.3       1.0X
+dayofweek, LOW_PRODUCT, mixed nulls                           4              4           0       4992.9           0.2       1.7X
+weekday, MAGIC, null-free                                     7              7           0       3016.0           0.3       1.1X
+weekday, LOW_PRODUCT, null-free                               4              4           0       5141.6           0.2       1.8X
+weekday, MAGIC, mixed nulls                                   7              7           0       3068.4           0.3       1.1X
+weekday, LOW_PRODUCT, mixed nulls                             5              5           0       4241.7           0.2       1.5X
+next_day, MAGIC, null-free                                    6              6           0       3403.6           0.3       1.2X
+next_day, LOW_PRODUCT, null-free                              3              3           0       6172.2           0.2       2.2X
+next_day, MAGIC, mixed nulls                                  6              6           0       3474.2           0.3       1.2X
+next_day, LOW_PRODUCT, mixed nulls                            4              4           0       5298.0           0.2       1.8X
+trunc to a week, MAGIC, null-free                             6              6           0       3209.8           0.3       1.1X
+trunc to a week, LOW_PRODUCT, null-free                       4              4           0       5634.0           0.2       2.0X
+trunc to a week, MAGIC, mixed nulls                           6              6           0       3250.8           0.3       1.1X
+trunc to a week, LOW_PRODUCT, mixed nulls                     4              4           0       4937.1           0.2       1.7X
+weekofyear, MAGIC, null-free                                 37             37           0        538.6           1.9       0.2X
+weekofyear, LOW_PRODUCT, null-free                           36             36           0        549.2           1.8       0.2X
+weekofyear, MAGIC, mixed nulls                               37             37           0        539.8           1.9       0.2X
+weekofyear, LOW_PRODUCT, mixed nulls                         36             36           0        553.4           1.8       0.2X
+
+

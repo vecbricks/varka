@@ -29,13 +29,14 @@ provenance lines, so a number in a results file can be looked up here.
 | machine | where | vector flags | JVM | lane-ops/ns at 128 / 256 / 512 | control | 512:256 | source |
 |---|---|---|---|---|---|---|---|
 | AMD Ryzen AI 9 HX PRO 370 (Zen 5, 24 threads, 83 GiB) | the owner's laptop; every committed file unless its provenance says otherwise | full `avx512` set | `UseAVX=3`, `MaxVectorSize=64` | 68 / 136 / 156 | 2.02 | 1.14 | `VARKA-62.md` 11.9 |
-| AMD EPYC 7763 (Zen 3) | GitHub-hosted runner, the pool's most common draw | `avx2`, no `avx512` | `UseAVX=2`, `MaxVectorSize=32` | see source | 2.00 | 1.00 | `VARKA-62.md` 11.9, 8 runs |
+| AMD EPYC 7763 (Zen 3) | GitHub-hosted runner, the pool's most common draw until December 2026, when it was 3 of 26 (`plans/m9/VARKA-801.md` 9) | `avx2`, no `avx512` | `UseAVX=2`, `MaxVectorSize=32` | see source | 2.00 | 1.00 | `VARKA-62.md` 11.9, 8 runs |
 | AMD EPYC 9V74 (Zen 4) | GitHub-hosted runner, one of two kinds of this model | no `avx512` exposed | `UseAVX=2`, `MaxVectorSize=32` | see source | 2.00 | 0.91 to 1.00 | `VARKA-62.md` 11.9, 3 runs |
 | AMD EPYC 9V74 (Zen 4), with AVX-512 | GitHub-hosted runner, the other kind: 98 draws to 6 of the kind above in vfdlibm's count of 3 to 19 November 2026 | full `avx512` set | `UseAVX=3`, `MaxVectorSize=64` | not measured | - | - | `plans/m9/VARKA-801.md` 3.1, vfdlibm's `HARDWARE.md` |
 | Intel Xeon Platinum 8573C | GitHub-hosted runner | full `avx512` set | `UseAVX=3`, `MaxVectorSize=64` | see source | 2.00 to 2.03 | 1.34 to 1.36 | `VARKA-62.md` 11.9, 4 runs |
 | Intel Xeon 6973P-C | GitHub-hosted runner | full `avx512` set | `UseAVX=3`, `MaxVectorSize=64` | see source | 2.00 to 2.01 | 1.33 to 1.35 | `VARKA-62.md` 11.9, 2 runs |
-| AMD EPYC 9V45 (Zen 5) | GitHub-hosted runner, one draw in eighteen | full `avx512` set | `UseAVX=3`, `MaxVectorSize=64` | see source | 2.04 | 1.99 | `VARKA-62.md` 11.9, 1 run |
+| AMD EPYC 9V45 (Zen 5) | GitHub-hosted runner, one draw in eighteen at first and 6 of 26 in the last days of December 2026 (`plans/m9/VARKA-801.md` 9) | full `avx512` set | `UseAVX=3`, `MaxVectorSize=64` | see source | 2.04 | 1.99 | `VARKA-62.md` 11.9, 1 run |
 | Arm Neoverse N2 | GitHub-hosted `ubuntu-24.04-arm` runner | `asimd sve sve2` | `UseSVE=2`, `MaxVectorSize=16` | not measured | - | - | `VARKA-153.md` section 6 (the width census, not the datapath probe) |
+| Arm Neoverse V3 | the same `ubuntu-24.04-arm` runner, drawn beside the N2 since December 2026 | `sve2`; the rest not read | `UseSVE=2`, `MaxVectorSize=16` | not measured | - | - | matrix run 52783554114 of the fork, three of nine Arm bins |
 
 The laptop's 512:256 ratio of 1.14 is the number behind the README's remark
 that this machine's AVX-512 is 256 bits wide; the one runner class that reads
