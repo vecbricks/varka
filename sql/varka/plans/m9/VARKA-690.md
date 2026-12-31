@@ -82,7 +82,7 @@ The base is row 657's part D. Where this section and a later one differ, this on
     for the cast to `DATE`; 4.11 had them stay, unreached.
 14. **Under UTC the cast of a bare column is a copy of the column,** a fused output that no family's
     switch declines, as other casts that change only a type are.
-13. **`ts` plus days is one sum in every zone of one offset,** and not under UTC alone (4.10, 5.6):
+15. **`ts` plus days is one sum in every zone of one offset,** and not under UTC alone (4.10, 5.6):
     a calendar day is 24 hours there. With the two folds of the plan, `minute(ts + INTERVAL '1'
     DAY)` under `+05:30` was deeper than the emitter's limit and stayed on the row path.
 
@@ -2229,10 +2229,10 @@ greatest span: only its arm with no mask subtracts a local time from a threshold
 it takes the arm with compares. Here such a batch is declined, which costs no answer.
 
 Part c built on `varka-690c-steps` on 27 December 2026: the steps of the three rules in both forms of
-a step, by section 0's lowering. Five tests of `VarkaLocalLineSuite` run them over fifteen years of
-eleven zones and two fixed offsets, over days added before and after each change, over steps set by
-hand and at two, four and eight lanes; one more pins the lane calls. On 29 December the branch was
-merged onto part b, and the suites of parts a and b pass on the laptop with it. Owed: the code
+a step, by section 0's lowering. Six tests of `VarkaLocalLineSuite` run them over fifteen years of
+eleven zones and two fixed offsets, over days added before and after each change, over the nulls of
+a kept conversion, over steps set by hand and at two, four and eight lanes; one more pins the lane
+calls. On 29 December the branch was merged onto part b. Owed: the code
 lengths of the loops, which a first run prints, and the eight steps at two lanes, whose nodes
 `VARKA-679.md` 4.0d, finding 11, asks to count before a two-lane form is built.
 

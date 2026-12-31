@@ -234,8 +234,9 @@ one-in-a-thousand table the form by words gains 3.0 times at 128 bits and 2.8 at
 * **A short column.** The measured forms ended in a scalar loop of up to 63 rows by words. On the
   laptop at 256 bits that lost to the mask at 100 and 127 rows. So the rows after the last whole
   word now go through the lane group's loop, which is today's form for the width. At 4096 rows, a
-  whole count of words, nothing runs that was not measured. Under 64 rows a column with nulls runs
-  that loop alone, and one with no nulls runs one pair.
+  whole count of words, that loop does not run. The loops by words changed how they address memory
+  after the runs of 9.1 (9.7), and no runner has timed them since. Under 64 rows a column with nulls
+  runs that loop alone, and one with no nulls runs one pair.
 * **Other layouts of nulls.** No runner has timed them. The form by words has no branch on a row,
   so every other row null is the one-in-ten case again: all words mixed. Its own worst case is a
   word unlike the one before it, a call and a fold for each 64 rows. On the laptop that case, half
@@ -243,7 +244,8 @@ one-in-a-thousand table the form by words gains 3.0 times at 128 bits and 2.8 at
   mask's time at 256 bits once warm. In a fresh JVM the runs of 500 read about as slow as the mask
   until C2 had compiled the method that walks the words. The benchmark now has a table for each.
 
-The laptop readings are exploration, taken beside other loads. They choose nothing by themselves.
+The laptop readings are exploration, taken beside other loads. Two choices rest on them and on no
+runner: one pair at 512 bits, and the lane group's loop for the rows after the last whole word.
 No form is removed: the long entry still runs each by name.
 
 ### 9.3 Why the pass lost, from the machine code

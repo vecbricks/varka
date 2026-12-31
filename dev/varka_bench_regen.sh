@@ -333,7 +333,10 @@ echo
 # went into three committed files before anyone remarked on it.
 echo "== invariants =="
 gate_rc=0
-for f in ${wide_run:+"$wide"} ${narrow:+"$narrow_file"}; do
+for f in "$wide" "$narrow_file"; do
+  # Only what this run wrote.
+  { [ "$f" = "$wide" ] && [ "$wide_run" -eq 1 ]; } \
+    || { [ "$f" = "$narrow_file" ] && [ "$narrow" -eq 1 ]; } || continue
   [ -f "$f" ] || continue
   "$(dirname "$0")/varka_bench_gate.py" "$f" || gate_rc=1
 done

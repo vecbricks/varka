@@ -55,9 +55,9 @@ import org.apache.spark.sql.vectorized.{ArrowColumnVector, ColumnarBatch, Column
 /**
  * How the runner prepares the batch arguments of a time zone kernel: from the live rows of each
  * batch, afresh for each batch and each task, or not at all, and then the whole batch goes to the
- * row path under a reason of its own. No SQL expression makes such a kernel, so each test builds
- * the compile result by hand and drives an evaluator with it. Its zones and the expected rows are
- * `java.time`'s.
+ * row path under a reason of its own. Each test builds the compile result by hand and drives an
+ * evaluator with it, to choose the kernel's nodes, form and columns; the kernels of SQL queries are
+ * `VarkaTimestampZoneSuite`'s. The zones and the expected rows are `java.time`'s.
  */
 class VarkaBatchArgRunnerSuite extends SharedSparkSession with VarkaTestWatchdog {
 
@@ -210,8 +210,9 @@ class VarkaBatchArgRunnerSuite extends SharedSparkSession with VarkaTestWatchdog
     rows.zipWithIndex.map { case (v, i) => if (i % 3 == 1) None else v }
 
   /**
-   * Runs `body` in a task of its own, with a function that makes a batch of long columns. A null
-   * row holds a value near an end of a long, which no batch range may take in.
+   * Runs `body` in a task of its own, with a function that makes a batch of long columns, or of
+   * dates at the ordinals in `dates`. A null row holds a value near an end of its type, which no
+   * batch range may take in.
    */
   private def withTask(form: ZoneForm, dates: Set[Int] = Set.empty)(
       body: (Seq[Rows] => ColumnarBatch) => Unit): Unit = {

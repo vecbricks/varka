@@ -37,8 +37,8 @@ import jdk.incubator.vector.VectorSpecies;
  *
  * <p>It lives here rather than beside the engine's kernels for {@link SelectionVectorOps}'s
  * reason: the engine module is a test-scope dependency, and a kernel called from Scala on the
- * batch path has to be on the compile classpath. The shape is the engine's reference shape
- * ({@code DateVectorOps}): raw addresses in, the source validity dereferenced only when
+ * batch path has to be on the compile classpath. {@link #allWithin} has the engine's reference
+ * shape ({@code DateVectorOps}): raw addresses in, the source validity dereferenced only when
  * {@code 0 < nullCount < length}, a whole-lane-group loop to {@link VectorSpecies#loopBound}
  * and a masked epilogue in its own method. Null lanes are excluded from the check because their
  * data is undefined - a null offset must not condemn a batch - which is why the validity drives
