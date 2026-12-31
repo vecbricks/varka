@@ -20,6 +20,7 @@ package org.apache.spark.sql.execution
 import java.io.File
 import java.lang.foreign.{Arena, MemorySegment, ValueLayout}
 import java.nio.file.Files
+import java.util.concurrent.CountDownLatch
 
 import scala.collection.mutable
 import scala.jdk.CollectionConverters._
@@ -27,7 +28,7 @@ import scala.jdk.CollectionConverters._
 import org.apache.logging.log4j.Level
 import org.mockito.Mockito.{doAnswer, doThrow, mock, never, verify}
 
-import org.apache.spark.{SparkFunSuite, TaskContext}
+import org.apache.spark.{SparkFunSuite, SparkIllegalStateException, TaskContext}
 import org.apache.spark.sql.catalyst.expressions.{Add, Alias, AttributeReference, EvalMode,
   Expression, NamedExpression}
 import org.apache.spark.sql.catalyst.expressions.codegen.{VarkaExpressionCompiler, VarkaOutputSpec}
@@ -92,6 +93,40 @@ class VarkaEvaluatorComponentsSuite extends SparkFunSuite {
     // would have raised with the buffer still open had it closed before the second cleanup.
     assert(events.toSeq === Seq("close", "first", "second"))
     assert(ArrowUtils.rootAllocator.getAllocatedMemory === initial)
+  }
+
+  test("the task end waits for work on its memory by another thread, and refuses later work") {
+    // Catches: a task end that frees under the work, which here is an allocator closed with the
+    // buffer still in it, and work that starts after it.
+    val context = TaskContext.empty()
+    val ledger = new VarkaBatchLedger
+    val working, finish = new CountDownLatch(1)
+    @volatile var failure: Throwable = null
+    def start(body: => Unit): Thread = {
+      val thread = new Thread(() => {
+        TaskContext.setTaskContext(context)
+        try body catch { case e: Throwable => failure = e } finally TaskContext.unset()
+      })
+      thread.setDaemon(true)
+      thread.start()
+      thread
+    }
+    val reader = start(ledger.whileOpen { () =>
+      val buffer = ledger.allocator().buffer(1024)
+      working.countDown()
+      finish.await()
+      buffer.setLong(0, 1L)
+      buffer.close()
+    })
+    working.await()
+    val end = start(context.markTaskCompleted(None))
+    while (end.isAlive && end.getState != Thread.State.BLOCKED) Thread.sleep(1)
+    assert(end.isAlive, "the task end did not wait")
+    finish.countDown()
+    Seq(reader, end).foreach(_.join())
+    assert(failure === null)
+    start(ledger.whileOpen(() => fail("ran after the task"))).join()
+    assert(failure.isInstanceOf[SparkIllegalStateException], failure)
   }
 
   test("a close that re-enters the ledger does not skip the rest of the task end") {
