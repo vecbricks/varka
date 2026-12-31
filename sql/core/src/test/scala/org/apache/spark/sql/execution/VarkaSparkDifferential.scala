@@ -78,14 +78,15 @@ trait VarkaSparkDifferential extends QueryTest with VarkaSharedSessions with Var
    */
   private case class RecordedQuery(
       fixture: Option[String], view: DataFrame => DataFrame, whole: Boolean, query: String,
-      ansi: Boolean)
+      ansi: Boolean, zone: String)
 
   /** Where [[labelOf]] collects what the check sends to Spark, or None. */
   private var labelRecords: Option[scala.collection.mutable.ArrayBuffer[RecordedQuery]] = None
 
   private def recordSparkQuery(fixture: Option[String], view: DataFrame => DataFrame,
       whole: Boolean, query: String, ansi: Boolean): Unit =
-    labelRecords.foreach(_ += RecordedQuery(fixture, view, whole, query, ansi))
+    labelRecords.foreach(_ += RecordedQuery(fixture, view, whole, query, ansi,
+      spark.conf.get(SQLConf.SESSION_LOCAL_TIMEZONE.key)))
 
   /**
    * The label of a disagreement (VARKA-545): rerun A asks whether `recheck` - the very check that
@@ -148,14 +149,14 @@ trait VarkaSparkDifferential extends QueryTest with VarkaSharedSessions with Var
         }
         difference(on, off).isDefined
       }
-      withFloatingPruningOff(Seq(r.query)) {
+      withSessionZone(Some(r.zone))(withFloatingPruningOff(Seq(r.query)) {
         r.fixture match {
           case Some(fixture) =>
             cacheFixture(fixture, r.view)
             try run() finally uncacheFixture()
           case None => run()
         }
-      }
+      })
     }
   }
 
@@ -229,6 +230,13 @@ trait VarkaSparkDifferential extends QueryTest with VarkaSharedSessions with Var
   protected var comparedAgain = 0
   protected var twoPartitionsOnly = 0
 
+  /** Batches that kernels served and that they declined, over the checks' runs on Varka. */
+  protected var servedBatches = 0L
+  protected var declinedBatches = 0L
+
+  /** The outputs, by name, that a projection of the checks' runs on Varka gave to its kernels. */
+  protected val kernelOutputNames = scala.collection.mutable.Set.empty[String]
+
   /** How a check that met a raise is compared again, `-Dvarka.sparkfuzz.errorRerun`. */
   protected val errorRerun: VarkaErrorRerun =
     VarkaErrorRerun.fromProperty(sys.props.get(VarkaErrorRerun.PROPERTY).orNull)
@@ -237,11 +245,12 @@ trait VarkaSparkDifferential extends QueryTest with VarkaSharedSessions with Var
   private case class Counters(compared: Int, fused: Int, bothErrored: Int, filtered: Int,
       filteredNonEmpty: Int, pivotFiltered: Int, pivotFilteredNonEmpty: Int, forcedRuns: Int,
       forcedApplied: Int, comparedAgain: Int, twoPartitionsOnly: Int,
+      servedBatches: Long, declinedBatches: Long,
       errorsSeen: Map[(String, String, String), Int])
 
   private def counters: Counters = Counters(compared, fused, bothErrored, filtered,
     filteredNonEmpty, pivotFiltered, pivotFilteredNonEmpty, forcedRuns, forcedApplied,
-    comparedAgain, twoPartitionsOnly, errorsSeen.toMap)
+    comparedAgain, twoPartitionsOnly, servedBatches, declinedBatches, errorsSeen.toMap)
 
   /**
    * Runs `body` with every counter of the census put back afterwards, so that the checks a
@@ -269,6 +278,8 @@ trait VarkaSparkDifferential extends QueryTest with VarkaSharedSessions with Var
     forcedApplied = c.forcedApplied
     comparedAgain = c.comparedAgain
     twoPartitionsOnly = c.twoPartitionsOnly
+    servedBatches = c.servedBatches
+    declinedBatches = c.declinedBatches
     errorsSeen.clear()
     errorsSeen ++= c.errorsSeen
   }
@@ -283,14 +294,32 @@ trait VarkaSparkDifferential extends QueryTest with VarkaSharedSessions with Var
 
   /**
    * `sql`'s outcome on `session`, as [[VarkaSparkFuzz.outcome]] gives it, and the residual
-   * entries the Varka nodes of the plan it ran with reported.
+   * entries the Varka nodes of the plan it ran with reported. Their batches are counted, and the
+   * outputs their kernels hold are noted.
    */
   private def outcomeAndResidual(session: SparkSession, sql: String): (Outcome, Long) = {
     val df = session.sql(sql)
     val out = observed(outcomeOf(df))
-    val residual = Try(collect(df.queryExecution.executedPlan) { case v if isVarkaNode(v) => v }
-      .flatMap(_.metrics.get("numResidualEntries")).map(_.value).sum).getOrElse(0L)
-    (out, residual)
+    val nodes = Try(collect(df.queryExecution.executedPlan) { case v if isVarkaNode(v) => v })
+      .getOrElse(Nil)
+    def total(name: String): Long = nodes.flatMap(_.metrics.get(name)).map(_.value).sum
+    servedBatches += total("numVarkaBatches")
+    declinedBatches += total("numFallbackBatchesDeclined")
+    kernelOutputNames ++= nodes.flatMap(fusedNames)
+    (out, total("numResidualEntries"))
+  }
+
+  /** The names of the outputs that a Varka projection does not leave to the row engine. */
+  private def fusedNames(node: SparkPlan): Seq[String] = {
+    def fused(c: java.util.Optional[PartialVarkaProjection]): Seq[String] =
+      c.toScala.toSeq.flatMap(p => node.output.zipWithIndex.collect {
+        case (a, k) if !p.declines.containsKey(k) => a.name
+      })
+    node match {
+      case p: VarkaColumnarToRowExec => fused(p.classification)
+      case p: VarkaProjectExec => fused(p.classification)
+      case _ => Nil
+    }
   }
 
   /**
@@ -323,7 +352,7 @@ trait VarkaSparkDifferential extends QueryTest with VarkaSharedSessions with Var
    * a pivot is returned as it is.
    */
   protected def rectify(c: Case): Case = c.pivot match {
-    case Some(row) if c.conjuncts.nonEmpty =>
+    case Some(row) if c.conjuncts.nonEmpty => withSessionZone(c.zone) {
       spark.sql(fixtureRows(Seq(rowText(row)))).createOrReplaceTempView("fzp")
       try withAnsi(c.ansi) {
         c.copy(conjuncts = c.conjuncts.flatMap { cj =>
@@ -335,6 +364,7 @@ trait VarkaSparkDifferential extends QueryTest with VarkaSharedSessions with Var
       } finally {
         spark.catalog.dropTempView("fzp")
       }
+    }
     case _ => c
   }
 
@@ -592,7 +622,8 @@ trait VarkaSparkDifferential extends QueryTest with VarkaSharedSessions with Var
    * answers must agree. How the runs went is added to `counts`.
    */
   protected def warmedDisagreement(
-      c: Case, later: Vector[Vector[String]], counts: WarmedCounts): Option[String] = {
+      c: Case, later: Vector[Vector[String]], counts: WarmedCounts): Option[String] =
+      withSessionZone(c.zone) {
     val query = c.query
     // The outputs over the pivot row alone, by the row engine, asked once for every run.
     lazy val pivotAlone = c.pivot.filter(_ => c.where.isDefined).map { row =>

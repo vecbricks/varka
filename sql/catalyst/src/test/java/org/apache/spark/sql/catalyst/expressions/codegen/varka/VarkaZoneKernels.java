@@ -30,6 +30,7 @@ import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.BiFunction;
@@ -41,6 +42,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.VarkaGeneratedClassLoad
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaBatchArgs.Program;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChronoZoneFixtures.RuleSet;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.ZoneForm;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaKernelChecks.LongBatch;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaKernelChecks.ValidityFill;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.ColumnRef;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LaneType;
@@ -256,11 +258,16 @@ final class VarkaZoneKernels {
       List<Program> programs, int longArgs) {
 
     static Kernel of(Rule rule, ZoneForm form, VarkaEmitOptions base) {
+      return of(rule.root(), 1, form, base);
+    }
+
+    static Kernel of(VarkaVectorIR root, int numInputs, ZoneForm form, VarkaEmitOptions base) {
       VarkaEmitOptions options = base.withZoneForm(form);
-      List<VarkaVectorIR> roots = List.of(rule.root());
+      List<VarkaVectorIR> roots = List.of(root);
       List<Program> programs = VarkaBatchArgs.layout(roots, 0, options);
       Program last = programs.getLast();
-      var loaded = VarkaEmitterFixtures.load(VarkaEmitterFixtures.emit(roots, 1, 0, options));
+      var loaded =
+          VarkaEmitterFixtures.load(VarkaEmitterFixtures.emit(roots, numInputs, 0, options));
       return new Kernel(form, loaded.kernel(), loaded.loader(), programs,
           last.first() + last.count());
     }
@@ -285,18 +292,60 @@ final class VarkaZoneKernels {
       if (zone == null) {
         throw new IllegalStateException("no zone data serves " + zoneId);
       }
-      int steps = kernel.form().steps();
-      if (least < LEAST || greatest > GREATEST) {
-        return false;
-      }
-      for (Program p : kernel.programs()) {
-        if (zone.changes(least, greatest) > steps) {
-          return false;
-        }
-        zone.toLocalArgs(least, greatest, steps, longArgs, p.first());
-      }
-      return true;
+      return kernel.programs().stream().allMatch(
+          p -> fill(p, zone, kernel.form().steps(), least, greatest, longArgs));
     };
+  }
+
+  /** Writes one program's arguments for the operands from {@code least} to {@code greatest}. */
+  static boolean fill(Program program, VarkaZoneData zone, int steps, long least, long greatest,
+      long[] longArgs) {
+    if (least < LEAST || greatest > GREATEST) {
+      return false;
+    }
+    VarkaZoneData data = VarkaBatchArgs.dataOf(program.node(), zone);
+    if (data.changes(least, greatest) > steps) {
+      return false;
+    }
+    data.toLocalArgs(least, greatest, steps, longArgs, program.first());
+    return true;
+  }
+
+  private static final Map<String, VarkaZoneData> DATA = new ConcurrentHashMap<>();
+
+  /** Production's data of {@code zoneId}. */
+  static VarkaZoneData data(String zoneId) {
+    return DATA.computeIfAbsent(zoneId, id ->
+        Objects.requireNonNull(VarkaChronoZone.PROVIDER.of(id), "no zone data serves " + id));
+  }
+
+  /**
+   * The {@code longArgs} of {@code batch}: {@code literals}, then the arguments of each program
+   * from the live rows of its operand, a column. Null if some program's range has too many changes.
+   */
+  static @Nullable long[] batchArgs(List<Program> programs, int steps, List<String> zoneIds,
+      long[] literals, LongBatch batch) {
+    long[] args = VarkaBatchArgs.argsLength(literals, literals.length, programs);
+    Arrays.fill(args, literals.length, args.length, UNWRITTEN);
+    for (Program p : programs) {
+      int column = VarkaBatchArgs.operandColumn(p.node());
+      long least = Long.MAX_VALUE;
+      long greatest = Long.MIN_VALUE;
+      boolean live = false;
+      for (int i = 0; i < batch.length(); i++) {
+        if (!batch.nulls()[column][i]) {
+          live = true;
+          least = Math.min(least, batch.data()[column][i]);
+          greatest = Math.max(greatest, batch.data()[column][i]);
+        }
+      }
+      if (!live) {
+        VarkaBatchArgs.neutral(p, args);
+      } else if (!fill(p, data(zoneIds.get(p.node().zone())), steps, least, greatest, args)) {
+        return null;
+      }
+    }
+    return args;
   }
 
   static final Filler PRODUCTION = production(VarkaChronoZone.PROVIDER);

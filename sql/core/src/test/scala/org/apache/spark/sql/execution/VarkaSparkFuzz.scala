@@ -25,7 +25,8 @@ import com.fasterxml.jackson.databind.ObjectMapper
 import org.apache.spark.SparkThrowable
 import org.apache.spark.sql.{DataFrame, SparkSession}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.{VarkaCatalystGrammar,
-  VarkaShrinker}
+  VarkaIrGrammar, VarkaShrinker}
+import org.apache.spark.sql.catalyst.util.DateTimeUtils
 
 /**
  * The pure parts of the random differential against vanilla Spark (VARKA-262): a case, its
@@ -40,8 +41,9 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.{VarkaCatalystGra
  */
 object VarkaSparkFuzz {
 
-  /** One row of the coverage table. */
-  final case class CoverageRow(sql: String, executable: String, form: String)
+  /** One row of the coverage table; `zoned` if its switches hold the zone family's. */
+  final case class CoverageRow(sql: String, executable: String, form: String,
+      zoned: Boolean = false)
 
   /**
    * A conjunct of the `WHERE`, possibly negated, or - rectified against a pivot row whose value of
@@ -59,7 +61,8 @@ object VarkaSparkFuzz {
    * filtered query must return it. A `force` is the output forced to decline in a third run on
    * Varka (VARKA-296). `trees` maps the text of each output or conjunct drawn from
    * `VarkaCatalystGrammar` to its tree (VARKA-298), which is what lets the shrinker reduce inside
-   * it; an output or conjunct not in it is a coverage row, reduced only as a whole.
+   * it; an output or conjunct not in it is a coverage row, reduced only as a whole. `zone` is the
+   * session time zone of both engines (VARKA-684), or None for the sessions' own.
    */
   final case class Case(
       outputs: Vector[String],
@@ -69,7 +72,8 @@ object VarkaSparkFuzz {
       ansi: Boolean,
       pivot: Option[Vector[String]] = None,
       force: Option[Int] = None,
-      trees: Map[String, VarkaCatalystGrammar.Node] = Map.empty) {
+      trees: Map[String, VarkaCatalystGrammar.Node] = Map.empty,
+      zone: Option[String] = None) {
 
     def select: String = outputs.zipWithIndex.map { case (o, k) => s"$o AS c$k" }.mkString(", ")
 
@@ -157,8 +161,15 @@ object VarkaSparkFuzz {
    */
   def coverageRows(file: java.io.File): Seq[CoverageRow] =
     new ObjectMapper().readTree(file).get("expressions").elements().asScala.toSeq.map { e =>
-      CoverageRow(e.get("sql").asText(), e.get("executable").asText(), e.get("form").asText())
+      CoverageRow(e.get("sql").asText(), e.get("executable").asText(), e.get("form").asText(),
+        e.get("switches").elements().asScala.exists(_.asText() == ZoneFamily))
     }
+
+  /**
+   * The switch of the zone family. Most of its rows read the session time zone's offsets; a few
+   * name their zone, or, as a cut to the second does, need none.
+   */
+  private val ZoneFamily = "spark.sql.codegen.varka.family.zone.enabled"
 
   /** The families the coverage table names, which the expected-errors list's rows cite. */
   def coverageFamilies(file: java.io.File): Set[String] =
@@ -354,8 +365,39 @@ object VarkaSparkFuzz {
     // A pivot (VARKA-297) on every third composition with a filter; the conjuncts are rectified
     // against it by the suite, which has the row engine to ask.
     val pivot = if (conjuncts.nonEmpty && iteration % 3 == 1) Some(pick(rnd, data)) else None
-    Case(outputs, conjuncts, op, data, ansi, pivot)
+    val c = Case(outputs, conjuncts, op, data, ansi, pivot, zone = Some(zoneOf(seed, iteration)))
+    if (zoneComposition(c, iteration)) withZoned(c, rows, seed, iteration) else c
   }
+
+  /** The session time zones a composition runs under. */
+  val Zones: Seq[String] = VarkaIrGrammar.FUZZ_ZONES.asScala.toSeq
+
+  /** The zone of composition `iteration`: every seven in a row take every zone, in one order. */
+  private def zoneOf(seed: Long, iteration: Int): String =
+    new Random(seed ^ ZoneSalt).shuffle(Zones).apply(iteration % Zones.size)
+
+  /**
+   * Whether `c`, composition `iteration`, is a zone composition, which has an output of the zone
+   * family whatever its other rows are: seven in a row of every twenty-eight, less those whose
+   * zone has one offset for ever. The columns that the family's rows read in a zone lie in one
+   * year, whose changes a kernel covers.
+   */
+  def zoneComposition(c: Case, iteration: Int): Boolean =
+    (iteration / Zones.size) % 4 == 0 &&
+      c.zone.exists(z => !DateTimeUtils.getZoneId(z).getRules.isFixedOffset)
+
+  /**
+   * `c` with one more projection, a coverage row of the zone family, at a random place.
+   * Both draws come from a stream of their own, so the rest of `c` is what it was without them.
+   */
+  private def withZoned(c: Case, rows: Seq[CoverageRow], seed: Long, iteration: Int): Case = {
+    val own = new Random(seed * 1000003L + iteration + ZoneSalt)
+    val zoned = pick(own, rows.filter(r => r.zoned && r.form == "projection"))
+    c.copy(outputs = c.outputs.patch(own.nextInt(c.outputs.size + 1), Seq(zoned.executable), 0))
+  }
+
+  /** Separates the zones' streams from the others (VARKA-684). */
+  private val ZoneSalt = 0x684684684L
 
   /**
    * Whether composition `iteration` adds nested trees (VARKA-298): half of them, five in a row and
@@ -669,6 +711,8 @@ object VarkaSparkFuzz {
    * options it was found under that differ from the run's own, as `name=value[,name=value]`
    * (`VarkaMatrixRuns.parseOver`), which the replay applies over the options it runs with. `label`
    * is the disagreement's class under the rerun (VARKA-545), absent in files written before it.
+   * `zone` is the session time zone it was found under (VARKA-684); a file with none replays under
+   * the sessions' own.
    */
   final case class Reproducer(
       status: String,
@@ -681,7 +725,8 @@ object VarkaSparkFuzz {
       pivot: Option[String] = None,
       force: Option[Int] = None,
       options: Option[String] = None,
-      label: Option[String] = None)
+      label: Option[String] = None,
+      zone: Option[String] = None)
 
   def render(r: Reproducer): String =
     s"""-- VARKA-262 reproducer
@@ -692,7 +737,8 @@ object VarkaSparkFuzz {
        |-- select: ${r.select}
        |-- where: ${r.where.getOrElse("")}${r.pivot.map(p => s"\n-- pivot: $p").getOrElse("")}${
       r.force.map(k => s"\n-- force: $k").getOrElse("")}${
-      r.options.map(o => s"\n-- options: $o").getOrElse("")}
+      r.options.map(o => s"\n-- options: $o").getOrElse("")}${
+      r.zone.map(z => s"\n-- zone: $z").getOrElse("")}
        |-- fixture
        |${r.fixture}
        |-- query
@@ -719,8 +765,9 @@ object VarkaSparkFuzz {
     val label = lines.collectFirst {
       case l if l.startsWith("-- label: ") => l.substring(10).trim
     }
+    val zone = lines.collectFirst { case l if l.startsWith("-- zone: ") => l.substring(9).trim }
     Reproducer(header("status"), header("note"), header("ansi").toBoolean, header("kind"),
       header("select"), if (where.isEmpty) None else Some(where),
-      lines.slice(f + 1, q).mkString("\n"), pivot, force, options, label)
+      lines.slice(f + 1, q).mkString("\n"), pivot, force, options, label, zone)
   }
 }

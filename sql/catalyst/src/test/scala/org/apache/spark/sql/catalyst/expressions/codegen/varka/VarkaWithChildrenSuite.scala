@@ -66,9 +66,11 @@ class VarkaWithChildrenSuite extends SparkFunSuite {
       val decimal = drawDecimalShape(shapeRandom(DECIMAL_FUZZ_SEED, k))
       val wide = drawWideProductShape(shapeRandom(WIDE_PRODUCT_FUZZ_SEED, k))
       val scaleDown = drawScaleDownShape(shapeRandom(SCALE_DOWN_FUZZ_SEED, k))
+      val zone = drawZoneShape(shapeRandom(ZONE_FUZZ_SEED, k))
       val drawn = int.roots.asScala ++ long.roots.asScala ++ mixed.roots.asScala ++
         narrow.roots.asScala ++ nulling.roots.asScala ++ nullingLong.roots.asScala ++
-        decimal.roots.asScala ++ wide.roots.asScala ++ scaleDown.roots.asScala
+        decimal.roots.asScala ++ wide.roots.asScala ++ scaleDown.roots.asScala ++
+        zone.roots.asScala
       for (root <- drawn; node <- nodes(root)) {
         val rebuilt = VarkaVectorIR.withChildren(node, VarkaVectorIR.childrenOf(node): _*)
         assert(rebuilt == node, s"${VarkaVectorIR.canonical(node)} rebuilt as " +
@@ -105,9 +107,6 @@ class VarkaWithChildrenSuite extends SparkFunSuite {
       "CanonicalFloat" - "ConvertLane" -
       "HashStep" - "CanonicalBits" - "ReinterpretLane" - "InterleaveDecimal" -
       "CrossLane" - // the crossing is drawn from 343a5
-      "ToLocal" - // no draw fills batch arguments yet (VARKA-684); rebuilt directly below
-      "ToInstant" - // the same (VARKA-690)
-      "ToInstantKept" - // the same (VARKA-690)
       "IsNull"
     assert(undrawn.isEmpty, s"the grammars never drew: ${undrawn.toSeq.sorted.mkString(", ")}")
   }
