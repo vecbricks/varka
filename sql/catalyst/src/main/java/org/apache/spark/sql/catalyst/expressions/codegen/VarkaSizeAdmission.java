@@ -27,6 +27,7 @@ import scala.util.control.NonFatal;
 
 import org.apache.spark.internal.SparkLogger;
 import org.apache.spark.internal.SparkLoggerFactory;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaBatchArgs;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitDeclined;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaErrorContext;
@@ -36,6 +37,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaReproduction
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaShapeCache;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaShapeKey;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaZoneLadder;
 import org.apache.spark.sql.internal.SQLConf;
 
 /**
@@ -95,8 +97,13 @@ final class VarkaSizeAdmission {
     // Asked with the budget off as well: the legacy form is built once and never measured, so
     // the only decline it can give is the class-file cap's, and that one is worth a residual at
     // plan time rather than a per-task fallback on the executor (VARKA-219.md 10).
+    // A kernel with a time zone node is built under a rung of the ladder, never under the ladder
+    // itself: asked under the form it is emitted as, the bytes built here are the widest rung's.
+    VarkaEmitOptions asked = VarkaBatchArgs.zonesNeeded(fused.outputs()) > 0
+        ? options.withZoneForm(VarkaZoneLadder.emitted(options))
+        : options;
     VarkaShapeKey key = new VarkaShapeKey(fused.outputs(), fused.inputOrdinals().size(),
-        fused.numLiterals(), options,
+        fused.numLiterals(), asked,
         VarkaKernelWarmup.warms(SQLConf.get().varkaWarmupEnabled()));
     try {
       VarkaShapeCache.admit(key);

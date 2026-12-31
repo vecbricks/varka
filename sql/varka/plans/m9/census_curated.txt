@@ -222,7 +222,7 @@ time_minus_time|SubtractTimes|datetime|time|dt|time|done||
 time_plus_dt|TimeAddInterval|datetime|time,dt|time|time,dt~|done||fused in `t + INTERVAL '0 00:00:00' DAY TO SECOND`
 date_plus_ym|DateAddYMInterval|datetime|date,ym|date|date,ym|done||
 datetime_sub|DatetimeSub|datetime|date,ntz,ltz,IVL|date,ntz,ltz|date,ym,ntz,dt|semantics|339,671|the wrapper over the subtraction forms; coverage fuses `ntz - dt` and `ntz - ym`; ltz is row 671's
-ntz_plus_dt|TimestampAddInterval|datetime|ntz,ltz,dt|ntz,ltz|ntz,dt|semantics|339,671|UTC, so plain arithmetic; exact or raise; ltz is row 671's
+ntz_plus_dt|TimestampAddInterval|datetime|ntz,ltz,dt|ntz,ltz|ntz,dt,ltz^|semantics|339,671,690|UTC, so plain arithmetic; exact or raise; ltz fuses a literal interval alone, `ltzy + INTERVAL '1' DAY` (VARKA-690), a column is row 671's
 ntz_plus_ym|TimestampAddYMInterval|datetime|ntz,ltz,ym|ntz,ltz|ntz,ym|semantics|339,671|calendar months on the date part; ltz is row 671's
 timestampadd|TimestampAdd|datetime|bigint,ntz,ltz|ntz,ltz|bigint,ntz|semantics|339,671|units up to a week are arithmetic, months and years calendar; ltz is row 671's
 timestampdiff|TimestampDiff|datetime|ltz|bigint||semantics|671|whole units between two local times in the session zone; built by the parser, registered as internal

@@ -111,6 +111,8 @@ public abstract class VarkaTimestampBaselineBase extends VarkaSqlBenchmarkBase {
     TS("timestamp_micros(%s)"),
     NTZ("timestampadd(MICROSECOND, %s, TIMESTAMP_NTZ '1970-01-01 00:00:00')"),
     DATE("date_from_unix_date(cast(%s div 86400000000L as int))"),
+    /** The time of day in UTC. */
+    TIME("time_from_micros(pmod(%s, 86400000000L))"),
     MICROS("%s"),
     MILLIS("%s div 1000L"),
     SECONDS("%s div 1000000L"),
@@ -240,6 +242,26 @@ public abstract class VarkaTimestampBaselineBase extends VarkaSqlBenchmarkBase {
           }
         }
       }
+    }
+    return out;
+  }
+
+  /**
+   * The forms, as {@code forms()} writes them, that a session refusing two-lane conditions leaves
+   * to the row path under {@link #DST}: their kernels resolve a local time by the gap's end or by
+   * a kept offset, which gains nothing at two long lanes (VARKA-690).
+   */
+  static final List<String> TWO_LANE_REFUSED_DST =
+      List.of("CAST(d@ AS TIMESTAMP)", "ts@ + INTERVAL '1' DAY");
+
+  /** {@code all} as a session plans it that refuses two-lane conditions where {@code declines}. */
+  static List<Timed> refusing(List<Timed> all, boolean declines) {
+    var out = new ArrayList<Timed>();
+    for (Timed t : all) {
+      boolean refused = declines && t.zone().equals(DST) && TWO_LANE_REFUSED_DST.stream()
+          .anyMatch(f -> t.title().startsWith("TIMESTAMP " + f.replace("@", "") + ", "));
+      out.add(refused
+          ? new Timed(t.zone(), t.title(), t.query(), Fusion.NONE, BatchCheck.KERNEL) : t);
     }
     return out;
   }

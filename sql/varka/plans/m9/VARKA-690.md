@@ -36,13 +36,19 @@ The base is row 657's part D. Where this section and a later one differ, this on
    therefore be planted in `lo[i]` (set to `hi[i]`), and not in `after[i]`.
 5. **`VarkaBatchArgs.stepWidth`** says how many arguments a step has: 2, 3 or 4. The count, the
    arguments of a batch with no live row and the running sum all read it.
-6. **Rows 684, 685, 686 and 688 are not in this base.** So parts e to i cannot start. There is no
-   ladder and no table form: step 8 of 5.1 and the ladder's stop of 5.2 fall away, and
-   `readsLocalLine`, which only the ladder calls, is row 685's to add.
-   Row 685's parts a and b, built beside this one, move the lookup of a program's zone into
-   `VarkaEvaluatorBase.zonesOf`. Whichever merges second wraps the data there: `zones[i] =
-   VarkaBatchArgs.dataOf(layout.get(i).node(), zone)`. The ranges and the fill then both read the
-   view. The new test of `VarkaBatchArgRunnerSuite` fails if the wrap is lost.
+6. **Row 685's ladder came in after part d,** by a merge into `varka-690d-ntz-cast`; rows 684, 686
+   and 688 did not. `VarkaEvaluatorBase.zonesOf` wraps each zone's data by
+   `VarkaBatchArgs.dataOf`, so the ranges that choose a form and the runner that fills its arguments
+   both read the local line, where the view's 36 hours are the limit at the ends of a long. The
+   ladder reaches eight steps for these nodes too, so no stop of 5.2 is needed: `readsLocalLine`
+   is for row 686, whose table reads instants alone. One test of `VarkaBatchArgRunnerSuite` holds
+   the form of a batch across a gap and across an overlap, for each rule.
+   Row 688's parts a to d are under parts e and f. Its `VarkaOperandRange` widens the range of a
+   `ToInstant` and of a `ToInstantKept` by 18 hours each way over any operand it has a rule for,
+   and its tests hold every value to that, so parts e and f add no rule.
+   One test of its suite holds the range of the whole tree of `ts + INTERVAL '1' DAY`. That range
+   is the instants' moved by the days and 36 hours wider each way, so a batch may be counted across
+   a change that no row reaches. It then runs a wider form, or declines, and no answer changes.
 7. **`VarkaLaneTypeSuite` emits each node under the default form, `STEPS_2`.** Parts a and b give
    the new records the form `ONE` there, and part c takes that away.
 8. **Part c's tests are in `VarkaLocalLineSuite`,** the suite of these nodes, and not in
@@ -68,6 +74,17 @@ The base is row 657's part D. Where this section and a later one differ, this on
     subtracts an offset. With steps, `GAP_END` moves a time in a gap to the gap's end first. The
     interval still holds, since the instant is then between the local time less the later offset
     and less the earlier one: `range_analysis.smt2`, three checks, z3 and cvc5.
+12. **`toLocal` and `toInstant` are one method underneath,** `VarkaZoneCompiler.converted`, and not
+    two bodies kept alike (4.10). Row 688's part c changes the test of a computed operand there
+    once, for both directions. The way back declines with the way there's texts, so an operand off
+    its lane is "a timestamp operand that is not on the long lane" and not the text of 4.10.
+13. **The declines of this cast leave `VarkaZonedDeclines`** and its suite, as row 657's part D did
+    for the cast to `DATE`; 4.11 had them stay, unreached.
+14. **Under UTC the cast of a bare column is a copy of the column,** a fused output that no family's
+    switch declines, as other casts that change only a type are.
+13. **`ts` plus days is one sum in every zone of one offset,** and not under UTC alone (4.10, 5.6):
+    a calendar day is 24 hours there. With the two folds of the plan, `minute(ts + INTERVAL '1'
+    DAY)` under `+05:30` was deeper than the emitter's limit and stayed on the row path.
 
 ## 1. What this row is
 
@@ -2215,8 +2232,34 @@ Part c built on `varka-690c-steps` on 27 December 2026: the steps of the three r
 a step, by section 0's lowering. Five tests of `VarkaLocalLineSuite` run them over fifteen years of
 eleven zones and two fixed offsets, over days added before and after each change, over steps set by
 hand and at two, four and eight lanes; one more pins the lane calls. On 29 December the branch was
-merged onto part b, and the suites of parts a and b pass on the laptop with it. Owed: the code lengths of the loops, which a first run prints, and the eight steps at two
-lanes, whose nodes `VARKA-679.md` 4.0d, finding 11, asks to count before a two-lane form is built.
+merged onto part b, and the suites of parts a and b pass on the laptop with it. Owed: the code
+lengths of the loops, which a first run prints, and the eight steps at two lanes, whose nodes
+`VARKA-679.md` 4.0d, finding 11, asks to count before a two-lane form is built.
+
+Part d built on `varka-690d-ntz-cast` on 27 December 2026: `CAST(TIMESTAMP_NTZ AS TIMESTAMP)` fuses
+in the three modes, with two coverage rows over the new column `ntzy`, the decline by name of the
+gap's end on a host of two long lanes, which no expression reaches yet, four tests of the compiler,
+five of `VarkaTimestampZoneSuite` and one of the queries suite. On 29 December the branch was merged
+onto row 685's part c, and these suites pass on the laptop, with the IR fuzzer.
+Owed: the regeneration with `casts_fused.tsv` and the census among its files; Spark's three cast
+suites under Varka; `VarkaWarmupReachSuite`; the option matrix under `zoneForm=ONE`, which says
+which tests need a skip line; and the measurement, part i's.
+
+Part e built on `varka-690e-date-cast` on 27 December 2026: `CAST(DATE AS TIMESTAMP)` fuses in the
+three modes by the gap's end over the day's midnight, and with it a comparison of a `DATE` and a
+`TIMESTAMP`. `VarkaZonedDeclines` has no text for row 690 any more. On a host of two long lanes the
+cast declines by name in a zone with changes, and the baselines' `refusing` lists it so. Two
+coverage rows over the new column `dy`, two tests of the compiler and four of
+`VarkaTimestampZoneSuite`, over every day of sixteen years, `Africa/Cairo` 2023 among them. They
+pass on the laptop since 29 December. Owed: as part d.
+
+Part f built on `varka-690f-plus-days` on 27 December 2026: `ts` plus a literal day-time interval
+fuses for whole days in both signs, with a time part or without, by the tree of 4.10. Two coverage
+rows, three tests of the compiler, one of the range, four of `VarkaTimestampZoneSuite` with
+`hour(ts + INTERVAL '1' DAY)` among them, and one of the queries suite. They pass on the
+laptop since 29 December. Owed: as part d; and the curated census line of `ntz_plus_dt`, which quotes a coverage
+row that the regeneration writes: `~/varka-ops/state/varka-690f-census.py` edits it, after row
+688's patch of the same line.
 
 ## 12. Seams with the plans written beside this one
 

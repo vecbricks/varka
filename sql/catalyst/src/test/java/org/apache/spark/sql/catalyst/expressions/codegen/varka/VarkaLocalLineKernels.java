@@ -103,6 +103,7 @@ public final class VarkaLocalLineKernels {
       // Midnights skipped and midnights repeated.
       new ZoneYear("America/Sao_Paulo", 2018),
       new ZoneYear("Asia/Beirut", 2021),
+      new ZoneYear("Africa/Cairo", 2023),
       new ZoneYear("America/Havana", 2021),
       // A midnight inside a gap, half an hour from its end.
       new ZoneYear("America/Toronto", 1919),

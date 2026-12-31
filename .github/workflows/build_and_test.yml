@@ -161,11 +161,13 @@ jobs:
             transpile=false
             static_only=false
             if [ -n "$VARKA_DIFF_BASE" ] && [ -n "$VARKA_DIFF_HEAD" ]; then
-              changed_files=$(git diff --name-only "$VARKA_DIFF_BASE" "$VARKA_DIFF_HEAD" 2>/dev/null)
+              changed_files=$(git diff --name-only --no-renames "$VARKA_DIFF_BASE" \
+                "$VARKA_DIFF_HEAD" 2>/dev/null)
             else
-              changed_files=$(git diff --name-only "$APACHE_SPARK_REF" \
+              changed_files=$(git diff --name-only --no-renames "$APACHE_SPARK_REF" \
                 "${VARKA_DIFF_HEAD:-HEAD}" 2>/dev/null)
             fi
+            # A moved file is listed by its old path too, which a suite may still read.
             # Printed because its size is the tell. The first form is the pull request's own
             # change - the branch's head, not its merge with master (VARKA-590), against its merge
             # base with Varka's master, both set by checkout-and-sync. The second is the fallback
@@ -2149,6 +2151,8 @@ jobs:
         python3 dev/varka_bench_cpu_retry.py --selftest
         python3 dev/varka_matrix_stragglers.py --selftest
         python3 dev/varka_cpu_class.py --selftest
+        python3 dev/varka_never_slower.py --selftest
+        python3 dev/varka_never_slower.py lint
         python3 dev/varka_bench_sections.py --selftest
         python3 dev/varka_bench_diff.py --selftest
         dev/varka_bench_regen.sh --selftest

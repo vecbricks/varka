@@ -629,6 +629,16 @@ private object VarkaCoverageDifferentialSuite {
   val instantOf2021: String =
     "timestamp_micros(1609459200000000L + pmod(i, 12) * 2629800000000L + time_to_micros(t))"
 
+  /**
+   * A local time of 2021 from the same columns, null where one of them is: a day of twelve, thirty
+   * days apart from the first of January, at the time `t` (VARKA-690).
+   */
+  val localTimeOf2021: String =
+    "CAST(date_add(DATE'2021-01-01', pmod(i, 12) * 30) AS TIMESTAMP_NTZ) + (t - TIME'00:00:00')"
+
+  /** The day of [[localTimeOf2021]], null where `i` is. */
+  val dayOf2021: String = "date_add(DATE'2021-01-01', pmod(i, 12) * 30)"
+
   /** How many values each floating column picks from: `floatingColumns`' lists. */
   val floatingPicks: Int = 10
 
@@ -769,7 +779,9 @@ private object VarkaCoverageDifferentialSuite {
    * or both bigints are, which leaves rows where only `d9`, only `d9s4` or only `d16s9` is.
    * `ts` and `ts2` are the instants of the same counts as `ntz` and `ntz2`, built by
    * `timestamp_micros`, which reads no time zone (VARKA-656).
-   * `ltzy` is [[instantOf2021]] (VARKA-657), read in the session time zone by the zoned rows.
+   * `ltzy` is [[instantOf2021]] (VARKA-657), read in the session time zone by the zoned rows,
+   * and `ntzy` is [[localTimeOf2021]], a local time that those rows turn into an instant, as
+   * they do `dy`, [[dayOf2021]].
    * The 128-bit pair's columns (VARKA-359) are derived from both bigints, so their two words
    * both carry bits: `d38` and `d3810` from `l` and `l2`, `d38b` the other way round, null where
    * their first bigint is; `d19` is `l` plus a thirteenth of it, so that near the bigint's
@@ -814,6 +826,8 @@ private object VarkaCoverageDifferentialSuite {
        |       ${ltz("d", "t")} AS ts,
        |       ${ltz("d2", "t2")} AS ts2,
        |       $instantOf2021 AS ltzy,
+       |       $localTimeOf2021 AS ntzy,
+       |       $dayOf2021 AS dy,
        |       $floating,
        |       ${decimalColumns(d9s4Unscaled, wideDecimals).mkString(",\n       ")}
        |FROM VALUES ${withIds.mkString(",\n  ")}

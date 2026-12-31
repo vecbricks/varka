@@ -63,7 +63,7 @@ public interface VarkaZoneNodes {
 
     @Override
     public VarkaNodeProps props() {
-      // The weight is the default form's; VarkaEmitBudget.weightOf weighs the options' own. The
+      // The weight is the admission form's; VarkaEmitBudget.weightOf weighs the options' own. The
       // word is the instant's.
       return new VarkaNodeProps(NEVER, false, STRICT,
           VarkaZoneLowering.laneCalls(this, VarkaEmitOptions.DEFAULTS), getClass().getSimpleName(),

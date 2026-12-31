@@ -1045,3 +1045,42 @@ rows of `java.time` from the row path. The suite's evaluator has none and answer
 `vechrono` measures a call's range once too, before it chooses a form (`ZoneOffsets.choose`). Both
 count what a null row holds for nothing. There a range that no form of steps covers goes a row at a
 time inside the library; here the evaluator declines the batch.
+
+### Part c, built on `varka-685c-ladder`, 27 December 2026
+
+The greps of 5.3 B0 hold but for three: `zoneStepMask` does not exist, so `widest` takes
+`declineTwoLaneConditions()` alone (the option `zoneStep`, which the plan did not know, is how a
+step is written and masks under both its values); `dev/varka_matrix.sh --list` builds with sbt and
+was not run; and the emitter's budget reads no `zoneForm` of its own, so the weight of 1, 5 or 17
+comes from `VarkaZoneLowering.laneCalls`, which takes `emitted(options)`.
+
+Differences from the plan:
+
+- **A form that fails to emit leaves the others serving** (4.5 sends every later batch to the row
+  path). A batch takes the least rung that covers it and emits, a wider one where a narrower
+  fails; where none that covers it emits, that batch takes the row path. `canRun` holds while
+  any form can be built, and `emissionFailed()` means that none can. A task counts one emission
+  failure however many forms fail. The zones are looked up once, ahead of any class, and one that
+  is not served ends the ladder at once.
+- The size admission asks a kernel with a zone node under `emitted(options)`, so that the plan
+  builds the widest rung's bytes and no class under `LADDER`. Where the ladder stops at two steps
+  the widest rung is not the one run, and its admitted bytes expire unused.
+- The serve path asks `batchHasKernel()`, not `emissionFailed()`, after `kernelReady`.
+- The loops over `ZoneForm.values()` in the catalyst suites of rows 682 and 678 walk `RUNGS`,
+  which has no `LADDER`. Those of `VarkaTimestampZoneSuite` keep `values()`, the ladder with them,
+  whose limit its `check` takes as the last rung's. There the test of the default form sets
+  `STEPS_2` and is renamed, since the default no longer declines a year and a half.
+- `VarkaTimestampZoneSuite` does not set `declineTwoLaneConditions`: its harness builds its
+  evaluators with `VarkaSessionEmit.DEFAULTS`, where it is false.
+- The test of no second run is one test with the test of the least form. A test of a kernel with no
+  zone node and one of a form that fails to emit were added.
+
+On 29 December 2026 the branch was merged onto part b and row 690's part c, whose nodes take their
+form from `emitted(options)` too. The new tests, the evaluator's, the zone and the query suites pass
+on the laptop, and each of the five planted faults fails the test it names. Three tests expect no
+rows from the suite's evaluator, which has no row path, as in part b. The choice is that of
+`vechrono`'s `ZoneOffsets.choose`; for two lanes on x86 the library has loops without masks.
+
+**Owed.** The regeneration under `-XX:UseAVX=2`, step 12's matrix runs and the surviving mutants of
+`dev/varka_pit.sh`. The part is over the 900 lines of 5.3 and not split, since the runner's tests of
+which form ran read the metric.
