@@ -23,9 +23,8 @@ class VarkaNanosFunctionsSuite extends VarkaNanosTable {
   test("the counts since the epoch round down on both sides of it") {
     // No zone moves an instant, and Los Angeles would show one that did.
     inZone("America/Los_Angeles") {
-      for (c <- precisions.flatMap(p => Seq(s"n$p", s"z$p"))) {
-        checkServed(s"unix_seconds($c)", s"unix_millis($c)", s"unix_micros($c)")
-      }
+      checkServed(for (c <- precisions.flatMap(p => Seq(s"n$p", s"z$p"));
+          unit <- Seq("seconds", "millis", "micros")) yield s"unix_$unit($c)")
     }
   }
 }
