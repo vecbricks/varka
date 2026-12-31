@@ -366,7 +366,7 @@ changes. It is written without a JVM, so nothing here has run.
 
 The ladder ends in the table for every kernel with a zone node, so a default session answers ten
 years of the casts to `TIMESTAMP` and of `ts` plus an interval on the kernel, where the host
-compiles a gather. It is written without a JVM, so nothing here has run.
+compiles a gather.
 
 - **More forms are served than G2 names,** since they are the same nodes: `date_trunc`,
   `timestampadd`, `make_timestamp`, `to_utc_timestamp`, `convert_timezone` and `time_bucket` by
@@ -374,6 +374,10 @@ compiles a gather. It is written without a JVM, so nothing here has run.
 - **The oracles of `VarkaTimestampZoneSuite` share one rule,** `Reach`: the most changes that a zone
   node of the kernel meets, and whether all of them read inside the years of the table. One form
   serves the whole kernel, so a sum of many changes with one operand past 2100 declines.
-- **Owed:** Build; the option matrix; the two planted faults of 5.3; the three baseline classes over
-  ten years, on an EPYC 7763 and again with `-XX:MaxVectorSize=16`; and, if CI finds the edit by
-  hand of `coverage.json` and of its docs table stale, their regeneration.
+- **The first run of the stack in CI,** the defaults and `zoneForm=TABLE`, compiled it and passed the
+  four byte pins of part b, its allocation tests at the defaults, and the 23 tests that were skipped.
+  The regeneration moved no file. The sweep of the table took 3.2 s, and the only two sets of rules
+  with no table are made-up ones. It failed two tests: the cold method that part b's list names, and
+  a test here whose zone could not fill the steps of a local time.
+- **Owed:** Build; the rest of the option matrix; the two planted faults of 5.3; the three baseline
+  classes over ten years, on an EPYC 7763 and again with `-XX:MaxVectorSize=16`.
