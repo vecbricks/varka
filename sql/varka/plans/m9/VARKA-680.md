@@ -40,7 +40,7 @@ workflow's jobs at once, which leaves 12 slots.
 **The machine is the real limit.** The row asks for the EPYC 7763, and a job cannot choose its CPU.
 In eight of the nightly runs' logs of December, 9 of 45 x86 jobs drew one: one in five. A shard
 that must run on a 7763 needs five draws on average. A draw that misses costs about a minute if
-the CPU is read before anything is downloaded. With 8 waves, a shard is read on 83% of nights
+the CPU is read before anything is downloaded. With 8 tries, a shard is read on 83% of nights
 (1 - 0.8^8), so on most nights some shard is not read, and the design must not call that a pass.
 
 ## 3. The design
@@ -116,16 +116,48 @@ timestamp or interval type, casts to one, or its family's name says so (`Calenda
 ### 3.4 The plant
 
 `-Dvarka.neverSlower.plant=<sql>` swaps the arms of one row, so a row at 4X reads as 0.25X. The
-workflow takes it as an input, and a run with it must fail naming that row. The tool's self-test
-holds the same case over fixture lines.
+workflow takes it as an input and gives it to all three JVMs, since repeats at 4X would outvote
+the first. A run with it must fail naming that row, and the report looks for the row itself among
+the slow ones, so that another slow row does not pass for it. The self-tests of both tools hold
+the same case over fixture lines.
 
 ### 3.5 The workflow
 
-`varka-never-slower.yml`, after the tier split's pattern: one job builds and packs the class path,
-then 8 shards run it, each `row k mod 8`. A shard reads its CPU first. On a 7763 it unpacks, runs
-both widths and their repeats, and uploads its lines; on any other CPU it ends there. A second
-wave takes the shards that are left, up to 8 waves. The last job joins the lines, runs the tool
-for each width and calls `report-scheduled-failure`.
+`varka-never-slower.yml`: one job builds and packs the class path as the tier split's does, then 8
+shards run it, each `row k mod 8`, and the last jobs give the verdict and call
+`report-scheduled-failure`. The steps' logic is in `dev/varka_never_slower_ci.py`, which has a
+self-test.
+
+**A shard's tries.** `varka-never-slower-shard.yml` holds one shard as a chain of 8 jobs. A try
+reads its CPU before Java or the class path is there. On a 7763 it runs both widths and their
+repeats and uploads its lines; on any other CPU it ends green, and the next try starts at once on
+a new runner. So the waves are each shard's own. One wave for all eight shards would wait for the
+40 minutes of each shard that had drawn a 7763, up to 8 times over.
+
+**One place holds the CPU**: `WANTED_CPU` in `dev/varka_never_slower_ci.py`. The dispatch input
+`cpu` replaces it for one run, and `any` measures on whatever comes. For answer (b) of section 4
+set it to `any`: a CPU's files are already judged apart from another's, and the vector width is
+always set by `-XX:MaxVectorSize`, also where the machine's own is wider. What (b) would still need
+is a CPU column in `never-slower.tsv`, which until then speaks for the 7763 alone.
+
+**The JVM** has a heap of 8 GB, fixed, of the runner's 16. It takes the test options of the sbt
+build, less three that slow the timed code: assertions, `spark.memory.debugFill` and the test
+classes' logging of each query to a file.
+
+**What fails the run**, beside a verdict:
+
+- a JVM that exits with an error, runs past 45 minutes, or writes other rows than it was given. The
+  lines of such a JVM are kept, and not judged;
+- a shard with a try that left no record, or that drew its CPU and did not finish.
+
+A shard that drew no 7763 in 8 tries is named and does not fail. If none did, the run is green, its
+summary says NOT MEASURED, and it carries a warning. A run with a plant fails then, since it proved
+nothing.
+
+**The time**: 19:37 UTC, Monday to Friday. GitHub starts this repository's schedules five to eight
+hours late (18 to 29 December: the fuzz of 02:00 between 07:15 and 09:05, the tier split of 03:00
+between 08:59 and 11:05), so the hours that matter are the real ones. This run falls between 19:37
+and about 05:30, clear of both and of Saturday's sweeps.
 
 ## 4. Choices, each with its default
 
@@ -135,13 +167,15 @@ for each width and calls `report-scheduled-failure`.
 | nulls | one in ten only | null-free doubles the cost; a second null pattern can come later |
 | suspect line | 1.30 | see 3.3; the first run says how many rows that is |
 | smallest band | 0.03 | under it a repeat says nothing |
-| nights | Monday to Friday | the weekend's slots are the sweeps' and the matrices' |
+| nights | Monday to Friday, 19:37 UTC | the weekend's slots are the sweeps' and the matrices'; the hour is in 3.5 |
 | unread rows | named, not failed | the CPU draw is not the change's fault |
 
 **Owner's decision.** What to do when the draw is not a 7763. (a) End the job at once and try
-again in the next wave: *recommended*, and what the row's text asks for. (b) Measure on whatever
+again in the next wave: *recommended*, and what the row's text asks for; it is what is built, and
+3.5 says where to change it. (b) Measure on whatever
 came and keep a list a CPU: every shard is read every night, but there are six x86 models in the
 pool, two widths each, and up to twelve lists to own.
+**Answered on 30 December 2026: (a).**
 
 ## 5. Parts, stacked
 
@@ -150,8 +184,8 @@ pool, two widths each, and up to twelve lists to own.
 | `varka-680-plan` | this file and the row | small |
 | 680a, `varka-680a-verdict` | the tool, its self-test, both lists, the wiring | 500 lines |
 | 680b, `varka-680b-benchmark` | the class and its queries suite | 700 lines |
-| 680c | the workflow, a run with the plant and one without, the list's entries | 300 lines |
-| 680d | both widths' committed results; a row each for what the list holds | results |
+| 680c, `varka-680c-nightly` | the two workflow files, their script and its self-test | 800 lines |
+| 680d | a run with the plant and one without, the list's entries, both widths' committed results; a row each for what the list holds | results |
 
 ## 6. Tests
 
@@ -160,7 +194,11 @@ pool, two widths each, and up to twelve lists to own.
   row; a row not measured; the planted row.
 - `VarkaNeverSlowerQueriesSuite`: both tables have every column of `coverage.json` at its type,
   every row of the table plans on them, and so does every composition of 3.2.
-- The live plant of 680c, which alone shows that the workflow fails.
+- The self-test of `dev/varka_never_slower_ci.py`, with a function in the JVM's place: a good night,
+  a slow row and its repeats, the plant and a plant not found, a JVM that died, one that ended
+  early and said nothing, a shard that never drew its CPU, one that was lost, and two CPUs.
+- The live plant of 680d, which alone shows that the workflow fails. GitHub dispatches a workflow
+  only once its file is on the default branch, so that run follows the merge.
 
 ### 6.1 Predictions, registered before the first run
 
@@ -175,12 +213,16 @@ pool, two widths each, and up to twelve lists to own.
    milliseconds, near the cost of starting a job, which pulls a ratio toward 1.0X. That can hide
    how much a row wins or loses, not which side it is on. The class times `SELECT 1` as a
    floor, and the tool names the rows whose Varka arm is under twice the floor.
-2. **Eight waves are not enough.** Then a row's last reading grows old. The report counts unread
+2. **Eight tries are not enough.** Then a row's last reading grows old. The report counts unread
    rows, so it shows; decision (b) is the way out.
 3. **A slow row passes as unsettled for ever** because its speed differs between JVMs. The report
    names unsettled rows each night, and more repeats settle one by hand.
 4. **`numVarkaBatches` counts a node's batches, not an entry's.** A row fused in part is judged
    with its row work included, which is what a user gets.
+5. **The pool loses its 7763s.** Then every night is green and not measured. The warning is all
+   that says so; decision (b) is the way out here too.
+6. **The list is empty until the first full run is read**, so each slow row fails the nights before
+   that, and the failures gather in one issue.
 
 ## 8. What stays as it is
 
@@ -190,4 +232,4 @@ stack changes them; the class reads the JSON itself, and joining the readers is 
 
 ## 9. Outcome
 
-Not yet: no run has been made.
+680c is built on `varka-680c-nightly`: the workflow, never run. No run has been made.

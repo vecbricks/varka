@@ -1,0 +1,209 @@
+#
+# Licensed to the Apache Software Foundation (ASF) under one or more
+# contributor license agreements.  See the NOTICE file distributed with
+# this work for additional information regarding copyright ownership.
+# The ASF licenses this file to You under the Apache License, Version 2.0
+# (the "License"); you may not use this file except in compliance with
+# the License.  You may obtain a copy of the License at
+#
+#    http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+#
+
+# Is any kernel slower than Spark's row path? (VARKA-680, sql/varka/plans/m9/VARKA-680.md)
+# VarkaNeverSlowerBenchmark times every row of sql/varka/coverage.json on both, at 128 and at 256
+# bits, and dev/varka_never_slower.py fails the run on a row under 1.0X that
+# sql/varka/ci/never-slower.tsv does not list. One job builds the classpath, eight shards time the
+# rows, each on an EPYC 7763 or not at all (varka-never-slower-shard.yml), and one job gives the
+# verdict. The steps' logic, its defaults included, is in dev/varka_never_slower_ci.py: the CPU to
+# measure on is WANTED_CPU there.
+name: Varka never slower
+
+on:
+  schedule:
+    # 19:37 UTC, Monday to Friday. GitHub starts this repository's schedules five to eight hours
+    # late: the fuzz of 02:00 at 07:15 to 09:05, the tier split of 03:00 at 08:59 to 11:05, and
+    # Saturday's sweeps not before 07:36 (December 2026). So this one runs between the evening
+    # and about 05:30 whether it starts late or not, and the others at the hours they really take.
+    - cron: '37 19 * * 1-5'
+  workflow_dispatch:
+    inputs:
+      shard:
+        description: 'One shard, 0 to 7; every shard when empty, or the planted row''s own'
+        required: false
+        default: ''
+      widths:
+        type: choice
+        description: 'The vector widths, in bits'
+        required: false
+        default: 'both'
+        options:
+        - 'both'
+        - '128'
+        - '256'
+      cpu:
+        description: 'A part of the CPU''s model name to measure on; the nightly''s when empty; any for whatever CPU comes, to try the workflow out'
+        required: false
+        default: ''
+      plant:
+        description: 'The SQL of one row of coverage.json whose two sides are exchanged, so that the run must fail and name it'
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: "Never slower: build"
+    # Never on apache/spark, whose tree has no Varka, and the schedule on vecbricks/varka alone,
+    # as varka-tier-split.yml says. The jobs after this one are skipped with it.
+    if: >-
+      github.repository != 'apache/spark'
+      && (github.event_name != 'schedule' || github.repository == 'vecbricks/varka')
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    outputs:
+      shards: ${{ steps.plan.outputs.shards }}
+      widths: ${{ steps.plan.outputs.widths }}
+      cpu: ${{ steps.plan.outputs.cpu }}
+    steps:
+    - name: Checkout
+      uses: actions/checkout@v6
+    # The steps first prove themselves on fixtures, so a gate that stopped failing passes no night.
+    - name: The gate's own cases
+      run: |
+        python3 dev/varka_never_slower.py --selftest
+        python3 dev/varka_never_slower_ci.py --selftest
+    - name: Plan the shards
+      id: plan
+      env:
+        SHARD: ${{ inputs.shard }}
+        WIDTHS: ${{ inputs.widths }}
+        CPU: ${{ inputs.cpu }}
+        PLANT: ${{ inputs.plant }}
+      run: |
+        python3 dev/varka_never_slower_ci.py plan --shard="$SHARD" --widths="$WIDTHS" \
+          --cpu="$CPU" --plant="$PLANT"
+    - name: Cache SBT and Maven
+      uses: actions/cache@v4
+      with:
+        path: |
+          build/apache-maven-*
+          build/*.jar
+          ~/.sbt
+        key: build-${{ hashFiles('**/pom.xml', 'project/build.properties', 'build/mvn', 'build/sbt', 'build/sbt-launch-lib.bash', 'build/spark-build-info') }}
+        restore-keys: |
+          build-
+    - name: Cache Coursier local repository
+      uses: actions/cache@v4
+      with:
+        path: ~/.cache/coursier
+        key: varka-option-matrix-coursier-${{ hashFiles('**/pom.xml', '**/plugins.sbt') }}
+        restore-keys: |
+          varka-option-matrix-coursier-
+    - name: Add Google's mirror of Maven Central to the sbt launcher
+      run: install -D -m 0644 sql/varka/ci/sbt-repositories ~/.sbt/repositories
+    - name: Install Java 25
+      uses: actions/setup-java@v5
+      with:
+        distribution: zulu
+        java-version: '25'
+    - name: Install the Varka engine
+      uses: ./.github/actions/install-varka-engine
+    - name: Build the test classes
+      run: |
+        ./dev/varka_matrix.sh --build-only --sbt-arg -Phive --module sql \
+          --out target/varka-matrix
+    - name: Archive the classpath
+      run: ./dev/varka_matrix_archive.sh pack target/varka-matrix target/varka-build.tar
+    - name: Upload the classpath
+      uses: actions/upload-artifact@v4
+      with:
+        name: varka-never-slower-build
+        path: target/varka-build.tar
+        retention-days: 1
+        compression-level: 1
+        overwrite: true
+
+  shards:
+    name: "Never slower: shard ${{ matrix.shard }}"
+    needs: build
+    strategy:
+      fail-fast: false
+      # Eight of the project's twenty slots: a shard holds one at a time, whatever its tries.
+      max-parallel: 8
+      matrix:
+        shard: ${{ fromJSON(needs.build.outputs.shards) }}
+    uses: ./.github/workflows/varka-never-slower-shard.yml
+    with:
+      shard: ${{ matrix.shard }}
+      widths: ${{ needs.build.outputs.widths }}
+      cpu: ${{ needs.build.outputs.cpu }}
+      plant: ${{ inputs.plant || '' }}
+
+  report:
+    name: "Never slower: report"
+    needs: [build, shards]
+    if: always() && needs.build.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+    - name: Checkout
+      uses: actions/checkout@v6
+      with:
+        sparse-checkout: |
+          dev
+          sql/varka/ci
+    - name: Download every shard's lines
+      uses: actions/download-artifact@v4
+      with:
+        pattern: varka-never-slower-shard-*
+        path: target/never-slower
+    - name: The verdict
+      env:
+        SHARDS: ${{ needs.build.outputs.shards }}
+        WIDTHS: ${{ needs.build.outputs.widths }}
+        PLANT: ${{ inputs.plant }}
+      run: |
+        python3 dev/varka_never_slower_ci.py report --shards="$SHARDS" --widths="$WIDTHS" \
+          --plant="$PLANT" --out target/never-slower-report target/never-slower
+    - name: Upload the report
+      if: always()
+      uses: actions/upload-artifact@v4
+      with:
+        name: varka-never-slower-report
+        path: target/never-slower-report
+        if-no-files-found: ignore
+        retention-days: 90
+        overwrite: true
+
+  report-failure:
+    name: Report a failed run
+    # Only a scheduled run, on the project's own repository, as varka-tier-split.yml says.
+    needs: [build, shards, report]
+    if: >-
+      always() && github.event_name == 'schedule' && github.repository == 'vecbricks/varka'
+      && (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+      issues: write
+    steps:
+    - name: Checkout
+      uses: actions/checkout@v6
+      with:
+        sparse-checkout: |
+          .github/actions
+          dev
+    - name: Report the failure
+      uses: ./.github/actions/report-scheduled-failure
+      with:
+        needs: ${{ toJSON(needs) }}

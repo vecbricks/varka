@@ -572,7 +572,7 @@ fi
 # which is the closing step of every regeneration.
 for tool in varka_bench_diff varka_bench_gate varka_lint varka_msg_check varka_matrix_shards \
     varka_session_lint varka_cpu_class varka_bench_sections varka_never_slower \
-    varka_nanos_costs; do
+    varka_nanos_costs varka_never_slower_ci; do
   if printf '%s\n' "${files[@]}" | grep -qx "dev/$tool.py"; then
     if ! out="$(python3 "dev/$tool.py" --selftest 2>&1)"; then
       echo "$out" | sed "s|^|$tool selftest: |"
