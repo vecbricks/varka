@@ -807,6 +807,13 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
         domain = Some(longDividendDomain))))
   )
 
+  /** The guard of `dt / 7`: the most microseconds that stay below 2^52 with half of 7 added. */
+  private def dtSeventhDomain: String = {
+    val most = VarkaDivisionNodes.ConstDivide.EXACT_DIVIDEND_BOUND - 1 - 7 / 2
+    s"dt BETWEEN INTERVAL '${daySecond(-most)}' DAY TO SECOND AND " +
+      s"INTERVAL '${daySecond(most)}' DAY TO SECOND"
+  }
+
   /** The guard of a BIGINT dividend before a constant division (VARKA-30): |l| < 2^52. */
   private def longDividendDomain: String = {
     val bound = VarkaDivisionNodes.ConstDivide.EXACT_DIVIDEND_BOUND - 1
@@ -1308,8 +1315,15 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
         domain = Some(tryDomain("try_multiply(-2, dt)", "dt"))),
       Row("dt / 24", "LongMath.divide HALF_UP by a divisor of a day: the floor quotient by a "
         + "day and its remainder in [0, D), biased by half the divisor (one less for a negative "
-        + "value and an even divisor), give the quotient by 24 exactly over every long; a "
-        + "divisor that does not divide a day declines"),
+        + "value and an even divisor), give the quotient by 24 exactly over every long"),
+      Row("dt / 7", "a divisor that does not divide a day: half of it, with the interval's sign, "
+        + "added to the interval, and one truncating division, exact under a guard near 2^52",
+        domain = Some(dtSeventhDomain)),
+      Row("dt div INTERVAL '7' SECOND", "the BIGINT division of the two counts by a literal",
+        domain = Some(intervalCastDomain)),
+      Row("ym div ymm", s"the int quotient of the two counts, widened; ${Int.MinValue} div -1 "
+        + "wraps at the int, as Spark's does",
+        domain = Some("CASE WHEN ym IS NOT NULL THEN ymm <> INTERVAL '0' MONTH END")),
       Row("dt * 1.5", "Spark's Decimal product, HALF_UP(3x / 2): the operand guarded to the longs "
         + "whose product by 3 fits, then the day split by 2; the guard declines some lanes "
         + "Spark answers, which the row engine then does",
@@ -4191,6 +4205,7 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
     "dt * 3" -> Proved("dt_arith.smt2"),
     "-2 * dt" -> Proved("dt_arith.smt2"),
     "dt / 24" -> Proved("dt_arith.smt2"),
+    "dt / 7" -> Proved("dt_quotient.smt2"),
     "dt * 1.5" -> Proved("dt_arith.smt2"),
     "dt / 1.5" -> Proved("dt_arith.smt2"),
     "extract(DAY FROM dt)" -> Proved("long_divide.smt2"),

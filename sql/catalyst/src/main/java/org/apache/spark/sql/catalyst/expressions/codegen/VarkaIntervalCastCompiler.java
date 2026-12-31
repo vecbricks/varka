@@ -148,7 +148,7 @@ final class VarkaIntervalCastCompiler {
   }
 
   /** {@code x} on the long lane: a narrower value widened, a long one as it is. */
-  private static VarkaVectorIR widen(VarkaVectorIR x) {
+  static VarkaVectorIR widen(VarkaVectorIR x) {
     return x.laneType() == LaneType.LONG ? x : new WidenLane(x, LaneType.LONG);
   }
 

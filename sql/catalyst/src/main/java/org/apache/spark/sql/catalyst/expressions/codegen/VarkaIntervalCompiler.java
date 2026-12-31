@@ -42,6 +42,7 @@ import org.apache.spark.sql.catalyst.expressions.ExtractANSIIntervalMinutes;
 import org.apache.spark.sql.catalyst.expressions.ExtractANSIIntervalMonths;
 import org.apache.spark.sql.catalyst.expressions.ExtractANSIIntervalSeconds;
 import org.apache.spark.sql.catalyst.expressions.ExtractANSIIntervalYears;
+import org.apache.spark.sql.catalyst.expressions.IntegralDivide;
 import org.apache.spark.sql.catalyst.expressions.Literal;
 import org.apache.spark.sql.catalyst.expressions.MakeYMInterval;
 import org.apache.spark.sql.catalyst.expressions.MultiplyDTInterval;
@@ -50,13 +51,17 @@ import org.apache.spark.sql.catalyst.expressions.NegateOrNull;
 import org.apache.spark.sql.catalyst.expressions.NullOnErrorBinaryExpression;
 import org.apache.spark.sql.catalyst.expressions.Subtract;
 import org.apache.spark.sql.catalyst.expressions.UnaryMinus;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.CondValue;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.IfElse;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes.And;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes.Compare;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes.CrossLane;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.ConvertLane;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.GuardedRange;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.NarrowLane;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.WidenLane;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.ConstDivide;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.IntDivide;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaErrors;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.IntervalFault;
@@ -68,6 +73,8 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.Li
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.BitOpKind;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.CompareOp;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Cond;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.DivKind;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IntOp;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LaneType;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Overflow;
@@ -276,6 +283,11 @@ public final class VarkaIntervalCompiler {
           () -> twoLaneMeasured(() -> dayTimeMultiply(m, inputs, literals, sink), IntOp.MUL, m,
               literals, sink);
       case DivideDTInterval m -> () -> dayTimeDivide(m, inputs, literals, sink);
+      // `div` of two intervals of one kind, a BIGINT (VARKA-103 2.5).
+      case IntegralDivide d when d.left().dataType() instanceof DayTimeIntervalType ->
+          () -> dayTimeQuotient(d, inputs, literals, sink);
+      case IntegralDivide d when d.left().dataType() instanceof YearMonthIntervalType ->
+          () -> monthsQuotient(d, inputs, literals, sink);
       // `extract(DAY FROM dt)` is `IntervalUtils.getDays`, `(int) (micros / MICROS_PER_DAY)`,
       // which `truncDivLong` is over every long; the quotient's magnitude is at most 106,751,991,
       // so the narrowing is exact (VARKA-103 2.3). `date_add`'s own offset arm reads it first.
@@ -1047,16 +1059,17 @@ public final class VarkaIntervalCompiler {
   }
 
   /**
-   * {@code dt / k} for an integral or decimal literal {@code k}, {@code DivideDTInterval}, whose
-   * every evaluation is {@code IntervalMathUtils.divide} (VARKA-103 2.4). A {@code FLOAT} or
-   * {@code DOUBLE} divisor, column or literal, is {@link #floatingQuotient}'s. An integral
-   * {@code k} is {@code LongMath.divide(micros, k, HALF_UP)}: {@code k = 0} raises on every row and
-   * declines here, {@code k = 1} is the operand, a divisor of a day is
-   * {@link VarkaNodeCompiler#halfUpDivLong}, exact over every long, and any other divisor
-   * declines naming row 30, whose constant division claims it. On a host whose 64-bit species
-   * have two lanes or fewer ({@link DeclineSink#declinesTwoLaneChecks}) a divisor, integral or
-   * decimal, whose fraction {@code 1 / k} in lowest terms has a denominator that is not a power
-   * of two declines with {@link VarkaKernelPlan#TWO_LANE_DAY_TIME_DIVIDE_REASON}: {@code dt / 24},
+   * {@code dt / k}, {@code DivideDTInterval}, over an integral or decimal literal {@code k}, and
+   * over an integral column by {@link #dayTimeByColumn}. Its every evaluation is
+   * {@code IntervalMathUtils.divide} (VARKA-103 2.4). A {@code FLOAT} or {@code DOUBLE} divisor,
+   * column or literal, is {@link #floatingQuotient}'s. An integral {@code k} is
+   * {@code LongMath.divide(micros, k, HALF_UP)}: {@code k = 0} raises on every row and declines
+   * here, {@code k = 1} is the operand, a divisor of a day is
+   * {@link VarkaNodeCompiler#halfUpDivLong}, exact over every long, and any other divisor is
+   * {@link #halfUpGuarded}'s. On a host whose 64-bit species have two lanes or fewer
+   * ({@link DeclineSink#declinesTwoLaneChecks}) a divisor of a day, integral or
+   * decimal, whose fraction {@code 1 / k} in lowest terms has a denominator that is not a power of
+   * two declines with {@link VarkaKernelPlan#TWO_LANE_DAY_TIME_DIVIDE_REASON}: {@code dt / 24},
    * {@code dt / 24.0} and {@code dt / 1.5} decline, {@code dt / 2} and {@code dt / 2.0} fuse
    * (VARKA-710). A decimal {@code k} is {@link #dayTimeByRatio} over {@code 1 / k}.
    *
@@ -1065,9 +1078,10 @@ public final class VarkaIntervalCompiler {
    * compiled on the executor, where the division's origin is empty, and Spark's raise there
    * loses its {@code == SQL ==} block (`VARKA-414.md` 9). Every other integral or decimal
    * quotient is at most the operand in magnitude and cannot raise, so no such fused form loses
-   * the block. A floating divisor can raise (zero, NaN, a quotient past the long) and is the one
-   * fused form that does: its declined batch falls back as {@link #floatingQuotient} says, and
-   * the session tests hold the raise's context to the row engine's.
+   * the block. A column divisor and a floating one, a literal included, can raise (zero, a NaN, a
+   * quotient past the long) and are the fused forms that do: a declined batch falls back as
+   * {@link #floatingQuotient} says, and the session tests hold the raise's context to the row
+   * engine's.
    */
   private static Optional<VarkaVectorIR> dayTimeDivide(
       DivideDTInterval m,
@@ -1083,10 +1097,9 @@ public final class VarkaIntervalCompiler {
           + " is not an integral or decimal literal", m);
     }
     if (!(m.num() instanceof Literal l)) {
-      return sink.decline(type instanceof DecimalType
-          ? "day-time interval divisor is a decimal column: only a decimal literal fuses"
-          : "day-time interval divisor is not a literal: a column divisor is "
-              + "row 30's division", m);
+      return type instanceof IntegralType ? dayTimeByColumn(m, inputs, literals, sink)
+          : sink.decline(
+              "day-time interval divisor is a decimal column: only a decimal literal fuses", m);
     }
     if (l.value() == null) {
       return sink.decline("day-time interval divisor is a NULL literal", m);
@@ -1140,8 +1153,8 @@ public final class VarkaIntervalCompiler {
    *
    * <ul>
    *   <li>{@code den = 1} is the product by {@code num}, its guard exact as an integral factor's;
-   *   <li>otherwise {@code den} must divide a day, or the form declines naming row 30, whose
-   *       constant division claims the rest. The operand is guarded to the longs whose product
+   *   <li>a {@code den} that does not divide a day is {@link #halfUpGuarded}'s;
+   *   <li>otherwise the operand is guarded to the longs whose product
    *       by {@code |num|} fits, then multiplied wrapping, then divided by {@code den} with
    *       {@link VarkaNodeCompiler#halfUpDivLong}, the sign of {@code num} taken by dividing by
    *       {@code -den}. The guard is not Spark's raise: it declines lanes whose product leaves
@@ -1159,9 +1172,7 @@ public final class VarkaIntervalCompiler {
       DeclineSink sink) {
     long[] fraction = dayTimeFraction(num, den);
     if (fraction == null) {
-      return sink.decline("day-time interval scaled by a fraction whose denominator "
-          + den.divide(num.gcd(den)) + " does not divide a day: row 30's constant division",
-          whole);
+      return halfUpGuarded(interval, num, den, whole, inputs, literals, sink);
     }
     long n = fraction[0];
     long d = fraction[1];
@@ -1187,6 +1198,208 @@ public final class VarkaIntervalCompiler {
     VarkaVectorIR scaled =
         magnitude == 1 ? x.get() : dayTimeTimes(x.get(), magnitude, own, sink);
     return Optional.of(VarkaNodeCompiler.halfUpDivLong(scaled, n < 0 ? -d : d, sink));
+  }
+
+  /**
+   * {@code HALF_UP(x * n / d)} for the {@code n / d} that {@code num / den} is in lowest terms,
+   * {@code d} no divisor of a day: {@code dt / 7}, {@code dt / 1.3}. With {@code h = d >> 1} the
+   * answer is {@code x * n}, moved {@code h} away from zero, over {@code d} truncated: a half is
+   * rounded away from zero on both sides, and an odd {@code d} has none. One
+   * {@link ConstDivide} computes it, exact below {@link ConstDivide#EXACT_DIVIDEND_BOUND}, so the
+   * interval is guarded to the magnitudes that keep the moved product under that. The guard is
+   * not Spark's error, so in the {@code try_} forms too it declines the batch, and the row engine
+   * answers it. A fraction that would leave less than a day of intervals to the kernel declines:
+   * a query's intervals would seldom fit. {@code dt_quotient.smt2} proves the form.
+   *
+   * <p>On the two-lane host the guard's mask runs in Java, as a {@code BIGINT} dividend's does,
+   * and the form declines there with that reason.
+   */
+  private static Optional<VarkaVectorIR> halfUpGuarded(
+      Expression interval,
+      BigInteger num,
+      BigInteger den,
+      Expression whole,
+      VarkaSlotTable inputs,
+      VarkaSlotTable literals,
+      DeclineSink sink) {
+    BigInteger g = num.gcd(den);
+    BigInteger d = den.divide(g);
+    BigInteger n = num.divide(g).abs();
+    long most = halfUpLimit(n, d);
+    if (most < DateTimeConstants.MICROS_PER_DAY) {
+      return sink.decline("day-time interval scaled by " + num.divide(g) + "/" + d
+          + ": the division is exact for intervals of less than a day alone", whole);
+    }
+    if (sink.declinesTwoLaneChecks()) {
+      return sink.decline(VarkaKernelPlan.TWO_LANE_BIGINT_DIVIDE_REASON, whole);
+    }
+    int mark = literals.size();
+    int longMark = sink.longMark();
+    Optional<VarkaVectorIR> x =
+        dayTimeOperand(interval, "the scaled interval", inputs, literals, sink);
+    if (x.isEmpty()) {
+      return rolledBack(x, literals, mark, sink, longMark);
+    }
+    long divisor = d.longValue();
+    VarkaVectorIR guarded = new GuardedRange(x.get(), -most, most, Overflow.FAIL);
+    VarkaVectorIR scaled = n.equals(BigInteger.ONE) ? guarded
+        : longOp(IntOp.MUL, guarded, sink.longSlot(n.longValue()));
+    // h where the interval is not negative and -h where it is.
+    VarkaVectorIR sign = signOf(guarded, sink);
+    VarkaVectorIR half = longOp(IntOp.SUB,
+        new BitOp(BitOpKind.XOR, sign, sink.longSlot(divisor >> 1)), sign);
+    return Optional.of(new ConstDivide(longOp(IntOp.ADD, scaled, half),
+        num.signum() < 0 ? -divisor : divisor, ConstDivide.EXACT_DIVIDEND_BOUND));
+  }
+
+  /**
+   * The greatest magnitude {@link #halfUpGuarded} admits for the positive {@code n / d} in lowest
+   * terms, under one where the form has none. Public for the proof renderer and the end-to-end
+   * suite, which state the compiler's own bound.
+   */
+  public static long halfUpLimit(BigInteger n, BigInteger d) {
+    BigInteger bound = BigInteger.valueOf(ConstDivide.EXACT_DIVIDEND_BOUND - 1);
+    return d.compareTo(bound) > 0 ? 0 : bound.subtract(d.shiftRight(1)).divide(n).longValue();
+  }
+
+  /**
+   * {@code dt / i} for an integral {@code i} that is no literal, Guava's
+   * {@code LongMath.divide(x, i, HALF_UP)}: the truncated quotient {@code q}, one further from
+   * zero where the remainder {@code r = x - q * i} is at least half of {@code i} in magnitude. As
+   * in Guava that is {@code |r| - (|i| - |r|) >= 0} in wrapping arithmetic, which holds at
+   * {@code i = Long.MIN_VALUE} too, and never at {@code r = 0} ({@code dt_quotient.smt2}).
+   *
+   * <p>Spark raises on a zero divisor and on {@code Long.MIN_VALUE / -1} in every mode, and
+   * {@code FAIL} declines a batch with either. {@code try_divide} is null there: {@code NULL}
+   * nulls the zero divisor's lane, and a batch with a live {@code Long.MIN_VALUE} declines. The
+   * two-lane host and an emit level without the long conversions decline it as they do a
+   * {@code BIGINT} by a column.
+   */
+  private static Optional<VarkaVectorIR> dayTimeByColumn(
+      DivideDTInterval m,
+      VarkaSlotTable inputs,
+      VarkaSlotTable literals,
+      DeclineSink sink) {
+    if (sink.declinesTwoLaneChecks()) {
+      return sink.decline(VarkaKernelPlan.TWO_LANE_BIGINT_COLUMN_DIVIDE_REASON, m);
+    }
+    int mark = literals.size();
+    int longMark = sink.longMark();
+    Overflow own = ownError(m);
+    Optional<VarkaVectorIR> built =
+        dayTimeOperand(m.interval(), "the divided interval", inputs, literals, sink)
+            .flatMap(x -> integralOperand(m.num(), inputs, literals, sink)
+                .map(y -> halfUpQuotient(own == Overflow.FAIL ? x
+                        : new GuardedRange(x, Long.MIN_VALUE + 1, Long.MAX_VALUE, Overflow.FAIL),
+                    VarkaIntervalCastCompiler.widen(y), own, sink)));
+    return rolledBack(built, literals, mark, sink, longMark);
+  }
+
+  /** An integral operand on its type's lane, an int one through the int leaf. */
+  private static Optional<VarkaVectorIR> integralOperand(Expression e, VarkaSlotTable inputs,
+      VarkaSlotTable literals, DeclineSink sink) {
+    return DataTypes.IntegerType.equals(e.dataType())
+        ? VarkaNodeCompiler.intOperand(e, inputs, literals, sink)
+        : VarkaNodeCompiler.compileNode(e, inputs, literals, sink);
+  }
+
+  /** {@code HALF_UP(x / y)} at the long lane, as {@link #dayTimeByColumn} says. */
+  private static VarkaVectorIR halfUpQuotient(
+      VarkaVectorIR x, VarkaVectorIR y, Overflow zero, DeclineSink sink) {
+    VarkaVectorIR q = new IntDivide(DivKind.QUOT, zero, x, y);
+    VarkaVectorIR r = magnitude(longOp(IntOp.SUB, x, longOp(IntOp.MUL, q, y)), sink);
+    VarkaVectorIR past = longOp(IntOp.SUB, r, longOp(IntOp.SUB, magnitude(y, sink), r));
+    // All ones where past is not negative; and 1 or -1, the quotient's sign.
+    VarkaVectorIR up = signOf(new BitOp(BitOpKind.XOR, past, sink.longSlot(-1L)), sink);
+    VarkaVectorIR one = new BitOp(BitOpKind.OR,
+        signOf(new BitOp(BitOpKind.XOR, x, y), sink), sink.longSlot(1L));
+    return longOp(IntOp.ADD, q, new BitOp(BitOpKind.AND, up, one));
+  }
+
+  /** -1 where the long {@code x} is negative and 0 elsewhere. */
+  private static VarkaVectorIR signOf(VarkaVectorIR x, DeclineSink sink) {
+    return new BitOp(BitOpKind.SHR, x, sink.longSlot(Long.SIZE - 1));
+  }
+
+  /** {@code Math.abs(x)} of a long, {@code Long.MIN_VALUE} its own. */
+  private static VarkaVectorIR magnitude(VarkaVectorIR x, DeclineSink sink) {
+    VarkaVectorIR sign = signOf(x, sink);
+    return longOp(IntOp.SUB, new BitOp(BitOpKind.XOR, x, sign), sign);
+  }
+
+  private static VarkaVectorIR longOp(IntOp op, VarkaVectorIR x, VarkaVectorIR y) {
+    return new IntArith(op, Overflow.WRAP, x, y);
+  }
+
+  /**
+   * {@code dt div dt2}: Java's {@code /} of the two microsecond counts, a {@code BIGINT}, a zero
+   * divisor raising under ANSI and null otherwise, and {@code Long.MIN_VALUE div -1} wrapping in
+   * every mode, since Spark checks that pair for {@code BIGINT} operands alone. By a non-zero
+   * literal it is the {@code BIGINT} division's form for that constant, and otherwise its
+   * {@link IntDivide}, whose {@code FAIL} mode also declines a batch with that pair, so that the
+   * row engine answers it.
+   */
+  private static Optional<VarkaVectorIR> dayTimeQuotient(
+      IntegralDivide d,
+      VarkaSlotTable inputs,
+      VarkaSlotTable literals,
+      DeclineSink sink) {
+    Long divisor = VarkaNodeCompiler.foldedLong(d.right()).orElse(null);
+    if (divisor != null && divisor == 0) {
+      return sink.decline("an integral division by a literal zero", d);
+    }
+    if (divisor == null && sink.declinesTwoLaneChecks()) {
+      return sink.decline(VarkaKernelPlan.TWO_LANE_BIGINT_COLUMN_DIVIDE_REASON, d);
+    }
+    int mark = literals.size();
+    int longMark = sink.longMark();
+    Optional<VarkaVectorIR> x =
+        dayTimeOperand(d.left(), "the divided interval", inputs, literals, sink);
+    Optional<VarkaVectorIR> built = divisor != null
+        ? x.flatMap(a -> VarkaNodeCompiler.dividendUnderBound(a, divisor, d, literals, sink))
+            .map(a -> VarkaNodeCompiler.longConstQuotient(a, divisor, false, literals, sink))
+        : x.flatMap(a ->
+            dayTimeOperand(d.right(), "the dividing interval", inputs, literals, sink)
+                .map(b -> new IntDivide(DivKind.QUOT,
+                    VarkaNodeCompiler.zeroDivisorMode(d.failOnError()), a, b)));
+    return rolledBack(built, literals, mark, sink, longMark);
+  }
+
+  /**
+   * {@code ym div ym2}: Java's {@code /} of the two month counts, widened to the {@code BIGINT}
+   * result, a zero divisor raising under ANSI and null otherwise. {@code Int.MinValue div -1}
+   * wraps at the int before it is widened, where {@code BIGINT} operands give 2^31: the int lane's
+   * quotient saturates one below it, so that pair adds one, wrapping.
+   */
+  private static Optional<VarkaVectorIR> monthsQuotient(
+      IntegralDivide d,
+      VarkaSlotTable inputs,
+      VarkaSlotTable literals,
+      DeclineSink sink) {
+    Integer divisor = d.right() instanceof Literal l && l.value() instanceof Integer v ? v : null;
+    if (divisor != null && divisor == 0) {
+      return sink.decline("an integral division by a literal zero", d);
+    }
+    int mark = literals.size();
+    int longMark = sink.longMark();
+    Optional<VarkaVectorIR> x =
+        intervalOperand(d.left(), "the divided interval", inputs, literals, sink);
+    Optional<VarkaVectorIR> built = divisor != null
+        ? x.map(a -> divisor == -1 ? new WidenLane(new IntNeg(Overflow.WRAP, a))
+            : VarkaNodeCompiler.constQuotient(a, divisor, literals))
+        : x.flatMap(a ->
+            intervalOperand(d.right(), "the dividing interval", inputs, literals, sink)
+                .map(b -> {
+                  VarkaVectorIR q = new IntDivide(DivKind.QUOT,
+                      VarkaNodeCompiler.zeroDivisorMode(d.failOnError()), a, b);
+                  Cond wraps = new And(
+                      new Compare(CompareOp.EQ, a,
+                          VarkaNodeCompiler.intSlot(Integer.MIN_VALUE, literals)),
+                      new Compare(CompareOp.EQ, b, VarkaNodeCompiler.intSlot(-1, literals)));
+                  return new WidenLane(new IntArith(IntOp.ADD, Overflow.WRAP, q,
+                      new CondValue(wraps, LaneType.INT)));
+                }));
+    return rolledBack(built, literals, mark, sink, longMark);
   }
 
   /**

@@ -268,6 +268,11 @@ public final class VarkaDomains {
     rows.add(row("dt", "INTERVAL '-52124 23:53:47.370495' DAY TO SECOND"));
     rows.add(row("dt", "INTERVAL '52124 23:53:47.370496' DAY TO SECOND"));
     rows.add(row("dt", "INTERVAL '-52124 23:53:47.370496' DAY TO SECOND"));
+    // The guard of dt / 7, half of 7 nearer zero, and one microsecond past each side.
+    rows.add(row("dt", "INTERVAL '52124 23:53:47.370492' DAY TO SECOND"));
+    rows.add(row("dt", "INTERVAL '-52124 23:53:47.370492' DAY TO SECOND"));
+    rows.add(row("dt", "INTERVAL '52124 23:53:47.370493' DAY TO SECOND"));
+    rows.add(row("dt", "INTERVAL '-52124 23:53:47.370493' DAY TO SECOND"));
     // The whole seconds at the narrow types' bounds and one past each side, for the casts of a
     // day-time interval to TINYINT and SMALLINT (VARKA-332).
     for (String bound : List.of("00:02:07.999999", "00:02:08", "09:06:07.999999", "09:06:08")) {

@@ -940,3 +940,28 @@ argues for declining the day-time arms at two 64-bit lanes as the two-lane condi
 declines filters. And `extract DAY, HOUR, MINUTE and SECOND together`, which fuses only in part,
 runs at 0.7x of the row path at both widths (66.1 against 47.2 ns a row at 256), so its blend is
 slower than not fusing it. `dt * 1.5` and `dt / 24` stay on the row path here; 103a2 owns them.
+
+**103d is built (31 December 2026).** The quotients of 2.4 and 2.5 fuse over row 30's division:
+
+- `dt / k` by a literal that does not divide a day, and `dt` scaled by a decimal whose fraction
+  `n / d` has such a denominator, take one division rather than 2.4's quotient and remainder: half
+  of `d` with the interval's sign is added to `n * x` before one truncating division. The interval
+  is guarded so that the moved product stays below 2^52, 52124 days for `dt / 7`. The guard is not
+  Spark's error, so a batch past it declines, in the `try_` forms too. A fraction that would leave
+  less than a day to the kernel declines by name: `dt * 1.000000001`, and `dt` over a divisor of
+  2^52 and more, `Long.MIN_VALUE` and `Long.MAX_VALUE` of 2.4 among them, whose quotient is 0 for
+  every interval under 71 years.
+- `dt / i` is the plan's form: row 30's `IntDivide` and Guava's test of the remainder in wrapping
+  arithmetic. In `try_divide` the zero divisor's lane is null and a batch with a live
+  `Long.MIN_VALUE` declines, since the node has no null for its quotient by -1.
+- `dt div dt2`, `dt div` a literal and `ym div ym2`. Spark checks `MIN div -1` for `BIGINT` operands
+  alone, so the interval forms wrap, the year-month one at the int. The day-time node's own check of
+  that pair still declines its batch under ANSI, and the row engine answers it.
+
+At two lanes the guarded and the column forms decline with the `BIGINT` division's reasons, and
+the column forms need an emit level whose long conversions are known, so they have no coverage row,
+as `l div l2` has none. `dt_quotient.smt2` proves both roundings. The planted fault of 3.7 is
+replaced by the proof's refuted forms. Left: `dt * i`, which needs row 104's checked product; `dt`
+over -1 and over a decimal under one, row 873's; a runner measurement of `dt / 7`; and in
+`census_curated.txt` the notes of `div` and `dt_div_num`, which the pre-commit hook takes only with
+a rebuilt `coverage.json`.

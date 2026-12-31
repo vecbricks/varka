@@ -252,6 +252,9 @@ public final class VarkaCatalystGrammar {
     out.add(new Production(x, "($0 - $1)", List.of(x, x), 1));
     out.add(new Production(x, "(- $0)", List.of(x), 1));
     out.add(new Production(x, "abs($0)", List.of(x), 1));
+    // A divisor of no day, and the count of one interval in another, null or raising at zero.
+    out.add(new Production(x, "($0 / 7)", List.of(x), 1));
+    out.add(new Production(l, "($0 div $1)", List.of(y, y), 1));
     // The day count of any interval: a DAY field only exists from DAY, so the operand widens first.
     out.add(new Production(i, "extract(DAY FROM CAST($0 AS INTERVAL DAY TO SECOND))", List.of(x),
         1));
