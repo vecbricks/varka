@@ -171,6 +171,8 @@ For each batch:
     the epilogues; they call `EN/vector/VarkaVectorSupport` for validity words.
 17. `EX/varka/VarkaFallbackAccounting`: a non-zero status or a failure is counted under its
     reason, and that batch is answered by Spark's row code (the ghost fallback).
+18. `EX/VarkaBlockRowWriter`, where the consumer reads rows and one kernel computes every entry:
+    writes the output vectors as `UnsafeRow`s, a block of rows at a time.
 
 ## 3. What each class over 500 lines owns
 
