@@ -1000,8 +1000,8 @@ stack changed what 4.8 to 4.10 start from, and the code follows it:
 - The IR draw covers the stack's `ToInstant`, both rules, and `ToInstantKept` beside `ToLocal`, and
   so does the kernels' test of 4.10. Its first test, of the arguments alone, reads `ToLocal`'s:
   for a local time the count of changes is no exact statement of what a form covers.
-- The two options that a zone node alone reads are drawn in the zone sequence. A form with no step
-  is drawn one time in five, not one in three, since it declines most batches around a change. A
+- `zoneForm` and `zoneStep`, which a zone node alone reads, are drawn in the zone sequence;
+  `zoneIndex` is not, since a table alone reads it. A form with no step is drawn one time in five, not one in three, since it declines most batches around a change. A
   model of the draw in Python over the real time zones answers 88% of it; the test asks for half.
 - Each of a kernel's two bodies gets arguments of its own. The check runs a batch with nulls again
   with none, and the values that were null then widen the range.

@@ -2749,8 +2749,8 @@ class VarkaIrFuzzSuite extends SparkFunSuite with VarkaMatrixTests with VarkaOwn
 
   /**
    * Case `k` of the zone sequence and the zones its indices name. The zones, the columns' values
-   * and the two options that a zone node alone reads come from a stream of their own. A form
-   * without a step answers few batches around a change, so it is drawn one time in five.
+   * and the two options that a zone node of steps alone reads come from a stream of their own. A
+   * form without a step answers few batches around a change, so it is drawn one time in five.
    */
   private def drawZone(k: Int): (VarkaFuzzCase, Seq[String]) = {
     val bound = VarkaIrGrammar.ZONE_COLUMN_BOUND
