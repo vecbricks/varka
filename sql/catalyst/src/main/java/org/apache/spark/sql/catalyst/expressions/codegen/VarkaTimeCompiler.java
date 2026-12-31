@@ -510,21 +510,6 @@ final class VarkaTimeCompiler {
   }
 
   /**
-   * The microsecond of the day of the NTZ operand {@code ntz}. It runs the floor division by a
-   * day that {@code CAST(ntz AS DATE)} runs, but as a part of this family's own node: a switch
-   * covers the nodes its family claims (VARKA-318), and {@code hour(ntz)} holds no cast for the
-   * int arithmetic family to claim, as {@code year(ntz)} does.
-   */
-  private static Optional<VarkaVectorIR> ntzMicros(
-      Expression ntz,
-      VarkaSlotTable inputs,
-      VarkaSlotTable literals,
-      DeclineSink sink) {
-    return longOperand(ntz, inputs, literals, sink)
-        .map(t -> VarkaNodeCompiler.microsOfDay(t, sink));
-  }
-
-  /**
    * {@code CAST(time AS <integral>)}: Spark's {@code timeToLong}, the floor division of the
    * nanoseconds of the day by the nanoseconds of a second ({@code Cast.castToByte} and its kin).
    * The count is non-negative, so the truncating division is the floor, and its quotient is the
@@ -633,22 +618,34 @@ final class VarkaTimeCompiler {
       VarkaSlotTable inputs,
       VarkaSlotTable literals,
       DeclineSink sink) {
+    return longOperand(c.child(), inputs, literals, sink)
+        .flatMap(t -> timeOfLocal(
+            c, to, t, VarkaKernelPlan.TWO_LANE_NTZ_TIME_TRUNCATE_REASON, sink));
+  }
+
+  /**
+   * The {@code TIME(p)} that {@code whole} makes of {@code local}, a count of microseconds on a
+   * local clock, as {@link #ntzToTime} has it. {@code twoLaneReason} is the caller's text for a
+   * truncating precision at two long lanes.
+   */
+  static Optional<VarkaVectorIR> timeOfLocal(Expression whole, TimeType to, VarkaVectorIR local,
+      String twoLaneReason, DeclineSink sink) {
     // The nanosecond of the day, under 2^47, so under the bound every TIME divisor is proven for.
-    Optional<VarkaVectorIR> n = ntzMicros(c.child(), inputs, literals, sink).map(v ->
-        new IntArith(IntOp.MUL, Overflow.WRAP, v,
-            sink.longSlot(DateTimeConstants.NANOS_PER_MICROS)));
-    if (n.isEmpty() || to.precision() >= TimeType.MICROS_PRECISION()) {
-      return n;
+    VarkaVectorIR n = new IntArith(IntOp.MUL, Overflow.WRAP,
+        VarkaNodeCompiler.microsOfDay(local, sink),
+        sink.longSlot(DateTimeConstants.NANOS_PER_MICROS));
+    if (to.precision() >= TimeType.MICROS_PRECISION()) {
+      return Optional.of(n);
     }
     // The truncation adds a second division by a long constant, which at two long lanes lowers
     // to the conversion form and ran slower than the row path there (VARKA-709). The untruncated
     // forms keep only the day's floor division, which measured a win there, and stay fused.
     if (sink.declinesTwoLaneChecks()) {
-      return sink.decline(VarkaKernelPlan.TWO_LANE_NTZ_TIME_TRUNCATE_REASON, c);
+      return sink.decline(twoLaneReason, whole);
     }
     long unit = Decimal.POW_10()[TimeType.NANOS_PRECISION() - to.precision()];
-    return n.map(v -> new IntArith(IntOp.MUL, Overflow.WRAP,
-        new ConstDivide(v, unit, DAY_OF_NANOS), sink.longSlot(unit)));
+    return Optional.of(new IntArith(IntOp.MUL, Overflow.WRAP,
+        new ConstDivide(n, unit, DAY_OF_NANOS), sink.longSlot(unit)));
   }
 
   /**

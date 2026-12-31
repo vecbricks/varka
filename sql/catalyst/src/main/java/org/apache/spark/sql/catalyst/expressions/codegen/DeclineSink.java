@@ -135,7 +135,8 @@ final class DeclineSink {
    * checked {@code BIGINT} operation, the measured day-time interval arithmetic, the forms of
    * VARKA-710 (a day-time interval divided by a literal whose reciprocal's denominator is not a
    * power of two, {@code make_timestamp_ntz} over a date that is not a literal), a
-   * {@code TIMESTAMP_NTZ} cast to a {@code TIME} below microsecond precision (VARKA-709) and a
+   * {@code TIMESTAMP_NTZ} or {@code TIMESTAMP_LTZ(p)} cast to a {@code TIME} below microsecond
+   * precision (VARKA-709) and a
    * day-time interval cast to {@code BIGINT} at a sub-day end field (VARKA-729), and the forms
    * of VARKA-798 ({@code signum} of a {@code DOUBLE}, a range guard on a {@code DOUBLE} lane: the
    * ANSI cast of a {@code DOUBLE} to {@code INT}, a year-month interval multiplied by a
@@ -181,7 +182,8 @@ final class DeclineSink {
    * checked day-time interval arithmetic measured slower there (VARKA-612) decline, with the forms
    * of VARKA-710 (a day-time interval divided by a literal whose reciprocal's denominator is not a
    * power of two, {@code make_timestamp_ntz} over a date that is not a literal), a {@code
-   * TIMESTAMP_NTZ} cast to a {@code TIME} below microsecond precision (VARKA-709) and a day-time
+   * TIMESTAMP_NTZ} or {@code TIMESTAMP_LTZ(p)} cast to a {@code TIME} below microsecond precision
+   * (VARKA-709) and a day-time
    * interval cast to {@code BIGINT} at a sub-day end field (VARKA-729), and the forms of VARKA-798
    * ({@code signum} of a {@code DOUBLE}, the ANSI cast of a {@code DOUBLE} to {@code INT}, {@code
    * ym * x}, and {@code dt / x} and {@code dt * x} at emit level 3) and of VARKA-796 ({@code

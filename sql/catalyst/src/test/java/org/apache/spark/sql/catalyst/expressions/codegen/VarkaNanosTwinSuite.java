@@ -34,6 +34,7 @@ import org.apache.spark.sql.catalyst.expressions.NamedExpression;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaAdmission;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDerivedKind;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaFamily;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaKernelPlan;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMatrixRuns;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaSqlResolve;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaSuite;
@@ -99,7 +100,12 @@ public final class VarkaNanosTwinSuite {
 
   /** Holds each of {@code forms}, of either kind, precision and ANSI mode, to its twin. */
   private static void assertTwins(List<String> forms) {
-    for (boolean instant : List.of(false, true)) {
+    assertTwins(forms, List.of(false, true));
+  }
+
+  /** {@link #assertTwins(List)} over the kinds that {@code instants} names. */
+  private static void assertTwins(List<String> forms, List<Boolean> instants) {
+    for (boolean instant : instants) {
       DataType micros = instant ? DataTypes.TimestampType : DataTypes.TimestampNTZType;
       for (String sql : forms) {
         for (boolean ansi : List.of(false, true)) {
@@ -157,6 +163,78 @@ public final class VarkaNanosTwinSuite {
               VarkaMatrixRuns.BASE, new VarkaAdmission(Set.of(off), false));
           assertEquals(off.offReason(), declines.get(0).reason(), sql);
         }
+      }
+    }
+  }
+
+  @Test
+  @DisplayName("a local time's casts to TIMESTAMP and to a TIME of up to 6 digits")
+  void castsOfALocalTime() {
+    assertTwins(List.of("CAST(t AS TIMESTAMP_LTZ)", "CAST(t AS TIME(0))", "CAST(t AS TIME(3))",
+        "CAST(t AS TIME(6))"), List.of(false));
+  }
+
+  @Test
+  @DisplayName("a cast to TIME reads the second word past 6 digits alone, and floors it only "
+      + "where digits are cut")
+  void castsToTime() {
+    for (boolean instant : List.of(false, true)) {
+      for (int from = 7; from <= 9; from++) {
+        DataType type = instant ? new TimestampLTZNanosType(from) : new TimestampNTZNanosType(from);
+        for (int to = 0; to <= 9; to++) {
+          String what = "TIME(" + to + ") of " + type.sql();
+          var columns = columns(type);
+          // The second word is a short whose load names its species, so the lanes are counted.
+          var kernel = VarkaExpressionCompiler.compile(
+              entry(columns, "CAST(t AS TIME(" + to + "))", true), columns,
+              VarkaMatrixRuns.BASE.withValidityByWidth(true).withLanesOverride(0));
+          assertTrue(kernel.isPresent(), what);
+          var kinds = kernel.get().derivedInputs().stream().map(VarkaDerivedInput::kind).toList();
+          assertEquals(to <= 6 ? List.of(VarkaDerivedKind.NANOS_MICROS)
+              : List.of(VarkaDerivedKind.NANOS_MICROS, VarkaDerivedKind.NANOS_WITHIN_MICRO),
+              kinds, what);
+          assertEquals(to >= 7 && from > to,
+              kernel.get().longLiterals().contains(to == 7 ? 41L : 205L), what);
+        }
+      }
+    }
+  }
+
+  /** The reasons {@code sql} over {@code type} declines for, none where it fuses. */
+  private static List<String> reasons(
+      DataType type, String sql, String zone, VarkaAdmission admission) {
+    var columns = columns(type);
+    SQLConf conf = SQLConf.get().clone();
+    conf.setConfString(SQLConf.SESSION_LOCAL_TIMEZONE().key(), zone);
+    return SQLConf.withExistingConf(conf, () -> VarkaExpressionCompiler.declines(
+        entry(columns, sql, true), columns, VarkaMatrixRuns.BASE.withValidityByWidth(true)
+            .withLanesOverride(0), admission).values().stream().map(d -> d.reason()).toList());
+  }
+
+  @Test
+  @DisplayName("the zone family's switch stops an instant's casts under every zone, UTC too")
+  void zoneSwitch() {
+    var off = new VarkaAdmission(Set.of(VarkaFamily.ZONE), false);
+    for (String zone : List.of("UTC", "+05:45", "America/Los_Angeles")) {
+      for (String to : List.of("TIMESTAMP_NTZ", "TIME(6)", "TIME(9)")) {
+        String sql = "CAST(t AS " + to + ")";
+        assertEquals(List.of(VarkaFamily.ZONE.offReason()),
+            reasons(new TimestampLTZNanosType(9), sql, zone, off), sql + " in " + zone);
+      }
+    }
+  }
+
+  @Test
+  @DisplayName("a host of two long lanes declines the casts to a TIME that divide, by the kind")
+  void twoLaneTimes() {
+    var host = new VarkaAdmission(Set.of(), true);
+    assertEquals(List.of(VarkaKernelPlan.TWO_LANE_NTZ_TIME_TRUNCATE_REASON),
+        reasons(new TimestampNTZNanosType(9), "CAST(t AS TIME(3))", "UTC", host));
+    assertEquals(List.of(VarkaNanosCompiler.TWO_LANE_INSTANT_TIME_REASON),
+        reasons(new TimestampLTZNanosType(9), "CAST(t AS TIME(3))", "UTC", host));
+    for (DataType type : List.of(new TimestampNTZNanosType(9), new TimestampLTZNanosType(9))) {
+      for (String sql : List.of("CAST(t AS TIME(6))", "CAST(t AS TIME(9))")) {
+        assertEquals(List.of(), reasons(type, sql, "UTC", host), sql + " of " + type.sql());
       }
     }
   }

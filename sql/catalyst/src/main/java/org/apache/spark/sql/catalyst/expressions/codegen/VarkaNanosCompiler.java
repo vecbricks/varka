@@ -47,11 +47,14 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNo
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.WidenLane;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDerivedKind;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaFamily;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.BitOp;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.IntArith;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaKernelPlan;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.ColumnRef;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.NullValue;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaTypes;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.BitOpKind;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.CompareOp;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Cond;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IntOp;
@@ -60,6 +63,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Ove
 import org.apache.spark.sql.catalyst.util.DateTimeConstants;
 import org.apache.spark.sql.types.DataType;
 import org.apache.spark.sql.types.DataTypes;
+import org.apache.spark.sql.types.TimeType;
 import org.apache.spark.sql.types.TimestampLTZNanosType;
 import org.apache.spark.sql.types.TimestampNTZNanosType;
 import org.apache.spark.unsafe.types.TimestampNanosVal;
@@ -73,10 +77,11 @@ import org.apache.spark.unsafe.types.TimestampNanosVal;
  *
  * <p>Both words are computed on the long lane, and both are valid on the same rows. Much of what
  * Spark does with the types reads the first word alone, since that word is the value floored to a
- * microsecond: the null tests, the cast to the microsecond type of the same kind, the cast to
- * {@code DATE}, and the counts of seconds, milliseconds and microseconds since the epoch. The
- * analyzer puts one of the two casts under the clock and the calendar fields, so {@code hour(nt)}
- * and {@code year(nt)} are the microsecond type's own kernels over the first word.
+ * microsecond: the null tests, the casts to the microsecond types, to {@code DATE} and to a
+ * {@code TIME} of up to 6 digits, and the counts of seconds, milliseconds and microseconds since
+ * the epoch. The analyzer puts the cast to the microsecond type or to {@code DATE} under the clock
+ * and the calendar fields, so {@code hour(nt)} and {@code year(nt)} are the microsecond type's own
+ * kernels over the first word.
  *
  * <p>An entry of a projection that makes a value of the types has two roots, one for each word
  * ({@link #output}), which the evaluator points at the two vectors of one struct.
@@ -85,6 +90,12 @@ import org.apache.spark.unsafe.types.TimestampNanosVal;
  * words ({@link #comparison}, {@link #nullSafeEqual}, {@link #equalsConstant}).
  */
 final class VarkaNanosCompiler {
+
+  /** The refusal of an instant's cast to a TIME that truncates, which is a TIMESTAMP_NTZ's too. */
+  static final String TWO_LANE_INSTANT_TIME_REASON = "a TIMESTAMP_LTZ cast to a TIME below"
+      + " microsecond precision, on an x86 host whose 64-bit species have two lanes or fewer: the"
+      + " kernel divides by a long constant to truncate, the form that ran slower than the row path"
+      + " there for a TIMESTAMP_NTZ (VARKA-709)";
 
   private VarkaNanosCompiler() {
   }
@@ -124,9 +135,8 @@ final class VarkaNanosCompiler {
   }
 
   /**
-   * The claim of a cast of a nanosecond timestamp: to the microsecond type of its kind, or to
-   * {@code DATE}. A cast to the other kind's microsecond type moves the value by the session time
-   * zone; it is claimed to decline by name.
+   * The claim of a cast of a nanosecond timestamp: to the microsecond type of either kind, to
+   * {@code DATE} or to {@code TIME}. Only a {@code TIME} of 7 to 9 digits reads the second word.
    */
   private static @Nullable VarkaFamilyArm castArm(
       Cast c,
@@ -144,10 +154,77 @@ final class VarkaNanosCompiler {
           new Cast(firstWord(c.child()), DataTypes.DateType, c.timeZoneId(), c.evalMode()),
           inputs, literals, sink);
     }
-    if (VarkaTypes.isNtz(c.dataType()) || VarkaTypes.isLtz(c.dataType())) {
-      return () -> sink.decline(notBuilt(c), c);
+    if (VarkaTypes.isLtz(c.dataType())) {
+      // A local time to an instant: the microsecond type's own cast.
+      return () -> VarkaNodeCompiler.compileNode(
+          new Cast(firstWord(c.child()), c.dataType(), c.timeZoneId(), c.evalMode()),
+          inputs, literals, sink);
+    }
+    if (VarkaTypes.isNtz(c.dataType())) {
+      return () -> local(c, inputs, sink);
+    }
+    if (c.dataType() instanceof TimeType to) {
+      return () -> time(c, to, inputs, sink);
     }
     return null;
+  }
+
+  /**
+   * The first word of {@code c}'s operand on a local clock: a {@code TIMESTAMP_NTZ}'s as it is, and
+   * a {@code TIMESTAMP_LTZ}'s in the session time zone, by the zone family's step and under its
+   * switch.
+   */
+  private static Optional<VarkaVectorIR> local(
+      Cast c, VarkaSlotTable inputs, DeclineSink sink) {
+    Optional<VarkaVectorIR> micros = micros(c.child(), inputs, sink);
+    if (c.child().dataType() instanceof TimestampNTZNanosType) {
+      return micros;
+    }
+    // Under UTC the step is no node, and inFamily takes the cast for a relabel no switch declines.
+    if (sink.off(VarkaFamily.ZONE)) {
+      return sink.decline(VarkaFamily.ZONE.offReason(), c);
+    }
+    return micros.flatMap(m -> VarkaNodeCompiler.inFamily(VarkaFamily.ZONE,
+        () -> VarkaZoneCompiler.toLocal(c, c.timeZoneId(), m, sink), c, sink));
+  }
+
+  /**
+   * {@code CAST(ts AS TIME(p))}: Spark's nanosecond of the local day, floored to {@code p} digits.
+   * Up to 6 digits the nanoseconds within a microsecond are cut off whole, so it is the cast of
+   * the first word. Past 6 the second word, floored to {@code p} digits, is added to it.
+   */
+  private static Optional<VarkaVectorIR> time(
+      Cast c, TimeType to, VarkaSlotTable inputs, DeclineSink sink) {
+    String reason = c.child().dataType() instanceof TimestampNTZNanosType
+        ? VarkaKernelPlan.TWO_LANE_NTZ_TIME_TRUNCATE_REASON : TWO_LANE_INSTANT_TIME_REASON;
+    Optional<VarkaVectorIR> ofDay = local(c, inputs, sink).flatMap(t ->
+        VarkaNodeCompiler.inFamily(VarkaFamily.TIME,
+            () -> VarkaTimeCompiler.timeOfLocal(c, to, t, reason, sink), c, sink));
+    if (to.precision() <= TimeType.MICROS_PRECISION()) {
+      return ofDay;
+    }
+    int digits = precision(c.child().dataType());
+    return ofDay.flatMap(t -> word(c.child(), VarkaDerivedKind.NANOS_WITHIN_MICRO, inputs, sink)
+        .map(n -> new IntArith(IntOp.ADD, Overflow.WRAP, t,
+            floored(n, digits, to.precision(), sink))));
+  }
+
+  /**
+   * {@code n}, the nanoseconds within a microsecond of a value of {@code from} digits, floored to
+   * {@code to} digits, each from 7 to 9. A value of fewer digits is on the coarser step already.
+   *
+   * <p>The quotients by 100 and by 10 are a product and a shift, exact for each {@code n} from 0
+   * to 999 (`VARKA-674.md` 2): no lane compare, no mask and no conversion, on any host.
+   */
+  static VarkaVectorIR floored(VarkaVectorIR n, int from, int to, DeclineSink sink) {
+    if (from <= to) {
+      return n;
+    }
+    long unit = to == 7 ? 100 : 10;
+    VarkaVectorIR scaled = new IntArith(
+        IntOp.MUL, Overflow.WRAP, n, sink.longSlot(to == 7 ? 41 : 205));
+    VarkaVectorIR quotient = new BitOp(BitOpKind.SHR, scaled, sink.longSlot(to == 7 ? 12 : 11));
+    return new IntArith(IntOp.MUL, Overflow.WRAP, quotient, sink.longSlot(unit));
   }
 
   /**
@@ -286,6 +363,12 @@ final class VarkaNanosCompiler {
     return word(head, kind, inputs, sink).flatMap(value ->
         coalesce(children, from + 1, kind, inputs, sink).map(rest ->
             new IfElse(new IsNotNull(column), value, rest)));
+  }
+
+  /** The digits of the fraction that {@code nanos}, a nanosecond type, holds: 7 to 9. */
+  private static int precision(DataType nanos) {
+    return nanos instanceof TimestampNTZNanosType t
+        ? t.precision() : ((TimestampLTZNanosType) nanos).precision();
   }
 
   /** Whether a cast between the two is of one kind and drops no digit. */
