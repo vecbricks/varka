@@ -642,7 +642,7 @@ final class VarkaZoneLowering {
     boolean difference = k > 0 && k % width == 0;
     if (noMask(options)) {
       if (k > 0 && k == locals.length - 1 && node instanceof ToInstant n
-          && n.rule() == ToInstant.Resolve.GAP_END) {
+          && n.rule() == VarkaZoneNodes.Resolve.GAP_END) {
         emitEndDifferences(cb, width, locals);
       }
     } else if (difference && options.zoneStep() == ZoneStep.BLEND) {
