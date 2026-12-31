@@ -53,10 +53,8 @@ import org.apache.spark.unsafe.Platform;
  * <p>One block and one {@link UnsafeRow} serve the task. A row is valid until {@link #fill} is
  * called again; it does not read the batch, which can be released once its last row is written.
  *
- * <p>A thread that feeds a script or a pipe can read on after its task completed and freed the
- * batch ({@code TaskInputThreads}). The loops read addresses, which no longer hold a vector then,
- * so the task's completion calls {@link #close}, which waits for a block being written and makes
- * the next one fail.
+ * <p>The loops read addresses, which nothing checks once the batch is freed, so the caller fills a
+ * block under {@code VarkaBatchLedger.whileOpen}.
  */
 final class VarkaBlockRowWriter {
 
@@ -82,7 +80,6 @@ final class VarkaBlockRowWriter {
   private final long[] data;
   private final long[] validity;
   private final byte[] block;
-  private boolean closed;
 
   private VarkaBlockRowWriter(Loop[] loops, int blockBytes) {
     this.loops = loops;
@@ -143,8 +140,7 @@ final class VarkaBlockRowWriter {
   }
 
   /** Takes the buffers of {@code batch}, whose columns the next calls of {@link #fill} read. */
-  synchronized void begin(ColumnarBatch batch) {
-    requireOpen();
+  void begin(ColumnarBatch batch) {
     for (int f = 0; f < loops.length; f++) {
       var vector =
           (BaseFixedWidthVector) ((ArrowColumnVector) batch.column(f)).getValueVector();
@@ -161,8 +157,7 @@ final class VarkaBlockRowWriter {
   }
 
   /** Writes the batch's rows from {@code from}, up to {@code to} or a full block; how many. */
-  synchronized int fill(int from, int to) {
-    requireOpen();
+  int fill(int from, int to) {
     int n = Math.min(blockRows, to - from);
     byte[] out = block;
     for (int w = 0; w < nullBytes; w += 8) {
@@ -187,17 +182,6 @@ final class VarkaBlockRowWriter {
       }
     }
     return n;
-  }
-
-  /** Ends the writing, before the task's batches are freed. The block in hand stays readable. */
-  synchronized void close() {
-    closed = true;
-  }
-
-  private void requireOpen() {
-    if (closed) {
-      throw VarkaErrors.illegalState("the rows of a kernel's output are read after their task");
-    }
   }
 
   /** Row {@code i} of the block: always the one {@link UnsafeRow}, pointed at it. */

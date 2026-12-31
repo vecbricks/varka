@@ -20,7 +20,7 @@ package org.apache.spark.sql.execution
 import scala.jdk.CollectionConverters._
 import scala.jdk.OptionConverters._
 
-import org.apache.spark.{PartitionEvaluator, PartitionEvaluatorFactory, TaskContext}
+import org.apache.spark.{PartitionEvaluator, PartitionEvaluatorFactory}
 import org.apache.spark.internal.Logging
 import org.apache.spark.rdd.RDD
 import org.apache.spark.sql.catalyst.InternalRow
@@ -325,15 +325,9 @@ private[sql] class VarkaColumnarToRowEvaluatorFactory(
     }
 
     // Writes the rows of an all-fused batch in place of `toRow`, and hands them out uncopied too;
-    // null where a type has no loop there. First asked for once a kernel batch is there, so its
-    // listener is added after the one that frees the batches and runs before it, last added first.
-    private lazy val blockWriter: VarkaBlockRowWriter = {
-      val writer = VarkaBlockRowWriter.of(projectList.map(_.dataType).toArray, blockBytes)
-      if (writer != null) {
-        TaskContext.get().addTaskCompletionListener[Unit](_ => writer.close())
-      }
-      writer
-    }
+    // null where a type has no loop there, and only then does `toRow` run.
+    private lazy val blockWriter: VarkaBlockRowWriter =
+      VarkaBlockRowWriter.of(projectList.map(_.dataType).toArray, blockBytes)
 
     private val kernels = new VarkaKernelEvaluator(
       projectList, childOutput, offHeapColumnVectorEnabled, "ProjectToRow",
@@ -347,7 +341,7 @@ private[sql] class VarkaColumnarToRowEvaluatorFactory(
     // The alternative (assembling a full output batch and reading it back) materialises the
     // residual columns into vectors for nothing; the head-to-head in `VARKA-12.md` 5
     // measured it at 0.5x-0.7x Janino end to end, which this shape recovers.
-    // None when every entry fuses: the fused batch is then the output and `toRow` suffices.
+    // None when every entry fuses: the fused batch is then the output, column for column.
     private lazy val mergeProjection: Option[UnsafeProjection] =
       kernels.partialPlan.toScala.flatMap { partial =>
         // Every entry the one kernel's, in order: the fused batch is the output. Several kernels
@@ -388,7 +382,8 @@ private[sql] class VarkaColumnarToRowEvaluatorFactory(
      * consumer may ask `hasNext` while it still reads the last row, so `hasNext` can pull and
      * compute the next batch but never writes a row: only `next()` does. A kernel batch is
      * released when its last row is written; the kernel evaluator's task-completion listener
-     * closes it if the task stops reading early.
+     * closes it if the task stops reading early. What uses its memory by address runs under
+     * `whileOpen`, so a thread that outlives the task gets an error and not freed memory.
      */
     private final class Rows(inputs: Iterator[ColumnarBatch]) extends Iterator[InternalRow] {
       // The batch in hand: its rows, how many of them are written, the kernel's batch (null on the
@@ -410,9 +405,11 @@ private[sql] class VarkaColumnarToRowEvaluatorFactory(
           throw new NoSuchElementException("next on an exhausted row iterator")
         }
         if (handedOut == filled && nextRow == null) {
-          filled = writer.fill(written, total)
-          handedOut = 0
-          wrote(filled)
+          kernels.whileOpen { () =>
+            filled = writer.fill(written, total)
+            handedOut = 0
+            wrote(filled)
+          }
         }
         if (handedOut < filled) {
           handedOut += 1
@@ -427,7 +424,7 @@ private[sql] class VarkaColumnarToRowEvaluatorFactory(
       private def wrote(rows: Int): Unit = {
         written += rows
         if (written == total && fusedBatch != null) {
-          kernels.release(fusedBatch)
+          kernels.whileOpen(() => kernels.release(fusedBatch))
           fusedBatch = null
         }
       }
@@ -440,12 +437,14 @@ private[sql] class VarkaColumnarToRowEvaluatorFactory(
           numOutputRows += input.numRows()
           // The evaluator's serveBatch runs the shared per-batch dispatch and cause accounting
           // (task-21 review, both passes) and routes every degradation to the fallback.
-          kernels.serveBatch[Unit](input,
-            () => {
-              runKernels(input)
-              VarkaExecMetrics.inc(varkaMetrics.varkaBatches)
-            },
-            () => fallback(input))
+          kernels.whileOpen { () =>
+            kernels.serveBatch[Unit](input,
+              () => {
+                runKernels(input)
+                VarkaExecMetrics.inc(varkaMetrics.varkaBatches)
+              },
+              () => fallback(input))
+          }
           written = 0
           total = input.numRows()
         }
