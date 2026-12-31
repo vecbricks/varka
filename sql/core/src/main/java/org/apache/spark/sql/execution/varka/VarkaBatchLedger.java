@@ -31,7 +31,6 @@ import org.apache.spark.TaskContext;
 import org.apache.spark.util.TaskCompletionListener;
 import org.apache.spark.internal.SparkLogger;
 import org.apache.spark.internal.SparkLoggerFactory;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaErrors;
 import org.apache.spark.sql.util.ArrowUtils;
 import org.apache.spark.sql.vectorized.ColumnVector;
 import org.apache.spark.sql.vectorized.ColumnarBatch;
@@ -73,22 +72,28 @@ public final class VarkaBatchLedger {
 
   /**
    * Runs {@code body}, which uses the task's memory, so that the end of the task waits for it
-   * before it frees that memory; once the task has ended, fails instead. A script's or a pipe's
-   * writer thread reads a task's rows and the task does not wait for it ({@code TaskInputThreads}),
-   * so an operator that such a thread may run does its work here. The body must not wait for the
-   * task's own thread, nor pull the operator's input, which may block.
+   * before it frees that memory. Returns whether it ran: once the task has ended, it does not. A
+   * script's or a pipe's writer thread reads a task's rows and the task does not wait for it
+   * ({@code TaskInputThreads}), so an operator that such a thread may run does its work here. The
+   * body must not wait for the task's own thread, nor pull the operator's input, which may block.
+   *
+   * <p>Memory of the input is covered too where its listener was added before the first call, as
+   * the listener added last runs first. So make that call once the input has given a batch.
    */
-  public void whileOpen(Runnable body) {
-    // Ahead of the check, so that the listener of a task that has ended runs now. A harness may
-    // read rows outside a task.
-    if (TaskContext.get() != null) {
+  public boolean whileOpen(Runnable body) {
+    // A harness may read rows outside a task.
+    TaskContext context = TaskContext.get();
+    if (context != null) {
       ensureCleanup();
     }
     synchronized (this) {
-      if (completed) {
-        throw VarkaErrors.illegalState("the rows of a Varka operator are read after their task");
+      // A listener added as the task ends may run late or never, so the task is asked as well. If
+      // it has not completed here, the listener is in place and waits for this monitor.
+      if (completed || (context != null && context.isCompleted())) {
+        return false;
       }
       body.run();
+      return true;
     }
   }
 

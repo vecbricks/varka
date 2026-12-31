@@ -382,8 +382,9 @@ private[sql] class VarkaColumnarToRowEvaluatorFactory(
      * consumer may ask `hasNext` while it still reads the last row, so `hasNext` can pull and
      * compute the next batch but never writes a row: only `next()` does. A kernel batch is
      * released when its last row is written; the kernel evaluator's task-completion listener
-     * closes it if the task stops reading early. What uses its memory by address runs under
-     * `whileOpen`, so a thread that outlives the task gets an error and not freed memory.
+     * closes it if the task stops reading early. A thread can outlive the task and read on. What
+     * reads by address, the kernels and the block writer, runs under `whileOpen`: the rest of a
+     * kernel batch is then an error, and a new batch takes the row path, as in Spark.
      */
     private final class Rows(inputs: Iterator[ColumnarBatch]) extends Iterator[InternalRow] {
       // The batch in hand: its rows, how many of them are written, the kernel's batch (null on the
@@ -405,10 +406,13 @@ private[sql] class VarkaColumnarToRowEvaluatorFactory(
           throw new NoSuchElementException("next on an exhausted row iterator")
         }
         if (handedOut == filled && nextRow == null) {
-          kernels.whileOpen { () =>
+          val open = kernels.whileOpen { () =>
             filled = writer.fill(written, total)
             handedOut = 0
             wrote(filled)
+          }
+          if (!open) {
+            throw VarkaErrors.illegalState("a kernel's rows are read after their task")
           }
         }
         if (handedOut < filled) {
@@ -437,13 +441,16 @@ private[sql] class VarkaColumnarToRowEvaluatorFactory(
           numOutputRows += input.numRows()
           // The evaluator's serveBatch runs the shared per-batch dispatch and cause accounting
           // (task-21 review, both passes) and routes every degradation to the fallback.
-          kernels.whileOpen { () =>
+          val open = kernels.whileOpen { () =>
             kernels.serveBatch[Unit](input,
               () => {
                 runKernels(input)
                 VarkaExecMetrics.inc(varkaMetrics.varkaBatches)
               },
               () => fallback(input))
+          }
+          if (!open) {
+            fallback(input)
           }
           written = 0
           total = input.numRows()
