@@ -568,6 +568,8 @@ counted from the origin's instant, so no zone is read. By whole days they are
 calendar days on the clock of the zone, and a bucket whose start the clocks repeated has the
 origin's offset there. A kernel finds the bucket and the two beside it, so a batch follows as many
 changes of offset as any other, counted from about two buckets before its values to one after them.
+By a year-month width it fuses too: a bucket starts at the origin moved by whole months on the clock
+of the zone, its day held to the end of the month it lands in.
 
 `make_timestamp` of a date and a time fuses, and so do `make_timestamp_ltz` and the `try_` forms of
 the two. The kernel makes the local time that `make_timestamp_ntz` does, and the instant of it as
@@ -603,7 +605,8 @@ What goes to the row engine:
   years inside another expression, such as a comparison in a `WHERE`, or over a `DATE`; a field or
   the date of `ts` plus or minus an interval column or months; a field or the date of `date_trunc`,
   and `date_trunc` of a `DATE` column to `MINUTE`, `HOUR` or longer than `DAY`; `minute` and `second`
-  of `make_timestamp`; and a field or the date of `time_bucket` by whole days. In a zone of one
+  of `make_timestamp`; a field or the date of `time_bucket` by whole days; and `time_bucket` by a
+  year-month width. In a zone of one
   offset, UTC above all, some of them take fewer steps and fuse at two lanes too.
 * `from_utc_timestamp`, `to_utc_timestamp` and `convert_timezone` whose time zone is a column. An id
   that names no zone goes there too, and raises Spark's error.
@@ -614,17 +617,19 @@ What goes to the row engine:
   that is a column. Over a date that is not a literal they go there in every zone on an x86 host
   whose 64-bit vectors have two lanes.
 * `months_between`, for now.
-* `time_bucket` of a `TIMESTAMP` by a year-month width in every zone. In a zone whose offset changes
-  also by a day and a part of one, such as 30 hours, by whole days past 2^60 microseconds or from an
-  origin past 2^61, and a batch with a value that is within four buckets and two days of an end of a
-  long, or whose distance from the origin is. On an x86 host whose 64-bit vectors have two lanes, without AVX512DQ, also the widths
+* A batch of `time_bucket` by a year-month width with a bucket more than about 2047 years from the
+  origin.
+* `time_bucket` of a `TIMESTAMP`, in a zone whose offset changes, by a day and a part of one, such
+  as 30 hours, by whole days past 2^60 microseconds or from an origin past 2^61, and a batch with a
+  value that is within four buckets and two days of an end of a long, or whose distance from the
+  origin is. On an x86 host whose 64-bit vectors have two lanes, without AVX512DQ, also the widths
   that a `TIMESTAMP_NTZ` leaves to it there: one that divides a day, and one of more than one whole
   day.
 * The cast of a `DATE` to `TIMESTAMP`, a `TIMESTAMP` plus an interval column, a literal of a day or
   more or, by `timestampadd`, days or longer units, `date_trunc` to `MINUTE` or longer, and
-  `time_bucket` by whole days, in a zone whose offset changes, on an x86 host whose 64-bit vectors
-  have two lanes: their kernels would be no faster there. Without AVX512DQ such a host leaves
-  `date_trunc` from `MILLISECOND` to `HOUR` to the row engine in every zone.
+  `time_bucket` by whole days or months, in a zone whose offset changes, on an x86 host whose
+  64-bit vectors have two lanes: their kernels would be no faster there. Without AVX512DQ such a
+  host leaves `date_trunc` from `MILLISECOND` to `HOUR` to the row engine in every zone.
 * `minute` and `second` of a `TIMESTAMP` or a `TIMESTAMP_NTZ`, on an x86 host whose 64-bit vectors
   have two lanes, without AVX512DQ, in every zone. `hour` fuses there.
 * A field in a zone whose rules Varka's own copy of them does not reproduce. No zone of the JDK's

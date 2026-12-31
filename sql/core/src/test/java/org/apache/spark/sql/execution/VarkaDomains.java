@@ -450,6 +450,7 @@ public final class VarkaDomains {
       Map.entry("extract(YEAR FROM ltzy)", DATE_OF_2021),
       Map.entry("time_bucket(INTERVAL '15' MINUTE, ltzy)", DATE_OF_2021),
       Map.entry("time_bucket(INTERVAL '7' DAY, ltzy)", DATE_OF_2021),
+      Map.entry("time_bucket(INTERVAL '1' MONTH, ltzy)", DATE_OF_2021),
       Map.entry("make_timestamp(dy, t)", DAY_OF_2021),
       Map.entry("make_timestamp(dy, t, 'America/Los_Angeles')", DAY_OF_2021),
       Map.entry("make_timestamp(dy)", DAY_OF_2021),

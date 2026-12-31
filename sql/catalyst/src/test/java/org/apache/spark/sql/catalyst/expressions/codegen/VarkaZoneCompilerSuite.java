@@ -94,6 +94,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaKernelPlan;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.ColumnRef;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.LiteralSlot;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMatrixRuns;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaOperandRange;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaRangeAnalysis;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaSqlResolve;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaSuite;
@@ -1859,10 +1860,123 @@ public final class VarkaZoneCompilerSuite {
         }
       }
     }
-    var months = new TimeBucket(new Literal(1, YearMonthIntervalType.apply()), TS,
-        new Literal(0L, DataTypes.TimestampType), Option.apply("UTC"));
-    assertEquals(VarkaZonedDeclines.notYet("time_bucket of a TIMESTAMP by a year-month width", 668),
-        convertDecline(months, COLUMNS));
+  }
+
+  private static TimeBucket monthBucket(Integer months, Attribute ts, Long origin, String zone) {
+    return new TimeBucket(new Literal(months, YearMonthIntervalType.apply()), ts,
+        new Literal(origin, ts.dataType()), Option.apply(zone));
+  }
+
+  @Test
+  @DisplayName("time_bucket of a TIMESTAMP by months is the TIMESTAMP_NTZ kernel at UTC, and that "
+      + "kernel between the two conversions under another offset that never changes")
+  void bucketsOfMonthsUnderOneOffset() {
+    for (int months : new int[] {1, 3, 12}) {
+      for (long origin : new long[] {0, 8 * HOUR}) {
+        String context = months + " from " + origin;
+        var ntz = ofColumn(NTZ, monthBucket(months, NTZ, origin, "UTC"), Set.of()).orElseThrow();
+        var utc = ofColumn(TS, monthBucket(months, TS, origin, "UTC"), Set.of()).orElseThrow();
+        assertEquals(ntz.outputs(), utc.outputs(), context);
+        assertEquals(ntz.longLiterals(), utc.longLiterals(), context);
+        assertEquals(ntz.literals(), utc.literals(), context);
+        assertEquals(List.of(VarkaFamily.ZONE), utc.families(), context);
+        // An origin at 08:00 of UTC is at 09:00 of the clock.
+        var hour = ofColumn(TS, monthBucket(months, TS, origin - HOUR, "+01:00"), Set.of())
+            .orElseThrow();
+        assertEquals(ntz.literals(), hour.literals(), context);
+        assertTrue(hour.longLiterals().containsAll(List.of(HOUR, -HOUR)), context);
+        assertEquals(List.of(), hour.zones(), context);
+      }
+    }
+    assertEquals(Optional.empty(),
+        ofColumn(TS, monthBucket(1, TS, 0L, "UTC"), Set.of(VarkaFamily.ZONE)));
+  }
+
+  @Test
+  @DisplayName("time_bucket by months where the offset changes is the later of two starts that is "
+      + "not past the timestamp, both the origin moved on the clock and by its offset an instant")
+  void bucketsOfMonths() {
+    var zone = "America/Los_Angeles";
+    long behind = -8 * HOUR;
+    for (int months : new int[] {1, 3}) {
+      for (long origin : new long[] {8 * HOUR, SECOND_HALF_PAST_ONE}) {
+        String context = months + " from " + origin;
+        var kernel = ofColumn(TS, monthBucket(months, TS, origin, zone), Set.of()).orElseThrow();
+        var longs = kernel.longLiterals();
+        var root = (IfElse) kernel.outputs().getFirst();
+        var start = (ToInstantKept) root.thenNode();
+        var previous = (ToInstantKept) root.elseNode();
+        assertEquals(new Compare(CompareOp.LE, start, INSTANT), root.cond(), context);
+        var moved = new ArrayList<AddMonths>();
+        for (ToInstantKept s : List.of(start, previous)) {
+          assertEquals(slot(longs.indexOf(behind)), s.kept(), context);
+          assertNull(VarkaOperandRange.unsupported(s.local()), context);
+          VarkaVectorIR midnight = s.local();
+          long ofDay = Math.floorMod(origin + behind, MICROS_PER_DAY);
+          if (ofDay != 0) {
+            assertEquals(slot(longs.indexOf(ofDay)), ((IntArith) midnight).right(), context);
+            midnight = ((IntArith) midnight).left();
+          }
+          assertEquals(slot(longs.indexOf(MICROS_PER_DAY)), ((IntArith) midnight).right(), context);
+          moved.add((AddMonths) ((WidenLane) ((IntArith) midnight).left()).child());
+        }
+        // Both starts are the origin's own day moved, so that no end of a month is kept twice.
+        assertEquals(moved.get(0).days(), moved.get(1).days(), context);
+        int day = ((LiteralSlot) moved.get(0).days()).index();
+        assertEquals((int) Math.floorDiv(origin + behind, MICROS_PER_DAY),
+            kernel.literals().get(day), context);
+        assertEquals(List.of(zone), kernel.zones(), context);
+        assertEquals(List.of(VarkaFamily.ZONE), kernel.families(), context);
+      }
+    }
+  }
+
+  @Test
+  @DisplayName("time_bucket by months of a TIMESTAMP column is within the chain cap at 256 bits in "
+      + "every kind of zone, and at two lanes by one month at UTC alone")
+  void bucketsOfMonthsAndTheChainCap() {
+    for (String zone : List.of("UTC", "America/Los_Angeles")) {
+      for (int months : new int[] {1, 3}) {
+        var bucket = monthBucket(months, TS, zone.equals("UTC") ? 0 : 8 * HOUR, zone);
+        assertNull(declineAtWidth(256, bucket, COLUMNS, new VarkaAdmission(Set.of(), false)),
+            bucket.toString());
+        assertEquals(zone.equals("UTC") && months == 1
+            ? null : "exceeds the emitter's fused budget",
+            declineAtWidth(128, bucket, COLUMNS, new VarkaAdmission(Set.of(), false)),
+            bucket.toString());
+      }
+    }
+  }
+
+  @Test
+  @DisplayName("time_bucket by months declines by name for a null width or origin, a width or an "
+      + "origin past the calendar's range, no zone and an unknown one, and for two long lanes")
+  void bucketsOfMonthsDeclineByName() {
+    var zone = "America/Los_Angeles";
+    record Case(TimeBucket bucket, boolean twoLanes, String reason) {}
+    for (Case c : List.of(
+        new Case(monthBucket(null, TS, 0L, zone), false,
+            VarkaChronoCompiler.NULL_MONTH_BUCKET_REASON),
+        new Case(monthBucket(1, TS, null, zone), false,
+            VarkaChronoCompiler.NULL_MONTH_BUCKET_REASON),
+        new Case(monthBucket(VarkaChrono.MONTH_ARITH_MAX_MONTHS, TS, 0L, zone), false, null),
+        new Case(monthBucket(VarkaChrono.MONTH_ARITH_MAX_MONTHS + 1, TS, 0L, zone), false,
+            "time_bucket by a year-month width past the month arithmetic's range"),
+        new Case(monthBucket(1, TS, 1L << 60, zone), false,
+            VarkaChronoCompiler.FAR_MONTH_ORIGIN_REASON),
+        new Case(monthBucket(1, TS, Long.MIN_VALUE, zone), false,
+            VarkaChronoCompiler.FAR_MONTH_ORIGIN_REASON),
+        new Case(monthBucket(1, TS, 0L, null), false, VarkaZoneCompiler.NO_ZONE_REASON),
+        new Case(monthBucket(1, TS, 0L, "Nowhere/Land"), false,
+            VarkaZoneCompiler.unresolvedReason("Nowhere/Land")),
+        new Case(monthBucket(1, TS, 0L, zone), true,
+            VarkaZoneCompiler.TWO_LANE_LOCAL_RULE_REASON))) {
+      Seq<NamedExpression> entry =
+          CollectionConverters.asScala(List.of(VarkaSqlResolve.named(c.bucket(), "o"))).toSeq();
+      var declines = VarkaExpressionCompiler.declines(
+          entry, COLUMNS, VarkaMatrixRuns.BASE, new VarkaAdmission(Set.of(), c.twoLanes()));
+      assertEquals(c.reason(), declines.isEmpty() ? null : declines.get(0).reason(), c.toString());
+    }
   }
 
   /** The second 01:30 of 7 November 2021 in Los Angeles, in microseconds. */
