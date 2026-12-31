@@ -42,7 +42,7 @@ class VarkaSparkReproducerSuite extends VarkaSparkDifferential {
    * not the default (`VarkaErrorRerun.ofNote`), whatever `-Dvarka.sparkfuzz.errorRerun` says:
    * the per-row arm's one-row batches can show a kind the default does not.
    */
-  private def verdict(r: Reproducer): Option[String] = {
+  private def verdict(r: Reproducer): Option[String] = withSessionZone(r.zone) {
     // The options it was found under, and over them the pin a run of it would take, decided
     // under those options, unless they set `checkIntOverflow` themselves.
     val setsCheck = r.options.exists(_.split(',').exists(_.trim.startsWith("checkIntOverflow=")))

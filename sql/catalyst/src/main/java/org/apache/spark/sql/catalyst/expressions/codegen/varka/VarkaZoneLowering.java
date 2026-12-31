@@ -40,6 +40,15 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaZoneNodes.To
  */
 final class VarkaZoneLowering {
 
+  /**
+   * The widest batch, its greatest instant less its least, whose steps can do without a mask: the
+   * sign word {@code (at - 1 - x) >> 63} and the delta are {@code x >= at ? delta : 0} exactly
+   * where {@code at - 1 - x} is a long, and it is one while the batch's span is. The offset's bound
+   * on each instant does not give that. {@code zone_step.smt2} proves it. The steps here compare,
+   * which holds for every long, so only a lowering with no mask has to decline a wider batch.
+   */
+  static final long STEP_NO_MASK_MAX_SPAN = Long.MAX_VALUE;
+
   private VarkaZoneLowering() {
   }
 
