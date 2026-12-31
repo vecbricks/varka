@@ -47,6 +47,7 @@ public record VarkaOperatorCensusCatalog(String name, String family, String loop
 
 
   private static final String LANEWISE = "byte and short lanewise";
+  private static final String INT_LANEWISE = "int lanewise";
   private static final String LONG_LANEWISE = "long lanewise";
   private static final String WIDENING = "byte and short widening, narrowing";
   private static final String CONVERSIONS = "conversions";
@@ -256,6 +257,15 @@ public record VarkaOperatorCensusCatalog(String name, String family, String loop
           0, 256),
       of("short", "widen_then_full", TWO_SPECIES, "load.s2i+two.fullshort", "binaryOp", "329"),
       of("short", "full_then_widen", TWO_SPECIES, "two.fullshort+load.s2i", "binaryOp", "329"),
+      // The clamp of a bucket's index, then the gather that reads the bucket. The gather is of two
+      // species alone, since the JDK loads a long gather's indices into a narrower int species, and
+      // an int gather is the shape a second int species was seen to make allocate.
+      of("int", "MIN", INT_LANEWISE, "bin.int", "binaryOp", "686"),
+      of("long", "gather", TWO_SPECIES, "gather.long", "loadWithMap", "686"),
+      wide("long", "gather_then_int", TWO_SPECIES, "gather.long+two.intgather", "loadWithMap",
+          "686", 256),
+      wide("long", "int_then_gather", TWO_SPECIES, "two.intgather+gather.long", "loadWithMap",
+          "686", 256),
       new VarkaOperatorCensusCatalog("planted.box", PLANTED, "planted.box", "",
           "load", "", 0, Integer.MAX_VALUE),
       new VarkaOperatorCensusCatalog("planted.fallback", PLANTED, "bin.long", "ADD",

@@ -72,6 +72,11 @@ import org.apache.spark.sql.types.DataTypes;
  *       known true, 0 where known false, null where unknown, Spark's {@code if (b) 1 else 0}.
  * </ul>
  *
+ * <p>The last two serve a {@code TIMESTAMP} as the {@code BIGINT} it is stored as (row 669):
+ * Spark's cast to {@code BOOLEAN} is {@code t != 0}, a test of the microseconds and not of the
+ * seconds, and its cast from one is 1 microsecond past the epoch or the epoch. Only LEGACY admits
+ * either.
+ *
  * <p>The three casts row 28 lowered - {@code BIGINT} to {@code INT}, {@code INT} to
  * {@code BIGINT} and a narrow value to {@code INT} - stay in the int arithmetic family's arm,
  * under its switch, so this family claims none of them ({@link #claims}). A {@code TRY}
@@ -110,7 +115,7 @@ final class VarkaIntegralCastCompiler {
     };
   }
 
-  /** The condition arm: a cast of a number to {@code BOOLEAN}, or {@code null}. */
+  /** The condition arm: a number or a {@code TIMESTAMP} to {@code BOOLEAN}, or {@code null}. */
   static @Nullable Supplier<Optional<Cond>> condArm(
       Expression e,
       VarkaSlotTable inputs,
@@ -124,8 +129,8 @@ final class VarkaIntegralCastCompiler {
 
   /**
    * The composition {@code c} is if this family claims it, or {@code null}: an identity, a pair
-   * outside the row's five types, and the three casts the int arithmetic family lowers are not
-   * this family's.
+   * outside the row's five types and those of {@code BOOLEAN} with a {@code TIMESTAMP}, and the
+   * three casts the int arithmetic family lowers are not this family's.
    */
   static @Nullable Kind claims(Cast c) {
     DataType from = c.child().dataType();
@@ -134,10 +139,10 @@ final class VarkaIntegralCastCompiler {
     boolean toBool = DataTypes.BooleanType.equals(to);
     Optional<LaneType> source = integralLane(from);
     Optional<LaneType> target = integralLane(to);
-    if (fromBool && target.isPresent()) {
+    if (fromBool && (target.isPresent() || VarkaTypes.isLtz(to))) {
       return Kind.SELECT;
     }
-    if (toBool && source.isPresent()) {
+    if (toBool && (source.isPresent() || VarkaTypes.isLtz(from))) {
       return Kind.TEST;
     }
     if (source.isEmpty() || target.isEmpty() || source.get() == target.get()) {
@@ -163,8 +168,9 @@ final class VarkaIntegralCastCompiler {
     return Optional.empty();
   }
 
+  /** The lane of an integral type, or the long one of a {@code TIMESTAMP}'s microseconds. */
   private static LaneType laneOf(DataType type) {
-    return integralLane(type).orElseThrow();
+    return VarkaTypes.isLtz(type) ? LaneType.LONG : integralLane(type).orElseThrow();
   }
 
   /** {@code c}'s operand, which must be on its type's lane. */

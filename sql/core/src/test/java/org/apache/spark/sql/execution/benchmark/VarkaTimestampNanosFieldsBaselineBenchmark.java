@@ -19,6 +19,7 @@ package org.apache.spark.sql.execution.benchmark;
 import java.util.List;
 import java.util.Map;
 
+import org.apache.spark.sql.execution.VarkaSessionEmit;
 import org.apache.spark.sql.internal.SQLConf;
 
 /**
@@ -52,7 +53,7 @@ import org.apache.spark.sql.internal.SQLConf;
  * <p>To run this benchmark, on a GitHub runner (the results come back as an artifact):
  * <pre>
  *   gh workflow run benchmark.yml -f class=VarkaTimestampNanosFieldsBaselineBenchmark \
- *     -f jdk=25 -f expected-cpu="AMD EPYC 7763"
+ *     -f jdk=25
  *   (and again with -f extra-java-options=-XX:MaxVectorSize=16 for the 128-bit companion)
  * </pre>
  */
@@ -113,5 +114,13 @@ public class VarkaTimestampNanosFieldsBaselineBenchmark extends VarkaTimestampBa
   @Override
   List<Timed> timed(boolean declinesLongConditions) {
     return grid(VIEW, forms());
+  }
+
+  /** {@code second(ntz)} is refused as it is in {@link VarkaTimestampFieldsBaselineBenchmark}. */
+  @Override
+  List<Timed> timed(VarkaSessionEmit emit) {
+    List<Timed> all = super.timed(emit);
+    return VarkaTimestampNtzArithmeticBaselineBenchmark.declinesBucket(emit)
+        ? refusing(all, t -> t.title().startsWith("TIMESTAMP_NTZ twin second(ntz), ")) : all;
   }
 }

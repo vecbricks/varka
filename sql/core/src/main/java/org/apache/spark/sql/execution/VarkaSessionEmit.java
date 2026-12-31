@@ -80,18 +80,18 @@ import org.apache.spark.sql.internal.SQLConf;
  *        {@code VARKA-345.md} 2.6), null to leave the base options' setting, which is off. An
  *        emit option, since it changes the form a math node takes and so its kernel's bytes.
  * @param longBits the width in bits of the driver's long vector, which the default chain-depth
- *        cap of a {@code BIGINT} tree is resolved for ({@code VarkaEmitOptions.chainCapLongBits},
- *        VARKA-697), or 0 to leave the base options', whose default is the width of the JVM
- *        that compiles. An explicit {@code chainCapLongBits} in the base options wins over this
- *        width: {@link #apply} lays the carried width over the base only where that option is 0
- *        (auto). {@link #of} resolves it on the driver: the base options' explicit
- *        chainCapLongBits or pinned lane count where one is set, the host's preferred long
- *        species otherwise. The cap reads the vector width, and an executor's may differ from
- *        the driver's (another CPU, or {@code -XX:MaxVectorSize} in its options alone), so the
- *        driver's travels with the plan and the compile in a task admits the trees the plan
- *        admitted. An executor of a narrower vector then emits such a tree at its own lane
- *        count: the answers are the same, and a deep chain is slower there than on the row path
- *        ({@code VARKA-620.md} 9).
+ *        cap of a tree of the long lane, alone or beside the int one, is resolved for
+ *        ({@code VarkaEmitOptions.chainCapLongBits}, VARKA-697, VARKA-671), or 0 to
+ *        leave the base options', whose default is the width of the JVM that compiles. An explicit
+ *        {@code chainCapLongBits} in the base options wins over this width: {@link #apply} lays the
+ *        carried width over the base only where that option is 0 (auto). {@link #of} resolves it on
+ *        the driver: the base options' explicit chainCapLongBits or pinned lane count where one is
+ *        set, the host's preferred long species otherwise. The cap reads the vector width, and an
+ *        executor's may differ from the driver's (another CPU, or {@code -XX:MaxVectorSize} in its
+ *        options alone), so the driver's travels with the plan and the compile in a task admits the
+ *        trees the plan admitted. An executor of a narrower vector then emits such a tree at its
+ *        own lane count: the answers are the same, and a deep chain is slower there than on the row
+ *        path ({@code VARKA-620.md} 9).
  */
 public record VarkaSessionEmit(
     int useAVX, @Nullable Boolean exactRefusalStatus, Set<VarkaFamily> familiesOff,
@@ -179,11 +179,11 @@ public record VarkaSessionEmit(
 
   /**
    * The session's settings, read from {@code conf}: the one place they are bound. The long
-   * vector's width it carries is the value the auto chain-depth cap of a {@code BIGINT} tree is
-   * resolved for: an explicit {@code chainCapLongBits} in the test hook's options - a cap, not
-   * the width the kernels are emitted at - else the lane count they pin where a suite or the
-   * option matrix pins one, so that a suite pinned at two lanes plans as a 128-bit host does,
-   * and the host's otherwise.
+   * vector's width it carries is the value the auto chain-depth cap of a tree of the long lane,
+   * alone or beside the int one, is resolved for: an explicit {@code chainCapLongBits} in the
+   * test hook's options - a cap, not the width the kernels are emitted at - else the lane count
+   * they pin where a suite or the option matrix pins one, so that a suite pinned at two lanes plans
+   * as a 128-bit host does, and the host's otherwise.
    */
   public static VarkaSessionEmit of(SQLConf conf) {
     VarkaHostIsa.Reading planted = hostForTesting;

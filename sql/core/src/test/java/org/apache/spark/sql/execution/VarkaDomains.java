@@ -53,6 +53,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaSqlResolve;
 import org.apache.spark.sql.catalyst.parser.CatalystSqlParser$;
 import org.apache.spark.sql.catalyst.plans.logical.LogicalPlan;
 import org.apache.spark.sql.catalyst.plans.logical.Project;
+import org.apache.spark.sql.catalyst.util.DateTimeConstants;
 import org.apache.spark.sql.execution.varka.VarkaFallbackAccounting;
 import org.apache.spark.sql.execution.varka.VarkaKernelRunner;
 import org.apache.spark.sql.internal.SQLConf;
@@ -162,7 +163,8 @@ public final class VarkaDomains {
    * The fixture the guarded rows' partitions are cut from: for every guard the table's rows
    * carry, its bound and one past it on both sides, in the column the guard reads. {@code i} at
    * the int extremes and one in from each, at the day-interval limit, at the month range and at
-   * the months of {@code make_date}, and at the ends of the positions {@code bit_get} reads;
+   * the months of {@code make_date}, at the ends of {@code make_ym_interval(i, i)}'s sum and of its
+   * guard on the years, and at the ends of the positions {@code bit_get} reads;
    * {@code d} of year 9999 beside the {@code i} that takes
    * {@code year(d) + i} to the int's top and one past, and {@code d} at the column bound's ends
    * and one past each (VARKA-379), and at the days a DATE converts to TIMESTAMP_NTZ without
@@ -174,10 +176,12 @@ public final class VarkaDomains {
    * in from it beside a one-microsecond {@code dt2}, whose sum overflows at the top, and at the
    * bottom and one in from it beside the same, whose difference overflows at the bottom;
    * {@code ym} at the month range on both
-   * signs, at the one count whose negation overflows and one in from it, and at the counts whose
+   * signs, at the counts of eight digits that its cast to {@code DECIMAL(10, 2)} admits, at the
+   * one count whose negation overflows and one in from it, and at the counts whose
    * difference with {@code ymm} leaves the int, {@code ymm} at its most negative; a time at each
-   * end of the day; the narrow lanes' bounds. Then rows null in those columns, one column group at
-   * a time and all at once, which the {@code IS NULL} partitions select. The other columns hold
+   * end of the day and at the narrow types' bounds in whole seconds; the narrow lanes' bounds.
+   * Then rows null in those columns, one column group at a time and all at once, which the
+   * {@code IS NULL} partitions select. The other columns hold
    * the mixed fixture's first row. A bigint sits at the narrow types' bounds and one past each, for
    * the integral casts' guards, and at the long's own ends for its arithmetic; {@code l2} is null
    * beside a live {@code l}, and overflows the sum on its own, for the checked sums' domains, and
@@ -194,6 +198,9 @@ public final class VarkaDomains {
     ints.addAll(around(-dayLimit, dayLimit));
     ints.addAll(around(minMonths, maxMonths));
     ints.addAll(around(1, 12));
+    // make_ym_interval(i, i), 13 times the count: its checked sum's ends, and its years' guard's.
+    ints.addAll(around(Integer.MIN_VALUE / 13, Integer.MAX_VALUE / 13));
+    ints.addAll(around(-(Integer.MAX_VALUE / 12), Integer.MAX_VALUE / 12));
     // The positions bit_get admits at a SMALLINT, an INT and a BIGINT and one past each end: -1
     // and 0, then each last position and the width.
     ints.addAll(List.of(-1L, 0L));
@@ -212,6 +219,13 @@ public final class VarkaDomains {
     for (long l : List.of(Long.MIN_VALUE, Long.MIN_VALUE + 1, Long.MAX_VALUE - 1,
         Long.MAX_VALUE)) {
       rows.add(row("l", Long.toString(l)));
+    }
+    // The seconds and the milliseconds whose microseconds a long holds, and one past each end,
+    // for the conversions from the epoch (row 667).
+    for (long unit : List.of(DateTimeConstants.MICROS_PER_SECOND,
+        DateTimeConstants.MICROS_PER_MILLIS)) {
+      around(-(Long.MAX_VALUE / unit), Long.MAX_VALUE / unit)
+          .forEach(l -> rows.add(row("l", Long.toString(l))));
     }
     // The sums' second operand (VARKA-610): a null beside a live `l`, which only the domain's
     // `l2 IS NULL` term puts under unknown, and an overflow `l2` alone causes each way, so the
@@ -260,12 +274,27 @@ public final class VarkaDomains {
       rows.add(row("dt", "INTERVAL '0 " + bound + "' DAY TO SECOND"));
       rows.add(row("dt", "INTERVAL '-0 " + bound + "' DAY TO SECOND"));
     }
+    // The same bounds as times of day, for the casts of a TIME to TINYINT and SMALLINT.
+    for (String bound : List.of("00:02:07.999999", "00:02:08", "09:06:07.999999", "09:06:08")) {
+      rows.add(row("t", "TIME'" + bound + "'"));
+    }
     // The last microsecond of the day before the last convertible one, about four hours below
     // the long's top, beside the int's and the long's top: `timestampadd` past the long.
     for (String[] quantity : List.of(new String[] {"i", Integer.toString(Integer.MAX_VALUE)},
         new String[] {"l", Long.toString(Long.MAX_VALUE)})) {
       rows.add(row("d", day(lastNtzDay - 1), "t", "TIME'23:59:59.999999'", quantity[0],
           quantity[1]));
+    }
+    // An instant at the first and last microsecond of the seconds an INT, a SMALLINT and a
+    // TINYINT hold, and the next one past each, for the casts of a TIMESTAMP (row 669).
+    for (String[] at : new String[][] {
+        {"1901-12-13", "20:45:51.999999"}, {"1901-12-13", "20:45:52"},
+        {"2038-01-19", "03:14:07.999999"}, {"2038-01-19", "03:14:08"},
+        {"1969-12-31", "14:53:51.999999"}, {"1969-12-31", "14:53:52"},
+        {"1970-01-01", "09:06:07.999999"}, {"1970-01-01", "09:06:08"},
+        {"1969-12-31", "23:57:51.999999"}, {"1969-12-31", "23:57:52"},
+        {"1970-01-01", "00:02:07.999999"}, {"1970-01-01", "00:02:08"}}) {
+      rows.add(row("d", "DATE'" + at[0] + "'", "t", "TIME'" + at[1] + "'"));
     }
     // Each guard on one operand alone beside a null in the other: the guard declines the batch
     // though the row's value is null. A batch null on every row in the other column, as each is
@@ -275,6 +304,8 @@ public final class VarkaDomains {
     rows.add(row("d2", "NULL", "d", day(lastNtzDay + 1)));
     var months = new ArrayList<>(around(minMonths, maxMonths));
     months.addAll(around(-maxMonths, -minMonths));
+    // The counts of eight digits, which a DECIMAL(10, 2) holds.
+    months.addAll(around(-99_999_999, 99_999_999));
     months.forEach(n -> rows.add(ymRow(n, "0")));
     rows.addAll(List.of(ymRow(Integer.MIN_VALUE, "0"), ymRow(Integer.MIN_VALUE, "1"),
         ymRow(Integer.MIN_VALUE + 1L, "0"), ymRow(Integer.MAX_VALUE, "0"),
@@ -326,9 +357,22 @@ public final class VarkaDomains {
   private static final String TRY_WINDOW_UNREACHED = "the fixture's floating columns hold no "
       + "value between the window 2^51 and the long's end, so no batch meets the guard";
 
+  private static final String CURRENT_DATE = "the current date is not the last day whose midnight "
+      + "is a long, the one the add can overflow on";
   private static final String DAY_OF_2021 = "dy is a day of 2021, whose midnight is a long";
   private static final String INSTANT_OF_2021 = "ltzy is an instant of 2021, so a sum with a few "
       + "hours or days is a long";
+  private static final String SUM_OF_2021 = "ltzy is an instant of 2021 and what is added is "
+      + "under a year, so the sum is a long";
+  private static final String DATE_OF_2021 = "ltzy is an instant of 2021, whose date in any zone "
+      + "is far inside the calendar's days";
+  private static final String MONTHS_OF_2021 = "ltzy is an instant of 2021, and an hour less 12 "
+      + "is a count of months from -12 to 11";
+  private static final String DAYS_OF_2021 = "ltzy and dy are of 2021, so the days between them, "
+      + "and a date a few days off, are far inside INT";
+  private static final String DAYS_OF_NTZ = "the date of a count of microseconds is within "
+      + "106751992 days of 1970, so the days between two of them, and a date a few days off, are "
+      + "inside INT";
 
   /**
    * Rows whose outside partition is empty by construction - the guard's bound is the column
@@ -357,9 +401,67 @@ public final class VarkaDomains {
       Map.entry("CAST(dy AS TIMESTAMP)", DAY_OF_2021),
       Map.entry("CAST(dy AS TIMESTAMP) <= ltzy", DAY_OF_2021),
       Map.entry("hour(ltzy + INTERVAL '1' HOUR)", INSTANT_OF_2021),
+      Map.entry("date_trunc('SECOND', ltzy)", DATE_OF_2021),
+      Map.entry("date_trunc('MINUTE', ltzy)", DATE_OF_2021),
+      Map.entry("date_trunc('HOUR', ltzy)", DATE_OF_2021),
+      Map.entry("date_trunc('DAY', ltzy)", DATE_OF_2021),
+      Map.entry("date_trunc('WEEK', ltzy)", DATE_OF_2021),
+      Map.entry("date_trunc('MONTH', ltzy)", DATE_OF_2021),
+      Map.entry("date_trunc('QUARTER', ltzy)", DATE_OF_2021),
+      Map.entry("date_trunc('YEAR', ltzy)", DATE_OF_2021),
+      Map.entry("year(ltzy)", DATE_OF_2021),
+      Map.entry("quarter(ltzy)", DATE_OF_2021),
+      Map.entry("month(ltzy)", DATE_OF_2021),
+      Map.entry("day(ltzy)", DATE_OF_2021),
+      Map.entry("dayofyear(ltzy)", DATE_OF_2021),
+      Map.entry("weekofyear(ltzy)", DATE_OF_2021),
+      Map.entry("extract(YEAROFWEEK FROM ltzy)", DATE_OF_2021),
+      Map.entry("last_day(ltzy)", DATE_OF_2021),
+      Map.entry("trunc(ltzy, 'YEAR')", DATE_OF_2021),
+      Map.entry("trunc(ltzy, 'QUARTER')", DATE_OF_2021),
+      Map.entry("trunc(ltzy, 'MONTH')", DATE_OF_2021),
+      Map.entry("datediff(ltzy, dy)", DAYS_OF_2021),
+      Map.entry("date_diff(ltzy, dy)", DAYS_OF_2021),
+      Map.entry("date_add(ltzy, 1)", DAYS_OF_2021),
+      Map.entry("date_sub(ltzy, 1)", DAYS_OF_2021),
+      Map.entry("dateadd(ltzy, 7)", DAYS_OF_2021),
+      Map.entry("add_months(ltzy, 1)", DATE_OF_2021),
       Map.entry("minute(greatest(ltzy, ltzy + INTERVAL '-90' MINUTE))", INSTANT_OF_2021),
       Map.entry("ltzy + INTERVAL '1' DAY", INSTANT_OF_2021),
       Map.entry("ltzy + INTERVAL '-1 02:30:00' DAY TO SECOND", INSTANT_OF_2021),
+      Map.entry("ltzy - TIMESTAMP '2021-06-01 00:00:00'", INSTANT_OF_2021),
+      Map.entry("ltzy - INTERVAL '1' DAY", INSTANT_OF_2021),
+      Map.entry("ltzy - dy", DAY_OF_2021),
+      Map.entry("timestampdiff(HOUR, TIMESTAMP '2021-06-01 00:00:00', ltzy)", INSTANT_OF_2021),
+      Map.entry("timestampdiff(HOUR, dy, ltzy)", DAY_OF_2021),
+      Map.entry("timestampdiff(DAY, dy, ltzy)", DAY_OF_2021),
+      Map.entry("timestampdiff(WEEK, dy, ltzy)", DAY_OF_2021),
+      Map.entry("timestampdiff(MICROSECOND, dy, ltzy)", DAY_OF_2021),
+      Map.entry("timestampdiff(MONTH, TIMESTAMP '2019-08-20 12:00:00', ltzy)", DATE_OF_2021),
+      Map.entry("timestampdiff(QUARTER, ltzy, TIMESTAMP '2019-08-20 12:00:00')", DATE_OF_2021),
+      Map.entry("timestampdiff(YEAR, TIMESTAMP '2019-08-20 12:00:00', ltzy)", DATE_OF_2021),
+      Map.entry("timestampdiff(MONTH, dy, ltzy)", DAYS_OF_2021),
+      Map.entry("hour(ltzy + INTERVAL '1' MONTH)", DATE_OF_2021),
+      Map.entry("CAST(date_trunc('MONTH', ltzy) AS DATE)", DATE_OF_2021),
+      Map.entry("ltzy + (ntzy - TIMESTAMP_NTZ '2021-06-01 00:00:00')", SUM_OF_2021),
+      Map.entry("ltzy - (ntzy - TIMESTAMP_NTZ '2021-06-01 00:00:00')", SUM_OF_2021),
+      Map.entry("timestampadd(DAY, unix_date(dy) - 18628, ltzy)", SUM_OF_2021),
+      Map.entry("timestampadd(WEEK, 1, ltzy)", SUM_OF_2021),
+      Map.entry("extract(YEAR FROM ltzy)", DATE_OF_2021),
+      Map.entry("time_bucket(INTERVAL '15' MINUTE, ltzy)", DATE_OF_2021),
+      Map.entry("time_bucket(INTERVAL '7' DAY, ltzy)", DATE_OF_2021),
+      Map.entry("make_timestamp(dy, t)", DAY_OF_2021),
+      Map.entry("make_timestamp(dy, t, 'America/Los_Angeles')", DAY_OF_2021),
+      Map.entry("make_timestamp(dy)", DAY_OF_2021),
+      Map.entry("make_timestamp_ltz(dy, t)", DAY_OF_2021),
+      Map.entry("try_make_timestamp(dy, t)", DAY_OF_2021),
+      Map.entry("try_make_timestamp_ltz(dy, t)", DAY_OF_2021),
+      Map.entry("ltzy + INTERVAL '1' MONTH", DATE_OF_2021),
+      Map.entry("ltzy - INTERVAL '1' MONTH", DATE_OF_2021),
+      Map.entry("ltzy - CAST(hour(t) - 12 AS INTERVAL MONTH)", MONTHS_OF_2021),
+      Map.entry("timestampadd(MONTH, hour(t) - 12, ltzy)", MONTHS_OF_2021),
+      Map.entry("timestampadd(QUARTER, 1, ltzy)", DATE_OF_2021),
+      Map.entry("timestampadd(YEAR, -1, ltzy)", DATE_OF_2021),
       Map.entry("hour(t) + 1", "an hour is at most 23, so the checked add cannot overflow"),
       Map.entry("try_cast(x AS BIGINT)", TRY_WINDOW_UNREACHED),
       Map.entry("try_cast(f AS BIGINT)", TRY_WINDOW_UNREACHED),
@@ -368,11 +470,15 @@ public final class VarkaDomains {
       Map.entry("round(x, 2)", BAND_ABSENT),
       Map.entry("bround(x, 2)", BAND_ABSENT),
       Map.entry("truncate(x, 2)", BAND_ABSENT),
+      Map.entry("datediff(ntz, ntz2)", DAYS_OF_NTZ),
+      Map.entry("date_diff(ntz, ntz2)", DAYS_OF_NTZ),
+      Map.entry("date_add(ntz, 1)", DAYS_OF_NTZ),
+      Map.entry("date_sub(ntz, 1)", DAYS_OF_NTZ),
+      Map.entry("dateadd(ntz, 7)", DAYS_OF_NTZ),
       Map.entry("make_timestamp_ntz(DATE'2021-06-01', t)",
           "only the last day whose midnight is a long can pass the long with a time of day"),
-      Map.entry("CAST(t AS TIMESTAMP_NTZ)",
-          "the current date is not the last day whose midnight is a long, the one the add can "
-              + "overflow on"),
+      Map.entry("CAST(t AS TIMESTAMP_NTZ)", CURRENT_DATE),
+      Map.entry("CAST(t AS TIMESTAMP)", CURRENT_DATE),
       Map.entry("time_bucket(INTERVAL '15' MINUTE, ntz)",
           "every NTZ value of the fixtures is a day inside the long, and a 15-minute bucket "
               + "from the epoch starts within 15 minutes below its value"));

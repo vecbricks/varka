@@ -65,7 +65,7 @@ import org.apache.spark.sql.internal.SQLConf;
  * {@code CAST(m AS INTERVAL YEAR)} and {@code CAST(dt AS BIGINT)}, the latter listed fused only
  * where the session does not decline two-lane checks, since its sub-day end field guards the
  * dividend on the long lane and ran slower than the row path at two long lanes (VARKA-729).
- * {@code CAST(ym AS DECIMAL(10, 2))} is {@code NONE} until VARKA-672 fuses it. A
+ * VARKA-672 fuses {@code CAST(ym AS DECIMAL(10, 2))}. A
  * row that fuses more of a
  * section sets its new class, so that its fusion cannot turn a baseline section into a fused one
  * unnoticed.
@@ -83,8 +83,7 @@ import org.apache.spark.sql.internal.SQLConf;
  *
  * <p>To run this benchmark, on a GitHub runner (the results come back as an artifact):
  * <pre>
- *   gh workflow run benchmark.yml -f class=VarkaIntegralCastBaselineBenchmark -f jdk=25 \
- *     -f expected-cpu="AMD EPYC 7763"
+ *   gh workflow run benchmark.yml -f class=VarkaIntegralCastBaselineBenchmark -f jdk=25
  *   (and again with -f extra-java-options=-XX:MaxVectorSize=16 for the 128-bit companion)
  * </pre>
  * The run that measures a row which fuses unlisted sections against the committed files lifts
@@ -92,9 +91,8 @@ import org.apache.spark.sql.internal.SQLConf;
  * that fuses:
  * <pre>
  *   gh workflow run benchmark.yml -f class=VarkaIntegralCastBaselineBenchmark -f jdk=25 \
- *     -f expected-cpu="AMD EPYC 7763" -f extra-java-options=-Dvarka.baseline.fuseCheck=false
+ *     -f extra-java-options=-Dvarka.baseline.fuseCheck=false
  *   gh workflow run benchmark.yml -f class=VarkaIntegralCastBaselineBenchmark -f jdk=25 \
- *     -f expected-cpu="AMD EPYC 7763" \
  *     -f extra-java-options="-XX:MaxVectorSize=16 -Dvarka.baseline.fuseCheck=false"
  * </pre>
  */
@@ -242,7 +240,8 @@ public class VarkaIntegralCastBaselineBenchmark extends VarkaSqlBenchmarkBase {
           "SELECT CAST(" + dt + " AS BIGINT)" + from, Map.of(),
           declinesTwoLaneChecks ? Fusion.NONE : Fusion.WHOLE));
       out.add(new Section("INTERVAL YEAR TO MONTH CAST(ym AS DECIMAL(10, 2))" + density,
-          "SELECT CAST(" + ym + " AS DECIMAL(10, 2))" + from, Map.of(), Fusion.NONE));
+          "SELECT CAST(" + ym + " AS DECIMAL(10, 2))" + from, Map.of(),
+          declinesTwoLaneChecks ? Fusion.NONE : Fusion.WHOLE));
       out.add(new Section("INT CAST(i AS BIGINT), control, fuses today" + density,
           "SELECT CAST(" + i + " AS BIGINT)" + from, Map.of(), Fusion.WHOLE));
     }

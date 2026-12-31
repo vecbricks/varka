@@ -18,7 +18,7 @@ VarkaCastWithAnsiOffSuite	bigint	dt	BIGINT	INTERVAL MINUTE	legacy	fused
 VarkaCastWithAnsiOffSuite	bigint	dt	BIGINT	INTERVAL SECOND	legacy	fused	
 VarkaCastWithAnsiOffSuite	bigint	float	BIGINT	FLOAT	legacy	fused	
 VarkaCastWithAnsiOffSuite	bigint	int	BIGINT	INT	legacy	fused	
-VarkaCastWithAnsiOffSuite	bigint	ltz	BIGINT	TIMESTAMP	legacy	declined	CAST(BIGINT AS TIMESTAMP) is row 669's: not fused yet
+VarkaCastWithAnsiOffSuite	bigint	ltz	BIGINT	TIMESTAMP	legacy	fused	
 VarkaCastWithAnsiOffSuite	bigint	short	BIGINT	SMALLINT	legacy	fused	
 VarkaCastWithAnsiOffSuite	bigint	ym	BIGINT	INTERVAL MONTH	legacy	fused	
 VarkaCastWithAnsiOffSuite	bigint	ym	BIGINT	INTERVAL YEAR	legacy	fused	
@@ -32,7 +32,7 @@ VarkaCastWithAnsiOffSuite	byte	dec	TINYINT	DECIMAL(38,18)	legacy	fused
 VarkaCastWithAnsiOffSuite	byte	double	TINYINT	DOUBLE	legacy	fused	
 VarkaCastWithAnsiOffSuite	byte	float	TINYINT	FLOAT	legacy	fused	
 VarkaCastWithAnsiOffSuite	byte	int	TINYINT	INT	legacy	fused	
-VarkaCastWithAnsiOffSuite	byte	ltz	TINYINT	TIMESTAMP	legacy	declined	CAST(TINYINT AS TIMESTAMP) is row 669's: not fused yet
+VarkaCastWithAnsiOffSuite	byte	ltz	TINYINT	TIMESTAMP	legacy	fused	
 VarkaCastWithAnsiOffSuite	byte	short	TINYINT	SMALLINT	legacy	fused	
 VarkaCastWithAnsiOffSuite	date	-	DATE	STRING	legacy	declined	unsupported expression
 VarkaCastWithAnsiOffSuite	date	bigint	DATE	BIGINT	legacy	declined	unsupported expression
@@ -122,7 +122,7 @@ VarkaCastWithAnsiOffSuite	dec	int	DECIMAL(10,0)	INT	legacy	fused
 VarkaCastWithAnsiOffSuite	dec	int	DECIMAL(2,1)	INT	legacy	fused	
 VarkaCastWithAnsiOffSuite	dec	int	DECIMAL(20,5)	INT	legacy	declined	a cast of a decimal wider than 18 digits to an integral type is row 364's
 VarkaCastWithAnsiOffSuite	dec	int	DECIMAL(38,18)	INT	legacy	declined	a cast of a decimal wider than 18 digits to an integral type is row 364's
-VarkaCastWithAnsiOffSuite	dec	ltz	DECIMAL(10,0)	TIMESTAMP	legacy	declined	CAST(DECIMAL(10,0) AS TIMESTAMP) is row 669's: not fused yet
+VarkaCastWithAnsiOffSuite	dec	ltz	DECIMAL(10,0)	TIMESTAMP	legacy	fused	
 VarkaCastWithAnsiOffSuite	dec	ltz	DECIMAL(20,5)	TIMESTAMP	legacy	declined	CAST(DECIMAL(20,5) AS TIMESTAMP) is row 669's: not fused yet
 VarkaCastWithAnsiOffSuite	dec	ltz	DECIMAL(38,18)	TIMESTAMP	legacy	declined	CAST(DECIMAL(38,18) AS TIMESTAMP) is row 669's: not fused yet
 VarkaCastWithAnsiOffSuite	dec	short	DECIMAL(10,0)	SMALLINT	legacy	fused	
@@ -150,7 +150,7 @@ VarkaCastWithAnsiOffSuite	double	dec	DOUBLE	DECIMAL(4,2)	legacy	fused
 VarkaCastWithAnsiOffSuite	double	double	DOUBLE	DOUBLE	legacy	fused	
 VarkaCastWithAnsiOffSuite	double	float	DOUBLE	FLOAT	legacy	fused	
 VarkaCastWithAnsiOffSuite	double	int	DOUBLE	INT	legacy	fused	
-VarkaCastWithAnsiOffSuite	double	ltz	DOUBLE	TIMESTAMP	legacy	declined	CAST(DOUBLE AS TIMESTAMP) is row 669's: not fused yet
+VarkaCastWithAnsiOffSuite	double	ltz	DOUBLE	TIMESTAMP	legacy	fused	
 VarkaCastWithAnsiOffSuite	double	short	DOUBLE	SMALLINT	legacy	fused	
 VarkaCastWithAnsiOffSuite	dt	-	INTERVAL DAY	STRING	legacy	declined	unsupported expression
 VarkaCastWithAnsiOffSuite	dt	-	INTERVAL DAY TO HOUR	STRING	legacy	declined	unsupported expression
@@ -240,7 +240,7 @@ VarkaCastWithAnsiOffSuite	float	dec	FLOAT	DECIMAL(38,18)	legacy	declined	a decim
 VarkaCastWithAnsiOffSuite	float	double	FLOAT	DOUBLE	legacy	fused	
 VarkaCastWithAnsiOffSuite	float	float	FLOAT	FLOAT	legacy	fused	
 VarkaCastWithAnsiOffSuite	float	int	FLOAT	INT	legacy	fused	
-VarkaCastWithAnsiOffSuite	float	ltz	FLOAT	TIMESTAMP	legacy	declined	CAST(FLOAT AS TIMESTAMP) is row 669's: not fused yet
+VarkaCastWithAnsiOffSuite	float	ltz	FLOAT	TIMESTAMP	legacy	fused	
 VarkaCastWithAnsiOffSuite	float	short	FLOAT	SMALLINT	legacy	fused	
 VarkaCastWithAnsiOffSuite	int	-	INT	CHAR(10)	legacy	declined	unsupported expression
 VarkaCastWithAnsiOffSuite	int	-	INT	STRING	legacy	declined	unsupported expression
@@ -261,22 +261,22 @@ VarkaCastWithAnsiOffSuite	int	dt	INT	INTERVAL MINUTE	legacy	fused
 VarkaCastWithAnsiOffSuite	int	dt	INT	INTERVAL SECOND	legacy	fused	
 VarkaCastWithAnsiOffSuite	int	float	INT	FLOAT	legacy	fused	
 VarkaCastWithAnsiOffSuite	int	int	INT	INT	legacy	declined	unsupported expression
-VarkaCastWithAnsiOffSuite	int	ltz	INT	TIMESTAMP	legacy	declined	CAST(INT AS TIMESTAMP) is row 669's: not fused yet
+VarkaCastWithAnsiOffSuite	int	ltz	INT	TIMESTAMP	legacy	fused	
 VarkaCastWithAnsiOffSuite	int	short	INT	SMALLINT	legacy	fused	
 VarkaCastWithAnsiOffSuite	int	ym	INT	INTERVAL MONTH	legacy	fused	
 VarkaCastWithAnsiOffSuite	int	ym	INT	INTERVAL YEAR	legacy	fused	
 VarkaCastWithAnsiOffSuite	ltz	-	TIMESTAMP	STRING	legacy	declined	CAST(TIMESTAMP AS STRING): a STRING side is out by the owner's decision of 14 October 2026
-VarkaCastWithAnsiOffSuite	ltz	bigint	TIMESTAMP	BIGINT	legacy	declined	CAST(TIMESTAMP AS BIGINT) is row 669's: not fused yet
-VarkaCastWithAnsiOffSuite	ltz	bool	TIMESTAMP	BOOLEAN	legacy	declined	CAST(TIMESTAMP AS BOOLEAN) is row 669's: not fused yet
-VarkaCastWithAnsiOffSuite	ltz	byte	TIMESTAMP	TINYINT	legacy	declined	CAST(TIMESTAMP AS TINYINT) is row 669's: not fused yet
+VarkaCastWithAnsiOffSuite	ltz	bigint	TIMESTAMP	BIGINT	legacy	fused	
+VarkaCastWithAnsiOffSuite	ltz	bool	TIMESTAMP	BOOLEAN	legacy	fused	
+VarkaCastWithAnsiOffSuite	ltz	byte	TIMESTAMP	TINYINT	legacy	fused	
 VarkaCastWithAnsiOffSuite	ltz	date	TIMESTAMP	DATE	legacy	fused	
-VarkaCastWithAnsiOffSuite	ltz	dec	TIMESTAMP	DECIMAL(10,0)	legacy	declined	CAST(TIMESTAMP AS DECIMAL(10,0)) is row 669's: not fused yet
+VarkaCastWithAnsiOffSuite	ltz	dec	TIMESTAMP	DECIMAL(10,0)	legacy	fused	
 VarkaCastWithAnsiOffSuite	ltz	dec	TIMESTAMP	DECIMAL(20,5)	legacy	declined	CAST(TIMESTAMP AS DECIMAL(20,5)) is row 669's: not fused yet
-VarkaCastWithAnsiOffSuite	ltz	dec	TIMESTAMP	DECIMAL(3,2)	legacy	declined	CAST(TIMESTAMP AS DECIMAL(3,2)) is row 669's: not fused yet
-VarkaCastWithAnsiOffSuite	ltz	dec	TIMESTAMP	DECIMAL(38,18)	legacy	declined	CAST(TIMESTAMP AS DECIMAL(38,18)) is row 669's: not fused yet
-VarkaCastWithAnsiOffSuite	ltz	double	TIMESTAMP	DOUBLE	legacy	declined	CAST(TIMESTAMP AS DOUBLE) is row 669's: not fused yet
-VarkaCastWithAnsiOffSuite	ltz	float	TIMESTAMP	FLOAT	legacy	declined	CAST(TIMESTAMP AS FLOAT) is row 669's: not fused yet
-VarkaCastWithAnsiOffSuite	ltz	int	TIMESTAMP	INT	legacy	declined	CAST(TIMESTAMP AS INT) is row 669's: not fused yet
+VarkaCastWithAnsiOffSuite	ltz	dec	TIMESTAMP	DECIMAL(3,2)	legacy	fused	
+VarkaCastWithAnsiOffSuite	ltz	dec	TIMESTAMP	DECIMAL(38,18)	legacy	fused	
+VarkaCastWithAnsiOffSuite	ltz	double	TIMESTAMP	DOUBLE	legacy	fused	
+VarkaCastWithAnsiOffSuite	ltz	float	TIMESTAMP	FLOAT	legacy	fused	
+VarkaCastWithAnsiOffSuite	ltz	int	TIMESTAMP	INT	legacy	fused	
 VarkaCastWithAnsiOffSuite	ltz	ltz	TIMESTAMP	TIMESTAMP	legacy	fused	
 VarkaCastWithAnsiOffSuite	ltz	ltz_ns	TIMESTAMP	TIMESTAMP_LTZ(7)	legacy	declined	CAST(TIMESTAMP AS TIMESTAMP_LTZ(7)) is row 674's: not fused yet
 VarkaCastWithAnsiOffSuite	ltz	ltz_ns	TIMESTAMP	TIMESTAMP_LTZ(8)	legacy	declined	CAST(TIMESTAMP AS TIMESTAMP_LTZ(8)) is row 674's: not fused yet
@@ -286,7 +286,7 @@ VarkaCastWithAnsiOffSuite	ltz	ntz	TIMESTAMP	TIMESTAMP_NTZ	try	declined	CAST(TIME
 VarkaCastWithAnsiOffSuite	ltz	ntz_ns	TIMESTAMP	TIMESTAMP_NTZ(7)	legacy	declined	CAST(TIMESTAMP AS TIMESTAMP_NTZ(7)) is row 674's: not fused yet
 VarkaCastWithAnsiOffSuite	ltz	ntz_ns	TIMESTAMP	TIMESTAMP_NTZ(8)	legacy	declined	CAST(TIMESTAMP AS TIMESTAMP_NTZ(8)) is row 674's: not fused yet
 VarkaCastWithAnsiOffSuite	ltz	ntz_ns	TIMESTAMP	TIMESTAMP_NTZ(9)	legacy	declined	CAST(TIMESTAMP AS TIMESTAMP_NTZ(9)) is row 674's: not fused yet
-VarkaCastWithAnsiOffSuite	ltz	short	TIMESTAMP	SMALLINT	legacy	declined	CAST(TIMESTAMP AS SMALLINT) is row 669's: not fused yet
+VarkaCastWithAnsiOffSuite	ltz	short	TIMESTAMP	SMALLINT	legacy	fused	
 VarkaCastWithAnsiOffSuite	ltz	time	TIMESTAMP	TIME(0)	legacy	declined	CAST(TIMESTAMP AS TIME(0)) is row 669's: not fused yet
 VarkaCastWithAnsiOffSuite	ltz	time	TIMESTAMP	TIME(1)	legacy	declined	CAST(TIMESTAMP AS TIME(1)) is row 669's: not fused yet
 VarkaCastWithAnsiOffSuite	ltz	time	TIMESTAMP	TIME(2)	legacy	declined	CAST(TIMESTAMP AS TIME(2)) is row 669's: not fused yet
@@ -328,19 +328,19 @@ VarkaCastWithAnsiOffSuite	short	dec	SMALLINT	DECIMAL(38,18)	legacy	fused
 VarkaCastWithAnsiOffSuite	short	double	SMALLINT	DOUBLE	legacy	fused	
 VarkaCastWithAnsiOffSuite	short	float	SMALLINT	FLOAT	legacy	fused	
 VarkaCastWithAnsiOffSuite	short	int	SMALLINT	INT	legacy	fused	
-VarkaCastWithAnsiOffSuite	short	ltz	SMALLINT	TIMESTAMP	legacy	declined	CAST(SMALLINT AS TIMESTAMP) is row 669's: not fused yet
+VarkaCastWithAnsiOffSuite	short	ltz	SMALLINT	TIMESTAMP	legacy	fused	
 VarkaCastWithAnsiOffSuite	short	short	SMALLINT	SMALLINT	legacy	declined	unsupported expression
 VarkaCastWithAnsiOffSuite	time	-	TIME(0)	STRING	legacy	declined	unsupported expression
 VarkaCastWithAnsiOffSuite	time	-	TIME(3)	STRING	legacy	declined	unsupported expression
 VarkaCastWithAnsiOffSuite	time	-	TIME(6)	STRING	ansi	declined	unsupported expression
 VarkaCastWithAnsiOffSuite	time	-	TIME(9)	STRING	legacy	declined	unsupported expression
-VarkaCastWithAnsiOffSuite	time	bigint	TIME(1)	BIGINT	legacy	declined	unsupported expression
-VarkaCastWithAnsiOffSuite	time	bigint	TIME(4)	BIGINT	legacy	declined	unsupported expression
-VarkaCastWithAnsiOffSuite	time	bigint	TIME(5)	BIGINT	legacy	declined	unsupported expression
-VarkaCastWithAnsiOffSuite	time	bigint	TIME(6)	BIGINT	legacy	declined	unsupported expression
-VarkaCastWithAnsiOffSuite	time	bigint	TIME(9)	BIGINT	legacy	declined	unsupported expression
-VarkaCastWithAnsiOffSuite	time	byte	TIME(1)	TINYINT	legacy	declined	unsupported expression
-VarkaCastWithAnsiOffSuite	time	byte	TIME(6)	TINYINT	legacy	declined	unsupported expression
+VarkaCastWithAnsiOffSuite	time	bigint	TIME(1)	BIGINT	legacy	fused	
+VarkaCastWithAnsiOffSuite	time	bigint	TIME(4)	BIGINT	legacy	fused	
+VarkaCastWithAnsiOffSuite	time	bigint	TIME(5)	BIGINT	legacy	fused	
+VarkaCastWithAnsiOffSuite	time	bigint	TIME(6)	BIGINT	legacy	fused	
+VarkaCastWithAnsiOffSuite	time	bigint	TIME(9)	BIGINT	legacy	fused	
+VarkaCastWithAnsiOffSuite	time	byte	TIME(1)	TINYINT	legacy	fused	
+VarkaCastWithAnsiOffSuite	time	byte	TIME(6)	TINYINT	legacy	fused	
 VarkaCastWithAnsiOffSuite	time	dec	TIME(6)	DECIMAL(1,0)	ansi	declined	a cast from time(6) to a decimal is not fused; `VARKA-350.md` 7 names its row
 VarkaCastWithAnsiOffSuite	time	dec	TIME(6)	DECIMAL(10,5)	ansi	declined	a cast from time(6) to a decimal is not fused; `VARKA-350.md` 7 names its row
 VarkaCastWithAnsiOffSuite	time	dec	TIME(6)	DECIMAL(11,6)	ansi	declined	a cast from time(6) to a decimal is not fused; `VARKA-350.md` 7 names its row
@@ -352,16 +352,16 @@ VarkaCastWithAnsiOffSuite	time	dec	TIME(6)	DECIMAL(6,1)	ansi	declined	a cast fro
 VarkaCastWithAnsiOffSuite	time	dec	TIME(6)	DECIMAL(7,2)	ansi	declined	a cast from time(6) to a decimal is not fused; `VARKA-350.md` 7 names its row
 VarkaCastWithAnsiOffSuite	time	dec	TIME(6)	DECIMAL(8,3)	ansi	declined	a cast from time(6) to a decimal is not fused; `VARKA-350.md` 7 names its row
 VarkaCastWithAnsiOffSuite	time	dec	TIME(6)	DECIMAL(9,4)	ansi	declined	a cast from time(6) to a decimal is not fused; `VARKA-350.md` 7 names its row
-VarkaCastWithAnsiOffSuite	time	int	TIME(0)	INT	legacy	declined	unsupported expression
-VarkaCastWithAnsiOffSuite	time	int	TIME(1)	INT	legacy	declined	unsupported expression
-VarkaCastWithAnsiOffSuite	time	int	TIME(2)	INT	legacy	declined	unsupported expression
-VarkaCastWithAnsiOffSuite	time	int	TIME(3)	INT	legacy	declined	unsupported expression
-VarkaCastWithAnsiOffSuite	time	int	TIME(4)	INT	legacy	declined	unsupported expression
-VarkaCastWithAnsiOffSuite	time	int	TIME(5)	INT	legacy	declined	unsupported expression
-VarkaCastWithAnsiOffSuite	time	int	TIME(6)	INT	legacy	declined	unsupported expression
-VarkaCastWithAnsiOffSuite	time	int	TIME(9)	INT	legacy	declined	unsupported expression
-VarkaCastWithAnsiOffSuite	time	short	TIME(1)	SMALLINT	legacy	declined	unsupported expression
-VarkaCastWithAnsiOffSuite	time	short	TIME(6)	SMALLINT	legacy	declined	unsupported expression
+VarkaCastWithAnsiOffSuite	time	int	TIME(0)	INT	legacy	fused	
+VarkaCastWithAnsiOffSuite	time	int	TIME(1)	INT	legacy	fused	
+VarkaCastWithAnsiOffSuite	time	int	TIME(2)	INT	legacy	fused	
+VarkaCastWithAnsiOffSuite	time	int	TIME(3)	INT	legacy	fused	
+VarkaCastWithAnsiOffSuite	time	int	TIME(4)	INT	legacy	fused	
+VarkaCastWithAnsiOffSuite	time	int	TIME(5)	INT	legacy	fused	
+VarkaCastWithAnsiOffSuite	time	int	TIME(6)	INT	legacy	fused	
+VarkaCastWithAnsiOffSuite	time	int	TIME(9)	INT	legacy	fused	
+VarkaCastWithAnsiOffSuite	time	short	TIME(1)	SMALLINT	legacy	fused	
+VarkaCastWithAnsiOffSuite	time	short	TIME(6)	SMALLINT	legacy	fused	
 VarkaCastWithAnsiOffSuite	time	time	TIME(0)	TIME(0)	legacy	fused	
 VarkaCastWithAnsiOffSuite	time	time	TIME(3)	TIME(2)	legacy	declined	TIME narrowed to a lower precision, which truncates
 VarkaCastWithAnsiOffSuite	time	time	TIME(3)	TIME(3)	legacy	fused	
@@ -383,9 +383,9 @@ VarkaCastWithAnsiOffSuite	ym	bigint	INTERVAL YEAR TO MONTH	BIGINT	legacy	fused
 VarkaCastWithAnsiOffSuite	ym	byte	INTERVAL MONTH	TINYINT	legacy	fused	
 VarkaCastWithAnsiOffSuite	ym	byte	INTERVAL YEAR	TINYINT	legacy	fused	
 VarkaCastWithAnsiOffSuite	ym	byte	INTERVAL YEAR TO MONTH	TINYINT	legacy	fused	
-VarkaCastWithAnsiOffSuite	ym	dec	INTERVAL MONTH	DECIMAL(8,0)	ansi	declined	a cast from interval month to a decimal is not fused; `VARKA-350.md` 7 names its row
-VarkaCastWithAnsiOffSuite	ym	dec	INTERVAL YEAR	DECIMAL(5,2)	ansi	declined	a cast from interval year to a decimal is not fused; `VARKA-350.md` 7 names its row
-VarkaCastWithAnsiOffSuite	ym	dec	INTERVAL YEAR TO MONTH	DECIMAL(8,3)	ansi	declined	a cast from interval year to month to a decimal is not fused; `VARKA-350.md` 7 names its row
+VarkaCastWithAnsiOffSuite	ym	dec	INTERVAL MONTH	DECIMAL(8,0)	ansi	fused	
+VarkaCastWithAnsiOffSuite	ym	dec	INTERVAL YEAR	DECIMAL(5,2)	ansi	fused	
+VarkaCastWithAnsiOffSuite	ym	dec	INTERVAL YEAR TO MONTH	DECIMAL(8,3)	ansi	fused	
 VarkaCastWithAnsiOffSuite	ym	int	INTERVAL MONTH	INT	legacy	fused	
 VarkaCastWithAnsiOffSuite	ym	int	INTERVAL YEAR	INT	legacy	fused	
 VarkaCastWithAnsiOffSuite	ym	int	INTERVAL YEAR TO MONTH	INT	legacy	fused	
@@ -516,7 +516,7 @@ VarkaCastWithAnsiOnSuite	double	dec	DOUBLE	DECIMAL(38,18)	ansi	declined	a decima
 VarkaCastWithAnsiOnSuite	double	double	DOUBLE	DOUBLE	ansi	fused	
 VarkaCastWithAnsiOnSuite	double	float	DOUBLE	FLOAT	ansi	fused	
 VarkaCastWithAnsiOnSuite	double	int	DOUBLE	INT	ansi	fused	
-VarkaCastWithAnsiOnSuite	double	ltz	DOUBLE	TIMESTAMP	ansi	declined	CAST(DOUBLE AS TIMESTAMP) is row 669's: not fused yet
+VarkaCastWithAnsiOnSuite	double	ltz	DOUBLE	TIMESTAMP	ansi	fused	
 VarkaCastWithAnsiOnSuite	double	short	DOUBLE	SMALLINT	ansi	fused	
 VarkaCastWithAnsiOnSuite	dt	-	INTERVAL DAY	STRING	ansi	declined	unsupported expression
 VarkaCastWithAnsiOnSuite	dt	-	INTERVAL DAY TO HOUR	STRING	ansi	declined	unsupported expression
@@ -564,7 +564,7 @@ VarkaCastWithAnsiOnSuite	float	dec	FLOAT	DECIMAL(38,18)	ansi	declined	a decimal 
 VarkaCastWithAnsiOnSuite	float	double	FLOAT	DOUBLE	ansi	fused	
 VarkaCastWithAnsiOnSuite	float	float	FLOAT	FLOAT	ansi	fused	
 VarkaCastWithAnsiOnSuite	float	int	FLOAT	INT	ansi	fused	
-VarkaCastWithAnsiOnSuite	float	ltz	FLOAT	TIMESTAMP	ansi	declined	CAST(FLOAT AS TIMESTAMP) is row 669's: not fused yet
+VarkaCastWithAnsiOnSuite	float	ltz	FLOAT	TIMESTAMP	ansi	fused	
 VarkaCastWithAnsiOnSuite	float	short	FLOAT	SMALLINT	ansi	fused	
 VarkaCastWithAnsiOnSuite	int	-	INT	CHAR(10)	ansi	declined	unsupported expression
 VarkaCastWithAnsiOnSuite	int	-	INT	STRING	ansi	declined	unsupported expression
@@ -581,12 +581,12 @@ VarkaCastWithAnsiOnSuite	int	float	INT	FLOAT	ansi	fused
 VarkaCastWithAnsiOnSuite	int	int	INT	INT	ansi	declined	unsupported expression
 VarkaCastWithAnsiOnSuite	int	short	INT	SMALLINT	ansi	fused	
 VarkaCastWithAnsiOnSuite	ltz	-	TIMESTAMP	STRING	ansi	declined	CAST(TIMESTAMP AS STRING): a STRING side is out by the owner's decision of 14 October 2026
-VarkaCastWithAnsiOnSuite	ltz	bigint	TIMESTAMP	BIGINT	ansi	declined	CAST(TIMESTAMP AS BIGINT) is row 669's: not fused yet
-VarkaCastWithAnsiOnSuite	ltz	byte	TIMESTAMP	TINYINT	ansi	declined	CAST(TIMESTAMP AS TINYINT) is row 669's: not fused yet
+VarkaCastWithAnsiOnSuite	ltz	bigint	TIMESTAMP	BIGINT	ansi	fused	
+VarkaCastWithAnsiOnSuite	ltz	byte	TIMESTAMP	TINYINT	ansi	fused	
 VarkaCastWithAnsiOnSuite	ltz	date	TIMESTAMP	DATE	ansi	fused	
-VarkaCastWithAnsiOnSuite	ltz	double	TIMESTAMP	DOUBLE	ansi	declined	CAST(TIMESTAMP AS DOUBLE) is row 669's: not fused yet
-VarkaCastWithAnsiOnSuite	ltz	float	TIMESTAMP	FLOAT	ansi	declined	CAST(TIMESTAMP AS FLOAT) is row 669's: not fused yet
-VarkaCastWithAnsiOnSuite	ltz	int	TIMESTAMP	INT	ansi	declined	CAST(TIMESTAMP AS INT) is row 669's: not fused yet
+VarkaCastWithAnsiOnSuite	ltz	double	TIMESTAMP	DOUBLE	ansi	fused	
+VarkaCastWithAnsiOnSuite	ltz	float	TIMESTAMP	FLOAT	ansi	fused	
+VarkaCastWithAnsiOnSuite	ltz	int	TIMESTAMP	INT	ansi	fused	
 VarkaCastWithAnsiOnSuite	ltz	ltz	TIMESTAMP	TIMESTAMP	ansi	fused	
 VarkaCastWithAnsiOnSuite	ltz	ltz_ns	TIMESTAMP	TIMESTAMP_LTZ(7)	ansi	declined	CAST(TIMESTAMP AS TIMESTAMP_LTZ(7)) is row 674's: not fused yet
 VarkaCastWithAnsiOnSuite	ltz	ltz_ns	TIMESTAMP	TIMESTAMP_LTZ(8)	ansi	declined	CAST(TIMESTAMP AS TIMESTAMP_LTZ(8)) is row 674's: not fused yet
@@ -596,7 +596,7 @@ VarkaCastWithAnsiOnSuite	ltz	ntz	TIMESTAMP	TIMESTAMP_NTZ	try	declined	CAST(TIMES
 VarkaCastWithAnsiOnSuite	ltz	ntz_ns	TIMESTAMP	TIMESTAMP_NTZ(7)	ansi	declined	CAST(TIMESTAMP AS TIMESTAMP_NTZ(7)) is row 674's: not fused yet
 VarkaCastWithAnsiOnSuite	ltz	ntz_ns	TIMESTAMP	TIMESTAMP_NTZ(8)	ansi	declined	CAST(TIMESTAMP AS TIMESTAMP_NTZ(8)) is row 674's: not fused yet
 VarkaCastWithAnsiOnSuite	ltz	ntz_ns	TIMESTAMP	TIMESTAMP_NTZ(9)	ansi	declined	CAST(TIMESTAMP AS TIMESTAMP_NTZ(9)) is row 674's: not fused yet
-VarkaCastWithAnsiOnSuite	ltz	short	TIMESTAMP	SMALLINT	ansi	declined	CAST(TIMESTAMP AS SMALLINT) is row 669's: not fused yet
+VarkaCastWithAnsiOnSuite	ltz	short	TIMESTAMP	SMALLINT	ansi	fused	
 VarkaCastWithAnsiOnSuite	ltz	time	TIMESTAMP	TIME(0)	ansi	declined	CAST(TIMESTAMP AS TIME(0)) is row 669's: not fused yet
 VarkaCastWithAnsiOnSuite	ltz	time	TIMESTAMP	TIME(1)	ansi	declined	CAST(TIMESTAMP AS TIME(1)) is row 669's: not fused yet
 VarkaCastWithAnsiOnSuite	ltz	time	TIMESTAMP	TIME(2)	ansi	declined	CAST(TIMESTAMP AS TIME(2)) is row 669's: not fused yet
@@ -643,13 +643,13 @@ VarkaCastWithAnsiOnSuite	time	-	TIME(0)	STRING	ansi	declined	unsupported express
 VarkaCastWithAnsiOnSuite	time	-	TIME(3)	STRING	ansi	declined	unsupported expression
 VarkaCastWithAnsiOnSuite	time	-	TIME(6)	STRING	ansi	declined	unsupported expression
 VarkaCastWithAnsiOnSuite	time	-	TIME(9)	STRING	ansi	declined	unsupported expression
-VarkaCastWithAnsiOnSuite	time	bigint	TIME(1)	BIGINT	ansi	declined	unsupported expression
-VarkaCastWithAnsiOnSuite	time	bigint	TIME(4)	BIGINT	ansi	declined	unsupported expression
-VarkaCastWithAnsiOnSuite	time	bigint	TIME(5)	BIGINT	ansi	declined	unsupported expression
-VarkaCastWithAnsiOnSuite	time	bigint	TIME(6)	BIGINT	ansi	declined	unsupported expression
-VarkaCastWithAnsiOnSuite	time	bigint	TIME(9)	BIGINT	ansi	declined	unsupported expression
-VarkaCastWithAnsiOnSuite	time	byte	TIME(4)	TINYINT	ansi	declined	unsupported expression
-VarkaCastWithAnsiOnSuite	time	byte	TIME(6)	TINYINT	ansi	declined	unsupported expression
+VarkaCastWithAnsiOnSuite	time	bigint	TIME(1)	BIGINT	ansi	fused	
+VarkaCastWithAnsiOnSuite	time	bigint	TIME(4)	BIGINT	ansi	fused	
+VarkaCastWithAnsiOnSuite	time	bigint	TIME(5)	BIGINT	ansi	fused	
+VarkaCastWithAnsiOnSuite	time	bigint	TIME(6)	BIGINT	ansi	fused	
+VarkaCastWithAnsiOnSuite	time	bigint	TIME(9)	BIGINT	ansi	fused	
+VarkaCastWithAnsiOnSuite	time	byte	TIME(4)	TINYINT	ansi	fused	
+VarkaCastWithAnsiOnSuite	time	byte	TIME(6)	TINYINT	ansi	fused	
 VarkaCastWithAnsiOnSuite	time	dec	TIME(6)	DECIMAL(1,0)	ansi	declined	a cast from time(6) to a decimal is not fused; `VARKA-350.md` 7 names its row
 VarkaCastWithAnsiOnSuite	time	dec	TIME(6)	DECIMAL(10,5)	ansi	declined	a cast from time(6) to a decimal is not fused; `VARKA-350.md` 7 names its row
 VarkaCastWithAnsiOnSuite	time	dec	TIME(6)	DECIMAL(11,6)	ansi	declined	a cast from time(6) to a decimal is not fused; `VARKA-350.md` 7 names its row
@@ -660,16 +660,16 @@ VarkaCastWithAnsiOnSuite	time	dec	TIME(6)	DECIMAL(6,1)	ansi	declined	a cast from
 VarkaCastWithAnsiOnSuite	time	dec	TIME(6)	DECIMAL(7,2)	ansi	declined	a cast from time(6) to a decimal is not fused; `VARKA-350.md` 7 names its row
 VarkaCastWithAnsiOnSuite	time	dec	TIME(6)	DECIMAL(8,3)	ansi	declined	a cast from time(6) to a decimal is not fused; `VARKA-350.md` 7 names its row
 VarkaCastWithAnsiOnSuite	time	dec	TIME(6)	DECIMAL(9,4)	ansi	declined	a cast from time(6) to a decimal is not fused; `VARKA-350.md` 7 names its row
-VarkaCastWithAnsiOnSuite	time	int	TIME(0)	INT	ansi	declined	unsupported expression
-VarkaCastWithAnsiOnSuite	time	int	TIME(1)	INT	ansi	declined	unsupported expression
-VarkaCastWithAnsiOnSuite	time	int	TIME(2)	INT	ansi	declined	unsupported expression
-VarkaCastWithAnsiOnSuite	time	int	TIME(3)	INT	ansi	declined	unsupported expression
-VarkaCastWithAnsiOnSuite	time	int	TIME(4)	INT	ansi	declined	unsupported expression
-VarkaCastWithAnsiOnSuite	time	int	TIME(5)	INT	ansi	declined	unsupported expression
-VarkaCastWithAnsiOnSuite	time	int	TIME(6)	INT	ansi	declined	unsupported expression
-VarkaCastWithAnsiOnSuite	time	int	TIME(9)	INT	ansi	declined	unsupported expression
-VarkaCastWithAnsiOnSuite	time	short	TIME(4)	SMALLINT	ansi	declined	unsupported expression
-VarkaCastWithAnsiOnSuite	time	short	TIME(6)	SMALLINT	ansi	declined	unsupported expression
+VarkaCastWithAnsiOnSuite	time	int	TIME(0)	INT	ansi	fused	
+VarkaCastWithAnsiOnSuite	time	int	TIME(1)	INT	ansi	fused	
+VarkaCastWithAnsiOnSuite	time	int	TIME(2)	INT	ansi	fused	
+VarkaCastWithAnsiOnSuite	time	int	TIME(3)	INT	ansi	fused	
+VarkaCastWithAnsiOnSuite	time	int	TIME(4)	INT	ansi	fused	
+VarkaCastWithAnsiOnSuite	time	int	TIME(5)	INT	ansi	fused	
+VarkaCastWithAnsiOnSuite	time	int	TIME(6)	INT	ansi	fused	
+VarkaCastWithAnsiOnSuite	time	int	TIME(9)	INT	ansi	fused	
+VarkaCastWithAnsiOnSuite	time	short	TIME(4)	SMALLINT	ansi	fused	
+VarkaCastWithAnsiOnSuite	time	short	TIME(6)	SMALLINT	ansi	fused	
 VarkaCastWithAnsiOnSuite	time	time	TIME(0)	TIME(0)	ansi	fused	
 VarkaCastWithAnsiOnSuite	time	time	TIME(3)	TIME(2)	ansi	declined	TIME narrowed to a lower precision, which truncates
 VarkaCastWithAnsiOnSuite	time	time	TIME(3)	TIME(3)	ansi	fused	
@@ -684,9 +684,9 @@ VarkaCastWithAnsiOnSuite	time	time	TIME(9)	TIME(9)	ansi	fused
 VarkaCastWithAnsiOnSuite	ym	-	INTERVAL MONTH	STRING	ansi	declined	unsupported expression
 VarkaCastWithAnsiOnSuite	ym	-	INTERVAL YEAR	STRING	ansi	declined	unsupported expression
 VarkaCastWithAnsiOnSuite	ym	-	INTERVAL YEAR TO MONTH	STRING	ansi	declined	unsupported expression
-VarkaCastWithAnsiOnSuite	ym	dec	INTERVAL MONTH	DECIMAL(8,0)	ansi	declined	a cast from interval month to a decimal is not fused; `VARKA-350.md` 7 names its row
-VarkaCastWithAnsiOnSuite	ym	dec	INTERVAL YEAR	DECIMAL(5,2)	ansi	declined	a cast from interval year to a decimal is not fused; `VARKA-350.md` 7 names its row
-VarkaCastWithAnsiOnSuite	ym	dec	INTERVAL YEAR TO MONTH	DECIMAL(8,3)	ansi	declined	a cast from interval year to month to a decimal is not fused; `VARKA-350.md` 7 names its row
+VarkaCastWithAnsiOnSuite	ym	dec	INTERVAL MONTH	DECIMAL(8,0)	ansi	fused	
+VarkaCastWithAnsiOnSuite	ym	dec	INTERVAL YEAR	DECIMAL(5,2)	ansi	fused	
+VarkaCastWithAnsiOnSuite	ym	dec	INTERVAL YEAR TO MONTH	DECIMAL(8,3)	ansi	fused	
 VarkaCastWithAnsiOnSuite	ym	ym	INTERVAL MONTH	INTERVAL MONTH	ansi	fused	
 VarkaCastWithAnsiOnSuite	ym	ym	INTERVAL YEAR	INTERVAL YEAR	ansi	fused	
 VarkaCastWithAnsiOnSuite	ym	ym	INTERVAL YEAR TO MONTH	INTERVAL YEAR TO MONTH	ansi	fused	
@@ -807,7 +807,7 @@ VarkaTryCastSuite	double	dec	DOUBLE	DECIMAL(38,18)	try	declined	a decimal wider 
 VarkaTryCastSuite	double	double	DOUBLE	DOUBLE	try	fused	
 VarkaTryCastSuite	double	float	DOUBLE	FLOAT	try	fused	
 VarkaTryCastSuite	double	int	DOUBLE	INT	try	fused	
-VarkaTryCastSuite	double	ltz	DOUBLE	TIMESTAMP	try	declined	CAST(DOUBLE AS TIMESTAMP) is row 669's: not fused yet
+VarkaTryCastSuite	double	ltz	DOUBLE	TIMESTAMP	try	fused	
 VarkaTryCastSuite	double	short	DOUBLE	SMALLINT	try	fused	
 VarkaTryCastSuite	dt	-	INTERVAL DAY	STRING	try	declined	unsupported expression
 VarkaTryCastSuite	dt	-	INTERVAL DAY TO HOUR	STRING	try	declined	unsupported expression
@@ -856,7 +856,7 @@ VarkaTryCastSuite	float	dec	FLOAT	DECIMAL(38,18)	try	declined	a decimal wider th
 VarkaTryCastSuite	float	double	FLOAT	DOUBLE	try	fused	
 VarkaTryCastSuite	float	float	FLOAT	FLOAT	try	fused	
 VarkaTryCastSuite	float	int	FLOAT	INT	try	fused	
-VarkaTryCastSuite	float	ltz	FLOAT	TIMESTAMP	try	declined	CAST(FLOAT AS TIMESTAMP) is row 669's: not fused yet
+VarkaTryCastSuite	float	ltz	FLOAT	TIMESTAMP	try	fused	
 VarkaTryCastSuite	float	short	FLOAT	SMALLINT	try	fused	
 VarkaTryCastSuite	int	-	INT	CHAR(10)	try	declined	unsupported expression
 VarkaTryCastSuite	int	-	INT	STRING	try	declined	unsupported expression
@@ -873,12 +873,12 @@ VarkaTryCastSuite	int	float	INT	FLOAT	try	fused
 VarkaTryCastSuite	int	int	INT	INT	try	declined	unsupported expression
 VarkaTryCastSuite	int	short	INT	SMALLINT	try	fused	
 VarkaTryCastSuite	ltz	-	TIMESTAMP	STRING	try	declined	CAST(TIMESTAMP AS STRING): a STRING side is out by the owner's decision of 14 October 2026
-VarkaTryCastSuite	ltz	bigint	TIMESTAMP	BIGINT	try	declined	CAST(TIMESTAMP AS BIGINT) is row 669's: not fused yet
-VarkaTryCastSuite	ltz	byte	TIMESTAMP	TINYINT	try	declined	CAST(TIMESTAMP AS TINYINT) is row 669's: not fused yet
+VarkaTryCastSuite	ltz	bigint	TIMESTAMP	BIGINT	try	fused	
+VarkaTryCastSuite	ltz	byte	TIMESTAMP	TINYINT	try	fused	
 VarkaTryCastSuite	ltz	date	TIMESTAMP	DATE	try	fused	
-VarkaTryCastSuite	ltz	double	TIMESTAMP	DOUBLE	try	declined	CAST(TIMESTAMP AS DOUBLE) is row 669's: not fused yet
-VarkaTryCastSuite	ltz	float	TIMESTAMP	FLOAT	try	declined	CAST(TIMESTAMP AS FLOAT) is row 669's: not fused yet
-VarkaTryCastSuite	ltz	int	TIMESTAMP	INT	try	declined	CAST(TIMESTAMP AS INT) is row 669's: not fused yet
+VarkaTryCastSuite	ltz	double	TIMESTAMP	DOUBLE	try	fused	
+VarkaTryCastSuite	ltz	float	TIMESTAMP	FLOAT	try	fused	
+VarkaTryCastSuite	ltz	int	TIMESTAMP	INT	try	fused	
 VarkaTryCastSuite	ltz	ltz	TIMESTAMP	TIMESTAMP	try	fused	
 VarkaTryCastSuite	ltz	ltz_ns	TIMESTAMP	TIMESTAMP_LTZ(7)	try	declined	CAST(TIMESTAMP AS TIMESTAMP_LTZ(7)) is row 674's: not fused yet
 VarkaTryCastSuite	ltz	ltz_ns	TIMESTAMP	TIMESTAMP_LTZ(8)	try	declined	CAST(TIMESTAMP AS TIMESTAMP_LTZ(8)) is row 674's: not fused yet
@@ -887,7 +887,7 @@ VarkaTryCastSuite	ltz	ntz	TIMESTAMP	TIMESTAMP_NTZ	try	declined	CAST(TIMESTAMP AS
 VarkaTryCastSuite	ltz	ntz_ns	TIMESTAMP	TIMESTAMP_NTZ(7)	try	declined	CAST(TIMESTAMP AS TIMESTAMP_NTZ(7)) is row 674's: not fused yet
 VarkaTryCastSuite	ltz	ntz_ns	TIMESTAMP	TIMESTAMP_NTZ(8)	try	declined	CAST(TIMESTAMP AS TIMESTAMP_NTZ(8)) is row 674's: not fused yet
 VarkaTryCastSuite	ltz	ntz_ns	TIMESTAMP	TIMESTAMP_NTZ(9)	try	declined	CAST(TIMESTAMP AS TIMESTAMP_NTZ(9)) is row 674's: not fused yet
-VarkaTryCastSuite	ltz	short	TIMESTAMP	SMALLINT	try	declined	CAST(TIMESTAMP AS SMALLINT) is row 669's: not fused yet
+VarkaTryCastSuite	ltz	short	TIMESTAMP	SMALLINT	try	fused	
 VarkaTryCastSuite	ltz	time	TIMESTAMP	TIME(0)	try	declined	CAST(TIMESTAMP AS TIME(0)) is row 669's: not fused yet
 VarkaTryCastSuite	ltz	time	TIMESTAMP	TIME(1)	try	declined	CAST(TIMESTAMP AS TIME(1)) is row 669's: not fused yet
 VarkaTryCastSuite	ltz	time	TIMESTAMP	TIME(2)	try	declined	CAST(TIMESTAMP AS TIME(2)) is row 669's: not fused yet
@@ -933,13 +933,13 @@ VarkaTryCastSuite	time	-	TIME(0)	STRING	try	declined	unsupported expression
 VarkaTryCastSuite	time	-	TIME(3)	STRING	try	declined	unsupported expression
 VarkaTryCastSuite	time	-	TIME(6)	STRING	ansi	declined	unsupported expression
 VarkaTryCastSuite	time	-	TIME(9)	STRING	try	declined	unsupported expression
-VarkaTryCastSuite	time	bigint	TIME(1)	BIGINT	try	declined	unsupported expression
-VarkaTryCastSuite	time	bigint	TIME(4)	BIGINT	try	declined	unsupported expression
-VarkaTryCastSuite	time	bigint	TIME(5)	BIGINT	try	declined	unsupported expression
-VarkaTryCastSuite	time	bigint	TIME(6)	BIGINT	try	declined	unsupported expression
-VarkaTryCastSuite	time	bigint	TIME(9)	BIGINT	try	declined	unsupported expression
-VarkaTryCastSuite	time	byte	TIME(4)	TINYINT	try	declined	unsupported expression
-VarkaTryCastSuite	time	byte	TIME(6)	TINYINT	try	declined	unsupported expression
+VarkaTryCastSuite	time	bigint	TIME(1)	BIGINT	try	fused	
+VarkaTryCastSuite	time	bigint	TIME(4)	BIGINT	try	fused	
+VarkaTryCastSuite	time	bigint	TIME(5)	BIGINT	try	fused	
+VarkaTryCastSuite	time	bigint	TIME(6)	BIGINT	try	fused	
+VarkaTryCastSuite	time	bigint	TIME(9)	BIGINT	try	fused	
+VarkaTryCastSuite	time	byte	TIME(4)	TINYINT	try	fused	
+VarkaTryCastSuite	time	byte	TIME(6)	TINYINT	try	fused	
 VarkaTryCastSuite	time	dec	TIME(6)	DECIMAL(1,0)	ansi	declined	a cast from time(6) to a decimal is not fused; `VARKA-350.md` 7 names its row
 VarkaTryCastSuite	time	dec	TIME(6)	DECIMAL(10,5)	ansi	declined	a cast from time(6) to a decimal is not fused; `VARKA-350.md` 7 names its row
 VarkaTryCastSuite	time	dec	TIME(6)	DECIMAL(11,6)	ansi	declined	a cast from time(6) to a decimal is not fused; `VARKA-350.md` 7 names its row
@@ -951,16 +951,16 @@ VarkaTryCastSuite	time	dec	TIME(6)	DECIMAL(6,1)	ansi	declined	a cast from time(6
 VarkaTryCastSuite	time	dec	TIME(6)	DECIMAL(7,2)	ansi	declined	a cast from time(6) to a decimal is not fused; `VARKA-350.md` 7 names its row
 VarkaTryCastSuite	time	dec	TIME(6)	DECIMAL(8,3)	ansi	declined	a cast from time(6) to a decimal is not fused; `VARKA-350.md` 7 names its row
 VarkaTryCastSuite	time	dec	TIME(6)	DECIMAL(9,4)	ansi	declined	a cast from time(6) to a decimal is not fused; `VARKA-350.md` 7 names its row
-VarkaTryCastSuite	time	int	TIME(0)	INT	try	declined	unsupported expression
-VarkaTryCastSuite	time	int	TIME(1)	INT	try	declined	unsupported expression
-VarkaTryCastSuite	time	int	TIME(2)	INT	try	declined	unsupported expression
-VarkaTryCastSuite	time	int	TIME(3)	INT	try	declined	unsupported expression
-VarkaTryCastSuite	time	int	TIME(4)	INT	try	declined	unsupported expression
-VarkaTryCastSuite	time	int	TIME(5)	INT	try	declined	unsupported expression
-VarkaTryCastSuite	time	int	TIME(6)	INT	try	declined	unsupported expression
-VarkaTryCastSuite	time	int	TIME(9)	INT	try	declined	unsupported expression
-VarkaTryCastSuite	time	short	TIME(4)	SMALLINT	try	declined	unsupported expression
-VarkaTryCastSuite	time	short	TIME(6)	SMALLINT	try	declined	unsupported expression
+VarkaTryCastSuite	time	int	TIME(0)	INT	try	fused	
+VarkaTryCastSuite	time	int	TIME(1)	INT	try	fused	
+VarkaTryCastSuite	time	int	TIME(2)	INT	try	fused	
+VarkaTryCastSuite	time	int	TIME(3)	INT	try	fused	
+VarkaTryCastSuite	time	int	TIME(4)	INT	try	fused	
+VarkaTryCastSuite	time	int	TIME(5)	INT	try	fused	
+VarkaTryCastSuite	time	int	TIME(6)	INT	try	fused	
+VarkaTryCastSuite	time	int	TIME(9)	INT	try	fused	
+VarkaTryCastSuite	time	short	TIME(4)	SMALLINT	try	fused	
+VarkaTryCastSuite	time	short	TIME(6)	SMALLINT	try	fused	
 VarkaTryCastSuite	time	time	TIME(0)	TIME(0)	try	fused	
 VarkaTryCastSuite	time	time	TIME(3)	TIME(2)	try	declined	TIME narrowed to a lower precision, which truncates
 VarkaTryCastSuite	time	time	TIME(3)	TIME(3)	try	fused	
@@ -976,9 +976,9 @@ VarkaTryCastSuite	ym	-	INTERVAL MONTH	STRING	try	declined	unsupported expression
 VarkaTryCastSuite	ym	-	INTERVAL YEAR	STRING	try	declined	unsupported expression
 VarkaTryCastSuite	ym	-	INTERVAL YEAR TO MONTH	STRING	ansi	declined	unsupported expression
 VarkaTryCastSuite	ym	-	INTERVAL YEAR TO MONTH	STRING	try	declined	unsupported expression
-VarkaTryCastSuite	ym	dec	INTERVAL MONTH	DECIMAL(8,0)	ansi	declined	a cast from interval month to a decimal is not fused; `VARKA-350.md` 7 names its row
-VarkaTryCastSuite	ym	dec	INTERVAL YEAR	DECIMAL(5,2)	ansi	declined	a cast from interval year to a decimal is not fused; `VARKA-350.md` 7 names its row
-VarkaTryCastSuite	ym	dec	INTERVAL YEAR TO MONTH	DECIMAL(8,3)	ansi	declined	a cast from interval year to month to a decimal is not fused; `VARKA-350.md` 7 names its row
+VarkaTryCastSuite	ym	dec	INTERVAL MONTH	DECIMAL(8,0)	ansi	fused	
+VarkaTryCastSuite	ym	dec	INTERVAL YEAR	DECIMAL(5,2)	ansi	fused	
+VarkaTryCastSuite	ym	dec	INTERVAL YEAR TO MONTH	DECIMAL(8,3)	ansi	fused	
 VarkaTryCastSuite	ym	ym	INTERVAL MONTH	INTERVAL MONTH	try	fused	
 VarkaTryCastSuite	ym	ym	INTERVAL YEAR	INTERVAL YEAR	try	fused	
 VarkaTryCastSuite	ym	ym	INTERVAL YEAR TO MONTH	INTERVAL YEAR TO MONTH	try	fused	

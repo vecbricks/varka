@@ -764,22 +764,22 @@ public final class VarkaDifferentialHarnessSuite {
             shape("-i AS a, -big AS b", SERVED), shape("year(d) * 100 + month(d) AS k", SERVED),
             shape("datediff(d, DATE'2000-01-01') + 1 AS a", SERVED))));
     // `year(d) * 100` is bounded by the narrowed range; `i * 3` over an unbounded int column
-    // has no int-lane overflow test, so ANSI leaves it on the row engine.
-    out.add(new Case("a multiply fuses only where the operands' bounds rule out overflow",
+    // keeps its ANSI check, the product's high word (VARKA-95), and fuses with it.
+    out.add(new Case("a multiply fuses with its check where the operands' bounds keep it",
         List.of(ansi(false, INTS_SAFE, shape("year(d) * 100 AS a", RUNS),
                 shape("i * 3 AS a", RUNS)),
             ansi(true, INTS_SAFE, shape("year(d) * 100 AS a", RUNS),
-                shape("i * 3 AS a", NOT_FUSED)))));
+                shape("i * 3 AS a", FUSED)))));
     // The kernel's sign test condemns the batch, and negation overflows on one value.
     out.add(new Case("under ANSI an overflowing row raises the row engine's own error",
         List.of(ansi(true, INTS_OVERFLOW, shape("big + i AS a", FUSED),
             shape("-big AS a", FUSED)))));
-    // Each lost its ANSI check to a wrong bound once: the multiply now declines at compile
-    // time, and the add keeps the check the bound does not remove. With ANSI off the multiply
+    // Each lost its ANSI check to a wrong bound once: both keep the check the bound does not
+    // remove, so an overflowing row declines its batch. With ANSI off the multiply
     // wraps alike, and the datediff raises in every mode (SPARK-60910).
     out.add(new Case("the shapes whose bound was a fiction raise the row engine's error, not an "
         + "answer", List.of(
-            ansi(true, DATES, shape("quarter(d) * 536870912 AS a", NOT_FUSED),
+            ansi(true, DATES, shape("quarter(d) * 536870912 AS a", FUSED),
                 shape("datediff(date_add(d, 2147483647), d) + 1 AS a", FUSED)),
             ansi(false, DATES, shape("quarter(d) * 536870912 AS a", RUNS),
                 shape("datediff(date_add(d, 2147483647), d) + 1 AS b", FUSED)))));
@@ -804,12 +804,13 @@ public final class VarkaDifferentialHarnessSuite {
         List.of(ansi(false, INTS_OVERFLOW,
             shape("big + i AS a, big - i AS b, -big AS c", SERVED)))));
     // The offset is an expression, and a calendar node over it leans on the runtime range
-    // guard; a multiplied offset fuses where it wraps and not where ANSI wants a check.
+    // guard; a multiplied offset fuses where it wraps and, with the product's high-word check
+    // (VARKA-95), where ANSI wants one.
     var dayOffsets = new ArrayList<>(bothModes(NULLABLE_OFFSET,
         shape("date_add(d, off + 1) AS a, date_sub(d, off - 1) AS b", RUNS),
         shape("year(date_add(d, off + 1)) AS a", RUNS)));
     dayOffsets.add(ansi(false, NULLABLE_OFFSET, shape("date_add(d, off * 7) AS a", RUNS)));
-    dayOffsets.add(ansi(true, NULLABLE_OFFSET, shape("date_add(d, off * 7) AS a", NOT_FUSED)));
+    dayOffsets.add(ansi(true, NULLABLE_OFFSET, shape("date_add(d, off * 7) AS a", FUSED)));
     out.add(new Case("arithmetic is admitted as a day offset, and a calendar node over it is "
         + "guarded rather than declined", dayOffsets));
     out.add(new Case("a collated weekday column is admitted and parsed the same way",
@@ -903,6 +904,33 @@ public final class VarkaDifferentialHarnessSuite {
     out.add(new Case("a bigint chain 24 levels deep fuses by default and matches the row engine "
         + "where the long vector is 256 bits or wider, runs on the row engine at 128 bits, and a "
         + "set cap decides at either width", chainParts));
+    // VARKA-671: a tree of the int and the long lane, the hour of a timestamp moved by a month,
+    // follows the same width at a cap of 32, and the driver's width decides for it as well.
+    // Catches: an executor that demotes what a wider driver planned, or serves what a 128-bit one
+    // left to the row engine. Sharing and the method budget are at their defaults, so that the
+    // depth alone decides.
+    UnaryOperator<VarkaEmitOptions> sized = o -> o.withCse(true)
+        .withMethodByteBudget(VarkaEmitOptions.DEFAULTS.methodByteBudget());
+    Source monthTable = table("ntz", null, "TIMESTAMP_NTZ '2021-01-31 23:59:59.999999'",
+        "TIMESTAMP_NTZ '1969-12-31 00:00:00'", "CAST(NULL AS TIMESTAMP_NTZ)",
+        "TIMESTAMP_NTZ '2020-02-29 12:30:00'", "TIMESTAMP_NTZ '1582-10-15 07:00:00.000001'");
+    String monthLater = "hour(ntz + INTERVAL '1' MONTH) AS deep, hour(ntz) AS near";
+    Shape fusedMonth = shape(monthLater, SERVED, "deep: fused");
+    Shape declinedMonth = shape(monthLater, RUNS,
+        "deep: residual (exceeds the emitter's fused budget", "near: fused");
+    var monthParts = new ArrayList<Part>();
+    for (int lanes : new int[] {4, 8}) {
+      monthParts.add(options(o -> atLanes(lanes, 0).apply(sized.apply(o)), monthTable,
+          fusedMonth));
+    }
+    monthParts.add(options(o -> atLanes(2, 0).apply(sized.apply(o)), monthTable, declinedMonth));
+    monthParts.add(options(o -> atLanes(2, 0).apply(sized.apply(o)).withChainCapLongBits(256),
+        monthTable, fusedMonth));
+    monthParts.add(options(o -> atLanes(4, 0).apply(sized.apply(o)).withChainCapLongBits(128),
+        monthTable, declinedMonth));
+    out.add(new Case("the hour of a timestamp moved by a month, a tree of two lanes past 16 "
+        + "levels, fuses and matches the row engine where the long vector is 256 bits or wider, "
+        + "by the driver's width, and runs on the row engine at 128", monthParts));
     // VARKA-697: in a filter the cap is each conjunct's own, by the lanes of its own values, so
     // which conjuncts fuse depends neither on their order nor on the lane they meet on. A
     // BIGINT conjunct 25 levels high beside an int one, and an int one 21 levels high beside a

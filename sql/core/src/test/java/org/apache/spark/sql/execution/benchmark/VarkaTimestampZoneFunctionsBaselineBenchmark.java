@@ -17,6 +17,9 @@
 package org.apache.spark.sql.execution.benchmark;
 
 import java.util.List;
+import java.util.Map;
+
+import org.apache.spark.sql.internal.SQLConf;
 
 /**
  * The baseline for the functions over a {@code TIMESTAMP} that are about a zone or a calendar
@@ -31,17 +34,16 @@ import java.util.List;
  * speed bar reads. No form here has a fused {@code TIMESTAMP_NTZ} twin; the column
  * {@code ntz} is the operand of {@code convert_timezone} and of the queries suite's control.
  *
- * <p>A baseline is only one while nothing fuses. Every {@code TIMESTAMP} form is listed
- * {@code Fusion.NONE} in {@link #forms()}; the run and the class's queries suite fail
- * when a section's plan has another class. A row that fuses a form sets the form's class
- * in its line of {@link #forms()} and, for a lead form, what its kernel does with the
- * batches of the ten years, which span more changes of offset than a kernel's form may
- * cover.
+ * <p>A {@code TIMESTAMP} form that does not fuse is listed {@code Fusion.NONE} in {@link
+ * #forms()}; the run and the class's queries suite fail when a section's plan has another
+ * class. A row that fuses a form sets the form's class in its line of {@link #forms()} and,
+ * for a lead form, what its kernel does with the batches of the ten years, which span more
+ * changes of offset than a kernel's form may cover.
  *
  * <p>To run this benchmark, on a GitHub runner (the results come back as an artifact):
  * <pre>
  *   gh workflow run benchmark.yml -f class=VarkaTimestampZoneFunctionsBaselineBenchmark \
- *     -f jdk=25 -f expected-cpu="AMD EPYC 7763"
+ *     -f jdk=25
  *   (and again with -f extra-java-options=-XX:MaxVectorSize=16 for the 128-bit companion)
  * </pre>
  */
@@ -56,13 +58,14 @@ public class VarkaTimestampZoneFunctionsBaselineBenchmark extends VarkaTimestamp
    */
   static List<Form> forms() {
     return List.of(
-        Form.lead("date_trunc('DAY', ts@)", Fusion.NONE, BatchCheck.KERNEL),
-        Form.one("date_trunc('HOUR', ts@)", Fusion.NONE),
-        Form.one("date_trunc('MONTH', ts@)", Fusion.NONE),
-        Form.one("from_utc_timestamp(ts@, 'Europe/Amsterdam')", Fusion.NONE),
-        Form.one("to_utc_timestamp(ts@, 'Europe/Amsterdam')", Fusion.NONE),
-        Form.one("convert_timezone('Europe/Amsterdam', ntz@)", Fusion.NONE),
+        Form.lead("date_trunc('DAY', ts@)", Fusion.WHOLE, BatchCheck.ALL_FALL_BACK),
+        Form.one("date_trunc('HOUR', ts@)", Fusion.WHOLE),
+        Form.one("date_trunc('MONTH', ts@)", Fusion.WHOLE),
+        Form.one("from_utc_timestamp(ts@, 'Europe/Amsterdam')", Fusion.WHOLE),
+        Form.one("to_utc_timestamp(ts@, 'Europe/Amsterdam')", Fusion.WHOLE),
+        Form.one("convert_timezone('Europe/Amsterdam', ntz@)", Fusion.WHOLE),
         Form.one("months_between(ts@, ts2@)", Fusion.NONE),
+        Form.one("make_timestamp(d#, t#)", Fusion.WHOLE),
         Form.one("make_timestamp(y#, mo, dd, hh, mi, s)", Fusion.NONE),
         Form.one("try_make_timestamp(y#, mo, dd, hh, mi, s)", Fusion.NONE));
   }
@@ -91,11 +94,18 @@ public class VarkaTimestampZoneFunctionsBaselineBenchmark extends VarkaTimestamp
         new Free("dd", "cast(1 + pmod(xxhash64(id, 22), 28) as int)"),
         new Free("hh", "cast(pmod(xxhash64(id, 23), 24) as int)"),
         new Free("mi", "cast(pmod(xxhash64(id, 24), 60) as int)"),
-        new Free("s", "cast(pmod(xxhash64(id, 25), 60000000) * 0.000001 as decimal(16, 6))"));
+        new Free("s", "cast(pmod(xxhash64(id, 25), 60000000) * 0.000001 as decimal(16, 6))"),
+        new Free("d", "date_add(DATE'2024-01-01', cast(pmod(xxhash64(id, 26), 366) as int))"),
+        new Free("t", "time_from_micros(pmod(xxhash64(id, 27), 86400000000L))"));
+  }
+
+  @Override
+  Map<String, String> settings() {
+    return Map.of(SQLConf.TIME_TYPE_ENABLED().key(), "true");
   }
 
   @Override
   List<Timed> timed(boolean declinesLongConditions) {
-    return grid(VIEW, forms());
+    return refusing(grid(VIEW, forms()), declinesLongConditions);
   }
 }

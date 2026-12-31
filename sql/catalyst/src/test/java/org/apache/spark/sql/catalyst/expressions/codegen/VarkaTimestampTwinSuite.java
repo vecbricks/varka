@@ -44,6 +44,7 @@ import org.apache.spark.sql.catalyst.expressions.Expression;
 import org.apache.spark.sql.catalyst.expressions.Literal;
 import org.apache.spark.sql.catalyst.expressions.NamedExpression;
 import org.apache.spark.sql.catalyst.expressions.RuntimeReplaceable;
+import org.apache.spark.sql.catalyst.expressions.TimeBucket;
 import org.apache.spark.sql.catalyst.expressions.TimeZoneAwareExpression;
 import org.apache.spark.sql.catalyst.expressions.TimestampAdd;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaAdmission;
@@ -58,6 +59,7 @@ import org.apache.spark.sql.catalyst.parser.CatalystSqlParser$;
 import org.apache.spark.sql.internal.SQLConf;
 import org.apache.spark.sql.internal.SQLConf$;
 import org.apache.spark.sql.types.DataTypes;
+import org.apache.spark.sql.types.DayTimeIntervalType;
 
 /**
  * No {@code TIMESTAMP} form that reads the session time zone is computed as its
@@ -70,7 +72,7 @@ import org.apache.spark.sql.types.DataTypes;
  * {@code make_timestamp_ltz} for {@code make_timestamp_ntz}. Both are resolved under
  * {@code America/Los_Angeles}: under UTC a kernel that read the zone would answer as the
  * {@code TIMESTAMP_NTZ} kernel does. Whether a twin reads the zone is asked of Spark, not listed
- * by hand, but for two forms ({@link #readsZone}), so a later row that fuses a form needs no edit
+ * by hand, but for three forms ({@link #readsZone}), so a later row that fuses a form needs no edit
  * here: a zone-reading twin that fuses rightly computes something that no {@code TIMESTAMP_NTZ}
  * form does.
  *
@@ -183,11 +185,13 @@ public final class VarkaTimestampTwinSuite {
    * Whether {@code e} reads the session time zone over a {@code TIMESTAMP}: it, or a node under
    * it, has a {@code TIMESTAMP} operand or result and is one Spark gives a time zone to. A cast
    * is given one whether it needs it or not, so it is asked whether it does. Spark's marker is
-   * wrong for two forms. {@code timestampadd} by a unit below a day adds the count to the instant
-   * in every zone ({@code DateTimeUtils.timestampAddInterval} with no months and no days), so it
-   * reads none. {@code makeTimestamp}, the call that {@code make_timestamp_ltz} of a date and a
-   * time and a cast of a {@code TIME} to {@code TIMESTAMP} arrive as, takes the zone as an
-   * argument and carries no marker, so it reads one.
+   * wrong for three forms. {@code time_bucket} by a width under a day counts from the origin's
+   * instant ({@code DateTimeUtils.timeBucketFromIndexDTInterval}), so it reads none. {@code
+   * timestampadd} by a unit below a day adds the count to the instant in every zone ({@code
+   * DateTimeUtils.timestampAddInterval} with no months and no days), so it reads none.
+   * {@code makeTimestamp}, the call that {@code make_timestamp_ltz} of a date and a time and a cast
+   * of a {@code TIME} to {@code TIMESTAMP} arrive as, takes the zone as an argument and carries no
+   * marker, so it reads one.
    */
   private static boolean readsZone(Expression e) {
     if (e instanceof RuntimeReplaceable r && readsZone(r.replacement())) {
@@ -203,7 +207,8 @@ public final class VarkaTimestampTwinSuite {
     }
     boolean aware = e instanceof TimeZoneAwareExpression
         && !(e instanceof Cast c && !c.needsTimeZone())
-        && !(e instanceof TimestampAdd add && addsBelowADay(add));
+        && !(e instanceof TimestampAdd add && addsBelowADay(add))
+        && !(e instanceof TimeBucket bucket && isUnderADay(bucket));
     if (zoned && aware) {
       return true;
     }
@@ -213,6 +218,11 @@ public final class VarkaTimestampTwinSuite {
       }
     }
     return false;
+  }
+
+  private static boolean isUnderADay(TimeBucket bucket) {
+    return bucket.bucketSize().dataType() instanceof DayTimeIntervalType
+        && bucket.bucketSize().eval(null) instanceof Long width && width < 86_400_000_000L;
   }
 
   private static boolean addsBelowADay(TimestampAdd add) {
@@ -341,7 +351,7 @@ public final class VarkaTimestampTwinSuite {
       }
     }
     assertEquals(List.of(), broken);
-    assertTrue(zoneReading >= 56, zoneReading + " twins read the zone");
+    assertTrue(zoneReading >= 54, zoneReading + " twins read the zone");
     if (AT_DEFAULTS) {
       assertEquals(List.of(), unfused);
     }

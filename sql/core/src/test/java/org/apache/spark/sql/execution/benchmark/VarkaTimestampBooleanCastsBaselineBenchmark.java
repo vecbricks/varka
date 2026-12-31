@@ -22,10 +22,10 @@ import java.util.Map;
 import org.apache.spark.sql.internal.SQLConf;
 
 /**
- * The baseline for the casts between a {@code TIMESTAMP} and a {@code BOOLEAN} before Varka fuses
- * them: Spark's row path over an Arrow-cached table, as {@link
- * VarkaTimestampCastsBaselineBenchmark} for the other types. ANSI mode does not allow either
- * cast, so both sessions run with it off, which a class sets for all of its sections.
+ * The baseline for the casts between a {@code TIMESTAMP} and a {@code BOOLEAN}: Spark's row path
+ * over an Arrow-cached table, as {@link VarkaTimestampCastsBaselineBenchmark} for the other types.
+ * ANSI mode does not allow either cast, so both sessions run with it off, which a class sets for
+ * all of its sections.
  *
  * <p>An instant is true unless it is the epoch to the microsecond, so {@code ts0} is the epoch in
  * half its rows. A row that fuses a form sets the form's class in its line of {@link #forms()}.
@@ -33,7 +33,7 @@ import org.apache.spark.sql.internal.SQLConf;
  * <p>To run this benchmark, on a GitHub runner (the results come back as an artifact):
  * <pre>
  *   gh workflow run benchmark.yml -f class=VarkaTimestampBooleanCastsBaselineBenchmark \
- *     -f jdk=25 -f expected-cpu="AMD EPYC 7763"
+ *     -f jdk=25
  *   (and again with -f extra-java-options=-XX:MaxVectorSize=16 for the 128-bit companion)
  * </pre>
  */
@@ -45,8 +45,8 @@ public class VarkaTimestampBooleanCastsBaselineBenchmark extends VarkaTimestampB
   /** Every form, with how much of it the Varka session fuses. */
   static List<Form> forms() {
     return List.of(
-        Form.one("CAST(ts0# AS BOOLEAN)", Fusion.NONE),
-        Form.one("CAST(b# AS TIMESTAMP)", Fusion.NONE));
+        Form.one("CAST(ts0# AS BOOLEAN)", Fusion.WHOLE),
+        Form.one("CAST(b# AS TIMESTAMP)", Fusion.WHOLE));
   }
 
   @Override

@@ -19,6 +19,7 @@ package org.apache.spark.sql.execution.benchmark;
 import java.util.List;
 import java.util.Map;
 
+import org.apache.spark.sql.execution.VarkaSessionEmit;
 import org.apache.spark.sql.internal.SQLConf;
 
 /**
@@ -41,13 +42,13 @@ import org.apache.spark.sql.internal.SQLConf;
  * #forms()}; the run and the class's queries suite fail when a section's plan has another
  * class. A row that fuses a form sets the form's class
  * in its line of {@link #forms()} and, for a lead form, what its kernel does with the
- * batches of the ten years, which span more changes of offset than a kernel's form may
- * cover.
+ * batches of the ten years. They span more changes of offset than any form of steps covers,
+ * so only the form that reads the zone's table serves them ({@link #instantsOverTenYears}).
  *
  * <p>To run this benchmark, on a GitHub runner (the results come back as an artifact):
  * <pre>
  *   gh workflow run benchmark.yml -f class=VarkaTimestampFieldsBaselineBenchmark \
- *     -f jdk=25 -f expected-cpu="AMD EPYC 7763"
+ *     -f jdk=25
  *   (and again with -f extra-java-options=-XX:MaxVectorSize=16 for the 128-bit companion)
  * </pre>
  */
@@ -57,31 +58,40 @@ public class VarkaTimestampFieldsBaselineBenchmark extends VarkaTimestampBaselin
   static final String VIEW = "varka_ts_fields";
 
   /**
+   * The titles of the forms that divide by a long constant so often that a session of two long
+   * lanes without AVX512DQ leaves them to the row path, in every zone (VARKA-790, VARKA-668).
+   */
+  private static final List<String> TWO_LANE_REFUSED = List.of(
+      "TIMESTAMP minute(ts), ", "TIMESTAMP second(ts), ",
+      "TIMESTAMP time_bucket(INTERVAL '15' MINUTE, ts), ",
+      "TIMESTAMP_NTZ twin minute(ntz), ", "TIMESTAMP_NTZ twin second(ntz), ");
+
+  /**
    * Every form, with how much of it the Varka session fuses and, for a lead form, the
    * batch check of its ten-year cell. A row that fuses a form sets both in its line.
    */
   static List<Form> forms() {
     return List.of(
-        Form.lead("hour(ts@)", Fusion.WHOLE, BatchCheck.ALL_FALL_BACK),
-        Form.lead("minute(ts@)", Fusion.WHOLE, BatchCheck.ALL_FALL_BACK),
-        Form.lead("second(ts@)", Fusion.WHOLE, BatchCheck.ALL_FALL_BACK),
-        Form.one("year(ts@)", Fusion.NONE),
-        Form.one("quarter(ts@)", Fusion.NONE),
-        Form.one("month(ts@)", Fusion.NONE),
-        Form.one("day(ts@)", Fusion.NONE),
-        Form.one("dayofyear(ts@)", Fusion.NONE),
+        Form.lead("hour(ts@)", Fusion.WHOLE, instantsOverTenYears()),
+        Form.lead("minute(ts@)", Fusion.WHOLE, instantsOverTenYears()),
+        Form.lead("second(ts@)", Fusion.WHOLE, instantsOverTenYears()),
+        Form.one("year(ts@)", Fusion.WHOLE),
+        Form.one("quarter(ts@)", Fusion.WHOLE),
+        Form.one("month(ts@)", Fusion.WHOLE),
+        Form.one("day(ts@)", Fusion.WHOLE),
+        Form.one("dayofyear(ts@)", Fusion.WHOLE),
         Form.one("dayofweek(ts@)", Fusion.WHOLE),
         Form.one("weekday(ts@)", Fusion.WHOLE),
-        Form.one("weekofyear(ts@)", Fusion.NONE),
-        Form.one("last_day(ts@)", Fusion.NONE),
-        Form.one("next_day(ts@, 'MONDAY')", Fusion.NONE),
-        Form.one("trunc(ts@, 'MONTH')", Fusion.NONE),
-        Form.one("time_bucket(INTERVAL '15' MINUTE, ts@)", Fusion.NONE),
-        Form.one("extract(SECOND FROM ts@)", Fusion.NONE),
-        Form.one("time_bucket(INTERVAL '1' DAY, ts@)", Fusion.NONE),
+        Form.one("weekofyear(ts@)", Fusion.WHOLE),
+        Form.one("last_day(ts@)", Fusion.WHOLE),
+        Form.one("next_day(ts@, 'MONDAY')", Fusion.WHOLE),
+        Form.one("trunc(ts@, 'MONTH')", Fusion.WHOLE),
+        Form.one("time_bucket(INTERVAL '15' MINUTE, ts@)", Fusion.WHOLE),
+        Form.one("extract(SECOND FROM ts@)", Fusion.WHOLE),
+        Form.one("time_bucket(INTERVAL '1' DAY, ts@)", Fusion.WHOLE),
         Form.one("datediff(ts@, ts2@)", Fusion.WHOLE),
         Form.one("date_add(ts@, 1)", Fusion.WHOLE),
-        Form.one("add_months(ts@, 1)", Fusion.NONE),
+        Form.one("add_months(ts@, 1)", Fusion.WHOLE),
         Form.twin("hour(ntz@)", Fusion.WHOLE),
         Form.twin("minute(ntz@)", Fusion.WHOLE),
         Form.twin("second(ntz@)", Fusion.WHOLE),
@@ -96,6 +106,7 @@ public class VarkaTimestampFieldsBaselineBenchmark extends VarkaTimestampBaselin
         Form.twin("last_day(ntz@)", Fusion.WHOLE),
         Form.twin("next_day(ntz@, 'MONDAY')", Fusion.WHOLE),
         Form.twin("trunc(ntz@, 'MONTH')", Fusion.WHOLE),
+        Form.twin("extract(SECOND FROM ntz@)", Fusion.WHOLE),
         ofTime("minute(t@)"),
         ofTime("second(t@)"));
   }
@@ -128,6 +139,14 @@ public class VarkaTimestampFieldsBaselineBenchmark extends VarkaTimestampBaselin
 
   @Override
   List<Timed> timed(boolean declinesLongConditions) {
-    return grid(VIEW, forms());
+    return refusing(grid(VIEW, forms()), declinesLongConditions);
+  }
+
+  /** The refusals of {@link #TWO_LANE_REFUSED}, which depend on the session's level too. */
+  @Override
+  List<Timed> timed(VarkaSessionEmit emit) {
+    List<Timed> all = super.timed(emit);
+    return VarkaTimestampNtzArithmeticBaselineBenchmark.declinesBucket(emit)
+        ? refusing(all, t -> TWO_LANE_REFUSED.stream().anyMatch(t.title()::startsWith)) : all;
   }
 }

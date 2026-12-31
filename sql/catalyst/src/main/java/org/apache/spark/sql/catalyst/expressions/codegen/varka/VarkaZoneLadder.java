@@ -27,12 +27,16 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.
  * holds a kernel for each form that a batch has needed and runs each batch on the least form that
  * covers the changes of offset the batch spans. A form of {@code k} steps is exact for a batch of
  * at most {@code k} changes, so the choice is exact: nothing is timed, and no batch runs twice.
+ *
+ * <p>The last form, {@link ZoneForm#TABLE}, is taken where no form of steps covers the batch. It is
+ * exact for any number of changes, but only for instants inside {@link VarkaZoneTable}, so the
+ * evaluator chooses it by the batch's range and not by {@link #rung}.
  */
 public final class VarkaZoneLadder {
 
-  /** The forms the ladder takes, in order of their steps. */
+  /** The forms the ladder takes: those of steps, in order of their steps, then the table. */
   public static final List<ZoneForm> RUNGS =
-      List.of(ZoneForm.ONE, ZoneForm.STEPS_2, ZoneForm.STEPS_8);
+      List.of(ZoneForm.ONE, ZoneForm.STEPS_2, ZoneForm.STEPS_8, ZoneForm.TABLE);
 
   /**
    * The form of an emission under {@link ZoneForm#LADDER} with no evaluator, such as the
@@ -46,8 +50,12 @@ public final class VarkaZoneLadder {
       "zoneForm=LADDER is no form of a kernel: an evaluator takes a rung for each batch, and an "
           + "emission that names none takes VarkaZoneLadder.ADMISSION (VARKA-685)";
 
-  /** The steps of each rung, so that {@link #rung} reads an array per batch and boxes nothing. */
-  private static final int[] STEPS = RUNGS.stream().mapToInt(ZoneForm::steps).toArray();
+  /**
+   * The steps of each rung but the table, so that {@link #rung} reads an array per batch and boxes
+   * nothing.
+   */
+  private static final int[] STEPS =
+      RUNGS.stream().filter(form -> form != ZoneForm.TABLE).mapToInt(ZoneForm::steps).toArray();
 
   private VarkaZoneLadder() {
   }
@@ -59,17 +67,29 @@ public final class VarkaZoneLadder {
   }
 
   /**
-   * The index in {@link #RUNGS} of the last rung a ladder takes. Where 64-bit masks at two lanes
-   * fall back to Java, {@code maskedTwoLanes}, eight masked steps are slower than the row path,
-   * so the ladder stops at two steps and a batch that needs more takes the row path.
+   * The index in {@link #RUNGS} of the last rung of steps a ladder takes. Where 64-bit masks at
+   * two lanes fall back to Java, {@code maskedTwoLanes}, eight masked steps are slower than the
+   * row path, so the ladder stops at two steps and a batch that needs more takes the row path.
    */
   public static int widest(boolean maskedTwoLanes) {
-    return maskedTwoLanes ? RUNGS.indexOf(ZoneForm.STEPS_2) : RUNGS.size() - 1;
+    return RUNGS.indexOf(maskedTwoLanes ? ZoneForm.STEPS_2 : ZoneForm.STEPS_8);
+  }
+
+  /**
+   * Whether a ladder ends in the table: not where 64-bit masks at two lanes fall back to Java,
+   * {@code maskedTwoLanes}, nor where the gathers do, {@code gatherFallsBack}
+   * ({@link VarkaZoneTable#gatherFallsBack}), nor for a kernel that reads local times,
+   * {@code readsLocalLine} ({@link VarkaBatchArgs#readsLocalLine}): one form serves every zone node
+   * of a kernel, and the table is of instants.
+   */
+  public static boolean table(boolean maskedTwoLanes, boolean gatherFallsBack,
+      boolean readsLocalLine) {
+    return !maskedTwoLanes && !gatherFallsBack && !readsLocalLine;
   }
 
   /**
    * The index of the least rung up to {@code widest} that has a step for each of {@code changes}
-   * changes, or -1 where none has.
+   * changes, or -1 where none has, which is where a ladder with a table asks for it.
    */
   public static int rung(int changes, int widest) {
     for (int i = 0; i <= widest; i++) {

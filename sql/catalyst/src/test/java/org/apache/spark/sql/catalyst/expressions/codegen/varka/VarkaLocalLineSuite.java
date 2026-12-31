@@ -132,7 +132,7 @@ public final class VarkaLocalLineSuite {
     int[] earlier = {1, 5, 17};
     int[] gapEnd = {1, 7, 25};
     int[] kept = {1, 9, 33};
-    for (ZoneForm form : VarkaZoneLadder.RUNGS) {
+    for (ZoneForm form : VarkaZoneLadderSuite.STEP_FORMS) {
       int first = earlier[form.ordinal()];
       int second = gapEnd[form.ordinal()];
       assertEquals(List.of(new Program(EARLIER, 3, first), new Program(GAP_END, 3 + first, second),

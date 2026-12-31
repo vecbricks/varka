@@ -1,0 +1,63 @@
+# The casts between a TIMESTAMP and BOOLEAN or DECIMAL, part D of row 669: one card for the four, the
+# last pairs of the row that read no time zone. Written by the builder of 669d; the plan beside it is
+# generated.
+id: VARKA-669-boolean-decimal-timestamp
+row: 669
+title: Fuse the casts between TIMESTAMP and BOOLEAN or DECIMAL
+branch: varka-669d-boolean-decimal-ltz
+unit: cast bool ltz
+unit: cast ltz bool
+unit: cast dec ltz
+unit: cast ltz dec
+spark: Cast.castToTimestamp of a BOOLEAN: 1 microsecond past the epoch where true, the epoch where false; Cast.castToBoolean of a TIMESTAMP: t != 0, on the microseconds; canAnsiCast allows neither, so LEGACY alone has them
+spark: Cast.decimalToTimestamp, every mode: (d.toBigDecimal * 1000000).longValue: the fraction of a microsecond is cut toward zero, and a product past a long keeps its low 64 bits
+spark: Cast.castToDecimal of a TIMESTAMP: Decimal(t, 19, 6).changePrecision(P, S): HALF_UP below scale 6; past the precision null under LEGACY and TRY, NUMERIC_VALUE_OUT_OF_RANGE under ANSI
+sibling: 325511d01a3 | sql/catalyst/src/test/java/org/apache/spark/sql/catalyst/expressions/codegen/VarkaDecimalCastTableSuite.java | The casts of a decimal of 18 digits or fewer: truncated, roundedHalfUp and the digit guard.
+lowering: No new IR node. BOOLEAN: CondValue on the long lane, 1 or 0, null where unknown; and NOT(t = 0) as a condition; neither can fail. DECIMAL(p, s) to TIMESTAMP, p <= 18: for s <= 6 one wrapping multiply by 10^(6 - s), whose low 64 bits are longValue's; for s > 6 VarkaDecimalCastCompiler.truncated by 10^(s - 6), and that quotient fits a long. Its division has the same window, 2^(s + 46) in the unscaled value, which a source of 16 to 18 digits can pass: a batch declines from 17 July 1998 at s = 7, September 1975 at 8 and February 1971 at 9, so the present-day seconds of a DECIMAL(17, 7), (18, 7) or (18, 8) always run on the row engine. TIMESTAMP to DECIMAL(P, S): the microseconds are the unscaled value at scale 6. P <= 18, S >= 6: the guard |t| <= 10^(P - S + 6) - 1 before the multiply by 10^(S - 6), so nothing wraps. P <= 18, S < 6: roundedHalfUp by 10^(6 - S), then the digit guard, left out where P - S >= 13, the integral digits of Long.MIN_VALUE microseconds. P > 18, S >= 6, P - S >= 13: the long sign-extended, or times 10^(S - 6) in two words; every other wide target declines naming row 669. The guards fail under ANSI and null under LEGACY and TRY. The rounding's division is exact for a dividend below 2^52 after a shift by 6 - S, so its own guard fails a batch past 2^(58 - S) microseconds in every mode: the year 2255 at S = 5, 2540 at 4, 3111 at 3, 4253 at 2, 6536 at 1 and 11103 at 0. A model of each form in 64-bit integers, against exact arithmetic with Spark's rule, agreed over every (p, s) of 18 digits or fewer and the wide targets, at both ends of a long, the powers of two and ten, the halves and the windows' edges: 2.6 million checks. The divisors are powers of ten and five that decimal_divide.smt2 proves already. vechrono has no conversion of a decimal or a boolean, so nothing is taken; its split of a count in two before the division, which part A took for the seconds, would lift the window of S < 6, at the cost of two more products.
+edit: sql/catalyst/src/main/java/org/apache/spark/sql/catalyst/expressions/codegen/VarkaIntegralCastCompiler.java | where: the methods claims and laneOf; when: one side is a TIMESTAMP and the other BOOLEAN; copy: the BIGINT pair of the same methods; result: the two casts are the family's SELECT and TEST at the long lane
+edit: sql/catalyst/src/main/java/org/apache/spark/sql/catalyst/expressions/codegen/VarkaDecimalCastCompiler.java | where: the methods arm, claimsIntoDecimal, intoDecimal, operandValid and sourceCanOverflow, and the new toInstant, INSTANT and instantIntoWide; when: one side is a TIMESTAMP; copy: the methods toIntegral, rescaled and integralIntoWide; result: the casts between a TIMESTAMP and a decimal of 18 digits or fewer, and which wide targets keep every digit
+edit: sql/catalyst/src/main/java/org/apache/spark/sql/catalyst/expressions/codegen/VarkaDecimalCompiler.java | where: the methods cast, pair and valid, and a new method instantPair after integralPair; when: the operand of the cast is a TIMESTAMP; copy: the case of integralIntoWide; result: cast no longer declines a TIMESTAMP; a wide target that keeps every digit is a pair
+edit: sql/catalyst/src/main/java/org/apache/spark/sql/catalyst/expressions/codegen/varka/VarkaFamily.java | where: the description strings of INTEGRAL_CAST and DECIMAL_CAST; when: always; copy: nothing, it is a text alone; result: the strings name the casts of a TIMESTAMP
+edit: sql/catalyst/src/main/scala/org/apache/spark/sql/internal/SQLConf.scala | where: the doc of VARKA_DECLINE_TWO_LANE_CONDITIONS; when: always; copy: nothing, it is a text alone; result: the doc names a TIMESTAMP cast to DECIMAL
+edit: dev/varka_census.py | where: the map UNSHOWN_CASTS; when: in the commit that regenerates casts_fused.tsv, before which the census refuses the entries; copy: nothing, it is a list alone; result: the two pairs of BOOLEAN may fuse with no coverage row, since the table resolves under ANSI
+edit: sql/catalyst/src/test/java/org/apache/spark/sql/catalyst/expressions/codegen/varka/VarkaTimestampCastSuite.java | where: after fromFloating, two tests; when: always; copy: the test toNarrower; result: the casts to BOOLEAN and to sixteen decimal types held to Spark at two, four and eight lanes, at the precision's end and on both sides of the division's window
+edit: sql/catalyst/src/test/java/org/apache/spark/sql/catalyst/expressions/codegen/varka/VarkaTimestampConformanceSuite.java | where: the method castValues; when: the target is dec; copy: the line of int; result: counts at the ends of DECIMAL(10, 2)
+edit: sql/catalyst/src/test/java/org/apache/spark/sql/catalyst/expressions/codegen/VarkaDecimalCastTableSuite.java | where: the test sourceGuards; when: always; copy: its line for BOOLEAN; result: a TIMESTAMP's guard is kept exactly where Long.MIN_VALUE microseconds overflow the target
+edit: sql/catalyst/src/test/java/org/apache/spark/sql/catalyst/expressions/codegen/VarkaZonedDeclinesSuite.java | where: the test eachCastNamesItsRow; when: always; copy: the line of DECIMAL(20, 6); result: two wide decimal pairs that still decline name row 669
+edit: sql/catalyst/src/test/scala/org/apache/spark/sql/catalyst/expressions/codegen/VarkaExpressionCompilerSuite.scala | where: after the test of the floating casts on a two-lane host; when: always; copy: that test; result: the decimal casts decline at two lanes and the boolean ones fuse; the null tests of casts that cannot overflow fuse
+edit: sql/core/src/test/scala/org/apache/spark/sql/execution/VarkaDecimalCastQuerySuite.scala | where: three tests before the one with the family off, a view of instants, and two parameters of checkProjection; when: always; copy: the test of a boolean into a decimal; result: the four casts against vanilla Spark in each mode they admit, the two-word targets included
+edit: sql/core/src/test/java/org/apache/spark/sql/execution/benchmark/VarkaTimestampCastsBaselineBenchmark.java | where: the lines of DECIMAL(20, 6) and of sd in the method forms; when: always; copy: the line of sec; result: both forms are fused where the session has more than two lanes
+edit: sql/core/src/test/java/org/apache/spark/sql/execution/benchmark/VarkaTimestampBooleanCastsBaselineBenchmark.java | where: the method forms; when: always; copy: nothing, two marks change; result: both forms are Fusion.WHOLE
+coverage: CAST(d18 AS TIMESTAMP)
+coverage-family: Decimal casts
+coverage-form: projection
+coverage-note: the seconds in microseconds: the unscaled value times 10^4, whose low 64 bits are Spark's answer past a long too
+coverage: CAST(d16s9 AS TIMESTAMP)
+coverage-family: Decimal casts
+coverage-form: projection
+coverage-note: past six digits of scale the quotient by 10^3, truncated
+coverage: CAST(CAST(ts AS DECIMAL(18, 6)) AS BIGINT)
+coverage-family: Decimal casts
+coverage-form: projection
+coverage-note: the microseconds are the unscaled value at scale 6, behind the precision check, then the truncation, whose division's guard declines a batch past 2^58 microseconds, the year 11103
+coverage-domain: abs(CAST(ts AS DECIMAL(20, 6))) < 288230376151.711744
+coverage: CAST(ts AS DECIMAL(20, 6))
+coverage-family: DECIMAL wide add values
+coverage-form: projection
+coverage-note: the microseconds, which are the unscaled value at scale 6, sign-extended
+test: sql/catalyst/src/test/java/org/apache/spark/sql/catalyst/expressions/codegen/varka/VarkaTimestampCastSuite.java | toBoolean()
+test: sql/catalyst/src/test/java/org/apache/spark/sql/catalyst/expressions/codegen/varka/VarkaTimestampCastSuite.java | toDecimal()
+suite: catalyst | VarkaTimestampCastSuite
+suite: catalyst | VarkaDecimalCastTableSuite
+suite: catalyst | VarkaZonedDeclinesSuite
+suite: catalyst | VarkaFamilySwitchSuite
+suite: catalyst | VarkaDivisorProofSuite
+suite: catalyst | VarkaTimestampConformanceSuite
+suite: catalyst | VarkaBooleanConformanceSuite
+suite: catalyst | VarkaDecimalLongConformanceSuite
+suite: sql | VarkaDecimalCastQuerySuite
+suite: sql | VarkaTimestampCastsBaselineQueriesSuite
+suite: sql | VarkaTimestampBooleanCastsBaselineQueriesSuite
+not-here: A coverage row for the two casts of BOOLEAN: the table resolves its rows under ANSI, which allows neither.
+not-here: A decimal wider than 18 digits to a TIMESTAMP, and a TIMESTAMP to one that must round or check its digits: they decline, naming row 669.
+bench: none | the classes VarkaTimestampCastsBaselineBenchmark and VarkaTimestampBooleanCastsBaselineBenchmark hold the four casts

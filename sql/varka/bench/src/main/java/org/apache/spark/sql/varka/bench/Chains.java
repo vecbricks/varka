@@ -109,11 +109,9 @@ import java.util.List;
  * <p><b>Shapes that decline, found while choosing these and worth recording.</b>
  * {@code datediff(d2, d) * i} and {@code i % 20} both decline - an int multiply by a column
  * and an int remainder - although multiplying by a literal is fine, as
- * {@code CAST(month(d) AS INTERVAL YEAR) * 3} in {@link Surface} shows. So does
- * {@code make_ym_interval(i, i)}, where the surface's
- * {@code make_ym_interval(year(d), month(d))} fuses. These are coverage gaps in the int32
- * arm rather than anything wrong here, and they are why several otherwise natural mixed-type
- * spellings are absent.
+ * {@code CAST(month(d) AS INTERVAL YEAR) * 3} in {@link Surface} shows. These are coverage
+ * gaps in the int32 arm rather than anything wrong here, and they are why several otherwise
+ * natural mixed-type spellings are absent.
  */
 public final class Chains {
 

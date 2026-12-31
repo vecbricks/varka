@@ -21,6 +21,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
+import org.apache.spark.sql.execution.VarkaSessionEmit;
+
 /**
  * The baseline for the expressions over a {@code TIMESTAMP} that read no time zone, before
  * Varka has a lane for the type (VARKA-655): Spark's row path over an Arrow-cached table,
@@ -35,24 +37,24 @@ import java.util.Map;
  * between them run under each zone of {@link VarkaTimestampBaselineBase#ZONES} over a year
  * of instants in no order, and under the zone with changes over a year in time order too.
  * No form here reads the zone, so the zones and the order are controls: they must not
- * move a ratio. The six conversions with the epoch and the two hashes run under the zone
+ * move a ratio. The conversions with the epoch and the two hashes run under the zone
  * with changes over a year in no order, the cell the milestone's speed bar reads. Five
  * forms have a {@code TIMESTAMP_NTZ} twin over the same instants read in UTC; the twins
  * fuse today, and their {@code varka on} arm times a kernel.
  *
- * <p>The comparison, {@code greatest} and the choice fuse (VARKA-656). A form is listed with
- * the class a session plans it at in {@link #sections(boolean)}; the run and
+ * <p>Every form fuses where the session's host gains by it. A form is listed with
+ * the class a session plans it at in {@link #sections}; the run and
  * {@code VarkaTimestampBaselineQueriesSuite} fail when a section's plan has another class. A
  * row that fuses a form sets the form's class there: a filter over the long lane takes
  * {@code filter}, which is {@code Fusion.NONE} in a session that refuses a filter's condition
  * in a kernel driven at 64 bits ({@code declinesLongConditions}, VARKA-503), the 128-bit
  * companion's host by default; a projection is never refused and takes {@code Fusion.WHOLE}.
- * The conversions with the epoch and the hashes are listed {@code Fusion.NONE}.
+ * Of the conversions with the epoch, such a session leaves a guarded count and, below emit
+ * level 3, a division to the row path, and an unknown level a {@code DOUBLE} count.
  *
  * <p>To run this benchmark, on a GitHub runner (the results come back as an artifact):
  * <pre>
- *   gh workflow run benchmark.yml -f class=VarkaTimestampBaselineBenchmark -f jdk=25 \
- *     -f expected-cpu="AMD EPYC 7763"
+ *   gh workflow run benchmark.yml -f class=VarkaTimestampBaselineBenchmark -f jdk=25
  *   (and again with -f extra-java-options=-XX:MaxVectorSize=16 for the 128-bit companion)
  * </pre>
  */
@@ -67,25 +69,45 @@ public class VarkaTimestampBaselineBenchmark extends VarkaTimestampBaselineBase 
    */
   record Section(String title, String query, Fusion fusion) {}
 
-  /** The six conversions with the epoch, each over the column of its unit. */
-  private static final List<String> EPOCH = List.of(
-      "unix_seconds(ts@)", "unix_millis(ts@)", "unix_micros(ts@)",
-      "timestamp_seconds(sec@)", "timestamp_millis(ms@)", "timestamp_micros(us@)");
+  /**
+   * The conversions with the epoch, each over the column of its unit, with their classes.
+   *
+   * @param declinesGuard whether the session leaves a check on a 64-bit lane to the row path, as
+   *        it does at two such lanes
+   * @param declinesDivision whether it leaves a division by a long constant there, as it does at
+   *        two such lanes without AVX512DQ
+   * @param toLong whether its emit level converts a double to a long
+   */
+  private static Map<String, Fusion> epoch(boolean declinesGuard, boolean declinesDivision,
+      boolean toLong) {
+    Fusion guarded = declinesGuard ? Fusion.NONE : Fusion.WHOLE;
+    Fusion divided = declinesDivision ? Fusion.NONE : Fusion.WHOLE;
+    var out = new LinkedHashMap<String, Fusion>();
+    out.put("unix_seconds(ts@)", divided);
+    out.put("unix_millis(ts@)", divided);
+    out.put("unix_micros(ts@)", Fusion.WHOLE);
+    out.put("timestamp_seconds(sec@)", guarded);
+    out.put("timestamp_millis(ms@)", guarded);
+    out.put("timestamp_micros(us@)", Fusion.WHOLE);
+    out.put("timestamp_seconds(dbl@)", toLong ? guarded : Fusion.NONE);
+    return out;
+  }
 
   /**
    * Every section by its zone, in the order they run, with the classes a session plans
    * them at when it does or does not refuse a filter's condition in a kernel driven at 64
-   * bits, which a comparison's condition over the long lane is.
+   * bits, which a comparison's condition over the long lane is, and the conversions of
+   * {@code epoch} at theirs.
    */
-  static Map<String, List<Section>> sections(boolean declinesLongConditions) {
+  static Map<String, List<Section>> sections(boolean declinesLongConditions,
+      Map<String, Fusion> epoch) {
     // A fused filter over the long lane: the row path's in a session that refuses it.
     Fusion filter = declinesLongConditions ? Fusion.NONE : Fusion.WHOLE;
-    // How much of each TIMESTAMP form fuses. A row that fuses a form sets its class here.
+    // How much of each TIMESTAMP form fuses.
     Fusion comparison = filter;
     Fusion pick = Fusion.WHOLE;
     Fusion choice = Fusion.WHOLE;
-    Fusion epoch = Fusion.NONE;
-    Fusion hashes = Fusion.NONE;
+    Fusion hashes = Fusion.WHOLE;
     String ltz = "TIMESTAMP";
     String twin = "TIMESTAMP_NTZ twin";
     var out = new LinkedHashMap<String, List<Section>>();
@@ -101,9 +123,7 @@ public class VarkaTimestampBaselineBenchmark extends VarkaTimestampBaselineBase 
               "CASE WHEN ts@ < ts2@ THEN ts@ ELSE ts2@ END", "", choice);
         }
         if (changes) {
-          for (String form : EPOCH) {
-            add(list, ltz, true, G7, nulls, form, "", epoch);
-          }
+          epoch.forEach((form, fusion) -> add(list, ltz, true, G7, nulls, form, "", fusion));
           add(list, ltz, true, G7, nulls, "hash(ts@)", "", hashes);
           add(list, ltz, true, G7, nulls, "xxhash64(ts@)", "", hashes);
           add(list, twin, false, G7, nulls, "ntz@", "ntz@ < ntz2@", filter);
@@ -141,13 +161,26 @@ public class VarkaTimestampBaselineBenchmark extends VarkaTimestampBaselineBase 
     return List.of(new Column("ts", Kind.TS, 0), new Column("ts2", Kind.TS, 1),
         new Column("ntz", Kind.NTZ, 0), new Column("ntz2", Kind.NTZ, 1),
         new Column("us", Kind.MICROS, 0), new Column("ms", Kind.MILLIS, 0),
-        new Column("sec", Kind.SECONDS, 0));
+        new Column("sec", Kind.SECONDS, 0), new Column("dbl", Kind.DOUBLE_SECONDS, 0));
+  }
+
+  /** The classes at the level of a host without AVX512DQ, as {@link #epoch} has them. */
+  @Override
+  List<Timed> timed(boolean declinesLongConditions) {
+    return timed(declinesLongConditions,
+        epoch(declinesLongConditions, declinesLongConditions, !declinesLongConditions));
   }
 
   @Override
-  List<Timed> timed(boolean declinesLongConditions) {
+  List<Timed> timed(VarkaSessionEmit emit) {
+    return timed(emit.declineTwoLaneConditions(), epoch(emit.declineTwoLaneConditions(),
+        VarkaTimestampNtzArithmeticBaselineBenchmark.declinesBucket(emit),
+        VarkaFloatingCastBaselineBenchmark.fusesToBigint(emit)));
+  }
+
+  private static List<Timed> timed(boolean declinesLongConditions, Map<String, Fusion> epoch) {
     var out = new ArrayList<Timed>();
-    sections(declinesLongConditions).forEach((zone, list) -> {
+    sections(declinesLongConditions, epoch).forEach((zone, list) -> {
       for (Section s : list) {
         out.add(new Timed(zone, s.title(), s.query(), s.fusion(), BatchCheck.KERNEL));
       }

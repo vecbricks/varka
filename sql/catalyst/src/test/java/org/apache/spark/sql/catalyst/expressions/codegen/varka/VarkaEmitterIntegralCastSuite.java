@@ -29,6 +29,7 @@ import java.util.Set;
 import java.util.TreeSet;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.IntPredicate;
+import java.util.stream.LongStream;
 import java.util.stream.Stream;
 
 import org.junit.jupiter.api.DisplayName;
@@ -63,6 +64,7 @@ import org.apache.spark.sql.catalyst.util.DateTimeConstants;
 import org.apache.spark.sql.types.DataType;
 import org.apache.spark.sql.types.DataTypes;
 import org.apache.spark.sql.types.DayTimeIntervalType;
+import org.apache.spark.sql.types.TimeType;
 import org.apache.spark.sql.types.YearMonthIntervalType;
 
 /**
@@ -76,7 +78,9 @@ import org.apache.spark.sql.types.YearMonthIntervalType;
  * must decline and every other must answer; a {@code TRY} narrowing answers every batch, nulling
  * the lanes whose value does not fit, as Spark's {@code try_cast} does. Beside them, the casts
  * between each integral type and each interval type in both directions, which Spark raises in
- * every mode but TRY, over values around every bound they meet.
+ * every mode but TRY, over values around every bound they meet. And the casts of a {@code TIME}
+ * to each integral type, its whole seconds of the day, which Spark raises under {@code ANSI} and
+ * nulls under the other modes where the target is too narrow.
  *
  * <p>Beside them, 24 sweeps of the 32-bit sources ({@code INT} and the year-month intervals)
  * through the integral and interval casts: on every build a sample of each, every 4096th batch of
@@ -123,6 +127,8 @@ public final class VarkaEmitterIntegralCastSuite {
   private static final Type BIGINT = type("BIGINT", DataTypes.LongType, "l");
   private static final Type BOOLEAN = type("BOOLEAN", DataTypes.BooleanType, "b");
   private static final List<Type> TARGETS = List.of(TINYINT, SMALLINT, INT, BIGINT, BOOLEAN);
+
+  private static final Type TIMESTAMP = type("TIMESTAMP", DataTypes.TimestampType, "ts");
 
   private static final AtomicInteger CLASS_COUNTER = new AtomicInteger();
 
@@ -458,6 +464,32 @@ public final class VarkaEmitterIntegralCastSuite {
     assumeTrue(cancelled.isEmpty(), "declined by width: " + cancelled);
   }
 
+  @Test
+  @DisplayName("each integral type casts to TIMESTAMP as its seconds in microseconds in the three "
+      + "modes on both arms, a BIGINT past a long of them saturating; no batch is declined")
+  public void integralCastsToTimestamp() {
+    long most = Long.MAX_VALUE / DateTimeConstants.MICROS_PER_SECOND;
+    long[] seconds = {0, 1, -1, 1_704_067_200L, most - 1, most, most + 1, -most + 1, -most,
+        -most - 1, 2 * most, -2 * most, Long.MAX_VALUE - 1, Long.MIN_VALUE + 1};
+    var cancelled = new ArrayList<String>();
+    for (Type from : List.of(TINYINT, SMALLINT, INT, BIGINT)) {
+      long[] values = from.equals(INT) ? named(INT) : from.equals(BIGINT)
+          ? LongStream.concat(Arrays.stream(named(BIGINT)), Arrays.stream(seconds)).toArray()
+          : every(from);
+      for (Mode mode : MODES) {
+        for (Arm arm : ARMS) {
+          for (int lanes : new int[] {0, 2, 8}) {
+            Arm at = lanes == 0 ? arm : new Arm(arm.name() + " at " + lanes + " long lanes",
+                arm.options().toBuilder().lanesOverride(lanes).build());
+            // runAll holds a batch to Spark: it declines only where Spark raises, which is never.
+            check(from, TIMESTAMP, mode, at, values).ifPresent(cancelled::add);
+          }
+        }
+      }
+    }
+    assumeTrue(cancelled.isEmpty(), "declined by width: " + cancelled);
+  }
+
   // -------------------------------------------------------------------------------------------
   // The narrow load and store at the long width (`VARKA-332.md` 2.5)
   // -------------------------------------------------------------------------------------------
@@ -586,6 +618,80 @@ public final class VarkaEmitterIntegralCastSuite {
         }
       }
     }
+  }
+
+  // -------------------------------------------------------------------------------------------
+  // TIME to each integral type (`m9/PLAN.md` 2.7)
+  // -------------------------------------------------------------------------------------------
+
+  private static final long SECOND = DateTimeConstants.NANOS_PER_SECOND;
+
+  private static final Type TIME = type("TIME(9)", new TimeType(9), "tm");
+
+  /**
+   * Midnight and the last nanosecond of the day with their neighbours, the last nanosecond of the
+   * last second a TINYINT and a SMALLINT hold and the first of the next, and a spread.
+   */
+  private static long[] times() {
+    var out = new TreeSet<Long>(List.of(0L, 1L, SECOND - 1, SECOND,
+        DateTimeConstants.NANOS_PER_DAY - 2, DateTimeConstants.NANOS_PER_DAY - 1));
+    for (long seconds : new long[] {Byte.MAX_VALUE, Short.MAX_VALUE}) {
+      out.addAll(List.of(seconds * SECOND, (seconds + 1) * SECOND - 1, (seconds + 1) * SECOND,
+          (seconds + 1) * SECOND + 1));
+    }
+    var rnd = new java.util.Random(659);
+    for (int n = 0; n < 300; n++) {
+      out.add(rnd.nextLong(DateTimeConstants.NANOS_PER_DAY));
+    }
+    return out.stream().mapToLong(Long::longValue).toArray();
+  }
+
+  /** {@link #ARMS}, and the native arm again at two long lanes and at eight. */
+  private static List<Arm> timeArms() {
+    var out = new ArrayList<Arm>(ARMS);
+    for (int lanes : new int[] {2, 8}) {
+      out.add(new Arm(lanes + " long lanes",
+          VarkaMatrixRuns.BASE.toBuilder().lanesOverride(lanes).build()));
+    }
+    return out;
+  }
+
+  @Test
+  @DisplayName("a TIME casts to each integral type as Spark does in the three modes on both arms: "
+      + "the whole seconds, a byte or a short past its range raising in ANSI and null otherwise")
+  public void timeToIntegralCasts() {
+    long[] values = times();
+    var cancelled = new ArrayList<String>();
+    for (Type to : List.of(TINYINT, SMALLINT, INT, BIGINT)) {
+      for (Mode mode : MODES) {
+        for (Arm arm : timeArms()) {
+          Expression expr = cast(TIME.column(), to, mode);
+          String where = expr.sql() + " " + mode.name() + " on " + arm.name();
+          Object compiled = compile(expr, List.of(TIME.column()), arm.options());
+          if (compiled instanceof String reason) {
+            if (widthDecline(reason)) {
+              cancelled.add(where + ": " + reason);
+              continue;
+            }
+            fail(where + " declined: " + reason);
+          }
+          Kernel k = (Kernel) compiled;
+          var all = batches(values);
+          // A batch with no live row, over times that are out of a narrow type's range.
+          all.add(column(prefix(values, 65), i -> true));
+          int answered = runAll(k, all, where);
+          if (mode != ANSI || to.range().max() >= 86_399) {
+            assertEquals(all.size(), answered, where + ": a batch declined, and no row can raise");
+          } else {
+            var inRange = batches(Arrays.stream(values)
+                .filter(v -> v / SECOND <= to.range().max()).toArray());
+            assertEquals(inRange.size(), runAll(k, inRange, where + " in range"),
+                where + ": a batch in range declined");
+          }
+        }
+      }
+    }
+    assumeTrue(cancelled.isEmpty(), "declined by width: " + cancelled);
   }
 
   // -------------------------------------------------------------------------------------------

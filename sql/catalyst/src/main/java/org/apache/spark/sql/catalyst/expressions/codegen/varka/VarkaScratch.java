@@ -85,12 +85,14 @@ public final class VarkaScratch {
   }
 
   /**
-   * This thread's {@code int[]} for a gathering {@code TableLookup}'s index vector (VARKA-772):
+   * This thread's {@code int[]} for the index vector of a gathering {@code TableLookup}, or of a
+   * time zone node that reads a table ({@code VarkaZoneLowering.emitToLocalTable}):
    * made once per thread and reused by every kernel body, so a warmed batch allocates nothing.
    * Unlike the scratch above it is a few hundred bytes, so a task's thread may hold it.
    *
-   * <p>The array is valid only from a body's {@code intoArray} to its matching {@code fromArray}:
-   * nothing else may spill in between, and the body does not clear it.
+   * <p>The array is valid only from a body's {@code intoArray} to the last {@code fromArray} that
+   * reads by it, the second one for a time zone node: nothing else may spill in between, and the
+   * body does not clear it.
    */
   public static int[] lookupSpill() {
     return SPILL.get();

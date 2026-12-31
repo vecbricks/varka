@@ -261,9 +261,9 @@ final class VarkaEmitBudget {
    * method size and register pressure by policy, well past any depth a real projection
    * produces, rather than marking a measured performance edge. Condition nodes count. It is what
    * {@link VarkaEmitOptions#maxChainDepth}'s auto value resolves to for every tree but one of
-   * the int lane alone, one of the long lane alone at 256 bits or wider, and a port's
-   * ({@link #chainDepthCap}); a benchmark raises the option to price the depths past it
-   * (VARKA-620).
+   * the int lane alone, one of the long lane alone or of the int and the long lane at 256 bits
+   * or wider, and a port's ({@link #chainDepthCap}); a benchmark raises the option to price the
+   * depths past it (VARKA-620).
    */
   public static final int MAX_CHAIN_DEPTH = 16;
 
@@ -280,8 +280,9 @@ final class VarkaEmitBudget {
    * only int shape measured: the narrow and floating lanes are not in the reading, nor are the
    * calendar and bounded division chains, which are int-lane trees too and are admitted to 64
    * without a measurement. The long lane has its own cap, by its width
-   * ({@link #LONG_LANE_MAX_CHAIN_DEPTH}), and so has a port ({@link #PORT_MAX_CHAIN_DEPTH}); any
-   * other tree keeps {@link #MAX_CHAIN_DEPTH}.
+   * ({@link #LONG_LANE_MAX_CHAIN_DEPTH}), and so have the two lanes in one tree
+   * ({@link #INT_LONG_MAX_CHAIN_DEPTH}) and a port ({@link #PORT_MAX_CHAIN_DEPTH}); any other
+   * tree keeps {@link #MAX_CHAIN_DEPTH}.
    */
   public static final int INT_LANE_MAX_CHAIN_DEPTH = 64;
 
@@ -299,13 +300,29 @@ final class VarkaEmitBudget {
   public static final int LONG_LANE_MAX_CHAIN_DEPTH = 64;
 
   /**
+   * The auto cap of an output whose tree holds the int and the long lane and no other, where the
+   * long vector is at least {@link #LONG_LANE_DEEP_MIN_BITS} wide (VARKA-671): the calendar of a
+   * timestamp, which divides a long count of microseconds into days, computes on ints and widens
+   * back. At depths 24 and 32 the months between two timestamps and the month buckets are 5.5 to
+   * 14 times faster fused than on Spark's row path on an AMD EPYC 7763 at 256 bits, and 8 to 38
+   * times on an EPYC 9V74 at 256 and 512 ({@code VarkaChainDepthBenchmark},
+   * {@code sql/varka/plans/m9/VARKA-671.md} 9). 32 is the deepest depth measured. A tree with a
+   * third lane, {@code DOUBLE} or a narrow one, is not in the reading.
+   */
+  public static final int INT_LONG_MAX_CHAIN_DEPTH = 32;
+
+  /**
    * The narrowest long vector, in bits, at which a tree of the long lane takes
-   * {@link #LONG_LANE_MAX_CHAIN_DEPTH}. Under {@code -XX:MaxVectorSize=16} on the same runner,
+   * {@link #LONG_LANE_MAX_CHAIN_DEPTH}, and one of the int and the long lane
+   * {@link #INT_LONG_MAX_CHAIN_DEPTH}. Under {@code -XX:MaxVectorSize=16} on the same runner,
    * where a long vector has two lanes, the fused BIGINT chain is 6.4 to 9.3 times slower than the
    * row path at every depth, depth 16 included ({@code VARKA-620.md} 9, the {@code -128bit-}
    * results file), so at 128 bits a deeper cap would only fuse more of a chain that loses, and
-   * the cap stays {@link #MAX_CHAIN_DEPTH}. 512 bits has no reading: it takes the deeper cap
-   * because it is wider than the width measured, not because it was measured.
+   * the cap stays {@link #MAX_CHAIN_DEPTH}. At 512 bits, on an EPYC 9V74, the BIGINT chain is 6.6
+   * to 12.9 times faster fused than on the row path at depths 16 to 64 (the {@code
+   * -epyc9v74avx512-} results file). A tree of two lanes keeps 16 at 128 bits too: at depth 32 the
+   * months between two timestamps lose there to Spark's one call of {@code timestampdiff}, 66.7 ns
+   * a row to 63.1 on a Xeon 6975P-C ({@code VARKA-671.md} 9).
    */
   static final int LONG_LANE_DEEP_MIN_BITS = 256;
 
@@ -343,18 +360,19 @@ final class VarkaEmitBudget {
    * The deepest op path {@code root} may have under {@code options}: its {@code maxChainDepth}
    * where one is set, on every lane and at every width, which lowers a 64 as well as raising a
    * 16, and where it is auto 64 for a tree that holds the int lane alone, 64 for a tree that holds
-   * the long lane alone where the long vector is at least {@link #LONG_LANE_DEEP_MIN_BITS} wide,
-   * and 16 for any other. An explicit 16 is 16 on the int lane too, which a default that read 16
-   * as unset could not say.
+   * the long lane alone and 32 for one that holds the int and the long lane where the long vector
+   * is at least {@link #LONG_LANE_DEEP_MIN_BITS} wide, and 16 for any other. An explicit 16 is
+   * 16 on the int lane too, which a default that read 16 as unset could not say.
    *
    * <p>The tree, not the root's lane, decides, and a tree of two lanes is neither's: a BIGINT
-   * chain narrowed to an int root, or an int column widened into a BIGINT chain, keeps 16, since
-   * each reading is of one lane alone. So do the narrow lanes and {@code FLOAT}, which no depth
-   * benchmark has measured, and {@code DOUBLE}: its vector is as wide as the long one, but the
-   * 64-bit reading is of BIGINT arithmetic, not of floating operations. A tree that holds a port
-   * takes {@link #PORT_MAX_CHAIN_DEPTH} by auto, whatever its lanes, and a tree that holds
-   * {@code pow}'s port or {@code atan2}'s dispatched form, a two-operand
-   * {@link VarkaMathNodes.MathFinish}, takes {@link #POW_PORT_MAX_CHAIN_DEPTH}.
+   * chain narrowed to an int root, or an int column widened into a BIGINT chain, has the cap that
+   * was measured of the two together. A tree of any other lanes keeps 16: the narrow lanes and
+   * {@code FLOAT}, which no depth benchmark has measured, alone or beside the long one, and
+   * {@code DOUBLE}: its vector is as wide as the long one, but the 64-bit reading is of BIGINT
+   * arithmetic, not of floating operations. A tree that holds a port takes
+   * {@link #PORT_MAX_CHAIN_DEPTH} by auto, whatever its lanes, and a tree that holds {@code pow}'s
+   * port or {@code atan2}'s dispatched form, a two-operand {@link VarkaMathNodes.MathFinish}, takes
+   * {@link #POW_PORT_MAX_CHAIN_DEPTH}.
    *
    * <p>This is the cap of a value root, a projection's entry. A condition root, a filter's fold
    * of conjuncts, is held to it conjunct by conjunct ({@link #chainDepthExcess}).
@@ -383,24 +401,27 @@ final class VarkaEmitBudget {
     if (lanes.equals(Set.of(VarkaVectorIR.LaneType.INT))) {
       return INT_LANE_MAX_CHAIN_DEPTH;
     }
-    // The width is asked only of a long-lane tree, the one tree whose cap it decides.
-    if (lanes.equals(Set.of(VarkaVectorIR.LaneType.LONG))
-        && longVectorBits(options) >= LONG_LANE_DEEP_MIN_BITS) {
-      return LONG_LANE_MAX_CHAIN_DEPTH;
+    // The width is asked only of the two kinds of tree whose cap it decides.
+    boolean longs = lanes.equals(Set.of(VarkaVectorIR.LaneType.LONG));
+    boolean intsAndLongs =
+        lanes.equals(Set.of(VarkaVectorIR.LaneType.INT, VarkaVectorIR.LaneType.LONG));
+    if ((longs || intsAndLongs) && longVectorBits(options) >= LONG_LANE_DEEP_MIN_BITS) {
+      return longs ? LONG_LANE_MAX_CHAIN_DEPTH : INT_LONG_MAX_CHAIN_DEPTH;
     }
     return MAX_CHAIN_DEPTH;
   }
 
   /**
-   * The bits of the long vector the auto cap of a long-lane tree is resolved for. Where
-   * {@code options} name a width ({@link VarkaEmitOptions#chainCapLongBits}), it is that one: a
-   * session resolves it once on the driver and the plan carries it, so the compile at planning
-   * and an executor's compile of the same entry read one value whatever each JVM's own vectors
-   * are. Otherwise it is the width a kernel emitted under {@code options} computes with: the lane
-   * count the emitter bakes for the long lane ({@link Lane#emitLanes}, which is
-   * {@link VarkaEmitOptions#lanesOverride} where a test or the option matrix pins a width), and
-   * where it bakes none this JVM's {@code LongVector.SPECIES_PREFERRED}, which the kernel then
-   * reads at run time and which {@code -XX:MaxVectorSize} narrows.
+   * The bits of the long vector the auto cap of a tree of the long lane, alone or beside the int
+   * one, is resolved for. Where {@code options} name a width
+   * ({@link VarkaEmitOptions#chainCapLongBits}), it is that one: a session resolves it once on the
+   * driver and the plan carries it, so the compile at planning and an executor's compile of the
+   * same entry read one value whatever each JVM's own vectors are. Otherwise it is the width a
+   * kernel emitted under {@code options} computes with: the lane count the emitter bakes for the
+   * long lane ({@link Lane#emitLanes}, which is {@link VarkaEmitOptions#lanesOverride} where a test
+   * or the option matrix pins a width), and where it bakes none this JVM's
+   * {@code LongVector.SPECIES_PREFERRED}, which the kernel then reads at run time and which
+   * {@code -XX:MaxVectorSize} narrows.
    *
    * <p>A named width decides the cap alone, never what is emitted: an executor whose long vector
    * is narrower than the driver's emits the tree the driver admitted at its own lane count. The

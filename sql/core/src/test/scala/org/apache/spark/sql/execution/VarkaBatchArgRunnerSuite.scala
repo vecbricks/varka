@@ -33,10 +33,10 @@ import org.apache.logging.log4j.Level
 import org.apache.spark.TaskContext
 import org.apache.spark.sql.catalyst.expressions.{Attribute, AttributeReference}
 import org.apache.spark.sql.catalyst.expressions.codegen.CompiledVarkaProjection
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.{VarkaBatchArgs, VarkaChronoZone, VarkaFusedKernel, VarkaJavaTimeZoneData, VarkaKernelWarmth, VarkaKernelWarmup, VarkaMatrix, VarkaReference, VarkaReplay, VarkaReproduction, VarkaShapeCache, VarkaShapeKey, VarkaTestWatchdog, VarkaVectorIR, VarkaZoneData, VarkaZoneLadder}
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.{VarkaBatchArgs, VarkaChronoZone, VarkaFusedKernel, VarkaHostIsa, VarkaJavaTimeZoneData, VarkaKernelWarmth, VarkaKernelWarmup, VarkaMatrix, VarkaReference, VarkaReplay, VarkaReproduction, VarkaShapeCache, VarkaShapeKey, VarkaTestWatchdog, VarkaVectorIR, VarkaZoneData, VarkaZoneLadder, VarkaZoneTable}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.Greatest
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.WidenLane
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.ZoneForm
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.{ZoneForm, ZoneIndex}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.{BitOp, IntArith}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.{ColumnRef, LiteralSlot}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.{BitOpKind, IntOp,
@@ -350,6 +350,8 @@ class VarkaBatchArgRunnerSuite extends SharedSparkSession with VarkaTestWatchdog
         override def toInstantArgs(node: VarkaVectorIR.Zoned, least: Long, greatest: Long,
             steps: Int, args: Array[Long], first: Int): Unit =
           data.toInstantArgs(node, least, greatest, steps, args, first)
+        override def toLocalTable(args: Array[Long], first: Int): Boolean =
+          data.toLocalTable(args, first)
       }
     }
     withTask(ZoneForm.STEPS_8) { batch =>
@@ -629,6 +631,8 @@ class VarkaBatchArgRunnerSuite extends SharedSparkSession with VarkaTestWatchdog
     override def toInstantArgs(node: VarkaVectorIR.Zoned, least: Long, greatest: Long,
         steps: Int, args: Array[Long], first: Int): Unit =
       inner.toInstantArgs(node, least, greatest, steps, args, first)
+    override def toLocalTable(args: Array[Long], first: Int): Boolean =
+      inner.toLocalTable(args, first)
   }
 
   private def counting(asked: AtomicInteger): VarkaZoneData.Provider =
@@ -699,6 +703,126 @@ class VarkaBatchArgRunnerSuite extends SharedSparkSession with VarkaTestWatchdog
     }
   }
 
+  // Ten years, whose twenty changes no kernel has steps for.
+  private val tenYears = (at("2015-01-01T00:00:00Z"), at("2025-01-01T00:00:00Z"))
+
+  /** `rows` in an order that has nothing to do with time. */
+  private def shuffled(rows: Rows): Rows =
+    rows.indices.map(i => rows((i * 7919L % rows.size).toInt))
+
+  test("a table serves ten years in no order, some of the rows null") {
+    withTask(ZoneForm.TABLE) { batch =>
+      for (provider <- Seq(VarkaJavaTimeZoneData.PROVIDER, VarkaChronoZone.PROVIDER)) {
+        val evaluator = new ZoneEvaluator(toLocal(losAngeles), provider = provider)
+        for (rows <- Seq(shuffled(spread(tenYears)), withNulls(shuffled(spread(tenYears))))) {
+          assertServed(evaluator, batch(Seq(rows)))
+        }
+        assert(evaluator.runner.longArgs.length === VarkaZoneTable.LONGS)
+        assert(evaluator.counts.batchArgs === 0)
+      }
+    }
+  }
+
+  test("a table declines a batch with a live row before 1900 or after 2099, and no other") {
+    withTask(ZoneForm.TABLE) { batch =>
+      val evaluator = new ZoneEvaluator(toLocal(losAngeles))
+      // Daylight saving is on in July 2100, and the last bucket has the offset of winter.
+      for (outside <- Seq(at("2100-07-01T00:00:00Z"), at("1899-07-01T00:00:00Z"),
+          VarkaZoneTable.LIMIT, VarkaZoneTable.ORIGIN - 1)) {
+        assertDeclined(evaluator, batch(Seq(spread(tenYears).updated(7, Some(outside)))))
+      }
+      // A null row holds a value outside the table.
+      assertServed(evaluator, batch(Seq(spread(tenYears).updated(7, None))))
+      assertServed(evaluator, batch(Seq(
+        Seq(Some(VarkaZoneTable.ORIGIN), None, Some(VarkaZoneTable.LIMIT - 1)))))
+    }
+  }
+
+  test("a table is as it was after a batch of nulls alone") {
+    withTask(ZoneForm.TABLE) { batch =>
+      val evaluator = new ZoneEvaluator(toLocal(losAngeles))
+      assertServed(evaluator, batch(Seq(spread(tenYears))))
+      val table = evaluator.runner.longArgs.toSeq
+      assertServed(evaluator, batch(Seq(Seq.fill(65)(None))))
+      assertServed(evaluator, batch(Seq(shuffled(spread(tenYears)))))
+      assert(evaluator.runner.longArgs.toSeq === table)
+      assert(evaluator.counts.batchArgs === 0)
+    }
+  }
+
+  test("two runners of one shape read a table each") {
+    withTask(ZoneForm.TABLE) { batch =>
+      val one = new ZoneEvaluator(toLocal(podgorica))
+      val other = new ZoneEvaluator(toLocal(losAngeles))
+      assert(one.runner.shapeHash === other.runner.shapeHash)
+      for (evaluator <- Seq(one, other, one)) {
+        assertServed(evaluator, batch(Seq(spread(tenYears))))
+      }
+    }
+  }
+
+  /** The reference's zones, none of which has a table. */
+  private val withoutTable: VarkaZoneData.Provider = id =>
+    new CountingZone(VarkaJavaTimeZoneData.PROVIDER.of(id), new AtomicInteger()) {
+      override def toLocalTable(args: Array[Long], first: Int): Boolean = false
+    }
+
+  test("a runner makes the room of its index map once for its longest batch") {
+    withTask(ZoneForm.TABLE) { batch =>
+      VarkaColumnarToRowExec.setEmitOptionsForTesting(
+        VarkaMatrix.base.withZoneForm(ZoneForm.TABLE).withZoneIndex(ZoneIndex.MAP))
+      val evaluator = new ZoneEvaluator(toLocal(losAngeles))
+      assertServed(evaluator, batch(Seq(spread(tenYears, 65))))
+      val short = evaluator.runner.scalarArgs
+      assertServed(evaluator, batch(Seq(spread(tenYears, 1001))))
+      val long = evaluator.runner.scalarArgs
+      assert(long.length > short.length)
+      for (n <- Seq(3, 1001, 64)) {
+        assertServed(evaluator, batch(Seq(shuffled(spread(tenYears, n)))))
+        assert(evaluator.runner.scalarArgs eq long, s"$n rows")
+      }
+    }
+  }
+
+  test("a kernel with an index map warms on a batch shorter than the warm-up's calls") {
+    assume(VarkaKernelWarmup.canWarm(), "this JVM warms no kernel")
+    withTask(ZoneForm.TABLE) { batch =>
+      VarkaColumnarToRowExec.setEmitOptionsForTesting(
+        VarkaMatrix.base.withZoneForm(ZoneForm.TABLE).withZoneIndex(ZoneIndex.MAP))
+      // A shape no other test of this JVM warms.
+      val plan = compiled(
+        Seq(plus(new ToLocal(column(0), 0), literal(0))), Seq(0), Seq(losAngeles), Seq(hour))
+      val evaluator = new ZoneEvaluator(plan, warmup = true)
+      val input = batch(Seq(spread(tenYears, 5)))
+      val appender = new LogAppender("a failed warm-up")
+      withLogAppender(appender, level = Some(Level.WARN)) {
+        evaluator.serve(input)
+        assert(VarkaKernelWarmup.awaitIdle(120000))
+      }
+      assert(!appender.loggingEvents.exists(
+        _.getMessage.getFormattedMessage.contains("failed during its warm-up")))
+      assertServed(evaluator, input)
+    }
+  }
+
+  test("a zone with no table declines every batch by name, and its kernel is no failed one") {
+    withTask(ZoneForm.TABLE) { batch =>
+      val evaluator = new ZoneEvaluator(toLocal(losAngeles), provider = withoutTable)
+      assertDeclined(evaluator, batch(Seq(spread(tenYears))))
+      assertDeclined(evaluator, batch(Seq(Seq(Some(0L)))))
+      assert(evaluator.counts.emissionFailures.value === 0)
+    }
+  }
+
+  test("a table declines a batch whose operand has no known range") {
+    withTask(ZoneForm.TABLE) { batch =>
+      val half = Long.MaxValue / 2
+      val evaluator = new ZoneEvaluator(compiled(
+        Seq(new ToLocal(plus(column(0), literal(0)), 0)), Seq(0), Seq(podgorica), Seq(half)))
+      assertDeclined(evaluator, batch(Seq(Seq(Some(0L), Some(half + 10)))))
+    }
+  }
+
   // Batches of Podgorica by the number of changes each spans, which a test below checks.
   private val spanning: Map[Int, (Long, Long)] = Map(
     0 -> summer,
@@ -731,24 +855,78 @@ class VarkaBatchArgRunnerSuite extends SharedSparkSession with VarkaTestWatchdog
     rung
   }
 
+  /** Whether this host's ladder ends in the table, for a kernel that reads instants alone. */
+  private val hasTable = !VarkaZoneTable.gatherFallsBack(VarkaHostIsa.host())
+
+  /** Asserts that the table's kernel answers `input`, or that it declines on a host with none. */
+  private def assertByTable(evaluator: ZoneEvaluator, input: ColumnarBatch): Unit = {
+    if (hasTable) assert(servedBy(evaluator, input) === 3) else assertDeclined(evaluator, input)
+  }
+
   private def lookups(): Long = VarkaShapeCache.hitCount + VarkaShapeCache.missCount
 
   test("under the ladder each batch runs the least form that covers it, and runs once") {
     withTask(ZoneForm.LADDER) { batch =>
       val asked = new AtomicInteger()
       val evaluator = new ZoneEvaluator(toLocal(podgorica), provider = counting(asked))
-      // ONE, STEPS_2, STEPS_2, STEPS_8, STEPS_8, and past every rung.
+      // ONE, STEPS_2, STEPS_2, STEPS_8, STEPS_8, and past every rung of steps.
       for ((count, rung) <- Seq(0 -> 0, 1 -> 1, 2 -> 1, 3 -> 2, 8 -> 2)) {
         assert(servedBy(evaluator, batch(Seq(spread(spanning(count))))) === rung, count)
       }
-      assertDeclined(evaluator, batch(Seq(spread(spanning(9)))))
-      // The pass ran once a batch, the declined one included.
+      assertByTable(evaluator, batch(Seq(spread(spanning(9)))))
+      // The pass ran once a batch, whatever became of the last one.
       assert(asked.get() === 6)
       // One output, so a kernel that ran twice would allocate twice.
       var allocations = 0
       val input = batch(Seq(spread(spanning(3))))
       assert(evaluator.serve(input, () => allocations += 1)._1)
       assert(allocations === 1)
+    }
+  }
+
+  test("under the ladder the table serves what no form of steps covers, and no other batch") {
+    withTask(ZoneForm.LADDER) { batch =>
+      val evaluator = new ZoneEvaluator(toLocal(podgorica))
+      assert(servedBy(evaluator, batch(Seq(spread(spanning(2))))) === 1)
+      var seen = lookups()
+      assertByTable(evaluator, batch(Seq(shuffled(spread(tenYears)))))
+      assert(lookups() - seen === (if (hasTable) 1 else 0))
+      assert(servedBy(evaluator, batch(Seq(spread(spanning(0))))) === 0)
+      seen = lookups()
+      assertByTable(evaluator, batch(Seq(withNulls(shuffled(spread(tenYears))))))
+      assert(lookups() === seen, "the table's class was looked up again")
+    }
+  }
+
+  test("under the ladder ten years with a row past the table decline, and four years across its " +
+      "end run by steps") {
+    withTask(ZoneForm.LADDER) { batch =>
+      val evaluator = new ZoneEvaluator(toLocal(losAngeles))
+      val outside = Some(at("2100-07-01T00:00:00Z"))
+      assertDeclined(evaluator, batch(Seq(spread(tenYears).updated(7, outside))))
+      val across = (at("2098-06-01T00:00:00Z"), at("2101-06-01T00:00:00Z"))
+      assert(servedBy(evaluator, batch(Seq(spread(across)))) === 2)
+    }
+  }
+
+  test("a kernel that also reads a local time has no table, and declines ten years by name") {
+    withTask(ZoneForm.LADDER) { batch =>
+      val evaluator = new ZoneEvaluator(compiled(
+        Seq(new ToLocal(column(0), 0), new ToInstant(column(0), 0, Resolve.EARLIER)), Seq(0),
+        Seq(losAngeles)), provider = VarkaChronoZone.PROVIDER)
+      assertDeclined(evaluator, batch(Seq(spread(tenYears))))
+      assert(evaluator.counts.emissionFailures.value === 0)
+      assert(servedBy(evaluator, batch(Seq(spread(threeChanges)))) === 2)
+    }
+  }
+
+  test("under the ladder a zone with no table declines ten years and is served a year") {
+    withTask(ZoneForm.LADDER) { batch =>
+      val evaluator = new ZoneEvaluator(toLocal(podgorica), provider = withoutTable)
+      assertDeclined(evaluator, batch(Seq(spread(tenYears))))
+      assert(servedBy(evaluator, batch(Seq(spread(spanning(2))))) === 1)
+      assertDeclined(evaluator, batch(Seq(spread(tenYears))))
+      assert(evaluator.counts.emissionFailures.value === 0)
     }
   }
 
@@ -878,6 +1056,18 @@ class VarkaBatchArgRunnerSuite extends SharedSparkSession with VarkaTestWatchdog
           assert(fresh.serve(wide) === ((false, Nil)))
           assert(fresh.counts.emissionFailures.value === 1)
           assert(fresh.counts.batchArgs === 0)
+
+          // The table's kernel fails: the row engine answers its batches, and they are no declines.
+          if (hasTable) {
+            val tableless = new ZoneEvaluator(toLocal(podgorica))
+            assert(servedBy(tableless, batch(Seq(spread(spanning(0))))) === 0)
+            val years = batch(Seq(spread(tenYears)))
+            assert(failingEmission(tableless.serve(years)) === ((false, Nil)))
+            assert(tableless.serve(years) === ((false, Nil)))
+            assert(servedBy(tableless, batch(Seq(spread(spanning(0))))) === 0)
+            assert(tableless.counts.emissionFailures.value === 1)
+            assert(tableless.counts.batchArgs === 0)
+          }
         }
       }
     }
@@ -932,6 +1122,30 @@ class VarkaBatchArgRunnerSuite extends SharedSparkSession with VarkaTestWatchdog
         val input = batch(Seq(spread(spanning(0))))
         assert(fresh.serve(input) === ((false, Nil)))
         assert(fresh.counts.warmupBatches.value === 1)
+      } finally {
+        cold.release()
+      }
+    }
+  }
+
+  test("a table that is compiled does not stand in for a form of steps that warms") {
+    assume(VarkaKernelWarmup.canWarm(), "this JVM warms no kernel")
+    withTask(ZoneForm.LADDER) { batch =>
+      // A shape no other test of this JVM warms.
+      val plan = compiled(Seq(new BitOp(BitOpKind.XOR, new ToLocal(column(0), 0),
+        new LiteralSlot(0, LaneType.LONG))), Seq(0), Seq(podgorica), Seq(0L))
+      def warmthOf(form: ZoneForm): VarkaKernelWarmth = VarkaShapeCache.getOrEmit(
+        new VarkaShapeKey(plan.outputs, plan.inputOrdinals.size, plan.numLiterals,
+          VarkaColumnarToRowExec.emitOptions(VarkaSessionEmit.DEFAULTS).withZoneForm(form), true),
+        "VARKA-686").entry.warmth
+      warmthOf(ZoneForm.TABLE).release()
+      val cold = warmthOf(ZoneForm.STEPS_2)
+      assert(cold.tryClaim(), "the kernel of two steps was warmed before")
+      try {
+        val evaluator = new ZoneEvaluator(plan, warmup = true)
+        assertByTable(evaluator, batch(Seq(spread(tenYears))))
+        assert(evaluator.serve(batch(Seq(spread(spanning(2))))) === ((false, Nil)))
+        assert(evaluator.counts.warmupBatches.value === 1)
       } finally {
         cold.release()
       }
@@ -1088,6 +1302,38 @@ class VarkaBatchArgRunnerSuite extends SharedSparkSession with VarkaTestWatchdog
       assert(file.longLiterals.asScala.map(_.longValue).toSeq ===
         Seq(2 * hour, octoberChange, -hour, never, 0L))
       // The failure was injected and is no kernel's, so the replay runs the batch to its end.
+      val replay = VarkaReplay.of(file)
+      val report = replay.report().asScala.mkString("\n")
+      assert(replay.notes.contains("the kernel returned"), report)
+      assert(replay.sameClass === Optional.of(true), report)
+    }
+  }
+
+  test("a reproduction of a kernel that reads a table holds the table, and replays") {
+    withTempDir { dir =>
+      val target = new File(dir, "repro")
+      withSQLConf(SQLConf.VARKA_REPRODUCTION_ENABLED.key -> "true",
+          SQLConf.VARKA_REPRODUCTION_DIRECTORY.key -> target.getPath) {
+        SQLConf.withExistingConf(spark.sessionState.conf) {
+          withTask(ZoneForm.TABLE) { batch =>
+            val evaluator = new ZoneEvaluator(toLocal(losAngeles))
+            VarkaReproduction.resetForTesting()
+            VarkaColumnarToRowExec.setFailKernelForTesting(true)
+            try {
+              assert(evaluator.serve(batch(Seq(spread(tenYears)))) === ((false, Nil)))
+            } finally {
+              VarkaColumnarToRowExec.setFailKernelForTesting(false)
+            }
+          }
+        }
+      }
+      val files = target.listFiles().toSeq
+      assert(files.size === 1, files)
+      assert(files.head.length() < 1024 * 1024)
+      val file = VarkaReproduction.parse(Files.readString(files.head.toPath))
+      val table = new Array[Long](VarkaZoneTable.LONGS)
+      assert(new VarkaJavaTimeZoneData(losAngeles).toLocalTable(table, 0))
+      assert(file.longLiterals.asScala.map(_.longValue).toSeq === table.toSeq)
       val replay = VarkaReplay.of(file)
       val report = replay.report().asScala.mkString("\n")
       assert(replay.notes.contains("the kernel returned"), report)

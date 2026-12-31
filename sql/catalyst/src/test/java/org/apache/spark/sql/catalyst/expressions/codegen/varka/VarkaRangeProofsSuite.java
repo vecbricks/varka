@@ -580,14 +580,30 @@ public final class VarkaRangeProofsSuite {
   }
 
   @Test
-  @DisplayName("the operand range's own two rules have their proofs")
+  @DisplayName("the operand range's own rules have their proofs")
   void theOperandRangesRulesAreProven() throws IOException {
     String home = System.getProperty("spark.test.home", System.getenv("SPARK_HOME"));
     assertTrue(home != null, "spark.test.home or SPARK_HOME is not set.");
     var gone = new ArrayList<String>();
     missing(home, "VarkaOperandRange", List.of(
         analysis("VarkaOperandRange's shift right: "),
-        analysis("VarkaOperandRange's sign mask: ")), gone);
+        analysis("VarkaOperandRange's sign mask: "),
+        // The floor remainder by a day, over every long; next_day's rule is the analysis's.
+        new Proof.Check("long_divide", "and it lies in [0, 86400000000)"),
+        analysis("NextDay: the lane's"),
+        // The truncating remainder's, against Java's % at the ends of intervals and inside them.
+        new Proof.InTest(JAVA_TESTS + "VarkaOperandRangeSuite.java",
+            "what is left of an interval past its whole days has its sign and is under a day"),
+        // TruncDate's, over every day of the calendar's cycle.
+        new Proof.InTest(JAVA_TESTS + "VarkaOperandRangeSuite.java",
+            "the first days of a period keep the order of the days"),
+        // AddMonths's, over the same cycle and by the sums of whole ranges.
+        new Proof.InTest(JAVA_TESTS + "VarkaOperandRangeSuite.java",
+            "months added to a day keep the order of the days"),
+        new Proof.InTest(JAVA_TESTS + "VarkaOperandRangeSuite.java",
+            "the ends of a range of days moved by a range of months"),
+        new Proof.InTest(JAVA_TESTS + "VarkaOperandRangeSuite.java",
+            "the days by which months move a day are within five")), gone);
     assertEquals(List.of(), gone);
   }
 

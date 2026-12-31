@@ -1,8 +1,11 @@
 # VARKA-686: The table form of a zone conversion
 
 *Planned on 26 November 2026. This plan stands alone: a builder needs this file and the
-repository's `AGENTS.md` files, nothing else. Not started: milestone 9 waits for the owner's
-word (`m9/PLAN.md` decision 18). The code facts below were checked on master `176db41f369`.*
+repository's `AGENTS.md` files, nothing else. The code facts below were checked on master
+`176db41f369`. Part a's sections were read again on 29 December 2026, on master `7851da5fbac`
+and on the branches of rows 657, 685, 688 and 690 that had not merged (5.1, "Read again"). The
+sheets of parts b and c, and what they rest on in 4.1 and 4.3 to 4.9, were written again that day
+against the top of that stack, `varka-690f-plus-days`; 5.2 and 5.3 say what changed and why.*
 
 ## 1. What this row is
 
@@ -18,13 +21,13 @@ holds more changes of offset than 8 steps cover takes `TABLE`.
 
 What it gives the rows after it: to rows 690 and 693, the bucket's constants, the packing
 and the kernel's read of a table (4.9); to row 691 (the forms measured), the form in
-kernels, the benchmark class, the threshold `VarkaZoneTable.tableFromChanges`, and the form
-`TABLE_SCALAR`, which that row puts on the ladder for a host with no gather if it wins (4.7).
+kernels, the benchmark class, and the form `TABLE_SCALAR`, which that row puts on the ladder for a
+host with no gather if it wins (4.7).
 
 Merged before it starts: rows 682 and 683 (`ToLocal`, the batch arguments, the lowering,
 the runner's fill), row 657 with row 678 (the first zoned kernels, the production zone data),
-row 684 for parts b and c (the sweep's harness, the property suite), and row 685 for part c
-(the ladder). Part a adds one method to row 678's class, `toLocalTable` (4.5).
+and for parts b and c the stack of rows 685, 688 and 690 (5.2). Row 684's sweep is not built, and no
+part waits for it. Part a adds one method to row 678's class, `toLocalTable` (4.5).
 
 The goals it serves (`m9/PLAN.md` 1.1), each with the item of 1.2 that it moves:
 
@@ -63,7 +66,7 @@ counts the reason; a *refusal* builds no kernel and records why. *Two, four, eig
 are 64-bit vectors of 128, of 256 (the EPYC 7763 runners, AVX2) and of 512 bits (the laptop).
 
 **The names this row reads.** From `VARKA-657.md` section 3 and the plans `VARKA-682.md` and
-`VARKA-684.md`. None is on master today; each sheet's B0 prints them.
+`VARKA-684.md`, as they stood on 26 November; 5.2 and 5.3 have the names as the stack has them.
 
 | name | from | meaning |
 | :--- | :--- | :--- |
@@ -83,10 +86,10 @@ are 64-bit vectors of 128, of 256 (the EPYC 7763 runners, AVX2) and of 512 bits 
 | name | where | meaning |
 | :--- | :--- | :--- |
 | `ZoneForm.TABLE`, `ZoneForm.TABLE_SCALAR` | `VarkaEmitOptions` | the form with gathers, and the form with scalar loads of each lane, for a host with no gather (4.7); `steps()` throws for both, so no reader takes one for `ONE` (4.4) |
-| `VarkaZoneTable` | catalyst main, `codegen/varka` | the bucket's constants, the packing, the scalar lookup, `covers`, `tableFromChanges` (4.2) |
+| `VarkaZoneTable` | catalyst main, `codegen/varka` | the bucket's constants, the packing, the scalar lookup, `covers` (4.2) |
 | `VarkaZoneData.toLocalTable(long[] args, int first)` | catalyst main | writes a zone's table; false when the zone has none |
-| `VarkaZoneLowering.emitToLocalIndex`, `emitToLocalTable`, `emitToLocalTableScalar` | catalyst main | the index pass and the gathers (4.3); the scalar form (4.7) |
-| `VarkaFusedKernel.indexMapIntsPerRow()`, `VarkaZoneTable.INDEX_SLACK`, `indexMapInts(perRow, length)` | catalyst main | the ints a row that a kernel's index map needs, 0 by default; the ints past them; the array's least length (4.1) |
+| `VarkaZoneLowering.emitToLocalTable`, `emitToLocalTableScalar` | catalyst main | the gathers (4.3); the scalar form (4.7) |
+| `VarkaBatchRanges.insideTable()`, `VarkaZoneLadder.table(...)`, `VarkaBatchArgs.readsLocalLine(outputs)` | sql/core; catalyst main | whether a batch is inside the table; whether a ladder has one; whether a kernel reads a local time (5.2, 5.3) |
 | `VarkaZoneTable.gatherFallsBack(VarkaHostIsa.Reading)` | catalyst main | the host's flag: C2 compiles no gather of longs there (4.7) |
 | `zone_bucket.smt2`, `VarkaProofFiles.zoneBucket()` | `sql/varka/proofs/`, catalyst tests | the proof (4.10) |
 | `VarkaZoneTableSuite`, `VarkaZoneTableLanesSuite` | catalyst tests, Java, JUnit 5 | the table's data and the kernel; the kernel at lane overrides, in a JVM of its own (section 6) |
@@ -183,6 +186,11 @@ after it prints what its comment says. `V` is
     Arm runner has SVE: the skills file records "Neoverse N2, ASIMD with SVE2", and that
     "the runner's JDK enables it".
 
+**Fact 4 is out of date since row 772.** `VarkaVectorWalk.emitTableLookup` spills an int vector
+into the thread's own `int[]`, `VarkaScratch.lookupSpill()`, and gathers doubles by it. Measured
+there, the gather beats a load a lane from 256 bits up and loses at 128. And fact 1's `scalarArgs`
+is read by a kernel of two lanes, for its int literals.
+
 The commands, by fact (`H` is `/home/max/proj/openjdk-build/jdk25/src/hotspot/cpu/aarch64`):
 
     grep -c 'a long-lane kernel never reads it' $V/VarkaFusedKernel.java; grep -c 'default int scratchBytesPerRow() {' $V/VarkaFusedKernel.java; grep -c 'public final int\[\] scalarArgs;' $E/varka/VarkaKernelRunner.java   # 1: 1, 1 and 1
@@ -209,10 +217,9 @@ under a second for the file. Under `QF_NIA` cvc5 gave no answer after two minute
   Row 685's names `VarkaZoneLadder`, `RUNGS`, `emitted` and `widest` are from its plan.
 - Whether C2 compiles the gather with no allocation beside an int kernel (fact 6): part a's
   first step reads it, and stops the row if not. Whether it compiles `lane` and `withLane`
-  of a long vector so at two lanes (4.7): test 13 reads it.
+  of a long vector so at two lanes (4.7): part e's test reads it.
 - Every time of section 7; the gather's cost on the EPYC 7763 and on the Arm runner; row
-  678's data as built; whether a driver of `VarkaBodyEmitter` can map a column's segment
-  before its loop methods (4.3): part b's step 4 stops if not.
+  678's data as built.
 
 ## 4. The design
 
@@ -233,36 +240,20 @@ runner is built: it does not depend on the batch, and no task reads another's. T
 clones the array when it starts (fact 9): 183712 bytes more for the life of one warm-up
 job. A reproduction file holds the table as text, under half a megabyte.
 
-**The index map.** The gather reads its indices from an `int[]` (fact 3). A `TABLE` kernel
-takes that array as its `scalarArgs` parameter, which a long-lane kernel does not read (fact
-1); every kernel with a zone node is a long-lane kernel. The runner owns the array:
+**The indices** go through an `int[]` (fact 3): the thread's own, `VarkaScratch.lookupSpill()`,
+which holds one int vector of any width. A body takes it once into a local, writes the indices of
+one lane group and gathers by them at once, twice, and then the next. Two zone nodes of a body, and
+a table look-up of row 772 beside them, share it, since each has gathered before the next one
+writes. So no kernel needs an array from its runner, and an operand is computed once, where it is
+read. That is the form of a computed operand; a plain column has an index map since part f (5.6).
 
-- `VarkaFusedKernel.indexMapIntsPerRow()` is a default method that answers 0, as
-  `scratchBytesPerRow()` does. A `TABLE` kernel answers its count of programs,
-  `VarkaBatchArgs.layout(...).size()`: program `j` keeps row `i`'s index at `j * length + i`.
-- `VarkaZoneTable.indexMapInts(perRow, length)` is `perRow * length + INDEX_SLACK`, and
-  `INDEX_SLACK` is 16: the store of 4.3 writes a whole int vector, 16 ints at 512 bits, and
-  an epilogue's gather reads a lane group of ints from its first row. An int past a
-  program's run is a zero of a new array or an index that some batch wrote, so a gather of
-  it reads inside the table.
-- `VarkaKernelRunner` gains the field `private int[] indexMap`, empty at first. Before a
-  call of a kernel whose count is not 0, it takes a new array of `indexMapInts(perRow, len)`
-  ints where the field is shorter, and passes the field in the place of `scalarArgs`, in
-  `run` and in `checkOtherBody`. So the map grows to the longest batch the runner has seen,
-  and no batch after that one allocates: the house rule holds. It costs 4 bytes a row and a
-  program, 16 KB at 4096 rows.
-- The kernel assumes no length: its driver reads `length` and `scalarArgs.length`, and
-  throws `IllegalArgumentException`, naming both, where the array is shorter than
-  `indexMapInts`. The warm-up, the replay of a reproduction and `VarkaEmitterFixtures` size
-  the array from the kernel's method, as they size the scratch.
-
-**What the second probe measured and this row leaves out** (section 2; ns a row over ten
+**What the second probe measured** (section 2; ns a row over ten
 years at eight and at four lanes):
 
 | form | ns a row | verdict |
 | :--- | :--- | :--- |
-| the indices of the whole batch, in a pass before the gathers | 0.621, 0.829 | chosen |
-| the indices beside each gather, in a scratch of one lane group | 0.673, 0.871 | slower; the form for a computed operand, if row 688 needs one |
+| the indices of the whole batch, in a pass before the gathers | 0.621, 0.829 | for a plain column: the owner's choice of 26 November and again of 30 December; part f builds it (5.6) |
+| the indices beside each gather, in a scratch of one lane group | 0.673, 0.871 | built in part b; from part f on, for a computed operand |
 | the same, in a new array each call | 0.675, 0.866 | no faster than the scratch, and it allocates per batch |
 | the indices of 16 lane groups first; of 4 | 0.639, 0.846; 0.664, 0.942 | slower than the whole batch |
 | the store of the next group's indices issued one group ahead, two arrays | 0.820, 1.136 | a measured loss at both widths |
@@ -270,8 +261,7 @@ years at eight and at four lanes):
 
 At batches of 64 rows the whole-batch form costs 0.913 and 1.102 against 0.970 and 1.152
 beside the gather, and at 10000 rows 0.624 and 0.786 against 0.675 and 0.868
-(`tables-64.txt`, `tables-10000.txt`, one run each). Not built, and the next knob only: the
-compare and the last sum folded into the first pass, with a second buffer a batch long.
+(`tables-64.txt`, `tables-10000.txt`, one run each).
 
 **The second int species** (fact 6) is the row's first risk. Part a's first step adds four
 cells to the operator census and reads them. The row goes on only if the gather reads `I`
@@ -296,10 +286,8 @@ A new final class `V/VarkaZoneTable.java`, with no state:
     public static long offsetMicros(long word, boolean after)
     public static long toLocal(long[] args, int first, long instant)   // the scalar lookup
     public static boolean pack(long[] at, int[] offsetSeconds, long[] args, int first)
-    public static int tableFromChanges(int longLanes)         // 9, see 4.8
-    public static final int INDEX_SLACK = 16;                 // see 4.1
-    public static int indexMapInts(int perRow, int length)    // perRow * length + INDEX_SLACK
-    public static boolean gatherFallsBack(VarkaHostIsa.Reading host)   // see 4.7
+    public static final String NO_STEPS_REASON                // see 4.4; part b adds it
+    public static boolean gatherFallsBack(VarkaHostIsa.Reading host)   // see 4.7; part c adds it
 
 - **The buckets.** `BUCKETS` is the probe's count, `((LIMIT - ORIGIN) >>> SHIFT) + 2`, where
   the shift gives 11480. A live instant, from `ORIGIN` to `LIMIT - 1`, has a bucket from 0 to
@@ -331,14 +319,10 @@ A new final class `V/VarkaZoneTable.java`, with no state:
 
 ### 4.3 The lowering
 
-`VarkaZoneLowering` gains two methods for `TABLE`. `emitToLocalIndex` is the index pass: the
-kernel's driver runs it once a batch for each program, before it calls a loop method.
-`emitToLocalTable` is the arm of `emitToLocal` in every body. With `v` the operand's vector,
-`LS` the long species and `IS` the int species of the same width (fact 5), `args` the
-kernel's `longArgs`, `first` the program's first index, a constant of the emitted class,
-`map` the `scalarArgs` parameter, `j` the program's place in the layout and `i` the first
-row of a lane group, so that `m` is `j * length + i`. Calls 1 to 6 are the pass, calls 7 to
-14 the body:
+`VarkaZoneLowering.emitToLocalTable` is the arm of `emitToLocal` in every body. With `v` the
+operand's vector, `LS` the long species and `IS` the int species of the same width (fact 5), `args`
+the kernel's `longArgs`, `first` the program's first index, a constant of the emitted class, and
+`spill` the body's local of `VarkaScratch.lookupSpill()`:
 
 | # | Vector API call | gives |
 | ---: | :--- | :--- |
@@ -347,63 +331,48 @@ row of a lane group, so that `m` is `j * length + i`. Calls 1 to 6 are the pass,
 | 3 | `u.convertShape(L2I, IS, 0)` | the same as ints, in the low half of `IS` |
 | 4 | `.min(BUCKETS - 1)` | the clamped bucket |
 | 5 | `.lanewise(LSHL, 1)` | twice the bucket: the index of word 0 inside the program |
-| 6 | `.intoArray(map, m)` | the lane group's indices in the map |
-| 7 | `LongVector.fromArray(LS, args, first + 1, map, m)` | `w`, word 1 of each lane's bucket |
+| 6 | `.intoArray(spill, 0)` | the lane group's indices |
+| 7 | `LongVector.fromArray(LS, args, first + 1, spill, 0)` | `w`, word 1 of each lane's bucket |
 | 8 | `w.lanewise(LSHR, 32L)` | `h`: the offset before, in the low half |
-| 9 | `LongVector.fromArray(LS, args, first, map, m)` | `at`, word 0 |
+| 9 | `LongVector.fromArray(LS, args, first, spill, 0)` | `at`, word 0 |
 | 10 | `v.compare(GE, at)` | the mask of lanes at or after their change |
 | 11 | `h.blend(w, mask)` | the chosen half in the low 32 bits |
 | 12 | `.lanewise(LSHL, 32L)` | the half at the top |
 | 13 | `.lanewise(ASHR, 26L)` | the offset in microseconds |
 | 14 | `.add(v)` | the local time |
 
-So `laneCalls(TABLE)` is 14, and no call is on `VectorMask`.
-
-**The pass.** The operand of a zone node is a column: a computed operand is refused under
-every form (`ZONE_OPERAND`), and row 688 decides its form under `TABLE`. The driver maps the
-column's segment as a body maps it and runs calls 1 to 6 over `length` rounded down to a
-lane group. It writes the rows left one at a time: the long read from the segment,
-`invokestatic VarkaZoneTable.index`, a shift by 1 and an `iastore`. A null row's storage is
-read as any row's. Programs run in the layout's order, so the ints that a store writes past
-program `j`'s run are written again by program `j + 1`'s pass or lie in the slack. The
-driver's return for a batch with no live row comes first.
+So `laneCalls` of a `ToLocal` under `TABLE` is 14, and no call is on `VectorMask`.
 
 The body keeps `v` in the node's `zoneTmp` (`dup`, `astore`) and uses descriptors the
 emitter has: `Lane.LONG.lanewiseVI` for the `sub` and `Lane.INT.lanewiseVI` for the `min`;
 `Lane.LONG.integral().lanewiseBinaryI()` and the int lane's for the shifts;
 `VarkaVectorWalk.emitShapeConversion(cb, Lane.LONG, Lane.INT, analysis)` for call 3;
 `Lane.LONG.compareVV`, `Lane.LONG.blend` and `Lane.LONG.lanewiseVV` for calls 10, 11 and 14.
-Two descriptors are new: `IntVector.intoArray(int[], int)` and the static
-`LongVector.fromArray(VectorSpecies, long[], int, int[], int)`, whose species is
-`emitConstantSpecies(cb, Lane.LONG, analysis)`. Stack order in the body: call 7 leaves `w`;
-`dup`, call 8, `swap` leave `h, w`; `aload zoneTmp`, `getstatic GE`, call 9 and call 10
-leave `h, w, mask`; then calls 11 to 13, `aload zoneTmp` and call 14.
+One descriptor is new, the static `LongVector.fromArray(VectorSpecies, long[], int, int[], int)`,
+whose species is `emitConstantSpecies(cb, Lane.LONG, analysis)`; `emitTableLookup` has the store.
+Stack order in the body: call 7 leaves `w`; `dup`, call 8, `swap` leave `h, w`; `aload zoneTmp`,
+`getstatic GE`, call 9 and call 10 leave `h, w, mask`; then calls 11 to 13, `aload zoneTmp` and call
+14.
 
 The same bytecode serves every body: dense, masked and the epilogue. A lane the body's mask
 leaves out holds zero or a null row's storage, and its clamped index reads inside the table.
-The gather is never masked. An epilogue's gather reads a lane group of the map from its
-first row, and the ints past the batch's end are in the slack (4.1).
+The gather is never masked, and an epilogue writes and reads a whole lane group of the spill.
 
 ### 4.4 The layout, and what the emitter must not do
 
-- `VarkaBatchArgs.count(node, form)`: for a `ToLocal`, `VarkaZoneTable.LONGS` under either
-  table form, else `1 + 2 * form.steps()`. `layout` is unchanged: programs follow each
-  other, so the second zone node's table starts `LONGS` after the first's.
-- **`steps()` of a table form throws** `IllegalStateException("the table form has no
-  steps")`; the constants are `TABLE(-1)` and `TABLE_SCALAR(-1)`. A reader written for the
-  step forms would take a count of 0 for `ONE`'s: the fill, the property suite's oracle, the
-  ladder's rule. So every reader tests for a table form first.
-- **No table entry becomes a local.** Row 682's `emitBatchArgs` loads every argument of a
-  program into a long local: 22964 locals a node here. So under a table form `Slots.plan`
-  gives a zone node an empty `batchArgLocal` and its `zoneTmp`, and `emitBatchArgs` emits
-  no load. Under `TABLE` the driver emits, after its sizes and its return for a batch with
-  no live row, the length check of 4.1 and one index pass a program (4.3).
-  `Analysis.indexMapIntsPerRow()` is what the emitted class's method returns.
-- **`VarkaBatchArgs.neutral` is never called for a table program, and refuses one:** its
-  zero base and padding steps would overwrite buckets, and a batch with no live row needs
-  nothing. The callers branch first, and `neutral` throws `IllegalArgumentException` for a
-  program whose count is `VarkaZoneTable.LONGS`.
-- `VarkaEmitBudget.weightOf` returns `laneCalls(form)` already. `emitConstantSpecies` of
+- `VarkaBatchArgs.count(node, form)`: for a `ToLocal`, `VarkaZoneTable.LONGS` under a table form.
+  `layout` is unchanged: programs follow each other, so the second zone node's table starts `LONGS`
+  after the first's.
+- **`steps()` of a table form throws** `IllegalStateException` with "the table form has no steps". A
+  reader written for the step forms would take a count of 0 for `ONE`'s. So every reader tests for a
+  table form first (5.2, step 2).
+- **No table entry becomes a local.** `emitBatchArgs` loads every argument of a program into a long
+  local: 22964 locals a node here. So under a table form `Slots.plan` gives a zone node an empty
+  `batchArgLocal` and its `zoneTmp`, and `emitBatchArgs` emits no load.
+- **`VarkaBatchArgs.neutral` is never called for a table program, and refuses one:** its zero base
+  and padding steps would overwrite buckets, and a batch with no live row needs nothing. It throws
+  `IllegalArgumentException` for a program whose count is `VarkaZoneTable.LONGS`.
+- `VarkaEmitBudget.weightOf` returns `laneCalls(node, options)` already. `emitConstantSpecies` of
   `VarkaVectorWalk` loses `private`, for the lowering.
 
 ### 4.5 Where the table's data comes from
@@ -412,10 +381,14 @@ first row, and the ints past the batch's end are in the slack (4.1).
 
     /** Writes this zone's bucket table, VarkaZoneTable.LONGS longs from first; false when the
      *  zone has no table, because two of its changes fall in one bucket. */
-    boolean toLocalTable(long[] args, int first);
+    default boolean toLocalTable(long[] args, int first) { return false; }
 
+- **It has a default,** which says that there is no table, so a batch declines. Without one, part
+  a and the branches of rows 685 and 690 would merge with no conflict and then not compile: they
+  add three more implementers (`VarkaBatchArgs.LocalLine` and two of the tests).
 - **The reference**, `VarkaJavaTimeZoneData` in test scope: it walks
-  `ZoneRules.nextTransition` from the instant of `ORIGIN` while the change's epoch second is
+  `ZoneRules.nextTransition` from the second before `ORIGIN`, so that a change at `ORIGIN` is one
+  of them, as it is one of `changesAt`'s, while the change's epoch second is
   below `LIMIT / 1_000_000`, takes `at` as the epoch second times 1000000 and the offsets from
   `getOffsetBefore()` and `getOffsetAfter()`, and calls `VarkaZoneTable.pack`.
 - **Row 678's production data** must answer the same method: it gives `pack` its changes
@@ -426,12 +399,11 @@ first row, and the ints past the batch's end are in the slack (4.1).
   each JVM, lazily, and answer by `System.arraycopy`; it must not ship a table from the
   driver. `m9/PLAN.md` 2.2 prices the table at "89 KB at eight bytes a bucket"; the packed
   bucket is 16 bytes, so the table is twice that.
-- **The runner** (`VarkaKernelRunner`, in `sql/core`). The record that `newRunner` builds for
-  a program gains a last component `boolean table`. When the runner is built, each table
-  program calls `zone.toLocalTable(longArgs, first)` once and keeps the answer in a
-  `boolean[]` field. `fill`, for a table program: when no row is live, nothing; when the
-  zone has no table, or `!VarkaZoneTable.covers(least, greatest)`, decline with
-  `STATUS_BATCH_ARGS`; else nothing. It never calls `neutral`, `changes` or `toLocalArgs`.
+- **The evaluator** (`VarkaEvaluatorBase.newRunner`, in `sql/core`) writes each program's table
+  once, by `zones[i].toLocalTable(longArgs, first)`, when it builds the runner, and keeps whether
+  every program got one. Before a batch runs, `prepare` asks `VarkaBatchRanges.insideTable()`; a
+  batch that is not inside, or a kernel with no table, declines with `STATUS_BATCH_ARGS`. The
+  runner's `fillBatchArgs` passes over a table's program.
 
 ### 4.6 Edge cases
 
@@ -441,10 +413,9 @@ first row, and the ints past the batch's end are in the slack (4.1).
 | an instant before 1900 or from 2100, live | `covers` is false. Under the ladder the batch takes a step form if at most 8 changes are in its range, which holds for any batch inside one stretch of a few years; else it declines with `STATUS_BATCH_ARGS` and takes the row path. A forced `TABLE` declines it | the runner's tests; the sweep's test of both ends |
 | the ends of a long | never live under a table form; as a null row's storage, see the first line | the same |
 | a zone with a fixed offset | no node at all: row 657 folds it | - |
-| a batch with no live row | no fill, the kernel runs, every row is null | the runner's test of an all-null batch between two live ones |
-| two lanes of 64 bits on x86; AArch64 without SVE | the ladder takes no table form there until row 691 decides; a forced `TABLE_SCALAR` has no gather; a forced `TABLE` is right and slow: 4.7 | tests 14 and 15 |
-| a batch longer than any before it | the runner takes a longer map before the call; a kernel given a short map throws by name | the runner's test of four batch lengths; test 14 |
-| a batch shorter than a lane group | the pass writes every index one row at a time, and the epilogue's gather reads the slack past them | test 8's lengths |
+| a batch with no live row | it is inside every table; no fill, the kernel runs, every row is null | the runner's test of an all-null batch between two live ones |
+| two lanes of 64 bits on x86; AArch64 without SVE | the ladder takes no table form there until row 691 decides; a forced `TABLE_SCALAR` has no gather; a forced `TABLE` is right and slow: 4.7 | the cases of `table` in part c; test 16 |
+| a batch shorter than a lane group | the epilogue writes and reads a whole group of the spill | test 8's lengths |
 | AVX2 against AVX-512 | the same bytecode. AVX2 has no 64-bit arithmetic shift and C2 emulates call 13; the gather is one AVX2 instruction on both | the census cells; the benchmark at both widths |
 | a zone whose two changes share a bucket | `pack` answers false; every batch of a forced `TABLE` declines; the ladder never picks `TABLE` for it. No zone of time-zone data 2026f is one (`facts.txt`) | the suite's made-up changes; the runner's test with a wrapper |
 | `-Djdk.incubator.vector.VECTOR_ACCESS_OOB_CHECK=0` | the JVM's check is off, and the clamp alone keeps a null row's index inside the table | checks 2 and 3 of 4.10 |
@@ -455,72 +426,62 @@ At two lanes on x86 the gather's index check is a mask that C2 does not compile 
 and on AArch64 without SVE C2 has no gather (fact 13). In the second probe (`tables.txt`,
 `tables-2.txt`) every gathered form at two lanes costs more than twice the 10.956 ns a row
 of `java.time`'s offset (`forms.txt`), as the first probe's three gathers do (fact 7). So
-the row builds a second table form, with no gather, no index map and no mask:
+the row builds a second table form, with no gather, no spill and no mask (part e, 5.5):
 
 - **`ZoneForm.TABLE_SCALAR`**, lowered by `emitToLocalTableScalar`. The operand `v` stays in
-  `zoneTmp` and the result starts as `v`. For each lane `k` of the long species: `v.lane(k)`,
-  `invokestatic VarkaZoneTable.toLocal(args, first, x)`, and `withLane(k, <that>)` on the
-  result. It has the shape of `VarkaConversionLowering.emitScalarLanes` (fact 8) and needs a
-  baked lane count, as that does. `laneCalls(TABLE_SCALAR)` is 16, two calls for each of the
-  most lanes. The table and its fill are `TABLE`'s; `indexMapIntsPerRow()` is 0.
+  `zoneTmp`. For each lane `k` of the long species: `v.lane(k)`, `invokestatic
+  VarkaZoneTable.toLocal(args, first, x)`, and a `broadcast` of it for lane 0, `withLane(k, <that>)`
+  on the result for the others. It has the shape of `VarkaConversionLowering.emitScalarLanes` (fact
+  8) and needs a baked lane count, as that does. The table and its fill are `TABLE`'s.
 - **The host's flag.** `VarkaZoneTable.gatherFallsBack(host)` is
   `VarkaKernelPlan.twoLaneMasksFallBack(host)`, or an `arch` of `VarkaHostIsa.AARCH64` whose
   list was read (`readable()`) and has no `sve` (`hasFeature`). A list not read answers false.
 - **The choice is static.** The ladder (4.8) reads the flag once on the executor, with no
-  probe at run time. Neither form is refused anywhere, so a suite and the option matrix emit
+  probe at run time. Neither form is refused for the host, so a suite and the option matrix emit
   both on any host; a forced `TABLE` on a host with no gather is right and slow.
 - **Not on the ladder at two lanes yet.** The probe's 8.421 ns a row at two lanes is the
   offset alone, from a loop that still compares in vectors, and `java.time`'s offset costs
   10.956 there (`forms.txt`): a small margin. A whole kernel has more to gain: the row path
   of `hour` costs 25.360 at two lanes (`results/kernels.txt`). Row 691 measures the `TABLE_SCALAR`
   kernel against the row path and puts it on the ladder for such a host if it wins (P12).
-  Until then the ladder stops at `STEPS_8` there, and a batch of more than 8 changes
+  Until then the ladder stops at its last step form there, and a batch of more changes
   declines with `STATUS_BATCH_ARGS`. Where a gather is compiled the scalar loads lose, 1.686
   and 1.425 against 0.621 and 0.829.
-- **The Arm runner** has SVE (fact 13), so the flag is false there and test 13 measures its
-  `TABLE` kernel. No census of a gather was read there: a failure of test 13 on it is a stop.
+- **The Arm runner** has SVE (fact 13), so the flag is false there, if the census reads its
+  gather as `I` (5.2, the gate).
 
 ### 4.8 The ladder, and the threshold
 
-- **Order.** The ladder's forms, cheapest first: `ONE`, `STEPS_2`, `STEPS_8`, then `TABLE`
-  where the host's flag (4.7) is false, and no table form where it is true. `TABLE` covers
-  a program when the zone has a table and `VarkaZoneTable.covers(least, greatest)`; it does
-  not look at the count of changes.
-- **The threshold.** `VarkaZoneTable.tableFromChanges(longLanes)` is the count of changes
-  from which the ladder takes `TABLE` although a step form covers. This row returns 9 for
-  every lane count, one more than `STEPS_8` covers; row 691 measures the cross-over in
-  kernels and sets the value for each width, which the house allows since row 600.
-- **Why 9 until then.** In the probes the table loses to 8 steps at both widths: 0.829
-  against 0.755 at four lanes and 0.621 against 0.289 at eight (the whole-batch form of
-  `tables.txt`, the steps of `forms.txt`). A `STEPS_8` kernel runs its 8 steps whatever the
-  batch holds, so the cross-over may lie below 8 changes. A prediction moves no default.
+- **Order.** The ladder's forms, cheapest first: `ONE`, `STEPS_2`, `STEPS_8`, then `TABLE` where the
+  host compiles a gather (4.7), the session's masks do not fall back at two lanes, and every zone
+  node of the kernel is a `ToLocal`. `TABLE` covers a batch when each program's zone has a table and
+  `VarkaZoneTable.covers(least, greatest)`; it does not look at the count of changes.
+- **No threshold.** The table is taken where no step form covers, so from 9 changes. In the probes
+  the table loses to 8 steps at both widths: 0.871 against 0.755 at four lanes and 0.673 against
+  0.289 at eight, and so it does in `vechrono` (5.3, point 2). Row 691 measures the cross-over in
+  kernels and adds a threshold by width if it lies lower, which the house allows since row 600.
 
 ### 4.9 What this row leaves for row 690, and what declines by name
 
 `ToInstant` and `ToInstantKept` read a local time, so their table is indexed on the local
 time line, with the local thresholds of `VARKA-657.md` 2.4. Row 693 builds it, on this row's
-constants, `word`, `offsetMicros`, `pack`, index map and read of a table program. `facts.txt`
+constants, `word`, `offsetMicros`, `pack` and read of a table program. `facts.txt`
 has the fact a local bucket needs: "closest two local thresholds of one zone: 601200 s apart".
 
-- If `ToInstant` exists when part b starts, its B0 stops and the lead adds the refusal of a
-  table over it as `VARKA-690.md` 4.9 gives it (5.1, step 8, and 5.2, step 5): the plan
-  refuses a tree that holds a `ToInstant` or a `ToInstantKept` under a table form
-  (`VarkaKernelPlan.ZONE_LOCAL_TABLE_REASON`), and the ladder of a plan whose programs read
-  the local line (`VarkaBatchArgs.readsLocalLine`) stops at `STEPS_8`. If not,
-  `VarkaBatchArgs.count`'s switch has the `ToLocal` arm alone, and row 690's parts a and b
-  add that refusal and that stop when they find the table forms. Where
-  `VarkaBatchArgs.LocalLine` exists (row 690's part b) when part a adds `toLocalTable`
-  to `VarkaZoneData`, that class gets the method too, and it throws
-  `IllegalStateException("no table form reads the local line (VARKA-693)")`.
-- A zone node over a computed operand stays refused under every form (`ZONE_OPERAND`). A
-  batch that the table does not cover declines with `STATUS_BATCH_ARGS`; no new status.
+- `ToInstant` and `ToInstantKept` exist on the stack. The plan refuses a tree that holds either
+  under a table form (`VarkaKernelPlan.ZONE_LOCAL_TABLE_REASON`, part b),
+  `VarkaBatchArgs.LocalLine.toLocalTable` throws `IllegalStateException("no table form reads the
+  local line (VARKA-693)")`, and the ladder of a kernel that reads the local line
+  (`VarkaBatchArgs.readsLocalLine`, part c) stops at `STEPS_8`.
+- A zone node over a computed operand takes the table as a column does. A batch that the table does
+  not cover declines with `STATUS_BATCH_ARGS`; no new status.
 
 ### 4.10 `zone_bucket.smt2`
 
 Rendered by `VarkaProofFiles.zoneBucket()`, logic `ALL`, over `java.smt2`. Its constants
-come from `VarkaZoneTable`, and the renderer throws `IllegalStateException` where `SHIFT` is
-not 39, `BUCKETS` is not `((LIMIT - ORIGIN) >>> SHIFT) + 2`, or `UNITS_A_SECOND << UNIT_SHIFT`
-is not 1000000. The header says what 4.2 and 4.3 say, and why the logic is `ALL` (section 3).
+come from `VarkaZoneTable`, and the renderer guards none of them: checks 1, 6, 7 and 14 fail for
+a wrong width, count of buckets or unit, and test 1 of 5.1 pins each. The header says what 4.2
+and 4.3 say, and why the logic is `ALL` (section 3).
 The fragments:
 
     O = -2208988800000000   LIM = 4102444800000000   N = 11482   B = 549755813888 (2^39)
@@ -561,11 +522,12 @@ SMT claim: it is a property of the JVM's data, and the sweep holds it.
 
 ## 5. The parts
 
-Four pull requests: the bucket and its proof; the kernel; the ladder and the sweep; the
-measurement, apart because the lead dispatches it. Each sheet follows
-`sql/varka/plans/m8/BUILD_SHEETS.md` in full. This file merges first, in a plan-only pull
-request, so no part counts its lines. A JUnit run prints sbt's `Passed: Total N` line; in
-"n + 3", n is the count B0 printed. No build branch is named `varka-686`, which held the
+Six pull requests, built in the order a, b, c, f, e, d: the bucket and its proof; the kernel; the
+ladder and the sweep; the index map (5.6); the scalar form (5.5); the measurement, apart because the
+lead dispatches it.
+Each sheet follows `sql/varka/plans/m8/BUILD_SHEETS.md` in full. This file merges first, in a
+plan-only pull request, so no part counts its lines. A JUnit run prints sbt's `Passed: Total N`
+line; in "n + 3", n is the count B0 printed. No build branch is named `varka-686`, which held the
 plan. Every shell starts with:
 
     export JAVA_HOME=/usr/lib/jvm/java-25-openjdk-amd64
@@ -578,7 +540,31 @@ plan. Every shell starts with:
 ### 5.1 Part a: the bucket, its data and its proof
 
 Title `[VARKA-686] Pack a zone's offsets into 16-byte buckets, with their proof`; branch
-`varka-686a-bucket`. About 600 counted lines.
+`varka-686a-zone-table`, from master. About 700 counted lines.
+
+**Read again on 29 December 2026.** The design holds. What changed, here and in 4.2 and 4.5:
+
+- **`vechrono` has the table now** (`ZoneTable` and `TableLookup`, on `main`), so this part is a
+  port. *Taken:* the constants, the word, the scalar lookup, the packing loop with its cursor, and
+  the cases of `TableTest`. *Different:* one unit, microseconds, where the library has three; the
+  table is a run of the caller's array, since a kernel gathers from `longArgs`; `pack` says false
+  where the library keeps the second change to name it in an exception; and the clamp follows the
+  cast to an int, where the library clamps the long. Check 3 of 4.10 makes the two clamps equal,
+  and AVX2 has a minimum of ints and none of longs.
+- **The data is row 678's as merged:** `VarkaChronoZoneChanges.changesAt`, `changeOffsets` and
+  `memo`. `VarkaChronoZone` keeps the packed table in `memo`.
+- **`VarkaZoneKernels` is not on master** (row 684's), so the suite walks the sets of rules of
+  `VarkaChronoZoneFixtures`, the made-up ones among them.
+- **The census cannot stop this part before it is written.** No JVM runs on the laptop now, so the
+  cells are read where GitHub runs them: a push that touches the census starts `Varka width audit`,
+  on x86 and on Arm. They gate part b, not this part, which emits nothing. The library's
+  benchmark has answered half of the question: `tablePreferred`, two long gathers a lane group,
+  allocates nothing at 256 bits on an EPYC 7763 and at 512 bits on a Xeon 8573C (`bench/results/`
+  there, 25 December 2026). Whether an int gather in the same JVM then allocates is still open.
+- **`long.gather` is a cell of the family of two species,** not of a new one. The JDK loads the
+  indices into a second int species, and `VarkaOperatorCensusSuite` fails a cell of any other
+  family where it sees one.
+- **Constants that only parts b and c read come with them** (4.2).
 
 **B0, the premises.** Each prints what its comment says, or the builder stops.
 
@@ -592,7 +578,7 @@ Title `[VARKA-686] Pack a zone's offsets into 16-byte buckets, with their proof`
 
 **Steps.**
 
-1. **The census first; it can stop the row.** `$T/VarkaOperatorCensusProbe.java`: two loops
+1. **The census; it can stop the row, at part b.** `$T/VarkaOperatorCensusProbe.java`: two loops
    beside `op_bin_long`, and their cases beside `"bin.long"`. `op_gather_long`, case
    `"gather.long"`: for each lane group, `LongVector.fromArray(LS, LA,
    i).lanewise(VectorOperators.LSHR, 54L).convertShape(VectorOperators.L2I, IS, 0)`, cast to
@@ -601,15 +587,14 @@ Title `[VARKA-686] Pack a zone's offsets into 16-byte buckets, with their proof`
    `op_two_intgather`, case `"two.intgather"`: `IntVector.fromArray(IS, <a static
    int[1024]>, 0, <a static int[ROWS] of indices from 0 to 1023>, i).intoArray(IO, i)`, the
    shape of `VarkaAssemblyProbe.gatherLookup` (fact 6). `$T/VarkaOperatorCensusCatalog.java`:
-   a family `GATHERS = "gathers"` and, after the last entry of the family `TWO_SPECIES`:
+   a family `INT_LANEWISE = "int lanewise"` and, after the last entry of the family `TWO_SPECIES`:
 
-        of("long", "gather", GATHERS, "gather.long", "loadWithMap", "686"),
-        of("int", "MIN", GATHERS, "bin.int", "binaryOp", "686"),
-        wide("long", "gather_then_int", TWO_SPECIES, "gather.long+two.intgather", "binaryOp", "686", 256),
+        of("int", "MIN", INT_LANEWISE, "bin.int", "binaryOp", "686"),
+        of("long", "gather", TWO_SPECIES, "gather.long", "loadWithMap", "686"),
+        wide("long", "gather_then_int", TWO_SPECIES, "gather.long+two.intgather", "loadWithMap", "686", 256),
         wide("long", "int_then_gather", TWO_SPECIES, "two.intgather+gather.long", "loadWithMap", "686", 256),
 
-   Run commands 1 and 2 now. **Stop** if a cell of command 2 does not read as written there,
-   and report the four cells at each width.
+   Part b does not start until the four cells are read at each width, as command 2 has them.
 2. `$V/VarkaZoneTable.java`: new, as 4.2 has it, each constant and method with a comment that
    a reader new to the code can follow, and the class comment naming `zone_bucket.smt2`.
 3. `$V/VarkaZoneData.java`: the method of 4.5. `$T/VarkaJavaTimeZoneData.java`: the reference
@@ -617,17 +602,19 @@ Title `[VARKA-686] Pack a zone's offsets into 16-byte buckets, with their proof`
    `offsetSeconds` from its sorted changes inside `[ORIGIN, LIMIT)` and calls `pack`; a
    wrapper in the tests delegates. If a production class does not hold its changes as sorted
    instants with their offsets, stop.
-4. `$T/VarkaProofFiles.java`: `zoneBucket()`, after the last renderer of a hand-written file:
+4. `$T/VarkaProofFiles.java`: `zoneBucket()`:
    the header, `rendered("ALL")` and the 16 checks of 4.10, in order, under the texts written
-   there. Add `files.put("zone_bucket.smt2", zoneBucket());` after the `zone_step.smt2` line
-   if B0 printed 1 for it, else after the `int_round.smt2` line. Render it (command 3) and add
+   there. Add `files.put("zone_bucket.smt2", zoneBucket());` after the `zone_fold.smt2` line,
+   and the method after `zoneFold()`. Render it (command 3) and add
    its row to the table of `sql/varka/proofs/README.md`.
-5. `$T/VarkaZoneTableSuite.java`: new, the seven tests below.
-6. Row 686 of `m9/PLAN.md`: it opens with `**Started**` and says parts b to d are left.
+5. `$T/VarkaZoneTableSuite.java`: new, the tests below.
+6. `m9/rows/686.md`: it opens with `**Started**` and says parts b to d are left.
 
-**Tests.** `VarkaZoneTableSuite`, JUnit 5, `@VarkaSuite(ownJvm = true)`, each test with a
-`@DisplayName`. The zone ids and their grouping by rules are `VarkaZoneKernels`' where row 684
-has merged; else `ZoneId.getAvailableZoneIds()` grouped by `ZoneId.of(id).getRules()`.
+**Tests.** `VarkaZoneTableSuite`, JUnit 5, `@VarkaSuite(ownJvm = true)`, since the table that every
+zone keeps is about 60 MB in all, each test with a `@DisplayName`. Tests 1 to 7, and three more
+cases of the library's `TableTest`: `covers`, the layout of one bucket of `America/Los_Angeles`, and
+a change at the first instant of a bucket. Test 4 also holds that a zone has a table exactly where no bucket holds two of
+its changes.
 
 | # | test | the failure only it catches |
 | ---: | :--- | :--- |
@@ -652,7 +639,7 @@ has merged; else `ZoneId.getAvailableZoneIds()` grouped by `ZoneId.of(id).getRul
     dev/varka_prove.sh --lint
     flock "$VARKA_HEAVY_LOCK" build/sbt 'catalyst/testOnly *VarkaZoneTableSuite *VarkaProofFilesSuite'
         # [info] Tests: succeeded 1, failed 0, canceled 0, ignored 0, pending 0
-        # [info] Passed: Total 8, Failed 0, Errors 0, Passed 8
+        # [info] Passed: Total 12, Failed 0, Errors 0, Passed 12
     git diff --exit-code -- sql/varka/emitted_bytes.json sql/varka/coverage.json sql/varka/width_audit.json   # exit 0
     python3 dev/varka_push_check.py                                                           # exit 0
 
@@ -661,208 +648,363 @@ has merged; else `ZoneId.getAvailableZoneIds()` grouped by `ZoneId.of(id).getRul
 the first of two changes in a bucket and answering true (test 5 fails).
 
 **Done when** the commands print as above, the three faults fail the named tests, the Outcome
-holds the four cells at each width and both solvers' times, and the size count is under 900.
+holds both solvers' times, and the size count is under 900. The Outcome gets the four cells at each
+width before part b starts, and `operator_census.json` when the laptop may run a JVM again.
 A check that a solver answers `unknown`, or one over 2 s, is a stop. **Not here:** no emit
 option value, no `TABLE` anywhere, no change in `sql/core` but an implementer's one method.
 
 ### 5.2 Part b: the kernel
 
 Title `[VARKA-686] Lower ToLocal through the bucket table: the form TABLE`; branch
-`varka-686b-kernel`. About 800 counted lines. Needs part a and row 684.
+`varka-686b-kernel`. About 785 counted lines. **Written again on 29 December 2026** against local
+branch `varka-690f-plus-days` (5cf37f44f5b), the top of the time zone stack. The sheet reads
+`varka-685c-ladder` (the ladder), `varka-688a-spans` to `varka-688d-int` (the ranges of an operand,
+`VarkaBatchRanges`) and `varka-690a-to-instant` to `varka-690f-plus-days` (the local time nodes).
 
-**B0, the premises.**
+**The gate: this part does not start until the four census cells of part a are read at each width.**
+The lead takes them from the artifact `operator-census-<arch>` of the workflow `Varka width audit`,
+which a push of part a starts, reads them by the second command of 5.1, and writes them in section
+11. An x86 runner gives every width up to its own, so 512 bits needs a runner with AVX-512: the pool
+    gives one now and then, and a run on an EPYC 7763 has 256 and 128 alone.
 
-    grep -n 'enum ZoneForm' -A3 $V/VarkaEmitOptions.java                                      # ONE(0), STEPS_2(2), STEPS_8(8); LADDER after row 685
-    grep -c 'public static boolean pack(' $V/VarkaZoneTable.java; grep -rc 'ZoneForm.TABLE' $V | grep -vc ':0'   # 1 and 0
-    grep -c 'record ToInstant' $V/VarkaVectorIR.java                                          # 0; 1 is a stop (4.9)
-    grep -c 'static int count(' $V/VarkaBatchArgs.java; grep -c 'public static void neutral(Program program, long\[\] args)' $V/VarkaBatchArgs.java   # 1 and 1
-    grep -c 'static void emitToLocal(\|static int laneCalls(' $V/VarkaZoneLowering.java       # 2
-    grep -c 'void emitBatchArgs(' $V/VarkaBodyEmitter.java; grep -c 'batchArgLocal' $V/Slots.java   # 1, and 1 or more
-    grep -c 'private static void emitConstantSpecies(CodeBuilder cb, Lane lane, Analysis analysis)' $V/VarkaVectorWalk.java; grep -c 'private static void emitScalarLanes(CodeBuilder cb, int v, Analysis analysis)' $V/VarkaConversionLowering.java   # 1 and 1
-    grep -c 'default int scratchBytesPerRow() {' $V/VarkaFusedKernel.java; grep -c 'public final int\[\] scalarArgs;' $E/varka/VarkaKernelRunner.java   # 1 and 1
-    git grep -n 'scratchBytesPerRow()' -- sql/catalyst/src sql/core/src                        # every caller of a kernel that sizes its scratch: note them
-    grep -n 'toLocalArgs(\|neutral(\|BatchProgram(' $E/varka/VarkaKernelRunner.java $E/VarkaEvaluatorBase.java   # the fill's two calls, the program's record, and where newRunner builds it
-    git grep -n '\.steps()\|ZoneForm.values()' -- sql/catalyst/src sql/core/src                # every reader of a form's steps: note them; `ZoneForm.values()` in main code is a stop
-    grep -n 'Filler production(' $T/VarkaZoneKernels.java; ls $T/VarkaZoneArgsPropertySuite.java   # one line each
-    grep -c '  test("' $S/VarkaBatchArgRunnerSuite.scala                                      # n: note it
-    dev/varka_matrix.sh --list | grep zoneForm; grep -rn 'zoneForm=STEPS_8' sql/catalyst/src/test sql/core/src/test sql/varka/matrix   # the arms before this part, and every place that lists them: note them
+| where | must read | if it does not |
+| :--- | :--- | :--- |
+| x86, 512 and 256 bits | all four cells `I`, at most 1.0 bytes a row | stop: a gather that boxes, or makes an int gather box, is no form of a kernel. The lead chooses between part e's form at that width and none |
+| x86, 128 bits | `int.MIN` `I`; `long.gather` `F` | `int.MIN` not `I`: stop. `long.gather` `I`: go on, and tell the lead that the flag of 4.7 is too strict there |
+| Arm, 128 bits | `int.MIN` `I`; `long.gather` `I`, with SVE | `long.gather` not `I`: go on, and part c's `gatherFallsBack` answers true for every AArch64 host |
+
+At 128 bits the census has no cell of the two gathers together. The cell `long.gather` has the shape
+the kernel emits: an index stored in an array of one lane group, then the gather.
+
+**What this part settles**, with the reason for each. 4.1, 4.3, 4.4 and 4.5 say the same.
+
+1. **The indices are spilled beside the gather, for every operand.** No kernel holds the indices of
+   a whole batch. An operand may be computed since row 688, and a pass before the loops would
+   compute it twice; the driver of a table's kernel maps no segment; and the `scalarArgs` that was
+   to carry the map holds the int literals of a kernel of two lanes. The spill exists: row 772's
+   `VarkaScratch.lookupSpill()`, the thread's own `int[]`, which `VarkaBodyEmitter.emitLookupSpill`
+   loads once a body. It costs 0.673 against 0.621 ns a row at eight lanes and 0.871 against 0.829
+   at four (4.1). So row 688 needs no part e and no `ZONE_TABLE_OPERAND_REASON`.
+2. **A table over a local time is refused by the plan,** `VarkaKernelPlan.of`, with
+   `Kind.ZONE_LOCAL_FORM` and `ZONE_LOCAL_TABLE_REASON`, the text of `VARKA-690.md` 4.9. Branch
+   `varka-690b-kept` has the same refusal for the step forms, before part c of that row took it
+   away: copy its shape. The compiler (`fitsBudgets`) and the emitter (`planOf`) both ask the plan
+   before a tree is weighed or laid out, so the entry is left to the row path by name and nothing
+   throws. A kernel has one form for every zone node, and this table is indexed by instants. The
+   other way, eight steps for the local nodes of a table kernel, would make `emitted(options)`
+   answer by node and would go when row 693 builds the second table. `LocalLine.toLocalTable`
+   throws, so that a caller that passes the refusal by does not read the default's "no table".
+3. **`steps()` of `TABLE` throws its own text,** and each caller asks for the table first (step 2).
+   `Kernel.steps` is -1 for a table: no batch has fewer changes, so a caller that forgets declines.
+4. **The table is written once, when the runner is built,** and nothing writes it again. The fill
+   skips a table's program: it calls neither `neutral` nor `toLocalArgs`.
+5. **The range test is in `VarkaEvaluatorBase.prepare`,** on the ranges `measure` has just worked
+   out, and not in the runner's fill. `prepare` is where a batch is declined before a kernel is
+   warmed or run, and where part c picks a rung.
+6. **The clamp follows the cast to an int,** where `vechrono` clamps the long: AVX2 has a minimum of
+   ints and none of longs, and check 3 of the proof makes the two equal.
+7. **`TABLE_SCALAR` is not here.** No caller needs it before the measurement, and its arm of the
+   matrix runs every test. It is part e (5.5).
+
+**Taken from `vechrono`** (`main` at ce23bbd: `TableLookup.gather`, `ZoneTable`, `ZoneOffsets`): the
+caller's scratch of one lane group, the order of the calls, the two gathers of one array at offsets
+0 and 1, and the rule that the table is taken only where the range is covered. *Different:* the
+clamp (point 6); one unit; the array is `longArgs`, so the gathers' offset is `first`; a batch
+partly outside the table is declined, where the library works in blocks, since a kernel runs a batch
+whole.
+
+**B0, the premises.** Each prints what its comment says on the merged stack, or the builder stops.
+
+    grep -c 'ONE(0), STEPS_2(2), STEPS_8(8), LADDER(-1);' $V/VarkaEmitOptions.java            # 1
+    grep -c 'public static boolean pack(' $V/VarkaZoneTable.java                              # 1 (part a)
+    grep -c 'public static int count(Zoned node, ZoneForm form)' $V/VarkaBatchArgs.java       # 1
+    grep -c 'private record LocalLine' $V/VarkaBatchArgs.java; grep -c 'ZONE_LOCAL_FORM' $V/VarkaKernelPlan.java   # 1 and 0
+    grep -c 'static int laneCalls(Zoned node, VarkaEmitOptions options)' $V/VarkaZoneLowering.java                 # 1
+    grep -c 'public static int\[\] lookupSpill()' $V/VarkaScratch.java; grep -c 'private static void emitLookupSpill(' $V/VarkaBodyEmitter.java   # 1 and 1
+    grep -c 'private static void emitConstantSpecies(' $V/VarkaVectorWalk.java                # 1
+    grep -c 'private void prepare(ColumnarBatch input)' $E/VarkaEvaluatorBase.java; grep -c 'public int measure(' $E/varka/VarkaBatchRanges.java   # 1 and 1
+    grep -c 'private void fillBatchArgs()' $E/varka/VarkaKernelRunner.java                    # 1
+    git grep -n '\.steps()\|ZoneForm::steps' -- sql/catalyst/src/main sql/core/src/main      # Slots 1, VarkaBatchArgs 1, VarkaZoneLadder 1, VarkaZoneLowering 4, VarkaEvaluatorBase 1, VarkaKernelRunner 1, and VarkaMathContract 2, which is no zone's; one more is a stop
+    git grep -n '\.steps()\|ZoneForm\.values()' -- sql/catalyst/src/test sql/core/src/test   # a test that may meet TABLE, by values() or by the matrix's options, gets a branch for it
+    git grep -n 'VarkaBatchArgs.neutral(' -- sql/catalyst/src sql/core/src                    # every caller: VarkaKernelRunner and VarkaEmitDump may meet a table
 
 **Steps.**
 
-1. `$V/VarkaEmitOptions.java`: `TABLE(-1)` and `TABLE_SCALAR(-1)` after `STEPS_8(8)` in
-   `ZoneForm`, each with a comment: the bucket table of `VarkaZoneTable`, for a batch of any
-   number of changes from 1900 to 2100, read by gathers or by scalar loads of each lane (4.7);
-   `steps()` throws for both (4.4). One sentence more in the `@param zoneForm` text. Each
-   reader of `steps()` that B0 printed tests for a table form first, in its file's step or here.
-2. `$V/VarkaBatchArgs.java`: `count` and the guard of `neutral` (4.4).
-3. `$V/VarkaFusedKernel.java`: `indexMapIntsPerRow()` beside `scratchBytesPerRow()`, with a
-   comment that says what 4.1 says. `$V/Analysis.java`: its count. `$V/VarkaZoneTable.java`:
-   `INDEX_SLACK`, `indexMapInts` and `gatherFallsBack`. `$V/Slots.java`, in `plan`: under a
-   table form a zone node gets an empty `batchArgLocal` and its `zoneTmp` (4.4).
-4. `$V/VarkaVectorWalk.java`: `emitConstantSpecies` is package-private.
-   `$V/VarkaBodyEmitter.java`: `emitBatchArgs` emits no load under a table form; `emitDriver`,
-   in each of its forms, emits under `TABLE` the length check and the index passes (4.3, 4.4).
-   The emitted class answers `indexMapIntsPerRow()` where it answers `scratchBytesPerRow()`.
-   If a driver cannot map a column's segment before its loop methods, stop and report.
-5. `$V/VarkaZoneLowering.java`: `emitToLocalIndex` and `emitToLocalTable` (4.3) and
-   `emitToLocalTableScalar` (4.7), the two arms reached from `emitToLocal` by a switch over
-   the form with no `default`; `laneCalls(TABLE)` is 14 and `laneCalls(TABLE_SCALAR)` is 16.
-6. `$E/varka/VarkaKernelRunner.java` and `$E/VarkaEvaluatorBase.java`: 4.5's last point, and
-   the runner's map (4.1), with a package-private `indexMapLength()` for the tests. The table
-   is written where the runner is built; the fill's table branch comes before the calls B0
-   printed. Each caller of a kernel that B0's `scratchBytesPerRow()` line printed (the
-   warm-up, the replay, `VarkaEmitterFixtures`) passes a map of `indexMapInts` ints.
-7. `$T/VarkaZoneKernels.java`, the filler of `production`: for a kernel of a table form it
-   calls `toLocalTable(longArgs, first)` on every fill and answers its result and
-   `VarkaZoneTable.covers(least, greatest)`. It is the one filler of the sweep, the property
-   suite and the IR fuzzer. `$T/VarkaZoneArgsPropertySuite.java`: its draw of a form includes
-   both table forms, and each test gains their arm. Its oracle there: the fill answers
-   exactly when the zone has a table and `covers`; `steps()` is not read; each row is
-   `VarkaZoneTable.toLocal(args, first, x)` against `java.time`. The step forms' arm stays.
-8. `$TS/VarkaEmitterBudgetSuite.scala`: two rows more, as its row of `STEPS_8`: `TABLE` with
-   14 lane calls and `TABLE_SCALAR` with 16, each with 0 mask calls. Each place B0's last
-   grep printed that lists the arms of `zoneForm` (a pinned list of configurations,
-   `VarkaTestReach.FULL`): add `zoneForm=TABLE` and `zoneForm=TABLE_SCALAR`.
-9. `$T/VarkaZoneTableSuite.java`: tests 8 to 14. `$T/VarkaZoneTableLanesSuite.java`, new,
-   `@VarkaSuite(ownJvm = true)`: test 15. `$S/VarkaBatchArgRunnerSuite.scala`: the eight
-   tests below, over the reference's data.
-10. `docs/sql-varka.md`: in the sentence on `batch-args` that row 682 wrote, add that under
-    the table form a batch with a value before 1900 or from 2100 on runs on Spark's own path.
-11. The matrix run of the commands below. A test that fails under a table form's arm because
-    it asserts the decline of a batch that spans more changes than a step form covers gets
-    this line in `sql/varka/matrix/skips.tsv`, for each arm; any other failure is a stop:
+1. `$V/VarkaEmitOptions.java`: `TABLE(-1)` between `STEPS_8` and `LADDER` in `ZoneForm`. Its
+   comment: the bucket table of `VarkaZoneTable`, for a batch of any number of changes from 1900 to
+   2100. `steps()` throws `VarkaZoneTable.NO_STEPS_REASON`, "the table form has no steps", for
+   `TABLE` and `LADDER_REASON` for `LADDER`. One sentence more in `@param zoneForm`, and one in
+   `zoneStep`'s comment: it does not apply to a table.
+2. The readers of the form in main code. `$V/VarkaBatchArgs.java`: `count` answers
+   `VarkaZoneTable.LONGS` for a `ToLocal` under `TABLE` and throws `illegalState` with
+   `ZONE_LOCAL_TABLE_REASON` for the two other nodes; `neutral` throws `illegalArgument` for a
+   program of `LONGS` longs; `LocalLine.toLocalTable` throws `illegalState`, "no table form reads
+   the local line (VARKA-693)". `$V/Slots.java`, in `plan`: under `TABLE` a zone node has an empty
+   `batchArgLocal` and one `zoneTmp`, so `emitBatchArgs` loads nothing and needs no change; the
+   method's last block gives `lookupSpill` a slot also where `vectorWalk` is true and the body holds
+   a zone node under `TABLE`, once for both uses. It stays last, so no other kernel's slots move.
+3. `$V/VarkaKernelPlan.java`: `Kind.ZONE_LOCAL_FORM` and `ZONE_LOCAL_TABLE_REASON`; in the loop of
+   `of` over the nodes, after `ZONE_OPERAND`, a `ToInstant` or a `ToInstantKept` under `TABLE`.
+4. `$V/VarkaZoneLowering.java`: `emitToLocal` goes to a new `emitToLocalTable` under `TABLE`, before
+   it reads `steps()`: the 14 calls of 4.3. `laneCalls` is 14 for a `ToLocal` under `TABLE`, and
+   throws for the two other nodes, as `count` does. `$V/VarkaVectorWalk.java`: `emitConstantSpecies`
+   loses `private`. `$V/VarkaDescriptors.java` (or where `emitTableLookup` keeps its own): the
+   gather of longs. `$V/VarkaScratch.java`: the comment of `lookupSpill` names its second user and
+   that two gathers may read one spill.
+5. `$E/varka/VarkaBatchRanges.java`: `measure` also works out `insideTable`, read by `public boolean
+   insideTable()`: true unless some operand's range is unknown or some live one is outside
+   `VarkaZoneTable.covers(least, greatest)`. A program with no live row does not count, so a batch
+   of nulls alone is inside. An unknown range leaves `live[p]` false, so it is tested apart.
+6. `$E/varka/VarkaKernelRunner.java`: `BatchProgram` gains a last component `boolean table`, and
+   `fillBatchArgs` passes over a program that has it, before it looks at `ranges.live`.
+   `$E/VarkaEvaluatorBase.java`: `Kernel` gains `boolean table` (its form is `TABLE`) and `boolean
+   tabled` (every program's zone gave a table). `newRunner` sets `steps` to -1 for a table and,
+   where it has `longArgs`, calls `zones[i].toLocalTable(longArgs, first)` for each program.
+   `prepare`, for a forced form: a table's kernel declines with `STATUS_BATCH_ARGS` unless `tabled`
+   and `ranges.insideTable()`; any other as today.
+7. `$T/VarkaEmitDump.java`: a table's program is left as zeros and not given to `neutral`: a change
+   at 0 and two offsets of 0, which run the same instructions.
+8. The tests that meet the new value: "Tests that change", below.
+9. `docs/sql-varka.md`: nothing. No session takes the form before part c.
+10. `sql/varka/matrix/option-classes.tsv`, the line of `zoneForm`: the files that read it now.
+    `m9/rows/686.md`: parts c to e are left. This file's section 11: what was built.
 
-        zoneForm=TABLE	<suite>	<test name>	fails	the table form covers a batch of any number of changes, so the decline this test asserts does not happen
+**Tests that change**, all since `ZoneForm.values()` or a list of forms now holds `TABLE`:
 
-**Tests.** Options from `VarkaMatrixRuns.BASE` with `withZoneForm(ZoneForm.TABLE)`, kernels
-emitted and loaded by `VarkaEmitterFixtures`, a hand table from `VarkaZoneTable.pack` of
-made-up changes, expected rows from `toLocal`, a map of `indexMapInts` ints. "Both forms"
-is `TABLE` and `TABLE_SCALAR`. No test of `VarkaZoneTableSuite` emits at a lane override:
-test 13's verdict is a JIT outcome, and a second species in its JVM spoils it.
+| test | change |
+| :--- | :--- |
+| `VarkaBatchArgsSuite.eachFormHasItsKey` | none in the code: one more form with a key of its own |
+| `VarkaTimestampZoneSuite`, the four helpers that compute `limit`, and their tests over `ZoneForm.values()` | a helper `covered(zone, form, least, greatest)`: for `TABLE` whether `VarkaZoneTable.covers`, else the count against the steps. The tests over the casts to `TIMESTAMP` and over `ts` plus days skip `TABLE`: a forced table leaves them to the row path |
+| `VarkaEmitOptionSuite`, the list of the zone's configurations | `zoneForm=TABLE` after `zoneForm=STEPS_8` |
+| `VarkaEmitterBudgetSuite`, the rows of `ToLocal` | one more, `VarkaMatrix.base.withZoneForm(ZoneForm.TABLE)` |
+| `VarkaZoneLadderSuite.ladderHasNoSteps` | the same for `TABLE`, whose text is not the ladder's |
+| `VarkaBatchArgRunnerSuite.CountingZone` and the other wrapper there | `toLocalTable` delegates: the default would say "no table" |
+
+**New tests.** `VarkaZoneTableSuite` (JUnit 5, `ownJvm`) has part a's; the numbers go on from them.
+Options are `VarkaMatrixRuns.BASE.withZoneForm(ZoneForm.TABLE)`. A hand table comes from
+`VarkaZoneTable.pack`, and the expected row from `VarkaZoneTable.toLocal`, which part a holds to
+`java.time`. No test of this suite emits at a lane override: a second species would spoil test 14.
 
 | # | test | the failure only it catches |
 | ---: | :--- | :--- |
-| 8 | `(toLocal:0 col:0:long)` over a hand table of three changes, in both forms: rows before, at and after each change, at every length of `VarkaEmitterFixtures.LENGTHS`, dense and with nulls | the two gathers crossed; the blend's arms crossed; a row past the last lane group whose index the pass did not write |
-| 9 | in both forms, null rows over storage `Long.MIN_VALUE`, `Long.MAX_VALUE`, `ORIGIN - 1`, `LIMIT + (3L << 39)` and -1, in a `longArgs` that ends with the table: the call returns 0 and throws nothing, null rows are null, live rows are right | an index with no clamp, which the JVM's check turns into an `IndexOutOfBoundsException` and a fallback of every such batch |
-| 10 | `(bit:AND (toLocal:0 col:0:long) lit:0:long)`, and two zone nodes over two columns: the first table starts at `numLiterals`, the second 22964 later, each with its own made-up offsets; the kernel of two nodes answers 2 for `indexMapIntsPerRow()` | a gather whose `offset` forgets the literals or the first table; two programs that share one run of the map |
-| 11 | `count` is 22964 under both forms, a program after it starts that much later, the shape keys of the two forms differ from each other and from each step form's, and `steps()` of both throws | a kernel that reads past its program; two forms sharing a cached class; a reader that takes a table form for `ONE` |
-| 12 | under `TABLE`, `loopDense0`'s bytes and its lane calls are pinned: the 8 calls of the body, none on `VectorMask`, and no `intoArray`; tagged `PinsDefaults` | a lowering that grows unseen; the index computed again in the body |
-| 13 | after 30000 calls of 1024 rows with one map, 1000 more calls allocate under one byte a row (`ThreadMXBean.getThreadAllocatedBytes`, as `VarkaAssemblySuite` measures), tagged `C2Code`; the form is `TABLE` where `gatherFallsBack(VarkaHostIsa.host())` is false and `TABLE_SCALAR` where it is true | a gather that boxes, the second int species of fact 6; a kernel that allocates its map; a lane read that boxes |
-| 14 | a `TABLE` kernel called with a map one int shorter than `indexMapInts(1, length)` throws `IllegalArgumentException` whose text holds both lengths, and runs with one of that length whose first `length` ints are -1; a `TABLE_SCALAR` kernel and a `STEPS_2` kernel answer 0 for `indexMapIntsPerRow()` and run with an empty array; `gatherFallsBack` is true for an `aarch64` reading whose list has no `sve`, false with `sve` and for a list not read, and `twoLaneMasksFallBack`'s answer for an x86 reading | a short map that becomes an `ArrayIndexOutOfBoundsException` and a fallback with a misleading cause; a pass that leaves an int of the batch unwritten; a gather on a host with none |
-| 15 | in `VarkaZoneTableLanesSuite`: both forms at a lane override of four and of two, emitted and run where `VarkaSpeciesGuard` allows, else emitted and verified: the rows of test 8 | a slip that only one width shows |
+| 8 | the kernel of `ToLocal(col)` over a hand table of three changes answers before, at and after each, at every length of `VarkaEmitterFixtures.LENGTHS`, with no null, some and all | the two gathers crossed, or the blend's arms; an epilogue that reads another group's spill |
+| 9 | null rows that hold `Long.MIN_VALUE`, `Long.MAX_VALUE`, `ORIGIN - 1`, `LIMIT + 3 * 2^39` and -1, in a `longArgs` that ends with the table: status 0, no exception, live rows right | an index with no clamp, which the JVM's check turns into an exception and the runner into a fallback of the batch |
+| 10 | a literal before the table and two zone nodes over two columns, each zone with offsets of its own: the first program starts at `numLiterals`, the second 22964 later | a gather whose offset forgets the literals or the first table; two nodes that read one spill at once |
+| 11 | a kernel of two lanes: `NarrowLane(ToLocal(col))` beside an int sum with an int literal | a table kernel that takes `scalarArgs` or the int lane's species for its own |
+| 12 | `ToLocal` over `col + literal` and over `greatest` of two columns | an index taken from a column where the operand is a value |
+| 13 | `count` is 22964; `steps()` throws the table's text; `neutral` refuses the program; `VarkaKernelPlan.of` refuses `ToInstant` by each rule and `ToInstantKept`, alone and beside a `ToLocal`, by `ZONE_LOCAL_FORM`; `dataOf(ToInstant, zone).toLocalTable` throws | a table of instants read by local times: wrong by the offset near a change, and no batch declines |
+| 14 | after a warm-up, 1000 calls of 1024 rows allocate under a byte a row by `VarkaAllocationSampler`; tagged `C2Code`, and only where `VarkaKernelPlan.twoLaneMasksFallBack(VarkaHostIsa.host())` is false | a gather that boxes in a kernel; a spill made in the body |
+| 15 | `loopDense0` at the defaults: its bytes, 14 lane calls, two `fromArray`, one `intoArray`; tagged `PinsDefaults` | a lowering that grows unseen; an index worked out once for each gather |
+| 16 | `VarkaZoneTableLanesSuite`, new, `ownJvm`: test 8 at lane overrides of two, four and eight, run where `VarkaSpeciesGuard` allows and verified elsewhere | a slip that one width alone shows |
 
-Added to `VarkaBatchArgRunnerSuite` (ScalaTest; the forced form is `TABLE`, and the first
-test runs under `TABLE_SCALAR` too):
+In `VarkaBatchArgRunnerSuite`, under `withTask(ZoneForm.TABLE)`; a forced table is no rung, so these
+use `assertServed` and `assertDeclined`, not `servedBy`:
 
 | test | the failure only it catches |
 | :--- | :--- |
-| ten years of instants in no order under `America/Los_Angeles`, one row in ten null: every batch is answered as the reference answers, and `batch-args` is 0 | a table that is not written, or written once for the wrong zone |
-| a batch with a live instant of July 2100, and one with a live instant of 1899: declined, `batch-args` counts each, and the rows come from Spark's path and are right | a clamped index used for a live row: the spare bucket holds December 2099's offset, an hour off in July |
-| a batch of null rows alone between two live batches: the third batch's rows are right | `neutral` writing steps over the table |
-| batches of 64, 4096, 64 and 10000 rows through one runner: each is answered as the reference answers, and after each `indexMapLength()` is `indexMapInts(1, n)` with `n` the longest batch so far | a map sized once to the first batch; a map taken anew for each batch |
-| the runner's `longArgs` is `numLiterals + 22964` longs; two runners of one shape under two zones each answer their own zone | a table shared by two tasks |
-| the warm-up's kernel call sees the table, and a forced kernel failure's reproduction file, under one megabyte, replays to the same rows | a warm-up or a replay over an empty table |
-| a zone data whose `toLocalTable` answers false: every batch declines and no row is wrong | a kernel run over a table that was never written |
-| null rows over poison storage (`VarkaEmitterFixtures.makeLongInput`): no fallback, live rows right; run with the memory sanitizer too | a null row's storage that reaches the range or leaves the table |
+| ten years of `America/Los_Angeles` in no order, a third of the rows null, are served, by `VarkaChronoZone.PROVIDER` too | a table that is not written, or one for another zone |
+| a live row of July 2100 declines its batch, and so does one of 1899; the same rows null are served; a microsecond inside each end is served | a clamped index used for a live row; `insideTable` that counts a null row |
+| a batch of nulls alone between two live ones: the third is right | a fill that writes over the table |
+| two runners of one shape under two zones each answer by their own | a table shared between tasks |
+| a zone whose `toLocalTable` is false: every batch declines, `batch-args` counts each, and no emission failure is counted | a kernel run over a table that was never written |
+| a computed operand that `measure` calls unknown declines | an unknown range that reads as "no live row" and so as inside |
+| a failed kernel's reproduction holds the table, is under 1 MB, and replays to the same class | a replay over an empty table |
 
-**Commands**, in order.
+**Planted faults.** Each is one edit after the commit, run and reverted; without a local JVM the
+lead runs them on a scratch branch, and until then the Outcome says they are owed.
 
-    flock "$VARKA_HEAVY_LOCK" build/sbt 'catalyst/Test/compile' 'sql/Test/compile'            # [success]
-    flock "$VARKA_HEAVY_LOCK" build/sbt 'catalyst/testOnly *VarkaZoneTableSuite *VarkaZoneTableLanesSuite *VarkaZoneArgsPropertySuite *VarkaTwoLaneConditionSuite *VarkaBatchArgsSuite *VarkaEmitterZoneSuite *VarkaEmitterBudgetSuite *VarkaEmitOptionSuite *VarkaMatrixSuite *VarkaZoneSweepSuite *VarkaIrFuzzSuite'
-        # no line with FAILED or Failed: [1-9]; VarkaZoneTableSuite's 14 tests and VarkaZoneTableLanesSuite's 1 are among the passed
-    flock "$VARKA_HEAVY_LOCK" build/sbt 'sql/testOnly *VarkaBatchArgRunnerSuite *VarkaEvaluatorComponentsSuite'
-        # VarkaBatchArgRunnerSuite: Tests: succeeded n + 8 of its own, failed 0, canceled 0
-    flock "$VARKA_HEAVY_LOCK" build/sbt 'set LocalProject("sql") / Test / javaOptions += "-Dvarka.sanitizeMemory=true"' 'sql/testOnly *VarkaBatchArgRunnerSuite'   # failed 0, canceled 0
-    dev/varka_matrix.sh --list | grep zoneForm                                                # B0's arms, zoneForm=TABLE and zoneForm=TABLE_SCALAR
-    dev/varka_matrix.sh --config zoneForm=TABLE --config zoneForm=TABLE_SCALAR --module sql --suites VarkaTimestampZoneSuite,VarkaBatchArgRunnerSuite   # passes, or fails only in tests that step 11 gives a line
-    dev/varka_emit.sh "hour(ts)" --columns ts:timestamp --zone America/Los_Angeles --options zoneForm=TABLE   # FusedOutput(0); note loopDense0's bytes and calls
-    dev/varka_regen_generated.sh
-    git diff --exit-code -- sql/varka/emitted_bytes.json sql/varka/coverage.json sql/varka/width_audit.json   # exit 0
-    python3 dev/varka_push_check.py                                                           # exit 0
+| fault | must fail |
+| :--- | :--- |
+| the call of `min` left out | 9, by an `IndexOutOfBoundsException` |
+| `first` and `first + 1` swapped | 8, on every row |
+| `LT` for `GE` | 8, on both sides of each change |
+| `insideTable` always true | the runner's test of July 2100, by an hour |
+| the table's branch of `fillBatchArgs` left out | the runner's first test: `toLocalArgs` is asked for -1 steps |
+| the refusal left out of `VarkaKernelPlan.of` | 13 |
 
-**Planted faults:** call 4 of 4.3 left out (test 9 fails by an exception); `first` and `first
-+ 1` swapped between the two gathers (test 8 fails on every row); the `covers` test left out
-of the runner's fill (the July 2100 test fails on wrong rows); the table branch of the fill
-moved after the call of `neutral` (the all-null test fails by `neutral`'s guard); the pass's
-rows past the last lane group left out (test 14 fails by an exception on a -1, test 8 on
-rows at the lengths that are no multiple of a lane group); the runner's map taken once and
-never grown (the test of four batch lengths fails by the kernel's named throw).
+**What GitHub runs.** The pull request's Build has every suite above. The lead dispatches the option
+matrix, which adds the arm `zoneForm=TABLE` by itself, since the diff adds a value, and runs every
+test under it. There the coverage rows with a node of local times are left to the row path:
+`CAST(ntzy AS TIMESTAMP)`, `CAST(dy AS TIMESTAMP)`, the two sums `ltzy + INTERVAL`, and the two
+conditions over those casts. Tests fail by design for two reasons, and each such test gets a line in
+`sql/varka/matrix/skips.tsv` with its own:
 
-**Done when** the commands print as above, the faults fail as named, and the size count
-is under 900; if it passes 850, move test 15 and the reproduction test to part c. **Not
-here:** no change to the ladder or to a default, no entry in `pinnedArms`, no table for a
-local time, no benchmark.
+- *A test wants a node of local times fused.* Found by reading: tests of those rows in
+  `VarkaCoverageSuite`, `VarkaCoverageHarnessSuite` and `VarkaCoverageDifferentialSuite`;
+  `VarkaLaneTypeSuite`; in `VarkaZoneCompilerSuite` `literalOfDays`, `castOfNtz` and `castOfDate`,
+  which compile under the matrix's options; and in `VarkaTimestampZoneQuerySuite` the test of the
+  verbose `EXPLAIN`, whose reason is now the plan's and not the host's.
+- *A test wants a decline that the table answers.* `VarkaTimestampZoneQuerySuite`, "a null under an
+  old default takes that batch to the row engine by name": 1970 to 2021 is inside the table. Its
+  line says "the table covers a batch of any number of changes".
 
-### 5.3 Part c: the ladder's last form, and the sweep
+    zoneForm=TABLE	<suite>	<test name>	fails	the table is of the instant line, so a node of local times is refused under it until VARKA-693
+
+The group gets a line in `dev/varka_ops/accepted.tsv` with their count. The list is from reading,
+with no run: a failure of either kind that it lacks is added, and one for any other reason is a
+stop. The run gives the number of lines; 45 are in the estimate, and over 80 is a question for the
+lead: point 2's other way needs none of the first kind.
+
+**Generated files owed:** none may move. `emitted_bytes.json`, `coverage.json` and
+`width_audit.json` are of the defaults, which this part does not touch; a change in one is a stop.
+
+**Size.** Main code 260, `VarkaZoneTableSuite` 220, the lanes suite 60, the runner suite 110, the
+other suites 60, the matrix files 50, plans 25: about 785. **Cut line:** above 900, the lanes suite
+and the reproduction's test go to part c, in that order.
+
+**Done when** Build and the matrix are green, the generated files stand, the size is under 1000, and
+the Outcome holds test 15's bytes and the count of skip lines. **Not here:** no rung, no change to a
+default, no `gatherFallsBack`, no `TABLE_SCALAR`, no benchmark.
+
+### 5.3 Part c: the ladder's last form, and every zone
 
 Title `[VARKA-686] Make the table the ladder's last form, and sweep it in every zone`; branch
-`varka-686c-ladder`. About 430 counted lines. Needs part b and row 685.
+`varka-686c-ladder`. About 560 counted lines. Needs part b, and nothing of row 684. **Written again
+on 29 December 2026** against `varka-690f-plus-days`; the ladder is `varka-685c-ladder`'s.
+
+**What this part settles.**
+
+1. **`TABLE` is the last of `VarkaZoneLadder.RUNGS`, and `ADMISSION` stays `STEPS_8`,** the rung
+   with the most lane calls: 18 against the table's 14. So the plan admits what it admits today and
+   no generated file moves. The steps of the rungs are read from the step forms alone.
+2. **`rung(changes, widest)` stays the rule of the steps, and the table is asked for after it.** The
+   least step form that covers a batch is taken; only where none does, and the batch is inside the
+   table, the table. The evaluator decides that, since the count of changes does not say where the
+   batch is. There is no `tableFromChanges`: the steps win at eight changes in both of `vechrono`'s
+   runs, 0.70 against 1.92 ns a value on an EPYC 7763 and 0.41 against 0.85 on a Xeon 8573C
+   (`fouryears`, 8 changes; `shapes-and-table-2-epyc7763-2026-12-25.txt` and
+   `shapes-and-table-xeon8573c-2026-12-25.txt`), and `ZoneOffsets.choose` has the same rule. A
+   constant that says 9 everywhere is one more name for "no step form covers"; row 691 adds a
+   threshold if its kernels cross lower.
+3. **`widest` is the last step rung,** `STEPS_2` or `STEPS_8`, as today. Whether there is a table is
+   a second answer, `VarkaZoneLadder.table(maskedTwoLanes, gatherFallsBack, readsLocalLine)`, true
+   where all three are false. It takes facts and reads no host, so a test states every case on any
+   machine.
+   - `maskedTwoLanes` is the session's `declineTwoLaneConditions()`, resolved on the driver.
+   - `gatherFallsBack` is `VarkaZoneTable.gatherFallsBack(VarkaHostIsa.host())` on the executor
+     (4.7).
+   - `readsLocalLine` is `VarkaBatchArgs.readsLocalLine(outputs)`: some zone node is not a
+     `ToLocal`. Such a kernel stops at the widest step form, for its fields too: one form serves
+     every node.
+4. **A gather that is compiled but slow needs no rule.** Past eight changes the other choice is the
+   row path. On the EPYC 7763, whose gather is microcoded, two gathers cost 1.9 ns a value, one load
+   a lane 2.6, and `java.time` about 20 (the same runs). Row 691 may still pick another table form
+   there.
+5. **The evaluator makes a kernel for the table only where it may run one,** so `anyRunner`, which
+   builds the first kernel it can, never asks the emitter for a form the plan refuses.
+6. **A table does not stand in for a step form that is warming.** `kernelReady` goes over the step
+   rungs, as today. A year must not run the slower form for as long as its own is cold, and the loop
+   then needs no range test. A table's kernel that is itself cold sends its batches to the row path,
+   counted as the warm-up's.
+7. **A table that fails to emit takes the batches that need it to the row path** by
+   `batchHasKernel`, counted once as an emission failure; the step forms go on serving. A step rung
+   that fails still gives way to a wider step rung, not to the table.
 
 **B0, the premises.**
 
-    grep -c 'TABLE(-1)' $V/VarkaEmitOptions.java                                              # 1
-    git grep -n 'LADDER\|RUNGS\|widest' -- sql/catalyst/src/main sql/core/src/main            # row 685's VarkaZoneLadder and its readers; nothing is a stop
-    git grep -n 'ZoneForm.STEPS_8' -- sql/catalyst/src/main sql/core/src/main                 # among them the ladder's forms in order, and its cover test
-    grep -c '@Test' $T/VarkaZoneSweepSuite.java; grep -c '@Test' $T/VarkaZonePlantedFaultSuite.java; grep -c '@Test' $T/VarkaZoneArgsPropertySuite.java   # n1, n2 and n4
-    grep -c '  test("' $S/VarkaTimestampZoneSuite.scala                                       # n3
-    grep -n 'no order' $S/VarkaTimestampZoneSuite.scala                                       # row 657's fixture, and row 685's test of the form a batch runs
+    grep -c 'STEPS_8(8), TABLE(-1), LADDER(-1)' $V/VarkaEmitOptions.java                      # 1
+    grep -c 'public boolean insideTable()' $E/varka/VarkaBatchRanges.java                     # 1
+    grep -c 'public static final ZoneForm ADMISSION = ZoneForm.STEPS_8;' $V/VarkaZoneLadder.java; grep -c 'public static int rung(int changes, int widest)' $V/VarkaZoneLadder.java   # 1 and 1
+    grep -c 'private void takeRung(int need)' $E/VarkaEvaluatorBase.java                      # 1
+    git grep -n 'VarkaZoneLadder' -- sql/catalyst/src/main sql/core/src/main                  # every reader of the rungs: a use of RUNGS not named in the steps is a stop
+    git grep -n 'VarkaZoneLadder.RUNGS' -- sql/catalyst/src/test sql/core/src/test            # each is in the table of tests below, or is one more to change
+    git grep -n 'assertDeclined\|STATUS_BATCH_ARGS\|"batch-args"' -- sql/core/src/test             # every decline a test asserts: see the rule under the tests that change
+    git grep -n 'Form.lead(.*BatchCheck.ALL_FALL_BACK' -- sql/core/src/test/java             # seven lines: four become the check of step 6
 
 **Steps.**
 
-1. The ladder (4.8), at the lines B0 printed: `TABLE` is the last of `VarkaZoneLadder.RUNGS`;
-   `widest` stops below it where `VarkaZoneTable.gatherFallsBack(VarkaHostIsa.host())`, read
-   once when the evaluator is built, and `TABLE_SCALAR` is no rung (4.7: row 691 decides);
-   its cover test, which reads no `steps()` of `TABLE`
-   (4.4); `tableFromChanges` of the preferred long species' lane count. `emitted` does not
-   change. If the ladder is no ordered list of forms with a cover test for each, stop and
-   report its shape: this plan was written beside a draft of row 685's.
-2. `$T/VarkaZoneKernels.java`: `forms()`, the three step forms, `TABLE_SCALAR`, and `TABLE`
-   where the host's flag is false. `sweep` runs a table form over a run of eight changes as
-   one batch, as it runs `STEPS_8`; a batch the table does not cover must be declined by the
-   filler.
-3. `$T/VarkaZoneSweepSuite.java`: each test "in each form" takes `forms()`, the test that
-   every form gives the same rows compares the table forms too, and the first two tests below.
-4. `$T/VarkaZoneFaults.java` and `$T/VarkaZonePlantedFaultSuite.java`: the next three tests.
-5. `$S/VarkaTimestampZoneSuite.scala`: the last three tests, over row 657's four entries.
-6. Row 686 of `m9/PLAN.md`: part d is left.
+1. `$V/VarkaZoneTable.java`: `gatherFallsBack(VarkaHostIsa.Reading host)`, as 4.7 has it.
+   `$V/VarkaHostIsa.java` needs nothing: `AARCH64` and `hasFeature` are open to the package.
+2. `$V/VarkaBatchArgs.java`: `readsLocalLine(List<VarkaVectorIR> outputs)`, beside `zonesNeeded`.
+3. `$V/VarkaZoneLadder.java`: `RUNGS`, the array of steps, `widest` by the form's name, `table`, and
+   the class comment: the ladder's last form is taken by the range, not by a count.
+4. `$E/VarkaEvaluatorBase.java`. In `plan()`: `table`, a field, and `kernels` over `RUNGS` without
+   `TABLE` where it is false; it is the last, so no index moves. In `takeRung`: where `rung(need,
+   widest)` is -1, a new `takeTable()`, in this order. It declines with `STATUS_BATCH_ARGS` unless
+   `table` and `ranges.insideTable()`. It makes the table's kernel the current one and calls
+   `runnerOf`. A null runner is a failed emission: it returns, and `batchHasKernel` sends the batch
+   to the row path, as for a step form (point 7). A runner that is there and not `tabled` declines
+   with `STATUS_BATCH_ARGS`. `need` is `NOT_COVERED` for a batch near an end of a long, which is
+   never inside. The comments of `takeRung` and `kernelReady` say points 6 and 7.
+5. `$E/VarkaExecMetrics.java`: no code. `RUNGS` gives the metric `numZoneFormBatches[TABLE]` and its
+   text. `docs/sql-varka.md`, three places: the paragraph on the forms ("none, two or eight" and the
+   count of classes a task looks up, now four); "What goes to the row engine", where a batch of more
+   than eight changes goes there only if a value is before 1900 or from 2100 on, if the kernel also
+   reads a local time, or if the host compiles no gather; and the metrics' list with the text of
+   `batch-args`.
+6. The baselines of row 655. `VarkaTimestampBaselineBase` gets `static BatchCheck
+   instantsOverTenYears()`: `ALL_FALL_BACK` where
+   `VarkaZoneTable.gatherFallsBack(VarkaHostIsa.host())`, else `KERNEL`. `hour`, `minute` and
+   `second` of `VarkaTimestampFieldsBaselineBenchmark` and `CAST(ts@ AS DATE)` of the casts' class
+   take it. The casts to `TIMESTAMP` and `ts` plus a day keep `ALL_FALL_BACK`. The class comments
+   that say the ten years span more changes than a form covers say which forms.
+7. The tests. `m9/rows/686.md` and section 11.
+
+**Tests that change:**
+
+| test | change |
+| :--- | :--- |
+| `VarkaZoneLadderSuite` | the steps rise over the rungs but the last, which is `TABLE`; `ADMISSION` is the last step rung; `rung` of nine changes is still -1; new: `table` for the eight cases of its three facts, `gatherFallsBack` for readings made by hand (x86 at two lanes is the host's own answer; `aarch64` with `sve`, without it, and with a list not read) |
+| `VarkaBatchArgsSuite.theFormSizesTheProgram`, `VarkaChronoZoneSuite`, `VarkaEmitterZoneSuite` (`forms()` and the cap), `VarkaLocalLineSuite` (`forms()`) | over the step forms alone, by a list `VarkaZoneLadderSuite` and they share: `RUNGS` without `TABLE` |
+| `VarkaEmittedBytesSuite`, "every rung of the ladder emits every zoned shape" | a shape with a node of local times is left out under `TABLE` |
+| `VarkaEmitterBudgetSuite`, the product of `RUNGS` and the local time nodes | without `TABLE` |
+| `VarkaBatchArgRunnerSuite`, "the least form that covers it": nine changes | served, on rung 3, where the host's flag is false; declined where it is true. The test of a session at two lanes and that of local times still decline, unchanged |
+| `VarkaKernelEvaluatorSuite`, "build no class twice" | one more entry, `Nil`: three small batches never emit the table |
+| `VarkaTimestampZoneSuite`: `ladderDeclinesTenYears`, `computedFieldDeclinesTenYears`, `stepsAreTheLimit`, `daysOnAcrossTheChanges`, part b's `covered` | the first two are served, renamed, where the flag is false; the next two are over the step forms; `covered` knows the ladder. The helpers of the two casts to `TIMESTAMP` and of `ts` plus days read a local time: under the ladder their limit is the steps of `ADMISSION`, not of the last rung, which has none |
+| `VarkaTimestampZoneQuerySuite`, the metrics' test | `numZoneFormBatches[TABLE]` is 0 for its three batches |
+| `VarkaTimestampZoneQuerySuite`, "a null under an old default takes that batch to the row engine by name" | its batch spans 1970 to 2021, which the table covers: the default becomes one of 1890, so the test still holds the decline by name on every host; and a second query with the default of 1970 is served by `TABLE` where the flag is false. Its line in `skips.tsv` goes, with one from the count in `accepted.tsv` |
+
+A test whose answer follows the host asserts both sides, by `gatherFallsBack`, and skips on neither.
+The table above is from reading, with no run. The rule for a test it lacks: a decline under the
+ladder of more than eight changes, inside 1900 to 2100, over instants alone, becomes served or
+declined by the host's flag. A test of a forced step form, of a local time, or of the ends of a long
+stays as it is. Any other test that turns red is a stop.
+
+**New tests.**
 
 | suite | test | the failure only it catches |
 | :--- | :--- | :--- |
-| sweep | each table form of `forms()` answers one instant of every bucket, in no order, as `java.time` answers, for every set of rules | a bucket that only a batch spread over the whole table reads |
-| sweep | the table form declines a batch with an instant before 1900, and one with the first microsecond of 2100, and answers one that ends a microsecond before 2100 | a range test one bucket or one microsecond off |
-| planted | a table whose changes are one microsecond late fails at the change itself | a sweep that skips the instant of a change |
-| planted | a table with its two offsets swapped fails on both sides of a change | a check that passes on rows that cross no change |
-| planted | a table left from another zone fails the sweep (a filler that writes the first zone's table alone) | a table not written for the zone at hand |
-| Spark | ten years of instants in no order under `America/Los_Angeles`, one row in ten null: the rows are Spark's; where the host's flag (4.7) is false no batch declines, and where it is true every batch declines with `batch-args` (or, where row 689 refuses the kernel there, none is compiled) | G2's item; and a gather taken by the ladder on a host with none |
-| Spark | a year of instants in no order builds no table kernel, by the observable of row 685's test | a ladder that takes the table before the steps |
-| Spark | ten years in no order with a live instant of July 2100 in each batch: the rows are Spark's and every batch declines | a batch outside the table answered from a clamped bucket |
+| `VarkaZoneTableSuite` | the kernel over the table of each set of rules of `VarkaChronoZoneFixtures`: one instant of every bucket, in no order, and a microsecond each side of every change, as one batch, against `java.time` | a bucket read rightly by `toLocal` and wrongly by a gather, in a zone no other test takes |
+| `VarkaBatchArgRunnerSuite` | under the ladder, one task: a year, ten years, a week, ten years take rungs 1, 3, 0, 3; the table's class is looked up once | a ladder that stays on the table, or builds it for each batch |
+| the same | under the ladder ten years with a live row of July 2100 decline, and four years across 2100 are served by steps | a batch outside answered from a clamped bucket; a table asked for before the steps |
+| the same | a kernel of a `ToLocal` and a `ToInstant` over ten years declines by `batch-args`, and `emissionFailures` is 0 | a ladder that asks the plan for a form it refuses |
+| the same | a zone with no table: ten years decline by `batch-args`, a year is served | a table's kernel run over zeros |
+| the same | with an emission that fails, ten years take the row path twice, one emission failure and no `batch-args` are counted, and a week is served | a failed table that takes the other forms with it, or that is counted as a decline |
+| the same | while `STEPS_2` is cold and the table is warm, a year waits | a year that runs on the table |
+| `VarkaTimestampZoneQuerySuite` | ten years of `America/Los_Angeles` in no order, one row in ten null, `hour`, `minute`, `second` and `CAST(ts AS DATE)`: Spark's rows; no batch declines and `numZoneFormBatches[TABLE]` counts each, or, where the flag is true, each declines | G2's item 2; a metric that is registered and never counted |
 
-**Commands**, in order.
+**Planted faults**, run and reported as in part b:
 
-    flock "$VARKA_HEAVY_LOCK" build/sbt 'catalyst/testOnly *VarkaZoneSweepSuite *VarkaZonePlantedFaultSuite *VarkaZoneTableSuite *VarkaZoneArgsPropertySuite'
-        # [info] Passed: Total n1 + n2 + n4 + 19, Failed 0, Errors 0; note the sweep's printed time
-    flock "$VARKA_HEAVY_LOCK" build/sbt 'set LocalProject("catalyst") / Test / javaOptions += "-Dvarka.sanitizeMemory=true"' 'catalyst/testOnly *VarkaZoneSweepSuite *VarkaZoneTableSuite'   # Failed 0, Errors 0
-    flock "$VARKA_HEAVY_LOCK" build/sbt 'set LocalProject("catalyst") / Test / javaOptions ++= Seq("-XX:UseAVX=2", "-XX:MaxVectorSize=16")' 'catalyst/testOnly *VarkaZoneSweepSuite *VarkaZoneTableSuite'   # Failed 0, Errors 0: two lanes, where forms() has no TABLE
-    flock "$VARKA_HEAVY_LOCK" build/sbt 'sql/testOnly *VarkaTimestampZoneSuite'               # Tests: succeeded n3 + 3, failed 0, canceled 0
-    flock "$VARKA_HEAVY_LOCK" build/sbt 'set LocalProject("sql") / Test / javaOptions += "-Dvarka.sanitizeMemory=true"' 'sql/testOnly *VarkaTimestampZoneSuite'
-    flock "$VARKA_HEAVY_LOCK" build/sbt 'set LocalProject("sql") / Test / javaOptions ++= Seq("-XX:UseAVX=2", "-XX:MaxVectorSize=16")' 'sql/testOnly *VarkaTimestampZoneSuite'
-        # both: succeeded n3 + 3, failed 0, canceled 0
-    dev/varka_regen_generated.sh
-    git diff --exit-code -- sql/varka/emitted_bytes.json sql/varka/coverage.json sql/varka/width_audit.json   # exit 0
-    python3 dev/varka_push_check.py                                                           # exit 0
+| fault | must fail |
+| :--- | :--- |
+| `TABLE` before `STEPS_8` in `RUNGS` | `VarkaZoneLadderSuite`; the runner's sequence of rungs |
+| `table` that ignores `gatherFallsBack` | the eight cases, on any host |
+| `covers` with `<=` at `LIMIT` | part a's test of `covers` |
+| `takeTable` without `insideTable` | the July 2100 test, on rows an hour off |
+| `readsLocalLine` always false | the mixed kernel's test: one emission failure, and no `batch-args` |
+| `kernelReady`'s loop taken to the last kernel | the test of a warm table beside a cold `STEPS_2` |
 
-**Planted faults:** `TABLE` before `STEPS_8` in the ladder, and `tableFromChanges` returning
-2 (the year test fails for each); the host's flag ignored (the ten-year test fails in the
-two-lane run); `covers` with `<=` for `<` at `LIMIT` (the sweep's range test fails).
+**What GitHub runs.** Build at 256 or 512 bits, by the runner, with the baselines' queries suites,
+which fail if step 6 is wrong; the option matrix; and `Varka width audit` on Arm. No workflow runs
+these suites at two lanes on x86: there the eight cases of `table` stand for the host, and part d's
+128-bit run is the first to meet it.
 
-**Done when** the commands print as above, the faults fail as named, and the Outcome holds
-the sweep's time before and after. **Not here:** no change to a step form, no new status, no
-default but the ladder's last form.
+**Generated files owed:** none may move, by point 1. The committed results of the two baseline
+classes keep ten-year sections that timed the fallback; row 691 runs those classes again.
+
+**Size.** Main code 120, tests 340, the baselines 25, docs 35, plans 40: about 560. **Cut line:**
+above 900, the every-zone kernel test goes to part d.
+
+**Done when** Build and the matrix are green, ten years decline no batch where the flag is false,
+and the Outcome holds the time of the every-zone test. **What row 684 owes this row,** since its
+sweep is not built: `TABLE` among the forms its sweep, property suite and planted faults run, by the
+test of the form that part b's `covered` has. **Not here:** no change to a step form, no new status,
+no table of the local line (row 693), no threshold (row 691).
 
 ### 5.4 Part d: the measurement and the close
 
 Title `[VARKA-686] Measure the packed table against three gathers and the steps`; branch
-`varka-686d-measure`. About 320 counted lines. Needs part c. The lead dispatches the timed
+`varka-686d-measure`. About 320 counted lines. Needs parts c and e. The lead dispatches the timed
 runs; a builder commits what comes back.
 
 **B0.** With `B=sql/catalyst/src/test/java/org/apache/spark/sql`: `ls
@@ -888,8 +1030,8 @@ $B/VarkaBenchmarkBase.java` and `grep -c 'TABLE(-1)' $V/VarkaEmitOptions.java` p
    minimums (`python3 dev/varka_bench_diff.py --within <file> --ab "<A>" "<B>"`).
 3. `sql/varka/skills/vector-api-and-width.md`: a new `##` section on the index-map gather of
    a long array: its `int[]`, its second int species and the census, its index check, two
-   lanes, SVE, the whole batch's map, and the measured losses of 4.1 with their files. Then
-   `python3 dev/varka_toc.py SKILLS.md --from sql/varka/skills`.
+   lanes, SVE, the whole batch's indices first, and the measured losses of 4.1 with their files.
+   Then `python3 dev/varka_toc.py SKILLS.md --from sql/varka/skills`.
 4. This file's section 11 with every prediction scored, and row 686's line: `**Done**`.
 
 **Commands.**
@@ -900,9 +1042,114 @@ $B/VarkaBenchmarkBase.java` and `grep -c 'TABLE(-1)' $V/VarkaEmitOptions.java` p
 
 **Done when** the dry run passes, both widths' results are committed, and each prediction of
 section 7 has a score. **Not here:** no timed run on a shared laptop, no change to main code
-or to `tableFromChanges` (row 691's), no number in a document that no results file holds.
+and no threshold (row 691's), no number in a document that no results file holds.
+
+### 5.5 Part e: the form with no gather, `TABLE_SCALAR`
+
+Title `[VARKA-686] Read the zone table by one load a lane where no gather compiles`; branch
+`varka-686e-scalar`. About 330 counted lines. After part c and before part d, which measures it. It
+was in part b until 29 December 2026 (5.2, point 7). This is an outline and not yet a sheet: its B0,
+steps and cut line are written when part c is built. Its price beyond the code is a second arm of
+the matrix that runs every test.
+
+- **The form** is 4.7's: the bucket table, read by `VarkaZoneTable.toLocal` for each lane.
+  `vechrono` has measured two shapes of it. At two lanes `TableLookup.offset` puts lane 0 in by
+  `broadcast` and lane 1 by `withLane`: 1.5 to 1.7 ns a value on an EPYC 9V74 at 128 bits, against
+  about 16 for `java.time`. Going through a `long[]` costs 3.6 to 3.7
+  (`all-forms-128bit-2-epyc9v74-2026-12-25.txt`). *Taken:* the first shape, for every lane count:
+  `broadcast` of lane 0, then `withLane`. It needs no array.
+- **Files.** `VarkaEmitOptions`: `TABLE_SCALAR(-1)` after `TABLE`. A method `ZoneForm.table()`, true
+  for both, in place of each `== TABLE` of parts b and c but the ladder's: `count`, `neutral`,
+  `Slots.plan` (no spill), the plan's refusal, `Kernel.table`.
+  `VarkaZoneLowering.emitToLocalTableScalar`, with `laneCalls` of twice the baked lane count.
+  `VarkaKernelPlan.of`: with no baked lane count the form is refused as a per-lane call is,
+  `Kind.MATH_CALL` with a text of its own.
+- **Tests.** Tests 8 to 13 and 16 of part b take both table forms; `VarkaTimestampZoneSuite` runs it
+  through `ZoneForm.values()`; test 14 runs it on every host, for a lane read that boxes. Planted
+  fault: lane 0's value in every lane (test 8). The matrix gains the arm `zoneForm=TABLE_SCALAR` and
+  as many skip lines as `TABLE` has.
+- **Not here:** no rung. Row 691 puts it on the ladder at two lanes on x86 if its kernel beats the
+  row path (P12), and the library's numbers say to expect it.
+
+### 5.6 Part f: the index map of a plain column
+
+Title `[VARKA-686] Write a column's gather indices before the loops, in an index map`; branch
+`varka-686f-index-map`, on part c. The owner's answer of 30 December 2026 (section 9). Parts b and c
+stay as built: theirs is the form a computed operand keeps.
+
+**The design.**
+
+1. **What it is.** For each row, twice its instant's clamped bucket: calls 1 to 6 of 4.3, stored for
+   the whole batch. The bodies keep the other eight calls, and gather by the map at the row they are
+   at. `VarkaZoneIndexMap` has the layout, the pass and the growth, in one class.
+2. **Where it lives: at the tail of `scalarArgs`,** the `int[]` that every `run` has. So there is no
+   new parameter, which 4.1 rejects for the table. Map `m` starts at
+   `numLiterals + m * (rows + 64)`. The int literals before it, which a kernel of two lanes reads,
+   stay where they are. A map belongs to a column, so its bucket is the same in every zone's table.
+3. **Who owns it: the runner.** Its array is made at the first batch and again only for a longer
+   one, in `fill`, outside the kernel. The kernel says how long it must be,
+   `VarkaFusedKernel.scalarArgsLength(rows)`, 0 for a kernel with no map. The callers that are no
+   runner ask the same way through `VarkaZoneIndexMap.fit`: the warm-up, whose calls run more rows
+   than a short batch has, the replay and the tests.
+4. **Who writes it: the kernel's driver,** by a call of `VarkaZoneIndexMap.write` for each column,
+   after the empty batch and the all-null shortcut and before the first loop or stage. A pass in
+   the runner would have to be repeated by every other caller. It is hand-written vector code over
+   the column's memory, as the range pass is (`LongRangeOps`), at the preferred width whatever
+   width the kernel has. Each store is a whole int vector whose upper half the next one covers.
+5. **Null rows** are read as any other. The clamp keeps the entry of any long inside the table, and
+   part a's proof is of that arithmetic. So the pass takes no validity and no mask.
+6. **The epilogue** gathers a whole vector of indices for its few rows. The 64 entries past the rows
+   are zeros, more than any long vector has lanes, so it reads the first bucket for lanes nobody
+   keeps, and the last store of the pass has room.
+7. **Several zone nodes.** Two over one column, in two zones, share one map; two over two columns
+   have two. A plain and a computed operand in one kernel: the first by its map, the second by its
+   spill, and a body has the spill only for a computed one.
+8. **Method groups.** Every loop, stage and epilogue works out its maps' starts from `length` once,
+   as it does its segments, so the driver hands nothing on.
+9. **What the sanitizer and the allocation test see.** The pass takes the column through
+   `VarkaSegments.memory`, so the sanitizer checks the address and the bytes. The map is a Java
+   array, whose bounds the JVM checks. The test's array is made before its calls, so a pass whose
+   vectors box shows as bytes a row.
+10. **The option: `zoneIndex`, `MAP` by default or `SPILL`,** read only under a table. Both are run
+    against each other in every kernel test, and by the benchmark.
+
+*Taken from `vechrono`:* nothing. The library spills one lane group, in the caller's scratch.
+
+**Tests, and the fault that each one catches.**
+
+| test | fault |
+| :--- | :--- |
+| every kernel test of `VarkaZoneTableSuite` and of the lanes' suite, in both forms | a gather at the wrong row of the map; an epilogue that starts at 0 |
+| the map at every length, over the ends of a long, after 42s | a store over a literal or over the next map; a tail row left out |
+| one map for a column in two zones, two for two columns, one beside a computed operand, none for a computed one; the rows of each, in one loop and in a loop an output | two columns that read one map; a body that looks for a map it has none of |
+| `fit` | an array made for each batch; a literal lost |
+| the allocation, in both forms | a pass that boxes |
+| the loop's pin: 14 calls and 246 bytes by the spill, 8 and 210 by the map | indices worked out twice |
+| the runner: batches of 65, 1001, 3, 1001 and 64 rows | an array that does not grow, or grows again |
+| the warm-up of a map's kernel on 5 rows | a copy too short for its calls |
+
+**Planted faults,** on a scratch branch: the start of map `m` without `m *` (two columns); the map's
+gather without the row (every length past one lane group); `fit` left out of the warm-up; the fill
+of the 64 zeros left out (the map's own test).
+
+**The comparison** is `VarkaZoneIndexBenchmark`, one class for one dispatch a width, and its last
+section is the map's median over the spill's: one zone and two, over ten years and over the whole
+table. Its kernels do nothing but the local time, so it shows the most that the map can gain. The
+laptop's loops said 0.92 at eight lanes and 0.95 at four. **If a runner says 1 or more at both
+widths, the owner hears it, and the default becomes `SPILL`.**
+
+**What it would take in row 693.** Its table of local times has an origin of its own, so `write`
+takes the origin as a parameter, and a column read by both kinds of node needs a map for each. Only
+the cast of a `TIMESTAMP_NTZ` column reads a plain column. The cast of a `DATE` is over its
+midnight and a sum of days over a sum, both computed, so they spill.
+
+**Generated files owed:** none may move: the defaults emit no table. **Done when** Build and the
+matrix, with its arm `zoneIndex=SPILL`, are green, and the comparison is run at 256 and 512 bits.
 
 ## 6. Tests, proofs, fuzzing and coverage
+
+Written on 26 November 2026. For parts b and c the tables of 5.2 and 5.3 replace it: the index map
+is gone, and the suites of row 684 take the table when that row builds them.
 
 | suite | language, module | what it holds | the failure only it catches |
 | :--- | :--- | :--- | :--- |
@@ -918,10 +1165,11 @@ or to `tableFromChanges` (row 691's), no number in a document that no results fi
 - **Memory:** the suites run with the memory sanitizer, which does not see an array (fact
   10). The clamp, proved for every long, keeps a null row inside the table; the JVM's own
   check shows a missing clamp, since test 9 puts the table at the array's end.
-- **Fuzzing:** the IR fuzzer draws its options from `VarkaEmitOption.TABLE`, so from part b
-  on it draws both table forms, fills them through `VarkaZoneKernels`' filler and compares
-  with `VarkaReference`; a batch outside the table counts as declined. The Spark fuzzer
-  draws the session zone, and the ladder picks the form. The matrix gains both forms.
+- **Fuzzing** (of row 684's part to come: the fuzzer has no draw of a zone node yet): the IR fuzzer
+  draws its options from `VarkaEmitOption.TABLE`, so from part b on it draws both table forms, fills
+  them through `VarkaZoneKernels`' filler and compares with `VarkaReference`; a batch outside the
+  table counts as declined. The Spark fuzzer draws the session zone, and the ladder picks the form.
+  The matrix gains both forms.
 - **Coverage and mutation:** `dev/varka_gen_coverage.sh` must show every branch of
   `VarkaZoneTable` and of the three new lowering methods reached. `dev/varka_pit.sh` reaches
   the lowering through `VarkaIrFuzzSuite`; the planted faults stand for the rest.
@@ -959,6 +1207,11 @@ CPU.** P5 to P7 and P12 were set after the second probe (section 2).
 | P11 | four pull requests, none over 850 counted lines | `python3 dev/varka_msg_check.py size` |
 | P12 | at 128 bits on the EPYC 7763 the `TABLE_SCALAR` kernel over ten years costs less than the control, `java.time` a row: yes, by under two times. Whether the kernel of `hour(ts)` then beats Spark's row path, and the form goes on the ladder at two lanes, is row 691's to measure | the last A/B arm; row 691 |
 
+**What the sheets of 29 December change in them.** The numbers stay as registered, and part d scores
+them with these notes. P3: the indices are worked out in the body, so the pin is 14 lane calls, not
+8, and more bytes. P5: its loops are still timed; the kernel is now the slower of the two by its own
+prediction. P7: there is no threshold to move. P11: five pull requests. P12: part e's form.
+
 P10 was set after reading `python3 dev/varka_calibration.py`: a JUnit class with no session
 predicted at 5 s took 0.15 s (VARKA-328), the calendar sweep predicted at 20 s took 1.5 s
 (VARKA-281), and a new sql/core suite's tests took 8.4 s (VARKA-244).
@@ -972,34 +1225,41 @@ fallback catches. Part d is the lead's dispatches. No part serves G5.
 
 ## 9. Risks
 
-1. **The gather boxes, or makes an int gather box** (fact 6: the record says it can). Part
-   a's census cells and part b's test 13 hold it, and part a stops the row before any kernel
-   is built. The lever is `TABLE_SCALAR` at every width (4.7); the owner decides.
+1. **The gather boxes, or makes an int gather box** (fact 6: the record says it can). Part a's
+   census cells and part b's test 14 hold it, and the gate of 5.2 stops the row before any kernel is
+   built. The lever is `TABLE_SCALAR` at every width (4.7); the owner decides.
 2. **Row 685 is built otherwise than `VARKA-657.md` 3.5 says:** part c's B0 and its stop.
 3. **A table overwritten, never written, or loaded as 22964 locals:** `neutral`'s guard, the
    runner's tests of an all-null batch and of a zone with no table, and the bytes' pin (4.4).
-4. **A short or stale index map:** the kernel's length check throws by name, and an int that
-   an earlier batch left is a clamped index, inside the table (4.1); test 14. With the JVM's
-   index check switched off, the clamp and checks 2 to 4 of the proof hold.
+4. **A spill that is read after another node has written it:** each node gathers twice right after
+   its store (4.1); tests 8 and 10. With the JVM's index check switched off, the clamp and checks 2
+   to 4 of the proof hold.
 5. **Memory:** 183712 bytes a runner and a zone node, the same again during a warm-up, a
-   table of text in a reproduction file (P8), and 4 bytes a row for the map. A Java array is
+   table of text in a reproduction file (P8). A Java array is
    aligned to 8 bytes, so a bucket can lie across two cache lines; section 7 prices it.
 6. **Newer zone data with two changes inside 2^39 microseconds:** `pack` answers false and
    the zone's batches decline; test 5 and the runner's wrapper test hold it.
 7. **G2's item for the casts and the sum** needs row 693's table of the local time line
    (4.9). Until then those batches over ten years decline.
-8. **The runners differ from the laptop.** `tableFromChanges` stays 9 until row 691
-   measures. The whole-batch gain is a ratio under 1.1 with one sign in two runs and at
-   three batch lengths; P5 scores it, and if it fails the indices beside the gather are the
-   same calls in one loop. A host with no gather that the flag does not name is right and
-   slow, and test 13 fails on it in CI.
-9. **A forced table arm breaks tests that assert a decline:** part b's step 11 gives each
+8. **The runners differ from the laptop.** The table starts at 9 changes until row 691 measures. The
+   whole-batch gain that is given up is a ratio under 1.1; P5 scores it. A host with no gather that
+   the flag does not name is right and slow, and test 14 fails on it in CI.
+9. **A forced table arm breaks tests that assert a decline:** part b gives each
    its line in `skips.tsv`, and any other failure is a stop.
 
 **Decided by the owner on 26 November 2026.** The table of the local time line is a new
 row, 693, after row 690 (4.9). After the second probe: the runner owns an index map of the
 batch's length, the kernel writes the whole batch's indices before its gathers (4.1), and a
 host with no gather gets scalar loads, on the ladder when row 691 has measured them (4.7).
+
+**For the owner, since the sheets of 29 December depart from that decision in one point.** The index
+map of the batch's length is not built; the indices are spilled beside the gather (5.2, point 1).
+*Options:* (a) the spill for every operand, which is the default the sheets have, at a measured loss
+of 5 to 8 percent in the laptop's loops; (b) the map for a column operand and the spill for a
+computed one, two lowerings, a new argument of the kernel, and about 250 lines. *Recommended:* (a),
+and (b) only if part d shows a loss in a kernel that matters. The scalar loads stand, in a part of
+their own (5.5). Answered on 30 December 2026: (b), both: the whole-batch index map for a plain
+column, the spill beside the gather for a computed operand. Part f (5.6) builds the map.
 
 ## 10. The house rules that bind this row
 
@@ -1009,19 +1269,89 @@ From `sql/varka/AGENTS.md` and `BUILD_SHEETS.md`, those a builder here is likeli
   lowering converts into the int species of the kernel's own width; only the JDK's gather
   uses the half-width one, and part a reads what that costs.
 - "No allocation, streams, lambdas or boxing on a path that runs per batch or per row." The
-  table is written when a runner is built, and the runner takes a new index map only for a
-  batch longer than every one before it (4.1).
+  table is written when a runner is built, and the spill is the thread's own (4.1).
 - "A new bounded lowering comes with its proof file": `zone_bucket.smt2` merges before the
   kernel. A switch over an enum has no `default`: `laneCalls`, `emitToLocal`, `count`.
 - A new catalyst suite is JUnit 5 under `@VarkaSuite`, each test with a `@DisplayName`,
   from `VarkaMatrixRuns.BASE`; a pin of emitted structure takes `PinsDefaults`. No generated
   file is edited by hand, `operator_census.json` among them. ASCII only.
 
-Do not: add a table for a local time; change `tableFromChanges` from 9; add a table form to
-`pinnedArms`; put `TABLE_SCALAR` on the ladder; allocate in a kernel; pass a table or a map
+Do not: add a table for a local time; add a threshold of changes; add a table form to
+`pinnedArms`; put `TABLE_SCALAR` on the ladder; allocate in a kernel; pass a table
 as a new parameter of `run`; map the table as a segment; run a timed benchmark beside other
 agents; push, open a pull request or dispatch a workflow.
 
 ## 11. Outcome
 
 To be written when the row closes.
+
+### Part a, built on `varka-686a-zone-table`, 29 December 2026
+
+`VarkaZoneTable`, `VarkaZoneData.toLocalTable` with the reference and the production data,
+`zone_bucket.smt2`, the suite and the four cells of the census. Nothing calls the table yet.
+
+- **The proof holds** under both pinned solvers: 16 checks, z3 0.06 s and cvc5 0.06 s on the
+  laptop (P2). Under `QF_NIA` cvc5 answers `unknown` for two of them, so the logic is `ALL`. The
+  committed file was rendered by a translation of `zoneBucket()` to Python, which gives
+  `zone_fold.smt2` byte for byte from `zoneFold()`; `VarkaProofFilesSuite` compares it in CI.
+- **A fact the port brought out:** the only bucket that starts at a whole second is the first,
+  since 2^39 microseconds is a whole number of seconds only 15625 at a time. So no zone changes at
+  the first instant of another bucket, and the test of that case gives `pack` the change itself.
+- **The four cells**, read from run 52610079092 of `Varka width audit` on 30 December 2026: all as
+  this plan expects. On an EPYC 9V45, `int.MIN`, `long.gather`, `long.gather_then_int` and
+  `long.int_then_gather` are `I` with 0.0 bytes a row at 512 and at 256 bits; at 128 bits `int.MIN`
+  is `I` and `long.gather` is `F`, 120 bytes a row. On the Arm runner, which has SVE, both are `I`.
+- **Owed:** `operator_census.json`, on the laptop; the
+  three planted faults, which need a JVM.
+
+### Part b, built on `varka-686b-kernel`, 30 December 2026
+
+The kernel of `ToLocal` under `zoneForm=TABLE`, the refusal of the nodes of local times under it,
+the slots, the table written once when a runner is built, and the decline of a batch outside the
+table. Nothing chooses the form yet. It is written without a JVM, so nothing here has run.
+
+- **Test 15's bytes: 246** for `loopDense0` at eight long lanes, worked out by hand from the
+  lowering; the same count by hand gives the committed 202 bytes of two steps by blends. A run that
+  finds another number is read before the pin moves.
+- **Skip lines: 22, not the 45 of the estimate.** `VarkaCoverageSuite` compiles under
+  `VarkaMatrixRuns.CREDIT`, which no arm changes, and `VarkaCoverageDifferentialSuite` runs the
+  first row of each family, which reads no local time, so neither has a line. The test of the
+  verbose `EXPLAIN` has none: the host's rule declines the tree while it is built, before the plan
+  is asked. One test that 5.2 lacks has a line, `VarkaFamilySwitchSuite`'s of each family's rows.
+- **Owed:** the four cells of part a, before this part is opened; Build; the option matrix with its
+  arm `zoneForm=TABLE`; the six planted faults of 5.2, on a scratch branch.
+
+### Part c, built on `varka-686c-ladder`, 30 December 2026
+
+The table is the ladder's last form: a batch that no form of steps covers takes it where the host
+compiles a gather, the kernel reads instants alone and the batch lies from 1900 to 2100. It is
+written without a JVM, so nothing here has run.
+
+- **What it does for item 2 of `PLAN.md` 1.2 (G2).** Ten years of instants in no order decline no
+  batch for `hour`, `minute`, `second` and `CAST(ts AS DATE)`. **What stays for row 693:** the casts
+  of a `TIMESTAMP_NTZ` and of a `DATE` to `TIMESTAMP`, a sum with a day or more, and a field in the
+  same kernel as one of them. All read local times, which have no table, and stop at eight changes.
+- **Two things 5.3 lacks.** The baselines' queries suites also run their sections in a session that
+  refuses two-lane conditions, which has no table: `refusing` gives the ten years of every fused
+  form the check `ALL_FALL_BACK` there, and the fields' class calls it now. And the compiled table
+  beside a cold `STEPS_2` is asserted on a host with no gather too, where the ten years decline.
+- **Skip lines: 21,** one fewer than part b's, as 5.3 has it.
+- **Not moved, and now short of the truth:** the note of `hour(ltzy)` in the coverage table says "up
+  to eight steps a batch". It is rendered into `coverage.json`, so its text changes with the next
+  change that renders the table.
+- **No default moves,** so no `Default run:` line is owed. What `LADDER` does moves for the ten
+  years of the four forms, at 256 and 512 bits and on Arm with SVE; at 128 bits on x86 nothing
+  moves. The sections are those of `VarkaTimestampFieldsBaselineBenchmark` and
+  `VarkaTimestampCastsBaselineBenchmark`.
+- **Owed:** Build; the option matrix; the six planted faults of 5.3; the time of the every-zone
+  kernel test.
+
+### Part f, built on `varka-686f-index-map`, 30 December 2026
+
+The index map of a plain column, as 5.6 has it. It is written without a JVM, so nothing here has
+run, and both of the loop's pins are worked out by hand.
+
+- **No skip line is added.** The arm `zoneIndex=SPILL` answers alike, and it differs from the
+  defaults only where the ladder takes the table.
+- **Owed:** Build; the matrix; the four planted faults; `VarkaZoneIndexBenchmark` at 256 and 512
+  bits, whose ratio says whether the default stands.

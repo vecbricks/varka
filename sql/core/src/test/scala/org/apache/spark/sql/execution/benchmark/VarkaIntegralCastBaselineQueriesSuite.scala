@@ -156,6 +156,7 @@ class VarkaIntegralCastBaselineQueriesSuite extends QueryTest with VarkaSharedSe
         "BIGINT CAST(l AS SMALLINT), LEGACY",
         "TINYINT CAST(y AS BIGINT)", "BOOLEAN CAST(b AS INT)", "INT filter CAST(i AS BOOLEAN)",
         "INT CAST(m AS INTERVAL YEAR)", "INTERVAL DAY TO SECOND CAST(dt AS BIGINT)",
+        "INTERVAL YEAR TO MONTH CAST(ym AS DECIMAL(10, 2))",
         "INT CAST(i AS BIGINT), control, fuses today")
       assert(sections.filter(_.fusion != VarkaSqlBenchmarkBase.Fusion.NONE).map(_.title) ===
         Seq("no nulls", "one row in ten null").flatMap(d => fused.map(t => s"$t, $d")))

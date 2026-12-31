@@ -108,3 +108,74 @@ scalar loop                                                       24            
 bytes at INT depth 64: loopDense0 1771, epilogueDense0 2033, loopMasked0 3090, epilogueMasked0 3358; largest 3358 of HugeMethodLimit 8000
 tier at INT depth 64, fused: settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=3, loopDense0=4, run=3, runDense=3}
 
+================================================================================================
+chain depth past the cap: INT and BIGINT lanes, months between two timestamps
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+depth 16, 64 passes over 16384 rows in chunks of 4096:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+-------------------------------------------------------------------------------------------------------------------------------------
+fused, cap raised to 32                                           13             13           1         79.9          12.5       1.0X
+Spark row path (generated UnsafeProjection)                       98             99           1         10.7          93.5       0.1X
+
+shape at months between two timestamps depth 16: a shape of 14 levels and 2 added; 7 literals; emit level 2; distinct nodes {BitOp=7, ColumnRef=2, ConstDivide=2, DayOfMonth=2, GuardedRange=2, IntArith=12, LiteralSlot=7, Month=2, NarrowLane=2, WidenLane=2, Year=2}
+bytes at months between two timestamps depth 16: loopDense0 1446, epilogueDense0 1492, loopMasked0 1650, epilogueMasked0 1700; largest 1700 of HugeMethodLimit 8000
+tier at months between two timestamps depth 16, fused: settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=3, loopDense0=4, run=3, runDense=3}
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+depth 24, 64 passes over 16384 rows in chunks of 4096:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+-------------------------------------------------------------------------------------------------------------------------------------
+fused, cap raised to 32                                           29             31           2         35.6          28.1       1.0X
+Spark row path (generated UnsafeProjection)                      163            165           1          6.4         155.2       0.2X
+
+shape at months between two timestamps depth 24: a shape of 22 levels and 2 added; 7 literals; emit level 2; distinct nodes {AddMonths=1, BitOp=10, ColumnRef=2, ConstDivide=3, GuardedRange=3, IntArith=8, LastDay=2, LiteralSlot=7, NarrowLane=3, WidenLane=3}
+bytes at months between two timestamps depth 24: loopDense0 2787, epilogueDense0 2843, loopMasked0 3009, epilogueMasked0 3069; largest 3069 of HugeMethodLimit 8000
+tier at months between two timestamps depth 24, fused: settled after 8 drives, loops C2 {loopDense0=true}, kernel code {loopDense0=4, run=3, runDense=3}
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+depth 32, 64 passes over 16384 rows in chunks of 4096:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+-------------------------------------------------------------------------------------------------------------------------------------
+fused, cap raised to 32                                           17             18           1         60.5          16.5       1.0X
+Spark row path (generated UnsafeProjection)                      245            247           2          4.3         234.1       0.1X
+Spark row path, timestampdiff(MONTH, x, y)                        96             97           1         10.9          91.3       0.2X
+
+shape at months between two timestamps depth 32: a shape of 28 levels and 4 added; 10 literals; emit level 2; distinct nodes {BitOp=12, ColumnRef=2, ConstDivide=3, DayOfMonth=2, GuardedRange=3, IntArith=19, LiteralSlot=10, Month=2, NarrowLane=3, WidenLane=3, Year=2}
+bytes at months between two timestamps depth 32: loopDense0 1844, epilogueDense0 1918, loopMasked0 2116, epilogueMasked0 2194; largest 2194 of HugeMethodLimit 8000
+tier at months between two timestamps depth 32, fused: settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=3, loopDense0=4, run=3, runDense=3}
+
+================================================================================================
+chain depth past the cap: INT and BIGINT lanes, month buckets
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+depth 16, 64 passes over 16384 rows in chunks of 4096:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+-------------------------------------------------------------------------------------------------------------------------------------
+fused, cap raised to 32                                           16             17           2         66.2          15.1       1.0X
+Spark row path (generated UnsafeProjection)                      143            145           2          7.3         136.4       0.1X
+
+shape at month buckets depth 16: a shape of 15 levels and 1 added; 8 literals; emit level 2; distinct nodes {AddMonths=2, BitOp=3, ColumnRef=2, Compare=1, ConstDivide=1, GuardedRange=1, IfElse=1, IntArith=7, LiteralSlot=8, Month=1, NarrowLane=1, WidenLane=1, Year=1}
+bytes at month buckets depth 16: loopDense0 2494, epilogueDense0 2521, loopMasked0 2822, epilogueMasked0 2855; largest 2855 of HugeMethodLimit 8000
+tier at month buckets depth 16, fused: settled after 8 drives, loops C2 {loopDense0=true}, kernel code {loopDense0=4, run=3, runDense=3}
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+depth 24, 64 passes over 16384 rows in chunks of 4096:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+-------------------------------------------------------------------------------------------------------------------------------------
+fused, cap raised to 32                                           18             19           2         59.0          17.0       1.0X
+Spark row path (generated UnsafeProjection)                      117            118           2          9.0         111.6       0.2X
+
+shape at month buckets depth 24: a shape of 22 levels and 2 added; 10 literals; emit level 2; distinct nodes {AddMonths=2, BitOp=7, ColumnRef=1, Compare=1, ConstDivide=2, GuardedRange=1, IfElse=1, IntArith=8, LiteralSlot=10, Month=1, NarrowLane=2, WidenLane=2, Year=1}
+bytes at month buckets depth 24: loopDense0 2628, epilogueDense0 2655, loopMasked0 2847, epilogueMasked0 2878; largest 2878 of HugeMethodLimit 8000
+tier at month buckets depth 24, fused: settled after 8 drives, loops C2 {loopDense0=true}, kernel code {loopDense0=4, run=3, runDense=3}
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+depth 32, 64 passes over 16384 rows in chunks of 4096:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+-------------------------------------------------------------------------------------------------------------------------------------
+fused, cap raised to 32                                           35             39           5         29.9          33.5       1.0X
+Spark row path (generated UnsafeProjection)                      276            279           4          3.8         263.6       0.1X
+
+shape at month buckets depth 32: a shape of 30 levels and 2 added; 11 literals; emit level 2; distinct nodes {AddMonths=3, BitOp=6, ColumnRef=2, Compare=1, ConstDivide=3, GuardedRange=2, IfElse=1, IntArith=14, LiteralSlot=11, Month=1, NarrowLane=2, WidenLane=2, Year=1}
+bytes at month buckets depth 32: loopDense0 3806, epilogueDense0 3851, loopMasked0 4177, epilogueMasked0 4228; largest 4228 of HugeMethodLimit 8000
+tier at month buckets depth 32, fused: settled after 8 drives, loops C2 {loopDense0=true}, kernel code {loopDense0=4, run=3, runDense=3}
+

@@ -630,7 +630,7 @@ final class VarkaVectorWalk {
    * it ("missing constant ... vlen_to=LoadI" under {@code PrintIntrinsics}, and the conversion
    * then runs as Java, `VARKA-28.md` 9.2).
    */
-  private static void emitConstantSpecies(CodeBuilder cb, Lane lane, Analysis analysis) {
+  static void emitConstantSpecies(CodeBuilder cb, Lane lane, Analysis analysis) {
     cb.getstatic(lane.vector, lane.speciesField(analysis.lanesOf(lane)), VECTOR_SPECIES);
   }
 
@@ -1373,12 +1373,12 @@ final class VarkaVectorWalk {
    * and the result differs from the left: {@code ((a ^ b) & (a ^ r)) < 0}. Both are four
    * lanewise ops and a compare, and neither branches.
    *
-   * <p>{@code MUL} has no such test in int lanes - the honest check needs the 64-bit product,
-   * or a division the lane loop must not do (VARKA-11.md priced lanewise DIV at 8x) - so
-   * the compiler declines a checked int multiply outright and only {@code WRAP} reaches here
-   * from the int lane. That is wider than VARKA-63.md 3.3 assumed; see the correction there.
-   * A checked narrow multiply does reach here, emitted at the int lane on either arm, where its
-   * exact product fits and is range-checked against the narrow lane (below).
+   * <p>{@code MUL} has no such test: the honest check needs the 64-bit product. At the int lane
+   * {@link #emitIntMultiplyOverflowMask} takes its high word from long lanes and compares it with
+   * the low word's sign (VARKA-95). At the long lane there is no wider lane, so the compiler
+   * declines a checked bigint multiply and only {@code WRAP} reaches here from it. A checked
+   * narrow multiply is emitted at the int lane on either arm, where its exact product fits and is
+   * range-checked against the narrow lane (below).
    *
    * <p>The narrow lanes check differently, because they overflow at their own width
    * ({@code VARKA-329.md} 4.2, 4.3). A checked narrow node at the int lane - the widened arm,
@@ -1419,19 +1419,13 @@ final class VarkaVectorWalk {
     boolean narrow = n.laneType().isNarrow();
     // Before the scratch-slot test, because the refusal is about the node and not about how
     // this body was configured: with `checkIntOverflow` off there is no scratch, and a checked
-    // multiply would otherwise slip through as a plain wrapping one.
-    //
-    // Note what the argument is not. That switch *does* change meaning for the other checked
-    // nodes, deliberately: with it off a `FAIL` add wraps and a `NULL` add answers the wrapped
-    // number where Spark returns null, which is what its own javadoc promises and what makes
-    // it a reference arm rather than a setting. `MUL` is different in kind - there is no
-    // correct checked emission for it at all, so "off" cannot mean "the same node, cheaper".
-    // A reader who generalises this into the `NULL` and `IntNeg` arms breaks the benchmark.
-    // A narrow checked multiply is the exception that keeps the argument, but not by computing
-    // in the lane: its kernel is driven at the int lane on both arms, where the product of two
-    // narrow operands is exact and the range compare is sound.
-    if (n.op() == IntOp.MUL && n.mode() != Overflow.WRAP && !narrow) {
-      throw VarkaErrors.illegalArgument("a checked multiply has no int-lane overflow test: " + n);
+    // long multiply would otherwise slip through as a plain wrapping one. The long lane has no
+    // correct checked emission for it at all, its test needing a 128-bit product, so "off"
+    // cannot mean "the same node, cheaper" there. At the int lane it can: the high word's test
+    // (emitIntMultiplyOverflowMask) is the check, and with the switch off a checked int
+    // multiply wraps as a checked add does, which is what makes the switch a reference arm.
+    if (n.op() == IntOp.MUL && n.mode() != Overflow.WRAP && lane == Lane.LONG) {
+      throw VarkaErrors.illegalArgument("a checked multiply has no long-lane overflow test: " + n);
     }
     int[] tmp = s.intArithTmp.get(n);
     if (tmp == null) {
@@ -1465,6 +1459,11 @@ final class VarkaVectorWalk {
       cb.aload(r);
       return;
     }
+    if (n.op() == IntOp.MUL) {
+      emitIntMultiplyOverflowMask(cb, n, a, b, r, dense, analysis, s);
+      cb.aload(r);
+      return;
+    }
     // The two XORs, whose operands differ between ADD and SUB, then the AND and the sign test.
     cb.aload(a);
     cb.getstatic(VECTOR_OPERATORS, "XOR", VO_ASSOCIATIVE);
@@ -1481,6 +1480,57 @@ final class VarkaVectorWalk {
     cb.invokevirtual(lane.vector, "compare", lane.compareVI);
     emitOverflowMask(cb, n.mode(), n, dense, analysis, s);
     cb.aload(r);
+  }
+
+  /**
+   * The overflow mask of a checked int multiply, left on the operand stack for
+   * {@link #emitOverflowMask}: the operands and the wrapped product are in {@code a}, {@code b}
+   * and {@code r} (VARKA-95, the {@code HALVES} form of {@code VARKA-95.md} 2.2).
+   *
+   * <p>The product overflows exactly where its 64-bit value is not the sign extension of its low
+   * word, that is where the high word differs from {@code r >> 31}. The int lanes have no
+   * multiply-high, so the high word comes from long lanes: each half of the operands widens with
+   * {@code I2L}, the halves multiply in long lanes, exactly, since two ints' product is at most
+   * {@code 2^62} in magnitude, a logical shift by 32 keeps the high word in each long's low half,
+   * and {@code L2I} narrows it back into the lanes that half came from, the other half's left at
+   * zero, so an {@code or} rejoins them, as {@link VarkaDivisionLowering}'s multiply-high division
+   * does. C2 emits each long multiply of two sign-extended ints as one {@code vpmuldq}. The shift
+   * is logical because only the low 32 bits survive the narrowing, and AVX2 has it for longs. In
+   * a kernel driven at a 64-bit lane an int node's live rows are the low half of its species, so
+   * part 1 is skipped there; its lanes of the high word are then zero, and the upper lanes of the
+   * mask never reach the drive lane or a row's validity bit.
+   */
+  private static void emitIntMultiplyOverflowMask(CodeBuilder cb, IntArith n, int a, int b,
+      int r, boolean dense, Analysis analysis, Slots s) {
+    String species = analysis.divider.species();
+    int parts = analysis.lane.bits == 64 ? 1 : 2;
+    for (int part = 0; part < parts; part++) {
+      for (int operand : new int[] {a, b}) {
+        cb.aload(operand);
+        cb.getstatic(VECTOR_OPERATORS, "I2L", VO_CONVERSION);
+        cb.getstatic(LONG_VECTOR, species, VECTOR_SPECIES);
+        cb.loadConstant(part);
+        cb.invokevirtual(VECTOR, "convertShape", CONVERT_SHAPE);
+        cb.checkcast(LONG_VECTOR);
+      }
+      cb.invokevirtual(LONG_VECTOR, "mul", Lane.LONG.lanewiseVV);
+      cb.getstatic(VECTOR_OPERATORS, "LSHR", VO_BINARY);
+      cb.loadConstant(32L);
+      cb.invokevirtual(LONG_VECTOR, "lanewise", Lane.LONG.integral().lanewiseBinaryI());
+      cb.getstatic(VECTOR_OPERATORS, "L2I", VO_CONVERSION);
+      cb.getstatic(INT_VECTOR, species, VECTOR_SPECIES);
+      cb.loadConstant(-part);
+      cb.invokevirtual(VECTOR, "convertShape", CONVERT_SHAPE);
+      cb.checkcast(INT_VECTOR);
+    }
+    if (parts == 2) {
+      cb.invokevirtual(INT_VECTOR, "or", Lane.INT.lanewiseVV);
+    }
+    cb.getstatic(VECTOR_OPERATORS, "NE", VO_COMPARISON);
+    cb.aload(r);
+    emitShift(cb, "ASHR", 31);
+    cb.invokevirtual(INT_VECTOR, "compare", Lane.INT.compareVV);
+    emitOverflowMask(cb, n.mode(), n, dense, analysis, s);
   }
 
   /**
@@ -2112,10 +2162,11 @@ final class VarkaVectorWalk {
     // The two sibling impossibilities are refused earlier, not by a throw at this same site: a
     // NULL IntNeg never reaches emission at all, because analyze() throws on it while walking
     // every root (try_negative guards its operand, so this can only mean a bug upstream); a checked
-    // int MUL is declined by the compiler and, failing that, throws inside emitIntArith itself
-    // before this method would ever see it. A checked narrow MUL is the exception: it is
-    // driven at the int lane on either arm and arrives here through emitNarrowOverflowMask
-    // (VARKA-330), so op == MUL cannot be asserted at this site; nor can the node's type, since
+    // long MUL is declined by the compiler and, failing that, throws inside emitIntArith itself
+    // before this method would ever see it. A checked int MUL arrives here through
+    // emitIntMultiplyOverflowMask (VARKA-95), and a checked narrow MUL, driven at the int lane
+    // on either arm, through emitNarrowOverflowMask (VARKA-330), so op == MUL cannot be
+    // asserted at this site; nor can the node's type, since
     // a NULL GuardedRange hands this arm the mask of its two range compares. A future refactor
     // that unifies the overflow dispatch across IntArith, IntNeg and GuardedRange has to keep
     // all of these in view, not assume the shape of one implies the others.

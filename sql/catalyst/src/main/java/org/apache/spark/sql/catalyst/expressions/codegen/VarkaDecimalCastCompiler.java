@@ -54,6 +54,7 @@ import org.apache.spark.sql.types.DataType;
 import org.apache.spark.sql.types.DataTypes;
 import org.apache.spark.sql.types.Decimal;
 import org.apache.spark.sql.types.DecimalType;
+import org.apache.spark.sql.types.YearMonthIntervalType;
 
 /**
  * The casts between a decimal of precision 18 or less and the integral types, and from such a
@@ -90,6 +91,9 @@ import org.apache.spark.sql.types.DecimalType;
  *       {@code BigDecimal.doubleValue} or {@code floatValue}. No mode changes an answer;
  *   <li><b>from an integral type</b> into {@code (P, S)}: the value on the long lane, behind
  *       {@code |v| <= 10^(P - S) - 1}, times {@code 10^S};
+ *   <li><b>from a year-month interval</b> (VARKA-672): its whole units, the months or for a
+ *       {@code YEAR} end the months divided by 12 toward zero ({@link #monthCount}), and then as
+ *       an integral value;
  *   <li><b>from {@code BOOLEAN}</b>: the condition as 1 or 0 on the long lane times {@code 10^S},
  *       where the 1 overflows only into {@code DECIMAL(P, P)}, which is behind a guard of 0;
  *   <li><b>from {@code DOUBLE} and {@code FLOAT}</b> (VARKA-346, part 346c): a
@@ -99,16 +103,22 @@ import org.apache.spark.sql.types.DecimalType;
  *       {@code |d| <= Double.MAX_VALUE}, which answers NaN and the infinities null in every
  *       mode, as Spark does, and the unscaled value behind the guard of {@code |v| <= 10^P - 1},
  *       which catches the node's {@code 10^P} for every {@code |d| >= 10^(P - S)}: a null under
- *       LEGACY and TRY and a declined batch under ANSI, where Spark raises.
+ *       LEGACY and TRY and a declined batch under ANSI, where Spark raises;
+ *   <li><b>to {@code TIMESTAMP}</b> ({@link #toInstant}, row 669): the seconds in microseconds,
+ *       truncated;
+ *   <li><b>from {@code TIMESTAMP}</b> ({@link #intoDecimal}, row 669): the microseconds are the
+ *       unscaled value at scale 6, so it is a decimal's rescale.
  * </ul>
  *
  * <p>A guard into a decimal fails under ANSI, where Spark raises
  * {@code NUMERIC_VALUE_OUT_OF_RANGE}, so the row engine raises it, and nulls the lane under
- * LEGACY and TRY, where Spark answers null. Each guard is left out where the types prove it can
- * never fire: a narrow target whose range holds {@code 10^(p - s) - 1}, a rescale up with
- * {@code p + k <= P} (coercion's widening rescale, which stays {@code VarkaDecimalCompiler}'s and
- * so outside this family's switch), a rescale down with {@code p - k < P}, an integral source
- * whose digits are at most {@code P - S}, and a boolean into {@code P > S}.
+ * LEGACY and TRY, where Spark answers null. The guard of a year-month interval fails under LEGACY
+ * too, since Spark raises there in every mode but TRY. Each guard is left out where the types
+ * prove it can never fire: a narrow target whose range holds {@code 10^(p - s) - 1}, a rescale up
+ * with {@code p + k <= P} (coercion's widening rescale, which stays
+ * {@code VarkaDecimalCompiler}'s and so outside this family's switch), a rescale down with
+ * {@code p - k < P}, an integral or interval source whose digits are at most {@code P - S}, and a
+ * boolean into {@code P > S}.
  *
  * <p>The casts from a decimal to the floating types are rows 350b, 350c and 366's and decline in
  * {@code VarkaNodeCompiler.floatingDecline}; a floating value into a wider decimal than 18
@@ -131,6 +141,12 @@ final class VarkaDecimalCastCompiler {
    */
   private static final long DIVIDEND_BOUND = ConstDivide.EXACT_DIVIDEND_BOUND;
 
+  /** Why {@link #toInstant} leaves a type of 16 to 18 digits and a scale past 6 alone. */
+  static final String INSTANT_WINDOW_REASON = "a cast to TIMESTAMP of a decimal of 16 to 18 "
+      + "digits whose scale is a little past 6: its division is exact only for seconds before "
+      + "July 1998, or an earlier date at a greater scale, so later ones would run on the row "
+      + "engine batch by batch (VARKA-669)";
+
   static final String FLOATING_EXACT_REASON = "a decimal cast to DOUBLE past 15 digits or "
       + "to FLOAT past 7, at a scale of 1 or more: the unscaled value is not exact in the "
       + "target, so one division rounds twice; the exact arm is row 366 of m9/PLAN.md";
@@ -147,7 +163,9 @@ final class VarkaDecimalCastCompiler {
    * is claimed too, so that the family's switch holds it wherever it sits, but its value is
    * compiled by the decimal compiler, under a comparison, an {@code IN}, a choice or as an
    * output ({@code VarkaDecimalCompiler.output}), which never reaches this arm; coercion's
-   * widening rescale, which this family does not hold, is not claimed.
+   * widening rescale, which this family does not hold, is not claimed. The cast of a {@code
+   * TIMESTAMP} that {@link #instantIntoWide} admits is claimed for the same reason, its pair being
+   * {@code VarkaDecimalCompiler.instantPair}'s.
    */
   static @Nullable VarkaFamilyArm arm(
       Expression e,
@@ -167,8 +185,11 @@ final class VarkaDecimalCastCompiler {
             ? LaneType.DOUBLE : LaneType.FLOAT;
         return () -> toFloating(c, from, lane, inputs, literals, sink);
       }
+      if (VarkaTypes.isLtz(c.dataType())) {
+        return () -> toInstant(c, from, inputs, literals, sink);
+      }
     }
-    if (claimsIntoDecimal(c)) {
+    if (claimsIntoDecimal(c) || instantIntoWide(c)) {
       return () -> sink.decline("a decimal cast's value as an output: the decimal store writes "
           + "it once row 348b admits decimal values (VARKA-157)", c);
     }
@@ -190,8 +211,8 @@ final class VarkaDecimalCastCompiler {
 
   /**
    * Whether {@code c}, a cast into a decimal, is this family's: from a decimal when it rounds or
-   * can overflow ({@code VarkaDecimalCompiler.keepsDigits} fails), and from an integral type or
-   * {@code BOOLEAN}.
+   * can overflow ({@code VarkaDecimalCompiler.keepsDigits} fails), and from an integral or
+   * floating type, a year-month interval, {@code BOOLEAN} or a {@code TIMESTAMP}.
    */
   static boolean claimsIntoDecimal(Cast c) {
     if (!(c.dataType() instanceof DecimalType to)) {
@@ -201,10 +222,15 @@ final class VarkaDecimalCastCompiler {
     if (from instanceof DecimalType f) {
       return !VarkaDecimalCompiler.keepsDigits(f, to);
     }
+    // A pair, past 18 digits, is claimed where it is built: the family's switch holds the cast of
+    // an interval at every width.
+    if (from instanceof YearMonthIntervalType) {
+      return to.precision() <= MAX_PRECISION || integralIntoWide(c);
+    }
     // A target wider than 18 digits is the wide rows', whose reason value() names.
     return to.precision() <= MAX_PRECISION
         && (integralLane(from).isPresent() || DataTypes.BooleanType.equals(from)
-            || isFloating(from));
+            || isFloating(from) || VarkaTypes.isLtz(from));
   }
 
   /** Whether {@code type} is {@code DOUBLE} or {@code FLOAT}. */
@@ -297,6 +323,31 @@ final class VarkaDecimalCastCompiler {
     });
   }
 
+  /**
+   * {@code CAST(x AS TIMESTAMP)} for a decimal {@code x} of {@code from}: Spark's {@code
+   * decimalToTimestamp}, {@code (x * 1000000).longValue}, in every mode: the product truncated to
+   * a microsecond, and its low 64 bits where it is past a long. With six digits of scale or fewer
+   * that is one multiply, whose wrapping is those low bits; past six the truncated quotient, which
+   * fits. A type whose quotient takes {@link #magnitudeQuotient}'s guard declines: its window ends
+   * on 17 July 1998 at scale 7 and earlier at a greater one, so a batch of later seconds would
+   * leave the kernel, and take the projection's other entries with it.
+   */
+  private static Optional<VarkaVectorIR> toInstant(Cast c, DecimalType from,
+      VarkaSlotTable inputs, VarkaSlotTable literals, DeclineSink sink) {
+    if (from.precision() > MAX_PRECISION) {
+      return sink.decline(VarkaZonedDeclines.reason(c).orElseThrow(), c);
+    }
+    int dropped = from.scale() - INSTANT.scale();
+    if (dropped > 0 && quotientIsGuarded(Decimal.POW_10()[from.precision()] - 1L, dropped)) {
+      return sink.decline(INSTANT_WINDOW_REASON, c);
+    }
+    return operand(c, inputs, literals, sink).map(x -> {
+      int k = x.type().scale() - INSTANT.scale();
+      return k > 0 ? truncated(x.unscaled(), x.type().precision(), k, sink)
+          : timesPowerOfTen(x.unscaled(), -k, sink);
+    });
+  }
+
   /** Whether every truncated value of {@code from} fits the integral {@code target}'s range. */
   static boolean fits(DecimalType from, LaneType target) {
     return Decimal.POW_10()[from.precision() - from.scale()] - 1L
@@ -351,13 +402,67 @@ final class VarkaDecimalCastCompiler {
               to.precision()),
           to.precision(), mode), to));
     }
-    LaneType lane = integralLane(from).orElseThrow();
-    return integralOperand(c, lane, inputs, literals, sink).map(v -> {
+    if (VarkaTypes.isLtz(from)) {
+      return integralOperand(c, LaneType.LONG, inputs, literals, sink)
+          .map(t -> to.scale() == INSTANT.scale()
+              ? new Scaled(guardDigits(t, to.precision(), mode), to)
+              : rescaled(new Scaled(t, INSTANT), to, mode, sink));
+    }
+    // Spark's castToDecimal of an interval has nullOnOverflow off, so LEGACY raises as ANSI does.
+    Overflow past = from instanceof YearMonthIntervalType
+        && VarkaNodeCompiler.overflowOf(c.evalMode()) != Overflow.NULL ? Overflow.FAIL : mode;
+    return unitsOperand(c, inputs, literals, sink).map(v -> {
       VarkaVectorIR guarded = sourceCanOverflow(from, to)
-          ? guardDigits(v, to.precision() - to.scale(), mode) : v;
+          ? guardDigits(v, to.precision() - to.scale(), past) : v;
       return new Scaled(timesPowerOfTen(guarded, to.scale(), sink), to);
     });
   }
+
+  /**
+   * {@code c}'s operand as an integer on the long lane: a year-month interval's
+   * {@link #monthCount}, or an {@link #integralOperand}.
+   */
+  static Optional<VarkaVectorIR> unitsOperand(Cast c, VarkaSlotTable inputs,
+      VarkaSlotTable literals, DeclineSink sink) {
+    DataType from = c.child().dataType();
+    return from instanceof YearMonthIntervalType ym
+        ? monthCount(c, ym, inputs, literals, sink)
+        : integralOperand(c, integralLane(from).orElseThrow(), inputs, literals, sink);
+  }
+
+  /**
+   * The whole units of the year-month interval {@code c} casts, Spark's
+   * {@code yearMonthIntervalToInt}, on the long lane: the months, or for a {@code YEAR} end the
+   * months divided by 12, truncating toward zero as Java does.
+   */
+  private static Optional<VarkaVectorIR> monthCount(Cast c, YearMonthIntervalType from,
+      VarkaSlotTable inputs, VarkaSlotTable literals, DeclineSink sink) {
+    return VarkaIntervalCompiler.intervalOperand(
+        c.child(), "the cast interval", inputs, literals, sink).map(x -> new WidenLane(
+            endsInYear(from) ? new ConstDivide(x, 12) : x, LaneType.LONG));
+  }
+
+  private static boolean endsInYear(YearMonthIntervalType type) {
+    return type.endField() == YearMonthIntervalType.YEAR();
+  }
+
+  /**
+   * The most digits of a year-month interval's whole units: 10 of its months, an int, and 9 of
+   * its years, at most 178,956,970.
+   */
+  private static int unitDigits(YearMonthIntervalType type) {
+    return endsInYear(type) ? 9 : 10;
+  }
+
+  /**
+   * The type a {@code TIMESTAMP}'s microseconds are rescaled from: Spark's is {@code DECIMAL(19,
+   * 6)}, whose 19th digit no long-lane decimal has. {@link #rescaled} is still right for every
+   * long: a rescale up guards the operand to 17 digits or fewer, and a rescale down by the 1 to 6
+   * digits here divides behind {@link #magnitudeQuotient}'s guard, which fails the batch at any
+   * magnitude past its window and so at every one past 18 digits. A target of scale 6 alone would
+   * take the 18 digits on trust, and is guarded by itself.
+   */
+  private static final DecimalType INSTANT = DataTypes.createDecimalType(MAX_PRECISION, 6);
 
   /** An integral operand on the long lane: the long itself, or the value sign-extended. */
   static Optional<VarkaVectorIR> integralOperand(Cast c, LaneType lane,
@@ -457,19 +562,37 @@ final class VarkaDecimalCastCompiler {
   }
 
   /**
-   * Whether {@code c} is a cast of a {@code TINYINT}, {@code SMALLINT}, {@code INT} or
-   * {@code BIGINT} into a decimal wider than 18 digits whose integral digits hold every value of
-   * the source (3, 5, 10 and 19 of them): the cast keeps every digit in every eval mode, so
-   * Spark emits no check for it, it cannot null a valid row, and its pair is the source widened
+   * Whether {@code c} is a cast of a {@code TINYINT}, {@code SMALLINT}, {@code INT},
+   * {@code BIGINT} or year-month interval into a decimal wider than 18 digits whose integral
+   * digits hold every value of the source (3, 5, 10 and 19 of them, and an interval's
+   * {@link #unitDigits}): the cast keeps every digit in every eval mode, so
+   * no check of Spark's can fail, it cannot null a valid row, and its pair is the source widened
    * to a long and rescaled ({@code VarkaDecimalCompiler.integralPair}).
    */
   static boolean integralIntoWide(Cast c) {
     if (!(c.dataType() instanceof DecimalType to) || to.precision() <= MAX_PRECISION) {
       return false;
     }
+    if (c.child().dataType() instanceof YearMonthIntervalType ym) {
+      return to.precision() - to.scale() >= unitDigits(ym);
+    }
     return integralLane(c.child().dataType()).map(lane ->
         to.precision() - to.scale() >= valueDigits(lane)).orElse(false);
   }
+
+  /**
+   * Whether {@code c} is a cast of a {@code TIMESTAMP} into a decimal wider than 18 digits that
+   * keeps every digit of the microseconds in every eval mode: a scale of 6 or more, and the 13
+   * integral digits that {@code Long.MIN_VALUE} microseconds have. Its pair is the long rescaled.
+   */
+  static boolean instantIntoWide(Cast c) {
+    return VarkaTypes.isLtz(c.child().dataType()) && c.dataType() instanceof DecimalType to
+        && to.precision() > MAX_PRECISION && to.scale() >= INSTANT.scale()
+        && to.precision() - to.scale() >= INSTANT_INTEGRAL_DIGITS;
+  }
+
+  /** The integral digits of the greatest count of microseconds: 19 less the scale of 6. */
+  private static final int INSTANT_INTEGRAL_DIGITS = 13;
 
   /**
    * The most digits a value of the integral {@code lane} has, {@code Long.MIN_VALUE}'s 19. Unlike
@@ -487,12 +610,21 @@ final class VarkaDecimalCastCompiler {
   }
 
   /**
-   * The validity of an unguarded cast into a decimal from an integral column: the column's
-   * own. A computed or boolean operand's null test is left to the row engine.
+   * The validity of an unguarded cast into a decimal from an integral, a year-month interval
+   * or a {@code TIMESTAMP} column: the column's own. A computed or boolean operand's null test is
+   * left to the row engine.
    */
   static Optional<Cond> operandValid(Cast c, VarkaSlotTable inputs, VarkaSlotTable literals,
       DeclineSink sink) {
-    Optional<LaneType> lane = integralLane(c.child().dataType());
+    if (c.child().dataType() instanceof YearMonthIntervalType
+        && c.child() instanceof BoundReference) {
+      // The months under their widening, and not divided: a null test reads a column alone.
+      return VarkaIntervalCompiler.intervalOperand(c.child(), "the cast interval", inputs,
+          literals, sink).map(x -> new IsNotNull(new WidenLane(x, LaneType.LONG)));
+    }
+    DataType from = c.child().dataType();
+    Optional<LaneType> lane =
+        VarkaTypes.isLtz(from) ? Optional.of(LaneType.LONG) : integralLane(from);
     if (lane.isEmpty() || !(c.child() instanceof BoundReference)) {
       return sink.decline("the validity of a cast into a decimal from a computed or boolean "
           + "operand (VARKA-350)", c);
@@ -503,9 +635,11 @@ final class VarkaDecimalCastCompiler {
   }
 
   /**
-   * Whether a cast from an integral type, {@code BOOLEAN}, {@code DOUBLE} or {@code FLOAT} into
-   * {@code to} can overflow. A floating value always can, being NaN, infinite or past any
-   * precision.
+   * Whether a cast from an integral type, a year-month interval, {@code BOOLEAN}, a
+   * {@code TIMESTAMP}, {@code DOUBLE} or {@code FLOAT} into {@code to}, of 18 digits or fewer, can
+   * overflow. A floating value always can, being NaN, infinite or past any precision. A
+   * {@code TIMESTAMP} cannot where the target keeps its 13 integral digits, which leaves a scale
+   * of 5 or less.
    */
   static boolean sourceCanOverflow(DataType from, DecimalType to) {
     // A floating value can be NaN, infinite or past any precision.
@@ -514,6 +648,12 @@ final class VarkaDecimalCastCompiler {
     }
     if (DataTypes.BooleanType.equals(from)) {
       return to.precision() == to.scale();
+    }
+    if (from instanceof YearMonthIntervalType ym) {
+      return unitDigits(ym) > to.precision() - to.scale();
+    }
+    if (VarkaTypes.isLtz(from)) {
+      return to.precision() - to.scale() < INSTANT_INTEGRAL_DIGITS;
     }
     return integralDigits(integralLane(from).orElseThrow()) > to.precision() - to.scale();
   }
@@ -591,12 +731,17 @@ final class VarkaDecimalCastCompiler {
     long shiftedMost = most >>> k;
     VarkaVectorIR guarded = m;
     long bound = shiftedMost + 1;
-    if (shiftedMost >= DIVIDEND_BOUND) {
+    if (quotientIsGuarded(most, k)) {
       guarded = new GuardedRange(m, 0, (DIVIDEND_BOUND << k) - 1, Overflow.FAIL);
       bound = DIVIDEND_BOUND;
     }
     VarkaVectorIR shifted = new BitOp(BitOpKind.USHR, guarded, sink.longSlot(k));
     return new ConstDivide(shifted, fivePow(k), bound);
+  }
+
+  /** Whether {@link #magnitudeQuotient} guards a magnitude up to {@code most} over {@code 10^k}. */
+  private static boolean quotientIsGuarded(long most, int k) {
+    return most >>> k >= DIVIDEND_BOUND;
   }
 
   /** {@code q} with {@code u}'s sign: {@code -q} where {@code u < 0}. */

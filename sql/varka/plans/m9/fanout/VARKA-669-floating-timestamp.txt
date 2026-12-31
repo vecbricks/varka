@@ -1,0 +1,63 @@
+# The casts between a TIMESTAMP and FLOAT or DOUBLE, part C of row 669: one card for the four,
+# since each is one conversion beside one double operation with a million. Written by the builder
+# of 669c; the plan beside it is generated.
+id: VARKA-669-floating-timestamp
+row: 669
+title: Fuse the casts between TIMESTAMP and the floating types
+branch: varka-669c-floating-ltz
+unit: cast float ltz
+unit: cast double ltz
+unit: cast ltz float
+unit: cast ltz double
+spark: Cast.timestampToDouble: t / 1000000.0, the count converted to a double first; FLOAT is that quotient narrowed; the same in every mode
+spark: Cast.doubleToTimestamp, LEGACY: null for NaN and the infinities, else (d * 1000000).toLong, Java's cast: truncated toward zero, saturated past a long; a FLOAT is widened to a double first
+spark: DateTimeUtils.doubleToTimestampAnsi, ANSI: CAST_INVALID_INPUT for NaN and the infinities, else DoubleExactNumeric.toLong of the product, which raises CAST_OVERFLOW unless floor(p) <= 2^63 and ceil(p) >= -2^63 in double; TRY is null where ANSI raises
+sibling: d100198939e | sql/catalyst/src/test/java/org/apache/spark/sql/catalyst/expressions/codegen/varka/VarkaEmitterFloatToIntegralSuite.java | The casts of FLOAT and DOUBLE to BIGINT: GuardedRange.floating under a ConvertLane to the long lane.
+lowering: No new IR node. From a TIMESTAMP: ConvertLane to DOUBLE, a floating IntArith DIV by 1e6, and for FLOAT a ConvertLane to FLOAT; each node rounds as Java's operation does, in Spark's order, so the bits are Spark's. A conversion straight to FLOAT would round once where Spark rounds three times. To a TIMESTAMP: a FLOAT widened, exact; the product with 1e6 in double, the same rounding as Spark's; ConvertLane to LONG, which is Java's cast. LEGACY guards the operand by [-Double.MAX_VALUE, Double.MAX_VALUE], nulling: the finite values, NaN failing both compares. ANSI and TRY guard the product by VarkaTypes.castBounds(DOUBLE, LONG): NaN and the infinities stay outside through the product, and a finite product is outside exactly where toLong raises. At emit level 2 the conversions are the bounded forms of row 343, exact for |v| <= 2^51, and decline a batch past it; at an unknown level the kernel plan refuses all four. vechrono has no floating conversion; nothing taken.
+edit: sql/catalyst/src/main/java/org/apache/spark/sql/catalyst/expressions/codegen/VarkaFloatingCastCompiler.java | where: the methods arm and admits, and two new methods fromInstant and toInstant after toIntegral; when: one side is a TIMESTAMP and the other FLOAT or DOUBLE; copy: the method toIntegral; result: the four casts on the double lane, the two into a TIMESTAMP declined by name at two long lanes
+edit: sql/catalyst/src/main/java/org/apache/spark/sql/catalyst/expressions/codegen/varka/VarkaKernelPlan.java | where: after TWO_LANE_FLOATING_GUARD_REASON; when: always; copy: that constant; result: the constant TWO_LANE_FLOATING_INSTANT_REASON
+edit: sql/catalyst/src/main/java/org/apache/spark/sql/catalyst/expressions/codegen/varka/VarkaFamily.java | where: the description string of FLOATING_CAST; when: always; copy: nothing, it is a text alone; result: the string names the casts between a TIMESTAMP and float or double
+edit: sql/catalyst/src/main/scala/org/apache/spark/sql/internal/SQLConf.scala | where: the doc of VARKA_DECLINE_TWO_LANE_CONDITIONS; when: always; copy: nothing, it is a text alone; result: the doc names the casts of parts A, B and C that decline at two long lanes
+edit: sql/catalyst/src/test/java/org/apache/spark/sql/catalyst/expressions/codegen/varka/VarkaTimestampCastSuite.java | where: after toNarrower, two tests; the method kernel takes the source column; when: always; copy: the test toBigint; result: every cast held to Spark's bits in the three modes at two, four and eight lanes of both conversion levels, with NaN, the infinities, both zeros, fractions of a microsecond and the ends of a long
+edit: sql/catalyst/src/test/scala/org/apache/spark/sql/catalyst/expressions/codegen/VarkaExpressionCompilerSuite.scala | where: after the test of the BIGINT cast to a TIMESTAMP on a two-lane host; when: always; copy: that test; result: the casts into a TIMESTAMP decline at two lanes and the others fuse; an unknown level refuses all four
+edit: sql/catalyst/src/test/java/org/apache/spark/sql/catalyst/expressions/codegen/VarkaZonedDeclinesSuite.java | where: the method outcome of one argument; when: always; copy: nothing, one argument changes; result: the forms compile at the records' emit level, where a conversion does not decline for the level first
+edit: sql/catalyst/src/test/java/org/apache/spark/sql/catalyst/expressions/codegen/varka/VarkaTypeConformance.java | where: the methods windowCastValues and CastPair.fusedIn; when: always; copy: their BIGINT cases; result: a TIMESTAMP counts as a BIGINT in both: values inside the bounded window, owed at the unknown level
+edit: sql/catalyst/src/test/java/org/apache/spark/sql/catalyst/expressions/codegen/varka/VarkaTimestampConformanceSuite.java | where: the method castValues; when: the target is double or float; copy: VarkaBigIntConformanceSuite.castValues; result: counts inside the bounded window
+edit: sql/catalyst/src/test/java/org/apache/spark/sql/catalyst/expressions/codegen/varka/VarkaDoubleConformanceSuite.java | where: the comment of castValues; when: always; copy: nothing, it is a text alone; result: the comment names TIMESTAMP
+edit: sql/catalyst/src/test/java/org/apache/spark/sql/catalyst/expressions/codegen/varka/VarkaFloatConformanceSuite.java | where: the comment of castValues; when: always; copy: nothing, it is a text alone; result: the comment names TIMESTAMP
+edit: sql/catalyst/src/test/java/org/apache/spark/sql/catalyst/expressions/codegen/varka/VarkaMatrixRuns.java | where: the set WINDOW_ONLY_ROWS; when: always; copy: its BIGINT line; result: CAST(ts AS DOUBLE) and CAST(ts AS FLOAT) lose their domain where a run has no window
+edit: sql/catalyst/src/test/scala/org/apache/spark/sql/catalyst/expressions/codegen/varka/VarkaWidthAuditSuite.scala | where: the set unknownLevelShapes; when: always; copy: its lines for BIGINT; result: the four casts are known declines of the unknown level
+edit: sql/core/src/test/java/org/apache/spark/sql/execution/VarkaAnsiForm.java | where: the method declined, its lists unqualified and castBound, and the map RAISES; when: always; copy: the lines of the BIGINT casts; result: the four casts decline behind a false AND; CAST(x AS TIMESTAMP) is the first row that raises CAST_INVALID_INPUT
+edit: sql/core/src/test/java/org/apache/spark/sql/execution/benchmark/VarkaTimestampCastsBaselineBenchmark.java | where: the lines of the four forms in the method forms, and its two callers; when: always; copy: VarkaFloatingCastBaselineBenchmark's fusesLongCasts and fusesToBigint; result: the forms are listed Fusion.WHOLE where the session's level converts and, into a TIMESTAMP, where it has more than two lanes
+edit: sql/core/src/test/scala/org/apache/spark/sql/execution/VarkaCoverageDifferentialSuite.scala | where: the test made of each entry of RAISES; when: the condition is CAST_INVALID_INPUT; copy: withBothConf over VARKA_EMIT_USE_AVX of VarkaFloatingLaneSuite; result: its session names emit level 2, since the cast has no kernel at an unknown one
+coverage: CAST(ts AS DOUBLE)
+coverage-family: Floating casts
+coverage-form: projection
+coverage-note: the count converted and divided, both rounded as Java rounds; below emit level 3 a batch past 2^51 microseconds, the year 2041, is declined
+coverage-domain: ts BETWEEN TIMESTAMP '1898-08-23 12:03:06.314752Z' AND TIMESTAMP '2041-05-10 11:56:53.685247Z'
+coverage: CAST(ts AS FLOAT)
+coverage-family: Floating casts
+coverage-form: projection
+coverage-note: that quotient narrowed
+coverage-domain: ts BETWEEN TIMESTAMP '1898-08-23 12:03:06.314752Z' AND TIMESTAMP '2041-05-10 11:56:53.685247Z'
+coverage: CAST(x AS TIMESTAMP)
+coverage-family: Floating casts
+coverage-form: projection
+coverage-note: the product truncated to a long; ANSI declines a batch holding NaN, an infinity or a product past a long, LEGACY nulls the first two and saturates; below emit level 3 a batch past 2^51 microseconds is declined
+coverage-domain: x BETWEEN -2251799813.0D AND 2251799813.0D
+coverage: CAST(f AS TIMESTAMP)
+coverage-family: Floating casts
+coverage-form: projection
+coverage-note: the float widened exactly, then the same
+coverage-domain: f BETWEEN -2251799552.0F AND 2251799552.0F
+test: sql/catalyst/src/test/java/org/apache/spark/sql/catalyst/expressions/codegen/varka/VarkaTimestampCastSuite.java | toFloating()
+test: sql/catalyst/src/test/java/org/apache/spark/sql/catalyst/expressions/codegen/varka/VarkaTimestampCastSuite.java | fromFloating()
+suite: catalyst | VarkaTimestampCastSuite
+suite: catalyst | VarkaZonedDeclinesSuite
+suite: catalyst | VarkaTimestampConformanceSuite
+suite: catalyst | VarkaDoubleConformanceSuite
+suite: catalyst | VarkaFloatConformanceSuite
+suite: sql | VarkaTimestampCastsBaselineQueriesSuite
+not-here: The casts of DECIMAL and BOOLEAN to and from a TIMESTAMP: part D of row 669.
+not-here: timestamp_seconds of a DOUBLE or FLOAT: row 667.
+bench: none | the class VarkaTimestampCastsBaselineBenchmark holds the four casts
