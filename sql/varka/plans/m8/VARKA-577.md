@@ -751,6 +751,7 @@ decimal value or a pair is read: under a comparison, as an output and under a ch
 - *Two scales.* Each operand is rescaled to the larger scale. Where the rescaled precision passes
   38, a guard declines the batch for the row engine, in every mode. The remainder itself always
   fits its type, so no other check is needed.
+- *A non-zero literal divisor* has no zero test, as in Spark. A literal zero keeps the mode's.
 - *The declines.* Two operands a long holds (577a). A `pmod` whose divisor has more integral
   digits than its dividend, since the sum can overflow the type (10.2, finding 1). A wide operand
   rescaled past 38 digits by more than 18. A null test of a remainder. Two long lanes on x86

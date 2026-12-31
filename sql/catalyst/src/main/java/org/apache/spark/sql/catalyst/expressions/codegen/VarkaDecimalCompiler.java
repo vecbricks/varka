@@ -2319,8 +2319,13 @@ final class VarkaDecimalCompiler {
     }
     Pair a = x.get();
     Pair b = y.get();
-    var low = new PairRemainder(kind, failOnError ? Overflow.FAIL : Overflow.NULL, a.lo(),
-        a.hi(), b.lo(), b.hi(), Word.LOW);
+    // A non-zero constant divisor needs no zero test, as in Spark. The constant folds: its words
+    // are built above.
+    boolean nonZero = right.foldable() && folded(right, sink)
+        .filter(f -> f.value() instanceof Decimal d && d.toJavaBigDecimal().signum() != 0)
+        .isPresent();
+    Overflow mode = nonZero ? Overflow.WRAP : failOnError ? Overflow.FAIL : Overflow.NULL;
+    var low = new PairRemainder(kind, mode, a.lo(), a.hi(), b.lo(), b.hi(), Word.LOW);
     return Optional.of(new Pair(low, low.sibling(), type));
   }
 

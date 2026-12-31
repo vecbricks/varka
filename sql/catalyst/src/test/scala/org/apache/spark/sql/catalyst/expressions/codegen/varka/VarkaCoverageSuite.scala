@@ -1001,31 +1001,32 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
    * The decimal `%`, `try_mod` and `pmod` over operands a long does not hold at their common
    * scale (VARKA-577): both words of one remainder of the two pairs, exact, so Spark's precision
    * check never fires. A zero divisor nulls the row under LEGACY and TRY and declines the batch
-   * under ANSI, so the other rows name a domain. In a method, so the suite's constructor stays
-   * within the JVM's 64 KB method limit.
+   * under ANSI, so the rows of a computed divisor name a domain and are values: a predicate row
+   * must be served over fixtures that hold a zero divisor. In a method, so the suite's
+   * constructor stays within the JVM's 64 KB method limit.
    */
-  private def remainderFamilies: Seq[Family] = {
+  private def decimalRemainderFamilies: Seq[Family] = {
     def nonZero(dividend: String, divisor: String): Option[String] =
       Some(s"CASE WHEN $dividend IS NOT NULL THEN $divisor <> 0 END")
     Seq(
       Family("DECIMAL remainder", predicates = true, Seq(
         Row("try_mod(d38, d38b) > 0", "null on a zero divisor in every mode"),
-        Row("d38 % d38b < d38b", "DECIMAL(38, 2): the dividend's sign; a zero divisor raises "
-          + "REMAINDER_BY_ZERO under ANSI, so the batch declines and the row engine raises",
-          domain = nonZero("d38", "d38b")),
-        Row("mod(d38, d9b) = 0", "DECIMAL(9, 2), a pair by a 64-bit value: the low word alone",
-          domain = nonZero("d38", "d9b")),
-        Row("pmod(d38, d19) >= d19", "the divisor added to a negative remainder where it is "
-          + "positive", domain = nonZero("d38", "d19")))),
+        Row("try_mod(d38, d9b) = 0", "DECIMAL(9, 2), a pair by a 64-bit value: the low word "
+          + "alone"),
+        Row("pmod(d38, 12345678901234567.89) < d38b", "the divisor added to a negative "
+          + "remainder; a non-zero literal divisor has no zero test"))),
       Family("DECIMAL remainder values", predicates = false, Seq(
         Row("try_mod(d38, d38b)", "DECIMAL(38, 2): both words in Arrow's sixteen-byte slot"),
-        Row("d38 % d19", "DECIMAL(19, 2)", domain = nonZero("d38", "d19")),
+        Row("d38 % d19", "DECIMAL(19, 2): the dividend's sign; a zero divisor raises "
+          + "REMAINDER_BY_ZERO under ANSI, so the batch declines and the row engine raises",
+          domain = nonZero("d38", "d19")),
+        Row("mod(d38, d38b)", "the same remainder", domain = nonZero("d38", "d38b")),
         Row("d38 % d9b", "DECIMAL(9, 2): the low word and its sign extension",
           domain = nonZero("d38", "d9b")),
         Row("pmod(d38, d38b)", "DECIMAL(38, 2)", domain = nonZero("d38", "d38b")),
         Row("try_mod(d18, d3810)", "DECIMAL(26, 10): the 64-bit dividend times 10^8 into the "
           + "pair"),
-        Row("d19 % 7.5", "DECIMAL(3, 2): the literal rescaled at compile time"))))
+        Row("d19 % 7.5", "DECIMAL(3, 2): the literal rescaled at compile time, and no zero test"))))
   }
 
   /**
@@ -3288,7 +3289,7 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
     coverageRows6 ++
     coverageRows7 ++
     cutFamilies ++ wideCutFamilies ++ splitFamilies ++ digitFamilies ++ guardedFamilies ++
-    remainderFamilies ++ rescaleFamilies ++
+    decimalRemainderFamilies ++ rescaleFamilies ++
     coverageRows8
 
   private def out(e: Expression): NamedExpression = Alias(e, "c")()
