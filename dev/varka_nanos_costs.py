@@ -240,13 +240,14 @@ def reading(loops, form, operations):
         times = [loops.get((form, operation, body)) for operation in operations]
         return None if None in times else math.prod(times) ** (1 / len(times))
 
-    best = None
-    for body in ("vector", "narrow", "scalar"):
-        time = mean(body)
-        # A later body stands for the form only where it is the faster by the band.
-        if time and (not best or best[0] / time >= BAND):
-            best = (time, body)
-    return best
+    vector, narrow, scalar = (mean(body) for body in ("vector", "narrow", "scalar"))
+    # A narrow or a scalar body stands for the form only where it is the faster by the band, the
+    # scalar one than each vector loop.
+    if scalar and all(time / scalar >= BAND for time in (vector, narrow) if time):
+        return scalar, "scalar"
+    if narrow and (not vector or vector / narrow >= BAND):
+        return narrow, "narrow"
+    return (vector, "vector") if vector else None
 
 
 def shown(form, body):
@@ -638,6 +639,11 @@ CASES = {
         "choice    R1 2.000 wins; ",
         "!narrow",
     ),
+    "a scalar choice inside the band of the narrow one": (
+        made_up(BASE, narrow=1.6, scalar=0.75),
+        "choice    R1 2.000 first of a tie of R1, R2; ",
+        "compare   R1 scalar 1.500 wins; ",
+    ),
     "values that arrive as R3 and R4": (
         made_up(
             BASE,
@@ -716,9 +722,6 @@ FAULTS = (
     ("if pair[0][field] != pair[1][field]:", "if False:"),
     ('r["ns"] if r["jit"] == "ok" else None', 'r["ns"]'),
     ("None if None in times else", "1.0 if None in times else"),
-    ('("vector", "narrow", "scalar"):\n        time', '("vector", "scalar"):\n        time'),
-    ('("vector", "narrow", "scalar"):\n        time', '("vector", "narrow"):\n        time'),
-    ("(not best or best[0] / time >= BAND)", "(not best or best[0] > time)"),
     ('ORDER = ("R1", "R3", "R4", "R2")', 'ORDER = ("R2", "R1", "R4", "R3")'),
     ('(("R2",) if name in R2_CLASSES else ())', '("R2",)'),
     ('(("R2",) if name in R2_CLASSES else ())', "()"),
@@ -736,6 +739,11 @@ FAULTS = (
     ),
     ("key=lambda f: -count[f]", "key=lambda f: count[f]"),
     ('r["run2"]) / min(', 'r["run2"]) * min('),
+    ("if scalar and all(", "if False and all("),
+    ("for time in (vector, narrow) if time", "for time in (vector,) if time"),
+    ("time / scalar >= BAND", "time > scalar"),
+    ("if narrow and (", "if False and ("),
+    ("vector / narrow >= BAND", "vector > narrow"),
 )
 
 

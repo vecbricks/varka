@@ -622,13 +622,15 @@ the steps that are left. What this section and appendix D leave open, and the to
   unknown, twice or without its allocation is refused. So are files of two commits, one run given
   twice, and a width whose two runs are not two or differ in CPU, JDK, vectors or command.
 - **A body has a word, not a layout's letter:** `R1`, `R1 narrow`, `R1 scalar`.
+- **A scalar body must beat the narrow choice too** by the band, even where that does not stand for
+  R1's choice.
 - **A loop is a fallback where either run allocated a byte a value or more**, since a loop that
   only sometimes compiles to vectors is no default.
 - **An arriving line reads both ways:** the form, or R1, wins by the band, or a tie goes to R1.
 - **`rule` also prints** a line `out` for R3 or R4 (section 7, item 3), the fallbacks, and each loop
   whose two runs lie the band apart. Predictions 1, 2 and 4 are read from the `default` and
   `arriving` lines, prediction 3 from `fallbacks`.
-- **Its self-test plants its own faults:** 34 edits of the tool, each of which must fail a check.
+- **Its self-test plants its own faults:** 36 edits of the tool, each of which must fail a check.
 
 ## 7. The decision rule, as it stands now
 
