@@ -451,17 +451,17 @@ public final class VarkaTypes {
 
   /**
    * The width a kernel gives an output of {@code dataType}, read from the type's storage: its
-   * bytes a row for a plain value, sixteen for a decimal's slot at every precision, and
+   * bytes a row for a plain value, sixteen for a decimal's slot at every precision, eight for a
+   * nanosecond timestamp, whose output is its microseconds' and is followed by the nanoseconds'
+   * own ({@code CompiledVarkaProjection}), and
    * {@link VarkaReproduction.KernelCall#BIT_OUTPUT} for a BOOLEAN's bitmap. The one answer the
    * evaluator's destinations and the kernel warm-up share (VARKA-566). Allocates nothing, so a
    * batch can ask it.
    */
   public static int outputWidth(DataType dataType) {
     VarkaTypeId id = idOf(dataType);
-    // The storage of a declined type and of one in parts is known, but no output is of either: the
-    // parts are outputs of their own types.
-    if (id == null || info(id).admission() instanceof Admission.Declined
-        || info(id).admission() instanceof Admission.AsParts) {
+    // A declined type's storage is known, but no output is of it.
+    if (id == null || info(id).admission() instanceof Admission.Declined) {
       throw VarkaErrors.illegalArgument("no Varka output is of type " + dataType);
     }
     return switch (info(id).storage()) {

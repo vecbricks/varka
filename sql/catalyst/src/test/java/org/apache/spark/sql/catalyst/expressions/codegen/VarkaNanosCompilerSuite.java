@@ -18,6 +18,7 @@
 package org.apache.spark.sql.catalyst.expressions.codegen;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.List;
@@ -38,6 +39,9 @@ import org.apache.spark.sql.catalyst.expressions.Expression;
 import org.apache.spark.sql.catalyst.expressions.Literal;
 import org.apache.spark.sql.catalyst.expressions.NamedExpression;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaAdmission;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.IfElse;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes.IsNotNull;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.NarrowLane;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.WidenLane;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDerivedKind;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaFamily;
@@ -66,11 +70,11 @@ public final class VarkaNanosCompilerSuite {
   private static final DataType NTZ9 = new TimestampNTZNanosType(9);
   private static final DataType LTZ9 = new TimestampLTZNanosType(9);
 
-  /** A bigint {@code l}, and {@code t} of {@code type}: the timestamp is child column 1. */
+  /** A bigint {@code l}, and {@code t} and {@code t2} of {@code type}: child columns 1 and 2. */
   private static Seq<Attribute> columns(DataType type) {
     return CollectionConverters.asScala(List.<Attribute>of(
         VarkaSqlResolve.column("l", DataTypes.LongType),
-        VarkaSqlResolve.column("t", type))).toSeq();
+        VarkaSqlResolve.column("t", type), VarkaSqlResolve.column("t2", type))).toSeq();
   }
 
   private static Expression parse(String sql, Seq<Attribute> columns) {
@@ -205,8 +209,82 @@ public final class VarkaNanosCompilerSuite {
         reason(LTZ9, "CAST(t AS TIMESTAMP_NTZ)", Set.of()))) {
       assertTrue(why.endsWith(" is row 674's: not fused yet"), why);
     }
-    assertEquals("Coalesce of a nanosecond timestamp is row 699's: not fused yet",
-        reason(NTZ9, "CAST(coalesce(t, t) AS DATE)", Set.of()));
+    assertEquals("Greatest of a nanosecond timestamp is row 699's: not fused yet",
+        reason(NTZ9, "CAST(greatest(t, t2) AS DATE)", Set.of()));
+  }
+
+  @Test
+  @DisplayName("coalesce, ifnull and nvl are two roots, each word picked by one null test")
+  void coalesceIsTwoRoots() {
+    for (DataType type : List.of(NTZ9, LTZ9)) {
+      for (String sql : List.of("coalesce(t, t2)", "ifnull(t, t2)", "nvl(t, t2)")) {
+        // Between two sums, so that an output numbered by its entry would show.
+        var form = compiled(type, "l + 1", sql, "l + 2");
+        var first = new ColumnRef(1, LaneType.LONG);
+        var known = new IsNotNull(first);
+        var micros = new IfElse(known, first, new ColumnRef(2, LaneType.LONG));
+        var nanos = new IfElse(known,
+            new WidenLane(new ColumnRef(3, LaneType.SHORT), LaneType.LONG),
+            new WidenLane(new ColumnRef(4, LaneType.SHORT), LaneType.LONG));
+        assertEquals(List.of(micros, new NarrowLane(nanos, LaneType.SHORT)),
+            form.outputs().subList(1, 3), sql);
+        assertEquals(
+            List.of(DataTypes.LongType, type, DataTypes.ShortType, DataTypes.LongType),
+            form.outputTypes(), sql);
+        assertEquals(List.of(0, 1, 2, 1, 2), form.inputOrdinals(), sql);
+        var columns = columns(type);
+        var specs = VarkaExpressionCompiler.compilePartial(
+            entries(columns, "l + 1", sql, "l + 2"), columns, VarkaMatrixRuns.BASE)
+            .orElseThrow().specs();
+        assertEquals(List.of(new VarkaOutputSpec.FusedOutput(0),
+            new VarkaOutputSpec.FusedOutput(1), new VarkaOutputSpec.FusedOutput(3)), specs, sql);
+      }
+      assertEquals(VarkaFamily.CONDITION.offReason(),
+          reason(type, "coalesce(t, t2)", Set.of(VarkaFamily.CONDITION)));
+      assertEquals(VarkaFamily.NANOS.offReason(),
+          reason(type, "coalesce(t, t2)", Set.of(VarkaFamily.NANOS)));
+    }
+  }
+
+  @Test
+  @DisplayName("a date of a coalesce is the microsecond type's kernel, and reads no second word")
+  void dateOfCoalesce() {
+    var twin = compiled(DataTypes.TimestampNTZType, "CAST(coalesce(t, t2) AS DATE)");
+    var form = compiled(NTZ9, "CAST(coalesce(t, t2) AS DATE)");
+    assertEquals(twin.outputs(), form.outputs());
+    assertEquals(twin.inputOrdinals(), form.inputOrdinals());
+  }
+
+  @Test
+  @DisplayName("an entry whose second word alone is over a budget is left whole to the row path")
+  void bothWordsOrNeither() {
+    int secondAlone = 0;
+    for (int depth = 2; depth <= 8; depth++) {
+      var options = VarkaMatrixRuns.BASE.withMaxChainDepth(depth);
+      var micros = columns(DataTypes.TimestampNTZType);
+      boolean first = VarkaExpressionCompiler.compile(
+          entries(micros, "coalesce(t, t2)"), micros, options).isPresent();
+      var columns = columns(NTZ9);
+      var pair = VarkaExpressionCompiler.compile(
+          entries(columns, "coalesce(t, t2)"), columns, options);
+      pair.ifPresent(p -> assertEquals(2, p.outputs().size()));
+      if (first && pair.isEmpty()) {
+        secondAlone++;
+      }
+    }
+    assertTrue(secondAlone > 0, "no depth admits the first word and refuses the second");
+  }
+
+  @Test
+  @DisplayName("a compiled projection refuses a nanosecond timestamp without its second output")
+  void pairIsChecked() {
+    var micros = new ColumnRef(0, LaneType.LONG);
+    assertThrows(IllegalArgumentException.class, () -> new CompiledVarkaProjection(
+        List.of(micros), List.of(NTZ9), List.of(0), List.of(), List.of(), List.of(), List.of(),
+        List.of(), List.of()));
+    assertThrows(IllegalArgumentException.class, () -> new CompiledVarkaProjection(
+        List.of(micros, micros), List.of(NTZ9, DataTypes.LongType), List.of(0), List.of(),
+        List.of(), List.of(), List.of(), List.of(), List.of()));
   }
 
   @Test

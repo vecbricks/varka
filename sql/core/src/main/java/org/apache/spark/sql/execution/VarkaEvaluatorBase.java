@@ -128,10 +128,13 @@ public abstract class VarkaEvaluatorBase {
 
   private static final SparkLogger LOG = SparkLoggerFactory.getLogger(VarkaEvaluatorBase.class);
 
-  /** Allocates one destination vector: the type, its output position, rows, and the allocator. */
+  /**
+   * Allocates the destination vector of one column: its type, its output position, the rows, and
+   * the allocator. A nanosecond timestamp's is a struct, the destinations of two outputs.
+   */
   @FunctionalInterface
   public interface VectorAllocator {
-    BaseFixedWidthVector allocate(
+    ValueVector allocate(
         DataType dataType, int ordinal, int rows, BufferAllocator allocator);
   }
 
@@ -946,10 +949,21 @@ public abstract class VarkaEvaluatorBase {
       // vector's value count is still len, so nothing downstream sees them.
       int rows = VarkaMemorySanitizer.ENABLED ? len + VarkaMemorySanitizer.CANARY_ROWS : len;
       for (int o = 0; o < outputTypes.length; o++) {
-        BaseFixedWidthVector vector = allocate.allocate(outputTypes[o], o, rows, allocator);
-        fixed[o] = vector;
-        columns[o] = new VarkaOwnedArrowColumnVector(vector);
-        owned.add(columns[o]);
+        if (fixed[o] == null) {
+          ValueVector made = allocate.allocate(outputTypes[o], o, rows, allocator);
+          columns[o] = new VarkaOwnedArrowColumnVector(made);
+          owned.add(columns[o]);
+          if (made instanceof StructVector) {
+            // A nanosecond timestamp is this output and the next, the two vectors of one struct,
+            // which stands at both places and is owned once.
+            fixed[o] = VarkaInputVectors.values(made, VarkaDerivedKind.NANOS_MICROS);
+            fixed[o + 1] = VarkaInputVectors.values(made, VarkaDerivedKind.NANOS_WITHIN_MICRO);
+            columns[o + 1] = columns[o];
+          } else {
+            fixed[o] = (BaseFixedWidthVector) made;
+          }
+        }
+        BaseFixedWidthVector vector = fixed[o];
         kernel.dstData[o] = vector.getDataBuffer().memoryAddress();
         kernel.dstWidth[o] = VarkaTypes.outputWidth(outputTypes[o]);
         kernel.dstFloating[o] = VarkaKernelRunner.floatingOutput(vector);
@@ -964,8 +978,15 @@ public abstract class VarkaEvaluatorBase {
         }
       }
       kernel.invoke(len);
-      for (BaseFixedWidthVector vector : fixed) {
-        vector.setValueCount(len);
+      for (int o = 0; o < fixed.length; o++) {
+        fixed[o].setValueCount(len);
+        if (VarkaTypes.isNanos(outputTypes[o])) {
+          // Every reader takes the nulls from the struct's bitmap, which the kernel has not seen.
+          var struct = (StructVector) ((ArrowColumnVector) columns[o]).getValueVector();
+          struct.getValidityBuffer().setBytes(
+              0, fixed[o].getValidityBuffer(), 0, (len + 7) / 8);
+          struct.setValueCount(len);
+        }
       }
       return columns;
     } catch (VarkaKernelFailure e) {

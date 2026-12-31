@@ -223,7 +223,8 @@ public final class VarkaTypesSuite {
       assertEquals(VarkaTypeId.TIMESTAMP_LTZ_NANOS,
           VarkaTypes.of(new TimestampLTZNanosType(p)).orElseThrow());
       var nanos = new TimestampNTZNanosType(p);
-      assertThrows(IllegalArgumentException.class, () -> VarkaTypes.outputWidth(nanos));
+      // An output of the type is its microseconds', and the nanoseconds' own comes after it.
+      assertEquals(8, VarkaTypes.outputWidth(nanos));
       // No lane holds the value, so a compiler that asks for one never sees half of it.
       assertTrue(VarkaTypes.read(nanos).isEmpty());
       assertTrue(VarkaTypes.isNanos(nanos));

@@ -17,9 +17,12 @@
 
 package org.apache.spark.sql.catalyst.expressions.codegen;
 
+import java.util.List;
 import java.util.Optional;
 
 import javax.annotation.Nullable;
+
+import scala.jdk.javaapi.CollectionConverters;
 
 import org.apache.spark.sql.catalyst.expressions.BoundReference;
 import org.apache.spark.sql.catalyst.expressions.CaseWhen;
@@ -30,9 +33,14 @@ import org.apache.spark.sql.catalyst.expressions.Greatest;
 import org.apache.spark.sql.catalyst.expressions.If;
 import org.apache.spark.sql.catalyst.expressions.Least;
 import org.apache.spark.sql.catalyst.expressions.Literal;
+import org.apache.spark.sql.catalyst.expressions.RuntimeReplaceable;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.IfElse;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes.IsNotNull;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.NarrowLane;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.WidenLane;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDerivedKind;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaFamily;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.ColumnRef;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.NullValue;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaTypes;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR;
@@ -55,6 +63,9 @@ import org.apache.spark.unsafe.types.TimestampNanosVal;
  * microsecond: the null tests, the cast to the microsecond type of the same kind, and the cast to
  * {@code DATE}. The analyzer puts one of the two casts under the clock and the calendar fields, so
  * {@code hour(nt)} and {@code year(nt)} are the microsecond type's own kernels over the first word.
+ *
+ * <p>An entry of a projection that makes a value of the types has two roots, one for each word
+ * ({@link #output}), which the evaluator points at the two vectors of one struct.
  */
 final class VarkaNanosCompiler {
 
@@ -96,6 +107,16 @@ final class VarkaNanosCompiler {
   }
 
   /**
+   * The two roots of the projection entry {@code e}, in the order {@link CompiledVarkaProjection}
+   * wants them: the first word, and the second at the width the struct stores it in.
+   */
+  static Optional<List<VarkaVectorIR>> output(
+      Coalesce e, VarkaSlotTable inputs, DeclineSink sink) {
+    return parts(e, inputs, sink)
+        .map(p -> List.of(p.micros(), new NarrowLane(p.nanos(), LaneType.SHORT)));
+  }
+
+  /**
    * Both words of {@code e}, a nanosecond timestamp. A form that needs the first alone asks
    * {@link #micros}, which reads no second input.
    */
@@ -129,8 +150,35 @@ final class VarkaNanosCompiler {
       // More digits of the fraction hold the same nanoseconds.
       case Cast c when widens(c.child().dataType(), c.dataType()) ->
           word(c.child(), kind, inputs, sink);
+      case Coalesce c when c.children().nonEmpty() ->
+          VarkaNodeCompiler.inFamily(VarkaFamily.CONDITION, () -> coalesce(
+              CollectionConverters.asJava(c.children()), 0, kind, inputs, sink), c, sink);
+      case RuntimeReplaceable r -> word(r.replacement(), kind, inputs, sink);
       default -> sink.decline(notBuilt(e), e);
     };
+  }
+
+  /**
+   * The word {@code kind} of the first child from {@code from} on that is not null. Both words
+   * pick by one condition, the null test of the child's first word. As for every other type, each
+   * child before the last is a bare column, whose validity a kernel has before it computes.
+   */
+  private static Optional<VarkaVectorIR> coalesce(List<Expression> children, int from,
+      VarkaDerivedKind kind, VarkaSlotTable inputs, DeclineSink sink) {
+    Expression head = children.get(from);
+    if (from == children.size() - 1) {
+      return word(head, kind, inputs, sink);
+    }
+    Optional<VarkaVectorIR> tested = micros(head, inputs, sink);
+    if (tested.isEmpty()) {
+      return tested;
+    }
+    if (!(tested.get() instanceof ColumnRef column)) {
+      return sink.decline("coalesce operand before the last is not a bare column", head);
+    }
+    return word(head, kind, inputs, sink).flatMap(value ->
+        coalesce(children, from + 1, kind, inputs, sink).map(rest ->
+            new IfElse(new IsNotNull(column), value, rest)));
   }
 
   /** Whether a cast between the two is of one kind and drops no digit. */
@@ -155,7 +203,7 @@ final class VarkaNanosCompiler {
     return switch (e) {
       case Cast c -> VarkaZonedDeclines.notYet(
           "CAST(" + c.child().dataType().sql() + " AS " + c.dataType().sql() + ")", 674);
-      case If _, CaseWhen _, Coalesce _, Greatest _, Least _ -> VarkaZonedDeclines.notYet(
+      case If _, CaseWhen _, Greatest _, Least _ -> VarkaZonedDeclines.notYet(
           e.nodeName() + " of a nanosecond timestamp", 699);
       default -> VarkaZonedDeclines.notYet(e.nodeName() + " of a nanosecond timestamp", 675);
     };

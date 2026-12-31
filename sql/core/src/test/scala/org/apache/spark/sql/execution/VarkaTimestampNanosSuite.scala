@@ -24,8 +24,9 @@ import org.apache.arrow.vector.complex.StructVector
 import org.apache.spark.TaskContext
 import org.apache.spark.sql.{QueryTest, Row, SparkSession}
 import org.apache.spark.sql.catalyst.InternalRow
-import org.apache.spark.sql.catalyst.expressions.{Add, Alias, AttributeReference, BindReferences, Cast, Expression, IsNotNull, IsNull, Literal, NamedExpression}
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.{VarkaDerivedKind, VarkaTestWatchdog}
+import org.apache.spark.sql.catalyst.expressions.{Add, Alias, AttributeReference, BindReferences, Cast, Coalesce, Expression, IsNotNull, IsNull, Literal, NamedExpression}
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.{VarkaDerivedKind, VarkaMatrix, VarkaTestWatchdog}
+import org.apache.spark.sql.execution.columnar.InMemoryTableScanExec
 import org.apache.spark.sql.execution.varka.VarkaInputVectors
 import org.apache.spark.sql.internal.SQLConf
 import org.apache.spark.sql.types._
@@ -58,10 +59,14 @@ class VarkaTimestampNanosSuite extends QueryTest with VarkaSharedSessions with V
   private val precisions = Seq(7, 8, 9)
 
   private def cache(session: SparkSession): Unit = {
-    val rows = texts.zipWithIndex.map { case (s, i) => Row(i, i * 10L, s) }
+    // The second text is the first of the row before, so a null meets a value and a null.
+    val rows = texts.zip(texts.last +: texts.init).zipWithIndex.map { case ((s, w), i) =>
+      Row(i, i * 10L, s, w)
+    }
     val schema = StructType(Seq(StructField("i", IntegerType), StructField("l", LongType),
-      StructField("s", StringType)))
-    val columns = Seq("i", "l") ++ precisions.flatMap(p => Seq(
+      StructField("s", StringType), StructField("w", StringType)))
+    val columns = Seq("i", "l", "CAST(w AS TIMESTAMP_NTZ(9)) AS nw",
+      "CAST(concat(w, 'Z') AS TIMESTAMP_LTZ(9)) AS zw") ++ precisions.flatMap(p => Seq(
       s"CAST(s AS TIMESTAMP_NTZ($p)) AS n$p", s"CAST(concat(s, 'Z') AS TIMESTAMP_LTZ($p)) AS z$p"))
     session.createDataFrame(session.sparkContext.parallelize(rows, 1), schema)
       .selectExpr(columns: _*).createOrReplaceTempView("varka_nanos")
@@ -164,6 +169,47 @@ class VarkaTimestampNanosSuite extends QueryTest with VarkaSharedSessions with V
     }
   }
 
+  test("coalesce, ifnull and nvl write a struct that Spark reads, beside every kind of entry") {
+    val literal = "'1969-12-31 23:59:59.999999999Z'"
+    inZone("UTC") {
+      for ((c, c7, w, t) <- Seq(("n9", "n7", "nw", "TIMESTAMP_NTZ(9)"),
+          ("z9", "z7", "zw", "TIMESTAMP_LTZ(9)"))) {
+        // Alone; last and first beside another kernel column; between an int and a decimal one.
+        checkServed(s"SELECT coalesce($c, $w) AS v FROM varka_nanos")
+        checkServed(s"SELECT l + 1 AS a, ifnull($c, $w) AS v FROM varka_nanos")
+        checkServed(s"SELECT nvl($c, $w) AS v, l + 1 AS a FROM varka_nanos")
+        checkServed(s"SELECT hour($c) AS h, coalesce($c, $w) AS v, " +
+          "CAST(l AS DECIMAL(12, 2)) AS d FROM varka_nanos")
+        // Values of two precisions, a literal, and a date of the choice.
+        checkServed(s"SELECT coalesce($c7, $w) AS v, coalesce($c, CAST($literal AS $t)) AS k, " +
+          s"CAST(coalesce($c, $w) AS DATE) AS d FROM varka_nanos")
+        // A forwarded entry and one evaluated a row at a time.
+        checkServed(s"SELECT $c, coalesce($c, $w) AS v, CAST($c AS STRING) AS s, " +
+          s"$w IS NULL AS a FROM varka_nanos")
+      }
+    }
+  }
+
+  test("a cached Varka projection of a nanosecond choice reads back as the row engine's") {
+    val query = "SELECT i, coalesce(n9, nw) AS n, coalesce(z7, zw) AS z FROM varka_nanos"
+    inZone("UTC") {
+      // Collected before anything is cached, so that both sides read `varka_nanos` alone.
+      val expected = expectedRows(query)
+      val df = varkaSpark.sql(query)
+      df.cache()
+      try {
+        checkAnswer(df, expected)
+        val built = collectFirst(df.queryExecution.executedPlan) {
+          case scan: InMemoryTableScanExec => scan.relation.cachedPlan
+        }.getOrElse(fail("the query does not read the projection's cache"))
+        assertFused(built)
+        assertKernelsRan(built)
+      } finally {
+        df.unpersist()
+      }
+    }
+  }
+
   // The structs built here.
 
   private val zone = Some("America/Los_Angeles")
@@ -174,11 +220,17 @@ class VarkaTimestampNanosSuite extends QueryTest with VarkaSharedSessions with V
     val micros = if (ts.dataType.isInstanceOf[TimestampNTZNanosType]) TimestampNTZType
       else TimestampType
     Seq(Add(l, Literal(1L)), IsNull(ts), Cast(ts, micros, zone), Cast(ts, DateType, zone),
-      IsNotNull(ts))
+      IsNotNull(ts), choice(ts, 0), Add(l, Literal(2L)))
   }
 
-  private def evaluator(ts: AttributeReference): VarkaKernelEvaluator = {
-    val list: Seq[NamedExpression] = entries(ts).zipWithIndex.map { case (e, i) =>
+  /** The value of `ts`, or where it is null a literal, another for each `k`. */
+  private def choice(ts: AttributeReference, k: Int): Expression =
+    Coalesce(Seq(ts, Literal(TimestampNanosVal.fromParts(-1L - k, 999.toShort), ts.dataType)))
+
+  private def evaluator(ts: AttributeReference): VarkaKernelEvaluator = evaluator(ts, entries(ts))
+
+  private def evaluator(ts: AttributeReference, of: Seq[Expression]): VarkaKernelEvaluator = {
+    val list: Seq[NamedExpression] = of.zipWithIndex.map { case (e, i) =>
       Alias(e, s"o$i")()
     }
     new VarkaKernelEvaluator(list, Seq(l, ts), false, "Test", None, VarkaExecMetrics.NONE,
@@ -265,6 +317,37 @@ class VarkaTimestampNanosSuite extends QueryTest with VarkaSharedSessions with V
           }
         }
       }
+    }
+  }
+
+  test("entries past one kernel keep both words of each in one kernel, and a task that ends " +
+      "without releasing a batch leaks no struct") {
+    val dt = TimestampLTZNanosType(9)
+    val ts = AttributeReference("ts", dt)()
+    val list = (0 until 150).map(choice(ts, _))
+    val values = (0 until 70).map(i => if (i % 3 == 1) None else Some(value(i)))
+    VarkaColumnarToRowExec.setEmitOptionsForTesting(
+      VarkaMatrix.base.withDriverOutputTable(false).withSeveralKernels(true))
+    try {
+      withTask { allocator =>
+        val input = batch(struct(dt, allocator), values, allocator)
+        try {
+          val kernels = evaluator(ts, list)
+          assert(kernels.partialPlan.get.kernels.size > 1)
+          assert(kernels.canRun(input))
+          val out = kernels.project(input)
+          assert(out.numCols() === list.length)
+          for (c <- list.indices; (v, r) <- values.zipWithIndex) {
+            val want = v.getOrElse(TimestampNanosVal.fromParts(-1L - c, 999.toShort))
+            assert(out.getRow(r).get(c, dt) === want, s"entry $c, row $r")
+          }
+          // Not released: the task's end closes what the batch holds.
+        } finally {
+          input.close()
+        }
+      }
+    } finally {
+      VarkaColumnarToRowExec.setEmitOptionsForTesting(VarkaMatrix.base)
     }
   }
 
