@@ -3667,4 +3667,90 @@ public final class VarkaTimestampZoneSuite {
       assertTrue(filter.served() && !filter.sparkTrue.isEmpty(), year + ": " + filter.batches);
     }
   }
+
+  // ---------------------------------------------------------------------------------------------
+  // months_between, whose tree of three lanes is past the default chain cap
+
+  private static final List<String> MONTHS_BETWEEN = List.of(
+      "months_between(ts, ts2) AS a, months_between(ts2, ts) AS b",
+      "months_between(ts, ts2, false) AS a, months_between(ts2, ts, false) AS b");
+
+  /** Checks {@code list} under a cap of 32 and returns the outcome, which left nothing over. */
+  private static Outcome checkMonths(String list, String zone, int batchRows, List<Pair> pairs) {
+    String context = list + ": " + zone + ", by " + batchRows;
+    var fixture = pairFixture(pairs);
+    Outcome outcome = under(zone, wideDriver().withMaxChainDepth(32), batchRows,
+        conf -> VarkaExpressionHarness.projection(context,
+            planned("SELECT " + list + " FROM t", fixture.columns()), fixture, conf,
+            Consumer.COLUMNS, Options.COLUMN_PATH));
+    assertTrue(outcome.ok(), String.join("\n", outcome.findings));
+    assertEquals(0, outcome.residual, context + ": left to the row path");
+    return outcome;
+  }
+
+  @Test
+  @DisplayName("months_between, rounded or not, equals Spark's bit for bit across every change of "
+      + "a year, in both signs")
+  void monthsBetweenAcrossTheChanges() {
+    for (Window w : WINDOWS) {
+      List<Pair> pairs = pairs(shuffled(instants(w)));
+      for (String list : MONTHS_BETWEEN) {
+        for (int batchRows : new int[] {64, 10_000}) {
+          Outcome outcome = checkMonths(list, w.zone(), batchRows, pairs);
+          assertTrue(batchRows > 64 || outcome.answered > 0, w + ", " + list + ": "
+              + outcome.batches);
+        }
+      }
+    }
+  }
+
+  @Test
+  @DisplayName("months_between is whole on one day of the month and on two last days, counts the "
+      + "seconds of a repeated hour twice, and begins a day at the end of a skipped midnight")
+  void monthsBetweenByHand() {
+    record Row(String zone, String ts, String ts2, double unrounded) {}
+    double month = 31 * 86_400.0;
+    var rows = List.of(
+        new Row("UTC", "2021-03-31T10:00:00Z", "2021-02-28T23:00:00Z", 1.0),
+        new Row("UTC", "2021-03-15T10:00:00Z", "2021-02-15T23:00:00Z", 1.0),
+        new Row("UTC", "2021-03-30T00:00:00Z", "2021-02-28T00:00:00Z", 1 + 2 * 86_400 / month),
+        new Row("UTC", "2021-02-28T00:00:01Z", "2021-03-01T00:00:00Z",
+            -1 + (27 * 86_400 + 1) / month),
+        new Row("UTC", "2020-12-31T23:59:59.999999Z", "2021-01-30T00:00:00Z",
+            -1 + (86_400 + 86_399) / month),
+        // Noon after the clocks went back, 13 hours after the day began.
+        new Row(LOS_ANGELES, "2021-11-07T20:00:00Z", "2021-11-06T07:00:00Z",
+            (86_400 + 13 * 3_600) / month),
+        // The clocks of Havana skipped midnight on 8 March 2020: the day began at 01:00.
+        new Row("America/Havana", "2020-03-08T05:00:00Z", "2020-03-07T05:00:00Z", 86_400 / month));
+    for (Row r : rows) {
+      var zone = DateTimeUtils.getZoneId(r.zone());
+      long ts = DateTimeUtils.instantToMicros(Instant.parse(r.ts()));
+      long ts2 = DateTimeUtils.instantToMicros(Instant.parse(r.ts2()));
+      assertEquals(r.unrounded(), DateTimeUtils.monthsBetween(ts, ts2, false, zone), r.toString());
+      assertEquals(Math.round(r.unrounded() * 1e8) / 1e8,
+          DateTimeUtils.monthsBetween(ts, ts2, true, zone), r.toString());
+      for (String list : MONTHS_BETWEEN) {
+        Outcome outcome = checkMonths(list, r.zone(), 64, List.of(new Pair(ts, ts2),
+            new Pair(null, ts2), new Pair(ts, null), new Pair(ts2, ts2)));
+        assertTrue(outcome.served(), r + ": " + outcome.batches);
+      }
+    }
+  }
+
+  @Test
+  @DisplayName("months_between is served from the first to the last local day of the calendar "
+      + "lowering, and a batch past either goes to the row engine")
+  void monthsBetweenAtTheEnds() {
+    // 1 March -12799 and 15 August 33134.
+    long first = -5_394_207 * DAY;
+    long last = 11_382_643 * DAY + DAY - 1;
+    for (String list : MONTHS_BETWEEN) {
+      assertTrue(checkMonths(list, "UTC", 64, List.of(new Pair(first, last),
+          new Pair(last - DAY / 2, first + 3 * DAY))).served(), list);
+      for (Pair past : List.of(new Pair(first - 1, 0L), new Pair(0L, last + 1))) {
+        assertEquals(0, checkMonths(list, "UTC", 64, List.of(past)).answered, past.toString());
+      }
+    }
+  }
 }

@@ -90,9 +90,12 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaRangeAnalysi
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaTypes;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaValueRange;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.CompareOp;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Cond;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IntOp;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LaneType;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Overflow;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.RoundMode;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.TruncLevel;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaZoneNodes;
 import org.apache.spark.sql.catalyst.util.DateTimeConstants;
@@ -510,6 +513,71 @@ final class VarkaChronoCompiler {
               new VarkaDivisionNodes.ConstDivide(
                   intArith(IntOp.ADD, monthNumber(to, literals), rest), divisor));
         }));
+  }
+
+  /** A local date and the whole seconds since it began, both on the int lane. */
+  record DayAndSeconds(VarkaVectorIR day, VarkaVectorIR seconds) {}
+
+  /**
+   * {@code months_between} of two local dates and the seconds since each began. The answer is the
+   * whole months between them where the days of the month agree or both dates are the last of their
+   * month. Else the days and the seconds between are added, as a fraction of 31 days.
+   *
+   * <p>The operations on doubles are Spark's own, one for one, so the answer has its bits. The
+   * seconds are 0 where Spark returns the whole months, and to add nothing, and to round a whole
+   * number, changes no bit of one.
+   *
+   * <p>Spark rounds {@code y = months * 10^8} by {@code Math.round}, half up. {@code rint} takes
+   * a half to the even side, and where that is down {@code y - rint(y)} is exactly 0.5 and 1 is
+   * added. A {@code y} here is 0.0 or past 37 either way, as a second is that much of a month, so
+   * none rounds to a negative zero, which the long of {@code Math.round} would not have. The
+   * calendar's range keeps it under {@code 2^47}, where a long and the sum are exact.
+   */
+  static Optional<VarkaVectorIR> fractionalMonths(Expression whole, DayAndSeconds later,
+      DayAndSeconds earlier, boolean roundOff, VarkaSlotTable literals, DeclineSink sink) {
+    return calendarDay(whole, later.day(), literals, sink).flatMap(to ->
+        calendarDay(whole, earlier.day(), literals, sink).map(from -> {
+          var toDay = new VarkaChronoNodes.DayOfMonth(to);
+          var fromDay = new VarkaChronoNodes.DayOfMonth(from);
+          VarkaVectorIR months = intArith(IntOp.ADD,
+              intArith(IntOp.MUL, intArith(IntOp.SUB, new VarkaChronoNodes.Year(to),
+                  new VarkaChronoNodes.Year(from)), VarkaNodeCompiler.intSlot(12, literals)),
+              intArith(IntOp.SUB, new VarkaChronoNodes.Month(to),
+                  new VarkaChronoNodes.Month(from)));
+          Cond agree = new VarkaCondNodes.Or(
+              new VarkaCondNodes.Compare(CompareOp.EQ, toDay, fromDay),
+              new VarkaCondNodes.And(isLastOfMonth(to), isLastOfMonth(from)));
+          VarkaVectorIR seconds = intArith(IntOp.ADD,
+              intArith(IntOp.MUL, intArith(IntOp.SUB, toDay, fromDay),
+                  VarkaNodeCompiler.intSlot((int) DateTimeConstants.SECONDS_PER_DAY, literals)),
+              intArith(IntOp.SUB, later.seconds(), earlier.seconds()));
+          VarkaVectorIR rest = new VarkaChoiceNodes.IfElse(
+              agree, VarkaNodeCompiler.intSlot(0, literals), seconds);
+          VarkaVectorIR sum = intArith(IntOp.ADD, toDouble(months),
+              intArith(IntOp.DIV, toDouble(rest), VarkaNodeCompiler.doubleSlot(
+                  31.0 * DateTimeConstants.SECONDS_PER_DAY, sink)));
+          return roundOff ? roundedToEightDigits(sum, sink) : sum;
+        }));
+  }
+
+  private static Cond isLastOfMonth(VarkaVectorIR day) {
+    return new VarkaCondNodes.Compare(CompareOp.EQ, new VarkaChronoNodes.LastDay(day), day);
+  }
+
+  private static VarkaVectorIR toDouble(VarkaVectorIR value) {
+    return new VarkaConversionNodes.ConvertLane(value, LaneType.DOUBLE);
+  }
+
+  /** {@code Math.round(x * 1e8) / 1e8}, for the {@code x} of {@link #fractionalMonths}. */
+  private static VarkaVectorIR roundedToEightDigits(VarkaVectorIR x, DeclineSink sink) {
+    VarkaVectorIR scale = VarkaNodeCompiler.doubleSlot(1e8, sink);
+    VarkaVectorIR scaled = intArith(IntOp.MUL, x, scale);
+    VarkaVectorIR even = new VarkaRoundingNodes.RoundToIntegral(RoundMode.RINT, scaled);
+    VarkaVectorIR halfUp = new VarkaChoiceNodes.IfElse(
+        new VarkaCondNodes.Compare(CompareOp.EQ, intArith(IntOp.SUB, scaled, even),
+            VarkaNodeCompiler.doubleSlot(0.5, sink)),
+        intArith(IntOp.ADD, even, VarkaNodeCompiler.doubleSlot(1.0, sink)), even);
+    return intArith(IntOp.DIV, halfUp, scale);
   }
 
   /** {@code (12 * year + month) * 32} of {@code day}. */

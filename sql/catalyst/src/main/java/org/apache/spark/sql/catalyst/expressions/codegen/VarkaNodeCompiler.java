@@ -69,6 +69,7 @@ import org.apache.spark.sql.catalyst.expressions.Least;
 import org.apache.spark.sql.catalyst.expressions.LessThan;
 import org.apache.spark.sql.catalyst.expressions.LessThanOrEqual;
 import org.apache.spark.sql.catalyst.expressions.Literal;
+import org.apache.spark.sql.catalyst.expressions.MonthsBetween;
 import org.apache.spark.sql.catalyst.expressions.Multiply;
 import org.apache.spark.sql.catalyst.expressions.MultiplyDTInterval;
 import org.apache.spark.sql.catalyst.expressions.MultiplyYMInterval;
@@ -486,11 +487,13 @@ final class VarkaNodeCompiler {
         || (e instanceof StaticInvoke si && VarkaTimeCompiler.isTimeTarget(si)
             && "timeFromSeconds".equals(si.functionName()))
         // timestamp_seconds, which reads a floating count of seconds and answers a TIMESTAMP.
-        || e instanceof SecondsToTimestamp) {
+        || e instanceof SecondsToTimestamp
+        // months_between, whose answer alone is a double (VARKA-670).
+        || e instanceof MonthsBetween) {
       return Optional.empty();
     }
     // An expression over a TIMESTAMP is named by the row that fuses it, whether or not it
-    // has a floating side: a cast, months_between.
+    // has a floating side, as a cast has.
     Optional<String> zoned = VarkaZonedDeclines.reason(e);
     if (zoned.isPresent()) {
       return zoned;
