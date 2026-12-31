@@ -21,6 +21,7 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.OptionalLong;
 import java.util.Set;
@@ -1056,7 +1057,13 @@ public abstract class VarkaEvaluatorBase {
    */
   public final java.util.Iterator<InternalRow> inputRows(ColumnarBatch input) {
     @Nullable VarkaRowView view = rowView;
-    return view == null ? input.rowIterator() : view.rows(input);
+    if (view == null) {
+      return input.rowIterator();
+    }
+    // The end of the task releases the node's view, so a batch that comes later gets its own.
+    VarkaRowView rows = ledger.hasEnded()
+        ? Objects.requireNonNull(VarkaRowView.of(childOutput)) : view;
+    return rows.rows(input);
   }
 
   /**
@@ -1076,8 +1083,26 @@ public abstract class VarkaEvaluatorBase {
    * <p>Each batch's rows count under the path that answered it, and the time in that path is
    * added where it can be measured ({@link VarkaExecMetrics.Paths}): the kernel path's time only
    * for a batch it served, since a declined or failed attempt's output is thrown away.
+   *
+   * <p>The thread that reads a node's rows can outlive the task, so all of this is work the end of
+   * the task waits for ({@link VarkaBatchLedger#enter}). A batch that comes after it takes the
+   * fallback alone, uncounted, as Spark's own operators read on: no kernel runs, and no memory is
+   * taken that only the task would free. What a path returns to be read later, a row iterator, is
+   * read outside this.
    */
   public <T> T serveBatch(
+      ColumnarBatch input, VarkaBatchPath<T> kernelPath, VarkaBatchPath<T> fallbackPath) {
+    if (!ledger.enter()) {
+      return fallbackPath.run();
+    }
+    try {
+      return serveOpen(input, kernelPath, fallbackPath);
+    } finally {
+      ledger.exit();
+    }
+  }
+
+  private <T> T serveOpen(
       ColumnarBatch input, VarkaBatchPath<T> kernelPath, VarkaBatchPath<T> fallbackPath) {
     declinedBeforeKernel = 0;
     if (!canRun(input)) {
@@ -1508,6 +1533,11 @@ public abstract class VarkaEvaluatorBase {
     for (AutoCloseable resource : resources) {
       closeQuietly(resource, what);
     }
+  }
+
+  /** See {@link VarkaBatchLedger#hasEnded}. */
+  public final boolean taskEnded() {
+    return ledger.hasEnded();
   }
 
   /** See {@link VarkaBatchLedger#whileOpen}. */

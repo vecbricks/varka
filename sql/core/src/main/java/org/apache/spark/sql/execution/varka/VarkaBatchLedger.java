@@ -22,6 +22,8 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.locks.ReentrantLock;
 
 import scala.util.control.NonFatal;
 
@@ -45,8 +47,8 @@ import org.apache.spark.sql.vectorized.ColumnarBatch;
  * the task ended, which is exactly what the streaming iterator model exists to avoid. Each open
  * batch maps to the vectors the evaluator owns in it, never the forwarded input vectors; a batch
  * is normally released by the caller as soon as it is done with it, and the map is the safety
- * net for a task that stops early (a LIMIT, a failure). Called from the task thread only, or under
- * {@link #whileOpen}.
+ * net for a task that stops early (a LIMIT, a failure). Called from one thread at a time, which
+ * need not be the task's; the end of the task, on the task's thread, takes turns with it by a lock.
  */
 public final class VarkaBatchLedger {
 
@@ -59,8 +61,25 @@ public final class VarkaBatchLedger {
   private final List<Runnable> cleanups = new ArrayList<>();
   private BufferAllocator allocator;
   private boolean cleanupRegistered;
+  private final WorkLock lock = new WorkLock();
   private boolean endRegistered;
   private boolean ended;
+  /** How many {@link #enter} calls are not yet matched by {@link #exit}; under the lock. */
+  private int working;
+  /** Set as the end of the task starts to wait: it waits for the work in hand and no more. */
+  private volatile boolean ending;
+
+  /** As long as {@code TaskContextImpl} waits before it warns of a listener. */
+  private static volatile long waitWarnMs = 10_000L;
+
+  /** Held by the work on the task's memory, and by what frees it. */
+  private static final class WorkLock extends ReentrantLock {
+    private static final long serialVersionUID = 1L;
+
+    Thread owner() {
+      return getOwner();
+    }
+  }
 
   /**
    * Adds a cleanup the task-completion listener runs after closing the open batches and before
@@ -72,16 +91,18 @@ public final class VarkaBatchLedger {
   }
 
   /**
-   * Runs {@code body}, which uses the task's memory, so that the end of the task waits for it
-   * before it frees that memory. Returns whether it ran: once the task has ended, it does not. A
+   * Starts work that uses the task's memory: the end of the task then waits for {@link #exit}
+   * before it frees that memory. Returns false, with nothing to exit, once the task has ended. A
    * script's or a pipe's writer thread reads a task's rows and the task does not wait for it
-   * ({@code TaskInputThreads}), so an operator that such a thread may run does its work here. The
-   * body must not wait for the task's own thread, nor pull the operator's input, which may block.
+   * ({@code TaskInputThreads}), so an operator that such a thread may run does its work in here.
+   * The work must not wait for the task's own thread, nor pull the operator's input, which may
+   * block.
    *
    * <p>The end waits before any completion listener runs, so the input's memory is safe too, even
-   * where the input adds its listener later than this ledger does.
+   * where the input adds its listener later than this ledger does, and so is the memory of the
+   * Varka operators below, whose own ledgers free theirs in completion listeners.
    */
-  public boolean whileOpen(Runnable body) {
+  public boolean enter() {
     // A harness may read rows outside a task.
     TaskContext context = TaskContext.get();
     if (context != null) {
@@ -92,19 +113,122 @@ public final class VarkaBatchLedger {
         endRegistered = true;
       }
     }
-    synchronized (this) {
-      // A listener added once the task has completed may run late or never, so the task is asked as
-      // well. If it has not completed here, the listener is in place and waits for this monitor.
-      if (ended || (context != null && context.isCompleted())) {
-        return false;
+    boolean open = false;
+    lock.lock();
+    try {
+      open = !hasEnded();
+      if (open) {
+        working++;
       }
+    } finally {
+      if (!open) {
+        lock.unlock();
+      }
+    }
+    return open;
+  }
+
+  /** Ends the work a successful {@link #enter} started. */
+  public void exit() {
+    working--;
+    lock.unlock();
+  }
+
+  /** Runs {@code body} between {@link #enter} and {@link #exit}. Returns whether it ran. */
+  public boolean whileOpen(Runnable body) {
+    if (!enter()) {
+      return false;
+    }
+    try {
       body.run();
-      return true;
+    } finally {
+      exit();
+    }
+    return true;
+  }
+
+  /**
+   * Whether the task has ended, or waits for this lock to end, and with it every new use of its
+   * memory. Never so between {@link #enter} and {@link #exit}.
+   */
+  public boolean hasEnded() {
+    // A listener added once the task has completed may run late or never, so the task is asked as
+    // well. If it has not completed, the listener that enter() added is in place and waits.
+    TaskContext context = TaskContext.get();
+    lock.lock();
+    try {
+      return working == 0 && (ending || ended || (context != null && context.isCompleted()));
+    } finally {
+      lock.unlock();
     }
   }
 
-  private synchronized void end() {
-    ended = true;
+  private void end() {
+    // The lock is not fair: a reader that goes from batch to batch could take it again and again.
+    ending = true;
+    lockAtTaskEnd();
+    try {
+      ended = true;
+    } finally {
+      lock.unlock();
+    }
+  }
+
+  /**
+   * Takes the lock however long the work in progress runs, since memory freed under it can crash
+   * the JVM: an interrupt, a kill's too, is kept for later. Each interval it still waits is logged,
+   * the first time with the stack of the thread it waits for.
+   */
+  private void lockAtTaskEnd() {
+    long start = System.nanoTime();
+    boolean interrupted = false;
+    boolean warned = false;
+    try {
+      while (true) {
+        try {
+          if (lock.tryLock(waitWarnMs, TimeUnit.MILLISECONDS)) {
+            return;
+          }
+          warnStillWaiting(System.nanoTime() - start, !warned);
+          warned = true;
+        } catch (InterruptedException e) {
+          interrupted = true;
+        }
+      }
+    } finally {
+      if (interrupted) {
+        Thread.currentThread().interrupt();
+      }
+    }
+  }
+
+  private void warnStillWaiting(long waitedNanos, boolean withStack) {
+    try {
+      Thread worker = lock.owner();
+      if (worker == null) {
+        return;
+      }
+      var message = new StringBuilder("The end of the task has waited ")
+          .append(TimeUnit.NANOSECONDS.toMillis(waitedNanos))
+          .append(" ms for thread ").append(worker.getName())
+          .append(", which runs a Varka operator over the task's memory.");
+      if (withStack) {
+        for (StackTraceElement frame : worker.getStackTrace()) {
+          message.append("\n  at ").append(frame);
+        }
+      }
+      LOG.warn(message.toString());
+    } catch (Throwable e) {
+      // Whatever it is, an OutOfMemoryError too: the wait matters more than its message, since
+      // leaving it would free the memory under the work.
+    }
+  }
+
+  /** Sets how long the end of a task waits before each warning; returns what it was. */
+  public static long setWaitWarnMsForTesting(long millis) {
+    long before = waitWarnMs;
+    waitWarnMs = millis;
+    return before;
   }
 
   /** Returns the task's Arrow child allocator, creating it on first use. */
@@ -141,8 +265,17 @@ public final class VarkaBatchLedger {
    * satisfy the letter of that and not its point: a throwing batch close would still cost the
    * scratch release and the hook.
    */
-  private synchronized void completeTask() {
-    ended = true;
+  private void completeTask() {
+    lock.lock();
+    try {
+      ended = true;
+      freeAll();
+    } finally {
+      lock.unlock();
+    }
+  }
+
+  private void freeAll() {
     // A snapshot, closed and then cleared: a close that re-entered the ledger would otherwise
     // modify the map under the iteration and skip the cleanups and the allocator close below.
     for (ColumnVector[] owned : new ArrayList<>(openBatches.values())) {
@@ -197,10 +330,21 @@ public final class VarkaBatchLedger {
     return batch;
   }
 
-  /** Registers {@code batch} as open, owning exactly the vectors in {@code owned}. */
+  /**
+   * Registers {@code batch} as open, owning exactly the vectors in {@code owned}. A batch made
+   * once the task has ended is not registered, since nothing would close it: its vectors must be
+   * ones the collector frees.
+   */
   public void trackOwned(ColumnarBatch batch, ColumnVector[] owned) {
     ensureCleanup();
-    openBatches.put(batch, owned);
+    lock.lock();
+    try {
+      if (!hasEnded()) {
+        openBatches.put(batch, owned);
+      }
+    } finally {
+      lock.unlock();
+    }
   }
 
   /**
@@ -217,12 +361,18 @@ public final class VarkaBatchLedger {
    * better here than handing the caller an exception it can do nothing useful with.
    */
   public void release(ColumnarBatch batch) {
-    ColumnVector[] owned = openBatches.remove(batch);
-    if (owned != null) {
-      closeAll(owned, "a Varka output vector on release");
-    } else {
-      // Not one of ours - nothing borrowed can be inside, so closing it whole is safe.
-      batch.close();
+    lock.lock();
+    try {
+      ColumnVector[] owned = openBatches.remove(batch);
+      if (owned != null) {
+        closeAll(owned, "a Varka output vector on release");
+      } else if (!hasEnded()) {
+        // Not one of ours - nothing borrowed can be inside, so closing it whole is safe. Once the
+        // task has ended it may be one of ours, closed by then, with the input's vectors in it.
+        batch.close();
+      }
+    } finally {
+      lock.unlock();
     }
   }
 
