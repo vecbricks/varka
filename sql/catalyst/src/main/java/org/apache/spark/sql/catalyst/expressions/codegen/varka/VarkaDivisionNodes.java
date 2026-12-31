@@ -103,15 +103,14 @@ public interface VarkaDivisionNodes {
      * bound on the <i>dividend</i> and does not depend on the divisor, which is what makes it
      * one number rather than a table.
      *
-     * <p>It is the tighter of the two lowerings' own bounds, because which one emits is a
+     * <p>It is the tightest of the lowerings' own bounds, because which one emits is a
      * property of the machine and not of the tree. The conversion form is exact to
      * {@code 2^53}, where a true divide's relative error of {@code 2^-53} cannot carry
      * truncation across an integer. The magic-number form that a host without the conversion
      * instructions takes is exact to {@code 2^52}, which is where its
      * {@code v | 0x4330000000000000} identity stops holding; the form with no mask
-     * ({@link VarkaEmitOptions.LongDivide#HALF_FIRST}) rests on the same identity.
-     * A tree is built before any is
-     * chosen, so the contract is the bound that holds under both.
+     * ({@link VarkaEmitOptions.LongDivide#HALF_FIRST}) rests on the same identity. A tree is
+     * built before any is chosen, so the contract is the bound that holds under each.
      *
      * <p>{@code sql/varka/plans/verify_double_division.py} derives the wider bound and checks
      * every divisor Varka divides by against the range that divisor's lowering actually sees.

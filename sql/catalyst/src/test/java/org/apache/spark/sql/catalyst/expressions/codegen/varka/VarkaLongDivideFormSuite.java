@@ -34,6 +34,7 @@ import scala.Option;
 import scala.jdk.javaapi.CollectionConverters;
 
 import org.apache.spark.sql.catalyst.expressions.Attribute;
+import org.apache.spark.sql.catalyst.expressions.Expression;
 import org.apache.spark.sql.catalyst.expressions.codegen.CompiledVarkaProjection;
 import org.apache.spark.sql.catalyst.expressions.codegen.VarkaExpressionCompiler;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.ConstDivide;
@@ -201,6 +202,23 @@ public final class VarkaLongDivideFormSuite {
   }
 
   @Test
+  @Tag(VarkaSuite.PINS_DEFAULTS)
+  @DisplayName("no loop of a day, an hour or an epoch compares longs or doubles, which the masked "
+      + "form's loops do")
+  void functionsWithNoCompare() {
+    for (String sql : List.of("CAST(v AS DATE)", "hour(v)", "unix_seconds(v)", "unix_millis(v)")) {
+      for (LongDivide form : LongDivide.values()) {
+        var options = form(VarkaEmitOptions.DEFAULTS, form).withUseAVX(2);
+        byte[] bytes = emit(compiled(sql, options), options);
+        boolean compares = List.of("LongVector", "DoubleVector").stream().anyMatch(
+            owner -> VarkaEmitterTestSupport.invokedNames(bytes, "jdk.incubator.vector." + owner)
+                .contains("compare"));
+        assertEquals(form == LongDivide.CORRECTED, compares, sql + " under " + form);
+      }
+    }
+  }
+
+  @Test
   @DisplayName("a divisor of one, one of 2^52 or more, and the int lane keep the default's bytes")
   void outsideTheForm() {
     var kept = new ArrayList<List<VarkaVectorIR>>();
@@ -215,6 +233,29 @@ public final class VarkaLongDivideFormSuite {
             emit(roots, form(base, LongDivide.HALF_FIRST)), roots + " at useAVX " + level);
       }
     }
+  }
+
+  /** The one column: resolving and compiling name it by its expression id, so it is one object. */
+  private static final Attribute COLUMN =
+      VarkaSqlResolve.column("v", DataTypes.TimestampNTZType);
+
+  private static scala.collection.immutable.Seq<Attribute> columns() {
+    return CollectionConverters.asScala(List.of(COLUMN)).toSeq();
+  }
+
+  private static Expression parse(String sql) {
+    return VarkaSqlResolve.parse(sql, columns());
+  }
+
+  private static CompiledVarkaProjection compiled(String sql, VarkaEmitOptions options) {
+    return VarkaExpressionCompiler.compile(
+        CollectionConverters.asScala(List.of(VarkaSqlResolve.named(parse(sql), "c"))).toSeq(),
+        columns(), options).orElseThrow(() -> new AssertionError(sql + " declines"));
+  }
+
+  private static byte[] emit(CompiledVarkaProjection plan, VarkaEmitOptions options) {
+    return VarkaLoopEmitter.emit(CLASS_NAME, plan.outputs(), 1, plan.numLiterals(), null, null,
+        options);
   }
 
   /** Functions of a timestamp that divide by a constant and answer every long. */
@@ -245,8 +286,6 @@ public final class VarkaLongDivideFormSuite {
   @DisplayName("the day, the time of day and the epoch of a TIMESTAMP_NTZ are Spark's over the "
       + "whole long, Long.MIN_VALUE and MAX_VALUE included")
   void sparkAnswers() {
-    Attribute column = VarkaSqlResolve.column("v", DataTypes.TimestampNTZType);
-    var columns = CollectionConverters.asScala(List.of(column)).toSeq();
     long[] instants = instants();
     int rows = instants.length * 2;
     var data = new long[1][rows];
@@ -256,18 +295,13 @@ public final class VarkaLongDivideFormSuite {
       nulls[0][i] = i % 2 == 1;
     }
     for (String sql : OVER_EVERY_LONG) {
-      var expr = VarkaSqlResolve.parse(sql, columns);
+      var oracle = new VarkaSparkOracle(
+          CollectionConverters.asScala(List.of(parse(sql))).toSeq(), columns());
       for (int lanes : LANES) {
         var options = form(VarkaMatrixRuns.BASE, LongDivide.HALF_FIRST).withLanesOverride(lanes);
-        CompiledVarkaProjection plan = VarkaExpressionCompiler.compile(
-            CollectionConverters.asScala(List.of(VarkaSqlResolve.named(expr, "c"))).toSeq(),
-            columns, options).orElseThrow(() -> new AssertionError(sql + " declines"));
-        byte[] bytes = VarkaLoopEmitter.emit(CLASS_NAME, plan.outputs(), 1, plan.numLiterals(),
-            null, null, options);
-        var oracle = new VarkaSparkOracle(CollectionConverters.asScala(List.of(expr)).toSeq(),
-            columns);
+        CompiledVarkaProjection plan = compiled(sql, options);
         assertTrue(VarkaKernelChecks.runAndCompareLong(sql + " at " + lanes + " lanes",
-            CLASS_NAME, bytes, plan.outputs(), 1,
+            CLASS_NAME, emit(plan, options), plan.outputs(), 1,
             plan.longLiterals().stream().mapToLong(Long::longValue).toArray(),
             plan.literals().stream().mapToInt(Integer::intValue).toArray(),
             new LongBatch(rows, nulls, data, false), false, answersOf(oracle)),
