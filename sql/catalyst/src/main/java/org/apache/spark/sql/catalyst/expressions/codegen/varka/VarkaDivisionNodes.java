@@ -25,11 +25,15 @@ import static org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaNodeP
 import static org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaNodeProps.Validity.STRICT;
 import static org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.hashOf;
 
+import java.util.List;
+
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.GuardedRange;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaNodeProps.LongNarrowReader;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Cond;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.DivKind;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LaneType;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Overflow;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Word;
 
 /**
  * The IR's division nodes. A namespace for them in the package, not a type of the IR: each is a
@@ -420,6 +424,70 @@ public interface VarkaDivisionNodes {
           getClass().getSimpleName() + '/' + kind + '/' + mode
               + (floatRoute() ? "/float/" : "/double/") + laneType(), FILLS_NOTHING,
           RESTRICTS_NOTHING, LongNarrowReader.NONE);
+    }
+  }
+
+  /**
+   * One word of the remainder of two 128-bit lane pairs: Spark's decimal {@code %}
+   * ({@code Remainder}, and {@code try_mod}) or {@code pmod} over the unscaled values of two
+   * operands at one scale, {@link DivKind} saying which (VARKA-577). The remainder is truncated,
+   * with the dividend's sign; {@code PMOD} adds the divisor to a negative one where the divisor is
+   * positive, which is Spark's {@code (r + n) % n}, and leaves it as it is where the divisor is
+   * negative. A quotient has no answer here and is refused.
+   *
+   * <p>The two words of one remainder are two nodes over the same four operands. They share one
+   * computation a body, as the two {@link VarkaLeafNodes.DecimalWord}s of a column share one
+   * load: both key it by {@link #low()}, the first one a body visits emits it and parks both
+   * words, and the other reads its own ({@code Slots.remainderComputed}). The lowering and the
+   * argument that it is exact are {@link VarkaPairRemainderLowering}'s; it asks that both operands
+   * lie within {@code +-(2^127 - 1)}, which every 38-digit decimal does.
+   *
+   * <p>{@code mode} disposes of a zero divisor as an {@link IntDivide}'s does: {@code NULL} nulls
+   * the lane in both words, {@code FAIL} condemns the batch on a live lane, so that the row
+   * engine raises {@code REMAINDER_BY_ZERO}, and {@code WRAP} tests nothing, its answer there 0.
+   */
+  record PairRemainder(DivKind kind, Overflow mode, VarkaVectorIR xLo, VarkaVectorIR xHi,
+      VarkaVectorIR yLo, VarkaVectorIR yHi, Word word, int hash) implements VarkaVectorIR {
+    @Override public String toString() { return VarkaVectorIR.boundedToString(this); }
+    public PairRemainder {
+      if (kind == DivKind.QUOT) {
+        throw VarkaErrors.illegalArgument("a pair remainder answers a remainder or a pmod, not a "
+            + "quotient");
+      }
+      for (VarkaVectorIR operand : List.of(xLo, xHi, yLo, yHi)) {
+        if (operand instanceof Cond || operand.laneType() != LaneType.LONG) {
+          throw VarkaErrors.illegalArgument("a pair remainder's operands are long-lane words, not "
+              + VarkaVectorIR.canonicalBrief(operand));
+        }
+      }
+      hash = hashOf(kind, mode, xLo, xHi, yLo, yHi, word);
+    }
+
+    public PairRemainder(DivKind kind, Overflow mode, VarkaVectorIR xLo, VarkaVectorIR xHi,
+        VarkaVectorIR yLo, VarkaVectorIR yHi, Word word) {
+      this(kind, mode, xLo, xHi, yLo, yHi, word, 0);
+    }
+    @Override public int hashCode() { return hash; }
+
+    /** The node of the low word, which both words key their shared computation by. */
+    public PairRemainder low() {
+      return word == Word.LOW ? this : sibling();
+    }
+
+    /** The node of the remainder's other word. */
+    public PairRemainder sibling() {
+      return new PairRemainder(kind, mode, xLo, xHi, yLo, yHi,
+          word == Word.LOW ? Word.HIGH : Word.LOW);
+    }
+
+    @Override
+    public VarkaNodeProps props() {
+      // Each word weighs the whole computation, so that a body holding one word is never
+      // under-charged, and GroupOps takes it back from the second. Under NULL the word is the
+      // four operands' AND narrowed by the zero divisors, its own.
+      return new VarkaNodeProps(NEVER, false, mode == Overflow.NULL ? OWN : STRICT,
+          VarkaEmitBudget.pairRemainderWeight(kind), getClass().getSimpleName() + '/' + kind
+              + '/' + mode, FILLS_NOTHING, RESTRICTS_NOTHING, LongNarrowReader.NONE);
     }
   }
 }

@@ -40,7 +40,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDateNodes.{
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalNodes.{
   PairMul, ScaleDown, WideMul, WidenDecimal}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.{
-  BoundedDivide, ConstDivide, FloatRemainder, IntDivide}
+  BoundedDivide, ConstDivide, FloatRemainder, IntDivide, PairRemainder}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaHashNodes.{
   CanonicalBits, HashStep}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.{
@@ -171,6 +171,7 @@ class VarkaLaneTypeSuite extends SparkFunSuite with VarkaTestWatchdog {
           classOf[ReinterpretLane] +
       classOf[WideMul] + classOf[WordConst] + classOf[ScaleDown] +
       classOf[PairMul] + // long-lane only (362a)
+      classOf[PairRemainder] + // the same (VARKA-577)
       // An instant, a local time and an offset are longs.
       classOf[ToLocal] + classOf[ToInstant] + classOf[ToInstantKept] ===
       concreteNodeTypes(classOf[VarkaVectorIR]) - classOf[CrossLane]) // its child: another lane
@@ -606,6 +607,9 @@ class VarkaLaneTypeSuite extends SparkFunSuite with VarkaTestWatchdog {
         case "FloatRemainder" => new FloatRemainder(c, c)
         // The division by a value is at the int lane only (VARKA-30), refused at the long lane.
         case "IntDivide" => new IntDivide(DivKind.REM, Overflow.NULL, c, c1)
+        // The remainder of two 128-bit decimals is the long lane's, refused at INT.
+        case "PairRemainder" =>
+          new PairRemainder(DivKind.PMOD, Overflow.NULL, c, c1, c1, c, Word.LOW)
         case "TableLookup" => new TableLookup(new NarrowLane(new BitOp(BitOpKind.AND, c,
           new WordConst(1, LaneType.LONG))), java.util.List.of(0L, 1L))
         case "MathBinary" => new MathBinary(MathFn.POW, c, c)
@@ -671,10 +675,11 @@ class VarkaLaneTypeSuite extends SparkFunSuite with VarkaTestWatchdog {
       "RoundToIntegral" + "RoundToScale" +
       "CanonicalFloat" ===
       types.map(_.getSimpleName).toSet - "DecimalWord" - "DecimalPair" - "WideMul" -
-        "WordConst" - "ScaleDown" - "PairMul" - "ToLocal" - "ToInstant" -
+        "WordConst" - "ScaleDown" - "PairMul" - "PairRemainder" - "ToLocal" - "ToInstant" -
         "ToInstantKept",
       "every integral node type is emittable at INT but the decimal word and its pair, the " +
-        "wide product, the word constant, the scale-down, the pair product and the zone nodes")
+        "wide product, the word constant, the scale-down, the pair product, the pair " +
+        "remainder and the zone nodes")
     val sqrt = new MathUnary(MathFn.SQRT, new ColumnRef(0, LaneType.DOUBLE))
     val sqrtBytes = VarkaLoopEmitter.emit("VarkaReachMathUnaryDOUBLE",
       java.util.List.of[VarkaVectorIR](sqrt), 1, 0, null, null, VarkaMatrix.base)
@@ -720,7 +725,7 @@ class VarkaLaneTypeSuite extends SparkFunSuite with VarkaTestWatchdog {
       "DecimalColumn", "DecimalWord", "DecimalPair", "NullValue", "WidenDecimal",
       "InterleaveDecimal", "ConvertLane", "CrossLane",
       "HashStep", "CanonicalBits", "ReinterpretLane", "WideMul", "WordConst", "ScaleDown",
-      "PairMul", "TableLookup", "ToLocal", "ToInstant", "ToInstantKept"),
+      "PairMul", "PairRemainder", "TableLookup", "ToLocal", "ToInstant", "ToInstantKept"),
       "the long lane serves the lane-generic subset, VARKA-88's division, VARKA-102's guard, " +
         "the two conversions, which build over the other lane's child whatever the row, " +
         "VARKA-335's bitwise operations, VARKA-336's null-safe equality, VARKA-460's " +

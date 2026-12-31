@@ -1993,6 +1993,10 @@ public final class VarkaLoopEmitter {
         // The column's shared load is the first word's, which weighs it whole.
         weight -= DECIMAL_PAIR_LOAD_WEIGHT;
       }
+      if (node instanceof VarkaDivisionNodes.PairRemainder r && nodes.contains(r.sibling())) {
+        // The two words' shared computation is the first word's, which weighs it whole.
+        weight -= VarkaEmitBudget.pairRemainderWeight(r.kind());
+      }
       if (isChrono(node)) {
         VarkaVectorIR date = chronoChild(node);
         boolean loaded = false;

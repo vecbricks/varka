@@ -890,6 +890,17 @@ final class VarkaEmitBudget {
   static final int DECIMAL_PAIR_LOAD_WEIGHT = 9;
 
   /**
+   * The lane calls of one {@link VarkaDivisionNodes.PairRemainder}'s computation
+   * ({@link VarkaPairRemainderLowering}), which its two words share: 321 for the
+   * two operands' signs, zero test, magnitudes, limbs and shrunk reciprocal, three rounds of an
+   * estimate, seven limb products and a subtraction, two conditional subtractions and the sign
+   * put back; {@code pmod}'s correction adds 7. Mask calls are not lane calls.
+   */
+  static int pairRemainderWeight(VarkaVectorIR.DivKind kind) {
+    return 321 + (kind == VarkaVectorIR.DivKind.PMOD ? 7 : 0);
+  }
+
+  /**
    * The long lane count a baked scalar {@code L2F} is weighed at: 512 bits of long lanes, the
    * most a kernel bakes, so that its {@code scalarCalls} bound the form at every width.
    */

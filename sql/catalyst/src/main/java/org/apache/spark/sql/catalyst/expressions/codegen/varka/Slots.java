@@ -89,6 +89,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNode
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.ConstDivide;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.FloatRemainder;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.IntDivide;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.PairRemainder;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.NarrowGroupStore;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.ZoneForm;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaHashNodes.CanonicalBits;
@@ -584,6 +585,19 @@ final class Slots {
    * start of each body, so a group split by the budget loads its own.
    */
   final Set<VarkaLeafNodes.DecimalPair> pairLoaded = new HashSet<>();
+
+  /**
+   * Per {@link PairRemainder}, by its {@link PairRemainder#low()}: the
+   * {@link VarkaPairRemainderLowering#LOCALS} locals its computation parks its operands, its
+   * temporaries, both words of the answer and its zero divisors' mask in.
+   */
+  final Map<PairRemainder, int[]> remainderTmp = new HashMap<>();
+
+  /**
+   * The pair remainders, by their low word, the body being emitted has computed: the first visit
+   * of either word computes and parks both. Cleared with {@link #pairLoaded}.
+   */
+  final Set<PairRemainder> remainderComputed = new HashSet<>();
 
   Slots(int numInputs, int numOutputs) {
     srcSeg = new int[numInputs];
@@ -1150,6 +1164,13 @@ final class Slots {
           // sum in both bodies: the double route reads each operand twice, once per half.
           if (node instanceof IntDivide) {
             s.intDivideTmp.put(node, new int[] {slot++, slot++, slot++, slot++});
+          }
+          if (node instanceof PairRemainder r && !s.remainderTmp.containsKey(r.low())) {
+            int[] tmp = new int[VarkaPairRemainderLowering.LOCALS];
+            for (int k = 0; k < tmp.length; k++) {
+              tmp[k] = slot++;
+            }
+            s.remainderTmp.put(r.low(), tmp);
           }
           // The magic-number division builds its floor by hand, which needs the quotient, its
           // rounding and the mask saying where the rounding went up held at once. The
@@ -1964,6 +1985,11 @@ final class Slots {
         }
         // The same rule for a division: under NULL the node stores its own word.
         case IntDivide x -> {
+          if (x.mode() == Overflow.NULL) {
+            demand(new WordOwner.Own(x));
+          }
+        }
+        case PairRemainder x -> {
           if (x.mode() == Overflow.NULL) {
             demand(new WordOwner.Own(x));
           }

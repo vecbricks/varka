@@ -85,6 +85,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNode
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.ConstDivide;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.FloatRemainder;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.IntDivide;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.PairRemainder;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaHashNodes.CanonicalBits;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaHashNodes.HashStep;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.BitCount;
@@ -398,10 +399,10 @@ final class Analysis {
     INT_OVERFLOW(Family.CHECKED, false, true, VarkaFusedKernel.STATUS_INT_OVERFLOW),
     /**
      * A FAIL-mode floating {@link IntArith} {@code DIV}: a live lane whose divisor is {@code 0.0}
-     * or {@code -0.0}, which Spark's ANSI division raises on; and a FAIL-mode {@link IntDivide}: a
-     * live lane whose divisor is {@code 0}, on which the row engine raises {@code
-     * REMAINDER_BY_ZERO} for {@code %} and {@code pmod} and {@code DIVIDE_BY_ZERO} for
-     * {@code div}. The node's own correctness, so never behind an option. The divisor is tested
+     * or {@code -0.0}, which Spark's ANSI division raises on; and a FAIL-mode {@link IntDivide}
+     * or {@link PairRemainder}: a live lane whose divisor is {@code 0}, on which the row engine
+     * raises {@code REMAINDER_BY_ZERO} for {@code %} and {@code pmod} and {@code DIVIDE_BY_ZERO}
+     * for {@code div}. The node's own correctness, so never behind an option. The divisor is tested
      * off the operand stack, so it parks nothing.
      */
     DIVIDE_BY_ZERO(Family.SELF, false, true, VarkaFusedKernel.STATUS_DIVIDE_BY_ZERO),
@@ -1048,6 +1049,11 @@ final class Analysis {
         // An integral division's zero test under FAIL is the same reason; on the declined batch
         // the row engine raises REMAINDER_BY_ZERO for REM and PMOD, DIVIDE_BY_ZERO for QUOT.
         case IntDivide n -> {
+          if (n.mode() == Overflow.FAIL) {
+            refuse(node, Refusal.DIVIDE_BY_ZERO);
+          }
+        }
+        case PairRemainder n -> {
           if (n.mode() == Overflow.FAIL) {
             refuse(node, Refusal.DIVIDE_BY_ZERO);
           }
@@ -2109,6 +2115,14 @@ final class Analysis {
           throw VarkaErrors.illegalArgument("an integral division by a value needs the int lane "
               + "and a double species to convert through, which " + lane.laneType + " at "
               + lanes + " lanes has not: " + node);
+        }
+      }
+      case PairRemainder n -> {
+        // As an IntDivide: null where an operand is, and under NULL also at a zero divisor. Its
+        // doubles come of the long lanes' bits, so it asks for no conversion.
+        analyzeOp(node, false, n.xLo(), n.xHi(), n.yLo(), n.yHi());
+        if (n.mode() == Overflow.NULL) {
+          nullsFromValidInputs = true;
         }
       }
       case TableLookup n -> {

@@ -76,7 +76,7 @@ public final class VarkaDecimalWordSuite {
   private static final BigInteger TWO_127 = BigInteger.ONE.shiftLeft(127);
 
   /** A column's rows: each row's value (any 128-bit integer) and whether it is null. */
-  private record Column(BigInteger[] values, boolean[] nulls, int precision) {
+  record Column(BigInteger[] values, boolean[] nulls, int precision) {
     int length() {
       return values.length;
     }
@@ -130,7 +130,7 @@ public final class VarkaDecimalWordSuite {
   }
 
   /** The vector of {@code c}, its slots written word by word and its nulls marked. */
-  private static DecimalVector vector(Column c, BufferAllocator allocator) {
+  static DecimalVector vector(Column c, BufferAllocator allocator) {
     var v = new DecimalVector("d", allocator, c.precision(), SCALE);
     v.allocateNew(Math.max(1, c.length()));
     for (int i = 0; i < c.length(); i++) {
@@ -166,10 +166,10 @@ public final class VarkaDecimalWordSuite {
   }
 
   /** The kernel's answer: its status, then each row's value and validity, per output. */
-  private record Answer(int status, long[][] values, boolean[][] valid) { }
+  record Answer(int status, long[][] values, boolean[][] valid) { }
 
   /** Runs {@code kernel} over decimal vectors at ordinals 0, 1, ... with long outputs. */
-  private static Answer run(VarkaFusedKernel kernel, List<DecimalVector> columns, int outputs,
+  static Answer run(VarkaFusedKernel kernel, List<DecimalVector> columns, int outputs,
       long[] literals) {
     int length = columns.get(0).getValueCount();
     int inputs = columns.size();
@@ -376,7 +376,7 @@ public final class VarkaDecimalWordSuite {
   }
 
   /** How often {@code method} invokes a method named {@code name}. */
-  private static int count(byte[] bytes, String method, String name) {
+  static int count(byte[] bytes, String method, String name) {
     int n = 0;
     for (var m : java.lang.classfile.ClassFile.of().parse(bytes).methods()) {
       if (!m.methodName().equalsString(method) || m.code().isEmpty()) {

@@ -76,6 +76,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNode
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.ConstDivide;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.FloatRemainder;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.IntDivide;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.PairRemainder;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.BitCount;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.BitOp;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.IntArith;
@@ -469,6 +470,8 @@ public final class VarkaIrGrammar {
       case ScaleDown n -> new Bounds(Long.MAX_VALUE,
           guard(n.magnitude().toArray(new VarkaVectorIR[0])));
       case PairMul n -> new Bounds(Long.MAX_VALUE, guard(n.xLo(), n.xHi(), n.yLo(), n.yHi()));
+      case PairRemainder n ->
+          new Bounds(Long.MAX_VALUE, guard(n.xLo(), n.xHi(), n.yLo(), n.yHi()));
       // The grammar draws no floating tree, whose values have no integer bound.
       case MathUnary n -> throw new IllegalArgumentException("a floating node: " + n);
       case Fma n -> throw new IllegalArgumentException("a floating node: " + n);

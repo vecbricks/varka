@@ -1775,6 +1775,7 @@ final class VarkaBodyEmitter {
     Set<VarkaVectorIR> computed = new HashSet<>();
     s.emittedUnshared.clear();
     s.pairLoaded.clear();
+    s.remainderComputed.clear();
     s.emittedFragments.clear();
     // One lane group's emission, so a prefix this body stores belongs to this group: a loop body
     // computes several groups an iteration (`analysis.narrowGroups()`), each with its own rows in

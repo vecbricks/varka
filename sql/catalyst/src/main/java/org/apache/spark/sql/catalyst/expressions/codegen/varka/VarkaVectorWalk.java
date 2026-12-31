@@ -79,6 +79,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNode
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.ConstDivide;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.FloatRemainder;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.IntDivide;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.PairRemainder;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.BitCount;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.BitOp;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.IntArith;
@@ -286,6 +287,7 @@ final class VarkaVectorWalk {
       case IntArith n -> emitIntArith(cb, n, dense, analysis, s, computed);
       case IntNeg n -> emitIntNeg(cb, n, dense, analysis, s, computed);
       case IntDivide n -> emitIntDivide(cb, n, dense, analysis, s, computed);
+      case PairRemainder n -> emitPairRemainder(cb, n, dense, analysis, s, computed);
       case VarkaDecimalNodes.WideMul n -> throw VarkaErrors.illegalState(
           "a wide product reaches the walk unlowered (VarkaDecimalLowering.lowerAll): " + n);
       case VarkaDecimalNodes.ScaleDown n -> throw VarkaErrors.illegalState(
@@ -1665,6 +1667,55 @@ final class VarkaVectorWalk {
     lane.pushScalar(cb, 0);
     cb.invokevirtual(lane.vector, "compare", lane.compareVI);
     emitOverflowMask(cb, n.mode(), n, dense, analysis, s);
+  }
+
+  /**
+   * A {@link PairRemainder}: one word of the remainder of two 128-bit lane pairs, left on the
+   * operand stack.
+   *
+   * <p>The first visit of either word in a body emits and parks the four operand words and runs
+   * {@link VarkaPairRemainderLowering}, which parks both answer words and the zero divisors'
+   * mask; every later visit reads its parked word ({@link Slots#remainderComputed}). Each word
+   * takes its own validity: the AND of the operands' words, which the mode's zero test narrows
+   * or condemns the batch by, so a zero divisor nulls both words.
+   */
+  private static void emitPairRemainder(CodeBuilder cb, PairRemainder n, boolean dense,
+      Analysis analysis, Slots s, Set<VarkaVectorIR> computed) {
+    if (analysis.laneOf(n) != Lane.LONG || analysis.lane != Lane.LONG) {
+      throw VarkaErrors.illegalState("a pair remainder in a " + analysis.lane + " emission: "
+          + VarkaVectorIR.canonicalBrief(n));
+    }
+    int[] tmp = s.remainderTmp.get(n.low());
+    if (tmp == null) {
+      throw VarkaErrors.illegalState("a pair remainder with no locals planned: "
+          + VarkaVectorIR.canonicalBrief(n));
+    }
+    if (s.remainderComputed.add(n.low())) {
+      // The operands go to the block's first four locals, XL to YH.
+      VarkaVectorIR[] operands = VarkaVectorIR.childrenOf(n);
+      for (int k = 0; k < operands.length; k++) {
+        emitValue(cb, operands[k], dense, analysis, s, computed);
+        cb.astore(tmp[k]);
+      }
+      line(cb, analysis, n);
+      VarkaPairRemainderLowering.emit(cb, n.kind(), tmp);
+    } else {
+      line(cb, analysis, n);
+    }
+    if (!dense && s.ownWord.contains(n)) {
+      loadWord(cb, s, s.wordRef.get(n.xLo()));
+      for (VarkaVectorIR operand : List.of(n.xHi(), n.yLo(), n.yHi())) {
+        loadWord(cb, s, s.wordRef.get(operand));
+        cb.land();
+      }
+      storeWord(cb, s, s.wordRef.get(n));
+    }
+    if (n.mode() != Overflow.WRAP) {
+      cb.aload(tmp[VarkaPairRemainderLowering.Local.ZEROS.ordinal()]);
+      emitOverflowMask(cb, n.mode(), n, dense, analysis, s);
+    }
+    cb.aload(tmp[(n.word() == VarkaVectorIR.Word.LOW ? VarkaPairRemainderLowering.Local.RL
+        : VarkaPairRemainderLowering.Local.RH).ordinal()]);
   }
 
   /**

@@ -34,7 +34,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDateNodes.{
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalNodes.{
   PairMul, ScaleDown, WideMul, WidenDecimal}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.{
-  BoundedDivide, ConstDivide, FloatRemainder, IntDivide}
+  BoundedDivide, ConstDivide, FloatRemainder, IntDivide, PairRemainder}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.{
   DecimalStore, ZoneForm, ZoneIndex, ZoneStep}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaHashNodes.{
@@ -428,6 +428,11 @@ class VarkaEmitterBudgetSuite extends VarkaEmitterTestBase with VarkaOwnJvm {
       (new IntDivide(DivKind.REM, Overflow.WRAP, c, c1), 2, 0, VarkaMatrix.base),
       (new IntDivide(DivKind.REM, Overflow.NULL, c, c1), 2, 0, VarkaMatrix.base),
       (new IntDivide(DivKind.PMOD, Overflow.FAIL, c, c1), 2, 0, VarkaMatrix.base),
+      // One word of a pair remainder emits the whole computation (VARKA-577).
+      (new PairRemainder(DivKind.REM, Overflow.WRAP, lc, lc1, lc1, lc, Word.LOW), 2, 0,
+        VarkaMatrix.base),
+      (new PairRemainder(DivKind.PMOD, Overflow.NULL, lc, lc1, lc1, lc, Word.HIGH), 2, 0,
+        VarkaMatrix.base),
       // A lookup gathers at four lanes or more: the spill and the load, and a clamp of a guarded
       // index (VARKA-772).
       (VarkaMathNodes.TableLookup.of(new NarrowLane(new BitOp(BitOpKind.AND, lc,

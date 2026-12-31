@@ -40,7 +40,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDateNodes.{
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalNodes.{
   InterleaveDecimal, PairMul, ScaleDown, WideMul, WidenDecimal}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.{
-  BoundedDivide, ConstDivide, FloatRemainder, IntDivide}
+  BoundedDivide, ConstDivide, FloatRemainder, IntDivide, PairRemainder}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaHashNodes.{
   CanonicalBits, HashStep}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.{
@@ -532,6 +532,8 @@ class VarkaRangeAnalysisSuite extends SparkFunSuite with VarkaTestWatchdog {
         case x: Fma => value(x.a(), Kind.INT); value(x.b(), Kind.INT); value(x.c(), Kind.INT)
         case x: FloatRemainder => value(x.dividend(), Kind.INT); value(x.divisor(), Kind.INT)
         case x: IntDivide => value(x.dividend(), Kind.INT); value(x.divisor(), Kind.INT)
+        case x: PairRemainder =>
+          Seq(x.xLo(), x.xHi(), x.yLo(), x.yHi()).foreach(value(_, Kind.INT))
         case x: TableLookup => value(x.index(), Kind.INT)
         case x: MathBinary => value(x.left(), Kind.INT); value(x.right(), Kind.INT)
         case x: MathFinish =>
@@ -658,6 +660,8 @@ class VarkaRangeAnalysisSuite extends SparkFunSuite with VarkaTestWatchdog {
       case x: Fma => go(x.a(), armed) && go(x.b(), armed) && go(x.c(), armed)
       case x: FloatRemainder => go(x.dividend(), armed) && go(x.divisor(), armed)
       case x: IntDivide => go(x.dividend(), armed) && go(x.divisor(), armed)
+      case x: PairRemainder => go(x.xLo(), armed) && go(x.xHi(), armed) &&
+        go(x.yLo(), armed) && go(x.yHi(), armed)
       case x: TableLookup => go(x.index(), armed)
       case x: MathBinary => go(x.left(), armed) && go(x.right(), armed)
       case x: MathFinish =>

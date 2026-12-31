@@ -1379,6 +1379,7 @@ class VarkaIrFuzzSuite extends SparkFunSuite with VarkaMatrixTests with VarkaOwn
       "WideMul" - "WordConst" - // their own long draws (VARKA-360)
       "ScaleDown" - // the scale-down's own draw (VARKA-363)
       "PairMul" - // in the wide products' draw (VARKA-362a)
+      "PairRemainder" - // VarkaPairRemainderSuite's tables, drawn over 128-bit columns (VARKA-577)
       "ToLocal" - // its offsets are batch arguments, which no draw fills yet (VARKA-684)
       "ToInstant" - // the same (VARKA-690)
       "ToInstantKept" - // the same (VARKA-690)

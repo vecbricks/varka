@@ -1302,7 +1302,7 @@ final class VarkaChronoCompiler {
           VarkaCondNodes.InRanges _, VarkaIntNodes.IntArith _, IntNeg _,
               VarkaDivisionNodes.ConstDivide _,
           VarkaDivisionNodes.BoundedDivide _, VarkaIntNodes.BitOp _, VarkaIntNodes.BitCount _,
-          VarkaDivisionNodes.IntDivide _,
+          VarkaDivisionNodes.IntDivide _, VarkaDivisionNodes.PairRemainder _,
           VarkaMathNodes.MathUnary _, VarkaMathNodes.Fma _, VarkaDivisionNodes.FloatRemainder _,
           VarkaMathNodes.TableLookup _,
           VarkaMathNodes.MathBinary _,
