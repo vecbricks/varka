@@ -552,7 +552,7 @@ The third is the Xeon 8573C because the library's 512-bit file of the shapes is 
 is not drawn, the EPYC 9V45 or 9V74 serves; both runs must be on one CPU. The six files are one
 results-only pull request in vechrono.
 
-### 6.3 Part 662d: the proofs (varka): built on `varka-662d-proofs`
+### 6.3 Part 662d: the proofs (varka): built on `varka-662d-r`
 
 *29 December 2026.* `sql/varka/proofs/nanos_representations.smt2` (34 checks: the equalities of
 4.9, the order and the equality of each form), `nanos_guards.smt2` (30 checks: the guards of 4.3)
