@@ -209,8 +209,8 @@ the suite's name in backticks, the word case, and the case's whole name in doubl
 * **Issue.** https://bugs.openjdk.org/browse/JDK-8350896
 * **Varka depends on it** for speed alone. `SelectionVectorOps` calls `compress` at most once for 64
   rows of a column with a kept null (`sql/varka/plans/m9/VARKA-870.md` 9.1). `VarkaVectorWalk`
-  (`emitShuffleFreeCheck`) still calls `expand` twice a lane group for a wide decimal column with
-  nulls.
+  (`emitShuffleFreeCheck`) calls `expand` twice a lane group for a 64-bit decimal column with nulls,
+  only under the emit option `decimalCheckShuffleFree`, which is off by default.
 * **Pin.** None: only a time shows it.
 * **When upstream changes it.** Nothing turns red and nothing has to change. Do not put either call
-  in a loop over lane groups until the oldest JDK 25 in use has the intrinsic back.
+  in a loop over lane groups until every JDK 25 in use has the intrinsic.

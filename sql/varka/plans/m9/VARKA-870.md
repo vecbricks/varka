@@ -91,8 +91,9 @@ kernels now move the values first and then call `compactValidity`, which reads t
 the source's validity 64 rows at a time:
 
 - the source has no null: the first `count` bits are set, and nothing is read;
-- no kept row of the word is null: as many ones as rows kept, with no `Long.compress`. A condition
-  that compares a column drops its null rows, so every word of such a column goes this way;
+- no kept row of the word is null: as many ones as rows kept, with no `Long.compress`. Where a null
+  in the column cannot pass the condition, as in `a < b`, every word goes this way. `a <=> b` and
+  `a < 5 OR b < 5` keep such rows;
 - otherwise: one `Long.compress` for the 64 rows.
 
 The cost depends on neither the lane count nor the width of the value, and hardly on whether the
@@ -119,11 +120,10 @@ intrinsic too. The set-bit arm loses its bit gathered per kept row to the same p
 | the choice, on planted hosts | `compress` chosen at two x86 lanes, or on SVE without `svebitperm` |
 | a warmed call allocates nothing, in a JVM of two long lanes and one of four | the host's arm running as the Vector API's Java fallback, which no answer shows |
 | `filterCompact` over a batch of all six 8-byte types beside a date, partly selected, each value and null compared, twice | a type copied wrongly; a released batch that leaves memory allocated |
+| a null row kept or dropped word by word: words that drop every null, words that keep some, the two in turn, only nulls kept, in both widths and forms, with and without stale bits past the length | the short way taken for a word that keeps a null; a word's bits lost where the output is not at a multiple of 64 |
 
 The int suite has no sliced buffer, and none is added: `filterCompact` takes a vector's whole
 buffers. The memory sanitizer sees the four buffers of either arm, mapped by `VarkaSegments.map`.
-
-| a null row kept or dropped word by word: words that drop every null, words that keep some, the two in turn, only nulls kept, in both widths and forms, with and without stale bits past the length | the short way taken for a word that keeps a null; a word's bits lost where the output is not at a multiple of 64 |
 
 The last row came with 3.3. The arithmetic of the pass was also run as a Python model against a
 per-row reference, over buffers of exactly the bytes `count` rows need.
@@ -300,8 +300,9 @@ What says so, none of it a profile:
 greatest at two long lanes that compress (the Neoverse N2) and under half of that at 512 bits.
 Columns of 1, 2 and 16 bytes and the nanosecond structs copy a row at a time and never made the call.
 
-**Still there, for its own row:** `emitShuffleFreeCheck` (`VarkaVectorWalk`) writes two `Long.expand`
-calls a lane group into the check of a wide decimal column with nulls, in Java on the same JDK.
+**Still there, and no cost today:** `emitShuffleFreeCheck` (`VarkaVectorWalk`) writes two `Long.expand`
+calls a lane group into the check of a 64-bit decimal column with nulls. No kernel does by default: it
+is the emit option `decimalCheckShuffleFree`, which is off.
 
 **Predictions, registered before any run**, for the EPYC 9V74 at 256 bits, ns a row, medians. The
 range is 7 to 12 ns off the reading above, a little widened:

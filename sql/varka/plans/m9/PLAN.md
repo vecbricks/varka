@@ -194,7 +194,8 @@ entries and rows 654 and 661 add the new types.
     least twice; no section is slower than the row path at 256 or at 128 bits; and the timestamp
     surface against the newest stock Spark release is committed for the post. The nanosecond
     `TIMESTAMP_LTZ` sections meet the same bars in phase 2. The bars are the owner's (decision
-    9).
+    9). *31 December 2026:* the owner decided that the bar of twice the row path's rate holds in every
+    zone, for the comparison filters of row 870 (`VARKA-870.md` 9.1).
 11. Rows 590, 680 and 681, which decision 14 added, meet their own done-when.
 
 ### 1.3 Out of scope

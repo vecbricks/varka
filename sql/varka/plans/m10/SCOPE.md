@@ -1618,8 +1618,8 @@ more reference to hold the row engine's fixtures against, not an authority.
    sequence, not a Java loop, and the measurement decides whether it beats the
    scalar tail; and `Long.compress` becomes `PEXT` wherever `UseBMI2Instructions`
    is on, which HotSpot enables on every CPU that advertises BMI2 with no
-   generation check, although Arrow's `CpuInfo::HasEfficientBmi2` trusts the
-   instruction on Intel only. The gate has two instructions to consider, not one. ClickHouse's rule is the third data point (Item 23): its filter takes the
+   generation check (*not on JDK 25.0.5.1, where it is plain Java: `UPSTREAM.md` 11*), although
+   Arrow's `CpuInfo::HasEfficientBmi2` trusts the instruction on Intel only. The gate has two instructions to consider, not one. ClickHouse's rule is the third data point (Item 23): its filter takes the
    compress-store path only on Ice Lake and later, where every width has the
    native instruction, and the plain copy-or-skip path everywhere else.
 
@@ -1901,7 +1901,8 @@ as `-XX:UseAVX`.
    processors", and Arrow's AVX2 index-extraction paths (`compute/util.cc`,
    `bits_to_indexes`) fall back to scalar code elsewhere. This engine's
    compaction uses `Long.compress` on the validity bits, which HotSpot lowers
-   to `PEXT` wherever BMI2 is advertised; on AMD before Zen 3 that instruction
+   to `PEXT` wherever BMI2 is advertised (*not on JDK 25.0.5.1: `UPSTREAM.md` 11; and since
+   VARKA-870 at most once for 64 rows*); on AMD before Zen 3 that instruction
    is microcoded and slow, on Zen 3 and later it is fast, and Arrow's rule is
    older than that change. The gate Item 19.2 files should consider both
    instructions and read HotSpot's own match rules (recorded there) rather

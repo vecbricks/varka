@@ -315,8 +315,8 @@ public final class SelectionVectorOps {
    * The validity of the {@code count} copied rows, for values of either width, into a bitmap the
    * caller has zeroed: 64 rows of the selection at a time, so that {@link Long#compress} runs at
    * most once for them and its price does not depend on the lanes. It runs only where a kept row
-   * is null. A condition that compares a column drops the column's null rows, so there no word
-   * calls it.
+   * is null: never for a column whose nulls cannot pass the condition, such as {@code a} and
+   * {@code b} under {@code a < b}.
    *
    * @param srcVal the source's validity, or null where the source has no null row
    */
@@ -336,6 +336,9 @@ public final class SelectionVectorOps {
       int first = w << 6;
       int rows = Math.min(64, len - first);
       long sel = wordAt(selection, first, rows);
+      if (sel == 0) {
+        continue;
+      }
       long live = sel & wordAt(srcVal, first, rows);
       int selected = Long.bitCount(sel);
       long bits = live == sel ? lowBits(selected) : Long.compress(live, sel);
