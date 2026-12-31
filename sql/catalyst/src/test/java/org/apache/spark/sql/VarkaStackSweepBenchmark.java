@@ -132,11 +132,11 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Ove
  * <pre>
  *   EXCLUDE="-XX:CompileCommand=exclude,org.apache.spark.sql.VarkaStackSweepBenchmark::descend*"
  *   gh workflow run benchmark.yml -R vecbricks/varka -f pr=&lt;n&gt; -f jdk=25 \
- *     -f class=VarkaStackSweepBenchmark -f expected-cpu="AMD EPYC 7763" \
+ *     -f class=VarkaStackSweepBenchmark \
  *     -f extra-java-options="$EXCLUDE \
  *     -XX:CompileCommand=inline,io.github.vecbricks.vfdlibm.*::*"
  *   gh workflow run benchmark.yml -R vecbricks/varka -f pr=&lt;n&gt; -f jdk=25 \
- *     -f class=VarkaStackSweepBenchmark -f expected-cpu="AMD EPYC 7763" \
+ *     -f class=VarkaStackSweepBenchmark \
  *     -f extra-java-options="-XX:MaxVectorSize=16 $EXCLUDE"
  * </pre>
  * and on the laptop, to check that the helpers stay interpreted (on a host of four lanes the
