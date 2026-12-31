@@ -1,22 +1,32 @@
 # VARKA-850: A column in its own form, and work once a distinct value
 
-*Planned on 28 December 2026. The plan stands alone: a builder needs this file, 3.4 of
-`VARKA-848.md` (the set of kernels), 3.5 of `VARKA-847.md` (what a class reads, its nulls), 3.4 of
-`VARKA-843.md` (rows offered) and the repository's `AGENTS.md` files. Row X of `PLAN.md`; the design
-is that plan's 3.6. Code was read at `f455fddc143`, milestone 12's plan at
-`f38e99fca2d`. Nothing
-was compiled or run.*
+*Planned on 28 December 2026, planned again on 1 January 2027. The plan stands alone: a builder
+needs this file, 3.4 of `VARKA-848.md` (the set of kernels), 3.3 and 3.5 of `VARKA-847.md` (facts of
+a class), 3.4 of `VARKA-843.md` (rows offered), 3.5 of `VARKA-838.md` (proofs), 5.6 of
+`m9/VARKA-686.md` (gathers by an index map) and the repository's `AGENTS.md` files. Row X of
+`PLAN.md`; the design is that plan's 3.6. Code was read at `f455fddc143`, milestone 12's plan at
+`f38e99fca2d`. Nothing was compiled or run but the arithmetic of 3.5, by two solvers.*
 
-Five parts. A column may come as codes and a dictionary, as one value, as runs, as packed codes or
-as a base with small offsets. **850a** makes one vector class that holds such a column and that
-nobody can misread, and decodes it for the kernels of today. **850b** splits a kernel in two: what
-depends on one such column alone, and the rest. **850c** runs the first part once a distinct value.
-**850d** and **850e** bring the other four forms by the same way.
+**What changed on 1 January 2027.** The first plan built the forms more simply than `PLAN.md` 3.6,
+in five points. The owner refused that (question 12, answer (b)). So a kernel reads a form by nodes
+of its own, a class carries the fact "encoding", a value that declines is marked, `f(NULL)` is
+computed beside the dictionary, and a base plus offsets is read inside the kernel. The row has eight
+parts instead of five. **The parts' letters are names and no order.** a, c, d and e are what they
+were, and other plans cite them; f, g and h are new. They are built in the order a, f, b, g, c, d,
+e, h.
+
+A column may come as codes and a dictionary, as one value, as runs, as packed codes or as a base
+with small offsets. **850a** makes one vector class that holds such a column and that nobody can
+misread, and decodes it for the kernels of today. **850f** gives the graph the nodes, the rule that
+moves work under a decoding, and the fact. **850b** cuts a chosen kernel in two: what runs over the
+distinct values, and the rest. **850g** writes the vector code of the decoding node. **850c** runs
+the two kernels over real batches. **850d**, **850e** and **850h** bring the other four forms.
 
 **Nothing in Spark gives Varka such a column today** (2.1), so no query gets faster by this row
 before milestone 12's scan. **On a no** the row is withdrawn. **850a is worth building all the
-same**, as the first pull request of milestone 12's row 858, which needs exactly it; 850c then
-serves that row's fixed rule, and 850b, which needs the graph, is replaced by that rule.
+same**, as the first pull request of milestone 12's row 858, which needs exactly it. That row's
+fixed rule then runs a part over the dictionary and spreads its results by the loop of 850a. It has
+no node.
 
 ## 1. Where this came from
 
@@ -41,29 +51,42 @@ never a surprise", one class that can hold any form, kernels per query under a c
    `ApplyInPandasWithStatePythonRunner:201, 221`. So the new class is **no subclass** of it. These
    places then either do not match and read by row, which decodes, or fail with a cast error. None
    reads a code.
-3. **`Decode` need not be a node of the kernel.** `f(Decode(c, dict)) = Decode(c, f(dict))`: if
-   `f(dict)` is computed first, the rest of the kernel wants a column of `f`'s values. A kernel
-   reads a column already. So the decoding is a loop before the kernel that fills a column, as the
-   runner does for derived inputs, and **no kind, no lowering, no proof of a gather is needed**. The
-   price is a store and a load a row, against a gather inside the loop. If milestone 12's row 862
-   wants the gather inside, it adds the node then.
+3. **Two ways to decode, and both are needed.** `f(Decode(c, dict)) = Decode(c, f(dict))`. A loop
+   before the kernel can write the decoded values into a column that the kernel then reads: a store
+   and a load a row. Or a node gathers them inside the kernel's loop. *The first plan had the loop
+   alone, and no node.* Now the node is built (3.2, 3.8) and the loop stays (3.1): for a column that
+   is forwarded or that a consumer without a graph reads, and as the other form of the class, at its
+   own price. A gather is slow on the EPYC 7763 and missing at two lanes, so the loop will win there
+   sometimes.
 4. **All five forms are "few values and a map from rows to them"**, but the last. For one value the
    map is constant, for runs it is given by ends, for packed codes it is unpacked. So a kernel needs
    to know of a column only whether it is *by row* or *by distinct value*. The forms differ in the
    loop that decodes. That keeps the number of kernels small.
-5. **Which part of a kernel may be computed once a value**: a class that reads column `c` alone, and
-   is null exactly where `c` is. Row 847c has both facts. `coalesce(c, 0)` is not such a class,
-   since it needs `f(NULL)`; `PLAN.md` asks to compute that beside. Not done: the row above it is
-   computed by row, over the decoded column, which is right. `c IS NULL` needs no value at all.
-6. **A dictionary value that no row has may decline** (`1 / c` with a 0 in the dictionary).
-   `PLAN.md` wants the entry marked. A kernel's status speaks for a whole batch, so marks would need
-   a second kind of kernel. Instead: if the kernel over the dictionary declines, this dictionary is
-   served by the plain way. It costs speed in a rare case and is never wrong. Points 3, 5 and 6
-   depart from `PLAN.md` 3.5 and 3.6: question 12.
+5. **Which part of a kernel may be computed once a value**: whatever reads column `c` alone and
+   otherwise literals. *The first plan asked that it is null exactly where `c` is*, so `coalesce(c,
+   0)` ran by row. Now `f(NULL)` is computed beside the dictionary (3.3), and `coalesce(c, 0)`, `c
+   IS NULL` and `c <=> 5` are such parts too. Row 847c's `reads` says which classes qualify. Its
+   `nulls` says for which of them the null of a row is just the null of its code, which is cheaper.
+6. **A dictionary value that no row has may decline** (`1 / c` with a 0 in the dictionary). A
+   kernel's status speaks for a whole batch. *The first plan drew from this that marks need a second
+   kind of kernel*, and sent the whole dictionary the plain way. They do not: the same kernel run
+   over halves of the dictionary finds the entry in a few calls (3.3), once a dictionary. The mark
+   is one number an entry, and the kernel that reads it declines only if a live row does.
 7. **Equal values under two codes** (`0.0` and `-0.0`, NaNs) are no question, since values are
-   evaluated and codes never compared.
+   evaluated and codes never compared. A comparison with a literal is a function of the entry like
+   any other, so nothing has to look for such a pair.
 8. **A code under a null may be anything**, also a number past the dictionary. A gather that reads
-   it leaves the buffer. The decoding loops must not use it (3.1).
+   it leaves the array. So no gather reads a code from the batch: the index map of 3.8 is written
+   first and puts entry `n`, the one for NULL, under every null row. The decoding loops of 3.1 do
+   not use such a code either.
+9. **The gather is known.** Row 686 of milestone 9 gathers longs from a table in `longArgs`, by a
+   map of indices that is written once a batch behind the int literals. It measured the map against
+   indices written beside each gather, and has a form with scalar loads for hosts without a gather.
+   3.8 takes all three. The Vector API has no gather from native memory, so the values of a
+   dictionary are copied into an array once a dictionary.
+10. **Which arrays a kernel has**: `run` takes one `int[]` and one `long[]` beside the columns
+    (`VarkaFusedKernel.run`). Tables go there, behind the literals, the batch arguments and the
+    maps. So no kernel gets a new parameter.
 
 ## 3. The design
 
@@ -106,12 +129,12 @@ dictionary, or when the task ends. A reader that wants more keeps a copy.
 factory checks it over the batch in tests (`Utils.isTesting`), and not otherwise.
 
 `VarkaFormDecode` (new): `static void decode(VarkaFormVector in, ArrowColumnVector values, int len,
-VarkaColumnBuffer out)`. `values` is given apart, since 850c decodes other values with the same map.
-**For a null row it writes zero**, not `values[0]`: the guard of a bare date column reads the value
-under a null too (`VARKA-838.md` 3.1), and `values[0]` may be a date that no row has and that is out
-of range. Zero passes every such guard. One scalar loop a value width: a bit, 1, 2, 4, 8 and 16
-bytes, which are the types of `VarkaLaneArrow.of`. A loop with a gather by lanes is 850c's to
-measure.
+VarkaColumnBuffer out)`. `values` is given apart, since a part's results are spread with the same
+map where a consumer has no graph (milestone 12's row 858 after a no). **For a null row it writes
+zero**, not `values[0]`: the guard of a bare date column reads the value under a null too
+(`VARKA-838.md` 3.1), and `values[0]` may be a date that no row has and that is out of range. Zero
+passes every such guard. One scalar loop a value width: a bit, 1, 2, 4, 8 and 16 bytes, which are
+the types of `VarkaLaneArrow.of`. A loop with a gather by lanes is 850g's to measure.
 
 **Other types**: the class holds any Arrow vector, a string's too, and its accessors work. But only
 a column of a type of `VarkaLaneArrow.of` is decoded for a kernel. An input that the evaluator
@@ -123,130 +146,303 @@ batch that has one all the same takes the row path.
 1. `canRun` judges a form vector without decoding it: `isArrowBacked` gets an arm that asks its type
    and its row count, as it asks a plain vector's.
 2. `prepare` decodes a column that a zone lookup measures. Then the kernel is chosen (848; from 850c
-   on also which columns come by value).
-3. `VarkaFormInputs.column(i)` (new) gives the kernel's inputs. It decodes a column when it is asked
-   for the first time in a batch, into scratch that the evaluator owns, and gives the inner vector
-   for `PLAIN`. A bound (`inputBounds`) is checked on it there.
+   on also the form of each column).
+3. `VarkaFormInputs.column(i)` (new) gives the kernel's inputs. From 850c on it is asked only for
+   the columns that the kernel reads plain. It decodes a column when it is asked for the first time
+   in a batch, into scratch that the evaluator owns, and gives the inner vector for `PLAIN`. A bound
+   (`inputBounds`) is checked on it there.
 4. A forwarded column is decoded after the kernel has run, a filter's after the mask, if a row
    passed. The ledger tracks these vectors, as they leave the evaluator.
 
-So a column that only a by-value part reads is never decoded. The row path keeps the first batch. A
-batch without form vectors costs one `instanceof` a column.
+So a column that the kernel reads by its codes is never decoded into memory. The row path keeps the
+first batch. A batch without form vectors costs one `instanceof` a column.
 
 `VarkaColumnarRule.arrowFriendly` accepts the class name beside its two.
 
-### 3.2 850b: the split of a kernel
+### 3.2 The nodes, the rule and the fact (850f), and the cut (850b)
+
+**The nodes** (850f), four kinds in the table of row 827. A new kind needs a builder method with its
+checks, its facts, a record in the test tree while records exist, a line of the canonical text, a
+template for the solver and an arm of `VarkaReference`:
+
+| kind | children, payload | value at row `i` |
+| :--- | :--- | :--- |
+| `CODES` | -, column | the number of the entry that row `i` has; `n` where the column is null |
+| `ENTRIES` | -, column | a leaf over *entries*: value `k` of the dictionary; entry `n` is NULL |
+| `DECODE` | codes, value | the outcome of `value` at entry `codes(i)`: its decline, its null, its data |
+| `SPLAT` | value | the outcome of `value` at the one entry the batch has |
+
+`value` is a row over `ENTRIES` of the same column and literals. So a graph holds rows of two kinds:
+those that have a value for each row of the batch, and those that have one for each entry. The
+builder keeps them apart: a parent takes children of one side only, a literal goes with either, and
+`DECODE` and `SPLAT` alone cross.
+
+**The first equality** is put in when the graph is made for a batch whose column `c` comes in a
+form: `COLUMN(c) = DECODE(CODES(c), ENTRIES(c))`. It is the definition of the form.
+
+**The rule** `decode-out`, one for all kinds:
+
+    K(DECODE(k, e1), ..., DECODE(k, em), literals)  ->  DECODE(k, K(e1, ..., em, literals))
+
+- It is no pattern, since `K` is any kind. `VarkaRules` gets it as a step that looks at each new row
+  whose children's classes all hold a `DECODE` over one `CODES` or a literal, at least one of them a
+  `DECODE`. It is counted like a rule and stops at the same limits. The same step serves `SPLAT`.
+- **Which kinds**: every kind whose outcome at a row is a function of its children's outcomes at
+  that row. That is each kind of today but the outputs that lay out memory (rule 4 of `VARKA-843.md`
+  3.4) and, for the reason of row 848, rows with batch arguments (a zone lookup). A floating
+  `MathFinish` is left out as well: it ends in a call a lane, and a part would warm that call for a
+  few values. `VarkaNodeProps` gets the flag `byRow`, and a kind without a decision does not
+  compile.
+- **The proof**, `rules_decode.smt2`: a check a kind and mode. The children are functions from
+  entries to outcomes and `code` is a free function from rows to entries. Then `K`'s template over
+  `e(code(i))` equals the template over `e`, taken at `code(i)`, in the three parts of row 838. For
+  a kind without a template the evidence is the fuzz suite, as in `VARKA-838.md` 3.1. It is an easy
+  proof. What it protects is the list: a kind that looked at another row could not be given a
+  template of one row.
+- **A decline is an outcome like the rest**, so the rule moves it under the decoding with the value.
+  3.3 says what then keeps a dead entry from declining the batch.
+
+**The fact "encoding"** (850f; `PLAN.md` 3.5). `VarkaFacts` gets, beside `reads` and `nulls`:
 
 ```java
-/** Today's kernel for a batch in which the columns of byValue come by distinct value. */
+int encoding(int row);   // the column over whose codes the class has a DECODE or a SPLAT; -1: none
+```
+
+A `DECODE` has its column's ordinal, every other row -1, and `join` keeps the one that is known, the
+smaller of two. Who reads it: the step above, which finds by it the classes that can be pushed; the
+cut below; and row 851, whose record exists for a column that some class of the kernel is encoded
+by. It is checked as the other facts are: where it says `c`, the class must hold the `DECODE`, and
+equal codes must give equal outcomes in the fuzzers' batches.
+
+**The choice.** Extraction has now, for the class of `year(d) = 2020`: the comparison over the split
+over `COLUMN(d)`, over `DECODE(CODES(d), ENTRIES(d))`, and `DECODE(CODES(d), ENTRIES(d)'s year =
+2020)`. The prices:
+
+- `DECODE` costs `gather/<lane>` of row 842's table, measured again by 850g in the form it emits;
+  `CODES` costs `codes`, once a column: the map of 3.8 is written once.
+- **A row over entries costs nothing in the main kernel.** It costs its price once a distinct value.
+  How many there are is not known when a kernel is made. Row 851 brings the two together for a scan,
+  and 3.3 for a batch.
+- `COLUMN(c)` costs `decode/<lane>`, the loop of 3.1, if the column comes in a form. So "decode
+  first, as before" is a member of the class with a price of its own.
+- Rule 1 of `offered` (`VARKA-843.md` 3.4) offers a class with a leaf that leaf alone. A class with
+  an encoding offers all its rows. Otherwise `c + 1` beside a use of `c` would gather twice for
+  nothing.
+
+**The cut** (850b), after extraction. The emitter never sees a row over entries:
+
+```java
+/** The kernel for a batch in which some columns come in a form. */
 record VarkaValueSplit(VarkaShapeKey main, List<Part> parts) {
-  /** One output of the kernel over a column's distinct values, and the input main reads it from. */
-  record Part(int column, VarkaShapeKey kernel, int[] mainInputs) {}
-  static VarkaValueSplit of(VarkaShapeKey today, BitSet byValue, ...);  // rest: as keyOf
+  /** One output of a kernel over a column's entries, and the table of main that it fills. */
+  record Part(int column, VarkaShapeKey kernel, Table[] tables) {}
+  /** How main reads one output: by value alone, or with a state an entry (3.3). */
+  record Table(int number, LaneType lane, boolean states) {}
+  static VarkaValueSplit of(VarkaShapeKey today, VarkaForms forms, ...);   // rest: as keyOf
 }
 ```
 
-In `varka`, beside `VarkaGraphKernels`, which keeps its results in the same map: `byValue` joins
-`VarkaKnown` (`VARKA-847.md` 3.4), which is part of their key, and empty gives `keyOf`.
+In `varka`, beside `VarkaGraphKernels`, which keeps its results in the same map. `VarkaForms` names
+the form of each input column and joins `VarkaKnown` (`VARKA-847.md` 3.4), which is part of their
+key; with no form it gives `keyOf`.
 
-1. The graph is run as ever. Then each class with `reads` = `nulls` = {c}, `c` in `byValue`, other
-   than `c`'s own, gets one more row: `COLUMN` with a new ordinal, or `BOOL_COLUMN` for a condition.
-   Not a class that holds a floating `MathFinish` call or a row with batch arguments (a zone
-   lookup).
-2. **Prices.** The new column and `c` itself cost `decode/<lane>`, a feature that 850c measures and
-   that until then is the price of a gather of row 842's table. Everything else as before.
-3. Rule 1 of `offered` (`VARKA-843.md` 3.4) offers a class with a leaf that leaf alone. **A row of
-   step 1 is exempt**: its class offers all its rows, or `c + 1` beside a use of `c` would be
-   decoded twice for nothing.
-4. `VarkaValueSplit.decodePrice(bits)` is the sum for the columns that `main` decodes. Row 851 adds
-   it to `VarkaKernelCost` of `main`, which knows a kernel and not where its inputs come from.
-5. Extraction gives `main`. The new columns it reads, by `c`, are the outputs of that column's
-   `Part.kernel`: extracted from the same graph without the rows of step 1.
-6. If no new column is chosen, the answer is `main = keyOf(...)` and no parts.
+1. Each chosen `DECODE(k, e)` becomes `DECODE(k, TABLE(j))`, where `TABLE(j)` is a leaf like a
+   literal: the `j`-th table of the kernel. Each `SPLAT(e)` becomes `SPLAT(TABLE(j))`. Equal `e`
+   share a table. So `main`'s key holds no expression of the part, and two queries that differ there
+   alone share a main kernel.
+2. The `e` of one column are the outputs of that column's part. `ENTRIES(c)` in them becomes
+   `COLUMN(0)`: a part is an ordinary kernel over one ordinary column, and nothing in the emitter or
+   the runner knows of parts.
+3. A table has *states* if `e` can decline or has nulls of its own: if `mayDecline(e)`
+   (`VARKA-840.md` 3.1) or `nulls(e)` is not `{c}`. Otherwise the validity of the codes is the
+   answer.
+4. If nothing was chosen over entries, the answer is `main = keyOf(...)` and no parts.
 
-A bound that the compiler put on `c` (`inputBounds`) is checked over the distinct values for the
-part, and over the decoded column only if `main` still reads it.
+A bound that the compiler put on `c` (`inputBounds`) becomes a condition on the entries: an entry
+outside the bound is marked "declines" (3.3).
 
 ### 3.3 850c: once a distinct value
 
-- **The kernels.** `VarkaKernelSet` (row 848) gets `byValue` beside the assumption in its map. A
+- **The kernels.** `VarkaKernelSet` (row 848) gets `VarkaForms` beside the assumption in its map. A
   place holds a main kernel *and* its parts. The cap is the same four, and the last place is the
-  plain kernel's. `byValue` is the set of input columns that come as a `VarkaFormVector` in this
-  batch and pass the next point.
-- **When a dictionary is worth it.** Results are kept under **the part's shape key and
-  the `dictionaryId`**: each kernel of the set has parts of its own, and the id alone would hand one
+  plain kernel's. A column has a form for this batch if it comes as a `VarkaFormVector` that is not
+  `PLAIN` and passes the next point.
+- **When a dictionary is worth it.** The tables are kept under **the part's shape key and the
+  `dictionaryId`**: each kernel of the set has parts of its own, and the id alone would hand one
   part's values to another. Eight pairs a task, the least used out first. If they are there, use
-  them. If not, run the part if the dictionary has at
-  most as many values as the batch has rows, or if the batch before had the same dictionary. Else
-  the column is decoded.
-- **Running a part**: its kernel over a `ColumnarBatch` of the one column `values()`, by the same
-  runner. The results are plain vectors of the evaluator's own, from the task's allocator. They are
-  freed when their pair goes out, which is never one that the batch at hand uses, and in the
-  evaluator's `release` at the end of the task. Those of a map without an id (850d) are freed after
-  their batch. **A decline** is kept under the same pair, and with this kernel this dictionary goes
-  the plain way from then on.
-- **Then** `VarkaFormDecode.decode(column, result, len, out)` for each input of `main`, and `main`
-  runs. The validity of a decoded column is that of the codes.
-- **Metric** `numByValueBatches` on each Varka node; EXPLAIN is row 851's.
+  them. If not, run the part if the dictionary has at most as many values as the batch has rows, or
+  if the batch before had the same dictionary, and never for more than 65,536 values. Else the
+  column is decoded.
+- **Running a part.** Its kernel runs over a `ColumnarBatch` of one column of **`n + 1` rows: the
+  `n` values and one NULL**, by the same runner. So `f(NULL)` is entry `n` and needs no code of its
+  own: the kernel answers for a null row as it always does. The column is a copy of `values()` with
+  a row more, whose value is zero for the reason of 3.1, made once a dictionary.
+- **The tables.** For each output, an array with an entry each: ints for the lanes of 8, 16 and 32
+  bits, for a condition and for floats by their bits; longs for the lanes of 64, two arrays for a
+  decimal of two words. And, if the table has states, one int an entry: 0 a value, 1 null, 2
+  declines.
+- **A value that declines.** If the part's kernel gives a status that says a row declined, the part
+  runs again over the two halves, and so on down to 64 entries, and in such a block entry by entry
+  over a copy of one row. An entry that declines by itself gets state 2. A block starts at a
+  multiple of 64, so that its validity bits start at a byte. **After 64 runs what is left is marked
+  state 2 as a whole**: a mark too many sends a batch to the row path, which answers right. The
+  marks are kept with the tables, so a dictionary pays once.
+- **Entry `n` may decline too** (`f(NULL)` with a guard that reads the value under a null). It gets
+  its mark like any other, and then a batch with a live null row declines, as today.
+- **Then `main` runs** over the codes and the tables. *A row that reads state 2 declines the batch*,
+  if the row is live and in the arm that is taken: the decoding is a guard of the emitter's
+  `Analysis` like any other and is qualified by the same arms (`armChainsIn`). The row path then
+  raises the error or gives the answer, as for every decline. The error keeps its row, since the row
+  path looks for it.
+- **Metrics**: `numByValueBatches` and `numMarkedEntries` on each Varka node; EXPLAIN is row 851's.
 
 ### 3.4 850d: one value, and runs
 
 `VarkaFormVector.oneValue(type, values, rows, isNull)` and `runs(type, ends, values)`, with ends as
 in Arrow's run-end encoding, a run that is null being null in a bitmap of its own, so that `values`
-has no null. The decoding loops fill. For both, the part runs in each batch, as there is no id to
-keep; "worth it" is 3.3's comparison with the rows. **A sum over a run is not multiplied out**: main
-reads rows, so a `DOUBLE` sum adds row by row.
+has no null.
 
-### 3.5 850e: packed codes, and base plus offsets
+- **Runs** are a `DECODE` whose codes are the numbers of the runs: `PLAN.md`'s `Expand(values,
+  ends)`. The map of 3.8 is filled run by run, with entry `n` for a run that is null. The part runs
+  in each batch, as there is no id to keep, and its tables are freed after it. "Worth it" is 3.3's
+  comparison of values with rows.
+- **One value** is `SPLAT`. The part runs over two rows, the value and the NULL. The runner puts the
+  one that holds into the kernel's literals with its state, and the kernel broadcasts it in the
+  loop's header like any literal. If its state is "declines" and a row of the batch is live, the
+  batch declines; a kernel qualifies this by its arms as in 3.3.
+- **A sum over a run is not multiplied out**: main reads rows, so a `DOUBLE` sum adds row by row.
+- The decoding loops of 3.1 get a filling form for each.
 
-- `packed(type, bits, bytes, validity, values, id)`: codes of 1 to 32 bits, lowest first, as Parquet
-  packs them. One loop unpacks to ints in scratch, then all is as with a dictionary. No unpacking
-  inside the kernel's loop: that is milestone 12's 2.6, with its own gate.
-- `offsets(type, base, narrow)` (question 12): `base + narrow[i]` on the column's own lane. Decoded,
-  and never by value. The producer promises that no live row overflows; checked in tests. **A kernel
-  that reads the narrow column itself is not built**: milestone 12's table of forms does not have
-  this one, so there is nobody to give it and nothing to measure. G7 asks that a kernel takes it,
-  correct against the plain form, and that holds. The narrower lane that `PLAN.md` 3.6 names as its
-  gain does not.
+### 3.5 850e: packed codes; 850h: base plus offsets
+
+**850e.** `packed(type, bits, bytes, validity, values, id)`: codes of 1 to 32 bits, lowest first, as
+Parquet packs them.
+
+- **The node** is `UNPACK(column)`, a second kind that gives codes: `DECODE(UNPACK(c), e)`. It
+  unpacks one lane group inside the loop into the scratch of one group
+  (`VarkaScratch.lookupSpill()`), and the gathers read their indices from there. *So the unpacked
+  codes are never a column in memory*, which is what the form gains by `PLAN.md` 3.6. The number of
+  bits is a batch argument, so one kernel serves all of them.
+- **How it unpacks** is the loop that milestone 12's row 861 or 862 has measured by then, for up to
+  25 bits: the bytes of a lane group at a computed address, a shuffle that puts each code into its
+  lane, a shift by lane and a mask. Over 25 bits a code can touch five bytes, and the map of 3.8 is
+  written before the loop. If neither row has a loop yet, the first step of the part measures that
+  one against the map.
+- **Nulls.** Parquet packs codes for the rows that are not null only. The producer spreads them, or
+  gives the column as `DICTIONARY`; a form with gaps is not taken. With nulls in the batch, a null
+  row's index is entry `n` by a blend after the unpacking.
+- `COLUMN(c)` by the loop of 3.1, and `DECODE(CODES(c), ...)` by the map, stay members of the class,
+  each with its price.
+
+**850h.** `offsets(type, base, narrow)`: `base + narrow[i]` on the column's own lane. Offsets are
+ints for a column of longs, and of 8 or 16 bits for a column of ints or longs.
+
+- **The nodes** exist: `ADD(BASE, WIDEN(NARROW(c)))`, where `BASE` is a batch argument and
+  `NARROW(c)` a column leaf of the offsets. So there is one new leaf and no new lowering: the narrow
+  column is loaded and widened as an int column is today, and added inside the loop. `COLUMN(c)`
+  equals this row by definition of the form. The add wraps in the lane; **the producer promises that
+  no live row overflows**, checked in tests, and the solver's claim carries that promise.
+- **The narrower lane** (`PLAN.md` 3.6 names it as the gain). A comparison of such a column of longs
+  with a literal is an interval of the offset: `base + x < k` holds exactly where `lo <= x <= hi`,
+  with `lo` and `hi` worked out once a batch from `base` and `k`. The rule `offset-compare`, one for
+  each comparison:
+
+      LT(ADD(BASE, WIDEN(x)), k)  ->  CROSS_LANE(AND(GE(x, LO), LE(x, HI)))
+
+  `LO` and `HI` are batch arguments: `k - base` in exact arithmetic, brought into the ints, and an
+  empty interval (`LO` the greatest int, `HI` the smallest) if no offset can do it. *A `k - base`
+  that is only clamped would be wrong at the ends.* Tried on 1 January 2027 with z3 5.1.0 and cvc5
+  1.4.1: the five comparisons are `unsat`, and the clamped one is `sat`. A kernel whose other work
+  is on ints too then runs wholly on the int lane, with twice the rows a vector.
+- **Not more than comparisons.** `x + 5` or `year(ts)` stay on the wide lane. A lane for each value
+  is what question 13 leaves out.
+- **Never by distinct value**: the form has no entries, and `encoding` is -1.
+- Milestone 12's table of forms does not have this one today, so no scan gives it. That plan may add
+  it when its delta blocks are read; the vector class is ready then.
 
 ### 3.6 Who owns what, with milestone 12
 
 | | defines | uses |
 | :--- | :--- | :--- |
-| `VarkaFormVector`, its forms, its decoding | 850a, d, e | the scan of rows 855 to 858 makes them |
-| which columns by value, kernels, cap | 850b, c, 848 | row 858 has no rule of its own |
+| `VarkaFormVector`, its forms, its decoding | 850a, d, e, h | the scan of rows 855 to 858 makes them |
+| which columns by value, kernels, cap | 850f, b, g, c, 848 | row 858 has no rule of its own |
 | codes that a group key keeps | `readCodes`, `dictionaryId` (850a) | row 858's grouping |
 | accepted forms and costs in the plan | 851 | row 858 reads them for each row group |
 | the choice for a row group | row 858 | |
 
-If milestone 12 builds row 858 first, it builds 850a by this plan and this row starts at 850b. Two
-points of its plan change: the error is not "kept by its code" (2.6), and its predicate as a set of
-codes is the boolean column of 3.2. Its "answers kept while the dictionary stays the same" are
-3.3's.
+If milestone 12 builds row 858 first, it builds 850a by this plan and this row starts at 850f. Its
+plan and this one say the same now: the error is "kept by its code" (the marks of 3.3), `f(NULL)` is
+beside the dictionary, a predicate as a set of codes is a table of ints of 3.3, and its "answers
+kept while the dictionary stays the same" are 3.3's.
 
 ### 3.7 What is deliberately unchanged
 
-The emitter, node kinds, rules, proofs; batches of plain vectors.
+Batches of plain vectors and their kernels; every lowering of today; every rule and proof of today.
+A part is an ordinary kernel.
 
-### 3.8 Registered op counts
+### 3.8 850g: the vector code of a decoding
 
-None: no committed kernel changes, since `byValue` is empty for all.
+**The indices.** A map a column with codes: an int a row, `code`, or `n` for a null row. It lies at
+the tail of `scalarArgs`, behind the maps of zone lookups, in the layout of `VarkaZoneIndexMap`
+(`m9/VARKA-686.md` 5.6), whose class gets a second writer: from codes of 8, 16 or 32 bits and their
+validity. The kernel's driver writes it once a batch, before the first loop. All `DECODE`s of a
+column share it.
+
+**The tables** lie behind the maps in `scalarArgs` (ints) and behind the batch arguments in
+`longArgs` (longs). Their length is the dictionary's, so *a table's start is a batch argument* and
+is loaded into a local before the loop. The runner grows the arrays when a longer dictionary comes,
+as it does for a map.
+
+**The lowering**, in every body, for a lane group at row `i`:
+
+| | Vector API call | gives |
+| ---: | :--- | :--- |
+| 1 | `fromArray(species, table, start, map, i)` | the values, an int or a long gather |
+| 2 | with states: `IntVector.fromArray(IS, states, start, map, i)` | the states |
+| 3 | `states.compare(EQ, 0)`, combined with the arms | the validity |
+| 4 | `states.compare(EQ, 2)`, under the lanes that are live and in the arm | the decline |
+
+A condition is call 1 on ints and a comparison with 0. A float or a double is the bits,
+reinterpreted. A decimal of two words is two gathers. A table with no state 1 or 2 in it at all is
+known when it is filled; the kernel still reads the states, since one shape serves all dictionaries.
+
+**On a long lane** the states and the map are ints: the map of the gather is an `int[]` by itself,
+and the states are gathered as ints of half the width and widened as a mask, as `CROSS_LANE` does.
+
+**Where there is no gather**, at two lanes on x86 and on an Arm core without SVE, `m9/VARKA-686.md`
+4.7's form is used: a scalar load a lane, stored to the scratch and loaded as a vector. It has a
+price of its own there (`gather/<lane>` at 128 bits), and the loop of 3.1 is the likelier choice.
+
+**The first step is a measurement**: the gather by a map, the scalar form and the loop of 3.1, for
+ints and longs, 16, 256, 4,096 and 65,536 entries, at three widths. The better of the first two at a
+width stays there. A decoding loop with a gather by lanes is measured beside, for 3.1.
+
+### 3.9 Registered op counts
+
+None changes: no committed kernel has a column in a form. For `year(d) = 2020` over codes with
+states the main kernel has two gathers and three comparisons a lane group, and no arithmetic.
 
 ## 4. Files
 
 | file | part | what |
 |---|---|---|
-| `VarkaFormVector.java`, `VarkaFormDecode.java` (new, `sql/core`) | a, d, e | 3.1, 3.4, 3.5 |
+| `VarkaFormVector.java`, `VarkaFormDecode.java` (new, `sql/core`) | a, d, e, h | 3.1, 3.4, 3.5 |
 | `VarkaFormInputs.java` (new, `sql/core`) | a | 3.1 |
 | `VarkaEvaluatorBase.java`, `VarkaColumnarRule.scala` | a, c | 3.1, 3.3 |
-| `VarkaValueSplit.java` (new), `VarkaGraphKernels.java`, `VarkaExtraction.java` (`varka`) | b | |
-| `VarkaKernelSet.java`, `VarkaExecMetrics.java` | c | 3.3 |
-| `VarkaFormBatches.java` (test, new) | a, d, e | makes a batch in a form from a plain one |
-| `VarkaFormVectorSuite.java`, `VarkaValueSplitSuite.java`, `VarkaFormKernelSuite.java` (new) | | |
-| `VarkaColumnFormBenchmark.java` (test, new) | c, d, e | section 6 |
+| `VarkaNodeKind.java`, `VarkaNodeBuilder.java`, `VarkaNodeFacts.java`, `VarkaNodeProps` | f, e, h | the kinds; `byRow` |
+| `VarkaRules.java`, `VarkaFacts.java` | f, h | `decode-out`, `offset-compare`; `encoding` |
+| `VarkaSmtNodes.java`, `VarkaReference.java`, `VarkaRuleProofs.java`, `rules_decode.smt2` (tests; new) | f, h | templates, proofs |
+| `VarkaValueSplit.java` (new), `VarkaGraphKernels.java`, `VarkaExtraction.java`, `VarkaPrices.java` | b | the cut |
+| `VarkaDecodeLowering.java` (new), `VarkaZoneIndexMap.java`, `Slots.java`, `Analysis.java`, `VarkaEmitBudget.java` | g | 3.8 |
+| `VarkaNodeTimesProbes.java`, `VarkaNodeTimesBenchmark.java` (tests) | g, e | `gather/`, `codes`, `decode/` |
+| `VarkaPartTables.java` (new, `sql/core`), `VarkaKernelSet.java`, `VarkaKernelRunner.java`, `VarkaExecMetrics.java` | c | tables, marks, 3.3 |
+| `VarkaFormBatches.java` (test, new) | a, d, e, h | makes a batch in a form from a plain one |
+| `VarkaFormVectorSuite.java`, `VarkaDecodeRuleSuite.java`, `VarkaValueSplitSuite.java`, `VarkaDecodeLoweringSuite.java`, `VarkaFormKernelSuite.java` (new) | | section 5 |
+| `VarkaColumnFormBenchmark.java` (test, new) | c, d, e, h | section 6 |
 
-Hand-kept lists: the class names in `arrowFriendly`; the metric in `docs/sql-varka.md`'s table;
-`VarkaTestReach.java` if the option matrix must reach the new suites. No option.
+Hand-kept lists: the class names in `arrowFriendly`; the metrics in `docs/sql-varka.md`'s table;
+`VarkaTestReach.java` if the option matrix must reach the new suites; `sql/varka/proofs/README.md`;
+the operator census (`VarkaOperatorCensusSuite`) for the int gather by a map. No option.
 
 ## 5. Tests, and what each is for
 
@@ -266,17 +462,35 @@ Hand-kept lists: the class names in `arrowFriendly`; the metric in `docs/sql-var
   validity, equal declines. It prints the count of kernels and of decoded columns by width, 1 bit to
   16 bytes; each over 0. In the plain batch the value under a null is zero too, or declines could
   differ.
-- **`VarkaValueSplitSuite`** (b): `year(d) = 2020 AND x > 1` with `d` by value: `main` reads a
-  boolean column and `x`, the part has the `CIVIL`. `coalesce(year(d), 0)`: the part is `year(d)`,
-  the `coalesce` stays. `d + 1, d`: one decoding with today's prices. Two columns by value: a class
-  over both stays in `main`. A kernel with nothing to split is `keyOf`'s object. *Planted*: `nulls`
-  taken as known for `coalesce` must fail the next suite.
-- **"by value and by row agree"** (c, extended by d and e): K1 to K4 over batches in each form, one
-  column and then all by value, against the plain batch, at 1, 63 and 1,024 rows, no, some and only
-  nulls, a dictionary with values no row has. **With a dead value that declines** (0 under a
-  division, a day past a guard): the by-value way must answer where the plain one does. It counts by
-  form the batches served by value and those that a dead value sent the plain way; each over 0. A
-  planted decoder that takes code + 1 fails it.
+- **"every kind goes under a decoding"** (`VarkaDecodeRuleSuite`, f): for each kind with `byRow`, a
+  row over two columns' worth of drawn entries and drawn codes, nulls and declines among them: the
+  reference's outcome of both sides is equal in the three parts. It counts kinds; a kind that no
+  draw reached fails. *Planted*: `COALESCE` given the validity of the codes must fail, and so must a
+  kind that reads its neighbour's row.
+- **`VarkaValueSplitSuite`** (b): `year(d) = 2020 AND x > 1` with `d` in codes: `main` reads one
+  table and `x`, the part has the `CIVIL`. `coalesce(year(d), 0)`: the whole is the part, and its
+  table has states. `1 / d` likewise. `d + 1, d`: one gather and an add with today's prices. `d +
+  x`: one gather, the sum in `main`. A kernel with nothing to split is `keyOf`'s object. Two queries
+  that differ inside the part alone have one main key. `main` has no row over entries: the emitter's
+  check says so.
+- **`VarkaDecodeLoweringSuite`** (g): kernels written by hand over a table and codes, each lane,
+  each body and width, with and without states, with codes 2^31-1 and -1 under null rows, against
+  the reference; one entry; 65,536 entries; a dictionary longer than the last one, then a shorter
+  one. A state 2 that only null rows, rows past the end or rows of the other arm read does not
+  decline. The allocation test of row 686 over it. *Planted*: a map without the blend for nulls must
+  fail.
+- **"by value and by row agree"** (c, extended by d and e): K1 to K4 over batches in each form,
+  one column and then all in a form, against the plain batch, at 1, 63 and 1,024 rows, no, some and
+  only nulls, a dictionary with values no row has. It counts by form the batches served by value;
+  each over 0. A planted map that takes code + 1 fails it.
+- **"a dead value costs nothing, a live one declines"** (c): dictionaries of 1, 64, 65 and 5,000
+  values with a 0 under a division, or a day past a guard, first, last, in the middle, at two places
+  and at every second place. If no live row has it, the batch is *answered by value*, and the test
+  asserts the metric; if one row has it, the batch declines and the answer or the error is Spark's.
+  The count of runs of the part is asserted: 1 with none, at most 64. *Planted*: the mark set one
+  entry late must fail.
+- **"the null beside the dictionary"** (c): `coalesce(c, 0)`, `c IS NULL`, `c <=> 5` and
+  `CASE WHEN c IS NULL THEN 1 / c ELSE 2 END` by value, over batches with no, some and only nulls.
 - **"a dictionary is evaluated once"** (c): ten batches, one id: the part's kernel ran once; a new
   id with other values: twice, and new answers. Planted: the id ignored must fail. **"two kernels,
   one dictionary"** (c): two sets of columns by value whose parts differ, in turn over one id: right
@@ -286,29 +500,48 @@ Hand-kept lists: the class names in `arrowFriendly`; the metric in `docs/sql-var
 - **"the cap"** (c): five sets of columns: four places, the fifth decoded, right answers.
 - **`VarkaIrFuzzSuite`** (c): each tenth draw gives its columns random forms; counted, over 0 in
   10,000 iterations.
+- **"an offset compares as its sum"** (h): the five comparisons for bases at 0, near both ends of a
+  long and drawn, literals within and past the reach of an int from the base, offsets at both ends
+  of an int, with nulls: equal to the plain column. The kernel of `ts > k` has no long lane in it,
+  by the emitter's own tally. *Planted*: the clamp without the empty interval must fail.
 - A session test (c): a test scan (`VarkaFormTestScanExec`, in the test tree) under a filter and a
   projection, and under a `ProjectExec` of Spark: Spark's answers, and `numByValueBatches` over 0.
 
 ## 6. The measurement
 
-`VarkaColumnFormBenchmark` (extends `VarkaBenchmarkBase`): `year(d) = 2020`, `d * 2 + x`, `hour(t)`,
-over 4,096 rows of a dictionary with 10, 100, 1,000 and 4,096 values, the dictionary new or kept;
-runs of 4, 20 and 500; one value; 13 bit packed codes. Arms: plain column as it is; decoded, then
-today's kernel; by value. For the decoding: the scalar loop and one by lane gathers.
+850g's first step is in 3.8. Then `VarkaColumnFormBenchmark` (extends `VarkaBenchmarkBase`):
+`year(d) = 2020`, `d * 2 + x`, `hour(t)`, `coalesce(d, k)`, over 4,096 rows of a dictionary with 10,
+100, 1,000 and 4,096 values, the dictionary new or kept, with and without one dead value that
+declines; runs of 4, 20 and 500; one value; 13 bit packed codes; `ts > k` over a base plus offsets.
+Arms: plain column as it is; decoded by the loop, then today's kernel; by the node.
 
     gh workflow run benchmark.yml -R vecbricks/varka --ref master -f pr=<n> -f jdk=25 \
       -f expected-cpu="AMD EPYC 7763" -f create-commit=false -f class=VarkaColumnFormBenchmark
 
-and with `-f extra-java-options=-XX:MaxVectorSize=16`; each twice. The better decoding loop at 256
-bits stays, one for all widths. Its times are the features `decode/<lane>`.
+with `-f extra-java-options=-XX:MaxVectorSize=16`, and with `-f expected-cpu="AMD EPYC 9V45"` for
+512 bits; each twice. The times are the features `gather/<lane>`, `codes` and `decode/<lane>`, so a
+price for each width decides between the node and the loop. **If at a width the node is slower than
+the loop for every kernel, it is still right and still built**, and the price does not pick it
+there; section 9 says so.
 
 ### 6.1 Predictions, registered before the run
+
+Of 28 December 2026, for the loop alone, still to be scored:
 
 1. `year(d) = 2020` over 100 values: by value 2 to 4 times faster than decoded and then computed.
    `d * 2 + x`: no gain, or a loss under 10%; the price keeps it by row.
 2. Against a *plain* column that is there already, by value wins for `year` and `hour` alone.
 3. The scalar loop is within 20% of the gathers on the EPYC 7763, whose gathers are slow, and stays.
-4. Under one batch in a hundred of the fuzzers goes the plain way for a dead value.
+4. *Falls away*: a dead value no longer sends a batch the plain way.
+
+Of 1 January 2027:
+
+5. At 512 bits on the EPYC 9V45 the node beats the loop for `year(d) = 2020`, by 10% to 30%. At 256
+   bits on the EPYC 7763 they are within 10%, and at 128 the loop wins.
+6. States cost under 25% of a main kernel that reads one table.
+7. A dictionary with one dead value costs at most 15 runs of its part, once.
+8. `ts > k` over offsets takes 50% to 65% of the plain column's time at 512 and at 256 bits, where
+   the data is not in the first-level cache: half the bytes, twice the lanes.
 
 ## 7. Risks
 
@@ -318,19 +551,30 @@ bits stays, one for all widths. Its times are the features `decode/<lane>`.
 2. **A dictionary id used twice** for different values gives wrong answers. In tests the evaluator
    compares the values with those it kept; the producer's contract is in the class comment.
 3. **The JIT**: a kernel with parts is two methods to warm instead of one. The cap counts it as one.
+4. **Much is built for a source that does not exist yet.** The order of parts lets the row stop
+   after c with G7 unmet but nothing half done: a, f, b, g and c are the dictionary, whole. d, e and
+   h are a form each.
+5. **A main kernel over tables is new to every reader of rows** that knows columns and literals.
+   Kinds without a decision do not compile, which is what row 827 made them do.
+6. **A gather that boxes** on this JDK (`m9/VARKA-686.md`, fact 6). The census and the allocation
+   test hold it.
 
 ## 8. Sequencing
 
 | part | what | counted lines | waits for | beside |
 | :--- | :--- | ---: | :--- | :--- |
 | 850a | the vector class, dictionaries, decoding | about 930 | 846b | 847 to 849 |
-| 850b | a kernel split by column | about 620 | 847c, 848 | 850a |
-| 850c | once a distinct value | about 960 | 850a, 850b | none |
-| 850d | one value, and runs | about 480 | 850c | 850e |
-| 850e | packed codes, base plus offsets | about 520 | 850c | 850d |
+| 850f | the nodes, the rule, the fact "encoding" | about 900 | 847c, 848 | 850a |
+| 850b | a kernel cut in main and parts | about 640 | 850f | 850a, 850g |
+| 850g | the vector code of a decoding, its prices | about 940 | 850f | 850a, 850b |
+| 850c | once a distinct value: tables, marks, NULL | about 980 | 850a, 850b, 850g | none |
+| 850d | one value, and runs | about 560 | 850c | 850e, 850h |
+| 850e | packed codes, unpacked in the loop | about 680 | 850c | 850d, 850h |
+| 850h | base plus offsets, and its narrow comparisons | about 700 | 850c | 850d, 850e |
 
-`PLAN.md` guessed six parts; packed codes and offsets are one, as both are a loop. Row 849 is not
-needed for any.
+Five parts stood here until 1 January 2027. The eight are the price of `PLAN.md` 3.6 as written:
+about 2,800 lines more. Row 849 is not needed for
+any. If 850c passes the 1,000 lines, its benchmark is a pull request of its own behind it.
 
 ### 8.1 Part 850a, the build sheet
 
@@ -348,48 +592,61 @@ needed for any.
 Steps: the vector with its suite, null rows first; the decoder; the inputs; the rule; the
 kernels over K3; section 9.
 
-### 8.2 Part 850b, the build sheet
+### 8.2 Parts 850f and 850b, the build sheets
 
-- **Title:** `[VARKA-850] Split off what a kernel computes from one column alone`
-- **Branch:** `varka-850b-value-split`, from master after 847c and 848 merged. **Builder:**
-  Opus-class.
-- **Size:** split 220, extraction and kept results 90, suite 260, plan and row 50.
+- **Titles:** `[VARKA-850] Move work under the decoding of a column`;
+  `[VARKA-850] Split off what a kernel computes from one column alone`
+- **Branches:** `varka-850f-decode-rule`, from master after 847c and 848 merged;
+  `varka-850b-value-split`, from master after 850f merged. **Builder:** Opus-class, both.
+- **Size:** f: kinds and builder 160, facts 60, rule 110, templates and reference 120, proofs 60,
+  suite 320, plan and lists 70. b: cut 240, prices and `offered` 90, suite 260, plan 50.
 
-**B0.** `git grep -n 'reads(\|nulls(' -- '*VarkaFacts.java'` shows row 847c's two facts.
-`git grep -n 'BitSet offered' -- '*VarkaExtraction.java'` shows where rule 1 is applied.
+**B0.** `git grep -n 'reads(\|nulls(' -- '*VarkaFacts.java'` shows row 847c's two facts. `git grep
+-n 'BitSet offered' -- '*VarkaExtraction.java'` shows where rule 1 is applied. `git grep -n 'enum
+VarkaNodeKind'` prints one file; the kinds of 3.2 are not in it, or f is merged.
 
-Steps: rows and prices; `offered`; the two extractions; the key of the kept results; the suite,
-which runs the parts by hand over a dictionary and then `main`; section 9.
+Steps, f: the kinds with their checks; reference and templates; the step and its proof; the fact;
+the suite with its planted faults. b: `VarkaForms` in the key of the kept results; prices;
+`offered`; the cut; the suite, which runs the parts by hand over a dictionary and `main` by the
+reference, as the emitter has no `DECODE` before g.
 
-### 8.3 Part 850c, the build sheet
+### 8.3 Parts 850g and 850c, the build sheets
 
-- **Title:** `[VARKA-850] Compute an expression once a distinct value`
-- **Branch:** `varka-850c-by-value`, from master after 850a and 850b merged. **Builder:**
-  Opus-class.
-- **Size:** set, kept results 290, metric 20, suites 410, fuzzer 50, benchmark 150, plan 40. If the
-  size check says over 1,000, the benchmark is a pull request of its own behind it.
+- **Titles:** `[VARKA-850] Gather a dictionary's values inside the kernel`;
+  `[VARKA-850] Compute an expression once a distinct value`
+- **Branches:** `varka-850g-decode-lowering`, from master after 850f merged; `varka-850c-by-value`,
+  from master after 850a, 850b and 850g merged. **Builder:** Opus-class, both.
+- **Size:** g: lowering 260, map and tables 150, analysis and budget 110, probes 70, suites 290,
+  plan
+  60. c: tables and marks 260, set 120, metrics 30, suites 380, fuzzer 50, benchmark 100, plan 40.
 
-**B0.** `git grep -n 'Kernel forBatch(' -- '*VarkaKernelSet.java'` shows row 848's method. The parts
-of 850b are tested green on master.
+**B0.** `git grep -n 'scalarArgsLength' -- '*VarkaFusedKernel.java'` shows row 686's map at the tail
+of `scalarArgs`. `git grep -n 'Kernel forBatch(' -- '*VarkaKernelSet.java'` shows row 848's method.
+The parts of 850b are tested green on master.
 
-Steps: the map; parts and kept results; the decline; the planted decoder; the fuzzer; the session
-test; the benchmark, the loop chosen, the prices; section 9.
+Steps, g: the measurement of 3.8 on a draft pull request and its answer in section 9; the map from
+codes; tables; the lowering, plain, then with states; the scalar form; prices from a dispatch. c:
+the map of kernels; parts and kept tables; the marks, with the count of runs; the null's entry; the
+planted map; the fuzzer; the session test; the benchmark; section 9.
 
-### 8.4 Parts 850d and 850e, the build sheets
+### 8.4 Parts 850d, 850e and 850h, the build sheets
 
 - **Titles:** `[VARKA-850] Take a column that is one value or a list of runs`;
-  `[VARKA-850] Take packed codes, and a base plus offsets`
-- **Branches:** `varka-850d-runs`, from master after 850c merged; `varka-850e-packed`, from master
-  after 850c merged. **Builder:** Sonnet-class, both.
-- **Size:** factory and accessors 110, loops 90, batches 60, suites 150, benchmark 50, plan 30; for
-  850e 40 more for the bits.
+  `[VARKA-850] Read packed codes inside the kernel's loop`;
+  `[VARKA-850] Compare a column of offsets on its narrow lane`
+- **Branches:** `varka-850d-runs`, `varka-850e-packed`, `varka-850h-offsets`, each from master after
+  850c merged. **Builder:** Sonnet-class for d, Opus-class for e and h.
+- **Size:** d: factory and accessors 110, loops 90, `SPLAT` 80, batches 60, suites 140, benchmark
+  50, plan 30. e: 110, 60, `UNPACK` 180, batches 50, suites 180, benchmark 60, plan 40. h: 100, 60,
+  leaf and arguments 120, rule and proof 110, batches 40, suites 180, benchmark 50, plan 40.
 
 **B0.** `git grep -n 'enum Form' -- '*VarkaFormVector.java'` shows six names, of which those of the
-part have no factory yet.
+part have no factory yet. For e, `git grep -ln 'VARKA-86[12]' -- sql/varka/plans/m12` leads to the
+loop that milestone 12 measured, if it did.
 
 Steps: the accessors; the loops, with runs that end inside and at the end of a batch, and with 1,
-13, 31 and 32 bits; the batches of the forms, which put them into every suite of 850c; the
-benchmark's cases; section 9.
+13, 25, 26, 31 and 32 bits; the nodes; the batches of the forms, which put them into every suite of
+850c; the benchmark's cases; section 9.
 
 ## 9. Outcome
 
