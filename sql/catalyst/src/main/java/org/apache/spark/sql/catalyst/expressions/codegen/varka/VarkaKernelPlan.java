@@ -373,6 +373,27 @@ public final class VarkaKernelPlan {
       + "cast to BIGINT ran slower than the row path there (VARKA-729)";
 
   /**
+   * The refusal of a {@code BIGINT} divided by a value at two long lanes, in every mode
+   * (VARKA-30): the zero test, and {@code pmod}'s two corrections, are long-lane masks.
+   */
+  public static final String TWO_LANE_BIGINT_COLUMN_DIVIDE_REASON = "a BIGINT division by a value "
+      + "that is not a literal, on an x86 host whose 64-bit species have two lanes or fewer: its "
+      + "zero test is a long-lane mask, which C2 does not lower there";
+
+  /**
+   * The refusal of a {@code BIGINT} divided by a value at an emit level whose long and double
+   * conversions are not known to be instructions (VARKA-30): each lane divides through five of
+   * them, and the form that needs none is not built.
+   */
+  public static final String BIGINT_COLUMN_DIVIDE_LEVEL_REASON = "a BIGINT division by a value "
+      + "that is not a literal at an emit level without AVX512DQ: it divides through conversions "
+      + "between BIGINT and DOUBLE, which run as a Java loop there";
+
+  /** {@link #BIGINT_COLUMN_DIVIDE_LEVEL_REASON} where the level is not known. */
+  public static final String BIGINT_COLUMN_DIVIDE_UNKNOWN_REASON = "a BIGINT division by a value "
+      + "that is not a literal at an unknown emit level, which may be a host's without AVX512DQ";
+
+  /**
    * The refusal of {@code timestamp_seconds} and {@code timestamp_millis} over a {@code BIGINT},
    * and of {@code timestamp_seconds} over a {@code DOUBLE} or {@code FLOAT}, at two long lanes
    * (row 667). A narrower count has no guard and keeps its kernel.
@@ -969,6 +990,9 @@ public final class VarkaKernelPlan {
    * cast and a lane insert, right on every host - so it is admitted at the unknown level, which
    * the default {@code wideConversionForm} resolves to at two baked long lanes. {@code L2D} and
    * {@code L2F} have no scalar form there and stay refused.
+   *
+   * <p>A {@code BIGINT} division by a value ({@code VarkaLongDivideLowering}) converts too, with
+   * no form of its own below level 3, so it is refused there and at the unknown level.
    */
   private static Optional<Refusal> conversionRefusal(List<VarkaVectorIR> roots,
       VarkaEmitOptions options) {
@@ -978,6 +1002,11 @@ public final class VarkaKernelPlan {
       VarkaVectorIR node = todo.pop();
       if (!seen.add(node)) {
         continue;
+      }
+      if (node instanceof VarkaDivisionNodes.IntDivide d && d.laneType() == LaneType.LONG
+          && (options.levelUnknown() || options.convertsFallBack())) {
+        return Optional.of(new Refusal(Kind.CONVERSION, options.levelUnknown()
+            ? BIGINT_COLUMN_DIVIDE_UNKNOWN_REASON : BIGINT_COLUMN_DIVIDE_LEVEL_REASON));
       }
       if (node instanceof ConvertLane c) {
         if (c.target() == LaneType.LONG && options.levelUnknown() && !c.portK()

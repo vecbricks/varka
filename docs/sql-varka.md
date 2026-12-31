@@ -255,8 +255,9 @@ widens to a sub-day interval and becomes timestamp arithmetic instead:
   under ANSI declines the batch, so the row engine raises `REMAINDER_BY_ZERO` or
   `DIVIDE_BY_ZERO`. Over a `BIGINT` they are lowered by a non-zero literal: a
   batch with a dividend of `2^52` or more in magnitude is the row engine's,
-  unless the literal is a power of two; by a column they are not. The 64-bit,
-  narrow and floating arithmetic are families of their own (What fuses, by type).
+  unless the literal is a power of two. By a `BIGINT` column they are lowered on a
+  CPU with AVX512DQ, and on aarch64, and stay on the row engine elsewhere. The
+  64-bit, narrow and floating arithmetic are families of their own (What fuses, by type).
 * Common subtrees shared *across* outputs are computed once per lane group
   (DAG-CSE), which no per-row engine can keep in a vector register.
 

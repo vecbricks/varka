@@ -684,14 +684,14 @@ final class VarkaNodeCompiler {
           DivKind.PMOD, m.failOnError(), m.left(), m.right(), m, inputs, literals, sink);
       // `div` is a BIGINT over two operands cast to BIGINT (IntegralDivisionTypeCoercion); over
       // two int-valued ones it divides at the int lane and widens (VARKA-30 2.1), and over any
-      // other BIGINT operand at the long lane, by a literal. The guard reads the operands'
+      // other BIGINT operand at the long lane. The guard reads the operands'
       // types, so a DECIMAL or interval `div` stays unclaimed.
       case IntegralDivide d when isLong(d.left()) && isLong(d.right()) -> () ->
           isIntValued(d.left()) && isIntValued(d.right())
               ? intQuotient(d, inputs, literals, sink)
               : longDivide(DivKind.QUOT, d.failOnError(), d.left(), d.right(), d, inputs,
                   literals, sink);
-      // `%`, `try_mod` and `pmod` over two BIGINT operands, by a literal.
+      // `%`, `try_mod` and `pmod` over two BIGINT operands.
       case Remainder m when isLong(m) -> () -> longDivide(
           DivKind.REM, m.failOnError(), m.left(), m.right(), m, inputs, literals, sink);
       case Pmod m when isLong(m) -> () -> longDivide(
@@ -1900,16 +1900,12 @@ final class VarkaNodeCompiler {
             && (isInt(c.child()) || isNarrow(c.child())));
   }
 
-  /** Why a {@code BIGINT} division by a value that is no literal declines. */
-  static final String LONG_COLUMN_DIVISOR_REASON = "a BIGINT division by a value that is not a "
-      + "literal, whose column form is part 30b2 of VARKA-30";
-
   /**
-   * {@code div}, {@code %} or {@code pmod} over a {@code BIGINT} dividend and a non-zero literal
-   * divisor, at the long lane, built of existing nodes ({@code VARKA-30.md} 2.4). A literal zero
-   * declines by name, as at the int lane, and so does a divisor that is no literal. The one form
+   * {@code div}, {@code %} or {@code pmod} over a {@code BIGINT} dividend at the long lane. By a
+   * non-zero literal it is built of existing nodes ({@code VARKA-30.md} 2.4), and the one form
    * that can raise is {@code div} by {@code -1}, on {@code Long.MIN_VALUE} under ANSI: it is a
-   * negation, which carries the check of any other long one.
+   * negation, which carries the check of any other long one. A literal zero declines by name, as
+   * at the int lane, and any other divisor takes {@link #longColumnDivide}.
    */
   private static Optional<VarkaVectorIR> longDivide(
       DivKind kind,
@@ -1922,7 +1918,7 @@ final class VarkaNodeCompiler {
       DeclineSink sink) {
     Optional<Long> divisor = foldedLong(r);
     if (divisor.isEmpty()) {
-      return sink.decline(LONG_COLUMN_DIVISOR_REASON, whole);
+      return longColumnDivide(kind, failOnError, l, r, whole, inputs, literals, sink);
     }
     long c = divisor.get();
     if (c == 0) {
@@ -1939,6 +1935,37 @@ final class VarkaNodeCompiler {
           case REM -> Optional.of(longConstRemainder(x, c, sink));
           case PMOD -> Optional.of(longConstPmod(x, c, sink));
         });
+    if (built.isEmpty()) {
+      literals.truncate(mark);
+      sink.truncateLong(longMark);
+    }
+    return built;
+  }
+
+  /**
+   * {@link #longDivide} by a divisor that is no literal: an {@link IntDivide} at the long lane,
+   * its zero divisor null or the batch's, as at the int lane. Under ANSI {@code div} also gives
+   * the row engine a batch with a live {@code Long.MIN_VALUE div -1}, which the node tests. Its
+   * masks decline at two long lanes, and the kernel's plan refuses the node at an emit level
+   * without the conversions it divides through.
+   */
+  private static Optional<VarkaVectorIR> longColumnDivide(
+      DivKind kind,
+      boolean failOnError,
+      Expression l,
+      Expression r,
+      Expression whole,
+      VarkaSlotTable inputs,
+      VarkaSlotTable literals,
+      DeclineSink sink) {
+    if (sink.declinesTwoLaneChecks()) {
+      return sink.decline(VarkaKernelPlan.TWO_LANE_BIGINT_COLUMN_DIVIDE_REASON, whole);
+    }
+    int mark = literals.size();
+    int longMark = sink.longMark();
+    Optional<VarkaVectorIR> built = longOperand(l, inputs, literals, sink)
+        .flatMap(x -> longOperand(r, inputs, literals, sink)
+            .map(y -> new IntDivide(kind, zeroDivisorMode(failOnError), x, y)));
     if (built.isEmpty()) {
       literals.truncate(mark);
       sink.truncateLong(longMark);

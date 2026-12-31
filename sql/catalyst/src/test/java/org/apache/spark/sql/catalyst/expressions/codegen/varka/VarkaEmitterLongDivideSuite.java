@@ -50,9 +50,9 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaKernelChecks
 import org.apache.spark.sql.types.DataTypes;
 
 /**
- * {@code div}, {@code %} and {@code pmod} of a {@code BIGINT} by a literal (VARKA-30, part 30b1),
- * compiled, emitted and run, each row held to {@link VarkaReference} and to Spark's own
- * {@code eval}, ANSI on and off, with every other row null.
+ * {@code div}, {@code %} and {@code pmod} of a {@code BIGINT} by a literal (VARKA-30, part 30b1)
+ * and by a column (30b2), compiled, emitted and run, each row held to {@link VarkaReference} and
+ * to Spark's own {@code eval}, ANSI on and off, with every other row null.
  *
  * <p>The long constant division is exact for a dividend below {@code 2^52} in magnitude. A form
  * that divides guards its dividend there and must decline a batch with a live value past it, for
@@ -60,12 +60,16 @@ import org.apache.spark.sql.types.DataTypes;
  * divides nothing and must answer every long. The one row that raises is ANSI's
  * {@code Long.MIN_VALUE div -1}.
  *
+ * <p>By a column the kernel answers every pair but the two a mode raises on: a zero divisor, and
+ * under ANSI that one quotient. It exists at emit level 3 only.
+ *
  * <p>In its own JVM: it emits at several lane counts.
  */
 @VarkaSuite(ownJvm = true)
 public final class VarkaEmitterLongDivideSuite {
 
   private static final Attribute L = VarkaSqlResolve.column("l", DataTypes.LongType);
+  private static final Attribute L2 = VarkaSqlResolve.column("l2", DataTypes.LongType);
 
   private static final long BOUND = VarkaDivisionNodes.ConstDivide.EXACT_DIVIDEND_BOUND;
 
@@ -146,12 +150,15 @@ public final class VarkaEmitterLongDivideSuite {
   private record Kernel(String name, Expression e, CompiledVarkaProjection plan,
       VarkaEmitterFixtures.Emitted emitted, VarkaSparkOracle oracle) {
 
-    static Kernel of(Expression e, VarkaEmitOptions options) {
-      CompiledVarkaProjection plan = VarkaExpressionCompiler.compile(entry(e), columns(L), options)
+    static Kernel of(Expression e, VarkaEmitOptions options, Attribute... inputs) {
+      CompiledVarkaProjection plan = VarkaExpressionCompiler
+          .compile(entry(e), columns(inputs), options)
           .orElseThrow(() -> new AssertionError(e + " declines"));
       return new Kernel(e + " useAVX=" + options.useAVX() + " lanes=" + options.lanesOverride(),
-          e, plan, VarkaEmitterFixtures.emit(plan.outputs(), 1, plan.numLiterals(), options),
-          new VarkaSparkOracle(CollectionConverters.asScala(List.of(e)).toSeq(), columns(L)));
+          e, plan, VarkaEmitterFixtures.emit(plan.outputs(), inputs.length, plan.numLiterals(),
+              options),
+          new VarkaSparkOracle(CollectionConverters.asScala(List.of(e)).toSeq(),
+              columns(inputs)));
     }
 
     /**
@@ -166,19 +173,46 @@ public final class VarkaEmitterLongDivideSuite {
         nulls[0][r] = r % 2 == 1;
         data[0][r] = nulls[0][r] ? underNull : values[r / 2];
       }
+      return answers(new LongBatch(n, nulls, data, false));
+    }
+
+    /**
+     * Whether the kernel answers a batch of the pairs. Each is followed by a row null in its
+     * dividend over a zero divisor or {@code -1}, and by one null in its divisor, neither of
+     * which condemns the batch in any mode.
+     */
+    boolean answers(long[] as, long[] bs) {
+      int n = as.length * 3;
+      var data = new long[2][n];
+      var nulls = new boolean[2][n];
+      for (int r = 0; r < n; r++) {
+        int k = r / 3;
+        nulls[0][r] = r % 3 == 1;
+        nulls[1][r] = r % 3 == 2;
+        data[0][r] = nulls[0][r] ? Long.MIN_VALUE : as[k];
+        data[1][r] = r % 3 == 0 ? bs[k] : nulls[0][r] ? -(k % 2) : 0;
+      }
+      return answers(new LongBatch(n, nulls, data, false));
+    }
+
+    private boolean answers(LongBatch batch) {
       return VarkaKernelChecks.runAndCompareLong(name, emitted.className(), emitted.bytes(),
-          plan.outputs(), 1, plan.longLiterals().stream().mapToLong(Long::longValue).toArray(),
+          plan.outputs(), batch.data().length,
+          plan.longLiterals().stream().mapToLong(Long::longValue).toArray(),
           plan.literals().stream().mapToInt(Integer::intValue).toArray(),
-          new LongBatch(n, nulls, data, false), true, spark());
+          batch, true, spark());
     }
 
     private SparkAnswers spark() {
       return new SparkAnswers() {
         @Override
         public VarkaKernelChecks.Answer answer(int output, long[] values, boolean[] isNull) {
-          Option<Object> value = isNull[0] ? Option.empty() : Option.apply((Object) values[0]);
+          var row = new ArrayList<Option<Object>>();
+          for (int c = 0; c < values.length; c++) {
+            row.add(isNull[c] ? Option.empty() : Option.apply((Object) values[c]));
+          }
           VarkaSparkOracle.Answer a = oracle.answer(output,
-              CollectionConverters.asScala(List.of(value)).toSeq());
+              CollectionConverters.asScala(row).toSeq());
           if (a instanceof VarkaSparkOracle.Value v) {
             return new VarkaKernelChecks.Answer.Value(v.v());
           } else if (a instanceof VarkaSparkOracle.Raised r) {
@@ -201,7 +235,7 @@ public final class VarkaEmitterLongDivideSuite {
     for (long c : DIVISORS) {
       long[] inside = inRange(c, random);
       for (Enumeration.Value mode : modes(op)) {
-        Kernel k = Kernel.of(op.by(L, literal(c), mode), options);
+        Kernel k = Kernel.of(op.by(L, literal(c), mode), options, L);
         // A null row's value past the bound, or Long.MIN_VALUE under a negation, condemns nothing.
         assertTrue(k.answers(inside, Long.MIN_VALUE), k.name() + ": declined below 2^52");
         for (long v : PAST) {
@@ -223,7 +257,7 @@ public final class VarkaEmitterLongDivideSuite {
   @DisplayName("BIGINT div -1 under ANSI declines a batch with a live Long.MIN_VALUE")
   public void divByMinusOneOverflows() {
     for (VarkaEmitOptions options : OPTIONS) {
-      Kernel k = Kernel.of(Op.DIV.by(L, literal(-1), EvalMode.ANSI()), options);
+      Kernel k = Kernel.of(Op.DIV.by(L, literal(-1), EvalMode.ANSI()), options, L);
       assertFalse(k.answers(new long[] {5, Long.MIN_VALUE, -7}, 0), k.name());
     }
   }
@@ -261,16 +295,127 @@ public final class VarkaEmitterLongDivideSuite {
   }
 
   @Test
-  @DisplayName("a literal zero and a column divisor decline by name in every mode")
-  public void otherDivisorsDeclineByName() {
-    Attribute l2 = VarkaSqlResolve.column("l2", DataTypes.LongType);
+  @DisplayName("a literal zero declines by name in every mode")
+  public void literalZeroDeclinesByName() {
     for (Op op : Op.values()) {
       for (Enumeration.Value mode : modes(op)) {
         assertEquals(List.of("an integral division by a literal zero"),
             reasons(op.by(L, literal(0), mode), columns(L), false), op + " " + mode);
-        List<String> column = reasons(op.by(L, l2, mode), columns(L, l2), false);
-        assertTrue(column.size() == 1 && column.get(0).startsWith("a BIGINT division by a value"),
-            op + " " + mode + ": " + column);
+      }
+    }
+  }
+
+  /** The level that admits a column divisor, at the preferred lanes and at three fixed counts. */
+  private static final List<VarkaEmitOptions> LEVEL_3 = List.of(
+      VarkaMatrixRuns.BASE.withUseAVX(VarkaEmitOptions.AVX512_LEVEL),
+      VarkaMatrixRuns.BASE.withUseAVX(VarkaEmitOptions.AVX512_LEVEL).withLanesOverride(2),
+      VarkaMatrixRuns.BASE.withUseAVX(VarkaEmitOptions.AVX512_LEVEL).withLanesOverride(4),
+      VarkaMatrixRuns.BASE.withUseAVX(VarkaEmitOptions.AVX512_LEVEL).withLanesOverride(8));
+
+  /**
+   * Zero and small values, every sixth power of two and the powers beside the widths of a float,
+   * a double and a long, each with its neighbours and both signs, and the ends of the range.
+   */
+  private static long[] corners() {
+    var out = new java.util.TreeSet<Long>(List.of(0L, 3L, -3L, 7L, -7L, 10L, Long.MIN_VALUE,
+        Long.MIN_VALUE + 1, Long.MAX_VALUE, Long.MAX_VALUE - 1));
+    for (int k : new int[] {0, 6, 12, 18, 23, 24, 30, 31, 32, 40, 42, 51, 52, 53, 54, 61, 62}) {
+      for (long near = -1; near <= 1; near++) {
+        out.add((1L << k) + near);
+        out.add(-(1L << k) + near);
+      }
+    }
+    return out.stream().mapToLong(Long::longValue).toArray();
+  }
+
+  /** {@code op} over the pairs, those {@code mode} raises on moved to a batch of their own. */
+  private static void checkPairs(Op op, long[] as, long[] bs) {
+    for (VarkaEmitOptions options : LEVEL_3) {
+      for (Enumeration.Value mode : modes(op)) {
+        Kernel k = Kernel.of(op.by(L, L2, mode), options, L, L2);
+        var quiet = bs.clone();
+        for (int r = 0; r < as.length; r++) {
+          if (mode.equals(EvalMode.ANSI()) && (bs[r] == 0
+              || op == Op.DIV && as[r] == Long.MIN_VALUE && bs[r] == -1)) {
+            quiet[r] = 1;
+          }
+        }
+        assertTrue(k.answers(as, quiet), k.name() + ": declined with nothing to raise");
+      }
+    }
+  }
+
+  @Test
+  @DisplayName("BIGINT div, %, try_mod and pmod by a column answer as Spark does at every pair of "
+      + "corners")
+  public void byAColumnAtTheCorners() {
+    long[] corners = corners();
+    int n = corners.length * corners.length;
+    var as = new long[n];
+    var bs = new long[n];
+    for (int k = 0; k < n; k++) {
+      as[k] = corners[k / corners.length];
+      bs[k] = corners[k % corners.length];
+    }
+    for (Op op : Op.values()) {
+      checkPairs(op, as, bs);
+    }
+  }
+
+  @Test
+  @DisplayName("BIGINT div, %, try_mod and pmod by a column answer as Spark does over drawn pairs, "
+      + "half of them beside a multiple of the divisor")
+  public void byADrawnColumn() {
+    var random = new SplittableRandom(3002);
+    int n = 1 << 14;
+    var as = new long[n];
+    var bs = new long[n];
+    for (int k = 0; k < n; k++) {
+      long b = random.nextLong() >> random.nextInt(64);
+      bs[k] = b == 0 ? 1 : b;
+      as[k] = random.nextLong() >> random.nextInt(64);
+      if (k % 2 == 0) {
+        as[k] = as[k] / bs[k] * bs[k] + random.nextInt(3) - 1;
+      }
+    }
+    for (Op op : Op.values()) {
+      checkPairs(op, as, bs);
+    }
+  }
+
+  @Test
+  @DisplayName("under ANSI a live zero divisor declines the batch, and so does a live "
+      + "Long.MIN_VALUE div -1, which % and pmod answer")
+  public void byAColumnDeclinesWhatRaises() {
+    for (VarkaEmitOptions options : LEVEL_3) {
+      for (Op op : Op.values()) {
+        for (Enumeration.Value mode : modes(op)) {
+          boolean ansi = mode.equals(EvalMode.ANSI());
+          Kernel k = Kernel.of(op.by(L, L2, mode), options, L, L2);
+          assertEquals(!ansi, k.answers(new long[] {5, 6, -7}, new long[] {3, 0, 2}), k.name());
+          assertEquals(!ansi || op != Op.DIV,
+              k.answers(new long[] {5, Long.MIN_VALUE, -7}, new long[] {3, -1, 2}), k.name());
+        }
+      }
+    }
+  }
+
+  @Test
+  @DisplayName("a column divisor declines below emit level 3, at an unknown level and where "
+      + "two-lane masks fall back, each by its reason")
+  public void byAColumnDeclinesByLevel() {
+    var unknown = VarkaMatrixRuns.BASE.withUseAVX(VarkaEmitOptions.USE_AVX_UNKNOWN);
+    for (Op op : Op.values()) {
+      for (Enumeration.Value mode : modes(op)) {
+        Expression e = op.by(L, L2, mode);
+        assertEquals(List.of(VarkaKernelPlan.BIGINT_COLUMN_DIVIDE_LEVEL_REASON),
+            reasons(e, columns(L, L2), false, unknown.withUseAVX(2)), e + " " + mode);
+        assertEquals(List.of(VarkaKernelPlan.BIGINT_COLUMN_DIVIDE_UNKNOWN_REASON),
+            reasons(e, columns(L, L2), false, unknown), e + " " + mode);
+        assertEquals(List.of(), reasons(e, columns(L, L2), false, LEVEL_3.get(0)),
+            e + " " + mode);
+        assertEquals(List.of(VarkaKernelPlan.TWO_LANE_BIGINT_COLUMN_DIVIDE_REASON),
+            reasons(e, columns(L, L2), true, LEVEL_3.get(0)), e + " " + mode);
       }
     }
   }

@@ -458,6 +458,28 @@ public final class VarkaReference {
     });
   }
 
+  /** {@link #intDivide} at the long lane, where {@code Long.MIN_VALUE / -1} wraps as Java's. */
+  private static OptionalLong longDivide(IntDivide n, long[] row, boolean[] isNull, long[] lits) {
+    if (n.laneType() != LaneType.LONG) {
+      throw VarkaErrors.illegalArgument("an int-lane division read at the long lane: " + n);
+    }
+    var l = longValue(n.dividend(), row, isNull, lits);
+    if (l.isEmpty()) {
+      return l;
+    }
+    var r = longValue(n.divisor(), row, isNull, lits);
+    if (r.isEmpty() || r.getAsLong() == 0) {
+      return OptionalLong.empty();
+    }
+    long a = l.getAsLong();
+    long b = r.getAsLong();
+    return OptionalLong.of(switch (n.kind()) {
+      case QUOT -> a / b;
+      case REM -> a % b;
+      case PMOD -> MathUtils.pmod(a, b);
+    });
+  }
+
   /**
    * VARKA-63. The oracle is Java's own arithmetic, not the emitter's sign test: Math.addExact and
    * friends define overflow, and catching their throw is what says a lane overflowed. WRAP is the
@@ -762,8 +784,7 @@ public final class VarkaReference {
             mathDouble(n.fn(), Double.longBitsToDouble(c.getAsLong()))));
       }
       case Fma n -> doubleFma(n, row, isNull, lits);
-      case IntDivide n -> throw VarkaErrors.illegalArgument(
-          "an integral division by a value is an int-lane node: " + n);
+      case IntDivide n -> longDivide(n, row, isNull, lits);
       // Spark's Remainder and Pmod over the two pairs' values, one BigInteger remainder and the
       // (r + n) % n of arithmetic.scala's pmod. A null operand word or a zero divisor is null: a
       // FAIL divisor of zero declines the batch, which the guard specs say.

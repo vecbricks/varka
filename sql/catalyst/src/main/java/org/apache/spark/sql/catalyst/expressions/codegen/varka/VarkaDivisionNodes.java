@@ -351,14 +351,20 @@ public interface VarkaDivisionNodes {
   /**
    * An integral division by a divisor that is a value rather than a constant: Spark's
    * {@code %} ({@code Remainder}, and {@code try_mod}) and {@code pmod} over two {@code INT}
-   * operands, and the int quotient Spark's {@code div} widens, {@link DivKind} saying which
-   * (VARKA-30). The lane has no integer divide
+   * operands, and the int quotient Spark's {@code div} widens, {@link DivKind} saying which; or
+   * the three over two {@code BIGINT} operands (VARKA-30). The int lane has no integer divide
    * ({@code VARKA-30.md} 0 item 12), so the quotient is the double route's: each half of the two
    * operands converted to doubles, divided, and truncated back by {@code D2I}, which is exact for
    * every pair but {@code Integer.MIN_VALUE / -1}, whose quotient {@code 2^31} saturates. For a
    * remainder a divisor of {@code -1} is divided as {@code 1}, since {@code a % -1} and
    * {@code a % 1} are both 0, so the saturated quotient never reaches {@code a - q * b}, which
    * wraps as Java's does; a quotient keeps its {@code -1} ({@link DivKind}).
+   *
+   * <p>At the long lane the quotient is {@link VarkaLongDivideLowering}'s, Java's {@code /} for
+   * every pair with a divisor other than 0, {@code Long.MIN_VALUE / -1} wrapping. It needs the
+   * long and double conversions as instructions, and {@code VarkaKernelPlan} refuses it at an
+   * emit level without them. Under {@code FAIL} a quotient condemns that pair too, on which the
+   * row engine raises {@code ARITHMETIC_OVERFLOW}.
    *
    * <p>{@code mode} is the zero divisor's disposal, as a floating {@code IntArith} {@code DIV}'s
    * is: {@code NULL} nulls a lane whose divisor is 0, the legacy mode's and {@code try_mod}'s
@@ -381,9 +387,9 @@ public interface VarkaDivisionNodes {
     @Override public String toString() { return VarkaVectorIR.boundedToString(this); }
     public IntDivide {
       requireSameLane("an integral division", dividend, divisor);
-      if (dividend.laneType() != LaneType.INT) {
-        throw VarkaErrors.illegalArgument("an integral division by a value is at the int lane "
-            + "only, not " + dividend.laneType());
+      if (dividend.laneType() != LaneType.INT && dividend.laneType() != LaneType.LONG) {
+        throw VarkaErrors.illegalArgument("an integral division by a value is at the int or the "
+            + "long lane, not " + dividend.laneType());
       }
       hash = hashOf(kind, mode, dividend, divisor);
     }
@@ -400,7 +406,12 @@ public interface VarkaDivisionNodes {
      * not admit; the double route is exact for every pair and is the answer otherwise.
      */
     public boolean floatRoute() {
-      return isWidenedNarrow(dividend) && isWidenedNarrow(divisor);
+      return laneType() == LaneType.INT && isWidenedNarrow(dividend) && isWidenedNarrow(divisor);
+    }
+
+    /** Whether a live {@code Long.MIN_VALUE / -1} condemns the batch, as a zero divisor does. */
+    public boolean checksOverflow() {
+      return laneType() == LaneType.LONG && kind == DivKind.QUOT && mode == Overflow.FAIL;
     }
 
     private static boolean isWidenedNarrow(VarkaVectorIR v) {
@@ -410,19 +421,22 @@ public interface VarkaDivisionNodes {
     @Override
     public VarkaNodeProps props() {
       // The quotient: two halves of two I2D, a divide and a D2I and the join (9), or the float
-      // route's two I2F, divide and F2I (4). A remainder adds the -1 move (2), the product and
-      // the difference; pmod's correction is 9 more; then the zero test where the mode has one.
+      // route's two I2F, divide and F2I (4), or the long lane's sequence. A remainder adds the
+      // product and the difference, and at the int lane the -1 move (2); pmod's correction is 9
+      // more; then the zero test where the mode has one, and the overflow's two compares.
       // Under NULL the word is the operands' AND narrowed by that test, its own. A kernel driven
       // at a 64-bit lane divides one half only on the double route; the weight, which cannot see
       // the drive, counts both and so is an upper bound there.
-      int weight = (floatRoute() ? 4 : 9) + switch (kind) {
+      boolean isLong = laneType() == LaneType.LONG;
+      int weight = (isLong ? VarkaLongDivideLowering.WEIGHT : floatRoute() ? 4 : 9)
+          + switch (kind) {
         case QUOT -> 0;
-        case REM -> 4;
-        case PMOD -> 13;
-      } + (mode == Overflow.WRAP ? 0 : 1);
+        case REM -> isLong ? 2 : 4;
+        case PMOD -> isLong ? 11 : 13;
+      } + (mode == Overflow.WRAP ? 0 : 1) + (checksOverflow() ? 2 : 0);
       return new VarkaNodeProps(NEVER, false, mode == Overflow.NULL ? OWN : STRICT, weight,
-          getClass().getSimpleName() + '/' + kind + '/' + mode
-              + (floatRoute() ? "/float/" : "/double/") + laneType(), FILLS_NOTHING,
+          getClass().getSimpleName() + '/' + kind + '/' + mode + (isLong ? "/paper/"
+              : floatRoute() ? "/float/" : "/double/") + laneType(), FILLS_NOTHING,
           RESTRICTS_NOTHING, LongNarrowReader.NONE);
     }
   }

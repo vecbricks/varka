@@ -170,7 +170,8 @@ final class VarkaSmtNodes {
       entry(TruncDateDynamic.class, CALENDAR), entry(WeekOfYear.class, CALENDAR),
       entry(ConstDivide.class, DIVISION), entry(BoundedDivide.class, DIVISION),
       entry(IntDivide.class, "a division through doubles or floats, whose proof "
-          + "is owed: int_divide.smt2 (VARKA-30.md 3.3)"),
+          + "is owed at the int lane: int_divide.smt2 (VARKA-30.md 3.3), and is "
+          + "long_column_divide.smt2 at the long one"),
       entry(PairRemainder.class, "a remainder through doubles, whose estimate's rounding is a "
           + "hand argument (VARKA-577.md 3.1)"),
       entry(BitCount.class, "a popcount has no linear integer meaning"),

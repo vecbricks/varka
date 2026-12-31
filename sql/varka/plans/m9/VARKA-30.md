@@ -639,6 +639,40 @@ row), and `l % 7` at 0.8x to 1.0x. Owed: that run at both widths, with this bran
 the generated files (`coverage.json`, the docs blocks, `emitted_bytes.json`, `width_audit.json`,
 `VARKA-612-refused.txt`), without which `VarkaCoverageSuite` and `VarkaDivisorProofSuite` fail.
 
+**30b2, `BIGINT` by a column** (31 December 2026), built on `varka-30b2-r2`, stacked on 30b1. It
+replaces the unpushed part of 23 November.
+- *The node takes the long lane.* `IntDivide` over two longs divides by 2.2's sequence of Monniaux
+  and Pain (`VarkaLongDivideLowering`, 34 lane calls), exact for every pair with a divisor other
+  than 0; the zero test, `pmod`'s correction and the modes are the int lane's.
+- *No mask in the division.* The paper's and November's sequence blend three times: for a dividend
+  read unsigned, for a divisor of 1 and for one of `2^63`. The bounds need none of them
+  (`long_column_divide.smt2`, both solvers): `|(double) a|` is already `2^63` for
+  `Long.MIN_VALUE`, a divisor of 1 leaves a remainder under 4096, and `2^63` is a divisor as any
+  other. The correction and the answer's sign are shifts.
+- *`div` fuses under ANSI.* November's declined it for the query context of row 414. The node's
+  `FAIL` quotient condemns a batch on a live `Long.MIN_VALUE div -1` beside a zero divisor, under
+  the one `Refusal.DIVIDE_BY_ZERO`, and the row engine raises `ARITHMETIC_OVERFLOW`.
+- *It exists at emit level 3 only*: a host with AVX512DQ, or aarch64. Below it and at the unknown
+  level the kernel's plan refuses the node, and at two long lanes on x86 the compiler does, in
+  every mode, since each has a long mask. The AVX2 arm of 2.3 and the option `longColumnDivide`
+  are left, so **an EPYC 7763 fuses no `BIGINT` division by a column**.
+- *No coverage row.* The coverage records are credited at level 2, where the row declines. The
+  forms are held by `VarkaEmitterLongDivideSuite` against the reference and Spark's `eval`, at
+  every pair of corners and over drawn ones, and by the baseline's queries where the build's host
+  is at level 3; the fuzz draw and the compiled check are a branch of their own.
+- The reach report names the route `DIVIDE_VALUE_LONG`.
+
+The baseline's twenty `BIGINT` sections by a column fuse at level 3, 66 `WHOLE` in all, and are
+`NONE` elsewhere. Predicted for them on an AVX-512 host at 256 bits, before the run: 1.5x to 2.5x
+of the row path for `%` and `div`, one `idiv` a row there, and less for `pmod`. Owed: that run, on a host with AVX512DQ, at 512 and 256 bits, before a claim
+about the speed of this form is made; the default is on without it, by the mechanism alone, and
+the switch until then is `spark.sql.codegen.varka.emit.useAVX=2`. Owed too: the generated files
+(the emitted bytes, `emitter.md` and the reach reports, the docs blocks, `VARKA-612-refused.txt`).
+
+**What is left of 30b**: the `MULHI` arm and the option `longConstDivide`, or 30b1's split in its
+place; the AVX2 arms of the column divisor and `longColumnDivide`; `DivisorPrep`, one reciprocal
+for two divisions by the same column.
+
 ## Build sheet (11 November 2026)
 
 The step this sheet builds is section 5's step 1, **the baseline**, and nothing else: a benchmark of

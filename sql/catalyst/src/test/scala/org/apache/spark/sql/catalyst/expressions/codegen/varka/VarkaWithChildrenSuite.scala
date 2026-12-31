@@ -118,14 +118,15 @@ class VarkaWithChildrenSuite extends SparkFunSuite {
     val nodes = for {
       kind <- DivKind.values().toSeq
       mode <- Seq(Overflow.WRAP, Overflow.NULL, Overflow.FAIL)
-    } yield new IntDivide(kind, mode, new ColumnRef(0), new ColumnRef(1))
+      lane <- Seq(LaneType.INT, LaneType.LONG)
+    } yield new IntDivide(kind, mode, new ColumnRef(0, lane), new ColumnRef(1, lane))
     for (node <- nodes) {
       val rebuilt = VarkaVectorIR.withChildren(node, VarkaVectorIR.childrenOf(node): _*)
       assert(rebuilt == node, s"${VarkaVectorIR.canonical(node)} rebuilt as " +
         VarkaVectorIR.canonical(rebuilt))
     }
     assert(nodes.map(VarkaVectorIR.canonical(_)).distinct.size === nodes.size,
-      "each kind and mode renders apart")
+      "each kind, mode and lane renders apart")
   }
 
   test("a pair remainder keeps its kind, mode and word when rebuilt over its own children") {

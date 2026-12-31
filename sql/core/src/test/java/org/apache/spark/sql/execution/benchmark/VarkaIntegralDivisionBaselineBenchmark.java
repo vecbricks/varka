@@ -22,6 +22,7 @@ import java.util.Map;
 
 import org.apache.spark.sql.SparkSession;
 import org.apache.spark.sql.VarkaBenchmark;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions;
 import org.apache.spark.sql.execution.VarkaSessionEmit;
 import org.apache.spark.sql.internal.SQLConf;
 
@@ -63,10 +64,12 @@ import org.apache.spark.sql.internal.SQLConf;
  * Where the session refuses 64-bit
  * conditions (VARKA-503), those ten and the ANSI {@code div} projections and filters are
  * {@code NONE}: the
- * quotient is a {@code BIGINT}, so their kernels are driven at the long lane. Every other section
- * but the control plans no Varka node and is {@code NONE}: no {@code BIGINT} form by a column
- * fuses, and a filter's inferred {@code IS NOT NULL} tests, the only conjuncts that would,
- * are left to Spark beside the division the row path keeps (VARKA-598). The control is
+ * quotient is a {@code BIGINT}, so their kernels are driven at the long lane. The twenty
+ * {@code BIGINT} sections by a column fuse whole where the session's emit level is 3 or above, a
+ * host with AVX512DQ, and it keeps 64-bit conditions; at any other level, an EPYC 7763's among
+ * them, they are {@code NONE}, and a filter's inferred {@code IS NOT NULL} tests, the only
+ * conjuncts that would fuse, are left to Spark beside the division the row path keeps
+ * (VARKA-598). The control is
  * {@code WHOLE} and, as every {@code WHOLE} projection that is not {@code l % 7}, must also
  * run every batch as a kernel ({@link VarkaSizeLadder#varkaFused}). A row that fuses more of a
  * section sets its new class, so that its fusion cannot turn a baseline section into a fused one
@@ -164,14 +167,12 @@ public class VarkaIntegralDivisionBaselineBenchmark extends VarkaSqlBenchmarkBas
    * Every section, in the order they run: each null density, then each type, then each
    * operator. {@code declinesLongConditions} is the session's refusal of 64-bit conditions
    * (VARKA-503), the 128-bit companion's host's default; the ANSI {@code INT} {@code div}
-   * sections' classes depend on it.
+   * sections' classes depend on it. {@code longColumns} is {@link #fusesLongColumns}.
    */
-  static List<Section> sections(boolean declinesLongConditions) {
+  static List<Section> sections(boolean declinesLongConditions, boolean longColumns) {
     List<Section> out = new ArrayList<>();
     Map<String, String> legacy = Map.of(SQLConf.ANSI_ENABLED().key(), "false");
     Map<String, String> ansi = Map.of(SQLConf.ANSI_ENABLED().key(), "true");
-    Fusion intNullTests = Fusion.NONE;
-    Fusion longNullTests = Fusion.NONE;
     for (String nulls : new String[] {"", "_n"}) {
       String density = ", " + (nulls.isEmpty() ? "no nulls" : "one row in ten null");
       String from = " AS a FROM " + VIEW;
@@ -181,14 +182,14 @@ public class VarkaIntegralDivisionBaselineBenchmark extends VarkaSqlBenchmarkBas
         String a = t[1] + nulls;
         String b = t[2];
         String an = t[1];
-        Fusion nullTests = "INT".equals(t[0]) ? intNullTests : longNullTests;
         // `%`, `try_mod`, `pmod` and `div` over INT operands fuse whole, projections and
-        // filters alike, as the SMALLINT forms below do (VARKA-30); a BIGINT by a column still
-        // declines. ANSI `div` is driven at the long lane, so the refusal of 64-bit conditions
-        // keeps it on the row path, and the guarded BIGINT `% 7` with it.
-        Fusion rem = "INT".equals(t[0]) ? Fusion.WHOLE : Fusion.NONE;
-        Fusion ansiDiv = declinesLongConditions ? Fusion.NONE : rem;
+        // filters alike, as the SMALLINT forms below do (VARKA-30), and a BIGINT by a column
+        // where the level admits it. ANSI `div` is driven at the long lane, so the refusal of
+        // 64-bit conditions keeps it on the row path, and the guarded BIGINT `% 7` with it.
         boolean bigint = "BIGINT".equals(t[0]);
+        Fusion rem = !bigint || longColumns && !declinesLongConditions
+            ? Fusion.WHOLE : Fusion.NONE;
+        Fusion ansiDiv = declinesLongConditions ? Fusion.NONE : rem;
         Fusion bySeven = bigint && declinesLongConditions ? Fusion.NONE : Fusion.WHOLE;
         out.add(new Section(type + an + " div " + b + ", LEGACY" + density,
             "SELECT " + a + " div " + b + from, legacy, rem));
@@ -217,8 +218,7 @@ public class VarkaIntegralDivisionBaselineBenchmark extends VarkaSqlBenchmarkBas
               "SELECT " + inside + from, ansi, bySeven));
         }
         out.add(new Section(type + "filter " + an + " div " + b + " > 0, ANSI" + density,
-            "SELECT " + a + from + " WHERE " + a + " div " + b + " > 0", ansi,
-            "INT".equals(t[0]) ? ansiDiv : nullTests));
+            "SELECT " + a + from + " WHERE " + a + " div " + b + " > 0", ansi, ansiDiv));
         out.add(new Section(type + "filter " + an + " % " + b + " > 0, ANSI" + density,
             "SELECT " + a + from + " WHERE " + a + " % " + b + " > 0", ansi, rem));
         out.add(new Section(type + "filter pmod(" + an + ", " + b + ") > 0, ANSI" + density,
@@ -241,6 +241,11 @@ public class VarkaIntegralDivisionBaselineBenchmark extends VarkaSqlBenchmarkBas
     return out;
   }
 
+  /** Whether the session's emit level admits a {@code BIGINT} division by a column (VARKA-30). */
+  static boolean fusesLongColumns(VarkaSessionEmit emit) {
+    return emit.useAVX() >= VarkaEmitOptions.AVX512_LEVEL;
+  }
+
   @Override
   public void runBenchmarkSuite(String[] mainArgs) {
     stopLeftoverSessions();
@@ -256,8 +261,9 @@ public class VarkaIntegralDivisionBaselineBenchmark extends VarkaSqlBenchmarkBas
         VarkaArrowSessions.cache(session, VIEW);
       }
       // The refusal as the Varka session resolves it, as VarkaBooleanOutputBenchmark reads it.
-      List<Section> sections = sections(
-          VarkaSessionEmit.of(varka.sessionState().conf()).declineTwoLaneConditions());
+      VarkaSessionEmit emit = VarkaSessionEmit.of(varka.sessionState().conf());
+      List<Section> sections =
+          sections(emit.declineTwoLaneConditions(), fusesLongColumns(emit));
       // Each section fuses as its class lists it, and a WHOLE projection runs every batch as a
       // kernel.
       for (Section s : sections) {

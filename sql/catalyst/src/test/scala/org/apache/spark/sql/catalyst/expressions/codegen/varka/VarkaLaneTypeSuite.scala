@@ -137,7 +137,7 @@ class VarkaLaneTypeSuite extends SparkFunSuite with VarkaTestWatchdog {
     classOf[BoolNullSafeEq],
     classOf[ConstDivide], classOf[GuardedRange], classOf[BitOp], classOf[BitCount],
     classOf[CondValue], classOf[BoolOutput],
-    // The division by a value answers at its dividend's lane, the int lane today (VARKA-30).
+    // The division by a value answers at its dividend's lane (VARKA-30).
     classOf[IntDivide],
     // A hash step's lane is its primitive's, and a floating value's bits are at its width.
     classOf[HashStep], classOf[CanonicalBits])
@@ -605,7 +605,9 @@ class VarkaLaneTypeSuite extends SparkFunSuite with VarkaTestWatchdog {
         case "MathUnary" => new MathUnary(MathFn.SQRT, c)
         case "Fma" => new Fma(c, l, c)
         case "FloatRemainder" => new FloatRemainder(c, c)
-        // The division by a value is at the int lane only (VARKA-30), refused at the long lane.
+        // The plan refuses the long lane's at the unknown level these options carry (VARKA-30);
+        // it is emitted at level 3 below.
+        case "IntDivide" if lane == LaneType.LONG => return None
         case "IntDivide" => new IntDivide(DivKind.REM, Overflow.NULL, c, c1)
         // The remainder of two 128-bit decimals is the long lane's, refused at INT.
         case "PairRemainder" =>
@@ -680,6 +682,14 @@ class VarkaLaneTypeSuite extends SparkFunSuite with VarkaTestWatchdog {
       "every integral node type is emittable at INT but the decimal word and its pair, the " +
         "wide product, the word constant, the scale-down, the pair product, the pair " +
         "remainder and the zone nodes")
+    val longDivide = new IntDivide(DivKind.QUOT, Overflow.FAIL, longCol,
+      new ColumnRef(1, LaneType.LONG))
+    VarkaNodePropsSuite.assertValidityShape(longDivide)
+    VarkaNodePropsSuite.assertOverflowCheckShape(longDivide)
+    val longDivideBytes = VarkaLoopEmitter.emit("VarkaReachIntDivideAtLevel3",
+      java.util.List.of[VarkaVectorIR](longDivide), 2, 0, null, null,
+      VarkaMatrix.base.withUseAVX(VarkaEmitOptions.AVX512_LEVEL))
+    assert(VarkaEmitterTestSupport.verify(longDivideBytes).isEmpty, "IntDivide at LONG verifies")
     val sqrt = new MathUnary(MathFn.SQRT, new ColumnRef(0, LaneType.DOUBLE))
     val sqrtBytes = VarkaLoopEmitter.emit("VarkaReachMathUnaryDOUBLE",
       java.util.List.of[VarkaVectorIR](sqrt), 1, 0, null, null, VarkaMatrix.base)

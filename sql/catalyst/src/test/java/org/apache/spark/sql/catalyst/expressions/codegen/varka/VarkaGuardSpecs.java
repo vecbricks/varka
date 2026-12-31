@@ -897,12 +897,14 @@ public final class VarkaGuardSpecs {
 
   /**
    * Whether a FAIL integral division's guard fires on the row: both operands valid and the
-   * divisor 0, Spark's {@code DivModLike} test (VARKA-30).
+   * divisor 0, Spark's {@code DivModLike} test, or for a {@code BIGINT} quotient
+   * {@code Long.MIN_VALUE} by {@code -1}, its {@code checkDivideOverflow} one (VARKA-30).
    */
   private static boolean integralZeroDivisor(IntDivide n, Values values) {
     BigInteger l = values.value(n.dividend());
     BigInteger r = l == null ? null : values.value(n.divisor());
-    return r != null && r.signum() == 0;
+    return r != null && (r.signum() == 0 || n.checksOverflow()
+        && l.longValue() == Long.MIN_VALUE && r.longValue() == -1);
   }
 
   /** The same for a FAIL pair remainder: all four operand words valid, both divisor words 0. */

@@ -402,8 +402,9 @@ final class Analysis {
      * or {@code -0.0}, which Spark's ANSI division raises on; and a FAIL-mode {@link IntDivide}
      * or {@link PairRemainder}: a live lane whose divisor is {@code 0}, on which the row engine
      * raises {@code REMAINDER_BY_ZERO} for {@code %} and {@code pmod} and {@code DIVIDE_BY_ZERO}
-     * for {@code div}. The node's own correctness, so never behind an option. The divisor is tested
-     * off the operand stack, so it parks nothing.
+     * for {@code div}, and for a {@code BIGINT} {@code div} also {@code Long.MIN_VALUE} by
+     * {@code -1}, on which it raises {@code ARITHMETIC_OVERFLOW}. The node's own correctness, so
+     * never behind an option. The divisor is tested off the operand stack, so it parks nothing.
      */
     DIVIDE_BY_ZERO(Family.SELF, false, true, VarkaFusedKernel.STATUS_DIVIDE_BY_ZERO),
     /**
@@ -2104,16 +2105,15 @@ final class Analysis {
       case FloatRemainder n -> analyzeOp(node, false, n.dividend(), n.divisor());
       case IntDivide n -> {
         // A null operand nulls the result; under NULL a zero divisor nulls a lane whose operands
-        // are both valid, as a NULL IntArith's overflow does. The double route needs the int
-        // lane and a double species of its width, which an int width of fewer than two lanes has
-        // not (Divider.of).
+        // are both valid, as a NULL IntArith's overflow does. Every route needs a double species
+        // of its lane's width, which an int width of fewer than two lanes has not (Divider.of).
         analyzeOp(node, false, n.dividend(), n.divisor());
         if (n.mode() == Overflow.NULL) {
           nullsFromValidInputs = true;
         }
-        if (laneOf(n) != Lane.INT || !divider.canConvert()) {
-          throw VarkaErrors.illegalArgument("an integral division by a value needs the int lane "
-              + "and a double species to convert through, which " + lane.laneType + " at "
+        if (!divider.canConvert()) {
+          throw VarkaErrors.illegalArgument("an integral division by a value needs a double "
+              + "species to convert through, which " + lane.laneType + " at "
               + lanes + " lanes has not: " + node);
         }
       }

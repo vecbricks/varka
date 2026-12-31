@@ -222,8 +222,9 @@ final class Slots {
    *  {@link IntArith}, parked so the overflow mask can read all three. */
   final Map<VarkaVectorIR, int[]> intArithTmp = new HashMap<>();
   /**
-   * The four locals of an {@link IntDivide}: its dividend, its divisor (moved off {@code -1}
-   * for a remainder), its remainder and {@code pmod}'s running sum, planned in both bodies.
+   * The locals of an {@link IntDivide}: its dividend, its divisor (moved off {@code -1}
+   * for an int remainder), its remainder and {@code pmod}'s running sum, planned in both
+   * bodies; at the long lane {@link VarkaLongDivideLowering#LOCALS} in all.
    */
   final Map<VarkaVectorIR, int[]> intDivideTmp = new HashMap<>();
   /** The four vector locals {@code emitMagicDivide} needs; empty where it is not emitted. */
@@ -1162,8 +1163,13 @@ final class Slots {
           }
           // An integral division by a value holds its two operands, its remainder and pmod's
           // sum in both bodies: the double route reads each operand twice, once per half.
-          if (node instanceof IntDivide) {
-            s.intDivideTmp.put(node, new int[] {slot++, slot++, slot++, slot++});
+          if (node instanceof IntDivide d) {
+            int[] tmp = new int[d.laneType() == VarkaVectorIR.LaneType.LONG
+                ? VarkaLongDivideLowering.LOCALS : 4];
+            for (int k = 0; k < tmp.length; k++) {
+              tmp[k] = slot++;
+            }
+            s.intDivideTmp.put(node, tmp);
           }
           if (node instanceof PairRemainder r && !s.remainderTmp.containsKey(r.low())) {
             int[] tmp = new int[VarkaPairRemainderLowering.LOCALS];

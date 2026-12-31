@@ -1539,19 +1539,21 @@ final class VarkaVectorWalk {
   }
 
   /**
-   * {@code IntDivide}: the quotient of two int vectors through the double route, for
-   * {@code QUOT} as it stands, and else the remainder from it and {@code pmod}'s correction for
-   * {@code PMOD}; then the zero divisor's disposal.
+   * {@code IntDivide}: the quotient of two int vectors through the double route, or of two long
+   * ones through {@link VarkaLongDivideLowering}, for {@code QUOT} as it stands, and else the
+   * remainder from it and {@code pmod}'s correction for {@code PMOD}; then the zero divisor's
+   * disposal.
    *
-   * <p>For a remainder the divisor is first moved off {@code -1} to {@code 1} ({@code b + 2} where
-   * {@code b == -1}), the one divisor whose quotient can leave the int range; both divide every
-   * dividend with remainder 0, and a remainder of 0 passes {@code pmod}'s correction unchanged
-   * whatever the divisor's sign. A zero divisor is
-   * left as it is: its lane's quotient is whatever {@code D2I} makes of an infinity or a NaN, and
-   * the lane is nulled or condemns the batch below, so its value is never read. The quotient is
+   * <p>For an int remainder the divisor is first moved off {@code -1} to {@code 1} ({@code b + 2}
+   * where {@code b == -1}), the one divisor whose quotient can leave the int range; both divide
+   * every dividend with remainder 0, and a remainder of 0 passes {@code pmod}'s correction
+   * unchanged whatever the divisor's sign. A long quotient by {@code -1} wraps, and its remainder
+   * is 0 without the move. A zero divisor is left as it is: its lane's quotient is whatever
+   * {@code D2I} makes of an infinity or a NaN, and the lane is nulled or condemns the batch
+   * below, so its value is never read. The quotient is
    * {@link VarkaDivisionLowering#emitIntColumnDivide}'s, exact for every other pair, or for two
-   * widened narrow operands {@link VarkaDivisionLowering#emitIntFloatDivide}'s, and the
-   * remainder {@code a - q * b} wraps as Java's {@code %} does.
+   * widened narrow operands {@link VarkaDivisionLowering#emitIntFloatDivide}'s, and the remainder
+   * {@code a - q * b} wraps as Java's {@code %} does.
    *
    * <p>{@code PMOD} is {@code MathUtils.pmod} without a second division. With {@code t = r + n}
    * and {@code u = t + n}, both wrapping: where {@code r < 0} and {@code t >= 0} the answer is
@@ -1562,12 +1564,12 @@ final class VarkaVectorWalk {
    * {@code (r & ~t) < 0}. {@code VARKA-30.md}'s decisions record the derivation, and
    * {@code int_divide.smt2} is owed the proof.
    *
-   * <p>Four locals hold the operands, the remainder and the sum, so no value is computed twice.
+   * <p>Four locals hold the operands, the remainder and the sum, so no value is computed twice;
+   * the long quotient has more of its own.
    */
   private static void emitIntDivide(CodeBuilder cb, IntDivide n, boolean dense,
       Analysis analysis, Slots s, Set<VarkaVectorIR> computed) {
     Lane lane = analysis.laneOf(n);
-    lane.requireInt(n);
     int[] tmp = s.intDivideTmp.get(n);
     int a = tmp[0];
     int b = tmp[1];
@@ -1576,7 +1578,7 @@ final class VarkaVectorWalk {
     emitValue(cb, n.dividend(), dense, analysis, s, computed);
     emitValue(cb, n.divisor(), dense, analysis, s, computed);
     line(cb, analysis, n);
-    if (n.kind() != DivKind.QUOT) {
+    if (n.kind() != DivKind.QUOT && lane == Lane.INT) {
       // b + 2 where b == -1: the masked broadcast add. A quotient keeps its -1, whose one
       // out-of-range pair saturates (DivKind).
       cb.dup();                                                 // [a, b, b]
@@ -1593,7 +1595,10 @@ final class VarkaVectorWalk {
       emitAndWord(cb, s, s.wordRef.get(n), s.wordRef.get(n.dividend()),
           s.wordRef.get(n.divisor()));
     }
-    if (n.floatRoute()) {
+    if (lane == Lane.LONG) {
+      analysis.reach(VarkaEmitMechanism.DIVIDE_VALUE_LONG);
+      VarkaLongDivideLowering.emit(cb, analysis.divider.species(), tmp);
+    } else if (n.floatRoute()) {
       analysis.reach(VarkaEmitMechanism.DIVIDE_VALUE_FLOAT);
       // One divide at the int species' own count, whatever lane drives the kernel.
       VarkaDivisionLowering.emitIntFloatDivide(cb, lane, analysis.divider.species(), a, b);
@@ -1666,6 +1671,19 @@ final class VarkaVectorWalk {
     cb.getstatic(VECTOR_OPERATORS, "EQ", VO_COMPARISON);
     lane.pushScalar(cb, 0);
     cb.invokevirtual(lane.vector, "compare", lane.compareVI);
+    if (n.checksOverflow()) {
+      // Or Long.MIN_VALUE by -1, whose quotient is no long.
+      cb.aload(s.intDivideTmp.get(n)[0]);
+      cb.getstatic(VECTOR_OPERATORS, "EQ", VO_COMPARISON);
+      cb.loadConstant(Long.MIN_VALUE);
+      cb.invokevirtual(lane.vector, "compare", lane.compareVI);
+      cb.aload(b);
+      cb.getstatic(VECTOR_OPERATORS, "EQ", VO_COMPARISON);
+      cb.loadConstant(-1L);
+      cb.invokevirtual(lane.vector, "compare", lane.compareVI);
+      cb.invokevirtual(VECTOR_MASK, "and", MASK_BINARY);
+      cb.invokevirtual(VECTOR_MASK, "or", MASK_BINARY);
+    }
     emitOverflowMask(cb, n.mode(), n, dense, analysis, s);
   }
 

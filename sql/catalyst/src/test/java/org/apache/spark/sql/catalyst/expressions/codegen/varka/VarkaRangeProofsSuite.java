@@ -381,6 +381,7 @@ public final class VarkaRangeProofsSuite {
     nothing(IntDivide.class, "the lattice has no rule for a value divisor",
         new IntDivide(DivKind.QUOT, Overflow.WRAP, A, B),
         new IntDivide(DivKind.REM, Overflow.NULL, A, B),
+        new IntDivide(DivKind.QUOT, Overflow.FAIL, L, SEVEN_L),
         new IntDivide(DivKind.PMOD, Overflow.FAIL, TEN, MINUS_THREE));
     nothing(PairRemainder.class, "a remainder's word spans its whole lane",
         new PairRemainder(DivKind.REM, Overflow.NULL, FIVE_L, SEVEN_L, SEVEN_L, FIVE_L,

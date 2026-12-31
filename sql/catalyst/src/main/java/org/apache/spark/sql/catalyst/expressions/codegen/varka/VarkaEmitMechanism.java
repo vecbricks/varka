@@ -92,6 +92,7 @@ enum VarkaEmitMechanism {
   DIVIDE_CONVERTED(Family.DIVISION, "a constant division through a double conversion"),
   DIVIDE_VALUE_DOUBLE(Family.DIVISION, "an int-lane division by a value through doubles"),
   DIVIDE_VALUE_FLOAT(Family.DIVISION, "a division of two widened narrow values through floats"),
+  DIVIDE_VALUE_LONG(Family.DIVISION, "a long-lane division by a value through two reciprocals"),
 
   // The size loop's reactions to a measurement, and the plan's (VarkaEmitTrace's counters).
   BYTE_REGROUP(Family.SIZE, "a group halved on bytes"),
