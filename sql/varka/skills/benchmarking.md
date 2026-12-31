@@ -982,7 +982,8 @@ needs first:
   `IN` entries that alone costs about what a cold Varka build does. Before timing a list against
   Janino, check that Varka fused the whole of it (the check prints the declines by position): a
   partial kernel against a whole projection compares nothing, and the first int list did not
-  compile, since a checked multiply whose operands do not rule out overflow is declined.
+  compile, since a checked multiply whose operands did not rule out overflow was declined then
+  (a checked int multiply fuses with its check since VARKA-95).
 * **Say which machine, and which warm-up.** The laptop's Janino cold row took its literal from
   the iteration index, which is -1 through the whole warm-up, so Janino's own code reached the
   timed compiles barely JIT-compiled; the runner's rows, warmed on hundreds of compiles, read

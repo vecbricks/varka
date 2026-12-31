@@ -1236,8 +1236,16 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
         domain = Some(s"i < ${Int.MaxValue}")),
       Row("i - 1", "checked under ANSI", domain = Some(s"i > ${Int.MinValue}")),
       Row("year(d) * 2",
-        "a multiply is checked, and only bounded operands take the check off: `i * 2` over "
-          + "a bare int column declines", domain = Some(dayBound)),
+        "a multiply is checked, and bounded operands take the check off", domain = Some(dayBound)),
+      Row("i * 3", "the checked multiply over an unbounded column (VARKA-95): the product's high "
+        + "word, from long lanes, against the low word's sign; an overflowing lane declines its "
+        + "batch under ANSI", domain = Some(tryDomain("try_multiply(i, 3)", "i"))),
+      Row("i * i", "two columns, the same test", domain = Some(tryDomain("try_multiply(i, i)",
+        "i"))),
+      Row("try_multiply(i, i)", "an overflowing lane is null, so the kernel declines nothing"),
+      Row("datediff(d2, d) * i", "a bounded day count by an unbounded column keeps the check",
+        domain = Some(s"$pairBound AND (if(d IS NULL OR d2 IS NULL OR i IS NULL, NULL, "
+          + "try_multiply(datediff(d2, d), i) IS NOT NULL))")),
       Row("-i", "checked under ANSI", domain = Some(s"i > ${Int.MinValue}")),
       Row("try_abs(i)", "NULL on `Int.MinValue`, the one input whose absolute value overflows, "
         + "in every mode; the kernel declines nothing"),
@@ -1281,7 +1289,7 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
       Row("try_multiply(s1, s2)", "an overflowing lane is null"))),
 
     // BIGINT arithmetic (VARKA-104): the int arms' nodes on the long lane, checked at 64 bits.
-    // A checked multiply over a bigint column declines, as an int one does; only a product the
+    // A checked multiply over a bigint column declines, having no wider lane; only a product the
     // long lattice bounds fuses under ANSI. The sums name their guards' own conditions
     // (VARKA-610), through the try_ form: a batch outside one holds an overflowing row however
     // the rows are batched.
@@ -1292,6 +1300,9 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
         domain = Some(tryDomain("try_subtract(l, l2)", "l", "l2"))),
       Row("l + 1", "a literal does not bound a bigint column, so the check stays",
         domain = Some(s"l < ${Long.MaxValue}")),
+      Row("CAST(i * i AS BIGINT) + l", "the checked int multiply in a kernel driven at the long "
+        + "lane, which computes one part of the product's high word (VARKA-95)",
+        domain = Some(tryDomain("try_add(CAST(try_multiply(i, i) AS BIGINT), l)", "i", "l"))),
       Row("CAST(i AS BIGINT) * 1000L", "a widened int times a literal cannot leave the long, "
         + "so the multiply fuses with no check; `l * 3` over a bigint column declines"),
       Row("-l", "negation raises on Long.MinValue only", domain = Some(s"l > ${Long.MinValue}")),

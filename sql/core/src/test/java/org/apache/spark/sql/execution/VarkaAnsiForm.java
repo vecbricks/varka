@@ -285,6 +285,7 @@ public final class VarkaAnsiForm {
     for (String sql : List.of("make_date(2021, i, 1)", "date_add(d, i)", "add_months(d, i)",
         "d + ym", "d - ym", "ym - ymm", "abs(ym - ymm)", "ym + ym", "make_ym_interval(i, i)",
         "i + 1", "year(d) + i",
+        "i * 3", "i * i", "datediff(d2, d) * i", "CAST(i * i AS BIGINT) + l",
         "if(i < 0, i, i + 1)", "y1 + y2",
         "y1 - y2", "y1 * y2", "-y1", "abs(y1)", "s1 + s2", "s1 - s2", "s1 * s2", "-s1",
         "abs(s1)", "x / x2", "x % x2", "mod(x, x2)", "pmod(x, x2)", "f / f2", "ntz + dt",

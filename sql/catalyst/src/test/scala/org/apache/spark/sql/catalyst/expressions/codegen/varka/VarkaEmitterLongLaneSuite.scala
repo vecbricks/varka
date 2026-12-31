@@ -308,10 +308,10 @@ class VarkaEmitterLongLaneSuite extends VarkaEmitterTestBase with VarkaOwnJvm {
       checkLongMatrix(Seq[VarkaVectorIR](new IntNeg(Overflow.FAIL, a, true)), 1, noLits,
         lengths, combos(1), smallLong, "abs FAIL inside the long range", Some(lanes))
     }
-    // The two refusals the int lane pins, re-pinned at this one: a checked multiply has no
-    // correct emission at either lane - the 128-bit product VARKA-104 needs is missing at both
-    // - and `try_negative` guards its operand rather than negating in a NULL mode, so a NULL
-    // negate is a shape nothing produces and is refused rather than lowered into a plain one.
+    // Two refusals at this lane: a checked multiply has no correct emission here - the 128-bit
+    // product VARKA-104 needs is missing - and `try_negative` guards its operand rather than
+    // negating in a NULL mode, so a NULL negate is a shape nothing produces and is refused
+    // rather than lowered into a plain one.
     for (mode <- Seq(Overflow.FAIL, Overflow.NULL)) {
       val refused = intercept[IllegalArgumentException] {
         emitMulti(Seq[VarkaVectorIR](new IntArith(IntOp.MUL, mode, a, b)), 2, 0)
@@ -625,5 +625,76 @@ class VarkaEmitterLongLaneSuite extends VarkaEmitterTestBase with VarkaOwnJvm {
     // A guard fails or nulls: one that wrapped would let every value through.
     val wrap = intercept[IllegalArgumentException](new GuardedRange(col, 0L, 4L, Overflow.WRAP))
     assert(wrap.getMessage.contains("WRAP guards nothing"), wrap.getMessage)
+  }
+
+  test("a checked int multiply nulls or condemns exactly where multiplyExact throws, over " +
+      "every pair of the edge values") {
+    // VARKA-95.md 3.2: every pair of the edge values in one batch, so each lane position of a
+    // vector meets products that fit and products that do not. The reference answers a checked
+    // MUL from the exact product; it is first held to Math.multiplyExact itself, so the oracle
+    // does not rest on the reference alone.
+    val powers = (0 to 31).flatMap { j =>
+      val p = 1L << j
+      Seq(p - 1, p, p + 1, -p - 1, -p, -p + 1)
+    }
+    val edges = (powers ++ Seq(0L, 3L, -3L, 46340L, -46340L, 46341L, -46341L, 65535L, 65536L,
+      -65536L, Int.MaxValue.toLong, Int.MinValue.toLong))
+      .filter(v => v >= Int.MinValue && v <= Int.MaxValue).map(_.toInt).distinct.toArray
+    val pairs = for (x <- edges; y <- edges) yield (x, y)
+    def fits(x: Int, y: Int): Boolean = scala.util.Try(Math.multiplyExact(x, y)).isSuccess
+    val a = new ColumnRef(0)
+    val b = new ColumnRef(1)
+    val tryMul = new IntArith(IntOp.MUL, Overflow.NULL, a, b)
+    for ((x, y) <- pairs) {
+      val expected =
+        if (fits(x, y)) java.util.OptionalInt.of(x * y) else java.util.OptionalInt.empty
+      assert(VarkaReference.value(tryMul, Array(x, y), Array(false, false), Array.empty[Int]) ===
+        expected, s"$x * $y")
+    }
+    assert(pairs.count(p => !fits(p._1, p._2)) > pairs.length / 4)
+    def column(of: Array[(Int, Int)])(c: Int, i: Int): Int = if (c == 0) of(i)._1 else of(i)._2
+    val someNulls = Seq(Seq(nullPatterns(0)._2, nullPatterns(0)._2),
+      Seq(nullPatterns(1)._2, nullPatterns(0)._2), Seq(nullPatterns(0)._2, nullPatterns(3)._2))
+    // TRY: an overflowing lane is null and the batch runs on.
+    checkMatrix(Seq(tryMul), 2, Array.empty[Int], Seq(pairs.length), someNulls,
+      data = column(pairs), ctx = "MUL NULL over every edge pair")
+    // ANSI: over the pairs whose product fits the batch is answered whole...
+    val fitting = pairs.filter(p => fits(p._1, p._2))
+    checkMatrix(Seq(new IntArith(IntOp.MUL, Overflow.FAIL, a, b)), 2, Array.empty[Int],
+      Seq(fitting.length), someNulls, data = column(fitting),
+      ctx = "MUL FAIL over the fitting edge pairs")
+    // ...and one overflowing valid lane anywhere condemns it, where a null one does not.
+    val root = new IntArith(IntOp.MUL, Overflow.FAIL, a, b)
+    val (kernel, loader) = load(emitMulti(Seq[VarkaVectorIR](root), 2, 0))
+    val (kernelOff, loaderOff) = load(emitMulti(Seq[VarkaVectorIR](root), 2, 0, checkOff))
+    try {
+      val arena = Arena.ofConfined()
+      try {
+        // Nulls are not poisoned here, because poison would replace the very product under test.
+        def status(k: VarkaFusedKernel, length: Int, at: Int, x: Int, y: Int,
+            nullL: Int => Boolean): Int = {
+          val l = makeInputData(arena, length, nullL, i => if (i == at) x else i % 5,
+            poisonNulls = false)
+          val r = makeInputData(arena, length, _ => false, i => if (i == at) y else i % 3,
+            poisonNulls = false)
+          runKernel2(k, l, r, makeOutput(arena, length), length)
+        }
+        val none = (_: Int) => false
+        for (length <- Seq(1, 7, 8, 17, 33, 64, 65); at <- Seq(0, length / 2, length - 1);
+             (x, y) <- Seq((46341, 46341), (Int.MinValue, -1), (65536, -32769))) {
+          val where = s"$x * $y at $at of $length"
+          assert(status(kernel, length, at, x, y, none) === VarkaFusedKernel.STATUS_INT_OVERFLOW,
+            where)
+          assert(status(kernel, length, at, x, y, _ == at) === 0, s"$where, null")
+          // With the check off the same batch is computed, wrapping, as a checked add's is.
+          assert(status(kernelOff, length, at, x, y, none) === 0, s"$where, check off")
+        }
+      } finally {
+        arena.close()
+      }
+    } finally {
+      loader.release()
+      loaderOff.release()
+    }
   }
 }
