@@ -22,7 +22,8 @@ repository and written for its developers: `MAP.md` says where things live, `WAL
    detail, up to the source code and the assembly with its SIMD instructions.
 3. It is an **interactive book** of several levels, with a playground: a reader explores an
    expression and sees how Varka transforms it, with comments and explanations.
-4. After the milestone, Varka can switch to **spec-driven development**: a change starts in the
+4. It is rich in **visual elements**, above all at the high levels.
+5. After the milestone, Varka can switch to **spec-driven development**: a change starts in the
    documents, and the documents are the one source of truth.
 
 ### 1.1 Goals
@@ -37,13 +38,15 @@ repository and written for its developers: `MAP.md` says where things live, `WAL
 - **G4. People understand it.** *Done when* three readers who know Spark and not Varka each spend 30
   minutes and then explain, in their own words, how one expression runs and when it declines. What
   they could not find is fixed or listed.
-- **G5. A reader can explore, and not only read.** *Done when* the reader steps through each
+- **G5. The pictures explain.** *Done when*, in the test of G4, the readers say what each figure of
+  levels 1 and 2 shows from the figure alone.
+- **G6. A reader can explore, and not only read.** *Done when* the reader steps through each
   expression of the deep set (2.2) one transformation at a time, each with its explanation, and
   feeds it values of their own (2.5).
-- **G6. Agents understand it too.** *Done when* an agent with the public pages alone answers a fixed
+- **G7. Agents understand it too.** *Done when* an agent with the public pages alone answers a fixed
   list of questions about Varka, and the wrong answers are fixed or listed.
 
-- **G7. The spec comes first.** *Done when* two changes, a new expression and a new lowering of an
+- **G8. The spec comes first.** *Done when* two changes, a new expression and a new lowering of an
   old one, were built from a spec merged before any code, each rule of theirs has a check, and the
   owner has decided whether every later change works so (2.6, row M).
 
@@ -152,15 +155,36 @@ The spec says it in words, and the comparison with Spark checks it.
 A task's plan file keeps its place. It says how and why a change is made, and is history once
 merged; the spec says what holds now.
 
+### 2.7 Pictures
+
+At levels 1 to 3 the picture carries the page, and the text explains the picture:
+
+| level | pictures |
+| :--- | :--- |
+| 1. Overview | one map of Varka, whose parts are links to their pages; one row at a time beside eight at once, animated |
+| 2. A query's path | the query travels through the map; the reader chooses where it declines and sees it go to Spark |
+| 3. Parts | one figure for each part, showing how it works: the cache finding a kernel, a batch losing its nulls, a zone's table being read |
+| 4. Expression | the lanes of one step, a number line of the domain with what is declined, a chart of the timings |
+| 5 to 7 | the IR as a tree, with the same part marked in the code and the assembly (2.5) |
+
+- **One visual language.** A lane, a mask, a null, a batch and a decline look the same on every page.
+  A key on the first page shows them. Row A draws them, and the owner approves them before others
+  use them.
+- **Drawn from data where there is data.** The tree, the lanes, the number line and the charts are
+  made by the generator, so they are records (2.6) and cannot show an old kernel. The map and the
+  figures of the parts are drawn by hand, as SVG in the repository.
+- **For everyone.** Colour never carries a meaning alone, every figure has a text that says the same,
+  dark mode works, and an animation has a still form and can be stopped.
+
 ## 3. Rows
 
 | row | what | after | size |
 | :--- | :--- | :--- | :--- |
-| A | **One example through all levels**, `hour(ts)`, from `WALKTHROUGH.md`'s `hour(t)`. It measures 2.3 and shows the format, with the steps of 2.5 | milestone 11 (question 1) | medium |
+| A | **One example through all levels**, `hour(ts)`, from `WALKTHROUGH.md`'s `hour(t)`. It measures 2.3 and shows the format, with the steps of 2.5 and the visual language of 2.7 | milestone 11 (question 1) | medium |
 | B | The generator: levels 4 and 5 from the spec files, the emit dump, the proofs and the results; step 1 of item 159 | A, L | large |
 | C | Levels 6 and 7: the emitted class, links to source lines, assembly from three hosts | A, B | large |
 | D | The checks: links, stale pages, and a moved kernel | B | medium |
-| E | The overview, a query's path and the parts, with figures | A | medium |
+| E | The overview, a query's path and the parts, with the map and the figures of 2.7 | A | medium |
 | F | The texts of the deep set | C, E | large |
 | G | A local tool: any expression in, its pages out; step 2 of item 159 | J | medium |
 | H | The readers' test and the agents' test, and the fixes | D, E, F, J, K, M | medium |
@@ -168,7 +192,7 @@ merged; the spec says what holds now.
 | J | The interactive page of 2.5: the steps, the marks across forms, the comparison | B, C | large |
 | K | Values in the browser: the interpreter of the IR and its check | B, J | large |
 | L | The spec's form: a file an expression, ids on rules, the check that each id is named by a test, proof or pin; the coverage rows moved into it | A | large |
-| M | The trial of G7: a new expression and a new lowering, spec first | D, L | medium |
+| M | The trial of G8: a new expression and a new lowering, spec first | D, L | medium |
 
 ## 4. Risks
 
@@ -177,13 +201,15 @@ merged; the spec says what holds now.
   a pull request makes only the pages it moved.
 - **Milestones 11 and 12 change what is described.** So nothing but row A may start before
   milestone 11 closes.
-- **The interpreter of the IR is new code to keep.** If row K costs too much, the page shows the lanes
-  of recorded rows, and G5 loses the reader's own values.
+- **The interpreter of the IR is new code to keep.** If row K costs too much, the page shows the
+  lanes of recorded rows, and G6 loses the reader's own values.
 - **G2 may be out of reach** where C2 loses positions (2.3). Row A says so before anything is built
   on it.
 
-- **A spec that nobody checks is worse than none**, because it is believed. A rule without a check is
-  shown as open on its page and counted.
+- **A spec that nobody checks is worse than none**, because it is believed. A rule without a check
+  is shown as open on its page and counted.
+- **Figures by hand get old** as prose does. Each names the parts it shows, and a change to one of
+  them asks for a look at the figure.
 - **Moving about 1,260 rows into spec files** touches what every branch in flight edits. It is one
   mechanical change, made when no other expression work is open.
 
