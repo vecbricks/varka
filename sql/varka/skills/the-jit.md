@@ -1124,6 +1124,24 @@ flake, which released a few kernels in a hundred warm-ups as compiled and still 
   multiples. A magnitude alone cannot tell compiled-with-residue from a loop still interpreted,
   whose one long call boxes tens of kilobytes, which is why the rule that allowed 32 times the
   settled bytes was withdrawn.
+* **Call the method on the loaded vector and pass the carried one.** In `least = least.min(v)`
+  C2 has no class for `least` but the profile's, so past the limit the call stays virtual and
+  `least` is an object in every step; `least = v.min(least)` needs no profile. The range loops of
+  `LongRangeOps` and the min and max of a stored date's guard had the first form. Counted in JVM
+  starts on GitHub's runners (31 December 2026), after a library's vector code had run and with
+  the default limit, `Nulls.WORDS` allocated in 8 of 300 at 256 bits with the template warm-up
+  off, and in 4 of 150 with it on but run after that code. With the operands the other way round
+  it was none, in either. The runs:
+  [off](https://github.com/vecbricks/vechrono/actions/runs/52952332283),
+  [on, but after](https://github.com/vecbricks/vechrono/actions/runs/52968590233).
+* **The template warm-up prevents this where it runs first**: none of 200 starts at 256 bits and
+  of 150 at 128, in [this run](https://github.com/vecbricks/vechrono/actions/runs/52960097226).
+  It cannot take back the traps of vector code that ran before it, such as a library's.
+* **To see such a loop, lower the limit and warm nothing.** `-XX:PerMethodTrapLimit=30` with
+  the warm-up off made `year(d)` allocate at 256 bits in 39 of 40 starts, and in none with the
+  other order, in [this run](https://github.com/vecbricks/vechrono/actions/runs/52948151921).
+  `weekofyear(d)` allocated in 40 of 40 with both, so it has a cause of its own there, not found.
+  Run both forms on one runner with the same seeds: the counts differ between CPUs.
 ## A template warm-up run after the templates' first compile deoptimises them, and a wide kernel sums one decompile past C2's cutoff
 
 Found by milestone 7's close, which regenerated `VarkaColdStartBenchmark` and read RELEASED on
