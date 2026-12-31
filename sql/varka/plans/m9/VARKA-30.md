@@ -607,6 +607,12 @@ of row 604's two-lane option with the batch of 31 December. It replaces the unpu
   existing nodes, `ConstDivide` under a `GuardedRange` of `2^52` unless the lattice bounds the
   dividend. The `MULHI` arm, exact over every long, and with it the option `longConstDivide`, are
   left: until it is built a batch with a live dividend past the bound is the row engine's.
+  That batch takes its projection's other fused entries with it, so `year(d), id % 100` over
+  64-bit hashes, whose `year` had a kernel, now computes both on the row path (found by the
+  review; accepted as 2.4's planned default, to be measured with the arms). A third arm to weigh
+  beside `MULHI` is the split of `CAST(ts AS BIGINT)` (row 669): `l >> 20` divided first, then
+  its remainder with the low 20 bits, both below `2^52` for a divisor up to `2^32`, so exact over
+  every long with no guard, for two divisions.
 - *Powers of two take no guard.* They shift, which is exact over every long
   (`long_literal_divide.smt2`); November's divided them under the guard.
 - *`pmod` by a negative literal is `%` itself* down to `-2^62`, since `r + n` wraps only below it
@@ -620,7 +626,8 @@ of row 604's two-lane option with the batch of 31 December. It replaces the unpu
   at `2^53 + 17`. The division is guarded far below, so the check is not stated
   for them; the solver found it.
 - *At two long lanes on x86 the guarded forms decline*, by VARKA-729's measurement of the same
-  guarded division; the forms with no guard fuse there.
+  guarded division, and so does a bounded dividend's where the conversions fall back too, as the
+  other long constant divisions do; the shifts fuse there.
 
 The baseline's ten `BIGINT` sections of `% 7` fuse, 46 `WHOLE` in all, 32 where 64-bit conditions
 are refused. Its `l` is past the guard in every batch, so `l % 7` measures a declined kernel; the
@@ -628,7 +635,9 @@ four new sections of `shiftright(l, 11) % 7` measure the fused form.
 
 Predicted for them on the EPYC 7763 at 256 bits, before the run: `shiftright(l, 11) % 7` at 1.5x
 to 3x of the row path (one double division for four rows, the magic form, against one `idiv` a
-row), and `l % 7` at 0.8x to 1.0x. Owed: that run at both widths, with this branch's class.
+row), and `l % 7` at 0.8x to 1.0x. Owed: that run at both widths, with this branch's class, and
+the generated files (`coverage.json`, the docs blocks, `emitted_bytes.json`, `width_audit.json`,
+`VARKA-612-refused.txt`), without which `VarkaCoverageSuite` and `VarkaDivisorProofSuite` fail.
 
 ## Build sheet (11 November 2026)
 

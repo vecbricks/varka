@@ -17,6 +17,7 @@
 package org.apache.spark.sql.catalyst.expressions.codegen.varka;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.ArrayList;
@@ -204,12 +205,26 @@ public final class VarkaEmitterLongDivideSuite {
         // A null row's value past the bound, or Long.MIN_VALUE under a negation, condemns nothing.
         assertTrue(k.answers(inside, Long.MIN_VALUE), k.name() + ": declined below 2^52");
         for (long v : PAST) {
-          boolean raises = op == Op.DIV && c == -1 && v == Long.MIN_VALUE
-              && mode.equals(EvalMode.ANSI());
-          assertEquals(!guarded(c) && !raises, k.answers(new long[] {5, v, -7}, 0),
-              k.name() + " with " + v);
+          if (!raises(op, c, v, mode)) {
+            assertEquals(!guarded(c), k.answers(new long[] {5, v, -7}, 0),
+                k.name() + " with " + v);
+          }
         }
       }
+    }
+  }
+
+  /** The one row of these divisions that raises, which has a test of its own. */
+  private static boolean raises(Op op, long c, long v, Enumeration.Value mode) {
+    return op == Op.DIV && c == -1 && v == Long.MIN_VALUE && mode.equals(EvalMode.ANSI());
+  }
+
+  @Test
+  @DisplayName("BIGINT div -1 under ANSI declines a batch with a live Long.MIN_VALUE")
+  public void divByMinusOneOverflows() {
+    for (VarkaEmitOptions options : OPTIONS) {
+      Kernel k = Kernel.of(Op.DIV.by(L, literal(-1), EvalMode.ANSI()), options);
+      assertFalse(k.answers(new long[] {5, Long.MIN_VALUE, -7}, 0), k.name());
     }
   }
 
@@ -234,8 +249,13 @@ public final class VarkaEmitterLongDivideSuite {
   }
 
   private static List<String> reasons(Expression e, Seq<Attribute> columns, boolean twoLane) {
+    return reasons(e, columns, twoLane, VarkaMatrixRuns.BASE);
+  }
+
+  private static List<String> reasons(Expression e, Seq<Attribute> columns, boolean twoLane,
+      VarkaEmitOptions options) {
     var out = new ArrayList<String>();
-    VarkaExpressionCompiler.declines(entry(e), columns, VarkaMatrixRuns.BASE,
+    VarkaExpressionCompiler.declines(entry(e), columns, options,
         new VarkaAdmission(Set.of(), twoLane)).values().forEach(d -> out.add(d.reason()));
     return out;
   }
@@ -256,8 +276,8 @@ public final class VarkaEmitterLongDivideSuite {
   }
 
   @Test
-  @DisplayName("where two-lane masks fall back a guarded division declines, and one with no "
-      + "guard or a bounded dividend fuses")
+  @DisplayName("where two-lane masks fall back a guarded division declines, a bounded dividend's "
+      + "fuses where the conversions are instructions, and a power of two always does")
   public void twoLaneHostDeclinesTheGuard() {
     Attribute i = VarkaSqlResolve.column("i", DataTypes.IntegerType);
     Expression widened = new Cast(i, DataTypes.LongType, Option.empty(), EvalMode.LEGACY());
@@ -269,7 +289,12 @@ public final class VarkaEmitterLongDivideSuite {
         assertEquals(List.of(), reasons(e, columns(L), false), e + "");
         // A divisor past the int range keeps `div` of a widened int at the long lane.
         Expression bounded = op.by(widened, literal(c == 7 ? 1L << 33 | 1 : c), EvalMode.LEGACY());
-        assertEquals(List.of(), reasons(bounded, columns(i), true), bounded + "");
+        assertEquals(List.of(), reasons(bounded, columns(i), true,
+            VarkaMatrixRuns.BASE.withUseAVX(VarkaEmitOptions.AVX512_LEVEL)), bounded + "");
+        // div by -7 is the int lane's, and a quotient past 2^52 converts nothing.
+        boolean converts = c != BOUND + 1 && !(op == Op.DIV && c == -7);
+        assertEquals(converts ? List.of(VarkaKernelPlan.TWO_LANE_BIGINT_DIVIDE_REASON) : List.of(),
+            reasons(bounded, columns(i), true, VarkaMatrixRuns.BASE.withUseAVX(2)), bounded + "");
       }
       for (long c : new long[] {1, 8, -8}) {
         Expression e = op.by(L, literal(c), EvalMode.LEGACY());

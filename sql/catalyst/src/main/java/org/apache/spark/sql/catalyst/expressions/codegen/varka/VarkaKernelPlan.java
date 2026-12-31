@@ -361,15 +361,16 @@ public final class VarkaKernelPlan {
 
   /**
    * The refusal of a {@code BIGINT} divided by a literal, {@code div}, {@code %} or {@code pmod},
-   * whose dividend is guarded to {@code 2^52} before the constant division, at two long lanes
-   * (VARKA-30): the guarded division of {@link #TWO_LANE_DAY_TIME_CAST_REASON}, whose measurement
-   * it takes. A power of two and a bounded dividend, a widened {@code INT} say, have no guard.
+   * at two long lanes (VARKA-30): where the dividend is guarded to {@code 2^52}, as in
+   * {@link #TWO_LANE_DAY_TIME_CAST_REASON}, whose measurement it takes, and where it is bounded, a
+   * widened {@code INT} say, but the division's conversions fall back. A power of two divides
+   * nothing and fuses.
    */
   public static final String TWO_LANE_BIGINT_DIVIDE_REASON = "a BIGINT division by a literal that "
       + "is not a power of two, on an x86 host whose 64-bit species have two lanes or fewer: the "
-      + "fused form guards the dividend's range with a long-lane mask, which C2 does not lower "
-      + "there, and the same form in a day-time interval's cast to BIGINT ran slower than the row "
-      + "path there (VARKA-729)";
+      + "fused form guards the dividend's range with a long-lane mask, or converts it without "
+      + "AVX512DQ, which C2 does not lower there, and the guarded form in a day-time interval's "
+      + "cast to BIGINT ran slower than the row path there (VARKA-729)";
 
   /**
    * The refusal of {@code timestamp_seconds} and {@code timestamp_millis} over a {@code BIGINT},

@@ -1963,7 +1963,9 @@ final class VarkaNodeCompiler {
    * otherwise under a {@link GuardedRange} of that bound, which declines a batch holding a live
    * lane past it, so that the row engine divides that batch. At two long lanes on x86 the guard's
    * mask is the Java fallback, and {@code CAST(dt AS BIGINT)}, a guarded division as well,
-   * measured slower than the row path there (VARKA-729), so the guarded forms decline.
+   * measured slower than the row path there (VARKA-729), so the guarded forms decline; and so
+   * does a division of a bounded dividend where the conversions fall back too, as the other
+   * constant divisions of the long lane do ({@link VarkaTimeCompiler#conversionsFallBack}).
    */
   private static Optional<VarkaVectorIR> dividendUnderBound(VarkaVectorIR x, long c,
       Expression whole, VarkaSlotTable literals, DeclineSink sink) {
@@ -1975,13 +1977,15 @@ final class VarkaNodeCompiler {
     OptionalLong magnitude = VarkaRangeAnalysis.range(x, VarkaRangeAnalysis.Kind.INT,
         VarkaRangeAnalysis.GuardPolicy.NONE, rangeLiterals(literals, sink), columns::add)
         .magnitude();
-    if (magnitude.isPresent() && magnitude.getAsLong() < bound) {
+    boolean inBound = magnitude.isPresent() && magnitude.getAsLong() < bound;
+    if (sink.declinesTwoLaneChecks()
+        && (!inBound || Math.abs(c) < bound && VarkaTimeCompiler.conversionsFallBack(sink))) {
+      return sink.decline(VarkaKernelPlan.TWO_LANE_BIGINT_DIVIDE_REASON, whole);
+    }
+    if (inBound) {
       // As boundedByIntMax: a bound resting on a date column's range becomes that column's guard.
       columns.forEach(sink::dayColumnBound);
       return Optional.of(x);
-    }
-    if (sink.declinesTwoLaneChecks()) {
-      return sink.decline(VarkaKernelPlan.TWO_LANE_BIGINT_DIVIDE_REASON, whole);
     }
     return Optional.of(new GuardedRange(x, -(bound - 1), bound - 1));
   }
