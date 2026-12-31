@@ -104,13 +104,10 @@ class VarkaIntArithmeticBaselineQueriesSuite extends QueryTest with VarkaSharedS
       assert(keptNull > 0 && keptNull < r.getLong(9))
 
       val sections = VarkaIntArithmeticBaselineBenchmark.sections(false).asScala.toSeq
-      // Six sections at each of the two null densities, every one left to the row path but the
-      // LEGACY control: a row that fuses one of these changes this list.
+      // Six sections at each of the two null densities, every one fused whole since the checked
+      // int multiply fuses (VARKA-95): a row that changes how one fuses changes this.
       assert(sections.size === 2 * 6)
-      val fused = sections.filter(_.fusion != VarkaSqlBenchmarkBase.Fusion.NONE)
-      assert(fused.map(s => (s.title, s.fusion.toString)) === Seq(
-        ("i * j, LEGACY, control, fuses today, no nulls", "WHOLE"),
-        ("i * j, LEGACY, control, fuses today, one row in ten null", "WHOLE")))
+      assert(sections.map(_.fusion.toString).toSet === Set("WHOLE"))
       for (s <- sections) {
         withClue(s.title) {
           withSettings(s) {
@@ -150,7 +147,7 @@ class VarkaIntArithmeticBaselineQueriesSuite extends QueryTest with VarkaSharedS
             withSettings(s) {
               val plan = varkaSpark.sql(s.query).queryExecution.executedPlan
               assert(VarkaSqlBenchmarkBase.fusion(plan) === Optional.of(s.fusion))
-              // The kernel check too: the WHOLE control hands no batch to the row path.
+              // The kernel check too: a WHOLE projection hands no batch to the row path.
               if (s.checksKernels) {
                 VarkaSizeLadder.varkaFused(varkaSpark, s.query)
               }

@@ -769,8 +769,13 @@ public abstract class VarkaSqlBenchmarkBase extends VarkaBenchmarkBase {
   private static KernelRun kernelRun(SparkSession varka, String query) {
     Dataset<Row> df = varka.sql(query);
     df.queryExecution().toRdd().count();
+    return kernelRun(df.queryExecution().executedPlan());
+  }
+
+  /** What the Varka nodes of {@code plan} ran in every execution of it so far. */
+  static KernelRun kernelRun(SparkPlan plan) {
     var nodes = new ArrayList<NodeRun>();
-    for (SparkPlan p : operators(df.queryExecution().executedPlan())) {
+    for (SparkPlan p : operators(plan)) {
       if (!p.metrics().contains("numVarkaBatches")) {
         continue;
       }
@@ -793,10 +798,10 @@ public abstract class VarkaSqlBenchmarkBase extends VarkaBenchmarkBase {
    * batches it handed to another path. The input count tells a node no batch reached, as when the
    * scan below prunes every cached batch, from one whose batches went elsewhere.
    */
-  private record NodeRun(String name, long inputs, long batches, long fallbacks) {}
+  record NodeRun(String name, long inputs, long batches, long fallbacks) {}
 
   /** What a section's Varka nodes ran in one execution, read by {@link #kernelRun}. */
-  private record KernelRun(List<NodeRun> nodes) {
+  record KernelRun(List<NodeRun> nodes) {
 
     long batches() {
       return nodes.stream().mapToLong(NodeRun::batches).sum();

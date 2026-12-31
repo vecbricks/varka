@@ -105,8 +105,7 @@ import org.apache.spark.sql.types.TimeType;
  *
  * <p>To run this benchmark, on a GitHub runner (the results come back as an artifact):
  * <pre>
- *   gh workflow run benchmark.yml -f class=VarkaTimestampNtzFieldsBaselineBenchmark -f jdk=25 \
- *     -f expected-cpu="AMD EPYC 7763"
+ *   gh workflow run benchmark.yml -f class=VarkaTimestampNtzFieldsBaselineBenchmark -f jdk=25
  *   (and again with -f extra-java-options=-XX:MaxVectorSize=16 for the 128-bit companion)
  * </pre>
  * The run that measures a step which fuses unlisted sections against the committed files lifts
@@ -114,9 +113,8 @@ import org.apache.spark.sql.types.TimeType;
  * that fuses:
  * <pre>
  *   gh workflow run benchmark.yml -f class=VarkaTimestampNtzFieldsBaselineBenchmark -f jdk=25 \
- *     -f expected-cpu="AMD EPYC 7763" -f extra-java-options=-Dvarka.baseline.fuseCheck=false
+ *     -f extra-java-options=-Dvarka.baseline.fuseCheck=false
  *   gh workflow run benchmark.yml -f class=VarkaTimestampNtzFieldsBaselineBenchmark -f jdk=25 \
- *     -f expected-cpu="AMD EPYC 7763" \
  *     -f extra-java-options="-XX:MaxVectorSize=16 -Dvarka.baseline.fuseCheck=false"
  * </pre>
  */

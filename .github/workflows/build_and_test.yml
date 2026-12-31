@@ -994,6 +994,21 @@ jobs:
         cp conf/log4j2.properties.template conf/log4j2.properties
         sed -i 's/rootLogger.level = info/rootLogger.level = warn/g' conf/log4j2.properties
 
+        # SPARK-53327: spark-catalyst holds a ResourceImpl.class that works on Java 25, and the
+        # datasketches-memory jar one that does not. The server loads the one whose jar the
+        # directory lists first, so drop the other, as dev/make-distribution.sh does. By Python,
+        # because the image installs no zip.
+        python3 - assembly/target/scala-*/jars/datasketches-memory-3.0.2.jar <<'EOF'
+        import os, sys, zipfile
+        broken = "org/apache/datasketches/memory/internal/ResourceImpl.class"
+        for path in filter(os.path.exists, sys.argv[1:]):
+            with zipfile.ZipFile(path) as jar, zipfile.ZipFile(path + ".new", "w") as out:
+                for entry in jar.infolist():
+                    if entry.filename != broken:
+                        out.writestr(entry, jar.read(entry))
+            os.replace(path + ".new", path)
+        EOF
+
         # Start a Spark Connect server for local
         PYTHONPATH="python/lib/pyspark.zip:python/lib/py4j-0.10.9.9-src.zip:$PYTHONPATH" ./sbin/start-connect-server.sh \
           --driver-java-options "-Dlog4j.configurationFile=file:$GITHUB_WORKSPACE/conf/log4j2.properties" \
@@ -2153,6 +2168,7 @@ jobs:
         python3 dev/varka_cpu_class.py --selftest
         python3 dev/varka_never_slower.py --selftest
         python3 dev/varka_never_slower.py lint
+        python3 dev/varka_never_slower_ci.py --selftest
         python3 dev/varka_bench_sections.py --selftest
         python3 dev/varka_bench_diff.py --selftest
         dev/varka_bench_regen.sh --selftest
@@ -2170,6 +2186,7 @@ jobs:
         python3 dev/varka_matrix_yield.py --selftest
         dev/varka_prepush.sh --selftest
         python3 dev/varka_fanout.py --self-test
+        python3 dev/varka_nanos_costs.py --selftest
     # The fan-out tasks' files (VARKA-658): what `dev/varka_fanout.py check` holds to the
     # tree, as the tool's own first lines list it.
     - name: The fan-out cards match the tree

@@ -48,9 +48,9 @@ import org.apache.spark.sql.varka.vector.VarkaVectorSupport;
  * (the second is the 128-bit file):
  * <pre>
  *   gh workflow run benchmark.yml -R vecbricks/varka -f pr=&lt;n&gt; -f jdk=25 \
- *     -f class=VarkaOutputValidityBenchmark -f expected-cpu="AMD EPYC 7763"
+ *     -f class=VarkaOutputValidityBenchmark
  *   gh workflow run benchmark.yml -R vecbricks/varka -f pr=&lt;n&gt; -f jdk=25 \
- *     -f class=VarkaOutputValidityBenchmark -f expected-cpu="AMD EPYC 7763" \
+ *     -f class=VarkaOutputValidityBenchmark \
  *     -f extra-java-options="-XX:MaxVectorSize=16"
  * </pre>
  */
