@@ -215,7 +215,7 @@ class VarkaSelectionVectorOpsSuite extends SparkFunSuite with VarkaTestWatchdog 
         dst.address(), dstBytes, dstValid.address(), dstValidBytes, compress)
 
       val values = (0 until count).map(pos => dst.get(ValueLayout.JAVA_LONG, pos * 8L))
-      val validity = (0L until dstValidBytes).map(b => dstValid.get(ValueLayout.JAVA_BYTE, b))
+      val validBytes = (0L until dstValidBytes).map(b => dstValid.get(ValueLayout.JAVA_BYTE, b))
       rows.zipWithIndex.foreach { case (i, pos) =>
         val valid = nulls.forall(n => !n(i))
         assert(isSet(dstValid, pos) === valid, s"validity at output row $pos (input row $i)")
@@ -226,7 +226,7 @@ class VarkaSelectionVectorOpsSuite extends SparkFunSuite with VarkaTestWatchdog 
       for (j <- count until (dstValidBytes * 8).toInt) {
         assert(!isSet(dstValid, j), s"validity bit $j at/above count=$count must be clear")
       }
-      (values, validity)
+      (values, validBytes)
     } finally {
       arena.close()
     }
