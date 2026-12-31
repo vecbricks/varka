@@ -190,15 +190,18 @@ public abstract class VarkaTypeConformance {
 
   /**
    * For a floating suite, a cast to BIGINT's values inside the bounded {@code D2L} or {@code F2L}
-   * window, {@code |x| <= 2^51}: a batch past it is declined (VARKA-343, 343b2b). {@code null}
-   * where the cast has no window.
+   * window, {@code |x| <= 2^51}: a batch past it is declined (VARKA-343, 343b2b). A cast to a
+   * {@code TIMESTAMP} converts the seconds times a million, so its values are a millionth of
+   * that. {@code null} where the cast has no window.
    */
   protected static long[] windowCastValues(String to, boolean single) {
-    if (!to.equals("bigint") || !VarkaMatrixRuns.boundedForms(VarkaMatrixRuns.BASE)) {
+    if (!to.equals("bigint") && !to.equals("ltz")
+        || !VarkaMatrixRuns.boundedForms(VarkaMatrixRuns.BASE)) {
       return null;
     }
-    double w = single ? (float) VarkaConversionLowering.MAGIC_WINDOW
-        : VarkaConversionLowering.MAGIC_WINDOW;
+    // 2.25e9 seconds: a millionth of 2^51, rounded down so that the product stays inside.
+    double window = to.equals("ltz") ? 2.25e9 : VarkaConversionLowering.MAGIC_WINDOW;
+    double w = single ? (float) window : window;
     double down = single ? Math.nextDown((float) w) : Math.nextDown(w);
     double tiny = single ? Float.MIN_VALUE : Double.MIN_VALUE;
     return DoubleStream.of(0.0, -0.0, 1.0, -1.0, 0.5, -0.5, 1.5, -1.5, 2.5, 1e5 + 0.5, w, -w,
@@ -758,13 +761,11 @@ public abstract class VarkaTypeConformance {
    * compiler declines their checked form under ANSI.
    *
    * <p>The key has no mode or operand shape, so an entry owes every ANSI form of its operator
-   * over the type. When the checked form fuses - row 95's bounded ANSI {@code int *} - the check
-   * reports it as drift ("fuses, and the register owes it"): remove the entry then, and if the
-   * new form fuses only for some operands, key the gap more narrowly rather than letting it owe
-   * the forms that now fuse.
+   * over the type. When the checked form fuses the check reports it as drift ("fuses, and the
+   * register owes it"): remove the entry then, and if the new form fuses only for some
+   * operands, key the gap more narrowly rather than letting it owe the forms that now fuse.
    */
   private static final Map<String, String> CHECKED_GAPS = Map.of(
-      "int *", "95 (a checked int multiply has no int-lane overflow test)",
       "bigint *", "104 (a checked bigint multiply fuses only where its operands' bounds rule out "
           + "overflow, VARKA-104.md 3.3)");
 
@@ -1350,13 +1351,15 @@ public abstract class VarkaTypeConformance {
       // DOUBLE to BIGINT, is the same: it fuses at the credit level, AVX2's included (343b2b),
       // and declines at the unknown one, which may be a host's without AVX512DQ, except where
       // the form is the scalar lanes, which the default takes at two long lanes (VARKA-796).
+      // A TIMESTAMP is a long of microseconds, so its casts hold the BIGINT's conversions.
       boolean floating = target.equals(DataTypes.FloatType) || target.equals(DataTypes.DoubleType);
       boolean fromFloating = source.equals(DataTypes.FloatType)
           || source.equals(DataTypes.DoubleType);
-      boolean scalarLanes = fromFloating && target.equals(DataTypes.LongType)
+      boolean fromLong = source.equals(DataTypes.LongType) || VarkaTypes.isLtz(source);
+      boolean toLong = target.equals(DataTypes.LongType) || VarkaTypes.isLtz(target);
+      boolean scalarLanes = fromFloating && toLong
           && VarkaMatrixRuns.scalarToLong(VarkaMatrixRuns.BASE);
-      if (((source.equals(DataTypes.LongType) || source instanceof DecimalType) && floating
-              || fromFloating && target.equals(DataTypes.LongType))
+      if (((fromLong || source instanceof DecimalType) && floating || fromFloating && toLong)
           && VarkaMatrixRuns.BASE.levelUnknown() && !scalarLanes) {
         return false;
       }

@@ -21,6 +21,7 @@ import java.time.{Instant, LocalDateTime, ZoneOffset}
 
 import scala.jdk.CollectionConverters._
 
+import org.apache.spark.SparkDateTimeException
 import org.apache.spark.sql.{QueryTest, Row}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.{VarkaMatrix, VarkaTestWatchdog}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.ZoneForm
@@ -253,8 +254,40 @@ class VarkaTimestampZoneQuerySuite
       val text = varkaSpark.sql(query).queryExecution
         .explainString(ExplainMode.fromString("formatted"))
       assert(text.contains("a: fused"), text)
-      assert(text.contains("b: residual (the session time zone over a CASE"), text)
+      assert(text.contains("b: residual (a time zone whose offset changes, over a CASE"), text)
       served(query)
+    }
+  }
+
+  test("convert_timezone runs on the kernel, and with no source zone reads the session's") {
+    val query = "SELECT i, convert_timezone('Europe/Amsterdam', ntz) AS a, " +
+      s"convert_timezone('$losAngeles', 'UTC', ntz) AS b FROM varka_zone_week"
+    val answers = Seq(losAngeles, "UTC").map { zone =>
+      withBothConf(zoneKey, zone) {
+        val text = varkaSpark.sql(query).queryExecution
+          .explainString(ExplainMode.fromString("formatted"))
+        assert(text.contains("a: fused") && text.contains("b: fused"), text)
+        served(query).rows
+      }
+    }
+    assert(answers.head.map(_.get(1)) !== answers.last.map(_.get(1)))
+    assert(answers.head.map(_.get(2)) === answers.last.map(_.get(2)))
+  }
+
+  test("convert_timezone of a zone id that names no zone raises Spark's error beside a kernel") {
+    for (zones <- Seq("'Nowhere/Land', 'UTC'", "'UTC', 'Nowhere/Land'");
+        s <- Seq(spark, varkaSpark)) {
+      val query =
+        s"SELECT hour(ntz) AS h, convert_timezone($zones, ntz) AS v FROM varka_zone_week"
+      val df = s.sql(query)
+      if (s eq varkaSpark) {
+        assert(find(df.queryExecution.executedPlan)(isVarkaNode).isDefined, query)
+      }
+      val e = intercept[Exception](df.collect())
+      val raised = Iterator.iterate[Throwable](e)(_.getCause).takeWhile(_ != null).collectFirst {
+        case t: SparkDateTimeException => t.getCondition
+      }
+      assert(raised === Some("INVALID_TIMEZONE"), s"$query: $e")
     }
   }
 

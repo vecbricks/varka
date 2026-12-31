@@ -1000,7 +1000,8 @@ public final class VarkaReference {
         case ADD -> Math.addExact(a, b);
         case SUB -> Math.subtractExact(a, b);
         // No checked multiply exists at the long lane: it would need 128 bits, which is
-        // VARKA-104's. The int lane's checked multiply is a narrow one's, evaluated by intArith.
+        // VARKA-104's. The int lane's checked multiply, a narrow one's or an int one's, is
+        // evaluated by intArith.
         case MUL -> throw new IllegalArgumentException(
             "a checked multiply has no long-lane overflow test: " + n);
         case DIV -> throw new IllegalArgumentException("an integral lane has no division: " + n);
