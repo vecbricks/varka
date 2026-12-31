@@ -4002,7 +4002,8 @@ object SQLConf {
         " at a sub-day end field, signum of a DOUBLE, the ANSI cast of a DOUBLE to INT or" +
         " BIGINT, a year-month interval multiplied by a DOUBLE, time_from_seconds of a DOUBLE" +
         " or FLOAT, floor and ceil of a DOUBLE or FLOAT, timestamp_seconds of a BIGINT, DOUBLE" +
-        " or FLOAT, timestamp_millis of a BIGINT, unix_seconds and unix_millis below emit level" +
+        " or FLOAT, timestamp_millis of a BIGINT, timestampadd of a BIGINT count of nanoseconds," +
+        " unix_seconds, unix_millis and timestamp_nanos below emit level" +
         " 3, a TIMESTAMP cast to TINYINT, SMALLINT, INT or DECIMAL, and to BIGINT below emit" +
         " level 3, a BIGINT, DOUBLE or FLOAT cast to TIMESTAMP, and at emit level 3 a day-time" +
         " interval multiplied or divided by a DOUBLE column. A test" +

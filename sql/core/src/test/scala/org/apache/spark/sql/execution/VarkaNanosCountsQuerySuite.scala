@@ -27,7 +27,7 @@ class VarkaNanosCountsQuerySuite extends VarkaNanosTable {
     for (zone <- Seq("+05:45", "America/Los_Angeles")) {
       inZone(zone) {
         checkPairs(columns.flatMap(c => Seq(s"timestampadd(NANOSECOND, q, $c)",
-          s"timestampadd(NANOSECOND, q * 1000003, $c)",
+          s"timestampadd(NANOSECOND, CAST(k AS BIGINT) * 1000003, $c)",
           s"timestampadd(NANOSECOND, k, $c)",
           s"timestampadd(NANOSECOND, 1, $c)", s"timestampadd(NANOSECOND, -1001, $c)")))
       }
@@ -36,7 +36,7 @@ class VarkaNanosCountsQuerySuite extends VarkaNanosTable {
 
   test("timestamp_nanos of a count of each integral type") {
     inZone("UTC") {
-      checkPairs(Seq("timestamp_nanos(q)", "timestamp_nanos(q * 1000000007)",
+      checkPairs(Seq("timestamp_nanos(q)", "timestamp_nanos(CAST(k AS BIGINT) * 1000000007)",
         "timestamp_nanos(CAST(k AS TINYINT))", "timestamp_nanos(CAST(k * 1000 AS SMALLINT))"))
     }
   }

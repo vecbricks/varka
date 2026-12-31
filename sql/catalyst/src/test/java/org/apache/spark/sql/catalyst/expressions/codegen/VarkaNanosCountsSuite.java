@@ -69,9 +69,13 @@ public final class VarkaNanosCountsSuite {
 
   /** The reasons {@code sql} declines for with the long lanes counted, none where it fuses. */
   private static List<String> reasons(String sql, Set<VarkaFamily> off) {
+    return reasons(sql, new VarkaAdmission(off, false));
+  }
+
+  private static List<String> reasons(String sql, VarkaAdmission admission) {
     return VarkaExpressionCompiler.declines(entry(sql), COLUMNS,
         VarkaMatrixRuns.BASE.withValidityByWidth(true).withLanesOverride(0),
-        new VarkaAdmission(off, false)).values().stream().map(d -> d.reason()).toList();
+        admission).values().stream().map(d -> d.reason()).toList();
   }
 
   @Test
@@ -97,10 +101,31 @@ public final class VarkaNanosCountsSuite {
   }
 
   @Test
-  @DisplayName("a BIGINT count is guarded to the division's exact range, an INT one is not")
+  @DisplayName("a sum over a sum declines at once: compiling a chain of them doubled with each")
+  void chains() {
+    String chain = "n9";
+    for (int n = 0; n < 40; n++) {
+      chain = "timestampadd(NANOSECOND, i, " + chain + ")";
+    }
+    assertEquals(List.of("timestampadd of nanoseconds over another"), reasons(chain, Set.of()));
+  }
+
+  @Test
+  @DisplayName("a host of two long lanes declines the guarded count, and not a narrower one")
+  void twoLanes() {
+    var host = new VarkaAdmission(Set.of(), true);
+    assertEquals(List.of(VarkaNanosCompiler.TWO_LANE_NANOS_COUNT_REASON),
+        reasons("timestampadd(NANOSECOND, l, n9)", host));
+    assertEquals(List.of(), reasons("timestampadd(NANOSECOND, i, n9)", host));
+    assertEquals(List.of(), reasons("timestampadd(NANOSECOND, 7, n9)", host));
+  }
+
+  @Test
+  @DisplayName("a BIGINT count is guarded to the division's exact range, a narrower one is not")
   void guards() {
     assertTrue(guarded("timestampadd(NANOSECOND, l, n9)"));
     assertFalse(guarded("timestampadd(NANOSECOND, i, n9)"));
+    assertFalse(guarded("timestampadd(NANOSECOND, s, n9)"));
   }
 
   private static boolean guarded(String sql) {

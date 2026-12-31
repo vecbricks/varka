@@ -126,6 +126,7 @@ twin is the `TIMESTAMP` form over the local time read in UTC. No Java ran.
 built. A column's count is guarded to 2^51 nanoseconds, 26 days, so that one division under 2^52
 gives the quotient and the remainder; a batch past it goes to the row engine. The split of any long
 takes five nodes more, and a tree with a `SHORT` lane may be 16 deep. Not built: `unix_nanos`, which
-needs row 699's decimal pair (part g), and `timestamp_nanos` of a `DECIMAL`. Neither division has been
-measured at two long lanes, where the like one of `unix_millis` lost below emit level 3, so the run
-owed covers a 128-bit host. No Java ran.
+needs row 699's decimal pair (part g), and `timestamp_nanos` of a `DECIMAL`. At two long
+lanes a guarded count and `timestamp_nanos` decline as `timestamp_millis` and `unix_millis` do, by
+analogy and not by a run of their own. A sum over another such sum declines, since each word reads
+both words below it and a chain would double. `nanos_count.smt2` proves the split and the carry. No Java ran.

@@ -107,6 +107,17 @@ final class VarkaNanosCompiler {
       + " kernel divides by a long constant to truncate, the form that ran slower than the row path"
       + " there for a TIMESTAMP_NTZ (VARKA-709)";
 
+  /** The refusal of a guarded count of nanoseconds, for the reason a count of seconds has. */
+  static final String TWO_LANE_NANOS_COUNT_REASON = "timestampadd of a BIGINT count of"
+      + " nanoseconds, on an x86 host whose 64-bit species have two lanes or fewer: its range guard"
+      + " is a mask of a 64-bit lane, which C2 does not lower there (VARKA-667)";
+
+  /** The refusal of the division by 1000 that {@code unix_millis} has too. */
+  static final String TWO_LANE_NANOS_SPLIT_REASON = "timestamp_nanos, on an x86 host whose 64-bit"
+      + " species have two lanes or fewer and whose long-to-double conversions fall back (no"
+      + " AVX512DQ): the division by a long constant converts through no instruction there"
+      + " (VARKA-667)";
+
   /**
    * The refusal of a bucket whose own start has a second word. Its operand would take one step more
    * where the value's second word is the lesser, in a tree with a {@code SHORT} lane, which may be
@@ -286,6 +297,15 @@ final class VarkaNanosCompiler {
    */
   static Optional<Parts> parts(
       Expression e, VarkaSlotTable inputs, VarkaSlotTable literals, DeclineSink sink) {
+    // Each of these two makes both words of one reading of its operand.
+    if (!sink.off(VarkaFamily.NANOS)) {
+      if (e instanceof TimestampAdd a && addsNanos(a)) {
+        return plusNanos(a, inputs, literals, sink);
+      }
+      if (e instanceof NanosToTimestamp t && t.child().dataType() instanceof IntegralType) {
+        return ofNanos(t, inputs, literals, sink);
+      }
+    }
     return micros(e, inputs, literals, sink).flatMap(m ->
         word(e, VarkaDerivedKind.NANOS_WITHIN_MICRO, inputs, literals, sink)
             .map(n -> new Parts(m, n)));
@@ -331,14 +351,10 @@ final class VarkaNanosCompiler {
         yield first ? VarkaNodeCompiler.compileNode(twin.micros(), inputs, literals, sink)
             : nanosOfTwin(twin, inputs, literals, sink);
       }
-      case TimestampAdd a when a.unit().equalsIgnoreCase("NANOSECOND") -> {
-        sink.used(VarkaFamily.NANOS);
-        yield plusNanos(a, inputs, literals, sink).map(p -> first ? p.micros() : p.nanos());
-      }
-      case NanosToTimestamp t when t.child().dataType() instanceof IntegralType -> {
-        sink.used(VarkaFamily.NANOS);
-        yield ofNanos(t, inputs, literals, sink).map(p -> first ? p.micros() : p.nanos());
-      }
+      case TimestampAdd a when addsNanos(a) ->
+          plusNanos(a, inputs, literals, sink).map(p -> first ? p.micros() : p.nanos());
+      case NanosToTimestamp t when t.child().dataType() instanceof IntegralType ->
+          ofNanos(t, inputs, literals, sink).map(p -> first ? p.micros() : p.nanos());
       case Coalesce c when c.children().nonEmpty() ->
           VarkaNodeCompiler.inFamily(VarkaFamily.CONDITION, () -> coalesce(
               CollectionConverters.asJava(c.children()), 0, kind, inputs, literals, sink), c, sink);
@@ -433,7 +449,7 @@ final class VarkaNanosCompiler {
       case TimestampAddYMInterval a -> new Twin(new TimestampAddYMInterval(firstWord(a.timestamp()),
           a.interval(), a.timeZoneId(), a.nullOnError()), a.timestamp(), a.interval(), false);
       // A count of nanoseconds carries from one word to the other.
-      case TimestampAdd a when !a.unit().equalsIgnoreCase("NANOSECOND") ->
+      case TimestampAdd a when !addsNanos(a) ->
           new Twin(new TimestampAdd(a.unit(), a.quantity(), firstWord(a.timestamp()),
               a.timeZoneId()), a.timestamp(), a.quantity(), false);
       // The fields of a local time are cut as those of an instant in UTC. The unit is a literal.
@@ -501,6 +517,11 @@ final class VarkaNanosCompiler {
    */
   private static Optional<Parts> plusNanos(
       TimestampAdd a, VarkaSlotTable inputs, VarkaSlotTable literals, DeclineSink sink) {
+    sink.used(VarkaFamily.NANOS);
+    // Each word reads both of the operand's, so a chain of these sums would double with each.
+    if (a.timestamp().exists(e -> e instanceof TimestampAdd b && addsNanos(b))) {
+      return sink.decline("timestampadd of nanoseconds over another", a);
+    }
     int digits = precision(a.dataType());
     return splitCount(a, inputs, literals, sink).flatMap(count ->
         parts(a.timestamp(), inputs, literals, sink).map(value -> {
@@ -516,11 +537,17 @@ final class VarkaNanosCompiler {
         }));
   }
 
+  private static boolean addsNanos(TimestampAdd a) {
+    return a.unit().equalsIgnoreCase("NANOSECOND");
+  }
+
   /**
    * The count of {@code a} as whole microseconds and the nanoseconds above them, both by floor. A
    * column's is lifted by a whole number of microseconds to be no less than 0, where a truncating
    * division floors. One division serves both, and its dividend is under 2^52, where it is exact:
-   * a batch with a count past 26 days goes to the row engine, and an int count needs no guard.
+   * a batch with a count past 26 days goes to the row engine, and a count narrower than a BIGINT
+   * needs no guard. {@code nanos_count.smt2} proves the split and the carry of
+   * {@link #plusNanos}.
    */
   private static Optional<Parts> splitCount(
       TimestampAdd a, VarkaSlotTable inputs, VarkaSlotTable literals, DeclineSink sink) {
@@ -532,11 +559,15 @@ final class VarkaNanosCompiler {
           : folded.map(q -> new Parts(sink.longSlot(Math.floorDiv(q, NANOS_PER_MICRO)),
               sink.longSlot(Math.floorMod(q, NANOS_PER_MICRO))));
     }
-    boolean isInt = count instanceof Cast c && c.child().dataType().equals(DataTypes.IntegerType);
+    boolean narrow = count instanceof Cast c && c.child().dataType() instanceof IntegralType
+        && !c.child().dataType().equals(DataTypes.LongType);
+    if (!narrow && sink.declinesTwoLaneChecks()) {
+      return sink.decline(TWO_LANE_NANOS_COUNT_REASON, a);
+    }
     long lift = ConstDivide.EXACT_DIVIDEND_BOUND / 2 / NANOS_PER_MICRO;
     long most = lift * NANOS_PER_MICRO;
     return VarkaNodeCompiler.longOperand(count, inputs, literals, sink).map(q -> {
-      VarkaVectorIR lifted = plus(isInt ? q : new GuardedRange(q, -most, most - 1),
+      VarkaVectorIR lifted = plus(narrow ? q : new GuardedRange(q, -most, most - 1),
           sink.longSlot(most));
       VarkaVectorIR quotient =
           new ConstDivide(lifted, NANOS_PER_MICRO, ConstDivide.EXACT_DIVIDEND_BOUND);
@@ -552,6 +583,10 @@ final class VarkaNanosCompiler {
    */
   private static Optional<Parts> ofNanos(
       NanosToTimestamp t, VarkaSlotTable inputs, VarkaSlotTable literals, DeclineSink sink) {
+    sink.used(VarkaFamily.NANOS);
+    if (sink.declinesTwoLaneChecks() && VarkaTimeCompiler.conversionsFallBack(sink)) {
+      return sink.decline(TWO_LANE_NANOS_SPLIT_REASON, t);
+    }
     Expression count = t.child().dataType().equals(DataTypes.LongType) ? t.child()
         : new Cast(t.child(), DataTypes.LongType, Option.empty(), EvalMode.LEGACY());
     return VarkaNodeCompiler.longOperand(count, inputs, literals, sink).map(n -> {
