@@ -40,10 +40,12 @@ import org.apache.spark.sql.execution.VarkaExpressionHarness.Consumer;
 import org.apache.spark.sql.execution.VarkaExpressionHarness.Options;
 import org.apache.spark.sql.execution.VarkaExpressionHarness.Outcome;
 import org.apache.spark.sql.internal.SQLConf;
+import org.apache.spark.sql.types.Decimal;
 
 /**
  * The quotients of intervals, {@code dt / k} by a literal that does not divide a day,
- * {@code dt / i} by a column, {@code dt div dt2} and {@code ym div ym2}, each kernel held to
+ * {@code dt / i} by an integral or a decimal column, {@code dt div dt2} and
+ * {@code ym div ym2}, each kernel held to
  * Spark's own expression, interpreted and generated ({@link VarkaExpressionHarness}). A row to a
  * batch shows which rows a kernel declines: those Spark raises on, and those past a bound of the
  * lowering's own, which the row path answers. The emit level is the one a column's long division
@@ -217,6 +219,62 @@ public final class VarkaIntervalQuotientSuite {
             row -> false);
       }
     }
+  }
+
+  @Test
+  @DisplayName("dt over a decimal column rounds half away from zero, a zero divisor raises in both "
+      + "ANSI modes and is null to try_divide, and a batch past the product's bound is the row "
+      + "path's, which raises where the quotient leaves the long")
+  void byADecimalColumn() {
+    for (int[] type : new int[][] {{18, 0}, {4, 2}, {18, 2}, {18, 6}, {18, 8}}) {
+      int precision = type[0];
+      int scale = type[1];
+      long one = BigInteger.TEN.pow(scale).longValueExact();
+      long widest = BigInteger.TEN.pow(precision).longValueExact() - 1;
+      long most = VarkaIntervalCompiler.decimalDivisorLimit(scale);
+      var pairs = new ArrayList<long[]>();
+      for (long x : new long[] {0, 1, -1, most, -most, most + 1, -most - 1, MAX, MIN, MIN + 1}) {
+        for (long u : new long[] {0, 1, -1, 3, one, -one, one / 2 + 1, widest, -widest}) {
+          pairs.add(new long[] {x, u});
+        }
+      }
+      var rnd = new Random(1032 + scale);
+      for (int k = 0; k < 150; k++) {
+        long u = 1 + (rnd.nextLong(widest) >> rnd.nextInt(60));
+        long x = rnd.nextLong(most) >> rnd.nextInt(60);
+        // Every other pair beside a half: 2 * x * 10^s near an odd multiple of u.
+        if (k % 2 == 0) {
+          BigInteger odd = BigInteger.valueOf(2L * rnd.nextInt(1000) + 1);
+          x = odd.multiply(BigInteger.valueOf(u)).divide(BigInteger.valueOf(2 * one))
+              .min(BigInteger.valueOf(most - 1)).longValueExact() + rnd.nextInt(2);
+        }
+        pairs.add(new long[] {rnd.nextBoolean() ? x : -x, rnd.nextBoolean() ? u : -u});
+      }
+      var rows = new ArrayList<Object[]>();
+      for (long[] p : pairs) {
+        rows.add(new Object[] {p[0], Decimal.apply(p[1], precision, scale)});
+      }
+      String schema = DT + ", CAST(NULL AS DECIMAL(" + precision + ", " + scale
+          + "))) AS v(rid, dt, c)";
+      Predicate<Object[]> admitted = row -> (long) row[0] >= -most && (long) row[0] <= most;
+      Predicate<Object[]> zero = row -> ((Decimal) row[1]).isZero();
+      Predicate<Object[]> raises = row -> zero.test(row) || overflows(row, scale);
+      for (boolean ansi : new boolean[] {true, false}) {
+        answersExactly("dt / c AS v", schema, rows, ansi, admitted.and(zero.negate()), raises);
+        answersExactly("try_divide(dt, c) AS v", schema, rows, ansi, admitted, row -> false);
+      }
+    }
+  }
+
+  /** Whether {@code dt / c}, rounded half away from zero, is no long, {@code c} not zero. */
+  private static boolean overflows(Object[] row, int scale) {
+    BigInteger product = BigInteger.valueOf((long) row[0]).multiply(BigInteger.TEN.pow(scale));
+    BigInteger u = BigInteger.valueOf(((Decimal) row[1]).toUnscaledLong());
+    BigInteger[] parts = product.abs().divideAndRemainder(u.abs());
+    BigInteger rounded = parts[1].shiftLeft(1).compareTo(u.abs()) >= 0
+        ? parts[0].add(BigInteger.ONE) : parts[0];
+    boolean negative = product.signum() * u.signum() < 0;
+    return (negative ? rounded.negate() : rounded).bitLength() > 63;
   }
 
   @Test

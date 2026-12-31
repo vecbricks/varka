@@ -706,23 +706,26 @@ to large (section 8, open points).
 
 ## 6. What it unlocks in the census
 
-The day-time pairs of `abs`, `negative`, `+` and `-` count when 103a lands; `extract_dt_days`
-with it, and `extract_dt_hours` and `extract_dt_minutes` with 103b; `extract_dt_seconds` and
+The day-time pairs of `abs`, `negative`, `+` and `-` count when 103a lands; `extract_dt_days` with
+it, and `extract_dt_hours` and `extract_dt_minutes` with 103b; `extract_dt_seconds` and
 `make_dt_interval` with 103b over 157's store and 347's leaf; `extract`, `date_part` and `datepart`
 over `dt` when the four fields fuse; `ym_times_num`'s literal integral factor with 103a2;
-`dt_times_num` and `dt_div_num` for an integral or decimal literal with 103a (a divisor of `D`)
-and 103d (the rest), for an integral column with 103d, their `float` and `double` cells being 342's
-lowering and their decimal column cells 361's and 363's; `div` over `dt` with 103d; the interval
-rows of the cast register with 103c. `try_add` and `try_subtract` over `dt` stay with `TryEval`,
-which no row builds; the census edits that record it are the lead's (section 8, open points).
+`dt_times_num` and `dt_div_num` for an integral or decimal literal with 103a (a divisor of `D`) and
+103d (the rest), for an integral column with 103d, their `float` and `double` cells being 342's
+lowering and their decimal column cells 361's and 363's (*1 January 2027:* the quotient's is 103e's,
+and the product by an integral column is milestone 10's, section 10); `div` over `dt` with 103d; the
+interval rows of the cast register with 103c. `try_add` and `try_subtract` over `dt` stay with
+`TryEval`, which no row builds; the census edits that record it are the lead's (section 8, open
+points).
 
 ## 7. Out of this row, and declines that stay
 
 Out: a floating factor's lowering (342; the named tests are this row's); a decimal column factor
-(361, 363); `TryEval` and the `try_` forms over an interval; the legacy `CalendarInterval` forms;
-`avg(dt)`, whose `DivideDTInterval(sum, count)` lives inside an aggregate
-(`expressions/aggregate/Average.scala:124`), which Varka does not fuse; `d + dt` over a stored
-`INTERVAL DAY` column (2.3).
+(361, 363; *1 January 2027:* a decimal column divisor is 103e's, section 10); the product by an
+integral column (*1 January 2027:* milestone 10's, with row 104's); `TryEval` and the `try_` forms
+over an interval; the legacy `CalendarInterval` forms; `avg(dt)`, whose `DivideDTInterval(sum,
+count)` lives inside an aggregate (`expressions/aggregate/Average.scala:124`), which Varka does not
+fuse; `d + dt` over a stored `INTERVAL DAY` column (2.3).
 
 Declines that stay: a literal zero divisor; `dt / -1` until row 414; until 103d, a literal divisor
 that does not divide `D`, naming row 30; a column factor before 104 and a column divisor before 30;
@@ -1060,3 +1063,63 @@ for `ym * 2^31` and its lane check included. What had to change:
 
 The generated files are owed: `coverage.json`, `docs/sql-varka.md`, `emitted_bytes.json`,
 `width_audit.json`, `plans/m8/results/VARKA-612-refused.txt` and `proofs/dt_arith.smt2`.
+
+### 103e, a decimal column divisor, and `dt * i` (1 January 2027)
+
+**`dt / c` for a decimal column `c`** is built on `varka-103e-decimal-divisor`. Section 7 and item
+13 of section 0 gave the decimal column cells to rows 361 and 363, since a quotient of
+two decimals needs a 128-bit division. This one does not where a long holds both the unscaled
+divisor `u` and `dt * 10^s`: it is 103d's quotient of one by the other. So:
+
+- **The divisor** is a decimal of up to 18 digits and of a scale `s` up to 8. The interval is
+  guarded to `(2^63 - 1) / 10^s` in magnitude, 106 days at scale 6 and 25 hours at 8; a scale of 9
+  would leave two and a half hours, and declines, as 103d's fractions of less than a day do. A
+  decimal of more digits declines with the register's reason.
+- **The guard is not Spark's error**, so it declines the batch in `try_divide` too. Inside it the
+  quotient cannot leave the long, since `|u| >= 1`; a zero divisor is the one error left, which
+  declines the batch, or nulls the lane in `try_divide`.
+- **The rounding.** Spark cuts the quotient down at 39 fractional digits and then rounds half away
+  from zero. A half has one fractional digit, so the cut never crosses it. 537162 pairs in Python,
+  with the ends, every sign and half of them beside a tie, over the scales 0 to 8, agree with
+  Spark's arithmetic or are declined; so do all 188 whose quotient leaves the long.
+- **The proof** is `dt_quotient.smt2`: the bound of each scale, tight, and that the cut at 39
+  digits changes no answer. The quotient itself is that of an integral column.
+- **An interval literal past the bound** declines when the query is compiled, since every batch
+  would.
+- **Where it runs** is where `dt / i` by a column runs: not at two long lanes, nor at an emit level
+  whose long conversions are not known to be instructions. Its coverage row waits with that one's.
+
+An open point for the lead: the scales 7 and 8, whose bounds are 10 days and 25 hours. A column of
+longer intervals would run the kernel and then Spark's row path on every batch. (a) The default:
+they fuse, by 103d's rule that a form needs a day of intervals at least. (b) They decline, and 6 is
+the greatest scale. (a) is recommended until a query shows such a divisor.
+
+`dt * c` by a decimal column stays with rows 361 and 363. Owed with the generated files: the notes
+of `dt_times_num` and `dt_div_num` in `census_curated.txt`, which the pre-commit hook takes only
+with a rebuilt `coverage.json`.
+
+**`dt * i` by an integral column is not this row's any more.** It is row 104's checked long multiply
+of two columns, whose redesign, row 611, is milestone 10's (`m10/SCOPE.md` items 140 and 151). The
+product by the operand's own form lands with it, and the clause of section 9 on "an integral column"
+holds here for the quotients alone. It declines until then, in the words of today.
+
+**103f: the sweep and the last planted fault (1 January 2027)**, on `varka-103f-sweep-faults`,
+built on 103e.
+
+- **The sweep** of 3.4 is `VarkaDayTimeSweepSuite`: twelve forms, `extract(DAY)`, `dt / 24`, `dt *
+  3`, `dt * 1.5`, `dt / 1.5`, `dt / 7`, `dt / 1.3`, `dt / l`, `dt` over a decimal column of scale 2
+  and of scale 6, `dt div dt2` and `make_dt_interval`, over longs drawn among the rows the kernel
+  must answer, half of the quotients' beside a tie. Every combination of a form's edges runs alone,
+  in a longer batch's loop and in its tail: a row Spark raises on must decline, and any other is
+  answered as Spark does or declines. Against 3.4, which has a sweep run by hand only, a Build runs
+  2^15 rows a form with the edges, and the weekly `varka-sweeps.yml` 2^28; it is not timed yet. The
+  casts of 103c are not in it: their tests are 3.3's.
+- **The half constant of 3.7** is `IntervalFault.HALF_BY_WRAPPING_SUM`, in the column's quotient.
+  This replaces what 103d says of it: by a literal the divisor stays under `2^52`, where the sum
+  cannot wrap, and by a column it can. `dt_quotient.smt2` has it wrong at `Long.MAX_VALUE` and right
+  at every lesser magnitude.
+- **All four faults** fail the Build's part of the sweep: the day by magnitude at `Long.MIN_VALUE`,
+  the unsigned bias at `-36 / 24`, the wrapping half at `Long.MIN_VALUE` over itself, and the days
+  added last on a row Spark raises on.
+
+**Left of the row:** the measurement of section 4.

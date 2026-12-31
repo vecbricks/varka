@@ -1199,7 +1199,13 @@ public record VarkaEmitOptions(
      * that leaves the long after the days and comes back with the hours is never formed, so the
      * kernel answers a row Spark raises on.
      */
-    DAYS_ADDED_LAST;
+    DAYS_ADDED_LAST,
+    /**
+     * {@code dt / y} by a column stepping where the remainder reaches {@code (|y| + 1) >> 1}, a
+     * sum that wraps at a magnitude of {@code Long.MAX_VALUE}, so that {@code 1 / Long.MAX_VALUE}
+     * answers 1.
+     */
+    HALF_BY_WRAPPING_SUM;
   }
 
   /**

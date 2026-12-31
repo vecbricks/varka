@@ -6722,7 +6722,7 @@ others join the item named in the last column.
 | 393 | A green weekly run on master | `m8/PLAN.md` row 393 | row 522 (item 138) moves the scheduled runs to the fork |
 | 503 | The two-lane gate's narrow step | `m8/PLAN.md` row 503 | item 131: the cost model predicts what #1262 wrote by hand |
 | 800 | The fused forms beyond row 798's three that run under the row path at two 64-bit lanes | `m8/PLAN.md` row 800 | item 131's decline |
-| 104 | Option B of the checked multiply | `m8/PLAN.md` row 104 | row 611, in item 140 |
+| 104 | Option B of the checked multiply, and with it `dt * i`, a day-time interval by an integral column, which is the same checked product of two longs (moved from milestone 9's row 103 on 1 January 2027) | `m8/PLAN.md` row 104; `m9/VARKA-103.md` 2.5 | row 611, in item 140 |
 | 337 | 337b, `hash` and `xxhash64` over a decimal above 18 digits | `m8/PLAN.md` row 337 | already a named gap of item 140 |
 | 344 | 344c (`width_bucket`), `factorial`'s gather arm, the `rint(-NaN)` probe and the measurement; 344a3 and 344b are merged (#2097, #2106) | `m8/PLAN.md` row 344 | item 140's line for 344, which this corrects |
 | 594 | `VarkaBooleanOutputBenchmark`'s dry run and a dry run on a real AVX2 host | `m8/PLAN.md` row 594 | row 27, in item 140 |
