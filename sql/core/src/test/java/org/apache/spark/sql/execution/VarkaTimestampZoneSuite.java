@@ -168,33 +168,51 @@ public final class VarkaTimestampZoneSuite {
       LADDER_HAS_TABLE ? Batch.ANSWERED : VarkaKernelRunner.STATUS_BATCH_ARGS;
 
   /**
-   * Whether a kernel of {@code form} serves a batch in which no zone node meets more changes of
-   * its zone's offset than {@code changes}, where {@code inside} says that the values each of them
-   * reads are from 1900 to 2100, the years of a table.
+   * What the zone nodes of a kernel meet in a batch: the most changes of its zone's offset that one
+   * of them does, and whether the values that each reads are from 1900 to 2100, the years of a
+   * table. One form serves them all, so a kernel of several nodes is served by their joint reach.
    */
-  private static boolean covers(ZoneForm form, int changes, boolean inside) {
-    return switch (form) {
-      case ONE, STEPS_2, STEPS_8 -> changes <= form.steps();
-      case TABLE -> inside;
-      case LADDER -> changes <= VarkaZoneLadder.ADMISSION.steps() || (LADDER_HAS_TABLE && inside);
-    };
-  }
+  private record Reach(int changes, boolean inside) {
 
-  /** As the other, for nodes of {@code zone} alone: a zone of one offset has no such node. */
-  private static boolean covers(String zone, ZoneForm form, int changes, boolean inside) {
-    return rules(zone).isFixedOffset() || covers(form, changes, inside);
+    /** The reach of a batch with no live row, and of a zone of one offset, which has no node. */
+    static final Reach NONE = new Reach(0, true);
+
+    /** That of live instants from {@code least} to {@code most}. */
+    static Reach ofInstants(String zone, long least, long most) {
+      return rules(zone).isFixedOffset() ? NONE : new Reach(
+          VarkaTimestampZoneSuite.changes(zone, least, most).size(),
+          VarkaZoneTable.covers(least, most));
+    }
+
+    /** That of live local times from {@code least} to {@code most}. */
+    static Reach ofLocals(String zone, long least, long most) {
+      return rules(zone).isFixedOffset() ? NONE : new Reach(
+          VarkaLocalLineKernels.touched(zone, least, most).size(),
+          VarkaZoneTable.covers(least, most));
+    }
+
+    Reach and(Reach other) {
+      return new Reach(Math.max(changes, other.changes), inside && other.inside);
+    }
+
+    boolean servedBy(ZoneForm form) {
+      return switch (form) {
+        case ONE, STEPS_2, STEPS_8 -> changes <= form.steps();
+        case TABLE -> inside;
+        case LADDER ->
+            changes <= VarkaZoneLadder.ADMISSION.steps() || (LADDER_HAS_TABLE && inside);
+      };
+    }
   }
 
   /** Whether a kernel of {@code form} serves live instants from {@code least} to {@code most}. */
   private static boolean covered(String zone, ZoneForm form, long least, long most) {
-    return covers(
-        zone, form, changes(zone, least, most).size(), VarkaZoneTable.covers(least, most));
+    return Reach.ofInstants(zone, least, most).servedBy(form);
   }
 
   /** As {@link #covered}, for live local times. */
   private static boolean coveredLocal(String zone, ZoneForm form, long least, long most) {
-    return covers(zone, form, VarkaLocalLineKernels.touched(zone, least, most).size(),
-        VarkaZoneTable.covers(least, most));
+    return Reach.ofLocals(zone, least, most).servedBy(form);
   }
 
   /** The rows of a window in time order: around each change, and every six hours; some null. */
@@ -1560,8 +1578,9 @@ public final class VarkaTimestampZoneSuite {
       boolean fixed = from.isFixedOffset();
       long offset = fixed ? from.getOffset(Instant.EPOCH).getTotalSeconds() * SECOND : 0;
       long room = fixed ? 0 : 18 * HOUR;
-      return coveredLocal(source, form, least, greatest)
-          && covered(target, form, least - offset - room, greatest - offset + room);
+      return Reach.ofLocals(source, least, greatest)
+          .and(Reach.ofInstants(target, least - offset - room, greatest - offset + room))
+          .servedBy(form);
     }
 
     /**
@@ -2238,9 +2257,11 @@ public final class VarkaTimestampZoneSuite {
     for (Batch batch : outcome.batches) {
       var live = instants.subList(batch.start(), batch.start() + batch.rows()).stream()
           .filter(Objects::nonNull).mapToLong(Long::longValue).summaryStatistics();
-      boolean served = live.getCount() == 0 || (covered(zone, form, live.getMin(), live.getMax())
-          && coveredLocal(zone, form, live.getMin() - 18 * HOUR + days * DAY,
-              live.getMax() + 18 * HOUR + days * DAY));
+      boolean served = live.getCount() == 0
+          || Reach.ofInstants(zone, live.getMin(), live.getMax())
+              .and(Reach.ofLocals(zone, live.getMin() - 18 * HOUR + days * DAY,
+                  live.getMax() + 18 * HOUR + days * DAY))
+              .servedBy(form);
       assertEquals(served ? Batch.ANSWERED : VarkaKernelRunner.STATUS_BATCH_ARGS, batch.status(),
           context + ", from row " + batch.start());
       statuses.add(batch.status());
@@ -2485,24 +2506,25 @@ public final class VarkaTimestampZoneSuite {
       var rows = sums.subList(batch.start(), batch.start() + batch.rows());
       var ts = rows.stream().map(Sum::ts).filter(Objects::nonNull)
           .mapToLong(Long::longValue).summaryStatistics();
-      boolean may = true;
-      boolean must = true;
+      Reach least = Reach.NONE;
+      Reach most = Reach.NONE;
       for (Moved moved : list) {
         var counts = rows.stream().map(moved.count()).filter(Objects::nonNull)
             .mapToLong(Long::longValue).summaryStatistics();
         if (ts.getCount() == 0 || counts.getCount() == 0) {
           continue;
         }
-        boolean spanned = covered(zone, form, ts.getMin(), ts.getMax());
+        Reach spanned = Reach.ofInstants(zone, ts.getMin(), ts.getMax());
         long from = moved.on(ts.getMin() - 18 * HOUR, counts.getMin());
         long to = moved.on(ts.getMax() + 18 * HOUR, counts.getMax());
-        may &= spanned && coveredLocal(zone, form, from, to);
-        must &= spanned && coveredLocal(zone, form, from - DAY, to + DAY);
+        least = least.and(spanned).and(Reach.ofLocals(zone, from, to));
+        most = most.and(spanned).and(Reach.ofLocals(zone, from - DAY, to + DAY));
       }
       boolean served = batch.status() == Batch.ANSWERED;
-      String at = context + ", from row " + batch.start() + ": status " + batch.status();
+      String at = context + ", from row " + batch.start() + ": " + least + " to " + most
+          + ", status " + batch.status();
       assertTrue(served || batch.status() == VarkaKernelRunner.STATUS_BATCH_ARGS, at);
-      assertTrue(served ? may : !must, at);
+      assertTrue(served ? least.servedBy(form) : !most.servedBy(form), at);
       statuses.add(batch.status());
     }
     return statuses;
@@ -2910,17 +2932,17 @@ public final class VarkaTimestampZoneSuite {
     return out;
   }
 
-  /** Whether a kernel of {@code form} serves the live values of {@code column}. */
-  private static boolean covered(String zone, ZoneForm form, List<Pair> rows,
-      Function<Pair, Long> column) {
+  /** The reach of the live values of {@code column}. */
+  private static Reach reach(String zone, List<Pair> rows, Function<Pair, Long> column) {
     var live = rows.stream().map(column).filter(Objects::nonNull)
         .mapToLong(Long::longValue).summaryStatistics();
-    return live.getCount() == 0 || covered(zone, form, live.getMin(), live.getMax());
+    return live.getCount() == 0 ? Reach.NONE
+        : Reach.ofInstants(zone, live.getMin(), live.getMax());
   }
 
   /**
    * Checks the outputs {@code list} over {@code pairs} and returns each batch's status. A batch is
-   * served exactly when the form covers the changes that each column spans.
+   * served exactly when the form covers the changes that both columns span.
    */
   private static List<Integer> checkPairs(String list, String zone, ZoneForm form, int batchRows,
       List<Pair> pairs, Consumer consumer) {
@@ -2935,7 +2957,7 @@ public final class VarkaTimestampZoneSuite {
     for (Batch batch : outcome.batches) {
       var rows = pairs.subList(batch.start(), batch.start() + batch.rows());
       boolean served =
-          covered(zone, form, rows, Pair::ts) && covered(zone, form, rows, Pair::ts2);
+          reach(zone, rows, Pair::ts).and(reach(zone, rows, Pair::ts2)).servedBy(form);
       assertEquals(served ? Batch.ANSWERED : VarkaKernelRunner.STATUS_BATCH_ARGS, batch.status(),
           context + ", from row " + batch.start());
       statuses.add(batch.status());

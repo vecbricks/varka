@@ -234,7 +234,7 @@ kinds across an edge, and the outcome has its time and the JVM's closest windows
 2. `Slots.plan`: the vector locals of 3.3. `VarkaBatchArgs.count` is `LONGS` for every node.
    `LocalLine.toLocalTable` asks the zone for `toInstantTable`.
 3. `VarkaKernelPlan`: the refusal goes, with its kind and its reason.
-4. The 21 lines of `skips.tsv` whose reason is "until VARKA-693" go, and their group's line in
+4. The 23 lines of `skips.tsv` whose reason is "until VARKA-693" go, and their group's line in
    `dev/varka_ops/accepted.tsv`. A test of these that still fails is a stop, not a line to keep.
 
 | test | the failure only it catches |
@@ -355,9 +355,9 @@ changes. It is written without a JVM, so nothing here has run.
   pinned alone. A run that finds another number is read before a pin moves.
 - **The evaluator did not change.** It asks each program's view for its table, and the view of a
   node of local times answers with that of local times.
-- **The 21 skip lines are gone,** with their group. `docs/sql-varka.md` stays as it is until part
+- **The 23 skip lines are gone,** with their group. `docs/sql-varka.md` stays as it is until part
   c.
-- **Owed:** Build; the option matrix with its arm `zoneForm=TABLE`, which reads those 21 tests for
+- **Owed:** Build; the option matrix with its arm `zoneForm=TABLE`, which reads those 23 tests for
   the first time; the four planted faults of 5.2.
 
 ### Part c, built on `varka-693e-local-ladder`, 31 December 2026
@@ -369,9 +369,9 @@ compiles a gather. It is written without a JVM, so nothing here has run.
 - **More forms are served than G2 names,** since they are the same nodes: `date_trunc`,
   `timestampadd`, `make_timestamp`, `to_utc_timestamp`, `convert_timezone` and `time_bucket` by
   days. Their oracles in `VarkaTimestampZoneSuite` know the table's years.
-- **Seven of those oracles read the steps of the ladder's last rung,** which is the table and has
-  none, so they threw on `varka-686f-index-map`, and until this part `VarkaTimestampZoneSuite` fails
-  there. This part mends them.
+- **The oracles of `VarkaTimestampZoneSuite` share one rule,** `Reach`: the most changes that a zone
+  node of the kernel meets, and whether all of them read inside the years of the table. One form
+  serves the whole kernel, so a sum of many changes with one operand past 2100 declines.
 - **Owed:** Build; the option matrix; the two planted faults of 5.3; the three baseline classes over
   ten years, on an EPYC 7763 and again with `-XX:MaxVectorSize=16`; and, if CI finds the edit by
   hand of `coverage.json` and of its docs table stale, their regeneration.
