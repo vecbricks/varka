@@ -1366,7 +1366,12 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
       Row("extract(MINUTE FROM dt)", "`((micros % HOUR) / MINUTE).toByte`, the same form one "
         + "unit down"),
       Row("extract(SECOND FROM dt)", "`micros % MINUTE`, the unscaled value of its "
-        + "DECIMAL(8, 6)"))),
+        + "DECIMAL(8, 6)"),
+      Row("CAST(dt AS INTERVAL DAY)", "`micros - micros % DAY`, the whole days, toward zero, "
+        + "exact over every long; Spark raises in no mode"),
+      Row("CAST(dt AS INTERVAL HOUR)", "the whole days, then the whole hours of the rest, which "
+        + "is under a day"),
+      Row("CAST(dt AS INTERVAL MINUTE)", "the same form one unit down"))),
 
     Family("Integer arithmetic", predicates = false, Seq(
       Row("i + 1", "checked under ANSI; the legacy mode wraps as Spark does and declines nothing",
@@ -4262,6 +4267,9 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
     "dt / 1.5" -> Proved("dt_arith.smt2"),
     "ym * 3" -> Proved("dt_arith.smt2"),
     "extract(DAY FROM dt)" -> Proved("long_divide.smt2"),
+    "CAST(dt AS INTERVAL DAY)" -> Proved("long_divide.smt2"),
+    "CAST(dt AS INTERVAL HOUR)" -> Proved("long_divide.smt2"),
+    "CAST(dt AS INTERVAL MINUTE)" -> Proved("long_divide.smt2"),
     "CAST(ts AS BIGINT)" -> Proved("long_divide.smt2"),
     "unix_seconds(ts)" -> Proved("long_divide.smt2"),
     "unix_seconds(ntz)" -> Proved("long_divide.smt2"),
