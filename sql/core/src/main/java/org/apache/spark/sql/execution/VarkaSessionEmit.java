@@ -263,8 +263,9 @@ public record VarkaSessionEmit(
    *
    * <p>Such a host resolves to a level rather than to the emitter's default because the default
    * level is unknown, at which the kernel plan declines a {@code BIGINT} conversion to
-   * {@code FLOAT} or {@code DOUBLE} ({@link VarkaEmitOptions#levelUnknown()}); level 3
-   * admits it, lowering both as one {@code convertShape}, and lowers every other node as the
+   * {@code FLOAT} or {@code DOUBLE} ({@link VarkaEmitOptions#levelUnknown()}) and a
+   * {@code BIGINT} division by a value, which converts too; level 3 admits them, lowering each
+   * conversion as one {@code convertShape}, and lowers every other node as the
    * unknown level does, since the emitter reads the level only through
    * {@link VarkaEmitOptions#convertsFallBack()}, which is false at both. Its key renders the
    * level, so such a session caches its classes apart from the default's, with the same bytes.

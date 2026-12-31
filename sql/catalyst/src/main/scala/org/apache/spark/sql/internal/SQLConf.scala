@@ -3896,7 +3896,8 @@ object SQLConf {
       " 3 or above takes the conversions through double lanes for a 64-bit division, 2 the" +
       " magic-number form, because the converts do not become instructions without AVX512DQ." +
       " A BIGINT cast to FLOAT or DOUBLE fuses at a named level, as one instruction at 3 or" +
-      " above and by exact forms of 64-bit integer arithmetic below. -2 resolves it from the" +
+      " above and by exact forms of 64-bit integer arithmetic below. A BIGINT division by a" +
+      " column fuses at 3 or above alone. -2 resolves it from the" +
       " driver's JVM: level 2 where HotSpot's feature list lacks" +
       " AVX512DQ and the preferred LongVector species, which -XX:MaxVectorSize caps, is at" +
       " least 256 bits wide (at 128 bits the magic-number form measured slower than the" +
@@ -3993,7 +3994,9 @@ object SQLConf {
         " at two lanes. On the" +
         " same hosts a projection's checked BIGINT +, -, *, negation or abs, one that raises or" +
         " nulls on overflow, declines too, its overflow test being a 64-bit vector mask; the" +
-        " LEGACY forms stay fused. The day-time interval forms measured slower there decline" +
+        " LEGACY forms stay fused. A BIGINT div, % or pmod by a column declines in every mode," +
+        " and by a literal that is not a power of two unless its dividend is known to be below" +
+        " 2^52 at emit level 3. The day-time interval forms measured slower there decline" +
         " too: the checked sum, difference, abs and product, the quotient by a literal whose" +
         " reciprocal's denominator is not a power of two (dt / 24, dt / 1.5), and" +
         " make_timestamp_ntz over a date that is not a literal; a TIMESTAMP_NTZ cast to a TIME" +

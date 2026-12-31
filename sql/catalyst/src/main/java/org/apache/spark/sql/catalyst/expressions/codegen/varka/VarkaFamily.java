@@ -80,8 +80,8 @@ public enum VarkaFamily {
   INT_ARITHMETIC("int arithmetic", "intArithmetic", "+, -, * and unary minus over int,"
       + " bigint, tinyint and smallint operands and abs over bigint and the narrow two, checked"
       + " under ANSI,"
-      + " %, try_mod, pmod and div over int, tinyint and smallint operands, a zero divisor null"
-      + " or raised by the row engine,"
+      + " %, try_mod, pmod and div over int, bigint, tinyint and smallint operands, a zero"
+      + " divisor null or raised by the row engine,"
       + " greatest and least, the casts between int and bigint, and a tinyint or smallint"
       + " widened to int"),
   /** {@code VarkaFloatingCompiler}. */

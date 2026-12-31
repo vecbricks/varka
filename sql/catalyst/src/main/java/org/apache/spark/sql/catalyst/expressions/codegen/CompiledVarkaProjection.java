@@ -88,6 +88,12 @@ public record CompiledVarkaProjection(
     // the width compare. That a projection's bitmap root is a BoolOutput rather than a filter's
     // Cond, which writes one bitmap where the column needs two, is a projection's own rule,
     // checked in PartialVarkaProjection, since a filter's kernel is this record too.
+    if (outputs.size() != outputTypes.size()
+        && outputTypes.stream().anyMatch(VarkaTypes::isNanos)) {
+      // An entry of the type that brought one root would move every column after it.
+      throw VarkaErrors.illegalArgument(outputs.size() + " outputs for " + outputTypes.size()
+          + " types, one of them a nanosecond timestamp's, which takes two outputs");
+    }
     if (outputs.size() == outputTypes.size()) {
       for (int i = 0; i < outputs.size(); i++) {
         VarkaVectorIR root = outputs.get(i);

@@ -186,7 +186,9 @@ final class DeclineSink {
    * ({@code signum} of a {@code DOUBLE}, the ANSI cast of a {@code DOUBLE} to {@code INT}, {@code
    * ym * x}, and {@code dt / x} and {@code dt * x} at emit level 3) and of VARKA-796 ({@code
    * floor} and {@code ceil} of a floating value to {@code BIGINT}, the ANSI cast of a {@code
-   * DOUBLE} to {@code BIGINT}, {@code time_from_seconds} of a floating value) and of row 667
+   * DOUBLE} to {@code BIGINT}, {@code time_from_seconds} of a floating value) and of row 30 (a
+   * {@code BIGINT} division by a value, and by a literal whose form guards its dividend or
+   * converts it without AVX512DQ) and of row 667
    * ({@code timestamp_seconds} of a {@code BIGINT} or a floating value, {@code timestamp_millis}
    * of a {@code BIGINT}, {@code unix_seconds} and {@code unix_millis}) and of row 669 (a {@code
    * TIMESTAMP} cast to an integral type, a {@code BIGINT}, {@code DOUBLE} or {@code FLOAT} cast to
