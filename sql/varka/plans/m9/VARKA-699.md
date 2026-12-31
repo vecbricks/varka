@@ -497,6 +497,23 @@ equalities, `between` as Spark rewrites it. A literal is Spark's own at its prec
 first word. **Done when** the nine entries and `equal_null` fuse at four lanes and more, and a
 filter at two lanes on x86 is refused by the existing reason.
 
+**Built on 31 December 2026** on `varka-699d-compare`, over parts a, a2, b and n. It differs from
+the plan above in these places:
+
+- An `IN` takes 8 distinct values, not 16. A leaf is three nodes, an `and` of two equalities, as a
+  wide decimal's is, so 16 values are 63 nodes of condition before any other, against the kernel's
+  cap of 64 fused nodes. The cap is the wide decimal's own, `MAX_WIDE_IN`, and the tests take 1, 8
+  and 9 values.
+- An `IN` with a null element declines, as over every other type, and the row path gives its
+  answer.
+- The kernel suite compares 24 values, eight first words with three second ones, in all 576
+  ordered pairs. They hold both ends of a long, both sides of the epoch and the second word's ends.
+- No coverage row and no census cell is claimed: part c adds them for the types.
+- vechrono's `NanosFormsBenchmark` compares by the same expression (`lessParts`), so the shape is
+  taken from it. Its form without masks is part m's.
+- The two filters of `VarkaTimestampNanosBaselineBenchmark` are now listed as fused; the timing of
+  them is owed.
+
 ### 5.5 Part e: the choices
 
 **Branch:** `varka-699e-choice` from master after 699b and 699d merged.

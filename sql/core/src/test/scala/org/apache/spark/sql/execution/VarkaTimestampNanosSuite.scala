@@ -176,8 +176,8 @@ class VarkaTimestampNanosSuite extends QueryTest with VarkaSharedSessions with V
   private val pairsFuse: Boolean =
     !VarkaMatrixRuns.isUnbakedWidthDecline(VarkaMatrix.base, VarkaKernelPlan.NO_BAKED_LONG_LANES)
 
-  /** [[checkServed]] of a query that writes a nanosecond type, or its answer alone. */
-  private def checkChoice(query: String): Unit = {
+  /** [[checkServed]] of a query that reads both words of a value, or its answer alone. */
+  private def checkPair(query: String): Unit = {
     if (pairsFuse) {
       checkServed(query)
     } else {
@@ -192,18 +192,38 @@ class VarkaTimestampNanosSuite extends QueryTest with VarkaSharedSessions with V
       for ((c, c7, w, t) <- Seq(("n9", "n7", "nw", "TIMESTAMP_NTZ(9)"),
           ("z9", "z7", "zw", "TIMESTAMP_LTZ(9)"))) {
         // Alone; last and first beside another kernel column; between an int and a decimal one.
-        checkChoice(s"SELECT coalesce($c, $w) AS v FROM varka_nanos")
-        checkChoice(s"SELECT l + 1 AS a, ifnull($c, $w) AS v FROM varka_nanos")
-        checkChoice(s"SELECT nvl($c, $w) AS v, l + 1 AS a FROM varka_nanos")
-        checkChoice(s"SELECT hour($c) AS h, coalesce($c, $w) AS v, " +
+        checkPair(s"SELECT coalesce($c, $w) AS v FROM varka_nanos")
+        checkPair(s"SELECT l + 1 AS a, ifnull($c, $w) AS v FROM varka_nanos")
+        checkPair(s"SELECT nvl($c, $w) AS v, l + 1 AS a FROM varka_nanos")
+        checkPair(s"SELECT hour($c) AS h, coalesce($c, $w) AS v, " +
           "CAST(l AS DECIMAL(12, 2)) AS d FROM varka_nanos")
         // Values of two precisions, a literal, and a date of the choice.
-        checkChoice(s"SELECT coalesce($c7, $w) AS v, coalesce($c, CAST($literal AS $t)) AS k, " +
+        checkPair(s"SELECT coalesce($c7, $w) AS v, coalesce($c, CAST($literal AS $t)) AS k, " +
           s"CAST(coalesce($c, $w) AS DATE) AS d FROM varka_nanos")
         // A forwarded entry and one evaluated a row at a time.
-        checkChoice(s"SELECT $c, coalesce($c, $w) AS v, CAST($c AS STRING) AS s, " +
+        checkPair(s"SELECT $c, coalesce($c, $w) AS v, CAST($c AS STRING) AS s, " +
           s"$w IS NULL AS a FROM varka_nanos")
       }
+    }
+  }
+
+  test("the comparisons and IN read both words, in a projection and in a filter") {
+    def list(t: String): String =
+      s"$t '1969-12-31 23:59:59.999999999', $t '1970-01-01 00:00:00.000000001'"
+    val entries = for {
+      (c, c7, w, t) <- Seq(("n9", "n7", "nw", "TIMESTAMP_NTZ"), ("z9", "z7", "zw", "TIMESTAMP_LTZ"))
+      // More values than a kernel's IN takes, which leaves the entry to the row engine.
+      many = (0 to 11).map(k => s"$t '2021-03-14 09:59:59.9999999${k + 88}'").mkString(", ")
+      // A value and the same one cut to 7 digits differ in the second word alone.
+      entry <- Seq("<", "<=", ">", ">=", "=", "<>", "<=>").flatMap(op =>
+        Seq(s"$c $op $w", s"$c7 $op $c")) ++ Seq(
+        s"$c BETWEEN ${list(t).replace(",", " AND")}", s"$c IN (${list(t)})",
+        s"$c NOT IN (${list(t)}, NULL)", s"$c IN ($many)")
+    } yield entry
+    inZone("UTC") {
+      checkPair(entries.mkString("SELECT i, ", ", ", " FROM varka_nanos"))
+      checkPair("SELECT i FROM varka_nanos WHERE (n7 < n9 OR n9 = nw OR z9 <=> zw) AND " +
+        s"z9 NOT IN (${list("TIMESTAMP_LTZ")})")
     }
   }
 

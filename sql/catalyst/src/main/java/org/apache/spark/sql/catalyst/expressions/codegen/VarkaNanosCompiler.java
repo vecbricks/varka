@@ -34,6 +34,7 @@ import org.apache.spark.sql.catalyst.expressions.If;
 import org.apache.spark.sql.catalyst.expressions.Least;
 import org.apache.spark.sql.catalyst.expressions.Literal;
 import org.apache.spark.sql.catalyst.expressions.RuntimeReplaceable;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.NanosWords;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.IfElse;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes.IsNotNull;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.NarrowLane;
@@ -44,6 +45,8 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.Co
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.NullValue;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaTypes;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.CompareOp;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Cond;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LaneType;
 import org.apache.spark.sql.types.DataType;
 import org.apache.spark.sql.types.DataTypes;
@@ -66,6 +69,9 @@ import org.apache.spark.unsafe.types.TimestampNanosVal;
  *
  * <p>An entry of a projection that makes a value of the types has two roots, one for each word
  * ({@link #output}), which the evaluator points at the two vectors of one struct.
+ *
+ * <p>The comparisons are the predicate family's, which asks this class for the condition over the
+ * words ({@link #comparison}, {@link #nullSafeEqual}, {@link #equalsConstant}).
  */
 final class VarkaNanosCompiler {
 
@@ -129,6 +135,26 @@ final class VarkaNanosCompiler {
   static Optional<VarkaVectorIR> micros(
       Expression e, VarkaSlotTable inputs, DeclineSink sink) {
     return word(e, VarkaDerivedKind.NANOS_MICROS, inputs, sink);
+  }
+
+  /** {@code left op right}, two nanosecond timestamps of one kind ({@link NanosWords#compare}). */
+  static Optional<Cond> comparison(CompareOp op, Expression left, Expression right,
+      VarkaSlotTable inputs, DeclineSink sink) {
+    return parts(left, inputs, sink).flatMap(x -> parts(right, inputs, sink).map(y ->
+        NanosWords.compare(op, x.micros(), x.nanos(), y.micros(), y.nanos())));
+  }
+
+  /** {@code left <=> right}, as {@link #comparison}. */
+  static Optional<Cond> nullSafeEqual(Expression left, Expression right,
+      VarkaSlotTable inputs, DeclineSink sink) {
+    return parts(left, inputs, sink).flatMap(x -> parts(right, inputs, sink).map(y ->
+        NanosWords.nullSafeEqual(x.micros(), x.nanos(), y.micros(), y.nanos())));
+  }
+
+  /** {@code x = v}, one element of an {@code IN}. */
+  static Cond equalsConstant(Parts x, TimestampNanosVal v, DeclineSink sink) {
+    return NanosWords.compare(CompareOp.EQ, x.micros(), x.nanos(), sink.longSlot(v.epochMicros),
+        sink.longSlot(v.nanosWithinMicro));
   }
 
   /** The word {@code kind} of {@code e} on the long lane. */

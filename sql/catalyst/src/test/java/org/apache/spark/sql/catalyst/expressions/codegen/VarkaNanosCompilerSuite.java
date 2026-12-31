@@ -22,9 +22,12 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.stream.IntStream;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -38,9 +41,13 @@ import org.apache.spark.sql.catalyst.expressions.Cast;
 import org.apache.spark.sql.catalyst.expressions.Coalesce;
 import org.apache.spark.sql.catalyst.expressions.EvalMode;
 import org.apache.spark.sql.catalyst.expressions.Expression;
+import org.apache.spark.sql.catalyst.expressions.In;
+import org.apache.spark.sql.catalyst.expressions.InSet;
 import org.apache.spark.sql.catalyst.expressions.Literal;
 import org.apache.spark.sql.catalyst.expressions.NamedExpression;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.NanosWords;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaAdmission;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.BoolOutput;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.IfElse;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes.IsNotNull;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.NarrowLane;
@@ -55,6 +62,8 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.Nu
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMatrixRuns;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaSqlResolve;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaSuite;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.CompareOp;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LaneType;
 import org.apache.spark.sql.internal.SQLConf;
 import org.apache.spark.sql.types.DataType;
@@ -215,6 +224,95 @@ public final class VarkaNanosCompilerSuite {
       assertEquals(List.of(new VarkaDerivedInput(0, 1, VarkaDerivedKind.NANOS_MICROS)),
           cast.derivedInputs());
       assertEquals(List.of(), cast.zones());
+    }
+  }
+
+  /** The words of {@code t} or {@code t2}, whose first word is input {@code micros}. */
+  private static VarkaNanosCompiler.Parts words(int micros) {
+    return new VarkaNanosCompiler.Parts(new ColumnRef(micros, LaneType.LONG),
+        new WidenLane(new ColumnRef(micros + 1, LaneType.SHORT), LaneType.LONG));
+  }
+
+  @Test
+  @DisplayName("a comparison reads both words of each operand")
+  void comparisons() {
+    var x = words(0);
+    var y = words(2);
+    var ops = Map.of("<", CompareOp.LT, "<=", CompareOp.LE, ">", CompareOp.GT, ">=", CompareOp.GE,
+        "=", CompareOp.EQ);
+    var safe = new BoolOutput(
+        NanosWords.nullSafeEqual(x.micros(), x.nanos(), y.micros(), y.nanos()));
+    for (DataType type : List.of(NTZ9, LTZ9)) {
+      ops.forEach((sql, op) -> assertEquals(
+          List.<VarkaVectorIR>of(new BoolOutput(NanosWords.compare(
+              op, x.micros(), x.nanos(), y.micros(), y.nanos()))),
+          compiled(COUNTED, type, "t " + sql + " t2").outputs(), sql));
+      for (String sql : List.of("t <=> t2", "equal_null(t, t2)")) {
+        assertEquals(List.<VarkaVectorIR>of(safe), compiled(COUNTED, type, sql).outputs(), sql);
+      }
+      // A value of 7 digits is compared as it is, though the analyzer casts it to 9.
+      var columns = CollectionConverters.asScala(List.<Attribute>of(
+          VarkaSqlResolve.column("t", type == NTZ9
+              ? new TimestampNTZNanosType(7) : new TimestampLTZNanosType(7)),
+          VarkaSqlResolve.column("t2", type))).toSeq();
+      assertEquals(compiled(COUNTED, type, "t < t2").outputs(), VarkaExpressionCompiler.compile(
+          entries(columns, "t < t2"), columns, COUNTED).orElseThrow().outputs());
+      for (var family : List.of(VarkaFamily.PREDICATE, VarkaFamily.NANOS)) {
+        assertEquals(family.offReason(), reason(type, "t < t2", Set.of(family)));
+      }
+    }
+  }
+
+  /** {@code t IN (values)}, or its {@code InSet}, over {@link #columns} of {@code NTZ9}. */
+  private static Optional<CompiledVarkaProjection> in(boolean set, List<TimestampNanosVal> values) {
+    var columns = columns(NTZ9);
+    Expression in = set
+        ? new InSet(columns.apply(1),
+            CollectionConverters.asScala(new HashSet<Object>(values)).toSet())
+        : new In(columns.apply(1), CollectionConverters.asScala(values.stream()
+            .map(v -> (Expression) new Literal(v, NTZ9)).toList()).toSeq());
+    return VarkaExpressionCompiler.compile(CollectionConverters.asScala(
+        List.of(VarkaSqlResolve.named(in, "o"))).toSeq(), columns, COUNTED);
+  }
+
+  /** {@code n} values, one nanosecond apart over the end of a microsecond. */
+  private static List<TimestampNanosVal> apart(int n) {
+    return IntStream.range(0, n).mapToObj(k -> k < 2 ? TimestampNanosVal.fromParts(0L,
+        (short) (998 + k)) : TimestampNanosVal.fromParts(1L, (short) (k - 2))).toList();
+  }
+
+  @Test
+  @DisplayName("IN is a sorted chain of equalities over both words, up to eight values, and a "
+      + "null element declines it")
+  void in() {
+    var three = in(false, apart(3)).orElseThrow();
+    // Each distinct long is one literal: 0, 998 and 999, then 1, and the 0 again.
+    assertEquals(List.of(0L, 998L, 999L, 1L), three.longLiterals());
+    var mixed = new ArrayList<>(apart(3).reversed());
+    mixed.addAll(apart(3));
+    for (var other : List.of(in(false, mixed).orElseThrow(), in(true, mixed).orElseThrow())) {
+      assertEquals(three.outputs(), other.outputs());
+      assertEquals(three.longLiterals(), other.longLiterals());
+    }
+    mixed.set(1, null);
+    for (boolean set : List.of(false, true)) {
+      assertTrue(in(set, apart(1)).isPresent());
+      assertTrue(in(set, apart(8)).isPresent());
+      assertTrue(in(set, apart(9)).isEmpty());
+      assertTrue(in(set, mixed).isEmpty());
+    }
+  }
+
+  @Test
+  @DisplayName("a filter over the type is left to the row path on an x86 host of two long lanes")
+  void twoLaneFilter() {
+    var columns = columns(NTZ9);
+    for (boolean declines : List.of(true, false)) {
+      var spec = VarkaExpressionCompiler.explainPredicate(parse("t < t2", columns), columns,
+          COUNTED, new VarkaAdmission(Set.of(), declines)).get(0);
+      assertEquals(!declines, spec.fused());
+      assertEquals(declines ? Optional.of(VarkaKernelPlan.TWO_LANE_CONDITION_REASON)
+          : Optional.empty(), spec.decline().map(d -> d.reason()));
     }
   }
 

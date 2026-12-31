@@ -1,0 +1,226 @@
+/*
+ * Licensed to the Apache Software Foundation (ASF) under one or more
+ * contributor license agreements.  See the NOTICE file distributed with
+ * this work for additional information regarding copyright ownership.
+ * The ASF licenses this file to You under the Apache License, Version 2.0
+ * (the "License"); you may not use this file except in compliance with
+ * the License.  You may obtain a copy of the License at
+ *
+ *    http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+package org.apache.spark.sql.catalyst.expressions.codegen.varka;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.function.IntPredicate;
+
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.BoolOutput;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes.And;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes.Compare;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes.NullSafeEqual;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes.Or;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.WidenLane;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.ColumnRef;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.CompareOp;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Cond;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LaneType;
+import org.apache.spark.unsafe.types.TimestampNanosVal;
+
+/**
+ * The comparisons of {@link NanosWords} over the two words of a nanosecond timestamp, a long
+ * column and a short one: every ordered pair of the values below, at two, four and eight long
+ * lanes, against {@code TimestampNanosVal}'s own order and equality. In a JVM of its own, for the
+ * several species.
+ */
+@VarkaSuite(ownJvm = true)
+public final class VarkaEmitterNanosSuite {
+
+  private static final int[] WIDTHS = {2, 4, 8};
+
+  // The words of x are columns 0 and 1, those of y columns 2 and 3.
+  private static final VarkaVectorIR X = new ColumnRef(0, LaneType.LONG);
+  private static final VarkaVectorIR XN =
+      new WidenLane(new ColumnRef(1, LaneType.SHORT), LaneType.LONG);
+  private static final VarkaVectorIR Y = new ColumnRef(2, LaneType.LONG);
+  private static final VarkaVectorIR YN =
+      new WidenLane(new ColumnRef(3, LaneType.SHORT), LaneType.LONG);
+
+  /** Both ends of a long, each side of the epoch, and a value of 2021; each second word's ends. */
+  private static List<TimestampNanosVal> values() {
+    var values = new ArrayList<TimestampNanosVal>();
+    for (long micros : new long[] {Long.MIN_VALUE, Long.MIN_VALUE + 1, -1L, 0L, 1L,
+        1615716000000000L, Long.MAX_VALUE - 1, Long.MAX_VALUE}) {
+      for (int nanos : new int[] {0, 1, 999}) {
+        values.add(TimestampNanosVal.fromParts(micros, (short) nanos));
+      }
+    }
+    return values;
+  }
+
+  /** Every ordered pair of {@link #values}, as a row of the four columns. */
+  private static List<long[]> pairs() {
+    var rows = new ArrayList<long[]>();
+    for (TimestampNanosVal x : values()) {
+      for (TimestampNanosVal y : values()) {
+        rows.add(new long[] {x.epochMicros, x.nanosWithinMicro, y.epochMicros,
+            y.nanosWithinMicro});
+      }
+    }
+    return rows;
+  }
+
+  private static TimestampNanosVal value(long[] row, int first) {
+    return TimestampNanosVal.fromParts(row[first], (short) row[first + 1]);
+  }
+
+  /** {@code x op y} by the values' own order. */
+  private static boolean ordered(CompareOp op, long[] row) {
+    int order = value(row, 0).compareTo(value(row, 2));
+    return switch (op) {
+      case LT -> order < 0;
+      case LE -> order <= 0;
+      case GT -> order > 0;
+      case GE -> order >= 0;
+      case EQ -> order == 0;
+      case ULT, ULE, UGT, UGE, IEEE_EQ, IEEE_LT, IEEE_LE ->
+          throw new IllegalArgumentException("no comparison of two timestamps: " + op);
+    };
+  }
+
+  private static Cond compare(CompareOp op) {
+    return NanosWords.compare(op, X, XN, Y, YN);
+  }
+
+  /** The null patterns of a batch: the rows where {@code x} is null, and where {@code y} is. */
+  private record Nulls(String name, IntPredicate x, IntPredicate y) {
+    boolean at(int column, int row) {
+      return (column < 2 ? x : y).test(row);
+    }
+  }
+
+  private static final List<Nulls> NULLS = List.of(
+      new Nulls("no null", i -> false, i -> false),
+      new Nulls("nulls on one side", i -> i % 3 == 1, i -> false),
+      new Nulls("nulls on both sides", i -> i % 3 == 1, i -> i % 5 < 2),
+      new Nulls("all null on one side", i -> false, i -> true));
+
+  private static VarkaKernelChecks.LongBatch batch(List<long[]> rows, int length, Nulls pattern) {
+    var nulls = new boolean[4][length];
+    var data = new long[4][length];
+    for (int c = 0; c < 4; c++) {
+      for (int i = 0; i < length; i++) {
+        nulls[c][i] = pattern.at(c, i);
+        data[c][i] = rows.get(i)[c];
+      }
+    }
+    return new VarkaKernelChecks.LongBatch(length, nulls, data, false);
+  }
+
+  /** The values' own answers for {@code ops}, and {@code <=>} for the output after them. */
+  private static VarkaKernelChecks.SparkAnswers spark(List<CompareOp> ops) {
+    return new VarkaKernelChecks.SparkAnswers() {
+      @Override public VarkaKernelChecks.Answer answer(int output, long[] row, boolean[] isNull) {
+        boolean safe = output == ops.size();
+        if (isNull[0] || isNull[2]) {
+          return safe ? answer(isNull[0] && isNull[2]) : new VarkaKernelChecks.Answer.Null();
+        }
+        return answer(ordered(safe ? CompareOp.EQ : ops.get(output), row));
+      }
+
+      private VarkaKernelChecks.Answer answer(boolean v) {
+        return new VarkaKernelChecks.Answer.Value(v ? 1L : 0L);
+      }
+
+      @Override public String sql(int output) {
+        return output == ops.size() ? "x <=> y" : "x " + ops.get(output) + " y";
+      }
+    };
+  }
+
+  private static void check(String name, List<VarkaVectorIR> roots,
+      VarkaKernelChecks.SparkAnswers spark) {
+    var rows = pairs();
+    for (int lanes : WIDTHS) {
+      // The load of the short word names its species by the lane count, so the count is kept.
+      var options = VarkaMatrixRuns.BASE.withValidityByWidth(true).withLanesOverride(lanes);
+      var emitted = VarkaEmitterFixtures.emit(roots, 4, 0, options);
+      for (int length : new int[] {1, 7, 65, rows.size()}) {
+        for (Nulls pattern : NULLS) {
+          VarkaKernelChecks.runAndCompareMixed(name + " at " + lanes + " long lanes, length "
+              + length + ", " + pattern.name(), emitted.className(), emitted.bytes(), roots, 4,
+              new int[0], new long[0], batch(rows, length, pattern), false, spark);
+        }
+      }
+    }
+  }
+
+  @Test
+  @DisplayName("each comparison as a filter's selection orders every pair as Spark's value does")
+  void selections() {
+    for (CompareOp op : CompareOp.signed()) {
+      check("x " + op + " y", List.of(compare(op)), spark(List.of(op)));
+    }
+    check("x <=> y", List.of(NanosWords.nullSafeEqual(X, XN, Y, YN)), spark(List.of()));
+  }
+
+  @Test
+  @DisplayName("the comparisons as BOOLEAN outputs are null where an operand is, and <=> never")
+  void outputs() {
+    var roots = new ArrayList<VarkaVectorIR>();
+    for (CompareOp op : CompareOp.signed()) {
+      roots.add(new BoolOutput(compare(op)));
+    }
+    roots.add(new BoolOutput(NanosWords.nullSafeEqual(X, XN, Y, YN)));
+    check("every comparison", roots, spark(CompareOp.signed()));
+  }
+
+  /** The pairs on which {@code cond} differs from {@code x op y}. */
+  private static long wrong(Cond cond, CompareOp op) {
+    return pairs().stream().filter(row -> VarkaReference.mixedCond(cond, row, new boolean[4],
+        new int[0], new long[0]) != VarkaReference.Truth.of(ordered(op, row))).count();
+  }
+
+  @Test
+  @DisplayName("the pairs tell a wrong comparison: a first word's equality or strictness dropped")
+  void plantedFaults() {
+    for (CompareOp op : CompareOp.signed()) {
+      assertEquals(0L, wrong(compare(op), op), op.toString());
+    }
+    var less = new Compare(CompareOp.LT, X, Y);
+    var same = new Compare(CompareOp.EQ, X, Y);
+    var lessNanos = new Compare(CompareOp.LT, XN, YN);
+    Map<Cond, CompareOp> faults = new LinkedHashMap<>();
+    faults.put(new Or(less, lessNanos), CompareOp.LT);
+    faults.put(new Or(new Compare(CompareOp.LE, X, Y), new And(same, lessNanos)), CompareOp.LT);
+    faults.put(less, CompareOp.LT);
+    faults.put(same, CompareOp.EQ);
+    faults.put(new NullSafeEqual(X, Y), CompareOp.EQ);
+    faults.forEach((cond, op) -> assertTrue(wrong(cond, op) > 0, cond.toString()));
+  }
+
+  @Test
+  @DisplayName("an unsigned or a bare IEEE comparison of two values is refused")
+  void otherComparisons() {
+    for (CompareOp op : CompareOp.values()) {
+      if (!CompareOp.signed().contains(op)) {
+        assertThrows(IllegalArgumentException.class, () -> compare(op), op.toString());
+      }
+    }
+  }
+}
