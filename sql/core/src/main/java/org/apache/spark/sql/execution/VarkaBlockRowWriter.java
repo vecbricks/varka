@@ -161,7 +161,7 @@ final class VarkaBlockRowWriter {
     int n = Math.min(blockRows, to - from);
     byte[] out = block;
     for (int w = 0; w < nullBytes; w += 8) {
-      long at = Platform.BYTE_ARRAY_OFFSET + w;
+      long at = (long) Platform.BYTE_ARRAY_OFFSET + w;
       for (int r = 0; r < n; r++) {
         Platform.putLong(out, at, 0L);
         at += rowBytes;
@@ -292,7 +292,7 @@ final class VarkaBlockRowWriter {
     long valid = validity[f];
     long to = wordOf(f);
     long nulls = nullWordOf(f);
-    long bytes = Platform.BYTE_ARRAY_OFFSET + slot;
+    long bytes = (long) Platform.BYTE_ARRAY_OFFSET + slot;
     long offset = (long) slot << 32;
     int stride = rowBytes;
     for (int i = from; i < from + n; i++) {
