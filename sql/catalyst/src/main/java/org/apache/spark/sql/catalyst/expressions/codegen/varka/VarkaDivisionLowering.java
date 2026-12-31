@@ -36,13 +36,12 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.
  * the double forms ({@link #emitDoubleDivide}); {@code ConstDivide} divides a dividend the
  * calendar's ranges do not bound, so {@link #emitConstDivide} chooses among the forms that are
  * exact over what the node admits: the multiply-high through 64-bit lanes at the int lane, the
- * conversion through double lanes, or the magic-number floor at the long lane on a host whose
+ * conversion through double lanes, the magic-number floor at the long lane on a host whose
  * converts do not become instructions, or the form with neither a convert nor a mask where
  * {@link VarkaEmitOptions#longDivide} asks for it. At the int lane that is the whole lane; at the
- * long lane
- * it is a dividend under {@code ConstDivide.EXACT_DIVIDEND_BOUND}, which the node states and its
- * caller proves ({@link ConstDivide}'s javadoc). Every form's quotient is exact over that
- * domain, which is why none of them is followed by a carry, a guard or an overflow mask.
+ * long lane it is a dividend under {@code ConstDivide.EXACT_DIVIDEND_BOUND}, which the node
+ * states and its caller proves ({@link ConstDivide}'s javadoc). Every form's quotient is exact
+ * over that domain, which is why none of them is followed by a carry, a guard or an overflow mask.
  */
 final class VarkaDivisionLowering {
 
@@ -376,8 +375,8 @@ final class VarkaDivisionLowering {
    * Whether this division takes the form that corrects its rounding before the divide: at the long
    * lane, where {@link VarkaEmitOptions#longDivide} asks for it, for a divisor of at least 2 and
    * under {@code 2^52} in magnitude, which the proof needs. A larger divisor's quotient is zero
-   * over the whole domain; it keeps the form the host's level chooses. The
-   * emission and {@code Slots.plan} both ask here, so they cannot disagree.
+   * over the whole domain; it keeps the form the host's level chooses. The emission and
+   * {@code Slots.plan} both ask here, so they cannot disagree.
    *
    * <p>The node's own {@code dividendBound} is not asked, because no form may depend on it:
    * {@code VarkaVectorIR.canonical}, the key of the kernel cache, does not render it.
@@ -512,8 +511,8 @@ final class VarkaDivisionLowering {
    *
    * <p>The arithmetic is exact where it has to be. {@code u} becomes a double by its own bits,
    * {@code u - (D-1)/2} is a multiple of a half under {@code 2^52} in magnitude, and the divide's
-   * rounding error is under {@code u / (D * 2^53)}, less than the {@code 1/2D} it has to spare. The
-   * quotient can be as low as {@code -1/2 + 1/2D}, so it is rounded by adding
+   * rounding error is at most {@code 2^-53} of the quotient, less than the {@code 1/2D} there is to
+   * spare. The quotient can be as low as {@code -1/2 + 1/2D}, so it is rounded by adding
    * {@code 1.5 * 2^52} and not {@code 2^52}: the sum stays where a double's step is one, and its
    * bits less that constant's are the integer. {@code long_divide.smt2} has the proof, for every
    * divisor the form takes and every dividend under {@code 2^52}.

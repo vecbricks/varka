@@ -145,6 +145,11 @@ class VarkaEmitOptionSuite extends SparkFunSuite with VarkaTestWatchdog {
     assert(VarkaEmitOptions.DEFAULTS.stripCalls)
     assert(!VarkaEmitOptions.DEFAULTS.canonical().contains("laneCalls"))
     assert(VarkaEmitOptions.DEFAULTS.withStripCalls(false).canonical().endsWith("|laneCalls)"))
+    // The form of a long division (VARKA-699): drawn in general, as the general long draws hold
+    // divisions, and the default renders nothing.
+    assert(reasonOf("longDivide") === Reason.MACHINE)
+    assert(VarkaEmitOption.drawnInGeneral(VarkaEmitOption.named("longDivide")))
+    assert(!VarkaEmitOptions.DEFAULTS.canonical().contains("longDivide"))
     assert(table.filter(_.reason == Reason.KNOB).map(_.name) ===
       Seq(
         "groupBudget",
@@ -198,7 +203,6 @@ class VarkaEmitOptionSuite extends SparkFunSuite with VarkaTestWatchdog {
         "decimalWideMulLow" -> classOf[VarkaDecimalNodes.WideMul],
         "decimalSignWord" -> classOf[VarkaDecimalNodes.WideMul],
         "tableLookup" -> classOf[VarkaMathNodes.TableLookup],
-        "longDivide" -> classOf[VarkaDivisionNodes.ConstDivide],
         "mathPortSin" -> classOf[VarkaMathNodes.MathUnary],
         "mathPortCos" -> classOf[VarkaMathNodes.MathUnary],
         "zoneForm" -> classOf[VarkaVectorIR.Zoned],
@@ -234,7 +238,6 @@ class VarkaEmitOptionSuite extends SparkFunSuite with VarkaTestWatchdog {
       "decimalWideMulLow",
       "decimalSignWord",
       "tableLookup",
-      "longDivide",
       "zoneForm",
       "zoneStep",
       "zoneIndex",
@@ -253,8 +256,7 @@ class VarkaEmitOptionSuite extends SparkFunSuite with VarkaTestWatchdog {
         "zoneStep=MASKED_ADD",
         "zoneIndex=SPILL",
         "zoneStepMask=false"))
-    // And the form of a long division, which every time of day and every epoch function compiles
-    // to (VARKA-699).
+    // And the form of a long division (VARKA-699).
     assert(VarkaMatrixRuns.configurations().asScala.filter(_.startsWith("longDivide")) ===
       Seq("longDivide=HALF_FIRST"))
     // The matrix runs an option of a node the compiler builds end to end (VARKA-157 157b): the
