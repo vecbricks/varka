@@ -113,7 +113,8 @@ public enum VarkaFamily {
       + " under LEGACY as under ANSI, and between a decimal and a TIMESTAMP;"
       + " the widening rescale between two decimals"
       + " that type coercion puts under a comparison is not the family's, its cast of an integral"
-      + " operand into a decimal is"),
+      + " operand into a decimal is, and so are the cut, the floor and the ceiling it puts over an"
+      + " operand where the common type drops fraction digits"),
   /** {@code VarkaRoundingCompiler}. */
   ROUNDING("rounding", "rounding", "rint over a double; floor, ceil and ceiling over double,"
       + " bigint and int operands; factorial over an int; and round, bround and truncate over"

@@ -861,12 +861,15 @@ public final class VarkaDecimalPairSuite {
 
   @Test
   @DisplayName("two wide scales compare by the rescale up, and by the cut where the common "
-      + "type cuts a scale: the operand of the finer scale rounds HALF_UP")
+      + "type cuts a scale: the operand of the finer scale by its floor or ceiling, and under "
+      + "a cast rounded HALF_UP")
   void unequalScalesFuse() {
     // DECIMAL(22, 4) keeps every digit of both, so coercion's cast up is pair's rescale.
     check("a < b", new DecimalType(20, 2), new DecimalType(20, 4), DEEP);
     // DECIMAL(38, 10) beside DECIMAL(38, 2) is DECIMAL(38, 2): the finer operand cut by 8.
-    // Spark compares the uncast pair exactly, which no kernel does (VARKA-810).
+    // Spark compares the uncast pair exactly, by its floor and ceiling, and a cast one rounded.
+    check("a < b", new DecimalType(38, 10), new DecimalType(38, 2), DEEP);
+    check("a = b", new DecimalType(38, 10), new DecimalType(38, 2), DEEP);
     String cut = "CAST(a AS DECIMAL(38, 2))";
     check(cut + " < b", new DecimalType(38, 10), new DecimalType(38, 2), DEEP);
     check(cut + " = b", new DecimalType(38, 10), new DecimalType(38, 2), DEEP);
