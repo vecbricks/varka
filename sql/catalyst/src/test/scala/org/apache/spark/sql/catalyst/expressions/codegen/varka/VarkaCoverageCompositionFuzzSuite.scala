@@ -29,7 +29,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCompositionC
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LaneType
 import org.apache.spark.sql.catalyst.expressions.objects.StaticInvoke
 import org.apache.spark.sql.catalyst.util.{DateTimeConstants, DateTimeUtils}
-import org.apache.spark.sql.types.{BooleanType, ByteType, DataType, DayTimeIntervalType, DecimalType, DoubleType, FloatType, ShortType, TimeType}
+import org.apache.spark.sql.types.{BooleanType, ByteType, DataType, DayTimeIntervalType, DecimalType, DoubleType, FloatType, IntegerType, ShortType, TimeType}
 
 /**
  * Random compositions of the coverage table, through the compiler to the emitter.
@@ -363,6 +363,15 @@ class VarkaCoverageCompositionFuzzSuite
 
   private val wideIterations =
     sys.props.get("varka.fuzz.wideCompositions").map(_.toInt).getOrElse(20)
+
+  /**
+   * The scale an input of a long-lane kernel is drawn at. With `checkIntOverflow` off an int
+   * product past the int range wraps by design, where the reference holds no answer, so an int
+   * column then starts at the scale of thirty thousand either side of zero, whose products fit
+   * an int, as an int-lane input does under every option.
+   */
+  private def longScale(dataType: DataType, scale: Int, opts: VarkaEmitOptions): Int =
+    if (dataType == IntegerType && !opts.checkIntOverflow) scale.max(1) else scale
 
   /**
    * The value of a long-lane input of `dataType` at `scale`, the attempt's step towards zero: a
@@ -738,7 +747,7 @@ class VarkaCoverageCompositionFuzzSuite
       def longValue(i: Int, scale: Int): Long = {
         val dataType = inputs(plan.inputOrdinals.get(i)).dataType
         floatingInput(dataType, rnd, scale, divisors(i), banded, rangeGuarded, nonNegative)
-          .getOrElse(drawLong(rnd, dataType, scale))
+          .getOrElse(drawLong(rnd, dataType, longScale(dataType, scale, opts)))
       }
       val data = Array.tabulate(numInputs)(i => Array.fill(length)(longValue(i, scale)))
       val lits = plan.longLiterals.asScala.map(_.longValue).toArray
@@ -1101,7 +1110,8 @@ class VarkaCoverageCompositionFuzzSuite
       val dataType = columns(plan.inputOrdinals.get(i)).dataType
       floatingInput(dataType, rnd, scale, divisors(i), banded, rangeGuarded, nonNegative)
         .getOrElse(
-          if (isLong) drawLong(rnd, dataType, scale) else intInput(plan, i, scale, rnd))
+          if (isLong) drawLong(rnd, dataType, longScale(dataType, scale, opts))
+          else intInput(plan, i, scale, rnd))
     }
     // The null flags the histories run: none (the other body's run, which reads every value),
     // the batch's own, and `quiet-null`'s column 0 all-null.
