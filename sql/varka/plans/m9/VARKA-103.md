@@ -1103,5 +1103,23 @@ of two columns, whose redesign, row 611, is milestone 10's (`m10/SCOPE.md` items
 product by the operand's own form lands with it, and the clause of section 9 on "an integral column"
 holds here for the quotients alone. It declines until then, in the words of today.
 
-**Left of the row:** 103f, which is the sweep of 3.4 and the planted faults of 3.7 that no part has;
-and the measurement of section 4.
+**103f: the sweep and the last planted fault (1 January 2027)**, on `varka-103f-sweep-faults`,
+built on 103e.
+
+- **The sweep** of 3.4 is `VarkaDayTimeSweepSuite`: twelve forms, `extract(DAY)`, `dt / 24`,
+  `dt * 3`, `dt * 1.5`, `dt / 1.5`, `dt / 7`, `dt / 1.3`, `dt / l`, `dt` over a decimal column of
+  scale 2 and of scale 6, `dt div dt2` and `make_dt_interval`, over longs drawn among the rows the
+  kernel must answer, half of the quotients' beside a tie. Every combination of a form's edges is a
+  batch of its own: a row Spark raises on must decline, and any other is answered as Spark does or
+  declines. Against 3.4, which has a sweep run by hand only, a Build runs 2^15 rows a form with the
+  edges, and the weekly `varka-sweeps.yml` 2^28; it is not timed yet. The casts of 103c are not in
+  it: their tests are 3.3's.
+- **The half constant of 3.7** is `IntervalFault.HALF_BY_WRAPPING_SUM`, in the column's quotient.
+  This replaces what 103d says of it: by a literal the divisor stays under `2^52`, where the sum
+  cannot wrap, and by a column it can. `dt_quotient.smt2` has it wrong at `Long.MAX_VALUE` and right
+  at every lesser magnitude.
+- **All four faults** fail the Build's part of the sweep: the day by magnitude at `Long.MIN_VALUE`,
+  the unsigned bias at `-12 / 24`, the wrapping half at `1 / Long.MAX_VALUE`, and the days added
+  last on a row Spark raises on.
+
+**Left of the row:** the measurement of section 4.

@@ -251,6 +251,20 @@
 (assert (not (= (>= (jlong.mul 2 (jabs r)) (jabs y)) (>= (* 2 (abs2 r)) (abs2 y)))))
 (check-sat)
 (pop 1)
+
+(echo "x / y: the remainder against (|y| + 1) >> 1 is wrong at the greatest y: expect sat")
+(push 1)
+(assert (= y 9223372036854775807))
+(assert (not (= (>= (jlong.sub (jabs r) (jlong.shr (jlong.add (jabs y) 1) 1)) 0) (>= (* 2 (abs2 r)) (abs2 y)))))
+(check-sat)
+(pop 1)
+
+(echo "x / y: and right at every y whose magnitude is less: expect unsat")
+(push 1)
+(assert (< (abs2 y) 9223372036854775807))
+(assert (not (= (>= (jlong.sub (jabs r) (jlong.shr (jlong.add (jabs y) 1) 1)) 0) (>= (* 2 (abs2 r)) (abs2 y)))))
+(check-sat)
+(pop 1)
 (pop 1)
 
 (echo "x / a decimal of scale 0: the dividend is a long inside the bound: expect unsat")

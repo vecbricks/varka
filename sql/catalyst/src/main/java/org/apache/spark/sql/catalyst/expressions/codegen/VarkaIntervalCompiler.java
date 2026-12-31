@@ -1538,7 +1538,11 @@ public final class VarkaIntervalCompiler {
       VarkaVectorIR x, VarkaVectorIR y, Overflow zero, DeclineSink sink) {
     VarkaVectorIR q = new IntDivide(DivKind.QUOT, zero, x, y);
     VarkaVectorIR r = magnitude(longOp(IntOp.SUB, x, longOp(IntOp.MUL, q, y)), sink);
-    VarkaVectorIR past = longOp(IntOp.SUB, r, longOp(IntOp.SUB, magnitude(y, sink), r));
+    VarkaVectorIR m = magnitude(y, sink);
+    VarkaVectorIR half = sink.intervalFault() == IntervalFault.HALF_BY_WRAPPING_SUM
+        ? new BitOp(BitOpKind.SHR, longOp(IntOp.ADD, m, sink.longSlot(1L)), sink.longSlot(1L))
+        : longOp(IntOp.SUB, m, r);
+    VarkaVectorIR past = longOp(IntOp.SUB, r, half);
     // All ones where past is not negative; and 1 or -1, the quotient's sign.
     VarkaVectorIR up = signOf(new BitOp(BitOpKind.XOR, past, sink.longSlot(-1L)), sink);
     VarkaVectorIR one = new BitOp(BitOpKind.OR,

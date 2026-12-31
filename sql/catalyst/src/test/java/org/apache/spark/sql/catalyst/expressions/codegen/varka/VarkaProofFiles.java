@@ -4368,6 +4368,14 @@ final class VarkaProofFiles {
     check(out, "x / y: the doubled remainder against |y| wraps", "sat",
         List.of("(assert (not (= (>= (jlong.mul 2 (jabs r)) (jabs y)) "
             + "(>= (* 2 (abs2 r)) (abs2 y)))))"));
+    // The planted fault IntervalFault.HALF_BY_WRAPPING_SUM.
+    String half = "(>= (jlong.sub (jabs r) (jlong.shr (jlong.add (jabs y) 1) 1)) 0)";
+    check(out, "x / y: the remainder against (|y| + 1) >> 1 is wrong at the greatest y", "sat",
+        List.of("(assert (= y 9223372036854775807))",
+            "(assert (not (= " + half + " (>= (* 2 (abs2 r)) (abs2 y)))))"));
+    check(out, "x / y: and right at every y whose magnitude is less", "unsat",
+        List.of("(assert (< (abs2 y) 9223372036854775807))",
+            "(assert (not (= " + half + " (>= (* 2 (abs2 r)) (abs2 y)))))"));
     out.append("(pop 1)\n");
     for (int scale = 0; scale <= VarkaIntervalCompiler.MOST_DIVISOR_SCALE; scale++) {
       long most = VarkaIntervalCompiler.decimalDivisorLimit(scale);
@@ -4380,7 +4388,7 @@ final class VarkaProofFiles {
           List.of("(assert (= x " + BigInteger.valueOf(most).add(BigInteger.ONE) + "))",
               "(assert (not (jlong.in (* " + power + " x))))"));
     }
-    String half = BigInteger.TEN.pow(39).shiftRight(1).toString();
+    String halfUnit = BigInteger.TEN.pow(39).shiftRight(1).toString();
     String one = BigInteger.TEN.pow(39).toString();
     out.append("""
 
@@ -4393,9 +4401,9 @@ final class VarkaProofFiles {
         (assert (and (<= 0.0 w) (<= (to_real t) w) (< w (to_real (+ t 1)))))
         """);
     String rounded = "(<= (* %s n) (+ t %s)) (< (+ t %s) (* %s (+ n 1)))".formatted(
-        one, half, half, one);
+        one, halfUnit, halfUnit, one);
     String exact = "(<= (to_real (* %s n)) (+ w %s.0)) (< (+ w %s.0) (to_real (* %s (+ n 1))))"
-        .formatted(one, half, half, one);
+        .formatted(one, halfUnit, halfUnit, one);
     check(out, "cut at 39 digits, then rounded HALF_UP, is HALF_UP of the quotient", "unsat",
         List.of("(assert (and " + rounded + "))", "(assert (not (and " + exact + ")))"));
     check(out, "rounded up at 39 digits first, it is not", "sat",
