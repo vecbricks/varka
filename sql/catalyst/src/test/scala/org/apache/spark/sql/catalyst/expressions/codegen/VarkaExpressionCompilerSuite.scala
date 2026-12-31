@@ -4527,7 +4527,7 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
       "IN list has a null or non-literal element")
   }
 
-  test("a count, width or origin whose evaluation throws a checked exception declines") {
+  test("a count, width, origin or scale whose evaluation throws a checked exception declines") {
     // ConstantFolding leaves such a constant in a CASE branch, which may run without reaching it.
     val origin = Literal.create(0L, TimestampNTZType)
     val day = Literal.create(24L * 60 * 60 * 1000000L, DayTimeIntervalType())
@@ -4540,6 +4540,11 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
         TimeBucket(month, ntz, ThrowsChecked(TimestampNTZType)))) {
       val reason = declineReason(e, withLong)
       assert(reason.contains("folds to null or raises"), s"$e: $reason")
+    }
+    val dbl = AttributeReference("dbl", DoubleType)()
+    for (e <- Seq(Round(i, ThrowsChecked(), false), Round(dbl, ThrowsChecked(), false))) {
+      val reason = declineReason(e, withLong :+ dbl)
+      assert(reason === "a scale whose evaluation fails", e)
     }
   }
 
