@@ -260,18 +260,21 @@ overlap by `GAP_END`, the gap by `KEPT`); the first operand's word alone for `KE
 
 ### 5.3 Part c: the ladder, and item 2 of G2
 
-**Branch:** `varka-693c-ladder`. About 420 lines: main code 40, tests 260, docs and baselines 70,
-plan 50.
+**Branch:** `varka-693e-local-ladder`, from part b's.
 
 1. `VarkaZoneLadder.table` with two facts, its caller, and `readsLocalLine` gone.
 2. The baselines: `CAST(ntz@ AS TIMESTAMP)`, `CAST(d@ AS TIMESTAMP)` and `ts@ + INTERVAL '1' DAY`
-   take the check of ten years that the fields have, renamed `overTenYears()`.
+   take the check of ten years that the fields have, renamed `overTenYears()`, and so do
+   `date_trunc('DAY', ts@)` and `timestampadd(DAY, q#, ts@)`, which the table serves with them.
+   `timestampadd(MONTH, q#, ts@)` adds up to 1000 months, past 2100, and still declines. The check
+   of that takes 1000 rows and not 100, for each partition to hold such a count.
 3. `docs/sql-varka.md`: a batch of more than eight changes no longer goes to the row engine because
    its kernel reads a local time. The coverage notes that say "up to eight steps a batch" name the
    table, and `hour(ltzy)`'s with them, which row 686 left; so `coverage.json` and its docs table
    are regenerated.
 4. The tests that change: `VarkaZoneLadderSuite` (four cases of `table`, not eight);
-   `VarkaTimestampZoneSuite`, whose limit for the casts and the sum becomes `covered`; and
+   `VarkaTimestampZoneSuite`, whose oracles each compare a count of changes with a limit, and now
+   ask one function what a form covers: the count, or the years of the table; and
    in `VarkaBatchArgRunnerSuite` the kernel of both kinds, which declines ten years today.
 
 | new test | the failure only it catches |
@@ -358,3 +361,23 @@ changes. It is written without a JVM, so nothing here has run.
   c.
 - **Owed:** Build; the option matrix with its arm `zoneForm=TABLE`, which reads those 23 tests for
   the first time; the four planted faults of 5.2.
+
+### Part c, built on `varka-693e-local-ladder`, 31 December 2026
+
+The ladder ends in the table for every kernel with a zone node, so a default session answers ten
+years of the casts to `TIMESTAMP` and of `ts` plus an interval on the kernel, where the host
+compiles a gather.
+
+- **More forms are served than G2 names,** since they are the same nodes: `date_trunc`,
+  `timestampadd`, `make_timestamp`, `to_utc_timestamp`, `convert_timezone` and `time_bucket` by
+  days. Their oracles in `VarkaTimestampZoneSuite` know the table's years.
+- **The oracles of `VarkaTimestampZoneSuite` share one rule,** `Reach`: the most changes that a zone
+  node of the kernel meets, and whether all of them read inside the years of the table. One form
+  serves the whole kernel, so a sum of many changes with one operand past 2100 declines.
+- **The first run of the stack in CI,** the defaults and `zoneForm=TABLE`, compiled it and passed the
+  four byte pins of part b, its allocation tests at the defaults, and the 23 tests that were skipped.
+  The regeneration moved no file. The sweep of the table took 3.2 s, and the only two sets of rules
+  with no table are made-up ones. It failed two tests: the cold method that part b's list names, and
+  a test here whose zone could not fill the steps of a local time.
+- **Owed:** Build; the rest of the option matrix; the two planted faults of 5.3; the three baseline
+  classes over ten years, on an EPYC 7763 and again with `-XX:MaxVectorSize=16`.

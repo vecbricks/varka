@@ -858,7 +858,7 @@ class VarkaBatchArgRunnerSuite extends SharedSparkSession with VarkaTestWatchdog
     rung
   }
 
-  /** Whether this host's ladder ends in the table, for a kernel that reads instants alone. */
+  /** Whether this host's ladder ends in the kernel that reads the zones' tables. */
   private val hasTable = !VarkaZoneTable.gatherFallsBack(VarkaHostIsa.host())
 
   /** Asserts that the table's kernel answers `input`, or that it declines on a host with none. */
@@ -912,14 +912,41 @@ class VarkaBatchArgRunnerSuite extends SharedSparkSession with VarkaTestWatchdog
     }
   }
 
-  test("a kernel that also reads a local time has no table, and declines ten years by name") {
+  /** The local times of column 0 and the instants of column 1, in Los Angeles. */
+  private val bothLines = compiled(
+    Seq(new ToLocal(column(0), 0), new ToInstant(column(1), 0, Resolve.EARLIER)), Seq(0, 1),
+    Seq(losAngeles))
+
+  test("under the ladder a kernel of instants and of local times runs ten years on two tables, " +
+      "and declines them where either leaves its own") {
     withTask(ZoneForm.LADDER) { batch =>
-      val evaluator = new ZoneEvaluator(compiled(
-        Seq(new ToLocal(column(0), 0), new ToInstant(column(0), 0, Resolve.EARLIER)), Seq(0),
-        Seq(losAngeles)), provider = VarkaChronoZone.PROVIDER)
-      assertDeclined(evaluator, batch(Seq(spread(tenYears))))
+      val evaluator = new ZoneEvaluator(bothLines, provider = VarkaChronoZone.PROVIDER)
+      val years = shuffled(spread(tenYears))
+      val past = years.updated(7, Some(at("2100-07-01T00:00:00Z")))
+      assertByTable(evaluator, batch(Seq(years, withNulls(years))))
+      assertDeclined(evaluator, batch(Seq(past, years)))
+      assertDeclined(evaluator, batch(Seq(years, past)))
+      // The most changes of the two columns tell the form.
+      assert(servedBy(evaluator, batch(Seq(spread(summer), spread(threeChanges)))) === 2)
       assert(evaluator.counts.emissionFailures.value === 0)
-      assert(servedBy(evaluator, batch(Seq(spread(threeChanges)))) === 2)
+    }
+  }
+
+  test("under the ladder a zone with a table of instants alone declines ten years of local times " +
+      "by name") {
+    // Over the production data, since the reference fills no steps of a local time.
+    val instantsAlone: VarkaZoneData.Provider = id =>
+      new CountingZone(VarkaChronoZone.PROVIDER.of(id), new AtomicInteger()) {
+        override def toInstantTable(args: Array[Long], first: Int): Boolean = false
+      }
+    withTask(ZoneForm.LADDER) { batch =>
+      val years = shuffled(spread(tenYears))
+      val both = new ZoneEvaluator(bothLines, provider = instantsAlone)
+      assertDeclined(both, batch(Seq(years, years)))
+      assert(servedBy(both, batch(Seq(spread(summer), spread(summer)))) === 0)
+      assert(both.counts.emissionFailures.value === 0)
+      assertByTable(new ZoneEvaluator(toLocal(losAngeles), provider = instantsAlone),
+        batch(Seq(years)))
     }
   }
 
@@ -934,7 +961,7 @@ class VarkaBatchArgRunnerSuite extends SharedSparkSession with VarkaTestWatchdog
   }
 
   test("under the ladder a batch of local times runs the least form that covers its gaps and " +
-      "overlaps, by each rule") {
+      "overlaps, by each rule, the table after the steps") {
     // The clocks of Los Angeles skipped 02:00 to 03:00 on 14 March 2021, at 10:00 UTC, and
     // repeated 01:00 to 02:00 on 7 November, at 09:00 UTC. Read as instants, a batch across either
     // window spans no change and the one after it spans one, so a count on the wrong line shows.
@@ -945,7 +972,7 @@ class VarkaBatchArgRunnerSuite extends SharedSparkSession with VarkaTestWatchdog
       ("2021-11-06T20:00:00Z", "2021-11-07T06:00:00Z") -> 1,
       ("2021-01-01T00:00:00Z", "2021-12-31T00:00:00Z") -> 1,
       ("2021-01-01T00:00:00Z", "2022-06-01T00:00:00Z") -> 2)
-    val tooWide = (at("2015-01-01T00:00:00Z"), at("2021-01-01T00:00:00Z"))
+    val sixYears = (at("2015-01-01T00:00:00Z"), at("2021-01-01T00:00:00Z"))
     withTask(ZoneForm.LADDER) { batch =>
       for (node <- Seq(new ToInstant(column(0), 0, Resolve.EARLIER),
           new ToInstant(column(0), 0, Resolve.GAP_END),
@@ -961,7 +988,10 @@ class VarkaBatchArgRunnerSuite extends SharedSparkSession with VarkaTestWatchdog
           assert(servedBy(evaluator, columns(local)) === rung, s"$node, $from")
           assert(servedBy(evaluator, columns(withNulls(local))) === rung, s"$node, $from")
         }
-        assertDeclined(evaluator, columns(spread(tooWide)))
+        // Twelve changes are the table's, and the year after them is one for steps again.
+        assertByTable(evaluator, columns(shuffled(spread(sixYears))))
+        val year = spread((at("2021-01-01T00:00:00Z"), at("2021-12-31T00:00:00Z")))
+        assert(servedBy(evaluator, columns(year)) === 1, node)
         // Its own limit at the ends of a long, 36 hours, where instants have 18.
         val limit = Long.MinValue + 36 * hour
         assert(servedBy(evaluator, columns(Seq(Some(limit), None))) === 0)

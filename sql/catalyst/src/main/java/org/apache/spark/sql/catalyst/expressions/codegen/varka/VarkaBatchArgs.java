@@ -167,11 +167,6 @@ public final class VarkaBatchArgs {
     return zoned(outputs).stream().mapToInt(n -> n.zone() + 1).max().orElse(0);
   }
 
-  /** Whether some zone node of {@code outputs} reads local times. A ladder has no table then. */
-  public static boolean readsLocalLine(List<VarkaVectorIR> outputs) {
-    return zoned(outputs).stream().anyMatch(n -> !(n instanceof ToLocal));
-  }
-
   /**
    * The widest range of local times a batch may hold, for which a difference of a local time and a
    * threshold of its batch is a long: about 292,000 years. A wider batch is declined.

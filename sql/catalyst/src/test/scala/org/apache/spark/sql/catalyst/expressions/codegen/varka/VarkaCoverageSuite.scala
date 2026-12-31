@@ -1994,17 +1994,17 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
     // The fields of a TIMESTAMP, each the NTZ field of the local time (VARKA-657).
     Family("TIMESTAMP in the session time zone", predicates = false, Seq(
       Row("hour(ltzy)", "the instant plus the zone's offset, then the TIMESTAMP_NTZ field: the " +
-        "instant itself under UTC, one sum under a fixed offset, and up to eight steps a batch, " +
-        "in the least form that covers the batch, in a zone whose offset changes; a batch that " +
-        "spans more goes to the row engine"),
+        "instant itself under UTC, one sum under a fixed offset, and in a zone whose offset " +
+        "changes up to eight steps a batch, in the least form that covers the batch; a batch " +
+        "that spans more reads the zone's table from 1900 to 2100, or goes to the row engine"),
       Row("minute(ltzy)", "as hour(ltzy)"),
       Row("second(ltzy)", "as hour(ltzy)"),
       Row("CAST(ltzy AS DATE)", "the local date: the instant plus the zone's offset, " +
         "floor-divided by a day; it cannot fail in any mode"),
       Row("CAST(ntzy AS TIMESTAMP)", "the local time less the zone's offset: the earlier one for " +
         "a time the clocks repeated, and the one before the change for a time they skipped; the " +
-        "column itself under UTC, one sum under a fixed offset, and up to eight steps a batch in " +
-        "a zone whose offset changes"),
+        "column itself under UTC, one sum under a fixed offset, and the forms of hour(ltzy) in " +
+        "a zone whose offset changes, its table being of local times"),
       Row("CAST(dy AS TIMESTAMP)", "the instant the day begins: its midnight less the zone's " +
         "offset, and for a midnight that the clocks skipped the end of the gap; as " +
         "CAST(ntzy AS TIMESTAMP) in the forms it takes, and left to the row engine on an x86 " +

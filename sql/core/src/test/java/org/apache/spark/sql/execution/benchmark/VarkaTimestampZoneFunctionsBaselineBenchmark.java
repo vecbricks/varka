@@ -37,8 +37,9 @@ import org.apache.spark.sql.internal.SQLConf;
  * <p>A {@code TIMESTAMP} form that does not fuse is listed {@code Fusion.NONE} in {@link
  * #forms()}; the run and the class's queries suite fail when a section's plan has another
  * class. A row that fuses a form sets the form's class in its line of {@link #forms()} and,
- * for a lead form, what its kernel does with the batches of the ten years, which span more
- * changes of offset than a kernel's form may cover.
+ * for a lead form, what its kernel does with the batches of the ten years. They span more
+ * changes of offset than any form of steps covers, so only the form that reads the zone's
+ * tables serves them ({@link #overTenYears}).
  *
  * <p>To run this benchmark, on a GitHub runner (the results come back as an artifact):
  * <pre>
@@ -58,7 +59,7 @@ public class VarkaTimestampZoneFunctionsBaselineBenchmark extends VarkaTimestamp
    */
   static List<Form> forms() {
     return List.of(
-        Form.lead("date_trunc('DAY', ts@)", Fusion.WHOLE, BatchCheck.ALL_FALL_BACK),
+        Form.lead("date_trunc('DAY', ts@)", Fusion.WHOLE, overTenYears()),
         Form.one("date_trunc('HOUR', ts@)", Fusion.WHOLE),
         Form.one("date_trunc('MONTH', ts@)", Fusion.WHOLE),
         Form.one("from_utc_timestamp(ts@, 'Europe/Amsterdam')", Fusion.WHOLE),
