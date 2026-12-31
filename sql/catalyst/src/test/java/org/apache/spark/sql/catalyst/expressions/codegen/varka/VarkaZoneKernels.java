@@ -290,10 +290,11 @@ final class VarkaZoneKernels {
         return false;
       }
       for (Program p : kernel.programs()) {
-        if (zone.changes(least, greatest) > steps) {
+        VarkaZoneData view = VarkaBatchArgs.dataOf(p.node(), zone);
+        if (view.changes(least, greatest) > steps) {
           return false;
         }
-        zone.toLocalArgs(least, greatest, steps, longArgs, p.first());
+        view.toLocalArgs(least, greatest, steps, longArgs, p.first());
       }
       return true;
     };

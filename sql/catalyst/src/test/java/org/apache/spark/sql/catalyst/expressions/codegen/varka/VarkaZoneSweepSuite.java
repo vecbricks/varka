@@ -170,8 +170,10 @@ public final class VarkaZoneSweepSuite {
   }
 
   /**
-   * One batch from the least instant to the greatest, across every change, for the zones whose
-   * changes end and are no more than the steps of {@code kernel}.
+   * The widest batch across every change, for the zones whose changes end and are no more than the
+   * steps of {@code kernel}: from the least instant to the greatest where there is no change, and
+   * as wide as a step with no mask is exact for ({@link VarkaZoneLowering#STEP_NO_MASK_MAX_SPAN})
+   * where there is one. There the least and the greatest instant are a batch each.
    */
   private static Report wholeLine(Rule rule, List<String> ids, Kernel kernel) {
     return VarkaZoneKernels.eachSet(ids, VarkaZoneKernels.PRODUCTION, (set, batch) -> {
@@ -179,11 +181,17 @@ public final class VarkaZoneSweepSuite {
       if (!set.rules().getTransitionRules().isEmpty() || changes.size() > kernel.form().steps()) {
         return null;
       }
+      if (changes.isEmpty()) {
+        long[] ends = {LEAST, GREATEST};
+        return batch.compare(List.of(kernel), ends, answers(rule, set, ends),
+            _ -> new int[] {0, 2}, false);
+      }
       long[] edges = Run.of(rule, Points.EDGES, changes).x();
-      long[] x = LongStream.concat(LongStream.of(LEAST, GREATEST), LongStream.of(edges))
-          .sorted().toArray();
+      long least = -(1L << 62);
+      long[] widest = {LEAST, least, least + VarkaZoneLowering.STEP_NO_MASK_MAX_SPAN, GREATEST};
+      long[] x = LongStream.concat(LongStream.of(widest), LongStream.of(edges)).sorted().toArray();
       return batch.compare(List.of(kernel), x, answers(rule, set, x),
-          _ -> new int[] {0, x.length}, false);
+          _ -> new int[] {0, 1, x.length - 1, x.length}, false);
     });
   }
 
@@ -320,12 +328,21 @@ public final class VarkaZoneSweepSuite {
   }
 
   @Test
-  @DisplayName("a batch from the least instant to the greatest across every change of a zone is "
-      + "answered as java.time answers")
+  @DisplayName("the widest batch a kernel takes, across every change of a zone, is answered as "
+      + "java.time answers, and one from the least instant to the greatest only with no change")
   void theWholeLineInOneBatch() {
     for (Kernel kernel : kernels) {
       passes(wholeLine(VarkaZoneKernels.TO_LOCAL, IDS, kernel));
     }
+    VarkaChronoZoneFixtures.eachSet(VarkaZoneKernels.sets(IDS), (set, wrong) -> {
+      boolean fixed = VarkaZoneKernels.changes(set.rules(), FROM, YEAR_2100).isEmpty();
+      for (Kernel kernel : kernels) {
+        long[] args = new long[kernel.longArgs()];
+        if (VarkaZoneKernels.PRODUCTION.fill(kernel, set.id(), LEAST, GREATEST, args) != fixed) {
+          wrong.add(kernel.form() + (fixed ? " declines" : " answers") + " the whole line");
+        }
+      }
+    });
   }
 
   @Test
