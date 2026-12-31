@@ -4491,7 +4491,7 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
         Cast(y, day) -> "a cast of a decimal(18,17) to an interval: its division",
         Cast(w, day) -> "a cast of a decimal wider than 18 digits to an interval",
         // A pair of microseconds rounded to fewer than six digits has no form.
-        Cast(dt, DecimalType(30, 4)) -> "wider than 18 digits that can drop a digit")) {
+        Cast(dt, DecimalType(30, 4)) -> "wider than 18 digits that can round or overflow")) {
       val got = reasons(e, VarkaAdmission.NO_HOST_REFUSAL)
       assert(got.size === 1 && got.head.contains(reason), s"$e: $got")
     }

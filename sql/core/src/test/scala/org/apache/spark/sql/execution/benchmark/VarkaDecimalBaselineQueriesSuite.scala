@@ -33,8 +33,8 @@ import org.apache.spark.sql.execution.{CoalesceExec, CollectLimitExec, GlobalLim
 import org.apache.spark.sql.execution.adaptive.AdaptiveSparkPlanExec
 import org.apache.spark.sql.execution.exchange.{ReusedExchangeExec, ShuffleExchangeExec}
 import org.apache.spark.sql.internal.SQLConf
-import org.apache.spark.sql.types.{BooleanType, DataType, DayTimeIntervalType, DecimalType, DoubleType, FloatType,
-  IntegerType, LongType, ShortType, TimeType}
+import org.apache.spark.sql.types.{BooleanType, DataType, DayTimeIntervalType, DecimalType,
+  DoubleType, FloatType, IntegerType, LongType, ShortType, TimeType}
 
 /**
  * The decimal baseline's sections, run at a small scale on both sessions in every build, so a

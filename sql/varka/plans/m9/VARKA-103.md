@@ -963,7 +963,9 @@ digits or fewer, in the decimal cast family:
   under TRY too: the 2^52 microseconds of an HOUR or MINUTE end, and the rounding's
   `2^(52 + k)` where a SECOND end drops `k` digits.
 
-A decimal wider than 18 digits as the source, and a SECOND end into a wide decimal of scale under
-6, stay on the row engine. Owed: the generated files and the cast tables;
-`VarkaDecimalBaselineBenchmark`'s two sections of casts to an interval on a runner at 256 bits; and
-a section for a day-time interval to a decimal, whose nearest measured form is a `TIMESTAMP`'s.
+Three shapes stay on the row engine: a decimal wider than 18 digits as the source; a SECOND end
+into a wide decimal of scale under 6 or of fewer than 13 integral digits; and a DAY, HOUR or
+MINUTE end into a wide decimal of fewer than 9, 10 or 12 integral digits. Owed: the generated
+files and the cast tables; `VarkaDecimalBaselineBenchmark`'s two sections of casts to an interval
+on a runner at 256 bits; and a section for a day-time interval to a decimal, whose nearest
+measured form is a `TIMESTAMP`'s.

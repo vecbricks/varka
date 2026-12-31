@@ -379,7 +379,8 @@ final class VarkaDecimalCompiler {
       case Cast c when c.child().dataType() instanceof DayTimeIntervalType
           && !VarkaDecimalCastCompiler.integralIntoWide(c)
           && !VarkaDecimalCastCompiler.instantIntoWide(c) -> "a cast of a day-time interval to a "
-          + "decimal wider than " + MAX_PRECISION + " digits that can drop a digit (VARKA-103)";
+          + "decimal wider than " + MAX_PRECISION
+          + " digits that can round or overflow (VARKA-103)";
       default -> {
         boolean rescales = rescalesUp(e, type);
         if (rescales && lowersOverRescale(e)) {
