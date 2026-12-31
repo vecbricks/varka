@@ -17,9 +17,11 @@
 package org.apache.spark.sql.catalyst.expressions.codegen;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Set;
 
@@ -32,12 +34,20 @@ import scala.jdk.javaapi.CollectionConverters;
 import org.apache.spark.sql.catalyst.expressions.Attribute;
 import org.apache.spark.sql.catalyst.expressions.NamedExpression;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaAdmission;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.NarrowLane;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.WidenLane;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDerivedKind;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaFamily;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.BitOp;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaKernelPlan;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.ColumnRef;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.LiteralSlot;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMatrixRuns;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaSqlResolve;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaSuite;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.BitOpKind;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LaneType;
 import org.apache.spark.sql.internal.SQLConf;
 import org.apache.spark.sql.types.DataType;
 import org.apache.spark.sql.types.DataTypes;
@@ -49,6 +59,9 @@ import org.apache.spark.sql.types.TimestampNTZNanosType;
  * floored to a microsecond. Each must compile to the kernel of its twin, the same SQL over the
  * microsecond type, reading the first word where the twin reads its column, or decline for the
  * twin's reason. The twin's answers have tests of their own, so equal kernels need no others.
+ *
+ * <p>A form that makes a nanosecond timestamp shares its first word alone with the twin. Its
+ * kernel has a second root, the operand's nanoseconds within the microsecond, or 0.
  */
 @VarkaSuite
 public final class VarkaNanosTwinSuite {
@@ -235,6 +248,72 @@ public final class VarkaNanosTwinSuite {
     for (DataType type : List.of(new TimestampNTZNanosType(9), new TimestampLTZNanosType(9))) {
       for (String sql : List.of("CAST(t AS TIME(6))", "CAST(t AS TIME(9))")) {
         assertEquals(List.of(), reasons(type, sql, "UTC", host), sql + " of " + type.sql());
+      }
+    }
+  }
+
+  /** The one entry of {@code sql} over {@code type}, with the long lanes counted. */
+  private static List<VarkaVectorIR> words(DataType type, String sql, boolean ansi) {
+    var columns = columns(type);
+    return VarkaExpressionCompiler.compile(entry(columns, sql, ansi), columns,
+        VarkaMatrixRuns.BASE.withValidityByWidth(true).withLanesOverride(0))
+        .orElseThrow(() -> new AssertionError(sql + " over " + type.sql() + " declines"))
+        .outputs();
+  }
+
+  @Test
+  @DisplayName("a value moved by whole microseconds: the first word is the twin's, and the second "
+      + "is the operand's, null where the first is")
+  void movedValues() {
+    // Whether another operand can be null, by form.
+    var forms = new LinkedHashMap<String, Boolean>();
+    forms.put("t + INTERVAL '25:00:01' HOUR TO SECOND", false);
+    forms.put("t + INTERVAL '3' MONTH", false);
+    forms.put("t + CAST(i AS INTERVAL MONTH)", true);
+    forms.put("timestampadd(MICROSECOND, 7, t)", false);
+    forms.put("timestampadd(HOUR, i, t)", true);
+    forms.put("timestampadd(MONTH, i, t)", true);
+    for (boolean instant : List.of(false, true)) {
+      DataType micros = instant ? DataTypes.TimestampType : DataTypes.TimestampNTZType;
+      DataType nanos = instant ? new TimestampLTZNanosType(8) : new TimestampNTZNanosType(8);
+      var here = new LinkedHashMap<>(forms);
+      if (instant) {
+        here.put("from_utc_timestamp(t, 'Asia/Tokyo')", false);
+        here.put("to_utc_timestamp(t, 'America/New_York')", false);
+      } else {
+        here.put("convert_timezone('Asia/Tokyo', 'America/New_York', t)", false);
+      }
+      for (boolean ansi : List.of(true, false)) {
+        here.forEach((sql, tied) -> {
+          String what = sql + " over " + nanos.sql();
+          var twin = words(micros, sql, ansi);
+          var form = words(nanos, sql, ansi);
+          assertEquals(twin.get(0), form.get(0), what);
+          var second = ((NarrowLane) form.get(1)).child();
+          if (tied) {
+            var or = (BitOp) second;
+            assertEquals(BitOpKind.OR, or.op(), what);
+            assertEquals(BitOpKind.AND, ((BitOp) or.right()).op(), what);
+            second = or.left();
+          }
+          assertInstanceOf(ColumnRef.class, ((WidenLane) second).child(), what);
+        });
+      }
+    }
+  }
+
+  @Test
+  @DisplayName("date_trunc is the instant's cut, of a local time in UTC, and its second word is 0")
+  void truncatedValues() {
+    for (String unit : List.of("YEAR", "WEEK", "DAY", "HOUR", "MILLISECOND", "MICROSECOND")) {
+      String sql = "date_trunc('" + unit + "', t)";
+      var instant = words(new TimestampLTZNanosType(9), sql, true);
+      assertEquals(words(DataTypes.TimestampType, sql, true).get(0), instant.get(0), sql);
+      for (var form : List.of(instant, words(new TimestampNTZNanosType(9), sql, true))) {
+        var zero = (BitOp) ((NarrowLane) form.get(1)).child();
+        assertEquals(BitOpKind.AND, zero.op(), sql);
+        assertEquals(new ColumnRef(0, LaneType.LONG), zero.left(), sql);
+        assertInstanceOf(LiteralSlot.class, zero.right(), sql);
       }
     }
   }

@@ -29,14 +29,22 @@ import org.apache.spark.sql.catalyst.expressions.BoundReference;
 import org.apache.spark.sql.catalyst.expressions.CaseWhen;
 import org.apache.spark.sql.catalyst.expressions.Cast;
 import org.apache.spark.sql.catalyst.expressions.Coalesce;
+import org.apache.spark.sql.catalyst.expressions.ConvertTimezone;
 import org.apache.spark.sql.catalyst.expressions.EvalMode;
 import org.apache.spark.sql.catalyst.expressions.Expression;
+import org.apache.spark.sql.catalyst.expressions.FromUTCTimestamp;
 import org.apache.spark.sql.catalyst.expressions.Greatest;
 import org.apache.spark.sql.catalyst.expressions.If;
 import org.apache.spark.sql.catalyst.expressions.Least;
 import org.apache.spark.sql.catalyst.expressions.Literal;
 import org.apache.spark.sql.catalyst.expressions.RuntimeReplaceable;
 import org.apache.spark.sql.catalyst.expressions.SecondWithFractionNanos;
+import org.apache.spark.sql.catalyst.expressions.TimeBucket;
+import org.apache.spark.sql.catalyst.expressions.TimestampAdd;
+import org.apache.spark.sql.catalyst.expressions.TimestampAddInterval;
+import org.apache.spark.sql.catalyst.expressions.TimestampAddYMInterval;
+import org.apache.spark.sql.catalyst.expressions.ToUTCTimestamp;
+import org.apache.spark.sql.catalyst.expressions.TruncTimestamp;
 import org.apache.spark.sql.catalyst.expressions.UnixMicros;
 import org.apache.spark.sql.catalyst.expressions.UnixMillis;
 import org.apache.spark.sql.catalyst.expressions.UnixSeconds;
@@ -101,6 +109,8 @@ final class VarkaNanosCompiler {
       + " microsecond precision, on an x86 host whose 64-bit species have two lanes or fewer: the"
       + " kernel divides by a long constant to truncate, the form that ran slower than the row path"
       + " there for a TIMESTAMP_NTZ (VARKA-709)";
+
+  private static final Option<String> UTC = Option.apply("UTC");
 
   private VarkaNanosCompiler() {
   }
@@ -247,6 +257,16 @@ final class VarkaNanosCompiler {
   }
 
   /**
+   * {@link #firstWord} as a {@code TIMESTAMP}: that of a {@code TIMESTAMP_NTZ} is the instant at
+   * which a clock in UTC shows it, the same number. For a function that has no form over
+   * {@code TIMESTAMP_NTZ}, where Spark converts between UTC and a zone it is given.
+   */
+  private static Expression asInstant(Expression nanos) {
+    return nanos.dataType() instanceof TimestampLTZNanosType ? firstWord(nanos)
+        : new Cast(nanos, DataTypes.TimestampType, UTC, EvalMode.LEGACY());
+  }
+
+  /**
    * The two roots of the projection entry {@code e}, in the order {@link CompiledVarkaProjection}
    * wants them: the first word, and the second at the width the struct stores it in.
    */
@@ -355,6 +375,13 @@ final class VarkaNanosCompiler {
         yield first ? microsOfTime(si, inputs, literals, sink)
             : nanosOfTime(si, inputs, literals, sink);
       }
+      case TimestampAddInterval _, TimestampAddYMInterval _, TimestampAdd _, TruncTimestamp _,
+          FromUTCTimestamp _, ToUTCTimestamp _, ConvertTimezone _ when twin(e) != null -> {
+        sink.used(VarkaFamily.NANOS);
+        Twin twin = twin(e);
+        yield first ? VarkaNodeCompiler.compileNode(twin.micros(), inputs, literals, sink)
+            : nanosOfTwin(twin, inputs, literals, sink);
+      }
       case Coalesce c when c.children().nonEmpty() ->
           VarkaNodeCompiler.inFamily(VarkaFamily.CONDITION, () -> coalesce(
               CollectionConverters.asJava(c.children()), 0, kind, inputs, literals, sink), c, sink);
@@ -432,9 +459,78 @@ final class VarkaNanosCompiler {
         .map(n -> floored(n, precision(from), precision(c.dataType()), sink));
   }
 
-  /** 0 on the rows where {@code micros} is valid, null on the others: both words share a null. */
-  private static VarkaVectorIR zeroWhereValid(VarkaVectorIR micros, DeclineSink sink) {
-    return new BitOp(BitOpKind.AND, micros, sink.longSlot(0));
+  /**
+   * An expression over {@code operand}, a nanosecond timestamp, that moves it by whole microseconds
+   * or, where {@code cuts}, cuts it to them. Its first word is {@code micros}, the same expression
+   * over the operand's first word. Its second is the operand's, or 0 for a cut. {@code by} is the
+   * interval or the count that is added, null where there is none.
+   */
+  private record Twin(
+      Expression micros, Expression operand, @Nullable Expression by, boolean cuts) {}
+
+  /** The {@link Twin} of {@code e}, or null where it has none. */
+  private static @Nullable Twin twin(Expression e) {
+    return switch (e) {
+      case TimestampAddInterval a -> new Twin(new TimestampAddInterval(firstWord(a.start()),
+          a.interval(), a.timeZoneId(), a.nullOnError()), a.start(), a.interval(), false);
+      case TimestampAddYMInterval a -> new Twin(new TimestampAddYMInterval(firstWord(a.timestamp()),
+          a.interval(), a.timeZoneId(), a.nullOnError()), a.timestamp(), a.interval(), false);
+      // A count of nanoseconds carries from one word to the other.
+      case TimestampAdd a when !a.unit().equalsIgnoreCase("NANOSECOND") ->
+          new Twin(new TimestampAdd(a.unit(), a.quantity(), firstWord(a.timestamp()),
+              a.timeZoneId()), a.timestamp(), a.quantity(), false);
+      // The fields of a local time are cut as those of an instant in UTC. The unit is a literal.
+      case TruncTimestamp t -> new Twin(new TruncTimestamp(t.format(), asInstant(t.timestamp()),
+          t.timestamp().dataType() instanceof TimestampNTZNanosType ? UTC : t.timeZoneId()),
+          t.timestamp(), null, true);
+      // The three take a time zone that is a literal alone, so no other operand is null.
+      case FromUTCTimestamp f ->
+          new Twin(new FromUTCTimestamp(asInstant(f.left()), f.right()), f.left(), null, false);
+      case ToUTCTimestamp u ->
+          new Twin(new ToUTCTimestamp(asInstant(u.left()), u.right()), u.left(), null, false);
+      case ConvertTimezone c -> new Twin(new ConvertTimezone(c.sourceTz(), c.targetTz(),
+          firstWord(c.sourceTs())), c.sourceTs(), null, false);
+      default -> null;
+    };
+  }
+
+  /**
+   * The second word of {@code twin}: an offset, an interval and a unit of a microsecond or more
+   * move none of it. It is null where the first word is, by the operands and not by that word: a
+   * tree with a {@code SHORT} lane may be half as deep as the first word's
+   * ({@code VarkaEmitBudget.chainDepthCap}), so it is not built on it.
+   */
+  private static Optional<VarkaVectorIR> nanosOfTwin(
+      Twin twin, VarkaSlotTable inputs, VarkaSlotTable literals, DeclineSink sink) {
+    if (twin.cuts()) {
+      return micros(twin.operand(), inputs, literals, sink).map(m -> zeroWhereValid(m, sink));
+    }
+    Optional<VarkaVectorIR> nanos =
+        word(twin.operand(), VarkaDerivedKind.NANOS_WITHIN_MICRO, inputs, literals, sink);
+    if (twin.by() == null || isKnown(twin.by())) {
+      return nanos;
+    }
+    Optional<VarkaVectorIR> by = VarkaNodeCompiler.compileNode(twin.by(), inputs, literals, sink);
+    // A bitwise node is null where either side is.
+    return nanos.flatMap(n -> by.map(q -> new BitOp(BitOpKind.OR, n, zeroWhereValid(
+        q.laneType() == LaneType.INT ? new WidenLane(q, LaneType.LONG) : q, sink))));
+  }
+
+  /** Whether {@code e} is a constant that is not null. */
+  private static boolean isKnown(Expression e) {
+    if (!e.foldable()) {
+      return false;
+    }
+    try {
+      return e.eval(null) != null;
+    } catch (RuntimeException raised) {
+      return false;
+    }
+  }
+
+  /** 0 on the rows where {@code value} is valid, null on the others: both words share a null. */
+  private static VarkaVectorIR zeroWhereValid(VarkaVectorIR value, DeclineSink sink) {
+    return new BitOp(BitOpKind.AND, value, sink.longSlot(0));
   }
 
   /**
@@ -504,6 +600,7 @@ final class VarkaNanosCompiler {
           + "): no kernel makes a nanosecond timestamp of this cast as it stands";
       case If _, CaseWhen _, Greatest _, Least _ -> VarkaZonedDeclines.notYet(
           e.nodeName() + " of a nanosecond timestamp", 699);
+      case TimeBucket _ -> VarkaZonedDeclines.notYet("time_bucket of a nanosecond timestamp", 673);
       default -> VarkaZonedDeclines.notYet(e.nodeName() + " of a nanosecond timestamp", 675);
     };
   }
