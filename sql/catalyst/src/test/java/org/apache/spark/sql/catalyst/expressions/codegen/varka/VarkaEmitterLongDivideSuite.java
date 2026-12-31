@@ -195,6 +195,16 @@ public final class VarkaEmitterLongDivideSuite {
       return answers(new LongBatch(n, nulls, data, false));
     }
 
+    /**
+     * Whether the kernel answers a batch of the pairs alone. With no null in it the body for such
+     * batches runs, which the zero divisors under the nulls of {@link #answers(long[], long[])}
+     * decline under ANSI.
+     */
+    boolean answersWithoutNulls(long[] as, long[] bs) {
+      return answers(new LongBatch(as.length, new boolean[2][as.length],
+          new long[][] {as.clone(), bs.clone()}, false));
+    }
+
     private boolean answers(LongBatch batch) {
       return VarkaKernelChecks.runAndCompareLong(name, emitted.className(), emitted.bytes(),
           plan.outputs(), batch.data().length,
@@ -341,6 +351,8 @@ public final class VarkaEmitterLongDivideSuite {
           }
         }
         assertTrue(k.answers(as, quiet), k.name() + ": declined with nothing to raise");
+        assertTrue(k.answersWithoutNulls(as, quiet),
+            k.name() + ": declined with nothing to raise and no null");
       }
     }
   }
@@ -395,6 +407,10 @@ public final class VarkaEmitterLongDivideSuite {
           assertEquals(!ansi, k.answers(new long[] {5, 6, -7}, new long[] {3, 0, 2}), k.name());
           assertEquals(!ansi || op != Op.DIV,
               k.answers(new long[] {5, Long.MIN_VALUE, -7}, new long[] {3, -1, 2}), k.name());
+          assertEquals(!ansi,
+              k.answersWithoutNulls(new long[] {5, 6, -7}, new long[] {3, 0, 2}), k.name());
+          assertEquals(!ansi || op != Op.DIV, k.answersWithoutNulls(
+              new long[] {5, Long.MIN_VALUE, -7}, new long[] {3, -1, 2}), k.name());
         }
       }
     }

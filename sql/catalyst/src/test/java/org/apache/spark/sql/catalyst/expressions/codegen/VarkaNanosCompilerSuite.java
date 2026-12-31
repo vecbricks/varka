@@ -623,6 +623,11 @@ public final class VarkaNanosCompilerSuite {
     assertThrows(IllegalArgumentException.class, () -> new CompiledVarkaProjection(
         List.of(micros, micros), List.of(NTZ9, DataTypes.LongType), List.of(0), List.of(),
         List.of(), List.of(), List.of(), List.of(), List.of()));
+    var root = new ColumnRef(0, LaneType.LONG);
+    var one = assertThrows(IllegalArgumentException.class, () -> new CompiledVarkaProjection(
+        List.of(root, root), List.of(NTZ9, NTZ9, DataTypes.LongType), List.of(0), List.of(),
+        List.of(), List.of(), List.of(), List.of(), List.of()));
+    assertTrue(one.getMessage().contains("2 outputs for 3 types"), one.getMessage());
   }
 
   @Test

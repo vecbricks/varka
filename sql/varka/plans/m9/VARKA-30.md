@@ -576,9 +576,12 @@ The constant forms are deeper than the one `IntDivide` they replace: 3 levels fo
 `pmod(pmod(i, -7), -5) + l`, can pass the automatic chain cap and stay on the row engine
 (29 December 2026, from the review; accepted, since the nesting is rare and the answers stay right).
 
-Owed: the generated files (`coverage.json`, the docs blocks, `VARKA-612-refused.txt`), the census's
-curated claims (`%`, `mod`, `pmod`, `try_mod` fused for `byte`, `short` and `int`, `div` for the
-three as derived), which wait for `coverage.json`, the four opt-in `SMALLINT` sweeps' times, the
+The census claims `%`, `mod`, `pmod` and `try_mod` for `byte`, `short`, `int` and in part `bigint`,
+and `div` for `bigint` alone, in part: Spark casts the operands of `div` to `BIGINT`, so its narrow
+forms are no cells of the census.
+
+Owed: the generated files (`coverage.json`, the docs blocks, `VARKA-612-refused.txt`), the four
+opt-in `SMALLINT` sweeps' times, the
 baseline's results files, `VarkaIntegralDivisionBenchmark`, `int_divide.smt2`, the cost refit, a
 fuzz-grammar draw and 30b.
 
@@ -668,6 +671,8 @@ of the row path for `%` and `div`, one `idiv` a row there, and less for `pmod`. 
 about the speed of this form is made; the default is on without it, by the mechanism alone, and
 the switch until then is `spark.sql.codegen.varka.emit.useAVX=2`. Owed too: the generated files
 (the emitted bytes, `emitter.md` and the reach reports, the docs blocks, `VARKA-612-refused.txt`).
+Owed as well: a run on an aarch64 host. NEON has two long lanes, no 64-bit multiply and no mask
+of its own, so the form's speed there is not the x86 host's; the row path may win.
 
 **30b2's test follow-up** (31 December 2026), built on `varka-30b2-tests-r2`, stacked on 30b2, as
 30a4's was:
@@ -678,7 +683,8 @@ the switch until then is `spark.sql.codegen.varka.emit.useAVX=2`. Owed too: the 
 - `VarkaIntDivideCompiledSuite` runs its histories at both lanes, a test each, so C2 code warmed
   on other values meets a zero divisor and `Long.MIN_VALUE` by -1; `quiet-guard` has that pair as
   an edge of its own for the ANSI `div`. On a host without the conversions the long lane's answers
-  are compared and its tier is not waited for.
+  are compared and its tier is not waited for. The float route that a `TINYINT` or `SMALLINT`
+  division takes has no compiled check: the emitter suite holds its answers in kernels run once.
 - `VarkaIntegralDivisionBaselineQueriesSuite` plans every section at levels -1, 2 and 3. The shared
   sessions leave the level unknown, so before this no `BIGINT` section by a column was planned
   fused there. At level 3 the `BIGINT` sections' answers are compared as well.

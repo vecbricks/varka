@@ -341,7 +341,8 @@ private[sql] class VarkaColumnarToRowEvaluatorFactory(
     // The alternative (assembling a full output batch and reading it back) materialises the
     // residual columns into vectors for nothing; the head-to-head in `VARKA-12.md` 5
     // measured it at 0.5x-0.7x Janino end to end, which this shape recovers.
-    // None when every entry fuses: the fused batch is then the output, column for column.
+    // None when every entry fuses in one kernel, each at its own position: the fused batch is then
+    // the output, column for column.
     private lazy val mergeProjection: Option[UnsafeProjection] =
       kernels.partialPlan.toScala.flatMap { partial =>
         // Every entry the one kernel's, each at its own position: the fused batch is the output,
@@ -477,7 +478,7 @@ private[sql] class VarkaColumnarToRowEvaluatorFactory(
               val joined = new JoinedRow
               () => merge(joined(inputRows.next(), fusedRows.next()))
             case None if blockWriter != null =>
-              // Every entry fused: the fused batch is the whole output.
+              // Every entry fused at its own position: the fused batch is the whole output.
               writer = blockWriter
               writer.begin(batch)
               null

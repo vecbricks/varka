@@ -258,8 +258,14 @@ widens to a sub-day interval and becomes timestamp arithmetic instead:
   `DIVIDE_BY_ZERO`. Over a `BIGINT` they are lowered by a non-zero literal: a
   batch with a dividend of `2^52` or more in magnitude is the row engine's,
   unless the literal is a power of two. By a `BIGINT` column they are lowered on a
-  CPU with AVX512DQ, and on aarch64, and stay on the row engine elsewhere. The
-  64-bit, narrow and floating arithmetic are families of their own (What fuses, by type).
+  CPU with AVX512DQ, and on aarch64, and stay on the row engine elsewhere; under
+  ANSI `Long.MIN_VALUE DIV -1` declines the batch as well. On an x86 host whose
+  64-bit vectors have two lanes, a `BIGINT` division by a column stays on the row
+  engine, and so does one by a literal that is not a power of two, unless the
+  dividend is known to be below `2^52` and the CPU has AVX512DQ. Under ANSI a
+  `DIV` of two `INT`, `SMALLINT` or `TINYINT` columns stays there too, since its
+  answer is a `BIGINT`, and so does `l DIV -1`. The 64-bit, narrow and floating
+  arithmetic are families of their own (What fuses, by type).
 * Common subtrees shared *across* outputs are computed once per lane group
   (DAG-CSE), which no per-row engine can keep in a vector register.
 
@@ -319,10 +325,10 @@ A form is *fused* where the compiler fuses it at emit level 2, the level an x86 
 | Type | Lanes | Entries | Fused | In part | Left, by need | Declined | Coverage rows |
 | :--- | :--- | ---: | ---: | ---: | :--- | ---: | :--- |
 | `BooleanType` (`bool`) | bitmap | 40 | 32 | 3 | plumbing 2, semantics 3 | 0 | 45 |
-| `ByteType` (`byte`) | BYTE, INT | 81 | 65 | 0 | semantics 16 | 0 | 78 |
-| `ShortType` (`short`) | SHORT, INT | 81 | 65 | 0 | semantics 16 | 0 | 78 |
-| `IntegerType` (`int`) | INT | 100 | 82 | 0 | semantics 18 | 0 | 177 |
-| `LongType` (`bigint`) | LONG | 91 | 73 | 3 | semantics 15 | 0 | 139 |
+| `ByteType` (`byte`) | BYTE, INT | 81 | 69 | 0 | semantics 12 | 0 | 78 |
+| `ShortType` (`short`) | SHORT, INT | 81 | 69 | 0 | semantics 12 | 0 | 78 |
+| `IntegerType` (`int`) | INT | 100 | 86 | 0 | semantics 14 | 0 | 177 |
+| `LongType` (`bigint`) | LONG | 91 | 73 | 8 | semantics 10 | 0 | 139 |
 | `FloatType` (`float`) | FLOAT | 65 | 51 | 3 | plumbing 1, semantics 10 | 0 | 82 |
 | `DoubleType` (`double`) | DOUBLE | 101 | 87 | 3 | semantics 11 | 0 | 136 |
 | `DecimalType` (`dec`) | LONG, words per value: 1 to precision 18, 2 to precision 38 | 72 | 29 | 19 | plumbing 1, semantics 23 | 3 | 234: 110 to precision 18, 124 at precision 19 to 38 |
@@ -343,7 +349,7 @@ One row per section of Spark's function registry, and per family of the operator
 | :--- | ---: | ---: | ---: | ---: | :--- | :--- |
 | conditional | 11 | 2 | 11 | 1 | float, dec, ntz_ns, ltz_ns | 329, 331, 338, 341, 348, 359, 656, 699, 778 |
 | predicate | 16 | 5 | 16 | 1 | bool, dec, ntz_ns, ltz_ns | 329, 331, 333, 334, 336, 338, 341, 347, 348, 359, 497, 656, 699 |
-| math | 62 | 44 | 54 | 4 | bool, byte, short, int, bigint, float, double, dec, time, ym, dt, ntz_ns, ltz_ns | 30, 95, 103, 104, 329, 330, 341, 342, 344, 346, 348, 349, 351, 359, 361, 362, 363, 577, 656, 699 |
+| math | 62 | 44 | 58 | 9 | bool, byte, short, int, bigint, float, double, dec, time, ym, dt, ntz_ns, ltz_ns | 30, 95, 103, 104, 329, 330, 341, 342, 344, 346, 348, 349, 351, 359, 361, 362, 363, 577, 656, 699 |
 | bitwise | 13 | 13 | 13 | 0 |  |  |
 | datetime | 57 | 13 | 52 | 1 | byte, short, int, bigint, dec, ym, ltz, ntz_ns, ltz_ns | 103, 329, 339, 340, 343, 351, 657, 664, 667, 668, 670, 672, 673, 675, 699 |
 | hash | 2 | 0 | 2 | 2 | dec, ntz_ns, ltz_ns | 337, 359, 368, 667, 699 |
@@ -3029,9 +3035,10 @@ VARKA-22 extends the account to the SQL UI and to JDK Flight Recorder:
   own status bit (`VarkaFusedKernel`: day producer, month count,
   `make_date`, int overflow, re-armed day range, value range,
   `STATUS_DECIMAL_SLOT` for a decimal column's slot that holds no value of
-  its type, `STATUS_DIVIDE_BY_ZERO` for a division or remainder by zero under
-  ANSI, `STATUS_ROUNDING_BAND` for a `round`, `bround` or `truncate` of a
-  double in its scale's declined band, `STATUS_REMAINDER_BAND` for a floating remainder whose
+  its type, `STATUS_DIVIDE_BY_ZERO` for a division or remainder by zero and
+  for `Long.MIN_VALUE DIV -1` under ANSI, `STATUS_ROUNDING_BAND` for a
+  `round`, `bround` or `truncate` of a double in its scale's declined band,
+  `STATUS_REMAINDER_BAND` for a floating remainder whose
   quotient reaches `2^53`), above them the evaluator's own
   (input bound, derived input), and the debug line and the `Fallback` event
   carry the word. A loop method whose guards share one
@@ -3406,7 +3413,7 @@ cast) have no switch. The coverage table's *Switches* column names each row's.
 | `spark.sql.codegen.varka.reproduction.enabled` | `true` | VARKA-315. A kernel class that fails to verify or define, an exception inside a kernel, or a memory-sanitizer violation writes one reproduction file, which `dev/varka_emit.sh --replay` runs again outside Spark (Telemetry and debuggability). The failure is handled as without it. |
 | `spark.sql.codegen.varka.reproduction.directory` | (none) | Where reproduction files go on the failing JVM; unset, `varka-reproductions` under its `java.io.tmpdir`. Created owner-only, since a file can hold a batch of the query's data. |
 | `spark.sql.codegen.varka.reproduction.maxBatchBytes` | `16m` | The most bytes of a failing batch's values a reproduction file holds; a larger batch keeps its row count, null counts and buffer sizes, and a replay runs a synthetic batch of that shape. `0` never writes values. |
-| `spark.sql.codegen.varka.emit.useAVX` | `-2` | The `-XX:UseAVX` level the emitter lowers for where a lowering depends on it (VARKA-121): `3` or above takes a 64-bit division through double lanes, `2` the magic-number form, because the converts do not become instructions without AVX512DQ. `-2` resolves it from the driver's JVM (VARKA-538): level `2` where HotSpot's feature list lacks AVX512DQ and the preferred `LongVector` species, which `-XX:MaxVectorSize` caps, is at least 256 bits wide (on the EPYC 7763 the magic form was ten to twenty times faster at 256 bits and about half as fast at 128), `3` on an x86 host whose list holds AVX512DQ and on an aarch64 host, whose matcher lowers both 64-bit conversions to instructions (VARKA-584), the emitter's default otherwise or where the list cannot be read (it needs `--add-exports=java.base/jdk.internal.vm.vector=ALL-UNNAMED`, which Spark's module options carry); the driver's host decides for the whole plan, and on a mixed cluster both forms are correct. `-1` leaves the emitter's own default, which is deliberately not the host's level so the shape hashes and the committed bytes describe no one machine; the Varka test sessions pin it. An explicit level wins over the host, and the level is part of the shape hash, so a session at a level emits and caches its own classes. |
+| `spark.sql.codegen.varka.emit.useAVX` | `-2` | The `-XX:UseAVX` level the emitter lowers for where a lowering depends on it (VARKA-121): `3` or above takes a 64-bit division through double lanes, `2` the magic-number form, because the converts do not become instructions without AVX512DQ. A `BIGINT` division by a column fuses at `3` or above alone. `-2` resolves it from the driver's JVM (VARKA-538): level `2` where HotSpot's feature list lacks AVX512DQ and the preferred `LongVector` species, which `-XX:MaxVectorSize` caps, is at least 256 bits wide (on the EPYC 7763 the magic form was ten to twenty times faster at 256 bits and about half as fast at 128), `3` on an x86 host whose list holds AVX512DQ and on an aarch64 host, whose matcher lowers both 64-bit conversions to instructions (VARKA-584), the emitter's default otherwise or where the list cannot be read (it needs `--add-exports=java.base/jdk.internal.vm.vector=ALL-UNNAMED`, which Spark's module options carry); the driver's host decides for the whole plan, and on a mixed cluster both forms are correct. `-1` leaves the emitter's own default, which is deliberately not the host's level so the shape hashes and the committed bytes describe no one machine; the Varka test sessions pin it. An explicit level wins over the host, and the level is part of the shape hash, so a session at a level emits and caches its own classes. |
 | `spark.sql.codegen.varka.cache.maxEntries` | `100` | Static (VARKA-18). Capacity of the JVM-wide cache of loaded fused-kernel classes, keyed on the kernel's structural shape; the least recently used class is released on eviction, bounding Metaspace by this size. `0` restores the per-task emit-and-unload lifecycle. |
 | `spark.sql.codegen.varka.warmup.enabled` | `true` | VARKA-212. When true, a newly emitted kernel serves no batch until C2 has compiled it: the shape's batches take the per-row path while a background thread runs the kernel on a copy of the first batch, and every task of the shape switches to the kernel once it runs without allocating. When false, a new kernel serves batches from the first and runs interpreted until enough batches have gone through it. |
 | `spark.sql.codegen.varka.cachedRange.enabled` | `true` | When true, a columnar scan of the Arrow cache attaches to each `TIMESTAMP` and `TIMESTAMP_NTZ` column vector the least and greatest value of the cached batch, from the batch's statistics, and a kernel that needs a batch's range takes it from there in place of a pass over the column. No expression's answer depends on it. |
@@ -3425,7 +3432,7 @@ coverage table, and regenerated by the same command:
 | `spark.sql.codegen.varka.family.time.enabled` | `true` | The time family: the TIME functions (hour, minute, second, time_trunc, time_diff, the conversions to and from micros and millis, a time plus a day-time interval), the casts to TIME and to a day-time interval, the casts of a TIME to an integral type, hour, minute, second and extract(SECOND) of a TIMESTAMP_NTZ, make_timestamp_ntz(date, time) and the cast of a TIME to TIMESTAMP_NTZ, TIMESTAMP_NTZ minus TIMESTAMP_NTZ, a TIMESTAMP_NTZ plus or minus a day-time interval, timestampadd of a TIMESTAMP_NTZ by a unit from a microsecond to a week, time_bucket of a TIMESTAMP_NTZ by a day-time width, timestamp_seconds, timestamp_millis, timestamp_micros, unix_seconds, unix_millis and unix_micros, and the casts between a TIMESTAMP and an integral type. |
 | `spark.sql.codegen.varka.family.predicate.enabled` | `true` | The predicate family: the comparisons, IN over dates and year-month intervals, IS NULL and IS NOT NULL, AND, OR and NOT, wherever they sit: a filter's predicates, so that no filter fuses, and the conditions of IF and CASE WHEN. |
 | `spark.sql.codegen.varka.family.condition.enabled` | `true` | The condition family: the conditionals IF, CASE WHEN and coalesce (the comparisons in their conditions are the predicate family's). |
-| `spark.sql.codegen.varka.family.intArithmetic.enabled` | `true` | The int arithmetic family: +, -, * and unary minus over int, bigint, tinyint and smallint operands and abs over bigint and the narrow two, checked under ANSI, %, try_mod, pmod and div over int, tinyint and smallint operands, a zero divisor null or raised by the row engine, greatest and least, the casts between int and bigint, and a tinyint or smallint widened to int. |
+| `spark.sql.codegen.varka.family.intArithmetic.enabled` | `true` | The int arithmetic family: +, -, * and unary minus over int, bigint, tinyint and smallint operands and abs over bigint and the narrow two, checked under ANSI, %, try_mod, pmod and div over int, bigint, tinyint and smallint operands, a zero divisor null or raised by the row engine, greatest and least, the casts between int and bigint, and a tinyint or smallint widened to int. |
 | `spark.sql.codegen.varka.family.floatingArithmetic.enabled` | `true` | The floating arithmetic family: +, -, *, unary minus and abs over double and float operands, and /, try_divide, sqrt, signum, degrees and radians over double ones, signum over year-month and day-time intervals too, a zero divisor null under LEGACY and TRY and raised by the row engine under ANSI, and the canonicalisation of a double or float key (NormalizeNaNAndZero: -0.0 to 0.0, every NaN to the canonical NaN). |
 | `spark.sql.codegen.varka.family.floatingCast.enabled` | `true` | The floating casts family: the casts to float from tinyint, smallint, int, bigint and boolean, to double from tinyint, smallint, int, bigint and boolean, and between float and double, and from float and double to tinyint, smallint, int and bigint (ANSI declines a batch holding a value past the type, TRY nulls it, LEGACY wraps or saturates); a cast between bigint and float or double at the default emit level is left to the row engine: a session naming a level fuses the bigint ones (level 3 in one instruction, below it by exact AVX2 forms), as does one asking for the host's on a CPU whose features are read: aarch64, or x86 with AVX512DQ or a long species of 256 bits or more; and the casts between a TIMESTAMP and float or double, which hold such a cast. |
 | `spark.sql.codegen.varka.family.integralCast.enabled` | `true` | The integral cast family: the casts among tinyint, smallint, int, bigint and boolean that the int arithmetic family does not hold: the narrowings to tinyint and smallint (wrapping, or checked under ANSI), a tinyint or smallint widened to smallint or bigint, a number cast to boolean and a boolean cast to a number, and the casts between a TIMESTAMP and boolean. |

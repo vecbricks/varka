@@ -844,17 +844,14 @@ public final class VarkaCompiledCheck {
         if (g.reason() != Analysis.Refusal.DIVIDE_BY_ZERO) {
           continue;
         }
-        VarkaVectorIR by = switch (g.node()) {
-          case IntDivide n -> n.divisor();
-          case VarkaIntNodes.IntArith n -> n.right();
-          default -> null;
-        };
+        VarkaVectorIR by = g.node() instanceof IntDivide n ? n.divisor()
+            : g.node() instanceof VarkaIntNodes.IntArith n ? n.right() : null;
         if (by instanceof VarkaLeafNodes.ColumnRef divisor) {
           int col = divisor.ordinal();
           long zero = switch (divisor.lane()) {
             case DOUBLE -> Long.MIN_VALUE;
             case FLOAT -> Integer.MIN_VALUE;
-            default -> 0L;
+            case BYTE, SHORT, INT, LONG -> 0L;
           };
           long[] row = template.clone();
           row[col] = zero;

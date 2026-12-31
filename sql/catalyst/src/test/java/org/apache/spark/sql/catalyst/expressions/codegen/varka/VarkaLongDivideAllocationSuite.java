@@ -59,8 +59,14 @@ public final class VarkaLongDivideAllocationSuite {
   /** How long C2 has to compile a kernel before its least reading is taken as its last. */
   private static final long COMPILE_NANOS = 30_000_000_000L;
 
-  /** How long a form that allocates is driven: long enough for C2 to have compiled its loop. */
+  /** How long a form that allocates is driven at the least, and until C2 code of it is in use. */
   private static final long CONTROL_NANOS = 3_000_000_000L;
+
+  /** Whether the code list holds C2 code in use for a method of {@code className}. */
+  private static boolean compiledByC2(String className) {
+    return VarkaTierWitness.parse(VarkaTierWitness.readCodeList(), className).stream()
+        .anyMatch(e -> e.inUse() && e.level() == 4);
+  }
 
   private static void assumeTwoLanes() {
     assumeTrue(VarkaAllocationSampler.supported(), "no per-thread allocation counter");
@@ -71,7 +77,8 @@ public final class VarkaLongDivideAllocationSuite {
 
   /**
    * The least a round of {@link #CALLS} batches allocated under {@code options}, over rounds that
-   * end at the first one under a byte a row, or after {@code nanos}.
+   * end at the first one under a byte a row, or after {@code nanos} once a round has run with C2
+   * code of the kernel in use. A kernel C2 has not compiled in {@link #COMPILE_NANOS} fails.
    */
   private static long leastAllocated(VarkaEmitOptions options, long divisor, long nanos) {
     List<VarkaVectorIR> roots = List.of(new ConstDivide(new ColumnRef(0, LaneType.LONG), divisor,
@@ -90,7 +97,12 @@ public final class VarkaLongDivideAllocationSuite {
       long scratch = VarkaEmitterTestSupport.scratch(loaded.kernel(), ROWS);
       long least = Long.MAX_VALUE;
       long start = System.nanoTime();
-      while (least >= (long) CALLS * ROWS && System.nanoTime() - start < nanos) {
+      boolean compiled = false;
+      while (least >= (long) CALLS * ROWS
+          && (!compiled || System.nanoTime() - start < nanos)) {
+        compiled = compiledByC2(loaded.kernel().getClass().getName());
+        assertTrue(compiled || System.nanoTime() - start < COMPILE_NANOS,
+            "C2 compiled no method of the kernel in time");
         long before = VarkaAllocationSampler.allocatedBytes();
         for (int i = 0; i < CALLS; i++) {
           assertEquals(0, loaded.kernel().run(src, srcValidity, nullCount, dst, dstValidity,

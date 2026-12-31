@@ -26,6 +26,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCompiledCheck.History;
@@ -39,9 +40,11 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Ove
  * The integral division's edges in C2's code (VARKA-30), at the int lane and at the long one: a
  * zero divisor and the lane's least value by {@code -1}, met by a kernel that was warmed on other
  * values, through the histories of {@link VarkaCompiledCheck}. {@code VarkaEmitterIntDivideSuite}
- * holds the same answers in kernels run once, which no compiler reaches.
+ * holds the same answers at the int lane, and {@code VarkaEmitterLongDivideSuite} at the long one,
+ * in kernels run once, which no compiler reaches. The float route, which a {@code TINYINT} and a
+ * {@code SMALLINT} division take, has no compiled check.
  *
- * <p>A suite and a JVM of its own, since that one emits at several lane counts: once a JVM has met
+ * <p>A suite and a JVM of its own, since those emit at several lane counts: once a JVM has met
  * a second species of a lane, C2 boxes the vectors of every later kernel, which no user's JVM
  * runs. Every kernel here is at the preferred width.
  */
@@ -119,6 +122,7 @@ public final class VarkaIntDivideCompiledSuite {
   }
 
   @Test
+  @Tag(VarkaSuite.C2_CODE)
   @DisplayName("C2 code warmed without the edges answers the least int by -1 and nulls or "
       + "declines a zero divisor")
   public void compiledCodeMeetsTheEdges() {
@@ -127,6 +131,7 @@ public final class VarkaIntDivideCompiledSuite {
   }
 
   @Test
+  @Tag(VarkaSuite.C2_CODE)
   @DisplayName("C2 code warmed without the edges answers Long.MIN_VALUE by -1, or declines it "
       + "for an ANSI div, and nulls or declines a zero divisor")
   public void compiledLongCodeMeetsTheEdges() {

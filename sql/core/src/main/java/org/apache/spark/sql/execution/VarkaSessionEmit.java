@@ -263,8 +263,9 @@ public record VarkaSessionEmit(
    *
    * <p>Such a host resolves to a level rather than to the emitter's default because the default
    * level is unknown, at which the kernel plan declines a {@code BIGINT} conversion to
-   * {@code FLOAT} or {@code DOUBLE} ({@link VarkaEmitOptions#levelUnknown()}); level 3
-   * admits it, lowering both as one {@code convertShape}, and lowers every other node as the
+   * {@code FLOAT} or {@code DOUBLE} ({@link VarkaEmitOptions#levelUnknown()}) and a
+   * {@code BIGINT} division by a value, which converts too; level 3 admits them, lowering each
+   * conversion as one {@code convertShape}, and lowers every other node as the
    * unknown level does, since the emitter reads the level only through
    * {@link VarkaEmitOptions#convertsFallBack()}, which is false at both. Its key renders the
    * level, so such a session caches its classes apart from the default's, with the same bytes.
@@ -286,11 +287,13 @@ public record VarkaSessionEmit(
       LOG.warn("Varka could not read this JVM's CPU features (" + host.failure() + "), so "
           + "spark.sql.codegen.varka.emit.useAVX=-2 keeps the emitter's default level: a 64-bit "
           + "constant division keeps the conversion form, which falls back to Java on a CPU "
-          + "without AVX512DQ, and a BIGINT cast to FLOAT or DOUBLE declines. The likely cause "
+          + "without AVX512DQ, and a BIGINT cast to FLOAT or DOUBLE declines. A BIGINT division "
+          + "by a column declines too. The likely cause "
           + "is a JVM started without "
           + "--add-exports=java.base/jdk.internal.vm.vector=ALL-UNNAMED, which Spark's launcher "
           + "adds. An explicit level fuses those casts without the read: 2 by their exact AVX2 "
-          + "forms, with the magic division, and 3 as one instruction on a CPU with AVX512DQ.");
+          + "forms, with the magic division, and 3 as one instruction on a CPU with AVX512DQ. "
+          + "Only 3 fuses the division by a column.");
     }
     if (host.conversionsFallBack()) {
       return host.longBits() >= MAGIC_MIN_LONG_BITS
