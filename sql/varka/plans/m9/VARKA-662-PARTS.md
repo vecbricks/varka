@@ -614,6 +614,22 @@ which shows a class undecided at 512 bits, does it by an R1 with no reading. P1 
 runners. The part ends with the outcome written here as section 11, the predictions scored, and the row's **Done**. The tool can be written on made-up
 files in JMH's format once 662a fixes the rows' names.
 
+*31 December 2026:* the tool is built on `varka-662e-costs`, before the readings. Section 11 has
+the steps that are left. What this section and appendix D leave open, and the tool settles:
+
+- **It holds the names of the 74 loops** (36 and 38 methods), as `main` of vechrono has them at
+  `ca04924f7`, and reads form, arrival, operation and body from each. A file with a loop missing,
+  unknown, twice or without its allocation is refused. So are files of two commits, one run given
+  twice, and a width whose two runs are not two or differ in CPU, JDK, vectors or command.
+- **A body has a word, not a layout's letter:** `R1`, `R1 narrow`, `R1 scalar`.
+- **A loop is a fallback where either run allocated a byte a value or more**, since a loop that
+  only sometimes compiles to vectors is no default.
+- **An arriving line reads both ways:** the form, or R1, wins by the band, or a tie goes to R1.
+- **`rule` also prints** a line `out` for R3 or R4 (section 7, item 3), the fallbacks, and each loop
+  whose two runs lie the band apart. Predictions 1, 2 and 4 are read from the `default` and
+  `arriving` lines, prediction 3 from `fallbacks`.
+- **Its self-test plants its own faults:** 34 edits of the tool, each of which must fail a check.
+
 ## 7. The decision rule, as it stands now
 
 `VARKA-662.md` 4.10 holds, steps 1 to 6, with these changes:
@@ -715,3 +731,23 @@ correction. Row 699's plan takes the second for two lanes.
    **Answered on 30 December 2026: (a).**
 2. *Question 4 of `VARKA-662.md` section 15*, which division the study times, lost both its
    candidates (section 3). The recommendation: withdraw it.
+
+## 11. The outcome
+
+**Not written: it waits for the six files of 662c.** No number stands here before then. The steps,
+from this repository's root with a fetched clone of vechrono at `../vechrono`:
+
+1. The table, then its check. `<f1>` to `<f6>` are the names 662c's files got:
+
+       dev/varka_nanos_costs.py table origin/main:bench/results/<f1> ... origin/main:bench/results/<f6>
+       dev/varka_nanos_costs.py check origin/main:bench/results/<f1> ... origin/main:bench/results/<f6>
+
+2. The rule's text, in a results file that `dev/varka_quote_check.py` reads:
+
+       dev/varka_nanos_costs.py rule > sql/varka/plans/m9/results/VARKA-662-rule.txt
+
+3. This section, in place of this text: that output as an indented block, citing the file; the
+   reason for each `undecided`; and "Row 699 builds R1, R3 and R4 in the order <the `order` line>,
+   and R2 for <the `r2` line>".
+4. The four predictions of section 7, each held or missed with the line that says so.
+5. The row's state, **Done**, in `rows/662.md`.
