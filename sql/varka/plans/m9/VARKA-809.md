@@ -239,4 +239,4 @@ last pairs every JVM of the head was slower than every JVM of the base at both w
 not known is how much of that is this row's, since the pairs hold every change merged between their
 two commits, and most Varka rows moved with it at the default width. A pair of this change alone,
 over the larger table that `VARKA-812.md` 9 asks for and with a case for `year(date_add(d, i))`,
-would settle it. No row holds that yet.
+would settle it. No row holds that yet: whether to file one is a question for the lead.

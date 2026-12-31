@@ -104,8 +104,7 @@ the suite's name in backticks, the word case, and the case's whole name in doubl
   fallback, compiled on the executor, must raise with the query's context. So must that of
   `make_ym_interval` over int columns (`makeInterval` there). It also still works
   around the old behaviour: the same class declines `DivideYMInterval` by `-1`, and
-  `DivideDTInterval` by `-1` or by a decimal under one, for a reason that is gone. Row 873 of
-  milestone 9 ends that.
+  `DivideDTInterval` by `-1` or by a decimal under one, for a reason that is gone.
 * **Pin.** `VarkaFloatingLaneSuite` case "ym / x by a zero divisor raises
   INTERVAL_DIVIDED_BY_ZERO with the query's context, and past the int Guava's error, as the row
   engine does", and `VarkaFloatingLaneSuite` case "dt / x by a zero divisor raises
@@ -116,7 +115,7 @@ the suite's name in backticks, the word case, and the case's whole name in doubl
   declines its batch". Each requires `== SQL` in the error of the fallback and compares it with
   Spark's.
 * **When upstream changes it.** The cases fail. The fused forms then raise an error that is
-  not Spark's: decline them until the context is kept again. Row 672 lifts the three declines,
+  not Spark's: decline them until the context is kept again. Row 873 lifts the three declines,
   which no run has yet shown to raise with the context.
 
 ## 6. Special datetime strings cast to nanosecond timestamps (SPARK-61538)
