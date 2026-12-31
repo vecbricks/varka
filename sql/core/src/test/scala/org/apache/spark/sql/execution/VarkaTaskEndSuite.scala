@@ -21,19 +21,18 @@ import java.util.concurrent.{CountDownLatch, TimeUnit}
 
 import org.apache.arrow.vector.DecimalVector
 import org.apache.logging.log4j.Level
-import org.mockito.ArgumentMatchers.anyInt
-import org.mockito.Mockito.{doAnswer, mock}
 
-import org.apache.spark.{PartitionEvaluatorFactory, TaskContext}
+import org.apache.spark.TaskContext
 import org.apache.spark.sql.QueryTest
+import org.apache.spark.sql.catalyst.InternalRow
 import org.apache.spark.sql.catalyst.expressions.{Alias, AttributeReference, DateAdd, LessThan, Literal, NamedExpression}
-import org.apache.spark.sql.execution.metric.SQLMetrics
+import org.apache.spark.sql.execution.metric.{SQLMetric, SQLMetrics}
 import org.apache.spark.sql.execution.varka.VarkaBatchLedger
 import org.apache.spark.sql.execution.vectorized.OnHeapColumnVector
 import org.apache.spark.sql.test.SharedSparkSession
 import org.apache.spark.sql.types.{DateType, DecimalType}
 import org.apache.spark.sql.util.ArrowUtils
-import org.apache.spark.sql.vectorized.{ArrowColumnVector, ColumnarBatch, ColumnVector}
+import org.apache.spark.sql.vectorized.{ArrowColumnVector, ColumnarBatch}
 
 /**
  * What the Varka nodes do when their task ends while another thread still reads their rows, as the
@@ -48,16 +47,26 @@ class VarkaTaskEndSuite extends QueryTest with SharedSparkSession {
 
   private def metric = SQLMetrics.createMetric(sparkContext, "metric")
 
-  private def projection(entry: NamedExpression) = new VarkaProjectEvaluatorFactory(
-    Seq(entry), Seq(attrD), offHeapColumnVectorEnabled = true, classDumpDirectory = None,
-    metric, metric, VarkaExecMetrics.NONE)
+  private def projection(
+      entry: NamedExpression, metrics: VarkaExecMetrics = VarkaExecMetrics.NONE) =
+    new VarkaProjectEvaluatorFactory(
+      Seq(entry), Seq(attrD), offHeapColumnVectorEnabled = true, classDumpDirectory = None,
+      metric, metric, metrics)
 
-  private def filter = new VarkaFilterEvaluatorFactory(
-    dLess10, Seq(attrD), offHeapColumnVectorEnabled = true, classDumpDirectory = None,
-    metric, metric, VarkaExecMetrics.NONE)
+  private def projectionToRow(metrics: VarkaExecMetrics) = new VarkaColumnarToRowEvaluatorFactory(
+    Seq(added), Seq(attrD), offHeapColumnVectorEnabled = true, classDumpDirectory = None,
+    metric, metric, metrics)
 
-  private def count = new VarkaFilterCountEvaluatorFactory(
-    dLess10, Seq(attrD), classDumpDirectory = None, metric, metric, metric, VarkaExecMetrics.NONE,
+  private def filter(metrics: VarkaExecMetrics = VarkaExecMetrics.NONE) =
+    new VarkaFilterEvaluatorFactory(
+      dLess10, Seq(attrD), offHeapColumnVectorEnabled = true, classDumpDirectory = None,
+      metric, metric, metrics)
+
+  private def filterToRow(metrics: VarkaExecMetrics = VarkaExecMetrics.NONE) =
+    new VarkaFilterToRowEvaluatorFactory(dLess10, Seq(attrD), None, None, metric, metric, metrics)
+
+  private def count(metrics: VarkaExecMetrics) = new VarkaFilterCountEvaluatorFactory(
+    dLess10, Seq(attrD), classDumpDirectory = None, metric, metric, metric, metrics,
     VarkaSessionEmit.DEFAULTS, warmupEnabled = false, wholeCondition = None,
     readsArrowCache = false, fallbackEliminates = false)
 
@@ -130,7 +139,10 @@ class VarkaTaskEndSuite extends QueryTest with SharedSparkSession {
         while (end.isAlive && !waits && System.nanoTime() < deadline) Thread.sleep(1)
         val waited = waits
         resume.countDown()
-        Seq(reader, end).foreach(_.join())
+        Seq(reader, end).foreach { thread =>
+          thread.join(TimeUnit.SECONDS.toMillis(60))
+          assert(!thread.isAlive, thread.getStackTrace.mkString(s"${thread.getName}: ", "\n", ""))
+        }
         assert(failure === null)
         assert(waited, "the end of the task did not wait, or did not log it")
         assert(inputFreed)
@@ -143,14 +155,19 @@ class VarkaTaskEndSuite extends QueryTest with SharedSparkSession {
 
   test("the end of a task waits for work on its memory, and refuses later work") {
     val ledger = new VarkaBatchLedger
+    var next = true
     endTaskDuring { pause =>
       ledger.whileOpen { () =>
         val buffer = ledger.allocator().buffer(1024)
         pause()
+        assert(!ledger.hasEnded, "the task ended during the work")
         buffer.setLong(0, 1L)
         buffer.close()
       }
+      // At once, as a reader goes from batch to batch, which must not get in before the end.
+      next = ledger.whileOpen(() => ())
     }
+    assert(!next)
     assert(ledger.hasEnded)
     assert(!ledger.whileOpen(() => fail("ran after the task")))
   }
@@ -188,24 +205,32 @@ class VarkaTaskEndSuite extends QueryTest with SharedSparkSession {
     }
   }
 
-  test("the end of a task waits for the batch each columnar node works on") {
-    // A mock, since the test must stop the node in the middle of a batch: a column that is not
-    // Arrow is read by the row path, and this one's first value comes once the task is ending.
-    def check(factory: PartitionEvaluatorFactory[ColumnarBatch, _]): Unit = {
-      endTaskDuring { pause =>
-        val column = mock(classOf[ColumnVector])
-        doAnswer { _ => pause(); Int.box(5) }.when(column).getInt(anyInt())
-        factory.createEvaluator().eval(0, Iterator(new ColumnarBatch(Array(column), 1))).next()
-      }
+  test("the end of a task waits for the batch each node works on") {
+    // Each node adds to this metric when its kernel has run and its batch is still in hand. A
+    // node that gives rows is asked only for whether it has one, which computes the batch.
+    def check(work: (VarkaExecMetrics, Iterator[ColumnarBatch]) => Any): Unit = withBatches(8) {
+      inputs =>
+        endTaskDuring { pause =>
+          val served = new SQLMetric("sum") {
+            override def add(v: Long): Unit = {
+              pause()
+              super.add(v)
+            }
+          }
+          work(VarkaExecMetrics.builder().varkaBatches(served).build(), inputs.iterator)
+          assert(served.value === 1L, "the kernel did not serve the batch")
+        }
     }
-    check(projection(added))
-    check(filter)
-    check(count)
+    check((metrics, in) => projection(added, metrics).createEvaluator().eval(0, in).next())
+    check((metrics, in) => projectionToRow(metrics).createEvaluator().eval(0, in).hasNext)
+    check((metrics, in) => filter(metrics).createEvaluator().eval(0, in).next())
+    check((metrics, in) => filterToRow(metrics).createEvaluator().eval(0, in).hasNext)
+    check((metrics, in) => count(metrics).createEvaluator().eval(0, in).next())
   }
 
   test("a batch that comes after the task takes the row path and leaves nothing open") {
     val nodes = Seq(
-      (projection(added), 11 until 19), (projection(attrD), 8 until 16), (filter, 8 until 10))
+      (projection(added), 11 until 19), (projection(attrD), 8 until 16), (filter(), 8 until 10))
     for ((factory, expected) <- nodes) {
       withBatches(8, 8) { inputs =>
         val inputMemory = ArrowUtils.rootAllocator.getAllocatedMemory
@@ -226,9 +251,7 @@ class VarkaTaskEndSuite extends QueryTest with SharedSparkSession {
 
   test("the row filter reads on after its task") {
     withBatches(8, 64) { inputs =>
-      val factory = new VarkaFilterToRowEvaluatorFactory(
-        dLess10, Seq(attrD), None, None, metric, metric, VarkaExecMetrics.NONE)
-      val rows = factory.createEvaluator().eval(0, inputs.iterator)
+      val rows = filterToRow().createEvaluator().eval(0, inputs.iterator)
       assert(rows.next().getInt(0) === 0)
       TaskContext.get().markTaskCompleted(None)
       assert(rows.map(_.getInt(0)).toSeq === (1 until 10))
@@ -246,11 +269,13 @@ class VarkaTaskEndSuite extends QueryTest with SharedSparkSession {
       val batch = new ColumnarBatch(Array(new ArrowColumnVector(vector)), 1)
       try {
         val kernels = filterKernels(attr, readsArrowCache = true)
-        def read: String = kernels.inputRows(batch).next().getDecimal(0, 5, 2).toDebugString
-        assert(read.contains("compact"))
         kernels.whileOpen(() => ())
+        // Asked for before the ledger's own listener runs, and read after it: added last, this one
+        // runs first. The node's own view is released in between.
+        var late: java.util.Iterator[InternalRow] = null
+        TaskContext.get().addTaskCompletionListener[Unit](_ => late = kernels.inputRows(batch))
         TaskContext.get().markTaskCompleted(None)
-        assert(read.contains("compact"))
+        assert(late.next().getDecimal(0, 5, 2).toDebugString.contains("compact"))
       } finally {
         batch.close()
       }

@@ -64,6 +64,10 @@ public final class VarkaBatchLedger {
   private final WorkLock lock = new WorkLock();
   private boolean endRegistered;
   private boolean ended;
+  /** How many {@link #enter} calls are not yet matched by {@link #exit}; under the lock. */
+  private int working;
+  /** Set as the end of the task starts to wait: it waits for the work in hand and no more. */
+  private volatile boolean ending;
 
   /** As long as {@code TaskContextImpl} waits before it warns of a listener. */
   private static volatile long waitWarnMs = 10_000L;
@@ -113,6 +117,9 @@ public final class VarkaBatchLedger {
     lock.lock();
     try {
       open = !hasEnded();
+      if (open) {
+        working++;
+      }
     } finally {
       if (!open) {
         lock.unlock();
@@ -123,6 +130,7 @@ public final class VarkaBatchLedger {
 
   /** Ends the work a successful {@link #enter} started. */
   public void exit() {
+    working--;
     lock.unlock();
   }
 
@@ -139,20 +147,25 @@ public final class VarkaBatchLedger {
     return true;
   }
 
-  /** Whether the task has ended, and with it every use of its memory. */
+  /**
+   * Whether the task has ended, or waits for this lock to end, and with it every new use of its
+   * memory. Never so between {@link #enter} and {@link #exit}.
+   */
   public boolean hasEnded() {
     // A listener added once the task has completed may run late or never, so the task is asked as
     // well. If it has not completed, the listener that enter() added is in place and waits.
     TaskContext context = TaskContext.get();
     lock.lock();
     try {
-      return ended || (context != null && context.isCompleted());
+      return working == 0 && (ending || ended || (context != null && context.isCompleted()));
     } finally {
       lock.unlock();
     }
   }
 
   private void end() {
+    // The lock is not fair: a reader that goes from batch to batch could take it again and again.
+    ending = true;
     lockAtTaskEnd();
     try {
       ended = true;
@@ -190,23 +203,24 @@ public final class VarkaBatchLedger {
   }
 
   private void warnStillWaiting(long waitedNanos, boolean withStack) {
-    Thread worker = lock.owner();
-    if (worker == null) {
-      return;
-    }
-    var message = new StringBuilder("The end of the task has waited ")
-        .append(TimeUnit.NANOSECONDS.toMillis(waitedNanos))
-        .append(" ms for thread ").append(worker.getName())
-        .append(", which runs a Varka operator over the task's memory.");
-    if (withStack) {
-      for (StackTraceElement frame : worker.getStackTrace()) {
-        message.append("\n  at ").append(frame);
-      }
-    }
     try {
+      Thread worker = lock.owner();
+      if (worker == null) {
+        return;
+      }
+      var message = new StringBuilder("The end of the task has waited ")
+          .append(TimeUnit.NANOSECONDS.toMillis(waitedNanos))
+          .append(" ms for thread ").append(worker.getName())
+          .append(", which runs a Varka operator over the task's memory.");
+      if (withStack) {
+        for (StackTraceElement frame : worker.getStackTrace()) {
+          message.append("\n  at ").append(frame);
+        }
+      }
       LOG.warn(message.toString());
-    } catch (RuntimeException e) {
-      // The wait matters more than its message: leaving it would free the memory under the work.
+    } catch (Throwable e) {
+      // Whatever it is, an OutOfMemoryError too: the wait matters more than its message, since
+      // leaving it would free the memory under the work.
     }
   }
 
