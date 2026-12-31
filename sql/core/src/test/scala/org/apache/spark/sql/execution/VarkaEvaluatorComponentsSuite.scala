@@ -122,7 +122,7 @@ class VarkaEvaluatorComponentsSuite extends SparkFunSuite {
     assert(working.await(60, TimeUnit.SECONDS), s"the work did not start: $failure")
     val end = start(context.markTaskCompleted(None))
     def waitsForLedger: Boolean = {
-      val info = ManagementFactory.getThreadMXBean.getThreadInfo(end.getId)
+      val info = ManagementFactory.getThreadMXBean.getThreadInfo(end.threadId())
       info != null && info.getLockInfo != null &&
         info.getLockInfo.getIdentityHashCode == System.identityHashCode(ledger)
     }
