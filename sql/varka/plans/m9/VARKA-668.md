@@ -405,9 +405,10 @@ at that commit, so their sections are the baseline: both arms are the row path.
 - **A host with AVX512DQ keeps them.** The other fields that read a local date have not been timed at
   128 bits on the EPYC 7763 since they fused. On a Xeon 6975P-C at 128 bits (run 52702480839)
   `dayofweek(ts)` takes 40.9 ns a row against 88.2 and `weekday(ts)` 40.7 against 82.0.
-- **The census does not move.** `minute` and `second` kept their plain `ltz` when they took that
-  decline, since it is of a host and not of a form. The same for `datediff`, `date_diff`,
-  `date_add`, `dateadd` and `date_sub` leaves G1's count as it is.
+- **Open: their census mark.** Prediction 3's rule claims such a pair `ltz^`, which G1 does not
+  count: `datediff`, `date_diff`, `date_add`, `dateadd` and `date_sub`. But `minute` and `second`
+  kept their plain `ltz` when they took the same decline. The census counts 69 of 75 pairs today,
+  and G1 asks for three quarters, so it is met either way.
 
 ## 10. Questions for the owner or the lead
 
