@@ -24,6 +24,7 @@ import scala.jdk.CollectionConverters._
 import org.apache.spark.sql.QueryTest
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMatrix.PinsDefaults
 import org.apache.spark.sql.execution.{VarkaSessionEmit, VarkaSharedSessions}
+import org.apache.spark.sql.internal.SQLConf
 import org.apache.spark.sql.types._
 
 /**
@@ -171,18 +172,28 @@ class VarkaIntegralDivisionBaselineQueriesSuite extends QueryTest with VarkaShar
       s"-D${VarkaSqlBenchmarkBase.FUSE_CHECK_PROPERTY}=false times the sections fused")
     withTable {
       forEachTwoLaneRefusal { declines =>
-        // The level is the host's, as the benchmark reads it.
-        val level3 = VarkaIntegralDivisionBaselineBenchmark.fusesLongColumns(
-          VarkaSessionEmit.of(varkaSpark.sessionState.conf))
-        for (s <- VarkaIntegralDivisionBaselineBenchmark.sections(declines, level3).asScala) {
-          withClue(s"${s.title}, refusal $declines") {
-            withSettings(s) {
-              val plan = varkaSpark.sql(s.query).queryExecution.executedPlan
-              assert(VarkaSqlBenchmarkBase.fusion(plan) === Optional.of(s.fusion))
-              // The benchmark's kernel check too: the WHOLE control hands no batch to the row
-              // path.
-              if (s.checksKernels) {
-                VarkaSizeLadder.varkaFused(varkaSpark, s.query)
+        // The benchmark plans at its host's level. The shared sessions have the unknown one, so
+        // each class of level is set here: a BIGINT by a column fuses at level 3 alone.
+        for (level <- Seq(-1, 2, 3)) {
+          withBothConf(SQLConf.VARKA_EMIT_USE_AVX.key, level.toString) {
+            val level3 = VarkaIntegralDivisionBaselineBenchmark.fusesLongColumns(
+              VarkaSessionEmit.of(varkaSpark.sessionState.conf))
+            assert(level3 === (level == 3))
+            for (s <- VarkaIntegralDivisionBaselineBenchmark.sections(declines, level3).asScala) {
+              withClue(s"${s.title}, refusal $declines, level $level") {
+                withSettings(s) {
+                  val df = varkaSpark.sql(s.query)
+                  assert(VarkaSqlBenchmarkBase.fusion(df.queryExecution.executedPlan) ===
+                    Optional.of(s.fusion))
+                  // The benchmark's kernel check too: the WHOLE control hands no batch to the
+                  // row path.
+                  if (s.checksKernels) {
+                    VarkaSizeLadder.varkaFused(varkaSpark, s.query)
+                  }
+                  if (level3 && !declines && s.title.contains("BIGINT")) {
+                    checkAnswer(df, spark.sql(s.query).collect().toSeq)
+                  }
+                }
               }
             }
           }

@@ -470,6 +470,8 @@ public final class VarkaCompiledCheck {
           case QUIET_GUARD -> {
             warm(drawn.cycled(SNAPSHOT_ROWS), everyFifth(numInputs, SNAPSHOT_ROWS), sliceRows(),
                 allMethods());
+            // First, as an edge past a guard can send the kernel back to the interpreter.
+            overflowEdge().ifPresent(e -> e.run(this));
             edges.get().run(this);
           }
           case RECOMPILED -> recompiled();
@@ -858,6 +860,33 @@ public final class VarkaCompiledCheck {
           row[col] = zero;
           if (!verdict(guards, row).answers()) {
             return Optional.of(new Edges(guards, template, col, template[col], zero));
+          }
+        }
+      }
+      return Optional.empty();
+    }
+
+    /**
+     * The other edge of a FAIL {@code BIGINT} quotient over two columns: the drawn first row with
+     * its dividend at {@code Long.MIN_VALUE}, which it must answer, and then with its divisor at
+     * -1 too, which it must decline ({@link IntDivide#checksOverflow}).
+     */
+    private Optional<Edges> overflowEdge() {
+      var guards = new VarkaGuardSpecs.Guards(c.roots(), numInputs, c.lits().length, c.options(),
+          isLong);
+      for (var g : guards.guards()) {
+        if (g.node() instanceof IntDivide n && n.checksOverflow()
+            && n.dividend() instanceof VarkaLeafNodes.ColumnRef a
+            && n.divisor() instanceof VarkaLeafNodes.ColumnRef b && a.ordinal() != b.ordinal()) {
+          long[] row = new long[numInputs];
+          for (int col = 0; col < numInputs; col++) {
+            row[col] = c.data()[col][0];
+          }
+          row[a.ordinal()] = Long.MIN_VALUE;
+          long[] past = row.clone();
+          past[b.ordinal()] = -1L;
+          if (verdict(guards, row).answers() && !verdict(guards, past).answers()) {
+            return Optional.of(new Edges(guards, row, b.ordinal(), row[b.ordinal()], -1L));
           }
         }
       }

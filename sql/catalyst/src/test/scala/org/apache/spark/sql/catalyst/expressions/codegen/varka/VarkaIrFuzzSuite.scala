@@ -2398,6 +2398,132 @@ class VarkaIrFuzzSuite extends SparkFunSuite with VarkaMatrixTests with VarkaOwn
     reportSkipped()
   }
 
+  private val longDivideSeed = sys.props.get("varka.fuzz.seed").map(_.toLong)
+    .getOrElse(VarkaIrGrammar.LONG_DIVIDE_FUZZ_SEED)
+
+  /**
+   * One draw of the long lane's division, as `runOneIntDivide`, at the emit level whose
+   * conversions it needs. Three batches in four of a shape with a `FAIL` division hold no zero
+   * divisor, a -1 in its place, and where a `FAIL` quotient also condemns `Long.MIN_VALUE` by -1
+   * no -1 either; all are held to the guards' verdict.
+   */
+  private def runOneLongDivide(iteration: Int): Option[Boolean] = {
+    val rnd = VarkaIrGrammar.shapeRandom(longDivideSeed, iteration)
+    val roots = VarkaIrGrammar.drawLongDivideShape(rnd)
+    val numInputs = VarkaIrGrammar.LONG_DIVIDE_COLUMNS
+    val length = lengths(rnd.nextInt(lengths.length))
+    val patternIds = Seq.fill(numInputs)(rnd.nextInt(patternNames.length))
+    val patterns = patternIds.map(pattern(rnd, _, length))
+    val forceMasked = length > 1 && rnd.nextInt(4) == 0
+    val options = randomOptions(rnd, VarkaMatrix.base, longDivideSeed, iteration)
+      .withUseAVX(VarkaEmitOptions.AVX512_LEVEL)
+    val divisions = roots.asScala.flatMap(intDivisions(_))
+    val fails = divisions.exists(_.mode() == Overflow.FAIL)
+    val overflows = divisions.exists(_.checksOverflow())
+    val edges = !fails || rnd.nextInt(4) == 0
+    def divisor(v: Long, edge: Boolean): Long =
+      if (edge || v != 0 && !(overflows && v == -1)) v else if (overflows) 1 else -1
+    val lits = Array(
+      divisor(VarkaIrGrammar.longDivideValue(rnd), false),
+      divisor(VarkaIrGrammar.longDivideValue(rnd), edges))
+    val data = Array.tabulate(numInputs, length) { (c, _) =>
+      if (c == 0) VarkaIrGrammar.longDivideValue(rnd)
+      else if (c == 1) divisor(VarkaIrGrammar.longDivideValue(rnd), edges)
+      else divisor(VarkaIrGrammar.intDivideValue(rnd, LaneType.INT), edges)
+    }
+    val nulls = Array.tabulate(numInputs, length)((c, i) => patterns(c)(i))
+    val label = s"lane=long-divide seed=$longDivideSeed iteration=$iteration " +
+      s"roots=${roots.asScala.map(VarkaVectorIR.canonical).mkString("[", ", ", "]")} " +
+      s"options=${options.canonical()} length=$length " +
+      s"patterns=${patternIds.map(patternNames).mkString(",")} " +
+      s"literals=${lits.mkString(",")} edges=$edges forceMasked=$forceMasked"
+    val refusal = VarkaKernelPlan.refusalOf(roots, options)
+    if (refusal.isPresent) {
+      assert(castWidthRefusal(refusal.get), s"$label: refused for a reason other than the " +
+        s"widened column's width: ${refusal.get}")
+      return None
+    }
+    val className = "org.apache.spark.sql.varka.execution.VarkaFusedFuzzLongDivide" +
+      classCounter.addAndGet(1)
+    emitOrSkip(label, options)(o => VarkaLoopEmitter.emitTraced(
+        className, roots, numInputs, lits.length, o, randomTrace)).map { bytes =>
+      val statuses = try {
+        VarkaKernelChecks.runEachBodyLongStatus(label, className, bytes, roots, numInputs, lits,
+          new VarkaKernelChecks.LongBatch(length, nulls, data, forceMasked))
+          .asScala.map(_.intValue)
+      } catch {
+        case e: VirtualMachineError => throw e
+        case t: Throwable => fail(s"$label: ${Option(t.getMessage).getOrElse(t.toString)}", t)
+      }
+      if (fails) {
+        val values = Array.tabulate(length, numInputs)((i, c) => data(c)(i))
+        val bodies = nulls +: VarkaKernelChecks.otherBody(numInputs, length, nulls, forceMasked)
+          .toScala.map(_.nulls()).toSeq
+        assert(statuses.size == bodies.size, label)
+        for ((status, flags) <- statuses.zip(bodies)) {
+          val verdict = VarkaGuardSpecs.verdict(roots, numInputs, lits, options, true, values,
+            Array.tabulate(length, numInputs)((i, c) => flags(c)(i)),
+            java.util.List.of[VarkaGuardSpecs.Shift]())
+          assert(if (verdict.must() != 0) status != 0 else status == 0 || verdict.may() != 0,
+            s"$label: status $status where the guards' verdict is $verdict")
+        }
+      } else {
+        assert(statuses.forall(_ == 0), s"$label: declined with no guard to decline on")
+      }
+      statuses.head == 0
+    }
+  }
+
+  test(s"random BIGINT divisions match the reference evaluator (seed $longDivideSeed, " +
+      s"$iterations iterations)") {
+    val reach = VarkaEmitReach.attach(randomTrace, "bigint division draws")
+    val ran = try {
+      only.map(Seq(_)).getOrElse(0 until iterations).flatMap(runOneLongDivide(_))
+    } finally {
+      VarkaEmitReach.detach(randomTrace)
+    }
+    val answered = ran.count(identity)
+    info(s"bigint division draws: ${ran.size} emitted, $answered answered by the kernel")
+    if (only.isEmpty && ran.size >= 50) {
+      assert(answered * 2 >= ran.size, s"only $answered of ${ran.size} batches answered")
+      assert(reach.firstAt(VarkaEmitMechanism.DIVIDE_VALUE_LONG) > 0, "the long route never ran")
+    }
+    reportReach(reach)
+    reportSkipped()
+  }
+
+  test("the BIGINT division draw reaches each kind, mode, divisor and edge value") {
+    val seen = scala.collection.mutable.Set.empty[String]
+    for (k <- 0 until 2000) {
+      val rnd = VarkaIrGrammar.shapeRandom(VarkaIrGrammar.LONG_DIVIDE_FUZZ_SEED, k)
+      for (d <- VarkaIrGrammar.drawLongDivideShape(rnd).asScala.flatMap(intDivisions(_))) {
+        val by = d.divisor() match {
+          case l: LiteralSlot => s"literal ${l.index()}"
+          case _: ColumnRef => "column"
+          case _: WidenLane => "INT column"
+          case other => fail(s"not a drawn divisor: $other")
+        }
+        assert(d.mode() != Overflow.WRAP || by == "literal 0", s"a WRAP division by a $by")
+        seen += s"${d.kind()} ${d.mode()} by $by"
+        if (d.dividend().isInstanceOf[IntDivide]) seen += "nested"
+      }
+      val a = VarkaIrGrammar.longDivideValue(rnd)
+      val b = VarkaIrGrammar.longDivideValue(rnd)
+      if (a == Long.MinValue && b == -1) seen += "least by -1"
+      if (b >= -1 && b <= 1 || b == Long.MinValue) seen += s"by $b"
+      if (math.abs(a) > (1L << 53) && math.abs(b) > (1L << 53)) seen += "both past 2^53"
+    }
+    val wanted = (for {
+      kind <- DivKind.values.toSeq
+      (mode, bys) <- Seq(Overflow.WRAP -> Seq("literal 0"),
+        Overflow.NULL -> Seq("literal 0", "literal 1", "column", "INT column"),
+        Overflow.FAIL -> Seq("literal 0", "literal 1", "column", "INT column"))
+      by <- bys
+    } yield s"$kind $mode by $by") ++ Seq("nested", "least by -1", "by 0", "by 1", "by -1",
+      s"by ${Long.MinValue}", "both past 2^53")
+    assert((wanted.toSet -- seen).isEmpty, s"never drawn: ${(wanted.toSet -- seen).toSeq.sorted}")
+  }
+
   test("the integral division draw reaches each kind, mode, divisor and edge value") {
     val seen = scala.collection.mutable.Set.empty[String]
     for (k <- 0 until 2000) {

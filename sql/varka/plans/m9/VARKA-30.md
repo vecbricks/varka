@@ -658,8 +658,8 @@ replaces the unpushed part of 23 November.
   are left, so **an EPYC 7763 fuses no `BIGINT` division by a column**.
 - *No coverage row.* The coverage records are credited at level 2, where the row declines. The
   forms are held by `VarkaEmitterLongDivideSuite` against the reference and Spark's `eval`, at
-  every pair of corners and over drawn ones, and by the baseline's queries where the build's host
-  is at level 3; the fuzz draw and the compiled check are a branch of their own.
+  every pair of corners and over drawn ones, and by the baseline's queries, which its suite plans
+  and answers at level 3; the fuzz draw and the compiled check are the follow-up's.
 - The reach report names the route `DIVIDE_VALUE_LONG`.
 
 The baseline's twenty `BIGINT` sections by a column fuse at level 3, 66 `WHOLE` in all, and are
@@ -668,6 +668,23 @@ of the row path for `%` and `div`, one `idiv` a row there, and less for `pmod`. 
 about the speed of this form is made; the default is on without it, by the mechanism alone, and
 the switch until then is `spark.sql.codegen.varka.emit.useAVX=2`. Owed too: the generated files
 (the emitted bytes, `emitter.md` and the reach reports, the docs blocks, `VARKA-612-refused.txt`).
+
+**30b2's test follow-up** (31 December 2026), built on `varka-30b2-tests-r2`, stacked on 30b2, as
+30a4's was:
+- The IR fuzzer draws the long lane's division on a seed of its own (`drawLongDivideShape`), at
+  emit level 3 and otherwise under drawn options: every kind and mode, by a column, a literal and
+  a widened `INT`. Each `FAIL` batch's status is held to the guards' verdict, the overflow of
+  `div` included.
+- `VarkaIntDivideCompiledSuite` runs its histories at both lanes, a test each, so C2 code warmed
+  on other values meets a zero divisor and `Long.MIN_VALUE` by -1; `quiet-guard` has that pair as
+  an edge of its own for the ANSI `div`. On a host without the conversions the long lane's answers
+  are compared and its tier is not waited for.
+- `VarkaIntegralDivisionBaselineQueriesSuite` plans every section at levels -1, 2 and 3. The shared
+  sessions leave the level unknown, so before this no `BIGINT` section by a column was planned
+  fused there. At level 3 the `BIGINT` sections' answers are compared as well.
+- `verify_long_column_divide.py` runs the sequence with each operation rounded as the lane rounds
+  it, over 633 corners squared and drawn pairs beside a multiple of the divisor, and catches the
+  reciprocal left unrefined and the last correction left out.
 
 **What is left of 30b**: the `MULHI` arm and the option `longConstDivide`, or 30b1's split in its
 place; the AVX2 arms of the column divisor and `longColumnDivide`; `DivisorPrep`, one reciprocal
