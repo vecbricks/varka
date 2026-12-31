@@ -476,10 +476,11 @@ class VarkaColumnarToRowExecSuite extends QueryTest with SharedSparkSession with
         if (sizes.size == 1) {
           intercept[SparkIllegalStateException](rows.next())
         } else {
-          (2048 until 5048).foreach(i => assert(rows.next().getInt(0) === i + 3))
+          assert(rows.next().getInt(0) === 2048 + 3)
+          assert(kernelMemory() === 0L, "a kernel ran after the task")
+          (2049 until 5048).foreach(i => assert(rows.next().getInt(0) === i + 3))
           assert(!rows.hasNext)
         }
-        assert(kernelMemory() === 0L)
       }
     }
   }

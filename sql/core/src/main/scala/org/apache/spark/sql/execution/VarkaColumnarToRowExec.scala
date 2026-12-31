@@ -384,7 +384,7 @@ private[sql] class VarkaColumnarToRowEvaluatorFactory(
      * released when its last row is written; the kernel evaluator's task-completion listener
      * closes it if the task stops reading early. A thread can outlive the task and read on. What
      * reads by address, the kernels and the block writer, runs under `whileOpen`: the rest of a
-     * kernel batch is then an error, and a new batch takes the row path, as in Spark.
+     * kernel batch is then an error, and a new batch takes the row path, no safer than Spark's.
      */
     private final class Rows(inputs: Iterator[ColumnarBatch]) extends Iterator[InternalRow] {
       // The batch in hand: its rows, how many of them are written, the kernel's batch (null on the
@@ -447,10 +447,11 @@ private[sql] class VarkaColumnarToRowEvaluatorFactory(
                 runKernels(input)
                 VarkaExecMetrics.inc(varkaMetrics.varkaBatches)
               },
-              () => fallback(input))
+              () => fallback(kernels.inputRows(input)))
           }
           if (!open) {
-            fallback(input)
+            // Not by the kernels' row view, which the end of the task releases.
+            fallback(input.rowIterator())
           }
           written = 0
           total = input.numRows()
@@ -458,8 +459,7 @@ private[sql] class VarkaColumnarToRowEvaluatorFactory(
         written < total
       }
 
-      private def fallback(input: ColumnarBatch): Unit = {
-        val rows = kernels.inputRows(input)
+      private def fallback(rows: java.util.Iterator[InternalRow]): Unit = {
         nextRow = () => fallbackProjection(inputRows(rows.next()))
       }
 
