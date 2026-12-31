@@ -387,4 +387,6 @@ compiles a gather.
 Row 684's follow-up plants the faults of the table of local times in a filled table, as tests that
 stay (`VarkaZonePlantedFaultSuite`), and draws the table in its property suite and in the IR fuzzer
 (`VARKA-684.md` 11). The faults of 5.1 to 5.3 that break code and not a table are still owed: `max(0)`
-left out, `memo` for `localMemo`, and `readsLocalLine`.
+left out, `memo` for `localMemo`, and `readsLocalLine`; and `changesAt(ORIGIN, LIMIT)` in
+`packedLocal` (5.1), the first operand's word alone for `KEPT` (5.2) and `insideTable` of the first
+program alone (5.3).

@@ -121,8 +121,12 @@ public final class VarkaZoneArgsPropertySuite {
     return LocalDate.of(year, 1, 1).toEpochDay() * 86_400L;
   }
 
+  // Its tests run in a JVM of their own, and the hooks in the parent too, which needs no kernel.
   @BeforeAll
   static void emitKernels() {
+    if (!VarkaChildJvm.inChild()) {
+      return;
+    }
     started = System.nanoTime();
     kernels = NODES.stream().map(node -> FORMS.stream()
         .map(form -> Kernel.of(node, 2, form, VarkaMatrixRuns.BASE)).toList()).toList();
@@ -130,6 +134,9 @@ public final class VarkaZoneArgsPropertySuite {
 
   @AfterAll
   static void releaseKernels() {
+    if (!VarkaChildJvm.inChild()) {
+      return;
+    }
     kernels.forEach(forms -> forms.forEach(kernel -> kernel.loader().release()));
     System.out.printf("VarkaZoneArgsPropertySuite: seed %d, %d cases, %d declined, %.1f s%n", SEED,
         CASES, DECLINED.sum(), (System.nanoTime() - started) / 1e9);
@@ -147,7 +154,8 @@ public final class VarkaZoneArgsPropertySuite {
       int form = rnd.nextInt(FORMS.size());
       boolean table = FORMS.get(form) == ZoneForm.TABLE;
       int node = rnd.nextInt(NODES.size());
-      // A table's ranges are from two days long to longer than its years, and centred about them.
+      // A table's ranges are from 38 hours long to longer than its years, and centred about them.
+      // Held to its years, as three in four are, one is shorter, down to one instant.
       long centre = table ? rnd.nextLong(second(1890), second(2110)) * MICROS
           : centre(rnd, rules);
       long half = 1L << (table ? 36 + rnd.nextInt(17) : rnd.nextInt(62));
@@ -320,7 +328,9 @@ public final class VarkaZoneArgsPropertySuite {
   /**
    * Runs {@code kernel} over the case, unless its arguments decline it. A conversion to an instant
    * reads local times: a row's by the offset at it or by the one two hours before, which gives the
-   * times that a gap skips. The offset it keeps is the other of the two.
+   * times that a gap skips. The offset it keeps is the other of the two. A table serves every
+   * batch inside its years, on either time line, so a decline of one fails: every zone here has a
+   * table on both.
    *
    * @return whether the kernel ran
    */
@@ -342,6 +352,12 @@ public final class VarkaZoneArgsPropertySuite {
     if (args != null) {
       VarkaKernelChecks.runLoadedZoned(node.toString(), kernel.kernel(), List.of(node), 2, zones,
           args, batch);
+    } else if (kernel.form() == ZoneForm.TABLE) {
+      long[] live = IntStream.range(0, n).filter(i -> !c.nulls()[i]).mapToLong(i -> data[0][i])
+          .toArray();
+      if (LongStream.of(live).allMatch(x -> x >= TABLE_LEAST && x <= TABLE_GREATEST)) {
+        throw new IllegalStateException(node + " declined values inside the table's years");
+      }
     }
     return args != null;
   }
