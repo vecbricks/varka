@@ -1,9 +1,5 @@
 # The hour of a timestamp depends on where you ask
 
-*First draft of row 869's post, 30 December 2026. Not published. It waits for pull requests
-2597 (more functions) and 2598 (the table) to be merged. Every number is measured, and every
-`CHECK(owner)` in a comment is a sentence for the owner to confirm or strike.*
-
 `hour(ts)` looks like the cheapest question in SQL. On two million cached timestamps, with the
 session in Los Angeles, Spark takes 62.1 nanoseconds a row to answer it. Varka, my fork of Spark
 that compiles SQL expressions into vector code, takes 5.6.
