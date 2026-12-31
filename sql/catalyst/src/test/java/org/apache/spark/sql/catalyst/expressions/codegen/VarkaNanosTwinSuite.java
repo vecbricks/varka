@@ -208,7 +208,7 @@ public final class VarkaNanosTwinSuite {
     conf.setConfString(SQLConf.SESSION_LOCAL_TIMEZONE().key(), zone);
     return SQLConf.withExistingConf(conf, () -> VarkaExpressionCompiler.declines(
         entry(columns, sql, true), columns, VarkaMatrixRuns.BASE.withValidityByWidth(true)
-            .withLanesOverride(0), admission).stream().map(d -> d.reason()).toList());
+            .withLanesOverride(0), admission).values().stream().map(d -> d.reason()).toList());
   }
 
   @Test
