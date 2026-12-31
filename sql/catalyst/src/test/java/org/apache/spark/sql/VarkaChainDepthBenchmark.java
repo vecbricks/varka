@@ -438,7 +438,7 @@ public class VarkaChainDepthBenchmark extends VarkaBenchmarkBase {
 
   private static Expression inUtc(Expression e) {
     if (e instanceof MonthsBetween m) {
-      return m.withTimeZone("UTC");
+      return (Expression) m.withTimeZone("UTC");
     }
     return e instanceof Subtract s && DataTypes.DoubleType.equals(s.dataType())
         ? new Subtract(inUtc(s.left()), inUtc(s.right()), LEGACY) : e;
