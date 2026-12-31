@@ -29,8 +29,10 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.
  * at most {@code k} changes, so the choice is exact: nothing is timed, and no batch runs twice.
  *
  * <p>The last form, {@link ZoneForm#TABLE}, is taken where no form of steps covers the batch. It is
- * exact for any number of changes, but only for instants inside {@link VarkaZoneTable}, so the
- * evaluator chooses it by the batch's range and not by {@link #rung}.
+ * exact for any number of changes, but only for values inside {@link VarkaZoneTable}, so the
+ * evaluator chooses it by the batch's range and not by {@link #rung}. One form serves every zone
+ * node of a kernel: under the table a node that reads instants has its zone's table of instants,
+ * and one that reads local times that of local times.
  */
 public final class VarkaZoneLadder {
 
@@ -78,13 +80,10 @@ public final class VarkaZoneLadder {
   /**
    * Whether a ladder ends in the table: not where 64-bit masks at two lanes fall back to Java,
    * {@code maskedTwoLanes}, nor where the gathers do, {@code gatherFallsBack}
-   * ({@link VarkaZoneTable#gatherFallsBack}), nor for a kernel that reads local times,
-   * {@code readsLocalLine} ({@link VarkaBatchArgs#readsLocalLine}): one form serves every zone node
-   * of a kernel, and a ladder takes the table for instants alone so far.
+   * ({@link VarkaZoneTable#gatherFallsBack}).
    */
-  public static boolean table(boolean maskedTwoLanes, boolean gatherFallsBack,
-      boolean readsLocalLine) {
-    return !maskedTwoLanes && !gatherFallsBack && !readsLocalLine;
+  public static boolean table(boolean maskedTwoLanes, boolean gatherFallsBack) {
+    return !maskedTwoLanes && !gatherFallsBack;
   }
 
   /**

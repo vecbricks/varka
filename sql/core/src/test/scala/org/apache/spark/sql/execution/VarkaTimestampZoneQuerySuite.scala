@@ -26,7 +26,7 @@ import org.apache.spark.sql.{QueryTest, Row}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.{VarkaHostIsa, VarkaMatrix, VarkaTestWatchdog, VarkaZoneTable}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.ZoneForm
 import org.apache.spark.sql.internal.SQLConf
-import org.apache.spark.sql.types.{IntegerType, StructField, StructType, TimestampNTZType, TimestampType}
+import org.apache.spark.sql.types.{DateType, IntegerType, StructField, StructType, TimestampNTZType, TimestampType}
 
 /**
  * The conversions by the session time zone (VARKA-657, VARKA-690) through a query, for what only
@@ -85,7 +85,8 @@ class VarkaTimestampZoneQuerySuite
   override protected def beforeAll(): Unit = {
     super.beforeAll()
     val schema = StructType(Seq(StructField("i", IntegerType), StructField("ts", TimestampType),
-      StructField("ts2", TimestampType), StructField("ntz", TimestampNTZType)))
+      StructField("ts2", TimestampType), StructField("ntz", TimestampNTZType),
+      StructField("d", DateType)))
     batchesBefore = Seq(spark, varkaSpark).map(_.conf.getOption(batchKey))
     for (session <- Seq(spark, varkaSpark)) {
       session.conf.set(batchKey, batchRows.toString)
@@ -95,7 +96,7 @@ class VarkaTimestampZoneQuerySuite
         val rows = instants.zipWithIndex.map { case (text, i) =>
           val instant = Option(text).map(Instant.parse).orNull
           val local = Option(instant).map(LocalDateTime.ofInstant(_, ZoneOffset.UTC)).orNull
-          Row(i, instant, instant, local)
+          Row(i, instant, instant, local, Option(local).map(_.toLocalDate).orNull)
         }
         session.createDataFrame(session.sparkContext.parallelize(rows, 1), schema)
           .createOrReplaceTempView(name)
@@ -231,6 +232,35 @@ class VarkaTimestampZoneQuerySuite
           assert((node.metrics("numZoneFormBatches[TABLE]").value > 0) === hasTable)
           for (form <- Seq("ONE", "STEPS_2", "STEPS_8")) {
             assert(node.metrics(s"numZoneFormBatches[$form]").value === 0, form)
+          }
+        }
+      }
+    }
+  }
+
+  test("ten years in no order of the casts to TIMESTAMP and of ts plus and minus a day run on " +
+      "the kernel that reads the zone's tables, and no batch declines") {
+    withZoneForm(ZoneForm.LADDER) {
+      withBothConf(zoneKey, losAngeles) {
+        // As above; and it would refuse all of these but the first, which is not a kept offset's
+        // or a gap's end.
+        withBothConf("spark.sql.codegen.varka.declineTwoLaneConditions", "false") {
+          for (value <- Seq("CAST(ntz AS TIMESTAMP)", "CAST(d AS TIMESTAMP)",
+              "ts + INTERVAL '1' DAY", "ts - INTERVAL '1' DAY",
+              "hour(ts + INTERVAL '1' DAY)")) {
+            // A week is served by steps on every host.
+            served(s"SELECT i, $value AS v FROM varka_zone_week")
+            val query = s"SELECT i, $value AS v FROM varka_zone_decade"
+            val actual = varkaSpark.sql(query)
+            checkAnswer(actual, expectedSql(query, actual))
+            val node = find(actual.queryExecution.executedPlan)(isVarkaNode).get
+            val count = decade.size / batchRows
+            val (byTable, declined) = if (hasTable) (count, 0) else (0, count)
+            assert(node.metrics("numVarkaBatches").value === byTable, value)
+            assert(node.metrics("numFallbackBatchesDeclined").value === declined, value)
+            for (form <- Seq("ONE", "STEPS_2", "STEPS_8")) {
+              assert(node.metrics(s"numZoneFormBatches[$form]").value === 0, s"$value, $form")
+            }
           }
         }
       }

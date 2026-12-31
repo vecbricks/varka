@@ -411,11 +411,9 @@ public abstract class VarkaEvaluatorBase {
         ladder = VarkaBatchArgs.zonesNeeded(plan.outputs()) > 0
             && emitOptions.zoneForm() == ZoneForm.LADDER;
         if (ladder) {
-          // The kernel of the table is there only where the plan and the host allow it, so that
-          // no caller asks the emitter for a form that is refused.
+          // The kernel of the table is there only where the session and the host compile it.
           table = VarkaZoneLadder.table(sessionEmit.declineTwoLaneConditions(),
-              VarkaZoneTable.gatherFallsBack(VarkaHostIsa.host()),
-              VarkaBatchArgs.readsLocalLine(plan.outputs()));
+              VarkaZoneTable.gatherFallsBack(VarkaHostIsa.host()));
           kernels = VarkaZoneLadder.RUNGS.stream()
               .filter(form -> form != ZoneForm.TABLE || table)
               .map(form -> new Kernel(emitOptions.withZoneForm(form)))

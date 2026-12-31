@@ -56,10 +56,11 @@ public abstract class VarkaTimestampBaselineBase extends VarkaSqlBenchmarkBase {
   static final List<String> ZONES = List.of(UTC, FIXED, DST);
 
   /**
-   * The batch check of the ten years of a form that reads instants alone: its batches run on the
-   * kernel that reads the zone's table, where C2 compiles one.
+   * The batch check of values that span more changes of offset than any form of steps covers, all
+   * from 1900 to 2100, as the ten years' do: their batches run on the kernel that reads the zone's
+   * tables, where C2 compiles one.
    */
-  static BatchCheck instantsOverTenYears() {
+  static BatchCheck overTenYears() {
     return VarkaZoneTable.gatherFallsBack(VarkaHostIsa.host())
         ? BatchCheck.ALL_FALL_BACK : BatchCheck.KERNEL;
   }
@@ -194,8 +195,16 @@ public abstract class VarkaTimestampBaselineBase extends VarkaSqlBenchmarkBase {
     }
 
     /**
+     * A {@code TIMESTAMP} form in {@link #G7} alone that fuses, and whose values span more changes
+     * of offset there than any form of steps covers.
+     */
+    static Form wide(String select) {
+      return new Form("TIMESTAMP", true, select, "", List.of(G7), Fusion.WHOLE, overTenYears());
+    }
+
+    /**
      * A {@code TIMESTAMP} form in {@link #G7} alone that fuses, and whose kernel declines every
-     * batch there: the values span more changes of offset than a kernel follows.
+     * batch there: the values go past 2100, where the zone's tables end.
      */
     static Form past(String select) {
       return new Form("TIMESTAMP", true, select, "", List.of(G7), Fusion.WHOLE,
