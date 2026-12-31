@@ -464,6 +464,10 @@ Keep the heading and the three fields. Write after each colon: what was built; e
 place where the plan was wrong or left a choice; each oracle run that failed, with its
 step and the fix. Write `none` where there is nothing to say.
 
-- Built:
-- Plan gaps:
-- Oracle failures:
+- Built: `VarkaZoneCompiler.fractionalSecond`, the arm of `VarkaDecimalCompiler.value` that reads it
+  and the family's arm that declines the form elsewhere; the two coverage rows with the domain's
+  reason; `fractionalSecondAcrossTheChanges` and a tree test in `VarkaZoneCompilerSuite`. Built
+  together with part g of the row. No Java ran on the machine that wrote it, so the generated files
+  and every suite are GitHub's to run.
+- Plan gaps: the card names no edit of `VarkaZoneCompilerSuite` or of the family's description.
+- Oracle failures: none; the oracle was not run, for it needs a JVM.

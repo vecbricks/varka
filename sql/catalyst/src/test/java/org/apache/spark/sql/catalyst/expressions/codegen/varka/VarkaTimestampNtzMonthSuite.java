@@ -361,7 +361,7 @@ public final class VarkaTimestampNtzMonthSuite {
 
   /**
    * The options a width is emitted under: past one month the tree stands over the default cap of
-   * a mixed-lane kernel, so the cap is raised to one that admits it.
+   * a mixed-lane kernel at 128 bits, so the cap is raised to one that admits it at every width.
    */
   private static VarkaEmitOptions optionsOf(int n) {
     return n == 1 ? VarkaMatrixRuns.BASE
@@ -432,16 +432,21 @@ public final class VarkaTimestampNtzMonthSuite {
   }
 
   @Test
-  @DisplayName("the month bucket of one month fuses at the default chain cap of a mixed-lane "
-      + "kernel, and a wider width declines there")
+  @DisplayName("the month bucket of every width fuses at the default chain cap of a mixed-lane "
+      + "kernel from 256 bits up, and at 128 bits one wider than a month declines")
   void monthBucketDepth() {
-    VarkaEmitOptions capped =
-        VarkaMatrixRuns.BASE.withMaxChainDepth(VarkaEmitBudget.MAX_CHAIN_DEPTH);
+    VarkaEmitOptions auto =
+        VarkaMatrixRuns.BASE.withMaxChainDepth(VarkaEmitBudget.AUTO_CHAIN_DEPTH);
     for (long o : BUCKET_ORIGINS) {
-      assertEquals("nothing declined", declineOf(bucket(1, o), capped), "one month from " + o);
-      for (int n : new int[] {2, 3, 12}) {
-        assertTrue(declineOf(bucket(n, o), capped).contains("fused budget"),
-            n + " months from " + o + ": " + declineOf(bucket(n, o), capped));
+      for (int n : new int[] {1, 2, 3, 12}) {
+        String context = n + " months from " + o;
+        for (int bits : new int[] {256, 512}) {
+          assertEquals("nothing declined",
+              declineOf(bucket(n, o), auto.withChainCapLongBits(bits)), context + " at " + bits);
+        }
+        String narrow = declineOf(bucket(n, o), auto.withChainCapLongBits(128));
+        assertTrue(n == 1 ? narrow.equals("nothing declined") : narrow.contains("fused budget"),
+            context + " at 128: " + narrow);
       }
     }
   }

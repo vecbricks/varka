@@ -1162,7 +1162,14 @@ class VarkaEmittedBytesSuite extends SparkFunSuite with VarkaTestWatchdog {
     val shapes = rows :+ (("sixteen local times", sixteen: Seq[VarkaVectorIR], 16, 0))
     for (rung <- VarkaZoneLadder.RUNGS.asScala; lanes <- widths;
         (name, roots, numInputs, numLiterals) <- shapes) {
-      val hashes = methodHashes(roots, numInputs, numLiterals, lanes, _.withZoneForm(rung))
+      // Four int lanes are two long ones, where a tree of both keeps the chain cap of 16 and a
+      // deeper shape declines by design (VARKA-671). The cap of the wider hosts is given here, so
+      // that a shape which no rung may refuse for another reason is emitted at every width.
+      val hashes = methodHashes(roots, numInputs, numLiterals, lanes, o => {
+        val onRung = o.withZoneForm(rung)
+        if (lanes == 4) onRung.withMaxChainDepth(VarkaEmitBudget.INT_LONG_MAX_CHAIN_DEPTH)
+        else onRung
+      })
       assert(hashes.head._1 === "<class>", s"$name at $rung, $lanes lanes")
     }
   }

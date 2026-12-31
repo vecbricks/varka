@@ -342,7 +342,8 @@ public final class VarkaTimestampNtzBucketSuite {
 
   @Test
   @DisplayName("time_bucket declines a null width or origin, a windowed width past 2^51 and a "
-      + "zoned TIMESTAMP, and fuses the windowed arm's widest width")
+      + "TIMESTAMP by a day and a part of one where the offset changes, and fuses the windowed "
+      + "arm's widest width")
   void declines() {
     Expression nullWidth = new TimeBucket(new Literal(null, DayTimeIntervalType.apply()), ntz,
         new Literal(0L, DataTypes.TimestampNTZType), Option.empty());
@@ -359,11 +360,11 @@ public final class VarkaTimestampNtzBucketSuite {
     // A width of whole days past 2^51 takes the day's arm, which needs no window.
     assertTrue(compile(bucket(106_751_991L * DAY, 0)).isPresent());
     Attribute ltz = VarkaSqlResolve.column("ltz", DataTypes.TimestampType);
-    Expression zoned = new TimeBucket(new Literal(DAY, DayTimeIntervalType.apply()), ltz,
-        new Literal(0L, DataTypes.TimestampType), Option.apply("UTC"));
+    Expression zoned = new TimeBucket(new Literal(DAY + 1, DayTimeIntervalType.apply()), ltz,
+        new Literal(0L, DataTypes.TimestampType), Option.apply("America/Los_Angeles"));
     var cols = CollectionConverters.asScala(List.of(ltz)).toList();
     assertTrue(VarkaExpressionCompiler.compile(
         CollectionConverters.asScala(List.of(VarkaSqlResolve.named(zoned, "c"))).toList(), cols,
-        VarkaMatrixRuns.BASE).isEmpty(), "time_bucket over a zoned TIMESTAMP fused");
+        VarkaMatrixRuns.BASE).isEmpty(), "time_bucket of a TIMESTAMP by a day and a part fused");
   }
 }

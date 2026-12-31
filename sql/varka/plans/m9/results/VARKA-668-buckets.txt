@@ -2,3 +2,5 @@ time_bucket by days: index off by -1: 14198 rows, 273 zones
 time_bucket by days: index off by 0: 22360212 rows, 447 zones
 time_bucket by days: index off by 1: 1270 rows, 76 zones
 the most two offsets of one zone differ by: 91800 s
+the most two offsets within five days differ by: 86400 s
+the last of three starts: 3398504 rows, 0 wrong

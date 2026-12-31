@@ -15,10 +15,11 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 #
-"""The admission check of VARKA-668.md, part g: time_bucket of a TIMESTAMP by whole days.
+"""The admission check of VARKA-668.md, part i: time_bucket of a TIMESTAMP by whole days.
 
 It models Spark's DateTimeUtils.timeBucketFromTimestampDTInterval from its text, and counts how far
-the bucket found on the local line is from Spark's, near every change of offset, 1880 to 2037.
+the bucket found on the local line is from Spark's, near every change of offset, 1880 to 2037. Then
+it checks part i's lowering, the last of three starts not past the row, near every change from 1800.
 It reads the system's TZif files at whole seconds, not Java's rules: the part's suite holds those.
 Run: python3 sql/varka/plans/m9/results/VARKA-668-buckets.py
 """
@@ -34,15 +35,15 @@ FIRST, LAST = -90 * 365 * DAY, 67 * 365 * DAY
 
 
 class Zone:
-    def __init__(self, name):
+    def __init__(self, name, first=FIRST):
         info = zoneinfo.ZoneInfo(name)
 
         def offset(t):
             at = EPOCH + datetime.timedelta(seconds=t)
             return int(at.astimezone(info).utcoffset().total_seconds())
 
-        self.at, self.offsets = [], [offset(FIRST)]
-        step, t, now = 5 * DAY, FIRST, self.offsets[0]
+        self.at, self.offsets = [], [offset(first)]
+        step, t, now = 5 * DAY, first, self.offsets[0]
         while t < LAST:
             after = offset(t + step)
             if after != now:
@@ -121,14 +122,62 @@ def buckets(zones):
         print(f"time_bucket by days: index off by {d}: {rows} rows, {seen} zones")
 
 
+def nearby(zones):
+    """The most that two offsets differ by where they hold within five days of each other."""
+    most = 0
+    for z in zones:
+        for i in range(len(z.at)):
+            for j in range(i, len(z.at)):
+                if z.at[j] - z.at[i] > 5 * DAY:
+                    break
+                most = max(most, abs(z.offsets[j + 1] - z.offsets[i]))
+    print(f"the most two offsets within five days differ by: {most} s")
+
+
+def three_starts(zones):
+    """The last of the starts of the bucket on the clock and its two neighbours not past the row."""
+    rows, wrong = 0, 0
+    for z in zones:
+        for first in (0, 37230):
+            origin = z.earlier(first)
+            own = z.offset(origin)
+            for width in (DAY, 7 * DAY):
+
+                def start(k):
+                    return z.kept(first + k * width, own)
+
+                for c in z.at:
+                    for by in range(-2 * DAY, 2 * DAY + 1, 21600):
+                        for t in (c + by - 1, c + by):
+                            k = (t - origin) // width
+                            while start(k) > t:
+                                k -= 1
+                            while start(k + 1) <= t:
+                                k += 1
+                            clock = (z.local(t) - first) // width
+                            found = [s for s in map(start, (clock + 1, clock)) if s <= t]
+                            answer = found[0] if found else start(clock - 1)
+                            rows, wrong = rows + 1, wrong + (answer != start(k))
+    print(f"the last of three starts: {rows} rows, {wrong} wrong")
+
+
 def main():
-    zones = {}
-    for name in sorted(zoneinfo.available_timezones()):
-        if not name.startswith(("Etc/", "posix", "right", "SystemV")) and "/" in name:
-            zones[name] = Zone(name)
+    names = [
+        name
+        for name in sorted(zoneinfo.available_timezones())
+        if not name.startswith(("Etc/", "posix", "right", "SystemV")) and "/" in name
+    ]
+    zones = {name: Zone(name) for name in names}
     buckets(zones)
     spread = max(max(z.offsets) - min(z.offsets) for z in zones.values())
     print(f"the most two offsets of one zone differ by: {spread} s")
+    # From 1800, and each set of changes once.
+    early = {}
+    for name in names:
+        z = Zone(name, -170 * 365 * DAY)
+        early.setdefault((tuple(z.at), tuple(z.offsets)), z)
+    nearby(early.values())
+    three_starts(early.values())
 
 
 if __name__ == "__main__":

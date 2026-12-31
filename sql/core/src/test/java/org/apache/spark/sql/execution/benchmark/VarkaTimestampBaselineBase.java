@@ -19,6 +19,7 @@ package org.apache.spark.sql.execution.benchmark;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Predicate;
 
 import org.apache.spark.sql.SparkSession;
 import org.apache.spark.sql.VarkaBenchmark;
@@ -164,12 +165,12 @@ public abstract class VarkaTimestampBaselineBase extends VarkaSqlBenchmarkBase {
    * sections with nulls read in its null variant. A form with a {@code where} is a filter
    * that selects {@code select}; any other is a projection of {@code select} as
    * {@code v}. {@code zoned} is false for a form that reads no zone by its type: it runs
-   * once, under {@link #DST}, and its title names no zone. {@code tenYears} is the batch
-   * check of the form's cell of {@link Data#TEN_YEARS} under {@link #DST}, where a kernel
-   * may decline every batch; every other cell is {@code KERNEL}.
+   * once, under {@link #DST}, and its title names no zone. {@code last} is the batch check of
+   * the form's last cell, where a kernel may decline every batch: a lead form's ten years under
+   * {@link #DST}, or the one cell of another form. Every other cell is {@code KERNEL}.
    */
   record Form(String type, boolean zoned, String select, String where, List<Cell> cells,
-      Fusion fusion, BatchCheck tenYears) {
+      Fusion fusion, BatchCheck last) {
 
     /** A {@code TIMESTAMP} form in the six cells of {@link #LEAD}. */
     static Form lead(String select, Fusion fusion, BatchCheck tenYears) {
@@ -179,6 +180,15 @@ public abstract class VarkaTimestampBaselineBase extends VarkaSqlBenchmarkBase {
     /** A {@code TIMESTAMP} form in {@link #G7} alone. */
     static Form one(String select, Fusion fusion) {
       return new Form("TIMESTAMP", true, select, "", List.of(G7), fusion, BatchCheck.KERNEL);
+    }
+
+    /**
+     * A {@code TIMESTAMP} form in {@link #G7} alone that fuses, and whose kernel declines every
+     * batch there: the values span more changes of offset than a kernel follows.
+     */
+    static Form past(String select) {
+      return new Form("TIMESTAMP", true, select, "", List.of(G7), Fusion.WHOLE,
+          BatchCheck.ALL_FALL_BACK);
     }
 
     /** A form's {@code TIMESTAMP_NTZ} twin, over a year in no order. */
@@ -212,15 +222,20 @@ public abstract class VarkaTimestampBaselineBase extends VarkaSqlBenchmarkBase {
 
     Timed at(String view, Cell cell, boolean nulls) {
       String shown = where.isEmpty() ? select : where;
-      String title = type + " " + shown.replace("@", "").replace("#", "") + ", "
+      String title = type + " " + VarkaTimestampBaselineBase.shown(shown) + ", "
           + (zoned ? cell.zone() + ", " : "") + cell.data().label + ", "
           + (nulls ? NULLS : NO_NULLS);
       String query = "SELECT " + expand(select, cell.data(), nulls)
           + (where.isEmpty() ? " AS v" : "") + " FROM " + view
           + (where.isEmpty() ? "" : " WHERE " + expand(where, cell.data(), nulls));
-      boolean wide = zoned && cell.zone().equals(DST) && cell.data() == Data.TEN_YEARS;
-      return new Timed(cell.zone(), title, query, fusion, wide ? tenYears : BatchCheck.KERNEL);
+      return new Timed(cell.zone(), title, query, fusion,
+          cell.equals(cells.getLast()) ? last : BatchCheck.KERNEL);
     }
+  }
+
+  /** {@code template} without its marks, as a title has it. */
+  private static String shown(String template) {
+    return template.replace("@", "").replace("#", "");
   }
 
   /** {@code template} with its marks replaced by the suffixes of {@code data}'s columns. */
@@ -248,19 +263,28 @@ public abstract class VarkaTimestampBaselineBase extends VarkaSqlBenchmarkBase {
 
   /**
    * The forms, as {@code forms()} writes them, that a session refusing two-lane conditions leaves
-   * to the row path under {@link #DST}: their kernels resolve a local time by the gap's end or by
-   * a kept offset, which gains nothing at two long lanes (VARKA-690).
+   * to the row path under {@link #DST}. All but one resolve a local time by the gap's end or by a
+   * kept offset, which gains nothing at two long lanes (VARKA-690); {@code make_timestamp} guards
+   * its date there, as {@code make_timestamp_ntz} does (VARKA-710).
    */
   static final List<String> TWO_LANE_REFUSED_DST =
-      List.of("CAST(d@ AS TIMESTAMP)", "ts@ + INTERVAL '1' DAY");
+      List.of("CAST(d@ AS TIMESTAMP)", "ts@ + INTERVAL '1' DAY", "ts@ + dt#",
+          "ts@ + INTERVAL '1' MONTH", "timestampadd(DAY, q#, ts@)", "timestampadd(DAY, k#, ts@)",
+          "timestampadd(MONTH, q#, ts@)", "timestampadd(MONTH, k#, ts@)",
+          "date_trunc('DAY', ts@)", "date_trunc('HOUR', ts@)", "date_trunc('MONTH', ts@)",
+          "make_timestamp(d#, t#)", "time_bucket(INTERVAL '1' DAY, ts@)");
 
   /** {@code all} as a session plans it that refuses two-lane conditions where {@code declines}. */
   static List<Timed> refusing(List<Timed> all, boolean declines) {
+    return declines ? refusing(all, t -> t.zone().equals(DST) && TWO_LANE_REFUSED_DST.stream()
+        .anyMatch(f -> t.title().startsWith("TIMESTAMP " + shown(f) + ", "))) : all;
+  }
+
+  /** {@code all} as a session plans it that leaves the sections {@code refused} to the row path. */
+  static List<Timed> refusing(List<Timed> all, Predicate<Timed> refused) {
     var out = new ArrayList<Timed>();
     for (Timed t : all) {
-      boolean refused = declines && t.zone().equals(DST) && TWO_LANE_REFUSED_DST.stream()
-          .anyMatch(f -> t.title().startsWith("TIMESTAMP " + f.replace("@", "") + ", "));
-      out.add(refused
+      out.add(refused.test(t)
           ? new Timed(t.zone(), t.title(), t.query(), Fusion.NONE, BatchCheck.KERNEL) : t);
     }
     return out;
@@ -323,6 +347,14 @@ public abstract class VarkaTimestampBaselineBase extends VarkaSqlBenchmarkBase {
    */
   abstract List<Timed> timed(boolean declinesLongConditions);
 
+  /**
+   * Every section, with the classes a session of {@code emit} plans them at. A class overrides
+   * it where a section's class depends on more than the refusal, such as the level.
+   */
+  List<Timed> timed(VarkaSessionEmit emit) {
+    return timed(emit.declineTwoLaneConditions());
+  }
+
   /** The view's query at {@code rows} rows. */
   final String table(int rows) {
     return tableSql(rows, dataSets(), columns(), free());
@@ -343,9 +375,8 @@ public abstract class VarkaTimestampBaselineBase extends VarkaSqlBenchmarkBase {
       for (SparkSession session : sessions) {
         settings().forEach((key, value) -> session.conf().set(key, value));
       }
-      // The refusal as the Varka session resolves it, as VarkaBooleanOutputBenchmark reads it.
-      List<Timed> all = timed(
-          VarkaSessionEmit.of(varka.sessionState().conf()).declineTwoLaneConditions());
+      // The emit settings as the Varka session resolves them.
+      List<Timed> all = timed(VarkaSessionEmit.of(varka.sessionState().conf()));
       for (String zone : ZONES) {
         underZone(zone, sessions, () -> {
           for (Timed t : all) {

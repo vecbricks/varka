@@ -34,6 +34,7 @@ import scala.jdk.javaapi.CollectionConverters;
 
 import org.apache.spark.sql.catalyst.expressions.Attribute;
 import org.apache.spark.sql.catalyst.expressions.Cast;
+import org.apache.spark.sql.catalyst.expressions.ConvertTimezone;
 import org.apache.spark.sql.catalyst.expressions.EvalMode;
 import org.apache.spark.sql.catalyst.expressions.Expression;
 import org.apache.spark.sql.catalyst.expressions.KnownNotNull;
@@ -95,7 +96,9 @@ public final class VarkaZonedDeclinesSuite {
   }
 
   private static Optional<String> outcome(Expression e) {
-    return outcome(e, Set.of(), VarkaMatrixRuns.BASE);
+    // At the level the records use: at an unknown one a conversion between a long and a double
+    // declines for the level, before the form names its row.
+    return outcome(e, Set.of(), VarkaMatrixRuns.credited(VarkaMatrixRuns.BASE));
   }
 
   private static Expression parse(String sql) {
@@ -157,16 +160,20 @@ public final class VarkaZonedDeclinesSuite {
         later("CAST(TIMESTAMP AS DECIMAL(18,6))", 669));
     casts.put(parse("CAST(ts AS DECIMAL(20, 6))"),
         later("CAST(TIMESTAMP AS DECIMAL(20,6))", 669));
+    casts.put(parse("CAST(ts AS DECIMAL(20, 2))"),
+        later("CAST(TIMESTAMP AS DECIMAL(20,2))", 669));
+    casts.put(parse("CAST(CAST(d18 AS DECIMAL(20, 2)) AS TIMESTAMP)"),
+        later("CAST(DECIMAL(20,2) AS TIMESTAMP)", 669));
     casts.put(parse("CAST(ts AS TIMESTAMP_NTZ)"), later("CAST(TIMESTAMP AS TIMESTAMP_NTZ)", 669));
     casts.put(VarkaSqlResolve.parseAsWritten("CAST(t AS TIMESTAMP)", COLUMNS),
         later("CAST(TIME(6) AS TIMESTAMP)", 669));
-    // As a query hands it: the optimizer's rewrite of the TIME cast, which row 670 builds.
-    casts.put(parse("CAST(t AS TIMESTAMP)"), later("make_timestamp", 670));
     casts.put(parse("CAST(ts AS TIME)"), later("CAST(TIMESTAMP AS TIME(6))", 669));
 
+    // A configuration that bakes no long lane count declines the narrow casts by that reason.
     var failures = new ArrayList<String>();
     casts.forEach((e, text) -> outcome(e)
-        .filter(why -> !why.equals(text))
+        .filter(why -> !why.equals(text)
+            && !VarkaMatrixRuns.isUnbakedWidthDecline(VarkaMatrixRuns.BASE, why))
         .ifPresent(why -> failures.add(e.sql() + ": " + why)));
     assertEquals(List.of(), failures);
   }
@@ -176,46 +183,40 @@ public final class VarkaZonedDeclinesSuite {
       + "declines naming its row, while it declines")
   void eachZoneReadingFormNamesItsRow() {
     var forms = new LinkedHashMap<String, String>();
-    // The cast to DATE fuses, and says nothing of the range of the day it gives.
-    put(forms, "day producer the calendar range analysis does not bound",
-        "year(ts)", "last_day(ts)", "date_part('YEAR', ts)");
-    put(forms, later("the fractional second of a TIMESTAMP", 668), "extract(SECOND FROM ts)");
-    put(forms, later("time_bucket of a TIMESTAMP", 668), "time_bucket(INTERVAL '1' HOUR, ts)");
-    put(forms, later("date_trunc", 670), "date_trunc('HOUR', ts)");
+    put(forms, VarkaZoneCompiler.PART_DAY_BUCKET_REASON, "time_bucket(INTERVAL '30' HOUR, ts)");
+    put(forms, later("time_bucket of a TIMESTAMP by a year-month width", 668),
+        "time_bucket(INTERVAL '1' MONTH, ts)");
     put(forms, later("months_between", 670), "months_between(ts, ts2)");
-    put(forms, later("from_utc_timestamp", 670), "from_utc_timestamp(ts, 'Asia/Kathmandu')");
-    put(forms, later("to_utc_timestamp", 670), "to_utc_timestamp(ts, 'Asia/Kathmandu')");
-    put(forms, later("convert_timezone", 670), "convert_timezone('Asia/Kathmandu', ts)",
-        "convert_timezone('UTC', 'Asia/Kathmandu', ntz)");
-    put(forms, later("make_timestamp", 670), "make_timestamp(i, i, i, i, i, i)",
-        "try_make_timestamp(i, i, i, i, i, i)", "make_timestamp_ltz(i, i, i, i, i, i)",
-        "make_timestamp(d, t)", "make_timestamp_ltz(d, t)", "try_make_timestamp(d, t)");
-    put(forms, later("TIMESTAMP minus TIMESTAMP", 671), "ts - ts2", "ts - d");
-    put(forms, VarkaZoneCompiler.ZONED_INTERVAL_REASON, "ts + dt", "ts - dt");
-    put(forms, later("a TIMESTAMP plus a year-month interval", 671), "ts + ym");
-    put(forms, later("timestampadd of a TIMESTAMP", 671), "timestampadd(HOUR, i, ts)");
-    put(forms, later("timestampdiff of a TIMESTAMP", 671), "timestampdiff(HOUR, ts, ts2)");
+    // Its operand is a cast, which declines first.
+    put(forms, later("CAST(TIMESTAMP AS TIMESTAMP_NTZ)", 669),
+        "convert_timezone('Asia/Kathmandu', ts)", "convert_timezone('UTC', 'Asia/Kathmandu', ts)");
+    put(forms, later("make_timestamp of fields, with DECIMAL seconds,", 351),
+        "make_timestamp(i, i, i, i, i, i)", "try_make_timestamp(i, i, i, i, i, i)",
+        "make_timestamp_ltz(i, i, i, i, i, i)", "try_make_timestamp_ltz(i, i, i, i, i, i)");
     assertDeclines(forms);
   }
 
   @Test
-  @DisplayName("every expression over a TIMESTAMP that reads no time zone and is a later row's "
-      + "declines naming that row, while it declines")
-  void eachZoneFreeFormNamesItsRow() {
+  @DisplayName("a form over a TIMESTAMP that no row fuses declines with its reason, while it "
+      + "declines")
+  void formsNoRowFuses() {
     var forms = new LinkedHashMap<String, String>();
-    put(forms, later("timestamp_seconds", 667),
-        "timestamp_seconds(l)", "timestamp_seconds(x)", "timestamp_seconds(f)");
-    put(forms, later("timestamp_millis", 667), "timestamp_millis(l)");
-    put(forms, later("timestamp_micros", 667), "timestamp_micros(l)");
-    put(forms, later("unix_seconds", 667), "unix_seconds(ts)");
-    put(forms, later("unix_millis", 667), "unix_millis(ts)");
-    put(forms, later("unix_micros", 667), "unix_micros(ts)");
-    put(forms, later("a hash of a TIMESTAMP", 667), "hash(ts)", "xxhash64(ts)");
     put(forms, "DateFormatClass over a TIMESTAMP: no row of milestone 9 fuses it",
         "date_format(ts, 'yyyy')");
     put(forms, "CAST(TIMESTAMP AS STRING): a STRING side is out by the owner's decision of "
         + "14 October 2026", "CAST(ts AS STRING)");
     assertDeclines(forms);
+  }
+
+  @Test
+  @DisplayName("timestamp_seconds of a DECIMAL declines by name, alone and in an expression")
+  void decimalSecondsDecline() {
+    String reason = "timestamp_seconds of a DECIMAL: Spark raises where the product with a million "
+        + "has a fraction or passes a long, and no lowering checks both";
+    for (String sql : List.of("timestamp_seconds(d18)", "greatest(ts, timestamp_seconds(d18))",
+        "timestamp_seconds(CAST(l AS DECIMAL(20, 0)))")) {
+      assertEquals(Optional.of(reason), outcome(parse(sql)), sql);
+    }
   }
 
   @Test
@@ -265,9 +266,11 @@ public final class VarkaZonedDeclinesSuite {
   @DisplayName("the arms that no SQL reaches answer by their class")
   void armsNoSqlReaches() {
     Attribute ts = column("ts");
-    assertEquals(Optional.of(later("known_not_null of a TIMESTAMP", 667)),
+    assertEquals(Optional.of("known_not_null of a TIMESTAMP: only the optimizer builds it, and "
+            + "no arm takes it"),
         VarkaZonedDeclines.reason(new KnownNotNull(ts)));
-    assertEquals(Optional.of(later("try_eval of a TIMESTAMP", 667)),
+    assertEquals(Optional.of("try_eval of a TIMESTAMP: no function's replacement builds it, and "
+            + "no arm takes it"),
         VarkaZonedDeclines.reason(new TryEval(ts)));
     assertEquals(Optional.of("Cast over a TIMESTAMP: no row of milestone 9 fuses it"),
         VarkaZonedDeclines.reason(
@@ -278,12 +281,14 @@ public final class VarkaZonedDeclinesSuite {
   @DisplayName("an expression with no TIMESTAMP operand or result is not this table's")
   void noTimestampIsNotAnswered() {
     for (String sql : List.of(
-        "hour(ntz)", "hour(t)", "ntz - ntz", "i % 7", "CAST(ntz AS DATE)")) {
+        "hour(ntz)", "hour(t)", "ntz - ntz", "i % 7", "CAST(ntz AS DATE)",
+        "convert_timezone('UTC', 'Asia/Kathmandu', ntz)")) {
       assertEquals(Optional.empty(), VarkaZonedDeclines.reason(parse(sql)), sql);
     }
-    // The one answer the table gives with no TIMESTAMP in the tree, on purpose: row 670 owns
-    // convert_timezone for both timestamp types.
-    assertEquals(Optional.of(later("convert_timezone", 670)),
-        VarkaZonedDeclines.reason(parse("convert_timezone('UTC', 'Asia/Kathmandu', ntz)")));
+    // The one answer the table gives with no TIMESTAMP in the tree, on purpose.
+    Literal utc = Literal.create("UTC", DataTypes.StringType);
+    assertEquals(Optional.of(later("convert_timezone of a nanosecond timestamp", 675)),
+        VarkaZonedDeclines.reason(new ConvertTimezone(
+            utc, utc, VarkaSqlResolve.column("n", new TimestampNTZNanosType(9)))));
   }
 }

@@ -17,6 +17,8 @@
 
 package org.apache.spark.sql.execution.benchmark
 
+import org.apache.spark.sql.internal.SQLConf
+
 /**
  * The TIMESTAMP zone functions baseline's sections in every build (VARKA-655): see
  * [[VarkaTimestampBaselineQueries]].
@@ -26,5 +28,7 @@ class VarkaTimestampZoneFunctionsBaselineQueriesSuite extends VarkaTimestampBase
   override protected def newBenchmark: VarkaTimestampBaselineBase =
     new VarkaTimestampZoneFunctionsBaselineBenchmark
 
-  override protected def sectionCount: Int = 28
+  override protected def sectionCount: Int = 30
+
+  override protected def settingKeys: Set[String] = Set(SQLConf.TIME_TYPE_ENABLED.key)
 }
