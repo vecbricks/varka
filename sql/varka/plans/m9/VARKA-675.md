@@ -114,3 +114,7 @@ a; b after row 674's part b; c; d with 699c. The row is done when d is.
 ## 9. Outcome
 
 *Part a, 31 December 2026.* Built as designed. No Java ran.
+
+*Part b, 31 December 2026.* Built as designed. `date_trunc`, `from_utc_timestamp` and
+`to_utc_timestamp` have no form over a microsecond `TIMESTAMP_NTZ`: over a `TIMESTAMP_NTZ(p)` the
+twin is the `TIMESTAMP` form over the local time read in UTC. No Java ran.

@@ -245,7 +245,7 @@ final class VarkaZoneCompiler {
               ? sink.decline("legacy CalendarInterval subtraction of two timestamps", s)
               : localDifference(s, s.timeZoneId(), s.right(), s.left(), inputs, literals, sink);
       case TimestampDiff d -> () -> zonedDifference(d, inputs, literals, sink);
-      // A nanosecond timestamp is an operand of these two as well, and no arm takes it.
+      // Over a nanosecond timestamp VarkaNanosCompiler builds these two on its first word.
       case FromUTCTimestamp f when VarkaTypes.isLtz(f.left().dataType()) ->
           () -> literalZone(f, f.right(), sink).flatMap(zone ->
               local(f, Option.apply(zone), f.left(), inputs, literals, sink));
@@ -255,7 +255,7 @@ final class VarkaZoneCompiler {
                   toInstant(u, Option.apply(zone), t, Resolve.EARLIER, sink)));
       case ConvertTimezone c when VarkaTypes.isNtz(c.sourceTs().dataType()) ->
           () -> convertedTimezone(c, inputs, literals, sink);
-      // Its operand can be a nanosecond timestamp too, which no arm takes.
+      // Over a nanosecond timestamp, built as the two above.
       case TruncTimestamp t when VarkaTypes.isLtz(t.timestamp().dataType()) ->
           () -> truncated(t, inputs, literals, sink);
       // No arm takes a year-month width.

@@ -35,11 +35,9 @@ import scala.jdk.javaapi.CollectionConverters;
 
 import org.apache.spark.sql.catalyst.expressions.Attribute;
 import org.apache.spark.sql.catalyst.expressions.Cast;
-import org.apache.spark.sql.catalyst.expressions.ConvertTimezone;
 import org.apache.spark.sql.catalyst.expressions.EvalMode;
 import org.apache.spark.sql.catalyst.expressions.Expression;
 import org.apache.spark.sql.catalyst.expressions.KnownNotNull;
-import org.apache.spark.sql.catalyst.expressions.Literal;
 import org.apache.spark.sql.catalyst.expressions.NamedExpression;
 import org.apache.spark.sql.catalyst.expressions.TryEval;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaAdmission;
@@ -288,10 +286,5 @@ public final class VarkaZonedDeclinesSuite {
         "convert_timezone('UTC', 'Asia/Kathmandu', ntz)")) {
       assertEquals(Optional.empty(), VarkaZonedDeclines.reason(parse(sql)), sql);
     }
-    // The one answer the table gives with no TIMESTAMP in the tree, on purpose.
-    Literal utc = Literal.create("UTC", DataTypes.StringType);
-    assertEquals(Optional.of(later("convert_timezone of a nanosecond timestamp", 675)),
-        VarkaZonedDeclines.reason(new ConvertTimezone(
-            utc, utc, VarkaSqlResolve.column("n", new TimestampNTZNanosType(9)))));
   }
 }
