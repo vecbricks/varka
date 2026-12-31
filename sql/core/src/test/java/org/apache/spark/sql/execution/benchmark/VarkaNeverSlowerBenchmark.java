@@ -39,7 +39,9 @@ import org.apache.spark.rdd.RDD;
 import org.apache.spark.sql.SparkSession;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaHostIsa;
 import org.apache.spark.sql.execution.QueryExecution;
+import org.apache.spark.sql.execution.SparkPlan;
 import org.apache.spark.sql.execution.VarkaCoverageDifferentialSuite$;
+import org.apache.spark.sql.execution.aggregate.BaseAggregateExec;
 import org.apache.spark.sql.execution.exchange.Exchange;
 import org.apache.spark.sql.internal.SQLConf;
 import org.apache.spark.storage.RDDInfo;
@@ -198,7 +200,7 @@ public class VarkaNeverSlowerBenchmark extends VarkaSqlBenchmarkBase {
     return System.getProperty("varka.neverSlower." + name, "");
   }
 
-  /** The rows this run times: a slice holds a row under all its consumers or not at all. */
+  /** The rows this run times. A slice of the table holds a row under all its consumers. */
   private static List<Row> selectedRows(List<Row> all) {
     String file = property("rows");
     if (file.isEmpty()) {
@@ -374,21 +376,30 @@ public class VarkaNeverSlowerBenchmark extends VarkaSqlBenchmarkBase {
   record Planned(Status status, String fusion, long kernelBatches, long otherBatches,
       Optional<RDD<?>> rdd, String error) {}
 
+  /** The plan of a row's values: {@code plan} below the aggregates of {@link Consumer#MAX}. */
+  private static SparkPlan belowConsumer(SparkPlan plan) {
+    return operators(plan).stream().filter(BaseAggregateExec.class::isInstance)
+        .reduce((above, below) -> below).map(p -> p.children().head()).orElse(plan);
+  }
+
   /** Plans {@code query} on {@code session}, runs it once and reads what ran. */
   static Planned plan(SparkSession session, String query) {
     try {
       QueryExecution execution = session.sql(query).queryExecution();
       // A shuffle's files outlive the job, so all counts after the first would time their reading.
-      require(operators(execution.executedPlan()).stream().noneMatch(Exchange.class::isInstance),
-          "the plan holds an exchange: " + query);
+      if (operators(execution.executedPlan()).stream().anyMatch(Exchange.class::isInstance)) {
+        throw new AssertionError("the plan holds an exchange: " + query);
+      }
       RDD<?> rdd = execution.toRdd();
       rdd.count();
       // Read after the first run, so that the counts are one run's.
       KernelRun run = kernelRun(execution.executedPlan());
       Status status = !holdsVarkaNode(execution.executedPlan()) ? Status.DECLINED
           : run.ranAsKernel() ? Status.KERNEL : Status.FALLBACK;
-      return new Planned(status, fusion(execution.executedPlan()).map(Enum::name).orElse("OTHER"),
-          run.batches(), run.fallbacks(), Optional.of(rdd), "");
+      String fusion =
+          fusion(belowConsumer(execution.executedPlan())).map(Enum::name).orElse("OTHER");
+      return new Planned(
+          status, fusion, run.batches(), run.fallbacks(), Optional.of(rdd), "");
     } catch (Exception e) {
       // A value outside the row's domain, which the other table may not hold. An Error, such as
       // memory that ran out, is the run's and not the row's, and ends it.

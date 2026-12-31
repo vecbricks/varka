@@ -29,7 +29,7 @@ on:
     # 19:37 UTC, Monday to Friday. GitHub starts this repository's schedules five to eight hours
     # late: the fuzz of 02:00 at 07:15 to 09:05, the tier split of 03:00 at 08:59 to 11:05, and
     # Saturday's sweeps not before 07:36 (December 2026). So this one runs between the evening
-    # and about 05:30 whether it starts late or not, and the others at the hours they really take.
+    # and about 06:00 whether it starts late or not, and the others at the hours they really take.
     - cron: '37 19 * * 1-5'
   workflow_dispatch:
     inputs:

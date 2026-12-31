@@ -102,8 +102,10 @@ class VarkaNeverSlowerQueriesSuite extends QueryTest with VarkaSharedSessions {
     val less = new Row("d < d2", "predicate", "Predicates", Consumer.MAX)
     assert(less.query("t") === "SELECT max(d), max(d2), max(i) FROM t WHERE d < d2")
     for (row <- Seq(sum, less)) {
-      assert(plan(varkaSpark, row, Values.WIDE).status() === Status.KERNEL, row)
-      // An exchange raises there, and so reads as an error.
+      // An exchange in the plan would fail the call.
+      val served = plan(varkaSpark, row, Values.WIDE)
+      assert(served.status() === Status.KERNEL, row)
+      assert(served.fusion() === "WHOLE", "the aggregate above counts as no part of the row")
       assert(plan(disabledSpark, row, Values.WIDE).status() === Status.DECLINED, row)
     }
   }

@@ -266,7 +266,7 @@ def shard_state(tries):
 
 
 def without_unread(lines):
-    """The report's lines less the unread rows' names, 900 of them in a run of one shard."""
+    """The report's lines less the unread rows' names, 2200 of them in a run of one shard."""
     kept, skipping = [], False
     for line in lines:
         if not line.startswith("  "):
