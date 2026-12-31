@@ -964,7 +964,7 @@ GitHub, and prediction 1 is scored then. What the code has otherwise than the pl
   `Spec` holds the kernels. `Rule` has no `name()`, `Kernel` no rule, and `FUZZ_ZONES` is part 3's
   to add, since nothing here would read them.
 
-**Part 2, the proof file and the planted faults** (30 December 2026, branch `varka-684b-faults`, on
+**Part 2, the proof file and the planted faults** (30 December 2026, branch `varka-684b-r`, on
 part 1's). No Java was compiled or run. Both pinned solvers ran `zone_step.smt2` on the laptop:
 its 19 checks hold, in 0.02 s under Z3 5.1.0 and 0.03 s under cvc5 1.4.1. The file was rendered by
 evaluating the text of `VarkaProofFiles.zoneStep()` in Python, so `VarkaProofFilesSuite` has still
@@ -980,12 +980,15 @@ to confirm it. What differs from the plan:
   `MASKED_ADD`. A blend puts in the sum of both deltas, which is no error before the change where
   the two cancel, so the test works the first wrong row out from the option.
 - Every fault of 4.7 is planted. None needs code of a later row: each breaks a batch's arguments,
-  which `ToLocal`'s kernels read alike on master and on row 690's branches.
+  which `ToLocal`'s kernels of steps read alike before and after rows 685 to 690.
+- No fault is planted under `ZoneForm.TABLE`, whose kernels read a table of the zone and no step.
+  `VarkaZoneTableSuite` compares them with `java.time` in every zone, `zone_bucket.smt2` proves the
+  bucket, and the table's three faults (`VARKA-686.md` 5.3 and section 6) are still to be planted.
 
 **Part 3, the fuzzers and the property suite** (30 December 2026, branch `varka-684c-r`, on part 2
-and on the time zone stack of rows 668 to 672, 685, 686, 688 and 690). Nothing was compiled or run. The line
-of `types.tsv` was written by hand, so `VarkaFuzzTypesSuite` has still to confirm it. The stack
-changed what 4.8 to 4.10 start from, and the code follows it:
+and on the time zone stack of rows 668 to 672, 685, 686, 688 and 690). Nothing was compiled or run.
+The line of `types.tsv` was written by hand, so `VarkaFuzzTypesSuite` has still to confirm it. The
+stack changed what 4.8 to 4.10 start from, and the code follows it:
 
 - No date cell moves. The stack's coverage rows that read a zone's offsets read them for the
   fixture's columns of 2021, whose changes the default form covers, or for the current day
