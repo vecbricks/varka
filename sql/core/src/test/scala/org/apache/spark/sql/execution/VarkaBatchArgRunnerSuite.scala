@@ -766,6 +766,38 @@ class VarkaBatchArgRunnerSuite extends SharedSparkSession with VarkaTestWatchdog
     }
   }
 
+  test("a table that several programs read is written once, and every one of them reads it") {
+    withTask(ZoneForm.TABLE) { batch =>
+      val written = new AtomicInteger()
+      val counted: VarkaZoneData.Provider = id =>
+        new CountingZone(VarkaJavaTimeZoneData.PROVIDER.of(id), new AtomicInteger()) {
+          override def toLocalTable(args: Array[Long], first: Int): Boolean = {
+            written.incrementAndGet()
+            super.toLocalTable(args, first)
+          }
+          override def toInstantTable(args: Array[Long], first: Int): Boolean = {
+            written.incrementAndGet()
+            super.toInstantTable(args, first)
+          }
+        }
+      // Six nodes: two local times and three instants in Los Angeles, a local time in Podgorica.
+      val evaluator = new ZoneEvaluator(compiled(
+        Seq(new ToLocal(column(1), 0), new ToInstant(column(1), 0, Resolve.EARLIER),
+          new ToLocal(column(0), 1), new ToLocal(column(0), 0),
+          new ToInstant(column(0), 0, Resolve.GAP_END),
+          new ToInstantKept(column(0), column(1), 0)),
+        Seq(0, 1), Seq(losAngeles, podgorica)), provider = counted)
+      val rows = shuffled(spread(tenYears))
+      assertServed(evaluator, batch(Seq(rows, rows.reverse)))
+      assertServed(evaluator, batch(Seq(withNulls(rows), rows)))
+      assert(evaluator.runner.longArgs.length === 3 * VarkaZoneTable.LONGS)
+      assert(written.get() === 3)
+      // The range of each operand is still looked at by itself.
+      assertDeclined(evaluator,
+        batch(Seq(rows, rows.updated(7, Some(VarkaZoneTable.LIMIT)))))
+    }
+  }
+
   test("a table is as it was after a batch of nulls alone") {
     withTask(ZoneForm.TABLE) { batch =>
       val evaluator = new ZoneEvaluator(toLocal(losAngeles))
@@ -879,7 +911,8 @@ class VarkaBatchArgRunnerSuite extends SharedSparkSession with VarkaTestWatchdog
     val rung = counted.indexOf(1L)
     val programs = VarkaBatchArgs.layout(evaluator.kernel.outputs, evaluator.kernel.numLiterals,
       VarkaMatrix.base.withZoneForm(VarkaZoneLadder.RUNGS.get(rung)))
-    assert(evaluator.runner.longArgs.length === programs.getLast.first + programs.getLast.count)
+    assert(evaluator.runner.longArgs.length ===
+      programs.asScala.map(p => p.first + p.count).max)
     rung
   }
 
