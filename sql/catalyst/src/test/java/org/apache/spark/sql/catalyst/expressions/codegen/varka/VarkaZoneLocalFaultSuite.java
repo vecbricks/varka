@@ -25,6 +25,7 @@ import java.time.ZoneId;
 import java.time.zone.ZoneOffsetTransition;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.function.Predicate;
 
@@ -72,7 +73,7 @@ public final class VarkaZoneLocalFaultSuite {
   private static final String LOS_ANGELES = "America/Los_Angeles";
   private static final String KATHMANDU = "Asia/Kathmandu";
 
-  private static Kernels kernels;
+  private static Kernels kernels = new Kernels(Map.of());
   private static List<Kernel> toLocal = List.of();
 
   @BeforeAll
