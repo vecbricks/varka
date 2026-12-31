@@ -1149,6 +1149,13 @@ cost model. Item 5's aggregate wiring is the other way to remove the row
 boundary for the targets in section 3, and the two are complementary: item
 5 for the queries whose consumer Varka owns, this item for every other.
 
+*31 December 2026:* the admission check is done, in `../m9/VARKA-680-ROWS.md`, on four CPU models:
+the copy of the row is about 15 ns of the 34 to 45 and the chain of iterators most of the rest.
+Lever 2 is row 871 of milestone 9. Lever 1 is part R2 of its row 872, built only if the gate still
+finds a loss under a generated consumer after row 871; part R3, which looks for it, is built first. The expectation above missed for
+`date_add` on the Xeon 8370C: the block writer adds about 11 ns a row to the columns, not under 3, and
+the generated read under `max` about 12, not under 8.
+
 ### Item 14. The columnar floor: 2.5 ns/row around a 0.1 ns/row kernel
 
 *Recorded 7 September 2026 with item 13.*
@@ -5741,7 +5748,9 @@ by its own kind's ratio only; (4) each entry of the retry list in `dev/varka_sco
 passed. With (4) go the two findings of #923's post-merge review: the message for a quiet run that
 fails with every JUnit report clean names that case instead of a missing report, and the stub runner
 `m7/VARKA-390.md` 5 used is committed beside the script. **Done when** each of the four checks is in
-and has failed once on purpose in its own test.
+and has failed once on purpose in its own test. *31 December 2026:* check (2) is built by milestone
+9's row 801 (#2541, #2572): the pair job's summary prints the comparison with the committed file of
+the runner's CPU class. The other three are open.
 
 ### Item 113. The laptop nightly's two failed JVM arms
 
@@ -6729,6 +6738,10 @@ finish. Done when the wait holds no runner: a short scheduled job (or a dispatch
 reads the failed runs and reruns the CPU misses, and a day's retries cost minutes, not hours. Filed
 at milestone 8's close by the owner's answer of 21 December 2026.
 
+**Closed on 31 December 2026**, by the owner's answer 1(a) quoted in item 153: row 801 is done
+(`m9/VARKA-801.md` 9), and an unpinned benchmark is kept on whatever CPU it draws. The workflow of
+this item is unchanged and still retries a dispatch that names a pin.
+
 ### Item 153. A CPU retry for the surface benchmarks
 
 `varka-surface-benchmark.yml` fails on the wrong CPU like `benchmark.yml`, but no workflow reruns
@@ -6739,6 +6752,9 @@ owner's answer of 21 December 2026. *21 December 2026, later:* by the owner's an
 review at milestone 8's close (`m8/PLAN.md` 14), milestone 9's row 801 compares benchmarks within
 a CPU class instead of retrying them; items 152 and 153 close with it and are built only if row
 801 is not.
+
+**Closed on 31 December 2026** with item 152: since #2572 the surface workflow measures on any
+machine by default and names the class it drew. It has not been dispatched since.
 
 ### Item 154. Moved from milestone 9 on 21 December 2026
 

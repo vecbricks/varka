@@ -765,8 +765,8 @@ rate and safety rest on (G5).
   checks of item 112.
 - **Related, and left in the catalogue.** The mechanisms for a choice by host (items 73, 101,
   118, 119, 131 and 134), by decision 15. The levers that a missed bar of G7 would call for
-  (items 13, 14, 37 and 99). The tuning of calendar kernels that already fuse (item 87, and the
-  calendar rows of item 15's table). Fork-only date functions (item 12) and a date column's
+  (items 14, 37 and 99; item 13 is rows 871 and 872 since 31 December 2026). The tuning of
+  calendar kernels that already fuse (item 87, and the calendar rows of item 15's table). Fork-only date functions (item 12) and a date column's
   bound past the year 9999 (item 102), which are not Spark's surface and not Spark's data. CI
   throughput (item 122 and the matrix and harness rows of item 138's table): the length of
   section 4 needs about four merges a working day, and the last 200 merges took 17 days.
@@ -789,11 +789,11 @@ The table is one file a row under `rows/`, named by the row's number; `dev/varka
 | :--- | :--- |
 | G1 `TIMESTAMP_LTZ` | 654, 656, 678, 657, 682, 683, 688, 690, 811, 667 to 671 |
 | G2 every zone | 679, 678, 657, 684, 686, 693, and the tests of 668 to 671 |
-| G3 remaining features | 30, 89, 95, 103, 664 to 666, 672, and 681 for the upstream they wait on (351, 364 and 366 moved to milestone 10 on 21 December 2026) |
+| G3 remaining features | 30, 89, 95, 103, 664 to 666, 672, 873 for the two parts 672 left, and 681 for the upstream they wait on (351, 364 and 366 moved to milestone 10 on 21 December 2026) |
 | G4 nanoseconds | 660 to 662, 673 to 675, 681 and 699 |
 | G5 delivery from task plans (cheaper models until 29 December 2026, decision 3) | 653, 696, 658, 659, 590, the fan-out rows (667 to 669 and 672 to 674), the library's functions (679), and 642 and 646 under them; 801 to 805, from the review at milestone 8's close; 807 and 808; 810 |
 | G6 the posts | 869 (`TIMESTAMP` with microseconds), 676 (the nanosecond timestamps, at the end) |
-| G7 speed | 655, 678, 657, 685 to 687, 689, 691, 692, 680, 712 for the Arm host's answers, 713 for the two-lane shapes' speed on Arm, 870 for the copy a filter makes of 8-byte columns, and a benchmark section in every `TIMESTAMP_LTZ` row |
+| G7 speed | 655, 678, 657, 685 to 687, 689, 691, 692, 680, 712 for the Arm host's answers, 713 for the two-lane shapes' speed on Arm, 870 for the copy a filter makes of 8-byte columns, 871 and 872 for the handover of a projection's rows, and a benchmark section in every `TIMESTAMP_LTZ` row |
 
 ### 3.2 What the carried rows hold
 
@@ -873,6 +873,9 @@ classes, 662.
 **Wave 5.** Rows 673 to 675.
 
 **Wave 6.** Rows 676 and 677. Row 869, the first post, waits for waves 2 and 3 alone.
+
+*31 December 2026:* the handover of rows goes beside the waves, in this order: part R3 of row 872,
+row 871, a run of the gate, and part R2 of row 872 if that run asks for it. Row 680 closes after them.
 
 **The paths that set the length.** Zones: row 806 and the new sync, then 654, 655 and 656, with
 679's L2 to L7 and then 678 beside them, 807, then 682, 657 and 690, then 668 to 671. The cheaper
