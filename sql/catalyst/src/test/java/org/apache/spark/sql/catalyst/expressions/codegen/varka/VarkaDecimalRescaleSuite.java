@@ -217,6 +217,21 @@ public final class VarkaDecimalRescaleSuite {
   }
 
   @Test
+  @DisplayName("one value past the guard of the long divisions sends its batch to the row engine")
+  void pastTheGuard() {
+    var a = new DecimalType(18, 18);
+    Row small = new Row(BigInteger.ONE, BigInteger.ONE);
+    inModes(() -> {
+      for (BigInteger past : List.of(bound(a), bound(a).negate())) {
+        for (String sql : List.of("a = b", "a < b", "a >= b")) {
+          VarkaDecimalPairSuite.checkDeclines(sql, a, new DecimalType(38, 17),
+              List.of(small, new Row(past, BigInteger.ONE), small), VarkaDecimalPairSuite.DEEP);
+        }
+      }
+    });
+  }
+
+  @Test
   @DisplayName("conditionals over a rescale up past 18 digits or a cut scale store as Spark's")
   void outputs() {
     inModes(() -> {

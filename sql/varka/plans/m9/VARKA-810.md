@@ -111,7 +111,7 @@ where the rounded comparison held one cut.
   alone reads the bound apart from the comparison.
 - `VarkaDecimalRescaleSuite`: every condition over every pair of types as Spark coerces it, beside
   the cast form that holds the rounding cut, in both ANSI modes, with nulls; and an 18-digit operand
-  cut by one digit, inside the guard.
+  cut by one digit, inside the guard and past it.
 - `VarkaDecimalPairSuite`: `a < b` and `a = b` at `DECIMAL(38, 10)` beside `DECIMAL(38, 2)`.
 - `VarkaConjunctOrderSuite`: a conjunct over the bound cannot raise.
 - `VarkaDecimalRescaleSweepSuite`: no form declines for the exact comparison any more.
