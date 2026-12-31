@@ -169,6 +169,10 @@ final class VarkaNanosCompiler {
     if (c.child().dataType() instanceof TimestampNTZNanosType) {
       return micros;
     }
+    // Under UTC the step is no node, and inFamily takes the cast for a relabel no switch declines.
+    if (sink.off(VarkaFamily.ZONE)) {
+      return sink.decline(VarkaFamily.ZONE.offReason(), c);
+    }
     return micros.flatMap(m -> VarkaNodeCompiler.inFamily(VarkaFamily.ZONE,
         () -> VarkaZoneCompiler.toLocal(c, c.timeZoneId(), m, sink), c, sink));
   }

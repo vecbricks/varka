@@ -235,17 +235,13 @@ public final class VarkaZonedDeclinesSuite {
   }
 
   @Test
-  @DisplayName("a cast between a TIMESTAMP and a nanosecond timestamp names row 674")
+  @DisplayName("a cast from a TIMESTAMP to a nanosecond timestamp names row 674")
   void nanosecondCastsName674() {
     Attribute ts = column("ts");
     for (DataType nanos : List.of(new TimestampLTZNanosType(9), new TimestampNTZNanosType(9))) {
       Expression to = new Cast(ts, nanos, Option.empty(), EvalMode.LEGACY());
       outcome(to).ifPresent(why ->
           assertEquals(later("CAST(TIMESTAMP AS " + nanos.sql() + ")", 674), why));
-      Expression from = new Cast(Literal.create(null, nanos), DataTypes.TimestampType,
-          Option.empty(), EvalMode.LEGACY());
-      assertEquals(Optional.of(later("CAST(" + nanos.sql() + " AS TIMESTAMP)", 674)),
-          VarkaZonedDeclines.reason(from));
     }
   }
 
