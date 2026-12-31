@@ -233,3 +233,8 @@ stack changes them; the class reads the JSON itself, and joining the readers is 
 ## 9. Outcome
 
 680c is built on `varka-680c-nightly`: the workflow, never run. No run has been made.
+
+*31 December 2026:* 680a to 680c are merged and the gate has run twice, by hand (52997580073 and
+53004317245, both on an EPYC 9V45). It found about 40 cheap projections slower than Spark's row path,
+nearly all for one cause, the handover of a kernel's columns as rows. `VARKA-680-ROWS.md` holds that
+study and the fix: row 871 is its part R1, row 872 its parts R2 and R3.

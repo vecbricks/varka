@@ -229,6 +229,8 @@ on record. `VarkaThroughputBenchmark`'s row-consumer sections on one CPU model, 
 
 ## 8. Sequencing
 
+Part R1 is row 871; parts R2 and R3 are row 872.
+
 1. The slow projections go on `never-slower.tsv` with R1's row as their owner, so that the gate can
    fail on a new loser meanwhile (`VARKA-680.md` 3.3). They have one cause and need one row.
 2. R3's arms, whose losses R2's row owns. Then R1 and the gate's run.
@@ -239,6 +241,9 @@ on record. `VarkaThroughputBenchmark`'s row-consumer sections on one CPU model, 
 *Empty until R1 is measured.*
 
 ## 10. The owner's decisions
+
+*Not answered on 31 December 2026.* The defaults below hold until they are, and rows 871 and 872 are
+filed on the default of question 1.
 
 1. **Which row owns this?** (a) New rows in milestone 9 for R1 and R2, because G7 cannot hold
    without them; (b) milestone 10's SCOPE item 13, with the slow projections listed until then.

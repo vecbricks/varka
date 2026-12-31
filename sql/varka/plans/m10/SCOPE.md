@@ -1149,6 +1149,10 @@ cost model. Item 5's aggregate wiring is the other way to remove the row
 boundary for the targets in section 3, and the two are complementary: item
 5 for the queries whose consumer Varka owns, this item for every other.
 
+*31 December 2026:* the admission check is done, in `../m9/VARKA-680-ROWS.md`, on four CPU models:
+the copy of the row is about 15 ns of the 34 to 45 and the chain of iterators most of the rest.
+Lever 2 is row 871 of milestone 9 and lever 1 its row 872, which is built only if a loss is left.
+
 ### Item 14. The columnar floor: 2.5 ns/row around a 0.1 ns/row kernel
 
 *Recorded 7 September 2026 with item 13.*
