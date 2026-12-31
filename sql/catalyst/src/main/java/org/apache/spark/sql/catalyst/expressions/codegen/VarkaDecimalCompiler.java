@@ -2348,10 +2348,12 @@ final class VarkaDecimalCompiler {
    * rules are Spark's decimal ones, its {@code pmod}'s {@code (r + n) % n} included. No rescale
    * wraps, and the declines are {@link #remainder}'s.
    *
-   * <p>A non-zero literal divisor takes the {@code BIGINT} literal's form, on every host. That
-   * form is exact for a dividend under {@code 2^52}, which one of 15 digits at {@code S} always
-   * is; a wider one is behind the form's own guard. Any other divisor is an {@link IntDivide} of
-   * the long lane, which the kernel's plan admits at emit level 3 alone (VARKA-30).
+   * <p>A non-zero literal divisor takes the {@code BIGINT} literal's form, on every host, where
+   * that form is exact: over a dividend under {@code 2^52}, which one of 15 digits at {@code S}
+   * always is, or by a power of two. Any other divisor is an {@link IntDivide} of the long lane,
+   * exact for every long, which the kernel's plan admits at emit level 3 alone (VARKA-30). So a
+   * wider dividend by a literal needs no guard, whose batches past {@code 2^52} would be computed
+   * twice; it has no zero test, as in Spark.
    */
   private static Optional<Scaled> longRemainder(Expression whole, DivKind kind,
       boolean failOnError, Expression left, DecimalType t1, Expression right, DecimalType t2,
@@ -2376,14 +2378,15 @@ final class VarkaDecimalCompiler {
     OptionalLong divisor = right.foldable() && t2.scale() >= 0 ? folded(right, sink)
         .map(f -> f.value() instanceof Decimal d ? exactUnscaled(d, s) : OptionalLong.empty())
         .orElse(OptionalLong.empty()) : OptionalLong.empty();
-    if (divisor.isPresent() && divisor.getAsLong() != 0) {
-      return VarkaNodeCompiler.longRemainderByLiteral(kind, x.get().unscaled(),
-          bound(x.get().type()) < ConstDivide.EXACT_DIVIDEND_BOUND, divisor.getAsLong(), whole,
-          literals, sink).map(r -> new Scaled(r, type));
+    boolean nonZero = divisor.isPresent() && divisor.getAsLong() != 0;
+    if (nonZero && (bound(x.get().type()) < ConstDivide.EXACT_DIVIDEND_BOUND
+        || Long.bitCount(Math.abs(divisor.getAsLong())) == 1)) {
+      return Optional.of(new Scaled(VarkaNodeCompiler.longRemainderByLiteral(kind,
+          x.get().unscaled(), divisor.getAsLong(), sink), type));
     }
+    Overflow mode = nonZero ? Overflow.WRAP : zeroDivisorMode(failOnError);
     return atLongScale(right, t2, s, inputs, literals, sink).map(y -> new Scaled(
-        new IntDivide(kind, zeroDivisorMode(failOnError), x.get().unscaled(), y.unscaled()),
-        type));
+        new IntDivide(kind, mode, x.get().unscaled(), y.unscaled()), type));
   }
 
   /** The operand {@code e} at scale {@code s}, within 18 digits there, a constant folded at it. */

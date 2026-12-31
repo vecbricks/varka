@@ -371,7 +371,7 @@ public interface VarkaDivisionNodes {
    * answer; {@code FAIL} condemns the batch on a live lane whose divisor is 0, so the row engine
    * raises Spark's {@code REMAINDER_BY_ZERO}, or {@code DIVIDE_BY_ZERO} for {@code div};
    * {@code WRAP} tests nothing, for a divisor known not
-   * to be zero (the compiler sends a literal divisor to the constant forms instead). A null
+   * to be zero (a literal one takes the constant forms wherever their bound holds). A null
    * dividend over a zero divisor is null in every mode, as Spark's {@code DivModLike} answers
    * it, so it does not condemn. The test is the node's own correctness and is never behind
    * {@code checkIntOverflow}.

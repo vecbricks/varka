@@ -792,9 +792,11 @@ no node and no option.
 - *By a column*, or by any divisor that is no literal, it is an `IntDivide` of the long lane. The
   kernel's plan admits that at emit level 3 alone: a host with AVX512DQ, or aarch64. An EPYC 7763
   keeps the row path.
-- *By a non-zero literal* it is 30b1's literal form, at every level. A dividend within 15 digits at
-  the larger scale is under `2^52`, which that form needs, so it has no guard. A wider one is
-  behind the form's guard, and a batch holding a value past it is the row engine's.
+- *By a non-zero literal* it is 30b1's literal form, at every level, where that form is exact: over
+  a dividend within 15 digits at the larger scale, which is under `2^52`, or by a power of two. A
+  wider dividend divides as by a column, with no zero test. The literal form's guard is not used:
+  a `DECIMAL(18, 4)` column past `2^52` would fail it in every batch, and be computed twice where
+  the row path alone answered it before.
 - *The modes and declines are 577b's*: a zero divisor is null, or fails the batch where Spark
   raises; a `pmod` whose divisor has more integral digits than its dividend declines; so do the
   null test of a remainder and two long lanes on x86.

@@ -22,7 +22,6 @@ import static org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecim
 import static org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalPairSuite.checkedOrDeclined;
 import static org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalPairSuite.checkStored;
 import static org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalPairSuite.inMode;
-import static org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalPairSuite.storedOrDeclined;
 import static org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalRemainderSuite.nodes;
 import static org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalValueSuite.seq;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -145,7 +144,7 @@ public final class VarkaDecimalLongRemainderSuite {
   @DisplayName("by a non-zero literal a dividend within 15 digits at the common scale fuses at "
       + "every emit level, with no zero test and no guard")
   void byALiteral() {
-    for (DecimalType ta : List.of(dec(9, 2), dec(15, 2), dec(15, 0), dec(12, 3))) {
+    for (DecimalType ta : List.of(dec(9, 2), dec(15, 2), dec(12, 3))) {
       var tb = dec(9, 2);
       List<Row> rows = rows(ta, tb);
       for (String divisor : List.of("7.5", "-7.5", "1", "-1", "8", "3", "99")) {
@@ -155,14 +154,11 @@ public final class VarkaDecimalLongRemainderSuite {
                 VarkaSqlResolve.parse(sql + " > 0", seq(columns(ta, tb))), seq(columns(ta, tb)),
                 options, VarkaAdmission.NO_HOST_REFUSAL).orElseThrow().fused().outputs();
             assertTrue(nodes(roots, IntDivide.class).isEmpty(), sql);
-            assertEquals(ta.equals(dec(15, 0)) && divisor.contains("."),
-                !nodes(roots, GuardedRange.class).isEmpty(), () -> sql + " over " + ta);
+            assertTrue(nodes(roots, GuardedRange.class).isEmpty(), sql);
           }
-          if (!(ta.equals(dec(15, 0)) && divisor.contains("."))) {
-            for (boolean ansi : new boolean[] {false, true}) {
-              inMode(ansi, () -> checkStored(
-                  "CAST(" + sql + " AS DECIMAL(38, 4))", ta, tb, rows, LEVEL_2));
-            }
+          for (boolean ansi : new boolean[] {false, true}) {
+            inMode(ansi, () -> checkStored("CAST(" + sql + " AS DECIMAL(38, 4))", ta, tb, rows,
+                LEVEL_2));
           }
         }
       }
@@ -170,23 +166,35 @@ public final class VarkaDecimalLongRemainderSuite {
   }
 
   @Test
-  @DisplayName("a dividend past 15 digits by a literal is behind a guard: a batch holding one of "
-      + "2^52 and more declines in every mode, and every other answers as Spark")
-  void guardedDividend() {
-    var ta = dec(18, 4);
-    BigInteger past = BigInteger.ONE.shiftLeft(52);
-    List<Row> rows = VarkaDecimalPairSuite.rows(ta, dec(9, 2));
-    var all = new ArrayList<>(rows);
-    for (int i = -1; i <= 1; i++) {
-      all.add(new Row(past.add(BigInteger.valueOf(i)), BigInteger.ONE));
-      all.add(new Row(past.add(BigInteger.valueOf(i)).negate(), BigInteger.ONE));
-    }
-    for (String sql : List.of("a % 7.5", "pmod(a, 7.5)", "pmod(a, -0.0007)")) {
-      for (boolean ansi : new boolean[] {false, true}) {
-        storedOrDeclined("CAST(" + sql + " AS DECIMAL(38, 4))", ta, dec(9, 2), ansi, LEVEL_2,
-            all, r -> r.a() != null && r.a().abs().compareTo(past) >= 0);
+  @DisplayName("a dividend past 15 digits by a literal divides as by a column with no zero test, "
+      + "exact past 2^52: it fuses at level 3 and stays the row engine's at level 2")
+  void wideDividendByALiteral() {
+    var tb = dec(9, 2);
+    for (DecimalType ta : List.of(dec(18, 4), dec(15, 0))) {
+      var rows = new ArrayList<>(rows(ta, tb));
+      // 2^52 at the larger scale, which is 4 for the first type and 1 for the second.
+      BigInteger bound = BigInteger.valueOf(ta.scale() == 4 ? 1L << 52 : (1L << 52) / 10);
+      for (int i = -1; i <= 1; i++) {
+        BigInteger at = bound.add(BigInteger.valueOf(i));
+        rows.add(new Row(at, BigInteger.ONE));
+        rows.add(new Row(at.negate(), BigInteger.ONE));
+      }
+      for (String sql : List.of("a % 7.5", "pmod(a, 7.5)", "pmod(a, -0.7)")) {
+        assertEquals(VarkaKernelPlan.BIGINT_COLUMN_DIVIDE_LEVEL_REASON,
+            reason(sql, ta, tb, LEVEL_2, false), sql);
+        var roots = VarkaExpressionCompiler.compilePredicate(
+            VarkaSqlResolve.parse(sql + " > 0", seq(columns(ta, tb))), seq(columns(ta, tb)),
+            LEVEL_3, VarkaAdmission.NO_HOST_REFUSAL).orElseThrow().fused().outputs();
+        assertEquals(List.of(Overflow.WRAP),
+            nodes(roots, IntDivide.class).stream().map(IntDivide::mode).toList(), sql);
+        for (boolean ansi : new boolean[] {false, true}) {
+          inMode(ansi, () -> checkStored("CAST(" + sql + " AS DECIMAL(38, 4))", ta, tb, rows,
+              LEVEL_3));
+        }
       }
     }
+    // A power of two at the common scale is exact over every long, so it fuses at level 2.
+    assertEquals("fused", reason("a % 8", dec(18, 0), tb, LEVEL_2, false));
   }
 
   @Test
