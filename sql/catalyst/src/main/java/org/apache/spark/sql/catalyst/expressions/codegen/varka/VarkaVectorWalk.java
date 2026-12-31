@@ -2563,7 +2563,9 @@ final class VarkaVectorWalk {
    * and no branch, where {@link #emitRangeGuard} takes two compares and two ORs and a masked body
    * also turned the validity word into a mask. The bounds are compared once, after the loop
    * ({@code VarkaBodyEmitter.emitRangeFold}), so a far day anywhere in the loop still declines the
-   * batch, from the same status bit (VARKA-379 11).
+   * batch, from the same status bit (VARKA-379 11). The min and the max are called on the guarded
+   * vector, with the accumulator as the argument, so that no accumulator is an object on the heap:
+   * {@link LongRangeOps} says why.
    */
   static void emitRangeAccumulate(CodeBuilder cb, VarkaVectorIR node, int acc,
       Analysis analysis) {
@@ -2571,7 +2573,6 @@ final class VarkaVectorWalk {
     for (int k = 0; k < 2; k++) {
       cb.dup();
       cb.aload(acc + k);
-      cb.swap();
       cb.invokevirtual(lane.vector, k == 0 ? "min" : "max", lane.lanewiseVV);
       cb.astore(acc + k);
     }

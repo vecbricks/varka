@@ -55,6 +55,12 @@ import jdk.incubator.vector.VectorSpecies;
  * {@code reduceLanes}: a long {@code MIN} or {@code MAX} reduction has no vector instruction
  * below AVX-512 and would run as the Vector API's Java fallback.
  *
+ * <p>Each step calls {@code min} and {@code max} on the vector of the rows, with the accumulator
+ * as the argument. C2 knows the class of a loaded vector, but that of one the loop carries only
+ * from the profile of the call, and it stops trusting profiles once the past traps of all it has
+ * inlined add up to a limit ({@code PerMethodTrapLimit}). An accumulator called on would then be
+ * an object on the heap in every step, in some JVMs and not in others.
+ *
  * <p>A call with no live row returns false and leaves the empty range, {@code Long.MAX_VALUE}
  * and {@code Long.MIN_VALUE}, so {@code out} never keeps the range of an earlier call.
  */
@@ -227,8 +233,8 @@ public final class LongRangeOps {
     long i = 0;
     for (; i < loopBound; i += LANES) {
       LongVector v = LongVector.fromMemorySegment(SPECIES, src, srcData + i * 8L, ORDER);
-      least = least.min(v);
-      greatest = greatest.max(v);
+      least = v.min(least);
+      greatest = v.max(greatest);
     }
     for (int j = 0; j < LANES; j++) {
       take(least.lane(j), greatest.lane(j), out);
@@ -253,8 +259,8 @@ public final class LongRangeOps {
       LongVector v = LongVector.fromMemorySegment(SPECIES, src, srcData + i * 8L, ORDER);
       VectorMask<Long> live = VectorMask.fromLong(SPECIES, groupBits(validity, srcValidity, i));
       // Both blends are on the loaded vector, off the chain that carries the accumulators.
-      least = least.min(noLeast.blend(v, live));
-      greatest = greatest.max(noGreatest.blend(v, live));
+      least = noLeast.blend(v, live).min(least);
+      greatest = noGreatest.blend(v, live).max(greatest);
     }
     for (int j = 0; j < LANES; j++) {
       take(least.lane(j), greatest.lane(j), out);
@@ -284,9 +290,9 @@ public final class LongRangeOps {
       // x ^ ((x ^ y) & m) is y where m is all ones: Long.MAX_VALUE in a null lane.
       LongVector forLeast =
           v.lanewise(VectorOperators.XOR, v.lanewise(VectorOperators.XOR, noLeast).and(dead));
-      least = least.min(forLeast);
+      least = forLeast.min(least);
       // Long.MAX_VALUE ^ -1 is Long.MIN_VALUE: the null lanes become the identity of max.
-      greatest = greatest.max(forLeast.lanewise(VectorOperators.XOR, dead));
+      greatest = forLeast.lanewise(VectorOperators.XOR, dead).max(greatest);
     }
     for (int j = 0; j < LANES; j++) {
       take(least.lane(j), greatest.lane(j), out);
@@ -339,10 +345,10 @@ public final class LongRangeOps {
     for (; i < loopBound; i += 2L * LANES) {
       LongVector v = LongVector.fromMemorySegment(SPECIES, src, srcData + i * 8L, ORDER);
       LongVector w = LongVector.fromMemorySegment(SPECIES, src, srcData + (i + LANES) * 8L, ORDER);
-      least = least.min(v);
-      greatest = greatest.max(v);
-      least2 = least2.min(w);
-      greatest2 = greatest2.max(w);
+      least = v.min(least);
+      greatest = v.max(greatest);
+      least2 = w.min(least2);
+      greatest2 = w.max(greatest2);
     }
     least = least.min(least2);
     greatest = greatest.max(greatest2);
@@ -374,10 +380,10 @@ public final class LongRangeOps {
           v.lanewise(VectorOperators.XOR, v.lanewise(VectorOperators.XOR, noLeast).and(dead));
       LongVector forLeast2 =
           w.lanewise(VectorOperators.XOR, w.lanewise(VectorOperators.XOR, noLeast).and(dead2));
-      least = least.min(forLeast);
-      greatest = greatest.max(forLeast.lanewise(VectorOperators.XOR, dead));
-      least2 = least2.min(forLeast2);
-      greatest2 = greatest2.max(forLeast2.lanewise(VectorOperators.XOR, dead2));
+      least = forLeast.min(least);
+      greatest = forLeast.lanewise(VectorOperators.XOR, dead).max(greatest);
+      least2 = forLeast2.min(least2);
+      greatest2 = forLeast2.lanewise(VectorOperators.XOR, dead2).max(greatest2);
     }
     fold(least.min(least2), greatest.max(greatest2), out);
     nullsTail(src.address(), validity.address(), i, length, out);
@@ -433,8 +439,8 @@ public final class LongRangeOps {
     LongVector greatest = LongVector.broadcast(SPECIES, Long.MIN_VALUE);
     for (long i = from; i < to; i += LANES) {
       LongVector v = LongVector.fromMemorySegment(SPECIES, src, srcData + i * 8L, ORDER);
-      least = least.min(v);
-      greatest = greatest.max(v);
+      least = v.min(least);
+      greatest = v.max(greatest);
     }
     for (int j = 0; j < LANES; j++) {
       take(least.lane(j), greatest.lane(j), out);
@@ -464,8 +470,8 @@ public final class LongRangeOps {
           .lanewise(VectorOperators.LSHR, laneIndex).and(1L).add(-1L);
       LongVector forLeast =
           v.lanewise(VectorOperators.XOR, v.lanewise(VectorOperators.XOR, noLeast).and(dead));
-      least = least.min(forLeast);
-      greatest = greatest.max(forLeast.lanewise(VectorOperators.XOR, dead));
+      least = forLeast.min(least);
+      greatest = forLeast.lanewise(VectorOperators.XOR, dead).max(greatest);
     }
     for (int j = 0; j < LANES; j++) {
       take(least.lane(j), greatest.lane(j), out);

@@ -130,7 +130,8 @@ public final class IntRangeOps {
       return false;
     }
     // As in LongRangeOps, no call here gets a segment or a vector: where C2 leaves the call, each
-    // would be an object on the heap for every batch.
+    // would be an object on the heap for every batch. Its class doc says why the loops call min
+    // and max on the vector of the rows and not on the accumulator.
     if (srcNullCount > 0) {
       nulls(srcData, srcValidity, length, out);
     } else {
@@ -154,8 +155,8 @@ public final class IntRangeOps {
     long i = 0;
     for (; i < loopBound; i += SPECIES.length()) {
       IntVector v = IntVector.fromMemorySegment(SPECIES, src, srcData + i * 4L, ORDER);
-      least = least.min(v);
-      greatest = greatest.max(v);
+      least = v.min(least);
+      greatest = v.max(greatest);
     }
     // With no whole lane group the lanes hold the int identities, which any live value replaces.
     for (int j = 0; j < SPECIES.length(); j++) {
@@ -182,8 +183,8 @@ public final class IntRangeOps {
       IntVector v = IntVector.fromMemorySegment(SPECIES, src, srcData + i * 4L, ORDER);
       VectorMask<Integer> live =
           VectorMask.fromLong(SPECIES, bitsAt(validity, srcValidity, i, lanes));
-      least = least.min(noLeast.blend(v, live));
-      greatest = greatest.max(noGreatest.blend(v, live));
+      least = noLeast.blend(v, live).min(least);
+      greatest = noGreatest.blend(v, live).max(greatest);
     }
     for (int j = 0; j < lanes; j++) {
       take(least.lane(j), greatest.lane(j), out);
