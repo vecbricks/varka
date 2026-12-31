@@ -18,7 +18,8 @@
 package org.apache.spark.sql.execution
 
 import org.apache.spark.sql.Row
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.{VarkaMatrix, VarkaTestWatchdog}
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.{VarkaEmitOptions, VarkaMatrix,
+  VarkaTestWatchdog}
 import org.apache.spark.sql.execution.VarkaMaybeThrows.{Answered, Raised}
 import org.apache.spark.sql.internal.SQLConf
 import org.apache.spark.sql.types.{BooleanType, ByteType, DataType, DecimalType, IntegerType,
@@ -539,13 +540,23 @@ class VarkaDecimalCastQuerySuite extends VarkaMaybeThrows with VarkaTestWatchdog
 
   test("a decimal of 19 to 34 digits into a TIMESTAMP is the same product, exact in every digit, " +
       "and one of 35 digits, whose product Spark's interpreter rounds, is the row engine's") {
-    // The quotient's chain is past the cap of two long lanes, which a host may have.
-    VarkaColumnarToRowExec.setEmitOptionsForTesting(VarkaMatrix.base.withChainCapLongBits(256))
+    // The quotient's chain is past the cap of two long lanes, which a host may have, and may be
+    // past a cap or a budget that a matrix run sets.
+    val defaults = VarkaEmitOptions.DEFAULTS
+    VarkaColumnarToRowExec.setEmitOptionsForTesting(VarkaMatrix.base
+      .withMaxChainDepth(defaults.maxChainDepth()).withChainCapLongBits(256).withCse(true)
+      .withMethodByteBudget(defaults.methodByteBudget()))
     try {
-      for (c <- Seq("w20", "w28", "w34", "p34")) {
-        checkProjection(s"CAST(CAST($c AS TIMESTAMP) AS DECIMAL(20, 6))", from = wideView)
+      // The microseconds are read back as a decimal: a java.sql.Timestamp cannot hold the least
+      // long.
+      val casts = Seq("w20", "w28", "w34", "p34")
+        .map(c => s"CAST(CAST($c AS TIMESTAMP) AS DECIMAL(20, 6))") :+ "CAST(p34 AS TIMESTAMP)"
+      for (cast <- casts) {
+        checkProjection(cast, from = wideView)
+        val df = varkaSpark.sql(s"SELECT $cast AS a FROM $wideView")
+        df.collect()
+        assertKernelsRan(df.queryExecution.executedPlan)
       }
-      checkProjection("CAST(w34 AS TIMESTAMP)", from = wideView)
       checkDeclined("CAST(CAST(p35 AS TIMESTAMP) AS DECIMAL(20, 6))", wideView)
     } finally {
       VarkaColumnarToRowExec.setEmitOptionsForTesting(VarkaMatrix.base)
