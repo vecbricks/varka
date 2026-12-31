@@ -2403,9 +2403,9 @@ class VarkaIrFuzzSuite extends SparkFunSuite with VarkaMatrixTests with VarkaOwn
 
   /**
    * One draw of the long lane's division, as `runOneIntDivide`, at the emit level whose
-   * conversions it needs. A `FAIL` quotient also condemns a batch on `Long.MIN_VALUE` by -1,
-   * so three batches in four of a shape with a `FAIL` division hold no zero divisor and no -1,
-   * and all are held to the guards' verdict.
+   * conversions it needs. Three batches in four of a shape with a `FAIL` division hold no zero
+   * divisor, a -1 in its place, and where a `FAIL` quotient also condemns `Long.MIN_VALUE` by -1
+   * no -1 either; all are held to the guards' verdict.
    */
   private def runOneLongDivide(iteration: Int): Option[Boolean] = {
     val rnd = VarkaIrGrammar.shapeRandom(longDivideSeed, iteration)
@@ -2417,9 +2417,12 @@ class VarkaIrFuzzSuite extends SparkFunSuite with VarkaMatrixTests with VarkaOwn
     val forceMasked = length > 1 && rnd.nextInt(4) == 0
     val options = randomOptions(rnd, VarkaMatrix.base, longDivideSeed, iteration)
       .withUseAVX(VarkaEmitOptions.AVX512_LEVEL)
-    val fails = roots.asScala.flatMap(intDivisions(_)).exists(_.mode() == Overflow.FAIL)
+    val divisions = roots.asScala.flatMap(intDivisions(_))
+    val fails = divisions.exists(_.mode() == Overflow.FAIL)
+    val overflows = divisions.exists(_.checksOverflow())
     val edges = !fails || rnd.nextInt(4) == 0
-    def divisor(v: Long, edge: Boolean): Long = if (!edge && (v == 0 || v == -1)) 1 else v
+    def divisor(v: Long, edge: Boolean): Long =
+      if (edge || v != 0 && !(overflows && v == -1)) v else if (overflows) 1 else -1
     val lits = Array(
       divisor(VarkaIrGrammar.longDivideValue(rnd), false),
       divisor(VarkaIrGrammar.longDivideValue(rnd), edges))

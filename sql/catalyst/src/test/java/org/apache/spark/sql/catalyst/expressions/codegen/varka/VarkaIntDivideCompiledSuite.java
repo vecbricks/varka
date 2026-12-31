@@ -57,7 +57,8 @@ public final class VarkaIntDivideCompiledSuite {
    * One division as a case of the compiled check, over the edge pairs in turn, its first row plain
    * and nulls in both columns. A zero divisor is among the pairs except under {@code FAIL}, where
    * {@code quiet-guard} adds one, and so is the least value by {@code -1} except where it
-   * condemns the batch too. The long lane is emitted at the level whose conversions it needs.
+   * condemns the batch too, and {@code quiet-guard} adds that pair as well. The long lane is
+   * emitted at the level whose conversions it needs.
    */
   private static VarkaFuzzCase edgeCase(LaneType lane, DivKind kind, Overflow mode) {
     var root = division(lane, kind, mode);
@@ -118,26 +119,53 @@ public final class VarkaIntDivideCompiledSuite {
   }
 
   @Test
-  @DisplayName("C2 code warmed without the edges answers the least value by -1 and nulls or "
-      + "declines a zero divisor, at the int and the long lane")
+  @DisplayName("C2 code warmed without the edges answers the least int by -1 and nulls or "
+      + "declines a zero divisor")
   public void compiledCodeMeetsTheEdges() {
     assumeC2();
+    meetsTheEdges(LaneType.INT);
+  }
+
+  @Test
+  @DisplayName("C2 code warmed without the edges answers Long.MIN_VALUE by -1, or declines it "
+      + "for an ANSI div, and nulls or declines a zero divisor")
+  public void compiledLongCodeMeetsTheEdges() {
+    assumeC2();
+    if (VarkaHostIsa.host().conversionsAreInstructions()) {
+      meetsTheEdges(LaneType.LONG);
+      return;
+    }
+    // No user's kernel divides longs on this host: its conversions are the Vector API's Java
+    // loop, whose calls are too slow to wait on C2 for. The answers alone are compared.
+    var settings = VarkaCompiledCheck.Settings.fromProperties().withSettleMillis(1L);
+    try {
+      for (DivKind kind : DivKind.values()) {
+        for (Overflow mode : List.of(Overflow.NULL, Overflow.FAIL)) {
+          var c = edgeCase(LaneType.LONG, kind, mode);
+          run(c, c.roots().getFirst(), mode == Overflow.FAIL ? History.QUIET_GUARD
+              : History.WARM_OTHER, settings);
+        }
+      }
+    } finally {
+      VarkaTierWitness.close();
+    }
+  }
+
+  private static void meetsTheEdges(LaneType lane) {
     var missed = new ArrayList<String>();
     try {
-      for (LaneType lane : LANES) {
-        for (DivKind kind : DivKind.values()) {
-          var nulling = edgeCase(lane, kind, Overflow.NULL);
-          var failing = edgeCase(lane, kind, Overflow.FAIL);
-          // Warmed on another draw of the columns, which holds an edge only by a rare chance.
-          if (!reached(nulling, History.WARM_OTHER)) {
-            missed.add(nulling.label() + " " + History.WARM_OTHER.label);
-          }
-          if (!reached(failing, History.WARM_OTHER)) {
-            missed.add(failing.label() + " " + History.WARM_OTHER.label);
-          }
-          if (!reached(failing, History.QUIET_GUARD)) {
-            missed.add(failing.label() + " " + History.QUIET_GUARD.label);
-          }
+      for (DivKind kind : DivKind.values()) {
+        var nulling = edgeCase(lane, kind, Overflow.NULL);
+        var failing = edgeCase(lane, kind, Overflow.FAIL);
+        // Warmed on another draw of the columns, which holds an edge only by a rare chance.
+        if (!reached(nulling, History.WARM_OTHER)) {
+          missed.add(nulling.label() + " " + History.WARM_OTHER.label);
+        }
+        if (!reached(failing, History.WARM_OTHER)) {
+          missed.add(failing.label() + " " + History.WARM_OTHER.label);
+        }
+        if (!reached(failing, History.QUIET_GUARD)) {
+          missed.add(failing.label() + " " + History.QUIET_GUARD.label);
         }
       }
     } finally {

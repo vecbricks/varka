@@ -658,8 +658,8 @@ replaces the unpushed part of 23 November.
   are left, so **an EPYC 7763 fuses no `BIGINT` division by a column**.
 - *No coverage row.* The coverage records are credited at level 2, where the row declines. The
   forms are held by `VarkaEmitterLongDivideSuite` against the reference and Spark's `eval`, at
-  every pair of corners and over drawn ones, and by the baseline's queries where the build's host
-  is at level 3; the fuzz draw and the compiled check are the follow-up's.
+  every pair of corners and over drawn ones, and by the baseline's queries, which its suite plans
+  and answers at level 3; the fuzz draw and the compiled check are the follow-up's.
 - The reach report names the route `DIVIDE_VALUE_LONG`.
 
 The baseline's twenty `BIGINT` sections by a column fuse at level 3, 66 `WHOLE` in all, and are
@@ -675,8 +675,13 @@ the switch until then is `spark.sql.codegen.varka.emit.useAVX=2`. Owed too: the 
   emit level 3 and otherwise under drawn options: every kind and mode, by a column, a literal and
   a widened `INT`. Each `FAIL` batch's status is held to the guards' verdict, the overflow of
   `div` included.
-- `VarkaIntDivideCompiledSuite` runs its histories at both lanes, so C2 code warmed on other
-  values meets a zero divisor and `Long.MIN_VALUE` by -1.
+- `VarkaIntDivideCompiledSuite` runs its histories at both lanes, a test each, so C2 code warmed
+  on other values meets a zero divisor and `Long.MIN_VALUE` by -1; `quiet-guard` has that pair as
+  an edge of its own for the ANSI `div`. On a host without the conversions the long lane's answers
+  are compared and its tier is not waited for.
+- `VarkaIntegralDivisionBaselineQueriesSuite` plans every section at levels -1, 2 and 3. The shared
+  sessions leave the level unknown, so before this no `BIGINT` section by a column was planned
+  fused there. At level 3 the `BIGINT` sections' answers are compared as well.
 - `verify_long_column_divide.py` runs the sequence with each operation rounded as the lane rounds
   it, over 633 corners squared and drawn pairs beside a multiple of the divisor, and catches the
   reciprocal left unrefined and the last correction left out.
