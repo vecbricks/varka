@@ -381,6 +381,40 @@ allowlist, which is a ratchet that should only shrink.
   request opened. A check whose status gates the next command is not piped; check `$?` or set
   `pipefail` (zsh: `setopt pipefail`).
 
+## Spark's nanosecond surface is asked, not listed
+
+VARKA-661. The census admits `ntz_ns` and `ltz_ns` for an entry from
+`sql/varka/plans/m9/nanos_admission.tsv` alone. `python3 dev/varka_census.py --asked` writes its
+lines, one for each entry that takes a timestamp and each type, and
+`VARKA_NANOS_ADMISSION_REGEN=true build/sbt 'catalyst/testOnly *VarkaNanosAdmissionSuite'` writes
+its answers: Spark's analyzer and `checkAnalysis`, with `spark.sql.timestampNanosTypes.enabled` set
+on, under both ANSI settings. A type is admitted where Spark takes it, at every precision, under at
+least one of the two. Never type a nanosecond type into an entry's types, and never edit the table
+by hand.
+
+Where one setting alone takes a type, the census's reason column says so: `Spark takes <type> under
+LEGACY alone: ANSI raises <condition>`. A fused claim over such a cell needs a kernel that declines
+by name under the setting that rejects, and a test of that decline; `dev/varka_census.py --check`
+fails until the entry's note names the test as `declines under ANSI: <suite>, <test>` (or
+`LEGACY`).
+
+After a sync with apache/spark the suite fails where Spark moved an answer. Run the two commands,
+then `python3 dev/varka_census.py`. A newly accepted entry fails by name until a line of the section
+`[nanos]` of `census_curated.txt` names the row that owes it; the entry's own line does not change.
+Then run the three commands of `plans/m9/VARKA-660.md` 4.4, "The upkeep of the list": a class or a
+helper they print beyond that plan's lists reads a precision, and if it is a census entry its line
+joins `PRECISION` in `dev/varka_census.py`.
+
+A fused claim of `timestampadd` over a nanosecond type, or of a cast pair that reads its target's
+precision (`reads_precision`), needs a coverage row at each of the precisions 7, 8 and 9:
+`timestampadd(NANOSECOND, q, c)` over a bare column `c` of the precision, or `CAST(c AS T)` from a
+bare column to the type `T` at the precision. With fewer, the entry's claim is `^`, fused in part,
+and a cast pair the compiler fuses whole fails `--check`. A cast that can floor no value counts for
+nothing: the rows to 7 and 8 read a column with more digits, such as `TIME(9)` and not `TIME(6)`,
+and the row to precision 9 of `ntz_ns` to `ntz_ns` reads a column of 7 or 8, since the analyzer
+removes a cast to the column's own type. The census cannot see a row's values, so such a row's
+fixture holds a value off the precision's step.
+
 ## The census is by milestone: a closed milestone's files are a record
 
 VARKA-654. The census and cast files are the current milestone's, `sql/varka/plans/m9/` today;
