@@ -65,17 +65,15 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaZoneNodes.To
  * there, and row 689 has a form for them.
  *
  * <p>A dry run ({@code -Dvarka.bench.dryRun=true}) emits, checks and settles every kernel and
- * sweeps four depths. A timed run needs {@link VarkaStackSweepBenchmark#EXCLUDE_FLAG}. For 256
- * bits, and for 512 bits on a host with AVX-512:
+ * sweeps four depths. A timed run needs {@link VarkaStackSweepBenchmark#EXCLUDE_FLAG}:
  * <pre>
  *   EXCLUDE="-XX:CompileCommand=exclude,org.apache.spark.sql.VarkaStackSweepBenchmark::descend*"
  *   gh workflow run benchmark.yml -R vecbricks/varka -f pr=&lt;n&gt; -f jdk=25 \
- *     -f class=VarkaZoneStepBenchmark -f expected-cpu="AMD EPYC 7763" \
- *     -f extra-java-options="$EXCLUDE"
- *   gh workflow run benchmark.yml -R vecbricks/varka -f pr=&lt;n&gt; -f jdk=25 \
- *     -f class=VarkaZoneStepBenchmark -f expected-cpu="AMD EPYC 9V45" \
+ *     -f class=VarkaZoneStepBenchmark \
  *     -f extra-java-options="$EXCLUDE"
  * </pre>
+ * The files are named for the CPU the run drew, so a 256-bit reading and, on a host with
+ * AVX-512, a 512-bit one are two such runs.
  */
 public class VarkaZoneStepBenchmark extends VarkaBenchmarkBase {
 

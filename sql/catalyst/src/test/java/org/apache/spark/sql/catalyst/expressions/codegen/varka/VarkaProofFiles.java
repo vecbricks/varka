@@ -97,6 +97,7 @@ final class VarkaProofFiles {
     files.put("range_calendar.smt2", rangeCalendar());
     files.put("time_bounds.smt2", timeBounds());
     files.put("zone_fold.smt2", zoneFold());
+    files.put("zone_bucket.smt2", zoneBucket());
     files.put("bitmap.smt2", bitmap());
     files.put("narrow_wrap.smt2", narrowWrap());
     files.put("narrow_overflow.smt2", narrowOverflow());
@@ -237,11 +238,18 @@ final class VarkaProofFiles {
       >> Long.numberOfTrailingZeros(DateTimeConstants.MICROS_PER_DAY);
 
   /**
+   * The odd part of a week's microseconds, {@code 2^13 * 73,828,125}: the divisor under {@code
+   * timestampdiff(WEEK, ...)}'s truncating division (VARKA-671).
+   */
+  static final long WEEK_ODD = DateTimeConstants.DAYS_PER_WEEK * NTZ_DAY_ODD;
+
+  /**
    * The long-lane constant divisors: every one the {@code TIME} compiler divides by
    * ({@code VarkaTimeCompiler}'s {@code subtractTimes}, {@code timeDiff}, {@code timeTrunc}, the
    * conversions to milliseconds and microseconds, the field extracts and
    * {@code remainderOfSixty}), which are all a long-lane {@code ConstDivide} the compiler builds,
-   * -60, which takes the sign branch a positive divisor does not, and {@link #NTZ_DAY_ODD}.
+   * -60, which takes the sign branch a positive divisor does not, {@link #NTZ_DAY_ODD} and
+   * {@link #WEEK_ODD}.
    * {@code VarkaDivisorProofSuite} holds the list to the compiler (VARKA-496): it fails on a
    * long-lane divisor the coverage rows or the cast matrix compile that is missing here, and on
    * one here that none compiles, -60 apart.
@@ -256,6 +264,7 @@ final class VarkaProofFiles {
       (long) DateTimeConstants.SECONDS_PER_MINUTE,
       -60L,
       NTZ_DAY_ODD,
+      WEEK_ODD,
       // CAST(dt AS BIGINT) of a day-time interval ending in MINUTE or HOUR divides microseconds
       // by these under a 2^52 guard (VARKA-332); the SECOND end's 10^6 is above, the DAY end's is
       // the odd part of a day.
@@ -390,8 +399,9 @@ final class VarkaProofFiles {
       conversionExact(out, d, m);
       // Where the conversion form first goes wrong past 2^53 is a fact about the TIME divisors,
       // whose dividends reach the bound. The day's odd part is still exact at the dividend the
-      // rule renders - both solvers say so - and its caller states a bound near 2^50.
-      if (d != NTZ_DAY_ODD && !DAY_SPLIT_DIVISORS.contains(d)
+      // rule renders - both solvers say so - and its caller states a bound near 2^50, as the
+      // week's does.
+      if (d != NTZ_DAY_ODD && d != WEEK_ODD && !DAY_SPLIT_DIVISORS.contains(d)
           && !DECIMAL_SHIFT_DIVISORS.contains(d)) {
         conversionBound(out, d, m);
       }
@@ -399,6 +409,11 @@ final class VarkaProofFiles {
     }
     floorDivDay(out);
     truncDivDay(out);
+    wholeUnits(out, "the whole days of ts + dt and of timestampdiff", NTZ_DAY_ODD << 13);
+    wholeUnits(out, "timestampdiff(WEEK, ...)", WEEK_ODD << 13);
+    floorDivUnit(out, "unix_millis(ts)", DateTimeConstants.MICROS_PER_MILLIS);
+    floorDivUnit(out, "unix_seconds(ts) and CAST(ts AS BIGINT)",
+        DateTimeConstants.MICROS_PER_SECOND);
     timeBucket(out);
     anyWidth(out);
     return out.toString();
@@ -641,6 +656,97 @@ final class VarkaProofFiles {
         magnitude);
     magnitude.add("(assert (not (= x " + lit(Long.MIN_VALUE) + ")))");
     check(out, "and Long.MIN_VALUE is the only long where it differs", "unsat", magnitude);
+  }
+
+  /**
+   * The whole days or weeks of an interval as {@code VarkaNodeCompiler.wholeUnitsOf} builds them:
+   * {@code ((x + ((x >> 63) & (2^k - 1))) >> k) / m} for a {@code unit} of {@code 2^k * m}
+   * microseconds. That the division by {@code m} is exact under its bound is stated above.
+   */
+  private static void wholeUnits(StringBuilder out, String sql, long unit) {
+    int k = Long.numberOfTrailingZeros(unit);
+    long m = unit >> k;
+    long low = (1L << k) - 1;
+    long bound = (1L << (63 - k)) + 1;
+    out.append("\n; ").append(sql).append(": x / ").append(unit)
+        .append(" = ((x + ((x >> 63) & ").append(low).append(")) >> ").append(k).append(") / ")
+        .append(m).append("\n");
+    var steps = List.of("(declare-const x Int)", "(assert (jlong.in x))",
+        "(define-fun b () Int (* (- (jlong.shr x 63)) " + low + "))",
+        "(define-fun y () Int (jlong.shr (+ x b) " + k + "))");
+    var fits = new ArrayList<>(steps);
+    fits.add("(assert (not (jlong.in (+ x b))))");
+    check(out, "the small bias of a unit of " + unit + " leaves x + b a long", "unsat", fits);
+    var identity = new ArrayList<>(steps);
+    identity.add("(assert (not (= (jlong.div y " + m + ") (jlong.div x " + unit
+        + "))))");
+    check(out, "the shift and the division are Java's x / " + unit + " for every long x", "unsat",
+        identity);
+    var bounded = new ArrayList<>(steps);
+    bounded.add("(assert (not (< (abs y) " + bound + ")))");
+    check(out, "the shifted dividend of x / " + unit + " is under " + bound
+        + ", the bound the compiler states", "unsat", bounded);
+    var wrong = List.of("(declare-const x Int)", "(assert (jlong.in x))",
+        "(assert (not (= (jlong.div (jlong.shr x " + k + ") " + m + ") (jlong.div x "
+            + unit + "))))");
+    check(out, "without the small bias they are not x / " + unit, "sat", wrong);
+  }
+
+  /**
+   * {@code Math.floorDiv(x, unit)} as {@code VarkaNodeCompiler.floorDivUnit} builds it, for the
+   * expression {@code sql}. The shifted count {@code x >> k} is past {@code ConstDivide}'s range,
+   * so it is cut into a high part {@code h} and 32 low bits {@code l}, and only
+   * {@code s = h * B + l + K * m} is divided, which is non-negative and under the bound the
+   * compiler states. The steps are the wrapping operators of the prelude, so that nothing wraps is
+   * part of each claim. That both forms of the division by the odd part {@code m} are exact there
+   * is {@code decimal_divide.smt2}'s, a power of five.
+   */
+  private static void floorDivUnit(StringBuilder out, String sql, long unit) {
+    int k = Long.numberOfTrailingZeros(unit);
+    long m = unit >> k;
+    long low = 1L << 32;
+    long a = low / m;
+    long b = low % m;
+    long bias = 1L << (31 - k);
+    long bound = bias * (b + m) + low;
+    out.append("\n; ").append(sql).append(": floorDiv(x, ").append(unit).append(") = h * ")
+        .append(a).append(" + s / ").append(m).append(" - ").append(bias).append(", h = x >> ")
+        .append(k + 32).append(", s = h * ").append(b).append(" + l + ").append(bias * m)
+        .append(", l the low 32 bits of x >> ").append(k).append("\n");
+    var parts = List.of("(declare-const x Int)", "(assert (jlong.in x))",
+        "(define-fun h () Int (jlong.shr x " + (k + 32) + "))",
+        "(define-fun l () Int (jlong.and.low (jlong.shr x " + k + ") " + low + "))");
+    var cut = new ArrayList<>(parts);
+    cut.add("(assert (not (and (= (jlong.shr x " + k + ") (+ (* h " + low + ") l)) (<= 0 l) (< l "
+        + low + ") (<= " + lit(-bias) + " h) (< h " + bias + "))))");
+    check(out, "the high part and the low 32 bits are the shifted count, the high part in ["
+        + -bias + ", " + bias + ")", "unsat", cut);
+    var steps = new ArrayList<>(parts);
+    steps.add("(define-fun s () Int (jlong.add (jlong.add (jlong.mul h " + b + ") l) " + bias * m
+        + "))");
+    steps.add("(assert (not (and (<= 0 s) (< s " + bound + "))))");
+    check(out, "the dividend s lies in [0, " + bound + "), the bound the compiler states",
+        "unsat", steps);
+    // The identity in two linear steps, which cvc5 does not find in one.
+    check(out, "the units are the shifted count floor-divided by " + m + ", for every long x",
+        "unsat", List.of("(declare-const x Int)", "(assert (jlong.in x))",
+            "(assert (not (= (jlong.floorDiv (jlong.shr x " + k + ") " + m + ") (jlong.floorDiv x "
+                + unit + "))))"));
+    check(out, "and h * " + a + " + s / " + m + " - " + bias + " is that quotient, for every high "
+        + "part and low bits", "unsat",
+        List.of("(declare-const h Int)", "(declare-const l Int)",
+            "(assert (and (<= " + lit(-bias) + " h) (< h " + bias + ")))",
+            "(assert (and (<= 0 l) (< l " + low + ")))",
+            "(define-fun s () Int (jlong.add (jlong.add (jlong.mul h " + b + ") l) " + bias * m
+                + "))",
+            "(define-fun q () Int (jlong.add (jlong.mul h " + a + ") (jlong.sub (jlong.div s "
+                + m + ") " + bias + ")))",
+            "(assert (not (= q (jlong.floorDiv (+ (* h " + low + ") l) " + m + "))))"));
+    var unbiased = new ArrayList<>(parts);
+    unbiased.add("(define-fun q () Int (jlong.add (jlong.mul h " + a + ") (jlong.div (jlong.add "
+        + "(jlong.mul h " + b + ") l) " + m + ")))");
+    unbiased.add("(assert (not (= q (jlong.floorDiv x " + unit + "))))");
+    check(out, "without the bias the truncating division is not the floor", "sat", unbiased);
   }
 
   /**
@@ -1103,19 +1209,20 @@ final class VarkaProofFiles {
   }
 
   // -----------------------------------------------------------------------------------------
-  // floorMod(v, 7) (VARKA-242), its three forms.
+  // floorMod(v, 7) (VARKA-242, VARKA-826), its four forms.
   // -----------------------------------------------------------------------------------------
 
   private static final long P32 = 1L << 32;
 
   /**
-   * {@code floor_mod7.smt2}: each of {@code emitFloorMod7}'s three forms is
+   * {@code floor_mod7.smt2}: each of {@code emitFloorMod7}'s four forms is
    * {@code Math.floorMod(v, 7)} for every int {@code v}, stated as lemmas over the digits each
    * fold splits its input into (VARKA-242.md 2.2), and a check per form that the lemmas compose.
    */
   static String floorMod7() {
     var folds = new ArrayList<VarkaChronoLowering.Fold>(VarkaChronoLowering.FLOOR_MOD7_FOLDS);
     folds.addAll(VarkaChronoLowering.DIGIT_SUM_FOLDS);
+    folds.addAll(VarkaChronoLowering.LOW_PRODUCT_FOLDS);
     for (VarkaChronoLowering.Fold f : folds) {
       if (f.mask() != (1 << f.shift()) - 1) {
         throw new IllegalStateException("floor_mod7.smt2 states a fold whose mask is its shift's "
@@ -1125,8 +1232,8 @@ final class VarkaProofFiles {
     int fix = VarkaChronoLowering.FLOOR_MOD7_SIGN_FIX;
     var out = new StringBuilder(LICENSE);
     out.append("""
-        ; floorMod(v, 7) is what VarkaChronoLowering.emitFloorMod7 computes, in each of its three
-        ; forms, for every int v (VARKA-242). Per lane:
+        ; floorMod(v, 7) is what VarkaChronoLowering.emitFloorMod7 computes, in each of its four
+        ; forms, for every int v (VARKA-242, VARKA-826). Per lane:
         ;
         ;   a fold, VarkaChronoLowering.Fold:     y = (x & (2^k - 1)) + (x >>> k)
         ;   the shipped form (FloorMod7.MAGIC):   two folds of 15 bits; + 3 where v < 0;
@@ -1134,6 +1241,8 @@ final class VarkaProofFiles {
         ;   FloorMod7.DIGIT_SUM:                  folds of 15, 15, 6, 3, 3 and 3 bits; + 3 where
         ;                                         v < 0; - 7 where that is at least 7
         ;   FloorMod7.DIV:                        r = v - (v / 7) * 7; + 7 where r < 0
+        ;   FloorMod7.LOW_PRODUCT:                one fold of 15 bits; + 3 where v < 0;
+        ;                                         r = (g * 0x24924925) >>> 29
         ;
         ; The folds read v unsigned, as u = v or v + 2^32. Each is stated by the digits of its
         ; input, u = 2^k * a + b with 0 <= b < 2^k, so every check is linear arithmetic over a few
@@ -1147,6 +1256,11 @@ final class VarkaProofFiles {
         ; these checks alone in milliseconds, but within the file its earlier checks left the mod
         ; forms of two of them unknown. The file declares ALL: under QF_NIA cvc5 leaves six of
         ; these checks unknown, under ALL it decides every one (VARKA-242.md 2.2).
+        ;
+        ; LOW_PRODUCT's multiply wraps. With g = 7 * q + s and M = 0x24924925, 7 * M = 2^32 + 3, so
+        ; the product is q * 2^32 + 3 * q + s * M. One lemma drops the multiple of 2^32, a second
+        ; reads s from the top three bits of the rest; stated as one check, both solvers left it
+        ; unknown.
         """);
     out.append(rendered("ALL"));
     out.append("""
@@ -1176,11 +1290,12 @@ final class VarkaProofFiles {
     }
     long shippedMax = foldResidues(out, "the shipped form", VarkaChronoLowering.FLOOR_MOD7_FOLDS);
     long digitMax = foldResidues(out, "DIGIT_SUM", VarkaChronoLowering.DIGIT_SUM_FOLDS);
+    long lowMax = foldResidues(out, "LOW_PRODUCT", VarkaChronoLowering.LOW_PRODUCT_FOLDS);
     out.append("\n; The sign fixup, and the last steps.\n");
     check(out, "+ " + fix + " restores a negative int's residue from its unsigned reading", "unsat",
         List.of("(declare-const x Int)", "(assert (and (jint.in x) (< x 0)))",
             "(assert (not (= (mod (- (+ (fm7.unsigned x) " + fix + ") x) 7) 0)))"));
-    for (long max : new long[] {shippedMax, digitMax}) {
+    for (long max : new long[] {shippedMax, digitMax, lowMax}) {
       check(out, "+ " + fix + " does not wrap over [0, " + max + "]", "unsat",
           List.of("(declare-const y Int)", "(assert (and (<= 0 y) (<= y " + max + ")))",
               "(assert (not (= (jint.add y " + fix + ") (+ y " + fix + "))))"));
@@ -1198,9 +1313,11 @@ final class VarkaProofFiles {
     check(out, "DIGIT_SUM: one subtract of 7 where at least 7 is the residue over [0, " + h + "]",
         "unsat", List.of("(declare-const g Int)", "(assert (and (<= 0 g) (<= g " + h + ")))",
             "(assert (not (= (ite (>= g 7) (jint.sub g 7) g) (mod g 7))))"));
+    lowProductStep(out, lowMax + fix);
     out.append("\n; Each form composed: the lemmas' conclusions as premises.\n");
     foldComposition(out, "the shipped form", VarkaChronoLowering.FLOOR_MOD7_FOLDS, fix);
     foldComposition(out, "DIGIT_SUM", VarkaChronoLowering.DIGIT_SUM_FOLDS, fix);
+    foldComposition(out, "LOW_PRODUCT", VarkaChronoLowering.LOW_PRODUCT_FOLDS, fix);
     // DIV through the truncated quotient q, named: stated in one check, cvc5 cannot decide it.
     for (boolean negative : new boolean[] {false, true}) {
       String which = negative ? "a negative" : "a non-negative";
@@ -1226,6 +1343,34 @@ final class VarkaProofFiles {
         List.of("(declare-const x Int)", "(assert (jint.in x))", RESIDUE_OF_X,
             "(assert (not (= (jint.floorMod x 7) sx)))"));
     return out.toString();
+  }
+
+  /**
+   * {@code LOW_PRODUCT}'s last step over {@code [0, max]}, as two lemmas over {@code g = 7 q + s};
+   * then that {@code -1} reaches {@code max} and that a multiplier one less is wrong inside it.
+   */
+  private static void lowProductStep(StringBuilder out, long max) {
+    long m = VarkaChronoLowering.LOW_PRODUCT_M;
+    int k = VarkaChronoLowering.LOW_PRODUCT_K;
+    String rest = "(jint.wrap (+ (* " + (7 * m - P32) + " q) (* " + m + " s)))";
+    check(out, "LOW_PRODUCT: g * " + m + " wraps to " + (7 * m - P32) + " * q + " + m
+        + " * s for g = 7 * q + s over [0, " + max + "]", "unsat",
+        List.of("(declare-const g Int) (declare-const q Int) (declare-const s Int)",
+            "(assert (and (<= 0 g) (<= g " + max + ") (= g (+ (* 7 q) s)) (<= 0 s) (< s 7)))",
+            "(assert (not (= (jint.mul g " + m + ") " + rest + ")))"));
+    check(out, "LOW_PRODUCT: that >>> " + k + " is s, g's residue, for q in [0, " + max / 7 + "]",
+        "unsat", List.of("(declare-const q Int) (declare-const s Int)",
+            "(assert (and (<= 0 q) (<= q " + max / 7 + ") (<= 0 s) (< s 7)))",
+            "(assert (not (= (jint.ushr " + rest + " " + k + ") s)))"));
+    var fold = VarkaChronoLowering.LOW_PRODUCT_FOLDS.getFirst();
+    check(out, "LOW_PRODUCT: v = -1 reaches g = " + max, "sat", List.of("(declare-const x Int)",
+        "(assert (= x (- 1)))",
+        "(assert (= (jint.add (jint.add (jint.and.low x " + (1L << fold.shift())
+            + ") (jint.ushr x " + fold.shift() + ")) " + VarkaChronoLowering.FLOOR_MOD7_SIGN_FIX
+            + ") " + max + "))"));
+    check(out, "LOW_PRODUCT: a multiplier one less is wrong at g = 7", "sat",
+        List.of("(declare-const g Int)", "(assert (= g 7))",
+            "(assert (not (= (jint.ushr (jint.mul g " + (m - 1) + ") " + k + ") (mod g 7))))"));
   }
 
   /** {@code sx}, the residue of {@code x} mod 7, by its own quotient rather than by {@code mod}. */
@@ -1664,6 +1809,13 @@ final class VarkaProofFiles {
         (define-fun ra.sub.hi ((a Int) (b Int) (c Int) (d Int)) Int (- b c))
         (define-fun ra.zone.lo ((a Int) (b Int)) Int (- a 64800000000))
         (define-fun ra.zone.hi ((a Int) (b Int)) Int (+ b 64800000000))
+        ; VarkaOperandRange's shift right by s, and its s & v for a sign word s in [x, y].
+        (define-fun ra.shr.lo ((a Int) (b Int) (s Int)) Int (jlong.shr a s))
+        (define-fun ra.shr.hi ((a Int) (b Int) (s Int)) Int (jlong.shr b s))
+        (define-fun ra.sign.lo ((x Int) (y Int) (c Int) (d Int)) Int
+          (ite (= x y) (ite (= x 0) 0 c) (ite (<= c 0) c 0)))
+        (define-fun ra.sign.hi ((x Int) (y Int) (c Int) (d Int)) Int
+          (ite (= x y) (ite (= x 0) 0 d) (ite (>= d 0) d 0)))
         (define-fun ra.neg.lo ((a Int) (b Int)) Int (- b))
         (define-fun ra.neg.hi ((a Int) (b Int)) Int (- a))
         (define-fun ra.min ((p Int) (q Int)) Int (ite (<= p q) p q))
@@ -1978,6 +2130,28 @@ final class VarkaProofFiles {
             "(assert (and (jlong.in (ra.zone.lo a b)) (jlong.in (ra.zone.hi a b))))"),
         "(jlong.add x o)", "(ra.zone.lo a b)", "(ra.zone.hi a b)",
         " (= (jlong.add x o) (+ x o))");
+    rule(out, "ToInstant: the lane's x - o, for an offset o of at most 18 hours, is the exact "
+        + "difference, in [a - 18 h, b + 18 h]",
+        List.of("(declare-const a Int) (declare-const b Int) " + zone,
+            "(assert (and (<= a x) (<= x b)))",
+            "(assert (and (jlong.in (ra.zone.lo a b)) (jlong.in (ra.zone.hi a b))))"),
+        "(jlong.sub x o)", "(ra.zone.lo a b)", "(ra.zone.hi a b)",
+        " (= (jlong.sub x o) (- x o))");
+    // Under GAP_END the lane is the later of x and the end e of the last gap it has reached, less
+    // the offset o after that gap. Inside the gap, e - o and s - p are both the change's instant,
+    // for the gap's start s and the offset p before it.
+    rule(out, "ToInstant under GAP_END: the lane's max(x, e) - o, for the end e of a gap that x is "
+        + "in or past and the offset o after it, is the exact difference, in [a - 18 h, b + 18 h]",
+        List.of("(declare-const a Int) (declare-const b Int) " + zone,
+            "(declare-const e Int) (declare-const s Int) (declare-const p Int)",
+            "(assert (and (<= a x) (<= x b) (jlong.in e)))",
+            "(assert (and (<= (- 64800000000) p) (<= p 64800000000)))",
+            "(assert (=> (< x e) (and (<= s x) (= (- e o) (- s p)))))",
+            "(assert (and (jlong.in (ra.zone.lo a b)) (jlong.in (ra.zone.hi a b))))",
+            "(define-fun m () Int (ite (< x e) e x))"),
+        "(jlong.sub m o)", "(ra.zone.lo a b)", "(ra.zone.hi a b)",
+        " (= (jlong.sub m o) (- m o))");
+    operandRangeRules(out);
     check(out, "WidenLane to the long lane: a widened int lane value is in the int range, and in "
         + "its child's interval where that lies within int32", "unsat",
         List.of("(declare-const lo Int) (declare-const hi Int) (declare-const m Int)",
@@ -2362,11 +2536,60 @@ final class VarkaProofFiles {
         onLong.apply(new VarkaIntNodes.IntNeg(VarkaVectorIR.Overflow.FAIL, l0)));
     pinEnds(eqs, "ra.zone", ends(onLong.apply(l0)),
         onLong.apply(new VarkaZoneNodes.ToLocal(l0, 0)));
+    for (VarkaZoneNodes.Resolve rule : VarkaZoneNodes.Resolve.values()) {
+      pinEnds(eqs, "ra.zone", ends(onLong.apply(l0)),
+          onLong.apply(new VarkaZoneNodes.ToInstant(l0, 0, rule)));
+    }
+    pinEnds(eqs, "ra.zone", ends(onLong.apply(l0)),
+        onLong.apply(new VarkaZoneNodes.ToInstantKept(l0, l1, 0)));
+    pinOperandRange(eqs);
     pin(eqs, onLong.apply(new VarkaConversionNodes.WidenLane(new VarkaConversionNodes.GuardedRange(
         c0, -12, 7))), -12, 7);
     pinEnds(eqs, "ra.constdiv", ends(onLong.apply(l0)) + " " + lit(LONG_DIVISORS.get(0)),
         onLong.apply(new VarkaDivisionNodes.ConstDivide(l0, LONG_DIVISORS.get(0),
             VarkaDivisionNodes.ConstDivide.EXACT_DIVIDEND_BOUND)));
+  }
+
+  /**
+   * The two rules of {@link VarkaOperandRange} that are no operation of the lattice: a shift
+   * right, one statement a count, and the mask of a value by a sign word.
+   */
+  private static void operandRangeRules(StringBuilder out) {
+    String ab = "(declare-const a Int) (declare-const b Int) (declare-const x Int)";
+    String in = "(assert (and (jlong.in a) (<= a x) (<= x b) (jlong.in b)))";
+    var escapes = new StringBuilder("(assert (or");
+    for (int s = 0; s < 64; s++) {
+      escapes.append("\n  (not (<= (ra.shr.lo a b ").append(s).append(") (jlong.shr x ").append(s)
+          .append(") (ra.shr.hi a b ").append(s).append(")))");
+    }
+    check(out, "VarkaOperandRange's shift right: x >> s is in [a >> s, b >> s] for every count s",
+        "unsat", List.of(ab, in, escapes.append("))").toString()));
+    rule(out, "VarkaOperandRange's shift right by 13, a day's", List.of(ab, in),
+        "(jlong.shr x 13)", "(ra.shr.lo a b 13)", "(ra.shr.hi a b 13)");
+    rule(out, "VarkaOperandRange's sign mask: s & v for a sign word s in [x, y] and v in [c, d] "
+        + "is v, 0 or either", List.of("(declare-const x Int) (declare-const y Int) "
+            + "(declare-const c Int) (declare-const d Int) (declare-const s Int) "
+            + "(declare-const v Int)",
+            "(assert (and (<= (- 1) x) (<= x s) (<= s y) (<= y 0)))",
+            "(assert (and (jlong.in c) (<= c v) (<= v d) (jlong.in d)))"),
+        "(jlong.and.sign s v)", "(ra.sign.lo x y c d)", "(ra.sign.hi x y c d)");
+  }
+
+  /** The code's ends of those two rules at sample intervals are the proven functions'. */
+  private static void pinOperandRange(List<String> eqs) {
+    var a = new VarkaLeafNodes.ColumnRef(0, VarkaVectorIR.LaneType.LONG);
+    var b = new VarkaLeafNodes.ColumnRef(1, VarkaVectorIR.LaneType.LONG);
+    var count = new VarkaLeafNodes.LiteralSlot(0, VarkaVectorIR.LaneType.LONG);
+    var shift = new VarkaIntNodes.BitOp(VarkaVectorIR.BitOpKind.SHR, a, count);
+    var mask = new VarkaIntNodes.BitOp(VarkaVectorIR.BitOpKind.AND, shift, b);
+    long[] v = {-70, 900};
+    for (long[] x : new long[][] {{-86_400_000_001L, 5}, {3, 1L << 40}, {-9, -2}}) {
+      for (int s : new int[] {0, 13, 63}) {
+        pinEnds(eqs, "ra.shr", ends(x) + " " + s, VarkaOperandRangeSuite.rangeOf(shift, s, x));
+      }
+      pinEnds(eqs, "ra.sign", ends(new long[] {x[0] >> 63, x[1] >> 63}) + " " + ends(v),
+          VarkaOperandRangeSuite.rangeOf(mask, 63, x, v));
+    }
   }
 
   /** {@code result}'s ends are the proven rule's ({@code lo}, {@code hi}). */
@@ -2662,6 +2885,118 @@ final class VarkaProofFiles {
         List.of(offset, instant, "(assert (= x " + lit(hi + 1) + "))", wraps));
     check(out, "x + o wraps for some offset one microsecond under the guard", "sat",
         List.of(offset, instant, "(assert (= x " + lit(lo - 1) + "))", wraps));
+    return out.toString();
+  }
+
+  /**
+   * {@code zone_bucket.smt2}: the bucket table of a time zone ({@link VarkaZoneTable}). Any long
+   * reads a bucket of the table and an instant of its range reads its own, a word gives back the
+   * two offsets it was packed from, and two changes as far apart as every zone's are in two
+   * buckets.
+   */
+  static String zoneBucket() {
+    String origin = lit(VarkaZoneTable.ORIGIN);
+    String limit = lit(VarkaZoneTable.LIMIT);
+    String shift = lit(VarkaZoneTable.SHIFT);
+    String width = lit(1L << VarkaZoneTable.SHIFT);
+    String last = lit(VarkaZoneTable.BUCKETS - 1);
+    String units = lit(VarkaZoneTable.UNITS_A_SECOND);
+    String unit = lit(1L << VarkaZoneTable.UNIT_SHIFT);
+    String down = lit(32 - VarkaZoneTable.UNIT_SHIFT);
+    String most = lit(64_800L * VarkaZoneTable.UNITS_A_SECOND);
+    String least = lit(-64_800L * VarkaZoneTable.UNITS_A_SECOND);
+    var out = new StringBuilder(LICENSE);
+    out.append("""
+        ; The bucket table of a time zone's offsets, VarkaZoneTable (VARKA-686). Per row, for an
+        ; instant x in microseconds, over a table that starts at index first of a long array:
+        ;
+        ;   int b = min((int) ((x - ORIGIN) >>> SHIFT), BUCKETS - 1);
+        ;   long at = args[first + (b << 1)], w = args[first + (b << 1) + 1];
+        ;   long half = x >= at ? w : w >>> 32;
+        ;   return x + ((half << 32) >> (32 - UNIT_SHIFT));
+        ;
+        ; w = (before << 32) | (after & 0xFFFFFFFF), the offset before the bucket's change and the
+        ; one from it on, each at most 18 hours either way in units of 64 microseconds. A bucket
+        ; with no change has the same offset in both halves, so there the compare decides nothing.
+        ; That a table holds the offsets of java.time is not claimed here: VarkaZoneTableSuite
+        ; tests it.
+        ;
+        ; The logic is ALL, since cvc5 does not decide the shifts of a word under QF_NIA.
+        """);
+    out.append(rendered("ALL"));
+    out.append("\n(define-fun raw ((x Int)) Int (jlong.ushr (jlong.sub x " + origin + ") " + shift
+        + "))\n");
+    out.append("(define-fun bucket ((x Int)) Int (ite (< (l2i (raw x)) " + last + ") (l2i (raw x)) "
+        + last + "))\n");
+    out.append("; An int as the low half of a long holds it, and the int such a half holds.\n");
+    out.append("(define-fun low ((a Int)) Int (ite (>= a 0) a (+ a 4294967296)))\n");
+    out.append("(define-fun signed ((l Int)) Int (ite (>= l 2147483648) (- l 4294967296) l))\n");
+    out.append("(define-fun micros ((half Int)) Int (jlong.shr (jlong.shl half 32) " + down
+        + "))\n");
+    String any = "(declare-const x Int)\n(assert (jlong.in x))";
+    String live = "(declare-const x Int)\n(assert (and (<= " + origin + " x) (< x " + limit + ")))";
+    String quotient = "(div (- x " + origin + ") " + width + ")";
+    String before = "(declare-const b Int)\n(assert (and (<= " + least + " b) (<= b " + most
+        + ")))";
+    String after = "(declare-const a Int)\n(assert (and (<= " + least + " a) (<= a " + most
+        + ")))";
+    String word = "(declare-const h Int)\n(declare-const l Int)\n"
+        + "(assert (and (jint.in h) (<= 0 l) (< l 4294967296)))\n"
+        + "(define-fun w () Int (+ (* h 4294967296) l))";
+    check(out, "the bucket of an instant from 1900 to 2100 is its floor quotient by the bucket's "
+        + "width from the origin, and is not the spare one", "unsat", List.of(live,
+        "(assert (not (and (= (bucket x) " + quotient + ") (<= 0 (bucket x)) (< (bucket x) " + last
+            + "))))"));
+    check(out, "the bucket of every long is inside the table", "unsat", List.of(any,
+        "(assert (not (and (<= 0 (bucket x)) (<= (bucket x) " + last + "))))"));
+    check(out, "before the clamp the shifted difference of every long is below 2^25, so the cast "
+        + "to an int keeps it", "unsat", List.of(any,
+        "(assert (not (and (<= 0 (raw x)) (< (raw x) 33554432) (= (l2i (raw x)) (raw x)))))"));
+    check(out, "twice the bucket of every long does not wrap an int, and it and the next index are "
+        + "inside the table", "unsat", List.of(any,
+        "(assert (not (and (= (jint.shl (bucket x) 1) (* 2 (bucket x)))\n"
+            + "  (<= (+ (* 2 (bucket x)) 1) (+ (* 2 " + last + ") 1)))))"));
+    check(out, "with no clamp some long leaves the table", "sat", List.of(any,
+        "(assert (> (l2i (raw x)) " + last + "))"));
+    check(out, "the last bucket but the spare one is read by an instant before 2100, so a table "
+        + "two buckets shorter is wrong", "sat", List.of(live,
+        "(assert (= " + quotient + " (- " + last + " 1)))"));
+    check(out, "an offset of whole seconds within 18 hours fits half a word in units of 64 "
+        + "microseconds, and is its microseconds", "unsat", List.of("(declare-const s Int)",
+        "(assert (and (<= (- 64800) s) (<= s 64800)))",
+        "(assert (not (and (= (* " + unit + " (* s " + units + ")) (* s 1000000))\n"
+            + "  (jint.in (* s " + units + ")) (<= " + least + " (* s " + units + ")) (<= (* s "
+            + units + ") " + most + "))))"));
+    check(out, "the parts of a word do not overlap and their sum is a long: the offset before is a "
+        + "multiple of 2^32, and the masked one after is below it", "unsat", List.of(before, after,
+        "(assert (not (and (= (jlong.shl b 32) (* b 4294967296))\n"
+            + "  (= (jlong.and.low a 4294967296) (low a)) (<= 0 (low a)) (< (low a) 4294967296)\n"
+            + "  (jlong.in (+ (* b 4294967296) (low a))))))"));
+    check(out, "the low half read as an int is the offset after", "unsat", List.of(after,
+        "(assert (not (= (signed (low a)) a)))"));
+    check(out, "the low half of a word, shifted to the top and down, is 64 times its int", "unsat",
+        List.of(word, "(assert (not (= (micros w) (* " + unit + " (signed l)))))"));
+    check(out, "a word shifted right by 32 has the high half as its low one", "unsat", List.of(word,
+        "(assert (not (= (jlong.ushr w 32) (low h))))"));
+    check(out, "a row from the bucket's change on has the offset after it, and one before the "
+        + "change the offset before it", "unsat", List.of(any, before, after,
+        "(declare-const at Int)\n(assert (jlong.in at))",
+        "(define-fun w () Int (+ (* b 4294967296) (low a)))",
+        "(define-fun half () Int (ite (>= x at) w (jlong.ushr w 32)))",
+        "(assert (not (= (micros half) (* " + unit + " (ite (>= x at) a b)))))"));
+    check(out, "a half one past an int is not given back", "sat", List.of("(declare-const a Int)",
+        "(assert (= a 2147483648))",
+        "(assert (not (= (signed (jlong.and.low a 4294967296)) a)))"));
+    String two = "(declare-const t Int)\n(declare-const u Int)\n(assert (and (<= " + origin
+        + " t) (< t u) (< u " + limit + ")))";
+    String together = "(assert (= (bucket t) (bucket u)))";
+    check(out, "two changes 601200 s apart, the closest of any zone, are in two buckets", "unsat",
+        List.of(two, "(assert (>= (- u t) 601200000000))", together));
+    check(out, "two changes one microsecond less than a bucket's width apart can share one", "sat",
+        List.of(two, "(assert (= (- u t) (- " + width + " 1)))", together));
+    check(out, "an instant from 1900 to 2100 plus an offset does not wrap", "unsat",
+        List.of(live, after, "(assert (not (= (jlong.add x (* " + unit + " a)) (+ x (* " + unit
+            + " a)))))"));
     return out.toString();
   }
 

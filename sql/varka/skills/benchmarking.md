@@ -21,15 +21,15 @@ The names after `<Class>-jdk25-` that the tree holds:
 
 * `results.txt`, `128bit-results.txt`, `provenance.txt`: the laptop's run at the default width
   and at `-XX:MaxVectorSize=16`, written by `dev/varka_bench_regen.sh <module> <Class>`.
-* `runner-epyc7763-results.txt` and `runner-epyc7763-128bit-results.txt`, each with a provenance
-  file: a *runner results file*, a run on a GitHub-hosted runner whose CPU was checked to be an
-  AMD EPYC 7763. **A new runner file takes this spelling.**
-* `runner-7763-...`: the older spelling of the same CPU, on four classes. Kept, not renamed.
-* `runner-9v74-`, `runner-9v45-`, `runner-epyc9v45-`, `runner-8370c-`, `runner-xeon8370c-`,
-  `runner-xeon8573c-`, `runner-arm-128bit-`: a run kept from another runner CPU, named for it,
-  comparable only with a run on that CPU.
-* `runner-arm-results.txt`: a run on GitHub's Arm runner (Neoverse N2, 128 bits, its only
-  width), comparable only with a run on that CPU.
+* `runner-<class>-results.txt` and `runner-<class>-128bit-results.txt`, each with a provenance
+  file: a *runner results file*, a run on a GitHub-hosted runner, named by the CPU class that
+  measured it (`dev/varka_cpu_class.py`): `epyc7763`, `epyc9v74`, `epyc9v74avx512` (the same
+  model in a host that exposes AVX-512), `epyc9v45`, `arm` (GitHub's Neoverse N2, 128 bits, its
+  only width; some of its files are named `runner-arm-128bit-`), or for a CPU the tool does not list its own name. **A new runner file takes these
+  spellings.** A file is comparable only with a file of its class.
+* `runner-7763-`, `runner-9v45-` and `runner-9v74-`: older spellings, kept, not renamed. A 9V74
+  file with no `vector:` line, which every one committed before that line is, has no class.
+* `runner-8370c-`, `runner-xeon8370c-`, `runner-xeon8573c-`: older names of runs on other CPUs.
 * `runner-results.txt` with no CPU in the name: two older files; the provenance file has the CPU.
 * A number or a tag before `-results.txt` (`-2-`, `-3-`, `-m7-`): one more stored run of that
   class on that CPU.
@@ -47,24 +47,31 @@ none, and the provenance says so. Spark's own files keep the plain name. A run w
 options than the committed file's, or one that lacks some of its tables, goes to a name tagged
 `-opts<hash>`, `-partial` or `-unmatched` and leaves that file as it is.
 
-**2. The expected CPU.** A committed runner baseline is measured on an AMD EPYC 7763, a 256-bit
-(AVX2) machine. A run states the CPU it needs in the workflow's `expected-cpu` input:
+**2. The CPU class.** The pool hands out an EPYC 7763, 9V74 or 9V45, and now and then a Xeon,
+and a run is kept on whichever it gets. Nothing is pinned or retried for a run that commits a
+baseline:
 
     gh workflow run benchmark.yml -R vecbricks/varka -f pr=<n> -f class=<Class> \
-      -f expected-cpu="AMD EPYC 7763" -f sections="<title one>|<title two>"
+      -f sections="<title one>|<title two>"
 
 (add `-f extra-java-options="-XX:MaxVectorSize=16"` for the `128bit` file; `pr` is a pull request
-of `vecbricks/varka`, and the files come back as the run's artifact, to commit by hand). The pool
-hands out other CPUs too. When the runner is another CPU, the job fails before the build, at the
-step "Probe the machine's CPU and vector datapath", with
+of `vecbricks/varka`, and the files come back as the run's artifact, to commit by hand). The
+workflow names the files by the class that measured them, so each class keeps its own baseline,
+and `sections` is spliced into the file of that class only. A class gets its baseline the first
+time someone commits a run of it; until then "did this get slower" is answered by a pair run
+(point 4), which needs none. `dev/varka_bench_diff.py` compares two files only within one class,
+exiting 3 otherwise, and prints the age of the pair, with a warning past one day or another
+master.
+
+The exception is a claim against a number stored from one CPU: then the run states that CPU's
+model in the workflow's `expected-cpu` input, blank by default. On another CPU the job fails before
+the build, at the step "Probe the machine's CPU and vector datapath", with
 `CPU mismatch! Expected '...' but got '...'`. That is not a broken run:
 `.github/workflows/varka-bench-cpu-retry.yml` reruns the failed jobs an hour later, up to six
 attempts of the run in all, and only when the CPU check is the run's only failure. After
 "gave up: attempt 6 of 6 is the cap", dispatch `benchmark.yml` again: the cap counts one run's
-attempts. With `expected-cpu` blank nothing is checked, the run goes on, and the CPU is only
-recorded. A pair run (point 4) may be dispatched that way, since both of its sides run on the
-one machine it got; a run meant for a committed baseline may not. Arm: see "An Arm benchmark is
-a dispatch of `benchmark.yml`" below. Design: `plans/m8/VARKA-591.md`, `plans/m8/VARKA-599.md`.
+attempts. A pin admits both kinds of 9V74, and the file's class tells which ran. Design:
+`plans/m9/VARKA-801.md`, `plans/m8/VARKA-591.md`, `plans/m8/VARKA-599.md`.
 
 **3. Three thresholds, three decisions.** They do not compete:
 
@@ -77,11 +84,13 @@ a dispatch of `benchmark.yml`" below. Design: `plans/m8/VARKA-591.md`, `plans/m8
   `threshold` input has the same default. This decides "no row got slower". Raise it only for a
   class whose own A/A pair (`base=HEAD`) moves more, and say so.
 * *Which rows of a diff do I read?* `dev/varka_bench_diff.py --threshold`, default 3: it only
-  marks rows, and the tool always exits 0. A class with a band file is read against the band.
+  marks rows, and the tool exits 0 whatever moved. A class with a band file is read against the
+  band.
 
 **4. Show that a kernel got no slower.** Find the class that times the kernel: each class's
 committed numbers are `sql/*/benchmarks/<Class>-jdk25*results.txt` (the
-`-runner-epyc7763*` files are its CI numbers, which are the ones that count), so
+`-runner-<class>*` files are its CI numbers, which are the ones that count, each within its
+class), so
 `grep -il '<operator or type>' sql/*/benchmarks/Varka*-jdk25*results.txt` names the candidates
 by file name; read their rows for your shape, and each candidate's class Javadoc, which names
 the sibling classes that time the neighbouring forms (more in "Before pricing a shape, look for
@@ -982,7 +991,8 @@ needs first:
   `IN` entries that alone costs about what a cold Varka build does. Before timing a list against
   Janino, check that Varka fused the whole of it (the check prints the declines by position): a
   partial kernel against a whole projection compares nothing, and the first int list did not
-  compile, since a checked multiply whose operands do not rule out overflow is declined.
+  compile, since a checked multiply whose operands did not rule out overflow was declined then
+  (a checked int multiply fuses with its check since VARKA-95).
 * **Say which machine, and which warm-up.** The laptop's Janino cold row took its literal from
   the iteration index, which is -1 through the whole warm-up, so Janino's own code reached the
   timed compiles barely JIT-compiled; the runner's rows, warmed on hundreds of compiles, read
@@ -993,13 +1003,13 @@ needs first:
 ## An Arm benchmark is a dispatch of `benchmark.yml` with `runner=ubuntu-24.04-arm`
 
 The benchmark jobs run on `ubuntu-latest` unless the dispatch names a `runner`. Name
-`ubuntu-24.04-arm` for GitHub's Arm pool, a Neoverse N2 with 128-bit vectors only, and set
-`expected-cpu` to `Neoverse-N2` and, for a Spark class, `generate-tpcds` to false (the TPC-DS
+`ubuntu-24.04-arm` for GitHub's Arm pool, a Neoverse N2 with 128-bit vectors only, and, for a
+Spark class, set `generate-tpcds` to false (the TPC-DS
 data job stays on `ubuntu-latest`; a Varka class skips it by default). `dev/varka_datapath.sh` reads the model from `lscpu` there, since an aarch64
 `/proc/cpuinfo` has no `model name`, and does not run the width probe, whose 128/256/512 comparison
 has nothing to measure on a 128-bit core; the summary then reads `n/a` for the lanes, the control
 and the ratio. A result from the Arm runner is comparable only with another from it, and an x86
-result only with one from its own pinned CPU (the EPYC 7763 rule is unchanged).
+result only with one of its own CPU class.
 
 ## A probe pass whose fused control loses is not read
 

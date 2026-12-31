@@ -28,8 +28,9 @@ import org.apache.spark.sql.internal.SQLConf;
 /**
  * The baseline for the integral, boolean and interval casts before Varka fuses them
  * (VARKA-332): Spark's row path over an Arrow-cached table of {@code INT}, {@code BIGINT},
- * {@code TINYINT}, {@code BOOLEAN} and {@code INTERVAL DAY TO SECOND} columns, one section per
- * cast and null density, so that the row reports what it changes against a committed file.
+ * {@code TINYINT}, {@code BOOLEAN}, {@code INTERVAL DAY TO SECOND} and
+ * {@code INTERVAL YEAR TO MONTH} columns, one section per cast and null density, so that the row
+ * reports what it changes against a committed file.
  *
  * <p>The casts are {@code CAST(... AS TINYINT)} from an {@code INT} in the three modes: LEGACY
  * over {@code i}, the whole int range, which wraps, ANSI over {@code j}, inside the byte range,
@@ -40,9 +41,11 @@ import org.apache.spark.sql.internal.SQLConf;
  * kernel of {@code VARKA-332.md} 2.5, not a year-month interval), {@code CAST(b AS INT)} from a
  * {@code BOOLEAN}, {@code CAST(i AS BOOLEAN)} as a filter's condition (with constraint
  * propagation off, as below), {@code CAST(m AS INTERVAL YEAR)}, which raises past
- * {@code +-178956970} in every mode, so it reads a column inside that range, and
- * {@code CAST(dt AS BIGINT)}, the whole seconds of a day-time interval, each with no nulls and
- * with one row in ten null. The casts other than the
+ * {@code +-178956970} in every mode, so it reads a column inside that range,
+ * {@code CAST(dt AS BIGINT)}, the whole seconds of a day-time interval, and
+ * {@code CAST(ym AS DECIMAL(10, 2))}, the months of a year-month interval, which raises past
+ * eight digits in LEGACY as in ANSI, so it reads a column inside them (VARKA-672). Each is with no
+ * nulls and with one row in ten null. The casts other than the
  * narrowings have one answer in every mode, and run in the session's default one. A control
  * section, {@code CAST(i AS BIGINT)}, fuses already and is {@code WHOLE}.
  *
@@ -61,7 +64,8 @@ import org.apache.spark.sql.internal.SQLConf;
  * densities, as do {@code try_cast(k AS TINYINT)} and the two interval casts,
  * {@code CAST(m AS INTERVAL YEAR)} and {@code CAST(dt AS BIGINT)}, the latter listed fused only
  * where the session does not decline two-lane checks, since its sub-day end field guards the
- * dividend on the long lane and ran slower than the row path at two long lanes (VARKA-729). A
+ * dividend on the long lane and ran slower than the row path at two long lanes (VARKA-729).
+ * VARKA-672 fuses {@code CAST(ym AS DECIMAL(10, 2))}. A
  * row that fuses more of a
  * section sets its new class, so that its fusion cannot turn a baseline section into a fused one
  * unnoticed.
@@ -79,8 +83,7 @@ import org.apache.spark.sql.internal.SQLConf;
  *
  * <p>To run this benchmark, on a GitHub runner (the results come back as an artifact):
  * <pre>
- *   gh workflow run benchmark.yml -f class=VarkaIntegralCastBaselineBenchmark -f jdk=25 \
- *     -f expected-cpu="AMD EPYC 7763"
+ *   gh workflow run benchmark.yml -f class=VarkaIntegralCastBaselineBenchmark -f jdk=25
  *   (and again with -f extra-java-options=-XX:MaxVectorSize=16 for the 128-bit companion)
  * </pre>
  * The run that measures a row which fuses unlisted sections against the committed files lifts
@@ -88,9 +91,8 @@ import org.apache.spark.sql.internal.SQLConf;
  * that fuses:
  * <pre>
  *   gh workflow run benchmark.yml -f class=VarkaIntegralCastBaselineBenchmark -f jdk=25 \
- *     -f expected-cpu="AMD EPYC 7763" -f extra-java-options=-Dvarka.baseline.fuseCheck=false
+ *     -f extra-java-options=-Dvarka.baseline.fuseCheck=false
  *   gh workflow run benchmark.yml -f class=VarkaIntegralCastBaselineBenchmark -f jdk=25 \
- *     -f expected-cpu="AMD EPYC 7763" \
  *     -f extra-java-options="-XX:MaxVectorSize=16 -Dvarka.baseline.fuseCheck=false"
  * </pre>
  */
@@ -112,8 +114,9 @@ public class VarkaIntegralCastBaselineBenchmark extends VarkaSqlBenchmarkBase {
 
   /**
    * The table: {@code i}, {@code j}, {@code k} and {@code m} ints, {@code l} a {@code BIGINT},
-   * {@code y} a {@code TINYINT}, {@code b} a {@code BOOLEAN} and {@code dt} an
-   * {@code INTERVAL DAY TO SECOND}, with no null, and {@code i_n} to {@code dt_n} the same values
+   * {@code y} a {@code TINYINT}, {@code b} a {@code BOOLEAN}, {@code dt} an
+   * {@code INTERVAL DAY TO SECOND} and {@code ym} an {@code INTERVAL YEAR TO MONTH}, with no
+   * null, and {@code i_n} to {@code ym_n} the same values
    * with one row in ten null, at a different row in each column and never at a row planted
    * below. Each column is a hash of the row's id, so any few thousand rows reach every region
    * below, as the queries suite checks.
@@ -148,11 +151,14 @@ public class VarkaIntegralCastBaselineBenchmark extends VarkaSqlBenchmarkBase {
    *       {@code 2^52} microseconds that the first fused form of {@code VARKA-332.md} 2.4
    *       divides exactly, so this section times that form's kernel once it lands, not its
    *       declined batches.</li>
+   *   <li>{@code ym} is inside {@code [-99999999, 99999999]} months, the counts of eight digits
+   *       that a {@code DECIMAL(10, 2)} holds, and is each end of it at one row in a thousand:
+   *       past it {@code CAST(ym AS DECIMAL(10, 2))} raises in LEGACY and ANSI.</li>
    * </ul>
    */
   static String tableSql(int rows) {
     return """
-        select i, j, k, l, y, b, m, dt,
+        select i, j, k, l, y, b, m, dt, ym,
                case when id %% 10 = 1 then null else i end as i_n,
                case when id %% 10 = 3 then null else j end as j_n,
                case when id %% 10 = 0 then null else k end as k_n,
@@ -160,7 +166,8 @@ public class VarkaIntegralCastBaselineBenchmark extends VarkaSqlBenchmarkBase {
                case when id %% 10 = 7 then null else y end as y_n,
                case when id %% 10 = 9 then null else b end as b_n,
                case when id %% 10 = 4 then null else m end as m_n,
-               case when id %% 10 = 6 then null else dt end as dt_n
+               case when id %% 10 = 6 then null else dt end as dt_n,
+               case when id %% 10 = 2 then null else ym end as ym_n
         from (select id,
                      case when id %% 8 = 4 then 0 else hash(id) end as i,
                      pmod(hash(id, 1), 256) - 128 as j,
@@ -177,7 +184,11 @@ public class VarkaIntegralCastBaselineBenchmark extends VarkaSqlBenchmarkBase {
                          case when id %% 1000 = 9 then cast(-0.5 as decimal(18, 6))
                               else cast(cast(hash(id, 6) as decimal(18, 6))
                                         + pmod(hash(id, 7), 1000000) * 0.000001
-                                        as decimal(18, 6)) end) as dt
+                                        as decimal(18, 6)) end) as dt,
+                     make_ym_interval(0,
+                         case when id %% 1000 = 13 then 99999999
+                              when id %% 1000 = 14 then -99999999
+                              else pmod(hash(id, 8), 199999999) - 99999999 end) as ym
               from range(0, %d))""".formatted(rows);
   }
 
@@ -202,6 +213,7 @@ public class VarkaIntegralCastBaselineBenchmark extends VarkaSqlBenchmarkBase {
       String b = "b" + nulls;
       String m = "m" + nulls;
       String dt = "dt" + nulls;
+      String ym = "ym" + nulls;
       String density = ", " + (nulls.isEmpty() ? "no nulls" : "one row in ten null");
       String from = " AS a FROM " + VIEW;
       out.add(new Section("INT CAST(i AS TINYINT), LEGACY" + density,
@@ -226,6 +238,9 @@ public class VarkaIntegralCastBaselineBenchmark extends VarkaSqlBenchmarkBase {
           "SELECT CAST(" + m + " AS INTERVAL YEAR)" + from, Map.of(), Fusion.WHOLE));
       out.add(new Section("INTERVAL DAY TO SECOND CAST(dt AS BIGINT)" + density,
           "SELECT CAST(" + dt + " AS BIGINT)" + from, Map.of(),
+          declinesTwoLaneChecks ? Fusion.NONE : Fusion.WHOLE));
+      out.add(new Section("INTERVAL YEAR TO MONTH CAST(ym AS DECIMAL(10, 2))" + density,
+          "SELECT CAST(" + ym + " AS DECIMAL(10, 2))" + from, Map.of(),
           declinesTwoLaneChecks ? Fusion.NONE : Fusion.WHOLE));
       out.add(new Section("INT CAST(i AS BIGINT), control, fuses today" + density,
           "SELECT CAST(" + i + " AS BIGINT)" + from, Map.of(), Fusion.WHOLE));

@@ -42,6 +42,8 @@ import scala.collection.immutable.Seq;
 import scala.jdk.javaapi.CollectionConverters;
 
 import org.apache.spark.sql.catalyst.expressions.Attribute;
+import org.apache.spark.sql.catalyst.expressions.Cast;
+import org.apache.spark.sql.catalyst.expressions.EvalMode;
 import org.apache.spark.sql.catalyst.expressions.Expression;
 import org.apache.spark.sql.catalyst.expressions.GenericInternalRow;
 import org.apache.spark.sql.catalyst.expressions.Hour;
@@ -108,7 +110,7 @@ public final class VarkaEmitterZoneSuite {
   /** Every form of a kernel: each count of steps, and each way to write one. */
   private static List<VarkaEmitOptions> forms() {
     var forms = new ArrayList<VarkaEmitOptions>();
-    for (ZoneForm form : ZoneForm.values()) {
+    for (ZoneForm form : VarkaZoneLadderSuite.STEP_FORMS) {
       for (ZoneStep step : ZoneStep.values()) {
         if (form != ZoneForm.ONE || step == ZoneStep.BLEND) {
           forms.add(VarkaMatrixRuns.BASE.withZoneForm(form).withZoneStep(step));
@@ -296,7 +298,7 @@ public final class VarkaEmitterZoneSuite {
   @Test
   @DisplayName("a count that stopped at its cap fits the steps of no kernel")
   void cappedCountFitsNoKernel() {
-    for (ZoneForm form : ZoneForm.values()) {
+    for (ZoneForm form : VarkaZoneLadderSuite.STEP_FORMS) {
       assertTrue(VarkaChronoZoneChanges.MANY > form.steps(), form.toString());
     }
   }
@@ -421,7 +423,7 @@ public final class VarkaEmitterZoneSuite {
   }
 
   @Test
-  @DisplayName("hour, minute and second at two, four and eight lanes are Spark's, stored as ints")
+  @DisplayName("the fields and the date at two, four and eight lanes are Spark's, stored as ints")
   void fieldsAtEachWidth() {
     Attribute ts = VarkaSqlResolve.column("ts", DataTypes.TimestampType);
     Seq<Attribute> columns = CollectionConverters.asScala(List.of(ts)).toSeq();
@@ -431,7 +433,8 @@ public final class VarkaEmitterZoneSuite {
         "Australia/Lord_Howe", "Africa/Monrovia", "Pacific/Apia")) {
       Option<String> id = Option.apply(zone);
       List<Expression> fields =
-          List.of(new Hour(ts, id), new Minute(ts, id), new Second(ts, id));
+          List.of(new Hour(ts, id), new Minute(ts, id), new Second(ts, id),
+              new Cast(ts, DataTypes.DateType, id, EvalMode.ANSI()));
       for (int year : new int[] {1883, 1972, 2011, 2021}) {
         long least = year(year) + random.nextLong(SECOND);
         long[] instants = randomly(random, n, least, lastServed(zone, least, 2));

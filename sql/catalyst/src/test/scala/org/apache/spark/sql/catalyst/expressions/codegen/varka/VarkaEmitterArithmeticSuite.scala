@@ -424,23 +424,11 @@ class VarkaEmitterArithmeticSuite extends VarkaEmitterTestBase {
       checkMatrix(Seq(new IntArith(op, mode, a, b)), 2, Array.empty[Int], caseLengths,
         combos(2), data = extreme, ctx = s"$op $mode over the extremes")
     }
-    // Multiply has no int-lane overflow test at all, so only the wrapping form exists. The
-    // compiler declines a checked one; the emitter refuses it, which is what keeps the two
-    // from drifting into a lowering that quietly wraps where ANSI says raise.
+    // Multiply: the wrapping form over the extremes. The checked forms read the product's high
+    // word through long lanes, so their kernels hold two species and their test is in
+    // VarkaEmitterLongLaneSuite, which runs in a JVM of its own (VARKA-95).
     checkMatrix(Seq(new IntArith(IntOp.MUL, Overflow.WRAP, a, b)), 2, Array.empty[Int],
       caseLengths, combos(2), data = extreme, ctx = "MUL WRAP over the extremes")
-    for (mode <- Seq(Overflow.FAIL, Overflow.NULL); options <- Seq(VarkaMatrix.base,
-        checkOff)) {
-      // Under `checkOff` too. Not because that switch never changes meaning - for a checked
-      // add it does, deliberately, which is what makes it a reference arm - but because a
-      // multiply has no correct checked emission at all, so there is no cheaper version of
-      // the same node for "off" to select. If it gated this refusal, a checked multiply would
-      // be emitted there as a plain wrapping one.
-      val refused = intercept[IllegalArgumentException] {
-        emitMulti(Seq[VarkaVectorIR](new IntArith(IntOp.MUL, mode, a, b)), 2, 0, options)
-      }
-      assert(refused.getMessage.contains("checked multiply"), s"$mode: ${refused.getMessage}")
-    }
     // Negation has only the two modes: `try_negative` guards its operand, and the emitter
     // refuses a NULL one rather than lowering a form nothing can produce - pinned here, because a
     // silently accepted one would negate and answer Int.MinValue where the oracle says null.

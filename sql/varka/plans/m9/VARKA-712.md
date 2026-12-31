@@ -190,7 +190,10 @@ None: no emitted code changes.
 | `sql/varka/plans/m9/PLAN.md` | 712a | row 712's state |
 | `sql/varka/plans/m9/VARKA-712.md` | 712a, 712b | section 9 |
 | `sql/catalyst/src/test/java/.../varka/VarkaHostIsaSuite.java` | 712b | the aarch64 read |
-| `sql/catalyst/src/test/java/org/apache/spark/sql/VarkaDecimalRemainderAllocationSuite.java` | 712b | the Arm reading or the reason |
+| `sql/catalyst/src/test/java/org/apache/spark/sql/VarkaDecimalRemainderAllocationSuite.java` | 712b | the reason it stays on x86 |
+| `sql/catalyst/src/test/java/.../varka/VarkaLongRangeAllocationSuite.java` | 712b | the Arm run |
+| `.github/workflows/varka-sweeps.yml`, `dev/varka_matrix_report.py`, `dev/varka_bin_units_test.py` | 712b | a share's summary, its real failures only |
+| `.github/workflows/varka-width-audit.yml`, `VarkaWidthAuditSuite.scala` | 712b | a failure named in the summary, every check run |
 
 ## 5. Tests, and what each is for
 
@@ -414,7 +417,7 @@ in it `dev/varka_precommit.sh --install-hook`.
 input, and `dev/varka_bin_units_test.py` has `ArmStep` for the job's step, run against the stub
 runner. No Arm run of the job has been made: the predictions of 6.1 are not scored.
 
-**712b**: not built; it is sized by the first run.
+**712b**: built on `varka-712b-arm-tests`, below.
 
 *29 December 2026.* 712a merged as #2362. The first scheduled run with the `arm` job is
 [51921295888](https://github.com/vecbricks/varka/actions/runs/51921295888) (26 December, master
@@ -466,33 +469,127 @@ six `avx2-128` jobs, which run the same suites on x86.
 | test | Arm reading, or why none |
 |---|---|
 | `VarkaTwoLaneDefault128Suite` | 11 tests cancel, "not x86: the refusal does not apply": they test a refusal aarch64 does not make, under flags it ignores. The answer on Arm, false, is read: the suite's `sessionDefault` and `VarkaTwoLaneHost128Suite` passed, both asserting it for the host fact and the session's default, and `VarkaTwoLaneConditionSuite`'s `hostTest` passed on a built aarch64 reading. |
-| `VarkaDecimalRemainderAllocationSuite` | No reading: it cancels, "UseAVX is an x86 flag". Its reason, in the test: the readings behind its allowance are x86's. A reading needs that assume lifted (712b). |
-| `VarkaHostIsaSuite.realRead` | **Neither.** It cancels, "the feature list is read only where the x86 matcher exists", and the passing test of an aarch64 list builds its own reading, so nothing in the suite reads the Arm host (712b). |
+| `VarkaDecimalRemainderAllocationSuite` | No reading: it cancels, "UseAVX is an x86 flag". Its reason, corrected in 712b: split F is built for x86 alone. |
+| `VarkaHostIsaSuite.realRead` | **Neither.** It cancels, "the feature list is read only where the x86 matcher exists", and the passing test of an aarch64 list builds its own reading, so nothing in the suite reads the Arm host. 712b adds the test that does. |
 | `VarkaAvx2SelectSuite.runsUnderAvx2` | Passed, asserting nothing: its body is under `if` x86, and its flag is x86's. The suite's five selects ran and passed. |
 | `VarkaShapeCacheSuite`, the AVX level | Passed, asserting only that the level is not below "unknown": aarch64 has no `UseAVX`. |
 | `VarkaWidthAuditSuite`, two x86-only readings | Not in this job. Both admit a known refusal on x86 alone, so on aarch64 they admit nothing. `varka-width-audit.yml` runs the suite there, and in its run [52017040693](https://github.com/vecbricks/varka/actions/runs/52017040693) (`165a3cc92c8`) the invariant test stopped before applying either (below). |
 | `VarkaOperatorCensusSuite`, the `UseAVX` cells | `hostFactUnderAvx2` cancels, "UseAVX is an x86 flag". The reading at the host's own flags, "the host fact agrees with the conversion cells", passed. |
 | `VarkaMathBindingProbe` | Not a test. `VarkaMathBindingSuite`, which runs it, passed its three tests. |
 
-**The width audit's Arm job is green over a failed suite**, and not for the reason 8.1 gives. The
-step continues on error; its log has 8 tests passed and 1 failed, the invariant at the preferred
-width. The log's tail holds no message, so the cause is computed from the run's census artifact
-and the committed file at its commit: 44 decimal shapes decline on Arm as "exceeds the emitter's
-fused budget", which the committed 128-bit column records with x86's two-lane reasons. That is the
-test's first assertion, so what that test asserts after it, the refusal of `CAST(y1 AS FLOAT)`
-and the two x86 admissions among it, was not checked on Arm in that run. Not this row's workflow; it needs an owner.
+**The width audit's Arm job is green over a failed suite**: "The width audit on Arm", below.
 
-**712b**: not built. The run found no failure. What is left is code or a choice:
+### 712b, built on `varka-712b-arm-tests`
 
-- `VarkaHostIsaSuite.realRead` gains its aarch64 half, as 3.2 says: on aarch64, assert that the
-  host's read succeeded and that `conversionsAreInstructions()` is true.
-- The three allocation tests that cancel on "UseAVX is an x86 flag" (the decimal remainder, and
-  the two of `VarkaLongRange*AllocationSuite`): either stay x86-only, as their comment says, or
-  lift the assume and take a reading on an Arm runner. A choice; recording the reason is enough
-  for this row's Done when.
-- A cosmetic one, on x86 too: a shard's step summary shows `a parameterized test of three ***
-  FAILED ***`, the planted child run of `VarkaSuiteHarnessSuite`'s `TemplateFixture`, under a
-  green job.
+No Arm run of it has been made; the compile and the scripts' self-tests are what was run.
+
+**The host read.** `VarkaHostIsaSuite` has an aarch64 test beside `realRead`: the read succeeds,
+the list names `asimd`, the 64-bit conversions are instructions and do not fall back, and the
+width is the preferred long species'. No answer reads a name of an aarch64 list, so `asimd` is
+there to tell a list from an empty string. It is true of the runner: the operator census of run
+52017040693 records its list, `fp, asimd, evtstrm, ... svebitperm, sve2`. The SVE names are not
+asserted, since nothing in Varka reads them.
+
+**The allocation tests.** The allowance all three use is not an x86 reading. It is
+`VarkaAllocationSampler.suspect`, which production asks on every host: 4096 bytes a call and one a
+row, 8192 for the tests' 4096 rows. One heap vector a lane group is an array of `n` longs for `n`
+rows, more than 8 bytes a row and 32768 a call, so the bound tells the two apart at any width.
+What was x86's is whether each loop has a reason to run on Arm.
+
+| test | on x86 it protects | on Arm |
+|---|---|---|
+| `VarkaLongRangeAllocationSuite`, two lanes | the pass at the runners' narrow width, no form of it running as the Vector API's Java fallback | **Held to the allowance.** The same risk: `VarkaKernelRunner` calls the pass on every host, at two lanes here. `aarch64_vector.ad` has a rule for a long `min` and `max` on NEON and on SVE, and the operator census reads the long shift as an instruction |
+| the same suite, batches of different kinds in turn | the same pass, called for a kind of batch C2 did not compile it for | **Held to its bound**, 4096 bytes for 10,000 calls: 1000 calls of a kind that made one object each would be over it, since no object is under 5 bytes |
+| the same, its form that makes a mask | held at four lanes, left out at two | **Printed, not held.** The pass never picks it off x86 (`LongRangeOps.NO_MASK`), and `aarch64_vector.ad` makes a mask from a word only with `svebitperm`, which the N2 has and a Neoverse V1 or N1 has not |
+| `VarkaLongRangeWideAllocationSuite`, four lanes | the masked form where it is the default | **Cancels, with the true reason**: the runner has two long lanes and no flag gives it four. It runs on an Arm host of 256 bits |
+| `VarkaDecimalRemainderAllocationSuite` | split F after other vector code | **Stays on x86.** Split F is the form for a host whose two long lanes have no compare, blend, mask or rearrange (`m8/VARKA-604.md` 3.1); no main class calls its helper yet, and row 604 plans the call for x86. Its comment says that the allowance stays if that changes |
+
+The masked form's reading is a line `VARKA-ALLOCATION-READING` in the job's summary. If the runs
+read it under the allowance, the bound is the allowance and the host is one with `svebitperm`;
+that is worth a test only if the pass is ever to pick the form there.
+
+**The summary.** The `arm` and `avx2-128` steps list the failures of the JUnit reports, the aborted
+suites and the JVMs that did not finish (`dev/varka_matrix_report.py --failures`), in place of
+every log line that says `FAILED`. Two kinds of line showed under green shards: the failure
+`VarkaSuiteHarnessSuite` plants in a child JVM, and an error condition's name
+(`EXPRESSION_DECODING_FAILED`) in sql 1/3. The report that `dev/varka_matrix.sh` prints in a job's
+log still lists the planted line.
+
+### The width audit on Arm
+
+Read from run [52017040693](https://github.com/vecbricks/varka/actions/runs/52017040693)
+(26 December, `165a3cc92c8`), its artifact and the suite's source. This replaces what was written
+here first, that the cause is not the one 8.1 gives: both are there, and the first hid the second.
+
+**When it runs.** Not weekly: on a push that touches its paths, and on dispatch. The aarch64 job's
+suite passed on 23 November (run 45197749607) and failed the same test on 8, 19 and 26 December
+(48160367956, 50445198114, 52017040693), each under a green job. The runs between were not read.
+
+**Why it is green.** `continue-on-error` is not what hides it: the step ends in `| tail -60` with
+no `pipefail`, so its own result is `tail`'s and even the step's outcome reads success. The tail
+held the stack trace and not the message.
+
+**Which shapes.** The compiler declines 52 of 1107 on Arm. Eight decline at the defaults' unknown
+emit level, which the test admits. The other 44, all decimal, decline as "exceeds the emitter's
+fused budget". The committed 128-bit column records every one of them too, with an x86 two-lane
+reason (18 as a filter's condition, 17 as a decimal operand, 9 as a rescale or checked operation),
+and records them as fused at 256 and 512 bits.
+
+**The reason.** The budget is the chain cap: a tree of the long lane alone may be 64 levels high
+where the long vector has 256 bits or more and 16 where it has 128
+(`VarkaEmitBudget.LONG_LANE_DEEP_MIN_BITS`). On x86 the two-lane refusal comes first and hides it.
+`sql/varka/matrix/skips.tsv` names each of the 44 in its `isa=arm` lines, with heights of 25 to 62
+levels for those it measured, so the option matrix knew them and the audit did not. `VARKA-713.md`
+9.1 met the same cap in the decimal benchmark.
+
+**Is each decline right?** No answer is wrong: a declined shape runs on Spark's row path. It is a
+lost speed-up, and a large one if the kernels run on Arm as their neighbours do. The cap at 128
+bits rests on an x86 reading (`m8/VARKA-620.md` 9: the `BIGINT` chain on an EPYC 7763 at two
+lanes, 6.4 to 9.3 times slower than the row path), where the masks run as Java. Arm lowers them.
+Two runs on the N2 time five of the 44 shapes, all on the row path:
+
+| `VarkaDecimalBaselineBenchmark`, a value, no nulls | EPYC 7763, 256 bits | Neoverse N2, two runs |
+|---|---|---|
+| `DECIMAL(20, 2)` times `BIGINT` | 21.9X | 1.0X, 1.0X |
+| `DECIMAL(38, 2) x * w` | 25.9X | 1.0X, 1.0X |
+| `DECIMAL(19, 8) x * y`, its scale cut | 29.9X | 1.0X, 1.0X |
+| `DECIMAL(38, 10) x * y`, its scale cut | 19.7X | 1.0X, 1.0X |
+| `DECIMAL(38, 10) x + y`, its scale cut | 34.6X | 1.0X, 1.0X |
+| for comparison, fused on both: `DECIMAL(20, 2) x * y`, `y` a `DECIMAL(17, 2)` | 32.2X | 21.2X, 19.6X |
+
+No run has fused one of the 44 on Arm, so the gain is not measured.
+
+**What the first assertion hid.** Two checks of the same test follow it.
+
+- The refusals. From the artifact it would have failed on one shape, `CAST(y1 AS FLOAT)`, with
+  `not supported: arity=1 op=cast#513/4 vlen1=2 etype2=byte ismask=0`; no other shape has a
+  refusal. That is 8.1's cause. It is a slow form and no wrong answer. The same line comes and
+  goes on x86 with what C2 compiled before it (`m8/rows/732.md`), so whether it is the core's or
+  the compile order's is not read.
+- The unread feature list, which is asked on x86 alone.
+
+One more check is empty in every regenerating run, this job's on x86 too: "a forced 128-bit census
+declines exactly what the census records" reads the file that the same run has just written, so on
+Arm it compared the census with itself and passed.
+
+**Built here.** The test runs all its checks and fails once with every finding. The workflow names
+a failed test and its message in the job's summary, puts a warning on the run's page, and says so
+when the suite did not finish, where the census that is uploaded would be the committed one. The
+census's summary counts the declines apart from the lines that are no verdict. The job stays green.
+
+**The ways to make it visible**, with what each costs:
+
+| way | for | against |
+|---|---|---|
+| 1. The summary and a warning (built) | no new file; a reader of the run sees it | nobody is told; the same 44 are named on every run, so a 45th is easy to miss |
+| 2. A committed Arm list, the declines and refusals of the N2 runner | the test compares with it, so only a change fails, and a stale line fails too | one more generated file, taken from a runner's artifact; each deep decimal row moves it, as it moves `skips.tsv` |
+| 3. The job red on a finding | cannot be missed | red from the first day and on every push without 2 |
+| 4. An issue on a finding, by the sweeps' `report-failure` | reaches someone, blocks nothing | without 2 it opens on every push for the known set |
+
+Way 2, and what may follow it, is filed as `m10/SCOPE.md` item 176. The cause, the cap itself, is
+item 175: measured on the N2, and then set for aarch64. Neither is built in this milestone.
+
+The operator census's step has the same `| tail` without `pipefail`. Its suite passed in this run.
 
 ## 10. Questions for the owner
 
