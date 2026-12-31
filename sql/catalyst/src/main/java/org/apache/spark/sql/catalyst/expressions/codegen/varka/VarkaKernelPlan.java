@@ -552,9 +552,9 @@ public final class VarkaKernelPlan {
    * <p>Of the measured shapes only the condition roots, and not every kernel that makes a long
    * mask, because that is where the measurement put the loss; an ANSI integral division is refused
    * by the mechanism, unmeasured ({@link #TWO_LANE_INT_DIVIDE_REASON}). At two long lanes under
-   * {@code -XX:UseAVX=2} the long filters - {@code l < l2}, {@code l > 500000000000}, {@code i <
-   * l} and {@code (d < d2) AND (l < l2)} - ran at 0.5X to 0.7X of Spark's row path on batches
-   * without
+   * {@code -XX:UseAVX=2} the long filters - {@code l < l2}, {@code l > 500000000000},
+   * {@code i < l} and {@code (d < d2) AND (l < l2)} - ran at 0.5X to 0.7X of Spark's row path on
+   * batches without
    * nulls, while every projection that blends on a long compare ({@code CASE WHEN l < l2},
    * {@code greatest(l, l2)}, {@code if(l IS NULL, l2, l)}) ran at 1.3X to 5.6X, its fallback
    * masks cheaper than the row path's per-row work ({@code m8/results/VARKA-503/}). With nulls the
