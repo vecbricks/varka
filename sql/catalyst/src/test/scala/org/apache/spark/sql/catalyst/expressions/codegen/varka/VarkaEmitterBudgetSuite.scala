@@ -396,6 +396,7 @@ class VarkaEmitterBudgetSuite extends VarkaEmitterTestBase with VarkaOwnJvm {
     val monthStep = monthStepOps(VarkaMatrix.base)
     // The long lane's division weighs its larger form, the magic one AVX2 hosts emit.
     val avx2 = VarkaMatrix.base.withUseAVX(2)
+      .withLongDivide(VarkaEmitOptions.LongDivide.CORRECTED)
     val avx512 = VarkaMatrix.base.withUseAVX(VarkaEmitOptions.AVX512_LEVEL)
     // The weight of a per-lane call is its lane form's extracts and inserts, which the scalar strip
     // (on by default, VARKA-784c) does not emit; the strip's re-walks are priced apart.

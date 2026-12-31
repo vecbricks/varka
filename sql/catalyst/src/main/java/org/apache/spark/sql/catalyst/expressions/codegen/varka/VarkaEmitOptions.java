@@ -765,6 +765,11 @@ import com.sun.management.HotSpotDiagnosticMXBean;
  *        where {@link VarkaTableLookup#gatherPays} says it pays and the per-lane loads elsewhere;
  *        the other two force a form, which the differential and the benchmark need. No other
  *        node reads it.
+ * @param longDivide how a long-lane {@code ConstDivide} whose divisor is at least 2 and under
+ *        {@code 2^52} in magnitude is written (VARKA-699): see {@link LongDivide}. The answers
+ *        are the same. {@link LongDivide#CORRECTED}, the default, has the host's level choose
+ *        between two forms, and on an x86 host with no AVX-512DQ C2 compiles neither to vector
+ *        instructions at two 64-bit lanes. The int lane is unaffected.
  * @param mathPortSin whether the compiler builds {@code sin} as Intel's port,
  *        {@code VarkaMathPort.sin}: {@code s_sin.S}'s sequence as IR nodes, the lanes at or above
  *        90112, NaN and the infinities finished by the per-lane call (VARKA-774). {@code
@@ -886,6 +891,7 @@ public record VarkaEmitOptions(
     DecimalSignWord decimalSignWord,
     boolean stripCalls,
     TableLookupForm tableLookup,
+    LongDivide longDivide,
     boolean mathPortSin,
     boolean mathPortCos,
     ZoneForm zoneForm,
@@ -994,6 +1000,18 @@ public record VarkaEmitOptions(
    * under each.
    */
   public enum TableLookupForm { AUTO, GATHER, LANES }
+
+  /**
+   * How a long-lane {@code ConstDivide} is written ({@link VarkaEmitOptions#longDivide}).
+   * {@link #CORRECTED} divides in the double lane and corrects the quotient to a truncation
+   * afterwards: by the converts' own rounding, or, where they are not instructions
+   * ({@link VarkaEmitOptions#convertsFallBack}), by a rounding to nearest, a compare and masked
+   * steps. {@link #HALF_FIRST} moves the correction ahead of the divide: it takes half of the
+   * divisor less one from the dividend's magnitude, after which rounding to nearest is the floor.
+   * It has no mask, which C2 compiles to no instruction at two 64-bit lanes on x86, and no
+   * convert, which C2 compiles to one only with AVX-512DQ.
+   */
+  public enum LongDivide { CORRECTED, HALF_FIRST }
 
   /**
    * How many changes of a zone's offset a kernel's zone nodes follow inside one batch
@@ -1333,6 +1351,7 @@ public record VarkaEmitOptions(
       .decimalSignWord(DecimalSignWord.ASHR)
       .stripCalls(true)
       .tableLookup(TableLookupForm.AUTO)
+      .longDivide(LongDivide.CORRECTED)
       .mathPortSin(true)
       .mathPortCos(true)
       .zoneForm(ZoneForm.LADDER)
@@ -1396,6 +1415,9 @@ public record VarkaEmitOptions(
     }
     if (tableLookup == null) {
       throw VarkaErrors.illegalArgument("tableLookup must not be null");
+    }
+    if (longDivide == null) {
+      throw VarkaErrors.illegalArgument("longDivide must not be null");
     }
     if (zoneForm == null) {
       throw VarkaErrors.illegalArgument("zoneForm must not be null");
@@ -1525,6 +1547,7 @@ public record VarkaEmitOptions(
       b.decimalSignWord = decimalSignWord;
       b.stripCalls = stripCalls;
       b.tableLookup = tableLookup;
+      b.longDivide = longDivide;
       b.mathPortSin = mathPortSin;
       b.mathPortCos = mathPortCos;
       b.zoneForm = zoneForm;
@@ -1621,6 +1644,7 @@ public record VarkaEmitOptions(
     private DecimalSignWord decimalSignWord;
     private boolean stripCalls;
     private TableLookupForm tableLookup;
+    private LongDivide longDivide;
     private boolean mathPortSin;
     private boolean mathPortCos;
     private ZoneForm zoneForm;
@@ -2056,6 +2080,11 @@ public record VarkaEmitOptions(
       return this;
     }
 
+    public Builder longDivide(LongDivide form) {
+      this.longDivide = form;
+      return this;
+    }
+
     public Builder mathPortSin(boolean port) {
       this.mathPortSin = port;
       return this;
@@ -2173,6 +2202,7 @@ public record VarkaEmitOptions(
           decimalSignWord,
           stripCalls,
           tableLookup,
+          longDivide,
           mathPortSin,
           mathPortCos,
           zoneForm,
@@ -2549,6 +2579,11 @@ public record VarkaEmitOptions(
   /** How every {@code TableLookup} reads its table ({@link #tableLookup}). */
   public VarkaEmitOptions withTableLookup(TableLookupForm form) {
     return toBuilder().tableLookup(form).build();
+  }
+
+  /** How every long-lane {@code ConstDivide} is written ({@link #longDivide}). */
+  public VarkaEmitOptions withLongDivide(LongDivide form) {
+    return toBuilder().longDivide(form).build();
   }
 
   /** Whether the compiler builds {@code sin} as its port ({@link #mathPortSin}). */

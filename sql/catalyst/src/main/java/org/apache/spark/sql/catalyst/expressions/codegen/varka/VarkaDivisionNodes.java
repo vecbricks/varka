@@ -107,13 +107,14 @@ public interface VarkaDivisionNodes {
      * bound on the <i>dividend</i> and does not depend on the divisor, which is what makes it
      * one number rather than a table.
      *
-     * <p>It is the tighter of the two lowerings' own bounds, because which one emits is a
+     * <p>It is the tightest of the lowerings' own bounds, because which one emits is a
      * property of the machine and not of the tree. The conversion form is exact to
      * {@code 2^53}, where a true divide's relative error of {@code 2^-53} cannot carry
      * truncation across an integer. The magic-number form that a host without the conversion
      * instructions takes is exact to {@code 2^52}, which is where its
-     * {@code v | 0x4330000000000000} identity stops holding. A tree is built before either is
-     * chosen, so the contract is the bound that holds under both.
+     * {@code v | 0x4330000000000000} identity stops holding; the form with no mask
+     * ({@link VarkaEmitOptions.LongDivide#HALF_FIRST}) rests on the same identity. A tree is
+     * built before any is chosen, so the contract is the bound that holds under each.
      *
      * <p>{@code sql/varka/plans/verify_double_division.py} derives the wider bound and checks
      * every divisor Varka divides by against the range that divisor's lowering actually sees.
@@ -210,8 +211,8 @@ public interface VarkaDivisionNodes {
     @Override
     public VarkaNodeProps props() {
       // The weight approximates lane ops over every vector type the lowering touches.
-      // Each lane has two forms, and which one emits cannot be asked while the groups are
-      // formed, before an Analysis exists, so the larger is used: over-weighing costs an
+      // Each lane has several forms, and which one emits cannot be asked while the groups are
+      // formed, before an Analysis exists, so the largest is used: over-weighing costs an
       // extra loop method on a host that did not need one, under-weighing puts more work
       // in a method than the budget means.
       int weight = laneType() == LaneType.LONG

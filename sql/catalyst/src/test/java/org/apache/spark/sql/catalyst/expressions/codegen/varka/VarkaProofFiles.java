@@ -362,10 +362,11 @@ final class VarkaProofFiles {
   private static final long P53 = 1L << 53;
 
   /**
-   * {@code long_divide.smt2}: for every divisor in {@link #LONG_DIVISORS}, both forms
+   * {@code long_divide.smt2}: for every divisor in {@link #LONG_DIVISORS}, both corrected forms
    * {@code VarkaDivisionLowering.emitConstDivide} takes at the long lane are Java's {@code v / d}
    * for every dividend under {@code ConstDivide.EXACT_DIVIDEND_BOUND}; the conversion form is
-   * exact to one below the first multiple of {@code d} past 2^53 and wrong there.
+   * exact to one below the first multiple of {@code d} past 2^53 and wrong there. The form that
+   * takes the half first is proven for every divisor it is emitted for ({@link #halfFirst}).
    *
    * <p>Every rounding is the prelude's {@code jdouble.rne} in a named binade, so each check is
    * linear: one check per binade the quotient can fall in, and a check that those binades cover
@@ -382,7 +383,7 @@ final class VarkaProofFiles {
     var out = new StringBuilder(LICENSE);
     out.append("""
         ; The long lane's constant division (VarkaDivisionNodes.ConstDivide) is exact under its
-        ; dividend bound, ConstDivide.EXACT_DIVIDEND_BOUND = 2^52, in both of the forms
+        ; dividend bound, ConstDivide.EXACT_DIVIDEND_BOUND = 2^52, in each of the forms
         ; VarkaDivisionLowering.emitConstDivide emits (VARKA-241). Per lane:
         ;
         ;   the conversion form, emitDoubleDivide:
@@ -398,6 +399,9 @@ final class VarkaProofFiles {
         ;     double fl = r1 > q ? r1 - 1 : r1;                       compare, masked SUB
         ;     long y = doubleToRawLongBits(fl + 2^52) & (2^52 - 1);   add, reinterpretAsLongs, and
         ;     long r = (v < 0) != (d < 0) ? -y : y;                   masked NEG
+        ;
+        ;   and under VarkaEmitOptions.longDivide = HALF_FIRST, emitHalfFirstDivide, stated and
+        ;   proven for every divisor at the end of this file ("half first").
         ;
         ; Every rounding is jdouble.rne in a named binade, so each check is linear: one check per
         ; binade a quotient can fall in, and one that the binades listed cover every quotient the
@@ -430,7 +434,109 @@ final class VarkaProofFiles {
         DateTimeConstants.MICROS_PER_SECOND);
     timeBucket(out);
     anyWidth(out);
+    halfFirst(out);
     return out.toString();
+  }
+
+  /**
+   * {@code VarkaDivisionLowering.emitHalfFirstDivide} for every divisor it is emitted for, the
+   * divisor left free (VARKA-699): each step of the lane's arithmetic, and two planted faults the
+   * solver must find a model of.
+   */
+  private static void halfFirst(StringBuilder out) {
+    long middle = P52 + P52 / 2;
+    long bits = VarkaConversionLowering.MAGIC_BITS;
+    out.append("""
+
+        ; Half first: the form with no mask and no conversion, emitHalfFirstDivide (VARKA-699), for
+        ; every divisor with 2 <= D = |d| < 2^52. Per lane:
+        ;
+        ;     long s = v >> 63;                                       ASHR
+        ;     long u = (v ^ s) - s;                                   XOR, sub: |v|
+        ;     double x = longBitsToDouble(u | 0x4330000000000000L);   or, reinterpretAsDoubles
+        ;     double q = ((x - 2^52) - (D - 1) / 2) / D;              sub, sub, div
+        ;     double t = q + 1.5 * 2^52;                              add
+        ;     long k = doubleToRawLongBits(t) - bits(1.5 * 2^52);     reinterpretAsLongs, sub
+        ;     long r = d > 0 ? (k ^ s) - s : s - (k ^ s);             XOR, sub
+        ;
+        ; Write u = k D + r with 0 <= r < D, and n = 2 u - (D - 1). The magic form's lemma above
+        ; gives x - 2^52 = u, and the dividend of the divide is n / 2.
+        """);
+    check(out, "half first: n is an integer under 2^53 in magnitude, so n / 2 is a double, and k "
+        + "is under 2^51", "unsat", List.of(
+        "(declare-const u Int) (declare-const D Int) (declare-const k Int) (declare-const kD Int)",
+        "(assert (and (<= 0 u) (< u " + P52 + ") (<= 2 D) (< D " + P52 + ")))",
+        "; kD is the product k * D, of which D >= 2 is all that is used.",
+        "(assert (and (<= 0 k) (<= (* 2 k) kD) (<= kD u)))",
+        "(assert (not (and (< (abs (- (* 2 u) (- D 1))) " + P53 + ") (< k " + P52 / 2 + "))))"));
+    out.append("""
+
+        ; The quotient q is the double nearest n / 2D. By the first lemma of "any width", with
+        ; a = |n| and d = 2D, |q - n / 2D| <= (|n| / 2D) / (2^53 - 1): a negative n mirrors the
+        ; positive one, and for n = 0 q is 0. Let q be Q / sd, Q signed. Multiplied
+        ; by 2D sd the claim |q - k| < 1/2 is |T - 2C| < W over the products T = 2D Q, C = k D sd,
+        ; R = r sd and W = D sd, so it is linear, and it holds for every divisor and binade at
+        ; once. It needs D < 2^52: a small dividend of a larger divisor leaves n near -D.
+        """);
+    check(out, "half first: the rounded quotient is less than a half from k", "unsat", List.of(
+        "(declare-const T Int) (declare-const C Int) (declare-const R Int) (declare-const W Int)",
+        "(declare-const sd Int) (assert (and (< 0 sd) (<= 0 C)))",
+        "(assert (and (<= (* 2 sd) W) (<= W (* " + (P52 - 1) + " sd))))",
+        "(assert (and (<= 0 R) (<= R (- W sd)) (<= (+ C R) (* " + (P52 - 1) + " sd))))",
+        "(define-fun n () Int (+ (- (* 2 (+ C R)) W) sd))",
+        "(assert (<= (* (abs (- T n)) " + (P53 - 1) + ") (abs n)))",
+        "(assert (not (< (abs (- T (* 2 C))) W)))"));
+    check(out, "half first: with the half left out the rounded quotient can be a half or more "
+        + "from k", "sat", List.of(
+        "(declare-const T Int) (declare-const C Int) (declare-const R Int) (declare-const W Int)",
+        "(declare-const sd Int) (assert (and (< 0 sd) (<= 0 C)))",
+        "(assert (and (<= (* 2 sd) W) (<= W (* " + (P52 - 1) + " sd))))",
+        "(assert (and (<= 0 R) (<= R (- W sd)) (<= (+ C R) (* " + (P52 - 1) + " sd))))",
+        "(define-fun n () Int (* 2 (+ C R)))",
+        "(assert (<= (* (abs (- T n)) " + (P53 - 1) + ") (abs n)))",
+        "(assert (not (< (abs (- T (* 2 C))) W)))"));
+    check(out, "half first: for a dividend up to 2^53 the divide's rounding can use up the "
+        + "distance", "sat", List.of(
+        "(declare-const T Int) (declare-const C Int) (declare-const R Int) (declare-const W Int)",
+        "(declare-const sd Int) (assert (and (< 0 sd) (<= 0 C)))",
+        "(assert (and (<= (* 2 sd) W) (<= W (* " + (P52 - 1) + " sd))))",
+        "(assert (and (<= 0 R) (<= R (- W sd)) (<= (+ C R) (* " + P53 + " sd))))",
+        "(define-fun n () Int (+ (- (* 2 (+ C R)) W) sd))",
+        "(assert (<= (* (abs (- T n)) " + (P53 - 1) + ") (abs n)))",
+        "(assert (not (< (abs (- T (* 2 C))) W)))"));
+    out.append("""
+
+        ; The sum q + 1.5 * 2^52 lies in [2^52, 2^53), where a double is an integer. Its rounding is
+        ; M = 1.5 * 2^52 + k + j; ksd and jsd stand for the products k sd and j sd.
+        """);
+    check(out, "half first: a quotient Q / sd less than a half from k rounds to 1.5 * 2^52 + k",
+        "unsat", List.of(
+        "(declare-const Q Int) (declare-const sd Int) (declare-const k Int) (declare-const M Int)",
+        "(declare-const ksd Int) (declare-const j Int) (declare-const jsd Int)",
+        "(assert (and (< 0 sd) (<= 0 k) (< k " + P52 / 2 + ") (<= 0 ksd)))",
+        "(assert (<= ksd (* " + (P52 / 2 - 1) + " sd)))",
+        "(assert (< (abs (- (* 2 Q) (* 2 ksd))) sd))",
+        "; The sum is a / sd.",
+        "(define-fun a () Int (+ (* " + middle + " sd) Q))",
+        "(assert (= M (+ " + middle + " k j)))",
+        "(assert (and (=> (<= 1 j) (<= sd jsd)) (=> (<= j (- 1)) (<= jsd (- sd)))))",
+        "; jdouble.rne at sn = sd = 1 with M sd written as its product, as weak as at an even M.",
+        "(define-fun Msd () Int (+ (* " + middle + " sd) ksd jsd))",
+        "(assert (and (<= (- (* 4 Msd) (* 2 sd)) (* 4 a)) (<= (* 4 a) (+ (* 4 Msd) (* 2 sd)))))",
+        "(assert (not (and (= j 0) (<= (* " + P52 + " sd) a) (< a (* " + P53 + " sd)))))"));
+    check(out, "half first: the bits of 1.5 * 2^52 + k less those of 1.5 * 2^52 are k", "unsat",
+        List.of("(declare-const k Int) (assert (and (<= 0 k) (< k " + P52 / 2 + ")))",
+        "(assert (not (and (= (jdouble.bits " + middle + " 0) " + bits + ")",
+        "  (= (jlong.sub (jdouble.bits (+ " + middle + " k) 0) " + bits + ") k))))"));
+    check(out, "half first: the sign word gives |v|, and puts the sign of v / d on k, for either "
+        + "sign of d", "unsat", List.of(
+        "(declare-const v Int) (declare-const k Int) (declare-const negative Bool)",
+        "(assert (and (< (abs v) " + P52 + ") (<= 0 k) (<= k (abs v))))",
+        "(define-fun s () Int (jlong.shr v 63))",
+        "(define-fun xor.s ((x Int)) Int (ite (= s 0) x (jlong.not x)))",
+        "(define-fun r () Int (ite negative (jlong.sub s (xor.s k)) (jlong.sub (xor.s k) s)))",
+        "(assert (not (and (or (= s 0) (= s (- 1))) (= (jlong.sub (xor.s v) s) (abs v))",
+        "  (= r (ite (= (< v 0) negative) k (- k))))))"));
   }
 
   /**
