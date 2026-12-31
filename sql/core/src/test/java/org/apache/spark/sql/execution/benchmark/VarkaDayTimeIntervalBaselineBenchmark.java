@@ -44,7 +44,8 @@ import org.apache.spark.sql.execution.VarkaSessionEmit;
  * it, and the projected blend {@code CASE WHEN dt > dt2 THEN dt ELSE dt2 END}, {@code WHOLE} on
  * every host. The fused sections are {@code WHOLE} in the list below: {@code dt + dt2 - dt},
  * {@code abs(dt)}, {@code dt * 3}, {@code dt * 1.5}, {@code dt / 24},
- * {@code dt / 1.5}, {@code dt / 2}, {@code extract(DAY FROM dt)}, {@code extract(HOUR FROM dt)}
+ * {@code dt / 1.5}, {@code dt / 2}, {@code dt / 7}, {@code extract(DAY FROM dt)},
+ * {@code extract(HOUR FROM dt)}
  * and the four fields together; the committed results files
  * name the head they were run on.
  *
@@ -61,7 +62,8 @@ import org.apache.spark.sql.execution.VarkaSessionEmit;
  * class, so that its fusion cannot turn a baseline section into a fused one unnoticed. A section
  * is {@code NONE} when no Varka node plans it and {@code WHOLE} when no row operator evaluates
  * any of it. The projections row 103 fuses are {@code WHOLE} where the host admits them, the
- * checked three of them, {@code dt / 24} and {@code dt / 1.5} on a four-lane host only (below),
+ * checked three of them, {@code dt / 24}, {@code dt / 1.5} and {@code dt / 7} on a four-lane
+ * host only (below),
  * and the other projections but the blend control are {@code NONE}, as are the casts. The
  * extracts of the hour and of all four fields together are {@code WHOLE} too: the
  * hour narrows a day-time remainder to the byte lane, and each field has no check. The filter
@@ -77,7 +79,8 @@ import org.apache.spark.sql.execution.VarkaSessionEmit;
  * of each time the row path. The same refusal leaves the checked day-time arithmetic measured
  * slower there to the row path (VARKA-612), so {@code dt + dt2 - dt},
  * {@code abs(dt)} and {@code dt * 3} are {@code NONE} there too, and so are {@code dt / 24} and
- * {@code dt / 1.5}, whose quotients divide by a long constant twice (VARKA-710). The filter
+ * {@code dt / 1.5}, whose quotients divide by a long constant twice (VARKA-710), and
+ * {@code dt / 7}, whose dividend is guarded. The filter
  * control is thus the 256-bit control: its title, a label of the committed results, still says
  * it fuses, but under the refusal it is {@code NONE} and its kernel check is not made. The blend
  * control is the one the refusal never touches, since it makes no check: it is {@code WHOLE},
