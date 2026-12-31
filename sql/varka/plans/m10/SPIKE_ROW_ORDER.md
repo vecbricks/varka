@@ -194,10 +194,12 @@ order / in order, in nanoseconds a row. A bold reading missed its prediction.
 
 **What held and what did not.**
 
-- *A full sort of a batch in no order by the `BIGINT` key* costs about what was predicted, but for
-  the vectorized `Arrays.sort` of longs on the Xeon: 11 to 12 ns, not 7.
-- *The radix sort of the `INT` key* costs more than predicted in most cells on x86, up to 2.8
-  times. On the N2 it held in every one.
+- *The radix sort of a batch in no order by the `BIGINT` key* held, but only just on x86: 1.4 to 1.5
+  times the prediction there, and 1.2 on the N2. *The vectorized `Arrays.sort` of longs* on the Xeon
+  missed for both keys in no order: 11 to 12 ns, not 7.
+- *The radix sort of the `INT` key* costs more than predicted in most cells on x86, up to 2.2 times,
+  and 2.8 times in one cell that is not explained: 4,096 rows in order on the EPYC, 6.89 ns where
+  the same single pass over rows nearly in order takes 3.84. On the N2 it held in every one.
 - *`Arrays.sort` does gain from a batch nearly in order.* Predicted at 20 ns where it is scalar, it
   takes 4.7 to 6.9. For the `BIGINT` key nearly in order it beats the radix sort on all three CPUs.
 - *`Arrays.sort` of a batch in order* came out cheaper than predicted for the `INT` key on every
@@ -208,8 +210,10 @@ order / in order, in nanoseconds a row. A bold reading missed its prediction.
 - *Moving columns* held, but for three readings that came out cheaper. Putting one back cost more
   than predicted in one cell, 10,000 rows in no order on the Xeon. Gathers move columns no faster
   than a row at a time on the two CPUs that time them.
-- *The check for order* held on x86. On the N2 the vectors lose to a row at a time over a batch in
-  order, for both keys: 0.58 against 0.26 ns for the `BIGINT` one.
+- *Packing* held, but for the `INT` key at 4,096 rows on the Xeon, 0.53 ns and not 0.8.
+- *The check for order* held on x86. A row at a time over the `INT` key in order was cheaper than
+  predicted on the N2, 0.19 ns and not 0.4. On the N2 the vectors lose to a row at a time over a
+  batch in order, for both keys: 0.58 against 0.26 ns for the `BIGINT` one.
 - **Not read:** AVX-512 at its own width, so the prediction for gathers there has no score. There is
   one run a CPU, so a ratio under 1.3 between two arms is a reading and no claim.
 
@@ -243,6 +247,10 @@ the next cheapest is within 1.3 times, so there one run does not settle which ar
 | Neoverse N2, 128 bits | 4,096 | `BIGINT`, in no order | radix sort, 14.05 | 15.36 / 17.64 / 26.36 |
 | Neoverse N2, 128 bits | 4,096 | `BIGINT`, nearly in order | `Arrays.sort` of longs, 5.16 | 6.21 / 8.05 / 15.73 |
 
+By 2.1 the JDK picks its library by the CPU's features and not by the width it is held to. So the
+Xeon's `Arrays.sort` is the AVX-512 one, and not what a CPU with 128 bits would run; that the cap
+changes nothing was not tested.
+
 The split into buckets with 4 columns moved and 1 put back, by the `BIGINT` key in no order at
 10,000 rows, takes 5.74 ns on the EPYC, 6.54 on the Xeon and 6.50 on the N2, about the 6
 predicted. The full order takes 21.27, 16.27 and 18.38, where section 2.1 said 16 with the radix
@@ -260,13 +268,19 @@ EPYC / the Xeon / the N2:
 | inside a query, `uses` of 1 at most | 21.27 / 16.27 / 18.38 | 5.74 / 6.54 / 6.50 |
 | for a cached table, `uses` of 10 at most | 2.03 / 1.50 / 1.76 | 0.48 / 0.53 / 0.57 |
 
-The second line has no putting back, and is a lower bound (3.2). Section 4 also counts a chain,
-which section 1 has no threshold for: five uses of one order pay for it from 4.25 / 3.25 / 3.68 ns
-each with the full order and 1.15 / 1.31 / 1.30 with the buckets.
+The second line has no putting back, and is a lower bound (3.2).
 
-None of the gains that 3.1 predicts for a batch in order with Varka on, 5 ns at the most, would pay
-with one use for the full order of a batch in no order. That is a prediction against a reading, and
-not yet the rule's answer.
+**A chain is counted in two ways here.** As the rule is written, each use inside a query has to pay
+for the order alone, so a chain whose uses each gain less is declined. Section 4 counts otherwise:
+five uses of one order pay for it together from 4.25 / 3.25 / 3.68 ns each with the full order, and
+from 1.15 / 1.31 / 1.30 with the buckets. Which one holds for a chain is the owner's to say, and is
+best said before experiment 2 is read.
+
+**Beside the gains that 3.1 predicts,** which is a prediction against a reading and not yet the
+rule's answer: for a batch in order with Varka on they are 5 ns at the most. With one use that pays
+for no full order of a batch in no order. It could pay for the buckets where few columns move: with
+1 column and 1 put back they cost 3.76 / 4.40 / 3.91 ns at 10,000 rows, for a use that needs no full
+order.
 
 ## 3. Experiment 2: what each use gains
 
@@ -351,8 +365,10 @@ putting back, over the gain of "the table". Its cost is only a lower bound, sinc
 
 **4. A chain.** It needs:
 
-- the outcome of experiment 1, which may end it. At the predicted 11 to 16 ns, five uses would each
-  have to gain 2 to 3 ns with Varka on, and three uses 4 to 5. At the 6 of buckets, 1 to 2;
+- the outcome of experiment 1, which may end it. It has run (2.2): five uses would each have to gain
+  3.25 to 4.25 ns, or 1.15 to 1.31 with buckets. Before the run this said: at the predicted 11 to 16
+  ns, five uses would each have to gain 2 to 3 ns with Varka on, and three uses 4 to 5. At the 6 of
+  buckets, 1 to 2;
 - an operator that orders a batch, or a hand-written one in a benchmark: a loop over Arrow batches
   that sorts the key, moves the columns and calls the emitted kernels in turn, with the rows put
   back at the end. The loops of experiment 1 are its parts;

@@ -1,7 +1,8 @@
 Experiment 1 of SPIKE_ROW_ORDER.md: every reading beside its prediction, and the cost of an order.
 
 One section a run, each from the results file it names; no reading of one run is mixed with
-another's. Nanoseconds a row, the median over 512 stack depths of the file, to two decimals.
+another's. Nanoseconds a row, the file's median over 512 stack depths of each of
+two helpers, to two decimals.
 "holds": within a factor of 1.5 of the prediction, or within 0.2 ns (section 2.1), worked out on the
 file's four decimals. An arm that the run did not time has no line.
 
