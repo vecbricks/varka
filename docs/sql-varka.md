@@ -314,9 +314,9 @@ A form is *fused* where the compiler fuses it at emit level 2, the level an x86 
 | Type | Lanes | Entries | Fused | In part | Left, by need | Declined | Coverage rows |
 | :--- | :--- | ---: | ---: | ---: | :--- | ---: | :--- |
 | `BooleanType` (`bool`) | bitmap | 40 | 32 | 3 | plumbing 2, semantics 3 | 0 | 45 |
-| `ByteType` (`byte`) | BYTE, INT | 81 | 65 | 0 | semantics 16 | 0 | 73 |
-| `ShortType` (`short`) | SHORT, INT | 81 | 65 | 0 | semantics 16 | 0 | 71 |
-| `IntegerType` (`int`) | INT | 100 | 82 | 0 | semantics 18 | 0 | 164 |
+| `ByteType` (`byte`) | BYTE, INT | 81 | 65 | 0 | semantics 16 | 0 | 78 |
+| `ShortType` (`short`) | SHORT, INT | 81 | 65 | 0 | semantics 16 | 0 | 78 |
+| `IntegerType` (`int`) | INT | 100 | 82 | 0 | semantics 18 | 0 | 177 |
 | `LongType` (`bigint`) | LONG | 91 | 73 | 3 | semantics 15 | 0 | 133 |
 | `FloatType` (`float`) | FLOAT | 65 | 51 | 3 | plumbing 1, semantics 10 | 0 | 82 |
 | `DoubleType` (`double`) | DOUBLE | 101 | 87 | 3 | semantics 11 | 0 | 136 |
@@ -1842,6 +1842,31 @@ The *Switches* column names the family switches that keep the row off Varka, eac
 | `try_mod(x, x2)` | `floatingArithmetic` | `CASE WHEN x IS NOT NULL THEN x2 = 0.0D OR NOT (abs(x) < double('Infinity') AND abs(x) / abs(x2) >= 9007199254740992.0D) END` | null on a zero divisor in every mode | per-lane: mask broadcast, mask cast, blend, compare to mask, mask test, mask logic, load or store, other |
 | `pmod(x, x2)` | `floatingArithmetic` | `CASE WHEN x IS NOT NULL THEN x2 <> 0.0D AND NOT (abs(x) < double('Infinity') AND abs(x) / abs(x2) >= 9007199254740992.0D) END` | MathUtils.pmod: a negative remainder plus the divisor, then its remainder again | per-lane: mask broadcast, mask cast, blend, compare to mask, mask test, mask logic, load or store, other |
 
+#### Integral division
+
+| Expression | Switches | Domain | Notes | 128-bit lanes |
+|---|---|---|---|---|
+| `y1 % i` | `intArithmetic` | `CASE WHEN y1 IS NOT NULL THEN i <> 0 END` | Java's truncated remainder, the dividend's sign, through doubles: a zero divisor raises REMAINDER_BY_ZERO under ANSI, so the batch declines and the row engine raises; the legacy mode answers null | not audited |
+| `pmod(s1, i)` | `intArithmetic` | `CASE WHEN s1 IS NOT NULL THEN i <> 0 END` | MathUtils.pmod, its wrap at r + n included, so pmod(-1, -2147483648) is 2147483647; raises REMAINDER_BY_ZERO under ANSI | not audited |
+| `try_mod(y1, i)` | `intArithmetic` |  | null on a zero divisor in every mode | not audited |
+| `i % 7` | `intArithmetic` |  | a non-zero literal divisor has no zero test: a - (i / 7) * 7 over the multiply-high quotient | not audited |
+| `pmod(i, -7)` | `intArithmetic` |  | a negative divisor answers a non-positive remainder: the row engine's (r + n) % n where r < 0, a second remainder by the literal | not audited |
+| `pmod(i, 7)` | `intArithmetic` |  | r + (7 & (r >> 31)), the divisor added where the remainder is negative | not audited |
+| `pmod(i, 8)` | `intArithmetic` |  | a power of two is i & 7, two's complement's non-negative residue | not audited |
+| `i % -2147483648` | `intArithmetic` |  | 0 where i is -2147483648 and i everywhere else | not audited |
+| `s1 % s2` | `intArithmetic` | `CASE WHEN s1 IS NOT NULL THEN s2 <> 0 END` | two SMALLINT operands divide through floats at the int lane's count, exact below 2^24, and narrow back; raises REMAINDER_BY_ZERO under ANSI | not audited |
+| `y1 % y2` | `intArithmetic` | `CASE WHEN y1 IS NOT NULL THEN y2 <> 0 END` | two TINYINT operands through floats, as SMALLINT ones | not audited |
+| `pmod(s1, s2)` | `intArithmetic` | `CASE WHEN s1 IS NOT NULL THEN s2 <> 0 END` | the int pmod over the widened operands, whose r + n never wraps | not audited |
+| `pmod(y1, y2)` | `intArithmetic` | `CASE WHEN y1 IS NOT NULL THEN y2 <> 0 END` | the int pmod over the widened operands | not audited |
+| `try_mod(s1, s2)` | `intArithmetic` |  | null on a zero divisor in every mode | not audited |
+| `pmod(s1, -3S)` | `intArithmetic` |  | a narrow literal divisor takes the int constant forms, narrowed | not audited |
+| `y1 div i` | `intArithmetic` | `CASE WHEN y1 IS NOT NULL THEN i <> 0 END` | a BIGINT: the int quotient through doubles, widened; a zero divisor raises DIVIDE_BY_ZERO under ANSI, so the batch declines; the legacy mode answers null | not audited |
+| `i div -1` | `intArithmetic` |  | -2147483648 div -1 is 2^31: the long negation of the widened i | not audited |
+| `i div s1` | `intArithmetic` | `CASE WHEN i IS NOT NULL THEN s1 <> 0 END` | -2147483648 div -1 is 2^31: the saturated int quotient plus one at the long lane | not audited |
+| `i div 7` | `intArithmetic` |  | a non-zero literal divisor has no zero test: the multiply-high quotient, widened | not audited |
+| `i div -2147483648` | `intArithmetic` |  | 1 where i is -2147483648 and 0 everywhere else | not audited |
+| `s1 div s2` | `intArithmetic` | `CASE WHEN s1 IS NOT NULL THEN s2 <> 0 END` | a BIGINT of two SMALLINT operands: the quotient through floats, widened, -32768 div -1 an int | not audited |
+
 #### Rounding
 
 | Expression | Switches | Domain | Notes | 128-bit lanes |
@@ -2431,18 +2456,18 @@ operands (a row counts once for each type it reads):
 
 | Type | Rows | refinement | rendered | proof | exhaustive | owed | differential |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| `bigint` | 151 | 0 | 0 | 11 | 0 | 2 | 138 |
+| `bigint` | 157 | 0 | 0 | 11 | 0 | 2 | 144 |
 | `bool` | 44 | 0 | 0 | 1 | 14 | 0 | 29 |
-| `byte` | 73 | 0 | 0 | 1 | 0 | 10 | 62 |
+| `byte` | 78 | 0 | 0 | 1 | 0 | 10 | 67 |
 | `date` | 180 | 17 | 0 | 0 | 1 | 0 | 162 |
 | `dec` | 234 | 1 | 52 | 78 | 1 | 0 | 102 |
 | `double` | 152 | 0 | 0 | 1 | 12 | 0 | 139 |
 | `dt` | 71 | 2 | 0 | 11 | 0 | 0 | 58 |
 | `float` | 83 | 0 | 0 | 0 | 0 | 0 | 83 |
-| `int` | 256 | 14 | 0 | 8 | 6 | 1 | 227 |
+| `int` | 269 | 14 | 0 | 8 | 6 | 1 | 240 |
 | `ltz` | 112 | 0 | 0 | 5 | 0 | 0 | 107 |
 | `ntz` | 96 | 0 | 0 | 13 | 0 | 0 | 83 |
-| `short` | 71 | 0 | 0 | 1 | 0 | 10 | 60 |
+| `short` | 78 | 0 | 0 | 1 | 0 | 10 | 67 |
 | `time` | 64 | 6 | 0 | 1 | 1 | 2 | 54 |
 | `ym` | 67 | 7 | 0 | 2 | 0 | 2 | 56 |
 
@@ -3345,7 +3370,7 @@ coverage table, and regenerated by the same command:
 | `spark.sql.codegen.varka.family.time.enabled` | `true` | The time family: the TIME functions (hour, minute, second, time_trunc, time_diff, the conversions to and from micros and millis, a time plus a day-time interval), the casts to TIME and to a day-time interval, the casts of a TIME to an integral type, hour, minute, second and extract(SECOND) of a TIMESTAMP_NTZ, make_timestamp_ntz(date, time) and the cast of a TIME to TIMESTAMP_NTZ, TIMESTAMP_NTZ minus TIMESTAMP_NTZ, a TIMESTAMP_NTZ plus or minus a day-time interval, timestampadd of a TIMESTAMP_NTZ by a unit from a microsecond to a week, time_bucket of a TIMESTAMP_NTZ by a day-time width, timestamp_seconds, timestamp_millis, timestamp_micros, unix_seconds, unix_millis and unix_micros, and the casts between a TIMESTAMP and an integral type. |
 | `spark.sql.codegen.varka.family.predicate.enabled` | `true` | The predicate family: the comparisons, IN over dates and year-month intervals, IS NULL and IS NOT NULL, AND, OR and NOT, wherever they sit: a filter's predicates, so that no filter fuses, and the conditions of IF and CASE WHEN. |
 | `spark.sql.codegen.varka.family.condition.enabled` | `true` | The condition family: the conditionals IF, CASE WHEN and coalesce (the comparisons in their conditions are the predicate family's). |
-| `spark.sql.codegen.varka.family.intArithmetic.enabled` | `true` | The int arithmetic family: +, -, * and unary minus over int, bigint, tinyint and smallint operands and abs over bigint and the narrow two, checked under ANSI, greatest and least, the casts between int and bigint, and a tinyint or smallint widened to int. |
+| `spark.sql.codegen.varka.family.intArithmetic.enabled` | `true` | The int arithmetic family: +, -, * and unary minus over int, bigint, tinyint and smallint operands and abs over bigint and the narrow two, checked under ANSI, %, try_mod, pmod and div over int, tinyint and smallint operands, a zero divisor null or raised by the row engine, greatest and least, the casts between int and bigint, and a tinyint or smallint widened to int. |
 | `spark.sql.codegen.varka.family.floatingArithmetic.enabled` | `true` | The floating arithmetic family: +, -, *, unary minus and abs over double and float operands, and /, try_divide, sqrt, signum, degrees and radians over double ones, signum over year-month and day-time intervals too, a zero divisor null under LEGACY and TRY and raised by the row engine under ANSI, and the canonicalisation of a double or float key (NormalizeNaNAndZero: -0.0 to 0.0, every NaN to the canonical NaN). |
 | `spark.sql.codegen.varka.family.floatingCast.enabled` | `true` | The floating casts family: the casts to float from tinyint, smallint, int, bigint and boolean, to double from tinyint, smallint, int, bigint and boolean, and between float and double, and from float and double to tinyint, smallint, int and bigint (ANSI declines a batch holding a value past the type, TRY nulls it, LEGACY wraps or saturates); a cast between bigint and float or double at the default emit level is left to the row engine: a session naming a level fuses the bigint ones (level 3 in one instruction, below it by exact AVX2 forms), as does one asking for the host's on a CPU whose features are read: aarch64, or x86 with AVX512DQ or a long species of 256 bits or more; and the casts between a TIMESTAMP and float or double, which hold such a cast. |
 | `spark.sql.codegen.varka.family.integralCast.enabled` | `true` | The integral cast family: the casts among tinyint, smallint, int, bigint and boolean that the int arithmetic family does not hold: the narrowings to tinyint and smallint (wrapping, or checked under ANSI), a tinyint or smallint widened to smallint or bigint, a number cast to boolean and a boolean cast to a number, and the casts between a TIMESTAMP and boolean. |
