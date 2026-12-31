@@ -2261,6 +2261,30 @@ laptop since 29 December. Owed: as part d; and the curated census line of `ntz_p
 row that the regeneration writes: `~/varka-ops/state/varka-690f-census.py` edits it, after row
 688's patch of the same line.
 
+Part g built on `varka-690g-sweep` on 31 December 2026, on batch 4 of that day. Nothing was compiled
+or run where it was written, so the printed line, the times and prediction 10 are owed by the first
+Build. `VarkaZoneLocalSweepSuite` holds tests 12 to 18, `VarkaZoneLocalRules` the five cases, their
+kernels and the two checks with no oracle, and `VarkaZoneKernels` takes a second column and the
+batches that must decline. What it has otherwise than 4.12 and 5.7, and why:
+
+- **Files of its own,** since row 684's suites were being edited at the same time. `runLoaded`,
+  `lo(change)` and `hi(change)` of `VarkaLocalLineKernels` do not exist: `Batch` runs every kernel,
+  and it works a batch's range out by a loop, so the rows of test 17 need not ascend.
+- **The time rule is one property.** A Build reads each window's edges and one row a minute from two
+  hours before it to two hours after it. `-Dvarka.sweep=true`, the weekly job of `VARKA-684.md`
+  section 11, reads one row a second. `-Dvarka.zone.dense` and one change in four are not used.
+- **All five cases read the two hours either side,** as `vechrono`'s `Sweep` does, where 4.12
+  narrowed the gap's end and the kept offset to a minute and left the rest to test 16.
+- **From `Sweep` too:** every other row is the last microsecond of its second, and the third offset
+  kept is a quarter of an hour past the greater of the two. 4.12's, an hour past the one before, is
+  the offset after in a gap of an hour. `Sweep`'s ranges put each change in each of eight steps, and
+  runs of eight changes do the same here.
+- **The years from 2100 on** are read whole by the weekly job alone, in the widest form. A Build
+  reads 2100 to 2199 and 9900 to 9999 in every form: `java.time` works the rules of such a year out
+  again at each call, and five cases read about seven times the rows of `ToLocal`'s test.
+- **Step 4's hand plant is a test:** an answer a microsecond off fails each check against
+  `java.time`, for each case and in each form alone.
+
 ## 12. Seams with the plans written beside this one
 
 Plans for rows 653, 655 and 660 are written beside this one and could not be read.

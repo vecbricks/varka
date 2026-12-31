@@ -75,9 +75,12 @@ final class VarkaZoneKernels {
   static final int RUN = 8;
 
   /** The seconds either side of a change that {@link Points#SECONDS} reads. */
-  private static final int WINDOW = 7200;
+  static final int WINDOW = 7200;
 
   private static final String DECLINED = "declined";
+
+  /** What {@link Mismatch#got} holds for a batch that had to be declined and was not. */
+  static final String ANSWERED = "answered";
 
   /** What an argument holds before anything is written to it: one left so gives wrong rows. */
   private static final long UNWRITTEN = 0x5555_5555_5555L;
@@ -117,11 +120,46 @@ final class VarkaZoneKernels {
 
     /** {@code java.time}'s answer. */
     long expected(ZoneId zone, long operand);
+
+    /** The long columns of the tree: 2 for one that reads an offset to keep in column 1. */
+    default int inputs() {
+      return 1;
+    }
+
+    /** What column 1 holds in the rows around {@code change}. */
+    default long kept(ZoneOffsetTransition change) {
+      return 0;
+    }
+
+    /** {@code java.time}'s answer to a row that holds {@code kept} in column 1. */
+    default long expected(ZoneId zone, long operand, long kept) {
+      return expected(zone, operand);
+    }
+
+    /**
+     * Whether a change has two cuts, and a kernel with no step must decline a batch between them:
+     * local times that the change skips or repeats.
+     */
+    default boolean declinesBetweenCuts() {
+      return false;
+    }
   }
 
   /** {@code java.time}'s answers to {@code x}. */
   static long[] answers(Rule rule, ZoneId zone, long[] x) {
     return Arrays.stream(x).map(at -> rule.expected(zone, at)).toArray();
+  }
+
+  /** {@code java.time}'s answers to the rows of {@code x} and {@code kept}, null for no column. */
+  static long[] answers(Rule rule, ZoneId zone, long[] x, @Nullable long[] kept) {
+    if (kept == null) {
+      return answers(rule, zone, x);
+    }
+    long[] answers = new long[x.length];
+    for (int i = 0; i < x.length; i++) {
+      answers[i] = rule.expected(zone, x[i], kept[i]);
+    }
+    return answers;
   }
 
   /** The local time of an instant. */
@@ -232,6 +270,18 @@ final class VarkaZoneKernels {
       return new Run(changes, x, starts);
     }
 
+    /** Column 1 of {@code rule} over these rows, or null for a rule that has none. */
+    @Nullable long[] kept(Rule rule) {
+      if (rule.inputs() == 1) {
+        return null;
+      }
+      long[] kept = new long[x.length];
+      for (int c = 0; c < changes.size(); c++) {
+        Arrays.fill(kept, starts[c], starts[c + 1], rule.kept(changes.get(c)));
+      }
+      return kept;
+    }
+
     /**
      * Where the batches of a kernel of {@code steps} steps start and end: {@code steps} changes a
      * batch, or with no step the rows between one cut and the next.
@@ -259,7 +309,7 @@ final class VarkaZoneKernels {
       List<Program> programs, int longArgs) {
 
     static Kernel of(Rule rule, ZoneForm form, VarkaEmitOptions base) {
-      return of(rule.root(), 1, form, base);
+      return of(rule.root(), rule.inputs(), form, base);
     }
 
     static Kernel of(VarkaVectorIR root, int numInputs, ZoneForm form, VarkaEmitOptions base) {
@@ -405,6 +455,7 @@ final class VarkaZoneKernels {
   static final class Batch implements AutoCloseable {
 
     private static final long[] STRIDE = {Long.BYTES};
+    private static final long[] STRIDES = {Long.BYTES, Long.BYTES};
 
     private final RuleSet set;
     private final Filler filler;
@@ -414,6 +465,7 @@ final class VarkaZoneKernels {
     private int calls;
     private int capacity;
     private MemorySegment in = MemorySegment.NULL;
+    private MemorySegment inKept = MemorySegment.NULL;
     private MemorySegment inValidity = MemorySegment.NULL;
     private MemorySegment out = MemorySegment.NULL;
     private MemorySegment outValidity = MemorySegment.NULL;
@@ -430,14 +482,26 @@ final class VarkaZoneKernels {
     private record Wrong(int row, String got) {}
 
     /**
-     * Runs each kernel over the rows of {@code x}, which ascend, in the batches that {@code
-     * batches} gives it, and returns the first row that is not {@code want}'s. Under {@code
-     * nullFirst} each batch has one row more, its first: a null over the least long.
+     * Runs each kernel over the rows of {@code x} in the batches that {@code batches} gives it,
+     * and returns the first row that is not {@code want}'s. A kernel after the first wrong one is
+     * not run. Under {@code nullFirst} each batch has one row more, its first: a null over the
+     * least long.
      */
     @Nullable Mismatch compare(List<Kernel> kernels, long[] x, long[] want,
         Function<Kernel, int[]> batches, boolean nullFirst) {
+      return compare(kernels, x, null, want, batches, nullFirst, false);
+    }
+
+    /**
+     * As above, with {@code kept} in column 1 unless it is null. Under {@code betweenCuts} the
+     * batches of a kernel with no step come in threes, before, inside and after a window, and the
+     * one inside must be declined.
+     */
+    @Nullable Mismatch compare(List<Kernel> kernels, long[] x, @Nullable long[] kept, long[] want,
+        Function<Kernel, int[]> batches, boolean nullFirst, boolean betweenCuts) {
       for (Kernel kernel : kernels) {
-        Mismatch wrong = compare(kernel, x, want, batches.apply(kernel), nullFirst);
+        Mismatch wrong = compare(kernel, x, kept, want, batches.apply(kernel), nullFirst,
+            betweenCuts && kernel.form().steps() == 0);
         if (wrong != null) {
           return wrong;
         }
@@ -445,15 +509,21 @@ final class VarkaZoneKernels {
       return null;
     }
 
-    private @Nullable Mismatch compare(Kernel kernel, long[] x, long[] want, int[] bounds,
-        boolean nullFirst) {
+    private @Nullable Mismatch compare(Kernel kernel, long[] x, @Nullable long[] kept, long[] want,
+        int[] bounds, boolean nullFirst, boolean secondOfThreeDeclines) {
       if (got.length < x.length) {
         got = new long[x.length];
       }
       for (int b = 1; b < bounds.length; b++) {
         int from = bounds[b - 1];
         int to = bounds[b];
-        Wrong wrong = run(kernel, x, from, to, nullFirst, got);
+        if (secondOfThreeDeclines && b % 3 == 2) {
+          if (fill(kernel, x, from, to)) {
+            return new Mismatch(set.id(), kernel.form(), x[from], ANSWERED, want[from]);
+          }
+          continue;
+        }
+        Wrong wrong = run(kernel, x, kept, from, to, nullFirst, got);
         if (wrong == null) {
           int row = Arrays.mismatch(got, from, to, want, from, to);
           if (row >= 0) {
@@ -470,8 +540,13 @@ final class VarkaZoneKernels {
 
     /** The answers of {@code kernel} to {@code x} as one batch, which it must have. */
     long[] answers(Kernel kernel, long[] x) {
+      return answers(kernel, x, null);
+    }
+
+    /** As above, with {@code kept} in column 1 unless it is null. */
+    long[] answers(Kernel kernel, long[] x, @Nullable long[] kept) {
       long[] answers = new long[x.length];
-      Wrong wrong = run(kernel, x, 0, x.length, false, answers);
+      Wrong wrong = run(kernel, x, kept, 0, x.length, false, answers);
       if (wrong != null) {
         throw new IllegalStateException(set.id() + ", " + kernel.form() + ", from " + x[0]
             + " to " + x[x.length - 1] + ": " + wrong);
@@ -491,7 +566,7 @@ final class VarkaZoneKernels {
       long[] args = new long[kernel.longArgs()];
       Arrays.fill(args, UNWRITTEN);
       for (ValidityFill fill : ValidityFill.BOTH) {
-        int status = call(kernel, args, n, n, fill);
+        int status = call(kernel, args, n, n, false, fill);
         int row = wrongValidity(n, n);
         if (status != 0 || row >= 0) {
           return "status " + status + ", and the first row with a value is " + row;
@@ -500,27 +575,51 @@ final class VarkaZoneKernels {
       return null;
     }
 
-    /** Runs rows {@code from} to before {@code to} as one batch, and copies its answers out. */
-    private @Nullable Wrong run(Kernel kernel, long[] x, int from, int to, boolean nullFirst,
-        long[] answers) {
-      int nulls = nullFirst ? 1 : 0;
-      int n = to - from + nulls;
-      reserve(n);
-      long[] args = longArgs.computeIfAbsent(kernel, k -> {
+    /** The arguments of {@code kernel}, which every batch of it reuses. */
+    private long[] args(Kernel kernel) {
+      return longArgs.computeIfAbsent(kernel, k -> {
         long[] unwritten = new long[k.longArgs()];
         Arrays.fill(unwritten, UNWRITTEN);
         return unwritten;
       });
+    }
+
+    /**
+     * Writes the arguments of a batch of rows {@code from} to before {@code to}, or returns false
+     * for one that is declined. The rows need not ascend: the local times of ascending instants go
+     * back at an overlap.
+     */
+    private boolean fill(Kernel kernel, long[] x, int from, int to) {
+      long least = Long.MAX_VALUE;
+      long greatest = Long.MIN_VALUE;
+      for (int i = from; i < to; i++) {
+        least = Math.min(least, x[i]);
+        greatest = Math.max(greatest, x[i]);
+      }
+      return filler.fill(kernel, set.id(), least, greatest, args(kernel));
+    }
+
+    /** Runs rows {@code from} to before {@code to} as one batch, and copies its answers out. */
+    private @Nullable Wrong run(Kernel kernel, long[] x, @Nullable long[] kept, int from, int to,
+        boolean nullFirst, long[] answers) {
+      int nulls = nullFirst ? 1 : 0;
+      int n = to - from + nulls;
+      reserve(n);
       int status;
       try {
-        if (!filler.fill(kernel, set.id(), x[from], x[to - 1], args)) {
+        if (!fill(kernel, x, from, to)) {
           return new Wrong(from, DECLINED);
         }
         if (nullFirst) {
           in.setAtIndex(ValueLayout.JAVA_LONG, 0, Long.MIN_VALUE);
+          inKept.setAtIndex(ValueLayout.JAVA_LONG, 0, Long.MIN_VALUE);
         }
         MemorySegment.copy(x, from, in, ValueLayout.JAVA_LONG, nulls * 8L, to - from);
-        status = call(kernel, args, n, nulls, ValidityFill.BOTH.get(calls++ % 2));
+        if (kept != null) {
+          MemorySegment.copy(kept, from, inKept, ValueLayout.JAVA_LONG, nulls * 8L, to - from);
+        }
+        status = call(kernel, args(kernel), n, nulls, kept != null,
+            ValidityFill.BOTH.get(calls++ % 2));
       } catch (RuntimeException e) {
         return new Wrong(from, e.toString());
       }
@@ -539,23 +638,29 @@ final class VarkaZoneKernels {
       return null;
     }
 
-    /** Calls {@code kernel} over {@code n} rows, the first {@code nulls} of them null. */
-    private int call(Kernel kernel, long[] args, int n, int nulls, ValidityFill fill) {
+    /**
+     * Calls {@code kernel} over {@code n} rows, the first {@code nulls} of them null in each of its
+     * columns, which are two under {@code withKept}.
+     */
+    private int call(Kernel kernel, long[] args, int n, int nulls, boolean withKept,
+        ValidityFill fill) {
       for (int w = 0; w < words(n); w++) {
         inValidity.setAtIndex(ValueLayout.JAVA_LONG, w, word(w, nulls, n));
       }
       // Neither an earlier kernel's rows nor its validity may pass for this one's.
       out.asSlice(0, n * 8L).fill((byte) 0x5A);
       outValidity.asSlice(0, words(n) * 8L).fill(fill.value());
-      long[] src = {in.address()};
-      long[] srcValidity = {nulls == 0 || nulls == n ? 0L : inValidity.address()};
-      int[] nullCount = {nulls};
+      long bitmap = nulls == 0 || nulls == n ? 0L : inValidity.address();
+      long[] src = withKept ? new long[] {in.address(), inKept.address()}
+          : new long[] {in.address()};
+      long[] srcValidity = withKept ? new long[] {bitmap, bitmap} : new long[] {bitmap};
+      int[] nullCount = withKept ? new int[] {nulls, nulls} : new int[] {nulls};
       long[] dst = {out.address()};
       long[] dstValidity = {outValidity.address()};
       VarkaFusedKernel k = kernel.kernel();
-      return VarkaKernelChecks.sanitized(k, n, STRIDE, STRIDE, src, srcValidity, dst, dstValidity,
-          scratch -> k.run(src, srcValidity, nullCount, dst, dstValidity, new int[0], args, n,
-              scratch));
+      return VarkaKernelChecks.sanitized(k, n, withKept ? STRIDES : STRIDE, STRIDE, src,
+          srcValidity, dst, dstValidity, scratch -> k.run(src, srcValidity, nullCount, dst,
+              dstValidity, new int[0], args, n, scratch));
     }
 
     /** The first row that is null and must not be, or the other way round; -1 for none. */
@@ -587,6 +692,7 @@ final class VarkaZoneKernels {
       if (n > capacity) {
         capacity = Math.max(n, 64);
         in = arena.allocate(capacity * 8L, 64);
+        inKept = arena.allocate(capacity * 8L, 64);
         out = arena.allocate(capacity * 8L, 64);
         inValidity = arena.allocate(words(capacity) * 8L, 64);
         outValidity = arena.allocate(words(capacity) * 8L, 64);
@@ -646,9 +752,11 @@ final class VarkaZoneKernels {
     return eachSet(spec.zoneIds(), spec.filler(), (set, batch) -> {
       ZoneId zone = DateTimeUtils.getZoneId(set.id());
       return eachRun(set, batch, spec.rule(), spec.points(), from, to, run -> {
-        long[] want = answers(spec.rule(), zone, run.x());
-        return batch.compare(spec.kernels(), run.x(), want,
-            kernel -> run.batches(spec.rule(), kernel.form().steps()), spec.nullFirst());
+        long[] kept = run.kept(spec.rule());
+        long[] want = answers(spec.rule(), zone, run.x(), kept);
+        return batch.compare(spec.kernels(), run.x(), kept, want,
+            kernel -> run.batches(spec.rule(), kernel.form().steps()), spec.nullFirst(),
+            spec.rule().declinesBetweenCuts());
       });
     });
   }
