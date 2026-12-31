@@ -4212,18 +4212,19 @@ final class VarkaProofFiles {
   /**
    * The casts {@code decimal_interval.smt2} proves, {@code {unit, p, s}}: the unit in months where
    * it is 1 or 12 and in microseconds elsewhere, from {@code DECIMAL(p, s)}. Each unit has its
-   * product, its one division and its day split at the greatest scale.
+   * product, its one division and its day split at the greatest scale; each split is of a type with
+   * halves, which its refuted bias needs.
    */
   static final List<long[]> DECIMAL_UNITS = List.of(new long[] {86_400_000_000L, 9, 2},
       new long[] {86_400_000_000L, 18, 2}, new long[] {86_400_000_000L, 10, 10},
-      new long[] {86_400_000_000L, 18, 9}, new long[] {86_400_000_000L, 18, 16},
+      new long[] {86_400_000_000L, 18, 14}, new long[] {86_400_000_000L, 18, 16},
       new long[] {3_600_000_000L, 18, 8}, new long[] {3_600_000_000L, 12, 11},
       new long[] {3_600_000_000L, 18, 16}, new long[] {60_000_000L, 18, 2},
-      new long[] {60_000_000L, 15, 9}, new long[] {60_000_000L, 18, 15},
+      new long[] {60_000_000L, 14, 9}, new long[] {60_000_000L, 18, 15},
       new long[] {1_000_000L, 18, 2}, new long[] {1_000_000L, 18, 6},
       new long[] {1_000_000L, 15, 9}, new long[] {1_000_000L, 18, 14}, new long[] {12, 18, 0},
-      new long[] {12, 9, 4}, new long[] {12, 18, 8}, new long[] {1, 18, 0}, new long[] {1, 9, 4},
-      new long[] {1, 18, 8});
+      new long[] {12, 9, 4}, new long[] {12, 18, 5}, new long[] {12, 18, 8},
+      new long[] {1, 18, 0}, new long[] {1, 9, 4}, new long[] {1, 18, 5}, new long[] {1, 18, 8});
 
   /**
    * {@code decimal_interval.smt2}: the casts of a decimal to an interval,
@@ -4234,13 +4235,15 @@ final class VarkaProofFiles {
     out.append("""
         ; The casts of a DECIMAL(p, s) to an interval (VARKA-103 2.7). Spark's answer is HALF_UP of
         ; v * unit / 10^s, v the unscaled value, and it raises past the int for months and past
-        ; the long for microseconds. With a / b the unit over 10^s in lowest terms the kernel is
+        ; the long for microseconds. With a / b the unit over 10^s less the zeros they share, the
+        ; kernel guards v to the values Spark does not raise on, and then computes
         ;
-        ;   b = 1:                      v * a, v guarded to [least / a, greatest / a]
-        ;   10^p * a + b / 2 < 2^52:    ConstDivide(v * a +- (b >> 1), b)
-        ;   b a divisor of a day:       the day split of v * a, |v| guarded to MAX / a
-        ;
-        ; and a quotient of months is checked against the int. The day split is dt_arith.smt2's.
+        ;   b = 1:                             v * a
+        ;   |v| * a + b / 2 < 2^52:            ConstDivide(v * a +- b / 2, b)
+        ;   b <= 10^8, a divisor of a day D:   the day split, wrapping, with the product inside it:
+        ;     qF = floorDiv(v, D), rF = v - qF * D
+        ;     y  = rF * a + (v >> 63) + b / 2           in [0, 2^52)
+        ;     q  = qF * (D / b * a) + y / b
         """);
     out.append(rendered("ALL"));
     out.append("""
@@ -4251,27 +4254,25 @@ final class VarkaProofFiles {
         """);
     long day = DateTimeConstants.MICROS_PER_DAY;
     for (long[] c : DECIMAL_UNITS) {
-      long ten = Decimal.POW_10()[(int) c[2]];
-      long digits = Decimal.POW_10()[(int) c[1]] - 1;
-      long[] f = VarkaIntervalCompiler.unitFraction(c[0], (int) c[2]);
-      long a = f[0];
-      long b = f[1];
+      boolean months = c[0] <= 12;
+      var ratio = VarkaIntervalCompiler.UnitRatio.of(c[0], months, (int) c[1], (int) c[2]);
+      long a = ratio.a();
+      long b = ratio.b();
       long h = b >> 1;
       String what = "DECIMAL(" + c[1] + ", " + c[2] + ") by " + c[0] + ": ";
-      String spec = "(half.up (* v " + c[0] + ") " + ten + ")";
-      out.append("\n(push 1)\n(assert (<= (abs v) " + digits + "))\n");
+      String spec = "(half.up (* v " + c[0] + ") " + Decimal.POW_10()[(int) c[2]] + ")";
+      String guard = "(and (<= " + lit(ratio.least()) + " v) (<= v " + ratio.greatest() + "))";
+      out.append("\n(push 1)\n(assert (<= (abs v) " + (Decimal.POW_10()[(int) c[1]] - 1)
+          + "))\n");
+      check(out, what + "the guard admits v exactly where the interval is in the target", "unsat",
+          List.of("(assert (not (= " + guard + " (and (<= " + lit(months ? Integer.MIN_VALUE
+              : Long.MIN_VALUE) + " " + spec + ") (<= " + spec + " "
+              + (months ? Integer.MAX_VALUE : Long.MAX_VALUE) + ")))))"));
+      out.append("(assert " + guard + ")\n");
       if (b == 1) {
-        boolean months = c[0] <= 12;
-        long least = months ? Integer.MIN_VALUE : Long.MIN_VALUE;
-        long greatest = months ? Integer.MAX_VALUE : Long.MAX_VALUE;
-        check(out, what + "the guard admits v exactly where the product is in the target", "unsat",
-            List.of("(assert (not (= (and (<= " + lit(least / a) + " v) (<= v " + greatest / a
-                + ")) (and (<= " + lit(least) + " " + spec + ") (<= " + spec + " " + greatest
-                + ")))))"));
         check(out, what + "the product is Spark's", "unsat",
             List.of("(assert (not (= (* v " + a + ") " + spec + ")))"));
-      } else if (BigInteger.valueOf(digits).multiply(BigInteger.valueOf(a))
-          .add(BigInteger.valueOf(h)).bitLength() <= 52) {
+      } else if (ratio.oneDivision()) {
         String moved = "(ite (< v 0) (- (* v " + a + ") " + h + ") (+ (* v " + a + ") " + h + "))";
         check(out, what + "the moved product is inside the division's bound", "unsat",
             List.of("(assert (not (< (abs " + moved + ") 4503599627370496)))"));
@@ -4280,13 +4281,18 @@ final class VarkaProofFiles {
         check(out, what + "without the half it is not", "sat",
             List.of("(assert (not (= (trunc.div (* v " + a + ") " + b + ") " + spec + ")))"));
       } else {
-        out.append("(assert (<= (abs v) " + Long.MAX_VALUE / a + "))\n");
+        out.append("(define-fun qF () Int (jlong.floorDiv v " + day + "))\n");
+        out.append("(define-fun y ((bias Int)) Int (jlong.add (jlong.mul (jlong.sub v "
+            + "(jlong.mul qF " + day + ")) " + a + ") bias))\n");
+        out.append("(define-fun q ((bias Int)) Int (jlong.add (jlong.mul qF " + day / b * a
+            + ") (jlong.div (y bias) " + b + ")))\n");
+        String bias = "(jlong.add (jlong.shr v 63) " + h + ")";
+        check(out, what + "the day split's dividend is in [0, 2^52)", "unsat", List.of(
+            "(assert (not (and (<= 0 (y " + bias + ")) (< (y " + bias + ") 4503599627370496))))"));
         check(out, what + "the day split is HALF_UP", "unsat",
-            List.of(daySplit("(jlong.mul v " + a + ")", b, h, true, day),
-                "(assert (not (= dt.h " + spec + ")))"));
-        check(out, what + "with the bias one lower it is not", "sat",
-            List.of(daySplit("(jlong.mul v " + a + ")", b, h - 1, negativeBias(b, h - 1), true,
-                day), "(assert (not (= dt.h " + spec + ")))"));
+            List.of("(assert (not (= (q " + bias + ") " + spec + ")))"));
+        check(out, what + "with half of b for a negative v too it is not", "sat",
+            List.of("(assert (not (= (q " + h + ") " + spec + ")))"));
       }
       out.append("(pop 1)\n");
     }

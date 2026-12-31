@@ -94,6 +94,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Wor
 import org.apache.spark.sql.catalyst.expressions.objects.StaticInvoke;
 import org.apache.spark.sql.types.DataType;
 import org.apache.spark.sql.types.DataTypes;
+import org.apache.spark.sql.types.DayTimeIntervalType;
 import org.apache.spark.sql.types.Decimal;
 import org.apache.spark.sql.types.DecimalType;
 
@@ -375,6 +376,10 @@ final class VarkaDecimalCompiler {
       case Expression a when a instanceof Remainder || a instanceof Pmod -> "a decimal remainder "
           + "past " + MAX_PRECISION + " digits is two words, which a consumer of one long does "
           + "not read (row 359's)";
+      case Cast c when c.child().dataType() instanceof DayTimeIntervalType
+          && !VarkaDecimalCastCompiler.integralIntoWide(c)
+          && !VarkaDecimalCastCompiler.instantIntoWide(c) -> "a cast of a day-time interval to a "
+          + "decimal wider than " + MAX_PRECISION + " digits that can drop a digit (VARKA-103)";
       default -> {
         boolean rescales = rescalesUp(e, type);
         if (rescales && lowersOverRescale(e)) {
@@ -958,8 +963,9 @@ final class VarkaDecimalCompiler {
    * under its cast to a type of 19 integral digits, rescaled to its scale ({@link #bigintPair}),
    * and a {@code TINYINT}, {@code SMALLINT} or {@code INT} under its cast to a type of 3, 5 or
    * 10 integral digits, widened to the long and rescaled the same way ({@link #integralPair}),
-   * as the whole units of a year-month interval are,
-   * a {@code TIMESTAMP} under its cast to a type that holds its microseconds
+   * as the whole units of an interval are,
+   * a {@code TIMESTAMP} or a day-time interval ending in {@code SECOND} under its cast to a type
+   * that holds its microseconds
    * ({@link #instantPair}),
    * an uncapped sum or difference and one capped at 38 digits with its scale kept
    * ({@link #widePair}, {@link #cappedKeepingScale}), a product of two 64-bit values
@@ -2903,7 +2909,7 @@ final class VarkaDecimalCompiler {
           c.child().dataType() instanceof DecimalType
               ? valid(c.child(), inputs, literals, sink)
               : VarkaDecimalCastCompiler.operandValid(c, inputs, literals, sink);
-      // An integral or TIMESTAMP column's cast into a wide type that keeps every digit
+      // An integral, interval or TIMESTAMP column's cast into a wide type that keeps every digit
       // (bigintPair, integralPair, instantPair) cannot null a valid row: valid where the column
       // is. Its operand is no decimal, so the cast compiler reads the column's own validity; a
       // computed operand's null test it leaves to the row engine.

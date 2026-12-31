@@ -944,19 +944,24 @@ slower than not fusing it. `dt * 1.5` and `dt / 24` stay on the row path here; 1
 **103c's decimal casts are built (31 December 2026).** 2.7's three pairs with a decimal of 18
 digits or fewer, in the decimal cast family:
 
-- **Decimal to an interval.** With `a / b` the end unit over `10^s` in lowest terms: a product
-  behind the exact guard where `b` is 1; one division with half of `b` added by the sign where the
-  type's widest product stays below 2^52, which 2.7 does not name and which takes any `b`; and
-  otherwise 2.4's day split. `b` divides a day further than 2.7 says, to scale 14 for a SECOND
-  end, 15 for MINUTE and 16 for HOUR and DAY; for a year-month end it is scale 8. A wider scale
-  whose product also passes 2^52 declines by name. `decimal_interval.smt2` proves the forms.
+- **Decimal to an interval.** With `a / b` the end unit over `10^s` less the zeros they share, so
+  `b` is a power of ten the divisor proofs already state, the unscaled value is guarded to exactly
+  the values Spark does not raise on. Then: a product where `b` is 1; one division with half of
+  `b` added by the sign where the widest product stays below 2^52, which 2.7 does not name; and
+  otherwise 2.4's day split with the product taken after the split, on the days and on the
+  remainder. A product before the split would leave the long for ordinary values, from 34 days
+  up at `DECIMAL(18, 16)`, and hand their batches to the row engine. The split takes `b` to
+  10^8, which is scale 14 for a SECOND end, 15 for MINUTE, 16 for HOUR and DAY and 8 for a
+  year-month end. A wider scale whose product also passes 2^52 declines by name.
+  `decimal_interval.smt2` proves the forms.
 - **Day-time to a decimal.** A SECOND end is microseconds at scale 6, which is how Spark casts a
   `TIMESTAMP`, so it takes row 669's path; a DAY, HOUR or MINUTE end is its whole units, as row
   672's months are, by 332's quotient, whose guard of 2^52 microseconds declines a batch in every
   mode. Both fuse past 18 digits where the target keeps every digit.
 - **The modes.** Spark raises under LEGACY as under ANSI, so the guards fail in both and null under
-  TRY. The two guards that are not Spark's error, the day split's product and the quotients'
-  2^52, decline the batch under TRY too.
+  TRY. Two guards of a day-time interval to a decimal are not Spark's error and decline the batch
+  under TRY too: the 2^52 microseconds of an HOUR or MINUTE end, and the rounding's
+  `2^(52 + k)` where a SECOND end drops `k` digits.
 
 A decimal wider than 18 digits as the source, and a SECOND end into a wide decimal of scale under
 6, stay on the row engine. Owed: the generated files and the cast tables;

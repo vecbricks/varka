@@ -662,7 +662,8 @@ public class VarkaDecimalBaselineBenchmark extends VarkaSqlBenchmarkBase {
    * shapes in the same order; then the 64-bit arithmetic's six at each null density; then the
    * two remainders, each remainder precision, then each null density; then the widening
    * arithmetic's eleven at each null density; then the casts' twenty, row 362's four products
-   * and row 363's three cut scales, each group at each null density. Every filter that fuses
+   * and row 363's three cut scales, each group at each null density; then the two casts to an
+   * interval at each null density. Every filter that fuses
    * and every projection entry that reads a decimal column is {@code NONE} when the session
    * refuses a 64-bit condition ({@code declinesLongConditions}), since every decimal lane, the
    * lane pair's words among them, is a 64-bit one and the decimal readers decline there

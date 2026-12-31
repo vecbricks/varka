@@ -4470,7 +4470,7 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
     val year = YearMonthIntervalType(YearMonthIntervalType.YEAR)
     val x = AttributeReference("x", DecimalType(18, 9))()
     val y = AttributeReference("y", DecimalType(18, 17))()
-    val short = AttributeReference("short", DecimalType(15, 15))()
+    val short = AttributeReference("short", DecimalType(14, 14))()
     val w = AttributeReference("w", DecimalType(20, 2))()
     val dt = AttributeReference("dt", DayTimeIntervalType())()
     val dh = AttributeReference("dh", DayTimeIntervalType(DayTimeIntervalType.HOUR))()
@@ -4486,12 +4486,12 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
         Seq(VarkaDecimalCompiler.TWO_LANE_READ_REASON), e)
     }
     for ((e, reason) <- Seq(
-        // 12 / 10^9 is 3 / 250000000, whose nine factors of five no day has.
-        Cast(x, year) -> "its division by 250000000 is exact neither",
+        // Nine factors of five, where a day has eight.
+        Cast(x, year) -> "its division by 1000000000 is exact neither",
         Cast(y, day) -> "a cast of a decimal(18,17) to an interval: its division",
         Cast(w, day) -> "a cast of a decimal wider than 18 digits to an interval",
         // A pair of microseconds rounded to fewer than six digits has no form.
-        Cast(dt, DecimalType(30, 4)) -> "")) {
+        Cast(dt, DecimalType(30, 4)) -> "wider than 18 digits that can drop a digit")) {
       val got = reasons(e, VarkaAdmission.NO_HOST_REFUSAL)
       assert(got.size === 1 && got.head.contains(reason), s"$e: $got")
     }

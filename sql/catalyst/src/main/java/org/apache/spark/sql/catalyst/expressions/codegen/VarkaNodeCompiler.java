@@ -1352,6 +1352,17 @@ final class VarkaNodeCompiler {
    * states that division's {@link ConstDivide} for the coverage rows' divisors only.
    */
   static VarkaVectorIR halfUpDivLong(VarkaVectorIR x, long k, DeclineSink sink) {
+    return halfUpRatioLong(x, 1, k, sink);
+  }
+
+  /**
+   * {@code HALF_UP(x * n / k)} by {@link #halfUpDivLong}'s split, for a positive {@code n} with
+   * {@code n * D + |k|} below 2^52: the product is taken after the split, on the quotient by a day
+   * and on the remainder, {@code qF * (D / m) * n + (rF * n + b) / m}, so none is formed that can
+   * leave the long. The sum wraps to the answer wherever the answer is a long.
+   * {@code decimal_interval.smt2} proves it.
+   */
+  static VarkaVectorIR halfUpRatioLong(VarkaVectorIR x, long n, long k, DeclineSink sink) {
     if (!dividesDay(k) || k == 1 || k == -1) {
       throw VarkaErrors.illegalArgument("no day split for a division by " + k
           + ": the divisor must divide a day and not be 1 or -1");
@@ -1370,12 +1381,14 @@ final class VarkaNodeCompiler {
     VarkaVectorIR bias = (m & 1) == 1 || unsigned ? sink.longSlot(h)
         : new IntArith(IntOp.ADD, Overflow.WRAP,
             new BitOp(BitOpKind.SHR, x, sink.longSlot(63)), sink.longSlot(h));
-    VarkaVectorIR biased = new IntArith(IntOp.ADD, Overflow.WRAP, rF, bias);
+    VarkaVectorIR scaled = n == 1 ? rF
+        : new IntArith(IntOp.MUL, Overflow.WRAP, rF, sink.longSlot(n));
+    VarkaVectorIR biased = new IntArith(IntOp.ADD, Overflow.WRAP, scaled, bias);
     VarkaVectorIR part = Long.bitCount(m) == 1
         ? new BitOp(BitOpKind.SHR, biased, sink.longSlot(Long.numberOfTrailingZeros(m)))
-        : new ConstDivide(biased, m, 2 * MICROS_PER_DAY);
-    VarkaVectorIR days = m == MICROS_PER_DAY ? qF
-        : new IntArith(IntOp.MUL, Overflow.WRAP, qF, sink.longSlot(MICROS_PER_DAY / m));
+        : new ConstDivide(biased, m, (n + 1) * MICROS_PER_DAY);
+    VarkaVectorIR days = n == 1 && m == MICROS_PER_DAY ? qF
+        : new IntArith(IntOp.MUL, Overflow.WRAP, qF, sink.longSlot(MICROS_PER_DAY / m * n));
     VarkaVectorIR quotient = new IntArith(IntOp.ADD, Overflow.WRAP, days, part);
     return k > 0 ? quotient : new IntNeg(Overflow.WRAP, quotient);
   }

@@ -154,7 +154,7 @@ public final class VarkaDecimalIntervalCastSuite {
       + "zero, a value past the target raising under LEGACY as under ANSI and null in try_cast")
   void toIntervals() {
     int[][] types = {{9, 2}, {9, 4}, {10, 10}, {18, 0}, {18, 2}, {18, 6}, {18, 7}, {18, 8},
-        {18, 9}, {18, 14}};
+        {18, 9}, {18, 14}, {18, 15}, {18, 16}};
     var targets = new ArrayList<Interval>(DAY_TIMES);
     targets.addAll(YEAR_MONTHS);
     var rnd = new Random(1032);
@@ -163,13 +163,9 @@ public final class VarkaDecimalIntervalCastSuite {
       for (int[] t : types) {
         int p = t[0];
         int s = t[1];
-        long[] f = VarkaIntervalCompiler.unitFraction(to.unit(), s);
-        BigInteger a = BigInteger.valueOf(f[0]);
-        long b = f[1];
         long digits = Decimal.POW_10()[p] - 1;
-        boolean oneDivision = BigInteger.valueOf(digits).multiply(a)
-            .add(BigInteger.valueOf(b >> 1)).compareTo(BigInteger.valueOf(BOUND)) < 0;
-        if (b > 1 && !oneDivision && DateTimeConstants.MICROS_PER_DAY % b != 0) {
+        BigDecimal unit = BigDecimal.valueOf(to.unit(), s);
+        if (!VarkaIntervalCompiler.UnitRatio.of(to.unit(), to.months(), p, s).fuses()) {
           continue;
         }
         BigInteger greatest =
@@ -177,13 +173,13 @@ public final class VarkaDecimalIntervalCastSuite {
         BigInteger least = greatest.negate().subtract(BigInteger.ONE);
         // The least and the greatest value, each side of the last that fits and of some halves.
         var unscaled = new ArrayList<Long>(List.of(0L, 1L, digits, digits - 1));
-        BigInteger last = greatest.multiply(BigInteger.valueOf(b)).divide(a);
+        BigInteger last = new BigDecimal(greatest).divide(unit, RoundingMode.DOWN).toBigInteger();
         for (long k = -2; k <= 2; k++) {
           unscaled.add(last.add(BigInteger.valueOf(k)).min(BigInteger.valueOf(digits))
               .longValue());
         }
         for (long k = 0; k < 6; k++) {
-          long half = (2 * k + 1) * b / (2 * f[0]);
+          long half = BigDecimal.valueOf(10 * k + 5, 1).divide(unit, RoundingMode.DOWN).longValue();
           unscaled.add(half);
           unscaled.add(half + 1);
         }
@@ -201,10 +197,7 @@ public final class VarkaDecimalIntervalCastSuite {
           BigDecimal v = ((Decimal) x).toJavaBigDecimal();
           BigInteger units = v.multiply(BigDecimal.valueOf(to.unit()))
               .setScale(0, RoundingMode.HALF_UP).unscaledValue();
-          boolean raises = units.compareTo(least) < 0 || units.compareTo(greatest) > 0;
-          boolean past = b > 1 && !oneDivision
-              && v.unscaledValue().abs().multiply(a).compareTo(LONG_MAX) > 0;
-          return new Fate(raises, past);
+          return new Fate(units.compareTo(least) < 0 || units.compareTo(greatest) > 0, false);
         });
         checked++;
       }

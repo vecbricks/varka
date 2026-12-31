@@ -17,7 +17,6 @@
 
 package org.apache.spark.sql.catalyst.expressions.codegen;
 
-import java.math.BigInteger;
 import java.util.Optional;
 import java.util.function.Supplier;
 
@@ -380,69 +379,59 @@ final class VarkaDecimalCastCompiler {
    * {@code decimalToDayTimeInterval} and {@code decimalToYearMonthInterval}: {@code x} times the
    * end field's unit in microseconds or months, {@code HALF_UP} to a whole one, raising past the
    * long or the int in every mode but TRY. With {@code v} the unscaled value and {@code a / b}
-   * the unit over {@code 10^s} in lowest terms it is {@code HALF_UP(v * a / b)}:
+   * the unit over {@code 10^s}, less the zeros they share, it is {@code HALF_UP(v * a / b)}
+   * ({@link VarkaIntervalCompiler.UnitRatio}). Where the type can leave the target {@code v} is
+   * guarded to the values Spark does not raise on, exactly, so that under TRY the guard nulls the
+   * lane and no other bound stands. Then
    *
    * <ul>
-   *   <li>{@code b = 1}: a product, behind the exact guard on {@code v} where the type can
-   *       leave the target;
-   *   <li>a product that with half of {@code b} stays below 2^52 for every value of the type:
-   *       that half added with the sign, and one {@link ConstDivide};
-   *   <li>{@code b} a divisor of a day: {@link VarkaNodeCompiler#halfUpDivLong}, exact over every
-   *       long, {@code v} guarded to the products a long holds. That guard is not Spark's error,
-   *       so it declines the batch under TRY too;
-   *   <li>any other {@code b} declines: a scale past 8 for a year-month target, and past 14 to 16
-   *       by the end field for a day-time one, with more digits than the second form takes.
+   *   <li>{@code b = 1} is the product;
+   *   <li>a product that with half of {@code b} stays below 2^52 takes that half with its sign
+   *       and one {@link ConstDivide};
+   *   <li>{@code b} up to 10^8, a divisor of a day, is
+   *       {@link VarkaNodeCompiler#halfUpRatioLong}, exact over every long;
+   *   <li>any other declines: a scale past 8 for a year-month target, and past 14 to 16 by the
+   *       end field for a day-time one, with more digits than the second form takes.
    * </ul>
-   *
-   * <p>The quotient of a year-month target is checked against the int before it is narrowed.
    */
   private static Optional<VarkaVectorIR> toInterval(Cast c, DecimalType from,
       VarkaSlotTable inputs, VarkaSlotTable literals, DeclineSink sink) {
-    if (from.precision() > MAX_PRECISION || from.scale() < 0) {
+    if (from.precision() > MAX_PRECISION) {
       return sink.decline("a cast of a decimal wider than " + MAX_PRECISION + " digits to an "
           + "interval, whose product takes more than a pair (VARKA-103)", c);
+    }
+    if (from.scale() < 0) {
+      return sink.decline("a decimal of negative scale is declined everywhere", c);
     }
     boolean months = c.dataType() instanceof YearMonthIntervalType;
     long unit = c.dataType() instanceof YearMonthIntervalType ym ? (endsInYear(ym) ? 12 : 1)
         : VarkaTimeCompiler.unitMicros(((DayTimeIntervalType) c.dataType()).endField());
-    long least = months ? Integer.MIN_VALUE : Long.MIN_VALUE;
-    long greatest = months ? Integer.MAX_VALUE : Long.MAX_VALUE;
-    long[] fraction = VarkaIntervalCompiler.unitFraction(unit, from.scale());
-    long a = fraction[0];
-    long b = fraction[1];
-    // The type's widest product, moved by the half that rounds it.
-    BigInteger most = BigInteger.valueOf(Decimal.POW_10()[from.precision()] - 1L)
-        .multiply(BigInteger.valueOf(a)).add(BigInteger.valueOf(b >> 1));
-    boolean oneDivision = most.compareTo(BigInteger.valueOf(DIVIDEND_BOUND)) < 0;
-    if (b > 1 && !oneDivision && !VarkaNodeCompiler.dividesDay(b)) {
+    var ratio = VarkaIntervalCompiler.UnitRatio.of(unit, months, from.precision(), from.scale());
+    long b = ratio.b();
+    if (!ratio.fuses()) {
       return sink.decline("a cast of a " + from.simpleString() + " to an interval: its division "
           + "by " + b + " is exact neither below 2^52 nor by the day (VARKA-103)", c);
     }
     // Spark raises whatever the mode, and only try_cast answers null.
     Overflow past = VarkaNodeCompiler.overflowOf(c.evalMode()) == Overflow.NULL
         ? Overflow.NULL : Overflow.FAIL;
-    boolean leaves = most.divide(BigInteger.valueOf(b))
-        .compareTo(BigInteger.valueOf(greatest)) > 0;
     return operand(c, inputs, literals, sink).map(x -> {
-      VarkaVectorIR v = x.unscaled();
+      VarkaVectorIR v = ratio.guarded()
+          ? new GuardedRange(x.unscaled(), ratio.least(), ratio.greatest(), past) : x.unscaled();
+      VarkaVectorIR units;
       if (b == 1) {
-        // Java's division truncates toward zero, which is the least v and the greatest.
-        v = times(leaves ? new GuardedRange(v, least / a, greatest / a, past) : v, a, sink);
+        units = times(v, ratio.a(), sink);
+      } else if (ratio.oneDivision()) {
+        // b >> 1 where v is not negative and its negation where it is.
+        VarkaVectorIR sign = new BitOp(BitOpKind.SHR, v, sink.longSlot(Long.SIZE - 1));
+        VarkaVectorIR half = new IntArith(IntOp.SUB, Overflow.WRAP,
+            new BitOp(BitOpKind.XOR, sign, sink.longSlot(b >> 1)), sign);
+        units = new ConstDivide(new IntArith(IntOp.ADD, Overflow.WRAP,
+            times(v, ratio.a(), sink), half), b, DIVIDEND_BOUND);
       } else {
-        if (oneDivision) {
-          v = new ConstDivide(halfAwayFromZero(times(v, a, sink), b >> 1, sink), b,
-              most.longValue() + 1);
-        } else {
-          if (most.bitLength() >= Long.SIZE) {
-            v = new GuardedRange(v, -(Long.MAX_VALUE / a), Long.MAX_VALUE / a, Overflow.FAIL);
-          }
-          v = VarkaNodeCompiler.halfUpDivLong(times(v, a, sink), b, sink);
-        }
-        if (months && leaves) {
-          v = new GuardedRange(v, least, greatest, past);
-        }
+        units = VarkaNodeCompiler.halfUpRatioLong(v, ratio.a(), b, sink);
       }
-      return months ? new NarrowLane(v, LaneType.INT) : v;
+      return months ? new NarrowLane(units, LaneType.INT) : units;
     });
   }
 
@@ -823,18 +812,15 @@ final class VarkaDecimalCastCompiler {
     long half = Decimal.POW_10()[k] / 2;
     long most = Decimal.POW_10()[p] - 1L + half;
     if (most < DIVIDEND_BOUND) {
-      return new ConstDivide(halfAwayFromZero(u, half, sink), Decimal.POW_10()[k], most + 1);
+      Cond negative = new Compare(CompareOp.LT, u, sink.longSlot(0L));
+      VarkaVectorIR halved = new IfElse(negative,
+          new IntArith(IntOp.SUB, Overflow.WRAP, u, sink.longSlot(half)),
+          new IntArith(IntOp.ADD, Overflow.WRAP, u, sink.longSlot(half)));
+      return new ConstDivide(halved, Decimal.POW_10()[k], most + 1);
     }
     VarkaVectorIR m = new IntArith(IntOp.ADD, Overflow.WRAP, new IntNeg(Overflow.WRAP, u, true),
         sink.longSlot(half));
     return withSign(u, magnitudeQuotient(m, most, k, sink), sink);
-  }
-
-  /** {@code u} moved {@code half} away from zero. */
-  private static VarkaVectorIR halfAwayFromZero(VarkaVectorIR u, long half, DeclineSink sink) {
-    return new IfElse(new Compare(CompareOp.LT, u, sink.longSlot(0L)),
-        new IntArith(IntOp.SUB, Overflow.WRAP, u, sink.longSlot(half)),
-        new IntArith(IntOp.ADD, Overflow.WRAP, u, sink.longSlot(half)));
   }
 
   /**
