@@ -2171,6 +2171,7 @@ jobs:
         python3 dev/varka_never_slower.py --selftest
         python3 dev/varka_never_slower.py lint
         python3 dev/varka_never_slower_ci.py --selftest
+        python3 dev/varka_zone_two_lane.py --selftest
         python3 dev/varka_bench_sections.py --selftest
         python3 dev/varka_bench_diff.py --selftest
         dev/varka_bench_regen.sh --selftest

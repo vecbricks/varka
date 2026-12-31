@@ -635,7 +635,8 @@ if printf '%s\n' "${files[@]}" \
 fi
 
 # The two-lane record of the zone conversions is what its named runs render (VARKA-689).
-two_lane_inputs='^(dev/varka_zone_two_lane\.py|sql/varka/plans/m9/results/VARKA-689-)'
+two_lane_inputs='^(dev/varka_zone_two_lane\.py|sql/varka/plans/m9/results/VARKA-689-'
+two_lane_inputs+='|sql/core/benchmarks/VarkaTimestamp[A-Za-z]*BaselineBenchmark-)'
 if printf '%s\n' "${files[@]}" | grep -qE "$two_lane_inputs"; then
   out="$(python3 dev/varka_zone_two_lane.py --check 2>&1)" || {
     echo "$out" | sed 's/^/two-lane record: /'

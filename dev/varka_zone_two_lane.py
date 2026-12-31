@@ -23,23 +23,25 @@
 #   dev/varka_zone_two_lane.py --ratios RESULTS...   # the five lines of any runs, no record
 #   dev/varka_zone_two_lane.py --selftest
 #
-# A run is a results file of one of the timestamp baselines, measured at 128 bits
-# with every conversion fused and its steps written with no mask, and the provenance
-# file beside it, which must name its workflow run, the CPU, the width and the two
-# options that make it so. Two files that name one workflow run are one run, so
-# --render refuses them: a copy of a run is no second run. A section belongs to a
-# form by its title. A section's ratio is the least best time of `spark row path
-# (varka off)` over the least best time of `varka on`, each taken over the runs
-# that hold the section. A form is refused when one of its sections reads under
-# THRESHOLD percent, and kept otherwise: no other input, and no judgement. The
-# ratio is whole percents, rounded down, so the number printed is the number
-# compared.
+# A run is a results file of one of the timestamp baselines, measured at 128
+# bits with every conversion fused and its steps written with no mask, and the
+# provenance file beside it, which must name its workflow run, the CPU, the
+# width and the two options that make it so, and may not say that sections of
+# the file are of another run. Two files of one benchmark that name one
+# workflow run are one run, so --render refuses them: a copy of a run is no
+# second run. Each section must be noted in its file as timing a kernel, or,
+# over ten years, which no kernel of a two-lane host covers, as timing the
+# fallback. A section belongs to a form by its title. A section's ratio is the
+# least best time of `spark row path (varka off)` over the least best time of
+# `varka on`, each taken over the runs that hold the section. A form is
+# refused when one of its sections reads under THRESHOLD percent, and kept
+# otherwise: no other input, and no judgement. The ratio is whole percents,
+# rounded down, so the number printed is the number compared.
 #
 # A record is of RUNS runs or more of every section, and of exactly the sections
 # of SECTIONS: --render refuses anything else, and so does --check, which renders
-# the record again from the runs it names and compares. A reading that changes a
-# verdict fails the check until the record, the compiler's set
-# (VarkaZoneCompiler.TWO_LANE_REFUSED) and the baselines' lists follow it.
+# the record again from the runs it names and compares. --check holds the record to
+# its runs and nothing else to the record.
 # --ratios prints the same five lines for any runs, one run of an Arm host
 # included, and holds them to nothing.
 
@@ -63,8 +65,9 @@ FORMS = {
     "ts + INTERVAL '1' DAY": "KEPT",
 }
 # The sections of each form: a kernel in four data sets under DST and in one under FIXED,
-# each with and without nulls (VARKA-655).
-SECTIONS = {"TO_LOCAL": 32, "EARLIER": 8, "GAP_END": 8, "KEPT": 8, "FIXED": 14}
+# each with and without nulls (VARKA-655). The sum of a day under FIXED reads no zone, so it is
+# a section of no form.
+SECTIONS = {"TO_LOCAL": 32, "EARLIER": 8, "GAP_END": 8, "KEPT": 8, "FIXED": 12}
 ORDER = list(SECTIONS)
 NOT_MEASURED = "not measured"
 # What a run's provenance file must say: the CPU, the width, the refusal turned off, and the
@@ -74,6 +77,11 @@ CPU = "AMD EPYC 7763"
 WIDTH = "-XX:MaxVectorSize=16"
 REFUSAL_OFF = "-Dspark.sql.codegen.varka.declineTwoLaneConditions=false"
 NO_MASK = "-Dspark.sql.codegen.varka.emit.zoneStepMask=false"
+# Notes of a results file and of a provenance (VarkaSqlBenchmarkBase, benchmark.yml).
+KERNEL = re.compile(r"^(TIMESTAMP .*): fuses whole on the varka on arm, so it times a kernel there")
+FALLBACK = re.compile(r"^(TIMESTAMP .*): fuses whole on .* so it times the fallback there")
+MAY_FALL_BACK = ", ten years in no order, "
+SPLICED = re.compile(r"^\s*(?:spliced:|sections:(?!.*not spliced))", re.MULTILINE)
 RULE = re.compile(r"^={20,}\s*$")
 ROW = re.compile(r"^(.*?)\s+(\d+)\s+(\d+)\s+(\d+)\s+([\d.]+)\s+([\d.]+)\s+([\d.]+)X\s*$")
 OFF, ON = "spark row path (varka off)", "varka on"
@@ -82,7 +90,7 @@ HEADER = [
     "# refused and left to the row path. Rendered by dev/varka_zone_two_lane.py --render",
     "# from the runs named below, and held to them by its --check. A form is refused when",
     "# a section of it reads under 0.%02d times the row path's rate, by the least best" % THRESHOLD,
-    "# time of each arm over the runs. The steps of the runs' kernels have no mask. A",
+    "# time of each arm over the runs. The runs ask for steps with no mask. A",
     "# verdict is of the runs named here and of their day: nothing measures again on a",
     "# schedule, so `refused` does not say that a form loses today (VARKA-689.md 4.10).",
 ]
@@ -96,6 +104,8 @@ def form_of(title):
     'TO_LOCAL'
     >>> form_of("TIMESTAMP CAST(d AS TIMESTAMP), +01:00, a year in no order, no nulls")
     'FIXED'
+    >>> form_of("TIMESTAMP ts + INTERVAL '1' DAY, +01:00, a year in no order, no nulls") is None
+    True
     >>> form_of("TIMESTAMP hour(ts), UTC, a year in no order, no nulls") is None
     True
     >>> form_of("TIMESTAMP_NTZ twin hour(ntz), a year in no order, no nulls") is None
@@ -108,7 +118,7 @@ def form_of(title):
     for shown, form in FORMS.items():
         if title.startswith("TIMESTAMP " + shown + ", " + DST + ", "):
             return form
-        if title.startswith("TIMESTAMP " + shown + ", " + FIXED + ", "):
+        if form != "KEPT" and title.startswith("TIMESTAMP " + shown + ", " + FIXED + ", "):
             return "FIXED"
     return None
 
@@ -135,48 +145,87 @@ def sections(text):
     return out
 
 
+def last_of(options, wanted):
+    """Whether the option WANTED is given and its last value, the one a JVM takes, is WANTED's.
+
+    >>> last_of("-Da=1 -XX:MaxVectorSize=16", WIDTH)
+    True
+    >>> last_of("-XX:MaxVectorSize=16 -XX:MaxVectorSize=32", WIDTH)
+    False
+    """
+    name = wanted.split("=", 1)[0] + "="
+    given = [o for o in options.split() if o.startswith(name)]
+    return given[-1:] == [wanted]
+
+
 def measured(provenance):
     """The line a record holds for a run's provenance text; ValueError if it is no reading.
 
-    >>> ok = "cpu:   AMD EPYC 7763 64-Core Processor\\ninputs: jdk=25 extra-java-options="
+    >>> ok = "commit: a1 (b)\\ncpu:   AMD EPYC 7763 64-Core Processor\\n"
+    >>> ok += "inputs: jdk=25 extra-java-options="
     >>> all_on = " ".join([WIDTH, REFUSAL_OFF, NO_MASK])
-    >>> measured(ok + all_on + "\\n") == "AMD EPYC 7763 64-Core Processor, " + all_on
+    >>> measured(ok + all_on + "\\n") == "AMD EPYC 7763 64-Core Processor, a1, " + all_on
     True
+    >>> measured(ok + all_on + "\\nsections: x (the rest of the file is as committed)\\n")
+    Traceback (most recent call last):
+    ...
+    ValueError: sections of the file are of another run
     >>> measured(ok + "-XX:MaxVectorSize=16\\n")
     Traceback (most recent call last):
     ...
     ValueError: the two-lane refusal was not turned off: -XX:MaxVectorSize=16
     """
-    cpu, options = "", ""
+    cpu, options, commit = "", "", ""
     for line in provenance.splitlines():
         if line.startswith("cpu:"):
             cpu = line[len("cpu:") :].strip()
         if line.startswith("inputs:") and "extra-java-options=" in line:
             options = line.split("extra-java-options=", 1)[1].strip()
+        if line.startswith("commit:"):
+            commit = (line[len("commit:") :].split() or [""])[0]
     if CPU not in cpu:
         raise ValueError("the CPU is not an %s: %s" % (CPU, cpu or "none named"))
-    if WIDTH not in options.split():
+    if not last_of(options, WIDTH):
         raise ValueError("the width is not %s: %s" % (WIDTH, options or "no options"))
-    if REFUSAL_OFF not in options.split():
+    if not last_of(options, REFUSAL_OFF):
         raise ValueError("the two-lane refusal was not turned off: " + options)
-    if NO_MASK not in options.split():
+    if not last_of(options, NO_MASK):
         raise ValueError("the steps were not written with no mask: " + options)
-    return cpu + ", " + options
+    if not commit:
+        raise ValueError("the provenance names no commit")
+    if SPLICED.search(provenance):
+        raise ValueError("sections of the file are of another run")
+    return ", ".join([cpu, commit, options])
+
+
+def unlike(text):
+    """What in a results file's TEXT is no reading of a kernel on CPU, or None."""
+    lines = text.splitlines()
+    for i, line in enumerate(lines[:-1]):
+        if line.startswith("OpenJDK 64-Bit Server VM") and CPU not in lines[i + 1]:
+            return "a section was timed on another CPU: " + lines[i + 1]
+    kernel = {m.group(1) for m in map(KERNEL.match, lines) if m}
+    fallback = {m.group(1) for m in map(FALLBACK.match, lines) if m}
+    for title in sections(text):
+        by_design = title in fallback and MAY_FALL_BACK in title
+        if form_of(title) and title not in kernel and not by_design:
+            return "no kernel is noted for the section " + title
+    return None
 
 
 def run_of(provenance):
-    """The workflow run a provenance text names; ValueError if it names none.
+    """The benchmark and the workflow run a provenance text names; ValueError if it names no run.
 
-    >>> run_of("where: a runner\\nrun:         https://github.com/o/r/actions/runs/7\\n")
-    'https://github.com/o/r/actions/runs/7'
+    >>> run_of("benchmark: *.B\\nrun:         https://github.com/o/r/actions/runs/7\\n")
+    '*.B in https://github.com/o/r/actions/runs/7'
     >>> run_of("run:\\ncpu: AMD EPYC 7763\\n")
     Traceback (most recent call last):
     ...
     ValueError: the provenance names no run
     """
-    for line in provenance.splitlines():
-        if line.startswith("run:") and line[len("run:") :].strip():
-            return line[len("run:") :].strip()
+    named = dict(line.split(":", 1) for line in provenance.splitlines() if ":" in line)
+    if named.get("run", "").strip():
+        return "%s in %s" % (named.get("benchmark", "").strip(), named["run"].strip())
     raise ValueError("the provenance names no run")
 
 
@@ -214,13 +263,16 @@ def form_lines(forms):
 def render(runs):
     """The record's text for {path: (results text, provenance text)} runs, in the order given.
 
-    ValueError where the runs are no reading: a run on another CPU or with other options, two
-    files of one workflow run, a form whose count of sections is not SECTIONS', a section that
-    fewer than RUNS runs hold.
+    ValueError where the runs are no reading: a run on another CPU or with other options, a file
+    whose sections are not all of its run or have no kernel, two files of one run, a form whose
+    count of sections is not SECTIONS', a section that fewer than RUNS runs hold.
     """
     lines, named = list(HEADER), {}
-    for path, (_, provenance) in runs.items():
+    for path, (text, provenance) in runs.items():
         try:
+            problem = unlike(text)
+            if problem:
+                raise ValueError(problem)
             lines += ["# runs: " + path, "#   on " + measured(provenance)]
             run = run_of(provenance)
         except ValueError as e:
@@ -264,6 +316,8 @@ def read_run(results):
 
 def check(record_path, root):
     """The differences between the record and what its runs render; empty when it holds."""
+    if not record_path.is_file():
+        return ["no such record: %s" % record_path]
     text = record_path.read_text(encoding="utf-8")
     lines = text.splitlines()
     named = [line[len("# runs: ") :].strip() for line in lines if line.startswith("# runs: ")]
@@ -276,8 +330,10 @@ def check(record_path, root):
             problems.append("not a line of five fields with a verdict: " + "\t".join(r))
     if not named:
         for r in rows:
-            if len(r) == 5 and (r[2] != "0" or not r[4].startswith(NOT_MEASURED)):
+            if len(r) == 5 and (r[2:4] != ["0", "-"] or not r[4].startswith(NOT_MEASURED)):
                 problems.append("a record that names no run is not measured: " + "\t".join(r))
+        if [line for line in lines if line.startswith("#")] != HEADER + [COLUMNS]:
+            problems.append("the record's header is not this tool's")
         return problems
     runs = {}
     for path in named:
@@ -319,19 +375,24 @@ def selftest():
     fixed = "TIMESTAMP hour(ts), +01:00, a year in no order, no nulls"
 
     def run(times, leave_out=()):
-        parts = []
+        parts, notes = [], []
         for title in titles:
             if title in leave_out:
                 continue
             off, on = times.get(title, (300, 100))
+            ten = MAY_FALL_BACK in title
+            end = "declines every batch of its data, so it times the fallback there (0)"
+            end = "and its kernel's guard " + end if ten else "so it times a kernel there, not"
+            notes.append("%s: fuses whole on the varka on arm, %s" % (title, end))
             head = "%s over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)" % title
-            parts += [rule, title, rule, "", "OpenJDK 64-Bit Server VM", head, "-" * 80]
+            parts += [rule, title, rule, "", "OpenJDK 64-Bit Server VM 25", CPU, head, "-" * 80]
             parts += ["%s  %d  %d  3  12.4  80.5  1.0X" % (OFF, off, off + 9)]
             parts += ["%s  %d  %d  5  12.2  81.6  1.0X" % (ON, on, on + 9), "", ""]
-        return "\n".join(parts)
+        return "\n".join(notes + parts)
 
     def prov(options, cpu=CPU + " 64-Core Processor", run=2):
         head = "run:         https://github.com/vecbricks/varka/actions/runs/%d\n" % run
+        head += "benchmark:   *.B\ncommit:      a1 (master)\n"
         rest = "cpu:         %s\ninputs:      jdk=25 extra-java-options=%s\n" % (cpu, options)
         return head + rest
 
@@ -364,7 +425,7 @@ def selftest():
         "EARLIER\tkept\t8\t3.00\t" + ntz,
         "GAP_END\trefused\t8\t0.34\t" + cast,
         "KEPT\tkept\t8\t0.95\t" + plus,
-        "FIXED\tkept\t14\t0.95\t" + fixed,
+        "FIXED\tkept\t12\t0.95\t" + fixed,
     ]
     if got != want:
         print("selftest: rendered\n  " + "\n  ".join(got) + "\nwanted\n  " + "\n  ".join(want))
@@ -405,6 +466,21 @@ def selftest():
     ]:
         runs = {"a-results.txt": (one, good), "b-results.txt": (two, bad)}
         failed += refuses(what, runs, "b-results.txt: " + message)
+    # So is a file with a section that no kernel answered, or that another CPU timed, or that
+    # was spliced in from another run.
+    unfused = one.replace(hour + ": fuses whole", hour + ": was not fused")
+    row_path = one.replace("so it times a kernel there", "but the arm times the row path", 1)
+    for what, text, provenance, message in [
+        ("a section with no kernel", unfused, good, "no kernel is noted for the section " + hour),
+        ("a section on the row path", row_path, good, "no kernel is noted for the section"),
+        ("a section of another CPU", one.replace(CPU, "Neoverse-N2", 1), good, "another CPU"),
+        ("a spliced file", one, good + "spliced: one section\n", "of another run"),
+    ]:
+        runs = {"a-results.txt": (text, provenance), "b-results.txt": (two, again)}
+        failed += refuses(what, runs, message)
+    # Two benchmarks of one workflow run are two files to read, not a copy.
+    other = good.replace("*.B", "*.C")
+    render({"a-results.txt": (one, good), "b-results.txt": (two, other)})
     with tempfile.TemporaryDirectory() as tmp:
         root = pathlib.Path(tmp)
 
@@ -468,12 +544,31 @@ def selftest():
         if check(record, root):
             print("selftest: an unmeasured record does not hold: %s" % check(record, root))
             failed += 1
+        text = record.read_text(encoding="utf-8")
+        for what, bad in [
+            ("a ratio", text.replace("\t-\t", "\t1.20\t", 1)),
+            ("another header", text.replace("0.95", "0.97")),
+        ]:
+            record.write_text(bad, encoding="utf-8")
+            if not check(record, root):
+                print("selftest: an unmeasured record with %s passed the check" % what)
+                failed += 1
+        if check(root / "none.txt", root) != ["no such record: %s" % (root / "none.txt")]:
+            print("selftest: a record that is not there passed the check")
+            failed += 1
     print("varka_zone_two_lane selftest: %s" % ("failed" if failed else "ok"))
     return 1 if failed else 0
 
 
 def main(argv):
     root = pathlib.Path(__file__).resolve().parent.parent
+    usage = (
+        "usage: varka_zone_two_lane.py --render RESULTS... | --check [RECORD]"
+        " | --ratios RESULTS... | --selftest"
+    )
+    if "-h" in argv or "--help" in argv:
+        print(usage)
+        return 0
     if argv[:1] == ["--selftest"]:
         return selftest()
     if argv[:1] == ["--render"] and len(argv) > 1:
@@ -486,7 +581,7 @@ def main(argv):
                 runs[str(path.relative_to(root))] = read_run(path)
             sys.stdout.write(render(runs))
         except ValueError as e:
-            print("varka_zone_two_lane: %s" % e)
+            print("varka_zone_two_lane: %s" % e, file=sys.stderr)
             return 1
         return 0
     if argv[:1] == ["--ratios"] and len(argv) > 1:
@@ -494,7 +589,7 @@ def main(argv):
         for name in argv[1:]:
             path = pathlib.Path(name)
             if not path.is_file():
-                print("varka_zone_two_lane: no such file: %s" % name)
+                print("varka_zone_two_lane: no such file: %s" % name, file=sys.stderr)
                 return 1
             texts.append(path.read_text(encoding="utf-8"))
         print("\n".join(form_lines(ratios(texts))))
@@ -507,11 +602,8 @@ def main(argv):
         if not problems:
             print("varka_zone_two_lane: the record holds")
         return 1 if problems else 0
-    print(
-        "usage: varka_zone_two_lane.py --render RESULTS... | --check [RECORD]"
-        " | --ratios RESULTS... | --selftest"
-    )
-    return 0 if argv == ["--help"] else 2
+    print(usage, file=sys.stderr)
+    return 2
 
 
 if __name__ == "__main__":

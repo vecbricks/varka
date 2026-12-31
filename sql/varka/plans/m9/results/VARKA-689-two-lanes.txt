@@ -2,7 +2,7 @@
 # refused and left to the row path. Rendered by dev/varka_zone_two_lane.py --render
 # from the runs named below, and held to them by its --check. A form is refused when
 # a section of it reads under 0.95 times the row path's rate, by the least best
-# time of each arm over the runs. The steps of the runs' kernels have no mask. A
+# time of each arm over the runs. The runs ask for steps with no mask. A
 # verdict is of the runs named here and of their day: nothing measures again on a
 # schedule, so `refused` does not say that a form loses today (VARKA-689.md 4.10).
 # form	verdict	sections	least ratio	the section of the least ratio
