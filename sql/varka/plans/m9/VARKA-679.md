@@ -3075,6 +3075,23 @@ its `project.build.outputTimestamp` (step 1), the changelog (step 2) and the REA
 
 #### V1. Varka's test-scope dependency and its cross-check
 
+*Built on 31 December 2026 against release 0.2.0, on branch `varka-679v1-vechrono-suite`.* The sheet
+below was written before 4.0, so these parts of it were built another way:
+
+- **The pin is 0.2.0**, not 0.1.0. Its pom has no dependency but JUnit and JMH, both for tests, so
+  the jar brings no other with it, and nothing in `dev/deps`, `LICENSE` or `NOTICE` lists a test jar.
+- **The library's zone data is in seconds** and Varka's in microseconds, so no argument array is
+  compared (cases 1 and 3). What is compared is what the arrays mean: each zone's changes and
+  offsets from 1800 to 2500, the counts over 200 ranges of instants and of local times, whether there
+  is a table, the answers, and which batches either refuses for too many changes.
+- **The forms are the `Micros` ones**: `toLocalMicros` over steps and over the table,
+  `toInstantMicros`, `toInstantGapEndMicros` and `toInstantKeptMicros`.
+- **Case 1 is part of cases 2 and 4.** Varka's reference provider is held to `java.time` by a
+  suite of its own, so this one fills its kernels from the production data.
+- **No helper was split.** `VarkaLocalLineKernels.filled` and `run` give a kernel's rows, and
+  `VarkaZoneTableSuite.run` those of the table form; the last lost its `private`.
+- **The zones are `VarkaLocalLineKernels.YEARS`**, 16 zones and years with every kind of change.
+
 *Amended by 4.0 (23 December 2026): rewrite this sheet to 4.0 in its pull request before building.*
 
 *Title:* `[VARKA-679] Check the zone kernels against vechrono, a test-scope reference`.
