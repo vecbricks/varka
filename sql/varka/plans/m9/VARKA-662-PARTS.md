@@ -27,9 +27,9 @@ names each class's default by host and width.
 | 662d | varka | the proofs of the conversions and of the guards (6.3) | nothing | about 450 |
 | 662e | varka | the cost table's tool, the table, the rule's outcome, the row's close (6.4) | 662c for the table; its tool can be written after 662a | about 600 |
 
-Five parts where there were eleven, and 74 loops where there were 322. **662a and 662d can start
-now, side by side.** 662e's tool can be written beside 662b. The longest chain is 662a, 662b, 662c,
-662e.
+Five parts where there were eleven, and 74 loops where there were 322. The longest chain is 662a,
+662b, 662c, 662e. *31 December 2026:* 662a, 662b, 662d and 662e's tool are built; 662c, the
+readings, and the table after them are left.
 
 ## 2. What the library already holds
 
@@ -73,7 +73,7 @@ bits only. Means in ns a value from `ShapesBenchmark`, a year of values:
 Files `shapes-and-table-2-epyc7763-2026-12-25.txt` and `shapes-and-table-xeon8573c-2026-12-25.txt`.
 
 **Its proofs.** None in SMT-LIB. The bounds of each division are argued in the class's Javadoc and
-held by tests with planted faults. So 662d is still owed.
+held by tests with planted faults. So 662d proves the conversions here (6.3).
 
 **What it does not hold:** R4; a comparison or a choice of two values; the range guards; a loop
 over a long and a *short*; one operation in every form side by side; a cost table.
@@ -92,7 +92,7 @@ over a long and a *short*; one operation in every form side by side; a cost tabl
 | layout M, and layout H but for one loop | a short that is only copied is moved as a short in every loop; one that is computed with is widened by its load. `choosePartsNarrow` times the one case where staying narrow could win |
 | scalar loops in R3 and R4 | over Spark's parts each is R1's scalar loop with a conversion added |
 | the rungs past the first cache | they time memory; the rule never read them |
-| the inlining-tree check | JMH's `gc.alloc.rate.norm`: a Vector API call left in Java allocates its vector. A row at 1 byte a value or more is a fallback, the library's own limit (`bench/alloc-check.py`) |
+| the inlining-tree check | JMH's `gc.alloc.rate.norm`: a Vector API call left in Java allocates its vector. A row at 1 byte a value or more is a fallback, the library's own limit (`bench/alloc-check.py`); *1 January 2027:* the cost table's limit is a tenth of a byte, on a run's mean (6.4) |
 | the laptop's runs | the library never quotes a laptop number |
 | the derived `cell` and `residual` rows of the cost table | the rule reads measured loops alone |
 
@@ -554,13 +554,14 @@ results-only pull request in vechrono.
 
 *31 December 2026:* the first readings are not kept. Loops of all four forms fell back in them, for a
 reason that is not the form's (section 7, item 3). The six files are measured again, from a commit
-of `main` that has the loops as vechrono's issue 125 writes them. They must have no fallback at
-all.
+of `main` that has the loops as vechrono's pull request 139 writes them. They must have no fallback
+at all.
 
 ### 6.3 Part 662d: the proofs (varka): built on `varka-662d-r`
 
-*29 December 2026.* `sql/varka/proofs/nanos_representations.smt2` (34 checks: the equalities of
-4.9, the order and the equality of each form), `nanos_guards.smt2` (30 checks: the guards of 4.3)
+*29 December 2026.* `sql/varka/proofs/nanos_representations.smt2` (35 checks, the last added on
+1 January 2027, one second under E34's range: the equalities of 4.9, the order and the equality of
+each form), `nanos_guards.smt2` (30 checks: the guards of 4.3)
 and `nanos_less.smt2` (4 checks: the `less` with no mask of section 5), each under Z3 and cvc5 as
 expected, and a row each in the folder's `README.md`.
 
@@ -579,7 +580,8 @@ expected, and a row each in the folder's `README.md`.
 - **The second words stay under a day**, as first written, and not under the 2^47 that the Javadoc
   of `lessSign` names: a day is what R1, R3 and R4 hold, and row 699 compares no other pair.
 - **The literal and the zone's offset** in the guards, 1:00:01.5 and minus eight hours, are the
-  study's numbers. The check of any two longs' sum is the one row 699 cites for its own.
+  numbers of `VARKA-662.md` 4.3. The study's own `zone` is New York's, at four and five hours behind
+  UTC, so row 699 cites the check of any two longs' sum and not the zone's.
 
 **Planted faults**, each under both solvers: a range without its room for the second word fails
 E12's first check; a literal's last value one more fails its sum's check; a window from 0 in place
@@ -596,17 +598,12 @@ path or by `git show <commit>:bench/results/<file>`. It writes
 `sql/varka/plans/m9/results/VARKA-662/nanos_representation_costs.tsv`, one line a loop, host and
 width: form, arrival, operation, ns (the lesser of the two runs' means), both means, allocation,
 `ok` or `fallback`, and the file and commit it came from. Its `rule` prints section 7's lines. The
-self-test keeps the made-up tables of 4.10 that still apply. C, C3, G, H and M test
-`ADDC` and layouts and go. 6, C2, N, R, S, S2 and P2 get new outcomes, since R3 and R4 have no
-scalar loop and a fallback of theirs no longer leaves a class undecided (section 7, item 3); P2,
-which shows a class undecided at 512 bits, does it by an R1 with no reading. P1 and P2 name
-runners. The part ends with the outcome written here as section 11, the predictions scored, and the row's **Done**. The tool can be written on made-up
-files in JMH's format once 662a fixes the rows' names.
-
-*31 December 2026, later:* section 7, item 3 changed, and the tool with it, on
-`varka-662f-fallback-rule`. The table has no column `ok` or `fallback`, since a table with a
-fallback is not written. Of the made-up tables 6, C2 and R go; N, S and P2 show a class that lacks
-a loop.
+self-test keeps the made-up tables of 4.10 that still apply. C, C3, G, H and M test `ADDC` and
+layouts and go. So do 6, C2 and R, which show a fallback, since no table holds one (section 7, item
+3). N, S and P2 show a class that lacks a loop, and S2 has R1's scalar loops alone. P1 and P2 name
+runners. The part ends with the outcome written here as section 11, the predictions scored, and the
+row's **Done**. The tool can be written on made-up files in JMH's format once 662a fixes the rows'
+names.
 
 *31 December 2026:* the tool is built on `varka-662e-costs`, before the readings. Section 11 has
 the steps that are left. What this section and appendix D leave open, and the tool settles:
@@ -627,6 +624,28 @@ the steps that are left. What this section and appendix D leave open, and the to
   read from the `default` and `arriving` lines, prediction 3 from no line (section 7).
 - **Its self-test plants its own faults:** 38 edits of the tool, each of which must fail a check.
 
+*31 December 2026, later:* section 7, item 3 changed, and the tool with it, on
+`varka-662f-fallback-rule`. The table has no column `ok` or `fallback`, since a table with a
+fallback is not written.
+
+*1 January 2027,* before any reading that counts, on `varka-662g-table-rules`:
+
+- **The limit of a fallback is a tenth of a byte a value**, not the byte of the 31 December text.
+  The number is a run's mean, so a byte would pass a loop that ran in Java for a part of one
+  iteration. In the 53 results files of the library a clean loop reads under 0.001 and the least
+  other reading is 0.188, which in the study's loops of 512 values would be one vector of 512 bits a
+  call.
+- **All three widths are asked for**, of a table given to `rule` too. Files at 128, 256 or 512 bits
+  missing are refused: without the two at 512 bits the project's defaults would come from 256 bits
+  alone and nothing would say so.
+- **Two CPUs at one width** are two pairs, each with its rows and its defaults. The tool took them
+  for four runs of one and refused.
+- **The narrow choice has no part in the rule at 128 bits.** At two lanes the library's
+  `choosePartsNarrow` calls `chooseParts`, so a difference between the two is noise.
+- **A refusal has one line a file** and says to write the loops anew: a loop with the same bytes in
+  both runs would fall back again as it is.
+- **The self-test** plants 41 faults.
+
 ## 7. The decision rule, as it stands now
 
 `VARKA-662.md` 4.10 holds, steps 1 to 6, with these changes:
@@ -636,11 +655,12 @@ the steps that are left. What this section and appendix D leave open, and the to
    is the faster by the band. The scalar loops are R1's and, in its four
    operations, R2's.
 3. **A fallback makes the readings unusable, whatever the form.** Where any loop, vector or scalar,
-   allocated a byte a value or more in either run, `table` refuses the files, names each such loop
-   and writes nothing. No class is lost by a fallback, and none is won by one: a scalar or a narrow
-   loop stands for its form only where it is faster by the band than a vector loop that was timed.
-   The form is not left *undecided* instead, because the table would still show a time that is not
-   the form's, and the project's default would pass in silence to the next reading of item 5.
+   allocated a byte a value or more in either run (*1 January 2027:* a tenth of a byte, 6.4),
+   `table` refuses the files, names each such loop and writes nothing. No class is lost by a
+   fallback, and none is won by one: a scalar or a narrow loop stands for its form only where it is
+   faster by the band than a vector loop that was timed. The form is not left *undecided* instead,
+   because the table would still show a time that is not the form's, and the project's default would
+   pass in silence to the next reading of item 5.
 4. **The arriving lines** (step 5) are three: values that arrive as R2, as R3 and as R4, each
    against R1 with its conversion.
 5. **The project's defaults** (step 6) read an AVX-512 runner at 512 bits first, then the EPYC 7763
@@ -650,18 +670,21 @@ the steps that are left. What this section and appendix D leave open, and the to
 
 **Item 3 was corrected on 31 December 2026**, before any reading that counts, and without regard to
 which form it favours. It had put R3 or R4 *out* of a class where their vector loop fell back, and
-4.10 let R1's and R2's scalar loops stand in there. Both took a fallback for a property of the
-form. It is one of the loop as written: C2 counts the nodes it makes, and past 18,000
+4.10 let R1's and R2's scalar loops stand in there. Both took a fallback for a property of the form.
+It is one of the loop as written: C2 counts the nodes it makes, and past 18,000
 (`NodeCountInliningCutoff`) it inlines no more of the library's methods, so vectors go to the heap.
-In vechrono's compile logs every loop that allocated had a call refused for this limit, and no
-other loop did; written out in calls of the Vector API, none of the loops allocates at any width
-(vechrono's issue 125). Should a fallback have another cause one day, such as an operation that a
-CPU lacks, the refusal still holds: the lead then reads C2's log and changes the loop or, with a
-reason written here, this rule.
+In vechrono's compile logs every loop that allocated had a call refused for this limit, and no other
+loop did; written out in calls of the Vector API, none of the loops allocates at any width
+(vechrono's pull request 139, with the logs' runs and the bytes of each loop before). Should a
+fallback have another cause one day, such as an operation that a CPU lacks, the refusal still holds:
+the lead then reads C2's log and changes the loop or, with a reason written here, this rule.
 
-**The owner's answers on the rule are kept.** All three whole-range forms are built whatever this
-says; R2 only where it wins, behind its batch guard; a scalar body where no vector form wins; a
-column that arrives as epoch nanoseconds is admitted.
+**The owner's answers on the rule are kept, but for half of one.** All three whole-range forms are
+built whatever this says; R2 only where it wins, behind its batch guard; a scalar body where the
+scalar loops win a class; a column that arrives as epoch nanoseconds is admitted. Answer 5 of
+`VARKA-662.md` section 15 also gave a scalar body to a class where no vector loop has a reading. By
+item 3 there is no such class, since the files are refused, so that half has nothing to act on. It
+would again if a CPU lacked an instruction that a loop needs; section 10 asks the owner.
 
 **Predictions**, scored by 662e:
 
@@ -672,8 +695,9 @@ column that arrives as epoch nanoseconds is admitted.
 3. No row falls back at 128 bits but, at most, the chains.
 4. The scalar loop wins no class at 256 or 512 bits.
 
-*31 December 2026:* prediction 3 is missed. In the loops as they were first written, others than
-the chains fell back at 128 bits. The table cannot score it, since it takes no fallback.
+*31 December 2026:* prediction 3 is missed. In the loops as they were first written, others than the
+chains fell back at 128 bits, `lessSeconds`, `chooseDays` and `zoneDays` among them (the table of
+vechrono's pull request 139). The cost table cannot score it, since it takes no fallback.
 
 ## 8. What of row 699 could start before the numbers
 
@@ -707,7 +731,8 @@ correction. Row 699's plan takes the second for two lanes.
 
 - The two proof files, written from the appendices with 5.8's sums: Z3 5.1.0 and cvc5 1.4.1 each
   give the expected answer on all 34 and 30 checks.
-- `nanos_less.smt2` of 6.3, behind the prelude: both solvers give the two expected answers. A
+- `nanos_less.smt2` of 6.3, behind the prelude: both solvers give the two expected answers (the
+  file as built has four checks). A
   Python model agreed on 200900 pairs with the ends of a long among them.
 - `ClockFields.quotient` modelled in Python doubles for `t / 3.6e12`, `t / 6e10`, `t / 1e9` and `t
   / 1000`: no difference on 300000 random times of day each and on both sides of quotient
@@ -734,9 +759,11 @@ correction. Row 699's plan takes the second for two lanes.
 4. **The compare with no mask at two long lanes** was row 698's question (`VARKA-662.md` 4.13 and
    section 12). (a) The default: 662a holds it for the timestamps, since without it every compare,
    choice and chain falls back at 128 bits, and row 698 keeps the load of a pair. (b) Leave it to
-   row 698; then the rule's 128-bit lines name scalar bodies until that row reports.
+   row 698; then the rule's 128-bit lines name scalar bodies until that row reports. *31 December
+   2026:* (a) was taken. Under section 7, item 3, (b) would have given no table at any width.
 
-**The owner's:** nothing here blocks the start. Two answers or questions are touched:
+**The owner's:** nothing here blocks the start. Three answers or questions are touched, and the
+third is open:
 
 1. *Answer 8 of 28 November 2026*, that the loops' Java be generated in Varka's test sources, is
    not followed. (a) The default and the recommendation: 74 loops by hand over the library's tested
@@ -744,15 +771,21 @@ correction. Row 699's plan takes the second for two lanes.
    **Answered on 30 December 2026: (a).**
 2. *Question 4 of `VARKA-662.md` section 15*, which division the study times, lost both its
    candidates (section 3). The recommendation: withdraw it.
+3. *Answer 5 of the same section*, a scalar body where no vector loop has a reading. (a) The default
+   and the recommendation: it waits, since every loop has a reading now that none falls back. If a
+   CPU's own lack makes one fall back later, another CPU is measured at that width in its place,
+   since the table takes no gap, and the scalar body of the first is asked for then. (b) Such a loop
+   takes the scalar body at once, and the rule reads a table with a gap.
 
 ## 11. The outcome
 
 **Not written: it waits for the six files of 662c.** No number stands here before then. The steps,
 from this repository's root with a fetched clone of vechrono at `../vechrono`:
 
-1. The table, then its check. `<f1>` to `<f6>` are the names 662c's files got. If `table` names a
-   loop that fell back, the loop is changed in vechrono and all six files are measured again, since
-   they must be of one commit; no file is left out and no loop is excused:
+1. 662d is merged and its three proof files pass, which the row's **Done when** asks for beside the
+   table. Then the table and its check. `<f1>` to `<f6>` are the names 662c's files got. If `table`
+   names a loop that fell back, the loop is changed in vechrono and all six files are measured
+   again, since they must be of one commit; no file is left out and no loop is excused:
 
        dev/varka_nanos_costs.py table origin/main:bench/results/<f1> ... origin/main:bench/results/<f6>
        dev/varka_nanos_costs.py check origin/main:bench/results/<f1> ... origin/main:bench/results/<f6>
