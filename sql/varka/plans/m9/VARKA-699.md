@@ -544,6 +544,14 @@ int column, so part d is not needed: nothing, one row, half and all kept; nulls;
 the filter is served by its kernel, counted. **Planted fault:** a child's own bitmap read. **Done
 when** no batch of that query falls back.
 
+**Built on 31 December 2026** on `varka-699h-filter`, over parts a, a2, b and n. Part a2 had already
+made the filter keep the struct, a row at a time; this part makes the copy of the microseconds the
+vector one of a bigint column, and copies the nanoseconds one at a time from buffer to buffer. It
+differs from the plan above in one place: the bitmap is computed once, by the first copy, and handed
+to the struct and to both inner vectors, where the plan had each child's copy compute it. The timing
+is owed: the two filters of `VarkaTimestampNanosBaselineBenchmark` keep about half of their rows,
+and need part d.
+
 ### 5.9 Part i: epoch nanoseconds, split
 
 **Branch:** `varka-699i-epoch-nanos` from master after 699a merged.

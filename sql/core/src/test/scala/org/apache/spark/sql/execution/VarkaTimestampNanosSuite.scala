@@ -24,7 +24,7 @@ import org.apache.arrow.vector.complex.StructVector
 import org.apache.spark.TaskContext
 import org.apache.spark.sql.{QueryTest, Row, SparkSession}
 import org.apache.spark.sql.catalyst.InternalRow
-import org.apache.spark.sql.catalyst.expressions.{Add, Alias, AttributeReference, BindReferences, Cast, Coalesce, Expression, IsNotNull, IsNull, Literal, NamedExpression}
+import org.apache.spark.sql.catalyst.expressions._
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.{VarkaDerivedKind, VarkaKernelPlan, VarkaMatrix, VarkaMatrixRuns, VarkaTestWatchdog}
 import org.apache.spark.sql.execution.columnar.InMemoryTableScanExec
 import org.apache.spark.sql.execution.varka.VarkaInputVectors
@@ -314,6 +314,20 @@ class VarkaTimestampNanosSuite extends QueryTest with VarkaSharedSessions with V
   private def value(i: Int): TimestampNanosVal =
     TimestampNanosVal.fromParts(1615715999999999L + i * 60000001L, (i * 37 % 1000).toShort)
 
+  /** Holds the kernels' answers over `input` to those of `bound` over `rows`, the same rows. */
+  private def checkProjected(kernels: VarkaKernelEvaluator, bound: Seq[Expression],
+      input: ColumnarBatch, rows: Seq[InternalRow], clue: String): Unit = {
+    assert(kernels.canRun(input), clue)
+    val out = kernels.project(input)
+    for ((row, r) <- rows.zipWithIndex) {
+      val actual = bound.zipWithIndex.map { case (e, c) =>
+        if (out.column(c).isNullAt(r)) null else out.getRow(r).get(c, e.dataType)
+      }
+      assert(actual === bound.map(_.eval(row)), s"$clue, row $r")
+    }
+    kernels.release(out)
+  }
+
   test("the struct's own bitmap says which rows are null, at every length and null pattern") {
     val patterns = Seq[(String, Int => Boolean)](
       "no null" -> (_ => false), "a null in three" -> (_ % 3 == 1), "all null" -> (_ => true),
@@ -327,16 +341,55 @@ class VarkaTimestampNanosSuite extends QueryTest with VarkaSharedSessions with V
           val values = (0 until length).map(i => if (isNull(i)) None else Some(value(i)))
           val input = batch(struct(dt, allocator), values, allocator)
           try {
-            assert(kernels.canRun(input))
-            val out = kernels.project(input)
-            for ((v, r) <- values.zipWithIndex) {
-              val row = InternalRow(r * 10L, v.orNull)
-              val actual = bound.zipWithIndex.map { case (e, c) =>
-                if (out.column(c).isNullAt(r)) null else out.getRow(r).get(c, e.dataType)
+            val rows = values.zipWithIndex.map { case (v, r) => InternalRow(r * 10L, v.orNull) }
+            checkProjected(kernels, bound, input, rows, s"$dt, $name, $length rows")
+          } finally {
+            input.close()
+          }
+        }
+      }
+    }
+  }
+
+  test("a filter copies the kept rows of the struct under the struct's own bitmap") {
+    val length = 130
+    // Each condition with the rows it keeps: none, one, every other, all but the first, and all,
+    // whose columns are handed on as they are.
+    val kept = Seq[(Expression, Int => Boolean)](
+      LessThan(l, Literal(0L)) -> (_ => false),
+      EqualTo(l, Literal(640L)) -> (_ == 64),
+      EqualTo(BitwiseAnd(l, Literal(2L)), Literal(2L)) -> (_ % 2 == 1),
+      GreaterThan(l, Literal(0L)) -> (_ > 0),
+      GreaterThanOrEqual(l, Literal(0L)) -> (_ => true))
+    val patterns = Seq[Int => Boolean](_ => false, _ % 3 == 1, _ => true)
+    for (dt <- Seq(TimestampNTZNanosType(9), TimestampLTZNanosType(9)); isNull <- patterns) {
+      val ts = AttributeReference("ts", dt)()
+      val bound = entries(ts).map(e => BindReferences.bindReference(e, Seq(l, ts)))
+      withTask { allocator =>
+        val above = evaluator(ts)
+        val values = (0 until length).map(i => if (isNull(i)) None else Some(value(i)))
+        for ((condition, keeps) <- kept) {
+          val input = batch(struct(dt, allocator), values, allocator)
+          val filter = new VarkaFilterEvaluator(condition, Seq(l, ts), false, "Test")
+          try {
+            assert(filter.canRun(input))
+            val out = filter.filterCompact(input)
+            val left = (0 until length).filter(keeps)
+            assert(out.numRows() === left.length)
+            val vector = out.column(1).asInstanceOf[ArrowColumnVector].getValueVector
+              .asInstanceOf[StructVector]
+            assert(VarkaInputVectors.isNanosStruct(vector, left.length))
+            if (left.length < length) {
+              // The inner vectors say what the struct says, which the source's do not.
+              for (r <- left.indices; inner <- Seq(0, 1)) {
+                assert(vector.getChildByOrdinal(inner).isNull(r) === values(left(r)).isEmpty)
               }
-              assert(actual === bound.map(_.eval(row)), s"$dt, $name, row $r of $length")
             }
-            kernels.release(out)
+            if (left.nonEmpty) {
+              checkProjected(above, bound, out,
+                left.map(i => InternalRow(i * 10L, values(i).orNull)), s"$dt, $condition")
+            }
+            filter.release(out)
           } finally {
             input.close()
           }
