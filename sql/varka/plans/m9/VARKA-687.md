@@ -880,3 +880,16 @@ bounds, and `VarkaBatchRanges` reads it through `VarkaColumnRange` in place of t
 `spark.sql.codegen.varka.cachedRange.enabled` (default true). Section 0 has what differs from the
 sheet. Nothing was compiled or run where it was built. Left: part b; part a2 (`DATE`) is on
 `varka-687a2-date-range` (section 0, item 11).
+
+**Part b, the class alone, on `varka-687b-measure`** (1 January 2027, on part a2).
+`VarkaCachedRangeBenchmark` is step 1 as written. It was neither compiled nor run, so step 2 is
+all owed, and steps 3 to 5 follow its results. What each outcome of the A/B decides, at each width:
+
+| The statistics arm against the pass arm | Decision |
+|---|---|
+| at least as fast in all four sections | the default stays on; P1 to P4 are scored and the row closes |
+| slower in a section, and again in a second run, by minimums | a cause is looked for first, since the reader does strictly less work; with none found the default goes to false in a part of its own |
+| the two within 2 percent in all four | the default stays on for the pass it removes, and the row closes with P1 to P3 scored wrong |
+
+The pass over ints that part a2 removes has no section: at 128 bits on x86 its one kernel,
+`CAST(d AS TIMESTAMP)`, is refused, and it reads half the bytes of the pass that is timed.
