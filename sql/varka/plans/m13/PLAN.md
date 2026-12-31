@@ -179,6 +179,33 @@ The spec says it in words, and the comparison with Spark checks it.
 A task's plan file keeps its place. It says how and why a change is made, and is history once
 merged; the spec says what holds now.
 
+**What exists already** (read on 31 December 2026, by the owner's wish; documents only, nothing was
+installed or tried):
+
+| | [Spec Kit](https://github.com/github/spec-kit) 1.5.1 | [OpenSpec](https://github.com/Fission-AI/OpenSpec) 2.5.0 | [Kiro](https://kiro.dev/docs/specs/) |
+| :--- | :--- | :--- | :--- |
+| what it is | templates and commands for a coding agent, MIT | the same, with a command-line tool, MIT | an IDE and a command-line tool of AWS, proprietary |
+| a feature is | `spec.md`, `plan.md`, `tasks.md`, under a "constitution" | a proposal, changed requirements, a design, tasks | requirements, a design, tasks |
+| after the feature | the team chooses whether its files stay | its changes are merged into specs of the whole system, and the folder is archived | the files stay and may be refined |
+| code against spec | an agent reads both and adds tasks for what is missing | an agent reads both; its own text calls this advisory | tests of properties, in the IDE; the page that describes them was missing |
+
+They solve the step before the code: a person and an agent agree on what to build. In none of them
+did the documents show a check that fails a build by itself when the code stops matching the spec.
+For Varka that check is the point, and it has the parts: tests against Spark, proofs and pins.
+
+So the plan **borrows the form and keeps its own checks**:
+
+- **From OpenSpec**, the two folders: the specs, which say how the system is now, and a change,
+  which says what it adds, modifies or removes and is merged into them at the end. A requirement
+  has scenarios under it (`WHEN`, `THEN`), and a scenario is what a test names.
+- **From Kiro**, the sentence of a requirement, in the EARS notation: "WHEN the product leaves INT
+  under ANSI, the kernel SHALL decline the batch."
+- **From Spec Kit**, the last step: after the code, a fresh agent reads the spec and lists what is
+  missing. It comes on top of the checks and replaces none.
+
+Row L tries the same small change twice, once with OpenSpec itself and once with files of our own in
+its form, and the plan keeps the one that costs less (question 6).
+
 ### 2.7 Pictures
 
 At levels 1 to 3 the picture carries the page, and the text explains the picture:
@@ -218,7 +245,7 @@ At levels 1 to 3 the picture carries the page, and the text explains the picture
 | I | The post, and the close | H | small |
 | J | The interactive page of 2.5: the steps, the marks across forms, the comparison | B, C, N | large |
 | K | Values in the browser: the interpreter of the IR and its check | B, J | large |
-| L | The spec's form: a file for each class or family, ids on rules, the check that each id is named by a test, proof or pin; the coverage rows moved into it | A | large |
+| L | The spec's form: a file for each class or family, ids on rules, the check that each id is named by a test, proof or pin; the coverage rows moved into it. First, the small trial of 2.6 with OpenSpec | A | large |
 | M | The trial of G8: a new expression and a new lowering, spec first | D, L | medium |
 | N | The links of 2.3: from a node to its SQL and to the line that emits it, and Spark's forms beside Varka's | A | large |
 
@@ -260,3 +287,7 @@ At levels 1 to 3 the picture carries the page, and the text explains the picture
    (a) *The code, unless vanilla Spark's answer sides with it; then the spec is fixed first, by a
    change of its own.* Recommended. (b) It is decided case by case, and the spec is then a guide
    and no source of truth.
+6. **May row L install OpenSpec for its trial?** It is MIT-licensed, from Fission AI, and runs on
+   Node.js.
+   (a) *Yes, in a container, for the trial alone.* Recommended: reading does not show what it costs
+   in use. (b) No: files of our own in its form, from the start.
