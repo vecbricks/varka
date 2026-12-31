@@ -197,16 +197,16 @@ No row of 100 is slower by a tenth.
 
 **The part that still costs** is the filter over columns with nulls: 26 to 30 ns a row where the
 same filter without nulls takes 16 to 19 (26 under UTC, the first section of the class). The change
-took 13 to 15 ns off the one and 0.4 to 2.9 off the other. Why is not known. The vector loop's only extra
-work with nulls is one `Long.compress` and one read of the validity bits for each lane group, which
-does not explain 10 ns. A profile of that section comes before any change.
+took 13 to 15 ns off the one and 0.4 to 2.9 off the other. Why is not known. The vector loop's only
+extra work with nulls is one `Long.compress` and one read of the validity bits for each lane group,
+which does not explain 10 ns. A profile of that section comes before any change.
 
 **The predictions.** They name the EPYC 7763, which has no run after the change, so none is settled;
 this is what the other CPUs say. 1: 2.6 ns against at most 5. 2: 16.4 against at most 18, 3.4X. 3:
 `ts` equals its twin in `America/Los_Angeles`, and reads 26.4 and 18.9 against 16.4 in the two
-sections that run first. 4: one projection of the
-two classes moves by more than a tenth by its median, `greatest(ts, ts2)` with nulls, 10.6 per cent
-faster; by its best round it does not. 5: no run at 128 bits.
+sections that run first. 4: one projection of the two classes moves by more than a tenth by its
+median, `greatest(ts, ts2)` with nulls, 10.6 per cent faster; by its best round it does not. 5: no
+run at 128 bits.
 
 **Owed**, on `vecbricks/varka`, each on an EPYC 7763:
 
