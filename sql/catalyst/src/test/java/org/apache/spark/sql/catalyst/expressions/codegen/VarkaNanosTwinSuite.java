@@ -1,0 +1,139 @@
+/*
+ * Licensed to the Apache Software Foundation (ASF) under one or more
+ * contributor license agreements.  See the NOTICE file distributed with
+ * this work for additional information regarding copyright ownership.
+ * The ASF licenses this file to You under the Apache License, Version 2.0
+ * (the "License"); you may not use this file except in compliance with
+ * the License.  You may obtain a copy of the License at
+ *
+ *    http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package org.apache.spark.sql.catalyst.expressions.codegen;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.util.ArrayList;
+import java.util.List;
+
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+
+import scala.collection.immutable.Seq;
+import scala.jdk.javaapi.CollectionConverters;
+
+import org.apache.spark.sql.catalyst.expressions.Attribute;
+import org.apache.spark.sql.catalyst.expressions.NamedExpression;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDerivedKind;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaFamily;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMatrixRuns;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaSqlResolve;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaSuite;
+import org.apache.spark.sql.internal.SQLConf;
+import org.apache.spark.sql.types.DataType;
+import org.apache.spark.sql.types.DataTypes;
+import org.apache.spark.sql.types.TimestampLTZNanosType;
+import org.apache.spark.sql.types.TimestampNTZNanosType;
+
+/**
+ * The functions of a nanosecond timestamp that Spark answers from its first word alone, the value
+ * floored to a microsecond. Each must compile to the kernel of its twin, the same SQL over the
+ * microsecond type, reading the first word where the twin reads its column, or decline for the
+ * twin's reason. The twin's answers have tests of their own, so equal kernels need no others.
+ */
+@VarkaSuite
+public final class VarkaNanosTwinSuite {
+
+  /** An int {@code i}, and {@code t} and {@code t2} of {@code type}: child columns 1 and 2. */
+  private static Seq<Attribute> columns(DataType type) {
+    return CollectionConverters.asScala(List.<Attribute>of(
+        VarkaSqlResolve.column("i", DataTypes.IntegerType),
+        VarkaSqlResolve.column("t", type), VarkaSqlResolve.column("t2", type))).toSeq();
+  }
+
+  /** The one entry {@code sql} over {@code columns}, analyzed under the ANSI mode {@code ansi}. */
+  private static Seq<NamedExpression> entry(Seq<Attribute> columns, String sql, boolean ansi) {
+    SQLConf conf = SQLConf.get().clone();
+    conf.setConfString(SQLConf.TIMESTAMP_NANOS_TYPES_ENABLED().key(), "true");
+    conf.setConfString(SQLConf.ANSI_ENABLED().key(), Boolean.toString(ansi));
+    return SQLConf.withExistingConf(conf, () -> CollectionConverters.asScala(
+        List.of(VarkaSqlResolve.named(VarkaSqlResolve.parse(sql, columns), "o"))).toSeq());
+  }
+
+  /** The kernel's tables that a twin must share, or the reason it declines with. */
+  private static List<Object> kernel(DataType type, String sql, boolean ansi) {
+    var columns = columns(type);
+    var entry = entry(columns, sql, ansi);
+    return VarkaExpressionCompiler.compile(entry, columns, VarkaMatrixRuns.BASE)
+        .map(k -> List.<Object>of(k.outputs(), k.outputTypes(), k.inputOrdinals(), k.literals(),
+            k.longLiterals(), k.inputBounds(), k.zones()))
+        .orElseGet(() -> List.of(VarkaExpressionCompiler.declines(
+            entry, columns, VarkaMatrixRuns.BASE).get(0).reason()));
+  }
+
+  /** Every timestamp column the kernel of {@code sql} reads is read as its first word. */
+  private static void assertReadsFirstWords(DataType type, String sql, boolean ansi, String what) {
+    var columns = columns(type);
+    VarkaExpressionCompiler.compile(entry(columns, sql, ansi), columns, VarkaMatrixRuns.BASE)
+        .ifPresent(k -> {
+          var words = new ArrayList<VarkaDerivedInput>();
+          for (int n = 0; n < k.inputOrdinals().size(); n++) {
+            if (k.inputOrdinals().get(n) > 0) {
+              words.add(new VarkaDerivedInput(
+                  n, k.inputOrdinals().get(n), VarkaDerivedKind.NANOS_MICROS));
+            }
+          }
+          assertTrue(!words.isEmpty(), what);
+          assertEquals(words, k.derivedInputs(), what);
+          assertTrue(k.families().contains(VarkaFamily.NANOS), what);
+        });
+  }
+
+  /** Holds each of {@code forms}, of either kind, precision and ANSI mode, to its twin. */
+  private static void assertTwins(List<String> forms) {
+    for (boolean instant : List.of(false, true)) {
+      DataType micros = instant ? DataTypes.TimestampType : DataTypes.TimestampNTZType;
+      for (String sql : forms) {
+        for (boolean ansi : List.of(false, true)) {
+          var twin = kernel(micros, sql, ansi);
+          for (int precision = 7; precision <= 9; precision++) {
+            DataType type = instant
+                ? new TimestampLTZNanosType(precision) : new TimestampNTZNanosType(precision);
+            String what = sql + " over " + type.sql() + ", ANSI " + ansi;
+            assertEquals(twin, kernel(type, sql, ansi), what);
+            assertReadsFirstWords(type, sql, ansi, what);
+          }
+          // Under the defaults a form that fuses no more is a loss, and not a decline two share.
+          if (VarkaMatrixRuns.CONFIG.isEmpty()) {
+            assertTrue(twin.size() > 1, sql + " over " + micros.sql() + ": " + twin);
+          }
+        }
+      }
+    }
+  }
+
+  @Test
+  @DisplayName("the clock and calendar fields, by name, by extract and by date_part")
+  void fields() {
+    assertTwins(List.of("hour(t)", "minute(t)", "second(t)", "year(t)", "quarter(t)", "month(t)",
+        "day(t)", "dayofmonth(t)", "dayofyear(t)", "dayofweek(t)", "weekday(t)", "weekofyear(t)",
+        "extract(YEAR FROM t)", "extract(DOW_ISO FROM t)", "extract(MINUTE FROM t)",
+        "extract(YEAROFWEEK FROM t)",
+        "date_part('HOUR', t)", "date_part('WEEK', t)", "datepart('DOY', t)"));
+  }
+
+  @Test
+  @DisplayName("the functions of a date: its sums, differences, months, and the days it names")
+  void dateFunctions() {
+    assertTwins(List.of("last_day(t)", "next_day(t, 'MONDAY')", "trunc(t, 'MONTH')",
+        "trunc(t, 'WEEK')", "date_add(t, 1)", "date_add(t, i)", "dateadd(t, i)", "date_sub(t, i)",
+        "datediff(t, t2)", "date_diff(t, t2)", "datediff(t, DATE '2021-03-14')",
+        "add_months(t, 1)", "add_months(t, i)"));
+  }
+}
