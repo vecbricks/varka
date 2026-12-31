@@ -418,6 +418,107 @@ jobs:
         ./dev/varka_prove.sh --self-test --solver both
         ./dev/varka_prove.sh --nightly-only
 
+  bytecode-proofs:
+    name: Kernels proved from their bytecode
+    # VARKA-684 part 4: VarkaKernelProofsSuite follows the bytecode of each listed kernel into
+    # claims, and Z3 and cvc5 each have to prove every one. Beside a kernel's file is one of the
+    # faults planted in it, which holds only when a solver finds a batch that breaks the claim
+    # named for the fault. The suites of the rules, the terms and the trees' meaning run too, on
+    # the machine the night drew, since the proofs rest on them; two of them write a file that
+    # holds the text the solvers read to the values the JVM computes.
+    # As the fuzz job: the schedule on vecbricks/varka only, a dispatch on either repository.
+    if: >-
+      github.repository != 'apache/spark'
+      && (github.event_name != 'schedule' || github.repository == 'vecbricks/varka')
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+    - name: Checkout
+      uses: actions/checkout@v6
+    - name: Cache SBT and Maven
+      uses: actions/cache@v4
+      with:
+        path: |
+          build/apache-maven-*
+          build/*.jar
+          ~/.sbt
+        key: build-${{ hashFiles('**/pom.xml', 'project/build.properties', 'build/mvn', 'build/sbt', 'build/sbt-launch-lib.bash', 'build/spark-build-info') }}
+        restore-keys: |
+          build-
+    - name: Cache Coursier local repository
+      uses: actions/cache@v4
+      with:
+        path: ~/.cache/coursier
+        key: varka-fuzz-coursier-${{ hashFiles('**/pom.xml', '**/plugins.sbt') }}
+        restore-keys: |
+          varka-fuzz-coursier-
+    - name: Add Google's mirror of Maven Central to the sbt launcher
+      run: |
+        if [ -f sql/varka/ci/sbt-repositories ]; then
+          install -D -m 0644 sql/varka/ci/sbt-repositories ~/.sbt/repositories
+        fi
+    - name: Install Java 25
+      uses: actions/setup-java@v5
+      with:
+        distribution: zulu
+        java-version: '25'
+    - name: Install the Varka engine
+      uses: ./.github/actions/install-varka-engine
+    - name: Record the CPU and the vector width
+      uses: ./.github/actions/record-runner-platform
+      with:
+        dir: target/bytecode-proofs
+    # Before the build, so that a solver that does not install fails the job early.
+    - name: Install the solvers and check the checker of their verdicts
+      run: |
+        ./dev/varka_prove.sh --install both
+        ./dev/varka_prove.sh --self-test --solver both
+    - name: Test the rules and write the proof files
+      env:
+        SPARK_LOCAL_IP: 127.0.0.1
+      run: |
+        ./build/sbt -Phive -batch "catalyst/testOnly *VarkaTermSuite *VarkaVectorRulesSuite *VarkaTermReferenceSuite *VarkaKernelProofsSuite"
+    # A run for each file and solver, one a core, cvc5's first and the largest files first. A check
+    # has 30 seconds, as for the nightly-only proofs. A file has more than their 600: cvc5 took
+    # 253 seconds for the largest on a loaded laptop, and here four runs share the cores.
+    - name: Prove every file under both solvers
+      env:
+        VARKA_PROVE_LIMIT_MS: '30000'
+        VARKA_PROVE_RUN_LIMIT: '1800'
+      run: |
+        # Without -e, so that a failed run is counted below and the summary written.
+        set +e -uo pipefail
+        proofs=target/varka-kernel-proofs
+        logs=target/bytecode-proofs/runs
+        mkdir -p "$logs"
+        # The suite writes the list last, so there is none when a kernel was not walked.
+        test -s "$proofs/kernels.txt" || { echo "no $proofs/kernels.txt"; exit 1; }
+        mapfile -t files < "$proofs/kernels.txt"
+        files+=("$proofs/terms.smt2" "$proofs/rules.smt2")
+        for solver in cvc5 z3; do ls -S "${files[@]}" | sed "s/^/$solver /"; done \
+          | xargs -P "$(nproc)" -n 2 bash -c \
+            './dev/varka_prove.sh --solver "$1" "$2" > "$0/$1-$(basename "$2" .smt2).log" 2>&1' \
+            "$logs"
+        # Each log is read for its verdict, so a run that never started is one that did not hold.
+        runs=$((2 * ${#files[@]}))
+        held="$(cat "$logs"/*.log | grep -c '  holds$')"
+        {
+          echo "## Kernels proved from their bytecode: $held of $runs runs hold"
+          echo '```'
+          cat "$logs"/*.log | grep -v '^varka_prove: every proof holds'
+          echo '```'
+        } | tee -a "$GITHUB_STEP_SUMMARY"
+        [ "$held" -eq "$runs" ]
+    - name: Keep the logs and the proof files
+      if: always()
+      uses: actions/upload-artifact@v4
+      with:
+        name: varka-bytecode-proofs
+        path: |
+          target/bytecode-proofs/
+          target/varka-kernel-proofs/
+        retention-days: 30
+
   cast-suites:
     name: Spark's cast suites under Varka
     # Spark's CastWithAnsiOffSuite, CastWithAnsiOnSuite and TryCastSuite with each check also run
@@ -480,7 +581,7 @@ jobs:
     # Only a scheduled run, since a person who dispatches one sees its result; only on the
     # project's own repository, where issues are on; and when a job failed or was cancelled.
     # The script lists every failed, timed-out or cancelled job, a cancelled one with a note.
-    needs: [fuzz, series, proofs, cast-suites]
+    needs: [fuzz, series, proofs, bytecode-proofs, cast-suites]
     if: >-
       always() && github.event_name == 'schedule' && github.repository == 'vecbricks/varka'
       && (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled'))

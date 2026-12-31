@@ -577,6 +577,8 @@ final class Analysis {
   /** The runs of the kernel's batch arguments, in layout order, and each by its node. */
   List<VarkaBatchArgs.Program> batchArgs = List.of();
   Map<VarkaVectorIR, VarkaBatchArgs.Program> programOf = Map.of();
+  /** The inputs whose index maps the driver writes ({@link VarkaZoneIndexMap}), in map order. */
+  final List<Integer> indexMaps = new ArrayList<>();
   /** How many value roots the pass declined for a mixed AND/OR tree - the safety net in
    *  VARKA-70.md 3.1, which the suite holds at zero over its fixtures. */
   int declinedBitmapRoots;
@@ -666,6 +668,12 @@ final class Analysis {
     programOf = new HashMap<>();
     for (VarkaBatchArgs.Program program : programs) {
       programOf.put(program.node(), program);
+      if (VarkaZoneLowering.readsIndexMap(program.node(), options)) {
+        int column = VarkaBatchArgs.operandColumn(program.node());
+        if (!indexMaps.contains(column)) {
+          indexMaps.add(column);
+        }
+      }
     }
   }
 

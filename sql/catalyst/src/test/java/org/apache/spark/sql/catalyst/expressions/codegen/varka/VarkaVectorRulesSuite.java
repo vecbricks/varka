@@ -319,15 +319,16 @@ public final class VarkaVectorRulesSuite {
     c.put("Vector.max(Vector)", vectors((a, b) -> a.max(b)));
     c.put("Vector.lanewise(AND, Vector)",
         vectors((a, b) -> a.lanewise(VectorOperators.AND, b)));
+    c.put("Vector.lanewise(OR, Vector)",
+        vectors((a, b) -> a.lanewise(VectorOperators.OR, b)));
     c.put("Vector.lanewise(XOR, Vector)",
         vectors((a, b) -> a.lanewise(VectorOperators.XOR, b)));
     c.put("Vector.compare(LT, long)", compareScalar(VectorOperators.LT));
+    c.put("Vector.compare(LE, long)", compareScalar(VectorOperators.LE));
     c.put("Vector.compare(GT, long)", compareScalar(VectorOperators.GT));
-    c.put("Vector.compare(GT, Vector)", t -> {
-      long[][] ab = t.drawPair();
-      t.gives(longs(((Vector) t.vector(ab[0])).compare(VectorOperators.GT, t.vector(ab[1]))),
-          List.of(t.lanes(ab[0]), t.lanes(ab[1])));
-    });
+    c.put("Vector.compare(LT, Vector)", compareVectors(VectorOperators.LT));
+    c.put("Vector.compare(GT, Vector)", compareVectors(VectorOperators.GT));
+    c.put("Vector.compare(GE, Vector)", compareVectors(VectorOperators.GE));
     c.put("Vector.blend(Vector, VectorMask)", t -> {
       long[] a = t.drawLanes();
       long[] b = t.drawLanes();
@@ -433,6 +434,15 @@ public final class VarkaVectorRulesSuite {
       boolean[] a = t.drawMask();
       boolean[] b = t.drawMask();
       t.gives(longs(call.apply(t.mask(a), t.mask(b))), List.of(t.operand(a), t.operand(b)));
+    };
+  }
+
+  @SuppressWarnings({"unchecked", "rawtypes"})
+  private static Check compareVectors(VectorOperators.Comparison op) {
+    return t -> {
+      long[][] ab = t.drawPair();
+      t.gives(longs(((Vector) t.vector(ab[0])).compare(op, t.vector(ab[1]))),
+          List.of(t.lanes(ab[0]), t.lanes(ab[1])));
     };
   }
 
@@ -751,7 +761,7 @@ public final class VarkaVectorRulesSuite {
     for (Class<?> owner : List.of(IntVector.class, LongVector.class, VectorMask.class,
         VectorSpecies.class, VarkaVectorSupport.class)) {
       for (Method m : owner.getMethods()) {
-        for (String operator : List.of("AND", "XOR", "LT", "GT")) {
+        for (String operator : List.of("AND", "OR", "XOR", "LT", "LE", "GT", "GE")) {
           calls.add(VarkaVectorRules.call(owner.describeConstable().get(), m.getName(),
               MethodType.methodType(m.getReturnType(), m.getParameterTypes())
                   .describeConstable().get(), operator));

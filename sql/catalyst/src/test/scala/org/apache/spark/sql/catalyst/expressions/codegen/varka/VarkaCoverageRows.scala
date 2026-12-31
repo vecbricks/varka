@@ -75,12 +75,22 @@ object VarkaCoverageRows {
   private val zonedColumn = "\\b(ltzy|ntzy|dy)\\b".r
 
   /**
-   * Whether an executable row converts by the session time zone (VARKA-657, VARKA-690): the columns
-   * `ltzy`, `ntzy` and `dy` are there for those alone. The composition fuzzer leaves them out: the
-   * offsets of a zone are arguments that a caller works out for each batch, and its harness passes
-   * a kernel its literals alone. The Spark-level fuzzer, which runs whole queries, draws them.
+   * Whether an executable row reads one of the columns `ltzy`, `ntzy` and `dy`, which are there for
+   * the rows that convert by the session time zone alone (VARKA-657, VARKA-690).
    */
   def readsZoned(executable: String): Boolean = zonedColumn.findFirstIn(executable).isDefined
+
+  private val timeCast = "\\bCAST\\(t2? AS TIMESTAMP\\)".r
+
+  /**
+   * Whether an executable row converts by the session time zone: it reads a column of those rows,
+   * or it casts a `TIME` to `TIMESTAMP`, which the optimizer rewrites to `make_timestamp` of the
+   * current date in that zone (VARKA-670). The composition fuzzer leaves them out: the offsets of a
+   * zone are arguments that a caller works out for each batch, and its harness passes a kernel its
+   * literals alone. The Spark-level fuzzer, which runs whole queries, draws them.
+   */
+  def convertsByZone(executable: String): Boolean =
+    readsZoned(executable) || timeCast.findFirstIn(executable).isDefined
 
   /**
    * A filter the composition fuzzer's kernel tests and forced-decline check apply to the coverage
@@ -103,7 +113,7 @@ object VarkaCoverageRows {
     Filter("TINYINT or SMALLINT", Some("VARKA-352"),
       e => readsNarrow(e) && !readsDecimal(e)),
     Filter("DECIMAL", Some("VARKA-352"), readsDecimal),
-    Filter("a TIMESTAMP in the session time zone", Some("VARKA-684"), readsZoned))
+    Filter("a TIMESTAMP in the session time zone", Some("VARKA-684"), convertsByZone))
 
   case class Table(columns: Seq[Attribute], projections: Seq[Row], predicates: Seq[Row])
 

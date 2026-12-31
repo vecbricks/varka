@@ -110,7 +110,7 @@ public final class VarkaEmitterZoneSuite {
   /** Every form of a kernel: each count of steps, and each way to write one. */
   private static List<VarkaEmitOptions> forms() {
     var forms = new ArrayList<VarkaEmitOptions>();
-    for (ZoneForm form : VarkaZoneLadder.RUNGS) {
+    for (ZoneForm form : VarkaZoneLadderSuite.STEP_FORMS) {
       for (ZoneStep step : ZoneStep.values()) {
         if (form != ZoneForm.ONE || step == ZoneStep.BLEND) {
           forms.add(VarkaMatrixRuns.BASE.withZoneForm(form).withZoneStep(step));
@@ -298,7 +298,7 @@ public final class VarkaEmitterZoneSuite {
   @Test
   @DisplayName("a count that stopped at its cap fits the steps of no kernel")
   void cappedCountFitsNoKernel() {
-    for (ZoneForm form : VarkaZoneLadder.RUNGS) {
+    for (ZoneForm form : VarkaZoneLadderSuite.STEP_FORMS) {
       assertTrue(VarkaChronoZoneChanges.MANY > form.steps(), form.toString());
     }
   }

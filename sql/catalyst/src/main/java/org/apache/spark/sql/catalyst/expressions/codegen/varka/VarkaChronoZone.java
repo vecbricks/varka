@@ -77,6 +77,25 @@ public record VarkaChronoZone(String id, VarkaChronoZoneChanges data) implements
     data.toLocalArgs(least, greatest, steps, args, first);
   }
 
+  /** Packs the table when a zone with these rules is first asked, and copies it from then on. */
+  @Override
+  public boolean toLocalTable(long[] args, int first) {
+    long[] table = data.memo(VarkaChronoZone::packed);
+    if (table.length != VarkaZoneTable.LONGS) {
+      return false;
+    }
+    System.arraycopy(table, 0, args, first, table.length);
+    return true;
+  }
+
+  /** The table of {@code data}, or an empty array if it has none. */
+  private static long[] packed(VarkaChronoZoneChanges data) {
+    long[] at = data.changesAt(VarkaZoneTable.ORIGIN, VarkaZoneTable.LIMIT);
+    int[] offsets = data.changeOffsets(VarkaZoneTable.ORIGIN, VarkaZoneTable.LIMIT);
+    long[] table = new long[VarkaZoneTable.LONGS];
+    return VarkaZoneTable.pack(at, offsets, table, 0) ? table : new long[0];
+  }
+
   @Override
   public void toInstantArgs(VarkaVectorIR.Zoned node, long least, long greatest, int steps,
       long[] args, int first) {

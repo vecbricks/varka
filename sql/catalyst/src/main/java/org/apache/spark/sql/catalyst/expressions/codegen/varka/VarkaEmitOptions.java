@@ -569,10 +569,10 @@ import com.sun.management.HotSpotDiagnosticMXBean;
  *        the compiler's budget check both refuse past. Zero, the default, is auto: the cap of the
  *        output's tree, {@link VarkaEmitBudget#chainDepthCap} (64 for a tree of the int lane
  *        alone, for a tree of the long lane alone where the long vector is 256 bits or wider,
- *        and for one holding a math port; 16 for any other, a long-lane tree at 128 bits
- *        included); any other value is the cap on every lane at every width, so one below 64
- *        lowers a 64 too. A measurement knob (VARKA-620): a benchmark sets it to price depths
- *        past a cap, and no session conf sets it.
+ *        and for one holding a math port; 32 for a tree of the int and the long lane at that
+ *        width; 16 for any other, both of these at 128 bits included); any other value is the cap
+ *        on every lane at every width, so one below 64 lowers a 64 too. A measurement knob
+ *        (VARKA-620): a benchmark sets it to price depths past a cap, and no session conf sets it.
  * @param uncountedMainLoop whether the main lane-group loop, and the epilogue loop of a kernel
  *        that converts between lanes or whose narrowing load spans more than one group, step by a
  *        value C2 cannot fold ({@link VarkaLoopStride#one()} times the lane count) rather than by
@@ -585,12 +585,12 @@ import com.sun.management.HotSpotDiagnosticMXBean;
  *        the warm-up releases the kernel still allocating. True keeps every range check in the
  *        loop and every answer the same.
  * @param chainCapLongBits the width in bits of the long vector that the auto
- *        {@code maxChainDepth} of a long-lane tree is resolved for
- *        ({@link VarkaEmitBudget#longVectorBits}), or 0, the default, for the width this compile
- *        emits at. A session names the driver's width here (sql/core's {@code VarkaSessionEmit},
- *        VARKA-697), so that the plan's compile and an executor's admit the same trees; the
- *        session fills only the auto (0) case, so an explicit value on either side decides. It
- *        changes which trees are admitted and no byte of one that is.
+ *        {@code maxChainDepth} of a tree of the long lane, alone or beside the int one, is
+ *        resolved for ({@link VarkaEmitBudget#longVectorBits}), or 0, the default, for the width
+ *        this compile emits at. A session names the driver's width here (sql/core's
+ *        {@code VarkaSessionEmit}, VARKA-697), so that the plan's compile and an executor's admit
+ *        the same trees; the session fills only the auto (0) case, so an explicit value on either
+ *        side decides. It changes which trees are admitted and no byte of one that is.
  * @param decimalLoad how a {@code DecimalColumn} takes its rows' low words out of a lane group's
  *        two vectors of sixteen-byte slots (VARKA-347 2.2): see {@link DecimalLoad}. A 128-bit
  *        column's word pair keeps the {@code rearrange} under every value, so every shape without
@@ -770,14 +770,19 @@ import com.sun.management.HotSpotDiagnosticMXBean;
  *        follow ({@link ZoneForm}), and so how many batch arguments each reads
  *        ({@link VarkaBatchArgs}). More steps serve a longer range of time and cost every row
  *        more. {@link ZoneForm#LADDER}, the default, is no form: an evaluator takes for each
- *        batch the least rung of {@link VarkaZoneLadder#RUNGS} that covers its changes, and an
+ *        batch the first rung of {@link VarkaZoneLadder#RUNGS} that covers it, and an
  *        emission with no evaluator takes {@link VarkaZoneLadder#ADMISSION}. Any other value is
  *        a forced form, under which a batch with more changes than it has steps is the caller's
- *        to decline. No other node reads it.
+ *        to decline, and under {@link ZoneForm#TABLE} a batch outside the table. No other node
+ *        reads it.
  * @param zoneStep how a step of {@link #zoneForm} is written ({@link ZoneStep}). The two forms
  *        give the same answer for the same batch arguments. {@link ZoneStep#BLEND}, the
  *        default, is the form {@code vechrono} takes; which is faster in a kernel is
- *        {@code VarkaZoneStepBenchmark}'s to say. {@link ZoneForm#ONE} has no step to write.
+ *        {@code VarkaZoneStepBenchmark}'s to say. {@link ZoneForm#ONE} and
+ *        {@link ZoneForm#TABLE} have no step to write.
+ * @param zoneIndex where a zone node over a plain column has the indices of its table's gathers
+ *        from ({@link ZoneIndex}). Only a node under {@link ZoneForm#TABLE} reads it, and the
+ *        answers are the same. {@code VarkaZoneIndexBenchmark} says which is faster.
  */
 public record VarkaEmitOptions(
     int groupBudget,
@@ -867,16 +872,19 @@ public record VarkaEmitOptions(
     boolean mathPortSin,
     boolean mathPortCos,
     ZoneForm zoneForm,
-    ZoneStep zoneStep) {
+    ZoneStep zoneStep,
+    ZoneIndex zoneIndex) {
 
   /**
-   * The three mod-7 lowerings. {@link #MAGIC} is what ships: two 15-bit digit-sum folds followed
-   * by an exact Granlund-Montgomery magic division. The other two are the
+   * The four mod-7 lowerings. {@link #MAGIC} is what ships: two 15-bit digit-sum folds followed
+   * by an exact Granlund-Montgomery magic division. The others are the
    * reference variants the parity benchmark and the differential suite check it against -
-   * {@link #DIGIT_SUM} is the full base-8 digit sum, and {@link #DIV} is
-   * the certainly-correct lanewise divide, which scalarizes on every lane type this JVM has.
+   * {@link #DIGIT_SUM} is the full base-8 digit sum, {@link #DIV} is
+   * the certainly-correct lanewise divide, which scalarizes on every lane type this JVM has, and
+   * {@link #LOW_PRODUCT} is one 15-bit fold, then the top three bits of the low 32 bits of a
+   * product by {@code ceil(2^32 / 7)}, which are the remainder itself (VARKA-826).
    */
-  public enum FloorMod7 { MAGIC, DIV, DIGIT_SUM }
+  public enum FloorMod7 { MAGIC, DIV, DIGIT_SUM, LOW_PRODUCT }
 
   /**
    * The three lowerings of a constant division in the calendar prefix. {@link #MAGIC} is what
@@ -973,12 +981,14 @@ public record VarkaEmitOptions(
    * How many changes of a zone's offset a kernel's zone nodes follow inside one batch
    * ({@link VarkaEmitOptions#zoneForm}): {@link #ONE} has one offset for every row, and
    * {@link #STEPS_2} and {@link #STEPS_8} have a step for each of up to two or eight changes. A
-   * step that stands for no change does nothing ({@link VarkaBatchArgs#NEVER}).
-   * {@link #LADDER} is none of them: the evaluator takes one for each batch
+   * step that stands for no change does nothing ({@link VarkaBatchArgs#NEVER}). {@link #TABLE}
+   * reads each row's offset from a table of its zone ({@link VarkaZoneTable}), for a batch of any
+   * number of changes from 1900 to 2100, and has no steps. Only a {@link VarkaZoneNodes.ToLocal}
+   * has a table. {@link #LADDER} is none of them: the evaluator takes one for each batch
    * ({@link VarkaZoneLadder}).
    */
   public enum ZoneForm {
-    ONE(0), STEPS_2(2), STEPS_8(8), LADDER(-1);
+    ONE(0), STEPS_2(2), STEPS_8(8), TABLE(-1), LADDER(-1);
 
     private final int steps;
 
@@ -986,10 +996,11 @@ public record VarkaEmitOptions(
       this.steps = steps;
     }
 
-    /** The most changes a batch may span; {@link #LADDER} has no steps of its own. */
+    /** The most changes a batch may span; {@link #TABLE} and {@link #LADDER} have no steps. */
     public int steps() {
       if (steps < 0) {
-        throw VarkaErrors.illegalState(VarkaZoneLadder.LADDER_REASON);
+        throw VarkaErrors.illegalState(
+            this == TABLE ? VarkaZoneTable.NO_STEPS_REASON : VarkaZoneLadder.LADDER_REASON);
       }
       return steps;
     }
@@ -1004,6 +1015,14 @@ public record VarkaEmitOptions(
    * alone, {@link #MASKED_ADD} by adding the differences to them.
    */
   public enum ZoneStep { BLEND, MASKED_ADD }
+
+  /**
+   * Where the gathers of a table take their indices from ({@link VarkaEmitOptions#zoneIndex}).
+   * Under {@link #MAP} the driver writes those of the whole batch before the loops
+   * ({@link VarkaZoneIndexMap}), and under {@link #SPILL} each lane group stores its own beside its
+   * gathers. A node over a computed value spills under both: it has no column to write a map from.
+   */
+  public enum ZoneIndex { SPILL, MAP }
 
   /**
    * The AVX2 forms of {@code L2D} ({@code VarkaConversionLowering}). {@link #XOR_SPLIT}
@@ -1299,6 +1318,7 @@ public record VarkaEmitOptions(
       .mathPortCos(true)
       .zoneForm(ZoneForm.LADDER)
       .zoneStep(ZoneStep.BLEND)
+      .zoneIndex(ZoneIndex.MAP)
       .build();
 
   public VarkaEmitOptions {
@@ -1362,6 +1382,9 @@ public record VarkaEmitOptions(
     }
     if (zoneStep == null) {
       throw VarkaErrors.illegalArgument("zoneStep must not be null");
+    }
+    if (zoneIndex == null) {
+      throw VarkaErrors.illegalArgument("zoneIndex must not be null");
     }
     if (floatingFault == null) {
       throw VarkaErrors.illegalArgument("floatingFault must not be null");
@@ -1485,6 +1508,7 @@ public record VarkaEmitOptions(
       b.mathPortCos = mathPortCos;
       b.zoneForm = zoneForm;
       b.zoneStep = zoneStep;
+      b.zoneIndex = zoneIndex;
     return b;
   }
 
@@ -1578,6 +1602,7 @@ public record VarkaEmitOptions(
     private boolean mathPortCos;
     private ZoneForm zoneForm;
     private ZoneStep zoneStep;
+    private ZoneIndex zoneIndex;
 
     private Builder() {
     }
@@ -2022,6 +2047,11 @@ public record VarkaEmitOptions(
       return this;
     }
 
+    public Builder zoneIndex(ZoneIndex index) {
+      this.zoneIndex = index;
+      return this;
+    }
+
     public VarkaEmitOptions build() {
       return new VarkaEmitOptions(
           groupBudget,
@@ -2111,7 +2141,8 @@ public record VarkaEmitOptions(
           mathPortSin,
           mathPortCos,
           zoneForm,
-          zoneStep);
+          zoneStep,
+          zoneIndex);
     }
   }
 
@@ -2497,6 +2528,11 @@ public record VarkaEmitOptions(
   /** How every step of a zone node is written ({@link #zoneStep}). */
   public VarkaEmitOptions withZoneStep(ZoneStep step) {
     return toBuilder().zoneStep(step).build();
+  }
+
+  /** Where a table's gathers have their indices from ({@link #zoneIndex}). */
+  public VarkaEmitOptions withZoneIndex(ZoneIndex index) {
+    return toBuilder().zoneIndex(index).build();
   }
 
   public boolean isDefault() {
