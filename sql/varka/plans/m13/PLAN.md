@@ -2,7 +2,8 @@
 
 *Opened 31 December 2026, while milestone 9 runs. The owner set the theme the same day. No row
 starts before milestone 11 closes, because that milestone rebuilds the IR and two of the levels
-below describe it. The rows have letters; they get numbers when the milestone is near.*
+below describe it; question 1 asks for one exception, row A. The rows have letters; they get numbers
+when the milestone is near. The source was read at master `02b89ea45ce`.*
 
 ## 1. The question, and what "done" means
 
@@ -30,25 +31,27 @@ repository and written for its developers: `MAP.md` says where things live, `WAL
 
 - **G1. One way down.** *Done when* each expression of the deep set (2.2) can be followed from the
   overview to its assembly by links alone.
-- **G2. A way back up.** *Done when* every page below the overview names the page above it, and each
-  listing of the deep set says, for each of its instructions, which IR node it came from, or that
-  this is not known.
+- **G2. A way back up.** *Done when* every page below the overview names the page above it, and in
+  the listings of the deep set at least the share of instructions that row A fixes as a number leads
+  to an IR node. The others are marked as not known.
 - **G3. It cannot go out of date in silence.** *Done when* a change that moves an emitted kernel, a
-  linked source line or a domain fails a check until the pages are made again.
-- **G4. People understand it.** *Done when* three readers who know Spark and not Varka each spend 30
-  minutes and then explain, in their own words, how one expression runs and when it declines. What
-  they could not find is fixed or listed.
-- **G5. The pictures explain.** *Done when*, in the test of G4, the readers say what each figure of
-  levels 1 and 2 shows from the figure alone.
+  linked source line, a domain or a class that a hand-drawn figure shows fails a check here. A
+  record is then made again; a spec or a figure is changed by hand (2.6, 2.7).
+- **G4. People understand it.** *Done when* at least two of three readers who know Spark and not
+  Varka explain, after 30 minutes and in their own words, how one expression runs and when it
+  declines. What any of them could not find is fixed or listed.
+- **G5. The pictures explain.** *Done when*, before the reading of G4 and without the text, at least
+  two of the three readers state the point of each figure of levels 1 to 3. The point is written
+  down beforehand.
 - **G6. A reader can explore, and not only read.** *Done when* the reader steps through each
   expression of the deep set (2.2) one transformation at a time, each with its explanation, and
-  feeds it values of their own (2.5).
-- **G7. Agents understand it too.** *Done when* an agent with the public pages alone answers a fixed
-  list of questions about Varka, and the wrong answers are fixed or listed.
-
+  feeds it values of their own (2.5), unless the owner drops row K.
+- **G7. Agents understand it too.** *Done when* an agent with the public pages alone answers at
+  least 18 of 20 questions about Varka, which are written down before the pages are.
 - **G8. The spec comes first.** *Done when* two changes, a new expression and a new lowering of an
-  old one, were built from a spec merged before any code, each rule of theirs has a check, and the
-  owner has decided whether every later change works so (2.6, row M).
+  old one, were built from a spec merged before any code, the check of each of their rules was seen
+  to fail before the code, and the owner has decided whether every later change works so (2.6,
+  row M).
 
 ### 1.2 What is out
 
@@ -65,8 +68,8 @@ repository and written for its developers: `MAP.md` says where things live, `WAL
 | 1. Overview | What is Varka, and why is it fast? | by hand, one page |
 | 2. A query's path | What happens to my SQL? | by hand |
 | 3. Parts | What do the compiler, the emitter, the shape cache and the fallback do? | by hand, about ten pages |
-| 4. Expression | How does it work, when does it decline, how fast is it, what shows it is right? | generated |
-| 5. IR | Which steps does Varka compile it to? | generated |
+| 4. Expression | How does it work, when does it decline, how fast is it, what shows it is right? | from the spec files (2.6), rendered |
+| 5. IR | Which steps does Varka compile it to? | generated; for the deep set, compared with the spec |
 | 6. Source and bytecode | Which class does Varka emit, and which lines of Varka wrote it? | generated |
 | 7. Assembly | Which instructions run? | generated on GitHub's runners |
 
@@ -75,8 +78,10 @@ or three sentences, and the links down come after it.
 
 ### 2.2 Which expressions get which levels
 
-- **Every row of `coverage.json`** gets levels 4 and 5. What level 4 says is there already: the
-  domain, the note and what verified it are fields of a row, and a benchmark's results are files.
+- **Every row of `coverage.json`** gets levels 4 and 5. The domain, the note and what verified it
+  are fields of a row today. Two things are missing: which benchmark case times a row, and a dump of
+  a condition as a filter, since the emit dump compiles it as a projection only. Row B adds both. A
+  row that no benchmark times says "not measured".
 - **A deep set of about twenty** gets all seven, with a text by hand on why the kernel looks as it
   does. The set is chosen so that each lowering that matters appears once: a division by a
   constant, a guard, a null mask, a narrowing, a time zone's table, a choice, and so on.
@@ -85,20 +90,29 @@ Pages that all look alike teach nothing. That is why the text by hand goes to a 
 
 ### 2.3 How a link goes up
 
-Half of it exists. Each IR node is emitted under a line number of its own, and the class carries the
-key that turns a line back into its node, with the plan fragment it was compiled from
-(`VarkaDebugInfo`). So a bytecode instruction already leads to its node and to the query.
+A part of it exists. Each IR node is emitted under a line number of its own, and the class carries
+the key that turns a line back into its node (`VarkaDebugInfo`). So a bytecode instruction already
+leads to its node.
 
-What is new is the step from an instruction of the CPU to that line. The JDK's assembly listing
-names a method and a bytecode index beside an instruction. **Not checked:** how many instructions of
-a hot loop keep one after C2 has moved and merged them. Row A measures it, and G2 stands as written
-only if most do. The listing says so where a position is lost.
+Four links are new, and row N builds the first three:
+
+- **From a node to its part of the SQL.** The compiler keeps no such map. In production the class
+  names only the hash of its shape.
+- **From a node to the line of Varka that emits it.**
+- **Spark's own forms**, its tree and the Java it generates, beside Varka's. No tool prints them
+  together today.
+- **From an instruction of the CPU to a line of the class.** The JDK's assembly listing names a
+  method and a bytecode index beside an instruction. **Not checked:** how many
+  instructions of a hot loop keep one after C2 has moved and merged them. Row A measures it.
 
 ### 2.4 What a listing must say about itself
 
 Assembly depends on the CPU, the vector width and the JDK's build. Each listing names all three, the
 commit and the command that makes it again. Three hosts are enough: AVX2, AVX-512 and Arm. A time is
 quoted only from a committed results file, as `dev/varka_quote_check.py` demands.
+
+The pages' inputs, which are the spec files, the records and the figures, are committed here, so
+that a pull request can see them go stale. The site is built from them.
 
 ### 2.5 The interactive book
 
@@ -116,7 +130,10 @@ playground, with four things to do on it:
 Points 1, 2 and 4 show **recorded** output, made by the generator, so the book is static files and
 needs no server. Point 3 needs something that computes in the browser: a small interpreter of the
 IR in JavaScript. It shows values and never speed. It is a second meaning of the IR, so it can be
-wrong; a check runs it against `VarkaReferenceEvaluator` on the same rows, node by node.
+wrong. A check compares the value and the null of each node with `VarkaReference`, the tests'
+reference, run on each subtree. The reference knows no declined batch, so a decline is compared with
+what the emitted kernel returns. The interpreter covers the nodes of the deep set alone, and a node
+that JavaScript cannot give bit for bit, such as some math, shows recorded rows.
 
 A typed expression that is not among the recorded ones needs Varka itself. The local tool (row G)
 does that on the reader's machine, in the same page. Every page also reads well with scripts off
@@ -129,17 +146,22 @@ of text, and a page shows which is which:
 
 | kind | what it holds | who writes it | what holds it true |
 | :--- | :--- | :--- | :--- |
-| **Spec** | what must be: the forms accepted, the domain, when a batch declines, the IR it lowers to, the promises (no allocation, vector code at each width), how it is shown right | a person or an agent, before the code | each rule has an id, and at least one test, proof or pin names that id |
+| **Spec** | what must be: the forms accepted, the domain, when a batch declines, the IR it lowers to, the promises (no allocation, vector code at each width), how it is shown right | a person or an agent, before the code | each rule has an id, and at least one test, proof or pin names that id and fails without it |
 | **Record** | what is: the bytecode, the assembly, the timings | the generator | made again from the code; nobody edits it |
 
 Levels 1 to 3 are spec in prose, with ids on the rules that can be checked. Level 4 is a spec in a
-form that a program reads, one file an expression, with its text beside it. Level 5 has both: the
-IR that the spec asks for and the one that was compiled, which must be equal. Levels 6 and 7 are
-records.
+form that a program reads, one file for each Catalyst class or family, with its text beside it.
+Level 5 is a record, but for the deep set, whose spec also says which IR is wanted; the two must be
+equal. Levels 6 and 7 are records. Making the pages again renews a record and never settles a
+disagreement with a spec.
 
 **One fact has one home.** Today the row of an expression is written in `VarkaCoverageSuite`, and
 `coverage.json` and the tables of `docs/sql-varka.md` are rendered from it. That turns round: the
-suite reads the spec files, and the same tables come out.
+suite reads the spec files, and the same tables come out. What the files hold is the SQL, the note,
+the domain and how a row is verified. A domain names the constant of the code and does not copy it.
+What the suite reads from the compiler stays computed: the Catalyst classes, the casts, the switches
+and the form of the math. A tree that SQL cannot spell stays in Scala, under a name that the spec
+cites.
 
 **Spark stays above the spec for answers.** What a row must return is what vanilla Spark returns.
 The spec says it in words, and the comparison with Spark checks it.
@@ -147,9 +169,11 @@ The spec says it in words, and the comparison with Spark checks it.
 **How a change goes, once the switch is made:**
 
 1. The spec changes in a pull request of its own, or in the first commit. Its new rules have no
-   check yet, and are listed as open.
+   check yet, and a new form does not compile yet. Both are marked **open**: shown as not yet
+   supported, left out of the check that every documented expression compiles, and counted.
 2. The tests are written from the rules, and fail.
-3. The code is written until they pass. No rule of the change may stay open.
+3. The code is written until they pass. The marks go. No rule of the change may
+   stay open.
 4. The records are made again.
 
 A task's plan file keeps its place. It says how and why a change is made, and is history once
@@ -167,32 +191,36 @@ At levels 1 to 3 the picture carries the page, and the text explains the picture
 | 4. Expression | the lanes of one step, a number line of the domain with what is declined, a chart of the timings |
 | 5 to 7 | the IR as a tree, with the same part marked in the code and the assembly (2.5) |
 
-- **One visual language.** A lane, a mask, a null, a batch and a decline look the same on every page.
-  A key on the first page shows them. Row A draws them, and the owner approves them before others
-  use them.
-- **Drawn from data where there is data.** The tree, the lanes, the number line and the charts are
-  made by the generator, so they are records (2.6) and cannot show an old kernel. The map and the
-  figures of the parts are drawn by hand, as SVG in the repository.
-- **For everyone.** Colour never carries a meaning alone, every figure has a text that says the same,
-  dark mode works, and an animation has a still form and can be stopped.
+- **One visual language.** A lane, a mask, a null, a batch and a decline look the same on every
+  page. A key on the first page shows them. Row A draws them, and the owner approves them before
+  others use them.
+- **Drawn from data where there is data.** The tree, the lanes and the charts are made by the
+  generator, so they are records (2.6). A chart names the commit its timings were measured at. A
+  domain that is one range is a number line; any other is shown as its condition.
+- **Drawn by hand elsewhere**, as SVG in the repository: the map and the figures of the parts. Each
+  lists the classes it shows, and a change to one of them fails a check until the figure is changed
+  or marked as looked at.
+- **For everyone.** Colour never carries a meaning alone, every figure has a text that says the
+  same, dark mode works, and an animation has a still form and can be stopped.
 
 ## 3. Rows
 
 | row | what | after | size |
 | :--- | :--- | :--- | :--- |
-| A | **One example through all levels**, `hour(ts)`, from `WALKTHROUGH.md`'s `hour(t)`. It measures 2.3 and shows the format, with the steps of 2.5 and the visual language of 2.7 | milestone 11 (question 1) | medium |
+| A | **One example through all levels**, the `hour(t)` of `WALKTHROUGH.md`, over a `TIME`. It measures 2.3 and shows the format, with the steps of 2.5 and the visual language of 2.7 | milestone 11 (question 1) | medium |
 | B | The generator: levels 4 and 5 from the spec files, the emit dump, the proofs and the results; step 1 of item 159 | A, L | large |
-| C | Levels 6 and 7: the emitted class, links to source lines, assembly from three hosts | A, B | large |
-| D | The checks: links, stale pages, and a moved kernel | B | medium |
+| C | Levels 6 and 7: the emitted class, links to source lines, assembly from three hosts | B, N | large |
+| D | The checks of G3: links, stale pages, a moved kernel, a figure whose class changed | B, C | medium |
 | E | The overview, a query's path and the parts, with the map and the figures of 2.7 | A | medium |
 | F | The texts of the deep set | C, E | large |
-| G | A local tool: any expression in, its pages out; step 2 of item 159 | J | medium |
+| G | A local tool: any expression in, its pages out; step 2 of item 159, on the owner's word | J | medium |
 | H | The readers' test and the agents' test, and the fixes | D, E, F, J, K, M | medium |
 | I | The post, and the close | H | small |
-| J | The interactive page of 2.5: the steps, the marks across forms, the comparison | B, C | large |
+| J | The interactive page of 2.5: the steps, the marks across forms, the comparison | B, C, N | large |
 | K | Values in the browser: the interpreter of the IR and its check | B, J | large |
-| L | The spec's form: a file an expression, ids on rules, the check that each id is named by a test, proof or pin; the coverage rows moved into it | A | large |
+| L | The spec's form: a file for each class or family, ids on rules, the check that each id is named by a test, proof or pin; the coverage rows moved into it | A | large |
 | M | The trial of G8: a new expression and a new lowering, spec first | D, L | medium |
+| N | The links of 2.3: from a node to its SQL and to the line that emits it, and Spark's forms beside Varka's | A | large |
 
 ## 4. Risks
 
@@ -205,13 +233,13 @@ At levels 1 to 3 the picture carries the page, and the text explains the picture
   lanes of recorded rows, and G6 loses the reader's own values.
 - **G2 may be out of reach** where C2 loses positions (2.3). Row A says so before anything is built
   on it.
-
 - **A spec that nobody checks is worse than none**, because it is believed. A rule without a check
   is shown as open on its page and counted.
-- **Figures by hand get old** as prose does. Each names the parts it shows, and a change to one of
-  them asks for a look at the figure.
-- **Moving about 1,260 rows into spec files** touches what every branch in flight edits. It is one
-  mechanical change, made when no other expression work is open.
+- **Figures by hand get old** as prose does. The check of 2.7 asks for a look, and cannot tell a
+  good look from a quick one.
+- **Moving about 1,260 rows into spec files** touches what every branch in flight edits. Many
+  are made by functions, and some by hand in Scala, so it is no mechanical change. It is made when
+  no other expression work is open.
 
 ## 5. Questions for the owner
 
