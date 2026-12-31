@@ -493,7 +493,7 @@ public final class VarkaOperandRange {
   /** The first day of the period that holds {@code day}, both int32 days since the epoch. */
   private static long firstDay(long day, TruncLevel level) {
     // An end past int32 is unknown already, and could be past a LocalDate too.
-    LocalDate date = LocalDate.ofEpochDay((int) day);
+    LocalDate date = LocalDate.ofEpochDay(toInt(day));
     LocalDate first = switch (level) {
       case YEAR -> date.withDayOfYear(1);
       case MONTH -> date.withDayOfMonth(1);
@@ -537,7 +537,12 @@ public final class VarkaOperandRange {
   /** {@code day} moved by {@code months}, both int32; the answer may be past int32. */
   private static long plusMonths(long day, long months) {
     // An end past int32 is unknown already, and could be past a LocalDate too.
-    return LocalDate.ofEpochDay((int) day).plusMonths((int) months).toEpochDay();
+    return LocalDate.ofEpochDay(toInt(day)).plusMonths(toInt(months)).toEpochDay();
+  }
+
+  /** {@code value}, or the end of int32 that it is past. */
+  private static int toInt(long value) {
+    return Math.clamp(value, Integer.MIN_VALUE, Integer.MAX_VALUE);
   }
 
   /** {@code divisor} is 0 where the literals are not those of a floor remainder. */
@@ -643,6 +648,12 @@ public final class VarkaOperandRange {
     return node.getClass().getSimpleName() + "/" + node.laneType();
   }
 
+  // An operation's argument is an int, and this one is read back only as an index of LEVELS.
+  @SuppressWarnings("EnumOrdinal")
+  private static int indexOf(TruncLevel level) {
+    return level.ordinal();
+  }
+
   /** Appends the operations of {@code node}, or names what has no rule. */
   private static @Nullable String walk(VarkaVectorIR node, Walk out) {
     LaneType lane = node.laneType();
@@ -741,7 +752,7 @@ public final class VarkaOperandRange {
       case TruncDate n -> {
         String name = walk(n.days(), out);
         if (name == null) {
-          name = out.emit(Op.TRUNC, n.level().ordinal(), 0);
+          name = out.emit(Op.TRUNC, indexOf(n.level()), 0);
         }
         yield fitted(name, lane, out);
       }
