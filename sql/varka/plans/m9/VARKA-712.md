@@ -191,7 +191,7 @@ None: no emitted code changes.
 | `sql/varka/plans/m9/VARKA-712.md` | 712a, 712b | section 9 |
 | `sql/catalyst/src/test/java/.../varka/VarkaHostIsaSuite.java` | 712b | the aarch64 read |
 | `sql/catalyst/src/test/java/org/apache/spark/sql/VarkaDecimalRemainderAllocationSuite.java` | 712b | the reason it stays on x86 |
-| `sql/catalyst/src/test/java/.../varka/VarkaLongRangeAllocationSuite.java` | 712b | the Arm run |
+| `sql/catalyst/src/test/java/.../varka/VarkaLongRangeAllocationSuite.java` | 712b, 712c | the Arm run |
 | `.github/workflows/varka-sweeps.yml`, `dev/varka_matrix_report.py`, `dev/varka_bin_units_test.py` | 712b | a share's summary, its real failures only |
 | `.github/workflows/varka-width-audit.yml`, `VarkaWidthAuditSuite.scala` | 712b | a failure named in the summary, every check run |
 
@@ -238,7 +238,8 @@ No benchmark. The measured quantities are the first run's job times and results.
 ## 8. Sequencing
 
 Two parts. 712a first; 712b after its first run, on its result. Question 3 (an Arm benchmark) is
-not a part.
+not a part. *31 December 2026:* a third, 712c, after 712b: the guard of a test that row 811 added
+to a suite of 712b's (section 9).
 
 ### 8.1 Part 712a, the build sheet
 
@@ -612,7 +613,8 @@ GitHub's Arm runner is no longer one core. The suites below ran on the N2, but f
 | `VarkaAvx2SelectSuite`, `VarkaShapeCacheSuite` | b063, b059 | passed |
 
 The masked form read no allocation at all, so on this core C2 compiles it. Whether the pass should
-take it there is a question of speed that nobody has asked.
+take it there is a question of speed, which the Arm run of `VarkaLongRangeBenchmark` that row 811
+still owes can answer (`VARKA-811.md` 9.7).
 
 The width audit's Arm job says now what it hid. In run
 [52996711274](https://github.com/vecbricks/varka/actions/runs/52996711274) (31 December,
@@ -627,11 +629,21 @@ weekly run of 2 January 2027 is the first with 712b in it.
 
 Row 811 added a third test to `VarkaLongRangeAllocationSuite` after 712b was written: the default
 pass over words all live, all null and mixed. It cancels off x86 with "UseAVX is an x86 flag", the
-reason that 712b took from the other two, since the suite's flags are ignored on Arm and the host has
-its two long lanes. The guard is now the suite's own, on the width alone. On Arm the default pass
+reason that 712b took from the other two. Of the suite's flags `UseAVX` alone is ignored on Arm;
+`MaxVectorSize=16` gives a wider host two long lanes, and the runner's hosts have two. The guard is
+now the suite's own, on the width alone. On Arm the default pass
 skips nulls without a mask, the form that the batches of different kinds hold to the same bound
 there, so I expect it to pass. No Arm run of it has been made: the `isa=arm` bins of its matrix are
-the first.
+the first, and must be green before it merges.
+
+**Seen and not changed.** The same guard cancels more tests on Arm: the copy of 8-byte rows
+(`VarkaCompactLongsAllocationSuite` and its wide twin) and the two of
+`VarkaZoneBatchAllocationSuite`. The wide twin and the zone suite ask for four long lanes and would
+cancel there on the width. The copy at two lanes could run, and whether C2 lowers it on Arm is not
+known, so taking that guard away is a test of its own. And the third test above makes 125 calls of
+each kind of batch in a round, against 1000 in the test of the mixed batches, so an object of 32
+bytes in one kind alone would stay under its bound on any architecture. Both are for the next
+change of those suites.
 
 ## 10. Questions for the owner
 
