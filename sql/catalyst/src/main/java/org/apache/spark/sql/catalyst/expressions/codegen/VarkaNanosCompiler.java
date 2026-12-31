@@ -432,8 +432,9 @@ final class VarkaNanosCompiler {
       case Cast c when c.child().dataType() instanceof StringType ->
           "CAST(STRING AS " + c.dataType().sql()
               + "): a STRING side is out by the owner's decision of 14 October 2026";
-      case Cast c -> VarkaZonedDeclines.notYet(
-          "CAST(" + c.child().dataType().sql() + " AS " + c.dataType().sql() + ")", 674);
+      // One from TIME, which the optimizer rewrites to a call before a query is compiled.
+      case Cast c -> "CAST(" + c.child().dataType().sql() + " AS " + c.dataType().sql()
+          + "): no kernel makes a nanosecond timestamp of this cast as it stands";
       case If _, CaseWhen _, Greatest _, Least _ -> VarkaZonedDeclines.notYet(
           e.nodeName() + " of a nanosecond timestamp", 699);
       default -> VarkaZonedDeclines.notYet(e.nodeName() + " of a nanosecond timestamp", 675);

@@ -63,6 +63,13 @@ class VarkaNanosCastsSuite extends VarkaNanosTable {
       checkPairs(for ((kind, _) <- kinds; to <- precisions)
         yield s"CAST(CAST(tm AS TIMESTAMP_$kind($to)) AS TIME(9))")
     }
+    // The date itself, and a TIME of fewer digits: against the date the query reads.
+    inEachZone {
+      checkAnswers(for ((kind, _) <- kinds;
+          e <- Seq("datediff(CAST(tm AS TIMESTAMP_%s(9)), current_date())",
+            "CAST(CAST(CAST(tm AS TIME(6)) AS TIMESTAMP_%s(9)) AS TIME(9))"))
+        yield e.format(kind))
+    }
   }
 
   test("every count of nanoseconds within a microsecond is floored as Spark floors it") {

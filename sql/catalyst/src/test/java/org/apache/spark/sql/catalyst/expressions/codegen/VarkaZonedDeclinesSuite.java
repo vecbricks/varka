@@ -44,6 +44,7 @@ import org.apache.spark.sql.catalyst.expressions.TryEval;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaAdmission;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaFamily;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaKernelPlan;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMatrixRuns;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaSqlResolve;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaSuite;
@@ -235,13 +236,18 @@ public final class VarkaZonedDeclinesSuite {
   }
 
   @Test
-  @DisplayName("a cast from a TIMESTAMP to a nanosecond timestamp names row 674")
-  void nanosecondCastsName674() {
+  @DisplayName("a cast from a TIMESTAMP to a nanosecond timestamp fuses, and under "
+      + "an expression that cannot take it the reason names that")
+  void nanosecondCasts() {
     Attribute ts = column("ts");
     for (DataType nanos : List.of(new TimestampLTZNanosType(9), new TimestampNTZNanosType(9))) {
-      Expression to = new Cast(ts, nanos, Option.empty(), EvalMode.LEGACY());
+      Expression to = new Cast(ts, nanos, Option.apply("UTC"), EvalMode.LEGACY());
+      // A width that counts no long lanes stores no second word.
       outcome(to).ifPresent(why ->
-          assertEquals(later("CAST(TIMESTAMP AS " + nanos.sql() + ")", 674), why));
+          assertTrue(why.startsWith(VarkaKernelPlan.NO_BAKED_LONG_LANES), why));
+      assertEquals(
+          Optional.of(VarkaZonedDeclines.nanosOperand("CAST(TIMESTAMP AS " + nanos.sql() + ")")),
+          VarkaZonedDeclines.reason(to));
     }
   }
 
