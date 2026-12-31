@@ -73,7 +73,8 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaZoneNodes.To
  * instant outside the table is clamped into it no edit can break: {@code zone_bucket.smt2} proves
  * that the clamp is needed, and here such a row gets the offset of a bucket that is not its own.
  */
-@VarkaSuite
+// A lane count forced by the option matrix puts two vector species into one kernel here.
+@VarkaSuite(ownJvm = true)
 public final class VarkaZonePlantedFaultSuite {
 
   private static final long MICROS = VarkaZoneKernels.MICROS;
