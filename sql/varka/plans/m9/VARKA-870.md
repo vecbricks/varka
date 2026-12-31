@@ -277,20 +277,22 @@ What says so, none of it a profile:
 - **It is in the copy.** The projections that make the same comparison and write a validity cost the
   same with nulls: `greatest(ntz, ntz2)` reads 7.2 without and 7.3 with them. So the scan, the reads
   of validity and the kernel are not it. The consumer does nothing for each row: the project
-  above the filter forwards a column, and `noop`'s columnar writer drops the batch. The counters and
+  above the filter computes nothing and forwards its column (`VarkaProjectExec.forwardedOrdinals`), and `noop`'s columnar writer drops the batch. The counters and
   the vectors allocated are per batch.
 - **The change took 13 to 15 ns off the filter without nulls and 0.4 to 2.9 off the other**, though
   both had the same slow copy before it. The new copy is slow with nulls only.
 - **The 4-byte copy makes the same call and shows it, by the lane group.** `INT filter CAST(i AS
   BOOLEAN)`, one column, on an EPYC 7763 with 25.0.5.1: 9.1 without nulls and 11.0 with them at 8
   lanes (`VarkaIntegralCastBaselineBenchmark-jdk25-runner-epyc7763-2-results.txt`), 10.2 and 14.3 at
-  4 (`VarkaIntegralCastBaselineBenchmark-jdk25-runner-epyc7763-128bit-2-results.txt`). Both are about 16 ns a call. With 25.0.5+8 a filter on two `DATE`
+  4 (`VarkaIntegralCastBaselineBenchmark-jdk25-runner-epyc7763-128bit-2-results.txt`). Both
+  are about 16 ns a call: seven rows in eight are kept, so either section copies, and every lane
+  group makes the call. With 25.0.5+8 a filter on two `DATE`
   columns read 15.2 without nulls and 14.2 with them: no such cost
   (`VarkaBooleanOutputBenchmark-jdk25-runner-epyc7763-results.txt`).
 - **The sum.** `ts < ts2` copies two columns, four rows a group, and with nulls 87 groups in a hundred
   keep a row: 0.43 calls a row. At 16 ns a call that is 7 ns a row, and at 29 it is 12, all that
-  the copy with nulls seems to cost over the one without. The int filter keeps nearly every row, so its
-  calls overlap; here the mispredicted branches of a random selection may stop that. The part between
+  the copy with nulls seems to cost over the one without. The int filter drops one row in eight at
+  a fixed place, which predicts well, so its calls overlap; here the mispredicted branches of a random selection may stop that. The part between
   7 and 12 is not shown by anything read.
 
 **The fix is 3.3.** It is written on `varka-870-null-copy`, compiled nowhere yet and not measured.
@@ -329,16 +331,18 @@ elsewhere and a profile is next. On the code before the fix it must show the shi
 cost of the call.
 
 **Owed for the fix.** First the pair, on any CPU, `<n>` being the pull request and `base` the commit
-before the fix, so that nothing else is in the difference; then the same on Arm.
+before the fix, so that nothing else is in the difference; then a CPU with AVX-512, and Arm.
 
 ```
 pair() { gh workflow run benchmark.yml -R vecbricks/varka --ref master -f pr=<n> -f pair=true \
   -f base=67b2dde82f1 -f rounds=5 -f generate-tpcds=false "$@"; }
-pair -f class=VarkaTimestampBaselineBenchmark,VarkaBooleanOutputBenchmark,VarkaTwoLaneLongBenchmark
+pair -f class=VarkaTimestampBaselineBenchmark,VarkaBooleanOutputBenchmark
+pair -f class=VarkaTwoLaneLongBenchmark,VarkaIntegralCastBaselineBenchmark
+pair -f class=VarkaTimestampBaselineBenchmark -f expected-cpu="AMD EPYC 9V45"
 pair -f class=VarkaTwoLaneLongBenchmark -f runner=ubuntu-24.04-arm
 ```
 
-A pair run takes no JVM option, so at 128 bits `VarkaBooleanOutputBenchmark` is run by itself on both
+A pair run takes no JVM option, so at 128 bits `VarkaIntegralCastBaselineBenchmark` is run by itself on both
 commits, on the EPYC 7763, with `-XX:MaxVectorSize=16`. The six runs on the EPYC 7763 above are
 better dispatched after the fix is merged. No class times a filter that keeps rows with a null, so
 the third way of 3.3 has tests and no reading.

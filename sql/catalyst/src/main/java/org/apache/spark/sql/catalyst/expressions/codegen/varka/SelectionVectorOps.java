@@ -19,7 +19,6 @@ package org.apache.spark.sql.catalyst.expressions.codegen.varka;
 
 import java.lang.foreign.MemorySegment;
 import java.lang.foreign.ValueLayout;
-
 import javax.annotation.Nullable;
 
 import jdk.incubator.vector.IntVector;

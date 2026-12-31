@@ -195,7 +195,8 @@ entries and rows 654 and 661 add the new types.
     surface against the newest stock Spark release is committed for the post. The nanosecond
     `TIMESTAMP_LTZ` sections meet the same bars in phase 2. The bars are the owner's (decision
     9). *31 December 2026:* the owner decided that the bar of twice the row path's rate holds in every
-    zone, for the comparison filters of row 870 (`VARKA-870.md` 9.1).
+    zone, not only under daylight saving. Of the sections timed in more than one zone it adds the
+    comparison filters under UTC and +01:00, which miss it with nulls (`VARKA-870.md` 9.1).
 11. Rows 590, 680 and 681, which decision 14 added, meet their own done-when.
 
 ### 1.3 Out of scope
