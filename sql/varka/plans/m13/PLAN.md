@@ -151,8 +151,9 @@ shows recorded rows.
 A typed expression that is not among the recorded ones needs Varka itself. A service of ours runs it
 (2.8). The local tool (row G) does the same on the reader's own machine, in the same page, with none
 of the service's limits on time, memory and number, and nothing sent away. The gates of 2.8 are the
-tool's own; on one's own machine they can be switched off. Every page also reads well with scripts
-off and on paper, which is also how agents read it.
+tool's own. Who starts it on their own machine can switch them off, by an argument of the start and
+in no other way: no request can do it, and the service is never started so (row O tests both). Every
+page also reads well with scripts off and on paper, which is also how agents read it.
 
 ### 2.6 The documents as the one source of truth
 
@@ -368,7 +369,7 @@ owner of the project pays, or says who does.
 | L | The spec's form: a file for each class or family, ids on rules, the check that each id is named by a test, proof or pin; the coverage rows moved into it. | A, milestone 11 | large |
 | M | The trial of G8: a new expression and a new lowering, spec first | D, L | medium |
 | N | The links of 2.3: from a node to its SQL and to the line that emits it, and Spark's forms beside Varka's | A, milestone 11 | large |
-| O | **The service of 2.8, built and attacked, and open to nobody.** The front with its queue, limits and kept answers; the sandbox image; the page's field and what it says when the service is off; a test for each limit and each wall, with an input made to break it, a function named by `IDENTIFIER` among them; the seconds and the memory of a request; a security review by somebody who did not build it; two offers with the measured load. It runs on the builder's machine and on GitHub's runners, so it needs no account | G | large |
+| O | **The service of 2.8, built and attacked, and open to nobody.** The front with its queue, limits and kept answers; the sandbox image; the page's field and what it says when the service is off; a test for each limit and each wall, with an input made to break it, a function named by `IDENTIFIER` and a request that tries to switch the gates off among them; the seconds and the memory of a request; a security review by somebody who did not build it; two offers with the measured load. It runs on the builder's machine and on GitHub's runners, so it needs no account | G | large |
 | P | **The service opened.** The account, the caps, the address, the log's rules, the abuse address and the person who keeps it, as the owner chose them. **Row O's tests of the walls and limits run again on the provider**, since the sandbox, the closed network and the kill from outside are the provider's there; both caps are tried with a low value; the security review reads the provider's settings. Then a week for invited readers, then the public; the switch tried in both ways | O; the owner's seven choices of 2.8 | medium |
 
 ## 4. Risks
