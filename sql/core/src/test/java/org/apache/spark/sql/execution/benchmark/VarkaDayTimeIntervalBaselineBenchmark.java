@@ -44,8 +44,9 @@ import org.apache.spark.sql.execution.VarkaSessionEmit;
  * it, and the projected blend {@code CASE WHEN dt > dt2 THEN dt ELSE dt2 END}, {@code WHOLE} on
  * every host. The fused sections are {@code WHOLE} in the list below: {@code dt + dt2 - dt},
  * {@code abs(dt)}, {@code dt * 3}, {@code dt * 1.5}, {@code dt / 24},
- * {@code dt / 1.5}, {@code dt / 2}, {@code extract(DAY FROM dt)}, {@code extract(HOUR FROM dt)},
- * the four fields together, {@code CAST(dt AS INTERVAL HOUR)} and both forms of
+ * {@code dt / 1.5}, {@code dt / 2}, {@code dt / 7}, {@code extract(DAY FROM dt)},
+ * {@code extract(HOUR FROM dt)}, the four fields together,
+ * {@code CAST(dt AS INTERVAL HOUR)} and both forms of
  * {@code make_dt_interval}; the committed results files
  * name the head they were run on.
  *
@@ -62,8 +63,8 @@ import org.apache.spark.sql.execution.VarkaSessionEmit;
  * class, so that its fusion cannot turn a baseline section into a fused one unnoticed. A section
  * is {@code NONE} when no Varka node plans it and {@code WHOLE} when no row operator evaluates
  * any of it. The projections row 103 fuses are {@code WHOLE} where the host admits them, the
- * checked ones, {@code dt / 24}, {@code dt / 1.5} and the cast to whole hours on a four-lane
- * host only (below), and the other projections but the blend control are {@code NONE}.
+ * checked ones, {@code dt / 24}, {@code dt / 1.5}, {@code dt / 7} and the cast to whole hours on
+ * a four-lane host only (below), and the other projections but the blend control are {@code NONE}.
  * The extracts of the hour and of all four fields together are {@code WHOLE} too: the hour
  * narrows a day-time remainder to the byte lane, and each field has no check. The filter
  * {@code extract(HOUR FROM dt) >= 12} is {@code NONE} at both densities: its condition is not
@@ -80,7 +81,7 @@ import org.apache.spark.sql.execution.VarkaSessionEmit;
  * {@code abs(dt)}, {@code dt * 3} and both forms of {@code make_dt_interval} are {@code NONE}
  * there too, and so are {@code dt / 24} and
  * {@code dt / 1.5}, whose quotients divide by a long constant twice (VARKA-710), as
- * {@code CAST(dt AS INTERVAL HOUR)} does. The filter
+ * {@code CAST(dt AS INTERVAL HOUR)} does, and {@code dt / 7}, whose dividend is guarded. The filter
  * control is thus the 256-bit control: its title, a label of the committed results, still says
  * it fuses, but under the refusal it is {@code NONE} and its kernel check is not made. The blend
  * control is the one the refusal never touches, since it makes no check: it is {@code WHOLE},
