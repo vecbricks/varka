@@ -162,7 +162,7 @@ public final class VarkaExpressionCompiler {
    * vector mask (VARKA-104, {@code DeclineSink.declinesTwoLaneChecks}), and the checked day-time
    * interval arithmetic measured slower there (VARKA-612), the forms of VARKA-710 (a day-time
    * interval divided by a literal whose reciprocal's denominator is not a power of two,
-   * {@code make_timestamp_ntz} over a date that is not a literal), a {@code TIMESTAMP_NTZ}
+   * {@code make_timestamp_ntz} over a date that is not a literal), a timestamp of either type
    * cast to a {@code TIME} below microsecond precision (VARKA-709) and a day-time interval cast
    * to {@code BIGINT} at a sub-day end field (VARKA-729), and the forms of VARKA-798
    * ({@code signum} of a {@code DOUBLE}, the ANSI cast of a {@code DOUBLE} to {@code INT},

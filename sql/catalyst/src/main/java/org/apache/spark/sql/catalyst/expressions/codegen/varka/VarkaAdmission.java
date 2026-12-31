@@ -27,7 +27,7 @@ import java.util.Set;
  * baselines measured slower - a checked {@code BIGINT} operation (VARKA-104) and the day-time
  * interval arithmetic (VARKA-612), the forms of VARKA-710 (a day-time interval divided by a literal
  * whose reciprocal's denominator is not a power of two, {@code make_timestamp_ntz} over a date that
- * is not a literal) and a {@code TIMESTAMP_NTZ} cast to a {@code TIME} below microsecond precision
+ * is not a literal) and a timestamp of either type cast to a {@code TIME} below the microsecond
  * (VARKA-709), and a day-time interval cast to {@code BIGINT} at a sub-day end field (VARKA-729),
  * and the forms of VARKA-798 ({@code signum} of a {@code DOUBLE}, the ANSI cast of a {@code DOUBLE}
  * to {@code INT}, {@code ym * x}, {@code dt / x} and {@code dt * x} at level 3) - are refused on
@@ -47,7 +47,7 @@ import java.util.Set;
  *        overflow test is a long-lane mask that host does not lower either (VARKA-104,
  *        VARKA-612) and the forms of VARKA-710 (a day-time interval divided by a literal whose
  *        reciprocal's denominator is not a power of two, {@code make_timestamp_ntz} over a date
- *        that is not a literal) and a {@code TIMESTAMP_NTZ} cast to a {@code TIME} below
+ *        that is not a literal) and a timestamp of either type cast to a {@code TIME} below
  *        microsecond precision (VARKA-709), and a day-time interval cast to {@code BIGINT} at a
  *        sub-day end field (VARKA-729), and the forms of VARKA-798, are left to the row engine;
  *        the projection compile reads the checks through

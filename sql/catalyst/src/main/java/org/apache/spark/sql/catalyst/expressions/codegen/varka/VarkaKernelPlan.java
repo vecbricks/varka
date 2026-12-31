@@ -566,7 +566,7 @@ public final class VarkaKernelPlan {
    * operation and the day-time interval arithmetic ({@code VarkaIntervalCompiler.twoLaneMeasured},
    * VARKA-612), the day-time quotient by a literal whose reciprocal's denominator is not a power
    * of two and {@code make_timestamp_ntz} over a date that is not a literal (VARKA-710), and a
-   * {@code TIMESTAMP_NTZ} cast to a {@code TIME} below microsecond precision (VARKA-709), so
+   * timestamp of either type cast to a {@code TIME} below microsecond precision (VARKA-709), so
    * that a family not measured there keeps fusing.
    */
   private static Optional<Refusal> hostRefusal(List<VarkaVectorIR> roots, VarkaKernelPlan plan) {

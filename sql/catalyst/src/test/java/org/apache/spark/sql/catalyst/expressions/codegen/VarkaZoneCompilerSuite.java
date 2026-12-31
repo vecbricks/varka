@@ -1731,6 +1731,12 @@ public final class VarkaZoneCompilerSuite {
         new ToInstant(new ToLocal(INSTANT, 0), 1, Resolve.EARLIER), 2)), kernel.outputs());
     assertEquals(List.of("America/Los_Angeles", "Asia/Kathmandu", "Europe/Amsterdam"),
         kernel.zones());
+    // With no source zone the session's is read twice, by the cast and as the source.
+    var fromSession = compiled(List.of(VarkaSqlResolve.parse(
+        "convert_timezone('Europe/Amsterdam', ts)", COLUMNS)), VarkaMatrixRuns.BASE, Set.of());
+    assertEquals(List.of(new ToLocal(
+        new ToInstant(new ToLocal(INSTANT, 0), 0, Resolve.EARLIER), 1)), fromSession.outputs());
+    assertEquals(List.of("America/Los_Angeles", "Europe/Amsterdam"), fromSession.zones());
   }
 
   @Test
