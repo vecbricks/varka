@@ -320,7 +320,7 @@ class VarkaCachedRangeSuite extends QueryTest with SharedSparkSession with Varka
 
   test("a statistics row that gives no range for the vector's rows makes a plain vector") {
     withVector(4) { vector =>
-      def column(row: InternalRow, ordinal: Int = 0) =
+      def column(row: InternalRow, ordinal: Int = 0): ArrowColumnVector =
         VarkaRangedArrowColumnVector.of(vector, row, ordinal)
 
       def isPlain(row: InternalRow, ordinal: Int = 0): Unit =
@@ -357,7 +357,7 @@ class VarkaCachedRangeSuite extends QueryTest with SharedSparkSession with Varka
 
   test("the range check refuses a range one too narrow at either end") {
     withVector(4) { vector =>
-      def seen(least: Long, greatest: Long) = VarkaCachedRangeSuite.see(
+      def seen(least: Long, greatest: Long): ColumnRangeSeen = VarkaCachedRangeSuite.see(
         new VarkaRangedArrowColumnVector(vector, least, greatest), 4)
 
       assertRange(seen(1L, 4L))
