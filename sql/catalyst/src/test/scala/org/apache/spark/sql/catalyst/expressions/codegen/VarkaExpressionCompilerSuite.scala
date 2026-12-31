@@ -1725,6 +1725,39 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
     assert(reasons(bounded).isEmpty)
   }
 
+  test("a checked int multiply under checkedIntMultiply=LONG_TREE is a guarded product on the " +
+      "long lane, where no bound clears it and the overflow check is on") {
+    val options = VarkaEmitOptions.DEFAULTS
+      .withCheckedIntMultiply(VarkaEmitOptions.CheckedIntMultiply.LONG_TREE)
+    def compiled(e: Expression, under: VarkaEmitOptions = options): VarkaVectorIR =
+      VarkaExpressionCompiler.compile(Seq(out(e)), childOutput, under).get.outputs.asScala.head
+    val column = new ColumnRef(0)
+    def tree(right: VarkaVectorIR, mode: Overflow): VarkaVectorIR =
+      new NarrowLane(new GuardedRange(new IntArith(IntOp.MUL, Overflow.WRAP,
+        new WidenLane(column, LaneType.LONG), new WidenLane(right, LaneType.LONG)),
+        Int.MinValue.toLong, Int.MaxValue.toLong, mode))
+    assert(compiled(Multiply(i, i, EvalMode.ANSI)) === tree(column, Overflow.FAIL))
+    assert(compiled(Multiply(i, i, EvalMode.TRY)) === tree(column, Overflow.NULL))
+    assert(compiled(Multiply(i, Literal(3), EvalMode.ANSI)) ===
+      tree(new LiteralSlot(0), Overflow.FAIL))
+    // The product is a day offset and a month count as the int node is.
+    for (e <- Seq(DateAdd(d, Multiply(i, Literal(7), EvalMode.ANSI)),
+        DateSub(d, Multiply(i, i, EvalMode.ANSI)))) {
+      assert(VarkaExpressionCompiler.compile(Seq(out(e)), childOutput, options).isPresent, e)
+    }
+    // No check to place: the wrapping product stays on the int lane under either form.
+    for (e <- Seq(Multiply(i, i, EvalMode.LEGACY),
+        Multiply(DayOfMonth(d), Literal(3), EvalMode.ANSI))) {
+      assert(compiled(e) === compiled(e, VarkaEmitOptions.DEFAULTS), e)
+    }
+    // The guard does not read checkIntOverflow, so with it off the node that does is built.
+    val off = options.withCheckIntOverflow(false)
+    for ((mode, overflow) <- Seq(EvalMode.ANSI -> Overflow.FAIL, EvalMode.TRY -> Overflow.NULL)) {
+      assert(compiled(Multiply(i, i, mode), off) ===
+        new IntArith(IntOp.MUL, overflow, column, column))
+    }
+  }
+
   test("the unit relabel type coercion inserts is admitted, the truncating one not") {
     // Two year-month intervals of different units do not meet directly: `TypeCoercion` widens
     // both to the hull, `YearMonthIntervalType(min(start), max(end))`, so `ymm + ymy` reaches

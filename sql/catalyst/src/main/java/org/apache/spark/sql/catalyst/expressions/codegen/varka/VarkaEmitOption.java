@@ -34,6 +34,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalNodes
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalNodes.WidenDecimal;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.PairRemainder;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.Builder;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.CheckedIntMultiply;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.DecimalLoad;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.DecimalSignWord;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.TableLookupForm;
@@ -49,6 +50,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.ZoneForm;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.ZoneIndex;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.ZoneStep;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.IntArith;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.DecimalColumn;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMathNodes.MathBinary;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMathNodes.MathUnary;
@@ -897,6 +899,15 @@ public sealed interface VarkaEmitOption
       new Choice<>("longDivide", Reason.MACHINE, LongDivide.class, LongDivide.CORRECTED,
           VarkaEmitOptions::longDivide, Builder::longDivide, new ChoiceTag("longDivide="),
           Optional.empty()),
+      // A machine choice (VARKA-95): whether a checked int multiply keeps its kernel on the int
+      // lane, with the product's high word from long lanes, or runs the kernel at the long lane.
+      // Every answer is the same. The compiler reads it where it builds the multiply's IntArith,
+      // so no drawn tree, built with no compiler, changes with it, and neither the general draws
+      // nor the steering take it. Its tag keeps the defaults' rendering empty.
+      new Choice<>("checkedIntMultiply", Reason.MACHINE, CheckedIntMultiply.class,
+          CheckedIntMultiply.HALVES, VarkaEmitOptions::checkedIntMultiply,
+          Builder::checkedIntMultiply, new ChoiceTag("checkedIntMultiply="),
+          Optional.of(IntArith.class)),
       // Intel's sin and cos as ports (VARKA-774): IR nodes in place of the per-lane Math call,
       // Math's bits either way on an x86 JDK 25 whose start-up probe agrees. The compiler reads
       // each where it builds the function's MathUnary. On by default, provisionally (row 774d

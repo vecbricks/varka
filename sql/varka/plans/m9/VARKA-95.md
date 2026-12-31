@@ -555,6 +555,21 @@ the grammar's checked `MUL` draws and the Spark-level fuzzer's (3.6), the multip
 `VarkaArithmeticBenchmark`, a two-lane measurement of `CAST(i * j AS BIGINT)`, the opt-in sweeps and
 the runner measurements of section 4.
 
+**95c is built (31 December 2026), the verdict is owed.** The option is
+`checkedIntMultiply`, with `HALVES` its default as before and `LONG_TREE` the tree of 2.2. The
+compiler reads it (`VarkaNodeCompiler.arithOver`), since the two forms are two trees and the
+emitter needs no arm. Row 481's guard carries no mark for `checkIntOverflow`, so with that off the
+compiler builds the `IntArith` under either value, which wraps. A batch `LONG_TREE` declines has
+the range guard's status, not `STATUS_INT_OVERFLOW`; the row path raises Spark's error either way.
+`int_checked_multiply.smt2` holds both tests to `Math.multiplyExact`, in seconds rather than the
+minute decision 6 feared: only the first check is nonlinear. `VarkaCheckedIntMultiplySuite` runs
+both forms against Spark, and `VarkaArithmeticBenchmark` has the section of 4. Owed: that section
+on an EPYC 7763 at 256 and at 128 bits, by which the default is chosen; until then `HALVES` stays
+provisional. Speed is not all the choice costs: a kernel at the long lane has no lowering for
+narrow arithmetic or a narrow choice beside the product, so `CASE WHEN y1 > 0Y THEN i * j ELSE 0
+END` stays on the row path under `LONG_TREE` and fuses under `HALVES`. Of 95b's list the grammar's checked `MUL` draws, the measurement of
+`CAST(i * j AS BIGINT)` at two lanes and the opt-in sweeps remain.
+
 ## Decisions taken while the owner was away (20 November 2026)
 
 1. **The baseline is built without its `%` half.** The build sheet's premise 1 reads 0: row 30's
