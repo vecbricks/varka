@@ -82,7 +82,7 @@ public class VarkaLongRangeOpsSuite {
   @Test
   @DisplayName("an end of a long is a value where it is live and is not read under a null row")
   void endsOfALong() {
-    int[] lengths = {1, 2, 3, 4, 5, 8, 9, 16, 17, 33, 64, 65};
+    int[] lengths = {1, 2, 3, 4, 5, 8, 9, 16, 17, 33, 64, 65, 193, 300};
     long[] ends = {Long.MIN_VALUE, Long.MAX_VALUE};
     for (int length : lengths) {
       for (int at : new int[] {0, length / 2, length - 1}) {
@@ -149,7 +149,7 @@ public class VarkaLongRangeOpsSuite {
   }
 
   @Test
-  @DisplayName("nulls are skipped with a mask on x86 above two long lanes, and nowhere else")
+  @DisplayName("a lane group skips nulls with a mask on x86 above two long lanes, and nowhere else")
   void whichLoopSkipsNulls() {
     assertTrue(LongRangeOps.noMask(true, 1));
     assertTrue(LongRangeOps.noMask(true, 2));
@@ -161,6 +161,58 @@ public class VarkaLongRangeOpsSuite {
         LongRangeOps.noMask(VarkaHostIsa.isX86(System.getProperty("os.arch", "")),
             LongVector.SPECIES_PREFERRED.length()),
         LongRangeOps.NO_MASK);
+  }
+
+  @Test
+  @DisplayName("an end of a long is found in every 64-row word, beside words of the other kinds")
+  void endsInEveryWord() {
+    // Seven whole words and a tail. Words of every kind come before and after one another, and the
+    // rows that are null hold the end that no live row has.
+    int length = 7 * 64 + 13;
+    var random = new Random(811);
+    for (long end : new long[] {Long.MIN_VALUE, Long.MAX_VALUE}) {
+      for (int word = 0; word <= 7; word++) {
+        for (int shift = 0; shift < 4; shift++) {
+          long[] values = ramp(length);
+          boolean[] isNull = new boolean[length];
+          for (int i = 0; i < length; i++) {
+            isNull[i] = isNull("whole words", i + 64 * shift, length, random);
+            if (isNull[i]) {
+              values[i] = -1L - end;
+            }
+          }
+          for (int row : new int[] {word * 64, word * 64 + 12, Math.min(word * 64 + 63,
+              length - 1)}) {
+            boolean wasNull = isNull[row];
+            long was = values[row];
+            values[row] = end;
+            isNull[row] = false;
+            check(values, isNull, end + " at row " + row + ", shift " + shift);
+            values[row] = was;
+            isNull[row] = wasNull;
+          }
+        }
+      }
+    }
+  }
+
+  @Test
+  @DisplayName("the default forms are chosen by the architecture and the count of long lanes")
+  void whichFormIsTheDefault() {
+    assertEquals(LongRangeOps.Dense.ONE_PAIR, LongRangeOps.defaultDense(true, 1));
+    assertEquals(LongRangeOps.Dense.TWO_PAIRS, LongRangeOps.defaultDense(true, 2));
+    assertEquals(LongRangeOps.Dense.TWO_PAIRS, LongRangeOps.defaultDense(true, 4));
+    assertEquals(LongRangeOps.Dense.ONE_PAIR, LongRangeOps.defaultDense(true, 8));
+    assertEquals(LongRangeOps.Nulls.NO_MASK, LongRangeOps.defaultNulls(true, 1));
+    for (int lanes : new int[] {2, 4, 8}) {
+      assertEquals(LongRangeOps.Nulls.WORDS, LongRangeOps.defaultNulls(true, lanes));
+      assertEquals(LongRangeOps.Dense.ONE_PAIR, LongRangeOps.defaultDense(false, lanes));
+      assertEquals(LongRangeOps.Nulls.NO_MASK, LongRangeOps.defaultNulls(false, lanes));
+    }
+    boolean x86 = VarkaHostIsa.isX86(System.getProperty("os.arch", ""));
+    int lanes = LongVector.SPECIES_PREFERRED.length();
+    assertEquals(LongRangeOps.defaultDense(x86, lanes), LongRangeOps.DEFAULT_DENSE);
+    assertEquals(LongRangeOps.defaultNulls(x86, lanes), LongRangeOps.DEFAULT_NULLS);
   }
 
   private static List<Entry> entries() {

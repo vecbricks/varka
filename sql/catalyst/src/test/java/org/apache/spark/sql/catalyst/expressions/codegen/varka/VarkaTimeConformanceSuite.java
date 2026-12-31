@@ -50,4 +50,23 @@ public final class VarkaTimeConformanceSuite extends VarkaTypeConformance {
         new long[] {0, MICRO, NOON, LAST - MICRO, LAST}, new long[] {MICRO, NOON},
         new PairForm("x - y", "time_minus_time"));
   }
+
+  /**
+   * A cast to {@code TINYINT} or {@code SMALLINT} takes the whole seconds, which pass the target
+   * after 127 and 32767: the checks run over the times at each bound's last second and the next.
+   */
+  @Override
+  protected long[] castValues(String to) {
+    long bound = switch (to) {
+      case "byte" -> Byte.MAX_VALUE;
+      case "short" -> Short.MAX_VALUE;
+      default -> -1;
+    };
+    if (bound < 0) {
+      return null;
+    }
+    long second = 1_000_000_000L;
+    return new long[] {0, bound * second, (bound + 1) * second - MICRO, (bound + 1) * second,
+        LAST};
+  }
 }

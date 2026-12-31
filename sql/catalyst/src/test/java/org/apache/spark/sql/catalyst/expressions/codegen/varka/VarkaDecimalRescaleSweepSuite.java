@@ -97,9 +97,9 @@ public final class VarkaDecimalRescaleSweepSuite {
   /**
    * The choice forms of a {@code TINYINT}, {@code SMALLINT} or {@code INT} column beside
    * {@code DECIMAL(38, 37)} and {@code DECIMAL(38, 38)}, the two types whose cut by 9 or more
-   * digits stands beside the column widened into the long chain. That tree holds two lanes, and
-   * a tree of two lanes keeps the cap of 16 ({@code VarkaEmitBudget.chainDepthCap}): the same
-   * forms fuse under an explicit {@code maxChainDepth} of 64, which is why a {@code BIGINT}
+   * digits stands beside the column widened into the long chain. That tree holds two lanes, whose
+   * cap is 32 at best ({@code VarkaEmitBudget.chainDepthCap}), and the cut alone is deeper: the
+   * same forms fuse under an explicit {@code maxChainDepth} of 64, which is why a {@code BIGINT}
    * head (one lane, 64 at 256 bits) fuses at the same types. The cap, not a
    * missing arm.
    */

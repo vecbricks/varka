@@ -55,6 +55,12 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaSuite;
  *
  * <p>Its own JVM at 128 bits under AVX2, the runners' setting the helper is for, with the
  * template warm-up pinned on; the parent's flags come first, these last.
+ *
+ * <p>It runs on x86 only, because split F does: it is the form for a host whose two long lanes
+ * have no compare, blend, mask or rearrange, which is x86's (VARKA-604.md 3.1), and an Arm host
+ * lowers them. The allowance itself is no x86 reading. If split F is ever run on another
+ * architecture, the assume on it goes and the allowance stays: one {@code long[2]} a lane group
+ * is 16 bytes a row, 65536 a call here, against the 8192 allowed.
  */
 @VarkaSuite(ownJvm = true, jvmFlags = {"-XX:+IgnoreUnrecognizedVMOptions", "-XX:UseAVX=2",
     "-XX:MaxVectorSize=16", "-Dvarka.warmup.vectorTemplates=true"})
@@ -80,8 +86,9 @@ public final class VarkaDecimalRemainderAllocationSuite {
   @DisplayName("split F after other vector code allocates within the warm-up's allowance")
   void staysWithinTheAllowance() {
     assumeTrue(VarkaAllocationSampler.supported(), "no per-thread allocation counter");
-    // The readings behind this test are x86's; UseAVX is dropped on other hosts.
-    assumeTrue(VarkaHostIsa.isX86(System.getProperty("os.arch", "")), "UseAVX is an x86 flag");
+    assumeTrue(VarkaHostIsa.host().x86(),
+        "split F is the form built for x86 at two long lanes, and not for "
+            + VarkaHostIsa.host().arch());
     assumeTrue(LongVector.SPECIES_PREFERRED.length() == 2,
         "the preferred species is not two long lanes; the JVM flags did not take");
     try (Arena arena = Arena.ofConfined()) {

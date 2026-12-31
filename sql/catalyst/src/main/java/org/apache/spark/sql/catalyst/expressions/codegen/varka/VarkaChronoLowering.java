@@ -222,6 +222,22 @@ final class VarkaChronoLowering {
   static final int FLOOR_MOD7_K = 18;
 
   /**
+   * {@link VarkaEmitOptions.FloorMod7#LOW_PRODUCT}'s one fold. It leaves at most 163838 for any int
+   * read unsigned, and the sign fixup at most 163841, which {@code -1} reaches.
+   */
+  static final List<Fold> LOW_PRODUCT_FOLDS = List.of(new Fold(0x7FFF, 15));
+
+  /**
+   * {@code ceil(2^32 / 7)}, so that {@code 7 * M = 2^32 + 3}: for {@code g = 7 * q + s} the low 32
+   * bits of {@code g * M} are {@code 3 * q + s * M}, whose top three bits are {@code s} for every
+   * {@code g} below 178956973.
+   */
+  static final int LOW_PRODUCT_M = 0x24924925;
+
+  /** The shift that leaves the top three bits of the product by {@link #LOW_PRODUCT_M}. */
+  static final int LOW_PRODUCT_K = 29;
+
+  /**
    * Consumes the child's {@code IntVector} on the stack and leaves {@code floorMod(v, 7)}, full
    * range. The shipped variant (the follow-up) is two 15-bit digit-sum folds (
    * {@code 2^15 = 1 mod 7} ) followed by Granlund-Montgomery magic division: the folds leave
@@ -234,9 +250,10 @@ final class VarkaChronoLowering {
    * not expressible in the Vector API; pre-folding makes the low half sufficient. Measured 1.6-1.8x
    * the digit sum at buffer level and a ~10-op-smaller loop method, which also shortens the
    * per-task JIT warm-up (VARKA-14.md 7.5). The full digit sum behind
-   * {@link VarkaEmitOptions.FloorMod7#DIGIT_SUM} and the lanewise DIV behind
-   * {@link VarkaEmitOptions.FloorMod7#DIV} are the reference variants the parity benchmark prices
-   * this one against.
+   * {@link VarkaEmitOptions.FloorMod7#DIGIT_SUM}, the lanewise DIV behind
+   * {@link VarkaEmitOptions.FloorMod7#DIV} and the low product behind
+   * {@link VarkaEmitOptions.FloorMod7#LOW_PRODUCT} are the reference variants the parity benchmark
+   * prices this one against.
    *
    * <p>Slot contract: {@code node}'s {@code dowTmp} entry supplies exactly the two scratch
    * locals this method uses as its own working storage ({@code tmp[0]} for the input value,
@@ -282,6 +299,24 @@ final class VarkaChronoLowering {
       cb.invokevirtual(INT_VECTOR, "add", LANEWISE_VI_MASKED);
       // One conditional subtract lands [0, 12] in [0, 6].
       emitSubSevenWhereGe(cb, s);
+      return;
+    }
+    if (analysis.options.floorMod7() == VarkaEmitOptions.FloorMod7.LOW_PRODUCT) {
+      emitFolds(cb, orig, fold, LOW_PRODUCT_FOLDS);
+      // y += 3 where the original value was negative.
+      cb.aload(fold);
+      cb.loadConstant(FLOOR_MOD7_SIGN_FIX);
+      cb.aload(orig);
+      cb.getstatic(VECTOR_OPERATORS, "LT", VO_COMPARISON);
+      cb.loadConstant(0);
+      cb.invokevirtual(INT_VECTOR, "compare", COMPARE_VI);
+      cb.invokevirtual(INT_VECTOR, "add", LANEWISE_VI_MASKED);
+      // r = (y * M) >>> 29. The multiply wraps on purpose: the low half holds the remainder.
+      cb.loadConstant(LOW_PRODUCT_M);
+      cb.invokevirtual(INT_VECTOR, "mul", LANEWISE_VI);
+      cb.getstatic(VECTOR_OPERATORS, "LSHR", VO_BINARY);
+      cb.loadConstant(LOW_PRODUCT_K);
+      cb.invokevirtual(INT_VECTOR, "lanewise", LANEWISE_BINARY_I);
       return;
     }
     // Two folds, the sign fixup, then the exact magic (the method comment has the bounds).

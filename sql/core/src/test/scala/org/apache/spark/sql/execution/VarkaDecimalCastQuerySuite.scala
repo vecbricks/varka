@@ -154,10 +154,34 @@ class VarkaDecimalCastQuerySuite extends VarkaMaybeThrows with VarkaTestWatchdog
     }
   }
 
+  private val instantView = "varka_decimal_cast_instants"
+
+  /**
+   * Instants by their microseconds: `ts` at the ends of a long and of 18 digits, past the window of
+   * the rounding's division at every scale below 5, and `near` inside it, at the halves that
+   * round away from zero and at the last of `DECIMAL(10, 2)`'s eight integral digits.
+   */
+  private def cacheInstantView(): Unit = {
+    val far = Seq[Any](Long.MinValue, Long.MaxValue, 999999999999999999L, 1000000000000000000L,
+      -999999999999999999L, -1000000000000000000L, 253402300799999999L, -62135596800000000L, 0L,
+      1L, -1L, null)
+    val near = Seq[Any](500000L, -500000L, 499999L, -499999L, 1704067200123456L, 5L, -5L, 4L,
+      99999999994999L, 99999999995000L, -99999999995000L, null)
+    val schema = StructType(Seq(StructField("v", LongType), StructField("w", LongType)))
+    val data = far.zip(near).map { case (v, w) => Row(v, w) }
+    Seq(spark, varkaSpark).foreach { session =>
+      session.createDataFrame(session.sparkContext.parallelize(data, 1), schema)
+        .selectExpr("timestamp_micros(v) AS ts", "timestamp_micros(w) AS near")
+        .createOrReplaceTempView(instantView)
+      session.catalog.cacheTable(instantView)
+    }
+  }
+
   override protected def beforeAll(): Unit = {
     super.beforeAll()
     cacheView()
     cacheGuardView()
+    cacheInstantView()
   }
 
   override protected def afterAll(): Unit = {
@@ -165,6 +189,7 @@ class VarkaDecimalCastQuerySuite extends VarkaMaybeThrows with VarkaTestWatchdog
       Seq(spark, varkaSpark).foreach { session =>
         session.catalog.uncacheTable(view)
         session.catalog.uncacheTable(guardView)
+        session.catalog.uncacheTable(instantView)
       }
     } finally {
       super.afterAll()
@@ -180,14 +205,16 @@ class VarkaDecimalCastQuerySuite extends VarkaMaybeThrows with VarkaTestWatchdog
 
   /**
    * Checks `cast AS a` over the view in every mode: both engines alike, and the entry fused.
-   * `tryToo` runs it once more as `try_cast` in place of `CAST`.
+   * `tryToo` runs it once more as `try_cast` in place of `CAST`. `from` is another view, and `in`
+   * the modes that allow the cast.
    */
-  private def checkProjection(cast: String, tryToo: Boolean = true): Unit = {
-    val forms = modes.map { case (mode, ansi) => (mode, ansi, cast) } ++
+  private def checkProjection(cast: String, tryToo: Boolean = true, from: String = view,
+      in: Seq[(String, String)] = modes): Unit = {
+    val forms = in.map { case (mode, ansi) => (mode, ansi, cast) } ++
       (if (tryToo) Seq(("TRY", "true", cast.replace("CAST(", "try_cast("))) else Nil)
     for ((mode, ansi, sql) <- forms) {
       withAnsi(ansi.toBoolean) {
-        val query = s"SELECT $sql AS a FROM $view"
+        val query = s"SELECT $sql AS a FROM $from"
         withClue(s"$mode: $query") {
           checkSparkAnswerMaybeThrows(query)
           val explained = varkaSpark.sql(query).queryExecution
@@ -202,10 +229,10 @@ class VarkaDecimalCastQuerySuite extends VarkaMaybeThrows with VarkaTestWatchdog
    * Checks `cast AS a` over the view in every mode: both engines alike, and the entry not fused,
    * the cast declining to the row engine.
    */
-  private def checkDeclined(cast: String): Unit = {
+  private def checkDeclined(cast: String, from: String = view): Unit = {
     for ((mode, ansi) <- modes) {
       withAnsi(ansi.toBoolean) {
-        val query = s"SELECT $cast AS a FROM $view"
+        val query = s"SELECT $cast AS a FROM $from"
         withClue(s"$mode: $query") {
           checkSparkAnswerMaybeThrows(query)
           val explained = varkaSpark.sql(query).queryExecution
@@ -449,6 +476,51 @@ class VarkaDecimalCastQuerySuite extends VarkaMaybeThrows with VarkaTestWatchdog
         }
       }
     }
+  }
+
+  test("a TIMESTAMP into a decimal is its microseconds at scale 6: rounded half up below it, " +
+      "guarded and multiplied above it, and two words past 18 digits") {
+    val targets = Seq("DECIMAL(18, 6)", "DECIMAL(12, 6)", "DECIMAL(18, 8)", "DECIMAL(7, 7)",
+      "DECIMAL(10, 2)", "DECIMAL(15, 2)", "DECIMAL(18, 5)", "DECIMAL(18, 0)", "DECIMAL(19, 6)",
+      "DECIMAL(20, 6)", "DECIMAL(38, 10)", "DECIMAL(38, 25)")
+    for (c <- Seq("ts", "near"); to <- targets) {
+      checkProjection(s"CAST($c AS $to)", from = instantView)
+    }
+    // Every row inside the division's window, so the kernel answers and not the row engine.
+    withAnsi(false) {
+      for (to <- targets) {
+        val df = varkaSpark.sql(s"SELECT CAST(near AS $to) AS a FROM $instantView")
+        df.collect()
+        assertKernelsRan(df.queryExecution.executedPlan)
+      }
+    }
+    // A cast that cannot overflow is valid where its column is.
+    for (to <- Seq("DECIMAL(18, 0)", "DECIMAL(20, 6)")) {
+      checkProjection(s"CAST(ts AS $to) IS NULL", tryToo = false, from = instantView)
+    }
+    // Two words that would need rounding, or a check of 12 integral digits.
+    checkDeclined("CAST(ts AS DECIMAL(20, 2))", instantView)
+    checkDeclined("CAST(ts AS DECIMAL(20, 8))", instantView)
+  }
+
+  test("a decimal into a TIMESTAMP is its seconds in microseconds, truncated, the low 64 bits " +
+      "past a long, in every mode") {
+    // Read back as a decimal, which holds every microsecond: most of these are past year 9999.
+    // The division of `b` and `f`, DECIMAL(18, 8) and (17, 7), is exact before 1998 alone.
+    val windowed = Set("b", "f")
+    for (c <- decimalColumns) {
+      val cast = s"CAST(CAST($c AS TIMESTAMP) AS DECIMAL(20, 6))"
+      if (windowed(c)) checkDeclined(cast) else checkProjection(cast)
+    }
+    checkProjection("CAST(c AS TIMESTAMP)")
+  }
+
+  test("a boolean into a TIMESTAMP is one microsecond or the epoch, and a TIMESTAMP is true " +
+      "unless it is the epoch, where LEGACY alone allows them") {
+    val legacy = modes.take(1)
+    checkProjection("CAST(bo AS TIMESTAMP)", tryToo = false, in = legacy)
+    checkProjection("CAST(ts AS BOOLEAN)", tryToo = false, from = instantView, in = legacy)
+    checkProjection("CAST(near AS BOOLEAN)", tryToo = false, from = instantView, in = legacy)
   }
 
   test("with the decimal cast family off, a cast that rounds runs on the row engine while " +

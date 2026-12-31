@@ -21,6 +21,7 @@ import java.lang.foreign.MemorySegment;
 import java.lang.foreign.ValueLayout;
 
 import jdk.incubator.vector.IntVector;
+import jdk.incubator.vector.LongVector;
 import jdk.incubator.vector.VectorMask;
 import jdk.incubator.vector.VectorSpecies;
 
@@ -66,6 +67,11 @@ import jdk.incubator.vector.VectorSpecies;
  * the compacted rows start at an arbitrary bit offset, so each group's bits are shifted into
  * place and ORed across the two or three bytes they span. The destination is zeroed first so
  * those ORs do not have to trust the allocator.
+ *
+ * <p>{@link #compactLongs} is the same for 8-byte values, where the host lowers a mask made from
+ * the selection's bits and the {@code compress} under it. Elsewhere it runs a loop over the set
+ * bits of the selection ({@code copySetBits}), since the vector form would be the Vector API's
+ * Java fallback, which allocates.
  */
 public final class SelectionVectorOps {
 
@@ -78,6 +84,17 @@ public final class SelectionVectorOps {
   }
   private static final java.nio.ByteOrder ORDER = java.nio.ByteOrder.LITTLE_ENDIAN;
 
+  private static final VectorSpecies<Long> LONG_SPECIES = LongVector.SPECIES_PREFERRED;
+
+  // 64 rows of a bitmap, or one 8-byte value. Little-endian whatever the platform's order, so
+  // that row r of a bitmap is bit r of its word.
+  private static final ValueLayout.OfLong WORD =
+      ValueLayout.JAVA_LONG_UNALIGNED.withOrder(ORDER);
+
+  /** Whether {@link #compactLongs} runs its vector form in this JVM. */
+  static final boolean COMPRESS_LONGS =
+      compressesLongs(VarkaHostIsa.host(), LONG_SPECIES.length());
+
   private SelectionVectorOps() {}
 
   /**
@@ -87,6 +104,34 @@ public final class SelectionVectorOps {
    */
   public static int intLanes() {
     return SPECIES.length();
+  }
+
+  /** The lane count of the long species: {@link #intLanes} for {@link #compactLongs}. */
+  public static int longLanes() {
+    return LONG_SPECIES.length();
+  }
+
+  /**
+   * Whether C2 lowers both halves of the vector form over longs on {@code host}: the mask made
+   * from the selection's bits ({@code VectorLongToMask}) and the {@code compress} under it. The
+   * rules are HotSpot's own, in {@code match_rule_supported_vector}. On x86 a mask of two lanes
+   * is refused at every level, and below AVX-512 the mask needs BMI2; more than two long lanes
+   * are at least AVX2, all that {@code compress} asks for. A feature list that could not be read
+   * is taken for one with BMI2, which every AVX2 server CPU has. On aarch64 {@code compress} needs
+   * SVE and the mask needs the feature {@code svebitperm}, which an SVE core may lack. Any other
+   * host answers false: the loop over the set bits is plain Java.
+   *
+   * @param host what the JVM says of its architecture and features
+   * @param lanes the lane count of its preferred long species
+   */
+  static boolean compressesLongs(VarkaHostIsa.Reading host, int lanes) {
+    if (host.x86()) {
+      return lanes > 2 && (!host.readable()
+          || VarkaHostIsa.hasFeature(host.features(), "avx512f")
+          || VarkaHostIsa.hasFeature(host.features(), "bmi2"));
+    }
+    return VarkaHostIsa.AARCH64.equals(host.arch())
+        && VarkaHostIsa.hasFeature(host.features(), "svebitperm");
   }
 
   /**
@@ -113,11 +158,7 @@ public final class SelectionVectorOps {
   public static void compactInts(
       long srcData, long srcValidity, boolean hasNulls, MemorySegment selection, int len,
       int count, long dstData, long dstDataBytes, long dstValidity, long dstValidityBytes) {
-    if (dstDataBytes < ((long) count + SPECIES.length()) * 4) {
-      throw VarkaErrors.illegalArgument("destination data buffer holds " + dstDataBytes
-          + " bytes; the unmasked stores need (count + lanes) * 4 = "
-          + (((long) count + SPECIES.length()) * 4) + " - see the class doc's slack rule");
-    }
+    checkSlack(dstDataBytes, count, SPECIES.length(), 4);
     MemorySegment dstVal = segment(dstValidity, dstValidityBytes);
     // The per-group validity writes below OR into this, so it starts clean rather than
     // trusting the allocator to have zeroed it.
@@ -156,11 +197,7 @@ public final class SelectionVectorOps {
     if (i < len) {
       pos += compactEpilogue(src, dst, srcVal, hasNulls, selection, dstVal, i, len, pos);
     }
-    if (pos != count) {
-      throw VarkaErrors.illegalState("selection bitmap holds " + pos
-          + " selected rows but the caller counted " + count
-          + "; the count must come from this same bitmap");
-    }
+    checkCount(pos, count);
   }
 
   /**
@@ -186,6 +223,140 @@ public final class SelectionVectorOps {
     return selected;
   }
 
+  /**
+   * {@link #compactInts} for 8-byte values, whatever they are: the copy moves bits. The arguments
+   * are the same, with 8 bytes a value: {@code (count + longLanes()) * 8 <= dstDataBytes} is
+   * checked on entry in either form.
+   */
+  public static void compactLongs(
+      long srcData, long srcValidity, boolean hasNulls, MemorySegment selection, int len,
+      int count, long dstData, long dstDataBytes, long dstValidity, long dstValidityBytes) {
+    compactLongs(srcData, srcValidity, hasNulls, selection, len, count, dstData, dstDataBytes,
+        dstValidity, dstValidityBytes, COMPRESS_LONGS);
+  }
+
+  /** {@link #compactLongs} in the form {@code compress} names; both give the same answer. */
+  static void compactLongs(
+      long srcData, long srcValidity, boolean hasNulls, MemorySegment selection, int len,
+      int count, long dstData, long dstDataBytes, long dstValidity, long dstValidityBytes,
+      boolean compress) {
+    checkSlack(dstDataBytes, count, LONG_SPECIES.length(), 8);
+    MemorySegment dstVal = segment(dstValidity, dstValidityBytes);
+    // Both forms OR into this.
+    dstVal.fill((byte) 0);
+    if (len <= 0) {
+      return;
+    }
+    MemorySegment src = segment(srcData, (long) len * 8);
+    MemorySegment dst = segment(dstData, dstDataBytes);
+    MemorySegment srcVal = hasNulls ? segment(srcValidity, (len + 7) / 8L) : null;
+    int pos = compress
+        ? compressLanes(src, dst, srcVal, hasNulls, selection, dstVal, len)
+        : copySetBits(src, dst, srcVal, hasNulls, selection, dstVal, len);
+    checkCount(pos, count);
+  }
+
+  /** The vector form of {@link #compactLongs}: the loop of {@link #compactInts}. */
+  private static int compressLanes(MemorySegment src, MemorySegment dst,
+      MemorySegment srcVal, boolean hasNulls, MemorySegment selection, MemorySegment dstVal,
+      int len) {
+    int lanes = LONG_SPECIES.length();
+    int loopBound = LONG_SPECIES.loopBound(len);
+    int pos = 0;
+    int i = 0;
+    for (; i < loopBound; i += lanes) {
+      long sel = bitsAt(selection, i, lanes);
+      if (sel == 0) {
+        continue;
+      }
+      VectorMask<Long> m = VectorMask.fromLong(LONG_SPECIES, sel);
+      LongVector.fromMemorySegment(LONG_SPECIES, src, (long) i * 8, ORDER)
+          .compress(m).intoMemorySegment(dst, (long) pos * 8, ORDER);
+      int selected = Long.bitCount(sel);
+      long bits = hasNulls
+          ? Long.compress(bitsAt(srcVal, i, lanes), sel)
+          : lowBits(selected);
+      orBitsAt(dstVal, pos, bits, selected);
+      pos += selected;
+    }
+    if (i < len) {
+      pos += compressEpilogue(src, dst, srcVal, hasNulls, selection, dstVal, i, len, pos);
+    }
+    return pos;
+  }
+
+  /** {@link #compactEpilogue} over longs. */
+  private static int compressEpilogue(MemorySegment src, MemorySegment dst,
+      MemorySegment srcVal, boolean hasNulls, MemorySegment selection, MemorySegment dstVal,
+      int i, int len, int pos) {
+    int rows = len - i;
+    long sel = bitsAt(selection, i, rows);
+    if (sel == 0) {
+      return 0;
+    }
+    VectorMask<Long> m = VectorMask.fromLong(LONG_SPECIES, sel);
+    LongVector.fromMemorySegment(LONG_SPECIES, src, (long) i * 8, ORDER,
+            LONG_SPECIES.indexInRange(i, len))
+        .compress(m).intoMemorySegment(dst, (long) pos * 8, ORDER);
+    int selected = Long.bitCount(sel);
+    long bits = hasNulls
+        ? Long.compress(bitsAt(srcVal, i, rows), sel)
+        : lowBits(selected);
+    orBitsAt(dstVal, pos, bits, selected);
+    return selected;
+  }
+
+  /**
+   * The scalar form of {@link #compactLongs}: 64 rows of the selection at a time, one copy for
+   * each set bit. No row is tested, so a selection in no order costs no mispredicted branch but
+   * the inner loop's exit. The kept rows' validity bits are gathered in a word, written once.
+   */
+  private static int copySetBits(MemorySegment src, MemorySegment dst,
+      MemorySegment srcVal, boolean hasNulls, MemorySegment selection, MemorySegment dstVal,
+      int len) {
+    int words = (int) ((len + 63L) >>> 6);
+    int pos = 0;
+    for (int w = 0; w < words; w++) {
+      int first = w << 6;
+      int rows = Math.min(64, len - first);
+      long sel = wordAt(selection, first, rows);
+      int selected = Long.bitCount(sel);
+      long valid = hasNulls ? wordAt(srcVal, first, rows) : -1L;
+      long bits = 0L;
+      for (int k = 0; k < selected; k++) {
+        int bit = Long.numberOfTrailingZeros(sel);
+        dst.set(WORD, ((long) pos + k) * 8, src.get(WORD, ((long) first + bit) * 8));
+        bits |= ((valid >>> bit) & 1L) << k;
+        sel &= sel - 1;
+      }
+      // Two halves: orBitsAt shifts its bits by up to 7, which 64 of them do not survive.
+      int low = Math.min(selected, 32);
+      orBitsAt(dstVal, pos, bits, low);
+      orBitsAt(dstVal, (long) pos + low, bits >>> low, selected - low);
+      pos += selected;
+    }
+    return pos;
+  }
+
+  /** The slack rule of the class doc, as a precondition. */
+  private static void checkSlack(long dstDataBytes, int count, int lanes, int width) {
+    long needed = ((long) count + lanes) * width;
+    if (dstDataBytes < needed) {
+      throw VarkaErrors.illegalArgument("destination data buffer holds " + dstDataBytes
+          + " bytes; the unmasked stores need (count + lanes) * " + width + " = " + needed
+          + " - see the class doc's slack rule");
+    }
+  }
+
+  /** That the rows copied are as many as the caller counted. */
+  private static void checkCount(int copied, int count) {
+    if (copied != count) {
+      throw VarkaErrors.illegalState("selection bitmap holds " + copied
+          + " selected rows but the caller counted " + count
+          + "; the count must come from this same bitmap");
+    }
+  }
+
   // ---------------------------------------------------------------------------------------------
   // Bitmap arithmetic. A second copy of what VarkaVectorSupport owns for the engine's kernels -
   // see the class doc for why the module boundary forces it. Arrow's layout: LSB of byte 0 is
@@ -206,7 +377,8 @@ public final class SelectionVectorOps {
    * The {@code rows} validity bits starting at row {@code row}, lane 0 at bit 0. Reads only the
    * bytes those rows span, so it cannot run off a nominally sized bitmap, and {@code rows} is a
    * row count rather than a lane width - the whole-group form the engine uses derives its byte
-   * span from a power-of-two width and cannot serve a partial group.
+   * span from a power-of-two width and cannot serve a partial group. The rows must end within
+   * 64 bits of their first byte's start, here and in {@link #orBitsAt}.
    */
   private static long bitsAt(MemorySegment bitmap, long row, int rows) {
     long byteOffset = row / 8;
@@ -217,6 +389,15 @@ public final class SelectionVectorOps {
       bits |= (bitmap.get(ValueLayout.JAVA_BYTE, byteOffset + b) & 0xFFL) << (b * 8);
     }
     return (bits >>> shift) & lowBits(rows);
+  }
+
+  /**
+   * {@link #bitsAt} for the up to 64 rows at {@code row}, a multiple of 64. Fewer than 64 are read
+   * a byte at a time: a bitmap need not reach the end of its last word, and the bits past the
+   * last row may be stale.
+   */
+  private static long wordAt(MemorySegment bitmap, int row, int rows) {
+    return rows == 64 ? bitmap.get(WORD, row >>> 3) : bitsAt(bitmap, row, rows);
   }
 
   /** ORs {@code rows} bits into the bitmap at row {@code row}; the inverse of {@link #bitsAt}. */

@@ -559,6 +559,11 @@ the table reads as on the laptop):
 | EPYC 7763, 128 bits (`MaxVectorSize=16`) | those four, and the laptop's 128-bit cells: the double compares and `IS_NAN`, the four unsigned long compares, `rearrange2`, `selectFrom`, `compress`, and `fromLong` and `toLong` on longs |
 | Neoverse N2, 128 bits (native) | `TANH` alone; `POW` is intrinsic there |
 
+The `compress` cells build their mask by a compare. A copy that builds it from a bitmap's bits needs
+`fromLong` too, and on Arm that asks for more: `compress` needs SVE, `fromLong` the feature
+`svebitperm` (`aarch64_vector.ad`, JDK 25), which an SVE core may lack. No census covers such a core
+(`SelectionVectorOps.compressesLongs`, VARKA-870).
+
 The full cells are in `plans/m8/results/VARKA-376-census-epyc-7763.json` and
 `VARKA-376-census-neoverse-n2.json`. The two `I2B_store64` cells postdate that run: the masked
 one is expected `F` on the EPYC 7763 at 128 bits, as it reads on the laptop under `-XX:UseAVX=2`

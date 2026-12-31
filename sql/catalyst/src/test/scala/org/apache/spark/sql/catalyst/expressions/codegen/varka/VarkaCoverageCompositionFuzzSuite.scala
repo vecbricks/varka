@@ -27,8 +27,9 @@ import org.apache.spark.sql.catalyst.expressions.codegen.{CompiledVarkaProjectio
 import org.apache.spark.sql.catalyst.expressions.codegen.VarkaOutputSpec.{FusedOutput, KernelOutput}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCompositionCase.Entry
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LaneType
+import org.apache.spark.sql.catalyst.expressions.objects.StaticInvoke
 import org.apache.spark.sql.catalyst.util.{DateTimeConstants, DateTimeUtils}
-import org.apache.spark.sql.types.{BooleanType, ByteType, DataType, DayTimeIntervalType, DecimalType, DoubleType, FloatType, ShortType, TimeType}
+import org.apache.spark.sql.types.{BooleanType, ByteType, DataType, DayTimeIntervalType, DecimalType, DoubleType, FloatType, IntegerType, ShortType, TimeType}
 
 /**
  * Random compositions of the coverage table, through the compiler to the emitter.
@@ -81,8 +82,8 @@ class VarkaCoverageCompositionFuzzSuite
     c.dataType == org.apache.spark.sql.types.BooleanType ||
       c.dataType == org.apache.spark.sql.types.ByteType ||
       c.dataType == org.apache.spark.sql.types.ShortType)
-  // The rows that read a TIMESTAMP in the session time zone are out of the tests that run kernels,
-  // which pass no offsets (VarkaCoverageRows.readsZoned).
+  // The rows that convert by the session time zone are out of the tests that run kernels, which
+  // pass no offsets (VarkaCoverageRows.convertsByZone).
   // The rows that read a BOOLEAN, narrow or DECIMAL column are out of the tests that run kernels:
   // their batches draw int, long and floating columns, and a boolean input is a bitmap, a narrow
   // one a byte or two a row and a decimal one Arrow's sixteen-byte slot. They are held to the row
@@ -227,11 +228,15 @@ class VarkaCoverageCompositionFuzzSuite
     VarkaExpressionCompiler.declines(Seq(Alias(entry, "c")()), over, opts).asScala.values
       .exists(d => VarkaMatrixRuns.isUnknownLevelDecline(d.reason))
 
-  /** [[isProjectionDecline]], or entry `i`'s own decline at the unknown level. */
+  /**
+   * [[isProjectionDecline]], or entry `i`'s own decline at the unknown level, or that of a local
+   * time under a case's table form, which has a table of the instant line alone until VARKA-693.
+   */
   private def isProjectionDecline(reason: String, c: VarkaCompositionCase, i: Int,
       over: Seq[Attribute]): Boolean =
-    isProjectionDecline(reason, c) || (VarkaMatrixRuns.isUnknownLevelDecline(reason) &&
-      declinesAloneAtUnknownLevel(c.entries(i).expr, over, c.options))
+    isProjectionDecline(reason, c) || reason == VarkaKernelPlan.ZONE_LOCAL_TABLE_REASON ||
+      (VarkaMatrixRuns.isUnknownLevelDecline(reason) &&
+        declinesAloneAtUnknownLevel(c.entries(i).expr, over, c.options))
 
   /**
    * The decline of an entry whose fdlibm port fits the budgets alone and not beside the many
@@ -358,6 +363,15 @@ class VarkaCoverageCompositionFuzzSuite
 
   private val wideIterations =
     sys.props.get("varka.fuzz.wideCompositions").map(_.toInt).getOrElse(20)
+
+  /**
+   * The scale an input of a long-lane kernel is drawn at. With `checkIntOverflow` off an int
+   * product past the int range wraps by design, where the reference holds no answer, so an int
+   * column then starts at the scale of thirty thousand either side of zero, whose products fit
+   * an int, as an int-lane input does under every option.
+   */
+  private def longScale(dataType: DataType, scale: Int, opts: VarkaEmitOptions): Int =
+    if (dataType == IntegerType && !opts.checkIntOverflow) scale.max(1) else scale
 
   /**
    * The value of a long-lane input of `dataType` at `scale`, the attempt's step towards zero: a
@@ -733,7 +747,7 @@ class VarkaCoverageCompositionFuzzSuite
       def longValue(i: Int, scale: Int): Long = {
         val dataType = inputs(plan.inputOrdinals.get(i)).dataType
         floatingInput(dataType, rnd, scale, divisors(i), banded, rangeGuarded, nonNegative)
-          .getOrElse(drawLong(rnd, dataType, scale))
+          .getOrElse(drawLong(rnd, dataType, longScale(dataType, scale, opts)))
       }
       val data = Array.tabulate(numInputs)(i => Array.fill(length)(longValue(i, scale)))
       val lits = plan.longLiterals.asScala.map(_.longValue).toArray
@@ -1096,7 +1110,8 @@ class VarkaCoverageCompositionFuzzSuite
       val dataType = columns(plan.inputOrdinals.get(i)).dataType
       floatingInput(dataType, rnd, scale, divisors(i), banded, rangeGuarded, nonNegative)
         .getOrElse(
-          if (isLong) drawLong(rnd, dataType, scale) else intInput(plan, i, scale, rnd))
+          if (isLong) drawLong(rnd, dataType, longScale(dataType, scale, opts))
+          else intInput(plan, i, scale, rnd))
     }
     // The null flags the histories run: none (the other body's run, which reads every value),
     // the batch's own, and `quiet-null`'s column 0 all-null.
@@ -1711,25 +1726,29 @@ class VarkaCoverageCompositionFuzzSuite
   test("every coverage row is drawn or left out by a filter that names the row owing it") {
     val rows = table.projections ++ table.predicates
     val filters = VarkaCoverageRows.compositionFilters
-    // The oracle is the columns a row's resolved expression reads, by their types and for the
-    // zoned rows by the three columns that are theirs, not the filters' regular expressions over
-    // its text.
+    // The oracle is a row's resolved expression, not the filters' regular expressions over its
+    // text: the types of the columns it reads, and for the zoned rows the three columns that are
+    // theirs or the call that makes an instant of a date and a time.
     // A narrow column beside a decimal one is the DECIMAL filter's row (VarkaCoverageRows).
     val isDecimal = (t: DataType) => t.isInstanceOf[DecimalType]
-    def typed(is: Seq[DataType] => Boolean): Seq[Attribute] => Boolean =
-      read => is(read.map(_.dataType))
-    val types = Map[String, Seq[Attribute] => Boolean](
+    def typed(is: Seq[DataType] => Boolean): Expression => Boolean =
+      e => is(e.references.toSeq.map(_.dataType))
+    val types = Map[String, Expression => Boolean](
       "BOOLEAN" -> typed(_.contains(BooleanType)),
       "TINYINT or SMALLINT" -> typed(ts =>
         ts.exists(t => t == ByteType || t == ShortType) && !ts.exists(isDecimal)),
       "DECIMAL" -> typed(_.exists(isDecimal)),
       "a TIMESTAMP in the session time zone" ->
-        (_.exists(c => Set("ltzy", "ntzy", "dy").contains(c.name))))
+        (e => e.references.exists(c => Set("ltzy", "ntzy", "dy").contains(c.name)) ||
+          e.exists {
+            case call: StaticInvoke => call.functionName == "makeTimestamp"
+            case _ => false
+          }))
     assert(filters.map(_.name).toSet == types.keySet)
     var untyped = 0
     for (row <- rows) {
-      val read = VarkaCoverageRows.resolve(row.executable, table.columns).references.toSeq
-      val byType = types.collect { case (name, is) if is(read) => name }.toSet
+      val resolved = VarkaCoverageRows.resolve(row.executable, table.columns)
+      val byType = types.collect { case (name, is) if is(resolved) => name }.toSet
       val byFilter = filters.filter(_.reads(row.executable)).map(_.name).toSet
       assert(byFilter == byType, s"${row.executable}: filters $byFilter, column types $byType")
       // The per-filter counts below charge a row to the first filter that reads it, so they are
@@ -1749,6 +1768,15 @@ class VarkaCoverageCompositionFuzzSuite
     // tests' pools hold every row but those declined alone.
     assert(drawn + alone + stored == untyped,
       s"$drawn drawn + $alone alone + $stored a pair's store, $untyped of no filtered type")
+    // No kernel these tests run needs the offsets of a zone, which they do not pass.
+    val kernels = projections.map(r => r -> VarkaExpressionCompiler.compile(
+        Seq(Alias(resolve(r.executable), "c")()), columns, VarkaMatrix.base).toScala) ++
+      predicates.map(r => r -> VarkaExpressionCompiler.compilePredicate(resolve(r.executable),
+        columns, VarkaMatrix.base, VarkaAdmission.NO_HOST_REFUSAL).toScala.map(_.fused))
+    val needZones = kernels.collect {
+      case (r, Some(k)) if VarkaBatchArgs.zonesNeeded(k.outputs) > 0 => r.executable
+    }
+    assert(needZones.isEmpty, s"rows drawn whose kernels need a zone's offsets: $needZones")
     val compiled = compileProjections.size + compilePredicates.size
     val compilePool = (compileProjections ++ compilePredicates).map(_.executable).toSet
     val filteredDrawn = rows.filter(r => readsOtherColumns(r.executable))

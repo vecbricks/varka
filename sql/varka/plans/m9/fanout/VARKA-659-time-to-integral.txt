@@ -4,6 +4,7 @@ id: VARKA-659-time-to-integral
 row: 659
 title: Fuse the casts of a TIME to the integral types
 branch: varka-659a-time-to-integral
+merged: 0a6a9d36890
 unit: cast time byte
 unit: cast time short
 unit: cast time int

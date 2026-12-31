@@ -51,8 +51,8 @@ public enum VarkaFamily {
       + " date_from_unix_date), the calendar fields (year to weekofyear), make_date, last_day,"
       + " next_day, trunc, add_months and a date plus a year-month interval, and the same fields"
       + " and month shifts of a TIMESTAMP_NTZ through its date, its sum with a year-month interval"
-      + " and timestampadd of months, quarters or years, and time_bucket of a TIMESTAMP_NTZ by one"
-      + " month"),
+      + " and timestampadd of months, quarters or years, and time_bucket of a TIMESTAMP_NTZ by"
+      + " months"),
   /** {@code VarkaIntervalCompiler}. */
   INTERVAL("interval", "interval", "year-month and day-time interval arithmetic, negation and"
       + " abs, make_ym_interval, the year and month extractions, extract(DAY) of a day-time"
@@ -60,11 +60,14 @@ public enum VarkaFamily {
   /** {@code VarkaTimeCompiler}. */
   TIME("time", "time", "the TIME functions (hour, minute, second, time_trunc, time_diff, the"
       + " conversions to and from micros and millis, a time plus a day-time interval), the"
-      + " casts to TIME and to a day-time interval, hour, minute and second of a TIMESTAMP_NTZ,"
+      + " casts to TIME and to a day-time interval, the casts of a TIME to an integral type, hour,"
+      + " minute, second and extract(SECOND) of a TIMESTAMP_NTZ,"
       + " make_timestamp_ntz(date, time) and the cast of a TIME to TIMESTAMP_NTZ,"
       + " TIMESTAMP_NTZ minus TIMESTAMP_NTZ, a TIMESTAMP_NTZ plus or minus a day-time interval,"
-      + " timestampadd of a TIMESTAMP_NTZ by a unit from a microsecond to a week, and"
-      + " time_bucket of a TIMESTAMP_NTZ by a day-time width"),
+      + " timestampadd of a TIMESTAMP_NTZ by a unit from a microsecond to a week,"
+      + " time_bucket of a TIMESTAMP_NTZ by a day-time width, timestamp_seconds,"
+      + " timestamp_millis, timestamp_micros, unix_seconds, unix_millis and unix_micros, and the"
+      + " casts between a TIMESTAMP and an integral type"),
   /** {@code VarkaConditionCompiler.compileCond}, reached outside the chain. */
   PREDICATE("predicate", "predicate", "the comparisons, IN over dates and year-month intervals,"
       + " IS NULL and IS NOT NULL, AND, OR and NOT, wherever they sit: a filter's predicates, so"
@@ -94,18 +97,21 @@ public enum VarkaFamily {
       + " left to the row engine: a session naming a level fuses the bigint ones (level 3 in one"
       + " instruction, below it by exact AVX2 forms), as does one asking for the host's on a CPU"
       + " whose features are read: aarch64, or x86 with AVX512DQ or a long species of 256 bits"
-      + " or more"),
+      + " or more; and the casts between a TIMESTAMP and float or double, which hold such a cast"),
   /** {@code VarkaIntegralCastCompiler}, its condition arm reached from {@code compileCond}. */
   INTEGRAL_CAST("integral cast", "integralCast", "the casts among tinyint, smallint, int,"
       + " bigint and boolean that the int arithmetic family does not hold: the narrowings to"
       + " tinyint and smallint (wrapping, or checked under ANSI), a tinyint or smallint widened"
-      + " to smallint or bigint, a number cast to boolean and a boolean cast to a number"),
+      + " to smallint or bigint, a number cast to boolean and a boolean cast to a number, and the"
+      + " casts between a TIMESTAMP and boolean"),
   /** {@code VarkaDecimalCastCompiler}, its condition arm reached from {@code compileCond}. */
   DECIMAL_CAST("decimal cast", "decimalCast", "the casts of a decimal of precision 18 or less to"
       + " tinyint, smallint, int, bigint, boolean, double (to precision 15, or at scale 0) and"
       + " float (to precision 7, or at scale 0), and into such a decimal from another, from an"
       + " integral type and from boolean, rounding half up where the scale drops (checked under"
-      + " ANSI, null on overflow under LEGACY and TRY); the widening rescale between two decimals"
+      + " ANSI, null on overflow under LEGACY and TRY), from a year-month interval, checked"
+      + " under LEGACY as under ANSI, and between a decimal and a TIMESTAMP;"
+      + " the widening rescale between two decimals"
       + " that type coercion puts under a comparison is not the family's, its cast of an integral"
       + " operand into a decimal is"),
   /** {@code VarkaRoundingCompiler}. */
@@ -122,14 +128,21 @@ public enum VarkaFamily {
       + " declines naming why"),
   /** {@code VarkaZoneCompiler}. */
   ZONE("zone", "zone", "hour, minute and second of a TIMESTAMP and the cast of a TIMESTAMP to"
-      + " DATE, each read in the session time zone, and the cast of a TIMESTAMP_NTZ or of a"
-      + " DATE to TIMESTAMP, under every zone"),
+      + " DATE, which the calendar fields of a TIMESTAMP read, each in the session time zone, and"
+      + " the cast of a TIMESTAMP_NTZ or of a DATE to TIMESTAMP, and a TIMESTAMP plus or minus an"
+      + " interval, and the difference of two TIMESTAMPs, and timestampadd of a TIMESTAMP and"
+      + " timestampdiff of two, under every zone; and from_utc_timestamp and"
+      + " to_utc_timestamp of a TIMESTAMP, each in the literal zone it is given, and"
+      + " convert_timezone of a TIMESTAMP_NTZ between two literal zones, and date_trunc of a"
+      + " TIMESTAMP to a literal unit, and make_timestamp and its forms of a date and a time, and"
+      + " the cast of a TIME to TIMESTAMP, and extract(SECOND) of a TIMESTAMP, and time_bucket of a"
+      + " TIMESTAMP by a day-time width under a day or of whole days"),
   /** {@code VarkaHashCompiler}. */
   HASH("hash", "hash", "hash and xxhash64 over boolean, tinyint, smallint, int, bigint, float,"
-      + " double, date, timestamp_ntz, time, the interval types and a decimal of precision 18 or"
-      + " less, Spark's seed folded through the children and a null child skipped; a float or"
-      + " double child is canonicalised by the floating arithmetic family and a boolean child cast"
-      + " to int by the integral cast family, whose switches it asks too");
+      + " double, date, timestamp, timestamp_ntz, time, the interval types and a decimal of"
+      + " precision 18 or less, Spark's seed folded through the children and a null child"
+      + " skipped; a float or double child is canonicalised by the floating arithmetic family"
+      + " and a boolean child cast to int by the integral cast family, whose switches it asks too");
 
   /** The prefix every family's switch shares. */
   public static final String SWITCH_PREFIX = "spark.sql.codegen.varka.family.";

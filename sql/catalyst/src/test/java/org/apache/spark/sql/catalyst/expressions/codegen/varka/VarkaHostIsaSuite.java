@@ -146,4 +146,23 @@ public final class VarkaHostIsaSuite {
       assertTrue(VarkaHostIsa.conversionsFallBack(), host.features());
     }
   }
+
+  @Test
+  @DisplayName("on aarch64 the real read returns HotSpot's list, so the 64-bit conversions are "
+      + "instructions there")
+  void realAarch64Read() {
+    VarkaHostIsa.Reading host = VarkaHostIsa.host();
+    assumeTrue(VarkaHostIsa.AARCH64.equals(host.arch()), "not an aarch64 host: " + host.arch());
+    assertTrue(host.readable(), () -> "the feature query failed: " + host.failure()
+        + "; the test JVM needs --add-exports=java.base/jdk.internal.vm.vector=ALL-UNNAMED");
+    // No answer reads a name of this list, so an empty one would pass every assertion below.
+    // HotSpot names asimd for every 64-bit Arm core it runs on, SVE or not, so it says that the
+    // list came back.
+    assertTrue(VarkaHostIsa.hasFeature(host.features(), "asimd"), host.features());
+    // The answer the session's emit level is resolved from (VarkaSessionEmit.resolve): a failed
+    // read would answer false and leave BIGINT to DOUBLE to the row engine on every Arm host.
+    assertTrue(host.conversionsAreInstructions(), host.features());
+    assertFalse(host.conversionsFallBack(), host.features());
+    assertEquals(LongVector.SPECIES_PREFERRED.vectorBitSize(), host.longBits());
+  }
 }

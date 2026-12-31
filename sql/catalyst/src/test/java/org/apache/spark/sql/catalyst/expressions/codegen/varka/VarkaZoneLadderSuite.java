@@ -24,6 +24,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.List;
+import javax.annotation.Nullable;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
@@ -32,21 +33,63 @@ import org.junit.jupiter.api.Test;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.ZoneForm;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.ColumnRef;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LaneType;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaZoneNodes.Resolve;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaZoneNodes.ToInstant;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaZoneNodes.ToLocal;
 
 /** The rules of {@link VarkaZoneLadder}: the rungs, the choice of one and the emission of none. */
 @VarkaSuite
 public final class VarkaZoneLadderSuite {
 
+  /** The rungs that follow a count of changes: every one but the table. */
+  public static final List<ZoneForm> STEP_FORMS =
+      VarkaZoneLadder.RUNGS.stream().filter(form -> form != ZoneForm.TABLE).toList();
+
   @Test
-  @DisplayName("the rungs rise in steps, and the admission form is the rung with the most")
+  @DisplayName("the rungs rise in steps up to the admission form, and the table is after them")
   void rungsRise() {
     int previous = -1;
-    for (ZoneForm rung : VarkaZoneLadder.RUNGS) {
+    for (ZoneForm rung : STEP_FORMS) {
       assertTrue(rung.steps() > previous, rung.toString());
       previous = rung.steps();
     }
-    assertEquals(VarkaZoneLadder.RUNGS.getLast(), VarkaZoneLadder.ADMISSION);
+    assertEquals(STEP_FORMS.getLast(), VarkaZoneLadder.ADMISSION);
+    assertEquals(ZoneForm.TABLE, VarkaZoneLadder.RUNGS.getLast());
+    assertEquals(STEP_FORMS, VarkaZoneLadder.RUNGS.subList(0, STEP_FORMS.size()));
+  }
+
+  @Test
+  @DisplayName("a ladder has a table where masks and gathers are compiled and no local time is "
+      + "read, and in none of the seven other cases")
+  void tableNeedsAllThree() {
+    boolean[] either = {false, true};
+    for (boolean masked : either) {
+      for (boolean gather : either) {
+        for (boolean local : either) {
+          assertEquals(!(masked || gather || local), VarkaZoneLadder.table(masked, gather, local),
+              masked + ", " + gather + ", " + local);
+        }
+      }
+    }
+    var instants = new ToLocal(new ColumnRef(0, LaneType.LONG), 0);
+    var local = new ToInstant(new ColumnRef(1, LaneType.LONG), 0, Resolve.EARLIER);
+    assertFalse(VarkaBatchArgs.readsLocalLine(List.of(instants)));
+    assertTrue(VarkaBatchArgs.readsLocalLine(List.of(instants, local)));
+  }
+
+  @Test
+  @DisplayName("a gather falls back on an Arm host without SVE, and on x86 where masks do")
+  void whereGathersFallBack() {
+    assertFalse(VarkaZoneTable.gatherFallsBack(arm("fp, asimd, sve, sve2", null)));
+    assertTrue(VarkaZoneTable.gatherFallsBack(arm("fp, asimd", null)));
+    // A list that was not read says nothing against the host.
+    assertFalse(VarkaZoneTable.gatherFallsBack(arm("", "not read")));
+    var x86 = new VarkaHostIsa.Reading("amd64", "avx2", null, 256);
+    assertEquals(VarkaKernelPlan.twoLaneMasksFallBack(x86), VarkaZoneTable.gatherFallsBack(x86));
+  }
+
+  private static VarkaHostIsa.Reading arm(String features, @Nullable String failure) {
+    return new VarkaHostIsa.Reading("aarch64", features, failure, 128);
   }
 
   @Test
@@ -73,12 +116,16 @@ public final class VarkaZoneLadderSuite {
   }
 
   @Test
-  @DisplayName("the ladder has no steps of its own")
+  @DisplayName("the ladder has no steps of its own, and neither has a table")
   void ladderHasNoSteps() {
     IllegalStateException refused =
         assertThrows(IllegalStateException.class, ZoneForm.LADDER::steps);
     assertTrue(refused.getMessage().contains(VarkaZoneLadder.LADDER_REASON), refused::getMessage);
     assertFalse(VarkaZoneLadder.RUNGS.contains(ZoneForm.LADDER));
+    // A table has none either, and says so of itself.
+    IllegalStateException table =
+        assertThrows(IllegalStateException.class, ZoneForm.TABLE::steps);
+    assertTrue(table.getMessage().contains(VarkaZoneTable.NO_STEPS_REASON), table::getMessage);
   }
 
   @Test

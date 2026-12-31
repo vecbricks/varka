@@ -23,10 +23,14 @@ Classify a change by the files it touches, for the build's precondition (VARKA-1
 Reads repository-relative paths, one per line, on stdin and prints one word:
 ``spark`` (a file outside Varka's own changed, so Spark's module matrix runs), ``scoped``
 (every file is Varka's and at least one is code: the Varka suites run, the matrix does not),
-``docs`` (only the Varka documents changed) or ``none``. The rule lives in
+``docs`` (only Varka's documents changed, or files that no suite reads: tools, benchmark
+results) or ``none``. The rule lives in
 ``sparktestsupport.modules.varka_change_scope`` with its doctests; this is its command line.
 
     git diff --name-only BASE HEAD | dev/varka_scope.py
+
+With VARKA_DIFF_BASE and VARKA_DIFF_HEAD set, as in the build, an edit of build_and_test.yml that
+stays inside its ``varka-docs`` job counts as a tool's, not as Spark's.
 """
 
 import os
@@ -34,9 +38,14 @@ import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__))))
 from sparktestsupport.modules import varka_change_scope
+from sparktestsupport.utils import name_docs_job_edit
 
 if __name__ == "__main__":
     if "-h" in sys.argv[1:] or "--help" in sys.argv[1:]:
         print(__doc__)
         sys.exit(0)
-    print(varka_change_scope(sys.stdin.read().split()))
+    files = sys.stdin.read().split()
+    base, head = os.environ.get("VARKA_DIFF_BASE"), os.environ.get("VARKA_DIFF_HEAD")
+    if base and head:
+        files = name_docs_job_edit(files, base, head)
+    print(varka_change_scope(files))

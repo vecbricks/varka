@@ -17,6 +17,9 @@
 
 package org.apache.spark.sql.catalyst.expressions.codegen.varka
 
+import scala.util.control.NonFatal
+
+import org.apache.spark.SparkThrowable
 import org.apache.spark.sql.catalyst.analysis.{SimpleAnalyzer, UnresolvedAttribute}
 import org.apache.spark.sql.catalyst.expressions.{Alias, Attribute, AttributeReference,
   BindReferences, Cast, Expression, In, InSet, Literal, NamedExpression, RuntimeReplaceable}
@@ -25,7 +28,8 @@ import org.apache.spark.sql.catalyst.optimizer.{ComputeCurrentTime, ConstantFold
 import org.apache.spark.sql.catalyst.parser.CatalystSqlParser
 import org.apache.spark.sql.catalyst.plans.logical.{Filter, LocalRelation, LogicalPlan, Project}
 import org.apache.spark.sql.internal.SQLConf
-import org.apache.spark.sql.types.{DataType, DoubleType, FloatType, StringType}
+import org.apache.spark.sql.types.{AnyTimestampNanoType, DataType, DoubleType, FloatType,
+  StringType, TimestampNTZType, TimestampType}
 
 /**
  * One resolver for the SQL-to-expression tools in this package (`VarkaEmitDump`,
@@ -75,6 +79,50 @@ object VarkaSqlResolve {
   /** [[parse]] as [[resolveAsWritten]] resolves: before the current-time rewrite. */
   def parseAsWritten(text: String, columns: Seq[Attribute]): Expression =
     inZone(resolveAsWritten(CatalystSqlParser.parseExpression(text), columns))
+
+  /**
+   * Spark's own answer to whether a query may hold `text` over `columns`: the type of its
+   * result, or the condition (the error class) of the error Spark raises for it. The analyzer
+   * runs as [[resolveAsWritten]] runs it, and then the check every analyzed plan passes
+   * (`CheckAnalysis.checkAnalysis`: each expression's `checkInputDataTypes` and the checks of
+   * whole operators, the nanosecond subtraction's among them), which no other method of this
+   * object runs. An error that carries no condition is no answer, and is thrown as it is.
+   */
+  def check(text: String, columns: Seq[Attribute]): VarkaChecked = inZone {
+    try {
+      val byName = columns.map(a => a.name -> a).toMap
+      val bound = CatalystSqlParser.parseExpression(text).transformUp {
+        case UnresolvedAttribute(Seq(name)) if byName.contains(name) => byName(name)
+      }
+      val analyzed =
+        SimpleAnalyzer.execute(Project(Seq(Alias(bound, "a")()), LocalRelation(columns)))
+      SimpleAnalyzer.checkAnalysis(analyzed)
+      VarkaChecked(analyzed.output.head.dataType, null, operandTypes(analyzed))
+    } catch {
+      case NonFatal(e) if conditionOf(e) != null => VarkaChecked(null, conditionOf(e), "")
+    }
+  }
+
+  private def conditionOf(e: Throwable): String = e match {
+    case s: SparkThrowable => s.getCondition
+    case _ => null
+  }
+
+  /**
+   * The timestamp types at which the nodes of `plan` that have two or more timestamp operands
+   * read them, as SQL names joined by commas: one name where the analyzer brought the operands of
+   * every such node to one type, and the empty string where no node has two.
+   */
+  private def operandTypes(plan: LogicalPlan): String =
+    plan.flatMap(_.expressions).flatMap(_.collect {
+      case e if e.children.count(c => isTimestamp(c.dataType)) > 1 =>
+        e.children.map(_.dataType).filter(isTimestamp).map(_.sql)
+    }).flatten.distinct.mkString(",")
+
+  private def isTimestamp(t: DataType): Boolean = t match {
+    case TimestampType | TimestampNTZType | _: AnyTimestampNanoType => true
+    case _ => false
+  }
 
   /** `e` as a projection entry named `name`, for the Java tools, as [[column]] is. */
   def named(e: Expression, name: String): NamedExpression = Alias(e, name)()
@@ -197,3 +245,10 @@ object VarkaSqlResolve {
     }
   }
 }
+
+/**
+ * [[VarkaSqlResolve.check]]'s answer: the type of the result where Spark takes the call, with
+ * the timestamp types its two-timestamp nodes read (`operands`), or the condition it rejects the
+ * call with. One of `dataType` and `condition` is null.
+ */
+final case class VarkaChecked(dataType: DataType, condition: String, operands: String)

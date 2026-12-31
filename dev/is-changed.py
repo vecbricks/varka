@@ -28,6 +28,7 @@ from sparktestsupport.utils import (
     determine_modules_for_files,
     determine_modules_to_test,
     identify_changed_files_from_git_commits,
+    name_docs_job_edit,
 )
 
 
@@ -66,6 +67,9 @@ def main():
         # every module on every pull request.
         changed_files = identify_changed_files_from_git_commits(
             os.environ["VARKA_DIFF_HEAD"], target_ref=os.environ["VARKA_DIFF_BASE"]
+        )
+        changed_files = name_docs_job_edit(
+            changed_files, os.environ["VARKA_DIFF_BASE"], os.environ["VARKA_DIFF_HEAD"]
         )
     elif os.environ.get("APACHE_SPARK_REF"):
         changed_files = identify_changed_files_from_git_commits(

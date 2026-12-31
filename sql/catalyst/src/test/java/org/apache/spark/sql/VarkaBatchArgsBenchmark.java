@@ -78,7 +78,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaZoneNodes.To
  * <p>To run this benchmark, on a GitHub runner (the results come back as an artifact):
  * <pre>
  *   gh workflow run benchmark.yml -R vecbricks/varka -f jdk=25 \
- *     -f class=VarkaBatchArgsBenchmark -f expected-cpu="AMD EPYC 7763"
+ *     -f class=VarkaBatchArgsBenchmark
  *   (and again with -f extra-java-options="-XX:MaxVectorSize=16" for the 128-bit companion)
  * </pre>
  */

@@ -107,8 +107,8 @@ public final class VarkaChronoZoneChanges {
   private final long wholeMinutesFrom;
   private final long wholeHoursFrom;
 
-  /** What {@link #memo} keeps; null until it is first asked. */
-  private volatile @Nullable long[] memo;
+  private final Memo instants = new Memo();
+  private final Memo locals = new Memo();
 
   /** An entry over arrays that no one else holds. */
   private VarkaChronoZoneChanges(
@@ -172,7 +172,7 @@ public final class VarkaChronoZoneChanges {
     return at.length;
   }
 
-  /** The size of the entry's arrays in bytes, without what {@link #memo} keeps. */
+  /** The size of the entry's arrays in bytes, without the tables it keeps. */
   public long bytes() {
     return (long) at.length * Long.BYTES + (long) offsetSeconds.length * Integer.BYTES;
   }
@@ -452,22 +452,37 @@ public final class VarkaChronoZoneChanges {
   }
 
   /**
-   * An array that the entry keeps for its caller, such as a table packed from its changes. The
+   * An array that the entry keeps for its caller: a table of instants packed from its changes. The
    * first call makes it by {@code build}, which must not return null, and other threads wait for
    * it; every later call returns the same array, whatever its {@code build}. No one may write it.
    */
   public long[] memo(Function<VarkaChronoZoneChanges, long[]> build) {
-    long[] kept = memo;
-    if (kept == null) {
-      synchronized (this) {
-        kept = memo;
-        if (kept == null) {
-          kept = Objects.requireNonNull(build.apply(this), "memo");
-          memo = kept;
+    return instants.get(this, build);
+  }
+
+  /** As {@link #memo}, for a second array, a table of local times. Neither is the other's. */
+  public long[] localMemo(Function<VarkaChronoZoneChanges, long[]> build) {
+    return locals.get(this, build);
+  }
+
+  /** An array made once, when it is first asked for. */
+  private static final class Memo {
+
+    private volatile @Nullable long[] array;
+
+    long[] get(VarkaChronoZoneChanges data, Function<VarkaChronoZoneChanges, long[]> build) {
+      long[] kept = array;
+      if (kept == null) {
+        synchronized (this) {
+          kept = array;
+          if (kept == null) {
+            kept = Objects.requireNonNull(build.apply(data), "memo");
+            array = kept;
+          }
         }
       }
+      return kept;
     }
-    return kept;
   }
 
   // ---------------------------------------------------------------------------------------------

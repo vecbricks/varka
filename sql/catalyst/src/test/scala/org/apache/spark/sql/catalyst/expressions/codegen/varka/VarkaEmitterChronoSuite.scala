@@ -1799,6 +1799,47 @@ class VarkaEmitterChronoSuite extends VarkaEmitterTestBase {
       options = VarkaMatrix.base.withFloorMod7(VarkaEmitOptions.FloorMod7.DIGIT_SUM))
   }
 
+  test("the low-product floorMod variant is Math.floorMod on its edges and on random days") {
+    // One 15-bit fold and the top bits of a wrapped product (VARKA-826), exact over every int by
+    // floor_mod7.smt2. Here the emitted kernel meets the oracle where a wrong step would show:
+    // the int limits and the multiples of 7 next to them, 0 and the first multiples either side,
+    // -1, which gives the largest folded value, and the carry out of the fold's 15 bits. The
+    // random days cover the whole int range, and the null patterns blank lanes over both.
+    val options = VarkaMatrix.base.withFloorMod7(VarkaEmitOptions.FloorMod7.LOW_PRODUCT)
+    val edges = Array(0, -1, 1, Int.MinValue, Int.MinValue + 1, Int.MinValue + 2,
+      Int.MinValue + 3, Int.MaxValue, Int.MaxValue - 1, Int.MaxValue - 2,
+      6, 7, 8, 13, 14, 15, -6, -7, -8, -13, -14, -15,
+      32766, 32767, 32768, 32769, 65535, 65536, -32767, -32768, -32769, -65536, -65537)
+    val rnd = new java.util.SplittableRandom(826)
+    val days = edges ++ Array.fill(8192 - edges.length)(rnd.nextInt())
+    val col = new ColumnRef(0)
+    val roots = Seq[VarkaVectorIR](new DayOfWeek(col), new WeekDay(col), new DayOfWeekIso(col))
+    checkMatrix(roots, 1, Array.empty[Int], Seq(1, 13, 17, 64, days.length),
+      nullPatterns.map(p => Seq(p._2)), data = (_, i) => days(i), ctx = "low-product",
+      options = options)
+    // next_day keeps the date beside the remainder's two locals, and the compiler admits it
+    // only from Int.MinValue + 11 to Int.MaxValue - 7.
+    val admitted = days.map(d => math.min(math.max(d, Int.MinValue + 11), Int.MaxValue - 7))
+    checkMatrix(Seq(new NextDay(col, new LiteralSlot(0))), 1, Array(3),
+      Seq(1, 13, 17, 64, days.length), nullPatterns.map(p => Seq(p._2)),
+      data = (_, i) => admitted(i), ctx = "low-product next_day", options = options)
+  }
+
+  test("each floorMod lowering costs what VARKA-826.md 3.3 registered", PinsDefaults) {
+    // weekday's dense loop: the remainder's operations, and five for the load, the offset by a
+    // modular add and the store.
+    val registered = Map(
+      VarkaEmitOptions.FloorMod7.MAGIC -> 17,
+      VarkaEmitOptions.FloorMod7.DIV -> 10,
+      VarkaEmitOptions.FloorMod7.DIGIT_SUM -> 27,
+      VarkaEmitOptions.FloorMod7.LOW_PRODUCT -> 12)
+    val counts = VarkaEmitOptions.FloorMod7.values().map { mod =>
+      mod -> laneOps(emitMulti(Seq(new WeekDay(new ColumnRef(0))), 1, 0,
+        VarkaMatrix.base.withFloorMod7(mod))._2, "loopDense0")
+    }.toMap
+    assert(counts === registered)
+  }
+
   test("a materialized prefix answers as the reference does: stored by the first group, " +
       "loaded by the later ones, in the loop and in the epilogue") {
     // VARKA-198. Sixty make_date at the default grouping and at a ceiling that splits them

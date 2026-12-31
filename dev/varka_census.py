@@ -109,6 +109,8 @@ class Milestone(collections.namedtuple("Milestone", "number types new closed")):
 # The files a milestone's census is: the census, its curated half, the cast matrix, the
 # compiler's cast probe and the record of Spark's cast suites.
 FILES = ("census.tsv", "census_curated.txt", "casts.tsv", "casts_fused.tsv", "casts_suites.tsv")
+# From milestone 9, Spark's answers over the nanosecond timestamps too (nanos_admission()).
+FILES += ("nanos_admission.tsv",)
 # Milestone 8's types, owner's decision of 14 October 2026. "dec" is DECIMAL up to precision
 # 38: an unscaled long up to precision 18 and a 128-bit lane pair above it.
 M8_TYPES = ["bool", "byte", "short", "int", "bigint", "float", "double", "dec", "date", "ntz"]
@@ -278,6 +280,178 @@ NAME_EXCLUSIONS = {
     "bitmap_andnot": "BINARY: outside the type set",
     "bitmap_xor": "BINARY: outside the type set",
 }
+
+
+# Spark's own answer, per entry and nanosecond type, to "does the entry take a column of the
+# type": written by row 661's suite from Spark's type check with
+# spark.sql.timestampNanosTypes.enabled on (m9/PLAN.md 2.4), one answer a precision. The census
+# takes a nanosecond type's admission from this file and from no hand list, so a sync of Spark
+# moves the cells by itself.
+NANOS_ADMISSION = MILESTONE.path("nanos_admission.tsv")
+ADMISSION_HEADER = ["entry", "type", "p7", "p8", "p9", "result"]
+ACCEPTED = "accepted"
+# A cell that --asked wrote and the suite has not answered yet.
+UNASKED = "?"
+# The suite that asks Spark and writes the table's cells, and the switch that makes it write.
+ADMISSION_SUITE = "VarkaNanosAdmissionSuite"
+ADMISSION_REMEDY = (
+    "run python3 dev/varka_census.py --asked, then VARKA_NANOS_ADMISSION_REGEN=true build/sbt"
+    f" 'catalyst/testOnly *{ADMISSION_SUITE}'"
+)
+
+
+def nanos_admission(root=ROOT):
+    """The admission table as {(entry, type): (the answers at precision 7, 8 and 9, result)}: an
+    answer is "accepted" or the error class Spark rejects the call with; the result is the census
+    type of the entry's result over that type, or "-".
+
+    >>> import tempfile
+    >>> with tempfile.TemporaryDirectory() as d:
+    ...     path = os.path.join(d, NANOS_ADMISSION)
+    ...     os.makedirs(os.path.dirname(path))
+    ...     with open(path, "w") as f:
+    ...         _ = f.write("entry\\ttype\\tp7\\tp8\\tp9\\tresult\\n")
+    ...         _ = f.write("year\\tntz_ns\\taccepted\\taccepted\\taccepted\\tint\\n")
+    ...     nanos_admission(d)
+    {('year', 'ntz_ns'): (('accepted', 'accepted', 'accepted'), 'int')}
+    """
+    path = os.path.join(root, NANOS_ADMISSION)
+    if not os.path.exists(path):
+        return {}
+    out = {}
+    with open(path, encoding="utf-8") as f:
+        for line in f.read().splitlines()[1:]:
+            entry, t, p7, p8, p9, result = line.split("\t")
+            out[(entry, t)] = ((p7, p8, p9), result)
+    return out
+
+
+# Entries no SQL text reaches, so no call can ask Spark about a type: since SPARK-62950 no
+# `try_` function builds TryEval.
+NOT_ASKED = {"try_eval"}
+
+
+def asked_entries():
+    """The entries the admission table has lines for, in the row order of census.tsv (the
+    registered names in the registry's order, then the implicit operators in the curated file's):
+    every curated entry that is not a cast entry, is not in NOT_ASKED and whose types hold a
+    timestamp. It reads the registry and the curated file alone, so it works before the table
+    exists."""
+    sections = curated_sections()
+    curated = {r[0]: r[1] for r in parse_table(sections["registered"], 7)}
+    names = [(name, curated[name]) for _, name, _ in registry() if name in curated]
+    names += [(r[0], r[3]) for r in parse_table(sections["implicit"], 9)]
+    stamps = {"ntz", "ltz", *NS}
+    asked = []
+    for name, types in names:
+        if name in CAST_ENTRY_MODES or name in NOT_ASKED or types == "legal" or name in asked:
+            continue
+        if stamps & set(expand(",".join(x for x in types.split(",") if not x.endswith("!")))):
+            asked.append(name)
+    return asked
+
+
+def admission_skeleton(asked, admission):
+    """The admission table's text for the entries `asked`, in their order: the answers
+    `admission` has, and UNASKED where it has none (--asked writes this, and the suite then
+    asks Spark for every line).
+
+    >>> adm = {("year", NS[0]): ((ACCEPTED,) * 3, "-"), ("gone", NS[0]): ((ACCEPTED,) * 3, "-")}
+    >>> print(admission_skeleton(["hour", "year"], adm).replace("\\t", " "), end="")
+    entry type p7 p8 p9 result
+    hour ntz_ns ? ? ? -
+    hour ltz_ns ? ? ? -
+    year ntz_ns accepted accepted accepted -
+    year ltz_ns ? ? ? -
+    """
+    lines = ["\t".join(ADMISSION_HEADER)]
+    for entry in asked:
+        for x in NS:
+            answers, result = admission.get((entry, x), ((UNASKED,) * 3, "-"))
+            lines.append("\t".join([entry, x, *answers, result]))
+    return "\n".join(lines) + "\n"
+
+
+def admission_errors(asked, admission):
+    """The admission table's lines that no entry asks, the asked (entry, type) pairs it has no
+    line for, and a table whose lines are not in the order of `asked`.
+
+    >>> full = {(e, x): 1 for e in ("hour", "year") for x in NS}
+    >>> admission_errors(["hour", "year"], full)
+    []
+    >>> del full[("year", NS[0])]
+    >>> admission_errors(["hour", "year"], full)[0].split(": ", 1)[1].split(";")[0]
+    'no line for year over ntz_ns'
+    >>> adm = {**{("year", x): 1 for x in NS}, ("abs", NS[0]): 1}
+    >>> [e.split(": ", 1)[1] for e in admission_errors(["year"], adm)]
+    ['a line for abs over ntz_ns, which no entry asks']
+    >>> adm = {(e, x): 1 for e in ("year", "hour") for x in NS}
+    >>> admission_errors(["hour", "year"], adm)[0].split(": ", 1)[1].split(";")[0]
+    'its lines are not in the row order of census.tsv'
+    """
+    want = [(entry, x) for entry in asked for x in NS]
+    errors = [
+        f"{NANOS_ADMISSION}: a line for {entry} over {x}, which no entry asks"
+        for entry, x in admission
+        if (entry, x) not in want
+    ]
+    errors += [
+        f"{NANOS_ADMISSION}: no line for {entry} over {x}; {ADMISSION_REMEDY}"
+        for entry, x in want
+        if (entry, x) not in admission
+    ]
+    if list(admission) != [k for k in want if k in admission] and set(admission) <= set(want):
+        errors.append(
+            f"{NANOS_ADMISSION}: its lines are not in the row order of census.tsv; "
+            + ADMISSION_REMEDY
+        )
+    return errors
+
+
+def admit_nanos(name, t, admission, errors):
+    """An entry's types `t` with the nanosecond types as Spark's own answer has them: (types,
+    results, rejected). A nanosecond type is admitted when Spark accepts the entry over it at
+    every precision; otherwise it leaves the types, and `rejected` says at which precisions
+    Spark rejects it and with which error class. Only an entry that takes a timestamp is asked.
+
+    >>> adm = {("year", NS[0]): ((ACCEPTED,) * 3, "int"),
+    ...        ("year", NS[-1]): ((ACCEPTED, "X.Y", "X.Y"), "-")}
+    >>> admit_nanos("year", ["date", "ntz"], adm, [])
+    (['date', 'ntz', 'ntz_ns'], ['int'], ['ltz_ns at precision 8, 9: X.Y'])
+    >>> errors = []
+    >>> admit_nanos("hour", ["ntz"], {}, errors)[0], errors[0].startswith("hour: no line in")
+    (['ntz'], True)
+    >>> admit_nanos("abs", ["int"], adm, [])
+    (['int'], [], [])
+    >>> admit_nanos("try_eval", ["ntz", "ntz_ns"], {}, [])
+    (['ntz'], [], [])
+    """
+    results, rejected = [], []
+    if name in NOT_ASKED:
+        return [y for y in t if y not in NS], results, rejected
+    if not set(t) & {"ntz", "ltz", *NS}:
+        return t, results, rejected
+    for x in NS:
+        answers, result = admission.get((name, x), ((UNASKED,) * 3, "-"))
+        if UNASKED in answers:
+            missing = "no line" if (name, x) not in admission else "no answer yet"
+            errors.append(
+                f"{name}: {missing} in {NANOS_ADMISSION} says whether Spark takes a {x}; "
+                + ADMISSION_REMEDY
+            )
+            t = [y for y in t if y != x]
+            continue
+        no = [str(7 + i) for i, a in enumerate(answers) if a != ACCEPTED]
+        if not no:
+            t = sorted(set(t) | {x}, key=ORDER.index)
+            if result != "-" and result not in results:
+                results.append(result)
+        else:
+            t = [y for y in t if y != x]
+            at = "" if len(no) == 3 else f" at precision {', '.join(no)}"
+            why = next(a for a in answers if a != ACCEPTED)
+            rejected.append(f"{x}{at}: {why}")
+    return t, results, rejected
 
 
 def read(path):
@@ -459,7 +633,11 @@ VIA = {
     "datepart": "Extract",
     "time_from_millis": "TimeFromMillis",
     "time_from_micros": "TimeFromMicros",
+    "make_timestamp": "MakeTimestampFromDateTime",
+    "make_timestamp_ltz": "MakeTimestampFromDateTime",
     "make_timestamp_ntz": "MakeTimestampNTZ",
+    "try_make_timestamp": "MakeTimestampFromDateTime",
+    "try_make_timestamp_ltz": "MakeTimestampFromDateTime",
     "time_bucket": "TimeBucket",
 }
 
@@ -482,6 +660,7 @@ def build():
     implicit_out = parse_table(sections.get("implicit excluded", ""), 4)
     cov = coverage_index()
     probe = casts_fused()
+    admission = nanos_admission()
     classes = defined_classes()
     errors = []
     seen = set()
@@ -518,6 +697,7 @@ def build():
         out.append(
             [name, cls, "implicit: " + family, "out", reason, "", "", "", "", "", "", "", ""]
         )
+    errors += admission_errors(asked_entries(), admission)
     return out, errors
 
 
@@ -1165,7 +1345,10 @@ def cast_rows(src, dst):
         if (src, dst) == ("ltz", "date"):
             return "657,669"
         return "690,669" if dst == "ltz" and src in ("date", "ntz") else "669"
-    # The decimal and interval casts both ways, and the coarser day-time interval casts, are row
+    # A year-month interval's casts to a decimal are row 672's.
+    if (src, dst) == ("ym", "dec"):
+        return "672"
+    # The other decimal and interval casts, and the coarser day-time interval casts, are row
     # 103's casts step (VARKA-103.md 8, settlement 5).
     if lanes in ({"dec", "ym"}, {"dec", "dt"}) or (src, dst) == ("dt", "dt"):
         return "103"
@@ -1188,8 +1371,11 @@ def cast_rows(src, dst):
     # An identity is the optimizer's, and the register leaves it to this row (VARKA-332.md 0).
     if src == dst and src != "time":
         return "332"
-    # What is left - TIME to an integral type and to a coarser TIME, and DATE to a number or
-    # BOOLEAN under LEGACY - no row claims: VARKA-332.md section 7 suggests each one's home.
+    # A TIME to an integral type, its whole seconds of the day (m9/PLAN.md 2.7).
+    if src == "time" and dst in INTEGRAL:
+        return "659"
+    # What is left - TIME to a coarser TIME, and DATE to a number or BOOLEAN under LEGACY - no
+    # row claims: VARKA-332.md section 7 suggests each one's home.
     return "unclaimed"
 
 
@@ -1211,9 +1397,13 @@ CONTEXT_CASTS = {
 
 # The pairs that fuse only from a form the coverage table has no column of, so that no row over
 # its columns can cast them as a plan does: the probe holds every form, and a row writing the cast
-# over a literal shows nothing, since the optimizer folds it. Each must still fuse in the probe;
-# one that a coverage row comes to cast leaves this list.
-UNSHOWN_CASTS: dict[tuple[str, str], str] = {}
+# over a literal shows nothing, since the optimizer folds it. A pair that LEGACY alone allows is
+# here too, since the table resolves its rows under ANSI. Each must still fuse in the probe; one
+# that a coverage row comes to cast leaves this list.
+UNSHOWN_CASTS: dict[tuple[str, str], str] = {
+    ("bool", "ltz"): "legal under LEGACY alone (row 669)",
+    ("ltz", "bool"): "legal under LEGACY alone (row 669)",
+}
 
 
 def casts_fused(root=ROOT):
@@ -2044,7 +2234,7 @@ READERS = (
     CENSUS_FILES_JAVA,
 )
 READER_NAMES = re.compile(
-    r'plans(?:/|",\s*")m(\d+)(?:/|",\s*")(?:census|casts)|MILESTONE = "m(\d+)"'
+    r'plans(?:/|",\s*")m(\d+)(?:/|",\s*")(?:census|casts|nanos_admission)|MILESTONE = "m(\d+)"'
 )
 
 
@@ -2189,6 +2379,11 @@ def main():
     ap.add_argument("--summary", action="store_true", help="print the counts only")
     ap.add_argument("--self-test", action="store_true", help="run the doctests and stop")
     ap.add_argument(
+        "--asked",
+        action="store_true",
+        help="rewrite the admission table's lines for the entries the census asks, and stop",
+    )
+    ap.add_argument(
         "--milestone",
         type=int,
         default=CURRENT,
@@ -2203,6 +2398,19 @@ def main():
             return 1 if failed else 0
     if args.milestone != CURRENT:
         return closed_main(args)
+    if args.asked:
+        if not set(NS) <= set(ORDER):
+            missing = " or no ".join(NS)
+            print(f"census: {TYPES} has no {missing}: regenerate it first", file=sys.stderr)
+            return 1
+        asked = asked_entries()
+        text = admission_skeleton(asked, nanos_admission())
+        with open(os.path.join(ROOT, NANOS_ADMISSION), "w", encoding="utf-8") as f:
+            f.write(text)
+        new = sum(UNASKED in line.split("\t") for line in text.splitlines())
+        lines = len(asked) * len(NS)
+        print(f"{NANOS_ADMISSION}: {len(asked)} entries, {lines} lines, {new} to ask")
+        return 0
     out, errors = build()
     # A census that read no registry or no curated row would agree with an empty committed file.
     if not any(r[3] == "in" for r in out):

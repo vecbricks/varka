@@ -18,6 +18,10 @@ Row 672 of `PLAN.md` and goal G3: nine tenths of the (entry, type) pairs over `D
 Nine tenths of 296 is 267, so 30 pairs are needed. `PLAN.md` 1.2 item 3 still says 251 of 278,
 the count of November.
 
+*30 December 2026, the owner's answers to section 10:* `try_eval` left the count, so the target is
+262 of 291, 25 pairs from the 237; `SECOND` of a `TIMESTAMP_NTZ` is part e of this row; the eight
+null casts of `DATE` stay declined. The tables below are of the day before.
+
 ## 2. The admission check, done
 
 Read from the compiler, the census and Spark's sources. No JVM was run, so "fuses" for a form with
@@ -50,8 +54,8 @@ Spark SQL reaches it. None needs a `STRING`.
 | 1 | `cast` | date | L | 674, 672 | those, and the null casts below |
 | 5 | `boolean`, `tinyint`, `smallint`, `int`, `bigint` | date | L | 672 | always null, `LEGACY` only (2.4) |
 | 3 | `float`, `double`, `decimal` | date | L | 343; 350, 364 | the same null casts |
-| 1 | `time_bucket` | ym | C | 664 | a width over one month is 18 or 19 levels deep |
-| 5 | `try_eval` | all five | S | 667, unclaimed | nothing builds `TryEval` since SPARK-62950 (`VARKA-665.md`) |
+| 1 | `time_bucket` | ym | C | 664 | a width over one month is 18 or 19 levels deep; it fuses from 256 bits up (`VARKA-671.md`, section 9, part f) |
+| 5 | `try_eval` | all five | S | out of the count | nothing builds `TryEval` since SPARK-62950 (`VARKA-665.md`) |
 
 By class: E 26, L 22, D 5, C 1, S 5. Spark rejects no pair outright. It rejects the eight null
 casts of `DATE` under ANSI and `TRY`, which leaves them `LEGACY`.
@@ -88,6 +92,10 @@ The owner answered the same design on 28 November 2026 for `FLOAT` and `DOUBLE`:
 reason (`VARKA-343.md` A.12, question 2). This plan keeps that answer for all eight.
 
 ### 2.5 Can G3 reach 267 in milestone 9?
+
+*After the answers the question is 262 of 291.* Class E's 263 meets it with one pair to spare, and
+part e makes that 266. Without 2.2's additions they give 259, so the rest must come from the rows of
+the second table.
 
 **Yes, if rows 667 and 670 cover what 2.2 asks, but not by row 672, nor by class E alone.** Class E
 ends at 263, and at 256 without 2.2's additions.
@@ -169,7 +177,7 @@ None new: every part builds trees of existing nodes.
 | b | `VARKA-672-ntz-day-shifts` | 2 | no | 120 | a |
 | c | `VARKA-672-time-narrowing` | 1 | `VarkaTimeCompiler` | 260 | 659a, h |
 | d | `VARKA-672-year-month-to-decimal` | 3 | `VarkaDecimalCastCompiler`, `VarkaDecimalCompiler` | 460 | h |
-| e | `SECOND` of a `TIMESTAMP_NTZ`, a card once question 1 is yes | 3 | one arm | 200 | 668f |
+| e | `SECOND` of a `TIMESTAMP_NTZ`, by hand, since it moves a lowering that exists | 3 | one arm | 200 | 668f |
 | f | `make_ym_interval` over int columns, by hand, full strength | 0 | `VarkaIntervalCompiler` | 350 | - |
 | g | the three divisions and the reason of the null casts, by hand | 0 | `VarkaIntervalCompiler`, one decline | 350 | f |
 | h | baseline sections: `datediff(ntz, d)`, `add_months(ntz, 1)` and `CAST(tm AS TIME(3))` in `VarkaTimestampNtzFieldsBaselineBenchmark`, `CAST(ym AS DECIMAL(10, 2))`, over a new column, in `VarkaIntegralCastBaselineBenchmark`, with their queries suites. The first two fuse already and are listed so; the parts c and d turn the other two | 0 | no | 120 | first |
@@ -244,18 +252,46 @@ By pairs gained for the work, across rows: 670c (8), 659a (4, built), 672a (4), 
 
 ## 9. Outcome
 
-Not built.
+**Part f** is built on `varka-672f-make-ym-interval`, and nothing was compiled or run where it was
+written: the suites and the generated files wait for GitHub. Not measured.
+
+- The tree is 3.1's. A sum whose months cannot take it out of the int, such as 7, has no check. A
+  literal year past the bound still declines at compile time, since every row raises.
+- One coverage row, `make_ym_interval(i, i)`. Its raise is the table's first
+  `INTERVAL_ARITHMETIC_OVERFLOW.WITHOUT_SUGGESTION`, so the list of raising rows gains that one.
+- A row whose years are past the bound and whose months are null declines its batch, and Spark then
+  answers null: the guard reads the years alone.
+- `vechrono` has no arithmetic of months or of intervals, so nothing is taken from it.
+
+**Part e** is built on `varka-672e-ntz-second`, and nothing was compiled or run where it was
+written. Not measured.
+
+- `VarkaTimeCompiler.microsOfLocalMinute` is the tree that part f of row 668 built for a
+  `TIMESTAMP`, moved beside `secondOfLocal`; both types call it, a `TIMESTAMP` over `ToLocal`.
+- At two 64-bit lanes it fuses, as it does over a `TIMESTAMP`, though `minute` and `second` decline
+  there. The 128-bit sections of `VarkaTimestampFieldsBaselineBenchmark`, one of each type, decide
+  each. This one is the likelier to lose: its row path reads no zone, and its two divisions are those
+  of `time_bucket` by 15 minutes, which measured 0.5 to 0.6 of the row path there. If it loses, it
+  declines by `TWO_LANE_MINUTE_REASON`.
+- `extract`, `date_part` and `datepart` are then whole over a `TIMESTAMP_NTZ`: 3 pairs, marked once
+  `coverage.json` holds the new row.
+- `try_eval` left the census with it (section 10, question 2).
+- `vechrono`'s `ClockFields` has the second and the nanosecond of a local time apart, and no
+  decimal of the two, so nothing is taken from it.
+
+Not built: parts c and g. *31 December 2026:* row 873 owns them.
 
 ## 10. Questions for the owner or the lead
 
-1. **`SECOND` of a `TIMESTAMP_NTZ` in this milestone?** (a) Yes, as part e, taken from row 351:
-   3 pairs for one arm. (b) No, with row 351 in milestone 10. *Recommended: (a).* Default: (b),
-   since the owner moved the row.
-2. **`try_eval` out of the count?** No SQL builds it, the ground on which the entries that only the
-   optimizer builds left the count on 13 December 2026. (a) Out: G3 is then 262 of 291.
-   (b) In, and never fused. *Recommended: (a).* Default: (b), since it changes a goal's count.
-3. **The eight null casts of `DATE`?** (a) Declined, as answered on 28 November 2026. (b) A null
-   that reads the column's validity word, and a `LEGACY` coverage row: 8 pairs, for a cast whose
-   answer is always null. *Recommended and default: (a).*
-4. **For the lead: part d here or in 103c?** (a) Here, narrow and wide together. (b) In 103c,
-   with its wide targets added to that plan. *Recommended and default: (a).*
+1. *Answered 30 December 2026: (a), this field alone.* **`SECOND` of a `TIMESTAMP_NTZ` in this
+   milestone?** (a) Yes, as part e, taken from row 351: 3 pairs for one arm. (b) No, with row 351 in
+   milestone 10. *Recommended: (a).* Default: (b), since the owner moved the row.
+2. *Answered 30 December 2026: (a).* **`try_eval` out of the count?** No SQL builds it, the ground
+   on which the entries that only the optimizer builds left the count on 13 December 2026. (a) Out:
+   G3 is then 262 of 291. (b) In, and never fused. *Recommended: (a).* Default: (b), since it
+   changes a goal's count.
+3. *Answered 30 December 2026: (a).* **The eight null casts of `DATE`?** (a) Declined, as answered
+   on 28 November 2026. (b) A null that reads the column's validity word, and a `LEGACY` coverage
+   row: 8 pairs, for a cast whose answer is always null. *Recommended and default: (a).*
+4. **For the lead: part d here or in 103c?** (a) Here, narrow and wide together. (b) In 103c, with
+   its wide targets added to that plan. *Recommended and default: (a).*

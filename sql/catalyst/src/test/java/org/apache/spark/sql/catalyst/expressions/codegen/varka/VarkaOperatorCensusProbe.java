@@ -263,6 +263,25 @@ public final class VarkaOperatorCensusProbe {
     }
   }
 
+  /** The table and the indices of the gathers. */
+  private static final long[] LONG_TABLE = new long[ROWS];
+  private static final int[] INT_TABLE = new int[ROWS];
+  private static final int[] INDICES = new int[ROWS];
+  private static final int[] SCRATCH = new int[IS.length()];
+
+  /**
+   * A gather of longs as a table of a time zone is read (VARKA-686): the top ten bits of each lane
+   * as an int, clamped, and stored in an array, which is where a gather takes its indices from. The
+   * JDK loads them into an int species half as wide as the preferred one, a second one of the JVM.
+   */
+  static void op_gather_long() {
+    for (int i = 0; i < ROWS; i += LS.length()) {
+      ((IntVector) LongVector.fromArray(LS, LA, i).lanewise(VectorOperators.LSHR, 54L)
+          .convertShape(VectorOperators.L2I, IS, 0)).min(ROWS - 1).intoArray(SCRATCH, 0);
+      LongVector.fromArray(LS, LONG_TABLE, 0, SCRATCH, 0).intoArray(LO, i);
+    }
+  }
+
   static void op_un_long() {
     for (int i = 0; i < ROWS; i += LS.length()) {
       LongVector.fromArray(LS, LA, i).lanewise(UnOp.OP).intoArray(LO, i);
@@ -1119,6 +1138,13 @@ public final class VarkaOperatorCensusProbe {
     }
   }
 
+  /** A gather of ints, whose indices are of the preferred species. */
+  static void op_two_intgather() {
+    for (int i = 0; i < ROWS; i += IS.length()) {
+      IntVector.fromArray(IS, INT_TABLE, 0, INDICES, i).intoArray(IO, i);
+    }
+  }
+
   static void op_two_narrow() {
     for (int i = 0; i < ROWS; i += Narrow.SPECIES.length()) {
       ByteVector.fromArray(Narrow.SPECIES, BA, i).lanewise(VectorOperators.SUSUB,
@@ -1193,6 +1219,7 @@ public final class VarkaOperatorCensusProbe {
         case "store.i2b64.combined" -> op_store_i2b64_combined();
         case "two.fullshort" -> op_two_fullshort();
         case "bin.long" -> op_bin_long();
+        case "gather.long" -> op_gather_long();
         case "un.long" -> op_un_long();
         case "mulc.long" -> op_mulc_long();
         case "mulc32.long" -> op_mulc32_long();
@@ -1254,6 +1281,7 @@ public final class VarkaOperatorCensusProbe {
         case "mask.fromLong.long" -> op_mask_fromLong_long();
         case "mask.toLong.long" -> op_mask_toLong_long();
         case "load.b2i" -> op_load_b2i();
+        case "two.intgather" -> op_two_intgather();
         case "two.narrow" -> op_two_narrow();
         case "two.full" -> op_two_full();
         case "two.mixed" -> op_two_mixed();
@@ -1282,6 +1310,9 @@ public final class VarkaOperatorCensusProbe {
       DB[i] = i * 0.3 + 1;
       DC[i] = i * 0.1;
       WORDS[i] = 0x5555_5555_5555_5555L;
+      LONG_TABLE[i] = i * 11L;
+      INT_TABLE[i] = i * 11;
+      INDICES[i] = i * 7 % ROWS;
     }
     groupLanes = IS.length();
     LB[0] = 1;

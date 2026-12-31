@@ -46,6 +46,7 @@ import org.apache.spark.sql.catalyst.expressions.Least;
 import org.apache.spark.sql.catalyst.expressions.Literal;
 import org.apache.spark.sql.catalyst.expressions.Multiply;
 import org.apache.spark.sql.catalyst.expressions.RuntimeReplaceable;
+import org.apache.spark.sql.catalyst.expressions.SecondWithFraction;
 import org.apache.spark.sql.catalyst.expressions.Subtract;
 import org.apache.spark.sql.catalyst.expressions.UnaryMinus;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.DecimalWords;
@@ -89,6 +90,7 @@ import org.apache.spark.sql.types.DataType;
 import org.apache.spark.sql.types.DataTypes;
 import org.apache.spark.sql.types.Decimal;
 import org.apache.spark.sql.types.DecimalType;
+import org.apache.spark.sql.types.YearMonthIntervalType;
 
 /**
  * The decimal values a kernel computes on the long lane (VARKA-347 to VARKA-349): each is a
@@ -281,6 +283,16 @@ final class VarkaDecimalCompiler {
       case ExtractANSIIntervalSeconds x -> VarkaNodeCompiler.inFamily(VarkaFamily.INTERVAL,
           () -> VarkaIntervalCompiler.secondsOf(x.child(), inputs, literals, sink)
               .map(n -> new Scaled(n, (DecimalType) x.dataType())), x, sink);
+      // `extract(SECOND FROM ts)`: the microseconds of the local minute, the unscaled value of
+      // its DECIMAL(8, 6). The minute of a TIMESTAMP_NTZ is on its own clock, so no zone is read.
+      case SecondWithFraction s when VarkaTypes.isLtz(s.child().dataType()) ->
+          VarkaNodeCompiler.inFamily(VarkaFamily.ZONE,
+              () -> VarkaZoneCompiler.fractionalSecond(s, inputs, literals, sink)
+                  .map(n -> new Scaled(n, (DecimalType) s.dataType())), s, sink);
+      case SecondWithFraction s when VarkaTypes.isNtz(s.child().dataType()) ->
+          VarkaNodeCompiler.inFamily(VarkaFamily.TIME,
+              () -> VarkaTimeCompiler.fractionalSecond(s, inputs, literals, sink)
+                  .map(n -> new Scaled(n, (DecimalType) s.dataType())), s, sink);
       // Neither can fail or leave the precision, |-u| = |u| (VARKA-348 0.5), so both wrap: the
       // one overflowing long, Long.MIN_VALUE, is outside every decimal's bound.
       case UnaryMinus m -> value(m.child(), inputs, literals, sink)
@@ -925,6 +937,9 @@ final class VarkaDecimalCompiler {
    * under its cast to a type of 19 integral digits, rescaled to its scale ({@link #bigintPair}),
    * and a {@code TINYINT}, {@code SMALLINT} or {@code INT} under its cast to a type of 3, 5 or
    * 10 integral digits, widened to the long and rescaled the same way ({@link #integralPair}),
+   * as the whole units of a year-month interval are,
+   * a {@code TIMESTAMP} under its cast to a type that holds its microseconds
+   * ({@link #instantPair}),
    * an uncapped sum or difference and one capped at 38 digits with its scale kept
    * ({@link #widePair}, {@link #cappedKeepingScale}), a product of two 64-bit values
    * ({@link #wideningProduct}), one whose operands' digits sum to 38 or fewer
@@ -980,10 +995,20 @@ final class VarkaDecimalCompiler {
               () -> cutCast(c, from, type, inputs, literals, sink), c, sink);
       case Cast c when DataTypes.LongType.equals(c.child().dataType()) ->
           bigintPair(c, type, inputs, literals, sink);
+      // A year-month interval under its cast into a type whose integral digits hold every value of
+      // it, which cannot fail: its whole units as a long, as a BIGINT is.
+      case Cast c when c.child().dataType() instanceof YearMonthIntervalType
+          && VarkaDecimalCastCompiler.integralIntoWide(c) ->
+          VarkaNodeCompiler.inFamily(VarkaFamily.DECIMAL_CAST,
+              () -> integralPair(c, type, inputs, literals, sink), c, sink);
       // A TINYINT, SMALLINT or INT column under its cast into a type whose integral digits hold
       // every value of it, which Spark emits without a check: the long, as a BIGINT is.
       case Cast c when VarkaDecimalCastCompiler.integralIntoWide(c) ->
           integralPair(c, type, inputs, literals, sink);
+      // A TIMESTAMP under a cast that keeps every digit of its microseconds (row 669).
+      case Cast c when VarkaDecimalCastCompiler.instantIntoWide(c) ->
+          VarkaNodeCompiler.inFamily(VarkaFamily.DECIMAL_CAST,
+              () -> instantPair(c, type, inputs, literals, sink), c, sink);
       // A cut by one digit, the product within 128 bits or the sum or difference of one scale
       // (363a3), ahead of the uncapped and kept-scale forms it is exclusive with.
       case Add a when cutPair(a) ->
@@ -1503,16 +1528,33 @@ final class VarkaDecimalCompiler {
    * LEGACY and TRY give one answer) and Spark emits no check for it. The column is widened to a
    * long, and its pair is that long rescaled to the cast's scale, as {@link #bigintPair} gives
    * a {@code BIGINT}'s. With fewer integral digits the cast can overflow, which takes row 350's
-   * guard, and the cast declines as every other wide form that no arm builds.
+   * guard, and the cast declines as every other wide form that no arm builds. A year-month
+   * interval is its whole units ({@link VarkaDecimalCastCompiler#unitsOperand}), of 10 digits, or
+   * 9 for a {@code YEAR} end.
    */
   private static Optional<Pair> integralPair(Cast c, DecimalType type, VarkaSlotTable inputs,
       VarkaSlotTable literals, DeclineSink sink) {
     if (declinesAtTwoLanes(c, sink)) {
       return Optional.empty();
     }
-    LaneType lane = VarkaDecimalCastCompiler.integralLane(c.child().dataType()).orElseThrow();
-    return VarkaDecimalCastCompiler.integralOperand(c, lane, inputs, literals, sink)
+    return VarkaDecimalCastCompiler.unitsOperand(c, inputs, literals, sink)
         .map(l -> longPair(l, type, sink));
+  }
+
+  /**
+   * {@code CAST(ts AS DECIMAL(p, s))} of a {@code TIMESTAMP} into a type wider than 18 digits that
+   * {@link VarkaDecimalCastCompiler#instantIntoWide} admits: the microseconds are the unscaled
+   * value at scale 6, so the pair is that long sign-extended, or times {@code 10^(s - 6)}, and the
+   * cast fails in no mode.
+   */
+  private static Optional<Pair> instantPair(Cast c, DecimalType type, VarkaSlotTable inputs,
+      VarkaSlotTable literals, DeclineSink sink) {
+    if (declinesAtTwoLanes(c, sink)) {
+      return Optional.empty();
+    }
+    int k = type.scale() - 6;
+    return VarkaDecimalCastCompiler.integralOperand(c, LaneType.LONG, inputs, literals, sink)
+        .map(t -> k == 0 ? signExtended(t, type, sink) : rescaleLong(t, k, type, sink));
   }
 
   /**
@@ -2629,11 +2671,12 @@ final class VarkaDecimalCompiler {
           c.child().dataType() instanceof DecimalType
               ? valid(c.child(), inputs, literals, sink)
               : VarkaDecimalCastCompiler.operandValid(c, inputs, literals, sink);
-      // An integral column's cast into a wide type that keeps every digit (bigintPair,
-      // integralPair) cannot null a valid row: valid where the column is. Its operand is no
-      // decimal, so the cast compiler reads the column's own validity; a computed operand's
-      // null test it leaves to the row engine.
-      case Cast c when VarkaDecimalCastCompiler.integralIntoWide(c) ->
+      // An integral or TIMESTAMP column's cast into a wide type that keeps every digit
+      // (bigintPair, integralPair, instantPair) cannot null a valid row: valid where the column
+      // is. Its operand is no decimal, so the cast compiler reads the column's own validity; a
+      // computed operand's null test it leaves to the row engine.
+      case Cast c when VarkaDecimalCastCompiler.integralIntoWide(c)
+          || VarkaDecimalCastCompiler.instantIntoWide(c) ->
           VarkaDecimalCastCompiler.operandValid(c, inputs, literals, sink);
       // A BIGINT's cast that can overflow, or into a type within 18 digits that a guard holds,
       // can null a valid row, which this method's null test does not see, so it declines.
@@ -2933,15 +2976,13 @@ final class VarkaDecimalCompiler {
    * {@code 10^(S - s)} and its precision check passes; within 18 digits that is
    * {@link #rescale}. Such a cast is the only one type coercion puts over a decimal operand of a
    * comparison or a choice within 18 digits, and it is no family's. Every other cast from a
-   * decimal, and one from an integral type or {@code BOOLEAN}, is the decimal cast family's
+   * decimal, and one from an integral or floating type, a year-month interval, {@code BOOLEAN}
+   * or a {@code TIMESTAMP}, is the decimal cast family's
    * ({@link VarkaDecimalCastCompiler#intoDecimal}); a cast from any other type declines naming
    * its row.
    */
   private static Optional<Scaled> cast(Cast c, DecimalType to, VarkaSlotTable inputs,
       VarkaSlotTable literals, DeclineSink sink) {
-    if (VarkaTypes.isLtz(c.child().dataType())) {
-      return sink.decline(VarkaZonedDeclines.reason(c).orElseThrow(), c);
-    }
     if (!(c.child().dataType() instanceof DecimalType from)) {
       if (VarkaDecimalCastCompiler.claimsIntoDecimal(c)) {
         return VarkaNodeCompiler.inFamily(VarkaFamily.DECIMAL_CAST,

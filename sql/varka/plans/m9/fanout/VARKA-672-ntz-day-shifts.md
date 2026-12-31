@@ -452,6 +452,11 @@ Keep the heading and the three fields. Write after each colon: what was built; e
 place where the plan was wrong or left a choice; each oracle run that failed, with its
 step and the fix. Write `none` where there is nothing to say.
 
-- Built:
-- Plan gaps:
-- Oracle failures:
+- Built: the coverage row of `dateadd(ntz, 7)`, its entry of `VarkaDomains.TOTAL` and the test. The
+  row `add_months(ntz, i)` was there. No main source changed, and no Java ran on the machine that
+  wrote it: the generated files and every suite are GitHub's to run.
+  Nothing is taken from vechrono, whose `LocalDateTimeVector` has no sum of days or of months.
+- Plan gaps: the census mark of `dateadd` waits for the regenerated `coverage.json`, as the marks of
+  the card `VARKA-672-ntz-day-sums` do, and that of `add_months`, whose row is there already, waits
+  with it so that both are applied at once.
+- Oracle failures: none; the oracle was not run, for it needs a JVM.

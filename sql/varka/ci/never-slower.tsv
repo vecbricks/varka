@@ -1,0 +1,6 @@
+# Rows the never-slower gate may find slower than Spark's row path (VARKA-680), read by
+# dev/varka_never_slower.py. One line for each width in bits and row: the ratio it had, row path
+# over Varka, or - for a row the benchmark cannot measure; the task row that owns it; the row's
+# `executable` text in coverage.json, or a composition's sql; and why. A listed row fails again
+# only when it falls below its ratio.
+# width	ratio	owner	sql	note

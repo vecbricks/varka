@@ -1,12 +1,13 @@
 benchmark:   *.VarkaTimestampFieldsBaselineBenchmark
 where:       a GitHub-hosted runner, through .github/workflows/benchmark.yml
-run:         https://github.com/vecbricks/varka/actions/runs/52710577989
-commit:      efd88fc39ad (refs/pull/2581/head of vecbricks/varka)
-date:        2026-12-30T16:17:09Z
+run:         https://github.com/vecbricks/varka/actions/runs/52706583841
+commit:      557c37f5f0d (refs/pull/2595/head of vecbricks/varka)
+date:        2026-12-30T08:43:38Z
 inputs:      jdk=25 scala=2.13 num-splits=1 extra-java-options=<none>
 jdk:         OpenJDK Runtime Environment Zulu25.38+201-CA (build 25.0.5.1+2-LTS)
 kernel:      7.0.0-1024-azure
 cpu:         AMD EPYC 7763 64-Core Processor
 vector:      MaxVectorSize=32 UseAVX=2 (the JVM's defaults)
-datapath:    45.0 / 90.4 / 90.4 lane-ops/ns at 128 / 256 / 512 bits; 256:128 = 2.01 (control), 512:256 = 1.00 (dev/varka_datapath.sh)
+datapath:    45.0 / 90.5 / 90.4 lane-ops/ns at 128 / 256 / 512 bits; 256:128 = 2.01 (control), 512:256 = 1.00 (dev/varka_datapath.sh)
 pinned to:   none (the runner is not pinned)
+sections:    TIMESTAMP extract(SECOND FROM ts), America/Los_Angeles, a year in no order, no nulls|TIMESTAMP time_bucket(INTERVAL '1' DAY, ts), America/Los_Angeles, a year in no order, no nulls|TIMESTAMP datediff(ts, ts2), America/Los_Angeles, a year in no order, no nulls|TIMESTAMP date_add(ts, 1), America/Los_Angeles, a year in no order, no nulls|TIMESTAMP add_months(ts, 1), America/Los_Angeles, a year in no order, no nulls|TIME minute(t), a year in no order, no nulls|TIME second(t), a year in no order, no nulls|TIMESTAMP extract(SECOND FROM ts), America/Los_Angeles, a year in no order, one row in ten null|TIMESTAMP time_bucket(INTERVAL '1' DAY, ts), America/Los_Angeles, a year in no order, one row in ten null|TIMESTAMP datediff(ts, ts2), America/Los_Angeles, a year in no order, one row in ten null|TIMESTAMP date_add(ts, 1), America/Los_Angeles, a year in no order, one row in ten null|TIMESTAMP add_months(ts, 1), America/Los_Angeles, a year in no order, one row in ten null|TIME minute(t), a year in no order, one row in ten null|TIME second(t), a year in no order, one row in ten null (the rest of the file is as committed)

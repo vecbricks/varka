@@ -326,10 +326,9 @@ public class VarkaLongLaneThroughputBenchmark extends VarkaSqlBenchmarkBase {
 
       // Which half of a filter costs the lane: the comparison, or the surviving column's
       // compaction? The four cases cross them. A Varka filter compacts every forwarded column
-      // to the selected rows, and the vectorised `compress` path serves four-byte vectors only
-      // (`VarkaKernelEvaluator`, the finding `VARKA-29.md` 2 recorded as VARKA-128's), so an
-      // eight-byte column takes a per-row copy. If the cost follows the *output* column rather
-      // than the compared one, that is the compaction and not the lane.
+      // to the selected rows, a four-byte one by `SelectionVectorOps.compactInts` and an
+      // eight-byte one by `compactLongs`. If the cost follows the *output* column rather than the
+      // compared one, that is the compaction and not the lane.
       section("filter: where the lane's cost is, " + BIG_ROWS + " rows", () -> {
         VarkaBenchmark benchmark = benchmark(
             "compare and output crossed over " + BIG_ROWS + " Arrow-cached rows", BIG_ROWS)

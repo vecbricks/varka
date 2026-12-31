@@ -52,7 +52,8 @@
  *       asked for), {@code VarkaChrono} (calendar constants and range bounds),
  *       {@code IntRangeOps}, {@code LongRangeOps}, {@code SelectionVectorOps},
  *       {@code VarkaSelectionBitmap}, {@code TruncLevelLeaf}, {@code WeekdayLeaf},
- *       {@code VarkaDerivedKind}, {@code VarkaDecimalRemainderOps}.</li>
+ *       {@code VarkaDerivedKind}, {@code VarkaDecimalRemainderOps},
+ *       {@code VarkaZoneIndexMap}.</li>
  *   <li><i>Telemetry</i> - {@code VarkaDebugInfo} and its reader, which stamp an emitted class
  *       with its IR and plan fragment so a profiler or heap dump names the plan node; the
  *       {@code Varka*Event} classes and {@code VarkaCompilationWatch},

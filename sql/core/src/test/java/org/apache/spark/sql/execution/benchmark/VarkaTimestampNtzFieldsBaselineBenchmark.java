@@ -31,7 +31,7 @@ import org.apache.spark.sql.types.TimeType;
  * The baseline for the {@code TIMESTAMP_NTZ} fields and the casts between {@code TIMESTAMP_NTZ}
  * and {@code TIME} before Varka fuses them (VARKA-340 5, step 1): Spark's row path over an
  * Arrow-cached table, in seven sections per null density, so that the row's later steps report what
- * they change against a committed file.
+ * they change against a committed file. Three sections more per null density are VARKA-672's.
  *
  * <p>The sections, each with no nulls and with one row in ten null in each column, and the step
  * of VARKA-340 whose measurement diffs against each. Each null column is null at its own row of
@@ -47,7 +47,13 @@ import org.apache.spark.sql.types.TimeType;
  *   <li>{@code CAST(ntz AS TIME(3))}, the same truncated to milliseconds (step 4, 2.3);</li>
  *   <li>{@code CAST(tm AS TIMESTAMP_NTZ)}, which the optimizer rewrites to
  *       {@code make_timestamp_ntz} over the query's current date (step 5, 2.4);</li>
- *   <li>{@code make_timestamp_ntz(d, tm)} over a date column and a time column (step 5, 2.4).</li>
+ *   <li>{@code make_timestamp_ntz(d, tm)} over a date column and a time column (step 5, 2.4);</li>
+ *   <li>{@code datediff(ntz, d)}, a checked difference of the timestamp's day and a date, null
+ *       where either is (VARKA-672);</li>
+ *   <li>{@code add_months(ntz, 1)}, the timestamp's day moved by a calendar month, whose answer is
+ *       a date (VARKA-672);</li>
+ *   <li>{@code CAST(tm AS TIME(3))}, a time rounded down to milliseconds, one division where
+ *       {@code CAST(ntz AS TIME(3))} makes two (VARKA-672).</li>
  * </ul>
  * Step 6 is the measurement itself: this class rerun with the fused sections listed (below), its
  * results diffed against the files committed with step 1.
@@ -61,8 +67,11 @@ import org.apache.spark.sql.types.TimeType;
  * section's plan on the Varka session against the section's {@code fuses} flag, the list of the
  * sections a step of VARKA-340 has fused, and fails when an unlisted section fuses or a listed one
  * does not ({@link VarkaSqlBenchmarkBase#requireBaseline}). Each step of VARKA-340 listed the
- * sections it fused, and every section is listed, so the same class and the same labels time the
- * fused code; under a session that declines two-lane checks
+ * sections it fused, and every section is listed but {@code CAST(tm AS TIME(3))}, which nothing
+ * fuses yet and VARKA-672 will list, so the same class and the same labels time the
+ * fused code. {@code datediff(ntz, d)} and {@code add_months(ntz, 1)} fused before they had a
+ * section, by the lowerings of the cast to {@code DATE} and of the functions of a date, so they
+ * have no run in which both arms are the row path. Under a session that declines two-lane checks
  * {@code make_timestamp_ntz(d, tm)} is not (VARKA-710), and neither is the truncating
  * {@code CAST(ntz AS TIME(3))} (VARKA-709). A listed
  * section must also run as a kernel over every batch, none handed back to the row path
@@ -96,8 +105,7 @@ import org.apache.spark.sql.types.TimeType;
  *
  * <p>To run this benchmark, on a GitHub runner (the results come back as an artifact):
  * <pre>
- *   gh workflow run benchmark.yml -f class=VarkaTimestampNtzFieldsBaselineBenchmark -f jdk=25 \
- *     -f expected-cpu="AMD EPYC 7763"
+ *   gh workflow run benchmark.yml -f class=VarkaTimestampNtzFieldsBaselineBenchmark -f jdk=25
  *   (and again with -f extra-java-options=-XX:MaxVectorSize=16 for the 128-bit companion)
  * </pre>
  * The run that measures a step which fuses unlisted sections against the committed files lifts
@@ -105,9 +113,8 @@ import org.apache.spark.sql.types.TimeType;
  * that fuses:
  * <pre>
  *   gh workflow run benchmark.yml -f class=VarkaTimestampNtzFieldsBaselineBenchmark -f jdk=25 \
- *     -f expected-cpu="AMD EPYC 7763" -f extra-java-options=-Dvarka.baseline.fuseCheck=false
+ *     -f extra-java-options=-Dvarka.baseline.fuseCheck=false
  *   gh workflow run benchmark.yml -f class=VarkaTimestampNtzFieldsBaselineBenchmark -f jdk=25 \
- *     -f expected-cpu="AMD EPYC 7763" \
  *     -f extra-java-options="-XX:MaxVectorSize=16 -Dvarka.baseline.fuseCheck=false"
  * </pre>
  */
@@ -135,8 +142,8 @@ public class VarkaTimestampNtzFieldsBaselineBenchmark extends VarkaSqlBenchmarkB
   /**
    * A section: its title, its query, the type of its one column {@code v}, how many of the null
    * columns it reads ({@code 0} over the columns with no null), whether its answer depends on the
-   * query's current date, and whether the Varka session fuses it, the entry a step of VARKA-340
-   * sets for each section it fuses.
+   * query's current date, and whether the Varka session fuses it, the entry that the
+   * step which fuses a section sets.
    */
   record Section(String title, String query, DataType resultType, int nullColumns,
       boolean readsCurrentDate, boolean fuses) {
@@ -224,6 +231,12 @@ public class VarkaTimestampNtzFieldsBaselineBenchmark extends VarkaSqlBenchmarkB
       out.add(new Section("TIMESTAMP_NTZ make_timestamp_ntz(d, tm)" + density,
           "SELECT make_timestamp_ntz(" + d + ", " + tm + ")" + from, ntzType, two, false,
           !declinesTwoLaneChecks));
+      out.add(new Section("TIMESTAMP_NTZ datediff(ntz, d)" + density,
+          "SELECT datediff(" + ntz + ", " + d + ")" + from, integer, two, false, true));
+      out.add(new Section("TIMESTAMP_NTZ add_months(ntz, 1)" + density,
+          "SELECT add_months(" + ntz + ", 1)" + from, DataTypes.DateType, one, false, true));
+      out.add(new Section("TIME CAST(tm AS TIME(3))" + density,
+          "SELECT CAST(" + tm + " AS TIME(3))" + from, new TimeType(3), one, false, false));
     }
     return out;
   }

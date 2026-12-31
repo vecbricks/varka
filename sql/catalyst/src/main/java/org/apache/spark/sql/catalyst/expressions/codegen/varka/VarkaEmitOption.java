@@ -45,6 +45,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.TruncDateForm;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.WideConversionForm;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.ZoneForm;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.ZoneIndex;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.ZoneStep;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.DecimalColumn;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMathNodes.MathBinary;
@@ -680,8 +681,9 @@ public sealed interface VarkaEmitOption
           new ChoiceTag("intervalFault="), Optional.empty()),
       // The depth cap: auto by default (VARKA-629), which is 64 for a tree of the int lane alone,
       // for a tree of the long lane alone where the long vector is 256 bits or wider (VARKA-697)
-      // and for one holding a math port, and 16 for any other, and raised by VARKA-620's
-      // benchmark to price the depths past it.
+      // and for one holding a math port, 32 for a tree of the int and the long lane at that width
+      // (VARKA-671), and 16 for any other, and raised by VARKA-620's benchmark to price the depths
+      // past it.
       // The fuzzer draws 16 and 32, so a draw past 16 is emitted and checked rather than skipped
       // on the trees whose default is 16; on a tree whose default is 64 they only lower it, and
       // no draw above 64 is made yet (VARKA-629 owes one). The long lane's default follows the
@@ -704,13 +706,13 @@ public sealed interface VarkaEmitOption
       new Flag("uncountedMainLoop", Reason.REFERENCE, false,
           VarkaEmitOptions::uncountedMainLoop, Builder::uncountedMainLoop,
           new FlagTag("uncountedMainLoop", true)),
-      // The long vector's width the auto chain cap of a long-lane tree is resolved for
-      // (VARKA-697): 0, the default, is the width the compile emits at, and a session names its
-      // driver's, so that an executor of another width admits what the plan admitted. A machine
-      // fact and no form: it moves which trees are admitted and no byte. The fuzzer draws both
-      // sides of the 256-bit edge, and the matrix runs the suites as under a 128-bit driver,
-      // where a long-lane tree stops at 16 on a runner of any width. Its tag keeps the default's
-      // rendering empty.
+      // The long vector's width the auto chain cap of a tree of the long lane, alone or beside the
+      // int one, is resolved for (VARKA-697, VARKA-671): 0, the default, is the width the compile
+      // emits at, and a session names its driver's, so that an executor of another width admits
+      // what the plan admitted. A machine fact and no form: it moves which trees are admitted and
+      // no byte. The fuzzer draws both sides of the 256-bit edge, and the matrix runs the suites as
+      // under a 128-bit driver, where such a tree stops at 16 on a runner of any width. Its tag
+      // keeps the default's rendering empty.
       new Count("chainCapLongBits", Reason.MACHINE, 0,
           VarkaEmitOptions::chainCapLongBits, Builder::chainCapLongBits,
           new CountTag("chainCapLongBits="), List.of(128, 256), List.of(128)),
@@ -901,6 +903,12 @@ public sealed interface VarkaEmitOption
       // differ under a zoneForm with steps, which the default's admission form is.
       new Choice<>("zoneStep", Reason.MACHINE, ZoneStep.class, ZoneStep.BLEND,
           VarkaEmitOptions::zoneStep, Builder::zoneStep, new ChoiceTag("zoneStep="),
+          Optional.of(VarkaVectorIR.Zoned.class)),
+      // A machine choice (686): whether the indices of a table's gathers are written for the whole
+      // batch before the loops or beside each gather. The answers are the same. Its two values
+      // differ only in the ladder's last form, zoneForm=TABLE.
+      new Choice<>("zoneIndex", Reason.MACHINE, ZoneIndex.class, ZoneIndex.MAP,
+          VarkaEmitOptions::zoneIndex, Builder::zoneIndex, new ChoiceTag("zoneIndex="),
           Optional.of(VarkaVectorIR.Zoned.class)));
 
   /** The option with this name. */

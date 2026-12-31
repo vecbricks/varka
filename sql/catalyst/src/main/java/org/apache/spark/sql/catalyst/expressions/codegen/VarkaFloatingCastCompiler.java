@@ -26,12 +26,15 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNo
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.GuardedRange;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.NarrowLane;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.WidenLane;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.IntArith;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaKernelPlan;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaTypes;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Cond;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IntOp;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LaneType;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Overflow;
+import org.apache.spark.sql.catalyst.util.DateTimeConstants;
 import org.apache.spark.sql.types.DataType;
 import org.apache.spark.sql.types.DataTypes;
 
@@ -58,6 +61,10 @@ import org.apache.spark.sql.types.DataTypes;
  * {@link GuardedRange} of the source's values that pass that test
  * ({@link VarkaTypes#castBounds}), failing under ANSI and nulling under TRY (`VARKA-343.md` 2.4).
  *
+ * <p>Between a {@code TIMESTAMP} and a floating type (row 669) the value is seconds and the count
+ * microseconds, so each cast is its conversion beside one double division or product by a million
+ * ({@link #fromInstant}, {@link #toInstant}), the operations {@code Cast} does in that order.
+ *
  * <p>The {@code DATE} pairs (always null under LEGACY, the floating lane's typed null), the
  * conversions from {@code BIGINT}, and every other source decline by
  * {@link VarkaNodeCompiler}'s {@code floatingDecline}, which admits exactly the pairs
@@ -77,6 +84,12 @@ final class VarkaFloatingCastCompiler {
     if (!(e instanceof Cast c) || !admits(c)) {
       return null;
     }
+    if (VarkaTypes.isLtz(c.dataType())) {
+      return () -> toInstant(c, inputs, literals, sink);
+    }
+    if (VarkaTypes.isLtz(c.child().dataType())) {
+      return () -> fromInstant(c, inputs, literals, sink);
+    }
     if (integralTarget(c.dataType()).isPresent()) {
       return () -> toIntegral(c, inputs, literals, sink);
     }
@@ -86,12 +99,12 @@ final class VarkaFloatingCastCompiler {
 
   /**
    * Whether {@code c} is one of this family's pairs: an integral or boolean source to a floating
-   * target, one floating type to the other, or a floating source to an integral target. A
-   * {@code BIGINT} source and a {@code BIGINT} target are admitted here and refused by the
-   * kernel plan at the unknown emit level, which may be an AVX2 host's, where
-   * {@code convertShape} of a long is the Vector API's Java loop; the level is an emit
-   * option the compiler's arms do not read ({@code VarkaKernelPlan}). The identities never reach
-   * here, as the optimizer removes them, and are its child where one does.
+   * target, one floating type to the other, a floating source to an integral target, or a floating
+   * type and a {@code TIMESTAMP} either way. A {@code BIGINT} or {@code TIMESTAMP} on either side
+   * is admitted here and refused by the kernel plan at the unknown emit level, which may be an
+   * AVX2 host's, where {@code convertShape} of a long is the Vector API's Java loop; the level is
+   * an emit option the compiler's arms do not read ({@code VarkaKernelPlan}). The
+   * identities never reach here, as the optimizer removes them, and are its child where one does.
    */
   static boolean admits(Cast c) {
     DataType to = c.dataType();
@@ -99,10 +112,14 @@ final class VarkaFloatingCastCompiler {
     if (integralTarget(to).isPresent()) {
       return DataTypes.FloatType.equals(from) || DataTypes.DoubleType.equals(from);
     }
+    if (VarkaTypes.isLtz(to)) {
+      return DataTypes.FloatType.equals(from) || DataTypes.DoubleType.equals(from);
+    }
     if (!DataTypes.FloatType.equals(to) && !DataTypes.DoubleType.equals(to)) {
       return false;
     }
-    return DataTypes.ByteType.equals(from) || DataTypes.ShortType.equals(from)
+    return VarkaTypes.isLtz(from)
+        || DataTypes.ByteType.equals(from) || DataTypes.ShortType.equals(from)
         || DataTypes.IntegerType.equals(from) || DataTypes.LongType.equals(from)
         || DataTypes.BooleanType.equals(from)
         || DataTypes.FloatType.equals(from) || DataTypes.DoubleType.equals(from);
@@ -162,6 +179,68 @@ final class VarkaFloatingCastCompiler {
     VarkaVectorIR converted =
         new ConvertLane(value, target == LaneType.LONG ? LaneType.LONG : LaneType.INT);
     return Optional.of(target.isNarrow() ? new NarrowLane(converted, target) : converted);
+  }
+
+  /**
+   * A {@code TIMESTAMP} cast to {@code DOUBLE} or {@code FLOAT}: Spark's {@code
+   * timestampToDouble}, {@code t / 1000000.0}, in every mode: the count rounded to a double, then
+   * the quotient rounded, and for {@code FLOAT} that quotient narrowed. Each step is a node with
+   * Java's rounding, so the answer is Java's bit for bit; a conversion straight to {@code FLOAT}
+   * would round once where Spark rounds three times.
+   */
+  private static Optional<VarkaVectorIR> fromInstant(
+      Cast c, VarkaSlotTable inputs, VarkaSlotTable literals, DeclineSink sink) {
+    return VarkaNodeCompiler.compileNode(c.child(), inputs, literals, sink).map(t -> {
+      VarkaVectorIR seconds = new IntArith(IntOp.DIV, Overflow.WRAP,
+          new ConvertLane(t, LaneType.DOUBLE), micros(sink));
+      return DataTypes.DoubleType.equals(c.dataType())
+          ? seconds : new ConvertLane(seconds, LaneType.FLOAT);
+    });
+  }
+
+  /**
+   * A {@code DOUBLE} or {@code FLOAT} cast to a {@code TIMESTAMP}: the seconds times a million in
+   * double, a {@code FLOAT} widened first, exactly, then Java's cast to a long, which drops the
+   * fraction of a microsecond toward zero. Under LEGACY, Spark's {@code doubleToTimestamp}, NaN
+   * and the infinities are null and a finite product past a long saturates, so the guard is on
+   * the operand. Under ANSI, {@code doubleToTimestampAnsi}, those three raise and so does a
+   * product past a long, which are together the values whose product fails {@link
+   * VarkaTypes#castBounds}, so one guard on the product fails the batch, and nulls the row under
+   * TRY. Every mode has a double-lane guard, so at two long lanes the cast declines.
+   */
+  private static Optional<VarkaVectorIR> toInstant(
+      Cast c, VarkaSlotTable inputs, VarkaSlotTable literals, DeclineSink sink) {
+    if (sink.declinesTwoLaneChecks()) {
+      return sink.decline(VarkaKernelPlan.TWO_LANE_FLOATING_INSTANT_REASON, c);
+    }
+    Overflow mode = VarkaNodeCompiler.overflowOf(c.evalMode());
+    return VarkaNodeCompiler.compileNode(c.child(), inputs, literals, sink)
+        .map(x -> microsOfSeconds(x, mode, sink));
+  }
+
+  /**
+   * The microseconds of {@code x} seconds, a {@code DOUBLE} or {@code FLOAT} value, as {@link
+   * #toInstant} says: under {@code WRAP}, LEGACY's cast and {@code timestamp_seconds} in every
+   * mode, a value that is not finite is null and a product past a long saturates; under any other
+   * mode one guard on the product fails the batch or nulls the row.
+   */
+  static VarkaVectorIR microsOfSeconds(VarkaVectorIR x, Overflow mode, DeclineSink sink) {
+    VarkaVectorIR seconds = x.laneType() == LaneType.DOUBLE
+        ? x : new ConvertLane(x, LaneType.DOUBLE);
+    if (mode == Overflow.WRAP) {
+      seconds = GuardedRange.floating(seconds, -Double.MAX_VALUE, Double.MAX_VALUE, Overflow.NULL);
+    }
+    VarkaVectorIR product = new IntArith(IntOp.MUL, Overflow.WRAP, seconds, micros(sink));
+    if (mode != Overflow.WRAP) {
+      double[] b = VarkaTypes.castBounds(LaneType.DOUBLE, LaneType.LONG);
+      product = GuardedRange.floating(product, b[0], b[1], mode);
+    }
+    return new ConvertLane(product, LaneType.LONG);
+  }
+
+  /** The microseconds of a second as a double literal. */
+  private static VarkaVectorIR micros(DeclineSink sink) {
+    return VarkaNodeCompiler.doubleSlot(DateTimeConstants.MICROS_PER_SECOND, sink);
   }
 
   private static Optional<VarkaVectorIR> convert(

@@ -270,7 +270,8 @@ public record VarkaReplay(VarkaFailureSignature expected, Optional<VarkaFailureS
               VarkaReproduction.KernelCall.outputDataBytes(call.outputWidths().get(o), len));
           VarkaMemorySanitizer.guard("output validity", o, dstValidity[o], words);
         }
-        int[] ints = file.intLiterals().stream().mapToInt(Integer::intValue).toArray();
+        int[] ints = VarkaZoneIndexMap.fit(kernel,
+            file.intLiterals().stream().mapToInt(Integer::intValue).toArray(), len);
         long[] longs = file.longLiterals().stream().mapToLong(Long::longValue).toArray();
         long scratchAddress = scratch == null ? 0L : scratch.memoryAddress();
         // One overload per lane, picked as the runner picks it: the long entry at a 64-bit lane

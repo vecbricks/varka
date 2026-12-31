@@ -13,8 +13,8 @@
 ; See the License for the specific language governing permissions and
 ; limitations under the License.
 
-; floorMod(v, 7) is what VarkaChronoLowering.emitFloorMod7 computes, in each of its three
-; forms, for every int v (VARKA-242). Per lane:
+; floorMod(v, 7) is what VarkaChronoLowering.emitFloorMod7 computes, in each of its four
+; forms, for every int v (VARKA-242, VARKA-826). Per lane:
 ;
 ;   a fold, VarkaChronoLowering.Fold:     y = (x & (2^k - 1)) + (x >>> k)
 ;   the shipped form (FloorMod7.MAGIC):   two folds of 15 bits; + 3 where v < 0;
@@ -22,6 +22,8 @@
 ;   FloorMod7.DIGIT_SUM:                  folds of 15, 15, 6, 3, 3 and 3 bits; + 3 where
 ;                                         v < 0; - 7 where that is at least 7
 ;   FloorMod7.DIV:                        r = v - (v / 7) * 7; + 7 where r < 0
+;   FloorMod7.LOW_PRODUCT:                one fold of 15 bits; + 3 where v < 0;
+;                                         r = (g * 0x24924925) >>> 29
 ;
 ; The folds read v unsigned, as u = v or v + 2^32. Each is stated by the digits of its
 ; input, u = 2^k * a + b with 0 <= b < 2^k, so every check is linear arithmetic over a few
@@ -35,6 +37,11 @@
 ; these checks alone in milliseconds, but within the file its earlier checks left the mod
 ; forms of two of them unknown. The file declares ALL: under QF_NIA cvc5 leaves six of
 ; these checks unknown, under ALL it decides every one (VARKA-242.md 2.2).
+;
+; LOW_PRODUCT's multiply wraps. With g = 7 * q + s and M = 0x24924925, 7 * M = 2^32 + 3, so
+; the product is q * 2^32 + 3 * q + s * M. One lemma drops the multiple of 2^32, a second
+; reads s from the top three bits of the rest; stated as one check, both solvers left it
+; unknown.
 ;
 ; Rendered by VarkaProofFiles. VarkaProofFilesSuite fails when this file differs from its
 ; rendering, and VARKA_PROOFS_REGEN=true build/sbt 'catalyst/testOnly *VarkaProofFilesSuite'
@@ -262,6 +269,18 @@
 (check-sat)
 (pop 1)
 
+; LOW_PRODUCT's folds keep the residue mod 7.
+
+(echo "LOW_PRODUCT: a fold of 15 bits over [0, 4294967295] is at most 163838 and keeps the residue: expect unsat")
+(push 1)
+(declare-const y Int)
+(declare-const a Int)
+(declare-const b Int)
+(assert (and (<= 0 y) (<= y 4294967295) (= y (+ (* 32768 a) b)) (<= 0 b) (< b 32768)))
+(assert (not (and (<= (+ a b) 163838) (= (mod (- y (+ a b)) 7) 0))))
+(check-sat)
+(pop 1)
+
 ; The sign fixup, and the last steps.
 
 (echo "+ 3 restores a negative int's residue from its unsigned reading: expect unsat")
@@ -288,6 +307,14 @@
 (check-sat)
 (pop 1)
 
+(echo "+ 3 does not wrap over [0, 163838]: expect unsat")
+(push 1)
+(declare-const y Int)
+(assert (and (<= 0 y) (<= y 163838)))
+(assert (not (= (jint.add y 3) (+ y 3))))
+(check-sat)
+(pop 1)
+
 (echo "the shipped form: (g * 37450) >>> 18 is g / 7 over [0, 32773]: expect unsat")
 (push 1)
 (declare-const g Int)
@@ -309,6 +336,38 @@
 (declare-const g Int)
 (assert (and (<= 0 g) (<= g 11)))
 (assert (not (= (ite (>= g 7) (jint.sub g 7) g) (mod g 7))))
+(check-sat)
+(pop 1)
+
+(echo "LOW_PRODUCT: g * 613566757 wraps to 3 * q + 613566757 * s for g = 7 * q + s over [0, 163841]: expect unsat")
+(push 1)
+(declare-const g Int) (declare-const q Int) (declare-const s Int)
+(assert (and (<= 0 g) (<= g 163841) (= g (+ (* 7 q) s)) (<= 0 s) (< s 7)))
+(assert (not (= (jint.mul g 613566757) (jint.wrap (+ (* 3 q) (* 613566757 s))))))
+(check-sat)
+(pop 1)
+
+(echo "LOW_PRODUCT: that >>> 29 is s, g's residue, for q in [0, 23405]: expect unsat")
+(push 1)
+(declare-const q Int) (declare-const s Int)
+(assert (and (<= 0 q) (<= q 23405) (<= 0 s) (< s 7)))
+(assert (not (= (jint.ushr (jint.wrap (+ (* 3 q) (* 613566757 s))) 29) s)))
+(check-sat)
+(pop 1)
+
+(echo "LOW_PRODUCT: v = -1 reaches g = 163841: expect sat")
+(push 1)
+(declare-const x Int)
+(assert (= x (- 1)))
+(assert (= (jint.add (jint.add (jint.and.low x 32768) (jint.ushr x 15)) 3) 163841))
+(check-sat)
+(pop 1)
+
+(echo "LOW_PRODUCT: a multiplier one less is wrong at g = 7: expect sat")
+(push 1)
+(declare-const g Int)
+(assert (= g 7))
+(assert (not (= (jint.ushr (jint.mul g 613566756) 29) (mod g 7))))
 (check-sat)
 (pop 1)
 
@@ -351,6 +410,24 @@
 (declare-const y5 Int) (declare-const c5 Int)
 (assert (and (<= 0 y5) (<= y5 8) (= (- y4 y5) (* 7 c5))))
 (define-fun g () Int (ite (< x 0) (+ y5 3) y5))
+(declare-const cf Int)
+(assert (=> (< x 0) (= (- (+ (fm7.unsigned x) 3) x) (* 7 cf))))
+; mod g 7 and mod x 7, as the residues sg and sx of their own quotients
+(declare-const qg Int) (declare-const sg Int)
+(assert (and (= g (+ (* 7 qg) sg)) (<= 0 sg) (< sg 7)))
+(declare-const qx Int) (declare-const sx Int)
+(assert (and (= x (+ (* 7 qx) sx)) (<= 0 sx) (< sx 7)))
+(assert (not (= sg sx)))
+(check-sat)
+(pop 1)
+
+(echo "LOW_PRODUCT: the folds, the fixup and the last step give v's residue: expect unsat")
+(push 1)
+(declare-const x Int)
+(assert (jint.in x))
+(declare-const y0 Int) (declare-const c0 Int)
+(assert (and (<= 0 y0) (<= y0 163838) (= (- (fm7.unsigned x) y0) (* 7 c0))))
+(define-fun g () Int (ite (< x 0) (+ y0 3) y0))
 (declare-const cf Int)
 (assert (=> (< x 0) (= (- (+ (fm7.unsigned x) 3) x) (* 7 cf))))
 ; mod g 7 and mod x 7, as the residues sg and sx of their own quotients

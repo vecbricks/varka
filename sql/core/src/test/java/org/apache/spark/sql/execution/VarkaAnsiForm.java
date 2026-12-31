@@ -283,7 +283,9 @@ public final class VarkaAnsiForm {
     String unqualified = "a check on the right side of an AND condemns the batch from a lane "
         + "the left side rejected (m10/SCOPE.md item 96)";
     for (String sql : List.of("make_date(2021, i, 1)", "date_add(d, i)", "add_months(d, i)",
-        "d + ym", "d - ym", "ym - ymm", "abs(ym - ymm)", "ym + ym", "i + 1", "year(d) + i",
+        "d + ym", "d - ym", "ym - ymm", "abs(ym - ymm)", "ym + ym", "make_ym_interval(i, i)",
+        "i + 1", "year(d) + i",
+        "i * 3", "i * i", "datediff(d2, d) * i", "CAST(i * i AS BIGINT) + l",
         "if(i < 0, i, i + 1)", "y1 + y2",
         "y1 - y2", "y1 * y2", "-y1", "abs(y1)", "s1 + s2", "s1 - s2", "s1 * s2", "-s1",
         "abs(s1)", "x / x2", "x % x2", "mod(x, x2)", "pmod(x, x2)", "f / f2", "ntz + dt",
@@ -291,12 +293,14 @@ public final class VarkaAnsiForm {
         "CAST(i AS SMALLINT)", "CAST(l AS TINYINT)", "CAST(l AS SMALLINT)",
         "CAST(i + 1 AS TINYINT)", "CAST(CAST(l AS INT) AS FLOAT)", "CAST(i AS INTERVAL YEAR)",
         "CAST(dt AS BIGINT)", "CAST(l AS DOUBLE)", "timestampadd(MICROSECOND, l, ntz)",
-        "timestampadd(HOUR, l, ntz)",
+        "timestampadd(HOUR, l, ntz)", "timestampadd(HOUR, l, ts)",
+        "timestamp_seconds(l)", "timestamp_millis(l)",
         "timestampadd(DAY, i, ntz)", "timestampadd(DAY, l, ntz)", "timestampadd(WEEK, i, ntz)",
         "timestampadd(WEEK, l, ntz)", "ntz + ym", "ntz - ym", "timestampadd(MONTH, i, ntz)",
         "timestampadd(MONTH, l, ntz)", "timestampadd(QUARTER, i, ntz)",
         "timestampadd(QUARTER, l, ntz)", "timestampadd(YEAR, i, ntz)",
-        "timestampadd(YEAR, l, ntz)", "add_months(ntz, i)", "round(i, -1)", "bround(i, -1)",
+        "timestampadd(YEAR, l, ntz)", "add_months(ntz, i)", "add_months(ltzy, i)",
+        "round(i, -1)", "bround(i, -1)",
         "round(y1, -1)", "bround(y1, -1)", "round(s1, -1)", "bround(s1, -2)", "l + 1",
         "l - l2", "dt - dt2", "dt + INTERVAL '1' DAY", "dt * 3", "-2 * dt", "dt * 1.5",
         "dt / 1.5", "bit_get(i, i)", "bit_get(s1, i)", "bit_get(l, i)", "CAST(d18 AS BIGINT)",
@@ -306,13 +310,16 @@ public final class VarkaAnsiForm {
         "CAST(CAST(d9 AS DECIMAL(9, 4)) AS BIGINT)", "CAST(CAST(l AS DECIMAL(18, 2)) AS BIGINT)",
         "CAST(i AS INTERVAL DAY)", "CAST(l AS INTERVAL MONTH)", "CAST(l AS INTERVAL YEAR)",
         "CAST(l AS INTERVAL SECOND)", "CAST(ymy AS SMALLINT)", "CAST(ym AS TINYINT)",
+        "CAST(ym AS DECIMAL(10, 2))",
         "CAST(dt AS INT)", "CAST(dt AS SMALLINT)", "try_cast(dt AS TINYINT)",
+        "CAST(t AS SMALLINT)", "CAST(t AS TINYINT)",
         "date_add(d, CAST(l AS INT))", "date_sub(d, CAST(l AS INT))",
         "time_from_millis(l)", "time_from_micros(l)", "time_from_millis(i)",
         "time_from_millis(s1)", "time_from_micros(y1)", "time_from_millis(y1)",
         "time_from_micros(s1)",
         "CAST(CAST(d9 AS DECIMAL(7, 2)) AS FLOAT)",
-        "time_bucket(INTERVAL '7' HOUR, ntz)", "time_bucket(INTERVAL '1' MONTH, ntz)")) {
+        "time_bucket(INTERVAL '7' HOUR, ntz)", "time_bucket(INTERVAL '1' MONTH, ntz)",
+        "CAST(ts AS INT)", "CAST(ts AS SMALLINT)", "CAST(ts AS DOUBLE)", "CAST(ts AS FLOAT)")) {
       out.put(sql + "\t" + FALSE_AND, unqualified);
     }
     // A byte computed on the long lane (the hour and the minute of a day-time interval) beside a
@@ -346,7 +353,7 @@ public final class VarkaAnsiForm {
         + "VALUE_RANGE from a lane the left side of the AND rejected (VARKA-343.md 2.4, "
         + "m10/SCOPE.md item 96)";
     for (String sql : List.of("CAST(x AS INT)", "CAST(f AS INT)", "CAST(x AS BIGINT)",
-        "CAST(f AS BIGINT)")) {
+        "CAST(f AS BIGINT)", "CAST(x AS TIMESTAMP)", "CAST(f AS TIMESTAMP)")) {
       out.put(sql + "\t" + FALSE_AND, castBound);
     }
     // time_from_seconds over a floating value (VARKA-343, part 343b3): its one floating guard on
@@ -386,17 +393,22 @@ public final class VarkaAnsiForm {
         "dt / f")) {
       out.put(sql + "\t" + FALSE_AND, sql.contains("/") ? ymQuotientGuard : ymProductGuard);
     }
-    // A bigint, a decimal, or a day-time interval's whole units, narrowed to a narrow type, or
-    // the TINYINT bit of a bigint, as a COALESCE argument beside a narrow column: a narrow
-    // choice in a long kernel, which has no lowering there (VARKA-332.md 10.1).
+    // A bigint, a decimal, a day-time interval's whole units or a TIME's whole seconds, narrowed
+    // to a narrow type, or the TINYINT bit of a bigint, as a COALESCE argument beside a narrow
+    // column: a narrow choice in a long kernel, which has no lowering there (VARKA-332.md 10.1).
     String narrowChoice = "a narrow choice beside a bigint value has no lowering in a long "
         + "kernel (VARKA-332.md 10.1)";
     for (String sql : List.of("CAST(l AS TINYINT)", "CAST(l AS SMALLINT)",
         "try_cast(l AS TINYINT)", "try_cast(l AS SMALLINT)", "bit_get(l, i)",
-        "getbit(l, 63)", "CAST(d9 AS SMALLINT)", "CAST(d9s4 AS TINYINT)",
-        "CAST(dt AS SMALLINT)", "try_cast(dt AS TINYINT)")) {
+        "getbit(l, 63)", "CAST(ts AS SMALLINT)", "try_cast(ts AS TINYINT)",
+        "CAST(d9 AS SMALLINT)", "CAST(d9s4 AS TINYINT)",
+        "CAST(dt AS SMALLINT)", "try_cast(dt AS TINYINT)", "CAST(t AS SMALLINT)",
+        "CAST(t AS TINYINT)", "try_cast(t AS SMALLINT)", "try_cast(t AS TINYINT)")) {
       out.put(sql + "\t" + COALESCE_TAIL, narrowChoice);
     }
+    // The COALESCE's stand-in is a typed null the optimizer drops, so the cast runs alone.
+    out.put("CAST(ym AS DECIMAL(10, 2))\t" + COALESCE_TAIL, "the cast runs alone, and its guard "
+        + "of eight digits declines the extremes batch, on which Spark raises (VARKA-672)");
     // A checked product in a COALESCE's last argument fuses, and its check declines the
     // extremes batch under ANSI: the batch's overflow is the product's, not its operands'
     // (VARKA-362b2).
@@ -464,10 +476,12 @@ public final class VarkaAnsiForm {
   public static final Map<String, String> RAISES = Map.ofEntries(
       Map.entry("ARITHMETIC_OVERFLOW", "add_months(d, i)"),
       Map.entry("BINARY_ARITHMETIC_OVERFLOW", "y1 + y2"),
+      Map.entry("CAST_INVALID_INPUT", "CAST(x AS TIMESTAMP)"),
       Map.entry("CAST_OVERFLOW", "d + CAST(i AS INTERVAL DAY)"),
       Map.entry("DATETIME_FIELD_OUT_OF_BOUNDS.WITHOUT_SUGGESTION", "make_date(2021, i, 1)"),
       Map.entry("DATETIME_OVERFLOW", "date_add(d, i)"),
       Map.entry("DIVIDE_BY_ZERO", "x / x2"),
+      Map.entry("INTERVAL_ARITHMETIC_OVERFLOW.WITHOUT_SUGGESTION", "make_ym_interval(i, i)"),
       Map.entry("INTERVAL_ARITHMETIC_OVERFLOW.WITH_SUGGESTION", "ym - ymm"),
       Map.entry("INVALID_PARAMETER_VALUE.BIT_POSITION_RANGE", "bit_get(i, i)"),
       Map.entry("NUMERIC_VALUE_OUT_OF_RANGE.DEFAULT", "d38 * d38b"),

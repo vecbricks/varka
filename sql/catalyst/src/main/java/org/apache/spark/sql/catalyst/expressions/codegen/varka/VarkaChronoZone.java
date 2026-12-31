@@ -77,6 +77,44 @@ public record VarkaChronoZone(String id, VarkaChronoZoneChanges data) implements
     data.toLocalArgs(least, greatest, steps, args, first);
   }
 
+  /** Packs the table when a zone with these rules is first asked, and copies it from then on. */
+  @Override
+  public boolean toLocalTable(long[] args, int first) {
+    return copied(data.memo(VarkaChronoZone::packed), args, first);
+  }
+
+  /** As {@link #toLocalTable}. The two tables are kept apart, each from when it is first asked. */
+  @Override
+  public boolean toInstantTable(long[] args, int first) {
+    return copied(data.localMemo(VarkaChronoZone::packedLocal), args, first);
+  }
+
+  private static boolean copied(long[] table, long[] args, int first) {
+    if (table.length != VarkaZoneTable.LONGS) {
+      return false;
+    }
+    System.arraycopy(table, 0, args, first, table.length);
+    return true;
+  }
+
+  /** The table of {@code data}, or an empty array if it has none. */
+  private static long[] packed(VarkaChronoZoneChanges data) {
+    long[] at = data.changesAt(VarkaZoneTable.ORIGIN, VarkaZoneTable.LIMIT);
+    int[] offsets = data.changeOffsets(VarkaZoneTable.ORIGIN, VarkaZoneTable.LIMIT);
+    long[] table = new long[VarkaZoneTable.LONGS];
+    return VarkaZoneTable.pack(at, offsets, table, 0) ? table : new long[0];
+  }
+
+  /** The table of local times of {@code data}, or an empty array if it has none. */
+  private static long[] packedLocal(VarkaChronoZoneChanges data) {
+    long from = VarkaZoneTable.LOCAL_CHANGES_FROM;
+    long until = VarkaZoneTable.LOCAL_CHANGES_UNTIL;
+    long[] table = new long[VarkaZoneTable.LONGS];
+    return VarkaZoneTable.packLocal(
+        data.changesAt(from, until), data.changeOffsets(from, until), table, 0)
+        ? table : new long[0];
+  }
+
   @Override
   public void toInstantArgs(VarkaVectorIR.Zoned node, long least, long greatest, int steps,
       long[] args, int first) {

@@ -34,6 +34,7 @@ import org.apache.spark.SparkFunSuite
 import org.apache.spark.sql.catalyst.expressions.{Add, Alias, Attribute, EvalMode, Expression,
   Multiply, NumericEvalContext, Subtract}
 import org.apache.spark.sql.catalyst.expressions.codegen.VarkaExpressionCompiler
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.ZoneForm
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIrGrammar._
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.ColumnRef
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LaneType
@@ -1155,14 +1156,26 @@ class VarkaEmittedBytesSuite extends SparkFunSuite with VarkaTestWatchdog {
   test("every rung of the ladder emits every zoned shape") {
     def zoned(node: VarkaVectorIR): Boolean = node.isInstanceOf[VarkaVectorIR.Zoned] ||
       VarkaVectorIR.childrenOf(node).exists(zoned)
+    def readsLocal(node: VarkaVectorIR): Boolean =
+      (node.isInstanceOf[VarkaVectorIR.Zoned] && !node.isInstanceOf[ToLocal]) ||
+        VarkaVectorIR.childrenOf(node).exists(readsLocal)
     val rows = coverage.filter(_.roots.exists(zoned)).map(r =>
       (r.sql, r.roots, r.numInputs, r.numLiterals))
     assert(rows.nonEmpty, "no coverage row holds a time zone node")
     val sixteen = Seq.tabulate(16)(i => new ToLocal(new ColumnRef(i, LaneType.LONG), 0))
     val shapes = rows :+ (("sixteen local times", sixteen: Seq[VarkaVectorIR], 16, 0))
     for (rung <- VarkaZoneLadder.RUNGS.asScala; lanes <- widths;
-        (name, roots, numInputs, numLiterals) <- shapes) {
-      val hashes = methodHashes(roots, numInputs, numLiterals, lanes, _.withZoneForm(rung))
+        (name, roots, numInputs, numLiterals) <- shapes
+        // The table is of instants, so the plan refuses it to a node of local times.
+        if rung != ZoneForm.TABLE || !roots.exists(readsLocal)) {
+      // Four int lanes are two long ones, where a tree of both keeps the chain cap of 16 and a
+      // deeper shape declines by design (VARKA-671). The cap of the wider hosts is given here, so
+      // that a shape which no rung may refuse for another reason is emitted at every width.
+      val hashes = methodHashes(roots, numInputs, numLiterals, lanes, o => {
+        val onRung = o.withZoneForm(rung)
+        if (lanes == 4) onRung.withMaxChainDepth(VarkaEmitBudget.INT_LONG_MAX_CHAIN_DEPTH)
+        else onRung
+      })
       assert(hashes.head._1 === "<class>", s"$name at $rung, $lanes lanes")
     }
   }

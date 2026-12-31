@@ -58,6 +58,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDateNodes.Da
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDateNodes.NextDay;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDateNodes.SubDays;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDateNodes.ThursdayOf;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDateNodes.WeekDay;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.ConstDivide;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitterTestSupport;
@@ -97,7 +98,8 @@ import org.apache.spark.sql.vectorized.ArrowColumnVector;
  * cases - a CASE WHEN blend against the same-depth plain arithmetic - and the {@code dayofweek}
  * mod-7 comparison, whose shipped lowering is the two-fold magic multiply since the VARKA-14
  * follow-up, priced against the VARKA-11 digit sum, the lanewise-DIV reference and the per-row
- * {@code LocalDate} path.
+ * {@code LocalDate} path. VARKA-826 adds a section that times the week functions under the shipped
+ * lowering and under the one fold and low product.
  *
  * <p>VARKA-24 adds the batch-length alignment ladder, which is the only case here that exercises
  * the loop's remainder handling at all: every other case runs one call over the whole
@@ -215,6 +217,9 @@ public class VarkaEmitterParityBenchmark extends VarkaBenchmarkBase {
 
   /** A point of the VARKA-43 width ladder and the op count it must emit. */
   private record LadderPoint(int subtrees, int expectedOps) { }
+
+  /** A week function of the VARKA-826 A/B, its literals and the first of its two case ids. */
+  private record WeekFunction(String label, VarkaVectorIR root, int[] lits, int id) { }
 
   /** A shape of the VARKA-88 division A/B. */
   private record DivisionShape(String label, List<VarkaVectorIR> roots, int lits) { }
@@ -425,6 +430,8 @@ public class VarkaEmitterParityBenchmark extends VarkaBenchmarkBase {
           () -> predication(b));
       section("dayofweek: magic multiply vs digit sum vs DIV vs LocalDate (VARKA-11, VARKA-14)",
           () -> dayOfWeek(b));
+      section("the week functions: two folds and a magic divide vs one fold and a low product "
+          + "(VARKA-826)", () -> weekFunctions(b));
       section("year: the calendar extractions against LocalDate (VARKA-26)", () -> year(b));
       section("GROUP_BUDGET: two outputs over one shared chain, split vs kept together",
           () -> groupBudget(b));
@@ -681,6 +688,39 @@ public class VarkaEmitterParityBenchmark extends VarkaBenchmarkBase {
         i += 1;
       }
     });
+    runCases(benchmark);
+  }
+
+  private void weekFunctions(Buffers b) {
+    // VARKA-826: every function that takes a remainder by 7, in 4096-row chunks, the shipped
+    // MAGIC beside LOW_PRODUCT. The options are named in full, so the labels stay true if the
+    // default moves. trunc to a week is the pair of nodes the compiler builds for it.
+    VarkaBenchmark benchmark =
+        benchmark("week functions, " + (long) numRows * repeats + " rows in 4096-row chunks",
+            (long) numRows * repeats).timed().build();
+    var r = new YearRunners(b, new long[0], new long[0]);
+    var d = new ColumnRef(0);
+    for (WeekFunction f : List.of(
+        new WeekFunction("dayofweek", new DayOfWeek(d), NO_LITERALS, 987),
+        new WeekFunction("weekday", new WeekDay(d), NO_LITERALS, 989),
+        new WeekFunction("next_day", new NextDay(d, new LiteralSlot(0)), new int[] {3}, 991),
+        new WeekFunction("trunc to a week",
+            new NextDay(new SubDays(d, new LiteralSlot(0)), new LiteralSlot(1)),
+            new int[] {7, 3}, 993),
+        new WeekFunction("weekofyear", new WeekOfYear(new ThursdayOf(d)), NO_LITERALS, 995))) {
+      VarkaFusedKernel magic = emit(List.of(f.root()), 1, f.lits().length, b.loader(), f.id(),
+          VarkaEmitOptions.DEFAULTS.withFloorMod7(VarkaEmitOptions.FloorMod7.MAGIC));
+      VarkaFusedKernel lowProduct = emit(List.of(f.root()), 1, f.lits().length, b.loader(),
+          f.id() + 1,
+          VarkaEmitOptions.DEFAULTS.withFloorMod7(VarkaEmitOptions.FloorMod7.LOW_PRODUCT));
+      for (boolean mixed : new boolean[] {false, true}) {
+        String nulls = mixed ? ", mixed nulls" : ", null-free";
+        benchmark.addCase(f.label() + ", MAGIC" + nulls,
+            it -> r.chunked(magic, mixed, 1, f.lits()));
+        benchmark.addCase(f.label() + ", LOW_PRODUCT" + nulls,
+            it -> r.chunked(lowProduct, mixed, 1, f.lits()));
+      }
+    }
     runCases(benchmark);
   }
 

@@ -557,11 +557,22 @@ dev/requirements.txt that the Build's lint job installs: $venv/bin/pip install '
   fi
 fi
 
+# That no benchmark's text pins a CPU is a case of the CPU class tool's self-test.
+if ! printf '%s\n' "${files[@]}" | grep -qx "dev/varka_cpu_class.py" \
+    && printf '%s\n' "${files[@]}" \
+      | grep -qE 'Benchmark\.(java|scala)$|^sql/varka/skills/benchmarking\.md$'; then
+  if ! out="$(python3 dev/varka_cpu_class.py --selftest 2>&1)"; then
+    echo "$out" | sed "s|^|varka_cpu_class selftest: |"
+    findings=$((findings + 1))
+  fi
+fi
+
 # The benchmark diff carries its own check of the one thing a reader cannot see
 # it get wrong: a row key that collides silently drops a row from the requote,
 # which is the closing step of every regeneration.
 for tool in varka_bench_diff varka_bench_gate varka_lint varka_msg_check varka_matrix_shards \
-    varka_session_lint varka_cpu_class varka_bench_sections; do
+    varka_session_lint varka_cpu_class varka_bench_sections varka_never_slower \
+    varka_nanos_costs varka_never_slower_ci; do
   if printf '%s\n' "${files[@]}" | grep -qx "dev/$tool.py"; then
     if ! out="$(python3 "dev/$tool.py" --selftest 2>&1)"; then
       echo "$out" | sed "s|^|$tool selftest: |"

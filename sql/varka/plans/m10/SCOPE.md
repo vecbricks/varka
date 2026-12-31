@@ -1149,6 +1149,13 @@ cost model. Item 5's aggregate wiring is the other way to remove the row
 boundary for the targets in section 3, and the two are complementary: item
 5 for the queries whose consumer Varka owns, this item for every other.
 
+*31 December 2026:* the admission check is done, in `../m9/VARKA-680-ROWS.md`, on four CPU models:
+the copy of the row is about 15 ns of the 34 to 45 and the chain of iterators most of the rest.
+Lever 2 is row 871 of milestone 9. Lever 1 is part R2 of its row 872, built only if the gate still
+finds a loss under a generated consumer after row 871; part R3, which looks for it, is built first. The expectation above missed for
+`date_add` on the Xeon 8370C: the block writer adds about 11 ns a row to the columns, not under 3, and
+the generated read under `max` about 12, not under 8.
+
 ### Item 14. The columnar floor: 2.5 ns/row around a 0.1 ns/row kernel
 
 *Recorded 7 September 2026 with item 13.*
@@ -3330,7 +3337,7 @@ with its own argument, and the reason it left is the start of that argument.
 | 103 | Day-time interval expressions, absorbing VARKA-39 | 2.38 | day-time interval arithmetic; the milestone claims comparisons, selections and the interval as an operand of `TIME` arithmetic, as the coverage table states them |
 | 104 | `Long` arithmetic, VARKA-30's int64 half | 2.39 | bigint arithmetic; the milestone claims comparisons and selections over bigint, as the coverage table states them |
 | 127 | The 64-bit operations table on AVX2 | 2.62 | one of the thirteen rows scoped on 16 September from this catalogue's own items 16 to 29; it returns to where it came from |
-| 128 | 64-bit compaction with a sparse guard | 2.63 | one of the thirteen rows scoped on 16 September from this catalogue's own items 16 to 29; it returns to where it came from |
+| 128 | 64-bit compaction with a sparse guard | 2.63 | one of the thirteen rows scoped on 16 September from this catalogue's own items 16 to 29; it returns to where it came from. *30 December 2026: the compaction itself is milestone 9's row 870 (`m9/VARKA-870.md`); the sparse guard and its ladder of selectivities stay here.* |
 | 129 | Selectivity policy re-measured at 64-bit lanes | 2.64 | one of the thirteen rows scoped on 16 September from this catalogue's own items 16 to 29; it returns to where it came from |
 | 130 | Narrowing, built four ways | 2.65 | one of the thirteen rows scoped on 16 September from this catalogue's own items 16 to 29; it returns to where it came from |
 | 131 | The batch-size sweep | 2.66 | one of the thirteen rows scoped on 16 September from this catalogue's own items 16 to 29; it returns to where it came from |
@@ -5741,7 +5748,9 @@ by its own kind's ratio only; (4) each entry of the retry list in `dev/varka_sco
 passed. With (4) go the two findings of #923's post-merge review: the message for a quiet run that
 fails with every JUnit report clean names that case instead of a missing report, and the stub runner
 `m7/VARKA-390.md` 5 used is committed beside the script. **Done when** each of the four checks is in
-and has failed once on purpose in its own test.
+and has failed once on purpose in its own test. *31 December 2026:* check (2) is built by milestone
+9's row 801 (#2541, #2572): the pair job's summary prints the comparison with the committed file of
+the runner's CPU class. The other three are open.
 
 ### Item 113. The laptop nightly's two failed JVM arms
 
@@ -6729,6 +6738,10 @@ finish. Done when the wait holds no runner: a short scheduled job (or a dispatch
 reads the failed runs and reruns the CPU misses, and a day's retries cost minutes, not hours. Filed
 at milestone 8's close by the owner's answer of 21 December 2026.
 
+**Closed on 31 December 2026**, by the owner's answer 1(a) quoted in item 153: row 801 is done
+(`m9/VARKA-801.md` 9), and an unpinned benchmark is kept on whatever CPU it draws. The workflow of
+this item is unchanged and still retries a dispatch that names a pin.
+
 ### Item 153. A CPU retry for the surface benchmarks
 
 `varka-surface-benchmark.yml` fails on the wrong CPU like `benchmark.yml`, but no workflow reruns
@@ -6739,6 +6752,9 @@ owner's answer of 21 December 2026. *21 December 2026, later:* by the owner's an
 review at milestone 8's close (`m8/PLAN.md` 14), milestone 9's row 801 compares benchmarks within
 a CPU class instead of retrying them; items 152 and 153 close with it and are built only if row
 801 is not.
+
+**Closed on 31 December 2026** with item 152: since #2572 the surface workflow measures on any
+machine by default and names the class it drew. It has not been dispatched since.
 
 ### Item 154. Moved from milestone 9 on 21 December 2026
 
@@ -7328,3 +7344,127 @@ What the later extraction asks of the port from its first day:
 
 **After it**, in the order proposed the same day and not decided: joins, a Parquet scan, strings,
 and the code generator of item 105, which would read the same table.
+
+### Item 175. The chain cap of a 128-bit long vector, measured on Arm (29 December 2026)
+
+Filed by the lead's word while milestone 9 runs, so that milestone 9 does not grow. The reading is
+`m9/VARKA-712.md` 9, "The width audit on Arm".
+
+**What is lost.** A tree of the long lane alone may be 64 levels high where the long vector has 256
+bits or more, and 16 where it has 128 (`VarkaEmitBudget.LONG_LANE_DEEP_MIN_BITS`). The 16 rests on
+an x86 reading: at two lanes on an EPYC 7763 the fused `BIGINT` chain is 6.4 to 9.3 times slower
+than the row path at every depth (`m8/VARKA-620.md` 9), because x86 at that width runs the masks as
+Java. An Arm core lowers them, and it takes the same cap. In run
+[52017040693](https://github.com/vecbricks/varka/actions/runs/52017040693) of the width audit
+(26 December 2026, Neoverse N2) 44 shapes decline for it and run on Spark's row path. No answer is
+wrong. All 44 fuse at 256 and 512 bits, and all are decimal:
+
+```
+CASE WHEN d38 < 0.00 THEN d38s38 ELSE d19 END
+CASE WHEN d9 > 0.00 THEN d38s38 ELSE d19 END >= d19
+CAST(d3810 AS DECIMAL(38, 0)) >= d38s0
+CAST(d38s38 AS DECIMAL(38, 0)) = d38s0
+CAST(d38s38 AS DECIMAL(38, 21)) <=> d19
+CAST(nvl2(d38s38, d19, d3810) AS DECIMAL(38, 2)) > d38b
+IF(d18 > 0.00, d38s0, d3810)
+IF(d9 > 0.00, d38s38, d19) >= d19
+coalesce(d19, d38s38) >= d19
+coalesce(d38s38, d19)
+d18 * d38
+d19 < CAST(d38s38 AS DECIMAL(38, 21))
+d19s8 * d19s8b
+d19s8 * d19s8b < d19s8
+d20 * l
+d20s10 * d20s10b
+d30s2 + d38s10
+d38 * d38b
+d38 + d9s4
+d38 - d9s4 < 0
+d3810 + d3810b
+d3810 + d3810b > d3810 - d3810b
+d3810 - d3810b
+d38s0 + d38s10
+d38s0 BETWEEN CAST(d38s38 AS DECIMAL(38, 0)) AND CAST(d3810 AS DECIMAL(38, 0))
+d38s10 * d38s10b
+d38s10 - d30s2
+d38s10 - d38s0
+d38s10 - d38s9
+d38s38 * d38s38b
+d38s9 + d38s10
+equal_null(d38, CAST(d38s38 AS DECIMAL(38, 2)))
+ifnull(d38s38, d19)
+ifnull(d38s38, d19) >= d19
+nullif(d19, CAST(d38s38 AS DECIMAL(38, 21))) <=> d19
+nullifzero(CAST(d38s38 AS DECIMAL(38, 28))) >= CAST(d38s38 AS DECIMAL(38, 28))
+nvl(d38s38, d3810) >= d3810
+try_add(d30s2, d38s10)
+try_add(d3810, d3810b)
+try_add(d3810, d3810b) >= d3810 - d3810b
+try_add(d38s0, d38s10)
+try_add(d38s9, d38s10)
+try_multiply(d38, d38b)
+try_multiply(d38s10, d38s10b)
+```
+
+Five of them are timed, dense, in `VarkaDecimalBaselineBenchmark`. The EPYC 7763 figure is at 256
+bits, four long lanes, so **it is no prediction for the two lanes of the N2**; it says only that
+these kernels are worth fusing somewhere:
+
+| value, no nulls | EPYC 7763, 256 bits | Neoverse N2, two runs |
+|---|---|---|
+| `DECIMAL(20, 2)` times `BIGINT` | 21.9X | 1.0X, 1.0X |
+| `DECIMAL(38, 2) x * w` | 25.9X | 1.0X, 1.0X |
+| `DECIMAL(19, 8) x * y`, its scale cut | 29.9X | 1.0X, 1.0X |
+| `DECIMAL(38, 10) x * y`, its scale cut | 19.7X | 1.0X, 1.0X |
+| `DECIMAL(38, 10) x + y`, its scale cut | 34.6X | 1.0X, 1.0X |
+
+The nearest reading at two lanes on Arm is a product that is under the cap and fuses there:
+`DECIMAL(20, 2) x * y` with `y` a `DECIMAL(17, 2)` is 21.2X and 19.6X on the N2, and 32.2X on the
+EPYC.
+
+**The work, in order.**
+
+1. *The chain.* `VarkaChainDepthBenchmark` on `ubuntu-24.04-arm`, twice. It times the kernel under
+   `maxChainDepth` 64 against the row path at depths 16 to 64, and it runs there as it is.
+2. *The decimal shapes.* `maxChainDepth` is an emit option with no SQL configuration, so a session
+   takes the default cap. The second reading is `VarkaDecimalBaselineBenchmark` on a branch that
+   gives aarch64 the cap of 64, beside the committed N2 runs, and it is what decides: the chain is
+   `BIGINT` arithmetic and does not price a decimal network.
+3. *The cap.* aarch64's cap at 128 bits is set from the two: 64, or the deepest height that is not
+   slower than the row path, or 16 with the reading that keeps it. x86 keeps 16.
+
+**What moves with the cap:** the `isa=arm` lines of `sql/varka/matrix/skips.tsv` that name it, the
+list of expected plans in `VarkaDecimalBaselineBenchmark`, the default cap that
+`VarkaChainDepthBenchmark` asserts, and item 176's list if it is built first.
+
+**Done when** both readings are committed, aarch64's cap follows them, and each of the 44 shapes
+fuses on the N2 or has the number that declines it.
+
+### Item 176. A committed list of what the width audit finds on Arm (29 December 2026)
+
+Filed with item 175, from the same reading. The width audit's Arm job failed its suite under a
+green job on 8, 19 and 26 December 2026, the runs that were read, and it was noticed on the last.
+Part 712b made the job name the failure in its summary with a warning. That tells a reader of the
+run and nobody else, and the same 44 shapes are named each time, so a 45th is easy to miss.
+
+**The proposal.** Commit what the audit finds on the N2 runner beyond the x86 column: the declines,
+each with its reason, and the refusals, today `CAST(y1 AS FLOAT)` alone. On an aarch64 host of 128
+bits the suite compares with that list, and fails on a shape that is new, that is gone, or whose
+reason changed.
+
+| | |
+|---|---|
+| for | only a change fails, so a red job means something new |
+| for | a stale line fails too, so the list shrinks when item 175 lifts the cap |
+| for | it is the condition of any louder signal: without it a red job, or an issue opened by the sweeps' `report-failure`, fires on every push for the known set |
+| against | one more generated file, and no x86 host can make it: it is taken from the runner's artifact |
+| against | each new deep decimal shape moves it, as it moves `skips.tsv`, and a pull request learns of it only after the audit has run on Arm |
+| against | the refusal of `CAST(y1 AS FLOAT)` comes and goes on x86 with what C2 compiled before it (`m8/rows/732.md`); if it does so on Arm, an exact comparison is flaky and the refusals need a looser rule than the declines |
+
+**After it**, a choice: the job red on a finding, or an issue. The first is simpler, and nothing has
+to be stored or closed.
+
+Best after item 175, which may leave the list of declines nearly empty.
+
+**Done when** the audit's suite passes on the N2 against the list, a planted extra line and a
+planted missing one each fail it, and a finding reaches someone who has not opened the run.

@@ -159,7 +159,8 @@ varka_docs_regexes = (
     # The detail files behind the pointers of sql/varka/AGENTS.md, the tool index among them,
     # which the bare `.agents/*.md` pattern of `ignored_file_patterns` would otherwise drop.
     r"sql/varka/\.agents/",
-    r"sql/varka/plans/",
+    # Not the nanosecond admission table: a Varka suite holds it to Spark, so it is code.
+    r"sql/varka/plans/(?!m\d+/nanos_admission\.tsv$)",
     r"sql/varka/skills/",
     # The demos' committed outputs are results files the quote check reads.
     r"sql/varka/demo/",
@@ -193,6 +194,9 @@ varka_docs_regexes = (
 # sources add them, which `is-changed.py -m varka-docs` reads.
 varka_docs_check_regexes = (
     r"sql/varka/(width_audit|emitted_bytes)\.json$",
+    # The admission table (VARKA-661): the docs job's census reads it, and a catalyst suite
+    # holds it to Spark.
+    r"sql/varka/plans/m\d+/nanos_admission\.tsv$",
     # The row records' tool and the merge demonstration (VARKA-653): the docs job runs their
     # cases, and every test JVM runs the tool, so a change to either is code.
     r"dev/varka_rows(_demo)?\.py$",
@@ -208,6 +212,9 @@ varka_docs_check_regexes = (
     r"VarkaEmit(Option|Budget)\.java$",
     # The Build's merge of master into a branch: the docs job runs its test (VARKA-590).
     r"dev/varka_ci_(checkout|merge_test)\.sh$",
+    # The docs job's self-test of the CPU class tool holds that no benchmark's text pins a CPU
+    # (VARKA-801).
+    r"sql/(.*Varka[^/]*|varka/.*)Benchmark\.(java|scala)$",
 )
 
 
@@ -227,11 +234,102 @@ varka_scoped_regexes = (
     r"^dev/varka_",
     r"^dev/\.gitattributes$",  # its generated Varka files (VARKA-554)
     r"^\.github/workflows/varka-",
+    r"^\.github/workflows/build_and_test\.yml#varka-docs$",  # VARKA_DOCS_JOB
     # Varka's compiler classes in Catalyst's codegen package that do not carry the name: only
     # Varka's compilers read them (VARKA-562).
     r"^sql/catalyst/src/main/java/org/apache/spark/sql/catalyst/expressions/codegen/"
     r"DeclineSink\.java$",
 )
+
+
+# The files under dev/ and sql/varka/ that some job besides `Varka docs checks` and the linters
+# reads: a suite or sbt reads or runs it, a step of another Varka job runs it, one of those calls
+# it, or the option matrix runs in full for it and wants the classes the Varka jobs archive. A
+# change to one keeps the Varka suites. dev/sparktestsupport/tests/test_varka_scope.py finds the
+# readers again and fails when a file they read is not here.
+varka_suite_read_regexes = (
+    r"dev/varka_(matrix|scoped_suites|suite_shards|sweeps|ci_ledger|bin_units_test)",
+    r"dev/varka_(canary/|c2_report|ci_checkout|compile_state|datapath|deadline)",
+    r"dev/varka_(deopt_cycle\.py|emit\.sh|generated_merge|hsdis_build|inlining_cliff\.py)",
+    r"dev/varka_(new_lane|new_tests|platform|prove\.sh|rows|tier_split)",
+    r"docs/sql-varka\.md$",
+    r"sql/varka/ci/never-slower-compositions\.tsv$",
+    r"sql/varka/plans/m8/(results|rows)/",
+)
+
+# Inputs of the docs job that suites read as well, so a change to one runs the suites, alone or
+# not. Only what a suite opens: the rows of a later milestone are read by none.
+varka_docs_suite_regexes = (
+    r"sql/varka/coverage\.json$",
+    r"sql/catalyst/src/main/scala/org/apache/spark/sql/catalyst/analysis/FunctionRegistry\.scala$",
+    r"docs/sql-varka\.md$",
+    r"sql/varka/plans/m8/rows/[^/]+\.md$",
+    r"sql/varka/plans/figures/fig21\.py$",
+)
+
+# Benchmark results, which benchmarks write and only the docs job's quote check reads.
+varka_results_regex = r"sql/[^/]+/benchmarks/[^/]+\.txt$"
+
+# The files that no suite reads, unless `varka_suite_read_regexes` has them: Varka's tools, the
+# data only they read, its prose, benchmark results, workflows of its own and an edit of the
+# Build's docs job alone.
+varka_suite_free_regexes = (
+    r"dev/varka_",
+    r"sql/varka/ci/(step-budget|never-slower)\.tsv$",
+    varka_results_regex,
+    r"(README|CHANGELOG|SKILLS|CONTRIBUTING)\.md$",
+    r"sql/varka/([^/]+|(\.agents|plans|skills)/.*)\.md$",
+    # Workflows that the Build does not call; those left out run it or its suites.
+    r"\.github/workflows/benchmark\.yml$",
+    r"\.github/workflows/varka-(?!master|weekly-matrix|option-matrix|sweeps|tier-split)"
+    r"[a-z-]+\.yml$",
+    r"\.github/workflows/build_and_test\.yml#varka-docs$",
+)
+
+# What `utils.name_docs_job_edit` calls build_and_test.yml when only its `varka-docs` job changed.
+VARKA_DOCS_JOB = ".github/workflows/build_and_test.yml#varka-docs"
+
+
+def is_suite_free(filename: str) -> bool:
+    """
+    Return whether no suite and no job but the docs checks and the linters reads a file.
+
+    >>> is_suite_free("dev/varka_msg_check.py"), is_suite_free("dev/varka_emit.sh")
+    (True, False)
+    >>> is_suite_free("sql/varka/coverage.json"), is_suite_free("dev/run-tests.py")
+    (False, False)
+    """
+    return any(re.match(r, filename) for r in varka_suite_free_regexes) and not any(
+        re.match(r, filename) for r in varka_suite_read_regexes
+    )
+
+
+def is_tool_change(filenames) -> bool:
+    """
+    Return whether a whole change is of Varka's tools, prose, results and data, with a reader
+    among the suites or without one, so that Spark's modules cannot see it. One other file, and
+    every file of the change selects what it always did.
+
+    >>> is_tool_change(["dev/varka_msg_check.py", "dev/varka_emit.sh"])
+    True
+    >>> is_tool_change(["dev/varka_msg_check.py", "sql/varka/coverage.json"])
+    False
+    """
+    return all(
+        is_ignored_file(f)
+        or is_suite_free(f)
+        or any(re.match(r, f) for r in varka_suite_read_regexes)
+        for f in filenames
+    )
+
+
+def is_suite_free_change(filenames) -> bool:
+    """
+    Return whether a whole change is of files no suite reads (`is_suite_free`), so that the docs
+    checks and the linters are all it needs.
+    """
+    live = [f for f in filenames if not is_ignored_file(f)]
+    return bool(live) and all(is_suite_free(f) for f in live)
 
 
 def is_varka_scoped(filename: str) -> bool:
@@ -311,8 +409,8 @@ def varka_change_scope(filenames) -> str:
     Classify a change by its files, for the build's precondition: ``"spark"`` when any file
     is outside Varka's own (Spark's matrix runs), ``"scoped"`` when every file is Varka's and
     at least one is code (the Varka suites run and the matrix does not), ``"docs"`` when the
-    only Varka files are documents (their own job runs and nothing else), ``"none"`` when
-    nothing but ignored files changed.
+    only Varka files are documents or no suite reads any (the docs job runs and no suite),
+    ``"none"`` when nothing but ignored files changed.
 
     >>> varka_change_scope(["sql/catalyst/src/main/java/org/apache/spark/sql/catalyst/"
     ...                     "expressions/codegen/varka/VarkaLoopEmitter.java",
@@ -335,15 +433,31 @@ def varka_change_scope(filenames) -> str:
     'spark'
     >>> varka_change_scope(["sql/varka/emitted_bytes.json"])
     'scoped'
+    >>> varka_change_scope(["sql/varka/plans/m9/nanos_admission.tsv"])
+    'scoped'
+    >>> varka_change_scope(["sql/varka/plans/m9/census.tsv"])
+    'docs'
     >>> varka_change_scope(["sql/varka/papers/neri-schneider-2022.md"])
     'none'
     >>> varka_change_scope([])
     'none'
+
+    Files that no suite reads run what documents run:
+    >>> varka_change_scope(["dev/varka_never_slower.py", "sql/varka/plans/m9/VARKA-680.md"])
+    'docs'
+
+    A document that the suites check their kernels against runs them:
+    >>> varka_change_scope(["sql/varka/coverage.json", "sql/varka/plans/m9/PLAN.md"])
+    'scoped'
     """
+    if is_suite_free_change(filenames):
+        return "docs"
     live = [f for f in filenames if not is_ignored_file(f)]
     if any(not (is_varka_scoped(f) or is_varka_doc(f)) for f in live):
         return "spark"
-    if any(not is_varka_doc(f) for f in live):
+    if any(
+        not is_varka_doc(f) or any(re.match(r, f) for r in varka_docs_suite_regexes) for f in live
+    ):
         return "scoped"
     return "docs" if live else "none"
 
@@ -768,6 +882,8 @@ catalyst = Module(
         r"sql/varka/emitted_bytes\.json$",
         r"sql/varka/emit_cost_audit\.json$",
         r"sql/varka/width_audit\.json$",
+        # Spark's answers on the nanosecond types (`VarkaNanosAdmissionSuite`).
+        r"sql/varka/plans/m\d+/nanos_admission\.tsv$",
         # The row records' tool, which every test JVM runs (VARKA-653).
         r"dev/varka_rows\.py$",
     ],

@@ -189,7 +189,8 @@ fanned-out run in CI.
   `[no JVM]` `dev/varka_matrix_pick.py CONFIGURATIONS BRANCH [BASE]`
 - `dev/varka_matrix_report.py`: summarise a `dev/varka_matrix.sh` run: one line a configuration,
   then what failed. `[no JVM]`
-  `dev/varka_matrix_report.py target/varka-matrix/runs sql/varka/matrix/skips.tsv`
+  `dev/varka_matrix_report.py target/varka-matrix/runs sql/varka/matrix/skips.tsv`; `--failures
+  target/varka-matrix/runs` lists only the real failures, for a job's summary
 - `dev/varka_matrix_bins.py`: pack every (configuration, module, suite) unit into CI jobs
   (bins) of about the same length; its docstring defines unit, bin and lane. `[no JVM]`
   Subcommands `plan`, `times`, `select`, `replay`; `dev/varka_matrix_bins.py --selftest`
@@ -273,6 +274,14 @@ an idle machine and refuse a busy one.
   base and builds there too. `[sbt]` `dev/varka_bench_pair.sh catalyst VarkaCompileBenchmark`
 - `dev/varka_bench_pair.py`: the comparison `dev/varka_bench_pair.sh` hands its files to.
   `[no JVM]` `dev/varka_bench_pair.py compare --base B1 B2 ... --head H1 H2 ...`
+- `dev/varka_never_slower.py`: the verdict of the never-slower gate: which coverage rows run slower
+  than Spark's row path and are not on `sql/varka/ci/never-slower.tsv`, and which to time again.
+  `lint` checks that list and `never-slower-compositions.tsv` beside it. `[no JVM]`
+  `dev/varka_never_slower.py check --width 128 RESULTS...`
+- `dev/varka_never_slower_ci.py`: the steps of the nightly never-slower gate
+  (`.github/workflows/varka-never-slower.yml`): which shards run, on which CPU (`WANTED_CPU`), a
+  shard's JVMs and the run's report. `[java]` for `run`, on a build that exists.
+  `dev/varka_never_slower_ci.py plan --plant "date_add(d, 3)"`
 - `dev/varka_bench_repeat.sh`: run a class N times with nothing changed, to learn its own
   spread; `--band` writes the committed band file. `[sbt]`
   `dev/varka_bench_repeat.sh catalyst VarkaEmitterParityBenchmark 3`
@@ -303,10 +312,16 @@ an idle machine and refuse a busy one.
   whose bits differ from stock's (`run-all` needs `--values-dir`, `summarize` needs
   `--exactness`; `exactness` is the diff step). `[java]`
   `dev/varka_accel_bench.py run-all --help`
+- `dev/varka_nanos_costs.py`: which form of a nanosecond timestamp is the default for each class of
+  operation (VARKA-662): `table` writes the cost table from the JMH results files of
+  `vecbricks/vechrono`, two runs a vector width, and refuses a loop that allocated, `check` holds the committed table to them, and
+  `rule` prints the defaults. `[no JVM]`
+  `dev/varka_nanos_costs.py table origin/main:bench/results/<file> ...`
 - `dev/varka_canary/`: the Java probes and the per-host baselines that
   `dev/varka_bench_canary.sh` and `dev/varka_datapath.sh` run and read. `[data]`
 - `dev/varka_datapath.sh`: describe this machine, measure its vector datapath, and fail if it
-  is not the CPU asked for. The benchmark workflow's CPU check. `[java]`
+  is not the CPU asked for. The benchmark workflow's CPU check; `--cpu` prints the CPU's name
+  alone, with no JDK. `[java]`
   `dev/varka_datapath.sh --require any --expected-cpu MODEL`
 - `dev/varka_bench_cpu_retry.py`: rerun a benchmark workflow run whose only failures are the
   CPU check, up to a cap. A workflow's job. `[no JVM]` needs GitHub.
@@ -434,6 +449,10 @@ Workflow steps call these; a person runs them to read a run or to test the step.
   its outcomes. `[no JVM]` `dev/varka_ci_merge_test.sh`
 - `dev/varka_scope.py`: classify a change by its files as `spark`, `scoped`, `docs` or `none`,
   for the Build's precondition. `[no JVM]` `git diff --name-only BASE HEAD | dev/varka_scope.py`
+  A change of tools, benchmark results and plans that no suite reads is `docs`: the docs checks
+  and the linters run, no suite. The rules are `varka_suite_free_regexes` and
+  `varka_suite_read_regexes` in `dev/sparktestsupport/modules.py`, and
+  `dev/sparktestsupport/tests/test_varka_scope.py` holds the table of changes and their jobs.
 - `dev/varka_ci_admit.py`: the Build's `admit` job: let a full-matrix Build start only while
   few others are ahead. `[no JVM]` needs GitHub. `dev/varka_ci_admit.py --self-test`
 - `dev/varka_ci_ledger.py`: the ledger of CI failures and flakes, `sql/varka/matrix/ledger.tsv`.

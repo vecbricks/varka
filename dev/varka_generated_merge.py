@@ -327,12 +327,14 @@ def merge_json(base_text, ours_text, theirs_text, owed, rules):
 # file, which `merge_tsv` checks again on every side of every merge. `casts_fused.tsv` has one
 # row per form pair of a cast, so (from, to) repeats and its key takes the two type columns too.
 # `casts_suites.tsv` has one per suite, form pair and mode, its first six columns.
+# `nanos_admission.tsv` has one row per entry and type.
 TSV_KEYS = {
     "types.tsv": 1,
     "census.tsv": 1,
     "casts.tsv": 2,
     "casts_fused.tsv": 4,
     "casts_suites.tsv": 6,
+    "nanos_admission.tsv": 2,
 }
 
 # The rules are keyed by a file's name, but for a file whose name another generated file has:

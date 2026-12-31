@@ -19,10 +19,13 @@ package org.apache.spark.sql.catalyst.expressions.codegen.varka
 
 import java.lang.foreign.{Arena, MemorySegment, ValueLayout}
 
+import scala.util.Random
+
 import org.apache.spark.SparkFunSuite
 
 /**
- * [[SelectionVectorOps.compactInts]] against a per-row scalar reference (VARKA-24's review):
+ * [[SelectionVectorOps.compactInts]], and both forms of `compactLongs` (VARKA-870), against a
+ * per-row scalar reference (VARKA-24's review):
  * end-to-end coverage through the differential suite is not enough, and the filter suite's
  * release test does not exercise compaction, since the all-selected fast path forwards. Lengths
  * straddle every lane and byte boundary the way `VarkaEmitterTestBase`'s do, so every remainder
@@ -150,5 +153,149 @@ class VarkaSelectionVectorOpsSuite extends SparkFunSuite with VarkaTestWatchdog 
     } finally {
       arena.close()
     }
+  }
+
+  /** The two forms of `compactLongs`. Both answer on every host, and a host lowers only one. */
+  private val forms = Seq(("compress", true), ("set bits", false))
+
+  /** Row `i`'s value, whose two halves differ from each other and from every other row's. */
+  private def longAt(i: Int): Long = (i + 1) * 0x9E3779B97F4A7C15L
+
+  /**
+   * [[check]] over 8-byte values, in the form `compress` names. With `staleTail` the selection
+   * has whole words, as the evaluator's buffer does, and every bit past `len` is set, as an
+   * earlier batch may leave it, and so are the bits past `len` in the source validity's last byte.
+   * Returns the output's first `count` values and its validity bytes.
+   */
+  private def checkLongs(
+      len: Int,
+      selected: Int => Boolean,
+      nulls: Option[Int => Boolean],
+      compress: Boolean,
+      staleTail: Boolean): (Seq[Long], Seq[Byte]) = {
+    val arena = Arena.ofConfined()
+    try {
+      val src = arena.allocate(math.max(len, 1) * 8L, 8)
+      for (i <- 0 until len) {
+        src.set(ValueLayout.JAVA_LONG, i * 8L, longAt(i))
+      }
+      val byteEnd = (len + 7) / 8 * 8
+      val wordEnd = (len + 63) / 64 * 64
+      val srcValid = nulls.map { n =>
+        if (staleTail) bitmap(arena, byteEnd, i => i >= len || !n(i))
+        else bitmap(arena, len, i => !n(i))
+      }
+      val selection =
+        if (staleTail) bitmap(arena, wordEnd, i => i >= len || selected(i))
+        else bitmap(arena, len, selected)
+      val rows = (0 until len).filter(selected)
+      val count = rows.size
+      val dstBytes = (count + SelectionVectorOps.longLanes()) * 8L
+      val dst = arena.allocate(dstBytes, 8)
+      dst.fill(0x5A.toByte)
+      val dstValidBytes = (count + 7) / 8L + 8
+      val dstValid = arena.allocate(dstValidBytes, 8)
+      dstValid.fill(0xFF.toByte)
+
+      SelectionVectorOps.compactLongs(
+        src.address(), srcValid.map(_.address()).getOrElse(0L), nulls.isDefined,
+        selection, len, count,
+        dst.address(), dstBytes, dstValid.address(), dstValidBytes, compress)
+
+      val values = (0 until count).map(pos => dst.get(ValueLayout.JAVA_LONG, pos * 8L))
+      val validity = (0L until dstValidBytes).map(b => dstValid.get(ValueLayout.JAVA_BYTE, b))
+      rows.zipWithIndex.foreach { case (i, pos) =>
+        val valid = nulls.forall(n => !n(i))
+        assert(isSet(dstValid, pos) === valid, s"validity at output row $pos (input row $i)")
+        if (valid) {
+          assert(values(pos) === longAt(i), s"value at output row $pos (input row $i)")
+        }
+      }
+      for (j <- count until (dstValidBytes * 8).toInt) {
+        assert(!isSet(dstValid, j), s"validity bit $j at/above count=$count must be clear")
+      }
+      (values, validity)
+    } finally {
+      arena.close()
+    }
+  }
+
+  test("both forms of compactLongs match a scalar reference and each other") {
+    // Every length to past two words, so every remainder of a lane group and of a word runs, and
+    // a selection that is not whole words puts the later words at every bit offset of the output.
+    val random = new Random(870)
+    val picks = Array.fill(1000)(random.nextBoolean())
+    val holes = Array.fill(1000)(random.nextInt(10) == 0)
+    val nullPatterns: Seq[(String, Option[Int => Boolean])] = Seq(
+      ("null-free", None),
+      ("every third null", Some(i => i % 3 == 1)),
+      ("one in ten null", Some(i => holes(i))),
+      ("all null", Some(_ => true)))
+    for (len <- (0 to 130) ++ Seq(191, 192, 193, 1000)) {
+      val selections: Seq[(String, Int => Boolean)] = Seq(
+        ("none", _ => false),
+        ("one", i => i == len / 2),
+        ("last only", i => i == len - 1),
+        ("all", _ => true),
+        ("all but the first", i => i > 0),
+        ("alternating", i => i % 2 == 0),
+        ("random", i => picks(i)))
+      for ((sName, sel) <- selections; (nName, nulls) <- nullPatterns;
+          staleTail <- Seq(false, true)) {
+        val answers = forms.map { case (form, compress) =>
+          withClue(s"$form, len=$len selection=$sName nulls=$nName staleTail=$staleTail: ") {
+            checkLongs(len, sel, nulls, compress, staleTail)
+          }
+        }
+        assert(answers.distinct.size === 1,
+          s"the forms differ: len=$len selection=$sName nulls=$nName staleTail=$staleTail")
+      }
+    }
+  }
+
+  test("the slack precondition and the count check throw in both forms of compactLongs") {
+    val arena = Arena.ofConfined()
+    try {
+      val len = 64
+      val src = arena.allocate(len * 8L, 8)
+      val selection = bitmap(arena, len, _ => true)
+      val dstValid = arena.allocate(16, 8)
+      val roomyBytes = (len + SelectionVectorOps.longLanes()) * 8L
+      val roomy = arena.allocate(roomyBytes, 8)
+      for ((form, compress) <- forms) {
+        withClue(s"$form: ") {
+          val e1 = intercept[IllegalArgumentException] {
+            SelectionVectorOps.compactLongs(src.address(), 0L, false, selection, len, len,
+              roomy.address(), roomyBytes - 1, dstValid.address(), 16L, compress)
+          }
+          assert(e1.getMessage.contains("slack"), e1.getMessage)
+          val e2 = intercept[IllegalStateException] {
+            SelectionVectorOps.compactLongs(src.address(), 0L, false, selection, len, len - 1,
+              roomy.address(), roomyBytes, dstValid.address(), 16L, compress)
+          }
+          assert(e2.getMessage.contains("count"), e2.getMessage)
+        }
+      }
+    } finally {
+      arena.close()
+    }
+  }
+
+  test("compactLongs compresses only where the mask and the compress are both lowered") {
+    def on(arch: String, features: String, lanes: Int, failure: String = null): Boolean =
+      SelectionVectorOps.compressesLongs(
+        new VarkaHostIsa.Reading(arch, features, failure, lanes * 64), lanes)
+    assert(on("amd64", "avx, avx2, bmi1, bmi2", 4))
+    assert(on("amd64", "avx, avx2, bmi2, avx512f", 8))
+    assert(on("amd64", "", 4, failure = "not read"))
+    // x86 lowers no mask of two lanes, AVX-512 or not, nor one from a word without BMI2.
+    assert(!on("amd64", "avx, avx2, bmi2, avx512f", 2))
+    assert(!on("amd64", "avx, avx2, bmi1", 4))
+    // The Neoverse N2, an SVE core without svebitperm, NEON alone, and a list not read.
+    assert(on("aarch64", "fp, asimd, sve, svebitperm, sve2", 2))
+    assert(!on("aarch64", "fp, asimd, sve", 4))
+    assert(!on("aarch64", "fp, asimd", 2))
+    assert(!on("aarch64", "", 2, failure = "not read"))
+    assert(!on("riscv64", "", 4))
   }
 }

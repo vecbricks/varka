@@ -175,4 +175,4 @@ Spark's own row-by-row code in the same build, with Varka switched off, not a st
 Not every server has vectors of that length. Those of an AMD EPYC 7763, where `hour(ts)` in figure 2
 ran, hold four timestamps and not eight. There `dayofweek(ts)` over a year goes from 116.6
 nanoseconds a row to 10.5.
-<!-- 116.6 and 10.5: sql/core/benchmarks/VarkaTimestampFieldsBaselineBenchmark-jdk25-runner-epyc7763-results.txt, section "TIMESTAMP dayofweek(ts), America/Los_Angeles, a year in no order, no nulls", Per Row(ns); run 52710577989, commit efd88fc39ad. -->
+<!-- 116.6 and 10.5: sql/varka/plans/m9/results/VARKA-869-fields-epyc7763-results.txt, section "TIMESTAMP dayofweek(ts), America/Los_Angeles, a year in no order, no nulls", Per Row(ns); run 52710577989, commit efd88fc39ad. -->

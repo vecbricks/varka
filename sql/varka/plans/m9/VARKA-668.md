@@ -62,7 +62,8 @@ TZif files at whole seconds, not Java's rules.
 - A calendar field over a day shift of the cast, `year(date_add(ts, 1))`, declines, as over a
   `TIMESTAMP_NTZ`.
 - `time_bucket` by a year-month width declines by name: Spark's search steps calendar months and
-  the zoned tree passes the chain cap of a mixed-lane tree, which is 16.
+  the zoned tree passes the chain cap of a mixed-lane tree, which is 16 at two 64-bit lanes and 32
+  with more.
 - `time_bucket` by a width over a day that is not whole days declines by name: Spark adds the
   part under a day to the instant after the calendar days, so its starts are another tree.
 - `time_bucket` with a width or an origin that is no literal declines, as over a
@@ -92,8 +93,8 @@ Each card is in `fanout/`, with the plan `dev/varka_fanout.py` wrote from it, bu
 | e | `VARKA-668-day-shifts` | 2 | no | a |
 | f | `VARKA-668-fractional-second` | 3 | one arm and one method | a |
 | g | `time_bucket` by a width under a day, by hand and not by a card | 1 | one arm | the stack |
-| h | baseline sections: `datediff(ts@, ts2@)`, `date_add(ts@, 1)`, `add_months(ts@, 1)`, `extract(SECOND FROM ts@)`; each adds two to `sectionCount` of the queries suite, 88 today. The prose of `docs/sql-varka.md`, which no card may edit: "The calendar fields ... for now" goes from what the row engine takes | 0 | no | a, at once |
-| i | `time_bucket` by whole days, at full strength, with a build sheet of its own first | 0 | one arm | 670b, for its reviewed `ToInstantKept` trees |
+| h | baseline sections, on `varka-668h-baseline-sections`: `datediff(ts@, ts2@)`, `date_add(ts@, 1)`, `add_months(ts@, 1)`, `extract(SECOND FROM ts@)`, `time_bucket(INTERVAL '1' DAY, ts@)` for part i, and `minute(t@)` and `second(t@)` of a `TIME`; two sections each, 104 in the queries suite with the `TIMESTAMP_NTZ` twin of `extract(SECOND)`. From master and before the kernels, so that its run is a baseline. The prose of `docs/sql-varka.md`, which no card may edit: "The calendar fields ... for now" goes from what the row engine takes, with part a | 0 | no | nothing |
+| i | `time_bucket` by whole days, at full strength, with a build sheet of its own first: section 5.1 | 0 | one arm | 670b, for its reviewed `ToInstantKept` trees |
 
 Part g is no card because its benchmark section needs a judgement: the arithmetic is refused at two
 64-bit lanes in every zone, and `VarkaTimestampBaselineBase.refusing` knows only refusals under
@@ -130,6 +131,104 @@ Each card names its own. A coverage row with a guard names its domain, and since
 | the queries suite of the fields' benchmark | a form listed as not fused that fuses |
 | part i: Java's rules in place of the script's | a zone whose bucket is two off |
 
+### 5.1 The build sheet of part i
+
+**Branch:** `varka-668i-whole-day-bucket`, from `varka-timestamp-parts` at `2c54b5b9b00`.
+
+**What Spark does** (`DateTimeUtils.timeBucketFromTimestampDTInterval`). Bucket `k` starts at
+`timestampAddDayTime(origin, k * b)`: the origin's local date and time, moved by whole days on the
+clock, and back to an instant by `ZonedDateTime.plusDays`. So the rule is *kept*: where the clocks
+repeated the start it has the offset `w` the **origin** has, not the row's; where `w` is not valid,
+the earlier offset; in a gap, later by the gap's length. It is not `date_trunc`'s rule, which keeps
+the row's offset. From an estimate Spark steps to the last `k` whose start is not past the row.
+
+**The origin.** Foldable, by the analyzer. Left out it is `daysToMicros(0, zone)`, whose local time
+`lo` is 0 but where the zone skipped that midnight. `lo` is `DateTimeUtils.fromUTCTime(o, zone)` and
+`w = lo - o`, both at compile time and literals of the kernel.
+
+**The lowering,** of nodes that exist: `ToLocal`, `ToInstantKept`, `IntArith`, `BitOp`,
+`ConstDivide`, `GuardedRange`, `Compare` and `IfElse`.
+
+    held = guard(ts)
+    days = floorDivLong(ToLocal(held) + -lo, b) * b
+    S(j) = ToInstantKept(days + (lo + j * b), w)            for j = 1, 0, -1
+    IF(S(1) <= held, S(1), IF(S(0) <= held, S(0), S(-1)))
+
+- One division, by `b` itself: whole days are `2^13` times an odd number at least, so `floorDivLong`
+  takes any of them, and `long_divide.smt2` proves the division with the divisor left free.
+- `lo + j * b` is one literal, and a sum with 0 is left out.
+- **Why three starts are enough.** With `off` a value's offset, `S(-1) <= ts` and `S(2) > ts` both
+  hold where `off` of the row and of the start differ by at most `b`. Two offsets differ by 36 hours
+  at most, so that is so for two days or more in any zone. For one day it needs that two offsets
+  which hold within five days of each other differ by at most a day. `results/VARKA-668-buckets.txt`
+  has 86400 seconds as the most, and the three starts right in 3,398,504 rows of 3,398,504. The
+  suite asks Java's rules both.
+
+**The depth,** the longest path to a leaf, by hand:
+
+| step | default origin, `lo = 0` | another origin |
+| :--- | ---: | ---: |
+| the guard | 1 | 1 |
+| `ToLocal` | 2 | 2 |
+| `+ -lo` | none | 3 |
+| the floor division: shift, sign, mask, sum, quotient | 7 | 8 |
+| `* b` | 8 | 9 |
+| `+ (lo + j * b)` | 9, and none for `S(0)` | 10 |
+| `ToInstantKept` | 10, and 9 for `S(0)` | 11 |
+| the comparison with `held` | 11, and 10 for `S(0)` | 12 |
+| the inner choice | 11 | 13 |
+| the outer choice | 12 | 14 |
+
+| zone | one day | more days |
+| :--- | ---: | ---: |
+| UTC, or one offset: part g's tree, which reads no zone | 9, or 11 from an origin that is not instant 0 | 13, or 15 |
+| the offset changes | 12, or 14 where `lo` is not 0 | the same |
+
+**All fit a cap of 16,** so the part is built. The tree is also of the long lane alone, whose cap is
+64 from 256 bits up (`VarkaEmitBudget.chainDepthCap`): the 16 binds it at two lanes, and in a tree
+that joins an int lane to it. A bucket over a `DATE` column, whose cast is 4 levels, is 16 from the
+default origin and fuses, with nothing to spare. These wait for a cap of 32, where the offset
+changes: that bucket from another origin (18), and a field or the date of a bucket (19 for the date
+from the default origin, 21 from another). They compile and are left as "exceeds the emitter's fused
+budget". From 256 bits up the cap is 32 since part f of `VARKA-671.md`, section 9, and they fuse.
+
+**Lane calls of the zone nodes** at `s` steps: `(1 + 2s) + 3 * (4s + 5)`, 44 at two and 128 at
+eight.
+
+**Ranges and guards.**
+
+- `held` keeps `ts`, and `ts - lo`, at least `4b` and two days from both ends of a long. The
+  farthest that a step here or in Spark's search goes is three buckets and two offsets. So no sum
+  needs a check, and no batch on which Spark raises is answered. Any other batch declines under
+  `value-range`, and the row engine answers or raises.
+- `b` to 2^60 microseconds and `o` to 2^61 either way, or it declines by name. Inside them the guard
+  is never empty and no literal overflows.
+- `VarkaOperandRange` has every rule needed. A start's range is that of the batch, wider by up to
+  two buckets before and one after, or by one more before in a batch that holds rows on both sides
+  of the origin. So a batch of a year in a zone
+  with two changes a year is served for widths to about a year, and past eight changes declines.
+
+**Tests,** each with the fault it catches:
+
+| test | the fault |
+| :--- | :--- |
+| `VarkaZoneCompilerSuite`: the tree, at two widths and two origins | the row's offset kept in place of the origin's; a start left out |
+| the depths of the second table, a bucket of a `DATE` from both kinds of origin, and the date of a bucket | a step added past the cap |
+| declines by name: a width and an origin too far, a null origin, no zone, an unknown zone, two lanes | a literal that overflows; a throw at compile time |
+| every change of offset of every zone of the JVM: the three starts against Spark's search, the index off by -1, 0 and 1 and never more, and the bound on near offsets | a zone whose bucket is two off |
+| `VarkaTimestampZoneSuite`: 1, 7 and 30 days, three origins, every window | any wrong start in the kernel |
+| by hand: a day of 23 hours; an origin in the second 01:30; a midnight in a gap; a day begun before the clocks went back over midnight; the day Samoa skipped | buckets of 24 hours; `EARLIER` for kept; `S(1)` or `S(-1)` never chosen |
+| thirty days from the ends of a long, for a week | an answer where Spark raises |
+| garbage under nulls; a comparison, a difference and a filter over a bucket | a guard on a null row; a nested zone node with a wrong range |
+
+**From the library.** `vecbricks/vechrono` has no `time_bucket`; the buckets of its `ZoneTable` are
+those of a lookup table. It has the two halves: `InstantVector.atZone`, and
+`ZonedDateTimeVector.ofLocal` with a preferred offset a row, its `Resolve.KEPT`, the rule taken here
+through the stack's `ToInstantKept`. What differs: the offset kept is one literal, the origin's, and
+the search for the bucket is Varka's own. Nothing is ported.
+
+**Not here:** a year-month width; a day and a part of one; an expression that waits for the cap.
+
 ## 6. The measurement
 
 `VarkaTimestampFieldsBaselineBenchmark`, committed as `sql/core/benchmarks/`
@@ -144,6 +243,14 @@ hold G7's bar: at least 5 times the row path where the kernel reads the zone.
 2. `dayofweek` and `weekday` are the fastest, `weekofyear` the slowest of the fields.
 3. No section is slower than the row path at 128 bits. If one is, its form declines at two lanes
    by name and the card's pair is claimed `ltz^`, which G1 does not count.
+
+Of part h's sections, registered before their run:
+
+4. `datediff`, `date_add` and `add_months` pass 5 times at 256 bits, as `day` does. `datediff`
+   gains most: Spark finds two local dates a row.
+5. `minute` and `second` of a `TIME` divide by a long constant twice, as `hour(ntz)` does, and at
+   128 bits come within a tenth of their row path. If one is slower, it declines at two lanes
+   without AVX512DQ by name.
 
 ## 7. Risks
 
@@ -208,6 +315,100 @@ getters, the shape used here, and its calendar arithmetic came from `VarkaChrono
 range: it finds the 400-year era by a division of doubles, so it serves every day of a
 `LocalDateTime` with no guard, where Varka multiplies and shifts on int lanes, exact over the
 guarded days only. Spark's documented years, 1 to 9999, are far inside them.
+
+**Parts f and g are built** in one branch, `varka-668f-fractional-second`. Nothing was compiled or
+run where they were written, and the generated files and the census lines wait for GitHub. Not
+measured.
+
+*Part f* is `extract(SECOND FROM ts)`, with `date_part` and `datepart`, by the card. The decimal
+compiler takes it as an output or a decimal operand. The card's outcome has the rest. It divides by
+two long constants, the form for which `time_bucket` declines at two lanes without AVX512DQ, and
+stays fused there: Spark builds a `Decimal` for each row, and the nearest measured form, the same
+field of a `TIME`, was 1.2 to 1.3 times the row path on an EPYC 7763 at 128 bits
+(`VarkaDecimalBaselineBenchmark-jdk25-runner-epyc7763-128bit-results.txt`). The section of
+`extract(SECOND FROM ts@)` decides it.
+
+*Part g* is `time_bucket` of a `TIMESTAMP` by a day-time width: the `TIMESTAMP_NTZ` form over the
+instant. What differs from section 4:
+
+- **Whole days and any width past a day fuse in a zone of one offset,** as section 3.1 has it. Section
+  4's arm would hand them on. In such a zone Spark's calendar day is 24 hours, so the starts are
+  those of a `TIMESTAMP_NTZ`. In a zone whose offset changes a width of whole days fuses since
+  part i, and only a day and a part of one declines.
+- **The census line** of `time_bucket` takes a plain `ltz`, the default of question 3.
+- **The benchmark's refusal** depends on two settings of the session, two-lane checks and the level
+  of the vectors, so `VarkaTimestampBaselineBase.timed` can take the session's settings, and
+  `time_bucket` alone reads the second. No section runs in another zone, so refusals stay under
+  `America/Los_Angeles`.
+- **The text of the two-lane decline** says "of a timestamp" for both types.
+- **`VarkaTimestampTwinSuite`** knows `time_bucket` under a day as a third form that reads no zone
+  though Spark's marker says so. Two of its twins leave the zone-reading count.
+
+*Against vechrono.* It has neither form. Nothing is taken.
+
+**`minute` and `second` at two lanes,** a follow-up on `varka-668-two-lane-minute`. Prediction 3 of
+section 6.1 fell: `VarkaTimestampFieldsBaselineBenchmark-jdk25-runner-epyc7763-128bit-results.txt`
+has `minute(ntz)` at 83.6 ns a row and `second(ntz)` at 86.8, 0.7 times the row path's 59.6 and 59.5,
+and the same with nulls. They now decline by `TWO_LANE_MINUTE_REASON` on an x86 host of two 64-bit
+lanes without AVX512DQ, over a `TIMESTAMP_NTZ` and over a `TIMESTAMP` in every zone.
+
+- **Why `hour` stays.** Each division by a long constant takes about 20 ns there. `hour` divides
+  twice, by the day and the hour, and took 60.0 ns against 61.3. The other two divide by sixty as
+  well. `time_bucket` divides only twice and declines, since its row path is cheaper.
+- **Over a `TIMESTAMP`** no run has timed the kernel. It is the same tree with the zone's conversion
+  below it, and the row path takes 90 ns in `America/Los_Angeles` and 68 under UTC.
+- **`minute` and `second` of a `TIME`** are left alone. They divide twice, but no committed file
+  holds their row path at 128 bits, and no baseline class has a section of them.
+- **The fractional second** is left too. It divides as often as `hour`, but it stores a decimal, and
+  neither that kernel nor its row path was timed. Its section is added here, so part h owes three.
+
+**Part i is built** on `varka-668i-whole-day-bucket`, as its sheet has it (section 5.1): in a zone
+whose offset changes `time_bucket` of a `TIMESTAMP` by whole days fuses. Nothing was compiled or run
+where it was written, and the generated files and the census note wait for GitHub. Not measured.
+
+- **By a day and a part of one,** as `INTERVAL '30' HOUR`, it declines there with a reason that
+  names no row: no row plans it.
+- **At two lanes** on an x86 host it declines, as every form that keeps an offset.
+- **The coverage row** is a week, whose divisor `timestampdiff(WEEK, ...)` had proved by name.
+
+Part h is merged (#2595), and its run came before the kernels. Its section of
+`time_bucket(INTERVAL '1' DAY, ts@)` was listed `NONE` there: with this part it is `WHOLE`, and
+`NONE` where the session refuses two-lane conditions.
+
+**Part h has its run** (30 December 2026, EPYC 7763, runs 52706583841 at 256 bits and 52706591126 at
+128, commit `557c37f5f0d`). The fourteen sections are added to
+`VarkaTimestampFieldsBaselineBenchmark-jdk25-runner-epyc7763-results.txt` and its `-128bit` file, and
+every older section is as it was. Those 88 are of commit `eed9974aede` (26 December 2026), runs
+51864198044 at 256 bits and 51865019649 at 128, which the provenance files no longer name. ns a row,
+the row path first:
+
+| section | 256 bits | 256, one in ten null | 128 bits | 128, one in ten null |
+| :--- | ---: | ---: | ---: | ---: |
+| `datediff(ts, ts2)` | 174.1, 19.7 | 159.2, 13.3 | 159.2, 166.0 | 144.8, 197.3 |
+| `date_add(ts, 1)` | 98.2, 9.6 | 90.9, 9.6 | 92.0, 102.6 | 90.2, 119.3 |
+| `minute(t)` of a `TIME` | 43.6, 9.5 | 43.2, 9.0 | 44.3, 59.0 | 44.5, 58.5 |
+| `second(t)` of a `TIME` | 43.4, 9.3 | 43.2, 11.7 | 43.9, 58.5 | 44.2, 58.2 |
+
+`extract(SECOND FROM ts)`, `time_bucket(INTERVAL '1' DAY, ts)` and `add_months(ts, 1)` did not fuse
+at that commit, so their sections are the baseline: both arms are the row path.
+
+- **Prediction 4 holds for two of its three.** `datediff` is 8.8 and 12.0 times the row path,
+  `date_add` 10.3 and 9.5 times. `datediff` gains most in time saved, but in ratio only with nulls.
+  `add_months` waits for a run at a commit where it fuses.
+- **Prediction 5 fell.** `minute` and `second` of a `TIME` are a third slower than the row path at
+  128 bits, not within a tenth. By its own rule they decline at two lanes without AVX512DQ. That is
+  not built. It replaces "left alone" of the follow-up above, which had no row path to go by.
+- **Prediction 3 fell for the day arithmetic too.** `datediff` and `date_add` of a `TIMESTAMP` are
+  slower at 128 bits by 36 and 32 per cent with nulls. Without them they read 4 and 12 per cent
+  slower, which one run cannot tell from level. By its rule they decline by name, as `minute` and
+  `second` do: on an x86 host of two 64-bit lanes without AVX512DQ. That is not built.
+- **A host with AVX512DQ keeps them.** The other fields that read a local date have not been timed at
+  128 bits on the EPYC 7763 since they fused. On a Xeon 6975P-C at 128 bits (run 52702480839)
+  `dayofweek(ts)` takes 40.9 ns a row against 88.2 and `weekday(ts)` 40.7 against 82.0.
+- **Open: their census mark.** Prediction 3's rule claims such a pair `ltz^`, which G1 does not
+  count: `datediff`, `date_diff`, `date_add`, `dateadd` and `date_sub`. But `minute` and `second`
+  kept their plain `ltz` when they took the same decline. The census counts 69 of 75 pairs today,
+  and G1 asks for three quarters, so it is met either way.
 
 ## 10. Questions for the owner or the lead
 

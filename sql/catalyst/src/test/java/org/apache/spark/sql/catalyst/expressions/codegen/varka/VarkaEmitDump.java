@@ -574,12 +574,14 @@ public final class VarkaEmitDump {
     int outputs = fused.outputs().size();
     int[] literals = fused.literals().stream().mapToInt(Integer::intValue).toArray();
     // A time zone node reads batch arguments too: here no offset and no change of one, which run
-    // the instructions that any offsets do.
+    // the instructions that any offsets do. A table of zeros is one, with offsets of zero.
     var programs = VarkaBatchArgs.layout(fused.outputs(), fused.numLiterals(), options);
     long[] longArgs = VarkaBatchArgs.argsLength(
         fused.longLiterals().stream().mapToLong(Long::longValue).toArray(), fused.numLiterals(),
         programs);
-    programs.forEach(program -> VarkaBatchArgs.neutral(program, longArgs));
+    if (options.zoneForm() != VarkaEmitOptions.ZoneForm.TABLE) {
+      programs.forEach(program -> VarkaBatchArgs.neutral(program, longArgs));
+    }
     // The long entry and table at every 64-bit lane, DOUBLE's bits included.
     boolean isLong = fused.lane(options).bits() == Long.SIZE;
     VarkaFusedKernel kernel;
@@ -590,6 +592,7 @@ public final class VarkaEmitDump {
     } catch (ReflectiveOperationException e) {
       throw new IllegalStateException(e);
     }
+    int[] ints = VarkaZoneIndexMap.fit(kernel, literals, rows);
     try (var arena = Arena.ofConfined()) {
       var src = new long[numInputs];
       var inputStrides = new int[numInputs];
@@ -664,9 +667,9 @@ public final class VarkaEmitDump {
           started = System.nanoTime();
         }
         status |= isLong
-            ? kernel.run(src, srcValidity, nullCounts, dst, dstValidity, literals, longArgs, rows,
+            ? kernel.run(src, srcValidity, nullCounts, dst, dstValidity, ints, longArgs, rows,
                 scratch)
-            : kernel.run(src, srcValidity, nullCounts, dst, dstValidity, literals, rows, scratch);
+            : kernel.run(src, srcValidity, nullCounts, dst, dstValidity, ints, rows, scratch);
       }
       int timed = rounds - rounds / 2;
       double perRound = (double) (System.nanoTime() - started) / Math.max(1, timed);

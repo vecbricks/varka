@@ -1,0 +1,13 @@
+benchmark:   *.VarkaEmitterParityBenchmark
+where:       a GitHub-hosted runner, through .github/workflows/benchmark.yml
+run:         https://github.com/vecbricks/varka/actions/runs/52580125361
+commit:      73cf9c64fb1 (refs/pull/2554/head of vecbricks/varka)
+date:        2026-12-29T22:43:57Z
+inputs:      jdk=25 scala=2.13 num-splits=1 extra-java-options=<none>
+jdk:         OpenJDK Runtime Environment Zulu25.38+201-CA (build 25.0.5.1+2-LTS)
+kernel:      7.0.0-1024-azure
+cpu:         AMD EPYC 9V45 96-Core Processor
+vector:      MaxVectorSize=64 UseAVX=3 (the JVM's defaults)
+datapath:    58.4 / 115.2 / 235.9 lane-ops/ns at 128 / 256 / 512 bits; 256:128 = 1.97 (control), 512:256 = 2.05 (dev/varka_datapath.sh)
+pinned to:   none (the runner is not pinned)
+sections:    the week functions: two folds and a magic divide vs one fold and a low product (VARKA-826) (not spliced; this file is the whole run, see the job's log)

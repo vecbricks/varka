@@ -118,6 +118,11 @@ PARITY_UNGATED = {
     "year(date_add(d, i + i)) under ANSI over 1000000 rows": (
         "the VARKA-313 A/B; which arm is faster is what it measures"
     ),
+    # VARKA-826's A/B: the shipped remainder by 7 against the low product. The table decides the
+    # default at each width, so neither arm has a must-beat direction.
+    "week functions, 20000000 rows in 4096-row chunks": (
+        "the VARKA-826 A/B; which arm is faster is what it measures"
+    ),
 }
 
 # The fused session against the Janino session, for every shape where Varka wins

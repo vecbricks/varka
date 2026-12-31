@@ -13,7 +13,10 @@ edit: sql/catalyst/src/main/java/org/apache/spark/sql/catalyst/expressions/codeg
 edit: sql/catalyst/src/main/java/org/apache/spark/sql/catalyst/expressions/codegen/VarkaDecimalCompiler.java | where: the method integralPair, and the javadoc of longPair; when: a wide cast whose source is a year-month interval; copy: the call of integralOperand in that method; result: the pair is longPair over monthCount
 edit: sql/catalyst/src/main/java/org/apache/spark/sql/catalyst/expressions/codegen/varka/VarkaFamily.java | where: the description string of the DECIMAL_CAST constant; when: always; copy: nothing, it is a text alone; result: the string names the casts of a year-month interval to a decimal, checked under LEGACY as under ANSI
 edit: sql/core/src/test/java/org/apache/spark/sql/execution/VarkaAnsiForm.java | where: the method declined, its first list; when: a guard that fails sits on the right side of an AND; copy: the entry of CAST(ymy AS SMALLINT); result: CAST(ym AS DECIMAL(10, 2)) is listed with the same reason
-add: sql/catalyst/src/test/java/org/apache/spark/sql/catalyst/expressions/codegen/varka/VarkaYearMonthDecimalCastSuite.java | where: a new suite; when: an interval of each year-month field range is cast to each decimal of the cast matrix; copy: the methods kernel and cast of VarkaEmitterIntervalCastSuite; result: the least and the greatest month count, 11 and 12 months each way, the last count each target holds and the next are answered as Spark does in the three modes, and a batch declines exactly where Spark raises; the null test of the cast and the cast as a branch of a choice each fuse or decline by the reason the cast of an INT column has
+add: sql/core/src/test/java/org/apache/spark/sql/execution/VarkaYearMonthDecimalCastSuite.java | where: a new suite; when: an interval of each year-month field range is cast to each decimal of the cast matrix; copy: the way VarkaTimestampZoneSuite runs a projection through VarkaExpressionHarness, since the expression harness reads a decimal of either width; result: the least and the greatest month count, 11 and 12 months each way, the last count each target holds and the next are answered as Spark does in the three modes, and a batch declines exactly where Spark raises; the null test of the cast and the cast as a branch of a choice each fuse or decline by the reason the cast of an INT column has
+edit: sql/catalyst/src/test/java/org/apache/spark/sql/catalyst/expressions/codegen/varka/VarkaSuiteHarnessSuite.java | where: the test castsReportAlone; when: always; copy: nothing, its suite and its fused cast alone change; result: its example of an owed cast is a day-time interval to DECIMAL, row 103's
+edit: sql/core/src/test/java/org/apache/spark/sql/execution/VarkaDomains.java | where: the month counts of edgesSql; when: always; copy: the counts at the ends of the month range; result: the fixture holds 99999999 months and one past it, on both signs
+edit: sql/varka/fuzz/expected_errors.tsv | where: after the line of NUMERIC_VALUE_OUT_OF_RANGE.DEFAULT; when: ANSI is off; copy: that line; result: the condition is allowed under LEGACY for the family Decimal casts
 edit: dev/varka_census.py | where: the method cast_rows, ahead of the line on the decimal and interval casts both ways; when: a year-month interval cast to a decimal; copy: the branch for ntz below it; result: the pair is claimed by row 672, and the cast back stays with row 103
 edit: sql/core/src/test/java/org/apache/spark/sql/execution/benchmark/VarkaIntegralCastBaselineBenchmark.java | where: the two sections CAST(ym AS DECIMAL(10, 2)) that the baseline part of VARKA-672.md added; when: always; copy: a section there that is Fusion.WHOLE; result: both are Fusion.WHOLE, and Fusion.NONE where the session declines the cast at two long lanes
 coverage: CAST(ym AS DECIMAL(10, 2))
@@ -29,10 +32,11 @@ coverage: try_cast(ym AS DECIMAL(10, 2))
 coverage-family: Decimal casts
 coverage-form: projection
 coverage-note: the same guard nulling the lane
-test: sql/catalyst/src/test/java/org/apache/spark/sql/catalyst/expressions/codegen/varka/VarkaYearMonthDecimalCastSuite.java | everyFieldRange()
-test: sql/catalyst/src/test/java/org/apache/spark/sql/catalyst/expressions/codegen/varka/VarkaYearMonthDecimalCastSuite.java | pastTheDigits()
-test: sql/catalyst/src/test/java/org/apache/spark/sql/catalyst/expressions/codegen/varka/VarkaYearMonthDecimalCastSuite.java | nullTestAndChoice()
-suite: catalyst | VarkaYearMonthDecimalCastSuite
+test: sql/core/src/test/java/org/apache/spark/sql/execution/VarkaYearMonthDecimalCastSuite.java | everyFieldRange()
+test: sql/core/src/test/java/org/apache/spark/sql/execution/VarkaYearMonthDecimalCastSuite.java | pastTheDigits()
+test: sql/core/src/test/java/org/apache/spark/sql/execution/VarkaYearMonthDecimalCastSuite.java | nullTestAndChoice()
+test: sql/core/src/test/java/org/apache/spark/sql/execution/VarkaYearMonthDecimalCastSuite.java | guardUnderChoice()
+suite: sql | VarkaYearMonthDecimalCastSuite
 suite: catalyst | VarkaCastMatrixSuite
 suite: sql | VarkaIntegralCastBaselineQueriesSuite
 not-here: A day-time interval to DECIMAL, and a DECIMAL to either interval: row 103, part 103c.

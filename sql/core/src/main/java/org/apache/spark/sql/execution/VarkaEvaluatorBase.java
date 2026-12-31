@@ -60,6 +60,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaErrorContext
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaErrors;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaFallbackEvent;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaFamily;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaHostIsa;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaKernelWarmup;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMemorySanitizer;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMemoryViolation;
@@ -74,6 +75,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaTypes;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaZoneData;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaZoneLadder;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaZoneTable;
 import org.apache.spark.sql.execution.metric.SQLMetric;
 import org.apache.spark.sql.execution.varka.VarkaBatchDeclined;
 import org.apache.spark.sql.execution.varka.VarkaBatchLedger;
@@ -179,8 +181,15 @@ public abstract class VarkaEvaluatorBase {
      * for a kernel with none. Set when the runner is built.
      */
     int rung = -1;
-    /** The most changes of a zone's offset a batch may span for this kernel to serve it. */
+    /** Its zone nodes read tables ({@link ZoneForm#TABLE}). */
+    final boolean table;
+    /**
+     * The most changes of a zone's offset a batch may span for this kernel to serve it; -1 for a
+     * {@link #table}, whose batches are not told by a count.
+     */
     int steps;
+    /** Of a {@link #table}: every zone gave its table when the runner was built. */
+    boolean tabled;
     /** {@code runnerOf} has answered, with a runner or with null: emission failed. */
     boolean resolved;
     @Nullable VarkaKernelRunner runner;
@@ -192,6 +201,7 @@ public abstract class VarkaEvaluatorBase {
 
     Kernel(VarkaEmitOptions options) {
       this.options = options;
+      this.table = VarkaZoneLadder.emitted(options) == ZoneForm.TABLE;
     }
   }
 
@@ -255,8 +265,10 @@ public abstract class VarkaEvaluatorBase {
   private long rangeNanos;
   /** Whether each batch takes its own rung of {@link VarkaZoneLadder}. */
   private boolean ladder;
-  /** The index of the last rung the ladder takes. */
+  /** The index of the last rung of steps the ladder takes. */
   private int widest;
+  /** Whether the ladder's last kernel is the one that reads a table. */
+  private boolean table;
   /** The status {@link #serveBatch} declined the last batch with before its kernel path, or 0. */
   private int declinedBeforeKernel;
   /** The data of each program's zone, one look-up a task whatever the number of forms. */
@@ -399,7 +411,13 @@ public abstract class VarkaEvaluatorBase {
         ladder = VarkaBatchArgs.zonesNeeded(plan.outputs()) > 0
             && emitOptions.zoneForm() == ZoneForm.LADDER;
         if (ladder) {
+          // The kernel of the table is there only where the plan and the host allow it, so that
+          // no caller asks the emitter for a form that is refused.
+          table = VarkaZoneLadder.table(sessionEmit.declineTwoLaneConditions(),
+              VarkaZoneTable.gatherFallsBack(VarkaHostIsa.host()),
+              VarkaBatchArgs.readsLocalLine(plan.outputs()));
           kernels = VarkaZoneLadder.RUNGS.stream()
+              .filter(form -> form != ZoneForm.TABLE || table)
               .map(form -> new Kernel(emitOptions.withZoneForm(form)))
               .toArray(Kernel[]::new);
           current = kernels[0];
@@ -601,12 +619,15 @@ public abstract class VarkaEvaluatorBase {
       ranges = new VarkaBatchRanges(operandsOf(compiled, layout), zones, n);
     }
     ZoneForm form = VarkaZoneLadder.emitted(kernel.options);
-    kernel.steps = form.steps();
+    kernel.steps = kernel.table ? -1 : form.steps();
+    if (kernel.table) {
+      kernel.tabled = writeTables(layout, zones, longArgs);
+    }
     if (!layout.isEmpty()) {
       kernel.rung = VarkaZoneLadder.RUNGS.indexOf(form);
     }
     return new VarkaKernelRunner(entry, compiled.lane(kernel.options), inputOrdinals, derived,
-        bounds, batchPrograms(layout, zones, kernel.steps), ranges, compiled.outputs().size(),
+        bounds, batchPrograms(layout, zones, kernel), ranges, compiled.outputs().size(),
         ints(compiled.literals()), longArgs, scratch(), accounting(), RUNNER_HOOKS);
   }
 
@@ -645,15 +666,26 @@ public abstract class VarkaEvaluatorBase {
     return zones;
   }
 
+  /** Writes each program's table into {@code longArgs}; false where some zone has none. */
+  private static boolean writeTables(List<VarkaBatchArgs.Program> layout, VarkaZoneData[] zones,
+      long[] longArgs) {
+    for (int i = 0; i < zones.length; i++) {
+      if (!zones[i].toLocalTable(longArgs, layout.get(i).first())) {
+        return false;
+      }
+    }
+    return true;
+  }
+
   /** {@code layout} with each node's column and its zone's data. */
   private static VarkaKernelRunner.BatchProgram[] batchPrograms(
-      List<VarkaBatchArgs.Program> layout, VarkaZoneData[] zones, int steps) {
+      List<VarkaBatchArgs.Program> layout, VarkaZoneData[] zones, Kernel kernel) {
     var programs = new VarkaKernelRunner.BatchProgram[layout.size()];
     for (int i = 0; i < programs.length; i++) {
       VarkaBatchArgs.Program program = layout.get(i);
       // The ordinal of a column operand; -1 for a computed one.
       programs[i] = new VarkaKernelRunner.BatchProgram(program,
-          VarkaBatchArgs.operandColumn(program.node()), zones[i], steps);
+          VarkaBatchArgs.operandColumn(program.node()), zones[i], kernel.steps, kernel.table);
     }
     return programs;
   }
@@ -678,20 +710,26 @@ public abstract class VarkaEvaluatorBase {
    * The step that runs once for each batch, before anything else is done with it: the batch's
    * ranges are measured, and a batch that no kernel of this evaluator covers is declined whole.
    * Under the ladder the kernel of the least rung that covers it is then the one in hand; a
-   * forced form is taken as it is. A batch of a kernel with no zone node is not looked at. A
-   * runner is built first, since the ranges are built with it: a batch prepared without them
-   * would be filled with the arguments of no live row, which are UTC's.
+   * forced form is taken as it is, a table where every zone has one and the batch lies inside. A
+   * batch of a kernel with no zone node is not looked at. A runner is built first, since the
+   * ranges are built with it: a batch prepared without them would be filled with the arguments of
+   * no live row, which are UTC's.
    */
   private void prepare(ColumnarBatch input) {
     if (anyRunner() && ranges != null) {
       int need = measure(input);
       if (ladder) {
         takeRung(need);
-      } else if (need > current.steps) {
+      } else if (!covers(current, ranges, need)) {
         throw new VarkaBatchDeclined(VarkaKernelRunner.STATUS_BATCH_ARGS);
       }
     }
     prepared = true;
+  }
+
+  /** Whether a forced form serves the batch measured, whose need is {@code need}. */
+  private static boolean covers(Kernel kernel, VarkaBatchRanges ranges, int need) {
+    return kernel.table ? kernel.tabled && ranges.insideTable() : need <= kernel.steps;
   }
 
   /** The batch's need ({@link VarkaBatchRanges#measure}), and the time the pass took. */
@@ -715,18 +753,36 @@ public abstract class VarkaEvaluatorBase {
    * Takes the least rung that covers {@code need} changes and builds, its runner built where this
    * is the first batch to need it. A rung that fails to emit gives way to the next wider one,
    * which is exact for the batch too; with none left, the kernel in hand has no runner and the
-   * batch takes the row path.
+   * batch takes the row path. The table is asked for only where the batch spans more changes than
+   * any rung has steps.
    */
   private void takeRung(int need) {
     int rung = VarkaZoneLadder.rung(need, widest);
     if (rung < 0) {
-      throw new VarkaBatchDeclined(VarkaKernelRunner.STATUS_BATCH_ARGS);
+      takeTable();
+      return;
     }
     for (int i = rung; i <= widest; i++) {
       current = kernels[i];
       if (runnerOf(current) != null) {
         return;
       }
+    }
+  }
+
+  /**
+   * Takes the kernel that reads a table for a batch with more changes than any rung has steps, and
+   * declines the batch where there is none, where the batch is not inside the table, or where a
+   * zone has no table. A kernel that fails to emit leaves the batch to the row path, as a rung
+   * does.
+   */
+  private void takeTable() {
+    if (!table || !ranges.insideTable()) {
+      throw new VarkaBatchDeclined(VarkaKernelRunner.STATUS_BATCH_ARGS);
+    }
+    current = kernels[kernels.length - 1];
+    if (runnerOf(current) != null && !current.tabled) {
+      throw new VarkaBatchDeclined(VarkaKernelRunner.STATUS_BATCH_ARGS);
     }
   }
 
@@ -1232,7 +1288,8 @@ public abstract class VarkaEvaluatorBase {
   /**
    * Whether this batch goes to the kernel; see {@link VarkaWarmupGate}. Under the ladder a form
    * whose kernel is still warming gives way to the narrowest wider one that is ready, which is
-   * exact for the batch; the cold form has claimed its warm-up on the batch by then.
+   * exact for the batch; the cold form has claimed its warm-up on the batch by then. The table
+   * is slower than the steps and does not stand in for them, and no form stands in for the table.
    */
   boolean kernelReady(ColumnarBatch input) {
     // Before the warm-up's copy, which fills the arguments from this batch's ranges.

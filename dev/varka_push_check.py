@@ -92,6 +92,7 @@ GENERATED_SUITES = (
     "VarkaTypesSuite",
     "VarkaFuzzTypesSuite",
     "VarkaCastMatrixSuite",
+    "VarkaNanosAdmissionSuite",
 )
 AUDIT_SUITE = "VarkaWidthAuditSuite"
 # The generated files are written by catalyst's compilers and the engine's kernels.

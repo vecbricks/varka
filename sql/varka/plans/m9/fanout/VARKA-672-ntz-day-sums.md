@@ -491,6 +491,14 @@ Keep the heading and the three fields. Write after each colon: what was built; e
 place where the plan was wrong or left a choice; each oracle run that failed, with its
 step and the fix. Write `none` where there is nothing to say.
 
-- Built:
-- Plan gaps:
-- Oracle failures:
+- Built: the four coverage rows, their entries of `VarkaDomains.TOTAL` and the two tests, with
+  the matrix skip of the one that raises. No main source changed. No Java ran on the machine that
+  wrote it, so that the forms fuse is read from the compiler; the generated files and every suite
+  are GitHub's to run.
+  Nothing is taken from vechrono: its `LocalDateTimeVector` reads fields and truncates, and has no
+  sum of days and no difference in days.
+- Plan gaps: the census marks are not in this branch's first commit: their notes quote rows added
+  here, and the census refuses a mark whose row is not yet in `coverage.json`, which a JVM writes.
+  They are applied by hand once it is regenerated, then `dev/varka_census.py` runs:
+  `dev/varka_fanout.py files` reads the census of the merge base, without the stack's own marks.
+- Oracle failures: none; the oracle was not run, for it needs a JVM.

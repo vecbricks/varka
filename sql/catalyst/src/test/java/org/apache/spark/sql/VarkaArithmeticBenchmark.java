@@ -69,10 +69,9 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Ove
  * {@code VARKA-63.md} 6 is about. Its operands are bounded by the calendar, the compiler proves the
  * result cannot leave the int range, and every node in it is emitted {@code WRAP} - so under ANSI
  * this shape carries no check at all. The section prices that against the same expression with its
- * outer add checked, which is what the emitter would produce without the analysis. There is no
- * third arm with the multiply checked, because there is no such kernel: an int-lane multiply has
- * no cheap overflow test, the compiler declines a checked one outright, and without the bound the
- * whole expression would be residual rather than slower.
+ * outer add checked, which is what the emitter would produce without the analysis. A third arm
+ * with the multiply checked, by its high-word test (VARKA-95), is owed with that row's kernel
+ * section (VARKA-95.md 10).
  *
  * <p>To run this benchmark:
  * <pre>
@@ -202,9 +201,8 @@ public class VarkaArithmeticBenchmark extends VarkaBenchmarkBase {
   /**
    * year(d) * 100 + month(d) as the compiler emits it under ANSI: the calendar bounds both
    * operands, the product and the sum are proved to stay in range, and every node is WRAP. The
-   * paired arm checks the outer add - the one check the analysis removes, and the only one that
-   * could be emitted at all, since a checked multiply has no int-lane test and is declined
-   * outright.
+   * paired arm checks the outer add - the one check the analysis removes; the multiply's check,
+   * the product's high word (VARKA-95), is not timed here.
    */
   private static List<VarkaVectorIR> compositeKey(Overflow outer, VarkaVectorIR col,
       VarkaVectorIR lit) {

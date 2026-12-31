@@ -21,8 +21,9 @@ import java.time.{Instant, LocalDateTime, ZoneOffset}
 
 import scala.jdk.CollectionConverters._
 
+import org.apache.spark.SparkDateTimeException
 import org.apache.spark.sql.{QueryTest, Row}
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.{VarkaMatrix, VarkaTestWatchdog}
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.{VarkaHostIsa, VarkaMatrix, VarkaTestWatchdog, VarkaZoneTable}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.ZoneForm
 import org.apache.spark.sql.internal.SQLConf
 import org.apache.spark.sql.types.{IntegerType, StructField, StructType, TimestampNTZType, TimestampType}
@@ -66,6 +67,19 @@ class VarkaTimestampZoneQuerySuite
     "2023-12-01T00:00:00Z", "2021-01-01T00:00:00Z", "2022-06-01T00:00:00Z",
     "2021-07-01T00:00:00Z")
 
+  /** Forty rows of ten years in no order, one in ten null; each batch spans over six years. */
+  private val decade: Seq[String] = Seq.tabulate(40) { i =>
+    if (i % 10 == 2) {
+      null
+    } else {
+      LocalDateTime.of(2015 + i * 7 % 10, 1, 1, 0, 0).plusDays(i * 37 % 365)
+        .plusSeconds(i * 7919 % 86400).toInstant(ZoneOffset.UTC).toString
+    }
+  }
+
+  /** Whether this host's ladder ends in the kernel that reads the zone's table. */
+  private val hasTable = !VarkaZoneTable.gatherFallsBack(VarkaHostIsa.host())
+
   private var batchesBefore: Seq[Option[String]] = Nil
 
   override protected def beforeAll(): Unit = {
@@ -76,7 +90,8 @@ class VarkaTimestampZoneQuerySuite
     for (session <- Seq(spark, varkaSpark)) {
       session.conf.set(batchKey, batchRows.toString)
       for ((name, instants) <- Seq("varka_zone_batches" -> batches, "varka_zone_week" -> week,
-          "varka_zone_forms" -> forms, "varka_zone_recent" -> week.filter(_ != null))) {
+          "varka_zone_forms" -> forms, "varka_zone_decade" -> decade,
+          "varka_zone_recent" -> week.filter(_ != null))) {
         val rows = instants.zipWithIndex.map { case (text, i) =>
           val instant = Option(text).map(Instant.parse).orNull
           val local = Option(instant).map(LocalDateTime.ofInstant(_, ZoneOffset.UTC)).orNull
@@ -162,6 +177,23 @@ class VarkaTimestampZoneQuerySuite
     }
   }
 
+  test("the verbose EXPLAIN names the decline of a sum of days on a host of two long lanes, and " +
+      "under UTC the sum fuses there") {
+    withBothConf("spark.sql.codegen.varka.declineTwoLaneConditions", "true") {
+      val query = "SELECT i, ts + INTERVAL '1' DAY AS a, hour(ts) AS h FROM varka_zone_week"
+      for ((zone, want) <- Seq(
+          losAngeles -> "a: residual (a local time resolved by the gap's end or by the kept offset",
+          "UTC" -> "a: fused")) {
+        withBothConf(zoneKey, zone) {
+          val actual = varkaSpark.sql(query)
+          val text = actual.queryExecution.explainString(ExplainMode.fromString("formatted"))
+          assert(text.contains(want), text)
+          checkAnswer(actual, expectedSql(query, actual))
+        }
+      }
+    }
+  }
+
   test("the plan's metrics name the zone form that served each batch") {
     withZoneForm(ZoneForm.LADDER) {
       // The two-lane cap is the host's reading; off, the eight-step form is taken at any width.
@@ -174,8 +206,32 @@ class VarkaTimestampZoneQuerySuite
           for (form <- Seq("ONE", "STEPS_2", "STEPS_8")) {
             assert(node.metrics(s"numZoneFormBatches[$form]").value === 1, form)
           }
+          assert(node.metrics("numZoneFormBatches[TABLE]").value === 0)
           assert(node.metrics("numVarkaBatches").value === 3)
           assert(node.metrics("numFallbackBatchesDeclined").value === 0)
+        }
+      }
+    }
+  }
+
+  test("ten years in no order run on the kernel that reads the zone's table, and no batch " +
+      "declines") {
+    withZoneForm(ZoneForm.LADDER) {
+      // The two-lane cap is the host's reading, which would take the table away.
+      withBothConf(zoneKey, losAngeles) {
+        withBothConf("spark.sql.codegen.varka.declineTwoLaneConditions", "false") {
+          val query = "SELECT i, hour(ts) AS h, minute(ts) AS m, second(ts) AS s, " +
+            "CAST(ts AS DATE) AS d FROM varka_zone_decade"
+          val actual = varkaSpark.sql(query)
+          checkAnswer(actual, expectedSql(query, actual))
+          val node = find(actual.queryExecution.executedPlan)(isVarkaNode).get
+          val count = decade.size / batchRows
+          assert(node.metrics("numVarkaBatches").value === (if (hasTable) count else 0))
+          assert(node.metrics("numFallbackBatchesDeclined").value === (if (hasTable) 0 else count))
+          assert((node.metrics("numZoneFormBatches[TABLE]").value > 0) === hasTable)
+          for (form <- Seq("ONE", "STEPS_2", "STEPS_8")) {
+            assert(node.metrics(s"numZoneFormBatches[$form]").value === 0, form)
+          }
         }
       }
     }
@@ -218,7 +274,9 @@ class VarkaTimestampZoneQuerySuite
   }
 
   test("a null under an old default takes that batch to the row engine by name") {
-    val query = s"SELECT hour(coalesce(ts, $oldDefault)) AS c FROM varka_zone_week"
+    // Before 1900, so outside the zone's table too.
+    val query = "SELECT hour(coalesce(ts, TIMESTAMP '1890-01-01 00:00:00')) AS c " +
+      "FROM varka_zone_week"
     withBothConf(zoneKey, losAngeles) {
       val actual = varkaSpark.sql(query)
       checkAnswer(actual, expectedSql(query, actual))
@@ -229,6 +287,22 @@ class VarkaTimestampZoneQuerySuite
     }
   }
 
+  test("a null under a default of 1970 is served by the zone's table, where the host has one") {
+    val query = s"SELECT hour(coalesce(ts, $oldDefault)) AS c FROM varka_zone_week"
+    withZoneForm(ZoneForm.LADDER) {
+      withBothConf(zoneKey, losAngeles) {
+        withBothConf("spark.sql.codegen.varka.declineTwoLaneConditions", "false") {
+          val actual = varkaSpark.sql(query)
+          checkAnswer(actual, expectedSql(query, actual))
+          val node = find(actual.queryExecution.executedPlan)(isVarkaNode).get
+          val served = if (hasTable) 1 else 0
+          assert(node.metrics("numZoneFormBatches[TABLE]").value === served)
+          assert(node.metrics("numFallbackBatchesDeclined").value === 1 - served)
+        }
+      }
+    }
+  }
+
   test("a CASE with a literal branch is left to the row engine alone") {
     val query = s"SELECT hour(ts) AS a, hour(CASE WHEN i > 0 THEN ts ELSE $oldDefault END) AS b " +
       "FROM varka_zone_week"
@@ -236,8 +310,40 @@ class VarkaTimestampZoneQuerySuite
       val text = varkaSpark.sql(query).queryExecution
         .explainString(ExplainMode.fromString("formatted"))
       assert(text.contains("a: fused"), text)
-      assert(text.contains("b: residual (the session time zone over a CASE"), text)
+      assert(text.contains("b: residual (a time zone whose offset changes, over a CASE"), text)
       served(query)
+    }
+  }
+
+  test("convert_timezone runs on the kernel, and with no source zone reads the session's") {
+    val query = "SELECT i, convert_timezone('Europe/Amsterdam', ntz) AS a, " +
+      s"convert_timezone('$losAngeles', 'UTC', ntz) AS b FROM varka_zone_week"
+    val answers = Seq(losAngeles, "UTC").map { zone =>
+      withBothConf(zoneKey, zone) {
+        val text = varkaSpark.sql(query).queryExecution
+          .explainString(ExplainMode.fromString("formatted"))
+        assert(text.contains("a: fused") && text.contains("b: fused"), text)
+        served(query).rows
+      }
+    }
+    assert(answers.head.map(_.get(1)) !== answers.last.map(_.get(1)))
+    assert(answers.head.map(_.get(2)) === answers.last.map(_.get(2)))
+  }
+
+  test("convert_timezone of a zone id that names no zone raises Spark's error beside a kernel") {
+    for (zones <- Seq("'Nowhere/Land', 'UTC'", "'UTC', 'Nowhere/Land'");
+        s <- Seq(spark, varkaSpark)) {
+      val query =
+        s"SELECT hour(ntz) AS h, convert_timezone($zones, ntz) AS v FROM varka_zone_week"
+      val df = s.sql(query)
+      if (s eq varkaSpark) {
+        assert(find(df.queryExecution.executedPlan)(isVarkaNode).isDefined, query)
+      }
+      val e = intercept[Exception](df.collect())
+      val raised = Iterator.iterate[Throwable](e)(_.getCause).takeWhile(_ != null).collectFirst {
+        case t: SparkDateTimeException => t.getCondition
+      }
+      assert(raised === Some("INVALID_TIMEZONE"), s"$query: $e")
     }
   }
 

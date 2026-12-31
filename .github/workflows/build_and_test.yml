@@ -161,11 +161,13 @@ jobs:
             transpile=false
             static_only=false
             if [ -n "$VARKA_DIFF_BASE" ] && [ -n "$VARKA_DIFF_HEAD" ]; then
-              changed_files=$(git diff --name-only "$VARKA_DIFF_BASE" "$VARKA_DIFF_HEAD" 2>/dev/null)
+              changed_files=$(git diff --name-only --no-renames "$VARKA_DIFF_BASE" \
+                "$VARKA_DIFF_HEAD" 2>/dev/null)
             else
-              changed_files=$(git diff --name-only "$APACHE_SPARK_REF" \
+              changed_files=$(git diff --name-only --no-renames "$APACHE_SPARK_REF" \
                 "${VARKA_DIFF_HEAD:-HEAD}" 2>/dev/null)
             fi
+            # A moved file is listed by its old path too, which a suite may still read.
             # Printed because its size is the tell. The first form is the pull request's own
             # change - the branch's head, not its merge with master (VARKA-590), against its merge
             # base with Varka's master, both set by checkout-and-sync. The second is the fallback
@@ -991,6 +993,21 @@ jobs:
         # Make less noisy
         cp conf/log4j2.properties.template conf/log4j2.properties
         sed -i 's/rootLogger.level = info/rootLogger.level = warn/g' conf/log4j2.properties
+
+        # SPARK-53327: spark-catalyst holds a ResourceImpl.class that works on Java 25, and the
+        # datasketches-memory jar one that does not. The server loads the one whose jar the
+        # directory lists first, so drop the other, as dev/make-distribution.sh does. By Python,
+        # because the image installs no zip.
+        python3 - assembly/target/scala-*/jars/datasketches-memory-3.0.2.jar <<'EOF'
+        import os, sys, zipfile
+        broken = "org/apache/datasketches/memory/internal/ResourceImpl.class"
+        for path in filter(os.path.exists, sys.argv[1:]):
+            with zipfile.ZipFile(path) as jar, zipfile.ZipFile(path + ".new", "w") as out:
+                for entry in jar.infolist():
+                    if entry.filename != broken:
+                        out.writestr(entry, jar.read(entry))
+            os.replace(path + ".new", path)
+        EOF
 
         # Start a Spark Connect server for local
         PYTHONPATH="python/lib/pyspark.zip:python/lib/py4j-0.10.9.9-src.zip:$PYTHONPATH" ./sbin/start-connect-server.sh \
@@ -2149,6 +2166,9 @@ jobs:
         python3 dev/varka_bench_cpu_retry.py --selftest
         python3 dev/varka_matrix_stragglers.py --selftest
         python3 dev/varka_cpu_class.py --selftest
+        python3 dev/varka_never_slower.py --selftest
+        python3 dev/varka_never_slower.py lint
+        python3 dev/varka_never_slower_ci.py --selftest
         python3 dev/varka_bench_sections.py --selftest
         python3 dev/varka_bench_diff.py --selftest
         dev/varka_bench_regen.sh --selftest
@@ -2166,6 +2186,7 @@ jobs:
         python3 dev/varka_matrix_yield.py --selftest
         dev/varka_prepush.sh --selftest
         python3 dev/varka_fanout.py --self-test
+        python3 dev/varka_nanos_costs.py --selftest
     # The fan-out tasks' files (VARKA-658): what `dev/varka_fanout.py check` holds to the
     # tree, as the tool's own first lines list it.
     - name: The fan-out cards match the tree
