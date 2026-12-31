@@ -17,6 +17,8 @@
 
 package org.apache.spark.sql.execution
 
+import scala.jdk.OptionConverters._
+
 import org.apache.arrow.memory.BufferAllocator
 import org.apache.arrow.vector.{BigIntVector, SmallIntVector}
 import org.apache.arrow.vector.complex.StructVector
@@ -26,6 +28,9 @@ import org.apache.spark.sql.{QueryTest, Row, SparkSession}
 import org.apache.spark.sql.catalyst.InternalRow
 import org.apache.spark.sql.catalyst.expressions.{Add, Alias, AttributeReference, BindReferences, Cast, Coalesce, Expression, IsNotNull, IsNull, Literal, NamedExpression}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.{VarkaDerivedKind, VarkaKernelPlan, VarkaMatrix, VarkaMatrixRuns, VarkaTestWatchdog}
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMatrix.PinsDefaults
+import org.apache.spark.sql.execution.benchmark.VarkaSqlBenchmarkBase
+import org.apache.spark.sql.execution.benchmark.VarkaSqlBenchmarkBase.Fusion
 import org.apache.spark.sql.execution.columnar.InMemoryTableScanExec
 import org.apache.spark.sql.execution.varka.VarkaInputVectors
 import org.apache.spark.sql.internal.SQLConf
@@ -207,23 +212,38 @@ class VarkaTimestampNanosSuite extends QueryTest with VarkaSharedSessions with V
     }
   }
 
-  test("the comparisons and IN read both words, in a projection and in a filter") {
-    def list(t: String): String =
-      s"$t '1969-12-31 23:59:59.999999999', $t '1970-01-01 00:00:00.000000001'"
-    val entries = for {
+  private def twoTimes(t: String): String =
+    s"$t '1969-12-31 23:59:59.999999999', $t '1970-01-01 00:00:00.000000001'"
+
+  /** The comparisons a kernel takes. A value and its 7 digits differ in the second word alone. */
+  private val compared: Seq[String] =
+    for {
       (c, c7, w, t) <- Seq(("n9", "n7", "nw", "TIMESTAMP_NTZ"), ("z9", "z7", "zw", "TIMESTAMP_LTZ"))
-      // More values than a kernel's IN takes, which leaves the entry to the row engine.
-      many = (0 to 11).map(k => s"$t '2021-03-14 09:59:59.9999999${k + 88}'").mkString(", ")
-      // A value and the same one cut to 7 digits differ in the second word alone.
       entry <- Seq("<", "<=", ">", ">=", "=", "<>", "<=>").flatMap(op =>
         Seq(s"$c $op $w", s"$c7 $op $c")) ++ Seq(
-        s"$c BETWEEN ${list(t).replace(",", " AND")}", s"$c IN (${list(t)})",
-        s"$c NOT IN (${list(t)}, NULL)", s"$c IN ($many)")
+        s"$c BETWEEN ${twoTimes(t).replace(",", " AND")}", s"$c IN (${twoTimes(t)})")
     } yield entry
+
+  private val comparingFilter = "SELECT i FROM varka_nanos WHERE " +
+    s"(n7 < n9 OR n9 = nw OR z9 <=> zw) AND z9 NOT IN (${twoTimes("TIMESTAMP_LTZ")})"
+
+  test("the comparisons and IN read both words, in a projection and in a filter") {
+    // Left to the row engine beside them: a null in the list, and more values than a kernel takes.
+    val many = (0 to 11).map(k => s"TIMESTAMP_NTZ '2021-03-14 09:59:59.9999999${k + 88}'")
+    val left = Seq(s"n9 NOT IN (${twoTimes("TIMESTAMP_NTZ")}, NULL)",
+      s"n9 IN (${many.mkString(", ")})")
     inZone("UTC") {
-      checkPair(entries.mkString("SELECT i, ", ", ", " FROM varka_nanos"))
-      checkPair("SELECT i FROM varka_nanos WHERE (n7 < n9 OR n9 = nw OR z9 <=> zw) AND " +
-        s"z9 NOT IN (${list("TIMESTAMP_LTZ")})")
+      checkPair((compared ++ left).mkString("SELECT i, ", ", ", " FROM varka_nanos"))
+      checkPair(comparingFilter)
+    }
+  }
+
+  test("each comparison fuses under the default options", PinsDefaults) {
+    inZone("UTC") {
+      for (query <- compared.map(e => s"SELECT $e AS v FROM varka_nanos") :+ comparingFilter) {
+        val plan = varkaSpark.sql(query).queryExecution.executedPlan
+        assert(VarkaSqlBenchmarkBase.fusion(plan).toScala === Some(Fusion.WHOLE), query)
+      }
     }
   }
 

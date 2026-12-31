@@ -3674,7 +3674,8 @@ The real current edges, stated with their numbers where they have one:
   `BIGINT` chain stays at 16; the width is the driver's, for every executor of
   the plan, and in a filter the depth is each conjunct's own, whatever the
   order of the conjuncts), 64 distinct ops, 64 input columns per
-  kernel, and 16 literals per fused `IN` list. Since VARKA-20 the compiler
+  kernel, and 16 literals per fused `IN` list (8 where a value is two words, a
+  `DECIMAL` of more than 18 digits or a nanosecond timestamp). Since VARKA-20 the compiler
   mirrors the depth and op budgets and demotes an overflowing entry to
   residual with a recorded reason, instead of the whole kernel silently
   falling back per batch at emission. A capped `IN` still lands in one

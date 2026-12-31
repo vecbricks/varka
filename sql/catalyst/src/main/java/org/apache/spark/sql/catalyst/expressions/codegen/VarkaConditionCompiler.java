@@ -1208,6 +1208,11 @@ final class VarkaConditionCompiler {
       Expression whole,
       VarkaSlotTable inputs,
       DeclineSink sink) {
+    // The value first: a switched-off family, or a cast it holds, is the reason that is kept.
+    Optional<VarkaNanosCompiler.Parts> compiled = VarkaNanosCompiler.parts(value, inputs, sink);
+    if (compiled.isEmpty()) {
+      return Optional.empty();
+    }
     var values = new TreeSet<TimestampNanosVal>();
     Iterator<Object> elements = inElements(whole, info.id()).iterator();
     while (elements.hasNext()) {
@@ -1223,13 +1228,11 @@ final class VarkaConditionCompiler {
     if (values.isEmpty()) {
       return sink.decline("IN list is empty", whole);
     }
-    return VarkaNanosCompiler.parts(value, inputs, sink).map(x -> {
-      var leaves = new ArrayList<Cond>();
-      for (TimestampNanosVal v : values) {
-        leaves.add(VarkaNanosCompiler.equalsConstant(x, v, sink));
-      }
-      return balancedOr(leaves);
-    });
+    var leaves = new ArrayList<Cond>();
+    for (TimestampNanosVal v : values) {
+      leaves.add(VarkaNanosCompiler.equalsConstant(compiled.get(), v, sink));
+    }
+    return Optional.of(balancedOr(leaves));
   }
 
   /**

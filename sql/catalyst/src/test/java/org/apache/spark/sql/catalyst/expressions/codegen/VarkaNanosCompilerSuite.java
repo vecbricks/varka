@@ -259,6 +259,8 @@ public final class VarkaNanosCompilerSuite {
           entries(columns, "t < t2"), columns, COUNTED).orElseThrow().outputs());
       for (var family : List.of(VarkaFamily.PREDICATE, VarkaFamily.NANOS)) {
         assertEquals(family.offReason(), reason(type, "t < t2", Set.of(family)));
+        // The switch is the reason, not the null of the list.
+        assertEquals(family.offReason(), reason(type, "t IN (t2, NULL)", Set.of(family)));
       }
     }
   }
