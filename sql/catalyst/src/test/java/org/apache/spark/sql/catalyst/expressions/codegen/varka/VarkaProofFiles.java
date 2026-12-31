@@ -303,7 +303,11 @@ final class VarkaProofFiles {
       // A BIGINT by a literal (VARKA-30, part 30b1): the coverage rows' divisors. The "any width"
       // statements prove the positive ones a query may name, and a negative one mirrors them.
       7L,
-      -7L);
+      -7L,
+      // A decimal remainder by a literal (VARKA-577), as an integer at the common scale: the
+      // coverage rows' 7.5 against a scale of 2 and 7.125.
+      750L,
+      7_125L);
 
   /**
    * The divisors of the integral rounding's pre-shift over a {@code BIGINT}
@@ -356,11 +360,11 @@ final class VarkaProofFiles {
   private static final List<Long> DECIMAL_SHIFT_DIVISORS = List.of(25L, 78_125L, 1_953_125L);
 
   /**
-   * The divisors of {@link #LONG_DIVISORS} that only a query's literal divides by (VARKA-30):
-   * their dividend is guarded below {@code 2^52}, and the rule's first failure past {@code 2^53}
-   * does not hold for 7, whose division is still exact there.
+   * The divisors of {@link #LONG_DIVISORS} that only a query's literal divides by (VARKA-30 and
+   * VARKA-577): their dividend stays below {@code 2^52}, and the rule's first failure past
+   * {@code 2^53} does not hold for 7 and 7125, whose division is still exact there.
    */
-  private static final List<Long> LITERAL_DIVISORS = List.of(7L, -7L);
+  private static final List<Long> LITERAL_DIVISORS = List.of(7L, -7L, 7_125L);
 
   private static final long P52 = 1L << 52;
   private static final long P53 = 1L << 53;
