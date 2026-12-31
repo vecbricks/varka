@@ -18,6 +18,7 @@ package org.apache.spark.sql.execution
 
 import org.apache.spark.sql.{QueryTest, Row, SparkSession}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.{VarkaKernelPlan, VarkaMatrix, VarkaMatrixRuns, VarkaTestWatchdog}
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.ZoneForm
 import org.apache.spark.sql.internal.SQLConf
 import org.apache.spark.sql.types._
 
@@ -35,7 +36,9 @@ trait VarkaNanosTable extends QueryTest with VarkaSharedSessions with VarkaTestW
   /**
    * Four rows a cached batch: both sides of the epoch and the ends of a microsecond; the change of
    * America/Los_Angeles in March 2021, with a null; the change in November, whose hour comes
-   * twice; the ends of a day, a month and a year; and nulls alone.
+   * twice; local times in the hour that March skips and in the one that November repeats; the ends
+   * of a day, a month and a year; and nulls alone. No batch of either column spans more than two
+   * changes of offset, which a kernel follows on every host.
    */
   private val texts: Seq[String] = Seq(
     "1969-12-31 23:59:59.999999999", "1970-01-01 00:00:00", "1970-01-01 00:00:00.000000001",
@@ -43,6 +46,8 @@ trait VarkaNanosTable extends QueryTest with VarkaSharedSessions with VarkaTestW
     "2021-03-14 09:59:59.999999999", "2021-03-14 10:00:00", null, "2021-03-14 10:00:00.000000999",
     "2021-11-07 08:30:00.123456789", "2021-11-07 09:30:00.123456789", "2021-11-07 09:00:00.5",
     "2021-11-07 08:59:59.999999901",
+    "2021-03-14 01:59:59.999999999", "2021-03-14 02:30:00.000000001", "2021-11-07 01:30:00.5",
+    "2021-11-07 01:59:59.999999999",
     "2020-02-29 23:59:59.999999999", "2020-12-31 00:00:00.000000500", "2021-01-31 12:34:56.789",
     null,
     null, null, null, null)
@@ -50,8 +55,9 @@ trait VarkaNanosTable extends QueryTest with VarkaSharedSessions with VarkaTestW
   protected val precisions: Seq[Int] = Seq(7, 8, 9)
 
   private def cacheTable(session: SparkSession): Unit = {
-    // The second text is another row's, so a null meets a value and a null.
-    val rows = texts.zip(texts.drop(5) ++ texts.take(5)).zipWithIndex.map { case ((s, w), i) =>
+    // The second text is the next row's of the batch, so a null meets a value and a null.
+    val others = texts.grouped(4).flatMap(batch => batch.tail :+ batch.head).toSeq
+    val rows = texts.zip(others).zipWithIndex.map { case ((s, w), i) =>
       Row(i, if (i % 7 == 3) null else i % 5 - 2, if (i % 6 == 4) null else (i - 9) * 1234567L,
         s, w)
     }
@@ -80,11 +86,16 @@ trait VarkaNanosTable extends QueryTest with VarkaSharedSessions with VarkaTestW
   /**
    * Runs `body` under each ANSI mode with the session zone `zone` on both sessions, and with
    * `java.time` values in the collected rows. A DataFrame picks its row encoder from the active
-   * session's settings, and the shared sessions leave none active.
+   * session's settings, and the shared sessions leave none active. The kernels follow a zone's
+   * changes in the default form, since some configurations take a form that leaves a batch with a
+   * change to the row engine.
    */
   protected def inZone(zone: String)(body: => Unit): Unit = {
     val before = SparkSession.getActiveSession
+    val options = VarkaColumnarToRowExec.currentEmitOptions
     SparkSession.setActiveSession(varkaSpark)
+    VarkaColumnarToRowExec.setEmitOptionsForTesting(
+      VarkaMatrix.base.withZoneForm(ZoneForm.LADDER))
     try {
       for (ansi <- Seq("true", "false")) {
         withBothConf(SQLConf.ANSI_ENABLED.key, ansi) {
@@ -96,6 +107,7 @@ trait VarkaNanosTable extends QueryTest with VarkaSharedSessions with VarkaTestW
         }
       }
     } finally {
+      VarkaColumnarToRowExec.setEmitOptionsForTesting(options)
       before match {
         case Some(active) => SparkSession.setActiveSession(active)
         case None => SparkSession.clearActiveSession()
@@ -104,22 +116,25 @@ trait VarkaNanosTable extends QueryTest with VarkaSharedSessions with VarkaTestW
   }
 
   /**
-   * `entries` over the table, one at a time, so that one that fuses cannot hide one that does not:
-   * each runs in kernels, none of which declines a batch, and answers as the row engine does.
+   * `entries` over the table: every one runs in a kernel, none of which declines a batch, and
+   * answers as the row engine does. A query holds four of them, since a kernel's budgets leave a
+   * longer list's last entries to the row engine under some configurations.
    */
-  protected def checkServed(entries: String*): Unit = entries.foreach { entry =>
-    withClue(entry) {
-      val plan = checkAnswerAlone(entry)
+  protected def checkServed(entries: Seq[String]): Unit = for (some <- entries.grouped(4)) {
+    withClue(some.mkString("", "; ", ": ")) {
+      val plan = checkAnswers(some)
       assertFused(plan)
       assertKernelsRan(plan)
       val node = collectFirst(plan) { case v if isVarkaNode(v) => v }.get
+      assert(node.metrics("numResidualEntries").value === 0L)
       assert(node.metrics("numFallbackBatchesDeclined").value === 0L)
     }
   }
 
-  /** Holds the answer of `entry` alone, whichever engine gives it, and returns Varka's plan. */
-  protected def checkAnswerAlone(entry: String): SparkPlan = {
-    val query = s"SELECT i, $entry AS v FROM varka_ns"
+  /** Holds the answers of `entries` alone, whichever engine gives them, and returns the plan. */
+  protected def checkAnswers(entries: Seq[String]): SparkPlan = {
+    val list = entries.zipWithIndex.map { case (e, n) => s"$e AS v$n" }
+    val query = s"SELECT i, ${list.mkString(", ")} FROM varka_ns"
     val actual = varkaSpark.sql(query)
     checkAnswer(actual, expectedSql(query, actual))
     actual.queryExecution.executedPlan
@@ -133,6 +148,6 @@ trait VarkaNanosTable extends QueryTest with VarkaSharedSessions with VarkaTestW
     !VarkaMatrixRuns.isUnbakedWidthDecline(VarkaMatrix.base, VarkaKernelPlan.NO_BAKED_LONG_LANES)
 
   /** [[checkServed]] of entries that read or write both words, or their answers alone. */
-  protected def checkPairs(entries: String*): Unit =
-    if (pairsFuse) checkServed(entries: _*) else entries.foreach(e => checkAnswerAlone(e))
+  protected def checkPairs(entries: Seq[String]): Unit =
+    if (pairsFuse) checkServed(entries) else checkAnswers(entries)
 }

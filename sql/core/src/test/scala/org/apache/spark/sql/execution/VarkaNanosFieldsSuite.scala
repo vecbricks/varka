@@ -31,14 +31,12 @@ class VarkaNanosFieldsSuite extends VarkaNanosTable {
 
   test("the fields and the date functions of each precision, in a zone of one offset") {
     inZone("+05:45") {
-      for (p <- precisions; (c, w) <- Seq(s"n$p" -> "nw", s"z$p" -> "zw")) {
-        checkServed(fields(c, w): _*)
-      }
+      checkServed(precisions.flatMap(p => fields(s"n$p", "nw") ++ fields(s"z$p", "zw")))
     }
   }
 
   test("the fields and the date functions of an instant follow a zone's changes of offset") {
-    inZone("America/Los_Angeles")(checkServed(fields("z9", "zw"): _*))
+    inZone("America/Los_Angeles")(checkServed(fields("z9", "zw")))
   }
 
   test("a field in a filter's condition") {
@@ -48,8 +46,10 @@ class VarkaNanosFieldsSuite extends VarkaNanosTable {
         val query = s"SELECT i FROM varka_ns WHERE $condition"
         val actual = varkaSpark.sql(query)
         checkAnswer(actual, expectedSql(query, actual))
-        assertFused(actual.queryExecution.executedPlan)
-        assertKernelsRan(actual.queryExecution.executedPlan)
+        val plan = actual.queryExecution.executedPlan
+        assertKernelsRan(plan)
+        // Spark adds a null test, which fuses by itself: no condition may be left to a row filter.
+        assert(find(plan)(_.isInstanceOf[FilterExec]).isEmpty, s"$condition:\n$plan")
       }
     }
   }
