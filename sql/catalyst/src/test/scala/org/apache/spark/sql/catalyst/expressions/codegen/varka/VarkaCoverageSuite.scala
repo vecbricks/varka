@@ -3259,6 +3259,15 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
       Row("CAST(d18 AS TIMESTAMP)", "the seconds in microseconds: the unscaled value times 10^4, "
         + "whose low 64 bits are Spark's answer past a long too"),
       Row("CAST(d16s9 AS TIMESTAMP)", "past six digits of scale the quotient by 10^3, truncated"),
+      Row("CAST(d20 AS TIMESTAMP)", "the low word alone times 10^4, for a decimal of up to 34 "
+        + "digits; Spark's two paths differ past that"),
+      Row("CAST(d19s8 AS TIMESTAMP)", "the low word of the two words' quotient by 10^2, "
+        + "truncated; past the chain cap where a long vector has two lanes"),
+      Row("CAST(ts AS DECIMAL(20, 2))", "the microseconds rounded half up by four digits, as a "
+        + "pair; only the division's guard declines a batch, past the year 4253",
+        domain = Some("abs(CAST(ts AS DECIMAL(20, 6))) < 72057594037.922936")),
+      Row("CAST(ts AS DECIMAL(20, 8))", "the microseconds behind a bound of 18 digits, then times "
+        + "100 in two words", domain = Some("abs(CAST(ts AS DECIMAL(20, 6))) < 1000000000000")),
       Row("CAST(CAST(ts AS DECIMAL(18, 6)) AS BIGINT)", "the microseconds are the unscaled value "
         + "at scale 6, behind the precision check, then the truncation, whose division's guard "
         + "declines a batch past 2^58 microseconds, the year 11103",
@@ -4283,6 +4292,10 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
     "try_cast(ym AS DECIMAL(10, 2))" -> Differential,
     // decimal_casts.smt2 states a rescale up behind a guard, and this one has none: it wraps.
     "CAST(d18 AS TIMESTAMP)" -> Differential,
+    "CAST(d20 AS TIMESTAMP)" -> Differential,
+    "CAST(d19s8 AS TIMESTAMP)" -> Differential,
+    "CAST(ts AS DECIMAL(20, 2))" -> Differential,
+    "CAST(ts AS DECIMAL(20, 8))" -> Differential,
     // The casts with TIMESTAMP_NTZ (VARKA-338): the floor division proven over every long, and
     // the multiply's guard and factor, read from the compiled tree, held to multiplyExact over
     // every int day (the kernel itself runs at the guard's edges).

@@ -105,7 +105,7 @@ import org.apache.spark.sql.types.YearMonthIntervalType;
  *       which catches the node's {@code 10^P} for every {@code |d| >= 10^(P - S)}: a null under
  *       LEGACY and TRY and a declined batch under ANSI, where Spark raises;
  *   <li><b>to {@code TIMESTAMP}</b> ({@link #toInstant}, row 669): the seconds in microseconds,
- *       truncated;
+ *       truncated, for up to 34 digits;
  *   <li><b>from {@code TIMESTAMP}</b> ({@link #intoDecimal}, row 669): the microseconds are the
  *       unscaled value at scale 6, so it is a decimal's rescale.
  * </ul>
@@ -146,6 +146,15 @@ final class VarkaDecimalCastCompiler {
       + "digits whose scale is a little past 6: its division is exact only for seconds before "
       + "July 1998, or an earlier date at a greater scale, so later ones would run on the row "
       + "engine batch by batch (VARKA-669)";
+
+  /** The most digits of which Spark's two paths give one product with a million ({@link
+   *  #toInstant}). */
+  private static final int EXACT_PRODUCT_DIGITS = 34;
+
+  /** Why {@link #toInstant} leaves a type of 35 digits or more alone. */
+  static final String INSTANT_DIGITS_REASON = "a cast to TIMESTAMP of a decimal of 35 digits or "
+      + "more: Spark's interpreter rounds the product with a million to 34 digits and its "
+      + "generated code does not, so the two answer differently";
 
   static final String FLOATING_EXACT_REASON = "a decimal cast to DOUBLE past 15 digits or "
       + "to FLOAT past 7, at a scale of 1 or more: the unscaled value is not exact in the "
@@ -331,13 +340,29 @@ final class VarkaDecimalCastCompiler {
    * fits. A type whose quotient takes {@link #magnitudeQuotient}'s guard declines: its window ends
    * on 17 July 1998 at scale 7 and earlier at a greater one, so a batch of later seconds would
    * leave the kernel, and take the projection's other entries with it.
+   *
+   * <p>Past 18 digits the same is said of the two words, whose division has no window: the low word
+   * is all that a multiply that wraps reads, and the low word of the quotient is all that is kept.
+   * From 35 digits the product itself has two values in Spark. Its interpreter multiplies in
+   * {@code scala.math.BigDecimal}, which rounds to 34 digits, and its generated code in {@code
+   * java.math.BigDecimal}, which is exact: 0.99999999999999999999999999999999999 of 35 nines is a
+   * whole second in the one and a microsecond less in the other. Up to 34 the product's digits past
+   * them are six zeros, and both are exact.
    */
   private static Optional<VarkaVectorIR> toInstant(Cast c, DecimalType from,
       VarkaSlotTable inputs, VarkaSlotTable literals, DeclineSink sink) {
-    if (from.precision() > MAX_PRECISION) {
-      return sink.decline(VarkaZonedDeclines.reason(c).orElseThrow(), c);
-    }
     int dropped = from.scale() - INSTANT.scale();
+    if (from.precision() > EXACT_PRODUCT_DIGITS) {
+      return sink.decline(INSTANT_DIGITS_REASON, c);
+    }
+    if (from.precision() > MAX_PRECISION) {
+      sink.enterDecimal();
+      try {
+        return VarkaDecimalCompiler.lowWord(c.child(), dropped, inputs, literals, sink);
+      } finally {
+        sink.exitDecimal();
+      }
+    }
     if (dropped > 0 && quotientIsGuarded(Decimal.POW_10()[from.precision()] - 1L, dropped)) {
       return sink.decline(INSTANT_WINDOW_REASON, c);
     }
@@ -462,7 +487,7 @@ final class VarkaDecimalCastCompiler {
    * magnitude past its window and so at every one past 18 digits. A target of scale 6 alone would
    * take the 18 digits on trust, and is guarded by itself.
    */
-  private static final DecimalType INSTANT = DataTypes.createDecimalType(MAX_PRECISION, 6);
+  static final DecimalType INSTANT = DataTypes.createDecimalType(MAX_PRECISION, 6);
 
   /** An integral operand on the long lane: the long itself, or the value sign-extended. */
   static Optional<VarkaVectorIR> integralOperand(Cast c, LaneType lane,
@@ -581,14 +606,20 @@ final class VarkaDecimalCastCompiler {
   }
 
   /**
-   * Whether {@code c} is a cast of a {@code TIMESTAMP} into a decimal wider than 18 digits that
-   * keeps every digit of the microseconds in every eval mode: a scale of 6 or more, and the 13
-   * integral digits that {@code Long.MIN_VALUE} microseconds have. Its pair is the long rescaled.
+   * Whether {@code c} is a cast of a {@code TIMESTAMP} into a decimal wider than 18 digits, whose
+   * pair is {@code VarkaDecimalCompiler.instantPair}'s.
    */
   static boolean instantIntoWide(Cast c) {
     return VarkaTypes.isLtz(c.child().dataType()) && c.dataType() instanceof DecimalType to
-        && to.precision() > MAX_PRECISION && to.scale() >= INSTANT.scale()
-        && to.precision() - to.scale() >= INSTANT_INTEGRAL_DIGITS;
+        && to.precision() > MAX_PRECISION;
+  }
+
+  /**
+   * Whether {@code to} has the 13 integral digits that {@code Long.MIN_VALUE} microseconds have, so
+   * that no cast of a {@code TIMESTAMP} to it overflows in any mode.
+   */
+  static boolean holdsEveryInstant(DecimalType to) {
+    return to.precision() - to.scale() >= INSTANT_INTEGRAL_DIGITS;
   }
 
   /** The integral digits of the greatest count of microseconds: 19 less the scale of 6. */
@@ -653,7 +684,7 @@ final class VarkaDecimalCastCompiler {
       return unitDigits(ym) > to.precision() - to.scale();
     }
     if (VarkaTypes.isLtz(from)) {
-      return to.precision() - to.scale() < INSTANT_INTEGRAL_DIGITS;
+      return !holdsEveryInstant(to);
     }
     return integralDigits(integralLane(from).orElseThrow()) > to.precision() - to.scale();
   }

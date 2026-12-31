@@ -630,6 +630,8 @@ What goes to the row engine:
   that is a column. Over a date that is not a literal they go there in every zone on an x86 host
   whose 64-bit vectors have two lanes.
 * `months_between`, for now.
+* The cast to `TIMESTAMP` of a `DECIMAL` of 35 digits or more, for which Spark itself has two answers:
+  its interpreter rounds the seconds times a million to 34 digits, and its generated code does not.
 * `time_bucket` of a `TIMESTAMP` by a year-month width in every zone. In a zone whose offset changes
   also by a day and a part of one, such as 30 hours, by whole days past 2^60 microseconds or from an
   origin past 2^61, and a batch with a value that is within four buckets and two days of an end of a

@@ -965,8 +965,7 @@ final class VarkaDecimalCompiler {
    * and a {@code TINYINT}, {@code SMALLINT} or {@code INT} under its cast to a type of 3, 5 or
    * 10 integral digits, widened to the long and rescaled the same way ({@link #integralPair}),
    * as the whole units of a year-month interval are,
-   * a {@code TIMESTAMP} under its cast to a type that holds its microseconds
-   * ({@link #instantPair}),
+   * a {@code TIMESTAMP} under its cast ({@link #instantPair}),
    * a cast that cuts the scale and cannot overflow ({@link #cutCast}) and the floor or ceiling
    * that compares such a value exactly ({@link #exactBound}),
    * an uncapped sum or difference and one capped at 38 digits with its scale kept
@@ -1038,7 +1037,7 @@ final class VarkaDecimalCompiler {
       // every value of it, which Spark emits without a check: the long, as a BIGINT is.
       case Cast c when VarkaDecimalCastCompiler.integralIntoWide(c) ->
           integralPair(c, type, inputs, literals, sink);
-      // A TIMESTAMP under a cast that keeps every digit of its microseconds (row 669).
+      // A TIMESTAMP's microseconds, rounded, or guarded where the type cannot hold them all.
       case Cast c when VarkaDecimalCastCompiler.instantIntoWide(c) ->
           VarkaNodeCompiler.inFamily(VarkaFamily.DECIMAL_CAST,
               () -> instantPair(c, type, inputs, literals, sink), c, sink);
@@ -1579,19 +1578,54 @@ final class VarkaDecimalCompiler {
   }
 
   /**
-   * {@code CAST(ts AS DECIMAL(p, s))} of a {@code TIMESTAMP} into a type wider than 18 digits that
-   * {@link VarkaDecimalCastCompiler#instantIntoWide} admits: the microseconds are the unscaled
-   * value at scale 6, so the pair is that long sign-extended, or times {@code 10^(s - 6)}, and the
-   * cast fails in no mode.
+   * {@code CAST(ts AS DECIMAL(p, s))} of a {@code TIMESTAMP} into a type wider than 18 digits: the
+   * microseconds are the unscaled value at scale 6. Below that scale they are rounded {@code
+   * HALF_UP} as a decimal within 18 digits is, and sign-extended, since the quotient has 18 digits
+   * at most. From scale 6 up the pair is the long times {@code 10^(s - 6)}, behind the bound
+   * {@code |t| <= 10^(p - s + 6) - 1} where the type has not the 13 integral digits of every
+   * timestamp: a bound past 18 digits is no long's, and such a type holds them all.
    */
   private static Optional<Pair> instantPair(Cast c, DecimalType type, VarkaSlotTable inputs,
       VarkaSlotTable literals, DeclineSink sink) {
     if (declinesAtTwoLanes(c, sink)) {
       return Optional.empty();
     }
-    int k = type.scale() - 6;
+    int k = type.scale() - VarkaDecimalCastCompiler.INSTANT.scale();
     return VarkaDecimalCastCompiler.integralOperand(c, LaneType.LONG, inputs, literals, sink)
-        .map(t -> k == 0 ? signExtended(t, type, sink) : rescaleLong(t, k, type, sink));
+        .map(t -> {
+          if (k < 0) {
+            return signExtended(VarkaDecimalCastCompiler.roundedHalfUp(
+                t, VarkaDecimalCastCompiler.INSTANT.precision(), -k, sink), type, sink);
+          }
+          VarkaVectorIR in = t;
+          if (!VarkaDecimalCastCompiler.holdsEveryInstant(type)) {
+            long most = Decimal.POW_10()[type.precision() - k] - 1L;
+            in = new GuardedRange(t, -most, most, decimalOverflow(c.evalMode()));
+          }
+          return k == 0 ? signExtended(in, type, sink) : rescaleLong(in, k, type, sink);
+        });
+  }
+
+  /**
+   * The low word of {@code trunc(e / 10^k)}, for a decimal {@code e} wider than 18 digits and
+   * {@code k >= 1}, or of {@code e * 10^-k} for another {@code k}, which is that of the low word
+   * alone: what {@code BigDecimal.longValue} keeps of either.
+   */
+  static Optional<VarkaVectorIR> lowWord(Expression e, int k, VarkaSlotTable inputs,
+      VarkaSlotTable literals, DeclineSink sink) {
+    int digits = ((DecimalType) e.dataType()).precision();
+    return pair(e, inputs, literals, sink).map(x -> {
+      if (k <= 0) {
+        return k == 0 ? x.lo() : new IntArith(
+            IntOp.MUL, Overflow.WRAP, x.lo(), sink.longSlot(Decimal.POW_10()[-k]));
+      }
+      VarkaVectorIR sign = new BitOp(BitOpKind.SHR, x.hi(), sink.longSlot(Long.SIZE - 1));
+      BigInteger bound = BigInteger.TEN.pow(digits).subtract(BigInteger.ONE);
+      VarkaVectorIR quotient = new ScaleDown(
+          words(negatedWhere(x.lo(), x.hi(), sign, x.type(), sink)), k, bound, ScaleRound.DOWN, 0);
+      return new IntArith(IntOp.SUB, Overflow.WRAP,
+          new BitOp(BitOpKind.XOR, quotient, sign), sign);
+    });
   }
 
   /**
@@ -2917,10 +2951,12 @@ final class VarkaDecimalCompiler {
               : VarkaDecimalCastCompiler.operandValid(c, inputs, literals, sink);
       // An integral or TIMESTAMP column's cast into a wide type that keeps every digit
       // (bigintPair, integralPair, instantPair) cannot null a valid row: valid where the column
-      // is. Its operand is no decimal, so the cast compiler reads the column's own validity; a
-      // computed operand's null test it leaves to the row engine.
+      // is, and so is a TIMESTAMP's that rounds. Its operand is no decimal, so the cast compiler
+      // reads the column's own validity and leaves a computed operand's null test to the row
+      // engine.
       case Cast c when VarkaDecimalCastCompiler.integralIntoWide(c)
-          || VarkaDecimalCastCompiler.instantIntoWide(c) ->
+          || (VarkaDecimalCastCompiler.instantIntoWide(c)
+              && VarkaDecimalCastCompiler.holdsEveryInstant((DecimalType) c.dataType())) ->
           VarkaDecimalCastCompiler.operandValid(c, inputs, literals, sink);
       // A BIGINT's cast that can overflow, or into a type within 18 digits that a guard holds,
       // can null a valid row, which this method's null test does not see, so it declines.

@@ -31,6 +31,8 @@ import org.apache.spark.sql.catalyst.expressions.TimestampAddYMInterval;
 import org.apache.spark.sql.catalyst.expressions.TryEval;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaTypes;
 import org.apache.spark.sql.types.DataType;
+import org.apache.spark.sql.types.Decimal;
+import org.apache.spark.sql.types.DecimalType;
 import org.apache.spark.sql.types.StringType;
 import org.apache.spark.sql.types.TimestampLTZNanosType;
 import org.apache.spark.sql.types.TimestampNTZNanosType;
@@ -137,6 +139,9 @@ final class VarkaZonedDeclines {
     }
     if (VarkaTypes.idOf(other) == null) {
       return c.nodeName() + " over a TIMESTAMP: no row of milestone 9 fuses it";
+    }
+    if (to instanceof DecimalType d && d.precision() > Decimal.MAX_LONG_DIGITS()) {
+      return spelled + " is two words, which a consumer of one long does not read (row 359's)";
     }
     return notYet(spelled, 669);
   }

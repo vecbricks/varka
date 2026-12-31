@@ -88,6 +88,7 @@ public class VarkaTimestampCastsBaselineBenchmark extends VarkaTimestampBaseline
         Form.one("CAST(ts@ AS BIGINT)", declinesDivision ? Fusion.NONE : Fusion.WHOLE),
         Form.one("CAST(ts@ AS DOUBLE)", toFloating),
         Form.one("CAST(ts@ AS DECIMAL(20, 6))", guarded),
+        Form.one("CAST(ts@ AS DECIMAL(20, 2))", guarded),
         Form.one("CAST(sec@ AS TIMESTAMP)", guarded),
         Form.one("CAST(dbl@ AS TIMESTAMP)", fromFloating),
         Form.one("CAST(ts@ AS INT)", guarded),
