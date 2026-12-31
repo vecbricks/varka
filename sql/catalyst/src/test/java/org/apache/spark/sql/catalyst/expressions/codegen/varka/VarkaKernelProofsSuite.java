@@ -18,6 +18,7 @@
 package org.apache.spark.sql.catalyst.expressions.codegen.varka;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -29,6 +30,8 @@ import java.lang.classfile.Opcode;
 import java.lang.classfile.instruction.OperatorInstruction;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Set;
@@ -38,6 +41,7 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.IntArith;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaKernelFaults.Fault;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaKernelProofs.Kernel;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.ColumnRef;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IntOp;
@@ -47,16 +51,22 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Ove
 /**
  * The walk of each kernel of {@link VarkaKernelProofs} (VARKA-684 part 4). It fails in a Build
  * when an emitter change brings a call or an instruction the walk does not know, and proves
- * nothing: it writes the proof files, one a kernel and width, and then {@code kernels.txt}, the
- * list of them, for
- * {@code xargs dev/varka_prove.sh --solver both < target/varka-kernel-proofs/kernels.txt}.
+ * nothing: it writes the proof files, and then {@code kernels.txt}, the list of them, for
+ * {@code xargs dev/varka_prove.sh --solver both < target/varka-kernel-proofs/kernels.txt}, which
+ * the nightly {@code bytecode-proofs} job of {@code varka-fuzz.yml} runs. A kernel at one width
+ * has a file of its claims and a file of the faults of {@link VarkaKernelFaults}, which holds when
+ * the solvers refuse each fault. Two kernels have a third, the claims of a class changed in a way
+ * that is no fault.
  */
 @VarkaSuite
 public final class VarkaKernelProofsSuite {
 
+  /** The kernels proved a second time with the change that is no fault. */
+  private static final Set<String> CONTROLS = Set.of("if_long_128", "if_int_128");
+
   @Test
   @Tag(VarkaSuite.PINS_DEFAULTS)
-  @DisplayName("every kernel is walked at three widths and its proof file written")
+  @DisplayName("every kernel is walked at three widths, and its proof and its faults written")
   void theProofFiles() throws IOException {
     Path out = Path.of(System.getProperty("spark.test.home", System.getenv("SPARK_HOME")),
         "target/varka-kernel-proofs");
@@ -82,12 +92,48 @@ public final class VarkaKernelProofsSuite {
             k.name() + " has no path of " + part);
       }
       assertNull(proofs.put(out.resolve(k.name() + ".smt2"), proof), "two kernels " + k.name());
+      proofs.put(out.resolve("faults_" + k.name() + ".smt2"), VarkaKernelFaults.proof(k));
+      if (CONTROLS.contains(k.name())) {
+        proofs.put(out.resolve("control_" + k.name() + ".smt2"),
+            k.proof(VarkaKernelFaults.CONTROL.plant(k.emit(), k.shape())));
+      }
     }
+    assertEquals(2 * VarkaKernelProofs.KERNELS.size() + CONTROLS.size(), proofs.size());
     for (var proof : proofs.entrySet()) {
       Files.writeString(proof.getKey(), proof.getValue());
     }
     Files.write(listed, proofs.keySet().stream()
         .map(p -> "target/varka-kernel-proofs/" + p.getFileName()).toList());
+  }
+
+  @Test
+  @Tag(VarkaSuite.PINS_DEFAULTS)
+  @DisplayName("a planted fault makes another class, and one that verifies")
+  void plantedClasses() {
+    for (Kernel k : VarkaKernelProofs.KERNELS) {
+      byte[] emitted = k.emit();
+      var planted = new ArrayList<>(VarkaKernelFaults.of(k));
+      if (k.name().startsWith("if_")) {
+        planted.add(VarkaKernelFaults.CONTROL);
+      }
+      for (Fault fault : planted) {
+        byte[] bytes = fault.plant(emitted, k.shape());
+        String what = k.name() + " with " + fault.what();
+        assertFalse(Arrays.equals(emitted, bytes), what);
+        assertEquals(List.of(), ClassFile.of().verify(bytes), what);
+      }
+    }
+  }
+
+  @Test
+  @Tag(VarkaSuite.PINS_DEFAULTS)
+  @DisplayName("a fault that finds no place in a kernel is refused")
+  void noPlace() {
+    Kernel add = VarkaKernelProofs.KERNELS.get(0);
+    var e = assertThrows(IllegalArgumentException.class,
+        () -> VarkaKernelFaults.CONTROL.plant(add.emit(), add.shape()));
+    assertEquals("GE for GT in the condition has a place in [], not in 4 methods",
+        e.getMessage());
   }
 
   @Test

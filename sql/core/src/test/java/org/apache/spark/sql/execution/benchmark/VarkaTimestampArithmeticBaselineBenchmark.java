@@ -32,15 +32,15 @@ import java.util.List;
  * instants read in UTC: the twin fuses today, and its difference from the form is the zone's
  * price.
  *
- * <p>A baseline is only one while nothing fuses. Every {@code TIMESTAMP} form is listed
- * {@code Fusion.NONE} in {@link #forms()}; the run and the class's queries suite fail
- * when a section's plan has another class. A row that fuses a form sets the form's class
+ * <p>A baseline is only one while nothing fuses. A {@code TIMESTAMP} form is listed
+ * {@code Fusion.NONE} in {@link #forms()} until a row fuses it; the run and the class's queries
+ * suite fail when a section's plan has another class. A row that fuses a form sets the form's class
  * in its line of {@link #forms()} and, for a lead form, what its kernel does with the
  * batches of the ten years, which span more changes of offset than a kernel's form may
  * cover.
  *
- * <p>No sum leaves a timestamp's range: the interval column is within 500 days and the
- * quantity within 1000.
+ * <p>No sum leaves a timestamp's range: the interval column is within 500 days, the quantity
+ * {@code q} within 1000 and {@code k} within 12.
  *
  * <p>To run this benchmark, on a GitHub runner (the results come back as an artifact):
  * <pre>
@@ -60,14 +60,21 @@ public class VarkaTimestampArithmeticBaselineBenchmark extends VarkaTimestampBas
    */
   static List<Form> forms() {
     return List.of(
-        Form.lead("ts@ + INTERVAL '1' DAY", Fusion.NONE, BatchCheck.KERNEL),
-        Form.one("ts@ - ts2@", Fusion.NONE),
-        Form.one("ts@ + dt#", Fusion.NONE),
-        Form.one("ts@ + INTERVAL '1' MONTH", Fusion.NONE),
-        Form.one("ts@ + INTERVAL '1' HOUR", Fusion.NONE),
-        Form.one("timestampadd(HOUR, q#, ts@)", Fusion.NONE),
-        Form.one("timestampadd(DAY, q#, ts@)", Fusion.NONE),
-        Form.one("timestampadd(MONTH, q#, ts@)", Fusion.NONE),
+        Form.lead("ts@ + INTERVAL '1' DAY", Fusion.WHOLE, BatchCheck.ALL_FALL_BACK),
+        Form.one("ts@ - ts2@", Fusion.WHOLE),
+        Form.one("timestampdiff(HOUR, ts@, ts2@)", Fusion.WHOLE),
+        Form.one("timestampdiff(DAY, ts@, ts2@)", Fusion.WHOLE),
+        Form.one("timestampdiff(MONTH, ts@, ts2@)", Fusion.WHOLE),
+        Form.one("ts@ + dt#", Fusion.WHOLE),
+        Form.one("ts@ + INTERVAL '1' MONTH", Fusion.WHOLE),
+        Form.one("ts@ + INTERVAL '1' HOUR", Fusion.WHOLE),
+        Form.one("timestampadd(HOUR, q#, ts@)", Fusion.WHOLE),
+        // The local-line table of VARKA-693 is to serve the counts q: about twelve changes a
+        // batch in days and over three hundred in months.
+        Form.past("timestampadd(DAY, q#, ts@)"),
+        Form.one("timestampadd(DAY, k#, ts@)", Fusion.WHOLE),
+        Form.past("timestampadd(MONTH, q#, ts@)"),
+        Form.one("timestampadd(MONTH, k#, ts@)", Fusion.WHOLE),
         Form.twin("ntz@ + INTERVAL '1' DAY", Fusion.WHOLE),
         Form.twin("ntz@ - ntz2@", Fusion.WHOLE),
         Form.twin("ntz@ + dt#", Fusion.WHOLE),
@@ -99,11 +106,12 @@ public class VarkaTimestampArithmeticBaselineBenchmark extends VarkaTimestampBas
         new Free("dt", "make_dt_interval(cast(pmod(xxhash64(id, 7), 1001) - 500 as int),"
             + " 0, 0, cast(cast(pmod(xxhash64(id, 107), 86400000000) as decimal(18, 0))"
             + " * 0.000001 as decimal(18, 6)))"),
-        new Free("q", "cast(pmod(xxhash64(id, 8), 2001) - 1000 as int)"));
+        new Free("q", "cast(pmod(xxhash64(id, 8), 2001) - 1000 as int)"),
+        new Free("k", "cast(pmod(xxhash64(id, 9), 25) - 12 as int)"));
   }
 
   @Override
   List<Timed> timed(boolean declinesLongConditions) {
-    return grid(VIEW, forms());
+    return refusing(grid(VIEW, forms()), declinesLongConditions);
   }
 }

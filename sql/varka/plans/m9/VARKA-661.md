@@ -3329,3 +3329,42 @@ over the codegen sources, the catalyst Varka tests and `VarkaLaneArrow.java`. Th
 `dev/varka_regen_generated.sh --all` ran: the suites pass and print the same tables, but for 18
 lines of `casts_suites.tsv` that now name the type and not a dash. `VarkaCastMatrixSuite`'s count of
 `TIMESTAMP`'s 23 pairs leaves out the four with a nanosecond type, which its new test counts.
+
+**Part B, 27 December 2026,** built on `varka-661b-admission`, on top of part A. It holds
+`VarkaSqlResolve.check`, `VarkaNanosAdmissionSuite`, `--asked` and the table's lines: 63 entries,
+126 lines. On 29 December the branch was merged with master at `e4b0be65bc0`, which made `check`
+resolve in the session time zone as its siblings do, and the suite wrote the answers: 5 tests
+pass. The planted faults that need a JVM were not run.
+
+- **Prediction 5.** 119 lines are `accepted` at all three precisions and 7 are rejected at all
+  three, 21 cells and not 15: `months_between` (both types), `convert_timezone` (`ltz_ns`) and
+  `timestampdiff` (both types) with `DATATYPE_MISMATCH.UNEXPECTED_INPUT_TYPE`, and
+  `ntz_minus_ntz` (both types) with `UNSUPPORTED_FEATURE.TIMESTAMP_NANOS_SUBTRACTION`. No cell
+  differs between the ANSI settings and no other condition appears. 18 entries name a nanosecond
+  result, not nine: the probe's 20 less `known_not_null` and `try_eval`, which are not asked.
+- **Prediction 7.** Yes: the suite's tests took 3.3 s under sbt on the laptop.
+- **Prediction 11.** Yes, for all five pairs: the five calls bring both operands to the pair's
+  one type under both settings.
+- **Prediction 12.** No: line 12 of "The first run" was met (`timestampdiff`, below).
+- **Predictions 4, 6 and 10.** 4: yes, no line is on record as corrected for a compiler. 6: no,
+  64 calls, as below. 10: no, the part is a few lines over its bound of 750.
+
+An independent review added: regeneration no longer compares the table with `census.tsv`, which
+is rewritten after sbt; `modules.py` classes the table as code; and a control holds the ANSI
+setting to the analyzer. `casts_fused.tsv` is still classed as a document.
+
+Where the base differed from this plan:
+
+- `CALLS` has 64 calls, not 65. `timestampdiff` is a curated entry now, so it is added by line 12
+  of 5.2's "The first run": `timestampdiff(HOUR, c, c2)`, its unit the first of the function's own
+  examples. By 4.7 Spark rejects it over a nanosecond type, so two rejected lines beyond
+  prediction 5's five are expected. `known_not_null` is out of the census since 13 December 2026
+  and has no call.
+- `try_eval` has no call and is not asked: since SPARK-62950 no SQL builds `TryEval`.
+  `dev/varka_census.py` names it in `NOT_ASKED`, and `admit_nanos` gives it no nanosecond type.
+  Part C's `alone` and its curated edits have to leave the entry out the same way, and its
+  counts are one pair smaller for each type than 4.5 and section 7 say.
+- Facts 20, 21, 26, 27 and 32 of section 3 were run again and print as before.
+- The title is the plan's; the branch is `varka-661b-admission`, not `varka-661b-nanos-admission`.
+- The review found that a line missing from the table passed every check. `admission_errors` now
+  reports it, and the suite compares its lines with the asked entries it reads from `census.tsv`.

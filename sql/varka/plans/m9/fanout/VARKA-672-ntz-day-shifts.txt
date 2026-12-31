@@ -1,0 +1,21 @@
+# Coverage, tests and census alone. add_months(ntz, i) has its coverage row already.
+id: VARKA-672-ntz-day-shifts
+row: 672
+title: Cover dateadd and add_months of a TIMESTAMP_NTZ
+branch: varka-672b-ntz-day-shifts
+unit: entry dateadd ntz~ | dateadd(ntz, 7)
+unit: entry add_months ntz~ | add_months(ntz, i)
+spark: DateAdd over CAST(ntz AS DATE), as date_add
+spark: AddMonths over CAST(ntz AS DATE): DateTimeUtils.dateAddMonths, the day held to the month's end; the answer is a DATE
+sibling: a9fe1959ea9 | sql/core/src/test/scala/org/apache/spark/sql/execution/VarkaTimestampNtzSuite.scala | The calendar fields of a TIMESTAMP_NTZ through its date: the suite holds them to Spark at the ends of the long range, with ANSI on and off.
+lowering: Nothing to build: dateadd is the node of date_add, and add_months reads the guarded date as the calendar fields do, by calendarInput.
+edit: sql/core/src/test/scala/org/apache/spark/sql/execution/VarkaTimestampNtzSuite.scala | where: after the test of the calendar fields of a count past the date guard, a new test; when: always; copy: that test and the test of the calendar fields at the date guard's ends; result: dateadd(t, 7), add_months(t, 1), add_months(t, -1) and add_months(t, i) over varka_ntz_guard equal Spark's on the kernel with ANSI on and off; over varka_ntz_below and varka_ntz_above add_months(t, 1) declines one batch of three and dateadd(t, 7) none
+edit: sql/core/src/test/java/org/apache/spark/sql/execution/VarkaDomains.java | where: the map TOTAL, beside the entry of make_timestamp_ntz(DATE'2021-06-01', t); when: the coverage rows dateadd(ntz, 7); copy: that entry; result: one Map.entry a row, with the reason that the date of a count of microseconds is within 106751992 days of 1970, so no row is outside the domain
+coverage: dateadd(ntz, 7)
+coverage-family: TIMESTAMP_NTZ fields
+coverage-form: projection
+coverage-domain: unix_date(CAST(ntz AS DATE)) <= 2147483640
+test: sql/core/src/test/scala/org/apache/spark/sql/execution/VarkaTimestampNtzSuite.scala | dateadd and add_months of a TIMESTAMP_NTZ at the date guard's ends run on the kernel, and a count past it declines add_months alone
+suite: sql | VarkaTimestampNtzSuite
+not-here: ntz plus a year-month interval, whose answer keeps the time of day: fused by VARKA-339.
+bench: none | the baseline part of VARKA-672.md adds the section add_months(ntz, 1); until it is measured, last_day(ntz) is the nearest

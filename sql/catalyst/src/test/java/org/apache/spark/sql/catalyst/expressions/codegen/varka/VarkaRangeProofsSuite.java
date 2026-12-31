@@ -48,6 +48,9 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaRangeAnalysi
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaRangeAnalysis.Kind;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaRoundingNodes.*;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.*;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaZoneNodes.Resolve;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaZoneNodes.ToInstant;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaZoneNodes.ToInstantKept;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaZoneNodes.ToLocal;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -410,6 +413,19 @@ public final class VarkaRangeProofsSuite {
         new Proof.InTest(JAVA_TESTS + "VarkaChronoZoneSuite.java",
             "changes and toLocalArgs are the java.time reference's, long for long")),
         claims(INTS, new ToLocal(FIVE_L, 0)), claims(NOTHING, new ToLocal(L, 0)));
+    // An instant: the local time less an offset, its zone's too. A kept offset is only taken where
+    // it is one of the zone's.
+    Proof instant = analysis("ToInstant: the lane's x - o");
+    Proof localArgs = new Proof.InTest(JAVA_TESTS + "VarkaChronoZoneLocalSuite.java",
+        "20000 random local times a set under the three rules are java.time's");
+    arm(ToInstant.class,
+        List.of(instant, analysis("ToInstant under GAP_END: the lane's max"), localArgs),
+        claims(INTS, new ToInstant(FIVE_L, 0, Resolve.EARLIER)),
+        claims(INTS, new ToInstant(FIVE_L, 0, Resolve.GAP_END)),
+        claims(NOTHING, new ToInstant(L, 0, Resolve.EARLIER)));
+    arm(ToInstantKept.class, List.of(instant, localArgs),
+        claims(INTS, new ToInstantKept(FIVE_L, L, 0)),
+        claims(NOTHING, new ToInstantKept(L, FIVE_L, 0)));
 
     // Floating values, and hashes.
     nothing(MathUnary.class, "a floating value has no integer range",
@@ -561,6 +577,34 @@ public final class VarkaRangeProofsSuite {
     });
     assertTrue(moved.isEmpty(), () -> "VarkaRangeAnalysis's claims moved. A new claim needs a "
         + "proof listed beside the record in VarkaRangeProofsSuite:\n" + String.join("\n", moved));
+  }
+
+  @Test
+  @DisplayName("the operand range's own rules have their proofs")
+  void theOperandRangesRulesAreProven() throws IOException {
+    String home = System.getProperty("spark.test.home", System.getenv("SPARK_HOME"));
+    assertTrue(home != null, "spark.test.home or SPARK_HOME is not set.");
+    var gone = new ArrayList<String>();
+    missing(home, "VarkaOperandRange", List.of(
+        analysis("VarkaOperandRange's shift right: "),
+        analysis("VarkaOperandRange's sign mask: "),
+        // The floor remainder by a day, over every long; next_day's rule is the analysis's.
+        new Proof.Check("long_divide", "and it lies in [0, 86400000000)"),
+        analysis("NextDay: the lane's"),
+        // The truncating remainder's, against Java's % at the ends of intervals and inside them.
+        new Proof.InTest(JAVA_TESTS + "VarkaOperandRangeSuite.java",
+            "what is left of an interval past its whole days has its sign and is under a day"),
+        // TruncDate's, over every day of the calendar's cycle.
+        new Proof.InTest(JAVA_TESTS + "VarkaOperandRangeSuite.java",
+            "the first days of a period keep the order of the days"),
+        // AddMonths's, over the same cycle and by the sums of whole ranges.
+        new Proof.InTest(JAVA_TESTS + "VarkaOperandRangeSuite.java",
+            "months added to a day keep the order of the days"),
+        new Proof.InTest(JAVA_TESTS + "VarkaOperandRangeSuite.java",
+            "the ends of a range of days moved by a range of months"),
+        new Proof.InTest(JAVA_TESTS + "VarkaOperandRangeSuite.java",
+            "the days by which months move a day are within five")), gone);
+    assertEquals(List.of(), gone);
   }
 
   @Test

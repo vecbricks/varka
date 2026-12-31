@@ -17,6 +17,7 @@
 
 import itertools
 import os
+import re
 import subprocess
 from argparse import ArgumentTypeError
 from collections.abc import Sequence
@@ -46,9 +47,20 @@ def determine_modules_for_files(filenames):
     Ignored files select only the modules that opt in to matching them:
     >>> [x.name for x in determine_modules_for_files(["python/pyspark/ml/connect/AGENTS.md"])]
     ['lint-agent-docs']
+
+    A change of files no suite reads selects the Varka docs job and linters, never `root`:
+    >>> tool = ["dev/varka_regen_apply.sh", "sql/core/benchmarks/VarkaFilterBenchmark-results.txt"]
+    >>> [x.name for x in determine_modules_for_files(tool)]
+    ['varka-docs']
     """
     changed_modules = set()
+    tools = modules.is_tool_change(filenames)
+    suite_free = modules.is_suite_free_change(filenames)
+    if suite_free:
+        changed_modules.add(modules.varka_docs)
     for filename in filenames:
+        if suite_free and re.match(modules.varka_results_regex, filename):
+            continue
         if modules.is_ignored_file(filename):
             changed_modules.update(
                 module
@@ -62,8 +74,34 @@ def determine_modules_for_files(filenames):
                 changed_modules.add(module)
                 matched_at_least_one_module = True
         if not matched_at_least_one_module:
-            changed_modules.add(modules.root)
+            if not tools:
+                changed_modules.add(modules.root)
+            elif not modules.is_suite_free(filename):
+                # Its suites run in Varka's own jobs.
+                changed_modules.add(modules.catalyst)
     return changed_modules
+
+
+def name_docs_job_edit(filenames, base, head):
+    """
+    Return the changed files, with build_and_test.yml named `modules.VARKA_DOCS_JOB` when its
+    `varka-docs` job is all that differs between the two commits and the other files of the change
+    are Varka's tools and the like (`modules.is_tool_change`). A Varka tool's self-test is a line
+    of that job, which nothing else reads, while an edit elsewhere in the file runs every job.
+    """
+    workflow = ".github/workflows/build_and_test.yml"
+    named = [modules.VARKA_DOCS_JOB if f == workflow else f for f in filenames]
+    if named == filenames or not modules.is_tool_change(named):
+        return filenames
+    texts = []
+    for commit in (base, head):
+        got = subprocess.run(["git", "show", f"{commit}:{workflow}"], capture_output=True)
+        # The job is its key and the lines after it that are blank or indented deeper.
+        rest, jobs = re.subn(rb"(?m)^  varka-docs:\n(?:(?: {4}.*)?\n)+", b"", got.stdout)
+        if got.returncode != 0 or jobs != 1:
+            return filenames
+        texts.append(rest)
+    return named if texts[0] == texts[1] else filenames
 
 
 def identify_changed_files_from_git_commits(patch_sha, target_branch=None, target_ref=None):

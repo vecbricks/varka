@@ -49,8 +49,39 @@
 # dev/varka_bench_diff.py against the committed wide file so the controls and
 # the moved rows are in front of you before you commit - and if unrelated rows
 # moved together while the controls held, re-run master the same day before
-# reading anything into it.
+# reading anything into it. A committed file of another CPU class (a runner's run against the
+# laptop's file) is not compared, and the run goes on.
+#
+#   dev/varka_bench_regen.sh --selftest    # that the refusal of the comparison is passed over
 set -euo pipefail
+
+# The comparison with the committed wide file: `compare_committed DIFF_TOOL ARGS...`. The tool
+# exits 3 when it refuses two CPU classes (dev/varka_bench_diff.py), which is no failure of the
+# regeneration; any other status but 0 is one.
+compare_committed() {
+  local tool="$1" rc=0
+  shift
+  "$tool" "$@" || rc=$?
+  if [ "$rc" -eq 3 ]; then
+    echo "(not compared)"
+    return 0
+  fi
+  return "$rc"
+}
+
+if [ "${1:-}" = "--selftest" ]; then
+  stub0() { echo table; }
+  stub1() { return 1; }
+  stub3() { echo refused; return 3; }
+  out="$(compare_committed stub0)" && [ "$out" = table ] || { echo "selftest: 0" >&2; exit 1; }
+  out="$(compare_committed stub3)" && [[ "$out" == *"not compared"* ]] \
+    || { echo "selftest: 3" >&2; exit 1; }
+  if compare_committed stub1; then echo "selftest: 1 passed over" >&2; exit 1; fi
+  grep -q '^  compare_committed "$(dirname "$0")/varka_bench_diff.py"' "$0" \
+    || { echo "selftest: the comparison is not made through compare_committed" >&2; exit 1; }
+  echo "varka_bench_regen selftest: ok"
+  exit 0
+fi
 
 usage() { sed -n '17,/^[^#]/p' "$0" | sed '$d'; exit "${1:-2}"; }
 case "${1:-}" in -h|--help) usage 0 ;; esac
@@ -183,6 +214,9 @@ cpu="$(grep -m1 'model name' /proc/cpuinfo | sed 's/.*: //')"
   echo "jdk:         $jdk"
   echo "kernel:      $(uname -r)"
   echo "cpu:         $cpu"
+  echo "vector:      $(java -XX:+PrintFlagsFinal -version 2>/dev/null | awk \
+    '$2 ~ /^(MaxVectorSize|UseAVX|UseSVE)$/ { printf "%s%s=%s", sep, $2, $4; sep = " " }')" \
+    "(the JVM's defaults)"
   cpufreq=/sys/devices/system/cpu/cpu0/cpufreq
   echo "power:       governor=$(cat $cpufreq/scaling_governor 2>/dev/null || echo n/a)" \
     "epp=$(cat $cpufreq/energy_performance_preference 2>/dev/null || echo n/a)" \
@@ -262,7 +296,7 @@ if [ -f "$band" ]; then
   echo "(classified against $band)"
 fi
 if [ "$wide_run" -eq 1 ] && git cat-file -e "HEAD:$wide" 2>/dev/null; then
-  "$(dirname "$0")/varka_bench_diff.py" --git HEAD "$wide" "${band_arg[@]}"
+  compare_committed "$(dirname "$0")/varka_bench_diff.py" --git HEAD "$wide" "${band_arg[@]}"
 else
   echo "(no committed version of $wide to compare against)"
 fi

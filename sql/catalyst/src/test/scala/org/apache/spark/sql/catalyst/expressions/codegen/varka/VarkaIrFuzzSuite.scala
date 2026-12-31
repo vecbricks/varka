@@ -207,6 +207,14 @@ class VarkaIrFuzzSuite extends SparkFunSuite with VarkaMatrixTests with VarkaOwn
     "truncDate", "useAVX", "validityByBitmap", "validityByWidth", "validityByWord",
     "validityOrFirst")
 
+  /**
+   * How many constants an enum of `streamOptions` had when the order froze, where it has more
+   * now. The case's stream draws among those, and a constant added later is drawn from the
+   * option's own stream, each constant as likely as another. So a recorded seed keeps its
+   * constant unless its draw takes an added one.
+   */
+  private val frozenConstants = Map("floorMod7" -> 3)
+
   private val fuzzedByName = fuzzedOptions.map(o => o.name -> o).toMap
 
   /** The options added after the order froze, each drawn from `ownStream`. */
@@ -271,7 +279,8 @@ class VarkaIrFuzzSuite extends SparkFunSuite with VarkaMatrixTests with VarkaOwn
    * the smaller budgets that bring the size machinery down to the widths drawn here (VARKA-238),
    * and the other budgets from small values. The options of `streamOptions` are drawn from
    * `rnd`, in its fixed order, and every later one from its own stream, so that a seed recorded
-   * in a failure keeps drawing the same options and data when an option is added. The draw is
+   * in a failure keeps drawing the same options and data when an option is added; a constant
+   * added to one of the first is drawn as `frozenConstants` says. The draw is
    * laid over `base`, the matrix's options for every draw but the one that asks what the
    * defaults run drew: an option drawn by its coin is the same over either base, so under a flag
    * or an enum's configuration a draw has the defaults run's options exactly (VARKA-507).
@@ -282,7 +291,13 @@ class VarkaIrFuzzSuite extends SparkFunSuite with VarkaMatrixTests with VarkaOwn
     def draw(option: VarkaEmitOption, from: Random): Unit = option match {
       case flag: VarkaEmitOption.Flag => opts = flag.`with`(opts, from.nextBoolean())
       case choice: VarkaEmitOption.Choice[_] =>
-        opts = choice.withIndex(opts, from.nextInt(choice.constants.size))
+        val size = choice.constants.size
+        val frozen = frozenConstants.getOrElse(choice.name, size)
+        opts = choice.withIndex(opts, from.nextInt(frozen))
+        if (frozen < size) {
+          val index = ownStream(drawSeed, iteration, choice.name).nextInt(size)
+          if (index >= frozen) opts = choice.withIndex(opts, index)
+        }
       case count: VarkaEmitOption.Count =>
         if (from.nextInt(5) == 0) {
           opts = count.`with`(opts, count.fuzzDraws.get(from.nextInt(count.fuzzDraws.size)))
@@ -1362,6 +1377,8 @@ class VarkaIrFuzzSuite extends SparkFunSuite with VarkaMatrixTests with VarkaOwn
       "ScaleDown" - // the scale-down's own draw (VARKA-363)
       "PairMul" - // in the wide products' draw (VARKA-362a)
       "ToLocal" - // its offsets are batch arguments, which no draw fills yet (VARKA-684)
+      "ToInstant" - // the same (VARKA-690)
+      "ToInstantKept" - // the same (VARKA-690)
       "IsNull" // the null test's own suite, a production with the next refit (VARKA-726)
     assert(missing.isEmpty,
       s"the generator never built: ${missing.toSeq.sorted.mkString(", ")} - add an arm, or " +
@@ -1384,6 +1401,8 @@ class VarkaIrFuzzSuite extends SparkFunSuite with VarkaMatrixTests with VarkaOwn
     "ScaleDown", // the scale-down's own draw (VARKA-363)
     "PairMul", // in the wide products' draw (VARKA-362a)
     "ToLocal", // no draw fills batch arguments yet (VARKA-684)
+    "ToInstant", // the same (VARKA-690)
+    "ToInstantKept", // the same (VARKA-690)
     "IsNull") // VARKA-726: the null test's own suite, a production with the next refit
 
   test("the long-lane generator reaches every node type that admits 64-bit lanes") {

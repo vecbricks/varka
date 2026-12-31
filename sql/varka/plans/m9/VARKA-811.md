@@ -187,4 +187,129 @@ default and section 9.
 
 ## 9. Outcome
 
-Open: not yet measured.
+*The forms merged as #2380. The choice below is built on `varka-811b-range-form`.*
+
+### 9.1 The runs
+
+On an EPYC 7763, two runs a width, nanoseconds a row (one over the rate), first run and second.
+The files, in `sql/catalyst/benchmarks/`, are `VarkaLongRangeBenchmark-jdk25-runner-epyc7763-811`
+and `-811-2` for 256 bits and `...-128bit-811` and `-128bit-811-2` for 128. The files with no tag
+are the run of 24 December, of the older code.
+
+| column | arm | 256 bits | 128 bits |
+| :--- | :--- | ---: | ---: |
+| no nulls | the scalar loop | 0.62, 0.62 | 0.62, 0.62 |
+| | the pass as called | 0.40, 0.40 | 0.77, 0.78 |
+| | one pair | 0.31, 0.36 | 0.62, 0.77 |
+| | **two pairs** | 0.22, 0.21 | 0.40, 0.41 |
+| one in ten null, 64 columns | the scalar loop | 2.11, 2.11 | 2.11, 2.11 |
+| | a mask | 1.03, 1.04 | 30.4 |
+| | no mask | 1.00, 1.00 | 2.05, 2.06 |
+| | two pairs, no mask | 1.23, 1.23 | 2.45, 2.46 |
+| | **by words** | 0.41, 0.41 | 0.87, 0.89 |
+| one in a thousand null, 64 columns | a mask | 1.03, 1.03 | 29.6 |
+| | no mask | 0.99, 0.99 | 2.05, 2.05 |
+| | **by words** | 0.37, 0.36 | 0.68, 0.68 |
+
+### 9.2 The choice
+
+By the rule of 6.2. Every gain is over 15%, and both runs of each width agree.
+
+| | 128 bits | 256 bits | 512 bits | not x86 |
+| :--- | :--- | :--- | :--- | :--- |
+| no nulls | two pairs, 1.5 to 1.9 times | two pairs, 1.4 to 1.7 times | one pair, kept | one pair, kept |
+| nulls | by words, 2.3 times | by words, 2.5 times | by words, carried over | no mask, kept |
+| under 64 rows | today's loops | today's loops | today's loops | today's loops |
+
+The gains are over the default form by name, with nulls on the one-in-ten table. On the
+one-in-a-thousand table the form by words gains 3.0 times at 128 bits and 2.8 at 256.
+
+* **512 bits with no nulls keeps one pair**, against the letter of 6.2, which carries the 256-bit
+  choice over unless a laptop run says otherwise. One did: the two forms tied at 4096 rows and two
+  pairs lost at 15 to 100. AVX-512 has an instruction for a long `min`, so the carried chain that
+  two pairs break is shorter there.
+* **512 bits with nulls takes the words.** What they remove, the bitmap read for each lane group,
+  is the same work at any lane count, and the laptop agreed, by 1.8 to 3.9 times at 4096 rows. No
+  512-bit runner has timed it.
+* **A short column.** The measured forms ended in a scalar loop of up to 63 rows by words. On the
+  laptop at 256 bits that lost to the mask at 100 and 127 rows. So the rows after the last whole
+  word now go through the lane group's loop, which is today's form for the width. At 4096 rows, a
+  whole count of words, nothing runs that was not measured. Under 64 rows a column with nulls runs
+  that loop alone, and one with no nulls runs one pair.
+* **Other layouts of nulls.** No runner has timed them. The form by words has no branch on a row,
+  so every other row null is the one-in-ten case again: all words mixed. Its own worst case is a
+  word unlike the one before it, a call and a fold for each 64 rows. On the laptop that case, half
+  the rows null, one in a hundred null or live and runs of 500 rows all took 0.2 to 0.6 times the
+  mask's time at 256 bits once warm. In a fresh JVM the runs of 500 read about as slow as the mask
+  until C2 had compiled the method that walks the words. The benchmark now has a table for each.
+
+The laptop readings are exploration, taken beside other loads. They choose nothing by themselves.
+No form is removed: the long entry still runs each by name.
+
+### 9.3 Why the pass lost, from the machine code
+
+Read on the laptop with `UseAVX=2`, from the C2 compile of each loop, at `MaxVectorSize` 32 and 16.
+
+**The hypothesis of 3.4 holds.** In the pass as first measured, `nullsNoMask`'s loop has 84
+instructions for one lane group, at either width. `groupBits` is inside it as a loop nest of its
+own that C2 does not unroll: it clamps the count to 1000 (`cmpl $0x3e8`), then for each byte
+checks the bound, loads (`movzbq`), shifts, ors and jumps back, though there are only one or two
+bytes. That is paid for four rows at 256 bits and for two at 128, so the cost is per group.
+`mixedWords`' loop has 26 instructions for a lane group: one shift of the word (`shrxq`) stands
+for all of it. Neither loop keeps its accumulators on the stack.
+
+**The loss at 256 bits had shrunk before this choice.** Row 683's later fix reads through one
+constant segment, which took the segment's checks out of the loop, and no mask fell from 1.49 to
+1.00. The scalar loop's 1.20 was also flattered by a bitmap that repeats, as section 2 feared: it
+is 2.11 over 64 columns.
+
+**With no nulls the pass is a chain of latency.** AVX2 has no long `min`, so each is a compare and
+a blend that wait for the one before.
+
+**The pass as called read slower than one pair by name, and it is the same loop.** C2 inlines the
+loop into each arm's caller and compiles it anew. It unrolls it eight times, and the register
+allocator then spills differently in each copy: from 0 to 11 stack references in the unrolled loop
+at 128 bits. A spilled accumulator adds a store and a load to the chain. With the arms repeated
+and reordered, either entry took either speed. The runner shows it too: at 128 bits one pair by
+name read 0.62 in one run and 0.77 in the other, which is what the pass as called read in both. So
+production gets one of the two at C2's chance, and the gain of two pairs is 1.4 to 1.9 times.
+
+### 9.4 Allocation
+
+The 80 and 40 bytes a call were real objects, at both widths: two segments and one, of 40 bytes,
+mapped in the entry and passed to a loop that C2 compiled alone. A batch would have paid them. The
+chosen forms now read through the constant segment as the older defaults do, and allocate nothing.
+No limit was raised.
+
+### 9.5 The predictions of 6.1
+
+| # | measured | |
+| ---: | :--- | :--- |
+| 1 | within 13% of the record; two pairs the fastest at both widths | holds |
+| 2 | no mask 1.0 and 2.0, a mask 1.0: the loops changed after the record; the scalar form 2.3 | wrong |
+| 3 | the scalar form 2.8 to 2.9, 1.2 times its repeated figure; the others 1.0 times theirs | wrong on the scalar form |
+| 4 | two pairs 1.2 times no mask at both widths | wrong |
+| 5 | words 0.41 and 0.43 times no mask, 0.3 times the scalar form at 128 bits | wrong: better than predicted |
+| 6 | words 0.37 and 0.68; the scalar form 2.2; the others within 10% | wrong on the scalar form |
+| 7 | 80 bytes at most, a mask at 128 bits aside | holds |
+| 8 | on the laptop under load the ops suites took under 1 s, the allocation suites 6 to 9 s | wrong on the second |
+
+### 9.6 What holds the new defaults
+
+`VarkaLongRangeOpsSuite` and its narrow subclass run the public entry beside every form against the
+scalar loop; a new test puts each end of a long in every 64-row word, beside words of the other
+kinds. Five faults planted one at a time (null words read as live, the word not shifted, the
+second pair not folded, the rows after the last word dropped, a stretch of live words not ended by
+a mixed one) each failed it at both widths. A new test of the allocation suites
+holds the public entry to nothing allocated over words of each kind: one object in the loop over
+live rows failed it at both widths, and the older test of those suites let it pass.
+
+### 9.7 Left
+
+The runs of the benchmark as it now stands, on the 7763 at both widths: the chosen loops changed
+how they address memory after 9.1, and the new tables have no runner figures. Then an AVX-512
+runner and the Arm one, whose cases above are kept or carried over and not measured. No sweep of
+stack depths was run, which `measurements.md` asks for before a default is set at 256 bits: a
+kernel there can sit 1.3 to 1.7 times its median at some depths. The gain with nulls is past that
+band and the one with no nulls is inside it, resting on two JVMs whose three arms all agree. The
+loop over live rows inside the form by words still has one pair, and two pairs there are not tried.

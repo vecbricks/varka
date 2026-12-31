@@ -1,0 +1,4 @@
+# Compositions the never-slower gate times beside the coverage table (VARKA-680): conditions and
+# entries that no row of coverage.json holds and that were found slow, or nearly, by chance.
+# form	sql
+predicate	(d < d2) AND (l < l2)

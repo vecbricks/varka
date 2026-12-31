@@ -55,6 +55,9 @@ inside the range VARKA-52's compile-time analysis guarantees a calendar input (i
 fold kept as the total-range reference. It is a task of its own after the emitter settles, not a
 rider on another PR.
 
+The range bound goes away with one 15-bit fold and the sign fix before the multiply, and the
+multiplier rounded up: `FloorMod7.LOW_PRODUCT`, exact for every int (`plans/m9/VARKA-826.md`).
+
 **The Thursday rule for the ISO week.** `weekofyear` planned as "provisional week, then two
 year-boundary corrections and a weeks-in-year helper". `datealgo-rs` does it as: move to the
 Thursday of the same week, `t = d + 3 - weekday0(d)`; the ISO week-year is that Thursday's year

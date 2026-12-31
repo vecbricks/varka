@@ -1,0 +1,13 @@
+benchmark:   *.VarkaChainDepthBenchmark
+where:       a GitHub-hosted runner, through .github/workflows/benchmark.yml
+run:         https://github.com/vecbricks/varka/actions/runs/52703699266
+commit:      ab7c2565581 (refs/pull/2576/head of vecbricks/varka)
+date:        2026-12-30T08:14:16Z
+inputs:      jdk=25 scala=2.13 num-splits=1 extra-java-options=-XX:MaxVectorSize=16
+jdk:         OpenJDK Runtime Environment Zulu25.38+201-CA (build 25.0.5.1+2-LTS)
+kernel:      7.0.0-1021-aws
+cpu:         Intel(R) Xeon(R) 6975P-C
+vector:      MaxVectorSize=64 UseAVX=3 (the JVM's defaults)
+datapath:    44.7 / 88.4 / 120.6 lane-ops/ns at 128 / 256 / 512 bits; 256:128 = 1.98 (control), 512:256 = 1.36 (dev/varka_datapath.sh)
+pinned to:   none (the runner is not pinned)
+sections:    chain depth past the cap: INT and BIGINT lanes, months between two timestamps|chain depth past the cap: INT and BIGINT lanes, month buckets (not spliced; this file is the whole run, see the job's log)

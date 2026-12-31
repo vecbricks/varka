@@ -40,15 +40,26 @@ import org.junit.jupiter.api.TestMethodOrder;
  * loop that is right and runs as the Vector API's Java fallback allocates a vector object for
  * every operation of every lane group. A warmed call, with and without nulls, stays within the
  * allowance the kernel warm-up's sampler grants ({@link VarkaAllocationSampler#suspect}). The one
- * exception is the form that makes a mask at two long lanes, where C2 on x86 lowers none: the
- * pass never takes it there by itself, and it is left out.
+ * exception is the form that makes a mask where {@link LongRangeOps#NO_MASK} holds, on x86 at two
+ * long lanes and on every other architecture: C2 is not known to lower it there, the pass never
+ * takes it there by itself, and it is not held to the allowance. Off x86 its allocation is
+ * printed, on a line that starts with {@code VARKA-ALLOCATION-READING}.
+ *
+ * <p>The allowance is no reading of one machine: it is production's own, 4096 bytes a call and
+ * one a row, 8192 for the 4096 rows here. One heap vector a lane group is over it at any width
+ * the suites run: an array of {@code n} longs is more than {@code 8 * n} bytes for {@code n} rows,
+ * so more than 8 a row. The mixed batches are held to a bound that no width moves either. So both
+ * tests ask the same on every architecture, and an Arm host runs them at its own two long lanes.
+ *
+ * <p>The public entry is held to more: it runs once a batch, so it allocates nothing at all.
  *
  * <p>Batches of different kinds, one after the other, come first: C2 may leave a call, and an
  * object with it, in the path of a batch unlike the ones it compiled the pass for, and the other
  * test then reads the forms of a JVM that has had such a mix.
  *
- * <p>Its own JVM at 128 bits under AVX2, the runners' narrow setting, with the template warm-up
- * pinned on; the parent's flags come first, these last.
+ * <p>Its own JVM at 128 bits, under AVX2 on x86, the runners' narrow setting, with the template
+ * warm-up pinned on; the parent's flags come first, these last. Off x86 {@code UseAVX} is no flag
+ * and is ignored.
  */
 @VarkaSuite(ownJvm = true, jvmFlags = {"-XX:+IgnoreUnrecognizedVMOptions", "-XX:UseAVX=2",
     "-XX:MaxVectorSize=16", "-Dvarka.warmup.vectorTemplates=true"})
@@ -68,16 +79,20 @@ public class VarkaLongRangeAllocationSuite {
     return 2;
   }
 
+  /** Cancels a test on a host whose preferred species has not {@link #lanes()} long lanes. */
+  private void assumeWidth() {
+    int preferred = LongVector.SPECIES_PREFERRED.length();
+    assumeTrue(preferred == lanes(), "the preferred species has " + preferred + " long lanes and "
+        + "not " + lanes() + ": the host has no such width, or the JVM flags did not take");
+  }
+
   @Test
   @Order(2)
   @Tag(VarkaSuite.C2_CODE)
   @DisplayName("the pass at its suite's width allocates within the warm-up's allowance")
   void staysWithinTheAllowance() {
     assumeTrue(VarkaAllocationSampler.supported(), "no per-thread allocation counter");
-    // The readings behind this test are x86's; UseAVX is dropped on other hosts.
-    assumeTrue(VarkaHostIsa.isX86(System.getProperty("os.arch", "")), "UseAVX is an x86 flag");
-    assumeTrue(LongVector.SPECIES_PREFERRED.length() == lanes(),
-        "the preferred species is not of " + lanes() + " long lanes; the JVM flags did not take");
+    assumeWidth();
     try (Arena arena = Arena.ofConfined()) {
       MemorySegment data = arena.allocate(ROWS * 8L, 64);
       MemorySegment validity = arena.allocate((ROWS + 7) / 8L, 64);
@@ -109,8 +124,11 @@ public class VarkaLongRangeAllocationSuite {
             form, LongRangeOps.DEFAULT_NULLS);
       }
       for (LongRangeOps.Nulls form : LongRangeOps.Nulls.values()) {
-        if (form != LongRangeOps.Nulls.MASK || !LongRangeOps.noMask(true, lanes())) {
+        if (form != LongRangeOps.Nulls.MASK || !LongRangeOps.NO_MASK) {
           settle("one row in ten null, " + form, data.address(), validity.address(), nulls,
+              withNulls, LongRangeOps.DEFAULT_DENSE, form);
+        } else if (!VarkaHostIsa.host().x86()) {
+          printReading("one row in ten null, " + form, data.address(), validity.address(), nulls,
               withNulls, LongRangeOps.DEFAULT_DENSE, form);
         }
       }
@@ -152,9 +170,7 @@ public class VarkaLongRangeAllocationSuite {
   @DisplayName("the pass allocates nothing over long and short batches, with nulls and without")
   void mixedBatchesAllocateNothing() {
     assumeTrue(VarkaAllocationSampler.supported(), "no per-thread allocation counter");
-    assumeTrue(VarkaHostIsa.isX86(System.getProperty("os.arch", "")), "UseAVX is an x86 flag");
-    assumeTrue(LongVector.SPECIES_PREFERRED.length() == lanes(),
-        "the preferred species is not of " + lanes() + " long lanes; the JVM flags did not take");
+    assumeWidth();
     try (Arena arena = Arena.ofConfined()) {
       MemorySegment data = arena.allocate(ROWS * 8L, 64);
       MemorySegment validity = arena.allocate((ROWS + 7) / 8L, 64);
@@ -176,8 +192,9 @@ public class VarkaLongRangeAllocationSuite {
         mixed(data.address(), validity.address(), out, MIXED_ROWS.length, 2);
         least = Math.min(least, VarkaAllocationSampler.allocatedBytes() - before);
       }
-      // Under five bytes a call of one kind: a reading itself may allocate, and no object is so
-      // small.
+      // The fixed part of production's allowance, 4096 bytes, for the whole round: a reading
+      // itself may allocate. A round has 1000 calls of each kind, so it is under five bytes a
+      // call of one kind, and no object is so small, whatever the architecture or the width.
       if (least > VarkaAllocationSampler.FIXED_ALLOWANCE_BYTES) {
         fail(MIXED_CALLS + " calls allocated " + least + " bytes at the least");
       }
@@ -194,6 +211,52 @@ public class VarkaLongRangeAllocationSuite {
           rows, out);
       if (out[0] != 0 || out[1] != (rows - 1) * 1_000_003L) {
         fail(rows + " rows, nulls " + nulls + ": " + out[0] + " to " + out[1]);
+      }
+    }
+  }
+
+  @Test
+  @Order(3)
+  @Tag(VarkaSuite.C2_CODE)
+  @DisplayName("the default pass allocates nothing over words all live, all null and mixed")
+  void defaultFormsAllocateNothing() {
+    assumeTrue(VarkaAllocationSampler.supported(), "no per-thread allocation counter");
+    assumeTrue(VarkaHostIsa.isX86(System.getProperty("os.arch", "")), "UseAVX is an x86 flag");
+    assumeTrue(LongVector.SPECIES_PREFERRED.length() == lanes(),
+        "the preferred species is not of " + lanes() + " long lanes; the JVM flags did not take");
+    try (Arena arena = Arena.ofConfined()) {
+      MemorySegment data = arena.allocate(ROWS * 8L, 64);
+      MemorySegment validity = arena.allocate(ROWS / 8L, 64);
+      for (int i = 0; i < ROWS; i++) {
+        data.set(ValueLayout.JAVA_LONG, i * 8L, i);
+      }
+      // By 64-row word: live, one row null, all null, one row live.
+      long[] words = {-1L, ~32L, 0L, 1L};
+      for (int w = 0; w < ROWS / 64; w++) {
+        validity.set(ValueLayout.JAVA_LONG, w * 8L, words[w % 4]);
+      }
+      // Whole words, words and a tail, and a tail alone; the last live row of each is known.
+      int[] rows = {ROWS, 870, 130, 30};
+      long[] greatest = {ROWS - 64, 869, 127, 29};
+      long[] out = new long[2];
+      long least = Long.MAX_VALUE;
+      for (int round = 0; round < ROUNDS * 10
+          && least > VarkaAllocationSampler.FIXED_ALLOWANCE_BYTES; round++) {
+        long before = VarkaAllocationSampler.allocatedBytes();
+        for (int call = 0; call < 1000; call++) {
+          int k = call / 2 % rows.length;
+          boolean nulls = call % 2 == 0;
+          LongRangeOps.leastAndGreatest(data.address(), nulls ? validity.address() : 0L,
+              nulls ? 1 : 0, rows[k], out);
+          if (out[0] != 0 || out[1] != (nulls ? greatest[k] : rows[k] - 1)) {
+            fail(rows[k] + " rows, nulls " + nulls + ": " + out[0] + " to " + out[1]);
+          }
+        }
+        least = Math.min(least, VarkaAllocationSampler.allocatedBytes() - before);
+      }
+      // Under five bytes a call: a reading itself may allocate, and no object is so small.
+      if (least > VarkaAllocationSampler.FIXED_ALLOWANCE_BYTES) {
+        fail("1000 calls allocated " + least + " bytes at the least");
       }
     }
   }
@@ -228,6 +291,29 @@ public class VarkaLongRangeAllocationSuite {
     }
     fail(what + ": after " + ROUNDS + " rounds " + suspects + " of " + SAMPLES + " calls of "
         + ROWS + " rows are over the allowance, the worst " + worst + " bytes");
+  }
+
+  /**
+   * Calls the pass for ten rounds, prints the most a sampled call allocated after them, and
+   * checks the answer: a form no bound is known for on this host.
+   */
+  private static void printReading(String what, long data, long validity, int nulls,
+      long[] expected, LongRangeOps.Dense denseForm, LongRangeOps.Nulls nullsForm) {
+    long[] out = new long[2];
+    long end = System.nanoTime() + 10 * DRIVE_NANOS;
+    while (System.nanoTime() < end) {
+      call(data, validity, nulls, out, denseForm, nullsForm);
+    }
+    long worst = 0;
+    for (int s = 0; s < SAMPLES; s++) {
+      long before = VarkaAllocationSampler.allocatedBytes();
+      call(data, validity, nulls, out, denseForm, nullsForm);
+      worst = Math.max(worst, VarkaAllocationSampler.allocatedBytes() - before);
+    }
+    System.out.println("VARKA-ALLOCATION-READING LongRangeOps, " + what + ": at most " + worst
+        + " bytes a call of " + ROWS + " rows, " + LongVector.SPECIES_PREFERRED.length()
+        + " long lanes on " + VarkaHostIsa.host().arch());
+    assertArrayEquals(expected, out, what);
   }
 
   private static void call(long data, long validity, int nulls, long[] out,

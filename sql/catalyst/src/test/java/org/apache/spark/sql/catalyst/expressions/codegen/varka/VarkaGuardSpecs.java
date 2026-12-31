@@ -202,11 +202,13 @@ public final class VarkaGuardSpecs {
    * A kernel's guards, read once: {@code roots} emitted under {@code options}, at the long lane
    * where {@code isLong}, each guarded node's reason and arm chain, and the column sets of the
    * masked driver's all-null shortcut (bit {@code c} for input {@code c}), one per root and then
-   * the emitter's further ones, empty where the driver emits none.
+   * the emitter's further ones, empty where the driver emits none. {@code zones} are the zone ids
+   * that the roots' time zone nodes name by index, none unless {@link #in} gives them.
    */
   public record Guards(List<VarkaVectorIR> roots, boolean isLong, List<Guarded> guards,
-      List<Long> shortcut) {
+      List<Long> shortcut, List<String> zones) {
     public Guards {
+      zones = List.copyOf(zones);
       roots = List.copyOf(roots);
       guards = List.copyOf(guards);
       shortcut = List.copyOf(shortcut);
@@ -226,7 +228,12 @@ public final class VarkaGuardSpecs {
       // a `may` that never becomes the `must` an outside batch needs (VARKA-362b2).
       this(VarkaDecimalLowering.lowerAll(roots, options, Set.of()), isLong,
           read(roots, numInputs, numLiterals, options),
-          shortcutSets(roots, numInputs, numLiterals, options));
+          shortcutSets(roots, numInputs, numLiterals, options), List.of());
+    }
+
+    /** These guards of a kernel whose zones are {@code ids}, for a guard above a zone node. */
+    public Guards in(List<String> ids) {
+      return new Guards(roots, isLong, guards, shortcut, ids);
     }
 
     /**
@@ -321,7 +328,7 @@ public final class VarkaGuardSpecs {
     for (int r = 0; r < values.length; r++) {
       v = v.or(rowVerdict(g,
           Values.of(values[r], highs == null ? null : highs[r], isNull[r], lits, intLits,
-              g.isLong()), shifts));
+              g.isLong(), g.zones()), shifts));
     }
     if ((v.must() & SPARK_ERRORS) == 0 && allNullShortcut(g, isNull)) {
       return Verdict.SHORTCUT;
@@ -385,6 +392,7 @@ public final class VarkaGuardSpecs {
     private final boolean isLong;
     private final int[] ints;
     private final int[] intLits;
+    private final List<String> zones;
     // One row's evaluation reads a graph whose shared subexpressions a guard's walk reaches many
     // times; each value and condition is a pure function of the node and the row, so it is
     // answered once. Identity keys: a value-equal node the lowering did not share is a miss.
@@ -395,7 +403,7 @@ public final class VarkaGuardSpecs {
     private final Map<VarkaVectorIR, Boolean> refusedBelow = new IdentityHashMap<>();
 
     private Values(long[] row, long[] highs, boolean[] isNull, long[] lits, boolean isLong,
-        int[] ints, int[] intLits) {
+        int[] ints, int[] intLits, List<String> zones) {
       this.row = row;
       this.highs = highs;
       this.isNull = isNull;
@@ -403,10 +411,11 @@ public final class VarkaGuardSpecs {
       this.isLong = isLong;
       this.ints = ints;
       this.intLits = intLits;
+      this.zones = zones;
     }
 
     static Values of(long[] row, long[] highs, boolean[] isNull, long[] lits, int[] mixedIntLits,
-        boolean isLong) {
+        boolean isLong, List<String> zones) {
       int[] ints = new int[row.length];
       for (int c = 0; c < row.length; c++) {
         ints[c] = (int) row[c];
@@ -417,7 +426,7 @@ public final class VarkaGuardSpecs {
           intLits[l] = (int) lits[l];
         }
       }
-      return new Values(row, highs, isNull, lits, isLong, ints, intLits);
+      return new Values(row, highs, isNull, lits, isLong, ints, intLits, zones);
     }
 
     long[] row() {
@@ -429,7 +438,7 @@ public final class VarkaGuardSpecs {
       Optional<BigInteger> cached = values.get(node);
       if (cached == null) {
         if (isLong) {
-          var v = VarkaReference.mixedValue(node, row, isNull, intLits, lits, highs);
+          var v = VarkaReference.mixedValue(node, row, isNull, intLits, lits, highs, zones);
           cached = v.isPresent() ? Optional.of(BigInteger.valueOf(v.getAsLong()))
               : Optional.empty();
         } else {
@@ -446,7 +455,7 @@ public final class VarkaGuardSpecs {
       Optional<Boolean> cached = holds.get(cond);
       if (cached == null) {
         cached = Optional.of(isLong
-            ? VarkaReference.mixedCond(cond, row, isNull, intLits, lits, highs).isTrue()
+            ? VarkaReference.mixedCond(cond, row, isNull, intLits, lits, highs, zones).isTrue()
             : VarkaReference.cond(cond, ints, isNull, intLits).isTrue());
         holds.put(cond, cached);
       }
@@ -856,7 +865,7 @@ public final class VarkaGuardSpecs {
           WidenDecimal _, VarkaDecimalNodes.InterleaveDecimal _, CanonicalFloat _, CanonicalBits _,
           HashStep _, VarkaLeafNodes.WordConst _, VarkaDecimalNodes.WideMul _,
           VarkaDecimalNodes.ScaleDown _, VarkaDecimalNodes.PairMul _,
-          VarkaZoneNodes.ToLocal _ ->
+          VarkaZoneNodes.ToLocal _, VarkaZoneNodes.ToInstant _, VarkaZoneNodes.ToInstantKept _ ->
           throw new IllegalArgumentException("no guard spec for " + reason + " on " + node);
     };
   }
