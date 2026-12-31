@@ -1,0 +1,180 @@
+int split u < 900 AND residual, keeps 90% of non-null rows, no nulls: fuses the conjuncts that read a value on the varka on arm, so it times a kernel there, the copy of the rows it keeps, and the row path's residual filter over them
+int split u < 100 AND residual, keeps 10% of non-null rows, no nulls: fuses the conjuncts that read a value on the varka on arm, so it times a kernel there, the copy of the rows it keeps, and the row path's residual filter over them
+long split lu < 900 AND residual, keeps 90% of non-null rows, no nulls: fuses the conjuncts that read a value on the varka on arm, so it times a kernel there, the copy of the rows it keeps, and the row path's residual filter over them
+long split lu < 100 AND residual, keeps 10% of non-null rows, no nulls: fuses the conjuncts that read a value on the varka on arm, so it times a kernel there, the copy of the rows it keeps, and the row path's residual filter over them
+int split u < 900 AND residual, keeps 90% of non-null rows, three columns out, no nulls: fuses the conjuncts that read a value on the varka on arm, so it times a kernel there, the copy of the rows it keeps, and the row path's residual filter over them
+u < 900 alone, control, fuses whole, no nulls: fuses whole on the varka on arm, so it times a kernel there, not the row path
+int split u_n < 900 AND residual, keeps 90% of non-null rows, one row in ten null: fuses the conjuncts that read a value on the varka on arm, so it times a kernel there, the copy of the rows it keeps, and the row path's residual filter over them
+int split u_n < 100 AND residual, keeps 10% of non-null rows, one row in ten null: fuses the conjuncts that read a value on the varka on arm, so it times a kernel there, the copy of the rows it keeps, and the row path's residual filter over them
+long split lu_n < 900 AND residual, keeps 90% of non-null rows, one row in ten null: fuses the conjuncts that read a value on the varka on arm, so it times a kernel there, the copy of the rows it keeps, and the row path's residual filter over them
+long split lu_n < 100 AND residual, keeps 10% of non-null rows, one row in ten null: fuses the conjuncts that read a value on the varka on arm, so it times a kernel there, the copy of the rows it keeps, and the row path's residual filter over them
+int split u_n < 900 AND residual, keeps 90% of non-null rows, three columns out, one row in ten null: fuses the conjuncts that read a value on the varka on arm, so it times a kernel there, the copy of the rows it keeps, and the row path's residual filter over them
+u_n < 900 alone, control, fuses whole, one row in ten null: fuses whole on the varka on arm, so it times a kernel there, not the row path
+================================================================================================
+int split u < 900 AND residual, keeps 90% of non-null rows, no nulls
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+Unknown processor
+int split u < 900 AND residual, keeps 90% of non-null rows, no nulls over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                                                     108            110           1         18.6          53.8       1.0X
+varka on                                                                                                       119            121           2         16.8          59.4       0.9X
+
+
+================================================================================================
+int split u < 100 AND residual, keeps 10% of non-null rows, no nulls
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+Unknown processor
+int split u < 100 AND residual, keeps 10% of non-null rows, no nulls over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                                                      83             84           1         24.0          41.7       1.0X
+varka on                                                                                                        34             36           2         59.6          16.8       2.5X
+
+
+================================================================================================
+long split lu < 900 AND residual, keeps 90% of non-null rows, no nulls
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+Unknown processor
+long split lu < 900 AND residual, keeps 90% of non-null rows, no nulls over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                                                       103            104           1         19.4          51.7       1.0X
+varka on                                                                                                         118            119           1         17.0          58.9       0.9X
+
+
+================================================================================================
+long split lu < 100 AND residual, keeps 10% of non-null rows, no nulls
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+Unknown processor
+long split lu < 100 AND residual, keeps 10% of non-null rows, no nulls over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                                                        81             81           0         24.8          40.4       1.0X
+varka on                                                                                                          35             37           2         56.4          17.7       2.3X
+
+
+================================================================================================
+int split u < 900 AND residual, keeps 90% of non-null rows, three columns out, no nulls
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+Unknown processor
+int split u < 900 AND residual, keeps 90% of non-null rows, three columns out, no nulls over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                                                                        118            119           1         17.0          58.8       1.0X
+varka on                                                                                                                          123            124           1         16.3          61.4       1.0X
+
+
+================================================================================================
+u < 900 alone, control, fuses whole, no nulls
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+Unknown processor
+u < 900 alone, control, fuses whole, no nulls over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+------------------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                               78             78           0         25.6          39.0       1.0X
+varka on                                                                                 33             35           2         59.8          16.7       2.3X
+
+
+================================================================================================
+residual AND u IS NOT NULL, control, row path, no nulls
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+Unknown processor
+residual AND u IS NOT NULL, control, row path, no nulls over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+----------------------------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                                        103            103           0         19.5          51.3       1.0X
+varka on                                                                                          103            104           1         19.4          51.6       1.0X
+
+
+================================================================================================
+int split u_n < 900 AND residual, keeps 90% of non-null rows, one row in ten null
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+Unknown processor
+int split u_n < 900 AND residual, keeps 90% of non-null rows, one row in ten null over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                                                                  106            107           1         18.9          52.9       1.0X
+varka on                                                                                                                    106            107           1         18.9          52.9       1.0X
+
+
+================================================================================================
+int split u_n < 100 AND residual, keeps 10% of non-null rows, one row in ten null
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+Unknown processor
+int split u_n < 100 AND residual, keeps 10% of non-null rows, one row in ten null over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                                                                   77             77           0         26.0          38.4       1.0X
+varka on                                                                                                                     29             31           2         68.7          14.5       2.6X
+
+
+================================================================================================
+long split lu_n < 900 AND residual, keeps 90% of non-null rows, one row in ten null
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+Unknown processor
+long split lu_n < 900 AND residual, keeps 90% of non-null rows, one row in ten null over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                                                                    101            101           1         19.8          50.4       1.0X
+varka on                                                                                                                      107            109           1         18.7          53.5       0.9X
+
+
+================================================================================================
+long split lu_n < 100 AND residual, keeps 10% of non-null rows, one row in ten null
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+Unknown processor
+long split lu_n < 100 AND residual, keeps 10% of non-null rows, one row in ten null over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                                                                     76             77           0         26.2          38.2       1.0X
+varka on                                                                                                                       31             32           2         64.3          15.6       2.5X
+
+
+================================================================================================
+int split u_n < 900 AND residual, keeps 90% of non-null rows, three columns out, one row in ten null
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+Unknown processor
+int split u_n < 900 AND residual, keeps 90% of non-null rows, three columns out, one row in ten null over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                                                                                     116            117           1         17.2          58.2       1.0X
+varka on                                                                                                                                       116            117           0         17.2          58.2       1.0X
+
+
+================================================================================================
+u_n < 900 alone, control, fuses whole, one row in ten null
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+Unknown processor
+u_n < 900 alone, control, fuses whole, one row in ten null over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+-------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                                            78             79           1         25.7          39.0       1.0X
+varka on                                                                                              40             41           1         50.1          20.0       2.0X
+
+
+================================================================================================
+residual AND u_n IS NOT NULL, control, row path, one row in ten null
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+Unknown processor
+residual AND u_n IS NOT NULL, control, row path, one row in ten null over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                                                      99            100           0         20.1          49.7       1.0X
+varka on                                                                                                       100            101           0         20.0          50.1       1.0X
+
+
