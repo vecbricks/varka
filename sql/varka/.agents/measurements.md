@@ -13,7 +13,8 @@ regenerates one benchmark at both vector widths, refuses a busy machine, writes
 the narrow run to a committed `-128bit-results.txt` companion and a provenance
 sidecar (commit, JDK, kernel, CPU, load), and ends by diffing the wide file
 against the committed one. `dev/varka_bench_diff.py` is that diff on its own:
-before/after between two files or against a git revision, or A/B pairs inside
+before/after between two files, or a file and a git revision, of one CPU class (else
+it exits 3), with the age of the pair, or A/B pairs inside
 one file (`--within FILE --ab "label A" "label B"`), controls listed first.
 Read the controls before anything else: a run whose scalar anchors are flat but
 whose earliest sections all dropped was started on a machine still hot from a
@@ -43,8 +44,8 @@ by their medians, not one stack position: with the same machine code a kernel's 
 some stack depths on AVX2, with the same code").
 
 To dispatch `benchmark.yml` for a runner results file: `skills/benchmarking.md`, "Start here",
-points 1 and 2 (the `expected-cpu` check and `varka-bench-cpu-retry.yml`'s reruns, the provenance
-file, the file names). A run lands in the committed files through
+points 1 and 2 (the file names, the CPU class a run is named by, the provenance file, and when a
+CPU is pinned: only for a claim against a number stored from that CPU). A run lands in the committed files through
 `dev/varka_bench_sections.py`: `place` names the run's files by the CPU that measured them and
 splices the named `sections` into that class's file in the workflow itself, and `splice OLD NEW --sections ...` does it by hand for a run that came back as
 an artifact (the script's header; `plans/m8/VARKA-597.md` 4 and 11.5 are worked cases).

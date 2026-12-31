@@ -264,3 +264,27 @@ spark row path (varka off)                                                      
 varka on                                                                                                    11             13           3        186.4           5.4       6.7X
 
 
+================================================================================================
+INTERVAL YEAR TO MONTH CAST(ym AS DECIMAL(10, 2)), no nulls
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+INTERVAL YEAR TO MONTH CAST(ym AS DECIMAL(10, 2)), no nulls over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+--------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                                            105            109           5         19.1          52.4       1.0X
+varka on                                                                                              105            110           5         19.1          52.3       1.0X
+
+
+================================================================================================
+INTERVAL YEAR TO MONTH CAST(ym AS DECIMAL(10, 2)), one row in ten null
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+INTERVAL YEAR TO MONTH CAST(ym AS DECIMAL(10, 2)), one row in ten null over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                                                       104            109          17         19.2          52.0       1.0X
+varka on                                                                                                         104            107           3         19.2          52.2       1.0X
+
+

@@ -1328,8 +1328,8 @@ public final class VarkaIrGrammar {
           return switch (rnd.nextInt(3)) {
             case 0 -> new Gen(new IntArith(IntOp.ADD, mode(safe), a.node(), b.node()), sumBound);
             case 1 -> new Gen(new IntArith(IntOp.SUB, mode(safe), a.node(), b.node()), sumBound);
-            // A checked multiply has no int-lane overflow test at all, so the compiler
-            // declines one and the emitter refuses one: WRAP is the only mode that exists.
+            // WRAP only here: the checked multiply's draws are owed (VARKA-95.md 10), in a
+            // sequence of their own seed so that they do not move the committed blocks.
             default -> new Gen(new IntArith(IntOp.MUL, Overflow.WRAP, a.node(), b.node()),
                 satMul(a.bound(), b.bound()));
           };

@@ -79,11 +79,11 @@ VARKA-68 also admits the algebra whose operands and result are both intervals:
 and, in `ADD_MONTHS`' month-count position, `d - ym_col`. None of these has a
 wrapping form - Spark computes every one with `addExact`, `subtractExact`,
 `negateExact` or `multiplyExact` whatever the session's ANSI mode - so the check
-is unconditional and only a compile-time bound takes it off. A checked `*` has
-no int-lane overflow test, so `ym * k` fuses only where the bound proves it safe
-and is residual otherwise, exactly as VARKA-63's int multiply is (the twelve of
-`make_ym_interval` is a constant, so a range of the years stands for the test);
-`abs` is not an
+is unconditional and only a compile-time bound takes it off. A checked int `*`
+keeps its check through the high-word test (VARKA-95), but the interval `*` does
+not take it, so `ym * k` fuses only where the bound proves it safe and is
+residual otherwise (the twelve of `make_ym_interval` is a constant, so a range of
+the years stands for the test); `abs` is not an
 op the IR has but the blend `if (ym < 0) -ym else ym`, whose negation arm alone
 can condemn a batch. In the `try_` form the operation's own error nulls the lane
 instead: `try_add` and `try_subtract` of two intervals of one kind, `try_multiply`
@@ -247,10 +247,12 @@ widens to a sub-day interval and becomes timestamp arithmetic instead:
   leaves the difference unbounded and the check in place. Both of those rest on
   the stored-date contract below, which nothing enforces at ingestion: a date
   column holding a day outside 0001..9999 can carry a bound that is not true of
-  it. A checked multiply whose operands carry no such bound declines: an
-  int32 lane has no cheap overflow test for `*`, so it stays on the row engine
-  rather than wrapping silently. `DIV` and `%` are not lowered; the 64-bit,
-  narrow and floating arithmetic are families of their own (What fuses, by type).
+  it. A checked int multiply without such a bound fuses with its check: the
+  product's high word, from two long multiplies of the operands' halves, is
+  compared with the low word's sign (VARKA-95). A checked year-month interval
+  multiply without such a bound declines. `DIV` and `%` are not lowered; the
+  64-bit, narrow and floating arithmetic are families of their own (What fuses,
+  by type).
 * Common subtrees shared *across* outputs are computed once per lane group
   (DAG-CSE), which no per-row engine can keep in a vector register.
 
@@ -312,12 +314,12 @@ A form is *fused* where the compiler fuses it at emit level 2, the level an x86 
 | `BooleanType` (`bool`) | bitmap | 40 | 32 | 3 | plumbing 2, semantics 3 | 0 | 45 |
 | `ByteType` (`byte`) | BYTE, INT | 80 | 65 | 0 | semantics 15 | 0 | 73 |
 | `ShortType` (`short`) | SHORT, INT | 80 | 65 | 0 | semantics 15 | 0 | 71 |
-| `IntegerType` (`int`) | INT | 99 | 81 | 0 | semantics 18 | 0 | 159 |
-| `LongType` (`bigint`) | LONG | 90 | 73 | 3 | semantics 14 | 0 | 132 |
+| `IntegerType` (`int`) | INT | 99 | 82 | 0 | semantics 17 | 0 | 164 |
+| `LongType` (`bigint`) | LONG | 90 | 73 | 3 | semantics 14 | 0 | 133 |
 | `FloatType` (`float`) | FLOAT | 65 | 51 | 3 | plumbing 1, semantics 10 | 0 | 82 |
 | `DoubleType` (`double`) | DOUBLE | 101 | 87 | 3 | semantics 11 | 0 | 136 |
 | `DecimalType` (`dec`) | LONG, words per value: 1 to precision 18, 2 to precision 38 | 71 | 29 | 19 | plumbing 1, semantics 22 | 3 | 222: 108 to precision 18, 114 at precision 19 to 38 |
-| `DateType` (`date`) | INT | 66 | 56 | 2 | semantics 8 | 0 | 130 |
+| `DateType` (`date`) | INT | 66 | 56 | 2 | semantics 8 | 0 | 131 |
 | `TimestampNTZType` (`ntz`) | LONG | 63 | 61 | 2 |  | 0 | 96 |
 | `TimeType` (`time`) | LONG | 52 | 47 | 3 | semantics 2 | 0 | 63 |
 | `YearMonthIntervalType` (`ym`) | INT | 54 | 50 | 1 | semantics 3 | 0 | 59 |
@@ -656,9 +658,10 @@ off the masks it already computes. Spark's default optimizer
 or a negation into null tests on its operands, so `(d < d2) IS NULL` reaches
 Varka as `d IS NULL OR d2 IS NULL`; a test over an equality, a conjunction or
 a disjunction reaches it as written. And a checked
-multiply fuses only where a bound proves it cannot overflow, which is why the
-multiply rows below are written over a calendar field rather than over a plain
-column.
+year-month interval or `BIGINT` multiply fuses only where a bound proves it
+cannot overflow, which is why those rows below are written over a calendar
+field rather than over a plain column; a checked int `*` fuses over a plain
+column with its check (VARKA-95).
 
 The *Domain* column is filled for a row whose kernel can decline a batch: the
 predicate, over the row's columns, inside which the kernel answers. Outside it
@@ -790,7 +793,11 @@ The *Switches* column names the family switches that keep the row off Varka, eac
 |---|---|---|---|---|
 | `i + 1` | `intArithmetic` | `i < 2147483647` | checked under ANSI; the legacy mode wraps as Spark does and declines nothing | vector |
 | `i - 1` | `intArithmetic` | `i > -2147483648` | checked under ANSI | vector |
-| `year(d) * 2` | `calendar`, `intArithmetic` | `unix_date(d) BETWEEN -719162 AND 2932896` | a multiply is checked, and only bounded operands take the check off: `i * 2` over a bare int column declines | vector |
+| `year(d) * 2` | `calendar`, `intArithmetic` | `unix_date(d) BETWEEN -719162 AND 2932896` | a multiply is checked, and bounded operands take the check off | vector |
+| `i * 3` | `intArithmetic` | `if(i IS NULL, NULL, try_multiply(i, 3) IS NOT NULL)` | the checked multiply over an unbounded column (VARKA-95): the product's high word, from long lanes, against the low word's sign; an overflowing lane declines its batch under ANSI | vector |
+| `i * i` | `intArithmetic` | `if(i IS NULL, NULL, try_multiply(i, i) IS NOT NULL)` | two columns, the same test | vector |
+| `try_multiply(i, i)` | `intArithmetic` |  | an overflowing lane is null, so the kernel declines nothing | vector |
+| `datediff(d2, d) * i` | `calendar`, `intArithmetic` | `unix_date(d) BETWEEN -719162 AND 2932896 AND unix_date(d2) BETWEEN -719162 AND 2932896 AND (if(d IS NULL OR d2 IS NULL OR i IS NULL, NULL, try_multiply(datediff(d2, d), i) IS NOT NULL))` | a bounded day count by an unbounded column keeps the check | vector |
 | `-i` | `intArithmetic` | `i > -2147483648` | checked under ANSI | vector |
 | `try_abs(i)` | `intArithmetic` |  | NULL on `Int.MinValue`, the one input whose absolute value overflows, in every mode; the kernel declines nothing | vector |
 | `try_negative(i)` | `intArithmetic` |  | NULL on `Int.MinValue` in every mode | vector |
@@ -831,6 +838,7 @@ The *Switches* column names the family switches that keep the row off Varka, eac
 | `l + l2` | `intArithmetic` | `if(l IS NULL OR l2 IS NULL, NULL, try_add(l, l2) IS NOT NULL)` | checked under ANSI at 64 bits; the legacy mode wraps as Spark does | not emitted: a checked operation on a 64-bit lane, on an x86 host whose 64-bit species have two lanes or fewer: its overflow test is a long-lane mask, which C2 does not lower there, so the kernel would run the Vector API's Java fallback |
 | `l - l2` | `intArithmetic` | `if(l IS NULL OR l2 IS NULL, NULL, try_subtract(l, l2) IS NOT NULL)` | checked subtraction at 64 bits | not emitted: a checked operation on a 64-bit lane, on an x86 host whose 64-bit species have two lanes or fewer: its overflow test is a long-lane mask, which C2 does not lower there, so the kernel would run the Vector API's Java fallback |
 | `l + 1` | `intArithmetic` | `l < 9223372036854775807` | a literal does not bound a bigint column, so the check stays | not emitted: a checked operation on a 64-bit lane, on an x86 host whose 64-bit species have two lanes or fewer: its overflow test is a long-lane mask, which C2 does not lower there, so the kernel would run the Vector API's Java fallback |
+| `CAST(i * i AS BIGINT) + l` | `intArithmetic` | `if(i IS NULL OR l IS NULL, NULL, try_add(CAST(try_multiply(i, i) AS BIGINT), l) IS NOT NULL)` | the checked int multiply in a kernel driven at the long lane, which computes one part of the product's high word (VARKA-95) | not emitted: a checked operation on a 64-bit lane, on an x86 host whose 64-bit species have two lanes or fewer: its overflow test is a long-lane mask, which C2 does not lower there, so the kernel would run the Vector API's Java fallback |
 | `CAST(i AS BIGINT) * 1000L` | `intArithmetic` |  | a widened int times a literal cannot leave the long, so the multiply fuses with no check; `l * 3` over a bigint column declines | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
 | `-l` | `intArithmetic` | `l > -9223372036854775808` | negation raises on Long.MinValue only | not emitted: a checked operation on a 64-bit lane, on an x86 host whose 64-bit species have two lanes or fewer: its overflow test is a long-lane mask, which C2 does not lower there, so the kernel would run the Vector API's Java fallback |
 | `try_abs(l)` | `intArithmetic` |  | NULL on `Long.MinValue` in every mode | not emitted: a checked operation on a 64-bit lane, on an x86 host whose 64-bit species have two lanes or fewer: its overflow test is a long-lane mask, which C2 does not lower there, so the kernel would run the Vector API's Java fallback |
@@ -2416,15 +2424,15 @@ operands (a row counts once for each type it reads):
 
 | Type | Rows | refinement | rendered | proof | exhaustive | owed | differential |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| `bigint` | 150 | 0 | 0 | 11 | 0 | 2 | 137 |
+| `bigint` | 151 | 0 | 0 | 11 | 0 | 2 | 138 |
 | `bool` | 44 | 0 | 0 | 1 | 14 | 0 | 29 |
 | `byte` | 73 | 0 | 0 | 1 | 0 | 10 | 62 |
-| `date` | 179 | 17 | 0 | 0 | 1 | 0 | 161 |
+| `date` | 180 | 17 | 0 | 0 | 1 | 0 | 162 |
 | `dec` | 234 | 1 | 52 | 78 | 1 | 0 | 102 |
 | `double` | 152 | 0 | 0 | 1 | 12 | 0 | 139 |
 | `dt` | 71 | 2 | 0 | 11 | 0 | 0 | 58 |
 | `float` | 83 | 0 | 0 | 0 | 0 | 0 | 83 |
-| `int` | 251 | 14 | 0 | 8 | 6 | 1 | 222 |
+| `int` | 256 | 14 | 0 | 8 | 6 | 1 | 227 |
 | `ltz` | 112 | 0 | 0 | 5 | 0 | 0 | 107 |
 | `ntz` | 96 | 0 | 0 | 13 | 0 | 0 | 83 |
 | `short` | 71 | 0 | 0 | 1 | 0 | 10 | 60 |
@@ -2829,10 +2837,10 @@ attributes alone did not answer:
   for a column that is not an integer one (`ByteType` and `ShortType` ones
   fuse since VARKA-329), "day offset is not a foldable literal,
   an integer column or int arithmetic" for anything else (e.g. `i % 7`, since
-  the offset admits only `+`, `-`, `*` and a negation). Since VARKA-63, "checked int multiply whose operands
-  do not rule out overflow" names an ANSI or TRY `*` the compile-time bound
-  cannot prove safe - which since VARKA-68 is also how an unbounded `ym * k`
-  reports, the interval multiply being that same node - and "day offset
+  the offset admits only `+`, `-`, `*` and a negation). "Checked year-month interval multiply whose operands
+  do not rule out overflow" names an unbounded `ym * k` (VARKA-68), the one
+  checked int-lane `*` that declines, since an int `*` keeps its check through
+  the high-word test (VARKA-95) - and "day offset
   arithmetic that lowers to a node the offset
   position does not take" names arithmetic in a `date_add`/`date_sub` offset
   that lowers to something other than an arithmetic node - `weekday(d) + 1`,

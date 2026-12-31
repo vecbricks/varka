@@ -278,6 +278,10 @@ an idle machine and refuse a busy one.
   than Spark's row path and are not on `sql/varka/ci/never-slower.tsv`, and which to time again.
   `lint` checks that list and `never-slower-compositions.tsv` beside it. `[no JVM]`
   `dev/varka_never_slower.py check --width 128 RESULTS...`
+- `dev/varka_never_slower_ci.py`: the steps of the nightly never-slower gate
+  (`.github/workflows/varka-never-slower.yml`): which shards run, on which CPU (`WANTED_CPU`), a
+  shard's JVMs and the run's report. `[java]` for `run`, on a build that exists.
+  `dev/varka_never_slower_ci.py plan --plant "date_add(d, 3)"`
 - `dev/varka_bench_repeat.sh`: run a class N times with nothing changed, to learn its own
   spread; `--band` writes the committed band file. `[sbt]`
   `dev/varka_bench_repeat.sh catalyst VarkaEmitterParityBenchmark 3`
@@ -308,10 +312,16 @@ an idle machine and refuse a busy one.
   whose bits differ from stock's (`run-all` needs `--values-dir`, `summarize` needs
   `--exactness`; `exactness` is the diff step). `[java]`
   `dev/varka_accel_bench.py run-all --help`
+- `dev/varka_nanos_costs.py`: which form of a nanosecond timestamp is the default for each class of
+  operation (VARKA-662): `table` writes the cost table from the JMH results files of
+  `vecbricks/vechrono`, two runs a vector width, and refuses a loop that allocated, `check` holds the committed table to them, and
+  `rule` prints the defaults. `[no JVM]`
+  `dev/varka_nanos_costs.py table origin/main:bench/results/<file> ...`
 - `dev/varka_canary/`: the Java probes and the per-host baselines that
   `dev/varka_bench_canary.sh` and `dev/varka_datapath.sh` run and read. `[data]`
 - `dev/varka_datapath.sh`: describe this machine, measure its vector datapath, and fail if it
-  is not the CPU asked for. The benchmark workflow's CPU check. `[java]`
+  is not the CPU asked for. The benchmark workflow's CPU check; `--cpu` prints the CPU's name
+  alone, with no JDK. `[java]`
   `dev/varka_datapath.sh --require any --expected-cpu MODEL`
 - `dev/varka_bench_cpu_retry.py`: rerun a benchmark workflow run whose only failures are the
   CPU check, up to a cap. A workflow's job. `[no JVM]` needs GitHub.
