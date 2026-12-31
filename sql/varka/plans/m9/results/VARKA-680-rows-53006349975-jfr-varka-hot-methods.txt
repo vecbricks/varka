@@ -1,0 +1,30 @@
+
+                                                                         Java Methods that Execute the Most
+
+Method                                                                                                                                                              Samples Percent
+------------------------------------------------------------------------------------------------------------------------------------------------------------------- ------- -------
+org.apache.spark.sql.catalyst.expressions.GeneratedClass$GeneratedIteratorForCodegenStage1.project_doConsume_0$(...)                                                  2,593  19.18%
+org.apache.spark.sql.catalyst.expressions.GeneratedClass$GeneratedIteratorForCodegenStage1.project_doConsume_0$(...)                                                  2,584  19.11%
+scala.collection.convert.JavaCollectionWrappers$JIteratorWrapper.hasNext()                                                                                              851   6.29%
+scala.collection.convert.JavaCollectionWrappers$JIteratorWrapper.next()                                                                                                 385   2.85%
+org.apache.spark.util.CompletionIterator.hasNext()                                                                                                                      276   2.04%
+org.apache.spark.sql.vectorized.ColumnarBatch$1.hasNext()                                                                                                               255   1.89%
+scala.collection.Iterator$$anon$10.hasNext()                                                                                                                            172   1.27%
+org.apache.spark.sql.vectorized.ColumnarBatch$1.next()                                                                                                                  160   1.18%
+org.apache.arrow.vector.BaseFixedWidthVector.isSet(int)                                                                                                                 129   0.95%
+scala.runtime.ScalaRunTime$.array_apply(Object, int)                                                                                                                    117   0.87%
+org.apache.spark.sql.catalyst.expressions.GeneratedClass$SpecificUnsafeProjection.apply(InternalRow)                                                                    117   0.87%
+org.apache.arrow.memory.ArrowBuf.refCnt()                                                                                                                               105   0.78%
+org.apache.spark.sql.execution.arrow.ArrowFieldWriter.getSizeInBytes()                                                                                                  103   0.76%
+org.apache.spark.util.Utils$.getIteratorSize(Iterator)                                                                                                                  102   0.75%
+org.apache.spark.sql.catalyst.expressions.codegen.UnsafeRowWriter.zeroOutNullBytes()                                                                                    100   0.74%
+scala.collection.Iterator$$anon$9.hasNext()                                                                                                                              98   0.72%
+scala.collection.Iterator$$anon$10.next()                                                                                                                                97   0.72%
+org.apache.arrow.memory.BufferLedger.getRefCount()                                                                                                                       96   0.71%
+org.apache.spark.util.CompletionIterator.next()                                                                                                                          89   0.66%
+org.apache.spark.sql.vectorized.ColumnarBatchRow.isNullAt(int)                                                                                                           84   0.62%
+org.apache.spark.sql.vectorized.ColumnarBatch$1.next()                                                                                                                   83   0.61%
+sun.misc.Unsafe.putLong(Object, long, long)                                                                                                                              82   0.61%
+org.apache.spark.sql.catalyst.expressions.codegen.BufferHolder.getBuffer()                                                                                               81   0.60%
+org.apache.spark.sql.catalyst.expressions.GeneratedClass$SpecificUnsafeProjection.apply(Object)                                                                          79   0.58%
+org.apache.arrow.memory.util.MemoryUtil.copyToMemory(byte[], long, long, long)                                                                                           72   0.53%

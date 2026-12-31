@@ -226,3 +226,17 @@ of this benchmark at 2 million rows is read as a change of a kernel.
 
 The query of prediction 3 is on the scratch commits alone. `VarkaThroughputBenchmark` on master has
 no case for `year(date_add(d, i))`.
+
+### 6.6 The row is closed, 31 December 2026
+
+Section 6 left the row open over the two rows of 6.5. Its "Done when" asks for three things, and
+master has them: no kernel answers a wrapped day, the `try_` forms answer Spark's NULLs (section 5's
+tests), and the pair on the EPYC 7763 is read against section 4.
+
+Section 4 also said that a real slowdown past its predictions is this row's to remove, and none was
+removed. `date_add` by a literal is probably slower: it lost at 128 bits in both readings, and in the
+last pairs every JVM of the head was slower than every JVM of the base at both widths (6.2). What is
+not known is how much of that is this row's, since the pairs hold every change merged between their
+two commits, and most Varka rows moved with it at the default width. A pair of this change alone,
+over the larger table that `VARKA-812.md` 9 asks for and with a case for `year(date_add(d, i))`,
+would settle it. Row 874, filed the same day, holds that run and what follows from it.

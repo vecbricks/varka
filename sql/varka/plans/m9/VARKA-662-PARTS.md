@@ -24,7 +24,7 @@ names each class's default by host and width.
 | 662a | vechrono | the study's data, its loops in R1 and R2, and their test (section 5, the full sheet) | nothing | about 950 |
 | 662b | vechrono | the loops in R3 and R4, and the other conversions (6.1) | 662a | about 850 |
 | 662c | vechrono | the readings: six dispatches and their files, by the lead (6.2) | 662b | results only |
-| 662d | varka | the proofs of the conversions and of the guards (6.3) | nothing | about 20 |
+| 662d | varka | the proofs of the conversions and of the guards (6.3) | nothing | about 450 |
 | 662e | varka | the cost table's tool, the table, the rule's outcome, the row's close (6.4) | 662c for the table; its tool can be written after 662a | about 600 |
 
 Five parts where there were eleven, and 74 loops where there were 322. **662a and 662d can start
@@ -557,52 +557,36 @@ reason that is not the form's (section 7, item 3). The six files are measured ag
 of `main` that has the loops as vechrono's issue 125 writes them. They must have no fallback at
 all.
 
-### 6.3 Part 662d: the proofs (varka, now)
+### 6.3 Part 662d: the proofs (varka): built on `varka-662d-r`
 
-`sql/varka/proofs/nanos_representations.smt2` (34 checks: the equalities of 4.9, the order and the
-equality of each form), `nanos_guards.smt2` (30 checks: the guards of 4.3) and `nanos_less.smt2` (2
-checks), and a row each in the folder's `README.md`, "kept by": hand. `decimal_sum_chunk.smt2` is
-the precedent of a hand-kept proof that no kernel reads yet. The scripts that wrote them are not
-committed.
+*29 December 2026.* `sql/varka/proofs/nanos_representations.smt2` (34 checks: the equalities of
+4.9, the order and the equality of each form), `nanos_guards.smt2` (30 checks: the guards of 4.3)
+and `nanos_less.smt2` (4 checks: the `less` with no mask of section 5), each under Z3 and cvc5 as
+expected, and a row each in the folder's `README.md`.
 
-- **Title:** `[VARKA-662] Prove the conversions between the nanosecond forms`. **Builder:** Claude
-  Opus. `dev/varka_task_new.sh --part` reads `VARKA-662.md` alone, so the worktree is made by hand:
-  `git worktree add --no-track -b varka-662d-proofs ../varka-662d-proofs origin/master`.
-- The files come from appendices A, B and J of `VARKA-662.md` by 5.0's command, into a scratch
-  directory, then `python3 varka_nanos_spike_proofs.py write <dir>`. Their SHA-256 are in 5.8.
-  `nanos_divisions.smt2` is left out.
-- One edit in each of the two: the header's line "Written by dev/varka_nanos_spike_proofs.py. DO
-  NOT EDIT: change the script." becomes "Kept by hand (VARKA-662)."; and the guards' header loses
-  its sentence about `dev/varka_nanos_spike.py`, which is not committed.
-- A third file, `nanos_less.smt2`, for the `less` with no mask of section 5. Over bit-vectors, as
-  `leap_hash.smt2` is, it holds the licence header, two lines that say what it proves, and
+**What differs from this section's first writing**, which had the files kept by hand:
 
-      (set-logic ALL)
-      (declare-const a (_ BitVec 64))
-      (declare-const a2 (_ BitVec 64))
-      (declare-const b (_ BitVec 64))
-      (declare-const b2 (_ BitVec 64))
-      (define-fun day () (_ BitVec 64) #x00004e94914f0000) ; 86400000000000
-      (define-fun zero () (_ BitVec 64) #x0000000000000000)
-      (define-fun before () Bool (or (bvslt a a2) (and (= a a2) (bvslt b b2))))
-      (define-fun borrow () (_ BitVec 64) (bvashr (bvsub b b2) #x000000000000003f))
-      (define-fun sign () (_ BitVec 64)
-        (bvor (bvand a (bvnot a2))
-              (bvand (bvnot (bvxor a a2)) (bvadd (bvsub a a2) borrow))))
-      (push)
-      (assert (and (bvsge b zero) (bvslt b day) (bvsge b2 zero) (bvslt b2 day)))
-      (assert (not (= (bvslt sign zero) before)))
-      (echo "the sign is set exactly where the pair is before the other: expect unsat")
-      (check-sat)
-      (pop)
-      (push)
-      (assert (not (= (bvslt sign zero) before)))
-      (echo "with any second words it is not: expect sat")
-      (check-sat)
-      (pop)
+- **They are rendered**, by `nanosRepresentations`, `nanosGuards` and `nanosLess` of
+  `VarkaProofFiles`, as every neighbour with a constant is, and `VarkaProofFilesSuite` holds them.
+  Each range is derived there from its unit and the ends of a long, not typed in. When row 699
+  gives a conversion its node, the range moves to the node and the renderer reads it. So 5.8's
+  SHA-256 are not these files': the header, the line breaks and `push 1` differ. Without comments,
+  whitespace and `push`/`pop`, the first two files are the scripts' output form by form.
+- **`nanosLess` has two checks more.** Of one word, with no borrow, the sign is exact: section 5's
+  `lessSign(a, a2)`, which row 699 needs for a value in R2 and the first writing left unproved. And
+  the difference of the second words in place of its sign is refuted, which is the first fault of
+  step 5.
+- **The second words stay under a day**, as first written, and not under the 2^47 that the Javadoc
+  of `lessSign` names: a day is what R1, R3 and R4 hold, and row 699 compares no other pair.
+- **The literal and the zone's offset** in the guards, 1:00:01.5 and minus eight hours, are the
+  study's numbers. The check of any two longs' sum is the one row 699 cites for its own.
 
-- Then `dev/varka_prove.sh --solver both` on each file, and `dev/varka_prove.sh --lint`. The row's
-  text opens with **Started** from this part on.
+**Planted faults**, each under both solvers: a range without its room for the second word fails
+E12's first check; a literal's last value one more fails its sum's check; a window from 0 in place
+of the smallest long fails the check that a wide window is not exact; the borrow without its shift
+fails the first check of `nanos_less.smt2`. No JVM ran: the files were written by a Python mirror of
+the three methods, which reproduces the committed `zone_fold.smt2` byte for byte, so CI's
+`VarkaProofFilesSuite` is the first run of the renderer.
 
 ### 6.4 Part 662e: the cost table and the rule (varka)
 

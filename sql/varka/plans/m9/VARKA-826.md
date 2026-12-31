@@ -141,4 +141,56 @@ follows the width. Otherwise `MAGIC` stays and the reason is recorded.
 
 ## 9. Outcome
 
-Step 1 is built. Nothing is measured yet.
+Step 1 is built (#2412, #2554). Of step 2, the runs at 256 and 512 bits are committed (31 December
+2026) and the one at 128 bits is owed. `MAGIC` is still the default at every width.
+
+**The files.** The new sections are of commit `73cf9c64fb1`. Of the EPYC 7763 at 256 bits, run
+52580126214 adds its section to `VarkaEmitterParityBenchmark-jdk25-runner-7763-results.txt`, and run
+52580125572 is `-runner-epyc7763-2-results.txt`. The VARKA-313 table in both is one run's,
+38802778502 of commit `f9410266231`, which the provenance files no longer name: the second is a copy
+and not another repeat. Neither run kept the control of section 6, the `LocalDate` case. Run
+52580125361 is the whole class on an EPYC 9V45 at 512 bits, `-runner-epyc9v45-results.txt`. Runs
+52580125631 and 52580125445 were the ones at 128 bits: both drew another CPU than the 7763 and
+stopped before the benchmark.
+
+**The readings.** Time a row of `LOW_PRODUCT` against `MAGIC`, without nulls and with one row in
+seven null:
+
+| function | 7763, run 52580126214 | 7763, run 52580125572 | 9V45 |
+|---|---|---|---|
+| `dayofweek` | -27%, -42% | -40%, -42% | -31%, -30% |
+| `weekday` | -26%, -30% | -41%, -28% | -15%, 0% |
+| `next_day` | -28%, -31% | -45%, -34% | -13%, -14% |
+| `trunc` to a week | -29%, -40% | -43%, -34% | -33%, -30% |
+| `weekofyear` | -1%, -2% | -2%, -2% | -7%, -7% |
+
+**The predictions.**
+
+1. Fell on the 7763, by gaining more: 26% to 45% at 256 bits, 11 readings of 16 past the 30%
+   foreseen. 128 bits has no run.
+2. Fell on the 9V45: `dayofweek` and `trunc` gain more than 20%, `weekday` with nulls nothing.
+3. Holds: `weekofyear` gains 7% at most.
+4. Holds at 256 and 512 bits: no case is slower by 3%.
+
+**The rule.**
+
+- *At 256 bits* both runs meet its numbers. The default waits for the sweep of stack depths (risk 1).
+  Both forms move between the runs. Without nulls `MAGIC` differs by 23% to 31% on the four functions
+  (`dayofweek`: 3533.5 and 2865.6 M rows/s) and `LOW_PRODUCT` by 2%; with nulls `MAGIC` differs by 7%
+  at most and `LOW_PRODUCT` by 18% on `trunc` (5839.5 and 4937.1). The cause is not known: both runs
+  are of one commit, JDK and CPU model, and the stack effect is fixed by those
+  (`m8/VARKA-715.md` 2). Against the better `MAGIC` run `LOW_PRODUCT` still takes 26% to 29% less
+  time without nulls.
+- *At 512 bits* there is one run of the two it asks for, and `weekday` with nulls does not gain 5%.
+- *At 128 bits* nothing is known.
+
+**Left:** two runs at 128 bits on the 7763, the sweep at 256, a second run at 512, then the default
+by width with what risk 2 lists; and step 4. The repository has no copy or notes of *Hacker's
+Delight*, so the comparison needs the book, and the form is not called new until then.
+
+```
+run() { gh workflow run benchmark.yml -R vecbricks/varka --ref master -f create-commit=false \
+  -f generate-tpcds=false -f class="*.VarkaEmitterParityBenchmark" "$@"; }
+S="the week functions: two folds and a magic divide vs one fold and a low product (VARKA-826)"
+run -f expected-cpu="AMD EPYC 7763" -f extra-java-options=-XX:MaxVectorSize=16 -f sections="$S"
+```

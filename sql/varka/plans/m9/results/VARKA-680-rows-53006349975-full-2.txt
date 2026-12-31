@@ -1,0 +1,234 @@
+jvm	-Xmx4g -XX:MaxMetaspaceSize=1300m -Dspark.test.home=/home/runner/work/spark/spark -Dspark.testing=1 -Dspark.port.maxRetries=100 -Dspark.master.rest.enabled=false -Dspark.memory.debugFill=true -Dspark.ui.enabled=false -Dspark.ui.showConsoleProgress=false -Dspark.unsafe.exceptionOnMemoryLeak=true -Dspark.hadoop.hadoop.caller.context.enabled=true -Dhive.conf.validation=false -Dsun.io.serialization.extendedDebugInfo=false -Dderby.system.durability=test -ea -XX:ErrorFile=/home/runner/work/spark/spark/sql/core/target/hs_err_pid%p.log -Xmx4g -Xss4m -XX:MaxMetaspaceSize=1300m -XX:ReservedCodeCacheSize=128m -Dfile.encoding=UTF-8 -XX:+IgnoreUnrecognizedVMOptions -Dio.netty.tryReflectionSetAccessible=true -Dio.netty.allocator.type=pooled -Dio.netty.handler.ssl.defaultEndpointVerificationAlgorithm=NONE --sun-misc-unsafe-memory-access=allow --enable-native-access=ALL-UNNAMED -XX:+EnableDynamicAgentLoading -XX:-OmitStackTraceInFastThrow -Xms8g -Xmx8g -da -Dspark.memory.debugFill=false -XX:MaxVectorSize=32 -Djava.io.tmpdir=/home/runner/work/spark/spark/target/probe/tmp -Dlog4j2.configurationFile=/home/runner/work/spark/spark/target/probe/tmp/log4j2.properties -XX:ErrorFile=/home/runner/work/spark/spark/target/probe/hs_err_%p.log
+arrow	debug=null assertions=false bounds=true nullCheck=true
+arm	-	SELECT 1	off	7328565	9636568
+arm	-	SELECT 1	on	6970515	7984267
+check	date_add(d, 3)	varka: row node	same rows
+check	date_add(d, 3)	varka: columns, generated rows	same rows
+check	date_add(d, 3)	varka: columns, rows by the block	same rows
+arm	m10k	date_add(d, 3)	spark: scan to rows	25144987	25827290
+arm	m10k	date_add(d, 3)	spark: row path	42618355	43586281
+arm	m10k	date_add(d, 3)	spark: max	24293922	25004351
+arm	m10k	date_add(d, 3)	varka: scan to batches	6454088	6884551
+arm	m10k	date_add(d, 3)	varka: columns	7369953	7996036
+arm	m10k	date_add(d, 3)	varka: columns, row views	14885761	15429521
+arm	m10k	date_add(d, 3)	varka: columns, rows one at a time	29683285	30375597
+arm	m10k	date_add(d, 3)	varka: row node	45155435	46534791
+arm	m10k	date_add(d, 3)	varka: columns, generated rows	38960795	40418179
+arm	m10k	date_add(d, 3)	varka: max	41122599	42482444
+arm	m10k	date_add(d, 3)	varka: max, generated rows	18986350	19539964
+arm	m10k	date_add(d, 3)	varka: columns, rows by the block	17866228	18589193
+check	CAST(l AS TIMESTAMP)	varka: row node	same rows
+check	CAST(l AS TIMESTAMP)	varka: columns, generated rows	same rows
+check	CAST(l AS TIMESTAMP)	varka: columns, rows by the block	same rows
+arm	m10k	CAST(l AS TIMESTAMP)	spark: scan to rows	25891270	26846456
+arm	m10k	CAST(l AS TIMESTAMP)	spark: row path	43128752	43889476
+arm	m10k	CAST(l AS TIMESTAMP)	spark: max	25004537	25469298
+arm	m10k	CAST(l AS TIMESTAMP)	varka: scan to batches	6309574	6636569
+arm	m10k	CAST(l AS TIMESTAMP)	varka: columns	8222559	8607894
+arm	m10k	CAST(l AS TIMESTAMP)	varka: columns, row views	15833301	16267229
+arm	m10k	CAST(l AS TIMESTAMP)	varka: columns, rows one at a time	32604476	33232081
+arm	m10k	CAST(l AS TIMESTAMP)	varka: row node	47103903	47660425
+arm	m10k	CAST(l AS TIMESTAMP)	varka: columns, generated rows	40083945	40681580
+arm	m10k	CAST(l AS TIMESTAMP)	varka: max	43507064	44506108
+arm	m10k	CAST(l AS TIMESTAMP)	varka: max, generated rows	19431525	20133877
+arm	m10k	CAST(l AS TIMESTAMP)	varka: columns, rows by the block	19213412	19899490
+check	x / 3.0D	varka: row node	same rows
+check	x / 3.0D	varka: columns, generated rows	same rows
+check	x / 3.0D	varka: columns, rows by the block	same rows
+arm	m10k	x / 3.0D	spark: scan to rows	28621081	29631770
+arm	m10k	x / 3.0D	spark: row path	46295770	46755624
+arm	m10k	x / 3.0D	spark: max	25785380	26415352
+arm	m10k	x / 3.0D	varka: scan to batches	6391346	6696621
+arm	m10k	x / 3.0D	varka: columns	7627617	8121374
+arm	m10k	x / 3.0D	varka: columns, row views	15082081	15711322
+arm	m10k	x / 3.0D	varka: columns, rows one at a time	32127761	32836238
+arm	m10k	x / 3.0D	varka: row node	47238219	48043439
+arm	m10k	x / 3.0D	varka: columns, generated rows	40357630	41381513
+arm	m10k	x / 3.0D	varka: max	44923779	45849028
+arm	m10k	x / 3.0D	varka: max, generated rows	19300605	20382719
+arm	m10k	x / 3.0D	varka: columns, rows by the block	18773744	19270781
+check	dayofweek(d)	varka: row node	same rows
+check	dayofweek(d)	varka: columns, generated rows	same rows
+check	dayofweek(d)	varka: columns, rows by the block	same rows
+arm	m10k	dayofweek(d)	spark: scan to rows	31972164	32425590
+arm	m10k	dayofweek(d)	spark: row path	65232039	65921447
+arm	m10k	dayofweek(d)	spark: max	45622835	46098989
+arm	m10k	dayofweek(d)	varka: scan to batches	5895346	6303625
+arm	m10k	dayofweek(d)	varka: columns	6784946	7160635
+arm	m10k	dayofweek(d)	varka: columns, row views	13993274	14576159
+arm	m10k	dayofweek(d)	varka: columns, rows one at a time	32495839	33026690
+arm	m10k	dayofweek(d)	varka: row node	46310390	47149496
+arm	m10k	dayofweek(d)	varka: columns, generated rows	38093336	38770780
+arm	m10k	dayofweek(d)	varka: max	43064551	43838275
+arm	m10k	dayofweek(d)	varka: max, generated rows	18429328	18650678
+arm	m10k	dayofweek(d)	varka: columns, rows by the block	17322626	17634619
+check	coalesce(d9, d9s4)	varka: row node	same rows
+check	coalesce(d9, d9s4)	varka: columns, generated rows	same rows
+check	coalesce(d9, d9s4)	varka: columns, rows by the block	same rows
+arm	m10k	coalesce(d9, d9s4)	spark: scan to rows	48050239	48713090
+arm	m10k	coalesce(d9, d9s4)	spark: row path	74272448	74968235
+arm	m10k	coalesce(d9, d9s4)	spark: max	55287403	55790118
+arm	m10k	coalesce(d9, d9s4)	varka: scan to batches	8230011	8737830
+arm	m10k	coalesce(d9, d9s4)	varka: columns	13864608	14504079
+arm	m10k	coalesce(d9, d9s4)	varka: columns, row views	21328675	21984782
+arm	m10k	coalesce(d9, d9s4)	varka: columns, rows one at a time	74975409	75840910
+arm	m10k	coalesce(d9, d9s4)	varka: row node	89020830	89631481
+arm	m10k	coalesce(d9, d9s4)	varka: columns, generated rows	84137560	84900794
+arm	m10k	coalesce(d9, d9s4)	varka: max	92831384	93689486
+arm	m10k	coalesce(d9, d9s4)	varka: max, generated rows	54072728	54535907
+arm	m10k	coalesce(d9, d9s4)	varka: columns, rows by the block	25085934	25600046
+check	CAST(l AS DECIMAL(38, 4))	varka: row node	same rows
+check	CAST(l AS DECIMAL(38, 4))	varka: columns, generated rows	same rows
+arm	m10k	CAST(l AS DECIMAL(38, 4))	spark: scan to rows	32557235	33048946
+arm	m10k	CAST(l AS DECIMAL(38, 4))	spark: row path	93362885	94395566
+arm	m10k	CAST(l AS DECIMAL(38, 4))	spark: max	34954009	35300810
+arm	m10k	CAST(l AS DECIMAL(38, 4))	varka: scan to batches	6250562	6547124
+arm	m10k	CAST(l AS DECIMAL(38, 4))	varka: columns	7774242	8358577
+arm	m10k	CAST(l AS DECIMAL(38, 4))	varka: columns, row views	15116090	15883727
+arm	m10k	CAST(l AS DECIMAL(38, 4))	varka: columns, rows one at a time	114007460	114722378
+arm	m10k	CAST(l AS DECIMAL(38, 4))	varka: row node	134705870	135551949
+arm	m10k	CAST(l AS DECIMAL(38, 4))	varka: columns, generated rows	123948608	124981370
+arm	m10k	CAST(l AS DECIMAL(38, 4))	varka: max	174301714	175606407
+arm	m10k	CAST(l AS DECIMAL(38, 4))	varka: max, generated rows	80903742	81401227
+arm	one	date_add(d, 3)	spark: scan to rows	3772659	3978977
+arm	one	date_add(d, 3)	spark: row path	3940968	4207042
+arm	one	date_add(d, 3)	spark: max	3726217	3999341
+arm	one	date_add(d, 3)	varka: scan to batches	3341050	3575704
+arm	one	date_add(d, 3)	varka: columns	3938317	4151933
+arm	one	date_add(d, 3)	varka: columns, row views	4021583	4227558
+arm	one	date_add(d, 3)	varka: columns, rows one at a time	4424470	4680517
+arm	one	date_add(d, 3)	varka: row node	4528192	4792825
+arm	one	date_add(d, 3)	varka: columns, generated rows	4197114	4514544
+arm	one	date_add(d, 3)	varka: max	4589692	4867888
+arm	one	date_add(d, 3)	varka: max, generated rows	4066864	4300315
+arm	one	date_add(d, 3)	varka: columns, rows by the block	3965369	4316237
+arm	one	CAST(l AS TIMESTAMP)	spark: scan to rows	3746518	3926554
+arm	one	CAST(l AS TIMESTAMP)	spark: row path	3930889	4127868
+arm	one	CAST(l AS TIMESTAMP)	spark: max	3702152	3916500
+arm	one	CAST(l AS TIMESTAMP)	varka: scan to batches	3298777	3531032
+arm	one	CAST(l AS TIMESTAMP)	varka: columns	3910128	4118931
+arm	one	CAST(l AS TIMESTAMP)	varka: columns, row views	3966457	4193320
+arm	one	CAST(l AS TIMESTAMP)	varka: columns, rows one at a time	4383555	4649350
+arm	one	CAST(l AS TIMESTAMP)	varka: row node	4467118	4675287
+arm	one	CAST(l AS TIMESTAMP)	varka: columns, generated rows	4260773	4443553
+arm	one	CAST(l AS TIMESTAMP)	varka: max	4555685	4826561
+arm	one	CAST(l AS TIMESTAMP)	varka: max, generated rows	4103386	4272102
+arm	one	CAST(l AS TIMESTAMP)	varka: columns, rows by the block	3964166	4219994
+arm	one	x / 3.0D	spark: scan to rows	3698187	3929017
+arm	one	x / 3.0D	spark: row path	3858145	4004426
+arm	one	x / 3.0D	spark: max	3644463	3810980
+arm	one	x / 3.0D	varka: scan to batches	3282788	3403959
+arm	one	x / 3.0D	varka: columns	3777864	3972425
+arm	one	x / 3.0D	varka: columns, row views	3873261	4036265
+arm	one	x / 3.0D	varka: columns, rows one at a time	4284081	4429373
+arm	one	x / 3.0D	varka: row node	4371617	4550978
+arm	one	x / 3.0D	varka: columns, generated rows	4117305	4302936
+arm	one	x / 3.0D	varka: max	4325880	4562449
+arm	one	x / 3.0D	varka: max, generated rows	3974828	4122970
+arm	one	x / 3.0D	varka: columns, rows by the block	3832800	4082033
+arm	one	dayofweek(d)	spark: scan to rows	3663683	3857671
+arm	one	dayofweek(d)	spark: row path	4035861	4201746
+arm	one	dayofweek(d)	spark: max	3819065	3977958
+arm	one	dayofweek(d)	varka: scan to batches	3282016	3385476
+arm	one	dayofweek(d)	varka: columns	3702557	3821820
+arm	one	dayofweek(d)	varka: columns, row views	3734940	3976865
+arm	one	dayofweek(d)	varka: columns, rows one at a time	4188014	4398502
+arm	one	dayofweek(d)	varka: row node	4327087	4489912
+arm	one	dayofweek(d)	varka: columns, generated rows	4003424	4194198
+arm	one	dayofweek(d)	varka: max	4371887	4552588
+arm	one	dayofweek(d)	varka: max, generated rows	3865727	3991535
+arm	one	dayofweek(d)	varka: columns, rows by the block	3769193	3989589
+arm	one	coalesce(d9, d9s4)	spark: scan to rows	3882639	4036630
+arm	one	coalesce(d9, d9s4)	spark: row path	4164937	4277145
+arm	one	coalesce(d9, d9s4)	spark: max	3927773	4115533
+arm	one	coalesce(d9, d9s4)	varka: scan to batches	3309891	3437565
+arm	one	coalesce(d9, d9s4)	varka: columns	3928578	4124102
+arm	one	coalesce(d9, d9s4)	varka: columns, row views	3999317	4217488
+arm	one	coalesce(d9, d9s4)	varka: columns, rows one at a time	4846324	5121910
+arm	one	coalesce(d9, d9s4)	varka: row node	4858168	5132593
+arm	one	coalesce(d9, d9s4)	varka: columns, generated rows	4659712	4834736
+arm	one	coalesce(d9, d9s4)	varka: max	4922231	5174984
+arm	one	coalesce(d9, d9s4)	varka: max, generated rows	4321918	4581058
+arm	one	coalesce(d9, d9s4)	varka: columns, rows by the block	4020650	4198726
+arm	one	CAST(l AS DECIMAL(38, 4))	spark: scan to rows	3690686	3847779
+arm	one	CAST(l AS DECIMAL(38, 4))	spark: row path	4320617	4528967
+arm	one	CAST(l AS DECIMAL(38, 4))	spark: max	3633233	3926089
+arm	one	CAST(l AS DECIMAL(38, 4))	varka: scan to batches	3221238	3402013
+arm	one	CAST(l AS DECIMAL(38, 4))	varka: columns	3815330	3952905
+arm	one	CAST(l AS DECIMAL(38, 4))	varka: columns, row views	3851326	3988141
+arm	one	CAST(l AS DECIMAL(38, 4))	varka: columns, rows one at a time	5118520	5336251
+arm	one	CAST(l AS DECIMAL(38, 4))	varka: row node	5221003	5444603
+arm	one	CAST(l AS DECIMAL(38, 4))	varka: columns, generated rows	4999274	5200697
+arm	one	CAST(l AS DECIMAL(38, 4))	varka: max	5744350	6003301
+arm	one	CAST(l AS DECIMAL(38, 4))	varka: max, generated rows	4676080	4798507
+arm	m1k	date_add(d, 3)	spark: scan to rows	31814092	32078605
+arm	m1k	date_add(d, 3)	spark: row path	45035596	45705810
+arm	m1k	date_add(d, 3)	spark: max	25837429	26559480
+arm	m1k	date_add(d, 3)	varka: scan to batches	5173271	5538976
+arm	m1k	date_add(d, 3)	varka: columns	5850488	6155480
+arm	m1k	date_add(d, 3)	varka: columns, row views	13266230	13663639
+arm	m1k	date_add(d, 3)	varka: columns, rows one at a time	31581929	33799980
+arm	m1k	date_add(d, 3)	varka: row node	46428828	47128322
+arm	m1k	date_add(d, 3)	varka: columns, generated rows	36984277	37918717
+arm	m1k	date_add(d, 3)	varka: max	43342036	43873329
+arm	m1k	date_add(d, 3)	varka: max, generated rows	16349506	17170796
+arm	m1k	date_add(d, 3)	varka: columns, rows by the block	16431283	17064467
+arm	m1k	CAST(l AS TIMESTAMP)	spark: scan to rows	32024350	32409183
+arm	m1k	CAST(l AS TIMESTAMP)	spark: row path	45030136	45521963
+arm	m1k	CAST(l AS TIMESTAMP)	spark: max	26043469	26476106
+arm	m1k	CAST(l AS TIMESTAMP)	varka: scan to batches	5653774	5934787
+arm	m1k	CAST(l AS TIMESTAMP)	varka: columns	7261844	7735175
+arm	m1k	CAST(l AS TIMESTAMP)	varka: columns, row views	14574989	15287007
+arm	m1k	CAST(l AS TIMESTAMP)	varka: columns, rows one at a time	31394367	32384743
+arm	m1k	CAST(l AS TIMESTAMP)	varka: row node	45971420	46769516
+arm	m1k	CAST(l AS TIMESTAMP)	varka: columns, generated rows	39432114	39901950
+arm	m1k	CAST(l AS TIMESTAMP)	varka: max	42597994	43027718
+arm	m1k	CAST(l AS TIMESTAMP)	varka: max, generated rows	18467595	18819089
+arm	m1k	CAST(l AS TIMESTAMP)	varka: columns, rows by the block	18196554	18579696
+arm	m1k	x / 3.0D	spark: scan to rows	31518489	32247191
+arm	m1k	x / 3.0D	spark: row path	45304852	45833103
+arm	m1k	x / 3.0D	spark: max	25135692	25567444
+arm	m1k	x / 3.0D	varka: scan to batches	5432565	5786328
+arm	m1k	x / 3.0D	varka: columns	6654273	7048795
+arm	m1k	x / 3.0D	varka: columns, row views	14315551	14726315
+arm	m1k	x / 3.0D	varka: columns, rows one at a time	30930062	31644650
+arm	m1k	x / 3.0D	varka: row node	45210513	46291512
+arm	m1k	x / 3.0D	varka: columns, generated rows	39638406	40023657
+arm	m1k	x / 3.0D	varka: max	43164115	43716197
+arm	m1k	x / 3.0D	varka: max, generated rows	18249601	18717872
+arm	m1k	x / 3.0D	varka: columns, rows by the block	18018416	18543976
+arm	m1k	dayofweek(d)	spark: scan to rows	31449107	32103994
+arm	m1k	dayofweek(d)	spark: row path	64396049	64851305
+arm	m1k	dayofweek(d)	spark: max	44798750	45322662
+arm	m1k	dayofweek(d)	varka: scan to batches	5271768	5695978
+arm	m1k	dayofweek(d)	varka: columns	5998996	6192878
+arm	m1k	dayofweek(d)	varka: columns, row views	13471682	13893306
+arm	m1k	dayofweek(d)	varka: columns, rows one at a time	31419893	32100372
+arm	m1k	dayofweek(d)	varka: row node	46262074	47174558
+arm	m1k	dayofweek(d)	varka: columns, generated rows	36846999	37826092
+arm	m1k	dayofweek(d)	varka: max	43006159	43852015
+arm	m1k	dayofweek(d)	varka: max, generated rows	16268484	17212465
+arm	m1k	dayofweek(d)	varka: columns, rows by the block	16390176	17181180
+arm	m1k	coalesce(d9, d9s4)	spark: scan to rows	48050459	48852573
+arm	m1k	coalesce(d9, d9s4)	spark: row path	70698379	71141614
+arm	m1k	coalesce(d9, d9s4)	spark: max	52204752	52914251
+arm	m1k	coalesce(d9, d9s4)	varka: scan to batches	7724134	8225234
+arm	m1k	coalesce(d9, d9s4)	varka: columns	13177803	13654277
+arm	m1k	coalesce(d9, d9s4)	varka: columns, row views	20740996	21276510
+arm	m1k	coalesce(d9, d9s4)	varka: columns, rows one at a time	76053255	76873605
+arm	m1k	coalesce(d9, d9s4)	varka: row node	91335989	91828281
+arm	m1k	coalesce(d9, d9s4)	varka: columns, generated rows	83295485	84005935
+arm	m1k	coalesce(d9, d9s4)	varka: max	94319166	95284459
+arm	m1k	coalesce(d9, d9s4)	varka: max, generated rows	53354459	53983816
+arm	m1k	coalesce(d9, d9s4)	varka: columns, rows by the block	23903821	24583052
+arm	m1k	CAST(l AS DECIMAL(38, 4))	spark: scan to rows	32394699	32814630
+arm	m1k	CAST(l AS DECIMAL(38, 4))	spark: row path	90974487	91566203
+arm	m1k	CAST(l AS DECIMAL(38, 4))	spark: max	35158622	35408100
+arm	m1k	CAST(l AS DECIMAL(38, 4))	varka: scan to batches	5915733	6103909
+arm	m1k	CAST(l AS DECIMAL(38, 4))	varka: columns	7245931	7687624
+arm	m1k	CAST(l AS DECIMAL(38, 4))	varka: columns, row views	14762474	15119371
+arm	m1k	CAST(l AS DECIMAL(38, 4))	varka: columns, rows one at a time	116384782	117215775
+arm	m1k	CAST(l AS DECIMAL(38, 4))	varka: row node	135281083	136076585
+arm	m1k	CAST(l AS DECIMAL(38, 4))	varka: columns, generated rows	124828378	125513733
+arm	m1k	CAST(l AS DECIMAL(38, 4))	varka: max	177841600	178298105
+arm	m1k	CAST(l AS DECIMAL(38, 4))	varka: max, generated rows	81360705	81691995
