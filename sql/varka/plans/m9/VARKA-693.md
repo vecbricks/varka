@@ -234,7 +234,7 @@ kinds across an edge, and the outcome has its time and the JVM's closest windows
 2. `Slots.plan`: the vector locals of 3.3. `VarkaBatchArgs.count` is `LONGS` for every node.
    `LocalLine.toLocalTable` asks the zone for `toInstantTable`.
 3. `VarkaKernelPlan`: the refusal goes, with its kind and its reason.
-4. The 21 lines of `skips.tsv` whose reason is "until VARKA-693" go, and their group's line in
+4. The 23 lines of `skips.tsv` whose reason is "until VARKA-693" go, and their group's line in
    `dev/varka_ops/accepted.tsv`. A test of these that still fails is a stop, not a line to keep.
 
 | test | the failure only it catches |
@@ -352,7 +352,7 @@ changes. It is written without a JVM, so nothing here has run.
   pinned alone. A run that finds another number is read before a pin moves.
 - **The evaluator did not change.** It asks each program's view for its table, and the view of a
   node of local times answers with that of local times.
-- **The 21 skip lines are gone,** with their group. `docs/sql-varka.md` stays as it is until part
+- **The 23 skip lines are gone,** with their group. `docs/sql-varka.md` stays as it is until part
   c.
-- **Owed:** Build; the option matrix with its arm `zoneForm=TABLE`, which reads those 21 tests for
+- **Owed:** Build; the option matrix with its arm `zoneForm=TABLE`, which reads those 23 tests for
   the first time; the four planted faults of 5.2.
