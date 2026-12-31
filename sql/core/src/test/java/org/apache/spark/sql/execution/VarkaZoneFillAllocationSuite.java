@@ -41,6 +41,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMemorySaniti
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaSqlResolve;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaSuite;
 import org.apache.spark.sql.execution.columnar.VarkaCacheBatches;
+import org.apache.spark.sql.execution.varka.VarkaRangedArrowColumnVector;
 import org.apache.spark.sql.types.DataTypes;
 import org.apache.spark.sql.util.ArrowUtils;
 import org.apache.spark.sql.vectorized.ArrowColumnVector;
@@ -50,10 +51,10 @@ import org.apache.spark.sql.vectorized.ColumnarBatch;
 /**
  * That preparing a batch for a time zone kernel allocates nothing once the code is compiled: the
  * column's addresses, the pass over its rows for the least and the greatest instant, and the
- * offsets between them. The batches are long and short, with nulls and without, one after the
- * other, as a query's may be: code that C2 compiled for one kind alone may leave a call, and a
- * vector object with it, in the path of another. In a JVM of its own, where no other suite has
- * run the vector code first.
+ * offsets between them. The batches are long and short, with nulls and without, and one carries
+ * its range as a batch of the Arrow cache does, one after the other, as a query's may be: code
+ * that C2 compiled for one kind alone may leave a call, and a vector object with it, in the path
+ * of another. In a JVM of its own, where no other suite has run the vector code first.
  */
 @VarkaSuite(ownJvm = true, jvmFlags = {"-XX:+IgnoreUnrecognizedVMOptions",
     "-Dvarka.warmup.vectorTemplates=true"})
@@ -78,6 +79,13 @@ public final class VarkaZoneFillAllocationSuite {
     return new ColumnarBatch(new ColumnVector[] {new ArrowColumnVector(ts)}, rows);
   }
 
+  /** {@code plain}'s rows, with the range that {@link #batch} spreads them over. */
+  private static ColumnarBatch ranged(ColumnarBatch plain) {
+    var vector = ((ArrowColumnVector) plain.column(0)).getValueVector();
+    return new ColumnarBatch(new ColumnVector[] {new VarkaRangedArrowColumnVector(
+        vector, JUNE_2021, JUNE_2021 + 15_000_000_000_000L)}, plain.numRows());
+  }
+
   @Test
   @Tag(VarkaSuite.C2_CODE)
   @DisplayName("a batch's fill allocates nothing after a mix of long and short batches")
@@ -91,7 +99,8 @@ public final class VarkaZoneFillAllocationSuite {
     VarkaCacheBatches.inTask(() -> {
       try (var allocator = ArrowUtils.rootAllocator().newChildAllocator("test", 0, 1L << 24)) {
         var batches = List.of(batch(allocator, 4096, false), batch(allocator, 4096, true),
-            batch(allocator, 3, false), batch(allocator, 5, true), batch(allocator, 700, true))
+            batch(allocator, 3, false), batch(allocator, 5, true), batch(allocator, 700, true),
+            ranged(batch(allocator, 4096, true)))
             .toArray(ColumnarBatch[]::new);
         try {
           var evaluator = new VarkaKernelEvaluator(list, columns, false, "test");

@@ -25,6 +25,7 @@ import org.apache.spark.SparkDateTimeException
 import org.apache.spark.sql.{QueryTest, Row}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.{VarkaHostIsa, VarkaMatrix, VarkaTestWatchdog, VarkaZoneTable}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.ZoneForm
+import org.apache.spark.sql.execution.varka.VarkaColumnRange
 import org.apache.spark.sql.internal.SQLConf
 import org.apache.spark.sql.types.{DateType, IntegerType, StructField, StructType, TimestampNTZType, TimestampType}
 
@@ -287,6 +288,22 @@ class VarkaTimestampZoneQuerySuite
           .explainString(ExplainMode.fromString("formatted"))
         assert(text.contains("a: fused") && text.contains("b: fused"), text)
         served(query)
+      }
+    }
+  }
+
+  test("a zoned kernel over cached columns runs no pass, and with the cache's ranges off it runs " +
+      "one and answers the same") {
+    val query = "SELECT i, hour(ts) AS h, second(ts2) AS s, CAST(ntz AS TIMESTAMP) AS c, " +
+      "hour(ts + INTERVAL '1' HOUR) AS n FROM varka_zone_week"
+    withBothConf(zoneKey, losAngeles) {
+      for (on <- Seq(true, false)) {
+        withBothConf(SQLConf.VARKA_CACHED_RANGE_ENABLED.key, on.toString) {
+          val (carried, passes) = (VarkaColumnRange.fromStatistics(), VarkaColumnRange.passes())
+          served(query)
+          assert((VarkaColumnRange.fromStatistics() > carried) === on)
+          assert((VarkaColumnRange.passes() > passes) === !on)
+        }
       }
     }
   }

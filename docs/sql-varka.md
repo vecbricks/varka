@@ -502,6 +502,7 @@ and goes on as it does for a `TIMESTAMP_NTZ`:
   Before the kernel runs, one pass over the column finds the least and the greatest instant, and the
   offset at the first of them and the changes up to the second are handed to the kernel. The kernel's
   class does not hold the zone, so sessions in different zones share it.
+  Over the Arrow cache there is no pass: the cached batch's statistics hold the two instants.
 
 A kernel follows a fixed number of changes, none, two or eight, and each batch runs on the least of
 them that covers the changes it spans. A batch that spans more, such as ten years in no order, runs
@@ -3280,9 +3281,9 @@ descriptors (strings), so a missing engine jar degrades to the fallback.
   away by overflowing.
 * **No unused configuration.** Every `spark.sql.codegen.varka.*` entry must be
   consumed. Today `enabled`, `classDumpDirectory`, `cache.maxEntries`,
-  `compilationWatch.enabled`, `emit.useAVX`, `warmup.enabled` and
-  `fusedCount.enabled` exist, and each is read on the execution path that documents
-  it.
+  `compilationWatch.enabled`, `emit.useAVX`, `warmup.enabled`,
+  `cachedRange.enabled` and `fusedCount.enabled` exist, and each is read on the
+  execution path that documents it.
 
 ## Module and file layout
 
@@ -3322,6 +3323,7 @@ cast) have no switch. The coverage table's *Switches* column names each row's.
 | `spark.sql.codegen.varka.emit.useAVX` | `-2` | The `-XX:UseAVX` level the emitter lowers for where a lowering depends on it (VARKA-121): `3` or above takes a 64-bit division through double lanes, `2` the magic-number form, because the converts do not become instructions without AVX512DQ. `-2` resolves it from the driver's JVM (VARKA-538): level `2` where HotSpot's feature list lacks AVX512DQ and the preferred `LongVector` species, which `-XX:MaxVectorSize` caps, is at least 256 bits wide (on the EPYC 7763 the magic form was ten to twenty times faster at 256 bits and about half as fast at 128), `3` on an x86 host whose list holds AVX512DQ and on an aarch64 host, whose matcher lowers both 64-bit conversions to instructions (VARKA-584), the emitter's default otherwise or where the list cannot be read (it needs `--add-exports=java.base/jdk.internal.vm.vector=ALL-UNNAMED`, which Spark's module options carry); the driver's host decides for the whole plan, and on a mixed cluster both forms are correct. `-1` leaves the emitter's own default, which is deliberately not the host's level so the shape hashes and the committed bytes describe no one machine; the Varka test sessions pin it. An explicit level wins over the host, and the level is part of the shape hash, so a session at a level emits and caches its own classes. |
 | `spark.sql.codegen.varka.cache.maxEntries` | `100` | Static (VARKA-18). Capacity of the JVM-wide cache of loaded fused-kernel classes, keyed on the kernel's structural shape; the least recently used class is released on eviction, bounding Metaspace by this size. `0` restores the per-task emit-and-unload lifecycle. |
 | `spark.sql.codegen.varka.warmup.enabled` | `true` | VARKA-212. When true, a newly emitted kernel serves no batch until C2 has compiled it: the shape's batches take the per-row path while a background thread runs the kernel on a copy of the first batch, and every task of the shape switches to the kernel once it runs without allocating. When false, a new kernel serves batches from the first and runs interpreted until enough batches have gone through it. |
+| `spark.sql.codegen.varka.cachedRange.enabled` | `true` | When true, a columnar scan of the Arrow cache attaches to each `TIMESTAMP` and `TIMESTAMP_NTZ` column vector the least and greatest value of the cached batch, from the batch's statistics, and a kernel that needs a batch's range takes it from there in place of a pass over the column. No expression's answer depends on it. |
 | `spark.sql.codegen.varka.fusedCount.enabled` | `true` | When true, the default, an ungrouped count(*) directly over a filter Varka fuses whole takes each batch's count from the filter kernel's selection bitmap, in a VarkaFilterCount node in place of the partial aggregate, or of the one aggregate Spark merges the two phases into over a single partition, and no selected row is converted for an aggregate to count. A count of a nullable column, a DISTINCT, a grouping, a second aggregate, a filter with a residual conjunct and a count over a bare scan plan as they do with it false. Set it false to plan such a count as Spark's aggregate over the filter's rows. |
 | `spark.sql.codegen.varka.math.ulpContract.enabled` | (none) | Opt-in. Unset or false, every math function Varka fuses returns Spark's answer bit for bit. When true, a math function may compute with the JDK's vector math library where its bound is contracted for the host's library: faster, and within that many representable doubles of Spark's answer rather than equal to it, so a value grouped, joined on, sorted or written as a partition key above the kernel may fall on the other side of a threshold. No function has a contracted bound yet and none computes under it, so it changes no plan today (What fuses, by type). True is part of the shape hash, so such a session emits and caches classes of its own. |
 
