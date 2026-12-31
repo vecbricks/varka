@@ -4102,7 +4102,10 @@ final class VarkaProofFiles {
   /**
    * {@code make_dt_interval}'s products (VARKA-103 2.6): the days' under the guard its lowering
    * puts on them, and the hours' and the minutes', which fit a long for every int, so that each
-   * wrapping product is the one {@code Math.multiplyExact} returns.
+   * wrapping product is the one {@code Math.multiplyExact} returns. Then the sum: the guard and
+   * the three checked adds decline exactly where Spark's exact methods raise, in its order, and
+   * the value is Spark's elsewhere; with the days added last a row is answered that Spark raises
+   * on ({@code IntervalFault.DAYS_ADDED_LAST}).
    */
   private static void makeDt(StringBuilder out) {
     long day = DateTimeConstants.MICROS_PER_DAY;
@@ -4123,6 +4126,40 @@ final class VarkaProofFiles {
           "unsat",
           List.of("(assert (not (= (jlong.mul x " + lit(unit) + ") (* x " + lit(unit) + "))))"));
     }
+    out.append("""
+
+        ; The sum over days x, hours, mins and the unscaled seconds secs. make.exact is an add that
+        ; does not overflow; make.sN are the kernel's wrapping partial sums, make.tN the true ones.
+        (declare-const hours Int)
+        (declare-const mins Int)
+        (declare-const secs Int)
+        (assert (and (jint.in hours) (jint.in mins)))
+        (assert (and (<= (- 999999999999999999) secs) (<= secs 999999999999999999)))
+        (define-fun make.exact ((a Int) (b Int)) Bool (= (jlong.add a b) (+ a b)))
+        (define-fun make.d () Int (jlong.mul x 86400000000))
+        (define-fun make.h () Int (jlong.mul hours 3600000000))
+        (define-fun make.m () Int (jlong.mul mins 60000000))
+        (define-fun make.guard () Bool (and (<= (- 106751991) x) (<= x 106751991)))
+        (define-fun make.s1 () Int (jlong.add secs make.d))
+        (define-fun make.s2 () Int (jlong.add make.s1 make.h))
+        (define-fun make.answers () Bool (and make.guard (make.exact secs make.d)
+          (make.exact make.s1 make.h) (make.exact make.s2 make.m)))
+        (define-fun make.t1 () Int (+ secs (* x 86400000000)))
+        (define-fun make.t2 () Int (+ make.t1 (* hours 3600000000)))
+        (define-fun make.t3 () Int (+ make.t2 (* mins 60000000)))
+        (define-fun make.spark () Bool (and (jlong.in (* x 86400000000)) (jlong.in make.t1)
+          (jlong.in make.t2) (jlong.in make.t3)))
+        """);
+    check(out, "make_dt_interval answers exactly where Spark does not raise", "unsat",
+        List.of("(assert (not (= make.answers make.spark)))"));
+    check(out, "make_dt_interval is Spark's sum where it answers", "unsat",
+        List.of("(assert make.answers)",
+            "(assert (not (= (jlong.add make.s2 make.m) make.t3)))"));
+    check(out, "make_dt_interval with the days added last answers where Spark raises", "sat",
+        List.of("(assert (and make.guard (make.exact secs make.h)))",
+            "(assert (make.exact (+ secs make.h) make.m))",
+            "(assert (make.exact (+ secs make.h make.m) make.d))",
+            "(assert (not make.spark))"));
     out.append("(pop 1)\n");
   }
 

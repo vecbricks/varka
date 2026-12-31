@@ -200,10 +200,11 @@ public final class VarkaMakeDtIntervalSuite {
     for (int i = 0; i < 65; i++) {
       none.add(new Args(null, null, null, null));
     }
-    // Arguments left out, literals in place of a column, a reader over the sum, and hours and
-    // minutes whose sum cannot leave the long.
+    // Arguments left out, literals in place of a column, a reader over the sum, hours and
+    // minutes whose sum cannot leave the long, and a choice of seconds beside another decimal's.
     for (String list : List.of(LIST, "make_dt_interval(d) AS v, make_dt_interval(0, h, m) AS w",
         "make_dt_interval(0, h, 7, 1.5) AS v, make_dt_interval(0, 0, 0, s) AS w",
+        "make_dt_interval(0, h, m, IF(h > 0, s, 2.5)) AS v, IF(h > 0, s, 3.5) AS w",
         "extract(DAY FROM make_dt_interval(d, h, m, s)) AS v")) {
       for (boolean ansi : new boolean[] {true, false}) {
         for (List<Args> batch : List.of(rows, none)) {
@@ -211,6 +212,20 @@ public final class VarkaMakeDtIntervalSuite {
           assertTrue(outcome.served(), list + ": " + outcome.batches);
         }
       }
+    }
+  }
+
+  @Test
+  @Tag(VarkaSuite.PINS_DEFAULTS)
+  @DisplayName("days past the long beside a null argument decline the batch, whose row is null")
+  void pastTheLongBesideANull() {
+    for (boolean ansi : new boolean[] {true, false}) {
+      // The second row keeps the hours from being null throughout, which no guard would run for.
+      Outcome outcome = run(LIST, List.of(new Args(MOST + 1, null, 0, 0L), new Args(1, 1, 1, 1L)),
+          2, ansi, Consumer.ROWS);
+      assertEquals(1, outcome.declined);
+      assertEquals(0, outcome.sparkRaised);
+      assertEquals(0, outcome.rowPathErrors.size());
     }
   }
 

@@ -76,7 +76,8 @@ import org.apache.spark.sql.execution.VarkaSessionEmit;
  * the filter control to the row path too, so both filters are {@code NONE} there and both arms
  * of each time the row path. The same refusal leaves the checked day-time arithmetic measured
  * slower there to the row path (VARKA-612), so {@code dt + dt2 - dt},
- * {@code abs(dt)} and {@code dt * 3} are {@code NONE} there too, and so are {@code dt / 24} and
+ * {@code abs(dt)}, {@code dt * 3} and both forms of {@code make_dt_interval} are {@code NONE}
+ * there too, and so are {@code dt / 24} and
  * {@code dt / 1.5}, whose quotients divide by a long constant twice (VARKA-710). The filter
  * control is thus the 256-bit control: its title, a label of the committed results, still says
  * it fuses, but under the refusal it is {@code NONE} and its kernel check is not made. The blend
@@ -174,9 +175,9 @@ public class VarkaDayTimeIntervalBaselineBenchmark extends VarkaSqlBenchmarkBase
    * Every section, in the order they run: each null density, then each expression, with the
    * classes a session plans them at when it does or does not refuse a filter's condition in a
    * kernel driven at 64 bits, which both filters' conditions over the long lane are, and with it
-   * a projection holding a check on the long lane, which {@code dt + dt2 - dt}, {@code abs(dt)}
-   * and {@code dt * 3} are, and the quotients {@code dt / 24} and {@code dt / 1.5}, which the
-   * same session declines (VARKA-710).
+   * a projection holding a check on the long lane, which {@code dt + dt2 - dt}, {@code abs(dt)},
+   * {@code dt * 3} and both forms of {@code make_dt_interval} are, and the quotients
+   * {@code dt / 24} and {@code dt / 1.5}, which the same session declines (VARKA-710).
    */
   static List<Section> sections(boolean declinesLongConditions) {
     List<Section> out = new ArrayList<>();

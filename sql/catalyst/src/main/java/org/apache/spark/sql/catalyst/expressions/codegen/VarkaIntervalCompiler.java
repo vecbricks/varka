@@ -542,7 +542,9 @@ public final class VarkaIntervalCompiler {
    * int, so the products wrap. Each sum is checked in Spark's order, since one that leaves the
    * long raises there even where the next term would bring it back: days 106751991, hours -1 and
    * 14454.775808 seconds. A sum whose terms cannot leave the long takes no check, and a literal
-   * zero, which is what an argument left out is, adds nothing.
+   * zero, which is what an argument left out is, adds nothing. The guard and the checks read only
+   * their own operands' validity, so a row past the long that is null for another argument
+   * declines the batch too, and the row path answers its null.
    */
   private static Optional<VarkaVectorIR> makeDayTime(MakeDTInterval m, VarkaSlotTable inputs,
       VarkaSlotTable literals, DeclineSink sink) {
@@ -567,11 +569,13 @@ public final class VarkaIntervalCompiler {
         sum = sum.value() == null ? term : sum;
         continue;
       }
-      boolean fits = sum.most() <= Long.MAX_VALUE - term.most();
+      boolean bounded = sum.most() <= Long.MAX_VALUE - term.most();
+      boolean fits = bounded || VarkaNodeCompiler.cannotOverflow(
+          IntOp.ADD, sum.value(), term.value(), literals, sink);
       checked |= !fits;
       sum = new Micros(
           new IntArith(IntOp.ADD, fits ? Overflow.WRAP : Overflow.FAIL, sum.value(), term.value()),
-          fits ? sum.most() + term.most() : Long.MAX_VALUE);
+          bounded ? sum.most() + term.most() : Long.MAX_VALUE);
     }
     if (checked && sink.declinesTwoLaneChecks()) {
       // The checked sums are dt + dt2's, which ran slower than the row path there (VARKA-612).
@@ -603,7 +607,10 @@ public final class VarkaIntervalCompiler {
     });
   }
 
-  /** The seconds of {@code make_dt_interval}: a {@code DECIMAL(18, 6)}'s unscaled value. */
+  /**
+   * The seconds of {@code make_dt_interval}: a {@code DECIMAL(18, 6)}'s unscaled value. The call
+   * is entered and left as a decimal cast's operand is, so that no choice's condition outlives it.
+   */
   private static Optional<Micros> seconds(Expression secs, VarkaSlotTable inputs,
       VarkaSlotTable literals, DeclineSink sink) {
     if (!(secs.dataType() instanceof DecimalType type) || type.scale() != 6) {
@@ -613,8 +620,13 @@ public final class VarkaIntervalCompiler {
     if (secs instanceof Literal l && l.value() instanceof Decimal d && d.isZero()) {
       return Optional.of(new Micros(null, 0));
     }
-    return VarkaDecimalCompiler.value(secs, inputs, literals, sink)
-        .map(s -> new Micros(s.unscaled(), 999_999_999_999_999_999L));
+    sink.enterDecimal();
+    try {
+      return VarkaDecimalCompiler.value(secs, inputs, literals, sink)
+          .map(s -> new Micros(s.unscaled(), 999_999_999_999_999_999L));
+    } finally {
+      sink.exitDecimal();
+    }
   }
 
   /**
