@@ -1047,3 +1047,48 @@
 (check-sat)
 (pop 1)
 (pop 1)
+
+; make_dt_interval (VARKA-103 2.6): the days in microseconds under their guard, and the
+; hours and the minutes in microseconds, which no int takes past the long.
+(push 1)
+(assert (jint.in x))
+
+(echo "jlong k = 86400000000: the guard [-106751991, 106751991] admits x exactly where x * k is in the lane: expect unsat")
+(push 1)
+(assert (not (= (and (<= (- 106751991) x) (<= x 106751991)) (jlong.in (* x 86400000000)))))
+(check-sat)
+(pop 1)
+
+(echo "jlong k = 86400000000: under the guard the wrapping product is the true one: expect unsat")
+(push 1)
+(assert (and (<= (- 106751991) x) (<= x 106751991)))
+(assert (not (= (jlong.mul x 86400000000) (* x 86400000000))))
+(check-sat)
+(pop 1)
+
+(echo "jlong k = 86400000000: with the lower bound one lower it admits an overflow: expect sat")
+(push 1)
+(assert (and (<= (- 106751992) x) (<= x 106751991)))
+(assert (not (jlong.in (* x 86400000000))))
+(check-sat)
+(pop 1)
+
+(echo "jlong k = 86400000000: with the upper bound one higher it admits an overflow: expect sat")
+(push 1)
+(assert (and (<= (- 106751991) x) (<= x 106751992)))
+(assert (not (jlong.in (* x 86400000000))))
+(check-sat)
+(pop 1)
+
+(echo "jlong k = 3600000000: for every int the wrapping product is the true one: expect unsat")
+(push 1)
+(assert (not (= (jlong.mul x 3600000000) (* x 3600000000))))
+(check-sat)
+(pop 1)
+
+(echo "jlong k = 60000000: for every int the wrapping product is the true one: expect unsat")
+(push 1)
+(assert (not (= (jlong.mul x 60000000) (* x 60000000))))
+(check-sat)
+(pop 1)
+(pop 1)

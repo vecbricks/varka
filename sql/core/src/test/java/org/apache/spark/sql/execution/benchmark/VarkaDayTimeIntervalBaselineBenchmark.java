@@ -44,8 +44,8 @@ import org.apache.spark.sql.execution.VarkaSessionEmit;
  * it, and the projected blend {@code CASE WHEN dt > dt2 THEN dt ELSE dt2 END}, {@code WHOLE} on
  * every host. The fused sections are {@code WHOLE} in the list below: {@code dt + dt2 - dt},
  * {@code abs(dt)}, {@code dt * 3}, {@code dt * 1.5}, {@code dt / 24},
- * {@code dt / 1.5}, {@code dt / 2}, {@code extract(DAY FROM dt)}, {@code extract(HOUR FROM dt)}
- * and the four fields together; the committed results files
+ * {@code dt / 1.5}, {@code dt / 2}, {@code extract(DAY FROM dt)}, {@code extract(HOUR FROM dt)},
+ * the four fields together and both forms of {@code make_dt_interval}; the committed results files
  * name the head they were run on.
  *
  * <p>Each section has two arms, named so the labels survive the row landing:
@@ -61,7 +61,7 @@ import org.apache.spark.sql.execution.VarkaSessionEmit;
  * class, so that its fusion cannot turn a baseline section into a fused one unnoticed. A section
  * is {@code NONE} when no Varka node plans it and {@code WHOLE} when no row operator evaluates
  * any of it. The projections row 103 fuses are {@code WHOLE} where the host admits them, the
- * checked three of them, {@code dt / 24} and {@code dt / 1.5} on a four-lane host only (below),
+ * checked ones, {@code dt / 24} and {@code dt / 1.5} on a four-lane host only (below),
  * and the other projections but the blend control are {@code NONE}, as are the casts. The
  * extracts of the hour and of all four fields together are {@code WHOLE} too: the
  * hour narrows a day-time remainder to the byte lane, and each field has no check. The filter
@@ -215,9 +215,9 @@ public class VarkaDayTimeIntervalBaselineBenchmark extends VarkaSqlBenchmarkBase
               + "extract(MINUTE FROM " + dt + ") AS c, extract(SECOND FROM " + dt + ") AS d"
               + from, Map.of(), Fusion.WHOLE));
       out.add(new Section("make_dt_interval(i, i2, i3)" + density,
-          "SELECT make_dt_interval(" + i + ", i2, i3) AS a" + from, Map.of(), Fusion.NONE));
+          "SELECT make_dt_interval(" + i + ", i2, i3) AS a" + from, Map.of(), checked));
       out.add(new Section("make_dt_interval(i, i2, i3, s), DECIMAL(18, 6) seconds" + density,
-          "SELECT make_dt_interval(i, i2, i3, " + s + ") AS a" + from, Map.of(), Fusion.NONE));
+          "SELECT make_dt_interval(i, i2, i3, " + s + ") AS a" + from, Map.of(), checked));
       out.add(new Section("CAST(dt AS INTERVAL HOUR)" + density,
           "SELECT CAST(" + dt + " AS INTERVAL HOUR) AS a" + from, Map.of(), Fusion.NONE));
       out.add(new Section("filter extract(HOUR FROM dt) >= 12" + density,

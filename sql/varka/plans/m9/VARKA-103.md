@@ -940,3 +940,12 @@ argues for declining the day-time arms at two 64-bit lanes as the two-lane condi
 declines filters. And `extract DAY, HOUR, MINUTE and SECOND together`, which fuses only in part,
 runs at 0.7x of the row path at both widths (66.1 against 47.2 ns a row at 256), so its blend is
 slower than not fusing it. `dt * 1.5` and `dt / 24` stay on the row path here; 103a2 owns them.
+
+**`make_dt_interval` is built (31 December 2026).** As section 2.6 has it, with two sums less in
+the common cases: an argument left out, a literal zero, adds nothing, and a sum of terms whose
+largest magnitudes together fit the long takes no check (`make_dt_interval(0, h, m)`). The order
+is Spark's; the planted fault that adds the days last is `IntervalFault.DAYS_ADDED_LAST`. A form
+with a checked sum declines on an x86 host with two 64-bit lanes, as `dt + dt2` does. Tested by
+`VarkaMakeDtIntervalSuite`, two coverage rows and `dt_arith.smt2`. Owed: the generated files, and
+the two `make_dt_interval` sections of `VarkaDayTimeIntervalBaselineBenchmark` on an EPYC 7763 at
+256 bits.

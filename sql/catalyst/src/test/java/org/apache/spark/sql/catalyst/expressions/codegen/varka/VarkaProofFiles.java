@@ -4095,7 +4095,35 @@ final class VarkaProofFiles {
     }
     out.append("(pop 1)\n");
     dtDivide(out);
+    makeDt(out);
     return out.toString();
+  }
+
+  /**
+   * {@code make_dt_interval}'s products (VARKA-103 2.6): the days' under the guard its lowering
+   * puts on them, and the hours' and the minutes', which fit a long for every int, so that each
+   * wrapping product is the one {@code Math.multiplyExact} returns.
+   */
+  private static void makeDt(StringBuilder out) {
+    long day = DateTimeConstants.MICROS_PER_DAY;
+    long most = Long.MAX_VALUE / day;
+    pinProduct(day, -most, most);
+    out.append("""
+
+        ; make_dt_interval (VARKA-103 2.6): the days in microseconds under their guard, and the
+        ; hours and the minutes in microseconds, which no int takes past the long.
+        (push 1)
+        (assert (jint.in x))
+        """);
+    productGuard(out, "jlong", Long.MIN_VALUE, Long.MAX_VALUE, day, lit(day),
+        new long[] {-most, most});
+    for (long unit : List.of(DateTimeConstants.MICROS_PER_HOUR,
+        DateTimeConstants.MICROS_PER_MINUTE)) {
+      check(out, "jlong k = " + unit + ": for every int the wrapping product is the true one",
+          "unsat",
+          List.of("(assert (not (= (jlong.mul x " + lit(unit) + ") (* x " + lit(unit) + "))))"));
+    }
+    out.append("(pop 1)\n");
   }
 
   /**
