@@ -1,0 +1,270 @@
+/*
+ * Licensed to the Apache Software Foundation (ASF) under one or more
+ * contributor license agreements.  See the NOTICE file distributed with
+ * this work for additional information regarding copyright ownership.
+ * The ASF licenses this file to You under the Apache License, Version 2.0
+ * (the "License"); you may not use this file except in compliance with
+ * the License.  You may obtain a copy of the License at
+ *
+ *    http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+package org.apache.spark.sql.execution
+
+import org.apache.arrow.memory.BufferAllocator
+import org.apache.arrow.vector.{BigIntVector, SmallIntVector}
+import org.apache.arrow.vector.complex.StructVector
+
+import org.apache.spark.TaskContext
+import org.apache.spark.sql.{QueryTest, Row, SparkSession}
+import org.apache.spark.sql.catalyst.InternalRow
+import org.apache.spark.sql.catalyst.expressions.{Add, Alias, AttributeReference, BindReferences, Expression, IsNotNull, IsNull, Literal, NamedExpression}
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.{VarkaDerivedKind, VarkaTestWatchdog}
+import org.apache.spark.sql.execution.varka.VarkaInputVectors
+import org.apache.spark.sql.internal.SQLConf
+import org.apache.spark.sql.types._
+import org.apache.spark.sql.util.ArrowUtils
+import org.apache.spark.sql.vectorized.{ArrowColumnVector, ColumnarBatch, ColumnVector}
+import org.apache.spark.unsafe.types.TimestampNanosVal
+
+/**
+ * The nanosecond timestamps read by a kernel from the struct Spark's cache keeps them in, against
+ * the row engine: through a query over the cache, and over structs built here, whose inner vectors
+ * hold a value and call it valid under a null row too, which the cache's writer does not do.
+ */
+class VarkaTimestampNanosSuite extends QueryTest with VarkaSharedSessions with VarkaTestWatchdog {
+
+  // The queries over the cache.
+
+  /**
+   * Four rows a cached batch: one with no null and both ends of the types' range; one of values on
+   * each side of the epoch, with a null; one around the change of America/Los_Angeles in March
+   * 2021, with a null; and one of nulls. A cast to 7 or 8 digits drops the digits past them.
+   */
+  private val texts: Seq[String] = Seq(
+    "0001-01-01 00:00:00", "9999-12-31 23:59:59.999999999", "1582-10-04 23:59:59.999999999",
+    "1677-09-21 00:12:43.145224192",
+    "1969-12-31 23:59:59.999999999", "1969-12-31 23:59:59.999999", null,
+    "1970-01-01 00:00:00.000000001",
+    "2021-03-14 09:59:59.999999999", "2021-03-14 10:00:00", null, "2021-03-14 10:00:00.000000999",
+    null, null, null, null)
+
+  private val precisions = Seq(7, 8, 9)
+
+  private def cache(session: SparkSession): Unit = {
+    val rows = texts.zipWithIndex.map { case (s, i) => Row(i, i * 10L, s) }
+    val schema = StructType(Seq(StructField("i", IntegerType), StructField("l", LongType),
+      StructField("s", StringType)))
+    val columns = Seq("i", "l") ++ precisions.flatMap(p => Seq(
+      s"CAST(s AS TIMESTAMP_NTZ($p)) AS n$p", s"CAST(concat(s, 'Z') AS TIMESTAMP_LTZ($p)) AS z$p"))
+    session.createDataFrame(session.sparkContext.parallelize(rows, 1), schema)
+      .selectExpr(columns: _*).createOrReplaceTempView("varka_nanos")
+    session.catalog.cacheTable("varka_nanos")
+    assert(session.table("varka_nanos").count() === texts.length)
+  }
+
+  override protected def beforeAll(): Unit = {
+    super.beforeAll()
+    withBothConf(SQLConf.TIMESTAMP_NANOS_TYPES_ENABLED.key, "true") {
+      withBothConf(SQLConf.ARROW_EXECUTION_MAX_RECORDS_PER_BATCH.key, "4") {
+        Seq(spark, varkaSpark).foreach(cache)
+      }
+    }
+  }
+
+  /**
+   * Runs `body` under each ANSI mode with the session zone `zone` on both sessions, and with
+   * `java.time` values in the collected rows, since `java.sql.Timestamp` does not hold every
+   * instant here. A DataFrame picks its row encoder from the active session's settings, and the
+   * shared sessions leave none active.
+   */
+  private def inZone(zone: String)(body: => Unit): Unit = {
+    val before = SparkSession.getActiveSession
+    SparkSession.setActiveSession(varkaSpark)
+    try {
+      for (ansi <- Seq("true", "false")) {
+        withBothConf(SQLConf.ANSI_ENABLED.key, ansi) {
+          withBothConf(SQLConf.TIMESTAMP_NANOS_TYPES_ENABLED.key, "true") {
+            withBothConf(SQLConf.DATETIME_JAVA8API_ENABLED.key, "true") {
+              withBothConf(SQLConf.SESSION_LOCAL_TIMEZONE.key, zone)(body)
+            }
+          }
+        }
+      }
+    } finally {
+      before match {
+        case Some(active) => SparkSession.setActiveSession(active)
+        case None => SparkSession.clearActiveSession()
+      }
+    }
+  }
+
+  /** `query` runs in kernels, with no batch declined, and answers as the row engine does. */
+  private def checkServed(query: String): Unit = {
+    val actual = varkaSpark.sql(query)
+    val plan = actual.queryExecution.executedPlan
+    assertFused(plan)
+    checkAnswer(actual, expectedSql(query, actual))
+    assertKernelsRan(plan)
+    val node = collectFirst(plan) { case v if isVarkaNode(v) => v }.get
+    assert(node.metrics("numFallbackBatchesDeclined").value === 0L, query)
+  }
+
+  test("the null tests of each precision fuse and answer as the row engine does") {
+    inZone("UTC") {
+      for (p <- precisions; c <- Seq(s"n$p", s"z$p")) {
+        checkServed(s"SELECT i, $c IS NULL AS a, $c IS NOT NULL AS b, l + 1 AS s FROM varka_nanos")
+        checkServed(s"SELECT i FROM varka_nanos WHERE $c IS NULL")
+      }
+    }
+  }
+
+  test("a nanosecond column is forwarded, and read by a residual entry, beside a fused one") {
+    inZone("UTC") {
+      for (c <- Seq("n9", "z9")) {
+        checkServed(s"SELECT $c, CAST($c AS STRING) AS s, $c IS NULL AS a FROM varka_nanos")
+      }
+    }
+  }
+
+  // The structs built here.
+
+  private val l = AttributeReference("l", LongType)()
+
+  /** The entries over `ts`: a sum of `l` first, so that no input has its column's number. */
+  private def entries(ts: AttributeReference): Seq[Expression] =
+    Seq(Add(l, Literal(1L)), IsNull(ts), IsNotNull(ts))
+
+  private def evaluator(ts: AttributeReference): VarkaKernelEvaluator = {
+    val list: Seq[NamedExpression] = entries(ts).zipWithIndex.map { case (e, i) =>
+      Alias(e, s"o$i")()
+    }
+    new VarkaKernelEvaluator(list, Seq(l, ts), false, "Test", None, VarkaExecMetrics.NONE,
+      VarkaSessionEmit.DEFAULTS, false, false)
+  }
+
+  /** Runs `body` inside an empty task with an allocator that must be empty at the end. */
+  private def withTask(body: BufferAllocator => Unit): Unit = {
+    val allocator = ArrowUtils.rootAllocator.newChildAllocator("varka-nanos", 0, Long.MaxValue)
+    val context = TaskContext.empty()
+    TaskContext.setTaskContext(context)
+    try {
+      try body(allocator) finally context.markTaskCompleted(None)
+    } finally {
+      TaskContext.unset()
+      allocator.close()
+    }
+  }
+
+  /** Spark's own field for the type, as the cache writes it, or a user's struct of its shape. */
+  private def struct(dt: DataType, allocator: BufferAllocator, tagged: Boolean = true)
+      : StructVector = {
+    val shape = if (tagged) dt else {
+      StructType(Seq(StructField("epochMicros", LongType, nullable = false),
+        StructField("nanosWithinMicro", ShortType, nullable = false)))
+    }
+    ArrowUtils.toArrowField("ts", shape, nullable = true, timeZoneId = "UTC",
+      losslessInternalTypes = true).createVector(allocator).asInstanceOf[StructVector]
+  }
+
+  /**
+   * A batch of `l` and `ts`. A null row of `ts` is null in the struct's bitmap alone: under it the
+   * first inner vector holds the largest long, the second 999, and both say the row is valid.
+   */
+  private def batch(ts: StructVector, values: Seq[Option[TimestampNanosVal]],
+      allocator: BufferAllocator): ColumnarBatch = {
+    val micros = ts.getChildByOrdinal(0).asInstanceOf[BigIntVector]
+    val nanos = ts.getChildByOrdinal(1).asInstanceOf[SmallIntVector]
+    val longs = new BigIntVector("l", allocator)
+    ts.setInitialCapacity(values.length)
+    ts.allocateNew()
+    longs.allocateNew(values.length)
+    values.zipWithIndex.foreach { case (v, i) =>
+      longs.setSafe(i, i * 10L)
+      micros.setSafe(i, v.fold(Long.MaxValue)(_.epochMicros))
+      nanos.setSafe(i, v.fold(999)(_.nanosWithinMicro.toInt))
+      if (v.isDefined) ts.setIndexDefined(i) else ts.setNull(i)
+    }
+    longs.setValueCount(values.length)
+    ts.setValueCount(values.length)
+    new ColumnarBatch(Array[ColumnVector](new ArrowColumnVector(longs), new ArrowColumnVector(ts)),
+      values.length)
+  }
+
+  /** Instants a minute and a microsecond apart from just before the change of March 2021. */
+  private def value(i: Int): TimestampNanosVal =
+    TimestampNanosVal.fromParts(1615715999999999L + i * 60000001L, (i * 37 % 1000).toShort)
+
+  test("the struct's own bitmap says which rows are null, at every length and null pattern") {
+    val patterns = Seq[(String, Int => Boolean)](
+      "no null" -> (_ => false), "a null in three" -> (_ % 3 == 1), "all null" -> (_ => true),
+      "the last null" -> (i => i % 65 == 64 || i == 6))
+    for (dt <- Seq(TimestampNTZNanosType(9), TimestampLTZNanosType(9))) {
+      val ts = AttributeReference("ts", dt)()
+      val bound = entries(ts).map(e => BindReferences.bindReference(e, Seq(l, ts)))
+      withTask { allocator =>
+        val kernels = evaluator(ts)
+        for (length <- Seq(1, 7, 8, 9, 63, 64, 65, 130); (name, isNull) <- patterns) {
+          val values = (0 until length).map(i => if (isNull(i)) None else Some(value(i)))
+          val input = batch(struct(dt, allocator), values, allocator)
+          try {
+            assert(kernels.canRun(input))
+            val out = kernels.project(input)
+            for ((v, r) <- values.zipWithIndex) {
+              val row = InternalRow(r * 10L, v.orNull)
+              val actual = bound.zipWithIndex.map { case (e, c) =>
+                if (out.column(c).isNullAt(r)) null else out.getRow(r).get(c, e.dataType)
+              }
+              assert(actual === bound.map(_.eval(row)), s"$dt, $name, row $r of $length")
+            }
+            kernels.release(out)
+          } finally {
+            input.close()
+          }
+        }
+      }
+    }
+  }
+
+  test("a struct without the type's tag, and one longer than the batch, are left to the row path") {
+    val dt = TimestampNTZNanosType(9)
+    val ts = AttributeReference("ts", dt)()
+    withTask { allocator =>
+      val kernels = evaluator(ts)
+      for ((tagged, rows, admitted) <- Seq((true, 4, true), (false, 4, false), (true, 3, false))) {
+        val input = batch(struct(dt, allocator, tagged), (0 until 4).map(i => Some(value(i))),
+          allocator)
+        // The bigint column has the batch's rows, so that the timestamp alone decides.
+        input.column(0).asInstanceOf[ArrowColumnVector].getValueVector.setValueCount(rows)
+        input.setNumRows(rows)
+        try {
+          assert(kernels.canRun(input) === admitted, s"tagged $tagged, $rows rows")
+        } finally {
+          input.close()
+        }
+      }
+    }
+  }
+
+  test("each word of the struct is its own inner vector") {
+    withTask { allocator =>
+      val vector = struct(TimestampLTZNanosType(9), allocator)
+      try {
+        assert(VarkaInputVectors.values(vector, VarkaDerivedKind.NANOS_MICROS)
+          .isInstanceOf[BigIntVector])
+        assert(VarkaInputVectors.values(vector, VarkaDerivedKind.NANOS_WITHIN_MICRO)
+          .isInstanceOf[SmallIntVector])
+        intercept[IllegalArgumentException](
+          VarkaInputVectors.values(vector, VarkaDerivedKind.WEEKDAY))
+      } finally {
+        vector.close()
+      }
+    }
+  }
+}

@@ -1091,6 +1091,7 @@ final class VarkaConditionCompiler {
       case VarkaTypes.Admission.ByPrecision by -> value.dataType() instanceof DecimalType t
           ? () -> compileDecimalIn(value, t, info, whole, inputs, literals, sink) : null;
       case VarkaTypes.Admission.AsCondition condition -> null;
+      case VarkaTypes.Admission.AsParts parts -> null;
       case VarkaTypes.Admission.Owed owed -> null;
       case VarkaTypes.Admission.Declined declined -> null;
     };
@@ -1388,7 +1389,10 @@ final class VarkaConditionCompiler {
       return VarkaDecimalCompiler.nullTested(child, inputs, literals, sink);
     }
     Optional<VarkaVectorIR> compiled;
-    if (child instanceof BoundReference br && br.dataType().equals(DataTypes.IntegerType)) {
+    if (VarkaTypes.isNanos(child.dataType())) {
+      // Both words of a nanosecond timestamp are valid on the same rows, so the first says it.
+      compiled = VarkaNanosCompiler.micros(child, inputs, sink);
+    } else if (child instanceof BoundReference br && br.dataType().equals(DataTypes.IntegerType)) {
       compiled = Optional.of(VarkaNodeCompiler.columnRef(br, inputs, LaneType.INT));
     } else {
       compiled = VarkaNodeCompiler.compileNode(child, inputs, literals, sink);

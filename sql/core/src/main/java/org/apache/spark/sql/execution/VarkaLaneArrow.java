@@ -60,9 +60,10 @@ import org.apache.spark.sql.util.ArrowUtils;
  * a slow query rather than an error. That switch keeps a {@code default}, since Arrow's vector
  * classes are not a sealed set, but what it admits is now this table's.
  *
- * <p>Two vectors the evaluator admits belong to no lane, and stay named in {@code isArrowBacked}:
- * a boolean column's {@code BitVector}, read as two bitmaps rather than lane values, and the
- * {@code VarCharVector} a derived input arrives in. The {@code BitVector} is in the table as
+ * <p>Three vectors the evaluator admits belong to no lane, and stay named in {@code isArrowBacked}:
+ * a boolean column's {@code BitVector}, read as two bitmaps rather than lane values, the
+ * {@code VarCharVector} a computed input arrives in, and a nanosecond timestamp's
+ * {@code StructVector}, two inputs in one vector. The {@code BitVector} is in the table as
  * well, as BOOLEAN's output vector; the evaluator's admission matches a {@code BitVector} before
  * it asks {@link #reads}, so a boolean column is still admitted by its own rule.
  */
@@ -136,7 +137,8 @@ final class VarkaLaneArrow {
       // the known ones (VARKA-27), the only vector Spark's ArrowColumnVector reads a BOOLEAN from.
       case BOOLEAN -> new Vector(id, BitVector.class,
           (name, type, timeZone, allocator) -> new BitVector(name, allocator));
-      // Two Arrow vectors a value in the cache, which no lane reads before row 699.
+      // A struct of two vectors in the cache, admitted by name in isArrowBacked. No lane reads or
+      // writes the type itself: a kernel's inputs are the two inner vectors.
       case TIMESTAMP_NTZ_NANOS, TIMESTAMP_LTZ_NANOS -> null;
     };
   }
