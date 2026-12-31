@@ -133,3 +133,6 @@ Built on `varka-666-stored-day`. `VarkaStoredDayIntervalSuite`'s four tests pass
 plain JVM against another worktree's build with this compiler class compiled over it, at the
 default width and under `-XX:UseAVX=2`; a copy of the arm without the negation failed all three it then had.
 The Scala suites, the generated files and CI have not run.
+
+*29 December 2026.* Merged as #2399; Build 52019249415 and the full option matrix 52046696396 of the
+fork are green, so the Scala suites and the generated files have run.

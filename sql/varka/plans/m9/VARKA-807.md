@@ -433,3 +433,7 @@ it) and one string of `varka_push_check.py`'s self-test, which tests the old nam
 needs `VarkaEmittedBytesSuite` and `VarkaShapeCacheSuite` in CI; no commit edits the file or a
 committed hash. 2, sizes: **held**, 807a merged at 924 counted lines, and 807b counts about
 11,900, within a fifth of 11,000. 3, the IR ends between 1,700 and 1,900 lines: **held**, 1,797.
+
+*29 December 2026.* Merged as #2381. Prediction 1 of 6.1 holds: `VarkaEmittedBytesSuite` and
+`VarkaShapeCacheSuite` passed in CI (the Varka suite jobs of run 51941049925 and option matrix
+51955900448 of the fork), and no commit edits `emitted_bytes.json` or a pinned hash.

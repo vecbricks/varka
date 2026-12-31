@@ -400,7 +400,83 @@ final class VarkaProofFiles {
     floorDivDay(out);
     truncDivDay(out);
     timeBucket(out);
+    anyWidth(out);
     return out.toString();
+  }
+
+  /**
+   * The bounded divisions of {@code VarkaTimeCompiler.bucketStart} for every width, the divisor
+   * {@code d} left free: the double nearest {@code a / d} floors to the integer quotient, in both
+   * forms, and {@code floorDivBounded}'s moved dividend stays under the bound its node states.
+   */
+  private static void anyWidth(StringBuilder out) {
+    out.append("""
+
+        ; Any width. jdouble.rne uses b and sn only as the product S = d * sn, so one check with S
+        ; and sd free covers every divisor and binade. A negative dividend mirrors the positive one
+        ; in both forms, and 0 gives 0.0.
+        """);
+    var rounded = List.of("(declare-const a Int) (declare-const S Int) (declare-const sd Int)",
+        "(declare-const M Int)", "(assert (and (< 0 a) (< 0 S) (< 0 sd)))",
+        "(assert (jdouble.rne a S M 1 sd))");
+    for (long[] half : new long[][] {{P53 - 1, 0}, {2 * P53, 1}}) {
+      var error = new ArrayList<>(rounded);
+      error.add("(assert (not (<= (* (abs (- (* M S) (* a sd))) " + half[0] + ") (* a sd))))");
+      check(out, "any width: the double nearest a / d is within (a / d) / " + half[0] + " of it",
+          half[1] == 0 ? "unsat" : "sat", error);
+    }
+    // N / sd is the rounded quotient, N = M * sn, so the bound above reads |N d - a sd|.
+    String error = "(<= (* (abs (- (* N d) (* a sd))) " + (P53 - 1) + ") (* a sd))";
+    for (long under : new long[] {P52, 2 * P53}) {
+      var steps = new ArrayList<>(List.of(
+          "(declare-const a Int) (declare-const d Int) (declare-const q Int)",
+          "(declare-const r Int) (declare-const N Int) (declare-const sd Int)",
+          "(assert (and (< a " + under + ") (<= 0 q) (< 0 r) (< r d) (< 0 sd)))",
+          "(assert (= a (+ (* q d) r)))", "(assert " + error + ")",
+          "(assert (not (and (<= (* q sd) N) (< N (* (+ q 1) sd)))))"));
+      if (under > P52) {
+        // Given rather than searched for: cvc5 does not find the model.
+        steps.add("(assert (and (= d 2) (= r 1) (= q " + (P53 - 1) + ")))");
+      }
+      check(out, "any width: for a = q d + r < " + under + " with 0 < r < d, a double that close "
+          + "to a / d floors to q", under == P52 ? "unsat" : "sat", steps);
+    }
+    check(out, "any width: where d divides a, a / d rounds as the integer q does, which the lemma "
+        + "above keeps: jdouble.rne compares products that both carry d > 0", "unsat", List.of(
+        "(declare-const x Int) (declare-const y Int) (declare-const d Int) (assert (< 0 d))",
+        "(assert (not (and (= (<= (* x d) (* y d)) (<= x y)) (= (< (* x d) (* y d)) (< x y)))))"));
+    // A quotient below 2^52 of a / d with a, d < 2^52 is Mq * 2^-k for a k in [1, 104].
+    for (int k = 1; k <= 104; k++) {
+      BigInteger p = BigInteger.ONE.shiftLeft(k);
+      check(out, "any width: the magic form floors a quotient in binade 2^-" + k, "unsat", List.of(
+          "(declare-const Mq Int) (declare-const Ms Int) (declare-const s Int)",
+          "(assert (jdouble.M.in Mq))", magicFloor(p),
+          "(assert (not (and (= y fl) (<= (* fl " + p + ") Mq) (< Mq (* (+ fl 1) " + p + ")))))"));
+    }
+    // floorDivBounded: x moved down by d - 1 where negative, then divided truncating.
+    for (int past : new int[] {0, 1}) {
+      check(out, "any width: floorDivBounded over |x| <= bound - d" + (past == 0 ? "" : " + 1")
+          + " keeps the moved dividend under the bound, and its truncating quotient is k = "
+          + "floorDiv(x, d)", past == 0 ? "unsat" : "sat", List.of(
+          "(declare-const x Int) (declare-const d Int) (declare-const bound Int)",
+          "(declare-const k Int) (declare-const m Int)",
+          "(assert (and (< 0 d) (<= bound " + P52 + ")))",
+          "(assert (and (<= (- d (+ bound " + past + ")) x) (<= x (- (+ bound " + past + ") d))))",
+          "(assert (and (= x (+ (* k d) m)) (<= 0 m) (< m d)))",
+          "(define-fun v () Int (jlong.add x (ite (= (jlong.shr x 63) (- 1)) (- 1 d) 0)))",
+          "(assert (not (and (< (abs v) bound) (ite (>= v 0)",
+          "  (and (<= (* k d) v) (< v (* (+ k 1) d)))",
+          "  (and (< (* (- k 1) d) v) (<= v (* k d)))))))"));
+    }
+    long day = DateTimeConstants.MICROS_PER_DAY;
+    long magnitude = -Math.floorDiv(Long.MIN_VALUE, day) + 1;
+    check(out, "any width: a width of n whole days divides a day count within the bound it "
+        + "states, " + magnitude + " + n - 1, itself within 2^52", "unsat", List.of(
+        "(declare-const x Int) (declare-const n Int)",
+        "(assert (and (jlong.in x) (<= 2 n) (<= n " + Long.MAX_VALUE / day + ")))",
+        "(define-fun bound () Int (+ " + magnitude + " n (- 1)))",
+        "(assert (not (and (<= bound " + P52 + ") (<= (abs (jlong.floorDiv x " + day + ")) "
+            + "(- bound n)))))"));
   }
 
   /**
@@ -748,7 +824,6 @@ final class VarkaProofFiles {
     for (int k = kLo; k <= kHi; k++) {
       String[] s = scale(-k);
       BigInteger p = BigInteger.ONE.shiftLeft(k);
-      String sum = "(+ Mq " + BigInteger.valueOf(P52).shiftLeft(k) + ")";
       check(out, "d = " + d + ": the magic form is v / d for 0 < |v| < " + under
           + ", quotient in binade 2^-" + k, "unsat", List.of(
           "(declare-const v Int)", "(declare-const Mq Int)", "(declare-const Ms Int)",
@@ -758,19 +833,26 @@ final class VarkaProofFiles {
               + "Mq * 2^-" + k,
           "(define-fun a () Int (ite (< v 0) (jlong.neg v) v))",
           "(assert (jdouble.rne a " + m + " Mq " + s[0] + " " + s[1] + "))",
-          "; q + 2^52 rounds into 2^52's binade or onto 2^53",
-          "(assert (or (and (jdouble.rne " + sum + " " + p + " Ms 1 1) (= s Ms))",
-          "            (and (jdouble.rne " + sum + " " + p + " Ms 2 1) (= s (* 2 Ms)))))",
-          "; - 2^52 is exact, as are r1 - 1 and fl + 2^52 (the first lemma); y is fl + 2^52's bits",
-          "; masked to the low 52",
-          "(define-fun r1 () Int (- s " + P52 + "))",
-          "(define-fun fl () Int (ite (> (* r1 " + p + ") Mq) (- r1 1) r1))",
-          "(define-fun y () Int (jlong.and.low (jdouble.bits (+ fl " + P52 + ") 0) "
-              + (VarkaDivisionLowering.MANTISSA_52 + 1) + "))",
+          magicFloor(p),
           "(define-fun r () Int (ite " + flip + " (jlong.neg y) y))",
           "(assert (not (and (<= 0 r1) (<= r1 " + P52 + ") (<= 0 fl) (< fl " + P52 + ")",
           "  (= r (jlong.div v " + lit(d) + ")))))"));
     }
+  }
+
+  /** The magic form's floor of the quotient {@code Mq / p}, ending in the bits {@code y}. */
+  private static String magicFloor(BigInteger p) {
+    String sum = "(+ Mq " + BigInteger.valueOf(P52).multiply(p) + ")";
+    return String.join("\n",
+        "; q + 2^52 rounds into 2^52's binade or onto 2^53",
+        "(assert (or (and (jdouble.rne " + sum + " " + p + " Ms 1 1) (= s Ms))",
+        "            (and (jdouble.rne " + sum + " " + p + " Ms 2 1) (= s (* 2 Ms)))))",
+        "; - 2^52 is exact, as are r1 - 1 and fl + 2^52 (the first lemma); y is fl + 2^52's bits",
+        "; masked to the low 52",
+        "(define-fun r1 () Int (- s " + P52 + "))",
+        "(define-fun fl () Int (ite (> (* r1 " + p + ") Mq) (- r1 1) r1))",
+        "(define-fun y () Int (jlong.and.low (jdouble.bits (+ fl " + P52 + ") 0) "
+            + (VarkaDivisionLowering.MANTISSA_52 + 1) + "))");
   }
 
   /** {@code |r|} with the quotient's sign: negative where exactly one of v and d is. */
@@ -1021,19 +1103,20 @@ final class VarkaProofFiles {
   }
 
   // -----------------------------------------------------------------------------------------
-  // floorMod(v, 7) (VARKA-242), its three forms.
+  // floorMod(v, 7) (VARKA-242, VARKA-826), its four forms.
   // -----------------------------------------------------------------------------------------
 
   private static final long P32 = 1L << 32;
 
   /**
-   * {@code floor_mod7.smt2}: each of {@code emitFloorMod7}'s three forms is
+   * {@code floor_mod7.smt2}: each of {@code emitFloorMod7}'s four forms is
    * {@code Math.floorMod(v, 7)} for every int {@code v}, stated as lemmas over the digits each
    * fold splits its input into (VARKA-242.md 2.2), and a check per form that the lemmas compose.
    */
   static String floorMod7() {
     var folds = new ArrayList<VarkaChronoLowering.Fold>(VarkaChronoLowering.FLOOR_MOD7_FOLDS);
     folds.addAll(VarkaChronoLowering.DIGIT_SUM_FOLDS);
+    folds.addAll(VarkaChronoLowering.LOW_PRODUCT_FOLDS);
     for (VarkaChronoLowering.Fold f : folds) {
       if (f.mask() != (1 << f.shift()) - 1) {
         throw new IllegalStateException("floor_mod7.smt2 states a fold whose mask is its shift's "
@@ -1043,8 +1126,8 @@ final class VarkaProofFiles {
     int fix = VarkaChronoLowering.FLOOR_MOD7_SIGN_FIX;
     var out = new StringBuilder(LICENSE);
     out.append("""
-        ; floorMod(v, 7) is what VarkaChronoLowering.emitFloorMod7 computes, in each of its three
-        ; forms, for every int v (VARKA-242). Per lane:
+        ; floorMod(v, 7) is what VarkaChronoLowering.emitFloorMod7 computes, in each of its four
+        ; forms, for every int v (VARKA-242, VARKA-826). Per lane:
         ;
         ;   a fold, VarkaChronoLowering.Fold:     y = (x & (2^k - 1)) + (x >>> k)
         ;   the shipped form (FloorMod7.MAGIC):   two folds of 15 bits; + 3 where v < 0;
@@ -1052,6 +1135,8 @@ final class VarkaProofFiles {
         ;   FloorMod7.DIGIT_SUM:                  folds of 15, 15, 6, 3, 3 and 3 bits; + 3 where
         ;                                         v < 0; - 7 where that is at least 7
         ;   FloorMod7.DIV:                        r = v - (v / 7) * 7; + 7 where r < 0
+        ;   FloorMod7.LOW_PRODUCT:                one fold of 15 bits; + 3 where v < 0;
+        ;                                         r = (g * 0x24924925) >>> 29
         ;
         ; The folds read v unsigned, as u = v or v + 2^32. Each is stated by the digits of its
         ; input, u = 2^k * a + b with 0 <= b < 2^k, so every check is linear arithmetic over a few
@@ -1065,6 +1150,11 @@ final class VarkaProofFiles {
         ; these checks alone in milliseconds, but within the file its earlier checks left the mod
         ; forms of two of them unknown. The file declares ALL: under QF_NIA cvc5 leaves six of
         ; these checks unknown, under ALL it decides every one (VARKA-242.md 2.2).
+        ;
+        ; LOW_PRODUCT's multiply wraps. With g = 7 * q + s and M = 0x24924925, 7 * M = 2^32 + 3, so
+        ; the product is q * 2^32 + 3 * q + s * M. One lemma drops the multiple of 2^32, a second
+        ; reads s from the top three bits of the rest; stated as one check, both solvers left it
+        ; unknown.
         """);
     out.append(rendered("ALL"));
     out.append("""
@@ -1094,11 +1184,12 @@ final class VarkaProofFiles {
     }
     long shippedMax = foldResidues(out, "the shipped form", VarkaChronoLowering.FLOOR_MOD7_FOLDS);
     long digitMax = foldResidues(out, "DIGIT_SUM", VarkaChronoLowering.DIGIT_SUM_FOLDS);
+    long lowMax = foldResidues(out, "LOW_PRODUCT", VarkaChronoLowering.LOW_PRODUCT_FOLDS);
     out.append("\n; The sign fixup, and the last steps.\n");
     check(out, "+ " + fix + " restores a negative int's residue from its unsigned reading", "unsat",
         List.of("(declare-const x Int)", "(assert (and (jint.in x) (< x 0)))",
             "(assert (not (= (mod (- (+ (fm7.unsigned x) " + fix + ") x) 7) 0)))"));
-    for (long max : new long[] {shippedMax, digitMax}) {
+    for (long max : new long[] {shippedMax, digitMax, lowMax}) {
       check(out, "+ " + fix + " does not wrap over [0, " + max + "]", "unsat",
           List.of("(declare-const y Int)", "(assert (and (<= 0 y) (<= y " + max + ")))",
               "(assert (not (= (jint.add y " + fix + ") (+ y " + fix + "))))"));
@@ -1116,9 +1207,11 @@ final class VarkaProofFiles {
     check(out, "DIGIT_SUM: one subtract of 7 where at least 7 is the residue over [0, " + h + "]",
         "unsat", List.of("(declare-const g Int)", "(assert (and (<= 0 g) (<= g " + h + ")))",
             "(assert (not (= (ite (>= g 7) (jint.sub g 7) g) (mod g 7))))"));
+    lowProductStep(out, lowMax + fix);
     out.append("\n; Each form composed: the lemmas' conclusions as premises.\n");
     foldComposition(out, "the shipped form", VarkaChronoLowering.FLOOR_MOD7_FOLDS, fix);
     foldComposition(out, "DIGIT_SUM", VarkaChronoLowering.DIGIT_SUM_FOLDS, fix);
+    foldComposition(out, "LOW_PRODUCT", VarkaChronoLowering.LOW_PRODUCT_FOLDS, fix);
     // DIV through the truncated quotient q, named: stated in one check, cvc5 cannot decide it.
     for (boolean negative : new boolean[] {false, true}) {
       String which = negative ? "a negative" : "a non-negative";
@@ -1144,6 +1237,34 @@ final class VarkaProofFiles {
         List.of("(declare-const x Int)", "(assert (jint.in x))", RESIDUE_OF_X,
             "(assert (not (= (jint.floorMod x 7) sx)))"));
     return out.toString();
+  }
+
+  /**
+   * {@code LOW_PRODUCT}'s last step over {@code [0, max]}, as two lemmas over {@code g = 7 q + s};
+   * then that {@code -1} reaches {@code max} and that a multiplier one less is wrong inside it.
+   */
+  private static void lowProductStep(StringBuilder out, long max) {
+    long m = VarkaChronoLowering.LOW_PRODUCT_M;
+    int k = VarkaChronoLowering.LOW_PRODUCT_K;
+    String rest = "(jint.wrap (+ (* " + (7 * m - P32) + " q) (* " + m + " s)))";
+    check(out, "LOW_PRODUCT: g * " + m + " wraps to " + (7 * m - P32) + " * q + " + m
+        + " * s for g = 7 * q + s over [0, " + max + "]", "unsat",
+        List.of("(declare-const g Int) (declare-const q Int) (declare-const s Int)",
+            "(assert (and (<= 0 g) (<= g " + max + ") (= g (+ (* 7 q) s)) (<= 0 s) (< s 7)))",
+            "(assert (not (= (jint.mul g " + m + ") " + rest + ")))"));
+    check(out, "LOW_PRODUCT: that >>> " + k + " is s, g's residue, for q in [0, " + max / 7 + "]",
+        "unsat", List.of("(declare-const q Int) (declare-const s Int)",
+            "(assert (and (<= 0 q) (<= q " + max / 7 + ") (<= 0 s) (< s 7)))",
+            "(assert (not (= (jint.ushr " + rest + " " + k + ") s)))"));
+    var fold = VarkaChronoLowering.LOW_PRODUCT_FOLDS.getFirst();
+    check(out, "LOW_PRODUCT: v = -1 reaches g = " + max, "sat", List.of("(declare-const x Int)",
+        "(assert (= x (- 1)))",
+        "(assert (= (jint.add (jint.add (jint.and.low x " + (1L << fold.shift())
+            + ") (jint.ushr x " + fold.shift() + ")) " + VarkaChronoLowering.FLOOR_MOD7_SIGN_FIX
+            + ") " + max + "))"));
+    check(out, "LOW_PRODUCT: a multiplier one less is wrong at g = 7", "sat",
+        List.of("(declare-const g Int)", "(assert (= g 7))",
+            "(assert (not (= (jint.ushr (jint.mul g " + (m - 1) + ") " + k + ") (mod g 7))))"));
   }
 
   /** {@code sx}, the residue of {@code x} mod 7, by its own quotient rather than by {@code mod}. */

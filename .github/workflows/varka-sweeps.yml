@@ -312,7 +312,8 @@ jobs:
           --platform isa=w128 --jvm-arg -XX:UseAVX=2 --jvm-arg -XX:MaxVectorSize=16 || status=$?
         {
           echo "## AVX2 at 128 bits: $MODULE $PART, exit $status"
-          grep -h -E "FAILED|^failed " target/varka-avx2-128/runs/*/*/run.log | head -20 || true
+          python3 dev/varka_matrix_report.py --failures target/varka-avx2-128/runs \
+            || echo "- the failures were not listed: see the log"
         } >> "$GITHUB_STEP_SUMMARY"
         exit "$status"
     - name: Upload the reports
@@ -381,7 +382,7 @@ jobs:
       # the Build's does, in the one share that holds it. VarkaEmittedBytesSuite is left out too:
       # it pins the production bytes at the host's width, which on this runner is two long
       # lanes. So is VarkaWidthAuditSuite: varka-width-audit.yml takes that census on this runner
-      # and lets it fail, since C2 has no lowering there for one shape, CAST(y1 AS FLOAT).
+      # and lets it fail, for the declines and the refusals its summary names.
       # --platform isa=arm names the run as the matrix's isa=arm bins do, so skips.tsv's
       # isa=arm lines apply.
       run: |
@@ -408,7 +409,10 @@ jobs:
           --platform isa=arm || status=$?
         {
           echo "## On Arm: $MODULE $PART, exit $status"
-          grep -h -E "FAILED|^failed " target/varka-arm/runs/*/*/run.log | head -20 || true
+          python3 dev/varka_matrix_report.py --failures target/varka-arm/runs \
+            || echo "- the failures were not listed: see the log"
+          # What a test measured on this host and holds to no bound (VarkaLongRangeAllocationSuite).
+          grep -h '^VARKA-ALLOCATION-READING' target/varka-arm/runs/*/*/run.log || true
         } >> "$GITHUB_STEP_SUMMARY"
         exit "$status"
     - name: Upload the reports

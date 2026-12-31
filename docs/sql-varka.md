@@ -2593,8 +2593,8 @@ attributes alone did not answer:
   column gets its own reasons: "non-integer day offset column of type ..."
   for a column that is not an integer one (`ByteType` and `ShortType` ones
   fuse since VARKA-329), "day offset is not a foldable literal,
-  an integer column or int arithmetic" for anything else (e.g. `i % 7`, whose
-  operator no arm lowers). Since VARKA-63, "checked int multiply whose operands
+  an integer column or int arithmetic" for anything else (e.g. `i % 7`, since
+  the offset admits only `+`, `-`, `*` and a negation). Since VARKA-63, "checked int multiply whose operands
   do not rule out overflow" names an ANSI or TRY `*` the compile-time bound
   cannot prove safe - which since VARKA-68 is also how an unbounded `ym * k`
   reports, the interval multiply being that same node - and "day offset
@@ -2948,8 +2948,9 @@ dense batch - an ordinary `ColumnarBatch`, so every consumer's invariants hold
 and a Varka projection stacks directly on top - while
 `VarkaFilterColumnarToRowExec` consumes the selection bitmap at the row
 boundary, emitting only the selected rows during row conversion with no
-compaction at all. Compaction copies date/int columns Arrow-to-Arrow (keeping
-them kernel-servable) and everything else through the standard row-to-column
+compaction at all. Compaction copies fixed-width Arrow columns Arrow-to-Arrow
+(keeping them kernel-servable), those of 4 and 8 bytes a value by
+`SelectionVectorOps` and other widths a row at a time, and everything else through the standard row-to-column
 converter; a selection vector never travels to a non-Varka consumer, because
 no Spark operator understands one. Output nullability follows `FilterExec`'s
 tightening rule exactly.

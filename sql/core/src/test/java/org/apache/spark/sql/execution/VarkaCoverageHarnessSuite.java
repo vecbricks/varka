@@ -804,7 +804,7 @@ public final class VarkaCoverageHarnessSuite {
           // guards that fired only under exact refusal statuses. The cache's batch pruning,
           // which the end-to-end suite turned off, has no counterpart: no batch statistics
           // stand between the harness and the evaluator.
-          SQLConf conf = conf(true);
+          SQLConf conf = conf(row, true);
           VarkaDomains.Result result;
           try {
             VarkaColumnarToRowExec$.MODULE$.setEmitOptionsForTesting(
