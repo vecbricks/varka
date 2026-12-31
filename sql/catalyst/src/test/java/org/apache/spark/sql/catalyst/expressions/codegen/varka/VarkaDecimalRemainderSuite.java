@@ -373,6 +373,30 @@ public final class VarkaDecimalRemainderSuite {
     assertTrue(fused > 100, "the sweep fused " + fused);
   }
 
+  @Test
+  @DisplayName("a non-zero literal divisor has no zero test in either mode, and a literal zero "
+      + "keeps the mode's")
+  void literalDivisors() {
+    var wide = dec(38, 2);
+    List<Attribute> columns = List.of(VarkaSqlResolve.column("a", wide));
+    for (boolean ansi : new boolean[] {false, true}) {
+      Overflow zero = ansi ? Overflow.FAIL : Overflow.NULL;
+      inMode(ansi, () -> {
+        for (String sql : List.of("a % 7.5", "pmod(a, -7.5)")) {
+          assertEquals(Overflow.WRAP, mode(sql + " > 0", columns), sql);
+          checkStored(sql.replace("7.5", "12345678901234567.89"), wide, wide, rows(wide, wide),
+              VarkaDecimalPairSuite.DEEP);
+        }
+        assertEquals(zero, mode("a % 0.0 > 0", columns));
+      });
+    }
+  }
+
+  /** The zero divisor's mode of the one remainder of the condition {@code sql}. */
+  private static Overflow mode(String sql, List<Attribute> columns) {
+    return remainders(compile(sql, columns).fused().outputs()).get(0).mode();
+  }
+
   private static List<PairRemainder> remainders(List<? extends VarkaVectorIR> roots) {
     var seen = new ArrayList<VarkaVectorIR>(roots);
     var found = new ArrayList<PairRemainder>();

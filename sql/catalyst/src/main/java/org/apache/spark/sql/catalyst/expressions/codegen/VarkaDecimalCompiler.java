@@ -2316,7 +2316,18 @@ final class VarkaDecimalCompiler {
     if (y.isEmpty()) {
       return Optional.empty();
     }
-    return Optional.of(remainderWords(kind, failOnError, x.get(), y.get(), type));
+    // A non-zero constant divisor needs no zero test, as in Spark. The constant folds: its words
+    // are built above.
+    boolean nonZero = right.foldable() && folded(right, sink)
+        .filter(f -> f.value() instanceof Decimal d && d.toJavaBigDecimal().signum() != 0)
+        .isPresent();
+    Overflow mode = nonZero ? Overflow.WRAP : zeroDivisorMode(failOnError);
+    return Optional.of(remainderWords(kind, mode, x.get(), y.get(), type));
+  }
+
+  /** What a computed divisor's zero does: it fails the batch where Spark raises, or is null. */
+  private static Overflow zeroDivisorMode(boolean failOnError) {
+    return failOnError ? Overflow.FAIL : Overflow.NULL;
   }
 
   /** Whether {@code pmod}'s sum with its divisor can pass the digits of its result type. */
@@ -2327,10 +2338,9 @@ final class VarkaDecimalCompiler {
   }
 
   /** The two words of the remainder of two pairs at one scale. */
-  private static Pair remainderWords(DivKind kind, boolean failOnError, Pair a, Pair b,
+  private static Pair remainderWords(DivKind kind, Overflow mode, Pair a, Pair b,
       DecimalType type) {
-    var low = new PairRemainder(kind, failOnError ? Overflow.FAIL : Overflow.NULL, a.lo(),
-        a.hi(), b.lo(), b.hi(), Word.LOW);
+    var low = new PairRemainder(kind, mode, a.lo(), a.hi(), b.lo(), b.hi(), Word.LOW);
     return new Pair(low, low.sibling(), type);
   }
 
@@ -2365,7 +2375,7 @@ final class VarkaDecimalCompiler {
       return Optional.empty();
     }
     return columnWords(x, t1, inputs, sink).flatMap(a -> columnWords(y, t2, inputs, sink)
-        .map(b -> remainderWords(kind, failOnError, a, b, type)));
+        .map(b -> remainderWords(kind, zeroDivisorMode(failOnError), a, b, type)));
   }
 
   /**
