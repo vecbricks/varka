@@ -425,9 +425,10 @@ the image; announce it.
 
 **Before that, one pull request that is nobody's part yet**: the line "Modified by the Varka
 contributors" in each changed file of Spark, by a script that takes its list from `git diff
---name-status <base>` and prints the files that cannot hold a comment (question 11, answered (a)).
-Title: `[VARKA-864] Mark the files of Spark that Varka changed`. It is built late, right before
-publishing, since it touches a line in every file that a merge from upstream touches too.
+--diff-filter=M --name-only <base>`, the files changed and not those added, and prints the files
+that cannot hold a comment (question 11, answered (a)). Title: `[VARKA-864] Mark the files of Spark
+that Varka changed`. It is built late, right before publishing, since it touches a line in every
+file that a merge from upstream touches too.
 
 ## 9. Outcome
 

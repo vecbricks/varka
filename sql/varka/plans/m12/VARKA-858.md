@@ -18,8 +18,7 @@ answer equals the one with forms switched off.
 
 **It is four parts.** The vector class, its accessors, decoding for a kernel, the costs in the plan
 and "once a distinct value" with the results kept are milestone 11's rows 850 and 851, planned and
-not built here (`VARKA-850.md` 3.6). `rows/858.md` still lists them as this row's; this plan
-corrects it.
+not built here (`VARKA-850.md` 3.6).
 
 ## 2. The admission check, done
 
@@ -51,14 +50,21 @@ corrects it.
 
 **What needs a run**: the scan's own price of a gather, and whether runs pay (section 6).
 
-**If milestone 11's gate said no**, rows 850 and 851 are withdrawn but for 850a, 850c with a fixed
-rule, and the trait. Step 0 of 858a finds out:
-`git grep -n 'trait VarkaFormSource\|class VarkaFormVector' -- sql/core/src/main`. If a name is
-missing, build first, each as its own pull request under this row, 850a by `VARKA-850.md` 8.1, 850c
-by its 3.3, and the trait by `VARKA-851.md` 3.2 with the fixed record of 3.1 below. Without a graph
-there is no decoding node (parts f, b and g of row 850). The results of a part are then spread into
-a column by the loop of 850a, and a batch with a live row at a marked value takes the row path; a
-pass over the codes finds such a row. The lead is told before the first of them.
+**If milestone 11's gate said no**, rows 850 and 851 are withdrawn but for 850a and the trait. Step
+0 of 858a finds out: `git grep -n 'trait VarkaFormSource\|class VarkaFormVector' --
+sql/core/src/main`. If a name is missing, build first, each as its own pull request under this row:
+
+1. 850a by `VARKA-850.md` 8.1;
+2. the trait by `VARKA-851.md` 3.2, with the fixed record of 3.1 below;
+3. *once a distinct value, in a small form of this row's own*, about 500 lines. There is no graph
+   that cuts a kernel and no node that decodes (parts f, b, g and c of row 850 are not built). So
+   only a kernel that reads one column alone runs over the values and a NULL, as `VARKA-850.md` 3.3
+   says: results kept by (kernel's key, `dictionaryId`), a value that declines found by halves and
+   marked. The loop of 850a spreads the results through the codes. A batch with a live row at a
+   marked value takes the row path; a pass over the codes finds such a row.
+
+The lead is told before the first of them. Where the rest of this plan says 850c, it means this
+third part then.
 
 ## 3. The design
 

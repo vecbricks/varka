@@ -135,13 +135,14 @@ needs it: the trial reads the pages itself (`PLAN.md` 2.6).
 The lead then writes the build sheets of 862c, the emitted loop, and 862d, the choice on the
 executor, into this file. Their limits are set here, so that a good number does not loosen them:
 
-- **One leaf**, over an input in the form `PACKED`: milestone 11's `UNPACK` (`VARKA-850.md` 3.5) if
-  850e was built, else new, `VarkaLeafNodes.PackedCode(ordinal)`. Its
-  lowering is the load, shuffle, shift and mask of 3.2. **The bit width and the start bit
-  are data**: shuffle, shifts and mask are read from the kernel's arguments, so there is no loop per
-  width. Widths 0 to 25; a
-  wider one is unpacked into memory first. If 850e was not built, 862c builds it first, by its plan.
-  The scan gives 32-bit codes until then (858a), so handing on packed codes is 862c's too.
+- **One leaf**, over an input in the form `PACKED`: milestone 11's `UNPACK` (`VARKA-850.md` 3.5). If
+  850e was not built but the graph's decoding nodes are there, 862c builds 850e first, by its plan.
+  If they are not, after a no at that milestone's gate, 862c adds a leaf of its own,
+  `VarkaLeafNodes.PackedCode(ordinal)`, and the vector form `packed` with it. Its lowering is the
+  load, shuffle, shift and mask of 3.2. **The bit width and the start bit are data**: shuffle,
+  shifts and mask are read from the kernel's arguments, so there is no loop per width. Widths 0 to
+  25; a wider one is unpacked into memory first. The scan gives 32-bit codes until then (858a), so
+  handing on packed codes is 862c's too.
 - **The fold in the kernel**, by the seam of `VARKA-815.md` 3.2: a kernel whose output is the state.
   Only folds whose order is `FREE`. A sum of `DOUBLE` or `FLOAT` never.
 - **How many loops.** One more kernel for a query and set of packed columns. It takes a place in

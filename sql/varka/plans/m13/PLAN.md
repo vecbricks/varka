@@ -67,8 +67,9 @@ repository and written for its developers: `MAP.md` says where things live, `WAL
 
 - New speed, new types and new expressions.
 - Plans and reviews as public reading. They are records for developers; a page may link to one.
-- A service that runs queries, or that keeps what visitors type or who they are. The one of 2.8
-  takes an expression, shows its kernel, and forgets it.
+- A service that runs queries, or that keeps who its visitors are. The one of 2.8 takes an
+  expression and shows its kernel. It keeps answers under their text for a while, and no text beside
+  an address.
 
 ## 2. Design
 
@@ -148,9 +149,10 @@ nodes of the deep set alone, and a node that JavaScript cannot give bit for bit,
 shows recorded rows.
 
 A typed expression that is not among the recorded ones needs Varka itself. A service of ours runs it
-(2.8). The local tool (row G) does the same on the reader's own machine, in the same page, with no
-limits and nothing sent away. Every page also reads well with scripts off
-and on paper, which is also how agents read it.
+(2.8). The local tool (row G) does the same on the reader's own machine, in the same page, with none
+of the service's limits on time, memory and number, and nothing sent away. The gates of 2.8 are the
+tool's own; on one's own machine they can be switched off. Every page also reads well with scripts
+off and on paper, which is also how agents read it.
 
 ### 2.6 The documents as the one source of truth
 
@@ -263,10 +265,15 @@ type that Varka has, with fixed names. It passes four gates, each of which can o
 
 1. *Size*: 1,000 characters, before anything reads it.
 2. *The parser*: Spark's parser for one expression. No subquery, no window, no star.
-3. *The allowed list*: every function name in the tree must be one that `coverage.json` documents,
-   **before names are resolved**. So nothing that runs code or reads the system can be named, such
-   as `reflect` or `java_method`, and nothing is found by name in a catalog. After the analysis
-   every class of the tree is held against the same list, and the count of nodes against a limit.
+3. *The allowed list*, **before names are resolved**: every node of the parsed tree must be of a
+   kind on a list, and every function name one that `coverage.json` documents. So nothing that runs
+   code or reads the system can be named, such as `reflect` or `java_method`, and nothing is found
+   by name in a catalog. *A list of names alone would not do*: Spark's grammar lets an expression
+   name the function, `IDENTIFIER('ref' || 'lect')(...)`, and the parsed tree then has no name to
+   look at. So an `IDENTIFIER` clause and a parameter marker are refused as kinds. It has to be here
+   and not later, because the analysis itself loads the class that `reflect` names. After the
+   analysis every class of the tree is held against the list once more, and the count of nodes
+   against a limit.
 4. *Varka's own limits*: a kernel too large declines, as it does today.
 
 *Constant folding computes parts of the expression while it compiles.* That is the one place where a
@@ -298,7 +305,7 @@ one to rely on, since a compiler and a JVM have faults.
 | answer | 1 MB | the part that fits, and a note |
 | at once | a fixed count of sandboxes, a short queue behind | "busy, try again in a minute" |
 | one address | 10 requests a minute, 100 a day | when it may go on |
-| a day, a month | a cap on requests, and one on money | "off until tomorrow", or the switch below |
+| a day, a month | a cap on requests a day, and one on money a month | "off until tomorrow", or "until next month" |
 
 **The hot loop.** C2 compiles a kernel only after it has run warm, so the tool runs it over its own
 rows until the listing is there. This is most of the 20 seconds, and why the time limit is not two.
@@ -320,8 +327,10 @@ once. A new commit empties them. They are kept without an address and are not li
   loads the whole book with the service's address blocked.
 - The field for a typed expression says that the service is off, and shows the command of the local
   tool. If the text is one that the book has recorded, it leads there, service or not.
-- The switch is one setting of the static site. Turning it off is a commit of one line, and the hard
-  cap on money turns it off by itself.
+- **Two ways to be off.** By hand: one setting of the static site, a commit of one line. By itself:
+  over a cap the front refuses, and the page shows that it is off. The front counts requests and
+  their seconds. Behind it stands the provider's own limit on money, which must stop the service and
+  not send a mail about it: **a provider without such a limit is not chosen.**
 
 Nobody is woken at night for it. It is a convenience, and the book promises nothing about it.
 
@@ -338,7 +347,8 @@ owner of the project pays, or says who does.
 3. Which address the service has: one from the provider, or a name of ours.
 4. Which address gets mail about abuse, and who reads it.
 5. Which CPU it runs on. AVX-512 is what the project leads with, and costs more at some providers.
-6. The day it opens, after he has read row O's report on security.
+6. Who keeps it: updates, certificates, mail. Without a person it is not opened.
+7. The day it opens, after he has read the report on security of rows O and P.
 
 ## 3. Rows
 
@@ -358,8 +368,8 @@ owner of the project pays, or says who does.
 | L | The spec's form: a file for each class or family, ids on rules, the check that each id is named by a test, proof or pin; the coverage rows moved into it. | A, milestone 11 | large |
 | M | The trial of G8: a new expression and a new lowering, spec first | D, L | medium |
 | N | The links of 2.3: from a node to its SQL and to the line that emits it, and Spark's forms beside Varka's | A, milestone 11 | large |
-| O | **The service of 2.8, built and attacked, and open to nobody.** The front with its queue, limits and kept answers; the sandbox image; the page's field and what it says when the service is off; a test for each limit and each wall, with an input made to break it; the seconds and the memory of a request; a security review by somebody who did not build it; two offers with the measured load. It runs on the builder's machine and on GitHub's runners, so it needs no account | G | large |
-| P | **The service opened.** The account, the caps, the address, the log's rules and the abuse address as the owner chose them; a week for invited readers, then the public; the switch tried in both ways | O; the owner's six choices of 2.8 | medium |
+| O | **The service of 2.8, built and attacked, and open to nobody.** The front with its queue, limits and kept answers; the sandbox image; the page's field and what it says when the service is off; a test for each limit and each wall, with an input made to break it, a function named by `IDENTIFIER` among them; the seconds and the memory of a request; a security review by somebody who did not build it; two offers with the measured load. It runs on the builder's machine and on GitHub's runners, so it needs no account | G | large |
+| P | **The service opened.** The account, the caps, the address, the log's rules, the abuse address and the person who keeps it, as the owner chose them. **Row O's tests of the walls and limits run again on the provider**, since the sandbox, the closed network and the kill from outside are the provider's there; both caps are tried with a low value; the security review reads the provider's settings. Then a week for invited readers, then the public; the switch tried in both ways | O; the owner's seven choices of 2.8 | medium |
 
 ## 4. Risks
 
@@ -375,7 +385,7 @@ owner of the project pays, or says who does.
 - **The service costs money for as long as it runs**, after the milestone too. The cap is hard, and
   the switch is one line. If nobody uses it for three months, the owner is asked whether to stop it.
 - **Somebody has to keep it.** A server gets old faster than a book: updates, certificates, mail.
-  Row P names the person, and without one it is not opened.
+  The owner names the person before row P (2.8), and without one it is not opened.
 - **The interpreter of the IR is new code to keep.** If row K costs too much, the page shows the
   lanes of recorded rows, and G6 loses the reader's own values.
 - **G2 may be out of reach** where C2 loses positions (2.3). Row A says so before anything is built

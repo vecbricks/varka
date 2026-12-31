@@ -14,8 +14,8 @@ people download, or timed files that we did not write.
 **Done when** every case of G3 has a verdict on two CPUs, and each that is not faster has a row or
 the owner's word; the four engines, stock Spark and Varka are timed on the same files on one
 machine, real files among them, losses included; the milestone's results are checked against the
-list in 3.6; the owner has the numbers for the decision about the decompressors; and the post is
-ready to publish.
+list in 3.6; the owner has what he needs for the two decisions of 3.4, about a repository for the
+Parquet code and about the decompressors; and the post is ready to publish.
 
 ## 2. The admission check, done
 
@@ -37,11 +37,12 @@ ready to publish.
    - January 2024 has 2,964,624 rows in three row groups and 50 MB; 19 columns: `INT`, `BIGINT`,
      `DOUBLE`, two times without a zone in microseconds, one string; all optional; **Zstd**, written
      by `parquet-cpp-arrow` 14.0.2, **no page index**.
-   - January 2019 is one row group of 7,696,617 rows in **Gzip**, and 2009 has times as strings. So
-     they are what we did not choose: another writer, another codec, nothing to skip pages by. Their
-     page says "TLC makes no representations as to the accuracy of these data" and states no
-     licence. The owner allowed their use on 1 January 2027 (question 14 of `PLAN.md`): **the files
-     are fetched by the run and never committed**, and the post names the source.
+   - January 2019 is one row group of 7,696,617 rows in **Gzip**, and 2009 has times as strings.
+
+   So they are what we did not choose: another writer, another codec, nothing to skip pages by.
+   Their page says "TLC makes no representations as to the accuracy of these data" and states no
+   licence. The owner allowed their use on 1 January 2027 (question 14 of `PLAN.md`): **the files
+   are fetched by the run and never committed**, and the post names the source.
 5. **This row closes the milestone**, as 825 closes milestone 10. The root's `CONTRIBUTING.md`,
    "Finding work", says what a closing task does; 3.7 lists it.
 
@@ -134,11 +135,12 @@ Spark reads as `NullType` and 854 refuses.
 
 **First, where the Parquet code goes.** The owner said on 1 January 2027: "initially in Varka but
 later in a separate repo". This part prepares the move and does not make it. Section 9 gets: the
-packages and tests of the two layers of `PLAN.md` 2.11, with their lines; every import that would
-have to go, from the test of 855; what a release would hold and need (name, licence, notices, the
-workflow of `vechrono` as the model); and what Varka's own build then takes from it. The owner
-chooses the day and the name. The move is a row of its own afterwards. *Recommended*: right after
-the close, when no part of this milestone is open.
+packages and tests of the two layers of `PLAN.md` 2.11, with their lines; for the first layer the
+test of 855, which shows that nothing has to go; for the second every use of a class of Spark's,
+with the interface that would take its place and its size; what a release would hold and need (name,
+licence, notices, the workflow of `vechrono` as the model); and what Varka's own build then takes
+from it. The owner chooses the day and the name. The move is a row of its own afterwards.
+*Recommended*: right after the close, when no part of this milestone is open.
 
 **Second, the decompressors.** A step for the owner, prepared and not taken. Section 9 gets half a
 page: the table of 861d (ours, `aircompressor`, native; by codec and CPU), what each would have to
@@ -334,7 +336,7 @@ A loss that the first look finds is cheap to mend. The verdict counts only on th
 split. The close is a second one, `[VARKA-868] Close milestone 12`, `varka-868c-close`, about 80.
 
 1. The list of 3.6. Its "no" lines go to the lead before a word of the post is written.
-2. The half page of 3.4, for the owner.
+2. The two decisions of 3.4, prepared for the owner.
 3. The figures, then the text around them; `python3 dev/varka_post_page.py
    sql/varka/plans/m12/POST.md --out target/post`; test 7.
 4. The rendered page goes to the owner. **Publishing it, and any word about it elsewhere, is the

@@ -383,7 +383,7 @@ Spark's reader for this; its converted values would need a second hash for each 
 read by it anyway.
 
 **Leaving a column uncompressed** (question 1 of `PLAN.md`, answered (a): off by default):
-`spark.sql.parquet.writer.varka. leaveUncompressed`, false. When true, a chunk's compressed pages
+`spark.sql.parquet.writer.varka.leaveUncompressed`, false. When true, a chunk's compressed pages
 are kept until its end; if they are not at least a tenth smaller together, the chunk is written with
 codec `UNCOMPRESSED`. In 865h.
 

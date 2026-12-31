@@ -33,8 +33,9 @@ a projection falls back on every batch with a copy (`VarkaColumnarRule.scala:446
 5. The finish line for speed is to **beat Spark everywhere**. Against other engines the plan
    promises a comparison and no result.
 6. *Of 1 January 2027*: the code is **"initially in Varka but later in a separate repo"**. So the
-   reader and the writer are built here so that they can be lifted out, and the move is decided when
-   this milestone closes (2.11). The other answers are the recommended ones; section 7 has them.
+   reader and the writer are built here so that they can be lifted out (2.11). He named no day; the
+   plan proposes to decide it when this milestone closes. The other answers are the recommended
+   ones; section 7 has them.
 
 ### 1.1 Goals
 
@@ -277,9 +278,10 @@ batches, but a column in them may keep the form it has in the file, a dictionary
   scan takes the cheapest one it can give for that row group. Decoding to plain values is always
   possible, so nothing fails for want of a form. A kernel is compiled for a form when a row group
   first brings it, and the number of kernels for one query has a cap.
-- **One form more is ready in the kernels than the scan gives**: a base plus small offsets
-  (milestone 11's part 850h), as a delta block holds it. No row here gives it. Row C may propose it
-  when its delta decoder is measured.
+- **Milestone 11 plans one form more than the scan gives**: a base plus small offsets (its part
+  850h). No page holds a column like that. A delta block holds the differences of neighbours, and
+  only their running sum would be offsets from the block's first value. So no row here gives this
+  form. Row C may propose it when its delta decoder is measured.
 - **With the e-graph** (part 6 of milestone 11) the forms are members of one class: a column equals
   `decode(codes, dictionary)`. A rule moves an expression under the decoding, so that
   `f(decode(c, d))` becomes `decode(c, f(d))`, and a filter becomes a set of codes. Extraction then
@@ -448,14 +450,19 @@ repo".
 - **Now: here, in parts that can be lifted out.** Three layers, and each knows only the one below
   it. The *decoders and encoders* (855, 856, 865) read and write addresses and arrays and know
   neither Spark nor Arrow nor parquet-java. The *reader and writer of row groups* knows parquet-java
-  and Arrow. The *branch in Spark* (854) knows Spark and is small. A test holds the first layer to
-  its allowed imports (`VARKA-855.md` 2, point 1).
-- **Later: the first two layers in a repository of their own**, like `vfdlibm` and `vechrono`; the
-  third stays. Varka then uses a released version.
-- **When it is decided: at the close of this milestone**, together with the decision about the
-  decompressors, since both are about giving code away and share the licence work. 868c prepares it
-  (`VARKA-868.md` 3.4). Not earlier: until row P has its verdict the layers still change together,
-  and each change would need a release. The name, the day and what else goes along are the owner's.
+  and Arrow, and, as planned, a few of Spark's classes too: the reader extends
+  `SpecificParquetRecordReaderBase`, its memory is counted by Spark's manager (`VarkaScanMemory`),
+  and the writer is an `OutputWriter` over rows of Spark. The *branch in Spark* (854) knows Spark
+  and is small. A test holds the first layer to its allowed imports (`VARKA-855.md` 2, point 1).
+- **Later: a repository of its own**, like `vfdlibm` and `vechrono`, whose releases Varka then uses.
+  The first layer can go as it is. The second can go once its uses of Spark's classes are behind
+  interfaces that Varka fills; 868c counts them, so that the owner sees what the second layer costs
+  before he chooses what goes. The third stays.
+- **When it is decided: at the close of this milestone.** *This is the plan's proposal; the owner
+  said "later" and named no day.* It goes together with the decision about the decompressors, since
+  both are about giving code away and share the licence work. 868c prepares it (`VARKA-868.md` 3.4).
+  Not earlier: until row P has its verdict the layers still change together, and each change would
+  need a release. The name, the day and what else goes along are the owner's.
 
 ## 3. Tasks
 
@@ -504,8 +511,8 @@ by its letter; the letters and the numbers are:
 3. **F** and **H**. This is the reader that the goals need.
 4. **M**, then **N**. Beside them **I**, **J**, **K** and the range solver of **E**. F and K need
    only E's first part, 857a to 857c.
-5. **P.** Then two decisions of the owner, prepared by 868c: about the decompressors (2.7), and when
-   the Parquet code moves to a repository of its own (2.11).
+5. **P.** Then two decisions of the owner, prepared by 868c: about the decompressors (2.7), and what
+   of the Parquet code moves to a repository of its own, and when (2.11).
 
 **This is a lot for one milestone. Cut in this order: J, I, K, then the range solver of E.** Each is
 an addition to something that works without it. If N has to go too, G5 loses the partitioned entry
@@ -600,8 +607,8 @@ answer stands under each. Options that were not chosen are left as they were wri
 3. **Where does the code live?** (a) *In Varka, as a module that can be lifted out.* Recommended.
    (b) A repository of its own now.
    **Answer (1 January 2027):** "initially in Varka but later in a separate repo", in the owner's
-   own words. That is (a) now and (b) later. 2.11 has what it means, and that the move is decided at
-   this milestone's close.
+   own words. That is (a) now and (b) later. 2.11 has what it means, and proposes the close of this
+   milestone as the time to decide the move.
 4. **May a string column with few distinct values be slower than Spark's for a while?** Spark's
    vector keeps the codes and looks a value up when asked. Row D (856) writes every value out, so it
    may lose there until row F (858) returns codes. How much is not measured.
@@ -623,7 +630,7 @@ answer stands under each. Options that were not chosen are left as they were wri
    filter that can lose rows, more blocks are read, and one may hold a day before the switch.
    (a) *Yes, and the documentation says it.* Recommended: Spark's skip there is the unsafe one.
    (b) No: keep Spark's filter for such files, with its lost rows.
-   **Answer (1 January 2027):** (a). `docs/sql-varka.md` says it.
+   **Answer (1 January 2027):** (a). 859a writes it into `docs/sql-varka.md`.
 7. **Which files decide about the one loop** (`VARKA-862.md` 3.1)? With Snappy, decompression takes
    most of the time and leaves a loop little to save. With LZ4 more is left.
    (a) *Snappy, which Spark writes by default; LZ4 and Zstd are recorded.* Recommended, and the

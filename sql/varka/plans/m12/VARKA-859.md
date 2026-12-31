@@ -132,8 +132,8 @@ stored micros or millis read as `TIMESTAMP`. For the second kind only if
 filters that Spark pushes are pushed, so row groups and pages that Spark leaves out stay out. *One
 difference stays*: where `VarkaPushdownGuard` drops an unsafe filter (a constant within a
 millisecond, a signed zero) we decode more than Spark, and can raise where Spark skipped the block.
-Spark's answer there can lack rows. The owner accepted this on 1 January 2027, and it is written in
-`docs/sql-varka.md` (`PLAN.md` section 7, question 6).
+Spark's answer there can lack rows. The owner accepted this on 1 January 2027, and 859a writes it
+into `docs/sql-varka.md` (`PLAN.md` section 7, question 6).
 
 859a makes the method, with both modes, though `INT96` files are on the bridge until 859b. *The call
 for the scan's filter*: whichever of 857b and 859a merges second adds it (`VARKA-857.md` 3.3). *The
