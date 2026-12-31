@@ -316,7 +316,8 @@ an idle machine and refuse a busy one.
 - `dev/varka_canary/`: the Java probes and the per-host baselines that
   `dev/varka_bench_canary.sh` and `dev/varka_datapath.sh` run and read. `[data]`
 - `dev/varka_datapath.sh`: describe this machine, measure its vector datapath, and fail if it
-  is not the CPU asked for. The benchmark workflow's CPU check. `[java]`
+  is not the CPU asked for. The benchmark workflow's CPU check; `--cpu` prints the CPU's name
+  alone, with no JDK. `[java]`
   `dev/varka_datapath.sh --require any --expected-cpu MODEL`
 - `dev/varka_bench_cpu_retry.py`: rerun a benchmark workflow run whose only failures are the
   CPU check, up to a cap. A workflow's job. `[no JVM]` needs GitHub.
