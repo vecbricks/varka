@@ -1403,6 +1403,7 @@ class VarkaIrFuzzSuite extends SparkFunSuite with VarkaMatrixTests with VarkaOwn
   private val outOfTheLongCorpora = Set("NullSafeEqual", "BoolColumn", "CondConst",
     "BoolCompare", "CondIf", "BoolNullSafeEq", "CondValue", "BoolOutput", "WidenDecimal",
     "NullValue", "InterleaveDecimal",
+    "IntDivide", // the integral division's own draw, long operands included (VARKA-30)
     "WideMul", "WordConst", // the wide products' own draw (VARKA-360)
     "ScaleDown", // the scale-down's own draw (VARKA-363)
     "PairMul", // in the wide products' draw (VARKA-362a)
