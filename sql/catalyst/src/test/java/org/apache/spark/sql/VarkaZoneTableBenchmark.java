@@ -20,22 +20,25 @@ package org.apache.spark.sql;
 import java.lang.foreign.Arena;
 import java.lang.foreign.MemorySegment;
 import java.lang.foreign.ValueLayout;
+import java.lang.management.ManagementFactory;
+import java.nio.ByteOrder;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.time.zone.ZoneRules;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Locale;
 import java.util.SplittableRandom;
 
 import jdk.incubator.vector.IntVector;
 import jdk.incubator.vector.LongVector;
 import jdk.incubator.vector.VectorMask;
 import jdk.incubator.vector.VectorOperators;
-import jdk.incubator.vector.VectorShape;
 import jdk.incubator.vector.VectorSpecies;
 
 import org.apache.spark.sql.catalyst.expressions.codegen.VarkaGeneratedClassLoader;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaAllocationSampler;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaBatchArgs;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChronoZone;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions;
@@ -43,10 +46,13 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitterTestSupport;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaFusedKernel;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaHostIsa;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaKernelPlan;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.ColumnRef;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLoopEmitter;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaTierWitness;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LaneType;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaZoneIndexMap;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaZoneLadder;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaZoneNodes.ToLocal;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaZoneTable;
 
@@ -69,37 +75,51 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaZoneTable;
  * </ul>
  *
  * <p>Before a section is timed, the rows of each of its arms are compared with {@code java.time}.
- * Where C2 compiles no gather of longs, as on an x86 host of two long lanes, the table's kernel is
- * not timed, since no batch reaches it there; the loops still are, for what they lose. A form that
+ * The reading is the median of a sweep of stack depths, as {@link VarkaZoneStepBenchmark} explains:
+ * at one depth a ratio near 1 says nothing on an AVX2 host. A kernel that no batch reaches on the
+ * host is not timed: the table's where C2 compiles no gather of longs, and that of eight steps
+ * where it compiles no mask of two long lanes. The loops still are, for what they lose. A form that
  * reads the table with no gather would be timed beside them.
  *
- * <p>Each run is measured on the CPU it draws, at that CPU's own width and at two lanes:
+ * <p>A dry run ({@code -Dvarka.bench.dryRun=true}) emits and checks every arm and sweeps four
+ * depths. A timed run needs {@link VarkaStackSweepBenchmark#EXCLUDE_FLAG}. On whatever CPU the run
+ * draws, at its own width and at two lanes:
  * <pre>
- *   gh workflow run benchmark.yml --repo vecbricks/varka -f pr=&lt;n&gt; -f jdk=25 \
- *     -f create-commit=false -f class=VarkaZoneTableBenchmark
- *   gh workflow run benchmark.yml --repo vecbricks/varka -f pr=&lt;n&gt; -f jdk=25 \
+ *   EXCLUDE="-XX:CompileCommand=exclude,org.apache.spark.sql.VarkaStackSweepBenchmark::descend*"
+ *   gh workflow run benchmark.yml -R vecbricks/varka -f pr=&lt;n&gt; -f jdk=25 \
+ *     -f create-commit=false -f class=VarkaZoneTableBenchmark -f extra-java-options="$EXCLUDE"
+ *   gh workflow run benchmark.yml -R vecbricks/varka -f pr=&lt;n&gt; -f jdk=25 \
  *     -f create-commit=false -f class=VarkaZoneTableBenchmark \
- *     -f extra-java-options=-XX:MaxVectorSize=16
+ *     -f extra-java-options="$EXCLUDE -XX:MaxVectorSize=16"
  * </pre>
- * On an AVX2 host the same machine code can run up to twice as slowly at a few stack depths ({@code
- * VARKA-715.md}), so a ratio under 1.3 is read from two runs. {@link VarkaZoneIndexBenchmark}
- * sweeps the depths for the one choice that the emitter has an option for.
  */
 public class VarkaZoneTableBenchmark extends VarkaBenchmarkBase {
 
   /** The rows of a batch, Spark's {@code COLUMN_BATCH_SIZE}. */
-  private static final int CHUNK = 4096;
+  private static final int CHUNK = VarkaHyperbolicPortBenchmark.CHUNK;
 
-  /** The batches of an iteration, all of them the same rows. */
-  private static final int BATCHES = 256;
+  /**
+   * The rows of a drive, which the sweep divides a timing by: four batches of their own rows, whose
+   * instants reach nearly every cache line of the whole table.
+   */
+  private static final int ROWS = VarkaHyperbolicPortBenchmark.BUFFER_ROWS;
+
+  private static final int WARM_CALLS = 20_000;
+  private static final int ALLOCATION_PASSES = 8;
 
   private static final long MICROS = 1_000_000L;
   private static final String ZONE = "America/Los_Angeles";
   private static final ZoneRules RULES = ZoneId.of(ZONE).getRules();
 
   private static final VectorSpecies<Long> S = LongVector.SPECIES_PREFERRED;
-  private static final VectorSpecies<Integer> INDEX =
-      VectorSpecies.of(int.class, VectorShape.forBitSize(S.vectorBitSize() / 2));
+
+  /**
+   * As wide as {@link #S}, as the emitter and {@link VarkaZoneIndexMap} have it: a second species
+   * of ints in the JVM would leave the vectors of both boxed.
+   */
+  private static final VectorSpecies<Integer> INDEX = IntVector.SPECIES_PREFERRED;
+
+  private static final ByteOrder ORDER = ByteOrder.nativeOrder();
 
   private static final ToLocal ROOT = new ToLocal(new ColumnRef(0, LaneType.LONG), 0);
 
@@ -146,33 +166,37 @@ public class VarkaZoneTableBenchmark extends VarkaBenchmarkBase {
       this.changes = changes;
     }
 
-    private long[] instants() {
-      var random = new SplittableRandom(0x686L);
-      long[] x = random.longs(CHUNK, from, until).toArray();
+    /** The instants of a drive in memory aligned as a column's is. */
+    private MemorySegment instants(Arena arena) {
+      long[] x = new SplittableRandom(0x686L).longs(ROWS, from, until).toArray();
       if (changes >= 0) {
-        // Both ends, so that every run of the class has the batch of the label.
+        // Both ends, so that every run of the class has the range of the label.
         x[CHUNK / 3] = from;
         x[CHUNK / 2] = until - 1;
         int spanned = VarkaChronoZone.of(ZONE).changes(from, until - 1);
         require(spanned == changes, label + " spans " + spanned);
       }
-      return x;
+      MemorySegment in = arena.allocate(ROWS * 8L, 64);
+      MemorySegment.copy(x, 0, in, ValueLayout.JAVA_LONG, 0, ROWS);
+      return in;
     }
   }
 
-  /** One way to turn {@code in} into the local times {@code out}, one batch a call. */
+  /** One way to turn the batch of instants at byte {@code at} of {@code in} into local times. */
   private interface Loop {
-    void run(long[] in, long[] out);
+    void run(MemorySegment in, long at, MemorySegment out);
   }
 
-  private static void javaTime(long[] in, long[] out) {
-    for (int i = 0; i < in.length; i++) {
-      Instant second = Instant.ofEpochSecond(Math.floorDiv(in[i], MICROS));
-      out[i] = in[i] + RULES.getOffset(second).getTotalSeconds() * MICROS;
+  private static void javaTime(MemorySegment in, long at, MemorySegment out) {
+    for (long i = 0; i < CHUNK * 8L; i += 8) {
+      long instant = in.get(ValueLayout.JAVA_LONG, at + i);
+      Instant second = Instant.ofEpochSecond(Math.floorDiv(instant, MICROS));
+      out.set(ValueLayout.JAVA_LONG, i,
+          instant + RULES.getOffset(second).getTotalSeconds() * MICROS);
     }
   }
 
-  /** The bucket of each instant, clamped to the last. */
+  /** The bucket of each instant, clamped to the last, in the low half of the ints. */
   private static IntVector buckets(LongVector x) {
     return ((IntVector) x.sub(VarkaZoneTable.ORIGIN)
         .lanewise(VectorOperators.LSHR, VarkaZoneTable.SHIFT)
@@ -189,79 +213,122 @@ public class VarkaZoneTableBenchmark extends VarkaBenchmarkBase {
 
   // Every batch is a whole number of vectors, so no loop below has a tail.
 
-  private static void threeGathers(long[] in, long[] out, int[] index) {
+  private static LongVector load(MemorySegment in, long at, int row) {
+    return LongVector.fromMemorySegment(S, in, at + row * 8L, ORDER);
+  }
+
+  private static void store(LongVector local, MemorySegment out, int row) {
+    local.intoMemorySegment(out, row * 8L, ORDER);
+  }
+
+  private static void threeGathers(MemorySegment in, long at, MemorySegment out, int[] index) {
     for (int i = 0; i < CHUNK; i += S.length()) {
-      LongVector x = LongVector.fromArray(S, in, i);
+      LongVector x = load(in, at, i);
       buckets(x).intoArray(index, 0);
       LongVector before = LongVector.fromArray(S, BEFORE, 0, index, 0);
       LongVector change = LongVector.fromArray(S, CHANGE, 0, index, 0);
       LongVector after = LongVector.fromArray(S, AFTER, 0, index, 0);
-      x.add(before.blend(after, x.compare(VectorOperators.GE, change))).intoArray(out, i);
+      store(x.add(before.blend(after, x.compare(VectorOperators.GE, change))), out, i);
     }
   }
 
-  private static void indicesBeside(long[] in, long[] out, int[] index) {
+  private static void indicesBeside(MemorySegment in, long at, MemorySegment out, int[] index) {
     for (int i = 0; i < CHUNK; i += S.length()) {
-      LongVector x = LongVector.fromArray(S, in, i);
+      LongVector x = load(in, at, i);
       buckets(x).lanewise(VectorOperators.LSHL, 1).intoArray(index, 0);
       LongVector word = LongVector.fromArray(S, PACKED, 1, index, 0);
       LongVector change = LongVector.fromArray(S, PACKED, 0, index, 0);
-      local(x, change, word).intoArray(out, i);
+      store(local(x, change, word), out, i);
     }
   }
 
-  private static void indicesFirst(long[] in, long[] out, int[] map) {
+  /** {@code map} has a vector of ints past the batch, whose upper half each store leaves zero. */
+  private static void indicesFirst(MemorySegment in, long at, MemorySegment out, int[] map) {
     for (int i = 0; i < CHUNK; i += S.length()) {
-      buckets(LongVector.fromArray(S, in, i)).lanewise(VectorOperators.LSHL, 1).intoArray(map, i);
+      buckets(load(in, at, i)).lanewise(VectorOperators.LSHL, 1).intoArray(map, i);
     }
     for (int i = 0; i < CHUNK; i += S.length()) {
-      LongVector x = LongVector.fromArray(S, in, i);
+      LongVector x = load(in, at, i);
       LongVector word = LongVector.fromArray(S, PACKED, 1, map, i);
       LongVector change = LongVector.fromArray(S, PACKED, 0, map, i);
-      local(x, change, word).intoArray(out, i);
+      store(local(x, change, word), out, i);
     }
   }
 
-  /** One case of a section: what an iteration runs, and its answers after a run. */
-  private record Arm(String name, Runnable batch, Runnable check) {}
+  /** One case of a section: a loop, or an emitted kernel, over the batches of a drive. */
+  private static final class Arm implements Runnable {
+    private final String name;
+    private final Loop loop;
+    private final MemorySegment in;
+    private final MemorySegment out;
 
-  private static Arm loop(String name, long[] in, Loop loop) {
-    long[] out = new long[CHUNK];
-    return new Arm(name, () -> loop.run(in, out), () -> {
-      Arrays.fill(out, 0);
-      loop.run(in, out);
-      checkRows(name, in, out);
-    });
-  }
+    /** The kernel that {@code loop} calls, or null. */
+    private final VarkaFusedKernel kernel;
 
-  /** Fails the run unless {@code got} is {@code java.time}'s answer to every row. */
-  private static void checkRows(String name, long[] in, long[] got) {
-    long[] want = new long[CHUNK];
-    javaTime(in, want);
-    int row = Arrays.mismatch(want, got);
-    if (row >= 0) {
-      throw requirementFailed(name + " is wrong at the instant " + in[row]);
+    Arm(String name, Loop loop, MemorySegment in, MemorySegment out, VarkaFusedKernel kernel) {
+      this.name = name;
+      this.loop = loop;
+      this.in = in;
+      this.out = out;
+      this.kernel = kernel;
+    }
+
+    @Override
+    public void run() {
+      for (long at = 0; at < ROWS * 8L; at += CHUNK * 8L) {
+        loop.run(in, at, out);
+      }
+    }
+
+    /**
+     * Fails the run unless every row is {@code java.time}'s, asked here and not by {@link
+     * #javaTime}, whose compiled code is to see the segments of a drive alone.
+     */
+    void check() {
+      for (long at = 0; at < ROWS * 8L; at += CHUNK * 8L) {
+        long[] want = in.asSlice(at, CHUNK * 8L).toArray(ValueLayout.JAVA_LONG);
+        for (int i = 0; i < CHUNK; i++) {
+          Instant second = Instant.ofEpochSecond(Math.floorDiv(want[i], MICROS));
+          want[i] += RULES.getOffset(second).getTotalSeconds() * MICROS;
+        }
+        out.fill((byte) 0);
+        loop.run(in, at, out);
+        int row = Arrays.mismatch(want, out.toArray(ValueLayout.JAVA_LONG));
+        if (row >= 0) {
+          throw requirementFailed(name + " is wrong at the instant "
+              + in.get(ValueLayout.JAVA_LONG, at + row * 8L));
+        }
+      }
+    }
+
+    /** The fewest bytes one drive allocates on this thread. */
+    long allocated() {
+      long least = Long.MAX_VALUE;
+      for (int pass = 0; pass < ALLOCATION_PASSES; pass++) {
+        long before = VarkaAllocationSampler.allocatedBytes();
+        run();
+        least = Math.min(least, VarkaAllocationSampler.allocatedBytes() - before);
+      }
+      return least;
     }
   }
 
   /** The emitted kernel of {@code form} over {@code in}, its batch arguments filled once. */
-  private Arm kernel(int id, ZoneForm form, long[] in, VarkaGeneratedClassLoader loader,
-      Arena arena) {
+  private Arm kernel(int id, ZoneForm form, Span span, MemorySegment in, MemorySegment rows,
+      VarkaGeneratedClassLoader loader, VarkaTierWitness witness, Arena arena) {
     claimCaseId(id);
     String className = "org.apache.spark.sql.varka.execution.VarkaZoneTableBench" + id;
     VarkaFusedKernel kernel = defineKernel(loader, className, VarkaLoopEmitter.emit(className,
         List.of(ROOT), 1, 0, null, null, VarkaEmitOptions.DEFAULTS.withZoneForm(form)));
+    // Watched before it first runs, so that the witness sees its every compile.
+    witness.watch(className);
     long[] args = new long[VarkaBatchArgs.count(ROOT, form)];
     if (form == ZoneForm.TABLE) {
       System.arraycopy(PACKED, 0, args, 0, args.length);
     } else {
-      VarkaChronoZone.of(ZONE).toLocalArgs(Arrays.stream(in).min().getAsLong(),
-          Arrays.stream(in).max().getAsLong(), form.steps(), args, 0);
+      VarkaChronoZone.of(ZONE).toLocalArgs(span.from, span.until - 1, form.steps(), args, 0);
     }
-    MemorySegment data = arena.allocate(CHUNK * 8L, 64);
-    MemorySegment.copy(in, 0, data, ValueLayout.JAVA_LONG, 0, CHUNK);
-    MemorySegment rows = arena.allocate(CHUNK * 8L, 64);
-    long[] src = {data.address()};
+    long[] src = new long[1];
     long[] srcValidity = {0L};
     int[] nulls = {0};
     long[] dst = {rows.address()};
@@ -270,73 +337,98 @@ public class VarkaZoneTableBenchmark extends VarkaBenchmarkBase {
     int[] ints = VarkaZoneIndexMap.fit(kernel, new int[0], CHUNK);
     long scratch = VarkaEmitterTestSupport.scratch(kernel, CHUNK);
     String name = "kernel " + form;
-    Runnable batch = () -> {
+    return new Arm(name, (column, at, _) -> {
+      src[0] = column.address() + at;
       int status = kernel.run(
           src, srcValidity, nulls, dst, dstValidity, ints, args, CHUNK, scratch);
       if (status != 0) {
         throw requirementFailed(name + " declined a batch: status " + status);
       }
-    };
-    return new Arm(name, batch, () -> {
-      rows.fill((byte) 0);
-      batch.run();
-      checkRows(name, in, rows.toArray(ValueLayout.JAVA_LONG));
-    });
+    }, in, rows, kernel);
   }
 
   @Override
   public void runBenchmarkSuite(String[] mainArgs) {
+    String exclude = VarkaStackSweepBenchmark.EXCLUDE_FLAG;
+    require(dryRun() || ManagementFactory.getRuntimeMXBean().getInputArguments().contains(exclude),
+        "a timed run needs " + exclude + " on the JVM, or the depths move as the helpers compile");
     require(CHUNK % S.length() == 0, "a batch is no whole number of vectors");
     boolean noGather = VarkaZoneTable.gatherFallsBack(VarkaHostIsa.host());
+    boolean noMask = VarkaKernelPlan.twoLaneMasksFallBack(VarkaHostIsa.host());
+    boolean eightSteps = VarkaZoneLadder.rung(8, VarkaZoneLadder.widest(noMask)) >= 0;
     var loader = new VarkaGeneratedClassLoader(getClass().getClassLoader());
     try (Arena arena = Arena.ofConfined()) {
+      var witness = VarkaTierWitness.get();
+      MemorySegment rows = arena.allocate(CHUNK * 8L, 64);
       int id = 0;
       for (Span span : Span.values()) {
-        long[] in = span.instants();
+        MemorySegment in = span.instants(arena);
         var arms = new ArrayList<Arm>();
-        arms.add(loop("java.time a row", in, VarkaZoneTableBenchmark::javaTime));
+        var untimed = new ArrayList<Arm>();
+        arms.add(new Arm("java.time a row", VarkaZoneTableBenchmark::javaTime, in, rows, null));
         switch (span) {
-          case DAYS_297 -> arms.add(kernel(id++, ZoneForm.STEPS_2, in, loader, arena));
-          case DAYS_1389 -> arms.add(kernel(id++, ZoneForm.STEPS_8, in, loader, arena));
+          case DAYS_297 -> arms.add(
+              kernel(id++, ZoneForm.STEPS_2, span, in, rows, loader, witness, arena));
+          case DAYS_1389 -> (eightSteps ? arms : untimed).add(
+              kernel(id++, ZoneForm.STEPS_8, span, in, rows, loader, witness, arena));
           case TEN_YEARS, WHOLE_TABLE -> {
             int[] index = new int[INDEX.length()];
-            int[] map = new int[CHUNK];
-            arms.add(loop("three arrays, three gathers", in,
-                (x, out) -> threeGathers(x, out, index)));
-            arms.add(loop("packed, indices beside the gather", in,
-                (x, out) -> indicesBeside(x, out, index)));
-            arms.add(loop("packed, indices of the whole batch", in,
-                (x, out) -> indicesFirst(x, out, map)));
+            int[] map = new int[CHUNK + INDEX.length()];
+            arms.add(new Arm("three arrays, three gathers",
+                (x, at, out) -> threeGathers(x, at, out, index), in, rows, null));
+            arms.add(new Arm("packed, indices beside the gather",
+                (x, at, out) -> indicesBeside(x, at, out, index), in, rows, null));
+            arms.add(new Arm("packed, indices of the whole batch",
+                (x, at, out) -> indicesFirst(x, at, out, map), in, rows, null));
           }
         }
-        Arm table = kernel(id++, ZoneForm.TABLE, in, loader, arena);
-        // Checked on every host: the answers are right with no gather too.
-        table.check().run();
-        if (!noGather) {
-          arms.add(table);
-        }
-        arms.forEach(arm -> arm.check().run());
-        section("local time in " + ZONE + ", " + span.label, () -> {
-          note(S.length() + " longs a vector (" + S.vectorBitSize() + "-bit), " + CHUNK
-              + " rows a batch");
-          if (noGather) {
-            note("C2 compiles no gather of longs on this host: kernel TABLE is not timed");
-          }
-          VarkaBenchmark benchmark =
-              benchmark(span.label, (long) CHUNK * BATCHES).timed().build();
-          for (Arm arm : arms) {
-            benchmark.addCase(arm.name(), _ -> {
-              for (int batch = 0; batch < BATCHES; batch++) {
-                arm.batch().run();
-              }
-            });
-          }
-          runCases(benchmark);
-        });
+        (noGather ? untimed : arms).add(
+            kernel(id++, ZoneForm.TABLE, span, in, rows, loader, witness, arena));
+        section("local time in " + ZONE + ", " + span.label, () -> measure(arms, untimed));
       }
       reportCaseIds();
     } finally {
+      VarkaTierWitness.close();
       loader.release();
+    }
+  }
+
+  /** Checks every arm, then settles, warms and sweeps those of {@code arms}. */
+  private void measure(List<Arm> arms, List<Arm> untimed) {
+    int depths = dryRun() ? 4 : VarkaStackSweepBenchmark.DEPTHS;
+    int passes = dryRun() ? 1 : VarkaStackSweepBenchmark.PASSES;
+    note(S.length() + " longs a vector (" + S.vectorBitSize() + "-bit), " + CHUNK
+        + " rows a batch, " + depths + " depths of each helper, " + passes + " passes");
+    for (Arm arm : untimed) {
+      // The answers are right on every host.
+      arm.check();
+      note(arm.name + " is not timed: no batch reaches it on this host");
+    }
+    for (Arm arm : arms) {
+      arm.check();
+      if (arm.kernel != null) {
+        note(arm.name + ": " + VarkaStackSweepBenchmark.settle(arm.kernel.getClass(), arm));
+      }
+    }
+    VarkaStackSweepBenchmark.warmTimingPath(List.copyOf(arms), dryRun() ? 50 : WARM_CALLS);
+    VarkaStackSweepBenchmark.sleepQuietly(dryRun() ? 0 : 2_000);
+    for (Arm arm : arms) {
+      // Compiled code answers now.
+      arm.check();
+      note(arm.name + ": every row is java.time's, " + arm.allocated() + " bytes allocated in "
+          + ROWS + " rows");
+    }
+    note("| arm | median ns/row | of java.time | least | greatest | slow depths |");
+    double control = 0;
+    for (Arm arm : arms) {
+      double[] timings = VarkaStackSweepBenchmark.sweep(arm, depths, passes);
+      if (arm.kernel != null) {
+        VarkaStackSweepBenchmark.checkTier(arm.name, arm.kernel, "the instants");
+      }
+      var r = VarkaStackSweepBenchmark.read(depths, timings);
+      control = control == 0 ? r.median() : control;
+      note(String.format(Locale.ROOT, "| %s | %.4f | %.3f | %.4f | %.4f | %d |", arm.name,
+          r.median(), r.median() / control, r.least(), r.greatest(), r.slow().size()));
     }
   }
 }
