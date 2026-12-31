@@ -28,6 +28,8 @@ import java.util.function.Predicate;
 import javax.annotation.Nullable;
 
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Zoned;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaZoneNodes.ToInstant;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaZoneNodes.ToInstantKept;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaZoneNodes.ToLocal;
 import org.apache.spark.sql.catalyst.util.DateTimeUtils;
 
@@ -119,10 +121,28 @@ public final class VarkaJavaTimeZoneData implements VarkaZoneData {
   }
 
   @Override
+  public boolean toLocalTable(long[] args, int first) {
+    // The walk leaves out its first second, and a change may be at the table's.
+    long before = second(VarkaZoneTable.ORIGIN) - 1;
+    List<ZoneOffsetTransition> changes =
+        walk(before, second(VarkaZoneTable.LIMIT) - 1, Integer.MAX_VALUE, t -> true);
+    long[] at = new long[changes.size()];
+    int[] offsets = new int[at.length + 1];
+    offsets[0] = rules.getOffset(Instant.ofEpochSecond(before)).getTotalSeconds();
+    for (int i = 0; i < at.length; i++) {
+      at[i] = changes.get(i).toEpochSecond() * MICROS;
+      offsets[i + 1] = changes.get(i).getOffsetAfter().getTotalSeconds();
+    }
+    return VarkaZoneTable.pack(at, offsets, args, first);
+  }
+
+  @Override
   public void toInstantArgs(Zoned node, long least, long greatest, int steps, long[] args,
       int first) {
     switch (node) {
       case ToLocal n -> throw new IllegalArgumentException("not a reader of local times: " + n);
+      case ToInstant _, ToInstantKept _ -> throw new UnsupportedOperationException(
+          "this reference fills no program of a local time, VarkaChronoZone does: " + node);
     }
   }
 

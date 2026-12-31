@@ -36,7 +36,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalNodes
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.{
   BoundedDivide, ConstDivide, FloatRemainder}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.{
-  DecimalStore, ZoneForm, ZoneStep}
+  DecimalStore, ZoneForm, ZoneIndex, ZoneStep}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaHashNodes.{
   CanonicalBits, HashStep}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.{
@@ -50,7 +50,8 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMethodNames.
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaRoundingNodes.{
   CanonicalFloat, RoundToIntegral, RoundToScale}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR._
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaZoneNodes.ToLocal
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaZoneNodes.{
+  Resolve, ToInstant, ToInstantKept, ToLocal}
 
 /**
  * Output grouping and the method budgets: `fitsBudgets` against the analysis caps, which shapes a
@@ -79,16 +80,23 @@ class VarkaEmitterBudgetSuite extends VarkaEmitterTestBase with VarkaOwnJvm {
     val intCap = VarkaEmitBudget.INT_LANE_MAX_CHAIN_DEPTH
     assert(fits(Seq(chain(0, intCap)), 1, VarkaMatrix.base))
     assert(!fits(Seq(chain(0, intCap + 1)), 1, VarkaMatrix.base))
-    // The tree, not the root, decides: the same count of long-lane XORs narrowed to an int root
-    // holds the long lane beside the int one, and a tree of two lanes keeps 16 at every width
-    // (VARKA-697), where 17 int levels fit under 64.
+    // The tree, not the root, decides: a chain of long-lane XORs narrowed to an int root holds
+    // the long lane beside the int one, and such a tree is capped at 32 where the long vector is
+    // 256 bits or wider and at 16 at 128 (VARKA-671), where 33 int levels fit under 64 at any
+    // width. The width is pinned, so the verdicts are the same on any host.
     val lit = new LiteralSlot(0, LaneType.LONG)
-    val narrowed = new NarrowLane(
-      (0 until 20).foldLeft[VarkaVectorIR](new DecimalColumn(0, LaneType.LONG, 9))(
+    def narrowed(depth: Int): VarkaVectorIR = new NarrowLane(
+      (1 until depth).foldLeft[VarkaVectorIR](new DecimalColumn(0, LaneType.LONG, 9))(
         (n, _) => new BitOp(BitOpKind.XOR, n, lit)), LaneType.INT)
-    assert(narrowed.laneType() == LaneType.INT)
-    assert(!fits(Seq(narrowed), 1, VarkaMatrix.base))
-    assert(fits(Seq(chain(0, 17)), 1, VarkaMatrix.base))
+    assert(narrowed(2).laneType() == LaneType.INT)
+    val auto = VarkaMatrix.base.withMaxChainDepth(VarkaEmitBudget.AUTO_CHAIN_DEPTH)
+      .withValidityByWidth(true).withChainCapLongBits(0)
+    for ((lanes, cap) <- Seq(2 -> 16, 4 -> 32, 8 -> 32)) {
+      val options = auto.withLanesOverride(lanes)
+      assert(fits(Seq(narrowed(cap)), 1, options), lanes)
+      assert(!fits(Seq(narrowed(cap + 1)), 1, options), lanes)
+      assert(fits(Seq(chain(0, 33)), 1, options), lanes)
+    }
     // Five disjoint depth-13 chains are 65 distinct ops - the same shape the emitter's own
     // rejection test uses against MAX_FUSED_NODES - and under the byte budget they fit.
     val five: Seq[VarkaVectorIR] = (0 until 5).map(k => chain(k, 13))
@@ -507,11 +515,16 @@ class VarkaEmitterBudgetSuite extends VarkaEmitterTestBase with VarkaOwnJvm {
       (new ReinterpretLane(new IntNeg(Overflow.WRAP, lc), LaneType.DOUBLE), 1, 0,
         VarkaMatrix.base),
       (new CrossLane(new Compare(CompareOp.LT, c, c1), LaneType.LONG), 2, 0, VarkaMatrix.base),
-      // A local time under each count of steps, and under the other form of a step (VARKA-682).
+      // A local time under each count of steps, under the other form of a step (VARKA-682), and by
+      // its zone's table (VARKA-686).
       (new ToLocal(lc, 0), 1, 0, VarkaMatrix.base),
       (new ToLocal(lc, 0), 1, 0, VarkaMatrix.base.withZoneForm(ZoneForm.ONE)),
       (new ToLocal(lc, 0), 1, 0, VarkaMatrix.base.withZoneForm(ZoneForm.STEPS_8)),
       (new ToLocal(lc, 0), 1, 0, VarkaMatrix.base.withZoneStep(ZoneStep.MASKED_ADD)),
+      (new ToLocal(lc, 0), 1, 0, VarkaMatrix.base.withZoneForm(ZoneForm.TABLE)
+        .withZoneIndex(ZoneIndex.MAP)),
+      (new ToLocal(lc, 0), 1, 0, VarkaMatrix.base.withZoneForm(ZoneForm.TABLE)
+        .withZoneIndex(ZoneIndex.SPILL)),
       (new DecimalColumn(0, LaneType.LONG, 9), 1, 0, VarkaMatrix.base),
       // The int arm, in a kernel driven at the int lane (VARKA-347 2.3).
       (new DecimalColumn(0, LaneType.INT, 9), 1, 0, VarkaMatrix.base),
@@ -543,7 +556,16 @@ class VarkaEmitterBudgetSuite extends VarkaEmitterTestBase with VarkaOwnJvm {
         VarkaMatrix.base),
       // A 128-bit output stored from its two words (VARKA-359).
       (new VarkaDecimalNodes.InterleaveDecimal(new DecimalWord(0, Word.LOW, 38),
-        new DecimalWord(0, Word.HIGH, 38)), 1, 0, VarkaMatrix.base))
+        new DecimalWord(0, Word.HIGH, 38)), 1, 0, VarkaMatrix.base)) ++
+      // A local time to an instant by each rule, under each count of steps and form of a step
+      // (VARKA-690).
+      (for {
+        options <- VarkaZoneLadderSuite.STEP_FORMS.asScala.toSeq
+            .map(VarkaMatrix.base.withZoneForm) :+
+          VarkaMatrix.base.withZoneForm(ZoneForm.STEPS_2).withZoneStep(ZoneStep.MASKED_ADD)
+        (node, inputs) <- Resolve.values.toSeq.map(r => (new ToInstant(lc, 0, r), 1)) :+
+          ((new ToInstantKept(lc, lc1, 0), 2))
+      } yield (node, inputs, 0, options))
     // The calendar nodes whose own tail reads no month, so their prefix elides the month step.
     def elidesMonthStep(n: VarkaVectorIR): Boolean =
       VarkaEmitBudget.isChrono(n) && !VarkaChronoLowering.tailReadsMarchMonth(n)
@@ -559,7 +581,7 @@ class VarkaEmitterBudgetSuite extends VarkaEmitterTestBase with VarkaOwnJvm {
       // Its writes are a mask's toLong and two bitmap stores, none of them a lane call.
       case _: BoolOutput => 0
       case _ if elidesMonthStep(n) => VarkaEmitBudget.weightOf(n) - monthStep
-      case _: ToLocal => VarkaEmitBudget.weightOf(n, options, options.narrowConversionForm())
+      case _: Zoned => VarkaEmitBudget.weightOf(n, options, options.narrowConversionForm())
       case _ => VarkaEmitBudget.weightOf(n)
     }
     def nodes(n: VarkaVectorIR): Set[VarkaVectorIR] =

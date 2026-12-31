@@ -618,7 +618,9 @@ public final class VarkaKernelWarmup {
       this.shapeHash = shapeHash;
       this.kernel = kernel;
       this.longLane = longLane;
-      this.scalarArgs = scalarArgs.clone();
+      // The calls run more rows than a short batch has, and the probe's the most of them.
+      this.scalarArgs = VarkaZoneIndexMap.fit(
+          kernel, scalarArgs.clone(), Math.max(PROBE_ROWS, 2 * SLICE_ROWS));
       this.longArgs = longArgs.clone();
       this.arena = Arena.ofShared();
       this.columns = batchData.length + numOutputs;

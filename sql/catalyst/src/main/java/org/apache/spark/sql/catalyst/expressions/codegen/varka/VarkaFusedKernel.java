@@ -189,6 +189,16 @@ public interface VarkaFusedKernel {
     return run(srcData, srcValidity, srcNullCount, dstData, dstValidity, scalarArgs, length);
   }
 
+  /**
+   * How long the {@code scalarArgs} of a call over {@code length} rows must be at the least, where
+   * the kernel writes to the array past its int literals ({@link VarkaZoneIndexMap}); 0 for a
+   * kernel that only reads its literals. {@link VarkaZoneIndexMap#fit} makes an array fit. Such a
+   * kernel's calls must not share the array between threads.
+   */
+  default int scalarArgsLength(int length) {
+    return 0;
+  }
+
   /** The eight-argument {@code run} with the scratch address after the length; as above. */
   default int run(long[] srcData, long[] srcValidity, int[] srcNullCount,
       long[] dstData, long[] dstValidity, int[] scalarArgs, long[] longArgs, int length,

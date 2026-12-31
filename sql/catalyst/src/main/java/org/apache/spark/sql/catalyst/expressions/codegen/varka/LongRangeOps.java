@@ -41,13 +41,15 @@ import jdk.incubator.vector.VectorSpecies;
  *
  * <p>The pass has several forms, one set for a column with no null row ({@link Dense}) and one
  * for a column with nulls ({@link Nulls}). They give one answer and differ in cost, which depends
- * on the vector width. The short entry runs one form of each, and the long one takes both by name,
- * for the suites and the benchmark.
+ * on the vector width. The short entry runs the form that {@link #defaultDense} and
+ * {@link #defaultNulls} choose for the host, and the long one takes both by name, for the suites
+ * and the benchmark. The choice follows the forms' measured costs ({@code VARKA-811.md} 9).
  *
- * <p>Which loop skips nulls by default is {@link #noMask}'s answer. Where C2 is known to lower a
- * long mask from a word and a blend, x86 above two long lanes, the loop blends the identity in
- * under a mask. Everywhere else, x86 at two lanes or fewer and every other architecture, the loop
- * makes the same blend as bit arithmetic on the validity bits and makes no mask.
+ * <p>A lane group with nulls takes one of two loops, by {@link #noMask}. Where C2 is known to
+ * lower a long mask from a word and a blend, x86 above two long lanes, the loop blends the
+ * identity in under a mask. Everywhere else, x86 at two lanes or fewer and every other
+ * architecture, the loop makes the same blend as bit arithmetic on the validity bits and makes no
+ * mask.
  *
  * <p>The vector accumulators are folded one lane at a time with {@code lane(j)}, not with
  * {@code reduceLanes}: a long {@code MIN} or {@code MAX} reduction has no vector instruction
@@ -83,9 +85,10 @@ public final class LongRangeOps {
     }
   }
 
-  /** Whether this JVM skips nulls with no mask: {@link #noMask} of its host and lane count. */
-  public static final boolean NO_MASK =
-      noMask(VarkaHostIsa.isX86(System.getProperty("os.arch", "")), LANES);
+  private static final boolean X86 = VarkaHostIsa.isX86(System.getProperty("os.arch", ""));
+
+  /** Whether this JVM's lane groups skip nulls with no mask: {@link #noMask} of its host. */
+  public static final boolean NO_MASK = noMask(X86, LANES);
 
   /** The forms of the pass over a column with no null row. */
   public enum Dense {
@@ -109,27 +112,51 @@ public final class LongRangeOps {
     TWO_PAIRS,
     /**
      * The bitmap read 64 rows at a time: rows all live go through the loop with no validity, rows
-     * all null are passed over, and mixed ones are blended with no mask from the word in hand.
+     * all null are passed over, and mixed ones are blended with no mask from the word in hand. The
+     * rows after the last whole word go through {@link #MASK} or {@link #NO_MASK}, by
+     * {@link LongRangeOps#NO_MASK}.
      */
     WORDS
   }
 
-  /** The form the short entry runs over a column with no null row. */
-  public static final Dense DEFAULT_DENSE = Dense.ONE_PAIR;
+  /** The form the short entry runs over a column of 64 rows or more with no null row. */
+  public static final Dense DEFAULT_DENSE = defaultDense(X86, LANES);
 
   /** The form the short entry runs over a column with nulls. */
-  public static final Nulls DEFAULT_NULLS = NO_MASK ? Nulls.NO_MASK : Nulls.MASK;
+  public static final Nulls DEFAULT_NULLS = defaultNulls(X86, LANES);
 
   private LongRangeOps() {}
 
   /**
-   * Whether nulls are skipped with no mask: everywhere but x86 above two long lanes.
+   * Whether a lane group skips nulls with no mask: everywhere but x86 above two long lanes.
    *
    * @param x86 whether the host is x86
    * @param lanes the preferred species' count of long lanes
    */
   static boolean noMask(boolean x86, int lanes) {
     return !(x86 && lanes > 2);
+  }
+
+  /**
+   * The form for a column with no null row. Two pairs are the fastest on x86 at two and at four
+   * long lanes; at eight, and on another architecture, no measurement chooses them.
+   *
+   * @param x86 whether the host is x86
+   * @param lanes the preferred species' count of long lanes
+   */
+  static Dense defaultDense(boolean x86, int lanes) {
+    return x86 && (lanes == 2 || lanes == 4) ? Dense.TWO_PAIRS : Dense.ONE_PAIR;
+  }
+
+  /**
+   * The form for a column with nulls: the bitmap by words on x86, measured at two and at four long
+   * lanes and carried over to eight; elsewhere the lane group's loop, which makes no mask there.
+   *
+   * @param x86 whether the host is x86
+   * @param lanes the preferred species' count of long lanes
+   */
+  static Nulls defaultNulls(boolean x86, int lanes) {
+    return x86 && lanes >= 2 ? Nulls.WORDS : Nulls.NO_MASK;
   }
 
   /**
@@ -148,8 +175,10 @@ public final class LongRangeOps {
    */
   public static boolean leastAndGreatest(long srcData, long srcValidity, int srcNullCount,
       int length, long[] out) {
-    return leastAndGreatest(
-        srcData, srcValidity, srcNullCount, length, out, DEFAULT_DENSE, DEFAULT_NULLS);
+    // A few vectors do not repay the second pair's fold. A bitmap of no whole word needs no such
+    // test: the form by words is the lane group's loop there.
+    Dense dense = length < 64 ? Dense.ONE_PAIR : DEFAULT_DENSE;
+    return leastAndGreatest(srcData, srcValidity, srcNullCount, length, out, dense, DEFAULT_NULLS);
   }
 
   /**
@@ -167,24 +196,23 @@ public final class LongRangeOps {
     }
     long bytes = length * 8L;
     long bits = (length + 7) / 8L;
-    // The short entry's three forms make no segment and give no other method a vector: where C2
-    // leaves a call, each would be an object on the heap for every batch.
+    // The forms the short entry can run make no segment and give no other method a vector: where
+    // C2 leaves a call, each would be an object on the heap for every batch.
     if (srcNullCount > 0) {
       switch (nulls) {
         case SCALAR -> scalarNulls(VarkaSegments.map(srcData, bytes),
             VarkaSegments.map(srcValidity, bits), length, out);
-        case MASK -> nullsMasked(srcData, srcValidity, length, out);
-        case NO_MASK -> nullsNoMask(srcData, srcValidity, length, out);
+        case MASK -> nullsMasked(srcData, srcValidity, 0, length, out);
+        case NO_MASK -> nullsNoMask(srcData, srcValidity, 0, length, out);
         case TWO_PAIRS -> nullsTwoPairs(VarkaSegments.map(srcData, bytes),
             VarkaSegments.map(srcValidity, bits), length, out);
-        case WORDS -> nullsByWords(VarkaSegments.map(srcData, bytes),
-            VarkaSegments.map(srcValidity, bits), length, out);
+        case WORDS -> nullsByWords(srcData, srcValidity, length, out);
       }
     } else {
       switch (dense) {
         case SCALAR -> scalar(VarkaSegments.map(srcData, bytes), length, out);
         case ONE_PAIR -> dense(srcData, length, out);
-        case TWO_PAIRS -> denseTwoPairs(VarkaSegments.map(srcData, bytes), length, out);
+        case TWO_PAIRS -> denseTwoPairs(srcData, length, out);
       }
     }
     return out[0] <= out[1];
@@ -210,8 +238,9 @@ public final class LongRangeOps {
     }
   }
 
-  /** The loop that skips null rows under a mask. */
-  private static void nullsMasked(long srcData, long srcValidity, int length, long[] out) {
+  /** The loop that skips null rows under a mask, from the row {@code from}, a multiple of 64. */
+  private static void nullsMasked(long srcData, long srcValidity, long from, int length,
+      long[] out) {
     MemorySegment src = VarkaSegments.memory(srcData, length * 8L);
     MemorySegment validity = VarkaSegments.memory(srcValidity, (length + 7) / 8L);
     LongVector noLeast = LongVector.broadcast(SPECIES, Long.MAX_VALUE);
@@ -219,7 +248,7 @@ public final class LongRangeOps {
     LongVector least = noLeast;
     LongVector greatest = noGreatest;
     long loopBound = SPECIES.loopBound(length);
-    long i = 0;
+    long i = from;
     for (; i < loopBound; i += LANES) {
       LongVector v = LongVector.fromMemorySegment(SPECIES, src, srcData + i * 8L, ORDER);
       VectorMask<Long> live = VectorMask.fromLong(SPECIES, groupBits(validity, srcValidity, i));
@@ -233,8 +262,12 @@ public final class LongRangeOps {
     nullsTail(srcData, srcValidity, i, length, out);
   }
 
-  /** The loop that skips null rows with bit arithmetic, making no mask. */
-  private static void nullsNoMask(long srcData, long srcValidity, int length, long[] out) {
+  /**
+   * The loop that skips null rows with bit arithmetic, making no mask, from the row {@code from},
+   * a multiple of 64.
+   */
+  private static void nullsNoMask(long srcData, long srcValidity, long from, int length,
+      long[] out) {
     MemorySegment src = VarkaSegments.memory(srcData, length * 8L);
     MemorySegment validity = VarkaSegments.memory(srcValidity, (length + 7) / 8L);
     LongVector noLeast = LongVector.broadcast(SPECIES, Long.MAX_VALUE);
@@ -242,7 +275,7 @@ public final class LongRangeOps {
     LongVector greatest = LongVector.broadcast(SPECIES, Long.MIN_VALUE);
     LongVector laneIndex = LongVector.fromArray(SPECIES, LANE_INDEX, 0);
     long loopBound = SPECIES.loopBound(length);
-    long i = 0;
+    long i = from;
     for (; i < loopBound; i += LANES) {
       LongVector v = LongVector.fromMemorySegment(SPECIES, src, srcData + i * 8L, ORDER);
       // 0 in a live lane, -1 in a null one: the lane's validity bit, less one.
@@ -295,7 +328,8 @@ public final class LongRangeOps {
    * {@link #dense} with two vectors a step. The rows after the last whole pair of vectors, fewer
    * than two vectors of them, go through the scalar tail.
    */
-  private static void denseTwoPairs(MemorySegment src, int length, long[] out) {
+  private static void denseTwoPairs(long srcData, int length, long[] out) {
+    MemorySegment src = VarkaSegments.memory(srcData, length * 8L);
     LongVector least = LongVector.broadcast(SPECIES, Long.MAX_VALUE);
     LongVector greatest = LongVector.broadcast(SPECIES, Long.MIN_VALUE);
     LongVector least2 = least;
@@ -303,16 +337,20 @@ public final class LongRangeOps {
     long loopBound = length - length % (2L * LANES);
     long i = 0;
     for (; i < loopBound; i += 2L * LANES) {
-      LongVector v = LongVector.fromMemorySegment(SPECIES, src, i * 8L, ORDER);
-      LongVector w = LongVector.fromMemorySegment(SPECIES, src, (i + LANES) * 8L, ORDER);
+      LongVector v = LongVector.fromMemorySegment(SPECIES, src, srcData + i * 8L, ORDER);
+      LongVector w = LongVector.fromMemorySegment(SPECIES, src, srcData + (i + LANES) * 8L, ORDER);
       least = least.min(v);
       greatest = greatest.max(v);
       least2 = least2.min(w);
       greatest2 = greatest2.max(w);
     }
-    fold(least.min(least2), greatest.max(greatest2), out);
+    least = least.min(least2);
+    greatest = greatest.max(greatest2);
+    for (int j = 0; j < LANES; j++) {
+      take(least.lane(j), greatest.lane(j), out);
+    }
     for (; i < length; i++) {
-      take(src.get(WORD, i * 8L), out);
+      take(src.get(WORD, srcData + i * 8L), out);
     }
   }
 
@@ -350,31 +388,37 @@ public final class LongRangeOps {
    * live, all null, or mixed) to the loop for that kind, so that a loop has its own method and
    * only scalars cross the calls. A word is read only where all 64 of its rows are rows of the
    * column, so its 8 bytes are inside the bitmap; the rows after the last whole word go through
-   * the scalar tail.
+   * the loop that reads the bitmap by bytes.
    */
-  private static void nullsByWords(MemorySegment src, MemorySegment validity, int length,
-      long[] out) {
+  private static void nullsByWords(long srcData, long srcValidity, int length, long[] out) {
     long whole = length & ~63L;
+    MemorySegment validity = VarkaSegments.memory(srcValidity, whole >>> 3);
     long from = 0;
     while (from < whole) {
-      long word = validity.get(WORD, from >>> 3);
+      long word = validity.get(WORD, srcValidity + (from >>> 3));
       long to = from + 64;
       if (word == 0L || word == -1L) {
-        while (to < whole && validity.get(WORD, to >>> 3) == word) {
+        while (to < whole && validity.get(WORD, srcValidity + (to >>> 3)) == word) {
           to += 64;
         }
         if (word != 0L) {
-          liveRows(src, from, to, out);
+          liveRows(srcData, from, to, out);
         }
       } else {
-        while (to < whole && isMixed(validity.get(WORD, to >>> 3))) {
+        while (to < whole && isMixed(validity.get(WORD, srcValidity + (to >>> 3)))) {
           to += 64;
         }
-        mixedWords(src, validity, from, to, out);
+        mixedWords(srcData, srcValidity, from, to, out);
       }
       from = to;
     }
-    nullsTail(src.address(), validity.address(), whole, length, out);
+    if (whole < length) {
+      if (NO_MASK) {
+        nullsNoMask(srcData, srcValidity, whole, length, out);
+      } else {
+        nullsMasked(srcData, srcValidity, whole, length, out);
+      }
+    }
   }
 
   /** Whether a word of the bitmap has a live row and a null one. */
@@ -383,23 +427,28 @@ public final class LongRangeOps {
   }
 
   /** {@link #dense}'s loop over the rows {@code [from, to)}, a whole count of vectors. */
-  private static void liveRows(MemorySegment src, long from, long to, long[] out) {
+  private static void liveRows(long srcData, long from, long to, long[] out) {
+    MemorySegment src = VarkaSegments.memory(srcData + from * 8L, (to - from) * 8L);
     LongVector least = LongVector.broadcast(SPECIES, Long.MAX_VALUE);
     LongVector greatest = LongVector.broadcast(SPECIES, Long.MIN_VALUE);
     for (long i = from; i < to; i += LANES) {
-      LongVector v = LongVector.fromMemorySegment(SPECIES, src, i * 8L, ORDER);
+      LongVector v = LongVector.fromMemorySegment(SPECIES, src, srcData + i * 8L, ORDER);
       least = least.min(v);
       greatest = greatest.max(v);
     }
-    fold(least, greatest, out);
+    for (int j = 0; j < LANES; j++) {
+      take(least.lane(j), greatest.lane(j), out);
+    }
   }
 
   /**
    * {@link #nullsNoMask}'s loop over the rows {@code [from, to)}, both multiples of 64, with the
    * validity bits taken from the word of the bitmap that holds them.
    */
-  private static void mixedWords(MemorySegment src, MemorySegment validity, long from, long to,
-      long[] out) {
+  private static void mixedWords(long srcData, long srcValidity, long from, long to, long[] out) {
+    MemorySegment src = VarkaSegments.memory(srcData + from * 8L, (to - from) * 8L);
+    MemorySegment validity =
+        VarkaSegments.memory(srcValidity + (from >>> 3), (to - from) >>> 3);
     LongVector noLeast = LongVector.broadcast(SPECIES, Long.MAX_VALUE);
     LongVector least = noLeast;
     LongVector greatest = LongVector.broadcast(SPECIES, Long.MIN_VALUE);
@@ -407,17 +456,20 @@ public final class LongRangeOps {
     long word = 0L;
     for (long i = from; i < to; i += LANES) {
       if ((i & 63) == 0) {
-        word = validity.get(WORD, i >>> 3);
+        word = validity.get(WORD, srcValidity + (i >>> 3));
       }
-      LongVector v = LongVector.fromMemorySegment(SPECIES, src, i * 8L, ORDER);
+      LongVector v = LongVector.fromMemorySegment(SPECIES, src, srcData + i * 8L, ORDER);
       // A shift of a long takes its count modulo 64: the word's bits from row i on.
-      LongVector dead = dead(word >>> i, laneIndex);
+      LongVector dead = LongVector.broadcast(SPECIES, word >>> i)
+          .lanewise(VectorOperators.LSHR, laneIndex).and(1L).add(-1L);
       LongVector forLeast =
           v.lanewise(VectorOperators.XOR, v.lanewise(VectorOperators.XOR, noLeast).and(dead));
       least = least.min(forLeast);
       greatest = greatest.max(forLeast.lanewise(VectorOperators.XOR, dead));
     }
-    fold(least, greatest, out);
+    for (int j = 0; j < LANES; j++) {
+      take(least.lane(j), greatest.lane(j), out);
+    }
   }
 
   /**

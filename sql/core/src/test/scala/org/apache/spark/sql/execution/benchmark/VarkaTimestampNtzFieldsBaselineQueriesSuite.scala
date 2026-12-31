@@ -47,9 +47,9 @@ import org.apache.spark.sql.types.{DateType, TimestampNTZType, TimeType}
  * date read before and after it differ.
  *
  * The fuse check is the benchmark's own, made here too: a section fuses exactly when its class
- * lists it as fusing, and none is listed while the class is a baseline. A step of VARKA-340 that
- * fuses a section lists it, and this check follows the list, a listed section running every batch
- * as a kernel too; with the benchmark's fuse check property set to false it is skipped.
+ * lists it as fusing. A step that fuses a section lists it, and this check follows the list, a
+ * listed section running every batch as a kernel too; with the benchmark's fuse check property set
+ * to false it is skipped.
  */
 class VarkaTimestampNtzFieldsBaselineQueriesSuite extends QueryTest with VarkaSharedSessions {
 

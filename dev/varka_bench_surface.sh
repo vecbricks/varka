@@ -368,6 +368,10 @@ for spec in "${dists[@]}"; do
   [ "$input" = parquet ] && suffix="-parquet"
   [ -n "$shard" ] && suffix="$suffix-shard${shard//\//of}"
   out="$out_dir/$stem-$label$suffix-results.txt"
+  # The width this arm's JVM picks with no option, which tells the two kinds of EPYC 9V74 apart
+  # (dev/varka_cpu_class.py).
+  defaults="$("$java_home/bin/java" -XX:+PrintFlagsFinal -version 2>/dev/null | awk \
+    '$2 ~ /^(MaxVectorSize|UseAVX|UseSVE)$/ { printf "%s%s=%s", sep, $2, $4; sep = " " }')"
   echo "== $label: $spark_home under $java_home -> $out"
   JAVA_HOME="$java_home" "$spark_home/bin/spark-submit" "${submit[@]}" \
     --class "$main_class" "$jar" \
@@ -377,6 +381,7 @@ for spec in "${dists[@]}"; do
     "${driver[@]}" \
     --provenance "commit=$commit" --provenance "cores=$cores" \
     --provenance "datapath=$datapath" \
+    --provenance "vector=$defaults (the JVM's defaults)" \
     --provenance "canary=$canary" --provenance "host=$(hostname -s)" \
     --provenance "spark home=$spark_home" "${run_provenance[@]}"
   files+=("$label=$out")
@@ -389,4 +394,8 @@ if [ -n "$shard" ]; then
   exit 0
 fi
 echo "== the table (${files[*]##*/}) =="
-dev/varka_bench_diff.py --table "${files[@]}"
+# Exit 3 is the tool refusing arms of two CPU classes, or of an unknown one (an EPYC 9V74 whose
+# files record no default width): no table, but the files stand.
+rc=0
+dev/varka_bench_diff.py --table "${files[@]}" || rc=$?
+[ "$rc" -eq 3 ] || exit "$rc"

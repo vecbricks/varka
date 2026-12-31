@@ -338,7 +338,11 @@ object VarkaWidthAuditProbe {
       // Both tables at the long lane: a kernel that converts between lanes (VARKA-28) reads its
       // int literals from the int table beside the long one.
       val intLits = Array.fill(shape.numLiterals)(7)
-      val longLits = Array.fill(if (wide) shape.numLiterals else 0)(7L)
+      // A time zone node reads the arguments of a batch after them, all 0 here: no offset, and
+      // changes of none, which run the instructions that any do.
+      val longLits = VarkaBatchArgs.argsLength(
+        Array.fill(if (wide) shape.numLiterals else 0)(7L), shape.numLiterals,
+        VarkaBatchArgs.layout(shape.roots.asJava, shape.numLiterals, shape.options))
       // A batch of `length` rows reads the first `length` bits of the same bitmap, so its null
       // count is of those rows: the ragged batch leaves out row 255, which is a null.
       def call(masked: Boolean, length: Int, nulls: Int): Int = {

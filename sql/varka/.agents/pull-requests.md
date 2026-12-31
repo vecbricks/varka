@@ -102,6 +102,12 @@ narrower than the diff needs or still going. `--allow-red` passes over a failed 
 names are then recorded. What let the diff in is the last trailer of the commit (`Varka-Matrix:`),
 a line of `$VARKA_OPS_HOME/logs/merge-matrix.log` and a comment on the pull request.
 
+Pull requests that each need a full matrix can share one: `dev/varka_batch.py build <n> <n>`
+makes their test branch, and its green matrix passes each of them. Merge them one after the
+other, in that order, with nothing between them: code that lands in between, or a new push to one
+of them, ends the batch, and the check then says why. `dev/varka_batch.py compare <branch>` after
+the last merge says whether master is what was tested.
+
 A diff that may merge without its matrix says so on one line of the description, outside code
 fences, in one of two forms:
 

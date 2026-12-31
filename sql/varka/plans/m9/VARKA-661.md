@@ -2857,6 +2857,9 @@ fan-out, "After the foundation". The lead's word for this plan is that a cheaper
 build it, so each sheet is written for one: no step leaves a choice, and each stop is a
 report. The owner decided who builds each part on 27 November 2026 (section 13, question 4).
 
+*29 December 2026:* by the owner's word of that day (`m9/PLAN.md` decision 3), a part below
+that is given to "a cheaper model" and is not built yet is built by a Claude Opus agent.
+
 - **Parts A, C and D** go to a cheaper model. Their Python is applied by a tool or copied
   from text that ran on the prototype, and each has an oracle the prototype printed. Part A's
   Java is twelve small edits that a compile checks.
@@ -3370,10 +3373,11 @@ Where the base differed from this plan:
 admits the two types from `nanos_admission.tsv`: 60 entries over `ntz_ns` and 59 over `ltz_ns` (`a`
 and `b` of 4.5), each cell with its row, and four entries carry `Spark rejects`. No JVM ran.
 
-- **The totals.** 1016 to 1140 pairs: 60, 59 and the 5 of `timestamp_nanos`. `ntz_ns` reads `0 / 65`
-  and `ltz_ns` `0 / 64`; 714 are fused both times and no fused claim moved. 197 to 198 entries are
-  in scope. The entries fused for every admitted type go from 105 to 87: 18 were `done` over every
-  other type and are `plumbing` now. The cast tables did not move.
+- **The totals**, on the base of 31 December 2026. 1002 to 1126 pairs: 60, 59 and the 5 of
+  `timestamp_nanos`. `ntz_ns` reads `0 / 65` and `ltz_ns` `0 / 64`; 818 are fused both times and no
+  fused claim moved. 196 to 197 entries are in scope. The entries fused for every admitted type go
+  from 144 to 91: 53 were `done` over every other type and now owe these two. The cast tables did
+  not move.
 - **`unix_nanos` is not in scope yet**, against 5.3's step 3. Its two answers are Spark's and need
   the suite, so it keeps its exclusion, and `VARKA-660.md` 6.1's edits 4 and 6 were not applied.
   What is owed: those two edits, the curated line of `VARKA-660.md` 6.3 after
