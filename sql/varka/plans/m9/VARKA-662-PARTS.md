@@ -92,7 +92,7 @@ over a long and a *short*; one operation in every form side by side; a cost tabl
 | layout M, and layout H but for one loop | a short that is only copied is moved as a short in every loop; one that is computed with is widened by its load. `choosePartsNarrow` times the one case where staying narrow could win |
 | scalar loops in R3 and R4 | over Spark's parts each is R1's scalar loop with a conversion added |
 | the rungs past the first cache | they time memory; the rule never read them |
-| the inlining-tree check | JMH's `gc.alloc.rate.norm`: a Vector API call left in Java allocates its vector. A row at 1 byte a value or more is a fallback, the library's own limit (`bench/alloc-check.py`) |
+| the inlining-tree check | JMH's `gc.alloc.rate.norm`: a Vector API call left in Java allocates its vector. A row at 1 byte a value or more is a fallback, the library's own limit (`bench/alloc-check.py`); *1 January 2027:* the cost table's limit is a tenth of a byte, on a run's mean (6.4) |
 | the laptop's runs | the library never quotes a laptop number |
 | the derived `cell` and `residual` rows of the cost table | the rule reads measured loops alone |
 
@@ -559,8 +559,9 @@ at all.
 
 ### 6.3 Part 662d: the proofs (varka): built on `varka-662d-r`
 
-*29 December 2026.* `sql/varka/proofs/nanos_representations.smt2` (34 checks: the equalities of
-4.9, the order and the equality of each form), `nanos_guards.smt2` (30 checks: the guards of 4.3)
+*29 December 2026.* `sql/varka/proofs/nanos_representations.smt2` (35 checks, the last added on
+1 January 2027, one second under E34's range: the equalities of 4.9, the order and the equality of
+each form), `nanos_guards.smt2` (30 checks: the guards of 4.3)
 and `nanos_less.smt2` (4 checks: the `less` with no mask of section 5), each under Z3 and cvc5 as
 expected, and a row each in the folder's `README.md`.
 
@@ -614,16 +615,14 @@ the steps that are left. What this section and appendix D leave open, and the to
 - **A body has a word, not a layout's letter:** `R1`, `R1 narrow`, `R1 scalar`.
 - **A scalar body must beat the narrow choice too** by the band, even where that does not stand for
   R1's choice.
-- **A loop is a fallback where either run allocated a tenth of a byte a value or more**, since a
-  loop that only sometimes compiles to vectors gives no time of its form. The number is a run's
-  mean, so a limit of one byte would pass a loop that fell back for a part of one iteration. In
-  the 53 results files of the library no reading lies between 0.001 and 0.188.
+- **A loop is a fallback where either run allocated a byte a value or more**, since a loop that
+  only sometimes compiles to vectors gives no time of its form.
 - **A fallback in any of the 74 loops is refused**, with the loop, its bytes, the file and the
   width (section 7, item 3). `rule` refuses a table that holds one.
 - **An arriving line reads both ways:** the form, or R1, wins by the band, or a tie goes to R1.
 - **`rule` also prints** each loop whose two runs lie the band apart. Predictions 1, 2 and 4 are
   read from the `default` and `arriving` lines, prediction 3 from no line (section 7).
-- **Its self-test plants its own faults:** 41 edits of the tool, each of which must fail a check.
+- **Its self-test plants its own faults:** 38 edits of the tool, each of which must fail a check.
 
 *31 December 2026, later:* section 7, item 3 changed, and the tool with it, on
 `varka-662f-fallback-rule`. The table has no column `ok` or `fallback`, since a table with a
@@ -631,14 +630,21 @@ fallback is not written.
 
 *1 January 2027,* before any reading that counts, on `varka-662g-table-rules`:
 
-- **All three widths are asked for.** Files at 128, 256 or 512 bits missing are refused: without the
-  two at 512 bits the project's defaults would come from 256 bits alone and nothing would say so.
+- **The limit of a fallback is a tenth of a byte a value**, not the byte of the 31 December text.
+  The number is a run's mean, so a byte would pass a loop that ran in Java for a part of one
+  iteration. In the 53 results files of the library a clean loop reads under 0.001 and the least
+  other reading is 0.188, which in the study's loops of 512 values would be one vector of 512 bits a
+  call.
+- **All three widths are asked for**, of a table given to `rule` too. Files at 128, 256 or 512 bits
+  missing are refused: without the two at 512 bits the project's defaults would come from 256 bits
+  alone and nothing would say so.
 - **Two CPUs at one width** are two pairs, each with its rows and its defaults. The tool took them
   for four runs of one and refused.
 - **The narrow choice has no part in the rule at 128 bits.** At two lanes the library's
   `choosePartsNarrow` calls `chooseParts`, so a difference between the two is noise.
-- **A refusal has one line a file** and says to write the loops anew, since the same loops fall
-  back again.
+- **A refusal has one line a file** and says to write the loops anew: a loop with the same bytes in
+  both runs would fall back again as it is.
+- **The self-test** plants 41 faults.
 
 ## 7. The decision rule, as it stands now
 
@@ -649,11 +655,12 @@ fallback is not written.
    is the faster by the band. The scalar loops are R1's and, in its four
    operations, R2's.
 3. **A fallback makes the readings unusable, whatever the form.** Where any loop, vector or scalar,
-   allocated a tenth of a byte a value or more in either run, `table` refuses the files, names each
-   such loop and writes nothing. No class is lost by a fallback, and none is won by one: a scalar or
-   a narrow loop stands for its form only where it is faster by the band than a vector loop that was
-   timed. The form is not left *undecided* instead, because the table would still show a time that
-   is not the form's, and the project's default would pass in silence to the next reading of item 5.
+   allocated a byte a value or more in either run (*1 January 2027:* a tenth of a byte, 6.4),
+   `table` refuses the files, names each such loop and writes nothing. No class is lost by a
+   fallback, and none is won by one: a scalar or a narrow loop stands for its form only where it is
+   faster by the band than a vector loop that was timed. The form is not left *undecided* instead,
+   because the table would still show a time that is not the form's, and the project's default would
+   pass in silence to the next reading of item 5.
 4. **The arriving lines** (step 5) are three: values that arrive as R2, as R3 and as R4, each
    against R1 with its conversion.
 5. **The project's defaults** (step 6) read an AVX-512 runner at 512 bits first, then the EPYC 7763
@@ -755,7 +762,8 @@ correction. Row 699's plan takes the second for two lanes.
    row 698; then the rule's 128-bit lines name scalar bodies until that row reports. *31 December
    2026:* (a) was taken. Under section 7, item 3, (b) would have given no table at any width.
 
-**The owner's:** nothing here blocks the start. Two answers or questions are touched:
+**The owner's:** nothing here blocks the start. Three answers or questions are touched, and the
+third is open:
 
 1. *Answer 8 of 28 November 2026*, that the loops' Java be generated in Varka's test sources, is
    not followed. (a) The default and the recommendation: 74 loops by hand over the library's tested
@@ -765,9 +773,9 @@ correction. Row 699's plan takes the second for two lanes.
    candidates (section 3). The recommendation: withdraw it.
 3. *Answer 5 of the same section*, a scalar body where no vector loop has a reading. (a) The default
    and the recommendation: it waits, since every loop has a reading now that none falls back. If a
-   CPU's own lack makes one fall back later, that CPU's files are left out and its scalar body is
-   asked for then. (b) Such a loop takes the scalar body at once, and the rule reads a table with a
-   gap.
+   CPU's own lack makes one fall back later, another CPU is measured at that width in its place,
+   since the table takes no gap, and the scalar body of the first is asked for then. (b) Such a loop
+   takes the scalar body at once, and the rule reads a table with a gap.
 
 ## 11. The outcome
 

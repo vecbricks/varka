@@ -82,7 +82,7 @@ lanes, and section 12 says how this row meets it.
 | # | clause | the check that says it is met | part |
 | ---: | :--- | :--- | :--- |
 | 1 | the candidate representations are measured in hand loops, each held to Spark's methods | the results files of `VarkaNanosRepresentationSpikeBenchmark` are in `sql/catalyst/benchmarks` for the laptop at three widths and the EPYC 7763 at two, with their provenance files; `VarkaNanosRepresentationSpikeSuite` passes | P4, S3 |
-| 2 | the numbers are a cost table, each conversion an equality with its range, proved | `python3 dev/varka_nanos_costs.py check sql/catalyst/benchmarks/VarkaNanosRepresentationSpikeBenchmark-*-results.txt` exits 0; `dev/varka_prove.sh --solver both nanos_representations.smt2 nanos_guards.smt2` and `dev/varka_prove.sh nanos_divisions.smt2` pass | T1, T2b |
+| 2 | the numbers are a cost table, each conversion an equality with its range, proved | `python3 dev/varka_nanos_costs.py check` exits 0 over vechrono's six results files (`VARKA-662-PARTS.md` section 11); `dev/varka_prove.sh --solver both nanos_representations.smt2 nanos_guards.smt2 nanos_less.smt2` passes | T1, T2b |
 | 3 | a rule names each class's default representation by host and width, among those row 699 builds | section 11 of `VARKA-662-PARTS.md` holds the output of `python3 dev/varka_nanos_costs.py rule` and the owner's answers to section 15 | T2b |
 
 **What must be merged before it starts.**
@@ -1150,6 +1150,9 @@ it to the same test). 30 checks, each as expected under Z3 and under cvc5:
 | the literal's sum declines exactly above the largest long less the literal, in R1 and in R2; the zone's exactly under the smallest long plus eight hours, in both | 4 | `unsat` |
 | the floor's sign is set exactly under the least whole hour that is a long; from there on the lanes' floor is the exact one; and after the literal's sum it needs no guard: each in R1 and in R2 | 6 | `unsat` |
 
+*29 December 2026:* the file of the next paragraph was not built: the loops use vechrono's own
+divisions (`VARKA-662-PARTS.md` section 3).
+
 `sql/varka/proofs/nanos_divisions.smt2`, from the same script, proves each division constant of
 4.2 exact over its whole dividend range: the fifteen bounded divisions, the nine multiply-highs
 over every non-negative long, and for each of those nine that a negative long's floor is the
@@ -1172,7 +1175,8 @@ it builds a node, and its proof is then the line of this table.
 the forms with no scalar loop, two more arriving lines, and no laptop reading. *31 December 2026:*
 its item 3 replaces what this section says of a fallback. A loop that fell back is no longer *no
 data*, and no scalar loop stands in for it: the readings are refused. So of the made-up tables below
-the self-test no longer has 6, C2 and R, beside C, C3, G, H and M, which the parts plan had dropped;
+the self-test no longer has 6, C2 and R, beside C, C3, G, H and M, which the parts plan had dropped,
+and F, whose point, that R2 has no part where it is no candidate, Q holds;
 its N, S and P2 have a missing loop where these have a fallback, and its S is undecided where this
 one names a scalar body.
 

@@ -109,8 +109,9 @@ ROW = re.compile(
 )
 ALLOCATED = ":gc.alloc.rate.norm"
 # Bytes a value, of a run's mean. A loop that keeps its vectors off the heap reads under 0.001 and
-# one that does not reads 12 or more, so 0.1 is passed by a hundredth of a run in Java. vechrono's
-# bench/alloc-check.py has 1.0, over each single iteration, which a results file does not give.
+# one that does not reads 12 or more, so 0.1 is passed by a hundredth of a run in Java, and by one
+# vector of 512 bits a call of 512 values, 0.188. vechrono's bench/alloc-check.py has 1.0, over
+# each single iteration, which a results file does not give.
 FALLBACK = 0.1
 WIDTHS = (128, 256, 512)  # what the study measures
 
@@ -150,10 +151,17 @@ def refuse_fallbacks(readings):
     if fell:
         raise Refused(
             "loops that fell back, whose times say how C2 compiled them and nothing of their "
-            "forms. Write each so that C2 inlines its calls, then measure all the files again. "
-            "The same loops measured again fall back again. Bytes a value:"
+            "forms. Read C2's log and write each so that every call is inlined, then measure all "
+            "the files again. A loop with the same bytes in both runs would fall back again as it "
+            "is written. Bytes a value:"
             + "".join(f"\n  {at}: {', '.join(loops)}" for at, loops in fell.items())
         )
+
+
+def refuse_missing_widths(widths):
+    """Refuses readings or a table that lack a width: a default would come from the others."""
+    if missing := [str(width) for width in WIDTHS if width not in widths]:
+        raise Refused(f"no reading at {' and '.join(missing)} bits")
 
 
 def meaning(loop):
@@ -213,8 +221,7 @@ def tabulate(files):
         for r in runs
         for loop, alloc in r["allocs"].items()
     )
-    if missing := [str(width) for width in WIDTHS if width not in {r["width"] for r in runs}]:
-        raise Refused(f"no file at {' and '.join(missing)} bits")
+    refuse_missing_widths({r["width"] for r in runs})
     rows = []
     for host, width in sorted({(r["Host"], r["width"]) for r in runs}):
         pair = [r for r in runs if (r["Host"], r["width"]) == (host, width)]
@@ -252,11 +259,17 @@ def read_table(text):
     for r in rows:
         r["width"] = int(r["width"])
         r.update({column: float(r[column]) for column in ("ns", "run1", "run2", "alloc")})
+    refuse_missing_widths({r["width"] for r in rows})
     refuse_fallbacks((r["loop"], r["alloc"], f"{r['host']}, {r['width']} bits") for r in rows)
     return rows
 
 
 # ---- The rule. -----------------------------------------------------------------------------------
+
+
+def vector_by_name(body, width):
+    """Whether the narrow loop is the vector loop called by another name, at 128 bits."""
+    return body == "narrow" and width == 128
 
 
 def times_of(rows, host, width, arrival):
@@ -266,7 +279,7 @@ def times_of(rows, host, width, arrival):
         (r["form"], r["operation"], r["body"]): r["ns"]
         for r in rows
         if (r["host"], r["width"], r["arrival"]) == (host, width, arrival)
-        and not (r["body"] == "narrow" and width == 128)
+        and not vector_by_name(r["body"], width)
     }
 
 
@@ -387,6 +400,7 @@ def rule(rows):
             f"apart     {r['loop']}: its two runs gave {r['run1']:.3f} and {r['run2']:.3f}"
             for r in here
             if max(r["run1"], r["run2"]) / min(r["run1"], r["run2"]) >= BAND
+            and not vector_by_name(r["body"], width)
         ]
         out += [f"{host} at {width} bits"] + ["  " + line for line in lines]
     first = [k for k in keys if k[1] == 512] + [k for k in keys if k == (RUNNER, 256)]
@@ -718,8 +732,8 @@ REFUSED = {
         "the two runs of epyc7763 at 128 bits differ in JDK: f3.txt: other and f4.txt: made up",
     ),
     "a run without its pair": (six()[:5], "epyc9v74 at 512 bits takes two runs and has 1"),
-    "a width without a file": (six()[:4], "no file at 512 bits"),
-    "two widths without a file": (six()[2:4], "no file at 256 and 512 bits"),
+    "a width without a file": (six()[:4], "no reading at 512 bits"),
+    "two widths without a file": (six()[2:4], "no reading at 256 and 512 bits"),
     "three runs at one width": (
         six() + [("f7.txt", sample("epyc7763", 256, 107))],
         "epyc7763 at 256 bits takes two runs and has 3",
@@ -727,8 +741,7 @@ REFUSED = {
     "one run given twice": (six(f2={"run": 101}), "one run is given twice"),
     "a tenth of a byte a value in the first run alone": (
         six(f1={"allocs": {"zoneDays": 0.1}}),
-        "Write each so that C2 inlines its calls, then measure all the files again. The same "
-        "loops measured again fall back again. Bytes a value:\n  f1.txt, 256 bits: zoneDays 0.100",
+        "as it is written. Bytes a value:\n  f1.txt, 256 bits: zoneDays 0.100",
     ),
     "fallbacks at two widths": (
         six(
@@ -761,9 +774,9 @@ FAULTS = (
     ('if len({r["Run"] for r in runs}) < len(runs):', "if False:"),
     ('if len(commits := {r["commit"] for r in runs}) > 1:', "if commits := False:"),
     ("if len(pair) != 2:", "if len(pair) < 2:"),
-    ('if width not in {r["width"] for r in runs}]', "if False]"),
+    ("if width not in widths]", "if False]"),
     ('(r["Host"], r["width"]) == (host, width)]', 'r["width"] == width]'),
-    ('and not (r["body"] == "narrow" and width == 128)', ""),
+    ('body == "narrow" and width == 128', "False"),
     ("if pair[0][field] != pair[1][field]:", "if False:"),
     ("None if None in times else", "1.0 if None in times else"),
     ('ORDER = ("R1", "R3", "R4", "R2")', 'ORDER = ("R2", "R1", "R4", "R3")'),
@@ -865,6 +878,9 @@ def failures():
             got.split("value:")[1:],
             [f"\n  epyc7763, 256 bits: {loop} 1.000"],
         )
+
+    got = refusal(render([r for r in rows if r["width"] != 512]), read_table)
+    check("a table without a width", got, "no reading at 512 bits")
 
     for name, (files, want) in REFUSED.items():
         got = refusal(files)
