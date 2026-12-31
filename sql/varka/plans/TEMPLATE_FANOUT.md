@@ -68,6 +68,21 @@ So every command block of section 4 starts with these two lines; type them each 
     export JAVA_HOME=/usr/lib/jvm/java-25-openjdk-amd64 SPARK_LOCAL_IP=127.0.0.1
     LOCK="${VARKA_HEAVY_LOCK:-$HOME/proj/.varka-locks/heavy.lock}"
 
+**Where the lead's brief allows no JVM,** you run no `build/sbt`, no regeneration, no oracle and
+no `ready`, and nothing runs the last two for you later: GitHub runs the suites and the
+regeneration after the lead pushes. This is what changes for you:
+
+- You are done when the change is committed and the report of section 8 is sent.
+- Leave the files of class `record` as they are. Leave out each census line of section 3 whose
+  coverage row this task adds, too: the commit hook looks for the row in `coverage.json`, which
+  has it only after the regeneration. Name both in the report as owed.
+- Where the task edits `dev/varka_census.py`, run it: it needs no JVM, and it writes the files of
+  class `census` and `casts`. If the hook still reports something, stop and report it.
+- Read each changed file whole for its imports and types, since nothing compiles it here.
+- Write `oracle not run, by the brief` in the field `Oracle failures`, and wherever section 8
+  wants the `PASSED` or the `READY` line: in the body, and in the report, where the head commit
+  stands beside it.
+
 The laptop runs one heavy JVM at a time. Start every `build/sbt` command as `flock "$LOCK"
 build/sbt ...`, so that it waits for its turn. Start `dev/varka_regen_generated.sh` and
 `dev/varka_fanout.py oracle` with no `flock`: they take the lock themselves, and a second
@@ -134,7 +149,12 @@ rows:
 
 {{curated}}
 
-**The matrix skips.**
+**The matrix skips.** A pair whose operand or result is a `tinyint` or a `smallint` needs them. Its
+coverage row has no kernel under `validityByWidth=false`, nor under `lanesOverride=16` where the
+other type is on the 64-bit lane (`bigint`, `time`, `ntz`, `ltz`, `dt`, `double`, a `decimal`). The
+tests that fail there are the row's `matches the row engine under both consumers` or, for a row
+with a domain, `is answered inside its domain ...`. If section 1 has such a pair and none is listed
+here, stop and report.
 
 {{skips}}
 
@@ -158,10 +178,11 @@ and pass:
 
 1. each pair of section 1 compiles to a fused kernel;
 2. the kernel's answer equals the row engine's over a batch that holds a null row, zero, the
-   least and the greatest value of the operand's type and the values next to them, in LEGACY
-   and in ANSI mode, at a batch length that is no multiple of the lane count; and where an
-   operand or the result is a 64-bit type (`bigint`, `time`, `ntz`, `ltz`, `dt`, `double`), at
-   the default lane count, at two long lanes and at eight;
+   least and the greatest value of the operand's type and the values next to them, in LEGACY and
+   in ANSI mode, and in TRY where the pair has a `try_` form, at a batch length that is no
+   multiple of the lane count; and where an operand or the result is a 64-bit type (`bigint`,
+   `time`, `ntz`, `ltz`, `dt`, `double`), at the default lane count, at two long lanes and at
+   eight;
 3. a batch with no live row runs and answers nothing;
 4. one case for each decline of section 5, which asserts the reason's text.
 
