@@ -1870,12 +1870,12 @@ The *Switches* column names the family switches that keep the row off Varka, eac
 | `i div 7` | `intArithmetic` |  | a non-zero literal divisor has no zero test: the multiply-high quotient, widened | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
 | `i div -2147483648` | `intArithmetic` |  | 1 where i is -2147483648 and 0 everywhere else | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
 | `s1 div s2` | `intArithmetic` | `CASE WHEN s1 IS NOT NULL THEN s2 <> 0 END` | a BIGINT of two SMALLINT operands: the quotient through floats, widened, -32768 div -1 an int | not emitted: an ANSI integral division in a kernel driven at a 64-bit lane, on an x86 host whose 64-bit species have two lanes or fewer: its zero test's mask joins the drive lane's long masks, which C2 does not lower there, so the kernel would run the Vector API's Java fallback |
-| `l div 7` | `intArithmetic` | `l BETWEEN -4503599627370495 AND 4503599627370495` | the long constant division under a guard of \|l\| < 2^52: a batch with a live value past it is the row engine's | not audited |
-| `l div -8` | `intArithmetic` |  | minus the shift of l moved toward zero, exact over every long | not audited |
-| `l % 7` | `intArithmetic` | `l BETWEEN -4503599627370495 AND 4503599627370495` | l - (l / 7) * 7 over the guarded quotient | not audited |
-| `pmod(l, 8)` | `intArithmetic` |  | l & 7, exact over every long | not audited |
-| `pmod(l, -7)` | `intArithmetic` | `l BETWEEN -4503599627370495 AND 4503599627370495` | the remainder itself: r + n wraps only below n = -2^62 | not audited |
-| `try_mod(l, 7)` | `intArithmetic` | `l BETWEEN -4503599627370495 AND 4503599627370495` | a non-zero literal divisor never nulls | not audited |
+| `l div 7` | `intArithmetic` | `l BETWEEN -4503599627370495 AND 4503599627370495` | the long constant division under a guard of \|l\| < 2^52: a batch with a live value past it is the row engine's | not emitted: a BIGINT division by a literal that is not a power of two, on an x86 host whose 64-bit species have two lanes or fewer: the fused form guards the dividend's range with a long-lane mask, or converts it without AVX512DQ, which C2 does not lower there, and the guarded form in a day-time interval's cast to BIGINT ran slower than the row path there (VARKA-729) |
+| `l div -8` | `intArithmetic` |  | minus the shift of l moved toward zero, exact over every long | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
+| `l % 7` | `intArithmetic` | `l BETWEEN -4503599627370495 AND 4503599627370495` | l - (l / 7) * 7 over the guarded quotient | not emitted: a BIGINT division by a literal that is not a power of two, on an x86 host whose 64-bit species have two lanes or fewer: the fused form guards the dividend's range with a long-lane mask, or converts it without AVX512DQ, which C2 does not lower there, and the guarded form in a day-time interval's cast to BIGINT ran slower than the row path there (VARKA-729) |
+| `pmod(l, 8)` | `intArithmetic` |  | l & 7, exact over every long | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
+| `pmod(l, -7)` | `intArithmetic` | `l BETWEEN -4503599627370495 AND 4503599627370495` | the remainder itself: r + n wraps only below n = -2^62 | not emitted: a BIGINT division by a literal that is not a power of two, on an x86 host whose 64-bit species have two lanes or fewer: the fused form guards the dividend's range with a long-lane mask, or converts it without AVX512DQ, which C2 does not lower there, and the guarded form in a day-time interval's cast to BIGINT ran slower than the row path there (VARKA-729) |
+| `try_mod(l, 7)` | `intArithmetic` | `l BETWEEN -4503599627370495 AND 4503599627370495` | a non-zero literal divisor never nulls | not emitted: a BIGINT division by a literal that is not a power of two, on an x86 host whose 64-bit species have two lanes or fewer: the fused form guards the dividend's range with a long-lane mask, or converts it without AVX512DQ, which C2 does not lower there, and the guarded form in a day-time interval's cast to BIGINT ran slower than the row path there (VARKA-729) |
 
 #### Rounding
 
@@ -2308,23 +2308,23 @@ The *Switches* column names the family switches that keep the row off Varka, eac
 
 | Predicate | Switches | Domain | Notes | 128-bit lanes |
 |---|---|---|---|---|
-| `try_mod(d38, d38b) > 0` | `predicate` |  | null on a zero divisor in every mode | not audited |
-| `try_mod(d38, d9b) = 0` | `predicate` |  | DECIMAL(9, 2), a pair by a 64-bit value: the low word alone | not audited |
-| `pmod(d38, 12345678901234567.89) < d38b` | `predicate` |  | the divisor added to a negative remainder; a non-zero literal divisor has no zero test | not audited |
-| `pmod(d9, 7.125) < 1.5` | `predicate` |  | DECIMAL(9, 2) by a literal: the remainder of two longs at scale 3, the BIGINT literal's form over a dividend always under 2^52 | not audited |
+| `try_mod(d38, d38b) > 0` | `predicate` |  | null on a zero divisor in every mode | not emitted: a filter's condition in a kernel driven at a 64-bit lane (BIGINT, DOUBLE, TIMESTAMP, TIMESTAMP_NTZ, TIME, day-time interval, DECIMAL), on an x86 host whose 64-bit species have two lanes or fewer: C2 lowers no mask there, and the selection would run the Vector API's Java fallback |
+| `try_mod(d38, d9b) = 0` | `predicate` |  | DECIMAL(9, 2), a pair by a 64-bit value: the low word alone | not emitted: a filter's condition in a kernel driven at a 64-bit lane (BIGINT, DOUBLE, TIMESTAMP, TIMESTAMP_NTZ, TIME, day-time interval, DECIMAL), on an x86 host whose 64-bit species have two lanes or fewer: C2 lowers no mask there, and the selection would run the Vector API's Java fallback |
+| `pmod(d38, 12345678901234567.89) < d38b` | `predicate` |  | the divisor added to a negative remainder; a non-zero literal divisor has no zero test | not emitted: a filter's condition in a kernel driven at a 64-bit lane (BIGINT, DOUBLE, TIMESTAMP, TIMESTAMP_NTZ, TIME, day-time interval, DECIMAL), on an x86 host whose 64-bit species have two lanes or fewer: C2 lowers no mask there, and the selection would run the Vector API's Java fallback |
+| `pmod(d9, 7.125) < 1.5` | `predicate` |  | DECIMAL(9, 2) by a literal: the remainder of two longs at scale 3, the BIGINT literal's form over a dividend always under 2^52 | not emitted: a filter's condition in a kernel driven at a 64-bit lane (BIGINT, DOUBLE, TIMESTAMP, TIMESTAMP_NTZ, TIME, day-time interval, DECIMAL), on an x86 host whose 64-bit species have two lanes or fewer: C2 lowers no mask there, and the selection would run the Vector API's Java fallback |
 
 #### DECIMAL remainder values
 
 | Expression | Switches | Domain | Notes | 128-bit lanes |
 |---|---|---|---|---|
-| `try_mod(d38, d38b)` | none |  | DECIMAL(38, 2): both words in Arrow's sixteen-byte slot | not audited |
-| `d38 % d19` | none | `CASE WHEN d38 IS NOT NULL THEN d19 <> 0 END` | DECIMAL(19, 2): the dividend's sign; a zero divisor raises REMAINDER_BY_ZERO under ANSI, so the batch declines and the row engine raises | not audited |
-| `mod(d38, d38b)` | none | `CASE WHEN d38 IS NOT NULL THEN d38b <> 0 END` | the same remainder | not audited |
-| `d38 % d9b` | none | `CASE WHEN d38 IS NOT NULL THEN d9b <> 0 END` | DECIMAL(9, 2): the low word and its sign extension | not audited |
-| `pmod(d38, d38b)` | none | `CASE WHEN d38 IS NOT NULL THEN d38b <> 0 END` | DECIMAL(38, 2) | not audited |
-| `try_mod(d18, d3810)` | none |  | DECIMAL(26, 10): the 64-bit dividend times 10^8 into the pair | not audited |
-| `d9 % 7.5` | none |  | DECIMAL(3, 2) within a long: the BIGINT literal's quotient, multiplied back and subtracted | not audited |
-| `d19 % 7.5` | none |  | DECIMAL(3, 2): the literal rescaled at compile time, and no zero test | not audited |
+| `try_mod(d38, d38b)` | none |  | DECIMAL(38, 2): both words in Arrow's sixteen-byte slot | not emitted: a decimal rescale, checked sum or product past 18 digits, on an x86 host whose 64-bit species have two lanes or fewer: a pair is loaded and stored by two-vector rearranges, which C2 does not lower there (VARKA-597, VARKA-698) |
+| `d38 % d19` | none | `CASE WHEN d38 IS NOT NULL THEN d19 <> 0 END` | DECIMAL(19, 2): the dividend's sign; a zero divisor raises REMAINDER_BY_ZERO under ANSI, so the batch declines and the row engine raises | not emitted: a decimal rescale, checked sum or product past 18 digits, on an x86 host whose 64-bit species have two lanes or fewer: a pair is loaded and stored by two-vector rearranges, which C2 does not lower there (VARKA-597, VARKA-698) |
+| `mod(d38, d38b)` | none | `CASE WHEN d38 IS NOT NULL THEN d38b <> 0 END` | the same remainder | not emitted: a decimal rescale, checked sum or product past 18 digits, on an x86 host whose 64-bit species have two lanes or fewer: a pair is loaded and stored by two-vector rearranges, which C2 does not lower there (VARKA-597, VARKA-698) |
+| `d38 % d9b` | none | `CASE WHEN d38 IS NOT NULL THEN d9b <> 0 END` | DECIMAL(9, 2): the low word and its sign extension | not emitted: a decimal rescale, checked sum or product past 18 digits, on an x86 host whose 64-bit species have two lanes or fewer: a pair is loaded and stored by two-vector rearranges, which C2 does not lower there (VARKA-597, VARKA-698) |
+| `pmod(d38, d38b)` | none | `CASE WHEN d38 IS NOT NULL THEN d38b <> 0 END` | DECIMAL(38, 2) | not emitted: a decimal rescale, checked sum or product past 18 digits, on an x86 host whose 64-bit species have two lanes or fewer: a pair is loaded and stored by two-vector rearranges, which C2 does not lower there (VARKA-597, VARKA-698) |
+| `try_mod(d18, d3810)` | none |  | DECIMAL(26, 10): the 64-bit dividend times 10^8 into the pair | not emitted: a decimal rescale, checked sum or product past 18 digits, on an x86 host whose 64-bit species have two lanes or fewer: a pair is loaded and stored by two-vector rearranges, which C2 does not lower there (VARKA-597, VARKA-698) |
+| `d9 % 7.5` | none |  | DECIMAL(3, 2) within a long: the BIGINT literal's quotient, multiplied back and subtracted | not emitted: a DECIMAL operand of a projection entry, on an x86 host whose 64-bit species have two lanes or fewer: C2 lowers no mask or two-vector rearrange there, so the decimal slots' load and check, and a lane pair's compares, would run the Vector API's Java fallback, slower than the row engine (VARKA-597) |
+| `d19 % 7.5` | none |  | DECIMAL(3, 2): the literal rescaled at compile time, and no zero test | not emitted: a decimal rescale, checked sum or product past 18 digits, on an x86 host whose 64-bit species have two lanes or fewer: a pair is loaded and stored by two-vector rearranges, which C2 does not lower there (VARKA-597, VARKA-698) |
 
 #### DECIMAL rescale and cut
 
