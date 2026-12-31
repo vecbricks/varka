@@ -199,6 +199,7 @@ class ArrowCachedBatchSerializer extends SimpleMetricsCachedBatchSerializer {
     // Capture config on driver
     val timeZoneId = conf.sessionLocalTimeZone
     val prefetchEnabled = conf.arrowCachePrefetchEnabled
+    val rangesEnabled = conf.varkaCachedRangeEnabled
 
     input.mapPartitionsInternal { batchIterator =>
       new ArrowCachedBatchToColumnarBatchIterator(
@@ -207,7 +208,8 @@ class ArrowCachedBatchSerializer extends SimpleMetricsCachedBatchSerializer {
         selectedSchema,
         columnIndices,
         timeZoneId,
-        prefetchEnabled)
+        prefetchEnabled,
+        rangesEnabled)
     }
   }
 

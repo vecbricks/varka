@@ -3,6 +3,79 @@
 *Planned on 26 November 2026. This plan stands alone: a builder needs this file and the
 repository's `AGENTS.md` files, nothing else. Not started: milestone 9 waits for the owner's
 word (`m9/PLAN.md` decision 18). The code facts below were checked on master `325511d01a3`.*
+Part a is built: section 0 has what it found.
+
+## 0. What part a found when it was built, 29 December 2026
+
+The base is `5cf37f44f5b`: rows 682, 657, 685 (parts a to c), 688 (parts a to d) and 690 (parts a
+to f), not merged yet. The branch is `varka-687a-r`. It takes the scan's half from `varka-687a`, an
+earlier build on a master that had no kernel to read a range, and adds the reader and the site.
+Where this section and a later one differ, this one is right.
+
+1. **Every command of section 3 and of 5.1's B0 prints its number.** The site is
+   `VarkaBatchRanges.measureColumn`. It is handed the `ArrowColumnVector` itself, so the range and
+   the addresses come from one object, and 5.1's last planted fault (another column at the site)
+   cannot be written.
+2. **The site has two passes since row 688's part d:** over a column of longs and over one of
+   ints. The reader stands before the first alone. So `ToInstant` over a `TIMESTAMP_NTZ` and the
+   computed operands over timestamp columns take the statistics with no code of their own, and
+   `VarkaColumnRange.passes()` counts passes over longs.
+3. **4.6's "no program reads them today" is out of date for `DATE`:** `CAST(d AS TIMESTAMP)` (row
+   690's part e) reads a `DATE` column by the pass over ints, also over the cache. Its bounds are
+   ints, so `ranged`, `of` and the site change together: part a2. **The cut line** of part a is the
+   two timestamp types. The row's Done-when holds for them now and for `DATE` with a2.
+4. **The check asks that the range hold every live row, and not that the two be equal** (4.4). A
+   range wider than the rows is exact by fact 13, and a check of equality would refuse a right
+   answer, and would keep a test from serving a batch under a wide range in the matrix, where the
+   check is always on. Equality is still held where it is promised: `VarkaCachedRangeSuite`
+   compares each vector of the scan with its rows, read one by one. Risk 2's signal is gone with
+   it: a vector forwarded over fewer rows stays right and says nothing.
+5. **`of` also wants the statistics' row count to be the vector's value count.** Otherwise the
+   bounds are of other rows and may be too narrow, and the vector is a plain one.
+6. **Whether a row is live is the vector's null count to say,** in the reader and in
+   `VarkaOperandRange`, whose `greatest`, `least` and null tests narrow by it. Statistics never
+   change `inNulls`.
+7. **A violation passes `servePrepared`'s catches,** where the ranges are measured since row 685,
+   as it passes the runner's: `isCatchable` excludes it. It fails the task, with no reproduction
+   file, since no kernel has run.
+8. **Fact 12 holds for answers and not for every fast path:** `ArrowColumnVector.getLongs` copies
+   in bulk only where the class is exactly `ArrowColumnVector`. Its one caller,
+   `ColumnarArray.toLongArray`, reads the elements of an array, and the scan gives a range to a
+   top-level column alone.
+9. **The sheet's tests 16 and 17 are one case of `VarkaTimestampZoneQuerySuite`,** which has the
+   tables and the sessions, so `VarkaCachedRangeSuite` needs no Varka session: 17 cases there, one
+   in `VarkaBatchArgRunnerSuite`, and one more batch in `VarkaZoneFillAllocationSuite`.
+10. **`UPSTREAM.md` has an entry (8):** a wrong answer now rests on the cache's bounds.
+
+**What can be wrong with a statistic, and the test that catches it.** `C` is
+`VarkaCachedRangeSuite`, `R` is `VarkaBatchArgRunnerSuite`.
+
+| The statistic | What happens | Test |
+|---|---|---|
+| missing: no row, a short row, a null bound or count | a plain vector, so the pass | C "a cached batch without statistics is scanned with plain vectors", "a statistics row that gives no range for the vector's rows makes a plain vector" |
+| of a batch with no live row, from either writer | a plain vector, and the arguments of no live row | C "a batch with no live row carries no range, from either writer", "no live row is no range, whatever the vector carries"; R, below |
+| of a column with nulls | the bounds are of the live rows, whatever a null row holds | C "a column written from columnar batches carries each batch's own range" |
+| wider than the rows | more steps, or the batch declines; the rows are exact | R "a column that carries its range is filled from it, and one wider than the rows is exact" |
+| too narrow | a wrong answer: the task fails where the sanitizer is on | C "the check fails a range too narrow by one at either end, with an error no fallback catches" |
+| of other rows: another batch, column or count | plain where the counts differ, otherwise as too narrow | C "with prefetch each batch carries its own range", "the range follows its column through a selection, and only timestamps have one" |
+
+**Planted faults.** They replace 5.1's table. No JVM runs where this was built, so each was traced
+to the assertion that fails and none was run; the first run that can plants them.
+
+| Fault | The case that must fail |
+|---|---|
+| `next` passes the position `i` for `columnIndices(i)` | C "the range follows its column through a selection ..." |
+| `submitPrefetch` does not set `prefetchStats` | C "with prefetch ...": the second batch is plain |
+| `next` reads `prefetchStats` after its call of `submitPrefetch`, so a batch has the next one's | C "with prefetch ...": disjoint ranges |
+| `ranged` without `rangesEnabled` | C "with the conf off the scan hands plain vectors" |
+| `of` without the test of least above greatest | C "a batch with no live row ...": the constructor throws |
+| `of` without the test of the row count | C "a statistics row that gives no range ..." |
+| `of` returns `least + 1`, or `greatest - 1` | C "a column written from rows ..." |
+| the reader without its `instanceof` branch | C "a ranged column answers from its range ..."; the query's case |
+| the reader tests `length > 0` alone | C "no live row is no range ..." |
+| `verify` compares one end | C "the check fails a range too narrow ..." |
+| `verify` asks for equality | C "the check passes a range that holds every live row ..." |
+| the site calls `LongRangeOps` as before | the query's case: `fromStatistics()` does not move |
 
 ## 1. What this row is
 
@@ -425,7 +498,8 @@ is (`**Filed**` or `**Planned**`); part b's makes it `**Done**`. Every shell sta
 
 | Part | Title | Branch | Counted lines, estimate |
 |---|---|---|---:|
-| a | `[VARKA-687] Hand a cached batch's range to the zoned kernels, in place of the pass` | `varka-687a-range` | 640 |
+| a | `[VARKA-687] Read a cached batch's timestamp range in place of the range pass` | `varka-687a-r` | 640 |
+| a2 | `[VARKA-687] Read a cached DATE column's range in place of the range pass` (section 0, item 3) | `varka-687a2-date` | 150 |
 | b | `[VARKA-687] Measure the cache's statistics against the pass` | `varka-687b-measure` | 280 |
 
 A ScalaTest run passes with `failed 0` and no `*** FAILED ***`; a JUnit class prints sbt's
@@ -788,4 +862,8 @@ anything on the shared laptop; push or open a pull request.
 
 ## 11. Outcome
 
-To be written when the row closes.
+**Part a, built on `varka-687a-r`** (29 December 2026, on row 690's part f). The Arrow cache's scan
+builds a `VarkaRangedArrowColumnVector` for a `TIMESTAMP` or `TIMESTAMP_NTZ` column whose batch has
+bounds, and `VarkaBatchRanges` reads it through `VarkaColumnRange` in place of the pass, behind
+`spark.sql.codegen.varka.cachedRange.enabled` (default true). Section 0 has what differs from the
+sheet. Nothing was compiled or run where it was built. Left: part a2 (`DATE`) and part b.

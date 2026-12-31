@@ -23,7 +23,6 @@ import java.util.BitSet;
 import org.apache.arrow.vector.BaseFixedWidthVector;
 
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.IntRangeOps;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.LongRangeOps;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaBatchArgs;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaErrors;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMemorySanitizer;
@@ -39,7 +38,8 @@ import org.apache.spark.sql.vectorized.ColumnarBatch;
  * operand reads is measured once, and each program's {@link VarkaOperandRange} works the operand's
  * range out from the columns'. So the batch is measured once, whatever the number of kernels that
  * could serve it. The evaluator asks {@link #measure} for the batch's need and the runner reads the
- * ranges when it writes the arguments, so both read the same pass.
+ * ranges when it writes the arguments, so both read the same ranges. A timestamp column of the
+ * Arrow cache brings its range with it, and its rows are not read here ({@link VarkaColumnRange}).
  *
  * <p>The programs are those of {@link VarkaBatchArgs#layout}, in its order, which does not depend
  * on the zone form, so one object serves every kernel of an evaluator. It belongs to one task and
@@ -120,9 +120,7 @@ public final class VarkaBatchRanges {
     VarkaMemorySanitizer.begin();
     try {
       for (int s : slots) {
-        measureColumn(s,
-            (BaseFixedWidthVector)
-                ((ArrowColumnVector) batch.column(inputOrdinals[s])).getValueVector(), len);
+        measureColumn(s, (ArrowColumnVector) batch.column(inputOrdinals[s]), len);
       }
     } finally {
       VarkaMemorySanitizer.end();
@@ -154,7 +152,8 @@ public final class VarkaBatchRanges {
     return need;
   }
 
-  private void measureColumn(int slot, BaseFixedWidthVector v, int len) {
+  private void measureColumn(int slot, ArrowColumnVector column, int len) {
+    var v = (BaseFixedWidthVector) column.getValueVector();
     int nullCount = v.getNullCount();
     if (VarkaMemorySanitizer.ENABLED) {
       VarkaMemorySanitizer.register("input data", slot, v.getDataBuffer());
@@ -165,7 +164,7 @@ public final class VarkaBatchRanges {
     long data = v.getDataBuffer().memoryAddress();
     long validity = nullCount == len ? 0L : v.getValidityBuffer().memoryAddress();
     inLive[slot] = wide[slot]
-        ? LongRangeOps.leastAndGreatest(data, validity, nullCount, len, pair)
+        ? VarkaColumnRange.of(column, data, validity, nullCount, len, pair)
         : IntRangeOps.leastAndGreatest(data, validity, nullCount, len, pair);
     inNulls[slot] = nullCount != 0;
     inLeast[slot] = pair[0];

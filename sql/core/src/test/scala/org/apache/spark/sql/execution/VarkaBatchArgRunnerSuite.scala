@@ -45,7 +45,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaZoneNodes.{
   Resolve, ToInstant, ToInstantKept, ToLocal}
 import org.apache.spark.sql.catalyst.util.DateTimeUtils
 import org.apache.spark.sql.execution.metric.SQLMetric
-import org.apache.spark.sql.execution.varka.{VarkaBatchDeclined, VarkaFallbackAccounting, VarkaKernelRunner, VarkaReasonMetric}
+import org.apache.spark.sql.execution.varka.{VarkaBatchDeclined, VarkaFallbackAccounting, VarkaKernelRunner, VarkaRangedArrowColumnVector, VarkaReasonMetric}
 import org.apache.spark.sql.internal.SQLConf
 import org.apache.spark.sql.test.SharedSparkSession
 import org.apache.spark.sql.types.{DataType, DateType, LongType}
@@ -391,6 +391,31 @@ class VarkaBatchArgRunnerSuite extends SharedSparkSession with VarkaTestWatchdog
       assert(!evaluator.canRun(empty))
       assert(evaluator.serve(empty) === ((false, Nil)))
       assert(evaluator.counts.batchArgs === 0)
+    }
+  }
+
+  test("a column that carries its range is filled from it, and one wider than the rows is exact") {
+    withTask(ZoneForm.STEPS_2) { batch =>
+      val evaluator = new ZoneEvaluator(toLocal(podgorica))
+      def carrying(rows: Rows, range: (Long, Long)): ColumnarBatch = {
+        val plain = batch(Seq(rows))
+        val vector = plain.column(0).asInstanceOf[ArrowColumnVector].getValueVector
+        new ColumnarBatch(
+          Array[ColumnVector](new VarkaRangedArrowColumnVector(vector, range._1, range._2)),
+          plain.numRows())
+      }
+      for (rows <- Seq(spread(summer), withNulls(spread(summer)))) {
+        assertServed(evaluator, carrying(rows, summer))
+        assert(evaluator.runner.longArgs.toSeq === Seq(2 * hour, never, 0L, never, 0L))
+        // The change of October is filled, which no row reaches: the range is the vector's.
+        assertServed(evaluator, carrying(rows, (summer._1, october._2)))
+        assert(evaluator.runner.longArgs(1) === octoberChange)
+      }
+      assertServed(evaluator, carrying(Seq.fill(65)(None), october))
+      assert(evaluator.runner.longArgs.toSeq === Seq(0L, never, 0L, never, 0L))
+      assert(evaluator.counts.batchArgs === 0)
+      // A range too wide for the kernel costs the batch the row path, and no answer.
+      assertDeclined(evaluator, carrying(spread(summer), threeChanges))
     }
   }
 
