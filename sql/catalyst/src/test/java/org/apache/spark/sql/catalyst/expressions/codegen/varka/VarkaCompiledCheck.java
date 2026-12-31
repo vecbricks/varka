@@ -33,6 +33,7 @@ import java.util.function.Function;
 import java.util.function.IntSupplier;
 
 import org.apache.spark.sql.catalyst.expressions.codegen.VarkaGeneratedClassLoader;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.IntDivide;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LaneType;
 import org.apache.spark.sql.catalyst.util.DateTimeUtils$;
 
@@ -830,24 +831,33 @@ public final class VarkaCompiledCheck {
     }
 
     /**
-     * A FAIL division's edge, where its divisor is a column: a zero divisor is two bit patterns,
-     * not the end of a range the bisection above could find, so the column is set to {@code -0.0}
-     * directly, the zero a test of the bits {@code 0} alone would miss. The answer side is the
-     * drawn row, which the caller has seen answered.
+     * A FAIL division's edge, where its divisor is a column: a zero divisor is one value inside
+     * the column's range, not the end of a range the bisection above could find, so the column is
+     * set to it directly. An integral divisor's zero is 0; a floating divisor has two, and its
+     * edge is {@code -0.0}, the one a test of the bits {@code 0} alone would miss. The answer side
+     * is the drawn row, which the caller has seen answered.
      */
     private Optional<Edges> zeroDivisorEdge(VarkaGuardSpecs.Guards guards, long[] template) {
       for (var g : guards.guards()) {
-        if (g.reason() == Analysis.Refusal.DIVIDE_BY_ZERO
-            && g.node() instanceof VarkaIntNodes.IntArith n
-            && n.right() instanceof VarkaLeafNodes.ColumnRef divisor) {
+        if (g.reason() != Analysis.Refusal.DIVIDE_BY_ZERO) {
+          continue;
+        }
+        VarkaVectorIR by = switch (g.node()) {
+          case IntDivide n -> n.divisor();
+          case VarkaIntNodes.IntArith n -> n.right();
+          default -> null;
+        };
+        if (by instanceof VarkaLeafNodes.ColumnRef divisor) {
           int col = divisor.ordinal();
-          long negativeZero = divisor.lane() == LaneType.DOUBLE ? Long.MIN_VALUE
-              : Integer.MIN_VALUE;
+          long zero = switch (divisor.lane()) {
+            case DOUBLE -> Long.MIN_VALUE;
+            case FLOAT -> Integer.MIN_VALUE;
+            default -> 0L;
+          };
           long[] row = template.clone();
-          row[col] = negativeZero;
-          var declined = verdict(guards, row);
-          if (!declined.answers()) {
-            return Optional.of(new Edges(guards, template, col, template[col], negativeZero));
+          row[col] = zero;
+          if (!verdict(guards, row).answers()) {
+            return Optional.of(new Edges(guards, template, col, template[col], zero));
           }
         }
       }

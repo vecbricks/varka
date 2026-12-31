@@ -427,6 +427,30 @@ public final class VarkaEmitterIntDivideSuite {
   }
 
   @Test
+  @DisplayName("the reach report names the division's route and its zero-divisor guard")
+  public void reachNamesTheRoute() {
+    var narrow = new IntDivide(DivKind.QUOT, Overflow.NULL,
+        new WidenLane(new ColumnRef(0, LaneType.SHORT), LaneType.INT),
+        new WidenLane(new ColumnRef(1, LaneType.SHORT), LaneType.INT));
+    var options = VarkaMatrixRuns.BASE.withLanesOverride(8).withValidityByWidth(true);
+    for (IntDivide root : List.of(new IntDivide(DivKind.REM, Overflow.FAIL, A, B), narrow)) {
+      var trace = new VarkaEmitTrace();
+      var reach = VarkaEmitReach.attach(trace, "one division");
+      try {
+        VarkaLoopEmitter.emitTraced("org.apache.spark.sql.varka.execution.VarkaIntDivideReach",
+            List.of(root), 2, 0, options, trace);
+      } finally {
+        VarkaEmitReach.detach(trace);
+      }
+      boolean floats = root.floatRoute();
+      assertEquals(floats, reach.firstAt(VarkaEmitMechanism.DIVIDE_VALUE_FLOAT) > 0);
+      assertEquals(!floats, reach.firstAt(VarkaEmitMechanism.DIVIDE_VALUE_DOUBLE) > 0);
+      assertEquals(root.mode() == Overflow.FAIL,
+          reach.firstAt(VarkaEmitMechanism.GUARD_DIVIDE_BY_ZERO) > 0);
+    }
+  }
+
+  @Test
   @DisplayName("the quotient keeps a -1 divisor and saturates only Integer.MIN_VALUE / -1")
   public void quotientSaturatesOnce() {
     Ran ran = run(new IntDivide(DivKind.QUOT, Overflow.NULL, A, B),

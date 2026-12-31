@@ -36,6 +36,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNo
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDateNodes.{
   AddDays, NextDay, ThursdayOf}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalNodes.WidenDecimal
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.IntDivide
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.{
   BitOp, IntArith, IntNeg}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIrGrammar.Drawn
@@ -1365,6 +1366,8 @@ class VarkaIrFuzzSuite extends SparkFunSuite with VarkaMatrixTests with VarkaOwn
     // sequences draw MathUnary's SQRT and the FMA alone, and the per-lane calls' productions,
     // which need the open NaN of two NaN operands in the fuzzer's compare, are left for a later
     // milestone (VARKA-358); `VarkaMathExactSuite` and the coverage rows hold the node meanwhile.
+    // The integral division by a value (VARKA-30) has its own draw, on its own seed, so that no
+    // shape here moves: the integral division test below runs it.
     val missing = permitted -- seen - "NarrowLane" - "WidenLane" - "NullSafeEqual" -
       "BoolColumn" - "CondConst" - "BoolCompare" - "CondIf" - "BoolNullSafeEq" - "CondValue" -
       "BoolOutput" - "DecimalColumn" - "DecimalWord" - "DecimalPair" - "NullValue" -
@@ -2286,6 +2289,151 @@ class VarkaIrFuzzSuite extends SparkFunSuite with VarkaMatrixTests with VarkaOwn
       Seq("SHORT", "INT", "LONG").map(t => s"narrowing read by a widening to $t") ++
       (for (n <- Seq("Compare", "NullSafeEqual", "Not", "And", "Or"); l <- Seq("BYTE", "SHORT"))
         yield s"narrowing read by $n at $l")
+    assert((wanted.toSet -- seen).isEmpty, s"never drawn: ${(wanted.toSet -- seen).toSeq.sorted}")
+  }
+
+  // The integral division by a value (VARKA-30), which no other draw reaches.
+  private val intDivideSeed = sys.props.get("varka.fuzz.seed").map(_.toLong)
+    .getOrElse(VarkaIrGrammar.INT_DIVIDE_FUZZ_SEED)
+
+  /** The integral divisions of a tree, each node once a path to it. */
+  private def intDivisions(n: VarkaVectorIR): Seq[IntDivide] =
+    (n match {
+      case d: IntDivide => Seq(d)
+      case _ => Nil
+    }) ++ VarkaVectorIR.childrenOf(n).flatMap(intDivisions(_))
+
+  /** The lane of an integral division shape's narrow columns, or the int lane where it has none. */
+  private def intDivideNarrow(roots: java.util.List[VarkaVectorIR]): LaneType =
+    roots.asScala.flatMap(VarkaVectorIR.lanesIn(_).asScala).find(_.isNarrow)
+      .getOrElse(LaneType.INT)
+
+  /**
+   * One integral division draw: None where the plan refused it for its width, and otherwise
+   * whether the kernel answered the drawn batch rather than declining it. A shape with a `FAIL`
+   * division gets a batch with zero divisors one time in four, since one zero declines the whole
+   * batch, and each body's status is then held to the guards' verdict on what that body reads.
+   * Every other batch must be answered by both bodies.
+   */
+  private def runOneIntDivide(iteration: Int): Option[Boolean] = {
+    val rnd = VarkaIrGrammar.shapeRandom(intDivideSeed, iteration)
+    val roots = VarkaIrGrammar.drawIntDivideShape(rnd)
+    val numInputs = VarkaIrGrammar.INT_DIVIDE_COLUMNS
+    val length = lengths(rnd.nextInt(lengths.length))
+    val patternIds = Seq.fill(numInputs)(rnd.nextInt(patternNames.length))
+    val patterns = patternIds.map(pattern(rnd, _, length))
+    val forceMasked = length > 1 && rnd.nextInt(4) == 0
+    val options = randomOptions(rnd, VarkaMatrix.base, intDivideSeed, iteration)
+    val narrow = intDivideNarrow(roots)
+    val fails = roots.asScala.flatMap(intDivisions(_)).exists(_.mode() == Overflow.FAIL)
+    val zeros = !fails || rnd.nextInt(4) == 0
+    def divisor(lane: LaneType, zero: Boolean): Int = {
+      val v = VarkaIrGrammar.intDivideValue(rnd, lane)
+      if (v == 0 && !zero) -1 else v
+    }
+    val lits = Array(divisor(LaneType.INT, false), divisor(LaneType.INT, zeros))
+    val data = Array.tabulate(numInputs, length) { (c, _) =>
+      val lane = if (c < 2) LaneType.INT else narrow
+      if (c % 2 == 0) VarkaIrGrammar.intDivideValue(rnd, lane) else divisor(lane, zeros)
+    }
+    val nulls = Array.tabulate(numInputs, length)((c, i) => patterns(c)(i))
+    val label = s"lane=int-divide seed=$intDivideSeed iteration=$iteration " +
+      s"roots=${roots.asScala.map(VarkaVectorIR.canonical).mkString("[", ", ", "]")} " +
+      s"options=${if (options.isDefault) "(defaults)" else options.canonical()} " +
+      s"length=$length patterns=${patternIds.map(patternNames).mkString(",")} " +
+      s"literals=${lits.mkString(",")} zeros=$zeros forceMasked=$forceMasked"
+    val refusal = VarkaKernelPlan.refusalOf(roots, options)
+    if (refusal.isPresent) {
+      assert(narrow.isNarrow && castWidthRefusal(refusal.get),
+        s"$label: refused for a reason other than a narrow column's width: ${refusal.get}")
+      return None
+    }
+    val className = "org.apache.spark.sql.varka.execution.VarkaFusedFuzzIntDivide" +
+      classCounter.addAndGet(1)
+    emitOrSkip(label, options)(o => VarkaLoopEmitter.emitTraced(
+        className, roots, numInputs, lits.length, o, randomTrace)).map { bytes =>
+      val statuses = try {
+        VarkaKernelChecks.runEachBodyNarrowStatus(label, className, bytes, roots, numInputs, lits,
+          new VarkaKernelChecks.Batch(length, nulls, data, forceMasked)).asScala.map(_.intValue)
+      } catch {
+        case e: VirtualMachineError => throw e
+        case t: Throwable => fail(s"$label: ${Option(t.getMessage).getOrElse(t.toString)}", t)
+      }
+      if (fails && zeros) {
+        val values = Array.tabulate(length, numInputs)((i, c) => data(c)(i).toLong)
+        val bodies = nulls +: VarkaKernelChecks.otherBody(numInputs, length, nulls, forceMasked)
+          .toScala.map(_.nulls()).toSeq
+        assert(statuses.size == bodies.size, label)
+        for ((status, flags) <- statuses.zip(bodies)) {
+          val verdict = VarkaGuardSpecs.verdict(roots, numInputs, lits.map(_.toLong), options,
+            false, values, Array.tabulate(length, numInputs)((i, c) => flags(c)(i)),
+            java.util.List.of[VarkaGuardSpecs.Shift]())
+          assert(if (verdict.must() != 0) status != 0 else status == 0 || verdict.may() != 0,
+            s"$label: status $status where the guards' verdict is $verdict")
+        }
+      } else {
+        assert(statuses.forall(_ == 0), s"$label: declined with no zero divisor to decline on")
+      }
+      statuses.head == 0
+    }
+  }
+
+  test(s"random integral divisions match the reference evaluator (seed $intDivideSeed, " +
+      s"$iterations iterations)") {
+    val reach = VarkaEmitReach.attach(randomTrace, "integral division draws")
+    val ran = try {
+      only.map(Seq(_)).getOrElse(0 until iterations).flatMap(runOneIntDivide(_))
+    } finally {
+      VarkaEmitReach.detach(randomTrace)
+    }
+    val answered = ran.count(identity)
+    info(s"integral division draws: ${ran.size} emitted, $answered answered by the kernel")
+    // Far below the share the draw is built for, about nine in ten: a draw whose batches mostly
+    // decline compares few answers.
+    if (only.isEmpty && ran.size >= 50) {
+      assert(answered * 2 >= ran.size, s"only $answered of ${ran.size} batches answered")
+    }
+    reportReach(reach)
+    reportSkipped()
+  }
+
+  test("the integral division draw reaches each kind, mode, divisor and edge value") {
+    val seen = scala.collection.mutable.Set.empty[String]
+    for (k <- 0 until 2000) {
+      val rnd = VarkaIrGrammar.shapeRandom(VarkaIrGrammar.INT_DIVIDE_FUZZ_SEED, k)
+      val roots = VarkaIrGrammar.drawIntDivideShape(rnd)
+      for (d <- roots.asScala.flatMap(intDivisions(_))) {
+        val by = d.divisor() match {
+          case l: LiteralSlot => s"literal ${l.index()}"
+          case _: ColumnRef => "column"
+          case w: WidenLane => s"${w.child().laneType()} column"
+          case other => fail(s"not a drawn divisor: $other")
+        }
+        assert(d.mode() != Overflow.WRAP || by == "literal 0", s"a WRAP division by a $by")
+        seen += s"${d.kind()} ${d.mode()} by $by"
+        if (d.dividend().isInstanceOf[IntDivide]) seen += "nested"
+      }
+      for (lane <- Seq(LaneType.BYTE, LaneType.SHORT, LaneType.INT)) {
+        val a = VarkaIrGrammar.intDivideValue(rnd, lane)
+        val b = VarkaIrGrammar.intDivideValue(rnd, lane)
+        assert(a >= lane.minValue() && a <= lane.maxValue(), s"$a is no $lane")
+        if (a == lane.minValue() && b == -1) seen += s"$lane least by -1"
+        if (b >= -1 && b <= 1 || b == lane.minValue()) seen += s"$lane by $b"
+        if (b == 1 << (lane.bits() - 2)) seen += s"$lane by its largest power of two"
+      }
+    }
+    val wanted = (for {
+      kind <- DivKind.values.toSeq
+      (mode, bys) <- Seq(
+        Overflow.WRAP -> Seq("literal 0"),
+        Overflow.NULL -> Seq("literal 0", "literal 1", "column", "BYTE column", "SHORT column"),
+        Overflow.FAIL -> Seq("literal 0", "literal 1", "column", "BYTE column", "SHORT column"))
+      by <- bys
+    } yield s"$kind $mode by $by") ++ Seq("nested") ++
+      Seq(LaneType.BYTE, LaneType.SHORT, LaneType.INT).flatMap { lane =>
+        Seq("0", "1", "-1", lane.minValue().toString, "its largest power of two")
+          .map(b => s"$lane by $b") :+ s"$lane least by -1"
+      }
     assert((wanted.toSet -- seen).isEmpty, s"never drawn: ${(wanted.toSet -- seen).toSeq.sorted}")
   }
 
