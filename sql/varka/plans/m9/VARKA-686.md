@@ -1369,8 +1369,9 @@ map's median over the spill's:
 
 - **The files,** each of one run: `results/VARKA-686-index-epyc9v45-results.txt` (run 52817104033,
   commit `c16634555da`) and `results/VARKA-686-index-epyc9v74avx512-256bit-results.txt` (run
-  52921840369, commit `4371a1a5503`), with a provenance file beside each. The index map, the table and
-  the zone lowering are the same at both commits and in the merged part.
+  52921840369, commit `4371a1a5503`), with a provenance file beside each. The classes of the index
+  map, the table and the zone lowering are the same at both commits and in the merged part. Other
+  classes of the emitter differ, and the kernels' bytes were not compared.
 - **How sure it is.** There is one run a width. In each case the slowest of the map's readings is
   below the fastest of the spill's. The two columns are two CPUs, so they are not compared with each
   other. A size of the gain quoted from the smaller ones, 0.850 above all, needs a second run
