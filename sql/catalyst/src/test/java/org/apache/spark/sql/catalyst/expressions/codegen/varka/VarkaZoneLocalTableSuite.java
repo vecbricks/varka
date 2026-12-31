@@ -24,24 +24,43 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.time.ZoneId;
+import java.time.ZoneOffset;
 import java.util.Arrays;
 import java.util.List;
 import java.util.SplittableRandom;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.IntPredicate;
+import java.util.function.IntToLongFunction;
+import java.util.stream.IntStream;
 import java.util.stream.LongStream;
 
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChronoZoneChanges.Rule;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.ZoneIndex;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.IntArith;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.ColumnRef;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.LiteralSlot;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IntOp;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LaneType;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Overflow;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Zoned;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaZoneNodes.Resolve;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaZoneNodes.ToInstant;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaZoneNodes.ToInstantKept;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaZoneNodes.ToLocal;
+import org.apache.spark.sql.catalyst.util.DateTimeUtils;
 
 /**
  * The table of local times ({@link VarkaZoneTable#packLocal}) and the two {@link VarkaZoneData}s
  * that write one, against {@code java.time}, over every zone of the running JVM and the made-up
  * rules of {@link VarkaChronoZoneFixtures}. It is held by the scalar lookups that define what a
- * kernel answers. Every zone asked by its id keeps its table, about 60 MB in all, so the suite runs
- * in a JVM of its own.
+ * kernel answers, and the kernels that read a table are then held to those. Every zone asked by its
+ * id keeps its table, about 60 MB in all, so the suite runs in a JVM of its own.
  */
 @VarkaSuite(ownJvm = true)
 public final class VarkaZoneLocalTableSuite {
@@ -358,5 +377,241 @@ public final class VarkaZoneLocalTableSuite {
         }
       }
     }
+  }
+
+  // ---------------------------------------------------------------------------------------------
+  // The kernels that read a table of local times
+
+  private static final ColumnRef COL = new ColumnRef(0, LaneType.LONG);
+  private static final ColumnRef OTHER = new ColumnRef(1, LaneType.LONG);
+  private static final Zoned EARLIER = new ToInstant(COL, 0, Resolve.EARLIER);
+  private static final Zoned GAP_END = new ToInstant(COL, 0, Resolve.GAP_END);
+  private static final Zoned KEPT = new ToInstantKept(COL, OTHER, 0);
+  private static final List<Zoned> NODES = List.of(EARLIER, GAP_END, KEPT);
+
+  /** The offsets around the windows of a hand table, in seconds. */
+  private static final int[] OFFSETS = {-28_378, 3600, -7200, 20_700};
+
+  /** A gap and an overlap across an edge of a bucket each, then a gap inside one. */
+  private static final long[] STARTS =
+      {EDGE - 1000, EDGE + 1000 * WIDTH - 5, LIMIT - 3 * WIDTH + 777};
+
+  /** The local times beside which the rows lie: each window's ends and middle, and the edges. */
+  private static final long[] NEAR = IntStream.range(0, STARTS.length).boxed()
+      .flatMapToLong(i -> {
+        long end = STARTS[i] + Math.abs(OFFSETS[i + 1] - OFFSETS[i]) * MICROS;
+        return LongStream.of(STARTS[i], (STARTS[i] + end) / 2, end,
+            ORIGIN + (bucket(STARTS[i]) + 1) * WIDTH);
+      }).toArray();
+
+  private static long[] handTable() {
+    long[] at = IntStream.range(0, STARTS.length)
+        .mapToLong(i -> STARTS[i] - Math.min(OFFSETS[i], OFFSETS[i + 1]) * MICROS).toArray();
+    return packed(at, OFFSETS);
+  }
+
+  /** A local time beside one of {@link #NEAR}, or a bucket's width from it, by the row. */
+  private static long local(int row) {
+    long[] by = {-1, 0, 1, -WIDTH, WIDTH};
+    return NEAR[row / by.length % NEAR.length] + by[row % by.length];
+  }
+
+  /** An offset of the hand table, or a value that is none of them, by the row. */
+  private static long keep(int row) {
+    // The rows of local() repeat after 60, and take the next value then.
+    int i = (row + row / 60) % (OFFSETS.length + 2);
+    return i < OFFSETS.length ? OFFSETS[i] * MICROS : i == OFFSETS.length ? 1 : Long.MIN_VALUE;
+  }
+
+  private static Long[] boxed(int n, IntPredicate isNull, IntToLongFunction value) {
+    return IntStream.range(0, n).mapToObj(i -> isNull.test(i) ? null : (Long) value.applyAsLong(i))
+        .toArray(Long[]::new);
+  }
+
+  /** What the table at the front of {@code table} answers for a row of {@code node}. */
+  private static long lookup(Zoned node, long[] table, long local, long kept) {
+    return lookup(node == EARLIER ? Rule.EARLIER : node == GAP_END ? Rule.GAP_END : Rule.KEPT,
+        table, local, kept);
+  }
+
+  /**
+   * The kernel of each rule under {@code options}, at every length, with no null, some and all. The
+   * nulls of the offset to keep are in rows of their own too.
+   */
+  static void answersBesideEachWindow(VarkaEmitOptions options) {
+    long[] table = handTable();
+    for (Zoned node : NODES) {
+      var loaded = VarkaEmitterFixtures.load(
+          VarkaEmitterFixtures.emit(List.of(node), node == KEPT ? 2 : 1, 0, options));
+      try {
+        for (int n : VarkaEmitterFixtures.LENGTHS) {
+          for (IntPredicate isNull : VarkaZoneTableSuite.NULLS) {
+            Long[] local = boxed(n, isNull, VarkaZoneLocalTableSuite::local);
+            Long[] kept = boxed(n, i -> isNull.test(i + 1), VarkaZoneLocalTableSuite::keep);
+            Long[] got = VarkaLocalLineKernels.run(loaded.kernel(), table,
+                node == KEPT ? new Long[][] {local, kept} : new Long[][] {local});
+            for (int i = 0; i < n; i++) {
+              boolean live = local[i] != null && (node != KEPT || kept[i] != null);
+              assertEquals(live ? (Long) lookup(node, table, local(i), keep(i)) : null, got[i],
+                  node + ", lanes " + options.lanesOverride() + ", row " + i + " of " + n);
+            }
+          }
+        }
+      } finally {
+        loaded.loader().release();
+      }
+    }
+  }
+
+  @Test
+  @DisplayName("a kernel of each rule answers as the lookup does beside each window of its table, "
+      + "at every length and pattern of nulls")
+  void kernelBesideEachWindow() {
+    answersBesideEachWindow(VarkaZoneTableSuite.TABLE);
+  }
+
+  @Test
+  @DisplayName("what a null local time holds reads nothing past a table at the end of the "
+      + "arguments")
+  void nullRowsOutsideTheTable() {
+    long[] outside =
+        {Long.MIN_VALUE, Long.MAX_VALUE, ORIGIN - 1, LIMIT + 3 * WIDTH, -1};
+    long[] table = handTable();
+    IntPredicate isNull = i -> i % 2 == 1;
+    for (Zoned node : NODES) {
+      for (int n : new int[] {3, 1001}) {
+        long[] local = VarkaZoneTableSuite.rows(n,
+            i -> isNull.test(i) ? outside[i / 2 % outside.length] : local(i));
+        long[] kept = VarkaZoneTableSuite.rows(n, VarkaZoneLocalTableSuite::keep);
+        long[] got = VarkaZoneTableSuite.run(VarkaZoneTableSuite.TABLE, List.of(node), 0,
+            new int[0], table, isNull,
+            node == KEPT ? new long[][] {local, kept} : new long[][] {local}).get(0);
+        VarkaZoneTableSuite.assertRows(i -> lookup(node, table, local[i], kept[i]), got, isNull,
+            node.toString());
+      }
+    }
+  }
+
+  @Test
+  @DisplayName("over the table of every zone, a kernel of each rule answers as java.time does "
+      + "around every window, and as the lookup does in every bucket")
+  void kernelInEveryZone() {
+    var tables = new AtomicInteger();
+    for (Rule rule : Rule.values()) {
+      Zoned node = NODES.get(rule.ordinal());
+      var loaded = VarkaEmitterFixtures.load(VarkaEmitterFixtures.emit(
+          List.of(node), node == KEPT ? 2 : 1, 0, VarkaZoneTableSuite.TABLE));
+      try {
+        VarkaChronoZoneFixtures.eachSet(VarkaChronoZoneFixtures.sets(), (set, wrong) -> {
+          var data = VarkaChronoZoneChanges.build(set.rules());
+          long[] table = new long[LONGS];
+          if (!new VarkaChronoZone(set.id(), data).toInstantTable(table, 0)) {
+            return;
+          }
+          tables.incrementAndGet();
+          var windows = Windows.of(data);
+          var random = new SplittableRandom(VarkaChronoZoneFixtures.seed() + set.index());
+          long[] around = IntStream.range(0, windows.start().length).boxed()
+              .flatMapToLong(i -> LongStream.of(windows.start()[i] - 1, windows.start()[i],
+                  windows.start()[i] / 2 + windows.end()[i] / 2, windows.end()[i] - 1,
+                  windows.end()[i]))
+              .filter(x -> x >= ORIGIN && x < LIMIT).toArray();
+          int buckets = VarkaZoneTable.BUCKETS - 1;
+          // The stride is a prime that does not divide the count, so each bucket is met once.
+          Long[] local = LongStream.concat(Arrays.stream(around), IntStream.range(0, buckets)
+              .mapToLong(b -> Math.min(LIMIT - 1,
+                  ORIGIN + b * 7919L % buckets * WIDTH + random.nextLong(WIDTH))))
+              .boxed().toArray(Long[]::new);
+          // By turns the offsets of the instants a day before and after, which are a window's two.
+          Long[] kept = new Long[local.length];
+          for (int i = 0; i < kept.length; i++) {
+            kept[i] = VarkaChronoZoneFixtures.javaOffset(
+                set.rules(), local[i] + (i % 2 == 0 ? -48 : 48) * HOUR) * MICROS;
+          }
+          Long[] got = VarkaLocalLineKernels.run(loaded.kernel(), table,
+              node == KEPT ? new Long[][] {local, kept} : new Long[][] {local});
+          for (int i = 0; i < local.length; i++) {
+            long want = i < around.length
+                ? VarkaChronoZoneFixtures.javaInstant(set, rule, local[i], kept[i])
+                : lookup(rule, table, local[i], kept[i]);
+            if (got[i] == null || got[i] != want) {
+              wrong.add(rule + " at " + local[i] + " kept " + kept[i]);
+            }
+          }
+        });
+      } finally {
+        loaded.loader().release();
+      }
+    }
+    assertTrue(tables.get() > 300, tables + " tables read");
+  }
+
+  @Test
+  @DisplayName("ts plus a day reads its zone's two tables, beside a cast in another zone, over ten "
+      + "years in no order")
+  void threeTablesOfTwoZones() {
+    long day = 24 * HOUR;
+    var there = new ToLocal(COL, 0);
+    var literal = new LiteralSlot(0, LaneType.LONG);
+    var sum = new ToInstantKept(new IntArith(IntOp.ADD, Overflow.WRAP, there, literal),
+        new IntArith(IntOp.SUB, Overflow.WRAP, there, COL), 0);
+    List<VarkaVectorIR> roots = List.of(sum, new ToInstant(COL, 1, Resolve.EARLIER));
+    var zones = List.of("America/Los_Angeles", "Europe/Paris");
+    var layout = VarkaBatchArgs.layout(roots, 1, VarkaZoneTableSuite.TABLE);
+    assertEquals(3, layout.size());
+    long[] args = VarkaBatchArgs.argsLength(new long[] {day}, 1, layout);
+    assertEquals(1 + 3 * LONGS, args.length);
+    // As the evaluator writes them: each node's own view of its zone.
+    for (var program : layout) {
+      var zone = VarkaChronoZone.of(zones.get(program.node().zone()));
+      assertTrue(VarkaBatchArgs.dataOf(program.node(), zone).toLocalTable(args, program.first()));
+    }
+    long from = 1_420_070_400L * MICROS; // 2015-01-01
+    int hours = 87_672; // ten years and three leap days
+    long[] instants = VarkaZoneTableSuite.rows(hours, i -> from + i * 7919L % hours * HOUR);
+    ZoneId losAngeles = ZoneId.of(zones.get(0));
+    ZoneId paris = ZoneId.of(zones.get(1));
+    for (IntPredicate isNull : VarkaZoneTableSuite.NULLS) {
+      List<long[]> got = VarkaZoneTableSuite.run(VarkaZoneTableSuite.TABLE, roots, 1, new int[0],
+          args, isNull, instants);
+      VarkaZoneTableSuite.assertRows(
+          i -> DateTimeUtils.timestampAddDayTime(instants[i], day, losAngeles), got.get(0), isNull,
+          "ts plus a day");
+      VarkaZoneTableSuite.assertRows(
+          i -> DateTimeUtils.convertTz(instants[i], paris, ZoneOffset.UTC), got.get(1), isNull,
+          "the cast in Paris");
+    }
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @EnumSource(ZoneIndex.class)
+  @Tag(VarkaSuite.C2_CODE)
+  @DisplayName("once compiled, the kernel of each rule allocates under a byte a row")
+  void allocatesNoVector(ZoneIndex index) {
+    long[] table = handTable();
+    var options = VarkaZoneTableSuite.TABLE.withZoneIndex(index);
+    for (Zoned node : NODES) {
+      IntToLongFunction local = VarkaZoneLocalTableSuite::local;
+      IntToLongFunction keep = VarkaZoneLocalTableSuite::keep;
+      VarkaZoneTableSuite.assertAllocatesNoVector(options, node, table, node == KEPT
+          ? new IntToLongFunction[] {local, keep} : new IntToLongFunction[] {local});
+    }
+  }
+
+  @Test
+  @Tag(VarkaSuite.PINS_DEFAULTS)
+  @DisplayName("the loops of the three rules have 14, 20 and 20 lane calls and a spill, six calls "
+      + "fewer and no spill with an index map, and two gathers in both")
+  void theLoopsSizes() {
+    for (ZoneIndex index : ZoneIndex.values()) {
+      int indices = index == ZoneIndex.SPILL ? 6 : 0;
+      VarkaZoneTableSuite.assertTableLoop(EARLIER, 1, index, indices + 8);
+      VarkaZoneTableSuite.assertTableLoop(GAP_END, 1, index, indices + 14);
+      VarkaZoneTableSuite.assertTableLoop(KEPT, 2, index, indices + 14);
+    }
+    assertEquals(246, VarkaZoneTableSuite.tableLoopBytes(EARLIER, ZoneIndex.SPILL));
+    assertEquals(210, VarkaZoneTableSuite.tableLoopBytes(EARLIER, ZoneIndex.MAP));
+    assertEquals(290, VarkaZoneTableSuite.tableLoopBytes(GAP_END, ZoneIndex.SPILL));
+    assertEquals(254, VarkaZoneTableSuite.tableLoopBytes(GAP_END, ZoneIndex.MAP));
   }
 }

@@ -73,20 +73,13 @@ public final class VarkaKernelPlan {
     /** A per-lane math call at a width with no baked lane count. */
     MATH_CALL,
     /** A time zone node over a value with no range rule ({@link #ZONE_OPERAND_REASON}). */
-    ZONE_OPERAND,
-    /** A local time to an instant under a form that has none ({@link #ZONE_LOCAL_TABLE_REASON}). */
-    ZONE_LOCAL_FORM
+    ZONE_OPERAND
   }
 
   /** Why a time zone node over some values is refused: their batch arguments have no range. */
   public static final String ZONE_OPERAND_REASON = "a time zone conversion over a value with no"
       + " range rule: a batch's offsets follow the least and greatest value of the operand, which"
       + " VarkaOperandRange cannot work out for it";
-
-  /** Why a local time to an instant is refused under {@code ZoneForm.TABLE}. */
-  public static final String ZONE_LOCAL_TABLE_REASON = "the table form of a local time to an"
-      + " instant: the bucket table is of the instant line, and the table of the local line is row"
-      + " 693's";
 
   private final Optional<Refusal> refusal;
   private final LaneType drive;
@@ -172,11 +165,6 @@ public final class VarkaKernelPlan {
       if (node instanceof VarkaVectorIR.Zoned z
           && !VarkaOperandRange.supports(z.operand())) {
         return refused(new Refusal(Kind.ZONE_OPERAND, ZONE_OPERAND_REASON));
-      }
-      if (options.zoneForm() == VarkaEmitOptions.ZoneForm.TABLE
-          && (node instanceof VarkaZoneNodes.ToInstant
-              || node instanceof VarkaZoneNodes.ToInstantKept)) {
-        return refused(new Refusal(Kind.ZONE_LOCAL_FORM, ZONE_LOCAL_TABLE_REASON));
       }
     }
     Set<VarkaVectorIR> storeNarrowings = new HashSet<>();

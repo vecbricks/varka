@@ -109,15 +109,21 @@ outside 1900 to 2100, and no one asks.
 ### 3.3 The lowering (part b)
 
 `emitToInstant` and `emitToInstantKept` get an arm for `TABLE`, before they read `steps()`. Calls 1
-to 6 are `emitToLocalTable`'s, moved to a helper that all share: the bucket of `x`, clamped after
-the cast to an int, spilled to the thread's own `int[]`, and gathered at once (the owner's choice of
-30 December 2026 for row 686). A `ToInstantKept` evaluates its second operand before the spill.
+to 6 are `emitToLocalTable`'s, moved to a helper that all share: the index of `x`'s bucket, clamped
+after the cast to an int. Where they run is `zoneIndex`, as for `ToLocal` (row 686's part f):
 
-| rule | after the six calls | lane calls |
-| :--- | :--- | ---: |
-| `EARLIER` | row 686's calls 7 to 13, then `x.sub(offset)` | 14 |
-| `GAP_END` | gather the word; `before` by `ASHR 32`, `LSHL 6`; `after` by `LSHL 32`, `ASHR 26`; gather `hi`; `from` by a subtraction, `max(0)` and a subtraction; `min`, `sub`; `sub`; compare and blend | 20 |
-| `KEPT` | the same up to `hi` and `from`; compare `k` with `after`; blend `hi` and `from`; compare; blend the offsets; `sub` | 20 |
+- **Over a plain column of longs, the index map.** The buckets of the two lines are cut at the same
+  numbers, so the index of a value does not depend on what it stands for. A kernel that reads one
+  column as instants and as local times has one map. `CAST(ntz AS TIMESTAMP)` is this case.
+- **Over a computed value, the spill** to the thread's own `int[]`, gathered at once.
+  `CAST(d AS TIMESTAMP)` is a product of days and `ts + INTERVAL '1' DAY` a sum, so both spill. A
+  `ToInstantKept` evaluates its second operand before the spill, as that may spill too.
+
+| rule | after the six calls | lane calls, spill | with an index map |
+| :--- | :--- | ---: | ---: |
+| `EARLIER` | row 686's calls 7 to 13, then `x.sub(offset)` | 14 | 8 |
+| `GAP_END` | gather the word; `before` by `ASHR 32`, `LSHL 6`; `after` by `LSHL 32`, `ASHR 26`; gather `hi`; `from` by a subtraction, `max(0)` and a subtraction; `min`, `sub`; `sub`; compare and blend | 20 | 14 |
+| `KEPT` | the same up to `hi` and `from`; compare `k` with `after`; blend `hi` and `from`; compare; blend the offsets; `sub` | 20 | 14 |
 
 No call is on a mask. Eight steps take 18, 35 and 37 calls for the three rules, more than the table
 does, so `ADMISSION` stays `STEPS_8` and no generated file of the defaults moves. The vector locals
@@ -222,14 +228,13 @@ kinds across an edge, and the outcome has its time and the JVM's closest windows
 
 ### 5.2 Part b: the kernels
 
-**Branch:** `varka-693b-kernel`. About 620 lines: main code 190, tests 380, matrix files and plan
-50.
+**Branch:** `varka-693d-local-kernels`, from part a's.
 
-1. `VarkaZoneLowering`: the helper of the six calls, the three reads, `laneCalls` 14, 20 and 20.
+1. `VarkaZoneLowering`: the helper of the six calls, the three reads, `laneCalls` as 3.3 has them.
 2. `Slots.plan`: the vector locals of 3.3. `VarkaBatchArgs.count` is `LONGS` for every node.
    `LocalLine.toLocalTable` asks the zone for `toInstantTable`.
 3. `VarkaKernelPlan`: the refusal goes, with its kind and its reason.
-4. The 21 lines of `skips.tsv` whose reason is "until VARKA-693" go, and their group's line in
+4. The 23 lines of `skips.tsv` whose reason is "until VARKA-693" go, and their group's line in
    `dev/varka_ops/accepted.tsv`. A test of these that still fails is a stop, not a line to keep.
 
 | test | the failure only it catches |
@@ -239,10 +244,12 @@ kinds across an edge, and the outcome has its time and the JVM's closest windows
 | null rows over the ends of a long and beside the range, the table at the end of the array; a null `kept` over a live local time | an index with no clamp; the word of one operand alone |
 | `ToLocal` and `ToInstantKept` of one tree, `ts` plus a day, and of two zones | two programs that share a table or a spill |
 | each rule over the table of every zone, one time of every bucket and the points around each window, against `java.time` | a gather that disagrees with the scalar lookup |
-| under a byte a row allocated once compiled, for each rule | a minimum or a blend that boxes |
-| the lane calls, two gathers and one spill, and the bytes of each loop | a lowering that grows unseen |
+| the rows with an index map and those with a spill are the same, and one column read on both lines has one map | a map that belongs to a line |
+| under a byte a row allocated once compiled, for each rule and form of the index | a minimum or a blend that boxes |
+| the lane calls, two gathers and one spill, or none with an index map, and the bytes of each loop | a lowering that grows unseen |
 
-`VarkaZoneTableSuite.whatHasNoTable` keeps its first half. In `VarkaBatchArgRunnerSuite` the two
+`VarkaEmitterBudgetSuite` weighs the three reads, and `VarkaEmittedBytesSuite` emits every zoned
+shape under `TABLE`. `VarkaZoneTableSuite.whatHasNoTable` keeps its first half. In `VarkaBatchArgRunnerSuite` the two
 wrappers of a zone delegate `toInstantTable`, and a forced `TABLE` serves ten years by each rule.
 
 **Planted faults:** `GE` as `GT` at `hi`; the two offsets swapped; `max(0)` left out of `from` (the
@@ -264,8 +271,7 @@ plan 50.
    table, and `hour(ltzy)`'s with them, which row 686 left; so `coverage.json` and its docs table
    are regenerated.
 4. The tests that change: `VarkaZoneLadderSuite` (four cases of `table`, not eight);
-   `VarkaEmittedBytesSuite` and `VarkaEmitterBudgetSuite`, which leave local nodes out under
-   `TABLE`; `VarkaTimestampZoneSuite`, whose limit for the casts and the sum becomes `covered`; and
+   `VarkaTimestampZoneSuite`, whose limit for the casts and the sum becomes `covered`; and
    in `VarkaBatchArgRunnerSuite` the kernel of both kinds, which declines ten years today.
 
 | new test | the failure only it catches |
@@ -333,3 +339,22 @@ is written without a JVM: no Java of it has been compiled or run.
   committed file was rendered by a script that runs `zoneLocalBucket()` as Python, and which gives
   `zone_bucket.smt2` byte for byte from `zoneBucket()`. `VarkaProofFilesSuite` compares it in CI.
 - **Owed:** Build; the planted faults; the sweep's line, its time and the JVM's closest windows.
+
+### Part b, built on `varka-693d-local-kernels`, 31 December 2026
+
+The kernels of the three rules under `zoneForm=TABLE`, each with an index map and with a spill. The
+ladder is as it was: a kernel that reads local times takes no table under it, so no session's plan
+changes. It is written without a JVM, so nothing here has run.
+
+- **The bytes of `loopDense0`** at eight long lanes, worked out by hand from the lowering: 246 for
+  `EARLIER` with a spill and 210 with a map, the calls of `ToLocal` with a subtraction at the end,
+  and 290 and 254 for `GAP_END`. The kept offset's kernel loads a second column and has its calls
+  pinned alone. A run that finds another number is read before a pin moves.
+- **The evaluator did not change.** It asks each program's view for its table, and the view of a
+  node of local times answers with that of local times.
+- **The warm-up calls `LongVector.max(long)`,** the one method of the Vector API that no kernel
+  called before these. `VarkaWarmupReachSuite` found it cold in CI.
+- **The 23 skip lines are gone,** with their group. `docs/sql-varka.md` stays as it is until part
+  c.
+- **Owed:** Build; the option matrix with its arm `zoneForm=TABLE`, which reads those 23 tests for
+  the first time; the four planted faults of 5.2.

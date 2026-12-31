@@ -239,8 +239,8 @@ final class Slots {
    */
   final Map<VarkaVectorIR, int[]> batchArgLocal = new HashMap<>();
   /**
-   * The vector locals of a zone node with steps or a table: its operand, which every step and a
-   * bucket's change are compared with, and the kept offset of a node that has one.
+   * The vector locals of a zone node with steps or a table, as many as {@code
+   * VarkaZoneLowering.vectorLocalCount} says: its operand first.
    */
   final Map<VarkaVectorIR, int[]> zoneTmp = new HashMap<>();
   /** The scratch locals of a {@link MathFinish}: its calling lanes, then its two operands. */
@@ -1182,9 +1182,12 @@ final class Slots {
               slot += 2;
             }
             s.batchArgLocal.put(node, locals);
-            if (table || form.steps() > 0) {
-              s.zoneTmp.put(node, node instanceof ToInstantKept
-                  ? new int[] {slot++, slot++} : new int[] {slot++});
+            int[] tmp = new int[VarkaZoneLowering.vectorLocalCount(program.node(), form)];
+            for (int k = 0; k < tmp.length; k++) {
+              tmp[k] = slot++;
+            }
+            if (tmp.length > 0) {
+              s.zoneTmp.put(node, tmp);
             }
           }
           // A finish keeps its calling lanes (a long, two slots) and its two operands (two
