@@ -19,7 +19,9 @@ package org.apache.spark.sql.execution
 
 import java.io.File
 import java.lang.foreign.{Arena, MemorySegment, ValueLayout}
+import java.lang.management.ManagementFactory
 import java.nio.file.Files
+import java.util.concurrent.{CountDownLatch, TimeUnit}
 
 import scala.collection.mutable
 import scala.jdk.CollectionConverters._
@@ -92,6 +94,62 @@ class VarkaEvaluatorComponentsSuite extends SparkFunSuite {
     // would have raised with the buffer still open had it closed before the second cleanup.
     assert(events.toSeq === Seq("close", "first", "second"))
     assert(ArrowUtils.rootAllocator.getAllocatedMemory === initial)
+  }
+
+  test("the task end waits for work on its memory by another thread, and refuses later work") {
+    // Catches: a task end that frees under the work, here an allocator closed with the buffer still
+    // in it; one that waits only after the listener of an input opened late; and work after it.
+    val context = TaskContext.empty()
+    val ledger = new VarkaBatchLedger
+    val working, finish = new CountDownLatch(1)
+    @volatile var failure: Throwable = null
+    @volatile var inputFreed = false
+    def start(body: => Unit): Thread = {
+      val thread = new Thread(() => {
+        TaskContext.setTaskContext(context)
+        try body catch { case e: Throwable => failure = e } finally TaskContext.unset()
+      })
+      thread.setDaemon(true)
+      thread.start()
+      thread
+    }
+    val reader = start(ledger.whileOpen { () =>
+      val buffer = ledger.allocator().buffer(1024)
+      context.addTaskCompletionListener[Unit](_ => inputFreed = true)
+      working.countDown()
+      finish.await()
+      assert(!inputFreed, "the input was freed under the work")
+      buffer.setLong(0, 1L)
+      buffer.close()
+    })
+    assert(working.await(60, TimeUnit.SECONDS), s"the work did not start: $failure")
+    val end = start(context.markTaskCompleted(None))
+    def waitsForLedger: Boolean = {
+      val info = ManagementFactory.getThreadMXBean.getThreadInfo(end.threadId())
+      info != null && info.getLockInfo != null &&
+        info.getLockInfo.getIdentityHashCode == System.identityHashCode(ledger)
+    }
+    val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(60)
+    while (end.isAlive && !waitsForLedger && System.nanoTime() < deadline) Thread.sleep(1)
+    val waited = waitsForLedger
+    finish.countDown()
+    Seq(reader, end).foreach(_.join())
+    assert(waited, "the task end did not wait")
+    assert(failure === null)
+    assert(inputFreed)
+    assert(!ledger.whileOpen(() => fail("ran after the task")))
+  }
+
+  test("work that starts while the task's listeners run is refused") {
+    // Catches: a ledger that knows of the task's end from its own listener only. Added while
+    // another listener runs, that one is queued, and the memory of the input may be freed.
+    var ran: Option[Boolean] = None
+    inTask {
+      TaskContext.get().addTaskCompletionListener[Unit] { _ =>
+        ran = Some(new VarkaBatchLedger().whileOpen(() => fail("ran as the task ended")))
+      }
+    }
+    assert(ran === Some(false))
   }
 
   test("a close that re-enters the ledger does not skip the rest of the task end") {

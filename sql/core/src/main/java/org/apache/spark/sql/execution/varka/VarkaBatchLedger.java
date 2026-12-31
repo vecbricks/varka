@@ -45,7 +45,8 @@ import org.apache.spark.sql.vectorized.ColumnarBatch;
  * the task ended, which is exactly what the streaming iterator model exists to avoid. Each open
  * batch maps to the vectors the evaluator owns in it, never the forwarded input vectors; a batch
  * is normally released by the caller as soon as it is done with it, and the map is the safety
- * net for a task that stops early (a LIMIT, a failure). Called from the task thread only.
+ * net for a task that stops early (a LIMIT, a failure). Called from the task thread only, or under
+ * {@link #whileOpen}.
  */
 public final class VarkaBatchLedger {
 
@@ -58,6 +59,8 @@ public final class VarkaBatchLedger {
   private final List<Runnable> cleanups = new ArrayList<>();
   private BufferAllocator allocator;
   private boolean cleanupRegistered;
+  private boolean endRegistered;
+  private boolean ended;
 
   /**
    * Adds a cleanup the task-completion listener runs after closing the open batches and before
@@ -66,6 +69,42 @@ public final class VarkaBatchLedger {
    */
   public void onTaskCompletion(Runnable cleanup) {
     cleanups.add(cleanup);
+  }
+
+  /**
+   * Runs {@code body}, which uses the task's memory, so that the end of the task waits for it
+   * before it frees that memory. Returns whether it ran: once the task has ended, it does not. A
+   * script's or a pipe's writer thread reads a task's rows and the task does not wait for it
+   * ({@code TaskInputThreads}), so an operator that such a thread may run does its work here. The
+   * body must not wait for the task's own thread, nor pull the operator's input, which may block.
+   *
+   * <p>The end waits before any completion listener runs, so the input's memory is safe too, even
+   * where the input adds its listener later than this ledger does.
+   */
+  public boolean whileOpen(Runnable body) {
+    // A harness may read rows outside a task.
+    TaskContext context = TaskContext.get();
+    if (context != null) {
+      ensureCleanup();
+      if (!endRegistered) {
+        TaskCompletionListener listener = ending -> end();
+        context.addTaskPreCompletionListener(listener);
+        endRegistered = true;
+      }
+    }
+    synchronized (this) {
+      // A listener added once the task has completed may run late or never, so the task is asked as
+      // well. If it has not completed here, the listener is in place and waits for this monitor.
+      if (ended || (context != null && context.isCompleted())) {
+        return false;
+      }
+      body.run();
+      return true;
+    }
+  }
+
+  private synchronized void end() {
+    ended = true;
   }
 
   /** Returns the task's Arrow child allocator, creating it on first use. */
@@ -102,7 +141,8 @@ public final class VarkaBatchLedger {
    * satisfy the letter of that and not its point: a throwing batch close would still cost the
    * scratch release and the hook.
    */
-  private void completeTask() {
+  private synchronized void completeTask() {
+    ended = true;
     // A snapshot, closed and then cleared: a close that re-entered the ledger would otherwise
     // modify the map under the iteration and skip the cleanups and the allocator close below.
     for (ColumnVector[] owned : new ArrayList<>(openBatches.values())) {

@@ -1510,6 +1510,11 @@ public abstract class VarkaEvaluatorBase {
     }
   }
 
+  /** See {@link VarkaBatchLedger#whileOpen}. */
+  public final boolean whileOpen(Runnable body) {
+    return ledger.whileOpen(body);
+  }
+
   /** Registers the single task-completion listener; see {@link VarkaBatchLedger#ensureCleanup}. */
   protected final void ensureCleanup() {
     ledger.ensureCleanup();
