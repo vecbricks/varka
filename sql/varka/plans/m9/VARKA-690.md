@@ -2288,6 +2288,23 @@ batches that must decline. What it has otherwise than 4.12 and 5.7, and why:
 - **Step 4's hand plant is a test:** an answer a microsecond off fails each check against
   `java.time`, for each case and in each form alone.
 
+Part g's planted faults built on `varka-690g-faults` on 31 December 2026: faults 6 to 9 of 4.12, a
+wrong first offset, another zone's rules, and a fault for each of tests 16 and 17, in
+`VarkaZoneLocalFaultSuite`. No Java was run; a Python model of the kernels, over the laptop's zone
+data, gives the first wrong row and the error that each test asserts, in both forms of a step.
+
+- **One kernel is swept at a time.** A sweep of several stops at the first that is wrong, so the
+  faults of row 684 were shown in `STEPS_2` alone. Faults 6 to 8 are planted in one step at a time
+  too, so each of the eight steps is shown to be read. `ToLocal` has the same test.
+- **`ONE` has no step,** so faults 6 to 8 cannot be planted there. The wrong first offset, the other
+  zone's rules and fault 9 show that its sweep can fail.
+- **Fault 7 is in the window's start,** by section 0, item 4.
+- **Fault 8 shows a microsecond into the gap,** not at `lo` as 4.12 has it. At `lo` the earlier
+  offset gives the change's instant as well.
+- **Fault 9 does not show at the first change of the first zone.** Where the greater of the two
+  offsets is UTC, as in Casablanca in 1913, the change's instant is the window's end. The test reads
+  Los Angeles. Under `ONE` the same fault answers a batch inside the window, which is found first.
+
 ## 12. Seams with the plans written beside this one
 
 Plans for rows 653, 655 and 660 are written beside this one and could not be read.
