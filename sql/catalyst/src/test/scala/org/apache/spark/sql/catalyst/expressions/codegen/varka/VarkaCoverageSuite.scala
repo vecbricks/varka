@@ -190,6 +190,15 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
     val dtd = AttributeReference("dtd", DayTimeIntervalType(DayTimeIntervalType.DAY))()
   }
 
+  // A TIMESTAMP, a TIMESTAMP_NTZ and a DATE inside one year (VARKA-657, VARKA-690), for the rows
+  // that convert by the session time zone: a kernel follows eight changes of a zone's offset in a
+  // batch, and `ts`, `ntz` and `d` span many. They live in an object for CutColumns' reason.
+  private object ZonedColumns {
+    val ntzy = AttributeReference("ntzy", TimestampNTZType)()
+    val dy = AttributeReference("dy", DateType)()
+    val ltzy = AttributeReference("ltzy", TimestampType)()
+  }
+
   // The InSet row's eleven elements at d18's scale: three the differential fixtures hold, a
   // negative one among them, and eight more.
   private val decimalSet = Seq("0.42", "50000000.00", "-50000000.00") ++
@@ -201,7 +210,8 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
     d9s4, d16s9, d8, d19, d20, d38, d38b, d3810, CutColumns.d19s8, CutColumns.d19s8b,
     CutColumns.d3810b, CutColumns.d38s10, CutColumns.d38s10b, CutColumns.d20s10,
     CutColumns.d20s10b, CutColumns.d38s38, CutColumns.d38s38b, CutColumns.d30s2,
-    CutColumns.d38s9, CutColumns.d38s0, DayColumns.dtd)
+    CutColumns.d38s9, CutColumns.d38s0, DayColumns.dtd, ZonedColumns.ltzy, ZonedColumns.ntzy,
+    ZonedColumns.dy)
 
   // Where a floating remainder fuses: a non-zero divisor, and a quotient below 2^53 where the
   // dividend is finite; `try_mod` answers a zero divisor too, null in every mode.
@@ -371,6 +381,7 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
   private val maxDateDiffDays = Long.MaxValue / MICROS_PER_DAY
   /** The days `CAST(d AS TIMESTAMP_NTZ)` converts without overflow: the cast's range guard. */
   private val ntzDayBound = s"unix_date(d) BETWEEN -$maxDateDiffDays AND $maxDateDiffDays"
+  private val dyDayBound = s"unix_date(dy) BETWEEN -$maxDateDiffDays AND $maxDateDiffDays"
   /**
    * The days of an NTZ value a calendar field answers for: the guard `ntzDay` puts on the date of
    * the count (VARKA-340), from 1 March -12799 to 15 August 33134. A day outside goes to the row
@@ -1912,6 +1923,43 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
         "optimizer rewrites the cast to make_timestamp_ntz of the date literal",
         domain = Some(tryDomain("try_make_timestamp_ntz(current_date(), t)", "t"))))),
 
+    // The fields of a TIMESTAMP, each the NTZ field of the local time (VARKA-657).
+    Family("TIMESTAMP in the session time zone", predicates = false, Seq(
+      Row("hour(ltzy)", "the instant plus the zone's offset, then the TIMESTAMP_NTZ field: the " +
+        "instant itself under UTC, one sum under a fixed offset, and up to eight steps a batch, " +
+        "in the least form that covers the batch, in a zone whose offset changes; a batch that " +
+        "spans more goes to the row engine"),
+      Row("minute(ltzy)", "as hour(ltzy)"),
+      Row("second(ltzy)", "as hour(ltzy)"),
+      Row("CAST(ltzy AS DATE)", "the local date: the instant plus the zone's offset, " +
+        "floor-divided by a day; it cannot fail in any mode"),
+      Row("CAST(ntzy AS TIMESTAMP)", "the local time less the zone's offset: the earlier one for " +
+        "a time the clocks repeated, and the one before the change for a time they skipped; the " +
+        "column itself under UTC, one sum under a fixed offset, and up to eight steps a batch in " +
+        "a zone whose offset changes"),
+      Row("CAST(dy AS TIMESTAMP)", "the instant the day begins: its midnight less the zone's " +
+        "offset, and for a midnight that the clocks skipped the end of the gap; as " +
+        "CAST(ntzy AS TIMESTAMP) in the forms it takes, and left to the row engine on an x86 " +
+        "host of two 64-bit lanes in a zone whose offset changes", domain = Some(dyDayBound)),
+      Row("hour(ltzy + INTERVAL '1' HOUR)", "a zoned field over a computed timestamp: the " +
+        "batch's offsets follow the operand's range, worked out from the column's range " +
+        "(VARKA-688)", domain = Some(tryDomain("try_add(ltzy, INTERVAL '1' HOUR)", "ltzy"))),
+      Row("minute(greatest(ltzy, ltzy + INTERVAL '-90' MINUTE))",
+        "as hour(ltzy + INTERVAL '1' HOUR)",
+        domain = Some(tryDomain("try_add(ltzy, INTERVAL '-90' MINUTE)", "ltzy"))),
+      Row("ltzy + INTERVAL '1' DAY", "a calendar day in the zone: the local time moved by it, " +
+        "and back to an instant by the offset the value had where the clocks repeated it; " +
+        "left to the row engine as CAST(dy AS TIMESTAMP) is",
+        domain = Some(tryDomain("try_add(ltzy, INTERVAL '1' DAY)", "ltzy"))),
+      Row("ltzy + INTERVAL '-1 02:30:00' DAY TO SECOND",
+        "the whole days as above, then the rest of the interval on the instant",
+        domain = Some(tryDomain("try_add(ltzy, INTERVAL '-1 02:30:00' DAY TO SECOND)",
+          "ltzy"))))),
+    Family("TIMESTAMP in the session time zone, in a condition", predicates = true, Seq(
+      Row("hour(ltzy) > 12"),
+      Row("CAST(ltzy AS DATE) = d"),
+      Row("CAST(ntzy AS TIMESTAMP) < ltzy"),
+      Row("CAST(dy AS TIMESTAMP) <= ltzy", domain = Some(dyDayBound)))),
     // The same fields as a filter's condition, where a batch the guard declines is the filter's
     // kernel declining it (VARKA-340).
     Family("TIMESTAMP_NTZ fields in a condition", predicates = true, Seq(

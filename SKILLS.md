@@ -265,5 +265,6 @@ the pre-commit hook also checks. Groups below are in file order.
 * [The quote check reads a plan section numbered 10.1x as a measurement](sql/varka/skills/working-in-this-repo.md#the-quote-check-reads-a-plan-section-numbered-101x-as-a-measurement)
 * [A green conclusion can hide a red step](sql/varka/skills/working-in-this-repo.md#a-green-conclusion-can-hide-a-red-step)
 * [The census is by milestone: a closed milestone's files are a record](sql/varka/skills/working-in-this-repo.md#the-census-is-by-milestone-a-closed-milestones-files-are-a-record)
+* [A fan-out task is a card, a generated plan and one oracle (VARKA-658)](sql/varka/skills/working-in-this-repo.md#a-fan-out-task-is-a-card-a-generated-plan-and-one-oracle-varka-658)
 
 <!-- END generated contents -->

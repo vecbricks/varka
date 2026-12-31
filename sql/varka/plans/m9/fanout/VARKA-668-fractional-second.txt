@@ -1,0 +1,34 @@
+# After the card calendar-fields. Built on the zone stack (VARKA-668.md, section 1), so render
+# its plan again once that is on master.
+id: VARKA-668-fractional-second
+row: 668
+title: Fuse the fractional second of a TIMESTAMP
+branch: varka-668f-fractional-second
+unit: entry extract ltz | extract(SECOND FROM ltzy)
+unit: entry date_part ltz | extract(SECOND FROM ltzy)
+unit: entry datepart ltz | extract(SECOND FROM ltzy)
+spark: SecondWithFraction over a TIMESTAMP: DateTimeUtils.getSecondsWithFraction, the microseconds of the local minute as DECIMAL(8, 6); it cannot fail
+spark: Extract.createExpr: every other field of extract is an expression the cards before this one fuse
+sibling: 2790bba66a4 | sql/core/src/test/java/org/apache/spark/sql/execution/VarkaTimestampZoneSuite.java | hour, minute and second of a TIMESTAMP: the NTZ tree over the local time, held to Spark across every change of offset by the method fieldsAcrossTheChanges.
+lowering: No new IR node. With r the microsecond of the local day (VarkaNodeCompiler.microsOfDay over VarkaZoneCompiler.toLocal), the unscaled value is r - ConstDivide(r, a minute, a day) * a minute, 0 to 59999999, inside the precision for every long. It is the tree of extract(SECOND FROM dt), VarkaIntervalCompiler.secondsOf, whose remainder truncates where this one floors. The census line takes a plain `ltz`, and only after the card calendar-fields, since extract(YEAR FROM ts) is a form of the entry.
+edit: sql/catalyst/src/main/java/org/apache/spark/sql/catalyst/expressions/codegen/VarkaDecimalCompiler.java | where: the switch of the method value, a new arm after the arm of ExtractANSIIntervalSeconds; when: a SecondWithFraction s whose child is a TIMESTAMP; copy: the arm of ExtractANSIIntervalSeconds; result: a Scaled of the node of VarkaZoneCompiler.fractionalSecond with (DecimalType) s.dataType(), under VarkaFamily.ZONE
+edit: sql/catalyst/src/main/java/org/apache/spark/sql/catalyst/expressions/codegen/VarkaZoneCompiler.java | where: after the method toLocal, a new package-private method fractionalSecond, and in the switch of the method arm, after the arm of Second, an arm of SecondWithFraction over a TIMESTAMP; when: always; copy: the method secondsOf of VarkaIntervalCompiler, and that compiler's arm of ExtractANSIIntervalSeconds; result: the method answers the unscaled long on the long lane or the decline of toLocal; the arm declines, saying that the decimal compiler takes a fractional second, so that the family claims the form and its switch is asked
+edit: sql/catalyst/src/main/java/org/apache/spark/sql/catalyst/expressions/codegen/VarkaZonedDeclines.java | where: the arm of SecondWithFraction in the method reason; when: always; copy: nothing, a line goes; result: the class names row 668 for time_bucket alone
+edit: sql/catalyst/src/test/java/org/apache/spark/sql/catalyst/expressions/codegen/VarkaZonedDeclinesSuite.java | where: the text of extract(SECOND FROM ts); when: always; copy: nothing, a line goes; result: the form is listed no more, since it fuses
+edit: sql/core/src/test/java/org/apache/spark/sql/execution/VarkaTimestampZoneSuite.java | where: after the method filterOnField, a new @Test method fractionalSecondAcrossTheChanges; when: always; copy: the test of the cast to DATE, dateAcrossTheChanges on the stack; result: extract(SECOND FROM ts) and date_part('SECOND', ts) equal Spark's over every window of WINDOWS, shuffled, with a fraction in every row and instants before 1970 among them
+edit: sql/core/src/test/java/org/apache/spark/sql/execution/VarkaDomains.java | where: the map TOTAL, after the entry of hour(ltzy + INTERVAL '1' HOUR) on the stack; when: the coverage rows extract(YEAR FROM ltzy); copy: that entry; result: one Map.entry a row, with the reason that the fixture's instants are of 2021, so none is outside the domain
+coverage: extract(SECOND FROM ltzy)
+coverage-family: TIMESTAMP in the session time zone
+coverage-form: projection
+coverage-note: the microseconds of the local minute, the unscaled value of a DECIMAL(8, 6)
+coverage: extract(YEAR FROM ltzy)
+coverage-family: TIMESTAMP in the session time zone
+coverage-form: projection
+coverage-note: as year(ltzy)
+coverage-domain: unix_date(CAST(ltzy AS DATE)) BETWEEN -5394207 AND 11382643
+test: sql/core/src/test/java/org/apache/spark/sql/execution/VarkaTimestampZoneSuite.java | fractionalSecondAcrossTheChanges()
+suite: catalyst | VarkaZoneCompilerSuite
+suite: catalyst | VarkaZonedDeclinesSuite
+suite: sql | VarkaTimestampZoneSuite
+not-here: The fractional second of a TIMESTAMP_NTZ: row 351, milestone 10.
+bench: none | the baseline part of VARKA-668.md adds the section of extract(SECOND FROM ts@); second(ts@) is the nearest

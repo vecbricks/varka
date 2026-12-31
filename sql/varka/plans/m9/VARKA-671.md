@@ -1,0 +1,384 @@
+# VARKA-671: the arithmetic of a TIMESTAMP
+
+## 1. Where this came from
+
+Row 671 of `PLAN.md`, by the owner's decisions 1 and 8, and goal G1: 57 of the 76 entries that
+take a `TIMESTAMP` fused. The census of the zone stack (rows 682 to 690) counts 27 fused in full
+and gives six of the others to this row: `ntz_minus_ntz` (the operator `ts - ts`),
+`datetime_sub`, `ntz_plus_dt`, `ntz_plus_ym`, `timestampadd` and `timestampdiff`.
+
+The stack leaves less than the row's text says. `ts` plus or minus a **literal** day-time
+interval fuses already, under a day as one checked sum and from a day up by the kept offset.
+Everything else of the row declines by name.
+
+## 2. The admission check, done
+
+**What Spark computes,** from `DateTimeUtils`. `L(t)` is the local time of `t` in the session
+zone; *kept* is the resolution of a local time that prefers the offset the value had.
+
+| entry | Spark's method | on the instant or the local time |
+| :--- | :--- | :--- |
+| `ts - ts2` | `subtractTimestamps` | the microseconds from `L(ts2)` to `L(ts)`; past a long it raises in every mode |
+| `ts + dt`, `ts - dt` | `timestampAddDayTime` | `dt`'s whole days, truncated toward zero, move the local time, back by the kept offset; the rest, of `dt`'s sign, moves the instant |
+| `ts + ym`, `ts - ym` | `timestampAddMonths` | the local date by months, the day held to the month's end; back by the kept offset |
+| `timestampadd`, `MICROSECOND` to `HOUR` | `timestampAdd` | the instant alone, no zone |
+| `timestampadd`, `DAY`, `DAYOFYEAR`, `WEEK` | the same | the local time by days, back by the kept offset |
+| `timestampadd`, `MONTH`, `QUARTER`, `YEAR` | `timestampAddMonths` | as `ts + ym` |
+| `timestampdiff`, every unit | `timestampDiff` | the whole units from `L(start)` to `L(end)`, truncated toward zero |
+
+A fixture with a naive answer must fail, so here is what the clocks do, for
+`America/Los_Angeles` in 2021. Spring: 14 March, 02:00 to 03:00 skipped. Autumn: 7 November,
+01:00 to 02:00 repeated.
+
+| form | row | the answer | the naive answer |
+| :--- | :--- | :--- | :--- |
+| `ts - ts2` | 14 March 04:00 less 01:00 | 3 hours | 2 hours, the instants' difference |
+| `ts - ts2` | 7 November 02:00 less 01:00, the first | 1 hour | 2 hours |
+| `ts2 - ts`, the two rows above | the ends exchanged | minus 3 hours, minus 1 hour | minus 2 hours, both |
+| `timestampdiff(DAY)` | 13 March 12:00 to 14 March 12:00 | 1 | 0, since 23 hours passed |
+| `ts + INTERVAL '1' MONTH` | 14 February 02:30 | 14 March 03:30, the gap's length later | 01:30 |
+| `ts + INTERVAL '1' MONTH` | 7 October 01:30 | 7 November 01:30, the first | the second |
+| `ts - INTERVAL '1' MONTH` | 7 December 01:30 | 7 November 01:30, the second, by the kept offset | the first |
+
+**The end date of `timestampdiff`.** The whole months need the end's date moved a day toward the
+start where its time of day falls short. That date is the start's plus the truncated whole days
+between the two: one million random pairs, a third of them at or beside a whole number of days,
+agree (`results/VARKA-671-spans.py`, its output beside it).
+
+**How many changes a batch spans.** A batch of more than eight changes of offset goes to the row
+engine until the local-line table of row 693. For a year of rows in Los Angeles, from the same
+script:
+
+| operand | changes |
+| :--- | ---: |
+| `ts` | 2 |
+| `ts + INTERVAL '1' MONTH` | 2 |
+| `ts + dt`, `dt` within 500 days | 8 |
+| `timestampadd(DAY, q, ts)`, `q` within 1000 | 12 |
+| `timestampadd(MONTH, q, ts)`, `q` within 1000 | 319 |
+
+The last two are sections of the row's own baseline. They will fuse and then decline each batch,
+so they hold no bar before row 693 (section 10, question 2). `ts + dt` is at the last rung.
+
+**The chain cap.** `VarkaEmitBudget.chainDepthCap` lets a tree of the long lane alone be 64 deep
+at 256 bits, and a tree that mixes lanes 16. Counted on paper: `ts - ts2` 2, `ts + dt` 12,
+`timestampdiff` to a week about 14, all of one lane; `ts + ym` 13, mixed. `timestampdiff` by
+months comes to about 24, mixed: over the cap.
+
+**From the library.** Nothing is ported. `vecbricks/vechrono` has no sum of days or months and
+no difference on zoned values; its #85 is `plusNanos` at 128 bits alone. Its `toInstantKept` is
+the rule `ToInstantKept` already computes.
+
+## 3. The design
+
+### 3.1 The mechanism
+
+No new IR node before part d. `L = ToLocal(ts, zone)`, one object wherever it is read; `kept = L -
+ts` wrapping; `D` is a day of microseconds; `+!` is a checked sum. "Raises" below means that the
+kernel declines the batch and the row engine raises.
+
+- **`ts - ts2`** is `L(ts) -! L(ts2)`. In a zone of one offset it is `ts -! ts2`: the offset
+  cancels.
+- **`timestampdiff`** over `d = L(end) -! L(start)`: `MICROSECOND` is `d`; `DAY` and `WEEK` are
+  `truncDivLong(d, unit)`. `truncDivLong` throws for `HOUR`, `MINUTE`, `SECOND` and
+  `MILLISECOND`, whose odd part leaves the dividend past 2^52. These take the day out first: `q =
+  truncDivLong(d, D)`, `r = d - q * D`, and the answer is `q * (D / unit) + ConstDivide(r, unit,
+  D)`. Both terms have `d`'s sign, so the sum truncates as Spark does. Spark raises for
+  `MICROSECOND` alone past a long and answers the others; the checked difference declines the
+  batch and the row engine answers it.
+- **`ts + dt`** with a column: `days = truncDivLong(dt, D) * D`, `ToInstantKept(L +! days, kept,
+  zone) +! (dt - days)`. A row whose `days` is zero keeps its instant, since the kept offset is
+  its own. `ts - dt` arrives as `ts + UnaryMinus(dt)`: `dt` is held above the least long, negated,
+  then the same tree. In a zone of one offset both are the `TIMESTAMP_NTZ` sum.
+- **`timestampadd` to a week**: up to `HOUR` the `TIMESTAMP_NTZ` tree on the instant. From `DAY`:
+  `ToInstantKept(L +! q * unit, kept, zone)`, `q` guarded as `ntzTimestampAdd` guards it.
+- **Months**: `day = ntzDay(floorDivLong(L, D))`, `ToInstantKept(AddMonths(day, m) * D +
+  microsOfDay(L), kept, zone)`, `m` and its guard from `ntzTimestampAddMonths`. In a zone of one
+  offset: `ts + (AddMonths(day, m) - day) * D`.
+- **Ranges.** The zone node over a month sum needs the range of its operand, and
+  `VarkaOperandRange` has no rule for `AddMonths`, nor sees that `microsOfDay` lies within a day.
+  Without the second, a year's batch would be given three years' changes. Part 670b adds that one:
+  `x - floorDiv(x, D) * D` is from 0 to `D - 1`, matched by its shape. Part c adds the first: a sum
+  of months is monotone in the day and in the months, so its ends are the corners.
+- **`timestampdiff` by months**: with `whole = truncDivLong(d, D)`, the moved end `D2 = D1 +
+  whole` and `p = (12 * year + month) * 32 + day` of each date, the months are `(p(D2) - p(D1)) /
+  32` truncated, a quarter's by 96, a year's by 384. Section 10, question 1 decides how it fits.
+
+### 3.2 What is deliberately unchanged, and what declines by name
+
+| form | the reason |
+| :--- | :--- |
+| the `try_` forms and `try_add` of a `TIMESTAMP` | null on an error needs a row's own overflow mask through a zone node; the text of `nullOnErrorReason` stays |
+| `ts - ts` that gives the legacy `CalendarInterval` | a type no kernel carries, as over a `TIMESTAMP_NTZ` |
+| a zone form with a kept offset on an x86 host of two 64-bit lanes | `TWO_LANE_LOCAL_RULE_REASON`, until row 689's measurement |
+| a unit Spark does not know, a null literal quantity | as over a `TIMESTAMP_NTZ` |
+
+`timestampdiff` of two `TIMESTAMP_NTZ` columns casts both to `TIMESTAMP`; it fuses by
+composition, over the cast's own resolution of gaps, and needs a test and no arm.
+
+### 3.3 Registered op counts
+
+By zone nodes, whose lane calls `VarkaZoneLowering.laneCalls` gives at `s` steps: `1 + 2s` for a
+`ToLocal` and `4s + 5` for a `ToInstantKept`.
+
+| form | zone nodes | lane calls of them at 2 steps |
+| :--- | :--- | ---: |
+| `ts - ts2`, `timestampdiff` | 2 `ToLocal` | 10 |
+| `ts + dt`, `ts + ym`, `timestampadd` from a day up | 1 `ToLocal`, 1 `ToInstantKept` | 18 |
+| `timestampadd` under a day | none | 0 |
+
+## 4. Files, and the parts
+
+`$C` is `sql/catalyst/src/main/java/org/apache/spark/sql/catalyst/expressions/codegen`.
+
+| part | what | pairs in full | main files | about, lines |
+| :--- | :--- | ---: | :--- | ---: |
+| a | `ts - ts`, `timestampdiff` to a week | 1 (`ntz_minus_ntz`) | `$C/VarkaZoneCompiler.java`, `$C/VarkaZonedDeclines.java` | 500 |
+| b | `ts` and an interval column, `timestampadd` to a week | 1 (`ntz_plus_dt`) | the same, `$C/VarkaTimeCompiler.java` | 600 |
+| c | the range rule of `AddMonths`; `ts` and a year-month interval; `timestampadd` by months | 3 (`ntz_plus_ym`, `timestampadd`, `datetime_sub`) | the same, `$C/varka/VarkaOperandRange.java`, `$C/VarkaChronoCompiler.java`, `range_analysis.smt2` | 850 |
+| d | `timestampdiff` by months, quarters and years | 1 (`timestampdiff`) | by question 1 | 400 |
+
+Part b also takes "A `TIMESTAMP` plus an interval column ... for now" out of `docs/sql-varka.md`.
+`datetime_sub` counts in full only when each of its subtractions does, so it waits for c.
+
+## 5. Tests, and what each is for
+
+The build sheet below names part a's. Each later part has, over the nine zones and years of
+`VarkaLocalLineKernels.YEARS`: both signs; rows on both sides of each change and of each change
+less the shift; batches of 64 and one batch; both consumers; the rows of section 2 as literals;
+and an operand near each end of a long, which must decline.
+
+| test of a later part | the failure only it catches |
+| :--- | :--- |
+| b: `dt` of -36 hours and of 36 hours beside a change | the days floored, not truncated, so that the rest has the wrong sign |
+| b: `dt` the least long, subtracted | a negation that wraps |
+| c: the month sum's range in `VarkaOperandRangeSuite`, by enumeration of 64 corners against the scalar | an end that is not a corner, which a held month's end could give |
+| c: a year's batch of `ts + INTERVAL '1' MONTH` is answered in the form of two steps | the range of `microsOfDay` left at a year's width |
+| d: start 31 January 10:00, end 1 March 09:00, `MONTH` | the moved end date is 28 February, whose packed day is below 31, so 0; a comparison of month starts gives 1 |
+
+The last row is worked by hand from Spark's text and not run: part d's builder confirms it first.
+
+### 5.1 The build sheet of part a
+
+**Branch:** `varka-671a-differences`, from master after 690f merged.
+
+Shell prelude: `export JAVA_HOME=/usr/lib/jvm/java-25-openjdk-amd64 SPARK_LOCAL_IP=127.0.0.1`,
+`LOCK="${VARKA_HEAVY_LOCK:-$HOME/proj/.varka-locks/heavy.lock}"`; every `build/sbt` under `flock
+"$LOCK"`, `dev/varka_regen_generated.sh` with none. `$CJ` is `$C` under `src/test/java`; `$XJ` is
+`sql/core/src/test/java/org/apache/spark/sql/execution`; `$M9` is `sql/varka/plans/m9`.
+
+**B0.**
+
+    git branch --list 'varka-671a-differences' | wc -l                      # 0
+    grep -c 'toInstantKept(' $C/VarkaZoneCompiler.java                      # at least 2: 690f merged
+    grep -n 'private static Optional<VarkaVectorIR> local(' $C/VarkaZoneCompiler.java   # one line
+    grep -c 'private static boolean hasOneOffset(' $C/VarkaZoneCompiler.java            # 1
+    grep -c 'static VarkaVectorIR truncDivLong(' $C/VarkaNodeCompiler.java              # 1
+    grep -n 'SubtractTimestamps\|TimestampDiff' $C/VarkaZonedDeclines.java  # note: the imports, two arms of reason, one of nullOnErrorReason
+    grep -n 'ts - ts2\|timestampdiff' $CJ/VarkaZonedDeclinesSuite.java      # note: three lines; the one under nullOnError stays
+    grep -n '^ntz_minus_ntz|\|^datetime_sub|\|^timestampdiff|' $M9/census_curated.txt   # three lines, none with ltz fused
+    grep -c '@Test' $CJ/VarkaZoneCompilerSuite.java                         # note: n1
+    grep -c '@Test' $XJ/VarkaTimestampZoneSuite.java                        # note: n2
+    grep -rn 'timestampdiff\|TIMESTAMP minus TIMESTAMP' docs sql/varka/*.md # note: prose that says it declines
+
+**Steps.**
+
+1. `$C/VarkaZoneCompiler.java`, two arms in `arm` before the arm of `TimestampAddInterval`:
+
+       case SubtractTimestamps s when VarkaTypes.isLtz(s.left().dataType())
+           && VarkaTypes.isLtz(s.right().dataType()) ->
+           () -> s.legacyInterval()
+               ? sink.decline("legacy CalendarInterval subtraction of two timestamps", s)
+               : localDifference(s, s.timeZoneId(), s.right(), s.left(), inputs, literals, sink);
+       case TimestampDiff d -> () -> zonedDifference(d, inputs, literals, sink);
+
+   and two private methods after `plusChecked`. `localDifference(whole, zone, start, end, ...)`
+   compiles the end, then the start; where `hasOneOffset(zone)` it answers their checked
+   difference, and else the checked difference of `toLocal` of each. An operand that is not on
+   the long lane declines with `LANE_REASON` on both paths. `zonedDifference` takes the unit in
+   upper case and `localDifference(d, d.timeZoneId(), d.startTimestamp(), d.endTimestamp(), ...)`,
+   then the quotient of 3.1. `MONTH`, `QUARTER` and `YEAR` decline with the text
+   `VarkaZonedDeclines` gives `timestampdiff` today, which gains `by months`; any other unit with
+   "timestampdiff by <unit>, not a unit of a microsecond timestamp". The unit is tested before an
+   operand is compiled, so that a decline leaves no literal behind.
+2. `$C/VarkaZonedDeclines.java`: the two arms of `reason` go if no form reaches them, else keep
+   the months' text alone. `nullOnErrorReason` does not change.
+3. `$CJ/VarkaZonedDeclinesSuite.java`: `ts - ts2`, `ts - d` leave the list; `timestampdiff(HOUR,
+   ts, ts2)` becomes `timestampdiff(MONTH, ts, ts2)` with the new text.
+4. `VarkaFamily.ZONE`'s description and the section "Timestamps in the session time zone" of
+   `docs/sql-varka.md`: "The difference of two `TIMESTAMP`s and `timestampdiff` up to a week are
+   between the local times, so a day in which the clocks move is one day."
+5. Seven coverage rows, family "TIMESTAMP in the session time zone". With the domain of
+   `tryDomain` over the `try_subtract` of the same operands: `ltzy - TIMESTAMP '2021-06-01
+   00:00:00'` and `ltzy - INTERVAL '1' DAY`, which the stack fuses and no row shows. With
+   `dyDayBound`, as `CAST(dy AS TIMESTAMP)`: `ltzy - dy`, and `timestampdiff` of `dy` and `ltzy` by
+   `HOUR`, `DAY`, `WEEK` and `MICROSECOND`. `ltzy` and `dy` are always of 2021, so
+   `$XJ/VarkaDomains.java` lists all seven in `TOTAL`, with the reasons `INSTANT_OF_2021` and
+   `DAY_OF_2021`.
+6. The census: `ltz` for `ntz_minus_ntz`; `ltz^` for `datetime_sub` and `timestampdiff`, each
+   note saying which part finishes it; `datetime_sub` rests on the row `ltzy - INTERVAL '1' DAY`. Then `python3 dev/varka_census.py`.
+7. `VarkaTimestampArithmeticBaselineBenchmark.forms`: `ts@ - ts2@` is `Fusion.WHOLE`; after it
+   `timestampdiff(HOUR, ts@, ts2@)` and `timestampdiff(DAY, ts@, ts2@)`, both `WHOLE`, and
+   `timestampdiff(MONTH, ts@, ts2@)`, `NONE`. Each adds two sections, so `sectionCount` of
+   `VarkaTimestampArithmeticBaselineQueriesSuite.scala` goes from 40 to 46. No form here resolves a local time, so
+   `TWO_LANE_REFUSED_DST` does not change; `ts - d` does, and has no section.
+8. The tests. Then `dev/varka_regen_generated.sh --all`, and only then the suites that read
+   generated files.
+
+**Tests.** `VarkaZoneCompilerSuite`, four:
+
+| test | inputs | expected | the failure only it catches |
+| :--- | :--- | :--- | :--- |
+| a difference is between two local times | `ts - ts2`, `America/Los_Angeles` | `SUB:FAIL` of `ToLocal(col 0, 0)` and `ToLocal(col 1, 0)`, one zone | the instants' difference |
+| in a zone of one offset it is one checked subtraction | the same under `UTC` and `+01:00` | `SUB:FAIL` of the columns, no literal, no zone | two folds that cost and decline at the ends |
+| `timestampdiff` by each unit to a week | the eight units | the trees of 3.1 over the first row's difference | start and end exchanged; a `truncDivLong` that throws for `HOUR` |
+| what is left declines by name | `MONTH`, `QUARTER`, `YEAR`; `NANOSECOND` built by hand | the two texts, no zone and no literal left | a literal slot left by a refused form |
+
+`VarkaTimestampZoneSuite`, four, over a table `rid INT, ts TIMESTAMP, ts2 TIMESTAMP` with a null
+in each column at rows of their own:
+
+| test | inputs | the failure only it catches |
+| :--- | :--- | :--- |
+| the differences equal the row engine across every change | each of `WINDOWS`; `ts2` the instants of the window in another order; `ts - ts2`, `ts2 - ts` and `timestampdiff` by each unit; batches of 64 and one batch | a quotient floored, on the negative half |
+| the clocks' rows hold | `America/Los_Angeles`: 1615719600 less 1615712400 seconds is 10800000000; 1636279200 less 1636272000 is 3600000000; both exchanged, negated; `timestampdiff(DAY)` of 1615665600 to 1615748400 is 1, exchanged -1 | the instants' difference, on rows chosen for it |
+| a difference past a long declines, and the row engine raises it or answers it | the least and the greatest long under `UTC`; `ts - ts2` raises, `timestampdiff(HOUR)` answers | a difference that wraps |
+| a date on either side is its midnight in the zone | `ts - d`, `d - ts`, `timestampdiff(DAY, d, ts)` over `America/Havana` and `Pacific/Apia` | a date read as UTC |
+
+**Commands.**
+
+    flock "$LOCK" build/sbt 'catalyst/testOnly *VarkaZoneCompilerSuite *VarkaZonedDeclinesSuite'
+    flock "$LOCK" build/sbt -Phive 'sql/testOnly *VarkaTimestampZoneSuite *VarkaTimestampArithmeticBaselineQueriesSuite'
+    dev/varka_regen_generated.sh --all
+    flock "$LOCK" build/sbt 'catalyst/testOnly *VarkaCoverageSuite'
+    flock "$LOCK" build/sbt -Phive 'sql/testOnly *VarkaCoverageHarnessSuite *VarkaCoverageDifferentialSuite'
+    python3 dev/varka_census.py --check
+
+Expected: `n1 + 4` and `n2 + 4` declarations, all green. Beside the steps' files `git status`
+shows `sql/varka/coverage.json`, `emitted_bytes.json`, `width_audit.json`, `$M9/census.tsv`,
+`docs/sql-varka.md` and, if a form left it, `m8/results/VARKA-612-refused.txt`.
+
+**Planted faults,** each on a copy of the tree:
+
+| fault | the test that must fail |
+| :--- | :--- |
+| `localDifference` takes the operands and not their local times | the first test of each suite; the clocks' rows |
+| the operands exchanged | the clocks' rows |
+| `truncDivLong` replaced by `floorDivLong` for `DAY` | the differences across every change, `ts2 - ts` |
+| the subtraction wraps | the difference past a long |
+
+**Done when** the census claims `ntz_minus_ntz` in full and the two others in part, every form
+equals Spark on every window in both signs, and the four faults fail as named.
+**Not here:** months; an interval column; `timestampadd`; the chain cap.
+
+## 6. The measurement
+
+`VarkaTimestampArithmeticBaselineBenchmark` on an EPYC 7763 at 256 and 128 bits, with and without
+the parts. No results file of this class is committed yet, so its run on master comes first. G7's
+bar for a year in no order under `America/Los_Angeles`: 5 times the row path where the kernel
+reads the zone, 2 times where it does not; no section slower at either width.
+
+### 6.1 Predictions, registered before the run
+
+1. `ts - ts2` passes 5 times: two conversions and one subtraction against two `ZonedDateTime`
+   objects a row.
+2. `timestampadd(HOUR, q, ts)` passes 2 times: it reads no zone.
+3. `ts + dt` is the slowest that serves its batches, at eight steps a conversion. If it is under
+   5 times, row 693's table is the remedy and the section is said to miss.
+4. `timestampadd(DAY, q, ts)` and `timestampadd(MONTH, q, ts)` show the row path's time, since
+   each batch declines. If either is over 5 percent slower than the row path, the cost of the
+   refused batch is a finding of its own.
+
+### 6.2 The chain cap of a tree that mixes lanes: the measurement and its predictions
+
+For section 10, question 1, and the same question of `VARKA-670.md`. No row of this milestone owns
+the cap, so its measurement is recorded here. Written on 30 December 2026, before any run and
+before the benchmark was compiled: it was written on a machine where no Java runs.
+
+`VarkaChainDepthBenchmark` gains two sections after its two of one lane each, "chain depth past the
+cap: INT and BIGINT lanes, months between two timestamps" and "chain depth past the cap: INT and
+BIGINT lanes, month buckets". Each has rungs of 16, 24 and 32 levels under `maxChainDepth=32`,
+beside Spark's row path, which is what the default cap of 16 leaves the two deeper ones to. All are
+over `TIMESTAMP_NTZ`, which compiles today; a zone node would add its own cost and is not priced.
+
+| depth | months between two timestamps | month buckets |
+| ---: | :--- | :--- |
+| 16 | the packed months of two dates, subtracted | `time_bucket` by a month |
+| 24 | the day number of the last day of the month of `y + INTERVAL '1' MONTH`, less that of `x` | the day number of that bucket |
+| 32 | the packed months of `x` moved by the whole days to `y`, less those of `x`: 3.1's tree | `time_bucket` by a quarter of `x + INTERVAL '1' MONTH` |
+
+Counted on paper the shapes are 14, 22, 28 and 15, 22, 30 levels high. The benchmark reads the
+height from the compiled tree, adds single-level steps up to the label, and notes both. A step
+added to a bucket is a checked sum of longs, the only one a `TIMESTAMP_NTZ` takes, but at 24, whose
+value is a `BIGINT`. `vecbricks/vechrono` measures no chain by depth, so nothing was taken from it.
+
+The runs: first one with no `expected-cpu`, since nothing has executed the new rungs; it is also a
+512-bit reading if it lands on a CPU with AVX-512. Then an EPYC 7763 at 256 bits and under
+`-XX:MaxVectorSize=16`, and an EPYC 9V74 at its own width, mostly 512 bits (`HARDWARE.md`), and
+under `-XX:MaxVectorSize=32`. The kernels are emitted at the level a session on that CPU resolves,
+which decides how a long is divided by a day. No batch holds a null.
+
+**Predictions.**
+
+1. Every rung fuses under a cap of 32, every dense loop is C2 code, and no method passes 5000
+   bytes of the 8000 limit.
+2. At 256 bits the fused arm is at least 5 times faster than the row path at every rung.
+3. At 256 bits the ratio at 32 is at least two thirds of the ratio at 16 in both sections: the
+   calendar work that grows with the depth is dear on both arms.
+4. At 512 bits every ratio is at least that of the same CPU at 256 bits.
+5. 128 bits is the width that may lose. `ntz + INTERVAL '1' MONTH`, a mixed tree of about 12, is
+   1.4 times faster than the row path there and 1.1 with nulls, against 4.2 at 256 bits
+   (`VarkaTimestampNtzArithmeticBaselineBenchmark`, EPYC 7763). A long divided by a day runs
+   through Java's fallback there. Every rung is expected between 1 and 3 times faster, but the 32
+   between two timestamps within a third of even, either way: it holds three such divisions, and a
+   checked difference, a guard and a checked sum of longs, each a 64-bit mask. The sums that fill
+   the buckets up are such masks too, one at 16 and two at 32: a loss there is read against that.
+6. Spark's one call of `timestampdiff(MONTH)` is at least twice as fast as its row path over the
+   tree. The fused arm is still at least 3 times faster than the call at 256 bits, and loses to
+   it at 128.
+
+**The rule.** A width supports a cap of 32 where the fused arm is faster than Spark's row path at
+24 and at 32 in both sections. A ratio under 1.3 is run again and read by its minimums first. A
+ratio under 1.5 does not pass a width alone: nulls took 1.4 to 1.1 above, so such a width is first
+measured with one row in ten null, which these sections do not do. If every width passes, the cap
+of a mixed tree becomes 32. If 128 bits alone fails, the cap can still rise where the long vector
+is 256 bits or wider, as the long lane's does; the owner's words were "if no width loses", so that
+is asked, not assumed. A width that loses at 16 too loses for a reason other than depth. What a win
+of the call in prediction 6 means is section 10, question 3.
+
+## 7. Risks
+
+1. An operand's range wider than its values makes a batch decline that need not. It costs speed,
+   never an answer; the tests assert `ANSWERED` where section 2's counts allow it.
+2. `timestampdiff`'s arm takes any `TimestampDiff`. Spark builds it over `TIMESTAMP` alone.
+3. The depths of section 2 are counted by hand. Each part's builder prints them with
+   `dev/varka_emit.sh` before writing the arm.
+
+## 8. Sequencing
+
+a, b, c, d, one after the other: they edit the same methods. a can be built beside every part of
+row 668 and beside 670a. c and 670b both edit `VarkaOperandRange` and its proofs, so one waits for
+the other; 670b first, since c uses its rule for `microsOfDay`. The table of all
+three rows' parts is in `VARKA-668.md`, section 8.
+
+## 9. Outcome
+
+Not built.
+
+## 10. Questions for the owner or the lead
+
+1. **The chain cap for trees that mix lanes.** `timestampdiff` by months (about 24 deep) and
+   `months_between` of row 670 (about 26) are over the cap of 16. (a) Measure a chain of int and
+   long nodes in `VarkaChainDepthBenchmark` at 16, 24 and 32, and raise the cap to 32 if no width
+   loses; the option matrix already runs `maxChainDepth=32`. (b) A new int node
+   `MonthsUntil(start, end, divisor)` for `timestampdiff` alone, about 14 deep. Recommended and
+   the default: (a), since it serves both forms and `hour(ts + ym)` with no new node. If it loses,
+   (b), and `months_between` keeps a reason. **The owner chose (a) on 29 December 2026.**
+2. **The two baseline sections that must wait.** `q` within 1000 days or months spans more changes
+   than eight. (a) Keep them, marked as waiting for row 693, and add
+   `timestampadd(DAY, k#, ts@)` and `timestampadd(MONTH, k#, ts@)` with `k` within 12. (b) Hold
+   parts b and c for row 693. Recommended and the default: (a).
+3. **A width where Spark's one call of `timestampdiff(MONTH)` beats the fused tree.** The row path
+   over the same tree is the fair measure of depth, but the call is what a query runs today (6.2).
+   (a) The cap follows the row path, and part d declines `timestampdiff` by months at that width by
+   a reason of its own. (b) Such a width counts as a loss, and the cap stays at 16 there. Recommended
+   and the default: (a), since `months_between` and the wider month buckets need the cap too.

@@ -40,9 +40,11 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaBatchArgs.Program;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.IfElse;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes.Compare;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.GuardedRange;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.NarrowLane;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalNodes.WideMul;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.ZoneForm;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.ZoneStep;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.BitOp;
@@ -54,6 +56,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Com
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IntOp;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LaneType;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Overflow;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Word;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaZoneNodes.ToLocal;
 
 /**
@@ -259,16 +262,21 @@ public final class VarkaBatchArgsSuite {
   }
 
   @Test
-  @DisplayName("a local time over a computed value is refused by name, over a column it is not")
+  @DisplayName("a local time over a value with no range rule is refused by name, over a sum it"
+      + " is not")
   void computedOperandIsRefused() {
-    var sum = new IntArith(IntOp.ADD, Overflow.WRAP, COL, COL);
-    assertEquals(-1, VarkaBatchArgs.operandColumn(new ToLocal(sum, 0)));
-    var refusal = VarkaKernelPlan.of(List.of(new ToLocal(sum, 0)), VarkaMatrixRuns.BASE).refusal();
+    var xor = new BitOp(BitOpKind.XOR, COL, COL);
+    assertEquals(-1, VarkaBatchArgs.operandColumn(new ToLocal(xor, 0)));
+    var refusal =
+        VarkaKernelPlan.of(List.of(new ToLocal(xor, 0)), VarkaMatrixRuns.BASE).refusal();
     assertEquals(Optional.of(new VarkaKernelPlan.Refusal(VarkaKernelPlan.Kind.ZONE_OPERAND,
         VarkaKernelPlan.ZONE_OPERAND_REASON)), refusal);
     var guarded = new ToLocal(
         new GuardedRange(new ColumnRef(2, LaneType.LONG), -HOUR, HOUR), 0);
     assertEquals(2, VarkaBatchArgs.operandColumn(guarded));
+    var sum = new ToLocal(
+        new IntArith(IntOp.ADD, Overflow.WRAP, COL, new ColumnRef(1, LaneType.LONG)), 0);
+    assertTrue(VarkaKernelPlan.of(List.of(sum), VarkaMatrixRuns.BASE).refusal().isEmpty());
     assertTrue(VarkaKernelPlan.of(List.of(guarded), VarkaMatrixRuns.BASE).refusal().isEmpty());
   }
 
@@ -322,7 +330,7 @@ public final class VarkaBatchArgsSuite {
     var first = new ToLocal(COL, 0);
     var second = new ToLocal(COL, 1);
     int[] counts = {1, 5, 17};
-    for (ZoneForm form : ZoneForm.values()) {
+    for (ZoneForm form : VarkaZoneLadder.RUNGS) {
       int count = counts[form.ordinal()];
       assertEquals(List.of(new Program(first, 2, count), new Program(second, 2 + count, count)),
           VarkaBatchArgs.layout(List.of(first, second), 2,
@@ -354,6 +362,49 @@ public final class VarkaBatchArgsSuite {
           }
         }
       }
+    }
+  }
+
+  @Test
+  @DisplayName("a kernel over a column plus a literal compares the sum with each change")
+  void stepsCompareTheSum() {
+    var root = new ToLocal(
+        new IntArith(IntOp.ADD, Overflow.WRAP, COL, new LiteralSlot(0, LaneType.LONG)), 0);
+    long offset = 5 * HOUR;
+    for (ZoneForm form : List.of(ZoneForm.STEPS_2, ZoneForm.STEPS_8)) {
+      long[] program = program(form, form.steps());
+      long[] args = new long[1 + program.length];
+      args[0] = offset;
+      System.arraycopy(program, 0, args, 1, program.length);
+      // Each row's sum is just before a change, at it or just after it; its column is not.
+      IntToLongFunction value = i -> program[1 + 2 * (i / 3 % form.steps())] + i % 3 - 1 - offset;
+      for (ZoneStep step : ZoneStep.values()) {
+        for (IntPredicate isNull : NULLS) {
+          long[] got = run(steps(form, step), List.of(root), 1, new int[0], args, 1001, isNull,
+              value).get(0);
+          assertRows(i -> local(value.applyAsLong(i) + offset, program), got, isNull,
+              form + ", " + step);
+        }
+      }
+    }
+  }
+
+  @Test
+  @DisplayName("a local time over a CASE whose condition holds a 128-bit product reads its offset")
+  void operandRebuiltByTheLowering() {
+    // The emitter lowers the product to primitive nodes, and so rebuilds the zone node over it.
+    var large = new Compare(CompareOp.GT, new WideMul(COL, COL, Word.HIGH, false),
+        new LiteralSlot(0, LaneType.LONG));
+    var later = new IntArith(IntOp.ADD, Overflow.WRAP, COL, new LiteralSlot(1, LaneType.LONG));
+    var root = new ToLocal(new IfElse(large, COL, later), 0);
+    long limit = 1000;
+    for (IntPredicate isNull : NULLS) {
+      long[] got = run(List.of(root), 2, new int[0], new long[] {limit, HOUR, -8 * HOUR}, 1001,
+          isNull).get(0);
+      assertRows(i -> {
+        long v = instant(i);
+        return (Math.multiplyHigh(v, v) > limit ? v : v + HOUR) - 8 * HOUR;
+      }, got, isNull, "a local time over a choice");
     }
   }
 
@@ -452,7 +503,7 @@ public final class VarkaBatchArgsSuite {
       }
     }
     assertEquals(ZoneForm.values().length * ZoneStep.values().length, keys.size());
-    assertEquals("", VarkaEmitOptions.DEFAULTS.withZoneForm(ZoneForm.STEPS_2)
+    assertEquals("", VarkaEmitOptions.DEFAULTS.withZoneForm(ZoneForm.LADDER)
         .withZoneStep(ZoneStep.BLEND).canonical());
   }
 
