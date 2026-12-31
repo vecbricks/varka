@@ -10,5 +10,6 @@ files:       VARKA-680-gate-52997580073-jvm-1.txt to -jvm-3.txt, the artifact's 
              unchanged. One JVM wrote each: the first times all 159 rows of the shard, the other two
              the suspects among them again.
 verdict:     46 projections slow, no predicate. Printed again from the three files by
-             dev/varka_never_slower.py check --width 256 VARKA-680-gate-52997580073-jvm-*.txt
-             whose --out file is byte for byte the one in the run's report.
+             dev/varka_never_slower.py check --width 256 --out FILE \
+               sql/varka/plans/m9/results/VARKA-680-gate-52997580073-jvm-*.txt
+             whose FILE is byte for byte the table in the run's report.
