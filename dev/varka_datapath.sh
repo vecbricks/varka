@@ -19,6 +19,7 @@
 # non-zero if it is not the machine the caller asked for.
 #
 #   dev/varka_datapath.sh [--require 512|any] [--expected-cpu MODEL] [--github]
+#   dev/varka_datapath.sh --cpu      # print the CPU's name and stop: no probe, no JDK
 #
 # This exists as a script rather than as steps in a workflow because it has to run in
 # *two* jobs, and VARKA-62.md 11.15 is the reason. A gate in one GitHub job says
@@ -36,6 +37,10 @@
 #
 # --github appends cpu/lanes/control/ratio to $GITHUB_OUTPUT. Without it the script
 # just prints, which is what makes it runnable on a laptop to see what this machine is.
+#
+# --cpu is the one reading of the CPU's name, for the provenance `cpu:` line of a benchmark's
+# results (dev/varka_bench_regen.sh, .github/workflows/benchmark.yml). VARKA_CPUINFO names
+# another cpuinfo file for the self-test (dev/varka_bench_regen.sh --selftest).
 
 set -uo pipefail
 
@@ -46,12 +51,14 @@ usage() { sed -n '17,/^[^#]/p' "$0" | sed '$d'; exit "${1:-2}"; }
 require="any"
 expected_cpu=""
 github=0
+cpu_only=0
 
 while [ $# -gt 0 ]; do
   case "$1" in
     --require) require="$2"; shift 2 ;;
     --expected-cpu) expected_cpu="$2"; shift 2 ;;
     --github) github=1; shift ;;
+    --cpu) cpu_only=1; shift ;;
     -h|--help) usage 0 ;;
     *) echo "unknown argument: $1" >&2; exit 2 ;;
   esac
@@ -71,12 +78,18 @@ fail() { echo "::error::$*"; exit 1; }
 
 # An x86 /proc/cpuinfo names the model; an aarch64 one gives only the implementer and the part, so
 # lscpu's name is read there (Neoverse-N2 on GitHub's ubuntu-24.04-arm), the part as the fallback.
+# lscpu prints a `-` for a part it does not know.
 arch=$(uname -m)
+cpuinfo="${VARKA_CPUINFO:-/proc/cpuinfo}"
 if [ "$arch" = aarch64 ]; then
   cpu_model=$(lscpu | sed -n 's/^Model name:\s*//p' | head -1)
-  [ -n "$cpu_model" ] || cpu_model="Arm part $(sed -n 's/^CPU part\s*:\s*//p' /proc/cpuinfo | head -1)"
+  [ -n "${cpu_model#-}" ] || cpu_model="Arm part $(sed -n 's/^CPU part\s*:\s*//p' "$cpuinfo" | head -1)"
 else
-  cpu_model=$(grep "model name" /proc/cpuinfo | head -1 | sed 's/model name\s*:\s*//')
+  cpu_model=$(grep "model name" "$cpuinfo" | head -1 | sed 's/model name\s*:\s*//')
+fi
+if [ "$cpu_only" = 1 ]; then
+  printf '%s\n' "$cpu_model"
+  exit 0
 fi
 note "Runner CPU: $cpu_model"
 echo "cores: $(nproc) | memory: $(free -g | awk '/^Mem:/{print $2}') GiB"
