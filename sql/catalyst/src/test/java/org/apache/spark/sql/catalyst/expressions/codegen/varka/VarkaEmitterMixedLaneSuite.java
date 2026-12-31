@@ -425,6 +425,31 @@ public final class VarkaEmitterMixedLaneSuite {
   }
 
   @Test
+  @DisplayName("a checked int multiply in a kernel driven at the long lane takes one half of the "
+      + "int species, condemns or nulls only the group's rows")
+  void checkedIntProductInLongKernel() {
+    // VARKA-95: the high word is taken for the low half of the int species alone, so an upper
+    // lane reads a high word of zero against a negative product's sign. Every product here is
+    // negative: a mask that reached the upper lanes would decline or null the batch.
+    var failing = widen(new IntArith(IntOp.MUL, Overflow.FAIL, I, INT_LIT));
+    var nulling = widen(new IntArith(IntOp.MUL, Overflow.NULL, I, INT_LIT));
+    Data negative = (c, i) -> -1 - (i * 7919L % 100000);
+    check("cast(i * 5 AS bigint) over negative i", List.of(failing), 1, new int[] {5},
+        new long[0], negative, false);
+    check("cast(try_multiply(i, 5) AS bigint) over negative i", List.of(nulling), 1,
+        new int[] {5}, new long[0], negative, false);
+    // Over the int extremes the NULL form nulls the overflowing rows and the FAIL form declines.
+    check("cast(try_multiply(i, 5) AS bigint) over the extremes", List.of(nulling), 1,
+        new int[] {5}, new long[0], VarkaEmitterMixedLaneSuite::value, false);
+    var roots = List.<VarkaVectorIR>of(failing);
+    var emitted = VarkaEmitterFixtures.emit(roots, 1, 1, VarkaMatrixRuns.BASE.withLanesOverride(8));
+    int status = VarkaKernelChecks.runAndCompareMixedStatus("an overflowing product",
+        emitted.className(), emitted.bytes(), roots, 1, new int[] {5}, new long[0],
+        batch(1, 17, 0, false, (c, i) -> i == 11 ? Integer.MAX_VALUE : -3), true);
+    assertEquals(VarkaFusedKernel.STATUS_INT_OVERFLOW, status);
+  }
+
+  @Test
   @DisplayName("a conjunction of int comparisons over a narrowing, a calendar field and two dates "
       + "verifies and answers, its date column guarded by the column bound")
   void conjunctionWithCalendar() {

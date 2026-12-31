@@ -384,6 +384,12 @@ master at `9e7b1612402`, from the repository's root, and printed the value after
         grep -c '^cpu: *AMD EPYC 7763' sql/core/benchmarks/VarkaDecimalBaselineBenchmark-jdk25-runner-epyc7763-128bit-provenance.txt   # 1
         grep -c -F '{ echo "cpu=$cpu_model"; echo "lanes=n/a"; echo "control=n/a"; echo "ratio=n/a"; } >> "$GITHUB_OUTPUT"' dev/varka_datapath.sh   # 1
 
+    *Correction, 29 December 2026 (rows 801 and 714).* The workflow now writes the name the
+    probe read, so an Arm run's line is `cpu:         Neoverse-N2` and the first grep above
+    prints 0. Part c's check of an Arm file (step 3's table) is therefore
+    `grep -c '^cpu: *Neoverse-N2' $Q`, which must print 1, in place of `grep -c '^cpu: *$' $Q`.
+    The greps of the committed file `A` hold as they are.
+
 11. **How the two-lane refusal is turned off for a benchmark's JVM: two routes, and one
     check that says which holds.** `VarkaArrowSessions.createSession` sets no two-lane
     conf. A baseline class reads the refusal from its Varka session,

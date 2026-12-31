@@ -1,0 +1,177 @@
+#
+# Licensed to the Apache Software Foundation (ASF) under one or more
+# contributor license agreements.  See the NOTICE file distributed with
+# this work for additional information regarding copyright ownership.
+# The ASF licenses this file to You under the Apache License, Version 2.0
+# (the "License"); you may not use this file except in compliance with
+# the License.  You may obtain a copy of the License at
+#
+#    http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+#
+
+# One shard of the never-slower gate (varka-never-slower.yml), on the CPU asked for or not at all.
+# A job cannot choose its CPU, and about one runner in five is an EPYC 7763. So a try reads the CPU
+# first, and on another one it ends there, in about a minute; the next try is a new job, on a new
+# runner. A try runs only when the one before it says it drew another CPU: after one that measured,
+# failed or was skipped, the rest are skipped.
+name: Varka never slower, one shard
+
+on:
+  workflow_call:
+    inputs:
+      shard:
+        description: 'The shard, from 0'
+        type: number
+        required: true
+      widths:
+        description: 'The vector widths in bits, separated by a space'
+        type: string
+        required: true
+      cpu:
+        description: 'A part of the CPU model name, or any'
+        type: string
+        required: true
+      plant:
+        description: 'The row whose two sides are exchanged, or empty'
+        type: string
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  try-1:
+    runs-on: ubuntu-latest
+    # More than two widths of three JVMs at the script's limit, so that a slow JVM is named.
+    timeout-minutes: 300
+    outputs: &outputs
+      drawn: ${{ steps.draw.outputs.drawn }}
+    env: &env
+      SHARD: ${{ inputs.shard }}
+      WIDTHS: ${{ inputs.widths }}
+      CPU: ${{ inputs.cpu }}
+      PLANT: ${{ inputs.plant }}
+      SPARK_LOCAL_IP: localhost
+    steps: &steps
+    # The scripts and the row lists alone: the classes come with the classpath's archive. A sparse
+    # checkout holds the files directly under sql/varka too, coverage.json among them.
+    - name: Checkout
+      uses: actions/checkout@v6
+      with:
+        sparse-checkout: |
+          .github/actions
+          dev
+          sql/varka/ci
+    - name: Read the CPU
+      id: draw
+      run: |
+        python3 dev/varka_never_slower_ci.py draw --shard="$SHARD" --cpu="$CPU" \
+          --out target/never-slower
+    - name: Install Java 25
+      if: steps.draw.outputs.drawn == 'true'
+      uses: actions/setup-java@v5
+      with:
+        distribution: zulu
+        java-version: '25'
+    - name: Record the CPU and the vector width
+      if: steps.draw.outputs.drawn == 'true'
+      uses: ./.github/actions/record-runner-platform
+      with:
+        dir: target/never-slower
+    - name: Download the classpath
+      if: steps.draw.outputs.drawn == 'true'
+      uses: actions/download-artifact@v4
+      with:
+        name: varka-never-slower-build
+        path: target
+    - name: Unpack the classpath
+      if: steps.draw.outputs.drawn == 'true'
+      run: |
+        ./dev/varka_matrix_archive.sh unpack target/varka-build.tar target/varka-matrix
+        rm target/varka-build.tar
+    - name: Time the shard's rows
+      if: steps.draw.outputs.drawn == 'true'
+      run: |
+        python3 dev/varka_never_slower_ci.py run --shard="$SHARD" --widths="$WIDTHS" \
+          --plant="$PLANT" --build-dir target/varka-matrix --out target/never-slower
+    # After a miss too: the report tells a shard that drew no such CPU from one that was lost.
+    - name: Upload the lines
+      if: always()
+      uses: actions/upload-artifact@v4
+      with:
+        name: varka-never-slower-shard-${{ inputs.shard }}-${{ github.job }}
+        path: |
+          target/never-slower
+          !target/never-slower/tmp
+        if-no-files-found: ignore
+        retention-days: 30
+        overwrite: true
+
+  try-2:
+    needs: try-1
+    if: needs.try-1.outputs.drawn == 'false'
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    outputs: *outputs
+    env: *env
+    steps: *steps
+
+  try-3:
+    needs: try-2
+    if: needs.try-2.outputs.drawn == 'false'
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    outputs: *outputs
+    env: *env
+    steps: *steps
+
+  try-4:
+    needs: try-3
+    if: needs.try-3.outputs.drawn == 'false'
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    outputs: *outputs
+    env: *env
+    steps: *steps
+
+  try-5:
+    needs: try-4
+    if: needs.try-4.outputs.drawn == 'false'
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    outputs: *outputs
+    env: *env
+    steps: *steps
+
+  try-6:
+    needs: try-5
+    if: needs.try-5.outputs.drawn == 'false'
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    outputs: *outputs
+    env: *env
+    steps: *steps
+
+  try-7:
+    needs: try-6
+    if: needs.try-6.outputs.drawn == 'false'
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    outputs: *outputs
+    env: *env
+    steps: *steps
+
+  try-8:
+    needs: try-7
+    if: needs.try-7.outputs.drawn == 'false'
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    outputs: *outputs
+    env: *env
+    steps: *steps
