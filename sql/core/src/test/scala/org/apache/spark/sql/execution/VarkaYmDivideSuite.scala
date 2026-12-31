@@ -22,6 +22,7 @@ import java.time.Period
 
 import org.apache.spark.SparkArithmeticException
 import org.apache.spark.sql.{QueryTest, Row, SparkSession}
+import org.apache.spark.sql.catalyst.expressions.codegen.VarkaIntervalCompiler
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMatrix.PinsDefaults
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaTestWatchdog
 import org.apache.spark.sql.types.{IntegerType, StructField, StructType, YearMonthIntervalType}
@@ -32,7 +33,8 @@ import org.apache.spark.sql.types.{IntegerType, StructField, StructType, YearMon
  * Spark rounds the quotient half away from zero (`IntMath.divide(.., HALF_UP)`) and raises on a
  * zero divisor and on `Int.MinValue / -1`; the kernel keeps the rounding on the int lane and
  * leaves both errors to the row engine, so the error tests run both engines and compare what each
- * did rather than naming an exception class.
+ * did rather than naming an exception class. Beside them, `try_multiply(ym, k)`, NULL where the
+ * product leaves the int (VARKA-103).
  */
 class VarkaYmDivideSuite extends QueryTest with VarkaMaybeThrows with VarkaTestWatchdog {
 
@@ -95,6 +97,15 @@ class VarkaYmDivideSuite extends QueryTest with VarkaMaybeThrows with VarkaTestW
     Row(-65536, -1, -1), Row(3, -1, 5), Row(0, 0, 0), Row(Int.MinValue, Int.MaxValue, 1),
     Row(null, null, null))
 
+  /** The factors of `try_multiply(ym, k)`: both signs, and a `BIGINT` one past the int. */
+  private val tryFactors = Seq(2L, -2L, 1L << 31)
+
+  /** The month counts at each factor's guard's ends and one past each, one inside, and a null. */
+  private def productRows: Seq[Row] = tryFactors.flatMap { k =>
+    val Array(lo, hi) = VarkaIntervalCompiler.yearMonthProductBounds(k)
+    Seq(lo - 1, lo, hi, hi + 1).map(v => Row(months(Math.toIntExact(v)), months(0)))
+  } ++ Seq(Row(months(7), months(0)), Row(null, months(0)))
+
   /**
    * Years and months, one table a pair whose count is no int, after a pair that fits: a product
    * past the int, one that the months would bring back, and a sum past each end.
@@ -117,6 +128,7 @@ class VarkaYmDivideSuite extends QueryTest with VarkaMaybeThrows with VarkaTestW
       register(name, data, schema)
     }
     for ((name, data) <- pairTables) register(name, data, pairSchema)
+    register("varka_ymd_products", productRows, pairSchema)
     register("varka_ymd_wrap", wrapRows, wrapSchema)
     for ((name, data) <- makeTables) register(name, data, makeSchema)
   }
@@ -231,22 +243,37 @@ class VarkaYmDivideSuite extends QueryTest with VarkaMaybeThrows with VarkaTestW
       "raises as the row engine does") {
     val queries = Seq(
       "SELECT (ym + ym2) / 7 AS a, (ym + ym2) / -12 AS b FROM TABLE",
-      // The checked product of a stored column is unbounded, so it declines at compile time.
+      // The product of a stored column by a literal is range-guarded.
       "SELECT (ym * 2) / 7 AS a, (ym * 2) / 100 AS b FROM TABLE",
       "SELECT (ym + INTERVAL '1' MONTH) / 7 AS a FROM TABLE",
       "SELECT CAST(ym + ym2 AS INTERVAL YEAR) / 7 AS a FROM TABLE",
       "SELECT CAST(CAST(ym * 2 AS INTERVAL YEAR) / 12 AS INT) AS a FROM TABLE")
     for (query <- queries) {
-      checkComposed(query, "varka_ymd_fits", raises = false, fuses = !query.contains("ym * 2"))
+      checkComposed(query, "varka_ymd_fits", raises = false)
     }
     for (query <- queries.take(1) ++ queries.slice(3, 4)) {
       checkComposed(query, "varka_ymd_sum_overflows", raises = true)
     }
     for (query <- queries.slice(1, 2) ++ queries.slice(4, 5)) {
-      checkComposed(query, "varka_ymd_double_overflows", raises = true, fuses = false)
+      checkComposed(query, "varka_ymd_double_overflows", raises = true)
     }
     checkComposed("SELECT (ym + INTERVAL '2147483647' MONTH) / 7 AS a FROM TABLE",
       "varka_ymd_literal_overflows", raises = true)
+  }
+
+  test("try_multiply of a year-month interval by an integral literal is NULL one past each end " +
+      "of the guard, and the kernel declines no batch") {
+    // The guard's bounds are the products an int holds: the count at each end answers and the
+    // next one is NULL, so a wider or a narrower guard would differ from the row engine.
+    for (k <- tryFactors) {
+      val query = s"SELECT ym, try_multiply(ym, $k) AS a FROM varka_ymd_products"
+      checkFused(query)
+      for (row <- spark.sql(query).collect()) {
+        val fits = !row.isNullAt(0) &&
+          (BigInt(row.getAs[Period](0).toTotalMonths) * k).isValidInt
+        assert(row.isNullAt(1) === !fits, s"$query: $row")
+      }
+    }
   }
 
   test("the YEAR unit of a month count that wrapped keeps the overflow checks above it") {

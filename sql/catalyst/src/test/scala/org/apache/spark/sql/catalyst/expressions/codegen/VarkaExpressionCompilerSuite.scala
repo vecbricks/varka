@@ -1888,10 +1888,11 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
   }
 
   test("`ym * num` takes the int lane and names the types that are not one") {
-    // A literal multiplier is bounded and the check comes off; an int column is an unbounded
-    // checked multiply, which an interval product still declines. Long, Decimal and Double are not
-    // int32 lanes and decline by type, rather than reaching intOperand and being reported as
-    // "not an int column or literal", which would hide which of the two is wrong.
+    // A literal multiplier of any integral width fuses: over a bounded operand the check comes
+    // off, over a stored column a range guard stands in for it. An int column is an unbounded
+    // checked multiply, which an interval product declines. A bigint column is not an int32 lane
+    // and declines by type, rather than reaching intOperand and being reported as "not an int
+    // column or literal", which would hide what is wrong.
     val byLiteral = VarkaExpressionCompiler.compile(
       Seq(out(MultiplyYMInterval(Cast(Year(d), ymy.dataType), Literal(3)))), withIntervals).get
     // The result widens to YEAR TO MONTH whatever the operand's unit, which is Spark's own
@@ -1900,8 +1901,12 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
     assert(declineReason(MultiplyYMInterval(ymm, i), withIntervals) ===
       "checked year-month interval multiply whose operands do not rule out overflow (only " +
         "an int * has the high-word test, VARKA-95.md decision 5)")
-    assert(declineReason(MultiplyYMInterval(ymm, Literal(3L)), withIntervals) ===
+    assert(fuses(MultiplyYMInterval(ymm, Literal(3L)), withIntervals))
+    assert(fuses(MultiplyYMInterval(ymm, Literal(3.toShort)), withIntervals))
+    assert(declineReason(MultiplyYMInterval(ymm, l), withIntervals :+ l) ===
       "interval multiplier of type bigint is not an int32 lane")
+    // `try_multiply` is NULL on overflow, which the range guard answers by nulling the lane.
+    assert(fuses(MultiplyYMInterval(ymm, Literal(3), nullOnError = true), withIntervals))
   }
 
   test("`ym * x` by a floating factor rounds the double product to the months by HALF_UP") {

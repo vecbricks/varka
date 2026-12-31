@@ -265,9 +265,8 @@ public final class VarkaCatalystGrammar {
     out.add(new Production(y, "($0 - $1)", List.of(y, y), 3));
     out.add(new Production(y, "abs($0)", List.of(y), 1));
     out.add(new Production(y, "make_ym_interval($0, $1)", List.of(i, i), 1));
-    // No `<ym> * k`: an overflowing interval multiply raises a bare ArithmeticException in every
-    // mode, which reaches the fuzzer as the job's SparkException and no condition, a class the
-    // expected-errors list cannot hold without excusing every task failure (VARKA-298.md 9).
+    // No `<ym> * k` and no `<dt> * k`: the INT position draws columns as well as literals, and a
+    // column factor declines. The literal forms are the coverage rows, `ym * 3` among them.
     choices(out, y, y, 2);
     // The fields of a TIMESTAMP_NTZ (VARKA-340): the date fields through its date, the weekday
     // forms, the time of day, and the casts to TIME at a precision below and at the micros.
@@ -284,8 +283,8 @@ public final class VarkaCatalystGrammar {
     // A TIME to TIMESTAMP_NTZ (VARKA-340), over a date literal: the form CAST(t AS TIMESTAMP_NTZ)
     // compiles as. Not the cast itself, whose date is each session's own CURRENT_DATE and so
     // differs between the two sides of a comparison that spans midnight; and not over a date
-    // column, which past the long raises a bare ArithmeticException, a class the expected-errors
-    // list cannot hold (see `<ym> * k`).
+    // column, which past the long raises a bare ArithmeticException from outside `Math`'s exact
+    // arithmetic, a class the expected-errors list cannot hold.
     out.add(new Production(n, "make_timestamp_ntz(DATE'2021-06-01', $0)", List.of(t), 1));
     // TIMESTAMP_NTZ: plus and minus a day-time interval of any fields (VARKA-339), and choice.
     out.add(new Production(n, "($0 + $1)", List.of(n, x), 3));
