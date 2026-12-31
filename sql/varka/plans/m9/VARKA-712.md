@@ -521,6 +521,9 @@ log still lists the planted line.
 Read from run [52017040693](https://github.com/vecbricks/varka/actions/runs/52017040693)
 (26 December, `165a3cc92c8`), its artifact and the suite's source. This replaces what was written
 here first, that the cause is not the one 8.1 gives: both are there, and the first hid the second.
+The files are `results/VARKA-712-width-audit-52017040693-aarch64.json`,
+`results/VARKA-712-census-52017040693-aarch64.json` and, for the run of 31 December,
+`results/VARKA-712-width-audit-52996711274-aarch64.json`.
 
 **When it runs.** Not weekly: on a push that touches its paths, and on dispatch. The aarch64 job's
 suite passed on 23 November (run 45197749607) and failed the same test on 8, 19 and 26 December
