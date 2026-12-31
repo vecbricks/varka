@@ -357,9 +357,11 @@ final class VarkaTimeCompiler {
       // a coarser one alike, since a stored count need not be whole units of its own type.
       case Cast c when c.dataType() instanceof DayTimeIntervalType to
           && c.child().dataType() instanceof DayTimeIntervalType ->
-          () -> VarkaIntervalCompiler.dayTimeOperand(
-              c.child(), "the cast interval", inputs, literals, sink)
-              .map(x -> truncatedTo(x, unitMicros(to.endField()), sink));
+          () -> to.endField() != DayTimeIntervalType.DAY() && sink.declinesTwoLaneChecks()
+              ? sink.decline(VarkaKernelPlan.TWO_LANE_DAY_TIME_TRUNCATE_REASON, c)
+              : VarkaIntervalCompiler.dayTimeOperand(
+                  c.child(), "the cast interval", inputs, literals, sink)
+                  .map(x -> truncatedTo(x, unitMicros(to.endField()), sink));
       // `CAST(dt AS BIGINT)`: the day-time interval's whole units, `v / unit` for the end field's
       // unit over Java's truncating `/` (`IntervalUtils.dayTimeIntervalToLong`). It cannot fail in
       // any mode, so LEGACY, ANSI and TRY are one kernel. A DAY end is the exact division over

@@ -348,6 +348,16 @@ public final class VarkaKernelPlan {
       + "and that form ran slower than the row path there (VARKA-729)";
 
   /**
+   * The refusal of a day-time interval cast to an HOUR or MINUTE end field at two long lanes: its
+   * whole days and the whole units of the rest are two divisions by a long constant, the pattern
+   * of {@link #TWO_LANE_DAY_TIME_DIVIDE_REASON}. A DAY end divides once and fuses.
+   */
+  public static final String TWO_LANE_DAY_TIME_TRUNCATE_REASON = "a day-time interval cast to an "
+      + "HOUR or MINUTE end field, on an x86 host whose 64-bit species have two lanes or fewer: "
+      + "the fused form divides by a long constant twice, as a day-time interval divided by a "
+      + "literal does, whose fused form ran slower than the row path there (VARKA-710)";
+
+  /**
    * The refusal of a {@code BIGINT} divided by a literal, {@code div}, {@code %} or {@code pmod},
    * at two long lanes (VARKA-30): where the dividend is guarded to {@code 2^52}, as in
    * {@link #TWO_LANE_DAY_TIME_CAST_REASON}, whose measurement it takes, and where it is bounded, a

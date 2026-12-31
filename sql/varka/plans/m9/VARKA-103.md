@@ -946,6 +946,8 @@ slower than not fusing it. `dt * 1.5` and `dt / 24` stay on the row path here; 1
 need not be whole units. The lowering is `x - x % unit` as the whole days plus the whole units of
 the rest, on nodes the engine had, with no guard: Spark raises in no mode, and
 `long_divide.smt2` states the identity and that nothing wraps for every long. So `dt dt` is 90 of
-90. A cast to the operand's own type is the operand, as Spark's is. Owed: the baseline class's
-`CAST(dt AS INTERVAL HOUR)` section at 256 and 128 bits, whose stored numbers are of the row path.
-Left of 103c: decimal to either interval, and day-time to a decimal.
+90. A cast to the operand's own type is the operand, as Spark's is. At two 64-bit lanes the HOUR
+and MINUTE ends decline, since they divide by a long constant twice as `dt / 24` does
+(VARKA-710). Owed: the baseline class's `CAST(dt AS INTERVAL HOUR)` section at 256 bits, whose
+stored numbers are of the row path. Left of 103c: decimal to either interval, and day-time to a
+decimal.

@@ -61,11 +61,10 @@ import org.apache.spark.sql.execution.VarkaSessionEmit;
  * class, so that its fusion cannot turn a baseline section into a fused one unnoticed. A section
  * is {@code NONE} when no Varka node plans it and {@code WHOLE} when no row operator evaluates
  * any of it. The projections row 103 fuses are {@code WHOLE} where the host admits them, the
- * checked three of them, {@code dt / 24} and {@code dt / 1.5} on a four-lane host only (below),
- * and the other projections but the blend control are {@code NONE}. The cast to whole hours is
- * {@code WHOLE} at both widths, since it makes no check. The
- * extracts of the hour and of all four fields together are {@code WHOLE} too: the
- * hour narrows a day-time remainder to the byte lane, and each field has no check. The filter
+ * checked three of them, {@code dt / 24}, {@code dt / 1.5} and the cast to whole hours on a
+ * four-lane host only (below), and the other projections but the blend control are {@code NONE}.
+ * The extracts of the hour and of all four fields together are {@code WHOLE} too: the hour
+ * narrows a day-time remainder to the byte lane, and each field has no check. The filter
  * {@code extract(HOUR FROM dt) >= 12} is {@code NONE} at both densities: its condition is not
  * lowered, so only the {@code IS NOT NULL} Spark infers of the column would fuse, and a filter
  * fusing nothing else stays whole on the row path (VARKA-598), so both arms time the row path. Each
@@ -191,7 +190,8 @@ public class VarkaDayTimeIntervalBaselineBenchmark extends VarkaSqlBenchmarkBase
       // path at two lanes (VARKA-612).
       Fusion checked = declinesLongConditions ? Fusion.NONE : Fusion.WHOLE;
       // The quotients by 24 and by 1.5 decline at two lanes too (VARKA-710), not for a check
-      // but because each divides by a long constant twice; dt / 2 divides once and stays fused.
+      // but because each divides by a long constant twice, as the cast to whole hours does; dt / 2
+      // divides once and stays fused.
       Fusion dividesTwice = declinesLongConditions ? Fusion.NONE : Fusion.WHOLE;
       out.add(new Section("dt + dt2 - dt" + density,
           "SELECT " + dt + " + dt2 - " + dt + " AS a" + from, Map.of(), checked));
@@ -220,7 +220,7 @@ public class VarkaDayTimeIntervalBaselineBenchmark extends VarkaSqlBenchmarkBase
       out.add(new Section("make_dt_interval(i, i2, i3, s), DECIMAL(18, 6) seconds" + density,
           "SELECT make_dt_interval(i, i2, i3, " + s + ") AS a" + from, Map.of(), Fusion.NONE));
       out.add(new Section("CAST(dt AS INTERVAL HOUR)" + density,
-          "SELECT CAST(" + dt + " AS INTERVAL HOUR) AS a" + from, Map.of(), Fusion.WHOLE));
+          "SELECT CAST(" + dt + " AS INTERVAL HOUR) AS a" + from, Map.of(), dividesTwice));
       out.add(new Section("filter extract(HOUR FROM dt) >= 12" + density,
           "SELECT " + dt + " AS a" + from + " WHERE extract(HOUR FROM " + dt + ") >= 12",
           Map.of(), Fusion.NONE));

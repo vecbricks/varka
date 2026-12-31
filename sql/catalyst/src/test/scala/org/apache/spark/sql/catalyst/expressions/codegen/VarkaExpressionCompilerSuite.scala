@@ -4101,6 +4101,25 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
     assert(reasons(day, VarkaAdmission.NO_HOST_REFUSAL).isEmpty)
   }
 
+  test("a day-time interval cast to an HOUR or MINUTE end declines on a two-lane host, a DAY " +
+      "end and the identities fuse") {
+    // The two finer ends divide by a long constant twice, the pattern measured slower than the
+    // row path there (VARKA-710).
+    val twoLane = new VarkaAdmission(java.util.Set.of(), true)
+    def reasons(to: DayTimeIntervalType, admission: VarkaAdmission): Seq[String] =
+      VarkaExpressionCompiler.declines(Seq(out(Cast(dt, to))), withLong,
+        VarkaEmitOptions.DEFAULTS, admission).asScala.values.map(_.reason).toSeq
+    import DayTimeIntervalType.{DAY, HOUR, MINUTE, SECOND}
+    for (to <- Seq(DayTimeIntervalType(DAY, HOUR), DayTimeIntervalType(HOUR),
+        DayTimeIntervalType(DAY, MINUTE), DayTimeIntervalType(MINUTE))) {
+      assert(reasons(to, twoLane) === Seq(VarkaKernelPlan.TWO_LANE_DAY_TIME_TRUNCATE_REASON), to)
+      assert(reasons(to, VarkaAdmission.NO_HOST_REFUSAL).isEmpty, to)
+    }
+    for (to <- Seq(DayTimeIntervalType(DAY), DayTimeIntervalType(HOUR, SECOND), dt.dataType)) {
+      assert(reasons(to.asInstanceOf[DayTimeIntervalType], twoLane).isEmpty, to)
+    }
+  }
+
   test("the conversions with the epoch decline on a two-lane host where they hold a 64-bit " +
       "guard, or a division whose conversions fall back; the rest fuse") {
     val twoLane = new VarkaAdmission(java.util.Set.of(), true)

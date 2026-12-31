@@ -897,8 +897,9 @@ public final class VarkaIntervalCompiler {
    * {@code subtractExact}, which raise in every evaluation mode but TRY, so the declared mode is
    * {@link #ownError}'s and {@code arithOver}'s bound is the only thing that takes the check off.
    * Two units meet through type coercion's cast to the wider type, which the time family compiles
-   * to the child for a SECOND end field only: a coarser one truncates, and a stored count need
-   * not be a whole number of its own unit ({@code CAST(1.0001 AS INTERVAL HOUR)} is not).
+   * to the child for a SECOND end field or the operand's own type, and to a truncation for any
+   * other end, since a stored count need not be a whole number of its own unit
+   * ({@code CAST(1.0001 AS INTERVAL HOUR)} is not).
    */
   private static Optional<VarkaVectorIR> dayTimeArith(
       IntOp op,
