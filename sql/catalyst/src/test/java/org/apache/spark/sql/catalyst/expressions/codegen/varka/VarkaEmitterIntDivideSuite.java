@@ -240,6 +240,28 @@ public final class VarkaEmitterIntDivideSuite {
     }
   }
 
+  @Test
+  @DisplayName("% and pmod by a literal zero decline by name in every mode")
+  public void literalZeroDivisorDeclinesByName() {
+    Attribute x = VarkaSqlResolve.column("x", DataTypes.IntegerType);
+    Expression zero = Literal.create(0, DataTypes.IntegerType);
+    var cols = CollectionConverters.asScala(List.of(x)).toSeq();
+    for (scala.Enumeration.Value m : List.of(EvalMode.LEGACY(), EvalMode.TRY(), EvalMode.ANSI())) {
+      NumericEvalContext context = NumericEvalContext.apply(m, false);
+      for (Expression e : List.of(new Remainder(x, zero, context), new Pmod(x, zero, context))) {
+        var entry = CollectionConverters.asScala(List.of(VarkaSqlResolve.named(e, "c"))).toSeq();
+        assertTrue(VarkaExpressionCompiler.compile(entry, cols, VarkaMatrixRuns.BASE).isEmpty(),
+            e + " compiles");
+        var reasons = new ArrayList<String>();
+        VarkaExpressionCompiler.declines(entry, cols, VarkaMatrixRuns.BASE).values()
+            .forEach(d -> reasons.add(d.reason()));
+        assertTrue(reasons.stream()
+            .anyMatch(r -> r.contains("an integral division by a literal zero")),
+            e + ": " + reasons);
+      }
+    }
+  }
+
   /**
    * Runs {@code e}'s kernel over every corner pair, and nulls on either side, and compares each
    * row with {@code eval}. Where {@code eval} raises, those rows leave the batch, and the kernel
