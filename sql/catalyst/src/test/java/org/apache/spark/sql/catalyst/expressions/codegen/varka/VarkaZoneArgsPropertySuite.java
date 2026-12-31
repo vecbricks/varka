@@ -117,6 +117,10 @@ public final class VarkaZoneArgsPropertySuite {
   private static List<List<Kernel>> kernels = List.of();
 
   private static final LongAdder DECLINED = new LongAdder();
+  private static final LongAdder LOCAL_DECLINED = new LongAdder();
+
+  /** How far the seeds of the local cases lie from those of the others, past any count of cases. */
+  private static final long LOCAL_DRAWS = 1L << 40;
 
   /** The batches with a live row that each kernel of {@link #kernels} ran, node by node. */
   private static final AtomicLongArray RUN =
@@ -145,8 +149,9 @@ public final class VarkaZoneArgsPropertySuite {
   @AfterAll
   static void releaseKernels() {
     kernels.forEach(forms -> forms.forEach(kernel -> kernel.loader().release()));
-    System.out.printf("VarkaZoneArgsPropertySuite: seed %d, %d cases, %d declined, %.1f s%n", SEED,
-        CASES, DECLINED.sum(), (System.nanoTime() - started) / 1e9);
+    System.out.printf("VarkaZoneArgsPropertySuite: seed %d, %d cases, %d declined, and as many of "
+        + "local times, %d declined, %.1f s%n", SEED, CASES, DECLINED.sum(), LOCAL_DECLINED.sum(),
+        (System.nanoTime() - started) / 1e9);
   }
 
   /** A drawn batch, which a failure names. */
@@ -250,7 +255,8 @@ public final class VarkaZoneArgsPropertySuite {
       long[] x, long[] kept) implements Drawn {
 
     static LocalCase draw(long seed, int k) {
-      var rnd = new Random(seed * 1000003L + k + 690);
+      // Apart from the seeds of a batch of instants too, which are drawn alike.
+      var rnd = new Random(seed * 0x9E3779B97F4A7C15L + LOCAL_DRAWS + k);
       String zoneId = IDS.get(rnd.nextInt(IDS.size()));
       ZoneRules rules = DateTimeUtils.getZoneId(zoneId).getRules();
       int form = rnd.nextInt(FORMS.size());
@@ -441,7 +447,7 @@ public final class VarkaZoneArgsPropertySuite {
           c.zoneForm(), least, greatest, args);
       String batch = c.rule() + " from " + least + " to " + greatest;
       if (!filled) {
-        DECLINED.increment();
+        LOCAL_DECLINED.increment();
         boolean mayDecline = least < SPARK_LEAST || greatest > SPARK_GREATEST;
         return covered && !mayDecline ? "declined " + batch : null;
       }
@@ -591,6 +597,38 @@ public final class VarkaZoneArgsPropertySuite {
         }
         if (live[0] >= second(RULE_ERA) * MICROS) {
           missing.remove("the rule era");
+        }
+      }
+    }
+    assertTrue(missing.isEmpty(), () -> "never drawn: " + missing);
+  }
+
+  @Test
+  @DisplayName("the local draws reach a gap and an overlap of an answered batch under each rule, a "
+      + "batch that steps decline, and for a table a row on each side of its years")
+  void localReach() {
+    var missing = new ArrayList<String>();
+    for (var rule : VarkaZoneLocalRules.Case.values()) {
+      missing.add(rule + " in a gap");
+      missing.add(rule + " in an overlap");
+    }
+    missing.addAll(List.of("declines", "before a table", "past a table"));
+    for (int k = 0; k < 2000; k++) {
+      LocalCase c = LocalCase.draw(COMMITTED_SEED, k);
+      if (c.x().length == 0) {
+        continue;
+      }
+      long least = LongStream.of(c.x()).min().getAsLong();
+      long greatest = LongStream.of(c.x()).max().getAsLong();
+      if (!c.covers(least, greatest)) {
+        missing.remove(c.zoneForm() != ZoneForm.TABLE ? "declines"
+            : least < TABLE_LEAST ? "before a table" : "past a table");
+        continue;
+      }
+      for (long x : c.x()) {
+        // The one window that a range of a single local time touches is the one it is inside.
+        for (ZoneOffsetTransition change : windows(c.rules(), x, x, 1)) {
+          missing.remove(c.rule() + (change.isGap() ? " in a gap" : " in an overlap"));
         }
       }
     }

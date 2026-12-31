@@ -2310,8 +2310,8 @@ compiled or run where it was written. Most of the part was there already, from r
 (`VarkaIrGrammar.zoneColumn`): the zone sequence draws both rules of `ToInstant` and
 `ToInstantKept`, over a column or its sum with a literal, `boundsOf` has their bound, the fill goes
 through `dataOf`, and the two names are out of the lists. The property suite runs all four nodes
-through their kernels, too. Its draw is one of three bare and three of fifteen a local rule, not
-4.13's one of six each, and it stays. What this part adds:
+through their kernels, too. Its draw is five of fifteen bare, four a `ToLocal` and two for each
+local rule, not 4.13's one of six each, and it stays. What this part adds:
 
 - **The property suite's fourth test** reads the arguments of a local range alone, by the scalar
   meaning of 2.5, and holds a decline to the windows that the range touches, counted by
@@ -2319,13 +2319,15 @@ through their kernels, too. Its draw is one of three bare and three of fifteen a
   which 5.8 did not know. Outside the years 1 to 9999 a covered batch may decline, as in the
   suite's first test, so the clamps at the ends of a long and `LOCAL_MAX_SPAN` need no case of
   their own. The scalar steps and the count were run as a Python model against `zoneinfo`: 527,880
-  rows of eleven zones, 43,759 batches that touch a window, no difference.
+  rows of eleven zones, 43,759 batches that touch a window, no difference. The seed is not 5.8's
+  `s * 1000003L + k + 690`, under which two nights of two million cases share half of them. A fifth
+  test, of the reach, holds the draws to a gap and an overlap under each rule.
 - **The reach of each rule** is asserted in `VarkaIrFuzzSuite`, under arithmetic and under a
   comparison, in the test that already asks this of each zone, and the comparison's test asserts
   that over a third of the draws with a local rule are answered. That count is owed by the first
   Build.
 
-The fourth line of 5.8's B0 fails: part g has no `TO_INSTANT_EARLIER`, and its rules are the enum
+The sixth line of 5.8's B0 fails: part g has no `TO_INSTANT_EARLIER`, and its rules are the enum
 `VarkaZoneLocalRules.Case`. Part i, the results, is what is left.
 
 ## 12. Seams with the plans written beside this one
