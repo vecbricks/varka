@@ -658,8 +658,10 @@ What goes to the row engine:
 
 `spark.sql.codegen.varka.family.zone.enabled` switches these kernels off.
 `spark.sql.codegen.varka.emit.zoneStepMask=false` (internal, unset by default) makes the kernels
-that turn an instant into a local time follow each change of offset with no vector mask, which is
-the form for an x86 host whose 64-bit vectors have two lanes. The answers are the same.
+that turn an instant into a local time, or a local time into an instant, follow each change of
+offset with no vector mask, which is the form for an x86 host whose 64-bit vectors have two lanes.
+There a kernel then also serves a batch with up to eight changes of offset, where one with masks
+leaves a batch with more than two to the row engine. The answers are the same.
 
 ## Expression coverage
 

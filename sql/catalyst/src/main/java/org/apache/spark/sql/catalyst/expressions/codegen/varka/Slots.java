@@ -252,7 +252,7 @@ final class Slots {
   final Map<VarkaVectorIR, int[]> batchArgLocal = new HashMap<>();
   /**
    * The vector locals of a zone node with steps or a table, as many as {@code
-   * VarkaZoneLowering.vectorLocalCount} says: its operand first.
+   * VarkaZoneLowering.vectorLocalCount} says: its operand first, or the operand's complement.
    */
   final Map<VarkaVectorIR, int[]> zoneTmp = new HashMap<>();
   /** The scratch locals of a {@link MathFinish}: its calling lanes, then its two operands. */
@@ -1229,7 +1229,8 @@ final class Slots {
               slot += 2;
             }
             s.batchArgLocal.put(node, locals);
-            int[] tmp = new int[VarkaZoneLowering.vectorLocalCount(program.node(), form)];
+            int[] tmp = new int[
+                VarkaZoneLowering.vectorLocalCount(program.node(), analysis.options)];
             for (int k = 0; k < tmp.length; k++) {
               tmp[k] = slot++;
             }

@@ -24,8 +24,13 @@
 ; so at - 1 - x is a long while greatest - least is one (STEP_NO_MASK_MAX_SPAN). A step to
 ; spare, at = Long.MAX_VALUE and delta = 0, adds 0 for every long.
 ;
-; The last four checks are the faults VarkaZonePlantedFaultSuite plants in a batch's
-; arguments: each is the faulty lowering it stands for, and differs from the step.
+; Four checks are the faults VarkaZonePlantedFaultSuite plants in a batch's arguments: each
+; is the faulty lowering it stands for, and differs from the step.
+;
+; The last checks are of the steps of a local time with no mask (VARKA-689). A threshold is
+; there an end of a window of a change, at most 36 hours long, which may start before the
+; batch or end after it, so a batch is held to VarkaBatchArgs.LOCAL_MAX_SPAN. The end of the
+; last gap reached and the choice of a kept offset are sums of differences under sign words.
 ;
 ; Rendered by VarkaProofFiles. VarkaProofFilesSuite fails when this file differs from its
 ; rendering, and VARKA_PROOFS_REGEN=true build/sbt 'catalyst/testOnly *VarkaProofFilesSuite'
@@ -228,7 +233,7 @@
 (check-sat)
 (pop 1)
 
-(echo "~x + at, what VarkaZoneLowering.emitToLocalNoMask emits (VARKA-689), is the wrapped at - 1 - x for every pair of longs: expect unsat")
+(echo "~x + at, what VarkaZoneLowering.emitSign emits (VARKA-689), is the wrapped at - 1 - x for every pair of longs: expect unsat")
 (push 1)
 (declare-const x Int) (declare-const at Int) (declare-const delta Int)
 (assert (and (jlong.in x) (jlong.in at) (jlong.in delta)))
@@ -249,5 +254,105 @@
 (declare-const x Int)
 (assert (jlong.in x))
 (assert (not (= (unmasked 9223372036854775807 1 x) 0)))
+(check-sat)
+(pop 1)
+
+(echo "local times whose span is at most LOCAL_MAX_SPAN, and an end of a window that they touch: the step with no mask is the compare and select: expect unsat")
+(push 1)
+(declare-const x Int) (declare-const at Int) (declare-const delta Int)
+(assert (and (jlong.in x) (jlong.in at) (jlong.in delta)))
+(declare-const least Int) (declare-const greatest Int)
+(assert (and (jlong.in least) (jlong.in greatest)))
+(assert (and (<= least x) (<= x greatest)))
+(assert (and (< (- least 129600000000) at) (<= at (+ greatest 129600000000))))
+(assert (<= (- greatest least) 9223371907254775807))
+(assert (not (= (unmasked at delta x) (masked at delta x))))
+(check-sat)
+(pop 1)
+
+(echo "a span one past LOCAL_MAX_SPAN: it still is: expect unsat")
+(push 1)
+(declare-const x Int) (declare-const at Int) (declare-const delta Int)
+(assert (and (jlong.in x) (jlong.in at) (jlong.in delta)))
+(declare-const least Int) (declare-const greatest Int)
+(assert (and (jlong.in least) (jlong.in greatest)))
+(assert (and (<= least x) (<= x greatest)))
+(assert (and (< (- least 129600000000) at) (<= at (+ greatest 129600000000))))
+(assert (= (- greatest least) 9223371907254775808))
+(assert (not (= (unmasked at delta x) (masked at delta x))))
+(check-sat)
+(pop 1)
+
+(echo "a span two past LOCAL_MAX_SPAN: it is not: expect sat")
+(push 1)
+(declare-const x Int) (declare-const at Int) (declare-const delta Int)
+(assert (and (jlong.in x) (jlong.in at) (jlong.in delta)))
+(declare-const least Int) (declare-const greatest Int)
+(assert (and (jlong.in least) (jlong.in greatest)))
+(assert (and (<= least x) (<= x greatest)))
+(assert (and (< (- least 129600000000) at) (<= at (+ greatest 129600000000))))
+(assert (= (- greatest least) 9223371907254775809))
+(assert (not (= (unmasked at delta x) (masked at delta x))))
+(check-sat)
+(pop 1)
+
+(echo "the wrapped differences between two ends, each under the sign word of its step, add up to the last end reached, where no step is reached before the one before it: expect unsat")
+(push 1)
+(declare-const e0 Int) (declare-const e1 Int)
+(declare-const s0 Int) (declare-const s1 Int)
+(assert (and (jlong.in e0) (jlong.in e1)))
+(assert (and (or (= s0 0) (= s0 (- 1))) (or (= s1 0) (= s1 (- 1)))))
+(define-fun end0 () Int
+  (jlong.add jlong.MIN (jlong.and.sign s0 (jlong.sub e0 jlong.MIN))))
+(define-fun end1 () Int (jlong.add end0 (jlong.and.sign s1 (jlong.sub e1 e0))))
+(assert (>= s1 s0))
+(assert (not (= end1 (ite (= s1 (- 1)) e1 (ite (= s0 (- 1)) e0 jlong.MIN)))))
+(check-sat)
+(pop 1)
+
+(echo "and not where the second step is reached alone: expect sat")
+(push 1)
+(declare-const e0 Int) (declare-const e1 Int)
+(declare-const s0 Int) (declare-const s1 Int)
+(assert (and (jlong.in e0) (jlong.in e1)))
+(assert (and (or (= s0 0) (= s0 (- 1))) (or (= s1 0) (= s1 (- 1)))))
+(define-fun end0 () Int
+  (jlong.add jlong.MIN (jlong.and.sign s0 (jlong.sub e0 jlong.MIN))))
+(define-fun end1 () Int (jlong.add end0 (jlong.and.sign s1 (jlong.sub e1 e0))))
+(assert (< s1 s0))
+(assert (not (= end1 (ite (= s1 (- 1)) e1 (ite (= s0 (- 1)) e0 jlong.MIN)))))
+(check-sat)
+(pop 1)
+
+(echo "from any end the wrapped difference to the next one gives the next one, so that holds for any number of steps: expect unsat")
+(push 1)
+(declare-const e0 Int) (declare-const e1 Int)
+(assert (and (jlong.in e0) (jlong.in e1)))
+(assert (not (= (jlong.add e0 (jlong.sub e1 e0)) e1)))
+(check-sat)
+(pop 1)
+
+(echo "a local time of -2 or less has the sign word -1 at the threshold of a step to spare, so the difference between ends has to be 0 there: expect unsat")
+(push 1)
+(declare-const x Int)
+(assert (and (jlong.in x) (<= x (- 2))))
+(assert (not (= (signs 9223372036854775807 x) (- 1))))
+(check-sat)
+(pop 1)
+
+(echo "the sign of a or -a is negative exactly where a, the exclusive or of the two offsets compared, is not 0: expect unsat")
+(push 1)
+(declare-const a Int)
+(assert (jlong.in a))
+(assert (not (= (or (< a 0) (< (jlong.neg a) 0)) (not (= a 0)))))
+(check-sat)
+(pop 1)
+
+(echo "one offset plus the wrapped difference to the other under a sign word is the other where the word is -1, and the one where it is 0: expect unsat")
+(push 1)
+(declare-const past Int) (declare-const later Int) (declare-const s Int)
+(assert (and (jlong.in past) (jlong.in later) (or (= s 0) (= s (- 1)))))
+(assert (not (= (jlong.add later (jlong.and.sign s (jlong.sub past later)))
+  (ite (= s (- 1)) past later))))
 (check-sat)
 (pop 1)

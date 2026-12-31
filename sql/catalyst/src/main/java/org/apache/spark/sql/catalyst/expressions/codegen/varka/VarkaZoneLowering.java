@@ -21,6 +21,7 @@ import static org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDescr
 import static org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorWalk.*;
 
 import java.lang.classfile.CodeBuilder;
+import java.lang.classfile.Label;
 import java.util.Set;
 
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.ZoneForm;
@@ -42,26 +43,20 @@ final class VarkaZoneLowering {
 
   /**
    * The widest range of instants, greatest less least in microseconds, over which a step with no
-   * mask ({@link #emitToLocalNoMask}) is exact: about 292,000 years. Its sign word is the compare
-   * exactly where {@code at - 1 - x} is a long, and it is one while the batch's span is. The
-   * offset's bound on each instant does not give that. {@code zone_step.smt2} proves it. A wider
-   * batch with a change in it is declined ({@link VarkaBatchArgs#dataOf}).
+   * mask ({@link #emitSign}) is exact: about 292,000 years. Its sign word is the compare exactly
+   * where {@code at - 1 - x} is a long, and it is one while the batch's span is. The offset's bound
+   * on each instant does not give that. {@code zone_step.smt2} proves it. A wider batch with a
+   * change in it is declined ({@link VarkaBatchArgs#dataOf}), and so is one of local times wider
+   * than {@link VarkaBatchArgs#LOCAL_MAX_SPAN}, a window of which may start before the batch does.
    */
   static final long STEP_NO_MASK_MAX_SPAN = Long.MAX_VALUE;
 
   private VarkaZoneLowering() {
   }
 
-  /**
-   * Whether the steps of {@code node} are written with no mask under {@code options}. Only
-   * {@link ToLocal} has that form: the steps of the other zone nodes are masked under either value
-   * of {@link VarkaEmitOptions#zoneStepMask}.
-   */
-  private static boolean noMask(Zoned node, VarkaEmitOptions options) {
-    return switch (node) {
-      case ToLocal _ -> !options.zoneStepMask();
-      case ToInstant _, ToInstantKept _ -> false;
-    };
+  /** Whether the steps of a zone node are written with no mask ({@link #emitSign}). */
+  private static boolean noMask(VarkaEmitOptions options) {
+    return !options.zoneStepMask();
   }
 
   /**
@@ -87,7 +82,7 @@ final class VarkaZoneLowering {
       return;
     }
     int[] tmp = vectorLocals(s, n);
-    if (noMask(n, analysis.options)) {
+    if (noMask(analysis.options)) {
       emitToLocalNoMask(cb, lane, tmp[0], args);
       return;
     }
@@ -113,30 +108,52 @@ final class VarkaZoneLowering {
   }
 
   /**
-   * The steps of {@link #emitToLocal} for a host with no instruction for a mask. The instant
-   * {@code x} is on the stack. A step adds its difference under the sign word of
-   * {@code at - (x + 1)}, which is -1 where {@code x} has reached {@code at} and 0 elsewhere, as
-   * long as that difference is a long: {@link #STEP_NO_MASK_MAX_SPAN}. {@code -(x + 1)} is
-   * {@code ~x}, kept in local {@code notX}. A step to spare adds 0 whatever its sign word is.
+   * The steps of {@link #emitToLocal} for a host with no instruction for a mask, the instant on
+   * the stack: each adds its difference under the sign word of {@link #emitSign}.
    */
   private static void emitToLocalNoMask(CodeBuilder cb, Lane lane, int notX, int[] args) {
+    emitComplement(cb, lane, notX);
+    cb.lload(args[0]);
+    cb.invokevirtual(lane.vector, "add", lane.lanewiseVI);               // [local]
+    for (int at = 1; at < args.length; at += 2) {
+      emitSign(cb, lane, notX, args[at]);
+      emitUnderSign(cb, lane, args[at + 1]);
+      cb.invokevirtual(lane.vector, "add", lane.lanewiseVV);
+    }
+  }
+
+  /** {@code [x] -> [x]}: keeps {@code ~x} in local {@code notX}, for {@link #emitSign}. */
+  private static void emitComplement(CodeBuilder cb, Lane lane, int notX) {
     cb.dup();
     cb.getstatic(VECTOR_OPERATORS, "NOT", VO_UNARY);
     cb.invokevirtual(lane.vector, "lanewise", lane.integral().lanewiseUnary());
     cb.astore(notX);
-    cb.lload(args[0]);
-    cb.invokevirtual(lane.vector, "add", lane.lanewiseVI);               // [local]
-    for (int at = 1; at < args.length; at += 2) {
-      cb.aload(notX);
-      cb.lload(args[at]);
-      cb.invokevirtual(lane.vector, "add", lane.lanewiseVI);
-      cb.getstatic(VECTOR_OPERATORS, "ASHR", VO_BINARY);
-      lane.pushScalar(cb, Long.SIZE - 1);
-      cb.invokevirtual(lane.vector, "lanewise", lane.integral().lanewiseBinaryI());
-      cb.lload(args[at + 1]);                                            // [local, sign, delta]
-      cb.invokevirtual(lane.vector, "and", lane.lanewiseVI);
-      cb.invokevirtual(lane.vector, "add", lane.lanewiseVV);
-    }
+  }
+
+  /**
+   * Pushes the sign word of {@code at - (x + 1)}, which is -1 where {@code x} has reached
+   * {@code at} and 0 elsewhere, as long as that difference is a long:
+   * {@link #STEP_NO_MASK_MAX_SPAN}. {@code -(x + 1)} is {@code ~x}, in local {@code notX}. The
+   * threshold of a step to spare gives either word, so what is taken under it must be 0.
+   */
+  private static void emitSign(CodeBuilder cb, Lane lane, int notX, int at) {
+    cb.aload(notX);
+    cb.lload(at);
+    cb.invokevirtual(lane.vector, "add", lane.lanewiseVI);
+    emitSignWord(cb, lane);
+  }
+
+  /** {@code [v] -> [v >> 63]}: -1 in a negative lane and 0 in any other. */
+  private static void emitSignWord(CodeBuilder cb, Lane lane) {
+    cb.getstatic(VECTOR_OPERATORS, "ASHR", VO_BINARY);
+    lane.pushScalar(cb, Long.SIZE - 1);
+    cb.invokevirtual(lane.vector, "lanewise", lane.integral().lanewiseBinaryI());
+  }
+
+  /** {@code [sign] -> [value]}: the long in local {@code value} where the sign word is -1. */
+  private static void emitUnderSign(CodeBuilder cb, Lane lane, int value) {
+    cb.lload(value);
+    cb.invokevirtual(lane.vector, "and", lane.lanewiseVI);
   }
 
   /**
@@ -386,7 +403,12 @@ final class VarkaZoneLowering {
       cb.invokevirtual(lane.vector, "sub", lane.lanewiseVI);
       return;
     }
-    int local = vectorLocals(s, n)[0];
+    int[] tmp = vectorLocals(s, n);
+    if (noMask(analysis.options)) {
+      emitToInstantNoMask(cb, n, lane, tmp, args, s);
+      return;
+    }
+    int local = tmp[0];
     cb.dup();
     cb.astore(local);
     int width = VarkaBatchArgs.stepWidth(n);
@@ -404,6 +426,57 @@ final class VarkaZoneLowering {
       }
     }
     cb.invokevirtual(lane.vector, "sub", lane.lanewiseVV);
+  }
+
+  /**
+   * The steps of {@link #emitToInstant} with no mask, the local time on the stack. {@code EARLIER}
+   * takes each difference from the local time itself. {@code GAP_END} follows an offset and the end
+   * of the last gap reached, and both change under the one sign word of a step. The end starts at
+   * the least long and takes the differences between one end and the next, which
+   * {@link #emitPrepared} has made.
+   */
+  private static void emitToInstantNoMask(CodeBuilder cb, ToInstant n, Lane lane, int[] tmp,
+      int[] args, Slots s) {
+    int notLocal = tmp[0];
+    emitComplement(cb, lane, notLocal);
+    int width = VarkaBatchArgs.stepWidth(n);
+    switch (n.rule()) {
+      case EARLIER -> {
+        cb.lload(args[0]);
+        cb.invokevirtual(lane.vector, "sub", lane.lanewiseVI);           // [instant]
+        for (int at = 1; at < args.length; at += width) {
+          emitSign(cb, lane, notLocal, args[at]);
+          emitUnderSign(cb, lane, args[at + width - 1]);
+          cb.invokevirtual(lane.vector, "sub", lane.lanewiseVV);
+        }
+      }
+      case GAP_END -> {
+        int offset = tmp[1];
+        int end = tmp[2];
+        emitFirstOffset(cb, lane, args, s);
+        cb.astore(offset);
+        cb.aload(s.species(lane));
+        cb.loadConstant(Long.MIN_VALUE);
+        cb.invokestatic(lane.vector, "broadcast", lane.broadcast);
+        cb.astore(end);
+        for (int at = 1; at < args.length; at += width) {
+          emitSign(cb, lane, notLocal, args[at + 1]);
+          cb.dup();
+          emitUnderSign(cb, lane, args[at]);
+          cb.aload(end);
+          cb.invokevirtual(lane.vector, "add", lane.lanewiseVV);
+          cb.astore(end);
+          emitUnderSign(cb, lane, args[at + width - 1]);
+          cb.aload(offset);
+          cb.invokevirtual(lane.vector, "add", lane.lanewiseVV);
+          cb.astore(offset);
+        }
+        cb.aload(end);
+        cb.invokevirtual(lane.vector, "max", lane.lanewiseVV);
+        cb.aload(offset);
+        cb.invokevirtual(lane.vector, "sub", lane.lanewiseVV);
+      }
+    }
   }
 
   /**
@@ -428,6 +501,16 @@ final class VarkaZoneLowering {
       line(cb, analysis, n);
       cb.lload(args[0]);
       cb.invokevirtual(lane.vector, "sub", lane.lanewiseVI);
+    } else if (noMask(analysis.options)) {
+      int[] tmp = vectorLocals(s, n);
+      emitComplement(cb, lane, tmp[0]);
+      emitValue(cb, n.kept(), dense, analysis, s, computed);
+      line(cb, analysis, n);
+      cb.astore(tmp[1]);
+      emitOffsetNoMask(cb, n, lane, tmp[0], 0, args, s);
+      emitOffsetNoMask(cb, n, lane, tmp[0], 1, args, s);                 // [local, past, reached]
+      emitKeptChoice(cb, lane, tmp[1], tmp[2]);
+      cb.invokevirtual(lane.vector, "sub", lane.lanewiseVV);
     } else {
       int[] tmp = vectorLocals(s, n);
       cb.astore(tmp[0]);
@@ -459,14 +542,55 @@ final class VarkaZoneLowering {
       int[] args, Analysis analysis, Slots s) {
     int width = VarkaBatchArgs.stepWidth(n);
     String step = analysis.options.zoneStep() == ZoneStep.BLEND ? "blend" : "add";
-    cb.aload(s.species(lane));
-    cb.lload(args[0]);
-    cb.invokestatic(lane.vector, "broadcast", lane.broadcast);           // [offset]
+    emitFirstOffset(cb, lane, args, s);                                  // [offset]
     for (int at = 1; at < args.length; at += width) {
       cb.lload(args[at + width - 1]);
       emitReached(cb, lane, x, args[at + threshold]);                    // [offset, change, mask]
       cb.invokevirtual(lane.vector, step, lane.lanewiseVIMasked);
     }
+  }
+
+  /** As {@link #emitOffset}, with no mask, for the value whose complement is {@code notX}. */
+  private static void emitOffsetNoMask(CodeBuilder cb, Zoned n, Lane lane, int notX,
+      int threshold, int[] args, Slots s) {
+    int width = VarkaBatchArgs.stepWidth(n);
+    emitFirstOffset(cb, lane, args, s);
+    for (int at = 1; at < args.length; at += width) {
+      emitSign(cb, lane, notX, args[at + threshold]);
+      emitUnderSign(cb, lane, args[at + width - 1]);
+      cb.invokevirtual(lane.vector, "add", lane.lanewiseVV);
+    }
+  }
+
+  /**
+   * {@code [past, reached] -> [offset]}: {@code reached} where it is the offset in local
+   * {@code kept}, and {@code past} elsewhere. With {@code a} the exclusive or of the two compared,
+   * {@code a} or {@code -a} is negative exactly where {@code a} is not 0, whatever long the kept
+   * offset is. Local {@code later} is scratch.
+   */
+  private static void emitKeptChoice(CodeBuilder cb, Lane lane, int kept, int later) {
+    cb.dup();
+    cb.astore(later);
+    cb.invokevirtual(lane.vector, "sub", lane.lanewiseVV);
+    cb.aload(later);
+    cb.getstatic(VECTOR_OPERATORS, "XOR", VO_ASSOCIATIVE);
+    cb.aload(kept);
+    cb.invokevirtual(lane.vector, "lanewise", lane.integral().lanewiseBinaryV());
+    cb.dup();
+    cb.getstatic(VECTOR_OPERATORS, "NEG", VO_UNARY);
+    cb.invokevirtual(lane.vector, "lanewise", lane.integral().lanewiseUnary());
+    cb.invokevirtual(lane.vector, "or", lane.lanewiseVV);
+    emitSignWord(cb, lane);                                              // [past - later, differs]
+    cb.invokevirtual(lane.vector, "and", lane.lanewiseVV);
+    cb.aload(later);
+    cb.invokevirtual(lane.vector, "add", lane.lanewiseVV);
+  }
+
+  /** Pushes the batch's first offset in every lane. */
+  private static void emitFirstOffset(CodeBuilder cb, Lane lane, int[] args, Slots s) {
+    cb.aload(s.species(lane));
+    cb.lload(args[0]);
+    cb.invokestatic(lane.vector, "broadcast", lane.broadcast);
   }
 
   /** Where the validity word of {@code node} is. */
@@ -508,25 +632,64 @@ final class VarkaZoneLowering {
    * Turns argument {@code k} of {@code node}'s program, on the stack, into what the lowering
    * reads from {@code locals[k]}, the arguments before it being in their locals already. A blend
    * needs the offset after a change, and the program holds the difference the change makes, so a
-   * running sum is taken here, once a call of the body. Everything else is read as it is, the
-   * differences of a step with no mask included.
+   * running sum is taken here, once a call of the body. A step with no mask takes the differences
+   * as they are, and those between the ends of the windows where the lowering follows an end, which
+   * are made when the last argument is in. Everything else is read as it is.
    */
   static void emitPrepared(CodeBuilder cb, Zoned node, int k, int[] locals,
       VarkaEmitOptions options) {
     int width = VarkaBatchArgs.stepWidth(node);
     boolean difference = k > 0 && k % width == 0;
-    if (difference && options.zoneStep() == ZoneStep.BLEND && !noMask(node, options)) {
+    if (noMask(options)) {
+      if (k > 0 && k == locals.length - 1 && node instanceof ToInstant n
+          && n.rule() == ToInstant.Resolve.GAP_END) {
+        emitEndDifferences(cb, width, locals);
+      }
+    } else if (difference && options.zoneStep() == ZoneStep.BLEND) {
       cb.lload(locals[k - width]);
       cb.ladd();
     }
   }
 
   /**
-   * How many vector locals {@code node} takes under {@code form}: its operand, which it compares
-   * with every step or with its bucket's change; the kept offset of a node that has one; and, for a
-   * node that reads both ends of a window in a table, the two offsets and the window's end.
+   * Turns the first argument of each step, the end of its window, into the end less the one before
+   * it, and the first into itself less the least long; both wrap, and so does the sum that undoes
+   * them. It goes from the last step to the first, so that each reads an end not yet replaced. A
+   * step to spare gets 0, as a lane may well take what stands under its sign word
+   * ({@link #emitSign}).
    */
-  static int vectorLocalCount(Zoned node, ZoneForm form) {
+  private static void emitEndDifferences(CodeBuilder cb, int width, int[] locals) {
+    for (int at = locals.length - width; at > 0; at -= width) {
+      Label spare = cb.newLabel();
+      Label store = cb.newLabel();
+      cb.lload(locals[at]);
+      cb.loadConstant(VarkaBatchArgs.NEVER);
+      cb.lcmp();
+      cb.ifeq(spare);
+      cb.lload(locals[at]);
+      if (at == 1) {
+        cb.loadConstant(Long.MIN_VALUE);
+      } else {
+        cb.lload(locals[at - width]);
+      }
+      cb.lsub();
+      cb.goto_(store);
+      cb.labelBinding(spare);
+      cb.loadConstant(0L);
+      cb.labelBinding(store);
+      cb.lstore(locals[at]);
+    }
+  }
+
+  /**
+   * How many vector locals {@code node} takes under {@code options}: its operand, which it compares
+   * with every step or with its bucket's change; the kept offset of a node that has one; and, for a
+   * node that reads both ends of a window in a table, the two offsets and the window's end. Steps
+   * with no mask keep the operand's complement in its place. Beside it a gap's end keeps the offset
+   * and the end, and a kept offset the later of the two it chooses between.
+   */
+  static int vectorLocalCount(Zoned node, VarkaEmitOptions options) {
+    ZoneForm form = VarkaZoneLadder.emitted(options);
     if (form == ZoneForm.TABLE) {
       return switch (node) {
         case ToLocal _ -> 1;
@@ -541,8 +704,12 @@ final class VarkaZoneLowering {
       return 0;
     }
     return switch (node) {
-      case ToLocal _, ToInstant _ -> 1;
-      case ToInstantKept _ -> 2;
+      case ToLocal _ -> 1;
+      case ToInstant n -> switch (n.rule()) {
+        case EARLIER -> 1;
+        case GAP_END -> noMask(options) ? 3 : 1;
+      };
+      case ToInstantKept _ -> noMask(options) ? 3 : 2;
     };
   }
 
@@ -570,9 +737,19 @@ final class VarkaZoneLowering {
     if (steps == 0) {
       return 1;
     }
-    if (noMask(node, options)) {
-      // The complement and the first offset, then a step's add, shift, AND and add.
-      return 2 + 4 * steps;
+    if (noMask(options)) {
+      return switch (node) {
+        // The complement and the first offset, then a step's add, shift, AND and add.
+        case ToLocal _ -> 2 + 4 * steps;
+        case ToInstant n -> switch (n.rule()) {
+          case EARLIER -> 2 + 4 * steps;
+          // The complement and two broadcasts, a step's add, shift and two ANDs and adds, and then
+          // the maximum and the subtraction.
+          case GAP_END -> 3 + 6 * steps + 2;
+        };
+        // The complement, two offsets, the choice between them, and the subtraction.
+        case ToInstantKept _ -> 1 + 2 * (1 + 4 * steps) + 7 + 1;
+      };
     }
     int offset = 1 + 2 * steps;
     return switch (node) {

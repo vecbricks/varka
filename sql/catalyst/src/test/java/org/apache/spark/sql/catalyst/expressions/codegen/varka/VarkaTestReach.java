@@ -98,6 +98,7 @@ public final class VarkaTestReach {
         "changes the sessions' cached batches, not an option");
     full.put("exactRefusalStatus", "read by the evaluator as it runs a kernel, not only emitted");
     full.put("zoneForm", "read by the evaluator as it runs, to take a rung or to decline a batch");
+    full.put("zoneStepMask", "read by the evaluator too, for the last rung it takes at two lanes");
     full.put("denseValidityOnce=false,validityByBitmap=false,validityOrFirst=false",
         "sets three options at once, so a test's pin of one could hide the others' effect");
     return Map.copyOf(full);

@@ -426,7 +426,8 @@ public abstract class VarkaEvaluatorBase {
               .map(form -> new Kernel(emitOptions.withZoneForm(form)))
               .toArray(Kernel[]::new);
           current = kernels[0];
-          widest = VarkaZoneLadder.widest(sessionEmit.declineTwoLaneConditions());
+          widest = VarkaZoneLadder.widest(
+              sessionEmit.declineTwoLaneConditions() && emitOptions.zoneStepMask());
         }
       }
       planResolved = true;
