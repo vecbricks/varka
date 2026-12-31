@@ -181,7 +181,6 @@ public final class VarkaIntDivideCompiledSuite {
   }
 
   @Test
-  @Tag(VarkaSuite.C2_CODE)
   @DisplayName("the compiled check fails a kernel that answers a zero divisor FAIL must decline")
   public void compiledCheckCatchesAMissedZero() {
     assumeC2();

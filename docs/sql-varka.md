@@ -260,8 +260,10 @@ widens to a sub-day interval and becomes timestamp arithmetic instead:
   ANSI `Long.MIN_VALUE DIV -1` declines the batch as well. On an x86 host whose
   64-bit vectors have two lanes, a `BIGINT` division by a column stays on the row
   engine, and so does one by a literal that is not a power of two, unless the
-  dividend is known to be below `2^52` and the CPU has AVX512DQ. The 64-bit,
-  narrow and floating arithmetic are families of their own (What fuses, by type).
+  dividend is known to be below `2^52` and the CPU has AVX512DQ. Under ANSI a
+  `DIV` of two `INT`, `SMALLINT` or `TINYINT` columns stays there too, since its
+  answer is a `BIGINT`, and so does `l DIV -1`. The 64-bit, narrow and floating
+  arithmetic are families of their own (What fuses, by type).
 * Common subtrees shared *across* outputs are computed once per lane group
   (DAG-CSE), which no per-row engine can keep in a vector register.
 

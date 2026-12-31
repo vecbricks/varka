@@ -30,7 +30,9 @@ import java.util.Set;
  * is not a literal) and a {@code TIMESTAMP_NTZ} cast to a {@code TIME} below microsecond precision
  * (VARKA-709), and a day-time interval cast to {@code BIGINT} at a sub-day end field (VARKA-729),
  * and the forms of VARKA-798 ({@code signum} of a {@code DOUBLE}, the ANSI cast of a {@code DOUBLE}
- * to {@code INT}, {@code ym * x}, {@code dt / x} and {@code dt * x} at level 3) - are refused on
+ * to {@code INT}, {@code ym * x}, {@code dt / x} and {@code dt * x} at level 3), and the
+ * {@code BIGINT} divisions of row 30, with others that {@code DeclineSink.declinesTwoLaneChecks}
+ * lists in full - are refused on
  * an x86 host whose 64-bit species have two lanes or fewer (VARKA-503,
  * {@link VarkaKernelPlan#admit}). Neither setting is an emit option - neither changes how a tree
  * is emitted, only which trees are built:
@@ -49,7 +51,8 @@ import java.util.Set;
  *        reciprocal's denominator is not a power of two, {@code make_timestamp_ntz} over a date
  *        that is not a literal) and a {@code TIMESTAMP_NTZ} cast to a {@code TIME} below
  *        microsecond precision (VARKA-709), and a day-time interval cast to {@code BIGINT} at a
- *        sub-day end field (VARKA-729), and the forms of VARKA-798, are left to the row engine;
+ *        sub-day end field (VARKA-729), and the forms of VARKA-798 and of row 30, are left to
+ *        the row engine;
  *        the projection compile reads the checks through
  *        {@code DeclineSink.declinesTwoLaneChecks}, and the math compiler, which keeps the
  *        per-lane call of each ported function under its {@code mathPort*} flag

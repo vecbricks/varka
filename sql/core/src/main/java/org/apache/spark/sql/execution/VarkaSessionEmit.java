@@ -287,11 +287,13 @@ public record VarkaSessionEmit(
       LOG.warn("Varka could not read this JVM's CPU features (" + host.failure() + "), so "
           + "spark.sql.codegen.varka.emit.useAVX=-2 keeps the emitter's default level: a 64-bit "
           + "constant division keeps the conversion form, which falls back to Java on a CPU "
-          + "without AVX512DQ, and a BIGINT cast to FLOAT or DOUBLE declines. The likely cause "
+          + "without AVX512DQ, and a BIGINT cast to FLOAT or DOUBLE and a BIGINT division by a "
+          + "column decline. The likely cause "
           + "is a JVM started without "
           + "--add-exports=java.base/jdk.internal.vm.vector=ALL-UNNAMED, which Spark's launcher "
           + "adds. An explicit level fuses those casts without the read: 2 by their exact AVX2 "
-          + "forms, with the magic division, and 3 as one instruction on a CPU with AVX512DQ.");
+          + "forms, with the magic division, and 3 as one instruction on a CPU with AVX512DQ. "
+          + "Only 3 fuses the division by a column.");
     }
     if (host.conversionsFallBack()) {
       return host.longBits() >= MAGIC_MIN_LONG_BITS

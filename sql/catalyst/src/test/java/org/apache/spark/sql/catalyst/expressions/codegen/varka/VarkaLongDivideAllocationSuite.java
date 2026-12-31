@@ -100,9 +100,9 @@ public final class VarkaLongDivideAllocationSuite {
       boolean compiled = false;
       while (least >= (long) CALLS * ROWS
           && (!compiled || System.nanoTime() - start < nanos)) {
+        compiled = compiledByC2(loaded.kernel().getClass().getName());
         assertTrue(compiled || System.nanoTime() - start < COMPILE_NANOS,
             "C2 compiled no method of the kernel in time");
-        compiled = compiledByC2(loaded.kernel().getClass().getName());
         long before = VarkaAllocationSampler.allocatedBytes();
         for (int i = 0; i < CALLS; i++) {
           assertEquals(0, loaded.kernel().run(src, srcValidity, nullCount, dst, dstValidity,

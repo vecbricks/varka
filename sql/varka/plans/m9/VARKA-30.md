@@ -576,9 +576,12 @@ The constant forms are deeper than the one `IntDivide` they replace: 3 levels fo
 `pmod(pmod(i, -7), -5) + l`, can pass the automatic chain cap and stay on the row engine
 (29 December 2026, from the review; accepted, since the nesting is rare and the answers stay right).
 
-Owed: the generated files (`coverage.json`, the docs blocks, `VARKA-612-refused.txt`), the census's
-curated claims (`%`, `mod`, `pmod`, `try_mod` fused for `byte`, `short` and `int`, `div` for the
-three as derived), which wait for `coverage.json`, the four opt-in `SMALLINT` sweeps' times, the
+The census claims `%`, `mod`, `pmod` and `try_mod` for `byte`, `short`, `int` and in part `bigint`,
+and `div` for `bigint` alone, in part: Spark casts the operands of `div` to `BIGINT`, so its narrow
+forms are no cells of the census.
+
+Owed: the generated files (`coverage.json`, the docs blocks, `VARKA-612-refused.txt`), the four
+opt-in `SMALLINT` sweeps' times, the
 baseline's results files, `VarkaIntegralDivisionBenchmark`, `int_divide.smt2`, the cost refit, a
 fuzz-grammar draw and 30b.
 

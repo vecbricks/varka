@@ -3996,7 +3996,9 @@ object SQLConf {
         " nulls on overflow, declines too, its overflow test being a 64-bit vector mask; the" +
         " LEGACY forms stay fused. A BIGINT div, % or pmod by a column declines in every mode," +
         " and by a literal that is not a power of two unless its dividend is known to be below" +
-        " 2^52 at emit level 3. The day-time interval forms measured slower there decline" +
+        " 2^52 at emit level 3. An ANSI div of two INT, SMALLINT or TINYINT columns declines" +
+        " too, its BIGINT answer driving the kernel at the 64-bit lane." +
+        " The day-time interval forms measured slower there decline" +
         " too: the checked sum, difference, abs and product, the quotient by a literal whose" +
         " reciprocal's denominator is not a power of two (dt / 24, dt / 1.5), and" +
         " make_timestamp_ntz over a date that is not a literal; a TIMESTAMP_NTZ cast to a TIME" +
