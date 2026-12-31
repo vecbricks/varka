@@ -351,7 +351,7 @@ public final class VarkaZoneTableSuite {
    * where it is not null. The kernel runs in each form of {@link ZoneIndex}, whose rows are
    * asserted to be the same.
    */
-  private static List<long[]> run(VarkaEmitOptions options, List<VarkaVectorIR> roots,
+  static List<long[]> run(VarkaEmitOptions options, List<VarkaVectorIR> roots,
       int numLiterals, int[] ints, long[] args, IntPredicate isNull, long[]... columns) {
     List<long[]> spilled = runForm(options.withZoneIndex(ZoneIndex.SPILL), roots, numLiterals,
         ints, args, isNull, columns);
