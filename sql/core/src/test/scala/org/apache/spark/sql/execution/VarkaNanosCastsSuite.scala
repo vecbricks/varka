@@ -15,7 +15,6 @@
  * limitations under the License.
  */
 package org.apache.spark.sql.execution
-package org.apache.spark.sql.execution
 
 /** The casts of a nanosecond timestamp against the row engine. */
 class VarkaNanosCastsSuite extends VarkaNanosTable {
