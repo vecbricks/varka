@@ -375,6 +375,40 @@ Part h is merged (#2595), and its run came before the kernels. Its section of
 `time_bucket(INTERVAL '1' DAY, ts@)` was listed `NONE` there: with this part it is `WHOLE`, and
 `NONE` where the session refuses two-lane conditions.
 
+**Part h has its run** (30 December 2026, EPYC 7763, runs 52706583841 at 256 bits and 52706591126 at
+128, commit `557c37f5f0d`). The fourteen sections are added to
+`VarkaTimestampFieldsBaselineBenchmark-jdk25-runner-epyc7763-results.txt` and its `-128bit` file, and
+every older section is as it was. Those 88 are of commit `eed9974aede` (26 December 2026), runs
+51864198044 at 256 bits and 51865019649 at 128, which the provenance files no longer name. ns a row,
+the row path first:
+
+| section | 256 bits | 256, one in ten null | 128 bits | 128, one in ten null |
+| :--- | ---: | ---: | ---: | ---: |
+| `datediff(ts, ts2)` | 174.1, 19.7 | 159.2, 13.3 | 159.2, 166.0 | 144.8, 197.3 |
+| `date_add(ts, 1)` | 98.2, 9.6 | 90.9, 9.6 | 92.0, 102.6 | 90.2, 119.3 |
+| `minute(t)` of a `TIME` | 43.6, 9.5 | 43.2, 9.0 | 44.3, 59.0 | 44.5, 58.5 |
+| `second(t)` of a `TIME` | 43.4, 9.3 | 43.2, 11.7 | 43.9, 58.5 | 44.2, 58.2 |
+
+`extract(SECOND FROM ts)`, `time_bucket(INTERVAL '1' DAY, ts)` and `add_months(ts, 1)` did not fuse
+at that commit, so their sections are the baseline: both arms are the row path.
+
+- **Prediction 4 holds for two of its three.** `datediff` is 8.8 and 12.0 times the row path,
+  `date_add` 10.3 and 9.5 times. `datediff` gains most in time saved, but in ratio only with nulls.
+  `add_months` waits for a run at a commit where it fuses.
+- **Prediction 5 fell.** `minute` and `second` of a `TIME` are a third slower than the row path at
+  128 bits, not within a tenth. By its own rule they decline at two lanes without AVX512DQ. That is
+  not built. It replaces "left alone" of the follow-up above, which had no row path to go by.
+- **Prediction 3 fell for the day arithmetic too.** `datediff` and `date_add` of a `TIMESTAMP` are
+  slower at 128 bits by 36 and 32 per cent with nulls. Without them they read 4 and 12 per cent
+  slower, which one run cannot tell from level. By its rule they decline by name, as `minute` and
+  `second` do: on an x86 host of two 64-bit lanes without AVX512DQ. That is not built.
+- **A host with AVX512DQ keeps them.** The other fields that read a local date have not been timed at
+  128 bits on the EPYC 7763 since they fused. On a Xeon 6975P-C at 128 bits (run 52702480839)
+  `dayofweek(ts)` takes 40.9 ns a row against 88.2 and `weekday(ts)` 40.7 against 82.0.
+- **The census does not move.** `minute` and `second` kept their plain `ltz` when they took that
+  decline, since it is of a host and not of a form. The same for `datediff`, `date_diff`,
+  `date_add`, `dateadd` and `date_sub` leaves G1's count as it is.
+
 ## 10. Questions for the owner or the lead
 
 1. **Teach `dev/varka_fanout.py` the `~` mark?** Settled, 29 December 2026: yes, before card a.
