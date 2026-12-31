@@ -593,8 +593,9 @@ closes the fuzz-grammar draw that the parts above owe, and two gaps beside it:
   time in four, and each body's status is then held to the guards' verdict. A model of the draw
   puts the batches answered at about nine in ten of those emitted; the test prints the count.
 - `VarkaCompiledCheck`'s `quiet-guard` history puts a 0 in the divisor's column of a `FAIL`
-  division, and `VarkaEmitterIntDivideSuite` runs C2 code warmed on other values into a zero
-  divisor and `Integer.MIN_VALUE` by -1, for each kind.
+  division, and `VarkaIntDivideCompiledSuite` runs C2 code warmed on other values into a zero
+  divisor and `Integer.MIN_VALUE` by -1, for each kind. It has a JVM of its own, since C2 boxes
+  vectors once a JVM has met a second species, and it is cancelled where no try reaches C2's code.
 - The reach report names the two routes of a division by a value (`DIVIDE_VALUE_DOUBLE`,
   `DIVIDE_VALUE_FLOAT`). The reach reports and `emitter.md` are generated and owed.
 
