@@ -112,6 +112,8 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Div
 import org.apache.spark.sql.catalyst.expressions.objects.StaticInvoke;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChrono;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDerivedKind;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.CheckedIntMultiply;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.IntervalFault;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaErrors;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaFamily;
@@ -2258,7 +2260,9 @@ final class VarkaNodeCompiler {
    * can drift. A checked operation whose operands' bounds rule out overflow needs no check at all
    * and emits as {@code WRAP}, fewer ops. A checked int {@code *} that keeps its check fuses with
    * it when it is Spark's {@code Multiply} or {@code try_multiply}: the emitter tests the product's
-   * high word, which it takes from long lanes (VARKA-95). An interval product keeps its check and
+   * high word, which it takes from long lanes (VARKA-95), or, as {@link
+   * VarkaEmitOptions#checkedIntMultiply} says, the product is computed and guarded on the long
+   * lane. An interval product keeps its check and
    * declines, as does a checked bigint {@code *}, whose test would need a 128-bit product
    * (row 104); a declining entry rolls {@code literals} back to {@code mark}, so it leaves no slot
    * behind.
@@ -2299,6 +2303,18 @@ final class VarkaNodeCompiler {
               + "product, VARKA-104.md 3.3)"
           : "checked year-month interval multiply whose operands do not rule out overflow "
               + "(only an int * has the high-word test, VARKA-95.md decision 5)", whole);
+    }
+    VarkaEmitOptions options = sink.options();
+    if (op == IntOp.MUL && overflow != Overflow.WRAP && intProduct
+        && options.checkedIntMultiply() == CheckedIntMultiply.LONG_TREE
+        && options.checkIntOverflow()) {
+      // The product of two ints is a long, so on the long lane it wraps nowhere and the guard
+      // alone is the check: it declines the batch, or nulls the lane, where multiplyExact raises.
+      // The guard does not read checkIntOverflow, so with that off the checked node is built.
+      VarkaVectorIR product = new IntArith(IntOp.MUL, Overflow.WRAP,
+          new WidenLane(x, LaneType.LONG), new WidenLane(y, LaneType.LONG));
+      return Optional.of(new NarrowLane(
+          new GuardedRange(product, Integer.MIN_VALUE, Integer.MAX_VALUE, overflow)));
     }
     return Optional.of(new IntArith(op, overflow, x, y));
   }

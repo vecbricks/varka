@@ -112,6 +112,7 @@ final class VarkaProofFiles {
     files.put("narrow_deferred.smt2", narrowDeferred());
     files.put("ym_divide.smt2", ymDivide());
     files.put("dt_arith.smt2", dtArith());
+    files.put("int_checked_multiply.smt2", intCheckedMultiply());
     files.put("decimal_slot.smt2", decimalSlot());
     files.put("decimal64.smt2", decimal64());
     files.put("decimal_scale.smt2", decimalScale());
@@ -4042,6 +4043,55 @@ final class VarkaProofFiles {
   // The interval products by an integral literal, a range guard and a wrapping multiply
   // (VARKA-103).
   // -----------------------------------------------------------------------------------------
+
+  /**
+   * {@code int_checked_multiply.smt2}: the overflow test of each form of a checked int multiply
+   * ({@code VarkaEmitOptions.CheckedIntMultiply}, VARKA-95 2.2) is exact, and its value is the
+   * product.
+   */
+  static String intCheckedMultiply() {
+    var out = new StringBuilder(LICENSE);
+    out.append("""
+        ; The checked int multiply (VARKA-95 2.2). Math.multiplyExact raises where the product of
+        ; two ints is no int. Both forms read the product at 64 bits, where the first check shows
+        ; it is exact; the rest are over any p in the products' range. Per lane,
+        ;
+        ;   HALVES      hi = L2I(p >>> 32), lo = x * y on the int lane, overflow: hi != lo >> 31
+        ;   LONG_TREE   the guard MIN <= p <= MAX on the long lane, then L2I(p)
+        """);
+    // ALL rather than QF_NIA: every claim but the first is linear in p.
+    out.append(rendered("ALL"));
+    out.append("""
+
+        (declare-const x Int)
+        (declare-const y Int)
+        (declare-const p Int)
+        (define-fun mul.lo () Int (jint.wrap p))
+        (define-fun mul.hi () Int (l2i (jlong.ushr p 32)))
+        """);
+    check(out, "the product of two ints is within 2^62, so a long holds it", "unsat",
+        List.of("(assert (and (jint.in x) (jint.in y)))",
+            "(assert (not (and (<= (- 4611686018427387904) (* x y))"
+                + " (<= (* x y) 4611686018427387904))))"));
+    out.append("""
+
+        (push 1)
+        (assert (and (<= (- 4611686018427387904) p) (<= p 4611686018427387904)))
+        """);
+    check(out, "HALVES: the high word differs from the low word's sign exactly where p is no int",
+        "unsat", List.of("(assert (= (= mul.hi (jint.shr mul.lo 31)) (not (jint.in p))))"));
+    check(out, "HALVES: with a logical shift of the low word a product that fits is refused",
+        "sat", List.of("(assert (jint.in p))",
+            "(assert (not (= mul.hi (jint.ushr mul.lo 31))))"));
+    check(out, "HALVES: the high word against zero refuses a product that fits", "sat",
+        List.of("(assert (jint.in p))", "(assert (not (= mul.hi 0)))"));
+    check(out, "both forms give p where it is an int", "unsat",
+        List.of("(assert (jint.in p))", "(assert (not (and (= mul.lo p) (= (l2i p) p))))"));
+    check(out, "with no guard the narrowed product is wrong", "sat",
+        List.of("(assert (not (= (l2i p) p)))"));
+    out.append("(pop 1)\n");
+    return out.toString();
+  }
 
   /**
    * The literal factors {@code dt_arith.smt2} proves the day-time product's guard for: those the

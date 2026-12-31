@@ -770,6 +770,10 @@ import com.sun.management.HotSpotDiagnosticMXBean;
  *        are the same. {@link LongDivide#CORRECTED}, the default, has the host's level choose
  *        between two forms, and on an x86 host with no AVX-512DQ C2 compiles neither to vector
  *        instructions at two 64-bit lanes. The int lane is unaffected.
+ * @param checkedIntMultiply which tree the compiler builds for Spark's int {@code *} or
+ *        {@code try_multiply} whose operands' bounds do not rule out overflow (VARKA-95): see
+ *        {@link CheckedIntMultiply}. The answers are the same. {@link CheckedIntMultiply#HALVES},
+ *        the default, keeps the kernel on the int lane; which form is faster is not measured yet
  * @param mathPortSin whether the compiler builds {@code sin} as Intel's port,
  *        {@code VarkaMathPort.sin}: {@code s_sin.S}'s sequence as IR nodes, the lanes at or above
  *        90112, NaN and the infinities finished by the per-lane call (VARKA-774). {@code
@@ -892,6 +896,7 @@ public record VarkaEmitOptions(
     boolean stripCalls,
     TableLookupForm tableLookup,
     LongDivide longDivide,
+    CheckedIntMultiply checkedIntMultiply,
     boolean mathPortSin,
     boolean mathPortCos,
     ZoneForm zoneForm,
@@ -1012,6 +1017,17 @@ public record VarkaEmitOptions(
    * convert, which C2 compiles to one only with AVX-512DQ.
    */
   public enum LongDivide { CORRECTED, HALF_FIRST }
+
+  /**
+   * The checked int multiply's form ({@link VarkaEmitOptions#checkedIntMultiply}). Both read the
+   * product at 64 bits, where it is exact. {@link #HALVES} is a checked {@code IntArith}: the
+   * emitter multiplies on the int lane and compares the product's high word, taken from long lanes
+   * one half of the operands at a time, with the low word's sign. {@link #LONG_TREE} is a tree of
+   * other nodes: the operands widened, their product guarded to the ints on the long lane and
+   * narrowed, so the whole kernel runs at the long lane. With {@link #checkIntOverflow} off the
+   * compiler builds {@link #HALVES}'s node under either value, which then wraps.
+   */
+  public enum CheckedIntMultiply { HALVES, LONG_TREE }
 
   /**
    * How many changes of a zone's offset a kernel's zone nodes follow inside one batch
@@ -1352,6 +1368,7 @@ public record VarkaEmitOptions(
       .stripCalls(true)
       .tableLookup(TableLookupForm.AUTO)
       .longDivide(LongDivide.CORRECTED)
+      .checkedIntMultiply(CheckedIntMultiply.HALVES)
       .mathPortSin(true)
       .mathPortCos(true)
       .zoneForm(ZoneForm.LADDER)
@@ -1418,6 +1435,9 @@ public record VarkaEmitOptions(
     }
     if (longDivide == null) {
       throw VarkaErrors.illegalArgument("longDivide must not be null");
+    }
+    if (checkedIntMultiply == null) {
+      throw VarkaErrors.illegalArgument("checkedIntMultiply must not be null");
     }
     if (zoneForm == null) {
       throw VarkaErrors.illegalArgument("zoneForm must not be null");
@@ -1548,6 +1568,7 @@ public record VarkaEmitOptions(
       b.stripCalls = stripCalls;
       b.tableLookup = tableLookup;
       b.longDivide = longDivide;
+      b.checkedIntMultiply = checkedIntMultiply;
       b.mathPortSin = mathPortSin;
       b.mathPortCos = mathPortCos;
       b.zoneForm = zoneForm;
@@ -1645,6 +1666,7 @@ public record VarkaEmitOptions(
     private boolean stripCalls;
     private TableLookupForm tableLookup;
     private LongDivide longDivide;
+    private CheckedIntMultiply checkedIntMultiply;
     private boolean mathPortSin;
     private boolean mathPortCos;
     private ZoneForm zoneForm;
@@ -2085,6 +2107,11 @@ public record VarkaEmitOptions(
       return this;
     }
 
+    public Builder checkedIntMultiply(CheckedIntMultiply form) {
+      this.checkedIntMultiply = form;
+      return this;
+    }
+
     public Builder mathPortSin(boolean port) {
       this.mathPortSin = port;
       return this;
@@ -2203,6 +2230,7 @@ public record VarkaEmitOptions(
           stripCalls,
           tableLookup,
           longDivide,
+          checkedIntMultiply,
           mathPortSin,
           mathPortCos,
           zoneForm,
@@ -2584,6 +2612,11 @@ public record VarkaEmitOptions(
   /** How every long-lane {@code ConstDivide} is written ({@link #longDivide}). */
   public VarkaEmitOptions withLongDivide(LongDivide form) {
     return toBuilder().longDivide(form).build();
+  }
+
+  /** The tree of a checked int multiply ({@link #checkedIntMultiply}). */
+  public VarkaEmitOptions withCheckedIntMultiply(CheckedIntMultiply form) {
+    return toBuilder().checkedIntMultiply(form).build();
   }
 
   /** Whether the compiler builds {@code sin} as its port ({@link #mathPortSin}). */

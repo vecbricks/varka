@@ -150,6 +150,8 @@ class VarkaEmitOptionSuite extends SparkFunSuite with VarkaTestWatchdog {
     assert(reasonOf("longDivide") === Reason.MACHINE)
     assert(VarkaEmitOption.drawnInGeneral(VarkaEmitOption.named("longDivide")))
     assert(!VarkaEmitOptions.DEFAULTS.canonical().contains("longDivide"))
+    // A checked int multiply's tree (VARKA-95): the compiler's choice, silent at the default.
+    assert(!VarkaEmitOptions.DEFAULTS.canonical().contains("checkedIntMultiply"))
     assert(table.filter(_.reason == Reason.KNOB).map(_.name) ===
       Seq(
         "groupBudget",
@@ -204,6 +206,7 @@ class VarkaEmitOptionSuite extends SparkFunSuite with VarkaTestWatchdog {
         "decimalWideMulLow" -> classOf[VarkaDecimalNodes.WideMul],
         "decimalSignWord" -> classOf[VarkaDecimalNodes.WideMul],
         "tableLookup" -> classOf[VarkaMathNodes.TableLookup],
+        "checkedIntMultiply" -> classOf[VarkaIntNodes.IntArith],
         "mathPortSin" -> classOf[VarkaMathNodes.MathUnary],
         "mathPortCos" -> classOf[VarkaMathNodes.MathUnary],
         "zoneForm" -> classOf[VarkaVectorIR.Zoned],
@@ -240,6 +243,7 @@ class VarkaEmitOptionSuite extends SparkFunSuite with VarkaTestWatchdog {
       "decimalWideMulLow",
       "decimalSignWord",
       "tableLookup",
+      "checkedIntMultiply",
       "zoneForm",
       "zoneStep",
       "zoneIndex",
@@ -258,6 +262,9 @@ class VarkaEmitOptionSuite extends SparkFunSuite with VarkaTestWatchdog {
         "zoneStep=MASKED_ADD",
         "zoneIndex=SPILL",
         "zoneStepMask=false"))
+    // The other tree of a checked int multiply (VARKA-95).
+    assert(VarkaMatrixRuns.configurations().asScala.filter(_.startsWith("checkedInt")) ===
+      Seq("checkedIntMultiply=LONG_TREE"))
     // And the form of a long division (VARKA-699).
     assert(VarkaMatrixRuns.configurations().asScala.filter(_.startsWith("longDivide")) ===
       Seq("longDivide=HALF_FIRST"))
