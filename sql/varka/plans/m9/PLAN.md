@@ -777,9 +777,9 @@ rate and safety rest on (G5).
 
 Sizes are the house's small, medium and large. A row opens **Filed** and has no plan file until
 its first pull request. Whoever takes a row says so on its issue before starting, the owner
-included, so that no row is built twice. Rows 667 to 669 and 672 to 674 are fan-out rows: one
-row a family, one part a pull request, two to four sibling entries a part, each part from a
-generated plan.
+included, so that no row is built twice. Rows 667 to 669, 672 to 674 and part c of 873 are
+fan-out rows: one row a family, one part a pull request, two to four sibling entries a part, each
+part from a generated plan.
 
 The table is one file a row under `rows/`, named by the row's number; `dev/varka_plan_rows.py table` prints it and `row <n>` prints one row.
 
@@ -793,7 +793,7 @@ The table is one file a row under `rows/`, named by the row's number; `dev/varka
 | G2 every zone | 679, 678, 657, 684, 686, 693, and the tests of 668 to 671 |
 | G3 remaining features | 30, 89, 95, 103, 664 to 666, 672, 873 for the two parts 672 left, and 681 for the upstream they wait on (351, 364 and 366 moved to milestone 10 on 21 December 2026) |
 | G4 nanoseconds | 660 to 662, 673 to 675, 681 and 699 |
-| G5 delivery from task plans (cheaper models until 29 December 2026, decision 3) | 653, 696, 658, 659, 590, the fan-out rows (667 to 669 and 672 to 674), the library's functions (679), and 642 and 646 under them; 801 to 805, from the review at milestone 8's close; 807 and 808; 810 |
+| G5 delivery from task plans (cheaper models until 29 December 2026, decision 3) | 653, 696, 658, 659, 590, the fan-out rows (667 to 669, 672 to 674 and part c of 873), the library's functions (679), and 642 and 646 under them; 801 to 805, from the review at milestone 8's close; 807 and 808; 810 |
 | G6 the posts | 869 (`TIMESTAMP` with microseconds), 676 (the nanosecond timestamps, at the end) |
 | G7 speed | 655, 678, 657, 685 to 687, 689, 691, 692, 680, 712 for the Arm host's answers, 713 for the two-lane shapes' speed on Arm, 870 for the copy a filter makes of 8-byte columns, 871 and 872 for the handover of a projection's rows, and a benchmark section in every `TIMESTAMP_LTZ` row |
 
