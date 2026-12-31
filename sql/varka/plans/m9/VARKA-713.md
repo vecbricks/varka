@@ -203,7 +203,9 @@ when the reading asks for it, and none is built here.
 | a section `loss` | `win`, `clear` or `tie` | No decline: the V2 decides (question 3, answered), and the shape loses on the free runner alone, not on the host Spark users rent. A note in the class's javadoc says so; a decline by CPU part would need a key no Varka code has. |
 | any | `loss` on a shape the N2 scored `win` or `clear` | The same as row 3, read on the V2 alone: a later row declines it on aarch64, since the V2 decides (question 3). |
 
-*31 December 2026:* the second column is read on the Neoverse V3 (3.2).
+*31 December 2026:* the second column is read on the Neoverse V3 (3.2), which decides by the owner's
+word. The reason that the fourth line gives, the host Spark users rent, is the V2's and was not
+carried over.
 
 A family is the reason that declines a section on x86: one of `TWO_LANE_CONDITION_REASON`,
 `TWO_LANE_DECIMAL_VALUE_REASON`, `TWO_LANE_DECIMAL_PAIR_OUTPUT_REASON`, `TWO_LANE_CHECK_REASON`,
@@ -236,7 +238,7 @@ None: no emitted code changes.
 | `sql/core/benchmarks/<Class>-jdk25-runner-arm-128bit[-2]-{results,provenance}.txt`, nine classes | 713b | the two N2 runs (3.1) |
 | `sql/varka/plans/m9/results/VARKA-713-arm-n2.txt` | 713b | the scored table |
 | `sql/varka/plans/m9/results/VARKA-713-v3-<class>[-2]-{results,provenance}.txt` | step 2 | the V3 runs (3.2) |
-| `sql/varka/plans/m9/results/VARKA-713-arm-v3.txt` | step 2 | their scored table |
+| `sql/varka/plans/m9/results/VARKA-713-arm-v3.txt` | step 2 | their scored table (until 31 December 2026 these two were the Graviton4's files, with a line in `sql/varka/skills/benchmarking.md` for their names) |
 | `sql/varka/plans/m9/rows/713.md` (`PLAN.md` when 713b was built) | 713b, 713d | row 713's state |
 | `sql/varka/plans/m9/VARKA-713.md` | 713b, 713d | section 9 |
 
@@ -248,10 +250,11 @@ missing from a run, or a class whose two runs name different commits, stops the 
 
 ## 6. The measurement
 
-Step 1: the nine classes, two runs each, on `ubuntu-24.04-arm` with `expected-cpu=Neoverse-N2`,
-JDK 25, at the defaults (no JVM option), at one master commit after 710a. The controls are each
-class's sections that run the row path on both arms, which give `n`, and row 584's two `DOUBLE`
-filter sections, read again. Step 2, if it runs: the classes 3.2 names, twice, on a `c8g`.
+Step 1: the nine classes, two runs each, on `ubuntu-24.04-arm` with `expected-cpu=Neoverse-N2`, JDK
+25, at the defaults (no JVM option), at one master commit after 710a. The controls are each class's
+sections that run the row path on both arms, which give `n`, and row 584's two `DOUBLE` filter
+sections, read again. Step 2, if it runs: the classes 3.2 names, twice, on a `c8g` (since 31
+December 2026 a Neoverse V3 runner, 3.2).
 
 ### 6.1 Predictions, registered before the run
 
@@ -304,6 +307,9 @@ builder's, a results-only pull request the lead merges once green; 713c, the Gra
 owner's or the lead's on the owner's word, and only on 3.2's condition; 713d, its results, a
 Sonnet-class builder's. 713b waits on 713a, 713c on 713b's merge, 713d on 713c. The later row that
 a loss asks for (3.3) is filed by the lead after 713b or 713d, and is not a part.
+
+*31 December 2026:* 713c and 713d are not run. The V3's two runs stand in for the first, and 9.2 and
+9.4 hold their record.
 
 **The waits of 713a.** Milestone 9 has started (`sql/varka/plans/README.md`, "The milestone in
 flight", names milestone 9, or the owner's word names this row), and row 710's part 710a has
@@ -767,9 +773,9 @@ lines too. 713d must do the same.
 | `VarkaFloatingCastBaselineBenchmark`, the control | 53034993933, `results/VARKA-713-v3-floating-cast-results.txt` | **missing** |
 
 **What is missing.** 3.2 asks for two runs of each class. In 53035003560 the control's job has drawn
-a Neoverse N2 where it drew at all, five attempts so far, and the CPU check stopped each before the
-build. When an attempt draws a V3, its file is committed as the control's second run and the table
-is scored again. Until then the row is not done.
+a Neoverse N2 in each of five attempts so far, and the CPU check stopped each before the build. When
+an attempt draws a V3, its file is committed as the control's second run and the table is scored
+again. Until then the row is not done.
 
 **The split filter**, both runs, by the minimums of the two. The noise `n` is 0.05. The six fused
 sections that are not below are a `win` on both CPUs, 2.00 or more on the V3
@@ -794,23 +800,25 @@ the N2. A gain of 1.3 or more is one that a single run can state (3.1).
   for an aarch64 arm of the refusal of the section's family. Question 6 changed it: no Arm decline
   is filed for a shape that loses on x86 too, and both do in 9.3. The int split reads 0.90 on the
   EPYC 9V74 and 0.95 on the EPYC 7763, the long one 0.91 on the 7763 and 0.94 on the Xeon 8573C at
-  512 bits. So none is filed. Those x86 readings are single runs, which 9.3 says cannot settle a
-  section near 1: 0.90 and 0.91 are the clear ones.
-- **The long split with nulls has no line.** It is a tie on the N2 and a loss on the V3. Line 2 has
-  a tie that the second host does not lose, and line 5 a loss after a `win` or a `clear`. Read as
-  line 5, which goes on to line 3, it asks for no Arm decline either, since the EPYC 7763 reads
-  0.94. That is a proposal: the lead or the owner says whether it holds. No line is added to the
-  table now that the reading is known.
+  512 bits. So none is filed. Those x86 readings are single runs on a later commit, `9250b2b6405`,
+  and 9.3 says that one run cannot settle a section near 1: 0.90 and 0.91 are the clear ones.
+- **The long split with nulls has no line, so it is open.** It is a tie on the N2 and a loss on the
+  V3. Line 2 has a tie that the second host does not lose, and line 5 a loss after a `win` or a
+  `clear`. No line is added to the table now that the reading is known; the lead or the owner
+  decides. *Proposal:* read it as line 5, which goes on to line 3, and file no Arm decline. Its
+  support on x86 is thin: the EPYC 7763 reads 0.94 and the Xeon 8573C 0.99 at 512 bits, one run
+  each, and at 128 bits x86 times no kernel for it. What speaks for the proposal is the section
+  beside it: the same split with no nulls loses on x86 by more.
 - **The int split's family.** 3.3 names a family by the reason that declines it on x86, and the int
-  split has none (9.1). With no decline filed the gap does not matter here.
+  split has none (9.1). With no decline filed for it the gap does not matter here.
 
-So this row files no decline. What to do with a filter whose fused part keeps most rows stays with
-row 601's successor (9.3).
+So two of the three losses file no decline, and the third waits for a word. What to do with a filter
+whose fused part keeps most rows stays with row 601's successor (9.3).
 
 **Prediction 8 of 6.1.** Every section read on the V3 that the N2 scored `win` is a `win` there too:
-the split filter's six, by two runs, and the control's 22, by one. Its other half, on the decimal
-sections, is not scored: step 2 does not run that class. The prediction names the V2, which was not
-read.
+the split filter's six, by two runs, and the control's 22, by one. What it says of the decimal
+sections is not scored, since step 2 does not run that class. Step 2 was started, but by the split
+filter and not by prediction 3. The prediction names the V2, which was not read.
 
 ### 9.3 The split filter on x86
 
