@@ -176,7 +176,8 @@ visible to the rule rather than copied). Under such a parent a row node goes bac
 ### 3.4 Part R3: the gate sees it
 
 A second pair of arms for each projection and each predicate, under `max(v)`, or `bit_xor(hash(v))`
-where `max` has no such type, so that a loss under a generated consumer cannot hide.
+where `max` has no such type, so that a loss under a generated consumer cannot hide. The list
+`never-slower.tsv` holds one line for each width and shape, so it gets a column for the consumer.
 
 ### 3.5 What is deliberately unchanged
 
