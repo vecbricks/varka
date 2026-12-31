@@ -1137,11 +1137,12 @@ flake, which released a few kernels in a hundred warm-ups as compiled and still 
 * **The template warm-up prevents this where it runs first**: none of 200 starts at 256 bits and
   of 150 at 128, in [this run](https://github.com/vecbricks/vechrono/actions/runs/52960097226).
   It cannot take back the traps of vector code that ran before it, such as a library's.
-* **To see such a loop, lower the limit and warm nothing.** `-XX:PerMethodTrapLimit=30` with
-  the warm-up off made `year(d)` allocate at 256 bits in 39 of 40 starts, and in none with the
-  other order, in [this run](https://github.com/vecbricks/vechrono/actions/runs/52948151921).
-  `weekofyear(d)` allocated in 40 of 40 with both, so it has a cause of its own there, not found.
-  Run both forms on one runner with the same seeds: the counts differ between CPUs.
+* **To see such a loop, turn the warm-up off.** At 256 bits and the default limit, the generated
+  `year(d)` then allocated in 143 of 150 starts, and in none with the other order, in
+  [this run](https://github.com/vecbricks/vechrono/actions/runs/52975489562).
+  `weekofyear(d)` allocated in all 150 with both, so it has a cause of its own there, not found.
+  A loop that fails rarely fails more often under a lower `-XX:PerMethodTrapLimit`. Run both
+  forms on one runner with the same seeds: the counts differ between CPUs.
 ## A template warm-up run after the templates' first compile deoptimises them, and a wide kernel sums one decompile past C2's cutoff
 
 Found by milestone 7's close, which regenerated `VarkaColdStartBenchmark` and read RELEASED on
