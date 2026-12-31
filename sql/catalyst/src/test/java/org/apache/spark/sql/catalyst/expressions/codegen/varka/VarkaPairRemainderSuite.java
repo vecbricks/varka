@@ -36,11 +36,14 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 import org.apache.spark.sql.VarkaDecimalRemainderSpikeBenchmark;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.IfElse;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes.Compare;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalWordSuite.Answer;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalWordSuite.Column;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.PairRemainder;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.ColumnRef;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.DecimalWord;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.CompareOp;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.DivKind;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LaneType;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Overflow;
@@ -258,6 +261,84 @@ public final class VarkaPairRemainderSuite {
         assertEquals(1, VarkaDecimalWordSuite.count(emitted.bytes(), body, "div"),
             () -> body + " at " + label(lanes) + " divides once");
       }
+    }
+  }
+
+  /**
+   * The remainder's words used both inside a conditional arm and outside it, in the body's one
+   * straight line: roots {@code (c ? rem.lo : y.lo)}, {@code rem.lo}, {@code rem.hi} with
+   * {@code c = x.lo > y.lo}, and the arrangements of it. A conditional evaluates both arms and
+   * blends, so the first visit dominates every later one wherever it sits.
+   */
+  private static String sharedAcrossArms(int arrangement, DivKind kind, int lanes,
+      List<VarkaEmitterFixtures.Loaded> loaded) {
+    Compare c = new Compare(CompareOp.GT, lo(0), lo(1));
+    var rem = roots(kind, Overflow.NULL);
+    VarkaVectorIR remLo = rem.get(0);
+    VarkaVectorIR remHi = rem.get(1);
+    List<VarkaVectorIR> roots = switch (arrangement) {
+      case 0 -> List.of(new IfElse(c, remLo, lo(1)), remLo, remHi);
+      case 1 -> List.of(remLo, remHi, new IfElse(c, remLo, lo(1)));
+      case 2 -> List.of(new IfElse(c, lo(1), remHi), remLo, remHi);
+      default -> List.of(remLo, new IfElse(c, remLo, remHi), remHi);
+    };
+    VarkaFusedKernel k = kernel(roots, lanes, loaded);
+    List<BigInteger[]> pairs = pairs(99L + arrangement).stream()
+        .filter(p -> p[1].signum() != 0).toList();
+    for (int length : LENGTHS) {
+      for (boolean masked : new boolean[] {false, true}) {
+        for (int from = 0; from < pairs.size(); from += length) {
+          int n = Math.min(length, pairs.size() - from);
+          Batch batch = Batch.of(pairs, from, n, masked);
+          Answer got = batch.run(k, 3);
+          String at = "arrangement " + arrangement + " " + kind + " at " + label(lanes)
+              + ", batches of " + length + (masked ? ", with nulls" : "") + ", rows " + from;
+          if (got.status() != 0) {
+            return at + ": declined with status " + got.status();
+          }
+          for (int i = 0; i < n; i++) {
+            if (!batch.valid(i)) {
+              continue;
+            }
+            BigInteger x = batch.xs().values()[i];
+            BigInteger y = batch.ys().values()[i];
+            DecimalWords w = DecimalWords.of(spark(kind, x, y));
+            long yLo = DecimalWords.of(y).lo();
+            boolean cv = DecimalWords.of(x).lo() > yLo;
+            long[] want = switch (arrangement) {
+              case 0 -> new long[] {cv ? w.lo() : yLo, w.lo(), w.hi()};
+              case 1 -> new long[] {w.lo(), w.hi(), cv ? w.lo() : yLo};
+              case 2 -> new long[] {cv ? yLo : w.hi(), w.lo(), w.hi()};
+              default -> new long[] {w.lo(), cv ? w.lo() : w.hi(), w.hi()};
+            };
+            for (int o = 0; o < 3; o++) {
+              if (!got.valid()[o][i] || got.values()[o][i] != want[o]) {
+                return at + ": row " + (from + i) + " (" + x + " by " + y + ") output " + o
+                    + " is " + got.values()[o][i] + ", expected " + want[o];
+              }
+            }
+          }
+        }
+      }
+    }
+    return null;
+  }
+
+  @Test
+  @DisplayName("a remainder visited first inside a conditional arm and again outside it, or the "
+      + "reverse, reads a computed value in both")
+  void sharedAcrossConditionalArms() {
+    var loaded = new ArrayList<VarkaEmitterFixtures.Loaded>();
+    try {
+      for (DivKind kind : List.of(DivKind.REM, DivKind.PMOD)) {
+        for (int arrangement = 0; arrangement < 4; arrangement++) {
+          for (int lanes : WIDTHS) {
+            assertNull(sharedAcrossArms(arrangement, kind, lanes, loaded));
+          }
+        }
+      }
+    } finally {
+      loaded.forEach(l -> l.loader().release());
     }
   }
 

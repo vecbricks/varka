@@ -412,6 +412,12 @@ public final class VarkaDecimalPairSuite {
    */
   static void checkedOrDeclined(String sql, DataType ta, DecimalType tb, List<Row> rows,
       VarkaEmitOptions options) {
+    checkedOrDeclined(sql, ta, tb, rows, options, VarkaFusedKernel.STATUS_VALUE_RANGE);
+  }
+
+  /** The same, a batch Spark raises on ending with {@code refusal} set in its status. */
+  static void checkedOrDeclined(String sql, DataType ta, DecimalType tb, List<Row> rows,
+      VarkaEmitOptions options, int refusal) {
     List<Attribute> columns =
         List.of(VarkaSqlResolve.column("a", ta), VarkaSqlResolve.column("b", tb));
     Expression e = VarkaSqlResolve.parse(sql, seq(columns));
@@ -437,7 +443,7 @@ public final class VarkaDecimalPairSuite {
       List<Row> batch = List.of(answered.get(0), r, answered.get(1), answered.get(2));
       for (int lanes : WIDTHS) {
         int status = runCondition(compiled, batch, ta, tb, options, lanes, new Long[4]);
-        assertTrue((status & VarkaFusedKernel.STATUS_VALUE_RANGE) != 0,
+        assertTrue((status & refusal) != 0,
             () -> sql + " " + label(lanes) + ": the batch of " + r + " must decline");
       }
     }
@@ -740,7 +746,7 @@ public final class VarkaDecimalPairSuite {
     storedOrDeclined(sql, ta, tb, ansi, options, null, pastGuard);
   }
 
-  private static void storedOrDeclined(String sql, DecimalType ta, DecimalType tb,
+  static void storedOrDeclined(String sql, DecimalType ta, DecimalType tb,
       boolean ansi, VarkaEmitOptions options, List<Row> given, Predicate<Row> pastGuard) {
     inMode(ansi, () -> {
       List<Attribute> columns =

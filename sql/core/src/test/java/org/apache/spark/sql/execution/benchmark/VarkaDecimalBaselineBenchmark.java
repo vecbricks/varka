@@ -785,16 +785,18 @@ public class VarkaDecimalBaselineBenchmark extends VarkaSqlBenchmarkBase {
       out.add(new Section(type + " x8 * y as a value, x8 a DECIMAL(8, 2), " + density,
           "SELECT " + x8 + " * " + y + " AS a FROM varka_decimal", fusedFilter));
     }
-    // The remainders by a column (VARKA-577): no decimal remainder fuses at any precision.
+    // The remainders by a column (VARKA-577): the lane pair's fuse whole, as every value over a
+    // decimal column does where the session takes a 64-bit condition, and the 64-bit ones do not.
     for (Precision p : REMAINDER_PRECISIONS) {
+      Fusion remainder = p.precision() > 18 ? fusedFilter : Fusion.NONE;
       for (Density d : Density.values()) {
         String x = d.column("x" + p.suffix());
         String y = d.column("y" + p.suffix());
         String tail = " as a value, " + d.words();
         out.add(new Section(p.type() + " x % y" + tail,
-            "SELECT " + x + " % " + y + " AS a FROM varka_decimal", Fusion.NONE));
+            "SELECT " + x + " % " + y + " AS a FROM varka_decimal", remainder));
         out.add(new Section(p.type() + " pmod(x, y)" + tail,
-            "SELECT pmod(" + x + ", " + y + ") AS a FROM varka_decimal", Fusion.NONE));
+            "SELECT pmod(" + x + ", " + y + ") AS a FROM varka_decimal", remainder));
       }
     }
     for (Density d : Density.values()) {

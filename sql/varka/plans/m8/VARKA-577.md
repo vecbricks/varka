@@ -87,6 +87,17 @@ Registered on 8 November 2026, before any runner reading of the spike (10.2), an
 
 The predictions for 577a and 577b are registered from the spike's figures before either is built.
 
+Registered for 577b on 31 December 2026, before its first compile or run on this base (10.6):
+
+3. **The node is exact.** `VarkaPairRemainderSuite` and `VarkaPairRemainderExactnessSuite` agree
+   with `BigInteger` and Spark's `pmod` rule on every row at one, two, four and eight long lanes.
+4. **One computation a body.** A body that holds both words of one remainder divides once.
+5. **The fused projection leads the row path.** On the EPYC 7763 at 256 bits the baseline's
+   `x % y` over `DECIMAL(38, 10)` runs at no less than 5 times the row path's rate (791.2 ns a row
+   in 10.1; E 21 ns in the spike).
+6. **No allocation in a shared JVM.** The fused remainder passes the warm-up's allocation check at
+   four and eight long lanes after other vector code has run.
+
 ## 5. Order, files and size
 
 1. **The spike** (2.3), with the baseline addition for `%` over decimals at 256 and 128 bits.
@@ -719,3 +730,41 @@ In `pmod` inserted E (66.7 to 67.7 ns, 298 bytes a row) and transposed E (50.7 t
 unchanged by this reading. At two lanes on x86 the decline stays the default (7.4). The Xeon's
 512-bit reading, the laptop's three widths and the aarch64 two-lane column are still owed.
 
+### 10.6 577b: the node and the compiler arm (31 December 2026)
+
+*Built without a compile or a test run on the laptop, by the owner's rule of 29 December; CI's
+first run is the first compile. Predictions 3 to 6 are open until then.*
+
+**577a's premise does not hold yet, so 577a is not built.** Section 2.2 takes the 64-bit remainder
+from row 30's long lane. Row 30's merged parts divide on the int lane only: `IntDivide` refuses
+every other lane, and `BIGINT` `%` and `pmod` have no arm. The long column is part 30b, which has
+not merged. Two operands a long holds at the common scale decline, naming 577a.
+
+**The node** is `PairRemainder`, one word of the remainder of two 128-bit pairs, for `REM` and
+`PMOD`. Its two words share one computation a body. The lowering, `VarkaPairRemainderLowering`, is
+the spike's form E with the rounds unrolled. A zero divisor is null, or fails the batch where
+Spark raises.
+
+**The arm**, `VarkaDecimalCompiler.remainder`, compiles `%`, `mod`, `pmod` and `try_mod` wherever a
+decimal value or a pair is read: under a comparison, as an output and under a choice.
+
+- *Two scales.* Each operand is rescaled to the larger scale. Where the rescaled precision passes
+  38, a guard declines the batch for the row engine, in every mode. The remainder itself always
+  fits its type, so no other check is needed.
+- *The declines.* Two operands a long holds (577a). A `pmod` whose divisor has more integral
+  digits than its dividend, since the sum can overflow the type (10.2, finding 1). A wide operand
+  rescaled past 38 digits by more than 18. A null test of a remainder. Two long lanes on x86
+  (7.4), which row 604's option lifts for columns.
+- *aarch64 at two long lanes* fuses, unread: 10.3 asked for the spike there first. It stays owed.
+
+**Exactness is argued and tested, not proven.** The bound is in the lowering's comment, and the SMT
+proof of 3.1 is still owed. The lowering's Java text was translated to Python integers and doubles
+and run against exact arithmetic: 410,000 pairs of edges and draws, then 20 seeds of 1,000,000
+draws, for `REM` and `PMOD` within `10^38 - 1` and `2^127 - 1`. No answer differed. Four planted
+faults (two rounds for three, a shrink above one, a shift of the wrong sign, a wrong compare) were
+each caught. Leaving out one of the two conditional subtractions was not caught, as the bound
+predicts: one is enough, and the second is margin that costs about nine lane calls. Dropping it is
+open, and would be measured first.
+
+**Left of the row:** 577a after 30b; the census cells of the four names (`dec` fused in part), which
+need the regenerated `coverage.json`; the SMT proof; predictions 3 to 6; the aarch64 reading.
