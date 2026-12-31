@@ -508,8 +508,8 @@ at its first attempt, left results files named by the class they drew:
 `dev/varka_bench_diff.py` on the first two files ends with "not compared: 176 row(s) are not of one
 known CPU class" and exit 3. On the committed 7763 file and the first it compares, exit 0, and opens
 with "0 commit(s) only in old, 1037 only in new; 4.8 days apart" and the warnings past one day and
-of another master. GitHub deletes the three runs' artifacts on 30 and 31 March 2027; the files are not
-committed, since a baseline is committed by the row that needs it.
+of another master. GitHub deletes the three runs' artifacts on 30 and 31 March 2027; the files are
+not committed, since a baseline is committed by the row that needs it.
 
 **Predictions.**
 
@@ -527,8 +527,8 @@ committed, since a baseline is committed by the row that needs it.
    alone.
 
 **What this row does not end.** A dispatch that names a pin is still retried by
-`varka-bench-cpu-retry.yml`, up to six attempts, and it holds a runner while it waits. Reruns by hand
-come on top: run 52710577989 took ten attempts, and of those read the sixth alone was the
+`varka-bench-cpu-retry.yml`, up to six attempts, and it holds a runner while it waits. Reruns by
+hand come on top: run 52710577989 took ten attempts, and of those read the sixth alone was the
 workflow's. So a single measurement is dispatched with no pin, a before and after is one pair job,
 whose two sides share a runner, and a pin is for a claim against a stored number of one CPU.
 

@@ -49,8 +49,8 @@ options than the committed file's, or one that lacks some of its tables, goes to
 
 **2. The CPU class.** The pool hands out an EPYC 7763, 9V74 or 9V45, or a Xeon (10 of 26 draws
 in the last days of December 2026, against 3 of a 7763), and a run is kept on whichever it gets,
-under that CPU's name: one draw may not refresh the baseline you want. Nothing is pinned or retried for a run that commits a
-baseline:
+under that CPU's name: one draw may not refresh the baseline you want. Nothing is pinned or
+retried for a run that commits a baseline:
 
     gh workflow run benchmark.yml -R vecbricks/varka -f pr=<n> -f class=<Class> \
       -f sections="<title one>|<title two>"
