@@ -465,26 +465,37 @@ the counts 1.3 expects after #1486. Both planted faults of 3 failed as stated an
 EPYC 7763 results at 256 and 128 bits are the owner's dispatch. Section 4's predictions are the
 kernel's, scored by 30a and 30b.
 
-**30a1, the `INT` remainder and `pmod` by a value** (26 and 29 December 2026): 30a1 built on
-`varka-30a1-remainder-r`. The IR node `IntDivide` (`REM`, `PMOD`) at the int lane divides through
-doubles (two halves of `I2D`, a divide, `D2I`, rejoined) with the divisor moved off `-1`;
-`%`, `try_mod` and `pmod` over `INT` operands compile to it. Decisions, as taken in November:
+**30a1, the node of the `INT` remainder and `pmod` by a value** (26 to 31 December 2026): 30a1
+built on `varka-30a1-remainder-r`. The IR node `IntDivide` (`REM`, `PMOD`) at the int lane divides
+through doubles (two halves of `I2D`, a divide, `D2I`, rejoined) with the divisor moved off `-1`.
+Nothing compiles to it in this part: the compiler's arm, the coverage rows and the baseline are part
+30a1b, on `varka-30a1b-remainder-queries`. Decisions, as taken in November:
 - The zero divisor is an `Overflow` mode: `NULL` (LEGACY, `try_mod`), `FAIL` (ANSI), which
   declines the batch under `Refusal.DIVIDE_BY_ZERO` so that the row engine raises
-  `REMAINDER_BY_ZERO`, and `WRAP` for a non-zero literal. A literal zero declines at compile.
-- A literal divisor takes the value route; the constant forms of 2.4 come later.
+  `REMAINDER_BY_ZERO`, and `WRAP` for a non-zero literal.
 - `pmod` is `r`, `r + n` or `r + n + n` by two blends, with no second division.
 - `DivisorPrep` waits for the `BIGINT` form, where a shared reciprocal pays for a node.
 
-*29 December 2026.* The suite's `rowPathAgrees` holds the compiled `Remainder` and `Pmod` to Spark's
-`eval` in all three modes. The Varka suites' residual stand-in `i % 7` goes through `STRING`
-(`int(string(i)) % 7`), in a pull request of its own that merges first (`varka-30a1-standins-r`).
-The range analysis claims nothing of the node, and `VarkaRangeProofsSuite` says so.
+The range analysis claims nothing of the node, and `VarkaRangeProofsSuite` says so. Owed for the
+node: `int_divide.smt2` (3.3), a fuzz-grammar draw, the census cells (3.1), the cost refit.
 
-Owed: `int_divide.smt2` (3.3), a fuzz-grammar draw, the census cells (3.1),
-`VarkaIntegralDivisionBenchmark`, the cost refit, the generated files (`coverage.json`, the docs
-blocks, `VARKA-612-refused.txt`), `div`, the narrow types and the constant forms. A day offset such
-as `date_add(d, i % 7)` still declines.
+**30a1b, the queries of the `INT` remainder and `pmod`** (26 to 31 December 2026): 30a1b built on
+`varka-30a1b-remainder-queries`, stacked on 30a1, from which it was cut on 31 December for the size
+cap. `%`, `try_mod` and `pmod` over `INT` operands compile to the node.
+- A literal zero divisor declines at compile. Any other literal takes the value route; the constant
+  forms of 2.4 come later.
+- The suite's `rowPathAgrees` holds the compiled `Remainder` and `Pmod` to Spark's `eval` in all
+  three modes.
+- The integral division baseline lists the `INT` `%`, `try_mod` and `pmod` sections as fused: 22
+  `WHOLE` with the control.
+- `skips.tsv` gains six lines for the coverage rows over `y1` and `s1`: `validityByWidth=false`
+  bakes no lane count, so a narrow column cannot be widened and the row declines (VARKA-329).
+- The Varka suites' residual stand-in `i % 7` goes through `STRING` (`int(string(i)) % 7`), in a
+  pull request of its own that merges first (`varka-30a1-standins-r`).
+
+Owed: `VarkaIntegralDivisionBenchmark`, the baseline's results files, the generated files
+(`coverage.json`, the docs blocks, `VARKA-612-refused.txt`), `div`, the narrow types and the
+constant forms. A day offset such as `date_add(d, i % 7)` still declines.
 
 **30a2, `div` over `INT` operands, and 30a3, the census cells** (26 and 29 December 2026): 30a2 built
 on `varka-30a2-v2-r`, stacked on 30a1. `DivKind.QUOT` is the int quotient through the same double
