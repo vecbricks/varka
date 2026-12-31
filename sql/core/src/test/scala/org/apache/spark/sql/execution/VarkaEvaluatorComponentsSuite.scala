@@ -97,12 +97,13 @@ class VarkaEvaluatorComponentsSuite extends SparkFunSuite {
   }
 
   test("the task end waits for work on its memory by another thread, and refuses later work") {
-    // Catches: a task end that frees under the work, which here is an allocator closed with the
-    // buffer still in it, and work that starts after it.
+    // Catches: a task end that frees under the work, here an allocator closed with the buffer still
+    // in it; one that waits only after the listener of an input opened late; and work after it.
     val context = TaskContext.empty()
     val ledger = new VarkaBatchLedger
     val working, finish = new CountDownLatch(1)
     @volatile var failure: Throwable = null
+    @volatile var inputFreed = false
     def start(body: => Unit): Thread = {
       val thread = new Thread(() => {
         TaskContext.setTaskContext(context)
@@ -114,8 +115,10 @@ class VarkaEvaluatorComponentsSuite extends SparkFunSuite {
     }
     val reader = start(ledger.whileOpen { () =>
       val buffer = ledger.allocator().buffer(1024)
+      context.addTaskCompletionListener[Unit](_ => inputFreed = true)
       working.countDown()
       finish.await()
+      assert(!inputFreed, "the input was freed under the work")
       buffer.setLong(0, 1L)
       buffer.close()
     })
@@ -126,11 +129,14 @@ class VarkaEvaluatorComponentsSuite extends SparkFunSuite {
       info != null && info.getLockInfo != null &&
         info.getLockInfo.getIdentityHashCode == System.identityHashCode(ledger)
     }
-    while (end.isAlive && !waitsForLedger) Thread.sleep(1)
-    assert(end.isAlive, "the task end did not wait")
+    val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(60)
+    while (end.isAlive && !waitsForLedger && System.nanoTime() < deadline) Thread.sleep(1)
+    val waited = waitsForLedger
     finish.countDown()
     Seq(reader, end).foreach(_.join())
+    assert(waited, "the task end did not wait")
     assert(failure === null)
+    assert(inputFreed)
     assert(!ledger.whileOpen(() => fail("ran after the task")))
   }
 
