@@ -26,9 +26,11 @@ import com.fasterxml.jackson.databind.ObjectMapper
 import org.apache.spark.sql.{QueryTest, SparkSession}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.{VarkaEmitterTestSupport, VarkaHostIsa, VarkaKernelWarmup}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaKernelWarmth.State
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMatrix.PinsDefaults
 import org.apache.spark.sql.catalyst.parser.CatalystSqlParser
-import org.apache.spark.sql.execution.VarkaSharedSessions
+import org.apache.spark.sql.execution.{VarkaSessionEmit, VarkaSharedSessions}
 import org.apache.spark.sql.execution.benchmark.VarkaNeverSlowerBenchmark.{Consumer, Planned, Row, Status, Times, Values}
+import org.apache.spark.sql.internal.SQLConf
 
 /**
  * The never-slower benchmark's tables and rows in every build (VARKA-680), so that a coverage
@@ -98,7 +100,8 @@ class VarkaNeverSlowerQueriesSuite extends QueryTest with VarkaSharedSessions {
     assert(plan(disabledSpark, month, Values.NARROW).status() === Status.DECLINED)
   }
 
-  test("the casts that only small times fit are timed on the last table") {
+  // Pinned to the defaults, as the gate runs: another emit setting may leave a cast to Spark.
+  test("the casts that only small times fit are timed on the last table", PinsDefaults) {
     // These raise on the other two, so without the last table the gate cannot measure them.
     // The other two are casts to a floating type, whose kernel hands back a batch with a value
     // past the year 2041 below AVX-512.
@@ -112,17 +115,22 @@ class VarkaNeverSlowerQueriesSuite extends QueryTest with VarkaSharedSessions {
     assert(!others.exists(VarkaNeverSlowerBenchmark.triedAfter(_, Values.NARROW)))
     // At two 64-bit lanes some of them are left to Spark's row path.
     val wide = VarkaHostIsa.host().longBits() >= 256
-    for (row <- casts) withClue(s"$row: ") {
-      if (raising.contains(row.sql())) {
-        for (values <- Seq(Values.WIDE, Values.NARROW)) {
-          assert(plan(disabledSpark, row, values).status() === Status.ERROR, values)
+    // The shared sessions leave the emit level unnamed, at which a cast to a floating type
+    // declines on every host. The gate's sessions take the host's, as a user's do.
+    val hostLevel = VarkaSessionEmit.USE_AVX_FROM_HOST.toString
+    withBothConf(SQLConf.VARKA_EMIT_USE_AVX.key, hostLevel) {
+      for (row <- casts) withClue(s"$row: ") {
+        if (raising.contains(row.sql())) {
+          for (values <- Seq(Values.WIDE, Values.NARROW)) {
+            assert(plan(disabledSpark, row, values).status() === Status.ERROR, values)
+          }
         }
+        assert(plan(disabledSpark, row, Values.TINY).status() === Status.DECLINED)
+        val served = plan(varkaSpark, row, Values.TINY)
+        assert(served.otherBatches() === 0)
+        assert(served.status() === Status.KERNEL || (!wide && served.status() === Status.DECLINED),
+          served)
       }
-      assert(plan(disabledSpark, row, Values.TINY).status() === Status.DECLINED)
-      val served = plan(varkaSpark, row, Values.TINY)
-      assert(served.otherBatches() === 0)
-      assert(served.status() === Status.KERNEL || (!wide && served.status() === Status.DECLINED),
-        served)
     }
   }
 
