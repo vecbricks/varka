@@ -134,8 +134,10 @@ public final class VarkaRoundingCompiler {
       VarkaSlotTable literals,
       DeclineSink sink) {
     return switch (e) {
-      case Rint r -> () -> operand(r.child(), LaneType.DOUBLE, inputs, literals, sink)
-          .map(x -> new RoundToIntegral(RoundMode.RINT, x));
+      case Rint r -> () -> sink.declinesTwoLaneChecks()
+          ? sink.decline(VarkaKernelPlan.TWO_LANE_ROUND_REASON, r)
+          : operand(r.child(), LaneType.DOUBLE, inputs, literals, sink)
+              .map(x -> new RoundToIntegral(RoundMode.RINT, x));
       case Floor f -> () -> floorOrCeil(f, f.child(), RoundMode.FLOOR, f.failOnError(), inputs,
           literals, sink);
       case Ceil c -> () -> floorOrCeil(c, c.child(), RoundMode.CEIL, c.failOnError(), inputs,
@@ -354,6 +356,9 @@ public final class VarkaRoundingCompiler {
       return sink.decline("a scale below -" + MAX_NEGATIVE_SCALE, whole);
     }
     if (lane == LaneType.LONG) {
+      if (sink.declinesTwoLaneChecks() && losesAtTwoLanes(-scale, mode)) {
+        return sink.decline(VarkaKernelPlan.TWO_LANE_ROUND_REASON, whole);
+      }
       return operand(child, lane, inputs, literals, sink)
           .map(x -> roundLong(x, -scale, mode, ansi, sink));
     }
@@ -362,10 +367,22 @@ public final class VarkaRoundingCompiler {
   }
 
   /**
+   * Whether the rounding of a {@code BIGINT} at scale {@code -k} lost to the row path at two long
+   * lanes by more than its division, which needs no mask there now (VARKA-689): a half step beside
+   * the guard of the division's input, up to {@code k = 11}, and the two compares of
+   * {@code k = 19}. {@code k = 12} and {@code DOWN}, which has no half step, did not
+   * clearly lose without it.
+   */
+  private static boolean losesAtTwoLanes(int k, RoundingMode mode) {
+    return mode != RoundingMode.DOWN && (k <= 11 || k == 19);
+  }
+
+  /**
    * {@code round}, {@code bround} or {@code truncate} of a {@code DOUBLE} at a constant scale from
    * 0 to 22, a {@link RoundToScale}: Spark rounds the double's shortest decimal, which the node
    * computes in lanes below its scale's band and declines inside it. A negative scale and one
-   * above 22, where {@code 10^s} is not an exact double, decline by name.
+   * above 22, where {@code 10^s} is not an exact double, decline by name, and so does one above 0
+   * where C2 lowers no mask of the double lane; scale 0 was timed ahead there (VARKA-689).
    */
   private static Optional<VarkaVectorIR> toScale(RoundBase whole, RoundingMode mode,
       VarkaSlotTable inputs, VarkaSlotTable literals, DeclineSink sink) {
@@ -380,6 +397,9 @@ public final class VarkaRoundingCompiler {
     if (scale > RoundToScale.MAX_SCALE) {
       return sink.decline("round, bround or truncate over a double at a scale above "
           + RoundToScale.MAX_SCALE + ", where 10^s is not an exact double", whole);
+    }
+    if (scale > 0 && sink.declinesTwoLaneChecks()) {
+      return sink.decline(VarkaKernelPlan.TWO_LANE_ROUND_REASON, whole);
     }
     ScaleMode m = switch (mode) {
       case HALF_UP -> ScaleMode.HALF_UP;

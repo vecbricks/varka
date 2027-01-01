@@ -80,7 +80,7 @@ import org.apache.spark.sql.internal.SQLConf;
  * sub-day end field (VARKA-729), and {@code signum(x)}, the ANSI {@code CAST(x AS INT)} of a
  * {@code DOUBLE} and {@code ym * x} (VARKA-798), {@code extract(SECOND)} of a timestamp
  * (VARKA-699), and the date, time and interval forms of {@code VarkaTwoLaneForms} with the
- * floating remainders, {@code factorial}, {@code asinh} and {@code acosh} (VARKA-689), each beside
+ * floating remainders and the other forms of {@code VarkaTwoLaneMathSuite} (VARKA-689), each beside
  * an entry that stays fused, so that the node and its {@code EXPLAIN}
  * remain.
  *
@@ -305,6 +305,41 @@ public final class VarkaTwoLaneDefault128Suite {
           Map.entry("asinh(x - 2.0D)", VarkaKernelPlan.TWO_LANE_INVERSE_HYPERBOLIC_REASON),
           Map.entry("acosh(x - 0.5D)", VarkaKernelPlan.TWO_LANE_INVERSE_HYPERBOLIC_REASON))),
           view);
+    }
+  }
+
+  @Test
+  @DisplayName("the logarithms, roundings and casts timed slower are the row path's at the "
+      + "default, with Spark's answers, and so is a filter by a FLOAT remainder")
+  void timedLogarithmsRoundingsAndCastsDecline() {
+    assumeTrue(varka != null, "not x86: the refusal does not apply");
+    String ansi = SQLConf.ANSI_ENABLED().key();
+    Option<String> varkaWas = varka.conf().getOption(ansi);
+    Option<String> offWas = off.conf().getOption(ansi);
+    varka.conf().set(ansi, "true");
+    off.conf().set(ansi, "true");
+    try {
+      for (String view : List.of("two_lane_forms", "two_lane_forms_nulls")) {
+        declinesBesideSums(new LinkedHashMap<>(Map.ofEntries(
+            // Some arguments are outside the domain, for which the answer is null.
+            Map.entry("ln(x - 2.0D)", VarkaKernelPlan.TWO_LANE_LOGARITHM_REASON),
+            Map.entry("log(x, x - 2.0D)", VarkaKernelPlan.TWO_LANE_LOGARITHM_REASON),
+            Map.entry("log1p(x - 3.0D)", VarkaKernelPlan.TWO_LANE_LOGARITHM_REASON),
+            Map.entry("rint(x * 2.0D)", VarkaKernelPlan.TWO_LANE_ROUND_REASON),
+            Map.entry("bround(x, 2)", VarkaKernelPlan.TWO_LANE_ROUND_REASON),
+            Map.entry("round(l, -1)", VarkaKernelPlan.TWO_LANE_ROUND_REASON),
+            Map.entry("CAST(x AS BOOLEAN)", VarkaKernelPlan.TWO_LANE_BOOLEAN_CAST_REASON),
+            Map.entry("CAST(l > 500 AS DOUBLE)", VarkaKernelPlan.TWO_LANE_BOOLEAN_CAST_REASON),
+            Map.entry("CAST(l > 500 AS BIGINT)", VarkaKernelPlan.TWO_LANE_BOOLEAN_CAST_REASON),
+            Map.entry("CAST(l AS SMALLINT)", VarkaKernelPlan.TWO_LANE_CHECK_REASON),
+            Map.entry("CAST(CAST(l AS INT) AS FLOAT)", VarkaKernelPlan.TWO_LANE_CHECK_REASON),
+            Map.entry("CAST(x AS TINYINT)", VarkaKernelPlan.TWO_LANE_FLOATING_GUARD_REASON),
+            Map.entry("CAST(f AS BIGINT)", VarkaKernelPlan.TWO_LANE_FLOATING_GUARD_REASON))), view);
+        check("SELECT i FROM " + view + " WHERE f % (f * 0.3F) > 0.5F", false);
+      }
+    } finally {
+      putBack(varka, ansi, varkaWas);
+      putBack(off, ansi, offWas);
     }
   }
 

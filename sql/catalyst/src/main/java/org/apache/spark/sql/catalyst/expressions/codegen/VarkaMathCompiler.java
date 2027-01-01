@@ -614,7 +614,8 @@ final class VarkaMathCompiler {
 
   /**
    * The operand {@code x} of {@code asinh} or {@code acosh}, {@code f}, or a decline where C2
-   * lowers no mask of the double lane (VARKA-689): {@code atanh} was not timed slower.
+   * lowers no mask of the double lane (VARKA-689). {@code atanh} was timed slower under a
+   * {@code max} alone, by the cost of handing its batch over, and keeps its kernel.
    */
   private static Optional<VarkaVectorIR> inverseOperand(Expression f, Expression x,
       VarkaSlotTable inputs, VarkaSlotTable literals, DeclineSink sink) {
@@ -637,10 +638,14 @@ final class VarkaMathCompiler {
   /**
    * {@code fn(x)} under Spark's domain null, null where {@code x <= asymptote}: {@code 0.0} for
    * {@code ln}, {@code log10} and {@code log2}, {@code -1.0} for {@code log1p}
-   * ({@code UnaryLogExpression.yAsymptote}).
+   * ({@code UnaryLogExpression.yAsymptote}). That null is a mask, so it declines where C2 lowers
+   * none of the double lane (VARKA-689).
    */
   private static Optional<VarkaVectorIR> logOf(MathFn fn, double asymptote, Expression x,
       VarkaSlotTable inputs, VarkaSlotTable literals, DeclineSink sink) {
+    if (sink.declinesTwoLaneChecks()) {
+      return sink.decline(VarkaKernelPlan.TWO_LANE_LOGARITHM_REASON, x);
+    }
     return operand(x, inputs, literals, sink).map(v -> VarkaMathDomain.nullAtOrBelow(fn, v,
         VarkaNodeCompiler.doubleSlot(asymptote, sink), mathValue(fn, v, inputs.size(), sink),
         sink.floatingFault()));
