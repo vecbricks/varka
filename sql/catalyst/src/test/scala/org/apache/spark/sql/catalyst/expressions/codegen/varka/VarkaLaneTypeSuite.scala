@@ -610,7 +610,8 @@ class VarkaLaneTypeSuite extends SparkFunSuite with VarkaTestWatchdog {
         // it is emitted at level 3 below.
         case "IntDivide" if lane == LaneType.LONG => return None
         case "IntDivide" => new IntDivide(DivKind.REM, Overflow.NULL, c, c1)
-        // The remainder of two 128-bit decimals is the long lane's, refused at INT.
+        // A field of the clock is the long lane's, refused at INT, and so is the remainder of two
+        // 128-bit decimals.
         case "ClockField" => new ClockField(c, VarkaClockTurn.MINUTE)
         case "PairRemainder" =>
           new PairRemainder(DivKind.PMOD, Overflow.NULL, c, c1, c1, c, Word.LOW)
