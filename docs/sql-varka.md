@@ -511,7 +511,8 @@ and goes on as it does for a `TIMESTAMP_NTZ`:
 
 * Under UTC, in any spelling, the local time is the instant, and the kernel is the
   `TIMESTAMP_NTZ` one.
-* Under a fixed offset, such as `+01:00` or `Etc/GMT+5`, it is one sum.
+* Under a fixed offset, such as `+01:00` or `Etc/GMT+5`, it is one sum. `hour`, `minute` and
+  `second` read it up to whole days, so that no instant is too near an end of a long.
 * In a zone whose offset changes, such as `America/Los_Angeles`, the offsets come with each batch.
   Before the kernel runs, one pass over the column finds the least and the greatest instant, and the
   offset at the first of them and the changes up to the second are handed to the kernel. The kernel's

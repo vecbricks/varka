@@ -193,8 +193,8 @@ final class DeclineSink {
    * of a {@code BIGINT}, {@code unix_seconds} and {@code unix_millis}) and of row 669 (a {@code
    * TIMESTAMP} cast to an integral type, a {@code BIGINT}, {@code DOUBLE} or {@code FLOAT} cast to
    * {@code TIMESTAMP}) and, without AVX512DQ, {@code extract(SECOND)} of a microsecond timestamp
-   * and {@code minute} and {@code second} in a zone of one offset other than zero, or in any where
-   * the long division keeps its mask and {@code clockTurns} is off (VARKA-699), on an x86 host
+   * and, with {@code clockTurns} off, {@code minute} and {@code second} in a zone of one offset
+   * other than zero, or in any where the long division keeps its mask (VARKA-699), on an x86 host
    * whose 64-bit species have two lanes or fewer (VARKA-104, the setting row 503 keys its filter
    * refusal on).
    * A check's overflow test is a long-lane mask, which C2 does not lower there, so the kernel
