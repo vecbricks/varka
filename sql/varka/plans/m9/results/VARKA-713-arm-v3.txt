@@ -1,0 +1,71 @@
+VARKA-713, step 2: the split filter and its control on GitHub's Neoverse V3 runners, which the owner
+let decide in place of a rented Graviton4 (31 December 2026, question 6 of VARKA-713.md 10).
+
+split filter,   run 1: https://github.com/MaxGekk/spark/actions/runs/53034993933 (attempt 2)
+                run 2: https://github.com/MaxGekk/spark/actions/runs/53035003560 (attempt 1)
+floating casts, run 1: the first of them, attempt 1
+                run 2: missing. In 53035003560 each of seven attempts of this class drew a Neoverse-N2, not
+                       a V3, and failed before the build
+                all at commit 674eae7c474, step 1's, from branch varka-713-v3-runs of MaxGekk/spark
+cpu:      Neoverse-V3, MaxVectorSize=16 UseSVE=2
+jdk:      OpenJDK Runtime Environment Zulu25.38+201-CA (build 25.0.5.1+2-LTS)
+inputs:   jdk=25, expected-cpu=Neoverse-V3, extra-java-options=<none>
+scored:   by the rules and the parser of the script of VARKA-713.md 8.2, step 4, over Best Time(ms),
+          with another layout: a column for each run, as in VARKA-713-arm-n2.txt, and step 1's
+          ratio and verdict beside the V3's in place of the x86 file's column. A run's column is the
+          script given that run's file twice. "V3" is the script given both files, or the one file
+          twice where there is one run. "N2" is the script given step 1's two files.
+residual: hash(i) % 7 <> 0 in the split filter, as at 674eae7c474. The class on master has had
+          another since 29 December 2026, and the two do not compare.
+
+== VarkaSplitFilterBaselineBenchmark, 2 runs
+# noise n = 0.05, the largest |1 - ratio| of the two sections that run the row path on both arms, at least 0.05
+# section | on Arm | run 1: row ms/varka ms = ratio | run 2 | V3 | verdict | N2 | verdict
+int split u < 900 AND residual, keeps 90% of non-null rows, no nulls | kernel | 107/119 = 0.90 | 108/119 = 0.91 | 0.90 | loss | 0.87 | loss
+int split u < 100 AND residual, keeps 10% of non-null rows, no nulls | kernel | 82/31 = 2.65 | 83/34 = 2.44 | 2.65 | win | 2.38 | win
+long split lu < 900 AND residual, keeps 90% of non-null rows, no nulls | kernel | 103/117 = 0.88 | 103/118 = 0.87 | 0.88 | loss | 0.90 | loss
+long split lu < 100 AND residual, keeps 10% of non-null rows, no nulls | kernel | 80/32 = 2.50 | 81/35 = 2.31 | 2.50 | win | 2.27 | win
+int split u < 900 AND residual, keeps 90% of non-null rows, three columns out, no nulls | kernel | 117/122 = 0.96 | 118/123 = 0.96 | 0.96 | tie | 0.96 | tie
+u < 900 alone, control, fuses whole, no nulls | kernel | 78/33 = 2.36 | 78/33 = 2.36 | 2.36 | win | 2.08 | win
+residual AND u IS NOT NULL, control, row path, no nulls | row | 102/103 = 0.99 | 103/103 = 1.00 | 0.99 | - | 0.96 | -
+int split u_n < 900 AND residual, keeps 90% of non-null rows, one row in ten null | kernel | 105/105 = 1.00 | 106/106 = 1.00 | 1.00 | tie | 1.03 | tie
+int split u_n < 100 AND residual, keeps 10% of non-null rows, one row in ten null | kernel | 75/28 = 2.68 | 77/29 = 2.66 | 2.68 | win | 2.52 | win
+long split lu_n < 900 AND residual, keeps 90% of non-null rows, one row in ten null | kernel | 100/106 = 0.94 | 101/107 = 0.94 | 0.94 | loss | 0.98 | tie
+long split lu_n < 100 AND residual, keeps 10% of non-null rows, one row in ten null | kernel | 75/30 = 2.50 | 76/31 = 2.45 | 2.50 | win | 2.62 | win
+int split u_n < 900 AND residual, keeps 90% of non-null rows, three columns out, one row in ten null | kernel | 116/116 = 1.00 | 116/116 = 1.00 | 1.00 | tie | 1.04 | tie
+u_n < 900 alone, control, fuses whole, one row in ten null | kernel | 78/39 = 2.00 | 78/40 = 1.95 | 2.00 | win | 1.86 | win
+residual AND u_n IS NOT NULL, control, row path, one row in ten null | row | 100/100 = 1.00 | 99/100 = 0.99 | 0.99 | - | 0.99 | -
+# fused: win 6, clear 0, tie 3, loss 3
+
+== VarkaFloatingCastBaselineBenchmark, 1 run
+# noise n = 0.05, the floor: no section runs the row path on both arms
+# section | on Arm | run 1: row ms/varka ms = ratio | V3 | verdict | N2 | verdict
+BIGINT CAST(l AS FLOAT), no nulls | kernel | 62/19 = 3.26 | 3.26 | win | 3.77 | win
+BIGINT CAST(l AS DOUBLE), no nulls | kernel | 65/15 = 4.33 | 4.33 | win | 4.32 | win
+INT CAST(i AS DOUBLE), no nulls | kernel | 62/13 = 4.77 | 4.77 | win | 4.94 | win
+DOUBLE CAST(w AS INT), LEGACY, no nulls | kernel | 65/13 = 5.00 | 5.00 | win | 5.38 | win
+DOUBLE CAST(x AS INT), ANSI, no nulls | kernel | 64/18 = 3.56 | 3.56 | win | 3.82 | win
+DOUBLE try_cast(w AS BIGINT), no nulls | kernel | 174/16 = 10.88 | 10.88 | win | 13.78 | win
+DOUBLE CAST(w AS BIGINT), LEGACY, no nulls | kernel | 64/11 = 5.82 | 5.82 | win | 5.86 | win
+DOUBLE CAST(x AS BIGINT), ANSI, no nulls | kernel | 64/12 = 5.33 | 5.33 | win | 5.93 | win
+DOUBLE CAST(x AS FLOAT), no nulls | kernel | 63/10 = 6.30 | 6.30 | win | 6.31 | win
+DOUBLE filter coalesce(CAST(x AS BOOLEAN), false), no nulls | kernel | 60/26 = 2.31 | 2.31 | win | 2.29 | win
+DOUBLE time_from_seconds(s), no nulls | kernel | 64/12 = 5.33 | 5.33 | win | 5.60 | win
+BIGINT CAST(l AS FLOAT), one row in ten null | kernel | 66/12 = 5.50 | 5.50 | win | 5.93 | win
+BIGINT CAST(l AS DOUBLE), one row in ten null | kernel | 62/10 = 6.20 | 6.20 | win | 6.92 | win
+INT CAST(i AS DOUBLE), one row in ten null | kernel | 62/10 = 6.20 | 6.20 | win | 6.83 | win
+DOUBLE CAST(w AS INT), LEGACY, one row in ten null | kernel | 60/11 = 5.45 | 5.45 | win | 6.23 | win
+DOUBLE CAST(x AS INT), ANSI, one row in ten null | kernel | 60/17 = 3.53 | 3.53 | win | 3.57 | win
+DOUBLE try_cast(w AS BIGINT), one row in ten null | kernel | 170/12 = 14.17 | 14.17 | win | 17.79 | win
+DOUBLE CAST(w AS BIGINT), LEGACY, one row in ten null | kernel | 60/9 = 6.67 | 6.67 | win | 6.67 | win
+DOUBLE CAST(x AS BIGINT), ANSI, one row in ten null | kernel | 60/11 = 5.45 | 5.45 | win | 5.79 | win
+DOUBLE CAST(x AS FLOAT), one row in ten null | kernel | 60/9 = 6.67 | 6.67 | win | 6.75 | win
+DOUBLE filter coalesce(CAST(x AS BOOLEAN), false), one row in ten null | kernel | 55/22 = 2.50 | 2.50 | win | 2.35 | win
+DOUBLE time_from_seconds(s), one row in ten null | kernel | 61/12 = 5.08 | 5.08 | win | 5.86 | win
+# fused: win 22, clear 0, tie 0, loss 0
+
+== The split filter's losses on the V3, read on x86 (VARKA-713.md 9.3: one run a machine)
+# section | EPYC 7763, 256 bits | Xeon 8573C, 512 | EPYC 9V74, 128 | Xeon 8573C, 128
+int split u < 900 AND residual, keeps 90% of non-null rows, no nulls | 0.95 | 1.00 | 0.90 | 0.99
+long split lu < 900 AND residual, keeps 90% of non-null rows, no nulls | 0.91 | 0.94 | no kernel | no kernel
+long split lu_n < 900 AND residual, keeps 90% of non-null rows, one row in ten null | 0.94 | 0.99 | no kernel | no kernel
