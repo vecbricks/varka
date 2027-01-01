@@ -517,7 +517,7 @@ public abstract class VarkaTypeConformance {
           false).over(castValues(to));
       // An ANSI narrowing raises on the type's values, and so does an interval cast under
       // LEGACY too; TRY never raises. An owed form is only held to decline, so it has no values
-      // to compare and Spark is not evaluated for it: the oracle reads no nanosecond timestamp.
+      // to compare and Spark is not evaluated for it.
       Optional<Form> twin = mode == Mode.TRY || owedTo(f, DataType.fromDDL(target)).isPresent()
           ? Optional.empty() : inRange(f, DataType.fromDDL(target));
       forms.add(twin.isPresent() ? f.raising() : f);
@@ -777,8 +777,10 @@ public abstract class VarkaTypeConformance {
 
   /**
    * One compiled form: the emitted class, its roots, its two literal tables, whether its loop runs
-   * at the long lane (and so which {@code run} it is called through), and the expressions Spark
-   * answers.
+   * at the long lane (and so which {@code run} it is called through), and the expression Spark
+   * answers for each root. A nanosecond timestamp is two roots, its microseconds and then the
+   * nanoseconds within the microsecond, so its expression is there twice and
+   * {@link VarkaSparkOracle} answers each word.
    */
   private record Compiled(String className, byte[] bytes, List<VarkaVectorIR> roots,
       List<Integer> inputs, int[] lits, long[] longLits, boolean longLane,
@@ -977,10 +979,10 @@ public abstract class VarkaTypeConformance {
         return Optional.empty();
       }
       plan = p.get();
-      outputs = List.of(expr);
+      outputs = VarkaTypes.isNanos(expr.dataType()) ? List.of(expr, expr) : List.of(expr);
     }
     assertEquals(outputs.size(), plan.outputs().size(),
-        f + ": one Spark expression a kernel output");
+        f + ": one Spark expression a kernel output, two for a nanosecond timestamp");
     // A derived input is computed by the evaluator from a column before the kernel runs, which
     // this harness does not do: every input must be a column as stored.
     assertTrue(plan.derivedInputs().isEmpty(), f + ": a derived input " + plan.derivedInputs());
