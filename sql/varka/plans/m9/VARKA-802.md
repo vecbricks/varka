@@ -493,8 +493,8 @@ about 19 s ("The close" in 9).
 
 ## 6. The measurement
 
-Does not apply: no kernel or benchmark change. After 802c, run `varka_merge_pr.py --dry-run` on every
-open pull request and record what each would get.
+Does not apply: no kernel or benchmark change. After 802c, run `varka_merge_pr.py --dry-run` on
+every open pull request and record what each would get.
 
 ### 6.1 Predictions, registered before the run
 
@@ -712,7 +712,8 @@ without one.
 
 The correction is in 3.6. Its self-test has an author who may write, one who may only read, a bot,
 an author GitHub knows as no user, a deleted account and an endpoint that fails. Planted, each
-failing that self-test and then restored: a 404 let through as an error; `read` counted as writing; any permission counted; the association alone, as before.
+failing that self-test and then restored: a 404 let through as an error; `read` counted as writing;
+any permission counted; the association alone, as before.
 
 Read on GitHub for the other two showings of the done-when: a refusal on an open pull request
 (#2551's check 162693571112, "the diff needs a full matrix: saw no covering run", 29 December) and
@@ -758,14 +759,14 @@ An exception shows as `neutral` by design (3.6, the correction of 26 December).
 **The third showing did not hold at first.** The run that showed it, 53026117961, was a dispatch of
 `varka-matrix-check.yml` in the minute after 802g merged. Twenty minutes later the watcher of
 `update_build_status.yml` turned the same head back to `failure` with the words from before 802g,
-"its author is not a member of the repository", and gave four other pull requests of that batch the
-same. Its job, 53013038574, had started at 18:00 UTC, before the merge at 19:33, and a job clones
-master once, at its start. The next job, 53055849295, has the fixed checker: it turned #2622 and
-#2619 to `neutral` on heads that had read `failure`. So **a change to the checker reaches the check
-only with the watcher's next job, up to about five hours and forty minutes after its merge,** or
-later if that job waits for a runner. Until then a dispatch of `varka-matrix-check.yml` shows the
-new verdict, and the old watcher may overwrite it. `m9/PLAN.md` 7 has this as a debt, with what
-closing it takes.
+"its author is not a member of the repository", and gave four others of that batch the same on new
+heads, #2618 to #2621. Its run, 53013038574, had started at 18:00 UTC, before the merge at 19:33,
+and a job clones master once, at its start. The next run, 53055849295, has the fixed checker. After
+it started, #2622 and #2619 went to `neutral` on heads that had read `failure`; no other run was
+there to write it. So **a change to the checker reaches the check only with the watcher's next job,
+up to about five hours and forty minutes after its merge,** or later if that job waits for a runner.
+Until then a dispatch of `varka-matrix-check.yml` shows the new verdict, and the old watcher may
+overwrite it. `m9/PLAN.md` 7 has this as a debt, with what closing it takes.
 
 **What stays outside the done-when.**
 
