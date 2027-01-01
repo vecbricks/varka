@@ -303,10 +303,10 @@ for `atan2` and 11693 for `sinh`. Row 750 turned this port on from benchmarks wi
 **The fix** is none in the kernel. A default session has the kernel warm-up on
 (`spark.sql.codegen.varka.warmup.enabled`), and the gate's sessions switch it off. The warm-up sends
 batches down Spark's row path until C2 is done, and most of its calls are of 32 rows, so that by
-HotSpot's thresholds the normal compile is asked for first. C1 is kept off such a kernel too, and the
-probe of `m7/VARKA-274.md` found no OSR compile in any of 12 kernels warmed so, and one in every
-kernel that was not. A session with the warm-up off does pay these 14 seconds. No run has timed this
-row with the warm-up on.
+HotSpot's thresholds the normal compile is asked for first. C1 is kept off such a kernel too. A probe
+of `m7/VARKA-274.md` made one long call of each of 12 kernels: with C1 kept off none got an OSR
+compile, and with C1 on each did. A session with the warm-up off does pay these 14 seconds. No run
+has timed this row with the warm-up on.
 
 So the gate now runs as production does (9.2). Rule 9 stays, for a kernel that the warm-up does not
 settle and for a run with the warm-up off. Until a run shows the row passing, it fails the gate.
@@ -325,7 +325,7 @@ off. Their ratios are not to be set beside a later night's. To measure a change 
 dispatch the workflow with `warm-up` set to `off`. Where the kernel was compiled before it was timed
 the two should agree, and the first pair of runs can say so.
 
-**The shards' minutes, by estimate.** Measured: 110 to 115 minutes a shard, and 1851 s for the longest
+**The shards' minutes, by estimate.** Measured: 108 to 115 minutes a shard, and 1851 s for the longest
 single JVM, the first at 256 bits, which times 159 rows under both consumers. Batch 6 has 1537 rows.
 A warm-up is a kernel's, so a row costs one a JVM; its time is not measured on this CPU. One of a
 kernel of 16 outputs took about 3 s on an EPYC 9V74, and most rows here have one output. The table takes

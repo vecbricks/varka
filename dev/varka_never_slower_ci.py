@@ -428,10 +428,12 @@ def selftest():
         # With the warm-up off the JVM is told, and the report and the file's name say so.
         runs = Path(tmp) / "off"
         assert draw(0, WANTED_CPU, zen3, runs / "s0-1", 1)
-        run(0, (128,), "", build, runs / "s0-1", jvm(), "off")
-        assert "-Dvarka.neverSlower.warmup=off" in calls[-1]
-        assert "-Dvarka.neverSlower.warmup=on" in calls[0]
-        assert not report(runs, [0], (128,), "", runs / "report")
+        assert all("-Dvarka.neverSlower.warmup=on" in command for command in calls)
+        calls.clear()
+        run(0, (128,), "", build, runs / "s0-1", jvm(slow=[("max", rows[0])]), "off")
+        assert len(calls) == gate.MIN_READINGS
+        assert all("-Dvarka.neverSlower.warmup=off" in command for command in calls)
+        assert report(runs, [0], (128,), "", runs / "report")
         said = (runs / "report" / "report.txt").read_text()
         assert f"== 128 bits, {zen3}, kernel warm-up off" in said
         assert len(list((runs / "report").glob("never-slower-128-*-warm-up-off.tsv"))) == 1

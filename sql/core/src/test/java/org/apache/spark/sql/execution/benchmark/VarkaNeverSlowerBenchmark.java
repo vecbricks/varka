@@ -630,7 +630,10 @@ public class VarkaNeverSlowerBenchmark extends VarkaSqlBenchmarkBase {
     SparkSession rowPath = session("varka-never-slower-off", false, false);
     SparkSession varka = session("varka-never-slower-on", true, warmUp);
     try {
-      note(runLine(VarkaHostIsa.host().longBits(), Benchmark.getProcessorName(), warmUp));
+      // What the session has and not what was asked: the gate's script compares the two.
+      boolean warms = Boolean.parseBoolean(
+          varka.conf().get(SQLConf.VARKA_WARMUP_ENABLED().key()));
+      note(runLine(VarkaHostIsa.host().longBits(), Benchmark.getProcessorName(), warms));
       Times floor = time(List.of(plan(varka, "SELECT 1 AS v").rdd().orElseThrow())).getFirst();
       note("floor\t" + floor.best() + "\t" + floor.median());
       for (Values values : Values.values()) {
