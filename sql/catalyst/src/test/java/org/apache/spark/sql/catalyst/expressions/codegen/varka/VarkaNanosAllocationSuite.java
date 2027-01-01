@@ -95,9 +95,9 @@ public final class VarkaNanosAllocationSuite {
     assumeTrue(VarkaAllocationSampler.supported(), "no per-thread allocation counter");
     int lanes = LongVector.SPECIES_PREFERRED.length();
     assumeTrue(lanes >= 4, lanes + " long lanes at the host's width, not 4");
+    VarkaEmitOptions options = hostOptions().withLanesOverride(lanes);
     var loaded = VarkaEmitterFixtures.load(VarkaEmitterFixtures.emit(List.of(root), 2,
-        Math.max(ints.length, literals.length),
-        hostOptions().withLanesOverride(lanes)));
+        Math.max(ints.length, literals.length), options));
     try (Arena arena = Arena.ofConfined()) {
       var micros = VarkaEmitterFixtures.makeLongInput(arena, ROWS, i -> false,
           i -> i * 7_919_003L - 9_999_999_999L, false);
@@ -124,7 +124,8 @@ public final class VarkaNanosAllocationSuite {
         least = Math.min(least, VarkaAllocationSampler.allocatedBytes() - before);
       }
       assertTrue(least < (long) CALLS * ROWS, name + ": " + CALLS + " batches of " + ROWS
-          + " rows allocated " + least + " bytes at the least, at " + lanes + " long lanes");
+          + " rows allocated " + least + " bytes at the least, at " + lanes + " long lanes"
+          + " and emit level " + options.useAVX() + " on " + VarkaHostIsa.host());
     } finally {
       loaded.loader().release();
     }
