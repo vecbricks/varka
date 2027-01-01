@@ -85,6 +85,11 @@ lanes, and section 12 says how this row meets it.
 | 2 | the numbers are a cost table, each conversion an equality with its range, proved | `python3 dev/varka_nanos_costs.py check` exits 0 over vechrono's six results files (`VARKA-662-PARTS.md` section 11); `dev/varka_prove.sh --solver both nanos_representations.smt2 nanos_guards.smt2 nanos_less.smt2` passes | T1, T2b |
 | 3 | a rule names each class's default representation by host and width, among those row 699 builds | section 11 of `VARKA-662-PARTS.md` holds the output of `python3 dev/varka_nanos_costs.py rule` and the owner's answers to section 15 | T2b |
 
+*1 January 2027:* all three are met (`VARKA-662-PARTS.md` 11). Clause 1's check changed with the
+study's place: the results files are vechrono's six, of the EPYC 7763 at 256 and 128 bits and the
+EPYC 9V74 at 512, and vechrono's own tests hold each loop to `java.time`. Clause 3's answers are in
+section 19 here.
+
 **What must be merged before it starts.**
 
 | what | why | how the builder checks it | for |

@@ -1,0 +1,71 @@
+epyc7763 at 128 bits
+  default   compare   R1 scalar 0.584 wins; R3 5.542 (9.49 times), R4 6.237 (10.68 times), R2 2.464 (4.22 times)
+  scalar    compare   the scalar loop stands for R1: its vector loop takes 2.58 times its time
+  default   choice    R1 scalar 1.124 wins; R3 8.343 (7.42 times), R4 9.581 (8.52 times), R2 scalar 3.374 (3.00 times)
+  scalar    choice    the scalar loop stands for R1: its vector loop takes 1.63 times its time
+  scalar    choice    the scalar loop stands for R2: its vector loop takes 1.47 times its time
+  default   interval  R1 0.361 wins; R3 6.757 (18.72 times), R4 8.220 (22.77 times), R2 3.923 (10.87 times)
+  default   clock     R1 scalar 1.822 wins; R3 3.970 (2.18 times), R4 3.341 (1.83 times)
+  scalar    clock     the scalar loop stands for R1: its vector loop takes 1.34 times its time
+  default   date      R1 6.827 first of a tie of R1, R4; R3 9.436 (1.38 times), R4 6.823 (1.00 times)
+  default   truncate  R1 scalar 1.733 wins; R3 6.311 (3.64 times), R4 4.191 (2.42 times)
+  scalar    truncate  the scalar loop stands for R1: its vector loop takes 1.67 times its time
+  default   zone      R1 0.951 wins; R3 5.717 (6.01 times), R4 9.766 (10.27 times)
+  default   stored    R1 0.171 wins; R3 3.245 (18.98 times), R4 3.277 (19.16 times)
+  default   chain     R1 scalar 2.527 wins; R3 12.809 (5.07 times), R4 10.388 (4.11 times), R2 scalar 5.204 (2.06 times)
+  scalar    chain     the scalar loop stands for R1: its vector loop takes 2.16 times its time
+  scalar    chain     the scalar loop stands for R2: its vector loop takes 1.91 times its time
+  arriving  compare   as R2: R2 0.856, R1 4.881: R2 wins, 5.70 times as fast
+  arriving  chain     as R2: R2 4.103, R1 11.705: R2 wins, 2.85 times as fast
+  arriving  compare   as R3: R3 1.253, R1 4.593: R3 wins, 3.67 times as fast
+  arriving  chain     as R3: R3 5.826, R1 12.279: R3 wins, 2.11 times as fast
+  arriving  compare   as R4: R4 1.258, R1 4.186: R4 wins, 3.33 times as fast
+  arriving  chain     as R4: R4 3.772, R1 12.958: R4 wins, 3.44 times as fast
+epyc7763 at 256 bits
+  default   compare   R1 0.326 wins; R3 2.169 (6.65 times), R4 2.327 (7.14 times), R2 0.707 (2.17 times)
+  default   choice    R1 0.490 wins; R3 3.523 (7.19 times), R4 4.061 (8.29 times), R2 2.163 (4.41 times)
+  default   interval  R1 0.198 wins; R3 3.629 (18.33 times), R4 4.272 (21.58 times), R2 2.074 (10.47 times)
+  default   clock     R1 1.258 wins; R3 1.992 (1.58 times), R4 1.689 (1.34 times)
+  default   date      R1 3.417 first of a tie of R1, R4; R3 4.736 (1.39 times), R4 3.418 (1.00 times)
+  default   truncate  R1 1.455 wins; R3 3.209 (2.21 times), R4 2.378 (1.63 times)
+  default   zone      R1 0.216 wins; R3 2.639 (12.22 times), R4 3.753 (17.38 times)
+  default   stored    R1 0.096 wins; R3 1.776 (18.50 times), R4 1.851 (19.28 times)
+  default   chain     R1 1.953 wins; R3 5.851 (3.00 times), R4 4.458 (2.28 times), R2 4.110 (2.10 times)
+  arriving  compare   as R2: R2 0.172, R1 1.703: R2 wins, 9.90 times as fast
+  arriving  chain     as R2: R2 1.789, R1 4.858: R2 wins, 2.72 times as fast
+  arriving  compare   as R3: R3 0.264, R1 1.271: R3 wins, 4.81 times as fast
+  arriving  chain     as R3: R3 2.082, R1 5.415: R3 wins, 2.60 times as fast
+  arriving  compare   as R4: R4 0.283, R1 1.408: R4 wins, 4.98 times as fast
+  arriving  chain     as R4: R4 1.360, R1 5.874: R4 wins, 4.32 times as fast
+epyc9v74 at 512 bits
+  default   compare   R1 0.197 wins; R3 1.156 (5.87 times), R4 0.597 (3.03 times), R2 0.267 (1.36 times)
+  default   choice    R1 0.234 wins; R3 1.787 (7.64 times), R4 1.171 (5.00 times), R2 0.853 (3.65 times)
+  default   interval  R1 0.152 wins; R3 1.724 (11.34 times), R4 1.156 (7.61 times), R2 0.778 (5.12 times)
+  default   clock     R1 0.468 first of a tie of R1, R4; R3 0.871 (1.86 times), R4 0.442 (0.94 times)
+  default   date      R1 1.622 first of a tie of R1, R4; R3 2.330 (1.44 times), R4 1.622 (1.00 times)
+  default   truncate  R1 0.532 first of a tie of R1, R4; R3 1.194 (2.24 times), R4 0.548 (1.03 times)
+  default   zone      R1 0.122 wins; R3 1.191 (9.76 times), R4 1.473 (12.07 times)
+  default   stored    R1 scalar 0.071 wins; R3 0.792 (11.15 times), R4 0.521 (7.34 times)
+  scalar    stored    the scalar loop stands for R1: its vector loop takes 1.32 times its time
+  default   chain     R1 0.823 wins; R3 2.415 (2.93 times), R4 1.312 (1.59 times), R2 1.515 (1.84 times)
+  arriving  compare   as R2: R2 0.118, R1 1.016: R2 wins, 8.61 times as fast
+  arriving  chain     as R2: R2 0.653, R1 1.995: R2 wins, 3.06 times as fast
+  arriving  compare   as R3: R3 0.238, R1 0.653: R3 wins, 2.74 times as fast
+  arriving  chain     as R3: R3 0.913, R1 2.152: R3 wins, 2.36 times as fast
+  arriving  compare   as R4: R4 0.237, R1 0.696: R4 wins, 2.94 times as fast
+  arriving  chain     as R4: R4 0.512, R1 1.879: R4 wins, 3.67 times as fast
+  apart     chainSecondsFromSeconds: its two runs gave 1.289 and 0.913
+  apart     chainPartsFromDays: its two runs gave 1.879 and 2.838
+  apart     convertDaysToOneLong: its two runs gave 0.556 and 0.393
+the project's defaults, each from the first of these readings that has one: epyc9v74 at 512 bits; epyc7763 at 256 bits
+  project   compare   R1 (epyc9v74 at 512 bits)
+  project   choice    R1 (epyc9v74 at 512 bits)
+  project   interval  R1 (epyc9v74 at 512 bits)
+  project   clock     R1 (epyc9v74 at 512 bits)
+  project   date      R1 (epyc9v74 at 512 bits)
+  project   truncate  R1 (epyc9v74 at 512 bits)
+  project   zone      R1 (epyc9v74 at 512 bits)
+  project   stored    R1 scalar (epyc9v74 at 512 bits)
+  project   chain     R1 (epyc9v74 at 512 bits)
+  order     R1 (the storage; 9 classes), R3 (0), R4 (0)
+  r2        nowhere a default

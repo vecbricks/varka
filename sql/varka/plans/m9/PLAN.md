@@ -546,6 +546,8 @@ files, most of its lines generated.
   the table and the equalities are kept so that a choice by query and by source (`m10/SCOPE.md`
   item 11) stays open.
   *29 December 2026:* the study runs in `vechrono`, in five parts (`VARKA-662-PARTS.md`).
+  *1 January 2027:* it is read. Spark's two parts are the default of every class at 128, 256 and 512
+  bits, by a win or a tie, and one long of none (`VARKA-662-PARTS.md` 11).
 - **Floor, never round.** A cast to a lower precision floors in Spark. Trino rounds half up,
   DuckDB rounds half away from zero and Arrow truncates toward zero, so none of the three is a
   reference here.
