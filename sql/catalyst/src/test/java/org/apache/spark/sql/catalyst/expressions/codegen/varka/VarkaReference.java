@@ -22,9 +22,11 @@ import java.time.DateTimeException;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.LocalTime;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.time.ZonedDateTime;
+import java.time.temporal.ChronoUnit;
 import java.time.temporal.IsoFields;
 import java.time.zone.ZoneOffsetTransition;
 import java.util.ArrayList;
@@ -85,6 +87,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDateNodes.We
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalNodes.ScaleDown;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalNodes.WidenDecimal;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.BoundedDivide;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.ClockField;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.ConstDivide;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.FloatRemainder;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.IntDivide;
@@ -113,6 +116,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaZoneNodes.To
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaZoneNodes.ToInstantKept;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaZoneNodes.ToLocal;
 import org.apache.spark.sql.catalyst.optimizer.NormalizeFloatingNumbers$;
+import org.apache.spark.sql.catalyst.util.DateTimeConstants;
 import org.apache.spark.sql.catalyst.util.DateTimeUtils;
 import org.apache.spark.sql.catalyst.util.DateTimeUtils$;
 import org.apache.spark.sql.catalyst.util.MathUtils;
@@ -268,6 +272,8 @@ public final class VarkaReference {
       case IntArith n when n.laneType() == LaneType.FLOAT -> floatArith(n, row, isNull, lits);
       case IntArith n -> intArith(n, row, isNull, lits);
       case IntDivide n -> intDivide(n, row, isNull, lits);
+      case ClockField n ->
+          throw new IllegalArgumentException("a field of the clock is on the long lane: " + n);
       case PairRemainder n ->
           throw new IllegalArgumentException("a pair remainder is on the long lane: " + n);
       // Java's float negation and Math.abs, which flip and clear the sign bit, NaN included.
@@ -431,6 +437,19 @@ public final class VarkaReference {
     } catch (DateTimeException e) {
       return OptionalInt.empty();
     }
+  }
+
+  /** The field {@code turn} names of {@code count}, as {@code java.time} reads it. */
+  static int clockField(VarkaClockTurn turn, long count) {
+    LocalTime t = turn.anyLong()
+        ? LocalTime.MIDNIGHT.plus(Math.floorMod(count, DateTimeConstants.MICROS_PER_DAY),
+            ChronoUnit.MICROS)
+        : LocalTime.ofNanoOfDay(count);
+    return switch (turn) {
+      case HOUR -> t.getHour();
+      case MINUTE, MINUTE_OF_TIME -> t.getMinute();
+      case SECOND, SECOND_OF_TIME -> t.getSecond();
+    };
   }
 
   /**
@@ -1007,6 +1026,11 @@ public final class VarkaReference {
           "boolean output " + n + " evaluated as a value; answer its condition");
       case BoundedDivide n -> throw new IllegalArgumentException(
           "a bounded division is an int-lane node: " + n);
+      // The definition, by java.time: the field of the local time the count gives at UTC.
+      case ClockField n -> {
+        var c = longValue(n.child(), row, isNull, lits);
+        yield c.isEmpty() ? c : OptionalLong.of(clockField(n.turn(), c.getAsLong()));
+      }
       // Java's long operators: the shifts mask their count to six bits.
       case BitOp n -> {
         var l = longValue(n.left(), row, isNull, lits);

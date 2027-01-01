@@ -95,6 +95,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDateNodes.We
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalNodes.ScaleDown;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalNodes.WidenDecimal;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.BoundedDivide;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.ClockField;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.ConstDivide;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.BitCount;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.BitOp;
@@ -164,6 +165,8 @@ public final class VarkaReproductionSuite {
         new NarrowLane(new ConstDivide(new GuardedRange(
             new IntArith(IntOp.ADD, Overflow.WRAP, x, new LiteralSlot(0, LaneType.LONG)),
             -1000L, 86_400_000_000_000L), 1000L, ConstDivide.EXACT_DIVIDEND_BOUND)),
+        // A minute by the fraction of a turn (VARKA-879).
+        new NarrowLane(new ClockField(x, VarkaClockTurn.MINUTE)),
         // A decimal column beside an int one widened to its lane.
         new IntArith(IntOp.ADD, Overflow.WRAP, new DecimalColumn(2, LaneType.LONG, 9),
             new WidenLane(new ColumnRef(0), LaneType.LONG)),
