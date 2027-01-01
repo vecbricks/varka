@@ -283,6 +283,10 @@ an idle machine and refuse a busy one.
   (`.github/workflows/varka-never-slower.yml`): which shards run, on which CPU (`WANTED_CPU`), a
   shard's JVMs and the run's report. `[java]` for `run`, on a build that exists.
   `dev/varka_never_slower_ci.py plan --plant "date_add(d, 3)"`
+- `dev/varka_zone_two_lane.py`: which time zone conversions an x86 host of two 64-bit lanes keeps
+  as kernels, rendered from the timestamp baselines' runs at 128 bits into
+  `sql/varka/plans/m9/results/VARKA-689-two-lanes.txt`; `--check` holds that record to the runs it
+  names, `--ratios` reads any run. `[no JVM]` `dev/varka_zone_two_lane.py --render RESULTS...`
 - `dev/varka_bench_repeat.sh`: run a class N times with nothing changed, to learn its own
   spread; `--band` writes the committed band file. `[sbt]`
   `dev/varka_bench_repeat.sh catalyst VarkaEmitterParityBenchmark 3`

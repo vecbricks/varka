@@ -2104,6 +2104,8 @@ jobs:
       run: ./dev/varka_census.py --check
     - name: Nothing cites a moved catalogue path
       run: ./dev/varka_catalogue_move.sh --check 9 10
+    - name: The two-lane record of the zone conversions matches its runs
+      run: ./dev/varka_zone_two_lane.py --check
     # An exhaustive sweep is a test that does nothing unless a property switches it on, and a
     # PR's Build runs none of them (VARKA-573): each is listed once, with the job that runs it.
     - name: Every exhaustive sweep is in the sweep manifest
@@ -2169,6 +2171,7 @@ jobs:
         python3 dev/varka_never_slower.py --selftest
         python3 dev/varka_never_slower.py lint
         python3 dev/varka_never_slower_ci.py --selftest
+        python3 dev/varka_zone_two_lane.py --selftest
         python3 dev/varka_bench_sections.py --selftest
         python3 dev/varka_bench_diff.py --selftest
         dev/varka_bench_regen.sh --selftest
