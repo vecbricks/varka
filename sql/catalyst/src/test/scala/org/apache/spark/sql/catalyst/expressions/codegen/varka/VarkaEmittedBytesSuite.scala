@@ -430,8 +430,9 @@ class VarkaEmittedBytesSuite extends SparkFunSuite with VarkaTestWatchdog {
    * of two long lanes (VARKA-689). It moves the coverage rows that turn an instant into a local
    * time or a local time into an instant.
    *
-   * And the long division with no mask, `longDivide=HALF_FIRST` (VARKA-699), which only a test
-   * reaches. It moves every row that divides a long by a constant.
+   * And the long division with no mask, `longDivide=HALF_FIRST` (VARKA-699), which is the default
+   * at two long lanes on a host without AVX512DQ, a width that is not pinned here. It moves every
+   * row that divides a long by a constant. The other form is the defaults' at both pinned widths.
    */
   private def pinnedArms: Seq[(String, VarkaEmitOptions => VarkaEmitOptions)] =
     Seq(VarkaEmitOptions.USE_AVX_UNKNOWN, 0, 1, 2, 3).map { level =>

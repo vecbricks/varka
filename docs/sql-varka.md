@@ -581,7 +581,8 @@ midnight that they skipped, `DAY` moves later by the length of the gap, and `WEE
 `QUARTER` and `YEAR` give the end of the gap.
 
 `extract(SECOND FROM ts)` of a `TIMESTAMP` fuses, a `DECIMAL(8, 6)` of the second and its fraction
-on the local clock. So does that of a `TIMESTAMP_NTZ`, which reads no zone.
+on the local clock. So does that of a `TIMESTAMP_NTZ`, which reads no zone. Both are the row
+engine's on the x86 hosts that the list below names.
 
 `time_bucket` of a `TIMESTAMP` by a day-time width under a day fuses in every zone: its buckets are
 counted from the origin's instant, so no zone is read. By whole days they are
@@ -657,8 +658,8 @@ What goes to the row engine:
   `time_bucket` by whole days or months, in a zone whose offset changes, on an x86 host whose
   64-bit vectors have two lanes: their kernels would be no faster there. Without AVX512DQ such a
   host leaves `date_trunc` from `MILLISECOND` to `HOUR` to the row engine in every zone.
-* `minute` and `second` of a `TIMESTAMP` or a `TIMESTAMP_NTZ`, on an x86 host whose 64-bit vectors
-  have two lanes, without AVX512DQ, in every zone. `hour` fuses there.
+* `extract(SECOND ...)` of a `TIMESTAMP` or a `TIMESTAMP_NTZ`, on an x86 host whose 64-bit vectors
+  have two lanes, without AVX512DQ, in every zone. `hour`, `minute` and `second` fuse there.
 * A field in a zone whose rules Varka's own copy of them does not reproduce. No zone of the JDK's
   data is one.
 

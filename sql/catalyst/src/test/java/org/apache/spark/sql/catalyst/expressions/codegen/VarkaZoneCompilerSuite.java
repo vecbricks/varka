@@ -2400,9 +2400,9 @@ public final class VarkaZoneCompilerSuite {
   }
 
   @Test
-  @DisplayName("on a host of two long lanes without AVX512DQ minute and second of either timestamp "
-      + "decline in every zone, and hour, the fractional second and a host with it do not")
-  void minutesAtTwoLanes() {
+  @DisplayName("on a host of two long lanes without AVX512DQ the fractional second of either "
+      + "timestamp declines in every zone, and hour, minute, second and a host with it do not")
+  void fieldsAtTwoLanes() {
     var columns = CollectionConverters.asScala(List.of(TS, NTZ)).toSeq();
     // The level an unresolved host has, that of AVX2 and that of AVX512DQ.
     for (var options : List.of(VarkaMatrixRuns.BASE.withUseAVX(
@@ -2415,14 +2415,14 @@ public final class VarkaZoneCompilerSuite {
         for (Expression ts : List.<Expression>of(TS, NTZ)) {
           for (String zone : List.of("UTC", "+01:00", "America/Los_Angeles")) {
             var id = Option.apply(zone);
-            Map.<Expression, Boolean>of(new Hour(ts, id), false, new Minute(ts, id), refused,
-                new Second(ts, id), refused, new SecondWithFraction(ts, id), false)
+            Map.<Expression, Boolean>of(new Hour(ts, id), false, new Minute(ts, id), false,
+                new Second(ts, id), false, new SecondWithFraction(ts, id), refused)
                 .forEach((field, declined) -> {
                   Seq<NamedExpression> entry = CollectionConverters.asScala(
                       List.of(VarkaSqlResolve.named(field, "o"))).toSeq();
                   var declines =
                       VarkaExpressionCompiler.declines(entry, columns, options, admission);
-                  assertEquals(declined ? VarkaKernelPlan.TWO_LANE_MINUTE_REASON : null,
+                  assertEquals(declined ? VarkaKernelPlan.TWO_LANE_FRACTION_REASON : null,
                       declines.isEmpty() ? null : declines.get(0).reason(),
                       field + ", " + options.useAVX() + ", " + twoLanes);
                 });

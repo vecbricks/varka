@@ -425,11 +425,9 @@ final class VarkaTimeCompiler {
       case Hour h when VarkaTypes.isNtz(h.child().dataType()) ->
           () -> longOperand(h.child(), inputs, literals, sink).map(t -> hourOfLocal(t, sink));
       case Minute m when VarkaTypes.isNtz(m.child().dataType()) ->
-          () -> declinesMinute(sink) ? sink.decline(VarkaKernelPlan.TWO_LANE_MINUTE_REASON, m)
-              : longOperand(m.child(), inputs, literals, sink).map(t -> minuteOfLocal(t, sink));
+          () -> longOperand(m.child(), inputs, literals, sink).map(t -> minuteOfLocal(t, sink));
       case Second s when VarkaTypes.isNtz(s.child().dataType()) ->
-          () -> declinesMinute(sink) ? sink.decline(VarkaKernelPlan.TWO_LANE_MINUTE_REASON, s)
-              : longOperand(s.child(), inputs, literals, sink).map(t -> secondOfLocal(t, sink));
+          () -> longOperand(s.child(), inputs, literals, sink).map(t -> secondOfLocal(t, sink));
       // The decimal compiler lowers it, as an output or a decimal operand, without passing here.
       case SecondWithFraction s when VarkaTypes.isNtz(s.child().dataType()) ->
           () -> sink.decline(VarkaZoneCompiler.FRACTION_REASON, s);
@@ -538,6 +536,9 @@ final class VarkaTimeCompiler {
   /** {@code extract(SECOND FROM ntz)}: the count is on a local clock already. */
   static Optional<VarkaVectorIR> fractionalSecond(SecondWithFraction s, VarkaSlotTable inputs,
       VarkaSlotTable literals, DeclineSink sink) {
+    if (declinesFraction(sink)) {
+      return sink.decline(VarkaKernelPlan.TWO_LANE_FRACTION_REASON, s);
+    }
     return longOperand(s.child(), inputs, literals, sink).map(t -> microsOfLocalMinute(t, sink));
   }
 
@@ -875,10 +876,10 @@ final class VarkaTimeCompiler {
   }
 
   /**
-   * Whether {@code minute} and {@code second} of a timestamp decline on this host, by
-   * {@link VarkaKernelPlan#TWO_LANE_MINUTE_REASON}.
+   * Whether {@code extract(SECOND)} of a microsecond timestamp declines on this host, by
+   * {@link VarkaKernelPlan#TWO_LANE_FRACTION_REASON}.
    */
-  static boolean declinesMinute(DeclineSink sink) {
+  static boolean declinesFraction(DeclineSink sink) {
     return sink.declinesTwoLaneChecks() && conversionsFallBack(sink);
   }
 

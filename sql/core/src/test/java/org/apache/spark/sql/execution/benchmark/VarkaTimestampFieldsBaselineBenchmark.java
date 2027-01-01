@@ -58,13 +58,13 @@ public class VarkaTimestampFieldsBaselineBenchmark extends VarkaTimestampBaselin
   static final String VIEW = "varka_ts_fields";
 
   /**
-   * The titles of the forms that divide by a long constant so often that a session of two long
-   * lanes without AVX512DQ leaves them to the row path, in every zone (VARKA-790, VARKA-668).
+   * The titles of the forms that a session of two long lanes without AVX512DQ leaves to the row
+   * path, in every zone (VARKA-790, VARKA-699).
    */
   private static final List<String> TWO_LANE_REFUSED = List.of(
-      "TIMESTAMP minute(ts), ", "TIMESTAMP second(ts), ",
       "TIMESTAMP time_bucket(INTERVAL '15' MINUTE, ts), ",
-      "TIMESTAMP_NTZ twin minute(ntz), ", "TIMESTAMP_NTZ twin second(ntz), ");
+      "TIMESTAMP extract(SECOND FROM ts), ",
+      "TIMESTAMP_NTZ twin extract(SECOND FROM ntz), ");
 
   /**
    * Every form, with how much of it the Varka session fuses and, for a lead form, the

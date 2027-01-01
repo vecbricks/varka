@@ -146,7 +146,7 @@ class VarkaEmitOptionSuite extends SparkFunSuite with VarkaTestWatchdog {
     assert(!VarkaEmitOptions.DEFAULTS.canonical().contains("laneCalls"))
     assert(VarkaEmitOptions.DEFAULTS.withStripCalls(false).canonical().endsWith("|laneCalls)"))
     // The form of a long division (VARKA-699): drawn in general, as the general long draws hold
-    // divisions, and the default renders nothing.
+    // divisions, and the default, which the level and the lanes resolve, renders nothing.
     assert(reasonOf("longDivide") === Reason.MACHINE)
     assert(VarkaEmitOption.drawnInGeneral(VarkaEmitOption.named("longDivide")))
     assert(!VarkaEmitOptions.DEFAULTS.canonical().contains("longDivide"))
@@ -265,9 +265,9 @@ class VarkaEmitOptionSuite extends SparkFunSuite with VarkaTestWatchdog {
     // The other tree of a checked int multiply (VARKA-95).
     assert(VarkaMatrixRuns.configurations().asScala.filter(_.startsWith("checkedInt")) ===
       Seq("checkedIntMultiply=LONG_TREE"))
-    // And the form of a long division (VARKA-699).
+    // And both forms of a long division (VARKA-699), one of which the default is at a width.
     assert(VarkaMatrixRuns.configurations().asScala.filter(_.startsWith("longDivide")) ===
-      Seq("longDivide=HALF_FIRST"))
+      Seq("longDivide=CORRECTED", "longDivide=HALF_FIRST"))
     // The matrix runs an option of a node the compiler builds end to end (VARKA-157 157b): the
     // decimal store's, whose node every decimal output's root is, and the decimal load's forms,
     // which every kernel over a 64-bit decimal column reads (VARKA-347).

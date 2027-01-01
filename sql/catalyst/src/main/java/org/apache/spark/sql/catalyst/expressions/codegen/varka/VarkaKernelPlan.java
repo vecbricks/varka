@@ -325,16 +325,16 @@ public final class VarkaKernelPlan {
       + "slower than the row path there (VARKA-790)";
 
   /**
-   * The refusal of {@code minute} and {@code second} of a timestamp at two long lanes on a host
-   * whose long-to-double conversions fall back, one without AVX512DQ: the kernel divides by a long
-   * constant three times, by the day, by the unit and by sixty, and ran at 0.7x of the row path
-   * there, 84 to 87 ns a row against 58 to 60 (VARKA-668). {@code hour} divides twice, took 60 ns
-   * and is no slower than the row path, so it stays.
+   * The refusal of {@code extract(SECOND)} of a {@code TIMESTAMP} or a {@code TIMESTAMP_NTZ} at two
+   * long lanes on a host whose long-to-double conversions fall back, one without AVX512DQ. Its
+   * {@code DECIMAL(8, 6)} is stored by rearranges of two vectors, which C2 does not lower there,
+   * and with the division that has no mask it took 94 to 96 ns a row against 71 to 92 of the row
+   * path (VARKA-699). {@code second} stores an int and stays.
    */
-  public static final String TWO_LANE_MINUTE_REASON = "minute or second of a timestamp, on an x86 "
+  public static final String TWO_LANE_FRACTION_REASON = "extract(SECOND) of a timestamp, on an x86 "
       + "host whose 64-bit species have two lanes or fewer and whose long-to-double conversions "
-      + "fall back (no AVX512DQ): the fused form divides by a long constant three times, and that "
-      + "form ran slower than the row path there (VARKA-668)";
+      + "fall back (no AVX512DQ): the fused form stores a DECIMAL by two-vector rearranges, which "
+      + "C2 does not lower there, and that form ran slower than the row path (VARKA-699)";
 
   /**
    * The refusal of a {@code CAST(dt AS BIGINT)} whose day-time interval end field is HOUR, MINUTE
@@ -409,8 +409,8 @@ public final class VarkaKernelPlan {
    */
   public static final String TWO_LANE_EPOCH_UNIT_REASON = "unix_seconds or unix_millis, on an x86 "
       + "host whose 64-bit species have two lanes or fewer and whose long-to-double conversions "
-      + "fall back (no AVX512DQ): the division by a long constant converts through no "
-      + "instruction there (VARKA-667)";
+      + "fall back (no AVX512DQ): no run has shown the fused form faster than the row path there "
+      + "(VARKA-667)";
 
   /**
    * The refusal of a {@code TIMESTAMP} cast to an integral type at two long lanes (row 669): to a
@@ -421,8 +421,8 @@ public final class VarkaKernelPlan {
   public static final String TWO_LANE_INSTANT_CAST_REASON = "a TIMESTAMP cast to an integral "
       + "type, on an x86 host whose 64-bit species have two lanes or fewer: the range guard of a "
       + "type narrower than BIGINT is a long-lane mask, which C2 does not lower there, and "
-      + "without AVX512DQ the division by a long constant converts through no instruction, so "
-      + "the kernel gains little or nothing on the row path there (VARKA-669)";
+      + "without AVX512DQ no run has shown the fused form faster than the row path there "
+      + "(VARKA-669)";
 
   /**
    * The refusal of a {@code BIGINT} cast to a {@code TIMESTAMP} at two long lanes (row 669), whose

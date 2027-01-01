@@ -133,8 +133,7 @@ final class VarkaNanosCompiler {
   /** The refusal of the division by 1000 that {@code unix_millis} has too. */
   static final String TWO_LANE_NANOS_SPLIT_REASON = "timestamp_nanos, on an x86 host whose 64-bit"
       + " species have two lanes or fewer and whose long-to-double conversions fall back (no"
-      + " AVX512DQ): the division by a long constant converts through no instruction there"
-      + " (VARKA-667)";
+      + " AVX512DQ): no run has shown the fused form faster than the row path there (VARKA-667)";
 
   /**
    * The refusal of a bucket whose own start has a second word. Its operand would take one step more

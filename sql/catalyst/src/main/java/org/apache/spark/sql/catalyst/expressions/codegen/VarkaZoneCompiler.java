@@ -253,15 +253,11 @@ final class VarkaZoneCompiler {
           () -> local(h, h.timeZoneId(), h.child(), inputs, literals, sink)
               .map(t -> VarkaTimeCompiler.hourOfLocal(t, sink));
       case Minute m when VarkaTypes.isLtz(m.child().dataType()) ->
-          () -> VarkaTimeCompiler.declinesMinute(sink)
-              ? sink.decline(VarkaKernelPlan.TWO_LANE_MINUTE_REASON, m)
-              : local(m, m.timeZoneId(), m.child(), inputs, literals, sink)
-                  .map(t -> VarkaTimeCompiler.minuteOfLocal(t, sink));
+          () -> local(m, m.timeZoneId(), m.child(), inputs, literals, sink)
+              .map(t -> VarkaTimeCompiler.minuteOfLocal(t, sink));
       case Second s when VarkaTypes.isLtz(s.child().dataType()) ->
-          () -> VarkaTimeCompiler.declinesMinute(sink)
-              ? sink.decline(VarkaKernelPlan.TWO_LANE_MINUTE_REASON, s)
-              : local(s, s.timeZoneId(), s.child(), inputs, literals, sink)
-                  .map(t -> VarkaTimeCompiler.secondOfLocal(t, sink));
+          () -> local(s, s.timeZoneId(), s.child(), inputs, literals, sink)
+              .map(t -> VarkaTimeCompiler.secondOfLocal(t, sink));
       // The decimal compiler lowers it, as an output or a decimal operand, without passing here.
       case SecondWithFraction s when VarkaTypes.isLtz(s.child().dataType()) ->
           () -> sink.decline(FRACTION_REASON, s);
@@ -987,6 +983,9 @@ final class VarkaZoneCompiler {
    */
   static Optional<VarkaVectorIR> fractionalSecond(SecondWithFraction s, VarkaSlotTable inputs,
       VarkaSlotTable literals, DeclineSink sink) {
+    if (VarkaTimeCompiler.declinesFraction(sink)) {
+      return sink.decline(VarkaKernelPlan.TWO_LANE_FRACTION_REASON, s);
+    }
     return local(s, s.timeZoneId(), s.child(), inputs, literals, sink)
         .map(t -> VarkaTimeCompiler.microsOfLocalMinute(t, sink));
   }

@@ -209,7 +209,7 @@ public final class VarkaLongDivideFormSuite {
       + "form's loops do")
   void functionsWithNoCompare() {
     for (String sql : List.of("CAST(v AS DATE)", "hour(v)", "unix_seconds(v)", "unix_millis(v)")) {
-      for (LongDivide form : LongDivide.values()) {
+      for (LongDivide form : List.of(LongDivide.CORRECTED, LongDivide.HALF_FIRST)) {
         var options = form(VarkaEmitOptions.DEFAULTS, form).withUseAVX(2);
         byte[] bytes = emit(compiled(sql, options), options);
         boolean compares = List.of("LongVector", "DoubleVector").stream().anyMatch(
@@ -235,6 +235,31 @@ public final class VarkaLongDivideFormSuite {
             emit(roots, form(base, LongDivide.HALF_FIRST)), roots + " at useAVX " + level);
       }
     }
+  }
+
+  @Test
+  @Tag(VarkaSuite.PINS_DEFAULTS)
+  @DisplayName("by default the form is half first at two long lanes where no instruction converts "
+      + "a long, and corrected at any other level or lane count; a named form is itself")
+  void theDefaultFollowsTheLevelAndTheLanes() {
+    assertEquals(LongDivide.AUTO, VarkaEmitOptions.DEFAULTS.longDivide());
+    for (int level : new int[] {VarkaEmitOptions.USE_AVX_UNKNOWN, 0, 1, 2, 3}) {
+      // Sixteen long lanes are no species, so the kernel bakes no count.
+      for (int lanes : new int[] {2, 4, 8, 16}) {
+        var options = VarkaEmitOptions.DEFAULTS.withUseAVX(level).withLanesOverride(lanes);
+        var expected = lanes == 2 && level < VarkaEmitOptions.AVX512_LEVEL
+            ? LongDivide.HALF_FIRST : LongDivide.CORRECTED;
+        String where = "useAVX " + level + " at " + lanes + " lanes";
+        assertEquals(expected, VarkaDivisionLowering.longDivideForm(options), where);
+        assertArrayEquals(emit(divide(1000), form(options, expected)), emit(divide(1000), options),
+            where);
+        for (LongDivide named : List.of(LongDivide.CORRECTED, LongDivide.HALF_FIRST)) {
+          assertEquals(named, VarkaDivisionLowering.longDivideForm(form(options, named)), where);
+        }
+      }
+    }
+    var unbaked = VarkaEmitOptions.DEFAULTS.withLanesOverride(2).withValidityByWidth(false);
+    assertEquals(LongDivide.CORRECTED, VarkaDivisionLowering.longDivideForm(unbaked));
   }
 
   /** The one column: resolving and compiling name it by its expression id, so it is one object. */

@@ -769,9 +769,10 @@ import com.sun.management.HotSpotDiagnosticMXBean;
  *        node reads it.
  * @param longDivide how a long-lane {@code ConstDivide} whose divisor is at least 2 and under
  *        {@code 2^52} in magnitude is written (VARKA-699): see {@link LongDivide}. The answers
- *        are the same. {@link LongDivide#CORRECTED}, the default, has the host's level choose
- *        between two forms, and on an x86 host with no AVX-512DQ C2 compiles neither to vector
- *        instructions at two 64-bit lanes. The int lane is unaffected.
+ *        are the same. {@link LongDivide#AUTO}, the default, is {@link LongDivide#HALF_FIRST} at
+ *        two baked long lanes where a level names no instruction for a long's conversion to a
+ *        double, and {@link LongDivide#CORRECTED} elsewhere
+ *        ({@link VarkaDivisionLowering#longDivideForm}). The int lane is unaffected.
  * @param checkedIntMultiply which tree the compiler builds for Spark's int {@code *} or
  *        {@code try_multiply} whose operands' bounds do not rule out overflow (VARKA-95): see
  *        {@link CheckedIntMultiply}. The answers are the same. {@link CheckedIntMultiply#HALVES},
@@ -1016,9 +1017,10 @@ public record VarkaEmitOptions(
    * steps. {@link #HALF_FIRST} moves the correction ahead of the divide: it takes half of the
    * divisor less one from the dividend's magnitude, after which rounding to nearest is the floor.
    * It has no mask, which C2 compiles to no instruction at two 64-bit lanes on x86, and no
-   * convert, which C2 compiles to one only with AVX-512DQ.
+   * convert, which C2 compiles to one only with AVX-512DQ. {@link #AUTO} is whichever of the two
+   * {@link VarkaDivisionLowering#longDivideForm} names for the options' level and lane count.
    */
-  public enum LongDivide { CORRECTED, HALF_FIRST }
+  public enum LongDivide { CORRECTED, HALF_FIRST, AUTO }
 
   /**
    * The checked int multiply's form ({@link VarkaEmitOptions#checkedIntMultiply}). Both read the
@@ -1384,7 +1386,7 @@ public record VarkaEmitOptions(
       .decimalSignWord(DecimalSignWord.ASHR)
       .stripCalls(true)
       .tableLookup(TableLookupForm.AUTO)
-      .longDivide(LongDivide.CORRECTED)
+      .longDivide(LongDivide.AUTO)
       .checkedIntMultiply(CheckedIntMultiply.HALVES)
       .mathPortSin(true)
       .mathPortCos(true)

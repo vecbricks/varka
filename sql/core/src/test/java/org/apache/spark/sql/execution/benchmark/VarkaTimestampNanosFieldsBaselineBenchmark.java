@@ -19,7 +19,6 @@ package org.apache.spark.sql.execution.benchmark;
 import java.util.List;
 import java.util.Map;
 
-import org.apache.spark.sql.execution.VarkaSessionEmit;
 import org.apache.spark.sql.internal.SQLConf;
 
 /**
@@ -61,11 +60,6 @@ public class VarkaTimestampNanosFieldsBaselineBenchmark extends VarkaTimestampBa
 
   /** The table's view name. */
   static final String VIEW = "varka_ts_nanos_fields";
-
-  /** The forms a session of two long lanes without AVX512DQ leaves to the row path, by title. */
-  private static final List<String> TWO_LANE_REFUSED = List.of(
-      "TIMESTAMP_LTZ(9) extract(MINUTE FROM ts), ", "TIMESTAMP_LTZ(9) second(ts), ",
-      "TIMESTAMP_NTZ twin second(ntz), ");
 
   /**
    * Every form, with how much of it the Varka session fuses and, for a lead form, the
@@ -119,13 +113,5 @@ public class VarkaTimestampNanosFieldsBaselineBenchmark extends VarkaTimestampBa
   @Override
   List<Timed> timed(boolean declinesLongConditions) {
     return refusing(grid(VIEW, forms()), declinesLongConditions);
-  }
-
-  /** The minute and the second are refused as in {@link VarkaTimestampFieldsBaselineBenchmark}. */
-  @Override
-  List<Timed> timed(VarkaSessionEmit emit) {
-    List<Timed> all = super.timed(emit);
-    return VarkaTimestampNtzArithmeticBaselineBenchmark.declinesBucket(emit)
-        ? refusing(all, t -> TWO_LANE_REFUSED.stream().anyMatch(t.title()::startsWith)) : all;
   }
 }
