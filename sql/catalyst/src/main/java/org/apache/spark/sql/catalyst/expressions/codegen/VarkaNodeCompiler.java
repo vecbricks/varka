@@ -2050,7 +2050,8 @@ final class VarkaNodeCompiler {
         .magnitude();
     boolean inBound = magnitude.isPresent() && magnitude.getAsLong() < bound;
     if (sink.declinesTwoLaneChecks()
-        && (!inBound || Math.abs(c) < bound && VarkaTimeCompiler.conversionsFallBack(sink))) {
+        && (!inBound
+            || (Math.abs(c) < bound && VarkaTimeCompiler.conversionsFallBack(sink)))) {
       return sink.decline(VarkaKernelPlan.TWO_LANE_BIGINT_DIVIDE_REASON, whole);
     }
     if (inBound) {
