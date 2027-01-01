@@ -36,6 +36,11 @@ class VarkaNanosCountsQuerySuite extends VarkaNanosTable {
 
   test("timestamp_nanos of a count of each integral type") {
     inZone("UTC") {
+      // Under ANSI the product of two ints is three levels deeper where checkedIntMultiply is
+      // LONG_TREE, and the last entry's second word is 17, one past the cap of a tree with a SHORT
+      // lane. The cap is not what this test holds; inZone puts the options back.
+      VarkaColumnarToRowExec.setEmitOptionsForTesting(
+        VarkaColumnarToRowExec.currentEmitOptions.withMaxChainDepth(32))
       checkPairs(Seq("timestamp_nanos(q)", "timestamp_nanos(CAST(k AS BIGINT) * 1000000007)",
         "timestamp_nanos(CAST(k AS TINYINT))", "timestamp_nanos(CAST(k * 1000 AS SMALLINT))"))
     }
