@@ -4,8 +4,8 @@ let decide in place of a rented Graviton4 (31 December 2026, question 6 of VARKA
 split filter,   run 1: https://github.com/MaxGekk/spark/actions/runs/53034993933 (attempt 2)
                 run 2: https://github.com/MaxGekk/spark/actions/runs/53035003560 (attempt 1)
 floating casts, run 1: the first of them, attempt 1
-                run 2: missing. In 53035003560 each of seven attempts of this class drew a Neoverse-N2, not
-                       a V3, and failed before the build
+                run 2: the second of them, attempt 12. Each of the eleven attempts before it drew a
+                       Neoverse-N2 and failed before the build
                 all at commit 674eae7c474, step 1's, from branch varka-713-v3-runs of MaxGekk/spark
 cpu:      Neoverse-V3, MaxVectorSize=16 UseSVE=2
 jdk:      OpenJDK Runtime Environment Zulu25.38+201-CA (build 25.0.5.1+2-LTS)
@@ -13,8 +13,7 @@ inputs:   jdk=25, expected-cpu=Neoverse-V3, extra-java-options=<none>
 scored:   by the rules and the parser of the script of VARKA-713.md 8.2, step 4, over Best Time(ms),
           with another layout: a column for each run, as in VARKA-713-arm-n2.txt, and step 1's
           ratio and verdict beside the V3's in place of the x86 file's column. A run's column is the
-          script given that run's file twice. "V3" is the script given both files, or the one file
-          twice where there is one run. "N2" is the script given step 1's two files.
+          script given that run's file twice. "V3" is the script given both files. "N2" is the script given step 1's two files.
 residual: hash(i) % 7 <> 0 in the split filter, as at 674eae7c474. The class on master has had
           another since 29 December 2026, and the two do not compare.
 
@@ -37,31 +36,31 @@ u_n < 900 alone, control, fuses whole, one row in ten null | kernel | 78/39 = 2.
 residual AND u_n IS NOT NULL, control, row path, one row in ten null | row | 100/100 = 1.00 | 99/100 = 0.99 | 0.99 | - | 0.99 | -
 # fused: win 6, clear 0, tie 3, loss 3
 
-== VarkaFloatingCastBaselineBenchmark, 1 run
+== VarkaFloatingCastBaselineBenchmark, 2 runs
 # noise n = 0.05, the floor: no section runs the row path on both arms
-# section | on Arm | run 1: row ms/varka ms = ratio | V3 | verdict | N2 | verdict
-BIGINT CAST(l AS FLOAT), no nulls | kernel | 62/19 = 3.26 | 3.26 | win | 3.77 | win
-BIGINT CAST(l AS DOUBLE), no nulls | kernel | 65/15 = 4.33 | 4.33 | win | 4.32 | win
-INT CAST(i AS DOUBLE), no nulls | kernel | 62/13 = 4.77 | 4.77 | win | 4.94 | win
-DOUBLE CAST(w AS INT), LEGACY, no nulls | kernel | 65/13 = 5.00 | 5.00 | win | 5.38 | win
-DOUBLE CAST(x AS INT), ANSI, no nulls | kernel | 64/18 = 3.56 | 3.56 | win | 3.82 | win
-DOUBLE try_cast(w AS BIGINT), no nulls | kernel | 174/16 = 10.88 | 10.88 | win | 13.78 | win
-DOUBLE CAST(w AS BIGINT), LEGACY, no nulls | kernel | 64/11 = 5.82 | 5.82 | win | 5.86 | win
-DOUBLE CAST(x AS BIGINT), ANSI, no nulls | kernel | 64/12 = 5.33 | 5.33 | win | 5.93 | win
-DOUBLE CAST(x AS FLOAT), no nulls | kernel | 63/10 = 6.30 | 6.30 | win | 6.31 | win
-DOUBLE filter coalesce(CAST(x AS BOOLEAN), false), no nulls | kernel | 60/26 = 2.31 | 2.31 | win | 2.29 | win
-DOUBLE time_from_seconds(s), no nulls | kernel | 64/12 = 5.33 | 5.33 | win | 5.60 | win
-BIGINT CAST(l AS FLOAT), one row in ten null | kernel | 66/12 = 5.50 | 5.50 | win | 5.93 | win
-BIGINT CAST(l AS DOUBLE), one row in ten null | kernel | 62/10 = 6.20 | 6.20 | win | 6.92 | win
-INT CAST(i AS DOUBLE), one row in ten null | kernel | 62/10 = 6.20 | 6.20 | win | 6.83 | win
-DOUBLE CAST(w AS INT), LEGACY, one row in ten null | kernel | 60/11 = 5.45 | 5.45 | win | 6.23 | win
-DOUBLE CAST(x AS INT), ANSI, one row in ten null | kernel | 60/17 = 3.53 | 3.53 | win | 3.57 | win
-DOUBLE try_cast(w AS BIGINT), one row in ten null | kernel | 170/12 = 14.17 | 14.17 | win | 17.79 | win
-DOUBLE CAST(w AS BIGINT), LEGACY, one row in ten null | kernel | 60/9 = 6.67 | 6.67 | win | 6.67 | win
-DOUBLE CAST(x AS BIGINT), ANSI, one row in ten null | kernel | 60/11 = 5.45 | 5.45 | win | 5.79 | win
-DOUBLE CAST(x AS FLOAT), one row in ten null | kernel | 60/9 = 6.67 | 6.67 | win | 6.75 | win
-DOUBLE filter coalesce(CAST(x AS BOOLEAN), false), one row in ten null | kernel | 55/22 = 2.50 | 2.50 | win | 2.35 | win
-DOUBLE time_from_seconds(s), one row in ten null | kernel | 61/12 = 5.08 | 5.08 | win | 5.86 | win
+# section | on Arm | run 1: row ms/varka ms = ratio | run 2 | V3 | verdict | N2 | verdict
+BIGINT CAST(l AS FLOAT), no nulls | kernel | 62/19 = 3.26 | 61/19 = 3.21 | 3.21 | win | 3.77 | win
+BIGINT CAST(l AS DOUBLE), no nulls | kernel | 65/15 = 4.33 | 64/12 = 5.33 | 5.33 | win | 4.32 | win
+INT CAST(i AS DOUBLE), no nulls | kernel | 62/13 = 4.77 | 63/12 = 5.25 | 5.17 | win | 4.94 | win
+DOUBLE CAST(w AS INT), LEGACY, no nulls | kernel | 65/13 = 5.00 | 64/11 = 5.82 | 5.82 | win | 5.38 | win
+DOUBLE CAST(x AS INT), ANSI, no nulls | kernel | 64/18 = 3.56 | 64/17 = 3.76 | 3.76 | win | 3.82 | win
+DOUBLE try_cast(w AS BIGINT), no nulls | kernel | 174/16 = 10.88 | 170/15 = 11.33 | 11.33 | win | 13.78 | win
+DOUBLE CAST(w AS BIGINT), LEGACY, no nulls | kernel | 64/11 = 5.82 | 63/10 = 6.30 | 6.30 | win | 5.86 | win
+DOUBLE CAST(x AS BIGINT), ANSI, no nulls | kernel | 64/12 = 5.33 | 63/11 = 5.73 | 5.73 | win | 5.93 | win
+DOUBLE CAST(x AS FLOAT), no nulls | kernel | 63/10 = 6.30 | 63/9 = 7.00 | 7.00 | win | 6.31 | win
+DOUBLE filter coalesce(CAST(x AS BOOLEAN), false), no nulls | kernel | 60/26 = 2.31 | 59/25 = 2.36 | 2.36 | win | 2.29 | win
+DOUBLE time_from_seconds(s), no nulls | kernel | 64/12 = 5.33 | 63/10 = 6.30 | 6.30 | win | 5.60 | win
+BIGINT CAST(l AS FLOAT), one row in ten null | kernel | 66/12 = 5.50 | 65/9 = 7.22 | 7.22 | win | 5.93 | win
+BIGINT CAST(l AS DOUBLE), one row in ten null | kernel | 62/10 = 6.20 | 62/9 = 6.89 | 6.89 | win | 6.92 | win
+INT CAST(i AS DOUBLE), one row in ten null | kernel | 62/10 = 6.20 | 62/8 = 7.75 | 7.75 | win | 6.83 | win
+DOUBLE CAST(w AS INT), LEGACY, one row in ten null | kernel | 60/11 = 5.45 | 60/10 = 6.00 | 6.00 | win | 6.23 | win
+DOUBLE CAST(x AS INT), ANSI, one row in ten null | kernel | 60/17 = 3.53 | 60/16 = 3.75 | 3.75 | win | 3.57 | win
+DOUBLE try_cast(w AS BIGINT), one row in ten null | kernel | 170/12 = 14.17 | 163/10 = 16.30 | 16.30 | win | 17.79 | win
+DOUBLE CAST(w AS BIGINT), LEGACY, one row in ten null | kernel | 60/9 = 6.67 | 59/8 = 7.38 | 7.38 | win | 6.67 | win
+DOUBLE CAST(x AS BIGINT), ANSI, one row in ten null | kernel | 60/11 = 5.45 | 61/9 = 6.78 | 6.67 | win | 5.79 | win
+DOUBLE CAST(x AS FLOAT), one row in ten null | kernel | 60/9 = 6.67 | 60/6 = 10.00 | 10.00 | win | 6.75 | win
+DOUBLE filter coalesce(CAST(x AS BOOLEAN), false), one row in ten null | kernel | 55/22 = 2.50 | 52/19 = 2.74 | 2.74 | win | 2.35 | win
+DOUBLE time_from_seconds(s), one row in ten null | kernel | 61/12 = 5.08 | 58/9 = 6.44 | 6.44 | win | 5.86 | win
 # fused: win 22, clear 0, tie 0, loss 0
 
 == The split filter's losses on the V3, read on x86 (VARKA-713.md 9.3: one run a machine)

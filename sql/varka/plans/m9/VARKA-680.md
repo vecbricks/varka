@@ -169,6 +169,7 @@ and about 06:00, clear of both and of Saturday's sweeps.
 | smallest band | 0.03 | under it a repeat says nothing |
 | nights | Monday to Friday, 19:37 UTC | the weekend's slots are the sweeps' and the matrices'; the hour is in 3.5 |
 | unread rows | named, not failed | the CPU draw is not the change's fault |
+| an Arm arm | none | asked by row 713 once it read a loss on Arm: its three losses are all a split filter that keeps 90% of its rows, a shape that the x86 arms see lose too (`VARKA-713.md` 9.2 and 9.3) |
 
 **Owner's decision.** What to do when the draw is not a 7763. (a) End the job at once and try
 again in the next wave: *recommended*, and what the row's text asks for; it is what is built, and
