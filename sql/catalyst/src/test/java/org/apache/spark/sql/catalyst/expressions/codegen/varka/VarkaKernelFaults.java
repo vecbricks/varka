@@ -189,7 +189,7 @@ final class VarkaKernelFaults {
       return List.of(
           new Fault("GT for GE in the first step", 4, operator("GE", 0, 2), reads("GT"), first),
           new Fault("the first step's difference subtracted", 4,
-              code -> every(code, k -> summed(code, k)).stream().limit(1).toList(),
+              code -> exactly(2, code, k -> summed(code, k)).stream().limit(1).toList(),
               (code, at, _) -> code.loadConstant(-1L).lmul().with(at), first),
           lastStepReadsTheOneBefore(2, first));
     }
@@ -206,7 +206,8 @@ final class VarkaKernelFaults {
    */
   private static Fault lastStepReadsTheOneBefore(int steps, String claim) {
     return new Fault("two steps that read one change", 4,
-        code -> every(code, k -> argument(code, k, 2 * steps - 1) || argument(code, k, 2 * steps)),
+        code -> exactly(2, code,
+            k -> argument(code, k, 2 * steps - 1) || argument(code, k, 2 * steps)),
         (code, at, _) -> code.loadConstant(index(at) - 2), claim);
   }
 
@@ -245,6 +246,18 @@ final class VarkaKernelFaults {
     return IntStream.range(0, code.size()).filter(wanted).boxed().toList();
   }
 
+  /**
+   * The {@code count} indices {@code wanted} holds for, or none where it holds for none. Another
+   * count is refused: a fault planted in some of its places alone would be another fault.
+   */
+  private static List<Integer> exactly(int count, List<Instruction> code, IntPredicate wanted) {
+    List<Integer> found = every(code, wanted);
+    if (!found.isEmpty() && found.size() != count) {
+      throw new IllegalArgumentException("not " + count + " places for a fault: " + found);
+    }
+    return found;
+  }
+
   /** The one index {@code wanted} holds for, or -1 where there is none. */
   private static int only(List<Instruction> code, IntPredicate wanted) {
     List<Integer> found = every(code, wanted);
@@ -267,10 +280,8 @@ final class VarkaKernelFaults {
 
   /** The {@code k}th of the {@code count} places where {@code name} is read, from 0. */
   private static Place operator(String name, int k, int count) {
-    return code -> {
-      List<Integer> found = every(code, at -> isOperator(code.get(at), name));
-      return found.size() == count ? List.of(found.get(k)) : List.of();
-    };
+    return code -> exactly(count, code, at -> isOperator(code.get(at), name)).stream()
+        .skip(k).limit(1).toList();
   }
 
   private static boolean isOperator(Instruction at, String name) {

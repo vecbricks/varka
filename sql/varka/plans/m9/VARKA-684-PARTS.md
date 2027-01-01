@@ -35,8 +35,8 @@ For `ToLocal(ts, zone)` in a form of `k` steps, over a batch of `n` rows:
               every read is inside its buffer, and no byte outside the n rows' data and the
               bitmap's ceil(n / 8) bytes is written; bits past n in the last byte are zero or kept
 
-The sums wrap as Java's do, so with the select or the masked add no bound on `at`, `delta` or `ts`
-is needed. Row 689's step with no mask needs one more `requires`, the span of `VARKA-684.md` 2.4,
+The sums wrap as Java's do, so with the select or the masked add no bound on the size of `at`,
+`delta` or `ts` is needed, and the select needs the order of the `at` alone. Row 689's step with no mask needs one more `requires`, the span of `VARKA-684.md` 2.4,
 and its kernels are added here when that row merges. A kernel that may decline has two clauses
 more, in place of "returns 0": when it must decline, and when it may.
 
@@ -266,7 +266,8 @@ takes as given of the counter at the loop's head, of the first row and again of 
 this is the whole list:
 
 - The contract, `VarkaKernelBatch`. As terms: the bounds of `n` and of the null counts, the bitmaps'
-  addresses, and that an output's bitmap overlaps no other bitmap. In words only: an output's values
+  addresses, that an output's bitmap overlaps no other bitmap, and, since step 4d, that the changes
+  in a zone node's arguments rise. In words only: an output's values
   overlap no other buffer and its bitmap no buffer of values, a null count agrees with its bitmap, a
   buffer holds the batch's rows and lives as long as the call, and each array is there with an entry
   for every column, output and literal. A test holds the terms to a few real batches.
@@ -530,7 +531,8 @@ Opus, by the owner's word of 26 December 2026, one part at a time.
 
 1. **Held.** 34 rules after 4a, 38 after 4c and 41 after 4d, between 25 and 45.
 2. **Held.** Both solvers prove every kernel of 4b, and the nightly job took 15 minutes (4.3).
-3. **Open.** `STEPS_8` is the slowest of the zone kernels. The scripted claims hold under both solvers, in
+3. **Half missed, half open.** `STEPS_8` is the slowest of the zone kernels but not of all: `a + b`
+   over `int` at 512 bits takes cvc5 267 s on the runner. The scripted claims hold under both solvers, in
    11 s and 63 s at 512 bits; the nightly run decides.
 4. **Held so far.** No proof found a wrong answer. Step 4d found a fact that the kernel needs and the
    plan had not stated, the order of a batch's changes. Production gives it.

@@ -78,9 +78,9 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorRules.
  * call does from {@link VarkaVectorRules} and what a tree means from {@link VarkaTermReference}.
  *
  * <p><b>What it takes as given</b> is {@link VarkaKernelBatch}, the kernel's contract: each buffer
- * holds the batch's rows, an output overlaps no other buffer, and a column's null count agrees
- * with its bitmap. Every other fact a claim rests on is a branch the path took, or a claim of its
- * own.
+ * holds the batch's rows, an output overlaps no other buffer, a column's null count agrees with
+ * its bitmap, and the changes in a zone node's arguments rise. Every other fact a claim rests on is
+ * a branch the path took, or a claim of its own.
  *
  * <p><b>How it covers every row.</b> The loop is cut at its head and followed once, at any row
  * {@code i} that is a multiple of the lanes. The rows before {@code i} are done and the rows from

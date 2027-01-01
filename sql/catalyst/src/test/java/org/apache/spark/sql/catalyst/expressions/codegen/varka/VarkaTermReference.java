@@ -50,7 +50,8 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaZoneNodes.To
 /**
  * What a tree of the kernels' IR means on one row, as terms (VARKA-684 part 4): the side of a
  * kernel's proof that knows nothing of how the kernel is emitted. {@code VarkaTermReferenceSuite}
- * holds it to {@link VarkaReference} on seeded rows. It has the nodes the proved kernels are made
+ * holds it to {@link VarkaReference} on seeded rows, or for a local time to {@code java.time} with
+ * the arguments that production writes. It has the nodes the proved kernels are made
  * of, and refuses any other by name.
  */
 final class VarkaTermReference {
