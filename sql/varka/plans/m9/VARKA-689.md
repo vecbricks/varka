@@ -107,6 +107,27 @@ an argument `hi` is 0 of a step and `lo` is 1. If not, stop.
 9. **The benchmark** gains a root a rule. At 128 bits the library's `KEPT` and gap's end allocate
    at eight steps, so read the allocation before the time.
 
+**As built** (1 January 2027). The table of item 3 holds as written, and its counts are asserted by
+`VarkaLocalLineSuite` and `VarkaEmitterBudgetSuite`. Five things differ from the sheet:
+
+- **a step to spare fires.** At the threshold `NEVER` the sign word of a local time of -2 or less is
+  -1, since the difference leaves a long. A step's delta is 0 there, but the difference of the ends
+  `NEVER - hi` is not, and it would move a time before 1970 in a batch with a step to spare. So
+  `emitPrepared` puts 0 for the end of such a step. `zone_step.smt2` has the check, and
+  `VarkaLocalLineSuite.stepsByHand` and its years 1883 and 1919 the rows. The library does not meet
+  this, as its steps to spare stand one past the batch's greatest value;
+- **fewer locals:** `ToLocal` and `EARLIER` keep the complement in the place of the operand, one
+  local as before. `GAP_END` has three and `KEPT` three;
+- **the ends are made at the last argument**, from the last step to the first, when every raw end is
+  in its local;
+- **no planted fault is new.** `EARLIER` reads no `lo`, and its fault of that kind is
+  `START_FOR_END`, which `VarkaZoneLocalFaultSuite` plants. The suite's kernels take the matrix
+  configuration `zoneStepMask=false`, so each of its faults is held against these steps there.
+  `differs` is no argument, so no test can plant its negation; the rows that keep an offset no
+  window names, the least and the greatest long among them, would fail by `java.time`;
+- **the compiler still refuses `GAP_END` and `KEPT`** on an x86 host of two long lanes. Parts c and d
+  lift that by a reading.
+
 ### 0.4 Part c: the record of what a two-lane host refuses
 
 Branch `varka-689c-record`, from part b. 5.3 holds the tool whole; what changed around it:

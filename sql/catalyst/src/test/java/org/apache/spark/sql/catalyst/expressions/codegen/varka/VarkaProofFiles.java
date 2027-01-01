@@ -3093,6 +3093,11 @@ final class VarkaProofFiles {
         ; arguments: a threshold a microsecond later is > for >=, a negated delta is the delta
         ; subtracted, a step with either moved threshold differs from the step, and the sum with
         ; a negated delta differs from the sum.
+        ;
+        ; The last checks are of the steps of a local time with no mask (VARKA-689). A threshold is
+        ; there an end of a window of a change, at most 36 hours long, which may start before the
+        ; batch or end after it, so a batch is held to VarkaBatchArgs.LOCAL_MAX_SPAN. The end of the
+        ; last gap reached and the choice of a kept offset are sums of differences under sign words.
         """);
     out.append(RENDERED);
     out.append("\n(define-fun signs ((at Int) (x Int)) Int\n"
@@ -3179,7 +3184,7 @@ final class VarkaProofFiles {
             + 2 * most + ")))", "(assert (>= x at))",
             "(assert (not (= (jlong.add x (jlong.neg (masked at delta x)))\n"
             + "  (jlong.add x (masked at delta x)))))"));
-    check(out, "~x + at, what VarkaZoneLowering.emitToLocalNoMask emits (VARKA-689), is the "
+    check(out, "~x + at, what VarkaZoneLowering.emitSign emits (VARKA-689), is the "
         + "wrapped at - 1 - x for every pair of longs", "unsat", List.of(longs,
         "(assert (not (= (jlong.add (jlong.not x) at) (jlong.sub (jlong.sub at 1) x))))"));
     check(out, "for least <= greatest the wrapped greatest - least, which VarkaBatchArgs.dataOf "
@@ -3191,7 +3196,57 @@ final class VarkaProofFiles {
     check(out, "a step to spare with a delta of 1 in place of 0 changes some long", "sat",
         List.of("(declare-const x Int)", "(assert (jlong.in x))",
             "(assert (not (= (unmasked " + VarkaBatchArgs.NEVER + " 1 x) 0)))"));
+    localSteps(out, longs, differs);
     return out.toString();
+  }
+
+  /** The checks of {@link #zoneStep} on the steps of a local time with no mask. */
+  private static void localSteps(StringBuilder out, String longs, String differs) {
+    long window = 2 * VarkaBatchArgs.MAX_OFFSET_MICROS;
+    long span = VarkaBatchArgs.LOCAL_MAX_SPAN;
+    String batch = "(declare-const least Int) (declare-const greatest Int)\n"
+        + "(assert (and (jlong.in least) (jlong.in greatest)))\n"
+        + "(assert (and (<= least x) (<= x greatest)))\n"
+        + "(assert (and (< (- least " + window + ") at) (<= at (+ greatest " + window + "))))";
+    check(out, "local times whose span is at most LOCAL_MAX_SPAN, and an end of a window that they "
+        + "touch: the step with no mask is the compare and select", "unsat",
+        List.of(longs, batch, "(assert (<= (- greatest least) " + span + "))", differs));
+    check(out, "a span one past LOCAL_MAX_SPAN: it still is", "unsat",
+        List.of(longs, batch, "(assert (= (- greatest least) " + (span + 1) + "))", differs));
+    check(out, "a span two past LOCAL_MAX_SPAN: it is not", "sat",
+        List.of(longs, batch, "(assert (= (- greatest least) " + (span + 2) + "))", differs));
+    String ends = "(declare-const e0 Int) (declare-const e1 Int)\n"
+        + "(declare-const s0 Int) (declare-const s1 Int)\n"
+        + "(assert (and (jlong.in e0) (jlong.in e1)))\n"
+        + "(assert (and (or (= s0 0) (= s0 (- 1))) (or (= s1 0) (= s1 (- 1)))))\n"
+        + "(define-fun end0 () Int\n"
+        + "  (jlong.add jlong.MIN (jlong.and.sign s0 (jlong.sub e0 jlong.MIN))))\n"
+        + "(define-fun end1 () Int (jlong.add end0 (jlong.and.sign s1 (jlong.sub e1 e0))))";
+    String last = "(assert (not (= end1 (ite (= s1 (- 1)) e1 (ite (= s0 (- 1)) e0 jlong.MIN)))))";
+    check(out, "the wrapped differences between two ends, each under the sign word of its step, "
+        + "add up to the last end reached, where no step is reached before the one before it",
+        "unsat", List.of(ends, "(assert (>= s1 s0))", last));
+    check(out, "and not where the second step is reached alone", "sat",
+        List.of(ends, "(assert (< s1 s0))", last));
+    check(out, "from any end the wrapped difference to the next one gives the next one, so that "
+        + "holds for any number of steps", "unsat",
+        List.of("(declare-const e0 Int) (declare-const e1 Int)",
+            "(assert (and (jlong.in e0) (jlong.in e1)))",
+            "(assert (not (= (jlong.add e0 (jlong.sub e1 e0)) e1)))"));
+    check(out, "a local time of -2 or less has the sign word -1 at the threshold of a step to "
+        + "spare, so the difference between ends has to be 0 there", "unsat",
+        List.of("(declare-const x Int)", "(assert (and (jlong.in x) (<= x (- 2))))",
+            "(assert (not (= (signs " + VarkaBatchArgs.NEVER + " x) (- 1))))"));
+    check(out, "the sign of a or -a is negative exactly where a, the exclusive or of the two "
+        + "offsets compared, is not 0", "unsat", List.of("(declare-const a Int)",
+            "(assert (jlong.in a))",
+            "(assert (not (= (or (< a 0) (< (jlong.neg a) 0)) (not (= a 0)))))"));
+    check(out, "one offset plus the wrapped difference to the other under a sign word is the other "
+        + "where the word is -1, and the one where it is 0", "unsat",
+        List.of("(declare-const past Int) (declare-const later Int) (declare-const s Int)",
+            "(assert (and (jlong.in past) (jlong.in later) (or (= s 0) (= s (- 1)))))",
+            "(assert (not (= (jlong.add later (jlong.and.sign s (jlong.sub past later)))\n"
+                + "  (ite (= s (- 1)) past later))))"));
   }
 
   /**

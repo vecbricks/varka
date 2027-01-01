@@ -1111,13 +1111,20 @@ class VarkaBatchArgRunnerSuite extends SharedSparkSession with VarkaTestWatchdog
     }
   }
 
-  test("a session whose masks fall back at two lanes stops at two steps") {
+  test("a session whose masks fall back at two lanes stops at two masked steps, and at eight " +
+      "with no mask") {
     withTask(ZoneForm.LADDER) { batch =>
       val d = VarkaSessionEmit.DEFAULTS
-      val evaluator = new ZoneEvaluator(toLocal(podgorica), session = new VarkaSessionEmit(
-        d.useAVX, d.exactRefusalStatus, d.familiesOff, true, d.mathUlpContract, d.longBits))
-      assert(servedBy(evaluator, batch(Seq(spread(spanning(2))))) === 1)
-      assertDeclined(evaluator, batch(Seq(spread(spanning(3)))))
+      def evaluator(mask: Boolean) = new ZoneEvaluator(toLocal(podgorica), session =
+        new VarkaSessionEmit(d.useAVX, d.exactRefusalStatus, d.familiesOff, true,
+          d.mathUlpContract, d.longBits, mask))
+      val masked = evaluator(mask = true)
+      assert(servedBy(masked, batch(Seq(spread(spanning(2))))) === 1)
+      assertDeclined(masked, batch(Seq(spread(spanning(3)))))
+      val noMask = evaluator(mask = false)
+      assert(servedBy(noMask, batch(Seq(spread(spanning(2))))) === 1)
+      assert(servedBy(noMask, batch(Seq(spread(spanning(8))))) === 2)
+      assertDeclined(noMask, batch(Seq(spread(spanning(9)))))
     }
   }
 

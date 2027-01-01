@@ -577,12 +577,14 @@ class VarkaEmitterBudgetSuite extends VarkaEmitterTestBase with VarkaOwnJvm {
       (new VarkaDecimalNodes.InterleaveDecimal(new DecimalWord(0, Word.LOW, 38),
         new DecimalWord(0, Word.HIGH, 38)), 1, 0, VarkaMatrix.base)) ++
       // A local time to an instant by each rule, under each count of steps and form of a step
-      // (VARKA-690), and by its zone's table (VARKA-693).
+      // (VARKA-690, VARKA-689), and by its zone's table (VARKA-693).
       (for {
         options <- VarkaZoneLadderSuite.STEP_FORMS.asScala.toSeq
             .map(VarkaMatrix.base.withZoneForm) :+
           VarkaMatrix.base.withZoneForm(ZoneForm.TABLE) :+
-          VarkaMatrix.base.withZoneForm(ZoneForm.STEPS_2).withZoneStep(ZoneStep.MASKED_ADD)
+          VarkaMatrix.base.withZoneForm(ZoneForm.STEPS_2).withZoneStep(ZoneStep.MASKED_ADD) :+
+          VarkaMatrix.base.withZoneForm(ZoneForm.STEPS_2).withZoneStepMask(false) :+
+          VarkaMatrix.base.withZoneForm(ZoneForm.STEPS_8).withZoneStepMask(false)
         (node, inputs) <- Resolve.values.toSeq.map(r => (new ToInstant(lc, 0, r), 1)) :+
           ((new ToInstantKept(lc, lc1, 0), 2))
       } yield (node, inputs, 0, options))
