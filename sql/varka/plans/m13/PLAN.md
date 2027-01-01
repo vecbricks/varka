@@ -91,9 +91,11 @@ or three sentences, and the links down come after it.
 ### 2.2 Which expressions get which levels
 
 - **Every row of `coverage.json`** gets levels 4 and 5. The domain, the note and what verified it
-  are fields of a row today. Two things are missing: which benchmark case times a row, and a dump of
-  a condition as a filter, since the emit dump compiles it as a projection only. Row B adds both. A
-  row that no benchmark times says "not measured".
+  are fields of a row today. Missing is a dump of
+  a condition as a filter, since the emit dump compiles it as a projection only; row B adds it. A
+  row that no benchmark times says "not measured". *Corrected on 1 January 2027: this said that
+  nobody knows which benchmark case times a row. Row 680 of milestone 9 times each row by its SQL,
+  so row B reads its results (`VARKA-881.md` 3.5).*
 - **A deep set of about twenty** gets all seven, with a text by hand on why the kernel looks as it
   does. The set is chosen so that each lowering that matters appears once: a division by a
   constant, a guard, a null mask, a narrowing, a time zone's table, a choice, and so on.
@@ -114,8 +116,11 @@ Four links are new, and row N builds the first three:
 - **Spark's own forms**, its tree and the Java it generates, beside Varka's. No tool prints them
   together today.
 - **From an instruction of the CPU to a line of the class.** The JDK's assembly listing names a
-  method and a bytecode index beside an instruction. **Not checked:** how many
-  instructions of a hot loop keep one after C2 has moved and merged them. Row A measures it.
+  method and a bytecode index beside an instruction. *Corrected on 1 January 2027*: C2
+  keeps positions between safepoints only under `-XX:+DebugNonSafepoints`, which
+  `dev/varka_emit.sh --asm` does not set, so today's listings have almost none
+  (`VARKA-880.md` section 2). **Not measured:** how many instructions of a hot loop keep one with
+  the flag on, after C2 has moved and merged them. Row A measures it.
 
 ### 2.4 What a listing must say about itself
 

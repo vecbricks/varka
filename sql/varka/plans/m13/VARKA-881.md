@@ -31,7 +31,10 @@ page says what verified it and what timed it, or that nothing did.
    row path and on Varka, and writes one line a row, `row <sql> <consumer> <form> ...`. At this
    plan's commit its workflow runs, two partial results are in `m9/results/`, and the full
    committed results at 128 and 256 bits are its last part, 680d. So no map from rows to benchmark
-   cases is made by hand.
+   cases is made by hand. Three things to know of its files: a row is named by its `executable`
+   text, which differs from `sql` in 14 rows; a line holds the best and the median time **of one
+   query over 1,000,000 rows** (`NUM_ROWS`), in ns; and the `run` line has width and CPU but no
+   commit, which is in the provenance file beside it.
 5. **What verified a row is a name, not a proof's result.** `verified` is one of six kinds: 1,022
    rows differential, 107 a proof, 52 rendered, 32 refinement, 31 exhaustive, 24 owed. The suite
    checks that the name exists (`VarkaCoverageSuite.scala:4198`), and the build runs the proofs.
@@ -58,16 +61,32 @@ Row 653 gives a row three generated files. This row adds `sql/varka/rows/<family
   Row 889 draws and marks the tree from it.
 - The `bytes` and `ops` are those of `VarkaEmitDump`'s table. `VarkaEmitDump` and the suite below
   share one class for it, `TC/VarkaEmitReport.java`, taken out of the dump.
-- It is a new KIND, `ir`, of `dev/varka_rows.py`, **without a view**: nobody reads all of them as
+- It is a new kind, `ir`, of `dev/varka_rows.py`, **without a view**: nobody reads all of them as
   one file but this generator, and it reads the folder.
 
 *Why committed*: a pull request that moves a kernel's IR then shows it in words. Today it shows a
 changed digest.
 
-`VarkaIrRecordsSuite` renders the records and compares them, as `VarkaEmittedBytesSuite` does with
-its file: same resolving, same lanes, `VARKA_IR_REGEN=true` to write. The IR does not depend on the
-host; the shape is taken at the lane count that the bytes suite pins.
-`dev/varka_regen_generated.sh` gets the step.
+**What `dev/varka_rows.py` must learn.** As it is, it would destroy these files: `owned("coverage",
+...)` takes every other `.json` of a family for a coverage record, so the next `--split coverage`
+would delete them, and `check` would report each as "no row's record". So:
+
+- `SUFFIX` gets `"ir": ".ir.json"`, and `owned` asks for it beside `bytes` and `audit`, before the
+  coverage record.
+- `--split ir --from FILE` takes `{<sql>: <record>}` and writes one file a row, through
+  `split_keyed`'s `place`, which refuses a text that is no row. `ir` is in the list of kinds that
+  `--split` accepts and not in `VIEWS`, so `assemble`, `write_views` and `--show` leave it alone.
+- `check` wants one `ir` record for every row, in `dump`'s form, and none without a row.
+- `move_with_coverage` moves it with its row, as the other two.
+
+**One lane count, and which options.** The bytes suite pins two widths, 4 and 16 lanes of an int.
+This record takes **16**, 512 bits, and with it 8 for a long lane, by that suite's own
+`emitOptions`, which becomes a helper that both call. `shape` is the hash under the default
+options, the one that a user's log shows; a forced lane count is an option and would change it.
+
+`VarkaIrRecordsSuite` renders all records and compares each with its file. With
+`VARKA_IR_REGEN=true` it writes them: `VarkaRowFiles.write("ir", text)`, which calls `--split ir`.
+`dev/varka_regen_generated.sh` gets the step after the coverage step, since a record needs its row.
 
 ### 3.2 The dump as a filter
 
@@ -82,13 +101,14 @@ report. `--asm` with it prints the filter's hot loop. Row 882 needs it for a con
     dev/varka_book.py changed --base REV                  # the pages that a change moves
     dev/varka_book.py --self-test
 
-It reads: the coverage view (`varka_rows.views`), the `ir` records, `dev/varka_spec.py --json`, the
-results of 3.5, and the style folder of row 880. It writes:
+`build` first calls `varka_rows.views()`, which writes the coverage view: git does not hold it
+after row 653. It reads: that view, the `ir` records, `dev/varka_spec.py --json`, the results of
+3.5, and the style folder of row 880. It writes:
 
 | path | what |
 | :--- | :--- |
 | `expressions/index.html` | all families, and a field that filters by text, with a script of ours; without scripts it is the whole list |
-| `expressions/<family>/index.html` | the family's text and rules from its spec, then its rows |
+| `expressions/<family>/index.html` | the family's text and rules from its spec, then its rows; last, under "Not yet supported", the waiting rows and open rules that `varka_spec.py --json` gives, each with its task |
 | `expressions/<family>/<slug>.html` | levels 4 and 5 of one row, on one page |
 | `expressions/index.json` | SQL, slug and family: what row 886's tool and agents look up |
 
@@ -111,7 +131,9 @@ In this order; a part without content is left out, but for those marked *always*
    declines a batch."
 2. **When it declines**: the domain, and the sentence that outside it the batch goes to Spark with
    the same answer. If the domain is one range of one column, a number line.
-3. The note, and the family's rules that name this row.
+3. The note, and the rules of the family's spec whose `Rows:` list this row (`VARKA-891.md` 3.4). A
+   rule without `Rows:` is the whole family's: it stands on the family's page, and the row's page
+   has one link there.
 4. *Always:* **What shows that it is right**: the kind of `verified` in words that a reader without
    our terms understands, with a link to the proof file, the statement's name or the test. For
    `differential`: "Compared with Spark on random rows, and not proved." For `owed`: what is
@@ -122,20 +144,31 @@ In this order; a part without content is left out, but for those marked *always*
    `sql/varka/book/nodes.tsv`, one line a kind, by hand. A kind without a line fails the build.
 7. The methods, with their sizes; which switch turns the family off; how to print all this oneself.
 8. *Always:* links up, to the family and the overview, and down, to level 6 if the row is in the
-   deep set. Until row 882 merges there is no link down, and the self-test knows that.
+   deep set. **Two targets come later**: the overview with row 884 and level 6 with row 882. The
+   generator has a list `LATER` of targets that may be missing, these two. A link to one of them is
+   written only if the page exists; else its name stands there as text. An entry of `LATER` whose
+   page exists fails the self-test, so each of the two rows must take its entry out.
 
 ### 3.5 Times
 
-Row 680's committed results, one file a width and JVM, are read by the same function that its
-verdict uses (`dev/varka_never_slower.py`), so the book and the gate never disagree. For each width
-a page shows Spark's time a row, Varka's, and the ratio, for both consumers, and names file, CPU
-and commit. Statuses:
+Row 680's committed results are read by `read_results` of `dev/varka_never_slower.py`, the function
+that its verdict uses. Today its `Reading` keeps the status and the ratio and drops the times. 881d
+adds the four times to `Reading` (`row_best`, `row_median`, `varka_best`, `varka_median`), filled
+in `parse_row`; the verdict does not use them.
 
-- `declined` and `fallback`: no ratio; the page says that Spark's code ran.
-- a ratio under 1: shown like any other. Nothing is hidden.
-- a row the results do not have: "Not measured."
+- **The key** is the row's `executable`. The page is found by `sql`, so the generator joins by
+  `executable` and never by `sql`.
+- **The number shown**: for each width and consumer, the median over the JVMs of their median
+  times, divided by 1,000,000: "ns a row, for a query over a million rows". The query's fixed cost
+  is in it, and the page says so once. The divisor is read from the benchmark's `NUM_ROWS`, and the
+  self-test fails if the two differ.
+- **The ratio** is the verdict's own median, and not the quotient of the two numbers shown.
+- **Commit, CPU and date** come from the provenance file that stands beside the results, its lines
+  `commit:`, `cpu:` and `date:`. A results file without one is refused.
 
-**A time is never rounded to look better**: two digits, toward the slower side.
+Statuses: `declined` and `fallback` have no ratio, and the page says that Spark's code ran. A ratio
+under 1 is shown like any other. A row that the results do not have says "Not measured." **A time
+is never rounded to look better**: two digits, toward the slower side.
 
 ### 3.6 Where the pages go
 
@@ -163,8 +196,9 @@ No op count changes.
 | `TC/VarkaEmitReport.java`, `TC/VarkaEmitDump.java`, `dev/varka_emit.sh` | a | 3.2 and the shared report |
 | `VarkaIrRecordsSuite` (catalyst tests, Java), `dev/varka_rows.py`, `dev/varka_regen_generated.sh`, `dev/varka_regen_inputs.py` | b | 3.1 |
 | `sql/varka/rows/**/*.ir.json` | b | generated, not counted |
-| `dev/varka_book.py`, `sql/varka/book/nodes.tsv` | c | 3.3, 3.4 |
-| `dev/varka_never_slower.py` | d | its reader of results as a function that others can call |
+| `dev/varka_book.py` | c1, c2 | 3.3, 3.4 |
+| `sql/varka/book/nodes.tsv` | c2 | 3.4 |
+| `dev/varka_never_slower.py` | d | `Reading` and `parse_row` keep the times (3.5) |
 
 Hand-kept lists: `sql/varka/.agents/tools.md`; `sql/varka/.gitattributes` must mark `.ir.json` as
 generated (row 653's pattern `rows/**/*.json` covers it: check with `git check-attr`);
@@ -176,15 +210,19 @@ of `sql/varka/ADDING_AN_EXPRESSION.md`; `dev/varka_rows_demo.py`, which counts a
 
 1. `VarkaIrRecordsSuite`: the records equal what the compiler gives. *Fails when a change moves a
    kernel's IR and the records were not made again.* Also: every condition has a `filter` part that
-   is no error, and the shape hash of a part equals that of the class that the bytes suite emits.
-   *So the book and the pinned bytes speak of one kernel.*
-2. `varka_rows.py --check`: a row without its `ir` record, and a record without its row, fail.
+   is no error, and the digests of the methods that the record describes equal those in the row's
+   `.bytes.json` at 16 lanes. *So the book and the pinned bytes speak of one kernel.*
+2. `varka_rows.py --self-test`: after a split of coverage the `ir` records are still there; a row
+   without one, and one without a row, are findings; a family that is renamed takes them along.
 3. `varka_book.py --self-test`, on a tree of five rows kept in the tool: a projection, a condition,
    a row that declines, a row without a time, a row with a time under 1. Each has all parts marked
    *always*. An SQL text with `<`, `&` and a quote comes out as text. Raw HTML in a spec is
-   refused. A kind of node without a sentence fails.
-4. In the same: every link of every page leads to a file that was written, and each page is reached
-   from the index by links alone.
+   refused. A kind of node without a sentence fails. A rule with `Rows:` stands on those rows'
+   pages and on no other. A waiting row stands under "Not yet supported". One of the five rows has
+   an `executable` that differs from its `sql`, and gets its time. A results file without
+   provenance is refused.
+4. In the same: every link of every page leads to a file that was written (a target of `LATER` has
+   no link, see 3.4), and each page is reached from the index by links alone.
 5. In the docs job: the whole book builds, and the number of pages of rows equals the number of
    rows.
 6. By hand, in the pull request's text: three pages read by somebody who did not build them.
@@ -217,26 +255,33 @@ The suite's time is read beside the one of `VarkaEmittedBytesSuite`, which emits
 ## 8. Sequencing
 
 It waits for 880, for the page's style, and for 891's part d, after which the specs hold all rows.
-Parts a and b need neither and may start at once after milestone 11.
+Parts a and b need neither. Part a may start at once after milestone 11.
 
-**Check again before you start:** (1) row 653's parts B and E are merged: the records stand under
-`sql/varka/rows`, and `dev/varka_rows.py` knows kinds; (2) row 680 is done: where its full results
-are and what their lines hold; (3) the text form of the IR after row 828, and the line map after
-row 830; (4) whether row 846's graph is on by default: the record is of the IR that is emitted,
-after it; (5) milestone 10 added `GROUP BY`: if aggregates are rows of `coverage.json` with a form
-of their own, a third part beside `projection` and `filter` is needed, so tell the lead; (6) the
-JSON that `dev/varka_spec.py` prints.
+**Part b is blocked by row 653's part B**, which makes the folder of records and has
+`dev/varka_rows.py` write it. Without it, stop and tell the lead.
+
+**Check again before you start:** (1) `owned`, `split_keyed` and `check` of `dev/varka_rows.py` are
+as 3.1 says; (2) row 680 is done: where its full results are and what their lines hold; (3) the
+text form of the IR after row 828, and the line map after row 830; (4) whether row 846's graph is
+on by default: the record is of the IR that is emitted, after it; (5) milestone 10 added `GROUP
+BY`: if aggregates are rows of `coverage.json` with a form of their own, a third part beside
+`projection` and `filter` is needed, so tell the lead; (6) the JSON that `dev/varka_spec.py`
+prints.
 
 | part | title and branch | size, counted lines |
 | :--- | :--- | ---: |
 | a | `[VARKA-881] Print the kernel of a condition as a filter`; `varka-881a-filter-dump`, from `master` | 450 |
 | b | `[VARKA-881] Record the IR of every coverage row`; `varka-881b-ir-records`, from `master` after 881a merged | 600 |
-| c | `[VARKA-881] Make a page for every expression`; `varka-881c-book-pages`, from `master` after 881b and 891d merged | 950 |
-| d | `[VARKA-881] Show each expression's measured time on its page`; `varka-881d-book-times`, from `master` after 881c merged | 400 |
+| c1 | `[VARKA-881] Make the book's index and its family pages`; `varka-881c1-book-index`, from `master` after 891d merged | 700 |
+| c2 | `[VARKA-881] Make a page for every expression`; `varka-881c2-book-pages`, from `master` after 881b and 881c1 merged | 750 |
+| d | `[VARKA-881] Show each expression's measured time on its page`; `varka-881d-book-times`, from `master` after 881c2 merged | 450 |
 
 - **a** moves the report into a class of its own first, in a commit that changes no output.
 - **b** runs the regeneration on GitHub, never by hand-written records.
-- **c** shows "Not measured." everywhere; d fills it.
+- **c1**: the functions that make HTML, the reader of spec text, the index, the family pages,
+  `LATER`, tests 3 and 4 for them, the step of the docs job.
+- **c2**: a row's page, `nodes.tsv`, the tree and the number line. It shows "Not measured."
+  everywhere; d fills it.
 
 ## 9. Outcome
 

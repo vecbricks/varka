@@ -36,7 +36,9 @@ names.
    `sql/varka/rows/<family>/<slug>.row`: `key: value` lines with `sql`, `family`, `form`, `note`,
    `executable`, `domain`, `verified` and `ansi-declined`, a parser in Java, and a check in
    `dev/varka_rows.py`. It leaves the old rows in Scala. At this plan's commit parts A1 and A2 are
-   merged and part E is not.
+   merged, B to F are not. **Its part B also stops committing `coverage.json`**: git ignores the
+   three views from then on, and the tool builds them from one record a row. So `git diff` on that
+   file shows nothing and proves nothing (3.7).
 7. **Many read `coverage.json`**: eight suites or more through `VarkaCoverageRows`, a dozen tools
    under `dev/` and two workflows. So its form must not change.
 8. **The suite's constructor is at the JVM's limit of 64 KB.** That is why its rows stand in
@@ -71,6 +73,22 @@ allows either.
 
 Row 653 refuses `built` and `math` rows as files; this row lifts that.
 
+**The order has one home, the `.row` file.** Today `split` in `dev/varka_rows.py` writes `after`
+into the record of a row of the Scala table, and leaves it out of the record of a row that has a
+file; `records` then puts such rows last, by slug; and the head's list of families is filled from
+rows without a file alone. Moving rows without changing this would shuffle them. So, in part b1:
+
+- `records` takes `after` from the `.row` file where there is one. Two rows after one row, and a
+  ring, are findings of `check`, as they are for records.
+- `split` writes no `after` for a row with a file, as today, and no longer needs it there.
+- the order of families comes from `families.txt`; `split` stops writing `families` into the head
+  file.
+- `records` still reads the old places, `after` in a record and `families` in the head, where the
+  tree has no `.row` file for the row or no `families.txt`. So the new tool can show a revision
+  from before the move, which 3.7 needs. Part d removes that.
+- `VarkaRowFiles.rows()` gives the rows in the same order, since the suite renders the view from
+  them.
+
 **A domain names a constant** in braces: `domain: l BETWEEN 0 AND {dayOf(NANOS_PER_MILLIS)}`.
 Inside the braces is a constant's name, or a function's name with arguments. An argument is a whole
 number, a text in single quotes, or a constant's name. Nothing else: no call inside a call. The
@@ -96,7 +114,7 @@ too, so the tables cannot fill up with leftovers.
     `hour` does.
     Checked by: proof refinement.smt2, "hour(t), minute(t)"
 
-    #### Scenario: the last nanosecond of an hour
+    #### time-arithmetic/hour-of-day/last-nanosecond
     - WHEN t is 00:59:59.999999999
     - THEN the result is 0
 
@@ -112,12 +130,30 @@ too, so the tables cannot fill up with leftovers.
   <part> SHALL <response>` for what always holds.
 - **`Checked by:`**, one or more lines: `test <Suite>, "<start of its name>"`; `proof <file>,
   "<echo>"`; `pin <file>, <row's SQL>` for the files of emitted bytes, width audit and op counts;
-  or `open: row <n>` for a rule with no check yet.
+  `ir` for a wanted IR (below); or `open: row <n>` for a rule with no check yet.
 - **The other direction**: the test or the proof names the id too, in a comment `// spec:
   time-arithmetic/hour-of-day` right above its declaration, or `; spec: ...` above the echo. So who
   changes a test sees the rule. A pin needs none, since its file is generated.
 - What a row file says already, a domain above all, is not said again as a rule. The checks for
   rows cover it: the suite's test at `:3439` holds a row's domain to its guard.
+
+- **`Rows:`**, optional, one SQL text a line: the rows that the rule speaks of. Each must be a row
+  of `coverage.json`. Without it the rule is the whole family's. Row 881 uses it to choose what a
+  row's page shows.
+- **A scenario has an id too**, `<the rule's id>/<a word>`, as in
+  `time-arithmetic/hour-of-day/last-nanosecond`. **A scenario is what a test names**: each needs at
+  least one test with its id in a `// spec:` comment, or a line `Checked by: open: row <n>`. A rule
+  with scenarios needs no other check; a rule with neither fails.
+- **The wanted IR**, for the rows of the deep set alone (`VARKA-882.md` 3.1):
+
+      ### time-arithmetic/hour-compiles-to
+      `hour(t)` SHALL compile to `(narrow:INT (divc:3600000000000 col:0:long))`.
+      Checked by: ir
+
+  `VarkaSpecIrSuite` compiles the row, as a filter where it is a condition, and compares
+  `VarkaVectorIR.canonical` with the text. Row 881's record of the IR is made by the same compile
+  step, so the spec and the record cannot differ while both suites are green. Nobody regenerates
+  this text: who changes a lowering changes the spec by hand first.
 
 **What "fails without it" means.** A tool can see that names match. It cannot see that a test would
 fail if the rule were broken. So a new rule's author shows that once, by a planted fault, and
@@ -127,30 +163,47 @@ writes the fault into the pull request's text. Row 892 tries this out in full.
 
 A change that starts with its spec puts the new text in
 `sql/varka/specs/changes/<task>/<family>.md`, with three headings, as OpenSpec has them (Added,
-Modified, Removed), each holding whole rules. New row files wait there too. The last part of the
-task moves the text into the family's file and deletes the folder. The check counts the rules in
-`changes/` as open, and fails if the folder's task is marked done in its milestone. This row builds
-the check; row 892 is its first user.
+Modified, Removed), each holding whole rules. New row files wait there too, as `<slug>.row`, and
+the tools for rows do not read them there, so a form that does not compile yet fails no suite. The
+last part of the task moves the text into the family's file and deletes the folder. The check
+counts the rules in `changes/` as open, and fails if the folder's task is marked done in its
+milestone. This row builds the check; row 892 is its first user.
+
+**Who shows it**: `dev/varka_spec.py --json` lists the open rules and the waiting rows with their
+task, and the pages of row 881 show them as "Not yet supported" (`VARKA-881.md` 3.4). The family's
+page counts them.
 
 ### 3.6 The check
 
 `dev/varka_spec.py`, no JVM, run by the docs job:
 
 - `--check`: every id is unique, its family exists, its sentence has the word `SHALL`, and every
-  `Checked by` resolves in both directions; no rule cites a test that runs in no build; a family of
-  `coverage.json` has a spec file and the other way round (before part 891d, a family without one
-  is printed and does not fail); `families.txt` lists each once.
+  `Checked by`, `Rows:` and scenario resolves, in both directions where there are two; no rule
+  cites a test that runs in no build; a family of `coverage.json` has a spec file and the other way
+  round (before part 891d, a family without one is printed and does not fail); `families.txt` lists
+  each once.
 - `--open` prints the open rules and their count, for the book.
 - `--json` prints all specs as one JSON text. Row 881 renders from it, so nobody parses the
   Markdown twice.
 
 ### 3.7 How the move is made without losing a row
 
-`coverage.json` is the proof: **after every part it is the same, byte for byte**, and so are the
-tables of `docs/sql-varka.md`. `dev/varka_spec.py --move <family>...` writes the row files from
-`coverage.json` and from the Scala text: the domain's source gives the name for the braces. What it
-cannot translate it lists, and the builder writes those by hand. The command is deleted in the last
-part. A family moves whole, and its Scala lines go in the same pull request.
+**The view is the proof, and it is compared with master's.** After every part, on the branch:
+
+    python3 dev/varka_rows.py --show coverage origin/master > /tmp/before.json
+    python3 dev/varka_rows.py --show coverage > /tmp/after.json
+    cmp /tmp/before.json /tmp/after.json
+
+`--show` builds the view from the records of a revision, or from the disk. Both must hold the same
+bytes, and the same for `bytes` and `audit`, since the order of the coverage rows is theirs too.
+The records change by design: a moved row's record loses `after`. Three lines of output go into the
+pull request's text: the size of `before.json`, of `after.json`, and `cmp`'s exit status. An empty
+file is a failure and not a pass. The suite then holds the records to the compiler, as always.
+
+`dev/varka_spec.py --move <family>...` writes the row files from the view and from the Scala text:
+the domain's source gives the name for the braces. What it cannot translate it lists, and the
+builder writes those by hand. The command is deleted in the last part. A family moves whole, and
+its Scala lines go in the same pull request.
 
 ### 3.8 What is deliberately unchanged
 
@@ -165,7 +218,9 @@ casts, operands, switches and math cells. No emitted byte, no op count. No rule 
 | `dev/varka_spec.py` | 3.6, 3.7, with `--self-test` and `--help` |
 | `sql/varka/specs/` | 3.1, with a `README.md` of one page on the form |
 | `VarkaSpecNames.scala` | 3.3 |
-| `VarkaRowFiles.java`, `dev/varka_rows.py` | the three keys; the order by `after` |
+| `VarkaRowFiles.java` | the three keys, in `parseRow` |
+| `dev/varka_rows.py` | `records`, `split`, `check`: the order by `after` and `families.txt` (3.2) |
+| `VarkaSpecIrSuite` (catalyst tests, Java) | the wanted IR (3.4) |
 | `VarkaCoverageSuite.scala` | reads the files; its rows go, family by family |
 | `sql/varka/ADDING_AN_EXPRESSION.md` (step 7), `ADDING_A_TYPE.md` | a row is a file |
 
@@ -173,22 +228,27 @@ Hand-kept lists: `sql/varka/.agents/tools.md`; `MAP.md`; the paths of `sql/varka
 `dev/sparktestsupport/modules.py` (the catalyst tests do not read them, the docs job does);
 `dev/varka_regen_inputs.py`, which decides from a changed path whether a regeneration is owed;
 `dev/varka_fanout.py` and `dev/varka_new_lane.py`, which name the suite as the place of a row; the
-docs job of `build_and_test.yml`.
+docs job of `build_and_test.yml`. There a step `python3 dev/varka_rows.py --views` stands before
+the first use of `varka_spec.py --check`, which reads the coverage view: git does not hold it (row
+653's part B).
 
 ## 5. Tests, and what each is for
 
 1. `varka_spec.py --self-test`, each on a small planted tree: an id used twice; a rule without a
    check; a cited test that does not exist, or whose comment lacks the id; an id in a comment that
-   no spec has; an opt-in test; a change folder whose task is done. *Each must fail, with the file
+   no spec has; an opt-in test; a scenario that no test names; a `Rows:` text that is no row; no
+   coverage view on the disk; a change folder whose task is done. *Each must fail, with the file
    and the line.*
 2. `VarkaRowFilesSuite` (row 653's): the three keys; an `after` that names no row of the family,
    two rows after the same row, and a ring, each refused.
 3. `VarkaSpecNamesSuite`: braces with a name, with each kind of argument, with an unknown name,
    with a call inside a call, unclosed.
-4. The suite itself: its comparison with `coverage.json` is the test of the move. The regeneration
-   must leave no difference in `git diff`; the pull request's text shows the command and its empty
-   output.
-5. The suite's tests on domains (`:3439`) and on `verified` (`:4198`) run unchanged over the files.
+4. The comparison of 3.7, in each part that moves rows. Its own test is in `varka_rows.py
+   --self-test`: a family of four rows is moved into files and gives the same view; with two
+   `after` values exchanged it does not; with one `after` removed `check` names the row.
+5. `VarkaSpecIrSuite`; the builder changes one wanted IR, sees it fail, and says so in the pull
+   request.
+6. The suite's tests on domains (`:3439`) and on `verified` (`:4198`) run unchanged over the files.
 
 ## 6. The measurement
 
@@ -216,28 +276,36 @@ rules. The time of the suite and of the docs job's step is read from the runs be
 
 It waits for 880 and for the close of milestone 11.
 
-**Check again before you start:** (1) row 653's part E is merged (`VarkaRowFiles.parseRow` exists).
-If it was dropped, build its section 4.6 first, as part 891a0; (2) the three records a row has are
-where row 653's part B puts them; (3) milestones 10 and 11 add families and columns: count again
-with `coverage.json`; (4) row 877 may have changed how the suite builds a tree; (5) in which folder
-the open rows of a milestone stand, for `open: row <n>`.
+**Blocked by row 653, parts B and E.** Without B there are no records for `--show` to build a view
+from, and without E no row files. If milestone 9 closed without them, stop and tell the lead: they
+are built first, by their own plan.
+
+**Check again before you start:** (1) `split` and `records` of `dev/varka_rows.py` still treat
+`after` as 3.2 says; (2) the three records a row has are where row 653's part B puts them; (3)
+milestones 10 and 11 add families and columns: count again with `coverage.json`; (4) row 877 may
+have changed how the suite builds a tree; (5) in which folder the open rows of a milestone stand,
+for `open: row <n>`.
 
 | part | title and branch | size, counted lines |
 | :--- | :--- | ---: |
 | a | `[VARKA-891] Check that every rule of a spec is tested`; `varka-891a-spec-check`, from `master` | 700 |
-| b | `[VARKA-891] Read coverage rows with constants and built trees from files`; `varka-891b-row-keys`, from `master` after 891a merged | 800 |
+| b1 | `[VARKA-891] Read coverage rows with constants and built trees from files`; `varka-891b1-row-keys`, from `master` after 891a merged | 850 |
+| b2 | `[VARKA-891] Move the TIME rows into files`; `varka-891b2-time-rows`, from `master` after 891b1 merged | 500 |
 | c1 to c3 | `[VARKA-891] Move the <which> coverage rows into files`; `varka-891c1-...`, each after the one before | 950 each |
 | d | `[VARKA-891] Move the last coverage rows, and drop the Scala table`; `varka-891d-last-rows`, after c3 | 700 |
 | e | `[VARKA-891] Write the rules of the deep set's families`; `varka-891e-rules`, after 891d | 900 |
 
 - **a**: `varka_spec.py` without `--move`, the `README.md` of the form, and one spec,
   `time-arithmetic`, with its real rules.
-- **b**: the keys, `VarkaSpecNames`, `--move`, and `Time arithmetic` moved as the first family.
+- **b1**: the keys, the order of 3.2, `VarkaSpecNames` with its suite. The helpers' move alone
+  counts about 370 lines, since a moved line counts twice.
+- **b2**: `--move`, and `Time arithmetic` as the first family, with the proof of 3.7.
 - **c, d**: the size counts removed lines too, about 2,700 in all, and `.row` files count nothing
   (`dev/varka_msg_check.py:260`). c1 takes dates and times, c2 numbers and math, c3 decimals, d
   conditions and the rest, with an empty-but-true spec file for each family.
-- **e**: the rules of the families that the deep set of `PLAN.md` 2.2 touches. Row 885 fixes that
-  set; if it has not yet, take the seven expressions of `VARKA-880.md` 3.3.
+- **e**: the rules of the families that the deep set touches, the wanted IR of its rows, and
+  `VarkaSpecIrSuite`. `VARKA-882.md` 3.1 lists the set; no code of row 882 is needed. If it passes
+  the cap, the suite and the IR go first and the families' rules second.
 
 ## 9. Outcome
 

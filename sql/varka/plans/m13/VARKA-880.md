@@ -27,7 +27,10 @@ approved the visual language.
    before the instructions of each node (`EM/VarkaVectorWalk.java:129`), and the class carries the
    table from line to node (`EM/VarkaDebugInfo.java`, `lineMap`). HotSpot prints method, bytecode
    index and line beside an instruction, such as `...loopDense0@558 (line 27)`. So no new map is
-   needed between the assembly and the IR.
+   needed between the assembly and the IR. Beside one instruction HotSpot prints **every inlined
+   scope, innermost first** (`code/nmethod.cpp`, "Print all scopes"). A vector instruction comes
+   from a method of `jdk.incubator.vector` that C2 inlined, so its first lines name that method,
+   and the line of `loopDense0` comes last. Only that one is a node's number.
 2. **Today's listings carry almost no positions, and a flag is the reason.** C2 records positions
    only at safepoints and calls, unless `DebugNonSafepoints` is on. It is a diagnostic flag, off by
    default (`runtime/globals.hpp:996`). `-XX:+PrintAssembly` turns it on
@@ -57,14 +60,15 @@ approved the visual language.
    refusals at 128 bits on x86 in `width_audit.json`; its times in
    `sql/varka/bench/benchmarks/TimeSurface-*` and `sql/catalyst/benchmarks/VarkaTimeBenchmark-*`.
 
-**What only a run settles**: the share itself, and whether the flag changes the code. 880a.
+**What only a run settles**: the share itself, and whether the flag changes the code. 880b.
 
 ## 3. The design
 
-### 3.1 Two parts
+### 3.1 Three parts
 
-880a captures and measures. 880b makes the page from what 880a captured. The page is a trial: its
-format is kept by rows 881, 882 and 889, its code need not be.
+880a merges the tools and the capture workflow. 880b runs the workflow, which GitHub can start by
+hand only once it is on the default branch, and commits what came out. 880c makes the page from it.
+The page is a trial: its format is kept by rows 881, 882 and 889, its code need not be.
 
 ### 3.2 Reading marks out of a listing
 
@@ -73,9 +77,14 @@ writes one JSON file:
 
     { "host": {"cpu", "width_bits", "jdk", "arch"}, "commit", "command", "method": "loopDense0",
       "instructions": [ {"at": "0x1c", "text": "vdivpd ...", "line": 2, "node": "divc:...",
-                         "mark": "own" | "next" | "none", "vector": true, "loop": true}, ... ] }
+                         "mark": "own" | "next" | "none", "via": "LongVector.div...",
+                         "vector": true, "loop": true}, ... ] }
 
 - `at` is the offset from the method's start, never an address, so two runs can be compared.
+- **Which line is the node.** Of the scopes printed at a position, take the one whose method is the
+  kernel class's own method that was printed, `VarkaFusedDump::loopDense0`. The scopes before it
+  are the JDK's and are kept as `"via"`, the innermost one's class and method. A position without a
+  scope of the kernel's method counts as no position.
 - **The counting rule, fixed here before any run.** `own`: the listing prints a position on this
   very instruction. `next`: it does not, and the first position after it in the same basic block is
   taken. HotSpot's lookup does the same, but does not stop at the block's end. `none`: no position
@@ -91,8 +100,9 @@ writes one JSON file:
 page of a listing says "own" and "next" apart, since `next` can be wrong.
 
 **Is a mark right?** Some instructions can come from one node only. In `hour(t)`, a vector division
-must lead to the `divc` node, and the narrowing move to the `narrow` node. 880a lists such pairs
-for each of its expressions by hand, before the run, and counts how many marks agree.
+must lead to the `divc` node, and the narrowing move to the `narrow` node. `VARKA-880-pairs.tsv`
+beside the results lists such pairs for each expression. It is written by hand and merged with
+880a, before any run, and the tool counts how many marks agree.
 
 ### 3.3 The expressions measured
 
@@ -132,20 +142,32 @@ difference between the kinds counts only if it is larger.
 
 ### 3.5 The capture workflow
 
-`.github/workflows/varka-book-capture.yml`, by hand only (`workflow_dispatch`), inputs
-`expressions` and `expected-cpu`. Two jobs, `ubuntu-latest` and `ubuntu-24.04-arm`: build the
-disassembler as `varka-asm` does, probe the CPU with `dev/varka_datapath.sh --require any`, run the
-four captures, run `dev/varka_asm_marks.py`, and upload the JSON and the logs. It commits nothing.
+`.github/workflows/varka-book-capture.yml` builds the disassembler as `varka-asm` does, probes the
+CPU with `dev/varka_datapath.sh --require any`, and for each expression runs the four captures,
+`--bytecode` once (level 6 needs the listing of the class) and the plain dump once. Then it runs
+`dev/varka_asm_marks.py` and uploads JSON, listings and logs. It commits nothing. Two jobs,
+`ubuntu-latest` and `ubuntu-24.04-arm`. It starts in two ways:
+
+- **On a push that changes the workflow or `dev/varka_asm_marks.py`**, as `varka-canary.yml` does:
+  then for `hour(t)` alone. This works on 880a's own branch, before the merge. So it shows that the
+  workflow runs, and its log gives the real listing that test 1 needs.
+- **By hand** (`workflow_dispatch`), inputs `expressions` and `expected-cpu`. This works only after
+  880a is merged, so the three runs of section 6 belong to 880b.
+
 The AVX2 and the AVX-512 listing come from two draws, and any CPU with AVX-512 will do for the
 second; the run fails early if `expected-cpu` is given and another CPU came. An AVX2 listing from a
 narrowed AVX-512 host is not taken: its registers and instructions differ.
 
+`VarkaEmitDump` gets one more report line, `catalyst:`, the resolved tree of each entry. It is in
+880a, so that every capture has it.
+
 ### 3.6 The page
 
-Source under `sql/varka/book/`: `hour-t/forms.json` (all the forms), `hour-t/asm-<cpu class>.json`
-(three), `hour-t/text.md` (the words, by hand) and `style/` (one CSS file, one script, the key's
-figures). `dev/varka_book_page.py` makes one HTML file from them, into `target/varka-book/`. The
-HTML is not committed.
+Source under `sql/varka/book/`: `hour-t/forms.json` (the SQL, Spark's tree, the IR and the listing
+of the class, from the capture), `hour-t/asm-<cpu class>.json` (three), `hour-t/text.md` (the
+words, by hand) and `style/` (one CSS file, one script, the key's figures).
+`dev/varka_book_page.py` makes one HTML file from them, into `target/varka-book/`. The HTML is not
+committed.
 
 - **The steps.** Seven sections in the order of 2.1's table, each opening with its answer in two or
   three sentences. With scripts, one shows at a time, with "down" and "up"; without them, and on
@@ -161,9 +183,6 @@ HTML is not committed.
   200 lines. Fonts are the reader's own (question 2 of section 10).
 - **Times** are quoted with their file, host and commit. The two `TimeSurface` files named above
   have `hour(t)` for Varka and for Spark 4.2.0. If milestone 9's close left newer ones, take those.
-
-`VarkaEmitDump` gets one more report line, `catalyst:`, the resolved tree of each entry. It is the
-one form that the tool does not print today.
 
 ### 3.7 The visual language
 
@@ -183,8 +202,7 @@ that the owner picked.
 
 The emitter, every emitted byte and every option. `dev/varka_emit.sh --asm` without the new
 argument prints what it prints today. The public site is not touched: the lead publishes, after the
-owner's word. `WALKTHROUGH.md` is corrected where it is stale and otherwise kept; row 884 decides
-its future. No op count changes.
+owner's word. `WALKTHROUGH.md` is corrected where it is stale and otherwise kept; row 885 decides its future. No op count changes.
 
 ## 4. Files
 
@@ -193,11 +211,12 @@ its future. No op count changes.
 | `dev/varka_asm_marks.py` | a | 3.2, with `--self-test` and `--help` |
 | `dev/varka_emit.sh` | a | `--marks`: with `--asm`, adds the flag and runs the tool on the log |
 | `.github/workflows/varka-book-capture.yml` | a | 3.5 |
-| `sql/varka/plans/m13/results/VARKA-880-*` | a | the JSON files and a provenance file |
-| `sql/varka/book/` | b | 3.6 |
-| `dev/varka_book_page.py` | b | 3.6, with `--self-test` and `--help` |
-| `TC/VarkaEmitDump.java`, and the `keep` pattern of `dev/varka_emit.sh` | b | the line `catalyst:` |
-| `sql/varka/WALKTHROUGH.md` | b | section 2's code, the method table, the assembly |
+| `sql/varka/plans/m13/results/VARKA-880-pairs.tsv` | a | 3.2 |
+| `sql/varka/plans/m13/results/VARKA-880-*` | b | the JSON files, the listings of the class and a provenance file |
+| `sql/varka/book/` | c | 3.6 |
+| `dev/varka_book_page.py` | c | 3.6, with `--self-test` and `--help` |
+| `TC/VarkaEmitDump.java`, and the `keep` pattern of `dev/varka_emit.sh` | a | the line `catalyst:` |
+| `sql/varka/WALKTHROUGH.md` | c | section 2's code, the method table, the assembly |
 
 Hand-kept lists: a bullet for each new tool in `sql/varka/.agents/tools.md`; `sql/varka/book/` in
 `MAP.md` and among the documentation paths of `dev/sparktestsupport/modules.py`, with its test, so
@@ -206,11 +225,14 @@ licence header; the docs job of `build_and_test.yml` for the two self-tests.
 
 ## 5. Tests, and what each is for
 
-1. `varka_asm_marks.py --self-test`, over short listings kept in the tool, x86 and Arm: a run of
-   three instructions with the position on the last gives `next`, `next`, `own`; a jump between
-   ends the block and gives `none`; C1's compile and an on-stack-replacement compile are skipped;
-   two compiles give the last; a line that the map lacks gives `none`. *Each catches a count that
-   is too high.*
+1. `varka_asm_marks.py --self-test`, over excerpts of **real** listings, one of x86 and one of Arm,
+   cut from the log of 3.5's first run on the branch, with their inlined scopes; a listing made by
+   hand would repeat our idea of the format. From them: an instruction whose first scope is the
+   JDK's and whose last is `loopDense0` gets the last one's line; with that last scope deleted it
+   gets `none`. A run of three instructions with the position on the last gives `next`, `next`,
+   `own`; a jump between ends the block and gives `none`; C1's compile and an on-stack-replacement
+   compile are skipped; two compiles give the last; a line that the map lacks gives `none`. *Each
+   catches a count that is too high.*
 2. In the same: a listing that was printed as hex, without the disassembler, fails with its reason
    and is not counted as zero.
 3. `varka_book_page.py --self-test`: an expression with `<script>` in it comes out as text; each
@@ -220,13 +242,14 @@ licence header; the docs job of `build_and_test.yml` for the two self-tests.
 5. By hand, in the pull request's text: the page in a browser with scripts off, in dark mode, by
    keyboard alone, and printed.
 
-`VarkaEmitDump` has no test of its own; the line `catalyst:` is seen in the capture.
+6. `varka_asm_marks.py` exits 1 if an expression's log lacks the line `catalyst:`, the listing of
+   the class or the C2 compile, so a capture that lost a form fails its run.
 
 ## 6. The measurement
 
-The run of 3.5, three times: on a CPU with AVX2 alone, on one with AVX-512 and on Arm. For each of
-the seven expressions: the share, `own` and `next` apart, the marks of 3.2's pairs that agree, and
-the answer of 3.4. No time is measured.
+Part 880b: the run of 3.5 by hand, three times: on a CPU with AVX2 alone, on one with AVX-512 and
+on Arm. For each of the seven expressions: the share, `own` and `next` apart, the marks of 3.2's
+pairs that agree, and the answer of 3.4. No time is measured.
 
 ### 6.1 Predictions, registered before the run
 
@@ -257,24 +280,34 @@ It waits for the close of milestone 9 and for nothing else.
 in its source; (4) rows 684 and 685 of milestone 9 may have added proofs for this kernel: cite
 them.
 
-### 8.1 Part 880a: the marks and their share
+### 8.1 Part 880a: the tools and the capture
+
+**Title:** `[VARKA-880] Capture how SIMD instructions lead to IR nodes`
+**Branch:** `varka-880a-asm-marks`, from `master`
+**Size:** about 750 counted lines: tool 350, self-test and excerpts 220, the workflow 140, other 40.
+
+1. The workflow with the flag, and the line `catalyst:`. The lead pushes the branch; the push
+   starts the run for `hour(t)` on two hosts.
+2. The tool and its self-test, on excerpts of that log.
+3. `--marks`, the pairs of 3.2, the hand-kept lists.
+
+### 8.2 Part 880b: the measurement
 
 **Title:** `[VARKA-880] Measure how many SIMD instructions lead to an IR node`
-**Branch:** `varka-880a-asm-marks`, from `master`
-**Size:** about 650 counted lines: the tool 330, its self-test 170, the workflow 120, the rest 30.
+**Branch:** `varka-880b-asm-share`, from `master` after 880a merged
+**Size:** about 100 counted lines; results are not counted.
 
-1. The tool and its self-test, on listings that you make by hand from 3.2's rule.
-2. `--marks`, the workflow, the hand-kept lists.
-3. Write down the pairs of 3.2. Then the three runs, the results files, section 9, G2's number.
+1. The lead starts the workflow for the seven expressions until the three hosts of section 6 came.
+2. The results files, section 9, G2's number in `PLAN.md`, or the stop of 3.3.
 
-### 8.2 Part 880b: the page
+### 8.3 Part 880c: the page
 
 **Title:** `[VARKA-880] Show hour(t) on one page, from its SQL to its instructions`
-**Branch:** `varka-880b-hour-page`, from `master` after 880a merged
+**Branch:** `varka-880c-hour-page`, from `master` after 880b merged
 **Size:** about 850 counted lines: the page tool 300, CSS and script 300, text 150, the rest 100.
 
 1. The sheet with two candidates (3.7). Stop, and wait for the owner's pick through the lead.
-2. The page, its self-test, the line `catalyst:`.
+2. The page and its self-test.
 3. `WALKTHROUGH.md`, the hand-kept lists, section 9.
 
 ## 9. Outcome
