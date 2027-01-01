@@ -224,7 +224,7 @@ the suite's name in backticks, the word case, and the case's whole name in doubl
 * **When upstream changes it.** Nothing turns red and nothing has to change. Do not put either call
   in a loop over lane groups until every JDK 25 in use has the intrinsic.
 
-## 12. Spark turns a comparison of `year` with a literal into a range of days (SPARK-62680)
+## 13. Spark turns a comparison of `year` with a literal into a range of days (SPARK-62680)
 
 * **Upstream.** A new optimizer rule replaces `year(d) = 2021` by `d >= DATE'2021-01-01' AND d <
   DATE'2022-01-01'`, and `<`, `<=`, `>`, `>=` likewise, in every operator, for years 1 to 9998. It

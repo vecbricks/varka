@@ -340,7 +340,7 @@ How they are used:
   most three times. **It rests on `noRow` alone**: each end it returns was itself asked. So no
   inverse is needed and a function that is not monotone can only make the result wider.
 - The null row is asked apart: a range for column `c` is returned only if `noRow` also holds with
-  `c` as `ALL_NULL`. So `d IS NULL OR year(d) = 2024` gives nothing.
+  `c` as `ALL_NULL`. So `d IS NULL OR year(d) <=> 2024` gives nothing.
 
 **Proofs.** `sql/varka/proofs/block_ranges.smt2`, a new file from
 `VarkaBlockRangesFile.java` beside `VarkaRefinementFile.java`, over SMT's integers: one lemma a rule
@@ -492,7 +492,7 @@ is read as `parrow`.
 8. `VarkaRowRunsSuite`: random masks over random ranges against a `BitSet`.
 9. `VarkaScanFilterSuite.kindsOfFilter`, for the types and encodings of 855d in 857b, and for
    strings, decimals, small integers and delta pages from 857c on, which waits for them:
-   comparisons, `IN`, arithmetic, `CASE`, `year(d) = `, conditions of two columns, nulls; kept
+   comparisons, `IN`, arithmetic, `CASE`, `month(d) = `, conditions of two columns, nulls; kept
    shares of 0, one row, 1%, half and all; rows sorted and not; the other columns of every type;
    several row groups, page index on and off; the configuration
    `spark.sql.codegen.varka.warmup.enabled` is false, so that the kernel serves at once.
@@ -534,18 +534,22 @@ result. `Year` and `TruncDate`: each day from -10 to 10,000 against the day befo
 
 857f, `VarkaBlockSkippingSuite`, ours as `parrow`:
 
-16. `down`: `year(d) = 2024` shows both bounds in `PushedFilters` and reads one row group of four;
-    `dec * 2 < 10`; `d IS NULL OR year(d) = 2024` shows none.
+In tests 16, 19, 20 and 23 the year is compared with `<=>`. Spark itself turns `year(d) = 2024` into
+bounds of `d` and pushes them (SPARK-62680, `UPSTREAM.md` entry 13), so with `=` they would pass, or
+fail, without a line of this part.
+
+16. `down`: `year(d) <=> 2024` shows both bounds in `PushedFilters` and reads one row group of four;
+    `dec * 2 < 10`; `d IS NULL OR year(d) <=> 2024` shows none.
 17. `up`: `price * qty > 100`, ANSI on, over row groups where it holds nowhere, somewhere, and where
     the product can overflow in one row: the last is read, and raises.
 18. `pagesOfTwoColumns`: columns with pages of different lengths; rows read are those of the
     intersection. *Fails if ranges are united.*
-19. `oldCalendarByRanges`: test 1's files in `LEGACY` with `year(d) = 1000`; right rows. *Fails if
+19. `oldCalendarByRanges`: test 1's files in `LEGACY` with `year(d) <=> 1000`; right rows. *Fails if
     the bounds are not moved.* With one day before year 1: nothing skipped. And
     `TIME(3)` over stored microseconds with `t = '12:00:00.100'` where `.1005` is stored. As
     `parrow`, since 857f waits for 859a.
 20. `anOldDayStillRaises`: a file with no Spark version, mode `EXCEPTION`, a row group of 1500 and
-    one of 2024; `year(d) = 2024` raises Spark's error. *Fails if derived filters are kept.*
+    one of 2024; `year(d) <=> 2024` raises Spark's error. *Fails if derived filters are kept.*
 21. `everyUnit`: a line of 3.7's table each, a filter that keeps one of three row groups and one
     that keeps a boundary value: `t < TIME'12:00:00'` and `t = TIME'12:00:00.000001'` on `TIME(6)`
     in microseconds, `TIME(9)` in nanoseconds, `TIMESTAMP_NTZ` in millis and from `DATE`, a decimal
@@ -554,7 +558,7 @@ result. `Year` and `TruncDate`: each day from -10 to 10,000 against the day befo
 22. `aMissingColumn`: `ALTER TABLE ... ADD COLUMN c INT DEFAULT 5` over old files, `c = 5`, `c = 6`,
     `c IS NULL`, and the same without a default: Spark's rows. *Fails if a missing chunk is taken
     for nulls.*
-23. `everyColumnInTheFilter`: `count(*) .. WHERE k = 7 AND year(d) = 2024` over sorted files:
+23. `everyColumnInTheFilter`: `count(*) .. WHERE k = 7 AND year(d) <=> 2024` over sorted files:
     `storageFilters` is empty, and still one row group of four is read. *Fails if the block filter
     is set only beside a row filter.*
 24. `switchedOff`: with the switch off none of this happens.
@@ -585,9 +589,10 @@ Dispatch, once as below and once with `-XX:MaxVectorSize=16` added:
 both of Spark's. If it is not, profile it; if the probe is over a third of the time, the lead files
 a row for a probe by lanes, with the profile. The part merges if it is faster than `varka` before.
 
-**857f**: a section of the same benchmark: `year(d) = 1995` and `price * qty > 100` over sorted and
-unsorted files. And `VarkaBlockRangesBenchmark` is not written: *rule*, the time for a file of 100
-row groups in which nothing is skipped may not grow by over 1%; the arm "off" beside "on" shows it.
+**857f**: a section of the same benchmark: `year(d) <=> 1995` and `price * qty > 100` over sorted
+and unsorted files. And `VarkaBlockRangesBenchmark` is not written: *rule*, the time for a file of
+100 row groups in which nothing is skipped may not grow by over 1%; the arm "off" beside "on" shows
+it.
 
 ### 6.1 Predictions, registered before the run
 
