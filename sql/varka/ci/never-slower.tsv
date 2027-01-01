@@ -2,5 +2,6 @@
 # dev/varka_never_slower.py. One line for each width in bits, consumer (count or max) and row: the
 # ratio it had, row path over Varka, or - for a row the benchmark cannot measure; the task row that
 # owns it; the row's `executable` text in coverage.json, or a composition's sql; and why. A listed
-# row fails again only when it falls below its ratio.
+# row fails again only when it falls below its ratio. A row whose median ratio is under 0.5, which
+# the report then shows, has that one after a slash, 0.60/0.45, or 1/0.04 if its best run wins.
 # width	consumer	ratio	owner	sql	note

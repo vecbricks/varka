@@ -289,7 +289,7 @@ def judge(cpu, width, files, plant, out):
     if plant:
         kinds = {(c[1], c[0]): c[2] for _, c in gate.fields(table)} if table.exists() else {}
         kind = kinds.get(("count", plant), "unread")
-        caught = kind == "slow"
+        caught = kind in gate.SLOW
         lines.append(
             f"The planted row is found slow, as it must be: {plant}"
             if caught
@@ -365,8 +365,9 @@ def selftest():
     zen3 = f"{WANTED_CPU} 64-Core Processor"
     calls = []
 
-    def jvm(slow=(), stop_after=None, ending=None, cpu=zen3, bits=None):
-        """A JVM whose kernels win 3X, but on `slow`; it stops after so many rows."""
+    def jvm(slow=(), late=(), stop_after=None, ending=None, cpu=zen3, bits=None):
+        """A JVM whose kernels win 3X, but on `slow`, and on `late` by the median; it stops after
+        so many rows."""
 
         def start(command, out, err):
             given = dict(a[2:].split("=", 1) for a in command if a.startswith("-Dvarka."))
@@ -385,7 +386,9 @@ def selftest():
                 ratio = 0.5 if (consumer, sql) in slow else 3
                 ratio = 1 / ratio if (consumer, sql) == ("count", given.get("plant")) else ratio
                 cells = ["row", sql, consumer, "projection", "F", "kernel", "WHOLE", "wide", 8, 0]
-                text.append("\t".join(map(str, [*cells, ratio * 1e6, ratio * 1e6, 1e6, 1e6])))
+                median = 25e6 if (consumer, sql) in late else 1e6
+                times = [ratio * 1e6, ratio * 1e6, 1e6, median]
+                text.append("\t".join(map(str, [*cells, *times])))
             out.write_text("\n".join(text) + "\n")
             err.write_text("")
             return ending
@@ -420,6 +423,12 @@ def selftest():
         assert failing and "FAIL, slow: 1\n" in text and len(calls) == gate.MIN_READINGS
         repeats = Path(tmp) / "slow" / "s0-1" / "128-0-2.rows"
         assert repeats.read_text() == f"max\t{rows[0]}\n"
+
+        # A kernel compiled late wins by its best run. It is timed again as a suspect, and fails.
+        calls.clear()
+        failing, text = night("late", [0], jvm(late=[("count", rows[0])]))
+        assert failing and f"FAIL, {gate.BY_MEDIAN}: 1\n" in text
+        assert len(calls) == gate.MIN_READINGS
 
         # The plant reaches every JVM, so that the repeats do not outvote it.
         failing, text = night("plant", [2], jvm(), plant=planted)

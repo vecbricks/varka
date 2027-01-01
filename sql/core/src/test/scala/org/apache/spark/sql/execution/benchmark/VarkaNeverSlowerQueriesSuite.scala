@@ -24,6 +24,7 @@ import scala.jdk.CollectionConverters._
 import com.fasterxml.jackson.databind.ObjectMapper
 
 import org.apache.spark.sql.{QueryTest, SparkSession}
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaHostIsa
 import org.apache.spark.sql.catalyst.parser.CatalystSqlParser
 import org.apache.spark.sql.execution.VarkaSharedSessions
 import org.apache.spark.sql.execution.benchmark.VarkaNeverSlowerBenchmark.{Consumer, Planned, Row, Status, Times, Values}
@@ -52,7 +53,7 @@ class VarkaNeverSlowerQueriesSuite extends QueryTest with VarkaSharedSessions {
   private def plan(session: SparkSession, row: Row, values: Values): Planned =
     VarkaNeverSlowerBenchmark.plan(session, row.query(values.view()))
 
-  test("both tables hold every coverage column at its type, with nulls and values") {
+  test("every table holds every coverage column at its type, with nulls and values") {
     val columns = new ObjectMapper()
       .readTree(VarkaNeverSlowerBenchmark.varkaFile("coverage.json").toFile).get("columns")
     val types = columns.properties().asScala.map(e => e.getKey -> e.getValue.asText()).toSeq
@@ -71,7 +72,7 @@ class VarkaNeverSlowerQueriesSuite extends QueryTest with VarkaSharedSessions {
     }
   }
 
-  test("every row to time resolves on both tables") {
+  test("every row to time resolves on every table") {
     val all = VarkaNeverSlowerBenchmark.allRows().asScala
     assert(all.map(_.sql()).distinct.size === all.size)
     assert(all.exists(_.sql() == "(d < d2) AND (l < l2)"))
@@ -94,6 +95,34 @@ class VarkaNeverSlowerQueriesSuite extends QueryTest with VarkaSharedSessions {
     // WIDE's `i` is no month, so the row is left to NARROW.
     assert(plan(disabledSpark, month, Values.WIDE).status() === Status.ERROR)
     assert(plan(disabledSpark, month, Values.NARROW).status() === Status.DECLINED)
+  }
+
+  test("the casts that only small times fit are timed on the last table") {
+    // These raise on the other two, so without the last table the gate cannot measure them.
+    // The other two are casts to a floating type, whose kernel hands back a batch with a value
+    // past the year 2041 below AVX-512.
+    val raising = Seq("CAST(t AS TINYINT)", "CAST(t AS SMALLINT)", "CAST(ts AS INT)",
+      "CAST(ts AS SMALLINT)")
+    val small = VarkaNeverSlowerBenchmark.SMALL_TIMES.asScala
+    val all = VarkaNeverSlowerBenchmark.underEach(VarkaNeverSlowerBenchmark.allRows()).asScala
+    val (casts, others) = all.partition(row => small.contains(row.sql()))
+    assert(casts.size === 2 * small.size)
+    assert(casts.forall(VarkaNeverSlowerBenchmark.triedAfter(_, Values.NARROW)))
+    assert(!others.exists(VarkaNeverSlowerBenchmark.triedAfter(_, Values.NARROW)))
+    // At two 64-bit lanes some of them are left to Spark's row path.
+    val wide = VarkaHostIsa.host().longBits() >= 256
+    for (row <- casts) withClue(s"$row: ") {
+      if (raising.contains(row.sql())) {
+        for (values <- Seq(Values.WIDE, Values.NARROW)) {
+          assert(plan(disabledSpark, row, values).status() === Status.ERROR, values)
+        }
+      }
+      assert(plan(disabledSpark, row, Values.TINY).status() === Status.DECLINED)
+      val served = plan(varkaSpark, row, Values.TINY)
+      assert(served.otherBatches() === 0)
+      assert(served.status() === Status.KERNEL || (!wide && served.status() === Status.DECLINED),
+        served)
+    }
   }
 
   test("under max a kernel serves the row too, and no plan holds an exchange") {
