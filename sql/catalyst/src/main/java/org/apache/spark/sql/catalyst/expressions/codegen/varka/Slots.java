@@ -86,6 +86,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDateNodes.We
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalNodes.InterleaveDecimal;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalNodes.WidenDecimal;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.BoundedDivide;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.ClockField;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.ConstDivide;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.FloatRemainder;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.IntDivide;
@@ -2016,6 +2017,7 @@ final class Slots {
         case IntNeg x -> { }
         case ConstDivide x -> { }
         case BoundedDivide x -> { }
+        case ClockField x -> { }
         case BitOp x -> { }
         case BitCount x -> { }
         case MathUnary x -> { }

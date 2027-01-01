@@ -51,6 +51,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDateNodes.Th
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDateNodes.WeekDay;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalNodes.WidenDecimal;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.BoundedDivide;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.ClockField;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.ConstDivide;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.FloatRemainder;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.IntDivide;
@@ -866,7 +867,7 @@ public final class VarkaGuardSpecs {
           IfElse _, Greatest _, Least _,
           DayOfWeek _, WeekDay _, DayOfWeekIso _, NextDay _, ThursdayOf _, Chrono _, ConstDivide _,
           BoundedDivide _, BitOp _, BitCount _, MathUnary _, Fma _, FloatRemainder _, TableLookup _,
-          MathBinary _, IntDivide _, PairRemainder _,
+          MathBinary _, IntDivide _, PairRemainder _, ClockField _,
           MathFinish _, RoundToScale _, Cond _, CondValue _,
           VarkaLeafNodes.NullValue _, BoolOutput _, WidenLane _, NarrowLane _,
           ReinterpretLane _,

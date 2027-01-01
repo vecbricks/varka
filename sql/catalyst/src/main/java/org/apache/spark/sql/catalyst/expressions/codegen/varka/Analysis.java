@@ -82,6 +82,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalNodes
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalNodes.WidenDecimal;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionLowering.Divider;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.BoundedDivide;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.ClockField;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.ConstDivide;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.FloatRemainder;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.IntDivide;
@@ -1130,6 +1131,7 @@ final class Analysis {
         case WeekOfYear n -> { }
         case ConstDivide n -> { }
         case BoundedDivide n -> { }
+        case ClockField n -> { }
         case BitOp n -> { }
         case BitCount n -> { }
         case MathUnary n -> { }
@@ -2094,6 +2096,8 @@ final class Analysis {
       // The bounded division: exact by its constructor over the bound the caller proved,
       // and like the constant division it neither overflows nor nulls a lane.
       case BoundedDivide n -> analyzeOp(node, false, n.child());
+      // A field of the clock is exact over its whole domain, which its child is in.
+      case ClockField n -> analyzeOp(node, false, n.child());
       // The bitwise operations and the popcount neither overflow nor null a lane: a null
       // operand nulls the result and nothing else does.
       case BitOp n -> analyzeOp(node, false, n.left(), n.right());

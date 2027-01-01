@@ -777,6 +777,11 @@ import com.sun.management.HotSpotDiagnosticMXBean;
  *        {@code try_multiply} whose operands' bounds do not rule out overflow (VARKA-95): see
  *        {@link CheckedIntMultiply}. The answers are the same. {@link CheckedIntMultiply#HALVES},
  *        the default, keeps the kernel on the int lane; which form is faster is not measured yet
+ * @param clockTurns whether the compiler builds the hour, minute and second of a timestamp, and the
+ *        minute and second of a {@code TIME}, as a fraction of a turn
+ *        ({@link VarkaDivisionNodes.ClockField}), or, off, as divisions by constants and a
+ *        remainder. The answers are the same. The first has no mask, no division and no conversion
+ *        of a long, at any width; {@code VARKA-879.md} 4 says by which runs it is the default
  * @param mathPortSin whether the compiler builds {@code sin} as Intel's port,
  *        {@code VarkaMathPort.sin}: {@code s_sin.S}'s sequence as IR nodes, the lanes at or above
  *        90112, NaN and the infinities finished by the per-lane call (VARKA-774). {@code
@@ -900,6 +905,7 @@ public record VarkaEmitOptions(
     TableLookupForm tableLookup,
     LongDivide longDivide,
     CheckedIntMultiply checkedIntMultiply,
+    boolean clockTurns,
     boolean mathPortSin,
     boolean mathPortCos,
     ZoneForm zoneForm,
@@ -1397,6 +1403,7 @@ public record VarkaEmitOptions(
       .tableLookup(TableLookupForm.AUTO)
       .longDivide(LongDivide.AUTO)
       .checkedIntMultiply(CheckedIntMultiply.HALVES)
+      .clockTurns(false)
       .mathPortSin(true)
       .mathPortCos(true)
       .zoneForm(ZoneForm.LADDER)
@@ -1597,6 +1604,7 @@ public record VarkaEmitOptions(
       b.tableLookup = tableLookup;
       b.longDivide = longDivide;
       b.checkedIntMultiply = checkedIntMultiply;
+      b.clockTurns = clockTurns;
       b.mathPortSin = mathPortSin;
       b.mathPortCos = mathPortCos;
       b.zoneForm = zoneForm;
@@ -1695,6 +1703,7 @@ public record VarkaEmitOptions(
     private TableLookupForm tableLookup;
     private LongDivide longDivide;
     private CheckedIntMultiply checkedIntMultiply;
+    private boolean clockTurns;
     private boolean mathPortSin;
     private boolean mathPortCos;
     private ZoneForm zoneForm;
@@ -2140,6 +2149,11 @@ public record VarkaEmitOptions(
       return this;
     }
 
+    public Builder clockTurns(boolean turns) {
+      this.clockTurns = turns;
+      return this;
+    }
+
     public Builder mathPortSin(boolean port) {
       this.mathPortSin = port;
       return this;
@@ -2259,6 +2273,7 @@ public record VarkaEmitOptions(
           tableLookup,
           longDivide,
           checkedIntMultiply,
+          clockTurns,
           mathPortSin,
           mathPortCos,
           zoneForm,
@@ -2645,6 +2660,11 @@ public record VarkaEmitOptions(
   /** The tree of a checked int multiply ({@link #checkedIntMultiply}). */
   public VarkaEmitOptions withCheckedIntMultiply(CheckedIntMultiply form) {
     return toBuilder().checkedIntMultiply(form).build();
+  }
+
+  /** Whether the fields of a clock are fractions of a turn ({@link #clockTurns}). */
+  public VarkaEmitOptions withClockTurns(boolean turns) {
+    return toBuilder().clockTurns(turns).build();
   }
 
   /** Whether the compiler builds {@code sin} as its port ({@link #mathPortSin}). */

@@ -311,13 +311,15 @@ public final class VarkaMatrixRuns {
    * arms run. A {@code PairRemainder} is every remainder of 128-bit decimals, so
    * {@code decimalRemainderTwoLane} runs, over the two long lanes its form is for. An
    * {@code IntArith} is what every int {@code *} compiles to, so {@code checkedIntMultiply}'s
-   * other arm runs (VARKA-95).
+   * other arm runs (VARKA-95). A {@code ClockField} is what a clock's fields compile to, so
+   * {@code clockTurns}'s other arm runs (VARKA-879).
    */
   static final Set<Class<? extends VarkaVectorIR>> COMPILED_NODE_KINDS = Set.of(
       VarkaDecimalNodes.WidenDecimal.class, VarkaConversionNodes.ConvertLane.class,
       VarkaMathNodes.MathUnary.class, VarkaMathNodes.MathBinary.class,
       VarkaDecimalNodes.WideMul.class, VarkaVectorIR.Zoned.class,
-      VarkaDivisionNodes.PairRemainder.class, VarkaIntNodes.IntArith.class);
+      VarkaDivisionNodes.PairRemainder.class, VarkaIntNodes.IntArith.class,
+      VarkaDivisionNodes.ClockField.class);
 
   /**
    * The options of a {@code DecimalColumn} the matrix runs: the decimal load's forms, which every

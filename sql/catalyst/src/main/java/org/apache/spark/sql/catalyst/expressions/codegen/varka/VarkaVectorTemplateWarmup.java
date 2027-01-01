@@ -830,7 +830,9 @@ final class VarkaVectorTemplateWarmup {
             // The scalar D2L form (VARKA-796): a lane inserted into a zero long vector.
             + a.withLane(1, 3L).lane(1)
             // The width of a gap or an overlap, held at zero, by a zone's table (VARKA-693).
-            + a.max(0L).lane(0);
+            + a.max(0L).lane(0)
+            // A clock field's constant factor (VARKA-879).
+            + a.broadcast(5L).lane(0);
         a.intoMemorySegment(seg, 128, ByteOrder.LITTLE_ENDIAN);
         a.intoMemorySegment(seg, 256, ByteOrder.LITTLE_ENDIAN, tail);
         acc += LongVector.fromMemorySegment(s, seg, 128, ByteOrder.LITTLE_ENDIAN).lane(0)
