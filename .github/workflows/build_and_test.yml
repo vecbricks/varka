@@ -1754,7 +1754,8 @@ jobs:
     runs-on: ubuntu-latest
     # The suites under the defaults; a pull request's option configurations are its dispatched
     # option matrix's (VARKA-521). A fix's new tests also build the merge base, a second tree.
-    timeout-minutes: 150
+    # A large change reruns many new tests five times, after suites that took up to 100 minutes.
+    timeout-minutes: 300
     env:
       # How many jobs split the module's suites: the job's name spells the same expression,
       # since a job's name cannot read `env`.
