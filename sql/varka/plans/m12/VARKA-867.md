@@ -33,7 +33,8 @@ reader fails a nightly run.
    Trino. **PyArrow is missing there** and G5 names Arrow. Spark's own CI already installs PyArrow
    (`dev/requirements.txt:6`), without a pin. The row adds a pinned line for it, and one for
    `apache/parquet-testing`, a collection of files, damaged ones among them. Publishers and licences
-   are in question 13 of `PLAN.md`; **867c waits for the owner's yes**, the other parts do not.
+   are in question 13 of `PLAN.md`. **The owner said yes to all six on 1 January 2027**, so 867c
+   waits for it no longer.
 3. **What there is to build on.** `varka-fuzz.yml` runs each night on `vecbricks/varka`, one JVM a
    core, seeds from the date; its last job, `report-failure`, opens an issue for the jobs that its
    `needs` names. `VarkaKnownFailures` keeps the list of failures that a row owns.
@@ -357,7 +358,7 @@ it found. If a JVM does under 500 cases a night, the largest number of rows is h
 | :--- | :--- | ---: | :--- | :--- |
 | 867a | the reader's fuzzer, damaged files | 960 | 855d, 857c | 867d, 867f |
 | 867b | the writer's fuzzer | 420 | 867a, 865h, 866a | 867e |
-| 867c | five engines, both ways | 820 | 867b, 853c, question 13 | 867e |
+| 867c | five engines, both ways | 820 | 867b, 853c | 867e |
 | 867d | what others exclude | 420 | 854d, 859b, 865h | 867a |
 | 867e | shadow checking | 720 | 867a, 859a | 867b, 867c |
 | 867f | the nightly gate | 460 | 853b, 855d, 861a | 867a |
@@ -391,8 +392,8 @@ files with test 4 are a pull request of their own right after it.
 **Branch:** `varka-867c-parquet-exchange`, from `master` after 867b and 853c merged
 **Size:** about 820 counted lines: 480 of Python, 230 of Java, 110 of workflow.
 
-1. `git grep -n "^pyarrow" dev/varka_parquet_engines.tsv`; add the two pins only if the owner has
-   answered question 13 with yes. Without it do the engines that 853c has, and say so in section 9.
+1. `git grep -n "^pyarrow" dev/varka_parquet_engines.tsv`; add the two pins. The owner
+   allowed them (question 13, 1 January 2027); read the licence of each again at the pinned version.
 2. The text form, for each type and engine, with test 6; ours to theirs; the filters; theirs to
    ours.
 3. Dispatch; the table of what an engine cannot read; section 9.

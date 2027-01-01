@@ -2,7 +2,8 @@
 
 *Opened 27 December 2026, while milestone 9 runs. The owner set the theme the same day. No row
 starts before milestone 11 closes; reading and small experiments beside the work in flight are
-allowed. The owner decides later when a preview of row L may appear (section 7). The rows have
+allowed. The owner answered the questions of section 7 on 1 January 2027, and decides later when a
+preview of row L may appear. The rows have
 letters, and since 28 December 2026 the numbers 853 (A) to 868 (P); section 3 has both.*
 
 Spark and Varka were read for this plan at master `9e758402ad1`; line numbers are of that
@@ -31,6 +32,10 @@ a projection falls back on every batch with a copy (`VarkaColumnarRule.scala:446
    own. This plan takes both, each behind a measurement (2.6, 2.7).
 5. The finish line for speed is to **beat Spark everywhere**. Against other engines the plan
    promises a comparison and no result.
+6. *Of 1 January 2027*: the code is **"initially in Varka but later in a separate repo"**. So the
+   reader and the writer are built here so that they can be lifted out (2.11). He named no day; the
+   plan proposes to decide it when this milestone closes. The other answers are the recommended
+   ones; section 7 has them.
 
 ### 1.1 Goals
 
@@ -273,6 +278,10 @@ batches, but a column in them may keep the form it has in the file, a dictionary
   scan takes the cheapest one it can give for that row group. Decoding to plain values is always
   possible, so nothing fails for want of a form. A kernel is compiled for a form when a row group
   first brings it, and the number of kernels for one query has a cap.
+- **Milestone 11 plans one form more than the scan gives**: a base plus small offsets (its part
+  850h). No page holds a column like that. A delta block holds the differences of neighbours, and
+  only their running sum would be offsets from the block's first value. So no row here gives this
+  form. Row C may propose it when its delta decoder is measured.
 - **With the e-graph** (part 6 of milestone 11) the forms are members of one class: a column equals
   `decode(codes, dictionary)`. A rule moves an expression under the decoding, so that
   `f(decode(c, d))` becomes `decode(c, f(d))`, and a filter becomes a set of codes. Extraction then
@@ -433,6 +442,28 @@ skipped.
   timestamp from it. Other queries on it do not, since numbers and text are the same in both
   calendars.
 
+### 2.11 Where the code lives, now and later
+
+The owner's answer to question 3 (1 January 2027): "initially in Varka but later in a separate
+repo".
+
+- **Now: here, in parts that can be lifted out.** Three layers, and each knows only the one below
+  it. The *decoders and encoders* (855, 856, 865) read and write addresses and arrays and know
+  neither Spark nor Arrow nor parquet-java. The *reader and writer of row groups* knows parquet-java
+  and Arrow, and, as planned, a few of Spark's classes too: the reader extends
+  `SpecificParquetRecordReaderBase`, its memory is counted by Spark's manager (`VarkaScanMemory`),
+  and the writer is an `OutputWriter` over rows of Spark. The *branch in Spark* (854) knows Spark
+  and is small. A test holds the first layer to its allowed imports (`VARKA-855.md` 2, point 1).
+- **Later: a repository of its own**, like `vfdlibm` and `vechrono`, whose releases Varka then uses.
+  The first layer can go as it is. The second can go once its uses of Spark's classes are behind
+  interfaces that Varka fills; 868c counts them, so that the owner sees what the second layer costs
+  before he chooses what goes. The third stays.
+- **When it is decided: at the close of this milestone.** *This is the plan's proposal; the owner
+  said "later" and named no day.* It goes together with the decision about the decompressors, since
+  both are about giving code away and share the licence work. 868c prepares it (`VARKA-868.md` 3.4).
+  Not earlier: until row P has its verdict the layers still change together, and each change would
+  need a release. The name, the day and what else goes along are the owner's.
+
 ## 3. Tasks
 
 Sizes are the house's small, medium and large; a large row is several pull requests under 1000
@@ -480,7 +511,8 @@ by its letter; the letters and the numbers are:
 3. **F** and **H**. This is the reader that the goals need.
 4. **M**, then **N**. Beside them **I**, **J**, **K** and the range solver of **E**. F and K need
    only E's first part, 857a to 857c.
-5. **P.** Then the decision about the decompressors (2.7).
+5. **P.** Then two decisions of the owner, prepared by 868c: about the decompressors (2.7), and what
+   of the Parquet code moves to a repository of its own, and when (2.11).
 
 **This is a lot for one milestone. Cut in this order: J, I, K, then the range solver of E.** Each is
 an addition to something that works without it. If N has to go too, G5 loses the partitioned entry
@@ -491,7 +523,8 @@ its solver if need be.
 and grouping and strings as keys (milestone 10) for F's group keys and the six queries. Nothing here
 waits for milestone 11. The range solver (items 21 and 166 of `m10/SCOPE.md`) is row E's third part,
 if no earlier milestone takes it. If milestone 11's part 6 is built, the forms of 2.5 become members
-of its classes and its costs replace the fixed rule; if its gate stops it earlier, the fixed rule
+of its classes, read by nodes inside the kernel (`m11/VARKA-850.md`, eight parts since 1 January
+2027), and its costs replace the fixed rule; if its gate stops it earlier, the fixed rule
 stays.
 
 ## 5. Risks
@@ -559,44 +592,62 @@ every start and each case's verdict for the CPU it ran on. `VARKA-861.md` 3.8 ha
 
 ## 7. Questions for the owner
 
+**The owner answered these on 1 January 2027**, all but question 5, which was not put to him. The
+answer stands under each. Options that were not chosen are left as they were written.
+
 1. **May the writer leave a column uncompressed** when compression saves under a tenth? The standard
    allows a codec per column.
    (a) *Yes, behind an option that is off.* Recommended: files stay as users asked, and the
    comparison can show the gain.
    (b) Yes, by default. (c) No.
+   **Answer (1 January 2027):** (a). The option stays off by default; it is in 865h.
 2. **Native libraries for decompression**, or Java alone?
    (a) *Native, as Spark does*, unless row I wins. Recommended. (b) Java alone, slower today.
-3. **Where does the code live?**
-   (a) *In Varka, as a module that can be lifted out.* Recommended. (b) A repository of its own now.
+   **Answer (1 January 2027):** (a).
+3. **Where does the code live?** (a) *In Varka, as a module that can be lifted out.* Recommended.
+   (b) A repository of its own now.
+   **Answer (1 January 2027):** "initially in Varka but later in a separate repo", in the owner's
+   own words. That is (a) now and (b) later. 2.11 has what it means, and proposes the close of this
+   milestone as the time to decide the move.
 4. **May a string column with few distinct values be slower than Spark's for a while?** Spark's
    vector keeps the codes and looks a value up when asked. Row D (856) writes every value out, so it
    may lose there until row F (858) returns codes. How much is not measured.
    (a) *Yes: row D merges with the ratio written down, and the finish line is checked after row F.*
    Recommended, and the default. (b) Leave such columns on the bridge until row F, which is slower
    still. (c) Hold row D until row F is ready.
+   **Answer (1 January 2027):** (a). Row D merges with the ratio written down.
 5. **Spark's own reader loses rows in four cases** (`VARKA-857.md` section 2): old calendars, a
-   `TIMESTAMP_MILLIS` column against a constant inside a millisecond, and `0.0` against `-0.0`.
-   Our reader is guarded by 857a. What about Spark's?
-   (a) *Report them to Apache Spark, with the fix of 857a's rules if wanted; nothing changes here.*
-   Recommended. (b) Fix Spark's reader in this repository too, which moves it from upstream.
-   (c) Leave it.
+   `TIMESTAMP_MILLIS` column against a constant inside a millisecond, and `0.0` against `-0.0`. Our
+   reader is guarded by 857a. What about Spark's? (a) *Report them to Apache Spark, with the fix of
+   857a's rules if wanted; nothing changes here.* Recommended. (b) Fix Spark's reader in this
+   repository too, which moves it from upstream. (c) Leave it.
+   **Not asked.** The question was not put to the owner on 1 January 2027, since others have it in
+   hand. Three of the four cases have tickets with open pull requests at Apache Spark: SPARK-61739,
+   SPARK-61738 and SPARK-60322. The fourth, old calendars, is apache/spark#61907 (SPARK-63352), open
+   on 1 January 2027. So nothing is reported by us and nothing changes here: 857a guards our reader.
+   When one of them merges upstream and reaches this fork, `VARKA-857.md` 3.1 is read again.
 6. **In `EXCEPTION` mode, may our reader raise where Spark's skips a block?** Where 857a refuses a
    filter that can lose rows, more blocks are read, and one may hold a day before the switch.
    (a) *Yes, and the documentation says it.* Recommended: Spark's skip there is the unsafe one.
    (b) No: keep Spark's filter for such files, with its lost rows.
+   **Answer (1 January 2027):** (a). 859a writes it into `docs/sql-varka.md`.
 7. **Which files decide about the one loop** (`VARKA-862.md` 3.1)? With Snappy, decompression takes
    most of the time and leaves a loop little to save. With LZ4 more is left.
    (a) *Snappy, which Spark writes by default; LZ4 and Zstd are recorded.* Recommended, and the
    default. (b) Any of the three: a loop is then kept that most files do not gain from.
+   **Answer (1 January 2027):** (a). Snappy decides.
 8. **What does the download switch on** (`VARKA-864.md` 3.2)? (a) *Varka and the cache in Arrow's
    form; our Parquet reader when rows 854 to 857 are measured and the owner says so.* Recommended,
    and the default. (b) Varka alone: then a cached table does not run in it. (c) Nothing: users
    switch it on themselves.
+   **Answer (1 January 2027):** (a).
 9. **The download's name, greeting and logo** (`VARKA-864.md` 2, point 8). The ASF asks for a new
-   name for a changed version. The shell's greeting and the UI still show Spark's name and logo.
-   (a) *`varka-<version>`, "powered by Apache Spark"; before publishing, the owner asks the ASF's
-   trademark address about greeting and logo.* Recommended, and the default for the files.
-   (b) Change both in our tree first, which touches more of Spark's files.
+   name for a changed version. The shell's greeting and the UI still show Spark's name and logo. (a)
+   *`varka-<version>`, "powered by Apache Spark"; before publishing, the owner asks the ASF's
+   trademark address about greeting and logo.* Recommended, and the default for the files. (b)
+   Change both in our tree first, which touches more of Spark's files.
+   **Answer (1 January 2027):** (a). Asking the ASF stays the owner's step, before anything is
+   published.
 10. **Are ranges from a filter worth building** (`VARKA-863.md` 3.4)? Under ANSI, Spark's default, a
     product of two integer columns never runs in Varka today. With the ranges it does, if the filter
     bounds both columns. Probably no query of TPC-H or TPC-DS changes, since their products are
@@ -604,6 +655,7 @@ every start and each case's verdict for the CPU it ran on. `VARKA-861.md` 3.8 ha
     (a) *Yes, about 520 lines, after 857e.* Recommended, and the default: it opens a common
     expression, and a benchmark for each type decides whether it stays. (b) First count such queries
     in the plans we have, and build only if there are some. (c) No.
+    **Answer (1 January 2027):** (a). 863c is built, and its benchmark decides whether it stays.
 11. **How are changed files of Spark marked before anything is published** (`VARKA-864.md` 3.2)? The
     Apache licence, 4(b), says: "You must cause any modified files to carry prominent notices
     stating that You changed the files". 55 of Spark's files are changed. (a) *One comment line in
@@ -611,10 +663,13 @@ every start and each case's verdict for the CPU it ran on. `VARKA-861.md` 3.8 ha
     publishing; a file that cannot hold a comment is named in the list.* Recommended: it is what the
     words ask for. (b) The list `MODIFICATIONS` in the archive alone, which may not be enough.
     Nothing is built differently: the archive has the list either way, and only publishing waits.
+    **Answer (1 January 2027):** (a), with an explicit yes: a small pull request of its own, before
+    publishing.
 12. **Has the writer a switch of its own** (`VARKA-865.md` 3.2)?
     (a) *Yes, `spark.sql.parquet.writer.impl`, `spark` by default.* Recommended, and the default: a
     bad reader is switched off and the answers are right again, a bad writer leaves bad files. So
     each is tried and blamed alone. (b) One switch for both.
+    **Answer (1 January 2027):** (a).
 13. **May CI's runners fetch these tools** (`VARKA-853.md` 3.6, `VARKA-867.md` 3.3)? Each at one
     version, checked by SHA-256, on the runners alone; nothing goes on the laptop or into what we
     ship.
@@ -628,12 +683,13 @@ every start and each case's verdict for the CPU it ran on. `VARKA-861.md` 3.8 ha
     The builder reads the licence of each again at the version that is pinned. (a) *Yes, all.*
     Recommended: G4 and G5 name most of them. (b) Without PyArrow and the test files: G5 then lacks
     Arrow. (c) No: G4 falls, and G5 rests on Spark and parquet-java.
+    **Answer (1 January 2027):** (a), with an explicit yes to all six.
 14. **May the comparison use New York's taxi files** (`VARKA-868.md` 2, point 4)? G7 asks for real
-    files. The Taxi and Limousine Commission publishes these as Parquet for anyone to fetch; its page
-    names no licence and vouches for no accuracy.
-    (a) *Yes: a run fetches them, checks their hash, and only times and answers are kept; the post
-    names the source.* Recommended. (b) No: the numbers then rest on data that we made, and G7's
-    words change.
+    files. The Taxi and Limousine Commission publishes these as Parquet for anyone to fetch; its
+    page names no licence and vouches for no accuracy. (a) *Yes: a run fetches them, checks their
+    hash, and only times and answers are kept; the post names the source.* Recommended. (b) No: the
+    numbers then rest on data that we made, and G7's words change.
+    **Answer (1 January 2027):** (a), with an explicit yes.
 
 **Put off by the owner (27 December 2026):** on which Spark the distribution is built, our tree or a
 release, and when a preview may appear. Only row L waits for it.

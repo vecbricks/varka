@@ -97,10 +97,12 @@ through every child, a plain sum's too, so a calendar function above still finds
 `year` over a day moved by a column and then by two literals.
 
 **The first step decides these eight and `gather-add`.** `VarkaRulePairsBenchmark` times the left
-form against the right one (5, 6). **Kept** if B/A is at most `1 - t` at 256 bits in both runs, and
-at most `1 + t` at 128 bits, where `t` is the noise that row 845c measured and wrote into `PLAN.md`
-4 (3% at least). Otherwise they are not added, the results stay committed, and section 9 says so. No
-hoisting of sums is built in this row: that is an emitter change with bytes of its own.
+form against the right one (5, 6). **Kept** if B/A is at most `1 - t` at 512 bits in both runs, and
+at most `1 + t` at 256 and at 128 bits, where `t` is the noise that row 845c measured for the width
+and wrote into `PLAN.md` 4 (3% at least). (*Until 1 January 2027 the gain had to show at 256 bits.
+The owner's answer to question 8 puts it at 512; a rule dropped here for want of a gain at 256 could
+not help the gate there.*) Otherwise they are not added, the results stay committed, and section 9
+says so. No hoisting of sums is built in this row: that is an emitter change with bytes of its own.
 
 ### 3.3 840b: a part of a date by itself
 
@@ -265,7 +267,8 @@ it together, `year(make_date(y, m, d))`.
     gh workflow run benchmark.yml -R vecbricks/varka --ref master -f pr=<n> -f jdk=25 \
       -f expected-cpu="AMD EPYC 7763" -f create-commit=false -f class=VarkaRulePairsBenchmark
 
-and the same with `-f extra-java-options=-XX:MaxVectorSize=16`; each twice.
+and the same with `-f extra-java-options=-XX:MaxVectorSize=16`, and the same with `-f
+expected-cpu="AMD EPYC 9V45"` for 512 bits; each twice.
 
 ### 6.1 Predictions, registered before the run
 
@@ -295,11 +298,11 @@ and the same with `-f extra-java-options=-XX:MaxVectorSize=16`; each twice.
 
 `PLAN.md` guessed two parts. The third is 840b: without an emission there is nothing to choose.
 
-Two of `PLAN.md`'s questions touch this row. **Question 6**, what equal forms agree on:
-`VARKA-838.md` 3.1 lists what goes with the other answer. **Question 7**, whether the civil rule
-stays if it fires in no shape of K1 and K3. The default, which `rows/840.md` states and this plan
-builds: it stays if it fires in K1, K3 or K4, or else if the pair `year(add_months(d, k))` of 6 has
-B/A at most `1 - t`, with that reason in `LEFT_IN_ANYWAY`. 840b stays in any case, for row 849.
+Two of `PLAN.md`'s questions touch this row, and both were answered (a) on 1 January 2027.
+**Question 6**, what equal forms agree on: as `VARKA-838.md` 3.1 has it, so 840c is built.
+**Question 7**, whether the civil rule stays if it fires in no shape of K1 and K3, as `rows/840.md`
+states it: it stays if it fires in K1, K3 or K4, or else if the pair `year(add_months(d, k))` of 6
+has B/A at most `1 - t`, with that reason in `LEFT_IN_ANYWAY`. 840b stays in any case, for row 849.
 
 ### 8.1 Part 840a, the build sheet
 

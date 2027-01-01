@@ -186,9 +186,9 @@ record VarkaKnown(List<VarkaColumnRange> columns) { static final VarkaKnown NOTH
 ```
 
 Its list has the compile's entries and one for each of `inputBounds`. Row 848 adds the batch's
-assumption to it and row 850b the columns by value, so the callers change once. **It is part of the
-key of the kept results, as a whole**, since two compiles may have equal rows and different bounds.
-The callers, all given the compile's `VarkaKnown` by this part:
+assumption to it and row 850b the form of each column, so the callers change once. **It is part of
+the key of the kept results, as a whole**, since two compiles may have equal rows and different
+bounds. The callers, all given the compile's `VarkaKnown` by this part:
 
 | caller | from |
 | :--- | :--- |
@@ -239,8 +239,10 @@ into the class only where it holds; row 849 has the first. That is also how a di
 for a small dividend (2.8). A price by range would be a second way to say the same.
 
 `nulls` has no reader in this row. It is built here because it is checked by the same test, and row
-850c stands on it: a value may be computed once a distinct value only if it is null exactly where
-the column is.
+850b stands on it: a value computed once a distinct value takes its nulls from the codes if it is
+null exactly where the column is, and needs a state for each entry if not (`VARKA-850.md` 3.2). The
+fact "encoding" of `PLAN.md` 3.5 is not here: it describes the nodes of row 850f and comes with
+them, as a fourth array of `VarkaFacts`.
 
 **The count that 2.7 leaves open**: 847c runs the three patterns `(x + a) - x`, `x - (x + a)` and
 `(x + a) - (x + b)` over K4 with `Matcher.search` and prints the number. If it is 0, nothing

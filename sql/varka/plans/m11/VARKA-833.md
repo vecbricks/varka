@@ -293,7 +293,7 @@ New:
 5. **"main holds no record"** (m): the suite of row 832 (`"the emitter holds no record"`) over all
    of `sql/catalyst/src/main` and `sql/core/src/main`: no `Varka<Family>Nodes`, no `VarkaVectorIR`,
    comments left aside, and until 833n with the exception of the files 833n moves. It is G1's test
-   and stays for good.
+   and stays until row 877 has taken the records out of the tests too.
 6. **`VarkaNodeKindSuite`** goes on tying kinds to records from the test tree (n).
 
 ## 6. The measurement
@@ -370,9 +370,10 @@ once.
 833j and 833k touch a line in most files. They are built and merged within a day, best while few
 pull requests are open, and a branch that meets them runs the script on its own files.
 
-Owner's questions of `PLAN.md`: **question 5** decides 833n. If the records do not stay in the
-tests, 833l and 833n fall, 833m keeps `VarkaTree` until the tests are rewritten, and that rewriting,
-of 6,113 constructions, is a row of its own. Questions 1 to 4 change nothing here.
+Owner's questions of `PLAN.md`: **question 5** was answered on 1 January 2027: the tests move to
+rows too, after the gate. So 833l, 833n and 833o are built as planned, since until then the records
+are what the tests write, and untouched tests are the proof of G1. The rewriting is row 877, which
+takes the moved files out again. Questions 1 to 4 change nothing here.
 
 **Two questions for the owner, new with this plan.** Each is built as recommended unless the owner
 says otherwise.
@@ -495,8 +496,8 @@ section 6 and their rule.
   documents 200, plan 30.
 
 **B0.** The third command of 833m names the 16 files of 3.4 and comments, and `git grep -ln
-'VarkaRecordRows' -- 'sql/*/src/main/*'` those files and `VarkaNodeRows` alone. The owner has
-answered question 5, or has let the recommended answer stand; the lead says which.
+'VarkaRecordRows' -- 'sql/*/src/main/*'` those files and `VarkaNodeRows` alone. The owner's answer
+to question 5 (1 January 2027) leaves this part as it is.
 
 Steps: `git mv`, all 16 in one commit; `VarkaNodeRows`; the comments and imports of 2.13; main
 compiled by itself, and the documentation built; the exceptions out of test 5; the lists of section

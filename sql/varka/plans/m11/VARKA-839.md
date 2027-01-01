@@ -36,7 +36,7 @@ condition can be read from the kernel.
 | balance `AND` and `OR` | no | same cost as a chain; only the depth cap reads it |
 | sort `IN` | no | the values are literals, and in the kernel they are slots without an order |
 | split a decimal product into words | no | see 2.2 |
-| short decimals on the int lane | no | all outputs or none; the column forms of row 849 |
+| short decimals on the int lane | no | all outputs or none; stays an option (question 13) |
 | share the calendar prefix | no | done by rows since 834 |
 | group outputs into methods | no | not a node; row 844 |
 

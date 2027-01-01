@@ -56,7 +56,7 @@ and where. This row makes everything up to the files. **Publishing is the owner'
    - A changed build may be called Apache Spark only if its changes were accepted there
      (https://www.apache.org/foundation/marks/downstream.html). Ours were not.
    - Licence, section 4: pass on the licence and the NOTICE, and mark the files that were changed.
-     How to mark them is question 11.
+     How to mark them was question 11: one comment line in each, before anything is published.
    - Only the PMC's vote makes an ASF release. Ours is none, and must not read like one.
    - `org.apache.spark*` in Maven Central is the ASF's. So jars go into the archive and nowhere
      else.
@@ -125,9 +125,9 @@ and where. This row makes everything up to the files. **Publishing is the owner'
    `sql/varka/dist/README.md`; `conf/spark-defaults.conf` is `sql/varka/dist/spark-defaults.conf`;
    `NOTICE` gets `sql/varka/dist/NOTICE-varka` at its end; `docs/sql-varka-functions.md` is copied
    if it is there;
-3. writes `MODIFICATIONS`: two sentences and `git diff --name-status <base> HEAD`. Whether the
-   licence asks for more, a line in each changed file, is question 11: it changes no step here, and
-   only publishing waits for it;
+3. writes `MODIFICATIONS`: two sentences and `git diff --name-status <base> HEAD`. The licence asks
+   for more, a line in each changed file (question 11, the owner's yes of 1 January 2027): that is a
+   small pull request of its own (8.5). It changes no step here, and only publishing waits for it;
 4. copies the check (3.3) to `bin/`; fails if `jars/` has no or two `varka-engine*`, or if one of
    these is missing: `LICENSE`, `NOTICE` with the text of `NOTICE-varka` at its end,
    `MODIFICATIONS`, `RELEASE`, `licenses/LICENSE-fdlibm.txt`, `licenses/LICENSE-intel-libm.txt`. And
@@ -135,7 +135,7 @@ and where. This row makes everything up to the files. **Publishing is the owner'
    and that matches `Copyright \([cC]\) [0-9]{4}` must be named in `LICENSE`;
 5. packs `varka-<v>-bin-hadoop3.tgz` with a `.sha512`. The folder in it has the same name.
 
-`spark-defaults.conf`, by the recommended answer to question 8:
+`spark-defaults.conf`, by the owner's answer (a) to question 8:
 
     spark.sql.codegen.varka.enabled true
     spark.sql.cache.serializer org.apache.spark.sql.execution.columnar.ArrowCachedBatchSerializer
@@ -187,7 +187,8 @@ switch it off; that an own `SPARK_CONF_DIR` or `spark-defaults.conf` must take o
 that on Kubernetes the machine that submits decides the settings; that it was checked on x86 alone.
 
 Names inside are left: `bin/spark-submit`, the packages, `spark.version`, the shell's greeting and
-the UI with Spark's logo. Question 9 asks about the last two.
+the UI with Spark's logo. About the last two the owner asks the ASF's trademark address before
+publishing (question 9, answered (a) on 1 January 2027).
 
 ### 3.3 The check that Varka runs (864b)
 
@@ -418,8 +419,16 @@ one line is added to `spark-defaults.conf` and one Parquet query to the check.
 
 ### 8.5 The owner's steps, not a part
 
-Choose the Spark version and `<v>`; read `NOTICE`, the export text and the name; decide questions 8,
-9 and 11; upload the archive, its checksum and the image; announce it.
+Choose the Spark version and `<v>`; read `NOTICE`, the export text and the name; ask the ASF's
+trademark address about the greeting and the logo (question 9); upload the archive, its checksum and
+the image; announce it.
+
+**Before that, one pull request that is nobody's part yet**: the line "Modified by the Varka
+contributors" in each changed file of Spark, by a script that takes its list from `git diff
+--diff-filter=M --name-only <base>`, the files changed and not those added, and prints the files
+that cannot hold a comment (question 11, answered (a)). Title: `[VARKA-864] Mark the files of Spark
+that Varka changed`. It is built late, right before publishing, since it touches a line in every
+file that a merge from upstream touches too.
 
 ## 9. Outcome
 
