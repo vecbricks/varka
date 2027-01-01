@@ -177,8 +177,8 @@ public final class VarkaCheckedIntMultiplySuite {
       }
       for (boolean ansi : new boolean[] {true, false}) {
         for (String list : List.of("try_multiply(i, j) AS v", "try_multiply(i, 3) AS v",
-            "coalesce(try_multiply(i, j), i) AS v",
-            "try_add(try_multiply(i, j), j) AS v, try_multiply(i, j) IS NULL AS w")) {
+            "CASE WHEN i < j THEN try_multiply(i, j) ELSE j END AS v",
+            "try_add(try_multiply(i, j), j) AS v, try_multiply(i, j) > 0 AS w")) {
           assertTrue(run(form, list, all, 10_000, ansi, Consumer.COLUMNS).served(),
               form + ", " + list);
         }
