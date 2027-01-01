@@ -941,7 +941,7 @@ public final class VarkaOperandRangeSuite {
   @DisplayName("a guard to a part of a day holds its child's range to its ends, and answers with "
       + "them over a decimal column, and a wider one has its child's range")
   void guardsToAPartOfADay() {
-    var seconds = new DecimalColumn(0, 16);
+    var seconds = new DecimalColumn(0, LaneType.LONG, 16);
     for (Overflow mode : List.of(Overflow.FAIL, Overflow.NULL)) {
       var program = compile(new GuardedRange(seconds, 0, 60_000_000, mode));
       assertEquals(0, program.columns());
