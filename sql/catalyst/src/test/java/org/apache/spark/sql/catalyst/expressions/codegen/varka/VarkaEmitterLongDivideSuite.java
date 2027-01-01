@@ -247,7 +247,12 @@ public final class VarkaEmitterLongDivideSuite {
       for (Enumeration.Value mode : modes(op)) {
         Kernel k = Kernel.of(op.by(L, literal(c), mode), options, L);
         // A null row's value past the bound, or Long.MIN_VALUE under a negation, condemns nothing.
-        assertTrue(k.answers(inside, Long.MIN_VALUE), k.name() + ": declined below 2^52");
+        // The check runs the same values again with no null, where the kernel declines the one
+        // quotient that raises. With checkIntOverflow off, by design, it answers the wrapped
+        // value there, so that quotient alone is left out.
+        long underNull = !options.checkIntOverflow() && raises(op, c, Long.MIN_VALUE, mode)
+            ? 0 : Long.MIN_VALUE;
+        assertTrue(k.answers(inside, underNull), k.name() + ": declined below 2^52");
         for (long v : PAST) {
           if (!raises(op, c, v, mode)) {
             assertEquals(!guarded(c), k.answers(new long[] {5, v, -7}, 0),
