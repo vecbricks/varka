@@ -1,0 +1,28 @@
+# When atan2(x, x2) was compiled in the never-slower gate (VARKA-680 9.1): run 53088912075 of
+# vecbricks/varka, VarkaNeverSlowerBenchmark at 4e2032e1326, slice 33/48, AMD EPYC 7763, JDK 25,
+# -XX:MaxVectorSize=32, -XX:+PrintCompilation -XX:+PrintCompilation2. Every line of the log on
+# the kernel's own methods, and the two rows it served. A compile's first line is printed as it
+# starts and its `size:` line as it ends: ms since the JVM's start, the compile's number, % for
+# one entered in the loop (OSR), the tier; then the code's bytes and `time:` in ms.
+
+443679 45256 %     3       VarkaFusedProjection_4604512d319e1281::loopMasked0 @ 528 (4426 bytes)
+ 443728 45256 % size: 592360(231432) time: 48 inlined: 1053 bytes
+443734 45257       3       VarkaFusedProjection_4604512d319e1281::loopMasked0 (4426 bytes)
+ 443802 45257   size: 452744(200360) time: 68 inlined: 1167 bytes
+444045 45271 %     4       VarkaFusedProjection_4604512d319e1281::loopMasked0 @ 528 (4426 bytes)
+449427 45467       3       VarkaFusedProjection_4604512d319e1281::run (48 bytes)
+ 449427 45467   size: 880(560) time: 0 inlined: 0 bytes
+449445 45468       3       VarkaFusedProjection_4604512d319e1281::epilogueMasked0 (4479 bytes)
+449489 45468       3       VarkaFusedProjection_4604512d319e1281::epilogueMasked0 (4479 bytes)   COMPILE SKIPPED: out of virtual registers in LIR generator (retry at different tier)
+ 449489 45468   time: 44 inlined: 0 bytes
+452095 45476       3       VarkaFusedProjection_4604512d319e1281::runMasked (64 bytes)
+ 452095 45476   size: 1032(640) time: 0 inlined: 0 bytes
+458000 45256 %     3       VarkaFusedProjection_4604512d319e1281::loopMasked0 @ 528 (4426 bytes)   made not entrant: OSR invalidation of lower level
+ 458001 45271 % size: 727096(291560) time: 13955 inlined: 8503 bytes
+458003 45484       4       VarkaFusedProjection_4604512d319e1281::loopMasked0 (4426 bytes)
+458176 45257       3       VarkaFusedProjection_4604512d319e1281::loopMasked0 (4426 bytes)   made not entrant: not used
+ 458176 45484   size: 25936(9408) time: 172 inlined: 15707 bytes
+row	atan2(x, x2)	count	projection	Math functions	kernel	WHOLE	wide	100	0	87679286	92194200	42714124	1903444386
+463205 45869       4       VarkaFusedProjection_4604512d319e1281::epilogueMasked0 (4479 bytes)
+row	atan2(x, x2)	max	projection	Math functions	kernel	WHOLE	wide	100	0	66349792	67011574	39730895	40083152
+ 463235 45869   size: 13968(2064) time: 29 inlined: 3236 bytes

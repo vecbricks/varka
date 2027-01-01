@@ -257,51 +257,50 @@ study and the fix: row 871 is its part R1, row 872 its parts R2 and R3.
 against Spark's 81 to 105. Its best run took 64 to 71 ns in five of them, so it passed. It is the one
 row that rule 9 adds to either run, and it adds none at 128 bits.
 
-**What the samples show.** They read as a kernel that is compiled late. A JVM times seven runs of a row this slow,
-after one run that plans it and one that warms it up. The middle one of the seven is slow and the
-fastest is not, so one to three of them were fast. In the sixth JVM none was, in nine runs. `max` is
-timed next and is fast at once, by its best and its median. Both consumers run one kernel class, since
-the cache's key is the kernel's structure (`VarkaShapeKey`), so `max` starts on what `count` left
-compiled. The loss is thus in the kernel's first runs, for 11 seconds or more on this machine and 17
-or more in the sixth JVM, and is not `count`'s own.
+**The cause.** Run 53088912075 printed the compiles of a slice that holds the row, and the loss came
+back: 1903 ms for the median run, 43 for the best (`results/VARKA-680-atan2-compiles-epyc.txt`).
 
-**What it is not.** No vector operation of it lacks a machine form at 256 bits (`width_audit.json`),
-its loop is not past HotSpot's limit on a method's size, which is never compiled at all, and it is in
-no lasting cycle of deoptimization, since `max` stays fast.
+| ms in the JVM | what happened to the kernel's `loopMasked0` |
+|---|---|
+| 443679 | C1 compiles the loop, 0.4 seconds before C2 gets it |
+| 444045 | C2 begins a compile entered in the loop (OSR) |
+| 458001 | that compile ends, after 13955 ms |
+| 458003 | C2 begins the method's normal compile, which takes 172 ms |
+| 458176 | the normal code is in place, and the runs after it are fast |
 
-**What the boxing study adds.** Its run of this port with nulls, on a laptop at 512 bits, reads the
-same way (`results/VARKA-680-atan2-settle-laptop.txt`): slow for 16.4 seconds, then fast. The masked
-loop is 4401 bytes, twice the loop without nulls (2217). C2 began a first compile of it, entered in
-the loop, at 1039 ms. It began the one that stayed only at 18887 ms and had it in place at 19052: a
-short compile that starts late, and not a long one. It refused no compile of the loop and threw none
-away. In between it compiled the epilogue, which began at 4928 ms; the log does not say when that
-ended, so the loop either waited behind it or was asked for late. This is another CPU, width and
-driver, so it points at the cause and does not settle it.
+So C2 gets the kernel early, refuses nothing and throws nothing away: no deoptimization names a method
+of the kernel. It was not queued behind another method either. It was behind its own first compile.
+HotSpot holds one flag a method, set when a compile of it is queued and cleared when that one ends
+(`CompileBroker::compilation_is_in_queue`), so the normal compile cannot be asked for while the other
+runs. Until then the loop runs as C1's code, which makes an object of every vector.
 
-**What is not known** is whether the gate's JVMs do the same, and why this kernel is later than the
-others. `sinh`, whose masked loop is as long, settled in 8.7 seconds in that study and passes here,
-and `pow(x, x2)`, whose tree is deeper, shows no gap either.
+The OSR compile comes first because the gate's calls are long. A batch is 10000 rows, 2500 turns of
+the loop at four lanes, so 16 batches pass the 40000 turns that ask for it, and a normal compile needs
+600 calls. The log does not say why it takes 80 times as long as the normal one. Its code is 727096
+bytes against 25936, which suggests that most vector operations stayed calls in it; that is not shown.
 
-Two facts bear on it. The port became the default on benchmarks without nulls (row 750), which
-time `loopDense0`, and the gate's columns hold nulls, so it runs `loopMasked0`. And the gate's
-sessions switch the kernel warm-up off, which is on by default
-(`spark.sql.codegen.varka.warmup.enabled`): with it a new kernel's batches take Spark's row path until
-C2 is done, so a default session should not meet these times. No run has shown that for this row.
+**Why only this row.** No other row of the two full runs has a median over 1.5 times its best in its
+first JVM at 256 bits. `sinh` and `pow` are no measure for it: their ports are off by default, so the
+gate runs a small loop around a call for them. The boxing study of 13 December did run the port of
+`sinh` beside this one, on a laptop at 512 bits (`results/VARKA-680-atan2-settle-laptop.txt`), and
+both read the same way: an OSR compile first, at 1039 ms and 1066, and the normal one only at 18887
+for `atan2` and 11693 for `sinh`. Row 750 turned this port on from benchmarks without nulls, which time
+`loopDense0`, half as long; the gate's columns hold nulls.
 
-The row is not on the list, so it fails the gate until the cause is found.
+**The fix** is none in the kernel. A default session has the kernel warm-up on
+(`spark.sql.codegen.varka.warmup.enabled`), and the gate's sessions switch it off. The warm-up sends
+batches down Spark's row path until C2 is done, and most of its calls are of 32 rows, so that by
+HotSpot's thresholds the normal compile is asked for first. A session with the warm-up off does pay
+these 14 seconds. That a default session does not is read from the code; no run has shown it.
 
-**The run that decides** prints each compile of each kernel, its start and its time. The slice holds
-32 rows of the table as of batch 6, `atan2(x, x2)` the twentieth; its index has to be read again on
-the ref that is built.
+**What is proposed.** The gate should run its Varka sessions with the warm-up on, as production does:
+it would then time the code that users run. Three things go with it, in a part of its own:
 
-    gh workflow run benchmark.yml -R vecbricks/varka --ref varka-batch6-1jan \
-      -f class=VarkaNeverSlowerBenchmark -f expected-cpu="AMD EPYC 7763" -f generate-tpcds=false \
-      -f extra-java-options="--add-modules=jdk.incubator.vector -XX:MaxVectorSize=32 -Dvarka.neverSlower.slice=33/48 -XX:+UnlockDiagnosticVMOptions -XX:+PrintCompilation -XX:+PrintCompilation2 -Xlog:deoptimization=debug"
+* it waits for the warm-up (`VarkaKernelWarmup.awaitIdle`) before it reads a row's status and times
+  it, since the first run now takes the row path and would read as `fallback`;
+* a row whose warm-up ends without a verdict fails by name, or the loss is hidden and not cured;
+* the shards' minutes are measured again, since every kernel is warmed.
 
-| the log's lines for the kernel's `loopMasked0` | what it means | the fix to try |
-|---|---|---|
-| one tier-4 compile, started early, of ten seconds or more | the code is too much for C2 | a smaller form: `mathPortDispatch`, which leaves the special lanes to a call |
-| a tier-4 compile that is skipped or fails, then another | C2 gives the first up | by the reason it prints |
-| a compile, a deoptimization, another compile | a trap on the gate's data | by the trap's reason |
-| a short compile that starts late, C2 idle before it | the kernel is called too seldom to be compiled | none in the kernel; the warm-up's case |
-| the same, behind a long compile of another method | C2's queue is held, by the epilogue for one | a smaller epilogue, or the warm-up |
+The run that shows it is the same slice with that change: `loopMasked0` should have a normal compile
+and no OSR one before it, and the row's median should be near its best. Rule 9 stays, for a kernel
+that the warm-up does not settle. Until then the row is not on the list, and it fails the gate.
