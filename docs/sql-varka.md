@@ -624,12 +624,13 @@ What goes to the row engine:
 * On a host whose 64-bit vectors have two lanes, an expression of more than 16 steps in a row that
   computes on dates and on timestamps; with wider vectors, one of more than 32. `EXPLAIN` says that
   it exceeds the fused budget. Between the two limits are `timestampdiff` by months, quarters or
-  years inside another expression, such as a comparison in a `WHERE`, or over a `DATE`; a field or
-  the date of `ts` plus or minus an interval column or months; a field or the date of `date_trunc`,
-  and `date_trunc` of a `DATE` column to `MINUTE`, `HOUR` or longer than `DAY`; `minute` and `second`
-  of `make_timestamp`; a field or the date of `time_bucket` by whole days; and `time_bucket` by a
-  year-month width. In a zone of one
-  offset, UTC above all, some of them take fewer steps and fuse at two lanes too.
+  years inside another expression, such as a comparison in a `WHERE`, or over a `DATE`; the date of
+  `ts` plus or minus an interval column or months, and a field of that date; `hour`, `minute` and
+  `second` of `ts` plus or minus months, inside another expression or under an offset such as
+  `+01:00`; a field or the date of `date_trunc`, and `date_trunc` of a `DATE` column to `MINUTE`,
+  `HOUR` or longer than `DAY`; a field or the date of `time_bucket` by whole days; and `time_bucket`
+  by a year-month width. In a zone of one offset, UTC above all, some of them take fewer steps and
+  fuse at two lanes too.
 * `from_utc_timestamp`, `to_utc_timestamp` and `convert_timezone` whose time zone is a column. An id
   that names no zone goes there too, and raises Spark's error.
 * `date_trunc` whose unit is a column, and one whose unit is null or names none, which is null in
@@ -661,7 +662,7 @@ What goes to the row engine:
 * `extract(SECOND ...)` of a `TIMESTAMP` or a `TIMESTAMP_NTZ`, on an x86 host whose 64-bit vectors
   have two lanes, without AVX512DQ, in every zone. `hour`, `minute` and `second` fuse there, but
   for `minute` and `second` of a `TIMESTAMP` in a zone of one offset other than zero, such as
-  `+01:00`. Where a 64-bit vector has one lane, those two are the row engine's in every zone.
+  `+01:00`.
 * A field in a zone whose rules Varka's own copy of them does not reproduce. No zone of the JDK's
   data is one.
 

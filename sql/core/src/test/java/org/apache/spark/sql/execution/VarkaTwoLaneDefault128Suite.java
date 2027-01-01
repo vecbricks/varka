@@ -485,7 +485,7 @@ public final class VarkaTwoLaneDefault128Suite {
       + "and second of a timestamp and of a TIME beside it fuse")
   void fractionDeclines() {
     // The fraction is stored as a decimal, by rearranges that C2 does not lower at this width; the
-    // others are ints, whose divisions have no mask here (VARKA-699).
+    // others are ints, whose kernels have no mask here (VARKA-699, VARKA-879).
     assumeTrue(varka != null, "not x86: the refusal does not apply");
     for (String n : List.of("", "n")) {
       String ntz = "ntz" + n;
