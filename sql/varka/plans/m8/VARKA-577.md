@@ -853,5 +853,5 @@ file, which is by hand. `VarkaProofFilesSuite` renders the file, and the renderi
 count of rounds or corrections, a mask or a conversion constant of either class that differs from the
 ones the proof states; the shift counts and the exponent's 1075 are written into it by hand. The suites of 10.6 hold the emitted code to the same answers.
 
-**Left of the row**: the census cells; predictions 3 to 9; the aarch64 reading; the two sections by a
+**Left of the row**: predictions 3 to 9; the aarch64 reading; the two sections by a
 literal of 10.7, which are not written; 10.7's question for the lead.
