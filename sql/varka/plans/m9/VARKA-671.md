@@ -716,8 +716,9 @@ the sums and counts by months are slower. 4: the day's sums no longer decline an
 `timestampadd(MONTH, m, ts)`, with `m` a column of its own within 600 months, so a year of instants
 in 2024 lands between 1974 and 2074, inside the zone's table. The batches then span about two hundred
 changes of offset, and the section is checked as the sum of `q` days is: on the kernel that reads the
-table where the host has a gather, on the row path elsewhere. `q` stays within 1000 for the hours, the
-days and the `TIMESTAMP_NTZ` twin, whose sections keep their data. Sums past 2100 have no section
+table where the host has a gather, on the row path elsewhere. `q` stays within 1000 for the hours and
+the days, whose sections keep their data. The `TIMESTAMP_NTZ` twin takes `m` too, since its difference
+from the form is the zone's price. Sums past 2100 have no section
 now; what the files above say of them, that a refused batch costs nothing seen, stands.
 
 Owed: a run at each width of `VarkaTimestampArithmeticBaselineBenchmark` with that section. The one

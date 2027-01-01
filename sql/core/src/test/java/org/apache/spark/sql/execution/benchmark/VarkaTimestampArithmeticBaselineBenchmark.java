@@ -41,9 +41,8 @@ import java.util.List;
  *
  * <p>No sum leaves a timestamp's range: the interval column is within 500 days, the quantity
  * {@code q} within 1000, {@code m} within 600 and {@code k} within 12. {@code q} counts hours and
- * days, and months for the {@code TIMESTAMP_NTZ} twin alone: a thousand months after 2024 is past
- * 2100, where a zone's table ends and a kernel declines the batch. {@code m} months, fifty years,
- * stay inside the table.
+ * days and not months: a thousand months after 2024 is past 2100, where a zone's table ends and a
+ * kernel declines the batch. {@code m} months, fifty years, stay inside the table.
  *
  * <p>To run this benchmark, on a GitHub runner (the results come back as an artifact):
  * <pre>
@@ -83,7 +82,7 @@ public class VarkaTimestampArithmeticBaselineBenchmark extends VarkaTimestampBas
         Form.twin("ntz@ + INTERVAL '1' MONTH", Fusion.WHOLE),
         Form.twin("timestampadd(HOUR, q#, ntz@)", Fusion.WHOLE),
         Form.twin("timestampadd(DAY, q#, ntz@)", Fusion.WHOLE),
-        Form.twin("timestampadd(MONTH, q#, ntz@)", Fusion.WHOLE));
+        Form.twin("timestampadd(MONTH, m#, ntz@)", Fusion.WHOLE));
   }
 
   @Override
