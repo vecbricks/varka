@@ -95,7 +95,7 @@ None new.
 | b | `varka-675b-kept-word` | the interval sums, `timestampadd` from a microsecond up, `date_trunc`, the zone functions | row 674's part b, which writes any form's two words |
 | c | `varka-675c-nanosecond-counts` | `timestampadd` of nanoseconds, `timestamp_nanos` of an integral count | b |
 | d | with 699c | the coverage rows and the census cells | 699c |
-| e | `varka-675d-unix-nanos` | `unix_nanos`, with its rows and its census line | c; 699c |
+| e | `varka-675d-unix-nanos` | `unix_nanos` and its rows; then its census line, with the regeneration | c; 699c |
 
 ## 5. Tests, and what each is for
 
@@ -109,8 +109,8 @@ None new.
 ## 6. Measurement
 
 Part a adds no benchmark: its kernels are row 667's over another buffer. It turns one line of
-`VarkaTimestampNanosBaselineBenchmark`, `unix_micros`, and part c turns that class's `unix_nanos` and
-`timestamp_nanos`. Parts b and c turn the `Fusion.NONE` lines of
+`VarkaTimestampNanosBaselineBenchmark`, `unix_micros`, part c its `timestamp_nanos` and part e
+its `unix_nanos`. Parts b and c turn the `Fusion.NONE` lines of
 `VarkaTimestampNanosFunctionsBaselineBenchmark`. The runner's before and after is owed for each.
 
 ## 7. Risks
@@ -120,7 +120,7 @@ Part a adds no benchmark: its kernels are row 667's over another buffer. It turn
 
 ## 8. Sequencing
 
-a; b after row 674's part b; c; d with 699c; e. The row is done when e is.
+a; b after row 674's part b; c; d with 699c; e. The row is done when the census lines of d and e are in.
 
 ## 9. Outcome
 
@@ -147,6 +147,6 @@ the decimal's two words. No Java ran.
 *Part e, 1 January 2027.* `unix_nanos` is built as an arm of the decimal pair's compiler and adds no
 node: the product of `m` and 1000 over two words, as a wide cast rescales, then `n` and its carry.
 `nanos_count.smt2` proves the two words and the guard. `VarkaEmitterUnixNanosSuite` holds both words
-to Spark at each multiple of 2^64 in the range, and a high word without the carry fails it. At two
-long lanes the entry declines, as every guarded decimal pair does, by analogy and not by a run of
-its own. Row 661's two answers for it are still to be asked of Spark. No Java ran.
+to Spark on both sides of each multiple of 2^64 in the range, and plants a high word without the
+carry. At two long lanes the entry declines, as every guarded decimal pair does, by analogy and not
+by a run of its own. Row 661's two answers for it are still to be asked of Spark. No Java ran.

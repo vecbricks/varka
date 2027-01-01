@@ -182,10 +182,11 @@ public final class VarkaEmitterUnixNanosSuite {
       assertTrue(0 != VarkaKernelChecks.runAndCompareMixedStatus("unix_nanos of " + v,
           emitted.className(), emitted.bytes(), words(plan), 2, new int[0], longs(plan),
           batch(rows, 0), true), v.toString());
-      // Under a null the value is nobody's: row 5 is the one that is null.
-      assertEquals(0, VarkaKernelChecks.runAndCompareMixedStatus("unix_nanos of a null " + v,
+      // Under a null the value is nobody's: row 5 is the one that is null. The harness runs the
+      // values again with no null, which declines, and answers for the first run.
+      assertTrue(VarkaKernelChecks.runAndCompareMixed("unix_nanos of a null " + v,
           emitted.className(), emitted.bytes(), words(plan), 2, new int[0], longs(plan),
-          batch(rows, 6), true), v.toString());
+          batch(rows, 6), true, null), v.toString());
     }
   }
 
