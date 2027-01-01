@@ -261,10 +261,9 @@ final class VarkaEmitBudget {
    * method size and register pressure by policy, well past any depth a real projection
    * produces, rather than marking a measured performance edge. Condition nodes count. It is what
    * {@link VarkaEmitOptions#maxChainDepth}'s auto value resolves to for every tree but one of
-   * the int lane alone, one of the long lane alone or of the int and the long lane at 256 bits
-   * or wider, one of those two and the double lane at 256 bits, and a port's
-   * ({@link #chainDepthCap}); a benchmark raises the option to price the depths past it
-   * (VARKA-620).
+   * the int lane alone, one of the long lane alone, of the int and the long lane or of those two
+   * and the double lane at 256 bits or wider, and a port's ({@link #chainDepthCap}); a benchmark
+   * raises the option to price the depths past it (VARKA-620).
    */
   public static final int MAX_CHAIN_DEPTH = 16;
 
@@ -316,36 +315,31 @@ final class VarkaEmitBudget {
 
   /**
    * The auto cap of an output whose tree holds the int, the long and the double lane and no other,
-   * where the long vector is {@link #THREE_LANE_DEEP_BITS} wide (VARKA-670): {@code
+   * where the long vector is at least {@link #LONG_LANE_DEEP_MIN_BITS} wide (VARKA-670): {@code
    * months_between}, which does the calendar of two timestamps on ints and longs and answers a
    * double. At depths 16, 24 and 32 it is 9.5 to 16 times faster fused than on Spark's row path
-   * on an AMD EPYC 7763 at 256 bits ({@code VarkaChainDepthBenchmark}, {@code
-   * sql/varka/plans/m9/VARKA-670.md} 9). 32 is the deepest depth measured.
+   * on an AMD EPYC 7763 at 256 bits, and 21 to 33 times on an EPYC 9V74 at 512 ({@code
+   * VarkaChainDepthBenchmark}, {@code sql/varka/plans/m9/VARKA-670.md} 9). 32 is the deepest
+   * depth measured.
    */
   public static final int INT_LONG_DOUBLE_MAX_CHAIN_DEPTH = 32;
 
   /**
    * The narrowest long vector, in bits, at which a tree of the long lane takes
-   * {@link #LONG_LANE_MAX_CHAIN_DEPTH}, and one of the int and the long lane
-   * {@link #INT_LONG_MAX_CHAIN_DEPTH}. Under {@code -XX:MaxVectorSize=16} on the same runner,
+   * {@link #LONG_LANE_MAX_CHAIN_DEPTH}, one of the int and the long lane
+   * {@link #INT_LONG_MAX_CHAIN_DEPTH}, and one of those two and the double lane
+   * {@link #INT_LONG_DOUBLE_MAX_CHAIN_DEPTH}. Under {@code -XX:MaxVectorSize=16} on the EPYC 7763,
    * where a long vector has two lanes, the fused BIGINT chain is 6.4 to 9.3 times slower than the
    * row path at every depth, depth 16 included ({@code VARKA-620.md} 9, the {@code -128bit-}
    * results file), so at 128 bits a deeper cap would only fuse more of a chain that loses, and
-   * the cap stays {@link #MAX_CHAIN_DEPTH}. At 512 bits, on an EPYC 9V74, the BIGINT chain is 6.6
-   * to 12.9 times faster fused than on the row path at depths 16 to 64 (the {@code
+   * the cap stays {@link #MAX_CHAIN_DEPTH}. At 512 bits, on an EPYC 9V74, the BIGINT chain is 6.3
+   * to 19 times faster fused than on the row path at depths 16 to 64 (the {@code
    * -epyc9v74avx512-} results file). A tree of two lanes keeps 16 at 128 bits too: at depth 32 the
    * months between two timestamps lose there to Spark's one call of {@code timestampdiff}, 66.7 ns
-   * a row to 63.1 on a Xeon 6975P-C ({@code VARKA-671.md} 9).
+   * a row to 63.1 on a Xeon 6975P-C ({@code VARKA-671.md} 9). No run has timed a tree of three
+   * lanes at 128 bits, and it keeps 16 there.
    */
   static final int LONG_LANE_DEEP_MIN_BITS = 256;
-
-  /**
-   * The one width of a long vector, in bits, at which a tree of the int, the long and the double
-   * lane takes {@link #INT_LONG_DOUBLE_MAX_CHAIN_DEPTH}. It is no lower bound, as
-   * {@link #LONG_LANE_DEEP_MIN_BITS} is: no run has timed such a tree at 128 or at 512 bits, and a
-   * width keeps {@link #MAX_CHAIN_DEPTH} until one shows that it does not lose there.
-   */
-  static final int THREE_LANE_DEEP_BITS = 256;
 
   /**
    * The auto cap of an output whose tree holds an fdlibm port ({@code VarkaMathPort},
@@ -381,10 +375,10 @@ final class VarkaEmitBudget {
    * The deepest op path {@code root} may have under {@code options}: its {@code maxChainDepth}
    * where one is set, on every lane and at every width, which lowers a 64 as well as raising a
    * 16, and where it is auto 64 for a tree that holds the int lane alone, 64 for a tree that holds
-   * the long lane alone and 32 for one that holds the int and the long lane where the long vector
-   * is at least {@link #LONG_LANE_DEEP_MIN_BITS} wide, 32 for one that holds those two and the
-   * double lane where it is {@link #THREE_LANE_DEEP_BITS} wide, and 16 for any other. An explicit
-   * 16 is 16 on the int lane too, which a default that read 16 as unset could not say.
+   * the long lane alone and 32 for one that holds the int and the long lane, or those two and the
+   * double lane, where the long vector is at least {@link #LONG_LANE_DEEP_MIN_BITS} wide, and 16
+   * for any other. An explicit 16 is 16 on the int lane too, which a default that read 16 as unset
+   * could not say.
    *
    * <p>The tree, not the root's lane, decides, and a tree of two lanes is neither's: a BIGINT
    * chain narrowed to an int root, or an int column widened into a BIGINT chain, has the cap that
@@ -428,13 +422,12 @@ final class VarkaEmitBudget {
     boolean longs = lanes.equals(Set.of(VarkaVectorIR.LaneType.LONG));
     boolean intsAndLongs =
         lanes.equals(Set.of(VarkaVectorIR.LaneType.INT, VarkaVectorIR.LaneType.LONG));
-    if ((longs || intsAndLongs) && longVectorBits(options) >= LONG_LANE_DEEP_MIN_BITS) {
-      return longs ? LONG_LANE_MAX_CHAIN_DEPTH : INT_LONG_MAX_CHAIN_DEPTH;
-    }
     boolean threeLanes = lanes.equals(Set.of(VarkaVectorIR.LaneType.INT,
         VarkaVectorIR.LaneType.LONG, VarkaVectorIR.LaneType.DOUBLE));
-    if (threeLanes && longVectorBits(options) == THREE_LANE_DEEP_BITS) {
-      return INT_LONG_DOUBLE_MAX_CHAIN_DEPTH;
+    if ((longs || intsAndLongs || threeLanes)
+        && longVectorBits(options) >= LONG_LANE_DEEP_MIN_BITS) {
+      return longs ? LONG_LANE_MAX_CHAIN_DEPTH
+          : intsAndLongs ? INT_LONG_MAX_CHAIN_DEPTH : INT_LONG_DOUBLE_MAX_CHAIN_DEPTH;
     }
     return MAX_CHAIN_DEPTH;
   }

@@ -585,7 +585,7 @@ import com.sun.management.HotSpotDiagnosticMXBean;
  *        output's tree, {@link VarkaEmitBudget#chainDepthCap} (64 for a tree of the int lane
  *        alone, for a tree of the long lane alone where the long vector is 256 bits or wider,
  *        and for one holding a math port; 32 for a tree of the int and the long lane at that
- *        width, and for one of those two and the double lane at 256 bits; 16 for any other, all of
+ *        width, and for one of those two and the double lane there; 16 for any other, all of
  *        these at 128 bits included); any other value is the cap on every lane at every width, so
  *        one below 64 lowers a 64 too. A measurement knob (VARKA-620): a benchmark sets it to
  *        price depths past a cap, and no session conf sets it.

@@ -632,16 +632,15 @@ What goes to the row engine:
   whose offset changes. `EXPLAIN` names the node. A field or a cast over `greatest`, `least`,
   `IF`, `CASE` or a sum fuses.
 * On a host whose 64-bit vectors have two lanes, an expression of more than 16 steps in a row that
-  computes on dates and on timestamps; with wider vectors, one of more than 32. If it computes on
-  doubles too, the limit is 32 with vectors of 256 bits and 16 with any other. `EXPLAIN` says that
-  it exceeds the fused budget. Between the two limits are `timestampdiff` by months, quarters or
-  years inside another expression, such as a comparison in a `WHERE`, or over a `DATE`; the date of
-  `ts` plus or minus an interval column or months, and a field of that date; `hour`, `minute` and
-  `second` of `ts` plus or minus months, inside another expression or under an offset such as
-  `+01:00`; a field or the date of `date_trunc`, and `date_trunc` of a `DATE` column to `MINUTE`,
-  `HOUR` or longer than `DAY`; a field or the date of `time_bucket` by whole days; and `time_bucket`
-  by a year-month width. In a zone of one offset, UTC above all, some of them take fewer steps and
-  fuse at two lanes too.
+  computes on dates and on timestamps, on doubles too or not; with wider vectors, one of more than
+  32. `EXPLAIN` says that it exceeds the fused budget. Between the two limits are `months_between`;
+  `timestampdiff` by months, quarters or years inside another expression, such as a comparison in a
+  `WHERE`, or over a `DATE`; the date of `ts` plus or minus an interval column or months, and a
+  field of that date; `hour`, `minute` and `second` of `ts` plus or minus months, inside another
+  expression or under an offset such as `+01:00`; a field or the date of `date_trunc`, and
+  `date_trunc` of a `DATE` column to `MINUTE`, `HOUR` or longer than `DAY`; a field or the date of
+  `time_bucket` by whole days; and `time_bucket` by a year-month width. In a zone of one offset,
+  UTC above all, some of them take fewer steps and fuse at two lanes too.
 * `from_utc_timestamp`, `to_utc_timestamp` and `convert_timezone` whose time zone is a column. An id
   that names no zone goes there too, and raises Spark's error.
 * `date_trunc` whose unit is a column, and one whose unit is null or names none, which is null in
@@ -651,11 +650,11 @@ What goes to the row engine:
 * `make_timestamp` and its forms with a time zone that is a column. Over a date that is not a
   literal, and over six fields, every form goes there in every zone on an x86 host whose 64-bit
   vectors have two lanes.
-* `months_between` on a host whose vectors have 128 or 512 bits: it has more steps than a kernel that
-  computes on dates, timestamps and doubles may have there. With vectors of 256 bits it fuses. In a
-  session time zone of UTC, and with `roundOff` false, it has few enough steps for any width, but
-  goes to the row engine on an x86 host whose 64-bit vectors have two lanes, without AVX512DQ. A
-  `roundOff` that is a column or null goes there on every host.
+* `months_between` on a host whose 64-bit vectors have two lanes: it has more steps than a kernel that
+  computes on dates, timestamps and doubles may have there. With wider vectors it fuses. In a
+  session time zone of UTC, and with `roundOff` false, it has few enough steps for two lanes too, but
+  goes to the row engine on an x86 host of such vectors without AVX512DQ. A `roundOff` that is a
+  column or null goes there on every host.
 * The cast to `TIMESTAMP` of a `DECIMAL` of 35 digits or more.
 * A batch of `time_bucket` by a year-month width with a bucket more than about 2047 years from the
   origin.

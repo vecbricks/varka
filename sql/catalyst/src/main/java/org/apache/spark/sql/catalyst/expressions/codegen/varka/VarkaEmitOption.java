@@ -700,7 +700,7 @@ public sealed interface VarkaEmitOption
       // The depth cap: auto by default (VARKA-629), which is 64 for a tree of the int lane alone,
       // for a tree of the long lane alone where the long vector is 256 bits or wider (VARKA-697)
       // and for one holding a math port, 32 for a tree of the int and the long lane at that width
-      // (VARKA-671) and for one of those two and the double lane at 256 bits (VARKA-670), and 16
+      // (VARKA-671) and for one of those two and the double lane there (VARKA-670), and 16
       // for any other, and raised by VARKA-620's benchmark to price the depths past it.
       // The fuzzer draws 16 and 32, so a draw past 16 is emitted and checked rather than skipped
       // on the trees whose default is 16; on a tree whose default is 64 they only lower it, and

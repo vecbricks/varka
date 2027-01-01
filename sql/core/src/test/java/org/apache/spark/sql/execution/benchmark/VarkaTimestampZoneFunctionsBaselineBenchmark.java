@@ -115,13 +115,13 @@ public class VarkaTimestampZoneFunctionsBaselineBenchmark extends VarkaTimestamp
   }
 
   /**
-   * {@code months_between} is past the chain cap of a tree of three lanes but where a long vector
-   * has 256 bits ({@code VARKA-670.md} 9).
+   * {@code months_between} is past the chain cap of a tree of three lanes where a long vector has
+   * 128 bits ({@code VARKA-670.md} 9).
    */
   @Override
   List<Timed> timed(VarkaSessionEmit emit) {
     List<Timed> all = super.timed(emit);
-    return emit.longBits() == 256 ? all
+    return emit.longBits() >= 256 ? all
         : refusing(all, t -> t.title().startsWith("TIMESTAMP months_between("));
   }
 }

@@ -476,6 +476,7 @@ public final class VarkaDomains {
       Map.entry("timestampdiff(QUARTER, ltzy, TIMESTAMP '2019-08-20 12:00:00')", DATE_OF_2021),
       Map.entry("timestampdiff(YEAR, TIMESTAMP '2019-08-20 12:00:00', ltzy)", DATE_OF_2021),
       Map.entry("timestampdiff(MONTH, dy, ltzy)", DAYS_OF_2021),
+      Map.entry("months_between(ltzy, TIMESTAMP '2021-06-01 00:00:00')", DATE_OF_2021),
       Map.entry("hour(ltzy + INTERVAL '1' MONTH)", DATE_OF_2021),
       Map.entry("CAST(date_trunc('MONTH', ltzy) AS DATE)", DATE_OF_2021),
       Map.entry("ltzy + (ntzy - TIMESTAMP_NTZ '2021-06-01 00:00:00')", SUM_OF_2021),

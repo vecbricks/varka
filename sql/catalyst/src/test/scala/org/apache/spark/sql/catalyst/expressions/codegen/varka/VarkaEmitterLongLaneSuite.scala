@@ -214,9 +214,9 @@ class VarkaEmitterLongLaneSuite extends VarkaEmitterTestBase with VarkaOwnJvm {
     // The int lane keeps 64 at every width (VARKA-629). The narrow lanes, FLOAT and DOUBLE keep
     // 16: no depth benchmark measured them, and DOUBLE's vector being as wide as the long one
     // does not make the BIGINT reading its own. A tree of the int and the long lane has 32 from
-    // 256 bits up, whichever lane its root is on. One of those two and DOUBLE, months_between's
-    // lanes, has 32 at 256 bits alone, the one width with a reading of it. A tree with any other
-    // lane in it, or with DOUBLE and only one of the two, keeps 16.
+    // 256 bits up, whichever lane its root is on, and so has one of those two and DOUBLE,
+    // months_between's lanes. A tree with any other lane in it, or with DOUBLE and only one of the
+    // two, keeps 16.
     // Catches: a rule that reads the root's lane, or that asks only whether the long lane is
     // there, which would admit a chain of DOUBLEs beside a BIGINT.
     val auto = VarkaMatrix.base.withMaxChainDepth(VarkaEmitBudget.AUTO_CHAIN_DEPTH)
@@ -246,7 +246,7 @@ class VarkaEmitterLongLaneSuite extends VarkaEmitterTestBase with VarkaOwnJvm {
       }
       assert(cap(widened) === (if (lanes == 2) 16 else 32), lanes)
       assert(cap(narrowed) === (if (lanes == 2) 16 else 32), lanes)
-      assert(cap(three) === (if (lanes == 4) 32 else 16), lanes)
+      assert(cap(three) === (if (lanes == 2) 16 else 32), lanes)
       assert(cap(long) === (if (lanes == 2) 16 else 64), lanes)
       // An explicit cap is every tree's, at every width.
       for (root <- Seq(long, widened, three, greatests(LaneType.INT),

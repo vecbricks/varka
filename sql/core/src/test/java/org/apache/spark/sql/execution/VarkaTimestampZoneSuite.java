@@ -3865,7 +3865,8 @@ public final class VarkaTimestampZoneSuite {
   }
 
   // ---------------------------------------------------------------------------------------------
-  // months_between, whose tree of three lanes fuses by default under a driver of 256-bit vectors
+  // months_between, whose tree of three lanes fuses by default under a driver of 256-bit
+  // vectors or wider
 
   private static final List<String> MONTHS_BETWEEN = List.of(
       "months_between(ts, ts2) AS a, months_between(ts2, ts) AS b",

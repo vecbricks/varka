@@ -1465,8 +1465,8 @@ public final class VarkaZoneCompilerSuite {
   }
 
   @Test
-  @DisplayName("months_between fuses in every form where a long vector has 256 bits, and at 128 "
-      + "and 512, which no run has timed, only with no rounding and under UTC")
+  @DisplayName("months_between fuses in every form where a long vector has 256 bits or more, and "
+      + "at 128 only with no rounding and under UTC")
   void monthsBetweenAndTheChainCap() {
     Seq<Attribute> columns = CollectionConverters.asScala(List.of(TS, TS2)).toSeq();
     var admission = new VarkaAdmission(Set.of(), false);
@@ -1486,7 +1486,7 @@ public final class VarkaZoneCompilerSuite {
           var declines = VarkaExpressionCompiler.declines(entry, columns, ladder()
               .withMaxChainDepth(VarkaEmitOptions.DEFAULTS.maxChainDepth())
               .withChainCapLongBits(bits), admission);
-          assertEquals(height <= (bits == 256 ? 32 : 16) ? null
+          assertEquals(height <= (bits == 128 ? 16 : 32) ? null
                   : "exceeds the emitter's fused budget",
               declines.isEmpty() ? null : declines.get(0).reason(), e + " at " + bits);
         }
