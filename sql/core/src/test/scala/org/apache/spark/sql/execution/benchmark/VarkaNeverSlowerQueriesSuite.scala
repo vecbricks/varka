@@ -148,6 +148,21 @@ class VarkaNeverSlowerQueriesSuite extends QueryTest with VarkaSharedSessions {
     }
   }
 
+  // Pinned to the defaults, as the gate runs: another emit setting may leave an entry to Spark.
+  test("a composition of several columns runs as a kernel under both consumers", PinsDefaults) {
+    val columns = VarkaNeverSlowerBenchmark.allRows().asScala.filter(_.form() == "columns")
+    val mixed = "d AS v1, date_add(d, 3) AS v2"
+    assert(columns.map(_.sql()).contains(mixed))
+    val max = new Row(mixed, "columns", "composition", Consumer.MAX)
+    assert(max.query("t") === s"SELECT max(v1), max(v2) FROM (SELECT $mixed FROM t)")
+    for (row <- VarkaNeverSlowerBenchmark.underEach(columns.asJava).asScala) withClue(s"$row: ") {
+      val served = plan(varkaSpark, row, Values.WIDE)
+      assert(served.status() === Status.KERNEL)
+      assert(served.fusion() === "WHOLE", "no entry is left to rows")
+      assert(plan(disabledSpark, row, Values.WIDE).status() === Status.DECLINED)
+    }
+  }
+
   test("a kernel is warmed if C2 compiled it or it had nothing to wait for") {
     val deadline = VarkaEmitterTestSupport.warmupDeadlineSeconds() * 1000000000L
     def warmed(state: State, queued: Long, ran: Long, firstProbe: Long): Boolean =

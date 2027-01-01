@@ -117,7 +117,8 @@ AFTER_FALLBACK = "-after-fallback"
 VALUES = ("wide", "narrow", "narrow" + AFTER_FALLBACK, "tiny", "tiny" + AFTER_FALLBACK)
 STATUSES = ("kernel", "declined", "fallback", "error", "cold")
 WARM_UP = ("on", "off")
-FORMS = ("projection", "predicate")
+# A composition of form `columns` is a list of entries, named `AS v1`, `AS v2` and on.
+FORMS = ("projection", "predicate", "columns")
 CONSUMERS = ("count", "max")
 UNMEASURED = "-"
 OWNER = re.compile(r"VARKA-\d+")
@@ -185,6 +186,21 @@ def fields(path):
                 yield number, line.split("\t")
 
 
+def unnamed(entries):
+    """Whether a list of entries is not each `<expression> AS v<k>`, k counted from 1.
+
+    `max` reads the columns by these names, so an entry without its own would not be timed.
+    """
+    depth, parts = 0, [""]
+    for c in entries:
+        depth += (c == "(") - (c == ")")
+        if c == "," and depth == 0:
+            parts.append("")
+        else:
+            parts[-1] += c
+    return any(not p.endswith(f" AS v{k}") for k, p in enumerate(parts, 1))
+
+
 def read_table(coverage, compositions):
     """({sql: family}, the temporal rows' sql, findings) of the table and the compositions."""
     with open(coverage, encoding="utf-8") as f:
@@ -195,7 +211,9 @@ def read_table(coverage, compositions):
     name = os.path.basename(compositions)
     for number, cells in fields(compositions):
         if len(cells) != 2 or cells[0] not in FORMS:
-            findings.append(f"{name}:{number}: not `<projection|predicate><tab><sql>`")
+            findings.append(f"{name}:{number}: not `<{'|'.join(FORMS)}><tab><sql>`")
+        elif cells[0] == "columns" and unnamed(cells[1]):
+            findings.append(f"{name}:{number}: entries not named AS v1, AS v2 and on: {cells[1]}")
         elif cells[1] in rows:
             findings.append(f"{name}:{number}: already a row: {cells[1]}")
         else:
@@ -484,6 +502,10 @@ def selftest():
         }
         _, _, found = read_table(coverage, put("c2.tsv", "predicate\ti + 1", "filter\tl"))
         assert len(found) == 2, found
+        bad = ("columns\td, i AS v1", "columns\td AS v1, i AS v3", "columns\td AS v1, i as v2")
+        good = "columns\tif(d < d2, d, d2) AS v1, i AS v2"
+        _, _, found = read_table(coverage, put("c3.tsv", good, *bad))
+        assert len(found) == 3, found
 
         def listed(*lines):
             return read_listed(put("listed.tsv", "# width", *lines), rows)

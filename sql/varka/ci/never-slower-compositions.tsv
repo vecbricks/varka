@@ -2,3 +2,10 @@
 # entries that no row of coverage.json holds and that were found slow, or nearly, by chance.
 # form	sql
 predicate	(d < d2) AND (l < l2)
+# Plain columns beside computed ones, whose rows VarkaColumnarToRowExec merges one at a time. Each
+# of the first two has its twin after it, all computed, whose rows are written a block at a time.
+columns	d AS v1, date_add(d, 3) AS v2
+columns	date_sub(d, 3) AS v1, date_add(d, 3) AS v2
+columns	d AS v1, i AS v2, date_add(d, 3) AS v3, i + 1 AS v4
+columns	date_sub(d, 3) AS v1, i + 2 AS v2, date_add(d, 3) AS v3, i + 1 AS v4
+columns	d9s4 AS v1, date_add(d, 3) AS v2
