@@ -201,6 +201,7 @@ EXCLUDED=(
   "VarkaTestReachSuite:checks the matrix's record of which tests a configuration moves"
   "VarkaAssemblySuite:reads the JIT's output, not an answer"
   "VarkaWarmupEndToEndSuite:times a kernel's compilation, which a loaded machine moves"
+  "VarkaNeverSlowerWarmupSuite:waits for a kernel's compilation, which a loaded machine moves"
   "VarkaTierWitnessSuite:asserts which JIT tier ran a call, which a loaded machine moves"
   "VarkaWidthAuditSuite:audits the C2 code of a probe JVM it starts without the configuration"
   "VarkaOperatorCensusSuite:counts the C2 code of probe JVMs it starts without the configuration"

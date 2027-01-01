@@ -150,7 +150,7 @@ next two numbers, `-2-` and `-3-`, so row 584's quoted file stays as it is. The 
 *Changed on 31 December 2026 by the owner's answer to question 6, which was written before the runs
 were dispatched.* Step 2 is two runs of the split filter's class and of its control on GitHub's
 Neoverse V3 runners, 128 bits, at step 1's commit `674eae7c474`: 53034993933 and 53035003560 of
-MaxGekk/spark so far, from the branch `varka-713-v3-runs`. No machine is rented. The files are in
+MaxGekk/spark, from the branch `varka-713-v3-runs`. No machine is rented. The files are in
 `results/`, as `VARKA-713-v3-<class>[-2]-results.txt` with a provenance file each, and their scored
 table is `results/VARKA-713-arm-v3.txt`. They stand there and not beside the N2's in
 `sql/core/benchmarks`, so that this change to a plan needs no option matrix. "When" below stands,
@@ -643,6 +643,8 @@ spelling, and section 9 names the row of 3.3 that follows.
 
 ### 9.1 Step 1, the N2 runner (713b)
 
+*As it stood before step 2 ran. What it says of step 2 and of prediction 8 is settled in 9.2.*
+
 Built on `varka-713b-arm-results` (seven classes) and `varka-713-decimal-arm-classes` (the other
 two), on 28 December 2026. All nine classes are measured, two runs each, on a Neoverse N2. The
 table of every section, each run and both runs' minimums, is `results/VARKA-713-arm-n2.txt`.
@@ -774,15 +776,11 @@ lines too. 713d must do the same.
 | class | run 1 | run 2 |
 |---|---|---|
 | `VarkaSplitFilterBaselineBenchmark` | 53034993933, `results/VARKA-713-v3-split-filter-results.txt` | 53035003560, `results/VARKA-713-v3-split-filter-2-results.txt` |
-| `VarkaFloatingCastBaselineBenchmark`, the control | 53034993933, `results/VARKA-713-v3-floating-cast-results.txt` | **missing** |
+| `VarkaFloatingCastBaselineBenchmark`, the control | 53034993933, `results/VARKA-713-v3-floating-cast-results.txt` | 53035003560, `results/VARKA-713-v3-floating-cast-2-results.txt` |
 
-**What is missing.** 3.2 asks for two runs of each class. In 53035003560 the control's job drew a
-Neoverse N2 in each of seven attempts, and the CPU check stopped each before the build. So these
-numbers do not exist: the second reading of the control's 22 fused sections, and with it their
-ratios by the minimums of two runs. The split filter lacks none. When one draws a V3, its file is
-committed as the control's second run and the table is scored again. If the retries of that run end
-first, a new dispatch from the same branch at the same commit serves as well. Until then the row is
-not done.
+The control's second run is attempt 12 of 53035003560: each of the eleven before it drew a Neoverse
+N2, and the CPU check stopped it before the build. Both runs of both classes drew a Neoverse V3, at
+128 bits, the JVM's defaults and no extra option, by their logs and their provenance files.
 
 **The split filter**, both runs, by the minimums of the two. Its residual is the old one, `hash(i) %
 7 <> 0`, as in 9.1 and 9.3. The class on master has another since 29 December 2026, and the two do
@@ -798,11 +796,15 @@ CPUs, 2.00 or more on the V3 (`results/VARKA-713-arm-v3.txt`):
 | int, one row in ten null | 1.00 | 1.00 | 1.00 | tie | tie | 2 |
 | int, three columns out, one row in ten null | 1.00 | 1.00 | 1.00 | tie | tie | 2 |
 
-**The control**, one run: its 22 fused sections are each a `win`, from 2.31 to 14.17, as they are on
-the N2. A gain of 1.3 or more is one that a single run can state (3.1).
+**The control**, both runs, by the minimums of the two: its 22 fused sections are each a `win`, from
+2.36 to 16.30, as they are on the N2, and in each run alone, from 2.31. The
+kernel's times are whole milliseconds, 6 to 26, so the rounding alone can move a ratio by 10 per
+cent; none is near 1.3.
 
 **What follows, by 3.3 with the change that question 6 wrote before the runs were dispatched.**
 
+- **The control's 22 wins** and the split filter's six ask for nothing: no line of 3.3 files a
+  decline for a win on both CPUs.
 - **The three ties** ask for nothing (line 2).
 - **The two losses with no nulls** repeat the N2's, which is line 3. As it was first written it asks
   for an aarch64 arm of the refusal of the section's family. Question 6 changed it: no Arm decline
@@ -814,21 +816,22 @@ the N2. A gain of 1.3 or more is one that a single run can state (3.1).
   so it is read as meaning this shape, and none is filed. Those x86 readings are single runs on a
   later commit, `9250b2b6405`, and 9.3 says that one run cannot settle a section near 1: 0.90 and
   0.91 are the clear ones.
-- **The long split with nulls has no line, so it is open.** It is a tie on the N2 and a loss on the
+- **The long split with nulls has no line.** It is a tie on the N2 and a loss on the
   V3. Line 2 has a tie that the second host does not lose, and line 5 a loss after a `win` or a
   `clear`. No line is added to the table now that the reading is known; the lead or the owner
   decides. *Proposal:* read it as line 5, which goes on to line 3, and file no Arm decline. Its
   support on x86 is thin: the EPYC 7763 reads 0.94 and the Xeon 8573C 0.99 at 512 bits, one run
   each, and at 128 bits x86 times no kernel for it. What speaks for the proposal is the section
-  beside it: the same split with no nulls loses on x86 by more.
+  beside it: the same split with no nulls loses on x86 by more. *Decided by the lead on 1 January
+  2027: no Arm decline for it.*
 - **The int split's family.** 3.3 names a family by the reason that declines it on x86, and the int
   split has none (9.1). With no decline filed for it the gap does not matter here.
 
-So two of the three losses file no decline, and the third waits for a word. What to do with a filter
-whose fused part keeps most rows stays with row 601's successor (9.3).
+So none of the three losses files a decline. What to do with a filter whose fused part keeps most
+rows stays with row 601's successor (9.3).
 
 **Prediction 8 of 6.1.** Every section read on the V3 that the N2 scored `win` is a `win` there too:
-the split filter's six, by two runs, and the control's 22, by one. What it says of the decimal
+the split filter's six and the control's 22, by two runs each. What it says of the decimal
 sections is not scored, since step 2 does not run that class. Step 2 was started, but by the split
 filter and not by prediction 3. The prediction names the V2, which was not read.
 
@@ -884,10 +887,11 @@ the split while the 90% loss is under 10%: x86's worst reading, 0.90, is at that
 
 ### 9.4 What is left
 
-*1 January 2027:* the control's second run on the V3 (9.2), the word on the section that has no
-line, and the question to row 680 below, which three losses on the V3 now ask too. The
-recommendation there stands: no Arm arm for the split filter. 713c and 713d, the Graviton4 session
-and its record, are not run: 3.2. The text below is as it stood the day before.
+*1 January 2027:* nothing. The control's second run is read and the section with no line is decided
+(9.2), so section 11 is met. The question to row 680 below, which three losses on the V3 now ask
+too, stands in that plan's choices (`VARKA-680.md` 4, "an Arm arm"), with the recommendation of
+none. 713c and 713d, the Graviton4 session and its record, are not run: 3.2. The text below is as it
+stood the day before.
 
 *31 December 2026.* Step 1 is whole: both runs of the nine classes are committed with their
 provenance and scored (#2521, #2530), and 9.1 names the rows of 3.3 that follow. Left are step 2,
@@ -946,6 +950,6 @@ they were asked.
 
 Step 1's two runs of the nine classes are committed with their provenance and scored, section 9
 names the row of 3.3's table that follows, and, where that row calls for step 2, two Neoverse V3
-runs of each class of 3.2, at commit `674eae7c474`, are committed and scored the same way (so far
-from 53034993933 and 53035003560), and any decline 3.3 asks for is filed as a row of its own. *Until
+runs of each class of 3.2, at commit `674eae7c474`, are committed and scored the same way
+(53034993933 and 53035003560), and any decline 3.3 asks for is filed as a row of its own. *Until
 31 December 2026 this named the Graviton4 session's runs; question 6 changed it.*

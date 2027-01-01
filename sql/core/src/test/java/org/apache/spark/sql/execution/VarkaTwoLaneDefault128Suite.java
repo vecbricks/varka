@@ -73,8 +73,9 @@ import org.apache.spark.sql.internal.SQLConf;
  * quotient that divides twice and {@code make_timestamp_ntz} over a date column (VARKA-710), a
  * truncating {@code CAST(ntz AS TIME(3))} (VARKA-709), {@code CAST(dt AS BIGINT)} at a
  * sub-day end field (VARKA-729), and {@code signum(x)}, the ANSI {@code CAST(x AS INT)} of a
- * {@code DOUBLE} and {@code ym * x} (VARKA-798), each beside an entry that stays fused, so that
- * the node and its {@code EXPLAIN} remain.
+ * {@code DOUBLE} and {@code ym * x} (VARKA-798), and {@code extract(SECOND)} of a timestamp
+ * (VARKA-699), each beside an entry that stays fused, so that the node and its {@code EXPLAIN}
+ * remain.
  *
  * <p>On a JVM that is not x86 the flags are ignored and nothing is refused; the session's default
  * is checked false there and the queries are not run.
@@ -474,6 +475,50 @@ public final class VarkaTwoLaneDefault128Suite {
       String explained = actual.queryExecution().explainString(FormattedMode$.MODULE$);
       assertTrue(explained.contains(VarkaKernelPlan.TWO_LANE_NTZ_TIME_TRUNCATE_REASON),
           explained);
+      SQLMetric batches = node.metrics().get("numVarkaBatches").get();
+      assertTrue(batches.value() > 0, "the kernels served no batch: " + clue);
+    }
+  }
+
+  @Test
+  @DisplayName("extract(SECOND) of a timestamp is the row path's at the default, and hour, minute "
+      + "and second of a timestamp and of a TIME beside it fuse")
+  void fractionDeclines() {
+    // The fraction is stored as a decimal, by rearranges that C2 does not lower at this width; the
+    // others are ints, whose divisions have no mask here (VARKA-699).
+    assumeTrue(varka != null, "not x86: the refusal does not apply");
+    for (String n : List.of("", "n")) {
+      String ntz = "ntz" + n;
+      String ts = "CAST(ntz" + n + " AS TIMESTAMP)";
+      String t = "t" + n;
+      String query = "SELECT extract(SECOND FROM " + ntz + ") AS a, extract(SECOND FROM " + ts
+          + ") AS b, hour(" + ntz + ") AS c, minute(" + ntz + ") AS d, second(" + ntz
+          + ") AS e, hour(" + t + ") AS f, minute(" + t + ") AS g, second(" + t
+          + ") AS h FROM two_lane_checks";
+      Dataset<Row> actual = varka.sql(query);
+      List<String> got = sorted(actual.collectAsList());
+      assertEquals(sorted(off.sql(query).collectAsList()), got, query);
+      SparkPlan plan = actual.queryExecution().executedPlan();
+      String clue = query + "\n" + plan.treeString();
+      List<SparkPlan> projections = new ArrayList<>();
+      collectProjections(plan, projections);
+      assertEquals(1, projections.size(), clue);
+      SparkPlan node = projections.get(0);
+      PartialVarkaProjection partial = (node instanceof VarkaProjectExec p
+          ? p.classification() : ((VarkaColumnarToRowExec) node).classification())
+          .orElseThrow(() -> new AssertionError("no classification: " + clue));
+      assertEquals(Set.of(0, 1), partial.declines().keySet(), clue);
+      for (int declined = 0; declined < 2; declined++) {
+        assertEquals(VarkaKernelPlan.TWO_LANE_FRACTION_REASON,
+            partial.declines().get(declined).reason(), clue);
+      }
+      // In one kernel or in several.
+      for (int fused = 2; fused < 8; fused++) {
+        assertTrue(partial.specs().get(fused) instanceof VarkaOutputSpec.FusedOutput
+            || partial.specs().get(fused) instanceof VarkaOutputSpec.KernelOutput, clue);
+      }
+      String explained = actual.queryExecution().explainString(FormattedMode$.MODULE$);
+      assertTrue(explained.contains(VarkaKernelPlan.TWO_LANE_FRACTION_REASON), explained);
       SQLMetric batches = node.metrics().get("numVarkaBatches").get();
       assertTrue(batches.value() > 0, "the kernels served no batch: " + clue);
     }

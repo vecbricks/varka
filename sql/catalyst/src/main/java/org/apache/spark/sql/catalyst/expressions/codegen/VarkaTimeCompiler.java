@@ -542,6 +542,9 @@ final class VarkaTimeCompiler {
   /** {@code extract(SECOND FROM ntz)}: the count is on a local clock already. */
   static Optional<VarkaVectorIR> fractionalSecond(SecondWithFraction s, VarkaSlotTable inputs,
       VarkaSlotTable literals, DeclineSink sink) {
+    if (declinesFraction(sink)) {
+      return sink.decline(VarkaKernelPlan.TWO_LANE_FRACTION_REASON, s);
+    }
     return longOperand(s.child(), inputs, literals, sink).map(t -> microsOfLocalMinute(t, sink));
   }
 
@@ -879,10 +882,19 @@ final class VarkaTimeCompiler {
   }
 
   /**
-   * Whether {@code minute} and {@code second} of a timestamp decline on this host, by
-   * {@link VarkaKernelPlan#TWO_LANE_MINUTE_REASON}.
+   * Whether {@code minute} and {@code second} of a timestamp decline in every time zone on this
+   * host, by {@link VarkaKernelPlan#TWO_LANE_MINUTE_REASON}.
    */
   static boolean declinesMinute(DeclineSink sink) {
+    return sink.declinesTwoLaneChecks() && conversionsFallBack(sink)
+        && !sink.options().halfFirstAtTwoLanes();
+  }
+
+  /**
+   * Whether {@code extract(SECOND)} of a microsecond timestamp declines on this host, by
+   * {@link VarkaKernelPlan#TWO_LANE_FRACTION_REASON}.
+   */
+  static boolean declinesFraction(DeclineSink sink) {
     return sink.declinesTwoLaneChecks() && conversionsFallBack(sink);
   }
 

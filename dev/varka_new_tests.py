@@ -75,6 +75,7 @@ VARKA_SUITE_MARKER = re.compile(r"^@VarkaSuite\b", re.M)
 # (dev/varka_scoped_suites.sh); their new tests are listed but not rerun here.
 TIMING_SUITES = (
     "VarkaAssemblySuite",
+    "VarkaNeverSlowerWarmupSuite",
     "VarkaTierWitnessSuite",
     "VarkaWarmupEndToEndSuite",
     "VarkaZoneFillAllocationSuite",

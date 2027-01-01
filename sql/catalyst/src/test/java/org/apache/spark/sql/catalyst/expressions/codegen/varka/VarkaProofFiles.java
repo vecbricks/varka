@@ -414,8 +414,9 @@ final class VarkaProofFiles {
         ;     long y = doubleToRawLongBits(fl + 2^52) & (2^52 - 1);   add, reinterpretAsLongs, and
         ;     long r = (v < 0) != (d < 0) ? -y : y;                   masked NEG
         ;
-        ;   and under VarkaEmitOptions.longDivide = HALF_FIRST, emitHalfFirstDivide, stated and
-        ;   proven for every divisor at the end of this file ("half first").
+        ;   and under VarkaEmitOptions.longDivide = HALF_FIRST, which the default is at two long
+        ;   lanes where L2D does not intrinsify, emitHalfFirstDivide, stated and proven for every
+        ;   divisor at the end of this file ("half first").
         ;
         ; Every rounding is jdouble.rne in a named binade, so each check is linear: one check per
         ; binade a quotient can fall in, and one that the binades listed cover every quotient the

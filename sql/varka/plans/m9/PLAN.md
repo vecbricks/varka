@@ -251,7 +251,8 @@ Section 4 has the waves. In short:
   spans many years; each is built and measured, and the default at each vector width is the
   fastest that passes G2's sweep.
 - **The nanosecond layout:** the cache's pair of a microsecond long and a nanosecond short, and
-  one long at the column's precision, both built and measured.
+  one long at the column's precision, both built and measured. *1 January 2027:* the pair is the one
+  built here; the one long is row 878 of milestone 10 (2.5).
 - **The oracle:** Spark's row engine; `java.time` a second reference at the edges.
 - **Speed:** a baseline on the unchanged engine before a kernel, in its own pull request; a number is
   compared only within its CPU class (`VARKA-801.md`), and one set against a stored number pins
@@ -551,6 +552,11 @@ files, most of its lines generated.
   *1 January 2027:* it is read. Spark's two parts are the default of every class at 128, 256 and 512
   bits, by a win or a tie, and one long of none; at 128 bits five classes take a scalar body
   (`VARKA-662-PARTS.md` 11).
+  *The same day, by the owner's word:* this milestone builds Spark's two parts alone. The other
+  three forms won none of the 27 comparisons and tied in five. They move to milestone 10 as row 878.
+  For them this replaces the answer of 28 November 2026 in this milestone. The scalar bodies, and
+  comparisons and choices with no mask at two long lanes, are of Spark's own form and stay in row
+  699. No item of 1.2 names a form, so none changes.
 - **Floor, never round.** A cast to a lower precision floors in Spark. Trino rounds half up,
   DuckDB rounds half away from zero and Arrow truncates toward zero, so none of the three is a
   reference here.
@@ -799,7 +805,7 @@ The table is one file a row under `rows/`, named by the row's number; `dev/varka
 | G1 `TIMESTAMP_LTZ` | 654, 656, 678, 657, 682, 683, 688, 690, 811, 667 to 671 |
 | G2 every zone | 679, 678, 657, 684, 686, 693, and the tests of 668 to 671 |
 | G3 remaining features | 30, 89, 95, 103, 664 to 666, 672, 873 for the two parts 672 left, and 681 for the upstream they wait on (351, 364 and 366 moved to milestone 10 on 21 December 2026) |
-| G4 nanoseconds | 660 to 662, 673 to 675, 681 and 699 |
+| G4 nanoseconds | 660 to 662, 673 to 675, 681 and 699 (its three other forms moved to milestone 10, row 878, on 1 January 2027) |
 | G5 delivery from task plans (cheaper models until 29 December 2026, decision 3) | 653, 696, 658, 659, 590, the fan-out rows (667 to 669, 672 to 674 and part c of 873), the library's functions (679), and 642 and 646 under them; 801 to 805, from the review at milestone 8's close; 807 and 808; 810 |
 | G6 the posts | 869 (`TIMESTAMP` with microseconds), 676 (the nanosecond timestamps, at the end) |
 | G7 speed | 655, 678, 657, 685 to 687, 689, 691, 692, 680, 712 for the Arm host's answers, 713 for the two-lane shapes' speed on Arm, 870 for the copy a filter makes of 8-byte columns, 871 and 872 for the handover of a projection's rows, 874 for what row 809 cost `date_add`, and a benchmark section in every `TIMESTAMP_LTZ` row |
@@ -979,3 +985,17 @@ past tense with what the sweep found, never deleted.
   #2622 back to a `failure`, 20 minutes after the fix had shown it. Closing it: refresh the clone
   when the checker on master changes, and start the child again, since a running one keeps the code
   it loaded.
+* **Temporal kernels that lose to Spark at two 64-bit lanes and do not decline.** In the never-slower
+  gate's run 53061248870 (`VARKA-680.md` 9) an estimate leaves 219 projections slower than Spark at
+  128 bits after row 871, for their kernels' own cost; 138 are temporal, which G7 wants faster or
+  declined. Row 689 owns the 28 that read the session time zone. Milestone 10 plans the speed of the
+  rest (`m10/SCOPE.md` items 101, 131 and 157 and its row 800), and the owner's decision 15 has this
+  milestone decline where two lanes lose, but no row does it for the other 110. Closing it: a row
+  that takes the list from the gate's run after row 871 and declines each on a two-lane host.
+* **The never-slower gate passed a kernel that is fast once and slow most of the time.** *Swept by
+  VARKA-680, parts 680e and 680f.* A row was slow only if both its best and its median were.
+  `atan2(x, x2)` under `count` at 256 bits had a median 27 to 30 times its best in each of three JVMs
+  of that run, and passed. The gate now fails a row by a low median alone (`VARKA-680.md` 3.3, rule
+  9). The sweep found the cause in C2's long first compile of the kernel's loop, which a session with
+  the kernel warm-up off pays (9.1), so the gate now runs with the warm-up on (9.2). No run has shown
+  the row passing yet.

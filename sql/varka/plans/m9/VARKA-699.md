@@ -38,6 +38,18 @@ the microseconds alone at 512; of the clock fields, the win is the second's alon
 there). The narrow choice is a tie, so 5.5's follow-up falls. Parts k and l have no default to win;
 the rule's order is R3, then R4, and the times favour R4.
 
+*1 January 2027, the owner's word:* R2, R3 and R4 are not built in milestone 9. They are row 878 of
+milestone 10. This replaces, for milestone 9, what the answers above say of those forms. The reason
+is the 27 comparisons of `VARKA-662-PARTS.md` 11: Spark's form won 22 and tied 5. Parts i to l, o to
+q and t are row 878's, and their sheets, 5.9 to 5.12, 5.15 to 5.17 and 5.20, stay here as its plan.
+A column that arrives as epoch nanoseconds, parts i and o, goes with them: it is R2.
+
+Row 699 keeps what is of Spark's own form: the built parts, a, a2, b to h and n, and two that are
+not built, m and s. Neither needs a conversion. Part m waited for j only for the sign form of the
+conversions' window guards, which goes to row 878. Part s brings the option `nanosForm` itself, with
+`AUTO`, `PARTS` and `SCALAR`, and row 878 adds its values. The default of `longDivide` at two lanes,
+which 5.17 gives to part q, is row 699's too.
+
 ## 2. The admission check, done
 
 Read in this checkout. Nothing was run on a JVM; what only a JVM can say is in 2.5.
@@ -294,7 +306,7 @@ kind of kernel does until part m, and after:
 | :--- | :--- | :--- |
 | loads, stores, the cast to microseconds, the hashes | no mask: as at other widths | the same |
 | the conversions | fuse, with the division's mask in Java | no mask, after part n |
-| `hour`, `extract(SECOND)` | as the microsecond type's: they fuse, with the division's mask in Java. `minute` and `second` decline without AVX512DQ, by the reason that exists (`TWO_LANE_MINUTE_REASON`) | no mask; the refusal stays until it is measured again |
+| `hour`, `extract(SECOND)` | as the microsecond type's: they fuse, with the division's mask in Java. `minute` and `second` declined without AVX512DQ | no mask: `hour`, `minute` and `second` fuse, the last two not under a fixed offset (5.14) |
 | a filter over nanosecond columns | refused by the rule that exists, `TWO_LANE_CONDITION` | comparisons as sign words and null tests as bitmap words: fuses under `nanosTwoLanes=SIGN` |
 | `greatest`, `least`, `IF` and `CASE` | fuse, with masks in Java, as the microsecond timestamps' do | a comparison's sign picks by `and` and `xor` |
 | anything with a window guard | the entry declines at compile, with a reason that names this row | the window's sign form of `VARKA-662.md` 4.3 |
@@ -353,6 +365,10 @@ Changed: the places of 2.4, each in the part that needs it.
 
 Counted lines are estimates; each part is under 1000 and stops to split at 900.
 
+*1 January 2027:* parts i to l, o to q and t, 4,900 lines by this table, are row 878's, in milestone
+10, and none of them starts before milestone 9 closes, whatever "can start now" says. Part m now
+waits for e alone, which is built, and s for m (section 1).
+
 | part | what | lines | after | waits for a timing | can start now |
 | :--- | :--- | ---: | :--- | :--- | :--- |
 | a | the struct in: two inputs, null tests, the casts to microseconds and `DATE` | 850 | - | no | **yes** |
@@ -405,7 +421,7 @@ files and `census.tsv`.
 | k | `nanosForm=SECONDS` works | as j | none until p | bytes: pinned arms | the `...Seconds` loops |
 | l | `nanosForm=DAYS` works | as j | none until p | bytes: pinned arms | the `...Days` loops |
 | m | `nanosTwoLanes`, `AUTO`: `SIGN` on x86 at two long lanes, else `MASK` | `MASK`, `SIGN` | none until p | bytes: pinned arms; two proof files | `lessSign`, `choose`, `bitsOf` of `NanosFormsState` |
-| n | `longDivide`, `CORRECTED` | `HALF_FIRST` | none until p | bytes: pinned arms; `long_divide.smt2` | `ClockFields.quotient` |
+| n | `longDivide`, `CORRECTED`; `AUTO` since its reading (5.14) | `CORRECTED`, `HALF_FIRST` | 5.14 | bytes: pinned arms; `long_divide.smt2` | `ClockFields.quotient` |
 | o | `nanosForm=ONE_LONG`, for an arriving column alone; the default there | `ONE_LONG` | none until p | bytes: pinned arms | the `...FromOneLong` and `...OneLong` loops |
 | p | none | core | its own, below | the results files | none |
 | q | `AUTO` of `nanosForm`, and of `longDivide`, by class and width | all of them | part p's class again, with the forms of r and s | bytes, audit, coverage | none |
@@ -764,6 +780,75 @@ and a million random values; at two, four and eight lanes; the allocation test f
 for each divisor, in `long_divide.smt2`. **Done when** the default moved no byte and no mask is left
 in the option's loops.
 
+**The default at two lanes** (1 January 2027, on `varka-699h-half-first-default`). Two runs on the
+EPYC 7763 at 128 bits timed the microsecond fields with `HALF_FIRST`, and one had timed them with
+`CORRECTED`; `results/VARKA-699-half-first-128bit.txt` has every section. ns a row, Spark's row path
+and then Varka:
+
+| section | `CORRECTED` | `HALF_FIRST` | again |
+| :--- | ---: | ---: | ---: |
+| `hour(ts)`, UTC | 62.2, 70.0 | 65.9, 18.2 | 71.2, 17.1 |
+| `hour(ts)`, `+01:00` | 63.7, 95.8 | 61.9, 47.3 | 65.5, 54.2 |
+| the same, one row in ten null | 61.5, 116.5 | 60.5, 66.8 | 64.4, 68.7 |
+| `hour(ntz)` | 60.9, 68.0 | 63.8, 12.6 | 64.5, 12.5 |
+| `extract(SECOND FROM ts)`, Los Angeles | 92.7, 140.4 | 92.1, 93.7 | 98.0, 95.5 |
+| `extract(SECOND FROM ntz)` | 67.6, 152.3 | 70.8, 95.4 | 70.9, 97.3 |
+| `minute(t)` of a `TIME` | 44.4, 60.5 | 44.0, 11.8 | 43.7, 11.2 |
+
+`longDivide` gets a third value, `AUTO`, which is the default. `VarkaDivisionLowering.longDivideForm`
+resolves it where a kernel is emitted, as `wideForm` does for `wideConversionForm`: `HALF_FIRST` at
+two baked long lanes where the level is below AVX512DQ's or unknown, `CORRECTED` elsewhere. A named
+form wins. An x86 session at 128 bits without AVX512DQ has the unknown level, so that level counts.
+
+- **AVX2 at 256 bits** would be one constant, `AUTO_HALF_FIRST_MAX_LANES`, 2 to 4. No run has timed
+  `HALF_FIRST` there. On Arm the one run drew a Neoverse V3, which has no run with `CORRECTED`.
+- **One long lane,** which takes `-XX:MaxVectorSize=8`, bakes no count and keeps `CORRECTED`. So
+  `minute` and `second` of a timestamp still decline there, as under an explicit `CORRECTED`, by
+  `TWO_LANE_MINUTE_REASON`. The compiler asks `halfFirstAtTwoLanes` of the width that the plan
+  carries, not of its own JVM's, so that the driver and the executors decline alike.
+
+*What the division's masks had sent to the row path.* All are for an x86 host of two long lanes
+without AVX512DQ. A kept decline is settled by one run of the class named, with
+`-XX:MaxVectorSize=16 -Dspark.sql.codegen.varka.declineTwoLaneConditions=false`.
+
+| declined | its reason now | so | the run |
+| :--- | :--- | :--- | :--- |
+| `minute`, `second` of a timestamp, those of 7 to 9 digits too | gone: the steps of `hour`, which won, and the division by 60 that `minute` of a `TIME` has | lifted, by that inference | `VarkaTimestampFieldsBaselineBenchmark`, `VarkaTimestampNanosFieldsBaselineBenchmark`, the refusal on |
+| the same of a `TIMESTAMP` in a zone of one offset other than zero | the guard of the sum is a mask, with which `hour` loses over nulls | kept, never timed with `HALF_FIRST` | `VarkaTimestampFieldsBaselineBenchmark`, its sections under `+01:00` |
+| `time_bucket` by a part of a day or whole days | half gone: a checked difference, whose test is a mask, stays | kept | `VarkaTimestampFieldsBaselineBenchmark`, `VarkaTimestampNtzArithmeticBaselineBenchmark` |
+| `time_bucket` by months from an origin with a time of day; `date_trunc` under a day | the measurement was `time_bucket`'s | kept | no section of the first; `VarkaTimestampZoneFunctionsBaselineBenchmark` has `HOUR` |
+| `unix_seconds`, `unix_millis` | gone | kept, never timed | `VarkaTimestampBaselineBenchmark` |
+| `timestamp_nanos` | gone | kept, never timed | `VarkaTimestampNanosBaselineBenchmark` |
+| `CAST(ts AS BIGINT)` | gone; a narrower type's range guard is a mask | kept, never timed | `VarkaTimestampCastsBaselineBenchmark` |
+| a cast to a `TIME` of fewer digits, `dt / 24`, `CAST(dt AS INTERVAL HOUR)` | measured with the division's masks | kept | `VarkaTimestampNtzFieldsBaselineBenchmark`, `VarkaDayTimeIntervalBaselineBenchmark` |
+| `months_between` | its rounding has masks of its own | kept | none needed |
+
+`extract(SECOND)` of a microsecond timestamp fused and now declines there. That replaces the branch
+`varka-689n-settled-declines`, whose other two declines, `minute` and `second` of a `TIME`, the
+default makes needless. That of 7 to 9 digits still fuses, and no run has timed it at 128 bits.
+
+*Why two sections still lose.*
+
+- **`extract(SECOND)`** divides as often as `hour`, and `hour(ntz)` takes 12.6 ns. The rest, over 80
+  ns, is the store: `VarkaBodyEmitter.emitInterleavedStore` makes the 16-byte slots of a
+  `DECIMAL(8, 6)` by two `rearrange` calls of two vectors each, which C2 does not lower at two lanes
+  of an EPYC 7763 (`skills/vector-api-and-width.md`), and `selectFrom`, the other form, neither. It
+  needs a store with no such call: at two lanes a slot is one value and its sign, so two scalar
+  stores a row are the first to try.
+- **`+01:00`.** `VarkaZoneCompiler.plusMicros` puts a `GuardedRange` under the sum, which refuses a
+  value within a day of a long's ends. Its test is a mask. The guard and the sum cost 29 ns without
+  nulls and 51 with them, over the same field under UTC. It needs the guard by sign of the branch
+  `varka-689m-maskless-guards`. `hour` stays, as it gains without nulls. `minute` and `second`
+  divide once more and were not timed, so they decline by `TWO_LANE_FIXED_ZONE_MINUTE_REASON`. The
+  run that would lift it is `VarkaTimestampFieldsBaselineBenchmark` with the two flags above, if
+  both win under `+01:00` with nulls and without.
+
+*What a faster form would change.* `vechrono` measures clock fields made with no divide, conversion
+or mask (`ClockForms`, on its branch `vechrono-clock-halves`): products of 32-bit halves, or one
+product of doubles, for the field and not for the quotient. Taken here, they would be a lowering of
+the whole field, `hour` to `second`, chosen beside `longDivide`. They would make these kernels
+faster, and neither the decimal store nor the guard.
+
 ### 5.15 Part o: epoch nanoseconds as they are
 
 **Branch:** `varka-699o-one-long` from master after 699e, 699g, 699i and 699j merged.
@@ -799,7 +884,7 @@ part p first runs again with the forms r and s added.
 `AUTO` becomes the rule's table, `default` lines by class and width; where one default is named, the
 AVX-512 reading decides. The reason in the option's table becomes `MACHINE`. The kernels are then
 held to the study: a default that runs slower than R1 there by more than the band of 1.3 goes back
-to R1, with the row in the outcome. `longDivide` takes its default at two lanes from part p.
+to R1, with the row in the outcome. `longDivide` has its default at two lanes already (5.14).
 
 ### 5.18 Part r: R2 over Spark's parts
 
@@ -859,7 +944,8 @@ under 1.3 is a tie, as in `VARKA-662.md` 4.10.
    is read through `ArrowUtils`, and part b's round trip fails on a change.
 5. **The numbers come late or say little.** Parts a to p stand without them, on R1.
 6. **R3 and R4 may win nothing.** They are built by the owner's answer, and then stay as arms: about
-   1,550 lines and two configurations of the matrix.
+   1,550 lines and two configurations of the matrix. *1 January 2027:* it came true before they were
+   built: neither is a default anywhere, and they moved to row 878 of milestone 10.
 
 **For the owner:** nothing. What was open is settled here by the record or by the rule in force: the
 second word is not checked (3.1), the choices fuse at two lanes before they are measured (3.8), R4's
@@ -870,6 +956,9 @@ known (3.9), which is his answer of 28 November 2026.
 
 Parts a and n, then b, d, f, g, h and i together, then c and e; j when 662d is in; then k, l, m and
 o, then p. After 662e: r and s, then q, then t.
+
+*1 January 2027:* row 699 goes on with m, then s, and its measurement. Row 878 takes j, then l
+before k, with i and o beside them, then p, q and t.
 
 **What rows 673, 674 and 675 need, so that they start early.** Their lines say "rows 662 and 699
 first". They need one or two parts of it:
@@ -890,4 +979,11 @@ so.
 
 ## 9. Outcome
 
-Parts a, a2, b, n, d, g, f, h, c and e are built; section 5 records each beside its plan. Nothing is measured.
+Parts a, a2, b, n, d, g, f, h, c and e are built; section 5 records each beside its plan. Batch 6's
+first readings of them are in `VARKA-673.md`, `VARKA-674.md` and `VARKA-675.md`. Part n's form is
+measured at 128 bits and is the default at two long lanes on x86 without AVX512DQ (5.14).
+
+*1 January 2027:* left in this row are parts m and s, and the rest of the results of row 655's four
+nanosecond classes. Of those results, with the kernels in, the class that reads no zone lacks its
+run at 256 bits, and the fields and the casts theirs at 128. The three other forms are row 878's (section 1). Predictions 1, 5 and 6, and 3 for R1, are scored with this row; 2, 4 and the
+rest of 3 with row 878.

@@ -289,6 +289,11 @@ whose provenance lacks the second. Three things follow from 4.2 and are meant:
 merges this branch with the runs named in its description; a tie or a loss closes it, and the
 masked step stays. They won.
 
+**No decline of its own for the long division.** The branch `varka-689n-settled-declines`, which sent
+`minute` and `second` of a `TIME` and `extract(SECOND)` of a timestamp to the row path, is replaced
+by `varka-699h-half-first-default`: the first two win there now, and it takes the third
+(`VARKA-699.md` 5.14).
+
 ## 1. What this row is
 
 **The row's text** (`sql/varka/plans/m9/PLAN.md`, section 3). "Zone steps at two lanes.
@@ -2562,6 +2567,29 @@ workflow.
 *To be written when the row closes: the four pull requests, the record's five lines with
 the section of each least ratio, the Arm reading, the UTC sections filed for the lead, and
 each prediction of section 7 scored.*
+
+**What batch 6's runs say, 1 January 2027** (run 53084804809, EPYC 7763, 128 bits, the refusals as a
+session has them, a `noop` sink; `results/VARKA-668-sections.txt`). This is no reading by 4.10: its
+runs lack the two options that one asks for, and there is one run.
+
+- `TO_LOCAL` and `EARLIER`, whose steps have no mask now, win where the rest of the kernel does:
+  `CAST(ts AS DATE)` at 2.4x to 2.6x the row path over a week and a year, `CAST(ntz AS TIMESTAMP)`
+  at 13.0x to 15.8x.
+- `FIXED` is the weak form. Under `+01:00` `CAST(ntz AS TIMESTAMP)` takes 48.3 ns a row, and 9.9 under
+  `America/Los_Angeles` over the same year. By its code
+  `VarkaZoneCompiler.plusMicros` guards the range of its operand, and a guard is a mask; no run has
+  timed the sum without it. `hour(ts)`, and with nulls `CAST(ts AS DATE)` and `CAST(d AS TIMESTAMP)`,
+  read slower than the row path there. `hour(ts)` does so under UTC too, where there is no sum: its
+  two divisions need a cure of their own.
+- **For the lead.** (a) Write the guard of `FIXED` with no mask, as the steps are, and time the two
+  casts again. (b) Refuse `FIXED`, as 4.10 would if a second run reads the same; it takes
+  `CAST(ntz AS TIMESTAMP)`, which wins, with them. Recommended: (a), and (b) if it does not win.
+  (a) is being built on the branch `varka-689m-maskless-guards`.
+- **The 14 forms that `varka-689k-two-lane-losses` refuses beyond the slow ones.** Three are timed:
+  `greatest(ntz, ntz2)`, `least(ntz, ntz2)` and `CASE WHEN ntz < ntz2 THEN ntz ELSE ntz2 END` win under
+  `noop`, and did before row 871's writer, so these files say nothing of what it gains. The gate read
+  their loss under `count` and `max`, where no run has the writer yet, so the refusal waits for a gate
+  run on a master that has it.
 
 ## 12. Seams with the plan written beside this one
 

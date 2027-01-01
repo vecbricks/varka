@@ -54,12 +54,10 @@ public final class Timestamps {
 
   /**
    * The labels of the entries that Varka may leave to the row path on an x86 host of two 64-bit
-   * lanes, where their kernels gain nothing: it refuses {@code minute} and {@code second} on a CPU
-   * without AVX512DQ, and the others on any.
+   * lanes, where their kernels gain nothing.
    */
-  static final Set<String> REFUSED_AT_TWO_LANES = Set.of("minute(ts)", "second(ts)",
-      "date_trunc('DAY', ts)", "date_trunc('HOUR', ts)", "ts + INTERVAL '1' DAY",
-      "ts + INTERVAL '1' MONTH", "ts < ts2");
+  static final Set<String> REFUSED_AT_TWO_LANES = Set.of("date_trunc('DAY', ts)",
+      "date_trunc('HOUR', ts)", "ts + INTERVAL '1' DAY", "ts + INTERVAL '1' MONTH", "ts < ts2");
 
   private Timestamps() {}
 }

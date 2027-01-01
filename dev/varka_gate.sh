@@ -39,8 +39,8 @@
 #             command line
 #             Every suite step runs with the memory sanitizer on (VARKA-263); quiet does not.
 #   quiet     the suites that measure the JIT rather than answers, VarkaAssemblySuite,
-#             VarkaWarmupEndToEndSuite, VarkaTierWitnessSuite and
-#             VarkaZoneFillAllocationSuite, at both widths, after the rest
+#             VarkaWarmupEndToEndSuite, VarkaNeverSlowerWarmupSuite, VarkaTierWitnessSuite
+#             and VarkaZoneFillAllocationSuite, at both widths, after the rest
 #   sweep     the opt-in exhaustive calendar sweeps (-Dvarka.sweep=true), both
 #             the scalar model's and the emitted kernel's, at the wide width; the year-month
 #             division's long sweep (VARKA-89, twelve minutes) is the nightly's alone
@@ -143,7 +143,7 @@ rm -f "$logdir"/*.status "$logdir"/*.secs
 suites_build="$logdir/suites-build"
 split="${VARKA_GATE_SPLIT:-3}"
 timing_suites=VarkaAssemblySuite,VarkaWarmupEndToEndSuite,VarkaTierWitnessSuite
-timing_suites+=,VarkaZoneFillAllocationSuite
+timing_suites+=,VarkaZoneFillAllocationSuite,VarkaNeverSlowerWarmupSuite
 suites=(dev/varka_matrix.sh --defaults --skip-build --build-dir "$suites_build")
 
 if selected_has compile; then

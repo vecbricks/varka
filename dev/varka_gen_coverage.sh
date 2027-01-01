@@ -90,7 +90,8 @@ if [ "$run" = 1 ]; then
   agent+=",inclnolocationclasses=true,classdumpdir=$OUT/classes,includes=$includes"
   start=$(date +%s)
   dev/varka_matrix.sh --defaults --out "$OUT/matrix" --split "$split" -j "$jobs" \
-    --skip-suites VarkaAssemblySuite,VarkaWarmupEndToEndSuite --jvm-arg "$agent"
+    --skip-suites VarkaAssemblySuite,VarkaWarmupEndToEndSuite,VarkaNeverSlowerWarmupSuite \
+    --jvm-arg "$agent"
   status=$?
   echo "varka_gen_coverage: the suites took $(( $(date +%s) - start )) s, exit status $status"
 fi

@@ -845,7 +845,9 @@ class VarkaEmitterBudgetSuite extends VarkaEmitterTestBase with VarkaOwnJvm {
     // AVX-512, and the magic-number form where they do not, as at AVX2.
     for (d <- Seq(60L, 1000L, -7L)) {
       val converting = ops(LaneType.LONG, d, VarkaMatrix.base.withUseAVX(3))
-      val magic = ops(LaneType.LONG, d, VarkaMatrix.base.withUseAVX(2))
+      // The form is named: by default a JVM of two long lanes takes the one of thirteen.
+      val magic = ops(LaneType.LONG, d, VarkaMatrix.base.withUseAVX(2)
+        .withLongDivide(VarkaEmitOptions.LongDivide.CORRECTED))
       assert(magic > converting, s"/$d: the magic form should be the larger")
       val weight = VarkaEmitBudget.weightOf(division(LaneType.LONG, d))
       assert(weight === magic,

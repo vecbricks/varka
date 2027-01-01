@@ -346,3 +346,9 @@ A pair run takes no JVM option, so at 128 bits `VarkaIntegralCastBaselineBenchma
 commits, on the EPYC 7763, with `-XX:MaxVectorSize=16`. The six runs on the EPYC 7763 above are
 better dispatched after the fix is merged. No class times a filter that keeps rows with a null, so
 the third way of 3.3 has tests and no reading.
+
+**The long lane at 128 bits after the change, 1 January 2027.** Batch 6's head `4e2032e1326`, run
+53090909205, an EPYC 7763: `VarkaTwoLaneLongBenchmark-jdk25-runner-epyc7763-128bit-results.txt`, one
+run. No section that a kernel serves reads slower than the row path. The comparison of two `DOUBLE`
+columns as an output is level with it. The filters of one comparison are the row path's at this width; one of
+them, the same plan on both sides, reads 77 ms against 110, so a single run is no finer than that.

@@ -692,6 +692,27 @@ same rows, three new coverage rows and the golden corpus are skipped at 128 bits
 `chainCapLongBits=128`, `isa=w128` and `isa=arm`. A skip the new rows need under `cse=false` follows
 the first matrix run.
 
+**G7's reading, 1 January 2027.** Batch 6's head `4e2032e1326` on an EPYC 7763: run 53084777882 at 256
+bits and 53084804809 at 128. The files are
+`VarkaTimestampArithmeticBaselineBenchmark-jdk25-runner-epyc7763-kernels-results.txt` and its
+`-kernels-128bit-` companion; the same names without `-kernels` are the times before, on the head of
+#2371. `results/VARKA-668-sections.txt` has every section.
+
+- **At 256 bits the bar is met** by every section but two: under `America/Los_Angeles` the `TIMESTAMP`
+  sections run at 7.1x to 45.0x the row path, and under UTC and `+01:00` at 8.6x to 9.6x.
+- **The two that miss** are `timestampadd(MONTH, q, ts)`, with and without nulls. Its sums pass 2100,
+  where a zone's table ends, so the row path answers every batch. With `k` in place of `q` a kernel
+  answers, at 8.3x and 8.1x.
+- **At 128 bits one section reads slower,** on one run: `timestampdiff(MONTH, ts, ts2)` with one row in
+  ten null. Its kernel compares and blends on the long lane, which C2 compiles at no two lanes of x86.
+  With no nulls it wins. Twenty sections are the row path's by name there.
+
+Predictions of 6.1: 1, yes. 2, yes. 3, no: `ts + dt` serves its batches at 17.2x and 16.6x, and
+the sums and counts by months are slower. 4: the day's sums no longer decline and run at 24.7x and
+20.7x; the month's do, and are not slower than the row path, so the refused batch costs nothing seen.
+
+Owed: a second run at 128 bits.
+
 ## 10. Questions for the owner or the lead
 
 1. **The chain cap for trees that mix lanes.** `timestampdiff` by months (about 24 deep) and

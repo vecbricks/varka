@@ -692,6 +692,8 @@ for the years 1677 to 2262 and answers on the row path outside them. The rule th
 holds over the type's whole range no longer binds these two types; the census rule above stands,
 a layout is no census type. How the census marks a cell whose default arm is the one long is for
 row 699's plan to say.
+*1 January 2027:* no cell needs the mark in milestone 9: the one long is no default anywhere, and
+its kernels are row 878 of milestone 10.
 
 **Where the precision and the one long meet.** In the two words a precision changes no word.
 In "One long at the column's precision" the long's unit is 10 to the power 9 minus `p`

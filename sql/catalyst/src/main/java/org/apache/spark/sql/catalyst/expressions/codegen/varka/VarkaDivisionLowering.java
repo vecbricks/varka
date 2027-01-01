@@ -38,10 +38,11 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.
  * exact over what the node admits: the multiply-high through 64-bit lanes at the int lane, the
  * conversion through double lanes, the magic-number floor at the long lane on a host whose
  * converts do not become instructions, or the form with neither a convert nor a mask where
- * {@link VarkaEmitOptions#longDivide} asks for it. At the int lane that is the whole lane; at the
- * long lane it is a dividend under {@code ConstDivide.EXACT_DIVIDEND_BOUND}, which the node
- * states and its caller proves ({@link ConstDivide}'s javadoc). Every form's quotient is exact
- * over that domain, which is why none of them is followed by a carry, a guard or an overflow mask.
+ * {@link #longDivideForm} names it, by default at two long lanes on such a host. At the int lane
+ * that is the whole lane; at the long lane it is a dividend under
+ * {@code ConstDivide.EXACT_DIVIDEND_BOUND}, which the node states and its caller proves
+ * ({@link ConstDivide}'s javadoc). Every form's quotient is exact over that domain, which is why
+ * none of them is followed by a carry, a guard or an overflow mask.
  */
 final class VarkaDivisionLowering {
 
@@ -372,8 +373,50 @@ final class VarkaDivisionLowering {
   }
 
   /**
+   * The most baked long lanes at which {@link LongDivide#AUTO} takes the form with no mask and no
+   * convert. Four would give an AVX2 host's 256-bit kernels the form as well.
+   */
+  static final int AUTO_HALF_FIRST_MAX_LANES = 2;
+
+  /**
+   * The form {@code options} take, {@link LongDivide#AUTO} resolved: {@code HALF_FIRST} at up to
+   * {@link #AUTO_HALF_FIRST_MAX_LANES} baked long lanes where a long's conversion to a double is no
+   * instruction, and {@code CORRECTED} elsewhere. Any other value is itself. The unknown level
+   * counts as such a host's, since a session on x86 without AVX512DQ has it at 128 bits. An Arm
+   * host whose features were read has level 3 and keeps the converts. On the EPYC 7763 at 128 bits
+   * {@code hour} of a timestamp takes 18 ns a row with {@code HALF_FIRST} and 70 with {@code
+   * CORRECTED}. The count is {@link Lane#emitLanes} of the options alone, so it honours {@code
+   * lanesOverride}; where no long lane count is baked, one lane among those, the form is {@code
+   * CORRECTED}.
+   */
+  static LongDivide longDivideForm(VarkaEmitOptions options) {
+    LongDivide form = options.longDivide();
+    if (form != LongDivide.AUTO) {
+      return form;
+    }
+    int lanes = Lane.emitLanes(options, Lane.LONG);
+    return lanes != 0 && lanes <= AUTO_HALF_FIRST_MAX_LANES
+        && (options.convertsFallBack() || options.levelUnknown())
+        ? LongDivide.HALF_FIRST : LongDivide.CORRECTED;
+  }
+
+  /**
+   * Whether a host whose 64-bit masks and conversions both fall back, x86 at two long lanes or
+   * fewer without AVX512DQ, divides with no mask under {@code options}. The compiler asks it only
+   * there, to decide whether {@code minute} and {@code second} of a timestamp decline. The lanes
+   * are the planning host's, from the width the plan carries
+   * ({@link VarkaEmitOptions#pinnedLongBits}), and two where it carries none: never this JVM's own,
+   * or a driver and an executor of other widths would classify one entry differently.
+   */
+  static boolean halfFirstAtTwoLanes(VarkaEmitOptions options) {
+    int bits = options.pinnedLongBits();
+    int lanes = bits == Long.SIZE ? 1 : 2;
+    return longDivideForm(options.withLanesOverride(lanes)) == LongDivide.HALF_FIRST;
+  }
+
+  /**
    * Whether this division takes the form that corrects its rounding before the divide: at the long
-   * lane, where {@link VarkaEmitOptions#longDivide} asks for it, for a divisor of at least 2 and
+   * lane, where {@link #longDivideForm} names it, for a divisor of at least 2 and
    * under {@code 2^52} in magnitude, which the proof needs. A larger divisor's quotient is zero
    * over the whole domain; it keeps the form the host's level chooses. The emission and
    * {@code Slots.plan} both ask here, so they cannot disagree.
@@ -383,7 +426,7 @@ final class VarkaDivisionLowering {
    */
   static boolean takesHalfFirst(Analysis analysis, ConstDivide n) {
     long magnitude = Math.abs(n.divisor());
-    return analysis.options.longDivide() == LongDivide.HALF_FIRST
+    return longDivideForm(analysis.options) == LongDivide.HALF_FIRST
         && analysis.laneOf(n) == Lane.LONG
         && magnitude >= 2 && magnitude < ConstDivide.EXACT_DIVIDEND_BOUND;
   }

@@ -27,6 +27,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 
@@ -37,7 +38,11 @@ import scala.jdk.javaapi.CollectionConverters;
 import org.apache.spark.benchmark.Benchmark;
 import org.apache.spark.rdd.RDD;
 import org.apache.spark.sql.SparkSession;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitterTestSupport;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaHostIsa;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaKernelWarmth;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaKernelWarmup;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaShapeCache;
 import org.apache.spark.sql.execution.QueryExecution;
 import org.apache.spark.sql.execution.SparkPlan;
 import org.apache.spark.sql.execution.VarkaCoverageDifferentialSuite$;
@@ -66,8 +71,15 @@ import org.apache.spark.storage.RDDInfo;
  *
  * <p>A row is tried on the {@link Values#WIDE} table first. One that raises there, or whose kernel
  * hands a batch to the row path, is tried on {@link Values#NARROW}, which holds only small values
- * above zero, as the domains of {@code make_date} or a cast to {@code TINYINT} need. A table is
- * dropped before the next is cached, so that one at a time is in memory.
+ * above zero, as the domains of {@code make_date} or a cast to {@code TINYINT} need. The
+ * casts of {@link #SMALL_TIMES} are tried on {@link Values#TINY} after that. A table is dropped
+ * before the next is cached, so that one at a time is in memory.
+ *
+ * <p>The kernel warm-up is on, as it is by default: a new kernel's batches take the row path until
+ * C2 has compiled it. A row is therefore timed only once the warm-ups its query starts have ended
+ * ({@link #planWarmed}). With the warm-up off the timed batches themselves get a kernel compiled,
+ * which can take many seconds. The {@code run} line says which of the two a run was, since their
+ * times do not compare.
  *
  * <p>Properties, each empty by default:
  * <ul>
@@ -78,7 +90,9 @@ import org.apache.spark.storage.RDDInfo;
  *       suspects} prints;</li>
  *   <li>{@code -Dvarka.neverSlower.plant=<sql>} exchanges the arms of one row under
  *       {@link Consumer#COUNT}, so that a row its kernel wins reads as one it loses: the check
- *       that the gate fails.</li>
+ *       that the gate fails;</li>
+ *   <li>{@code -Dvarka.neverSlower.warmup=off} times the kernels without their warm-up, for a
+ *       comparison; {@code on} is the default.</li>
  * </ul>
  */
 public class VarkaNeverSlowerBenchmark extends VarkaSqlBenchmarkBase {
@@ -86,15 +100,36 @@ public class VarkaNeverSlowerBenchmark extends VarkaSqlBenchmarkBase {
   /** The rows whose kernel handed a batch of an earlier table back in this run. */
   private final Set<Row> fellBack = new HashSet<>();
 
+  /**
+   * The casts that are tried on {@link Values#TINY}. The list is closed: a kernel that begins to
+   * hand back batches of ordinary days must fail, and not be timed on the one day of that table.
+   */
+  static final List<String> SMALL_TIMES = List.of(
+      "CAST(t AS TINYINT)", "CAST(t AS SMALLINT)", "CAST(ts AS INT)", "CAST(ts AS SMALLINT)",
+      "CAST(ts AS DOUBLE)", "CAST(ts AS FLOAT)");
+
   /** The rows of the table each query reads. */
   private static final int NUM_ROWS = 1_000_000;
 
-  /** How long an arm runs before it is timed: C2 compiles a new kernel well within it. */
+  /**
+   * How long an arm runs before it is timed. Spark's generated code is compiled within it. So is
+   * a kernel, if its own warm-up is off; one that C2 compiles later then has a slow median beside
+   * a fast best, which the gate fails.
+   */
   private static final long WARM_UP_NANOS = 1_000_000_000L;
 
   /** The runs of each arm that are timed: at least this many, over at least this long in all. */
   private static final int MIN_RUNS = 7;
   private static final long MIN_TIMED_NANOS = 2_000_000_000L;
+
+  /** How long to wait for a kernel's warm-up, which gives up by itself after a minute. */
+  private static final long WARM_UP_WAIT_MILLIS = 120_000L;
+
+  /**
+   * The runs of a query at most until one starts no warm-up. A node's kernel can start its own only
+   * once the node below it sends the batches of a compiled one.
+   */
+  private static final int MAX_WARM_UP_RUNS = 8;
 
   /**
    * What reads a row's values. {@code COUNT} counts the query's rows, so each has to exist as a
@@ -218,16 +253,21 @@ public class VarkaNeverSlowerBenchmark extends VarkaSqlBenchmarkBase {
   // ---------------------------------------------------------------------------------------
 
   /**
-   * The two sets of values. {@code WIDE}: numbers of both signs and ordinary size, none of them
+   * The three sets of values. {@code WIDE}: numbers of both signs and ordinary size, none of them
    * zero, since the integers and the floating columns divide; times over the whole day.
    * {@code NARROW}: numbers from 1, at most 7 for the {@code INT}, which is a month, a bit's
    * number and a count of days in turn, and small enough that the product of two DECIMAL(38, 2)
    * fits its type; times from six in the morning to six in the evening, so that no sum of an hour
-   * leaves the day.
+   * leaves the day. {@code TINY}: the numbers of {@code NARROW}, times in the first 127 seconds of
+   * the day, and no day but the first of 1970, so that the seconds of {@code t} and of {@code ts}
+   * both fit a {@code TINYINT}. Of {@link #SMALL_TIMES}, which need it, those to an integer raise
+   * past its range, and those to a floating type have a kernel that hands a batch with a value
+   * past the year 2041 back on a CPU without AVX-512.
    */
   enum Values {
-    WIDE(1000, 1_000_000, 60, 150, 1200, 10_000_000_000_000L, 0, 86_400),
-    NARROW(7, 100, 7, 100, 100, 100_000_000L, 21_600, 43_200);
+    WIDE(1000, 1_000_000, 60, 150, 1200, 10_000_000_000_000L, 29_220, 0, 86_400),
+    NARROW(7, 100, 7, 100, 100, 100_000_000L, 29_220, 21_600, 43_200),
+    TINY(7, 100, 7, 100, 100, 100_000_000L, 1, 0, 127);
 
     private final int ints;
     private final int longs;
@@ -235,17 +275,19 @@ public class VarkaNeverSlowerBenchmark extends VarkaSqlBenchmarkBase {
     private final int shorts;
     private final int months;
     private final long micros;
+    private final int days;
     private final int firstSecond;
     private final int seconds;
 
-    Values(int ints, int longs, int bytes, int shorts, int months, long micros, int firstSecond,
-        int seconds) {
+    Values(int ints, int longs, int bytes, int shorts, int months, long micros, int days,
+        int firstSecond, int seconds) {
       this.ints = ints;
       this.longs = longs;
       this.bytes = bytes;
       this.shorts = shorts;
       this.months = months;
       this.micros = micros;
+      this.days = days;
       this.firstSecond = firstSecond;
       this.seconds = seconds;
     }
@@ -257,8 +299,8 @@ public class VarkaNeverSlowerBenchmark extends VarkaSqlBenchmarkBase {
     /** An integer from 1 to {@code limit}, of either sign in {@code WIDE}, by the seed. */
     private String number(int seed, long limit) {
       String magnitude = "(pmod(xxhash64(id, " + seed + "), " + limit + "L) + 1)";
-      return this == NARROW ? magnitude
-          : magnitude + " * if(pmod(hash(id, " + seed + "), 2) = 0, 1, -1)";
+      return this == WIDE ? magnitude + " * if(pmod(hash(id, " + seed + "), 2) = 0, 1, -1)"
+          : magnitude;
     }
 
     private String time(int seed) {
@@ -266,8 +308,9 @@ public class VarkaNeverSlowerBenchmark extends VarkaSqlBenchmarkBase {
           + ")) * 1000000L + pmod(hash(id, " + (seed + 1) + "), 1000000))";
     }
 
-    private static String day(int seed) {
-      return "date_from_unix_date(pmod(hash(id, " + seed + "), 29220))";
+    /** A day of the first {@code days} from the first of 1970 on, by the seed. */
+    private String day(int seed) {
+      return "date_from_unix_date(pmod(hash(id, " + seed + "), " + days + "))";
     }
 
     private String interval(int seed) {
@@ -286,8 +329,8 @@ public class VarkaNeverSlowerBenchmark extends VarkaSqlBenchmarkBase {
   /** The columns drawn from the row's id, none null. */
   private static List<Column> drawn(Values v) {
     return List.of(
-        column("d", Values.day(1)),
-        column("d2", Values.day(2)),
+        column("d", v.day(1)),
+        column("d2", v.day(2)),
         column("i", "CAST(" + v.number(3, v.ints) + " AS INT)"),
         column("ym", "make_ym_interval(0, CAST(" + v.number(4, v.months) + " AS INT))"),
         column("l", v.number(5, v.longs)),
@@ -368,8 +411,11 @@ public class VarkaNeverSlowerBenchmark extends VarkaSqlBenchmarkBase {
   // One row
   // ---------------------------------------------------------------------------------------
 
-  /** What ran on the varka on arm, as {@code dev/varka_never_slower.py} names it. */
-  enum Status { KERNEL, DECLINED, FALLBACK, ERROR }
+  /**
+   * What ran on the varka on arm, as {@code dev/varka_never_slower.py} names it. {@code COLD}: no
+   * warm-up got the kernel compiled, so a time would be of uncompiled code.
+   */
+  enum Status { KERNEL, DECLINED, FALLBACK, ERROR, COLD }
 
   /**
    * One query planned once on one session, and run once: what ran, its plan's class, the batches
@@ -408,6 +454,82 @@ public class VarkaNeverSlowerBenchmark extends VarkaSqlBenchmarkBase {
       return new Planned(Status.ERROR, "-", 0, 0, Optional.empty(),
           String.valueOf(e.getMessage()).lines().findFirst().orElse(""));
     }
+  }
+
+  /**
+   * {@link #plan} with the kernel warm-up on. The first run of a new kernel takes the row path and
+   * starts the kernel's warm-up, so the query is planned and run again until a run starts none;
+   * that run's plan, whose counts hold no batch of a warm-up, is the one to time.
+   *
+   * <p>A row whose kernel serves every batch, but uncompiled, is {@code COLD}: its warm-up took
+   * longer than {@code waitMillis}, gave up or failed. Nothing warms such a kernel again while its
+   * class is in the cache. The cache is therefore emptied after that row, and after one that
+   * another table may serve, or the next query of the same shape would be timed uncompiled.
+   */
+  static Planned planWarmed(SparkSession session, String query, long waitMillis) {
+    String uncompiled = "";
+    for (int k = 0; k < MAX_WARM_UP_RUNS; k++) {
+      Set<VarkaKernelWarmup.Outcome> before = new HashSet<>(VarkaKernelWarmup.recentOutcomes());
+      Planned planned = plan(session, query);
+      if (planned.status() == Status.ERROR) {
+        dropKernels();
+        return planned;
+      }
+      if (!awaitWarmUps(waitMillis)) {
+        return cold(planned, "its warm-up has not ended after " + waitMillis + " ms");
+      }
+      List<VarkaKernelWarmup.Outcome> ended = VarkaKernelWarmup.recentOutcomes().stream()
+          .filter(outcome -> !before.contains(outcome)).toList();
+      if (!ended.stream().allMatch(VarkaNeverSlowerBenchmark::warmed)) {
+        uncompiled = ended + "; " + VarkaKernelWarmup.lastReleaseJitState();
+      }
+      if (ended.isEmpty()) {
+        if (planned.status() == Status.KERNEL && !uncompiled.isEmpty()) {
+          return cold(planned, uncompiled);
+        }
+        if (planned.status() == Status.FALLBACK) {
+          dropKernels();
+        }
+        return planned;
+      }
+    }
+    return cold(plan(session, query), "each of " + MAX_WARM_UP_RUNS + " runs started a warm-up");
+  }
+
+  private static Planned cold(Planned planned, String why) {
+    dropKernels();
+    return new Planned(Status.COLD, planned.fusion(), 0, 0, Optional.empty(), why);
+  }
+
+  /**
+   * Empties the cache of emitted classes, which ends the warm-ups still running, and waits for
+   * their end: an outcome that came later would be read as the next row's.
+   */
+  private static void dropKernels() {
+    VarkaShapeCache.invalidateAll();
+    require(awaitWarmUps(WARM_UP_WAIT_MILLIS), "a warm-up runs on after its kernel was dropped");
+  }
+
+  private static boolean awaitWarmUps(long waitMillis) {
+    try {
+      return VarkaKernelWarmup.awaitIdle(waitMillis);
+    } catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+      throw new IllegalStateException(e);
+    }
+  }
+
+  /**
+   * Whether a warm-up left its kernel as good as compiled: C2 compiled it, or it allocates nothing
+   * uncompiled, so that there was nothing to wait for. The latter ends at the first probe. A
+   * warm-up that gave up had its whole time, and one whose kernel failed has no probe, since the
+   * calls before the first take every argument the later ones do.
+   */
+  static boolean warmed(VarkaKernelWarmup.Outcome outcome) {
+    return outcome.state() == VarkaKernelWarmth.State.COMPILED
+        || (outcome.firstProbeBytes() >= 0
+            && outcome.queuedNanos() + outcome.runNanos()
+                < TimeUnit.SECONDS.toNanos(VarkaEmitterTestSupport.warmupDeadlineSeconds()));
   }
 
   /** The fastest and the median of an arm's timed runs, in nanoseconds. */
@@ -484,9 +606,24 @@ public class VarkaNeverSlowerBenchmark extends VarkaSqlBenchmarkBase {
     session.conf().set(SQLConf.IN_MEMORY_PARTITION_PRUNING().key(), "false");
   }
 
-  private static SparkSession session(String name, boolean varkaEnabled) {
+  /** Whether the kernel warm-up is on, by the property {@code warmup}. */
+  static boolean kernelWarmUp(String asked) {
+    return switch (asked) {
+      case "", "on" -> true;
+      case "off" -> false;
+      default -> throw new IllegalArgumentException(
+          "varka.neverSlower.warmup is neither on nor off: " + asked);
+    };
+  }
+
+  /** The line that says what the run is: its vector width, its CPU and its kernel warm-up. */
+  static String runLine(long bits, String cpu, boolean warmUp) {
+    return "run\t" + bits + "\t" + cpu.strip() + "\t" + (warmUp ? "on" : "off");
+  }
+
+  private static SparkSession session(String name, boolean varkaEnabled, boolean warmUp) {
     SparkSession session =
-        VarkaArrowSessions.createSession(name, varkaEnabled, false, "local[1]");
+        VarkaArrowSessions.createSession(name, varkaEnabled, warmUp, "local[1]");
     clearSessions();
     configure(session);
     return session;
@@ -506,17 +643,22 @@ public class VarkaNeverSlowerBenchmark extends VarkaSqlBenchmarkBase {
     String plant = property("plant");
     require(plant.isEmpty() || all.stream().anyMatch(row -> row.sql().equals(plant)),
         "no row to plant in the coverage table or the compositions: " + plant);
+    boolean warmUp = kernelWarmUp(property("warmup"));
+    // A JVM that cannot warm runs its kernels as if the warm-up were off, and the run would lie.
+    require(!warmUp || VarkaKernelWarmup.canWarm(), "this JVM cannot warm a kernel");
     stopLeftoverSessions();
-    SparkSession rowPath = session("varka-never-slower-off", false);
-    SparkSession varka = session("varka-never-slower-on", true);
+    SparkSession rowPath = session("varka-never-slower-off", false, false);
+    SparkSession varka = session("varka-never-slower-on", true, warmUp);
     try {
-      note("run\t" + VarkaHostIsa.host().longBits() + "\t"
-          + Benchmark.getProcessorName().strip());
+      // What the session has and not what was asked: the gate's script compares the two.
+      boolean warms = Boolean.parseBoolean(
+          varka.conf().get(SQLConf.VARKA_WARMUP_ENABLED().key()));
+      note(runLine(VarkaHostIsa.host().longBits(), Benchmark.getProcessorName(), warms));
       Times floor = time(List.of(plan(varka, "SELECT 1 AS v").rdd().orElseThrow())).getFirst();
       note("floor\t" + floor.best() + "\t" + floor.median());
       for (Values values : Values.values()) {
         if (!rows.isEmpty()) {
-          rows = timeRows(rows, values, rowPath, varka, plant);
+          rows = timeRows(rows, values, rowPath, varka, warmUp, plant);
         }
       }
     } finally {
@@ -525,30 +667,40 @@ public class VarkaNeverSlowerBenchmark extends VarkaSqlBenchmarkBase {
     }
   }
 
+  /** Whether a row that the table of {@code values} does not serve is tried on the next one. */
+  static boolean triedAfter(Row row, Values values) {
+    return switch (values) {
+      case WIDE -> true;
+      case NARROW -> SMALL_TIMES.contains(row.sql());
+      case TINY -> false;
+    };
+  }
+
   /**
    * Times {@code rows} over the table of {@code values} and writes their lines.
    *
    * @return the rows to try on the next table, for which no line was written
    */
   private List<Row> timeRows(List<Row> rows, Values values, SparkSession rowPath,
-      SparkSession varka, String plant) {
+      SparkSession varka, boolean warmUp, String plant) {
     List<SparkSession> sessions = List.of(rowPath, varka);
     for (SparkSession session : sessions) {
       session.sql(tableSql(NUM_ROWS, values)).createOrReplaceTempView(values.view());
       VarkaArrowSessions.cache(session, values.view());
       requireInMemory(session);
     }
-    boolean last = values == Values.values()[Values.values().length - 1];
     var next = new ArrayList<Row>();
     for (Row row : rows) {
-      Planned planned = plan(varka, row.query(values.view()));
-      Planned baseline = plan(rowPath, row.query(values.view()));
+      String query = row.query(values.view());
+      Planned planned =
+          warmUp ? planWarmed(varka, query, WARM_UP_WAIT_MILLIS) : plan(varka, query);
+      Planned baseline = plan(rowPath, query);
       if (baseline.status() == Status.ERROR) {
         planned = baseline;
       }
       boolean unserved =
           planned.status() == Status.ERROR || planned.status() == Status.FALLBACK;
-      if (unserved && !last) {
+      if (unserved && triedAfter(row, values)) {
         if (planned.status() == Status.FALLBACK) {
           fellBack.add(row);
         }
@@ -558,6 +710,10 @@ public class VarkaNeverSlowerBenchmark extends VarkaSqlBenchmarkBase {
       if (planned.status() == Status.ERROR) {
         note("# " + row.sql() + " under " + row.consumer().word() + " raises: "
             + planned.error().replace('\t', ' '));
+      }
+      if (planned.status() == Status.COLD) {
+        note("# " + row.sql() + " under " + row.consumer().word() + " has no compiled kernel: "
+            + planned.error().replace('\t', ' ').replace('\n', ' '));
       }
       Optional<List<Times>> times = Optional.empty();
       if (planned.status() == Status.KERNEL) {

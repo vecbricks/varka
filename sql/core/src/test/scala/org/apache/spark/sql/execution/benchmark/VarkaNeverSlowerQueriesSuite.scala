@@ -24,6 +24,8 @@ import scala.jdk.CollectionConverters._
 import com.fasterxml.jackson.databind.ObjectMapper
 
 import org.apache.spark.sql.{QueryTest, SparkSession}
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.{VarkaEmitterTestSupport, VarkaHostIsa, VarkaKernelWarmup}
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaKernelWarmth.State
 import org.apache.spark.sql.catalyst.parser.CatalystSqlParser
 import org.apache.spark.sql.execution.VarkaSharedSessions
 import org.apache.spark.sql.execution.benchmark.VarkaNeverSlowerBenchmark.{Consumer, Planned, Row, Status, Times, Values}
@@ -52,7 +54,7 @@ class VarkaNeverSlowerQueriesSuite extends QueryTest with VarkaSharedSessions {
   private def plan(session: SparkSession, row: Row, values: Values): Planned =
     VarkaNeverSlowerBenchmark.plan(session, row.query(values.view()))
 
-  test("both tables hold every coverage column at its type, with nulls and values") {
+  test("every table holds every coverage column at its type, with nulls and values") {
     val columns = new ObjectMapper()
       .readTree(VarkaNeverSlowerBenchmark.varkaFile("coverage.json").toFile).get("columns")
     val types = columns.properties().asScala.map(e => e.getKey -> e.getValue.asText()).toSeq
@@ -71,7 +73,7 @@ class VarkaNeverSlowerQueriesSuite extends QueryTest with VarkaSharedSessions {
     }
   }
 
-  test("every row to time resolves on both tables") {
+  test("every row to time resolves on every table") {
     val all = VarkaNeverSlowerBenchmark.allRows().asScala
     assert(all.map(_.sql()).distinct.size === all.size)
     assert(all.exists(_.sql() == "(d < d2) AND (l < l2)"))
@@ -96,6 +98,34 @@ class VarkaNeverSlowerQueriesSuite extends QueryTest with VarkaSharedSessions {
     assert(plan(disabledSpark, month, Values.NARROW).status() === Status.DECLINED)
   }
 
+  test("the casts that only small times fit are timed on the last table") {
+    // These raise on the other two, so without the last table the gate cannot measure them.
+    // The other two are casts to a floating type, whose kernel hands back a batch with a value
+    // past the year 2041 below AVX-512.
+    val raising = Seq("CAST(t AS TINYINT)", "CAST(t AS SMALLINT)", "CAST(ts AS INT)",
+      "CAST(ts AS SMALLINT)")
+    val small = VarkaNeverSlowerBenchmark.SMALL_TIMES.asScala
+    val all = VarkaNeverSlowerBenchmark.underEach(VarkaNeverSlowerBenchmark.allRows()).asScala
+    val (casts, others) = all.partition(row => small.contains(row.sql()))
+    assert(casts.size === 2 * small.size)
+    assert(casts.forall(VarkaNeverSlowerBenchmark.triedAfter(_, Values.NARROW)))
+    assert(!others.exists(VarkaNeverSlowerBenchmark.triedAfter(_, Values.NARROW)))
+    // At two 64-bit lanes some of them are left to Spark's row path.
+    val wide = VarkaHostIsa.host().longBits() >= 256
+    for (row <- casts) withClue(s"$row: ") {
+      if (raising.contains(row.sql())) {
+        for (values <- Seq(Values.WIDE, Values.NARROW)) {
+          assert(plan(disabledSpark, row, values).status() === Status.ERROR, values)
+        }
+      }
+      assert(plan(disabledSpark, row, Values.TINY).status() === Status.DECLINED)
+      val served = plan(varkaSpark, row, Values.TINY)
+      assert(served.otherBatches() === 0)
+      assert(served.status() === Status.KERNEL || (!wide && served.status() === Status.DECLINED),
+        served)
+    }
+  }
+
   test("under max a kernel serves the row too, and no plan holds an exchange") {
     val sum = new Row("i + 1", "projection", "Integer arithmetic", Consumer.MAX)
     assert(sum.query("t") === "SELECT max(v) FROM (SELECT i + 1 AS v FROM t)")
@@ -110,6 +140,27 @@ class VarkaNeverSlowerQueriesSuite extends QueryTest with VarkaSharedSessions {
     }
   }
 
+  test("a kernel is warmed if C2 compiled it or it had nothing to wait for") {
+    val deadline = VarkaEmitterTestSupport.warmupDeadlineSeconds() * 1000000000L
+    def warmed(state: State, queued: Long, ran: Long, firstProbe: Long): Boolean =
+      VarkaNeverSlowerBenchmark.warmed(
+        new VarkaKernelWarmup.Outcome("hash", state, 100, 3200L, queued, ran, firstProbe, 9L))
+    assert(warmed(State.COMPILED, 0, deadline + 5, 9L))
+    assert(warmed(State.RELEASED, 5, 1000000, 9L), "it had nothing to wait for")
+    assert(!warmed(State.RELEASED, 0, deadline, 9L), "it gave up")
+    assert(!warmed(State.RELEASED, deadline - 5, 5, 9L), "the time in the queue counts")
+    assert(!warmed(State.RELEASED, 5, 1000000, -1L), "its kernel failed")
+  }
+
+  test("the run's line says whether the kernel warm-up is on, as it is by default") {
+    assert(VarkaNeverSlowerBenchmark.kernelWarmUp(""))
+    assert(VarkaNeverSlowerBenchmark.kernelWarmUp("on"))
+    assert(!VarkaNeverSlowerBenchmark.kernelWarmUp("off"))
+    intercept[IllegalArgumentException](VarkaNeverSlowerBenchmark.kernelWarmUp("no"))
+    assert(VarkaNeverSlowerBenchmark.runLine(256, "AMD EPYC ", true) === "run\t256\tAMD EPYC\ton")
+    assert(VarkaNeverSlowerBenchmark.runLine(128, "A", false) === "run\t128\tA\toff")
+  }
+
   test("a line holds the fields dev/varka_never_slower.py reads") {
     val row = new Row("i + 1", "projection", "Integer arithmetic", Consumer.MAX)
     val planned = new Planned(Status.KERNEL, "WHOLE", 3, 0, Optional.empty(), "")
@@ -122,6 +173,9 @@ class VarkaNeverSlowerQueriesSuite extends QueryTest with VarkaSharedSessions {
     assert(VarkaNeverSlowerBenchmark.line(row, Values.NARROW, true, raised,
       Optional.empty()) === "row\ti + 1\tmax\tprojection\tInteger arithmetic\terror\t-\t" +
       "narrow-after-fallback\t0\t0\t-\t-\t-\t-")
+    val cold = new Planned(Status.COLD, "WHOLE", 0, 0, Optional.empty(), "why")
+    assert(VarkaNeverSlowerBenchmark.line(row, Values.WIDE, false, cold, Optional.empty()) ===
+      "row\ti + 1\tmax\tprojection\tInteger arithmetic\tcold\tWHOLE\twide\t0\t0\t-\t-\t-\t-")
   }
 
   test("a slice and a list of names select rows, and refuse what they cannot read") {

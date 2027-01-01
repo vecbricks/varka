@@ -27,7 +27,7 @@ VarkaNeverSlowerBenchmark times each row of `sql/varka/coverage.json`, and each 
 of its values, and writes one file a JVM. A line that starts with one of three words is read, tab
 separated; any other is skipped:
 
-    run    <vector width in bits>  <cpu>
+    run    <vector width in bits>  <cpu>  <on or off: the kernel warm-up>
     floor  <best ns>  <median ns>     # Varka on, a query that computes nothing; before the rows
     row    <sql>  <consumer>  <form>  <family>  <status>  <fusion class>  <values>
            <kernel batches>  <other batches>  <row path best ns>  <row path median ns>
@@ -38,21 +38,41 @@ The consumer is `count`, which counts the query's rows, so that Spark writes eac
 is judged under each apart, and below a row is one under one consumer.
 
 A row's status is `kernel` (a kernel served every batch), `declined` (Varka leaves the row to
-Spark, so both arms run the same path), `fallback` (a kernel is planned and hands batches back) or
-`error` (the row raises on the benchmark's values). Its values are `wide`, ordinary ones of both
-signs, or `narrow`, small ones above zero, tried where the row raises on the first; they are
-`narrow-after-fallback` where the kernel handed batches of `wide` back.
+Spark, so both arms run the same path), `fallback` (a kernel is planned and hands batches back),
+`error` (the row raises on the benchmark's values) or `cold` (the kernel's warm-up ended without a
+compiled kernel, so the row was not timed). Its values are `wide`, ordinary ones of both
+signs; `narrow`, small ones above zero, tried where the row raises on the first; or `tiny`, tried
+after those for a few casts, whose times lie in the first 127 seconds of their day and whose days
+are all the first of 1970. They are `narrow-after-fallback` or `tiny-after-fallback` where the
+kernel handed batches of an earlier table back.
+
+The kernel warm-up is on in production and in the nightly: a kernel is compiled before it is timed.
+A run can have it off, for a comparison; a `run` line without the word had it off. The two time
+different code, so files of both are never judged together, each output says which it is, and the
+list, whose ratios are those of warmed runs, is not applied to a run with the warm-up off.
 
 One JVM's reading of a row is the larger of its best and its median ratio, row path over Varka, so
 a row reads slow only by both. Two JVMs can compile one kernel to different speeds, so a row under
 SUSPECT is timed in MIN_READINGS JVMs. Its band is the spread of its readings, MIN_BAND at least,
-and it is slow when its median reading plus the band is under 1. `check` fails on
+and it is slow when its median reading plus the band is under 1.
+
+A kernel that C2 compiles late has a fast best run and a slow median, so its reading hides the loss.
+A row is therefore slow by its median when the median ratio alone, the middle one of the JVMs', is
+under MEDIAN_FLOOR, whatever the best ratio. A JVM whose median ratio is under 1 makes the row a
+suspect too. The list holds the two apart, so that a line for a late compile does not excuse a
+kernel that is slow once compiled: its ratio is the reading's, `0.80`, or the reading's and the
+median's, `0.60/0.45`, with `1/0.04` for a row that is slow by its median alone.
+`check` fails on
 
   * a slow row that `sql/varka/ci/never-slower.tsv` does not list for this width and consumer;
   * a listed row whose median plus the band is under the ratio it is listed with;
-  * a row under SUSPECT with fewer than MIN_READINGS readings, since its repeats were lost;
+  * a row slow by its median that is not listed with a median ratio, or whose median ratio plus the
+    spread of its JVMs', a tenth of it at least, is under that one;
+  * a suspect with fewer than MIN_READINGS readings, since its repeats were lost;
   * a row with status `fallback` or `error`, or with a different status in two JVMs, unless it is
     listed with the ratio `-`;
+  * a row that any JVM found `cold`, which no line of the list excuses: in production such a kernel
+    serves uncompiled, so it has to be mended or declined;
   * a finding of `lint`: a list line that does not parse, repeats a row, has no owner, or names a
     row that is in neither the table nor the compositions.
 
@@ -63,7 +83,7 @@ fixed cost hides the kernel's. It counts the listed rows that are temporal, whic
 closes at zero. `--out` writes one line a row, which is the committed result of a width.
 
 The exit status is 1 for a finding, and 2 for arguments or files it cannot judge: no row in any
-file, a file of another width, or files of two CPUs.
+file, a file of another width, or files of two CPUs or of both kinds of warm-up.
 """
 
 import argparse
@@ -86,15 +106,23 @@ WIDTHS = (128, 256)
 SUSPECT = 1.30
 MIN_READINGS = 3
 MIN_BAND = 0.03
+# A median ratio under this fails whatever the best run says: half the runs took twice Spark's time.
+MEDIAN_FLOOR = 0.5
+MEDIAN_SUSPECT = 1.0
+MEDIAN_BAND = 0.1
 # A Varka arm under this many times the floor is mostly the fixed cost of running a query.
 NEAR_FLOOR = 2.0
 
-VALUES = ("wide", "narrow", "narrow-after-fallback")
-STATUSES = ("kernel", "declined", "fallback", "error")
+AFTER_FALLBACK = "-after-fallback"
+VALUES = ("wide", "narrow", "narrow" + AFTER_FALLBACK, "tiny", "tiny" + AFTER_FALLBACK)
+STATUSES = ("kernel", "declined", "fallback", "error", "cold")
+WARM_UP = ("on", "off")
 FORMS = ("projection", "predicate")
 CONSUMERS = ("count", "max")
 UNMEASURED = "-"
 OWNER = re.compile(r"VARKA-\d+")
+# The reading's ratio under 1, and the median's after a slash; 1 for a reading that is not slow.
+LISTED_RATIO = re.compile(r"(0\.\d+|1(?=/))(?:/(0\.\d+))?")
 TEMPORAL_TYPE = re.compile(r"date|time|interval")
 TEMPORAL_CAST = re.compile(r"\bAS (DATE|TIME|INTERVAL)")
 TEMPORAL_FAMILY = re.compile(r"calendar|day|month|time", re.IGNORECASE)
@@ -106,12 +134,20 @@ class Unusable(Exception):
 
 @dataclasses.dataclass(frozen=True)
 class Reading:
-    """One JVM's line for one row; the ratio is None unless its status is `kernel`."""
+    """One JVM's line for one row; the ratios are None unless its status is `kernel`."""
 
     status: str
     ratio: float | None
     near_floor: bool
     values: str = "wide"
+    median_ratio: float | None = None
+
+    @property
+    def suspect(self):
+        """Whether the row has to be timed in MIN_READINGS JVMs."""
+        return self.ratio is not None and (
+            self.ratio < SUSPECT or self.median_ratio < MEDIAN_SUSPECT
+        )
 
 
 @dataclasses.dataclass(frozen=True)
@@ -120,6 +156,7 @@ class Entry:
 
     ratio: float | None
     owner: str
+    by_median: float | None = None
 
 
 @dataclasses.dataclass(frozen=True)
@@ -131,9 +168,12 @@ class Verdict:
     readings: tuple
     median: float | None = None
     band: float | None = None
+    by_median: float | None = None
 
 
-FAILING = ("slow", "fell further", "not repeated", "not measured")
+BY_MEDIAN = "slow by its median"
+SLOW = ("slow", BY_MEDIAN)
+FAILING = (*SLOW, "fell further", "not repeated", "not warmed", "not measured")
 
 
 def fields(path):
@@ -188,8 +228,9 @@ def read_listed(path, rows):
         if consumer not in CONSUMERS:
             findings.append(f"{where}: consumer {consumer} is not one of {CONSUMERS}")
             continue
-        if ratio != UNMEASURED and not re.fullmatch(r"0\.\d+", ratio):
-            findings.append(f"{where}: ratio {ratio} is neither under 1 (0.87) nor `-`")
+        parts = LISTED_RATIO.fullmatch(ratio)
+        if ratio != UNMEASURED and not parts:
+            findings.append(f"{where}: ratio {ratio} is not 0.87, 0.60/0.45, 1/0.04 or `-`")
             continue
         if not OWNER.fullmatch(owner):
             findings.append(f"{where}: no owner of the form VARKA-<n>: {sql}")
@@ -200,7 +241,8 @@ def read_listed(path, rows):
         key = (int(width), consumer, sql)
         if key in entries:
             findings.append(f"{where}: listed twice for {width} bits under {consumer}: {sql}")
-        entries[key] = Entry(None if ratio == UNMEASURED else float(ratio), owner)
+        reading, by_median = (x and float(x) for x in parts.groups()) if parts else (None, None)
+        entries[key] = Entry(reading, owner, by_median)
     return entries, findings
 
 
@@ -220,13 +262,34 @@ def parse_row(cells, floor):
     row_best, row_median, best, median = map(float, cells[10:14])
     if min(row_best, row_median, best, median) <= 0:
         raise ValueError("a time that is not above zero")
-    ratio = max(row_best / best, row_median / median)
-    return row, Reading(status, ratio, median < NEAR_FLOOR * floor, values)
+    by_median = row_median / median
+    ratio = max(row_best / best, by_median)
+    return row, Reading(status, ratio, median < NEAR_FLOOR * floor, values, by_median)
+
+
+def run_line(cells):
+    """(width, CPU, warm-up) of a `run` line's fields; ValueError for a wrong one."""
+    warm_up = cells[3] if len(cells) > 3 else "off"
+    if warm_up not in WARM_UP:
+        raise ValueError(f"warm-up {warm_up}")
+    return int(cells[1]), cells[2].strip(), warm_up
+
+
+def read_run(path):
+    """`run_line` of a file; Unusable if it has none."""
+    with open(path, encoding="utf-8") as f:
+        for line in f:
+            if line.startswith("run\t"):
+                try:
+                    return run_line(line.rstrip("\n").split("\t"))
+                except (ValueError, IndexError) as e:
+                    raise Unusable(f"{path}: {e}") from e
+    raise Unusable(f"{path}: no `run` line")
 
 
 def read_results(paths, width):
-    """{(consumer, sql): [Reading, one a JVM]} of the files: one width and one CPU."""
-    out, cpus = {}, set()
+    """{(consumer, sql): [Reading, one a JVM]} of the files: one width, CPU and warm-up."""
+    out, cpus, warm_ups = {}, set(), set()
     for path in paths:
         ran, floor, seen = None, None, set()
         with open(path, encoding="utf-8") as f:
@@ -236,8 +299,9 @@ def read_results(paths, width):
                     continue
                 try:
                     if cells[0] == "run":
-                        ran = int(cells[1])
-                        cpus.add(cells[2])
+                        ran, cpu, warm_up = run_line(cells)
+                        cpus.add(cpu)
+                        warm_ups.add(warm_up)
                     elif cells[0] == "floor":
                         floor = float(cells[2])
                     elif floor is None:
@@ -254,6 +318,8 @@ def read_results(paths, width):
             raise Unusable(f"{path}: ran at {ran} bits, not {width}")
     if len(cpus) > 1:
         raise Unusable(f"files of {len(cpus)} CPUs: {', '.join(sorted(cpus))}")
+    if len(warm_ups) > 1:
+        raise Unusable("files with the kernel warm-up on and off, whose times do not compare")
     if not out:
         raise Unusable("no row in any file")
     return out
@@ -262,6 +328,8 @@ def read_results(paths, width):
 def judge(readings, entry):
     """The Verdict on one row's readings, given its line of the list or None."""
     statuses = {r.status for r in readings}
+    if "cold" in statuses:
+        return Verdict("not warmed", "cold", ())
     status = readings[0].status if len(statuses) == 1 else "mixed"
     if status == "declined":
         return Verdict("declined", status, ())
@@ -272,20 +340,32 @@ def judge(readings, entry):
     median = statistics.median(ratios)
     band = max(MIN_BAND, max(ratios) - min(ratios))
 
+    medians = tuple(r.median_ratio for r in readings)
+    by_median = statistics.median(medians)
+
     def verdict(kind):
-        return Verdict(kind, status, ratios, median, band)
+        return Verdict(kind, status, ratios, median, band, by_median)
 
-    if len(ratios) < MIN_READINGS and min(ratios) < SUSPECT:
+    if len(ratios) < MIN_READINGS and any(r.suspect for r in readings):
         return verdict("not repeated")
-    if median + band < 1:
-        if entry is None or entry.ratio is None:
-            return verdict("slow")
-        return verdict("fell further" if median + band < entry.ratio else "listed")
-    return verdict("unsettled" if median < 1 else "passes")
+    at = None if entry is None else entry.ratio
+    slow = median + band < 1
+    if slow and at is None:
+        return verdict("slow")
+    if slow and median + band < at:
+        return verdict("fell further")
+    if by_median < MEDIAN_FLOOR:
+        spread = max(MEDIAN_BAND * by_median, max(medians) - min(medians))
+        covered = at is not None and entry.by_median is not None
+        covered = covered and by_median + spread >= entry.by_median
+        return verdict("listed" if covered else BY_MEDIAN)
+    return verdict("listed" if slow else "unsettled" if median < 1 else "passes")
 
 
-def check(results, rows, temporal, entries, width):
+def check(results, rows, temporal, entries, width, warm_up="on"):
     """({(consumer, sql): Verdict}, the report's lines, how many rows fail)."""
+    if warm_up == "off":
+        entries = {}
     all_rows = {(consumer, sql) for consumer in CONSUMERS for sql in rows}
     unknown = sorted(results.keys() - all_rows)
     if unknown:
@@ -305,10 +385,14 @@ def check(results, rows, temporal, entries, width):
     def show(row):
         v, text = verdicts[row], " ".join(row)
         entry = entries.get((width, *row))
-        listed = f"  [{entry.owner}, {entry.ratio or UNMEASURED}]" if entry else ""
+        listed = ""
+        if entry:
+            at = f"/{entry.by_median:g}" if entry.by_median else ""
+            listed = f"  [{entry.owner}, {f'{entry.ratio:g}{at}' if entry.ratio else UNMEASURED}]"
         if v.median is None:
             return f"{v.status}  {text}{listed}"
-        return f"{v.median:.2f}X +- {v.band:.2f} of {len(v.readings)}  {text}{listed}"
+        late = f", by the median {v.by_median:.2f}X" if v.by_median < MEDIAN_FLOOR else ""
+        return f"{v.median:.2f}X +- {v.band:.2f} of {len(v.readings)}{late}  {text}{listed}"
 
     for kind in FAILING:
         found = of(kind)
@@ -321,12 +405,13 @@ def check(results, rows, temporal, entries, width):
     name("listed, and needs its line no longer", sorted(idle), show)
     near = [s for s, r in results.items() if any(x.near_floor for x in r)]
     name(f"Varka's time is under {NEAR_FLOOR:g} times an empty query's", sorted(near), show)
-    small = [s for s, r in results.items() if any(x.values == VALUES[2] for x in r)]
+    small = [s for s, r in results.items() if any(x.values.endswith(AFTER_FALLBACK) for x in r)]
     name("judged on small values only, ordinary ones fall back", sorted(small), show)
     name("unread, no file holds them", sorted(all_rows - results.keys()), " ".join)
     counts = {k: len(of(k)) for k in ("passes", "declined", "listed", "unsettled")}
     lines.append(
-        f"{width} bits: {len(results)} of {len(all_rows)} rows read, {failing} fail; "
+        f"{width} bits, kernel warm-up {warm_up}: "
+        + f"{len(results)} of {len(all_rows)} rows read, {failing} fail; "
         + ", ".join(f"{n} {k}" for k, n in counts.items())
         + f"; {sum(sql in temporal for _, sql in mine)} temporal rows on the list"
     )
@@ -334,35 +419,37 @@ def check(results, rows, temporal, entries, width):
 
 
 def suspects(results):
-    """The (consumer, sql) that read under SUSPECT and that MIN_READINGS JVMs have not timed."""
+    """The (consumer, sql) that a JVM read as suspect and that MIN_READINGS have not timed."""
     return sorted(
         row
         for row, readings in results.items()
-        if len(readings) < MIN_READINGS
-        and any(r.ratio is not None and r.ratio < SUSPECT for r in readings)
+        if len(readings) < MIN_READINGS and any(r.suspect for r in readings)
     )
 
 
-def write_summary(path, verdicts, results, width):
+def write_summary(path, verdicts, results, width, warm_up):
     """One line a row, in the order of its text, so that two runs compare line by line."""
     with open(path, "w", encoding="utf-8") as f:
         f.write(f"# dev/varka_never_slower.py check --width {width}: row path over Varka\n")
-        f.write("# sql\tconsumer\tverdict\tstatus\tvalues\tmedian\tband\treadings\n")
+        f.write(f"# kernel warm-up {warm_up}; its times do not compare with a run's of the other\n")
+        f.write("# sql\tconsumer\tverdict\tstatus\tvalues\tmedian\tband\treadings\tby median\n")
         for (consumer, sql), v in sorted(verdicts.items(), key=lambda item: item[0][::-1]):
             measured = v.median is not None
             values = ",".join(sorted({r.values for r in results[consumer, sql]}))
             median = f"{v.median:.3f}" if measured else UNMEASURED
             band = f"{v.band:.3f}" if measured else UNMEASURED
             readings = ",".join(f"{r:.3f}" for r in v.readings) or UNMEASURED
-            f.write("\t".join([sql, consumer, v.kind, v.status, values, median, band, readings]))
-            f.write("\n")
+            late = f"{v.by_median:.3f}" if measured else UNMEASURED
+            cells = [sql, consumer, v.kind, v.status, values, median, band, readings, late]
+            f.write("\t".join(cells) + "\n")
 
 
 def selftest():
     """Each rule of the module's first lines, over a table, lists and results made here."""
 
-    def row(sql, ratio, status="kernel", consumer="count", values="wide"):
-        times = [ratio * 1e6, ratio * 1.1e6, 1e6, 1.1e6] if status == "kernel" else ["-"] * 4
+    def row(sql, ratio, status="kernel", consumer="count", values="wide", by_median=None):
+        median = (by_median or ratio) * 1.1e6
+        times = [ratio * 1e6, median, 1e6, 1.1e6] if status == "kernel" else ["-"] * 4
         cells = ["row", sql, consumer, "projection", "F", status, "WHOLE", values, 8, 0, *times]
         return "\t".join(map(str, cells))
 
@@ -408,17 +495,23 @@ def selftest():
             "512\tmax\t0.80\tVARKA-1\ti + 1\twhy",
             "128\tmin\t0.80\tVARKA-1\ti + 1\twhy",
             "128\tmax\t1.20\tVARKA-1\ti + 1\twhy",
+            "128\tmax\t1\tVARKA-1\ti + 1\twhy",
+            "128\tmax\t0.80/\tVARKA-1\ti + 1\twhy",
             "128\tmax\t0.80\t\ti + 1\twhy",
             "128\tmax\t0.80\tVARKA-1\ti + 1\t ",
             "128\tmax\t0.80\tVARKA-1\ti + 99\twhy",
         ):
             assert len(listed(bad)[1]) == 1, bad
+        for cell, pair in (("0.60/0.45", (0.6, 0.45)), ("1/0.04", (1.0, 0.04))):
+            (entry,) = listed(good.replace("0.80", cell))[0].values()
+            assert (entry.ratio, entry.by_median) == pair
         assert len(listed(good, good)[1]) == 1
         assert listed(good, good.replace("max", "count"))[1] == []
 
-        def files(*jvms, width=128, cpu="A"):
+        def files(*jvms, width=128, cpu="A", warm_up="\ton"):
+            head = f"run\t{width}\t{cpu}{warm_up}"
             return [
-                put(f"r{k}.txt", "a log line", f"run\t{width}\t{cpu}", "floor\t1\t1", *lines)
+                put(f"r{k}.txt", "a log line", head, "floor\t1\t1", *lines)
                 for k, lines in enumerate(jvms)
             ]
 
@@ -449,10 +542,33 @@ def selftest():
         assert run("i + 1", 1.0, status="error", entry=at) == "not measured"
         assert run("i + 1", 1.0, status="error", entry=blind) == "listed"
 
+        # A kernel no warm-up compiled fails by its own name, in one JVM of three, listed or not.
+        assert run("i + 1", 1.0, status="cold") == "not warmed"
+        assert run("i + 1", 1.0, status="cold", entry=blind) == "not warmed"
+        assert run("i + 1", 1.0, status="cold", entry=at) == "not warmed"
+        two = files([row("i + 1", 2)], [row("i + 1", 2, "cold")])
+        _, lines, failing = check(read_results(two, 128), rows, temporal, {}, 128)
+        assert failing == 1 and lines[:2] == ["FAIL, not warmed: 1", "  cold  count i + 1"]
+
+        # What a run's line says of the warm-up. A file from before it said so had it off.
+        for word, said in (("\ton", "on"), ("\toff", "off"), ("", "off")):
+            (path,) = files([row("i + 1", 0.8)], warm_up=word)
+            assert read_run(path) == (128, "A", said)
+        # The list's ratios are those of warmed runs, so it excuses no row of another.
+        for said, kind in (("on", "listed"), ("off", "slow")):
+            results = read_results(files(*([row("i + 1", 0.8)] for _ in range(3))), 128)
+            entries = {(128, "count", "i + 1"): at}
+            verdicts, lines, _ = check(results, rows, temporal, entries, 128, said)
+            assert verdicts["count", "i + 1"].kind == kind
+            assert lines[-1].startswith(f"128 bits, kernel warm-up {said}: 1 of 22 rows read")
+
         # A row the benchmark planted reads as its true ratio turned over, here a 4X row.
         planted = files(*([row("i + 2", 1 / 4), row("i + 3", 4)] for _ in range(3)))
         _, lines, failing = check(read_results(planted, 128), rows, temporal, {}, 128)
-        assert failing == 1 and lines[:2] == ["FAIL, slow: 1", "  0.25X +- 0.03 of 3  count i + 2"]
+        assert failing == 1 and lines[:2] == [
+            "FAIL, slow: 1",
+            "  0.25X +- 0.03 of 3, by the median 0.25X  count i + 2",
+        ]
 
         # A loss under one consumer is not hidden by a win under the other, nor by its line.
         apart = files(*([row("i + 1", 3), row("i + 1", 0.5, consumer="max")] for _ in range(3)))
@@ -470,6 +586,36 @@ def selftest():
         results = read_results(files([by_best + "\t80\t150\t100\t100"]), 128)
         assert results["count", "i + 1"][0].ratio == 1.5
 
+        # A kernel compiled late: its best run wins and its median loses. One JVM does not settle
+        # it, one JVM of three does not fail it, and a line of the list has to cover the median.
+        def late(*medians, best=3, entry=None):
+            jvms = files(*([row("i + 1", best, by_median=m)] for m in medians))
+            results = read_results(jvms, 128)
+            entries = {(128, "count", "i + 1"): entry} if entry else {}
+            verdicts, lines, failing = check(results, rows, temporal, entries, 128)
+            kind = verdicts["count", "i + 1"].kind
+            assert failing == (kind in FAILING)
+            assert (suspects(results) == [("count", "i + 1")]) == (kind == "not repeated")
+            return kind, lines
+
+        def line(ratio, by_median=None):
+            return Entry(ratio, "VARKA-1", by_median)
+
+        assert late(0.04)[0] == late(0.52)[0] == "not repeated"
+        kind, lines = late(0.04, 0.05, 0.04)
+        assert kind == BY_MEDIAN
+        shown = "  3.00X +- 0.03 of 3, by the median 0.04X  count i + 1"
+        assert lines[:2] == [f"FAIL, {BY_MEDIAN}: 1", shown]
+        assert late(0.04, 3, 3)[0] == late(0.5, 0.5, 0.5)[0] == "passes"
+        assert late(0.04, 0.04, 0.04, entry=blind)[0] == BY_MEDIAN
+        assert late(0.04, 0.04, 0.04, best=0.8, entry=at)[0] == BY_MEDIAN
+        assert late(0.04, 0.04, 0.04, entry=line(1, 0.04))[0] == "listed"
+        assert late(0.01, 0.01, 0.01, entry=line(1, 0.04))[0] == BY_MEDIAN
+        assert late(0.45, 0.45, 0.45, best=0.6, entry=line(0.6, 0.45))[0] == "listed"
+        assert late(0.3, 0.4, 0.48, best=0.6, entry=line(0.6, 0.45))[0] == "listed"
+        # A line for the late compile does not cover a kernel that is slow once compiled.
+        assert late(0.04, 0.04, 0.04, best=0.06, entry=line(1, 0.04))[0] == "fell further"
+
         first = files([row("i + 1", 0.9, consumer="max"), row("i + 1", 3)])
         assert suspects(read_results(first, 128)) == [("max", "i + 1")]
         first = files([row("i + 1", 0.9), row("i + 2", 3), row("i + 3", 1, "error")])
@@ -477,10 +623,10 @@ def selftest():
         mixed = read_results(files([row("i + 1", 2)], [row("i + 1", 2, "fallback")]), 128)
         assert judge(mixed["count", "i + 1"], None).kind == "not measured"
 
-        small = files([row("i + 1", 3, values="narrow-after-fallback"), row("i + 2", 3)])
-        _, lines, failing = check(read_results(small, 128), rows, temporal, {}, 128)
+        small = [row(f"i + {k}", 3, values=values) for k, values in enumerate(VALUES)]
+        _, lines, failing = check(read_results(files(small), 128), rows, temporal, {}, 128)
         assert failing == 0
-        assert "judged on small values only, ordinary ones fall back: 1" in lines
+        assert "judged on small values only, ordinary ones fall back: 2" in lines
 
         near = put("n.txt", "run\t128\tA", "floor\t9e5\t9e5", row("d = d2", 0.8))
         entries = {
@@ -494,19 +640,28 @@ def selftest():
         assert "Varka's time is under 2 times an empty query's: 1" in lines
         assert lines[-1].endswith("; 1 temporal rows on the list")
         out = os.path.join(tmp, "out.tsv")
-        write_summary(out, verdicts, results, 128)
-        assert [cells for _, cells in fields(out)] == [
-            ["d = d2", "count", "listed", "kernel", "wide", "0.800", "0.030", "0.800,0.800,0.800"]
-        ]
+        write_summary(out, verdicts, results, 128, "on")
+        with open(out, encoding="utf-8") as f:
+            assert "kernel warm-up on" in f.read().splitlines()[1]
+        line_of = "d = d2,count,listed,kernel,wide,0.800,0.030".split(",")
+        assert [cells for _, cells in fields(out)] == [[*line_of, "0.800,0.800,0.800", "0.800"]]
 
         two_cpus = [
             put(f"{cpu}.txt", f"run\t128\t{cpu}", "floor\t1\t1", row("i + 1", 2)) for cpu in "AB"
         ]
+        two_kinds = [
+            put(f"w{k}.txt", f"run\t128\tA{word}", "floor\t1\t1", row("i + 1", 2))
+            for k, word in enumerate(("", "\ton"))
+        ]
+        odd = put("odd.txt", "run\t128\tA\tno", "floor\t1\t1", row("i + 1", 2))
         early = [put("early.txt", "run\t128\tA", row("i + 1", 2), "floor\t1\t1")]
         no_row = [put("e.txt", "run\t128\tA")]
         twice = files([row("i + 1", 2), row("i + 1", 2)])
         for name, call in (
             ("cpus", lambda: read_results(two_cpus, 128)),
+            ("warm-ups", lambda: read_results(two_kinds, 128)),
+            ("warm-up", lambda: read_run(odd)),
+            ("no run line", lambda: read_run(put("x.txt", "floor\t1\t1"))),
             ("early", lambda: read_results(early, 128)),
             ("no row", lambda: read_results(no_row, 128)),
             ("twice", lambda: read_results(twice, 128)),
@@ -555,13 +710,14 @@ def main():
             print(f"{len(entries)} listed rows, {len(findings)} findings")
             return 1 if findings else 0
         results = read_results(args.results, args.width)
-        verdicts, lines, failing = check(results, rows, temporal, entries, args.width)
+        _, _, warm_up = read_run(args.results[0])
+        verdicts, lines, failing = check(results, rows, temporal, entries, args.width, warm_up)
     except (Unusable, OSError) as e:
         print(f"varka_never_slower: {e}", file=sys.stderr)
         return 2
     print("\n".join(lines))
     if args.out:
-        write_summary(args.out, verdicts, results, args.width)
+        write_summary(args.out, verdicts, results, args.width, warm_up)
     return 1 if failing or findings else 0
 
 
