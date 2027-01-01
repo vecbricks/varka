@@ -307,9 +307,9 @@ public final class VarkaMatrixRuns {
    * pair since row 361a, so {@code decimalWideMulLow=MULVL} and
    * {@code decimalSignWord}'s two other arms run (VARKA-361.md 361b). A {@code Zoned} node is
    * what a field of a {@code TIMESTAMP} compiles to in a zone whose offset changes, so
-   * {@code zoneForm}'s, {@code zoneStep}'s, {@code zoneIndex}'s and {@code zoneStepMask}'s other
-   * arms run. A {@code PairRemainder} is every remainder of 128-bit decimals, so
-   * {@code decimalRemainderTwoLane} runs, over the two long lanes its form is for. An
+   * {@code zoneForm}'s, {@code zoneStep}'s, {@code zoneIndex}'s, {@code zoneStepMask}'s and {@code
+   * materializeZoneLocal}'s other arms run. A {@code PairRemainder} is every remainder of 128-bit
+   * decimals, so {@code decimalRemainderTwoLane} runs, over the two long lanes its form is for. An
    * {@code IntArith} is what every int {@code *} compiles to, so {@code checkedIntMultiply}'s
    * other arm runs (VARKA-95). A {@code ClockField} is what a clock's fields compile to, so
    * {@code clockTurns}'s other arm runs (VARKA-879).

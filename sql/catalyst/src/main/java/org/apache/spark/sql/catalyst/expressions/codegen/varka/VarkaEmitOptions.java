@@ -820,6 +820,13 @@ import com.sun.management.HotSpotDiagnosticMXBean;
  *        The two answer alike for every batch a caller passes ({@link VarkaBatchArgs#dataOf}).
  *        On by default, and a session on such a host turns it off ({@code VarkaSessionEmit});
  *        {@code VarkaZoneStepBenchmark} times both.
+ * @param materializeZoneLocal whether a local time that outputs in two or more loop-method groups
+ *        read is computed by the first of them, which stores it into the scratch region the caller
+ *        passes to {@code run}, and loaded by the later groups. Only a {@code ToLocal} node read
+ *        from a zone's table ({@link ZoneForm#TABLE}) is, where a load stands in for two gathers;
+ *        {@link #materializeChronoPrefix} is the same for a calendar prefix. Off until
+ *        {@code VarkaZoneSharingBenchmark} has timed this code (VARKA-692): every group computes
+ *        the local time again.
  */
 public record VarkaEmitOptions(
     int groupBudget,
@@ -915,7 +922,8 @@ public record VarkaEmitOptions(
     ZoneForm zoneForm,
     ZoneStep zoneStep,
     ZoneIndex zoneIndex,
-    boolean zoneStepMask) {
+    boolean zoneStepMask,
+    boolean materializeZoneLocal) {
 
   /**
    * The four mod-7 lowerings. {@link #MAGIC} is the default: two 15-bit digit-sum folds followed
@@ -1414,6 +1422,7 @@ public record VarkaEmitOptions(
       .zoneStep(ZoneStep.BLEND)
       .zoneIndex(ZoneIndex.MAP)
       .zoneStepMask(true)
+      .materializeZoneLocal(false)
       .build();
 
   public VarkaEmitOptions {
@@ -1615,6 +1624,7 @@ public record VarkaEmitOptions(
       b.zoneStep = zoneStep;
       b.zoneIndex = zoneIndex;
       b.zoneStepMask = zoneStepMask;
+      b.materializeZoneLocal = materializeZoneLocal;
     return b;
   }
 
@@ -1714,6 +1724,7 @@ public record VarkaEmitOptions(
     private ZoneStep zoneStep;
     private ZoneIndex zoneIndex;
     private boolean zoneStepMask;
+    private boolean materializeZoneLocal;
 
     private Builder() {
     }
@@ -2188,6 +2199,11 @@ public record VarkaEmitOptions(
       return this;
     }
 
+    public Builder materializeZoneLocal(boolean materialize) {
+      this.materializeZoneLocal = materialize;
+      return this;
+    }
+
     public VarkaEmitOptions build() {
       return new VarkaEmitOptions(
           groupBudget,
@@ -2283,7 +2299,8 @@ public record VarkaEmitOptions(
           zoneForm,
           zoneStep,
           zoneIndex,
-          zoneStepMask);
+          zoneStepMask,
+          materializeZoneLocal);
     }
   }
 
@@ -2730,6 +2747,11 @@ public record VarkaEmitOptions(
   /** Whether a step of a zone node may use a vector mask ({@link #zoneStepMask}). */
   public VarkaEmitOptions withZoneStepMask(boolean mask) {
     return toBuilder().zoneStepMask(mask).build();
+  }
+
+  /** Whether a local time is stored for the later groups ({@link #materializeZoneLocal}). */
+  public VarkaEmitOptions withMaterializeZoneLocal(boolean enabled) {
+    return toBuilder().materializeZoneLocal(enabled).build();
   }
 
   public boolean isDefault() {

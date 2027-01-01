@@ -59,6 +59,8 @@ enum VarkaEmitMechanism {
       "a calendar node finding its civil-from-days prefix computed by a sibling in its body"),
   PREFIX_STORED(Family.SHARING, "a calendar prefix stored into the scratch for later groups"),
   PREFIX_LOADED(Family.SHARING, "a calendar prefix loaded from the scratch in place of its run"),
+  LOCAL_STORED(Family.SHARING, "a local time stored into the scratch for later groups"),
+  LOCAL_LOADED(Family.SHARING, "a local time loaded from the scratch in place of its conversion"),
   MONTH_STEP_ELIDED(Family.SHARING, "a calendar prefix run without the month step nothing reads"),
 
   // The validity words.
