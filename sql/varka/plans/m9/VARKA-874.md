@@ -210,7 +210,54 @@ The two head branches pushed, the six jobs, then section 9 and the files under `
 
 ## 9. Outcome
 
-*Open: nothing has run.*
+*Open: of the four pairs two have run. One is read here and does not count yet; the other waits to be
+taken in (9.1).*
+
+### 9.1 The first pair and the two A/A pairs, 1 January 2027
+
+All three on an EPYC 7763. The files are `results/VARKA-874-pair-<run>/`, and
+`results/VARKA-874-score.txt` has every row. The branches were made again before the runs, so the
+commits are not those of 3.1. The base of the default width is `346ca2accb7` and its head
+`aa069d814f4`; the head at 128 bits is `5046a05fa42`. The two sides of the default width differ in
+`VarkaChronoCompiler.java` alone, and their trees as 3.2 asks.
+
+| run | what | JVMs a side |
+| :--- | :--- | ---: |
+| 53115040919 | A/A, default width | 3 |
+| 53115053291 | A/A, 128 bits | 3 |
+| 53115015458 | the check against none, default width | 5 |
+
+**The band is 3% for every row at both widths.** No row of an A/A pair moved by more: 1.2% at most
+at the default width and 1.8% at 128 bits.
+
+**The pair at the default width**, Varka's rows, milliseconds over 20 million rows:
+
+| shape | without the check | with it | difference | the prediction, at most |
+| :--- | ---: | ---: | ---: | ---: |
+| `dayofweek(d)`, the control | 31.59 | 30.04 | -1.55, -4.9% | 0 |
+| `date_add(d, 3)` | 26.39 | 26.79 | +0.40, +1.5% | 1 |
+| `date_sub(d, 5)` | 26.46 | 26.54 | +0.07, +0.3% | 1 |
+| `date_add(d, i)` | 34.30 | 35.99 | +1.69, +4.9% | 5 |
+| `year(date_add(d, i))` | 53.97 | 53.39 | -0.58, -1.1% | 1 |
+
+- **This run does not count yet, by rule 1 of 6.2.** The control, whose code is the same on both
+  sides, moved by 4.9%, past its band. One more run is asked for, beside the two planned, and if the
+  control is past again, what it moved becomes the band of every row. The row paths stayed within
+  0.5%.
+- **What it shows, and no verdict:** each shape is within its prediction. `date_add(d, i)` is the
+  one whose loss is past the band, and it is a third of what was allowed.
+- **Run but not read here: a pair at 128 bits, 53115002922.** It finished its five rounds on an EPYC
+  7763, and its job is red by the job's own 10% verdict, for `date_add(d, i)`, 18.8% slower by rate.
+  By 6.2 that verdict is not the rule, so the run is a reading like any other and has to be taken
+  in: leaving it out, or letting a rerun take its place, would keep only the runs that show no loss.
+  This section took the green runs alone.
+- **Owed at the default width:** the second planned pair, 53114990030, and the one more run that
+  rule 1 asks for, which **nobody has dispatched**. Rules 3 and 4 compare two runs that count, and
+  without it there is one at most.
+- **Owed at 128 bits:** the second pair, 53115028806. It and 53114990030 drew another CPU, and the
+  server reruns them.
+
+### 9.2 Written before the runs
 
 **Recommended: run it**, at low priority. It costs six jobs and no more work, and nothing waits for
 it: the row does not hold the milestone's close. The likely result, by 2.3, is that the literal
