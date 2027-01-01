@@ -140,9 +140,12 @@ JSON, version 1, described in `BOOK/answer.schema.md` and written by `varka_expl
 ### 3.4 One question in the JVM
 
 `VarkaExplain` is started with the flags of `--asm`, the position flag of row 880, and a print
-command for `loopDense0` and `loopMasked0` both, since the method is not known yet. Before it says
-"ready" it compiles one fixed expression, `d + 1`, without running its kernel, so that classes are
-loaded and C2's record is clean.
+command for `loopDense0` and `loopMasked0` both, since the method is not known yet. The start also
+names the collector and the count of compiler threads (`-XX:CICompilerCount`), with the values that
+the JVM of the book's captures chooses by itself (`-XX:+PrintFlagsFinal` on that runner). Else a
+small machine, or row 894's sandbox with 2 CPUs, could choose others. *Not checked*: whether a
+loop's listing changes with them. Before it says "ready" it compiles one fixed expression, `d + 1`,
+without running its kernel, so that classes are loaded and C2's record is clean.
 
 Then: gates; compile, as a filter if the question says so; emit; links by 893's recorders; the hot
 run; the answer's parts into a file in a folder of its own. HotSpot's listing goes to the process's

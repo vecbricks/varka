@@ -315,6 +315,7 @@ one to rely on, since a compiler and a JVM have faults.
 | what | limit | what the visitor sees |
 | :--- | :--- | :--- |
 | time | 20 seconds, then the sandbox is killed from outside | "this took too long", and the local tool |
+| the visitor's wait | 75 seconds at most; each layer inside waits less (`VARKA-894.md` 3.5) | "off" |
 | memory | 2 GB for the sandbox, 1 GB for the JVM's heap | the same |
 | answer | 1 MB | the part that fits, and a note |
 | at once | a fixed count of sandboxes, a short queue behind | "busy, try again in a minute" |
@@ -331,7 +332,7 @@ computing on our machine, which the time limit and the caps bound, and the front
 that goes on. *A link to a typed expression carries the text in the address itself*, behind the
 `#`, which browsers do not send. So nothing is kept to make a link work. What is logged: time,
 size, how it ended, and a count by address that is dropped after a day; never the text beside the
-address. A page says so in three sentences.
+address. The page says so under its field; `VARKA-894.md` 3.6 has the text.
 
 **Kept answers.** Answers are kept by the text and the commit, so a link that many people open
 costs once. A new commit empties them, and after an hour each goes, since an expression may use
@@ -416,14 +417,14 @@ on 1 January 2027; no part is over 1,000. Which row shows which goal is the tabl
 | G 886 | 3 | 2,500 | 889b, 893c |
 | H 887 | 3 | 1,350 | part a: the close of milestone 11; parts b and c: 883, 884, 885, 889, 890, 892d |
 | I 888 | 3 | 950 | 887c, 894c; part a only 883b, 884c, 885c |
-| J 889 | 3 | 1,870 | 882c, 893c |
+| J 889 | 3 | 1,930 | 882c, 893c |
 | K 890 | 4 | 3,100 | 881b, 882a, 889b |
 | L 891 | 8 | 6,500 | 880; milestone 11; row 653, parts B and E |
 | M 892 | 4 | 1,700 | 883a, 891e; 892a also the owner's word on G8 |
 | N 893 | 3 | 2,100 | 880; milestone 11; part c: 881a |
-| O 894 | 5 | 3,150 | 886c; parts a1 and a2 only 886b |
-| P 895 | 4 | 1,150 | 894d, the owner's seven choices and the proxy; parts b and d: 888 |
-| **all** | **60** | **36,300** | |
+| O 894 | 5 | 3,490 | 886c; parts a1 and a2 only 886b |
+| P 895 | 4 | 1,310 | 894d, the owner's seven choices and the proxy; parts b and d: 888 |
+| **all** | **60** | **36,860** | |
 
 ## 4. Risks
 
@@ -439,8 +440,10 @@ on 1 January 2027; no part is over 1,000. Which row shows which goal is the tabl
 - **The service costs money for as long as it runs**, after the milestone too. The price is fixed,
   and the switch is one line. If nobody uses it for three months, the owner is asked whether to
   stop it.
-- **Somebody has to keep it.** A server gets old faster than a book: updates, certificates, mail.
-  The owner names the person before row P (2.8), and without one it is not opened.
+- **Somebody has to keep it.** A server gets old faster than a book: the machine's kernel first,
+  then certificates and mail. The machine installs its updates by itself and goes off if they stop
+  (`VARKA-895.md` 3.2). The owner names the person before row P (2.8), and without one it is not
+  opened.
 - **The interpreter of the IR is new code to keep.** If row K costs too much, the page shows the
   lanes of recorded rows, and G6 loses the reader's own values.
 - **G2 may be out of reach** where C2 loses positions (2.3). Row A says so before anything is built

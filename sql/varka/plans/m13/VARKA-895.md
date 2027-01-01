@@ -78,9 +78,10 @@ committed**: the runbook says where the person who keeps it has them.
   does not do unless told. The weekly images and the monthly machine are no replacement: the same
   text may bring the same kernel. *Compiler Explorer switches these updates off*, and can: a job
   looks for new kernels each day, and then all machines are replaced.
-- **A machine that is not updated goes off by itself.** Each hour the keeper looks: if a restart is
-  owed for more than two days, or the last good update is more than three days old, it stops, and
-  the page says "off".
+- **A machine that is not updated goes off by itself.** Each hour a timer of the machine
+  (`SERVICE/deploy/stale.sh`) looks: if a restart is owed for more than two days, or the last good
+  update is more than three days old, it stops the keeper, and the page says "off". *The age of the
+  kernel is not shown in public*: it would tell an attacker when to try.
 - **The machine holds nothing else**, by 2.8, and is made new from the text every month, which also
   proves that the text is whole. The images are built anew every week.
 - **The second wall** that the owner chose (`VARKA-894.md` section 10, question 1) is switched on
@@ -225,7 +226,9 @@ the book is public first.
 
 **Check again before you start:** (1) the owner's answers, in writing; (2) what 894d's review left
 open; (3) the second wall, and that it runs on this provider; (4) the JDK and the commit of the
-image; (5) that the run of this commit still has its jars.
+image; (5) that the run of this commit still has its jars; (6) that Docker, nginx and certbot are
+in the part of Ubuntu that gets security updates without a contract. One that is not is taken from
+its publisher, and its source is added as gVisor's is.
 
 | part | title and branch | size, counted lines |
 | :--- | :--- | ---: |
@@ -258,9 +261,9 @@ Needed before 895a. The offers of 894d come with them.
    name that the provider gives to the machine: no domain to pay for, but whether a certificate can
    be had for it depends on the provider, and it changes with the machine, which is made new each
    month.
-4. **Who gets mail about abuse?** (a) *A new address for this alone, read by the person of question
-   6. It takes mail on privacy too, and stands under the page's field.* Recommended. (b) Your own:
-   no new mailbox, and it is public from then on.
+4. **Who gets mail about abuse?** (a) *A new address for this alone, read by the person who keeps
+   the service.* It takes mail on privacy too, and stands under the page's field. Recommended. (b)
+   Your own: no new mailbox, and it is public from then on.
 5. **Which CPU?** (a) *One with AVX-512, if the offer's price is under twice the other's.* It is
    what the project leads with. Recommended. (b) AVX2: cheaper and everywhere; the page says so,
    and some kernels have another form there.

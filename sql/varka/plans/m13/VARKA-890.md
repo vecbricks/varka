@@ -275,4 +275,5 @@ it.* Readers try their own values, which is half of G6. About 2,300 lines, and a
 the IR to follow. Recommended if the set uses 35 kinds or fewer. (b) Recorded rows alone: about 20
 chosen rows an expression, nothing to keep in step, and G6 is met in part only. (c) The tool of row
 886 computes the values by the real kernel: no second meaning, but only for who runs it, and for
-the public only while row 895's service is open.
+the public only while row 895's service is open, which one machine of one person will not always
+be.
