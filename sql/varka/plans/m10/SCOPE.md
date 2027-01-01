@@ -5460,6 +5460,9 @@ documentation says when the flag is worth setting, or that it is not.
 *25 November 2026, the owner's decision 15 of `m9/PLAN.md`: milestone 9 declines at two lanes
 where a section loses, and its row 657 builds the form without masks for the zone step alone; the
 lowering for every long-lane kernel stays here.*
+*1 January 2027:* part m of row 699 came here unbuilt. `m9/VARKA-699.md` 5.13 is its design, for the
+comparisons, choices and null tests of the nanosecond timestamps, and `nanos_less.smt2` proves the
+comparison's sign. 5.19 there has the plain loops that were faster still, by 1.6 to 2.6 times.
 *Added 16 October 2026 from `m7/VARKA-374.md` 9.* At `-XX:MaxVectorSize=16` a `long` vector has two
 lanes, and `x86.ad` refuses `VectorLoadMask`, `VectorStoreMask` and `VectorMaskCast` at
 `vlen == 2` before any profile is read, so every mask operation on the long lane runs the Vector

@@ -121,4 +121,12 @@ of parts a and b with the regeneration of `coverage.json`, `time_bucket` in part
 same name without `-kernels` is the time before. All 50 sections meet the bar. A
 `TIMESTAMP_LTZ(9)` runs at 6.0x to 11.2x the row path under `America/Los_Angeles` and at 4.8x to 5.2x
 under UTC and `+01:00`, where 2x is asked; a `TIMESTAMP_NTZ(9)` at 6.8x to 7.5x. The twins run
-as they did before. Owed: the 128-bit run.
+as they did before.
+
+*At 128 bits, the same day.* Head `83c6127cf85`, run 53084791833, one run:
+`VarkaTimestampNanosFieldsBaselineBenchmark-jdk25-runner-epyc7763-kernels-128bit-results.txt`. The
+long division still had its mask there. The date fields run at 1.4x to 3.5x the row path over a
+`TIMESTAMP_LTZ(9)`. Slower than it are `extract(SECOND)` of both types, which now declines
+(`VARKA-699.md` 5.14), and `extract(HOUR)` under `+01:00`, 83.8 against 108.4 ns a row and with nulls
+81.6 against 120.1. Since then `HALF_FIRST` and row 879 have changed the clock fields, so a run with
+them is owed.
