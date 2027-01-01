@@ -53,6 +53,7 @@ import org.apache.spark.sql.catalyst.expressions.SecondWithFraction;
 import org.apache.spark.sql.catalyst.expressions.SecondWithFractionNanos;
 import org.apache.spark.sql.catalyst.expressions.Subtract;
 import org.apache.spark.sql.catalyst.expressions.UnaryMinus;
+import org.apache.spark.sql.catalyst.expressions.UnixNanos;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.DecimalWords;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.CondValue;
@@ -972,6 +973,7 @@ final class VarkaDecimalCompiler {
    * as the whole units of an interval are,
    * a {@code TIMESTAMP} under its cast, and a day-time interval ending in {@code SECOND} under
    * its cast to a type that keeps its microseconds ({@link #instantPair}),
+   * the nanoseconds since the epoch of a nanosecond timestamp ({@link #unixNanosPair}),
    * a cast that cuts the scale and cannot overflow ({@link #cutCast}) and the floor or ceiling
    * that compares such a value exactly ({@link #exactBound}),
    * an uncapped sum or difference and one capped at 38 digits with its scale kept
@@ -1048,6 +1050,7 @@ final class VarkaDecimalCompiler {
       case Cast c when VarkaDecimalCastCompiler.instantIntoWide(c) ->
           VarkaNodeCompiler.inFamily(VarkaFamily.DECIMAL_CAST,
               () -> instantPair(c, type, inputs, literals, sink), c, sink);
+      case UnixNanos u -> unixNanosPair(u, type, inputs, literals, sink);
       // A cut by one digit, the product within 128 bits or the sum or difference of one scale
       // (363a3), ahead of the uncapped and kept-scale forms it is exclusive with.
       case Add a when cutPair(a) ->
@@ -1613,6 +1616,32 @@ final class VarkaDecimalCompiler {
           }
           return k == 0 ? signExtended(in, type, sink) : rescaleLong(in, k, type, sink);
         });
+  }
+
+  /**
+   * {@code unix_nanos(ts)}, a {@code DECIMAL(21, 0)}: the microseconds of the value times a
+   * thousand, plus the nanoseconds within the microsecond, over 128 bits. The low words' sum
+   * carries one or none, whatever the sign.
+   *
+   * <p>The type holds the counts of fewer than {@code 10^18} microseconds on each side of the
+   * epoch, some 31,688 years, and Spark raises in every mode past it. The bound is on the
+   * microseconds, so it also declines {@code -10^18}, where Spark raises on the first nanosecond
+   * alone and answers the other 999.
+   */
+  private static Optional<Pair> unixNanosPair(UnixNanos u, DecimalType type,
+      VarkaSlotTable inputs, VarkaSlotTable literals, DeclineSink sink) {
+    if (declinesAtTwoLanes(u, sink)) {
+      return Optional.empty();
+    }
+    return VarkaNanosCompiler.parts(u.child(), inputs, literals, sink).map(t -> {
+      int k = 3;
+      long most = Decimal.POW_10()[type.precision() - k] - 1L;
+      Pair thousands = wideRescale(
+          new GuardedRange(t.micros(), -most, most, Overflow.FAIL), k, type, sink);
+      VarkaVectorIR lo = new IntArith(IntOp.ADD, Overflow.WRAP, thousands.lo(), t.nanos());
+      return new Pair(lo, new IntArith(
+          IntOp.ADD, Overflow.WRAP, thousands.hi(), carry(thousands.lo(), lo)), type);
+    });
   }
 
   /**
@@ -2972,6 +3001,8 @@ final class VarkaDecimalCompiler {
       case Cast c when DataTypes.LongType.equals(c.child().dataType()) ->
           sink.decline("the validity of a cast to a decimal from a BIGINT is left to the row "
               + "engine (VARKA-350)", c);
+      case UnixNanos u -> sink.decline("the validity of unix_nanos, which Spark raises on past 21 "
+          + "digits: its null test, coalesce or pick is left to the row engine (VARKA-675)", u);
       case Cast c -> sink.decline("the validity of a decimal cast that can overflow: its null "
           + "test is left to the row engine (VARKA-350)", c);
       // It has no overflow to null: null where its operand is.

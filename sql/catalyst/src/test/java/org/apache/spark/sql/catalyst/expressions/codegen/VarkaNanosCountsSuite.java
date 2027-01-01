@@ -45,9 +45,9 @@ import org.apache.spark.sql.types.TimestampLTZNanosType;
 import org.apache.spark.sql.types.TimestampNTZNanosType;
 
 /**
- * What of the counts of nanoseconds compiles: {@code timestampadd(NANOSECOND)} and
- * {@code timestamp_nanos}. Their answers are held to the row engine's by queries,
- * {@code VarkaNanosCountsQuerySuite}.
+ * What of the counts of nanoseconds compiles: {@code timestampadd(NANOSECOND)},
+ * {@code timestamp_nanos} and {@code unix_nanos}. Their answers are held to the row engine's by
+ * queries, {@code VarkaNanosCountsQuerySuite}.
  */
 @VarkaSuite
 public final class VarkaNanosCountsSuite {
@@ -93,12 +93,30 @@ public final class VarkaNanosCountsSuite {
   }
 
   @Test
-  @DisplayName("a null count and a count in DECIMAL decline by name")
+  @DisplayName("a null count, a DECIMAL count and a null test of unix_nanos decline by name")
   void declines() {
     assertEquals(List.of("timestampadd's quantity folds to null or raises"),
         reasons("timestampadd(NANOSECOND, CAST(NULL AS BIGINT), n9)", Set.of()));
-    assertEquals(List.of("timestamp_nanos of a DECIMAL is row 675's: not fused yet"),
+    assertEquals(List.of("timestamp_nanos of a DECIMAL: Spark floors the count, which may have a "
+        + "fraction and pass a BIGINT, and no kernel floors a decimal's two words by a thousand"),
         reasons("timestamp_nanos(c)", Set.of()));
+    assertEquals(List.of("the validity of unix_nanos, which Spark raises on past 21 digits: its "
+        + "null test, coalesce or pick is left to the row engine (VARKA-675)"),
+        reasons("unix_nanos(n9) IS NULL", Set.of()));
+  }
+
+  @Test
+  @DisplayName("unix_nanos is a pair of words behind a guard, and declines on a host of two lanes")
+  void unixNanos() {
+    for (String sql : List.of("unix_nanos(n9)", "unix_nanos(n7)", "unix_nanos(z8)",
+        "unix_nanos(n9) - unix_nanos(n7)", "unix_nanos(n9) > 1615716000000000000")) {
+      assertEquals(List.of(), reasons(sql, Set.of()), sql);
+      assertEquals(List.of(VarkaFamily.NANOS.offReason()),
+          reasons(sql, Set.of(VarkaFamily.NANOS)), sql);
+      assertTrue(guarded(sql), sql);
+    }
+    assertEquals(List.of(VarkaDecimalCompiler.TWO_LANE_READ_REASON),
+        reasons("unix_nanos(n9)", new VarkaAdmission(Set.of(), true)));
   }
 
   @Test
