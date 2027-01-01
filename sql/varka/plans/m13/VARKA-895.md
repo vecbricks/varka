@@ -42,9 +42,11 @@ one is open, this row stands still, and the book says "off".
 
 `SERVICE/RUNBOOK.md` and `SERVICE/deploy/`, which holds the machine as text: packages, the two
 users, the two services that start the keeper and the front, their arguments, the proxy, the
-firewall, and the setting `kernel.core_pattern=core` with `apport` switched off (`VARKA-894.md`
-3.4). What depends on the provider is in one file, and **no name of an account, address of a
-machine or secret is committed**: the runbook says where the person who keeps it has them.
+firewall, the AppArmor profile, no swap (so that a kept text is never on the disk), and the setting
+`kernel.core_pattern=core` with `apport` switched off (`VARKA-894.md` 3.4). The front's service
+restarts as the keeper's does: three times in ten minutes, then it stays off. What depends on the
+provider is in one file, and **no name of an account, address of a machine or secret is
+committed**: the runbook says where the person who keeps it has them.
 
 - **Nothing in GitHub can deploy.** No key of the provider is a secret of the repository. So
   whoever gets into the repository does not get the machine at once.
@@ -58,13 +60,27 @@ machine or secret is committed**: the runbook says where the person who keeps it
   after 90 days at most, so the person keeps the jars.
 - **The proxy**, if the owner agrees (question 8): nginx ends https on port 443 and hands requests
   to the front on the loopback address, with the visitor's address in `X-Real-IP`, written over
-  whatever came. It holds 4 connections for an address and 5 seconds for a request, which the front
-  cannot see behind it. Its own log is off.
+  whatever came. It holds 4 connections for an address and 5 seconds to *receive* a request, which
+  the front cannot see behind it. **It waits 65 seconds for the front's answer**, set by name,
+  since its own value is 60; `VARKA-894.md` 3.5 has the order. It opens a new connection to the
+  front for each request, and closes it when the visitor goes, which are its defaults; the front
+  learns from that who has gone. Its access log is off, and its error log takes only what stops the
+  program (`crit`), since the other lines hold addresses.
 - **The cap on traffic** is a quota of the machine's own firewall (`nftables`): after N GB a month
   sent from port 443, nothing more leaves that port. N is half of what the price includes. The
   count is saved every five minutes and read back at the start. The person's own way in does not
   count, so a full quota does not lock them out. With a fixed price and this cap **nothing that a
   visitor does can add to the bill**, and that meets the rule of 2.8.
+- **The machine updates itself, its kernel first**, since every sandbox uses that kernel. Ubuntu's
+  `unattended-upgrades` installs the security updates each night; Docker, nginx and certbot come
+  from Ubuntu's packages too, and gVisor from Google's, which is added to its list of sources. If
+  an update asks for a restart, the machine restarts at a fixed hour of the night, which Ubuntu
+  does not do unless told. The weekly images and the monthly machine are no replacement: the same
+  text may bring the same kernel. *Compiler Explorer switches these updates off*, and can: a job
+  looks for new kernels each day, and then all machines are replaced.
+- **A machine that is not updated goes off by itself.** Each hour the keeper looks: if a restart is
+  owed for more than two days, or the last good update is more than three days old, it stops, and
+  the page says "off".
 - **The machine holds nothing else**, by 2.8, and is made new from the text every month, which also
   proves that the text is whole. The images are built anew every week.
 - **The second wall** that the owner chose (`VARKA-894.md` section 10, question 1) is switched on
@@ -81,25 +97,31 @@ Before any address is known to anybody, with the images that the machine built:
 2. **From outside**, `SERVICE/remote_test.py --address <a>`, from a runner that somebody starts by
    hand: one question; a second one while the first runs; the 11th in a minute; the 5th connection;
    a forged `X-Real-IP`; a slow request; a foreign `Origin`; a scan of the machine's ports, where
-   only the one of the endpoint may answer; the age of the certificate; the headers of the reply.
+   only the one of the endpoint may answer; the days left of the certificate; the headers of the
+   reply. Then all logs of the machine are searched for the runner's address, also after a broken
+   and a refused request: it is in none.
 3. **The caps, with a low value.** The requests of a day at 5: the sixth is refused, and the page
    says "off until tomorrow". The quota of traffic at 10 MB: port 443 falls silent, the page reads
    "off", the person can still log in, and after a restart of the machine it is silent still. And
    the provider's price page is read again: nothing but outgoing traffic adds to the price.
 4. **The switches**: `--off`, and the line of the site; each off and on again, with the seconds
    until the page shows it. And the machine stopped: the page reads "off".
-5. **Killed from outside**: the keeper is stopped while a question runs. The sandbox ends within a
-   minute and is gone after the restart.
+5. **Killed from outside**: the keeper is stopped, and then killed, while a question runs. Both
+   times the sandbox is gone within 30 seconds (`VARKA-894.md` 5.1).
+6. **After a restart of the machine** all services are back without a hand, and a service that was
+   off by `--off` stays off. With the date of the last update set back by four days, it goes off.
+7. **Load**: `load_test.py` of `VARKA-894.md` 5.4, on the machine, through the proxy's door to the
+   front.
 
 ### 3.4 What a second pair of eyes reads
 
 The person of question 2 of `VARKA-894.md` gets the threat model, the results of 3.3 and the
 provider's settings read with them: who may enter the account, and that it asks for a second
 factor; what the machine's role may do, and it should be nothing; whether the front can reach
-`169.254.169.254`, and it must not; that `core_pattern` is `core`, also after a restart; open
-ports; where logs go and for how long; who gets the bills. Each finding is closed or the owner
-accepts it by name. **An open way out of the sandbox cannot be accepted**: then the service stays
-off.
+`169.254.169.254`, and it must not; that `core_pattern` is `core`, also after a restart; that the
+running kernel is the newest installed one; open ports; where logs go and for how long; who gets
+the bills. Each finding is closed or the owner accepts it by name. **An open way out of the sandbox
+cannot be accepted**: then the service stays off.
 
 ### 3.5 The week with invited readers
 
@@ -121,9 +143,16 @@ and the owner says the day. Else another week after the fix.
 ### 3.6 After it is open
 
 `RUNBOOK.md` has one page for each: switch it off; the weekly image; the monthly machine; a mail on
-abuse; a certificate that ends; a quota that is used up; taking it down for good. Each was done
-once by the person who keeps it, from the text alone, before the day.
+abuse, and how to shut out an address by one line of nginx; **a fault in the kernel is in the
+news**: off first, then update, restart, 3.3 again, and on; a certificate that ends; a quota that
+is used up; taking it down for good. Each was done once by the person who keeps it, from the text
+alone, before the day.
 
+- **A look from outside each day.** `.github/workflows/varka-service-daily.yml` runs
+  `remote_test.py --daily`: one question, the days left of the certificate, whether the commit is
+  the book's. It fails loudly, and GitHub mails that. It needs no key, since the address is public
+  by then, and does nothing while `BOOK/service.txt` says `off`. Nobody is woken. It comes with
+  895d; its first run is by hand, right after the merge.
 - **A new release of the book and the service move together**: the page shows the service's commit,
   and a sentence if it is another one than the book's.
 - **After three months** the lead brings the counts to the owner: if nobody uses it, it ends
@@ -143,6 +172,7 @@ No kernel, no op count.
 | `SERVICE/remote_test.py` | a | 3.3 |
 | `SERVICE/front.py`, `dev/varka_book_play.py`, `dev/varka_book.py`, `BOOK/style/typed.js` and their tests | b | 3.5 |
 | section 9 of this file | c | results, without names and addresses |
+| `.github/workflows/varka-service-daily.yml`, `SERVICE/remote_test.py --daily` | d | 3.6 |
 | `BOOK/service.txt`, `docs/sql-varka.md` | d | the one line; a sentence on the service |
 
 Hand-kept lists: `sql/varka/.agents/tools.md`; `MAP.md`; the docs job for `remote_test.py
@@ -163,6 +193,8 @@ Hand-kept lists: `sql/varka/.agents/tools.md`; `MAP.md`; the docs job for `remot
    is a fault of the text.
 5. After 895d: the book with the service on, by hand, from a phone and with scripts off.
 6. `build_image.sh` with one byte of a jar changed: it stops before it builds.
+7. The proxy's text has the 65 seconds of `limits.json`, and its error log `crit`: a comparison in
+   `remote_test.py --self-test`.
 
 ## 6. The measurement
 
@@ -197,10 +229,10 @@ image; (5) that the run of this commit still has its jars.
 
 | part | title and branch | size, counted lines |
 | :--- | :--- | ---: |
-| a | `[VARKA-895] Describe the service's machine and test it from outside`; `varka-895a-deploy`, from `master` | 750 |
+| a | `[VARKA-895] Describe the service's machine and test it from outside`; `varka-895a-deploy`, from `master` | 860 |
 | b | `[VARKA-895] Give invited readers a page that asks the service`; `varka-895b-invited`, from `master` after 895a merged | 250 |
 | c | `[VARKA-895] Plan: results of the service's tests and its invited week`; `varka-895c-results`, from `master` after 895b merged | 100 |
-| d | `[VARKA-895] Let visitors type any expression into the public book`; `varka-895d-open`, from `master` after 895c merged | 50 |
+| d | `[VARKA-895] Let visitors type any expression into the public book`; `varka-895d-open`, from `master` after 895c merged | 100 |
 
 - **a** and **b** are an agent's. Then the person who keeps the service runs the commands of 3.3,
   and after them the week; **c** is the agent's record of both. **d** is merged on the day that the
@@ -227,12 +259,14 @@ Needed before 895a. The offers of 894d come with them.
    be had for it depends on the provider, and it changes with the machine, which is made new each
    month.
 4. **Who gets mail about abuse?** (a) *A new address for this alone, read by the person of question
-   6.* Recommended. (b) Your own: no new mailbox, and it is public from then on.
+   6. It takes mail on privacy too, and stands under the page's field.* Recommended. (b) Your own:
+   no new mailbox, and it is public from then on.
 5. **Which CPU?** (a) *One with AVX-512, if the offer's price is under twice the other's.* It is
    what the project leads with. Recommended. (b) AVX2: cheaper and everywhere; the page says so,
    and some kernels have another form there.
-6. **Who keeps it?** A person by name, and one who stands in. About what the week shows in hours a
-   month. There is no recommendation but this: without both it is not opened.
+6. **Who keeps it?** A person by name, and one who stands in. The week of 3.5 is the first measure
+   of the hours: Compiler Explorer's report on cost counts none. There is no recommendation but
+   this: without both it is not opened.
 7. **The day.** (a) *After the week of 3.5 and after you have read the two reports on security.*
    Recommended. (b) Together with the book: one announcement, and the book then waits.
 8. **May the machine run nginx and certbot?** Both are open source and come as Ubuntu packages;
