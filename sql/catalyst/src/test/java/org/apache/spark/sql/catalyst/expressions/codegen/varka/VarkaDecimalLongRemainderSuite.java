@@ -199,15 +199,20 @@ public final class VarkaDecimalLongRemainderSuite {
       + "read at the common scale")
   void literalZeroAndLiteralDividend() {
     var t = dec(9, 2);
+    List<Row> all = rows(t, t);
+    // With a literal dividend a zero divisor raises on every row, also where the column a is null.
+    List<Row> nonZero = all.stream().filter(r -> r.b() == null || r.b().signum() != 0).toList();
     for (boolean ansi : new boolean[] {false, true}) {
       inMode(ansi, () -> {
         var roots = predicate("a % 0.0 > 0", t, t, LEVEL_3);
         assertEquals(List.of(ansi ? Overflow.FAIL : Overflow.NULL),
             nodes(roots, IntDivide.class).stream().map(IntDivide::mode).toList());
-        checkStored("CAST(1234.5678 % b AS DECIMAL(38, 4))", t, t, answered(rows(t, t)),
+        checkStored("CAST(1234.5678 % b AS DECIMAL(38, 4))", t, t, ansi ? nonZero : all,
             LEVEL_3);
       });
     }
+    inMode(true, () -> checkedOrDeclined("1234.5678 % b > 0", t, t,
+        VarkaDecimalPairSuite.rows(t, t), LEVEL_3, VarkaFusedKernel.STATUS_DIVIDE_BY_ZERO));
   }
 
   @Test
