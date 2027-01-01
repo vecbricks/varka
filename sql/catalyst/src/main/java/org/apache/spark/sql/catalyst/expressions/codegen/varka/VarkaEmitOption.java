@@ -503,6 +503,8 @@ public sealed interface VarkaEmitOption
           List.of(2, 4, 8, 16, 32), List.of()),
       new Choice<>("truncDate", Reason.REFERENCE, TruncDateForm.class, TruncDateForm.SUBTRACT,
           VarkaEmitOptions::truncDate, Builder::truncDate),
+      // LOW_PRODUCT is more than a reference: a session on x86 at 128 bits takes it where its
+      // options leave the default (VarkaEmitOptions.hostFloorMod7, VARKA-826).
       new Choice<>("floorMod7", Reason.REFERENCE, FloorMod7.class, FloorMod7.MAGIC,
           VarkaEmitOptions::floorMod7, Builder::floorMod7),
       new Choice<>("division", Reason.MACHINE, Division.class, Division.MAGIC,

@@ -250,10 +250,11 @@ final class VarkaChronoLowering {
    * not expressible in the Vector API; pre-folding makes the low half sufficient. Measured 1.6-1.8x
    * the digit sum at buffer level and a ~10-op-smaller loop method, which also shortens the
    * per-task JIT warm-up (VARKA-14.md 7.5). The full digit sum behind
-   * {@link VarkaEmitOptions.FloorMod7#DIGIT_SUM}, the lanewise DIV behind
-   * {@link VarkaEmitOptions.FloorMod7#DIV} and the low product behind
-   * {@link VarkaEmitOptions.FloorMod7#LOW_PRODUCT} are the reference variants the parity benchmark
-   * prices this one against.
+   * {@link VarkaEmitOptions.FloorMod7#DIGIT_SUM} and the lanewise DIV behind
+   * {@link VarkaEmitOptions.FloorMod7#DIV} are the reference variants the parity benchmark
+   * prices this one against. The low product behind
+   * {@link VarkaEmitOptions.FloorMod7#LOW_PRODUCT} is what a session on x86 at 128 bits emits
+   * ({@link VarkaEmitOptions#hostFloorMod7}).
    *
    * <p>Slot contract: {@code node}'s {@code dowTmp} entry supplies exactly the two scratch
    * locals this method uses as its own working storage ({@code tmp[0]} for the input value,
