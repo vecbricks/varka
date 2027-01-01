@@ -1022,6 +1022,10 @@ class VarkaDifferentialSuite extends QueryTest with VarkaMaybeThrows with VarkaT
         "d" -> DateType, "arr" -> arr), Seq(
         Row(1, "x", 1, date("2021-03-01"), Seq(1, 2)),
         Row(2, "x", -1, date("2021-03-01"), Seq(1, 2, 3, 4, 5, 6)))),
+      // Of its first row's sums, `a + c` alone overflows.
+      ("varka_cse_sum", fields(false, "a" -> IntegerType, "b" -> IntegerType,
+        "c" -> IntegerType, "s" -> StringType), Seq(
+        Row(Int.MaxValue, -1, 1, "9"), Row(1, 2, 3, "9"))),
       ("varka_cse_and", fields(true, wide: _*), wideRows),
       ("varka_cse_and_nn", fields(false, wide: _*), wideRows))
     for ((name, schema, rows) <- tables; session <- Seq(spark, varkaSpark)) {
@@ -1032,7 +1036,8 @@ class VarkaDifferentialSuite extends QueryTest with VarkaMaybeThrows with VarkaT
   }
 
   private def uncacheCseTables(): Unit = for (session <- Seq(spark, varkaSpark);
-      name <- Seq("varka_cse_388", "varka_cse_arr", "varka_cse_and", "varka_cse_and_nn")) {
+      name <- Seq("varka_cse_388", "varka_cse_arr", "varka_cse_sum", "varka_cse_and",
+        "varka_cse_and_nn")) {
     session.catalog.uncacheTable(name)
     session.catalog.dropTempView(name)
   }
@@ -1047,21 +1052,25 @@ class VarkaDifferentialSuite extends QueryTest with VarkaMaybeThrows with VarkaT
    */
   private def checkFourCells(query: String, filterExecCse: Boolean = true)
       : (Map[Boolean, VarkaMaybeThrows.Outcome], Map[(Boolean, Boolean), SparkPlan]) = {
+    def cell(codegen: Boolean): Seq[(Boolean, Boolean, VarkaMaybeThrows.Outcome, SparkPlan)] = {
+      val onSpark = outcome(spark, query)
+      Seq(false, true).map { declined =>
+        VarkaColumnarToRowExec.setDeclineKernelForTesting(declined)
+        val (onVarka, plan) = try runOutcome(varkaSpark, query) finally {
+          VarkaColumnarToRowExec.setDeclineKernelForTesting(false)
+        }
+        val name = s"codegen=$codegen declined=$declined filterExec=$filterExecCse"
+        VarkaMaybeThrows.difference(onSpark, onVarka).foreach(d => fail(s"$name: $query\n$d"))
+        (codegen, declined, onSpark, plan.getOrElse(fail(s"$name: no plan for $query")))
+      }
+    }
     val cells = withAnsi(true) {
-      withBothConf(SQLConf.SUBEXPRESSION_ELIMINATION_FILTER_EXEC_ENABLED.key,
-          filterExecCse.toString) {
-        Seq(true, false).flatMap { codegen =>
-          withBothConf(SQLConf.WHOLESTAGE_CODEGEN_ENABLED.key, codegen.toString) {
-            val onSpark = outcome(spark, query)
-            Seq(false, true).map { declined =>
-              VarkaColumnarToRowExec.setDeclineKernelForTesting(declined)
-              val (onVarka, plan) = try runOutcome(varkaSpark, query) finally {
-                VarkaColumnarToRowExec.setDeclineKernelForTesting(false)
-              }
-              val cell = s"codegen=$codegen declined=$declined filterExec=$filterExecCse"
-              VarkaMaybeThrows.difference(onSpark, onVarka)
-                .foreach(d => fail(s"$cell: $query\n$d"))
-              (codegen, declined, onSpark, plan.getOrElse(fail(s"$cell: no plan for $query")))
+      withBothConf(SQLConf.SUBEXPRESSION_ELIMINATION_ENABLED.key, "true") {
+        withBothConf(SQLConf.SUBEXPRESSION_ELIMINATION_FILTER_EXEC_ENABLED.key,
+            filterExecCse.toString) {
+          Seq(true, false).flatMap { codegen =>
+            withBothConf(SQLConf.WHOLESTAGE_CODEGEN_ENABLED.key, codegen.toString) {
+              cell(codegen)
             }
           }
         }
@@ -1187,7 +1196,8 @@ class VarkaDifferentialSuite extends QueryTest with VarkaMaybeThrows with VarkaT
       val (s, p) = checkFourCells(query(s"(i < 2 OR $date > d0)", date))
       assert(s.values.forall(raisedWith("DATETIME_FIELD_OUT_OF_BOUNDS")(_)), s)
       p.values.foreach(assertNotFused)
-      // So does a date-only conjunct that evaluates it behind a NULL of its own: `nullif(i, 1)`.
+      // So does a first conjunct that evaluates it behind a NULL of its own: `nullif(i, 1)`. It
+      // does not fuse, as the first operand of its `coalesce` is no column.
       val (sBehind, pBehind) =
         checkFourCells(query(s"coalesce(nullif(i, 1) + year($date), 0) >= 0", date))
       assert(sBehind.values.forall(raisedWith("DATETIME_FIELD_OUT_OF_BOUNDS")(_)), sBehind)
@@ -1200,6 +1210,70 @@ class VarkaDifferentialSuite extends QueryTest with VarkaMaybeThrows with VarkaT
       val (sYear, pYear) = checkFourCells(query("(i < 2 OR year(d) > 2000)", "year(d)"))
       assert(sYear.values.forall(_ == VarkaMaybeThrows.Answered(Seq(Row(1)))), sYear)
       pYear.values.foreach(assertFused)
+    } finally {
+      uncacheCseTables()
+    }
+  }
+
+  // varka-session-lint: allow a plan rule's decision, read in the plan and against Spark's
+  // answer in each of the four cells
+  test("a residual conjunct does not raise on a sum that Spark's filter reads from a fused " +
+      "conjunct, which adds the same operands in another order") {
+    cacheCseTables()
+    try {
+      // `a + b + c` and `a + c + b` are one common subexpression, which Spark computes as the first
+      // conjunct writes it. On the first row only `a + c` overflows, so Spark keeps the row.
+      val (s, p) = checkFourCells(
+        "SELECT c FROM varka_cse_sum WHERE a + b + c > 0 AND s > CAST(a + c + b AS STRING)")
+      assert(s.values.forall(_ == VarkaMaybeThrows.Answered(Seq(Row(1), Row(3)))), s)
+      p.values.foreach(assertNotFused)
+      // Written alike, the residual filter computes what Spark's filter shares.
+      val (sAlike, pAlike) = checkFourCells(
+        "SELECT c FROM varka_cse_sum WHERE a + b + c > 0 AND s > CAST(a + b + c AS STRING)")
+      assert(sAlike.values.forall(_ == VarkaMaybeThrows.Answered(Seq(Row(1), Row(3)))), sAlike)
+      pAlike.values.foreach(assertFused)
+    } finally {
+      uncacheCseTables()
+    }
+  }
+
+  // varka-session-lint: allow a plan rule's decision, read in the plan and against Spark's
+  // answer in each of the four cells
+  test("fused conjuncts that share a subexpression keep the kernel beside a residual conjunct " +
+      "that does not hold it") {
+    cacheCseTables()
+    try {
+      // Spark evaluates `make_date` before the first conjunct. The kernel declines the batch of the
+      // row whose month is 13, and the fallback raises, also where the comparison's other operand
+      // is NULL, as `nullif(i, 1)` is on that row.
+      val date = "make_date(2021, m, 1)"
+      val (s, p) = checkFourCells(
+        s"SELECT i FROM varka_cse_and_nn WHERE d > $date AND d0 < $date AND s = 'x'")
+      assert(s.values.forall(raisedWith("DATETIME_FIELD_OUT_OF_BOUNDS")(_)), s)
+      p.values.foreach(assertFused)
+      val (sBehind, _) = checkFourCells("SELECT i FROM varka_cse_and_nn WHERE " +
+        s"coalesce(nullif(i, 1) > month($date), false) AND d0 < $date AND s = 'x'")
+      assert(sBehind.values.forall(raisedWith("DATETIME_FIELD_OUT_OF_BOUNDS")(_)), sBehind)
+    } finally {
+      uncacheCseTables()
+    }
+  }
+
+  // varka-session-lint: allow a plan rule's decision, read in the plan and against Spark's
+  // answer in each of the four cells
+  test("without codegen the residual filter shares what Spark's predicate of the whole AND tree " +
+      "shares, under skipForShortcutExpr too") {
+    cacheCseTables()
+    try {
+      withBothConf(SQLConf.SUBEXPRESSION_ELIMINATION_SKIP_FOR_SHORTCUT_EXPR.key, "true") {
+        // The conf lets Spark's predicate share only what the first conjunct repeats, so it skips
+        // `arr[5]` where `nullif(b, 1)` is NULL. The residual conjunct is the first of its own
+        // filter, which would share `arr[5]` and raise on that row's two-element `arr`.
+        val (s, p) = checkFourCells("SELECT i FROM varka_cse_arr WHERE i > 0 AND " +
+          "coalesce(nullif(b, 1) + arr[5] + arr[5], 1) > 0")
+        assert(s.values.forall(_ == VarkaMaybeThrows.Answered(Seq(Row(1), Row(2)))), s)
+        assertNotFused(p((false, false)))
+      }
     } finally {
       uncacheCseTables()
     }

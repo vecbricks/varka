@@ -511,11 +511,16 @@ question 4's answer asks. Two things stay:
   whose later branches share `make_date`.
 - A filter that eliminates `arr[5]` evaluates it before a conjunct `c + arr[5] > 0`, and one that
   does not skips it where `c` is NULL. So 2.4's check stays for that shape alone, as
-  `residualMovesRaising`: where the whole condition and the residual conjuncts alone eliminate
-  different subexpressions, with whole-stage codegen or without, one of those may raise, and the
-  first conjunct that always evaluates it evaluates another operand before it. It declines also
-  where that operand cannot be NULL. The filters can differ because only the whole condition opens
-  Spark's branch, or because a fused conjunct holds the other use.
+  `residualMovesRaising`. It compares what the filter of the whole condition and the residual
+  filter each eliminate, with whole-stage codegen (`FilterExec`) or without (the AND tree, as
+  `GeneratePredicate` reads it). It declines for a subexpression that may raise and that one of
+  them alone eliminates, where the first conjunct that always evaluates it is residual and
+  evaluates another operand before it, also where that operand cannot be NULL. Where that conjunct
+  is fused, the kernel declines the batch of the row that raises and the fallback answers it.
+- It also declines where a residual use of such a subexpression adds its operands in another order
+  than the use whose value Spark's filter shares: of `a + b + c > 0 AND s > CAST(a + c + b AS
+  STRING)` Spark computes only the first sum, and the residual filter would raise where `a + c`
+  overflows.
 
 ## Appendix: the plan of 1 November 2026, superseded
 
