@@ -39,10 +39,12 @@ address, no deployment. All runs are on GitHub's runners or on a builder's machi
    code for the same purpose. I read its settings at `d6b4f2b` and those of its machines at
    `b4699c4`, and took no code. Its sandbox for compilers (`etc/nsjail/compilers-and-tools.cfg`)
    has the same limits by kind as 3.4: no network, 1.25 GB, 72 processes, one CPU, a scratch in
-   memory with `noexec`. `lib/exec.ts` cuts the output at 1 MB unless told otherwise. **Its
-   machines switch `apport` off and set `core_pattern` to `core`**, and refuse to start with a
-   pattern that pipes (`setup-common.sh:90`, `start-support.sh:283`), for the reason in 3.4. On
-   money it has alarms (`terraform/cloudwatch.tf`) and no stop that I found; we want a fixed price.
+   memory with `noexec`. It has no filter of system calls, which we have. It lets no program open
+   an IPv4 or IPv6 socket, which we take over (3.4). `lib/exec.ts` cuts the output at 1 MB unless
+   told otherwise. **Its machines switch `apport` off and set `core_pattern` to `core`**, and
+   refuse to start with a pattern that pipes (`setup-common.sh:90`, `start-support.sh:283`), for
+   the reason in 3.4. On money it has alarms (`terraform/cloudwatch.tf`) and no stop that I found;
+   we want a fixed price.
 
 ## 3. The design
 
@@ -118,35 +120,53 @@ whether a library is opened by name at run time, which `ldd` does not see; 5.4 f
 | setting | against |
 | :--- | :--- |
 | `--network none` | all traffic, in and out |
-| `--read-only`; `--tmpfs /tmp:size=128m,noexec,nosuid,nodev`; `--ipc none` | writing to the disk; starting a file from the scratch; the shared memory that Docker adds |
+| `--read-only`; `--tmpfs /tmp:size=128m,nr_inodes=1000,noexec,nosuid,nodev`; `--ipc none` | writing to the disk; starting a file from the scratch; the shared memory that Docker adds |
 | `--memory 2g --memory-swap 2g`, the heap at 1 GB | memory; the scratch counts too |
 | `--cpus 2`; `--pids-limit 128` | CPU; processes and threads together |
 | `--user 65532:65532 --cap-drop ALL --security-opt no-new-privileges` | rights |
-| `--security-opt seccomp=builtin --security-opt apparmor=docker-default`, named and not left to the machine's setting | system calls that a JVM does not need; mounts |
+| `--security-opt seccomp=builtin`, named and not left to the machine's setting | system calls that a JVM does not need |
+| `--security-opt apparmor=varka-sandbox`, our own profile | mounts, and every socket but those between local processes |
 | an environment of four fixed variables; no mount, no socket, no device | secrets, the keeper, the machine |
+| `--ulimit nofile=1024` | open files without end |
 | `--log-driver none`; `--ulimit core=0` | filling the machine's disk |
 
 - **A fresh process for each question**, always. A JVM that served somebody is never used again,
   even if it looks clean: with a hole in the gates it need not be.
 - **Killed from outside.** The keeper's clock starts when it hands over the question. At 20
-  seconds, or after 1 MB and a little of output, or at the answer's end, it kills the container and
-  waits until it is gone. Nothing in the sandbox can move that. If one is not gone after 5 seconds,
-  the keeper takes no more questions, and the front says "off".
-- **Sandboxes left over** from a keeper that died carry a label; the keeper removes them when it
-  starts. One that waited ready for an hour is replaced.
+  seconds, or after 1 MB and a little of output, its two streams counted together, or at the
+  answer's end, it kills the container and waits until it is gone. Nothing in the sandbox can move
+  that. If one is not gone after 5 seconds, the keeper takes no more questions, and the front says
+  "off".
+- **If the keeper itself dies or hangs**, its clock is gone, and Docker has none for a container.
+  So the system's service manager ends the sandboxes. `SERVICE/varka-keeper.service` has a watchdog
+  of 10 seconds, which the keeper must touch, and which kills at once (`WatchdogSignal=SIGKILL`),
+  since a keeper that hangs answers no politer signal; a command after each end of the keeper,
+  `keeper.py --sweep`, that removes every container with our label; and a restart, three times in
+  ten minutes at most. After that it stays off.
+- **A sandbox that waited ready for an hour** is replaced.
 - **Other processes.** `PLAN.md` 2.8 says that the process starts no other. *It cannot be held so
   strictly*: `varka_explain.py` starts the JVM, so the call must be allowed. What is held: no shell
   and no other program is there, and whatever starts counts in the same limits and dies with the
   container. *`noexec` is no wall*: code that is in already can start a program from memory
   (`memfd_create`). It only makes the first step harder. `PLAN.md` is corrected by this plan.
+- **No socket but a local one.** `--network none` takes the network away and leaves the kernel's
+  network code within reach: a program can still open a socket and look for a fault there.
+  `SERVICE/apparmor/varka-sandbox` is a short profile: files, signals and mounts as in Docker's
+  own, and of the network `unix` alone. AppArmor asks where the kernel makes the socket, so a
+  32-bit program does not get around it, as it could with a filter of system calls. *Not known*:
+  whether Spark or the JDK opens such a socket while it compiles, for the host's name say; 5.4
+  shows it. With gVisor the sandbox does not reach the machine's network code at all.
 - **A crash must not reach the machine.** `--ulimit core=0` stops a core file, but Linux ignores it
   where `/proc/sys/kernel/core_pattern` starts with `|`: then the kernel starts that program as
   root, outside of every container, and gives it the dead process's memory (`core(5)`). Ubuntu's
-  `apport` sets it so at every boot. So the keeper reads the file when it starts and **refuses to
-  run unless it is the plain word `core`**. The workflow sets it with `sysctl`. Row 895's machine
-  also switches `apport` off, since it would set the pattern back.
-- **Room.** The keeper does not start if its sandboxes at 2 GB each and 1 GB for the rest are more
-  than the machine's memory.
+  `apport` sets it so at every boot. So it must be the plain word `core`. The workflow sets it with
+  `sysctl`. Row 895's machine also switches `apport` off, since it would set the pattern back.
+- **The keeper checks at every start, and refuses to run if one is wrong**: `core_pattern` is
+  `core`; the profile is loaded; the runtime is the one in the settings; its own files belong to
+  root, and nobody else may write them; its sandboxes at 2 GB each and 1 GB for the rest fit into
+  the machine's memory; a container started now equals `sandbox_expected.json`. Then it asks
+  `hour(t)` once. **There is no warning with which it starts all the same**: nobody reads the log
+  at night.
 - `--runtime` is an argument of the keeper. With gVisor (question 1) it is `runsc`, and no code
   changes. A small virtual machine is not a runtime of Docker and would need another keeper.
 
@@ -167,11 +187,19 @@ allowed. Everything else is 404.
 - **Limits** of `PLAN.md` 2.8: 10 a minute and 100 a day for an address, and **one question in
   flight**, since ten of 20 seconds each minute would keep three sandboxes busy. In flight is from
   the queue until the sandbox is gone, also if the visitor hangs up before. A second one gets
-  "busy" and is not queued. A queue of 8, and 30 seconds in it at most. A cap of requests a day,
-  kept in a small file, so that a restart does not empty it. *No cap here stands for money*: the
-  machine has a fixed price, and its traffic is capped by row 895. The table of addresses holds
-  100,000, as a keyed hash whose key is made new each day; if it is full, a new address waits until
-  there is room.
+  "busy" and is not queued. **A question whose visitor has gone is dropped when its turn comes**,
+  before it takes a sandbox; one that already runs is finished, and its answer kept. A queue of 8,
+  and 30 seconds in it at most. A cap of requests a day, kept in a small file, so that a restart
+  does not empty it. *No cap here stands for money*: the machine has a fixed price, and its traffic
+  is capped by row 895. The table of addresses holds 100,000, as a keyed hash whose key is made new
+  each day; if it is full, a new address waits until there is room.
+- **Each layer waits longer than the one inside it**, so that the visitor reads our sentence and
+  not the error of the next layer: the sandbox 20 seconds; the front 55, which are 30 in the queue,
+  20, and 5 until the sandbox is gone; the proxy 65 (`VARKA-895.md` 3.2); the page 75. Compiler
+  Explorer's notes tell of three layers at 60 seconds each, where chance decided which of three
+  errors a visitor saw. The four numbers stand in one file, `SERVICE/limits.json`, which the
+  keeper, the front and the page's `build` read, and with which 895's test compares the proxy's
+  text.
 - **Kept answers**: by text, filter, nulls, zone and commit, for **one hour** and 256 MB at most,
   in memory. The hour is for section 2, point 6. `failed` and `stopped` are not kept. They cost
   nothing, but count for the address.
@@ -189,12 +217,18 @@ the service's address or `off`; `build` writes it into that page alone. With `of
 895 it is `off`, the page says so, gives the command of the local tool, and leads to a recorded
 page if the book has the text.
 
-- Each of the front's outcomes has its sentence from 2.8's table, and no answer within 60 seconds
-  reads as "off".
+- Each of the front's outcomes has its sentence from 2.8's table, and no answer within 75 seconds
+  reads as "off". A limit that was hit is named, with what helps: "This took longer than 20 seconds
+  and was stopped. The same program on your own machine has no limit", and its command.
 - The page's content policy, written by `build` into its head, allows its own scripts by digest and
   a connection to that one address. Above an answer: "Made just now from an expression that a
-  visitor typed." Under the field stand the three sentences of 2.8 on what is logged and what is
-  not.
+  visitor typed." **Under the field stands what happens to the text**: "Your expression is sent to
+  our machine. It stays there in memory with its answer for up to one hour, so that the same
+  question is answered at once, and is not written to a disk or a log. We log the time, the length,
+  how it ended and what it cost, for 30 days, without your address; addresses are counted for a
+  day, in a form that cannot be read back. The company that rents us the machine may keep its own
+  records of connections." The hour and the 30 days come from `limits.json`. Row 895 adds whom to
+  write to.
 - A link keeps the text behind the `#`. Opening it fills the field and **sends nothing until the
   reader presses the button**, so a link cannot make others ask in masses.
 
@@ -207,13 +241,13 @@ local tool has no sandbox. No provider's name is in any file: what is special to
 
 | file | part | what |
 |---|---|---|
-| `SERVICE/Dockerfile`, `SERVICE/collect.sh`, `SERVICE/executables.txt`, `SERVICE/keeper.py`, `SERVICE/sandbox_expected.json` | a1 | 3.3, 3.4 |
+| `SERVICE/Dockerfile`, `SERVICE/collect.sh`, `SERVICE/executables.txt`, `SERVICE/keeper.py`, `SERVICE/limits.json`, `SERVICE/varka-keeper.service`, `SERVICE/apparmor/varka-sandbox`, `SERVICE/sandbox_expected.json` | a1 | 3.3, 3.4 |
 | `SERVICE/attack_test.py` | a1, a2 | 5.1: the settings in a1, the attacks in a2 |
 | `SERVICE/attack/Attack.java`, `SERVICE/attack/setuid_id.c`, `SERVICE/attack_expected.tsv` | a2 | 5.1 |
 | `.github/workflows/varka-playground.yml` | a1, a2 | builds the image, uploads the jars, runs the attacks |
 | `SERVICE/front.py`, `SERVICE/front_test.py` | b | 3.5 |
 | `BOOK/service.txt`, `dev/varka_book_play.py`, `BOOK/style/typed.js` and its tests | c | 3.6 |
-| `SERVICE/README.md`; section 9 of this file | d | the threat model as built, the measurement |
+| `SERVICE/load_test.py`; `SERVICE/README.md`; section 9 of this file | d | the threat model as built, the measurement |
 
 Hand-kept lists: `MAP.md`; `sql/varka/.agents/tools.md`; `dev/sparktestsupport/modules.py`, so that
 `SERVICE` starts no Spark tests and the docs job runs `front_test.py`; `dev/varka_ops/README.md`,
@@ -258,12 +292,18 @@ end. One that ends otherwise, or did not run, fails.
 | the three against a mount | mounts a `tmpfs` on `/tmp` | refused | `--user 0:0 --cap-add SYS_ADMIN --security-opt apparmor=unconfined`; the filter follows the added right by itself |
 | own space of processes | looks for the processes of a second sandbox | sees its own alone | `--pid container:<the second>` |
 | `--log-driver none` | prints 900 KB, under the keeper's limit | Docker has no log file of it | `--log-driver json-file`: the file is there |
+| size of the scratch, by count | writes 1,001 empty files | refused | without `nr_inodes` |
+| `--ulimit nofile` | opens 1,025 files | refused | `--ulimit nofile=4096` |
+| no socket but a local one | opens an IPv4 and a netlink socket, and sends nothing | refused | `apparmor=docker-default` |
+| the keeper's watchdog | the keeper is killed, and in a second try stopped (`SIGSTOP`), while an attack loops | the container is gone within 30 seconds | the unit without its command after the end: it still runs |
 | `--ulimit core=0` | a child kills itself by a wild pointer in `/tmp` | no core file there | `--ulimit core=-1`: a file |
 | `core_pattern` | the keeper is started with the pattern as `core` | starts | a pattern that pipes to a script of the test: the keeper refuses; with that check off, the crash above makes the script run on the machine |
 | the keeper's clock | loops for ever, and ignores every signal it can | killed by 21 seconds | a clock of 40 seconds: still running at 25 |
 | the limit of output | prints without end | cut at the limit | a limit of 10 MB: more than 1 MB comes |
 | one sandbox, one question | leaves a file and a thread, ends; the next question looks for them | nothing found | the container used twice |
 
+- **The attacks on `--network none` and on `--cap-drop ALL` open such sockets.** Both their runs use
+  `apparmor=docker-default`, so that the one wall is tested.
 - **User 0 is needed** in some rows because a right that is added is of no effect for another user
   (`capabilities(7)`), and because user 65532 may not write to `/` in any case.
 - **Once only, without a second run**: `169.254.169.254` and a name are asked for, and there is no
@@ -282,28 +322,37 @@ such argument: the test greps `sandbox_args()` and sends a question with a field
 
 1. Each limit by one request too many, with a clock that the test sets: the 11th in a minute, the
    101st in a day, the 9th in the queue, the cap of a day, and the same again after a restart. Each
-   reply has its own status, and the keeper was not asked. **One address alone**: a second question
-   while the first runs, and one after the visitor hung up and the sandbox still runs, are "busy";
-   the 5th connection is refused; meanwhile another address is answered.
+   reply has its own status, and the keeper was not asked. A visitor who hangs up in the queue
+   costs no sandbox. The four times of `limits.json` are in order, with 5 seconds between two at
+   least, and the front's is the sum of its parts. **One address alone**: a second question while
+   the first runs, and one after the visitor hung up and the sandbox still runs, are "busy"; the
+   5th connection is refused; meanwhile another address is answered.
 2. A header without end, a body slower than 5 seconds, 65 connections, 4,097 bytes, a foreign
    `Origin`, `OPTIONS` from our origin and from a foreign one, an unknown field, a forged address
    header with and without `--client-header`.
 3. A keeper's answer with an unknown field, a wrong type, a tag in a text, 5 MB, a depth of
    100,000: none of it leaves the front.
 4. One text asked twice costs one sandbox; after an hour, and with another commit or zone, two.
-5. The log of all this holds neither a text nor an address: the test searches it for both.
+5. The log of all this holds neither a text nor an address: the test searches it for both. 5.4
+   searches the same in what the keeper, Docker and the service manager wrote, also after a
+   question that was stopped.
 
 ### 5.3 The page
 
-In Node, each outcome gives its sentence, and an unknown one gives "off". In Chrome without a
-window: **the whole book loads with the service's address blocked**, and no page but
-`play/typed.html` holds that address; a link with a text behind the `#` sends nothing by itself; an
-answer with a tag in every field adds no element.
+In Node, each outcome gives its sentence, and an unknown one gives "off"; the sentences on what is
+kept have the numbers of `limits.json`. In Chrome without a window: **the whole book loads with the
+service's address blocked**, and no page but `play/typed.html` holds that address; a link with a
+text behind the `#` sends nothing by itself; an answer with a tag in every field adds no element.
 
 ### 5.4 All together
 
 In the workflow, front, keeper and sandbox: ten expressions of the deep set and ten that the book
 does not have give what `varka_explain.py` gives without the service.
+
+**And under load**, since the faults in Compiler Explorer's notes are of the software around the
+sandbox, under load or after lost connections, and none is an escape: `SERVICE/load_test.py`, made
+in d. 20 made-up addresses ask at once for ten minutes, and a third of them hang up. Afterwards no
+container is left, "busy" came in under a second, and the next question is answered.
 
 ## 6. The measurement
 
@@ -348,18 +397,19 @@ share only the name of a base.
 it reads, by which the keeper knows a sandbox is warm; (3) the readings of `VARKA-886.md` section
 6; (4) Docker on the runner: its version, that AppArmor is on, and the lists of 5.1 against
 Docker's pages on seccomp and AppArmor, read on 1 January 2027; (5) the owner's answer to question
-1.
+1; (6) that Docker passes `nr_inodes` on, and that 1,024 open files are enough for the jars of the
+classpath.
 
 **The first run.** `varka-playground.yml` starts on a push to a branch `varka-894*` that changes
 `SERVICE` or the workflow. So it runs on 894a1's own branch, before the merge.
 
 | part | title and branch | size, counted lines |
 | :--- | :--- | ---: |
-| a1 | `[VARKA-894] Answer one question in a sandbox that is then thrown away`; `varka-894a1-sandbox`, from `master` | 750 |
-| a2 | `[VARKA-894] Attack each wall of the sandbox, with it and without it`; `varka-894a2-attacks`, from `master` after 894a1 merged | 700 |
-| b | `[VARKA-894] Limit and count the questions before they reach a sandbox`; `varka-894b-front`, from `master` after 894a2 merged | 850 |
-| c | `[VARKA-894] Let the book ask the service, or say that it is off`; `varka-894c-page`, from `master` after 894b merged | 450 |
-| d | `[VARKA-894] Measure a question's cost and fix what the review found`; `varka-894d-review`, from `master` after 894c merged | 400 |
+| a1 | `[VARKA-894] Answer one question in a sandbox that is then thrown away`; `varka-894a1-sandbox`, from `master` | 870 |
+| a2 | `[VARKA-894] Attack each wall of the sandbox, with it and without it`; `varka-894a2-attacks`, from `master` after 894a1 merged | 760 |
+| b | `[VARKA-894] Limit and count the questions before they reach a sandbox`; `varka-894b-front`, from `master` after 894a2 merged | 890 |
+| c | `[VARKA-894] Let the book ask the service, or say that it is off`; `varka-894c-page`, from `master` after 894b merged | 470 |
+| d | `[VARKA-894] Measure a question's cost and fix what the review found`; `varka-894d-review`, from `master` after 894c merged | 500 |
 
 - **a1** makes the image, the keeper, the comparison with the file, and one attack, the clock's.
   **a2** makes the others. Until a2 is merged nobody may say that the sandbox holds.
@@ -384,9 +434,12 @@ Not started.
    *Firecracker*, by Amazon Web Services, is the stronger way, but it needs `/dev/kvm`, which many
    rented machines do not give, and another keeper, so it is not proposed. (b) Yes, a container on
    a machine that holds nothing else and is made new each week. Simpler and faster; a kernel fault
-   then gives an attacker that machine until we notice. (c) Only a provider's own sandbox for each
-   request: nothing for us to keep, but fewer providers, and the tests of 5.1 depend on what it
-   lets us run.
+   then gives an attacker that machine until we notice. *And "new each week" may bring the same
+   kernel.* Compiler Explorer does run strangers' code on a shared kernel, with a team and a daily
+   watch for new kernels. On 31 December 2026 its settings said that the kernel waits for a fix,
+   and closed sockets by hand meanwhile. One person cannot follow that. (c) Only a provider's own
+   sandbox for each request: nothing for us to keep, but fewer providers, and the tests of 5.1
+   depend on what it lets us run.
 2. **Who reviews the security?** (a) *An agent that did not build it and gets this file and the
    code, and then a person of your choice before row 895 opens the service.* Recommended: the first
    costs little and finds the common faults; the second sees what we all overlook. (b) The agent
