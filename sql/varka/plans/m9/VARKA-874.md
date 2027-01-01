@@ -210,22 +210,23 @@ The two head branches pushed, the six jobs, then section 9 and the files under `
 
 ## 9. Outcome
 
-*Open: of the four pairs two have run. One is read here and does not count yet; the other waits to be
-taken in (9.1).*
+*Open: of the four pairs two are read. The one at 128 bits counts, the one at the default width does
+not yet (9.1).*
 
-### 9.1 The first pair and the two A/A pairs, 1 January 2027
+### 9.1 The first pair of each width and the two A/A pairs, 1 January 2027
 
-All three on an EPYC 7763. The files are `results/VARKA-874-pair-<run>/`, and
+All four on an EPYC 7763. The files are `results/VARKA-874-pair-<run>/`, and
 `results/VARKA-874-score.txt` has every row. The branches were made again before the runs, so the
 commits are not those of 3.1. The base of the default width is `346ca2accb7` and its head
-`aa069d814f4`; the head at 128 bits is `5046a05fa42`. The two sides of the default width differ in
-`VarkaChronoCompiler.java` alone, and their trees as 3.2 asks.
+`aa069d814f4`; at 128 bits they are `3721298bc72` and `5046a05fa42`. At each width the two sides
+differ in `VarkaChronoCompiler.java` alone, and their trees as 3.2 asks.
 
 | run | what | JVMs a side |
 | :--- | :--- | ---: |
 | 53115040919 | A/A, default width | 3 |
 | 53115053291 | A/A, 128 bits | 3 |
 | 53115015458 | the check against none, default width | 5 |
+| 53115002922 | the check against none, 128 bits | 5 |
 
 **The band is 3% for every row at both widths.** No row of an A/A pair moved by more: 1.2% at most
 at the default width and 1.8% at 128 bits.
@@ -246,15 +247,32 @@ at the default width and 1.8% at 128 bits.
   0.5%.
 - **What it shows, and no verdict:** each shape is within its prediction. `date_add(d, i)` is the
   one whose loss is past the band, and it is a third of what was allowed.
-- **Run but not read here: a pair at 128 bits, 53115002922.** It finished its five rounds on an EPYC
-  7763, and its job is red by the job's own 10% verdict, for `date_add(d, i)`, 18.8% slower by rate.
-  By 6.2 that verdict is not the rule, so the run is a reading like any other and has to be taken
-  in: leaving it out, or letting a rerun take its place, would keep only the runs that show no loss.
-  This section took the green runs alone.
-- **Owed at the default width:** the second planned pair, 53114990030, and the one more run that
-  rule 1 asks for, which **nobody has dispatched**. Rules 3 and 4 compare two runs that count, and
+
+**The pair at 128 bits**, the same columns:
+
+| shape | without the check | with it | difference | the prediction, at most |
+| :--- | ---: | ---: | ---: | ---: |
+| `dayofweek(d)`, the control | 35.10 | 35.88 | +0.78, +2.2% | 0 |
+| `date_add(d, 3)` | 26.86 | 27.87 | +1.01, +3.7% | 2 |
+| `date_sub(d, 5)` | 26.69 | 27.98 | +1.30, +4.9% | 2 |
+| `date_add(d, i)` | 34.10 | 42.02 | +7.92, +23.2% | 10 |
+| `year(date_add(d, i))` | 72.49 | 74.38 | +1.89, +2.6% | 2 |
+
+- **This run counts, though its job is red.** It finished its five rounds on an EPYC 7763, and the
+  job failed by its own verdict alone: `date_add(d, i)` is 18.8% slower by rate, and its limit is
+  10%. 6.2 says that this verdict is not the rule. Dropping the run, or letting a rerun take its
+  place, would keep only the runs that show no loss. By rule 1 it is sound: the trees differ as they
+  should, and the control and every row path stayed within the band.
+- **Every shape is within its prediction.** The check costs `date_add(d, i)` 0.4 ns a row, the one
+  large loss. The literal shifts are past the band but within the 2 ms allowed.
+- **No verdict at 128 bits before the second pair**, by rules 3 and 4.
+
+**What is owed:**
+
+- **At the default width:** the second planned pair, 53114990030, and the one more run that
+  rule 1 asks for, which the lead starts. Rules 3 and 4 compare two runs that count, and
   without it there is one at most.
-- **Owed at 128 bits:** the second pair, 53115028806. It and 53114990030 drew another CPU, and the
+- **At 128 bits:** the second pair, 53115028806. It and 53114990030 drew another CPU, and the
   server reruns them.
 
 ### 9.2 Written before the runs
