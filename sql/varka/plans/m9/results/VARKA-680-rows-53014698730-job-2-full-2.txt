@@ -1,0 +1,89 @@
+jvm	-Xmx4g -XX:MaxMetaspaceSize=1300m -Dspark.test.home=/home/runner/work/spark/spark -Dspark.testing=1 -Dspark.port.maxRetries=100 -Dspark.master.rest.enabled=false -Dspark.memory.debugFill=true -Dspark.ui.enabled=false -Dspark.ui.showConsoleProgress=false -Dspark.unsafe.exceptionOnMemoryLeak=true -Dspark.hadoop.hadoop.caller.context.enabled=true -Dhive.conf.validation=false -Dsun.io.serialization.extendedDebugInfo=false -Dderby.system.durability=test -ea -XX:ErrorFile=/home/runner/work/spark/spark/sql/core/target/hs_err_pid%p.log -Xmx4g -Xss4m -XX:MaxMetaspaceSize=1300m -XX:ReservedCodeCacheSize=128m -Dfile.encoding=UTF-8 -XX:+IgnoreUnrecognizedVMOptions -Dio.netty.tryReflectionSetAccessible=true -Dio.netty.allocator.type=pooled -Dio.netty.handler.ssl.defaultEndpointVerificationAlgorithm=NONE --sun-misc-unsafe-memory-access=allow --enable-native-access=ALL-UNNAMED -XX:+EnableDynamicAgentLoading -XX:-OmitStackTraceInFastThrow -Xms8g -Xmx8g -da -Dspark.memory.debugFill=false -XX:MaxVectorSize=32 -Djava.io.tmpdir=/home/runner/work/spark/spark/target/probe/tmp -Dlog4j2.configurationFile=/home/runner/work/spark/spark/target/probe/tmp/log4j2.properties -XX:ErrorFile=/home/runner/work/spark/spark/target/probe/hs_err_%p.log -Dvarka.rowProbe.tables=m10k -Dvarka.rowProbe.expressions=date_add(d, 3);CAST(l AS TIMESTAMP);dayofweek(d);coalesce(d9, d9s4);date_add(d, 3) AS a, CAST(l AS TIMESTAMP) AS b, date_add(d2, 3) AS c, x / 3.0D
+arrow	debug=null assertions=false bounds=true nullCheck=true
+arm	-	SELECT 1	off	8072367	10900066
+arm	-	SELECT 1	on	6316026	6876742
+check	date_add(d, 3)	varka: row node	same rows
+check	date_add(d, 3)	varka: columns, generated rows	same rows
+check	date_add(d, 3)	varka: columns, rows by the block	same rows
+arm	m10k	date_add(d, 3)	spark: scan to rows	25163339	25651472
+arm	m10k	date_add(d, 3)	spark: row path	40989429	41928738
+arm	m10k	date_add(d, 3)	spark: max	23175752	23689836
+arm	m10k	date_add(d, 3)	varka: scan to batches	5159634	5549387
+arm	m10k	date_add(d, 3)	varka: columns	6323303	6636951
+arm	m10k	date_add(d, 3)	varka: columns, row views	15187194	15867596
+arm	m10k	date_add(d, 3)	varka: columns, rows one at a time	30129394	30871150
+arm	m10k	date_add(d, 3)	varka: row node	46951239	48261950
+arm	m10k	date_add(d, 3)	varka: columns, generated rows	38130794	38636429
+arm	m10k	date_add(d, 3)	varka: max	49432185	49947779
+arm	m10k	date_add(d, 3)	varka: max, rows one at a time	33131187	34147597
+arm	m10k	date_add(d, 3)	varka: max, generated rows	18229825	18956714
+arm	m10k	date_add(d, 3)	varka: columns, rows by the block	26184188	26676558
+arm	m10k	date_add(d, 3)	varka: max, rows by the block	28706012	29406459
+check	CAST(l AS TIMESTAMP)	varka: row node	same rows
+check	CAST(l AS TIMESTAMP)	varka: columns, generated rows	same rows
+check	CAST(l AS TIMESTAMP)	varka: columns, rows by the block	same rows
+arm	m10k	CAST(l AS TIMESTAMP)	spark: scan to rows	26211012	26521135
+arm	m10k	CAST(l AS TIMESTAMP)	spark: row path	41653543	42018406
+arm	m10k	CAST(l AS TIMESTAMP)	spark: max	23685297	23927723
+arm	m10k	CAST(l AS TIMESTAMP)	varka: scan to batches	4950585	5228394
+arm	m10k	CAST(l AS TIMESTAMP)	varka: columns	7310580	7790525
+arm	m10k	CAST(l AS TIMESTAMP)	varka: columns, row views	16405991	16891957
+arm	m10k	CAST(l AS TIMESTAMP)	varka: columns, rows one at a time	33010775	33649672
+arm	m10k	CAST(l AS TIMESTAMP)	varka: row node	49050902	49931477
+arm	m10k	CAST(l AS TIMESTAMP)	varka: columns, generated rows	39047623	39581880
+arm	m10k	CAST(l AS TIMESTAMP)	varka: max	51291050	51942097
+arm	m10k	CAST(l AS TIMESTAMP)	varka: max, rows one at a time	36425904	36940787
+arm	m10k	CAST(l AS TIMESTAMP)	varka: max, generated rows	19706992	20072684
+arm	m10k	CAST(l AS TIMESTAMP)	varka: columns, rows by the block	19268633	19890155
+arm	m10k	CAST(l AS TIMESTAMP)	varka: max, rows by the block	21583401	22183442
+check	dayofweek(d)	varka: row node	same rows
+check	dayofweek(d)	varka: columns, generated rows	same rows
+check	dayofweek(d)	varka: columns, rows by the block	same rows
+arm	m10k	dayofweek(d)	spark: scan to rows	25433644	25762119
+arm	m10k	dayofweek(d)	spark: row path	59164745	59655714
+arm	m10k	dayofweek(d)	spark: max	39563144	39987158
+arm	m10k	dayofweek(d)	varka: scan to batches	4526538	4806490
+arm	m10k	dayofweek(d)	varka: columns	5571147	5932952
+arm	m10k	dayofweek(d)	varka: columns, row views	14901557	15368253
+arm	m10k	dayofweek(d)	varka: columns, rows one at a time	31661749	32205063
+arm	m10k	dayofweek(d)	varka: row node	48789181	49330539
+arm	m10k	dayofweek(d)	varka: columns, generated rows	38519322	39092143
+arm	m10k	dayofweek(d)	varka: max	51147222	51500543
+arm	m10k	dayofweek(d)	varka: max, rows one at a time	34882515	35435816
+arm	m10k	dayofweek(d)	varka: max, generated rows	18020609	18417825
+arm	m10k	dayofweek(d)	varka: columns, rows by the block	18899817	19148372
+arm	m10k	dayofweek(d)	varka: max, rows by the block	21227483	21511327
+check	coalesce(d9, d9s4)	varka: row node	same rows
+check	coalesce(d9, d9s4)	varka: columns, generated rows	same rows
+check	coalesce(d9, d9s4)	varka: columns, rows by the block	same rows
+arm	m10k	coalesce(d9, d9s4)	spark: scan to rows	39198179	39590574
+arm	m10k	coalesce(d9, d9s4)	spark: row path	72120784	72549970
+arm	m10k	coalesce(d9, d9s4)	spark: max	51062808	51563396
+arm	m10k	coalesce(d9, d9s4)	varka: scan to batches	6192453	6429104
+arm	m10k	coalesce(d9, d9s4)	varka: columns	12423295	12705072
+arm	m10k	coalesce(d9, d9s4)	varka: columns, row views	21659679	21954995
+arm	m10k	coalesce(d9, d9s4)	varka: columns, rows one at a time	76208542	76669074
+arm	m10k	coalesce(d9, d9s4)	varka: row node	103321452	104683734
+arm	m10k	coalesce(d9, d9s4)	varka: columns, generated rows	84406221	84998554
+arm	m10k	coalesce(d9, d9s4)	varka: max	106191290	108107579
+arm	m10k	coalesce(d9, d9s4)	varka: max, rows one at a time	86193626	87984654
+arm	m10k	coalesce(d9, d9s4)	varka: max, generated rows	45690678	46595000
+arm	m10k	coalesce(d9, d9s4)	varka: columns, rows by the block	25188470	25696680
+arm	m10k	coalesce(d9, d9s4)	varka: max, rows by the block	32927054	33228946
+check	date_add(d, 3) AS a, CAST(l AS TIMESTAMP) AS b, date_add(d2, 3) AS c, x / 3.0D	varka: row node	same rows
+check	date_add(d, 3) AS a, CAST(l AS TIMESTAMP) AS b, date_add(d2, 3) AS c, x / 3.0D	varka: columns, generated rows	same rows
+check	date_add(d, 3) AS a, CAST(l AS TIMESTAMP) AS b, date_add(d2, 3) AS c, x / 3.0D	varka: columns, rows by the block	same rows
+arm	m10k	date_add(d, 3) AS a, CAST(l AS TIMESTAMP) AS b, date_add(d2, 3) AS c, x / 3.0D	spark: scan to rows	83610128	84532315
+arm	m10k	date_add(d, 3) AS a, CAST(l AS TIMESTAMP) AS b, date_add(d2, 3) AS c, x / 3.0D	spark: row path	109660826	110508924
+arm	m10k	date_add(d, 3) AS a, CAST(l AS TIMESTAMP) AS b, date_add(d2, 3) AS c, x / 3.0D	spark: max	86070410	86759535
+arm	m10k	date_add(d, 3) AS a, CAST(l AS TIMESTAMP) AS b, date_add(d2, 3) AS c, x / 3.0D	varka: scan to batches	6076020	6446053
+arm	m10k	date_add(d, 3) AS a, CAST(l AS TIMESTAMP) AS b, date_add(d2, 3) AS c, x / 3.0D	varka: columns	10115673	10456128
+arm	m10k	date_add(d, 3) AS a, CAST(l AS TIMESTAMP) AS b, date_add(d2, 3) AS c, x / 3.0D	varka: columns, row views	18983325	19575068
+arm	m10k	date_add(d, 3) AS a, CAST(l AS TIMESTAMP) AS b, date_add(d2, 3) AS c, x / 3.0D	varka: columns, rows one at a time	70627027	71109733
+arm	m10k	date_add(d, 3) AS a, CAST(l AS TIMESTAMP) AS b, date_add(d2, 3) AS c, x / 3.0D	varka: row node	100724789	101384844
+arm	m10k	date_add(d, 3) AS a, CAST(l AS TIMESTAMP) AS b, date_add(d2, 3) AS c, x / 3.0D	varka: columns, generated rows	78985253	80417080
+arm	m10k	date_add(d, 3) AS a, CAST(l AS TIMESTAMP) AS b, date_add(d2, 3) AS c, x / 3.0D	varka: max	109944456	110984581
+arm	m10k	date_add(d, 3) AS a, CAST(l AS TIMESTAMP) AS b, date_add(d2, 3) AS c, x / 3.0D	varka: max, rows one at a time	80678758	81781349
+arm	m10k	date_add(d, 3) AS a, CAST(l AS TIMESTAMP) AS b, date_add(d2, 3) AS c, x / 3.0D	varka: max, generated rows	55662264	56510844
+arm	m10k	date_add(d, 3) AS a, CAST(l AS TIMESTAMP) AS b, date_add(d2, 3) AS c, x / 3.0D	varka: columns, rows by the block	31187956	31772332
+arm	m10k	date_add(d, 3) AS a, CAST(l AS TIMESTAMP) AS b, date_add(d2, 3) AS c, x / 3.0D	varka: max, rows by the block	41990707	42717132

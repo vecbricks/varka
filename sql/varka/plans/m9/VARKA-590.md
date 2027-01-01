@@ -304,3 +304,46 @@ tested merged after it takes master once.
 commit; that a matrix finds the mark; and that a head's workflow works with the local actions and
 `dev/` scripts of the merged tree (a change of their contract on master fails a branch until it
 takes master).
+
+## 13. Steps 3 and 4, closed by runs that had already happened
+
+*31 December 2026.* No branch was pushed and no matrix dispatched for these steps: by then 48 Builds
+of the fork carried the mark of a merged tree, and two of them are the replay. The lines quoted from
+the logs are in `results/VARKA-590-merged-builds.txt`. These runs were found after the fact, not
+predicted, so the scores below say where they differ from 6.1.
+
+**Step 3, the replay.** `98254895878` is the master fix: three Error Prone warnings had turned
+master's lint job red from `aad693cbec7` on. `varka-95b-checked-mul-r` had last taken master at that
+commit, by a merge that morning, and never took the fix. Its Build before the fix, 52935868492,
+failed on the three warnings; its Build after it, 52979899792, merged `7c377a3b7fd`, which holds the
+fix, and passed. The head alone was never built. That it would fail is inferred: it holds the same
+`VarkaOperandRange.java` as master's two red Builds.
+
+| prediction | score |
+|---|---|
+| 1. A branch cut before the fix passes on the merged tree | **Held**, in the form 11 gave it. The case of #1413 was not replayed, and the fix is of a lint failure, not of a hung suite. `VarkaWidthAuditSuite` ran in the same Build and passed |
+| 2. Size and "Check changes" read the branch's change alone | **Held** in substance; the one-line change was not replayed. Build 52979899792 counted the branch's 644 lines and ran its modules, catalyst and sql, where master's own delta is 2129. For the scope, Build 52968419760 tells more: a branch of two plan files stayed at `docs` though master's delta changed main Java |
+| 3. Under 30 s added to a job | **Held.** 0.15 to 2.51 s over 18 jobs |
+
+**Step 4, the matrix.** Matrices 52602210361, 52818151030 and 52997454537 each ran in full on a head
+whose Build was merged, and were green. Each found the Build's mark, reused nothing, compiled the
+head and recorded `head=` as the pushed commit. Two of the three Builds were red themselves, for
+lint and in one also a Spark sql job; the mark is written before any of that runs. They are not runs
+of the replay's branch. That no longer matters: since the answer in 11 the matrix never runs a
+merged tree's classes, so the risk of 7.2 cannot arise, and what was left to show is that a matrix
+finds the mark.
+
+**The list of 12, "what only a Build can show".** The containers and the arm runner made the same
+merge commit (52979899792: 18 jobs, one tree). A matrix finds the mark. A head's workflow worked
+with the merged tree's `dev/` scripts, where master had changed `dev/sparktestsupport/modules.py`
+since the fork; a master change that breaks that contract has not been met yet. The local actions
+under `.github/actions` were the same on both sides, so that half is not shown.
+
+**Section 10, clause by clause.**
+
+| clause | run |
+|---|---|
+| The Build checks out the merge with Varka's master | 52979899792 |
+| It falls back to the head with a visible notice on a conflict | 52613850630, green; 52741423623. For stale generated files, 52682970823 |
+| Change detection and size measure the branch's own change | 52979899792, 52968419760 |
+| A branch that predates a master fix passes on the merged tree | 52979899792 |

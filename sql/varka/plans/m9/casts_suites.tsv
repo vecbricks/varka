@@ -123,8 +123,8 @@ VarkaCastWithAnsiOffSuite	dec	int	DECIMAL(2,1)	INT	legacy	fused
 VarkaCastWithAnsiOffSuite	dec	int	DECIMAL(20,5)	INT	legacy	declined	a cast of a decimal wider than 18 digits to an integral type is row 364's
 VarkaCastWithAnsiOffSuite	dec	int	DECIMAL(38,18)	INT	legacy	declined	a cast of a decimal wider than 18 digits to an integral type is row 364's
 VarkaCastWithAnsiOffSuite	dec	ltz	DECIMAL(10,0)	TIMESTAMP	legacy	fused	
-VarkaCastWithAnsiOffSuite	dec	ltz	DECIMAL(20,5)	TIMESTAMP	legacy	declined	CAST(DECIMAL(20,5) AS TIMESTAMP) is row 669's: not fused yet
-VarkaCastWithAnsiOffSuite	dec	ltz	DECIMAL(38,18)	TIMESTAMP	legacy	declined	CAST(DECIMAL(38,18) AS TIMESTAMP) is row 669's: not fused yet
+VarkaCastWithAnsiOffSuite	dec	ltz	DECIMAL(20,5)	TIMESTAMP	legacy	fused	
+VarkaCastWithAnsiOffSuite	dec	ltz	DECIMAL(38,18)	TIMESTAMP	legacy	declined	a cast to TIMESTAMP of a decimal of 35 digits or more: Spark's interpreter rounds the product with a million to 34 digits and its generated code does not, so the two answer differently
 VarkaCastWithAnsiOffSuite	dec	short	DECIMAL(10,0)	SMALLINT	legacy	fused	
 VarkaCastWithAnsiOffSuite	dec	short	DECIMAL(2,1)	SMALLINT	legacy	fused	
 VarkaCastWithAnsiOffSuite	dec	short	DECIMAL(20,5)	SMALLINT	legacy	declined	a cast of a decimal wider than 18 digits to an integral type is row 364's
@@ -271,7 +271,7 @@ VarkaCastWithAnsiOffSuite	ltz	bool	TIMESTAMP	BOOLEAN	legacy	fused
 VarkaCastWithAnsiOffSuite	ltz	byte	TIMESTAMP	TINYINT	legacy	fused	
 VarkaCastWithAnsiOffSuite	ltz	date	TIMESTAMP	DATE	legacy	fused	
 VarkaCastWithAnsiOffSuite	ltz	dec	TIMESTAMP	DECIMAL(10,0)	legacy	fused	
-VarkaCastWithAnsiOffSuite	ltz	dec	TIMESTAMP	DECIMAL(20,5)	legacy	declined	CAST(TIMESTAMP AS DECIMAL(20,5)) is row 669's: not fused yet
+VarkaCastWithAnsiOffSuite	ltz	dec	TIMESTAMP	DECIMAL(20,5)	legacy	fused	
 VarkaCastWithAnsiOffSuite	ltz	dec	TIMESTAMP	DECIMAL(3,2)	legacy	fused	
 VarkaCastWithAnsiOffSuite	ltz	dec	TIMESTAMP	DECIMAL(38,18)	legacy	fused	
 VarkaCastWithAnsiOffSuite	ltz	double	TIMESTAMP	DOUBLE	legacy	fused	
@@ -281,22 +281,22 @@ VarkaCastWithAnsiOffSuite	ltz	ltz	TIMESTAMP	TIMESTAMP	legacy	fused
 VarkaCastWithAnsiOffSuite	ltz	ltz_ns	TIMESTAMP	TIMESTAMP_LTZ(7)	legacy	fused	
 VarkaCastWithAnsiOffSuite	ltz	ltz_ns	TIMESTAMP	TIMESTAMP_LTZ(8)	legacy	fused	
 VarkaCastWithAnsiOffSuite	ltz	ltz_ns	TIMESTAMP	TIMESTAMP_LTZ(9)	legacy	fused	
-VarkaCastWithAnsiOffSuite	ltz	ntz	TIMESTAMP	TIMESTAMP_NTZ	legacy	declined	CAST(TIMESTAMP AS TIMESTAMP_NTZ) is row 669's: not fused yet
-VarkaCastWithAnsiOffSuite	ltz	ntz	TIMESTAMP	TIMESTAMP_NTZ	try	declined	CAST(TIMESTAMP AS TIMESTAMP_NTZ) is row 669's: not fused yet
+VarkaCastWithAnsiOffSuite	ltz	ntz	TIMESTAMP	TIMESTAMP_NTZ	legacy	fused	
+VarkaCastWithAnsiOffSuite	ltz	ntz	TIMESTAMP	TIMESTAMP_NTZ	try	fused	
 VarkaCastWithAnsiOffSuite	ltz	ntz_ns	TIMESTAMP	TIMESTAMP_NTZ(7)	legacy	fused	
 VarkaCastWithAnsiOffSuite	ltz	ntz_ns	TIMESTAMP	TIMESTAMP_NTZ(8)	legacy	fused	
 VarkaCastWithAnsiOffSuite	ltz	ntz_ns	TIMESTAMP	TIMESTAMP_NTZ(9)	legacy	fused	
 VarkaCastWithAnsiOffSuite	ltz	short	TIMESTAMP	SMALLINT	legacy	fused	
-VarkaCastWithAnsiOffSuite	ltz	time	TIMESTAMP	TIME(0)	legacy	declined	CAST(TIMESTAMP AS TIME(0)) is row 669's: not fused yet
-VarkaCastWithAnsiOffSuite	ltz	time	TIMESTAMP	TIME(1)	legacy	declined	CAST(TIMESTAMP AS TIME(1)) is row 669's: not fused yet
-VarkaCastWithAnsiOffSuite	ltz	time	TIMESTAMP	TIME(2)	legacy	declined	CAST(TIMESTAMP AS TIME(2)) is row 669's: not fused yet
-VarkaCastWithAnsiOffSuite	ltz	time	TIMESTAMP	TIME(3)	legacy	declined	CAST(TIMESTAMP AS TIME(3)) is row 669's: not fused yet
-VarkaCastWithAnsiOffSuite	ltz	time	TIMESTAMP	TIME(4)	legacy	declined	CAST(TIMESTAMP AS TIME(4)) is row 669's: not fused yet
-VarkaCastWithAnsiOffSuite	ltz	time	TIMESTAMP	TIME(5)	legacy	declined	CAST(TIMESTAMP AS TIME(5)) is row 669's: not fused yet
-VarkaCastWithAnsiOffSuite	ltz	time	TIMESTAMP	TIME(6)	legacy	declined	CAST(TIMESTAMP AS TIME(6)) is row 669's: not fused yet
-VarkaCastWithAnsiOffSuite	ltz	time	TIMESTAMP	TIME(7)	legacy	declined	CAST(TIMESTAMP AS TIME(7)) is row 669's: not fused yet
-VarkaCastWithAnsiOffSuite	ltz	time	TIMESTAMP	TIME(8)	legacy	declined	CAST(TIMESTAMP AS TIME(8)) is row 669's: not fused yet
-VarkaCastWithAnsiOffSuite	ltz	time	TIMESTAMP	TIME(9)	legacy	declined	CAST(TIMESTAMP AS TIME(9)) is row 669's: not fused yet
+VarkaCastWithAnsiOffSuite	ltz	time	TIMESTAMP	TIME(0)	legacy	fused	
+VarkaCastWithAnsiOffSuite	ltz	time	TIMESTAMP	TIME(1)	legacy	fused	
+VarkaCastWithAnsiOffSuite	ltz	time	TIMESTAMP	TIME(2)	legacy	fused	
+VarkaCastWithAnsiOffSuite	ltz	time	TIMESTAMP	TIME(3)	legacy	fused	
+VarkaCastWithAnsiOffSuite	ltz	time	TIMESTAMP	TIME(4)	legacy	fused	
+VarkaCastWithAnsiOffSuite	ltz	time	TIMESTAMP	TIME(5)	legacy	fused	
+VarkaCastWithAnsiOffSuite	ltz	time	TIMESTAMP	TIME(6)	legacy	fused	
+VarkaCastWithAnsiOffSuite	ltz	time	TIMESTAMP	TIME(7)	legacy	fused	
+VarkaCastWithAnsiOffSuite	ltz	time	TIMESTAMP	TIME(8)	legacy	fused	
+VarkaCastWithAnsiOffSuite	ltz	time	TIMESTAMP	TIME(9)	legacy	fused	
 VarkaCastWithAnsiOffSuite	ntz	-	TIMESTAMP_NTZ	STRING	legacy	declined	unsupported expression
 VarkaCastWithAnsiOffSuite	ntz	date	TIMESTAMP_NTZ	DATE	legacy	fused	
 VarkaCastWithAnsiOffSuite	ntz	ltz	TIMESTAMP_NTZ	TIMESTAMP	legacy	fused	
@@ -591,22 +591,22 @@ VarkaCastWithAnsiOnSuite	ltz	ltz	TIMESTAMP	TIMESTAMP	ansi	fused
 VarkaCastWithAnsiOnSuite	ltz	ltz_ns	TIMESTAMP	TIMESTAMP_LTZ(7)	ansi	fused	
 VarkaCastWithAnsiOnSuite	ltz	ltz_ns	TIMESTAMP	TIMESTAMP_LTZ(8)	ansi	fused	
 VarkaCastWithAnsiOnSuite	ltz	ltz_ns	TIMESTAMP	TIMESTAMP_LTZ(9)	ansi	fused	
-VarkaCastWithAnsiOnSuite	ltz	ntz	TIMESTAMP	TIMESTAMP_NTZ	ansi	declined	CAST(TIMESTAMP AS TIMESTAMP_NTZ) is row 669's: not fused yet
-VarkaCastWithAnsiOnSuite	ltz	ntz	TIMESTAMP	TIMESTAMP_NTZ	try	declined	CAST(TIMESTAMP AS TIMESTAMP_NTZ) is row 669's: not fused yet
+VarkaCastWithAnsiOnSuite	ltz	ntz	TIMESTAMP	TIMESTAMP_NTZ	ansi	fused	
+VarkaCastWithAnsiOnSuite	ltz	ntz	TIMESTAMP	TIMESTAMP_NTZ	try	fused	
 VarkaCastWithAnsiOnSuite	ltz	ntz_ns	TIMESTAMP	TIMESTAMP_NTZ(7)	ansi	fused	
 VarkaCastWithAnsiOnSuite	ltz	ntz_ns	TIMESTAMP	TIMESTAMP_NTZ(8)	ansi	fused	
 VarkaCastWithAnsiOnSuite	ltz	ntz_ns	TIMESTAMP	TIMESTAMP_NTZ(9)	ansi	fused	
 VarkaCastWithAnsiOnSuite	ltz	short	TIMESTAMP	SMALLINT	ansi	fused	
-VarkaCastWithAnsiOnSuite	ltz	time	TIMESTAMP	TIME(0)	ansi	declined	CAST(TIMESTAMP AS TIME(0)) is row 669's: not fused yet
-VarkaCastWithAnsiOnSuite	ltz	time	TIMESTAMP	TIME(1)	ansi	declined	CAST(TIMESTAMP AS TIME(1)) is row 669's: not fused yet
-VarkaCastWithAnsiOnSuite	ltz	time	TIMESTAMP	TIME(2)	ansi	declined	CAST(TIMESTAMP AS TIME(2)) is row 669's: not fused yet
-VarkaCastWithAnsiOnSuite	ltz	time	TIMESTAMP	TIME(3)	ansi	declined	CAST(TIMESTAMP AS TIME(3)) is row 669's: not fused yet
-VarkaCastWithAnsiOnSuite	ltz	time	TIMESTAMP	TIME(4)	ansi	declined	CAST(TIMESTAMP AS TIME(4)) is row 669's: not fused yet
-VarkaCastWithAnsiOnSuite	ltz	time	TIMESTAMP	TIME(5)	ansi	declined	CAST(TIMESTAMP AS TIME(5)) is row 669's: not fused yet
-VarkaCastWithAnsiOnSuite	ltz	time	TIMESTAMP	TIME(6)	ansi	declined	CAST(TIMESTAMP AS TIME(6)) is row 669's: not fused yet
-VarkaCastWithAnsiOnSuite	ltz	time	TIMESTAMP	TIME(7)	ansi	declined	CAST(TIMESTAMP AS TIME(7)) is row 669's: not fused yet
-VarkaCastWithAnsiOnSuite	ltz	time	TIMESTAMP	TIME(8)	ansi	declined	CAST(TIMESTAMP AS TIME(8)) is row 669's: not fused yet
-VarkaCastWithAnsiOnSuite	ltz	time	TIMESTAMP	TIME(9)	ansi	declined	CAST(TIMESTAMP AS TIME(9)) is row 669's: not fused yet
+VarkaCastWithAnsiOnSuite	ltz	time	TIMESTAMP	TIME(0)	ansi	fused	
+VarkaCastWithAnsiOnSuite	ltz	time	TIMESTAMP	TIME(1)	ansi	fused	
+VarkaCastWithAnsiOnSuite	ltz	time	TIMESTAMP	TIME(2)	ansi	fused	
+VarkaCastWithAnsiOnSuite	ltz	time	TIMESTAMP	TIME(3)	ansi	fused	
+VarkaCastWithAnsiOnSuite	ltz	time	TIMESTAMP	TIME(4)	ansi	fused	
+VarkaCastWithAnsiOnSuite	ltz	time	TIMESTAMP	TIME(5)	ansi	fused	
+VarkaCastWithAnsiOnSuite	ltz	time	TIMESTAMP	TIME(6)	ansi	fused	
+VarkaCastWithAnsiOnSuite	ltz	time	TIMESTAMP	TIME(7)	ansi	fused	
+VarkaCastWithAnsiOnSuite	ltz	time	TIMESTAMP	TIME(8)	ansi	fused	
+VarkaCastWithAnsiOnSuite	ltz	time	TIMESTAMP	TIME(9)	ansi	fused	
 VarkaCastWithAnsiOnSuite	ntz	-	TIMESTAMP_NTZ	STRING	ansi	declined	unsupported expression
 VarkaCastWithAnsiOnSuite	ntz	date	TIMESTAMP_NTZ	DATE	ansi	fused	
 VarkaCastWithAnsiOnSuite	ntz	ltz	TIMESTAMP_NTZ	TIMESTAMP	ansi	fused	
@@ -883,21 +883,21 @@ VarkaTryCastSuite	ltz	ltz	TIMESTAMP	TIMESTAMP	try	fused
 VarkaTryCastSuite	ltz	ltz_ns	TIMESTAMP	TIMESTAMP_LTZ(7)	try	fused	
 VarkaTryCastSuite	ltz	ltz_ns	TIMESTAMP	TIMESTAMP_LTZ(8)	try	fused	
 VarkaTryCastSuite	ltz	ltz_ns	TIMESTAMP	TIMESTAMP_LTZ(9)	try	fused	
-VarkaTryCastSuite	ltz	ntz	TIMESTAMP	TIMESTAMP_NTZ	try	declined	CAST(TIMESTAMP AS TIMESTAMP_NTZ) is row 669's: not fused yet
+VarkaTryCastSuite	ltz	ntz	TIMESTAMP	TIMESTAMP_NTZ	try	fused	
 VarkaTryCastSuite	ltz	ntz_ns	TIMESTAMP	TIMESTAMP_NTZ(7)	try	fused	
 VarkaTryCastSuite	ltz	ntz_ns	TIMESTAMP	TIMESTAMP_NTZ(8)	try	fused	
 VarkaTryCastSuite	ltz	ntz_ns	TIMESTAMP	TIMESTAMP_NTZ(9)	try	fused	
 VarkaTryCastSuite	ltz	short	TIMESTAMP	SMALLINT	try	fused	
-VarkaTryCastSuite	ltz	time	TIMESTAMP	TIME(0)	try	declined	CAST(TIMESTAMP AS TIME(0)) is row 669's: not fused yet
-VarkaTryCastSuite	ltz	time	TIMESTAMP	TIME(1)	try	declined	CAST(TIMESTAMP AS TIME(1)) is row 669's: not fused yet
-VarkaTryCastSuite	ltz	time	TIMESTAMP	TIME(2)	try	declined	CAST(TIMESTAMP AS TIME(2)) is row 669's: not fused yet
-VarkaTryCastSuite	ltz	time	TIMESTAMP	TIME(3)	try	declined	CAST(TIMESTAMP AS TIME(3)) is row 669's: not fused yet
-VarkaTryCastSuite	ltz	time	TIMESTAMP	TIME(4)	try	declined	CAST(TIMESTAMP AS TIME(4)) is row 669's: not fused yet
-VarkaTryCastSuite	ltz	time	TIMESTAMP	TIME(5)	try	declined	CAST(TIMESTAMP AS TIME(5)) is row 669's: not fused yet
-VarkaTryCastSuite	ltz	time	TIMESTAMP	TIME(6)	try	declined	CAST(TIMESTAMP AS TIME(6)) is row 669's: not fused yet
-VarkaTryCastSuite	ltz	time	TIMESTAMP	TIME(7)	try	declined	CAST(TIMESTAMP AS TIME(7)) is row 669's: not fused yet
-VarkaTryCastSuite	ltz	time	TIMESTAMP	TIME(8)	try	declined	CAST(TIMESTAMP AS TIME(8)) is row 669's: not fused yet
-VarkaTryCastSuite	ltz	time	TIMESTAMP	TIME(9)	try	declined	CAST(TIMESTAMP AS TIME(9)) is row 669's: not fused yet
+VarkaTryCastSuite	ltz	time	TIMESTAMP	TIME(0)	try	fused	
+VarkaTryCastSuite	ltz	time	TIMESTAMP	TIME(1)	try	fused	
+VarkaTryCastSuite	ltz	time	TIMESTAMP	TIME(2)	try	fused	
+VarkaTryCastSuite	ltz	time	TIMESTAMP	TIME(3)	try	fused	
+VarkaTryCastSuite	ltz	time	TIMESTAMP	TIME(4)	try	fused	
+VarkaTryCastSuite	ltz	time	TIMESTAMP	TIME(5)	try	fused	
+VarkaTryCastSuite	ltz	time	TIMESTAMP	TIME(6)	try	fused	
+VarkaTryCastSuite	ltz	time	TIMESTAMP	TIME(7)	try	fused	
+VarkaTryCastSuite	ltz	time	TIMESTAMP	TIME(8)	try	fused	
+VarkaTryCastSuite	ltz	time	TIMESTAMP	TIME(9)	try	fused	
 VarkaTryCastSuite	ntz	-	TIMESTAMP_NTZ	STRING	try	declined	unsupported expression
 VarkaTryCastSuite	ntz	date	TIMESTAMP_NTZ	DATE	try	fused	
 VarkaTryCastSuite	ntz	ltz	TIMESTAMP_NTZ	TIMESTAMP	try	fused	
