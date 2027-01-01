@@ -1,0 +1,60 @@
+# Milestone 15: scalar loops inside the kernels
+
+*Scope, 2 January 2027. The owner asked where Varka still falls back to code that Janino compiles,
+and whether the Class-File API can replace it over scalar values, and decided on two separate
+milestones: this one, and milestone 16 for code of one row. It starts after milestone 14. No row of
+it has a number yet.*
+
+## 1. The question
+
+A Varka kernel computes with vectors. Where vectors lose to Spark, or cannot be exact, the
+expression or the whole batch goes to Spark's row code. Can the kernel do that work itself, in a
+scalar loop over the same columns, a batch in and a batch out?
+
+It can in principle. Two such loops exist: `stripCalls` runs a library call row by row inside a
+vector kernel (on by default), and `nanosForm=SCALAR` is a whole scalar body for one copy (off).
+
+## 2. What it is for, in order
+
+| | Case | How much of it | What is known |
+| :--- | :--- | :--- | :--- |
+| 1 | Entries of a supported type that no kernel computes, at any width: an interval times or over a column, `%`, `mod` and `pmod` of more types, `div`, `width_bucket` | 39 of the 156 open pairs | each leaves a projection of Spark's beside the kernel, for every batch |
+| 2 | Batches that a kernel declines although Spark answers: a value past an exact range, a double near the end of its digits, one far date among ordinary timestamps | 5 reasons, and a part of 3 more | one row sends its whole batch away; how often is not measured |
+| 3 | Forms slower than Spark where a vector holds two 64-bit lanes | about 250 refused forms, 102 of them over decimals | a 128-bit decimal as a scalar loop costs 0.8 to 5.9 ns a row, and about 380 on Spark's row path |
+
+At 256 bits a scalar loop beat the vector loop in none of nine classes of row 662, at 512 bits in
+one, at 128 bits in five. So **where a vector form exists at 256 or 512 bits, this milestone does
+not replace it**: there it adds what has no kernel.
+
+## 3. What it does not do
+
+- It raises no error. A batch on which Spark raises still goes to Spark, whose message is then right.
+- It does not make a batch of results into rows any faster: rows 871 and 872 do.
+- It does not touch strings, aggregates, joins, or code of one row (milestone 16).
+
+## 4. Before its first row
+
+1. **Count the rows that fall back.** The TPC-DS queries over cached tables, each cold and then
+   warm, with the sums of Varka's own counters by reason. No run records that today. Case 2 is
+   built only if that count, or a real workload, shows such batches.
+2. **Read the trial of row 876** (milestone 11): one description of a node from which both the
+   vector and the scalar code come. Without it each scalar form is one more hand-written version of
+   a node, and case 1 is then kept to the few functions worth it.
+3. **Run `VarkaNanosFormBenchmark`.** It says whether C2 makes good code of a scalar loop over
+   native memory, which the loops of row 662, over Java arrays, do not show.
+
+## 5. Done when
+
+1. Each of the 39 pairs has a kernel, or a line that says why it stays with Spark.
+2. Each form refused at two long lanes is computed by a scalar loop that is not slower than Spark's
+   row path, or has such a line.
+3. No form is slower at 256 or 512 bits than before: the never-slower gate says so.
+4. Each scalar loop agrees with Spark and with `VarkaReference`, which stays written by hand.
+
+## 6. Risks
+
+- **The size of a method.** C2 compiles none above 8,000 bytes. A scalar loop gets a method of its
+  own, never a branch in the vector body.
+- **One more arm to test** for each option of the matrix. So a form is scalar or vector by a rule of
+  the host and the shape, and no option is added without a reader.
+- **One mistake in both forms**, if both come from one description. So the reference does not.
