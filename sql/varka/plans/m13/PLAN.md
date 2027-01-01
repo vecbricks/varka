@@ -1,9 +1,10 @@
 # Varka Milestone 13 Plan: Varka that anyone can understand
 
-*Opened 31 December 2026, while milestone 9 runs. The owner set the theme the same day. No row
-starts before milestone 11 closes, because that milestone rebuilds the IR and two of the levels
-below describe it; question 1 asks for one exception, row A. The rows have letters; they get numbers
-when the milestone is near. The source was read at master `02b89ea45ce`.*
+*Opened 31 December 2026, while milestone 9 runs. The owner set the theme the same day and answered
+the questions of section 5 on 1 January 2027. No row but A starts before milestone 11 closes,
+because that milestone rebuilds the IR and two of the levels below describe it. Row A, one page, may
+start when milestone 9 closes. The rows have letters; they get numbers when the milestone is near.
+The source was read at master `02b89ea45ce`.*
 
 ## 1. The question, and what "done" means
 
@@ -27,6 +28,9 @@ repository and written for its developers: `MAP.md` says where things live, `WAL
 5. After the milestone, Varka can switch to **spec-driven development**: a change starts in the
    documents, and the documents are the one source of truth. The specs are files of our own, and no
    tool for them is installed (2.6).
+6. *Of 1 January 2027*: **visitors may type any expression into the public book.** So a hosted
+   service is part of the milestone (2.8). The pages stay on `vecbricks.github.io`; only the
+   playground's service is a server.
 
 ### 1.1 Goals
 
@@ -53,12 +57,19 @@ repository and written for its developers: `MAP.md` says where things live, `WAL
   old one, were built from a spec merged before any code, the check of each of their rules was seen
   to fail before the code, and the owner has decided whether every later change works so (2.6,
   row M).
+- **G9. Anyone can try an expression of their own.** *Done when* a visitor types an expression that
+  the book does not have and gets its kernel, its assembly or the reason for the fallback; each
+  limit of 2.8 was seen to stop an input made for it; and with the service switched off every page
+  works as before and says that it is off. *It closes with the milestone or waits for the owner's
+  choices of 2.8; no other goal waits for it.*
 
 ### 1.2 What is out
 
 - New speed, new types and new expressions.
 - Plans and reviews as public reading. They are records for developers; a page may link to one.
-- A hosted service that compiles what strangers type (question 4).
+- A service that runs queries, or that keeps who its visitors are. The one of 2.8 takes an
+  expression and shows its kernel. It keeps answers under their text for a while, and no text beside
+  an address.
 
 ## 2. Design
 
@@ -128,17 +139,21 @@ playground, with four things to do on it:
    IR step, and where the batch is declined.
 4. **Compare**: two widths side by side, or Varka beside the Java that Spark generates.
 
-Points 1, 2 and 4 show **recorded** output, made by the generator, so the book is static files and
-needs no server. Point 3 needs something that computes in the browser: a small interpreter of the
-IR in JavaScript. It shows values and never speed. It is a second meaning of the IR, so it can be
-wrong. A check compares the value and the null of each node with `VarkaReference`, the tests'
-reference, run on each subtree. The reference knows no declined batch, so a decline is compared with
-what the emitted kernel returns. The interpreter covers the nodes of the deep set alone, and a node
-that JavaScript cannot give bit for bit, such as some math, shows recorded rows.
+Points 1, 2 and 4 show **recorded** output, made by the generator, so the book is static files, and
+for every documented expression it needs no server. Point 3 needs something that computes in the
+browser: a small interpreter of the IR in JavaScript. It shows values and never speed. It is a
+second meaning of the IR, so it can be wrong. A check compares the value and the null of each node
+with `VarkaReference`, the tests' reference, run on each subtree. The reference knows no declined
+batch, so a decline is compared with what the emitted kernel returns. The interpreter covers the
+nodes of the deep set alone, and a node that JavaScript cannot give bit for bit, such as some math,
+shows recorded rows.
 
-A typed expression that is not among the recorded ones needs Varka itself. The local tool (row G)
-does that on the reader's machine, in the same page. Every page also reads well with scripts off
-and on paper, which is also how agents read it.
+A typed expression that is not among the recorded ones needs Varka itself. A service of ours runs it
+(2.8). The local tool (row G) does the same on the reader's own machine, in the same page, with none
+of the service's limits on time, memory and number, and nothing sent away. The gates of 2.8 are the
+tool's own. Who starts it on their own machine can switch them off, by an argument of the start and
+in no other way: no request can do it, and the service is never started so (row O tests both). Every
+page also reads well with scripts off and on paper, which is also how agents read it.
 
 ### 2.6 The documents as the one source of truth
 
@@ -231,24 +246,131 @@ At levels 1 to 3 the picture carries the page, and the text explains the picture
 - **For everyone.** Colour never carries a meaning alone, every figure has a text that says the
   same, dark mode works, and an animation has a still form and can be stopped.
 
+### 2.8 The service behind the playground
+
+*New on 1 January 2027, from the owner's answer (b) to question 4. This is a design at the plan's
+level; row O writes its own before any code. What costs money or needs an account is the owner's and
+is marked **open** at the end.*
+
+**What a visitor gets.** The same page as for a documented expression, made at that moment for one
+machine: Spark's tree, the IR, the class, the assembly with its marks, or the reason why the
+expression declines. It names the CPU, the vector width, the JDK and the commit, as every listing
+does (2.4). It shows no timing, since the machine is shared. Values are fed by the interpreter in
+the browser (2.5) where it knows the nodes.
+
+**What runs: the local tool of row G, and nothing else.** The service puts a front before it. So
+there is one piece of code that turns an expression into a page, and the tool shows a fault first.
+
+**An expression, not a query.** The input is one SQL expression over a fixed table: a column of each
+type that Varka has, with fixed names. It passes four gates, each of which can only refuse:
+
+1. *Size*: 1,000 characters, before anything reads it.
+2. *The parser*: Spark's parser for one expression. No subquery, no window, no star.
+3. *The allowed list*, **before names are resolved**: every node of the parsed tree must be of a
+   kind on a list, and every function name one that `coverage.json` documents. So nothing that runs
+   code or reads the system can be named, such as `reflect` or `java_method`, and nothing is found
+   by name in a catalog. *A list of names alone would not do*: Spark's grammar lets an expression
+   name the function, `IDENTIFIER('ref' || 'lect')(...)`, and the parsed tree then has no name to
+   look at. So an `IDENTIFIER` clause and a parameter marker are refused as kinds. It has to be here
+   and not later, because the analysis itself loads the class that `reflect` names. After the
+   analysis every class of the tree is held against the list once more, and the count of nodes
+   against a limit.
+4. *Varka's own limits*: a kernel too large declines, as it does today.
+
+*Constant folding computes parts of the expression while it compiles.* That is the one place where a
+visitor's values run before a kernel does. The list of gate 3 is what keeps this harmless; the time
+limit is what bounds it.
+
+**Isolation.** Every request is taken to be hostile. The gates above are the first wall and not the
+one to rely on, since a compiler and a JVM have faults.
+
+- Each request runs in a machine or a sandbox **of its own that is thrown away afterwards**, with a
+  JVM that was started before and has served nobody. No request can see another.
+- **No network**, in or out, but for the one answer. No credential of any kind is in it: no token of
+  GitHub, no key of the provider. The disk is read-only but for a small scratch in memory. The
+  process has no rights, starts no other process, and has a fixed count of threads.
+- The service lives in an account that holds nothing else of the project. Whoever takes it over
+  finds a public program and a public page.
+- **The answer is data**: JSON of a fixed shape. The page writes it as text and never as HTML, so an
+  expression with a tag in it is shown and not run. The page's content policy allows no other
+  script.
+- The image is built by a public workflow from a commit, has no tool that the job does not need, and
+  is built again each week for the fixes of others.
+
+**Limits** (first values, to be set by row O's measurement):
+
+| what | limit | what the visitor sees |
+| :--- | :--- | :--- |
+| time | 20 seconds, then the sandbox is killed from outside | "this took too long", and the local tool |
+| memory | 2 GB for the sandbox, 1 GB for the JVM's heap | the same |
+| answer | 1 MB | the part that fits, and a note |
+| at once | a fixed count of sandboxes, a short queue behind | "busy, try again in a minute" |
+| one address | 10 requests a minute, 100 a day | when it may go on |
+| a day, a month | a cap on requests a day, and one on money a month | "off until tomorrow", or "until next month" |
+
+**The hot loop.** C2 compiles a kernel only after it has run warm, so the tool runs it over its own
+rows until the listing is there. This is most of the 20 seconds, and why the time limit is not two.
+
+**Abuse.** The service sends nothing to third parties and stores no text of a visitor for others to
+read, so it is of no use for sending mail, for hosting or for attacks on others. What is left is
+computing at our cost, which the time limit and the caps bound, and the front refuses an address
+that goes on. *A link to a typed expression carries the text in the address itself*, behind the `#`,
+which browsers do not send. So nothing is kept to make a link work. What is logged: time, size, how
+it ended, and a count by address that is dropped after a day; never the text beside the address. A
+page says so in three sentences.
+
+**Kept answers.** Answers are kept by the text and the commit, so a link that many people open costs
+once. A new commit empties them. They are kept without an address and are not listed anywhere.
+
+**When it is down**, or switched off, or over its cap:
+
+- **Every documented expression works as before**, since its page never asks the service. A test
+  loads the whole book with the service's address blocked.
+- The field for a typed expression says that the service is off, and shows the command of the local
+  tool. If the text is one that the book has recorded, it leads there, service or not.
+- **Two ways to be off.** By hand: one setting of the static site, a commit of one line. By itself:
+  over a cap the front refuses, and the page shows that it is off. The front counts requests and
+  their seconds. Behind it stands the provider's own limit on money, which must stop the service and
+  not send a mail about it: **a provider without such a limit is not chosen.**
+
+Nobody is woken at night for it. It is a convenience, and the book promises nothing about it.
+
+**What it costs, and who pays.** Three things cost: sandboxes that wait ready, seconds of computing,
+and somebody's hours each month for updates and for mail from the abuse address. The first is most
+of it, since a warm JVM of 1 GB waits whether anybody comes or not. *No sum is given here*: row O
+brings the measured seconds and memory of a request, and with them the offers of two providers. The
+owner of the project pays, or says who does.
+
+**Open, for the owner, before row P starts:**
+
+1. Which provider, and in whose name the account is.
+2. The cap on money a month, and who pays.
+3. Which address the service has: one from the provider, or a name of ours.
+4. Which address gets mail about abuse, and who reads it.
+5. Which CPU it runs on. AVX-512 is what the project leads with, and costs more at some providers.
+6. Who keeps it: updates, certificates, mail. Without a person it is not opened.
+7. The day it opens, after he has read the report on security of rows O and P.
+
 ## 3. Rows
 
 | row | what | after | size |
 | :--- | :--- | :--- | :--- |
-| A | **One example through all levels**, the `hour(t)` of `WALKTHROUGH.md`, over a `TIME`. It measures 2.3 and shows the format, with the steps of 2.5 and the visual language of 2.7 | milestone 11 (question 1) | medium |
+| A | **One example through all levels**, the `hour(t)` of `WALKTHROUGH.md`, over a `TIME`. It measures 2.3 and shows the format, with the steps of 2.5 and the visual language of 2.7. Levels 5 to 7 of it are made again after milestone 11 | milestone 9 | medium |
 | B | The generator: levels 4 and 5 from the spec files, the emit dump, the proofs and the results; step 1 of item 159 | A, L | large |
 | C | Levels 6 and 7: the emitted class, links to source lines, assembly from three hosts | B, N | large |
 | D | The checks of G3: links, stale pages, a moved kernel, a figure whose class changed | B, C | medium |
-| E | The overview, a query's path and the parts, with the map and the figures of 2.7 | A | medium |
+| E | The overview, a query's path and the parts, with the map and the figures of 2.7 | A, milestone 11 | medium |
 | F | The texts of the deep set | C, E | large |
-| G | A local tool: any expression in, its pages out; step 2 of item 159, on the owner's word | J | medium |
+| G | A local tool: any expression in, its pages out; step 2 of item 159. It is the engine of row O too, so it takes the gates of 2.8 and gives the answer in their fixed shape | J | medium |
 | H | The readers' test and the agents' test, and the fixes | D, E, F, J, K, M | medium |
-| I | The post, and the close | H | small |
+| I | The post, and the close. It does not wait for P: if the service is not open then, the book says "off", and G9 stays with the owner's choices | H, O | small |
 | J | The interactive page of 2.5: the steps, the marks across forms, the comparison | B, C, N | large |
 | K | Values in the browser: the interpreter of the IR and its check | B, J | large |
-| L | The spec's form: a file for each class or family, ids on rules, the check that each id is named by a test, proof or pin; the coverage rows moved into it. | A | large |
+| L | The spec's form: a file for each class or family, ids on rules, the check that each id is named by a test, proof or pin; the coverage rows moved into it. | A, milestone 11 | large |
 | M | The trial of G8: a new expression and a new lowering, spec first | D, L | medium |
-| N | The links of 2.3: from a node to its SQL and to the line that emits it, and Spark's forms beside Varka's | A | large |
+| N | The links of 2.3: from a node to its SQL and to the line that emits it, and Spark's forms beside Varka's | A, milestone 11 | large |
+| O | **The service of 2.8, built and attacked, and open to nobody.** The front with its queue, limits and kept answers; the sandbox image; the page's field and what it says when the service is off; a test for each limit and each wall, with an input made to break it, a function named by `IDENTIFIER` and a request that tries to switch the gates off among them; the seconds and the memory of a request; a security review by somebody who did not build it; two offers with the measured load. It runs on the builder's machine and on GitHub's runners, so it needs no account | G | large |
+| P | **The service opened.** The account, the caps, the address, the log's rules, the abuse address and the person who keeps it, as the owner chose them. **Row O's tests of the walls and limits run again on the provider**, since the sandbox, the closed network and the kill from outside are the provider's there; both caps are tried with a low value; the security review reads the provider's settings. Then a week for invited readers, then the public; the switch tried in both ways | O; the owner's seven choices of 2.8 | medium |
 
 ## 4. Risks
 
@@ -256,7 +378,15 @@ At levels 1 to 3 the picture carries the page, and the text explains the picture
 - **The generated pages are many** and may slow the build. They are built apart from the tests, and
   a pull request makes only the pages it moved.
 - **Milestones 11 and 12 change what is described.** So nothing but row A may start before
-  milestone 11 closes.
+  milestone 11 closes. Row A is one page, and is made again in part after it.
+- **The service is attacked.** It runs a compiler on text from strangers. The walls of 2.8 assume
+  that every one before the last one falls. What is left to lose is one sandbox, thrown away, and
+  the month's cap. If row O's review finds a way out of the sandbox that cannot be closed, the
+  service is not opened, and the owner decides again about question 4.
+- **The service costs money for as long as it runs**, after the milestone too. The cap is hard, and
+  the switch is one line. If nobody uses it for three months, the owner is asked whether to stop it.
+- **Somebody has to keep it.** A server gets old faster than a book: updates, certificates, mail.
+  The owner names the person before row P (2.8), and without one it is not opened.
 - **The interpreter of the IR is new code to keep.** If row K costs too much, the page shows the
   lanes of recorded rows, and G6 loses the reader's own values.
 - **G2 may be out of reach** where C2 loses positions (2.3). Row A says so before anything is built
@@ -271,20 +401,30 @@ At levels 1 to 3 the picture carries the page, and the text explains the picture
 
 ## 5. Questions for the owner
 
-1. **May row A start when milestone 9 closes?**
-   (a) *Yes, as a trial of one page.* Recommended: it shows early whether the format works, and it
-   is small enough to redo after milestone 11. (b) No, all of it after milestone 11.
-2. **Where are the pages published?**
-   (a) *On `vecbricks.github.io`, beside the posts.* Recommended: nothing new to run.
-   (b) A site and a domain of its own.
+**The owner answered all of them on 1 January 2027.** The answer stands under each; the options are
+left as they were written.
+
+1. **May row A start when milestone 9 closes?** (a) *Yes, as a trial of one page.* Recommended: it
+   shows early whether the format works, and it is small enough to redo after milestone 11. (b) No,
+   all of it after milestone 11.
+   **Answer (1 January 2027): (a).** Row A may start when milestone 9 closes. The other rows wait
+   for milestone 11.
+2. **Where are the pages published?** (a) *On `vecbricks.github.io`, beside the posts.* Recommended:
+   nothing new to run. (b) A site and a domain of its own.
+   **Answer (1 January 2027): (a).** The pages are static files there. The service of 2.8 is a
+   server and no page, so the two answers do not meet.
 3. **Which language level?**
    (a) *Someone who has written Spark SQL and some Java; no SIMD knowledge assumed.* Recommended.
    (b) Engineers who know compilers.
+   **Answer (1 January 2027): (a).** Spark SQL and some Java; no SIMD knowledge.
 4. **May strangers type any expression into the public book?**
    (a) *No: the recorded expressions are public, and the local tool takes any other.* Recommended:
    no server, no cost and no risk. (b) Yes, by a hosted service: item 159's step 3 of
    `m10/SCOPE.md`, with limits on time and memory and someone to pay for it.
+   **Answer (1 January 2027): (b).** 2.8 has the service, rows O and P build and open it, and G9 is
+   the goal. The recorded book stays whole without it. What costs money or needs an account is open.
 5. **When the code and the spec disagree, which one is wrong?**
    (a) *The code, unless vanilla Spark's answer sides with it; then the spec is fixed first, by a
    change of its own.* Recommended. (b) It is decided case by case, and the spec is then a guide
    and no source of truth.
+   **Answer (1 January 2027): (a).** The code is wrong, unless vanilla Spark's answer sides with it.

@@ -207,8 +207,8 @@ Q-join with late reading are left to rows 859 and 857:
    the numbers do: walking the lengths is serial in both.
 2. `s_few` is the risk: Spark keeps its codes and looks up a value a row, while we copy it. If ours
    loses on `sum(length(s_few))`, section 9 gives the ratio (`PLAN.md` section 7, question 4). By
-   its recommended answer the part merges if it beats Spark on `s_many`: row 858 returns the codes,
-   and the finish line is checked after it.
+   the owner's answer (a) of 1 January 2027 the part merges if it beats Spark on `s_many`: row 858
+   returns the codes, and the finish line is checked after it.
 3. `q1`, with two string keys of one letter, gains with the other columns or not at all.
 
 ## 7. Risks

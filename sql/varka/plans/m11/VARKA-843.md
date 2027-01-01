@@ -144,12 +144,11 @@ stands somewhere special offers less, for all its readers. That may lose a cheap
 reader; it cannot give a wrong kernel.
 
 1. **A class that holds a leaf** (a column, a literal slot) offers its smallest leaf alone, wherever
-   it stands in the class. Nothing is cheaper. (*After the gate, not in 843d*: row 850b puts columns
-   into a class that stand for its value worked out once a distinct value, and those cost a
-   decoding. They are no leaf in this rule: such a class offers all its rows, and its other leaves
-   go on by the rule. 850b hands their rows to `VarkaExtraction` as a `BitSet`.) So the offset of a
-   day shift that is a literal in one form is written as its `LITERAL_SLOT`, and gets no guard for a
-   runtime offset (`VARKA-838.md` 2.4).
+   it stands in the class. Nothing is cheaper. (*After the gate, not in 843d*: a column that comes
+   in a form costs a decoding, so its leaf is not the cheapest row any more. A class with the fact
+   "encoding" of row 850f offers all its rows; every other class goes on by this rule.) So the
+   offset of a day shift that is a literal in one form is written as its `LITERAL_SLOT`, and gets no
+   guard for a runtime offset (`VARKA-838.md` 2.4).
 2. **An operand in a restricted position** (`VarkaNodeFacts.props(rows, row).restricted()`, of every
    listed row, not only of the kernel's): the class offers only rows whose `fills` has the position.
 3. **The three parts under a `DAY_FROM_CIVIL`** must be parts of one date row: each of the three
@@ -374,8 +373,8 @@ The order inside `PLAN.md`'s count of four is kept. 843a and 843b need neither t
 table of times, so they start while 842 is measured. 843d needs 839b for a kernel that changes. If
 840 is not merged then, rule 3 of 3.4 has no kernel in the corpora: its test writes one.
 
-Owner's questions of `PLAN.md`: 2(a), count and not time, is what 3.1 does. For 2(b) a clock would
-be read where the steps are counted, and "twice gives the same" would not hold any more.
+Owner's questions of `PLAN.md`: 2(a), count and not time, is what 3.1 does, and what the owner chose
+on 1 January 2027.
 
 ### 8.1 Part 843a, the build sheet
 

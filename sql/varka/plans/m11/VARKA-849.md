@@ -3,12 +3,14 @@
 *Planned on 28 December 2026. The plan stands alone: a builder needs this file, 3.1 to 3.5 of
 `VARKA-838.md` (rules and proofs), 3.1 and 3.3 of `VARKA-842.md` (prices), 3.3 of `VARKA-847.md`
 (ranges) and the repository's `AGENTS.md` files. Row W of `PLAN.md`; the design is that plan's 3.6.
-Code was read at `f455fddc143`. Two solvers ran the proofs of 3.2; nothing was compiled.*
+Code was read at `f455fddc143`. Two solvers ran the proofs of 3.2; nothing was compiled. Changed on
+1 January 2027: the owner wants part 849c built (`PLAN.md`, question 11).*
 
-Two parts. **849a** gives a division its cheaper form where the dividend is known to be small, and
+Three parts. **849a** gives a division its cheaper form where the dividend is known to be small, and
 so lets the fields of a time share one division: `hour`, `minute` and `second` together take five
-today. **849b** reads the fields of a truncated date from the date itself. Of the other choices that
-`PLAN.md` 3.6 and earlier rows left here, section 2 settles each; two are not built.
+today. **849b** reads the fields of a truncated date from the date itself. **849c** puts the low
+word of a decimal product into a class. Of the other choices that `PLAN.md` 3.6 and earlier rows
+left here, section 2 settles each; two are not built.
 
 **On a no** at the gate the row is withdrawn, but **849a is worth building without a graph** if its
 first step says so. The compiler for a time then chooses by the number of fields the query asks for,
@@ -68,8 +70,9 @@ rows 834, 839, 843 and 844 leave to "row 849".
    between 0.9348 and 1.0346 in twelve cells. **Its source calls these figures provisional**: one
    run, and whether `storeWide` was inlined into the loops was never read. So 849a's first step runs
    them again (3.1). Without AVX-512DQ C2 makes the one multiply out of the same limb products. So
-   **as a form it is expected to gain nothing**, at either width that counts. It would exist only to
-   be the third choice of G6. Question 11.
+   **as a form it is expected to gain nothing** at 256 or 128 bits, and nothing was measured at 512.
+   *The owner decided on 1 January 2027 that it is built (question 11).* It is the third choice of
+   G6 and is built for completeness.
 7. **The sign word** (`decimalSignWord`): `ASHR` against `NEG_LSHR` lies between 0.9565 and 1.0220
    there, provisional as well. Nothing around it changes which is best. **It stays an option.**
 8. **The lane of a value, int or long.** Rows 839 and 844 leave it here, and extraction refuses
@@ -92,12 +95,14 @@ cost, never slower":
 | :--- | :--- | :--- |
 | the form of a zone lookup (`zoneForm`) | 848 | not at four or eight lanes, as measured |
 | division by a constant | 849a | yes, by the number of fields |
-| the low word (`decimalWideMulLow`) | 849c, if question 11 says (b) | not expected; 3.1 looks |
+| the low word (`decimalWideMulLow`) | 849c, built for completeness | not expected; 3.1 looks |
 
-**So one real choice is left, the division.** A second one would come from the zone lookup, if on
-some width of the runner the table beats eight steps (848's prices, row 691), or from the low word,
-if the run of 3.1 shows a gain past `t`. Nothing else in the tree is an emit option that a price
-could decide.
+**So G6 is met by two real choices and one that is there for completeness**, and `PLAN.md` says so
+in the goal. Division is a choice that the price makes both ways. The zone lookup is a real choice
+too, its forms differ in cost and in reach, but at the widths measured so far one form wins wherever
+both cover; the table may win at some width of the runner (848's prices, row 691). The low word
+becomes a real choice only if the run of 3.1 shows a gain past `t`. Nothing else in the tree is an
+emit option that a price could decide.
 
 Division stands in `PLAN.md` 3.6's table of options. To be exact, the emit option `division` is
 about the calendar's own divisions and is not touched here.
@@ -116,8 +121,9 @@ it times today's form and the new one, by 3.2, 1,024 and 262,144 rows.
 
 and with `-f extra-java-options=-XX:MaxVectorSize=16`; each twice.
 
-**The decimal products again**, in the same step, since question 11 rests on them: the class of
-`VARKA-361.md`, twice at 256 and twice at 128 bits, with the inlining in the log:
+**The decimal products again**, in the same step, since 849c's prices rest on them: the class of
+`VARKA-361.md`, twice at 256 and twice at 128 bits and twice at 512 with `-f expected-cpu="AMD EPYC
+9V45"`, with the inlining in the log:
 
     gh workflow run benchmark.yml -R vecbricks/varka --ref master -f pr=<n> -f jdk=25 \
       -f expected-cpu="AMD EPYC 7763" -f create-commit=false \
@@ -126,14 +132,15 @@ and with `-f extra-java-options=-XX:MaxVectorSize=16`; each twice.
       -XX:CompileCommand=dontinline,<the class>::loop*"
 
 `<the class>` is `org.apache.spark.sql.VarkaDecimalPairSpikeBenchmark`. For 128 bits
-`-XX:MaxVectorSize=16` joins the options. If in both runs of a width
-one arm is ahead of `L ASHR` by more than `t` in most of loops 14 to 16, the numbers go to the owner
-with question 11, whatever its answer was. Else section 9 says that the reading of 2.6 holds.
+`-XX:MaxVectorSize=16` joins the options. If in both runs of a width one arm is ahead of `L ASHR` by
+more than `t` in most of loops 14 to 16, the low word is a real choice at that width: section 9 and
+G6 then say so. Else section 9 says that the reading of 2.6 holds.
 
-**The rule.** *Built* if all three fields are faster by 10% or more at 256 bits in both runs. What
-128 bits show does not decide: if they lose, the price by width keeps today's form there. If 256
-bits do not gain 10%, 849a ends as this section, its results
-and a line in `PLAN.md` that division is no member of a class; 849b goes on.
+**The rule.** *Built* if all three fields are faster by 10% or more at 256 bits in both runs, or at
+512 bits in both, for which the first command is sent twice more with `-f expected-cpu="AMD EPYC
+9V45"`. What the other widths show does not decide: where they lose, the price by width keeps
+today's form. If neither gains 10%, 849a ends as this section, its results and a line in `PLAN.md`
+that division is no member of a class; 849b goes on.
 
 ### 3.2 849a: the rules
 
@@ -204,14 +211,18 @@ tried by hand, z3 5.1.0 and cvc5 1.4.1: the six equalities and "the product stay
   table does not have.
 
 **Kept if**, by question 7 of `PLAN.md`, a query of K4 has one, or the measured kernel gains more
-than `t`. If neither, the rules go and the row's "done when" for a date rests on 840c.
+than `t` at 512 bits in both runs and is not slower by more than the width's `t` at 256 and at 128.
+If neither, the rules go and the row's "done when" for a date rests on 840c.
 
-### 3.4 849c, only with answer (b) of question 11
+### 3.4 849c: the low word of a product
 
 One rule, `WIDE_MUL[LOW](WIDE_PRODUCT(x, y)) = IntArith(MUL, WRAP, x, y)`, no condition. Proof: a
 low word is the product modulo 2^64; tried, `unsat`. Its price needs the composite's own feature, so
 that a low word beside a high one costs its tail alone: `wide_product`, `wide_mul/low`,
-`wide_mul/high` in row 842's table. The option stays for the tests.
+`wide_mul/high` in row 842's table, at three widths. The option stays for the tests. **Never
+slower** is what the row must show here, not faster: where the run of 3.1 has the two forms within
+`t`, they get one price, and among equal prices extraction keeps the row with the smaller number,
+which is today's.
 
 ### 3.5 What is deliberately unchanged
 
@@ -234,6 +245,7 @@ another.
 | `VarkaSmtNodes.java`, `VarkaProofFiles.java` (tests), `rules_divide.smt2` (new) | a | proof |
 | `VarkaTimeFieldsSuite.java`, `VarkaTruncFieldsSuite.java` (tests, new) | a, b | section 5 |
 | `VarkaRulePairsBenchmark.java` (test) | b | two pairs |
+| `VarkaRules.java`, `VarkaPrices.java`, `rules_int.smt2`, `VarkaNodeTimesProbes.java` (test) | c | 3.4 |
 
 Hand-kept lists: `sql/varka/proofs/README.md` gets the row of `rules_divide.smt2`; `LEFT_IN_ANYWAY`
 of row 840 stays; `VarkaRules.IDLE` (row 844) gets no name of this row, and a rule that a test shows
@@ -269,7 +281,9 @@ to win may not be in it. The generated files by `dev/varka_regen_generated.sh --
 Step 1 of 849a is the measurement of its form. When the rules are in, `VarkaTimeBenchmark` is run
 once more with the graph on, and the three fields must reach the hand-written kernel within `t`. For
 849b `VarkaRulePairsBenchmark` gets `year(trunc(d, 'MONTH'))` and `quarter(last_day(d))`, run as in
-`VARKA-840.md` 6. For each, "never slower" of G6 is read from the same files.
+`VARKA-840.md` 6. For each, "never slower" of G6 is read from the same files. For 849c the lines of
+`coverage.json` with a product of long decimals are timed with the graph off and on at three widths;
+no kernel may change unless the prices say that a form is ahead by more than `t`.
 
 ### 6.1 Predictions, registered before the run
 
@@ -279,6 +293,8 @@ once more with the graph on, and the three fields must reach the hand-written ke
    divisions.
 3. `year(trunc(d, 'MONTH'))` takes 55% to 70% of its time. No query of K4 has it.
 4. In K1 and K3 the time rules change under 20 kernels.
+5. *Added on 1 January 2027.* 849c changes no kernel at 256 and 128 bits. At 512 bits, where one
+   instruction multiplies longs, the one multiply is ahead by under 10%, so G6 keeps its wording.
 
 ## 7. Risks
 
@@ -295,10 +311,11 @@ once more with the graph on, and the three fields must reach the hand-written ke
 | :--- | :--- | ---: | :--- | :--- |
 | 849a | division by multiply; a time as seconds | about 880 | 847c | 848, 849b |
 | 849b | fields of a truncated date | about 430 | 847b | 848, 849a |
-| 849c | the low word, with answer (b) only | about 350 | 847c | 848 |
+| 849c | the low word of a decimal product | about 350 | 847c, 849a | 848, 849b |
 
-`PLAN.md` guessed five parts. The int lane, the sign word and the forms of `trunc` fall away (2.5 to
-2.8). `VarkaRules.java` is touched by three pull requests here and in 848, each at its own end.
+`PLAN.md` first guessed five parts. The int lane, the sign word and the forms of `trunc` fall away
+(2.5 to 2.8). `VarkaRules.java` is touched by three pull requests here and in 848, each at its own
+end.
 
 ### 8.1 Part 849a, the build sheet
 
@@ -337,12 +354,13 @@ the decision of 3.3; regenerate if the rules stay; section 9.
 
 ### 8.3 Part 849c, the build sheet
 
-Only if the owner answers question 11 with (b). **Title:** `[VARKA-849] Let the price pick a
-product's low word`. **Branch:** `varka-849c-low-word`, from master after 847c merged. **Builder:**
-Sonnet-class. **Size:** rule 30, prices 120, suite 140, plan 60. **B0:** `git grep -n
-'WIDE_PRODUCT' -- '*VarkaNodeFacts.java'` shows the composite with weight 0. Steps: the features and
-their dispatch; the rule and its proof in `rules_int.smt2`; a test that a planted price picks the
-one multiply and today's prices do not; `LongLane` decimals of the corpora on both kernels.
+Built by the owner's answer (b) to question 11 (1 January 2027). **Title:** `[VARKA-849] Let the
+price pick a product's low word`. **Branch:** `varka-849c-low-word`, from master after 847c and 849a
+merged, whose first step has the times it prices. **Builder:** Sonnet-class. **Size:** rule 30,
+prices 120, suite 140, plan 60. **B0:** `git grep -n 'WIDE_PRODUCT' -- '*VarkaNodeFacts.java'` shows
+the composite with weight 0. Steps: the features and their dispatch; the rule and its proof in
+`rules_int.smt2`; a test that a planted price picks the one multiply and today's prices do not;
+`LongLane` decimals of the corpora on both kernels.
 
 ## 9. Outcome
 

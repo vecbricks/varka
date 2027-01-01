@@ -79,8 +79,9 @@ under every null and compare with `VarkaReference`.
 null rows too (`Analysis.guardsStoredValues`, `:957`). It decides only whether a batch goes to the
 row engine, which answers right: "slower, never wrong". No rule rewrites a bare column.
 
-**This is the default of question 6 of `PLAN.md`, and it is what is built.** If the owner chooses
-the other answer, data under a null must agree too, and this list is all that changes:
+**The owner chose this on 1 January 2027 (question 6 of `PLAN.md`), and it is what is built.** With
+the other answer data under a null would have to agree too. The list of what that would change is
+kept, in case a reader of values under a null ever appears:
 
 1. 3.5 gets a sixth check, `unsat`: no decline, and the data differ, valid or not;
 2. `rule_congruence.smt2` is not needed and goes;
@@ -319,7 +320,7 @@ None.
 | 838a | rules as values, and their proofs | about 600 | 836c, 827e | 837 |
 | 838b | conditions on ranges, and the draws | about 560 | 838a, 829 | 837 |
 
-Question 6 of `PLAN.md` is about this row; 3.1 has what each answer changes.
+Question 6 of `PLAN.md` is about this row. It was answered (a) on 1 January 2027, so 3.1 stands.
 
 ### 8.1 Part 838a, the build sheet
 

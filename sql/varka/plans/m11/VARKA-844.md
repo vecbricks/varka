@@ -142,8 +142,8 @@ named); and the entries where a rule fired, by rule.
 3. **Then the times.** With all four set: N4, the first run of each size at most 10% over the same
    run without the graph; N5, a new shape at most 0.5 ms more at the median of the
    `VarkaCompileBenchmark` shapes and 5 ms more for the slowest of 3.2; a repeated shape no slower
-   than 3% and the A/A's widest change. (The numbers are question 1(a) of `PLAN.md`. For 1(b) they
-   are 0, and no setting of a limit can meet them.)
+   than 3% and the A/A's widest change. (The numbers are answer (a) to question 1 of `PLAN.md`,
+   given on 1 January 2027.)
 4. **If a time does not hold**, one after the other until it does: the rules that fired in no entry
    get into a list `VarkaRules.IDLE`, which `rules(context)` leaves out, unless `LEFT_IN_ANYWAY`
    (row 840) names them. They stay in `ALL`, with their proofs, because the suites of rows 838 and
@@ -221,14 +221,15 @@ cases and not in the old ones.
 **844a**: timing whole corpora with both options is the gate's business (row 846). For this part
 three pairs in `VarkaGroupingBenchmark`: `year(d), year(d2), month(d)`; eight fields of
 two dates in turn; and the 64 outputs of 2.4 in an order that mixes them with 64 of another date.
-Off against on, once at 256 and once at 128 bits:
+Off against on, once at 256, once at 128 and once at 512 bits:
 
     gh workflow run benchmark.yml -R vecbricks/varka --ref master -f pr=<n> -f jdk=25 \
       -f expected-cpu="AMD EPYC 7763" -f create-commit=false -f class=VarkaGroupingBenchmark
 
-and with `-f extra-java-options=-XX:MaxVectorSize=16`. **If one of the three is slower gathered** by
-over `t` of `PLAN.md` 4, the price is wrong there; the part merges with the option off and section 9
-gives the pair to row 846, which may correct one price.
+with `-f extra-java-options=-XX:MaxVectorSize=16`, and with `-f expected-cpu="AMD EPYC 9V45"` for
+512 bits. **If one of the three is slower gathered** at a width by over that width's `t` of
+`PLAN.md` 4, the price is wrong there; the part merges with the option off and section 9 gives the
+pair to row 846, which may correct one price.
 
 **844b**: `VarkaCompileBenchmark` and `VarkaFirstRunBenchmark`, one run each per setting tried, at
 most four settings, with the same command. Both arms are in one run, on one machine.
@@ -261,8 +262,8 @@ most four settings, with the same command. Both arms are in one run, on one mach
 `PLAN.md` lets the row wait for 840 and 841. 844a needs neither, only the cost of 843d, so it can be
 built beside them.
 
-Owner's questions of `PLAN.md`: 1 gives the numbers of 3.3; 2(b), a clock, would add a time to
-`Limits` and take away what 3.3 sets, equal kernels everywhere.
+Owner's questions of `PLAN.md`, both answered (a) on 1 January 2027: 1 gives the numbers of 3.3; 2
+says that `Limits` holds counts alone.
 
 ### 8.1 Part 844a, the build sheet
 

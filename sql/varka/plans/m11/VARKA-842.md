@@ -3,7 +3,9 @@
 *Planned on 28 December 2026. The plan stands alone: a builder needs this file, section 3.4 of
 `VARKA-845.md` (the harness) and the repository's `AGENTS.md` files. Row P of `PLAN.md`; the design
 is that plan's 3.4. Code was read at `fecb500a20f`; nothing was compiled or timed. Test classes are
-under `sql/catalyst/src/test/java/.../codegen/varka`.*
+under `sql/catalyst/src/test/java/.../codegen/varka`. Changed on 1 January 2027: the owner judges
+the gate's gain at 512 bits (`PLAN.md`, question 8), so that column is measured and checked like the
+others.*
 
 One part. The row measures how long each kind of node takes, on GitHub's runners, at vectors of 128,
 256 and 512 bits, and writes one table that main code can read. It also answers whether a sum of
@@ -100,11 +102,12 @@ static int registers(int bits);     // 16, and 32 at 512
 static int perWeight(int bits);     // for a kind without a price: 3.4
 ```
 
-**One table for three widths.** The 128 and the 256 column come from the EPYC 7763, where the gate
-runs. The 512 column comes from the AVX-512 class with the most lines. **If no AVX-512 machine is
-drawn** in the two open dispatches of section 6, the 512 column is a copy of the 256 one, the header
-of the Java file says so, and the milestone goes on: the gate does not decide at that width. A later
-draw is added by running the script again. A reader asks for a width and never for a CPU: the
+**One table for three widths.** The 128 and the 256 column come from the EPYC 7763, the 512 column
+from the EPYC 9V45: the machines on which the gate runs (`PLAN.md` 4). **The 512 column is never a
+copy of the 256 one**, since the gate's gain is judged at 512 bits, and the row is not done without
+it. If no 9V45 comes, the rule of `PLAN.md` 4 names the class that takes its place, and the header
+of the Java file names the class that was used. If the gate later has to change its class, this
+column is measured again on the new one. A reader asks for a width and never for a CPU: the
 kernel's text must not depend on the model of a machine.
 
 ### 3.3 The check of `PLAN.md` 3.4
@@ -150,10 +153,10 @@ in two (`groupBudget=1`, `fusedCeiling=1`, `materializeChronoPrefix=false`), whi
 
 **The number.** The model's time is, over the methods of a kernel, the sum of count times price of
 `talliesForTest`. The share is the counted pairs that the model orders as measured; a tie of the
-model is wrong. **Accepted if, at 256 and at 128 bits each**, the share is at least 85%, it is not
-below the share that weights alone reach (3.4), and the `VARKA-58` pair is ordered right. If under
-30 pairs count at a width, the row reports that the check could not be made and row 843 takes the
-fallback.
+model is wrong. **Accepted if, at 512, at 256 and at 128 bits each**, the share is at least 85%, it
+is not below the share that weights alone reach (3.4), and the `VARKA-58` pair is ordered right. If
+under 30 pairs count at a width, the row reports that the check could not be made and row 843 takes
+the fallback.
 
 **The order of attempts, fixed before the run:**
 
@@ -220,24 +223,25 @@ its first comment names the command. `dev/.rat-excludes` has `.*\.tsv`. No optio
 - **"the check can fail"**: with every price 1 the script must order at least one counted pair
   wrong.
 - **`dev/varka_node_times.py --self-test`**: a table whose prices are planted wrong (two features
-  exchanged) must fail the 85%; a pair of which one form
-  holds the other is dropped; a table that orders worse than weights is refused; a negative
-  difference becomes 0; a tie counts as wrong; without a 512-bit file the column is the 256 one and
-  the header says so.
+  exchanged) must fail the 85%; a pair of which one form holds the other is dropped; a table that
+  orders worse than weights is refused; a negative difference becomes 0; a tie counts as wrong;
+  without a 512-bit file the script writes no Java file and names what is missing.
 - A dry run (`-Dvarka.bench.dryRun=true`) builds each kernel and drives it once.
 
 ## 6. The measurement
 
-On the EPYC 7763, twice at each width; the second command adds `-f
+On the EPYC 7763, twice at 256 and twice at 128 bits; the second command adds `-f
 extra-java-options=-XX:MaxVectorSize=16`:
 
     gh workflow run benchmark.yml -R vecbricks/varka --ref master -f pr=<n> -f jdk=25 \
       -f expected-cpu="AMD EPYC 7763" -f create-commit=false -f class=VarkaNodeTimesBenchmark
 
-and twice without `expected-cpu`, on whatever is drawn. The first dispatch of all runs with
-`-Dvarka.times.features=20` in `extra-java-options`, to see what a feature costs. **If the whole
-would take over 5 hours** (the job's limit is 355 minutes), the class is dispatched in halves,
-`-Dvarka.times.slice=0/2` and `1/2`; the prices that all others need are timed in both.
+and at 512 bits twice the first command with `-f expected-cpu="AMD EPYC 9V45"`. A run that draws
+another CPU is sent again by the workflow itself, so each is dispatched once (`PLAN.md` 4). The
+first dispatch of all runs with `-Dvarka.times.features=20` in `extra-java-options`, to see what a
+feature costs. **If the whole would take over 5 hours** (the job's limit is 355 minutes), the class
+is dispatched in halves, `-Dvarka.times.slice=0/2` and `1/2`; the prices that all others need are
+timed in both.
 
 The price is the median of the two runs. A feature whose two runs differ by over 1.3 times is marked
 `unsteady`; it keeps its price, and section 9 lists it.
@@ -252,6 +256,9 @@ The price is the median of the two runs. A feature whose two runs differ by over
    division it does not.
 5. Over a tenth of the features read as 0 or `noise`: a plain int operation is lost in a loop of
    memory accesses.
+6. *Added on 1 January 2027.* At 512 bits on the 9V45 a price is 45% to 65% of that at 256 bits on
+   the 7763 for most int kinds, and the 85% is met there as at 256. `spill` is never needed at 512:
+   32 registers.
 
 ## 7. Risks
 
@@ -272,7 +279,7 @@ The price is the median of the two runs. A feature whose two runs differ by over
 
 `PLAN.md` lets the row wait for 834 alone. It also needs 845c's batches and 845b's corpora.
 
-Owner's questions of `PLAN.md`: none touches it.
+Owner's questions of `PLAN.md`: question 8, answered "512 bits", is why that column counts.
 
 ### 8.1 The build sheet
 

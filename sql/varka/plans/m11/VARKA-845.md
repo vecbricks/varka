@@ -3,7 +3,9 @@
 *Planned on 28 December 2026. The plan stands alone: a builder needs this file and the repository's
 `AGENTS.md` files. Row S of `PLAN.md`; its gate is that plan's section 4. The code was read at
 `3e7f493d8c8`, and no JVM was started for this plan. Milestones 9 and 10 change the code before this
-row starts, so each build sheet begins by checking its premises again.*
+row starts, so each build sheet begins by checking its premises again. Changed on 1 January 2027:
+the owner judges the gate's gain at 512 bits (`PLAN.md`, question 8), so 845c measures three widths
+on two machines.*
 
 Three parts. **845a** measures what compiling costs today and commits it; row 827 (the node table)
 waits for it. **845b** makes the lists of kernels that the gate will compare. **845c** builds the
@@ -253,9 +255,11 @@ ns/row`, `B ns/row`, `B/A`, `settled`. The class is not a new framework: it uses
 `defineKernel` and `Settle`, which exist. (The scripts are not named `varka_gate_*`, since
 `dev/varka_gate.sh` is the local test gate, another thing.)
 
-*Two widths, two runs.* Four dispatches. 256 bits is the EPYC 7763's default; 128 bits is
-`-XX:MaxVectorSize=16`. The second run of a width is stored beside the first as `-2-`, the form the
-directory already uses.
+*Three widths, two runs.* Six dispatches. 256 bits is the EPYC 7763's default; 128 bits is
+`-XX:MaxVectorSize=16` there; 512 bits is the EPYC 9V45's default. **This run fixes the class for
+512 bits**: if no 9V45 comes, the rule of `PLAN.md` 4 names another, and rows 842, 844 and 846 take
+the class that section 9 of this file names. The second run of a width is stored beside the first as
+`-2-`, the form the directory already uses.
 
 *Time.* Not measured. The worst case is 300 entries, 2 arms and 20 s: 3 h 20 min, under the job's
 limit of 355 minutes (`benchmark.yml`). The first dispatch runs with 40 entries
@@ -265,8 +269,9 @@ bound is 10 s; no other knob is turned.
 **`t`** is computed by `dev/varka_egraph_gate_t.py <run1> <run2>`, for each width: for each entry
 the smaller of its two `B/A`, the largest of these over the entries, less one, and 3% if that is
 less. It prints `t`, the five worst entries, and how many entries are over 3%, 5% and 10% in both
-runs. `t` is one number, the larger of the two widths, and is written into `PLAN.md` 4 by the same
-pull request.
+runs. **There are three numbers, one a width**, written into `PLAN.md` 4 by the same pull request.
+One number for all would let the noise of one machine decide on another: the 9V45 is not the 7763.
+The script refuses two runs of different CPU classes.
 
 *If `t` comes out over 10%*, N2 says little. Then the five worst entries are looked at: if they are
 unsettled or have under 1 ns a row, they are timed for 10 ms a round instead of 1, once. If `t` is
@@ -275,8 +280,7 @@ still over 10%, the report says so and the lead asks the owner. It is not lowere
 ### 3.5 What is deliberately unchanged
 
 No class under `src/main`. The rules of the gate (row 846). `VarkaColdStartBenchmark`, which times a
-warm-up beside the query. The other machines: an AVX-512 reading is reported at the gate if one is
-drawn, and never decides.
+warm-up beside the query. The machines that the gate does not name.
 
 ## 4. Files
 
@@ -337,8 +341,10 @@ and once each as an A/A pair, on any CPU:
     gh workflow run benchmark.yml -R vecbricks/varka --ref master -f pr=<n> -f jdk=25 \
       -f create-commit=false -f pair=true -f base=HEAD -f rounds=5 -f class=<class>
 
-845c, twice at each width, on the EPYC 7763: the first command with `-f
-class=VarkaEGraphGateBenchmark`, and the same with `-f extra-java-options=-XX:MaxVectorSize=16`.
+845c, twice at each width. On the EPYC 7763: the first command with `-f
+class=VarkaEGraphGateBenchmark`, and the same with `-f extra-java-options=-XX:MaxVectorSize=16`. At
+512 bits: the first of these with `-f expected-cpu="AMD EPYC 9V45"`. Each is dispatched once; the
+workflow sends it again when it draws another CPU.
 
 Compile time does not depend on the vector width, so 845a runs at the default width only.
 
@@ -351,6 +357,8 @@ Compile time does not depend on the vector width, so 845a runs at the default wi
 3. At least 52 entries of K2 are within 250 rows. The 200 wide ones are the doubt: they have about
    90 and 60 loop methods each (`emit_cost_audit.json`), and many may be past the cap.
 4. `t` is between 3% and 10% at 256 bits, and less at 128.
+5. *Added on 1 January 2027.* `t` at 512 bits on the 9V45 is between 3% and 10% too, and no more
+   than at 256 bits on the 7763.
 
 ## 7. Risks
 
@@ -373,7 +381,8 @@ Compile time does not depend on the vector width, so 845a runs at the default wi
 | 845c | batches, harness, `t` | about 720 | 845b | 828 to 830, 836 |
 
 Owner's questions of `PLAN.md`: question 1 (what "compile time" means) decides N4 and N5, and 845a
-measures cold, warm and memory whatever the answer. The others change nothing here.
+measures cold, warm and memory whatever the answer. Question 8 decides the widths and machines of
+845c. The others change nothing here.
 
 ### 8.1 Part 845a, the build sheet
 
@@ -436,8 +445,9 @@ Steps:
 
 1. `VarkaGateBatch` and its suite.
 2. The harness and `dev/varka_egraph_gate_t.py`.
-3. A first dispatch with 40 entries, then the four of section 6.
-4. `t` into `PLAN.md` 4 and section 9, prediction 4 scored.
+3. A first dispatch with 40 entries, then the six of section 6.
+4. The three `t` into `PLAN.md` 4 and section 9 with the CPU class of each; predictions 4 and 5
+   scored.
 
 ## 9. Outcome
 

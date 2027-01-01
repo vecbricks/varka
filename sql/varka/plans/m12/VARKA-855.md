@@ -25,12 +25,12 @@ cross the bridge, as `parrow` proves.
    only, as the class comment of `SelectionVectorOps.java` says, and `sql/core` main is not compiled
    with the Vector API. Catalyst's main code is (`sql/catalyst/pom.xml:224-245`). So the decoders
    are a package of their own there, `D`. Nothing in it knows Spark, Arrow or parquet-java: it reads
-   and writes addresses and arrays. So it can be lifted out later (`PLAN.md`, question 3a). One
-   import is allowed: `VarkaVectorTemplateWarmup`, whose `beforeVectorCode` each class with vector
-   code calls first, as `SelectionVectorOps` does; the class and that method are package-private
-   today and become public. The package lies under Varka's own, and not beside it, since the Javadoc
-   filter of `project/SparkBuild.scala` and the null checks of `dev/varka_errorprone.sh` go by that
-   path.
+   and writes addresses and arrays. So it can be lifted out later, which the owner wants (`PLAN.md`
+   2.11). One import is allowed: `VarkaVectorTemplateWarmup`, whose `beforeVectorCode` each class
+   with vector code calls first, as `SelectionVectorOps` does; the class and that method are
+   package-private today and become public. The package lies under Varka's own, and not beside it,
+   since the Javadoc filter of `project/SparkBuild.scala` and the null checks of
+   `dev/varka_errorprone.sh` go by that path.
 2. **Nothing is generated**, so a method's 64 KB limit does not arise. C2 does not compile a method
    of over 8,000 bytes of bytecode, so each loop is a method of its own, and no loop calls through
    an interface: the calls through `ValuesDecoder` are one a run of rows.
