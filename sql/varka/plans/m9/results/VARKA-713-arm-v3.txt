@@ -4,8 +4,8 @@ let decide in place of a rented Graviton4 (31 December 2026, question 6 of VARKA
 split filter,   run 1: https://github.com/MaxGekk/spark/actions/runs/53034993933 (attempt 2)
                 run 2: https://github.com/MaxGekk/spark/actions/runs/53035003560 (attempt 1)
 floating casts, run 1: the first of them, attempt 1
-                run 2: missing. In 53035003560 each attempt of this class so far (5) drew another CPU
-                       than the V3 and failed before the build
+                run 2: missing. In 53035003560 each of seven attempts of this class drew a Neoverse-N2, not
+                       a V3, and failed before the build
                 all at commit 674eae7c474, step 1's, from branch varka-713-v3-runs of MaxGekk/spark
 cpu:      Neoverse-V3, MaxVectorSize=16 UseSVE=2
 jdk:      OpenJDK Runtime Environment Zulu25.38+201-CA (build 25.0.5.1+2-LTS)

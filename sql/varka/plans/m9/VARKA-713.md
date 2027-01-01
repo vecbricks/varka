@@ -776,11 +776,13 @@ lines too. 713d must do the same.
 | `VarkaSplitFilterBaselineBenchmark` | 53034993933, `results/VARKA-713-v3-split-filter-results.txt` | 53035003560, `results/VARKA-713-v3-split-filter-2-results.txt` |
 | `VarkaFloatingCastBaselineBenchmark`, the control | 53034993933, `results/VARKA-713-v3-floating-cast-results.txt` | **missing** |
 
-**What is missing.** 3.2 asks for two runs of each class. In 53035003560 the control's job has drawn
-a Neoverse N2 in each of five attempts so far, and the CPU check stopped each before the build. When
-one draws a V3, its file is committed as the control's second run and the table is scored again. If
-the retries of that run end first, a new dispatch from the same branch at the same commit serves as
-well. Until then the row is not done.
+**What is missing.** 3.2 asks for two runs of each class. In 53035003560 the control's job drew a
+Neoverse N2 in each of seven attempts, and the CPU check stopped each before the build. So these
+numbers do not exist: the second reading of the control's 22 fused sections, and with it their
+ratios by the minimums of two runs. The split filter lacks none. When one draws a V3, its file is
+committed as the control's second run and the table is scored again. If the retries of that run end
+first, a new dispatch from the same branch at the same commit serves as well. Until then the row is
+not done.
 
 **The split filter**, both runs, by the minimums of the two. Its residual is the old one, `hash(i) %
 7 <> 0`, as in 9.1 and 9.3. The class on master has another since 29 December 2026, and the two do
