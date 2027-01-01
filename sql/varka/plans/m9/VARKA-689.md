@@ -140,7 +140,8 @@ Branch `varka-689c-record`, from part b. 5.3 holds the tool whole; what changed 
   of the masked form alone, so the text must name the reading and not the mask;
 - **route A holds**: `-Dspark.sql.codegen.varka.declineTwoLaneConditions=false` on the JVM reaches
   the session. Route B and its property are not built;
-- a session has no host answer for the step form unless 0.6 has flipped it, so each dispatch of the
+- a session has no host answer for the step form unless 0.6 has flipped it (it has, 0.7; a tree
+  older than that needs the second property, and the tool still asks for it), so each dispatch of the
   reading also gives `-Dspark.sql.codegen.varka.emit.zoneStepMask=false`, and the tool's check of
   the provenance asks for both properties;
 - the row's state is in `rows/689.md`, and `m9/results` exists on the branches of the rows that
@@ -178,7 +179,8 @@ test, `minute` and `second`: a host without AVX512DQ refuses them by another rea
 **What part d must not do alone.** The runs of the reading have steps with no mask, so a line `kept`
 that they give is true of a session whose steps have none. A session's steps have a mask until 0.6
 has turned that for the hosts of `VarkaKernelPlan.twoLaneMasksFallBack`. So a record in which the
-runs turn `GAP_END` or `KEPT` to `kept` is committed only with that default or after it. If 0.6
+runs turn `GAP_END` or `KEPT` to `kept` is committed only with that default or after it, which
+since 1 January 2027 is merged (0.7). If 0.6
 reads a tie or a loss, the rendered record is not committed: the unmeasured one stays, both stay
 refused, and the runs' files go in beside it with a line in section 11. Neither the tool nor the
 suite takes a record that its runs do not render.
@@ -220,10 +222,27 @@ two masked medians. A *class* is an architecture and a width: x86 at 128, 256 an
 5. In every other case the masked step stays. A tie or two runs that disagree change nothing, and
    no third run is made to break them.
 
+**As read** (1 January 2027), four runs of batch 6's tree at `a40c74b80e4`, whose files are
+`sql/catalyst/benchmarks/VarkaZoneStepBenchmark-jdk25-runner-*`:
+
+| class | CPU | run | `R` at 2 steps | `R` at 8 | no mask, ns a row | lower masked, ns a row |
+| :--- | :--- | :--- | ---: | ---: | :--- | :--- |
+| x86, 128 bits | EPYC 9V45 | 53078939882 | 0.021 | 0.018 | 0.30 and 1.06 | 13.9 and 58.4 |
+| x86, 128 bits | EPYC 7763 | 53078952552 | 0.028 | 0.030 | 1.09 and 3.84 | 39.5 and 128.8 |
+| x86, 512 bits | Xeon 6975P-C | 53078965353 | 1.144 | 2.651 | 0.20 and 0.83 | 0.17 and 0.31 |
+| Arm, 128 bits | Neoverse N2 | 53078977215 | 1.823 | 1.271 | 0.82 and 2.69 | 0.45 and 2.12 |
+
+No kernel without a mask allocated in any run. On x86 at 128 bits the masked kernels allocated 232
+and 784 bytes a row, and the three local rules read 0.014 to 0.032 there. So no mask wins that class,
+and item 3 makes it the default of its hosts (0.7). One run is enough to lose a class, and no mask
+loses the other two: aarch64 keeps the mask, and by item 4 so does the emitter's own default. x86 at
+256 bits was not run, and nothing waits for it.
+
 ### 0.7 The host's default, a part of its own
 
-Branch `varka-689h-host-default`, written on 1 January 2027. It is the first follow-up of 0.6's
-item 3, and **it waits for that item's two runs**: no run of `VarkaZoneStepBenchmark` exists yet.
+Branch `varka-689h-host-default`, written on 1 January 2027 before any run of
+`VarkaZoneStepBenchmark`. It is the first follow-up of 0.6's item 3. **Decided** the same day: the
+two runs at 128 bits in 0.6 are a win, and it is merged on top of part b.
 
 **What a query gets without it.** On an x86 host of two long lanes `ToLocal` and the earlier offset
 are admitted, the ladder stops at two steps, and nothing sets `zoneStepMask`. So a batch with one
@@ -247,6 +266,13 @@ batches have no change, took 6.8 ns a row and not 41.8: the steps are what the d
 Other CPUs are not read: on the EPYC 7763 at 128 bits no section of a zone with changes had fused
 when its files were made.
 
+**What the runs of 0.6 say of the first row.** They have no arm of `ZoneRules`, and no run is on a
+Xeon at 128 bits, so they hold no new value for the 2.08. They hold this much: over two changes the
+same kernel took 13.9 ns a row on an EPYC 9V45 and 39.5 on an EPYC 7763, and the one that replaces
+it by default takes 0.30 and 1.09 and allocates nothing. The ratio to `java.time` comes with the
+next run of `VarkaZoneTableBenchmark` at 128 bits, which times the form that a session emits, with
+eight steps too.
+
 **What it does.** Unset, the conf resolves to false where `VarkaKernelPlan.twoLaneMasksFallBack`
 holds, whatever the refusal of two-lane conditions is set to, and to the emitter's own setting on
 every other host, aarch64 included. So the dispatches of 0.5 need the refusal's property alone once
@@ -254,11 +280,12 @@ this is merged. Three things follow from 4.2 and are meant:
 
 - the test hook's options cannot ask for masks in a session on such a host; the conf can;
 - there each session kernel's key holds `|zoneStepNoMask`, one with no zone node included;
-- the ladder's cap stays, since the local rules have masks until part b.
+- with part b's cap (0.3, item 6) the ladder of such a session goes on to eight steps, and it stops
+  at two only where the conf asks for masks. There is no table there in either case.
 
 **What decides it.** Two runs or more of `VarkaZoneStepBenchmark` at 128 bits on x86, by 0.6: a win
 merges this branch with the runs named in its description; a tie or a loss closes it, and the
-masked step stays.
+masked step stays. They won.
 
 ## 1. What this row is
 
