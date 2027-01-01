@@ -21,6 +21,7 @@ import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
@@ -38,7 +39,10 @@ import org.apache.spark.rdd.RDD;
 import org.apache.spark.sql.SparkSession;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaHostIsa;
 import org.apache.spark.sql.execution.QueryExecution;
+import org.apache.spark.sql.execution.SparkPlan;
 import org.apache.spark.sql.execution.VarkaCoverageDifferentialSuite$;
+import org.apache.spark.sql.execution.aggregate.BaseAggregateExec;
+import org.apache.spark.sql.execution.exchange.Exchange;
 import org.apache.spark.sql.internal.SQLConf;
 import org.apache.spark.storage.RDDInfo;
 
@@ -47,7 +51,8 @@ import org.apache.spark.storage.RDDInfo;
  * to it (VARKA-680, {@code sql/varka/plans/m9/VARKA-680.md}). The rows are those of {@code
  * sql/varka/coverage.json} and the compositions of {@code
  * sql/varka/ci/never-slower-compositions.tsv}, each run as the coverage suites run it: a
- * predicate as a filter, any other row as a projection of one entry.
+ * predicate as a filter, any other row as a projection of one entry. Each is timed under both of
+ * the {@link Consumer}s of its values, since the one can hide a loss the other shows.
  *
  * <p>This class measures and classifies. It gives no verdict: {@code dev/varka_never_slower.py}
  * reads its lines, whose fields that tool's first lines state, and holds every rule of the gate.
@@ -56,8 +61,8 @@ import org.apache.spark.storage.RDDInfo;
  * rows cannot have that, so a row here is planned once an arm and its RDD is counted repeatedly:
  * the plan whose nodes are read is the plan that is timed. The two arms take turns, so a slow
  * spell of the machine falls on both. The time an arm takes for one row of the coverage table is
- * thus the kernel's or the row path's work, the copy into rows included, and a job's fixed cost,
- * which the {@code floor} line holds.
+ * thus the kernel's or the row path's work, its hand-over to the consumer included, and a job's
+ * fixed cost, which the {@code floor} line holds.
  *
  * <p>A row is tried on the {@link Values#WIDE} table first. One that raises there, or whose kernel
  * hands a batch to the row path, is tried on {@link Values#NARROW}, which holds only small values
@@ -69,9 +74,11 @@ import org.apache.spark.storage.RDDInfo;
  *   <li>{@code -Dvarka.neverSlower.slice=k/n} times every n-th row from the k-th, counted from 0,
  *       as {@code varka.coverage.slice} does;</li>
  *   <li>{@code -Dvarka.neverSlower.rows=<file>} times only the rows the file names, one a line by
- *       its SQL: the suspects that {@code dev/varka_never_slower.py suspects} prints;</li>
- *   <li>{@code -Dvarka.neverSlower.plant=<sql>} exchanges the arms of one row, so that a row its
- *       kernel wins reads as one it loses: the check that the gate fails.</li>
+ *       its consumer, a tab and its SQL: the suspects that {@code dev/varka_never_slower.py
+ *       suspects} prints;</li>
+ *   <li>{@code -Dvarka.neverSlower.plant=<sql>} exchanges the arms of one row under
+ *       {@link Consumer#COUNT}, so that a row its kernel wins reads as one it loses: the check
+ *       that the gate fails.</li>
  * </ul>
  */
 public class VarkaNeverSlowerBenchmark extends VarkaSqlBenchmarkBase {
@@ -89,14 +96,38 @@ public class VarkaNeverSlowerBenchmark extends VarkaSqlBenchmarkBase {
   private static final int MIN_RUNS = 7;
   private static final long MIN_TIMED_NANOS = 2_000_000_000L;
 
-  /** One row to time: the SQL that names it, its form and its family in the table. */
-  record Row(String sql, String form, String family) {
+  /**
+   * What reads a row's values. {@code COUNT} counts the query's rows, so each has to exist as a
+   * row, which Spark then writes too. {@code MAX} is {@code max} of each column, which Spark reads
+   * from the variables of its generated code, and no row is written on the row path. Every type a
+   * kernel writes has an order, so {@code max} takes them all.
+   */
+  enum Consumer {
+    COUNT, MAX;
 
-    /** The query the coverage suites run for the row, over {@code view}. */
+    /** The consumer's name in the lines and the lists of {@code dev/varka_never_slower.py}. */
+    String word() {
+      return name().toLowerCase(Locale.ROOT);
+    }
+  }
+
+  /** One row to time: the SQL that names it, its form and family in the table, and its consumer. */
+  record Row(String sql, String form, String family, Consumer consumer) {
+
+    /** The query the coverage suites run for the row, over {@code view}, under its consumer. */
     String query(String view) {
-      return form.equals("predicate")
-          ? "SELECT d, d2, i FROM " + view + " WHERE " + sql
-          : "SELECT " + sql + " AS v FROM " + view;
+      boolean max = consumer == Consumer.MAX;
+      if (form.equals("predicate")) {
+        return "SELECT " + (max ? "max(d), max(d2), max(i)" : "d, d2, i") + " FROM " + view
+            + " WHERE " + sql;
+      }
+      String values = "SELECT " + sql + " AS v FROM " + view;
+      return max ? "SELECT max(v) FROM (" + values + ")" : values;
+    }
+
+    /** The row as a file of suspects names it. */
+    String name() {
+      return consumer.word() + "\t" + sql;
     }
   }
 
@@ -111,25 +142,34 @@ public class VarkaNeverSlowerBenchmark extends VarkaSqlBenchmarkBase {
     return Path.of(home, "sql", "varka").resolve(name);
   }
 
-  /** The coverage table's rows, then the compositions. */
+  /** The coverage table's rows, then the compositions, each under {@code COUNT}. */
   static List<Row> allRows() {
     try {
       var rows = new ArrayList<Row>();
       JsonNode table = new ObjectMapper().readTree(varkaFile("coverage.json").toFile());
       for (JsonNode e : table.get("expressions")) {
         rows.add(new Row(
-            e.get("executable").asText(), e.get("form").asText(), e.get("family").asText()));
+            e.get("executable").asText(), e.get("form").asText(), e.get("family").asText(),
+            Consumer.COUNT));
       }
       for (String line : Files.readAllLines(varkaFile("ci/never-slower-compositions.tsv"))) {
         if (!line.isBlank() && !line.startsWith("#")) {
           String[] fields = line.split("\t");
-          rows.add(new Row(fields[1], fields[0], "composition"));
+          rows.add(new Row(fields[1], fields[0], "composition", Consumer.COUNT));
         }
       }
       return rows;
     } catch (IOException e) {
       throw new UncheckedIOException(e);
     }
+  }
+
+  /** Each of {@code rows} under every consumer, the consumers of one row side by side. */
+  static List<Row> underEach(List<Row> rows) {
+    return rows.stream()
+        .flatMap(row -> Arrays.stream(Consumer.values())
+            .map(consumer -> new Row(row.sql(), row.form(), row.family(), consumer)))
+        .toList();
   }
 
   /** The rows of {@code all} in the slice {@code k/n}, or all of them for an empty one. */
@@ -145,12 +185,12 @@ public class VarkaNeverSlowerBenchmark extends VarkaSqlBenchmarkBase {
     return IntStream.range(0, all.size()).filter(i -> i % n == k).mapToObj(all::get).toList();
   }
 
-  /** The rows of {@code all} that {@code names} holds, each of which must be one. */
+  /** The rows of {@code all} whose {@link Row#name} {@code names} holds; each must be one. */
   static List<Row> named(List<Row> all, List<String> names) {
     Set<String> wanted = names.stream().filter(s -> !s.isBlank()).collect(Collectors.toSet());
-    List<Row> found = all.stream().filter(row -> wanted.contains(row.sql())).toList();
+    List<Row> found = all.stream().filter(row -> wanted.contains(row.name())).toList();
     var missing = new HashSet<>(wanted);
-    found.forEach(row -> missing.remove(row.sql()));
+    found.forEach(row -> missing.remove(row.name()));
     require(missing.isEmpty(), "rows of neither the coverage table nor the compositions: "
         + missing);
     return found;
@@ -160,13 +200,14 @@ public class VarkaNeverSlowerBenchmark extends VarkaSqlBenchmarkBase {
     return System.getProperty("varka.neverSlower." + name, "");
   }
 
+  /** The rows this run times. A slice of the table holds a row under all its consumers. */
   private static List<Row> selectedRows(List<Row> all) {
     String file = property("rows");
     if (file.isEmpty()) {
-      return slice(all, property("slice"));
+      return underEach(slice(all, property("slice")));
     }
     try {
-      return slice(named(all, Files.readAllLines(Path.of(file))), property("slice"));
+      return slice(named(underEach(all), Files.readAllLines(Path.of(file))), property("slice"));
     } catch (IOException e) {
       throw new UncheckedIOException(e);
     }
@@ -335,18 +376,30 @@ public class VarkaNeverSlowerBenchmark extends VarkaSqlBenchmarkBase {
   record Planned(Status status, String fusion, long kernelBatches, long otherBatches,
       Optional<RDD<?>> rdd, String error) {}
 
+  /** The plan of a row's values: {@code plan} below the aggregates of {@link Consumer#MAX}. */
+  private static SparkPlan belowConsumer(SparkPlan plan) {
+    return operators(plan).stream().filter(BaseAggregateExec.class::isInstance)
+        .reduce((above, below) -> below).map(p -> p.children().head()).orElse(plan);
+  }
+
   /** Plans {@code query} on {@code session}, runs it once and reads what ran. */
   static Planned plan(SparkSession session, String query) {
     try {
       QueryExecution execution = session.sql(query).queryExecution();
+      // A shuffle's files outlive the job, so all counts after the first would time their reading.
+      if (operators(execution.executedPlan()).stream().anyMatch(Exchange.class::isInstance)) {
+        throw new IllegalStateException("the plan holds an exchange: " + query);
+      }
       RDD<?> rdd = execution.toRdd();
       rdd.count();
       // Read after the first run, so that the counts are one run's.
       KernelRun run = kernelRun(execution.executedPlan());
       Status status = !holdsVarkaNode(execution.executedPlan()) ? Status.DECLINED
           : run.ranAsKernel() ? Status.KERNEL : Status.FALLBACK;
-      return new Planned(status, fusion(execution.executedPlan()).map(Enum::name).orElse("OTHER"),
-          run.batches(), run.fallbacks(), Optional.of(rdd), "");
+      String fusion =
+          fusion(belowConsumer(execution.executedPlan())).map(Enum::name).orElse("OTHER");
+      return new Planned(
+          status, fusion, run.batches(), run.fallbacks(), Optional.of(rdd), "");
     } catch (Exception e) {
       // A value outside the row's domain, which the other table may not hold. An Error, such as
       // memory that ran out, is the run's and not the row's, and ends it.
@@ -399,8 +452,9 @@ public class VarkaNeverSlowerBenchmark extends VarkaSqlBenchmarkBase {
    */
   static String line(Row row, Values values, boolean fellBack, Planned planned,
       Optional<List<Times>> times) {
-    var fields = new ArrayList<Object>(List.of("row", row.sql(), row.form(), row.family(),
-        planned.status().name().toLowerCase(Locale.ROOT), planned.fusion(),
+    var fields = new ArrayList<Object>(List.of("row", row.sql(), row.consumer().word(),
+        row.form(), row.family(), planned.status().name().toLowerCase(Locale.ROOT),
+        planned.fusion(),
         values.name().toLowerCase(Locale.ROOT) + (fellBack ? "-after-fallback" : ""),
         planned.kernelBatches(),
         planned.otherBatches()));
@@ -447,7 +501,8 @@ public class VarkaNeverSlowerBenchmark extends VarkaSqlBenchmarkBase {
     List<Row> all = allRows();
     List<Row> rows = selectedRows(all);
     String plant = property("plant");
-    require(plant.isEmpty() || !named(all, List.of(plant)).isEmpty(), "nothing to plant");
+    require(plant.isEmpty() || all.stream().anyMatch(row -> row.sql().equals(plant)),
+        "no row to plant in the coverage table or the compositions: " + plant);
     stopLeftoverSessions();
     SparkSession rowPath = session("varka-never-slower-off", false);
     SparkSession varka = session("varka-never-slower-on", true);
@@ -498,13 +553,15 @@ public class VarkaNeverSlowerBenchmark extends VarkaSqlBenchmarkBase {
         continue;
       }
       if (planned.status() == Status.ERROR) {
-        note("# " + row.sql() + " raises: " + planned.error().replace('\t', ' '));
+        note("# " + row.sql() + " under " + row.consumer().word() + " raises: "
+            + planned.error().replace('\t', ' '));
       }
       Optional<List<Times>> times = Optional.empty();
       if (planned.status() == Status.KERNEL) {
         List<Times> timed =
             time(List.of(baseline.rdd().orElseThrow(), planned.rdd().orElseThrow()));
-        times = Optional.of(row.sql().equals(plant) ? timed.reversed() : timed);
+        boolean planted = row.consumer() == Consumer.COUNT && row.sql().equals(plant);
+        times = Optional.of(planted ? timed.reversed() : timed);
       }
       note(line(row, values, fellBack.contains(row), planned, times));
     }
