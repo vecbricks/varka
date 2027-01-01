@@ -22,7 +22,7 @@ import scala.jdk.OptionConverters._
 
 import org.apache.spark.internal.Logging
 import org.apache.spark.internal.LogKeys.{DESCRIPTION, REASON}
-import org.apache.spark.sql.catalyst.expressions.{Alias, And, Attribute, AttributeSeq, BinaryArithmetic, BinaryComparison, BindReferences, BoundReference, CaseWhen, Coalesce, DivModLike, EquivalentExpressions, Expression, ExpressionEquals, ExprUtils, If, In, InSet, Literal, NamedExpression, Or, PandasMod, Pmod, TryEval, UnaryExpression}
+import org.apache.spark.sql.catalyst.expressions.{Alias, And, Attribute, AttributeMap, AttributeSeq, BinaryArithmetic, BinaryComparison, BindReferences, BoundReference, CaseWhen, Coalesce, DivModLike, EquivalentExpressions, Expression, ExpressionEquals, ExprUtils, If, In, InSet, Literal, NamedExpression, Or, PandasMod, Pmod, TryEval, UnaryExpression}
 import org.apache.spark.sql.catalyst.expressions.aggregate.{AggregateExpression, Complete, Count, Partial}
 import org.apache.spark.sql.catalyst.expressions.codegen.{CodegenContext, CodegenFallback, PartialVarkaProjection,
   VarkaExpressionCompiler, VarkaOutputSpec}
@@ -287,13 +287,23 @@ object VarkaColumnarRule extends ColumnarRule with Logging {
           case _: VarkaOutputSpec.FusedOutput | _: VarkaOutputSpec.KernelOutput => true
           case _ => false
         }
-        val reason = VarkaSharedOrderDecline.reason(projectList.map(e => e: Expression).asJava,
+        val reason = VarkaSharedOrderDecline.reason(spelledAlike(projectList, childOutput).asJava,
           fused.map(b => b: java.lang.Boolean).asJava, SQLConf.get.subexpressionEliminationEnabled,
           true)
         reason.ifPresent(why => logDebug(s"Varka leaves the projection " +
           s"${projectList.map(_.sql).mkString(", ")} to Spark: it $why"))
         reason.isEmpty
     }
+
+  /**
+   * `expressions` with each of `output`'s attributes as `output` has it. A query's `A + b` and
+   * `a + b` are then the same expression, where an attribute keeps the name the query gave it.
+   */
+  private def spelledAlike(
+      expressions: Seq[Expression], output: Seq[Attribute]): Seq[Expression] = {
+    val attributes = AttributeMap(output.map(a => a -> a))
+    expressions.map(_.transform { case a: Attribute => attributes.getOrElse(a, a) })
+  }
 
   private def compilePartial(
       projectList: Seq[NamedExpression],
@@ -492,7 +502,8 @@ object VarkaColumnarRule extends ColumnarRule with Logging {
       val above = residual.map(r =>
         FilterExec(if (varka.compiledBySpark) r else asSeveralConjuncts(r), varka))
       val movesError = !raisesAlike(FilterExec(condition, child), above, varka)
-      val sharesOrder = VarkaSharedOrderDecline.reason((fused ++ residuals).asJava,
+      val sharesOrder = VarkaSharedOrderDecline.reason(
+        spelledAlike(fused ++ residuals, child.output).asJava,
         (fused.map(_ => true) ++ residuals.map(_ => false)).map(b => b: java.lang.Boolean).asJava,
         sparkEliminates, false).toScala
       if (movesError || sharesOrder.isDefined) {

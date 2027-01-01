@@ -1262,8 +1262,8 @@ class VarkaDifferentialSuite extends QueryTest with VarkaMaybeThrows with VarkaT
         Seq(Row(Int.MaxValue, Int.MaxValue.toString), Row(6, "6")))), s)
       p.values.foreach(assertNotFused)
       // The first use is an arm that no row takes, and Spark computes it on every row, since both
-      // arms hold the sum.
-      val arms = "IF(c > 5, a + c + b, a + b + c) AS x"
+      // arms hold the sum. They subtract different numbers, so that the optimizer keeps the IF.
+      val arms = "IF(c > 5, (a + c + b) - 1, (a + b + c) - 2) AS x"
       for (rest <- Seq("CAST(a + b + c AS STRING) AS y", "(a + b + c) - 1 AS y")) {
         val (sArm, pArm) = checkFourCells(s"SELECT $arms, $rest FROM varka_cse_sum")
         assert(sArm.values.forall(raisedWith("ARITHMETIC_OVERFLOW")(_)), sArm)
@@ -1290,8 +1290,16 @@ class VarkaDifferentialSuite extends QueryTest with VarkaMaybeThrows with VarkaT
         checkFourCells("SELECT a + c + b AS x, a + b + c AS y FROM varka_cse_sum")
       assert(sFirst.values.forall(raisedWith("ARITHMETIC_OVERFLOW")(_)), sFirst)
       pFirst.values.foreach(assertFused)
+      // Under ANSI a decimal sum that keeps its scale raises past 38 digits, as an INT one does.
+      val (s38, p38) =
+        checkFourCells("SELECT a + b + c AS x, a + c + b AS y FROM varka_cse_sum38")
+      val (nines, six) = (new java.math.BigDecimal("9" * 38), new java.math.BigDecimal(6))
+      assert(s38.values.forall(_ == VarkaMaybeThrows.Answered(
+        Seq(Row(nines, nines), Row(six, six)))), s38)
+      p38.values.foreach(assertFused)
       for (query <- Seq(
           "SELECT a + b + c AS x, CAST(a + b + c AS STRING) AS y FROM varka_cse_sum",
+          "SELECT a + b + c AS x, CAST(A + B + C AS STRING) AS y FROM varka_cse_sum",
           "SELECT a + b AS x, CAST(b + a AS STRING) AS y FROM varka_cse_sum",
           "SELECT try_add(a, c) AS x, try_add(c, a) AS y FROM varka_cse_sum")) {
         val (_, plans) = checkFourCells(query)
