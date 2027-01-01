@@ -60,9 +60,12 @@ A text may hold names in double braces, which `varka_book.py build` fills:
 
 An unknown name, a host that declined, or a count of zero fails the build: a text that speaks of an
 instruction that is gone must not be shown. Any other digit in a text is a finding of `build`,
-unless it is in code, in a link, part of a type's name, or followed by a footnote `[source:
-<path>]` whose file exists and holds the digits. So "each number traces to a committed file" is a
-check.
+unless it is in code, in a link, part of a type's name, or followed by a footnote `[source: <path>
+"<key>"]`. The key is a fixed text that stands on exactly one line of that file, such as a
+benchmark case's name; that line must hold the number as a whole token, so 12 is not found in 312
+or 12.5. In a JSON file the key is a path of names, `lanes.16.hour(t)`, and the value there must
+equal the number. No line numbers, since they move. "The file holds the digits somewhere" would
+pass for almost any number. So "each number traces to a committed file" is a check.
 
 ### 3.3 Where the reasons are
 
@@ -132,9 +135,10 @@ lines do not count and GitHub folds them. The generated records of the changed n
 ## 5. Tests, and what each is for
 
 1. `varka_book.py --self-test`, each by a text made for it: an unknown name in braces; a count of
-   zero; a host that declined; a bare number; a footnote to a file that does not exist, and to one
-   that does not hold the number; a heading missing or in another order; too few and too many
-   words. Each is refused. A good text passes.
+   zero; a host that declined; a bare number; a footnote to a file that does not exist; a key that
+   is not there, and one that stands on two lines; a number that stands in the file but on another
+   line; one that is only a part of a longer number; a heading missing or in another order; too few
+   and too many words. Each is refused. A good text passes.
 2. In the docs job: each row of `deep.tsv` has a `why.md`, from part c on. Until then the missing
    ones are printed and counted.
 3. `dev/varka_quote_check.py` reads the texts: part a adds `sql/varka/book/deep/*/why.md` to its

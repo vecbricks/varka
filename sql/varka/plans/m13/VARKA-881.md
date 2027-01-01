@@ -146,8 +146,10 @@ In this order; a part without content is left out, but for those marked *always*
 8. *Always:* links up, to the family and the overview, and down, to level 6 if the row is in the
    deep set. **Two targets come later**: the overview with row 884 and level 6 with row 882. The
    generator has a list `LATER` of targets that may be missing, these two. A link to one of them is
-   written only if the page exists; else its name stands there as text. An entry of `LATER` whose
-   page exists fails the self-test, so each of the two rows must take its entry out.
+   written only if the page exists; else its name stands there as text. **`build` itself fails when
+   an entry of `LATER` names a page that this run wrote**, and the docs job runs `build` on the
+   real tree. So row 882 or 884 cannot bring the page and forget the entry. The self-test shows the
+   rule on its small tree, but could not hold it there, since that tree never gets the page.
 
 ### 3.5 Times
 

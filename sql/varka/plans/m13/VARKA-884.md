@@ -139,7 +139,10 @@ to fail on a page made for it.
 
 1. Every page by hand has an answer before its first heading or figure, a "More detail" that is not
    empty, and a "Back to" (the overview has none).
-2. Every box of the map leads to a page that was written, and every page of the parts has a box.
+2. Every box of the map leads to a page that was written or to a name in `LATER`, where it stands
+   as text, and every page of the parts has a box. `build` fails if a name in `LATER` has a page
+   (`VARKA-881.md` 3.4). Part c takes the last of the ten names out and makes the test strict: no
+   box may lead to `LATER`.
 3. The first use of each word of `words.tsv` on a page is a link; a word that no page uses is
    refused.
 4. Every figure of `figures.tsv` exists, is used by its page, and has a point, a title and a
@@ -175,9 +178,8 @@ many points the rehearsal missed at first.
    speak of ideas; what fuses today is linked to the generated index of 881 and never listed by
    hand.
 3. *Animations distract.* There is one, and it can be stopped.
-4. *Ten figures in one style take long.* The symbols of the key are shared. If 884b shows that a
-   figure costs more than a day, the lead may leave out `rule` and `ir`, whose points a listing
-   makes too.
+4. *Ten figures in one style take long.* The symbols of the key are shared. None is left out:
+   `PLAN.md` 2.7 asks for one a part. If they take too long, c is split.
 
 ## 8. Sequencing
 
@@ -200,7 +202,7 @@ rule 6.
 **Size:** about 750 counted lines: pages 200, words 50, code and tests 400, other 100.
 
 It has the stop of 3.2. Its links to the ten parts go into `LATER`, one entry each; b and c take
-out five each, and the self-test fails if they forget one (`VARKA-881.md` 3.4).
+out five each, and `build` fails if they forget one (`VARKA-881.md` 3.4).
 
 ### 8.2 Part 884b: five parts
 

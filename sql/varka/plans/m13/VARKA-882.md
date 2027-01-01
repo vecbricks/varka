@@ -32,15 +32,25 @@ of row 893.
    are not in that file, so the Arm listings are where we learn it.
 5. **A link to a line number goes stale with every edit above it.** 3.3 keeps the text of the line
    too.
-6. **The digests to compare with exist.** A row's `.bytes.json` (row 653) has one digest a method,
-   at 4 and 16 lanes, and for a condition that of the filter.
+6. **The digests to compare with do not exist yet.** `sql/varka/rows/` is not on master. Part B of
+   row 653 makes it, with one digest a method in a row's `.bytes.json`, at 4 and 16 lanes, and for
+   a condition that of the filter. This row is blocked by it (section 8).
+7. **`loopDense0` does not show null logic.** It runs when a batch has no nulls. For `coalesce(d,
+   d2)` and `b AND d < d2` the nulls are the point, and their `loopMasked0` is other code
+   (`emitted_bytes.json`). The set is captured with the method that 3.1 names.
+8. **Starting sbt is the cost, not the kernel.** 880's seven runs for an expression, each with its
+   own sbt, would be 147 starts a host.
 
 ## 3. The design
 
 ### 3.1 The deep set
 
 Fixed here, for rows 885, 889, 890 and 891 too. `BOOK/deep.tsv` holds it, one line each: the SQL,
-and why it is in the set. 21 rows:
+why it is in the set, the method to show, and the arguments of its run. The method is `loopDense0`,
+but `loopMasked0` with `--nulls 64` for `coalesce(d, d2)` and `b AND d < d2`. Two rows need values
+in their domain: `--int-range 1,12` for `make_date(2021, i, 1)` and `--int-range=-128,127` for
+`CAST(i AS TINYINT)`. The dump's other made-up values were not tried against every guard: if a run
+ends with a status other than 0, which 880a's tool refuses, give that row values too. 21 rows:
 
 | SQL | what it shows |
 | :--- | :--- |
@@ -75,10 +85,16 @@ combinations.
 The workflow gets one more input, `set`: `deep` reads `BOOK/deep.tsv`; `try` reads two rows of it,
 `hour(t)` and `d < d2`. A push that changes the workflow or `dev/varka_book_deep.py` runs `try`, in
 place of 880a's single row. `deep` is started by hand, after 882a is merged. A row whose form is
-`predicate` runs with `--filter`. For each row it makes what 880a's version makes, and `--links`.
-All rows of one host come from one job, so they share CPU, JDK and commit. If a job passes 90
-minutes, which the first run shows, the set is split over two jobs, and the converter refuses a
-host whose two halves differ in CPU, JDK or commit.
+`predicate` runs with `--filter`. For each row **one** run gives everything: `--links`, the class
+and the marked assembly, by 880a's `--batch`. So a job starts sbt once and 21 kernels' JVMs after
+it. The repeats of `VARKA-880.md` 3.4 are not made again. **Jobs are split by host and never by
+rows**: two jobs draw two CPUs, and one host's listings must share CPU, JDK and commit. If the time
+is too long, the job's limit is raised.
+
+The last step of the job runs the converter of 3.3 over what the job made, with `deep --try` after
+a push: it takes the rows that are there and one host, converts them with all checks but that of
+completeness, and writes nothing into the tree. So a form that the converter cannot read fails on
+the branch.
 
 ### 3.3 The records
 
@@ -103,8 +119,8 @@ the commit, so the link never breaks.
 **A host without a kernel** has `"declined": "<reason>"` instead of instructions, and the page
 shows the reason.
 
-`deep` refuses a folder in which a row, a host's head or a form is missing, so a half capture
-cannot be committed.
+`deep` without `--try` refuses a folder in which a row, a host's head or a form is missing, so a
+half capture cannot be committed. It also refuses rows of one host with two different heads.
 
 ### 3.4 The pages
 
@@ -118,9 +134,10 @@ two nodes stand under "the loop itself". The other methods follow, folded (`<det
 without scripts).
 
 **Level 7, the assembly.** For each host: the head in one line (CPU, width, JDK, commit, command);
-the share of 880, with "own" and "next" apart; the hot loop, each instruction with its node as a
-link to level 6 and its mark; the rest of the method, folded. An instruction without a node says
-"not known". The JDK's inlined method (`via`) stands in the instruction's title.
+which method is shown, and for `loopMasked0` a sentence that it runs when the batch has nulls; the
+share of 880, with "own" and "next" apart; the hot loop, each instruction with its node as a link
+to level 6 and its mark; the rest of the method, folded. An instruction without a node says "not
+known". The JDK's inlined method (`via`) stands in the instruction's title.
 
 Every node has an anchor, `#node-<n>`, in both parts and in the tree of level 5. This is all that
 row 889 needs to mark the same part in every form.
@@ -132,13 +149,14 @@ their own at the end.
 ### 3.5 The goal G2
 
 `build` prints, for each row and host, the share, and fails if one is under G2's number, unless
-`BOOK/deep.tsv` has a third column for it that names the host and the reason. An entry there that
-is not needed fails too. The number is a constant, `SHARE` in `dev/varka_book_deep.py`, with a
-comment that names section 9 of `VARKA-880.md`; nothing reads it out of `PLAN.md`. A host with a
-`declined` record has no share and is printed as declined. A listing without a hot loop
-(`VARKA-880.md` 3.2) counts as a share of zero, so it needs an entry. So G2 is a check and not a
-sentence. If more than three rows need an entry, tell the lead before merging: the number was then
-set from too few expressions.
+`BOOK/deep-below.tsv` has a line with the SQL, the host and the reason. A line there that is not
+needed fails too. Each such row is also named in section 9, with its share. The number is a
+constant, `SHARE` in `dev/varka_book_deep.py`, with a comment that names section 9 of
+`VARKA-880.md`; nothing reads it out of `PLAN.md`. A host where there is no share, by the rule of
+`VARKA-880.md` 3.3, needs no line: the kernel is declined, or its hot loop holds no vector
+instruction. `build` prints the pair with its reason, and the page shows the same reason. So G2 is
+a check and not a sentence. If more than three rows need an entry, tell the lead before merging:
+the number was then set from too few expressions.
 
 ### 3.6 The trial page goes
 
@@ -174,12 +192,14 @@ check-attr -a`), and part a merges it, before the records come. `dev/.rat-exclud
 
 1. `varka_book_deep.py --self-test`, on a small folder cut from 880b's real results: converted and
    built, it gives the page. Then one thing is broken at a time, and each must be refused with its
-   name: a row missing; a host's head missing; two halves of one host with different CPUs; an
-   emitting line whose text is not in the file at that commit; a `kernel` digest missing.
+   name: a row missing; a host's head missing; two rows of one host with different CPUs; a row of
+   `loopMasked0` captured as `loopDense0`; `--try` on the same folder, which passes with a row
+   missing and fails on all else; an emitting line whose text is not in the file at that commit; a
+   `kernel` digest missing.
 2. In the same: a page of a condition shows the filter and not the projection. An instruction
    without a node says "not known". A declined host shows its reason and no empty listing.
-3. In the same: 3.5 fails for a share under the number, for an entry that is not needed, and passes
-   for a right one.
+3. In the same: 3.5 fails for a share under the number, for a line that is not needed, and passes
+   for a right one and for a loop without vector instructions, whose reason is printed.
 4. Test 4 of 881, every link leads to a written file, now over these pages; also every `#node-<n>`
    that is linked exists.
 5. In the docs job: every row of `deep.tsv` is a row of the coverage view (from part a), and has
@@ -198,11 +218,12 @@ table of shares, 21 rows by three hosts, and the list of declined pairs. No time
    2)`, whose long bodies C2 reorders most.
 2. At 256 bits and more no row of the set is declined. On Arm at least the four of section 2, point
    4, are **not** all declined, since their refusals are for x86.
-3. One host's job takes 40 to 90 minutes, most of it starting JVMs: four captures a row.
+3. One host's job takes under 60 minutes: one start of sbt, one compile, and 21 JVMs with 50,000
+   rounds each.
 
 ## 7. Risks
 
-1. *The listings are large.* `sin(x)` may have thousands of instructions. Only `loopDense0` is
+1. *The listings are large.* `sin(x)` may have thousands of instructions. Only one method is
    captured, and everything outside the hot loop is folded. If a file passes 1 MB, drop the
    instructions outside the hot loop from the record and say so on the page. There are 63 listings.
    882a writes the size of its two rows into section 9; if 882b's records together pass 20 MB, stop
@@ -214,7 +235,9 @@ table of shares, 21 rows by three hosts, and the list of declined pairs. No time
 
 ## 8. Sequencing
 
-Row 882 waits for 881c2 and for 893c, and through them for 880, 891d and milestone 11.
+Row 882 waits for 881c2 and for 893c, and through them for 880, 891d and milestone 11. **Part B of
+row 653 blocks it**, as it blocks 881b: without the files `.bytes.json` there is no digest for
+`kernel`. If it is not on master, stop and tell the lead.
 
 **Check again before you start:** (1) the 21 SQL texts are still rows of the coverage view;
 milestone 10 may have added aggregates, and then one `GROUP BY` belongs in the set: tell the lead;
@@ -226,10 +249,10 @@ number.
 
 **Title:** `[VARKA-882] Capture the code of 21 expressions on three hosts`
 **Branch:** `varka-882a-deep-capture`, from `master`
-**Size:** about 600 counted lines: the converter 300, its self-test 200, other 100.
+**Size:** about 650 counted lines: the converter 320, its self-test 230, other 100.
 
-The push starts `try` in the fork; that run is the proof that `set` and the converter work. The
-pull request links it.
+The push starts `try` in the fork, which ends with `deep --try`; that run is the proof that `set`
+and the converter work. The pull request links it.
 
 ### 8.2 Part 882b: the records
 
@@ -248,3 +271,11 @@ If the trial's tool is larger than planned, delete it in a pull request of its o
 ## 9. Outcome
 
 Not started.
+
+## 10. A question for the owner
+
+**May a row of the deep set stay under G2's number, with a written reason?** (a) *Yes, each named
+with its share in section 9 and on its page.* One kernel that C2 mixes up does not hold up the
+book, and nobody is misled. But G2 is then met with exceptions. Recommended, and assumed here; the
+lead is asked when there are more than three. (b) No: the row leaves the set, or the number is
+lowered for all. G2 stays one plain sentence, but the hardest kernels are the ones that go.

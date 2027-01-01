@@ -46,7 +46,12 @@ approved the visual language.
 4. **The tool exists, but for the flag.** `dev/varka_emit.sh --asm` runs the kernel hot, keeps the
    whole listing in `target/varka-emit/asm-*.log`, and already passes
    `-XX:+UnlockDiagnosticVMOptions`; `--jvm-arg=-XX:+DebugNonSafepoints` can be added today. It
-   prints counts of mnemonics only.
+   prints counts of mnemonics only. Three limits matter here. It prints `loopDense0` alone
+   (`:207`), which a batch with nulls may never enter: at 16 lanes `loopMasked0` differs from it in
+   15 of the 21 rows of the deep set (`emitted_bytes.json`). Its report goes to stdout and the
+   listing of javap too, so the `--asm` log holds neither. And its rows are made without regard to
+   the domain: an INT column holds 18,000 and up (`VarkaEmitDump.runHot`), so the month of
+   `make_date(2021, i, 1)` is never valid.
 5. **Hosts.** The `varka-asm` job of `.github/workflows/build_and_test.yml` builds the disassembler
    with `dev/varka_hsdis_build.sh`, for x86-64 and for Arm. `ubuntu-24.04-arm` is an Arm runner
    that `varka-canary.yml` uses. On x86 a runner's CPU is drawn by chance: an EPYC 7763 has AVX2,
@@ -72,8 +77,9 @@ The page is a trial: its format is kept by rows 881, 882 and 889, its code need 
 
 ### 3.2 Reading marks out of a listing
 
-`dev/varka_asm_marks.py` reads a log of `--asm` and the line map that the same log holds, and
-writes one JSON file:
+`dev/varka_asm_marks.py --dump <report> --class <listing of javap> --asm <log> --method <name>`
+reads the three outputs of a capture, each from a file of its own, and writes one JSON file. The
+line map is in the dump's report. `--method` is `loopDense0` unless given.
 
     { "host": {"cpu", "width_bits", "jdk", "arch"}, "commit", "command", "method": "loopDense0",
       "instructions": [ {"at": "0x1c", "text": "vdivpd ...", "line": 2, "node": "divc:...",
@@ -82,9 +88,9 @@ writes one JSON file:
 
 - `at` is the offset from the method's start, never an address, so two runs can be compared.
 - **Which line is the node.** Of the scopes printed at a position, take the one whose method is the
-  kernel class's own method that was printed, `VarkaFusedDump::loopDense0`. The scopes before it
-  are the JDK's and are kept as `"via"`, the innermost one's class and method. A position without a
-  scope of the kernel's method counts as no position.
+  kernel class's own method that was printed, such as `VarkaFusedDump::loopDense0`. The scopes
+  before it are the JDK's and are kept as `"via"`, the innermost one's class and method. A position
+  without a scope of the kernel's method counts as no position.
 - **The counting rule, fixed here before any run.** `own`: the listing prints a position on this
   very instruction. `next`: it does not, and the first position after it in the same basic block is
   taken. HotSpot's lookup does the same, but does not stop at the block's end. `none`: no position
@@ -93,6 +99,9 @@ writes one JSON file:
 - `loop` is true for the instructions between the target of the hot loop's backward jump and that
   jump. The hot loop is the one with the most vector instructions; of equals, the first. If no loop
   has one, there is no share (3.3).
+- **A kernel may be declined**, and then there is no class and no compile. The dump says so,
+  "nothing fused" or "declined by the emitter", with the reason. The file then has `"declined":
+  "<the reason>"` and no instructions. Only these two lines count as a decline.
 - Only the last standard C2 compile of the method is read. The rules for that are in
   `sql/varka/skills/the-jit.md`, in the part on reading a disassembly.
 
@@ -118,6 +127,11 @@ Seven rows of `coverage.json`, since one expression says little about the rest:
 | `hour(ltzy)` | the table of a time zone |
 | `CASE WHEN l < l2 THEN l ELSE l2 END` | a choice |
 
+`dev/varka_emit.sh` gets `--int-range LO,HI`, the values of INT columns, and the capture gives
+`1,12` for `make_date(2021, i, 1)`. Without it every batch of that row is declined while it runs.
+The tool refuses a log whose line "ran ... rounds" has a status other than 0: its loop was compiled
+for batches that fail.
+
 `--columns` names their columns, with the types that `coverage.json` gives: `t` is `time(6)`, `l`
 and `l2` are `bigint`, `ltzy` is `timestamp`. The zone is the tool's default.
 
@@ -134,23 +148,31 @@ owner decides (rows 882 and 889 depend on it).
 
 ### 3.4 Does the flag change the code?
 
-Each expression is captured twice without the flag and twice with it, in four JVMs on one host. The
-listings are compared by their mnemonics in order. If the two runs without the flag agree, and the
-two with it agree, and the pairs differ, then the flag changes the code: the page then says so, and
-shows the listing without the flag beside the marks. If runs of the same kind already differ, the
-difference between the kinds counts only if it is larger.
+Each of the seven expressions is captured twice without the flag and twice with it, in four JVMs on
+one host. Only this row asks the question; row 882 captures once. The listings are compared by
+their mnemonics in order. If the two runs without the flag agree, and the two with it agree, and
+the pairs differ, then the flag changes the code: the page then says so, and shows the listing
+without the flag beside the marks. If runs of the same kind already differ, the difference between
+the kinds counts only if it is larger.
 
 ### 3.5 The capture workflow
 
 `.github/workflows/varka-book-capture.yml` builds the disassembler as `varka-asm` does, probes the
-CPU with `dev/varka_datapath.sh --require any`, and for each expression runs the four captures,
-`--bytecode` once (level 6 needs the listing of the class) and the plain dump once. Then it runs
-`dev/varka_asm_marks.py` and uploads JSON, listings and logs. It commits nothing. Two jobs,
-`ubuntu-latest` and `ubuntu-24.04-arm`. It starts in two ways:
+CPU with `dev/varka_datapath.sh --require any`, and runs the captures of 3.4 for each expression.
+**One start of sbt a job**: `dev/varka_emit.sh --batch <file>` reads one line for each run, the
+expression and its arguments, and gives sbt all of them in one call, as `Test/runMain` commands
+with a `set Test/javaOptions` where the flags change. Each run is still a JVM of its own, since
+tests are forked. It writes `<n>.dump`, `<n>.class.txt` and `<n>.asm.log` for each. `VarkaEmitDump`
+exits 1 when nothing fuses, which would end sbt's list, so in a batch it gets `--decline-ok` and
+exits 0. Then the job runs `dev/varka_asm_marks.py` and uploads JSON, listings and logs. It commits
+nothing. Two jobs, `ubuntu-latest` and `ubuntu-24.04-arm`. It starts in two ways:
 
-- **On a push that changes the workflow or `dev/varka_asm_marks.py`**, as `varka-canary.yml` does:
-  then for `hour(t)` alone. This works on 880a's own branch, before the merge. So it shows that the
-  workflow runs, and its log gives the real listing that test 1 needs.
+- **On a push to a branch `varka-880*` or `varka-882*`** that changes the workflow or
+  `dev/varka_asm_marks.py`: then for `hour(t)` alone. The names are in the trigger (`branches:`),
+  because a trigger on paths alone also starts on every branch that merges a master with a newer
+  copy of the file, as the comment in `varka-regenerate.yml` warns (`:34`). This works on 880a's
+  own branch, before the merge. So it shows that the workflow runs, and its log gives the real
+  listing that test 1 needs.
 - **By hand** (`workflow_dispatch`), inputs `expressions` and `expected-cpu`. This works only after
   880a is merged, so the three runs of section 6 belong to 880b.
 
@@ -210,13 +232,13 @@ its future. No op count changes.
 | file | part | what |
 |---|---|---|
 | `dev/varka_asm_marks.py` | a | 3.2, with `--self-test` and `--help` |
-| `dev/varka_emit.sh` | a | `--marks`: with `--asm`, adds the flag and runs the tool on the log |
+| `dev/varka_emit.sh` | a | `--marks`: with `--asm`, adds the flag and runs the tool; `--method`; `--int-range`; `--batch` |
 | `.github/workflows/varka-book-capture.yml` | a | 3.5 |
 | `sql/varka/plans/m13/results/VARKA-880-pairs.tsv` | a | 3.2 |
 | `sql/varka/plans/m13/results/VARKA-880-*` | b | the JSON files, the listings of the class and a provenance file |
 | `sql/varka/book/` | c | 3.6 |
 | `dev/varka_book_page.py` | c | 3.6, with `--self-test` and `--help` |
-| `TC/VarkaEmitDump.java`, and the `keep` pattern of `dev/varka_emit.sh` | a | the line `catalyst:` |
+| `TC/VarkaEmitDump.java`, and the `keep` pattern of `dev/varka_emit.sh` | a | the line `catalyst:`, `--int-range`, `--decline-ok` |
 | `sql/varka/WALKTHROUGH.md` | c | section 2's code, the method table, the assembly |
 
 Hand-kept lists: a bullet for each new tool in `sql/varka/.agents/tools.md`; `sql/varka/book/` in
@@ -243,8 +265,10 @@ licence header; the docs job of `build_and_test.yml` for the two self-tests.
 5. By hand, in the pull request's text: the page in a browser with scripts off, in dark mode, by
    keyboard alone, and printed.
 
-6. `varka_asm_marks.py` exits 1 if an expression's log lacks the line `catalyst:`, the listing of
-   the class or the C2 compile, so a capture that lost a form fails its run.
+6. `varka_asm_marks.py` exits 1 if a file is missing or empty, if the dump lacks the line
+   `catalyst:`, if the C2 compile of the method is missing, or if the run's status is not 0. So a
+   capture that lost a form fails its run. A dump that records a decline passes without a class and
+   a compile; a dump that merely ends early does not.
 
 ## 6. The measurement
 
@@ -285,12 +309,13 @@ them.
 
 **Title:** `[VARKA-880] Capture how SIMD instructions lead to IR nodes`
 **Branch:** `varka-880a-asm-marks`, from `master`
-**Size:** about 750 counted lines: tool 350, self-test and excerpts 220, the workflow 140, other 40.
+**Size:** about 900 counted lines: tool 360, self-test and excerpts 230, workflow 130, other 180.
 
 1. The workflow with the flag, and the line `catalyst:`. The lead pushes the branch; the push
    starts the run for `hour(t)` on two hosts.
 2. The tool and its self-test, on excerpts of that log.
-3. `--marks`, the pairs of 3.2, the hand-kept lists.
+3. `--marks`, the pairs of 3.2, the hand-kept lists. If the part passes 1,000 lines, `--method`,
+   `--int-range` and `--batch` go first, in a pull request of their own.
 
 ### 8.2 Part 880b: the measurement
 
