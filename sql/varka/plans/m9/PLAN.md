@@ -251,7 +251,8 @@ Section 4 has the waves. In short:
   spans many years; each is built and measured, and the default at each vector width is the
   fastest that passes G2's sweep.
 - **The nanosecond layout:** the cache's pair of a microsecond long and a nanosecond short, and
-  one long at the column's precision, both built and measured.
+  one long at the column's precision, both built and measured. *1 January 2027:* the pair is the one
+  built here; the one long is row 878 of milestone 10 (2.5).
 - **The oracle:** Spark's row engine; `java.time` a second reference at the edges.
 - **Speed:** a baseline on the unchanged engine before a kernel, in its own pull request; a number is
   compared only within its CPU class (`VARKA-801.md`), and one set against a stored number pins
@@ -551,6 +552,11 @@ files, most of its lines generated.
   *1 January 2027:* it is read. Spark's two parts are the default of every class at 128, 256 and 512
   bits, by a win or a tie, and one long of none; at 128 bits five classes take a scalar body
   (`VARKA-662-PARTS.md` 11).
+  *The same day, by the owner's word:* this milestone builds Spark's two parts alone. The other
+  three forms won none of the 27 comparisons and tied in five. They move to milestone 10 as row 878.
+  This replaces the answer of 28 November 2026 for this milestone. Two parts of Spark's own form
+  wait for the forms' option and guards, and go with them: the scalar bodies, and comparisons and
+  choices with no mask at two long lanes. No item of 1.2 names a form, so none changes.
 - **Floor, never round.** A cast to a lower precision floors in Spark. Trino rounds half up,
   DuckDB rounds half away from zero and Arrow truncates toward zero, so none of the three is a
   reference here.
@@ -799,7 +805,7 @@ The table is one file a row under `rows/`, named by the row's number; `dev/varka
 | G1 `TIMESTAMP_LTZ` | 654, 656, 678, 657, 682, 683, 688, 690, 811, 667 to 671 |
 | G2 every zone | 679, 678, 657, 684, 686, 693, and the tests of 668 to 671 |
 | G3 remaining features | 30, 89, 95, 103, 664 to 666, 672, 873 for the two parts 672 left, and 681 for the upstream they wait on (351, 364 and 366 moved to milestone 10 on 21 December 2026) |
-| G4 nanoseconds | 660 to 662, 673 to 675, 681 and 699 |
+| G4 nanoseconds | 660 to 662, 673 to 675, 681 and 699 (its three other forms moved to milestone 10, row 878, on 1 January 2027) |
 | G5 delivery from task plans (cheaper models until 29 December 2026, decision 3) | 653, 696, 658, 659, 590, the fan-out rows (667 to 669, 672 to 674 and part c of 873), the library's functions (679), and 642 and 646 under them; 801 to 805, from the review at milestone 8's close; 807 and 808; 810 |
 | G6 the posts | 869 (`TIMESTAMP` with microseconds), 676 (the nanosecond timestamps, at the end) |
 | G7 speed | 655, 678, 657, 685 to 687, 689, 691, 692, 680, 712 for the Arm host's answers, 713 for the two-lane shapes' speed on Arm, 870 for the copy a filter makes of 8-byte columns, 871 and 872 for the handover of a projection's rows, 874 for what row 809 cost `date_add`, and a benchmark section in every `TIMESTAMP_LTZ` row |

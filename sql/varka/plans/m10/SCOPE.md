@@ -904,6 +904,8 @@ corpus audit below.
   and conversions, no derived cost), and each conversion an equality under a range condition in
   `proofs/nanos_representations.smt2`. No conversion node exists yet: row 699 adds one a
   conversion it builds.
+  *1 January 2027:* the conversions are row 878 of milestone 10, as trees of existing nodes
+  (`m9/VARKA-699.md` 3.5).
 * Keep analyses semilattice-shaped (make, join, modify), as `dayRange` is;
   add nullability and encoding facts in the same shape.
 * Keep the IR as immutable records with structural equality - they are

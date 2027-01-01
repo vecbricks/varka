@@ -80,6 +80,8 @@ took 606 ms in Spark, 736 ms with the filter alone fused, and 60 ms once the cou
   Spark's.
 - Every other row that milestones 8 and 9 marked as moved to milestone 10 and that section 3 does
   not name. Of them this plan takes 351, 364 and 366 alone; the rest go on with the catalogue.
+  *1 January 2027:* and row 878, the three forms of the nanosecond timestamps that row 699 of
+  milestone 9 did not build, by the owner's word of that day.
 
 ## 2. Design
 
@@ -366,6 +368,7 @@ Only the default collation, where equality is equality of bytes. Any other decli
 Sizes are the house's small, medium and large. A large row names its parts, each one pull request
 under 1000 counted lines. New rows start at 813 and open **Filed**; each gets its plan file in the
 pull request that opens it. A plan is self-contained, so that a builder needs no other context.
+Row 878 has its plan already: the part sheets of `m9/VARKA-699.md` 5.
 
 The table is one file a row under `rows/`, named by the row's number;
 `dev/varka_plan_rows.py table m10` prints it and `row <n>` prints one row.
@@ -383,6 +386,7 @@ The table is one file a row under `rows/`, named by the row's number;
 | G5 Spark's answer | 824, and a test in every row |
 | G6 no shape slower | 819, 823, 824 |
 | G7 the post | 825 |
+| none: moved from milestone 9 | 878 |
 
 ## 4. Order, and who builds
 
@@ -404,6 +408,9 @@ soon as row 816 merges.
 **The critical path** is 813 and 814, then 815, 816, 817, 818, 819, 820, 825. Rows 351, 364 and 366
 are beside it and wait for no row here; their built parts are on local branches (`m9/PLAN.md` 3.2)
 and can land as soon as this milestone starts.
+
+**Row 878** is beside the path too. No goal of 1.1 needs it, and no row waits for it. Its parts come
+to about 6,700 counted lines by their estimates, and none has a branch.
 
 **What it needs from milestone 9:** `year` over a `TIMESTAMP` (T3 and T4: row 668, behind 656, 657,
 659 and 682), the `TIMESTAMP` lane (row 656, for its `min`, `max` and keys), the split of the IR's

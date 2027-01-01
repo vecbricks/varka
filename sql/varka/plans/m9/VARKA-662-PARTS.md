@@ -886,6 +886,9 @@ The owner's answers of `VARKA-662.md` section 15 stand with it. A scalar body is
 answer 5, where the plain loop wins: at 128 bits for the comparison, the choice, the clock fields,
 the truncation and the chain, and at 512 bits for the microseconds alone.
 
+*The same day, by the owner's word:* none of the other three forms is built in milestone 9. Row 699
+keeps R1, and R2, R3 and R4 are row 878 of milestone 10. The scalar bodies go with them.
+
 **Two questions that other plans left to this row.** Blending the nanoseconds as shorts
 (`choosePartsNarrow`) is a tie with widening them: 0.466 against 0.490 at 256 bits, 0.226 against
 0.234 at 512. One long at precisions 7 and 8 (`VARKA-679.md` question 13) was not timed. At nine
