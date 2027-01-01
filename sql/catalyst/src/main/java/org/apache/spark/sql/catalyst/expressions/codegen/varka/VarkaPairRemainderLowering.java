@@ -17,8 +17,8 @@
 
 package org.apache.spark.sql.catalyst.expressions.codegen.varka;
 
+import static org.apache.spark.sql.catalyst.expressions.codegen.varka.RemainderLocal.*;
 import static org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDescriptors.*;
-import static org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaPairRemainderLowering.Local.*;
 
 import java.lang.classfile.CodeBuilder;
 import java.lang.constant.MethodTypeDesc;
@@ -61,26 +61,15 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Div
  * fallback (`m8/VARKA-577.md` 10.3), which is why the compiler declines the remainder there.
  *
  * <p>The three rounds and the two corrections are unrolled, so the method holds no inner loop;
- * all values live in the locals {@link Slots#remainderTmp} plans, named by {@link Local}.
+ * all values live in the locals {@link Slots#remainderTmp} plans, named by {@link RemainderLocal}.
  */
 final class VarkaPairRemainderLowering {
 
   private VarkaPairRemainderLowering() {
   }
 
-  /**
-   * The locals of one remainder, by their ordinals in its planned block: the four operand words;
-   * the dividend's and the divisor's sign masks and the zero divisors' mask; the running
-   * remainder's words, the answer's after the emission; the divisor's magnitude, its four 32-bit
-   * limbs and its shrunk floating reciprocal; then a round's temporaries.
-   */
-  enum Local {
-    XL, XH, YL, YH, SX, SY, ZEROS, RL, RH, BL, BH, B0, B1, B2, B3, RECIP, BITS, K, BELOW, RIGHT,
-    M, S, M0, M1, P00, P01, P10, P02, P11, P03, P12, C1, C2, C3, PL, PH, WIDE, PLS, QL, QH, BORROW
-  }
-
   /** The locals a remainder's block holds, each one reference slot. */
-  static final int LOCALS = Local.values().length;
+  static final int LOCALS = RemainderLocal.values().length;
 
   private static final long MASK32 = 0xFFFF_FFFFL;
   private static final long MASK40 = (1L << 40) - 1;
@@ -154,12 +143,12 @@ final class VarkaPairRemainderLowering {
   /** The emission's small instructions over the block of locals {@code t}, each returning it. */
   private record Asm(CodeBuilder cb, int[] t) {
 
-    Asm ld(Local local) {
+    Asm ld(RemainderLocal local) {
       cb.aload(t[local.ordinal()]);
       return this;
     }
 
-    Asm st(Local local) {
+    Asm st(RemainderLocal local) {
       cb.astore(t[local.ordinal()]);
       return this;
     }
@@ -177,7 +166,7 @@ final class VarkaPairRemainderLowering {
     }
 
     /** {@code [a] -> [a op t[b]]}, a mask. */
-    Asm cmpV(String op, Local b) {
+    Asm cmpV(String op, RemainderLocal b) {
       cb.getstatic(VECTOR_OPERATORS, op, VO_COMPARISON);
       ld(b);
       return invoke("compare", Lane.LONG.compareVV);
@@ -239,7 +228,7 @@ final class VarkaPairRemainderLowering {
     }
 
     /** {@code [a] -> [a.sub(1, t[m])]}, the borrow of a subtraction's low words. */
-    Asm subOne(Local m) {
+    Asm subOne(RemainderLocal m) {
       cb.loadConstant(1L);
       ld(m);
       return invoke("sub", Lane.LONG.lanewiseVIMasked);
@@ -263,7 +252,7 @@ final class VarkaPairRemainderLowering {
      * high word taken first since it reads the low word's sign: {@code hi.blend(-hi - (lo != 0))}
      * and {@code lo.blend(-lo)}. The caller stores the high word, then the low one.
      */
-    Asm magnitude(Local lo, Local hi, Local sign) {
+    Asm magnitude(RemainderLocal lo, RemainderLocal hi, RemainderLocal sign) {
       ld(lo).ld(lo).neg().ld(sign).blend();
       ld(hi).ld(hi).neg();
       cb.loadConstant(1L);
@@ -281,7 +270,7 @@ final class VarkaPairRemainderLowering {
      * {@code [] -> [d]}: the non-negative 128-bit value {@code (hi, lo)} below {@code 2^127} as a
      * double, {@code (d2 * 2^104 + d1 * 2^52) + d0} over its three 52-bit chunks.
      */
-    Asm toDouble(Local lo, Local hi) {
+    Asm toDouble(RemainderLocal lo, RemainderLocal hi) {
       ld(hi).shift("LSHR", 40).chunk().dopC("mul", TWO104);
       ld(lo).shift("LSHR", 52).ld(hi).opC("and", MASK40).shift("LSHL", 12).op("or").chunk()
           .dopC("mul", TWO52).dop("add");
@@ -289,7 +278,7 @@ final class VarkaPairRemainderLowering {
     }
 
     /** {@code [s] -> [s + (t[local] >>> 32)]}, or {@code s + (t[local] & MASK32)}. */
-    Asm addLimb(Local local, boolean high) {
+    Asm addLimb(RemainderLocal local, boolean high) {
       ld(local);
       return (high ? shift("LSHR", 32) : opC("and", MASK32)).op("add");
     }
@@ -309,9 +298,9 @@ final class VarkaPairRemainderLowering {
       ld(K).ld(BELOW).blendC(0).st(S);
       // m * b modulo 2^128 in 32-bit columns; m's high limb is under 2^21.
       ld(M).opC("and", MASK32).st(M0).ld(M).shift("LSHR", 32).st(M1);
-      Local[][] products = {{M0, B0, P00}, {M0, B1, P01}, {M1, B0, P10}, {M0, B2, P02},
+      RemainderLocal[][] products = {{M0, B0, P00}, {M0, B1, P01}, {M1, B0, P10}, {M0, B2, P02},
           {M1, B1, P11}, {M0, B3, P03}, {M1, B2, P12}};
-      for (Local[] p : products) {
+      for (RemainderLocal[] p : products) {
         ld(p[0]).ld(p[1]).op("mul").st(p[2]);
       }
       ld(P00).shift("LSHR", 32).addLimb(P01, false).addLimb(P10, false).st(C1);

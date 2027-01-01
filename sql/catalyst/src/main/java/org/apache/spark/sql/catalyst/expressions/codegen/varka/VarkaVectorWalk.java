@@ -1729,11 +1729,11 @@ final class VarkaVectorWalk {
       storeWord(cb, s, s.wordRef.get(n));
     }
     if (n.mode() != Overflow.WRAP) {
-      cb.aload(tmp[VarkaPairRemainderLowering.Local.ZEROS.ordinal()]);
+      cb.aload(tmp[RemainderLocal.ZEROS.ordinal()]);
       emitOverflowMask(cb, n.mode(), n, dense, analysis, s);
     }
-    cb.aload(tmp[(n.word() == VarkaVectorIR.Word.LOW ? VarkaPairRemainderLowering.Local.RL
-        : VarkaPairRemainderLowering.Local.RH).ordinal()]);
+    cb.aload(tmp[(n.word() == VarkaVectorIR.Word.LOW ? RemainderLocal.RL
+        : RemainderLocal.RH).ordinal()]);
   }
 
   /**
