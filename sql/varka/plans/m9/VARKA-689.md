@@ -355,7 +355,8 @@ date, time or interval projection may be slow but those on the gate's list.
 
 - `kept` answers false: `-(ntz - ntz2)` in `VarkaTwoLaneFormsSuite.kept`;
 - `refusal` without its test of `declinesTwoLaneChecks`: the four-lane half of `declines`;
-- `HOUR_OF_TIME_PLUS` holds for `hour(t)` alone: `hour(t)` in `kept`.
+- `HOUR_OF_TIME_PLUS` holds for `hour(t)` alone: `hour(t)` in `kept`;
+- the day's guard without `hasOneOffset`: Los Angeles in `VarkaZoneCompilerSuite.cutsDeclineByName`.
 
 ## 1. What this row is
 

@@ -893,7 +893,7 @@ final class VarkaZoneCompiler {
       return sink.decline(TWO_LANE_CUT_REASON, t);
     }
     // In a zone with changes the way back to an instant declines by its own reason. The first word
-    // of a nanosecond timestamp keeps its kernel: the row path is dearer there.
+    // of a nanosecond timestamp keeps its kernel, timed ahead of the row path in UTC.
     if (level == DateTimeUtils$.MODULE$.TRUNC_TO_DAY() && sink.declinesTwoLaneChecks()
         && hasOneOffset(t.timeZoneId())
         && CollectionConverters.asJava(t.timestamp().children()).stream()
