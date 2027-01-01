@@ -79,7 +79,13 @@ REFUSED = 3
 # One side of a comparison: its text, its path, the provenance beside it or None.
 Side = collections.namedtuple("Side", "text path provenance")
 
-DOCS = ["SKILLS.md", "README.md", "docs/sql-varka.md", "sql/varka/AGENTS.md"]
+DOCS = [
+    "SKILLS.md",
+    "README.md",
+    "docs/sql-varka.md",
+    "sql/varka/AGENTS.md",
+    "sql/varka/BENCHMARKS.md",
+]
 DOC_GLOBS = [
     "sql/varka/.agents/*.md",
     "sql/varka/plans/*.md",
@@ -573,7 +579,7 @@ def compare_answers(labels, per_label, what):
 
 
 def surface_table(specs):
-    """The README's table from the date-surface files: one row per entry and shape, the wall
+    """BENCHMARKS.md's table from the date-surface files: one row per entry and shape, the wall
     rate of every distribution in M rows/s, and the last distribution's ratio against each of
     the others; then the same for the executor-time tables. `specs` are LABEL=FILE, the Varka
     file last."""

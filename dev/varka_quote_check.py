@@ -68,6 +68,7 @@ DOCS = [
     "README.md",
     "docs/sql-varka.md",
     "sql/varka/AGENTS.md",
+    "sql/varka/BENCHMARKS.md",
     "sql/varka/VISION.md",
     "sql/varka/ADDING_AN_EXPRESSION.md",
     "sql/varka/ISSUES.md",

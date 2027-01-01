@@ -130,7 +130,7 @@ one; `sql/varka/width_audit.json` is that census for every documented shape.
 hand-written kernels and against alternative lowerings, at three vector
 widths, and its results are committed under `sql/catalyst/benchmarks/`. The
 `TIME` surface benchmark (`sql/varka/bench`) times the whole query against
-stock Spark, through both consumers. The README's benchmark section says how
+stock Spark, through both consumers. `BENCHMARKS.md` says how
 those numbers are produced and reproduced, and `dev/varka_quote_check.py`
 holds every number a document quotes to one of those committed files.
 
