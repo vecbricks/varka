@@ -463,6 +463,18 @@ public final class VarkaKernelPlan {
       + "is a double-lane mask, which C2 does not lower there (VARKA-669)";
 
   /**
+   * The refusal of {@code time_from_seconds} over a {@code FLOAT} or {@code DOUBLE} at two long
+   * lanes (VARKA-796): its range guard and the compare that rounds it, on the double lane a {@code
+   * FLOAT} is widened to, are double-lane masks. The 128-bit run of part 796b read a kernel with
+   * the guard alone at 0.84 and 0.53 times the row path over a {@code DOUBLE}.
+   */
+  public static final String TWO_LANE_TIME_FROM_SECONDS_REASON = "time_from_seconds over a "
+      + "floating value on an x86 host whose 64-bit species have two lanes or fewer: its range "
+      + "guard and its rounding are double-lane masks, which C2 does not lower there, and a "
+      + "kernel with the guard alone read 0.84 and 0.53 times the row path over a DOUBLE "
+      + "(VARKA-796)";
+
+  /**
    * The refusal of {@code floor} and {@code ceil} of a {@code FLOAT} or {@code DOUBLE}, the answer
    * a {@code BIGINT}, at two long lanes (VARKA-796): the rint arm's compares and blends are masks
    * of the double lane, and the ANSI form guards its range with more of them. The 128-bit run of

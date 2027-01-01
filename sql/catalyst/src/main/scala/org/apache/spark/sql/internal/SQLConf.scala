@@ -4105,8 +4105,8 @@ object SQLConf {
         " make_timestamp_ntz over a date that is not a literal; a timestamp of any type cast" +
         " to a TIME below microsecond precision declines too, as does a day-time interval cast" +
         " to BIGINT at a sub-day end field, signum of a DOUBLE, the ANSI cast of a DOUBLE to INT" +
-        " or BIGINT, a year-month interval multiplied by a DOUBLE," +
-        " floor and ceil of a DOUBLE or FLOAT, timestamp_seconds of a BIGINT, DOUBLE" +
+        " or BIGINT, a year-month interval multiplied by a DOUBLE, time_from_seconds of a DOUBLE" +
+        " or FLOAT, floor and ceil of a DOUBLE or FLOAT, timestamp_seconds of a BIGINT, DOUBLE" +
         " or FLOAT, timestamp_millis of a BIGINT, timestampadd of a BIGINT count of nanoseconds," +
         " unix_seconds, unix_millis and timestamp_nanos below emit level" +
         " 3, a TIMESTAMP cast to TINYINT, SMALLINT, INT or DECIMAL, and to BIGINT below emit" +

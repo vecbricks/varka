@@ -534,10 +534,10 @@ class VarkaCoverageCompositionFuzzSuite
 
   /**
    * Whether a floating range guard of `roots` has a lower bound above -2.5, the negative value the
-   * last attempt's range-guarded draw holds, as a guard on a count of seconds in a day would
-   * have: the draw then leaves -2.5 out (`floatingInput`'s `nonNegative`). It is tuned for a
-   * guard on the input times a positive constant: a guard over a negated or shifted input, or an
-   * unrelated floating input of the same kernel, is not told apart.
+   * last attempt's range-guarded draw holds, as `time_from_seconds`' guard on the seconds does
+   * (VARKA-911): the draw then leaves -2.5 out (`floatingInput`'s `nonNegative`). It is tuned for
+   * a guard on the input, or on it times a positive constant: a guard over a negated or shifted
+   * input, or an unrelated floating input of the same kernel, is not told apart.
    */
   private def nonNegativeGuard(roots: Seq[VarkaVectorIR]): Boolean = {
     val walked = scala.collection.mutable.Set.empty[VarkaVectorIR]

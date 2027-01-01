@@ -68,6 +68,7 @@ import org.apache.spark.sql.catalyst.expressions.UnixMillis;
 import org.apache.spark.sql.catalyst.expressions.UnixSeconds;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.IfElse;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes.Compare;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.ConvertLane;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.GuardedRange;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.NarrowLane;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.WidenLane;
@@ -173,10 +174,16 @@ final class VarkaTimeCompiler {
    */
   static final long BUCKET_WINDOW_MAX_WIDTH = 1L << 51;
 
-  /** Why {@code time_from_seconds} leaves a {@code FLOAT} or {@code DOUBLE} count alone. */
-  static final String FLOATING_SECONDS_REASON = "time_from_seconds over a floating value: Spark "
-      + "rounds the value's shortest decimal to a microsecond, half up (SPARK-61087), which no "
-      + "kernel computes (row 911)";
+  /**
+   * The least and the greatest seconds of {@code time_from_seconds} over a floating value that
+   * Spark answers: {@code -5.0E-7} and {@code 86399.9999995}, a half microsecond below zero and
+   * below the day's end, round out of the day, and the doubles beside them round into it.
+   */
+  static final double TIME_SECONDS_LO = Math.nextUp(-5.0E-7);
+  static final double TIME_SECONDS_HI = Math.nextDown(86399.9999995);
+
+  /** {@code 1.5 * 2^52}: a sum with it of magnitude below {@code 2^51} is rounded to a whole. */
+  private static final double ROUND_SHIFT = 0x1.8p52;
 
   static final String NULL_BUCKET_REASON = "time_bucket's width or origin folds to null or raises";
 
@@ -1279,8 +1286,8 @@ final class VarkaTimeCompiler {
       // unless the result is inside the day - so the count is guarded to the day's worth of its
       // unit, where the product cannot overflow and the result is a TIME, and a count outside
       // declines the batch to the row engine, which raises Spark's error. A count that is not on
-      // the long lane - an int column, a decimal - declines where its leaf does, and a floating
-      // one by name.
+      // the long lane - a decimal - declines where its leaf does; a floating count of seconds has
+      // a kernel of its own.
       case "timeToMillis" -> {
         if (args.size() == 1) {
           return timeToUnit(
@@ -1296,7 +1303,7 @@ final class VarkaTimeCompiler {
       case "timeFromSeconds" -> {
         if (args.size() == 1) {
           if (VarkaFloatingCompiler.floatingLane(args.get(0).dataType()).isPresent()) {
-            return sink.decline(FLOATING_SECONDS_REASON, args.get(0));
+            return timeFromFloatingSeconds(args.get(0), inputs, literals, sink);
           }
           return timeFromUnits(
               args.get(0), DateTimeConstants.NANOS_PER_SECOND, inputs, literals, sink);
@@ -1610,6 +1617,82 @@ final class VarkaTimeCompiler {
     }
     return longOperand(instant, inputs, literals, sink)
         .map(t -> VarkaNodeCompiler.floorDivUnit(t, microsPerUnit, sink));
+  }
+
+  /**
+   * {@code time_from_seconds} over a {@code FLOAT} or {@code DOUBLE} value {@code x}
+   * ({@code VARKA-911.md} 3). Spark takes the shortest decimal {@code D} that reads back as
+   * {@code x}, a {@code FLOAT} widened first, rounds {@code D} half up to a microsecond, and
+   * raises where that leaves the day, and on NaN and the infinities, in every mode. So its count
+   * of microseconds is {@code m + 1} for {@code D >= T} and {@code m} below, where {@code T = (m +
+   * 0.5) / 10^6} is the half above the candidate {@code m}.
+   *
+   * <p>The kernel compares {@code x} with {@code t}, the double nearest to {@code T}, which is the
+   * same test. Rounding to a double keeps order, so {@code x < t} gives {@code D < T} and
+   * {@code x > t} gives {@code D > T}; and {@code T} has at most 12 digits, where a double holds
+   * 15, so where {@code x} is {@code t} its shortest decimal is {@code T} itself. {@code m + 0.5}
+   * and {@code 10^6} are exact, so one IEEE division gives {@code t}. No value near a half needs
+   * the row engine.
+   *
+   * <pre>
+   *   g = guard(x)                         {@link #TIME_SECONDS_LO} to {@link #TIME_SECONDS_HI}
+   *   m = ((g * 1e6 - 0.5) + S) - S        a whole number; S is {@link #ROUND_SHIFT}
+   *   t = (m + 0.5) / 1e6
+   *   nanos = (long) (m * 1000 + (g >= t ? 1000 : 0))       below 2^47, so exact
+   * </pre>
+   *
+   * <p>{@code m} need only satisfy {@code m - 0.5 <= D * 10^6 < m + 1.5}, and it does with room:
+   * the roundings on the way to it are below {@code 2^-15} together
+   * ({@code time_from_seconds.smt2}). The guard holds exactly the values Spark answers, among
+   * them the negative ones that round to zero, so a batch goes to the row engine only where Spark
+   * raises.
+   *
+   * <p>On a host the session counts as two-lane ({@link DeclineSink#declinesTwoLaneChecks}) it
+   * declines: the guard and the compare are double-lane masks, which C2 does not lower at two
+   * 64-bit lanes (VARKA-796). A {@code FLOAT} argument declines too, since it is widened to the
+   * double lane before the same guard, as {@code signum}'s is.
+   */
+  private static Optional<VarkaVectorIR> timeFromFloatingSeconds(
+      Expression seconds,
+      VarkaSlotTable inputs,
+      VarkaSlotTable literals,
+      DeclineSink sink) {
+    if (sink.declinesTwoLaneChecks()) {
+      return sink.decline(VarkaKernelPlan.TWO_LANE_TIME_FROM_SECONDS_REASON, seconds);
+    }
+    Optional<VarkaVectorIR> x = VarkaNodeCompiler.compileNode(seconds, inputs, literals, sink);
+    if (x.isEmpty()) {
+      return x;
+    }
+    VarkaVectorIR s = x.get();
+    if (s.laneType() == LaneType.FLOAT) {
+      s = new ConvertLane(s, LaneType.DOUBLE);
+    } else if (s.laneType() != LaneType.DOUBLE) {
+      return sink.decline("a " + seconds.dataType().simpleString() + " operand on the "
+          + s.laneType() + " lane", seconds);
+    }
+    VarkaVectorIR million =
+        VarkaNodeCompiler.doubleSlot((double) DateTimeConstants.MICROS_PER_SECOND, sink);
+    VarkaVectorIR half = VarkaNodeCompiler.doubleSlot(0.5, sink);
+    VarkaVectorIR shift = VarkaNodeCompiler.doubleSlot(ROUND_SHIFT, sink);
+    VarkaVectorIR g = GuardedRange.floating(s, TIME_SECONDS_LO, TIME_SECONDS_HI, Overflow.FAIL);
+    VarkaVectorIR low = onDoubles(IntOp.SUB, onDoubles(IntOp.MUL, g, million), half);
+    VarkaVectorIR m = onDoubles(IntOp.SUB, onDoubles(IntOp.ADD, low, shift), shift);
+    VarkaVectorIR t = onDoubles(IntOp.DIV, onDoubles(IntOp.ADD, m, half), million);
+    // The product with 1000 is taken beside the compare rather than after it, which keeps the
+    // tree, eleven operations deep over a DOUBLE and twelve over a FLOAT, a level further from
+    // the cap on a chain.
+    VarkaVectorIR micro =
+        VarkaNodeCompiler.doubleSlot((double) DateTimeConstants.NANOS_PER_MICROS, sink);
+    VarkaVectorIR step = new IfElse(new Compare(CompareOp.IEEE_LE, t, g), micro,
+        VarkaNodeCompiler.doubleSlot(0.0, sink));
+    VarkaVectorIR nanos = onDoubles(IntOp.ADD, onDoubles(IntOp.MUL, m, micro), step);
+    return Optional.of(new ConvertLane(nanos, LaneType.LONG));
+  }
+
+  /** The IEEE operation {@code op} of two values of the double lane. */
+  private static VarkaVectorIR onDoubles(IntOp op, VarkaVectorIR left, VarkaVectorIR right) {
+    return new IntArith(op, Overflow.WRAP, left, right);
   }
 
   /**
