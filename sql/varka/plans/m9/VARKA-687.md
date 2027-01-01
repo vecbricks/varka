@@ -880,3 +880,23 @@ bounds, and `VarkaBatchRanges` reads it through `VarkaColumnRange` in place of t
 `spark.sql.codegen.varka.cachedRange.enabled` (default true). Section 0 has what differs from the
 sheet. Nothing was compiled or run where it was built. Left: part b; part a2 (`DATE`) is on
 `varka-687a2-date-range` (section 0, item 11).
+
+**Part b, the class alone, on `varka-687b-measure`** (1 January 2027, on part a2).
+`VarkaCachedRangeBenchmark` is step 1 but for this: it has 10,000,000 rows and not 2,000,000, since
+P1's least saving is a third of a millisecond over the latter, less than the spread of such a
+section; and a fifth section reads a `DATE` column's pass over ints, through
+`CAST(CAST(d AS TIMESTAMP_NTZ) AS TIMESTAMP)`, as `CAST(d AS TIMESTAMP)` is refused at 128 bits on
+x86. It was neither compiled nor run, so step 2 is all owed, and steps 3 to 5 follow its results.
+
+**What the A/B decides of the default**, over two runs at each width, by minimums. "Slower" is by
+more than 2 percent in the same section of both runs:
+
+| The statistics arm against the pass arm | The default of `cachedRange.enabled` |
+|---|---|
+| slower in no section at either width | stays on |
+| slower in a section at one width or at both | the cause is looked for first, since the reader does strictly less work; with none found, a part of its own turns it off, at that width alone if the other shows no loss |
+
+The table says nothing of the predictions: P1 and P2 are scored in picoseconds a row, whatever the
+percents are. They were registered for a pass that VARKA-811 has since made faster, to about 0.21 ns
+a row at 256 bits and 0.40 at 128 (`VARKA-811.md` 9.1), so a miss is read against that. The row
+closes when 5.2's "Done when" holds, with row 655's classes run again.
