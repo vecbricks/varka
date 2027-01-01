@@ -133,7 +133,7 @@ None new. The size of the site and the seconds of `build --public` are noted in 
 ## 8. Sequencing
 
 Row 888 waits for 887c and for 894c, which gives the page its word "off". **It waits neither for
-894d nor for 895**: 894d needs the owner's choice of a second wall, and by G9 no other goal waits
+894d nor for 895**: 894d needs the owner's word on a second wall, and by G9 no other goal waits
 for the owner's choices. Part a needs only 883b, 884c and 885c, and may be built earlier.
 
 **Check again before you start:** (1) the list in `CONTRIBUTING.md`; (2)

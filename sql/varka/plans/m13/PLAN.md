@@ -317,7 +317,7 @@ one to rely on, since a compiler and a JVM have faults.
 | time | 20 seconds, then the sandbox is killed from outside | "this took too long", and the local tool |
 | the visitor's wait | 75 seconds at most; each layer inside waits less (`VARKA-894.md` 3.5) | "off" |
 | memory | 2 GB for the sandbox, 1 GB for the JVM's heap | the same |
-| answer | 1 MB | the part that fits, and a note |
+| answer | 1 MB; the program cuts its listing to fit (`VARKA-886.md` 3.3) | the answer with a shorter listing, and a note |
 | at once | a fixed count of sandboxes, a short queue behind | "busy, try again in a minute" |
 | one address | one question in flight, 10 requests a minute, 100 a day | "busy", or when it may go on |
 | a day | a cap on requests | "off until tomorrow" |
@@ -368,7 +368,7 @@ them the offers of two providers. The owner of the project pays, or says who doe
 4. Which address gets mail about abuse, and who reads it.
 5. Which CPU it runs on. AVX-512 is what the project leads with, and costs more at some providers.
 6. Who keeps it: updates, certificates, mail. Without a person it is not opened.
-7. The day it opens, after he has read the report on security of rows O and P.
+7. The day it opens, after the owner has read the report on security of rows O and P.
 
 ## 3. Rows
 
@@ -396,7 +396,7 @@ numbers are:
 | M | 892 | The trial of G8: a new expression and a new lowering, spec first | D, L | medium |
 | N | 893 | The links of 2.3: from a node to its SQL and to the line that emits it, and Spark's forms beside Varka's | A, milestone 11 | large |
 | O | 894 | **The service of 2.8, built and attacked, and open to nobody.** The front with its queue, limits and kept answers; the sandbox image; the page's field and what it says when the service is off; a test for each limit and each wall, with an input made to break it, a function named by `IDENTIFIER` and a request that tries to switch the gates off among them; the seconds and the memory of a request; a security review by somebody who did not build it; two offers of a machine at a fixed price, with the measured load. It runs on the builder's machine and on GitHub's runners, so it needs no account | G | large |
-| P | 895 | **The service opened.** The account, the caps, the address, the log's rules, the abuse address and the person who keeps it, as the owner chose them. **Row O's tests of the walls and limits run again on the provider**, since the sandbox, the kernel, Docker and the network are the provider's there; both caps, on requests a day and on traffic a month, are tried with a low value; the security review reads the provider's settings. Then a week for invited readers, then the public; the switch tried in both ways | O; the owner's seven choices of 2.8; its last parts: I | medium |
+| P | 895 | **The service opened.** The account, the caps, the address, the log's rules, the abuse address and the person who keeps it, as the owner chose them. **Row O's tests of the walls and limits run again on the provider**, since the sandbox, the kernel, Docker and the network are the provider's there; both caps, on requests a day and on traffic a month, are tried with a low value; the security review reads the provider's settings. Then a week for invited readers, then the public; the switch tried in both ways | O; the owner's seven choices of 2.8 and question 8 of its plan; its last parts: I | medium |
 
 <!-- varka-task-table -->
 
@@ -414,7 +414,7 @@ on 1 January 2027; no part is over 1,000. Which row shows which goal is the tabl
 | D 883 | 2 | 1,400 | 881, 882 |
 | E 884 | 3 | 1,650 | 880, 881c2, 887a; milestone 11 |
 | F 885 | 4 | 2,150 | 882c, 883b, 884a, 887a |
-| G 886 | 3 | 2,500 | 889b, 893c |
+| G 886 | 3 | 2,540 | 889b, 893c |
 | H 887 | 3 | 1,350 | part a: the close of milestone 11; parts b and c: 883, 884, 885, 889, 890, 892d |
 | I 888 | 3 | 950 | 887c, 894c; part a only 883b, 884c, 885c |
 | J 889 | 3 | 1,930 | 882c, 893c |
@@ -422,9 +422,9 @@ on 1 January 2027; no part is over 1,000. Which row shows which goal is the tabl
 | L 891 | 8 | 6,500 | 880; milestone 11; row 653, parts B and E |
 | M 892 | 4 | 1,700 | 883a, 891e; 892a also the owner's word on G8 |
 | N 893 | 3 | 2,100 | 880; milestone 11; part c: 881a |
-| O 894 | 5 | 3,490 | 886c; parts a1 and a2 only 886b |
-| P 895 | 4 | 1,310 | 894d, the owner's seven choices and the proxy; parts b and d: 888 |
-| **all** | **60** | **36,860** | |
+| O 894 | 6 | 4,170 | 886c; parts a1, a2 and a3 only 886b; the try of gVisor in a1 the owner's word |
+| P 895 | 5 | 1,480 | 894d, the owner's seven choices and question 8 (nginx, certbot, Docker); parts b and d: 888 |
+| **all** | **62** | **37,750** | |
 
 ## 4. Risks
 
@@ -503,7 +503,7 @@ Asked on 1 January 2027; each plan assumes the recommended answer until the owne
 | Does every later change go spec first? | 892, 10.2 | 892d closes | only one that adds or changes a promise |
 | Who are the three readers? | 887, 10.1 | a month before 887b | three people whom the owner knows from Spark |
 | Whose key pays for the questions to a model, and up to what? | 887, 10.2 | 887b | a new key for this alone, with a limit, deleted afterwards |
-| Is a plain container enough? | 894, 10.1 | 894d | no: one more wall, gVisor, if the owner agrees to it |
-| Who reviews the security? | 894, 10.2 | 894d, 895a | a fresh agent, then a person |
-| The seven choices of 2.8 | 895, 10 | 895a | there, one by one |
-| May the machine run nginx and certbot? | 895, 10.8 | 895a | yes, both, from Ubuntu's packages |
+| Is a plain container enough? | 894, 10.1 | 894a1 | no: one more wall, gVisor, if the owner agrees to it |
+| Who reviews the security? | 894, 10.2 | 894d, 895a1 | a fresh agent, then a person |
+| The seven choices of 2.8 | 895, 10 | 895a1 | there, one by one |
+| May the machine run nginx, certbot and Docker, each from where it is kept up to date? | 895, 10.8 | 895a1 | yes: Ubuntu's nginx, certbot's snap, Docker's own source |

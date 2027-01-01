@@ -84,7 +84,8 @@ head says it in words**: "`divc:3600000000000`: `hour(t)` in the SQL, 3 instruct
 known" there.
 
 **Without a choice the whole mapping is there too**: each instruction has the number of its node in
-the margin, as text, and each part of the SQL has its numbers below it. So it stands on paper and
+the margin, as text, and each part of the SQL has its numbers below it: a part lies inside another,
+so there is one line of numbers for each depth, the outermost last. So it stands on paper and
 without scripts, and needs no colour. An instruction with several nodes shows the first number and
 a plus.
 
