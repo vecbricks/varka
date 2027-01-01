@@ -277,6 +277,7 @@ varka_suite_free_regexes = (
     r"dev/varka_",
     r"sql/varka/ci/(step-budget|never-slower)\.tsv$",
     r"sql/varka/plans/m9/results/VARKA-662/nanos_representation_costs\.tsv$",
+    r"sql/varka/plans/m9/results/VARKA-662-rule\.txt$",
     varka_results_regex,
     r"(README|CHANGELOG|SKILLS|CONTRIBUTING)\.md$",
     r"sql/varka/([^/]+|(\.agents|plans|skills)/.*)\.md$",
