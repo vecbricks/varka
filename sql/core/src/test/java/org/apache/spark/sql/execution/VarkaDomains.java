@@ -401,6 +401,8 @@ public final class VarkaDomains {
       + "is a count of months from -12 to 11";
   private static final String DAYS_OF_2021 = "ltzy and dy are of 2021, so the days between them, "
       + "and a date a few days off, are far inside INT";
+  private static final String YEAR_2021 = "the year is the literal 2021, which make_date's guard "
+      + "admits, and any other wrong field is null";
   private static final String DAYS_OF_NTZ = "the date of a count of microseconds is within "
       + "106751992 days of 1970, so the days between two of them, and a date a few days off, are "
       + "inside INT";
@@ -509,6 +511,7 @@ public final class VarkaDomains {
       Map.entry("date_add(ntz, 1)", DAYS_OF_NTZ),
       Map.entry("date_sub(ntz, 1)", DAYS_OF_NTZ),
       Map.entry("dateadd(ntz, 7)", DAYS_OF_NTZ),
+      Map.entry("try_make_timestamp_ntz(2021, i, 1, i, i, d9)", YEAR_2021),
       Map.entry("make_timestamp_ntz(DATE'2021-06-01', t)",
           "only the last day whose midnight is a long can pass the long with a time of day"),
       Map.entry("CAST(t AS TIMESTAMP_NTZ)", CURRENT_DATE),
