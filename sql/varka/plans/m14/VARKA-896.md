@@ -49,16 +49,22 @@ typed:
 | :--- | :--- | :--- |
 | `d`, `DATE`, 1970 to 2039 | `sd` | `2026-12-29` |
 | | `sdp` | `12/29/2026` |
-| `ts`, `TIMESTAMP`, the year 2024, whole seconds | `sts` | `2024-12-29 10:15:30` |
+| `ts`, `TIMESTAMP`, the year 2024 without one hour, whole seconds | `sts` | `2024-12-29 10:15:30` |
 | `tsf`, the same with microseconds | `stsf` | `2024-12-29 10:15:30.123456`, zeros at the end cut |
 | `t`, `TIME(6)`, whole seconds | `st` | `10:15:30` |
 | `l`, `BIGINT`, up to 9 digits and a sign | `sl` | `-48213377` |
 | `m`, `DECIMAL(12, 2)` | `sm` | `-75.25` |
-| `x`, `DOUBLE`, 1 to 15 digits with a point | `sx` | `482.1337` |
+| `x`, `DOUBLE`, 1 to 15 digits with a point, 0 or from 0.001 to below 10 million | `sx` | `482.1337` |
 
 The texts are made by Spark's own casts and formatter from the typed columns, once, in the builder.
 `d` has the years of the library's experiment, so that its numbers can be compared. The zone is
-`America/Los_Angeles`, as for the timestamp surface.
+`America/Los_Angeles`, as for the timestamp surface. Two ranges are cut so that a text gives its
+value back:
+
+- The hour from 01:00 to 02:00 on 3 November 2024 comes twice there, and the text does not say which
+  one it is. About one row in 8,800 would be drawn from the two. The builder moves those a day on.
+- From 10 million on, and below 0.001, Spark writes a double with an exponent, as `1.2345678E7`,
+  which is no text of row 903's list.
 
 Each entry is three queries: **converted**, **carried** (the source column passed on) and **ready**
 (the target column passed on):
@@ -82,8 +88,9 @@ rows, and a string is copied into its row in every arm. The same consumer serves
 so the third query is what the first would be with a free conversion. The sink of the other surfaces
 stays theirs.
 
-*Why not `max(length(..))`?* The optimizer puts the conversion inside the aggregate, and then it is
-the input of another expression, which this milestone does not build (`PLAN.md` 1.2).
+*Why not `max(length(..))`?* Written in one level, the conversion is part of the aggregate, and
+there it is the input of another expression, which this milestone does not build (`PLAN.md` 1.2).
+From a subquery it would be built, but the length and the maximum add a time of their own.
 
 ### 3.3 The shares and the bars
 
@@ -133,7 +140,11 @@ merge script and the workflow's options.
   two differ, the share is of another computation. It also catches a text that the cast reads in
   another way.
 - **The columns are what the table says**: lengths of 10 and 19, no null but every 31st, `stsf` of
-  19 to 26 bytes.
+  19 to 26 bytes. 1,000 rows cannot show a fault of one row in 8,800. So the builder's expressions
+  for `ts` and `x` also get values from the cut ranges and just beside them, and the test asserts
+  that no `ts` is in the hour that comes twice and that no `sx` has an `E`.
+- **The run checks itself**: before it times an entry, the driver compares the checksums of
+  *converted* and *ready* over the whole table, and stops if they differ.
 - **`SurfaceTest`**: the new shape's names, and that only this surface uses the new consumer.
 - **The script's self-test**: shares of 0.19, 0.2, 0.66 and 0.67 on two CPUs; a missing file and a
   query with no partner are errors, not blanks.

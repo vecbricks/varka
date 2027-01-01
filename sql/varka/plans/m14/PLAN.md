@@ -271,7 +271,7 @@ raised nothing, and the fuzzer fails on one in a shape that is not on that list.
 *Corrected on 1 January 2027, from `VARKA-898.md` section 2: the filter node that gives batches to a
 projection has removed the rows before the pre-pass, so that guard needs nothing. What is missing
 there is a copy of the strings that the filter keeps into an Arrow vector; without it the projection
-takes the row path. Row C's size is about 2,900 lines and not 900, and that plan has the reasons.*
+takes the row path. Row C's size is about 3,400 lines and not 900, and that plan has the reasons.*
 
 **When most rows are odd** the lanes are wasted work. After a batch with more than half of its rows
 odd, the next batches of that column skip the lanes, and every 64th batch tries again. The waste is
@@ -308,6 +308,8 @@ shortcut is narrower: a whole number up to `2^24` and a power up to `10^10`.
 18 times `10^18`, which overflows a long into a number that looks valid. With at most `p - s` digits
 before the point the product is below `10^18`. A longer text is odd, and Spark says null or raises.
 - **A dictionary column is parsed once per distinct text**: the same pre-pass, over the dictionary.
+  No vector that Varka reads today has codes, so no row of this milestone builds it. Row 858 of
+  milestone 12 brings such vectors, and row Q's plan asks again whether it goes there.
 - **Parsing stays a pre-pass.** Fused into the generated kernel it would save one store and one load
   from the cache and make a larger kernel. It would pay most when a CSV file is read under a filter,
   and CSV is not in this milestone, so no row tries it.
@@ -476,10 +478,10 @@ This document names a row by its letter; the letters and the numbers are:
 
 | row | number | what | library | Varka | needs |
 | :--- | ---: | :--- | ---: | ---: | :--- |
-| A | 896 | **Where the time goes**, in whole queries on the newest Spark release and on Varka: text to six types, three types to text, two patterns each way; over cached columns and over Parquet | 0 | 400 | the milestone open |
-| B | 897 | **The load for parsers**: a third and a fourth word in `StringLoadOps`; the trial of a wide read with a shuffle; the missing run at 256 bits | 200 | 250 | part 820a |
-| C | 898 | **One odd row leaves**: the patch; derived inputs wider than an int; the error bitmap as a guard, qualified by `AND`, `OR` and a filter; the give-up; the metric; with a stand-in kernel for dates | 0 | 900 | B |
-| D | 899 | **Dates from text**; in the library also the change of its three texts, and the shape of a parser | 900 | 500 | C for the Varka part |
+| A | 896 | **Where the time goes**, in whole queries on the newest Spark release and on Varka: text to six types, three types to text, two patterns each way; over cached columns and over Parquet | 0 | 800 | the milestone open |
+| B | 897 | **The load for parsers**: a third and a fourth word in `StringLoadOps`; the trial of a wide read with a shuffle; the missing run at 256 bits | 250 | 400 | part 820a |
+| C | 898 | **One odd row leaves**: the patch; derived inputs wider than an int; the error bitmap as a guard, qualified by `AND`, `OR` and a filter; the give-up; the metric; with a stand-in kernel for dates | 0 | 3,400 | B |
+| D | 899 | **Dates from text**; in the library also the change of its three texts, and the shape of a parser | 950 | 950 | C for the Varka part |
 | E | 900 | **Timestamps and times from text**: seconds, a fraction, `Z` | 900 | 900 | D |
 | F | 901 | **Integers**, with the library's package for numbers; **booleans**, in Varka alone | 800 | 600 | C |
 | G | 902 | **Decimals from text**, up to 18 digits | 400 | 500 | F |
@@ -494,9 +496,10 @@ This document names a row by its letter; the letters and the numbers are:
 
 <!-- varka-task-table -->
 
-Together 7,700 lines in the library and 9,350 in Varka, 17,050 in all. By direction: reading (B to I
-and V) is 5,400 and 5,550; writing (S to U) is 1,800 and 2,300; the rest (A, Q, R) 500 and 1,500.
-The price of "the library first" is the 7,700 lines there: it is real work, though part of it, the
+Together 7,800 lines in the library and 12,850 in Varka, 20,650 in all. By direction: reading (B to
+I and V) is 5,500 and 8,650; writing (S to U) is 1,800 and 2,300; the rest (A, Q, R) 500 and 1,900.
+The sizes of A to D are those of their plans, and the others are first counts.
+The price of "the library first" is the 7,800 lines there: it is real work, though part of it, the
 arithmetic and its proof, would otherwise be written in Varka.
 
 **The questions, the predictions and the stops:**

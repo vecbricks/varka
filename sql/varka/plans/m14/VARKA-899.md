@@ -31,6 +31,8 @@ algorithm was merged in vechrono first; every text of the form `dddd-dd-dd` agre
    | tests | every form against `java.time` | planted faults, the list of mutants, the sweep |
    | measurements | 128 bits on two CPUs, 512 on one | 256 bits, which row 897 brings |
 
+   Nor is there a class for dates: the public vectors are `InstantVector`, `LocalDateTimeVector` and
+   `ZonedDateTimeVector`. 3.1 adds one.
 2. **Five texts there say that it never parses**, and not the three that `PLAN.md` 3.5 names:
    `PLAN.md:82`, `README.md:207`, `docs/USING.md` (:16 and :82), `llms.txt:14` and
    `L/package-info.java:31`.
@@ -87,9 +89,29 @@ public static final long REPORTED = Long.MIN_VALUE;
 **One text at a time** is the same calculation in plain longs, `long parseEpochDay(long, long,
 int)`, for machines where it wins, and as the twin in the tests.
 
-**The upper level**: `LocalDateVector.parse(byte[] bytes, int[] offsets, int rows, long[] epochDays,
-long[] parsed)` returns how many rows it reported. It brings its own load of 64 rows at a time, from
-the experiment's `load`, which never reads outside the array.
+**The upper level is a new public type**, `LocalDateVector`. The library names its types after those
+of `java.time` whose values they hold, and a parsed date is a `LocalDate`. L1 makes it in the shape
+of `LocalDateTimeVector`, and no larger than a parser needs:
+
+```java
+/** Rows of LocalDate: an epoch day a row, and a bit a row that has one. */
+public final class LocalDateVector {
+  public static LocalDateVector wrap(long[] epochDay, long[] valid);
+  /** Reads rows texts; a reported row is one with no value. Nothing throws for a text. */
+  public static LocalDateVector parse(byte[] bytes, int[] offsets, int rows);
+  /** The same into this object's arrays, with no allocation. Returns the count of reported rows. */
+  public int parseFrom(byte[] bytes, int[] offsets, int rows);
+  public int length();
+  public long[] epochDayArray();
+  public long[] validArray();
+}
+```
+
+Fields of a date, sums and a way to `LocalDateTimeVector` are not in it: they are the library's own
+rows. Whether the library wants the type now is a question to the owner, and this plan assumes yes;
+the other answer is a static method over plain arrays, and only this class and its test change.
+
+Its load takes 64 rows at a time, from the experiment's `load`, which never reads outside the array.
 
 **What stays in the experiment**: `javaTime`, `plain` and `mask`, as what the kernels are compared
 with.
@@ -173,9 +195,12 @@ In Varka, where Spark is:
 - **Row 898's suites with the real kernel** in place of the stand-in, in the same table: a second
   run, not a copy. The stand-in stays as the slow arm.
 - **`VarkaDateFromTextSuite`** (`sql/core`): `CAST`, `TRY_CAST`, `to_date(s)`, `try_to_date(s)`,
-  `date(s)` and `::`, in an output, a filter, `CASE`, `max`, and as a key of a group; ANSI on and
-  off; the texts of `CastSuiteBase` (:140) and cudf-spark-jni's list, each between good rows;
-  `CHAR(10)` and a column with a collation. Every query has its Varka node and 0 fallbacks.
+  `date(s)` and `::`, in an output, a filter and `CASE`; ANSI on and off; the texts of
+  `CastSuiteBase` (:140) and cudf-spark-jni's list, each between good rows; `CHAR(10)` and a column
+  with a collation. `max` and a key of a group take the cast from a subquery, `SELECT max(v) FROM
+  (SELECT CAST(s AS DATE) AS v FROM t)`, since in one level it is part of the aggregate. Under ANSI
+  a text that raises has a query of its own, which asserts the error. Every other query has its
+  Varka node and 0 fallbacks.
 - **The sweep and the proof** of 3.3. *The proof's planted fault*: one bit of a constant changed
   gives a counterexample.
 - Spark's `CastWithAnsiOnSuite`, `CastWithAnsiOffSuite`, `TryCastSuite` and `DateFunctionsSuite` in
@@ -189,14 +214,21 @@ say.
 
 **In Varka**: the benchmark class of row 898 with real kernels, by `../m12/PLAN.md` 6.1, on the EPYC
 7763 and the EPYC 9V45, at 128 bits by the vector size, and on Arm. Arms: row path, `LANES`,
-`WORDS`. Sections: `max(CAST(s AS DATE))`, the output alone, and the filter of 898, with 0, 1, 10
-and 100% odd rows. Row 896's queries for dates then run once more with the kernel on, and give the
-numbers for G3.
+`WORDS`. Each arm asserts its plan, as in 898. The sections:
+
+| section | the cast, the odd texts | odd rows |
+| :--- | :--- | :--- |
+| `SELECT max(v) FROM (SELECT .. AS v FROM t)` | `TRY_CAST`; half `2026-1-5`, half `hello` | 0, 1, 10, 100% |
+| the same | `CAST` under ANSI; `2026-1-5` alone | 0, 1, 10, 100% |
+| the output alone, by `toRdd().count()` | `CAST` under ANSI | 0 |
+| the filter of 898 | `CAST` under ANSI; a tenth of the texts empty | 0 |
+
+Row 896's queries for dates then run once more with the kernel on, and give the numbers for G3.
 
 **The rules**, for each width apart:
 
-1. The form is the one with the lower time in the section `max` with no odd row; `LANES` if they are
-   within 1.1 times.
+1. The form is the one with the lower time in the ANSI section of `max` with no odd row; `LANES` if
+   they are within 1.1 times.
 2. The form is turned on if the query "is faster" than the row path with 0% and with 1% odd rows and
    "loses" in no section. Otherwise the constant is none.
 3. G3's bar, as row 896 wrote it for dates, is checked at 512 bits. A miss does not hold the merge
@@ -228,7 +260,7 @@ numbers for G3.
 ## 8. Sequencing
 
 L1, L2 in the library; then 899a and 899b. L1 and L2 need nothing of Varka and can start when the
-milestone opens; 899a waits for L2 and 898e; 899b for 899a.
+milestone opens; 899a waits for L2 and for the verdict of 898f; 899b for 899a.
 
 **Check again before you start:**
 
@@ -236,8 +268,8 @@ milestone opens; 899a waits for L2 and 898e; 899b for 899a.
   shape; whether an issue has already asked for a parser; the version that Varka uses in tests;
 - `VARKA-897.md` section 9: whether the wide read won, and the run at 256 bits. If `words` won
   there, prediction 2 and the order of the work change;
-- `TextLanes` as row 898 merged it, and section 9 of 898 with its stop. If 898 stopped, this row
-  stops after L2;
+- `TextLanes` as row 898 merged it, and section 9 of 898 with the verdict of its run, 898f. If 898
+  stopped, this row stops after L2;
 - `VARKA-896.md` section 9: the share of dates and G3's bar for them;
 - the lines of `stringToDate`, by reading the function again: a new layout in Spark is odd here and
   right.
@@ -246,8 +278,8 @@ milestone opens; 899a waits for L2 and 898e; 899b for 899a.
 back. Its rules hold: `/code-review high`, `dev/pr.sh`, under 1,000 lines, no expected values
 committed.
 
-- **L1**, `[VECHRONO-<issue>] Read dates of ten characters, one at a time`, about 450 lines: the
-  five texts, `REPORTED`, the plain form, the upper level with its load, the tests, the faults.
+- **L1**, `[VECHRONO-<issue>] Read dates of ten characters, one at a time`, about 500 lines: the
+  five texts, `REPORTED`, the plain form, `LocalDateVector` with its load, the tests, the faults.
 - **L2**, `[VECHRONO-<issue>] Read eight dates at once`, about 450 lines: the vector method, both
   forms under the same tests, the sweep at night, the mutants, the benchmark, its results and the
   README's table.
@@ -259,8 +291,6 @@ start as the library's results say. `dev/varka_regen_generated.sh --all`.
 
 **899b**, `[VARKA-899] Choose how each machine reads dates`, branch `varka-899b-date-forms`, about
 250 lines: the arms, the runs, the constants by the rules of 6, the results, section 9.
-
-`PLAN.md` gives Varka 500 lines here. The sum is 950, since the queries' suite is counted now.
 
 ## 9. Outcome
 

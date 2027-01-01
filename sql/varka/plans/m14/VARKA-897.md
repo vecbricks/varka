@@ -95,9 +95,14 @@ None: `StringLoadOps` is plain Java and no node of the emitter.
 | `StringLoadOpsSuite`, `VarkaStringLoadBenchmark` of row 820 | sections 5, 6 | a |
 | `results/vechrono-parse-forms.txt` of this folder | the new runs, copied by the same script | a |
 
-G6 wants a test that fails for a second load. It is here: a suite that reads the sources of
-`CG/varka` and fails on a class, other than a short list, that reads 8 bytes at an address from an
-offsets buffer. Row 905 adds the twin for the writer.
+G6 wants a test that fails for a second load. A test that reads source text cannot follow an address
+from a buffer to a read. So the rule is about what one file may hold, in `CG/varka`, `EJ` and
+`EJ/varka`: a file that takes the offsets of a column of text, by `getOffsetBuffer` or as a
+parameter named `offsets`, **and** reads 8 bytes, by `JAVA_LONG`, `JAVA_LONG_UNALIGNED`, `getLong`
+or a `ByteVector` or `LongVector` from memory, must be on a list in the test, `StringLoadOps` with
+its reason beside it. In this tree no file of `CG/varka` or `EJ/varka` takes offsets. Row 820 brings
+the first ones, so the list is made over what it merged. Every method that takes such an address
+names it `offsets`; the Javadoc of `StringLoadOps` says so. Row 905 adds the twin for the writer.
 
 ## 5. Tests, and what each is for
 
@@ -109,7 +114,9 @@ offsets buffer. Row 905 adds the twin for the writer.
   buffer's last byte, in a segment with bounds; rows that are not live, with offsets that are equal
   and that are not; 1 to 64 rows. *266 fails if the length is cut, and a dead row with a length
   fails if `live` is not read.*
-- **`one load`**: the test of G6 above, with a planted second load on a copy.
+- **`one load`**: the test of G6 above. Two planted files, as text in the test: one with both halves
+  of the rule is found, one with the offsets alone is not. *An entry of the list that no longer has
+  both halves fails too, so the list cannot go stale.*
 
 ## 6. The measurement
 
