@@ -32,6 +32,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.OptionalLong;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.BiFunction;
 import java.util.function.Function;
@@ -293,21 +294,29 @@ final class VarkaZoneKernels {
         throw new IllegalStateException("no zone data serves " + zoneId);
       }
       return kernel.programs().stream().allMatch(
-          p -> fill(p, zone, kernel.form().steps(), least, greatest, longArgs));
+          p -> fill(p, zone, kernel.form(), least, greatest, longArgs));
     };
   }
 
-  /** Writes one program's arguments for the operands from {@code least} to {@code greatest}. */
-  static boolean fill(Program program, VarkaZoneData zone, int steps, long least, long greatest,
-      long[] longArgs) {
+  /**
+   * Writes one program's arguments for the operands from {@code least} to {@code greatest}. False
+   * for a range that {@code form} does not cover: too many changes for its steps, or for a table a
+   * value outside its years.
+   */
+  static boolean fill(Program program, VarkaZoneData zone, ZoneForm form, long least,
+      long greatest, long[] longArgs) {
     if (least < LEAST || greatest > GREATEST) {
       return false;
     }
     VarkaZoneData data = VarkaBatchArgs.dataOf(program.node(), zone);
-    if (data.changes(least, greatest) > steps) {
+    if (form == ZoneForm.TABLE) {
+      return VarkaZoneTable.covers(least, greatest)
+          && data.toLocalTable(longArgs, program.first());
+    }
+    if (data.changes(least, greatest) > form.steps()) {
       return false;
     }
-    data.toLocalArgs(least, greatest, steps, longArgs, program.first());
+    data.toLocalArgs(least, greatest, form.steps(), longArgs, program.first());
     return true;
   }
 
@@ -321,27 +330,51 @@ final class VarkaZoneKernels {
 
   /**
    * The {@code longArgs} of {@code batch}: {@code literals}, then the arguments of each program
-   * from the live rows of its operand, a column. Null if some program's range has too many changes.
+   * from the range of its operand over the live rows, as {@code VarkaBatchRanges} in sql/core works
+   * it out. Null if {@code form} does not cover some program's range, or if a range is unknown.
    */
-  static @Nullable long[] batchArgs(List<Program> programs, int steps, List<String> zoneIds,
+  static @Nullable long[] batchArgs(List<Program> programs, ZoneForm form, List<String> zoneIds,
       long[] literals, LongBatch batch) {
     long[] args = VarkaBatchArgs.argsLength(literals, literals.length, programs);
     Arrays.fill(args, literals.length, args.length, UNWRITTEN);
-    for (Program p : programs) {
-      int column = VarkaBatchArgs.operandColumn(p.node());
-      long least = Long.MAX_VALUE;
-      long greatest = Long.MIN_VALUE;
-      boolean live = false;
+    int columns = batch.data().length;
+    boolean[] live = new boolean[columns];
+    boolean[] nulls = new boolean[columns];
+    long[] least = new long[columns];
+    long[] greatest = new long[columns];
+    Arrays.fill(least, Long.MAX_VALUE);
+    Arrays.fill(greatest, Long.MIN_VALUE);
+    for (int c = 0; c < columns; c++) {
       for (int i = 0; i < batch.length(); i++) {
-        if (!batch.nulls()[column][i]) {
-          live = true;
-          least = Math.min(least, batch.data()[column][i]);
-          greatest = Math.max(greatest, batch.data()[column][i]);
+        if (batch.nulls()[c][i]) {
+          nulls[c] = true;
+        } else {
+          live[c] = true;
+          least[c] = Math.min(least[c], batch.data()[c][i]);
+          greatest[c] = Math.max(greatest[c], batch.data()[c][i]);
         }
       }
-      if (!live) {
-        VarkaBatchArgs.neutral(p, args);
-      } else if (!fill(p, data(zoneIds.get(p.node().zone())), steps, least, greatest, args)) {
+    }
+    var values = new VarkaRangeAnalysis.Literals(slot -> {
+      throw new IllegalArgumentException("an int literal in a kernel of longs: " + slot);
+    }, slot -> OptionalLong.of(literals[slot]));
+    long[] range = new long[2];
+    for (Program p : programs) {
+      VarkaZoneData zone = data(zoneIds.get(p.node().zone()));
+      boolean covered = switch (VarkaOperandRange.compile(p.node().operand(), values)
+          .range(live, nulls, least, greatest, range)) {
+        case LIVE -> fill(p, zone, form, range[0], range[1], args);
+        case UNKNOWN -> false;
+        case EMPTY -> {
+          if (form == ZoneForm.TABLE) {
+            // A table is there whatever the batch holds, so any range inside it will do.
+            yield fill(p, zone, form, 0, 0, args);
+          }
+          VarkaBatchArgs.neutral(p, args);
+          yield true;
+        }
+      };
+      if (!covered) {
         return null;
       }
     }

@@ -35,6 +35,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.{VarkaCatalystGra
   VarkaMemoryViolation, VarkaShapeCache, VarkaTestWatchdog, VarkaTypeId}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.ZoneForm
 import org.apache.spark.sql.catalyst.plans.logical.Filter
+import org.apache.spark.sql.catalyst.trees.TreePattern.CURRENT_LIKE
 import org.apache.spark.sql.execution.VarkaSparkFuzz._
 import org.apache.spark.sql.internal.SQLConf
 
@@ -539,6 +540,20 @@ class VarkaSparkFuzzSuite extends VarkaSparkDifferential {
       seen ++= c.conjuncts.map(_.sql)
     }
     assert(rows.map(_.executable).toSet.subsetOf(seen), "a row of the table was not drawn")
+  }
+
+  test("no row of the draw reads the current day, which two queries may see on two days") {
+    assert(rows.map(_.sql).toSet.intersect(AtOneDay.keySet) == AtOneDay.keySet,
+      "a row given one day has left the table")
+    spark.sql(draw(rows, seed, 0).fixture).createOrReplaceTempView("fz")
+    val clocked = rows.map(_.executable).filter { text =>
+      spark.sql(s"SELECT $text AS c0 FROM fz").queryExecution.analyzed.expressions.exists(_.exists {
+        case c: Cast => Cast.isTimeToTimestampNTZ(c.child.dataType, c.dataType) ||
+          Cast.isTimeToTimestampLTZ(c.child.dataType, c.dataType)
+        case e => e.containsPattern(CURRENT_LIKE)
+      })
+    }
+    assert(clocked.isEmpty, clocked.mkString("; "))
   }
 
   test("the fixture builds for every drawn case, so no composition compares fixture errors") {

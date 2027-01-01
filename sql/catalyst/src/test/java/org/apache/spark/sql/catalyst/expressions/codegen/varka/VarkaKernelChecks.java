@@ -1513,9 +1513,10 @@ public final class VarkaKernelChecks {
 
     @Override public int run(VarkaFusedKernel kernel, long[] srcData, long[] srcValidity,
         int[] nullCounts, long[] outData, long[] outValidity, long scratch) {
+      // A kernel that reads a zone's table writes an index map after its int literals.
       return wide()
-          ? kernel.run(srcData, srcValidity, nullCounts, outData, outValidity, intLits,
-              longLits, length(), scratch)
+          ? kernel.run(srcData, srcValidity, nullCounts, outData, outValidity,
+              VarkaZoneIndexMap.fit(kernel, intLits, length()), longLits, length(), scratch)
           : kernel.run(srcData, srcValidity, nullCounts, outData, outValidity, intLits,
               length(), scratch);
     }

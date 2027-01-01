@@ -271,11 +271,12 @@ public final class VarkaIrGrammar {
   public static final long ZONE_FUZZ_SEED = 20261126L;
 
   /**
-   * The bound of the zone sequence's columns, microseconds about 71 years either side of 1970. A
-   * local time then stays under {@code ConstDivide.EXACT_DIVIDEND_BOUND}, so that the grammar
-   * divides it, as {@code hour(ts)} does.
+   * The bound of the zone sequence's columns, microseconds about 142 years either side of 1970, so
+   * from before the years of a zone's table to past them. It is 2^52 less room for a literal and
+   * an offset: a local time then stays under {@code ConstDivide.EXACT_DIVIDEND_BOUND}, so that the
+   * grammar divides it, as {@code hour(ts)} does.
    */
-  public static final long ZONE_COLUMN_BOUND = 1L << 51;
+  public static final long ZONE_COLUMN_BOUND = (1L << 52) - (1L << 37);
 
   /** How many zones a tree of the zone sequence may read. */
   public static final int ZONE_INDICES = 2;
@@ -1630,7 +1631,7 @@ public final class VarkaIrGrammar {
   /**
    * Shape {@code k} of {@link #ZONE_FUZZ_SEED}'s sequence: {@link #drawLongShape}'s draw with two
    * column leaves in three under a conversion between an instant and a local time, in one of
-   * {@link #ZONE_INDICES} zones.
+   * {@link #ZONE_INDICES} zones, of the column or of its sum with a literal.
    */
   public static DrawnLong drawZoneShape(Random rnd) {
     return drawLaneShape(rnd, LaneType.LONG, false, false, false, false, ZONE_INDICES);
@@ -2060,25 +2061,31 @@ public final class VarkaIrGrammar {
     }
 
     /**
-     * {@code column}, or two times in three its conversion. The offset a {@link ToInstantKept}
-     * keeps is the zone's own at another column's instant, as the compiler builds it.
+     * {@code column}, or two times in three its conversion, half the time that of its sum with a
+     * literal where the shape has one: a computed operand, whose range is not a column's and whose
+     * index in a table no map holds (VARKA-688). The offset a {@link ToInstantKept} keeps is the
+     * zone's own at another column's instant, as the compiler builds it.
      */
     private Gen zoneColumn(ColumnRef column) {
       if (rnd.nextInt(3) == 0) {
         return new Gen(column, ZONE_COLUMN_BOUND);
       }
       int zone = rnd.nextInt(zones);
+      boolean sum = numLiterals > 0 && rnd.nextBoolean();
+      VarkaVectorIR operand = sum ? new IntArith(IntOp.ADD, Overflow.WRAP, column,
+          new LiteralSlot(rnd.nextInt(numLiterals), lane)) : column;
+      long bound = sum ? satAdd(ZONE_COLUMN_BOUND, literalBound) : ZONE_COLUMN_BOUND;
       VarkaVectorIR converted = switch (rnd.nextInt(5)) {
-        case 0 -> new ToInstant(column, zone, Resolve.EARLIER);
-        case 1 -> new ToInstant(column, zone, Resolve.GAP_END);
+        case 0 -> new ToInstant(operand, zone, Resolve.EARLIER);
+        case 1 -> new ToInstant(operand, zone, Resolve.GAP_END);
         case 2 -> {
           var at = new ColumnRef(rnd.nextInt(numInputs), lane);
-          yield new ToInstantKept(column,
+          yield new ToInstantKept(operand,
               new IntArith(IntOp.SUB, Overflow.WRAP, new ToLocal(at, zone), at), zone);
         }
-        default -> new ToLocal(column, zone);
+        default -> new ToLocal(operand, zone);
       };
-      return new Gen(converted, satAdd(ZONE_COLUMN_BOUND, VarkaBatchArgs.MAX_OFFSET_MICROS));
+      return new Gen(converted, satAdd(bound, VarkaBatchArgs.MAX_OFFSET_MICROS));
     }
 
     private Gen leaf() {

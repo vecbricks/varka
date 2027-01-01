@@ -202,7 +202,7 @@ jobs:
         set +e
         java --add-modules jdk.incubator.vector --enable-native-access=ALL-UNNAMED \
           -Dspark.testing=1 -Dspark.test.home="$GITHUB_WORKSPACE" \
-          -Dvarka.test.watchdog.minutes=45 \
+          -Dvarka.test.watchdog.minutes=45 -Dvarka.ownJvm=true \
           -Dvarka.zone.cases=2000000 -Dvarka.zone.seed="$seed" \
           -cp "$CP" org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaSuiteRunner -oW \
           -s org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaZoneArgsPropertySuite \

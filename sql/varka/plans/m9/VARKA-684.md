@@ -1023,3 +1023,40 @@ stack changed what 4.8 to 4.10 start from, and the code follows it:
   table needs its own fill (`VarkaZoneData.toLocalTable`), its own test of what it covers, and
   under `ZoneIndex.MAP` a longer argument array. The Spark fuzzer runs the default ladder, which
   takes the table where eight steps do not cover a batch.
+
+**The table, a follow-up of parts 2 and 3** (31 December 2026, branch `varka-684e-table-fuzz`, on
+part 3 merged into row 693's `varka-693e-local-ladder`). It takes up the three things left open
+above. Nothing was compiled or run.
+
+- **The harness reads a range as the runner does.** `batchArgs` compiles each zone node's operand to
+  a `VarkaOperandRange`, and declines a batch whose range is unknown. `fill` takes the form, and
+  under `TABLE` answers by `VarkaZoneTable.covers` and `toLocalTable`. The checks lengthen the int
+  arguments for the index map of `ZoneIndex.MAP`.
+- **Planted faults**, permanent ones, in `VarkaZonePlantedFaultSuite`: a table one bucket off, the
+  offsets of a word swapped, an instant or a window's end a microsecond early and late, a window's
+  start for its end, a window across a bucket's edge entered in one bucket of the two, the wrong
+  choice in a gap and in an overlap, the table of instants read for local times, and a row outside
+  the years. Each asserts the first wrong row and its error, after the same rows were right with no
+  fault. The window across an edge has made-up rules: the tz database holds three such windows.
+- **From `vechrono`** come the ideas of `Faults`: the halves swapped, the first bucket alone, the end
+  taken for the start, the table read with no test of its years; and of `Fuzz`: rows at the ends of
+  a range, beside its changes and anywhere. What differs: `vechrono` breaks its code behind a switch,
+  and here the table is broken, since a kernel is generated and production must hold no switch. So
+  its `unclampedIndex` has no twin: the clamp is in the kernel. `zone_bucket.smt2` shows that the
+  clamp is needed, and null rows over any value test it.
+- **The property suite** draws the table as one form in four, over ranges from two days long to longer
+  than its years, three in four of them inside. It has a JVM of its own, since every zone keeps two
+  tables.
+- **The IR draw** takes the table two times in seven, draws `zoneIndex`, and converts `column +
+  literal` half the time where a tree has a literal (row 688's step 7). `ZONE_COLUMN_BOUND` went from
+  2^51 to just under 2^52, so that a column reaches past both ends of the table. Steps then keep the
+  shares that part 3's model gave, and the table answers at least its three batches in four that stay
+  inside the years, so well over the half that the test asks for.
+- **The current day.** `CAST(t AS TIMESTAMP)` and `CAST(t AS TIMESTAMP_NTZ)` take the day from the
+  clock when a query is planned, with no hook to set it, so a comparison across midnight could
+  report a false difference. The Spark fuzzer draws both rows over `DATE'2021-07-01'`, in the form
+  that the optimizer gives them, and a test holds that no drawn row reads the clock.
+- **Still open:** the Spark fuzzer's zone columns lie in 2021, where the ladder needs no table. It
+  runs the table's kernels only under the option matrix's `zoneForm=TABLE`. The sweep of every
+  change stays with the steps; `VarkaZoneTableSuite` and `VarkaZoneLocalTableSuite` do that for the
+  table.

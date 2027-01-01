@@ -381,3 +381,10 @@ compiles a gather.
   a test here whose zone could not fill the steps of a local time.
 - **Owed:** Build; the rest of the option matrix; the two planted faults of 5.3; the three baseline
   classes over ten years, on an EPYC 7763 and again with `-XX:MaxVectorSize=16`.
+
+### Planted faults and fuzzing, built on `varka-684e-table-fuzz`, 31 December 2026
+
+Row 684's follow-up plants the faults of the table of local times in a filled table, as tests that
+stay (`VarkaZonePlantedFaultSuite`), and draws the table in its property suite and in the IR fuzzer
+(`VARKA-684.md` 11). The faults of 5.1 to 5.3 that break code and not a table are still owed: `max(0)`
+left out, `memo` for `localMemo`, and `readsLocalLine`.

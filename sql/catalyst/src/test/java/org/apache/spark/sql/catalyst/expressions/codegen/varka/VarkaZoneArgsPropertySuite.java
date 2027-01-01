@@ -55,13 +55,15 @@ import org.apache.spark.sql.catalyst.util.DateTimeUtils;
  * The batch arguments of the time zone kernels over random zones, ranges and instants, against
  * {@code java.time}: first the arguments alone, added up by a loop over scalars, then through the
  * kernels. The sweep ({@code VarkaZoneSweepSuite}) reads every change of every zone with batches it
- * lays out around them; this suite draws the batches the sweep has no pattern for.
+ * lays out around them; this suite draws the batches the sweep has no pattern for, and for the form
+ * that reads its offsets from a zone's table ({@link VarkaZoneTable}) batches of up to 200 years.
  *
  * <p>Case {@code k} of a seed depends on the two numbers alone, and a failure names them.
  * {@code -Dvarka.zone.seed}, {@code -Dvarka.zone.cases} and {@code -Dvarka.zone.only=<k>} replace
- * the seed, the number of cases and all cases but one.
+ * the seed, the number of cases and all cases but one. Every zone keeps its two tables, about
+ * 120 MB in all, so the suite runs in a JVM of its own.
  */
-@VarkaSuite
+@VarkaSuite(ownJvm = true)
 public final class VarkaZoneArgsPropertySuite {
 
   private static final long COMMITTED_SEED = 20261126L;
@@ -78,10 +80,17 @@ public final class VarkaZoneArgsPropertySuite {
   private static final long SPARK_LEAST = second(1) * MICROS;
   private static final long SPARK_GREATEST = second(10_000) * MICROS - 1;
 
+  /** The first and the last instant of a table, and the same two local times: 1900 to 2099. */
+  private static final long TABLE_LEAST = second(1900) * MICROS;
+  private static final long TABLE_GREATEST = second(2100) * MICROS - 1;
+
+  /** The forms of steps, then the table. */
+  private static final List<ZoneForm> FORMS = VarkaZoneLadder.RUNGS;
+
   /** From this year on every change of offset follows a zone's yearly rules. */
   private static final int RULE_ERA = 2100;
 
-  /** How many changes at the start of a range its rows are drawn around. */
+  /** How many changes of a range its rows are drawn around. */
   private static final int CHANGES = 16;
 
   private static final List<String> IDS = VarkaZoneKernels.allIds();
@@ -101,7 +110,7 @@ public final class VarkaZoneArgsPropertySuite {
 
   /** The batches with a live row that each kernel of {@link #kernels} ran, node by node. */
   private static final AtomicLongArray RUN =
-      new AtomicLongArray(NODES.size() * VarkaZoneKernels.FORMS.size());
+      new AtomicLongArray(NODES.size() * FORMS.size());
 
   /** From this many cases on, each kernel must have run one. */
   private static final int ENOUGH = 10_000;
@@ -115,7 +124,7 @@ public final class VarkaZoneArgsPropertySuite {
   @BeforeAll
   static void emitKernels() {
     started = System.nanoTime();
-    kernels = NODES.stream().map(node -> VarkaZoneKernels.FORMS.stream()
+    kernels = NODES.stream().map(node -> FORMS.stream()
         .map(form -> Kernel.of(node, 2, form, VarkaMatrixRuns.BASE)).toList()).toList();
   }
 
@@ -135,13 +144,21 @@ public final class VarkaZoneArgsPropertySuite {
       var rnd = new Random(seed * 0x9E3779B97F4A7C15L + k);
       String zoneId = IDS.get(rnd.nextInt(IDS.size()));
       ZoneRules rules = DateTimeUtils.getZoneId(zoneId).getRules();
-      int form = rnd.nextInt(VarkaZoneKernels.FORMS.size());
+      int form = rnd.nextInt(FORMS.size());
+      boolean table = FORMS.get(form) == ZoneForm.TABLE;
       int node = rnd.nextInt(NODES.size());
-      long centre = centre(rnd, rules);
-      long half = 1L << rnd.nextInt(62);
+      // A table's ranges are from two days long to longer than its years, and centred about them.
+      long centre = table ? rnd.nextLong(second(1890), second(2110)) * MICROS
+          : centre(rnd, rules);
+      long half = 1L << (table ? 36 + rnd.nextInt(17) : rnd.nextInt(62));
       long lo = centre < LEAST + half ? LEAST : centre - half;
       long hi = centre > GREATEST - half ? GREATEST : centre + half;
-      long[] changes = changes(rules, lo, hi, CHANGES);
+      if (table && rnd.nextInt(4) != 0) {
+        lo = Math.clamp(lo, TABLE_LEAST, TABLE_GREATEST);
+        hi = Math.clamp(hi, TABLE_LEAST, TABLE_GREATEST);
+      }
+      long[] changes = table ? changesAnywhere(rnd, rules, lo, hi)
+          : changes(rules, lo, hi, CHANGES);
       int n = VarkaEmitterFixtures.LENGTHS[rnd.nextInt(VarkaEmitterFixtures.LENGTHS.length)];
       long[] x = new long[n];
       boolean[] nulls = new boolean[n];
@@ -176,6 +193,15 @@ public final class VarkaZoneArgsPropertySuite {
       return rnd.nextLong(LEAST, GREATEST + 1);
     }
 
+    /** Some changes of the range, each the next one after a random instant of it. */
+    private static long[] changesAnywhere(Random rnd, ZoneRules rules, long lo, long hi) {
+      return IntStream.range(0, CHANGES)
+          .mapToObj(_ -> rules.nextTransition(
+              Instant.ofEpochSecond(Math.floorDiv(rnd.nextLong(lo, hi + 1), MICROS))))
+          .filter(change -> change != null && change.toEpochSecond() * MICROS <= hi)
+          .mapToLong(change -> change.toEpochSecond() * MICROS).toArray();
+    }
+
     /** The live instants, ascending. */
     long[] live() {
       return IntStream.range(0, x.length).filter(i -> !nulls[i]).mapToLong(i -> x[i]).sorted()
@@ -183,7 +209,16 @@ public final class VarkaZoneArgsPropertySuite {
     }
 
     ZoneForm zoneForm() {
-      return VarkaZoneKernels.FORMS.get(form);
+      return FORMS.get(form);
+    }
+
+    /** Whether the form answers a batch of these ends, by java.time and the years of a table. */
+    boolean covers(long least, long greatest) {
+      if (zoneForm() == ZoneForm.TABLE) {
+        return least >= TABLE_LEAST && greatest <= TABLE_GREATEST;
+      }
+      int steps = zoneForm().steps();
+      return changes(rules, least, greatest, steps + 1).length <= steps;
     }
 
     /** The zone's offset at {@code instant}, in microseconds. */
@@ -232,25 +267,22 @@ public final class VarkaZoneArgsPropertySuite {
       }
       long least = live[0];
       long greatest = live[live.length - 1];
-      int steps = c.zoneForm().steps();
       Program program = kernels.getFirst().get(c.form()).programs().getFirst();
       long[] args = new long[program.count()];
-      boolean covered = changes(c.rules(), least, greatest, steps + 1).length <= steps;
-      boolean filled = VarkaZoneKernels.fill(program, VarkaZoneKernels.data(c.zoneId()), steps,
-          least, greatest, args);
+      boolean covered = c.covers(least, greatest);
+      boolean filled = VarkaZoneKernels.fill(program, VarkaZoneKernels.data(c.zoneId()),
+          c.zoneForm(), least, greatest, args);
       if (!filled) {
         DECLINED.increment();
         boolean mayDecline = least < SPARK_LEAST || greatest > SPARK_GREATEST;
         return covered && !mayDecline ? "declined from " + least + " to " + greatest : null;
       }
       if (!covered) {
-        return "answered from " + least + " to " + greatest + ", which has too many changes";
+        return "answered from " + least + " to " + greatest + ", which the form does not cover";
       }
       for (long x : live) {
-        long got = x + args[0];
-        for (int step = 1; step < args.length; step += 2) {
-          got += x >= args[step] ? args[step + 1] : 0;
-        }
+        long got = c.zoneForm() == ZoneForm.TABLE ? VarkaZoneTable.toLocal(args, 0, x)
+            : bySteps(args, x);
         if (got != x + c.offset(x)) {
           return "instant " + x + " gives " + got + ", not " + (x + c.offset(x));
         }
@@ -259,13 +291,21 @@ public final class VarkaZoneArgsPropertySuite {
     });
   }
 
+  private static long bySteps(long[] args, long x) {
+    long local = x + args[0];
+    for (int step = 1; step < args.length; step += 2) {
+      local += x >= args[step] ? args[step + 1] : 0;
+    }
+    return local;
+  }
+
   @Test
   @DisplayName("the same zones, ranges and instants through the kernel of the drawn form")
   void kernelsAgainstJavaTime() {
     eachCase(c -> {
       boolean ran = runKernel(c, NODES.get(c.node()), kernels.get(c.node()).get(c.form()));
       if (ran && c.live().length > 0) {
-        RUN.incrementAndGet(c.node() * VarkaZoneKernels.FORMS.size() + c.form());
+        RUN.incrementAndGet(c.node() * FORMS.size() + c.form());
       }
       return null;
     });
@@ -298,7 +338,7 @@ public final class VarkaZoneArgsPropertySuite {
     var batch = new LongBatch(n, new boolean[][] {c.nulls(), c.nulls()}, data, false);
     List<String> zones = List.of(c.zoneId());
     long[] args = VarkaZoneKernels.batchArgs(
-        kernel.programs(), kernel.form().steps(), zones, new long[0], batch);
+        kernel.programs(), kernel.form(), zones, new long[0], batch);
     if (args != null) {
       VarkaKernelChecks.runLoadedZoned(node.toString(), kernel.kernel(), List.of(node), 2, zones,
           args, batch);
@@ -308,19 +348,33 @@ public final class VarkaZoneArgsPropertySuite {
 
   @Test
   @DisplayName("the draws reach every form, a range with no change, a range that ends on a change, "
-      + "a range in the rule era and a range that declines")
+      + "a range in the rule era and a range that declines, and for a table more changes than any "
+      + "form of steps takes and a row on each side of its years")
   void reach() {
     var missing = new ArrayList<String>();
-    VarkaZoneKernels.FORMS.forEach(form -> missing.add(form.name()));
-    missing.addAll(List.of("no change", "ends on a change", "the rule era", "declines"));
+    FORMS.forEach(form -> missing.add(form.name()));
+    missing.addAll(List.of("no change", "ends on a change", "the rule era", "declines",
+        "a table of many changes", "before a table", "past a table"));
     for (int k = 0; k < 2000; k++) {
       Case c = Case.draw(COMMITTED_SEED, k);
       long[] live = c.live();
       if (live.length == 0) {
         continue;
       }
-      int steps = c.zoneForm().steps();
       long greatest = live[live.length - 1];
+      if (c.zoneForm() == ZoneForm.TABLE) {
+        if (c.covers(live[0], greatest)) {
+          missing.remove(ZoneForm.TABLE.name());
+          int most = ZoneForm.STEPS_8.steps();
+          if (changes(c.rules(), live[0], greatest, most + 1).length > most) {
+            missing.remove("a table of many changes");
+          }
+        } else {
+          missing.remove(live[0] < TABLE_LEAST ? "before a table" : "past a table");
+        }
+        continue;
+      }
+      int steps = c.zoneForm().steps();
       long[] changes = changes(c.rules(), live[0], greatest, steps + 1);
       if (changes.length > steps) {
         missing.remove("declines");

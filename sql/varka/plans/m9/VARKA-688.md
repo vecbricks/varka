@@ -1289,4 +1289,5 @@ pull request or dispatch a workflow.
 
 ## 11. Outcome
 
-To be written when the row closes.
+To be written when the row closes. Step 7 of part b, the draw of `column + literal` and
+the filler's range from `VarkaOperandRange`, is built on `varka-684e-table-fuzz` (`VARKA-684.md` 11).
