@@ -203,7 +203,8 @@ public final class VarkaDecimalRemainderOps {
     if (length <= 0) {
       return 0;
     }
-    MemorySegment ov = VarkaSegments.map(dstValidity[output], (length + 7L) / 8);
+    long bitmap = (length + 7L) / 8;
+    MemorySegment ov = VarkaSegments.map(dstValidity[output], bitmap);
     if (srcNullCount[x] == length || srcNullCount[y] == length) {
       ov.fill((byte) 0);
       return 0;
@@ -212,9 +213,8 @@ public final class VarkaDecimalRemainderOps {
     MemorySegment xs = VarkaSegments.map(srcData[x], bytes);
     MemorySegment ys = VarkaSegments.map(srcData[y], bytes);
     MemorySegment out = VarkaSegments.map(dstData[output], bytes);
-    long words = (length + 63L) / 64 * 8;
-    MemorySegment xv = srcNullCount[x] != 0 ? VarkaSegments.map(srcValidity[x], words) : null;
-    MemorySegment yv = srcNullCount[y] != 0 ? VarkaSegments.map(srcValidity[y], words) : null;
+    MemorySegment xv = srcNullCount[x] != 0 ? VarkaSegments.map(srcValidity[x], bitmap) : null;
+    MemorySegment yv = srcNullCount[y] != 0 ? VarkaSegments.map(srcValidity[y], bitmap) : null;
     MemorySegment block = BLOCK.get();
     int status = 0;
     for (int row = 0; row < length; row += BLOCK_ROWS) {
@@ -223,7 +223,7 @@ public final class VarkaDecimalRemainderOps {
       long zeros = loop64(block, pmod);
       transposeOut(block, out, row, live);
       long at = (row >>> 6) * 8L;
-      long valid = (xv == null ? -1L : xv.get(BITS, at)) & (yv == null ? -1L : yv.get(BITS, at));
+      long valid = validity(xv, at, live) & validity(yv, at, live);
       if (live < BLOCK_ROWS) {
         valid &= (1L << live) - 1;
       }
@@ -244,6 +244,26 @@ public final class VarkaDecimalRemainderOps {
       }
     }
     return status;
+  }
+
+  /**
+   * The validity of the {@code live} rows of a block whose bits start at byte {@code at} of
+   * {@code bitmap}, in the low bits, or all ones where there is no bitmap. A short block is read a
+   * byte at a time: a batch's bitmap may end with the byte of its last row, as an IPC reader
+   * slices it.
+   */
+  private static long validity(MemorySegment bitmap, long at, int live) {
+    if (bitmap == null) {
+      return -1L;
+    }
+    if (live == BLOCK_ROWS) {
+      return bitmap.get(BITS, at);
+    }
+    long bits = 0;
+    for (int k = 0; k * 8 < live; k++) {
+      bits |= (bitmap.get(ValueLayout.JAVA_BYTE, at + k) & 0xFFL) << (8 * k);
+    }
+    return bits;
   }
 
   /**
