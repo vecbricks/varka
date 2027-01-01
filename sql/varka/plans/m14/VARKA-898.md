@@ -40,7 +40,7 @@ raises Spark's own error; and the query does not lose against the row path at 10
    compiled filter goes on to the next conjunct after a null one (SPARK-60315, the comment on
    `generatePredicateCode` in `basicPhysicalOperators.scala`, point 3). So "the left is not false"
    is the right test, and "the left is true" would lose errors.
-5. **Three places where a narrower guard would return rows while Spark raises.** All were found by
+5. **Four places where a narrower guard would return rows while Spark raises.** All were found by
    reading, and each has a rule in 3.5:
    - *The tests for null move.* A compiled filter takes the conjuncts `x IS NOT NULL` out and runs
      each just before the first conjunct that reads `x`, or last (points 1 and 6 of the same
@@ -50,19 +50,27 @@ raises Spark's own error; and the query does not lose against the row path at 10
      `OR` as always evaluated while `spark.sql.subexpressionElimination.skipForShortcutExpr` is
      false, its default (`SQLConf.scala:2183`). In `SELECT s <> '' AND CAST(s AS DATE) > d, CAST(s
      AS DATE)` Spark makes the cast for every row. In a filter it does so just before the first
-     conjunct that holds the cast (point 4), so the conjuncts before that one still protect it.
+     conjunct that holds the cast (point 4), even where that one holds it in an arm of an `IF` that
+     is not taken. So only the conjuncts before that first one protect it.
+   - *A repeated `AND` is one conjunct.* Where Spark does not compile the filter into the stage,
+     `generateConjunctsWithSubexprCodes` (`CodeGenerator.scala:2457`) keeps an `AND` of the chain
+     whole if it is written again elsewhere, and makes the cast inside it before its left side
+     (SPARK-61197, and the comment on `fallbackHoistsIntoAnAnd` in `VarkaFilterExec.scala:134`).
+     Then `s <> ''` protects nothing in `s <> '' AND CAST(s AS DATE) < d AND IF(s <> '' AND CAST(s
+     AS DATE) < d, ..)`.
    - *A null test that reads no value.* `CAST(s AS DATE) IS NULL` must raise under ANSI for `hello`.
      `compileValidity` (`CG/VarkaConditionCompiler.java`) takes a null test over a bare `ColumnRef`
      only, and a marked input is a node of its own (3.4), so such a test declines. Over a
      comparison, `(CAST(s AS DATE) > d) IS NULL`, `Analysis.guardUnderNullTest` (:505) already
      forces the body that runs the guard.
 6. **"A filter below a projection" is not about the guard.** `PLAN.md` 3.3 says that the filter must
-   qualify it. `VarkaFilterEvaluator.filterCompact` removes the rows first, so the pre-pass of the
-   projection sees only those that are left. The trouble is another one: `filterCompact` copies
-   fixed widths into Arrow vectors, and a column of text by `compactGeneric`, row by row, into
-   Spark's own vectors. `isArrowBacked` (`EJ/VarkaEvaluatorBase.java`) refuses those. So in `SELECT
-   CAST(s AS DATE) FROM t WHERE s <> ''` **the projection always takes the row path**, unless the
-   filter kept every row. Part 898d closes that.
+   qualify it. A Varka projection reads the batches that `VarkaFilterEvaluator.filterCompact` has
+   made, with the rows removed, so its pre-pass sees only those that are left. The other two callers
+   of `filterMask` give rows or a count and no batch. The trouble is another one: `filterCompact`
+   copies fixed widths into Arrow vectors, and a column of text by `compactGeneric`, row by row,
+   into Spark's own vectors. `isArrowBacked` (`EJ/VarkaEvaluatorBase.java`) refuses those. So in
+   `SELECT CAST(s AS DATE) FROM t WHERE s <> ''` **the projection always takes the row path**,
+   unless the filter kept every row. Part 898d closes that.
 7. **The check of allocations** (`VarkaKernelRunner.java:407-445`) is not around `fill`, so the
    objects that Spark's function makes do not trip it.
 8. **The order of conjuncts.** `VarkaConjunctOrder.errorFreeNode` says that every cast which is no
@@ -186,12 +194,14 @@ whole operator, the smallest that any of its uses allows:
 | reach | when | uses |
 | :--- | :--- | :--- |
 | `ALL` | the cast is written once in the operator | every `And` and `Or` |
-| `CONJUNCTS` | written twice or more, in a filter | only the `And`s between the conjuncts of the filter |
-| `ARMS` | written twice or more in a projection; or in a conjunct that is a null test | arms alone, as today |
+| `CONJUNCTS` | written twice or more, in a filter | one chain: the conjuncts before the first one that holds the cast. No arms and no inner `And` or `Or` |
+| `ARMS` | written twice or more in a projection; in a conjunct that is a null test; inside an `AND` that is itself written twice | arms alone, as today |
 
 "Written twice" counts by `semanticEquals` over all expressions of the operator, in the kernel or
-not. It is wider than Spark's own rule and never narrower. `BETWEEN` may write its operand twice: in
-a filter that is `CONJUNCTS`, which still serves `s <> '' AND CAST(s AS DATE) BETWEEN a AND b`.
+not. It is wider than Spark's own rule and never narrower. The rule for a repeated `AND` is used
+whether Spark compiles the filter or not, as the compiler does not know which. `BETWEEN` may write
+its operand twice: in a filter that is `CONJUNCTS`, which still serves `s <> '' AND CAST(s AS DATE)
+BETWEEN a AND b`.
 
 **The tests for null go to the right.** A filter's conjuncts are folded in order into one balanced
 `And` (`andFold`, `CG/VarkaExpressionCompiler.java:1107` and :1137). Where one of them holds an
@@ -293,10 +303,12 @@ suite.
   `s`. Spark evaluates the left side first and raises. *Fails if a validity hides the mark.*
 - **The same table for `AND` and `OR`** (c): left true, false and null, by 0 and 1 marked rows, with
   the count of batches served. *A null on the left fails if the guard asks for "true".*
-- **The three traps** (c), each a query where Spark raises: `x IS NOT NULL AND CAST(s AS DATE) > d`
+- **The four traps** (c), each a query where Spark raises: `x IS NOT NULL AND CAST(s AS DATE) > d`
   with `x` null beside a marked `s`; the two-column projection of section 2; the same cast in two
-  conjuncts, with a conjunct before and between them. With compiled stages and without. *Each fails
-  if its rule of 3.5 is taken out; the part shows that once, on a copy.*
+  conjuncts, with a conjunct before and between them, and once more with the first use in an arm
+  that is not taken, `IF(e, CAST(s AS DATE) > d, false)`; the query with the repeated `AND` of
+  section 2. With compiled stages and without. *Each fails if its rule of 3.5 is taken out; the part
+  shows that once, on a copy.*
 - **`the headline query`** (c): `s <> '' AND CAST(s AS DATE) > d`, a tenth of the strings empty:
   every batch is served, `needless declines` is 0 from part e on.
 - **`no kernel moved`** (b, c): the recorded classes and counts of all suites are as they were.
@@ -340,7 +352,7 @@ the numbers.
 
 ## 7. Risks
 
-1. *A fourth trap.* Spark may evaluate a cast in a place that section 2 does not know. The guard
+1. *A fifth trap.* Spark may evaluate a cast in a place that section 2 does not know. The guard
    would then be too narrow, and rows would come back where Spark raises: the worst fault this row
    can have. The fuzzer of row 909 starts here for that reason, with `AND`, `OR`, repeats and null
    tests, and compares errors. If one is found that has no simple rule, `Reach.ALL` is given up and
@@ -376,7 +388,7 @@ Five parts. a, b, c in order; d needs a; e last. 898a also needs 897a, for texts
 Each part is green alone, since nothing of it is reached without the stand-in. 898d is the
 exception: it changes filters that run today, so its two sections of 6 are run before it merges, and
 it carries its own benchmark class, `VarkaFilterStringsBenchmark`, until 898e takes the sections
-over. 898c starts with the three traps as tests, which pass with reach `ARMS`.
+over. 898c starts with the four traps as tests, which pass with reach `ARMS`.
 
 Commands: `build/sbt 'catalyst/testOnly *TextColumn* *VarkaGuard*'`, then `build/sbt 'sql/testOnly
 *VarkaText* *VarkaFilter*'`; the family brings a config, so also `build/sbt 'hive/testOnly

@@ -268,10 +268,10 @@ never parses. The answer is right and the time is lost, which breaks G2 for the 
 What stays too wide is listed there. A metric counts batches that went back though the row path
 raised nothing, and the fuzzer fails on one in a shape that is not on that list.
 
-*Corrected on 1 January 2027, from `VARKA-898.md` section 2: a filter below a projection removes the
-rows before the pre-pass, so no guard needs it. What is missing there is a copy of the strings that
-the filter keeps into an Arrow vector; without it the projection takes the row path. Row C's size is
-about 2,900 lines and not 900, and that plan has the reasons.*
+*Corrected on 1 January 2027, from `VARKA-898.md` section 2: the filter node that gives batches to a
+projection has removed the rows before the pre-pass, so that guard needs nothing. What is missing
+there is a copy of the strings that the filter keeps into an Arrow vector; without it the projection
+takes the row path. Row C's size is about 2,900 lines and not 900, and that plan has the reasons.*
 
 **When most rows are odd** the lanes are wasted work. After a batch with more than half of its rows
 odd, the next batches of that column skip the lanes, and every 64th batch tries again. The waste is
