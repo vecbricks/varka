@@ -283,9 +283,10 @@ measured. A cell with two numbers gives the study's range, then the wider one.
   so the gate hides a kernel that is fast once and slow most of the time (`PLAN.md` section 7).
 - 247 rows are unsettled. Of them 79 have a reading of 1.0 or more, so no further reading can call
   them slow: the band is the spread and never shrinks. The others can turn slow, and any can pass if
-  its median rises. The scheduled run 53065351990, on that commit, had read 227 of them again in
-  seven of its eight shards when this was written: 121 came out slow, 24 passed, 82 stayed unsettled.
-  Its files are not committed yet. The estimate has 240 of the 247 gone with row 871.
+  its median rises. The first scheduled run, 53065351990, on the same commit and CPU model, read them
+  again: 130 came out slow, 26 passed, 91 stayed unsettled. The estimate has 240 of the 247 gone with
+  row 871. That run agrees with this one: 984 rows fail at 128 bits and 768 at 256, no predicate, and
+  `atan2(x, x2)` passes again (`results/VARKA-680-gate-53065351990-provenance.txt`).
 - Not measured: four casts whose values leave the type's range on both tables (`CAST(t AS TINYINT)`,
   `CAST(t AS SMALLINT)`, `CAST(ts AS INT)`, `CAST(ts AS SMALLINT)`), and at 256 bits
   `CAST(ts AS DOUBLE)` and `CAST(ts AS FLOAT)`, whose kernel takes no timestamp past May 2041 on

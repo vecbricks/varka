@@ -17,5 +17,4 @@ verdict:     128 bits: 969 of 2538 fail, 961 of them slow and 8 not measured.
              dev/varka_never_slower.py check --width 128 --out FILE \
                sql/varka/plans/m9/results/VARKA-680-gate-53061248870/128-*.txt
              and the same for 256, whose FILE is byte for byte the table above.
-repeat:      the scheduled run 53065351990 is on the same commit and CPU model. On 1 January 2027 it
-             had read seven of its eight shards; shard 3 was still running.
+repeat:      the scheduled run 53065351990, on the same commit and CPU model; its tables are beside.
