@@ -2570,13 +2570,23 @@ class CodegenContext extends Logging {
    * the contained one, e.g. `(a + c) + b` for `(a + b) + c` under the canonicalization of a
    * commutative operator.
    *
+   * With `byConjunct`, the common subexpressions are found as the whole-stage `FilterExec` finds
+   * them, in each conjunct on its own, and every AND of the top-level chain is split.
+   *
    * This must be the only subexpression elimination on this context.
    */
-  def generateConjunctsWithSubexprCodes(predicate: Expression): Option[Seq[(String, ExprCode)]] = {
+  def generateConjunctsWithSubexprCodes(
+      predicate: Expression,
+      byConjunct: Boolean = false): Option[Seq[(String, ExprCode)]] = {
     val cleanedPredicate = predicate.freshCopyIfContainsStatefulExpression()
-    equivalentExpressions.addExprTree(cleanedPredicate)
+    def searched(e: Expression): Seq[Expression] = e match {
+      case And(left, right) if byConjunct => searched(left) ++ searched(right)
+      case _ => Seq(e)
+    }
+    searched(cleanedPredicate).foreach(equivalentExpressions.addExprTree(_))
     val allCommonExprs = equivalentExpressions.getCommonSubexpressions
-    val commonEqs = allCommonExprs.map(ExpressionEquals(_)).toSet
+    val commonEqs =
+      if (byConjunct) Set.empty[ExpressionEquals] else allCommonExprs.map(ExpressionEquals(_)).toSet
     def split(e: Expression): Seq[Expression] = e match {
       case And(left, right) if !commonEqs.contains(ExpressionEquals(e)) =>
         split(left) ++ split(right)

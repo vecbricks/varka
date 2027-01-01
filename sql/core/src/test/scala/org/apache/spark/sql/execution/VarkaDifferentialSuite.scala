@@ -1463,10 +1463,10 @@ class VarkaDifferentialSuite extends QueryTest with VarkaMaybeThrows with VarkaT
         "s = 'x' AND make_date(2021, m, 1) < d AND " +
         "IF(s = 'x' AND make_date(2021, m, 1) < d, d0, d1) < d2 AND make_date(2021, m, 1) > d0"
       // Over non-nullable columns the first two conjuncts are a prefix of the fallback's chain
-      // and the IF's condition, and make_date is common on its own. `GeneratePredicate` shares
-      // the AND and leaves make_date inside it behind `s = 'x'` (SPARK-60774), so it answers as
-      // Spark's compiled filter does. Over nullable columns, or behind a leading conjunct, no AND
-      // of the chain is common.
+      // and the IF's condition, and make_date is common on its own. Without codegen the
+      // fallback shares the AND and leaves make_date inside it behind `s = 'x'` (SPARK-60774), so
+      // it answers as Spark's compiled filter does. Over nullable columns, or behind a leading
+      // conjunct, no AND of the chain is common.
       for (q <- Seq(query("varka_cse_and_nn", ""), query("varka_cse_and", ""),
           query("varka_cse_and_nn", "i > 0 AND "))) {
         val (s, p) = checkFourCells(q)
@@ -1653,6 +1653,48 @@ class VarkaDifferentialSuite extends QueryTest with VarkaMaybeThrows with VarkaT
         session.catalog.uncacheTable("varka_shared_order_tree")
         session.catalog.dropTempView("varka_shared_order_tree")
       }
+    }
+  }
+
+  // varka-session-lint: allow the per-row fallback's elimination, only seen in a declined
+  // batch through the plan Spark compiles, against Spark's filter in each of the four cells
+  test("the fallback shares no subexpression with a null test where Spark compiles the filter") {
+    cacheCseTables()
+    try {
+      // `year(d)` is not cheap, so the compiled filter eliminates common subexpressions. Of
+      // `arr[i + i]` it counts one use, since it evaluates the null test apart, and does not read
+      // it on the row whose NULL operand hides it and which `b < 0` drops. The predicate of a
+      // filter that is not compiled counts both uses, and reads it before the sum.
+      val (sArr, pArr) = checkFourCells("SELECT i FROM varka_cse_arr WHERE " +
+        "year(d) > 2000 AND year(d) < 2030 AND coalesce(nullif(b, 1) + arr[i + i], 1) > 0 AND " +
+        "b < 0 AND arr[i + i] IS NOT NULL")
+      assert(sArr(true) == answered, sArr)
+      assert(raisedWith("INVALID_ARRAY_INDEX")(sArr(false)), sArr)
+      for (declined <- Seq(true, false)) assertFused(pArr((true, declined)))
+    } finally {
+      uncacheCseTables()
+    }
+  }
+
+  // varka-session-lint: allow the per-row fallback's elimination, only seen in a declined
+  // batch through the plan Spark compiles, against Spark's filter in each of the four cells
+  test("the fallback finds the subexpressions that several conjuncts share under " +
+      "skipForShortcutExpr where Spark compiles the filter") {
+    cacheCseTables()
+    try {
+      // The compiled filter searches each conjunct, so it evaluates `make_date` before the first
+      // one and raises on the row whose month is 13. The predicate of a filter that is not
+      // compiled searches the first conjunct alone, whose NULL operand hides `make_date` there.
+      withBothConf(SQLConf.SUBEXPRESSION_ELIMINATION_SKIP_FOR_SHORTCUT_EXPR.key, "true") {
+        val (s, p) = checkFourCells("SELECT i FROM varka_cse_and_nn WHERE " +
+          "coalesce(nullif(i, 1) > month(make_date(2021, m, 1)), false) AND " +
+          "d0 < make_date(2021, m, 1) AND s = 'x'")
+        assert(raisedWith("DATETIME_FIELD_OUT_OF_BOUNDS")(s(true)), s)
+        assert(s(false) == answered, s)
+        for (declined <- Seq(true, false)) assertFused(p((true, declined)))
+      }
+    } finally {
+      uncacheCseTables()
     }
   }
 

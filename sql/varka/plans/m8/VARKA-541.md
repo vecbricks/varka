@@ -521,8 +521,12 @@ question 4's answer asks. Three things stay:
   are one subexpression whose overflows differ. So every residual use has to be written alike, and
   a fused conjunct has to compute the first use's form on every row. The kernel computes every
   operand, but checks an arm of `IF`, `CASE` or `coalesce` only on the rows that take it: `IF(c > 5,
-  a + c + b, a + b + c) > 0 AND a + b + c > 1` would skip the error of `a + c`. This holds for a
-  filter with no residual conjunct as well.
+  (a + c + b) - 1, (a + b + c) - 2) > 0 AND a + b + c > 1` would skip the error of `a + c`. This
+  holds for a filter with no residual conjunct as well.
+
+The fallback's predicate found other common subexpressions than the compiled filter does: it
+counted the null tests that the filter evaluates apart, and under `skipForShortcutExpr` it searched
+the first conjunct alone. `VarkaFallbackPredicate.Sharing.FILTER_EXEC` searches as the filter does.
 
 ## Appendix: the plan of 1 November 2026, superseded
 

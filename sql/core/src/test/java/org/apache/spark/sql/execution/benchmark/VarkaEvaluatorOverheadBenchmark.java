@@ -47,6 +47,7 @@ import org.apache.spark.sql.catalyst.expressions.Literal;
 import org.apache.spark.sql.catalyst.expressions.NamedExpression;
 import org.apache.spark.sql.catalyst.expressions.TruncDate;
 import org.apache.spark.sql.execution.VarkaExecMetrics;
+import org.apache.spark.sql.execution.VarkaFallbackPredicate;
 import org.apache.spark.sql.execution.VarkaFilterEvaluatorFactory;
 import org.apache.spark.sql.execution.VarkaProjectEvaluatorFactory;
 import org.apache.spark.sql.execution.VarkaSessionEmit;
@@ -125,7 +126,8 @@ public class VarkaEvaluatorOverheadBenchmark extends VarkaSqlBenchmarkBase {
     return new Shape("filter " + condition.sql(), input, metrics -> new VarkaFilterEvaluatorFactory(
         condition, seq(input), false, Option.empty(),
         SQLMetrics.createMetric(sc, "rows"), SQLMetrics.createMetric(sc, "batches"), metrics,
-        VarkaSessionEmit.DEFAULTS, false, Option.empty(), false, true).createEvaluator());
+        VarkaSessionEmit.DEFAULTS, false, Option.empty(), false,
+        VarkaFallbackPredicate.Sharing.PREDICATE).createEvaluator());
   }
 
   private List<Shape> shapes() {
