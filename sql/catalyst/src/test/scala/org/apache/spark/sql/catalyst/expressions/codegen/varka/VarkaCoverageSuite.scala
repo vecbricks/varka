@@ -3418,6 +3418,13 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
     s"l BETWEEN ${-most} AND ${most - 1}"
   }
 
+  /** `unix_nanos(c)`, where the microseconds of `c` are fewer than 10^18 on a side of the epoch. */
+  private def unixNanos(c: String): Row = {
+    val most = Decimal.POW_10(18) - 1
+    Row(s"unix_nanos($c)", "a DECIMAL(21, 0): the first word times a thousand over 128 bits, " +
+      "plus the second", domain = Some(s"unix_micros($c) BETWEEN ${-most} AND $most"))
+  }
+
   /** `timestampadd(NANOSECOND, q, c)`, where the microseconds of its answer are a long. */
   private def addNanos(q: String, c: String, k: NanosKind, guard: String, note: String): Row =
     Row(s"timestampadd(NANOSECOND, $q, $c)", note, domain = Some(guard + tryDomain(
@@ -3466,7 +3473,8 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
           Row(s"extract(SECOND FROM $c)", "a DECIMAL(11, 9): the microseconds of the minute " +
             "times a thousand, and the nanoseconds within the microsecond"),
           Row(s"hash($c)", "the first word hashed as a BIGINT, then the second as an INT"),
-          Row(s"xxhash64($c)"))
+          Row(s"xxhash64($c)")) ++
+        Seq(7, 8, 9).map(p => unixNanos(s"$letter$p"))
       }),
 
     Family("Nanosecond timestamp predicates", predicates = true, nanosKinds.flatMap { k =>

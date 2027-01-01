@@ -86,3 +86,46 @@
 (assert (not (= (ite (< (jlong.sub 1000 s) 0) 1 0) (div s 1000))))
 (check-sat)
 (pop 1)
+
+; unix_nanos(ts), DECIMAL(21, 0), as VarkaDecimalCompiler emits it: the product m * 1000 over two
+; words, then lo = product.lo + n and hi = product.hi + (lo <u product.lo). The words are here the
+; unsigned low one and the signed high one of an integer.
+;
+;   guard:  |m| <= 10^18 - 1
+
+(define-fun word () Int 18446744073709551616)
+(define-fun lowOf ((v Int)) Int (mod v word))
+(define-fun highOf ((v Int)) Int (div v word))
+(define-fun lowSum ((m Int) (n Int)) Int (mod (+ (lowOf (* m 1000)) n) word))
+(define-fun highSum ((m Int) (n Int)) Int
+  (+ (highOf (* m 1000)) (ite (< (lowSum m n) (lowOf (* m 1000))) 1 0)))
+(define-fun guarded ((m Int)) Bool
+  (and (<= (- 999999999999999999) m) (<= m 999999999999999999)))
+
+(echo "the two words of unix_nanos are m * 1000 + n, of 21 digits at most: expect unsat")
+(push 1)
+(declare-const m Int) (declare-const n Int)
+(assert (and (guarded m) (<= 0 n) (<= n 999)))
+(assert (not (and (= (+ (* (highSum m n) word) (lowSum m n)) (+ (* m 1000) n))
+  (< (- 1000000000000000000000) (+ (* m 1000) n))
+  (< (+ (* m 1000) n) 1000000000000000000000))))
+(check-sat)
+(pop 1)
+
+(echo "past the guard the value has 22 digits, but for 999 values of one microsecond: expect unsat")
+(push 1)
+(declare-const m Int) (declare-const n Int)
+(assert (and (not (guarded m)) (<= 0 n) (<= n 999)))
+(assert (not (and (= m (- 1000000000000000000)) (>= n 1))))
+(assert (and (< (- 1000000000000000000000) (+ (* m 1000) n))
+  (< (+ (* m 1000) n) 1000000000000000000000)))
+(check-sat)
+(pop 1)
+
+(echo "a high word without the carry is wrong: expect sat")
+(push 1)
+(declare-const m Int) (declare-const n Int)
+(assert (and (guarded m) (<= 0 n) (<= n 999)))
+(assert (not (= (highOf (* m 1000)) (highOf (+ (* m 1000) n)))))
+(check-sat)
+(pop 1)

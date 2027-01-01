@@ -41,6 +41,15 @@ class VarkaNanosCountsQuerySuite extends VarkaNanosTable {
     }
   }
 
+  test("unix_nanos, its arithmetic and its comparison") {
+    inZone("America/Los_Angeles") {
+      checkPairs(columns.map(c => s"unix_nanos($c)") ++
+        Seq("unix_nanos(n9) - unix_nanos(nw)", "unix_nanos(z9) + q",
+          "unix_nanos(z9) > unix_nanos(zw)", "unix_nanos(n7) = 0"))
+      checkAnswers(Seq("coalesce(unix_nanos(n9), q)", "unix_nanos(z9) IS NULL"))
+    }
+  }
+
   test("counts past a kernel's range and at the ends of a BIGINT") {
     inZone("UTC") {
       checkAnswers(Seq("n9", "z9").flatMap(c =>
@@ -52,14 +61,34 @@ class VarkaNanosCountsQuerySuite extends VarkaNanosTable {
     }
   }
 
+  /** Both sessions raise one error for `entry` over the table. */
+  private def checkRaises(entry: String): Unit = withClue(entry + ": ") {
+    val errors = Seq(spark, varkaSpark).map(session =>
+      intercept[SparkArithmeticException](session.sql(s"SELECT $entry FROM varka_ns").collect()))
+    assert(errors(0).getCondition === errors(1).getCondition)
+    assert(errors(0).getMessage === errors(1).getMessage)
+  }
+
+  /** The timestamp of `micros` microseconds, read from a column and not folded. */
+  private def instant(micros: String): String =
+    s"CAST(timestamp_micros($micros + 0 * k) AS TIMESTAMP_LTZ(9))"
+
   test("a sum past the last microsecond raises Spark's error") {
     inZone("UTC") {
-      val query = "SELECT timestampadd(NANOSECOND, 1000 + abs(k), " +
-        "CAST(timestamp_micros(9223372036854775807 - 0 * k) AS TIMESTAMP_LTZ(9))) FROM varka_ns"
-      val errors = Seq(spark, varkaSpark).map(session =>
-        intercept[SparkArithmeticException](session.sql(query).collect()))
-      assert(errors(0).getCondition === errors(1).getCondition)
-      assert(errors(0).getMessage === errors(1).getMessage)
+      checkRaises(s"timestampadd(NANOSECOND, 1000 + abs(k), ${instant("9223372036854775807")})")
+    }
+  }
+
+  test("unix_nanos at the last count of 21 digits and past it") {
+    inZone("UTC") {
+      val ends = Seq("999999999999999999", "-999999999999999999").map(instant)
+      checkPairs(ends.map(t => s"unix_nanos($t)"))
+      // The one microsecond that the kernel leaves to the row engine, which answers it.
+      val last = s"timestampadd(NANOSECOND, 1, ${instant("-1000000000000000000")})"
+      checkAnswers(Seq(s"unix_nanos($last)"))
+      for (micros <- Seq("1000000000000000000", "-1000000000000000000")) {
+        checkRaises(s"unix_nanos(${instant(micros)})")
+      }
     }
   }
 
