@@ -151,14 +151,12 @@ final class VarkaDecimalCastCompiler {
       + "July 1998, or an earlier date at a greater scale, so later ones would run on the row "
       + "engine batch by batch (VARKA-669)";
 
-  /** The most digits of which Spark's two paths give one product with a million ({@link
-   *  #toInstant}). */
+  /** The most digits at which {@link #toInstant} takes the exact product with a million. */
   private static final int EXACT_PRODUCT_DIGITS = 34;
 
   /** Why {@link #toInstant} leaves a type of 35 digits or more alone. */
   static final String INSTANT_DIGITS_REASON = "a cast to TIMESTAMP of a decimal of 35 digits or "
-      + "more: Spark's interpreter rounds the product with a million to 34 digits and its "
-      + "generated code does not, so the two answer differently";
+      + "more, whose exact product with a million no kernel has been held to (row 912)";
 
   static final String FLOATING_EXACT_REASON = "a decimal cast to DOUBLE past 15 digits or "
       + "to FLOAT past 7, at a scale of 1 or more: the unscaled value is not exact in the "
@@ -369,11 +367,8 @@ final class VarkaDecimalCastCompiler {
    *
    * <p>Past 18 digits the same is said of the two words, whose division has no window: the low word
    * is all that a multiply that wraps reads, and the low word of the quotient is all that is kept.
-   * From 35 digits the product itself has two values in Spark. Its interpreter multiplies in
-   * {@code scala.math.BigDecimal}, which rounds to 34 digits, and its generated code in {@code
-   * java.math.BigDecimal}, which is exact: 0.99999999999999999999999999999999999 of 35 nines is a
-   * whole second in the one and a microsecond less in the other. Up to 34 the product's digits past
-   * them are six zeros, and both are exact.
+   * From 35 digits the cast declines: Spark's product is exact there too, in its interpreter and
+   * in its generated code (SPARK-63085), and the tests of this arm stop at 34 digits (row 912).
    */
   private static Optional<VarkaVectorIR> toInstant(Cast c, DecimalType from,
       VarkaSlotTable inputs, VarkaSlotTable literals, DeclineSink sink) {

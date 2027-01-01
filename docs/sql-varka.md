@@ -330,8 +330,8 @@ A form is *fused* where the compiler fuses it at emit level 2, the level an x86 
 | `ShortType` (`short`) | SHORT, INT | 81 | 70 | 0 | semantics 11 | 0 | 79 |
 | `IntegerType` (`int`) | INT | 100 | 89 | 0 | semantics 11 | 0 | 198 |
 | `LongType` (`bigint`) | LONG | 91 | 74 | 8 | plumbing 1, semantics 8 | 0 | 142 |
-| `FloatType` (`float`) | FLOAT | 65 | 51 | 3 | plumbing 1, semantics 10 | 0 | 82 |
-| `DoubleType` (`double`) | DOUBLE | 101 | 87 | 3 | semantics 11 | 0 | 138 |
+| `FloatType` (`float`) | FLOAT | 65 | 50 | 3 | plumbing 1, semantics 11 | 0 | 82 |
+| `DoubleType` (`double`) | DOUBLE | 101 | 86 | 3 | semantics 12 | 0 | 138 |
 | `DecimalType` (`dec`) | LONG, words per value: 1 to precision 18, 2 to precision 38 | 72 | 30 | 23 | plumbing 1, semantics 18 | 3 | 250: 115 to precision 18, 135 at precision 19 to 38 |
 | `DateType` (`date`) | INT | 66 | 57 | 1 | semantics 8 | 0 | 133 |
 | `TimestampNTZType` (`ntz`) | LONG | 63 | 63 | 0 |  | 0 | 98 |
@@ -352,7 +352,7 @@ One row per section of Spark's function registry, and per family of the operator
 | predicate | 16 | 15 | 16 | 1 | bool, dec, ntz_ns, ltz_ns | 329, 341, 348, 359, 497, 656, 699 |
 | math | 62 | 44 | 59 | 9 | bool, byte, short, int, bigint, float, double, dec, time, ym, dt | 30, 95, 103, 104, 329, 330, 341, 342, 344, 346, 348, 349, 351, 359, 361, 362, 363, 577, 656, 699 |
 | bitwise | 13 | 13 | 13 | 0 |  |  |
-| datetime | 58 | 45 | 55 | 1 | byte, short, int, bigint, dec, ltz, ntz_ns, ltz_ns | 103, 339, 340, 343, 351, 664, 667, 668, 670, 673, 675 |
+| datetime | 58 | 45 | 54 | 1 | byte, short, int, bigint, float, double, dec, ltz, ntz_ns, ltz_ns | 103, 339, 340, 351, 664, 667, 668, 670, 673, 675, 911 |
 | hash | 2 | 0 | 2 | 2 | dec | 337, 359, 368, 667, 699 |
 | conversion | 12 | 2 | 12 | 10 | bool, bigint, float, double, dec, date, time, dt, ltz | 28, 332, 338, 343, 350, 364, 365, 366, 368, 669, 674 |
 | misc | 2 | 2 | 2 | 0 |  |  |
@@ -642,8 +642,8 @@ What goes to the row engine:
   doubles may have, at every vector width. In a session time zone of UTC, and with `roundOff`
   false, it has few enough and fuses, but not on an x86 host whose 64-bit vectors have two lanes,
   without AVX512DQ. A `roundOff` that is a column or null goes there too.
-* The cast to `TIMESTAMP` of a `DECIMAL` of 35 digits or more, for which Spark itself has two answers:
-  its interpreter rounds the seconds times a million to 34 digits, and its generated code does not.
+* The cast to `TIMESTAMP` of a `DECIMAL` of 35 digits or more.
+* `time_from_seconds` of a `FLOAT` or `DOUBLE`, whose shortest decimal Spark rounds to a microsecond.
 * A batch of `time_bucket` by a year-month width with a bucket more than about 2047 years from the
   origin.
 * `time_bucket` of a `TIMESTAMP`, in a zone whose offset changes, by a day and a part of one, such
