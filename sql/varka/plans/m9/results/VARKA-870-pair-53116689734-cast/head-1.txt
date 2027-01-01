@@ -1,0 +1,312 @@
+INT CAST(i AS TINYINT), LEGACY, no nulls: fuses whole on the varka on arm, so it times a kernel there, not the row path
+INT CAST(j AS TINYINT), ANSI, no nulls: fuses whole on the varka on arm, so it times a kernel there, not the row path
+INT try_cast(k AS TINYINT), no nulls: fuses whole on the varka on arm, so it times a kernel there, not the row path
+INT CAST(k AS TINYINT), LEGACY, no nulls: fuses whole on the varka on arm, so it times a kernel there, not the row path
+BIGINT CAST(l AS SMALLINT), LEGACY, no nulls: fuses whole on the varka on arm, so it times a kernel there, not the row path
+TINYINT CAST(y AS BIGINT), no nulls: fuses whole on the varka on arm, so it times a kernel there, not the row path
+BOOLEAN CAST(b AS INT), no nulls: fuses whole on the varka on arm, so it times a kernel there, not the row path
+INT filter CAST(i AS BOOLEAN), no nulls: fuses whole on the varka on arm, so it times a kernel there, not the row path
+INT CAST(m AS INTERVAL YEAR), no nulls: fuses whole on the varka on arm, so it times a kernel there, not the row path
+INTERVAL DAY TO SECOND CAST(dt AS BIGINT), no nulls: fuses whole on the varka on arm, so it times a kernel there, not the row path
+INTERVAL YEAR TO MONTH CAST(ym AS DECIMAL(10, 2)), no nulls: fuses whole on the varka on arm, so it times a kernel there, not the row path
+INT CAST(i AS BIGINT), control, fuses today, no nulls: fuses whole on the varka on arm, so it times a kernel there, not the row path
+INT CAST(i AS TINYINT), LEGACY, one row in ten null: fuses whole on the varka on arm, so it times a kernel there, not the row path
+INT CAST(j AS TINYINT), ANSI, one row in ten null: fuses whole on the varka on arm, so it times a kernel there, not the row path
+INT try_cast(k AS TINYINT), one row in ten null: fuses whole on the varka on arm, so it times a kernel there, not the row path
+INT CAST(k AS TINYINT), LEGACY, one row in ten null: fuses whole on the varka on arm, so it times a kernel there, not the row path
+BIGINT CAST(l AS SMALLINT), LEGACY, one row in ten null: fuses whole on the varka on arm, so it times a kernel there, not the row path
+TINYINT CAST(y AS BIGINT), one row in ten null: fuses whole on the varka on arm, so it times a kernel there, not the row path
+BOOLEAN CAST(b AS INT), one row in ten null: fuses whole on the varka on arm, so it times a kernel there, not the row path
+INT filter CAST(i AS BOOLEAN), one row in ten null: fuses whole on the varka on arm, so it times a kernel there, not the row path
+INT CAST(m AS INTERVAL YEAR), one row in ten null: fuses whole on the varka on arm, so it times a kernel there, not the row path
+INTERVAL DAY TO SECOND CAST(dt AS BIGINT), one row in ten null: fuses whole on the varka on arm, so it times a kernel there, not the row path
+INTERVAL YEAR TO MONTH CAST(ym AS DECIMAL(10, 2)), one row in ten null: fuses whole on the varka on arm, so it times a kernel there, not the row path
+INT CAST(i AS BIGINT), control, fuses today, one row in ten null: fuses whole on the varka on arm, so it times a kernel there, not the row path
+================================================================================================
+INT CAST(i AS TINYINT), LEGACY, no nulls
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1021-aws
+Intel(R) Xeon(R) 6975P-C
+INT CAST(i AS TINYINT), LEGACY, no nulls over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+-------------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                          55             60           4         36.1          27.7       1.0X
+varka on                                                                            14             17           5        143.7           7.0       4.0X
+
+
+================================================================================================
+INT CAST(j AS TINYINT), ANSI, no nulls
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1021-aws
+Intel(R) Xeon(R) 6975P-C
+INT CAST(j AS TINYINT), ANSI, no nulls over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+-----------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                        52             55           4         38.7          25.8       1.0X
+varka on                                                                          12             14           6        171.4           5.8       4.4X
+
+
+================================================================================================
+INT try_cast(k AS TINYINT), no nulls
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1021-aws
+Intel(R) Xeon(R) 6975P-C
+INT try_cast(k AS TINYINT), no nulls over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+---------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                     144            151          11         13.9          72.2       1.0X
+varka on                                                                        11             14           4        180.8           5.5      13.0X
+
+
+================================================================================================
+INT CAST(k AS TINYINT), LEGACY, no nulls
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1021-aws
+Intel(R) Xeon(R) 6975P-C
+INT CAST(k AS TINYINT), LEGACY, no nulls over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+-------------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                          49             51           2         40.5          24.7       1.0X
+varka on                                                                            10             12           4        206.1           4.9       5.1X
+
+
+================================================================================================
+BIGINT CAST(l AS SMALLINT), LEGACY, no nulls
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1021-aws
+Intel(R) Xeon(R) 6975P-C
+BIGINT CAST(l AS SMALLINT), LEGACY, no nulls over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+-----------------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                              56             58           3         35.7          28.0       1.0X
+varka on                                                                                10             12           7        204.0           4.9       5.7X
+
+
+================================================================================================
+TINYINT CAST(y AS BIGINT), no nulls
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1021-aws
+Intel(R) Xeon(R) 6975P-C
+TINYINT CAST(y AS BIGINT), no nulls over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+--------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                     58             59           2         34.7          28.9       1.0X
+varka on                                                                        9             11           3        214.2           4.7       6.2X
+
+
+================================================================================================
+BOOLEAN CAST(b AS INT), no nulls
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1021-aws
+Intel(R) Xeon(R) 6975P-C
+BOOLEAN CAST(b AS INT), no nulls over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+-----------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                  58             60           3         34.5          29.0       1.0X
+varka on                                                                     9             10           3        230.5           4.3       6.7X
+
+
+================================================================================================
+INT filter CAST(i AS BOOLEAN), no nulls
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1021-aws
+Intel(R) Xeon(R) 6975P-C
+INT filter CAST(i AS BOOLEAN), no nulls over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+------------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                         48             49           2         42.0          23.8       1.0X
+varka on                                                                           11             13           3        187.6           5.3       4.5X
+
+
+================================================================================================
+INT CAST(m AS INTERVAL YEAR), no nulls
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1021-aws
+Intel(R) Xeon(R) 6975P-C
+INT CAST(m AS INTERVAL YEAR), no nulls over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+-----------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                        48             49           1         41.5          24.1       1.0X
+varka on                                                                           9             11           4        225.4           4.4       5.4X
+
+
+================================================================================================
+INTERVAL DAY TO SECOND CAST(dt AS BIGINT), no nulls
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1021-aws
+Intel(R) Xeon(R) 6975P-C
+INTERVAL DAY TO SECOND CAST(dt AS BIGINT), no nulls over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+------------------------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                                     57             58           2         35.2          28.4       1.0X
+varka on                                                                                       10             11           2        197.4           5.1       5.6X
+
+
+================================================================================================
+INTERVAL YEAR TO MONTH CAST(ym AS DECIMAL(10, 2)), no nulls
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1021-aws
+Intel(R) Xeon(R) 6975P-C
+INTERVAL YEAR TO MONTH CAST(ym AS DECIMAL(10, 2)), no nulls over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+--------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                                             63             67           8         31.6          31.7       1.0X
+varka on                                                                                               10             11           3        195.6           5.1       6.2X
+
+
+================================================================================================
+INT CAST(i AS BIGINT), control, fuses today, no nulls
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1021-aws
+Intel(R) Xeon(R) 6975P-C
+INT CAST(i AS BIGINT), control, fuses today, no nulls over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+--------------------------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                                       46             48           3         43.0          23.2       1.0X
+varka on                                                                                          9             10           2        225.2           4.4       5.2X
+
+
+================================================================================================
+INT CAST(i AS TINYINT), LEGACY, one row in ten null
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1021-aws
+Intel(R) Xeon(R) 6975P-C
+INT CAST(i AS TINYINT), LEGACY, one row in ten null over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+------------------------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                                     52             53           2         38.4          26.0       1.0X
+varka on                                                                                        8              9           2        245.9           4.1       6.4X
+
+
+================================================================================================
+INT CAST(j AS TINYINT), ANSI, one row in ten null
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1021-aws
+Intel(R) Xeon(R) 6975P-C
+INT CAST(j AS TINYINT), ANSI, one row in ten null over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+----------------------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                                   52             54           5         38.8          25.8       1.0X
+varka on                                                                                      8             10           3        246.7           4.1       6.4X
+
+
+================================================================================================
+INT try_cast(k AS TINYINT), one row in ten null
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1021-aws
+Intel(R) Xeon(R) 6975P-C
+INT try_cast(k AS TINYINT), one row in ten null over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+--------------------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                                146            150           6         13.7          73.1       1.0X
+varka on                                                                                    8              9           2        247.8           4.0      18.1X
+
+
+================================================================================================
+INT CAST(k AS TINYINT), LEGACY, one row in ten null
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1021-aws
+Intel(R) Xeon(R) 6975P-C
+INT CAST(k AS TINYINT), LEGACY, one row in ten null over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+------------------------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                                     52             53           5         38.7          25.8       1.0X
+varka on                                                                                        8             10           3        256.4           3.9       6.6X
+
+
+================================================================================================
+BIGINT CAST(l AS SMALLINT), LEGACY, one row in ten null
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1021-aws
+Intel(R) Xeon(R) 6975P-C
+BIGINT CAST(l AS SMALLINT), LEGACY, one row in ten null over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+----------------------------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                                         61             64           4         32.8          30.5       1.0X
+varka on                                                                                            8             10           2        247.6           4.0       7.6X
+
+
+================================================================================================
+TINYINT CAST(y AS BIGINT), one row in ten null
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1021-aws
+Intel(R) Xeon(R) 6975P-C
+TINYINT CAST(y AS BIGINT), one row in ten null over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+-------------------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                                66             69           2         30.2          33.1       1.0X
+varka on                                                                                   8             10           3        248.2           4.0       8.2X
+
+
+================================================================================================
+BOOLEAN CAST(b AS INT), one row in ten null
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1021-aws
+Intel(R) Xeon(R) 6975P-C
+BOOLEAN CAST(b AS INT), one row in ten null over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+----------------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                             67             70           4         29.9          33.5       1.0X
+varka on                                                                                8              9           2        265.1           3.8       8.9X
+
+
+================================================================================================
+INT filter CAST(i AS BOOLEAN), one row in ten null
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1021-aws
+Intel(R) Xeon(R) 6975P-C
+INT filter CAST(i AS BOOLEAN), one row in ten null over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+-----------------------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                                    48             50           2         41.8          23.9       1.0X
+varka on                                                                                      10             12           3        200.9           5.0       4.8X
+
+
+================================================================================================
+INT CAST(m AS INTERVAL YEAR), one row in ten null
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1021-aws
+Intel(R) Xeon(R) 6975P-C
+INT CAST(m AS INTERVAL YEAR), one row in ten null over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+----------------------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                                   51             54           3         39.1          25.6       1.0X
+varka on                                                                                      8              9           2        256.7           3.9       6.6X
+
+
+================================================================================================
+INTERVAL DAY TO SECOND CAST(dt AS BIGINT), one row in ten null
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1021-aws
+Intel(R) Xeon(R) 6975P-C
+INTERVAL DAY TO SECOND CAST(dt AS BIGINT), one row in ten null over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                                                65             69           4         30.6          32.7       1.0X
+varka on                                                                                                   9             10           2        216.5           4.6       7.1X
+
+
+================================================================================================
+INTERVAL YEAR TO MONTH CAST(ym AS DECIMAL(10, 2)), one row in ten null
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1021-aws
+Intel(R) Xeon(R) 6975P-C
+INTERVAL YEAR TO MONTH CAST(ym AS DECIMAL(10, 2)), one row in ten null over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                                                        73             75           2         27.5          36.4       1.0X
+varka on                                                                                                           9             11           3        216.1           4.6       7.9X
+
+
+================================================================================================
+INT CAST(i AS BIGINT), control, fuses today, one row in ten null
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1021-aws
+Intel(R) Xeon(R) 6975P-C
+INT CAST(i AS BIGINT), control, fuses today, one row in ten null over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                                                  51             54           2         38.9          25.7       1.0X
+varka on                                                                                                     8             10           2        249.6           4.0       6.4X
+
+

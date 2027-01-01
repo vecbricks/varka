@@ -141,8 +141,9 @@ follows the width. Otherwise `MAGIC` stays and the reason is recorded.
 
 ## 9. Outcome
 
-Step 1 is built (#2412, #2554). Of step 2, the runs at 256 and 512 bits are committed (31 December
-2026) and the one at 128 bits is owed. `MAGIC` is still the default at every width.
+Step 1 is built (#2412, #2554). Step 2 is done: two runs at each width (31 December 2026 and 1
+January 2027). **The rule asks for `LOW_PRODUCT` as the default at 128 bits on x86, keeps `MAGIC` at
+512, and waits for the sweep at 256.** `MAGIC` is still the default at every width.
 
 **The files.** The new sections are of commit `73cf9c64fb1`. Of the EPYC 7763 at 256 bits, run
 52580126214 adds its section to `VarkaEmitterParityBenchmark-jdk25-runner-7763-results.txt`, and run
@@ -151,7 +152,10 @@ Step 1 is built (#2412, #2554). Of step 2, the runs at 256 and 512 bits are comm
 and not another repeat. Neither run kept the control of section 6, the `LocalDate` case. Run
 52580125361 is the whole class on an EPYC 9V45 at 512 bits, `-runner-epyc9v45-results.txt`. Runs
 52580125631 and 52580125445 were the ones at 128 bits: both drew another CPU than the 7763 and
-stopped before the benchmark.
+stopped before the benchmark. Of commit `c45a8bb606c` are the two at 128 bits that ran on the 7763,
+53055684292 (`-runner-epyc7763-128bit-results.txt`) and 53055675123
+(`-runner-epyc7763-128bit-2-results.txt`), and the second on a 9V45, 53055695234
+(`-runner-epyc9v45-2-results.txt`), whose other sections are a copy of the first's.
 
 **The readings.** Time a row of `LOW_PRODUCT` against `MAGIC`, without nulls and with one row in
 seven null:
@@ -164,29 +168,56 @@ seven null:
 | `trunc` to a week | -29%, -40% | -43%, -34% | -33%, -30% |
 | `weekofyear` | -1%, -2% | -2%, -2% | -7%, -7% |
 
+The runs of 1 January 2027, the same:
+
+| function | 7763 at 128 bits, 53055684292 | 7763 at 128 bits, 53055675123 | 9V45, 53055695234 |
+|---|---|---|---|
+| `dayofweek` | -30%, -42% | -42%, -42% | -27%, -22% |
+| `weekday` | -32%, -30% | -44%, -30% | -12%, -3% |
+| `next_day` | -34%, -35% | -47%, -38% | -12%, -20% |
+| `trunc` to a week | -33%, -21% | -45%, -36% | -26%, -19% |
+| `weekofyear` | -2%, -2% | -2%, -2% | -7%, -7% |
+
 **The predictions.**
 
 1. Fell on the 7763, by gaining more: 26% to 45% at 256 bits, 11 readings of 16 past the 30%
-   foreseen. 128 bits has no run.
-2. Fell on the 9V45: `dayofweek` and `trunc` gain more than 20%, `weekday` with nulls nothing.
+   foreseen. At 128 bits the gain is 21% to 47%, 14 readings of 16 past the 30%.
+2. Fell on the 9V45: `dayofweek` and `trunc` gain more than 20%, `weekday` with nulls nothing, and
+   3% in the second run.
 3. Holds: `weekofyear` gains 7% at most.
-4. Holds at 256 and 512 bits: no case is slower by 3%.
+4. Holds at every width: no case is slower by 3%.
 
 **The rule.**
 
-- *At 256 bits* both runs meet its numbers. The default waits for the sweep of stack depths (risk 1).
-  Both forms move between the runs. Without nulls `MAGIC` differs by 23% to 31% on the four functions
-  (`dayofweek`: 3533.5 and 2865.6 M rows/s) and `LOW_PRODUCT` by 2%; with nulls `MAGIC` differs by 7%
-  at most and `LOW_PRODUCT` by 18% on `trunc` (5839.5 and 4937.1). The cause is not known: both runs
-  are of one commit, JDK and CPU model, and the stack effect is fixed by those
+- *At 256 bits* both runs meet its numbers. The default waits for the sweep of stack depths (risk
+  1). Both forms move between the runs. Without nulls `MAGIC` differs by 23% to 31% on the four
+  functions (`dayofweek`: 3533.5 and 2865.6 M rows/s) and `LOW_PRODUCT` by 2%; with nulls `MAGIC`
+  differs by 7% at most and `LOW_PRODUCT` by 18% on `trunc` (5839.5 and 4937.1). The cause is not
+  known: both runs are of one commit, JDK and CPU model, and the stack effect is fixed by those
   (`m8/VARKA-715.md` 2). Against the better `MAGIC` run `LOW_PRODUCT` still takes 26% to 29% less
   time without nulls.
-- *At 512 bits* there is one run of the two it asks for, and `weekday` with nulls does not gain 5%.
-- *At 128 bits* nothing is known.
+- *At 512 bits* **`MAGIC` stays**, and that is final: `weekday` with nulls does not gain 5% in
+  either run, 0% and 3%. The other three functions gain 11% or more in both.
+- *At 128 bits* **the rule is met and asks for `LOW_PRODUCT`.** Prediction 4 holds and the least
+  gain of the four functions is 21%. `MAGIC` without nulls moves between the runs by 22% to 27%
+  (`dayofweek`: 1555.5 and 1897.0 M rows/s) and `LOW_PRODUCT` by 1%; against the better `MAGIC` run
+  it still takes 30% to 34% less time there. The rule asks for no sweep at this width.
 
-**Left:** two runs at 128 bits on the 7763, the sweep at 256, a second run at 512, then the default
-by width with what risk 2 lists; and step 4. The repository has no copy or notes of *Hacker's
-Delight*, so the comparison needs the book, and the form is not called new until then.
+**The code at 128 bits**, for a pull request of its own: the default is one value for every width,
+`.floorMod7(FloorMod7.MAGIC)` in `VarkaEmitOptions.java` (line 1328 at `8ba869313d5`) and the same
+in `VarkaEmitOption.java` (505). It has to follow the width of the JVM's vectors in bits,
+`LOW_PRODUCT` at 128, and a set value must win over it. The kernel's lane count is not the test: a
+kernel driven at the long lane, such as `dayofweek(ts)`, has half as many. What risk 2 lists moves
+with it. If the sweep passes at 256 bits, the condition is 256 bits or fewer, so the two are better
+done together.
+
+**Only x86 is measured.** Arm has 128 bits too, and no run there times `LOW_PRODUCT`. The step's
+mask gave x86 and Arm opposite answers at this width (`VARKA-691.md` 9.3), so `MAGIC` stays on Arm
+until two runs of the section there.
+
+**Left:** the default at 128 bits on x86, and a run on Arm; the sweep at 256, then the default
+there; and step 4. The repository has no copy or notes of *Hacker's Delight*, so the comparison
+needs the book, and the form is not called new until then. The command of the runs at 128 bits was:
 
 ```
 run() { gh workflow run benchmark.yml -R vecbricks/varka --ref master -f create-commit=false \
