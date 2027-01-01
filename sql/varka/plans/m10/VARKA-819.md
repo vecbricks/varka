@@ -496,7 +496,7 @@ dispatched as `VARKA-813.md` 6 says.
 | the hash that loses | A1b | rule 1; its form stays as the tested variant |
 | pass-through, in each way | A1b | arm 7 over 0.95 of arm 2 both at the distinct keys and at 1 row a key: that way then never passes. Dropped in both: E wires no rule |
 | handover | A2 | over 0.9 of the table at 1 and at 2 rows a key (rule 3) |
-| partitioned | A2 | over 0.90 of the table at 2 and at 10 million keys (rule 5); or the owner does not allow its memory (`m10/PLAN.md` 7) |
+| partitioned | A2 | over 0.90 of the table at 2 and at 10 million keys (rule 5) |
 | frozen | A2 | rule 6 fails; pass-through stays |
 | slot of two longs | A3 | over 0.95 at 2 million keys, or over 1.02 at 20,000 |
 | a block of 4 or 64 probes | A3 | the same |
@@ -659,12 +659,12 @@ T3's two keys have a short range, so 818's range form takes them and this part o
 
 **Title:** `[VARKA-819] Group many keys part by part, so that each part fits the cache`
 **Branch:** `varka-819g-partitioned` from `master` after 819e merged
-**Size:** about 900 counted lines, a first guess. **Waits for:** the owner's answers to questions 1
-and 2 of `m10/PLAN.md` 7.
+**Size:** about 900 counted lines, a first guess. The owner allowed its memory, and its
+place in this milestone, on 1 January 2027 (`m10/PLAN.md` 7).
 
 Its plan is written after A2, in a section of its own here. It has to settle: the null flags and
-keys of several words in a run; the memory consumer of the runs; what a refusal does (the assumed
-answer: the runs so far are grouped through the table and freed, and the rest goes to the table);
+keys of several words in a run; the memory consumer of the runs, charged to Spark; how a refusal
+groups the runs so far through the table, frees them and sends the rest to the table (decided);
 and the spill when a sort above asks.
 
 ## 9. Outcome

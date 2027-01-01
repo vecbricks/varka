@@ -477,8 +477,8 @@ nodes (row 807, since row 815 adds nodes), and the never-slower gate (row 680).
 ## 7. Questions for the owner
 
 The four that the draft asked were answered on 26 December 2026: decision 2 for `min` and `max` of a
-string, and decisions 7 to 9. Two are open since 1 January 2027. Neither blocks a part before row
-819's part G, and the plans assume (a) in both.
+string, and decisions 7 to 9. Two more were asked and answered on 1 January 2027. None
+is open.
 
 1. **May a grouping keep its remaining rows in memory?** The partitioned form of `VARKA-819.md` 3.9
    needs 16 bytes a row for a key and one argument, 320 MB for 20 million rows in a task, where the
@@ -490,6 +490,8 @@ string, and decisions 7 to 9. Two are open since 1 January 2027. Neither blocks 
    - (b) Yes, and the runs may be written to disk. *For:* it never falls back. *Against:* a second
      spill to build and test, for a case that Spark's own sort handles.
    - (c) No. The arm is dropped from part A2, and many groups with a `DOUBLE` sum stay in the table.
+
+   **Answer (1 January 2027): (a).**
 2. **If the partitioned form wins in part A2, is it built in this milestone?** It is about 900
    lines.
    - **(a) Yes, beside the critical path** (recommended): row 825 does not wait for it. *For:* G6
@@ -497,3 +499,5 @@ string, and decisions 7 to 9. Two are open since 1 January 2027. Neither blocks 
      large part late in the milestone.
    - (b) In the next milestone, with A2's numbers as its reason. *For:* milestone 10 closes sooner.
      *Against:* G6 may then need an exception (rule 4 of `VARKA-819.md` 6).
+
+   **Answer (1 January 2027): (a),** if the form wins in part A2.

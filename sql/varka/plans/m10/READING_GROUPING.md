@@ -236,7 +236,7 @@ is the list.
 | the two forms in lanes | 818, 3.9.1, part G, 512 bits only |
 | one commit for several functions | `VARKA-815.md` 3.2 |
 | no engine's number in the post | `VARKA-825.md` 3.3 |
-| the memory of partitioning, and its place | `PLAN.md` 7, for the owner |
+| the memory of partitioning, and its place | `PLAN.md` 7, both allowed |
 
 **Not taken:** lanes for the probe; tags; rows ordered by group; a second pass of partitioning,
 since 256 runs of a cache's size hold far more than 10 million groups; Mueller's merge of several
