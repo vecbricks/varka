@@ -52,9 +52,9 @@ section 9 says why not.
    `TIME(p)` takes `p` from 0 to 9, 6 by default (`TimeType.scala`).
 8. **`TRY_CAST` is the cast without ANSI** for these types (`canUseLegacyCastForTryCast`,
    `Cast.scala:2182`), so one function each serves the patch.
-9. **The arithmetic was tried in Python**, 400,000 texts each for a time and for a date with a time,
+9. **The arithmetic was tried in Python**, 300,000 texts each for a time and for a date with a time,
    half of them with bytes changed, a quarter of the second with a `Z` and a quarter with `+00:00`:
-   0 differences, 198,555 and 186,304 accepted. Faults planted in it were found
+   0 differences, 148,817 and 139,484 accepted. Faults planted in it were found
    (`results/number-text-check.txt`, made by the script beside it).
 10. **The library** has the layout with seconds in its experiment alone (`ParseForms`, `time` true).
     It has no fraction and no time without a date.

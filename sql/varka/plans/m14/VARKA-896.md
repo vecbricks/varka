@@ -34,7 +34,7 @@ its share, its bar for G3 or G4, and "build" or "do not build".
    file in `buildParquetTable` from `datesQuery` alone.
 6. **The cached table must fit.** The driver refuses a run whose table does not stay in memory;
    `10^8` rows of the date table is the most that was seen to fit a runner (the workflow's text for
-   `rows`). The table of 3.1 has about 260 bytes a row, so 20 million rows are 5.2 GB.
+   `rows`). The table of 3.1 has about 290 bytes a row, so 20 million rows are 5.8 GB.
 7. **The stock arm is Spark 4.3.0 today** (`STOCK_VERSION` in the workflows). By the time of this
    milestone it is another.
 
@@ -56,14 +56,16 @@ typed:
 | `l`, `BIGINT`, up to 9 digits and a sign | `sl` | `-48213377` |
 | `m`, `DECIMAL(12, 2)` | `sm` | `-75.25` |
 | `x`, `DOUBLE`, 1 to 15 digits with a point, 0 or from 0.001 to below 10 million | `sx` | `482.1337` |
-
 | `d` | `sd1` | `2026-1-5`: no 0 in front of a month or day under 10 |
 | `ts` | `stz0` | `2024-12-29T18:15:30+00:00` |
 | `m` | `sm4` | `-75.2513`: two more digits, drawn from 00 to 49, so that it rounds to `m` |
 | `xe`, `DOUBLE`, from 10 million on | `sxe` | `4.821337E8` |
+| `xl`, `DOUBLE`, a result of a computation, from 0.001 to 10 million | `sx17` | `0.0032714205467505586`, 16 or 17 digits that count |
 
-**The last four are layouts that the first plans left to Spark.** They are timed on stock Spark
-alone, and have no bar. They show what a user loses while such a column stays odd.
+**The last five are timed on stock Spark alone, and have no bar.** Four are layouts that the first
+plans left to Spark, and show what a user loses while such a column stays odd. `sx17` is read by row
+903. The JDK takes about ten times as long for 17 digits as for three (section 3.3), so **the share
+of doubles is the larger one of `sx` and `sx17`** where the stop is asked.
 
 **What these files cannot say is how often a text is odd**, since Spark's own casts wrote them, and
 no file of a user's was read. So whether a wider layout is built is decided by the cost section of
@@ -89,7 +91,7 @@ Each entry is three queries: **converted**, **carried** (the source column passe
 | :--- | :--- | :--- | :--- |
 | text in, 9 | `CAST(sd AS DATE)`, and `sts`, `stsf`, `stz`, `st`, `sl`, `sm`, `sx` to their types | `sd`, .. | `d`, .. |
 | | `CAST(sts AS TIMESTAMP_NTZ)` | `sts` | the same value, a column more |
-| wider text in, 4, stock Spark only | `CAST(sd1 AS DATE)`, and `stz0`, `sm4`, `sxe` | `sd1`, .. | `d`, `ts`, `m`, `xe` |
+| wider text in, 5, stock Spark only | `CAST(sd1 AS DATE)`, and `stz0`, `sm4`, `sxe`, `sx17` | `sd1`, .. | `d`, `ts`, `m`, `xe`, `xl` |
 | text out, 4 | `CAST(d AS STRING)`, and `ts`, `tsf`, `t` | `d`, .. | `sd`, .. |
 | patterns in, 2 | `to_date(sdp, 'MM/dd/yyyy')`, `to_timestamp(sts, 'yyyy-MM-dd HH:mm:ss')` | `sdp`, `sts` | `d`, `ts` |
 | patterns out, 2 | `date_format(ts, 'yyyy-MM')`, `date_format(d, 'MM/dd/yyyy')` | `ts`, `d` | a column more, `sdp` |
@@ -123,7 +125,9 @@ table a CPU:
 
 A person may raise a bar in the table with a reason beside it, never lower it. The table is
 `results/text-shares.md` in this folder, made by the script; the raised bars are a file it reads,
-`results/text-bars.tsv`. That file marks the four wider entries "no bar".
+`results/text-bars.tsv`. That file marks the five wider entries "no bar". The ten times of `sx17`
+are from FastDoubleParser's benchmark of the JDK 16: about 19 ns for `10.1` and 175 for 17 digits
+(`JmhDoubleEmpirical.java:38` and :42).
 
 ### 3.4 What is deliberately unchanged
 
@@ -224,7 +228,7 @@ Two parts. This row is the first of the milestone; nothing but the opening block
   for the table and no reason to change the queries.
 
 - **896a**, `[VARKA-896] Time queries that read and write text on stock Spark`, branch
-  `varka-896a-text-surface`, from `master`, about 650 lines: 345 of the surface, 235 of tests, 70 of
+  `varka-896a-text-surface`, from `master`, about 670 lines: 360 of the surface, 240 of tests, 70 of
   scripts.
 - **896b**, `[VARKA-896] Set the bar for each type of text`, branch `varka-896b-text-shares`, after
   896a, about 250 lines: the script, the four runs, the table, section 9. It also writes into

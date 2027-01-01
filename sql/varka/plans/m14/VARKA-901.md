@@ -41,18 +41,20 @@ their own package; and row 896's bar for integers is met at 512 bits, or section
 6. **`Long.parseLong` takes more than bytes.** It reads the digits of other scripts too. A text of
    such digits has bytes above 127, and the library reports it. The contract is for what is
    accepted, so that is allowed, and the README says it.
-7. **The arithmetic was tried in Python**: 400,000 texts of 0 to 20 digits with and without a sign,
-   half of them with bytes changed, 266,613 accepted, 0 differences. With 19 digits taken by mistake
-   it reported 754 differences in 20,000 (`results/number-text-check.txt`).
-   The compare for booleans of 3.3 had 0 differences over every text of 1 and 2 bytes and every
-   word with one byte changed or put in.
+7. **The arithmetic was tried in Python**: 300,000 texts of 0 to 20 digits with and without a sign,
+   and 150,000 of up to 24 bytes with zeros in front, half of them with bytes changed: 0
+   differences, 201,124 and 27,701 accepted. With 19 digits taken by mistake it reported 762
+   differences in 20,000 (`results/number-text-check.txt`). The compare for booleans of 3.3 had 0
+   differences over every text of 1 and 2 bytes and every word with one byte changed or put in.
 
 ## 3. The design
 
 ### 3.1 The digits
 
-**Accepted**: an optional `-` or `+` and 1 to 18 digits, so 1 to 19 bytes. 18 digits never overflow
-a long. Zeros in front count as digits.
+**Accepted**: an optional `-` or `+` and one or more digits, in at most 24 bytes, whose value is
+below `10^18`. So 18 digits that count, which never overflow a long. **Zeros in front do not
+count.** Integers gain little by that, but rows 902 and 903 take their digits from here, and Spark
+writes each `DECIMAL(18,18)` and many small doubles with 19 digits or more.
 
 One calculation, for three words `w0..w2` and the length `n`:
 
@@ -60,14 +62,16 @@ One calculation, for three words `w0..w2` and the length `n`:
    one blend and no shift, and the text is then `n` digits. A sign alone is caught by `n >= 2`.
 2. **The test**, before anything moves: the bytes after the end are filled with `'0'`, and every
    byte must be a digit, by the same two operations as in row 899. The count of digits, `n` less one
-   for a sign, is 1 to 18.
+   for a sign, is at least 1, and `n` is at most 24.
 3. **The digits go to the right end.** They are to end at the last byte of `w2`, so they move by
    `24 - n` bytes: first by whole words, two blends, and then by the rest, a shift of each word by 0
    to 56 bits with what the word before hands over, `(w >>> 1) >>> (63 - b)`. Zeros come in from the
    left, and a zero byte is the digit 0 after `'0'` is taken off.
 4. **Eight digits at once**: pairs, fours, eight. Three products, each below `2^32`.
 5. **The sum** `(h * 10^8 + m) * 10^8 + l`. The second product is made from two halves, since AVX2
-   has no product of 64-bit lanes. The sign is put on last.
+   has no product of 64-bit lanes. **The text is taken only if `h < 100`**: then the value is below
+   `10^18`, and otherwise it is not. With one or two words the test is not needed. The sign is put
+   on last.
 
 *Why not read the text from its end, so that no shift is needed?* The load would differ from the one
 that every other parser uses, and G6 wants one. The first texts of a buffer have no 24 bytes before
@@ -163,11 +167,13 @@ sql/core/src/test` finds filters such as `i = '1'` that fuse now.
 In the library, against `Long.parseLong`:
 
 - **Every text of 1 to 6 digits**, with no sign and with both; 10 million drawn of 7 to 18 digits.
-- **The ends**: 18 nines, 18 zeros, 19 digits, a sign alone, two signs, a sign at the end, an empty
-  text, lengths 0 to 32 and 266. *266 fails if a length is cut to a byte.*
+- **The ends**: 18 nines, 24 zeros, `10^18` and `10^18 - 1`, both also with zeros in front up to 24
+  bytes, 25 bytes, a sign alone, two signs, a sign at the end, an empty text, lengths 0 to 32 and
+  266. *266 fails if a length is cut to a byte.*
 - **The three forms by words agree** on every text that the shorter one may have.
 - **`NumbersStandAloneTest`**: no class of `numbers` names one of the root package, or the reverse.
-- **Planted faults**: 19 digits taken, the sign lost at each length, a shift by 64.
+- **The neighbours of the digits**: the bytes `/`, `:` and `0xB0` to `0xB9` at each place.
+- **Planted faults**: `h < 1000` for `h < 100`, the sign lost at each length, a shift by 64.
 
 In Varka:
 
@@ -197,14 +203,17 @@ In Varka:
   around 10,000 calls of `toLongExact` on the same thread has 10,000**, which shows that it would
   see them. *Fails if the patch calls the exact function.*
 - **The proof**, `digits_text.smt2`: eight digits give their number, for all `10^8`; and for each
-  length from 1 to 19 the move to the right end keeps every byte in its order. *Planted fault*: one
+  length from 1 to 24 the move to the right end keeps every byte in its order. *Planted fault*: one
   shift of step 3 off by 8.
 
 ## 6. The measurement
 
 **In the library**: `ParseNumberBenchmark`, `Long.parseLong` over a `String`, `words` and `lanes`,
 for texts of 1 to 9 digits, of 15 and of 18, with one, two and three words, at the three widths and
-on Arm.
+on Arm. **`words` has to be the best plain form that is known**, as it is what `lanes` must beat. So
+L1 times three: steps 3 to 5 as they stand; eight digits by one product with 10 and then two that do
+not wait for each other (FastDoubleParser, `FastDoubleSwar.java:291-297`, MIT; the method alone);
+and no shift at all, the first `n mod 8` digits one by one and then eights. The fastest is `words`.
 
 **In Varka**: sections of `VarkaTextCastBenchmark` (898f), which asserts the plan of each arm; the
 rules of a run are `VARKA-898.md` 6's. Arms: row path, `LANES`, `WORDS`. `v` is the cast, in
@@ -260,7 +269,7 @@ verdict of 898f; 901b for 901a; 901c last.
 
 | part | title | lines |
 | :--- | :--- | ---: |
-| L1 | `[VECHRONO-<issue>] Read whole numbers from text, one at a time`: the package, its texts, the plain form, the arrays, tests, faults | 500 |
+| L1 | `[VECHRONO-<issue>] Read whole numbers from text, one at a time`: the package, its texts, the plain form, the arrays, tests, faults | 520 |
 | L2 | `[VECHRONO-<issue>] Read eight whole numbers at once`: three forms by words, mutants, benchmark and results | 400 |
 | 901a | `[VARKA-901] Cast text to whole numbers in a kernel`, branch `varka-901a-integers`: 250 of code, 400 of tests, 50 of the proof | 700 |
 | 901b | `[VARKA-901] Cast text to booleans in a kernel`, branch `varka-901b-booleans`: 120 of code, 200 of tests | 320 |

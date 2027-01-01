@@ -166,7 +166,7 @@ front of the calculation come two steps, each a blend by a mask:
 2. then length 9: a `'0'` goes in at byte 8, the last digit moves to byte 9, and the length is 10.
 
 What comes out is tested as every text of ten bytes, so nothing else needs to be known about it.
-Tried in Python on 400,000 texts, half of them changed: 0 differences, 247,502 accepted
+Tried in Python on 300,000 texts, half of them changed: 0 differences, 185,589 accepted
 (`results/number-text-check.txt`). The library gets it in L2, inside `parseShortEpochDay`, a method
 beside `parseEpochDay` with the same arguments. 899b times it and builds it, or leaves it out, by
 rule 4 of section 6.
