@@ -21,7 +21,10 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.time.DateTimeException;
+import java.time.Instant;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Random;
@@ -32,23 +35,33 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
+import scala.collection.immutable.Seq;
+import scala.jdk.javaapi.CollectionConverters;
+
+import org.apache.spark.sql.catalyst.expressions.Attribute;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChrono;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.ZoneForm;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLocalLineKernels;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLocalLineKernels.ZoneYear;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMatrixRuns;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaSqlResolve;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaSuite;
+import org.apache.spark.sql.catalyst.util.DateTimeUtils;
 import org.apache.spark.sql.execution.VarkaExpressionHarness.Batch;
 import org.apache.spark.sql.execution.VarkaExpressionHarness.Consumer;
 import org.apache.spark.sql.execution.VarkaExpressionHarness.Options;
 import org.apache.spark.sql.execution.VarkaExpressionHarness.Outcome;
+import org.apache.spark.sql.execution.varka.VarkaKernelRunner;
 import org.apache.spark.sql.internal.SQLConf;
 import org.apache.spark.sql.types.Decimal;
 
 /**
- * {@code make_timestamp} of six columns, five ints and a {@code DECIMAL(16, 6)} of seconds, each
- * kernel held to Spark's own expression, interpreted and generated ({@link
- * VarkaExpressionHarness}). A row with a wrong field is null in the {@code try_} forms and outside
- * ANSI mode, where the kernel answers it, and raises otherwise, where its batch must go to the row
- * path.
+ * {@code make_timestamp} of six columns, five ints and a {@code DECIMAL(16, 6)} of seconds, for a
+ * {@code TIMESTAMP_NTZ} and for a {@code TIMESTAMP} in each kind of time zone, each kernel held to
+ * Spark's own expression, interpreted and generated ({@link VarkaExpressionHarness}). A row with a
+ * wrong field is null in the {@code try_} forms and outside ANSI mode, where the kernel answers it,
+ * and raises otherwise, where its batch must go to the row path.
  */
 @VarkaSuite
 public final class VarkaMakeTimestampSuite {
@@ -79,9 +92,13 @@ public final class VarkaMakeTimestampSuite {
     }
   }
 
+  /** The matrix's options, but with the whole ladder of zone forms, whatever form they name. */
+  private static final VarkaEmitOptions OPTIONS =
+      VarkaMatrixRuns.BASE.withZoneForm(ZoneForm.LADDER);
+
   @BeforeAll
   static void matrixOptions() {
-    VarkaColumnarToRowExec$.MODULE$.setEmitOptionsForTesting(VarkaMatrixRuns.BASE);
+    VarkaColumnarToRowExec$.MODULE$.setEmitOptionsForTesting(OPTIONS);
   }
 
   @AfterAll
@@ -92,6 +109,12 @@ public final class VarkaMakeTimestampSuite {
   /** {@code list} over {@code rows}, {@code batchRows} to a batch, held to Spark. */
   private static Outcome run(String list, List<Args> rows, int batchRows, boolean ansi,
       String timestampType, Consumer consumer) {
+    return run(list, rows, batchRows, ansi, timestampType, "UTC", consumer);
+  }
+
+  /** {@link #run} with {@code zone} as the session's. */
+  private static Outcome run(String list, List<Args> rows, int batchRows, boolean ansi,
+      String timestampType, String zone, Consumer consumer) {
     var numbered = new ArrayList<Object[]>();
     for (Args a : rows) {
       numbered.add(new Object[] {numbered.size(), a.y(), a.mo(), a.dd(), a.h(), a.mi(),
@@ -104,7 +127,8 @@ public final class VarkaMakeTimestampSuite {
     conf.setConfString(SQLConf.ARROW_EXECUTION_MAX_RECORDS_PER_BATCH().key(),
         Integer.toString(batchRows));
     conf.setConfString(SQLConf.TIMESTAMP_TYPE().key(), timestampType);
-    String context = list + ", ansi " + ansi + ", " + consumer;
+    conf.setConfString(SQLConf.SESSION_LOCAL_TIMEZONE().key(), zone);
+    String context = list + ", ansi " + ansi + ", " + zone + ", " + consumer;
     Outcome outcome = VarkaCoverageHarnessSuite.withConf(conf, () -> {
       var query = (VarkaHarnessPlans.Query.Projection) VarkaHarnessPlans.query(
           "SELECT " + list + " FROM t", fixture.columns());
@@ -241,5 +265,127 @@ public final class VarkaMakeTimestampSuite {
       // 294248, -290309 and 999999999; the last year is no LocalDate's, and null.
       assertEquals(3, outcome.sparkRaised);
     }
+  }
+
+  // ---------------------------------------------------------------------------------------------
+  // The TIMESTAMP forms: the instant at which a clock of a time zone shows the local time
+
+  /**
+   * The local times of {@code year} around each of its gaps and overlaps and through the rest of
+   * it, a whole minute also as 60 seconds of the minute before.
+   */
+  private static List<Args> locals(ZoneYear year) {
+    var rows = new ArrayList<Args>();
+    for (long local : year.localTimes()) {
+      rows.add(fieldsOf(local, 0));
+      if (Math.floorMod(local, ROLLED) == 0) {
+        rows.add(fieldsOf(local - ROLLED, ROLLED));
+      }
+    }
+    return rows;
+  }
+
+  /** The fields of the local time {@code micros}, with {@code more} microseconds of seconds. */
+  private static Args fieldsOf(long micros, long more) {
+    var at = LocalDateTime.ofEpochSecond(Math.floorDiv(micros, ROLLED) * 60, 0, ZoneOffset.UTC);
+    return new Args(at.getYear(), at.getMonthValue(), at.getDayOfMonth(), at.getHour(),
+        at.getMinute(), Math.floorMod(micros, ROLLED) + more);
+  }
+
+  @Test
+  @DisplayName("make_timestamp of six fields equals Spark's across every gap and overlap of a "
+      + "year, in the session's zone and in a literal one, with a minute rolled by 60 seconds and "
+      + "with nulls in any field")
+  void zonedAcrossTheWindows() {
+    for (ZoneYear year : VarkaLocalLineKernels.YEARS) {
+      String zone = year.zone();
+      String literal = "(y, mo, dd, h, mi, s, '" + zone + "')";
+      List<Args> rows = withNulls(locals(year));
+      for (boolean ansi : new boolean[] {true, false}) {
+        for (String list : List.of(
+            "make_timestamp" + FIELDS + " AS v, try_make_timestamp_ltz" + FIELDS + " AS w",
+            "CAST(make_timestamp_ltz" + FIELDS + " AS DATE) AS v")) {
+          assertTrue(run(list, rows, 10_000, ansi, "TIMESTAMP_LTZ", zone, Consumer.COLUMNS)
+              .served(), year + ", " + list);
+        }
+        for (Consumer consumer : Consumer.values()) {
+          assertTrue(run("try_make_timestamp" + literal + " AS v, make_timestamp_ltz" + literal
+              + " AS w", rows, 64, ansi, "TIMESTAMP_LTZ", "Asia/Tokyo", consumer).served(),
+              year + ", " + consumer);
+        }
+      }
+    }
+  }
+
+  @Test
+  @DisplayName("a wrong field is null in the kernel in a zone whose offset changes, in the try_ "
+      + "form and outside ANSI mode")
+  void zonedWrongFields() {
+    var rows = new ArrayList<Args>();
+    for (Args a : arguments()) {
+      if (!a.yearPast()) {
+        rows.add(new Args(2021, a.mo(), a.dd(), a.h(), a.mi(), a.s()));
+      }
+    }
+    assertTrue(rows.stream().anyMatch(a -> !a.fits()) && rows.stream().anyMatch(Args::fits));
+    for (boolean ansi : new boolean[] {true, false}) {
+      String name = ansi ? "try_make_timestamp" : "make_timestamp";
+      for (int batchRows : new int[] {10_000, 3}) {
+        assertTrue(run(name + FIELDS + " AS v", rows, batchRows, ansi, "TIMESTAMP_LTZ",
+            "America/Los_Angeles", Consumer.ROWS).served(), name);
+      }
+    }
+  }
+
+  private static final Seq<Attribute> NO_COLUMNS =
+      CollectionConverters.asScala(List.<Attribute>of()).toSeq();
+
+  @Test
+  @DisplayName("a skipped time moves later by the length of the gap, a repeated one is its first "
+      + "instant, and 60 seconds roll the minute before the zone is read")
+  void zonedInWindows() {
+    record Row(Args args, String instant) {}
+    String zone = "America/Los_Angeles";
+    for (Row r : List.of(
+        new Row(new Args(2021, 3, 14, 2, 30, 0L), "2021-03-14T10:30:00Z"),
+        new Row(new Args(2021, 3, 14, 1, 59, ROLLED), "2021-03-14T10:00:00Z"),
+        new Row(new Args(2021, 3, 14, 2, 59, ROLLED), "2021-03-14T10:00:00Z"),
+        new Row(new Args(2021, 11, 7, 1, 30, 0L), "2021-11-07T08:30:00Z"),
+        new Row(new Args(2021, 11, 7, 0, 59, ROLLED), "2021-11-07T08:00:00Z"),
+        new Row(new Args(2021, 11, 7, 1, 59, ROLLED), "2021-11-07T10:00:00Z"))) {
+      Args a = r.args();
+      String sql = "make_timestamp_ltz(" + a.y() + ", " + a.mo() + ", " + a.dd() + ", " + a.h()
+          + ", " + a.mi() + ", " + a.s() / 1_000_000 + ", '" + zone + "')";
+      assertEquals(DateTimeUtils.instantToMicros(Instant.parse(r.instant())),
+          VarkaSqlResolve.parse(sql, NO_COLUMNS).eval(null), sql);
+      assertTrue(run("make_timestamp" + FIELDS + " AS v", List.of(a), 1, true, "TIMESTAMP_LTZ",
+          zone, Consumer.COLUMNS).served(), sql);
+    }
+  }
+
+  @Test
+  @Tag(VarkaSuite.PINS_DEFAULTS)
+  @DisplayName("the kernel takes the local times of a batch for all those of its years, so a batch "
+      + "whose years hold more changes than its form follows goes to the row path")
+  void zonedByTheYears() {
+    String list = "make_timestamp" + FIELDS + " AS v";
+    String zone = "America/Los_Angeles";
+    var june = new Args(2021, 6, 1, 12, 0, 0L);
+    // One row of June, of a year with two changes.
+    try {
+      for (ZoneForm form : List.of(ZoneForm.ONE, ZoneForm.STEPS_2)) {
+        VarkaColumnarToRowExec$.MODULE$.setEmitOptionsForTesting(OPTIONS.withZoneForm(form));
+        Outcome outcome =
+            run(list, List.of(june), 1, true, "TIMESTAMP_LTZ", zone, Consumer.ROWS);
+        assertEquals(form == ZoneForm.ONE ? VarkaKernelRunner.STATUS_BATCH_ARGS : Batch.ANSWERED,
+            outcome.batches.getFirst().status(), form.toString());
+      }
+    } finally {
+      VarkaColumnarToRowExec$.MODULE$.setEmitOptionsForTesting(OPTIONS);
+    }
+    // Three centuries: past the eight changes, and past the years of a zone's table.
+    Outcome outcome = run(list, List.of(new Args(1850, 1, 1, 0, 0, 0L), june,
+        new Args(2150, 1, 1, 0, 0, 0L)), 3, true, "TIMESTAMP_LTZ", zone, Consumer.ROWS);
+    assertEquals(VarkaKernelRunner.STATUS_BATCH_ARGS, outcome.batches.getFirst().status());
   }
 }

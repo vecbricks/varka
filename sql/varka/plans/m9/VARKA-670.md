@@ -494,6 +494,24 @@ and the two census lines wait for GitHub. Not measured.
   `varka-351b2-ntz-seconds` (`VARKA-351.md` 2.6), which checked the last sum and multiplied three
   times.
 
+**Part g, six fields of a `TIMESTAMP`,** is built on `varka-670g-make-timestamp-zoned`, above part
+f: `make_timestamp` and `make_timestamp_ltz` of six fields and their `try_` forms, in the session
+zone or a literal one. As before, nothing was compiled or run, and not measured.
+
+- **The tree** is `ToInstant(part f's tree, z, EARLIER)`, 8 steps high. Spark rolls 60 seconds on
+  the clock before it reads the zone, and the local time of part f is past that step.
+- **Two range rules** in `VarkaOperandRange`, since a zone node needs its operand's range: a
+  `MakeDate` is from the first day of its least year to the last of its greatest, and a guard from 0
+  to at most a day's microseconds answers with its own ends. So the `DECIMAL` column needs no rule,
+  and of the six columns only the year is measured. The cost: a batch of one June is taken for its
+  year, two changes in Los Angeles, which the default form follows.
+- **What goes to the row engine** besides part f's batches: one whose years hold more than eight
+  changes, as five years of daylight saving do, where no kernel reads the zone's table
+  or the years leave 1900 to 2100.
+- **The benchmark's two sections** of six fields, which `VARKA-655.md` holds on the row path, are
+  set to fuse. Their time against G7's bar of 5 times is owed.
+- **vechrono:** its `atZone` takes the earlier offset, the step taken here, as for a date and a time.
+
 ## 10. Questions for the owner or the lead
 
 1. **The chain cap for `months_between`.** At about 26 it is over the cap of 16 of a tree that

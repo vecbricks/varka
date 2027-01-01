@@ -141,10 +141,10 @@ public enum VarkaFamily {
       + " months_between of two with no rounding under UTC; and"
       + " from_utc_timestamp and to_utc_timestamp of a TIMESTAMP, each in the literal zone it is"
       + " given, and convert_timezone of either timestamp between two literal zones, and date_trunc"
-      + " of a TIMESTAMP to a literal unit, and make_timestamp and its forms of a date and a time,"
-      + " and the cast of a TIME to TIMESTAMP, and extract(SECOND) of a TIMESTAMP, and time_bucket"
-      + " of a TIMESTAMP by a day-time width under a day or of whole days, or by a"
-      + " year-month width"),
+      + " of a TIMESTAMP to a literal unit, and make_timestamp and its forms of a date and a time"
+      + " or of six fields, and the cast of a TIME to TIMESTAMP, and extract(SECOND) of a"
+      + " TIMESTAMP, and time_bucket of a TIMESTAMP by a day-time width under a day or of whole"
+      + " days, or by a year-month width"),
   /** {@code VarkaNanosCompiler}. */
   NANOS("nanoseconds", "nanos", "every kernel that reads a TIMESTAMP_NTZ or TIMESTAMP_LTZ column"
       + " of precision 7 to 9: its IS NULL and IS NOT NULL, its comparisons, IN and BETWEEN, its"

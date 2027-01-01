@@ -62,6 +62,8 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IntOp;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LaneType;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Overflow;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaZoneNodes.Resolve;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaZoneNodes.ToInstant;
 import org.apache.spark.sql.internal.SQLConf;
 import org.apache.spark.sql.types.DataTypes;
 import org.apache.spark.sql.types.Decimal;
@@ -344,5 +346,59 @@ public final class VarkaMakeTimestampCompilerSuite {
     long day = 86_400_000_000L;
     assertTrue(Math.multiplyExact(first, day) < 0);
     assertTrue(Math.addExact(Math.multiplyExact(last, day), day) > 0);
+  }
+
+  private static final String FIELDS = "(y, mo, dd, h, mi, s";
+
+  @Test
+  @DisplayName("a TIMESTAMP form is the earlier instant of the local time of make_timestamp_ntz, "
+      + "in the session's zone or in the literal one, and that time itself under UTC")
+  void zonedFormsAreTheInstant() {
+    Map.of("make_timestamp", true, "make_timestamp_ltz", true, "try_make_timestamp", false,
+        "try_make_timestamp_ltz", false).forEach((name, failOnError) -> {
+          var local = sixColumns(failOnError);
+          var instant = List.of(new ToInstant(local, 0, Resolve.EARLIER));
+          var session = compiled(name + FIELDS + ")");
+          assertEquals(instant, session.outputs(), name);
+          assertEquals(List.of("America/Los_Angeles"), session.zones(), name);
+          assertEquals(List.of(VarkaFamily.ZONE), session.families(), name);
+          var given = compiled(name + FIELDS + ", 'Asia/Kathmandu')");
+          assertEquals(instant, given.outputs(), name);
+          assertEquals(List.of("Asia/Kathmandu"), given.zones(), name);
+          var utc = compiled(name + FIELDS + ", 'UTC')");
+          assertEquals(List.of(local), utc.outputs(), name);
+          assertEquals(List.of(), utc.zones(), name);
+          var fixed = compiled(name + FIELDS + ", '+01:00')");
+          assertEquals(List.of(), fixed.zones(), name);
+          assertEquals(List.of(86_400_000_000L, 60_000_000L, -3_600_000_000L),
+              fixed.longLiterals(), name);
+        });
+    // Every mix of literal and column fields has a range, which the zone's node asks for.
+    for (String fields : List.of("2021, mo, 1, 0, 0, 0", "y, 1, 1, h, 0, s", "2021, 6, 1, h, mi, 0",
+        "2021, 6, 1, 0, 0, s", "2021, 6, 1, 12, mi, 60")) {
+      compiled("make_timestamp(" + fields + ")");
+    }
+    String call = "make_timestamp" + FIELDS + ")";
+    assertEquals(VarkaFamily.ZONE.offReason(), reason(call, Set.of(VarkaFamily.ZONE), false));
+    assertEquals(null, reason(call, Set.of(VarkaFamily.TIME), false));
+  }
+
+  @Test
+  @DisplayName("a TIMESTAMP form of a zone column, a null zone, an id of no zone or a wrong "
+      + "literal field, and on a host of two long lanes, declines by name")
+  void zonedDeclinesByName() {
+    var want = Map.of(
+        "make_timestamp" + FIELDS + ", z)", VarkaZoneCompiler.ZONE_COLUMN_REASON,
+        "try_make_timestamp" + FIELDS + ", CAST(NULL AS STRING))",
+        VarkaZoneCompiler.NULL_ZONE_REASON,
+        "make_timestamp_ltz" + FIELDS + ", 'Nowhere/Land')",
+        VarkaZoneCompiler.unresolvedReason("Nowhere/Land"),
+        "try_make_timestamp_ltz(y, 13, dd, h, mi, s)",
+        VarkaMakeTimestampCompiler.LITERAL_FIELD_REASON);
+    want.forEach((sql, reason) -> assertEquals(reason, reason(sql, Set.of(), false), sql));
+    for (String zone : List.of("UTC", "+01:00", "America/Los_Angeles")) {
+      String sql = "make_timestamp" + FIELDS + ", '" + zone + "')";
+      assertEquals(VarkaKernelPlan.TWO_LANE_FIELDS_MAKE_REASON, reason(sql, Set.of(), true), sql);
+    }
   }
 }

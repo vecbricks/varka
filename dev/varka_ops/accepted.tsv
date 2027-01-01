@@ -27,7 +27,7 @@
 # own; the owner merges it. It needs no option matrix.
 skips	guardDayProducers=false:-	lead	11	2027-03-31	by design: the suites test the guard this turns off
 skips	checkIntOverflow=false:-	lead	171	2027-03-31	by design: with the overflow check off a lane wraps
-skips	guardUnderArm=false:-	lead	31	2027-03-31	by design: off, a guard condemns from the untaken arm too
+skips	guardUnderArm=false:-	lead	33	2027-03-31	by design: off, a guard condemns from the untaken arm too
 skips	methodByteBudget=0:-	lead	58	2027-03-31	by design: off, the emitter caps a kernel at 64 distinct ops
 skips	driverOutputTable=false:-	lead	13	2027-03-31	by design: the unrolled driver is the reference form and is larger
 skips	splitDriver=false:-	lead	5	2027-03-31	by design: without the split a wide driver is over its ceiling
@@ -81,7 +81,7 @@ skips	lanesOverride=2,decimalRemainderTwoLane=true:-	lead	47	2027-03-31	by desig
 skips	lanesOverride=2,decimalRemainderTwoLane=true:359	lead	92	2027-03-31	by design: the chain is past the cap of 16 levels at two long lanes, so the shape declines
 skips	lanesOverride=2,decimalRemainderTwoLane=true:363	lead	20	2027-03-31	by design: the chain is past the cap of 16 levels at two long lanes, so the shape declines
 skips	checkIntOverflow=false:809	lead	14	2027-03-31	by design: with the overflow check off a lane wraps
-skips	zoneForm=ONE:-	lead	103	2027-03-31	by design: one offset a batch declines a batch that spans a change of offset
+skips	zoneForm=ONE:-	lead	115	2027-03-31	by design: one offset a batch declines a batch that spans a change of offset
 skips	zoneForm=STEPS_2:-	lead	5	2027-03-31	by design: two steps a batch decline a batch that spans more than two changes of offset
 flaky	VarkaWarmupEndToEndSuite	lead	1	2027-02-10	C2 compile order on a four-core 256-bit host; m10/SCOPE.md item 103
 flaky	VarkaNeverSlowerWarmupSuite	lead	1	2027-02-10	C2 compile order on a four-core 256-bit host; m10/SCOPE.md item 103

@@ -36,6 +36,7 @@ import org.apache.spark.sql.catalyst.expressions.Expression;
 import org.apache.spark.sql.catalyst.expressions.FromUTCTimestamp;
 import org.apache.spark.sql.catalyst.expressions.Hour;
 import org.apache.spark.sql.catalyst.expressions.Literal;
+import org.apache.spark.sql.catalyst.expressions.MakeTimestamp;
 import org.apache.spark.sql.catalyst.expressions.Minute;
 import org.apache.spark.sql.catalyst.expressions.MonthsBetween;
 import org.apache.spark.sql.catalyst.expressions.Second;
@@ -104,9 +105,10 @@ import org.apache.spark.unsafe.types.UTF8String;
  * microseconds of a local time taken for those of an instant, or the other way. {@code
  * convert_timezone} is both, from one zone it is given to another ({@link #convertedTimezone}).
  * {@code date_trunc} is both in one zone, with the local time cut down between ({@link
- * #truncated}). {@code make_timestamp} of a date and a time is the way back alone, from the local
- * time that the two make ({@link #madeOfDateAndTime}). {@code time_bucket} reads a zone only for a
- * width of a day or more ({@link #zonedBucket}), or of months ({@link #zonedMonthBucket}).
+ * #truncated}). {@code make_timestamp} is the way back alone, from the local time that a date and
+ * a time make ({@link #madeOfDateAndTime}) or six fields ({@link #madeOfFields}). {@code
+ * time_bucket} reads a zone only for a width of a day or more ({@link #zonedBucket}), or of months
+ * ({@link #zonedMonthBucket}).
  */
 final class VarkaZoneCompiler {
 
@@ -317,6 +319,8 @@ final class VarkaZoneCompiler {
           () -> zonedMonthBucket(b, inputs, literals, sink);
       case StaticInvoke si when isMakeTimestamp(si) ->
           () -> madeOfDateAndTime(si, si.arguments().apply(2), inputs, literals, sink);
+      case MakeTimestamp m when VarkaTypes.isLtz(m.dataType()) ->
+          () -> madeOfFields(m, inputs, literals, sink);
       case TimestampAddInterval a when a.start().dataType() instanceof TimestampType
           && a.interval().dataType() instanceof DayTimeIntervalType ->
           () -> zonedPlusInterval(a, inputs, literals, sink);
@@ -849,6 +853,22 @@ final class VarkaZoneCompiler {
         VarkaTimeCompiler.makeTimestampNtz(si, "make_timestamp", args.get(0), args.get(1),
             TWO_LANE_MAKE_REASON, inputs, literals, sink)
             .flatMap(local -> toInstant(si, Option.apply(zone), local, Resolve.EARLIER, sink)));
+  }
+
+  /**
+   * {@code make_timestamp} of six fields where its type is {@code TIMESTAMP}: the local time {@link
+   * VarkaMakeTimestampCompiler#localMicros} makes of them, and its instant by the rule of {@link
+   * #madeOfDateAndTime}. Spark rolls 60 seconds into the next minute on the clock before it reads
+   * the zone, and the local time here is past that step too.
+   */
+  private static Optional<VarkaVectorIR> madeOfFields(MakeTimestamp m, VarkaSlotTable inputs,
+      VarkaSlotTable literals, DeclineSink sink) {
+    Option<String> session = m.timeZoneId();
+    Optional<Option<String>> zone = m.timezone().isEmpty() ? Optional.of(session)
+        : literalZone(m, m.timezone().get(), sink).map(Option::apply);
+    return zone.flatMap(id ->
+        VarkaMakeTimestampCompiler.localMicros(m, inputs, literals, sink)
+            .flatMap(local -> toInstant(m, id, local, Resolve.EARLIER, sink)));
   }
 
   /**

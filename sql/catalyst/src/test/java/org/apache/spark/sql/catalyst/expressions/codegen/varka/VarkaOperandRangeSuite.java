@@ -39,6 +39,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.IfElse;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.Least;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChronoNodes.AddMonths;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChronoNodes.MakeDate;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChronoNodes.Month;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChronoNodes.TruncDate;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChronoNodes.Year;
@@ -57,6 +58,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.Bit
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.IntArith;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.IntNeg;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.ColumnRef;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.DecimalColumn;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.LiteralSlot;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.NullValue;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaOperandRange.State;
@@ -782,7 +784,7 @@ public final class VarkaOperandRangeSuite {
         return leaf();
       }
       int d = depth - 1;
-      return switch (random.nextInt(19)) {
+      return switch (random.nextInt(20)) {
         case 0 -> new IntArith(IntOp.ADD, mode(), tree(d), tree(d));
         case 1 -> new IntArith(IntOp.SUB, mode(), tree(d), tree(d));
         // The reference has no checked long multiply.
@@ -820,6 +822,8 @@ public final class VarkaOperandRangeSuite {
           literals.addAll(List.of(13L, 63L, 1 - ODD, DAY));
           yield timeOfDay(tree(d), at);
         }
+        // Held to a part of a day; a FAIL guard would decline what the reference answers.
+        case 18 -> new GuardedRange(tree(d), 0, random.nextLong(DAY + 1), Overflow.NULL);
         default -> {
           var y = new BitOp(BitOpKind.SHR, tree(d), literal(13));
           var down = new BitOp(BitOpKind.AND, new BitOp(BitOpKind.SHR, y, literal(63)),
@@ -899,6 +903,55 @@ public final class VarkaOperandRangeSuite {
         new GuardedRange(new WidenLane(C, LaneType.LONG), -LAST_DAY, LAST_DAY), lit(0)), DAY);
     assertLive(-719_162 * DAY, 20_000 * DAY, ask(midnight, null, null, iv(-719_162, 20_000)));
     assertEquals(State.UNKNOWN, ask(midnight, null, null, iv(0, LAST_DAY + 1)).state());
+  }
+
+  @Test
+  @DisplayName("the dates of a range of years are from the first day of the first to the last of "
+      + "the last, whatever the months and the days, and can be null where no year is")
+  void datesMadeOfYears() {
+    var month = new ColumnRef(3, LaneType.INT);
+    var day = new ColumnRef(4, LaneType.INT);
+    for (boolean failOnError : new boolean[] {true, false}) {
+      var dates = new MakeDate(C, month, day, failOnError);
+      var program = compile(dates);
+      assertEquals(1, program.columns());
+      assertLive(LocalDate.parse("2023-01-01").toEpochDay(),
+          LocalDate.parse("2024-12-31").toEpochDay(), ask(program, null, null, iv(2023, 2024)));
+      long last = LocalDate.of(VarkaChrono.MAKE_DATE_MAX_YEAR, 12, 31).toEpochDay();
+      assertLive(0, last, ask(program, null, null, iv(1970, Integer.MAX_VALUE)));
+      assertLive(LocalDate.of(VarkaChrono.MAKE_DATE_MIN_YEAR, 1, 1).toEpochDay(), -1,
+          ask(program, null, null, iv(Integer.MIN_VALUE, 1969)));
+      assertEquals(State.UNKNOWN, ask(program, null, null,
+          iv(VarkaChrono.MAKE_DATE_MAX_YEAR + 1, Integer.MAX_VALUE)).state());
+      assertEquals(State.EMPTY, ask(program, null, null, null).state());
+      // No year is null and a month may be, so the literal is in the range of the greatest.
+      var greatest = compile(new Greatest(dates, new LiteralSlot(0, LaneType.INT)), -5);
+      assertLive(-5, LocalDate.parse("2023-12-31").toEpochDay(),
+          ask(greatest, new boolean[3], new long[][] {null, null, iv(2023, 2023)}));
+    }
+  }
+
+  @Test
+  @DisplayName("a guard to a part of a day answers with its own ends, over a decimal column too, "
+      + "and a wider one has its child's range")
+  void guardsToAPartOfADay() {
+    var seconds = new DecimalColumn(0, 16);
+    for (Overflow mode : List.of(Overflow.FAIL, Overflow.NULL)) {
+      var program = compile(new GuardedRange(seconds, 0, 60_000_000, mode));
+      assertEquals(0, program.columns());
+      assertLive(0, 60_000_000, ask(program));
+      assertLive(0, DAY, ask(compile(new GuardedRange(A, 0, DAY, mode)), iv(-5, 5)));
+      assertLive(-5, 5, ask(compile(new GuardedRange(A, 0, DAY + 1, mode)), iv(-5, 5)));
+      assertLive(-5, 5, ask(compile(new GuardedRange(A, -1, DAY, mode)), iv(-5, 5)));
+      assertEquals("DecimalColumn/LONG",
+          VarkaOperandRange.unsupported(new GuardedRange(seconds, 0, DAY + 1, mode)));
+    }
+    // No batch tells a guard with its own ends whether its column has a null, so the literal
+    // stays in the range of the greatest; the guard above zero has the column's nulls.
+    var greatest = compile(new Greatest(new GuardedRange(A, 10, 20), lit(0)), 15);
+    assertLive(15, 20, ask(greatest, new boolean[1], new long[][] {iv(10, 20)}));
+    var held = compile(new Greatest(new GuardedRange(A, 0, 20), lit(0)), -15);
+    assertLive(-15, 20, ask(held, new boolean[1], new long[][] {iv(10, 20)}));
   }
 
   @Test
