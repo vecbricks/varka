@@ -19,6 +19,7 @@ package org.apache.spark.sql.execution.benchmark;
 import java.util.List;
 import java.util.Map;
 
+import org.apache.spark.sql.execution.VarkaSessionEmit;
 import org.apache.spark.sql.internal.SQLConf;
 
 /**
@@ -60,6 +61,11 @@ public class VarkaTimestampNanosFieldsBaselineBenchmark extends VarkaTimestampBa
 
   /** The table's view name. */
   static final String VIEW = "varka_ts_nanos_fields";
+
+  /** The forms that {@link #declinesMinute} leaves to the row path, by title. */
+  private static final List<String> MINUTES = List.of(
+      "TIMESTAMP_LTZ(9) extract(MINUTE FROM ts), ", "TIMESTAMP_LTZ(9) second(ts), ",
+      "TIMESTAMP_NTZ twin second(ntz), ");
 
   /**
    * Every form, with how much of it the Varka session fuses and, for a lead form, the
@@ -113,5 +119,12 @@ public class VarkaTimestampNanosFieldsBaselineBenchmark extends VarkaTimestampBa
   @Override
   List<Timed> timed(boolean declinesLongConditions) {
     return refusing(grid(VIEW, forms()), declinesLongConditions);
+  }
+
+  @Override
+  List<Timed> timed(VarkaSessionEmit emit) {
+    List<Timed> all = super.timed(emit);
+    return declinesMinute(emit)
+        ? refusing(all, t -> MINUTES.stream().anyMatch(t.title()::startsWith)) : all;
   }
 }

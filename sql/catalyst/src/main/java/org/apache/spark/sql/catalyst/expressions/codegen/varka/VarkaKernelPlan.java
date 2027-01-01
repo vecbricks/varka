@@ -325,6 +325,32 @@ public final class VarkaKernelPlan {
       + "slower than the row path there (VARKA-790)";
 
   /**
+   * The refusal of {@code minute} and {@code second} of a timestamp at two long lanes or fewer on a
+   * host whose long-to-double conversions fall back, one without AVX512DQ, where the long division
+   * keeps its mask ({@link VarkaEmitOptions#halfFirstAtTwoLanes}): at one lane, or by an explicit
+   * {@code longDivide}. The kernel divides by a long constant three times, by the day, by the unit
+   * and by sixty, and with the mask took 84 to 87 ns a row against 58 to 60 of the row path
+   * (VARKA-668). {@code hour} divides twice, took 60 ns and stays.
+   */
+  public static final String TWO_LANE_MINUTE_REASON = "minute or second of a timestamp, on an x86 "
+      + "host whose 64-bit species have two lanes or fewer and whose long-to-double conversions "
+      + "fall back (no AVX512DQ), where the long division keeps its mask: the fused form divides "
+      + "by a long constant three times, and that form ran slower than the row path there "
+      + "(VARKA-668)";
+
+  /**
+   * The refusal of {@code minute} and {@code second} of a {@code TIMESTAMP} in a time zone of one
+   * offset other than zero, on the host of {@link #TWO_LANE_FRACTION_REASON}. The guard of the sum
+   * with the offset is a mask. {@code hour}, which divides once less, took 67 and 69 ns a row
+   * there over nulls against 61 and 64 of the row path; these two were not timed (VARKA-699).
+   */
+  public static final String TWO_LANE_FIXED_ZONE_MINUTE_REASON = "minute or second of a TIMESTAMP "
+      + "in a time zone of one offset other than zero, on an x86 host whose 64-bit species have "
+      + "two lanes or fewer and whose long-to-double conversions fall back (no AVX512DQ): the sum "
+      + "with the offset is guarded by a mask, which C2 does not lower there, and no run has "
+      + "shown the fused form faster than the row path (VARKA-699)";
+
+  /**
    * The refusal of {@code extract(SECOND)} of a {@code TIMESTAMP} or a {@code TIMESTAMP_NTZ} at two
    * long lanes on a host whose long-to-double conversions fall back, one without AVX512DQ. Its
    * {@code DECIMAL(8, 6)} is stored by rearranges of two vectors, which C2 does not lower there.

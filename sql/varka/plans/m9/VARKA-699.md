@@ -294,7 +294,7 @@ kind of kernel does until part m, and after:
 | :--- | :--- | :--- |
 | loads, stores, the cast to microseconds, the hashes | no mask: as at other widths | the same |
 | the conversions | fuse, with the division's mask in Java | no mask, after part n |
-| `hour`, `extract(SECOND)` | as the microsecond type's: they fuse, with the division's mask in Java. `minute` and `second` declined without AVX512DQ | no mask: `hour`, `minute` and `second` fuse (5.14) |
+| `hour`, `extract(SECOND)` | as the microsecond type's: they fuse, with the division's mask in Java. `minute` and `second` declined without AVX512DQ | no mask: `hour`, `minute` and `second` fuse, the last two not under a fixed offset (5.14) |
 | a filter over nanosecond columns | refused by the rule that exists, `TWO_LANE_CONDITION` | comparisons as sign words and null tests as bitmap words: fuses under `nanosTwoLanes=SIGN` |
 | `greatest`, `least`, `IF` and `CASE` | fuse, with masks in Java, as the microsecond timestamps' do | a comparison's sign picks by `and` and `xor` |
 | anything with a window guard | the entry declines at compile, with a reason that names this row | the window's sign form of `VARKA-662.md` 4.3 |
@@ -786,7 +786,10 @@ form wins. An x86 session at 128 bits without AVX512DQ has the unknown level, so
 
 - **AVX2 at 256 bits** would be one constant, `AUTO_HALF_FIRST_MAX_LANES`, 2 to 4. No run has timed
   `HALF_FIRST` there. On Arm the one run drew a Neoverse V3, which has no run with `CORRECTED`.
-- **One long lane,** which takes `-XX:MaxVectorSize=8`, bakes no count and keeps `CORRECTED`.
+- **One long lane,** which takes `-XX:MaxVectorSize=8`, bakes no count and keeps `CORRECTED`. So
+  `minute` and `second` of a timestamp still decline there, as under an explicit `CORRECTED`, by
+  `TWO_LANE_MINUTE_REASON`. The compiler asks `halfFirstAtTwoLanes` of the width that the plan
+  carries, not of its own JVM's, so that the driver and the executors decline alike.
 
 *What the division's masks had sent to the row path.* All are for an x86 host of two long lanes
 without AVX512DQ. A kept decline is settled by one run of the class named, with
@@ -795,6 +798,7 @@ without AVX512DQ. A kept decline is settled by one run of the class named, with
 | declined | its reason now | so | the run |
 | :--- | :--- | :--- | :--- |
 | `minute`, `second` of a timestamp, those of 7 to 9 digits too | gone: the steps of `hour`, which won, and the division by 60 that `minute` of a `TIME` has | lifted, by that inference | `VarkaTimestampFieldsBaselineBenchmark`, `VarkaTimestampNanosFieldsBaselineBenchmark`, the refusal on |
+| the same of a `TIMESTAMP` in a zone of one offset other than zero | the guard of the sum is a mask, with which `hour` loses over nulls | kept, never timed with `HALF_FIRST` | `VarkaTimestampFieldsBaselineBenchmark`, its sections under `+01:00` |
 | `time_bucket` by a part of a day or whole days | half gone: a checked difference, whose test is a mask, stays | kept | `VarkaTimestampFieldsBaselineBenchmark`, `VarkaTimestampNtzArithmeticBaselineBenchmark` |
 | `time_bucket` by months from an origin with a time of day; `date_trunc` under a day | the measurement was `time_bucket`'s | kept | no section of the first; `VarkaTimestampZoneFunctionsBaselineBenchmark` has `HOUR` |
 | `unix_seconds`, `unix_millis` | gone | kept, never timed | `VarkaTimestampBaselineBenchmark` |
@@ -818,8 +822,10 @@ default makes needless. That of 7 to 9 digits still fuses, and no run has timed 
 - **`+01:00`.** `VarkaZoneCompiler.plusMicros` puts a `GuardedRange` under the sum, which refuses a
   value within a day of a long's ends. Its test is a mask. The guard and the sum cost 29 ns without
   nulls and 51 with them, over the same field under UTC. It needs the guard by sign of the branch
-  `varka-689m-maskless-guards`. Until then `minute` and `second` under `+01:00` may
-  lose about a tenth over nulls, as `hour` does.
+  `varka-689m-maskless-guards`. `hour` stays, as it gains without nulls. `minute` and `second`
+  divide once more and were not timed, so they decline by `TWO_LANE_FIXED_ZONE_MINUTE_REASON`. The
+  run that would lift it is `VarkaTimestampFieldsBaselineBenchmark` with the two flags above, if
+  both win under `+01:00` with nulls and without.
 
 *What a faster form would change.* `vechrono` measures clock fields made with no divide, conversion
 or mask (`ClockForms`, on its branch `vechrono-clock-halves`): products of 32-bit halves, or one

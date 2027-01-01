@@ -352,8 +352,9 @@ has `minute(ntz)` at 83.6 ns a row and `second(ntz)` at 86.8, 0.7 times the row 
 and the same with nulls. They now decline by `TWO_LANE_MINUTE_REASON` on an x86 host of two 64-bit
 lanes without AVX512DQ, over a `TIMESTAMP_NTZ` and over a `TIMESTAMP` in every zone.
 
-**Lifted on 1 January 2027** on `varka-699h-half-first-default`: the division that cost 20 ns has no
-mask there by default, and `extract(SECOND)`, which then still gains nothing, declines instead
+**Lifted on 1 January 2027** on `varka-699h-half-first-default`, but for a `TIMESTAMP` in a zone of
+one offset other than zero and for a host of one lane: the division that cost 20 ns has no mask at
+two lanes by default, and `extract(SECOND)`, which then still gains nothing, declines instead
 (`VARKA-699.md` 5.14). The same runs answer predictions 3 and 5 below: `datediff`, `date_add`, and
 `minute` and `second` of a `TIME` win at 128 bits, so they need no decline.
 

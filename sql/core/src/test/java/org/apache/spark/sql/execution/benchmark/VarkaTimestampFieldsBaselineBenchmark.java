@@ -67,6 +67,14 @@ public class VarkaTimestampFieldsBaselineBenchmark extends VarkaTimestampBaselin
       "TIMESTAMP_NTZ twin extract(SECOND FROM ntz), ");
 
   /**
+   * The titles of the forms that such a session leaves to the row path under {@link #FIXED}, and
+   * in every zone where its long division keeps its mask ({@link #declinesMinute}).
+   */
+  private static final List<String> MINUTES = List.of(
+      "TIMESTAMP minute(ts), ", "TIMESTAMP second(ts), ",
+      "TIMESTAMP_NTZ twin minute(ntz), ", "TIMESTAMP_NTZ twin second(ntz), ");
+
+  /**
    * Every form, with how much of it the Varka session fuses and, for a lead form, the
    * batch check of its ten-year cell. A row that fuses a form sets both in its line.
    */
@@ -144,7 +152,8 @@ public class VarkaTimestampFieldsBaselineBenchmark extends VarkaTimestampBaselin
   }
 
   /**
-   * The refusals of {@link #TWO_LANE_REFUSED}, which depend on the session's level too; and the
+   * The refusals of {@link #TWO_LANE_REFUSED} and {@link #MINUTES}, which depend on the session's
+   * level too; and the
    * bucket of a month under {@link #DST}, whose tree is past the chain cap where a long vector has
    * two lanes, whether the session refuses such hosts' conditions or not.
    */
@@ -155,7 +164,12 @@ public class VarkaTimestampFieldsBaselineBenchmark extends VarkaTimestampBaselin
       all = refusing(all, t -> t.zone().equals(DST)
           && t.title().startsWith("TIMESTAMP time_bucket(INTERVAL '1' MONTH, ts), "));
     }
-    return VarkaTimestampNtzArithmeticBaselineBenchmark.declinesBucket(emit)
-        ? refusing(all, t -> TWO_LANE_REFUSED.stream().anyMatch(t.title()::startsWith)) : all;
+    if (!VarkaTimestampNtzArithmeticBaselineBenchmark.declinesBucket(emit)) {
+      return all;
+    }
+    boolean everyMinute = declinesMinute(emit);
+    return refusing(all, t -> TWO_LANE_REFUSED.stream().anyMatch(t.title()::startsWith)
+        || (everyMinute || t.zone().equals(FIXED))
+            && MINUTES.stream().anyMatch(t.title()::startsWith));
   }
 }

@@ -425,9 +425,11 @@ final class VarkaTimeCompiler {
       case Hour h when VarkaTypes.isNtz(h.child().dataType()) ->
           () -> longOperand(h.child(), inputs, literals, sink).map(t -> hourOfLocal(t, sink));
       case Minute m when VarkaTypes.isNtz(m.child().dataType()) ->
-          () -> longOperand(m.child(), inputs, literals, sink).map(t -> minuteOfLocal(t, sink));
+          () -> declinesMinute(sink) ? sink.decline(VarkaKernelPlan.TWO_LANE_MINUTE_REASON, m)
+              : longOperand(m.child(), inputs, literals, sink).map(t -> minuteOfLocal(t, sink));
       case Second s when VarkaTypes.isNtz(s.child().dataType()) ->
-          () -> longOperand(s.child(), inputs, literals, sink).map(t -> secondOfLocal(t, sink));
+          () -> declinesMinute(sink) ? sink.decline(VarkaKernelPlan.TWO_LANE_MINUTE_REASON, s)
+              : longOperand(s.child(), inputs, literals, sink).map(t -> secondOfLocal(t, sink));
       // The decimal compiler lowers it, as an output or a decimal operand, without passing here.
       case SecondWithFraction s when VarkaTypes.isNtz(s.child().dataType()) ->
           () -> sink.decline(VarkaZoneCompiler.FRACTION_REASON, s);
@@ -873,6 +875,15 @@ final class VarkaTimeCompiler {
    */
   static boolean conversionsFallBack(DeclineSink sink) {
     return sink.options().convertsFallBack() || sink.options().levelUnknown();
+  }
+
+  /**
+   * Whether {@code minute} and {@code second} of a timestamp decline in every time zone on this
+   * host, by {@link VarkaKernelPlan#TWO_LANE_MINUTE_REASON}.
+   */
+  static boolean declinesMinute(DeclineSink sink) {
+    return sink.declinesTwoLaneChecks() && conversionsFallBack(sink)
+        && !sink.options().halfFirstAtTwoLanes();
   }
 
   /**

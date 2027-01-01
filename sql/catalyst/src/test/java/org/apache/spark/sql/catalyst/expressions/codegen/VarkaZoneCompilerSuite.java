@@ -2401,35 +2401,73 @@ public final class VarkaZoneCompilerSuite {
 
   @Test
   @DisplayName("on a host of two long lanes without AVX512DQ the fractional second of either "
-      + "timestamp declines in every zone, and hour, minute, second and a host with it do not")
+      + "timestamp declines in every zone, and the minute and second of a TIMESTAMP in a zone of "
+      + "one offset other than zero; hour and a host with AVX512DQ decline nothing")
   void fieldsAtTwoLanes() {
-    var columns = CollectionConverters.asScala(List.of(TS, NTZ)).toSeq();
-    // The level an unresolved host has, that of AVX2 and that of AVX512DQ.
-    for (var options : List.of(VarkaMatrixRuns.BASE.withUseAVX(
-            VarkaEmitOptions.USE_AVX_UNKNOWN),
-        VarkaMatrixRuns.BASE.withUseAVX(2),
-        VarkaMatrixRuns.BASE.withUseAVX(VarkaEmitOptions.AVX512_LEVEL))) {
-      for (boolean twoLanes : new boolean[] {true, false}) {
-        var admission = new VarkaAdmission(Set.of(), twoLanes);
-        boolean refused = twoLanes && options.useAVX() < VarkaEmitOptions.AVX512_LEVEL;
-        for (Expression ts : List.<Expression>of(TS, NTZ)) {
-          for (String zone : List.of("UTC", "+01:00", "America/Los_Angeles")) {
-            var id = Option.apply(zone);
-            Map.<Expression, Boolean>of(new Hour(ts, id), false, new Minute(ts, id), false,
-                new Second(ts, id), false, new SecondWithFraction(ts, id), refused)
-                .forEach((field, declined) -> {
-                  Seq<NamedExpression> entry = CollectionConverters.asScala(
-                      List.of(VarkaSqlResolve.named(field, "o"))).toSeq();
-                  var declines =
-                      VarkaExpressionCompiler.declines(entry, columns, options, admission);
-                  assertEquals(declined ? VarkaKernelPlan.TWO_LANE_FRACTION_REASON : null,
-                      declines.isEmpty() ? null : declines.get(0).reason(),
-                      field + ", " + options.useAVX() + ", " + twoLanes);
-                });
+    for (boolean twoLanes : new boolean[] {true, false}) {
+      for (String zone : List.of("UTC", "+00:00", "+01:00", "Etc/GMT-5",
+          "America/Los_Angeles")) {
+        boolean moved = zone.equals("+01:00") || zone.equals("Etc/GMT-5");
+        // The level an unresolved host has, that of AVX2 and that of AVX512DQ.
+        for (int level : new int[] {VarkaEmitOptions.USE_AVX_UNKNOWN, 2,
+            VarkaEmitOptions.AVX512_LEVEL}) {
+          boolean refused = twoLanes && level < VarkaEmitOptions.AVX512_LEVEL;
+          for (Expression ts : List.<Expression>of(TS, NTZ)) {
+            checkFields(ts, zone, twoLaneFields().withUseAVX(level), twoLanes,
+                refused && moved && ts == TS
+                    ? VarkaKernelPlan.TWO_LANE_FIXED_ZONE_MINUTE_REASON : null,
+                refused ? VarkaKernelPlan.TWO_LANE_FRACTION_REASON : null);
           }
         }
       }
     }
+  }
+
+  @Test
+  @DisplayName("where the long division keeps its mask, at one long lane or by an explicit form, "
+      + "minute and second of either timestamp decline in every zone")
+  void fieldsWithTheDivisionsMask() {
+    var oneLane = twoLaneFields().withChainCapLongBits(Long.SIZE);
+    for (var options : List.of(oneLane,
+        twoLaneFields().withLongDivide(VarkaEmitOptions.LongDivide.CORRECTED))) {
+      for (Expression ts : List.<Expression>of(TS, NTZ)) {
+        for (String zone : List.of("UTC", "+01:00", "America/Los_Angeles")) {
+          checkFields(ts, zone, options, true, VarkaKernelPlan.TWO_LANE_MINUTE_REASON,
+              VarkaKernelPlan.TWO_LANE_FRACTION_REASON);
+          checkFields(ts, zone, options.withUseAVX(VarkaEmitOptions.AVX512_LEVEL), true, null,
+              null);
+        }
+      }
+    }
+    // The form with no mask by name has none at one lane either.
+    checkFields(TS, "UTC", oneLane.withLongDivide(VarkaEmitOptions.LongDivide.HALF_FIRST), true,
+        null, VarkaKernelPlan.TWO_LANE_FRACTION_REASON);
+  }
+
+  /** The options of the two tests above, each field a configuration may set at its default. */
+  private static VarkaEmitOptions twoLaneFields() {
+    return VarkaMatrixRuns.BASE.withUseAVX(2).withLongDivide(VarkaEmitOptions.LongDivide.AUTO)
+        .withValidityByWidth(true).withLanesOverride(0).withChainCapLongBits(0);
+  }
+
+  /** Holds the clock fields of {@code ts} to their reasons, null for a field that fuses. */
+  private static void checkFields(Expression ts, String zone, VarkaEmitOptions options,
+      boolean twoLanes, String minute, String fraction) {
+    var id = Option.apply(zone);
+    var columns = CollectionConverters.asScala(List.of(TS, NTZ)).toSeq();
+    var expected = new LinkedHashMap<Expression, String>();
+    expected.put(new Hour(ts, id), null);
+    expected.put(new Minute(ts, id), minute);
+    expected.put(new Second(ts, id), minute);
+    expected.put(new SecondWithFraction(ts, id), fraction);
+    expected.forEach((field, reason) -> {
+      Seq<NamedExpression> entry = CollectionConverters.asScala(
+          List.of(VarkaSqlResolve.named(field, "o"))).toSeq();
+      var declines = VarkaExpressionCompiler.declines(entry, columns, options,
+          new VarkaAdmission(Set.of(), twoLanes));
+      assertEquals(reason, declines.isEmpty() ? null : declines.get(0).reason(),
+          field + ", " + zone + ", " + options.useAVX() + ", " + twoLanes);
+    });
   }
 
   @Test

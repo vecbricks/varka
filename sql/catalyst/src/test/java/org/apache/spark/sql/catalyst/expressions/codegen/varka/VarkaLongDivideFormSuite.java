@@ -19,6 +19,7 @@ package org.apache.spark.sql.catalyst.expressions.codegen.varka;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.ArrayList;
@@ -260,6 +261,24 @@ public final class VarkaLongDivideFormSuite {
     }
     var unbaked = VarkaEmitOptions.DEFAULTS.withLanesOverride(2).withValidityByWidth(false);
     assertEquals(LongDivide.CORRECTED, VarkaDivisionLowering.longDivideForm(unbaked));
+  }
+
+  @Test
+  @Tag(VarkaSuite.PINS_DEFAULTS)
+  @DisplayName("what a two-lane host's compiler reads is the form at the width the plan carries, "
+      + "or at two lanes where it carries none, and never at this JVM's")
+  void theFormOfTheHostThatPlans() {
+    for (int level : new int[] {VarkaEmitOptions.USE_AVX_UNKNOWN, 2}) {
+      var options = VarkaEmitOptions.DEFAULTS.withUseAVX(level);
+      assertTrue(options.halfFirstAtTwoLanes());
+      assertTrue(options.withChainCapLongBits(128).halfFirstAtTwoLanes());
+      // One long lane bakes no count, as a host of -XX:MaxVectorSize=8 has.
+      var oneLane = options.withChainCapLongBits(64);
+      assertFalse(oneLane.halfFirstAtTwoLanes());
+      assertTrue(form(oneLane, LongDivide.HALF_FIRST).halfFirstAtTwoLanes());
+      assertFalse(form(options, LongDivide.CORRECTED).halfFirstAtTwoLanes());
+      assertFalse(options.withValidityByWidth(false).halfFirstAtTwoLanes());
+    }
   }
 
   /** The one column: resolving and compiling name it by its expression id, so it is one object. */

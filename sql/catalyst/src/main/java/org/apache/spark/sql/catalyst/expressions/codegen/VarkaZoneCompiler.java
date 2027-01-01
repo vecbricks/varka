@@ -253,10 +253,10 @@ final class VarkaZoneCompiler {
           () -> local(h, h.timeZoneId(), h.child(), inputs, literals, sink)
               .map(t -> VarkaTimeCompiler.hourOfLocal(t, sink));
       case Minute m when VarkaTypes.isLtz(m.child().dataType()) ->
-          () -> local(m, m.timeZoneId(), m.child(), inputs, literals, sink)
+          () -> minuteOperand(m, m.timeZoneId(), m.child(), inputs, literals, sink)
               .map(t -> VarkaTimeCompiler.minuteOfLocal(t, sink));
       case Second s when VarkaTypes.isLtz(s.child().dataType()) ->
-          () -> local(s, s.timeZoneId(), s.child(), inputs, literals, sink)
+          () -> minuteOperand(s, s.timeZoneId(), s.child(), inputs, literals, sink)
               .map(t -> VarkaTimeCompiler.secondOfLocal(t, sink));
       // The decimal compiler lowers it, as an output or a decimal operand, without passing here.
       case SecondWithFraction s when VarkaTypes.isLtz(s.child().dataType()) ->
@@ -951,6 +951,41 @@ final class VarkaZoneCompiler {
       DeclineSink sink) {
     return VarkaNodeCompiler.compileNode(operand, inputs, literals, sink)
         .flatMap(instant -> toLocal(whole, timeZoneId, instant, sink));
+  }
+
+  /**
+   * {@link #local} for {@code whole}, a {@code minute} or a {@code second}, which a host of two
+   * long lanes without AVX512DQ may leave to the row engine: in every time zone where the division
+   * keeps its mask, and else in one of a single offset other than zero, whose guard is a mask.
+   */
+  private static Optional<VarkaVectorIR> minuteOperand(
+      Expression whole,
+      Option<String> timeZoneId,
+      Expression operand,
+      VarkaSlotTable inputs,
+      VarkaSlotTable literals,
+      DeclineSink sink) {
+    if (VarkaTimeCompiler.declinesMinute(sink)) {
+      return sink.decline(VarkaKernelPlan.TWO_LANE_MINUTE_REASON, whole);
+    }
+    if (sink.declinesTwoLaneChecks() && VarkaTimeCompiler.conversionsFallBack(sink)
+        && addsFixedOffset(timeZoneId)) {
+      return sink.decline(VarkaKernelPlan.TWO_LANE_FIXED_ZONE_MINUTE_REASON, whole);
+    }
+    return local(whole, timeZoneId, operand, inputs, literals, sink);
+  }
+
+  /** Whether {@link #toLocal} adds one offset in the time zone: false where it has no such zone. */
+  private static boolean addsFixedOffset(Option<String> timeZoneId) {
+    if (timeZoneId.isEmpty()) {
+      return false;
+    }
+    try {
+      return DateTimeUtils.getZoneId(timeZoneId.get()).normalized() instanceof ZoneOffset offset
+          && offset.getTotalSeconds() != 0;
+    } catch (DateTimeException e) {
+      return false;
+    }
   }
 
   /**

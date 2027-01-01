@@ -1267,6 +1267,15 @@ public record VarkaEmitOptions(
   }
 
   /**
+   * Whether {@code longDivide} gives the form with no mask on an x86 host of two long lanes or
+   * fewer without AVX512DQ, the one these options were planned for
+   * ({@code VarkaDivisionLowering.halfFirstAtTwoLanes}).
+   */
+  public boolean halfFirstAtTwoLanes() {
+    return VarkaDivisionLowering.halfFirstAtTwoLanes(this);
+  }
+
+  /**
    * Whether this record names no {@code UseAVX} level: the defaults', an unset session's and
    * that of a host the session cannot vouch for, one whose feature list was not read or of
    * another architecture than x86 and aarch64 ({@code VarkaSessionEmit.resolve}), where the

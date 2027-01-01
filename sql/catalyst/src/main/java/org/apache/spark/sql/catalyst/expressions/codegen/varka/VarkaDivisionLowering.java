@@ -401,6 +401,20 @@ final class VarkaDivisionLowering {
   }
 
   /**
+   * Whether a host whose 64-bit masks and conversions both fall back, x86 at two long lanes or
+   * fewer without AVX512DQ, divides with no mask under {@code options}. The compiler asks it only
+   * there, to decide whether {@code minute} and {@code second} of a timestamp decline. The lanes
+   * are the planning host's, from the width the plan carries
+   * ({@link VarkaEmitOptions#pinnedLongBits}), and two where it carries none: never this JVM's own,
+   * or a driver and an executor of other widths would classify one entry differently.
+   */
+  static boolean halfFirstAtTwoLanes(VarkaEmitOptions options) {
+    int bits = options.pinnedLongBits();
+    int lanes = bits == Long.SIZE ? 1 : 2;
+    return longDivideForm(options.withLanesOverride(lanes)) == LongDivide.HALF_FIRST;
+  }
+
+  /**
    * Whether this division takes the form that corrects its rounding before the divide: at the long
    * lane, where {@link #longDivideForm} names it, for a divisor of at least 2 and
    * under {@code 2^52} in magnitude, which the proof needs. A larger divisor's quotient is zero

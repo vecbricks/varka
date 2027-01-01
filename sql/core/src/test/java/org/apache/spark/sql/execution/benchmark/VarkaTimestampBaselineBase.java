@@ -23,6 +23,7 @@ import java.util.function.Predicate;
 
 import org.apache.spark.sql.SparkSession;
 import org.apache.spark.sql.VarkaBenchmark;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaHostIsa;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaZoneTable;
 import org.apache.spark.sql.execution.VarkaSessionEmit;
@@ -329,6 +330,16 @@ public abstract class VarkaTimestampBaselineBase extends VarkaSqlBenchmarkBase {
           ? new Timed(t.zone(), t.title(), t.query(), Fusion.NONE, BatchCheck.KERNEL) : t);
     }
     return out;
+  }
+
+  /**
+   * Whether a session of {@code emit} leaves {@code minute} and {@code second} to the row path in
+   * every zone: one that leaves {@code time_bucket} to it and whose long division keeps its mask,
+   * as at one long lane.
+   */
+  static boolean declinesMinute(VarkaSessionEmit emit) {
+    return VarkaTimestampNtzArithmeticBaselineBenchmark.declinesBucket(emit)
+        && !emit.apply(VarkaEmitOptions.DEFAULTS).halfFirstAtTwoLanes();
   }
 
   /**
