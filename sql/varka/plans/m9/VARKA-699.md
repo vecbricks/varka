@@ -577,7 +577,10 @@ from the plan above, or adds to it:
   now keeps nothing outside an open call or under a probe.
 - The triples are of 12 values and a null, and three widths. The coverage table has each of the six
   forms at each precision, for each type: 36 rows, and 72 lines of `skips.tsv` for
-  `validityByWidth=false` and `lanesOverride=16`, derived from the code as part c's.
+  `validityByWidth=false` and `lanesOverride=16`, derived from the code as part c's, with two more
+  for each of two query tests, in which nothing fuses there.
+- The harness's ANSI form writes no nanosecond row in the arm of a `CASE`: some of those rows are
+  within two levels of the depth a tree with a `SMALLINT` lane may have.
 - vechrono has the form in its benchmarks alone (`NanosFormsState.choose`), not in its API. It was
   followed and not copied there.
 

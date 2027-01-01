@@ -14,7 +14,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-package org.apache.spark.sql.execution
+
 package org.apache.spark.sql.execution
 
 /** The choices between nanosecond timestamps against the row engine. */

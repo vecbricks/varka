@@ -55,6 +55,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.NanosWords;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.IfElse;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes.Compare;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes.CondConst;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes.IsNotNull;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes.IsNull;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes.Or;
@@ -77,6 +78,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Con
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IntOp;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LaneType;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Overflow;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Truth;
 import org.apache.spark.sql.catalyst.expressions.objects.StaticInvoke;
 import org.apache.spark.sql.catalyst.util.DateTimeConstants;
 import org.apache.spark.sql.catalyst.util.DateTimeUtils$;
@@ -510,13 +512,21 @@ final class VarkaNanosCompiler {
                 new IfElse(chosen, value, rest))));
   }
 
-  /** The condition of a choice, compiled once in a call of {@link #parts}. */
+  /**
+   * The condition of a choice, compiled once in a call of {@link #parts}. The probe of a decimal's
+   * null test ({@code VarkaDecimalCompiler.nullTested}) keeps no condition, so it compiles none,
+   * which would double at every level, and a constant stands in.
+   */
   private static Optional<Cond> condition(Expression predicate, VarkaSlotTable inputs,
       VarkaSlotTable literals, DeclineSink sink) {
+    if (sink.decimalProbe()) {
+      return Optional.of(new CondConst(Truth.TRUE, LaneType.LONG));
+    }
     Cond known = sink.decimalCondition(predicate);
     if (known != null) {
       return Optional.of(known);
     }
+    VarkaDecimalCompiler.CONDITIONS_COMPILED.get()[0]++;
     Optional<Cond> compiled =
         VarkaConditionCompiler.longChoiceCond(predicate, inputs, literals, sink);
     compiled.ifPresent(cond -> sink.decimalCondition(predicate, cond));

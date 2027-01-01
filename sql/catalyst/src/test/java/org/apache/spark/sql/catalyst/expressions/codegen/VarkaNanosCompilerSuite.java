@@ -608,9 +608,21 @@ public final class VarkaNanosCompilerSuite {
     }
     var inputs = new VarkaSlotTable();
     var e = VarkaSqlResolve.bind(parse(sql, columns), columns);
-    assertTimeoutPreemptively(Duration.ofSeconds(60), () -> assertTrue(VarkaNanosCompiler.parts(
-        e, inputs, new VarkaSlotTable(), sink(NTZ9)).isPresent()));
+    assertTimeoutPreemptively(Duration.ofSeconds(60), () -> {
+      VarkaExpressionCompiler.decimalConditionsCompiledForTesting();
+      assertTrue(VarkaNanosCompiler.parts(
+          e, inputs, new VarkaSlotTable(), sink(NTZ9)).isPresent());
+      assertEquals(24, VarkaExpressionCompiler.decimalConditionsCompiledForTesting());
+    });
     assertEquals(4, inputs.size());
+    // A null test of the seconds reads them once for their declines alone, and then has no form.
+    var seconds = VarkaSqlResolve.bind(
+        parse("extract(SECOND FROM " + sql + ")", columns), columns);
+    assertTimeoutPreemptively(Duration.ofSeconds(60), () -> {
+      assertTrue(VarkaDecimalCompiler.nullTested(
+          seconds, new VarkaSlotTable(), new VarkaSlotTable(), sink(NTZ9)).isEmpty());
+      assertEquals(0, VarkaExpressionCompiler.decimalConditionsCompiledForTesting());
+    });
   }
 
   @Test
