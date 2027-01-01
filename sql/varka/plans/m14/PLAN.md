@@ -31,7 +31,8 @@ Words used below:
 
 **Can Varka turn text into typed values, and dates and times into text, several at once, with
 exactly Spark's answer?** Today no kernel reads a string as a value, and none writes one. An output
-or a filter over `CAST(s AS DATE)` or `date_format(ts, 'yyyy-MM')` is left to Spark.
+or a filter over `CAST(s AS DATE)` is left to Spark, and so is an output of `date_format(ts,
+'yyyy-MM')`.
 
 **The owner's decisions** of 1 January 2027 are in section 8: casts, related functions and the
 datetime formatter; all parsers in vechrono; nothing before the milestone opens; after milestone 13.
@@ -309,7 +310,8 @@ before the point the product is below `10^18`. A longer text is odd, and Spark s
 which byte stands where a separator does, and where each field is moved before the arithmetic. So
 the pattern is data, and one kernel serves them all. `to_number` has the same shape seen from the
 right: in `$9,999D99`, where `D` is the point, the point, the commas and the sign stand at fixed
-places counted from the end.
+places counted from the end, when the text has every digit after the point and the sign that the
+format allows. A text without them is right for Spark too, and is odd here.
 
 ### 3.5 The library first
 
