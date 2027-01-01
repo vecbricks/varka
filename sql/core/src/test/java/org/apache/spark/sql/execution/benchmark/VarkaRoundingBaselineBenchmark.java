@@ -89,7 +89,7 @@ import org.apache.spark.sql.internal.SQLConf;
  * {@code factorial(k)} (344b), at both densities; {@code round(f, 1)} is unlisted until its
  * narrowing lands. At two long lanes a session that declines two-lane checks unlists {@code
  * floor} and {@code ceil} over {@code x}, {@code xw} and {@code xwf}, which then read the row
- * path (VARKA-796).
+ * path (VARKA-796), and {@code factorial} with them (VARKA-689).
  * A row that fuses a section lists it, so that its fusion cannot turn a baseline section into a
  * fused one unnoticed. A listed section must also run every batch as a kernel
  * ({@link VarkaSqlBenchmarkBase#requireKernel}).
@@ -269,8 +269,9 @@ public class VarkaRoundingBaselineBenchmark extends VarkaSqlBenchmarkBase {
    * {@code xwf} under ANSI; and after them row 346's sections at each density, so that the order
    * of the sections the committed results already hold is unchanged. A session that declines
    * two-lane checks ({@code declinesTwoLane}) leaves {@code floor} and {@code ceil} of a
-   * {@code DOUBLE}, over {@code x}, {@code xw} and {@code xwf}, to the row path (VARKA-796), so
-   * those sections are unlisted there; {@code floor(i)} stays listed.
+   * {@code DOUBLE}, over {@code x}, {@code xw} and {@code xwf}, to the row path (VARKA-796), and
+   * {@code factorial} (VARKA-689), so those sections are unlisted there; {@code floor(i)} stays
+   * listed.
    */
   static List<Section> sections(boolean declinesTwoLane) {
     List<Section> out = new ArrayList<>();
@@ -305,7 +306,8 @@ public class VarkaRoundingBaselineBenchmark extends VarkaSqlBenchmarkBase {
           "SELECT round(" + l + ", -3)" + from,
           ansi, true, "BIGINT", nullInputs, NullRule.INPUT, false));
       out.add(new Section("INT factorial(k)" + density, "SELECT factorial(" + k + ")" + from,
-          Map.of(), true, "BIGINT", nullInputs, NullRule.INPUT_OR_OUTSIDE_FACTORIAL, false));
+          Map.of(), !declinesTwoLane, "BIGINT", nullInputs, NullRule.INPUT_OR_OUTSIDE_FACTORIAL,
+          false));
       out.add(new Section("DOUBLE width_bucket(x, lo, hi, 10)" + density,
           "SELECT width_bucket(" + x + ", " + BUCKET_BOUNDS + ")" + from,
           Map.of(), false, "BIGINT", nullInputs, NullRule.INPUT_OR_NAN, false));
@@ -355,8 +357,8 @@ public class VarkaRoundingBaselineBenchmark extends VarkaSqlBenchmarkBase {
         session.sql(tableSql(NUM_ROWS)).createOrReplaceTempView(VIEW);
         VarkaArrowSessions.cache(session, VIEW);
       }
-      // The two-lane refusal as the Varka session resolves it: floor and ceil of a DOUBLE decline
-      // at two long lanes and stay on the row path there (VARKA-796).
+      // The two-lane refusal as the Varka session resolves it: floor and ceil of a DOUBLE, and
+      // factorial, decline at two long lanes and stay on the row path there (VARKA-796, VARKA-689).
       boolean declines = VarkaSessionEmit.of(varka.sessionState().conf())
           .declineTwoLaneConditions();
       for (Section s : sections(declines)) {

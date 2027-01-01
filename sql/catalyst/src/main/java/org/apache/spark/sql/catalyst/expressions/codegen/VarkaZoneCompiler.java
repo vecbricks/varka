@@ -143,6 +143,10 @@ final class VarkaZoneCompiler {
       + " fewer and whose long-to-double conversions fall back (no AVX512DQ): the kernel divides by"
       + " a long constant twice, the form of time_bucket that ran slower than the row path there"
       + " (VARKA-790)";
+  static final String TWO_LANE_DAY_CUT_REASON =
+      "date_trunc to a day in a time zone of one offset, on an x86 host whose 64-bit species have"
+      + " two lanes or fewer: each of its sums is checked by a long-lane mask, which C2 does not"
+      + " lower there, and it ran slower than the row path there (VARKA-689)";
   static final String TWO_LANE_TIME_TRUNCATE_REASON =
       "a TIMESTAMP cast to a TIME below microsecond precision, on an x86 host whose 64-bit species"
       + " have two lanes or fewer: the kernel divides by a long constant to truncate, as the cast"
@@ -485,7 +489,7 @@ final class VarkaZoneCompiler {
   }
 
   /** Whether {@code timeZoneId} is a zone whose offset never changes. */
-  private static boolean hasOneOffset(Option<String> timeZoneId) {
+  static boolean hasOneOffset(Option<String> timeZoneId) {
     try {
       return timeZoneId.isDefined()
           && DateTimeUtils.getZoneId(timeZoneId.get()).normalized() instanceof ZoneOffset;
@@ -916,6 +920,14 @@ final class VarkaZoneCompiler {
         && level < DateTimeUtils$.MODULE$.TRUNC_TO_DAY()
         && sink.declinesTwoLaneChecks() && VarkaTimeCompiler.conversionsFallBack(sink)) {
       return sink.decline(TWO_LANE_CUT_REASON, t);
+    }
+    // In a zone with changes the way back to an instant declines by its own reason. The first word
+    // of a nanosecond timestamp keeps its kernel, timed ahead of the row path in UTC.
+    if (level == DateTimeUtils$.MODULE$.TRUNC_TO_DAY() && sink.declinesTwoLaneChecks()
+        && hasOneOffset(t.timeZoneId())
+        && CollectionConverters.asJava(t.timestamp().children()).stream()
+            .noneMatch(c -> VarkaTypes.isNanos(c.dataType()))) {
+      return sink.decline(TWO_LANE_DAY_CUT_REASON, t);
     }
     return VarkaNodeCompiler.compileNode(t.timestamp(), inputs, literals, sink).flatMap(instant ->
         instant.laneType() != LaneType.LONG

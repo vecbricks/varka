@@ -159,8 +159,13 @@ class VarkaDayTimeIntervalBaselineQueriesSuite extends QueryTest with VarkaShare
           "extract(HOUR FROM dt)", "extract DAY, HOUR, MINUTE and SECOND together") ++ made ++
         Seq("CAST(dt AS INTERVAL HOUR)")
       def density(d: String): Seq[(String, String)] = projections.map(p => (s"$p, $d", "WHOLE"))
+      // Of the four fields the refusal leaves the seconds to the row path (VARKA-689).
+      val fields = "extract DAY, HOUR, MINUTE and SECOND together"
       def refusedDensity(d: String): Seq[(String, String)] =
         density(d).filterNot { case (title, _) => declined.exists(c => title == s"$c, $d") }
+          .map { case (title, fusion) =>
+            (title, if (title == s"$fields, $d") "PARTIAL" else fusion)
+          }
       val blend = "CASE WHEN dt > dt2 THEN dt ELSE dt2 END, control, fuses at both widths"
       assert(fused(sections) === density("no nulls") ++ Seq(
         ("filter dt > dt2, control, fuses today, no nulls", "WHOLE"),

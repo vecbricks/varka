@@ -525,6 +525,30 @@ public final class VarkaKernelPlan {
       + "LEGACY and 0.2 times under ANSI (VARKA-796)";
 
   /**
+   * The refusal of {@code %}, {@code mod}, {@code pmod} and {@code try_mod} of two {@code DOUBLE}
+   * or two {@code FLOAT} values at two long lanes (VARKA-689): a {@code FLOAT} pair is widened to
+   * the double lane, where the remainder's steps are masks.
+   */
+  public static final String TWO_LANE_FLOATING_REMAINDER_REASON = "a remainder of two floating "
+      + "values, on an x86 host whose 64-bit species have two lanes or fewer: its steps are "
+      + "compares and blends of double-lane masks, which C2 does not lower there, and it ran "
+      + "slower than the row path there (VARKA-689)";
+
+  /** The refusal of {@code factorial} at two long lanes (VARKA-689): its table is 20 blends. */
+  public static final String TWO_LANE_FACTORIAL_REASON = "factorial on an x86 host whose 64-bit "
+      + "species have two lanes or fewer: its table is a tree of long-lane compares and blends, "
+      + "which C2 does not lower there, and it ran slower than the row path there (VARKA-689)";
+
+  /**
+   * The refusal of {@code asinh} and {@code acosh} at two long lanes (VARKA-689). The lanes are
+   * called one by one for the logarithm in any case; the branches around it are the masks.
+   */
+  public static final String TWO_LANE_INVERSE_HYPERBOLIC_REASON = "asinh or acosh on an x86 host "
+      + "whose 64-bit species have two lanes or fewer: its branches are compares and blends of "
+      + "double-lane masks, which C2 does not lower there, and it ran slower than the row path "
+      + "there (VARKA-689)";
+
+  /**
    * The refusal of {@code dt / x}, a day-time interval divided by a {@code DOUBLE}, at emit level
    * 3 and two long lanes (VARKA-798): its long-lane assembly is compares and blends.
    */
@@ -544,6 +568,16 @@ public final class VarkaKernelPlan {
       + "which C2 does not lower there, so the kernel would run the Vector API's Java fallback, "
       + "and that form ran slower than the row path there, 0.6 times dense and 0.4 times with "
       + "nulls, on an EPYC 9V45 (VARKA-798c)";
+
+  /**
+   * The refusal of a date, time or interval form that {@code VarkaTwoLaneForms} names, at two long
+   * lanes (VARKA-689).
+   */
+  public static final String TWO_LANE_TEMPORAL_REASON = "a date, time or interval form that "
+      + "guards a range, checks a sum or rounds on a 64-bit lane, on an x86 host whose 64-bit "
+      + "species have two lanes or fewer: each is a mask, or a store by two-vector rearranges, "
+      + "which C2 does not lower there, and that form ran slower than the row path there "
+      + "(VARKA-689)";
 
   /**
    * Whether {@code host}, read on this JVM, runs every mask of a 64-bit species as the Vector

@@ -1129,7 +1129,7 @@ public final class VarkaIntervalCompiler {
    * measured slower than the row path ask it, {@code dt + dt2 - dt}, {@code abs(dt)} and
    * {@code dt * 3} (VARKA-612), with {@code dt / 0.5}, whose kernel is {@code dt * 2}'s: the
    * other long-lane checks, the TIME and TIMESTAMP_NTZ ones
-   * among them, keep fusing until a measurement says otherwise. Only the form's own check counts
+   * among them, are {@link VarkaTwoLaneForms}'s to name. Only the form's own check counts
    * ({@link #ownLongCheck}), not one in its operands, which is that operand's family's to decline:
    * an add or subtract whose check the range lattice took off wraps and stays fused; {@code abs}
    * and the product build theirs whatever the range. A decimal factor's product, {@code dt * 1.5},

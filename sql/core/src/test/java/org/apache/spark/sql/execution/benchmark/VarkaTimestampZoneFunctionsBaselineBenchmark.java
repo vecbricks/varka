@@ -108,7 +108,10 @@ public class VarkaTimestampZoneFunctionsBaselineBenchmark extends VarkaTimestamp
 
   @Override
   List<Timed> timed(boolean declinesLongConditions) {
-    return refusing(grid(VIEW, forms()), declinesLongConditions);
+    List<Timed> all = refusing(grid(VIEW, forms()), declinesLongConditions);
+    // The cut to a day is the row path's in a zone of one offset too (VARKA-689).
+    return declinesLongConditions
+        ? refusing(all, t -> t.title().startsWith("TIMESTAMP date_trunc('DAY', ")) : all;
   }
 
   /**

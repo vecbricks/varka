@@ -294,6 +294,91 @@ masked step stays. They won.
 by `varka-699h-half-first-default`: the first two win there now, and it takes the third
 (`VARKA-699.md` 5.14).
 
+### 0.8 The date, time and interval kernels that lose at two lanes
+
+Branch `varka-689n-two-lane-temporal`, 1 January 2027. The never-slower gate of row 680 timed every
+projection of `coverage.json` at 128 bits on an EPYC 7763, each under a `count` and a `max` and over
+columns with one row in ten null (run 53061248870, `VARKA-680.md` 9). That master had neither the
+block writer of row 871 nor the division with no mask, `HALF_FIRST`, that is the default of two
+lanes now. With both taken off its times, 48 date, time and interval projections are still slower
+because of the kernel itself. Decision 15 has them declined in this milestone and made faster in
+milestone 10.
+
+**Why they are slow.** C2 compiles no mask of two 64-bit lanes on x86, so each runs as a Java loop
+that allocates.
+
+| what the kernel holds | timed | which |
+| :--- | ---: | :--- |
+| a guard or a sign test of a long, no division | 20 | `-dt`, `signum(dt)`, `d2 - d`, `time_from_millis(l)`, `CAST(l AS INTERVAL MONTH)` |
+| a guard beside a division | 22 | `CAST(dt AS INT)`, `hour(t) + 1`, `ntz - ym`, `timestampadd(YEAR, i, ntz)`, `time_bucket` by a month |
+| a guard on a `DOUBLE` lane | 5 | `ym / x`, `ym * f` |
+| a decimal stored by rearranges of two vectors | 1 | `extract(SECOND FROM dt)` |
+
+**The rule.** `VarkaTwoLaneForms.Form` has one constant for each form, 34 for the 48, and a
+projection entry that holds one goes to the row path where `declineTwoLaneConditions` holds: by
+default on x86 at two long lanes and nowhere else. `VarkaTwoLaneFormsSuite` holds the 48 to the
+constants, each to one alone. A form that a later run finds ahead fuses again when its constant and
+its line there are deleted. What the rule leaves alone:
+
+- **An entry with `ntz + dt`, `ntz - ntz2`, `timestampadd` by a day or less, `time_trunc`,
+  `time_diff` or `time_to_seconds` in it.** They hold masks too and win, since Spark's own function
+  costs more than the loops, and one entry is one kernel.
+- **Choices, hashes and calendar fields.** 34 choices and hashes of dates and times lose by less,
+  and mostly under `max` alone; the owner keeps them, on the gate's list. `year(ntz)` and its kin
+  wait for the gate's next run.
+- **Buckets where AVX512DQ is there.** They were timed ahead of the row path with it (VARKA-790).
+- **`timestampdiff` from a literal in a zone of one offset,** which no run timed. In a zone with
+  changes four units are refused. They are forms of this table and not conversions of 4.9, whose
+  record counts steps.
+- **The guards that LEGACY does not have:** of `hour(t) + 1`, `CAST(time_to_millis(t) AS INT)`, and
+  `date_add` and `date_sub` by a cast `BIGINT`. The gate times ANSI, and there they are refused.
+- **Siblings that no run timed:** `dt / -1`, `time_from_seconds`, `hour(t) - 1`, `d - dtd` and
+  `CAST(dt AS TINYINT)` fuse, though most hold the same mask.
+
+Row 879 changed `hour`, `minute` and `second`, and cures none of the 48: the one among them that
+reads a field is `hour(t) + 1`, and `hour` of a `TIME` keeps its division.
+
+**`date_trunc('DAY', ts)`** is refused too, in `VarkaZoneCompiler`, in a zone of one offset; 4.9
+has the others. The gate's list lacks it, as its row reads Los Angeles. Run 53084804809 timed 58.6
+ns against the row path's 53.3 in UTC and 82.2 against 50.3 with nulls, and at +01:00 112.6 against
+49.6 and 179.0 against 48.1. `HALF_FIRST`, which came later, cures its division and leaves its
+checked sums, one in UTC and three at +01:00. `hour(ts)` at +01:00, a division and one guard, took
+47.3 and 54.2 ns with that default, and 66.8 and 68.7 with nulls. So only UTC without nulls may be
+level now. To measure: the sections `date_trunc('DAY', ts)` of
+`VarkaTimestampZoneFunctionsBaselineBenchmark` at 128 bits with the refusal off.
+
+**What to measure:** the gate at 128 bits, once with `declineTwoLaneConditions` off and once at the
+default. A form that is ahead with it off under both consumers leaves the table. At the default no
+date, time or interval projection may be slow but those on the gate's list.
+
+**Faults planted by hand before the merge,** each with the assertion it must fail:
+
+- `kept` answers false: `-(ntz - ntz2)` in `VarkaTwoLaneFormsSuite.kept`;
+- `refusal` without its test of `declinesTwoLaneChecks`: the four-lane half of `declines`;
+- `HOUR_OF_TIME_PLUS` holds for `hour(t)` alone: `hour(t)` in `kept`;
+- the day's guard without `hasOneOffset`: Los Angeles in `VarkaZoneCompilerSuite.cutsDeclineByName`.
+
+### 0.9 The remainders, factorial, asinh and acosh at two lanes
+
+Branch `varka-689o-two-lane-math`, on 0.8's. The same run has eight more projections whose kernels
+lose by far, and no form without a mask is planned for them in this milestone: `x % x2`,
+`x % 2.5D`, `mod`, `pmod` and `try_mod` of `DOUBLE`, `factorial(i)`, `asinh(x)` and `acosh(x)`. Each
+declines in its own compiler, as `floor` does, by `declinesTwoLaneChecks`, and
+`VarkaTwoLaneMathSuite` has one line for each.
+
+- **A `FLOAT` remainder declines too.** The gate has no row for it, but it is the `DOUBLE` kernel
+  over widened values, and `VarkaFloatingBaselineBenchmark`'s 128-bit file reads `f % wf` at 243.6
+  ns against the row path's 50.7.
+- **`asinh` and `acosh` lose by their kernels, not by the data.** Half of the gate's `acosh` input
+  is below 1, where Spark answers at once. `VarkaMathBaselineBenchmark` times both over arguments
+  inside the domain: 167.0 ns against 68.8 for `asinh`, 143.6 against 72.8 for `acosh`. Spark's
+  `acosh` takes 58.4 ns on the gate's data, so the data explains some 15 ns of the 160 it is behind
+  there.
+- **The logarithms and `rint` stay.** They lose by less, and row 800 owns them.
+
+**Fault planted by hand before the merge:** a refusal without its test of `declinesTwoLaneChecks`,
+in each of the three compilers; the four-lane half of `VarkaTwoLaneMathSuite.declines` must fail.
+
 ## 1. What this row is
 
 **The row's text** (`sql/varka/plans/m9/PLAN.md`, section 3). "Zone steps at two lanes.

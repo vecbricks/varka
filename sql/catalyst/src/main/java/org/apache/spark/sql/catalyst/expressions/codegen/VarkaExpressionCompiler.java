@@ -706,6 +706,12 @@ public final class VarkaExpressionCompiler {
         with.addAll(roots);
         Optional<Admission> refused =
             admission(roots, with, options, admission.declineTwoLaneConditions());
+        // Asked of the whole entry: one operation that is dear on the row path keeps the kernel of
+        // everything around it, wherever in the tree it stands.
+        if (refused.isEmpty()) {
+          refused = VarkaTwoLaneForms.refusal(e, roots, marks.used(), sink)
+              .map(why -> new Admission(why, false));
+        }
         if (refused.isPresent()) {
           marks.restore(inputs, literals, sink);
           sink.take();

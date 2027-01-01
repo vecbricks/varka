@@ -270,8 +270,8 @@ final class VarkaTimeCompiler {
   /**
    * {@code CAST(dt AS BIGINT)}; see the arm in {@link #arm}. {@code quotientIsResult} is false
    * when a narrower target's cast reads this quotient and range-checks it
-   * ({@code VarkaIntervalCastCompiler.toIntegral}), whose own form the 128-bit baseline has not
-   * measured: only the BIGINT target itself declines at two long lanes.
+   * ({@code VarkaIntervalCastCompiler.toIntegral}): {@link VarkaTwoLaneForms} names the narrower
+   * targets that decline at two long lanes, and only the BIGINT target declines here.
    */
   static Optional<VarkaVectorIR> dayTimeToLong(
       Cast c,
@@ -1462,7 +1462,7 @@ final class VarkaTimeCompiler {
     }
     // A date that is not a literal is range-guarded on the long lane, and that form ran slower
     // than the row path at two 64-bit lanes (VARKA-710). A date literal, the form a rewritten
-    // CAST(time AS TIMESTAMP_NTZ) carries, has no guard, did not lose, and stays fused.
+    // CAST(time AS TIMESTAMP_NTZ) carries, has no guard; VarkaTwoLaneForms names that form.
     if (!(date instanceof Literal) && sink.declinesTwoLaneChecks()) {
       return sink.decline(twoLaneReason, si);
     }
