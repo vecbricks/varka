@@ -40,8 +40,9 @@ section 9 says why not.
    Javadoc of `VarkaBatchRanges` says so: "an input that some operand reads is no computed one".
    `VarkaOperandRange` has no rule for an `Unmarked` either. `PLAN.md` did not count this. It is
    part 900b.
-5. **The buffers can be filled earlier.** They belong to `VarkaKernelScratch`, one a task, and every
-   kernel of the evaluator uses the same one, whatever its count of steps.
+5. **The buffers can be filled earlier.** They belong to `VarkaKernelScratch`. An evaluator makes
+   one (`EJ/VarkaEvaluatorBase.java:438`) and gives it to each of its runners (:632), whatever their
+   count of steps.
 6. **Spark writes fractions of every length.** `CAST(ts AS STRING)` cuts the zeros at the end, so a
    column of microseconds has texts with 1 to 6 digits. With 3 or 6 digits alone, as `PLAN.md` 3.4
    has it, about one text in ten of row 896's `stsf` would be odd. 3.1 takes 1 to 6.
@@ -110,6 +111,10 @@ library, and this row does not need one.
 `CG/varka/TimestampTextLanes.java` and `TimeTextLanes.java` implement `TextLanes` with row 899's
 choice of form by width. Targets `TIMESTAMP_NTZ`, `TIMESTAMP` and `TIME` join `VarkaTextCast`, which
 gets an `int precision` for `TIME(p)`. All three are `TEXT_LONG`.
+
+**How many words**: `TextLanes.words()` of row 898 is one number a parser, and the load runs before
+the parse. It becomes `words(int longest)`, asked for each block with the length of its longest
+text, which the pre-pass takes from the offsets. Row 899 answers 2 whatever it is.
 
 - **`TIMESTAMP_NTZ`**: the value as it is. Done.
 - **`TIME(p)`**: for `p` below 6 the digits after the `p`-th are set to 0 by one `and` with a
@@ -187,11 +192,13 @@ In Varka:
   batches that went back is asserted. An ANSI query with a bad text stands alone and asserts
   Spark's error.
 - **`zones`** (b): Los Angeles, `Pacific/Apia`, `Asia/Kolkata`, `+05:30` and UTC. For each: times in
-  a gap, in a repeated hour, and a second on both sides; and among them odd texts with a zone of
+  a gap, in a repeated hour, and a second on both sides, each batch served by the kernel, which the
+  test counts; and among them odd texts with a zone of
   their own, **above all `2024-11-03 01:30:00-08:00` beside `2024-11-03 01:30:00`**. *The first
   fails if the instant of a patch goes through the zone again.*
 - **`a field of a cast`** (b): `hour(CAST(s AS TIMESTAMP))` and a cast of it to `DATE`, which put a
-  second zone node over the choice. *Fails if the range leaves out the rows that are ready.*
+  second zone node over the choice. The kernel serves the batch. *Fails if the range leaves out the
+  rows that are ready.*
 - **`a marked row does not stretch the range`** (b): `s <> '' AND CAST(s AS TIMESTAMP) > t`, one
   empty string in a batch of this year: the kernel serves it with the steps of a batch without one.
 - **`one fill a batch`** (b): a counter in the test's parser. *Fails if the input is made twice, or
@@ -258,8 +265,7 @@ L1 and L2 in the library after 899's L2; 900a after 899a and L2; 900b after 900a
 
 - `VARKA-899.md` section 9: the shape of the methods as merged, the name `REPORTED`, the forms by
   width, and whether `LocalDateVector` was wanted. `parseFrom` follows it;
-- `VARKA-898.md` section 9, and `TextLanes`: 900 is the first to ask for the longest text of a
-  block, which the load knows;
+- `VARKA-898.md` section 9, and `TextLanes`, whose `words` changes here;
 - `VARKA-896.md` section 9: the shares of timestamps and times, the bar, and **whether a query with
   a `Z` was added**. If so, 3.1 gets the lengths 20 and 22 to 27, and such a row sets `TEXT_READY`
   from the lanes;

@@ -156,7 +156,8 @@ In the library, against `BigDecimal`:
 In Varka:
 
 - **`DecimalTextLanesSuite`** (a; twin at 128 bits): against `Decimal.fromString` and
-  `changePrecision`, for the types of section 2 and ten drawn ones. Both forms of 3.2, and blocks
+  `changePrecision`, for the types of section 2 and ten drawn ones, with the share of accepted rows
+  that was drawn. Both forms of 3.2, and blocks
   with one scale, two, and nineteen.
 - **Rows of `VarkaNumberFromTextSuite`** (a): the three modes; `'1.005'` as `DECIMAL(10, 2)`, *which
   fails if a text that is rounded is marked or made null*; both errors of item 3 whole; the

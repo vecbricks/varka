@@ -41,9 +41,10 @@ row is withdrawn.** There is no option for an inexact one.
    and the step for ties is left out at compile time where the scale has none. Here the scale is a
    value of the row, and the code is a pre-pass with no nodes. What carries over is the algorithm,
    the table, the two-test rule for ties, its proof and its twin in plain longs.
-6. **State of row 366**: planned for milestone 10. Its nodes, a proof "at every 64-bit scale" and a
-   fuzzer are local branches (`varka-366a1-nodes`, `varka-366a2-proof`, `varka-366a3-fuzz`), and
-   none is merged.
+6. **State of row 366**: planned for milestone 10. Its count of leading zeros, a proof "at every
+   64-bit scale" and a fuzzer are on local branches (`varka-366a1-nodes`, `varka-366a2-proof`,
+   `varka-366a3-fuzz`) and in no merged commit. `ReinterpretLane` is in the tree from another row.
+   This plan needs none of the nodes.
 7. **The arithmetic was tried in Python**, with 200,000 texts each for doubles and floats, drawn
    three ways: any text, doubles on and beside the middle of two, and floats beside the middle of
    two. 0 differences from the exact value rounded once. The exact arm took the second product
@@ -167,7 +168,10 @@ In Varka:
   *The `FLOAT` fails if the double was rounded to the nearest.*
 - **The proof**: row 366's, by its scales 1 to 18, and the table's index. New in `double_text.smt2`:
   that `r` is exact and has the right sign for `u <= 2^53`, and that the move gives the odd one of
-  the two neighbours. *Planted fault*: the move away from `r`.
+  the two neighbours. *Planted fault*: the move away from `r`. Solvers may not finish a division of
+  53 bits. Then the two facts are cited from Boldo and Melquiond, as `VARKA-366.md` 2.2 does, with
+  their conditions checked in the test, and the same statement is proved for a format of 11 bits.
+  That counts as shown. A counterexample does not.
 - **The night's run** in `varka-fuzz.yml`'s manner: 20 minutes of drawn texts a type, with the
   counts above.
 

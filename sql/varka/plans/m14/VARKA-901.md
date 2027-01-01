@@ -75,7 +75,8 @@ them either.
 
 **Fewer words where the block allows it.** A block whose longest text has at most 8 bytes needs one
 word and no step 3 between words; at most 16, two. The form is chosen by block from the longest
-length, as row 900 does for timestamps. Row 896's `sl` has up to 10 bytes, so two.
+length, by `words(int longest)` of row 900, or this row makes that change if it is first. Row 896's
+`sl` has up to 10 bytes, so two.
 
 ### 3.2 The library: the package `numbers`
 
@@ -167,7 +168,8 @@ In the library, against `Long.parseLong`:
 In Varka:
 
 - **`LongTextLanesSuite`** (a; twin at 128 bits): against `toLong` and `toInt`, with the edges of
-  the four types and one beside each. *`'2147483648'` as `INT` fails if the range is looked at after
+  the four types and one beside each; the share of accepted rows is the one that was drawn.
+  *`'2147483648'` as `INT` fails if the range is looked at after
   the cut to 32 bits.*
 - **`BooleanTextLanesSuite`** (b): **every text of 1 and 2 bytes**, all 65,792 of them, and every
   text of 3 to 5 letters made from the ten words by one changed byte, against `isTrueString` and
