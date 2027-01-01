@@ -301,8 +301,8 @@ projection of `coverage.json` at 128 bits on an EPYC 7763, each under a `count` 
 columns with one row in ten null (run 53061248870, `VARKA-680.md` 9). That master had neither the
 block writer of row 871 nor the division with no mask, `HALF_FIRST`, that is the default of two
 lanes now. With both taken off its times, 48 date, time and interval projections are still slower
-because of the kernel itself: C2 compiles no mask of two 64-bit lanes on x86. Decision 15 has them declined in this milestone and made faster in
-milestone 10.
+because of the kernel itself: C2 compiles no mask of two 64-bit lanes on x86. Decision 15 has them
+declined in this milestone and made faster in milestone 10.
 
 | what the kernel holds | timed | which |
 | :--- | ---: | :--- |
