@@ -539,7 +539,8 @@ object VarkaColumnarRule extends ColumnarRule with Logging {
    *
    *  - Every residual use has to be written alike. Of `a + b + c > 0 AND s < CAST(a + c + b AS
    *    STRING)` Spark's filter computes the first sum alone, and answers where only `a + c`
-   *    overflows; the residual filter holds the second sum, and would raise there.
+   *    overflows; the residual filter holds the second sum, and would raise there. So has an AND
+   *    that Spark's filter keeps as one conjunct, whose operands the split evaluates one by one.
    *  - Where Spark's filter evaluates it for a fused conjunct, the kernel has to compute it, as
    *    written, on every row ([[computedOnEveryRow]]). It then declines the batch of a row on which
    *    the subexpression raises, and the fallback answers as Spark does.
@@ -589,7 +590,12 @@ object VarkaColumnarRule extends ColumnarRule with Logging {
         !eliminatedIn(subs, sub) ||
           firstOf(conjuncts, sub).exists(c => ExpressionEquals(c) == ExpressionEquals(sub))
       raising.forall { sub =>
-        !residuals.exists(writtenUnlike(_, sub)) && (
+        val alike = if (sub.isInstanceOf[And] && residual.isDefined) {
+          conjuncts ++ residuals
+        } else {
+          residuals
+        }
+        !alike.exists(writtenUnlike(_, sub)) && (
           (sub.isInstanceOf[And] && sharedInPlace(conjuncts, ofWhole, sub) &&
             sharedInPlace(residuals, ofResidual, sub)) ||
           (firstOf(all, sub) match {
