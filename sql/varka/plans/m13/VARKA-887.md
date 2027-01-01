@@ -19,9 +19,12 @@ beforehand, and what nobody found is fixed or listed.
 2. **The points of the figures have a home**: `BOOK/figures.tsv` (`VARKA-884.md` 3.4) holds each
    figure's point, written before it is drawn. G5 uses it as it is.
 3. **There were rehearsals by agents** (884, 885): one agent reads, another compares. They found
-   faults and prove nothing here: this row's readers are people, and its agents are new.
+   faults and prove nothing here: this row's readers are people. And an agent that is started in
+   this project gets `CLAUDE.md` and the project's memory, so it knows Varka before it opens a
+   page.
 4. **An agent may know Varka already**, from the public repository. So a right answer does not show
-   that the pages gave it. 3.4 has a run without the pages.
+   that the pages gave it. 3.4 asks the model directly, without any program of ours or of others
+   around it, and has a run without the pages.
 
 ## 3. The design
 
@@ -38,8 +41,8 @@ beforehand, and what nobody found is fixed or listed.
 - **The sheet for G4**: what an explanation must hold, in six points. Three on how the chosen
   expression runs: several rows in one step; nulls held apart from values; the one trick of this
   kernel. Three on when it declines: what the domain is; that the whole batch goes to Spark; that
-  the answer stays the same. **It counts if five of six are there, in the reader's words, and
-  nothing is said that is wrong about when it declines.**
+  the answer, or the error, is then Spark's own. **It counts if five of six are there, in the
+  reader's words, and nothing is said that is wrong about when it declines.**
 
 Written by an agent that gets `PLAN.md`, the specs and the code, and none of the drafts for levels
 1 to 4. The lead reads them; the owner may change them. **After 887a is merged they change only for
@@ -55,7 +58,9 @@ nothing but the browser:
    made anew for each reader. "What does this want to tell you?" The answer is written down word
    for word.
 2. **The book, 30 minutes**, from the overview, on a clock. Each reader gets one expression: `i +
-   1`, `year(d)` and `coalesce(d, d2)`. They may go anywhere in the book and nowhere else.
+   1`, `year(d)` and `CAST(i AS TINYINT)`. **Each of them can decline**: `coverage.json` has a
+   `domain` for each. For one without, such as `coalesce(d, d2)` or `hour(t)`, half of the sheet
+   would have nothing to ask. They may go anywhere in the book and nowhere else.
 3. **The explanation, 10 minutes**, without the book: how does it run, and when does it decline?
 4. "What did you look for and not find?" This list is the second result.
 
@@ -75,15 +80,24 @@ picture, and only what the reader allowed. The readers see it before it is commi
 
 ### 3.4 The agents (G7)
 
-A fresh agent gets a folder with the pages of `varka_book.py build` and the 20 questions. It has no
-network, no repository, no memory of this project, and may only read that folder. It answers each
-with the page it used. Another agent, which sees the key and not the pages, marks right or wrong;
-the lead looks at every one marked wrong, and at five marked right.
+**Bare calls to a model's interface, and no agent of this project.** `dev/varka_book_ask.py`, in
+Python's standard library, sends one fixed sentence, a question, and two tools that the script
+itself answers: the list of pages and the text of one page, from the folder that `varka_book.py
+build` wrote. A name outside of that folder is refused. So what the model knows from us is what the
+script sent, and the script writes every request and answer into a file, which is the proof. Each
+question is a conversation of its own, and the answer names the page it used. Another such call,
+which gets the right answers and not the pages, marks right or wrong; the lead looks at every one
+marked wrong, and at five marked right.
 
 - **Three runs, by the models that builders use then.** G7 holds if **two of three** have 18 or
   more. One run could be luck, and the best of many is not a result. All three are reported.
-- **One run without the folder**, for section 2, point 4. Questions that it answers are marked. If
-  it has more than 12 right, the questions are too easy: the lead is told, and the result says so.
+- **One run without the two tools**, for section 2, point 4. Questions that it answers are marked.
+  If it has more than 12 right, the questions are too easy: the lead is told, and the result says
+  so.
+- **Where it runs.** By hand, by the lead, in an empty folder on a machine without this repository.
+  The key is the owner's (section 10, question 2). It is read from a file that the lead names, is
+  never printed, and is no secret of the repository, so no workflow can spend it. The script counts
+  what the calls used and stops at a number given at the start.
 - **A cited page must hold the answer.** An answer that is right while its page is silent counts as
   not found, and the page is a finding.
 
@@ -104,10 +118,11 @@ of any goal here. Row 895's week with visitors is another thing.
 |---|---|---|
 | `results/VARKA-887-questions.md` | a | 3.1 |
 | `dev/varka_book_figures_sheet.py` | b | prints the figures alone, in an order by a seed |
+| `dev/varka_book_ask.py` | b | 3.4 |
 | `results/VARKA-887-readers.md`, `results/VARKA-887-agents.md` | b | answers and marks |
 | pages, figures, texts of `BOOK` and their `.looked.json` | c | the fixes |
 
-Hand-kept lists: `sql/varka/.agents/tools.md` for the sheet's tool; the docs job for its self-test.
+Hand-kept lists: `sql/varka/.agents/tools.md` for both tools; the docs job for their self-tests.
 
 ## 5. Tests, and what each is for
 
@@ -115,9 +130,13 @@ Hand-kept lists: `sql/varka/.agents/tools.md` for the sheet's tool; the docs job
 2. **The key is right**: in 887b, before any reader, an agent that did not write the questions
    checks each answer against the code of that day, since a year may lie between. An answer that is
    wrong by then is corrected, with a note.
-3. **The marking can fail**: the marker also gets three sets of answers made by hand, with 20, 17
+3. **The asking**, by `varka_book_ask.py --self-test` against a server that is played: the first
+   request holds the sentence, the question and the two tools, and nothing else; `../PLAN.md` is
+   refused; the run without tools sends none; the stop at the given number works; the key is in no
+   file and no output.
+4. **The marking can fail**: the marker also gets three sets of answers made by hand, with 20, 17
    and 0 right, without being told. If it marks one of them otherwise, its marks are not used.
-4. The checks of row 883 after each fix.
+5. The checks of row 883 after each fix.
 
 ## 6. The measurement
 
@@ -154,7 +173,7 @@ are, and that none has read the posts on Varka.
 | part | title and branch | size, counted lines |
 | :--- | :--- | ---: |
 | a | `[VARKA-887] Plan: what a reader of the book must be able to answer`; `varka-887a-questions`, from `master` | 200 |
-| b | `[VARKA-887] Test the book on three readers and three agents`; `varka-887b-readers`, from `master` after 887a merged | 250 |
+| b | `[VARKA-887] Test the book on three readers and on a model`; `varka-887b-readers`, from `master` after 887a merged | 550 |
 | c | `[VARKA-887] Fix what the book's first readers could not find`; `varka-887c-fixes`, from `master` after 887b merged | 600 |
 
 c may become two pull requests, figures and texts.
@@ -163,11 +182,18 @@ c may become two pull requests, figures and texts.
 
 Not started.
 
-## 10. A question for the owner
+## 10. Questions for the owner
 
-**Who are the three readers?** Needed about a month before 887b. (a) *Three people whom you know
-from work with Spark and who have not followed Varka*, asked by you, an hour each. Recommended: you
-can judge that they fit, and nobody is asked in public. (b) A public call, on the site or a list:
-readers without any tie to you, but they will have seen what it is about, and it announces a book
-that is not out. (c) Students of a course on databases: easy to find three, but they may not have
-written Spark SQL for work.
+1. **Who are the three readers?** Needed about a month before 887b. (a) *Three people whom you know
+   from work with Spark and who have not followed Varka*, asked by you, an hour each. Recommended:
+   you can judge that they fit, and nobody is asked in public. (b) A public call, on the site or a
+   list: readers without any tie to you, but they will have seen what it is about, and it announces
+   a book that is not out. (c) Students of a course on databases: easy to find three, but they may
+   not have written Spark SQL for work.
+2. **Whose key pays for the questions to the model, and how much may it spend?** Needed before
+   887b: 80 questions and their marking. (a) *A key that you make for this alone, with a limit set
+   at the provider, and that you delete afterwards.* Recommended: a mistake costs the limit at
+   most. The script's first five questions give the cost of the whole, and the lead tells you
+   before the rest. (b) A key that you have already: nothing to set up, but its limit is not for
+   this. (c) No key: fresh agents of this project answer. Free, but they know Varka before they
+   read, and G7 would not be shown.

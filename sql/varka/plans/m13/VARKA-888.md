@@ -107,8 +107,8 @@ No kernel, no spec, no op count. Row 895 stays open if it is open, and the miles
    without a link up, one share under the number: each fails with the page's name. An empty set of
    expressions fails.
 2. `goals` in the docs job from 888a on, so that G1 and G2 hold after the close too.
-3. The post read by an agent that knows nothing of Varka: what is it about, what can I do with it?
-   And `varka_quote_check.py`.
+3. The post, read by a model through `varka_book_ask.py` (`VARKA-887.md` 3.4), since an agent of
+   this project knows Varka: what is it about, what can I do with it? And `varka_quote_check.py`.
 4. 3.2, step 5, by hand, on the public address.
 5. In c: `dev/varka_plan_rows.py check m13`; every row of the table is done, moved or named as
    open; no file but records names milestone 13 as the one in flight.
@@ -132,8 +132,9 @@ None new. The size of the site and the seconds of `build --public` are noted in 
 
 ## 8. Sequencing
 
-Row 888 waits for 887c and for 894d. It does not wait for 895. Part a needs only 883b, 884c and
-885c, and may be built earlier.
+Row 888 waits for 887c and for 894c, which gives the page its word "off". **It waits neither for
+894d nor for 895**: 894d needs the owner's choice of a second wall, and by G9 no other goal waits
+for the owner's choices. Part a needs only 883b, 884c and 885c, and may be built earlier.
 
 **Check again before you start:** (1) the list in `CONTRIBUTING.md`; (2)
 `sql/varka/plans/README.md` for the milestone that is next, since 14 may have begun; (3) the site's
@@ -143,7 +144,7 @@ form and its index; (4) which rows of the table are still open.
 | :--- | :--- | ---: |
 | a | `[VARKA-888] Check that the book leads from a query to its instructions`; `varka-888a-goals`, from `master` | 250 |
 | b | `[VARKA-888] Tell how a reader gets from hour(t) to one instruction`; `varka-888b-post`, from `master` after 887c merged | 350 |
-| c | `[VARKA-888] Close milestone 13: results, changelog, the public book`; `varka-888c-close`, from `master` after 888b and 894d merged | 350 |
+| c | `[VARKA-888] Close milestone 13: results, changelog, the public book`; `varka-888c-close`, from `master` after 888b and 894c merged | 350 |
 
 ## 9. Outcome
 
