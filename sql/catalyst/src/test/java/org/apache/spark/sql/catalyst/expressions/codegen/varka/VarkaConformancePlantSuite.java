@@ -18,7 +18,9 @@ package org.apache.spark.sql.catalyst.expressions.codegen.varka;
 
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
+import java.util.List;
 import java.util.function.BiFunction;
 
 import org.junit.jupiter.api.DisplayName;
@@ -79,6 +81,18 @@ public final class VarkaConformancePlantSuite {
       values[0] != 0 && spark instanceof VarkaKernelChecks.Answer.Value v && v.v() == 0
           ? new VarkaKernelChecks.Answer.Value(1) : spark;
 
+  /**
+   * A comparison of two nanosecond timestamps answered the other way where they differ in the
+   * second word alone. The last two values of a row are the indices of {@code x} and {@code y}
+   * among the fixture's, in which three second words follow each first word.
+   */
+  private static final Fault SECOND_WORDS_COMPARED = (values, spark) -> {
+    int n = values.length;
+    return spark instanceof VarkaKernelChecks.Answer.Value v && n > 2
+        && values[n - 2] != values[n - 1] && values[n - 2] / 3 == values[n - 1] / 3
+        ? new VarkaKernelChecks.Answer.Value(1 - v.v()) : spark;
+  };
+
   /** That {@code check} fails, and on the reference's disagreement with the planted answers. */
   private static void failsOnThePlant(String what, Executable check) {
     Throwable t = assertThrows(Throwable.class, check, what + " passed on a planted answer");
@@ -113,6 +127,29 @@ public final class VarkaConformancePlantSuite {
     VarkaTypeConformance t = planted(new VarkaDateConformanceSuite(), SECOND_WORD);
     failsOnThePlant("the cast to TIMESTAMP_NTZ(9)", t::castToTimestampNtzNanos);
     failsOnThePlant("the cast to TIMESTAMP_LTZ(9)", t::castToTimestampLtzNanos);
+  }
+
+  @Test
+  @DisplayName("ordering over a nanosecond timestamp fails on the second words compared wrong")
+  void secondWordsComparedWrong() {
+    assumeTrue(Lane.emitLanes(VarkaMatrixRuns.BASE, Lane.LONG) != 0, "this configuration bakes no "
+        + "count of long lanes, so no comparison of two nanosecond timestamps fuses");
+    for (var t : List.of(new VarkaTimestampNtzNanosConformanceSuite(),
+        new VarkaTimestampLtzNanosConformanceSuite())) {
+      failsOnThePlant("ordering", planted(t, SECOND_WORDS_COMPARED)::ordering);
+    }
+  }
+
+  @Test
+  @DisplayName("choice fails on a census claim of a form the compiler declines")
+  void claimedAndDeclined() {
+    for (var t : List.of(new VarkaTimestampNtzNanosConformanceSuite(),
+        new VarkaTimestampLtzNanosConformanceSuite())) {
+      t.plantedClaim = "nullif";
+      Throwable drift = assertThrows(AssertionError.class, t::choice);
+      assertTrue(drift.getMessage().contains("nullif(x, y) (ANSI, value) declines, and the "
+          + "register marks " + t.type().census() + " fused"), drift.getMessage());
+    }
   }
 
   @Test

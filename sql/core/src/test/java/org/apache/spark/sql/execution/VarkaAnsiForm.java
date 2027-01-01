@@ -47,6 +47,7 @@ import org.apache.spark.sql.types.IntegerType;
 import org.apache.spark.sql.types.LongType;
 import org.apache.spark.sql.types.ShortType;
 import org.apache.spark.sql.types.TimeType;
+import org.apache.spark.sql.types.TimestampNTZNanosType;
 import org.apache.spark.sql.types.TimestampNTZType;
 import org.apache.spark.sql.types.TimestampType;
 import org.apache.spark.sql.types.YearMonthIntervalType;
@@ -81,6 +82,9 @@ public final class VarkaAnsiForm {
    * and the expression it guards share a kernel.
    */
   static String guardOf(DataType t) {
+    if (VarkaTypes.isNanos(t)) {
+      return "lrid";
+    }
     Optional<LaneType> lane = VarkaTypes.read(t)
         .map(r -> r instanceof VarkaTypes.Read.Lanes l ? l.lane() : null);
     if (lane.isEmpty()) {
@@ -117,7 +121,9 @@ public final class VarkaAnsiForm {
    * compiler widens to the int lane and stores narrow (VARKA-329). A decimal's is a typed null,
    * for want of a column of every decimal type: the optimizer drops it from a COALESCE, so that
    * position runs the expression as Spark does alone, and folds a comparison with it, so the
-   * false AND compares with {@link #comparand} instead.
+   * false AND compares with {@link #comparand} instead. A nanosecond timestamp has none in a
+   * CASE, which no kernel takes over the types yet (row 699, part e), so that position is not
+   * written.
    */
   static Optional<String> standIn(DataType t, boolean caseArm) {
     if (t instanceof DateType) {
@@ -134,12 +140,15 @@ public final class VarkaAnsiForm {
       return Optional.of("ntz2");
     } else if (t instanceof TimestampType) {
       return Optional.of("ts2");
+    } else if (VarkaTypes.isNanos(t)) {
+      return caseArm ? Optional.empty()
+          : Optional.of(t instanceof TimestampNTZNanosType ? "n9b" : "z9b");
     } else if (t instanceof DoubleType) {
       return Optional.of("x2");
     } else if (t instanceof FloatType) {
       return Optional.of("f2");
-    } else if (t instanceof TimeType) {
-      return Optional.of("t2");
+    } else if (t instanceof TimeType time) {
+      return Optional.of(time.precision() > TimeType.MICROS_PRECISION() ? "t9" : "t2");
     } else if (t instanceof DayTimeIntervalType) {
       return Optional.of("dt2");
     } else if (t instanceof BooleanType) {
@@ -167,6 +176,19 @@ public final class VarkaAnsiForm {
       return Optional.of("CAST(0 AS " + t.sql() + ")");
     }
     return standIn(t, false);
+  }
+
+  /**
+   * The condition that compares {@code e}, of type {@code t}, with its {@link #comparand}. A
+   * nanosecond timestamp is compared by its microseconds, as its microsecond twin is: a tree with
+   * the {@code SMALLINT} word too may be half as deep, and the compiler declines some of them.
+   */
+  static Optional<String> comparison(String e, DataType t) {
+    if (VarkaTypes.isNanos(t)) {
+      return Optional.of(t instanceof TimestampNTZNanosType
+          ? "CAST((" + e + ") AS TIMESTAMP_NTZ) = ntz2" : "CAST((" + e + ") AS TIMESTAMP) = ts2");
+    }
+    return comparand(t).map(c -> "(" + e + ") = " + c);
   }
 
   /**
@@ -226,8 +248,8 @@ public final class VarkaAnsiForm {
       out.put(COALESCE_TAIL, standIn(t, false).map(c ->
           Written.projection("coalesce(" + c + ", " + e + ")")));
       // e = <comparand>, not e IS NOT NULL: Varka fuses no IS NOT NULL over a computed value.
-      out.put(FALSE_AND, comparand(t).map(c ->
-          Written.filter(guard + " < 0 AND (" + e + ") = " + c)));
+      out.put(FALSE_AND, comparison(e, t).map(c ->
+          Written.filter(guard + " < 0 AND " + c)));
     }
     return out;
   }
@@ -294,6 +316,7 @@ public final class VarkaAnsiForm {
         "CAST(i + 1 AS TINYINT)", "CAST(CAST(l AS INT) AS FLOAT)", "CAST(i AS INTERVAL YEAR)",
         "CAST(dt AS BIGINT)", "CAST(l AS DOUBLE)", "timestampadd(MICROSECOND, l, ntz)",
         "timestampadd(HOUR, l, ntz)", "timestampadd(HOUR, l, ts)",
+        "timestampadd(NANOSECOND, l, n9)", "timestampadd(NANOSECOND, l, z9)",
         "timestamp_seconds(l)", "timestamp_millis(l)",
         "timestampadd(DAY, i, ntz)", "timestampadd(DAY, l, ntz)", "timestampadd(WEEK, i, ntz)",
         "timestampadd(WEEK, l, ntz)", "ntz + ym", "ntz - ym", "timestampadd(MONTH, i, ntz)",

@@ -786,13 +786,13 @@ public final class VarkaTypes {
           List.of(new TimestampNTZNanosType(7), new TimestampNTZNanosType(8),
               new TimestampNTZNanosType(9)),
           List.of(LaneType.LONG, LaneType.SHORT),
-          new Conformance.Owed("TimestampNtzNanos", "699"));
+          new Conformance.Suite("TimestampNtzNanos"));
       case TIMESTAMP_LTZ_NANOS -> new Info(id, "ltz_ns", "TIMESTAMP_LTZ(9)",
           new Admission.AsParts(List.of(LaneType.LONG, LaneType.SHORT)), plain(64),
           List.of(new TimestampLTZNanosType(7), new TimestampLTZNanosType(8),
               new TimestampLTZNanosType(9)),
           List.of(LaneType.LONG, LaneType.SHORT),
-          new Conformance.Owed("TimestampLtzNanos", "699"));
+          new Conformance.Suite("TimestampLtzNanos"));
     };
   }
 

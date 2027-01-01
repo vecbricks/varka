@@ -81,12 +81,14 @@ class VarkaCoverageCompositionFuzzSuite
   private def columns = table.columns.filterNot(c =>
     c.dataType == org.apache.spark.sql.types.BooleanType ||
       c.dataType == org.apache.spark.sql.types.ByteType ||
-      c.dataType == org.apache.spark.sql.types.ShortType)
+      c.dataType == org.apache.spark.sql.types.ShortType ||
+      VarkaTypes.isNanos(c.dataType))
   // The rows that convert by the session time zone are out of the tests that run kernels, which
   // pass no offsets (VarkaCoverageRows.convertsByZone).
-  // The rows that read a BOOLEAN, narrow or DECIMAL column are out of the tests that run kernels:
-  // their batches draw int, long and floating columns, and a boolean input is a bitmap, a narrow
-  // one a byte or two a row and a decimal one Arrow's sixteen-byte slot. They are held to the row
+  // The rows that read a BOOLEAN, narrow, DECIMAL or nanosecond column are out of the tests that
+  // run kernels: their batches draw int, long and floating columns, and a boolean input is a
+  // bitmap, a narrow one a byte or two a row, a decimal one Arrow's sixteen-byte slot and a
+  // nanosecond timestamp the two children of a struct. They are held to the row
   // engine by `VarkaCoverageDifferentialSuite` and to the reference by the type's own suites.
   private def readsOtherColumns(executable: String): Boolean =
     VarkaCoverageRows.compositionFilters.exists(_.reads(executable))
@@ -1730,17 +1732,22 @@ class VarkaCoverageCompositionFuzzSuite
     val isDecimal = (t: DataType) => t.isInstanceOf[DecimalType]
     def typed(is: Seq[DataType] => Boolean): Expression => Boolean =
       e => is(e.references.toSeq.map(_.dataType))
+    // A value read or made: a count's row holds no column of the type.
+    val isNanos: Expression => Boolean = _.exists(n => VarkaTypes.isNanos(n.dataType))
     val types = Map[String, Expression => Boolean](
       "BOOLEAN" -> typed(_.contains(BooleanType)),
-      "TINYINT or SMALLINT" -> typed(ts =>
-        ts.exists(t => t == ByteType || t == ShortType) && !ts.exists(isDecimal)),
+      "TINYINT or SMALLINT" -> (e => typed(ts =>
+        ts.exists(t => t == ByteType || t == ShortType) && !ts.exists(isDecimal))(e) &&
+        !isNanos(e)),
       "DECIMAL" -> typed(_.exists(isDecimal)),
+      "a nanosecond timestamp" -> isNanos,
       "a TIMESTAMP in the session time zone" ->
-        (e => e.references.exists(c => Set("ltzy", "ntzy", "dy").contains(c.name)) ||
-          e.exists {
-            case call: StaticInvoke => call.functionName == "makeTimestamp"
-            case _ => false
-          }))
+        (e => !isNanos(e) &&
+          (e.references.exists(c => Set("ltzy", "ntzy", "dy").contains(c.name)) ||
+            e.exists {
+              case call: StaticInvoke => call.functionName == "makeTimestamp"
+              case _ => false
+            })))
     assert(filters.map(_.name).toSet == types.keySet)
     var untyped = 0
     for (row <- rows) {

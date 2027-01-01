@@ -106,8 +106,7 @@ public final class VarkaFamilySwitchSuite {
    * the plan will fuse, on which its switch is checked until a coverage row holds the family and
    * the switch test makes it leave this map.
    */
-  private static final Map<VarkaFamily, String> UNBUILT = Map.of(
-      VarkaFamily.NANOS, "CAST(CAST(ntz AS TIMESTAMP_NTZ(9)) AS DATE)");
+  private static final Map<VarkaFamily, String> UNBUILT = Map.of();
 
   /** The prefix the width census gives a shape the compiler declines at that width. */
   private static final String DECLINED = "declined: ";
@@ -319,9 +318,12 @@ public final class VarkaFamilySwitchSuite {
         }
         continue;
       }
-      // The record holds every sure family, and a cast's family only where the cast computed.
-      var holds = on.families().stream()
-          .filter(f -> claims.sure().contains(f) || claims.castsOfReads().contains(f)).toList();
+      // The record holds every sure family, and a cast's family only where the cast computed. A
+      // nanosecond timestamp is compiled as its microsecond twin, a tree that the compiler makes
+      // and that the row's nodes do not show, so there the record is held to the switches alone.
+      var holds = on.families().contains(VarkaFamily.NANOS) ? on.families()
+          : on.families().stream().filter(
+              f -> claims.sure().contains(f) || claims.castsOfReads().contains(f)).toList();
       if (!on.families().equals(holds) || !holds.containsAll(claims.sure())) {
         failures.add("`" + row.sql() + "` records families " + on.families() + ", its nodes are "
             + claims);

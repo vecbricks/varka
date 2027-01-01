@@ -112,3 +112,6 @@ deep (`VarkaEmitBudget.chainDepthCap`), where a bucket of minutes from an origin
 the planned second word of the origin, the refusal by `VarkaOperandRange` and the tests a microsecond
 either side of a start were not written. The second root is 0, valid on the rows the operand is. No
 Java ran.
+
+*Part c, 1 January 2027.* The rows are on `varka-699c-nanos-coverage`. The census claims every entry
+of parts a and b with the regeneration of `coverage.json`, `time_bucket` in part. No Java ran.

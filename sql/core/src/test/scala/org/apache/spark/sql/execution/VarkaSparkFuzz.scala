@@ -108,7 +108,8 @@ object VarkaSparkFuzz {
    * `timestamp_micros`, which reads no time zone (VARKA-656), and `ltzy` is the differential
    * suite's instant of 2021, for the rows that read one in the session time zone (VARKA-657), as
    * `ntzy` is its local time of 2021 and `dy` the day of it, for those that make an instant of
-   * one (VARKA-690). The
+   * one (VARKA-690). `n7` to `n9b`, `z7` to `z9b` and `t9` are its nanosecond columns, those two
+   * moved by `l` or `l2` nanoseconds, null where either source is (VARKA-699). The
    * floating columns are the differential suite's (VARKA-341),
    * each picked by the value of `l`, `l2`, `i` or `d2` modulo the lists' length. The narrow
    * columns `y1`, `y2` (TINYINT), `s1`, `s2` (SMALLINT) and the BOOLEAN `b`, `b2` are `VALUES`
@@ -151,6 +152,7 @@ object VarkaSparkFuzz {
        |       ${VarkaCoverageDifferentialSuite.instantOf2021} AS ltzy,
        |       ${VarkaCoverageDifferentialSuite.localTimeOf2021} AS ntzy,
        |       ${VarkaCoverageDifferentialSuite.dayOf2021} AS dy,
+       |       ${VarkaCoverageDifferentialSuite.nanosColumns.mkString(",\n       ")},
        |       $floating,
        |       ${VarkaCoverageDifferentialSuite.decimalColumns(D9s4Unscaled).mkString(",\n       ")}
        |FROM VALUES ${valueRows.mkString(",\n  ")}
@@ -165,7 +167,12 @@ object VarkaSparkFuzz {
    */
   private[execution] val AtOneDay: Map[String, String] = Map(
     "CAST(t AS TIMESTAMP_NTZ)" -> "make_timestamp_ntz(DATE'2021-07-01', t)",
-    "CAST(t AS TIMESTAMP)" -> "make_timestamp(DATE'2021-07-01', t)")
+    "CAST(t AS TIMESTAMP)" -> "make_timestamp(DATE'2021-07-01', t)") ++
+    // No function makes a nanosecond timestamp of a date and a time: the time to its microsecond.
+    // `VarkaCoverageDifferentialSuite` holds the casts themselves to the row engine.
+    (for ((kind, make) <- Seq("NTZ" -> "make_timestamp_ntz", "LTZ" -> "make_timestamp");
+        p <- 7 to 9) yield s"CAST(t9 AS TIMESTAMP_$kind($p))" ->
+      s"CAST($make(DATE'2021-07-01', CAST(t9 AS TIME(6))) AS TIMESTAMP_$kind($p))")
 
   /**
    * The coverage table's rows, with those of [[AtOneDay]] over their one day: every column the

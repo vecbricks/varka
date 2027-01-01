@@ -24,6 +24,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.TreeSet;
 import java.util.function.Supplier;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 import javax.annotation.Nullable;
@@ -41,15 +42,18 @@ import org.apache.spark.sql.catalyst.expressions.codegen.CompiledVarkaPredicate;
 import org.apache.spark.sql.catalyst.expressions.codegen.CompiledVarkaProjection;
 import org.apache.spark.sql.catalyst.expressions.codegen.PartialVarkaProjection;
 import org.apache.spark.sql.catalyst.expressions.codegen.VarkaConjunctSpec;
+import org.apache.spark.sql.catalyst.expressions.codegen.VarkaDerivedInput;
 import org.apache.spark.sql.catalyst.expressions.codegen.VarkaExpressionCompiler;
 import org.apache.spark.sql.catalyst.expressions.codegen.VarkaInputBound;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.DecimalWords;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaAdmission;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChrono;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDerivedKind;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaGuardSpecs;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaGuardSpecs.Verdict;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaSqlResolve;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaTypes;
 import org.apache.spark.sql.catalyst.parser.CatalystSqlParser$;
 import org.apache.spark.sql.catalyst.plans.logical.LogicalPlan;
 import org.apache.spark.sql.catalyst.plans.logical.Project;
@@ -72,6 +76,7 @@ import org.apache.spark.sql.types.TimeType;
 import org.apache.spark.sql.types.TimestampNTZType;
 import org.apache.spark.sql.types.TimestampType;
 import org.apache.spark.sql.types.YearMonthIntervalType;
+import org.apache.spark.unsafe.types.TimestampNanosVal;
 
 /**
  * The domains of the coverage table's guarded rows (VARKA-279), below the session (VARKA-509).
@@ -232,6 +237,9 @@ public final class VarkaDomains {
       around(-(Long.MAX_VALUE / unit), Long.MAX_VALUE / unit)
           .forEach(l -> rows.add(row("l", Long.toString(l))));
     }
+    // The counts of nanoseconds that one division splits, and one past each end (row 699).
+    around(-2_251_799_813_685_000L, 2_251_799_813_684_999L)
+        .forEach(l -> rows.add(row("l", Long.toString(l))));
     // The sums' second operand (VARKA-610): a null beside a live `l`, which only the domain's
     // `l2 IS NULL` term puts under unknown, and an overflow `l2` alone causes each way, so the
     // guard reads both operands rather than the fixture's constant 1.
@@ -422,6 +430,8 @@ public final class VarkaDomains {
       Map.entry("CAST(time_to_millis(t) AS INT) > i",
           "a day's milliseconds, under 86400000, always fit an int"),
       Map.entry("CAST(dy AS TIMESTAMP)", DAY_OF_2021),
+      Map.entry("CAST(dy AS TIMESTAMP_NTZ(9))", DAY_OF_2021),
+      Map.entry("CAST(dy AS TIMESTAMP_LTZ(9))", DAY_OF_2021),
       Map.entry("CAST(dy AS TIMESTAMP) <= ltzy", DAY_OF_2021),
       Map.entry("hour(ltzy + INTERVAL '1' HOUR)", INSTANT_OF_2021),
       Map.entry("date_trunc('SECOND', ltzy)", DATE_OF_2021),
@@ -506,6 +516,24 @@ public final class VarkaDomains {
       Map.entry("time_bucket(INTERVAL '15' MINUTE, ntz)",
           "every NTZ value of the fixtures is a day inside the long, and a 15-minute bucket "
               + "from the epoch starts within 15 minutes below its value"));
+
+  /** The text of a row that reads a nanosecond timestamp, and of one that also reads {@code l}. */
+  private static final Pattern NANOS = Pattern.compile("\\b[nz][789]b?\\b");
+  private static final Pattern BIGINT = Pattern.compile("\\bl\\b");
+
+  /** Why {@code sql}'s outside partition is empty by construction, null where it is not. */
+  private static @Nullable String total(String sql) {
+    if (TOTAL.containsKey(sql)) {
+      return TOTAL.get(sql);
+    }
+    if (sql.startsWith("CAST(t9 AS TIMESTAMP_")) {
+      return CURRENT_DATE;
+    }
+    // A count of nanoseconds in `l` leaves the range a kernel splits exactly.
+    return NANOS.matcher(sql).find() && !BIGINT.matcher(sql).find()
+        ? "every nanosecond timestamp of the fixtures is of 2021, and the row moves it by less "
+            + "than a year" : null;
+  }
 
   // ---------------------------------------------------------------------------------------------
   // The check
@@ -619,7 +647,7 @@ public final class VarkaDomains {
     if (parts.get("null").isEmpty()) {
       findings.add("no row where the domain is unknown");
     }
-    String reason = TOTAL.get(row.sql());
+    String reason = total(row.sql());
     List<InternalRow> outside = parts.get("outside");
     if (reason == null && outside.isEmpty()) {
       findings.add("no row outside the domain, and the row is not listed as a total domain");
@@ -635,13 +663,11 @@ public final class VarkaDomains {
     } else {
       Seq<NamedExpression> list = VarkaHarnessPlans.projection(e, columns);
       DataType t = ((Expression) list.head()).dataType();
-      // A decimal's stand-in is a typed zero, not the typed null a comparison with which the
-      // optimizer folds to an empty relation, where no kernel would see the filter (VARKA-719).
-      String c = VarkaAnsiForm.comparand(t).orElseThrow(
+      String compared = VarkaAnsiForm.comparison(e, t).orElseThrow(
           () -> new IllegalStateException("no column of type " + t + " beside " + e));
       forms.add(new Form("a projection", list, null));
       forms.add(new Form("a filter", null,
-          VarkaHarnessPlans.condition("(" + e + ") = " + c, columns)));
+          VarkaHarnessPlans.condition(compared, columns)));
     }
     VarkaEmitOptions options = VarkaColumnarToRowExec$.MODULE$.currentEmitOptions();
     String filterDeclared = FILTER_DECLINED.get(row.sql());
@@ -821,7 +847,7 @@ public final class VarkaDomains {
       }
       kernel = p.get().fused();
     }
-    if (!kernel.derivedInputs().isEmpty()) {
+    if (kernel.derivedInputs().stream().anyMatch(d -> d.kind().computed)) {
       findings.add(where + ": a derived input is the row engine's own map of a column, which "
           + "this verdict does not model");
       return Optional.empty();
@@ -832,7 +858,8 @@ public final class VarkaDomains {
   /**
    * The verdict on each of {@code batches}, the batches the harness handed the evaluator, for
    * {@code kernel}: the rows read as the kernel reads them - epoch days, month counts,
-   * nanoseconds, a floating value's raw bits, a wide decimal's two words - and the evaluator's
+   * nanoseconds, a floating value's raw bits, a wide decimal's two words, the word of a
+   * nanosecond timestamp that the input is - and the evaluator's
    * per-batch input bound applied first, as the runner applies it: a live lane outside it
    * declines the batch with
    * {@code STATUS_INPUT_BOUND} and the kernel's guards never run. Then the verdict itself, which
@@ -873,7 +900,10 @@ public final class VarkaDomains {
           int o = ordinals.get(k);
           isNull[r][k] = row.isNullAt(o);
           if (!isNull[r][k]) {
-            Lane v = laneValue(row, o, columns.get(o).dataType());
+            DataType type = columns.get(o).dataType();
+            Lane v = VarkaTypes.isNanos(type)
+                ? nanosWord(row, o, type, kernel.derivedAt(k).orElseThrow())
+                : laneValue(row, o, type);
             values[r][k] = v.lo();
             if (wideDecimal) {
               highs[r][k] = v.hi();
@@ -909,6 +939,13 @@ public final class VarkaDomains {
     static Lane of(long lo) {
       return new Lane(lo, 0L);
     }
+  }
+
+  /** The word of column {@code o}, a nanosecond timestamp, that {@code input} reads. */
+  private static Lane nanosWord(InternalRow row, int o, DataType t, VarkaDerivedInput input) {
+    var v = (TimestampNanosVal) row.get(o, t);
+    return Lane.of(input.kind() == VarkaDerivedKind.NANOS_MICROS
+        ? v.epochMicros : v.nanosWithinMicro);
   }
 
   /**
