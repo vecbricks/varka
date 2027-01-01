@@ -211,11 +211,13 @@ final class VarkaTwoLaneForms {
 
   /**
    * The children of {@code e}, less the days of a date sum that the kernel reads as a bare
-   * {@code INT} column, {@code d + CAST(i AS INTERVAL DAY)}: that cast has no long lane.
+   * {@code INT} column, {@code d + CAST(i AS INTERVAL DAY)}: that cast has no long lane. The
+   * analyzer makes {@code d - CAST(i AS INTERVAL DAY)} the same sum of the negated days.
    */
   private static List<Expression> operands(Expression e) {
     return switch (e) {
-      case DateAdd a when VarkaChronoCompiler.dayIntervalOffset(a.days()).isPresent() ->
+      case DateAdd a when VarkaChronoCompiler.dayIntervalOffset(
+          a.days() instanceof UnaryMinus m ? m.child() : a.days()).isPresent() ->
           List.of(a.startDate());
       case DateSub s when VarkaChronoCompiler.dayIntervalOffset(s.days()).isPresent() ->
           List.of(s.startDate());
@@ -269,13 +271,14 @@ final class VarkaTwoLaneForms {
 
   /**
    * Whether {@code e} is {@code timestampadd} by {@code unit} over a {@code TIMESTAMP_NTZ}, of a
-   * count that is a {@code BIGINT} or, where {@code bigint} is false, a narrower integer.
+   * count that is an {@code INT} or, where {@code bigint} is true, one read at the long lane: a
+   * {@code BIGINT}, and a {@code SMALLINT} or a {@code TINYINT}, which Spark widens to one.
    */
   private static boolean addsMonths(Expression e, String unit, boolean bigint) {
     return e instanceof TimestampAdd a && unit.equalsIgnoreCase(a.unit())
         && VarkaTypes.isNtz(a.timestamp().dataType()) && !a.quantity().foldable()
         && bigint != (a.quantity() instanceof Cast c
-            && !DataTypes.LongType.equals(c.child().dataType()));
+            && DataTypes.IntegerType.equals(c.child().dataType()));
   }
 
   /**

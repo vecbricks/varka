@@ -320,7 +320,7 @@ default on x86 at two long lanes and nowhere else. `VarkaTwoLaneFormsSuite` hold
 constants, each to one alone. A form that a later run finds ahead fuses again when its constant and
 its line there are deleted. What the rule leaves alone:
 
-- **An entry with `ntz + dt`, `ntz - ntz2`, `timestampadd` by a day or less, `time_trunc`,
+- **An entry with `ntz + dt`, `ntz - ntz2`, `timestampadd` by a week or less, `time_trunc`,
   `time_diff` or `time_to_seconds` in it.** They hold masks too and win, since Spark's own function
   costs more than the loops, and one entry is one kernel.
 - **Choices, hashes and calendar fields.** 34 choices and hashes of dates and times lose by less,
@@ -328,10 +328,11 @@ its line there are deleted. What the rule leaves alone:
   wait for the gate's next run.
 - **Buckets where AVX512DQ is there.** They were timed ahead of the row path with it (VARKA-790).
 - **`timestampdiff` from a literal in a zone of one offset,** which no run timed. In a zone with
-  changes four units are refused. They are forms of this table and not conversions of 4.9, whose
-  record counts steps.
+  changes four units are refused.
 - **The guards that LEGACY does not have:** of `hour(t) + 1`, `CAST(time_to_millis(t) AS INT)`, and
   `date_add` and `date_sub` by a cast `BIGINT`. The gate times ANSI, and there they are refused.
+- **An entry that reads the session time zone** keeps its kernel whatever unzoned form is in it. The
+  forms were timed without one, and `VarkaZoneCompiler` declines the conversions that lose.
 - **Siblings that no run timed:** `dt / -1`, `time_from_seconds`, `hour(t) - 1`, `d - dtd` and
   `CAST(dt AS TINYINT)` fuse, though most hold the same mask.
 

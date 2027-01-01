@@ -882,9 +882,8 @@ public final class VarkaIntervalCompiler {
       DeclineSink sink) {
     // The guard on the double product and the rounding's two compares are double-lane masks,
     // which C2 does not lower at two 64-bit lanes on x86: ym * x read 0.69 and 0.58 times the row
-    // path there (VARKA-798). Only that form is declined, over a column factor, the one timed: a
-    // quotient divides, which may hide the masks as the ANSI x / y's division does, and no 128-bit
-    // run times ym / x, a float factor or a literal.
+    // path there (VARKA-798). Only that form is declined here; VarkaTwoLaneForms names ym / x, a
+    // float factor and a literal, which a later run timed slower too, in a projection (VARKA-689).
     // dt / x is declined at emit level 3 only (VARKA-798b): there a default session at two lanes
     // fuses it, and it read 0.4 times the row path on the EPYC 9V45 at 128 bits. dt * x shares
     // its lowering and read 0.6 and 0.4 times there (VARKA-798c), so it is declined the same way.
