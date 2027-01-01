@@ -32,6 +32,7 @@ import java.util.stream.Collectors;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.ConvertLane;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalNodes.WideMul;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalNodes.WidenDecimal;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.ClockField;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.PairRemainder;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.Builder;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.CheckedIntMultiply;
@@ -909,6 +910,13 @@ public sealed interface VarkaEmitOption
           CheckedIntMultiply.HALVES, VarkaEmitOptions::checkedIntMultiply,
           Builder::checkedIntMultiply, new ChoiceTag("checkedIntMultiply="),
           Optional.of(IntArith.class)),
+      // A machine choice (VARKA-879): whether a field of a clock is a fraction of a turn or comes
+      // from divisions by constants. Every answer is the same. The compiler reads it where it
+      // builds the field, so neither the general draws nor the steering take it. Its tag keeps the
+      // defaults' rendering empty.
+      new Flag("clockTurns", Reason.MACHINE, false,
+          VarkaEmitOptions::clockTurns, Builder::clockTurns,
+          new FlagTag("clockTurns", true), Subject.DEFAULTS, Optional.of(ClockField.class)),
       // Intel's sin and cos as ports (VARKA-774): IR nodes in place of the per-lane Math call,
       // Math's bits either way on an x86 JDK 25 whose start-up probe agrees. The compiler reads
       // each where it builds the function's MathUnary. On by default, provisionally (row 774d

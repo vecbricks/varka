@@ -26,6 +26,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.OptionalLong;
 import java.util.Set;
+import java.util.function.Supplier;
 
 import scala.jdk.javaapi.CollectionConverters;
 import scala.util.control.NonFatal;
@@ -67,11 +68,13 @@ import org.apache.spark.sql.catalyst.expressions.UnixMicros;
 import org.apache.spark.sql.catalyst.expressions.UnixMillis;
 import org.apache.spark.sql.catalyst.expressions.UnixSeconds;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.IfElse;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaClockTurn;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes.Compare;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.ConvertLane;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.GuardedRange;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.NarrowLane;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.WidenLane;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.ClockField;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.ConstDivide;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaErrors;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaFamily;
@@ -503,23 +506,34 @@ final class VarkaTimeCompiler {
   }
 
   /**
+   * The field {@code turn} names of {@code count}, an int: a fraction of a turn, or what
+   * {@code divisions} builds where {@link VarkaEmitOptions#clockTurns} is off.
+   */
+  private static VarkaVectorIR clockField(VarkaClockTurn turn, VarkaVectorIR count,
+      DeclineSink sink, Supplier<VarkaVectorIR> divisions) {
+    return sink.options().clockTurns()
+        ? new NarrowLane(new ClockField(count, turn)) : divisions.get();
+  }
+
+  /**
    * The hour of {@code local}, a local time in microseconds: a {@code TIMESTAMP_NTZ}'s count, or a
    * {@code TIMESTAMP} in the session time zone ({@link VarkaZoneCompiler#toLocal}).
    */
   static VarkaVectorIR hourOfLocal(VarkaVectorIR local, DeclineSink sink) {
-    return hourOf(VarkaNodeCompiler.microsOfDay(local, sink), MICROS_PER_SECOND, ONE_DAY_MICROS);
+    return clockField(VarkaClockTurn.HOUR, local, sink, () ->
+        hourOf(VarkaNodeCompiler.microsOfDay(local, sink), MICROS_PER_SECOND, ONE_DAY_MICROS));
   }
 
   /** The minute of the hour of {@code local}, as {@link #hourOfLocal}. */
   static VarkaVectorIR minuteOfLocal(VarkaVectorIR local, DeclineSink sink) {
-    return minuteOf(
-        VarkaNodeCompiler.microsOfDay(local, sink), MICROS_PER_SECOND, ONE_DAY_MICROS, sink);
+    return clockField(VarkaClockTurn.MINUTE, local, sink, () -> minuteOf(
+        VarkaNodeCompiler.microsOfDay(local, sink), MICROS_PER_SECOND, ONE_DAY_MICROS, sink));
   }
 
   /** The second of the minute of {@code local}, as {@link #hourOfLocal}. */
   static VarkaVectorIR secondOfLocal(VarkaVectorIR local, DeclineSink sink) {
-    return secondOf(
-        VarkaNodeCompiler.microsOfDay(local, sink), MICROS_PER_SECOND, ONE_DAY_MICROS, sink);
+    return clockField(VarkaClockTurn.SECOND, local, sink, () -> secondOf(
+        VarkaNodeCompiler.microsOfDay(local, sink), MICROS_PER_SECOND, ONE_DAY_MICROS, sink));
   }
 
   /**
@@ -883,7 +897,7 @@ final class VarkaTimeCompiler {
    */
   static boolean declinesMinute(DeclineSink sink) {
     return sink.declinesTwoLaneChecks() && conversionsFallBack(sink)
-        && !sink.options().halfFirstAtTwoLanes();
+        && !sink.options().clockTurns() && !sink.options().halfFirstAtTwoLanes();
   }
 
   /**
@@ -1239,6 +1253,7 @@ final class VarkaTimeCompiler {
       // built the way `DateTimeUtils` computes it through `LocalTime` and delivered as an int by
       // a narrowing - at an output root the value stays in the long lane and narrows at the
       // store (`VARKA-102.md` 8.3), and under another node it narrows where it is (VARKA-28).
+      // Under `clockTurns` the minute and the second are one ClockField each instead.
       // Every dividend is nanoseconds of day or a quotient of it, under the type's bound and so
       // under `ConstDivide.EXACT_DIVIDEND_BOUND` structurally, and every result is under 86400,
       // so nothing overflows and nothing is guarded.
@@ -1251,13 +1266,15 @@ final class VarkaTimeCompiler {
       case "getMinutesOfTime" -> {
         if (args.size() == 1) {
           return longOperand(args.get(0), inputs, literals, sink)
-              .map(v -> minuteOf(v, SECOND_OF_NANOS, DAY_OF_NANOS, sink));
+              .map(v -> clockField(VarkaClockTurn.MINUTE_OF_TIME, v, sink,
+                  () -> minuteOf(v, SECOND_OF_NANOS, DAY_OF_NANOS, sink)));
         }
       }
       case "getSecondsOfTime" -> {
         if (args.size() == 1) {
           return longOperand(args.get(0), inputs, literals, sink)
-              .map(v -> secondOf(v, SECOND_OF_NANOS, DAY_OF_NANOS, sink));
+              .map(v -> clockField(VarkaClockTurn.SECOND_OF_TIME, v, sink,
+                  () -> secondOf(v, SECOND_OF_NANOS, DAY_OF_NANOS, sink)));
         }
       }
       // timeAddInterval(t, p, dt, endField, target): addExact(t, multiplyExact(dt, 1000)),
