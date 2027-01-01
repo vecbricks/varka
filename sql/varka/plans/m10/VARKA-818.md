@@ -127,7 +127,8 @@ included. All forms share the buffers and the group numbers.
 - `slot = sum((key_i - lo_i) * stride_i)`, `stride_i` the product of the sizes before it, null codes
   counted. All of it fits an `INT`, since the product of the sizes is at most `MAX_SLOTS = 4096`.
 - `directory`: an `INT` a slot, the group number or -1. 4,096 of them are 16 KB. The constant is a
-  choice and not measured: a year of dates is 366 slots, eleven years are 4,018.
+  choice, which `VARKA-819.md` part A3 measures against the table: a year of dates is 366 slots,
+  eleven years are 4,018.
 
 `assign`, in order:
 
@@ -297,8 +298,8 @@ by `batch.oneGroup()`.
 ### 3.9 Buffers kept several times
 
 Neighbouring rows of one group make each addition wait for the last one's store. `PLAN.md` 2.6 has
-the buffers whose order is free kept once a lane at 64 groups or fewer. It is built as four copies
-of the state for one batch, on the heap:
+the buffers whose order is free kept in a few copies at 64 groups or fewer. It is built as four
+copies of the state for one batch, on the heap:
 
 - `CG/varka/ReplicatedSumOps`: row `i` adds to `scratch[(g << 2) | (i & 3)]`, a `long[]` of
   `groups * 4`, zeroed before. After the loop the four are added into the buffers.
@@ -314,8 +315,9 @@ of the state for one batch, on the heap:
 - Four and not the lane count: the loop is scalar, as the Vector API has no scatter to off-heap
   memory and no lane form of a histogram, and four chains hide a latency of about four cycles. **Two
   copies** may do: for a count, BIPie's two arrays removed the whole loss (1.65 to 1.8 cycles a row
-  at every number of groups, against 5.4 at one and 2.9 at two; `READING_GROUPING.md` 6). So the
-  copies are a parameter of the loop, 2 or 4, and section 6 chooses.
+  at every number of groups, against 5.4 at one and 2.9 at two; i7-6700, AVX2, read from a plot;
+  `READING_GROUPING.md` 6). So the copies are a parameter of the loop, 2 or 4, and section 6
+  chooses.
 - `VarkaKeyedGroups.REPLICATED_GROUPS` is the most groups it is used for; 0 turns it off. Its value
   is set by section 6's rule. `setReplicatedGroupsForTesting(int)` chooses a form in a benchmark or
   a test.
@@ -328,27 +330,46 @@ bits are those of `m10/PLAN.md` 2.3. **That it is exact is our argument and no p
 of partial rows is the check.
 
 *Why it may pay.* At 32 groups BIPie's scalar loop takes 2.7 cycles a row and sum one column at a
-time, 1.67 by row at two sums and 1.35 at eight (`READING_GROUPING.md` 6). Those are integers in
-C++, and the paper changed the layout and the loop together. So it is an arm.
+time, 1.67 by row at two sums and 1.35 at eight (i7-6700, AVX2, read from a plot;
+`READING_GROUPING.md` 6). Those are integers in C++, and the paper changed the layout and the loop
+together. So it is an arm.
 
-- `EJ/VarkaJointUpdate.java`, a shared update of `VARKA-815.md` 3.2. `updatesOf` joins the functions
-  that are `sum` or `avg` of `DOUBLE`, and apart from them those whose argument is one word and
-  whose bound has held (`sum(BIGINT)`, `sum` and `avg` of decimals to 18 digits). `count(*)` joins
-  either.
-- **Only over the same live rows.** In `prepare` it compares the members' `VarkaLive` by identity,
-  since the evaluator makes each distinct one once. If two differ (a `FILTER` clause, an argument
-  with nulls), or there are more groups than `JOINT_GROUPS`, each member commits by itself.
+- `EJ/VarkaJointUpdate.java`, a shared update of `VARKA-815.md` 3.2. When the task starts,
+  `updatesOf` joins the functions by class: those that are `sum` or `avg` of `DOUBLE`, and apart
+  from them those whose argument is one word (`sum(BIGINT)`, `sum` and `avg` of decimals to 18
+  digits). `count(*)` joins either. It calls each member's `prepare`, and passes `buffersWritten`
+  and `buffersCleared` on to each. What its loop needs of a member is a package interface that the
+  updates of both sum functions implement:
+
+```java
+interface VarkaJoinedSum {
+  long sum();             // address of the sum's field, read anew each batch
+  long noValue();         // address of the byte that says "no value yet"
+  long count();           // address of an average's count, 0 for a sum
+  boolean boundHeld();    // whether the last `prepare` took this batch by its bound or guard
+}
+```
+
+- **One loop for each set of members over the same live rows.** In `prepare` the members are sorted
+  by their `VarkaLive`, by identity. Arguments without nulls and without a `FILTER` clause share the
+  selection's. `sum(x)` and `avg(x)` of one column with nulls share that column's, and **one count
+  of its valid rows a group serves both**. A member alone in its set, or whose bound has not held,
+  commits by itself; so does each when there are more groups than `VarkaJointUpdate.JOINT_GROUPS`.
+  *Not joined:* two columns with the same nulls, and two columns under one `FILTER` clause.
 - **The scratch** is one record a group, on the heap: the sums side by side, in a `double[]` or a
-  `long[]`, and one count a group for all of them. It is filled from the buffers before the loop and
-  written back after. At 64 groups and 8 sums that is 512 values each way a batch. A group whose
+  `long[]`, and one count a group for the whole set. It is filled from the buffers before the loop
+  and written back after. At 64 groups and 8 sums that is 512 values each way a batch. A group whose
   count grew loses its "no value yet", as `seen` does in 3.9. The one-word sums start at 0 and are
   added to the buffers in `CHUNK[p]` rows, as in 3.9.
-- `CG/varka/RowSumOps`: loops written out for 2 and for 4 sums. More sums are taken in pieces of 4
-  and 2, each piece a pass over the batch.
-- **Rows that are not live.** The record of group `g` is at `g + 1`. A dead row has group -1, so it
-  adds into record 0, which is never written back. That saves the walk over the bitmap. BIPie does
-  this with a spare group and wins from 30 to 40% of the rows kept at 8 groups, and from 60 to 70%
-  at 12 and 32 (pp.9-10, Figs.8-10). It is an arm of its own.
+- `CG/varka/RowSumOps`: loops written out for 1, 2 and 4 sums. Others are taken in pieces of 4, 2
+  and 1, each piece a pass over the batch.
+- **Rows that are not live.** The loop walks the set's bitmap. **Only when the set's `VarkaLive` is
+  the selection itself** may it use a spare record instead: group -1 marks the rows that the query's
+  filter dropped, and no others; a row whose argument is null, or whose `FILTER` clause is not true,
+  keeps its group's number. The record of group `g` is at `g + 1`, so a dropped row adds into record
+  0, which is never written back. That saves the walk over the bitmap. BIPie does this with a spare
+  group and wins from 30 to 40% of the rows kept at 8 groups, and from 60 to 70% at 12 and 32
+  (pp.9-10, Figs.8-10; i7-6700, AVX2, read from plots). It is an arm of its own.
 
 **In lanes (part G, 512 bits only).** Two forms:
 
@@ -446,13 +467,18 @@ that Spark gives one row a group; part A2 adds that line.
   equal buffers, null bytes included. A `DOUBLE` sum never takes it. Batches in which one group has
   only null values, and one has 5 and -5: null and 0. *Fails without `seen`.* Both with two copies
   and with four.
-- **`RowSumOpsSuite`** (F): 2, 3, 4, 7 and 8 sums over 1, 3, 16 and 64 groups, 0 to 130 rows,
+- **`RowSumOpsSuite`** (F): 1, 2, 3, 4, 7 and 8 sums over 1, 3, 16 and 64 groups, 0 to 130 rows,
   against one plain loop a function, compared as raw bits. Values of mixed size and sign, both
   zeros and infinities; a NaN need only be a NaN, since its payload depends on the operands' places.
   *Fails if a sum starts at 0.0 and is added to its buffer after.*
 - **`joined sums equal Spark's partial rows`** (F): eight `avg(DOUBLE)`; q1's functions without its
   strings; one argument with nulls; one `FILTER` clause; a batch that sends one member to the
   fallback; a filter that keeps 0, 1, half and all rows. *Fails if record 0 is written back.*
+- **`sum(x) and avg(x) of a column with nulls`** (F): one `DOUBLE` column, values other than 0 under
+  its nulls, 4 groups, one of them all null, with a filter and without: Spark's partial rows. *Fails
+  if the spare record stands for the bitmap.*
+- **`which sums join`** (F): a hook counts the sets. Two columns without nulls: one set. One of them
+  gets a null in the second batch: none there. *Fails if equal live rows are two objects.*
 - **`RowSumLaneOpsSuite`, `RegisterSumOpsSuite`** (G, `ownJvm`): against the scalar loops, at each
   width the JVM has; the register form has no method for `DOUBLE`.
 
@@ -486,14 +512,16 @@ same shape.
 | :--- | :--- | :--- | :--- |
 | two copies | E | is a smaller scratch enough | the rule above picks four |
 | four copies | E | is 64 groups reached | the rule gives 0 |
-| sums of a row, scalar | F | does one loop beat one a function | over 0.95 at any number of groups up to 16, for all of the sets of two, four and eight, on both CPUs |
+| sums of a row, scalar | F | does one loop beat one a function | unless, for at least one of the sets of two, four and eight, it is at most 0.95 at every number of groups from 2 to 16 on the 7763 |
 | the spare record | F | does no branch beat the bitmap's walk | over 0.95 at 90 and 98% kept; or over 1.05 at 50%, unless a share chooses between the two |
 | sums of a row, lanes | G | do lanes beat the scalar row loop | over 0.95 of part F's loop at eight sums, or no 512-bit CPU is drawn in six dispatches |
-| a register a group | G | do lanes beat the copies | over 0.95 of the copies at 2 to 8 groups, for both `count(*)` and `sum(BIGINT)` |
+| a register a group | G | do lanes beat the copies | unless, for `count(*)` or for `sum(BIGINT)`, it is at most 0.95 of the copies at every number of groups from 2 to 8 |
 
 `JOINT_GROUPS` is the greatest number of groups up to 64 such that at it and at every smaller one
-the scalar arm is at most 0.95 for four sums. None: 0, and the class stays as the tested variant.
-**If F's arm is dropped on both CPUs, part G builds only its register form.**
+from 2 on the scalar arm is at most 0.95, for the same set; with two such sets, the one that reaches
+further. One group takes 816's folds. If the arm is dropped it is 0, and the class stays as the
+tested variant. No 512-bit CPU in six dispatches: F is decided on the 7763 alone, as it is when the
+two differ. **If F's arm is dropped, part G builds only its register form.**
 
 T2 whole: `VarkaTargetQueriesBenchmark` again, with the switch on in its Varka session.
 
@@ -607,7 +635,7 @@ by section 6's rules; T2's times by `VarkaTargetQueriesBenchmark`; section 9.
 
 **Title:** `[VARKA-818] Add all sums of a row in one loop at few groups`
 **Branch:** `varka-818f-row-sums` from `master` after 818e merged
-**Size:** about 700 counted lines: 260 of code, 230 of tests, 210 of the benchmark.
+**Size:** about 750 counted lines: 280 of code, 260 of tests, 210 of the benchmark.
 
 1. Premise: `git grep -n "updatesOf" -- sql/core/src/main` finds 815's list of updates.
 2. `RowSumOps` and its suite; `VarkaJointUpdate`; the join in `updatesOf`, off while `JOINT_GROUPS`

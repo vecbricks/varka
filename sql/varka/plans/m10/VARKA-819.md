@@ -5,9 +5,9 @@ those of `VARKA-815.md`: `EJ`, `ES`, `CG` and `ST`; `UM` is
 `core/src/main/java/org/apache/spark/unsafe/map`. The key layout, the key store, the forms of a
 partition's groups and the grouped folds are those of `VARKA-818.md` 3.1 to 3.8.
 
-*1 January 2027, from `READING_GROUPING.md`, before anything was built or run:* the check of 3.6
-asks for the number of keys and no longer for the ratio seen so far; part A is three parts, A1 to
-A3, and "part A" below means all three; two more arms, *partitioned* and *frozen*, are measured
+*1 January 2027, from `READING_GROUPING.md`, before anything was built or run:* the rule of 3.6
+compares costs and no longer a ratio of rows to groups; part A is four parts, A1a, A1b, A2 and A3,
+and "part A" below means all of them; two more ways on, *partitioned* and *frozen*, are measured
 (3.9).
 
 ## 1. Where this came from
@@ -49,21 +49,21 @@ closes what 818 left open: memory that is refused, and a grouping that does not 
    measures it, as `m10/PLAN.md` 2.6 asks. *The ratio of rows to groups as the test of 3.6*, which
    this plan had until 1 January 2027: item 7. *Reserving room for a whole batch of new groups:*
    near a limit it is refused while there is room.
-7. **A ratio read after 100,000 rows does not show the rows a key has.** Of 2 million keys drawn
-   evenly, 100,000 rows meet 97,500, so 10 rows a key look like 1.03. Over 20 million rows the first
-   form of the rule then passes all but the first 100,000 through, at every ratio of section 6.
-   **Checked now** on seeded draws (`results/VARKA-819-pass-budget.txt`), partial rows out as a
-   share of the rows in:
+7. **No ratio of rows to groups, or to keys, makes a good rule.** Of 2 million keys drawn evenly,
+   100,000 rows meet 97,500, so 10 rows a key look like 1.025. An estimate of the number of keys,
+   tried next, mends that and fails as well: `rows so far < keys * ratio` passes the first
+   `keys * ratio` rows of every partition, whatever its rows a key are. Partial rows out as a share
+   of 20 million rows in (`results/VARKA-819-pass-budget.txt`, one seed; the cell of 60.8% is 55.3%
+   with other seeds):
 
-   | keys | ratio 1.4: old, new rule | ratio 4.5: old, new rule |
-   | :--- | ---: | ---: |
-   | 2 million, even, 10 rows each | 100%, 28% | 100%, 61% |
-   | 200,000, even, 100 rows each | 100%, 2% | 100%, 8% |
-   | 2 million, Zipf with exponent 1 | 7%, 7% | 100%, 8% |
-   | half the rows on one key, the rest over 2 million | 10%, 10% | 100%, 19% |
-   | 20 million, each once | 100%, 100% | 100%, 100% |
+   | keys, drawn evenly | all through the table | ratio 1.4: of groups, of keys | ratio 4.5 |
+   | :--- | ---: | ---: | ---: |
+   | 10 million, 2 rows each | 43% | 100%, 93.8% | 100%, 100% |
+   | 2 million, 10 rows each | 10% | 100%, 27.9% | 100%, 60.8% |
+   | 200,000, 100 rows each | 1% | 99.9%, 1.9% | 99.9%, 7.7% |
 
-   The new rule puts 10% of the rows through the table in the last line, to look again.
+   So 3.6 starts from the cost. Fourteen forms of rule were compared on a grid of orders, sizes,
+   rows a key, costs and seeds (`verify_819_pass_rule.py`, `results/VARKA-819-pass-rule.txt`).
 
 *What still needs a run:* part A, first, with its rules in section 6.
 
@@ -98,10 +98,11 @@ public final class VarkaKeyTable implements AutoCloseable {
 - The probe is a scalar loop over the live rows by bitmap words. There is no form in lanes: the
   Vector API of JDK 25 gathers from heap arrays alone (`LongVector.java:2943`) and has no conflict
   detection.
-- **Three variants for part A3**, each dropped by section 6's table: *a slot of two longs* for a key
-  of one word, the key and the group number, so that a hit reads one place and not two (the null
-  group is held apart, and a growth hashes the keys again); *a block of probes*, 4 or 64 live rows,
-  which loads all first slots and then compares, so that the cache misses overlap; *a load of 1/4*.
+- **Three variants of the table for part A3**, each dropped by section 6's table: *a slot of two
+  longs* for a key of one word, the key and the group number, so that a hit reads one place and not
+  two (the null group is held apart, and a growth hashes the keys again); *a block of probes*, 4 or
+  64 live rows, which loads all first slots and then compares, so that the cache misses overlap; *a
+  load of 1/4*.
 
 `VarkaKeyedGroups` moves range to table by `rebuild()`: the keys are in the store already, and group
 numbers and buffers stay.
@@ -206,35 +207,62 @@ follow 3.4.
 
 ### 3.6 Many groups
 
-**The rule.** At `CHECK_ROWS = 100,000` rows since the table was last empty, and at each growth of
-the slots after that, the iterator estimates the partition's keys `D` from those rows `n` and the
-groups `g` they made: `g = D (1 - e^(-n/D))`, solved for `D` by `EJ/VarkaKeyEstimate.java`; where no
-key has come twice there is no bound and `D` is infinite. Let `T` be the rows of the partition taken
-so far, those passed included. If all functions are `splittable` and `T < D * PASS_RATIO`, it gives
-out the table and passes rows through until `T` has doubled or `PASS_ROWS = 1,000,000` rows have
-passed, whichever is first. Then it takes rows into the empty table and asks again after
-`CHECK_ROWS`.
+**What the rule minimises.** The cost of a partition, in units of one partial row behind the
+shuffle: `r` for each row that goes through the table, 1 for each partial row given out. There are
+two pure ways: all `N` rows through the table, `r N + G` for `G` groups, and all passed, `N`. The
+rule must stay near the better of the two without knowing `N`, `G` or the order of the keys. `r`
+grows with the table, once it leaves the cache; part A1b measures it.
 
-- So `PASS_RATIO` is **rows a key over the partition**, which is what part A measures, and a wrong
-  answer costs at most `PASS_ROWS` rows before the next look. It is part A1's; there is one for a
-  partial aggregate and one for a split complete one (`completeOrigin`), where Spark's final half
-  stands in the same stage and hashes every row that passes. 0 is "never".
-- The formula holds for keys drawn evenly. Skew gives a smaller `D` and keeps the table, which is
-  the safe side: the frequent keys do find their group.
-- `PASS_ROWS` is a choice. Mueller et al. look again after 10 times their cache in rows, and pay 5
-  to 11% for looking (`READING_GROUPING.md` 3).
+**The rule**, `EJ/VarkaPassThroughRule.java`, if all functions are `splittable`. The table is kept
+while rows pass. The rule looks after 10,000 rows, then after 20,000, 40,000 and 80,000 more, then
+after each `CHECK_ROWS = 100,000` rows more that went through the table. At a look:
+
+1. If at most `1 - r` of the rows since the last look made a new group, the table pays: go on.
+2. Else rows pass, in whole batches, as long as `rows passed <= PASS_SHARE * (sum of r over all rows
+   so far + groups so far)`, `PASS_SHARE = 0.5`. The bracket is the least that the table would have
+   cost up to now. Then rows go through the table until the next look.
+
+**How near it stays**, `r` the same for every row and one look paid. *Against all through the
+table:* rows passed are at most half of that cost, so the factor is at most 1.5. *Against all
+passed:* rows that the table takes while step 1 holds cost no more than passed ones; the others lose
+most when each makes a group, and then the factor is at most `1 + r (1 - r / 2) / 1.5`, 1.33 at
+`r = 1`. This is our arithmetic, and the program stops if a cell breaks either bound. On the grid,
+the worst cells:
+
+| rule | 20 and 200 looks, `r` 0.1 to 1.5 | as many keys as rows, 200 looks, `r` 0.5 | the first column with `r` taken half, twice |
+| :--- | ---: | ---: | ---: |
+| all through the table; all passed | 2.50; 9.90 | 1.50; 1.00 | |
+| rows a group so far, 1.4 (27 December) | 9.10 | 1.00 | |
+| estimate of the keys, ratio at most 4.5 | 9.18 | 1.05 | |
+| step 1 alone until the rows double, table kept | 5.00 | 1.02 | |
+| **this rule, `PASS_SHARE` 0.5** | **1.35** | **1.25** | **1.70, 1.50** |
+| the same with the table emptied at each pass | 9.95 | 1.37 | |
+| `PASS_SHARE` 0.25; 1; 2 | 1.79; 1.88; 2.63 | 1.35; 1.13; 1.00 | 1: 1.70, 2.40 |
+
+- A partition of 100,000 rows, one look, has 1.45 at worst, and 1.87 with `r` taken half.
+- **Its price** is the middle column: with as many keys as rows it loses 25% to passing everything
+  at `r = 0.5`, and the loss does not shrink with more rows. No rule avoids that: the first rows of
+  keys that come back in a later round look the same. A share of 1 loses 13% there and has 1.88.
+- **The number of rows**, when the scan knows it, does not help this rule (1.35 with and without);
+  it takes a share of 1 from 1.88 to 1.44. A scan knows it only before the filter. Not used.
+- **`r`** is `ROW_COST`, a step function of the groups held, one for a partial aggregate and one for
+  a split complete one (`completeOrigin`), where Spark's final half stands in the same stage and
+  hashes every row that passes. It is measured on one machine; the last column says what an error
+  costs.
+- After a refusal (3.4) the table starts empty, and the rule's sums go on, with the groups given out
+  counted among the groups so far.
 
 **Passing through** is a form of the groups, `EJ/VarkaPassThroughGroups.java`: `assign` gives each
-live row a group of its own, 0, 1, 2 and on, and stores its key words with no hash and no probe.
-The functions fold as always, into buffers that are drained and cleared after each batch. So **no
-function has code for it**, and the output is the ordinary one.
+live row a group of its own, 0, 1, 2 and on, and stores its key words with no hash and no probe. It
+has a key store, buffers and a list of updates (`updatesOf`) of its own, drained and cleared after
+each batch, so the table's stay whole. The functions fold as always: **no function has code for
+it**, and the output is the ordinary one.
 
-**The way back.** `splittable` holds only under the guards of 816 and 817, and `clear` resets
-`rowsBefore`, so the iterator keeps its own count of the partition's rows. At
-`PASS_LIMIT_ROWS = 2^32`, the least of the guards, it goes back to the table for the rest and does
-not pass again.
+**The way back.** `splittable` holds only under the guards of 816 and 817, and passed rows are not
+in the table's `rowsBefore`, so the rule counts the partition's rows. At `PASS_LIMIT_ROWS = 2^32`,
+the least of the guards, it goes back to the table for the rest and does not pass again.
 
-**A function that may not be split** keeps the aggregate in the table, whatever the ratio. The
+**A function that may not be split** keeps the aggregate in the table, whatever the cost. The
 handover to Spark's map and the partitioned form of 3.9 are built only if rules 3 and 5 say so.
 
 **Spark's own switch** (item 5 of section 2) is not read: it governs Spark's operator. The oracle
@@ -252,12 +280,17 @@ Spark's aggregation and its spill. No table is shared between tasks.
 
 ### 3.9 Two more ways on, as arms of part A2
 
-Both are classes of the benchmark's tree until a rule of section 6 keeps them.
+Both are classes of the test tree, in the package `org.apache.spark.sql.execution` of what they
+call, until a rule of section 6 keeps them. The benchmark is in another package, so each has a
+public `run`. They need four package-private methods that A2 adds: `VarkaKeyTable.find(..)`, which
+is `assign` without new groups, and `rebuild(MemorySegment groups, int count)`, the slots from some
+of the groups; and `truncate(int groups)` of the buffers and the key store.
 
 **Partitioned: keep the rows, and group them part by part.** For every function.
 
-- The table takes rows until it holds `CACHE_GROUPS` groups, 16,384 or 65,536. From then on each row
-  is appended to one of 256 runs by the top 8 bits of its hash; the slot index uses the low bits.
+- The table takes rows until it holds `VarkaKeyRuns.CACHE_GROUPS` groups, 16,384 or 65,536. From
+  then on each row is appended to one of 256 runs by the top 8 bits of its hash; the slot index uses
+  the low bits.
 - A run is a list of blocks of 512 rows, each block by column: the keys, then each argument. So a
   block is handed to `assign` and to the folds as a batch.
 - At the end of the input the runs are taken one by one. **All runs share the key store, the buffers
@@ -265,30 +298,36 @@ Both are classes of the benchmark's tree until a rule of section 6 keeps them.
   filled with the groups of the first table that belong to this run. So a group has one buffer, and
   its rows reach it in row order.
 - *Why it may pay:* in Mueller et al., past the cache, partitioning first takes 36 ns a row where
-  hashing takes 84 (p.9, Fig.5). *Why it may not:* they use stores that go past the cache, and Java
+  hashing takes 84 (p.9, Fig.5: 2^18 groups of 64-bit keys, no aggregate, 20 threads, Xeon E7-8870,
+  read from a plot). *Why it may not:* they use stores that go past the cache, and Java
   has none.
 - *That it keeps the bits of a `DOUBLE` sum is our argument* (an append keeps the order of rows),
   and a test of this part checks it. It is why this form is allowed where pass-through is not.
 - *Its price is memory for every later row:* 16 bytes for a key and one argument, 320 MB for 20
   million rows [our arithmetic].
 
-**Frozen: the table takes no new key after 16,384.** A row whose key is in it folds; any other
-passes through as a group of its own. For splittable functions alone, since it splits the rare keys.
-The buffers get a package-private `truncate(int groups)`, which drops the passed rows of a batch
-after they are given out. If fewer than one row in four hits over 65,536 rows, it stops looking and
-passes all, as ClickHouse does (`AdaptiveAggregationImpl.h:25-27`).
+**Frozen: while rows pass, those whose key the table holds still fold.** It takes pass-through's
+place in the rule of 3.6: from a look that says pass until the next one, a batch goes to `find` and
+not to `assign`; a row that is found folds into its group, any other is a group of its own past the
+table's, given out and dropped by `truncate` after the batch. Only rows given out count as passed.
+For splittable functions alone, since it splits the rare keys. If fewer than one row in four is
+found over 65,536 rows, it stops looking until the next look, as ClickHouse does for good
+(`AdaptiveAggregationImpl.h:25-27`).
 
 ## 4. Files
 
 | file | what | part |
 |---|---|---|
-| `EJ/VarkaKeyTable.java`, `CG/varka/KeyHashOps.java` | 3.1, 3.2 | A1 |
-| `EJ/VarkaKeyEstimate.java` | 3.6 | A1 |
-| `J/benchmark/VarkaKeyTableBenchmark.java` | section 6 | A1, A2, A3 |
-| `VarkaPartialRowsExec.scala` | section 6 | A1 |
-| `J/benchmark/VarkaKeyRuns.java`, `VarkaFrozenTable.java` | 3.9 | A2 |
-| `EJ/VarkaAggregateBuffers.java` | `truncate` | A2 |
+| `EJ/VarkaKeyTable.java`, `CG/varka/KeyHashOps.java` | 3.1, 3.2 | A1a |
+| `EJ/VarkaPassThroughRule.java`, `VarkaPassThroughGroups.java` | 3.6; the rule holds all its constants | A1a |
+| `J/VarkaKeyTableArms.java` | the arms, with a public `run` for each | A1b, A2, A3 |
+| `J/benchmark/VarkaKeyTableBenchmark.java` | section 6 | A1b, A2, A3 |
+| `VarkaPartialRowsExec.scala` | section 6 | A1b |
+| `J/VarkaKeyRuns.java`, `VarkaFrozenTable.java` | 3.9 | A2 |
+| `EJ/VarkaKeyTable.java`, `VarkaKeyStore.java`, `VarkaAggregateBuffers.java` | the four methods of 3.9 | A2 |
 | `EJ/VarkaKeyTable.java` | the three variants of 3.1 | A3 |
+| `J/VarkaRecordGroups.java` | the arm *records* | A3 |
+| `EJ/VarkaRangeGroups.java` | `setMaxSlotsForTesting(int)` | A3 |
 | `EJ/VarkaKeyLayout.java`, `VarkaKeyStore.java` | 3.3 | B |
 | `CG/varka/KeyPackOps.java` | 3.2, one key and its null | B |
 | `EJ/VarkaTableGroups.java`, `VarkaKeyedGroups.java`, `VarkaAggregatePlanner.java` | 3.1 | B, C |
@@ -296,26 +335,29 @@ passes all, as ClickHouse does (`AdaptiveAggregationImpl.h:25-27`).
 | `EJ/VarkaAggregateEvaluator.java`, `VarkaAggregateIterator.java` | 3.4, 3.6 | D, E |
 | `EJ/VarkaAggregateFallback.java` | `fromRow` | D |
 | `EJ/VarkaAggregateBuffers.java`, `VarkaKeyStore.java`, `VarkaKeyTable.java` | `release` | D |
-| `EJ/VarkaPassThroughGroups.java` | 3.6 | E |
 | `SQLConf.scala`, `docs/sql-varka.md` | the default; the memory note | E |
 
-`J` is as in `VARKA-813.md`; `VarkaPartialRowsExec` is in the benchmark tree of `ST`.
+`J` is as in `VARKA-813.md`, in the package of `EJ`; `VarkaPartialRowsExec` is in the benchmark tree
+of `ST`.
 **Hand-kept lists:** `aggregates_curated.txt` of row 814; `census_curated.txt` of the current
 milestone, whose two float entries now read the key cells (`VARKA-814.md` 3.4); `sql/varka/MAP.md`;
 `sql/varka/ci/suite-times.tsv`.
 
 ## 5. Tests, and what each is for
 
-- **`KeyHashOpsSuite`, `KeyPackOpsSuite`** (A1, B; twins at 128 bits, `ownJvm`): lanes against
+- **`KeyHashOpsSuite`, `KeyPackOpsSuite`** (A1a, B; twins at 128 bits, `ownJvm`): lanes against
   scalar, 0 to 130 rows, one to four words, every width; dead and null slots filled with garbage;
   the mean number of probes over the 17 key sets of `results/VARKA-819-hash-probes.txt` is under 2.
-- **`VarkaKeyTableSuite`** (A1, each variant again in A3): against a `HashMap`, 1 to 1,000,000
+- **`VarkaKeyTableSuite`** (A1a, each variant again in A3): against a `HashMap`, 1 to 1,000,000
   groups; keys chosen to share a hash, which fails if only the hash is compared; keys that share a
   slot at the table's end.
-- **`VarkaKeyEstimateSuite`** (A1): `n = g`, `g = 1`, and seeded draws of 100,000 rows over 1,000 to
-  10,000,000 even keys, within 15% of the true number: at 10,000,000 only some 500 rows repeat a
-  key. Then the rule as a dry run with no table, over the even and the distinct key sets of
-  `results/VARKA-819-pass-budget.txt`: the share of partial rows within 5 points of that file's.
+- **`VarkaPassThroughRuleSuite`** (A1a): the shipped rule with no table, at the program's scale:
+  looks of 1,000 rows, 200 of them, the orders and sizes of `results/VARKA-819-pass-rule.txt`, `r`
+  of 0.1 to 0.75. The share of partial rows is within 0.01 of that file's for sorted and cyclic
+  keys, which have no seed, and within 0.10 for the others: seeds move it by up to 0.089. The two
+  bounds of 3.6 hold in every cell. *Fails with a ratio as the test, and if the table is emptied.*
+- **`VarkaPassThroughGroupsSuite`** (A1a): 0, 1 and 130 live rows with dead ones between them, twice
+  over a table in use: one partial row a live row, and the table's groups unchanged.
 - **`VarkaKeyRunsSuite`** (A2): the partitioned arm against one plain loop a group, compared as raw
   bits, for `sum(DOUBLE)` with values of mixed size and sign: 0, 1, `CACHE_GROUPS` and one more
   groups; a key of the first table whose later rows are all in a run. *Fails if a group gets a
@@ -348,9 +390,8 @@ milestone, whose two float entries now read the key cells (`VARKA-814.md` 3.4); 
   set small by a hook; the final answer is Spark's; each piece is compared as above; a second,
   unsplittable function keeps the table; the way back at a small `PASS_LIMIT_ROWS`; T2's shape never
   passes.
-- **`the check looks again`** (E): one key for 100,000 rows, then distinct keys; distinct keys, then
-  one key; keys in runs of 10. In each at most `PASS_ROWS` rows pass by mistake before the next
-  look. *Fails with the ratio seen so far as the test.*
+- **`the rule looks again`** (E): one key for 100,000 rows, then distinct keys; distinct keys, then
+  one key; keys in runs of 10: the node passes the rows that the rule class alone names.
 - **`T3 and T4 run whole`** (F): over `VarkaTargetData` at 100,000 trips: no Spark aggregate below
   the final one, 0 fallbacks, Spark's answer.
 
@@ -362,7 +403,7 @@ even draw of one row a key is in truth 1.58 rows a group); and two skewed sets, 
 over 2 million keys, and a *heavy hitter*, half of all rows on one key and the rest drawn from 2
 million. Two function sets: `count(*)` and `sum(INT)`, which may be split; `count(*)` and
 `sum(DOUBLE)`, which may not. The distinct and the skewed keys run at 256 bits alone. Arms, 1 to 3
-in A1, 4 to 6 in A2:
+and 7 in A1b, 4 to 6 in A2:
 
 1. Spark, partial aggregate, whole-stage code; and the same with its own pass-through on.
 2. The table: 819's class, 816's and 818's folds, with each hash form.
@@ -370,13 +411,14 @@ in A1, 4 to 6 in A2:
 4. The handover: the first 100,000 rows in the table, its rows copied into Spark's
    `UnsafeFixedWidthAggregationMap`, the rest by Spark's row code.
 5. Partitioned (3.9), for both function sets, with `CACHE_GROUPS` of 16,384 and of 65,536.
-6. Frozen (3.9), for the first function set.
+6. Frozen (3.9), under the rule of 3.6, for the first function set.
+7. The table and pass-through under the rule of 3.6, for the first function set, after rule 2.
 
 **Part A3** times the table alone, the winning hash, `count(*)` and `sum(INT)`, at 20,000, 200,000,
-2 million and 10 million keys, once from empty and once filled before the clock starts: the variants
-of 3.1; *records*, the fields of a group side by side against 815's columns; and 818's range form
-with `MAX_SLOTS` of 4,096, 65,536 and 2^20 against the table, over 4,000, 60,000 and 1 million dense
-keys. The load of 1/4 runs at 1,000 and 20,000 keys, where the slots fit in a cache.
+2 million and 10 million keys, once from empty and once filled before the clock starts: the three
+variants of 3.1; *records*, the fields of a group side by side against 815's columns; and 818's
+range form with `MAX_SLOTS` of 4,096, 65,536 and 2^20 against the table, over 4,000, 60,000 and 1
+million dense keys. The load of 1/4 runs at 1,000 and 20,000 keys, where the slots fit in a cache.
 
 *How arm 4 is made:* `UnsafeFixedWidthAggregationMap`, made as
 `HashAggregateCodegenHelper.createHashMap` makes it. For each group of the table: an `UnsafeRow` of
@@ -385,7 +427,7 @@ to an `UnsafeRow`. Then for each remaining row: the key projection, the same loo
 `MutableProjection` of the functions' `updateExpressions` over `JoinedRow(buffer, row)`. The task
 has memory enough for the map; the arm fails if a lookup gives null.
 
-Each arm of A1 and A2 runs three times. *Partial:* its rows are drained by an iterator that counts
+Each arm of A1b and A2 runs three times. *Partial:* its rows are drained by an iterator that counts
 them. *Shuffled:* they go through Spark's own hash exchange and its final aggregate, and the rival
 is Spark's whole query. Without this way a row that is passed costs nothing after the operator, and
 pass-through looks better than it is. *Complete:* they feed the final half of the query.
@@ -403,12 +445,16 @@ dispatched as `VARKA-813.md` 6 says.
 1. *The hash:* the form with the lower geometric mean over the five even sizes, in the table's arm.
    If the two change places between few and many keys, the note says so, and the sizes of 2 rows a
    key and more decide (Mueller et al. saw that, p.10).
-2. *`PASS_RATIO`,* once from the shuffled way, for a partial aggregate, and once from the complete
-   one: let `R` be the greatest of 1, 2, 10 and 100 rows a key at which pass-through takes at most
-   0.95 of the table's time. The ratio is the geometric mean of `R` and the next size: 1.4, 4.5, 32
-   or 316. No such `R`: 0.
+2. *`ROW_COST`,* once from the shuffled way and once from the complete one. At each even set and the
+   distinct one let `z`, `t2` and `t3` be the time a row of the same functions with no key, of arm 2
+   and of arm 3, and `G / N` the groups a row: `r = (t2 - z) / (t3 - z) - G / N`, and 0 if that is
+   less. A table of `g` groups takes the `r` of the largest set with at most `g`, or of the
+   smallest. `PASS_SHARE` is 0.5, and 1 if `r` is at least 0.75 at the two largest sets: by the
+   file, the smaller worst factor with `r` right, half and twice. *Then arm 7 runs.* If it takes
+   more than 1.45 of the better of arms 2 and 3 at any set, the model of the cost is wrong, and the
+   numbers go to the lead before E.
 3. *The handover* is built, as a part of its own after E, only if it takes at most 0.9 of the
-   table's time at 1 or 2 rows a group for the second set.
+   table's time at 1 or 2 rows a key, drawn evenly, for the second set.
 4. *G6.* If at some size the best arm allowed for a function set is slower than Spark by more than
    5%, part A's file goes to the owner through the lead before part E, with these options: (a) an
    exception to G6 for that shape, named in the docs; (b) for the complete aggregate, a node that
@@ -416,15 +462,16 @@ dispatched as `VARKA-813.md` 6 says.
    it. It makes the first hash cheaper and leaves the second. B, C and D do not wait for the answer.
 5. *Partitioned* becomes part G if in the complete way it takes at most 0.90 of the table's time at
    2 or at 10 million keys for the second function set, with the better `CACHE_GROUPS`.
-6. *Frozen* replaces pass-through in part E if in the shuffled way it takes at most 0.90 of the
-   better of arms 2 and 3 on the Zipf set, and at no even size more than 1.05 of arm 3.
+6. *Frozen* replaces pass-through in part E if in the shuffled way it takes at most 0.90 of arm 7 on
+   the Zipf set, and at no even size more than 1.05 of it. The distinct keys are read by rules 2
+   and 4; the heavy hitter is recorded and decides nothing.
 
 **What drops each arm.**
 
 | arm | part | dropped if |
 | :--- | :--- | :--- |
-| the hash that loses | A1 | rule 1; its form stays as the tested variant |
-| pass-through | A1 | rule 2 gives 0 in both ways: part E then builds no form for it |
+| the hash that loses | A1b | rule 1; its form stays as the tested variant |
+| pass-through, in each way | A1b | arm 7 over 0.95 of arm 2 both at the distinct keys and at 1 row a key: that way then never passes. Dropped in both: E wires no rule |
 | handover | A2 | over 0.9 of the table at 1 and at 2 rows a key (rule 3) |
 | partitioned | A2 | over 0.90 of the table at 2 and at 10 million keys (rule 5); or the owner does not allow its memory (`m10/PLAN.md` 7) |
 | frozen | A2 | rule 6 fails; pass-through stays |
@@ -432,7 +479,7 @@ dispatched as `VARKA-813.md` 6 says.
 | a block of 4 or 64 probes | A3 | the same |
 | load 1/4 | A3 | over 0.95 at both 1,000 and 20,000 keys |
 | records | A3 | over 0.95 at 2 million keys, or over 1.02 at 20,000. If kept it goes to the lead, since it changes 815's layout |
-| `MAX_SLOTS` above 4,096 | A3 | over 0.95 of the table's time at that size; the greatest that holds is the constant, and then 818's range must grow by doubling |
+| `MAX_SLOTS` above 4,096 | A3 | over 0.95 of the table's time at that size; the greatest that holds goes to a pull request of its own, A4, in which 818's range grows by doubling |
 
 A dropped class of 3.9 or of A3 is deleted in the same pull request, and its numbers stay.
 
@@ -440,18 +487,18 @@ A dropped class of 3.9 or of A3 is deleted in the same pull request, and its num
 
 ### 6.1 Predictions, registered before the run
 
-1. The table is faster than Spark at 10 and at 1,000 rows a group.
+1. The table is faster than Spark at 10 and at 1,000 rows a key.
 2. `MURMUR3` wins on the EPYC 7763, which has no 64-bit multiply in lanes.
-3. Pass-through beats the table at 1 row a group in the partial arms: `PASS_RATIO` is 1.4 or 4.5.
-4. In the complete arms at 1 row a group nothing reaches Spark, since each key is hashed twice. This
-   is the likeliest case for rule 4.
+3. Pass-through beats the table at 1 row a key, drawn evenly, in the partial arms.
+4. In the complete arms at the distinct keys nothing reaches Spark, since each key is hashed twice.
+   This is the likeliest case for rule 4.
 5. The handover loses everywhere.
 
 *Added on 1 January 2027, also before any run:*
 
-6. `R` is smaller in the shuffled way than in the partial one.
-7. Partitioned beats the table at 2 and 10 million keys by less than the paper's 2 times, and loses
-   at 200,000, where the table still fits in a 32 MB L3.
+6. `r` is under 1 in the shuffled way at every set, and larger at 2 million keys than at 20,000.
+7. Partitioned beats the table at 2 and 10 million keys by less than the paper's 2.1 to 2.6 times,
+   and loses at 200,000, where the table still fits in a 32 MB L3.
 8. Frozen wins on the Zipf set. By how much it loses at even keys is not predicted: its nearest
    relative in the paper lost much (`READING_GROUPING.md` 3).
 9. The slot of two longs wins at 2 million keys. The blocks and the load are guesses, with no
@@ -459,7 +506,7 @@ A dropped class of 3.9 or of A3 is deleted in the same pull request, and its num
 
 ## 7. Risks
 
-1. *Prediction 4 holds.* Then the owner decides; E is built with the ratio of rule 2 meanwhile, and
+1. *Prediction 4 holds.* Then the owner decides; E is built with the costs of rule 2 meanwhile, and
    the switch of 3.7 stays false until the answer.
 2. *A cache miss a probe at millions of groups* costs more than the hash saves. Spark has it too.
    The slot is 8 bytes, so eight are in a line.
@@ -471,58 +518,69 @@ A dropped class of 3.9 or of A3 is deleted in the same pull request, and its num
 6. *One partition has the whole L3 to itself* in the benchmark; in a job many tasks share it. So
    part A shows the kinder case for the plain table, and `CACHE_GROUPS` must not be read as a fact
    of the CPU.
-7. *Keys that come in order or in runs* break the formula of 3.6, which supposes an even draw. The
-   error is bounded by `PASS_ROWS`, and the test of part E has three such orders.
+7. *`r` is not one number.* It comes from one machine, one shuffle partition and two functions. A
+   network makes it smaller, more functions larger. Taken twice too large or too small it costs the
+   factors 1.50 and 1.70 of 3.6.
 
 ## 8. Sequencing
 
-Eight pull requests, and a ninth if rule 5 holds. **A1, B, C, D, E in a line. A2 and A3 run beside
-B, C and D**; E waits for A2, since rule 6 chooses its form. **F may run beside D or E** once C is
-in. **G is beside the critical path**, and row 825 does not wait for it. The premises of each: the
-part before it is on `master`; `ls EJ/VarkaKeyedGroups.java`; for F, `year` over a `TIMESTAMP` fuses
-in `VarkaTargetQueriesSuite`'s file.
+Nine pull requests, and more if rule 5 holds (G) or `MAX_SLOTS` grows (A4). **A1a, B, C, D, E in a
+line. A1b, A2 and A3 run beside B, C and D**; E waits for A2, since rule 6 chooses its form. *Why
+the rule and pass-through are in A1a:* what A1b times is then what ships, and B waits for no
+measurement. **F may run beside D or E** once C is in. **G is beside the critical path**, and row
+825 does not wait for it. The premises of each: the part before it is on `master`; `ls
+EJ/VarkaKeyedGroups.java`; for F, `year` over a `TIMESTAMP` fuses in `VarkaTargetQueriesSuite`'s
+file.
 
 Commands: `build/sbt 'catalyst/testOnly *KeyHashOps* *KeyPackOps*'`, then
 `build/sbt 'sql/testOnly *VarkaKey* *VarkaGrouping* *VarkaAggregate* *VarkaPassThrough*'`. B and C
 end with the probe's regeneration, as `VARKA-818.md` 8 has it.
 
-### 8.1 Part A1: the table, the hash and the check
+### 8.1 Part A1a: the table, the hash and the rule
 
-**Title:** `[VARKA-819] Time a hash table against Spark at 1 to 1000 rows a group`
-**Branch:** `varka-819a1-table-measurement` from `master` after 818b merged
-**Size:** about 950 counted lines: 360 of code, 250 of tests, 340 of the benchmark.
+**Title:** `[VARKA-819] Add a hash table of packed keys and the rule for many groups`
+**Branch:** `varka-819a1a-key-table` from `master` after 818b merged
+**Size:** about 860 counted lines: 420 of code, 440 of tests. Nothing calls it yet.
 
-1. `KeyHashOps`, both forms, and its suite; `VarkaKeyTable` over `VarkaKeyStore`, and its suite. The
-   memory is 815's Arrow one. `VarkaKeyEstimate` and its suite.
-2. The benchmark with arms 1 to 3 in the three ways, whose arms call the classes by hand: nothing in
-   the node changes. A key here is one word with no null, so no `KeyPackOps` is needed: the column
-   is the word.
-3. Dispatch; set `DEFAULT_FORM`; write the numbers and the results of rules 1, 2 and 4 into section
-   9 as a dated note. If the count passes 1,000, the shuffled way moves to A2, and rule 2 with it.
+`KeyHashOps`, both forms, and its suite; `VarkaKeyTable` over `VarkaKeyStore`, its memory 815's
+Arrow one, and its suite; `VarkaPassThroughRule`, its `ROW_COST` 0.5 until A1b sets it, and
+`VarkaPassThroughGroups`, with theirs. If the count passes 1,000, the last two and their suites are
+a pull request of their own, before A1b.
 
-### 8.1.1 Part A2: three ways on
+### 8.1.1 Part A1b: the first measurement
+
+**Title:** `[VARKA-819] Time a hash table against Spark at 1 to 1000 rows a key`
+**Branch:** `varka-819a1b-table-measurement` from `master` after 819a1a merged
+**Size:** about 680 counted lines: 60 of code, 60 of tests, 560 of the benchmark.
+
+1. The benchmark with arms 1 to 3 in the three ways, whose arms call the classes by hand: nothing in
+   the node changes. A key here is one word with no null, so no `KeyPackOps` is needed.
+2. Dispatch; set `DEFAULT_FORM` and `ROW_COST`; then arm 7, dispatched again. The numbers and the
+   results of rules 1, 2 and 4 go into section 9 as a dated note.
+
+### 8.1.2 Part A2: three ways on
 
 **Title:** `[VARKA-819] Time partitioned, frozen and handed-over groupings`
-**Branch:** `varka-819a2-ways-on` from `master` after 819a1 merged
-**Size:** about 640 counted lines: 230 of code, 170 of tests, 240 of the benchmark.
+**Branch:** `varka-819a2-ways-on` from `master` after 819a1b merged
+**Size:** about 700 counted lines: 270 of code, 190 of tests, 240 of the benchmark.
 
 `VarkaKeyRuns` and its suite first, then the frozen table, then the handover. Dispatch; rules 3, 5
 and 6, and rule 4 read again with the new arms; the table of dropped arms filled in, in section 9.
 
-### 8.1.2 Part A3: the table's form
+### 8.1.3 Part A3: the table's form
 
-**Title:** `[VARKA-819] Time four forms of the hash table's slots and probe`
-**Branch:** `varka-819a3-table-form` from `master` after 819a1, 818b merged
-**Size:** about 480 counted lines: 170 of code, 110 of tests, 200 of the benchmark.
+**Title:** `[VARKA-819] Time other forms of the hash table and of the range`
+**Branch:** `varka-819a3-table-form` from `master` after 819a1b merged
+**Size:** about 530 counted lines: 210 of code, 120 of tests, 200 of the benchmark.
 
-The variants of 3.1, records, `MAX_SLOTS`. If the builder must cut: the slot and the blocks first,
-then the load, then `MAX_SLOTS`, records last. A kept variant changes `VarkaKeyTable` inside and no
-caller, so B may be merged before or after.
+The three variants of 3.1, records, `MAX_SLOTS`: five arms. If the builder must cut: the slot and
+the blocks first, then the load, then `MAX_SLOTS`, records last. A kept variant changes
+`VarkaKeyTable` inside and no caller, so B may be merged before or after.
 
 ### 8.2 Part B: one key
 
 **Title:** `[VARKA-819] Group by one key of any fixed-width type in a hash table`
-**Branch:** `varka-819b-one-key` from `master` after 819a1, 818d merged
+**Branch:** `varka-819b-one-key` from `master` after 819a1a, 818d merged
 **Size:** about 750 counted lines: 350 of code, 400 of tests.
 
 The types of 3.3, `KeyPackOps`, the move from the range to the table, the planner, the census with
@@ -551,13 +609,13 @@ more words in the compare, the pairs.
 
 **Title:** `[VARKA-819] Pass rows through when a grouping does not reduce them`
 **Branch:** `varka-819e-many-groups` from `master` after 819d, 819a2 merged
-**Size:** about 600 counted lines. **Waits for:** the owner's answer, if rule 4 asked for one, for
+**Size:** about 500 counted lines. **Waits for:** the owner's answer, if rule 4 asked for one, for
 step 3 alone.
 
-1. `VarkaPassThroughGroups`, or the frozen form by rule 6; the check of 3.6, the look again, the way
-   back, the hooks, the suite.
+1. The iterator asks `VarkaPassThroughRule` at each look and hands batches to
+   `VarkaPassThroughGroups`, or to the frozen form by rule 6; the way back, the hooks, the suite.
 2. `VarkaKeyTableBenchmark` gains the node itself as an arm, `varka (SIMD), aggregate node`, at the
-   sizes of A1 and the Zipf set; dispatch it.
+   sizes of A1b and the Zipf set; dispatch it.
 3. The switch to true, if that arm is not slower than Spark or the owner has answered; the docs.
 
 ### 8.6 Part F: T3 and T4

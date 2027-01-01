@@ -324,12 +324,14 @@ give at some spill when it is not.
 **Many groups.** A grouping that does not reduce its input gains nothing from a partial phase, and
 the number of groups is not known when the query is planned. So the rule is decided at run time
 only, by the rows and groups the node has seen, and **no aggregate declines at plan time because its
-key could have many groups**. After a first run of rows, and at each growth of the table, the node
-estimates from the two how many keys the partition has, since 100,000 rows of 2 million keys look as
-if every key were new (`VARKA-819.md` 2 item 7). A query with few groups, T2 for one, never meets
-the rule. Where the rows a key are under a threshold, passing the remaining rows through, one
-partial row each, for a limited number of rows before the node looks again, is allowed only where
-splitting a buffer cannot change the answer, since memory is not short here:
+key could have many groups**. The node looks at the share of new groups among its latest rows. Where
+that share is so high that the table costs more than it saves, rows pass through, one partial row
+each, and only as long as the rows passed are at most half of what the table would have cost up to
+then. By a comparison of fourteen rules, this one's cost stays within 1.35 times the better of "all
+through the table" and "all passed" from two million rows on, 1.45 at 100,000, and within 1.70 from
+two million on if the measured cost is wrong by two (`VARKA-819.md` 3.6). A query with few groups,
+T2 for one, never meets the rule. Passing is allowed only where splitting a buffer cannot change the
+answer, since memory is not short here:
 
 | the buffer may be split | it may not |
 | :--- | :--- |
@@ -352,9 +354,9 @@ order of rows, so a group still has one buffer and its rows in order; that is ou
 test checks it. For the left column there is a second way beside passing through: a *frozen* table,
 which takes no new key and passes on only the rows it does not know. Row 819's part A measures
 Spark, the table and these four ways at 1, 2, 10, 100 and 1,000 rows a key and over skewed keys,
-before the table is wired in, sets the threshold and drops what does not pay. If no way reaches
-Spark's time at few rows a group, no rule is left that spares the queries with few groups, and part
-A's numbers go to the owner, who decides whether G6 takes an exception.
+beside the wiring of the table, sets the cost of a row and drops what does not pay. If no way
+reaches Spark's time at few rows a group, no rule is left that spares the queries with few groups,
+and part A's numbers go to the owner, who decides whether G6 takes an exception.
 
 ### 2.7 Strings
 
@@ -420,10 +422,10 @@ and can land as soon as this milestone starts.
 **Row 878** is beside the path too. No goal of 1.1 needs it, and no row waits for it. Its parts come
 to about 4,900 counted lines by their estimates, and none has a branch.
 
-**Sizes, 1 January 2027**, by the plans' own estimates, in counted lines: row 815 about 4,040 in six
-parts; row 818 about 5,290 in eight, of which F and G, 1,150, are beside the critical path; row 819
-about 4,920 in eight, of which A2 and A3, 1,120, run beside B to D, and about 900 more if part G is
-built. New since 28 December are 818's F and G and 819's A2, A3 and G (`READING_GROUPING.md` 8).
+**Sizes, 1 January 2027**, by the plans' own estimates, in counted lines: row 815 about 4,060 in six
+parts; row 818 about 5,340 in eight, of which F and G, 1,200, are beside the critical path; row 819
+about 5,520 in nine, of which A1b, A2 and A3, 1,910, run beside B to D, and about 900 more if part G
+is built. New since 28 December are 818's F and G and 819's A2, A3 and G (`READING_GROUPING.md` 8).
 Only one of them is waited for: 819's part E takes the form that A2 chooses. Row 825 waits for
 neither 818's F and G nor 819's G.
 

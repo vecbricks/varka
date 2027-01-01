@@ -16,7 +16,7 @@
 #
 """Which rule for passing rows through stays near the better of the two pure ways (VARKA-819 3.6)?
 
-  python3 -I verify_819_pass_rule.py > results/VARKA-819-pass-rule.txt   # 25 s on 16 cores
+  python3 -I verify_819_pass_rule.py > results/VARKA-819-pass-rule.txt   # 15 s on 16 cores
 
 Cost of a partition, in units of one partial row behind the shuffle: r for each row that goes
 through the table, 1 for each partial row given out. All through the table: A = sum of r + G, G the

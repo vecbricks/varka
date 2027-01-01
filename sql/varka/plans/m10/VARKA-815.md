@@ -155,7 +155,9 @@ public record VarkaLive(@Nullable MemorySegment bits, int count) {}
   clause, and have a value that is not null. That is an AND of up to four bitmaps: the selection;
   the clause's data and its validity (a clause is true only where it is not null); the argument's
   validity. `VarkaSelectionBitmap.andInto` (`:78`) does the AND and `countSet` (`:103`) the count.
-  The plan lists the distinct `(input, mask)` pairs, and each is made once a batch.
+  The plan lists the distinct `(input, mask)` pairs, and each is made once a batch. **A pair with no
+  mask whose argument has no null in the batch is the selection's own `VarkaLive` object**, and so
+  for `count(*)`: two columns without nulls then show by identity that they take the same rows.
 - **`rowsBefore`** is the rows the filter selected (all rows, with no filter) in the partition's
   earlier batches, on both paths, since the buffers were last empty. No function and no group can
   have taken more, so a guard on `rowsBefore() + rows()` is sound for each.
@@ -513,8 +515,9 @@ final answer can hide a wrong buffer; this cannot. It fails if the plan has no V
 the suites of the filter evaluator do: the evaluator's buffers equal a plain loop's, with and
 without a filter; the planted refusal and the throwing commit below; each batch counted once. **`two
 counts under one update`**: joined by the hook of 3.9, they give the buffers of two apart. If the
-second member refuses, neither buffer changes and the fallback adds the batch once: fails if the
-shared update commits a member early.
+second member refuses, neither buffer changes and the fallback adds the batch once. The joined
+update is the test's own, so this checks the evaluator alone: it fails if a commit comes before the
+last `prepare`.
 
 *Part A3, `ST/VarkaAggregateExecSuite.scala` and `VarkaAggregateQuerySuite.scala`:*
 
@@ -536,6 +539,8 @@ shared update commits a member early.
 *Part B:*
 
 - **`count(x) over every type`**: each census type, `STRING`, `BINARY`, `ARRAY`, `STRUCT` and `MAP`.
+- **`two columns without nulls take the selection itself`**: one `VarkaLive` object; a null in one
+  of them, or a clause, and it has its own.
 - **`FILTER is a mask of its own`**: two counts, two clauses, one filter; clauses that are null.
 - **`one bad row that the filter rejects declines no batch`**: `count(a div b) .. WHERE b <> 0`,
   ANSI on, with zeros in `b`: 0 fallbacks. Fails without the `If` of 3.6.
@@ -644,7 +649,7 @@ Write the types of 3.2 to 3.4 with `VarkaCountFunction` and the two suites. Noth
 
 **Title:** `[VARKA-815] Count arguments and FILTER clauses in the aggregate node`
 **Branch:** `varka-815b-aggregate-arguments` from `master` after 815a3 merged
-**Size:** about 700 lines.
+**Size:** about 720 lines.
 
 The arguments child, `VarkaLive` with four bitmaps, `count(x)`, `FILTER`, step 3 of 3.6, and the
 cases of `inputOf` with a projection.

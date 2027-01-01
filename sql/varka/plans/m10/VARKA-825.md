@@ -111,7 +111,7 @@ is written, by the source in the right column:
 | `DISTINCT`, `min` of a string, streaming, session windows: Spark's | `m10/PLAN.md` 1.2 |
 | the final aggregate stays Spark's, so `EXPLAIN` still shows one | `VARKA-815.md` 3.8 |
 | memory: what is charged, and what happens when Spark refuses it | `VARKA-819.md` 3.4, 3.5 |
-| a grouping with about as many keys as rows is passed through, for functions whose sums may be split; the others stay in the table | `VARKA-819.md` 3.6, and the rules' results in its section 9 |
+| a grouping whose rows mostly open new groups is passed through in part, for functions whose sums may be split; the others stay in the table | `VARKA-819.md` 3.6, and the rules' results in its section 9 |
 | *only if 819's part G is merged:* past the cache the rows themselves are kept in memory until the end | `VARKA-819.md` 3.9 |
 | how to see why one did not fuse: `EXPLAIN FORMATTED`, `Varka: left to Spark` | 815 D |
 | a `DOUBLE` sum has Spark's order and bits; a refused memory can change the last bits | 2.3 |

@@ -50,6 +50,8 @@ datafusion `606ae0f69`, starrocks `a5dc21cf97d`, ClickHouse `ab12a1449`, druid `
 
 So a ratio of 1.4 at 100,000 rows passes every grouping of more than about 140,000 keys, and 4.5
 every one of more than 22,500. The dry run is `results/VARKA-819-pass-budget.txt`.
+Its "new" rule, an estimate of the keys times a ratio, was withdrawn the same day: `VARKA-819.md` 2
+item 7.
 
 **The engines check early too, and most look again** [A]:
 
@@ -62,8 +64,10 @@ every one of more than 22,500. The dry run is `results/VARKA-819-pass-budget.txt
 | StarRocks | when the table must grow | by its bytes: 0, 1.1 or 2.0 rows a group | five modes, back and forth | `aggregator.h:175-205` |
 | ClickHouse | at 16,384 keys or 4 MiB | the table freezes | thaws if misses repeat | `Settings.cpp:4392-4401` |
 
-**Taken:** estimate the keys and not the ratio [I] (DuckDB and Polars estimate keys as well,
-`group_by.rs:160-197` [A]); pass on a budget and look again. **A passed row is not free:** in a
+**Taken:** look at the new groups among the latest rows, as Trino does over a flush of its table,
+keep the table, and pass only as much as half of the table's cost so far, then look again [I]. An
+estimate of the keys, as DuckDB and Polars make one (`group_by.rs:160-197` [A]), does not help
+without the number of rows to come [I]. **A passed row is not free:** in a
 query it goes through an exchange and a second hash, so an arm that only counts it leans to passing
 [I].
 
@@ -136,7 +140,7 @@ keys held [I]:
 **Their switch is not our check** (pp.9, 14-15 [A]). They compare rows with groups when a table of
 the cache's size is full, go on hashing above about 11, else partition, and look again after 10
 times the cache in rows. A wrong "no" costs them one cheap pass and us every later row, so 11 must
-not become our `PASS_RATIO`. For even keys it asks whether the keys fit: with 1% more keys than
+not become a ratio of ours. For even keys it asks whether the keys fit: with 1% more keys than
 places the ratio is 4.7, with twice as many 1.4 [I]. What looking again costs against never looking:
 17 to 19% at 5 times the cache, 5 to 11% at 10, 4 to 5% at 20 (pp.14-15 [A]).
 
@@ -156,7 +160,7 @@ places the ratio is 4.7, with twice as many 1.4 [I]. What looking again costs ag
 
 | source | setting | gain over scalar |
 | :--- | :--- | ---: |
-| Kersten et al., p.7, Fig.8 [A] | hashing, AVX-512 | 2.3 |
+| Kersten et al., p.7, Fig.8 [A] | hashing, AVX-512, i9-7900X | 2.3 |
 | same | the probe alone, best case, in the cache | 1.4 |
 | same | whole join queries | about 1.1 |
 | Polychroniou et al., p.10 [A] | 32-bit keys, Xeon Phi, 512 bits | up to 6 |
@@ -173,10 +177,11 @@ places the ratio is 4.7, with twice as many 1.4 [I]. What looking again costs ag
 ## 6. Few groups
 
 **The loss.** Neighbouring rows of one group wait for each other's store. BIPie, `count`, cycles a
-row (p.5, Fig.2, fig [A]; i7-6700, AVX2): 5.4 at one group, 2.9 at two, 2.0 at four, **1.65 from six
-on**; with two arrays used in turn 1.65 to 1.8 everywhere. It comes back at any number of groups
-when one key is frequent or the rows are partly sorted (p.6 [A]). DuckDB's comment sees it "start
-around 25" groups, strongest at 5 or fewer (`src/common/clustered_aggregate.cpp:13-26` [A]).
+row (p.5, Fig.2, fig [A]; i7-6700, AVX2, all threads): 5.4 at one group, 2.9 at two, 2.0 at four,
+**1.65 from six on**; with two arrays used in turn 1.65 to 1.8 everywhere. It comes back at any
+number of groups when one key is frequent or the rows are partly sorted (p.6 [A]). DuckDB's comment
+sees it "start around 25" groups, strongest at 5 or fewer
+(`src/common/clustered_aggregate.cpp:13-26` [A]).
 
 **The forms.** Integers with no nulls, where overflow is known to be impossible (pp.2-3 [A]); cycles
 a row and sum:
@@ -200,7 +205,7 @@ a row and sum:
   (`:1726-1729`). With AVX2 it is two `rearrange` and a `blend`, so up to 24 operations for 4 rows
   of 4 sums [I], where BIPie needs 8 (p.8 [A]). One instruction only with AVX-512 (`:1833-1845`).
 - A register a group: a row and group of an 8-byte sum costs 1.5 instructions at 128 bits, 0.75 at
-  256 and 0.25 at 512. By the scale of BIPie's Fig.5 it breaks even near 2, 5 and 15 groups [I].
+  256 and 0.25 at 512 [I]. By the scale of BIPie's Fig.5 it breaks even near 2, 5 and 15 groups [I].
 - One register has one type: the count of an `avg` cannot share an `add` with `DOUBLE` sums.
 
 ## 7. Small dense keys
@@ -222,8 +227,8 @@ is the list.
 
 | finding | where |
 | :--- | :--- |
-| estimate the keys, pass on a budget | `VARKA-819.md` 2 item 7, 3.6; dry run in `results/VARKA-819-pass-budget.txt` |
-| a passed row costs an exchange; skewed and distinct keys; 100 rows a key | 819, 6, part A1 |
+| look at the latest rows, pass on a budget of cost | `VARKA-819.md` 2 item 7, 3.6; `verify_819_pass_rule.py` and its results |
+| a passed row costs an exchange; skewed and distinct keys; 100 rows a key | 819, 6, part A1b |
 | partitioned, frozen | 819, 3.9, arms of part A2 |
 | key in the slot, blocks of probes, load 1/4, records, more slots for the range | 819, 3.1 and 6, part A3 |
 | two copies and four; 3, 4 and 8 groups | `VARKA-818.md` 3.9 and 6, part E |
@@ -235,9 +240,12 @@ is the list.
 
 **Not taken:** lanes for the probe; tags; rows ordered by group; a second pass of partitioning,
 since 256 runs of a cache's size hold far more than 10 million groups; Mueller's merge of several
-tables. **Left open** [I]: a split *complete* aggregate might pass `DOUBLE` sums through as well,
-since Spark's final half would add the single rows in order onto the one buffer. It rests on reading
-`mergeExpressions` alone, and is worth a check only if pass-through wins a complete arm in part A1.
+tables; a check whether a row's key is the last row's (`SPIKE_ROW_ORDER.md` 5 names it). ClickHouse
+turns that off where under half of the rows hit, and never uses it for a count, and a short range is
+one load already [I]. **Left open** [I]: a split *complete* aggregate might pass `DOUBLE` sums
+through as well, since Spark's final half would add the single rows in order onto the one buffer. It
+rests on reading `mergeExpressions` alone, and is worth a check only if pass-through wins a complete
+arm in part A1b.
 
 ## 9. Doubts
 
@@ -247,7 +255,8 @@ since Spark's final half would add the single rows in order onto the one buffer.
    so a wider row costs more in both forms.
 3. BIPie sums packed integers on one desktop CPU. With 8-byte values there are fewer lanes, and its
    ranking need not hold.
-4. The estimate of the keys supposes an even draw. Keys in order or in runs break it.
+4. The rule of 819 rests on `r`, a cost measured on one machine; its own arithmetic is checked on a
+   grid of eight orders of keys, and no real data.
 5. The evidence on probes in lanes is C++ on AVX-512 and Xeon Phi. None of it is from a JVM with
    memory off heap.
 6. How Velox, StarRocks, DataFusion and Druid order `DOUBLE` sums was not checked.
