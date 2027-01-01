@@ -51,6 +51,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNo
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.WidenLane;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDateNodes.NextDay;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDateNodes.SubDays;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.ClockField;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.ConstDivide;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.BitOp;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.IntArith;
@@ -275,6 +276,22 @@ public final class VarkaOperandRangeSuite {
     // The day of another column is no remainder, and has the ends of the parts.
     var other = compile(wrapping(IntOp.SUB, B, timeOfDay(A, 0).right()), literals);
     assertLive(5 * DAY - 3 * DAY, 9 * DAY, ask(other, iv(0, 3 * DAY), iv(5 * DAY, 9 * DAY)));
+  }
+
+  @Test
+  @DisplayName("a field of the clock over any interval is from 0 to one less than its number, and "
+      + "unknown over an operand that could have wrapped")
+  void clockFieldIsUnderItsNumber() {
+    for (VarkaClockTurn turn : VarkaClockTurn.values()) {
+      int parts = turn == VarkaClockTurn.HOUR ? 24 : 60;
+      var field = compile(new ClockField(A, turn));
+      for (long[] l : intervals()) {
+        assertLive(0, parts - 1, ask(field, l));
+      }
+      assertEquals(State.EMPTY, ask(field, new long[][] {null}).state());
+      var wrapped = compile(new ClockField(wrapping(IntOp.ADD, A, A), turn));
+      assertEquals(State.UNKNOWN, ask(wrapped, iv(0, Long.MAX_VALUE)).state());
+    }
   }
 
   @Test
