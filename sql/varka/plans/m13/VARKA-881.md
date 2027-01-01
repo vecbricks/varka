@@ -238,7 +238,7 @@ The suite's time is read beside the one of `VarkaEmittedBytesSuite`, which emits
 2. The new suite takes less time than `VarkaEmittedBytesSuite`, which emits each class at two lane
    counts and adds fuzzed shapes.
 3. At least ten rows turn out to have a note that a stranger cannot read, full of our task numbers
-   and class names. They are listed for row 885, and not rewritten here.
+   and class names. They are listed for row 885 (8, part c2), and not rewritten here.
 
 ## 7. Risks
 
@@ -281,7 +281,9 @@ prints.
 - **c1**: the functions that make HTML, the reader of spec text, the index, the family pages,
   `LATER`, tests 3 and 4 for them, the step of the docs job.
 - **c2**: a row's page, `nodes.tsv`, the tree and the number line. It shows "Not measured."
-  everywhere; d fills it.
+  everywhere; d fills it. It also lists in section 9 the SQL of each row whose note names a
+  `VARKA-<n>`, a class of ours or a word of the glossary in `docs/sql-varka.md`; a small script
+  finds them. Row 885 rewrites those notes.
 
 ## 9. Outcome
 

@@ -136,7 +136,6 @@ too, so the tables cannot fill up with leftovers.
   changes a test sees the rule. A pin needs none, since its file is generated.
 - What a row file says already, a domain above all, is not said again as a rule. The checks for
   rows cover it: the suite's test at `:3439` holds a row's domain to its guard.
-
 - **`Rows:`**, optional, one SQL text a line: the rows that the rule speaks of. Each must be a row
   of `coverage.json`. Without it the rule is the whole family's. Row 881 uses it to choose what a
   row's page shows.

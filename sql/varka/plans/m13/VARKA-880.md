@@ -202,7 +202,8 @@ that the owner picked.
 
 The emitter, every emitted byte and every option. `dev/varka_emit.sh --asm` without the new
 argument prints what it prints today. The public site is not touched: the lead publishes, after the
-owner's word. `WALKTHROUGH.md` is corrected where it is stale and otherwise kept; row 885 decides its future. No op count changes.
+owner's word. `WALKTHROUGH.md` is corrected where it is stale and otherwise kept; row 885 decides
+its future. No op count changes.
 
 ## 4. Files
 
