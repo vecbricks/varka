@@ -1531,7 +1531,7 @@ public final class VarkaZoneCompilerSuite {
   @Test
   @DisplayName("a unit that is a column, null or no unit declines by name and leaves nothing "
       + "behind, and so does a unit past a second on a host of two long lanes where the offset "
-      + "changes, and one under a day where its conversions fall back too")
+      + "changes, a day in any zone, and one under a day where its conversions fall back too")
   void cutsDeclineByName() {
     var zone = "America/Los_Angeles";
     Attribute u = VarkaSqlResolve.column("u", DataTypes.StringType);
@@ -1552,7 +1552,8 @@ public final class VarkaZoneCompilerSuite {
       boolean date = name.equals("WEEK") || name.equals("MONTH");
       cases.add(new Case(cut(unit(name), zone), true,
           VarkaZoneCompiler.twoLaneReason(date ? TwoLaneForm.GAP_END : TwoLaneForm.KEPT)));
-      cases.add(new Case(cut(unit(name), "+01:00"), true, null));
+      cases.add(new Case(cut(unit(name), "+01:00"), true,
+          name.equals("DAY") ? VarkaZoneCompiler.TWO_LANE_DAY_CUT_REASON : null));
     }
     for (Case c : cases) {
       Seq<NamedExpression> entry =
@@ -1568,7 +1569,8 @@ public final class VarkaZoneCompilerSuite {
           for (boolean twoLanes : new boolean[] {true, false}) {
             var declines = VarkaExpressionCompiler.declines(
                 entry, columns, slow, new VarkaAdmission(Set.of(), twoLanes));
-            assertEquals(twoLanes && refused ? VarkaZoneCompiler.TWO_LANE_CUT_REASON : null,
+            String day = name.equals("DAY") ? VarkaZoneCompiler.TWO_LANE_DAY_CUT_REASON : null;
+            assertEquals(!twoLanes ? null : refused ? VarkaZoneCompiler.TWO_LANE_CUT_REASON : day,
                 declines.isEmpty() ? null : declines.get(0).reason(), name);
           }
         });

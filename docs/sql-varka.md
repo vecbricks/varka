@@ -658,8 +658,9 @@ What goes to the row engine:
 * The cast of a `DATE` to `TIMESTAMP`, a `TIMESTAMP` plus an interval column, a literal of a day or
   more or, by `timestampadd`, days or longer units, `date_trunc` to `MINUTE` or longer, and
   `time_bucket` by whole days or months, in a zone whose offset changes, on an x86 host whose
-  64-bit vectors have two lanes: their kernels would be no faster there. Without AVX512DQ such a
-  host leaves `date_trunc` from `MILLISECOND` to `HOUR` to the row engine in every zone.
+  64-bit vectors have two lanes: their kernels would be no faster there. Such a host leaves
+  `date_trunc` to `DAY` to the row engine in every zone and, without AVX512DQ, from `MILLISECOND`
+  to `HOUR` too.
 * `extract(SECOND ...)` of a `TIMESTAMP` or a `TIMESTAMP_NTZ`, on an x86 host whose 64-bit vectors
   have two lanes, without AVX512DQ, in every zone. `hour`, `minute` and `second` fuse there.
 * On an x86 host whose 64-bit vectors have two lanes, in a `SELECT` list, the expressions over dates,

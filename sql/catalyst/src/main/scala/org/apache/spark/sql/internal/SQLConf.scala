@@ -4118,8 +4118,8 @@ object SQLConf {
         " times or over a floating number, the negation, signum and seconds of a day-time" +
         " interval, the difference of two dates, casts and functions that make a TIME, a" +
         " TIMESTAMP_NTZ or an interval from a checked number, and timestampadd, timestampdiff" +
-        " and time_bucket by months; and the remainder of two floating values, factorial, asinh" +
-        " and acosh. EXPLAIN names each. A test" +
+        " and time_bucket by months, and date_trunc to DAY; and the remainder of two floating" +
+        " values, factorial, asinh and acosh. EXPLAIN names each. A test" +
         " that checks two-lane kernels' answers sets it false.")
       .version("5.0.0")
       // A planning choice of which conjuncts fuse: it never changes an answer or what a view
