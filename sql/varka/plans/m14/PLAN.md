@@ -518,17 +518,17 @@ row. This document names a row by its letter; the letters and the numbers are:
 | S | 905 | **Trial, then the writer: a column of text as an output**, with the cast of a date as its first user | 750 | 1,950 | A; D's shape of the library; `Offsets` of row 856 |
 | T | 906 | **Timestamps and times to text** by `CAST`: a changing width | 600 | 740 | S |
 | U | 907 | **Writing by pattern**: `date_format`, `from_unixtime`, `to_char`; `dayname`, `monthname` | 600 | 1,150 | S, T's digits of the clock, I's pattern class |
-| V | 908 | **`to_number`** and `try_to_number` | 400 | 500 | G; question 2 |
-| Q | 909 | **Fuzzers and proofs** (6.1, 6.2): starts with C, grows with every row | 300 | 800 | C |
-| R | 910 | **The comparison, the post, the library's docs, and the close** | 200 | 300 | all that are taken |
+| V | 908 | **`to_number`** and `try_to_number` | 560 | 880 | G; I's passes; question 2 |
+| Q | 909 | **Fuzzers and proofs** (6.1, 6.2): starts with C, grows with every row | 250 | 1,800 | C |
+| R | 910 | **The comparison, the post, the library's docs, and the close** | 200 | 1,460 | all that are taken |
 
 <!-- varka-task-table -->
 
-Together 8,530 lines in the library and 17,900 in Varka, 26,430 in all. By direction: reading (B to
-I and V) is 6,080 and 12,060; writing (S to U) is 1,950 and 3,840; the rest (A, Q, R) 500 and 2,000.
-The sizes of A to I and of S to U are those of their plans, and the others are first counts. The
-price of "the library first" is the 8,530 lines there: it is real work, though part of it, the
-arithmetic and its proof, would otherwise be written in Varka.
+Together 8,640 lines in the library and 20,440 in Varka, 29,080 in all. By direction: reading (B to
+I and V) is 6,240 and 12,440; writing (S to U) is 1,950 and 3,840; the rest (A, Q, R) 450 and 4,160.
+The sizes are those of the rows' plans. Of R's lines 900 are the post with its figures. The price of
+"the library first" is the 8,640 lines there: it is real work, though part of it, the arithmetic and
+its proof, would otherwise be written in Varka.
 
 **The questions, the predictions and the stops:**
 
@@ -575,7 +575,7 @@ arithmetic and its proof, would otherwise be written in Varka.
   handed to row 820 as a key would save under a tenth of a grouping by month. *Stop:* as T. If names
   cost a query without them anything, they leave.
 - **V. Does a format read from the right work?** *Prediction:* within twice row G's. *Stop:* G3's
-  bar, or row A finds the function's share under a fifth.
+  bar, or its first part finds the function's share under a fifth.
 - **Q. Does the fuzzer find a wrong accept?** Each row first gets a planted fault: a layout accepted
   that Spark rejects, a value off by one, and for writing a digit and a length. *Prediction:* all
   are found in under 10,000 batches. *Stop:* a row whose planted faults are not found does not
@@ -638,8 +638,9 @@ in vechrono the change of its plan, which row D makes.
 - **A fuzzer of patterns.** It draws fields and separators, asks Spark whether it takes the pattern,
   and runs both directions, in zones with gaps: `2011-12-30` in `Pacific/Apia` is a fixed case, and
   so is a midnight that a change of the clock skips.
-- **Every short text.** All texts of up to 5 bytes over `019-:.T +` and over `0159.+-e`, and every
-  change of one byte in thirty real texts. What is drawn rarely hits the shortest wrong texts.
+- **Every short text, and every neighbour of a good one.** All texts of up to 6 bytes over
+  `0159.+-e` for numbers, and every change of one byte in thirty real texts for dates and times
+  (`VARKA-909.md` 3.2). What is drawn rarely hits them.
 - **There and back.** A value written and read again by the same pattern is the same value, when the
   pattern has every field and the local time is not one that happens twice.
 - **Spark's own suites** for the casts and the functions of 1.2, run with Varka on. The lists of
@@ -723,9 +724,26 @@ The plan goes on with the recommended answer until the owner says otherwise.
 2. **How much of `to_number`?**
    (a) *All but the brackets of `PR`, as the last row and the first to be cut.* Recommended. Pro:
    the commas and the `$` are why people use this function; without them a cast does the same. Con:
-   900 lines for a function that few queries have.
+   1,440 lines for a function that few queries have. The first 80 of them time Spark, and may end
+   it.
    (b) None. Pro: a smaller milestone. Con: the one parser of numbers by a format stays slow.
    *Example:* `to_number('$1,250', '$9,999')` is 1250.
+3. **May the comparison of row R use ClickHouse too** (`VARKA-910.md` 3.3)?
+   (a) *Yes, fetched by the runner alone, one version, checked by SHA-256.* Recommended. By
+   ClickHouse Inc., Apache 2.0. Pro: its parser of dates is the one that people name. Con: one more
+   tool to pin and to read the licence of.
+   (b) No: DuckDB, Polars, DataFusion and Trino, which the owner allowed for milestone 12.
+   *Example:* with (b) a reader may ask why the fastest one is missing.
+4. **A column of codes: parse each distinct text once** (`VARKA-909.md` 3.7)?
+   (a) *A row of its own after row 858, outside this milestone.* Recommended. Pro: the vector class
+   exists by then, and the rule for bad texts that no row uses gets its own tests. Con: later.
+   (b) In this milestone, about 600 lines more. Pro: a Parquet column with few dates gains most.
+   Con: it changes `TextColumn` while eight rows build on it.
+   *Example:* 20 million rows with 3,000 different dates need 3,000 parses and not 20 million.
+5. **The words of a short text as the key of a group** (`VARKA-907.md` 3.6)?
+   (a) *Measure in 907c, and file a row if it is a tenth of the query or more.* Recommended.
+   (b) Build it in 907. Pro: `GROUP BY date_format(ts, 'yyyy-MM')` writes no bytes. Con: a new kind
+   of key in rows 818 and 820 for a gain that nobody has measured.
 
 ## 9. CSV and JSON: what was learned, for a later milestone
 

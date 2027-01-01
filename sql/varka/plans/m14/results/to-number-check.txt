@@ -1,0 +1,20 @@
+# The arithmetic of the kernel of VARKA-908, checked in Python
+# Command: python3 results/to-number-check.py 10000   (1 January 2027, fixed seed)
+# 13 fixed formats and 10,000 drawn ones, 200 texts each. 'good for Spark' counts the texts that
+# ToNumberParser.parse takes, by the copy of its steps in the script; 'taken' those on the plan's
+# list. A difference is another number than Spark's, a listed text refused, or another one taken.
+# It says nothing about vectors, Java or Spark itself.
+formats 10013, at most 12 moves in one
+texts 2002600 taken 778679 good for Spark 1024674 differences 0
+
+# Planted faults, each on a copy of the script, 513 formats: the texts that show it
+# length cut to a byte                   852 of 102600 texts
+# commas not looked at                   1587 of 102600 texts
+# lengths that end at a comma taken      23462 of 102600 texts
+# group of 0 may be short                3755 of 102600 texts
+# $ looked for at byte 0 alone           1623 of 102600 texts
+# sign at the end not taken off          5013 of 102600 texts
+# plus taken for MI                      3473 of 102600 texts
+# bytes before the number left in        38489 of 102600 texts
+# high part of a window lost             38156 of 102600 texts
+# minus at the end lost                  3413 of 102600 texts
