@@ -887,7 +887,7 @@ open task gets its line the same way, since it has no merge to carry a file.
 | 14 | `fixed` | how many of them were fixed |
 | 15 | `kept` | how many were kept with a reason |
 | 16 | `oracle_s` | the seconds of the last `fanout: PASSED` line in the body; `-` where there is none |
-| 17 | `conflicts` | `-`, or the classes of the files in which the branch conflicted with master, as `census` or `census,edit`: what `VARKA-653.md` prediction 8 scores. For each merge commit `m` of the branch (`git log --merges --format=%h <base>..<head>`), the conflicted paths are the lines after the first of `git merge-tree --write-tree --name-only --no-messages m^1 m^2` (nothing after the first line: no conflict); a path's class is what `python3 dev/varka_fanout.py scope <card>` prints beside it on the branch |
+| 17 | `conflicts` | `-`, or the classes of the files in which the branch conflicted with master, as `census` or `census,edit`: what `VARKA-653.md` prediction 8 scores. For each merge commit `m` of the branch (`git log --merges --format=%h <base>..<head>`), the conflicted paths are the lines after the first of `git merge-tree --write-tree --name-only --no-messages m^1 m^2` (nothing after the first line: no conflict); a path's class is what `python3 dev/varka_fanout.py scope <card>` prints beside it on the branch; a file without a class, as where there is no card, is named in the note and leaves `-` |
 | 18 | `note` | one sentence; `-` for none |
 
 No cell is empty; none holds a tab or a space at an end. `fixed` plus `kept` is at most
@@ -2439,18 +2439,24 @@ rows 668, 669 and 672 that merged by itself: three of cards and plans, one of th
 three of benchmark sections and two of their results. None of them fuses an expression, and each
 note says so. Where a description does not count the review's findings, the three cells are `-`.
 
-**The kernels have no line, and the format has no place for one.** A file is named for its pull
-request and holds one task. The kernels of rows 667, 668, 669 and 672 merged as parts of one pull
-request, #2597, whose file holds the pilot's line. So `ledger --summary` counts nine fan-out pull
-requests and not one that carries a kernel, and it must not be quoted as the size of the fan-out.
-A line a part needs a file name such as `varka-2597-667-epoch.tsv` and a check that takes it, which
-is a change of the tool.
+**Most kernels have no line, and the format has no place for one.** A file is named for its pull
+request and holds one task. The kernels of rows 667, 668 and 672 and most of row 669's merged as
+parts of one pull request, #2597, whose file holds the pilot's line. Two casts that row 669 counts,
+#2582 and #2589, merged by themselves, but as parts of row 690, which is no fan-out row, so they
+have no line either. A line a part needs a file name such as `varka-2597-667-epoch.tsv` and a check
+that takes it, which is a change of the tool.
+
+**What `ledger --summary` does not say.** It counts nine fan-out pull requests, and not one carries
+a kernel, so it must not be quoted as the size of the fan-out. Its one finding is that of #2559:
+the other eight lines have `-`, which the sum leaves out. The predictions scored over the first ten
+fan-out pull requests, 7 here and 8 of `VARKA-653.md`, need ten that carry a kernel.
 
 **Owed after their merge**: a line each for `varka-668j-year-month-bucket`,
 `varka-669e-ltz-to-ntz-time`, `varka-669f-wide-decimal-casts`, `varka-673a-fields`,
-`varka-673b-time-bucket`, `varka-674a-time-and-kind` and `varka-674b-made-values`, and for the
-census cells of rows 673 and 674, which row 699's part c brings. They are in branches that are
-tested as one, and if they merge as one pull request the same limit holds: one line for all.
+`varka-673b-time-bucket`, `varka-674a-time-and-kind` and `varka-674b-made-values`. They are in
+branches that are tested as one, and if they merge as one pull request the same limit holds: one
+line for all. The census cells of rows 673 and 674 come with row 699's part c, which is no fan-out
+pull request and gets no line.
 
 ## Appendix A. The tool
 
