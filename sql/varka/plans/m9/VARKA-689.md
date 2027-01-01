@@ -162,6 +162,13 @@ reads a tie or a loss, the rendered record is not committed: the unmeasured one 
 refused, and the runs' files go in beside it with a line in section 11. Neither the tool nor the
 suite takes a record that its runs do not render.
 
+**What the reading's flag also lifts.** `declineTwoLaneConditions=false` turns off every refusal of
+two long lanes, and so that of `minute` and `second` on a host without AVX512DQ, such as the EPYC
+7763. Their sections count under `TO_LOCAL` and `FIXED` and are kernels there by the flag alone. So
+if one of them is the only loss of a form, it is a loss of the division by a long constant and says
+nothing of the conversion: the form stays as it is, and the owner is asked whether those sections
+leave the count.
+
 ### 0.5 Part d: the reading, the verdicts and the close
 
 As 5.4, on route A, with `<OFF>` these two options in every fused dispatch:
