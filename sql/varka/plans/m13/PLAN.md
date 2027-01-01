@@ -96,8 +96,8 @@ or three sentences, and the links down come after it.
   row that no benchmark times says "not measured". *Corrected on 1 January 2027: this said that
   nobody knows which benchmark case times a row. Row 680 of milestone 9 times each row by its SQL,
   so row B reads its results (`VARKA-881.md` 3.5).*
-- **A deep set of about twenty** gets all seven, with a text by hand on why the kernel looks as it
-  does. The set is chosen so that each lowering that matters appears once: a division by a
+- **A deep set of about twenty** (21, listed in `VARKA-882.md` 3.1) gets all seven, with a text by
+  hand on why the kernel looks as it does. The set is chosen so that each lowering that matters appears once: a division by a
   constant, a guard, a null mask, a narrowing, a time zone's table, a choice, and so on.
 
 Pages that all look alike teach nothing. That is why the text by hand goes to a few.
@@ -368,8 +368,8 @@ names a row by its letter; the letters and the numbers are:
 | B | 881 | The generator: levels 4 and 5 from the spec files, the emit dump, the proofs and the results; step 1 of item 159 | A, L | large |
 | C | 882 | Levels 6 and 7: the emitted class, links to source lines, assembly from three hosts | B, N | large |
 | D | 883 | The checks of G3: links, stale pages, a moved kernel, a figure whose class changed | B, C | medium |
-| E | 884 | The overview, a query's path and the parts, with the map and the figures of 2.7 | A, milestone 11 | medium |
-| F | 885 | The texts of the deep set | C, E | large |
+| E | 884 | The overview, a query's path and the parts, with the map and the figures of 2.7 | A, B, milestone 11 | medium |
+| F | 885 | The texts of the deep set | C, D, E | large |
 | G | 886 | A local tool: any expression in, its pages out; step 2 of item 159. It is the engine of row O too, so it takes the gates of 2.8 and gives the answer in their fixed shape | J | medium |
 | H | 887 | The readers' test and the agents' test, and the fixes | D, E, F, J, K, M | medium |
 | I | 888 | The post, and the close. It does not wait for P: if the service is not open then, the book says "off", and G9 stays with the owner's choices | H, O | small |
