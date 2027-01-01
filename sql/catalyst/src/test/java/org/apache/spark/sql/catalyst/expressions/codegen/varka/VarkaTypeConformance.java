@@ -258,8 +258,9 @@ public abstract class VarkaTypeConformance {
   }
 
   /**
-   * The SQL of the cast's target of census type {@code to}, the registry's by default. A type
-   * with several forms casts to itself by a change of form, so its suite names another form there.
+   * The SQL of the cast's target of census type {@code to}, the registry's by default. A suite
+   * whose type casts to itself by a change of form names another form there; the cast of a type
+   * to itself is not checked in a suite that does not.
    */
   protected String castTarget(String to) {
     return CAST_TARGETS.get(to);
@@ -546,10 +547,11 @@ public abstract class VarkaTypeConformance {
         + "census type: add a test for each census type the registry names");
     List<CastPair> row = Registers.casts(type().census());
     assertTrue(!row.isEmpty(), "casts.tsv has no row from " + type().census());
-    Optional<CastPair> pair = row.stream().filter(p -> p.to().equals(to)).findFirst();
-    assumeTrue(pair.isPresent(), "casts.tsv has no cast from " + type().census() + " to " + to
-        + (to.equals(type().census()) ? ": the identity cast, which the analyzer removes" : ""));
     String target = castTarget(to);
+    assumeTrue(!to.equals(type().census()) || !target.equals(CAST_TARGETS.get(to)),
+        "the identity cast of " + type().census() + ", which the analyzer removes");
+    assumeTrue(row.stream().anyMatch(p -> p.to().equals(to)),
+        "casts.tsv has no cast from " + type().census() + " to " + to);
     boolean toBoolean = to.equals("bool");
     var forms = new ArrayList<Form>();
     for (Mode mode : Mode.values()) {
@@ -1521,9 +1523,9 @@ public abstract class VarkaTypeConformance {
       return e;
     }
 
-    /** The pairs from {@code from}, its identity cast left out: the analyzer removes that one. */
+    /** The pairs from {@code from}, among them one to itself where the type has several forms. */
     static List<CastPair> casts(String from) {
-      return CASTS.stream().filter(f -> f[0].equals(from) && !f[1].equals(from))
+      return CASTS.stream().filter(f -> f[0].equals(from))
           .map(f -> new CastPair(f[0], f[1], f[9])).toList();
     }
 

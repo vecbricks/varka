@@ -499,11 +499,14 @@ plan above in these places:
   floors the fraction and takes counts a thousand times past a `BIGINT`'s, so the kernel is a floor
   division of the decimal's two words.
 - Under `validityByWidth=false` and `lanesOverride=16` a kernel that reads the second word declines,
-  and `sql/varka/matrix/skips.tsv` lists those rows. The list was derived from the code, and no
+  and `sql/varka/matrix/skips.tsv` lists those rows. Under `checkIntOverflow=false` it lists the two
+  suites' overflow check, as the microsecond suites'. The list was derived from the code, and no
   matrix has confirmed it.
 
-The claims need `coverage.json` with the new rows. They are applied in the commit that regenerates
-it, and the two suites fail until then, since they read the census.
+The claims need `coverage.json` with the new rows, so they are applied in the commit that regenerates
+it. Until then these suites fail, and the branches do not merge before it: the two new suites and
+`VarkaConformancePlantSuite`, which read the census; `VarkaFamilySwitchSuite`, `VarkaCoverageSuite`
+and `VarkaSparkFuzzSuite`, which read `coverage.json`.
 
 ### 5.4 Part d: the comparisons
 
