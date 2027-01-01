@@ -196,7 +196,9 @@ final class DeclineSink {
    * and, with {@code clockTurns} off, {@code minute} and {@code second} in a zone of one offset
    * other than zero, or in any where the long division keeps its mask (VARKA-699), and the date,
    * time and interval forms of {@link VarkaTwoLaneForms}, {@code factorial}, {@code asinh},
-   * {@code acosh} and a remainder of two floating values (VARKA-689), on an x86 host whose
+   * {@code acosh}, the logarithms, {@code rint}, a rounding of a {@code DOUBLE} or a
+   * {@code BIGINT}, the casts of {@code VarkaTwoLaneMathSuite} and a remainder of two floating
+   * values (VARKA-689), on an x86 host whose
    * 64-bit species have two lanes or fewer (VARKA-104, the setting row 503 keys its filter refusal
    * on).
    * A check's overflow test is a long-lane mask, which C2 does not lower there, so the kernel

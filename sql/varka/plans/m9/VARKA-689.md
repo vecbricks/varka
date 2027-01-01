@@ -353,13 +353,41 @@ default. A form that is ahead with it off under both consumers leaves the table.
 - `HOUR_OF_TIME_PLUS` holds for `hour(t)` alone: `hour(t)` in `kept`;
 - the day's guard without `hasOneOffset`: Los Angeles in `VarkaZoneCompilerSuite.cutsDeclineByName`.
 
-### 0.9 The remainders, factorial, asinh and acosh at two lanes
+### 0.9 The math, rounding and cast kernels that lose at two lanes
 
 Branch `varka-689o-two-lane-math`, on 0.8's. The same run has eight more projections whose kernels
 lose by far, and no form without a mask is planned for them in this milestone: `x % x2`,
 `x % 2.5D`, `mod`, `pmod` and `try_mod` of `DOUBLE`, `factorial(i)`, `asinh(x)` and `acosh(x)`. Each
 declines in its own compiler, as `floor` does, by `declinesTwoLaneChecks`, and
 `VarkaTwoLaneMathSuite` has one line for each.
+
+**22 more of row 800's forms decline too,** by decision 15 of `PLAN.md`: those slower in that run
+under `count` and under `max`, and still slower under both with the block writer's gain and the
+division's taken off at the larger end of the estimate. Milestone 10 makes them faster. Ratios to
+the row path, as measured, `count` and then `max`:
+
+| forms | ratios | what the mask is |
+| :--- | :--- | :--- |
+| `log(x2, x)`, `ln`, `log`, `log(2.0D, x)`, `log2`, `log10`, `log1p` | 0.47 to 0.57, 0.36 to 0.43 | the null outside the domain |
+| `rint(x)` | 0.50, 0.32 | the blends of the rounding |
+| `round`, `bround` and `truncate` of a `DOUBLE` to 2 places | 0.47 to 0.62, 0.41 to 0.54 | the band and the half step |
+| `round(l, -1)`, `bround(l, -1)`, `bround(l, -19)` | 0.45 to 0.55, 0.37 to 0.43 | a guard and the half step |
+| ANSI `CAST(x AS TINYINT)`, `CAST(f AS BIGINT)`, `CAST(l AS TINYINT)`, `CAST(l AS SMALLINT)`, `CAST(CAST(l AS INT) AS FLOAT)` | 0.40 to 0.47, 0.26 to 0.32 | the range guard |
+| `CAST(x AS BOOLEAN)`, `CAST(l > 5 AS DOUBLE)`, `CAST(l > 5 AS FLOAT)` | 0.37 to 0.51, 0.23 to 0.34 | the value itself |
+
+`CAST(b AS BIGINT)`, 0.54 and 0.35, is the 23rd by the same rule. What stays, and why:
+
+- **`try_cast` of a `DOUBLE`, and of a `BIGINT` to `INT`.** They were timed slower, 0.47 to 0.54
+  under `count`, over values of which none fails the cast. Where one fails, Spark throws and catches
+  an error for its null: `try_cast(l AS SMALLINT)`, whose values do, ran at 73.8 times
+  the row path's speed.
+- **`round(l, -12)`, `truncate(l, -2)` and the quotients.** At the larger end of the estimate the
+  writer and the division cure them under `count`. `round(x, 0)` was timed ahead, 1.2 times.
+- **Choices and hashes of numbers,** as those of dates and times do. A choice made by sign words is
+  to cure them.
+- **`CAST(l AS INT)`,** which no run timed by itself.
+
+Of the eight:
 
 - **A `FLOAT` remainder declines too.** The gate has no row for it, but it is the `DOUBLE` kernel
   over widened values, and `VarkaFloatingBaselineBenchmark`'s 128-bit file reads `f % wf` at 243.6
@@ -369,10 +397,9 @@ declines in its own compiler, as `floor` does, by `declinesTwoLaneChecks`, and
   inside the domain: 167.0 ns against 68.8 for `asinh`, 143.6 against 72.8 for `acosh`. Spark's
   `acosh` takes 58.4 ns on the gate's data, so the data explains some 15 ns of the 160 it is behind
   there.
-- **The logarithms and `rint` stay.** They lose by less, and row 800 owns them.
 
 **Fault planted by hand before the merge:** a refusal without its test of `declinesTwoLaneChecks`,
-in each of the three compilers; the four-lane half of `VarkaTwoLaneMathSuite.declines` must fail.
+in each compiler of the forms; the four-lane half of `VarkaTwoLaneMathSuite.declines` must fail.
 
 ## 1. What this row is
 

@@ -4119,7 +4119,9 @@ object SQLConf {
         " interval, the difference of two dates, casts and functions that make a TIME, a" +
         " TIMESTAMP_NTZ or an interval from a checked number, timestampadd and time_bucket by" +
         " months, timestampdiff from a literal, and date_trunc to DAY; and the remainder of two" +
-        " floating values, factorial, asinh and acosh. EXPLAIN names each. A test" +
+        " floating values, factorial, asinh, acosh, the logarithms, rint, roundings of a DOUBLE" +
+        " or a BIGINT, and casts guarded by or made from a 64-bit mask. EXPLAIN names each." +
+        " A test" +
         " that checks two-lane kernels' answers sets it false.")
       .version("5.0.0")
       // A planning choice of which conjuncts fuse: it never changes an answer or what a view

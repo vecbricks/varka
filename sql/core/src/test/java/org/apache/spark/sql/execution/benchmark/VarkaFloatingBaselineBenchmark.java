@@ -58,7 +58,7 @@ import org.apache.spark.sql.execution.VarkaSessionEmit;
  * 32 bits, stay {@code WHOLE}. It leaves the remainders to the row path too, with the FLOAT one,
  * which widens (VARKA-689). A row that fuses more of a section sets its new class, so that its
  * fusion cannot turn a baseline section into a fused one unnoticed. The remainders are
- * {@code WHOLE}; the cast to a decimal is {@code NONE}, still the row path.
+ * {@code WHOLE} elsewhere; the cast to a decimal is {@code NONE}, still the row path.
  *
  * <p>To run this benchmark, on a GitHub runner (the results come back as an artifact):
  * <pre>

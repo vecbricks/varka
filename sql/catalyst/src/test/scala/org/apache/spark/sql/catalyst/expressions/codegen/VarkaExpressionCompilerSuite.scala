@@ -4597,14 +4597,15 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
     val signum = org.apache.spark.sql.catalyst.expressions.Signum(x)
     assert(reasons(signum, twoLane) === Seq(VarkaKernelPlan.TWO_LANE_SIGNUM_REASON))
     assert(reasons(signum, VarkaAdmission.NO_HOST_REFUSAL).isEmpty)
-    val guarded = Seq(Cast(x, IntegerType, None, EvalMode.ANSI), MultiplyYMInterval(ym, x))
+    val guarded = Seq(Cast(x, IntegerType, None, EvalMode.ANSI),
+      Cast(x, ShortType, None, EvalMode.ANSI), MultiplyYMInterval(ym, x))
     for (e <- guarded) {
       assert(reasons(e, twoLane) === Seq(VarkaKernelPlan.TWO_LANE_FLOATING_GUARD_REASON), e)
       assert(reasons(e, VarkaAdmission.NO_HOST_REFUSAL).isEmpty, e)
     }
     val kept = Seq(
       Cast(x, IntegerType, None, EvalMode.LEGACY), Cast(x, IntegerType, None, EvalMode.TRY),
-      Cast(x, ShortType, None, EvalMode.ANSI), Cast(f, IntegerType, None, EvalMode.ANSI),
+      Cast(x, ShortType, None, EvalMode.TRY), Cast(f, IntegerType, None, EvalMode.ANSI),
       MultiplyYMInterval(ym, f), MultiplyYMInterval(ym, Literal(0.5D)), DivideYMInterval(ym, x),
       MultiplyDTInterval(dt, x), DivideDTInterval(dt, x))
     for (e <- kept) {
