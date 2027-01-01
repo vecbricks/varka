@@ -1,0 +1,12 @@
+benchmark:   *.VarkaZoneSharingBenchmark
+where:       a GitHub-hosted runner, through .github/workflows/benchmark.yml
+run:         https://github.com/MaxGekk/spark/actions/runs/53116168122
+commit:      7ce4e0dafcf (varka-batch6-1jan of MaxGekk/spark)
+date:        2027-01-01T09:10:12Z
+inputs:      jdk=25 scala=2.13 num-splits=1 extra-java-options=-XX:CompileCommand=exclude,org.apache.spark.sql.VarkaStackSweepBenchmark::descend*
+jdk:         OpenJDK Runtime Environment Zulu25.38+201-CA (build 25.0.5.1+2-LTS)
+kernel:      7.0.0-1024-azure
+cpu:         AMD EPYC 9V45 96-Core Processor
+vector:      MaxVectorSize=64 UseAVX=3 (the JVM's defaults)
+datapath:    59.0 / 118.0 / 237.0 lane-ops/ns at 128 / 256 / 512 bits; 256:128 = 2.00 (control), 512:256 = 2.01 (dev/varka_datapath.sh)
+pinned to:   none (the runner is not pinned)

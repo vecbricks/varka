@@ -103,4 +103,55 @@ The class, then 3.2, on one branch over `VARKA-691.md`'s; the runs; then the out
 
 ## 9. Outcome
 
-*To be written when the runs are in.*
+*One run a width is read, 1 January 2027. The second of each, 53116998950 and 53117005653, is owed.*
+
+`VarkaZoneSharingBenchmark` on an EPYC 9V45 at `7ce4e0dafcf`, in `sql/catalyst/benchmarks/`:
+`VarkaZoneSharingBenchmark-jdk25-runner-epyc9v45-results.txt` at 512 bits (run 53116168122) and
+`VarkaZoneSharingBenchmark-jdk25-runner-epyc9v45-256bit-results.txt` at 256 (run 53116176618). Every
+row of every kernel was `java.time`'s.
+
+### 9.1 The store and the load
+
+Three fields, nanoseconds a row, and the stored arm's median over the two groups', which the rule
+holds to 0.90:
+
+| form, bits | one group | two groups | stored | stored over two groups |
+| :--- | ---: | ---: | ---: | ---: |
+| two steps, 512 | 1.07 | 1.28 | 1.28 | 0.996 |
+| two steps, 256 | 2.33 | 2.75 | 2.75 | 0.998 |
+| eight steps, 512 | 1.44 | 2.03 | 1.62 | 0.798 |
+| eight steps, 256 | 3.07 | 4.38 | 3.44 | 0.785 |
+| the table, 512 | 3.00 | 4.43 | 2.15 | 0.485 |
+| the table, 256 | 5.22 | 8.37 | 4.18 | 0.499 |
+
+- **Two steps: declined by name, and final.** The rule needs 0.90 in every run, and two runs are
+  over it.
+- **Eight steps and the table: the rule is met so far, and the verdict waits** for the second run a
+  width. If they agree, the rule asks for code: a store and a load of a zone node between method
+  groups, under these two forms. By section 2 it can serve only a projection too wide for one group.
+- **A doubt about what the arm measures.** Two groups cost more over one than the conversion they
+  repeat: 1.44 ns more under the table at 512 bits, where one node alone takes 0.66, and 3.15
+  against 0.98 at 256. And under the table the stored arm beats even the one group, by 0.72 and
+  0.80. So part of the gain is not the conversion saved, and these runs do not say what it is. It is
+  worth finding before the store is built, as a cheaper loop of one group may be the better change.
+
+### 9.2 One table for several nodes
+
+One zone's median over that of a zone each; the rule refuses 1.05:
+
+| nodes, span | 512 bits | 256 bits |
+| :--- | ---: | ---: |
+| 2, ten years | 0.989 | 0.976 |
+| 4, ten years | 1.016 | 0.989 |
+| 2, 1900 to 2100 | 1.004 | 0.998 |
+| 4, 1900 to 2100 | 0.944 | 0.842 |
+
+**The shared table stays so far.** A second run over 1.05 in any case would still undo it.
+
+### 9.3 The predictions
+
+1. Two steps: holds. The store is level, 0.996 and 0.998.
+2. Eight steps and the table: **wrong**. The stored arm is under 0.90 of the two groups' in all
+   four.
+3. Ten years level: holds, 0.976 to 1.016. Four nodes over 1900 to 2100 a tenth better: holds at 256
+   bits, by 16%, and **wrong** at 512, by 6%.
