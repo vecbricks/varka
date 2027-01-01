@@ -3,7 +3,8 @@
 *Written 28 December 2026, while milestone 9 runs. The owner set the theme on 27 December 2026:
 `m10/SCOPE.md` item 174. The decisions in section 1 are fixed; this plan works inside them. No row
 starts, and no spike starts early, before milestones 9 and 10 close. The owner answered the
-questions of section 8 on 1 January 2027; decisions 11 to 17 say what the answers changed.*
+questions of section 8 on 1 January 2027; decisions 11 to 17 say what the answers changed. Question
+14 came after that and is open.*
 
 The rows have letters, and since 28 December 2026 the numbers 827 (A) to 852 (Z); 876 (AA) and 877
 (AB) were added on 1 January 2027. Section 5 has both. Varka was read at master `255d642d054`, and
@@ -411,6 +412,10 @@ a proof for each node shows that no parent reads it (`VARKA-838.md` 3.1). *The o
    - `datediff(date_add(d, k), d)` is `k` only where `d` is not null and `date_add` cannot
      overflow. With a nullable `d` the right side is "`k`, null where `d` is null".
    - Swapping and grouping as above, for integers only, so NaN and `-0.0` do not arise.
+   - *Added on 1 January 2027.* One date split, or one division by a constant, above an `IF` in
+     place of one in each arm, where both days are in the split's range (`VARKA-840.md` 3.5). After
+     the gate: of two bounds on one value the one that its range always meets goes (`VARKA-847.md`
+     3.5). Both are kept only if they fire in K1, K3 or K4.
 
 **Proofs.** For each rule a file under `sql/varka/proofs` is generated: the pattern variables are
 free, the side condition is assumed, and the solver looks for an input where the outcomes differ.
@@ -430,6 +435,25 @@ then is correct too. A kernel that already has over 250 rows does not start.
 **Beside today's compiler.** An internal option, off by default, puts the graph between the
 compilers and the emitter. In tests a comparing mode builds both kernels, runs both, and compares
 their answers with each other and with Spark. Nothing old is removed before the gate.
+
+**What other engines taught** (read on 1 January 2027: the rewrite rules and cost models of DuckDB,
+DataFusion, Halide, Cranelift, Herbie, ClickHouse, Polars, Velox, Trino, StarRocks and Spark).
+
+| point | taken? |
+| :--- | :--- |
+| `year(d)` or `trunc(d, part)` against a literal as a range of days | question 14; the design is 3.8 |
+| one heavy step above an `IF` | taken: `VARKA-840.md` 3.5, part 840c |
+| a bound that always holds goes | taken: `VARKA-847.md` 3.5, part 847c |
+| a comparison that two ranges decide as TRUE or FALSE | rejected: right only without nulls, and then Spark has folded it |
+| a quotient divided again; a remainder of a small value | rejected: no expression of K3 has one; 849a counts both |
+| four more planted false rules | taken: three in `VARKA-838.md` 5, the one on division in `VARKA-849.md` 3.2 |
+| draws at a comparison's literal and beside it | taken: `VARKA-838.md` 5 |
+| an alarm for two constants in one class | taken: `VARKA-841.md` 3.1 |
+| a second pattern before a general swap | taken: `VARKA-838.md` 3.4 |
+| Cranelift's limits of five | rejected: our kernels are compiled once and run many times; `VARKA-844.md` 3.3 names them as a way out |
+| a dense `IN` list as a range | rejected: whether the values are dense would be part of the shape, and no list written out in K3 is |
+| Spark's repair of casts around a clock change (SPARK-63330) | rejected here: it comes with the next sync of Spark |
+| `IF` in `IF`, two comparisons as one, a `CASE` of TRUE and FALSE | rejected: `VARKA-840.md` 3.6 |
 
 **Not once per task.** Since tasks compile again (2.4), the graph's result is kept in a bounded map
 of the JVM: from the compiled rows, the options and the literal values that conditions read, to the
@@ -588,6 +612,87 @@ best code depends on the machine.
 
 The scalar kernel of the trial says nothing about replacing Catalyst's code generation, which the
 owner decides later.
+
+### 3.8 A comparison with a year, as a range of days (question 14; in no row yet)
+
+*New on 1 January 2027.* `year(d) = 2021` splits each day into year, month and day, about 30
+operations, and then compares. `d >= DATE'2021-01-01' AND d < DATE'2022-01-01'` says the same with
+two compares. DuckDB, DataFusion, Trino and ClickHouse rewrite it so. This is a choice of the
+**compiler** and not a rule of the graph, for two reasons: it needs new literals, which the graph
+cannot make, and it changes which batches decline (below), which a rule may not (3.3). So it needs
+neither the graph nor the gate.
+
+**Spark does not do it**, checked at 2355e0bce2f of 30 December 2026 and in this tree. No rule of
+its optimizer rewrites a comparison over `Year`, `TruncDate` or `TruncTimestamp`.
+`V2ExpressionBuilder` hands the functions to an outer source as they are, which evaluates them
+itself. What Spark does is next to it: `CAST(ts AS DATE) = d` becomes a range of `ts`
+(`UnwrapCastInBinaryComparison`), and it does not look below `year`, so `year(ntz)` arrives here as
+the year of a cast.
+
+**The forms.** `S(y)` is the first day of year `y`, and `NOT` and `<>` need no line of their own:
+
+| | `year(d) op y` | `trunc(d, part) op c`, `c` the start of a part, `n` the next | the same, `c` no start; `n` the start after it |
+| :--- | :--- | :--- | :--- |
+| `=` | `d >= S(y) AND d < S(y+1)` | `d >= c AND d < n` | `d >= c AND d < c` |
+| `<` | `d < S(y)` | `d < c` | `d < n` |
+| `<=` | `d < S(y+1)` | `d < n` | `d < n` |
+| `>` | `d >= S(y+1)` | `d >= n` | `d >= n` |
+| `>=` | `d >= S(y)` | `d >= c` | `d >= n` |
+| `<=>` | that of `=`, AND `d IS NOT NULL` | the same | the same |
+| `IN`, up to three | an OR of the ranges | the same | the same |
+
+The bounds are slots like any literal (`VarkaNodeCompiler.intSlot`), and the compares of a line are
+the same in all three columns. So all years share one kernel, and so do a `c` that starts its part
+and one that does not. Over `TIMESTAMP_NTZ` the bounds are the same days in microseconds, in long
+slots.
+
+**Why it is right.**
+
+- *Nulls.* Each compare is null where `d` is, so the whole is, under a `NOT` and in a column too.
+  The impossible `=` is an empty range and not FALSE, for that reason; DuckDB had it wrong
+  (16d5390a6e). `<=>` is never null, hence its second half.
+- *Errors under ANSI.* `year` never raises. `trunc` raises in Spark only for a day in the first part
+  of the int range, where the start would leave it (`DateTimeUtils.checkTruncDate`). So over a DATE
+  the `trunc` form keeps the guard of the column bound, years 1 to 9999, and such a day goes to the
+  row engine as today. A day that is computed is compiled as the operand of any comparison of dates,
+  with the refusals it has there.
+- *Far days.* The form of `year` holds for every int, so a day outside years 1 to 9999 is answered
+  and no longer declines its batch. That is the change of declines named above.
+- *Both ends.* Taken only for `y` in 1 to 9999 and `c` in those years; the largest bound, 1 January
+  10000, fits. Any other literal keeps today's form.
+- *Time zones.* A DATE and an NTZ have none. **Not for `TIMESTAMP`**: clocks go back across midnight
+  (America/St_Johns, 7 November 2010, 00:01) and a day can be missing (Pacific/Apia, 30 December
+  2011), so the order of instants is not that of local dates. Spark lost rows so and repaired its
+  cast with conditions on the zone (SPARK-63330); the same conditions could open it later.
+- *Nanoseconds.* **Not for timestamps of 7 to 9 digits**: they are two words, and a bound is a
+  compare of both. Right in principle, and no expression of `coverage.json` asks for it.
+- *Not rising.* `month`, `quarter`, `dayofyear` and `weekofyear` start again each year: out.
+
+**How it is proved.**
+
+1. The argument is: `F` never falls, and at the two bounds and the days before them it has the
+   values named. Then the lines of the table hold for every `d`. Generated for the solvers; tried by
+   hand, `unsat` under Z3 5.1.0 and cvc5 1.4.1, and `sat` if `F` may fall.
+2. The values at the bounds: Spark's own `getYear` at each year's first day and the day before, over
+   all 11.8 million years of the int range; `truncDate` at each start of a week, month, quarter and
+   year of years 1 to 9999. A run by hand of the `trunc` columns in Python, 342,670 compares
+   with random literals and the days around each bound, found no difference.
+3. Against `VarkaReference` and Spark: each line with `d` null, at each bound and one day beside it,
+   years 1 and 9999, a far day, and the condition as a column, as a filter and under `NOT`.
+   *Planted*: FALSE in place of the empty range; `<=` for `<` at the upper bound.
+
+**What it must gain.** `year(d) = 2021` at most `1 - t` of its time at 512 bits in both runs, and no
+pair over `1 + t` at 256 or 128. Two more pairs: `year(d)` and `year(d) = 2021` as two outputs,
+where the split is there anyway, and `trunc(d, 'MONTH') = c`. If the first loses at some width, the
+form is not taken where the query has the same year as an output. `trunc` stays only if its own pair
+gains, since K3 has no `trunc` against a literal and six entries with `year`.
+
+*Prediction*: `year(d) = 2021` takes 15% to 35% of its time at 512 bits.
+
+**What it costs**: one pull request of about 650 counted lines: the bounds 120, the three places of
+`VarkaConditionCompiler` (`compare`, `nullSafeEqual`, `inArm`) 90, an emit option that turns it off
+for the tests 40, suites 270, pairs 60, proof, lists and plan 70. The bounds are a class of their
+own: milestone 12 narrows a filter to a range of a column in the same way (`m12/PLAN.md` 2.4).
 
 ## 4. The gate after part 4
 
@@ -825,9 +930,9 @@ its queries for K4, and the aggregate's nodes, which are then kinds like the oth
 
 ## 8. Questions for the owner
 
-Each has the recommended answer first. **The owner answered all of them on 1 January 2027.** The
-answer stands under each question. Where it is not (a), the options are left as they were written,
-and the answer says what changed.
+Each has the recommended answer first. **The owner answered questions 1 to 13 on 1 January 2027;
+question 14 is open.** The answer stands under each question. Where it is not (a), the options are
+left as they were written, and the answer says what changed.
 
 **1. What does "no worse on compile time" mean at the gate?**
 - (a) *As N4 and N5*: the first run at most 10% longer, a repeated shape no slower, a new shape at
@@ -978,3 +1083,18 @@ planned. Item 174 of `m10/SCOPE.md` names it among the choices that one cost sho
 **Answer (1 January 2027): (a).** `decimalIntLane` stays an option. The comparisons of 3.6 on the
 narrow lane of a base plus offsets are no exception: the choice there is of a condition's lane,
 which row 839 has, and not of a value's.
+
+**14. Is a comparison with a year or a truncated date turned into a range of days in this
+milestone?** New on 1 January 2027, from the reading of other engines; **open**. Section 3.8 has the
+design. It costs about 650 counted lines that no row has, so it is asked and not planned in. It is
+the old task VARKA-136 (`m10/SCOPE.md` item 39).
+- (a) *Yes: row 136 comes back, as one pull request that waits for no other row of this milestone.*
+  It is merged before row S's part 1, so that the baseline has it, or after row G, whose parts edit
+  the same compiler. For: of all the rules read it is the one with the largest expected gain, a date
+  split for two compares; people write such filters; it is worth having whatever the gate says; and
+  milestone 12 needs the same bounds. Against: it is no work on e-graphs, and the milestone is large
+  already.
+- (b) In milestone 12, with the skipping of blocks that needs the bounds. For: one reader more at
+  the time it is built. Against: the gain in the kernel waits a milestone.
+- (c) No: it stays in the catalogue. For: nothing is added. Against: Spark does not do it, so every
+  such filter goes on paying for the split.
