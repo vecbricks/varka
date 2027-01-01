@@ -918,7 +918,10 @@ nothing here asks the library for them.
 - *512 bits is one CPU*, a Zen 4 whose 512-bit datapath `sql/varka/HARDWARE.md` lists as not
   measured. Section 6.2 named the Xeon 8573C first. A CPU with full-width 512-bit units may move the
   readings near the band.
-- Three loops lie the band apart between their two runs, all at 512 bits. None is over Spark's parts
-  for a class, so no default rests on one. Two are in the lines `arriving chain`: as R3, its own
-  slower run would make the win 1.67 times in place of 2.36; as R4, the slower run is R1's, so 3.67
-  is the lesser figure.
+- *Some loops keep another speed in each start of the JVM*, and a run's figure is the mean of its two
+  starts. Three loops lie the band apart between their runs for it, all at 512 bits and none of them
+  one that a default rests on. Read by the fastest of the four starts, or by the slowest, every
+  default stays; by the slowest, one long ties R1 for the comparison at 512 bits (1.21).
+- *The lines `arriving` compare with the vector loops over R1.* No plain loop was timed for values
+  that arrive in another form. At 128 bits, where the plain loop over R1 is the faster, the gain of
+  staying in that form is less than those lines say.
