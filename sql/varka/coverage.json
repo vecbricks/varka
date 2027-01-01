@@ -6724,8 +6724,8 @@
     "operands" : [ "Hour:ntz" ],
     "switches" : [ "spark.sql.codegen.varka.family.time.enabled" ],
     "domain" : "",
-    "note" : "the microsecond of the day divided; never guarded",
-    "verified" : "proof: long_divide.smt2"
+    "note" : "the count as a fraction of a day's turn; never guarded",
+    "verified" : "proof: clock_turns.smt2"
   }, {
     "sql" : "minute(ntz)",
     "executable" : "minute(ntz)",
@@ -6737,7 +6737,7 @@
     "switches" : [ "spark.sql.codegen.varka.family.time.enabled" ],
     "domain" : "",
     "note" : "",
-    "verified" : "proof: long_divide.smt2"
+    "verified" : "proof: clock_turns.smt2"
   }, {
     "sql" : "second(ntz)",
     "executable" : "second(ntz)",
@@ -6749,7 +6749,7 @@
     "switches" : [ "spark.sql.codegen.varka.family.time.enabled" ],
     "domain" : "",
     "note" : "the whole second, an int; the fraction of `extract(SECOND ...)` is a decimal",
-    "verified" : "proof: long_divide.smt2"
+    "verified" : "proof: clock_turns.smt2"
   }, {
     "sql" : "extract(SECOND FROM ntz)",
     "executable" : "extract(SECOND FROM ntz)",
@@ -6844,7 +6844,7 @@
     "operands" : [ "Hour:ltz" ],
     "switches" : [ "spark.sql.codegen.varka.family.zone.enabled" ],
     "domain" : "",
-    "note" : "the instant plus the zone's offset, then the TIMESTAMP_NTZ field: the instant itself under UTC, one sum under a fixed offset, and in a zone whose offset changes up to eight steps a batch, in the least form that covers the batch; a batch that spans more reads the zone's table from 1900 to 2100, or goes to the row engine",
+    "note" : "the instant plus the zone's offset, then the TIMESTAMP_NTZ field: the instant itself under UTC, its sum with up to a day under a fixed offset, and in a zone whose offset changes up to eight steps a batch, in the least form that covers the batch; a batch that spans more reads the zone's table from 1900 to 2100, or goes to the row engine",
     "verified" : "differential"
   }, {
     "sql" : "minute(ltzy)",
@@ -7840,7 +7840,7 @@
     "operands" : [ "Hour:ltz", "TimestampAddYMInterval:ltz", "TimestampAddYMInterval:ym" ],
     "switches" : [ "spark.sql.codegen.varka.family.zone.enabled" ],
     "domain" : "unix_date(CAST(ltzy AS DATE)) BETWEEN -5394207 AND 11382643",
-    "note" : "the sum, and hour(ltzy) of it; past the chain cap where a long vector has two lanes",
+    "note" : "the sum, and hour(ltzy) of it; under another expression past the chain cap where a long vector has two lanes",
     "verified" : "differential"
   }, {
     "sql" : "CAST(date_trunc('MONTH', ltzy) AS DATE)",
@@ -16046,7 +16046,7 @@
     "switches" : [ "spark.sql.codegen.varka.family.time.enabled" ],
     "domain" : "",
     "note" : "",
-    "verified" : "refinement: hour(t), minute(t)"
+    "verified" : "proof: clock_turns.smt2"
   }, {
     "sql" : "second(t)",
     "executable" : "second(t)",
@@ -16058,7 +16058,7 @@
     "switches" : [ "spark.sql.codegen.varka.family.time.enabled" ],
     "domain" : "",
     "note" : "",
-    "verified" : "refinement: second(t)"
+    "verified" : "proof: clock_turns.smt2"
   }, {
     "sql" : "time_to_millis(t)",
     "executable" : "time_to_millis(t)",

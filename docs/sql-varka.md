@@ -1449,7 +1449,7 @@ The *Switches* column names the family switches that keep the row off Varka, eac
 | `date_sub(ntz, 1)` | `calendar`, `intArithmetic` | `unix_date(CAST(ntz AS DATE)) > -2147483648` |  | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
 | `dateadd(ntz, 7)` | `calendar`, `intArithmetic` | `unix_date(CAST(ntz AS DATE)) <= 2147483640` |  | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
 | `add_months(ntz, i)` | `calendar`, `intArithmetic` | `unix_date(CAST(ntz AS DATE)) BETWEEN -5394207 AND 11382643 AND i BETWEEN -24576 AND 24564` | the guarded date moved by a column month count | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
-| `hour(ntz)` | `time` |  | the microsecond of the day divided; never guarded | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
+| `hour(ntz)` | `time` |  | the count as a fraction of a day's turn; never guarded | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
 | `minute(ntz)` | `time` |  |  | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
 | `second(ntz)` | `time` |  | the whole second, an int; the fraction of `extract(SECOND ...)` is a decimal | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
 | `extract(SECOND FROM ntz)` | `time` |  | the microseconds of the minute, the unscaled value of a DECIMAL(8, 6) | not emitted: extract(SECOND) of a timestamp, on an x86 host whose 64-bit species have two lanes or fewer and whose long-to-double conversions fall back (no AVX512DQ): the fused form stores a DECIMAL by two-vector rearranges, which C2 does not lower there, and that form ran no faster than the row path (VARKA-699) |
@@ -1464,7 +1464,7 @@ The *Switches* column names the family switches that keep the row off Varka, eac
 
 | Expression | Switches | Domain | Notes | 128-bit lanes |
 |---|---|---|---|---|
-| `hour(ltzy)` | `zone` |  | the instant plus the zone's offset, then the TIMESTAMP_NTZ field: the instant itself under UTC, one sum under a fixed offset, and in a zone whose offset changes up to eight steps a batch, in the least form that covers the batch; a batch that spans more reads the zone's table from 1900 to 2100, or goes to the row engine | per-lane: mask broadcast, blend, compare to mask, mask test, mask logic, load or store, other |
+| `hour(ltzy)` | `zone` |  | the instant plus the zone's offset, then the TIMESTAMP_NTZ field: the instant itself under UTC, its sum with up to a day under a fixed offset, and in a zone whose offset changes up to eight steps a batch, in the least form that covers the batch; a batch that spans more reads the zone's table from 1900 to 2100, or goes to the row engine | per-lane: mask broadcast, blend, compare to mask, mask test, mask logic, load or store, other |
 | `minute(ltzy)` | `zone` |  | as hour(ltzy) | per-lane: mask broadcast, blend, compare to mask, mask test, mask logic, load or store, other |
 | `second(ltzy)` | `zone` |  | as hour(ltzy) | per-lane: mask broadcast, blend, compare to mask, mask test, mask logic, load or store, other |
 | `CAST(ltzy AS DATE)` | `zone` |  | the local date: the instant plus the zone's offset, floor-divided by a day; it cannot fail in any mode | per-lane: mask broadcast, blend, compare to mask, mask test, mask logic, load or store, other |
@@ -1547,7 +1547,7 @@ The *Switches* column names the family switches that keep the row off Varka, eac
 | `timestampadd(MONTH, hour(t) - 12, ltzy)` | `time`, `intArithmetic`, `zone` | `unix_date(CAST(ltzy AS DATE)) BETWEEN -5394207 AND 11382643 AND hour(t) - 12 BETWEEN -24576 AND 24564` | a count of months, held to that range | not emitted: a local time resolved to an instant by the offset it had, on an x86 host whose 64-bit species have two lanes or fewer: refused there, since its kernel was not measured faster than the row engine (VARKA-689) |
 | `timestampadd(QUARTER, 1, ltzy)` | `zone` | `unix_date(CAST(ltzy AS DATE)) BETWEEN -5394207 AND 11382643` | as ltzy + INTERVAL '3' MONTH | not emitted: a local time resolved to an instant by the offset it had, on an x86 host whose 64-bit species have two lanes or fewer: refused there, since its kernel was not measured faster than the row engine (VARKA-689) |
 | `timestampadd(YEAR, -1, ltzy)` | `zone` | `unix_date(CAST(ltzy AS DATE)) BETWEEN -5394207 AND 11382643` | as ltzy - INTERVAL '12' MONTH | not emitted: a local time resolved to an instant by the offset it had, on an x86 host whose 64-bit species have two lanes or fewer: refused there, since its kernel was not measured faster than the row engine (VARKA-689) |
-| `hour(ltzy + INTERVAL '1' MONTH)` | `zone` | `unix_date(CAST(ltzy AS DATE)) BETWEEN -5394207 AND 11382643` | the sum, and hour(ltzy) of it; past the chain cap where a long vector has two lanes | not emitted: a local time resolved to an instant by the offset it had, on an x86 host whose 64-bit species have two lanes or fewer: refused there, since its kernel was not measured faster than the row engine (VARKA-689) |
+| `hour(ltzy + INTERVAL '1' MONTH)` | `zone` | `unix_date(CAST(ltzy AS DATE)) BETWEEN -5394207 AND 11382643` | the sum, and hour(ltzy) of it; under another expression past the chain cap where a long vector has two lanes | not emitted: a local time resolved to an instant by the offset it had, on an x86 host whose 64-bit species have two lanes or fewer: refused there, since its kernel was not measured faster than the row engine (VARKA-689) |
 | `CAST(date_trunc('MONTH', ltzy) AS DATE)` | `zone` | `unix_date(CAST(ltzy AS DATE)) BETWEEN -5394207 AND 11382643` | the cut, and the local date of it; past the chain cap where a long vector has two lanes | not emitted: a local time resolved to an instant by the gap's end, on an x86 host whose 64-bit species have two lanes or fewer: refused there, since its kernel was not measured faster than the row engine (VARKA-689) |
 | `timestampadd(HOUR, i, ts)` | `intArithmetic`, `zone` | `if(ts IS NULL OR i IS NULL, NULL, try_add(ts, try_multiply(INTERVAL '1' HOUR, i)) IS NOT NULL)` |  | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
 | `timestampadd(HOUR, l, ts)` | `zone` | `l BETWEEN -2562047788 AND 2562047788 AND if(ts IS NULL OR l IS NULL, NULL, try_add(ts, try_multiply(INTERVAL '1' HOUR, l)) IS NOT NULL)` |  | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
@@ -2524,6 +2524,8 @@ The *Switches* column names the family switches that keep the row off Varka, eac
 | `time_to_micros(t2)` | `time` |  |  | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
 | `time_from_millis(time_to_millis(t2))` | `time` | `time_to_millis(t2) BETWEEN 0 AND 86399999` | the count is guarded to the day's worth of its unit, where the multiply is exact; a count outside declines the batch and the row engine raises Spark's error, as for t + dt - so the count here is one that is inside the day by construction | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
 | `time_from_micros(time_to_micros(t))` | `time` | `time_to_micros(t) BETWEEN 0 AND 86399999999` | the same guard over the microsecond count | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
+| `time_from_seconds(x)` | `time` | `x > -5.0E-7D AND x < 86399.9999995D` | the seconds rounded half up to a microsecond as Spark rounds their shortest decimal, by one compare with the double nearest to the half, then D2L; the guard leaves out what Spark raises on; declined at an unknown level | not emitted: time_from_seconds over a floating value on an x86 host whose 64-bit species have two lanes or fewer: its range guard and its rounding are double-lane masks, which C2 does not lower there, and a kernel with the guard alone read 0.84 and 0.53 times the row path over a DOUBLE (VARKA-796) |
+| `time_from_seconds(f)` | `time` | `CAST(f AS DOUBLE) > -5.0E-7D AND CAST(f AS DOUBLE) < 86399.9999995D` | the float widened exactly, then the same; declined at an unknown level | not emitted: time_from_seconds over a floating value on an x86 host whose 64-bit species have two lanes or fewer: its range guard and its rounding are double-lane masks, which C2 does not lower there, and a kernel with the guard alone read 0.84 and 0.53 times the row path over a DOUBLE (VARKA-796) |
 | `time_from_millis(l)` | `time` | `l BETWEEN 0 AND 86399999` | a bigint column as the count, under the same guard | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
 | `time_from_micros(l)` | `time` | `l BETWEEN 0 AND 86399999999` | the microsecond form over a bigint column | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
 | `time_from_millis(i)` | `time` | `i BETWEEN 0 AND 86399999` | an int column, widened to the long lane before the guard | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
@@ -2779,16 +2781,16 @@ operands (a row counts once for each type it reads):
 | `byte` | 79 | 0 | 0 | 1 | 0 | 10 | 68 |
 | `date` | 224 | 17 | 0 | 0 | 1 | 0 | 206 |
 | `dec` | 265 | 1 | 52 | 84 | 1 | 0 | 127 |
-| `double` | 153 | 0 | 0 | 1 | 12 | 0 | 140 |
+| `double` | 154 | 0 | 0 | 1 | 12 | 0 | 141 |
 | `dt` | 88 | 2 | 0 | 16 | 0 | 0 | 70 |
-| `float` | 82 | 0 | 0 | 0 | 0 | 0 | 82 |
+| `float` | 83 | 0 | 0 | 0 | 0 | 0 | 83 |
 | `int` | 325 | 14 | 0 | 17 | 6 | 1 | 287 |
 | `ltz` | 125 | 0 | 0 | 5 | 0 | 0 | 120 |
 | `ltz_ns` | 86 | 0 | 0 | 0 | 0 | 0 | 86 |
 | `ntz` | 102 | 0 | 0 | 13 | 0 | 0 | 89 |
 | `ntz_ns` | 87 | 0 | 0 | 0 | 0 | 0 | 87 |
 | `short` | 79 | 0 | 0 | 1 | 0 | 10 | 68 |
-| `time` | 73 | 6 | 0 | 3 | 1 | 2 | 61 |
+| `time` | 73 | 4 | 0 | 5 | 1 | 2 | 61 |
 | `ym` | 73 | 7 | 0 | 3 | 0 | 2 | 61 |
 
 <!-- END generated verification counts -->
