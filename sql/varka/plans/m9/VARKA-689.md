@@ -2571,10 +2571,15 @@ runs lack the two options that one asks for, and there is one run.
   `CAST(ts AS DATE)` at 2.4x to 2.6x the row path over a week and a year, `CAST(ntz AS TIMESTAMP)`
   at 13.0x to 15.8x.
 - `FIXED` is the weak form. Under `+01:00` `CAST(ntz AS TIMESTAMP)` takes 48.3 ns a row, and 9.9 under
-  `America/Los_Angeles` over the same year. `VarkaZoneCompiler.plusMicros` guards the range of its
-  operand, and a guard is a mask. `hour(ts)`, and with nulls `CAST(ts AS DATE)` and
-  `CAST(d AS TIMESTAMP)`, read slower than the row path there. The cure is a guard with no mask, as the
-  steps have: a refusal of `FIXED` would take `CAST(ntz AS TIMESTAMP)`, which wins, with them.
+  `America/Los_Angeles` over the same year. By its code
+  `VarkaZoneCompiler.plusMicros` guards the range of its operand, and a guard is a mask; no run has
+  timed the sum without it. `hour(ts)`, and with nulls `CAST(ts AS DATE)` and `CAST(d AS TIMESTAMP)`,
+  read slower than the row path there. `hour(ts)` does so under UTC too, where there is no sum: its
+  two divisions need a cure of their own.
+- **For the lead.** (a) Write the guard of `FIXED` with no mask, as the steps are, and time the two
+  casts again. (b) Refuse `FIXED`, as 4.10 would if a second run reads the same; it takes
+  `CAST(ntz AS TIMESTAMP)`, which wins, with them. Recommended: (a), and (b) if it does not win.
+  (a) is being built on the branch `varka-689m-maskless-guards`.
 
 ## 12. Seams with the plan written beside this one
 

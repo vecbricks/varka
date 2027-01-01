@@ -21,7 +21,9 @@ Run: python3 sql/varka/plans/m9/results/VARKA-668-sections.py > .../VARKA-668-se
 
 It reads <class>-jdk25-runner-epyc7763-kernels[-128bit]-results.txt in sql/core/benchmarks and, for
 the time before, the file of the same name without "-kernels". A class with no such file is listed
-as missing, so a later run only adds its files. A percent is the row path's least best time over
+as missing, so a later run only adds its files. The kind "spliced" is a time before from a run
+that noted no kernel: part h's, whose day arithmetic and TIME fields did run one. A percent is the
+row path's least best time over
 Varka's, rounded down, as VARKA-689.md 4.10 has it: under 95 is slower. One run is in each file, so
 a percent under 130 waits for a second run before it is quoted.
 """
@@ -48,7 +50,16 @@ ARM = re.compile(
     r"^(spark row path|varka on).*?\s{2,}(\d+)\s+\d+\s+\d+"
     r"\s+[\d.]+\s+([\d.]+)\s+[\d.]+X"
 )
-DST = ", America/Los_Angeles, "
+# Item 10 of PLAN.md 1.2 asks 5 times the row path of a kernel that reads the zone, over a year in
+# no order in a zone with changes, and twice of any other. These classes and forms read no zone.
+NO_ZONE_CLASSES = ("", "BooleanCasts", "Nanos")
+NO_ZONE = re.compile(
+    r"TIMESTAMP(_LTZ\(9\))? (ts \+ INTERVAL '1' HOUR|timestampadd\((HOUR|NANOSECOND),"
+    r"|time_bucket\(INTERVAL '15' MINUTE,|date_trunc\('MICROSECOND',"
+    r"|CAST\(ts\w* AS (BIGINT|DOUBLE|DECIMAL|FLOAT|INT|SMALLINT|TINYINT|TIMESTAMP_LTZ)\b"
+    r"|CAST\((sec|dbl|s[bsifd]|tsm) AS )"
+)
+G7_CELL = ", America/Los_Angeles, a year in no order, "
 
 
 def name(cls, width, kernels):
@@ -81,9 +92,14 @@ def sections(path):
             times[title] = {}
         elif (m := ARM.match(line)) and title:
             times[title][m[1]] = (int(m[2]), m[3])
-        elif ": fuses whole" in line:
-            fell = "declines every batch" in line or "to another path)" in line
-            notes[line.split(": fuses whole")[0]] = "fallback" if fell else "kernel"
+        elif ": fuses" in line:
+            form, _, how = line.partition(": fuses")
+            if how.endswith("so it times a kernel there, not the row path"):
+                notes[form] = "kernel"
+            elif "so it times the fallback there" in how:
+                notes[form] = "fallback"
+            else:
+                raise SystemExit(f"{path}: no kind for the note: {line}")
     return {
         t: (*a["spark row path"], *a["varka on"], notes.get(t, "declined"))
         for t, a in times.items()
@@ -94,17 +110,18 @@ def percent(s):
     return s[0] * 100 // s[2]
 
 
-def bar(title, width):
-    """Item 10 of PLAN.md 1.2: the least percent asked of the section, and what it is called."""
-    if width == 256 and title.startswith(("TIMESTAMP ", "TIMESTAMP_LTZ(9) ")):
-        return 500 if DST in title else 200
-    return 95
+def bar(cls, title, width):
+    """Item 10 of PLAN.md 1.2: the least percent asked of the section."""
+    if width != 256 or not title.startswith(("TIMESTAMP ", "TIMESTAMP_LTZ(9) ")):
+        return 95
+    reads_zone = cls not in NO_ZONE_CLASSES and not NO_ZONE.match(title)
+    return 500 if reads_zone and G7_CELL in title else 200
 
 
-def verdict(s, title, width):
+def verdict(s, least, width):
     if s[4] == "declined":
         return "row path" if width == 128 else "row path, bar open"
-    p, least = percent(s), bar(title, width)
+    p = percent(s)
     if p < 95:
         return "SLOWER"
     if p < least:
@@ -137,6 +154,7 @@ def main():
             )
             for title, s in now.items():
                 b = before.get(title)
+                least = bar(cls, title, width)
                 was = (b[1], b[3], percent(b), b[4]) if b else ("-",) * 4
                 print(
                     *(
@@ -144,8 +162,8 @@ def main():
                         s[3],
                         percent(s),
                         s[4],
-                        bar(title, width),
-                        verdict(s, title, width),
+                        least,
+                        verdict(s, least, width),
                         *was,
                         title,
                     ),

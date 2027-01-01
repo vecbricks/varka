@@ -1,0 +1,316 @@
+TIMESTAMP_NTZ twin least(ntz, ntz2), a year in no order, no nulls: fuses whole on the varka on arm, so it times a kernel there, not the row path
+TIMESTAMP_NTZ twin CASE WHEN ntz < ntz2 THEN ntz ELSE ntz2 END, a year in no order, no nulls: fuses whole on the varka on arm, so it times a kernel there, not the row path
+TIMESTAMP_NTZ twin least(ntz, ntz2), a year in no order, one row in ten null: fuses whole on the varka on arm, so it times a kernel there, not the row path
+TIMESTAMP_NTZ twin CASE WHEN ntz < ntz2 THEN ntz ELSE ntz2 END, a year in no order, one row in ten null: fuses whole on the varka on arm, so it times a kernel there, not the row path
+================================================================================================
+TIMESTAMP_LTZ(9) ts < ts2, America/Los_Angeles, a year in no order, no nulls
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+TIMESTAMP_LTZ(9) ts < ts2, America/Los_Angeles, a year in no order, no nulls over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                                                             163            174           8         12.3          81.3       1.0X
+varka on                                                                                                               162            169          10         12.3          81.0       1.0X
+
+
+================================================================================================
+TIMESTAMP_LTZ(9) least(ts, ts2), America/Los_Angeles, a year in no order, no nulls
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+TIMESTAMP_LTZ(9) least(ts, ts2), America/Los_Angeles, a year in no order, no nulls over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                                                                   192            200          15         10.4          96.1       1.0X
+varka on                                                                                                                     185            197          20         10.8          92.7       1.0X
+
+
+================================================================================================
+TIMESTAMP_LTZ(9) CASE WHEN ts < ts2 THEN ts ELSE ts2 END, America/Los_Angeles, a year in no order, no nulls
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+TIMESTAMP_LTZ(9) CASE WHEN ts < ts2 THEN ts ELSE ts2 END, America/Los_Angeles, a year in no order, no nulls over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                                                                                            176            181           4         11.4          88.1       1.0X
+varka on                                                                                                                                              171            175           4         11.7          85.6       1.0X
+
+
+================================================================================================
+TIMESTAMP_LTZ(9) unix_nanos(ts), America/Los_Angeles, a year in no order, no nulls
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+TIMESTAMP_LTZ(9) unix_nanos(ts), America/Los_Angeles, a year in no order, no nulls over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                                                                   238            260          30          8.4         119.1       1.0X
+varka on                                                                                                                     236            256          15          8.5         118.1       1.0X
+
+
+================================================================================================
+TIMESTAMP_LTZ(9) unix_micros(ts), America/Los_Angeles, a year in no order, no nulls
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+TIMESTAMP_LTZ(9) unix_micros(ts), America/Los_Angeles, a year in no order, no nulls over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                                                                    113            117           3         17.6          56.7       1.0X
+varka on                                                                                                                      113            117           3         17.6          56.7       1.0X
+
+
+================================================================================================
+TIMESTAMP_LTZ(9) timestamp_nanos(ns), America/Los_Angeles, a year in no order, no nulls
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+TIMESTAMP_LTZ(9) timestamp_nanos(ns), America/Los_Angeles, a year in no order, no nulls over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                                                                        236            253          12          8.5         118.1       1.0X
+varka on                                                                                                                          236            251          10          8.5         118.1       1.0X
+
+
+================================================================================================
+TIMESTAMP_NTZ(9) nt < nt2, a year in no order, no nulls
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+TIMESTAMP_NTZ(9) nt < nt2, a year in no order, no nulls over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+----------------------------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                                        155            157           1         12.9          77.3       1.0X
+varka on                                                                                          155            159           5         12.9          77.3       1.0X
+
+
+================================================================================================
+TIMESTAMP_NTZ(9) least(nt, nt2), a year in no order, no nulls
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+TIMESTAMP_NTZ(9) least(nt, nt2), a year in no order, no nulls over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+----------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                                              185            190           7         10.8          92.5       1.0X
+varka on                                                                                                185            188           2         10.8          92.4       1.0X
+
+
+================================================================================================
+TIMESTAMP_NTZ(9) CASE WHEN nt < nt2 THEN nt ELSE nt2 END, a year in no order, no nulls
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+TIMESTAMP_NTZ(9) CASE WHEN nt < nt2 THEN nt ELSE nt2 END, a year in no order, no nulls over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                                                                       170            174           4         11.8          84.9       1.0X
+varka on                                                                                                                         169            173           5         11.8          84.7       1.0X
+
+
+================================================================================================
+TIMESTAMP_NTZ(9) unix_nanos(nt), a year in no order, no nulls
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+TIMESTAMP_NTZ(9) unix_nanos(nt), a year in no order, no nulls over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+----------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                                              234            245          10          8.5         117.2       1.0X
+varka on                                                                                                252            263          12          7.9         126.2       0.9X
+
+
+================================================================================================
+TIMESTAMP_NTZ twin ntz < ntz2, a year in no order, no nulls
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+TIMESTAMP_NTZ twin ntz < ntz2, a year in no order, no nulls over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+--------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                                             96             99           2         20.8          48.2       1.0X
+varka on                                                                                               98            101           2         20.4          49.1       1.0X
+
+
+================================================================================================
+TIMESTAMP_NTZ twin least(ntz, ntz2), a year in no order, no nulls
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+TIMESTAMP_NTZ twin least(ntz, ntz2), a year in no order, no nulls over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                                                  110            112           1         18.2          54.8       1.0X
+varka on                                                                                                     19             23           6        106.9           9.4       5.9X
+
+
+================================================================================================
+TIMESTAMP_NTZ twin CASE WHEN ntz < ntz2 THEN ntz ELSE ntz2 END, a year in no order, no nulls
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+TIMESTAMP_NTZ twin CASE WHEN ntz < ntz2 THEN ntz ELSE ntz2 END, a year in no order, no nulls over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                                                                             100            104           6         20.0          50.0       1.0X
+varka on                                                                                                                                59             65          11         33.9          29.5       1.7X
+
+
+================================================================================================
+TIMESTAMP_LTZ(9) ts < ts2, America/Los_Angeles, a year in no order, one row in ten null
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+TIMESTAMP_LTZ(9) ts < ts2, America/Los_Angeles, a year in no order, one row in ten null over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                                                                        159            163           7         12.6          79.4       1.0X
+varka on                                                                                                                          161            169          13         12.4          80.6       1.0X
+
+
+================================================================================================
+TIMESTAMP_LTZ(9) least(ts, ts2), America/Los_Angeles, a year in no order, one row in ten null
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+TIMESTAMP_LTZ(9) least(ts, ts2), America/Los_Angeles, a year in no order, one row in ten null over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                                                                              192            195           5         10.4          96.0       1.0X
+varka on                                                                                                                                192            194           2         10.4          95.8       1.0X
+
+
+================================================================================================
+TIMESTAMP_LTZ(9) CASE WHEN ts < ts2 THEN ts ELSE ts2 END, America/Los_Angeles, a year in no order, one row in ten null
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+TIMESTAMP_LTZ(9) CASE WHEN ts < ts2 THEN ts ELSE ts2 END, America/Los_Angeles, a year in no order, one row in ten null over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                                                                                                       186            191           4         10.7          93.2       1.0X
+varka on                                                                                                                                                         187            190           4         10.7          93.7       1.0X
+
+
+================================================================================================
+TIMESTAMP_LTZ(9) unix_nanos(ts), America/Los_Angeles, a year in no order, one row in ten null
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+TIMESTAMP_LTZ(9) unix_nanos(ts), America/Los_Angeles, a year in no order, one row in ten null over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                                                                              235            243          10          8.5         117.6       1.0X
+varka on                                                                                                                                235            243           9          8.5         117.5       1.0X
+
+
+================================================================================================
+TIMESTAMP_LTZ(9) unix_micros(ts), America/Los_Angeles, a year in no order, one row in ten null
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+TIMESTAMP_LTZ(9) unix_micros(ts), America/Los_Angeles, a year in no order, one row in ten null over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                                                                               121            123           2         16.5          60.4       1.0X
+varka on                                                                                                                                 120            122           2         16.6          60.2       1.0X
+
+
+================================================================================================
+TIMESTAMP_LTZ(9) timestamp_nanos(ns), America/Los_Angeles, a year in no order, one row in ten null
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+TIMESTAMP_LTZ(9) timestamp_nanos(ns), America/Los_Angeles, a year in no order, one row in ten null over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                                                                                   225            246          15          8.9         112.7       1.0X
+varka on                                                                                                                                     229            253          25          8.7         114.4       1.0X
+
+
+================================================================================================
+TIMESTAMP_NTZ(9) nt < nt2, a year in no order, one row in ten null
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+TIMESTAMP_NTZ(9) nt < nt2, a year in no order, one row in ten null over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                                                   157            159           2         12.7          78.6       1.0X
+varka on                                                                                                     157            160           2         12.7          78.6       1.0X
+
+
+================================================================================================
+TIMESTAMP_NTZ(9) least(nt, nt2), a year in no order, one row in ten null
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+TIMESTAMP_NTZ(9) least(nt, nt2), a year in no order, one row in ten null over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                                                         190            193           5         10.5          95.2       1.0X
+varka on                                                                                                           191            193           3         10.5          95.3       1.0X
+
+
+================================================================================================
+TIMESTAMP_NTZ(9) CASE WHEN nt < nt2 THEN nt ELSE nt2 END, a year in no order, one row in ten null
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+TIMESTAMP_NTZ(9) CASE WHEN nt < nt2 THEN nt ELSE nt2 END, a year in no order, one row in ten null over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                                                                                  187            191           5         10.7          93.6       1.0X
+varka on                                                                                                                                    187            189           5         10.7          93.4       1.0X
+
+
+================================================================================================
+TIMESTAMP_NTZ(9) unix_nanos(nt), a year in no order, one row in ten null
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+TIMESTAMP_NTZ(9) unix_nanos(nt), a year in no order, one row in ten null over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                                                         240            247           9          8.3         119.8       1.0X
+varka on                                                                                                           235            243           8          8.5         117.5       1.0X
+
+
+================================================================================================
+TIMESTAMP_NTZ twin ntz < ntz2, a year in no order, one row in ten null
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+TIMESTAMP_NTZ twin ntz < ntz2, a year in no order, one row in ten null over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                                                        87             92           7         23.0          43.4       1.0X
+varka on                                                                                                          87             90           3         22.9          43.6       1.0X
+
+
+================================================================================================
+TIMESTAMP_NTZ twin least(ntz, ntz2), a year in no order, one row in ten null
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+TIMESTAMP_NTZ twin least(ntz, ntz2), a year in no order, one row in ten null over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                                                             109            113           5         18.3          54.5       1.0X
+varka on                                                                                                                75             80          12         26.8          37.3       1.5X
+
+
+================================================================================================
+TIMESTAMP_NTZ twin CASE WHEN ntz < ntz2 THEN ntz ELSE ntz2 END, a year in no order, one row in ten null
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+TIMESTAMP_NTZ twin CASE WHEN ntz < ntz2 THEN ntz ELSE ntz2 END, a year in no order, one row in ten null over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                                                                                        107            108           2         18.8          53.3       1.0X
+varka on                                                                                                                                           88             93           7         22.8          43.8       1.2X
+
+

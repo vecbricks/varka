@@ -7,18 +7,18 @@
 110.0	12.1	916	kernel	200	met	99.7	99.8	99	declined	TIMESTAMP ts + INTERVAL '1' DAY, UTC, a year in no order, one row in ten null
 106.0	11.3	921	kernel	200	met	100.1	98.1	102	declined	TIMESTAMP ts + INTERVAL '1' DAY, +01:00, a year in no order, no nulls
 100.4	10.4	957	kernel	200	met	95.7	92.6	103	declined	TIMESTAMP ts + INTERVAL '1' DAY, +01:00, a year in no order, one row in ten null
-243.4	9.7	2563	kernel	500	met	268.0	213.6	125	declined	TIMESTAMP ts + INTERVAL '1' DAY, America/Los_Angeles, a week, no nulls
-221.9	9.3	2336	kernel	500	met	205.7	210.1	97	declined	TIMESTAMP ts + INTERVAL '1' DAY, America/Los_Angeles, a year in time order, no nulls
+243.4	9.7	2563	kernel	200	met	268.0	213.6	125	declined	TIMESTAMP ts + INTERVAL '1' DAY, America/Los_Angeles, a week, no nulls
+221.9	9.3	2336	kernel	200	met	205.7	210.1	97	declined	TIMESTAMP ts + INTERVAL '1' DAY, America/Los_Angeles, a year in time order, no nulls
 230.2	9.9	2300	kernel	500	met	213.5	214.0	99	declined	TIMESTAMP ts + INTERVAL '1' DAY, America/Los_Angeles, a year in no order, no nulls
-231.9	14.6	1600	kernel	500	met	216.6	215.9	100	declined	TIMESTAMP ts + INTERVAL '1' DAY, America/Los_Angeles, ten years in no order, no nulls
+231.9	14.6	1600	kernel	200	met	216.6	215.9	100	declined	TIMESTAMP ts + INTERVAL '1' DAY, America/Los_Angeles, ten years in no order, no nulls
 163.8	9.7	1726	kernel	500	met	168.8	168.3	100	declined	TIMESTAMP ts - ts2, America/Los_Angeles, a year in no order, no nulls
 174.3	14.0	1246	kernel	500	met	-	-	-	-	TIMESTAMP timestampdiff(HOUR, ts, ts2), America/Los_Angeles, a year in no order, no nulls
 185.8	11.2	1690	kernel	500	met	-	-	-	-	TIMESTAMP timestampdiff(DAY, ts, ts2), America/Los_Angeles, a year in no order, no nulls
 177.7	21.8	806	kernel	500	met	-	-	-	-	TIMESTAMP timestampdiff(MONTH, ts, ts2), America/Los_Angeles, a year in no order, no nulls
 273.6	15.9	1709	kernel	500	met	266.6	270.1	98	declined	TIMESTAMP ts + dt, America/Los_Angeles, a year in no order, no nulls
 171.4	21.3	797	kernel	500	met	174.9	172.8	101	declined	TIMESTAMP ts + INTERVAL '1' MONTH, America/Los_Angeles, a year in no order, no nulls
-224.9	7.3	3000	kernel	500	met	224.4	220.9	101	declined	TIMESTAMP ts + INTERVAL '1' HOUR, America/Los_Angeles, a year in no order, no nulls
-356.2	7.9	4450	kernel	500	met	348.8	359.7	97	declined	TIMESTAMP timestampadd(HOUR, q, ts), America/Los_Angeles, a year in no order, no nulls
+224.9	7.3	3000	kernel	200	met	224.4	220.9	101	declined	TIMESTAMP ts + INTERVAL '1' HOUR, America/Los_Angeles, a year in no order, no nulls
+356.2	7.9	4450	kernel	200	met	348.8	359.7	97	declined	TIMESTAMP timestampadd(HOUR, q, ts), America/Los_Angeles, a year in no order, no nulls
 340.1	13.8	2428	kernel	500	met	332.4	334.0	99	declined	TIMESTAMP timestampadd(DAY, q, ts), America/Los_Angeles, a year in no order, no nulls
 314.8	9.2	3500	kernel	500	met	-	-	-	-	TIMESTAMP timestampadd(DAY, k, ts), America/Los_Angeles, a year in no order, no nulls
 221.4	196.1	113	fallback	500	under 5x	236.8	233.9	101	declined	TIMESTAMP timestampadd(MONTH, q, ts), America/Los_Angeles, a year in no order, no nulls
@@ -30,18 +30,18 @@
 171.9	8.0	2150	kernel	95	met	178.3	8.8	1983	kernel	TIMESTAMP_NTZ twin timestampadd(HOUR, q, ntz), a year in no order, no nulls
 158.3	8.0	1981	kernel	95	met	163.4	9.0	1816	kernel	TIMESTAMP_NTZ twin timestampadd(DAY, q, ntz), a year in no order, no nulls
 147.0	20.9	700	kernel	95	met	135.6	21.6	630	kernel	TIMESTAMP_NTZ twin timestampadd(MONTH, q, ntz), a year in no order, no nulls
-217.7	7.3	2900	kernel	500	met	218.2	213.0	102	declined	TIMESTAMP ts + INTERVAL '1' DAY, America/Los_Angeles, a week, one row in ten null
-196.0	7.8	2450	kernel	500	met	197.9	196.1	101	declined	TIMESTAMP ts + INTERVAL '1' DAY, America/Los_Angeles, a year in time order, one row in ten null
+217.7	7.3	2900	kernel	200	met	218.2	213.0	102	declined	TIMESTAMP ts + INTERVAL '1' DAY, America/Los_Angeles, a week, one row in ten null
+196.0	7.8	2450	kernel	200	met	197.9	196.1	101	declined	TIMESTAMP ts + INTERVAL '1' DAY, America/Los_Angeles, a year in time order, one row in ten null
 203.2	7.9	2537	kernel	500	met	205.7	199.9	102	declined	TIMESTAMP ts + INTERVAL '1' DAY, America/Los_Angeles, a year in no order, one row in ten null
-205.3	12.7	1644	kernel	500	met	209.2	202.0	103	declined	TIMESTAMP ts + INTERVAL '1' DAY, America/Los_Angeles, ten years in no order, one row in ten null
+205.3	12.7	1644	kernel	200	met	209.2	202.0	103	declined	TIMESTAMP ts + INTERVAL '1' DAY, America/Los_Angeles, ten years in no order, one row in ten null
 158.5	8.3	1864	kernel	500	met	152.8	151.9	100	declined	TIMESTAMP ts - ts2, America/Los_Angeles, a year in no order, one row in ten null
 170.5	12.3	1364	kernel	500	met	-	-	-	-	TIMESTAMP timestampdiff(HOUR, ts, ts2), America/Los_Angeles, a year in no order, one row in ten null
 181.1	9.9	1810	kernel	500	met	-	-	-	-	TIMESTAMP timestampdiff(DAY, ts, ts2), America/Los_Angeles, a year in no order, one row in ten null
 168.2	23.8	700	kernel	500	met	-	-	-	-	TIMESTAMP timestampdiff(MONTH, ts, ts2), America/Los_Angeles, a year in no order, one row in ten null
 255.9	15.4	1651	kernel	500	met	244.3	248.2	98	declined	TIMESTAMP ts + dt, America/Los_Angeles, a year in no order, one row in ten null
 165.3	19.8	827	kernel	500	met	163.7	161.4	101	declined	TIMESTAMP ts + INTERVAL '1' MONTH, America/Los_Angeles, a year in no order, one row in ten null
-216.4	6.8	3092	kernel	500	met	209.9	207.7	101	declined	TIMESTAMP ts + INTERVAL '1' HOUR, America/Los_Angeles, a year in no order, one row in ten null
-305.2	7.2	4357	kernel	500	met	293.9	293.9	100	declined	TIMESTAMP timestampadd(HOUR, q, ts), America/Los_Angeles, a year in no order, one row in ten null
+216.4	6.8	3092	kernel	200	met	209.9	207.7	101	declined	TIMESTAMP ts + INTERVAL '1' HOUR, America/Los_Angeles, a year in no order, one row in ten null
+305.2	7.2	4357	kernel	200	met	293.9	293.9	100	declined	TIMESTAMP timestampadd(HOUR, q, ts), America/Los_Angeles, a year in no order, one row in ten null
 284.1	13.7	2103	kernel	500	met	275.7	285.3	96	declined	TIMESTAMP timestampadd(DAY, q, ts), America/Los_Angeles, a year in no order, one row in ten null
 290.1	8.9	3222	kernel	500	met	-	-	-	-	TIMESTAMP timestampadd(DAY, k, ts), America/Los_Angeles, a year in no order, one row in ten null
 199.7	166.6	119	fallback	500	under 5x	206.9	205.9	100	declined	TIMESTAMP timestampadd(MONTH, q, ts), America/Los_Angeles, a year in no order, one row in ten null
