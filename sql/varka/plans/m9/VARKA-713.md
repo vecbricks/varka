@@ -643,6 +643,8 @@ spelling, and section 9 names the row of 3.3 that follows.
 
 ### 9.1 Step 1, the N2 runner (713b)
 
+*As it stood before step 2 ran. What it says of step 2 and of prediction 8 is settled in 9.2.*
+
 Built on `varka-713b-arm-results` (seven classes) and `varka-713-decimal-arm-classes` (the other
 two), on 28 December 2026. All nine classes are measured, two runs each, on a Neoverse N2. The
 table of every section, each run and both runs' minimums, is `results/VARKA-713-arm-n2.txt`.
@@ -796,12 +798,13 @@ CPUs, 2.00 or more on the V3 (`results/VARKA-713-arm-v3.txt`):
 
 **The control**, both runs, by the minimums of the two: its 22 fused sections are each a `win`, from
 2.36 to 16.30, as they are on the N2, and in each run alone, from 2.31. The
-kernel's times are whole milliseconds, 6 to 26, so the rounding alone can move a ratio by 8 per
+kernel's times are whole milliseconds, 6 to 26, so the rounding alone can move a ratio by 10 per
 cent; none is near 1.3.
 
 **What follows, by 3.3 with the change that question 6 wrote before the runs were dispatched.**
 
-- **The control's 22 wins** and the split filter's six ask for nothing (line 1).
+- **The control's 22 wins** and the split filter's six ask for nothing: no line of 3.3 files a
+  decline for a win on both CPUs.
 - **The three ties** ask for nothing (line 2).
 - **The two losses with no nulls** repeat the N2's, which is line 3. As it was first written it asks
   for an aarch64 arm of the refusal of the section's family. Question 6 changed it: no Arm decline
