@@ -107,7 +107,7 @@ final class DeclineSink {
   private final LinkedHashMap<Long, Integer> longLiterals = new LinkedHashMap<>();
   /** The ids of the time zones the entries name, each at the index its nodes hold. */
   private final List<String> zones = new ArrayList<>();
-  /** The decimal compiler's choice conditions compiled in its current call; see below. */
+  /** The conditions of the choices that the open decimal call compiled; see below. */
   private final IdentityHashMap<Expression, VarkaVectorIR.Cond> decimalConditions =
       new IdentityHashMap<>();
   private int decimalDepth;
@@ -413,7 +413,8 @@ final class DeclineSink {
 
   /**
    * Enters a call of the decimal compiler from outside it ({@code VarkaDecimalCompiler}'s
-   * comparison operands or null test); each is left by {@link #exitDecimal}. While one is open
+   * comparison operands or null test), or a read of a nanosecond timestamp's two words
+   * ({@code VarkaNanosCompiler.parts}); each is left by {@link #exitDecimal}. While one is open
    * the compiler keeps each choice condition it compiles ({@link #decimalCondition}), so that a
    * condition read for a value and again for its validity is compiled once; the conditions are
    * dropped when the outermost call is left, before any table is rolled back to an entry's marks.
@@ -435,9 +436,14 @@ final class DeclineSink {
     return decimalConditions.get(predicate);
   }
 
-  /** Keeps {@code cond}, compiled from {@code predicate}, for the open decimal call. */
+  /**
+   * Keeps {@code cond}, compiled from {@code predicate}, for the open decimal call. Nothing is kept
+   * where none is open, as nothing would drop it, nor under a probe, whose slots are rolled back.
+   */
   void decimalCondition(Expression predicate, VarkaVectorIR.Cond cond) {
-    decimalConditions.put(predicate, cond);
+    if (decimalDepth > 0 && !decimalProbe) {
+      decimalConditions.put(predicate, cond);
+    }
   }
 
   /** Whether the decimal compiler is compiling a value only for its declines. */

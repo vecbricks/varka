@@ -65,14 +65,14 @@ public class VarkaTimestampNanosBaselineBenchmark extends VarkaTimestampBaseline
     Fusion filter = declinesLongConditions ? Fusion.NONE : Fusion.WHOLE;
     return List.of(
         Form.nanos("ts@", "ts@ < ts2@", filter),
-        Form.nanos("least(ts@, ts2@)", "", Fusion.NONE),
-        Form.nanos("CASE WHEN ts@ < ts2@ THEN ts@ ELSE ts2@ END", "", Fusion.NONE),
+        Form.nanos("least(ts@, ts2@)", "", Fusion.WHOLE),
+        Form.nanos("CASE WHEN ts@ < ts2@ THEN ts@ ELSE ts2@ END", "", Fusion.WHOLE),
         Form.nanos("unix_nanos(ts@)", "", Fusion.NONE),
         Form.nanos("unix_micros(ts@)", "", Fusion.WHOLE),
         Form.nanos("timestamp_nanos(ns@)", "", Fusion.WHOLE),
         Form.nanosNtz("nt@", "nt@ < nt2@", filter),
-        Form.nanosNtz("least(nt@, nt2@)", "", Fusion.NONE),
-        Form.nanosNtz("CASE WHEN nt@ < nt2@ THEN nt@ ELSE nt2@ END", "", Fusion.NONE),
+        Form.nanosNtz("least(nt@, nt2@)", "", Fusion.WHOLE),
+        Form.nanosNtz("CASE WHEN nt@ < nt2@ THEN nt@ ELSE nt2@ END", "", Fusion.WHOLE),
         Form.nanosNtz("unix_nanos(nt@)", "", Fusion.NONE),
         new Form("TIMESTAMP_NTZ twin", false, "ntz@", "ntz@ < ntz2@", List.of(G7), filter,
             BatchCheck.KERNEL),

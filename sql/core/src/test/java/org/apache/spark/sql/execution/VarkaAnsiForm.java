@@ -122,8 +122,8 @@ public final class VarkaAnsiForm {
    * for want of a column of every decimal type: the optimizer drops it from a COALESCE, so that
    * position runs the expression as Spark does alone, and folds a comparison with it, so the
    * false AND compares with {@link #comparand} instead. A nanosecond timestamp has none in a
-   * CASE, which no kernel takes over the types yet (row 699, part e), so that position is not
-   * written.
+   * CASE: a tree with its {@code SMALLINT} word may be half as deep, and the choice is two levels
+   * more than some of the rows leave, so that position is not written.
    */
   static Optional<String> standIn(DataType t, boolean caseArm) {
     if (t instanceof DateType) {

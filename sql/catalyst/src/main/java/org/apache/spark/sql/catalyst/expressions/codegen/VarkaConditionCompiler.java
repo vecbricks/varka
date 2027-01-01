@@ -659,6 +659,26 @@ final class VarkaConditionCompiler {
     return onLongLane(cond, new IdentityHashMap<>());
   }
 
+  /**
+   * {@code predicate} as the condition of a choice between long values, on their lane whatever it
+   * reads, or empty with the reason noted. A floating condition crosses as {@link #onValueKind} has
+   * it.
+   */
+  static Optional<Cond> longChoiceCond(
+      Expression predicate, VarkaSlotTable inputs, VarkaSlotTable literals, DeclineSink sink) {
+    Optional<Cond> compiled = compileCond(predicate, inputs, literals, sink);
+    if (compiled.isEmpty()) {
+      return compiled;
+    }
+    Cond cond = compiled.get();
+    if (cond.laneType().isFloating()) {
+      return Optional.of(crossTo(cond, LaneType.LONG));
+    }
+    Optional<Cond> lifted = onLongLane(cond);
+    return lifted.isPresent() ? lifted : sink.decline(
+        "a choice of 64-bit values under a condition with no form on the long lane", predicate);
+  }
+
   /** {@link #onLongLane(Cond)} with the memo of {@link #onIntLane(Cond, IdentityHashMap)}. */
   private static Optional<Cond> onLongLane(Cond cond,
       IdentityHashMap<Cond, Optional<Cond>> memo) {

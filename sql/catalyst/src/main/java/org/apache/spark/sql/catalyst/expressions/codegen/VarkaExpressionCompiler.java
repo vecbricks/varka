@@ -312,8 +312,9 @@ public final class VarkaExpressionCompiler {
   }
 
   /**
-   * How many conditions of decimal choices this thread compiled since the last call, which resets
-   * the count: a suite holds a nested choice to one compile of each condition (VARKA-348).
+   * How many conditions of choices between decimals or nanosecond timestamps this thread compiled
+   * since the last call, which resets the count: a suite holds a nested choice to one compile of
+   * each condition (VARKA-348).
    */
   public static int decimalConditionsCompiledForTesting() {
     int[] count = VarkaDecimalCompiler.CONDITIONS_COMPILED.get();
