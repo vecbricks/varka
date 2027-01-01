@@ -948,6 +948,13 @@ public sealed interface VarkaEmitOption
       new Flag("zoneStepMask", Reason.MACHINE, true,
           VarkaEmitOptions::zoneStepMask, Builder::zoneStepMask,
           new FlagTag("zoneStepNoMask", false), Subject.DEFAULTS,
+          Optional.of(VarkaVectorIR.Zoned.class)),
+      // A machine choice (692): whether a local time that several loop methods read from a table is
+      // stored by the first of them and loaded by the others. The answers are the same. Its two
+      // values differ only in the ladder's last form, zoneForm=TABLE, over two groups or more.
+      new Flag("materializeZoneLocal", Reason.MACHINE, false,
+          VarkaEmitOptions::materializeZoneLocal, Builder::materializeZoneLocal,
+          new FlagTag("materializeZoneLocal", true), Subject.DEFAULTS,
           Optional.of(VarkaVectorIR.Zoned.class)));
 
   /** The option with this name. */

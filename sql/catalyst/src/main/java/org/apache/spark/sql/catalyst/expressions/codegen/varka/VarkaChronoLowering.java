@@ -591,7 +591,7 @@ final class VarkaChronoLowering {
   }
 
   /** {@code byteOffset + index * dataBytes}, the vector's place in the scratch, as a long. */
-  private static void emitScratchOffset(CodeBuilder cb, Slots s, long index) {
+  static void emitScratchOffset(CodeBuilder cb, Slots s, long index) {
     cb.lload(s.byteOffset);
     if (index != 0) {
       cb.lload(s.dataBytes);

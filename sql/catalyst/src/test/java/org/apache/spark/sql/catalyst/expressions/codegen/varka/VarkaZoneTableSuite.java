@@ -333,7 +333,7 @@ public final class VarkaZoneTableSuite {
   private static final int[] OFFSETS = {-28_378, 3600, -64_800, 64_800};
 
   /** An instant beside a change, or a bucket's width from it, by the row. */
-  private static long beside(int row) {
+  static long beside(int row) {
     long by = switch (row % 5) {
       case 0 -> -1;
       case 1 -> 0;
@@ -420,7 +420,7 @@ public final class VarkaZoneTableSuite {
   }
 
   /** A table of {@link #CHANGES}, at {@code first} of {@code args}. */
-  private static void packChanges(long[] args, int first) {
+  static void packChanges(long[] args, int first) {
     assertTrue(VarkaZoneTable.pack(CHANGES, OFFSETS, args, first));
   }
 

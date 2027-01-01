@@ -105,7 +105,8 @@ The class, then 3.2, on one branch over `VARKA-691.md`'s; the runs; then the out
 ## 9. Outcome
 
 *Both runs of each width are read, 1 January 2027. The rules of 6.1 ask for two changes of code.
-Each node has its own table again (9.5); the store and the load are planned (9.4).*
+Each node has its own table again (9.5). The store and the load are built behind an option that is
+off until its own run (9.4).*
 
 `VarkaZoneSharingBenchmark`, its files `VarkaZoneSharingBenchmark-jdk25-runner-*` in
 `sql/catalyst/benchmarks/`. Every row of every kernel was `java.time`'s.
@@ -145,7 +146,7 @@ holds to 0.90 in every run:
 - **Eight steps: declined by name.** The second runs do not repeat the first: 0.978 and 0.911. The
   second is the case of section 7, risk 1: between 0.90 and 0.95, recorded, and still declined.
 - **The table: the store and the load are to be built**, by the rule. All four runs are under 0.90,
-  the last by a hundredth only. 9.4 is the plan. By section 2 it serves only a projection too wide
+  the last by a hundredth only. 9.4 is the code. By section 2 it serves only a projection too wide
   for one group, over a batch with more than eight changes of its zone.
 - **The doubt of the first runs, now narrower.** That the stored arm beats even one group did not
   repeat: 1.00 and 1.17 of its time. That two groups cost more over one than the conversion they
@@ -183,56 +184,55 @@ keep the shared table is a new decision and not a reading.
 3. Ten years level: holds but for the 1.098. Four nodes over 1900 to 2100 a tenth better: holds at
    256 bits, by 16% and 26%, and **wrong** at 512, by 6% and 5%.
 
-### 9.4 The code the rule asks for: a store and a load of `ToLocal` under the table
+### 9.4 A store and a load of `ToLocal` under the table, built on 1 January 2027
 
-A plan; nothing is built. The lines are those of `8ba869313d5`, under
-`sql/catalyst/src/main/java/org/apache/spark/sql/catalyst/expressions/codegen/varka/`.
+The option `materializeZoneLocal`, **off** until its own run is read. On, and with the table form
+(`VarkaZoneLowering.storesLocals`), a local time that two or more loop methods read is computed by
+the first of them, which stores it into the caller's scratch, and the others load it.
 
-**Why VARKA-198's own path does not serve as it stands.** It is keyed by a calendar node's date
-(`isChrono` in `Slots.loadedPrefixDate`), moves six int vectors a region
-(`VarkaChronoLowering.emitPrefixTransfer`, `Analysis.SCRATCH_VECTORS`), and is off in a kernel that
-holds both lanes (`mixed()` in `Analysis.planMaterialized`), such as `hour(ts), year(ts)`. What a
-zone node leaves is one vector of the driving lane. So it gets one plane of its own in the same
-scratch.
+**Why VARKA-198's own path did not serve as it stood.** It is keyed by a calendar node's date,
+moves six int vectors a region, and is off in a kernel that holds both lanes, such as `hour(ts),
+year(ts)`. What a zone node leaves is one vector of 64-bit lanes, the driving lane's width. So it
+has one plane of its own in the same scratch, after the prefixes' regions and before the strip's
+planes. A prefix is never stored beside it: a kernel with both has both lanes.
 
-**The scope** is `ToLocal`, the one node measured, and the emission whose form is `TABLE`
-(`VarkaZoneLadder.emitted`). The emission of the steps does not change by a byte. `ToInstant` and
-`ToInstantKept` are left out by name.
+**The scope** is `ToLocal`, the one node measured. `ToInstant` and `ToInstantKept` are left out by
+name, and the steps do not change by a byte.
 
 | place | what |
 | :--- | :--- |
-| `Analysis.java` 610, 625 | beside `materialized`, a map `storedLocals` from a `ToLocal` to its producing group, its plane and the groups that touch it |
-| `Analysis.java` 1347, `planMaterialized` | fills it before the early return on `mixed()`: the `ToLocal`s that two or more groups reach, the first group the producer. |
-| `Analysis.java` 1396, 1401, 1581 | `hasScratch`, `scratchBytesPerRow` and the strip's first plane count one plane for each |
-| `VarkaBodyEmitter.java` 449, `emitScratch` | the same planes in the size of the segment |
-| `VarkaBodyEmitter.java` 1784 | the stored nodes are cleared for each lane group, as `storedPrefixes` are |
-| `VarkaZoneLowering.java` 162, `emitToLocalTable` | in the producer, a store after the add; in a later group, the load in place of the operand, the gathers and the add |
-| `VarkaChronoLowering.java` 560, 594 | `emitPrefixTransfer`'s single load and store, with the epilogue's mask, and `emitScratchOffset`, moved where both lowerings reach them and given the lane |
-| `Slots.java` 1382 to 1406 | the scratch's local in a body that touches a plane |
-| `Slots.java` 1792 and its callers at 760, 1697, 1829, 1892, 2153 | the walks that count uses and live words stop at a loaded `ToLocal`, and visit its operand only for a validity word, as `visitsLoadedDate` (1781) does. No index map is asked for there either |
-| `VarkaLoopEmitter.java` 1552, 1704, 1868, and `GroupOps.walk` at 2081 | a `ToLocal` of an earlier group weighs one load and not `VarkaZoneLowering.laneCalls`, so the grouping sees the price it pays |
-| `VarkaEmitCost.java` 88, `VarkaEmitMechanism.java` 60 | a feature and two mechanisms for it, as the prefix has |
-| `VarkaEmitOption.java` 545, `VarkaEmitOptions.java` | an option `materializeZoneLocal`, off until its run is read |
+| `Analysis.planStoredLocals` | the local times that two or more groups reach, for each the group that computes it, its plane and its readers. Called before the early return on `mixed()` |
+| `Analysis.scratchPlanes`, `planeOf`, `stripBasePlane` | the one count of planes, which sizes the scratch and its segment |
+| `Analysis.maskedOnly`, `armChainsIn` | the two cases where a prefix needs care need it here: a local time that only a null test over a condition reaches, which no dense body lowers, and a guard under it with an arm in another group |
+| `Slots.skippedOperand`, `loadsLocal` | the walks that count uses, live words and fragments stop at a loaded local time, and visit its instant only for a validity word of its own. Such a node has no locals and asks for no index map |
+| `VarkaZoneLowering.emitToLocalTable` | the store after the add, the load in place of all of it, under the epilogue's mask in an epilogue |
+| `GroupOps.walk` in `VarkaLoopEmitter` | a local time of an earlier group weighs one operation, and its operand nothing |
 
-**A calendar prefix is never stored beside a local time.** A local time is of the long lane and the
-prefix of the int lane, so a kernel with both is `mixed()`, and VARKA-198's half stays off there.
-The planes have the strip's alone beside them.
+**Unlike the plan, `VarkaEmitCost` has no new feature.** Its table prices no zone node, so a group
+with one is judged by its weight and by the measured class, and a load needs no price before its
+conversion has one.
 
-**What must hold.** The producer runs over the same rows first: the driver runs the loop methods in
-group order and the epilogues after them, which `planMaterialized` already rests on. The range check
-of a guarded operand runs in the producer. A lane that is not live holds any value in the plane, as
-after the gathers. A kernel with no crossing keeps its bytes and its seven arguments.
+**Tests.** `VarkaZoneLocalStoreSuite` gives each output a loop method and holds the kernel to the
+one that computes every local time again, at 2, 4 and 8 lanes, at every length and with nulls: two
+and three groups, two zones, a summed instant, a guarded one, two whose validity word is their own,
+a local time of a local time, a null test over a condition, and a scalar strip before and after.
+The values are held to the scalar lookup and, for four fields of both lanes, to `java.time`. It
+counts the calls a load saves, the outputs that join a group, and the bytes that do not move.
 
-**The tests.** Two and three groups over one `ToLocal`, with and without nulls, lengths around a
-lane group, against `java.time`; a guarded operand; two zones; a kernel with the scalar strip, whose
-planes follow; a kernel of both lanes; the steps' bytes unchanged. Planted faults: a consumer that
-reads the other node's plane, and an epilogue that stores without its mask. Then `VarkaKernelWarmup`
-and the evaluators, which size the scratch by `scratchBytesPerRow` and need no change, are run once
-over such a kernel.
+**Faults to plant**, none run yet, as nothing is compiled on the laptop:
 
-**The measurement before the default:** a fourth arm of `VarkaZoneSharingBenchmark`, two groups with
-the option on, twice a width. It is on by default if its median is at most 0.90 of the two groups'
-in every run, which is the rule of 6.1 over the code itself.
+| fault | caught by |
+| :--- | :--- |
+| `planeOf` without `stored.plane()`, so that two local times share one | "a loaded local time is the scalar lookup's" |
+| the epilogue's store without its mask | every length that ends inside a vector: the segment's bound throws at the last plane |
+| `stripBasePlane` without `storedLocals.size()` | "the planes of a scalar strip follow", by the size of the scratch |
+| `maskedOnly` without `storedLocals` | the shape under a null test, in a batch with no nulls |
+| `armChainsIn` without `storedLocals` | "an instant out of its guard declines", the two arms |
+| a loaded local time that never visits its instant | the two instants whose word is their own: the emission reads a word it never stored |
+
+**The measurement before the default:** `VarkaZoneSharingBenchmark` has the arm "one stored", the
+two methods with the option on. Two runs a width. It is on by default if its median is at most 0.90
+of the two groups' in every run, which is the rule of 6.1 over the code itself.
 
 ### 9.5 A table for each node, built on 1 January 2027
 

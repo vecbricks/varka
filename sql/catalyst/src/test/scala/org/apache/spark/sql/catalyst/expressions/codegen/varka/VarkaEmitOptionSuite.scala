@@ -212,7 +212,8 @@ class VarkaEmitOptionSuite extends SparkFunSuite with VarkaTestWatchdog {
         "zoneForm" -> classOf[VarkaVectorIR.Zoned],
         "zoneStep" -> classOf[VarkaVectorIR.Zoned],
         "zoneIndex" -> classOf[VarkaVectorIR.Zoned],
-        "zoneStepMask" -> classOf[VarkaVectorIR.Zoned]))
+        "zoneStepMask" -> classOf[VarkaVectorIR.Zoned],
+        "materializeZoneLocal" -> classOf[VarkaVectorIR.Zoned]))
     for (name <- Seq(
       "decimalAbsLanewise",
       "decimalStore",
@@ -247,7 +248,8 @@ class VarkaEmitOptionSuite extends SparkFunSuite with VarkaTestWatchdog {
       "zoneForm",
       "zoneStep",
       "zoneIndex",
-      "zoneStepMask")) {
+      "zoneStepMask",
+      "materializeZoneLocal")) {
       assert(reasonOf(name) === Reason.MACHINE, name)
       assert(!VarkaEmitOption.drawnInGeneral(VarkaEmitOption.named(name)), name)
     }
@@ -262,6 +264,7 @@ class VarkaEmitOptionSuite extends SparkFunSuite with VarkaTestWatchdog {
         "zoneStep=MASKED_ADD",
         "zoneIndex=SPILL",
         "zoneStepMask=false"))
+    assert(VarkaMatrixRuns.configurations().contains("materializeZoneLocal=true"))
     // The other tree of a checked int multiply (VARKA-95).
     assert(VarkaMatrixRuns.configurations().asScala.filter(_.startsWith("checkedInt")) ===
       Seq("checkedIntMultiply=LONG_TREE"))
