@@ -185,6 +185,8 @@ entries and rows 654 and 661 add the new types.
    still no threshold. They are counted from the ledger's lines of kind `fanout` whose outcome is
    `merged` or `taken-over`: the summary's line a builder adds up every kind but `reference`. The
    ledger's own line for the cheaper models' share stays, and is expected to read 0.
+   *1 January 2027:* the nine such lines so far carry no kernel; `VARKA-658.md` 14 says why, and what
+   the summary leaves out.
 9. **G6:** the post is published. *30 December 2026:* both posts are, rows 869 and 676.
 10. **G7:** on the AMD EPYC 7763 at 256 bits, in the baseline classes of row 655 under a
     daylight-saving zone with a year of instants in no order, every `TIMESTAMP_LTZ` section whose
