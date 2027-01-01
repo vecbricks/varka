@@ -1,0 +1,169 @@
+4 longs a vector, 4096 rows a batch, tzdata 2026f
+checked: 44 batches, every row equals java.time's
+================================================================================================
+a month in Europe/Podgorica, changes of the offset: 0
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+a month: the fill for ONE:                Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+------------------------------------------------------------------------------------------------------------------------
+the java.time reference                               2              2           0       4411.7           0.2       1.0X
+the zone data                                         2              2           0       4413.2           0.2       1.0X
+the zone data, one row in ten null                    3              3           0       2626.5           0.4       0.6X
+the range of the batch alone                          3              3           0       3073.6           0.3       0.7X
+
+bytes a batch: the java.time reference 48
+bytes a batch: the zone data 0
+bytes a batch: the zone data, one row in ten null 0
+bytes a batch: the range of the batch alone 0
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+a month: the local time:                  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+------------------------------------------------------------------------------------------------------------------------
+java.time per row                                   202            203           1         40.5          24.7       1.0X
+kernel ONE                                            2              2           0       5168.7           0.2     127.7X
+kernel STEPS_2                                        3              3           0       3250.2           0.3      80.3X
+kernel STEPS_8                                        7              7           0       1164.1           0.9      28.8X
+kernel ONE, one row in ten null                       2              2           0       5140.1           0.2     127.0X
+the fill and kernel ONE                               3              3           0       2394.3           0.4      59.1X
+
+bytes a batch: java.time per row 65536
+bytes a batch: kernel ONE 0
+bytes a batch: kernel STEPS_2 0
+bytes a batch: kernel STEPS_8 0
+bytes a batch: kernel ONE, one row in ten null 0
+bytes a batch: the fill and kernel ONE 0
+
+================================================================================================
+half a year in Europe/Podgorica, changes of the offset: 1
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+half a year: the fill for STEPS_2:        Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+------------------------------------------------------------------------------------------------------------------------
+the java.time reference                               2              2           0       4174.8           0.2       1.0X
+the zone data                                         2              2           0       4293.5           0.2       1.0X
+the zone data, one row in ten null                    3              3           0       2667.0           0.4       0.6X
+the range of the batch alone                          3              3           0       2977.1           0.3       0.7X
+
+bytes a batch: the java.time reference 240
+bytes a batch: the zone data 0
+bytes a batch: the zone data, one row in ten null 0
+bytes a batch: the range of the batch alone 0
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+half a year: the local time:              Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+------------------------------------------------------------------------------------------------------------------------
+java.time per row                                   223            224           1         36.8          27.2       1.0X
+kernel STEPS_2                                        3              3           0       3259.4           0.3      88.6X
+kernel STEPS_8                                        7              7           0       1204.4           0.8      32.7X
+kernel STEPS_2, one row in ten null                   3              3           0       3270.1           0.3      88.9X
+the fill and kernel STEPS_2                           4              4           0       1875.7           0.5      51.0X
+
+bytes a batch: java.time per row 65536
+bytes a batch: kernel STEPS_2 0
+bytes a batch: kernel STEPS_8 0
+bytes a batch: kernel STEPS_2, one row in ten null 0
+bytes a batch: the fill and kernel STEPS_2 0
+
+================================================================================================
+a week in America/New_York, changes of the offset: 0
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+a week: the fill for ONE:                 Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+------------------------------------------------------------------------------------------------------------------------
+the java.time reference                               2              2           0       4411.6           0.2       1.0X
+the zone data                                         2              2           0       4325.0           0.2       1.0X
+the zone data, one row in ten null                    3              3           0       2687.6           0.4       0.6X
+the range of the batch alone                          3              3           0       2727.7           0.4       0.6X
+
+bytes a batch: the java.time reference 96
+bytes a batch: the zone data 0
+bytes a batch: the zone data, one row in ten null 0
+bytes a batch: the range of the batch alone 0
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+a week: the local time:                   Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+------------------------------------------------------------------------------------------------------------------------
+java.time per row                                   202            203           1         40.6          24.7       1.0X
+kernel ONE                                            1              1           0       5573.7           0.2     137.4X
+kernel STEPS_2                                        3              3           0       3267.8           0.3      80.6X
+kernel STEPS_8                                        7              7           0       1203.5           0.8      29.7X
+kernel ONE, one row in ten null                       1              1           0       5622.2           0.2     138.6X
+the fill and kernel ONE                               3              3           0       2464.4           0.4      60.8X
+
+bytes a batch: java.time per row 65536
+bytes a batch: kernel ONE 0
+bytes a batch: kernel STEPS_2 0
+bytes a batch: kernel STEPS_8 0
+bytes a batch: kernel ONE, one row in ten null 0
+bytes a batch: the fill and kernel ONE 0
+
+================================================================================================
+a year in America/New_York, changes of the offset: 2
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+a year: the fill for STEPS_2:             Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+------------------------------------------------------------------------------------------------------------------------
+the java.time reference                               2              2           0       3880.4           0.3       1.0X
+the zone data                                         2              2           0       4287.6           0.2       1.1X
+the zone data, one row in ten null                    3              3           0       2655.4           0.4       0.7X
+the range of the batch alone                          3              3           0       2917.2           0.3       0.8X
+
+bytes a batch: the java.time reference 336
+bytes a batch: the zone data 0
+bytes a batch: the zone data, one row in ten null 0
+bytes a batch: the range of the batch alone 0
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+a year: the local time:                   Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+------------------------------------------------------------------------------------------------------------------------
+java.time per row                                   231            232           2         35.5          28.1       1.0X
+kernel STEPS_2                                        3              3           0       3273.9           0.3      92.1X
+kernel STEPS_8                                        7              7           0       1208.3           0.8      34.0X
+kernel STEPS_2, one row in ten null                   3              3           0       3268.7           0.3      92.0X
+the fill and kernel STEPS_2                           4              4           0       1895.1           0.5      53.3X
+
+bytes a batch: java.time per row 65536
+bytes a batch: kernel STEPS_2 0
+bytes a batch: kernel STEPS_8 0
+bytes a batch: kernel STEPS_2, one row in ten null 0
+bytes a batch: the fill and kernel STEPS_2 0
+
+================================================================================================
+four years in America/New_York, changes of the offset: 8
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+four years: the fill for STEPS_8:         Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+------------------------------------------------------------------------------------------------------------------------
+the java.time reference                               3              3           0       3057.2           0.3       1.0X
+the zone data                                         2              2           0       4201.6           0.2       1.4X
+the zone data, one row in ten null                    3              3           0       2582.3           0.4       0.8X
+the range of the batch alone                          3              3           0       2897.3           0.3       0.9X
+
+bytes a batch: the java.time reference 592
+bytes a batch: the zone data 0
+bytes a batch: the zone data, one row in ten null 0
+bytes a batch: the range of the batch alone 0
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+four years: the local time:               Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+------------------------------------------------------------------------------------------------------------------------
+java.time per row                                   231            232           1         35.5          28.1       1.0X
+kernel STEPS_8                                        7              7           0       1192.5           0.8      33.6X
+kernel STEPS_8, one row in ten null                   7              7           0       1190.0           0.8      33.5X
+the fill and kernel STEPS_8                           9              9           0        929.3           1.1      26.2X
+
+bytes a batch: java.time per row 65536
+bytes a batch: kernel STEPS_8 0
+bytes a batch: kernel STEPS_8, one row in ten null 0
+bytes a batch: the fill and kernel STEPS_8 0
+
