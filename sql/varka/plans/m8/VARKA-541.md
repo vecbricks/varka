@@ -501,7 +501,7 @@ Spark's filter and `GeneratePredicate` now evaluate a common subexpression just 
 conjunct that always evaluates it, and one that no conjunct always evaluates where it stands.
 Items 5 and 10 and 6 (a) answer in all four cells, with a non-cheap `arr[5] + 1` too, so
 `fallbackHoistsIntoAnAnd` is removed, as its own note says, and item 10's query fuses, as
-question 4's answer asks. Three things stay:
+question 4's answer asks. Four things stay:
 
 - A condition of one conjunct is not an `AND`, and `GeneratePredicate` still evaluates all of its
   common subexpressions first, where the compiled filter does not. `fallbackCondition` joins such a
@@ -523,6 +523,9 @@ question 4's answer asks. Three things stay:
   operand, but checks an arm of `IF`, `CASE` or `coalesce` only on the rows that take it: `IF(c > 5,
   a + c + b, a + b + c) > 0 AND a + b + c > 1` would skip the error of `a + c`. This holds for a
   filter with no residual conjunct as well.
+- Without codegen Spark's filter keeps an AND of its tree that is common as one conjunct, and
+  evaluates it as its first copy in the condition writes it. A split evaluates the operands one by
+  one, so beside a residual conjunct every copy of such an AND has to be written alike too.
 
 ## Appendix: the plan of 1 November 2026, superseded
 

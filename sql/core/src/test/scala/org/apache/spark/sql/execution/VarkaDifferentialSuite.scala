@@ -1555,6 +1555,40 @@ class VarkaDifferentialSuite extends QueryTest with VarkaMaybeThrows with VarkaT
     }
   }
 
+  // varka-session-lint: allow a plan rule's decision, read in the plan and against Spark's
+  // answer in each of the four cells
+  test("a split filter is left to Spark where its condition writes a common AND in two orders") {
+    import org.apache.spark.sql.catalyst.optimizer.{PushDownPredicates,
+      PushPredicateThroughNonJoin}
+    cacheCseTables()
+    try {
+      // Without codegen Spark keeps the parenthesised AND as one conjunct and evaluates it in the
+      // order of its first copy, where the residual filter evaluates the operands as written. On
+      // the row whose month is 13, `i > 1` is false and the other operand raises. The union and the
+      // excluded rules keep the optimizer's tree, as in the test of the tree above.
+      val late = "s < CAST(make_date(2021, m, 1) AS STRING)"
+      def query(where: String): String = "SELECT * FROM (SELECT * FROM varka_cse_and_nn UNION " +
+        s"ALL SELECT * FROM varka_cse_and_nn) WHERE d > d0 AND $where"
+      withBothConf(SQLConf.OPTIMIZER_EXCLUDED_RULES.key,
+          Seq(PushDownPredicates, PushPredicateThroughNonJoin).map(_.ruleName).mkString(",")) {
+        // The copy evaluates the raising operand first, and the conjunct `i > 1`.
+        val (s, p) = checkFourCells(query(s"(s = 'y' OR ($late AND i > 1)) AND (i > 1 AND $late)"))
+        assert(raisedWith("DATETIME_FIELD_OUT_OF_BOUNDS")(s(false)), s)
+        // The copy evaluates `i > 1` first, and the conjunct the raising operand.
+        val (sIf, pIf) = checkFourCells(query(s"IF(i > 1 AND $late, d1, d2) > d AND " +
+          s"($late AND i > 1)"))
+        assert(sIf(false) == VarkaMaybeThrows.Answered(Nil), sIf)
+        for (plans <- Seq(p, pIf); declined <- Seq(false, true)) {
+          assertNotFused(plans((false, declined)))
+          // A compiled filter shares no AND of its chain, so nothing is read in another order.
+          assertFused(plans((true, declined)))
+        }
+      }
+    } finally {
+      uncacheCseTables()
+    }
+  }
+
   // varka-session-lint: allow UUID and OBJECT columns beside a fused filter's, which are behind
   // confs of the session, with the filter's copy of them read through Spark's own vectors
   test("UUID and OBJECT columns pass through a fused filter and its row fallback") {
