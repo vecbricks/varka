@@ -59,12 +59,15 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNo
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.NarrowLane;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.WidenLane;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.ConstDivide;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaFamily;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.BitOp;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.IntArith;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaKernelPlan;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaOperandRange;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaTypes;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.BitOpKind;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.CompareOp;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IntOp;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LaneType;
@@ -250,7 +253,7 @@ final class VarkaZoneCompiler {
       DeclineSink sink) {
     return switch (e) {
       case Hour h when VarkaTypes.isLtz(h.child().dataType()) ->
-          () -> local(h, h.timeZoneId(), h.child(), inputs, literals, sink)
+          () -> clockOperand(h, h.timeZoneId(), h.child(), inputs, literals, sink)
               .map(t -> VarkaTimeCompiler.hourOfLocal(t, sink));
       case Minute m when VarkaTypes.isLtz(m.child().dataType()) ->
           () -> minuteOperand(m, m.timeZoneId(), m.child(), inputs, literals, sink)
@@ -954,9 +957,10 @@ final class VarkaZoneCompiler {
   }
 
   /**
-   * {@link #local} for {@code whole}, a {@code minute} or a {@code second}, which a host of two
-   * long lanes without AVX512DQ may leave to the row engine: in every time zone where the division
-   * keeps its mask, and else in one of a single offset other than zero, whose guard is a mask.
+   * {@link #clockOperand} for {@code whole}, a {@code minute} or a {@code second}, which a host of
+   * two long lanes without AVX512DQ may leave to the row engine: in every time zone where the
+   * division keeps its mask, and else, with {@link VarkaEmitOptions#clockTurns} off, in one of a
+   * single offset other than zero, whose guard is a mask.
    */
   private static Optional<VarkaVectorIR> minuteOperand(
       Expression whole,
@@ -969,22 +973,59 @@ final class VarkaZoneCompiler {
       return sink.decline(VarkaKernelPlan.TWO_LANE_MINUTE_REASON, whole);
     }
     if (sink.declinesTwoLaneChecks() && VarkaTimeCompiler.conversionsFallBack(sink)
-        && addsFixedOffset(timeZoneId)) {
+        && !sink.options().clockTurns() && fixedOffset(timeZoneId) != 0) {
       return sink.decline(VarkaKernelPlan.TWO_LANE_FIXED_ZONE_MINUTE_REASON, whole);
     }
-    return local(whole, timeZoneId, operand, inputs, literals, sink);
+    return clockOperand(whole, timeZoneId, operand, inputs, literals, sink);
   }
 
-  /** Whether {@link #toLocal} adds one offset in the time zone: false where it has no such zone. */
-  private static boolean addsFixedOffset(Option<String> timeZoneId) {
+  /**
+   * What {@code whole}, a field of the clock, is the field of: {@link #local}, or under a fixed
+   * offset other than zero a count that differs from it by whole days alone, which the field does
+   * not read. Spark answers the field of every instant, so here no batch declines.
+   *
+   * <p>With the offset {@code o} brought into {@code [-day, 0)}, the count is {@code x + o} for an
+   * instant {@code x} from 1970 on and {@code x + o + day} for one before, so neither wraps
+   * ({@code zone_fold.smt2}), and no mask guards it. The offset is a literal, so every offset has
+   * one kernel class. With {@link VarkaEmitOptions#clockTurns} off it is {@link #local} too.
+   */
+  private static Optional<VarkaVectorIR> clockOperand(
+      Expression whole,
+      Option<String> timeZoneId,
+      Expression operand,
+      VarkaSlotTable inputs,
+      VarkaSlotTable literals,
+      DeclineSink sink) {
+    long offset = fixedOffset(timeZoneId);
+    if (offset == 0 || !sink.options().clockTurns()) {
+      return local(whole, timeZoneId, operand, inputs, literals, sink);
+    }
+    long day = DateTimeConstants.MICROS_PER_DAY;
+    return VarkaNodeCompiler.compileNode(operand, inputs, literals, sink).flatMap(x -> {
+      if (x.laneType() != LaneType.LONG) {
+        return toLocal(whole, timeZoneId, x, sink);
+      }
+      var before = new BitOp(BitOpKind.SHR, x, sink.longSlot(Long.SIZE - 1));
+      var down = new IntArith(IntOp.ADD, Overflow.WRAP,
+          new BitOp(BitOpKind.AND, before, sink.longSlot(day)),
+          sink.longSlot(Math.floorMod(offset, day) - day));
+      return Optional.of(new IntArith(IntOp.ADD, Overflow.WRAP, x, down));
+    });
+  }
+
+  /**
+   * The offset in microseconds that {@link #toLocal} adds in the time zone: 0 under UTC, and where
+   * the offset changes or there is no such zone.
+   */
+  private static long fixedOffset(Option<String> timeZoneId) {
     if (timeZoneId.isEmpty()) {
-      return false;
+      return 0;
     }
     try {
       return DateTimeUtils.getZoneId(timeZoneId.get()).normalized() instanceof ZoneOffset offset
-          && offset.getTotalSeconds() != 0;
+          ? offset.getTotalSeconds() * VarkaChronoZoneChanges.MICROS : 0;
     } catch (DateTimeException e) {
-      return false;
+      return 0;
     }
   }
 

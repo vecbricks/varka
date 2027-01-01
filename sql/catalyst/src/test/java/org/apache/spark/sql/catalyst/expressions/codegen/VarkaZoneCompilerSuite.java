@@ -83,12 +83,14 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChronoNodes.
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChronoNodes.TruncDate;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChronoNodes.Year;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChronoZone;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaClockTurn;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes.Compare;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.GuardedRange;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.NarrowLane;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.WidenLane;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDateNodes.NextDay;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDateNodes.SubDays;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.ClockField;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.ConstDivide;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaFamily;
@@ -192,6 +194,28 @@ public final class VarkaZoneCompilerSuite {
       assertEquals(List.of(seconds * 1_000_000L), sink.longLiteralValues(), zone);
       assertEquals(List.of(), sink.zoneIds(), zone);
     });
+  }
+
+  @Test
+  @DisplayName("a field of the clock under a fixed offset reads the instant less up to a day, or "
+      + "before 1970 plus less than one, with no guard, and every offset has the same tree")
+  void clockOfFixedOffset() {
+    var before = new BitOp(BitOpKind.AND, new BitOp(BitOpKind.SHR, INSTANT, slot(0)), slot(1));
+    var count = wrapping(IntOp.ADD, INSTANT, wrapping(IntOp.ADD, before, slot(2)));
+    Map.of("+01:00", -82_800L, "-08:00", -28_800L, "+18:00", -21_600L, "Etc/GMT+5", -18_000L)
+        .forEach((zone, seconds) -> {
+          var id = Option.apply(zone);
+          Map.<Expression, VarkaClockTurn>of(new Hour(TS, id), VarkaClockTurn.HOUR,
+              new Minute(TS, id), VarkaClockTurn.MINUTE,
+              new Second(TS, id), VarkaClockTurn.SECOND).forEach((field, turn) -> {
+                var kernel = compiled(List.of(field), VarkaMatrixRuns.BASE.withClockTurns(true),
+                    Set.of());
+                assertEquals(List.of(new NarrowLane(new ClockField(count, turn))),
+                    kernel.outputs(), zone);
+                assertEquals(List.of(63L, MICROS_PER_DAY, seconds * 1_000_000L),
+                    kernel.longLiterals(), zone);
+              });
+        });
   }
 
   @Test
@@ -2422,8 +2446,15 @@ public final class VarkaZoneCompilerSuite {
   @Test
   @DisplayName("on a host of two long lanes without AVX512DQ the fractional second of either "
       + "timestamp declines in every zone, and the minute and second of a TIMESTAMP in a zone of "
-      + "one offset other than zero; hour and a host with AVX512DQ decline nothing")
+      + "one offset other than zero where they are divisions; hour and a host with AVX512DQ "
+      + "decline nothing")
   void fieldsAtTwoLanes() {
+    for (boolean turns : new boolean[] {true, false}) {
+      fieldsAtTwoLanes(turns);
+    }
+  }
+
+  private static void fieldsAtTwoLanes(boolean turns) {
     for (boolean twoLanes : new boolean[] {true, false}) {
       for (String zone : List.of("UTC", "+00:00", "+01:00", "Etc/GMT-5",
           "America/Los_Angeles")) {
@@ -2433,8 +2464,9 @@ public final class VarkaZoneCompilerSuite {
             VarkaEmitOptions.AVX512_LEVEL}) {
           boolean refused = twoLanes && level < VarkaEmitOptions.AVX512_LEVEL;
           for (Expression ts : List.<Expression>of(TS, NTZ)) {
-            checkFields(ts, zone, twoLaneFields().withUseAVX(level), twoLanes,
-                refused && moved && ts == TS
+            var options = twoLaneFields().withClockTurns(turns).withUseAVX(level);
+            checkFields(ts, zone, options, twoLanes,
+                refused && moved && ts == TS && !turns
                     ? VarkaKernelPlan.TWO_LANE_FIXED_ZONE_MINUTE_REASON : null,
                 refused ? VarkaKernelPlan.TWO_LANE_FRACTION_REASON : null);
           }
@@ -2445,8 +2477,8 @@ public final class VarkaZoneCompilerSuite {
 
   @Test
   @DisplayName("where the long division keeps its mask, at one long lane or by an explicit form, "
-      + "minute and second of either timestamp decline in every zone as divisions, and as "
-      + "fractions of a turn in a zone of one offset other than zero alone")
+      + "minute and second of either timestamp decline in every zone as divisions, and in none "
+      + "as fractions of a turn")
   void fieldsWithTheDivisionsMask() {
     var divisions = twoLaneFields().withClockTurns(false);
     var oneLane = divisions.withChainCapLongBits(Long.SIZE);
@@ -2458,9 +2490,7 @@ public final class VarkaZoneCompilerSuite {
               VarkaKernelPlan.TWO_LANE_FRACTION_REASON);
           checkFields(ts, zone, options.withUseAVX(VarkaEmitOptions.AVX512_LEVEL), true, null,
               null);
-          checkFields(ts, zone, options.withClockTurns(true), true,
-              zone.equals("+01:00") && ts == TS
-                  ? VarkaKernelPlan.TWO_LANE_FIXED_ZONE_MINUTE_REASON : null,
+          checkFields(ts, zone, options.withClockTurns(true), true, null,
               VarkaKernelPlan.TWO_LANE_FRACTION_REASON);
         }
       }
