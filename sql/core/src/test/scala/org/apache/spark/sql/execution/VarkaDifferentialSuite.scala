@@ -1158,7 +1158,8 @@ class VarkaDifferentialSuite extends QueryTest with VarkaMaybeThrows with VarkaT
       // `arr[5]` before the sum, which a filter that shares nothing skips; so Spark keeps it.
       // Without codegen both share `arr[5]`, cheap or not. A division evaluates its divisor first,
       // so a NULL divisor skips the dividend as a NULL first operand of the sum skips the second.
-      for (hidden <- Seq("nullif(b, 1) + arr[5]", "arr[5] / nullif(b, 1)")) {
+      for (hidden <- Seq("nullif(b, 1) + arr[5]", "arr[5] / nullif(b, 1)",
+          "pmod(arr[5], nullif(b, 1))")) {
         val (s, p) = checkFourCells("SELECT i FROM varka_cse_arr WHERE year(d) > 2000 AND " +
           s"year(d) < 2030 AND coalesce($hidden, 1) > 0 AND b < 0 AND arr[5] < 10")
         assert(s.values.forall(raisedWith("INVALID_ARRAY_INDEX")(_)), s)
@@ -1186,7 +1187,12 @@ class VarkaDifferentialSuite extends QueryTest with VarkaMaybeThrows with VarkaT
       val (s, p) = checkFourCells(query(s"(i < 2 OR $date > d0)", date))
       assert(s.values.forall(raisedWith("DATETIME_FIELD_OUT_OF_BOUNDS")(_)), s)
       p.values.foreach(assertNotFused)
-      // A fused conjunct that always evaluates it raises first, through the fallback.
+      // So does a date-only conjunct that evaluates it behind a NULL of its own: `nullif(i, 1)`.
+      val (sBehind, pBehind) =
+        checkFourCells(query(s"coalesce(nullif(i, 1) + year($date), 0) >= 0", date))
+      assert(sBehind.values.forall(raisedWith("DATETIME_FIELD_OUT_OF_BOUNDS")(_)), sBehind)
+      pBehind.values.foreach(assertNotFused)
+      // A fused conjunct that evaluates it first raises through the fallback.
       val (sFirst, pFirst) = checkFourCells(query(s"$date > d0", date))
       assert(sFirst.values.forall(raisedWith("DATETIME_FIELD_OUT_OF_BOUNDS")(_)), sFirst)
       pFirst.values.foreach(assertFused)

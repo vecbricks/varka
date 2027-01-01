@@ -22,7 +22,7 @@ import scala.jdk.OptionConverters._
 
 import org.apache.spark.internal.Logging
 import org.apache.spark.internal.LogKeys.{DESCRIPTION, REASON}
-import org.apache.spark.sql.catalyst.expressions.{Alias, And, Attribute, AttributeSeq, BinaryArithmetic, BinaryComparison, BindReferences, BoundReference, CaseWhen, Coalesce, DivModLike, EquivalentExpressions, Expression, ExpressionEquals, ExprUtils, If, In, InSet, Literal, NamedExpression, Or, TryEval, UnaryExpression}
+import org.apache.spark.sql.catalyst.expressions.{Alias, And, Attribute, BinaryArithmetic, BinaryComparison, BoundReference, CaseWhen, Coalesce, DivModLike, EquivalentExpressions, Expression, ExpressionEquals, ExprUtils, If, In, InSet, Literal, NamedExpression, Or, PandasMod, Pmod, TryEval, UnaryExpression}
 import org.apache.spark.sql.catalyst.expressions.aggregate.{AggregateExpression, Complete, Count, Partial}
 import org.apache.spark.sql.catalyst.expressions.codegen.{CodegenContext, CodegenFallback, PartialVarkaProjection,
   VarkaExpressionCompiler, VarkaOutputSpec}
@@ -489,7 +489,7 @@ object VarkaColumnarRule extends ColumnarRule with Logging {
       // None only where the fold is structurally `condition`.
       val sparkEliminates = varka.fallbackEliminatesSubexpressions
       val movesRaising = residual.exists { r =>
-        residualMovesRaising(condition, child, residuals, r, varka)
+        residualMovesRaising(condition, child, r, varka)
       }
       val sharesOrder = VarkaSharedOrderDecline.reason((fused ++ residuals).asJava,
         (fused.map(_ => true) ++ residuals.map(_ => false)).map(b => b: java.lang.Boolean).asJava,
@@ -538,15 +538,12 @@ object VarkaColumnarRule extends ColumnarRule with Logging {
    * ANSI, the non-cheap `year(d)` opens Spark's branch, which reads `arr[5]` before the sum and
    * raises on a two-element `arr`; the `year` conjuncts fuse, and the residual filter, sharing
    * only the cheap `arr[5]`, skips it where `c` is NULL. So the filter is left to Spark where the
-   * two differ on a subexpression that may raise, and the first conjunct that always evaluates it
-   * is residual and evaluates another operand before it. Where that conjunct is fused, the kernel
-   * evaluates the subexpression on every row that reaches the conjunct, and on an error the whole
-   * condition runs in Spark's order.
+   * two differ on a subexpression that may raise, and the first conjunct that always evaluates it,
+   * fused or residual, evaluates another operand before it.
    */
   private def residualMovesRaising(
       condition: Expression,
       child: SparkPlan,
-      residuals: Seq[Expression],
       residual: Expression,
       varka: VarkaFilterExecBase): Boolean = {
     val whole = FilterExec(condition, child)
@@ -563,16 +560,13 @@ object VarkaColumnarRule extends ColumnarRule with Logging {
     val ofResidual = eliminated(FilterExec(residual, varka))
     val differ = ofWhole.filterNot(ofResidual.contains) ++ ofResidual.filterNot(ofWhole.contains)
     differ.nonEmpty && {
-      val output = AttributeSeq(whole.output)
-      val boundResiduals = residuals.map(BindReferences.bindReference(_, output))
       val context = new CodegenContext
       differ.exists { sub =>
         // `canEvaluateUnconditionally` knows a column as an attribute, not as a bound reference.
         val unbound = sub.e.transform { case b: BoundReference => whole.output(b.ordinal) }
         !ExprUtils.canEvaluateUnconditionally(unbound) && {
           val at = context.firstReferencingExpression(whole.boundOtherPreds, sub)
-          at >= 0 && boundResiduals.contains(whole.boundOtherPreds(at)) &&
-            !evaluatedFirst(whole.boundOtherPreds(at), sub)
+          at >= 0 && !evaluatedFirst(whole.boundOtherPreds(at), sub)
         }
       }
     }
@@ -587,7 +581,7 @@ object VarkaColumnarRule extends ColumnarRule with Logging {
   private def evaluatedFirst(e: Expression, sub: ExpressionEquals): Boolean =
     ExpressionEquals(e) == sub || (e match {
       case _: CodegenFallback | _: TryEval => false
-      case d: DivModLike => evaluatedFirst(d.right, sub)
+      case _: DivModLike | _: Pmod | _: PandasMod => evaluatedFirst(e.children(1), sub)
       case in: In => in.list.nonEmpty && evaluatedFirst(in.value, sub)
       case in: InSet => in.hset.nonEmpty && evaluatedFirst(in.child, sub)
       case _: UnaryExpression | _: BinaryArithmetic | _: BinaryComparison | _: And | _: Or |

@@ -513,9 +513,9 @@ question 4's answer asks. Two things stay:
   does not skips it where `c` is NULL. So 2.4's check stays for that shape alone, as
   `residualMovesRaising`: where the whole condition and the residual conjuncts alone eliminate
   different subexpressions, with whole-stage codegen or without, one of those may raise, and the
-  first conjunct that always evaluates it is residual and evaluates another operand before it. It
-  declines also where that operand cannot be NULL. The filters can differ because only the whole
-  condition opens Spark's branch, or because a fused conjunct holds the other use.
+  first conjunct that always evaluates it evaluates another operand before it. It declines also
+  where that operand cannot be NULL. The filters can differ because only the whole condition opens
+  Spark's branch, or because a fused conjunct holds the other use.
 
 ## Appendix: the plan of 1 November 2026, superseded
 
