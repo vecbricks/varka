@@ -2355,11 +2355,12 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
         "fields, and then the instant in the session zone", domain = Some("i BETWEEN 1 AND 12")),
       Row("make_timestamp_ltz(2021, i, i, i, i, i)", "as make_timestamp(2021, i, i, i, i, i)",
         domain = Some("i BETWEEN 1 AND 12")),
-      Row("try_make_timestamp(2021, i, 1, i, i, i)", "the same, a wrong field null in the kernel"),
+      Row("try_make_timestamp(2021, i, 1, i, i, i)", "the same, a wrong field null in the kernel",
+        domain = Some(everyInt)),
       Row("try_make_timestamp(2021, i, 1, i, i, i, 'America/Los_Angeles')", "the same, in the " +
-        "literal zone"),
+        "literal zone", domain = Some(everyInt)),
       Row("try_make_timestamp_ltz(2021, i, 1, i, i, i)",
-        "as try_make_timestamp(2021, i, 1, i, i, i)"),
+        "as try_make_timestamp(2021, i, 1, i, i, i)", domain = Some(everyInt)),
       Row("CAST(t AS TIMESTAMP)", "the query's current date at the time of day: the optimizer " +
         "rewrites the cast to make_timestamp of the date literal",
         domain = Some(tryDomain("try_make_timestamp_ntz(current_date(), t)", "t"))),
