@@ -192,6 +192,20 @@ of `REFUSED` on the long lane: truncated division, under the claim `|x| < bound`
 tried by hand, z3 5.1.0 and cvc5 1.4.1: the six equalities and "the product stays under 2^64" are
 `unsat` at once; `div-60-by-multiply` for `x` in -5 .. -1 is `sat`, so the condition is needed.
 
+**One planted rule on the kind of division** (added on 1 January 2027): `D[3](x + 6) = D[3](x) + 2`,
+wrapping, with `x` in -1,000 .. 1,000, in `rules_planted.smt2`, check 5 `sat`. It is right for a
+division that rounds down, as Halide's (`Simplify_Div.cpp:205`), and wrong for Java's, which cuts
+towards zero: at `x` = -1 the left side is 1 and the right one 2. So the file fails if the template
+of `ConstDivide` were written with the solver's own `div`. Every rule above has dividends from 0 on
+and would not notice. Tried under both solvers: `sat`.
+
+**Two rules that were looked at and are not built**: `D[b](D[a](x)) = D[a*b](x)` for positive `a`,
+`b` whose product fits, and `x - D[c](x) * c = x` for `x` in 0 .. c-1. Both are right for division
+towards zero. By its text no expression of `coverage.json` divides a quotient again or takes a
+remainder of a value known to be that small, and the first needs a side entry worked out from two matched ones,
+which `Entry` is not. 849a counts both patterns over K1, K3 and K4 with `Matcher.search` and prints
+the numbers; one over 0 is a row of its own.
+
 ### 3.3 849b: a field of a truncated date
 
 | name | left | right |
@@ -242,7 +256,7 @@ another.
 | `VarkaRules.java`, `egraph/Pattern.java`, `egraph/Matcher.java` | a, b | rules; `Entry` |
 | `VarkaRangeAnalysis.java`, `VarkaNodeCompiler.java` | a | the case of 3.2 |
 | `VarkaPrices.java`, `VarkaNodeFacts.java`, `VarkaNodeTimesProbes.java` (test) | a | `mul/uint` |
-| `VarkaSmtNodes.java`, `VarkaProofFiles.java` (tests), `rules_divide.smt2` (new) | a | proof |
+| `VarkaSmtNodes.java`, `VarkaProofFiles.java` (tests), `rules_divide.smt2` (new), `rules_planted.smt2` | a | proof |
 | `VarkaTimeFieldsSuite.java`, `VarkaTruncFieldsSuite.java` (tests, new) | a, b | section 5 |
 | `VarkaRulePairsBenchmark.java` (test) | b | two pairs |
 | `VarkaRules.java`, `VarkaPrices.java`, `rules_int.smt2`, `VarkaNodeTimesProbes.java` (test) | c | 3.4 |
@@ -309,7 +323,7 @@ no kernel may change unless the prices say that a form is ahead by more than `t`
 
 | part | what | counted lines | waits for | beside |
 | :--- | :--- | ---: | :--- | :--- |
-| 849a | division by multiply; a time as seconds | about 880 | 847c | 848, 849b |
+| 849a | division by multiply; a time as seconds | about 920 | 847c | 848, 849b |
 | 849b | fields of a truncated date | about 430 | 847b | 848, 849a |
 | 849c | the low word of a decimal product | about 350 | 847c, 849a | 848, 849b |
 
@@ -321,7 +335,7 @@ end.
 
 - **Title:** `[VARKA-849] Read the fields of a time from one division`
 - **Branch:** `varka-849a-time-seconds`, from master after 847c merged. **Builder:** Opus-class.
-- **Size:** benchmark 90, rules and `Entry` 160, the case 60, prices 60, proof 110, suites 330,
+- **Size:** benchmark 90, rules and `Entry` 160, the case 60, prices 60, proof 130, suites 350,
   lists, plan 70.
 
 **B0.** Structure (any other answer: stop and report):
