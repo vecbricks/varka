@@ -117,7 +117,8 @@ AFTER_FALLBACK = "-after-fallback"
 VALUES = ("wide", "narrow", "narrow" + AFTER_FALLBACK, "tiny", "tiny" + AFTER_FALLBACK)
 STATUSES = ("kernel", "declined", "fallback", "error", "cold")
 WARM_UP = ("on", "off")
-FORMS = ("projection", "predicate")
+# A composition of form `columns` is a list of entries, named `AS v1`, `AS v2` and on.
+FORMS = ("projection", "predicate", "columns")
 CONSUMERS = ("count", "max")
 UNMEASURED = "-"
 OWNER = re.compile(r"VARKA-\d+")
@@ -195,7 +196,7 @@ def read_table(coverage, compositions):
     name = os.path.basename(compositions)
     for number, cells in fields(compositions):
         if len(cells) != 2 or cells[0] not in FORMS:
-            findings.append(f"{name}:{number}: not `<projection|predicate><tab><sql>`")
+            findings.append(f"{name}:{number}: not `<{'|'.join(FORMS)}><tab><sql>`")
         elif cells[1] in rows:
             findings.append(f"{name}:{number}: already a row: {cells[1]}")
         else:

@@ -96,6 +96,14 @@ the kernel's and other batches, then the best and the median nanoseconds of the 
 A committed list, `sql/varka/ci/never-slower-compositions.tsv`, read by the class and by the tool
 like coverage rows, family `composition`. It starts with `(d < d2) AND (l < l2)`. A case found slow by chance is added here; the list is not a search.
 
+A composition of form `columns` is a whole list of entries, `AS v1`, `AS v2` and on. Five stand there
+since 1 January 2027, because every other row computes one column: a plain column, `d` or the decimal
+`d9s4`, beside one computed, and two beside two. Such a projection cannot use row 871's block
+writer and merges its rows one at a time (`VarkaColumnarToRowExec.mergeProjection`). The INT and date
+ones have a twin with every entry computed, whose rows the writer does write; the difference is the
+merge's cost. They cost at most about 1.5 minutes a shard, by the 11.6 s a row that the
+longest JVM took (section 9), at both widths and with all repeats.
+
 ### 3.3 The verdict
 
 `dev/varka_never_slower.py` reads the lines of one width. One JVM's **reading** of a row is the
