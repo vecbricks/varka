@@ -1186,7 +1186,7 @@ public final class VarkaKernelPlan {
           VarkaDateNodes.DateDiff _, IntArith _, VarkaIntNodes.IntNeg _,
           VarkaDivisionNodes.ConstDivide _, VarkaDivisionNodes.BoundedDivide _,
           VarkaDivisionNodes.IntDivide _, VarkaDivisionNodes.PairRemainder _,
-          VarkaIntNodes.BitOp _,
+          VarkaDivisionNodes.ClockField _, VarkaIntNodes.BitOp _,
           VarkaIntNodes.BitCount _, VarkaMathNodes.MathUnary _, VarkaMathNodes.Fma _,
           VarkaDivisionNodes.FloatRemainder _, VarkaMathNodes.MathBinary _,
               VarkaMathNodes.MathFinish _,

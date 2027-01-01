@@ -310,7 +310,7 @@ public final class VarkaSameAnswer {
               VarkaDateNodes.DayOfWeekIso _, VarkaDateNodes.NextDay _, VarkaDateNodes.ThursdayOf _,
               VarkaVectorIR.Chrono _, VarkaChronoNodes.AddMonths _, VarkaChronoNodes.MakeDate _,
               VarkaIntNodes.IntNeg _, VarkaDivisionNodes.IntDivide _,
-              VarkaDivisionNodes.PairRemainder _,
+              VarkaDivisionNodes.PairRemainder _, VarkaDivisionNodes.ClockField _,
               VarkaDivisionNodes.ConstDivide _,
                   VarkaDivisionNodes.BoundedDivide _,
               VarkaIntNodes.BitOp _, VarkaIntNodes.BitCount _, VarkaMathNodes.MathUnary _,

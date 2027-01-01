@@ -44,6 +44,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNo
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.WidenLane;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDateNodes.NextDay;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDateNodes.SubDays;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.ClockField;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.ConstDivide;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.BitOp;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.IntArith;
@@ -105,6 +106,8 @@ public final class VarkaOperandRange {
     REST,
     /** The remainder of a division that truncates, by a constant. */
     TRUNC_REST,
+    /** A field of the clock, whatever the count: from 0 to one less than the number. */
+    CLOCK,
     /** The hull of two operands, or their greater ends where neither is null. */
     GREATEST,
     /** As {@link #GREATEST}, the lesser ends. */
@@ -118,8 +121,8 @@ public final class VarkaOperandRange {
   /** The operand's tree in postfix order. */
   private final Op[] ops;
   /**
-   * For each operation its column's slot, its count, its first index in {@link #consts}, or its
-   * index in {@link #tests}.
+   * For each operation its column's slot, its count or number, its first index in {@link #consts},
+   * or its index in {@link #tests}.
    */
   private final int[] arg;
   private final long[] consts;
@@ -306,6 +309,12 @@ public final class VarkaOperandRange {
         case MONTH_COUNT -> monthCount(top - 1, consts[a], consts[a + 1]);
         case REST -> rest(top - 1, consts[a]);
         case TRUNC_REST -> truncRest(top - 1, consts[a]);
+        case CLOCK -> {
+          if (!isEmpty(top - 1)) {
+            lo[top - 1] = 0;
+            hi[top - 1] = a - 1;
+          }
+        }
       }
     }
     if (unknown) {
@@ -742,6 +751,10 @@ public final class VarkaOperandRange {
         yield fitted(name, lane, out);
       }
       case ConstDivide n -> fitted(divided(n, out), lane, out);
+      case ClockField n -> {
+        String name = walk(n.child(), out);
+        yield name != null ? name : out.emit(Op.CLOCK, n.turn().parts, 0);
+      }
       case BitOp n -> {
         if (lane == LaneType.LONG && n.op() == BitOpKind.SHR
             && n.right() instanceof LiteralSlot count) {
