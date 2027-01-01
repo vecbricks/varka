@@ -398,10 +398,11 @@ kernels of K2 and K4 among them are timed with the gate's harness, `-Dvarka.egra
 
 ### 6.1 Predictions, registered before the run
 
-1. Under 2% of K1 and none of K3 get another kernel by 847b. Its use comes with row 849. 2. The
-graph's part of the compile gets 10% to 30% longer. 3. The count of 3.5 is 0. 4. *Added on 1 January
-2027.* `drop-idle-bound` fires in no row of K3, whose bounds stand on columns, and in under 1% of
-K1. So K4 decides whether it stays.
+1. Under 2% of K1 and none of K3 get another kernel by 847b. Its use comes with row 849.
+2. The graph's part of the compile gets 10% to 30% longer.
+3. The count of 3.5 is 0.
+4. *Added on 1 January 2027.* `drop-idle-bound` fires in no row of K3 and in under 1% of K1. So K4
+   decides whether it stays.
 
 ## 7. Risks
 
