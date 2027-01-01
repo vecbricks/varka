@@ -74,11 +74,10 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaWidthAuditPr
 class VarkaWidthAuditSuite extends SparkFunSuite with VarkaTestWatchdog {
 
   /**
-   * How long one child JVM may run before it is destroyed and its probe fails by name: 1200 s, or
-   * `-Dvarka.widthAudit.childTimeoutSeconds`. The slowest probe the runners' JUnit reports show
-   * took 252 s (`plans/m8/results/VARKA-581-probe-times.txt`) in a job of its own. Inside Spark's
-   * `catalyst/test`, with many test JVMs on one runner, a probe at 128 bits passed 600 s and was
-   * destroyed (vecbricks/varka#1773), so the budget is twice that. `beforeAll` runs at most five
+   * How long one child JVM may run before it is destroyed and its probe fails by name: 2400 s, or
+   * `-Dvarka.widthAudit.childTimeoutSeconds`. It bounds a hang and measures nothing. The probe at
+   * 128 bits took 836 s in a job of its own on an EPYC 9V45 runner; on a slower runner with the
+   * same CPU every probe passed 1200 s and was destroyed. `beforeAll` runs at most five
    * probes, each in `-Dvarka.widthAudit.shards` child JVMs (one unless set), after at most four
    * flag queries of 60 s each (`probePlan`); each child is bounded by this budget.
    */
@@ -86,8 +85,8 @@ class VarkaWidthAuditSuite extends SparkFunSuite with VarkaTestWatchdog {
     val key = "varka.widthAudit.childTimeoutSeconds"
     sys.props.get(key).map { v =>
       v.trim.toLongOption.filter(_ > 0).getOrElse(throw new IllegalArgumentException(
-        s"-D$key=$v is not a whole number of seconds above zero, such as -D$key=1200"))
-    }.getOrElse(1200L)
+        s"-D$key=$v is not a whole number of seconds above zero, such as -D$key=2400"))
+    }.getOrElse(2400L)
   }
 
   /** The widths asked for, in bytes as the JVM names them; a host caps what it cannot do. */
