@@ -47,6 +47,10 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Lan
  *
  * <p>In a JVM of its own, with the template warm-up pinned on. At two long lanes on x86 the masks
  * of the comparisons do allocate, so the suite asks for four.
+ *
+ * <p>The kernels are those a session gets on this host ({@link #hostOptions}). At the unknown level
+ * of {@link VarkaEmitOptions#DEFAULTS} a long division converts to {@code DOUBLE} and back, which
+ * an x86 CPU without AVX512DQ has no instruction for; a session there takes the form without.
  */
 @VarkaSuite(ownJvm = true, jvmFlags = {"-Dvarka.warmup.vectorTemplates=true"})
 public final class VarkaNanosAllocationSuite {
@@ -64,6 +68,21 @@ public final class VarkaNanosAllocationSuite {
       new WidenLane(new ColumnRef(1, LaneType.SHORT), LaneType.LONG);
 
   /**
+   * The defaults at the emit level a session resolves on this host, as
+   * {@code VarkaSessionEmit.resolve} in sql/core chooses it for a long vector of 256 bits or more,
+   * the only widths this suite runs at.
+   */
+  private static VarkaEmitOptions hostOptions() {
+    VarkaHostIsa.Reading host = VarkaHostIsa.host();
+    if (host.conversionsFallBack()) {
+      return VarkaEmitOptions.DEFAULTS.withUseAVX(2);
+    }
+    return host.conversionsAreInstructions()
+        ? VarkaEmitOptions.DEFAULTS.withUseAVX(VarkaEmitOptions.AVX512_LEVEL)
+        : VarkaEmitOptions.DEFAULTS;
+  }
+
+  /**
    * Holds {@code root}, over the words of one timestamp, to under a byte a row: the least of the
    * rounds of {@link #CALLS} batches, which end at the first one under it.
    */
@@ -74,7 +93,7 @@ public final class VarkaNanosAllocationSuite {
     assumeTrue(lanes >= 4, lanes + " long lanes at the host's width, not 4");
     var loaded = VarkaEmitterFixtures.load(VarkaEmitterFixtures.emit(List.of(root), 2,
         Math.max(ints.length, literals.length),
-        VarkaEmitOptions.DEFAULTS.withLanesOverride(lanes)));
+        hostOptions().withLanesOverride(lanes)));
     try (Arena arena = Arena.ofConfined()) {
       var micros = VarkaEmitterFixtures.makeLongInput(arena, ROWS, i -> false,
           i -> i * 7_919_003L - 9_999_999_999L, false);
@@ -111,7 +130,7 @@ public final class VarkaNanosAllocationSuite {
   @Tag(VarkaSuite.C2_CODE)
   @DisplayName("extract(SECOND), whose two divisions are the largest arithmetic over the words")
   void seconds() {
-    var plan = VarkaEmitterNanosSuite.seconds(VarkaEmitOptions.DEFAULTS);
+    var plan = VarkaEmitterNanosSuite.seconds(hostOptions());
     allocatesNoVector("extract(SECOND)", plan.outputs().getFirst(),
         VarkaEmitterNanosSuite.ints(plan), VarkaEmitterNanosSuite.longs(plan));
   }
@@ -121,7 +140,7 @@ public final class VarkaNanosAllocationSuite {
   @DisplayName("the hashes, which read the second word at the int width")
   void hashes() {
     for (boolean xxh64 : List.of(false, true)) {
-      var plan = VarkaEmitterNanosSuite.hash(xxh64, true, VarkaEmitOptions.DEFAULTS);
+      var plan = VarkaEmitterNanosSuite.hash(xxh64, true, hostOptions());
       allocatesNoVector(xxh64 ? "xxhash64" : "hash", plan.outputs().getFirst(),
           VarkaEmitterNanosSuite.ints(plan), VarkaEmitterNanosSuite.longs(plan));
     }
