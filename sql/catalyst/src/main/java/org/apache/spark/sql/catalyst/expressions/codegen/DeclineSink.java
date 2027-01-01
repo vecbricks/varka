@@ -194,7 +194,8 @@ final class DeclineSink {
    * TIMESTAMP} cast to an integral type, a {@code BIGINT}, {@code DOUBLE} or {@code FLOAT} cast to
    * {@code TIMESTAMP}) and, without AVX512DQ, {@code extract(SECOND)} of a microsecond timestamp
    * and, with {@code clockTurns} off, {@code minute} and {@code second} in a zone of one offset
-   * other than zero, or in any where the long division keeps its mask (VARKA-699), on an x86 host
+   * other than zero, or in any where the long division keeps its mask (VARKA-699), and the date,
+   * time and interval forms of {@link VarkaTwoLaneForms} (VARKA-689), on an x86 host
    * whose 64-bit species have two lanes or fewer (VARKA-104, the setting row 503 keys its filter
    * refusal on).
    * A check's overflow test is a long-lane mask, which C2 does not lower there, so the kernel
@@ -238,6 +239,11 @@ final class DeclineSink {
 
   int usedMark() {
     return used.size();
+  }
+
+  /** Whether the entry compiled since {@code mark} lowered a node of {@code family}. */
+  boolean usedSince(int mark, VarkaFamily family) {
+    return used.subList(mark, used.size()).contains(family);
   }
 
   /** Drops the families noted since {@code mark} - a declining entry's. */

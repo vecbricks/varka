@@ -526,6 +526,16 @@ public final class VarkaKernelPlan {
       + "nulls, on an EPYC 9V45 (VARKA-798c)";
 
   /**
+   * The refusal of a date, time or interval form that {@code VarkaTwoLaneForms} names, at two long
+   * lanes (VARKA-689).
+   */
+  public static final String TWO_LANE_TEMPORAL_REASON = "a date, time or interval form that "
+      + "guards a range, checks a sum or rounds on a 64-bit lane, on an x86 host whose 64-bit "
+      + "species have two lanes or fewer: each is a mask, or a store by two-vector rearranges, "
+      + "which C2 does not lower there, and that form ran slower than the row path there "
+      + "(VARKA-689)";
+
+  /**
    * Whether {@code host}, read on this JVM, runs every mask of a 64-bit species as the Vector
    * API's Java fallback: {@link #twoLaneMasksFallBack(VarkaHostIsa.Reading, int)} of the reading
    * and this JVM's preferred long species. The lane count is the running JVM's own,

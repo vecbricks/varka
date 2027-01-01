@@ -294,6 +294,58 @@ masked step stays. They won.
 by `varka-699h-half-first-default`: the first two win there now, and it takes the third
 (`VARKA-699.md` 5.14).
 
+### 0.8 The date, time and interval kernels that lose at two lanes
+
+Branch `varka-689n-two-lane-temporal`, 1 January 2027. The never-slower gate of row 680 timed every
+projection of `coverage.json` at 128 bits on an EPYC 7763, each under a `count` and a `max` and over
+columns with one row in ten null (run 53061248870, `VARKA-680.md` 9). That master had neither the
+block writer of row 871 nor the division with no mask, `HALF_FIRST`, that is the default of two
+lanes now. With both taken off its times, 48 date, time and interval projections are still slower
+because of the kernel itself. Decision 15 has them declined in this milestone and made faster in
+milestone 10.
+
+**Why they are slow.** C2 compiles no mask of two 64-bit lanes on x86, so each runs as a Java loop
+that allocates.
+
+| what the kernel holds | timed | which |
+| :--- | ---: | :--- |
+| a guard or a sign test of a long, no division | 20 | `-dt`, `signum(dt)`, `d2 - d`, `time_from_millis(l)`, `CAST(l AS INTERVAL MONTH)` |
+| a guard beside a division | 22 | `CAST(dt AS INT)`, `hour(t) + 1`, `ntz - ym`, `timestampadd(YEAR, i, ntz)`, `time_bucket` by a month |
+| a guard on a `DOUBLE` lane | 5 | `ym / x`, `ym * f` |
+| a decimal stored by rearranges of two vectors | 1 | `extract(SECOND FROM dt)` |
+
+**The rule.** `VarkaTwoLaneForms.Form` has one constant for each form, 34 for the 48, and a
+projection entry that holds one goes to the row path where `declineTwoLaneConditions` holds: by
+default on x86 at two long lanes and nowhere else. `VarkaTwoLaneFormsSuite` holds the 48 to the
+constants, each to one alone. A form that a later run finds ahead fuses again when its constant and
+its line there are deleted. What the rule leaves alone:
+
+- **An entry with `ntz + dt`, `ntz - ntz2`, `timestampadd` by a day or less, `time_trunc`,
+  `time_diff` or `time_to_seconds` in it.** They hold masks too and win, since Spark's own function
+  costs more than the loops, and one entry is one kernel.
+- **Choices, hashes and calendar fields.** 34 choices and hashes of dates and times lose by less, and
+  mostly under `max` alone; the owner keeps them, on the gate's list. `year(ntz)` and its kin wait
+  for the gate's next run.
+- **Buckets where AVX512DQ is there.** They were timed ahead of the row path with it (VARKA-790).
+- **`timestampdiff` from a literal in a zone of one offset,** which no run timed. In a zone with
+  changes four units are refused. They are forms of this table and not conversions of 4.9, whose
+  record counts steps.
+- **Siblings that no run timed:** `dt / -1`, `time_from_seconds`, `hour(t) - 1`, `d - dtd` and
+  `CAST(dt AS TINYINT)` fuse, though most hold the same mask.
+
+Row 879 changed `hour`, `minute` and `second`, and cures none of the 48: the one among them that
+reads a field is `hour(t) + 1`, and `hour` of a `TIME` keeps its division.
+
+**What to measure:** the gate at 128 bits, once with `declineTwoLaneConditions` off and once at the
+default. A form that is ahead with it off under both consumers leaves the table. At the default no
+date, time or interval projection may be slow but those on the gate's list.
+
+**Faults planted by hand before the merge,** each with the assertion it must fail:
+
+- `kept` answers false: `-(ntz - ntz2)` in `VarkaTwoLaneFormsSuite.kept`;
+- `refusal` without its test of `declinesTwoLaneChecks`: the four-lane half of `declines`;
+- `HOUR_OF_TIME_PLUS` holds for `hour(t)` alone: `hour(t)` in `kept`.
+
 ## 1. What this row is
 
 **The row's text** (`sql/varka/plans/m9/PLAN.md`, section 3). "Zone steps at two lanes.

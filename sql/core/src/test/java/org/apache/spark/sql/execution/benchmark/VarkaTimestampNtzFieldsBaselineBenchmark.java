@@ -198,8 +198,9 @@ public class VarkaTimestampNtzFieldsBaselineBenchmark extends VarkaSqlBenchmarkB
 
   /**
    * Every section, in the order they run: each null density, then each form.
-   * {@code make_timestamp_ntz(d, tm)} and the truncating {@code CAST(ntz AS TIME(3))} are listed
-   * fused only where the session does not decline two-lane checks (VARKA-710, VARKA-709).
+   * {@code make_timestamp_ntz(d, tm)}, the truncating {@code CAST(ntz AS TIME(3))} and
+   * {@code CAST(tm AS TIMESTAMP_NTZ)} are listed fused only where the session does not decline
+   * two-lane checks (VARKA-710, VARKA-709, VARKA-689).
    */
   static List<Section> sections(boolean declinesTwoLaneChecks) {
     List<Section> out = new ArrayList<>();
@@ -227,7 +228,8 @@ public class VarkaTimestampNtzFieldsBaselineBenchmark extends VarkaSqlBenchmarkB
           "SELECT CAST(" + ntz + " AS TIME(3))" + from, new TimeType(3), one, false,
           !declinesTwoLaneChecks));
       out.add(new Section("TIMESTAMP_NTZ CAST(tm AS TIMESTAMP_NTZ)" + density,
-          "SELECT CAST(" + tm + " AS TIMESTAMP_NTZ)" + from, ntzType, one, true, true));
+          "SELECT CAST(" + tm + " AS TIMESTAMP_NTZ)" + from, ntzType, one, true,
+          !declinesTwoLaneChecks));
       out.add(new Section("TIMESTAMP_NTZ make_timestamp_ntz(d, tm)" + density,
           "SELECT make_timestamp_ntz(" + d + ", " + tm + ")" + from, ntzType, two, false,
           !declinesTwoLaneChecks));

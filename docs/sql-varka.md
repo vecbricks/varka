@@ -663,6 +663,27 @@ What goes to the row engine:
   host leaves `date_trunc` from `MILLISECOND` to `HOUR` to the row engine in every zone.
 * `extract(SECOND ...)` of a `TIMESTAMP` or a `TIMESTAMP_NTZ`, on an x86 host whose 64-bit vectors
   have two lanes, without AVX512DQ, in every zone. `hour`, `minute` and `second` fuse there.
+* On an x86 host whose 64-bit vectors have two lanes, in a `SELECT` list, the expressions over dates,
+  times and intervals whose kernels were timed slower than the row engine there:
+  * a `YEAR TO MONTH` interval times or divided by a `DOUBLE` or `FLOAT`;
+  * `-`, `signum` and `extract(SECOND ...)` of a day-time interval, and its cast to `INT` or
+    `SMALLINT`;
+  * the cast of a `BIGINT` to an interval, and of an `INT` to `INTERVAL DAY`;
+  * the difference of two dates, and a date plus an `INTERVAL DAY` column or plus or minus a
+    `BIGINT` cast to `INT`;
+  * the cast of a `DATE` or a `TIME` to `TIMESTAMP_NTZ`, and `make_timestamp_ntz`;
+  * `time_from_micros`, `time_from_millis`, a `TIME` plus an interval, `hour` of a `TIME` plus a
+    number, and `time_to_millis` cast to `INT`;
+  * over a `TIMESTAMP_NTZ`, minus a `YEAR TO MONTH` interval column, `timestampadd` of a count
+    column by `YEAR` or `QUARTER`, or by `MONTH` where the count is a `BIGINT`, and without AVX512DQ
+    `time_bucket` by months, by a width that neither divides a day nor is whole days, and by a day
+    from an origin with a time of day;
+  * `timestampdiff` by `HOUR`, `MONTH`, `QUARTER` or `YEAR` between a `TIMESTAMP` column and a
+    literal, in a zone whose offset changes.
+
+  The JVM compiles no mask of two 64-bit lanes, and these kernels need one. An entry that also holds
+  `ntz + dt`, `ntz - ntz2` or `timestampadd` by a day or a shorter unit fuses, since the row engine
+  is slower there. `EXPLAIN` gives the reason for each entry left to the row engine.
 * A field in a zone whose rules Varka's own copy of them does not reproduce. No zone of the JDK's
   data is one.
 

@@ -31,7 +31,8 @@ import java.util.Set;
  * (VARKA-709), and a day-time interval cast to {@code BIGINT} at a sub-day end field (VARKA-729),
  * and the forms of VARKA-798 ({@code signum} of a {@code DOUBLE}, the ANSI cast of a {@code DOUBLE}
  * to {@code INT}, {@code ym * x}, {@code dt / x} and {@code dt * x} at level 3), and the
- * {@code BIGINT} divisions of row 30, with others that {@code DeclineSink.declinesTwoLaneChecks}
+ * {@code BIGINT} divisions of row 30, and the date, time and interval forms of VARKA-689
+ * ({@code VarkaTwoLaneForms}), with others that {@code DeclineSink.declinesTwoLaneChecks}
  * lists in full - are refused on
  * an x86 host whose 64-bit species have two lanes or fewer (VARKA-503,
  * {@link VarkaKernelPlan#admit}). Neither setting is an emit option - neither changes how a tree

@@ -472,7 +472,7 @@ final class VarkaZoneCompiler {
   }
 
   /** Whether {@code timeZoneId} is a zone whose offset never changes. */
-  private static boolean hasOneOffset(Option<String> timeZoneId) {
+  static boolean hasOneOffset(Option<String> timeZoneId) {
     try {
       return timeZoneId.isDefined()
           && DateTimeUtils.getZoneId(timeZoneId.get()).normalized() instanceof ZoneOffset;

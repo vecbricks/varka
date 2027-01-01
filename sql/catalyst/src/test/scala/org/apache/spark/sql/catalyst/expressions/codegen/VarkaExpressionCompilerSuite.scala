@@ -4214,14 +4214,15 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
       assert(reasons(e, twoLane).isEmpty, e)
     }
     // The day-time interval forms the 128-bit baseline measured slower than the row path decline
-    // the same way (VARKA-612); the negation, unmeasured, and TIMESTAMP_NTZ's checked difference
-    // (row 339), which builds the same long-lane check under another type, keep fusing.
+    // the same way (VARKA-612); the negation by VarkaTwoLaneForms' reason, and TIMESTAMP_NTZ's
+    // checked difference (row 339), the same long-lane check under another type, keeps fusing.
     val measured = Seq(Add(dt, dt), Subtract(dt, dt), Abs(dt), MultiplyDTInterval(dt, Literal(3)))
     for (e <- measured) {
       assert(reasons(e, twoLane) === Seq(VarkaKernelPlan.TWO_LANE_CHECK_REASON), e)
       assert(reasons(e, VarkaAdmission.NO_HOST_REFUSAL).isEmpty, e)
     }
-    assert(reasons(UnaryMinus(dt), twoLane).isEmpty)
+    assert(reasons(UnaryMinus(dt), twoLane) === Seq(VarkaKernelPlan.TWO_LANE_TEMPORAL_REASON))
+    assert(reasons(UnaryMinus(dt), VarkaAdmission.NO_HOST_REFUSAL).isEmpty)
     assert(reasons(SubtractTimestamps(ntz, ntz), twoLane).isEmpty)
     // A product by one is its operand, whose unmeasured check is not the product's to decline.
     assert(reasons(MultiplyDTInterval(SubtractTimestamps(ntz, ntz), Literal(1)), twoLane).isEmpty)
@@ -4269,8 +4270,8 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
     val least = DivideDTInterval(dt, Literal(Long.MinValue))
     val leastReason = reasons(least, VarkaAdmission.NO_HOST_REFUSAL)
     assert(leastReason.size === 1 && reasons(least, twoLane) === leastReason)
-    // Over -1 the checked negation fuses at both, as -dt does; its try_ form is guarded. Over 0.5
-    // the kernel is dt * 2's.
+    // Over -1 the checked negation, which no run timed, fuses at both; its try_ form is guarded.
+    // Over 0.5 the kernel is dt * 2's.
     assert(reasons(DivideDTInterval(dt, Literal(-1)), twoLane).isEmpty)
     for (e <- Seq(DivideDTInterval(dt, Literal(-1), nullOnError = true),
         DivideDTInterval(dt, dec("0.5")), MultiplyDTInterval(dt, Literal(2)))) {
@@ -4280,10 +4281,10 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
     val column = MakeTimestampNTZ(d, t6)
     assert(reasons(column, twoLane) === Seq(VarkaKernelPlan.TWO_LANE_NTZ_MAKE_REASON))
     assert(reasons(column, VarkaAdmission.NO_HOST_REFUSAL).isEmpty)
-    // The form a rewritten CAST(time AS TIMESTAMP_NTZ) takes: a date literal fuses at both
-    // widths. A literal day whose midnight is not a long keeps its own reason at both.
+    // The form a rewritten CAST(time AS TIMESTAMP_NTZ) takes, with a date literal, is one of
+    // VarkaTwoLaneForms. A literal day whose midnight is not a long keeps its own reason at both.
     val literal = MakeTimestampNTZ(Literal.create(18000, DateType), t6)
-    assert(reasons(literal, twoLane).isEmpty)
+    assert(reasons(literal, twoLane) === Seq(VarkaKernelPlan.TWO_LANE_TEMPORAL_REASON))
     assert(reasons(literal, VarkaAdmission.NO_HOST_REFUSAL).isEmpty)
     val outOfRange = MakeTimestampNTZ(Literal.create(Int.MaxValue, DateType), t6)
     val old = reasons(outOfRange, VarkaAdmission.NO_HOST_REFUSAL)
@@ -4336,11 +4337,12 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
       assert(reasons(e, twoLane) === Seq(VarkaKernelPlan.TWO_LANE_DAY_TIME_CAST_REASON), e)
       assert(reasons(e, VarkaAdmission.NO_HOST_REFUSAL).isEmpty, e)
     }
-    // The narrower targets read the same quotient and add their own range guard, which the
-    // 128-bit baseline has not measured: they keep fusing at both widths.
+    // The narrower targets read the same quotient and add their own range guard: INT and SMALLINT
+    // are of VarkaTwoLaneForms, and TINYINT, which no run timed, fuses at both widths.
     for (target <- Seq(IntegerType, ShortType, ByteType)) {
       val e = Cast(dts.head, target)
-      assert(reasons(e, twoLane).isEmpty, e)
+      assert(reasons(e, twoLane) === (if (target == ByteType) Nil
+        else Seq(VarkaKernelPlan.TWO_LANE_TEMPORAL_REASON)), e)
       assert(reasons(e, VarkaAdmission.NO_HOST_REFUSAL).isEmpty, e)
     }
     val day = Cast(dayEnd, LongType)
@@ -4544,8 +4546,9 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
       "conversions fall back") {
     // A width under a day that divides it, or more than one whole day, divides by a long
     // constant twice, which at two long lanes without AVX512DQ ran slower than the row path
-    // (VARKA-790). A day, a microsecond and a windowed width divide once or not at all and fuse
-    // everywhere, and a host with AVX512DQ (level 3) keeps the kernel at two lanes, 1.6x ahead.
+    // (VARKA-790). A day and a microsecond divide once or not at all and fuse everywhere, a
+    // windowed width is one of VarkaTwoLaneForms, and a host with AVX512DQ (level 3) keeps every
+    // kernel at two lanes, 1.6x ahead.
     val twoLane = new VarkaAdmission(java.util.Set.of(), true)
     def reasons(e: Expression, admission: VarkaAdmission,
         options: VarkaEmitOptions = VarkaEmitOptions.DEFAULTS): Seq[String] =
@@ -4567,8 +4570,11 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
       assert(reasons(bucket(b), VarkaAdmission.NO_HOST_REFUSAL).isEmpty, b)
       assert(reasons(bucket(b), VarkaAdmission.NO_HOST_REFUSAL, avx2).isEmpty, b)
     }
-    for (b <- Seq(1L, day, 7 * minute + 1)) {
-      assert(reasons(bucket(b), twoLane).isEmpty, b)
+    val windowed = 7 * minute + 1
+    for (b <- Seq(1L, day, windowed)) {
+      assert(reasons(bucket(b), twoLane) === (if (b != windowed) Nil
+        else Seq(VarkaKernelPlan.TWO_LANE_TEMPORAL_REASON)), b)
+      assert(reasons(bucket(b), twoLane, avx512).isEmpty, b)
       assert(reasons(bucket(b), VarkaAdmission.NO_HOST_REFUSAL).isEmpty, b)
     }
   }
@@ -4577,9 +4583,10 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
       "time_from_seconds(x) on every host") {
     // The 128-bit baseline read signum at 0.2 times the row path, the ANSI cast of a DOUBLE to
     // an INT at 0.97 and 0.66 and ym * x at 0.69 and 0.58 (VARKA-798): each is built from
-    // double-lane masks, which C2 does not lower at two 64-bit lanes. The forms no run timed keep
-    // fusing: the try_cast, the other targets, the float source, a quotient, and the day-time
-    // forms, whose default session at two lanes never resolves the level 2 the benchmark pins.
+    // double-lane masks, which C2 does not lower at two 64-bit lanes. The others here do not take
+    // that reason: the other casts fuse, VarkaTwoLaneForms names ym by a float or a literal and
+    // its quotient, and the day-time forms fuse at level 2, which no default session resolves at
+    // two lanes.
     val twoLane = new VarkaAdmission(java.util.Set.of(), true)
     val x = AttributeReference("x", DoubleType)()
     val f = AttributeReference("f", FloatType)()
