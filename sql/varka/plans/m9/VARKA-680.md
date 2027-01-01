@@ -243,7 +243,7 @@ pool, two widths each, and up to twelve lists to own.
 2. **Eight tries are not enough.** Then a row's last reading grows old. The report counts unread
    rows, so it shows; decision (b) is the way out.
 3. **A slow row passes as unsettled for ever** because its speed differs between JVMs. The report
-   names unsettled rows each night, and more repeats settle one by hand.
+   names unsettled rows each night, and more repeats settle some by hand (section 9).
 4. **`numVarkaBatches` counts a node's batches, not an entry's.** A row fused in part is judged
    with its row work included, which is what a user gets.
 5. **The pool loses its 7763s.** Then every night is green and not measured. The warning is all
@@ -265,6 +265,64 @@ stack changes them; the class reads the JSON itself, and joining the readers is 
 53004317245, both on an EPYC 9V45). Each read one shard of eight and called about 40 of
 its 112 projections slower than Spark's row path, nearly all for one cause, the handover of a kernel's columns as rows. `VARKA-680-ROWS.md` holds that
 study and the fix: row 871 is its part R1, row 872 its parts R2 and R3.
+
+*1 January 2027, the first full run:* 53061248870, every shard at both widths on the EPYC 7763, on
+master `bf676d6d411`, which has part R3 of `VARKA-680-ROWS.md` (`max` beside `count`) and no block
+writer. Its tables are `results/VARKA-680-gate-53061248870-128-bits.txt` and
+`-256-bits.txt`, and each JVM's times are in `results/VARKA-680-gate-53061248870/`. No predicate is slow; each failure is a projection.
+
+| width | consumer | slow | up to 1.1 times | 1.1 to 1.5 times | more | not measured |
+|---|---|---:|---:|---:|---:|---:|
+| 128 | `count` | 392 | 12 | 224 | 156 | 4 |
+| 128 | `max` | 569 | 7 | 147 | 415 | 4 |
+| 256 | `count` | 217 | 36 | 174 | 7 | 6 |
+| 256 | `max` | 506 | 14 | 182 | 310 | 6 |
+
+At 128 bits 675 of the 874 projections run as a kernel: 396 fail under `count`, and `max` alone adds
+177. At 256 bits all 874 do: 223 fail, and `max` alone adds 289.
+
+*What row 871 should remove, an estimate.* Row by row it is in
+`results/VARKA-680-gate-53061248870-estimate.txt`, whose first lines say how it is made. The writer's
+gain is that of the study's EPYC 7763 job, at 256 bits: 22 to 31 ns a row for a column of up to 8
+bytes, 76 to 78 for a decimal of up to 18 digits. This run reads Varka 2 to 14 ns lower than the study,
+so a wider low end, 16 and 63, takes that off. The same gain is assumed at 128 bits, where it was not
+measured. A cell with two numbers gives the study's range, then the wider one.
+
+| width | consumer | goes | goes only with the larger gain | stays | no estimate, wide decimals |
+|---|---|---:|---:|---:|---:|
+| 128 | `count` | 212, 203 | 34, 43 | 146 | 0 |
+| 128 | `max` | 275, 156 | 75, 194 | 219 | 0 |
+| 256 | `count` | 208 | 0 | 0 | 9 |
+| 256 | `max` | 439, 267 | 49, 221 | 2 | 16 |
+
+- At 256 bits the larger gain covers every loss but `acosh(x)` and `asin(x)` under `max` and the
+  decimals with no estimate. The 49 to 221 in the middle are what part R2 of row 872 is for.
+- At 128 bits 219 projections lose in the kernel: each takes longer there than at 256 bits, twice
+  as long at the median. The likely cause is that x86 C2 lowers no mask at two 64-bit lanes
+  (`sql/varka/skills/vector-api-and-width.md`); it was not checked for each shape. Of the
+  219, 138 are temporal, which row 680 wants faster or declined: row 689 owns the 28 that read the
+  session time zone, and no row of this milestone the other 110 (`PLAN.md` section 7). The 81
+  others need a list line with an owner. Milestone 10 plans the speed of these kernels: items 101
+  and 157 of `m10/SCOPE.md`, the second for `factorial(i)`, and its row 800 for the other forms.
+- `atan2(x, x2)` under `count` at 256 bits passes and should not: its best run takes 64 to
+  71 ns a row and its median about 1900, in each of three JVMs. In this run a row was slow only by
+  both, so the gate hid a kernel that is fast once and slow most of the time. Rule 9 of 3.3 now
+  fails such a row; 9.1 has the cause.
+- 247 rows are unsettled. Of them 79 have a reading of 1.0 or more, so no further reading can call
+  them slow: the band is the spread and never shrinks. The others can turn slow, and any can pass if
+  its median rises. The first scheduled run, 53065351990, on the same commit and CPU model, read them
+  again: 130 came out slow, 26 passed, 91 stayed unsettled. The estimate has 240 of the 247 gone with
+  row 871. That run agrees with this one: 984 rows fail at 128 bits and 768 at 256, no predicate, and
+  `atan2(x, x2)` passes again (`results/VARKA-680-gate-53065351990-provenance.txt`).
+- Not measured: four casts whose values leave the type's range on both tables (`CAST(t AS TINYINT)`,
+  `CAST(t AS SMALLINT)`, `CAST(ts AS INT)`, `CAST(ts AS SMALLINT)`), and at 256 bits
+  `CAST(ts AS DOUBLE)` and `CAST(ts AS FLOAT)`, whose kernel takes no timestamp past May 2041 on
+  this CPU while the tables' days run to the end of 2049. Part 680e's third set of
+  values, `tiny`, is for these six (3.1).
+
+The predictions of 6.1: 1 failed, a shard took about 110 minutes; 2 failed, half the rows that run
+as a kernel at 256 bits were suspects; 3 failed, no predicate is slow; 4 holds, 6 of 1269 rows
+at most.
 
 ### 9.1 `atan2(x, x2)`: a fast best run over a slow median (680e)
 

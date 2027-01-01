@@ -1,0 +1,320 @@
+run	128	AMD EPYC 7763 64-Core Processor
+floor	5395464	7065697
+row	date_add(d, 3)	count	projection	Day arithmetic	kernel	WHOLE	wide	100	0	38821597	40433433	42503559	45762607
+row	date_add(d, 3)	max	projection	Day arithmetic	kernel	WHOLE	wide	100	0	26626759	27991340	45630273	48247968
+row	d2 - d	count	projection	Day arithmetic	kernel	WHOLE	wide	100	0	48988183	50632810	96589128	99935644
+row	d2 - d	max	projection	Day arithmetic	kernel	WHOLE	wide	100	0	34032205	34369576	97500783	98957079
+row	dayofweek(d)	count	projection	Calendar fields	kernel	WHOLE	wide	100	0	54568599	55062767	42034536	42837799
+row	dayofweek(d)	max	projection	Calendar fields	kernel	WHOLE	wide	100	0	40621826	41616714	44121119	45269292
+row	trunc(d, 'YEAR')	count	projection	Calendar fields	kernel	WHOLE	wide	100	0	58747358	59471744	46710985	49129816
+row	trunc(d, 'YEAR')	max	projection	Calendar fields	kernel	WHOLE	wide	100	0	42863830	43224000	48181743	48719973
+row	d - ym	count	projection	Months and year-month intervals	kernel	WHOLE	wide	100	0	74558664	75020382	52306786	53194320
+row	d - ym	max	projection	Months and year-month intervals	kernel	WHOLE	wide	100	0	60679130	61317107	53675430	54435311
+row	abs(ym - ymm)	count	projection	Months and year-month intervals	kernel	WHOLE	wide	100	0	53505274	53876413	44460849	45005962
+row	abs(ym - ymm)	max	projection	Months and year-month intervals	kernel	WHOLE	wide	100	0	40980270	41824210	47829648	48515994
+row	CAST(ymy AS INT)	count	projection	Months and year-month intervals	kernel	WHOLE	wide	100	0	40483774	40929111	46855530	47555253
+row	CAST(ymy AS INT)	max	projection	Months and year-month intervals	kernel	WHOLE	wide	100	0	26586350	27052688	48455583	49326825
+row	dt - dt2	count	projection	Day-time interval arithmetic	declined	NONE	wide	0	0	-	-	-	-
+row	dt - dt2	max	projection	Day-time interval arithmetic	declined	NONE	wide	0	0	-	-	-	-
+row	abs(dt)	count	projection	Day-time interval arithmetic	declined	NONE	wide	0	0	-	-	-	-
+row	abs(dt)	max	projection	Day-time interval arithmetic	declined	NONE	wide	0	0	-	-	-	-
+row	extract(HOUR FROM dt)	count	projection	Day-time interval arithmetic	kernel	WHOLE	wide	100	0	39371870	39944393	94135951	95009794
+row	extract(HOUR FROM dt)	max	projection	Day-time interval arithmetic	kernel	WHOLE	wide	100	0	26122656	26698671	95998542	97394747
+row	try_multiply(i, i)	count	projection	Integer arithmetic	kernel	WHOLE	wide	100	0	39882198	40854976	46195199	47052995
+row	try_multiply(i, i)	max	projection	Integer arithmetic	kernel	WHOLE	wide	100	0	25599638	25931606	47864851	48603411
+row	year(d) + i	count	projection	Integer arithmetic	kernel	WHOLE	wide	100	0	69564483	70198161	47919984	48103205
+row	year(d) + i	max	projection	Integer arithmetic	kernel	WHOLE	wide	100	0	52825752	53335998	49777551	50488382
+row	try_add(y1, y2)	count	projection	Narrow arithmetic	kernel	WHOLE	wide	100	0	52363617	53239875	41382731	42612577
+row	try_add(y1, y2)	max	projection	Narrow arithmetic	kernel	WHOLE	wide	100	0	36483175	37280947	42786148	44090431
+row	try_negative(s1)	count	projection	Narrow arithmetic	kernel	WHOLE	wide	100	0	38595781	39175417	40233307	40807210
+row	try_negative(s1)	max	projection	Narrow arithmetic	kernel	WHOLE	wide	100	0	23615947	23930051	42451406	42685034
+row	CAST(i * i AS BIGINT) + l	count	projection	Bigint arithmetic	declined	NONE	wide	0	0	-	-	-	-
+row	CAST(i * i AS BIGINT) + l	max	projection	Bigint arithmetic	declined	NONE	wide	0	0	-	-	-	-
+row	i & 255	count	projection	Bitwise and shifts	kernel	WHOLE	wide	100	0	40169119	40735691	43883602	44842374
+row	i & 255	max	projection	Bitwise and shifts	kernel	WHOLE	wide	100	0	25518241	26016367	46381894	47092908
+row	l & l2	count	projection	Bitwise and shifts	kernel	WHOLE	wide	100	0	57249489	57866876	42970274	43723563
+row	l & l2	max	projection	Bitwise and shifts	kernel	WHOLE	wide	100	0	42096039	42311983	44700067	45525882
+row	shiftrightunsigned(l, 63)	count	projection	Bitwise and shifts	kernel	WHOLE	wide	100	0	40563371	41345319	40674464	41508208
+row	shiftrightunsigned(l, 63)	max	projection	Bitwise and shifts	kernel	WHOLE	wide	100	0	26105710	26608749	42649311	43256919
+row	coalesce(d, d2)	count	projection	Choice and nulls	kernel	WHOLE	wide	100	0	57187741	57848858	46456021	47442433
+row	coalesce(d, d2)	max	projection	Choice and nulls	kernel	WHOLE	wide	100	0	41973802	42813883	47031540	48069659
+row	d IS NULL	count	predicate	Predicates	kernel	WHOLE	wide	100	0	68968642	69872161	15283088	15635423
+row	d IS NULL	max	predicate	Predicates	kernel	WHOLE	wide	100	0	67075034	69436542	14949879	15390351
+row	NOT (d = d2)	count	predicate	Predicates	kernel	WHOLE	wide	100	0	80337818	81042428	57889115	58287706
+row	NOT (d = d2)	max	predicate	Predicates	kernel	WHOLE	wide	100	0	70470232	71164813	57325007	58724277
+row	(d < d2) IS NULL	count	predicate	Predicates	kernel	WHOLE	wide	100	0	71811393	72394995	22259391	22618578
+row	(d < d2) IS NULL	max	predicate	Predicates	kernel	WHOLE	wide	100	0	69310649	69877934	22832004	23106372
+row	i <=> 5	count	predicate	Predicates	kernel	WHOLE	wide	100	0	67411698	67861940	9152047	9433983
+row	i <=> 5	max	predicate	Predicates	kernel	WHOLE	wide	100	0	67958214	68741850	8203358	9179541
+row	if(i > 3, d, d2) <=> d	count	predicate	Predicates	kernel	WHOLE	wide	100	0	79295624	80015632	40620163	41613605
+row	if(i > 3, d, d2) <=> d	max	predicate	Predicates	kernel	WHOLE	wide	100	0	74938174	76288591	40937169	41582533
+row	i < 7	count	predicate	Predicates	kernel	WHOLE	wide	100	0	77588627	78092048	39937772	40765390
+row	i < 7	max	predicate	Predicates	kernel	WHOLE	wide	100	0	71495618	71914697	40300033	40918655
+row	ym <= INTERVAL '1-2' YEAR TO MONTH	count	predicate	Predicates	kernel	WHOLE	wide	100	0	97008454	97546653	40900221	41238275
+row	ym <= INTERVAL '1-2' YEAR TO MONTH	max	predicate	Predicates	kernel	WHOLE	wide	100	0	91585592	92238767	41078700	42026373
+row	l = l2	count	predicate	Long-lane predicates	declined	NONE	wide	0	0	-	-	-	-
+row	l = l2	max	predicate	Long-lane predicates	declined	NONE	wide	0	0	-	-	-	-
+row	dt IS NOT NULL	count	predicate	Long-lane predicates	declined	NONE	wide	0	0	-	-	-	-
+row	dt IS NOT NULL	max	predicate	Long-lane predicates	declined	NONE	wide	0	0	-	-	-	-
+row	dt = dt2	count	predicate	Long-lane predicates	declined	NONE	wide	0	0	-	-	-	-
+row	dt = dt2	max	predicate	Long-lane predicates	declined	NONE	wide	0	0	-	-	-	-
+row	equal_null(l, l2)	count	predicate	Long-lane predicates	declined	NONE	wide	0	0	-	-	-	-
+row	equal_null(l, l2)	max	predicate	Long-lane predicates	declined	NONE	wide	0	0	-	-	-	-
+row	dt IN (INTERVAL '1 00:00:00' DAY TO SECOND, INTERVAL '2 00:00:00' DAY TO SECOND, INTERVAL '3 00:00:00' DAY TO SECOND, INTERVAL '4 00:00:00' DAY TO SECOND, INTERVAL '5 00:00:00' DAY TO SECOND, INTERVAL '6 00:00:00' DAY TO SECOND, INTERVAL '7 00:00:00' DAY TO SECOND, INTERVAL '8 00:00:00' DAY TO SECOND, INTERVAL '9 00:00:00' DAY TO SECOND, INTERVAL '10 00:00:00' DAY TO SECOND, INTERVAL '11 00:00:00' DAY TO SECOND)	count	predicate	Long-lane predicates	declined	NONE	wide	0	0	-	-	-	-
+row	dt IN (INTERVAL '1 00:00:00' DAY TO SECOND, INTERVAL '2 00:00:00' DAY TO SECOND, INTERVAL '3 00:00:00' DAY TO SECOND, INTERVAL '4 00:00:00' DAY TO SECOND, INTERVAL '5 00:00:00' DAY TO SECOND, INTERVAL '6 00:00:00' DAY TO SECOND, INTERVAL '7 00:00:00' DAY TO SECOND, INTERVAL '8 00:00:00' DAY TO SECOND, INTERVAL '9 00:00:00' DAY TO SECOND, INTERVAL '10 00:00:00' DAY TO SECOND, INTERVAL '11 00:00:00' DAY TO SECOND)	max	predicate	Long-lane predicates	declined	NONE	wide	0	0	-	-	-	-
+row	b <= b2	count	predicate	Boolean columns	kernel	WHOLE	wide	100	0	121568073	122488262	50342708	50990421
+row	b <= b2	max	predicate	Boolean columns	kernel	WHOLE	wide	100	0	113959718	114819555	50800731	51644567
+row	coalesce(b, b2)	count	predicate	Boolean columns	kernel	WHOLE	wide	100	0	116920610	119417483	44173661	45695010
+row	coalesce(b, b2)	max	predicate	Boolean columns	kernel	WHOLE	wide	100	0	112039133	113127128	43889443	44317475
+row	y2 > y1	count	projection	Boolean outputs	kernel	WHOLE	wide	100	0	52330466	52777357	45035161	45791138
+row	y2 > y1	max	projection	Boolean outputs	kernel	WHOLE	wide	100	0	40800075	41514940	48209589	48641969
+row	y1 >= y2	count	predicate	TINYINT columns	kernel	WHOLE	wide	100	0	116239130	116713542	37683134	37930658
+row	y1 >= y2	max	predicate	TINYINT columns	kernel	WHOLE	wide	100	0	109901576	110917174	38584679	38910839
+row	if(y1 IS NULL, 5Y, y1)	count	projection	TINYINT columns choosing values	kernel	WHOLE	wide	100	0	38052173	38699476	42304202	43094322
+row	if(y1 IS NULL, 5Y, y1)	max	projection	TINYINT columns choosing values	kernel	WHOLE	wide	100	0	23462355	23854683	41079433	41791366
+row	nullifzero(y1)	count	projection	TINYINT columns choosing values	kernel	WHOLE	wide	100	0	37820260	38336319	42753342	43302502
+row	nullifzero(y1)	max	projection	TINYINT columns choosing values	kernel	WHOLE	wide	100	0	23016569	23365578	41230978	41809622
+row	s1 <=> s2	count	predicate	SMALLINT columns	kernel	WHOLE	wide	100	0	102118005	102713187	9197517	9859757
+row	s1 <=> s2	max	predicate	SMALLINT columns	kernel	WHOLE	wide	100	0	100718101	101516874	9258349	9788634
+row	coalesce(s1, s2)	count	projection	SMALLINT columns choosing values	kernel	WHOLE	wide	100	0	51335424	51667291	42054042	42532151
+row	coalesce(s1, s2)	max	projection	SMALLINT columns choosing values	kernel	WHOLE	wide	100	0	35790259	36110905	41338567	41897185
+row	y1 & y2	count	projection	Bitwise on narrow columns	kernel	WHOLE	wide	100	0	51408579	52097522	43845344	44644467
+row	y1 & y2	max	projection	Bitwise on narrow columns	kernel	WHOLE	wide	100	0	36163115	37015409	42453342	43362480
+row	s1 ^ s2	count	projection	Bitwise on narrow columns	kernel	WHOLE	wide	100	0	51700367	52769038	44149949	45278628
+row	s1 ^ s2	max	projection	Bitwise on narrow columns	kernel	WHOLE	wide	100	0	36182402	36634562	42777976	43520917
+row	CASE WHEN i < 0 THEN y1 END	count	projection	TINYINT and SMALLINT widened to int, as values	kernel	WHOLE	wide	100	0	66449491	66798768	53642832	54149784
+row	CASE WHEN i < 0 THEN y1 END	max	projection	TINYINT and SMALLINT widened to int, as values	kernel	WHOLE	wide	100	0	51690174	51845452	51708745	52183935
+row	CAST(s1 AS INT) * CAST(s2 AS INT)	count	projection	TINYINT and SMALLINT widened to int, as values	kernel	WHOLE	wide	100	0	52150133	52530950	45354393	46166752
+row	CAST(s1 AS INT) * CAST(s2 AS INT)	max	projection	TINYINT and SMALLINT widened to int, as values	kernel	WHOLE	wide	100	0	36840084	37282093	43657591	44194238
+row	CAST(b AS BIGINT)	count	projection	Integral casts	kernel	WHOLE	wide	100	0	37996575	38914284	69180031	69896669
+row	CAST(b AS BIGINT)	max	projection	Integral casts	kernel	WHOLE	wide	100	0	23539715	24181507	68119591	68785990
+row	CAST(i AS INTERVAL DAY)	count	projection	Integral casts	kernel	WHOLE	wide	100	0	41068219	41611236	76667476	78256858
+row	CAST(i AS INTERVAL DAY)	max	projection	Integral casts	kernel	WHOLE	wide	100	0	26351150	26931829	75459497	76172589
+row	try_cast(t AS SMALLINT)	count	projection	Integral casts	kernel	WHOLE	wide	100	0	3785249686	3854044968	101566118	103195064
+row	try_cast(t AS SMALLINT)	max	projection	Integral casts	kernel	WHOLE	wide	100	0	3787823145	3857484554	99352884	100335607
+row	l = i	count	predicate	Width conversion predicates	declined	NONE	wide	0	0	-	-	-	-
+row	l = i	max	predicate	Width conversion predicates	declined	NONE	wide	0	0	-	-	-	-
+row	CASE WHEN l < l2 THEN l ELSE l2 END	count	projection	Long-lane choice	kernel	WHOLE	wide	100	0	62606371	62817513	86423552	87147678
+row	CASE WHEN l < l2 THEN l ELSE l2 END	max	projection	Long-lane choice	kernel	WHOLE	wide	100	0	47536509	47797944	85438188	85845575
+row	CASE WHEN t < t2 THEN t ELSE t2 END	count	projection	Long-lane choice	kernel	WHOLE	wide	100	0	72113605	72554225	83732419	84434414
+row	CASE WHEN t < t2 THEN t ELSE t2 END	max	projection	Long-lane choice	kernel	WHOLE	wide	100	0	54540177	54889381	82238864	82654847
+row	CASE WHEN d < d2 THEN i ELSE datediff(d, d2) END	count	projection	Choice and nulls on every type	kernel	WHOLE	wide	100	0	89082834	89357441	47317221	48016262
+row	CASE WHEN d < d2 THEN i ELSE datediff(d, d2) END	max	projection	Choice and nulls on every type	kernel	WHOLE	wide	100	0	72971326	73493327	45733229	46222613
+row	greatest(i, CAST(NULL AS INT))	count	projection	Choice and nulls on every type	kernel	WHOLE	wide	100	0	59706702	60577102	44424739	44964201
+row	greatest(i, CAST(NULL AS INT))	max	projection	Choice and nulls on every type	kernel	WHOLE	wide	100	0	27192182	27382977	43349451	43742933
+row	nullifzero(i)	count	projection	Choice and nulls on every type	kernel	WHOLE	wide	100	0	40546209	40977539	44336451	45055110
+row	nullifzero(i)	max	projection	Choice and nulls on every type	kernel	WHOLE	wide	100	0	25873765	26071423	43135056	43567312
+row	CASE WHEN l < l2 THEN l END	count	projection	Choice and nulls on every type	kernel	WHOLE	wide	100	0	62339184	62624434	94366499	95404258
+row	CASE WHEN l < l2 THEN l END	max	projection	Choice and nulls on every type	kernel	WHOLE	wide	100	0	46603207	47012969	92580642	93823561
+row	greatest(l, NULL, -9223372036854775808L)	count	projection	Choice and nulls on every type	kernel	WHOLE	wide	100	0	41379604	41836743	103342978	104135362
+row	greatest(l, NULL, -9223372036854775808L)	max	projection	Choice and nulls on every type	kernel	WHOLE	wide	100	0	27458738	27753828	103534554	104342892
+row	nullif(dt, dt2)	count	projection	Choice and nulls on every type	kernel	WHOLE	wide	100	0	54802215	55277076	80022644	81017576
+row	nullif(dt, dt2)	max	projection	Choice and nulls on every type	kernel	WHOLE	wide	100	0	40135203	40639049	77972234	79190559
+row	dt BETWEEN dt2 AND INTERVAL '1' DAY	count	predicate	BETWEEN on every type	declined	NONE	wide	0	0	-	-	-	-
+row	dt BETWEEN dt2 AND INTERVAL '1' DAY	max	predicate	BETWEEN on every type	declined	NONE	wide	0	0	-	-	-	-
+row	ntz IN (TIMESTAMP_NTZ '2021-06-01 12:00:00', TIMESTAMP_NTZ '1969-12-31 18:00:00')	count	predicate	TIMESTAMP_NTZ columns	declined	NONE	wide	0	0	-	-	-	-
+row	ntz IN (TIMESTAMP_NTZ '2021-06-01 12:00:00', TIMESTAMP_NTZ '1969-12-31 18:00:00')	max	predicate	TIMESTAMP_NTZ columns	declined	NONE	wide	0	0	-	-	-	-
+row	CASE WHEN ntz < ntz2 THEN ntz ELSE ntz2 END	count	projection	TIMESTAMP_NTZ columns choosing values	kernel	WHOLE	wide	100	0	71713502	72359483	87525531	88258820
+row	CASE WHEN ntz < ntz2 THEN ntz ELSE ntz2 END	max	projection	TIMESTAMP_NTZ columns choosing values	kernel	WHOLE	wide	100	0	54383088	55076277	85499172	85929389
+row	ntz - dt	count	projection	TIMESTAMP_NTZ arithmetic	kernel	WHOLE	wide	100	0	140933550	141171021	138366220	139153062
+row	ntz - dt	max	projection	TIMESTAMP_NTZ arithmetic	kernel	WHOLE	wide	100	0	121588625	122144759	136386729	136623630
+row	timestampadd(WEEK, i, ntz)	count	projection	TIMESTAMP_NTZ arithmetic	kernel	WHOLE	wide	100	0	132114510	132623826	138708505	139706029
+row	timestampadd(WEEK, i, ntz)	max	projection	TIMESTAMP_NTZ arithmetic	kernel	WHOLE	wide	100	0	114011162	114639151	137186932	137781882
+row	year(ntz)	count	projection	TIMESTAMP_NTZ fields	kernel	WHOLE	wide	100	0	66248736	66714272	107269238	107439943
+row	year(ntz)	max	projection	TIMESTAMP_NTZ fields	kernel	WHOLE	wide	100	0	52314027	52769436	106357573	107082400
+row	trunc(ntz, 'YEAR')	count	projection	TIMESTAMP_NTZ fields	kernel	WHOLE	wide	100	0	86343156	87021849	112238009	112826202
+row	trunc(ntz, 'YEAR')	max	projection	TIMESTAMP_NTZ fields	kernel	WHOLE	wide	100	0	71731396	72218052	111469637	112649344
+row	datediff(ntz, ntz2)	count	projection	TIMESTAMP_NTZ fields	kernel	WHOLE	wide	100	0	107325257	107584092	137698083	138204865
+row	datediff(ntz, ntz2)	max	projection	TIMESTAMP_NTZ fields	kernel	WHOLE	wide	100	0	93247386	93641007	136352987	137380529
+row	second(ntz)	count	projection	TIMESTAMP_NTZ fields	declined	NONE	wide	0	0	-	-	-	-
+row	second(ntz)	max	projection	TIMESTAMP_NTZ fields	declined	NONE	wide	0	0	-	-	-	-
+row	hour(ltzy)	count	projection	TIMESTAMP in the session time zone	kernel	WHOLE	wide	100	0	85552196	86019174	142613453	143779339
+row	hour(ltzy)	max	projection	TIMESTAMP in the session time zone	kernel	WHOLE	wide	100	0	70897935	71215425	140780226	141904438
+row	hour(from_utc_timestamp(ltzy, 'Asia/Kathmandu'))	count	projection	TIMESTAMP in the session time zone	kernel	WHOLE	wide	100	0	128007036	128389793	181767251	184195613
+row	hour(from_utc_timestamp(ltzy, 'Asia/Kathmandu'))	max	projection	TIMESTAMP in the session time zone	kernel	WHOLE	wide	100	0	110906585	111198820	179842735	182282085
+row	date_trunc('QUARTER', ltzy)	count	projection	TIMESTAMP in the session time zone	declined	NONE	wide	0	0	-	-	-	-
+row	date_trunc('QUARTER', ltzy)	max	projection	TIMESTAMP in the session time zone	declined	NONE	wide	0	0	-	-	-	-
+row	month(ltzy)	count	projection	TIMESTAMP in the session time zone	kernel	WHOLE	wide	100	0	94017770	94838270	162612984	164204842
+row	month(ltzy)	max	projection	TIMESTAMP in the session time zone	kernel	WHOLE	wide	100	0	81644125	82516429	161333085	162670008
+row	last_day(ltzy)	count	projection	TIMESTAMP in the session time zone	kernel	WHOLE	wide	100	0	103099491	103439535	162951191	164250272
+row	last_day(ltzy)	max	projection	TIMESTAMP in the session time zone	kernel	WHOLE	wide	100	0	90742357	90927240	161279668	162482947
+row	date_add(ltzy, 1)	count	projection	TIMESTAMP in the session time zone	kernel	WHOLE	wide	100	0	90026731	90215729	152157587	154081280
+row	date_add(ltzy, 1)	max	projection	TIMESTAMP in the session time zone	kernel	WHOLE	wide	100	0	76774009	76888302	152084365	153094806
+row	timestampdiff(HOUR, TIMESTAMP '2021-06-01 00:00:00', ltzy)	count	projection	TIMESTAMP in the session time zone	kernel	WHOLE	wide	100	0	153603931	153952516	217482829	225317723
+row	timestampdiff(HOUR, TIMESTAMP '2021-06-01 00:00:00', ltzy)	max	projection	TIMESTAMP in the session time zone	kernel	WHOLE	wide	100	0	136557279	136967810	220472351	221236330
+row	timestampdiff(MONTH, dy, ltzy)	count	projection	TIMESTAMP in the session time zone	declined	NONE	wide	0	0	-	-	-	-
+row	timestampdiff(MONTH, dy, ltzy)	max	projection	TIMESTAMP in the session time zone	declined	NONE	wide	0	0	-	-	-	-
+row	make_timestamp_ltz(dy, t)	count	projection	TIMESTAMP in the session time zone	declined	NONE	wide	0	0	-	-	-	-
+row	make_timestamp_ltz(dy, t)	max	projection	TIMESTAMP in the session time zone	declined	NONE	wide	0	0	-	-	-	-
+row	ltzy + INTERVAL '1' MONTH	count	projection	TIMESTAMP in the session time zone	declined	NONE	wide	0	0	-	-	-	-
+row	ltzy + INTERVAL '1' MONTH	max	projection	TIMESTAMP in the session time zone	declined	NONE	wide	0	0	-	-	-	-
+row	timestampadd(HOUR, i, ts)	count	projection	TIMESTAMP in the session time zone	kernel	WHOLE	wide	100	0	323203310	324433468	85997924	86342646
+row	timestampadd(HOUR, i, ts)	max	projection	TIMESTAMP in the session time zone	kernel	WHOLE	wide	100	0	304324864	305103740	87998898	88587516
+row	year(ntz) = 2021	count	predicate	TIMESTAMP_NTZ fields in a condition	declined	NONE	wide	0	0	-	-	-	-
+row	year(ntz) = 2021	max	predicate	TIMESTAMP_NTZ fields in a condition	declined	NONE	wide	0	0	-	-	-	-
+row	nullifzero(x)	count	projection	Null family on floating columns	kernel	WHOLE	wide	100	0	38266247	38863537	75401190	76135675
+row	nullifzero(x)	max	projection	Null family on floating columns	kernel	WHOLE	wide	100	0	24001611	24419137	75949661	76558141
+row	if(f = 0.0F, NULL, f)	count	projection	Null family on floating columns	kernel	WHOLE	wide	100	0	38217239	38774668	43572877	44199733
+row	if(f = 0.0F, NULL, f)	max	projection	Null family on floating columns	kernel	WHOLE	wide	100	0	23790784	24069786	42392558	42741939
+row	nullif(ntz, ntz2)	count	projection	Null family on TIMESTAMP_NTZ columns	kernel	WHOLE	wide	100	0	64824934	65402236	80981840	81882637
+row	nullif(ntz, ntz2)	max	projection	Null family on TIMESTAMP_NTZ columns	kernel	WHOLE	wide	100	0	41998443	42467995	83075354	84062413
+row	ts = ts2	count	predicate	TIMESTAMP columns	declined	NONE	wide	0	0	-	-	-	-
+row	ts = ts2	max	predicate	TIMESTAMP columns	declined	NONE	wide	0	0	-	-	-	-
+row	least(ts, ts2)	count	projection	TIMESTAMP columns choosing values	kernel	WHOLE	wide	100	0	63023191	63785666	81115426	82197877
+row	least(ts, ts2)	max	projection	TIMESTAMP columns choosing values	kernel	WHOLE	wide	100	0	47251328	47999960	83384839	84121530
+row	CAST(l AS TIMESTAMP)	count	projection	Casts of integral columns to TIMESTAMP	declined	NONE	wide	0	0	-	-	-	-
+row	CAST(l AS TIMESTAMP)	max	projection	Casts of integral columns to TIMESTAMP	declined	NONE	wide	0	0	-	-	-	-
+row	CASE WHEN ts < ts2 THEN ts END	count	projection	Null family on TIMESTAMP columns	kernel	WHOLE	wide	100	0	61953952	62366931	92268895	92789924
+row	CASE WHEN ts < ts2 THEN ts END	max	projection	Null family on TIMESTAMP columns	kernel	WHOLE	wide	100	0	46584224	46777414	93215186	93892313
+row	equal_null(ym, INTERVAL '1-2' YEAR TO MONTH)	count	predicate	equal_null on every other type	kernel	WHOLE	wide	100	0	84631955	85210882	7995264	8390618
+row	equal_null(ym, INTERVAL '1-2' YEAR TO MONTH)	max	predicate	equal_null on every other type	kernel	WHOLE	wide	100	0	86785885	87536943	7953175	8417167
+row	ifnull(d9, d9b) IS NULL	count	predicate	Null family on DECIMAL columns	declined	NONE	wide	0	0	-	-	-	-
+row	ifnull(d9, d9b) IS NULL	max	predicate	Null family on DECIMAL columns	declined	NONE	wide	0	0	-	-	-	-
+row	zeroifnull(d18) >= d18b	count	predicate	Null family on DECIMAL columns	declined	NONE	wide	0	0	-	-	-	-
+row	zeroifnull(d18) >= d18b	max	predicate	Null family on DECIMAL columns	declined	NONE	wide	0	0	-	-	-	-
+row	equal_null(d9, d9s4)	count	predicate	Null family on DECIMAL columns	declined	NONE	wide	0	0	-	-	-	-
+row	equal_null(d9, d9s4)	max	predicate	Null family on DECIMAL columns	declined	NONE	wide	0	0	-	-	-	-
+row	timestamp_millis(l)	count	projection	Conversions with the epoch	declined	NONE	wide	0	0	-	-	-	-
+row	timestamp_millis(l)	max	projection	Conversions with the epoch	declined	NONE	wide	0	0	-	-	-	-
+row	unix_seconds(ts)	count	projection	Conversions with the epoch	declined	NONE	wide	0	0	-	-	-	-
+row	unix_seconds(ts)	max	projection	Conversions with the epoch	declined	NONE	wide	0	0	-	-	-	-
+row	x > x2	count	predicate	DOUBLE columns	declined	NONE	wide	0	0	-	-	-	-
+row	x > x2	max	predicate	DOUBLE columns	declined	NONE	wide	0	0	-	-	-	-
+row	x > 1.5D	count	predicate	DOUBLE columns	declined	NONE	wide	0	0	-	-	-	-
+row	x > 1.5D	max	predicate	DOUBLE columns	declined	NONE	wide	0	0	-	-	-	-
+row	isnan(x)	count	predicate	DOUBLE columns	declined	NONE	wide	0	0	-	-	-	-
+row	isnan(x)	max	predicate	DOUBLE columns	declined	NONE	wide	0	0	-	-	-	-
+row	coalesce(x, x2)	count	projection	DOUBLE columns choosing values	kernel	WHOLE	wide	100	0	51156755	51798895	69070437	69514212
+row	coalesce(x, x2)	max	projection	DOUBLE columns choosing values	kernel	WHOLE	wide	100	0	36127384	36400118	69273727	69988175
+row	f < 1.5F	count	predicate	FLOAT columns	kernel	WHOLE	wide	100	0	100921329	101432931	41258607	41729788
+row	f < 1.5F	max	predicate	FLOAT columns	kernel	WHOLE	wide	100	0	93123136	93799594	41480887	42160891
+row	f < CAST('NaN' AS FLOAT)	count	predicate	FLOAT columns	kernel	WHOLE	wide	100	0	103730587	104189009	63061562	63385616
+row	f < CAST('NaN' AS FLOAT)	max	predicate	FLOAT columns	kernel	WHOLE	wide	100	0	91467469	92207545	65751703	66264496
+row	nanvl(f, f2)	count	projection	FLOAT columns choosing values	kernel	WHOLE	wide	100	0	50479979	51079714	43890363	44410581
+row	nanvl(f, f2)	max	projection	FLOAT columns choosing values	kernel	WHOLE	wide	100	0	35249028	35720114	43067296	43593223
+row	x / 3.0D	count	projection	Floating arithmetic	kernel	WHOLE	wide	100	0	37878199	38319003	43743071	44282820
+row	x / 3.0D	max	projection	Floating arithmetic	kernel	WHOLE	wide	100	0	23704124	24213310	44384310	44733759
+row	try_multiply(f, f2)	count	projection	Floating arithmetic	kernel	WHOLE	wide	100	0	51830625	52341003	44403374	44734349
+row	try_multiply(f, f2)	max	projection	Floating arithmetic	kernel	WHOLE	wide	100	0	36393359	36836417	42571120	43104461
+row	degrees(x)	count	projection	Floating arithmetic	kernel	WHOLE	wide	100	0	37793582	38284946	43107115	43537287
+row	degrees(x)	max	projection	Floating arithmetic	kernel	WHOLE	wide	100	0	23640796	23988082	43525536	44153239
+row	try_abs(f)	count	projection	Floating arithmetic	kernel	WHOLE	wide	100	0	37915308	38274506	42594164	43129467
+row	try_abs(f)	max	projection	Floating arithmetic	kernel	WHOLE	wide	100	0	23582377	23831540	40926180	41519633
+row	signum(i)	count	projection	Floating arithmetic over other types	declined	NONE	wide	0	0	-	-	-	-
+row	signum(i)	max	projection	Floating arithmetic over other types	declined	NONE	wide	0	0	-	-	-	-
+row	try_multiply(ym, x)	count	projection	Floating arithmetic over other types	declined	NONE	wide	0	0	-	-	-	-
+row	try_multiply(ym, x)	max	projection	Floating arithmetic over other types	declined	NONE	wide	0	0	-	-	-	-
+row	dt / x	count	projection	Floating arithmetic over other types	declined	NONE	wide	0	0	-	-	-	-
+row	dt / x	max	projection	Floating arithmetic over other types	declined	NONE	wide	0	0	-	-	-	-
+row	floor(x)	count	projection	Rounding	declined	NONE	wide	0	0	-	-	-	-
+row	floor(x)	max	projection	Rounding	declined	NONE	wide	0	0	-	-	-	-
+row	round(l, 0)	count	projection	Rounding	kernel	WHOLE	wide	100	0	40630665	41026805	43936849	44410370
+row	round(l, 0)	max	projection	Rounding	kernel	WHOLE	wide	100	0	26327231	26747732	42591561	43047424
+row	round(i, -10)	count	projection	Rounding	kernel	WHOLE	wide	100	0	58326220	58700536	43578752	43976952
+row	round(i, -10)	max	projection	Rounding	kernel	WHOLE	wide	100	0	41172532	41641498	42304680	42928641
+row	round(l, -1)	count	projection	Rounding	kernel	WHOLE	wide	100	0	92032770	93567564	167844184	169662934
+row	round(l, -1)	max	projection	Rounding	kernel	WHOLE	wide	100	0	76752420	76944737	166281468	168116540
+row	asin(x)	count	projection	Math functions	kernel	WHOLE	wide	100	0	39578096	40434982	47585574	48809978
+row	asin(x)	max	projection	Math functions	kernel	WHOLE	wide	100	0	25991077	26370735	48958334	49437001
+row	sin(i)	count	projection	Math functions	kernel	WHOLE	wide	100	0	46720693	47283392	55939654	56795458
+row	sin(i)	max	projection	Math functions	kernel	WHOLE	wide	100	0	33426458	34006272	55168572	55645060
+row	acosh(x)	count	projection	Math functions	kernel	WHOLE	wide	100	0	57437191	58365964	205792789	211511613
+row	acosh(x)	max	projection	Math functions	kernel	WHOLE	wide	100	0	44243467	44462022	211409010	212468057
+row	log(x2, x)	count	projection	Math functions	kernel	WHOLE	wide	100	0	64502904	65113645	137641666	138410455
+row	log(x2, x)	max	projection	Math functions	kernel	WHOLE	wide	100	0	49241214	49482291	137163134	137949598
+row	hash(l)	count	projection	Hash	kernel	WHOLE	wide	100	0	41139011	41513817	40171463	40722907
+row	hash(l)	max	projection	Hash	kernel	WHOLE	wide	100	0	27572469	27969189	39885211	40281437
+row	hash(d)	count	projection	Hash	kernel	WHOLE	wide	100	0	39825529	40369747	37428341	37727812
+row	hash(d)	max	projection	Hash	kernel	WHOLE	wide	100	0	27252631	27626858	37515291	38090958
+row	hash(ntz)	count	projection	Hash	kernel	WHOLE	wide	100	0	44758370	45283580	39753630	40209065
+row	hash(ntz)	max	projection	Hash	kernel	WHOLE	wide	100	0	31923293	32372638	39428096	40030455
+row	hash(d9)	count	projection	Hash	declined	NONE	wide	0	0	-	-	-	-
+row	hash(d9)	max	projection	Hash	declined	NONE	wide	0	0	-	-	-	-
+row	hash(b, i)	count	projection	Hash	kernel	WHOLE	wide	100	0	64704659	65089102	39624470	39937111
+row	hash(b, i)	max	projection	Hash	kernel	WHOLE	wide	100	0	50761356	51503535	39568119	40085349
+row	CAST(CAST(x AS DECIMAL(10, 2)) AS BIGINT)	count	projection	Shortest decimal	declined	NONE	wide	0	0	-	-	-	-
+row	CAST(CAST(x AS DECIMAL(10, 2)) AS BIGINT)	max	projection	Shortest decimal	declined	NONE	wide	0	0	-	-	-	-
+row	CAST(CAST(y1 AS INT) * CAST(y2 AS INT) AS FLOAT)	count	projection	Floating casts	kernel	WHOLE	wide	100	0	51279730	51980424	44052951	44809928
+row	CAST(CAST(y1 AS INT) * CAST(y2 AS INT) AS FLOAT)	max	projection	Floating casts	kernel	WHOLE	wide	100	0	36791635	37073889	42285161	42788631
+row	CAST(b AS DOUBLE)	count	projection	Floating casts	kernel	WHOLE	wide	100	0	42363016	42924034	43962134	44374433
+row	CAST(b AS DOUBLE)	max	projection	Floating casts	kernel	WHOLE	wide	100	0	28921297	29332971	49882702	50493886
+row	i / 2.0D	count	projection	Floating casts	kernel	WHOLE	wide	100	0	40005066	40386070	43732155	44114458
+row	i / 2.0D	max	projection	Floating casts	kernel	WHOLE	wide	100	0	26439516	26779315	43504395	44214884
+row	CASE WHEN f > 1.5F THEN i END	count	projection	Floating casts	kernel	WHOLE	wide	100	0	68257442	68594424	47078489	47629492
+row	CASE WHEN f > 1.5F THEN i END	max	projection	Floating casts	kernel	WHOLE	wide	100	0	52872735	53421741	49071352	49964835
+row	CAST((f > 1.5F AND i > 3) AS INT)	count	projection	Floating casts	kernel	WHOLE	wide	100	0	71347266	71836074	45358428	45781354
+row	CAST((f > 1.5F AND i > 3) AS INT)	max	projection	Floating casts	kernel	WHOLE	wide	100	0	55435391	55886580	54492509	55083377
+row	x > 1.5D AND l < l2	count	predicate	Floating casts as conditions	declined	NONE	wide	0	0	-	-	-	-
+row	x > 1.5D AND l < l2	max	predicate	Floating casts as conditions	declined	NONE	wide	0	0	-	-	-	-
+row	d9 >= d9b	count	predicate	DECIMAL columns	declined	NONE	wide	0	0	-	-	-	-
+row	d9 >= d9b	max	predicate	DECIMAL columns	declined	NONE	wide	0	0	-	-	-	-
+row	d18 <=> d18b	count	predicate	DECIMAL columns	declined	NONE	wide	0	0	-	-	-	-
+row	d18 <=> d18b	max	predicate	DECIMAL columns	declined	NONE	wide	0	0	-	-	-	-
+row	d9 <=> d9s4	count	predicate	DECIMAL columns	declined	NONE	wide	0	0	-	-	-	-
+row	d9 <=> d9s4	max	predicate	DECIMAL columns	declined	NONE	wide	0	0	-	-	-	-
+row	try_negative(d9) < d9b	count	predicate	DECIMAL columns	declined	NONE	wide	0	0	-	-	-	-
+row	try_negative(d9) < d9b	max	predicate	DECIMAL columns	declined	NONE	wide	0	0	-	-	-	-
+row	d38 < d38b	count	predicate	DECIMAL lane pair	declined	NONE	wide	0	0	-	-	-	-
+row	d38 < d38b	max	predicate	DECIMAL lane pair	declined	NONE	wide	0	0	-	-	-	-
+row	d18b < d38	count	predicate	DECIMAL lane pair	declined	NONE	wide	0	0	-	-	-	-
+row	d18b < d38	max	predicate	DECIMAL lane pair	declined	NONE	wide	0	0	-	-	-	-
+row	greatest(d38, d38b) IS NOT NULL	count	predicate	DECIMAL lane pair	declined	NONE	wide	0	0	-	-	-	-
+row	greatest(d38, d38b) IS NOT NULL	max	predicate	DECIMAL lane pair	declined	NONE	wide	0	0	-	-	-	-
+row	coalesce(d38, d19) = d38b	count	predicate	DECIMAL lane pair	declined	NONE	wide	0	0	-	-	-	-
+row	coalesce(d38, d19) = d38b	max	predicate	DECIMAL lane pair	declined	NONE	wide	0	0	-	-	-	-
+row	CASE WHEN d38 < 0.00 THEN d38b END	count	projection	DECIMAL lane pair values	declined	NONE	wide	0	0	-	-	-	-
+row	CASE WHEN d38 < 0.00 THEN d38b END	max	projection	DECIMAL lane pair values	declined	NONE	wide	0	0	-	-	-	-
+row	CAST(l AS DECIMAL(20, 0)) - CAST(l2 AS DECIMAL(20, 0)) < CAST(l AS DECIMAL(20, 0))	count	predicate	DECIMAL wide add	declined	NONE	wide	0	0	-	-	-	-
+row	CAST(l AS DECIMAL(20, 0)) - CAST(l2 AS DECIMAL(20, 0)) < CAST(l AS DECIMAL(20, 0))	max	predicate	DECIMAL wide add	declined	NONE	wide	0	0	-	-	-	-
+row	d19 - d18b	count	projection	DECIMAL wide add values	declined	NONE	wide	0	0	-	-	-	-
+row	d19 - d18b	max	projection	DECIMAL wide add values	declined	NONE	wide	0	0	-	-	-	-
+row	CAST(l AS DECIMAL(38, 4))	count	projection	DECIMAL wide add values	declined	NONE	wide	0	0	-	-	-	-
+row	CAST(l AS DECIMAL(38, 4))	max	projection	DECIMAL wide add values	declined	NONE	wide	0	0	-	-	-	-
+row	CAST(l AS DECIMAL(20, 0)) * CAST(l2 AS DECIMAL(20, 0)) <= 0.0	count	predicate	DECIMAL widening multiply	declined	NONE	wide	0	0	-	-	-	-
+row	CAST(l AS DECIMAL(20, 0)) * CAST(l2 AS DECIMAL(20, 0)) <= 0.0	max	predicate	DECIMAL widening multiply	declined	NONE	wide	0	0	-	-	-	-
+row	d19 * d18b < d19	count	predicate	DECIMAL full multiply	declined	NONE	wide	0	0	-	-	-	-
+row	d19 * d18b < d19	max	predicate	DECIMAL full multiply	declined	NONE	wide	0	0	-	-	-	-
+row	d18 * d38	count	projection	DECIMAL full multiply values	declined	NONE	wide	0	0	-	-	-	-
+row	d18 * d38	max	projection	DECIMAL full multiply values	declined	NONE	wide	0	0	-	-	-	-
+row	try_multiply(d38s10, d38s10b)	count	projection	DECIMAL cut product over 256 bits	declined	NONE	wide	0	0	-	-	-	-
+row	try_multiply(d38s10, d38s10b)	max	projection	DECIMAL cut product over 256 bits	declined	NONE	wide	0	0	-	-	-	-
+row	d38s10 - d38s9	count	projection	DECIMAL digit sum	declined	NONE	wide	0	0	-	-	-	-
+row	d38s10 - d38s9	max	projection	DECIMAL digit sum	declined	NONE	wide	0	0	-	-	-	-
+row	CAST(d38s38 AS DECIMAL(38, 21)) <=> d19	count	predicate	DECIMAL rescale and cut	declined	NONE	wide	0	0	-	-	-	-
+row	CAST(d38s38 AS DECIMAL(38, 21)) <=> d19	max	predicate	DECIMAL rescale and cut	declined	NONE	wide	0	0	-	-	-	-
+row	ifnull(d38s38, d19) >= d19	count	predicate	DECIMAL rescale and cut	declined	NONE	wide	0	0	-	-	-	-
+row	ifnull(d38s38, d19) >= d19	max	predicate	DECIMAL rescale and cut	declined	NONE	wide	0	0	-	-	-	-
+row	coalesce(l, d19) >= d19	count	predicate	DECIMAL rescale and cut	declined	NONE	wide	0	0	-	-	-	-
+row	coalesce(l, d19) >= d19	max	predicate	DECIMAL rescale and cut	declined	NONE	wide	0	0	-	-	-	-
+row	IF(d18 > 0.00, s1, d38)	count	projection	DECIMAL rescale and cut values	declined	NONE	wide	0	0	-	-	-	-
+row	IF(d18 > 0.00, s1, d38)	max	projection	DECIMAL rescale and cut values	declined	NONE	wide	0	0	-	-	-	-
+row	d9 * 0.5 > d9b	count	predicate	DECIMAL arithmetic	declined	NONE	wide	0	0	-	-	-	-
+row	d9 * 0.5 > d9b	max	predicate	DECIMAL arithmetic	declined	NONE	wide	0	0	-	-	-	-
+row	coalesce(d9, d9s4)	count	projection	DECIMAL values	declined	NONE	wide	0	0	-	-	-	-
+row	coalesce(d9, d9s4)	max	projection	DECIMAL values	declined	NONE	wide	0	0	-	-	-	-
+row	CAST(d16s9 AS BIGINT)	count	projection	Decimal casts	declined	NONE	wide	0	0	-	-	-	-
+row	CAST(d16s9 AS BIGINT)	max	projection	Decimal casts	declined	NONE	wide	0	0	-	-	-	-
+row	CAST(CAST(d18 AS DECIMAL(12, 2)) AS BIGINT)	count	projection	Decimal casts	declined	NONE	wide	0	0	-	-	-	-
+row	CAST(CAST(d18 AS DECIMAL(12, 2)) AS BIGINT)	max	projection	Decimal casts	declined	NONE	wide	0	0	-	-	-	-
+row	CAST(d16s9 AS TIMESTAMP)	count	projection	Decimal casts	declined	NONE	wide	0	0	-	-	-	-
+row	CAST(d16s9 AS TIMESTAMP)	max	projection	Decimal casts	declined	NONE	wide	0	0	-	-	-	-
+row	CAST(s1 AS DECIMAL(7, 2)) > -3.50	count	predicate	Decimal cast predicates	kernel	WHOLE	wide	100	0	98252206	99021857	42330902	42557093
+row	CAST(s1 AS DECIMAL(7, 2)) > -3.50	max	predicate	Decimal cast predicates	kernel	WHOLE	wide	100	0	92248838	92926190	42150547	42489765
+row	hour(t) + 1	count	projection	Time arithmetic	kernel	WHOLE	wide	100	0	45066331	45557646	106864144	107684586
+row	hour(t) + 1	max	projection	Time arithmetic	kernel	WHOLE	wide	100	0	30619712	30881427	105765903	106781928
+row	bit_get(l, i)	count	projection	Bitwise and shifts	kernel	WHOLE	narrow	100	0	65633362	66148488	79559410	80316876
+row	bit_get(l, i)	max	projection	Bitwise and shifts	kernel	WHOLE	narrow	100	0	49551781	50195282	76530892	77427582
+row	CAST(s1 AS TINYINT)	count	projection	Integral casts	kernel	WHOLE	narrow	100	0	37649357	37984371	48551853	49025399
+row	CAST(s1 AS TINYINT)	max	projection	Integral casts	kernel	WHOLE	narrow	100	0	22712299	22930411	47053018	47526457
+row	CAST(i + 1 AS TINYINT)	count	projection	Integral casts	kernel	WHOLE	narrow	100	0	41268039	41612890	49020351	49406139
+row	CAST(i + 1 AS TINYINT)	max	projection	Integral casts	kernel	WHOLE	narrow	100	0	26362322	26716517	47170821	48029176
+row	CAST(ym AS TINYINT)	count	projection	Integral casts	kernel	WHOLE	narrow	100	0	40584270	40905414	48464515	48973364
+row	CAST(ym AS TINYINT)	max	projection	Integral casts	kernel	WHOLE	narrow	100	0	25875088	26294671	47879020	48530527
+row	timestampadd(QUARTER, l, ntz)	count	projection	TIMESTAMP_NTZ arithmetic	kernel	WHOLE	narrow-after-fallback	100	0	117280742	117861140	200486694	202456566
+row	timestampadd(QUARTER, l, ntz)	max	projection	TIMESTAMP_NTZ arithmetic	kernel	WHOLE	narrow-after-fallback	100	0	101189057	101761050	194260302	195507259
+row	CAST(x AS TINYINT)	count	projection	Floating casts to integral types	kernel	WHOLE	narrow	100	0	38670739	38968762	97465608	97895987
+row	CAST(x AS TINYINT)	max	projection	Floating casts to integral types	kernel	WHOLE	narrow	100	0	24275312	24927946	96767410	97632778
+row	time_from_seconds(f)	count	projection	Time arithmetic	declined	NONE	narrow	0	0	-	-	-	-
+row	time_from_seconds(f)	max	projection	Time arithmetic	declined	NONE	narrow	0	0	-	-	-	-
+row	time_from_micros(s1)	count	projection	Time arithmetic	kernel	WHOLE	narrow	100	0	39271373	39921231	94341236	95237903
+row	time_from_micros(s1)	max	projection	Time arithmetic	kernel	WHOLE	narrow	100	0	24734167	25163465	92539012	93193294

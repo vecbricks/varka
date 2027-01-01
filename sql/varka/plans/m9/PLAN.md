@@ -979,3 +979,17 @@ past tense with what the sweep found, never deleted.
   #2622 back to a `failure`, 20 minutes after the fix had shown it. Closing it: refresh the clone
   when the checker on master changes, and start the child again, since a running one keeps the code
   it loaded.
+* **Temporal kernels that lose to Spark at two 64-bit lanes and do not decline.** In the never-slower
+  gate's run 53061248870 (`VARKA-680.md` 9) an estimate leaves 219 projections slower than Spark at
+  128 bits after row 871, for their kernels' own cost; 138 are temporal, which G7 wants faster or
+  declined. Row 689 owns the 28 that read the session time zone. Milestone 10 plans the speed of the
+  rest (`m10/SCOPE.md` items 101, 131 and 157 and its row 800), and the owner's decision 15 has this
+  milestone decline where two lanes lose, but no row does it for the other 110. Closing it: a row
+  that takes the list from the gate's run after row 871 and declines each on a two-lane host.
+* **The never-slower gate passed a kernel that is fast once and slow most of the time.** *Swept by
+  VARKA-680, parts 680e and 680f.* A row was slow only if both its best and its median were.
+  `atan2(x, x2)` under `count` at 256 bits had a median 27 to 30 times its best in each of three JVMs
+  of that run, and passed. The gate now fails a row by a low median alone (`VARKA-680.md` 3.3, rule
+  9). The sweep found the cause in C2's long first compile of the kernel's loop, which a session with
+  the kernel warm-up off pays (9.1), so the gate now runs with the warm-up on (9.2). No run has shown
+  the row passing yet.
