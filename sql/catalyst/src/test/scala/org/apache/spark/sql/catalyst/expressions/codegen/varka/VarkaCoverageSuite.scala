@@ -2372,7 +2372,8 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
       Row("timestampadd(YEAR, -1, ltzy)", "as ltzy - INTERVAL '12' MONTH",
         domain = Some(ltzyFieldDays)),
       // A calendar step and a field or the date of its result: int and long lanes, 16 and 21 deep.
-      Row("hour(ltzy + INTERVAL '1' MONTH)", "the sum, and hour(ltzy) of it",
+      Row("hour(ltzy + INTERVAL '1' MONTH)", "the sum, and hour(ltzy) of it; under " +
+        "another expression past the chain cap where a long vector has two lanes",
         domain = Some(ltzyFieldDays)),
       Row("CAST(date_trunc('MONTH', ltzy) AS DATE)", "the cut, and the local date of it; past " +
         "the chain cap where a long vector has two lanes", domain = Some(ltzyFieldDays)),

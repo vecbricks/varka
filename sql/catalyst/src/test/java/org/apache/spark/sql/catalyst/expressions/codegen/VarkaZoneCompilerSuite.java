@@ -883,7 +883,10 @@ public final class VarkaZoneCompilerSuite {
       var midnight = new Cast(d, DataTypes.TimestampType, Option.apply(id), EvalMode.ANSI());
       cases.add(new Case(plusMonths(midnight, YM, id), none, false,
           reason.isEmpty() ? null : reason));
-      cases.add(new Case(new Hour(plusMonths(TS, YM, id), Option.apply(id)), none, false, deep));
+      // An hour that is a fraction of a turn is within the cap but for the fixed offset's sums.
+      boolean fits = VarkaMatrixRuns.BASE.clockTurns() && !id.equals("+01:00");
+      cases.add(new Case(new Hour(plusMonths(TS, YM, id), Option.apply(id)), none, false,
+          fits ? null : deep));
     });
     for (Case c : cases) {
       var admission = new VarkaAdmission(c.off(), c.twoLanes());

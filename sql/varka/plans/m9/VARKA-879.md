@@ -78,7 +78,8 @@ of halves and three operations. It would not lift the decline, whose cause at tw
 
 The node is two levels where the divisions are nine to thirteen, so a field of a moved timestamp
 comes under the chain cap of two long lanes, 16: `hour(ts + INTERVAL '1' MONTH)` goes from 23 levels
-to 16 and fuses at 128 bits, on Arm too, where it declined.
+to 16 and fuses at 128 bits, on Arm too, where it declined. Under another expression it is 17 and
+still declines there.
 
 ### 3.4 The option
 
