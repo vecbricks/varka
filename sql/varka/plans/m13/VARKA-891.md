@@ -120,7 +120,7 @@ too, so the tables cannot fill up with leftovers.
 
     ### time-arithmetic/count-outside-the-day
     WHEN a count given to `time_from_millis` is outside the day, the kernel SHALL decline the batch.
-    Checked by: test VarkaEmitterTimeSuite, "..."
+    Checked by: test VarkaTimeConformanceSuite, "..."
 
 (The second check's test is an example; the builder names the real one.)
 
@@ -150,9 +150,10 @@ too, so the tables cannot fill up with leftovers.
       Checked by: ir
 
   `VarkaSpecIrSuite` compiles the row, as a filter where it is a condition, and compares
-  `VarkaVectorIR.canonical` with the text. Row 881's record of the IR is made by the same compile
-  step, so the spec and the record cannot differ while both suites are green. Nobody regenerates
-  this text: who changes a lowering changes the spec by hand first.
+  `VarkaVectorIR.canonical` with the text, under the default options. For `sin(x)` it is the port
+  that an AVX-512 host gets (`VARKA-880.md` 3.5), and the page says so. Row 881's record of the IR
+  is made by the same compile step, so the spec and the record cannot differ while both suites are
+  green. Nobody regenerates this text: who changes a lowering changes the spec by hand first.
 
 **What "fails without it" means.** A tool can see that names match. It cannot see that a test would
 fail if the rule were broken. So a new rule's author shows that once, by a planted fault, and

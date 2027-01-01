@@ -32,9 +32,13 @@ of row 893.
    are not in that file, so the Arm listings are where we learn it.
 5. **A link to a line number goes stale with every edit above it.** 3.3 keeps the text of the line
    too.
-6. **The digests to compare with do not exist yet.** `sql/varka/rows/` is not on master. Part B of
-   row 653 makes it, with one digest a method in a row's `.bytes.json`, at 4 and 16 lanes, and for
-   a condition that of the filter. This row is blocked by it (section 8).
+6. **One SQL, more than one kernel.** A session on AVX2, AVX-512 and Arm emits with different
+   options (`VARKA-880.md` 3.5). For this set two things differ: a long division has another form
+   on AVX2, as in `hour(t)` and `hour(ltzy)`, and `sin(x)` is a port in IR on AVX-512 and a call to
+   the library on the other two. So the class, its digests and for `sin(x)` the IR belong to a
+   host. *The pinned digests are of the default options*: `emitted_bytes.json`, and the
+   `.bytes.json` that part B of row 653 makes of it. A change of the AVX2 form alone moves no row's
+   digest there, only one digest over all rows (`option_arms`). So this row records its own (3.3).
 7. **`loopDense0` does not show null logic.** It runs when a batch has no nulls. For `coalesce(d,
    d2)` and `b AND d < d2` the nulls are the point, and their `loopMasked0` is other code
    (`emitted_bytes.json`). The set is captured with the method that 3.1 names.
@@ -87,9 +91,10 @@ The workflow gets one more input, `set`: `deep` reads `BOOK/deep.tsv`; `try` rea
 place of 880a's single row. `deep` is started by hand, after 882a is merged. A row whose form is
 `predicate` runs with `--filter`. For each row **one** run gives everything: `--links`, the class
 and the marked assembly, by 880a's `--batch`. So a job starts sbt once and 21 kernels' JVMs after
-it. The repeats of `VARKA-880.md` 3.4 are not made again. **Jobs are split by host and never by
-rows**: two jobs draw two CPUs, and one host's listings must share CPU, JDK and commit. If the time
-is too long, the job's limit is raised.
+it. Every run has `--as-session`, so the class and the listing are those of a session on that host.
+The repeats of `VARKA-880.md` 3.4 are not made again. **Jobs are split by host and never by rows**:
+two jobs draw two CPUs, and one host's listings must share CPU, JDK and commit. If the time is too
+long, the job's limit is raised.
 
 The last step of the job runs the converter of 3.3 over what the job made, with `deep --try` after
 a push: it takes the rows that are there and one host, converts them with all checks but that of
@@ -101,15 +106,23 @@ the branch.
 `dev/varka_book.py deep --from <folder of the artifact>` turns a run's output into files that are
 committed:
 
-    BOOK/deep/<slug>/links.json       893's form, once: it does not depend on the host
-    BOOK/deep/<slug>/class.txt        the listing of javap
-    BOOK/deep/<slug>/asm-avx2.json    880's form, one a host: avx2, avx512, arm
-    BOOK/deep/<slug>/asm-avx512.json
-    BOOK/deep/<slug>/asm-arm.json
+    BOOK/deep/<slug>/links-<host>.json   893's form
+    BOOK/deep/<slug>/class-<host>.txt    the listing of javap
+    BOOK/deep/<slug>/asm-<host>.json     880's form
 
-Each JSON file begins with a head: host, width, JDK, commit, command, date, and `kernel`, the
-digests of the row's methods, copied from its `.bytes.json` **as of the commit of the capture**.
-Row 883 compares them with today's.
+`<host>` is `avx512`, `avx2` or `arm`. Where a host's links or class equal those of `avx512`, the
+file is left out and the head of its listing says `"form": "avx512"`.
+
+**`BOOK/deep/<slug>/forms.json` is made from the code and not from a capture.**
+`VarkaBookFormsSuite` (catalyst tests, Java) emits each row of the set under each of the three sets
+of `VarkaBookOptions`, at that host's lanes (8, 16 and 4 of an int), and writes for each the
+canonical IR and one digest a method. The suite fails when a file differs;
+`VARKA_BOOK_FORMS_REGEN=true` writes, as a step of `dev/varka_regen_generated.sh`. It runs where
+`VarkaEmittedBytesSuite` can hold `sin(x)`, on x86 with JDK 25.
+
+Each JSON file of a capture begins with a head: host, width, JDK, commit, command, date, and
+`kernel`, the digests of that host from `forms.json` **as of the commit of the capture**. Row 883
+compares them with today's.
 
 **An emitting line** becomes `{path, member, text, count, line}`. `member` is the method that holds
 it, by `dev/varka_members.py`; `text` is the line without the blanks around it, read from the file
@@ -120,7 +133,12 @@ the commit, so the link never breaks.
 shows the reason.
 
 `deep` without `--try` refuses a folder in which a row, a host's head or a form is missing, so a
-half capture cannot be committed. It also refuses rows of one host with two different heads.
+half capture cannot be committed. It also refuses rows of one host with two different heads, and a
+listing whose class has other digests than `forms.json` gives for that host: then the capture did
+not run what a session runs. *Not known*: whether a kernel emitted for the host's own width has the
+same bytes as one with that lane count forced, which is how `forms.json` is made. 882a's first run
+shows it. If not, the dump prints the digests under the forced count beside its own, and those are
+compared.
 
 ### 3.4 The pages
 
@@ -128,10 +146,14 @@ One page for each row of the set, `expressions/<family>/<slug>-code.html`, below
 881; it has two parts.
 
 **Level 6, the class.** First, in two sentences by rule, which methods exist and which one is hot.
-Then the hot loop's bytecode, **grouped by node**: a heading with the node's text, its part of the
-SQL, and links to the lines of Varka that emit it; below it the instructions. Instructions between
-two nodes stand under "the loop itself". The other methods follow, folded (`<details>`, which works
-without scripts).
+The lanes are written into a class, so hosts of different widths have different ones: the page
+shows that of `avx512`, and the others folded below. Where a host's kernel **computes** in another
+way, `hour(t)`, `hour(ltzy)` and `sin(x)` here, a sentence from `BOOK/forms-why.tsv`, by hand, says
+so and why. `build` finds such a row by itself: the vector operations of its methods, counted by
+name, differ between two hosts. Without a sentence it fails. Then the hot loop's bytecode,
+**grouped by node**: a heading with the node's text, its part of the SQL, and links to the lines of
+Varka that emit it; below it the instructions. Instructions between two nodes stand under "the loop
+itself". The other methods follow, folded (`<details>`, which works without scripts).
 
 **Level 7, the assembly.** For each host: the head in one line (CPU, width, JDK, commit, command);
 which method is shown, and for `loopMasked0` a sentence that it runs when the batch has nulls; the
@@ -143,7 +165,7 @@ Every node has an anchor, `#node-<n>`, in both parts and in the tree of level 5.
 row 889 needs to mark the same part in every form.
 
 `varka_book.py build` makes these pages if the row has records. The entry for level 6 leaves
-`LATER` (`VARKA-881.md` 3.4). Spark's tree and Java, which `links.json` holds, get a folded part of
+`LATER` (`VARKA-881.md` 3.4). Spark's tree and Java, which the links hold, get a folded part of
 their own at the end.
 
 ### 3.5 The goal G2
@@ -175,15 +197,16 @@ steps, pointing or comparison (row 889). No op count changes.
 | file | part | what |
 |---|---|---|
 | `BOOK/deep.tsv` | a | 3.1 |
+| `VarkaBookFormsSuite`; `BOOK/deep/<slug>/forms.json`; `dev/varka_regen_generated.sh`, `dev/varka_regen_inputs.py` | a | 3.3 |
 | `.github/workflows/varka-book-capture.yml` | a | `set` |
 | `dev/varka_book.py` | a | `deep`, in a module of its own, `dev/varka_book_deep.py` |
 | `BOOK/deep/` | b | records |
-| `dev/varka_book_deep.py`, `dev/varka_book.py` | c | 3.4, 3.5 |
+| `dev/varka_book_deep.py`, `dev/varka_book.py`, `BOOK/forms-why.tsv` | c | 3.4, 3.5 |
 | `dev/varka_book_page.py`, `BOOK/hour-t/` | c | deleted |
 
 Hand-kept lists: `sql/varka/.gitattributes` marks `/book/deep/*/*.json` and
-`/book/deep/*/class.txt` as `linguist-generated`, and not the whole folder, since rows 883 and 885
-put files written by hand there. It keeps `class.txt` out of the counted lines (check with `git
+`/book/deep/*/class-*.txt` as `linguist-generated`, and not the whole folder, since rows 883 and
+885 put files written by hand there. It keeps the classes out of the counted lines (check with `git
 check-attr -a`), and part a merges it, before the records come. `dev/.rat-excludes` covers `.json`,
 `.tsv` and `.txt` already; `sql/varka/.agents/tools.md` for the new module and the deleted tool;
 `MAP.md`; the docs job's list of self-tests.
@@ -195,7 +218,11 @@ check-attr -a`), and part a merges it, before the records come. `dev/.rat-exclud
    name: a row missing; a host's head missing; two rows of one host with different CPUs; a row of
    `loopMasked0` captured as `loopDense0`; `--try` on the same folder, which passes with a row
    missing and fails on all else; an emitting line whose text is not in the file at that commit; a
-   `kernel` digest missing.
+   `kernel` digest missing; an AVX2 listing made without `--as-session`.
+
+   `VarkaBookFormsSuite`: for `hour(t)` the digests of `avx2` and `avx512` differ, for `date_add(d,
+   3)` the IR is one; the IR of `sin(x)` under `avx2` holds the call and under `avx512` does not.
+   *Else the three sets are not in the path.*
 2. In the same: a page of a condition shows the filter and not the projection. An instruction
    without a node says "not known". A declined host shows its reason and no empty listing.
 3. In the same: 3.5 fails for a share under the number, for a line that is not needed, and passes
@@ -235,9 +262,8 @@ table of shares, 21 rows by three hosts, and the list of declined pairs. No time
 
 ## 8. Sequencing
 
-Row 882 waits for 881c2 and for 893c, and through them for 880, 891d and milestone 11. **Part B of
-row 653 blocks it**, as it blocks 881b: without the files `.bytes.json` there is no digest for
-`kernel`. If it is not on master, stop and tell the lead.
+Row 882 waits for 881c2 and for 893c, and through them for 880, 891d and milestone 11. Part B of
+row 653 blocks it through 881b. If it is not on master, stop and tell the lead.
 
 **Check again before you start:** (1) the 21 SQL texts are still rows of the coverage view;
 milestone 10 may have added aggregates, and then one `GROUP BY` belongs in the set: tell the lead;
@@ -249,7 +275,7 @@ number.
 
 **Title:** `[VARKA-882] Capture the code of 21 expressions on three hosts`
 **Branch:** `varka-882a-deep-capture`, from `master`
-**Size:** about 650 counted lines: the converter 320, its self-test 230, other 100.
+**Size:** about 850 counted lines: the converter 340, its self-test 250, the suite 150, other 110.
 
 The push starts `try` in the fork, which ends with `deep --try`; that run is the proof that `set`
 and the converter work. The pull request links it.

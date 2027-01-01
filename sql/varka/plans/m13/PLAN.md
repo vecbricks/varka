@@ -270,14 +270,18 @@ there is one piece of code that turns an expression into a page, and the tool sh
 type that Varka has, with fixed names. It passes four gates, each of which can only refuse:
 
 1. *Size*: 1,000 characters, before anything reads it.
-2. *The parser*: Spark's parser for one expression. No subquery, no window, no star.
+2. *The parser*: Spark's parser for one expression. No subquery, no window, no star. *Corrected on
+   1 January 2027*: the parser is not free of work. It builds the value of each literal, and
+   `1E500000000BD` makes it write out 500 million digits. So the tokens are checked first, and the
+   parser has a limit of time (`VARKA-886.md` 2.1). The time zone that a visitor picks must be a
+   name on the JDK's list.
 3. *The allowed list*, **before names are resolved**: every node of the parsed tree must be of a
    kind on a list, and every function name one that `coverage.json` documents. So nothing that runs
    code or reads the system can be named, such as `reflect` or `java_method`, and nothing is found
    by name in a catalog. *A list of names alone would not do*: Spark's grammar lets an expression
    name the function, `IDENTIFIER('ref' || 'lect')(...)`, and the parsed tree then has no name to
-   look at. So an `IDENTIFIER` clause and a parameter marker are refused as kinds. It has to be here
-   and not later, because the analysis itself loads the class that `reflect` names. After the
+   look at. So an `IDENTIFIER` clause and a parameter marker are refused as kinds. It has to be
+   here and not later, because the analysis itself loads the class that `reflect` names. After the
    analysis every class of the tree is held against the list once more, and the count of nodes
    against a limit.
 4. *Varka's own limits*: a kernel too large declines, as it does today.

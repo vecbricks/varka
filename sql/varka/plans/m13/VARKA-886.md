@@ -15,10 +15,15 @@ the reason for the fallback, behind the gates of 2.8, and answers in their fixed
 
 ## 2. The admission check, done
 
-1. **The parse step runs nothing.** `CatalystSqlParser.parseExpression` (used by
-   `VarkaSqlResolve.parse`, `:76`) gives a tree with `UnresolvedFunction` and
-   `UnresolvedAttribute`. Names are looked up in the next call, `resolve`, by `SimpleAnalyzer`. So
-   a gate fits between the two, where `PLAN.md` 2.8 wants it.
+1. **The parse step looks up no name, but it works on the text's values.**
+   `CatalystSqlParser.parseExpression` (used by `VarkaSqlResolve.parse`, `:76`) gives a tree with
+   `UnresolvedFunction` and `UnresolvedAttribute`. Names are looked up in the next call, `resolve`,
+   by `SimpleAnalyzer`. So a gate fits between the two, where `PLAN.md` 2.8 wants it. *But
+   `AstBuilder` builds the value of each literal while it parses.* `1E500000000BD` is 13
+   characters: `visitBigDecimalLiteral` (`:5366`) makes a `Decimal` of it, and `Decimal.set` calls
+   `setScale(0)` on a negative scale before it checks the precision, which writes out 500 million
+   digits. So the tokens are checked before the parser runs (3.2), and section 2.1 lists what else
+   is evaluated there.
 2. **An `IDENTIFIER` clause has a kind of its own.** `IDENTIFIER(...)` becomes
    `ExpressionWithUnresolvedIdentifier` (`AstBuilder.scala:4705`), a function named by it goes
    through `withFuncIdentClause` (`:4709`), and parameters through `visitNamedParameterLiteral` and
@@ -37,8 +42,26 @@ the reason for the fallback, behind the gates of 2.8, and answers in their fixed
 7. **The hot run makes its own rows**, without regard to domains (`VarkaEmitDump.runHot`): SMALLINT
    and TINYINT columns are skipped, and an INT holds 18,000 and up. For a typed expression that is
    not enough (3.4).
-8. **javap is a program of its own.** 2.8 allows the sandbox's JVM to start none. `links.json` has
+8. **javap is a program of its own.** 2.8 allows the sandbox's JVM to start none. The links hold
    the instructions of the class without it (893, 3.4).
+
+### 2.1 What `AstBuilder` evaluates while it parses
+
+Read at `d900de4e1a4`; each has its answer in 3.2.
+
+| construct | what runs | what bounds it |
+|---|---|---|
+| `1E9BD`, `1.5BD`, `1.5`, a whole number past BIGINT (`:5262` to `:5289`, `:5366`) | `BigDecimal`, then `Decimal.set`, which expands a negative scale | the digits and the exponent of a token, gate 2 |
+| `1E9`, `1D`, `1F`, `1L`, `1S`, `1Y` (`numericLiteral`, `:5297`) | `BigDecimal`, two comparisons, the conversion. The error text of a value out of range prints both limits, 309 digits each for DOUBLE | the same; a message is cut at 2,000 characters |
+| `DATE`, `TIME`, `TIMESTAMP...`, `X`, `INTERVAL` before a text (`visitTypeConstructor`, `:5099`) | one pass over the text; the session's zone is read. **`'now'`, `'today'`, `'tomorrow'` and `'yesterday'` give the clock's value** | the text's length; the four words are refused, since an answer is kept (`PLAN.md` 2.8) |
+| `INTERVAL 1 DAY 2 HOURS`, `INTERVAL '1-2' YEAR TO MONTH` (`:5567` to `:5750`) | the units are joined to a text, which is parsed once; an overflow raises | the length |
+| strings, also two beside each other (`:5382`) | escapes and joining | the length: no text grows |
+| a type's numbers, `DECIMAL(99999999999, 0)` | `toInt`, which raises a `NumberFormatException` and no `ParseException` | any exception of the parser is a refusal |
+| `a AND b AND ...` (`visitLogicalBinary`, `:3779`) | a loop that collects, then a balanced tree | no deep recursion |
+| `1 + 1 + ...`, `- - 1`, brackets, calls in calls | one recursion a level, in the parser and in `AstBuilder`; 1,000 characters make about 500 levels | the 16 MB stack |
+
+*Not known*: how long the parser takes on deep brackets, which it may have to try in several ways.
+So the parser also gets a limit of time.
 
 ## 3. The design
 
@@ -59,10 +82,20 @@ refusal with its number and a sentence, or passes.
 
 1. **Size**: 1,000 characters, checked by the server, by `varka_explain.py` and here, before the
    text is read by anything else.
-2. **The parser.** First Spark's lexer alone: the word `IDENTIFIER` before a bracket, a parameter
-   marker and a second statement are refused here, whatever the parser would make of them. Then the
-   parser, in a thread with a stack of 16 MB. A `StackOverflowError` from many brackets is a
-   refusal and does not end the process without an answer.
+2. **The parser**, in two steps. *First Spark's lexer alone.* Each token must be of a kind on the
+   list `tokens`; so the word `IDENTIFIER`, a parameter marker, a second statement and `SELECT` are
+   refused here, whatever the parser would make of them. A token that is a number has at most 40
+   digits before its exponent and an exponent of at most three digits: every DOUBLE and every
+   DECIMAL(38) can still be written. A text after `DATE` or `TIMESTAMP...` may not be one of the
+   four words of 2.1, in any case and with blanks around it. *Then the parser*, in a thread with a
+   stack of 16 MB, and with it the analysis. Any exception and a `StackOverflowError` are refusals.
+   If the two are not done after 5 seconds, the process writes `refused` with gate 2 and halts,
+   since Java cannot stop a thread.
+
+   **The zone is a visitor's input too.** Before any code reads it: at most 64 characters, and
+   exactly a name of `ZoneId.getAvailableZoneIds()`. An offset such as `+05:45` is refused.
+   `varka_explain.py` checks the length, and the gate checks the name, before it is set in the
+   session.
 3. **The allowed list, before names are looked up.** The walk visits every node of the parsed tree,
    children and inner plans. Each must be of a class on the list `kinds`. Each `UnresolvedFunction`
    must have a name of one part on the list `functions`, no `DISTINCT`, no filter, no order. Each
@@ -71,17 +104,18 @@ refusal with its number and a sentence, or passes.
 4. **Varka's own limits**, as today.
 
 **The lists are made from the rows and not typed.** `VarkaExpressionGateSuite` parses and analyzes
-every row of `coverage.json` and collects the three lists; `BOOK/allowed.json` holds them, and the
-suite fails if it differs. `VARKA_ALLOWED_REGEN=true` writes it, as a step of
-`dev/varka_regen_generated.sh`. So a new function is allowed when its row is there. *The danger of
-a made list is that it grows without anybody looking.* So a second list, `never`, is written by
-hand in the suite and may not meet the first three: whatever runs code, reads the system, sleeps,
-makes large values, asks for a user or a catalog, and every subquery, window, star, lambda,
-parameter and `IDENTIFIER` kind.
+every row of `coverage.json` and collects the four lists, `tokens`, `kinds`, `functions` and
+`analyzed`; `BOOK/allowed.json` holds them, and the suite fails if it differs.
+`VARKA_ALLOWED_REGEN=true` writes it, as a step of `dev/varka_regen_generated.sh`. So a new
+function is allowed when its row is there. *The danger of a made list is that it grows without
+anybody looking.* So a fifth list, `never`, is written by hand in the suite and may not meet the
+four: whatever runs code, reads the system, sleeps, makes large values, asks for a user or a
+catalog, and every subquery, window, star, lambda, parameter and `IDENTIFIER` kind.
 
 **Off switch.** `varka_playground.py --no-gates` passes `--no-gates` when it starts the other two.
 Only an argument of a start does it; the question's shape has no field for it, and an unknown field
-is refused. With it, gate 1 is off too, and the page shows that the gates are off.
+is refused. With it all four gates are off, but the zone is still checked, and the page shows that
+the gates are off.
 
 ### 3.3 The answer
 
@@ -112,6 +146,9 @@ run; the answer's parts into a file in a folder of its own. HotSpot's listing go
 output, which `varka_explain.py` keeps in a second file. It calls `dev/varka_asm_marks.py` as a
 module, puts the answer together and removes the folder.
 
+- **The form is the one that a session on this machine runs**: the options come from
+  `VarkaBookOptions.forHost()` (`VARKA-880.md` 3.5), not from `VarkaEmitOptions.DEFAULTS`. Else an
+  AVX2 machine would show a division and a `sin(x)` that no session there uses.
 - **Rows for the run.** It tries three fills of the columns, and takes the first with which the
   kernel does not decline: small numbers around zero, 1 to 12 among them; today's; a fixed value of
   each type. SMALLINT and TINYINT are filled at their width, which the tool must learn. If all
@@ -135,14 +172,15 @@ module, puts the answer together and removes the folder.
 - One question at a time; a new one ends the one before. No limit on time, as `PLAN.md` 2.5 says;
   the page shows the seconds and a button that stops it.
 
-**The page** `play/typed.html`: a field, the box for a filter, the box for nulls, and the zone. If
-the text is a recorded row, by `expressions/index.json` (881), it offers that page. An answer is
-drawn by `BOOK/style/render.js`: it turns `play` into a tree of plain objects (tag, class, text,
-children), and a few lines turn those into elements with `createElement` and `textContent`. No text
-is ever read as HTML. After that row 889's script works on it as on any page.
+**The page** `play/typed.html`: a field, the box for a filter, the box for nulls, and a list of
+zones, filled from a file that `build` writes. If the text is a recorded row, by
+`expressions/index.json` (881), it offers that page. An answer is drawn by `BOOK/style/render.js`:
+it turns `play` into a tree of plain objects (tag, class, text, children), and a few lines turn
+those into elements with `createElement` and `textContent`. No text is ever read as HTML. After
+that row 889's script works on it as on any page.
 
 *Why a second renderer*: 2.8 wants data from the service and no HTML, and the book must read
-without scripts. Test 5 keeps the two equal.
+without scripts. Test 7 keeps the two equal.
 
 ### 3.6 What is deliberately unchanged
 
@@ -154,6 +192,7 @@ ways. No emitted byte, no op count. No address on the internet, no sandbox, no q
 | file | part | what |
 |---|---|---|
 | `TC/VarkaExpressionGate.java`, `VarkaExpressionGateSuite`, `BOOK/allowed.json` | a | 3.2 |
+| `VarkaSqlResolve.scala` (catalyst tests) | a | `resolveAsWritten` and `resolve` take an `Analyzer`, `SimpleAnalyzer` unless given |
 | `TC/VarkaExplain.java`, `dev/varka_explain.py`, `BOOK/answer.schema.md` | b | 3.3, 3.4 |
 | `dev/varka_playground.py`, `BOOK/style/render.js`, the page | c | 3.5 |
 
@@ -171,23 +210,36 @@ Hand-kept lists: `sql/varka/.agents/tools.md`; `dev/varka_regen_generated.sh` an
    `(SELECT 1)`, `EXISTS (SELECT 1)`, `sum(i) OVER ()`, `count(*)`, `transform(array(i), x -> x)`,
    `current_user()`, `input_file_name()`, `repeat('a', 1000000000)`, 1,001 characters. 490 pairs of
    brackets around `d` are either answered or refused, and never end the process. *How "before" is
-   shown*: the suite passes a function registry that records each look-up, and it must be empty.
-2. In the same: a planted function in a row's SQL moves `allowed.json` and fails; `reflect` put
+   shown*: `SimpleAnalyzer` is an object fixed to `FunctionRegistry.builtin` (`Analyzer.scala:76`),
+   so a registry cannot be planted in it. The suite makes an `Analyzer` of its own over a catalog
+   whose registry writes down each look-up and hands it to the builtin one, and passes it to the
+   changed `VarkaSqlResolve`. For a refused text the list must be empty. *And it must hold `hour`
+   after `hour(t)`*, or the recorder is not in the path.
+2. **Work in the parser**, in the same suite: `1E500000000BD`, `1E-500000000BD`, `1E500000000`,
+   `1E500000000D`, `1E1000BD`, 41 digits, `DECIMAL(99999999999, 0)` in a cast, `DATE'now'`,
+   `TIMESTAMP 'today'`: each is refused by gate 2, and all but the cast before the parser, which a
+   counter in the gate shows. `1.7976931348623157E308`, `4.9E-324` and 38 digits pass. Then 490
+   pairs of brackets, 240 calls in each other, 330 terms of `+`, 160 of `AND`, and 900 characters
+   of `INTERVAL` units: an answer or a refusal within 10 seconds under a heap of 512 MB. *Planted:*
+   the check of the exponent taken out; the first input must then fail the test by memory or time.
+3. In the same, the zone: `Europe/Podgorica` passes; 65 characters, `+05:45`, `../etc/passwd` and a
+   name in wrong case are refused before the session's setting is touched.
+4. In the same: a planted function in a row's SQL moves `allowed.json` and fails; `reflect` put
    into the list by hand fails against `never`.
-3. `varka_explain.py --self-test`, without a JVM: a question with an unknown field, with `no_gates`
+5. `varka_explain.py --self-test`, without a JVM: a question with an unknown field, with `no_gates`
    in it, of the wrong version, or cut off gives `refused`; a JVM that ends early gives `failed`;
    an answer never holds a path of the machine.
-4. `VarkaExplainSuite` (catalyst, Java): for `hour(t)`, a condition, a decimal, a fallback
+6. `VarkaExplainSuite` (catalyst, Java): for `hour(t)`, a condition, a decimal, a fallback
    (`upper('a')` is refused, `i % i2` falls back if it still does) and an expression with TINYINT:
    the parts are there, and `play` of `hour(t)` equals the recorded one but for the host's part.
    *It fails if the tool and the book describe one kernel in two ways.*
-5. `node --test`: for each of the 21 recorded rows and one host, `build` also writes the row's data
+7. `node --test`: for each of the 21 recorded rows and one host, `build` also writes the row's data
    in the form `play`, and `render.js` over it gives the same tree of tags, classes and texts as
    the page that `varka_book_play.py` wrote from the same host alone, read by Python's
    `html.parser`. And an expression with `<img onerror=...>` in a message stays one text.
-6. `varka_playground.py --self-test`, over the loopback address: a foreign `Origin`, a foreign
+8. `varka_playground.py --self-test`, over the loopback address: a foreign `Origin`, a foreign
    `Host`, another content type and `GET /explain` are refused; a path with `..` gives no file.
-7. By hand, in the pull request: ten expressions typed on the laptop's page by the lead, with the
+9. By hand, in the pull request: ten expressions typed on the laptop's page by the lead, with the
    seconds. A builder cannot run it there (no Java on the laptop), so the numbers of section 6 come
    from a runner.
 
@@ -209,8 +261,9 @@ hot run in it, and the peak memory of the process. Row 894 sets its limits from 
 1. *A way past gate 3.* The list of names and kinds is the first wall. On a reader's machine the
    reader asks the questions; for strangers row 894 adds the sandbox. A found way is a test here
    first.
-2. *Spark adds a kind that evaluates while parsing.* The suite's hook on the registry does not see
-   that. The sync with Spark reruns test 1, and row 894's sandbox stands behind it.
+2. *Spark adds a construct that does much work while parsing.* The list `tokens` refuses a new
+   keyword until a row uses it; a new rule over old tokens is not seen. 2.1 is read again at each
+   sync with Spark, and row 894's sandbox must hold without any gate.
 3. *The reader needs the whole source tree and a build.* True, and said in the docs. If row 864's
    archive is there, a later change may put the tool into it; not here.
 4. *`play` grows* with each wish of the page. Its version is in the answer, and the page refuses
@@ -223,14 +276,14 @@ if the comparison is to work for typed expressions: with one host there is only 
 with.
 
 **Check again before you start:** (1) `VarkaSqlResolve` still parses and resolves in two calls; (2)
-the three places of `AstBuilder` in section 2; (3) what the position flag and the print command are
-called on the JDK of that day; (4) milestone 11: where the recorders of 893 went; (5) milestone
+the places of `AstBuilder` in sections 2 and 2.1; (3) what the position flag and the print command
+are called on the JDK of that day; (4) milestone 11: where the recorders of 893 went; (5) milestone
 10's aggregates: if `coverage.json` has rows with `sum`, the lists allow aggregates, and the table
 needs groups: tell the lead.
 
 | part | title and branch | size, counted lines |
 | :--- | :--- | ---: |
-| a | `[VARKA-886] Refuse what the playground must not parse or resolve`; `varka-886a-gates`, from `master` | 600 |
+| a | `[VARKA-886] Refuse what the playground must not parse or resolve`; `varka-886a-gates`, from `master` | 800 |
 | b | `[VARKA-886] Answer one typed expression with its forms, in one process`; `varka-886b-explain`, from `master` after 886a merged | 900 |
 | c | `[VARKA-886] Serve the playground on the reader's own machine`; `varka-886c-local-server`, from `master` after 886b merged | 800 |
 

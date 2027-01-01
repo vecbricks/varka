@@ -48,19 +48,28 @@ approved the visual language.
    `-XX:+UnlockDiagnosticVMOptions`; `--jvm-arg=-XX:+DebugNonSafepoints` can be added today. It
    prints counts of mnemonics only. Three limits matter here. It prints `loopDense0` alone
    (`:207`), which a batch with nulls may never enter: at 16 lanes `loopMasked0` differs from it in
-   15 of the 21 rows of the deep set (`emitted_bytes.json`). Its report goes to stdout and the
-   listing of javap too, so the `--asm` log holds neither. And its rows are made without regard to
-   the domain: an INT column holds 18,000 and up (`VarkaEmitDump.runHot`), so the month of
-   `make_date(2021, i, 1)` is never valid.
-5. **Hosts.** The `varka-asm` job of `.github/workflows/build_and_test.yml` builds the disassembler
+   15 of the 21 rows of the deep set (`emitted_bytes.json`). With `--asm` the log holds sbt's
+   output, the report and its line map among it (`:213` to `:221`), mixed with HotSpot's listing;
+   the script filters the report out of it to stdout, and javap's listing goes to stdout alone. So
+   the three are not apart in files. And its rows are made without regard to the domain: an INT
+   column holds 18,000 and up (`VarkaEmitDump.runHot`), so the month of `make_date(2021, i, 1)` is
+   never valid.
+5. **The dump does not emit what a session runs on every host.** It starts from
+   `VarkaEmitOptions.DEFAULTS` (`VarkaEmitDump.java:180`), which knows no level of `UseAVX`. A
+   session asks the host (`VarkaSessionEmit.USE_AVX_FROM_HOST`): an AVX2 host with vectors of 256
+   bits gets level 2, and then a long division takes another form, and `sin` and `cos` stay calls
+   (`VarkaMathCompiler.intelSinCosPays`); an AVX-512 or Arm host gets level 3. And `sin` is a port
+   in IR only on x86 with JDK 25 and a probe that agrees (`VarkaMathPort.java:2436`). So today's
+   `--asm` on an AVX2 machine shows a `hour(t)` that no session there runs.
+6. **Hosts.** The `varka-asm` job of `.github/workflows/build_and_test.yml` builds the disassembler
    with `dev/varka_hsdis_build.sh`, for x86-64 and for Arm. `ubuntu-24.04-arm` is an Arm runner
    that `varka-canary.yml` uses. On x86 a runner's CPU is drawn by chance: an EPYC 7763 has AVX2,
    an EPYC 9V45 has AVX-512 (`dev/varka_cpu_class.py`).
-6. **`WALKTHROUGH.md` is stale.** Its section 2 shows a Scala arm with `narrowed(...)`. The arm is
+7. **`WALKTHROUGH.md` is stale.** Its section 2 shows a Scala arm with `narrowed(...)`. The arm is
    Java now: `"getHoursOfTime"` at `VarkaTimeCompiler.java:1191` calls `hourOf` (`:455`), which
    builds `new NarrowLane(new ConstDivide(...))`. The IR line it prints is still what that code
    builds; its method table and its assembly were not run again.
-7. **What is known of `hour(t)` is committed.** Five proved statements for `hour(t)` and
+8. **What is known of `hour(t)` is committed.** Five proved statements for `hour(t)` and
    `minute(t)` in `sql/varka/proofs/refinement.smt2`; its bytes in `emitted_bytes.json`; its
    refusals at 128 bits on x86 in `width_audit.json`; its times in
    `sql/varka/bench/benchmarks/TimeSurface-*` and `sql/catalyst/benchmarks/VarkaTimeBenchmark-*`.
@@ -180,6 +189,20 @@ The AVX2 and the AVX-512 listing come from two draws, and any CPU with AVX-512 w
 second; the run fails early if `expected-cpu` is given and another CPU came. An AVX2 listing from a
 narrowed AVX-512 host is not taken: its registers and instructions differ.
 
+**Every capture shows what a session on that host runs.** `TC/VarkaBookOptions.java` has three
+named sets and `forHost()`, which picks one:
+
+| name | over the defaults | why |
+| :--- | :--- | :--- |
+| `avx2` | `useAVX=2` | the division without converts; `sin` is a call |
+| `avx512` | `useAVX=3` | `sin` is Intel's port in IR, by the default `mathPortSin=true` |
+| `arm` | `useAVX=3`, `mathPortSin=false`, `mathPortCos=false` | on Arm the compiler keeps the call whatever the flag says; the flag makes the same true when the set is emitted on x86 |
+
+`dev/varka_emit.sh --as-session` takes `forHost()`, and the capture always gives it; the head of a
+listing has the name. An x86 host with AVX2 and 128-bit vectors is refused, since a session there
+takes a fourth form that no page shows. A suite in `sql/core`, `VarkaBookOptionsSuite`, plants the
+three hosts as `VarkaSessionEmit`'s own tests do and requires the same level.
+
 `VarkaEmitDump` gets one more report line, `catalyst:`, the resolved tree of each entry. It is in
 880a, so that every capture has it.
 
@@ -223,9 +246,9 @@ that the owner picked.
 ### 3.8 What is deliberately unchanged
 
 The emitter, every emitted byte and every option. `dev/varka_emit.sh --asm` without the new
-argument prints what it prints today. The public site is not touched: the lead publishes, after the
-owner's word. `WALKTHROUGH.md` is corrected where it is stale and otherwise kept; row 885 decides
-its future. No op count changes.
+arguments prints what it prints today. The public site is not touched: the lead publishes, after
+the owner's word. `WALKTHROUGH.md` is corrected where it is stale and otherwise kept; row 885
+decides its future. No op count changes.
 
 ## 4. Files
 
@@ -238,7 +261,8 @@ its future. No op count changes.
 | `sql/varka/plans/m13/results/VARKA-880-*` | b | the JSON files, the listings of the class and a provenance file |
 | `sql/varka/book/` | c | 3.6 |
 | `dev/varka_book_page.py` | c | 3.6, with `--self-test` and `--help` |
-| `TC/VarkaEmitDump.java`, and the `keep` pattern of `dev/varka_emit.sh` | a | the line `catalyst:`, `--int-range`, `--decline-ok` |
+| `TC/VarkaEmitDump.java`, and the `keep` pattern of `dev/varka_emit.sh` | a | the line `catalyst:`, `--int-range`, `--decline-ok`, `--as-session` |
+| `TC/VarkaBookOptions.java`; `VarkaBookOptionsSuite` (sql/core tests, Java) | a | 3.5 |
 | `sql/varka/WALKTHROUGH.md` | c | section 2's code, the method table, the assembly |
 
 Hand-kept lists: a bullet for each new tool in `sql/varka/.agents/tools.md`; `sql/varka/book/` in
@@ -309,13 +333,14 @@ them.
 
 **Title:** `[VARKA-880] Capture how SIMD instructions lead to IR nodes`
 **Branch:** `varka-880a-asm-marks`, from `master`
-**Size:** about 900 counted lines: tool 360, self-test and excerpts 230, workflow 130, other 180.
+**Size:** about 980 counted lines: tool 360, self-test and excerpts 230, workflow 130, the options and their suite 90, other 170.
 
 1. The workflow with the flag, and the line `catalyst:`. The lead pushes the branch; the push
    starts the run for `hour(t)` on two hosts.
 2. The tool and its self-test, on excerpts of that log.
-3. `--marks`, the pairs of 3.2, the hand-kept lists. If the part passes 1,000 lines, `--method`,
-   `--int-range` and `--batch` go first, in a pull request of their own.
+3. `--marks`, the pairs of 3.2, the hand-kept lists. This is near the cap of 1,000. If the part
+   passes it, `--method`, `--int-range`, `--batch` and `--as-session` with its suite go first, in a
+   pull request of their own.
 
 ### 8.2 Part 880b: the measurement
 

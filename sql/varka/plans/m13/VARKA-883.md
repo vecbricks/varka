@@ -34,8 +34,10 @@ to fail on a planted change.
    of them changed `emitted_bytes.json`. I compared the 21 rows of the deep set before and after
    each of the 61: six merges moved one of them, one row each (`sin(x)` three times, `hour(ltzy)`,
    `add_months(d, i)`, `date_add(d, 3)`). Emitting lines move more often and were not counted: 131
-   merges touched the emitter's folder, 28 of them `VarkaVectorWalk.java`.
-7. **The digests are not there yet.** `sql/varka/rows/` comes with part B of row 653.
+   merges touched the emitter's folder, 28 of them `VarkaVectorWalk.java`. The file has the form of
+   the default options alone, so moves of a form that only AVX2 hosts run are not in this count.
+7. **The digests come with row 882**: `forms.json`, one set a host. The `.bytes.json` of a row,
+   which 3.4 needs, comes with part B of row 653.
 8. **The docs job** may take 10 minutes (`timeout-minutes`) and took 46 seconds in the median in
    October (`sql/varka/ci/step-budget.tsv`), so there is room.
 
@@ -50,7 +52,7 @@ the command or the file that ends it, and exits 1 if there is one.
 | :--- | :--- | :--- |
 | `link` | each link between pages and each anchor, in the built pages | page, link |
 | `outside` | each link out: its host is on the list in `varka_book.py`; if it points into this repository, `git cat-file -e <commit>:<path>` finds it and the file has that line | page, link |
-| `kernel` | the digests in a deep record's head, with the row's `.bytes.json` of today | the row; `mark-old --all-moved` (3.2) |
+| `kernel` | for each host, the digests in a deep record's head, with the row's `forms.json` of today (`VARKA-882.md` 3.3) | the row; `mark-old --all-moved` (3.2) |
 | `line` | each emitting line: `text` still stands in `member` of `path` today, in any overload, `count` times | the row, path, member, text; the same command |
 | `looked` | each text and figure by hand: the digests of what it speaks of (3.3) | the file, what changed, the command |
 | `old` | no row is marked old (3.2) whose record fits again | the mark |
@@ -67,8 +69,8 @@ and `line` pass, and its page says at the top of levels 6 and 7: "This is the co
 The kernel has changed since."
 
 **Who writes it.** `dev/varka_book.py mark-old --all-moved` compares every deep record and writes
-or removes the files, without a JVM. Who moves a kernel must regenerate `emitted_bytes.json`
-already, so `dev/varka_regen_generated.sh` calls the command as its last step, and
+or removes the files, without a JVM. Who moves a kernel must regenerate `emitted_bytes.json` and
+`forms.json` already, so `dev/varka_regen_generated.sh` calls the command as its last step, and
 `varka-regenerate.yml` brings the files back in its patch. **So a moved kernel needs no step of its
 own.** A moved source line without a moved byte needs no regeneration. There the pre-commit hook
 (`dev/varka_precommit.sh`) runs `check --only line`, which reads the records and the staged files,
@@ -159,10 +161,10 @@ and takes it back:
 1. `link`: a page deleted after the build; an anchor renamed.
 2. `outside`: a path that the commit does not have; a line past the end of the file; a host that is
    not on the list.
-3. `kernel`: one digest of a method changed in `.bytes.json`. Then `mark-old --all-moved`: no
-   finding, the page has its sentence, and `build --public` refuses. The digest put back: a
-   finding, `old`, and the command removes the mark. Two rows marked on two branches of the scratch
-   repository: git merges them without a conflict.
+3. `kernel`: one digest of a method changed in `forms.json`, for `avx2` alone: the finding names
+   that host. Then `mark-old --all-moved`: no finding, the page has its sentence, and `build
+   --public` refuses. The digest put back: a finding, `old`, and the command removes the mark. Two
+   rows marked on two branches of the scratch repository: git merges them without a conflict.
 4. `line`: the emitting line's text changed in the source; the line moved to another member. *And
    no finding* when ten lines are added above it: a check that fails on each edit would be switched
    off.
@@ -209,13 +211,13 @@ many of those needed a change of the text. It tells whether the questions are wo
 ## 8. Sequencing
 
 Row 883 waits for 881 and 882, and is blocked with them by part B of row 653, whose `.bytes.json`
-the check `kernel` reads. It does not wait for 884 or 885 (3.3).
+3.4 reads. It does not wait for 884 or 885 (3.3).
 
 **Check again before you start:** (1) `dev/varka_members.py` still reads the Java that milestone 11
-wrote, records and switches among it: run it on the files that `links.json` names; (2) where the
+wrote, records and switches among it: run it on the files that the deep records name; (2) where the
 digests of a row are after row 653; (3) which suites fail for a changed IR or domain, by section 2,
 point 1; (4) `class_digests.tsv` of row 827: if it holds the coverage rows with their line numbers,
-it may serve `kernel` better than `.bytes.json`.
+it may serve `kernel` better than `forms.json`.
 
 ### 8.1 Part 883a: links and captured code
 

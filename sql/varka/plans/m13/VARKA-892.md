@@ -25,22 +25,34 @@ every later change.
    AND q, p, q)` in the same way. I checked both over the nine pairs of TRUE, FALSE and null by
    hand.
 3. **An old lowering that can be better.** `hour(t)` divides the nanoseconds of the day by
-   3,600,000,000,000. `hourOf` (`CG/VarkaTimeCompiler.java:455`) builds `ConstDivide` with the day
-   as its bound, so the emitter knows that the dividend is below 86,400,000,000,000. Both long-lane
-   forms of `CG/varka/VarkaDivisionLowering.java` divide in double lanes, by a real division.
+   3,600,000,000,000. `hourOf` (`CG/VarkaTimeCompiler.java:455`) builds `ConstDivide` with that
+   divisor. Both long-lane forms of `CG/varka/VarkaDivisionLowering.java` divide in double lanes,
+   by a real division.
 4. **A division is the slow instruction of that loop.** For the calendar's divisors the
    multiplication by the reciprocal was faster than the true division (`m5/VARKA-88.md`, the table
-   in its 6.2), but not always exact. For the long lane it was never built: "the probe multiplies
-   by a precomputed reciprocal where this divides" (`VarkaDivisionLowering.java`, above
-   `emitMagicDivide`).
-5. **Here the multiplication is exact.** Let `c` be the double nearest to `1/D`. For whole `v`
-   below 2^53 the rounded product `v * c` never falls when `v` grows. So its whole part is right
-   for all `v` of the day if it is right at each multiple of `D` and just below it. I swept both in
-   Python for every multiple within a day: The sweep: `floor(float(k*D) * c) == k`, if `k*D` is
-   below the day, and `floor(float(k*D - 1) * c) == k - 1`, for `k` from 1. Python's float is a
-   Java double. None was wrong: 24 multiples for the hour (`D` is 3,600,000,000,000), 1,440 for the
-   minute (60,000,000,000), 86,400 for the second (1,000,000,000).
-6. **The two are of different kinds**, as G8 asks: the first adds rows, the second moves bytes and
+   in its 6.2), but not always exact. For the long lane half of it exists and is never reached:
+   `emitDoubleConvert` (`VarkaDivisionLowering.java:528`) multiplies under `Division.DOUBLE_RECIP`
+   on either lane, but `emitConstDivide` always hands it `DOUBLE_DIV`. The form without converts,
+   `emitMagicDivide`, can only divide.
+5. **For this divisor the multiplication is exact for every dividend that the node allows.** `D` is
+   3,600,000,000,000 and `c` the double nearest to `1/D`. `ConstDivide` takes no bound over 2^52
+   (`VarkaDivisionNodes.java`, `EXACT_DIVIDEND_BOUND`). For whole `v` below 2^53 the rounded
+   product `v * c` never falls when `v` grows. So its whole part is right for all `v` if it is
+   right at each multiple of `D` and just below it. I swept both in Python, whose float is a Java
+   double, for all 1,250 multiples below 2^52, and the same with a minus sign: none was wrong. Both
+   forms cut toward zero, as Java's division does, and rounding is the same for `v` and `-v`.
+6. **The form may depend on the divisor and not on the bound.** The bound is left out of the shape
+   key on purpose, as it "changes no emitted byte" (`VarkaDivisionNodes.java:86`). A form chosen by
+   it would let two kernels with different bytes share one key. The divisor is in the key. *So the
+   sweep of point 5 had to cover 2^52 and not a day.*
+7. **`hour(t)` is not alone with this divisor.** `time_diff('HOUR', t, t2)` divides a difference,
+   which may be negative (`VarkaTimeCompiler.java:1162`), and `time_trunc('HOUR', t)` divides too
+   (`:1179`). `hour(ntz)`, `hour(ltzy)` and the intervals divide microseconds by 3,600,000,000 and
+   keep their form. Six rows of `coverage.json` have the divisor: `hour(t)`, `hour(t) + 1`,
+   `hour(t) = 12`, `time_diff('HOUR', t, t2)`, `ltzy - CAST(hour(t) - 12 AS INTERVAL MONTH)` and
+   `timestampadd(MONTH, hour(t) - 12, ltzy)`. `time_trunc` has rows for other units alone. I found
+   them by their SQL; the builder holds the list against the bytes that move.
+8. **The two are of different kinds**, as G8 asks: the first adds rows, the second moves bytes and
    no answer.
 
 ## 3. The design
@@ -91,37 +103,53 @@ functions. Waiting rows: `greatest(b, b2)`, `least(b, b2)`, `greatest(b, d < d2,
 b2) = b`.
 
 **For the builder of 892b**: an arm for `Greatest` and `Least` of BOOLEAN beside that of `Coalesce`
-in `VarkaConditionCompiler` (`:991`), and the two places of `:122` to `:126` that leave boolean
-choices to the conditions. The family switch is the predicates'. The arguments are compiled once,
-and `OR` and the choice share their nodes.
+in `VarkaConditionCompiler` (`:991`). Today `VarkaNodeCompiler.arithmeticArm` (`:646`) claims both
+for every type, and `foldPick` then declines a boolean. It gets a case before them that gives
+`null` for BOOLEAN, as `VarkaConditionCompiler.arm` does for `CaseWhen` and `Coalesce` (`:125`).
+The family switch is the predicates'. The arguments are compiled once, and `OR` and the choice
+share their nodes.
 
 ### 3.3 The second change: the hour by a multiplication
 
 Family "Time arithmetic". The spec text, under "Added":
 
     ### time-arithmetic/hour-without-division
-    WHEN the hour is taken from a TIME, the kernel SHALL compute it without a division instruction.
+    WHEN a count of nanoseconds is divided into hours, the kernel SHALL compute the quotient
+    without a division instruction.
+    Rows: the six of section 2, point 7, one a line
 
     ### time-arithmetic/hour-is-exact
-    The hour SHALL be the whole part of the exact quotient, for every count of the day.
+    The quotient SHALL be the whole part of the exact one, cut toward zero, for every count that
+    the division takes, negative ones too.
 
-    ### time-arithmetic/other-dividends-keep-their-form
-    WHEN the dividend is not known to lie within a day, or the pair of bound and divisor was not
-    proved, the kernel SHALL divide as before.
+    ### time-arithmetic/other-divisors-keep-their-form
+    WHEN the divisor was not proved for the multiplication, the kernel SHALL divide as before.
 
-The row is `hour(t)` alone. `minute(t)` and `second(t)` divide a second time, for the remainder by
-sixty (`remainderOfSixty`), and `hour(ntz)` first takes the time of day by a division. They keep
-their form here; if the hour gets faster, 892d files them as a task.
+`Rows:` names the six of section 2, point 7. `minute(t)` and `second(t)` divide a second time, for
+the remainder by sixty (`remainderOfSixty`), and `hour(ntz)` first takes the time of day by a
+division. They keep their form here; if the hour gets faster, 892d files them as a task.
 
-**For the builder of 892c**: a third long-lane form in `emitConstDivide`, behind an option of
-`VarkaEmitOptions`, `longDivision` with the values `DIVIDE` and `RECIPROCAL`; the convert form and
-the form without converts (`emitMagicDivide`) each get the multiplication where they divide. It is
-taken only if the bound of the node and its divisor are on a list of proved pairs, which the test
-of 5.3 sweeps. The dividend is never negative there, so the floor of the form without converts is
-the whole part. The default flips in the last commit, if section 6 says so.
+**For the builder of 892c**: no new option. `division` has the three values that are needed, and
+reaches the calendar alone today:
 
-**If it is not faster**, the default stays `DIVIDE`, the first rule is removed from the spec again,
-by a pull request of its own, and the trial is as good: it shows how a promise is taken back.
+- `VarkaDivisionLowering.RECIPROCAL_DIVISORS`, a set with one divisor, 3,600,000,000,000.
+  `emitConstDivide` hands `emitDoubleConvert` the form `DOUBLE_RECIP` if the lane is long, the
+  divisor is in the set and the option allows it, else `DOUBLE_DIV` as today. `emitMagicDivide`
+  gets the same choice at its one division. It works on the magnitude and puts the sign back, so a
+  negative dividend needs nothing more.
+- *Until the last commit* only `DOUBLE_RECIP` allows it. *The last commit*, if section 6 says so,
+  lets the default, `MAGIC`, allow it too. `DOUBLE_DIV` always divides and stays as the reference
+  arm.
+- The option's text, its entry in `VarkaEmitOption` and whatever says which nodes read it now name
+  the long `ConstDivide`. The shape key has the option already when it is not the default.
+
+*Why not an option of its own*: it would have the same three meanings, and each option doubles what
+the matrix must cover. The price: no run has the calendar in one form and the hour in the other,
+but by default. No kernel of section 6 has both.
+
+**If it is not faster**, the default goes on dividing, the first rule is removed from the spec
+again, by a pull request of its own, and the trial is as good: it shows how a promise is taken
+back.
 
 ### 3.4 What is measured about the trial
 
@@ -147,18 +175,21 @@ does not fit, 892d proposes the change, and row 891's form stays during the tria
 | file | part | what |
 |---|---|---|
 | `sql/varka/specs/changes/892b/`, `changes/892c/` | a | 3.2, 3.3, with the waiting row files |
-| `CG/VarkaConditionCompiler.java`; `VarkaEmitterBoolSuite`; the four rows | b | 3.2 |
-| `CG/varka/VarkaDivisionLowering.java`, `VarkaEmitOption.java`, `VarkaEmitOptions.java`; `VarkaEmitterTimeSuite`; the proof files | c | 3.3 |
+| `CG/VarkaConditionCompiler.java`, `CG/VarkaNodeCompiler.java`; `VarkaEmitterBoolSuite`, `VarkaBooleanConformanceSuite`; the four rows | b | 3.2 |
+| `CG/varka/VarkaDivisionLowering.java`, `VarkaEmitOption.java`, `VarkaEmitOptions.java` | c | 3.3 |
+| `VarkaEmitterDivisionSuite`, `VarkaTimeConformanceSuite`, `VarkaDivisorProofSuite` (catalyst tests) | c | 5.3, 5.4 |
+| `VarkaProofFiles.java`, which renders `sql/varka/proofs/long_reciprocal.smt2`; `VarkaProofFilesSuite`; `dev/varka_prove.sh` if Z3 is slow on it | c | 5.3 |
+| `sql/catalyst/src/test/java/org/apache/spark/sql/VarkaTimeBenchmark.java` and its results | c | 6 |
 | `PLAN.md` 2.6, `sql/varka/ADDING_AN_EXPRESSION.md`, `AGENTS.md` of `sql/varka` | d | after the owner's word |
 
-Hand-kept lists, c: the option's table in `docs/sql-varka.md` and the option matrix, as
-`ADDING_AN_EXPRESSION.md` says for a new option; `VarkaProofFiles`. b: the census, generated. Both:
-the regenerated files; `hour(t)` is in the deep set, so its listings are marked old by the
-regeneration (`VARKA-883.md` 3.2).
+Hand-kept lists, c: the text on `division` where `git grep -n DOUBLE_RECIP` finds it. b: the
+census, generated. Both: the regenerated files; `hour(t)` is in the deep set, so its listings are
+marked old by the regeneration (`VARKA-883.md` 3.2).
 
-**Registered op counts**, c: in `loopDense0` and `loopMasked0` of `hour(t)`, `DoubleVector.div`
-goes from 1 to 0 and `DoubleVector.mul` from 0 to 1, and nothing else moves. In the other rows with
-a `ConstDivide` nothing moves.
+**Registered op counts**, c: in `loopDense0` and `loopMasked0` of the six rows, `DoubleVector.div`
+by this divisor goes from 1 to 0 and `DoubleVector.mul` from 0 to 1, and nothing else moves. In
+every other row nothing moves. In `emitted_bytes.json` the digests of six rows move at both widths,
+and those of the option arms; any other row that moves is a fault.
 
 ## 5. Tests, and what each is for
 
@@ -170,27 +201,37 @@ a `ConstDivide` nothing moves.
 2. For b: an exhaustive test over the nine pairs and the 27 triples, in the loop and in the rest
    below one vector, as a projection and as a filter; against Spark's own `eval`. The differential
    suites get the rows.
-3. For c: an exhaustive test over the hour's multiples of section 2, point 5, at every width, **run
-   through the emitted kernel** and not through a formula of the test; and the property that makes
-   it enough, that the rounded product never falls, as a statement for the solvers beside those of
-   `hour(t)` in `refinement.smt2`. Random counts of the day against the old form.
-4. For c: the class of `hour(t)` holds no `DoubleVector.div`, and the classes of `minute(t)` and
-   `hour(ntz)` hold as many as before. *This is the check that fails before the code for the first
-   rule.* For the second rule the tests of 5.3 pass before the code too, as the old form is exact:
-   its planted fault is the next smaller double in place of `c`, which must fail at a multiple.
+3. For c: all 1,250 multiples of section 2, point 5, one below each, and both with a minus sign, at
+   every width and in both long-lane forms, **run through the emitted kernel** and not through a
+   formula of the test. `time_diff('HOUR', ..)` both ways round, against Spark. *And a proof of its
+   own*, `long_reciprocal.smt2`, in the style of `long_divide.smt2`: for each divisor of the set
+   and every whole `v` below 2^52, in both forms, the result is the quotient. The multiplication
+   rounds twice, `c` and the product, so the old proof does not cover it. `VarkaDivisorProofSuite`
+   gets a test that the emitter's set and the proof's list are equal.
+4. For c: the classes of `hour(t)` and `time_diff('HOUR', t, t2)` hold no `DoubleVector.div`, and
+   those of `minute(t2)` and `hour(ntz)` hold as many as before. *This is the check that fails
+   before the code for the first rule.* For the second rule the tests of 5.3 pass before the code
+   too, as the old form is exact: its planted fault is the next smaller double in place of `c`,
+   which must fail at a multiple. For the third it is a second divisor put into the set,
+   60,000,000,000: the count of 5.4 for `minute(t2)` must fail.
 5. `varka_spec.py --check` (891): open rules are counted while they wait, and the check fails if
    892b is marked done with its folder still there.
 
 **So G8's "seen to fail before the code" cannot hold for a rule that says "as before".** Two of the
-three rules of 3.3 are so. The plan's answer is the planted fault, and 892d puts this to the owner
-as a correction of the goal's wording.
+three rules of 3.3 are so. The plan's answer is the planted fault. The goal's wording is the
+owner's, and 892a needs it: question 1 of section 10.
 
 ## 6. The measurement
 
-For c, `VarkaTimeBenchmark` by `dev/varka_bench_pair.sh catalyst`, base and branch on one CPU, on
-an AVX2 host and an AVX-512 host; 128 bits too, where the form must not lose. *The rule*: the
-default flips if no width is slower by more than the spread of base against base, and one is faster
-by more than it. For b no speed is claimed; the nightly check of row 680 reads the new rows.
+For c, `VarkaTimeBenchmark`. It emits under `VarkaEmitOptions.DEFAULTS` (`:143`) and has an arm
+`MAGIC_FORM` (`:162`), so without a new arm it would compare the default with itself. 892c adds two
+for the shape `hour` and for the three fields together: `RECIPROCAL`, the defaults with
+`division=DOUBLE_RECIP`, and `RECIPROCAL_MAGIC_FORM`, the same with `useAVX=2`. **Both forms are
+then in one JVM, in one file**, before any default changes: each new arm against its old one. It
+runs on an AVX2 host and an AVX-512 host, and at 128 bits, where the form must not lose.
+`dev/varka_bench_pair.sh catalyst`, base against base, gives the spread. *The rule*: the default
+flips if no width is slower by more than that spread, and one is faster by more than it. For b no
+speed is claimed; the nightly check of row 680 reads the new rows.
 
 ### 6.1 Predictions, registered before the run
 
@@ -215,16 +256,16 @@ by more than it. For b no speed is claimed; the nightly check of row 680 reads t
 Row 892 waits for 891e, which brings the form of `changes/` and its check, and for 883a, so that
 the moved kernel is marked. 892a changes no code.
 
-**Check again before you start:** (1) the two candidates are still free (risk 1); (2) the third
-argument of `ConstDivide` is still the bound; (3) where milestone 11 put the lowering of a
-division; (4) the proofs of `hour(t)` after row 684; (5) which checks an open rule passes, in
-`varka_spec.py`.
+**Check again before you start:** (1) the two candidates are still free (risk 1); (2) the bound of
+`ConstDivide` is still at most 2^52 and still outside the shape key; (3) where milestone 11 put the
+lowering of a division; (4) the proofs of `hour(t)` after row 684; (5) which checks an open rule
+passes, in `varka_spec.py`.
 
 | part | title and branch | size, counted lines |
 | :--- | :--- | ---: |
 | a | `[VARKA-892] Specify boolean greatest and least, and the hour without a division`; `varka-892a-specs`, from `master` | 200 |
 | b | `[VARKA-892] Fuse greatest and least over booleans`; `varka-892b-bool-greatest`, from `master` after 892a merged | 500 |
-| c | `[VARKA-892] Take the hour of a TIME by a multiplication`; `varka-892c-hour-reciprocal`, from `master` after 892a merged | 650 |
+| c | `[VARKA-892] Take the hour of a TIME by a multiplication`; `varka-892c-hour-reciprocal`, from `master` after 892a merged | 800 |
 | d | `[VARKA-892] Plan: what the two spec-first changes cost`; `varka-892d-outcome`, from `master` after 892b and 892c merged | 200 |
 
 b and c share no file but the generated ones, and can be built beside each other.
@@ -233,12 +274,20 @@ b and c share no file but the generated ones, and can be built beside each other
 
 Not started.
 
-## 10. A question for the owner
+## 10. Questions for the owner
 
-**Does every later change go spec first?** Asked by 892d, with the numbers of 3.4. (a) *Every
-change that adds or changes a promise; not one that keeps them, such as a refactor or a faster form
-of the same.* The spec stays the truth, and small work stays quick. Somebody must judge which kind
-a change is. Recommended, unless the trial says otherwise. (b) Every change: no judgement needed,
-and each refactor pays for a spec that does not change. (c) None: the spec is changed beside the
-code, in one pull request, and the checks of row 891 still hold it true. Cheapest, and the spec
-then follows the code.
+1. **May G8 say "seen to fail" in two ways? Needed before 892a.** `PLAN.md` 1.1 wants the check of
+   each rule "seen to fail before the code". A rule that says "as before", or that the old form
+   keeps too, cannot fail then: two of the eight rules of 3.2 and 3.3. (a) *A rule that already
+   holds gets a planted fault instead, which its check must catch; every other rule fails before
+   the code.* Each check is then seen to fail once. Recommended, and assumed here. (b) The wording
+   stays, and such rules are left out of the specs: the goal is met to the letter, and the spec
+   says nothing on what must not change. (c) The wording stays and the trial reports these rules as
+   not met.
+2. **Does every later change go spec first?** Asked by 892d, with the numbers of 3.4. (a) *Every
+   change that adds or changes a promise; not one that keeps them, such as a refactor or a faster
+   form of the same.* The spec stays the truth, and small work stays quick. Somebody must judge
+   which kind a change is. Recommended, unless the trial says otherwise. (b) Every change: no
+   judgement needed, and each refactor pays for a spec that does not change. (c) None: the spec is
+   changed beside the code, in one pull request, and the checks of row 891 still hold it true.
+   Cheapest, and the spec then follows the code.
