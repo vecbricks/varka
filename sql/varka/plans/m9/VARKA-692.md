@@ -201,7 +201,7 @@ scratch.
 | place | what |
 | :--- | :--- |
 | `Analysis.java` 610, 625 | beside `materialized`, a map `storedLocals` from a `ToLocal` to its producing group, its plane and the groups that touch it |
-| `Analysis.java` 1347, `planMaterialized` | fills it before the early return on `mixed()`: the `ToLocal`s that two or more groups reach, the first group the producer. The reach stops at a calendar node whose prefix the group loads, since that group never emits what is below |
+| `Analysis.java` 1347, `planMaterialized` | fills it before the early return on `mixed()`: the `ToLocal`s that two or more groups reach, the first group the producer. |
 | `Analysis.java` 1396, 1401, 1581 | `hasScratch`, `scratchBytesPerRow` and the strip's first plane count one plane for each |
 | `VarkaBodyEmitter.java` 449, `emitScratch` | the same planes in the size of the segment |
 | `VarkaBodyEmitter.java` 1784 | the stored nodes are cleared for each lane group, as `storedPrefixes` are |
@@ -213,17 +213,21 @@ scratch.
 | `VarkaEmitCost.java` 88, `VarkaEmitMechanism.java` 60 | a feature and two mechanisms for it, as the prefix has |
 | `VarkaEmitOption.java` 545, `VarkaEmitOptions.java` | an option `materializeZoneLocal`, off until its run is read |
 
+**A calendar prefix is never stored beside a local time.** A local time is of the long lane and the
+prefix of the int lane, so a kernel with both is `mixed()`, and VARKA-198's half stays off there.
+The planes have the strip's alone beside them.
+
 **What must hold.** The producer runs over the same rows first: the driver runs the loop methods in
 group order and the epilogues after them, which `planMaterialized` already rests on. The range check
 of a guarded operand runs in the producer. A lane that is not live holds any value in the plane, as
 after the gathers. A kernel with no crossing keeps its bytes and its seven arguments.
 
 **The tests.** Two and three groups over one `ToLocal`, with and without nulls, lengths around a
-lane group, against `java.time`; a guarded operand; two zones; a kernel with a calendar prefix and a
-local time both stored; one with the scalar strip, whose planes follow; a kernel of both lanes; the
-steps' bytes unchanged. Planted faults: a consumer that reads the other node's plane, and an
-epilogue that stores without its mask. Then `VarkaKernelWarmup` and the evaluators, which size the
-scratch by `scratchBytesPerRow` and need no change, are run once over such a kernel.
+lane group, against `java.time`; a guarded operand; two zones; a kernel with the scalar strip, whose
+planes follow; a kernel of both lanes; the steps' bytes unchanged. Planted faults: a consumer that
+reads the other node's plane, and an epilogue that stores without its mask. Then `VarkaKernelWarmup`
+and the evaluators, which size the scratch by `scratchBytesPerRow` and need no change, are run once
+over such a kernel.
 
 **The measurement before the default:** a fourth arm of `VarkaZoneSharingBenchmark`, two groups with
 the option on, twice a width. It is on by default if its median is at most 0.90 of the two groups'
