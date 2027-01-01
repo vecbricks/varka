@@ -129,9 +129,10 @@ spec. `CHAR(n)` and `VARCHAR(n)` decline, and so does a text that is the input o
 outputs off.
 
 **A bare column** as the child goes through the kernel as a `ColumnRef`, a copy of 4 bytes a row.
-The emitter can do that, and two suites have such roots. *Why not read the input's vector?* A
-projection with no kernel would need another way through `canRun`, the fallback and the metrics. The
-copy is a small part of what the text costs; section 6 times it.
+The emitter can do that, and two suites have such roots. A plain `SELECT d` has no kernel, so this
+is new only under a text. *Why not read the input's vector?* A projection with no kernel would need
+another way through `canRun`, the fallback and the metrics. The copy is a small part of what the
+text costs; section 6 times it.
 
 **The step.** `EJ/VarkaTextOutput.java`, called at the end of `computeFused`, for each text and for
 64 rows at a time:
@@ -220,6 +221,8 @@ In Varka:
 - **`who reads it`** (b): Spark's `sort`, `collect`, a hash aggregate and a join on the text; the
   Arrow cache; row 820's filter in the projection above. *Fails if a reader keeps a pointer into a
   batch that was released*: each reads two batches before it looks at the first one's rows.
+- **`the last text is the longest`** (b): an odd text of 299 bytes in the last row, and in the last
+  row before the buffer grows. *Fails if room is made for 32 bytes and not for the text.*
 - **`nothing leaks`** (b): the allocation of the text is refused, and the formatter throws by a test
   hook: the batch goes to the row path, and the allocator is empty.
 - **The proof**, `digits_out.smt2`: `n * 103 >> 10` is `n / 10` for four numbers below 100 in one
@@ -239,7 +242,7 @@ path, `plain`, the chosen form.
 | the same | a loop over the columnar batches that adds up the offsets: the kernel and the step alone | 0 |
 | `SELECT CAST(date_add(d, 1) AS STRING)` | `toRdd().count()` | 0 |
 | `SELECT CAST(d AS STRING), i` with `WHERE i < k`, 10% kept | `toRdd().count()` | 0 |
-| `SELECT d` | `toRdd().count()`, the copy of 3.4 on and off by a test hook | 0 |
+| the first query, with and without the copy of 3.4: a test hook hands the input's own vector to the step | the loop over the batches | 0 |
 
 An odd date is one of the year 12026. Row 896's query for a date to text then runs with the kernel
 on, for G4.
@@ -250,8 +253,8 @@ on, for G4.
    none. Otherwise the cast declines at that width, and the plan says so;
 2. the bar of G4 at 512 bits. A miss does not hold the merge of this row back. **It ends rows 906
    and 907**, and the lead gets the numbers;
-3. 100% odd does not "lose" by more than 2%, or a batch with more odd rows than half is left to the
-   row path.
+3. what 100% odd rows cost is written in section 9, and decides nothing: a column of dates outside
+   the years 0 to 9999 is very rare.
 
 ### 6.1 Predictions, registered before the run
 

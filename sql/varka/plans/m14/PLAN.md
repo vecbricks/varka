@@ -170,9 +170,19 @@ microseconds. A year above 9999 or below 0 has a sign and may have more digits. 
 | `from_unixtime(n, 'yyyy-MM-dd HH:mm:ss.SSSSSS')` | 244.9 | only the count of the rows |
 | `date_format(d, 'MMM yyyy')` | 272.4 | 60.0 to make the date |
 
-So a pattern costs Spark some hundreds of nanoseconds a row, in both directions. **No benchmark here
-times `CAST(s AS DATE)` or `CAST(d AS STRING)`**, and the casts do not use a formatter for reading,
-so they should be faster, by an unknown amount. Row A finds it before anything is built.
+So a pattern costs Spark some hundreds of nanoseconds a row, in both directions. **The casts are in
+another file**, `TimestampNanosBenchmark-jdk25-results.txt`, from the same CPU:
+
+| what | the whole query | what it has besides |
+| :--- | ---: | :--- |
+| `CAST(s AS TIMESTAMP_NTZ)`, 6 digits of a fraction | 201.2 | building the text |
+| `CAST(t AS STRING)`, `TIMESTAMP_NTZ`, whole seconds | 288.1 | making the timestamp; the file's `CAST(t AS DATE)`, which makes it too, is 102.6 |
+
+So reading by a pattern costs about 455 to 500 ns without the text's making, and the cast at most
+201: **a pattern is the dearest way to read, by more than twice**. Writing a timestamp by the cast
+costs about 185 or more. The numbers 106.7 and 89.9 above are for building the text, and no cast is
+in them. **No benchmark here times `CAST(s AS DATE)` or `CAST(d AS STRING)`.** Row A does, before
+anything is built.
 
 **vechrono's experiment** (its issue 124; all of it in `results/vechrono-parse-forms.txt`), in ns a
 row for texts that are all of the one layout. It is recorded here and not repeated before the
@@ -286,10 +296,10 @@ place (3.6).
 | :--- | :--- | :--- | :--- |
 | `DATE` | `yyyy-MM-dd`, 10 bytes | digits to fields, fields to days | the check of the day in its month |
 | `TIMESTAMP_NTZ` | `yyyy-MM-dd HH:mm:ss`, space or `T`; then a fraction of 1 to 6 digits | the same, more words | |
-| `TIMESTAMP` | the same, in the session's zone; then a `Z` at the end | the same | milestone 9's kernel from local time to an instant |
+| `TIMESTAMP` | the same, in the session's zone; then a `Z` or `+00:00` at the end | the same | milestone 9's kernel from local time to an instant |
 | `TIME` | `HH:mm:ss`, then a fraction of 1 to 6 digits | the same | the fraction is cut to the precision of the type, as Spark does |
 | integers | a sign and up to 18 digits | pairs, fours, eights of digits in one long | the range of the type |
-| `DECIMAL(p <= 18, s)` | a sign, at most `p - s` digits before the point, zeros in front not counted, and at most `s` after it | the digits without the point, times a power of ten | nothing: the digits are bounded first |
+| `DECIMAL(p <= 18, s)` | a sign, up to 18 digits with a point | the digits without the point, times a power of ten; with more than `s` digits after the point, rounded half up by a division | the bound of the type: before the product, or after the rounding |
 | `DOUBLE`, `FLOAT` | a sign, up to 18 digits with a point, no exponent | digits and scale as for a decimal, then row 366's, in its arm for the type | |
 | `BOOLEAN` | the ten words, in either case | a compare of one word and a length | |
 
@@ -437,7 +447,7 @@ what the words would save, and no row builds it (`VARKA-907.md` 3.6);
 
 | | the kernel | Spark's formatter |
 | :--- | :--- | :--- |
-| both ways | `yyyy` or `uuuu`, `MM`, `dd`, `HH`, `mm`, `ss`, `S` repeated, separators and quoted text in ASCII, up to 32 bytes | one letter `M` or `d`, `yy`, `h` with `a`, `D`, `Q`, `G`, optional parts |
+| both ways | `yyyy`, `MM`, `dd`, `HH`, `mm`, `ss`, `S` repeated, separators and quoted text in ASCII, up to 32 bytes | one letter `M` or `d`, `yy`, `h` with `a`, `D`, `Q`, `G`, optional parts |
 | reading | a text with all digits of its `S`; a shorter fraction is odd | `S` right after another digit field, as in `yyyyMMddHHmmssSSS`; every name |
 | writing | years 0 to 9999; `MMM` and `E` (question 1) | `MMMM`, `EEEE`; the zone: `z`, `VV`, `X`, `x`, `O`, `Z` |
 
@@ -448,7 +458,7 @@ what the words would save, and no row builds it (`VARKA-907.md` 3.6);
 - **A `TIME` has only the letters of the clock.** With `yyyy` or `dd` Spark raises
 `INVALID_PARAMETER_VALUE.PATTERN` for the row when it writes one, so such a pattern over a `TIME` is
 declined, in both directions.
-- **A pattern Spark refuses** is given to Spark, which raises its own error.
+- **A pattern Spark refuses**, `uuuu` among them, is given to Spark, which raises its own error.
 - **`S` right after digits** is declined because a year may take more than four digits there, when
   the fraction has no fixed width. Row I settles it with a test on Spark, and may then accept it.
 - **A digit in the text between the fields** is declined when reading, for the same reason:
@@ -459,7 +469,7 @@ declined, in both directions.
 - **The steps of the zone are not shortened** (2.1): `to_date(s, p)` goes to an instant and back,
   and `date_format(d, p)` from a date to an instant, both by milestone 9's kernels.
 - **`from_unixtime`** multiplies the seconds by a million and lets a long overflow, as Spark does.
-  What comes out of the years 0 to 9999 is odd.
+  What wraps into the years 0 to 9999 is served, and the rest is odd.
 - **`to_unix_timestamp`** divides the microseconds by a million toward zero, also before 1970.
 - **`to_time` is an `Invoke`** of `ToTimeParser` after Spark's optimizer. Varka knows it by its
   target class and method name, and reads the pattern from the object.
@@ -476,6 +486,10 @@ Methods only. No code is copied; a borrowed method is written again and named in
 | QuestDB, `DateFormatCompiler.java` | Apache 2.0 | a pattern is compiled once; there, for one text at a time |
 | cudf-spark-jni, its cast from string to date | Apache 2.0 | its list of test texts; through `m5/PLAN.md` item 8 |
 | Mushtak and Lemire (2023), in `sql/varka/papers` | CC BY 4.0 | exact doubles; through row 366 |
+| Trino, `NumberParser.java` (at `15587ef846a`) | Apache 2.0 | a decimal with more digits than the scale is rounded on the fast way too |
+| arrow-rs, `arrow-cast/src/parse.rs` (at `dd24011`) | Apache 2.0 | dates with fields of one digit stay on the fast way |
+| Velox, its commits `fd7678d9a` and `1355dd3ab` | Apache 2.0 | no exception for a text that becomes null; a pattern is prepared once |
+| Comet, `CometNativeCastSuite` | Apache 2.0 | every short text over a small alphabet, as a test |
 
 vechrono's issue 124 has the same comparison for dates: of the systems read there, none parses
 several texts at once.
@@ -492,28 +506,28 @@ row. This document names a row by its letter; the letters and the numbers are:
 
 | row | number | what | library | Varka | needs |
 | :--- | ---: | :--- | ---: | ---: | :--- |
-| A | 896 | **Where the time goes**, in whole queries on the newest Spark release and on Varka: text to six types, three types to text, two patterns each way; over cached columns and over Parquet | 0 | 820 | the milestone open |
+| A | 896 | **Where the time goes**, in whole queries on the newest Spark release and on Varka: text to six types, three types to text, two patterns each way; over cached columns and over Parquet | 0 | 900 | the milestone open |
 | B | 897 | **The load for parsers**: a third and a fourth word in `StringLoadOps`; the trial of a wide read with a shuffle; the missing run at 256 bits | 250 | 400 | part 820a |
 | C | 898 | **One odd row leaves**: the patch; derived inputs wider than an int; the error bitmap as a guard, qualified by `AND`, `OR` and a filter; the give-up; the metric; with a stand-in kernel for dates | 0 | 3,440 | B |
-| D | 899 | **Dates from text**; in the library also the change of its three texts, and the shape of a parser | 950 | 950 | C for the Varka part |
-| E | 900 | **Timestamps and times from text**: seconds, a fraction, `Z` | 1,020 | 1,650 | D |
+| D | 899 | **Dates from text**; in the library also the change of its three texts, and the shape of a parser | 950 | 1,050 | C for the Varka part |
+| E | 900 | **Timestamps and times from text**: seconds, a fraction, `Z` | 1,060 | 1,710 | D |
 | F | 901 | **Integers**, with the library's package for numbers; **booleans**, in Varka alone | 900 | 1,270 | C |
-| G | 902 | **Decimals from text**, up to 18 digits | 500 | 850 | F |
+| G | 902 | **Decimals from text**, up to 18 digits | 620 | 920 | F |
 | H | 903 | **Doubles and floats from text**, exact, the scale a value of the row | 950 | 1,300 | G |
-| I | 904 | **Reading by pattern**: `to_date`, `to_timestamp`, `to_time`, `to_unix_timestamp` and their forms | 950 | 1,400 | E |
+| I | 904 | **Reading by pattern**: `to_date`, `to_timestamp`, `to_time`, `to_unix_timestamp` and their forms | 950 | 1,470 | E |
 | S | 905 | **Trial, then the writer: a column of text as an output**, with the cast of a date as its first user | 750 | 1,950 | A; D's shape of the library; `Offsets` of row 856 |
 | T | 906 | **Timestamps and times to text** by `CAST`: a changing width | 600 | 740 | S |
-| U | 907 | **Writing by pattern**: `date_format`, `from_unixtime`, `to_char`; `dayname`, `monthname` | 600 | 1,110 | S, T's digits of the clock, I's pattern class |
+| U | 907 | **Writing by pattern**: `date_format`, `from_unixtime`, `to_char`; `dayname`, `monthname` | 600 | 1,150 | S, T's digits of the clock, I's pattern class |
 | V | 908 | **`to_number`** and `try_to_number` | 400 | 500 | G; question 2 |
 | Q | 909 | **Fuzzers and proofs** (6.1, 6.2): starts with C, grows with every row | 300 | 800 | C |
 | R | 910 | **The comparison, the post, the library's docs, and the close** | 200 | 300 | all that are taken |
 
 <!-- varka-task-table -->
 
-Together 8,370 lines in the library and 17,480 in Varka, 25,850 in all. By direction: reading (B to
-I and V) is 5,920 and 11,760; writing (S to U) is 1,950 and 3,800; the rest (A, Q, R) 500 and 1,920.
-The sizes of A to I and of S to U are those of their plans, and the others are first counts.
-The price of "the library first" is the 8,370 lines there: it is real work, though part of it, the
+Together 8,530 lines in the library and 17,900 in Varka, 26,430 in all. By direction: reading (B to
+I and V) is 6,080 and 12,060; writing (S to U) is 1,950 and 3,840; the rest (A, Q, R) 500 and 2,000.
+The sizes of A to I and of S to U are those of their plans, and the others are first counts. The
+price of "the library first" is the 8,530 lines there: it is real work, though part of it, the
 arithmetic and its proof, would otherwise be written in Varka.
 
 **The questions, the predictions and the stops:**
@@ -585,14 +599,18 @@ arithmetic and its proof, would otherwise be written in Varka.
 
 Nothing starts before the milestone opens, after milestone 13.
 
-1. **A**. Then the library's parts of **B** and **D**, and Varka's **B** and **C**. No
-   Varka kernel that reads is merged before C holds.
-2. **D**, with **S** beside it, which does not need C: a writer patches its own odd values. **F**
-when C holds.
-3. **E**, **T**, **G**. In each pair the library's pull request is first and Varka's follows its
-merge.
-4. **I** and then **U**, which takes its class for patterns. **H**.
-5. **V**, **R**. Q runs along.
+1. **A**. Then the library's parts of **B** and **D**, and Varka's **B** and **C**. No Varka kernel
+   that reads is merged before C holds.
+2. **D**, with **S** beside it, which does not need C: a writer patches its own odd values.
+3. **E**, with **T** beside it. In each pair the library's pull request is first and Varka's follows
+   its merge.
+4. **I**, and then **U**, which takes its class for patterns.
+5. **F**, **G**, **H**: the numbers.
+6. **V**, **R**. Q runs along.
+
+*Corrected on 1 January 2027:* F and G stood beside D and E. A pattern costs Spark more than twice
+what a cast does (2.2), so the rows with one come as soon as what they stand on is there: the
+digits, the clock and the zone of D and E. They cannot come sooner.
 
 If time is short, cut in this order: V, H, the names in U, G. Without H, G3 is
 not reached for doubles. **A to E, S, T, I, U with Q are the heart**: dates and times, in both
@@ -620,6 +638,8 @@ in vechrono the change of its plan, which row D makes.
 - **A fuzzer of patterns.** It draws fields and separators, asks Spark whether it takes the pattern,
   and runs both directions, in zones with gaps: `2011-12-30` in `Pacific/Apia` is a fixed case, and
   so is a midnight that a change of the clock skips.
+- **Every short text.** All texts of up to 5 bytes over `019-:.T +` and over `0159.+-e`, and every
+  change of one byte in thirty real texts. What is drawn rarely hits the shortest wrong texts.
 - **There and back.** A value written and read again by the same pattern is the same value, when the
   pattern has every field and the local time is not one that happens twice.
 - **Spark's own suites** for the casts and the functions of 1.2, run with Varka on. The lists of

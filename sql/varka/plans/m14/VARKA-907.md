@@ -123,12 +123,17 @@ are multiples of it. What the hidden output of `TextOutput` computes:
 - **Declined when planned**, with the reason: what `PLAN.md` 3.7 lists; a pattern over 32 bytes; 7
   to 9 letters `S`; a field written twice; the policies `LEGACY` and `EXCEPTION`, other than for
   `dayname` and `monthname`, which have no policy; a timestamp in nanoseconds.
-- **The pattern proves itself** as in `VARKA-904.md` 3.5: the twelve moments are written by both.
+- **Two patterns are kept**, as in `VARKA-904.md` 3.5: the user's own for Spark's formatter, and for
+  `TextPattern` what Spark's `convertIncompatiblePattern(pattern, false)` makes of it. If that
+  throws, as for `uuuu`, the expression declines and Spark raises its error.
+- **One preparation a task**, counted by the same test hook.
+- **The pattern proves itself** as there: the twelve moments are written by both.
   With a name there are 19 more, one for each month and each day of the week.
 - **An odd value** is written by the formatter that Spark's expression would make, in UTC, from the
   local value, for the reason in `VARKA-906.md` 3.5. For the two names it is Spark's own function.
-- **`from_unixtime` far out**: a value that wraps, or is past the zone's table, makes `ToLocal` send
-  the batch back, as today.
+- **`from_unixtime` far out**: the product wraps in silence, and what comes out is a value like any
+  other. If it lies in the years 0 to 9999 it is served. If not, it is odd in UTC; in a zone with a
+  table `ToLocal` sends the batch back, as today.
 
 ### 3.5 What is deliberately unchanged
 
@@ -156,9 +161,9 @@ No node is new, and no recorded kernel moves.
 | library: `L/TextPattern.java`, `LocalDateTimeVector.java`, `Faults.java`; `TextPatternTest`, `Fuzz`; `docs/USING.md`, `CHANGELOG.md`, `dev/mutants.txt` | 3.1 to 3.3 | L1 |
 | library: `src/jmh` `PatternBenchmark`, `bench/results` | section 6 | L1 |
 | `CG/varka/TextPattern.java`, `PatternTextWriter.java` | 3.4 | a |
-| `CG/VarkaTextCompiler.java`, `VarkaExpressionCompiler.java` | `DateFormatClass` and `FromUnixTime` in a; the two names in b | a, b |
+| `CG/VarkaTextCompiler.java`, `VarkaExpressionCompiler.java` | `DateFormatClass` and `FromUnixTime` in a; `MMM`, `E` and the two functions of names in b | a, b |
 | `sql/varka/proofs/pattern_text.smt2` | section 5 | a |
-| `sql/core` tests: sections of `VarkaTextWriteBenchmark`, results, the constants a width | section 6 | c |
+| `sql/core` tests: sections of `VarkaTextWriteBenchmark`, results, the constants a width | section 6; those with a name in b | b, c |
 
 **Lists kept by hand**: as in `VARKA-905.md` 4, with the names of section 1; the rows of
 `coverage.json` for `DateFormatClass`, `FromUnixTime`, `DayName` and `MonthName`; and the tests that
@@ -189,13 +194,18 @@ In Varka:
 - **`the zone`** (a): `date_format(d, 'yyyy-MM-dd')` in `Pacific/Apia` for 30 December 2011, and for
   a midnight that `America/Sao_Paulo` skipped; `TIMESTAMP_NTZ` in a gap. *Fails if the way through
   the instant is cut short.*
-- **`from_unixtime wraps`** (a): `Long.MAX_VALUE` seconds among good rows: Spark's answer, in ANSI
-  too, and one batch gone back. *Fails if the product raises.*
+- **`from_unixtime wraps`** (a), in ANSI too, each among good rows, with Spark's answer. First
+  `Long.MAX_VALUE` seconds, whose product wraps to -1,000,000 microseconds: served, no odd row.
+  Then `10^13` seconds, which wrap to about `-8.4 * 10^18`: one odd row in UTC, and one batch gone
+  back in `America/New_York`. *Fails if the product raises, or the wrapped value is taken for a
+  good one.*
+- **`text alone`** (a): a pattern of quoted text with no field, `'Hello'` in quotes, over a null
+  too.
 - **`S cuts`** (a): `.999999` with one to six `S`, and a `TIME(9)` with nine digits.
 - **`a letter of a date over a time`** (a): declined, and the row raises Spark's error; with no row
   that is not null nothing raises.
-- **`declined patterns`** (a): one of each kind, with its reason; `LEGACY` for `date_format`, and
-  `dayname` under `LEGACY` served.
+- **`declined patterns`** (a): one of each kind, with its reason; `uuuu`, with Spark's error;
+  `LEGACY` for `date_format`, and `dayname` under `LEGACY` served.
 - **`names`** (b): every month and day of the week, in both functions and both letters, in
   years -1, 0, 9999 and 10000; and a JVM with the default locale `de-DE`. *Fails if the table is
   filled by the JVM's locale.*
@@ -229,9 +239,10 @@ zone's table ends in 2100, so the sections with odd rows run in `UTC`. The last 
 **The rules**, for each width: those of `VARKA-905.md` 6, with the first section for rule 1 at 0%
 and the second at 1%. And:
 
-- the stop of `PLAN.md` section 4, U: if the sections with a name do not "save" against the row
-  path, part b is not merged. Since their pass runs for their patterns alone, they cost the others
-  nothing, and a test of the plan's passes says so;
+- the stop of `PLAN.md` section 4, U: the two sections with a name are timed **in 907b, before it
+  merges**. If they do not "save" against the row path, 907b is not merged, and `MMM` and `E` in
+  `date_format` stay declined as they are in 907a. Since their pass runs for their patterns alone,
+  they cost the others nothing, and a test of the plan's passes says so;
 - if `uuuu-MM-dd` takes under 1.1 times row 905's own writer in two runs, that writer is removed and
   the cast of a date becomes a pattern.
 
@@ -259,7 +270,7 @@ and the second at 1%. And:
 ## 8. Sequencing
 
 Only if row 905 met its bar. L1 after 904's L2 and 906's L1, whose digits of the clock it uses. 907a
-after 904a, 905b and L1; 907b after 907a; 907c last.
+after 904a, 905b, 906a (its `ClockText.java`) and L1; 907b after 907a; 907c last.
 
 **Check again before you start:**
 
@@ -274,8 +285,8 @@ after 904a, 905b and L1; 907b after 907a; 907c last.
 | :--- | :--- | ---: |
 | L1 | `[VECHRONO-<issue>] Write texts by a pattern`: the other way of the moves, the names, the upper level, tests, faults, mutants, benchmark and results | 600 |
 | 907a | `[VARKA-907] Run date_format and from_unixtime in a kernel`, branch `varka-907a-date-format`: 300 of code, 360 of tests, 40 of the proof | 700 |
-| 907b | `[VARKA-907] Write the names of months and days in a kernel`, branch `varka-907b-names`: 70 of code, 110 of tests | 180 |
-| 907c | `[VARKA-907] Time the writing by a pattern`, branch `varka-907c-times`: the sections, the hook, the runs, the constants, section 9 | 230 |
+| 907b | `[VARKA-907] Write the names of months and days in a kernel`, branch `varka-907b-names`: 70 of code, 110 of tests, 70 of the two sections and their runs | 250 |
+| 907c | `[VARKA-907] Time the writing by a pattern`, branch `varka-907c-times`: the other sections, the hook, the runs, the constants, section 9 | 200 |
 
 Commands: `build/sbt 'catalyst/testOnly *PatternTextWriter* *PatternTextLanes*'`, then `build/sbt
 'sql/testOnly *VarkaPatternToText* *VarkaPatternFromText*'`; `dev/varka_regen_generated.sh --all`.

@@ -56,7 +56,7 @@ with Spark's answers in the modes they have; the algorithm was merged in vechron
 
 ### 3.1 What is accepted
 
-The fields `yyyy` or `uuuu`, `MM`, `dd`, `HH`, `mm`, `ss`, and 1 to 6 letters `S`, each at most
+The fields `yyyy`, `MM`, `dd`, `HH`, `mm`, `ss`, and 1 to 6 letters `S`, each at most
 once, in any order; between them ASCII text **without a digit**, in quotes or not, where `''` is one
 quote; in all at most 32 bytes. Without quotes a letter, `[`, `]`, `#`, `{` and `}` are not text but
 parts of the pattern's language, and decline. A run of `S` has no digit field beside it. **A text is
@@ -65,7 +65,8 @@ own bytes elsewhere, and a real date and time.
 
 Declined when the query is planned, each with its reason: everything else of `PLAN.md` 3.7; a field
 written twice; 7 to 9 letters `S`; the policies `LEGACY` and `EXCEPTION`; a `to_time` with a field
-of a date.
+of a date. **`uuuu` is refused by Spark itself** (`DateTimeFormatterHelper.scala:294`), though the
+library's class takes it. So Varka gives the cast to Spark, which raises its own error.
 
 **Two patterns stay Spark's when they are read**, since a year of four letters may take more than
 four digits if more stand behind it. The kernel would then accept a text that Spark refuses:
@@ -143,7 +144,7 @@ public final class TextPattern {
   missing, with the values of `defaults`, strict, ISO. For a text that is accepted the values are
   equal. `S` has a fixed width in that formatter, so Spark's 1 to `n` digits are not in the library.
 - **`u` and not `y`**, since a strict formatter cannot make a date from `yyyy` with no era. Varka
-  changes `y` to `u` as Spark does.
+  has Spark change `y` to `u` (3.5).
 - **The shape is a block and not a vector**, other than in rows 899 to 903, because of 3.3. The
   README says which is for what.
 - **The upper level**: `LocalDateTimeVector.parseFrom(byte[], int[], int, TextPattern)`.
@@ -151,9 +152,13 @@ public final class TextPattern {
 ### 3.5 Varka
 
 `CG/varka/TextPattern.java` is the port, over addresses in place of arrays, and
-`PatternTextLanes.java` the `TextLanes` of row 898 over it. `VarkaTextCast` gets a `@Nullable
-String pattern`, after the change of `y`, and a target for each of `GetTimestamp` with and without a
-zone, and `TIME`. Two functions with one pattern share an input.
+`PatternTextLanes.java` the `TextLanes` of row 898 over it. `VarkaTextCast` gets a `@Nullable String
+pattern`, **the user's own**, which is what Spark's formatters are made from. Only `TextPattern`
+gets what `DateTimeFormatterHelper.convertIncompatiblePattern(pattern, isParsing)` of Spark makes of
+it, with `u` for `y`. That function throws for a letter that Spark refuses, and then the cast
+declines: given a pattern that is already changed, Spark would refuse the `u`. `VarkaTextCast` also
+gets a target for each of `GetTimestamp` with and without a zone, and `TIME`. Two functions with one
+pattern share an input.
 
 **The pattern proves itself when the query is planned.** The compiler writes twelve moments with
 Spark's formatter for writing (`isParsing = false`, in UTC), and reads each text twice: with Spark's
@@ -180,8 +185,18 @@ neutral local time stands in `local`. So for `to_timestamp` **one odd text of th
 cast to `DATE` above is a second zone node, which reads that instant, as it would from a typed
 column.
 
+**One preparation a task.** The constants and Spark's formatter are made once and serve every batch.
+A counter in a test hook says so; Velox once made them again for each batch (its commit
+`1355dd3ab`).
+
 **The patch** calls `formatter.parse` or `parseWithoutTimeZone` of the formatter that Spark's
-expression would make, one a task. What it does with an exception:
+expression would make, one a task. **Where a bad text gives null, an exception is the cost**: Velox
+took 59 s on texts that all fail, and 59 ms after it stopped throwing (`fd7678d9a`). So for those
+functions, after the first text of a batch that failed, the patch first asks the JDK's
+`parseUnresolved` with a position. Null, or a position before the end, is a null with no exception.
+For every other text Spark's `parse` is called as before, and only its value is used. Spark asks the
+same question in `parseOptional` (`TimestampFormatter.scala:301-308`). What it does with an
+exception:
 
 | function | `DateTimeException`, `ParseException` | any other that is not fatal |
 | :--- | :--- | :--- |
@@ -242,6 +257,10 @@ In Varka:
   and as `try_`, as an output, in a filter and in `CASE`, with its Varka node and the count of
   batches that went back. The zones of row 900: a gap, a repeated hour, and `to_date('2011-12-30',
   'yyyy-MM-dd')` in `Pacific/Apia`.
+- **`no exception for a bad text`** (a): over drawn texts, `try_to_date` with the short question and
+  without it gives the same nulls and values, and a batch of `hello` throws once. *Fails if the
+  position is not compared with the end.*
+- **`one preparation a task`** (a): three batches, one `TextPattern` and one formatter.
 - **`the exceptions`** (a): the table of 3.5, a line each. `try_to_timestamp('+300000-01-01',
   'yyyy-MM-dd')` raises Spark's `ArithmeticException`, *which fails if the patch makes it null*; and
   behind `CASE` in a row that is not read, the batch goes back and the answer comes.
@@ -249,7 +268,8 @@ In Varka:
   served. *Fails if the instant is left in the operand of `ToInstant`.* The same under `to_date`
   goes back, once, and the answer is right.
 - **`declined patterns`** (a): one of each kind of 3.1, with its reason in `EXPLAIN` and Spark's
-  answer or error; and a pattern that Spark refuses.
+  answer or error; and `uuuu-MM-dd`, which raises Spark's error. *Fails if Varka reads `uuuu`, or
+  hands Spark the changed pattern.*
 - **`the pattern proves itself`** (a): a pattern whose constants a test hook changes is declined,
   and each pattern of section 6, one with `SSS` too, is not.
 - **`digits behind a year`** (a): `yyyy'1'MM`, `yyyyMM'5'` and `yyyyMMddHHmmssSSS` decline, and the
@@ -307,7 +327,7 @@ with its moves written out in one loop.
 4. *A mark for "no end".* `9999-12-31` is a plain local time for the lanes, in this row and in row
    900, so it is in the measured range, and past the year 2100 no kernel of milestone 9 has a table.
    A batch with one such row among those of many years goes back, as it does for a typed column
-   today. The metric of 898 does not count it. Section 9 says how often row 896's files have it.
+   today. The metric of 898 does not count it. How often data has it is not known.
 5. *Spark's list of letters changes.* A letter that is new is declined, since only the seven are
    known.
 
@@ -329,7 +349,7 @@ L1 and L2 after row 900's L2, whose clock and fraction they use. 904a after 900b
 | :--- | :--- | ---: |
 | L1 | `[VECHRONO-<issue>] Read texts by a pattern, one at a time`: the class, its constants, the plain form, tests, faults | 550 |
 | L2 | `[VECHRONO-<issue>] Read 64 texts by a pattern at once`: the passes, the upper level, mutants, benchmark and results | 400 |
-| 904a | `[VARKA-904] Run to_date and to_timestamp with a pattern in a kernel`, branch `varka-904a-patterns`: 400 of code, 430 of tests, 50 of the proof | 880 |
+| 904a | `[VARKA-904] Run to_date and to_timestamp with a pattern in a kernel`, branch `varka-904a-patterns`: 430 of code, 470 of tests, 50 of the proof | 950 |
 | 904b | `[VARKA-904] Run to_time and the Unix functions with a pattern in a kernel`, branch `varka-904b-time-and-unix`: 90 of code, 180 of tests | 270 |
 | 904c | `[VARKA-904] Choose how each machine reads by a pattern`, branch `varka-904c-forms`: the sections, the runs, the constants, section 9 | 250 |
 

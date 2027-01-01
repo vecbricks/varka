@@ -89,9 +89,10 @@ public static final long REPORTED = Long.MIN_VALUE;
 **One text at a time** is the same calculation in plain longs, `long parseEpochDay(long, long,
 int)`, for machines where it wins, and as the twin in the tests.
 
-**The upper level is a new public type**, `LocalDateVector`. The library names its types after those
-of `java.time` whose values they hold, and a parsed date is a `LocalDate`. L1 makes it in the shape
-of `LocalDateTimeVector`, and no larger than a parser needs:
+**The upper level is `LocalDateVector`.** The library names its types after those of `java.time`
+whose values they hold, and a parsed date is a `LocalDate`. The type is being built now, on the
+library's branch `local-date-vector`, which had no commit of its own when this was written. L1 adds
+the two parsers. What they need of it is this, and its own names win where they differ:
 
 ```java
 /** Rows of LocalDate: an epoch day a row, and a bit a row that has one. */
@@ -107,9 +108,7 @@ public final class LocalDateVector {
 }
 ```
 
-Fields of a date, sums and a way to `LocalDateTimeVector` are not in it: they are the library's own
-rows. Whether the library wants the type now is a question to the owner, and this plan assumes yes;
-the other answer is a static method over plain arrays, and only this class and its test change.
+If the branch is not merged when L1 starts, L1 waits for it and makes no type of its own.
 
 Its load takes 64 rows at a time, from the experiment's `load`, which never reads outside the array.
 
@@ -147,14 +146,30 @@ shows it. A default that differs by width is allowed (`PLAN.md` 1).
 
 ### 3.4 What is deliberately unchanged
 
-Spark's function is not touched, and odd texts are its own. `2026-1-5` is not accepted: whether it
-should be is decided by row 896's files and not here. Timestamps, patterns (rows 900, 904), and the
-text of a date (905). Row 898's pre-pass, patch and guard are used as they are.
+Spark's function is not touched, and odd texts are its own. `2026-1-5` is odd in 899a, and 3.6 has
+the trial that may change it. Timestamps, patterns (rows 900, 904), and the text of a date (905).
+Row 898's pre-pass, patch and guard are used as they are.
 
 ### 3.5 Registered op counts
 
 No emitted node is new: the kernel reads a column of `INT`, as with `WEEKDAY`. No recorded class
 moves but the coverage rows of the new casts.
+
+### 3.6 The trial: a month or a day of one digit
+
+Spark takes `2026-1-5`, and arrow-rs reads it on its fast way (`arrow-cast/src/parse.rs`, at
+`dd24011`, by a mask of the digits' places). For us four rows of five of such a column are odd. In
+front of the calculation come two steps, each a blend by a mask:
+
+1. length 8 or 9 and byte 6 a hyphen: a `'0'` goes in at byte 5, the rest moves on by one, and the
+   length grows by one;
+2. then length 9: a `'0'` goes in at byte 8, the last digit moves to byte 9, and the length is 10.
+
+What comes out is tested as every text of ten bytes, so nothing else needs to be known about it.
+Tried in Python on 400,000 texts, half of them changed: 0 differences, 247,502 accepted
+(`results/number-text-check.txt`). The library gets it in L2, inside `parseShortEpochDay`, a method
+beside `parseEpochDay` with the same arguments. 899b times it and builds it, or leaves it out, by
+rule 4 of section 6.
 
 ## 4. Files
 
@@ -221,6 +236,7 @@ say.
 | `SELECT max(v) FROM (SELECT .. AS v FROM t)` | `TRY_CAST`; half `2026-1-5`, half `hello` | 0, 1, 10, 100% |
 | the same | `CAST` under ANSI; `2026-1-5` alone | 0, 1, 10, 100% |
 | the output alone, by `toRdd().count()` | `CAST` under ANSI | 0 |
+| `max`, no 0 in front of a month or day under 10 | `CAST` under ANSI; arms: row path, the form with 3.6 and without | 0 with 3.6, 82% without |
 | the filter of 898 | `CAST` under ANSI; a tenth of the texts empty | 0 |
 
 Row 896's queries for dates then run once more with the kernel on, and give the numbers for G3.
@@ -233,6 +249,8 @@ Row 896's queries for dates then run once more with the kernel on, and give the 
    "loses" in no section. Otherwise the constant is none.
 3. G3's bar, as row 896 wrote it for dates, is checked at 512 bits. A miss does not hold the merge
    back; it is written in section 9 and told to the lead.
+4. 3.6 is built if its own section "is faster" than the row path and the ANSI section of `max` with
+   no odd row loses under 0.03 by it. It runs for a block only where some length is 8 or 9.
 
 ### 6.1 Predictions, registered before the run
 
@@ -265,7 +283,8 @@ milestone opens; 899a waits for L2 and for the verdict of 898f; 899b for 899a.
 **Check again before you start:**
 
 - the library: `AGENTS.md`, `PLAN.md` and whether `VChrono` and the upper classes still have this
-  shape; whether an issue has already asked for a parser; the version that Varka uses in tests;
+  shape; whether an issue has already asked for a parser; `LocalDateVector` as merged from
+  `local-date-vector`; the version that Varka uses in tests;
 - `VARKA-897.md` section 9: whether the wide read won, and the run at 256 bits. If `words` won
   there, prediction 2 and the order of the work change;
 - `TextLanes` as row 898 merged it, and section 9 of 898 with the verdict of its run, 898f. If 898
@@ -278,11 +297,12 @@ milestone opens; 899a waits for L2 and for the verdict of 898f; 899b for 899a.
 back. Its rules hold: `/code-review high`, `dev/pr.sh`, under 1,000 lines, no expected values
 committed.
 
-- **L1**, `[VECHRONO-<issue>] Read dates of ten characters, one at a time`, about 500 lines: the
-  five texts, `REPORTED`, the plain form, `LocalDateVector` with its load, the tests, the faults.
-- **L2**, `[VECHRONO-<issue>] Read eight dates at once`, about 450 lines: the vector method, both
-  forms under the same tests, the sweep at night, the mutants, the benchmark, its results and the
-  README's table.
+- **L1**, `[VECHRONO-<issue>] Read dates of ten characters, one at a time`, about 430 lines: the
+  five texts, `REPORTED`, the plain form, the parsers of `LocalDateVector` with their load, the
+  tests, the faults.
+- **L2**, `[VECHRONO-<issue>] Read eight dates at once`, about 520 lines: the vector method, 3.6,
+  both forms under the same tests, the sweep at night, the mutants, the benchmark, its results and
+  the README's table.
 
 **899a**, `[VARKA-899] Cast text to dates in a kernel`, branch `varka-899a-dates-from-text`, about
 700 lines: 250 of code, 400 of tests, 50 of the proof. The forms and their suite first; then
@@ -290,7 +310,8 @@ committed.
 start as the library's results say. `dev/varka_regen_generated.sh --all`.
 
 **899b**, `[VARKA-899] Choose how each machine reads dates`, branch `varka-899b-date-forms`, about
-250 lines: the arms, the runs, the constants by the rules of 6, the results, section 9.
+350 lines: the arms, 3.6 in the port with its tests, the runs, the constants by the rules of 6, the
+results, section 9.
 
 ## 9. Outcome
 

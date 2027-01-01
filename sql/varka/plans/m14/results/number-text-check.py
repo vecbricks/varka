@@ -31,9 +31,10 @@ import re
 import struct
 import sys
 from datetime import datetime, timedelta
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal, getcontext
 from fractions import Fraction
 
+getcontext().prec = 60
 M = (1 << 64) - 1
 ONES = 0x0101010101010101
 HIGH = 0x80 * ONES
@@ -92,20 +93,51 @@ def time_of(text):
     return None if c is None or f is None else c * 1000000 + f
 
 
-def before_z(w, length):
-    """The length without a Z at the end; w has the words of the text."""
-    if not 20 <= length <= 27:
-        return length
-    tail = (w[2] >> 24 | w[3] << 40) & M
-    return length - (tail >> 8 * (length - 20) & 0xFF == 0x5A)
+def before_utc(w, length):
+    """The length without a Z or a +00:00 at the end; w has the words of the text."""
+    tail = (w[2] >> 24 | w[3] << 40) & M  # the bytes 19 to 26
+    if 20 <= length <= 27 and tail >> 8 * (length - 20) & 0xFF == 0x5A:
+        return length - 1
+    if 25 <= length <= 32:
+        b = 8 * (length - 25)
+        six = (tail >> b | w[3] >> 24 << 1 << 63 - b) & M
+        if six & below(6) == word(b"+00:00"):
+            return length - 6
+    return length
+
+
+def stretch(text):
+    """VARKA-899, its trial: the two words and the length of yyyy-MM-dd, a 0 put where one lacks."""
+    w, n = words(text, 2), len(text)
+    if n in (8, 9) and w[0] >> 48 & 0xFF == 0x2D:  # a month of one digit
+        w = [
+            w[0] & below(5) | 0x30 << 40 | (w[0] >> 40 & 0xFF) << 48 | 0x2D << 56,
+            (w[0] >> 56 | w[1] << 8) & M,
+        ]
+        n += 1
+    if n == 9:  # a day of one digit
+        w[1] = 0x30 | (w[1] & 0xFF) << 8
+        n += 1
+    return w, n
+
+
+def short_date(text):
+    w, n = stretch(text)
+    t = b"".join(x.to_bytes(8, "little") for x in w)
+    return t[:10] if n == 10 and re.fullmatch(rb"[0-9]{4}-[0-9]{2}-[0-9]{2}", t[:10]) else None
+
+
+def want_short_date(text):
+    m = re.fullmatch(rb"([0-9]{4})-([0-9]{1,2})-([0-9]{1,2})", text)
+    return b"%s-%s-%s" % (m[1], m[2].rjust(2, b"0"), m[3].rjust(2, b"0")) if m else None
 
 
 def datetime_of(text, three=False):
-    """The value and whether a Z stood there; 'three' is the form for at most 24 bytes."""
+    """The value and whether a Z or a +00:00 stood there; 'three': the form for 24 bytes at most."""
     w = words(text, 4)
     if three:
         assert len(text) <= 24 and w[3] == 0
-    length = before_z(w, len(text))
+    length = before_utc(w, len(text))
     c = clock((w[1] >> 24 | w[2] << 40) & M)
     f = fraction((w[2] >> 24 | (0 if three else w[3] << 40)) & M, length - 19)
     if c is None or f is None or (w[1] >> 16 & 0xFF) not in (0x20, 0x54):
@@ -136,8 +168,9 @@ def want_time(text):
 
 
 def want_datetime(text):
-    zulu = text[-1:] == b"Z"
-    text = text[:-1] if zulu else text
+    zulu = text[-1:] == b"Z" or text[-6:] == b"+00:00"
+    if zulu:
+        text = text[:-1] if text[-1:] == b"Z" else text[:-6]
     if len(text) < 19 or text[10:11] not in (b" ", b"T"):
         return None
     c = want_time(text[11:])
@@ -216,7 +249,18 @@ def want_number(text):
 
 def decimal_of(text, p, s):
     d = digits(text, True)
-    if d is None or d[2] > s or d[1] >= 10 ** (p - s + d[2]):
+    if d is None:
+        return None
+    k = d[2] - s
+    if k > 0:  # half up by one division of doubles, cut to a whole number
+        c = d[1] + 5 * 10 ** (k - 1)
+        if c >= 1 << 53:
+            return None
+        v = int(float(c) / float(10**k))
+        if v >= 10**p:
+            return None
+        return -v if d[0] else v
+    if d[1] >= 10 ** (p - s + d[2]):
         return None
     v = d[1] * 10 ** (s - d[2])
     assert v < 10**18
@@ -225,9 +269,26 @@ def decimal_of(text, p, s):
 
 def want_decimal(text, p, s):
     m = want_number(text)
-    if not m or len(m[2] or b"") > s or len(m[1].lstrip(b"0")) > p - s:
+    if not m:
         return None
-    return int(Decimal(text.decode()).scaleb(s))
+    k = len(m[2] or b"") - s
+    if k > 0 and int(m[1] + m[2]) + 5 * 10 ** (k - 1) >= 1 << 53:
+        return None
+    v = int(Decimal(text.decode()).quantize(Decimal(1).scaleb(-s), ROUND_HALF_UP).scaleb(s))
+    return v if abs(v) < 10**p else None
+
+
+def a_rounded(r, s):
+    """A decimal with digits after the scale, often at the middle or one unit beside it."""
+    k = r.randrange(1, 17 - s if s < 15 else 3)
+    half = r.choice((5 * 10 ** (k - 1), 5 * 10 ** (k - 1), r.randrange(10**k)))
+    half = max(half + r.choice((-1, 0, 0, 1)), 0) % 10**k
+    t = str(r.randrange(10 ** r.randrange(1, 12)) * 10**k + half).rjust(s + k + 1, "0")
+    return (r.choice(("", "-")) + t[: -s - k] + "." + t[-s - k :]).encode()
+
+
+def a_short_date(r):
+    return b"%04d-%d-%d" % (r.randrange(10000), r.randrange(1, 13), r.randrange(1, 32))
 
 
 # --- VARKA-903: rounding --------------------------------------------------------------------------
@@ -382,7 +443,7 @@ def a_time(r):
 def a_datetime(r):
     d = "%04d-%02d-%02d" % (r.choice((r.randrange(10000), 2024)), r.randrange(1, 13), 0)
     d = d[:8] + "%02d" % r.choice((r.randrange(1, 29), r.randrange(32)))
-    return d.encode() + r.choice((b" ", b"T")) + a_time(r) + r.choice((b"", b"", b"Z"))
+    return d.encode() + r.choice((b" ", b"T")) + a_time(r) + r.choice((b"", b"", b"Z", b"+00:00"))
 
 
 def a_number(r, point=True):
@@ -439,6 +500,7 @@ def main():
     bad = run("time", n, a_time, time_of, want_time)
     # datetime() has no year 0, which date-text-sweep.py has
     bad += run("date with time", n, a_datetime, both_forms, want_datetime)
+    bad += run("date, one or two digits", n, a_short_date, short_date, want_short_date)
     bad += booleans()
     bad += run("integer", n, lambda r: a_number(r, False), integer_of, want_integer)
     for p, s in ((18, 18), (18, 0), (12, 2), (18, 9)):
@@ -446,6 +508,14 @@ def main():
             f"decimal({p},{s})",
             n // 2,
             a_number,
+            lambda t, p=p, s=s: decimal_of(t, p, s),
+            lambda t, p=p, s=s: want_decimal(t, p, s),
+        )
+    for p, s in ((18, 0), (12, 2), (4, 2), (18, 9)):
+        bad += run(
+            f"rounded to ({p},{s})",
+            n // 2,
+            lambda r, s=s: a_rounded(r, s),
             lambda t, p=p, s=s: decimal_of(t, p, s),
             lambda t, p=p, s=s: want_decimal(t, p, s),
         )
@@ -462,7 +532,8 @@ def main():
     assert floating_of(b"1.00000005960464478", True) == 0x3F800001
     assert floating_of(b"576460786663161857", True) == narrow(float(2**59 + 2**36))
     assert decimal_of(b"18", 18, 18) is None
-    assert decimal_of(b"1.50", 4, 1) is None and decimal_of(b"1.5", 4, 1) == 15
+    assert decimal_of(b"1.50", 4, 1) == 15 and decimal_of(b"1.005", 10, 2) == 101
+    assert decimal_of(b"99.995", 4, 2) is None and decimal_of(b"-0.005", 4, 2) == -1
     sys.exit(bad != 0)
 
 

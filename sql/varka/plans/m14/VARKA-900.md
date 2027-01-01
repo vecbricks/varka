@@ -53,8 +53,9 @@ section 9 says why not.
 8. **`TRY_CAST` is the cast without ANSI** for these types (`canUseLegacyCastForTryCast`,
    `Cast.scala:2182`), so one function each serves the patch.
 9. **The arithmetic was tried in Python**, 400,000 texts each for a time and for a date with a time,
-   half of them with bytes changed: 0 differences, 198,555 and 187,786 accepted. Faults planted in
-   it were found (`results/number-text-check.txt`, made by the script beside it).
+   half of them with bytes changed, a quarter of the second with a `Z` and a quarter with `+00:00`:
+   0 differences, 198,555 and 186,304 accepted. Faults planted in it were found
+   (`results/number-text-check.txt`, made by the script beside it).
 10. **The library** has the layout with seconds in its experiment alone (`ParseForms`, `time` true).
     It has no fraction and no time without a date.
 
@@ -66,10 +67,13 @@ section 9 says why not.
 | :--- | :--- | :--- |
 | both timestamps | `yyyy-MM-dd`, a space or `T`, `HH:mm:ss`, and then nothing or a point and 1 to 6 digits | 19, 21 to 26 |
 | the same | the same and a `Z` at the end | 20, 22 to 27 |
+| the same | the same and `+00:00` at the end | 25, 27 to 32 |
 | `TIME(p)` | `HH:mm:ss`, and then the same | 8, 10 to 15 |
 
-**The `Z`** is an upper case one with nothing before it. Row 896 has a column of such texts. Any
-other zone is odd, `z` and `+00:00` too, and so is a `TIME` with a `Z`.
+**The `Z`** is an upper case one with nothing before it, and `+00:00` says the same; row 896 has a
+column of each. Any other zone is odd, `z` and `-00:00` too, and so is a `TIME` with a zone. In this
+plan "a text with a `Z`" means both. `+00:00` leaves again if 900c finds that it costs over 0.03 of
+the first section of 6.
 
 ### 3.2 The library
 
@@ -85,8 +89,8 @@ public static LongVector parseLocalMicros(
     LongVector word0, LongVector word1, LongVector word2, LongVector length)
 /** Microseconds since midnight, from HH:mm:ss[.f]. */
 public static LongVector parseMicroOfDay(LongVector word0, LongVector word1, LongVector length)
-/** The length without a Z at the end: one less where byte length - 1 is a Z, else the length. */
-public static LongVector lengthBeforeZ(LongVector word2, LongVector word3, LongVector length)
+/** The length without a Z or a +00:00 at the end: one or six less, or the length as it is. */
+public static LongVector lengthBeforeUtc(LongVector word2, LongVector word3, LongVector length)
 ```
 
 - **The date** is row 899's, from `word0 >>> 16 | word1 << 48` and `word0`. **The clock** is the
@@ -101,10 +105,13 @@ public static LongVector lengthBeforeZ(LongVector word2, LongVector word3, LongV
   same. That is all of a fraction of up to 4 digits. A length over 24 is reported.
 - **The lengths**: 19 and 21 to 26. A length of 20, a point and no digit, is reported. Spark takes
   it, and it is odd. The length is compared as a whole lane, before any shift by it.
-- **The `Z` is taken off first**, by the caller. `lengthBeforeZ` looks at byte `length - 20` of `F`,
-  for lengths 20 to 27 alone. The parsers then get the shorter length, and **what stands past the
-  length changes nothing**: that is part of their contract, and the fill already does it. So a `Z`
-  needs no second parser. A caller sees which texts had one by comparing the two lengths.
+- **The `Z` is taken off first**, by the caller. `lengthBeforeUtc` looks at byte `length - 20` of
+  `F`, for lengths 20 to 27 alone, and for lengths 25 to 32 at the six bytes of the text from
+  `length - 6` on, which may lie in both words: `F >>> b | (word3 >>> 24 << 1) << (63 - b)` with `b
+  = 8 * (length - 25)`. Both tests see the length as it came, so one text loses one ending. The
+  parsers then get the shorter length, and **what stands past the length changes nothing**: that is
+  part of their contract, and the fill already does it. So a `Z` needs no second parser. A caller
+  sees which texts had one by comparing the two lengths.
 - **The value** is `day * 86,400,000,000 + seconds * 1,000,000 + fraction`. AVX2 has no product of
   64-bit lanes. The first factor is `20 * 2^32 + 500,654,080`, the day is counted from year 0 and is
   below `2^32`, so two products of 32-bit halves and a shift make it. The epoch is taken off last.
@@ -122,6 +129,19 @@ library, and this row does not need one.
 `CG/varka/TimestampTextLanes.java` and `TimeTextLanes.java` implement `TextLanes` with row 899's
 choice of form by width. Targets `TIMESTAMP_NTZ`, `TIMESTAMP` and `TIME` join `VarkaTextCast`, which
 gets an `int precision` for `TIME(p)`. All three are `TEXT_LONG`.
+
+**Which rows had a `Z`** the block has to say, as one long of 64 bits beside the accepted ones. So
+`TextLanes.parse` of row 898 gets a fourth address:
+
+```java
+/** Gives the accepted rows. Where utc is not 0, writes there a long with a bit for each accepted
+    row whose text named UTC: its value is an instant, and the others are local times. */
+long parse(long words, long lengths, long out, long utc);
+```
+
+Every other parser writes 0 there. `TextColumn.fill` moves those values from `out` to `instant` and
+sets their bits in the validity of `instant`; for a target that is no instant it gives 0 as the
+address.
 
 **How many words**: `TextLanes.words()` of row 898 is one number a parser, and the load runs before
 the parse. It becomes `words(int longest)`, asked for each block with the length of its longest
@@ -172,8 +192,10 @@ back as it does for a typed column.
 ### 3.4 What is deliberately unchanged
 
 The zone's nodes, their forms and steps. The cast of a date's text (899). Nanosecond timestamps,
-`TIMESTAMP_NTZ(9)` and its like: their casts stay declined. Zones in a text other than `Z`.
-Patterns (904). A text with a time
+`TIMESTAMP_NTZ(9)` and its like: their casts stay declined. Zones in a text other than `Z`. Patterns
+(904). **Fractions of 7 to 9 digits**, which Spark cuts after the sixth: 27 to 29 bytes, which four
+words hold, and three more bytes to test and to drop. A column written by a system with nanoseconds
+is odd as a whole. 900c times one, and section 9 says what a reader would win. A text with a time
 alone, which Spark reads as today's date: odd, and its value is that of Spark's function.
 
 ### 3.5 Registered op counts
@@ -188,7 +210,7 @@ the kernel of the cast from `TIMESTAMP_NTZ`. Kernels without a text keep their b
 | library: `L/DateTimeText.java`, `L/VChrono.java`, `L/LocalDateTimeVector.java`, `L/Faults.java` | 3.2 | L1, L2 |
 | library: tests `DateTimeTextTest`, the sweep and `Fuzz`; `dev/mutants.txt`; `src/jmh` `ParseBenchmark`, `bench/results` | sections 5, 6 | L1, L2 |
 | `CG/varka/TimestampTextLanes.java`, `TimeTextLanes.java`, `TextLanes.java`, `TextPatches.java`, `VarkaTextCast.java` | 3.3 | a |
-| `EJ/VarkaEvaluatorBase.java`, `EJ/varka/VarkaKernelRunner.java`, `VarkaBatchRanges.java`, `CG/varka/VarkaOperandRange.java`, `VarkaDerivedKind.java`, `CG/VarkaTextCompiler.java` | 3.3, the zone | b |
+| `CG/varka/TextColumn.java`, `EJ/VarkaEvaluatorBase.java`, `EJ/varka/VarkaKernelRunner.java`, `VarkaBatchRanges.java`, `CG/varka/VarkaOperandRange.java`, `VarkaDerivedKind.java`, `CG/VarkaTextCompiler.java` | 3.3, the zone | b |
 | `sql/varka/proofs/time_text.smt2` and its line in the README there | section 5 | a |
 | `sql/core` tests: sections of `VarkaTextCastBenchmark`, results, the constants a width | section 6 | c |
 
@@ -204,8 +226,9 @@ In the library, against the JDK:
 - **Lengths 0 to 32, and 264 to 283**, whose low bytes are 8 to 27; each byte changed to any value.
   *The long ones fail if a length is cut to a byte.*
 - **Three words and four agree** on every text of 19 to 24 bytes, and three report 25 and more.
-- **A `Z`** after each length, in the middle, twice, and as `z`; and the parsers alone with any
-  bytes past the length. *Fails if a byte past the length is looked at.*
+- **A `Z` and a `+00:00`** after each length, in the middle, twice, one after the other, `-00:00`,
+  and as `z`; and the parsers alone with any bytes past the length. *Fails if a byte past the length
+  is looked at.*
 - **Planted faults**: a second of 60, an hour of 24, the length 20 taken, the fill left out, the
   separator not looked at, `F` with three words shifted by 16.
 
@@ -214,7 +237,9 @@ In Varka:
 - **`TimestampTextLanesSuite`, `TimeTextLanesSuite`** (a; twins at 128 bits): against Spark's
   functions, a value or nothing; the share of accepted rows is the one that was drawn. `TIME(0)` to
   `TIME(9)` with fractions of 0 to 9 digits. *A `p` of 5 with a sixth digit of 9 fails if the value
-  is rounded.*
+  is rounded.* By name, each asked of Spark: `2020-01-01 12:34:56.`, the same with a `Z`,
+  `2020-01-01T12:34Z`, `2020-10-01Z`, and a no-break space before the `Z`. *They fail if the `Z`
+  is taken off and the rest is not tested.*
 - **`VarkaTimestampFromTextSuite`** (a, grows in b): the casts in the three modes as an output, in a
   filter, in `CASE`, and with `max` over a subquery. Each query has its Varka node, and the count of
   batches that went back is asserted. An ANSI query with a bad text stands alone and asserts
@@ -255,7 +280,8 @@ The rules of a run are `VARKA-898.md` 6's. Arms: row path, `LANES`, `WORDS`. `v`
 | `TIMESTAMP_NTZ`, 19 to 26 bytes, as Spark writes them | `CAST` under ANSI | 0 |
 | `TIMESTAMP` in Los Angeles, one year | `CAST` under ANSI; `2024-12-29 10:15:30+02:00` | 0, 1% |
 | the same, twenty years | `CAST` under ANSI | 0 |
-| the same, one year, every text with a `Z` | `CAST` under ANSI | 0 |
+| the same, one year, every text with a `Z`; and with `+00:00` | `CAST` under ANSI | 0 |
+| `TIMESTAMP_NTZ`, 9 digits of a fraction | `CAST` under ANSI | 100% |
 | `TIME(6)`, 8 bytes, and `TIME(3)`, 10 to 15 | `CAST` under ANSI; `10:15` | 0, 1% |
 | `s <> '' AND CAST(s AS TIMESTAMP) > t` | `CAST` under ANSI; a tenth of the texts empty | 0 |
 
@@ -298,23 +324,24 @@ L1 and L2 in the library after 899's L2; 900a after 899a and L2; 900b after 900a
 **Check again before you start:**
 
 - `VARKA-899.md` section 9: the shape of the methods as merged, the name `REPORTED`, the forms by
-  width, and whether `LocalDateVector` was wanted. `parseFrom` follows it;
+  width, and the shape of `LocalDateVector`, which `parseFrom` follows;
 - `VARKA-898.md` section 9, and `TextLanes`, whose `words` changes here;
-- `VARKA-896.md` section 9: the shares of timestamps and times, the bar, and the query over `stz`.
-  If that one is not to be built, `lengthBeforeZ` and its tests are left out, and the rest stays;
+- `VARKA-896.md` section 9: the shares of timestamps and times, the bar, and the queries over `stz`
+  and `stz0`. If they are not to be built, `lengthBeforeUtc` and its tests are left out, and the
+  rest stays;
 - `VarkaEvaluatorBase.prepare` and `VarkaBatchRanges`, which milestones 10 and 11 may have moved,
   and whether another row has made computed inputs measurable;
 - `parseTimestampString`: a change in Spark's own list of layouts.
 
 | part | title | lines |
 | :--- | :--- | ---: |
-| L1 | `[VECHRONO-<issue>] Read a date with a time from text, one at a time`: the plain forms, the fraction, the `Z`, the upper level, tests, faults | 540 |
-| L2 | `[VECHRONO-<issue>] Read eight timestamps at once`: the vector methods, sweep, mutants, benchmark and results | 480 |
-| 900a | `[VARKA-900] Cast text to local timestamps and times in a kernel`, branch `varka-900a-ntz-and-time`: 310 of code, 360 of tests, 50 of the proof | 720 |
-| 900b | `[VARKA-900] Cast text to timestamps in the session's zone`, branch `varka-900b-session-zone`: 290 of code, 390 of tests | 680 |
+| L1 | `[VECHRONO-<issue>] Read a date with a time from text, one at a time`: the plain forms, the fraction, the two endings, the upper level, tests, faults | 560 |
+| L2 | `[VECHRONO-<issue>] Read eight timestamps at once`: the vector methods, sweep, mutants, benchmark and results | 500 |
+| 900a | `[VARKA-900] Cast text to local timestamps and times in a kernel`, branch `varka-900a-ntz-and-time`: 320 of code, 380 of tests, 50 of the proof | 750 |
+| 900b | `[VARKA-900] Cast text to timestamps in the session's zone`, branch `varka-900b-session-zone`: 310 of code, 400 of tests | 710 |
 | 900c | `[VARKA-900] Choose how each machine reads timestamps`, branch `varka-900c-forms`: the sections, the runs, the constants, section 9 | 250 |
 
-The `Z` is about 150 of these lines: 60 in the library, 20 in 900a, 70 in 900b.
+The `Z` is about 150 of these lines: 60 in the library, 20 in 900a, 70 in 900b. `+00:00` adds 70.
 
 Commands: `build/sbt 'catalyst/testOnly *TextLanes* *VarkaOperandRange*'`, then `build/sbt
 'sql/testOnly *VarkaTimestampFromText* *VarkaTimestampZone*'`; `dev/varka_regen_generated.sh --all`.

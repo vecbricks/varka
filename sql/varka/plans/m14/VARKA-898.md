@@ -366,6 +366,10 @@ suite.
   < b AND k > 5L`, `k` a `BIGINT`, a tenth of the strings empty. The kernel takes all four, every
   batch is served, and with one `hello` the error is Spark's. The same with a `DOUBLE` in place of
   `k`, which goes through `acrossKinds`. *Fails if the list is filled before the last lift.*
+- **`IN over a cast`** (c): `CAST(s AS DATE) IN (..)` with three literals, one `hello` in the batch:
+  Spark's error. The compiler makes an `Or` of three compares of it, and the cast, written once,
+  stands in the right arm of two. Spark always reads it. *Fails if an `Or` of an `IN` narrows the
+  guard.* And `d IN (DATE'2026-01-05', CAST(s AS DATE))` declines, since an element is no literal.
 - **`the headline query`** (c): `s <> '' AND CAST(s AS DATE) > d`, a tenth of the strings empty:
   every batch is served, `needless declines` is 0 from part e on.
 - **`no kernel moved`** (b, c): the recorded classes and counts of all suites are as they were.
@@ -395,6 +399,7 @@ batch went back where none should.
 | `max`, odd rows 0, 1, 10 and 100% | `TRY_CAST`; half `2026-1-5`, half `hello` | row path, kernel; at 100% also with no giving up |
 | `max`, the same shares | `CAST` under ANSI; `2026-1-5` alone | row path, kernel |
 | `max`, 0% | `CAST` under ANSI | the kernel with the walk over odd rows, and with none |
+| `max`, a third each `2026-01-05`, `2026-01-05 10:15:30`, `2026-1-5` in turn | `CAST` under ANSI; the last two are odd | row path, kernel |
 | `max(d)` over `s <> '' AND CAST(s AS DATE) > d` | `CAST` under ANSI; a tenth of the texts empty, none odd beside them | row path, kernel, kernel with reach `ARMS` |
 | `max(v)` over the cast `WHERE i < k`, keeping 1, 50 and 99% | `CAST` under ANSI; none | row path, 3.7 on, 3.7 off |
 | `SELECT s .. WHERE i < k`, by `toRdd().count()`, so that each string is read into a row | no cast | the same three |

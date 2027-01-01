@@ -29,8 +29,8 @@ row is withdrawn.** There is no option for an inexact one.
 2. **The JDK takes much that we do not**: exponents, blanks around, `1d`, `1f`, `0x1p3`, `NaN`. All
    are odd. `Double.toString` writes an exponent from 10 million on and below 0.001, so **a column
    of large doubles that Spark itself wrote is odd as a whole**, and row 898's giving up holds it at
-   the row path's speed. Section 9 reports the share in row 896's files; an exponent would be a row
-   of its own.
+   the row path's speed. Row 896's `sxe` says what such a column costs in Spark. How often one
+   occurs is not known. An exponent would be a row of its own.
 3. **The domain is row 366's.** An accepted text is `u / 10^f`, with `u < 10^18` and `f` from 0 to
    18. Not zero, it is at least `10^-18` and below `10^18`: no subnormal, no overflow.
 4. **The JDK promises the nearest.** The Javadoc of `Double.valueOf(String)` and its twin for floats

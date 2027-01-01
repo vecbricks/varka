@@ -59,7 +59,10 @@ fields   12 | 34 | 00
 digits   1 2 3 4 0 0              in the bytes 2 to 7 of a word
 ```
 
-Both products have factors under 32 bits, so they are `VPMULUDQ` and not a product of 64-bit lanes.
+Both products have factors under 32 bits. **C2 uses the cheap `VPMULUDQ` only where it sees that**,
+in a mask on each operand (`has_uint_inputs`; `VarkaVectorWalk.java:2280` has the same). So both are
+masked with a broadcast `0xFFFFFFFF`, and L1 looks for `vpmuludq` in the disassembly at each width.
+Without it AVX2 builds a long product from several.
 
 ### 3.2 Where the text ends
 
@@ -215,7 +218,8 @@ of the kernel's, in two runs on different days; it then is a part of its own wit
 1. In the library at 512 bits a timestamp takes 1.5 to 2 times a date's time: four stores and not
    two, and twice the arithmetic.
 2. The share saved of Spark's time is larger than for a date, since Spark's formatter walks over
-   more fields.
+   more fields. Spark's own benchmark has 288.1 ns on the EPYC 7763 for a query that makes a
+   timestamp and writes it, of which the writing is most (`PLAN.md` 2.2).
 3. The sum of the lengths and the count of 3.2 take under 0.5 ns a row together.
 4. `compress` saves over a tenth of the kernel at 512 bits, and under a tenth of the query.
 5. `ToLocal` adds under 1 ns a row for one year of values.
