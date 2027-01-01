@@ -1,0 +1,1 @@
+VARKA-668-census-mark	668	fanout	vecbricks/varka	2559	1	Claude Opus 5.6	Claude Code	2026-12-29	2026-12-29	merged	0	1	1	0	-	-	the tool's census mark of a type read through another expression; fuses nothing; the finding was fixed in a commit with a subject of its own; its merge of master conflicted in sql/varka/.agents/tools.md, which has no class since there is no card

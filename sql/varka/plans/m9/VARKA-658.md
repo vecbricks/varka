@@ -2434,6 +2434,24 @@ self-test shares a step there and has no time of its own; part E's Build is not 
 against 240, and part E under its 390. 6 is scored by row 659's first task and 7 by the fan-out's
 first ten pull requests.
 
+**The fan-out's lines, 1 January 2027.** Nine lines of kind `fanout`, one for each pull request of
+rows 668, 669 and 672 that merged by itself: three of cards and plans, one of this row's tool,
+three of benchmark sections and two of their results. None of them fuses an expression, and each
+note says so. Where a description does not count the review's findings, the three cells are `-`.
+
+**The kernels have no line, and the format has no place for one.** A file is named for its pull
+request and holds one task. The kernels of rows 667, 668, 669 and 672 merged as parts of one pull
+request, #2597, whose file holds the pilot's line. So `ledger --summary` counts nine fan-out pull
+requests and not one that carries a kernel, and it must not be quoted as the size of the fan-out.
+A line a part needs a file name such as `varka-2597-667-epoch.tsv` and a check that takes it, which
+is a change of the tool.
+
+**Owed after their merge**: a line each for `varka-668j-year-month-bucket`,
+`varka-669e-ltz-to-ntz-time`, `varka-669f-wide-decimal-casts`, `varka-673a-fields`,
+`varka-673b-time-bucket`, `varka-674a-time-and-kind` and `varka-674b-made-values`, and for the
+census cells of rows 673 and 674, which row 699's part c brings. They are in branches that are
+tested as one, and if they merge as one pull request the same limit holds: one line for all.
+
 ## Appendix A. The tool
 
 `dev/varka_fanout.py`, as each part leaves it. A.1 is the whole file after part A. A.2, A.3
