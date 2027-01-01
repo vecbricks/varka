@@ -19,13 +19,13 @@
 
 Run: python3 sql/varka/plans/m9/results/VARKA-668-sections.py > .../VARKA-668-sections.txt
 
-It reads <class>-jdk25-runner-epyc7763-kernels[-128bit]-results.txt in sql/core/benchmarks and, for
-the time before, the file of the same name without "-kernels". A class with no such file is listed
-as missing, so a later run only adds its files. The kind "spliced" is a time before from a run
-that noted no kernel: part h's, whose day arithmetic and TIME fields did run one. A percent is the
-row path's least best time over
-Varka's, rounded down, as VARKA-689.md 4.10 has it: under 95 is slower. One run is in each file, so
-a percent under 130 waits for a second run before it is quoted.
+It reads <class>-jdk25-runner-epyc7763-kernels[-128bit]-results.txt in sql/core/benchmarks and,
+for the time before, the file of the same name without "-kernels". A class with no such file is
+listed as missing, so a later run only adds its files. The kind "spliced" is a time before from a
+run that noted no kernel: part h's, whose day arithmetic and TIME fields did run one. A percent is
+the row path's least best time over Varka's, rounded down, as VARKA-689.md 4.10 has it: under 95
+is slower. One run is in each file, so a percent under 130 waits for a second run before it is
+quoted.
 """
 
 import pathlib

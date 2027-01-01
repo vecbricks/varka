@@ -3207,8 +3207,9 @@ on the same commit, and the functions, run 53058103629 on `aeee48a3086`.
 as the `TIMESTAMP_NTZ` class has, and never replaces these. The zone-free class has such a run at 128
 bits, 53084804809 on batch 6: `greatest` and the choice of two `TIMESTAMP`s, the two hashes,
 `unix_micros` and `timestamp_micros` win at 1.3 times or more, but for the choice under UTC and
-`+01:00` and `xxhash64`, each with nulls, which wait for a second run. `results/VARKA-668-sections.txt`
-has every section.
+`+01:00` and `xxhash64`, each with nulls, which wait for a second run. `results/VARKA-668-sections.txt` has every section.
+The casts with a `BOOLEAN` have no run from before their kernels at either width; the row path's own
+time in the run stands for it.
 
 The surface's list, `Timestamps`, is row 691's to turn (4.10), and is written on
 `varka-691b-surface`: all 16 entries are held to a kernel, but for seven that may stay on the row

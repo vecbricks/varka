@@ -1123,3 +1123,8 @@ built on 103e.
   added last on a row Spark raises on.
 
 **Left of the row:** the measurement of section 4.
+
+**The interval sections at 256 bits, 1 January 2027.** Batch 6's head `4e2032e1326`, run 53090884236,
+an EPYC 7763: `VarkaDayTimeIntervalBaselineBenchmark-jdk25-runner-epyc7763-3-results.txt`, one run.
+Every section with a kernel runs at 2.6x the row path or more: `make_dt_interval` at 7.9x to 11.3x,
+`dt / 1.5` at 29.9x and 32.0x. The filter on `extract(HOUR FROM dt)` is the row path on both sides.

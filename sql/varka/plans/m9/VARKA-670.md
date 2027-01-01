@@ -455,6 +455,20 @@ at depths 16, 24 and 32. If no width loses, a raise for the int, long and double
 follows it, and `months_between` moves into the coverage table and takes its class in
 `VarkaTimestampZoneFunctionsBaselineBenchmark`.
 
+**G7's reading at 256 bits, 1 January 2027.** Batch 6's head `e2cdbb6d2a0`, run 53084777882, an EPYC
+7763: `VarkaTimestampZoneFunctionsBaselineBenchmark-jdk25-runner-epyc7763-kernels-results.txt`, one
+run; `results/VARKA-668-sections.txt` has every section. That head differs from `4e2032e1326`, which
+the run's first attempt measured, in tests and plans alone.
+
+- All 24 sections with a kernel meet the bar. Over a year in no order under `America/Los_Angeles`
+  they run at 6.2x to 208.6x the row path, `convert_timezone` the fastest and `date_trunc('HOUR', ts)`
+  the slowest. `date_trunc('DAY', ts)` under UTC and `+01:00` runs at 3.3x to 3.8x, where 2x is asked.
+- `months_between` and the two forms of six fields, `make_timestamp` and `try_make_timestamp`, are
+  the row path on both sides, as the class lists them.
+
+There is no time before the kernels at this width: run 53034698548 gave up on the class. The run's own
+row path stands for it. Owed: the 128-bit run.
+
 ## 10. Questions for the owner or the lead
 
 1. **The chain cap for `months_between`.** At about 26 it is over the cap of 16 of a tree that

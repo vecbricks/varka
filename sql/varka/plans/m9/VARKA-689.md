@@ -2580,6 +2580,11 @@ runs lack the two options that one asks for, and there is one run.
   casts again. (b) Refuse `FIXED`, as 4.10 would if a second run reads the same; it takes
   `CAST(ntz AS TIMESTAMP)`, which wins, with them. Recommended: (a), and (b) if it does not win.
   (a) is being built on the branch `varka-689m-maskless-guards`.
+- **The 14 forms that `varka-689k-two-lane-losses` refuses beyond the slow ones.** Three are timed:
+  `greatest(ntz, ntz2)`, `least(ntz, ntz2)` and `CASE WHEN ntz < ntz2 THEN ntz ELSE ntz2 END` win under
+  `noop`, and did before row 871's writer, so these files say nothing of what it gains. The gate read
+  their loss under `count` and `max`, where no run has the writer yet, so the refusal waits for a gate
+  run on a master that has it.
 
 ## 12. Seams with the plan written beside this one
 

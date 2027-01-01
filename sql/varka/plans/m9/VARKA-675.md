@@ -161,5 +161,10 @@ kernel serves reads slower than the row path, on one run.
 and `from_utc_timestamp` at 10.9x to 13.8x. `timestampadd(NANOSECOND)`, `date_trunc('DAY', nt)` and
 the twin `ntz + INTERVAL '1' MONTH`, which is the nearest to a loss, wait for a second run where they
 are under 1.3 times. Eighteen sections are the row path's by name at this
-width, every sum with a day, a month or an interval column in a zone with changes among them. Owed: the
-256-bit run, where the bar is 5 times, and the other three nanosecond classes at both widths.
+width, every sum with a day, a month or an interval column in a zone with changes among them. Owed: the 256-bit run, where the bar is 5 times.
+
+**The class that reads no zone, at 128 bits, the same day.** Batch 6's head `e2cdbb6d2a0`, run
+53084791833: `VarkaTimestampNanosBaselineBenchmark-jdk25-runner-epyc7763-kernels-128bit-results.txt`.
+`unix_micros(ts)` runs at 6.2x and 7.7x. `least` and the `CASE` of two values gain little, and with one
+row in ten null nothing that one run can tell: they wait for a second run. `unix_nanos`,
+`timestamp_nanos` and the filters are the row path's at this width. Owed: the 256-bit run.
