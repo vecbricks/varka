@@ -1,0 +1,34 @@
+# The arithmetic of the kernels of VARKA-904 to VARKA-907, checked in Python
+# Command: python3 results/text-pattern-check.py 10000   (1 January 2027, fixed seed, 45 s)
+# 10 fixed patterns and 10,000 drawn ones, 100 texts and 50 values for each, and 10,000 more with
+# the short name of a month, of a day, or both, for writing. 'accepted' counts the texts that have
+# every digit in its place and a real date and time. A difference is another value or text than the
+# slow calculation by strings gives. One text in 50 has 256 bytes more; an odd value has up to 299.
+# It says nothing about vectors, Java or Spark.
+read by pattern                 1001000 accepted  397214 differences 0
+write by pattern                 500500 accepted  500500 differences 0
+write with names                 500000 accepted  500000 differences 0
+cast uuuu-MM-dd                  500000 accepted  500000 differences 0
+cast uuuu-MM-dd HH:mm:ss.SSSSSS  500000 accepted  500000 differences 0
+cast HH:mm:ss.SSSSSS             500000 accepted  500000 differences 0
+patterns 10010, at most 7 moves in one
+
+# Planted faults, each on a copy of the script, 210 patterns: the parts that found it
+# length of the pattern cut to a byte    read by pattern 42
+# high part of a window lost             read by pattern 8069; write by pattern 10174; write with names 9966; cast uuuu-MM-dd 9200; cast uuuu-MM-dd HH:mm:ss.SSSSSS 9162; cast HH:mm:ss.SSSSSS 9218
+# separators not looked at               read by pattern 972
+# a month of 13 taken                    read by pattern 90
+# 29 February in every year              read by pattern 67
+# default year 1971                      read by pattern 2004
+# short fraction not filled              read by pattern 1691
+# two fields' moves mixed up             read by pattern 8984; write by pattern 10232; write with names 9942; cast uuuu-MM-dd 9200; cast uuuu-MM-dd HH:mm:ss.SSSSSS 9162; cast HH:mm:ss.SSSSSS 9178
+# tens by 102 in place of 103            write by pattern 6739; write with names 6498; cast uuuu-MM-dd 6140; cast uuuu-MM-dd HH:mm:ss.SSSSSS 8224; cast HH:mm:ss.SSSSSS 6035
+# century by 5242                        write by pattern 45; write with names 41; cast uuuu-MM-dd 114; cast uuuu-MM-dd HH:mm:ss.SSSSSS 140
+# zeros cut one too many                 cast uuuu-MM-dd HH:mm:ss.SSSSSS 7009; cast HH:mm:ss.SSSSSS 6913
+# point kept with no digit               cast uuuu-MM-dd HH:mm:ss.SSSSSS 2753; cast HH:mm:ss.SSSSSS 2905
+# bytes after the end left in            cast uuuu-MM-dd HH:mm:ss.SSSSSS 6951; cast HH:mm:ss.SSSSSS 6997
+# a null takes its length                cast uuuu-MM-dd 380; cast uuuu-MM-dd HH:mm:ss.SSSSSS 378; cast HH:mm:ss.SSSSSS 380
+# length of an odd text in a byte        the assertion that no store leaves the buffer
+# year 10000 taken                       the assertion on the years that have digits
+# the day of the week off by one         write with names 7250
+# a digit's byte left under a name       write with names 10000

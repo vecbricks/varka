@@ -419,14 +419,18 @@ takes the other way.
 - **A batch too large** for 32-bit offsets goes to the row path.
 
 **Three ways to put the words into memory** are the trial: store the lanes in an array and write
-each text with two plain stores; the same with a scatter of longs; and pack several texts with one
-byte shuffle and store them at once. The last is the mirror of 3.2's trial.
+each text with two plain stores; pack several texts with one byte shuffle and store them at once;
+and pack them with a mask of the bytes that count. The second is the mirror of 3.2's trial.
+*Corrected on 1 January 2027:* this plan first had a scatter of longs as the second way. The Vector
+API of JDK 25 scatters to whole elements of an array only, and a text starts at any byte
+(`VARKA-905.md` section 2, item 5).
 
 **Who reads the text** decides the gain, so row S measures the kernel and the reader apart:
 
 - a sink or a row operator of Spark reads each string as a pointer into the column, with no copy;
 - `GROUP BY date_format(ts, 'yyyy-MM')` needs words and not bytes when the text has at most 16:
-  they are row 820's form of a key, so row T offers them to it without writing any bytes;
+  they are row 820's form of a key. Without them the query works too, by the bytes. Row U measures
+what the words would save, and no row builds it (`VARKA-907.md` 3.6);
 - the Parquet writer (865e) copies the column.
 
 ### 3.7 Which patterns are kernels
@@ -494,20 +498,20 @@ row. This document names a row by its letter; the letters and the numbers are:
 | F | 901 | **Integers**, with the library's package for numbers; **booleans**, in Varka alone | 900 | 1,270 | C |
 | G | 902 | **Decimals from text**, up to 18 digits | 500 | 850 | F |
 | H | 903 | **Doubles and floats from text**, exact, the scale a value of the row | 950 | 1,300 | G |
-| I | 904 | **Reading by pattern**: `to_date`, `to_timestamp`, `to_time`, `to_unix_timestamp` and their forms | 900 | 900 | E |
-| S | 905 | **Trial, then the writer: a column of text as an output**, with the cast of a date as its first user | 600 | 900 | A; D's shape of the library; `Offsets` of row 856 |
-| T | 906 | **Timestamps and times to text** by `CAST`: a changing width; words as a key for row 820 | 600 | 700 | S |
-| U | 907 | **Writing by pattern**: `date_format`, `from_unixtime`, `to_char`; `dayname`, `monthname` | 600 | 700 | S, I's pattern class |
+| I | 904 | **Reading by pattern**: `to_date`, `to_timestamp`, `to_time`, `to_unix_timestamp` and their forms | 950 | 1,400 | E |
+| S | 905 | **Trial, then the writer: a column of text as an output**, with the cast of a date as its first user | 750 | 1,950 | A; D's shape of the library; `Offsets` of row 856 |
+| T | 906 | **Timestamps and times to text** by `CAST`: a changing width | 600 | 740 | S |
+| U | 907 | **Writing by pattern**: `date_format`, `from_unixtime`, `to_char`; `dayname`, `monthname` | 600 | 1,110 | S, T's digits of the clock, I's pattern class |
 | V | 908 | **`to_number`** and `try_to_number` | 400 | 500 | G; question 2 |
 | Q | 909 | **Fuzzers and proofs** (6.1, 6.2): starts with C, grows with every row | 300 | 800 | C |
 | R | 910 | **The comparison, the post, the library's docs, and the close** | 200 | 300 | all that are taken |
 
 <!-- varka-task-table -->
 
-Together 8,170 lines in the library and 15,480 in Varka, 23,650 in all. By direction: reading (B to
-I and V) is 5,870 and 11,260; writing (S to U) is 1,800 and 2,300; the rest (A, Q, R) 500 and 1,920.
-The sizes of A to H are those of their plans, and the others are first counts.
-The price of "the library first" is the 8,170 lines there: it is real work, though part of it, the
+Together 8,370 lines in the library and 17,480 in Varka, 25,850 in all. By direction: reading (B to
+I and V) is 5,920 and 11,760; writing (S to U) is 1,950 and 3,800; the rest (A, Q, R) 500 and 1,920.
+The sizes of A to I and of S to U are those of their plans, and the others are first counts.
+The price of "the library first" is the 8,370 lines there: it is real work, though part of it, the
 arithmetic and its proof, would otherwise be written in Varka.
 
 **The questions, the predictions and the stops:**
@@ -550,11 +554,10 @@ arithmetic and its proof, would otherwise be written in Varka.
   form misses G4's bar at 512 bits, T and U are not built, and the decision on the form of a column
   says why.
 - **T. What does a changing width cost?** *Prediction:* under twice row S's for a date, though the
-  text has up to 26 bytes. As a key, words without bytes save a further third of a grouping by
-  month. *Stop:* G4's bar; and the offer to row 820 is dropped if it does not save 0.1 of that
-  query.
-- **U. Can one kernel write all fixed patterns?** *Prediction:* within 1.3 times row S's.
-  *Stop:* as T. If names cost a query without them anything, they leave.
+  text has up to 26 bytes. *Stop:* G4's bar.
+- **U. Can one kernel write all fixed patterns?** *Prediction:* within 1.3 times row S's; and words
+  handed to row 820 as a key would save under a tenth of a grouping by month. *Stop:* as T. If names
+  cost a query without them anything, they leave.
 - **V. Does a format read from the right work?** *Prediction:* within twice row G's. *Stop:* G3's
   bar, or row A finds the function's share under a fifth.
 - **Q. Does the fuzzer find a wrong accept?** Each row first gets a planted fault: a layout accepted
@@ -589,7 +592,7 @@ merge.
 4. **I** and then **U**, which takes its class for patterns. **H**.
 5. **V**, **R**. Q runs along.
 
-If time is short, cut in this order: V, H, the names in U, T's keys for row 820, G. Without H, G3 is
+If time is short, cut in this order: V, H, the names in U, G. Without H, G3 is
 not reached for doubles. **A to E, S, T, I, U with Q are the heart**: dates and times, in both
 directions, with and without a pattern. Rows with a pattern come before doubles, because Spark is
 slowest there.
