@@ -829,7 +829,7 @@ public final class VarkaEmitterNarrowArithSuite {
   @Test
   @DisplayName("a zero TINYINT divisor declines % and pmod under ANSI, and a square with none "
       + "answers")
-  public void aZeroTinyintDivisorDeclinesUnderAnsi() {
+  public void zeroTinyintDivisorDeclinesUnderAnsi() {
     for (Arm arm : ARMS) {
       for (String op : DIVISIONS) {
         String where = "TINYINT " + op + " ANSI " + arm.name();
