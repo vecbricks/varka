@@ -65,10 +65,11 @@ baselines, Varka on and off, on one core.
   kernel hands a batch back, is tried on `narrow`: small values above zero, which the domains of
   `make_date`, `time_from_seconds`, `bit_get` and the narrowing casts need. A row whose kernel
   handed batches back on `wide` says so in its line, and the report names it: its verdict holds
-  for small values only. What neither serves is tried on `tiny` (part 680e): times in the first 127
-  seconds of the day, and no day but the first of 1970. Six casts need it: `t` to `TINYINT` and
+  for small values only. Six casts that neither serves are tried on `tiny` (part 680e): times in the first 127
+  seconds of the day, and no day but the first of 1970. They are `t` to `TINYINT` and
   `SMALLINT`, `ts` to `INT` and `SMALLINT`, which raise on the other two, and `ts` to `DOUBLE` and
-  `FLOAT`, whose kernel below AVX-512 hands back a batch with a value past the year 2041.
+  `FLOAT`, whose kernel below AVX-512 hands back a batch with a value past the year 2041. No other
+  row is tried there, so that a kernel which begins to hand back ordinary days still fails.
 - **What ran is recorded**: the plan's `Fusion` class and the nodes' batch counts. A time says
   nothing about a kernel that served no batch.
 
@@ -109,8 +110,10 @@ larger of its best and its median ratio, row path over Varka, so a row is slow o
 8. A row no shard read is named as unread and does not fail. Its last reading is in an older run.
 9. **Slow by its median** (part 680e). A kernel that C2 compiles late has a fast best run and a slow
    median, and rule 3 hides it. So a row also fails when the middle one of its JVMs' median ratios,
-   taken alone, is under **0.5**, whatever its best. One JVM that reads it so makes the row a
-   suspect, and rule 6 holds for it. A line of the list covers it only if it holds that ratio.
+   taken alone, is under **0.5**, whatever its best. One JVM whose median ratio is under 1 makes the
+   row a suspect, and rule 6 holds for it. A line of the list holds the two ratios apart,
+   `0.60/0.45`, or `1/0.04` for a row whose best run wins, and covers a slow median only by the
+   second: else a line for a late compile would excuse a kernel that is slow once compiled.
 
 **The list** is `sql/varka/ci/never-slower.tsv`: width, consumer, ratio, owner (`VARKA-<n>`), the row's SQL,
 and a note. An entry whose SQL is in neither the table nor the compositions fails, and so does one
@@ -254,7 +257,7 @@ study and the fix: row 871 is its part R1, row 872 its parts R2 and R3.
 against Spark's 81 to 105. Its best run took 64 to 71 ns in five of them, so it passed. It is the one
 row that rule 9 adds to either run, and it adds none at 128 bits.
 
-**What the samples show.** The kernel is compiled late. A JVM times seven runs of a row this slow,
+**What the samples show.** They read as a kernel that is compiled late. A JVM times seven runs of a row this slow,
 after one run that plans it and one that warms it up. The middle one of the seven is slow and the
 fastest is not, so one to three of them were fast. In the sixth JVM none was, in nine runs. `max` is
 timed next and is fast at once, by its best and its median. Both consumers run one kernel class, since
@@ -266,9 +269,19 @@ or more in the sixth JVM, and is not `count`'s own.
 its loop is not past HotSpot's limit on a method's size, which is never compiled at all, and it is in
 no lasting cycle of deoptimization, since `max` stays fast.
 
-**What is not known** is why C2 is late for this kernel alone. Its code may take that long to
-compile, or a first compile may fail or be thrown away. `pow(x, x2)`, whose tree is deeper, shows no
-such gap.
+**What the boxing study adds.** Its run of this port with nulls, on a laptop at 512 bits, reads the
+same way (`results/VARKA-680-atan2-settle-laptop.txt`): slow for 16.4 seconds, then fast. The masked
+loop is 4401 bytes, twice the loop without nulls (2217). C2 began a first compile of it, entered in
+the loop, at 1039 ms. It began the one that stayed only at 18887 ms and had it in place at 19052: a
+short compile that starts late, and not a long one. It refused no compile of the loop and threw none
+away. In between it compiled the epilogue, which began at 4928 ms; the log does not say when that
+ended, so the loop either waited behind it or was asked for late. This is another CPU, width and
+driver, so it points at the cause and does not settle it.
+
+**What is not known** is whether the gate's JVMs do the same, and why this kernel is later than the
+others. `sinh`, whose masked loop is as long, settled in 8.7 seconds in that study and passes here,
+and `pow(x, x2)`, whose tree is deeper, shows no gap either.
+
 Two facts bear on it. The port became the default on benchmarks without nulls (row 750), which
 time `loopDense0`, and the gate's columns hold nulls, so it runs `loopMasked0`. And the gate's
 sessions switch the kernel warm-up off, which is on by default
@@ -290,4 +303,5 @@ the ref that is built.
 | one tier-4 compile, started early, of ten seconds or more | the code is too much for C2 | a smaller form: `mathPortDispatch`, which leaves the special lanes to a call |
 | a tier-4 compile that is skipped or fails, then another | C2 gives the first up | by the reason it prints |
 | a compile, a deoptimization, another compile | a trap on the gate's data | by the trap's reason |
-| a short compile that starts late | the kernel is called too seldom to be compiled | none in the kernel; the warm-up's case |
+| a short compile that starts late, C2 idle before it | the kernel is called too seldom to be compiled | none in the kernel; the warm-up's case |
+| the same, behind a long compile of another method | C2's queue is held, by the epilogue for one | a smaller epilogue, or the warm-up |

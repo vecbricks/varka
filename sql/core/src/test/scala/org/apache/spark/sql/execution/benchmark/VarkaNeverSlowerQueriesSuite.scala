@@ -99,13 +99,16 @@ class VarkaNeverSlowerQueriesSuite extends QueryTest with VarkaSharedSessions {
 
   test("the casts that only small times fit are timed on the last table") {
     // These raise on the other two, so without the last table the gate cannot measure them.
+    // The other two are casts to a floating type, whose kernel hands back a batch with a value
+    // past the year 2041 below AVX-512.
     val raising = Seq("CAST(t AS TINYINT)", "CAST(t AS SMALLINT)", "CAST(ts AS INT)",
       "CAST(ts AS SMALLINT)")
-    // A kernel of these hands back a batch with a value past the year 2041 below AVX-512.
-    val handing = Seq("CAST(ts AS DOUBLE)", "CAST(ts AS FLOAT)")
+    val small = VarkaNeverSlowerBenchmark.SMALL_TIMES.asScala
     val all = VarkaNeverSlowerBenchmark.underEach(VarkaNeverSlowerBenchmark.allRows()).asScala
-    val casts = all.filter(row => (raising ++ handing).contains(row.sql()))
-    assert(casts.size === 2 * (raising ++ handing).size)
+    val (casts, others) = all.partition(row => small.contains(row.sql()))
+    assert(casts.size === 2 * small.size)
+    assert(casts.forall(VarkaNeverSlowerBenchmark.triedAfter(_, Values.NARROW)))
+    assert(!others.exists(VarkaNeverSlowerBenchmark.triedAfter(_, Values.NARROW)))
     // At two 64-bit lanes some of them are left to Spark's row path.
     val wide = VarkaHostIsa.host().longBits() >= 256
     for (row <- casts) withClue(s"$row: ") {

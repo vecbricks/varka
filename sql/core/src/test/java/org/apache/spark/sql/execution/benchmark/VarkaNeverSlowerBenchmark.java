@@ -66,8 +66,8 @@ import org.apache.spark.storage.RDDInfo;
  *
  * <p>A row is tried on the {@link Values#WIDE} table first. One that raises there, or whose kernel
  * hands a batch to the row path, is tried on {@link Values#NARROW}, which holds only small values
- * above zero, as the domains of {@code make_date} or a cast to {@code TINYINT} need, and then on
- * {@link Values#TINY}, for the casts of a time or a timestamp to a small type. A table is dropped
+ * above zero, as the domains of {@code make_date} or a cast to {@code TINYINT} need. The
+ * casts of {@link #SMALL_TIMES} are tried on {@link Values#TINY} after that. A table is dropped
  * before the next is cached, so that one at a time is in memory.
  *
  * <p>Properties, each empty by default:
@@ -86,6 +86,14 @@ public class VarkaNeverSlowerBenchmark extends VarkaSqlBenchmarkBase {
 
   /** The rows whose kernel handed a batch of an earlier table back in this run. */
   private final Set<Row> fellBack = new HashSet<>();
+
+  /**
+   * The casts that are tried on {@link Values#TINY}. The list is closed: a kernel that begins to
+   * hand back batches of ordinary days must fail, and not be timed on the one day of that table.
+   */
+  static final List<String> SMALL_TIMES = List.of(
+      "CAST(t AS TINYINT)", "CAST(t AS SMALLINT)", "CAST(ts AS INT)", "CAST(ts AS SMALLINT)",
+      "CAST(ts AS DOUBLE)", "CAST(ts AS FLOAT)");
 
   /** The rows of the table each query reads. */
   private static final int NUM_ROWS = 1_000_000;
@@ -230,9 +238,9 @@ public class VarkaNeverSlowerBenchmark extends VarkaSqlBenchmarkBase {
    * fits its type; times from six in the morning to six in the evening, so that no sum of an hour
    * leaves the day. {@code TINY}: the numbers of {@code NARROW}, times in the first 127 seconds of
    * the day, and no day but the first of 1970, so that the seconds of {@code t} and of {@code ts}
-   * both fit a {@code TINYINT}. Some casts need it: those of a time or a timestamp to a small
-   * integer, which raise past it, and those of a timestamp to a floating type, whose kernel hands
-   * a batch with a value past the year 2041 back on a CPU without AVX-512.
+   * both fit a {@code TINYINT}. Of {@link #SMALL_TIMES}, which need it, those to an integer raise
+   * past its range, and those to a floating type have a kernel that hands a batch with a value
+   * past the year 2041 back on a CPU without AVX-512.
    */
   enum Values {
     WIDE(1000, 1_000_000, 60, 150, 1200, 10_000_000_000_000L, 29_220, 0, 86_400),
@@ -538,6 +546,15 @@ public class VarkaNeverSlowerBenchmark extends VarkaSqlBenchmarkBase {
     }
   }
 
+  /** Whether a row that the table of {@code values} does not serve is tried on the next one. */
+  static boolean triedAfter(Row row, Values values) {
+    return switch (values) {
+      case WIDE -> true;
+      case NARROW -> SMALL_TIMES.contains(row.sql());
+      case TINY -> false;
+    };
+  }
+
   /**
    * Times {@code rows} over the table of {@code values} and writes their lines.
    *
@@ -551,7 +568,6 @@ public class VarkaNeverSlowerBenchmark extends VarkaSqlBenchmarkBase {
       VarkaArrowSessions.cache(session, values.view());
       requireInMemory(session);
     }
-    boolean last = values == Values.values()[Values.values().length - 1];
     var next = new ArrayList<Row>();
     for (Row row : rows) {
       Planned planned = plan(varka, row.query(values.view()));
@@ -561,7 +577,7 @@ public class VarkaNeverSlowerBenchmark extends VarkaSqlBenchmarkBase {
       }
       boolean unserved =
           planned.status() == Status.ERROR || planned.status() == Status.FALLBACK;
-      if (unserved && !last) {
+      if (unserved && triedAfter(row, values)) {
         if (planned.status() == Status.FALLBACK) {
           fellBack.add(row);
         }
