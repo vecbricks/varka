@@ -621,6 +621,7 @@ section 4. On master since 31 December 2026 (#2597).
 int and the long lane and no other, where the long vector has 256 bits or more
 (`LONG_LANE_DEEP_MIN_BITS`, or the driver's width that a session carries), and 16 below. A tree with
 a third lane, a `DOUBLE` or a narrow one, keeps 16 everywhere, since nothing measured one.
+(Row 670's part e, 1 January 2027: 32 at 256 bits for one with a `DOUBLE`, by run 53090884236.)
 
 *The measurement.* `VarkaChainDepthBenchmark` with the two mixed sections of the branch
 `varka-671-chain-bench`, 30 December 2026, one run a line, nanoseconds a row, fused against Spark's
