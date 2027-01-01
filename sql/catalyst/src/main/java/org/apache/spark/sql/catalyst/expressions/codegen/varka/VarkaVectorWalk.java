@@ -1697,6 +1697,8 @@ final class VarkaVectorWalk {
    * takes its own validity: the AND of the operands' words, which the mode's zero test narrows
    * or condemns the batch by, so a zero divisor nulls both words.
    */
+  // A RemainderLocal's ordinal is its place in the block of locals.
+  @SuppressWarnings("EnumOrdinal")
   private static void emitPairRemainder(CodeBuilder cb, PairRemainder n, boolean dense,
       Analysis analysis, Slots s, Set<VarkaVectorIR> computed) {
     if (analysis.laneOf(n) != Lane.LONG || analysis.lane != Lane.LONG) {
