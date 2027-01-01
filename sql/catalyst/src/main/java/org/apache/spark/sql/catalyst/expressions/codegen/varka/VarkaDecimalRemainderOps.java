@@ -122,9 +122,9 @@ public final class VarkaDecimalRemainderOps {
     }
   }
 
-  private static final long MASK32 = 0xFFFF_FFFFL;
-  private static final long MASK40 = (1L << 40) - 1;
-  private static final long MASK52 = (1L << 52) - 1;
+  static final long MASK32 = 0xFFFF_FFFFL;
+  static final long MASK40 = (1L << 40) - 1;
+  static final long MASK52 = (1L << 52) - 1;
 
   /** The bits of {@code 2^52}: or'ed onto {@code c < 2^52} they are the double {@code 2^52 + c}. */
   static final long EXP52 = 0x4330_0000_0000_0000L;

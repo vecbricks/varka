@@ -362,10 +362,13 @@ first item of 11 is met for the pair alone; question 3, a session setting for th
 9.3 owed the SMT proof of F's arithmetic. `sql/varka/proofs/pair_remainder.smt2` holds it with form
 E's (`VARKA-577.md` 10.8): the estimate, the rounds and the products are one proof for both, and F's
 borrow, carry, select, zero test, shift clamp and negation are each shown equal to the value E's
-compare or blend gives, for every lane value. `VarkaDecimalRemainderOps` names its number of
+compare or blend gives, over the range that form meets. `VarkaDecimalRemainderOps` names its number of
 corrections, `FIXES`, so that the file's rendering reads it; its bytecode does not change by that.
 
-**Left of the row**: the reading of 6 for the spike's arm. Prediction 2 of 6.1 cannot be read yet:
+**Left of the row**: the reading of 6 for the spike's arm. The long representation no longer waits:
+577a is built, its columns keep their decline at two long lanes on x86 with the option on, and
+`VarkaDecimalLongRemainderSuite` runs under the option in the matrix, which has yet to show it
+green. Prediction 2 of 6.1 cannot be read yet:
 no arm of `VarkaDecimalBaselineBenchmark` turns `decimalRemainderTwoLane` on, and no session setting
 does (question 3).
 

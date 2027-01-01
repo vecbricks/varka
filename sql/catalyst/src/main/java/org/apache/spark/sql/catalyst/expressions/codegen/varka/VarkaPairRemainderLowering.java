@@ -51,8 +51,9 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Div
  * integer-valued double {@code m 2^s}, {@code m < 2^53}, read from its bits: the product
  * {@code m b} is formed modulo {@code 2^128} by seven 32-bit limb products and shifted left by
  * {@code s <= 74}, exact because {@code q b <= r < 2^127}. {@code pair_remainder.smt2} proves each
- * step, from the rounding errors to Spark's definition of the two remainders, for the constants
- * below: a change of one fails its rendering. The operands must lie within
+ * step, from the rounding errors to Spark's definition of the two remainders; a change of a named
+ * constant below fails its rendering, and the other numbers are read into it by hand. The operands
+ * must lie within
  * {@code +-(2^127 - 1)}, which every decimal of 38 digits does.
  *
  * <p><b>What it avoids.</b> The doubles are made by the {@code 0x4330} identity and read back from
@@ -72,9 +73,9 @@ final class VarkaPairRemainderLowering {
   /** The locals a remainder's block holds, each one reference slot. */
   static final int LOCALS = RemainderLocal.values().length;
 
-  private static final long MASK32 = 0xFFFF_FFFFL;
-  private static final long MASK40 = (1L << 40) - 1;
-  private static final long MASK52 = (1L << 52) - 1;
+  static final long MASK32 = 0xFFFF_FFFFL;
+  static final long MASK40 = (1L << 40) - 1;
+  static final long MASK52 = (1L << 52) - 1;
   /** The bits of {@code 2^52}: or'ed onto {@code c < 2^52} they are the double {@code 2^52 + c}. */
   static final long EXP52 = 0x4330_0000_0000_0000L;
   static final double TWO52 = 0x1p52;

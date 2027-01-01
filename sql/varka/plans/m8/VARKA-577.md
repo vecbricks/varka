@@ -825,8 +825,8 @@ predictions 3 to 9; the aarch64 reading.
 ### 10.8 The proof of 3.1 (1 January 2027)
 
 `sql/varka/proofs/pair_remainder.smt2` proves form E as `VarkaPairRemainderLowering` emits it, and
-row 604's form F as `VarkaDecimalRemainderOps` runs it. It has 40 checks, and z3 and cvc5 each hold
-all of them, in 3.5 and 2.6 s on the laptop.
+row 604's form F as `VarkaDecimalRemainderOps` runs it. It has 42 checks, and z3 and cvc5 each hold
+all of them, in a few seconds on the laptop.
 
 - *The estimate*, over the reals with each rounding a factor within `2^-53` of 1: below the quotient,
   by less than a factor of `24 * 2^-53`. It is the argument 10.2 made by hand.
@@ -838,19 +838,20 @@ all of them, in 3.5 and 2.6 s on the laptop.
   stated for E's masks and for F's bit arithmetic.
 - *Spark's definition*: the result is `x % y`, and `pmod(x, y)` as Spark computes it.
 
-**Planted faults.** Ten checks each leave out or change one step, and both solvers find the
+**Planted faults.** Eleven checks each leave out or change one step, and both solvers find the
 counterexample: no shrink, two rounds, no correction, a shift count not clamped, a shift not selected
-at 64, a column's carry lost, a signed compare, a borrow left out of a negation, `pmod`'s carry lost,
+at 64, a column's carry lost, a limb's mask lost, a signed compare, a borrow left out of a negation, `pmod`'s carry lost,
 and `y` added to a negative remainder where it is negative too. Two more checks show where a claim
-stops: a shrink of `2^-51`, and the value `-2^127`. Outside the file, the arithmetic run on
-Python's doubles was exact over 150,000 drawn pairs, and with no shrink, two rounds or no correction it
-answered 51,283, 22,187 and 34,514 of them wrong. A shrink of `2^-51` answered none wrong: there the
+stops: a shrink of `2^-51`, and the value `-2^127`. Outside the file,
+`sql/varka/plans/verify_pair_remainder.py` runs the arithmetic on Python's doubles: it was exact over
+150,000 drawn pairs and inside the proof's bounds, and with no shrink, two rounds or no correction it
+answered 51,017, 22,354 and 34,162 of them wrong. A shrink of `2^-51` answered none wrong: there the
 bound fails, not a drawn answer.
 
 **What it rests on.** IEEE 754's rounding of one operation, and the reading of each Java step into the
 file, which is by hand. `VarkaProofFilesSuite` renders the file, and the rendering refuses a shrink, a
-count of rounds or corrections, or a conversion constant of either class that differs from the ones
-the proof states. The suites of 10.6 hold the emitted code to the same answers.
+count of rounds or corrections, a mask or a conversion constant of either class that differs from the
+ones the proof states; the shift counts and the exponent's 1075 are written into it by hand. The suites of 10.6 hold the emitted code to the same answers.
 
 **Left of the row**: the census cells; predictions 3 to 9; the aarch64 reading; the two sections by a
 literal of 10.7, which are not written; 10.7's question for the lead.

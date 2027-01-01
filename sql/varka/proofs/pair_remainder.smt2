@@ -28,7 +28,8 @@
 ; Spark's definition. An operation of binary64 on non-negative numbers gives its exact
 ; answer within a factor of u = 2^-53: every value here is 0 or normal. That, and that a
 ; chunk less 2^52 is exact, being an integer below 2^53, are IEEE 754's and are not stated.
-; Each word claim is for every lane value; "E" and "F" in a label name the form it is about.
+; Each word claim is for every lane value within the range its check asserts, if it asserts
+; one; "E" and "F" in a label name the form it is about.
 ;
 ; A "fault" is a check that expects sat: the claim before it with one step of the code left
 ; out or changed. "The bound" is one that shows where a claim stops holding.
@@ -308,6 +309,29 @@
 (assert (and (= h01 0) (= h10 0) (= l02 0) (= l11 0) (= h02 0) (= h11 0) (= l03 0)))
 (assert (and (= l12 0) (= h03 0) (= h12 0)))
 (assert (not (= sum (+ words (* 340282366920938463463374607431768211456 (+ h03 h12 u3))))))
+(check-sat)
+(pop 1)
+(pop 1)
+
+; The words as the code packs them: xl is the product m0 * b0, and xh, yl and yh are the
+; columns.
+(push 1)
+(define-fun wide ((v W)) P ((_ zero_extend 64) v))
+(define-fun packed () P (bvadd (wide (low32 xl)) (bvshl (wide (low32 xh)) (_ bv32 128))
+  (bvshl (wide (low32 yl)) (_ bv64 128)) (bvshl (wide (low32 yh)) (_ bv96 128))))
+(define-fun upper ((v W)) W (shl v (_ bv32 64)))
+
+(echo "the low halves masked, shifted and or'ed are that sum of words: expect unsat")
+(push 1)
+(assert (not (= packed
+  (concat (bvor (low32 yl) (upper yh)) (bvor (low32 xl) (upper xh))))))
+(check-sat)
+(pop 1)
+
+(echo "fault: without the mask on m0 * b0 they are not: expect sat")
+(push 1)
+(assert (and (= xl (_ bv4294967296 64)) (= xh zero) (= yl zero) (= yh zero)))
+(assert (not (= packed (concat (bvor (low32 yl) (upper yh)) (bvor xl (upper xh))))))
 (check-sat)
 (pop 1)
 (pop 1)

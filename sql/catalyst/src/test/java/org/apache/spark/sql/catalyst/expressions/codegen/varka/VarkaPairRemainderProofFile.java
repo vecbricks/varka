@@ -32,13 +32,17 @@ final class VarkaPairRemainderProofFile {
 
   /** The numbers the proof is stated for, one line a form, so that a moved one names itself. */
   private static final String STATED =
-      "shrink 0x1.ffffffffffffp-1, rounds 3, fixes 2, chunks 4330000000000000 0x1.0p52 0x1.0p104";
+      "shrink 0x1.ffffffffffffp-1, rounds 3, fixes 2, chunks 4330000000000000 0x1.0p52 0x1.0p104, "
+          + "masks ffffffff ffffffffff fffffffffffff";
 
   private static void requireStated(String form, double shrink, int rounds, int fixes,
-      long exponent, double two52, double two104) {
+      long exponent, double two52, double two104, long... masks) {
     String code = "shrink " + Double.toHexString(shrink) + ", rounds " + rounds + ", fixes "
         + fixes + ", chunks " + Long.toHexString(exponent) + " " + Double.toHexString(two52)
-        + " " + Double.toHexString(two104);
+        + " " + Double.toHexString(two104) + ", masks";
+    for (long mask : masks) {
+      code += " " + Long.toHexString(mask);
+    }
     if (!code.equals(STATED)) {
       throw new IllegalStateException("pair_remainder.smt2 is stated for " + STATED + ", and "
           + form + " has " + code + "; restate it");
@@ -48,10 +52,14 @@ final class VarkaPairRemainderProofFile {
   static String render() {
     requireStated("form E", VarkaPairRemainderLowering.SHRINK, VarkaPairRemainderLowering.ROUNDS,
         VarkaPairRemainderLowering.FIXES, VarkaPairRemainderLowering.EXP52,
-        VarkaPairRemainderLowering.TWO52, VarkaPairRemainderLowering.TWO104);
+        VarkaPairRemainderLowering.TWO52, VarkaPairRemainderLowering.TWO104,
+        VarkaPairRemainderLowering.MASK32, VarkaPairRemainderLowering.MASK40,
+        VarkaPairRemainderLowering.MASK52);
     requireStated("form F", VarkaDecimalRemainderOps.SHRINK, VarkaDecimalRemainderOps.ROUNDS,
         VarkaDecimalRemainderOps.FIXES, VarkaDecimalRemainderOps.EXP52,
-        VarkaDecimalRemainderOps.TWO52, VarkaDecimalRemainderOps.TWO104);
+        VarkaDecimalRemainderOps.TWO52, VarkaDecimalRemainderOps.TWO104,
+        VarkaDecimalRemainderOps.MASK32, VarkaDecimalRemainderOps.MASK40,
+        VarkaDecimalRemainderOps.MASK52);
     return LICENSE + """
         ; The remainder of two 128-bit decimals, x % y and pmod(x, y), each value two 64-bit words
         ; (VARKA-577.md 3.1): form E, which VarkaPairRemainderLowering emits with masks, and form F,
@@ -68,7 +76,8 @@ final class VarkaPairRemainderProofFile {
         ; Spark's definition. An operation of binary64 on non-negative numbers gives its exact
         ; answer within a factor of u = 2^-53: every value here is 0 or normal. That, and that a
         ; chunk less 2^52 is exact, being an integer below 2^53, are IEEE 754's and are not stated.
-        ; Each word claim is for every lane value; "E" and "F" in a label name the form it is about.
+        ; Each word claim is for every lane value within the range its check asserts, if it asserts
+        ; one; "E" and "F" in a label name the form it is about.
         ;
         ; A "fault" is a check that expects sat: the claim before it with one step of the code left
         ; out or changed. "The bound" is one that shows where a claim stops holding.
@@ -343,6 +352,29 @@ final class VarkaPairRemainderProofFile {
         (assert (and (= h01 0) (= h10 0) (= l02 0) (= l11 0) (= h02 0) (= h11 0) (= l03 0)))
         (assert (and (= l12 0) (= h03 0) (= h12 0)))
         (assert (not (= sum (+ words (* 340282366920938463463374607431768211456 (+ h03 h12 u3))))))
+        (check-sat)
+        (pop 1)
+        (pop 1)
+
+        ; The words as the code packs them: xl is the product m0 * b0, and xh, yl and yh are the
+        ; columns.
+        (push 1)
+        (define-fun wide ((v W)) P ((_ zero_extend 64) v))
+        (define-fun packed () P (bvadd (wide (low32 xl)) (bvshl (wide (low32 xh)) (_ bv32 128))
+          (bvshl (wide (low32 yl)) (_ bv64 128)) (bvshl (wide (low32 yh)) (_ bv96 128))))
+        (define-fun upper ((v W)) W (shl v (_ bv32 64)))
+
+        (echo "the low halves masked, shifted and or'ed are that sum of words: expect unsat")
+        (push 1)
+        (assert (not (= packed
+          (concat (bvor (low32 yl) (upper yh)) (bvor (low32 xl) (upper xh))))))
+        (check-sat)
+        (pop 1)
+
+        (echo "fault: without the mask on m0 * b0 they are not: expect sat")
+        (push 1)
+        (assert (and (= xl (_ bv4294967296 64)) (= xh zero) (= yl zero) (= yh zero)))
+        (assert (not (= packed (concat (bvor (low32 yl) (upper yh)) (bvor xl (upper xh))))))
         (check-sat)
         (pop 1)
         (pop 1)
