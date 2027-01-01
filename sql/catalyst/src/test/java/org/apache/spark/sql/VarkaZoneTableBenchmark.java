@@ -76,10 +76,10 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaZoneTable;
  * <p>Before a section is timed, the rows of each of its arms are compared with {@code java.time}.
  * The reading is the median of a sweep of stack depths, as {@link VarkaZoneStepBenchmark} explains:
  * at one depth a ratio near 1 says nothing on an AVX2 host. A kernel that no batch reaches on the
- * host is not timed: the table's where C2 compiles no gather of longs. Where it compiles no mask of
- * two long lanes the kernels of steps are timed as a session emits them, with no mask, and are
- * named so. The loops still are, for what they lose. A form that
- * reads the table with no gather would be timed beside them.
+ * host is not timed: the table's where C2 compiles no gather of longs. The loops written by hand
+ * still are, for what they lose, and a form that reads the table with no gather would be timed
+ * beside them. Where C2 compiles no mask of two long lanes the kernels of steps are timed as a
+ * session emits them, with no mask, and are named so.
  *
  * <p>A dry run ({@code -Dvarka.bench.dryRun=true}) emits and checks every arm and sweeps four
  * depths. A timed run needs {@link VarkaStackSweepBenchmark#EXCLUDE_FLAG}. On whatever CPU the run

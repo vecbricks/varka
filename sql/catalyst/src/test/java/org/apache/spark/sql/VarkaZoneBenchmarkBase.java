@@ -43,6 +43,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitterTestSupport;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaFusedKernel;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaHostIsa;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaHostOptions;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLoopEmitter;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaTierWitness;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR;
@@ -199,6 +200,12 @@ abstract class VarkaZoneBenchmarkBase extends VarkaBenchmarkBase {
 
   /** Prints the ratios the benchmark is for, by {@link #ratio}. */
   abstract void ratios();
+
+  /** {@code form} as an arm names it: with "no mask" where this host's session has steps so. */
+  static String named(ZoneForm form) {
+    return form == ZoneForm.TABLE || VarkaHostOptions.session().zoneStepMask()
+        ? form.toString() : form + ", no mask";
+  }
 
   /** The median of one arm over another's. */
   final double ratio(String arm, String base) {

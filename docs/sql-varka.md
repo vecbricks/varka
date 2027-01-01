@@ -666,10 +666,12 @@ What goes to the row engine:
 `spark.sql.codegen.varka.emit.zoneStepMask` (internal) says whether the kernels that turn an instant
 into a local time, or a local time into an instant, follow each change of offset with a vector mask.
 Unset, they do, except on an x86 host whose 64-bit vectors have two lanes, where the JVM compiles no
-such mask and a kernel without one is many times faster. Set to true on such a host, it also leaves
-a batch with more than two changes to the row engine. The expressions that the list above leaves to
-the row engine on such a host stay there with either value, and the answers are the same. The
-*128-bit lanes* column below describes the kernels with a mask, also for these.
+such mask and a kernel without one is many times faster. The host is the driver's: its answer holds
+for every executor of the query. Set to true on such a host, where
+`spark.sql.codegen.varka.declineTwoLaneConditions` is not set to false, it also leaves a batch with
+more than two changes to the row engine. The expressions that the list above leaves to the row
+engine on such a host stay there with either value, and the answers are the same. The *128-bit
+lanes* column below describes the kernels with a mask, also for these.
 
 ## Expression coverage
 

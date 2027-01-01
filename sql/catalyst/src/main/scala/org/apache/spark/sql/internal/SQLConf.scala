@@ -3964,12 +3964,12 @@ object SQLConf {
     buildConf("spark.sql.codegen.varka.emit.zoneStepMask")
       .internal()
       .doc("Whether a Varka kernel that turns an instant into a local time, or a local time into" +
-        " an instant, applies each change of the zone's offset under a vector mask (true) or by" +
-        " a sign word and an AND (false). Every answer is the same. Unset, the host's answer:" +
-        " false on an x86 host whose 64-bit vector species have two lanes or fewer, where the" +
-        " JIT lowers no vector mask, and the emitter's own setting, true, everywhere else," +
-        " aarch64 included. False is part of the shape hash, so such a session emits and caches" +
-        " its own classes.")
+        " an instant, applies each change of the zone's offset under a vector mask (true) or" +
+        " by a sign word and an AND (false). Every answer is the same. Unset, the driver's" +
+        " host answers: false on an x86 host whose 64-bit vector species have two lanes or" +
+        " fewer, where the JIT lowers no vector mask, and the emitter's own setting, true," +
+        " everywhere else, aarch64 included. False is part of the shape hash, so such a" +
+        " session emits and caches its own classes.")
       .version("5.0.0")
       // An emitter lowering choice: it changes how a kernel computes a value, never what a view
       // body resolves to.

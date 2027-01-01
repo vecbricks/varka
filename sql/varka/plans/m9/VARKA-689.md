@@ -275,13 +275,15 @@ eight steps too.
 
 **What it does.** Unset, the conf resolves to false where `VarkaKernelPlan.twoLaneMasksFallBack`
 holds, whatever the refusal of two-lane conditions is set to, and to the emitter's own setting on
-every other host, aarch64 included. So the dispatches of 0.5 need the refusal's property alone once
-this is merged. Three things follow from 4.2 and are meant:
+every other host, aarch64 included. So a session of 0.5's dispatches has no mask by the
+refusal's property alone. They still give both, since `dev/varka_zone_two_lane.py` refuses a run
+whose provenance lacks the second. Three things follow from 4.2 and are meant:
 
 - the test hook's options cannot ask for masks in a session on such a host; the conf can;
 - there each session kernel's key holds `|zoneStepNoMask`, one with no zone node included;
 - with part b's cap (0.3, item 6) the ladder of such a session goes on to eight steps, and it stops
-  at two only where the conf asks for masks. There is no table there in either case.
+  at two only where the conf asks for masks and the refusal is on. There is no table there in
+  either case.
 
 **What decides it.** Two runs or more of `VarkaZoneStepBenchmark` at 128 bits on x86, by 0.6: a win
 merges this branch with the runs named in its description; a tie or a loss closes it, and the

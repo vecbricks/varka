@@ -83,7 +83,7 @@ public class VarkaZoneSharingBenchmark extends VarkaZoneBenchmarkBase {
   /** A form for the three fields, over a range that needs it. */
   private record Fields(ZoneForm form, Span span) {
     String label(String arm) {
-      return "three fields, " + form + ", " + arm;
+      return "three fields, " + named(form) + ", " + arm;
     }
   }
 
@@ -245,7 +245,7 @@ public class VarkaZoneSharingBenchmark extends VarkaZoneBenchmarkBase {
   void ratios() {
     note("| three fields | two groups over one | stored over two groups |");
     for (Fields f : FIELD_FORMS) {
-      note(String.format(Locale.ROOT, "| %s | %.3f | %.3f |", f.form(),
+      note(String.format(Locale.ROOT, "| %s | %.3f | %.3f |", named(f.form()),
           ratio(f.label("two groups"), f.label("one group")),
           ratio(f.label("stored"), f.label("two groups"))));
     }

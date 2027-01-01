@@ -95,8 +95,9 @@ import org.apache.spark.sql.internal.SQLConf;
  *        own lane count: the answers are the same, and a deep chain is slower there than on the row
  *        path ({@code VARKA-620.md} 9).
  * @param zoneStepMask whether the steps of a time zone kernel may use a vector mask
- *        ({@code spark.sql.codegen.varka.emit.zoneStepMask}, VARKA-689). Unset, the host's answer:
- *        false where {@link VarkaKernelPlan#twoLaneMasksFallBack(VarkaHostIsa.Reading)} holds,
+ *        ({@code spark.sql.codegen.varka.emit.zoneStepMask}, VARKA-689). Unset, the answer of the
+ *        driver's host, which the plan carries to every executor: false where
+ *        {@link VarkaKernelPlan#twoLaneMasksFallBack(VarkaHostIsa.Reading)} holds,
  *        whatever the two-lane refusal is set to, since each masked step runs as a Java loop
  *        there; null, which leaves the base options' setting, on any other host. An emit option.
  */

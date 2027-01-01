@@ -125,7 +125,7 @@ public class VarkaZoneRuleBenchmark extends VarkaZoneBenchmarkBase {
   }
 
   private static String label(Rule rule, Span span, ZoneForm form) {
-    return rule + ", " + span.label + ", " + form;
+    return rule + ", " + span.label + ", " + named(form);
   }
 
   /** The forms that cover {@code span}. */

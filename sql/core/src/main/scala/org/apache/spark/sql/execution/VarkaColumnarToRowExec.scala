@@ -260,7 +260,9 @@ private[sql] object VarkaColumnarToRowExec {
   // key, so a variant is cached under its own identity and nothing has to be flushed
   // when the hook is reset. Same discipline as the three above: static because Spark runs
   // tasks on other threads, and reset in a finally block. It reaches every option; the few a
-  // session may set are SQLConf entries laid over it (VarkaSessionEmit), so the two compose.
+  // session may set are SQLConf entries laid over it (VarkaSessionEmit), so the two compose. One
+  // is laid over it unset too: on an x86 host of two long lanes zoneStepMask is false, and a
+  // suite that wants the masked steps of a session there sets the configuration (VARKA-689).
   @volatile private var emitOptionsForTesting: VarkaEmitOptions = VarkaEmitOptions.DEFAULTS
 
   private[sql] def setEmitOptionsForTesting(options: VarkaEmitOptions): Unit = {
