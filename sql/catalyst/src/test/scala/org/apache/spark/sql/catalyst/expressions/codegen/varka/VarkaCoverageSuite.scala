@@ -3424,6 +3424,22 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
       s"try_add(CAST($c AS ${k.sql}), try_multiply(INTERVAL '0.000001' SECOND, $q div 1000))",
       q, c)))
 
+  /** The choices between two values of `p` digits, the second cut to them where `p` is 7. */
+  private def nanosChoices(k: NanosKind, p: Int): Seq[Row] = {
+    val (a, b) = (s"${k.letter}$p", p match {
+      case 7 => s"CAST(${k.letter}9 AS ${k.sql}(7))"
+      case 8 => s"${k.letter}7"
+      case 9 => k.other
+    })
+    Seq(
+      Row(s"if(i > 0, $a, $b)", "both words are picked by one condition, here of the int lane"),
+      Row(s"CASE WHEN $a < $b THEN $a ELSE $b END"),
+      Row(s"nullif($a, $b)"),
+      Row(s"nvl2(i, $a, $b)"),
+      Row(s"greatest($a, $b)", "the first operand where it is not less or the second is null"),
+      Row(s"least($a, $b)"))
+  }
+
   /**
    * The rows of the nanosecond timestamps (VARKA-699): one for each entry and kind over the nine
    * digits, and one for each precision of an answer that keeps the nanoseconds within a
@@ -3513,7 +3529,7 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
         } else {
           s"cut to the $p digits of the type"
         })) :+ addNanos("l", c, k, s"$nanosCount AND ", "a BIGINT count is guarded at 26 days")
-      } :+
+      } ++ nanosKinds.flatMap(k => Seq(7, 8, 9).flatMap(nanosChoices(k, _))) :+
         Row("convert_timezone('America/Los_Angeles', 'Europe/Amsterdam', n9)", "as the " +
           "TIMESTAMP_NTZ's over the first word; the second is kept")),
 
