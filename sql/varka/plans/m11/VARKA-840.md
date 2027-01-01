@@ -216,8 +216,9 @@ row, so the left form pays for two splits or divisions and the right one for one
 - **Time zones.** No node here has one.
 - **Proof**, generated into `rules_calendar.smt2` with the functions of 3.4 that the solver knows
   nothing of, and one more for the quotient. No lemma is needed: the rule holds for any function
-  that is null where its operand is. Tried by hand under both solvers: `unsat` for declines,
-  validity and data, `sat` with the arms swapped.
+  that is null where its operand is. Tried by hand under both solvers (`VARKA-838.md` 5): checks 3,
+  4 and 5 `unsat`; with the arms of the joined `IF` swapped all three are `sat`, since the two arms
+  may differ in any of the three parts.
 - **Kept** if it fires in a shape of K1, K3 or K4 *and* its pair of section 6 has B/A at most `1 -
   t` at 512 bits in both runs and at most `1 + t` at 256 and at 128. Question 7 of `PLAN.md` is
   about the calendar rule of 3.4 alone and does not save these. The price decides in each kernel:
@@ -238,8 +239,8 @@ From the same reading. Each is right under the conditions named; none is worth i
   and a mask operation, and no expression of `coverage.json` has the pair.
 - *A `CASE` of TRUE and FALSE results as AND and OR*: Spark's `SimplifyConditionals` turns an `IF`
   and a `CASE` of one branch into `c <=> TRUE` already. Two engines got the case of more branches
-  wrong (Trino c11c2588f3a, DataFusion 11435ded4), and two expressions of `coverage.json` have
-  constant results, each beside a branch that is none.
+  wrong (Trino c11c2588f3a, DataFusion 11435ded4), and no expression of `coverage.json` has a result
+  TRUE or FALSE.
 
 ### 3.7 For rows 841 and 843
 
@@ -273,7 +274,8 @@ Main files are under `sql/catalyst/src/main/java/.../codegen/varka`, tests under
 | `VarkaChronoLowering.java`, `Slots.java`, `Analysis.java`, `VarkaRangeAnalysis.java` | b | 3.3 |
 | `VarkaChronoNodes.java`, `VarkaReference.java`, `VarkaRecordRows.java` (test) | b | `DatePart` |
 | `VarkaPatterns.java`, `VarkaRuleProofs.java`, `VarkaRefinementFile.java` (last two tests) | c | |
-| `rules_calendar.smt2` (new), `README.md` of the proofs | c | |
+| `rules_calendar.smt2` (new), `rules_planted.smt2`, `README.md` of the proofs | c | |
+| `VarkaRuleDraws.java` (test) | c | `v.date`; an operand of a `ConstDivide` |
 
 Hand-kept lists: `VarkaSmtNodes.REFUSED` gets `DatePart` with the reason of the calendar nodes;
 `VarkaProofFiles.render` one file; every switch over `VarkaNodeKind` and over the records is
@@ -311,12 +313,12 @@ fields only behind a new weight that is 0, since K1's shapes must not move.
   has a form with one `CIVIL`; over bare ones, or with `d` moved by a column, it has none. At a null
   `i`, a null `d`, and a day past the contract in the arm that is taken and in the one that is not,
   both kernels answer, or decline, as the reference and today's kernel do. *Planted*: the rule with
-  the arms of the joined `IF` swapped must fail its proof, check 5 `sat`.
+  the arms of the joined `IF` swapped, in `rules_planted.smt2`, checks 3, 4 and 5 `expect sat`.
 - **"parts of two dates are not one"** (c): a `DAY_FROM_CIVIL` over the year of one date and the
   month of another, written into a table past the builder, matches nothing. It fails if the pattern
   has three variables.
 - `VarkaRulesSuite` covers every new rule against the reference, since it goes over `ALL`. 840c adds
-  the line `v.date` of its table to `VarkaRuleDraws`.
+  to `VarkaRuleDraws` the line `v.date` of its table and the one of 3.5 for a `ConstDivide`.
 
 ## 6. The measurement
 
@@ -411,9 +413,9 @@ the emission of a part; the suite; section 9.
 
 **B0.** `git grep -n 'String injective(\|String decomposition(\|String civil(' --
 '*VarkaRefinementFile.java'` prints three. Steps: the counts first, with the rules in place and no
-proof; the proof and the two false rules; the draws and tests; the pairs, dispatched; section 9 with
-the counts, one shape read by eye, and predictions 2 to 4. A `lift-if-*` that 3.5 does not keep goes
-before the pull request opens.
+proof; the proof and the three false rules, two of 3.4 and one of 3.5; the draws and tests; the
+pairs, dispatched; section 9 with the counts, one shape read by eye, and predictions 2 to 4. A
+`lift-if-*` that 3.5 does not keep goes before the pull request opens.
 
 ## 9. Outcome
 
