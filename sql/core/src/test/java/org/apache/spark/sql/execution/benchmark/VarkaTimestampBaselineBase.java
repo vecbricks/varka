@@ -281,17 +281,19 @@ public abstract class VarkaTimestampBaselineBase extends VarkaSqlBenchmarkBase {
 
   /**
    * The forms, as {@code forms()} writes them, that a session refusing two-lane conditions leaves
-   * to the row path under {@link #DST}. All but one resolve a local time by the gap's end or by a
-   * kept offset, which gains nothing at two long lanes (VARKA-690); {@code make_timestamp} guards
-   * its date there, as {@code make_timestamp_ntz} does (VARKA-710). {@code months_between} rounds
-   * its answer besides, by a mask that such a host has no instruction for (VARKA-670).
+   * to the row path under {@link #DST}. Most resolve a local time by the gap's end or by a kept
+   * offset, which gains nothing at two long lanes (VARKA-690); the forms of {@code make_timestamp}
+   * guard their date or their fields, as {@code make_timestamp_ntz} does (VARKA-710). {@code
+   * months_between} rounds its answer besides, by a mask that such a host has no instruction for
+   * (VARKA-670).
    */
   static final List<String> TWO_LANE_REFUSED_DST =
       List.of("CAST(d@ AS TIMESTAMP)", "ts@ + INTERVAL '1' DAY", "ts@ + dt#",
           "ts@ + INTERVAL '1' MONTH", "timestampadd(DAY, q#, ts@)", "timestampadd(DAY, k#, ts@)",
           "timestampadd(MONTH, m#, ts@)", "timestampadd(MONTH, k#, ts@)",
           "date_trunc('DAY', ts@)", "date_trunc('HOUR', ts@)", "date_trunc('MONTH', ts@)",
-          "make_timestamp(d#, t#)", "months_between(ts@, ts2@)",
+          "make_timestamp(d#, t#)", "make_timestamp(y#, mo, dd, hh, mi, s)",
+          "try_make_timestamp(y#, mo, dd, hh, mi, s)", "months_between(ts@, ts2@)",
           "time_bucket(INTERVAL '1' DAY, ts@)",
           "time_bucket(INTERVAL '1' MONTH, ts@)");
 

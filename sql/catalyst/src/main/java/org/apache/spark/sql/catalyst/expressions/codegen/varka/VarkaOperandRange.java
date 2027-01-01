@@ -33,6 +33,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.IfElse;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.Least;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChronoNodes.AddMonths;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChronoNodes.MakeDate;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChronoNodes.Month;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChronoNodes.TruncDate;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChronoNodes.Year;
@@ -62,22 +63,24 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Tru
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaZoneNodes.ToInstant;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaZoneNodes.ToInstantKept;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaZoneNodes.ToLocal;
+import org.apache.spark.sql.catalyst.util.DateTimeConstants;
 
 /**
  * The range of one operand in one batch: interval arithmetic over the ranges of the batch's
  * columns, one rule a node, built once and evaluated with no allocation, but for the dates of a
- * {@code TruncDate}, of an {@code AddMonths} and of a day's month. {@link #range} is sound: {@code
- * LIVE} has an interval that holds every value of the operand that is not null, {@code EMPTY} means
- * it is null at every row, and {@code UNKNOWN} that a value on the way could leave its lane or a
- * rule cannot answer. So a {@code LIVE} answer was reached by lanes that never wrapped, save inside
- * a remainder or a month's count ({@link #isFloorRest}, {@link #isTruncRest}). A wider interval
- * than the values costs speed, never an answer. A rule is the operation of the same name of {@link
- * VarkaValueRange}; the shift right, the sign mask, the floor remainder, the truncating remainder,
- * {@code TruncDate}, {@code AddMonths}, the days one moves by, the month of a day and {@code
- * NextDay} have their own. Where no column that can make an operand null has a null in the batch,
- * {@code greatest} and {@code least} are of their operands' greater and lesser ends, and a choice
- * on a null test is its taken arm: a literal fallback then adds nothing. An instance owns its
- * stacks, so it belongs to one task.
+ * {@code TruncDate}, of an {@code AddMonths}, of a {@code MakeDate} and of a day's month. {@link
+ * #range} is sound: {@code LIVE} has an interval that holds every value of the operand that is not
+ * null, {@code EMPTY} means it is null at every row, and {@code UNKNOWN} that a value on the way
+ * could leave its lane or a rule cannot answer. So a {@code LIVE} answer was reached by lanes that
+ * never wrapped, save inside a remainder or a month's count ({@link #isFloorRest}, {@link
+ * #isTruncRest}). A wider interval than the values costs speed, never an answer. A rule is the
+ * operation of the same name of {@link VarkaValueRange}; the shift right, the sign mask, the floor
+ * remainder, the truncating remainder, {@code TruncDate}, {@code AddMonths}, the days one moves by,
+ * the month of a day, {@code NextDay}, {@code MakeDate} and a guard to a part of a day ({@link
+ * #holdsPartOfDay}) have their own. Where no column that can make an operand null has a null in the
+ * batch, {@code greatest} and {@code least} are of their operands' greater and lesser ends, and a
+ * choice on a null test is its taken arm: a literal fallback then adds nothing. An instance owns
+ * its stacks, so it belongs to one task.
  */
 public final class VarkaOperandRange {
 
@@ -106,6 +109,12 @@ public final class VarkaOperandRange {
     REST,
     /** The remainder of a division that truncates, by a constant. */
     TRUNC_REST,
+    /** The days of the years whose dates {@code MakeDate} makes, from the range of its years. */
+    YEARS_DAYS,
+    /** Two constants, the least value and the greatest. */
+    SPAN,
+    /** The part of the range between two constants, or all between them where there is none. */
+    HOLD,
     /** A field of the clock, whatever the count: from 0 to one less than the number. */
     CLOCK,
     /** The hull of two operands, or their greater ends where neither is null. */
@@ -258,6 +267,11 @@ public final class VarkaOperandRange {
           lo[top] = consts[a];
           hi[top++] = consts[a];
         }
+        case SPAN -> {
+          lo[top] = consts[a];
+          hi[top++] = consts[a + 1];
+        }
+        case HOLD -> hold(top - 1, consts[a], consts[a + 1]);
         case NONE -> empty(top++);
         case ADD -> add(--top);
         case SUB -> subtract(--top);
@@ -306,6 +320,7 @@ public final class VarkaOperandRange {
         case TRUNC -> firstDays(top - 1, LEVELS[a]);
         case ADD_MONTHS -> addMonths(--top);
         case DAYS_MOVED -> daysMoved(--top);
+        case YEARS_DAYS -> yearsDays(top - 1);
         case MONTH_COUNT -> monthCount(top - 1, consts[a], consts[a + 1]);
         case REST -> rest(top - 1, consts[a]);
         case TRUNC_REST -> truncRest(top - 1, consts[a]);
@@ -555,6 +570,35 @@ public final class VarkaOperandRange {
     return LocalDate.ofEpochDay(toInt(day)).plusMonths(toInt(months)).toEpochDay();
   }
 
+  /** Live values that are all outside are null or decline the batch, so any range holds them. */
+  private void hold(int at, long least, long most) {
+    if (isEmpty(at)) {
+      return;
+    }
+    boolean outside = hi[at] < least || lo[at] > most;
+    lo[at] = outside ? least : Math.max(lo[at], least);
+    hi[at] = outside ? most : Math.min(hi[at], most);
+  }
+
+  /**
+   * A date of a year is from its first day to its last, whatever the month and the day. {@code
+   * MakeDate} declines a batch with a live year outside its limits, so a batch it answers has its
+   * years inside them.
+   */
+  private void yearsDays(int at) {
+    if (isEmpty(at)) {
+      return;
+    }
+    long first = Math.max(lo[at], VarkaChrono.MAKE_DATE_MIN_YEAR);
+    long last = Math.min(hi[at], VarkaChrono.MAKE_DATE_MAX_YEAR);
+    if (first > last) {
+      unknown = true;
+      return;
+    }
+    lo[at] = LocalDate.of((int) first, 1, 1).toEpochDay();
+    hi[at] = LocalDate.of((int) last, 12, 31).toEpochDay();
+  }
+
   /** {@code value}, or the end of int32 that it is past. */
   private static int toInt(long value) {
     return Math.clamp(value, Integer.MIN_VALUE, Integer.MAX_VALUE);
@@ -708,6 +752,18 @@ public final class VarkaOperandRange {
           ? walk(w.child(), out) : nameOf(node);
       case NarrowLane n -> lane == LaneType.INT && n.child().laneType() == LaneType.LONG
           ? then(walk(n.child(), out), out, Op.FIT_INT) : nameOf(node);
+      // Inside the guard's own ends, which serve alone for a child with no rule, a DECIMAL column.
+      case GuardedRange g when holdsPartOfDay(g) -> {
+        boolean ruled = supports(g.child());
+        String name = ruled ? walk(g.child(), out) : null;
+        int at = out.consts.size();
+        out.consts.add(g.lo());
+        out.consts.add(g.hi());
+        if (name == null) {
+          name = ruled ? out.emit(Op.HOLD, at, 0) : out.emit(Op.SPAN, at, 1);
+        }
+        yield ruled && g.mode() != Overflow.NULL ? name : maybeNull(name, out);
+      }
       // The child's interval holds the value whatever the guard does with a value outside.
       case GuardedRange g -> {
         String name = walk(g.child(), out);
@@ -797,13 +853,15 @@ public final class VarkaOperandRange {
         yield fitted(name, lane, out);
       }
       case AddMonths n -> fitted(binary(n.days(), n.months(), Op.ADD_MONTHS, out), lane, out);
+      // The month and the day move no end, and a null of either makes the date null.
+      case MakeDate n -> maybeNull(then(walk(n.year(), out), out, Op.YEARS_DAYS), out);
       // No rule, by the file that holds the record.
       case VarkaLeafNodes.DecimalColumn _, VarkaLeafNodes.DecimalWord _,
           VarkaLeafNodes.DecimalPair _, VarkaLeafNodes.WordConst _ -> nameOf(node);
       case VarkaDateNodes.AddDays _, VarkaDateNodes.DateDiff _, VarkaDateNodes.DayOfWeek _,
           VarkaDateNodes.WeekDay _, VarkaDateNodes.DayOfWeekIso _, VarkaDateNodes.ThursdayOf _,
           VarkaDateNodes.GuardedDay _ -> nameOf(node);
-      case VarkaChronoNodes.MakeDate _, Chrono _, VarkaConversionNodes.ConvertLane _,
+      case Chrono _, VarkaConversionNodes.ConvertLane _,
           VarkaConversionNodes.ReinterpretLane _ -> nameOf(node);
       case VarkaDecimalNodes.WidenDecimal _, VarkaDecimalNodes.InterleaveDecimal _,
           VarkaDecimalNodes.WideMul _, VarkaDecimalNodes.ScaleDown _,
@@ -818,6 +876,16 @@ public final class VarkaOperandRange {
           VarkaRoundingNodes.CanonicalFloat _ -> nameOf(node);
       case VarkaChoiceNodes.CondValue _, VarkaChoiceNodes.BoolOutput _, Cond _ -> nameOf(node);
     };
+  }
+
+  /**
+   * Whether {@code g} holds its child to a count from zero to at most the microseconds of a day,
+   * as the hour, the minute and the seconds of {@code make_timestamp} are held. Such ends keep one
+   * wrong value of a batch from widening its range. Those of a wider guard say too little to be
+   * asked for: a date's guard spans a long of microseconds.
+   */
+  private static boolean holdsPartOfDay(GuardedRange g) {
+    return g.lo() == 0 && g.hi() <= DateTimeConstants.MICROS_PER_DAY;
   }
 
   /**
@@ -994,6 +1062,14 @@ public final class VarkaOperandRange {
         : out.sources.get(out.sources.size() - (first ? 2 : 1));
     return from.isEmpty() ? fixedHull(c.thenNode(), c.elseNode(), out)
         : out.emit(first ? Op.PICK_FIRST : Op.PICK_SECOND, out.test(from.get()), -1);
+  }
+
+  /** {@code name}, the entry on top able to be null whatever its columns hold. */
+  private static @Nullable String maybeNull(@Nullable String name, Walk out) {
+    if (name == null) {
+      out.maybeNull();
+    }
+    return name;
   }
 
   /** {@code op}, which changes the entry on top, after a walk that answered {@code name}. */

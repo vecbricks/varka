@@ -68,8 +68,8 @@ public class VarkaTimestampZoneFunctionsBaselineBenchmark extends VarkaTimestamp
         Form.one("convert_timezone('Europe/Amsterdam', ntz@)", Fusion.WHOLE),
         Form.one("months_between(ts@, ts2@)", Fusion.WHOLE),
         Form.one("make_timestamp(d#, t#)", Fusion.WHOLE),
-        Form.one("make_timestamp(y#, mo, dd, hh, mi, s)", Fusion.NONE),
-        Form.one("try_make_timestamp(y#, mo, dd, hh, mi, s)", Fusion.NONE));
+        Form.one("make_timestamp(y#, mo, dd, hh, mi, s)", Fusion.WHOLE),
+        Form.one("try_make_timestamp(y#, mo, dd, hh, mi, s)", Fusion.WHOLE));
   }
 
   @Override

@@ -297,6 +297,10 @@ public final class VarkaCatalystGrammar {
     // column, most of whose hostile days are past the long and raise, which leaves little to
     // compare.
     out.add(new Production(n, "make_timestamp_ntz(DATE'2021-06-01', $0)", List.of(t), 1));
+    // Six fields, by the form that is null on a wrong one: most drawn ints are out of a field's
+    // range, and the plain form would raise under ANSI on nearly every batch.
+    out.add(new Production(n, "try_make_timestamp_ntz(2021, $0, $1, $2, $3, 60)",
+        List.of(i, i, i, i), 1));
     // TIMESTAMP_NTZ: plus and minus a day-time interval of any fields (VARKA-339), and choice.
     out.add(new Production(n, "($0 + $1)", List.of(n, x), 3));
     out.add(new Production(n, "($0 - $1)", List.of(n, x), 3));

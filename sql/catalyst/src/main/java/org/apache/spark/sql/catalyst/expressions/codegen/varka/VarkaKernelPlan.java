@@ -300,6 +300,12 @@ public final class VarkaKernelPlan {
       + "fused form guards the date's range on the long lane, and that form ran slower than the "
       + "row path there (VARKA-710)";
 
+  /** The refusal of {@code make_timestamp} of six fields at two long lanes. */
+  public static final String TWO_LANE_FIELDS_MAKE_REASON = "make_timestamp of six fields, on an "
+      + "x86 host whose 64-bit species have two lanes or fewer: the kernel checks a decimal and "
+      + "the range of each field there by masks, which C2 does not lower, as in the forms of a "
+      + "date and a time, which ran slower than the row path (VARKA-710)";
+
   /**
    * The refusal of a TIMESTAMP_NTZ cast to a TIME of precision below the microsecond, which
    * truncates by a long constant division, at two long lanes (VARKA-709).

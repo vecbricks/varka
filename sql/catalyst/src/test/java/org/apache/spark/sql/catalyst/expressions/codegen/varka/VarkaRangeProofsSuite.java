@@ -614,7 +614,12 @@ public final class VarkaRangeProofsSuite {
         new Proof.InTest(JAVA_TESTS + "VarkaOperandRangeSuite.java",
             "the ends of a range of days moved by a range of months"),
         new Proof.InTest(JAVA_TESTS + "VarkaOperandRangeSuite.java",
-            "the days by which months move a day are within five")), gone);
+            "the days by which months move a day are within five"),
+        // MakeDate's, from the years alone, and a guard's to a part of a day.
+        new Proof.InTest(JAVA_TESTS + "VarkaOperandRangeSuite.java",
+            "the dates of a range of years are from the first day of the first to the last of "),
+        new Proof.InTest(JAVA_TESTS + "VarkaOperandRangeSuite.java",
+            "a guard to a part of a day holds its child's range to its ends")), gone);
     assertEquals(List.of(), gone);
   }
 

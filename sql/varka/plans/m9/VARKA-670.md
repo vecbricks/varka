@@ -119,7 +119,7 @@ No new IR node before part d. `D` is a day of microseconds.
 | :--- | :--- |
 | a zone or a format that is a column | out of scope by `PLAN.md` 1.3: "a time zone that is a column" |
 | a null or unknown zone or unit; a `roundOff` that is no literal | Spark folds the null forms; an unknown zone keeps `unresolvedReason` |
-| `make_timestamp` of six fields | its seconds are a `DECIMAL(16, 6)`, and 60 rolls the minute: row 351's decimal seconds, milestone 10 |
+| `make_timestamp` of six fields | its seconds are a `DECIMAL(16, 6)`, and 60 rolls the minute; the owner brought them forward on 1 January 2027, parts f and g of section 9 |
 | the `try_make_timestamp` forms | null on an error, and all but the date and time form are the six fields |
 | a form with `GAP_END` or a kept offset on an x86 host of two 64-bit lanes | `VarkaZoneCompiler.twoLaneReason` of `GAP_END` or `KEPT`, until row 689's measurement |
 | `convert_timezone` over a `TIMESTAMP` | its cast to `TIMESTAMP_NTZ` is row 669's; it fuses with no change here once that does |
@@ -514,6 +514,50 @@ one run. The same name without `-kernels` is the time before.
 - **Everything else is the row path's** on both sides, by name: `date_trunc` and `make_timestamp` where
   the offset changes, `months_between`, and the forms of six fields.
 
+**Part f, six fields of a `TIMESTAMP_NTZ`,** is built on `varka-670f-make-timestamp-fields`:
+`make_timestamp_ntz` and `try_make_timestamp_ntz` of a year, a month, a day, an hour, a minute and
+seconds, and the plain `make_timestamp` where `spark.sql.timestampType` is `TIMESTAMP_NTZ`. Part g
+adds the `TIMESTAMP` forms. Nothing was compiled or run where it was written, and the generated files
+and the two census lines wait for GitHub. Not measured.
+
+- **One node.** All six functions are Spark's `MakeTimestamp`, with its type and `failOnError`; a
+  `try_` form is the plain one outside ANSI mode, so there is no part of its own for it.
+- **The tree** is `makeDate(y, mo, d) * D + (h * 60 + mi) * 60000000 + s`, where `s` is the unscaled
+  `DECIMAL(16, 6)`: no new node, two long multiplies and 7 steps. `h`, `mi` and `s` are guarded to
+  0 to 23, 0 to 59 and 0 to 60000000, failing or nulling by `failOnError`. The top of `s` is Spark's
+  rolled minute, which the sum carries into the next day by itself. Literal fields are one literal.
+- **No sum is checked.** `MakeDate` holds the year to -12799 to 33134, whose microseconds end near a
+  tenth of a long. Years that Spark takes outside them, to -290308 and 294247, and every later one,
+  decline the batch in every mode, and the row engine answers or raises. Spark raises in the `try_`
+  forms too where the count is no long, since it catches `DateTimeException` alone.
+- **On a host of two 64-bit lanes the form declines,** as that of a date and a time does.
+- **From the library.** vechrono's `DateOf` has the date's rule without masks, by signs. Varka keeps
+  its `MakeDate`, which has masks, since a host of two lanes declines here. Its branch
+  `local-date-time-of` adds `LocalDateTime.of` over seven columns. The 60 seconds and the decimal's
+  split are Spark's and not `java.time`'s, and stay here.
+- **From row 351.** The guards, the cases of the tests and the rolled minute are those of its branch
+  `varka-351b2-ntz-seconds` (`VARKA-351.md` 2.6), which checked the last sum and multiplied three
+  times.
+
+**Part g, six fields of a `TIMESTAMP`,** is built on `varka-670g-make-timestamp-zoned`, above part
+f: `make_timestamp` and `make_timestamp_ltz` of six fields and their `try_` forms, in the session
+zone or a literal one. As before, nothing was compiled or run, and not measured.
+
+- **The tree** is `ToInstant(part f's tree, z, EARLIER)`, 8 steps high. Spark rolls 60 seconds on
+  the clock before it reads the zone, and the local time of part f is past that step.
+- **Two range rules** in `VarkaOperandRange`, since a zone node needs its operand's range: a
+  `MakeDate` is from the first day of its least year to the last of its greatest, and a guard from 0
+  to at most a day's microseconds holds its child's range to its own ends, which stand alone where
+  the child has no rule. So the `DECIMAL` column needs none, and a batch measures the year, the hour
+  and the minute of its six columns. The cost: a batch of one June is taken for its
+  year, two changes in Los Angeles, which the default form follows.
+- **What goes to the row engine** besides part f's batches: one whose years hold more than eight
+  changes, as five years of daylight saving do, where no kernel reads the zone's table
+  or the years leave 1900 to 2100.
+- **The benchmark's two sections** of six fields, which `VARKA-655.md` holds on the row path, are
+  set to fuse. Their time against G7's bar of 5 times is owed.
+- **vechrono:** its `atZone` takes the earlier offset, the step taken here, as for a date and a time.
+
 ## 10. Questions for the owner or the lead
 
 1. **The chain cap for `months_between`.** At about 26 it is over the cap of 16 of a tree that
@@ -524,4 +568,5 @@ one run. The same name without `-kernels` is the time before.
    Part e of section 9 raises it at 256 bits, the one width with a reading.
 2. **The six-field `make_timestamp`.** It adds nothing to G1 and waits for row 351 in milestone
    10. (a) Close row 670 with that reason. (b) Bring the decimal seconds forward. Recommended and
-   the default: (a).
+   the default: (a). **The owner chose (b) on 1 January 2027**, for this function alone:
+   `make_time` and `time_from_seconds` over decimals stay with row 351.
