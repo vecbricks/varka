@@ -196,9 +196,11 @@ line for the milestone's section on what is left out.
 | `lift-if-year`, `-month`, `-day` | `IfElse(c, F(CIVIL(x)), F(CIVIL(y)))` | `F(CIVIL(IfElse(c, x, y)))` |
 | `lift-if-divide`, int and long | `IfElse(c, D(x), D(y))` | `D(IfElse(c, x, y))` |
 
-`F` is `YEAR`, `MONTH` or `DAY_OF_MONTH`. `D` is a `ConstDivide`, and both sides of a match have one
-side entry, so one divisor and one bound. A kernel computes both arms for every row, so the left
-form pays for two splits or divisions and the right one for one.
+`F` is `YEAR`, `MONTH` or `DAY_OF_MONTH`. `D` is a `ConstDivide`. Its side entry is one word
+variable (`anyPayload`) in all three places: used twice on the left it asks for equal words, so for
+one divisor and one bound, and the right side takes the number that the left has bound
+(`VARKA-836.md` 3.4, 3.5). So row 849's `Entry` is not needed. A kernel computes both arms for every
+row, so the left form pays for two splits or divisions and the right one for one.
 
 - **Check**, for the split: `context.range` of `x` and of `y` lies inside `NARROW_MIN_DAYS` to
   `NARROW_DECOMPOSE_MAX_DAYS`, as in 3.4. `range` gives no answer for a tree with a day shift by a
@@ -214,7 +216,8 @@ form pays for two splits or divisions and the right one for one.
 - **Time zones.** No node here has one.
 - **Proof**, generated into `rules_calendar.smt2` with the functions of 3.4 that the solver knows
   nothing of, and one more for the quotient. No lemma is needed: the rule holds for any function
-  that is null where its operand is. Tried by hand under both solvers: `unsat`.
+  that is null where its operand is. Tried by hand under both solvers: `unsat` for declines,
+  validity and data, `sat` with the arms swapped.
 - **Kept** if it fires in a shape of K1, K3 or K4 *and* its pair of section 6 has B/A at most `1 -
   t` at 512 bits in both runs and at most `1 + t` at 256 and at 128. Question 7 of `PLAN.md` is
   about the calendar rule of 3.4 alone and does not save these. The price decides in each kernel:

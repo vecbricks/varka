@@ -272,7 +272,9 @@ follows. If not, a row is filed with the query's name; no rule is added for them
 - **Key**: the value of the idle bound and the slots behind the range count as read, so another
   literal runs the graph again. Of the bound that stays nothing is read.
 - **Kept** if it fires in a shape of K1, K3 or K4. Spark removes such a bound itself only where both
-  are literals on one side, `x > 5 AND x > 6`, and not by the range of `x`.
+  are literals on one side, `x > 5 AND x > 6`, and not by the range of `x`. The right side is a part
+  of the left one, so at 256 and 128 bits a kernel only loses a compare; the gate is past by then,
+  and the kernels that change are timed as section 6 says.
 
 **Not a rule: a comparison that two ranges decide, as TRUE or FALSE.** It is right only where no
 operand can be null. `nulls` is 0 only for what reads no column, and Spark has folded that already.

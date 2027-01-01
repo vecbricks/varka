@@ -445,7 +445,7 @@ DataFusion, Halide, Cranelift, Herbie, ClickHouse, Polars, Velox, Trino, StarRoc
 | one heavy step above an `IF` | taken: `VARKA-840.md` 3.5, part 840c |
 | a bound that always holds goes | taken: `VARKA-847.md` 3.5, part 847c |
 | a comparison that two ranges decide as TRUE or FALSE | rejected: right only without nulls, and then Spark has folded it |
-| a quotient divided again; a remainder of a small value | rejected: no expression of K3 has one; 849a counts both |
+| a quotient divided again; a remainder of a small value | rejected: the SQL text of K3 has none; 849a counts both in the compiled rows |
 | four more planted false rules | taken: three in `VARKA-838.md` 5, the one on division in `VARKA-849.md` 3.2 |
 | draws at a comparison's literal and beside it | taken: `VARKA-838.md` 5 |
 | an alarm for two constants in one class | taken: `VARKA-841.md` 3.1 |
@@ -673,12 +673,19 @@ slots.
 1. The argument is: `F` never falls, and at the two bounds and the days before them it has the
    values named. Then the lines of the table hold for every `d`. Generated for the solvers; tried by
    hand, `unsat` under Z3 5.1.0 and cvc5 1.4.1, and `sat` if `F` may fall.
-2. The values at the bounds: Spark's own `getYear` at each year's first day and the day before, over
-   all 11.8 million years of the int range; `truncDate` at each start of a week, month, quarter and
-   year of years 1 to 9999. A run by hand of the `trunc` columns in Python, 342,670 compares
-   with random literals and the days around each bound, found no difference.
-3. Against `VarkaReference` and Spark: each line with `d` null, at each bound and one day beside it,
-   years 1 and 9999, a far day, and the condition as a column, as a filter and under `NOT`.
+2. That `F` never falls, and its values at the bounds, are shown by running Spark's own functions:
+   - `truncDate`, whose form is guarded to years 1 to 9999: every one of these days, at each of the
+     four levels, in the suite;
+   - `getYear`, whose form is used on any day: the same days in the suite, and **every int once**,
+     in a run on GitHub whose output is committed. If that run is not made, the form of `year` keeps
+     the guard of the column bound too, and far days decline as today.
+
+   A run by hand of the `trunc` columns in Python, 342,670 compares with random literals and the
+   days around each bound, found no difference. For an NTZ the cast to a date rounds down, so it
+   never falls either.
+3. Against `VarkaReference` and Spark: each line with `d` null, at each bound and one day beside it
+   (one microsecond for an NTZ), years 1 and 9999, a far day, and the condition as a column, as a
+   filter and under `NOT`.
    *Planted*: FALSE in place of the empty range; `<=` for `<` at the upper bound.
 
 **What it must gain.** `year(d) = 2021` at most `1 - t` of its time at 512 bits in both runs, and no
