@@ -855,3 +855,22 @@ ones the proof states; the shift counts and the exponent's 1075 are written into
 
 **Left of the row**: predictions 3 to 9; the aarch64 reading; the two sections by a
 literal of 10.7, which are not written; 10.7's question for the lead.
+
+### 10.9 The remainder on an EPYC 9V45 (1 January 2027)
+
+`VarkaDecimalBaselineBenchmark` at `aec358b79c6`, in `sql/core/benchmarks/`:
+`VarkaDecimalBaselineBenchmark-jdk25-runner-epyc9v45-results.txt` at 512 bits (run 53116777966) and
+`VarkaDecimalBaselineBenchmark-jdk25-runner-epyc9v45-256bit-results.txt` at 256 (run 53116789262).
+How many times faster than the row path, the least and the most over `%` and `pmod`, with and
+without nulls; every section fused:
+
+| operands | 256 bits | 512 bits |
+| :--- | ---: | ---: |
+| `DECIMAL(9, 2)` | 13.8 to 22.3 | 16.5 to 27.3 |
+| `DECIMAL(18, 4)` | 19.8 to 35.1 | 21.8 to 40.1 |
+| `DECIMAL(38, 10)` | 16.7 to 23.5 | 25.4 to 37.3 |
+| `DECIMAL(20, 2)` | 16.4 to 24.2 | 27.2 to 40.4 |
+
+- **Prediction 8 holds**: no less than 5 times was predicted at 256 bits, and the least is 13.8.
+- **Predictions 5 and 9 name an EPYC 7763** and wait for it. On this CPU at 256 bits the section of
+  prediction 5 reads 20.0 times.
