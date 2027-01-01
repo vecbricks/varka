@@ -562,7 +562,8 @@ final class VarkaTimeCompiler {
    * {@code CAST(time AS <integral>)}: Spark's {@code timeToLong}, the floor division of the
    * nanoseconds of the day by the nanoseconds of a second ({@code Cast.castToByte} and its kin).
    * The count is non-negative, so the truncating division is the floor, and its quotient is the
-   * node {@code second(t)} divides by sixty, so the two share it. The quotient is under 86,400:
+   * node {@code second(t)} divides by sixty where {@link VarkaEmitOptions#clockTurns} is off, and
+   * then the two share it. The quotient is under 86,400:
    * a {@code BIGINT} and an {@code INT} hold every one, and the {@code INT} is a bare narrowing.
    * A {@code SMALLINT} (past 09:06:07) and a {@code TINYINT} (past 00:02:07) do not, so there
    * the quotient is range-guarded first. Spark raises {@code CAST_OVERFLOW} under ANSI and

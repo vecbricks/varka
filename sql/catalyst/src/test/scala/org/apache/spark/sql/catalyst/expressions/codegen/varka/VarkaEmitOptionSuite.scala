@@ -152,7 +152,9 @@ class VarkaEmitOptionSuite extends SparkFunSuite with VarkaTestWatchdog {
     assert(!VarkaEmitOptions.DEFAULTS.canonical().contains("longDivide"))
     // A checked int multiply's tree (VARKA-95): the compiler's choice, silent at the default.
     assert(!VarkaEmitOptions.DEFAULTS.canonical().contains("checkedIntMultiply"))
-    assert(!VarkaEmitOptions.DEFAULTS.canonical().contains("clockTurns"))
+    // A field of the clock as divisions (VARKA-879): named where it is chosen, and only there.
+    assert(!VarkaEmitOptions.DEFAULTS.canonical().contains("clockDivisions"))
+    assert(VarkaEmitOptions.DEFAULTS.withClockTurns(false).canonical().contains("clockDivisions"))
     assert(table.filter(_.reason == Reason.KNOB).map(_.name) ===
       Seq(
         "groupBudget",
