@@ -98,8 +98,10 @@ public final class VarkaMakeTimestampCompilerSuite {
     return CollectionConverters.asScala(List.of(VarkaSqlResolve.named(e, "o"))).toSeq();
   }
 
+  /** The kernel of {@code sql}, on a host of more than two 64-bit lanes whatever this one is. */
   private static CompiledVarkaProjection compiled(String sql) {
-    return VarkaExpressionCompiler.compile(entry(parse(sql)), COLUMNS, VarkaMatrixRuns.BASE)
+    return VarkaExpressionCompiler.compilePartial(entry(parse(sql)), COLUMNS, VarkaMatrixRuns.BASE,
+        new VarkaAdmission(Set.of(), false)).map(PartialVarkaProjection::fused)
         .orElseThrow(() -> new AssertionError(sql + " does not fuse"));
   }
 

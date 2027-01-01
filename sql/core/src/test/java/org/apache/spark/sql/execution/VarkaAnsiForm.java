@@ -308,7 +308,8 @@ public final class VarkaAnsiForm {
     // extremes row's lane condemns the batch although rid < 0 already rejected it.
     String unqualified = "a check on the right side of an AND condemns the batch from a lane "
         + "the left side rejected (m10/SCOPE.md item 96)";
-    for (String sql : List.of("make_date(2021, i, 1)", "date_add(d, i)", "add_months(d, i)",
+    for (String sql : List.of("make_date(2021, i, 1)", "make_timestamp_ntz(2021, i, i, i, i, i)",
+        "date_add(d, i)", "add_months(d, i)",
         "d + ym", "d - ym", "ym - ymm", "abs(ym - ymm)", "ym + ym", "make_ym_interval(i, i)",
         "make_dt_interval(i, i, i)", "i + 1", "year(d) + i",
         "i * 3", "i * i", "datediff(d2, d) * i", "CAST(i * i AS BIGINT) + l",
