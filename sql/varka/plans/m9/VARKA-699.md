@@ -33,9 +33,10 @@ do not.
 
 *1 January 2027:* the readings are in (`VARKA-662-PARTS.md` 11). Spark's parts are the default of
 every class, so `AUTO` stays `PARTS` at every width. Part r is dropped: the `r2` line is empty. Part
-s has the comparison, the choice, the second, the truncation and the chain at 128 bits, and the
-microseconds alone at 512. The narrow choice is a tie, so 5.5's follow-up falls. Parts k and l have
-no default to win; the rule's order is R3, then R4, and the times favour R4.
+s has the comparison, the choice, the clock fields, the truncation and the chain at 128 bits, and
+the microseconds alone at 512; of the clock fields, the win is the second's alone (the caveats
+there). The narrow choice is a tie, so 5.5's follow-up falls. Parts k and l have no default to win;
+the rule's order is R3, then R4, and the times favour R4.
 
 ## 2. The admission check, done
 
