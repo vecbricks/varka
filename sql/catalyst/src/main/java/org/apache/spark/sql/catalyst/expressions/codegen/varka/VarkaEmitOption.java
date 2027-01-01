@@ -893,10 +893,11 @@ public sealed interface VarkaEmitOption
           Optional.of(TableLookup.class)),
       // A machine choice (699): whether a long division's rounding is corrected after the divide
       // or before it. The corrected forms need a mask or a convert, and at two long lanes on x86
-      // C2 compiles no mask, and a convert only with AVX-512DQ; HALF_FIRST needs neither. Every
-      // answer is the same, and the general draws hold long divisions, so the fuzzer and the
-      // matrix draw it. Its tag keeps the defaults' rendering empty.
-      new Choice<>("longDivide", Reason.MACHINE, LongDivide.class, LongDivide.CORRECTED,
+      // C2 compiles no mask, and a convert only with AVX-512DQ; HALF_FIRST needs neither. So the
+      // default is AUTO, VarkaDivisionLowering.longDivideForm, and both forms stay behind the
+      // option. Every answer is the same, and the general draws hold long divisions, so the fuzzer
+      // and the matrix draw it. Its tag keeps the defaults' rendering empty.
+      new Choice<>("longDivide", Reason.MACHINE, LongDivide.class, LongDivide.AUTO,
           VarkaEmitOptions::longDivide, Builder::longDivide, new ChoiceTag("longDivide="),
           Optional.empty()),
       // A machine choice (VARKA-95): whether a checked int multiply keeps its kernel on the int

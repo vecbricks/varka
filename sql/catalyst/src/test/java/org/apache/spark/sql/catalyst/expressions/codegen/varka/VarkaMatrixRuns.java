@@ -519,15 +519,16 @@ public final class VarkaMatrixRuns {
    * picks the 64-bit constant division's form and a {@code BIGINT} conversion's AVX2 form and so
    * moves the bytes; {@link VarkaEmitOptions#levelUnknown}, at which the kernel plan declines
    * a {@code BIGINT} conversion to {@code FLOAT} or {@code DOUBLE} and so moves which shapes have
-   * a kernel at all; and {@link VarkaTableLookup#gatherPays}, which reads a {@code TableLookup}
+   * a kernel at all, and at which the default {@code longDivide} has no mask at two long lanes, as
+   * below AVX-512; and {@link VarkaTableLookup#gatherPays}, which reads a {@code TableLookup}
    * (the Intel sin and cos ports') by a gather only from {@link VarkaTableLookup#GATHER_MIN_AVX},
    * and by one load a lane below it (VARKA-774). Together they make four classes: the levels
    * below AVX-512 that have a gather emit as {@link #FALLBACK_USE_AVX} does, and those below
    * that, 0 and 1, as {@link #NO_GATHER_USE_AVX} does; the unknown level, the defaults', divides
-   * as AVX-512 does but declines the conversions; and level 3 and above convert in one
-   * instruction, and key as {@link VarkaEmitOptions#AVX512_LEVEL}. Level 3 emits the defaults'
-   * bytes for every shape both admit, so the oracle's digests cannot separate it from the unknown
-   * level; the shapes that do are the ones the unknown level declines.
+   * as AVX-512 does at any lane count but two and declines the conversions; and level 3 and above
+   * convert in one instruction, and key as {@link VarkaEmitOptions#AVX512_LEVEL}. Level 3 emits
+   * the unknown level's bytes for a shape both admit only where {@code longDivide} and
+   * {@code wideConversionForm} resolve alike, as they do by default at four long lanes and more.
    * {@code VarkaEmittedBytesSuite} holds each arm the key
    * moves to its key's bytes over the oracle's shapes, so a new reader of the level that tells two
    * of one class apart fails there.

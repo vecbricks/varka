@@ -211,6 +211,8 @@ object VarkaWidthAuditShapes {
     def arith(op: IntOp, mode: Overflow, a: VarkaVectorIR, b: VarkaVectorIR) =
       new IntArith(op, mode, a, b)
     val nanosPerHour = 3600000000000L
+    // By default two long lanes take neither of the two forms below.
+    val corrected = VarkaEmitOptions.DEFAULTS.withLongDivide(VarkaEmitOptions.LongDivide.CORRECTED)
     Seq(
       Shape("construction: l + l2, wrapping", Seq(arith(IntOp.ADD, Overflow.WRAP, lc, lc2)), 2, 0),
       Shape("construction: l + l2, ANSI checked", Seq(arith(IntOp.ADD, Overflow.FAIL, lc, lc2)),
@@ -220,10 +222,10 @@ object VarkaWidthAuditShapes {
       Shape("construction: a range guard over l",
         Seq(new GuardedRange(lc, -(1L << 46), 1L << 46)), 1, 0),
       Shape("construction: l / 3600000000000, conversion form",
-        Seq(new ConstDivide(lc, nanosPerHour, ConstDivide.EXACT_DIVIDEND_BOUND)), 1, 0),
+        Seq(new ConstDivide(lc, nanosPerHour, ConstDivide.EXACT_DIVIDEND_BOUND)), 1, 0, corrected),
       Shape("construction: l / 3600000000000, magic form (useAVX = 2)",
         Seq(new ConstDivide(lc, nanosPerHour, ConstDivide.EXACT_DIVIDEND_BOUND)), 1, 0,
-        VarkaEmitOptions.DEFAULTS.withUseAVX(2)),
+        corrected.withUseAVX(2)),
       Shape("construction: l < l2, as a selection", Seq(new Compare(CompareOp.LT, lc, lc2)), 2, 0),
       Shape("construction: CASE WHEN l < l2 THEN l ELSE l2 END",
         Seq(new IfElse(new Compare(CompareOp.LT, lc, lc2), lc, lc2)), 2, 0),

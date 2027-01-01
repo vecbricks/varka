@@ -131,10 +131,13 @@ public final class VarkaLongDivideAllocationSuite {
   void allocatesNoVector() {
     assumeTwoLanes();
     for (long divisor : new long[] {DIVISOR, -DIVISOR}) {
-      long least = leastAllocated(
-          VarkaEmitOptions.DEFAULTS.withLongDivide(LongDivide.HALF_FIRST), divisor, COMPILE_NANOS);
-      assertTrue(least < (long) CALLS * ROWS, CALLS + " batches of " + ROWS + " rows divided by "
-          + divisor + " allocated " + least + " bytes at the least");
+      // The default is this form here, at the level a session has on such a host.
+      for (LongDivide form : new LongDivide[] {LongDivide.HALF_FIRST, LongDivide.AUTO}) {
+        long least = leastAllocated(
+            VarkaEmitOptions.DEFAULTS.withLongDivide(form), divisor, COMPILE_NANOS);
+        assertTrue(least < (long) CALLS * ROWS, CALLS + " batches of " + ROWS + " rows divided by "
+            + divisor + " under " + form + " allocated " + least + " bytes at the least");
+      }
     }
   }
 

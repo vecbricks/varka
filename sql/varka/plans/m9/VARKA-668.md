@@ -352,6 +352,12 @@ has `minute(ntz)` at 83.6 ns a row and `second(ntz)` at 86.8, 0.7 times the row 
 and the same with nulls. They now decline by `TWO_LANE_MINUTE_REASON` on an x86 host of two 64-bit
 lanes without AVX512DQ, over a `TIMESTAMP_NTZ` and over a `TIMESTAMP` in every zone.
 
+**Lifted on 1 January 2027** on `varka-699h-half-first-default`, but for a `TIMESTAMP` in a zone of
+one offset other than zero and for a host of one lane: the division that cost 20 ns has no mask at
+two lanes by default, and `extract(SECOND)`, which then still gains nothing, declines instead
+(`VARKA-699.md` 5.14). The same runs answer predictions 3 and 5 below: `datediff`, `date_add`, and
+`minute` and `second` of a `TIME` win at 128 bits, so they need no decline.
+
 - **Why `hour` stays.** Each division by a long constant takes about 20 ns there. `hour` divides
   twice, by the day and the hour, and took 60.0 ns against 61.3. The other two divide by sixty as
   well. `time_bucket` divides only twice and declines, since its row path is cheaper.

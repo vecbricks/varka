@@ -155,11 +155,15 @@ public class VarkaTimeBenchmark extends VarkaBenchmarkBase {
   // The shapes, in both representations
   // ---------------------------------------------------------------------------------------
 
+  /** The conversion form of the 64-bit division, named since two long lanes take another. */
+  private static final VarkaEmitOptions CONVERSION_FORM =
+      VarkaEmitOptions.DEFAULTS.withLongDivide(VarkaEmitOptions.LongDivide.CORRECTED);
+
   /**
    * The magic form of the 64-bit division, which a session resolving its level from an AVX2-only
-   * host takes (VARKA-538).
+   * host takes at 256 bits (VARKA-538).
    */
-  private static final VarkaEmitOptions MAGIC_FORM = VarkaEmitOptions.DEFAULTS.withUseAVX(2);
+  private static final VarkaEmitOptions MAGIC_FORM = CONVERSION_FORM.withUseAVX(2);
 
   /** The int lane's conversion through double lanes, the reference arm (VARKA-149). */
   private static final VarkaEmitOptions DOUBLE_ROUTE =
@@ -170,7 +174,7 @@ public class VarkaTimeBenchmark extends VarkaBenchmarkBase {
    * at a baked lane count, so the count is the host's own, which at every width this file is
    * regenerated at is what the shipped form emits for anyway.
    */
-  private static final VarkaEmitOptions HALF_SPECIES = VarkaEmitOptions.DEFAULTS
+  private static final VarkaEmitOptions HALF_SPECIES = CONVERSION_FORM
       .withLanesOverride(LongVector.SPECIES_PREFERRED.length())
       .withNarrowHalfSpecies(true);
 
@@ -386,10 +390,11 @@ public class VarkaTimeBenchmark extends VarkaBenchmarkBase {
         var boundedRoots = pick(shape.fields(), boundedK);
         var arms = new ArrayList<Arm>();
         arms.add(new Arm("nanoseconds of day, int64 lanes, conversion form (shipped)",
-            emit(longRoots, 1, LONG_LITS.length, loader, kernelId()), LaneType.LONG, false));
+            emit(longRoots, 1, LONG_LITS.length, loader, kernelId(), CONVERSION_FORM),
+            LaneType.LONG, false));
         arms.add(new Arm(
             "nanoseconds of day, int64 lanes, conversion form, narrowed store (shipped)",
-            emit(narrowed(longRoots), 1, LONG_LITS.length, loader, kernelId()),
+            emit(narrowed(longRoots), 1, LONG_LITS.length, loader, kernelId(), CONVERSION_FORM),
             LaneType.LONG, true));
         arms.add(new Arm(
             "nanoseconds of day, int64 lanes, conversion form, narrowed store, half species",
