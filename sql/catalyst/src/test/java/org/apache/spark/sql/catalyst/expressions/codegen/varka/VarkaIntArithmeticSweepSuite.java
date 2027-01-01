@@ -104,8 +104,14 @@ public final class VarkaIntArithmeticSweepSuite {
           plan.lane(options) == LaneType.LONG);
     }
 
-    /** Runs the kernel over {@code n} rows of {@code in} and returns the batch's status. */
+    /**
+     * Runs the kernel over {@code n} rows of {@code in} and returns the batch's status. What an
+     * earlier run left in {@code out} is overwritten first, so that a row this one does not store
+     * shows.
+     */
     int run(List<Col> in, Output out, int n) {
+      out.data().fill((byte) 0xA5);
+      out.validity().fill((byte) -1);
       var data = in.stream().mapToLong(c -> c.data().address()).toArray();
       var validity = in.stream().mapToLong(c -> c.validityAddress(n)).toArray();
       var nulls = in.stream().mapToInt(Col::nullCount).toArray();

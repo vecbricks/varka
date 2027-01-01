@@ -36,11 +36,13 @@ def steps(x, y):
 
 
 def most(bits):
-    """The steps of two neighbouring Fibonacci numbers of at most `bits` bits, the worst pair."""
+    """The steps of two neighbouring Fibonacci numbers of at most `bits` bits, the worst pair.
+    The smaller comes first: Spark's loop does not order its operands, so that costs a turn more.
+    """
     a, b = 1, 2
     while a + b < 1 << bits:
         a, b = b, a + b
-    return steps(b, a)
+    return steps(a, b)
 
 
 def main():
