@@ -1665,12 +1665,14 @@ class VarkaDifferentialSuite extends QueryTest with VarkaMaybeThrows with VarkaT
       // `arr[i + i]` it counts one use, since it evaluates the null test apart, and does not read
       // it on the row whose NULL operand hides it and which `b < 0` drops. The predicate of a
       // filter that is not compiled counts both uses, and reads it before the sum.
-      val (sArr, pArr) = checkFourCells("SELECT i FROM varka_cse_arr WHERE " +
-        "year(d) > 2000 AND year(d) < 2030 AND coalesce(nullif(b, 1) + arr[i + i], 1) > 0 AND " +
-        "b < 0 AND arr[i + i] IS NOT NULL")
-      assert(sArr(true) == answered, sArr)
-      assert(raisedWith("INVALID_ARRAY_INDEX")(sArr(false)), sArr)
-      for (declined <- Seq(true, false)) assertFused(pArr((true, declined)))
+      withBothConf(SQLConf.SUBEXPRESSION_ELIMINATION_SKIP_FOR_SHORTCUT_EXPR.key, "false") {
+        val (sArr, pArr) = checkFourCells("SELECT i FROM varka_cse_arr WHERE " +
+          "year(d) > 2000 AND year(d) < 2030 AND coalesce(nullif(b, 1) + arr[i + i], 1) > 0 AND " +
+          "b < 0 AND arr[i + i] IS NOT NULL")
+        assert(sArr(true) == answered, sArr)
+        assert(raisedWith("INVALID_ARRAY_INDEX")(sArr(false)), sArr)
+        for (declined <- Seq(true, false)) assertFused(pArr((true, declined)))
+      }
     } finally {
       uncacheCseTables()
     }

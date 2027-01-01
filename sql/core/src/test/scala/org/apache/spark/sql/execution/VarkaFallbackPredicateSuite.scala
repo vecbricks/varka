@@ -44,15 +44,22 @@ class VarkaFallbackPredicateSuite extends PlanTest with VarkaTestWatchdog {
   private def sum(x: Expression, y: Expression, z: Expression): Expression =
     Add(Add(x, y, EvalMode.ANSI), z, EvalMode.ANSI)
 
-  private def keeps(condition: Expression, sharing: Sharing): Boolean =
-    withSQLConf(SQLConf.CODEGEN_FACTORY_MODE.key -> "CODEGEN_ONLY") {
+  private def keeps(
+      condition: Expression,
+      sharing: Sharing,
+      skipForShortcut: Boolean = false,
+      factoryMode: String = "CODEGEN_ONLY"): Boolean =
+    withSQLConf(SQLConf.CODEGEN_FACTORY_MODE.key -> factoryMode,
+        SQLConf.SUBEXPRESSION_ELIMINATION_ENABLED.key -> "true",
+        SQLConf.SUBEXPRESSION_ELIMINATION_SKIP_FOR_SHORTCUT_EXPR.key -> skipForShortcut.toString) {
       val predicate = VarkaFallbackPredicate.create(condition, Seq(a, b, c, n), sharing)
       predicate.initialize(0)
       predicate.eval(row)
     }
 
-  private def raises(condition: Expression, sharing: Sharing): Unit =
-    intercept[SparkArithmeticException](keeps(condition, sharing))
+  private def raises(
+      condition: Expression, sharing: Sharing, skipForShortcut: Boolean = false): Unit =
+    intercept[SparkArithmeticException](keeps(condition, sharing, skipForShortcut))
 
   test("a null test reads no shared sum as Spark's compiled filter evaluates it, and reads it as " +
       "Predicate.create does") {
@@ -64,6 +71,9 @@ class VarkaFallbackPredicateSuite extends PlanTest with VarkaTestWatchdog {
       raises(condition, Sharing.FILTER_EXEC)
       raises(condition, Sharing.NONE)
       assert(keeps(condition, Sharing.PREDICATE))
+      // The interpreted predicate, which takes the place of one whose code does not compile.
+      intercept[SparkArithmeticException](
+        keeps(condition, Sharing.FILTER_EXEC, factoryMode = "NO_CODEGEN"))
     }
   }
 
@@ -87,10 +97,8 @@ class VarkaFallbackPredicateSuite extends PlanTest with VarkaTestWatchdog {
     // The NULL operand hides the sum in the first conjunct, which drops the row.
     val condition = And(Coalesce(Seq(GreaterThan(n, sum(a, c, b)), Literal.FalseLiteral)),
       GreaterThan(sum(a, c, b), Literal(0)))
-    withSQLConf(SQLConf.SUBEXPRESSION_ELIMINATION_SKIP_FOR_SHORTCUT_EXPR.key -> "true") {
-      raises(condition, Sharing.FILTER_EXEC)
-      assert(!keeps(condition, Sharing.PREDICATE))
-      assert(!keeps(condition, Sharing.NONE))
-    }
+    raises(condition, Sharing.FILTER_EXEC, skipForShortcut = true)
+    assert(!keeps(condition, Sharing.PREDICATE, skipForShortcut = true))
+    assert(!keeps(condition, Sharing.NONE, skipForShortcut = true))
   }
 }

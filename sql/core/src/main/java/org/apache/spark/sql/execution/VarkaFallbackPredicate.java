@@ -63,7 +63,8 @@ import org.apache.spark.sql.internal.SQLConf;
  * <p>As in {@code Predicate}, a code generation that fails, or the test-only
  * {@code spark.sql.codegen.factoryMode=NO_CODEGEN}, gives the interpreted predicate, which reads
  * the session's setting itself. Its elimination evaluates a subexpression lazily, at its first
- * use, so it never evaluates one earlier than the conjuncts do, with or without the argument.
+ * use, so it never evaluates one earlier than the conjuncts do, whatever the argument, and with
+ * {@link Sharing#FILTER_EXEC} its null tests read no shared value either.
  */
 public final class VarkaFallbackPredicate {
 
@@ -97,13 +98,8 @@ public final class VarkaFallbackPredicate {
     var factory = new CodeGeneratorWithInterpretedFallback<Expression, BasePredicate>() {
       @Override
       public BasePredicate createCodeGeneratedObject(Expression bound) {
-        return switch (sharing) {
-          case NONE -> GeneratePredicate$.MODULE$.generate(bound, false, false);
-          case PREDICATE -> GeneratePredicate$.MODULE$.generate(bound, true, false);
-          case FILTER_EXEC ->
-              GeneratePredicate$.MODULE$.generate(
-                  nullTestsApart(condition, childOutput), true, true);
-        };
+        return GeneratePredicate$.MODULE$.generate(
+            bound, sharing != Sharing.NONE, sharing == Sharing.FILTER_EXEC);
       }
 
       @Override
@@ -111,7 +107,8 @@ public final class VarkaFallbackPredicate {
         return new InterpretedPredicate(bound);
       }
     };
-    return factory.createObject(bind(condition, childOutput));
+    return factory.createObject(sharing == Sharing.FILTER_EXEC
+        ? nullTestsApart(condition, childOutput) : bind(condition, childOutput));
   }
 
   private static Expression bind(Expression e, Seq<Attribute> childOutput) {
