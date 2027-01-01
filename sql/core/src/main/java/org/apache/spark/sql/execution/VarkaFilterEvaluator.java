@@ -523,7 +523,7 @@ public class VarkaFilterEvaluator extends VarkaEvaluatorBase {
       for (int first = 0; first < len; first += Long.SIZE) {
         long kept = VarkaSelectionBitmap.word(selection.mask(), first, len);
         for (; kept != 0; kept &= kept - 1) {
-          long row = first + Long.numberOfTrailingZeros(kept);
+          long row = (long) first + Long.numberOfTrailingZeros(kept);
           to.setShort(pos++ * SmallIntVector.TYPE_WIDTH,
               from.getShort(row * SmallIntVector.TYPE_WIDTH));
         }
