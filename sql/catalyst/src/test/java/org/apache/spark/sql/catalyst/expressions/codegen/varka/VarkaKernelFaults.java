@@ -191,16 +191,23 @@ final class VarkaKernelFaults {
           new Fault("the first step's difference subtracted", 4,
               code -> every(code, k -> summed(code, k)).stream().limit(1).toList(),
               (code, at, _) -> code.loadConstant(-1L).lmul().with(at), first),
-          // Arguments 1 and 2 are the first step's, and 3 and 4 the second's.
-          new Fault("two steps that read one change", 4,
-              code -> every(code, k -> argument(code, k, 3) || argument(code, k, 4)),
-              (code, at, _) -> code.loadConstant(index(at) - 2), first));
+          lastStepReadsTheOneBefore(2, first));
     }
     if (kernel.name().startsWith("to_local_steps_8_")) {
-      return List.of(new Fault("GT for GE in the last step", 4, operator("GE", 7, 8),
-          reads("GT"), value + " after 8 of 8 changes"));
+      // GT for GE in a step is no fault to plant here: cvc5 finds no batch for it in time.
+      return List.of(lastStepReadsTheOneBefore(8, value + " after 7 of 8 changes"));
     }
     throw new IllegalArgumentException("no fault is planted in " + kernel.name());
+  }
+
+  /**
+   * Two steps that read one change: the last of {@code steps} reads the arguments of the step
+   * before it, a change and its difference, which step k has at 2k - 1 and 2k.
+   */
+  private static Fault lastStepReadsTheOneBefore(int steps, String claim) {
+    return new Fault("two steps that read one change", 4,
+        code -> every(code, k -> argument(code, k, 2 * steps - 1) || argument(code, k, 2 * steps)),
+        (code, at, _) -> code.loadConstant(index(at) - 2), claim);
   }
 
   /**

@@ -126,8 +126,9 @@ final class VarkaTermReference {
         List<VarkaTerm> changes = changes(n, literals, programs);
         VarkaTerm offset = args.get(0);
         for (int k = 0; k < changes.size(); k++) {
-          offset = add(offset, ite(le(changes.get(k), instant.value()), args.get(2 * k + 2),
-              VarkaTerm.of(64, 0)));
+          // The sum before comes second, as in the kernel: cvc5 is slow to see that a + b is b + a.
+          offset = add(ite(le(changes.get(k), instant.value()), args.get(2 * k + 2),
+              VarkaTerm.of(64, 0)), offset);
         }
         yield new Answer(instant.valid(), add(instant.value(), offset), instant.mustDecline(),
             instant.mayDecline());

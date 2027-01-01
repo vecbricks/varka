@@ -27,7 +27,8 @@ For `ToLocal(ts, zone)` in a form of `k` steps, over a batch of `n` rows:
     requires  each buffer holds n rows, and n is at most 2^31 - 1 less one group;
               outputs overlap neither an input nor each other;
               each null count agrees with its bitmap;
-              longArgs holds base and the k pairs (at, delta), from index numLiterals on
+              longArgs holds base and the k pairs (at, delta), from index numLiterals on;
+              the instants at of the k pairs rise (added by step 4d, which shows the need)
     ensures   the kernel returns 0, and for every row r < n:
                 valid(out, r) == valid(ts, r)
                 valid(ts, r)  => out[r] == ts[r] + base + sum over k of (ts[r] >= at ? delta : 0)
@@ -430,8 +431,10 @@ the 32 files of the kernels and also `terms.smt2` and `rules.smt2`. A file has 1
 the 600 of 3.6, since four runs share a runner's cores; a check keeps its 30. A run counts only when
 its log says that it holds.
 
-*Owed to GitHub*: the two suites in a Build, and a dispatch of `varka-fuzz.yml`, which closes the
-"Done when".
+*What GitHub answered, 31 December 2026.* The nightly run 52934338688, on master at 082073d32c4, ran
+the job in 14 minutes 36 seconds on an EPYC 7763. Both solvers hold every file: the fifteen kernels,
+their faults, the two controls, `terms.smt2` and `rules.smt2`. The slowest is `a + b` over `int` at
+512 bits, 267 s under cvc5 and 140 s under Z3. So the "Done when" of this step is met.
 
 ### 4.4 Part 4d: `ToLocal`
 
@@ -446,6 +449,57 @@ steps reading the same pair; in `ONE`, `base` left out.
 
 **Done when** the three forms are proved at three widths, or an unfinished one is named in section 8
 with its reason, and the four faults are refused.
+
+**Build sheet, 1 January 2027.** One pull request, on the branch `varka-684g-zone-bytecode`, test
+code alone:
+
+| file | what |
+| :--- | :--- |
+| `VarkaKernelProofs` | nine kernels: `CAST(ts AS TIMESTAMP_NTZ)` in three forms at three widths. A kernel now has options, and these name the form, the blend and the mask, so no change of a default changes what is proved |
+| `VarkaTermReference` and its suite | what `ToLocal` means: the instant, plus the first offset, plus the difference of every change it has reached. The suite holds it to `java.time`, with the arguments that production writes, around every change of four zones from 1970 to 2038 |
+| `VarkaKernelBatch` | the batch's arguments after the literals, and a new fact of the contract |
+| `VarkaKernelWalk` | a claim for each case of a row's value |
+| `VarkaVectorRules` and its suite | `add` of a scalar, `compare` with a scalar by `GE`, `blend` of a scalar: 41 rules |
+| `VarkaKernelFaults` | the four faults, one for `STEPS_8`, and a fault of two instructions |
+
+*The claim of section 2 was false for a blend.* Row 682 kept `BLEND`: a step puts in the sum of all
+differences so far where the row has reached its change. That is the sum of the differences reached
+only if a row that has reached a change has reached all before it, which is so when the changes
+rise. Without that, both solvers find a batch of two changes out of order with a wrong answer. So
+the contract has one fact more: the changes rise. `VarkaZoneData.toLocalArgs` promises the order.
+The suite holds the arguments that production writes, and those of a batch with no live row, to the
+same terms that the proof takes as given. `MASKED_ADD` needs no such fact.
+
+*Eight steps are too much for one claim.* In one claim a lane, neither solver has an answer for
+`STEPS_8` in 30 seconds. The value is now claimed once for each count of changes that the row has
+reached, the first ones, and one claim more says that every row is in one of these cases. Only that
+claim needs the order.
+
+*A step with no mask* (`zoneStepMask` off, row 689) is another kernel, and needs the bound of the
+batch's span as a fact. It is not proved here; `zone_step.smt2` proves its formula.
+
+*What the solvers answered on the laptop.* No Java ran for this step: nobody has yet compiled it,
+walked a class with it or proved a file it wrote. What was proved is the text of the claims about the
+values and the cases, and of the faults, written by a script as the walk writes them, in the dense
+and the masked loop and epilogue, from a reading of the lowering. The claims of a kernel about
+validity, bounds and the loop are those of the kernels of 4b with one column, and were not run again.
+
+Both solvers hold all 876 claims of the nine kernels and refuse every fault:
+
+| kernel | Z3 at 128, 256, 512 bits, seconds | cvc5, seconds |
+| :--- | ---: | ---: |
+| `ONE` | under 0.1 each | under 0.1 each |
+| `STEPS_2` | 0.1, 0.2, 0.4 | 1, 4, 9 |
+| `STEPS_8` | 3, 6, 11 | 9, 26, 63 |
+
+Two things that cvc5 needs. The reference adds each difference in the kernel's order: with the two
+sides of that addition exchanged, `STEPS_8` at 128 bits was not done after 11 minutes, against 9 s.
+And `GT` for `GE` in the last of eight steps is a fault for which it finds no batch in 30 seconds,
+where Z3 finds one in under a second. So the fault of `STEPS_8` is the last step reading the change
+of the one before it, which both refuse in under a second.
+
+*Owed to GitHub*: the three suites in a Build, and a run of `varka-fuzz.yml`, which closes the "Done
+when". If a class has a call or an instruction that the reading missed, the walk stops and names it.
 
 ## 5. Who builds it
 
@@ -472,4 +526,11 @@ Opus, by the owner's word of 26 December 2026, one part at a time.
 
 ## 8. Outcome
 
-*To be written when the part closes.*
+*Written on 1 January 2027, before a run of step 4d on GitHub.*
+
+1. **Held.** 34 rules after 4a, 38 after 4c and 41 after 4d, between 25 and 45.
+2. **Held.** Both solvers prove every kernel of 4b, and the nightly job took 15 minutes (4.3).
+3. **Open.** `STEPS_8` is the slowest of the zone kernels. The scripted claims hold under both solvers, in
+   11 s and 63 s at 512 bits; the nightly run decides.
+4. **Held so far.** No proof found a wrong answer. Step 4d found a fact that the kernel needs and the
+   plan had not stated, the order of a batch's changes. Production gives it.
