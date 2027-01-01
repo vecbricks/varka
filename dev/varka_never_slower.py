@@ -27,7 +27,7 @@ VarkaNeverSlowerBenchmark times each row of `sql/varka/coverage.json`, and each 
 of its values, and writes one file a JVM. A line that starts with one of three words is read, tab
 separated; any other is skipped:
 
-    run    <vector width in bits>  <cpu>
+    run    <vector width in bits>  <cpu>  <on or off: the kernel warm-up>
     floor  <best ns>  <median ns>     # Varka on, a query that computes nothing; before the rows
     row    <sql>  <consumer>  <form>  <family>  <status>  <fusion class>  <values>
            <kernel batches>  <other batches>  <row path best ns>  <row path median ns>
@@ -38,12 +38,18 @@ The consumer is `count`, which counts the query's rows, so that Spark writes eac
 is judged under each apart, and below a row is one under one consumer.
 
 A row's status is `kernel` (a kernel served every batch), `declined` (Varka leaves the row to
-Spark, so both arms run the same path), `fallback` (a kernel is planned and hands batches back) or
-`error` (the row raises on the benchmark's values). Its values are `wide`, ordinary ones of both
+Spark, so both arms run the same path), `fallback` (a kernel is planned and hands batches back),
+`error` (the row raises on the benchmark's values) or `cold` (the kernel's warm-up ended without a
+compiled kernel, so the row was not timed). Its values are `wide`, ordinary ones of both
 signs; `narrow`, small ones above zero, tried where the row raises on the first; or `tiny`, tried
 after those for a few casts, whose times lie in the first 127 seconds of their day and whose days
 are all the first of 1970. They are `narrow-after-fallback` or `tiny-after-fallback` where the
 kernel handed batches of an earlier table back.
+
+The kernel warm-up is on in production and in the nightly: a kernel is compiled before it is timed.
+A run can have it off, for a comparison; a `run` line without the word had it off. The two time
+different code, so files of both are never judged together, each output says which it is, and the
+list, whose ratios are those of warmed runs, is not applied to a run with the warm-up off.
 
 One JVM's reading of a row is the larger of its best and its median ratio, row path over Varka, so
 a row reads slow only by both. Two JVMs can compile one kernel to different speeds, so a row under
@@ -65,6 +71,8 @@ median's, `0.60/0.45`, with `1/0.04` for a row that is slow by its median alone.
   * a suspect with fewer than MIN_READINGS readings, since its repeats were lost;
   * a row with status `fallback` or `error`, or with a different status in two JVMs, unless it is
     listed with the ratio `-`;
+  * a row that any JVM found `cold`, which no line of the list excuses: in production such a kernel
+    serves uncompiled, so it has to be mended or declined;
   * a finding of `lint`: a list line that does not parse, repeats a row, has no owner, or names a
     row that is in neither the table nor the compositions.
 
@@ -75,7 +83,7 @@ fixed cost hides the kernel's. It counts the listed rows that are temporal, whic
 closes at zero. `--out` writes one line a row, which is the committed result of a width.
 
 The exit status is 1 for a finding, and 2 for arguments or files it cannot judge: no row in any
-file, a file of another width, or files of two CPUs.
+file, a file of another width, or files of two CPUs or of both kinds of warm-up.
 """
 
 import argparse
@@ -107,7 +115,8 @@ NEAR_FLOOR = 2.0
 
 AFTER_FALLBACK = "-after-fallback"
 VALUES = ("wide", "narrow", "narrow" + AFTER_FALLBACK, "tiny", "tiny" + AFTER_FALLBACK)
-STATUSES = ("kernel", "declined", "fallback", "error")
+STATUSES = ("kernel", "declined", "fallback", "error", "cold")
+WARM_UP = ("on", "off")
 FORMS = ("projection", "predicate")
 CONSUMERS = ("count", "max")
 UNMEASURED = "-"
@@ -164,7 +173,7 @@ class Verdict:
 
 BY_MEDIAN = "slow by its median"
 SLOW = ("slow", BY_MEDIAN)
-FAILING = (*SLOW, "fell further", "not repeated", "not measured")
+FAILING = (*SLOW, "fell further", "not repeated", "not warmed", "not measured")
 
 
 def fields(path):
@@ -258,9 +267,29 @@ def parse_row(cells, floor):
     return row, Reading(status, ratio, median < NEAR_FLOOR * floor, values, by_median)
 
 
+def run_line(cells):
+    """(width, CPU, warm-up) of a `run` line's fields; ValueError for a wrong one."""
+    warm_up = cells[3] if len(cells) > 3 else "off"
+    if warm_up not in WARM_UP:
+        raise ValueError(f"warm-up {warm_up}")
+    return int(cells[1]), cells[2].strip(), warm_up
+
+
+def read_run(path):
+    """`run_line` of a file; Unusable if it has none."""
+    with open(path, encoding="utf-8") as f:
+        for line in f:
+            if line.startswith("run\t"):
+                try:
+                    return run_line(line.rstrip("\n").split("\t"))
+                except (ValueError, IndexError) as e:
+                    raise Unusable(f"{path}: {e}") from e
+    raise Unusable(f"{path}: no `run` line")
+
+
 def read_results(paths, width):
-    """{(consumer, sql): [Reading, one a JVM]} of the files: one width and one CPU."""
-    out, cpus = {}, set()
+    """{(consumer, sql): [Reading, one a JVM]} of the files: one width, CPU and warm-up."""
+    out, cpus, warm_ups = {}, set(), set()
     for path in paths:
         ran, floor, seen = None, None, set()
         with open(path, encoding="utf-8") as f:
@@ -270,8 +299,9 @@ def read_results(paths, width):
                     continue
                 try:
                     if cells[0] == "run":
-                        ran = int(cells[1])
-                        cpus.add(cells[2])
+                        ran, cpu, warm_up = run_line(cells)
+                        cpus.add(cpu)
+                        warm_ups.add(warm_up)
                     elif cells[0] == "floor":
                         floor = float(cells[2])
                     elif floor is None:
@@ -288,6 +318,8 @@ def read_results(paths, width):
             raise Unusable(f"{path}: ran at {ran} bits, not {width}")
     if len(cpus) > 1:
         raise Unusable(f"files of {len(cpus)} CPUs: {', '.join(sorted(cpus))}")
+    if len(warm_ups) > 1:
+        raise Unusable("files with the kernel warm-up on and off, whose times do not compare")
     if not out:
         raise Unusable("no row in any file")
     return out
@@ -296,6 +328,8 @@ def read_results(paths, width):
 def judge(readings, entry):
     """The Verdict on one row's readings, given its line of the list or None."""
     statuses = {r.status for r in readings}
+    if "cold" in statuses:
+        return Verdict("not warmed", "cold", ())
     status = readings[0].status if len(statuses) == 1 else "mixed"
     if status == "declined":
         return Verdict("declined", status, ())
@@ -328,8 +362,10 @@ def judge(readings, entry):
     return verdict("listed" if slow else "unsettled" if median < 1 else "passes")
 
 
-def check(results, rows, temporal, entries, width):
+def check(results, rows, temporal, entries, width, warm_up="on"):
     """({(consumer, sql): Verdict}, the report's lines, how many rows fail)."""
+    if warm_up == "off":
+        entries = {}
     all_rows = {(consumer, sql) for consumer in CONSUMERS for sql in rows}
     unknown = sorted(results.keys() - all_rows)
     if unknown:
@@ -374,7 +410,8 @@ def check(results, rows, temporal, entries, width):
     name("unread, no file holds them", sorted(all_rows - results.keys()), " ".join)
     counts = {k: len(of(k)) for k in ("passes", "declined", "listed", "unsettled")}
     lines.append(
-        f"{width} bits: {len(results)} of {len(all_rows)} rows read, {failing} fail; "
+        f"{width} bits, kernel warm-up {warm_up}: "
+        + f"{len(results)} of {len(all_rows)} rows read, {failing} fail; "
         + ", ".join(f"{n} {k}" for k, n in counts.items())
         + f"; {sum(sql in temporal for _, sql in mine)} temporal rows on the list"
     )
@@ -390,10 +427,11 @@ def suspects(results):
     )
 
 
-def write_summary(path, verdicts, results, width):
+def write_summary(path, verdicts, results, width, warm_up):
     """One line a row, in the order of its text, so that two runs compare line by line."""
     with open(path, "w", encoding="utf-8") as f:
         f.write(f"# dev/varka_never_slower.py check --width {width}: row path over Varka\n")
+        f.write(f"# kernel warm-up {warm_up}; its times do not compare with a run's of the other\n")
         f.write("# sql\tconsumer\tverdict\tstatus\tvalues\tmedian\tband\treadings\tby median\n")
         for (consumer, sql), v in sorted(verdicts.items(), key=lambda item: item[0][::-1]):
             measured = v.median is not None
@@ -470,9 +508,10 @@ def selftest():
         assert len(listed(good, good)[1]) == 1
         assert listed(good, good.replace("max", "count"))[1] == []
 
-        def files(*jvms, width=128, cpu="A"):
+        def files(*jvms, width=128, cpu="A", warm_up="\ton"):
+            head = f"run\t{width}\t{cpu}{warm_up}"
             return [
-                put(f"r{k}.txt", "a log line", f"run\t{width}\t{cpu}", "floor\t1\t1", *lines)
+                put(f"r{k}.txt", "a log line", head, "floor\t1\t1", *lines)
                 for k, lines in enumerate(jvms)
             ]
 
@@ -502,6 +541,26 @@ def selftest():
         assert run("i + 1", 1.0, status="fallback") == "not measured"
         assert run("i + 1", 1.0, status="error", entry=at) == "not measured"
         assert run("i + 1", 1.0, status="error", entry=blind) == "listed"
+
+        # A kernel no warm-up compiled fails by its own name, in one JVM of three, listed or not.
+        assert run("i + 1", 1.0, status="cold") == "not warmed"
+        assert run("i + 1", 1.0, status="cold", entry=blind) == "not warmed"
+        assert run("i + 1", 1.0, status="cold", entry=at) == "not warmed"
+        two = files([row("i + 1", 2)], [row("i + 1", 2, "cold")])
+        _, lines, failing = check(read_results(two, 128), rows, temporal, {}, 128)
+        assert failing == 1 and lines[:2] == ["FAIL, not warmed: 1", "  cold  count i + 1"]
+
+        # What a run's line says of the warm-up. A file from before it said so had it off.
+        for word, said in (("\ton", "on"), ("\toff", "off"), ("", "off")):
+            (path,) = files([row("i + 1", 0.8)], warm_up=word)
+            assert read_run(path) == (128, "A", said)
+        # The list's ratios are those of warmed runs, so it excuses no row of another.
+        for said, kind in (("on", "listed"), ("off", "slow")):
+            results = read_results(files(*([row("i + 1", 0.8)] for _ in range(3))), 128)
+            entries = {(128, "count", "i + 1"): at}
+            verdicts, lines, _ = check(results, rows, temporal, entries, 128, said)
+            assert verdicts["count", "i + 1"].kind == kind
+            assert lines[-1].startswith(f"128 bits, kernel warm-up {said}: 1 of 22 rows read")
 
         # A row the benchmark planted reads as its true ratio turned over, here a 4X row.
         planted = files(*([row("i + 2", 1 / 4), row("i + 3", 4)] for _ in range(3)))
@@ -581,18 +640,28 @@ def selftest():
         assert "Varka's time is under 2 times an empty query's: 1" in lines
         assert lines[-1].endswith("; 1 temporal rows on the list")
         out = os.path.join(tmp, "out.tsv")
-        write_summary(out, verdicts, results, 128)
+        write_summary(out, verdicts, results, 128, "on")
+        with open(out, encoding="utf-8") as f:
+            assert "kernel warm-up on" in f.read().splitlines()[1]
         line_of = "d = d2,count,listed,kernel,wide,0.800,0.030".split(",")
         assert [cells for _, cells in fields(out)] == [[*line_of, "0.800,0.800,0.800", "0.800"]]
 
         two_cpus = [
             put(f"{cpu}.txt", f"run\t128\t{cpu}", "floor\t1\t1", row("i + 1", 2)) for cpu in "AB"
         ]
+        two_kinds = [
+            put(f"w{k}.txt", f"run\t128\tA{word}", "floor\t1\t1", row("i + 1", 2))
+            for k, word in enumerate(("", "\ton"))
+        ]
+        odd = put("odd.txt", "run\t128\tA\tno", "floor\t1\t1", row("i + 1", 2))
         early = [put("early.txt", "run\t128\tA", row("i + 1", 2), "floor\t1\t1")]
         no_row = [put("e.txt", "run\t128\tA")]
         twice = files([row("i + 1", 2), row("i + 1", 2)])
         for name, call in (
             ("cpus", lambda: read_results(two_cpus, 128)),
+            ("warm-ups", lambda: read_results(two_kinds, 128)),
+            ("warm-up", lambda: read_run(odd)),
+            ("no run line", lambda: read_run(put("x.txt", "floor\t1\t1"))),
             ("early", lambda: read_results(early, 128)),
             ("no row", lambda: read_results(no_row, 128)),
             ("twice", lambda: read_results(twice, 128)),
@@ -641,13 +710,14 @@ def main():
             print(f"{len(entries)} listed rows, {len(findings)} findings")
             return 1 if findings else 0
         results = read_results(args.results, args.width)
-        verdicts, lines, failing = check(results, rows, temporal, entries, args.width)
+        _, _, warm_up = read_run(args.results[0])
+        verdicts, lines, failing = check(results, rows, temporal, entries, args.width, warm_up)
     except (Unusable, OSError) as e:
         print(f"varka_never_slower: {e}", file=sys.stderr)
         return 2
     print("\n".join(lines))
     if args.out:
-        write_summary(args.out, verdicts, results, args.width)
+        write_summary(args.out, verdicts, results, args.width, warm_up)
     return 1 if failing or findings else 0
 
 

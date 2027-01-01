@@ -281,7 +281,8 @@ an idle machine and refuse a busy one.
   `dev/varka_never_slower.py check --width 128 RESULTS...`
 - `dev/varka_never_slower_ci.py`: the steps of the nightly never-slower gate
   (`.github/workflows/varka-never-slower.yml`): which shards run, on which CPU (`WANTED_CPU`), a
-  shard's JVMs and the run's report. `[java]` for `run`, on a build that exists.
+  shard's JVMs and the run's report. The kernel warm-up is on, as users run it; `--warm-up off`
+  is for a comparison, and no run with it off compares with one that had it on. `[java]` for `run`, on a build that exists.
   `dev/varka_never_slower_ci.py plan --plant "date_add(d, 3)"`
 - `dev/varka_zone_two_lane.py`: which time zone conversions an x86 host of two 64-bit lanes keeps
   as kernels, rendered from the timestamp baselines' runs at 128 bits into

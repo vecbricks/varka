@@ -37,8 +37,8 @@
 # times. The run records each test's fused batches too, as dev/varka_matrix.sh does for any run.
 #
 # The module's suites that measure the JIT rather than answers - VarkaAssemblySuite and
-# VarkaTierWitnessSuite in catalyst, VarkaWarmupEndToEndSuite and VarkaZoneFillAllocationSuite (which
-# the sanitizer's own allocations would cancel) in sql - run after the others, alone and without the
+# VarkaTierWitnessSuite in catalyst, VarkaWarmupEndToEndSuite, VarkaNeverSlowerWarmupSuite and
+# VarkaZoneFillAllocationSuite (which the sanitizer's own allocations would cancel) in sql - run after the others, alone and without the
 # memory sanitizer, in target/varka-scoped-quiet, as the gate's quiet step runs them: beside the other JVM's suites
 # the warm-up test's kernel has stayed mostly uncompiled past its two minutes (VARKA-295.md 9.2),
 # and a rerun, restoring the same cached times, puts it beside the same suites again. A suite of
@@ -56,7 +56,7 @@ shard=""
 extra=()
 case "$module" in
   catalyst) timing=VarkaAssemblySuite,VarkaTierWitnessSuite ;;
-  sql) timing=VarkaWarmupEndToEndSuite,VarkaZoneFillAllocationSuite
+  sql) timing=VarkaWarmupEndToEndSuite,VarkaNeverSlowerWarmupSuite,VarkaZoneFillAllocationSuite
        extra=(--extra-suite
          sql:org.apache.spark.sql.execution.columnar.ArrowCachedBatchSerializerSuite) ;;
   *) echo "unknown module: $module" >&2; exit 2 ;;
