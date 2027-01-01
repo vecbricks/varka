@@ -428,6 +428,41 @@ was compiled or run where it was written, and the generated files wait for GitHu
 - **From the library:** `vecbricks/vechrono` has no `time_bucket`. Its `InstantVector.atZone` and
   `ZonedDateTimeVector.ofLocal` are the two conversions here.
 
+**The fields at 128 bits, read 1 January 2027.** Batch 6's head `4e2032e1326`, run 53084804809, an
+EPYC 7763: `VarkaTimestampFieldsBaselineBenchmark-jdk25-runner-epyc7763-kernels-128bit-results.txt`.
+The file of the same name without `-kernels` is the time before. `results/VARKA-668-sections.txt`
+lists every section of the classes that had run, with its time before and its verdict; its script
+takes the others once their files are there. Where the time before is of a kernel too - the
+`TIMESTAMP_NTZ` twins, `datediff`, `date_add` and the `TIME` fields - the time without one is the
+row path's of the same run. Its rule is that of `VARKA-689.md` 4.10: a section is
+slower under 95 percent of the row path's rate. One run is no verdict under 1.3 times, so a section
+below without a number waits for its second run.
+
+- **Prediction 3 fell.** These read slower: `hour(ts)` under UTC and `+01:00`, and
+  `extract(SECOND FROM ts)` under `America/Los_Angeles`, each with and without nulls. So do their
+  twins `extract(SECOND FROM ntz)`, with and without nulls, and `hour(ntz)` with no nulls; the older
+  file has `hour(ntz)` as a tie.
+- **Prediction 5 fell, on two runs.** `minute` and `second` of a `TIME` run at 73 to 78 percent of the
+  row path's rate in both files, since the older one times their kernels too. By the prediction
+  they decline at two lanes without AVX512DQ.
+- **Part h's decline of the day arithmetic is withdrawn.** `datediff` and `date_add` read slower in its
+  run, whose zone steps had a mask; with the steps of `VARKA-689.md` 0.7 they win.
+- **Under `America/Los_Angeles` the calendar fields win:** `year`, `quarter`, `month`, `day`,
+  `dayofyear`, `dayofweek`, `weekday`, `weekofyear`, `last_day`, `next_day`, `trunc`, `datediff`,
+  `date_add` and `add_months` are at 1.3 times or more, with and without nulls.
+- **Why the losers lose,** from the lowerings and `width_audit.json`; no run took a kernel apart. C2
+  compiles no mask of two 64-bit lanes on x86, and without AVX512DQ no conversion of a long to a
+  double, by which a long constant divides. `hour` and the `TIME` fields divide twice. The fraction
+  of a second divides, blends and stores a decimal from two vectors. `+01:00` is a sum with a range
+  guard, which is a mask, where a zone with changes has the steps with no mask of `VARKA-689.md` 0.7.
+  One row in ten null costs most kernels that guard or blend roughly 10 to 30 ns a row more, and
+  the casts that do neither nothing.
+- **The ten-year sections** fall back in every batch at this width, as the class expects: no kernel
+  reads a zone's table there. They are not slower. Item 2 of `PLAN.md` 1.2 asks for no such batch and
+  names no width.
+
+Owed: the 256-bit run of this class, whose bar is 5 times, and a second run at 128 bits.
+
 ## 10. Questions for the owner or the lead
 
 1. **Teach `dev/varka_fanout.py` the `~` mark?** Settled, 29 December 2026: yes, before card a.
