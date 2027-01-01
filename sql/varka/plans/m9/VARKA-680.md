@@ -217,7 +217,7 @@ pool, two widths each, and up to twelve lists to own.
 2. **Eight tries are not enough.** Then a row's last reading grows old. The report counts unread
    rows, so it shows; decision (b) is the way out.
 3. **A slow row passes as unsettled for ever** because its speed differs between JVMs. The report
-   names unsettled rows each night, and more repeats settle one by hand.
+   names unsettled rows each night, and more repeats settle some by hand (section 9).
 4. **`numVarkaBatches` counts a node's batches, not an entry's.** A row fused in part is judged
    with its row work included, which is what a user gets.
 5. **The pool loses its 7763s.** Then every night is green and not measured. The warning is all
@@ -243,7 +243,7 @@ study and the fix: row 871 is its part R1, row 872 its parts R2 and R3.
 *1 January 2027, the first full run:* 53061248870, every shard at both widths on the EPYC 7763, on
 master `bf676d6d411`, which has part R3 of `VARKA-680-ROWS.md` (`max` beside `count`) and no block
 writer. Its tables are `results/VARKA-680-gate-53061248870-128-bits.txt` and
-`-256-bits.txt`. No predicate is slow; each failure is a projection.
+`-256-bits.txt`, and each JVM's times are in `results/VARKA-680-gate-53061248870/`. No predicate is slow; each failure is a projection.
 
 | width | consumer | slow | up to 1.1 times | 1.1 to 1.5 times | more | not measured |
 |---|---|---:|---:|---:|---:|---:|
@@ -252,35 +252,45 @@ writer. Its tables are `results/VARKA-680-gate-53061248870-128-bits.txt` and
 | 256 | `count` | 217 | 36 | 174 | 7 | 6 |
 | 256 | `max` | 506 | 14 | 182 | 310 | 6 |
 
-Of 874 projections 396 fail under `count` at 128 bits and 223 at 256; `max` alone adds 177 and 289.
+At 128 bits 675 of the 874 projections run as a kernel: 396 fail under `count`, and `max` alone adds
+177. At 256 bits all 874 do: 223 fail, and `max` alone adds 289.
 
-*What row 871 should remove, an estimate.* The writer's gain is taken from the study's EPYC 7763
-job, 16 to 31 ns a row for a column of up to 8 bytes and 63 to 78 for a decimal of up to 18 digits,
-and is assumed the same at 128 bits, where it was not measured. Wide decimals have no estimate.
+*What row 871 should remove, an estimate.* Row by row it is in
+`results/VARKA-680-gate-53061248870-estimate.txt`, whose first lines say how it is made. The writer's
+gain is that of the study's EPYC 7763 job, at 256 bits: 22 to 31 ns a row for a column of up to 8
+bytes, 76 to 78 for a decimal of up to 18 digits. This run reads Varka 2 to 14 ns lower than the study,
+so a wider low end, 16 and 63, takes that off. The same gain is assumed at 128 bits, where it was not
+measured. A cell with two numbers gives the study's range, then the wider one.
 
-| width | consumer | goes | goes only with the larger gain | stays | no estimate |
+| width | consumer | goes | goes only with the larger gain | stays | no estimate, wide decimals |
 |---|---|---:|---:|---:|---:|
-| 128 | `count` | 203 | 43 | 146 | 0 |
-| 128 | `max` | 156 | 194 | 219 | 0 |
+| 128 | `count` | 212, 203 | 34, 43 | 146 | 0 |
+| 128 | `max` | 275, 156 | 75, 194 | 219 | 0 |
 | 256 | `count` | 208 | 0 | 0 | 9 |
-| 256 | `max` | 267 | 221 | 2 | 16 |
+| 256 | `max` | 439, 267 | 49, 221 | 2 | 16 |
 
 - At 256 bits the larger gain covers every loss but `acosh(x)` and `asin(x)` under `max` and the
-  decimals with no estimate. The 221 in the middle are what part R2 of row 872 is for.
+  decimals with no estimate. The 49 to 221 in the middle are what part R2 of row 872 is for.
 - At 128 bits 219 projections lose in the kernel: each takes longer there than at 256 bits, twice
   as long at the median. The likely cause is that x86 C2 lowers no mask at two 64-bit lanes
-  (`sql/varka/skills/vector-api-and-width.md`); it was not checked for each shape. Row 689
-  owns the 28 that read the session time zone; no row owns the other 191. Each has to be made
-  faster or declined at two lanes, as `VarkaAdmission` does for other shapes.
+  (`sql/varka/skills/vector-api-and-width.md`); it was not checked for each shape. Of the
+  219, 138 are temporal, which row 680 wants faster or declined: row 689 owns the 28 that read the
+  session time zone, and no row of this milestone the other 110. The 81 others need a list line
+  with an owner. The nearest plan is item 131 of `m10/SCOPE.md`, the two-lane decline by cost;
+  the debt is in `PLAN.md` section 7.
 - `atan2(x, x2)` under `count` at 256 bits passes and should not: its best run takes 64 to
   71 ns a row and its median about 1900, in each of three JVMs. A row is slow only by both (3.3),
-  so the gate hides a kernel that is fast once and slow most of the time.
-- 247 rows are unsettled. Adding readings to a row cannot settle it, since the band is their
-  spread and only grows. Of the 227 that the scheduled run 53065351990 read again on the same commit,
-  121 came out slow, 24 passed and 82 stayed unsettled. The estimate has 240 of them gone with row 871.
+  so the gate hides a kernel that is fast once and slow most of the time (`PLAN.md` section 7).
+- 247 rows are unsettled. Of them 79 have a reading of 1.0 or more, so no further reading can call
+  them slow: the band is the spread and never shrinks. The others can turn slow, and any can pass if
+  its median rises. The scheduled run 53065351990, on that commit, had read 227 of them again in
+  seven of its eight shards when this was written: 121 came out slow, 24 passed, 82 stayed unsettled.
+  Its files are not committed yet. The estimate has 240 of the 247 gone with row 871.
 - Not measured: four casts whose values leave the type's range on both tables (`CAST(t AS TINYINT)`,
   `CAST(t AS SMALLINT)`, `CAST(ts AS INT)`, `CAST(ts AS SMALLINT)`), and at 256 bits
-  `CAST(ts AS DOUBLE)` and `CAST(ts AS FLOAT)`, whose kernel hands every batch back.
+  `CAST(ts AS DOUBLE)` and `CAST(ts AS FLOAT)`, whose kernel takes no timestamp past May 2041 on
+  this CPU while the tables' days run to the end of 2049. They need a third set of small values.
 
 The predictions of 6.1: 1 failed, a shard took about 110 minutes; 2 failed, half the rows that run
-as a kernel at 256 bits were suspects; 3 failed, no predicate is slow; 4 holds, 6 of 1269 rows at most.
+as a kernel at 256 bits were suspects; 3 failed, no predicate is slow; 4 holds, 6 of 1269 rows
+at most.
