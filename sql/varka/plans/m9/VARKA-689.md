@@ -338,6 +338,15 @@ its line there are deleted. What the rule leaves alone:
 Row 879 changed `hour`, `minute` and `second`, and cures none of the 48: the one among them that
 reads a field is `hour(t) + 1`, and `hour` of a `TIME` keeps its division.
 
+**`date_trunc('DAY', ts)`** is refused too, in `VarkaZoneCompiler`, in a zone of one offset; 4.9
+has the others. The gate's list lacks it, as its row reads Los Angeles. Run 53084804809 timed 58.6
+ns against the row path's 53.3 in UTC and 82.2 against 50.3 with nulls, and at +01:00 112.6 against
+49.6 and 179.0 against 48.1. `HALF_FIRST`, which came later, cures its division and leaves its
+checked sums, one in UTC and three at +01:00. `hour(ts)` at +01:00, a division and one guard, took
+47.3 and 54.2 ns with that default, and 66.8 and 68.7 with nulls. So only UTC without nulls may be
+level now. To measure: the sections `date_trunc('DAY', ts)` of
+`VarkaTimestampZoneFunctionsBaselineBenchmark` at 128 bits with the refusal off.
+
 **What to measure:** the gate at 128 bits, once with `declineTwoLaneConditions` off and once at the
 default. A form that is ahead with it off under both consumers leaves the table. At the default no
 date, time or interval projection may be slow but those on the gate's list.

@@ -312,6 +312,30 @@ public final class VarkaTwoLaneDefault128Suite {
   }
 
   @Test
+  @DisplayName("date_trunc to a day is the row path's in a zone of one offset, with its answers")
+  void dayCutDeclines() {
+    assumeTrue(varka != null, "not x86: the refusal does not apply");
+    String query = "SELECT date_trunc('DAY', CAST(ntz AS TIMESTAMP)) AS a, i + 1 AS b, i + 2 AS c "
+        + "FROM two_lane_forms_nulls";
+    String zone = SQLConf.SESSION_LOCAL_TIMEZONE().key();
+    Option<String> varkaWas = varka.conf().getOption(zone);
+    Option<String> offWas = off.conf().getOption(zone);
+    try {
+      for (String id : List.of("UTC", "+01:00")) {
+        varka.conf().set(zone, id);
+        off.conf().set(zone, id);
+        Dataset<Row> actual = varka.sql(query);
+        assertEquals(sorted(off.sql(query).collectAsList()), sorted(actual.collectAsList()), id);
+        String explained = actual.queryExecution().explainString(FormattedMode$.MODULE$);
+        assertTrue(explained.contains("date_trunc to a day in a time zone of one offset"), id);
+      }
+    } finally {
+      putBack(varka, zone, varkaWas);
+      putBack(off, zone, offWas);
+    }
+  }
+
+  @Test
   @DisplayName("the session's default is the host's: the refusal on x86 at 128 bits")
   void sessionDefault() {
     VarkaTwoLaneHostCheck.check(0, true);
