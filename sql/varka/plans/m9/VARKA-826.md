@@ -142,8 +142,8 @@ follows the width. Otherwise `MAGIC` stays and the reason is recorded.
 ## 9. Outcome
 
 Step 1 is built (#2412, #2554). Step 2 is done: two runs at each width (31 December 2026 and 1
-January 2027). **The rule asks for `LOW_PRODUCT` as the default at 128 bits, keeps `MAGIC` at 512,
-and waits for the sweep at 256.** `MAGIC` is still the default at every width.
+January 2027). **The rule asks for `LOW_PRODUCT` as the default at 128 bits on x86, keeps `MAGIC` at
+512, and waits for the sweep at 256.** `MAGIC` is still the default at every width.
 
 **The files.** The new sections are of commit `73cf9c64fb1`. Of the EPYC 7763 at 256 bits, run
 52580126214 adds its section to `VarkaEmitterParityBenchmark-jdk25-runner-7763-results.txt`, and run
@@ -205,13 +205,19 @@ The runs of 1 January 2027, the same:
 
 **The code at 128 bits**, for a pull request of its own: the default is one value for every width,
 `.floorMod7(FloorMod7.MAGIC)` in `VarkaEmitOptions.java` (line 1328 at `8ba869313d5`) and the same
-in `VarkaEmitOption.java` (505). It has to follow the kernel's lane count, `LOW_PRODUCT` at 4 int
-lanes, and a set value must win over it. What risk 2 lists moves with it. If the sweep passes at 256
-bits, the condition is 8 lanes or fewer, so the two are better done together.
+in `VarkaEmitOption.java` (505). It has to follow the width of the JVM's vectors in bits,
+`LOW_PRODUCT` at 128, and a set value must win over it. The kernel's lane count is not the test: a
+kernel driven at the long lane, such as `dayofweek(ts)`, has half as many. What risk 2 lists moves
+with it. If the sweep passes at 256 bits, the condition is 256 bits or fewer, so the two are better
+done together.
 
-**Left:** the default at 128 bits; the sweep at 256, then the default there; and step 4. The
-repository has no copy or notes of *Hacker's Delight*, so the comparison needs the book, and the
-form is not called new until then. The command of the runs at 128 bits was:
+**Only x86 is measured.** Arm has 128 bits too, and no run there times `LOW_PRODUCT`. The step's
+mask gave x86 and Arm opposite answers at this width (`VARKA-691.md` 9.3), so `MAGIC` stays on Arm
+until two runs of the section there.
+
+**Left:** the default at 128 bits on x86, and a run on Arm; the sweep at 256, then the default
+there; and step 4. The repository has no copy or notes of *Hacker's Delight*, so the comparison
+needs the book, and the form is not called new until then. The command of the runs at 128 bits was:
 
 ```
 run() { gh workflow run benchmark.yml -R vecbricks/varka --ref master -f create-commit=false \
