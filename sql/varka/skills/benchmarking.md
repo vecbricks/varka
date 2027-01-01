@@ -72,7 +72,8 @@ the build, at the step "Probe the machine's CPU and vector datapath", with
 run in all, and only when the CPU check is the run's only failure. It waits on no machine: short
 sweeps, started by other workflows' completions and a cron, rerun what failed an hour ago or
 more, so a rerun comes an hour after the failure or somewhat later. To rerun one now, dispatch that
-workflow with the `run-id` and `wait-minutes` 0. Once attempt 6 has failed, dispatch
+workflow with the `run-id` and `wait-minutes` 0. To stop the retries of a run, cancel its queued
+or running attempt: a cancelled run is not rerun. Once attempt 6 has failed, dispatch
 `benchmark.yml` again: the cap counts one run's attempts. A pin admits both kinds of 9V74, and the file's class tells which ran. Design:
 `plans/m9/VARKA-801.md`, `plans/m8/VARKA-591.md`, `plans/m8/VARKA-599.md`.
 

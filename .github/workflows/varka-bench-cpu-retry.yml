@@ -25,13 +25,14 @@ name: Rerun a benchmark on the wrong CPU
 # six attempts in all, and never reruns a run that failed anything else;
 # dev/varka_bench_cpu_retry.py holds the decision.
 #
-# Each run of this workflow is one sweep of a minute or less: it lists the recent failed runs,
+# Each run of this workflow is one short sweep: it lists the recent failed runs,
 # reruns those whose hour has passed and ends. No job waits for the hour or watches a rerun, since
 # such a job holds a machine the rerun is queued for. The next sweep finds what this one left.
 #
 # What starts a sweep: GitHub runs a cron hours late here (VARKA-255.md 2.1), so the schedule is
-# only the backstop, and the completions of frequent workflows are the clock. A benchmark attempt
-# that a sweep reran with GITHUB_TOKEN fires workflow_run when it completes, as any other does.
+# only the backstop, and the completions of frequent workflows are the clock: the pull request
+# updates and master's builds here, the branch builds and matrices on the fork. A benchmark
+# attempt that a sweep reran with GITHUB_TOKEN fires workflow_run when it completes, as any does.
 # A dispatch with a run id looks at that run alone. `schedule` and `workflow_run` start this from
 # the default branch only, and a fork's schedule has to be enabled there. Nothing here checks out
 # or runs a benchmark's or a pull request's code, or reads the triggering run.
@@ -44,6 +45,8 @@ on:
       - "Varka accelerator benchmark"
       - "On pull request update"
       - "Build / Varka master after each merge (JDK 25)"
+      - "Build"
+      - "Varka option matrix"
     types: [completed]
   workflow_dispatch:
     inputs:
@@ -66,10 +69,12 @@ on:
 permissions: {}
 
 # One sweep at a time. A trigger during a sweep leaves one pending, and GitHub cancels an older
-# pending one for it, which loses nothing: every sweep does the same work. A dispatch for one run
-# has a group of its own, so that no sweep cancels it.
+# pending one for it, which loses nothing: every sweep does the same work. A dispatch has its own
+# inputs, so it has a group of its own: one per run id, or per dispatch without one.
 concurrency:
-  group: varka-bench-cpu-retry-${{ inputs.run-id || 'sweep' }}
+  group: >-
+    varka-bench-cpu-retry-${{ inputs.run-id
+    || (github.event_name == 'workflow_dispatch' && github.run_id) || 'sweep' }}
   cancel-in-progress: false
 
 jobs:

@@ -42,9 +42,11 @@ The job never waits, so it never holds a machine that a benchmark is queued for.
    attempt and completed.
 
 Nothing is kept between sweeps: the attempt number, the conclusion and the time it completed are
-all in the run GitHub holds. So a sweep that is late, cancelled or dropped loses nothing, and the
-next one does its work. With `--run-id` the same steps apply to that run alone, whatever its age;
-`--wait-minutes 0` reruns it now.
+all in the run GitHub holds. So a sweep that is late, cancelled or dropped loses nothing, and
+the next one does its work. For the same reason cancelling a sweep calls nothing off: to end a
+run's chain, cancel its queued or running attempt, since a cancelled run is not rerun. With
+`--run-id` the same steps apply to that run alone, whatever its age; `--wait-minutes 0` reruns
+it now.
 
 The cap is on the run's `run_attempt`, so a misconfigured `expected-cpu`, which mismatches on
 every runner, ends after `--max-attempts` attempts in all. Each decision is written to the job's
@@ -82,9 +84,9 @@ ACCELERATOR_NAME = "Varka accelerator benchmark"
 ACCELERATOR_PROBE_STEP = "Gate - record this machine"
 # Each workflow this tool reruns, with its CPU check step.
 WORKFLOWS = {WORKFLOW_PATH: PROBE_STEP, ACCELERATOR_PATH: ACCELERATOR_PROBE_STEP}
-# How far back a sweep looks for a run's first attempt. Six attempts take half a day when all goes
-# well, and a sweep can come hours late.
-CREATED_DAYS = 7
+# How far back a sweep looks for a run's first attempt: GitHub reruns no run older than that. What
+# counts as recent is when the latest attempt ended (--max-age-hours).
+CREATED_DAYS = 30
 # What dev/varka_datapath.sh's mismatch annotation starts with.
 MISMATCH = "CPU mismatch! "
 OK_CONCLUSIONS = ("success", "skipped", "neutral")
@@ -226,18 +228,23 @@ class Retry:
         self.lines.append(line)
 
     def sweep(self, max_age_hours):
-        """Consider every recent failed run; the number of runs a failed request left undone."""
+        """Consider every recent failed run; the number of lists and runs that failed."""
         created_since = self.now - datetime.timedelta(days=CREATED_DAYS)
         ended_since = self.now - datetime.timedelta(hours=max_age_hours)
-        runs = [r for path in WORKFLOWS for r in self.api.failed_runs(path, created_since)]
+        errors, runs = 0, []
+        # A failed request for one workflow or run must not keep the others from their reruns.
+        for path in WORKFLOWS:
+            try:
+                runs += self.api.failed_runs(path, created_since)
+            except READ_ERRORS as e:
+                self.log(f"list of {path}: error: {type(e).__name__}: {e}")
+                errors += 1
         recent = [r for r in runs if parse_time(r["updated_at"]) >= ended_since]
         self.log(f"{len(recent)} failed runs ended in the last {max_age_hours} h")
-        errors = 0
         for run in recent:
             if run["run_attempt"] >= self.max_attempts:
                 self.log(f"run {run['id']}: at the cap, attempt {run['run_attempt']}")
                 continue
-            # One run's failed request must not keep the others from their reruns.
             try:
                 self.consider(run)
             except READ_ERRORS as e:
@@ -630,6 +637,14 @@ class RetryTest(unittest.TestCase):
         self.assertEqual((r.sweep(24), api.reruns), (1, [8]))
         self.assertTrue(any("run 7: error: URLError" in line for line in r.lines), r.lines)
 
+    def test_one_workflows_failed_list_does_not_stop_the_other(self):
+        api = FakeApi(run_record())
+        listed = api.failed_runs
+        api.failed_runs = lambda path, since: (
+            listed(path, since) if path == WORKFLOW_PATH else self.reset()
+        )
+        self.assertEqual((retry(api).sweep(24), api.reruns), (1, [42794013318]))
+
     def reset(self):
         raise urllib.error.URLError("reset")
 
@@ -698,7 +713,10 @@ class CouplingTest(unittest.TestCase):
         text = (ROOT / ".github/workflows" / RETRY_WORKFLOW).read_text()
         limits = [int(m) for m in re.findall(r"timeout-minutes: (\d+)", text)]
         self.assertTrue(limits and max(limits) <= 10, limits)
-        self.assertIn("group: varka-bench-cpu-retry-${{ inputs.run-id || 'sweep' }}\n", text)
+        # A dispatch shares no group with the sweeps, whose next tick would cancel it.
+        group = re.search(r"group: >-\n((?:    .*\n)+)", text).group(1)
+        self.assertIn("github.event_name == 'workflow_dispatch' && github.run_id", group)
+        self.assertIn("|| 'sweep'", group)
         self.assertNotRegex(text, r"(?m)^\s*(run: )?sleep ")
 
     def test_datapath_prints_the_mismatch_prefix(self):
