@@ -1,0 +1,429 @@
+#!/usr/bin/env python3
+#
+# Licensed to the Apache Software Foundation (ASF) under one or more
+# contributor license agreements.  See the NOTICE file distributed with
+# this work for additional information regarding copyright ownership.
+# The ASF licenses this file to You under the Apache License, Version 2.0
+# (the "License"); you may not use this file except in compliance with
+# the License.  You may obtain a copy of the License at
+#
+#    http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+#
+"""The arithmetic of VARKA-900 to VARKA-903, in whole numbers cut to 64 bits.
+
+Each part writes one plan's calculation over the words of a text and compares it with Python's own
+datetime, int, Decimal or exactly rounded float. Texts are drawn with a fixed seed, and half of them
+then get one or two bytes changed. A line gives the part, the texts, those accepted and the
+differences. A difference is a value that is not Python's, a text that the plan's list has and the
+calculation refuses, or one that it takes and the list has not.
+
+    python3 number-text-check.py [texts a part, 200000]
+"""
+
+import random
+import re
+import struct
+import sys
+from datetime import datetime, timedelta
+from decimal import Decimal
+from fractions import Fraction
+
+M = (1 << 64) - 1
+ONES = 0x0101010101010101
+HIGH = 0x80 * ONES
+ZEROS = 0x30 * ONES
+
+
+def words(text, count):
+    return [int.from_bytes(text[8 * i : 8 * i + 8].ljust(8, b"\0"), "little") for i in range(count)]
+
+
+def word(text):
+    return int.from_bytes(text, "little")
+
+
+def below(k):
+    """The bytes before byte k of a word, as a mask; k is 0 to 8."""
+    return (1 << 8 * k) - 1
+
+
+def over(x, room):
+    """A high bit where a byte of x is over its greatest value, 127 - room."""
+    return (x | (x + room)) & HIGH
+
+
+def eight(x):
+    """The number of eight digits, the first in the lowest byte."""
+    x = (10 * x + (x >> 8)) & 0x00FF00FF00FF00FF
+    x = (100 * x + (x >> 16)) & 0x0000FFFF0000FFFF
+    return (10000 * x + (x >> 32)) & 0xFFFFFFFF
+
+
+# --- VARKA-900: the clock and the fraction --------------------------------------------------------
+
+
+def clock(w):
+    x = w ^ word(b"00:00:00")
+    odd = over(x, 0x76767F76767F7676)
+    n = (10 * x + (x >> 8)) & 0x00FF0000FF0000FF
+    h, m, s = n & 0xFF, n >> 24 & 0xFF, n >> 48
+    return None if odd or h > 23 or m > 59 or s > 59 else h * 3600 + m * 60 + s
+
+
+def fraction(w, k):
+    """Micros of the k bytes '.ffffff' in w, k being 0 or 2 to 7, filled up with zeros."""
+    if k > 7 or k < 0 or k == 1:
+        return None
+    x = ((w & below(k)) | (word(b".0000000") & ~below(k) & M)) ^ word(b".0000000")
+    if over(x, 0x7676767676767600 | 0x7F):
+        return None
+    return eight(x << 8 & M)
+
+
+def time_of(text):
+    w = words(text, 2)
+    c, f = clock(w[0]), fraction(w[1], len(text) - 8)
+    return None if c is None or f is None else c * 1000000 + f
+
+
+def datetime_of(text):
+    w = words(text, 4)
+    c = clock((w[1] >> 24 | w[2] << 40) & M)
+    f = fraction((w[2] >> 24 | w[3] << 40) & M, len(text) - 19)
+    if c is None or f is None or (w[1] >> 16 & 0xFF) not in (0x20, 0x54):
+        return None
+    try:  # the date is row 899's, which date-text-sweep.py checks
+        t = text[:10]
+        if not re.fullmatch(rb"\d{4}-\d\d-\d\d", t) or t[:4] == b"0000":
+            return None
+        day = datetime.strptime(t.decode(), "%Y-%m-%d").toordinal() - 719163
+    except ValueError:
+        return None
+    return day * 86400000000 + c * 1000000 + f
+
+
+def want_time(text):
+    m = re.fullmatch(rb"(\d\d):(\d\d):(\d\d)(?:\.(\d{1,6}))?", text)
+    if not m or int(m[1]) > 23 or int(m[2]) > 59 or int(m[3]) > 59:
+        return None
+    micros = int((m[4] or b"").ljust(6, b"0"))
+    return (int(m[1]) * 3600 + int(m[2]) * 60 + int(m[3])) * 1000000 + micros
+
+
+def want_datetime(text):
+    if len(text) < 19 or text[10:11] not in (b" ", b"T"):
+        return None
+    c = want_time(text[11:])
+    try:
+        if c is None or not re.fullmatch(rb"\d{4}-\d\d-\d\d", text[:10]):
+            return None
+        d = datetime(int(text[:4]), int(text[5:7]), int(text[8:10]))
+    except ValueError:
+        return None
+    return (d - datetime(1970, 1, 1)) // timedelta(microseconds=1) + c
+
+
+# --- VARKA-901 to 903: sign, point, digits --------------------------------------------------------
+
+
+def digits(text, point):
+    """(negative, digits as a number, digits after the point), or None for a text not taken."""
+    n = len(text)
+    if n == 0 or n > 20:
+        return None
+    w = words(text, 3)
+    first = w[0] & 0xFF
+    signed = first in (0x2B, 0x2D)
+    if signed:  # the sign becomes one more zero in front
+        w[0] ^= first ^ 0x30
+    scale = 0
+    if point:
+        found = False
+        low = []
+        for x in w:
+            y = x ^ 0x2E * ONES
+            hit = ~(((y & ~HIGH & M) + 0x7F * ONES) | y) & HIGH
+            low.append(0 if found else (((hit & -hit) >> 7) - 1) & M)
+            found = found or hit != 0
+        if found:
+            scale = n - 1 - sum(b.bit_count() for b in low) // 8
+            after = [(w[i] >> 8 | (w[i + 1] << 56 if i < 2 else 0)) & M for i in range(3)]
+            w = [(w[i] & low[i]) | (after[i] & ~low[i] & M) for i in range(3)]
+            n -= 1
+    if n - signed < 1 or n - signed > 18:
+        return None
+    for i in range(3):
+        k = min(max(n - 8 * i, 0), 8)
+        if over((w[i] & below(k) | ZEROS & ~below(k)) ^ ZEROS, 0x76 * ONES):
+            return None
+        w[i] = (w[i] & 0x0F * ONES) & below(k)
+    t = 24 - n  # the last digit goes to the last byte of the third word
+    while t >= 8:
+        w = [0, w[0], w[1]]
+        t -= 8
+    b = 8 * t
+    w = [
+        w[0] << b & M,
+        (w[1] << b | w[0] >> 1 >> 63 - b) & M,
+        (w[2] << b | w[1] >> 1 >> 63 - b) & M,
+    ]
+    return first == 0x2D, (eight(w[0]) * 10**8 + eight(w[1])) * 10**8 + eight(w[2]), scale
+
+
+def integer_of(text):
+    d = digits(text, False)
+    return None if d is None else -d[1] if d[0] else d[1]
+
+
+def want_integer(text):
+    return int(text) if re.fullmatch(rb"[+-]?[0-9]{1,18}", text) else None
+
+
+NUMBER = re.compile(rb"[+-]?([0-9]*)(?:\.([0-9]*))?")
+
+
+def want_number(text):
+    m = NUMBER.fullmatch(text)
+    return m if m and 1 <= len(m[1]) + len(m[2] or b"") <= 18 else None
+
+
+def decimal_of(text, p, s):
+    d = digits(text, True)
+    if d is None or d[2] > s or d[1] >= 10 ** (p - s + d[2]):
+        return None
+    v = d[1] * 10 ** (s - d[2])
+    assert v < 10**18
+    return -v if d[0] else v
+
+
+def want_decimal(text, p, s):
+    m = want_number(text)
+    if not m or len(m[2] or b"") > s or len(m[1].lstrip(b"0")) > p - s:
+        return None
+    return int(Decimal(text.decode()).scaleb(s))
+
+
+# --- VARKA-903: rounding --------------------------------------------------------------------------
+
+
+def bits(x):
+    return struct.unpack("<Q", struct.pack("<d", x))[0]
+
+
+def unbits(b):
+    return struct.unpack("<d", struct.pack("<Q", b))[0]
+
+
+def narrow(x):
+    return struct.unpack("<I", struct.pack("<f", x))[0]
+
+
+TABLE = [None] + [-(-(1 << 127 + (5**s - 1).bit_length()) // 5**s) for s in range(1, 19)]
+counts = {"second": 0, "tie": 0, "sticky": 0}
+
+
+def exact(d, s, odd):
+    """RN(d / 10^s), or that value rounded to odd, for 0 < d < 10^18 and 1 <= s <= 18."""
+    lz = 64 - d.bit_length()
+    w = d << lz
+    hi_t, lo_t = TABLE[s] >> 64, TABLE[s] & M
+    z = w * hi_t
+    if z >> 64 & 0x1FF == 0x1FF:
+        counts["second"] += 1
+        z += w * lo_t >> 64
+    hi, lo = z >> 64, z & M
+    b = hi >> 63
+    m = hi >> b + 9
+    p = (217706 * -s >> 16) + 63 - lz + b
+    left = hi & (1 << b + 9) - 1
+    if odd:
+        m = m >> 1 | (1 if m & 1 or lo > 1 or left else 0)
+        counts["sticky"] += lo > 1 or left != 0
+    else:
+        if lo <= 1 and m & 3 == 1 and s <= 4 and left == 0:
+            counts["tie"] += 1
+            m -= 1
+        m = m + (m & 1) >> 1
+        if m == 1 << 53:
+            m, p = m >> 1, p + 1
+    return unbits(m & (1 << 52) - 1 | p + 1023 << 52)
+
+
+def quotient(d, s, odd):
+    """The same for d <= 2^53: one division, and for 'odd' the sign of the remainder."""
+    q = float(d) / float(10**s)
+    if odd and d:
+        r = Fraction(d) - Fraction(q) * 10**s  # fma(-q, 10^s, d), which is exact
+        if r != 0 and bits(q) & 1 == 0:
+            q = unbits(bits(q) + (1 if r > 0 else -1))
+    return q
+
+
+def round32(x):
+    """The bits of a positive fraction rounded once to a float."""
+    e = x.numerator.bit_length() - x.denominator.bit_length()
+    e -= Fraction(2) ** e > x
+    unit = Fraction(2) ** (e - 23)
+    return narrow(float(round(x / unit) * unit))  # round() takes the even one of two
+
+
+def floating_of(text, single):
+    t = digits(text, True)
+    if t is None:
+        return None
+    neg, d, s = t
+    if s == 0:
+        v = narrow(d) if single else None
+        if single:  # a long to a float, rounded once
+            v = round32(Fraction(d)) if d else 0
+            return v | neg << 31
+        v = float(d)
+    else:
+        v = quotient(d, s, single) if d <= 1 << 53 else exact(d, s, single)
+    return narrow(v) | neg << 31 if single else bits(v) | neg << 63
+
+
+def want_floating(text, single):
+    if not want_number(text):
+        return None
+    neg = text[:1] == b"-"
+    if not single:
+        return bits(float(text))
+    x = abs(Fraction(Decimal(text.decode())))
+    return (round32(x) if x else 0) | neg << 31
+
+
+# --- VARKA-901: booleans --------------------------------------------------------------------------
+
+WORDS = {b"t": 1, b"true": 1, b"y": 1, b"yes": 1, b"f": 0, b"false": 0, b"n": 0, b"no": 0}
+KEYS = {(words(t, 1)[0] | 0x20 * ONES) & below(7) | len(t) << 56: v for t, v in WORDS.items()}
+LOWER = bytes(c + 32 if 65 <= c <= 90 else c for c in range(256))
+
+
+def boolean_of(text):
+    if text in (b"0", b"1"):  # the raw word and a length of 1, before the letters are folded
+        return text == b"1"
+    if len(text) > 7:
+        return None
+    return KEYS.get((words(text, 1)[0] | 0x20 * ONES) & below(7) | len(text) << 56)
+
+
+def booleans():
+    """Every text of 1 and 2 bytes, and each word with one byte changed or put in."""
+    texts = [bytes([a]) for a in range(256)]
+    texts += [bytes([a, b]) for a in range(256) for b in range(256)]
+    for t in WORDS:
+        for i in range(len(t) + 1):
+            for c in range(256):
+                texts += [t[:i] + bytes([c]) + t[i + 1 :], t[:i] + bytes([c]) + t[i:]]
+    want = {**WORDS, b"1": 1, b"0": 0}
+    wrong = sum(boolean_of(t) != want.get(t.translate(LOWER)) for t in texts)
+    taken = sum(boolean_of(t) is not None for t in texts)
+    print(f"{'boolean':28} texts {len(texts)} accepted {taken} differences {wrong}")
+    return wrong
+
+
+# --- Texts ----------------------------------------------------------------------------------------
+
+
+def changed(r, text):
+    for _ in range(r.choice((0, 0, 1, 2))):
+        i = r.randrange(len(text) + 1)
+        b = bytes([r.choice((r.randrange(256), *b"0123456789.-+: TZe\0"))])
+        cut = r.choice((0, 1, 1))
+        text = text[:i] + b * r.choice((0, 1, 1)) + text[i + cut :]
+    return text
+
+
+def a_time(r):
+    t = "%02d:%02d:%02d" % (r.randrange(25), r.randrange(61), r.randrange(61))
+    k = r.randrange(8)
+    return (t + ("." + "".join(r.choice("0123456789") for _ in range(k)) if k else "")).encode()
+
+
+def a_datetime(r):
+    d = "%04d-%02d-%02d" % (r.choice((r.randrange(10000), 2024)), r.randrange(1, 13), 0)
+    d = d[:8] + "%02d" % r.choice((r.randrange(1, 29), r.randrange(32)))
+    return d.encode() + r.choice((b" ", b"T")) + a_time(r)
+
+
+def a_number(r, point=True):
+    n = r.randrange(0, 21)
+    t = "".join(r.choice("0123456789") for _ in range(n))
+    if point and r.random() < 0.8:
+        i = r.randrange(n + 1)
+        t = t[:i] + "." + t[i:]
+    return (r.choice(("", "", "-", "+")) + t).encode()
+
+
+def near_float_tie(r):
+    """A decimal beside the middle of two floats, with 18 digits."""
+    s = r.randrange(1, 18)
+    x = Fraction((2 * r.randrange(1 << 23, 1 << 24) + 1), 1 << 25) * 2 ** r.randrange(0, 40)
+    d = int(x * 10**s) + r.randrange(-1, 2)
+    t = str(abs(d)).rjust(s + 1, "0")[-18:].rjust(s + 1, "0")
+    return (t[:-s] + "." + t[-s:]).encode()
+
+
+def double_tie(r):
+    """Exactly the middle of two doubles, or one unit beside it, where 18 digits can say it."""
+    s = r.randrange(1, 3)
+    d = (2 * r.randrange(1 << 52, 1 << 53) + 1) * 5**s
+    d += r.randrange(-1, 2)
+    t = str(d)
+    return (t[:-s] + "." + t[-s:]).encode() if len(t) <= 18 else a_number(r)
+
+
+def run(name, count, draw, got, want):
+    r = random.Random(900)
+    taken = wrong = 0
+    for _ in range(count):
+        t = changed(r, draw(r))
+        a, b = got(t), want(t)
+        taken += b is not None
+        if a != b:
+            wrong += 1
+            if wrong <= 3:
+                print("  ", name, t, a, b)
+    print(f"{name:28} texts {count} accepted {taken} differences {wrong}")
+    return wrong
+
+
+def main():
+    n = int(sys.argv[1]) if len(sys.argv) > 1 else 200000
+    bad = run("time", n, a_time, time_of, want_time)
+    # datetime() has no year 0, which date-text-sweep.py has
+    bad += run("date with time", n, a_datetime, datetime_of, want_datetime)
+    bad += booleans()
+    bad += run("integer", n, lambda r: a_number(r, False), integer_of, want_integer)
+    for p, s in ((18, 18), (18, 0), (12, 2), (18, 9)):
+        bad += run(
+            f"decimal({p},{s})",
+            n // 2,
+            a_number,
+            lambda t, p=p, s=s: decimal_of(t, p, s),
+            lambda t, p=p, s=s: want_decimal(t, p, s),
+        )
+    for single in (False, True):
+        for draw in (a_number, double_tie, near_float_tie):
+            bad += run(
+                ("float" if single else "double") + ", " + draw.__name__,
+                n // 2,
+                draw,
+                lambda t, f=single: floating_of(t, f),
+                lambda t, f=single: want_floating(t, f),
+            )
+    print("exact arm:", counts)
+    assert floating_of(b"1.00000005960464478", True) == 0x3F800001
+    assert decimal_of(b"18", 18, 18) is None
+    sys.exit(bad != 0)
+
+
+if __name__ == "__main__":
+    main()

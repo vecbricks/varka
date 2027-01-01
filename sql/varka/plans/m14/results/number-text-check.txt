@@ -1,0 +1,32 @@
+# The arithmetic of the kernels of VARKA-900 to VARKA-903, checked in Python
+# Command: python3 results/number-text-check.py 400000   (1 January 2027, fixed seed, 27 s)
+# 'accepted' counts the texts on the plan's list. A difference is another value than Python's own
+# datetime, int, Decimal or exactly rounded float, a listed text refused, or an unlisted one taken.
+# It says nothing about vectors, Java or Spark.
+time                         texts 400000 accepted 202582 differences 0
+date with time               texts 400000 accepted 190941 differences 0
+boolean                      texts 79104 accepted 86 differences 0
+integer                      texts 400000 accepted 271996 differences 0
+decimal(18,18)               texts 200000 accepted 16760 differences 0
+decimal(18,0)                texts 200000 accepted 45694 differences 0
+decimal(12,2)                texts 200000 accepted 52453 differences 0
+decimal(18,9)                texts 200000 accepted 89630 differences 0
+double, a_number             texts 200000 accepted 136561 differences 0
+double, double_tie           texts 200000 accepted 149839 differences 0
+double, near_float_tie       texts 200000 accepted 152282 differences 0
+float, a_number              texts 200000 accepted 136561 differences 0
+float, double_tie            texts 200000 accepted 149839 differences 0
+float, near_float_tie        texts 200000 accepted 152282 differences 0
+exact arm: {'second': 118788, 'tie': 19927, 'sticky': 148474}
+
+# Planted faults, each on a copy of the script, 20,000 texts: the parts that found it
+# tie's power-of-two test dropped      double_tie 2
+# tie step dropped                     a_number 2, double_tie 984
+# second product dropped               double_tie 1041, near_float_tie 1 (double) and 83 (float)
+# table of powers rounded down         double_tie 1041, near_float_tie 83 (float)
+# float rounded through a double       near_float_tie 3
+# decimal's bound dropped              the assertion that the product is below 10^18
+# byte after the point lost            six parts, up to 3496
+# 19 digits taken                      integer 772, decimal(18,0) 9
+# a second of 60 taken                 time 159, date with time 151
+# a point with no digit taken          time 25, date with time 9
