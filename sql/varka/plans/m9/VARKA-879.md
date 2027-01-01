@@ -151,8 +151,9 @@ bits is the one that confirms the lifted declines.
 
 ## 8. Sequencing
 
-Part a: this plan; the node and its lowering; the option and the compiler; the proof; the tests; the
-default. Part b, on a branch over it: the offset with no guard and its decline.
+Three branches, each over the one before, so that each is under the size cap. Part a1: this plan; the
+node and its lowering; the option, off, and the compiler; the tests. Part a2: the proof and the
+default. Part b: the offset with no guard and its decline.
 
 **For the owner:** whether a default may rest on another library's run until Varka's own. Recommended:
 yes, as the old form stays one option away and the runs are part of this row.
