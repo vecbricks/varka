@@ -201,10 +201,19 @@ and would not notice. Tried under both solvers: `sat`.
 
 **Two rules that were looked at and are not built**: `D[b](D[a](x)) = D[a*b](x)` for positive `a`,
 `b` whose product fits, and `x - D[c](x) * c = x` for `x` in 0 .. c-1. Both are right for division
-towards zero. By its text no expression of `coverage.json` divides a quotient again or takes a
-remainder of a value known to be that small, and the first needs a side entry worked out from two
-matched ones, which `Entry` is not. 849a counts both patterns over K1, K3 and K4 with
-`Matcher.search` and prints the numbers; one over 0 is a row of its own.
+towards zero.
+
+- *The first* has one chain in what the compilers build for a time, and 849a serves it already: the
+  minute and the second of a time are `q - 60 * D[60](q)` with `q` a quotient itself
+  (`VarkaTimeCompiler.remainderOfSixty`, `:1691`). There `div-60-by-multiply` takes the second
+  division. Joined, the minute's would be one more division by 3600 * 10^9, no cheaper than that
+  multiply. The rule would also need a side entry worked out from two matched ones, which `Entry` is
+  not.
+- *The second* has no case there: the quotient that the minute takes its remainder of goes to 1,439
+  and that of the second to 86,399, both past 59.
+
+849a counts both patterns over K1, K3 and K4 with `Matcher.search`, leaving out the chains whose
+outer division `div-60-by-multiply` takes, and prints the numbers. One over 0 is a row of its own.
 
 ### 3.3 849b: a field of a truncated date
 
