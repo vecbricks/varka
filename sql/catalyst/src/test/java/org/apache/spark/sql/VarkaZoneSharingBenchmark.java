@@ -57,9 +57,10 @@ import org.apache.spark.sql.types.DataTypes;
  * second. So it prices a store and a load, and one more call a batch.
  *
  * <p><b>Several nodes.</b> The local times of one, two and four columns under the table form. In
- * one arm every node names one zone of the kernel, so they may read one table. In the other each
+ * one arm every node names one zone of the kernel, so they could read one table. In the other each
  * names a zone of its own, and all of those are {@code America/Los_Angeles}, so they read copies.
- * A kernel that keeps a copy a node makes the two arms level.
+ * The kernels keep a table for each node, which makes the two arms level: one shared table lost
+ * to copies by more than the rule allows ({@code VARKA-692.md} 9.2).
  *
  * <p>{@code VARKA-692.md} 6.1 has the rules that read the last section. On whatever CPU the run
  * draws at its own width, and at 256 bits:
