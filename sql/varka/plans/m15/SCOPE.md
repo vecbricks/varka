@@ -40,8 +40,11 @@ not replace it**: there it adds what has no kernel.
 2. **Read the trial of row 876** (milestone 11): one description of a node from which both the
    vector and the scalar code come. Without it each scalar form is one more hand-written version of
    a node, and case 1 is then kept to the few functions worth it.
-3. **Run `VarkaNanosFormBenchmark`.** It says whether C2 makes good code of a scalar loop over
-   native memory, which the loops of row 662, over Java arrays, do not show.
+3. **Time a loop that computes, over native memory.** `VarkaNanosFormBenchmark` ran at 512 bits on
+   an EPYC 9V74 (run 53213522658): a loop that only copies took 1.5 times as long as the vectors at
+   4,096 rows and 2.5 times at 512, though the same loop over Java arrays was as fast as they are.
+   The loops of row 662 ran over arrays. So no number shows yet what C2 makes of a scalar loop that
+   computes, over the memory that kernels read.
 
 ## 5. Done when
 
