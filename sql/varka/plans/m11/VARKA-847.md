@@ -148,6 +148,11 @@ each into a `LaneRange` and takes `meet`.
   3.3, which looks through the whole tree. Here it is one flag on the `CIVIL`'s class, "the split is
   exact", and row 834's `VarkaNodes.civilOf(t, row)` finds the `CIVIL` for each kind; a
   `SHIFTED_DATE` hands the flag to its parts.
+- A `NARROW_LANE`: the range of its child's class where that fits an int, else every int. Cutting
+  off the upper word leaves such a value as it is. So `hour(t)` of a `TIME` is 0 to 23: it is a
+  narrowed division of a column with a known range (`VarkaTimeCompiler.hourOf`). The shared switch
+  answers `Unknown` here but for a `BitCount` (`VarkaRangeAnalysis.java:387`), and stays so: the
+  compilers ask it too, and today's kernels would move. (Added on 1 January 2027, 20 lines.)
 - A day shift by a column: the sum of two ranges, through `LaneRange.of`. If it can leave int32, it
   is every int, which is true without any guard.
 - A floating lane: no range.
@@ -261,16 +266,21 @@ follows. If not, a row is filed with the query's name; no rule is added for them
 
 - **Nulls**: both compares are null exactly where `x` is, so the AND is too, and so is the one that
   stays. This is why `a` must be a literal: with a bound that can be null the rule is false, `x` 1,
-  `a` null, `b` 5. The solvers find that, and it is the rule's planted neighbour.
+  `a` null, `b` 5. That is the rule's planted neighbour, checks 3 and 4 `expect sat`: a bound that
+  is no literal may also decline, and then only the left side does.
 - **Errors under ANSI**: a compare cannot decline, and `x` stands on both sides.
 - **Ends**: a class's range holds the lane's value, so a wrapped `x` has every int and the rule does
   not fire. `p` rises or falls with `x`, so holding at both ends is holding between them. An empty
   range gives no answer (3.1). The draws have the literal and its two neighbours (`VARKA-838.md` 5).
+- **What has a range**: `hour(t)` by 3.3. A field of a date has one that is as wide below zero as
+  above (`VarkaRangeAnalysis`, `field`: a month is -12 to 12). So `month(d) <= 12` is idle for the
+  rule and `month(d) >= 1` is not.
 - **Time zones**: none is read.
-- **Proof**: generated into `rules_int.smt2` with `ranged x`. Tried under both solvers: `unsat` for
-  nulls and for the value, `sat` for the neighbour.
-- **Key**: the value of the idle bound and the slots behind the range count as read, so another
-  literal runs the graph again. Of the bound that stays nothing is read.
+- **Proof**: generated into `rules_int.smt2` with `ranged x`. Tried under both solvers
+  (`VARKA-838.md` 5): checks 3, 4 and 5 `unsat`; the neighbour as above. Asked at one end alone the
+  rule has check 5 `sat`.
+- **Key**: both patterns are tried on the same AND, so the values of both literals count as read,
+  and the slots behind the range. Another value of either runs the graph again.
 - **Kept** if it fires in a shape of K1, K3 or K4. Spark removes such a bound itself only where both
   are literals on one side, `x > 5 AND x > 6`, and not by the range of `x`. The right side is a part
   of the left one, so at 256 and 128 bits a kernel only loses a compare; the gate is past by then,
@@ -357,8 +367,9 @@ jegg's `ConstantFoldTest` and the tests of pruning need `modify` and are not tak
   conditions read nothing: three values of `k`, one run of the graph. With masks that hold all slots
   it fails. And **"a literal behind a fact is"**: `(x + k) + y` checked, `x` and `y` guarded: 30 and
   2,000,000,000 as `k` give two runs and two kernels, of which the second keeps its check.
-- (b) **"the division under a TIME's hour gives 0 to 23"**, from the column's range alone; with the
-  list of 3.4 empty it is not known.
+- (b) **"the hour of a TIME is 0 to 23"**, the division and the narrowed value both, from the
+  column's range alone; with the list of 3.4 empty neither is known. A narrowed sum of two wide
+  longs has every int.
 - (c) **"a null is known somewhere"**: over K1 and K3 some class has a known `nulls` with one
   input, some with none, some is not known; each count over 0.
 - (c) **"a sum of literals costs nothing"**, if 3.5 has the case.
@@ -387,11 +398,10 @@ kernels of K2 and K4 among them are timed with the gate's harness, `-Dvarka.egra
 
 ### 6.1 Predictions, registered before the run
 
-1. Under 2% of K1 and none of K3 get another kernel by 847b. Its use comes with row 849.
-2. The graph's part of the compile gets 10% to 30% longer.
-3. The count of 3.5 is 0.
-4. *Added on 1 January 2027.* `drop-idle-bound` fires in under ten rows of K3, all of them compares
-   of a field of a date or a time.
+1. Under 2% of K1 and none of K3 get another kernel by 847b. Its use comes with row 849. 2. The
+graph's part of the compile gets 10% to 30% longer. 3. The count of 3.5 is 0. 4. *Added on 1 January
+2027.* `drop-idle-bound` fires in no row of K3, whose bounds stand on columns, and in under 1% of
+K1. So K4 decides whether it stays.
 
 ## 7. Risks
 
@@ -407,7 +417,7 @@ kernels of K2 and K4 among them are timed with the gate's harness, `-Dvarka.egra
 | part | what | counted lines | waits for | beside |
 | :--- | :--- | ---: | :--- | :--- |
 | 847a | a graph that keeps facts | about 330 | 846b, a yes | 850a |
-| 847b | ranges on classes, held to real values | about 830 | 847a | 850a |
+| 847b | ranges on classes, held to real values | about 850 | 847a | 850a |
 | 847c | what a class reads, its nulls, the cost; an idle bound | about 530 | 847b | 849b |
 
 `PLAN.md` guessed three parts too, the third for the offset (2.7). Here the third is the hook, which
@@ -434,8 +444,8 @@ section 9.
 
 - **Title:** `[VARKA-847] Let equal forms sharpen each other's range`
 - **Branch:** `varka-847b-ranges`, from master after 847a merged. **Builder:** Opus-class.
-- **Size:** `LaneRange` 70, `VarkaFacts` 190, analysis and context 90, columns and
-  callers 110, suites 310, lists, plan and row 60.
+- **Size:** `LaneRange` 70, `VarkaFacts` 200, analysis and context 90, columns and
+  callers 110, suites 320, lists, plan and row 60.
 
 **B0.** Structure (any other answer: stop and report):
 
