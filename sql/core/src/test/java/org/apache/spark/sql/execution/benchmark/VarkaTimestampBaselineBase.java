@@ -203,15 +203,6 @@ public abstract class VarkaTimestampBaselineBase extends VarkaSqlBenchmarkBase {
       return new Form("TIMESTAMP", true, select, "", List.of(G7), Fusion.WHOLE, overTenYears());
     }
 
-    /**
-     * A {@code TIMESTAMP} form in {@link #G7} alone that fuses, and whose kernel declines every
-     * batch there: the values go past 2100, where the zone's tables end.
-     */
-    static Form past(String select) {
-      return new Form("TIMESTAMP", true, select, "", List.of(G7), Fusion.WHOLE,
-          BatchCheck.ALL_FALL_BACK);
-    }
-
     /** A form's {@code TIMESTAMP_NTZ} twin, over a year in no order. */
     static Form twin(String select, Fusion fusion) {
       return new Form("TIMESTAMP_NTZ twin", false, select, "", List.of(G7), fusion,
@@ -298,7 +289,7 @@ public abstract class VarkaTimestampBaselineBase extends VarkaSqlBenchmarkBase {
   static final List<String> TWO_LANE_REFUSED_DST =
       List.of("CAST(d@ AS TIMESTAMP)", "ts@ + INTERVAL '1' DAY", "ts@ + dt#",
           "ts@ + INTERVAL '1' MONTH", "timestampadd(DAY, q#, ts@)", "timestampadd(DAY, k#, ts@)",
-          "timestampadd(MONTH, q#, ts@)", "timestampadd(MONTH, k#, ts@)",
+          "timestampadd(MONTH, m#, ts@)", "timestampadd(MONTH, k#, ts@)",
           "date_trunc('DAY', ts@)", "date_trunc('HOUR', ts@)", "date_trunc('MONTH', ts@)",
           "make_timestamp(d#, t#)", "months_between(ts@, ts2@)",
           "time_bucket(INTERVAL '1' DAY, ts@)",
