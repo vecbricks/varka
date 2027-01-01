@@ -109,8 +109,9 @@ public class VarkaTimestampArithmeticBaselineBenchmark extends VarkaTimestampBas
             + " 0, 0, cast(cast(pmod(xxhash64(id, 107), 86400000000) as decimal(18, 0))"
             + " * 0.000001 as decimal(18, 6)))"),
         new Free("q", "cast(pmod(xxhash64(id, 8), 2001) - 1000 as int)"),
-        new Free("m", "cast(pmod(xxhash64(id, 10), 1201) - 600 as int)"),
-        new Free("k", "cast(pmod(xxhash64(id, 9), 25) - 12 as int)"));
+        // A column's place chooses its null rows, so a new one goes last.
+        new Free("k", "cast(pmod(xxhash64(id, 9), 25) - 12 as int)"),
+        new Free("m", "cast(pmod(xxhash64(id, 10), 1201) - 600 as int)"));
   }
 
   @Override
