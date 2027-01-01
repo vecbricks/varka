@@ -2,7 +2,7 @@
 
 *Planned on 1 January 2027. Code was read at `d900de4e1a4`. Nothing was built or run for this
 plan.* `SERVICE` is `sql/varka/service`. The front, the keeper, the sandbox and the attacks are
-those of `VARKA-894.md`; its section 3 is the threat model.
+those of `VARKA-894.md`; its 3.1 is the threat model.
 
 ## 1. Where this came from
 
@@ -20,7 +20,7 @@ week for invited readers. It closes with milestone 13 or after it; row 888 does 
 2. **A container's tests look from inside. Some faults are outside of it**: a port of the machine
    that is open, a page for credentials that the *front* can reach, a role of the account with too
    many rights. 3.4 is a list for those.
-3. **The page is off by one line.** `BOOK/service.txt` (`VARKA-894.md` 4.5) is `off` until 895c.
+3. **The page is off by one line.** `BOOK/service.txt` (`VARKA-894.md` 3.6) is `off` until 895c.
    The site is published by the lead, by a copy into its repository, so "off" needs minutes and a
    person. The front's own switch, `--off`, acts at once.
 4. **Most of this row is not code.** An account, money, mail and a person. Those steps are the
@@ -45,14 +45,14 @@ is committed**: the runbook says where the person who keeps it has them.
   run's log, and starts it. So whoever gets into the repository does not get the machine at once.
 - **The machine holds nothing else**, by 2.8, and is made new from the text every month, which also
   proves that the text is whole. The image is made new every week.
-- **The second wall** that the owner chose (`VARKA-894.md` section 11, question 1) is switched on
+- **The second wall** that the owner chose (`VARKA-894.md` section 10, question 1) is switched on
   by the keeper's `--runtime`.
 
 ### 3.3 The tests again, on the provider
 
 Before any address is known to anybody, with the same image:
 
-1. **All attacks of `VARKA-894.md` 6.1**, both runs of each, by `attack_test.py` on the machine
+1. **All attacks of `VARKA-894.md` 5.1**, both runs of each, by `attack_test.py` on the machine
    itself. The list `SERVICE/attack_expected.tsv` says how each must end; one that ends otherwise,
    **or that did not run**, fails. The second runs, with a wall taken away, are made on a machine
    that is thrown away after them.
@@ -133,7 +133,7 @@ Hand-kept lists: `sql/varka/.agents/tools.md`; `MAP.md`; the docs job for `remot
 
 ## 6. The measurement
 
-Section 9 gets the seconds and the memory of `VARKA-894.md` section 7 again on the provider, 100
+Section 9 gets the seconds and the memory of `VARKA-894.md` section 6 again on the provider, 100
 questions; the counts of the week; the cost of the week, and what it makes in a month.
 
 ### 6.1 Predictions, registered before the run

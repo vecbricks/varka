@@ -300,7 +300,7 @@ one to rely on, since a compiler and a JVM have faults.
   process has no rights and a fixed count of threads and processes together. *Corrected on 1
   January 2027*: this said that it starts no other process. The program in the sandbox starts the
   JVM, so that cannot be held; what is there to start, and how many, is limited (`VARKA-894.md`
-  4.3).
+  3.4).
 - The service lives in an account that holds nothing else of the project. Whoever takes it over
   finds a public program and a public page.
 - **The answer is data**: JSON of a fixed shape. The page writes it as text and never as HTML, so
@@ -389,7 +389,7 @@ numbers are:
 | L | 891 | The spec's form: a file for each class or family, ids on rules, the check that each id is named by a test, proof or pin; the coverage rows moved into it. | A, milestone 11 | large |
 | M | 892 | The trial of G8: a new expression and a new lowering, spec first | D, L | medium |
 | N | 893 | The links of 2.3: from a node to its SQL and to the line that emits it, and Spark's forms beside Varka's | A, milestone 11 | large |
-| O | 894 | **The service of 2.8, built and attacked, and open to nobody.** The front with its queue, limits and kept answers; the sandbox image; the page's field and what it says when the service is off; a test for each limit and each wall, with an input made to break it, a function named by `IDENTIFIER` and a request that tries to switch the gates off among them; the seconds and the memory of a request; a security review by somebody who did not build it; two offers with the measured load. It runs on the builder's machine and on GitHub's runners, so it needs no account | G, row 864 of milestone 12 | large |
+| O | 894 | **The service of 2.8, built and attacked, and open to nobody.** The front with its queue, limits and kept answers; the sandbox image; the page's field and what it says when the service is off; a test for each limit and each wall, with an input made to break it, a function named by `IDENTIFIER` and a request that tries to switch the gates off among them; the seconds and the memory of a request; a security review by somebody who did not build it; two offers with the measured load. It runs on the builder's machine and on GitHub's runners, so it needs no account | G | large |
 | P | 895 | **The service opened.** The account, the caps, the address, the log's rules, the abuse address and the person who keeps it, as the owner chose them. **Row O's tests of the walls and limits run again on the provider**, since the sandbox, the closed network and the kill from outside are the provider's there; both caps are tried with a low value; the security review reads the provider's settings. Then a week for invited readers, then the public; the switch tried in both ways | O; the owner's seven choices of 2.8; its last part: I | small |
 
 <!-- varka-task-table -->
@@ -397,7 +397,8 @@ numbers are:
 ### 3.1 What the task plans add up to
 
 Counted lines as `dev/varka_msg_check.py size` counts them, estimated in each plan's section 8 or 9
-on 1 January 2027; no part is over 1,000.
+on 1 January 2027; no part is over 1,000. Which row shows which goal is the table in `VARKA-888.md`
+3.1.
 
 | row | parts | lines | what blocks it, by its plan |
 | :--- | ---: | ---: | :--- |
@@ -415,9 +416,9 @@ on 1 January 2027; no part is over 1,000.
 | L 891 | 8 | 6,500 | 880; milestone 11; row 653, parts B and E |
 | M 892 | 4 | 1,700 | 883a, 891e; 892a also the owner's word on G8 |
 | N 893 | 3 | 2,100 | 880; milestone 11; part c: 881a |
-| O 894 | 4 | 2,650 | 886c; row 864, part c |
+| O 894 | 4 | 2,680 | 886c; part a only 886b |
 | P 895 | 3 | 900 | 894d, the owner's seven choices; part c: 888 |
-| **all** | **58** | **35,250** | |
+| **all** | **58** | **35,280** | |
 
 ## 4. Risks
 
@@ -492,6 +493,6 @@ Asked on 1 January 2027; each plan assumes the recommended answer until the owne
 | May G8 say "seen to fail" in two ways? | 892, 10.1 | 892a | yes: a rule that already holds gets a planted fault |
 | Does every later change go spec first? | 892, 10.2 | 892d closes | only one that adds or changes a promise |
 | Who are the three readers? | 887, 10 | a month before 887b | three people whom the owner knows from Spark |
-| Is a plain container enough? | 894, 11.1 | 894d | no: one more wall, a tool that the owner names |
-| Who reviews the security? | 894, 11.2 | 894d, 895a | a fresh agent, then a person |
+| Is a plain container enough? | 894, 10.1 | 894d | no: one more wall, a tool that the owner names |
+| Who reviews the security? | 894, 10.2 | 894d, 895a | a fresh agent, then a person |
 | The seven choices of 2.8 | 895, 10 | 895a | there, one by one |

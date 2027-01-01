@@ -26,7 +26,7 @@ runs are on GitHub's runners or on a builder's machine.
    restricts anything (it was switched off for good in JDK 24). So the wall is the system's.
 3. **Docker is on GitHub's Linux runners** and our workflows use it (`build_and_test.yml`,
    containers; row 864c builds and runs an image there). A container shares the kernel of its
-   machine: a fault in the kernel leads out of it. 3.3 and question 1 deal with that.
+   machine: a fault in the kernel leads out of it. 3.4 and question 1 deal with that.
 4. **Whoever may start a container is as strong as root on that machine.** So the part that talks
    to strangers must not have that right.
 5. **The program sends its listing to its output.** Docker by default keeps a container's output in
@@ -35,7 +35,9 @@ runs are on GitHub's runners or on a builder's machine.
    `CAST(t AS TIMESTAMP_NTZ)` uses it. `PLAN.md` 2.8 keeps answers until the next commit, which
    would be wrong for these.
 
-## 3. The threat model
+## 3. The design
+
+### 3.1 The threat model
 
 **What there is to protect**, in order: the machine and its account; the money; other visitors'
 questions and answers; the book's good name, since a page of ours shows what a stranger caused.
@@ -59,9 +61,7 @@ repository or the site. The machine holds no key to either.
 second wall; a visitor who reads the CPU's side channels beside another sandbox, which finds a
 public program and a stranger's expression; a flood so large that only the provider can stop it.
 
-## 4. The design
-
-### 4.1 Three parts, and only one meets strangers
+### 3.2 Three parts, and only one meets strangers
 
     page  --https-->  provider's endpoint  -->  front  --a local socket-->  keeper  -->  sandbox
                                                  no rights                 starts and kills   one question
@@ -75,24 +75,30 @@ public program and a stranger's expression; a flood so large that only the provi
 
 Python's standard library alone; no package is installed.
 
-### 4.2 The image
+### 3.3 The image
 
-`SERVICE/Dockerfile`, on the same base as row 864c's image, in two steps, so that only what is
-copied is in the last one: the JDK's runtime, Python, the disassembler, the test classpath of
-catalyst as jars, `dev/varka_explain.py` and `dev/varka_asm_marks.py`, and the files of `BOOK` that
-they read.
+`SERVICE/Dockerfile`, in two steps. The first starts from `eclipse-temurin:25-jre`, named by
+digest, which Spark's own image starts from too, so no new third party comes in. It is a whole
+Ubuntu, with a shell and a package manager. There Python and capstone are installed from Ubuntu's
+packages, `dev/varka_hsdis_build.sh` makes the disassembler, and `SERVICE/collect.sh` copies into
+one folder: the Java runtime, `python3` with its standard library, capstone, the system libraries
+that `ldd` names for these, the test classpath of catalyst as jars, `dev/varka_explain.py` and
+`dev/varka_asm_marks.py`, the files of `BOOK` that they read, and a file with the one user. **The
+last step is `FROM scratch` and that folder**, so nothing else of Ubuntu is there. *Not known*:
+whether a library is opened by name at run time, which `ldd` does not see; 5.4 finds it.
 
 - **What is not in it**: the repository's history, sbt, Maven, a compiler, a shell, a package
   manager, a program to fetch something. `SERVICE/executables.txt` lists every file with the
   executable bit, and the build fails if the image has another one.
 - It names the commit, and is built by `.github/workflows/varka-playground.yml`, by hand, on a push
-  (section 9) and each Monday, when it takes the base's fixes for the same commit. **It is not
-  pushed to any registry here**: where it goes is row 895's. The disassembler may hold code under
-  another licence than ours, so the image is run and not given away; 895a checks before it changes.
+  (section 8) and each Monday, when it takes the newest digest of the base's tag for the same
+  commit and prints it, so that the base's fixes come in. **It is not pushed to any registry
+  here**: where it goes is row 895's. The image holds the JDK's files and capstone, which have
+  licences of their own, so it is run and not given away; 895a checks before that changes.
 
-### 4.3 The sandbox, without any gate
+### 3.4 The sandbox, without any gate
 
-`sandbox_args()` gives exactly this, and the test of 6.1 reads it back from the running container:
+`sandbox_args()` gives exactly this, and the test of 5.1 reads it back from the running container:
 
 | setting | against |
 | :--- | :--- |
@@ -119,7 +125,7 @@ they read.
   the same limits and dies with the container. `PLAN.md` is corrected by this plan.
 - `--runtime` is an argument of the keeper, so that a stronger wall (question 1) changes no code.
 
-### 4.4 The front
+### 3.5 The front
 
 It takes `POST /explain` with a body of at most 4 KB, the JSON of 886's question, and `GET /state`,
 which says `on`, `busy` or `off` and the commit. Since the page is on another host, a browser first
@@ -146,7 +152,7 @@ allowed. Everything else is 404.
   address. Kept 30 days.
 - **Off**: the setting `--off`, a cap that is reached, or a keeper that does not answer.
 
-### 4.5 The page
+### 3.6 The page
 
 `play/typed.html` of row 886 gets a second source of answers. `BOOK/service.txt`, one line, holds
 the service's address or `off`; `build` writes it into that page alone. With `off`, and until row
@@ -162,29 +168,29 @@ page if the book has the text.
 - A link keeps the text behind the `#`. Opening it fills the field and **sends nothing until the
   reader presses the button**, so a link cannot make others ask in masses.
 
-### 4.6 What is deliberately unchanged
+### 3.7 What is deliberately unchanged
 
-`dev/varka_explain.py` but for one line (section 9), its gates, every kernel, no op count. The
+`dev/varka_explain.py` but for one line (section 8), its gates, every kernel, no op count. The
 local tool has no sandbox. No provider's name is in any file: what is special to one is row 895's.
 
-## 5. Files
+## 4. Files
 
 | file | part | what |
 |---|---|---|
-| `SERVICE/Dockerfile`, `SERVICE/executables.txt`, `SERVICE/keeper.py` | a | 4.2, 4.3 |
-| `SERVICE/attack/Attack.java`, `SERVICE/attack_test.py` | a | 6.1 |
+| `SERVICE/Dockerfile`, `SERVICE/collect.sh`, `SERVICE/executables.txt`, `SERVICE/keeper.py` | a | 3.3, 3.4 |
+| `SERVICE/attack/Attack.java`, `SERVICE/attack_test.py` | a | 5.1 |
 | `.github/workflows/varka-playground.yml` | a | builds the image, runs the attacks |
-| `SERVICE/front.py`, `SERVICE/front_test.py` | b | 4.4 |
-| `BOOK/service.txt`, `dev/varka_book_play.py`, `BOOK/style/typed.js` and its tests | c | 4.5 |
-| `SERVICE/README.md`; section 10 of this file | d | the threat model as built, the measurement |
+| `SERVICE/front.py`, `SERVICE/front_test.py` | b | 3.5 |
+| `BOOK/service.txt`, `dev/varka_book_play.py`, `BOOK/style/typed.js` and its tests | c | 3.6 |
+| `SERVICE/README.md`; section 9 of this file | d | the threat model as built, the measurement |
 
 Hand-kept lists: `MAP.md`; `sql/varka/.agents/tools.md`; `dev/sparktestsupport/modules.py`, so that
 `SERVICE` starts no Spark tests and the docs job runs `front_test.py`; `dev/varka_ops/README.md`,
 if it lists the workflows.
 
-## 6. Tests, and what each is for
+## 5. Tests, and what each is for
 
-### 6.1 The sandbox alone
+### 5.1 The sandbox alone
 
 **The gates are not in these tests.** A second image is the real one plus one jar of attacks, and
 its start command runs an attack in place of the program. It is made in the workflow and never
@@ -198,7 +204,7 @@ wall that holds.
 | input | must end as | the wall taken away for the second run |
 | :--- | :--- | :--- |
 | connects to a listener of the test, to `169.254.169.254`, asks for a name | no route | a network of Docker with the listener in it |
-| prints its environment and every file it can read, looking for a word that the test put into the keeper's environment and home | the word is not there | the word passed in as a variable |
+| searches its environment and every file it can read for a word that the test put into the keeper's environment and home; it prints only `found` or `not found`, never what it read | `not found` | the word passed in as a variable |
 | writes to `/`, to the program's folder, to `/dev/shm`; 200 MB to `/tmp` | refused; the scratch is full | a writable disk; a scratch of 512 MB |
 | writes a program to `/tmp` and starts it; starts `/bin/sh` | refused; not there | a scratch without `noexec`; an image with a shell |
 | fills the heap; then direct memory of 4 GB | `stopped`, and the next question is answered | a limit of 6 GB |
@@ -215,7 +221,7 @@ wall that holds.
 `failed`, `stopped` or an answer, and the next question is answered. The service's own start has no
 such argument: the test greps `sandbox_args()` and sends a question with a field `no_gates`.
 
-### 6.2 The front, in Python, with a keeper that is played
+### 5.2 The front, in Python, with a keeper that is played
 
 1. Each limit by one request too many, with a clock that the test sets: the 11th in a minute, the
    101st in a day, the 9th in the queue, the cap of a day and of a month, and the month's cap again
@@ -228,23 +234,23 @@ such argument: the test greps `sandbox_args()` and sends a question with a field
 4. One text asked twice costs one sandbox; after an hour, and with another commit or zone, two.
 5. The log of all this holds neither a text nor an address: the test searches it for both.
 
-### 6.3 The page
+### 5.3 The page
 
 In Node, each outcome gives its sentence, and an unknown one gives "off". In Chrome without a
 window: **the whole book loads with the service's address blocked**, and no page but
 `play/typed.html` holds that address; a link with a text behind the `#` sends nothing by itself; an
 answer with a tag in every field adds no element.
 
-### 6.4 All together
+### 5.4 All together
 
 In the workflow, front, keeper and sandbox: ten expressions of the deep set and ten that the book
 does not have give what `varka_explain.py` gives without the service.
 
-## 7. The measurement
+## 6. The measurement
 
 On a runner, 100 questions, 20 of them twice: seconds to ready, seconds of an answer, peak memory
 by the container's own count (`memory.peak`), size of an answer; the image's size. Also the answers
-a minute with one, two and four sandboxes ready. The limits of 4.3 are then set: the time to three
+a minute with one, two and four sandboxes ready. The limits of 3.4 are then set: the time to three
 times the slowest honest answer, but 20 seconds at most; the memory to the peak and a half.
 
 **The two offers.** From the public price pages of two providers, with the date, for the measured
@@ -253,38 +259,40 @@ load at 50 and at 1,000 questions a day: the cost of a month, which second wall 
 limit is not offered. *Nobody is written to and no account is opened.* The offers go to the owner
 through the lead, and not into the repository.
 
-### 7.1 Predictions, registered before the run
+### 6.1 Predictions, registered before the run
 
 1. An answer takes 8 to 15 seconds, most of it the hot loop, and no honest one passes 20.
 2. At least one attack gets through at the first run.
 3. The sandboxes that wait are over two thirds of the cost at 50 questions a day.
 
-## 8. Risks
+## 7. Risks
 
 1. *A way out through the kernel.* Question 1. If the review finds a way out that cannot be closed,
    the service is not opened, and the owner decides again (`PLAN.md` section 4).
-2. *The limits stop honest expressions.* 6.4 and the measurement show it. The local tool has none.
+2. *The limits stop honest expressions.* 5.4 and the measurement show it. The local tool has none.
 3. *A provider cannot run our container so*, or has its own kind of sandbox. Then the keeper is
-   replaced there, and 6.1 is what the other kind must pass (row 895).
+   replaced there, and 5.1 is what the other kind must pass (row 895).
 4. *Our own small HTTP front has a fault.* It can start nothing and holds no secret. The provider's
    endpoint stands before it. The review reads it first.
 
-## 9. Sequencing
+## 8. Sequencing
 
-Row 894 waits for 886c; part a needs only 886b. The image takes its base from row 864c.
+Row 894 waits for 886c; part a needs only 886b. Row 864c does not block it: the two images share
+only the name of a base.
 
-**Check again before you start:** (1) the base of row 864c's image, and whether its runtime has
-`jdk.incubator.vector`; (2) `varka_explain.py --one` writes the line `ready` before it reads, by
-which the keeper knows a sandbox is warm; (3) the readings of `VARKA-886.md` section 6; (4) Docker
-on the runner, and that its memory limits are in force: the attack's second runs show both; (5) the
-owner's answer to question 1.
+**Check again before you start:** (1) whether the runtime of `eclipse-temurin:25-jre` has
+`jdk.incubator.vector` (`java --list-modules`); if not, the first step starts from `25-jdk`, and
+`collect.sh` leaves the compiler out; (2) `varka_explain.py --one` writes the line `ready` before
+it reads, by which the keeper knows a sandbox is warm; (3) the readings of `VARKA-886.md` section
+6; (4) Docker on the runner, and that its memory limits are in force: the attack's second runs show
+both; (5) the owner's answer to question 1.
 
 **The first run.** `varka-playground.yml` starts on a push to a branch `varka-894*` that changes
 `SERVICE` or the workflow. So it runs on 894a's own branch, before the merge.
 
 | part | title and branch | size, counted lines |
 | :--- | :--- | ---: |
-| a | `[VARKA-894] Answer one question in a sandbox that is then thrown away`; `varka-894a-sandbox`, from `master` | 950 |
+| a | `[VARKA-894] Answer one question in a sandbox that is then thrown away`; `varka-894a-sandbox`, from `master` | 980 |
 | b | `[VARKA-894] Limit and count the questions before they reach a sandbox`; `varka-894b-front`, from `master` after 894a merged | 850 |
 | c | `[VARKA-894] Let the book ask the service, or say that it is off`; `varka-894c-page`, from `master` after 894b merged | 450 |
 | d | `[VARKA-894] Measure a question's cost and fix what the review found`; `varka-894d-review`, from `master` after 894c merged | 400 |
@@ -292,24 +300,25 @@ owner's answer to question 1.
 - **a** first makes the image and the keeper, then the attacks. If it passes the cap, the attacks
   on the scratch, the output and the processes go into a pull request of their own, before b.
 - **d**: the measurement; the review (question 2), whose findings are fixed or listed here with a
-  reason; the offers. A finding on the sandbox gets an attack in 6.1 first.
+  reason; the offers. A finding on the sandbox gets an attack in 5.1 first.
 
-## 10. Outcome
+## 9. Outcome
 
 Not started.
 
-## 11. Questions for the owner
+## 10. Questions for the owner
 
 1. **Is a plain container enough between a stranger and the machine?** (a) *No: one more wall, a
-   sandbox with a kernel of its own, before the service opens.* gVisor is a program that stands
-   between the container and the kernel; a small virtual machine, such as Firecracker's, is the
-   other way. Each is a third-party tool that needs your word; each may slow the answers, or may
-   not offer AVX-512. Then one fault in the kernel is not enough. Recommended: 894a is built and
-   tested with Docker alone, you name the tool before 894d, and 894d repeats 6.1 and the
-   measurement with it. (b) Yes, a container on a machine that holds nothing else and is made new
-   each week. Simpler and faster; a kernel fault then gives an attacker that machine until we
-   notice. (c) Only a provider's own sandbox for each request: nothing for us to keep, but fewer
-   providers, and the tests of 6.1 depend on what it lets us run.
+   sandbox with a kernel of its own, before the service opens.* gVisor, published by Google, is a
+   program that stands between the container and the kernel; a small virtual machine, such as
+   Firecracker's, published by Amazon Web Services, is the other way. Both are open source. Each is
+   a third-party tool that needs your word; each may slow the answers, or may not offer AVX-512.
+   Then one fault in the kernel is not enough. Recommended: 894a is built and tested with Docker
+   alone, you name the tool before 894d, and 894d repeats 5.1 and the measurement with it. (b) Yes,
+   a container on a machine that holds nothing else and is made new each week. Simpler and faster;
+   a kernel fault then gives an attacker that machine until we notice. (c) Only a provider's own
+   sandbox for each request: nothing for us to keep, but fewer providers, and the tests of 5.1
+   depend on what it lets us run.
 2. **Who reviews the security?** (a) *An agent that did not build it and gets this file and the
    code, and then a person of your choice before row 895 opens the service.* Recommended: the first
    costs little and finds the common faults; the second sees what we all overlook. (b) The agent

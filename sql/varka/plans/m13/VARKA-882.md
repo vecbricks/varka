@@ -33,12 +33,14 @@ of row 893.
 5. **A link to a line number goes stale with every edit above it.** 3.3 keeps the text of the line
    too.
 6. **One SQL, more than one kernel.** A session on AVX2, AVX-512 and Arm emits with different
-   options (`VARKA-880.md` 3.5). For this set two things differ: a long division has another form
-   on AVX2, as in `hour(t)` and `hour(ltzy)`, and `sin(x)` is a port in IR on AVX-512 and a call to
-   the library on the other two. So the class, its digests and for `sin(x)` the IR belong to a
-   host. *The pinned digests are of the default options*: `emitted_bytes.json`, and the
-   `.bytes.json` that part B of row 653 makes of it. A change of the AVX2 form alone moves no row's
-   digest there, only one digest over all rows (`option_arms`). So this row records its own (3.3).
+   options (`VARKA-880.md` 3.5). Two differences are known from the code: a long division has
+   another form on AVX2, as in `hour(t)` and `hour(ltzy)`, and `sin(x)` is a port in IR on AVX-512
+   and a call to the library on the other two. There may be more, since the level also steers the
+   conversions, the table reads and the mask guards; `forms.json` (3.3) shows which rows differ. So
+   the class, its digests and for `sin(x)` the IR belong to a host. *The pinned digests are of the
+   default options*: `emitted_bytes.json`, and the `.bytes.json` that part B of row 653 makes of
+   it. A change of the AVX2 form alone moves no row's digest there, only one digest over all rows
+   (`option_arms`). So this row records its own (3.3).
 7. **`loopDense0` does not show null logic.** It runs when a batch has no nulls. For `coalesce(d,
    d2)` and `b AND d < d2` the nulls are the point, and their `loopMasked0` is other code
    (`emitted_bytes.json`). The set is captured with the method that 3.1 names.
@@ -118,7 +120,9 @@ file is left out and the head of its listing says `"form": "avx512"`.
 of `VarkaBookOptions`, at that host's lanes (8, 16 and 4 of an int), and writes for each the
 canonical IR and one digest a method. The suite fails when a file differs;
 `VARKA_BOOK_FORMS_REGEN=true` writes, as a step of `dev/varka_regen_generated.sh`. It runs where
-`VarkaEmittedBytesSuite` can hold `sin(x)`, on x86 with JDK 25.
+`VarkaEmittedBytesSuite` can hold `sin(x)`, on x86 with JDK 25. So the form `arm` is made on x86,
+and a choice of the compiler that asks the host and not the options would be missed; the first Arm
+capture, whose digests are compared below, confirms it or shows the row.
 
 Each JSON file of a capture begins with a head: host, width, JDK, commit, command, date, and
 `kernel`, the digests of that host from `forms.json` **as of the commit of the capture**. Row 883

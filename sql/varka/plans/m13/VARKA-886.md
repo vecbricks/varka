@@ -54,9 +54,9 @@ Read at `d900de4e1a4`; each has its answer in 3.2.
 | `1E9BD`, `1.5BD`, `1.5`, a whole number past BIGINT (`:5262` to `:5289`, `:5366`) | `BigDecimal`, then `Decimal.set`, which expands a negative scale | the digits and the exponent of a token, gate 2 |
 | `1E9`, `1D`, `1F`, `1L`, `1S`, `1Y` (`numericLiteral`, `:5297`) | `BigDecimal`, two comparisons, the conversion. The error text of a value out of range prints both limits, 309 digits each for DOUBLE | the same; a message is cut at 2,000 characters |
 | `DATE`, `TIME`, `TIMESTAMP...`, `X`, `INTERVAL` before a text (`visitTypeConstructor`, `:5099`) | one pass over the text; the session's zone is read. **`'now'`, `'today'`, `'tomorrow'` and `'yesterday'` give the clock's value** | the text's length; the four words are refused, since an answer is kept (`PLAN.md` 2.8) |
-| `INTERVAL 1 DAY 2 HOURS`, `INTERVAL '1-2' YEAR TO MONTH` (`:5567` to `:5750`) | the units are joined to a text, which is parsed once; an overflow raises | the length |
+| `INTERVAL 1 DAY 2 HOURS`, `INTERVAL '1-2' YEAR TO MONTH` (`:5567` to `:5750`) | the units are joined to a text, over which `SparkIntervalUtils.stringToInterval` runs once; an overflow raises | the length |
 | strings, also two beside each other (`:5382`) | escapes and joining | the length: no text grows |
-| a type's numbers, `DECIMAL(99999999999, 0)` | `toInt`, which raises a `NumberFormatException` and no `ParseException` | any exception of the parser is a refusal |
+| a type's numbers, `DECIMAL(99999999999, 0)` | `toInt`; a number past INT is caught and becomes an error of Spark's with its own class (`DataTypeAstBuilder.scala:506` to `:578`) | any exception of the parser is a refusal |
 | `a AND b AND ...` (`visitLogicalBinary`, `:3779`) | a loop that collects, then a balanced tree | no deep recursion |
 | `1 + 1 + ...`, `- - 1`, brackets, calls in calls | one recursion a level, in the parser and in `AstBuilder`; 1,000 characters make about 500 levels | the 16 MB stack |
 

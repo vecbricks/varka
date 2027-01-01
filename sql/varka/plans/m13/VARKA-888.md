@@ -31,8 +31,8 @@ close is recorded in `sql/varka/plans/README.md`.
 ### 3.1 The goals, one by one
 
 `dev/varka_book.py goals` prints one line for each goal that a tool can decide, and exits 1 if one
-fails. Section 7 of `PLAN.md`, "Results", gets that output and, for the others, the count and the
-file that holds it:
+fails. A new section 6 of `PLAN.md`, "Results", gets that output and, for the others, the count and
+the file that holds it:
 
 | goal | shown by |
 | :--- | :--- |
@@ -99,7 +99,7 @@ No kernel, no spec, no op count. Row 895 stays open if it is open, and the miles
 |---|---|---|
 | `dev/varka_book.py`: `goals` | a | 3.1 |
 | `sql/varka/plans/m13/POST.md`, `POST_SHORT.md`, figures | b | 3.3 |
-| `PLAN.md` section 7; `sql/varka/plans/README.md`; `CHANGELOG.md`; `README.md`; `docs/sql-varka.md`; `m10/SCOPE.md`; `sql/varka/skills/`; `dev/varka_ops/README.md` | c | 3.1, 3.2, 3.4 |
+| `PLAN.md` section 6; `sql/varka/plans/README.md`; `CHANGELOG.md`; `README.md`; `docs/sql-varka.md`; `m10/SCOPE.md`; `sql/varka/skills/`; `dev/varka_ops/README.md` | c | 3.1, 3.2, 3.4 |
 
 ## 5. Tests, and what each is for
 
