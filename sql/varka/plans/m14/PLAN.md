@@ -2,10 +2,10 @@
 
 *Opened 1 January 2027, while milestone 9 runs. The owner answered its four questions the same day
 (section 8), and this text follows the answers. The milestone starts after milestone 13, and nothing
-of it starts earlier. The rows have letters, and since 1 January 2027 the numbers 896 (A) to 910 (R);
-section 4 has both.
-Varka was read at `7ce4e0dafcf`, Apache Spark at its master `31f8d35c3283` of the same day, and
-vechrono at `1565f0ec58dc`. Spark's lines move, so each row counts them again before it starts.*
+of it starts earlier. The rows have letters, and since 1 January 2027 the numbers 896 (A) to 910
+(R); section 4 has both. Varka was read at `7ce4e0dafcf`, Apache Spark at its master `31f8d35c3283`
+of the same day, and vechrono at `1565f0ec58dc`. Spark's lines move, so each row counts them again
+before it starts.*
 
 Words used below:
 
@@ -371,7 +371,10 @@ of the package for dates. The cost, honestly:
 
 **Exceptions to "the library first":**
 
-- **Row 366** is built in Varka first, since milestone 10 needs it. Row H brings it to the library.
+- **Row 366's proof and table** are in Varka, where its branch began them. *Corrected on 1 January
+  2027:* this said that milestone 10 needs the row. Its own file says that none of the six targets
+  does, so row H counts on nothing from it: it builds the rounding in the library first, like every
+  other, and has a part for the proof.
 - **Booleans** stay in Varka: the JDK has no such function, and the ten words are Spark's own.
 - **Row C's stand-in**, a plain kernel for dates that the odd rows are tried with, is test code and
 is never shipped. Row D's kernel replaces it.
@@ -478,19 +481,19 @@ faster" and "loses" are `m12/PLAN.md` 6.1's words, with its five starts on an EP
 9V45; arms at 128 bits run with the vector size forced. Sizes are counted lines, tests included, in
 the library's repository and in Varka's. More than 1000 in one of them is several pull requests.
 Letters J to P were CSV and JSON and are not used again. The table is one file a row under `rows/`,
-named by the row's number; `dev/varka_plan_rows.py table m14` prints it and `row <n>` prints one row.
-This document names a row by its letter; the letters and the numbers are:
+named by the row's number; `dev/varka_plan_rows.py table m14` prints it and `row <n>` prints one
+row. This document names a row by its letter; the letters and the numbers are:
 
 | row | number | what | library | Varka | needs |
 | :--- | ---: | :--- | ---: | ---: | :--- |
-| A | 896 | **Where the time goes**, in whole queries on the newest Spark release and on Varka: text to six types, three types to text, two patterns each way; over cached columns and over Parquet | 0 | 800 | the milestone open |
+| A | 896 | **Where the time goes**, in whole queries on the newest Spark release and on Varka: text to six types, three types to text, two patterns each way; over cached columns and over Parquet | 0 | 820 | the milestone open |
 | B | 897 | **The load for parsers**: a third and a fourth word in `StringLoadOps`; the trial of a wide read with a shuffle; the missing run at 256 bits | 250 | 400 | part 820a |
-| C | 898 | **One odd row leaves**: the patch; derived inputs wider than an int; the error bitmap as a guard, qualified by `AND`, `OR` and a filter; the give-up; the metric; with a stand-in kernel for dates | 0 | 3,400 | B |
+| C | 898 | **One odd row leaves**: the patch; derived inputs wider than an int; the error bitmap as a guard, qualified by `AND`, `OR` and a filter; the give-up; the metric; with a stand-in kernel for dates | 0 | 3,440 | B |
 | D | 899 | **Dates from text**; in the library also the change of its three texts, and the shape of a parser | 950 | 950 | C for the Varka part |
-| E | 900 | **Timestamps and times from text**: seconds, a fraction, `Z` | 950 | 1,550 | D |
-| F | 901 | **Integers**, with the library's package for numbers; **booleans**, in Varka alone | 900 | 1,250 | C |
+| E | 900 | **Timestamps and times from text**: seconds, a fraction, `Z` | 1,020 | 1,650 | D |
+| F | 901 | **Integers**, with the library's package for numbers; **booleans**, in Varka alone | 900 | 1,270 | C |
 | G | 902 | **Decimals from text**, up to 18 digits | 500 | 850 | F |
-| H | 903 | **Doubles and floats from text**, exact, the scale a value of the row | 950 | 950 | G, row 366 |
+| H | 903 | **Doubles and floats from text**, exact, the scale a value of the row | 950 | 1,250 | G |
 | I | 904 | **Reading by pattern**: `to_date`, `to_timestamp`, `to_time`, `to_unix_timestamp` and their forms | 900 | 900 | E |
 | S | 905 | **Trial, then the writer: a column of text as an output**, with the cast of a date as its first user | 600 | 900 | A; D's shape of the library; `Offsets` of row 856 |
 | T | 906 | **Timestamps and times to text** by `CAST`: a changing width; words as a key for row 820 | 600 | 700 | S |
@@ -501,10 +504,10 @@ This document names a row by its letter; the letters and the numbers are:
 
 <!-- varka-task-table -->
 
-Together 8,100 lines in the library and 14,950 in Varka, 23,050 in all. By direction: reading (B to
-I and V) is 5,800 and 10,750; writing (S to U) is 1,800 and 2,300; the rest (A, Q, R) 500 and 1,900.
+Together 8,170 lines in the library and 15,430 in Varka, 23,600 in all. By direction: reading (B to
+I and V) is 5,870 and 11,210; writing (S to U) is 1,800 and 2,300; the rest (A, Q, R) 500 and 1,920.
 The sizes of A to H are those of their plans, and the others are first counts.
-The price of "the library first" is the 8,100 lines there: it is real work, though part of it, the
+The price of "the library first" is the 8,170 lines there: it is real work, though part of it, the
 arithmetic and its proof, would otherwise be written in Varka.
 
 **The questions, the predictions and the stops:**
@@ -592,7 +595,7 @@ directions, with and without a pattern. Rows with a pattern come before doubles,
 slowest there.
 
 **What others owe this milestone:** part 820a and its class (milestone 10); `Offsets` and the
-growing buffer of row 856 (milestone 12); row 366; milestone 9's kernels for the session's zone; and
+growing buffer of row 856 (milestone 12); milestone 9's kernels for the session's zone; and
 in vechrono the change of its plan, which row D makes.
 
 ## 6. Tests

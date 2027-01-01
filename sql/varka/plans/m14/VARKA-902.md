@@ -98,16 +98,20 @@ public static LongVector parseUnscaled(LongVector word0, LongVector word1, LongV
 /** The digits after the point of the same text; any value where the text is reported. */
 public static LongVector parseScale(LongVector word0, LongVector word1, LongVector word2,
     LongVector length)
-/** The text as a DECIMAL(precision, scale): its unscaled long, or REPORTED where it does not fit
-    without rounding. */
+/** The text as a DECIMAL(precision, scale): its unscaled long, or REPORTED where it has more
+    digits after the point than scale, zeros too, or does not fit. */
 public static LongVector parseDecimal(LongVector word0, LongVector word1, LongVector word2,
     LongVector length, int precision, int scale)
 ```
 
 A Java method returns one vector, so the pair is two methods, and C2 finds the common part when both
 are inlined into one loop. `parseDecimal` does all of it in one. **The contract**: `new
-BigDecimal(text)`, its `unscaledValue()` and `scale()`; and for `parseDecimal` that value with
-`setScale(scale)`, which throws where it would round.
+BigDecimal(text)`, its `unscaledValue()` and `scale()`. `parseDecimal` takes a text exactly when
+that `scale()` is at most the type's and the value fits, and then gives
+`setScale(scale).unscaledValue()`.
+
+**Zeros at the end count as digits**: `1.50` at scale 1 is reported, though 1.5 would hold it. To
+take it, the lanes would have to count zeros from the end. It is odd in Varka, and right.
 
 ### 3.4 Varka
 
@@ -150,7 +154,8 @@ In the library, against `BigDecimal`:
   bytes 7, 8, 15 and 16. *A byte lost between two words fails here; the same fault planted in Python
   did.*
 - **`parseDecimal`** for every type up to 18 digits: the largest number that fits, one more, one
-  digit more after the point; and `'18'` as `(18,18)`.
+  digit more after the point, and the same with that digit 0, `1.50` at scale 1, which is reported;
+  and `'18'` as `(18,18)`.
 - **Planted faults**: the bound left out, `f` off by one, the second point taken.
 
 In Varka:

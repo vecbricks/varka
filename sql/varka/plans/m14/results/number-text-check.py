@@ -92,10 +92,22 @@ def time_of(text):
     return None if c is None or f is None else c * 1000000 + f
 
 
-def datetime_of(text):
+def before_z(w, length):
+    """The length without a Z at the end; w has the words of the text."""
+    if not 20 <= length <= 27:
+        return length
+    tail = (w[2] >> 24 | w[3] << 40) & M
+    return length - (tail >> 8 * (length - 20) & 0xFF == 0x5A)
+
+
+def datetime_of(text, three=False):
+    """The value and whether a Z stood there; 'three' is the form for at most 24 bytes."""
     w = words(text, 4)
+    if three:
+        assert len(text) <= 24 and w[3] == 0
+    length = before_z(w, len(text))
     c = clock((w[1] >> 24 | w[2] << 40) & M)
-    f = fraction((w[2] >> 24 | w[3] << 40) & M, len(text) - 19)
+    f = fraction((w[2] >> 24 | (0 if three else w[3] << 40)) & M, length - 19)
     if c is None or f is None or (w[1] >> 16 & 0xFF) not in (0x20, 0x54):
         return None
     try:  # the date is row 899's, which date-text-sweep.py checks
@@ -105,7 +117,14 @@ def datetime_of(text):
         day = datetime.strptime(t.decode(), "%Y-%m-%d").toordinal() - 719163
     except ValueError:
         return None
-    return day * 86400000000 + c * 1000000 + f
+    return day * 86400000000 + c * 1000000 + f, length != len(text)
+
+
+def both_forms(text):
+    """Four words, and three where they are enough, which must agree."""
+    v = datetime_of(text)
+    assert len(text) > 24 or datetime_of(text, True) == v, text
+    return v
 
 
 def want_time(text):
@@ -117,6 +136,8 @@ def want_time(text):
 
 
 def want_datetime(text):
+    zulu = text[-1:] == b"Z"
+    text = text[:-1] if zulu else text
     if len(text) < 19 or text[10:11] not in (b" ", b"T"):
         return None
     c = want_time(text[11:])
@@ -126,7 +147,7 @@ def want_datetime(text):
         d = datetime(int(text[:4]), int(text[5:7]), int(text[8:10]))
     except ValueError:
         return None
-    return (d - datetime(1970, 1, 1)) // timedelta(microseconds=1) + c
+    return (d - datetime(1970, 1, 1)) // timedelta(microseconds=1) + c, zulu
 
 
 # --- VARKA-901 to 903: sign, point, digits --------------------------------------------------------
@@ -225,7 +246,7 @@ def narrow(x):
 
 
 TABLE = [None] + [-(-(1 << 127 + (5**s - 1).bit_length()) // 5**s) for s in range(1, 19)]
-counts = {"second": 0, "tie": 0, "sticky": 0}
+counts = {"second": 0, "tie": 0, "sticky": 0, "long": 0}
 
 
 def exact(d, s, odd):
@@ -273,19 +294,26 @@ def round32(x):
     return narrow(float(round(x / unit) * unit))  # round() takes the even one of two
 
 
+def long_to(d, size):
+    """A long over 2^53 as the CPU converts it: to 'size' bits, the even one in the middle."""
+    counts["long"] += 1
+    drop = d.bit_length() - size
+    m, rest, half = d >> drop, d & (1 << drop) - 1, 1 << drop - 1
+    return float(m + (rest > half or rest == half and m & 1) << drop)
+
+
 def floating_of(text, single):
+    """The steps of VARKA-903 3.1, for every type and every scale."""
     t = digits(text, True)
     if t is None:
         return None
     neg, d, s = t
-    if s == 0:
-        v = narrow(d) if single else None
-        if single:  # a long to a float, rounded once
-            v = round32(Fraction(d)) if d else 0
-            return v | neg << 31
-        v = float(d)
+    if d <= 1 << 53:
+        v = quotient(d, s, single)
+    elif s == 0:
+        v = long_to(d, 24 if single else 53)
     else:
-        v = quotient(d, s, single) if d <= 1 << 53 else exact(d, s, single)
+        v = exact(d, s, single)
     return narrow(v) | neg << 31 if single else bits(v) | neg << 63
 
 
@@ -302,6 +330,7 @@ def want_floating(text, single):
 # --- VARKA-901: booleans --------------------------------------------------------------------------
 
 WORDS = {b"t": 1, b"true": 1, b"y": 1, b"yes": 1, b"f": 0, b"false": 0, b"n": 0, b"no": 0}
+# A load fills up with zero bytes, and the 'or' makes blanks of them.
 KEYS = {(words(t, 1)[0] | 0x20 * ONES) & below(7) | len(t) << 56: v for t, v in WORDS.items()}
 LOWER = bytes(c + 32 if 65 <= c <= 90 else c for c in range(256))
 
@@ -309,9 +338,9 @@ LOWER = bytes(c + 32 if 65 <= c <= 90 else c for c in range(256))
 def boolean_of(text):
     if text in (b"0", b"1"):  # the raw word and a length of 1, before the letters are folded
         return text == b"1"
-    if len(text) > 7:
+    if len(text) > 5:  # the next line keeps only the low byte of the length
         return None
-    return KEYS.get((words(text, 1)[0] | 0x20 * ONES) & below(7) | len(text) << 56)
+    return KEYS.get((words(text, 1)[0] | 0x20 * ONES) & below(7) | len(text) << 56 & M)
 
 
 def booleans():
@@ -322,6 +351,8 @@ def booleans():
         for i in range(len(t) + 1):
             for c in range(256):
                 texts += [t[:i] + bytes([c]) + t[i + 1 :], t[:i] + bytes([c]) + t[i:]]
+        for n in range(257, 262):
+            texts += [t.ljust(8, fill) + b"x" * (n - 8) for fill in (b" ", b"\0")]
     want = {**WORDS, b"1": 1, b"0": 0}
     wrong = sum(boolean_of(t) != want.get(t.translate(LOWER)) for t in texts)
     taken = sum(boolean_of(t) is not None for t in texts)
@@ -350,7 +381,7 @@ def a_time(r):
 def a_datetime(r):
     d = "%04d-%02d-%02d" % (r.choice((r.randrange(10000), 2024)), r.randrange(1, 13), 0)
     d = d[:8] + "%02d" % r.choice((r.randrange(1, 29), r.randrange(32)))
-    return d.encode() + r.choice((b" ", b"T")) + a_time(r)
+    return d.encode() + r.choice((b" ", b"T")) + a_time(r) + r.choice((b"", b"", b"Z"))
 
 
 def a_number(r, point=True):
@@ -364,7 +395,10 @@ def a_number(r, point=True):
 
 def near_float_tie(r):
     """A decimal beside the middle of two floats, with 18 digits."""
-    s = r.randrange(1, 18)
+    s = r.randrange(0, 18)
+    if s == 0:  # a whole number over 2^53, one beside the middle or on it
+        e = r.randrange(30, 36)
+        return str((2 * r.randrange(1 << 23, 1 << 24) + 1 << e - 1) + r.randrange(-1, 2)).encode()
     x = Fraction((2 * r.randrange(1 << 23, 1 << 24) + 1), 1 << 25) * 2 ** r.randrange(0, 40)
     d = int(x * 10**s) + r.randrange(-1, 2)
     t = str(abs(d)).rjust(s + 1, "0")[-18:].rjust(s + 1, "0")
@@ -373,18 +407,22 @@ def near_float_tie(r):
 
 def double_tie(r):
     """Exactly the middle of two doubles, or one unit beside it, where 18 digits can say it."""
-    s = r.randrange(1, 3)
+    s = r.randrange(0, 3)
     d = (2 * r.randrange(1 << 52, 1 << 53) + 1) * 5**s
     d += r.randrange(-1, 2)
     t = str(d)
-    return (t[:-s] + "." + t[-s:]).encode() if len(t) <= 18 else a_number(r)
+    if s:
+        t = t[:-s] + "." + t[-s:]
+    return t.encode() if len(t) <= 19 else a_number(r)
 
 
 def run(name, count, draw, got, want):
     r = random.Random(900)
     taken = wrong = 0
-    for _ in range(count):
+    for i in range(count):
         t = changed(r, draw(r))
+        if i % 50 == 0:  # a length whose low byte is that of a good one
+            t += b"0" * 256
         a, b = got(t), want(t)
         taken += b is not None
         if a != b:
@@ -399,7 +437,7 @@ def main():
     n = int(sys.argv[1]) if len(sys.argv) > 1 else 200000
     bad = run("time", n, a_time, time_of, want_time)
     # datetime() has no year 0, which date-text-sweep.py has
-    bad += run("date with time", n, a_datetime, datetime_of, want_datetime)
+    bad += run("date with time", n, a_datetime, both_forms, want_datetime)
     bad += booleans()
     bad += run("integer", n, lambda r: a_number(r, False), integer_of, want_integer)
     for p, s in ((18, 18), (18, 0), (12, 2), (18, 9)):
@@ -421,7 +459,9 @@ def main():
             )
     print("exact arm:", counts)
     assert floating_of(b"1.00000005960464478", True) == 0x3F800001
+    assert floating_of(b"576460786663161857", True) == narrow(float(2**59 + 2**36))
     assert decimal_of(b"18", 18, 18) is None
+    assert decimal_of(b"1.50", 4, 1) is None and decimal_of(b"1.5", 4, 1) == 15
     sys.exit(bad != 0)
 
 

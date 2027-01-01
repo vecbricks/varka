@@ -51,12 +51,16 @@ typed:
 | | `sdp` | `12/29/2026` |
 | `ts`, `TIMESTAMP`, the year 2024 without one hour, whole seconds | `sts` | `2024-12-29 10:15:30` |
 | `tsf`, the same with microseconds | `stsf` | `2024-12-29 10:15:30.123456`, zeros at the end cut |
+| `ts` once more | `stz` | `2024-12-29T18:15:30Z`, the same moment in UTC |
 | `t`, `TIME(6)`, whole seconds | `st` | `10:15:30` |
 | `l`, `BIGINT`, up to 9 digits and a sign | `sl` | `-48213377` |
 | `m`, `DECIMAL(12, 2)` | `sm` | `-75.25` |
 | `x`, `DOUBLE`, 1 to 15 digits with a point, 0 or from 0.001 to below 10 million | `sx` | `482.1337` |
 
 The texts are made by Spark's own casts and formatter from the typed columns, once, in the builder.
+For `stz` that is the cast of `convert_timezone('America/Los_Angeles', 'UTC', ..)` over the local
+time, with a `T` for the space and a `Z` at the end. `date_format` in the session's zone would move
+the times that fall into its gap in March.
 `d` has the years of the library's experiment, so that its numbers can be compared. The zone is
 `America/Los_Angeles`, as for the timestamp surface. Two ranges are cut so that a text gives its
 value back:
@@ -71,7 +75,7 @@ Each entry is three queries: **converted**, **carried** (the source column passe
 
 | entry | converted | carried | ready |
 | :--- | :--- | :--- | :--- |
-| text in, 8 | `CAST(sd AS DATE)`, and `sts`, `stsf`, `st`, `sl`, `sm`, `sx` to their types | `sd`, .. | `d`, .. |
+| text in, 9 | `CAST(sd AS DATE)`, and `sts`, `stsf`, `stz`, `st`, `sl`, `sm`, `sx` to their types | `sd`, .. | `d`, .. |
 | | `CAST(sts AS TIMESTAMP_NTZ)` | `sts` | the same value, a column more |
 | text out, 4 | `CAST(d AS STRING)`, and `ts`, `tsf`, `t` | `d`, .. | `sd`, .. |
 | patterns in, 2 | `to_date(sdp, 'MM/dd/yyyy')`, `to_timestamp(sts, 'yyyy-MM-dd HH:mm:ss')` | `sdp`, `sts` | `d`, `ts` |
@@ -79,7 +83,7 @@ Each entry is three queries: **converted**, **carried** (the source column passe
 | filters, 2 | `count(*)` where `CAST(sd AS DATE) >= DATE'2005-01-01'`, and the same for `sts` | `count(sd)` | the filter over `d`, `ts` |
 
 So the six types of `PLAN.md` are dates, timestamps, times, integers, decimals and doubles; the two
-fractions, the NTZ cast and the filters are there because rows 900 and 898 decide by them.
+fractions, the `Z`, the NTZ cast and the filters are there because rows 900 and 898 decide by them.
 
 ### 3.2 The consumer
 
@@ -139,10 +143,10 @@ merge script and the workflow's options.
   against; *converted* and *ready* have the same checksum. **That is the test that matters**: if the
   two differ, the share is of another computation. It also catches a text that the cast reads in
   another way.
-- **The columns are what the table says**: lengths of 10 and 19, no null but every 31st, `stsf` of
-  19 to 26 bytes. 1,000 rows cannot show a fault of one row in 8,800. So the builder's expressions
-  for `ts` and `x` also get values from the cut ranges and just beside them, and the test asserts
-  that no `ts` is in the hour that comes twice and that no `sx` has an `E`.
+- **The columns are what the table says**: lengths of 10, 19 and, for `stz`, 20, no null but every
+  31st, `stsf` of 19 to 26 bytes. 1,000 rows cannot show a fault of one row in 8,800. So the
+  builder's expressions for `ts` and `x` also get values from the cut ranges and just beside them,
+  and the test asserts that no `ts` is in the hour that comes twice and that no `sx` has an `E`.
 - **The run checks itself**: before it times an entry, the driver compares the checksums of
   *converted* and *ready* over the whole table, and stops if they differ.
 - **`SurfaceTest`**: the new shape's names, and that only this surface uses the new consumer.
@@ -202,7 +206,7 @@ Two parts. This row is the first of the milestone; nothing but the opening block
   for the table and no reason to change the queries.
 
 - **896a**, `[VARKA-896] Time queries that read and write text on stock Spark`, branch
-  `varka-896a-text-surface`, from `master`, about 550 lines: 280 of the surface, 200 of tests, 70 of
+  `varka-896a-text-surface`, from `master`, about 570 lines: 295 of the surface, 205 of tests, 70 of
   scripts.
 - **896b**, `[VARKA-896] Set the bar for each type of text`, branch `varka-896b-text-shares`, after
   896a, about 250 lines: the script, the four runs, the table, section 9. It also writes into

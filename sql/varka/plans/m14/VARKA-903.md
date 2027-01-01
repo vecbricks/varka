@@ -13,7 +13,7 @@ nearest double, or float, with the even one of two that are equally near.
 
 Row H of `PLAN.md`: its 3.4 has the kernel and the rule "right by the last bit or odd", and 6.2 the
 proofs. The digits and the scale are row 902's. The rounding is row 366's (`../m9/VARKA-366.md`),
-which milestone 10 builds for a cast of decimals.
+a row of milestone 10 for a cast of decimals that may stay unbuilt (section 7, 3).
 
 **Done when** the casts of a text to `DOUBLE` and `FLOAT` give Spark's bits for every accepted text,
 shown by a proof and by the night's run; the algorithm was merged in vechrono first; and row 896's
@@ -41,16 +41,19 @@ row is withdrawn.** There is no option for an inexact one.
    and the step for ties is left out at compile time where the scale has none. Here the scale is a
    value of the row, and the code is a pre-pass with no nodes. What carries over is the algorithm,
    the table, the two-test rule for ties, its proof and its twin in plain longs.
-6. **State of row 366**: planned for milestone 10. Its count of leading zeros, a proof "at every
+6. **State of row 366**: planned, in milestone 10's list, and needed by none of its six targets
+   (`../m10/rows/366.md`). Its count of leading zeros, a proof "at every
    64-bit scale" and a fuzzer are on local branches (`varka-366a1-nodes`, `varka-366a2-proof`,
    `varka-366a3-fuzz`) and in no merged commit. `ReinterpretLane` is in the tree from another row.
    This plan needs none of the nodes.
 7. **The arithmetic was tried in Python**, with 200,000 texts each for doubles and floats, drawn
    three ways: any text, doubles on and beside the middle of two, and floats beside the middle of
    two. 0 differences from the exact value rounded once. The exact arm took the second product
-   118,788 times and the step for ties 19,927 times. Five faults planted in the rounding were all
+   86,758 times and the step for ties 13,133 times. Seven faults planted in the rounding were all
    found; one of them, the tie without its second test, by 2 texts of 20,000
-   (`results/number-text-check.txt`).
+   (`results/number-text-check.txt`). The script runs the steps of 3.1 for each type and each `f`,
+   0 too. Its first version took a shortcut for a `FLOAT` with `f` of 0, and so did not see that
+   the plan left the way open to round twice there.
 
 ## 3. The design
 
@@ -72,9 +75,16 @@ one point. So `u`, `f` and the sign come from row 902's calculation.
 The powers come from a table of 19 doubles by `f`, as in `VARKA-902.md` 3.2, with its two forms.
 
 **The exact arm, one row at a time**, for `u > 2^53`: row 366's steps in plain longs, with
-`Math.unsignedMultiplyHigh`. The table has two longs for each `f` from 1 to 18, rounded up. With `f`
-of 0 it is the conversion of a long, which rounds once. For `FLOAT` the result is rounded to odd at
-53 bits and then narrowed. The block's mask says which rows need it, and a loop walks its bits.
+`Math.unsignedMultiplyHigh`. The table has two longs for each `f` from 1 to 18, rounded up. For
+`FLOAT` the result is rounded to odd at 53 bits and then narrowed. The block's mask says which rows
+need this arm, and a loop walks its bits.
+
+**With `f` of 0 and `u > 2^53` there is no product**: a `DOUBLE` is `(double) u` and a `FLOAT` is
+**`(float) u`, from the long itself, never through a double**. Each rounds once.
+`576460786663161857` is `2^59 + 2^35 + 1`, just over the middle of two floats: the right answer is
+`2^59 + 2^36`, and through a double the 1 is lost and the even one, `2^59`, comes out. So
+`parseFloat` of the vectors, which gives doubles, takes the float that was made and widens it, which
+is exact.
 
 *Why not in lanes?* Two full products of 64 bits with a factor that differs by lane take
 eight products of halves, a count of zeros, and shifts by lane. The plain form has the product of
@@ -114,9 +124,10 @@ public static int parseDoubles(byte[] bytes, int[] offsets, int rows, double[] v
 ### 3.3 Varka
 
 `CG/varka/DoubleTextLanes.java`, for the targets `DOUBLE` (`TEXT_DOUBLE`) and `FLOAT`
-(`TEXT_FLOAT`), with the exact arm beside it as `ExactRounding`. If milestone 10 has merged row
-366's table in the main tree, that table is used, and not a second one. The patch calls
-`toString`, `parseDouble` or `parseFloat`, and the special literals, as `Cast` does without ANSI.
+(`TEXT_FLOAT`), with the exact arm beside it as `ExactRounding`. Its table is row 366's
+`VarkaDecimalReciprocals`, which 903a brings if row 366 has not, and there is no second one. The
+patch calls `toString`, `parseDouble` or `parseFloat`, and the special literals, as `Cast` does
+without ANSI.
 
 The result goes into kernels for doubles as a `ColumnRef`. Under ANSI `Unmarked` is above it; a
 marked row holds 1.0.
@@ -136,9 +147,9 @@ No emitted node is new.
 |---|---|---|
 | library: `LN/ExactRounding.java`, `LN/DoubleText.java`, `LN/VNumbers.java`, `README.md`, `CHANGELOG.md`; `ExactRoundingTest`, `DoubleTextTest`, faults, `dev/mutants.txt` | 3.1, 3.2 | L1, L2 |
 | library: `src/jmh` `ParseNumberBenchmark`, `bench/results` | section 6 | L2 |
-| `CG/varka/DoubleTextLanes.java`, `ExactRounding.java`, `TextLanes.java`, `TextPatches.java`, `CG/VarkaTextCompiler.java` | 3.3 | a |
-| `sql/varka/proofs/double_text.smt2` and its line in the README there | section 5 | a |
-| `sql/core` tests: sections of `VarkaTextCastBenchmark`, results, the constants a width | section 6 | b |
+| `CG/varka/VarkaDecimalReciprocals.java`, `VarkaProofFiles.java`; `sql/varka/proofs/decimal_to_floating.smt2`, `double_text.smt2` and their lines in the README there | section 5 | a |
+| `CG/varka/DoubleTextLanes.java`, `ExactRounding.java`, `TextLanes.java`, `TextPatches.java`, `CG/VarkaTextCompiler.java` | 3.3 | b |
+| `sql/core` tests: sections of `VarkaTextCastBenchmark`, results, the constants a width | section 6 | c |
 
 **Lists kept by hand**: as in `VARKA-899.md` 4, with `double` and `float` over `STRING`.
 
@@ -149,29 +160,32 @@ In the library, against `parseDouble`, `parseFloat` and `BigDecimal`:
 - **Each `u` below `2^24` with each `f`**, 19 times 16.8 million, at night; every 64th in the normal
   run.
 - **The middles**: for doubles each `f` of 0 to 2 where 18 digits can hold one, and for floats each
-  `f` to 15, the exact middle and one unit to each side. `2^53`, and one to each side, where the
-  arms meet. *Fails if the quotient is taken for a `u` that no double holds.*
+  `f` from 0 to 15, `'576460786663161857'` by name, the exact middle and one unit to each side.
+  `2^53`, and one to each side, where the arms meet. *Fails if the quotient is taken for a `u` that
+  no double holds.*
 - **The two arms agree** where both are right: `u` from `2^50` to `2^53`.
 - **The table** is made again from `BigInteger` and compared.
 - **`-0`, `-0.0`, `+0`, `.0`** by their bits.
 - **Counts that must not be 0**: rows that took the quotient, the exact arm, its second product, the
-  step for ties, and a move to odd. *Each test of drawn texts fails if one of them is 0.*
-- **Planted faults**: the five of section 2, item 7.
+  step for ties, a move to odd, and a long over `2^53` with `f` of 0. *Each test of drawn texts
+  fails if one of them is 0.*
+- **Planted faults**: the seven of section 2, item 7, `(float) (double) u` among them.
 
 In Varka:
 
-- **`DoubleTextLanesSuite`** (a; twin at 128 bits): the same counts, against Spark's path without
+- **`DoubleTextLanesSuite`** (b; twin at 128 bits): the same counts, against Spark's path without
   ANSI, compared by bits. Blocks with none, one and 64 rows for the exact arm.
-- **Rows of `VarkaNumberFromTextSuite`** (a): the three modes; `'1.00000005960464478'` as `FLOAT`,
-  which is `1.0000001`; `-0.0`; the odd texts of item 2; an output, a filter, `CASE`, and `max` and
-  `sum` over a subquery. Each query has its Varka node and the count of batches that went back.
-  *The `FLOAT` fails if the double was rounded to the nearest.*
-- **The proof**: row 366's, by its scales 1 to 18, and the table's index. New in `double_text.smt2`:
-  that `r` is exact and has the right sign for `u <= 2^53`, and that the move gives the odd one of
-  the two neighbours. *Planted fault*: the move away from `r`. Solvers may not finish a division of
-  53 bits. Then the two facts are cited from Boldo and Melquiond, as `VARKA-366.md` 2.2 does, with
-  their conditions checked in the test, and the same statement is proved for a format of 11 bits.
-  That counts as shown. A counterexample does not.
+- **Rows of `VarkaNumberFromTextSuite`** (b): the three modes; `'1.00000005960464478'` as `FLOAT`,
+  which is `1.0000001`, and `'576460786663161857'`, which is `2^59 + 2^36`; `-0.0`; the odd texts of
+  item 2; an output, a filter, `CASE`, and `max` and `sum` over a subquery. Each query has its Varka
+  node and the count of batches that went back. *Each `FLOAT` fails if a double was rounded to the
+  nearest on the way.*
+- **The proof** (903a): row 366's, by its scales 1 to 18, and the table's index. New in
+  `double_text.smt2`: that `r` is exact and has the right sign for `u <= 2^53`, and that the move
+  gives the odd one of the two neighbours. *Planted fault*: the move away from `r`. Solvers may not
+  finish a division of 53 bits. Then the two facts are cited from Boldo and Melquiond, as
+  `VARKA-366.md` 2.2 does, with their conditions checked in the test, and the same statement is
+  proved for a format of 11 bits. That counts as shown. A counterexample does not.
 - **The night's run** in `varka-fuzz.yml`'s manner: 20 minutes of drawn texts a type, with the
   counts above.
 
@@ -213,21 +227,24 @@ is not turned on where the section of 17 digits "loses".
    conversion may fall back to one lane at a time there. The run at 256 bits tells.
 2. *`fma` without the instruction* is `BigDecimal` in Java, a thousand times slower. All CPUs of
    `m12/PLAN.md` 6.1 have it. The constant for a machine without it is none for `FLOAT`.
-3. *Row 366 is not built*: none of milestone 10's targets needs it (its row file says so). Then this
-   row is not blocked. The exact arm is written here first, from the papers, and the proof on 366's
-   branch is finished in 903a, as a pull request of its own before it.
+3. *Row 366 is not built.* That is the likely case: none of milestone 10's targets needs it
+   (`../m10/rows/366.md`). This plan does not wait for it. The exact arm is written here, from the
+   papers, and 903a finishes the proof that 366's branch has begun: the table
+   `VarkaDecimalReciprocals` and the 86 lines that render seven checks a scale. It was never
+   rendered, and no solver has run it.
 4. *A rounding fault that 200,000 texts do not show.* One planted fault was found by 2 texts of
-   20,000. So the middles are made on purpose, and the proof has to stand before 903a merges.
+   20,000. So the middles are made on purpose, and the proof has to stand before 903b merges.
 
 ## 8. Sequencing
 
-L1 and L2 after row 902's L; 903a after 902a and L2; 903b last. If time is short, this is the second
+L1 and L2 after row 902's L. 903a needs nothing but the tree and can be first of all. 903b after
+902a, 903a and L2; 903c last. If time is short, this is the second
 row to be cut (`PLAN.md` section 5).
 
 **Check again before you start:**
 
 - row 366: merged or not, where its table and its twin in plain longs are, and what its proof holds
-  fixed;
+  fixed. If it is merged, 903a is `double_text.smt2` alone;
 - `VARKA-902.md` section 9: how the scale is given, and whether `ONE_SCALE` was built;
 - `VARKA-896.md` section 9: the share of doubles and its bar;
 - the JDK in use: a fault of `parseDouble` that was fixed, or a new one;
@@ -237,8 +254,9 @@ row to be cut (`PLAN.md` section 5).
 | :--- | :--- | ---: |
 | L1 | `[VECHRONO-<issue>] Round a decimal to the nearest double or float`: the exact arm, its table, the quotient one at a time, tests, faults | 500 |
 | L2 | `[VECHRONO-<issue>] Read doubles and floats from text, eight at once`: the vector methods, the arrays, mutants, benchmark and results | 450 |
-| 903a | `[VARKA-903] Cast text to doubles and floats in a kernel`, branch `varka-903a-doubles`: 280 of code, 350 of tests, 70 of the proof | 700 |
-| 903b | `[VARKA-903] Choose how each machine reads doubles`, branch `varka-903b-forms`: the sections, the runs, the constants, section 9 | 250 |
+| 903a | `[VARKA-903] Prove that a decimal is rounded right to a double`, branch `varka-903a-proof`: 90 of the table and its test, 100 of row 366's checks, 110 of `double_text.smt2`'s, 50 of README and solver times; the rendered files are generated | 350 |
+| 903b | `[VARKA-903] Cast text to doubles and floats in a kernel`, branch `varka-903b-doubles`: 280 of code, 370 of tests | 650 |
+| 903c | `[VARKA-903] Choose how each machine reads doubles`, branch `varka-903c-forms`: the sections, the runs, the constants, section 9 | 250 |
 
 Commands: `build/sbt 'catalyst/testOnly *TextLanes*'`, then `build/sbt 'sql/testOnly
 *VarkaNumberFromText*'`; `dev/varka_regen_generated.sh --all`.

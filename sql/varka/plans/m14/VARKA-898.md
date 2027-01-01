@@ -87,7 +87,7 @@ raises Spark's own error; and the query does not lose against the row path at 10
     declined at planning. Without ANSI and for `TRY_CAST` the input is a `ColumnRef`, and they fuse.
 
 **What the check changed in the size.** The first count of this row was 900 lines. Item 6 was not in
-it, and items 5 and 9 make the reach of the guard a part of its own. Section 8 sums to 3,400.
+it, and items 5 and 9 make the reach of the guard a part of its own. Section 8 sums to 3,440.
 
 ## 3. The design
 
@@ -218,10 +218,17 @@ whether Spark compiles the filter or not, as the compiler does not know which.
 **`before` is an explicit list**, empty but for `CONJUNCTS`. The analysis cannot find these
 conjuncts in the tree: the nodes that `andFold` makes look like a user's `AND`, and equal ones are
 one node. So the compiler writes them down. It compiles a filter's conjuncts in order, and when it
-meets the first one that holds the cast it puts the conditions compiled so far into the node,
-without the tests for null. The list is empty where one of the conjuncts with the cast is itself a
-null test, since Spark moves those. And it leaves out what stands to the left of the cast inside an
-`AND` that is written twice: for Spark that `AND` is one conjunct. Three rules keep this safe:
+meets the first one that holds the cast it notes how many conditions are in the fold so far; the
+node's list stays empty. **The list is filled at the end**, when all conjuncts are compiled, with
+those first conditions as they are then, without the tests for null. The end matters: a later
+conjunct on another lane makes `predicateOnce` lift every condition before it (`onIntLaneAll`,
+`liftAllLong`, `CG/VarkaExpressionCompiler.java:1081-1091`) and so rebuild them. A list filled
+earlier would name nodes that are in the kernel no more, and the guard would be wide for good. The
+filling goes from the first conjunct to the last, so a list never holds an unfilled node, and the
+interner then visits the lists too. The list is empty where one of the conjuncts with the cast is
+itself a null test, since Spark moves those. And it leaves out what stands to the left of the cast
+inside an `AND` that is written twice: for Spark that `AND` is one conjunct. Three rules keep this
+safe:
 
 - *It is no child.* `childrenOf` does not return it, so no walk over values or ranges sees it. The
   node's key, its canonical form and the analysis ask for it by name. Its conditions are the very
@@ -354,6 +361,10 @@ suite.
   without them alone (`spark.sql.codegen.wholeStage=false`): with them `VarkaColumnarRule.scala:460`
   leaves such a filter to Spark, and nothing would be tested. *Each fails if its rule of 3.5 is
   taken out; the part shows that once, on a copy.*
+- **`a later conjunct on another lane`** (c): `s <> '' AND CAST(s AS DATE) > a AND CAST(s AS DATE)
+  < b AND k > 5L`, `k` a `BIGINT`, a tenth of the strings empty. The kernel takes all four, every
+  batch is served, and with one `hello` the error is Spark's. The same with a `DOUBLE` in place of
+  `k`, which goes through `acrossKinds`. *Fails if the list is filled before the last lift.*
 - **`the headline query`** (c): `s <> '' AND CAST(s AS DATE) > d`, a tenth of the strings empty:
   every batch is served, `needless declines` is 0 from part e on.
 - **`no kernel moved`** (b, c): the recorded classes and counts of all suites are as they were.
@@ -439,7 +450,7 @@ length.
 | :--- | :--- | :--- | ---: |
 | 898a | `[VARKA-898] Fill a typed column from text, odd rows by Spark's own function` | `varka-898a-text-input` from `master` after 820b and 897a | 850 |
 | 898b | `[VARKA-898] Send a batch back only for a bad text that is read` | `varka-898b-text-marks` after 898a | 650 |
-| 898c | `[VARKA-898] Let AND and OR protect a text that Spark does not read` | `varka-898c-guard-reach` after 898b | 800 |
+| 898c | `[VARKA-898] Let AND and OR protect a text that Spark does not read` | `varka-898c-guard-reach` after 898b | 840 |
 | 898d | `[VARKA-898] Keep a filter's strings in Arrow for the kernel above it` | `varka-898d-filter-strings` after 898a | 450 |
 | 898e | `[VARKA-898] Stop trying lanes on a column of odd texts` | `varka-898e-give-up` after 898c and 898d | 350 |
 | 898f | `[VARKA-898] Measure what odd texts cost a query` | `varka-898f-benchmark` after 898e | 300 |
