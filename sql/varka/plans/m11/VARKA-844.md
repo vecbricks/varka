@@ -150,7 +150,10 @@ named); and the entries where a rule fired, by rule.
    839 state with them what the compiler does (`VARKA-840.md` 5), and take `ALL`. Then the start
    goes to 125 rows; the most rows to 500. If N4 fails still, the row reports it and the lead asks
    the owner: `PLAN.md` 7 names the way out, the graph behind the first batches, and does not plan
-   it.
+   it. A second way, in case the owner asks: Cranelift keeps its graph cheap with three limits of
+   five, on the matches of a value, the forms in a class and the depth of rewriting
+   (`cranelift/codegen/src/egraph/mod.rs:138`, `:141`, `:401` at 85de7f2). Ours have no cap on the
+   forms of a class, since a kernel is compiled once and run many times.
 
 **If the start changes**, the number stands in `Runner.Limits`, in `RunnerSuite` ("a kernel of 250
 rows starts and one of 251 does not"), in the `TOO_LARGE` test of row 841, and in `PLAN.md` 3.3 and
