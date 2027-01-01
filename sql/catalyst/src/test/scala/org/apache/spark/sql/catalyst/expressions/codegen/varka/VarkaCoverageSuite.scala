@@ -40,8 +40,8 @@ import org.apache.spark.sql.catalyst.util.DateTimeConstants.{MICROS_PER_DAY, MIC
 import org.apache.spark.sql.internal.SQLConf
 import org.apache.spark.sql.types.{
   BooleanType, ByteType, DataType, DateType, DayTimeIntervalType, Decimal, DecimalType, DoubleType,
-  FloatType, IntegerType, LongType, ShortType, StringType, TimestampNTZType, TimestampType,
-  TimeType, YearMonthIntervalType}
+  FloatType, IntegerType, LongType, ShortType, StringType, TimestampLTZNanosType,
+  TimestampNTZNanosType, TimestampNTZType, TimestampType, TimeType, YearMonthIntervalType}
 import org.apache.spark.util.Utils
 
 /**
@@ -199,6 +199,19 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
     val ltzy = AttributeReference("ltzy", TimestampType)()
   }
 
+  // The nanosecond timestamps (VARKA-699) inside the same year, `n7` to `n9` a local time and `z7`
+  // to `z9` an instant at each number of digits, a second column of 9 for a comparison, and a
+  // TIME(9), which a cast to 7 or 8 digits cuts. They live in an object for CutColumns' reason.
+  private object NanosColumns {
+    val all: Seq[Attribute] = Seq("n7" -> TimestampNTZNanosType(7),
+      "n8" -> TimestampNTZNanosType(8), "n9" -> TimestampNTZNanosType(9),
+      "n9b" -> TimestampNTZNanosType(9), "z7" -> TimestampLTZNanosType(7),
+      "z8" -> TimestampLTZNanosType(8), "z9" -> TimestampLTZNanosType(9),
+      "z9b" -> TimestampLTZNanosType(9), "t9" -> TimeType(9)).map { case (name, dataType) =>
+        AttributeReference(name, dataType)()
+      }
+  }
+
   // The InSet row's eleven elements at d18's scale: three the differential fixtures hold, a
   // negative one among them, and eight more.
   private val decimalSet = Seq("0.42", "50000000.00", "-50000000.00") ++
@@ -211,7 +224,7 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
     CutColumns.d3810b, CutColumns.d38s10, CutColumns.d38s10b, CutColumns.d20s10,
     CutColumns.d20s10b, CutColumns.d38s38, CutColumns.d38s38b, CutColumns.d30s2,
     CutColumns.d38s9, CutColumns.d38s0, DayColumns.dtd, ZonedColumns.ltzy, ZonedColumns.ntzy,
-    ZonedColumns.dy)
+    ZonedColumns.dy) ++ NanosColumns.all
 
   // Where a floating remainder fuses: a non-zero divisor, and a quotient below 2^53 where the
   // dividend is finite; `try_mod` answers a zero divisor too, null in every mode.
@@ -3361,6 +3374,179 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
         + "rounds a Double back to six digits, which lands on the same value for every (s, g)")))
   )
 
+  /**
+   * A kind of the nanosecond timestamps (VARKA-699), whose rows are one text over the columns of
+   * its `letter`: `n` a `TIMESTAMP_NTZ(p)` and `z` a `TIMESTAMP_LTZ(p)`. `micros` is the kind's
+   * microsecond type, to which a value's first word, its floor to a microsecond, belongs.
+   */
+  private case class NanosKind(letter: String, sql: String) {
+    val c: String = s"${letter}9"
+    val other: String = s"${letter}9b"
+    val micros: String = s"CAST($c AS $sql)"
+
+    /** A value that the differential fixtures hold, as a literal. */
+    def literal(text: String): String =
+      s"$sql '$text${if (letter == "z") "Z" else ""}'"
+    val held: String = literal(
+      if (letter == "z") "2021-07-03 03:00:00.000000648" else "2021-06-30 12:00:00.000000648")
+
+    private val date = s"unix_date(CAST($c AS DATE))"
+    /** The days of `c` that the calendar fields take, as [[ntzFieldDays]]. */
+    val fieldDays: String =
+      s"$date BETWEEN ${VarkaRangeAnalysis.NTZ_MIN_DAYS} AND ${VarkaChrono.NARROW_MAX_DAYS}"
+    /** The days of `c` that a cut and a bucket take in every zone, as [[ltzyCutDays]]. */
+    val cutDays: String = s"$date BETWEEN -${maxDateDiffDays - 14} AND ${maxDateDiffDays - 14}"
+    /** The days between the two columns, where an INT. */
+    val daysBetween: String = s"CAST($date AS BIGINT) - unix_date(CAST($other AS DATE)) " +
+      s"BETWEEN ${Int.MinValue} AND ${Int.MaxValue}"
+
+    def dated(bound: String): Option[String] = Some(s"$date $bound")
+    /** Where the first word moved by `interval` is a long. */
+    def movedBy(interval: String): Option[String] =
+      Some(tryDomain(s"try_add($micros, INTERVAL $interval)", c))
+  }
+
+  private val nanosKinds =
+    Seq(NanosKind("n", "TIMESTAMP_NTZ"), NanosKind("z", "TIMESTAMP_LTZ"))
+
+  /**
+   * The counts of nanoseconds a kernel splits into microseconds and a rest: one division serves
+   * both words, with a dividend of up to 2^52 that the count is lifted into.
+   */
+  private val nanosCount = {
+    val most = VarkaDivisionNodes.ConstDivide.EXACT_DIVIDEND_BOUND / 2 / 1000 * 1000
+    s"l BETWEEN ${-most} AND ${most - 1}"
+  }
+
+  /** `timestampadd(NANOSECOND, q, c)`, where the microseconds of its answer are a long. */
+  private def addNanos(q: String, c: String, k: NanosKind, guard: String, note: String): Row =
+    Row(s"timestampadd(NANOSECOND, $q, $c)", note, domain = Some(guard + tryDomain(
+      s"try_add(CAST($c AS ${k.sql}), try_multiply(INTERVAL '0.000001' SECOND, $q div 1000))",
+      q, c)))
+
+  /**
+   * The rows of the nanosecond timestamps (VARKA-699): one for each entry and kind over the nine
+   * digits, and one for each precision of an answer that keeps the nanoseconds within a
+   * microsecond, where the kernel cuts them by the type's digits. A value is two words, its
+   * microseconds and the nanoseconds above them, and most rows are the microsecond type's kernel
+   * over the first.
+   */
+  private def nanosFamilies: Seq[Family] = Seq(
+    Family("Nanosecond timestamps to counts, dates and fields", predicates = false,
+      nanosKinds.flatMap { k =>
+        import k._
+        Seq(
+          Row(s"unix_seconds($c)", "the microsecond type's count of the first word, whose floor " +
+            "to a coarser unit is the value's"),
+          Row(s"unix_millis($c)"),
+          Row(s"unix_micros($c)", "the first word itself"),
+          Row(s"hour($c)", "Spark casts the value to the microsecond type, which is its first " +
+            "word, and the field is that type's"),
+          Row(s"minute($c)"),
+          Row(s"second($c)"),
+          Row(s"year($c)", "Spark casts the value to a DATE, which the first word alone decides",
+            domain = Some(fieldDays)),
+          Row(s"quarter($c)", domain = Some(fieldDays)),
+          Row(s"month($c)", domain = Some(fieldDays)),
+          Row(s"day($c)", domain = Some(fieldDays)),
+          Row(s"dayofyear($c)", domain = Some(fieldDays)),
+          Row(s"dayofweek($c)"),
+          Row(s"weekday($c)"),
+          Row(s"weekofyear($c)", domain = Some(fieldDays)),
+          Row(s"extract(YEAR FROM $c)", domain = Some(fieldDays)),
+          Row(s"last_day($c)", domain = Some(fieldDays)),
+          Row(s"next_day($c, 'MONDAY')"),
+          Row(s"trunc($c, 'MONTH')", domain = Some(fieldDays)),
+          Row(s"datediff($c, $other)", domain = Some(daysBetween)),
+          Row(s"date_diff($c, $other)", domain = Some(daysBetween)),
+          Row(s"date_add($c, 1)", domain = dated(s"< ${Int.MaxValue}")),
+          Row(s"date_sub($c, 1)", domain = dated(s"> ${Int.MinValue}")),
+          Row(s"dateadd($c, 7)", domain = dated(s"<= ${Int.MaxValue - 7}")),
+          Row(s"add_months($c, 1)", domain = Some(fieldDays)),
+          Row(s"extract(SECOND FROM $c)", "a DECIMAL(11, 9): the microseconds of the minute " +
+            "times a thousand, and the nanoseconds within the microsecond"),
+          Row(s"hash($c)", "the first word hashed as a BIGINT, then the second as an INT"),
+          Row(s"xxhash64($c)"))
+      }),
+
+    Family("Nanosecond timestamp predicates", predicates = true, nanosKinds.flatMap { k =>
+      import k._
+      Seq(
+        Row(s"$c < $other", "the first words decide, and where they are equal the second words"),
+        Row(s"$c <= $other"),
+        Row(s"$c > $other"),
+        Row(s"$c >= $other"),
+        Row(s"$c = $other"),
+        Row(s"$c <=> $other"),
+        Row(s"equal_null($c, $other)"),
+        Row(s"$c BETWEEN ${letter}7 AND $other", "the seven digits are widened to nine, which " +
+          "changes neither word"),
+        Row(s"$c IN ($held, ${literal("2021-06-01 00:00:00.000000001")})", "an OR of equalities, " +
+          "up to eight literals"),
+        Row(s"$c IS NULL", "the null of a value is the struct's, one for both words"),
+        Row(s"$c IS NOT NULL"))
+    }),
+
+    Family("Nanosecond timestamps from nanosecond timestamps", predicates = false,
+      nanosKinds.flatMap { k =>
+        import k._
+        Seq(
+          Row(s"coalesce($c, $other)", "both words are picked by one null test"),
+          Row(s"ifnull($c, $other)"),
+          Row(s"nvl($c, $other)"),
+          Row(s"$c + INTERVAL '1' DAY", "the microsecond type's sum of the first word; an " +
+            "interval counts microseconds, so the second is kept", domain = movedBy("'1' DAY")),
+          Row(s"$c - INTERVAL '0.000001' SECOND", domain = movedBy("'-0.000001' SECOND")),
+          Row(s"$c + INTERVAL '1' MONTH", domain = Some(fieldDays)),
+          Row(s"date_trunc('SECOND', $c)", "the microsecond type's cut of the first word, and 0",
+            domain = Some(cutDays)),
+          Row(s"date_trunc('DAY', $c)", domain = Some(cutDays)),
+          Row(s"date_trunc('MONTH', $c)", domain = Some(fieldDays)),
+          Row(s"time_bucket(INTERVAL '15' MINUTE, $c)", "the bucket of the first word, from an " +
+            "origin on a whole microsecond", domain = Some(cutDays)),
+          Row(s"from_utc_timestamp($c, 'America/Los_Angeles')", "a zone's offset is whole " +
+            "seconds, so the second word is kept"),
+          Row(s"to_utc_timestamp($c, 'America/Los_Angeles')")) ++
+        Seq(7, 8, 9).map(p => addNanos("i", s"$letter$p", k, "", if (p == 9) {
+          "the count split by floor into microseconds and a rest, whose sum with the second " +
+            "word carries one microsecond or none"
+        } else {
+          s"cut to the $p digits of the type"
+        })) :+ addNanos("l", c, k, s"$nanosCount AND ", "a BIGINT count is guarded at 26 days")
+      } :+
+        Row("convert_timezone('America/Los_Angeles', 'Europe/Amsterdam', n9)", "as the " +
+          "TIMESTAMP_NTZ's over the first word; the second is kept")),
+
+    Family("Nanosecond timestamp casts", predicates = false,
+      nanosKinds.flatMap { k =>
+        import k._
+        // A source of more digits than the target, where the kernel cuts, or of another type.
+        def source(of: String, p: Int): String =
+          of + (if (of == letter && p == 9) "8" else "9")
+        Seq(
+          Row(s"CAST($c AS DATE)"),
+          Row(s"CAST($c AS TIMESTAMP_NTZ)"),
+          Row(s"CAST($c AS TIMESTAMP)"),
+          Row(s"CAST($c AS TIME(6))", "the nanoseconds within the microsecond are cut off whole"),
+          Row(s"CAST($c AS TIME(9))", "the second word added to the nanosecond of the day"),
+          Row(s"CAST(dy AS $sql(9))", "the microsecond type's cast, and 0",
+            domain = Some(dyDayBound)),
+          Row(s"CAST(ntzy AS $sql(9))"),
+          Row(s"CAST(ltzy AS $sql(9))")) ++
+        Seq(7, 8, 9).flatMap(p => Seq(
+          Row(s"CAST(${source("n", p)} AS $sql($p))"),
+          Row(s"CAST(${source("z", p)} AS $sql($p))"),
+          Row(s"CAST(t9 AS $sql($p))", "the query's current date at the time of day", domain =
+            Some(tryDomain("try_make_timestamp_ntz(current_date(), CAST(t9 AS TIME(6)))", "t9")))))
+      }),
+
+    Family("Counts of nanoseconds since the epoch", predicates = false, Seq(
+      Row("timestamp_nanos(l)", "the floor division of the count by a thousand, and the rest; " +
+        "every BIGINT has both"),
+      Row("timestamp_nanos(i)", "the count widened"),
+      Row("timestamp_nanos(s1)"),
+      Row("timestamp_nanos(y1)"))))
+
   private val families: Seq[Family] =
     coverageRows1 ++
     coverageRows2 ++
@@ -3371,7 +3557,8 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
     coverageRows7 ++
     cutFamilies ++ wideCutFamilies ++ splitFamilies ++ digitFamilies ++ guardedFamilies ++
     decimalRemainderFamilies ++ rescaleFamilies ++
-    coverageRows8
+    coverageRows8 ++
+    nanosFamilies
 
   private def out(e: Expression): NamedExpression = Alias(e, "c")()
 
