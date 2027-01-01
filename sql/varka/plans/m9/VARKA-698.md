@@ -154,12 +154,13 @@ takes 385.7 ns a row for a query that compares two `DECIMAL(38, 10)` columns
 
 *Added on 1 January 2027; 6.1 and 6.2 are not changed.* No run of the class exists: no job that
 `benchmark.yml` started on vecbricks/varka or on the fork since 28 December 2026 names it, and the
-class was first committed on the 29th. It is in batch 6 (7ce4e0dafcf, pull request 2652) and **not
-on master**, so until that merges the class is found only with `pr`. After it, leave `pr` out.
+class was first committed on the 29th. It is at 7ce4e0dafcf and **not on master**, so until it
+merges the class is found only with `pr`: `N` is the open pull request that holds it. After that,
+leave `pr` out.
 
     C=org.apache.spark.sql.VarkaTwoWordSpikeBenchmark
     opts="-XX:CompileCommand=dontinline,$C::loop* -XX:CompileCommand=inline,$C::body*"
-    run() { gh workflow run benchmark.yml -R vecbricks/varka --ref master -f pr=2652 \
+    run() { gh workflow run benchmark.yml -R vecbricks/varka --ref master -f pr=$N \
       -f class=VarkaTwoWordSpikeBenchmark -f create-commit=false -f generate-tpcds=false "$@"; }
     run -f expected-cpu="AMD EPYC 7763" -f extra-java-options="-XX:MaxVectorSize=16 $opts"
     run -f runner=ubuntu-24.04-arm -f expected-cpu=Neoverse-N2 -f extra-java-options="$opts"
@@ -173,7 +174,8 @@ all; 3 of 26 draws in the last days of December were a 7763 (`skills/benchmarkin
 Row(ns)` has one decimal, too few for a loop of about a nanosecond a row. `T` is the fastest scalar
 loop of the operation, `S` for ADD and the faster of `S` and `S_BITS` for LT. The ratio is `T` over
 the form's time. W is 1.3 or more, L is 1/1.3 or less, = is between, and a ratio from 1.24 to 1.37
-or from 0.73 to 0.81 is run again first.
+or from 0.73 to 0.81 is run again first. The run times `S` twice: `T` is from the section of the
+five forms, and `REARRANGE` is read against the `S` of its own section.
 
 | ADD | calls left in Java | bytes a row, most | counts | 4,096 rows | ratio | W = L | 4,194,304 rows | ratio | W = L |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
@@ -198,11 +200,12 @@ or from 0.73 to 0.81 is run again first.
 | step | rule | reading |
 | :--- | :--- | :--- |
 | 0. Is the check sound? | `REARRANGE` shows calls left in Java in both; if not, there is no verdict | |
-| 1. Which forms count? | no such call, and at most one byte a row, in both operations | |
-| 2. The load that wins | of those, the least ADD and LT together at 4,096 rows | |
-| 3a. Worth a row | it has a W at both sizes of one operation and no L | |
-| 3b. The two-lane decline stays | it has an L, or no form counts | |
-| 3c. Level | anything else: a scalar body is the candidate (6.1) | |
+| 1. Did every loop settle? | no line `NOT SETTLED`; a loop that has one, a scalar one too, is run again before a ratio of it is written | |
+| 2. Which forms count? | no such call, and at most one byte a row, in both operations | |
+| 3. The load that wins | of those, the least ADD and LT together at 4,096 rows | |
+| 4a. Worth a row | it has a W at both sizes of one operation and no L | |
+| 4b. The two-lane decline stays | it has an L, or no form counts | |
+| 4c. Level | anything else: a scalar body is the candidate (6.1) | |
 
 The other two runs give no verdict. Arm scores prediction 7 and 256 bits prediction 8; at 256 bits
 `LANE`, `INSERT` and `BCAST` do not exist.

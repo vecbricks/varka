@@ -120,17 +120,23 @@ None. The branches were never compiled: only the run does that.
 
 ## 6. The measurement
 
-After the four branches are pushed to the fork (the base must be in the same repository), from any
-directory:
+Six jobs: the pair twice at each width, as the row asks, and an A/A pair at each, whose spread is
+the band of 6.2. They can run side by side. Only the two head branches are pushed, since each holds
+its base. On the fork, as row 809's pairs were run:
 
     run() { gh workflow run benchmark.yml -R MaxGekk/spark --ref "$1" -f pair=true -f base="$2" \
       -f class=VarkaDayGuardBenchmark -f rounds=5 -f expected-cpu="AMD EPYC 7763" \
       -f generate-tpcds=false -f create-commit=false; }
-    run scratch-874-guard 11c5ff1e9e8ed1d4f7950ae839ba041f555c8ff3
-    run scratch-874-guard-128 2e9df5d260f9d503ee692d1419bbd1210c2dd533
+    for i in 1 2; do
+      run scratch-874-guard 11c5ff1e9e8ed1d4f7950ae839ba041f555c8ff3
+      run scratch-874-guard-128 2e9df5d260f9d503ee692d1419bbd1210c2dd533
+    done
+    run scratch-874-guard HEAD
+    run scratch-874-guard-128 HEAD
 
-- **Twice each**, as the row asks: four jobs, which can run side by side. Two more with
-  `-f base=HEAD` read the class's own spread, and are needed only if a shape passes its bound.
+On vecbricks/varka a head needs a pull request, a draft never to be merged: `-R vecbricks/varka
+--ref master -f pr=<n>` in place of the repository and the `--ref` above.
+
 - **Time**: about 70 minutes a job, estimated. Row 809's pairs took 81 minutes for three rounds: 11
   to compile each side and 9 for each later side, over 46 rows. This class has 10 and should take
   about 4. Five rounds stop after three if every row is within 3%.
@@ -154,20 +160,22 @@ Times come from the column `Rate(M/s)`: the file prints milliseconds whole.
 | `date_add(d, i)` | 5 ms | 10 ms | three operations, a compare, and the validity as a mask: about 15 instructions a lane group |
 | `dayofweek(d)`, and every row path | 0 | 0 | the same code on both sides |
 
-The first two lines are at or under what a pair can see, since a change within 3% is a pair's noise.
-So the pair can bound the cost of the min and max. It cannot measure it.
+The first two lines are at or under what a pair is likely to see: row 812's reading above has a best
+of 26 ms, an average of 29 and a deviation of 4. So the pair can bound the cost of the min and max,
+and is not likely to measure it. They are a cycle a lane group at the ratio of about 1.4 by which
+row 379 missed for this same check (`dev/varka_calibration.py`), in whole milliseconds.
 
 ### 6.2 The rule that decides
 
+The **band** of a row is the larger of 3% and what the A/A pair of its width moves it by median.
+
 1. **The run counts** if the trees differ as in 3.2, `MaxVectorSize` is 32 or 16 as meant, and
-   `dayofweek(d)` and each row path move by under 3% by median. Otherwise it is run again.
-2. **A shape is within its prediction** if its difference is at most the table's, or within 3%. The
-   job's own verdict, 10% by median and by best, is not the rule.
-3. **The check is to blame** for a shape if it is past its prediction in both runs of a width and
-   every JVM of the head is slower than every JVM of the base. Then section 6.3.
-4. **Past it otherwise**, in one run alone or in both with JVMs that overlap: an A/A pair of the
-   class at that width. The larger of its spread and the prediction is the bound. Past that in both
-   runs, the check is to blame as in 3; else the shape is within it.
+   `dayofweek(d)` and each row path stay within their bands. A control past its band: one more run,
+   and if it is past again, what it moved is the band of every row.
+2. **A shape is within its prediction** if its difference is at most the table's or within its band.
+   The job's own verdict, 10% by median and by best, is not the rule.
+3. **The check is to blame** for a shape that is past both in both runs of a width. Then 6.3.
+4. **Past them in one run of the two**: a third run of that width decides.
 5. All four shapes within it at both widths: the row is done.
 
 ### 6.3 The fix, if the check is to blame
@@ -176,10 +184,11 @@ Row 689's guard without a mask (branch `varka-689m-maskless-guards`, dfadbbbc635
 as it stands**. `Analysis.guardsBySign` takes a guard of a long in a kernel driven at the long lane,
 and these kernels run at the int lane. What is left for each:
 
-- **A literal shift, and `year`**: the check has no mask to lose. Either one accumulator in place of
-  two, since `date_add(d, 3)` can leave `INT` at the top alone; or the cache's own least and
-  greatest date of a batch, which row 379 recorded and did not build (`m7/VARKA-379.md` 11.2, item
-  3b).
+- **A literal shift**: the check has no mask to lose. Either one accumulator in place of two, since
+  `date_add(d, 3)` can leave `INT` at the top alone; or the cache's own least and greatest date of a
+  batch, which row 379 recorded and did not build (`m7/VARKA-379.md` 11.2, item 3b).
+- **`year(date_add(d, i))`**: the cache's dates alone. It needs both ends, since the offset is a
+  column: day -2147483648 moved by -2147483648 wraps to day 0, which the field's own guard passes.
 - **`date_add(d, i)`**: the same idea at the int lane. The word `(d ^ r) & (i ^ r)` is negative
   where the sum overflows; it is ORed into an int vector and compared once after the loop. It needs
   `guardsBySign` for an int kernel, the spared null lanes (`word & -(validity & bit i)`), and
@@ -197,13 +206,13 @@ Each keeps every answer and raise of row 809.
 
 ## 8. Sequencing
 
-The four scratch branches pushed, the four jobs, then section 9 and the files under `results/`.
+The two head branches pushed, the six jobs, then section 9 and the files under `results/`.
 
 ## 9. Outcome
 
 *Open: nothing has run.*
 
-**Recommended: run it**, at low priority. It costs four jobs and no more work, and nothing waits for
+**Recommended: run it**, at low priority. It costs six jobs and no more work, and nothing waits for
 it: the row does not hold the milestone's close. The likely result, by 2.3, is that the literal
 shifts and `year` are within their predictions and the row closes with no change of code. The
 checked sum of `date_add(d, i)` is the one shape whose cost the pair may see and a change could
