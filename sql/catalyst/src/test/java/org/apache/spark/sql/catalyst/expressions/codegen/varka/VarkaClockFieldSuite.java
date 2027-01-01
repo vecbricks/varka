@@ -174,8 +174,9 @@ public final class VarkaClockFieldSuite {
         }
         assertEquals(0, VarkaEmitterTestSupport.invocationCount(bytes, "loopDense0",
             "jdk.incubator.vector.VectorMask", List.of()), where);
-        // The count leaves every broadcast out, and the lowering has one.
-        assertEquals(VarkaClockLowering.laneCalls(turn) - 1, calls, where);
+        // The count leaves every broadcast out: one for each product of longs.
+        int products = turn.anyLong() ? 2 : 1;
+        assertEquals(VarkaClockLowering.laneCalls(turn) - products, calls, where);
       }
     }
   }
