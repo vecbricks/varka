@@ -285,17 +285,21 @@ place (3.6).
 | type | accepted at first | the arithmetic | then |
 | :--- | :--- | :--- | :--- |
 | `DATE` | `yyyy-MM-dd`, 10 bytes | digits to fields, fields to days | the check of the day in its month |
-| `TIMESTAMP_NTZ` | `yyyy-MM-dd HH:mm:ss`, space or `T`; then a fraction of 3 or 6 digits | the same, more words | |
+| `TIMESTAMP_NTZ` | `yyyy-MM-dd HH:mm:ss`, space or `T`; then a fraction of 1 to 6 digits | the same, more words | |
 | `TIMESTAMP` | the same, in the session's zone; then a `Z` at the end | the same | milestone 9's kernel from local time to an instant |
-| `TIME` | `HH:mm:ss`, then a fraction of 3 or 6 digits | the same | the fraction is cut to the precision of the type, as Spark does |
+| `TIME` | `HH:mm:ss`, then a fraction of 1 to 6 digits | the same | the fraction is cut to the precision of the type, as Spark does |
 | integers | a sign and up to 18 digits | pairs, fours, eights of digits in one long | the range of the type |
 | `DECIMAL(p <= 18, s)` | a sign, at most `p - s` digits before the point, zeros in front not counted, and at most `s` after it | the digits without the point, times a power of ten | nothing: the digits are bounded first |
 | `DOUBLE`, `FLOAT` | a sign, up to 18 digits with a point, no exponent | digits and scale as for a decimal, then row 366's, in its arm for the type | |
-| `BOOLEAN` | the ten words in lower case | a compare of one word and a length | |
+| `BOOLEAN` | the ten words, in either case | a compare of one word and a length | |
 
 - **The machine chooses the form.** At 512 bits `lanes`. At 128 bits `lanes` on x86, where it was
   1.3 times faster, and `words`, one text at a time, on Arm, where it was not. At 256 bits a run
   decides.
+- *Corrected on 1 January 2027 by the plans of rows E and F:* Spark cuts the zeros at the end of a
+  fraction, so 3 or 6 digits alone would leave a tenth of its own texts odd; and `True` and `TRUE`
+  cost one operation more. The step from a local time to an instant chooses its form by the range
+  of the batch, which is measured today before a text is read; row E changes that.
 - **A double is right by the last bit or it is odd.** Up to 18 digits is row 366's domain. It takes
   the scale as a constant of the kernel, and in a text every row has its own. So the power of ten
   comes from a table by the row's scale, 0 to 18, and the proof is made again with that. The
@@ -303,7 +307,8 @@ place (3.6).
   too, and is its fast arm. The sign is set last, on the double, so that `-0.0` keeps it.
 - **A float is rounded once, from the digits**, by row 366's arm for floats and never through a
 double: `'1.00000005960464478'` is `1.0000001` in Spark, and through a double it would be 1. Its
-shortcut is narrower: a whole number up to `2^24` and a power up to `10^10`.
+shortcut is narrower: a whole number up to `2^24` and a power up to `10^10`. *Row H's plan has a
+wider one:* a quotient that is rounded to odd as a double, and then once to a float.
 - **A decimal's digits are bounded before they are multiplied.** `'18'` as `DECIMAL(18,18)` would be
 18 times `10^18`, which overflows a long into a number that looks valid. With at most `p - s` digits
 before the point the product is below `10^18`. A longer text is odd, and Spark says null or raises.
@@ -482,10 +487,10 @@ This document names a row by its letter; the letters and the numbers are:
 | B | 897 | **The load for parsers**: a third and a fourth word in `StringLoadOps`; the trial of a wide read with a shuffle; the missing run at 256 bits | 250 | 400 | part 820a |
 | C | 898 | **One odd row leaves**: the patch; derived inputs wider than an int; the error bitmap as a guard, qualified by `AND`, `OR` and a filter; the give-up; the metric; with a stand-in kernel for dates | 0 | 3,400 | B |
 | D | 899 | **Dates from text**; in the library also the change of its three texts, and the shape of a parser | 950 | 950 | C for the Varka part |
-| E | 900 | **Timestamps and times from text**: seconds, a fraction, `Z` | 900 | 900 | D |
-| F | 901 | **Integers**, with the library's package for numbers; **booleans**, in Varka alone | 800 | 600 | C |
-| G | 902 | **Decimals from text**, up to 18 digits | 400 | 500 | F |
-| H | 903 | **Doubles and floats from text**, exact, the scale a value of the row | 900 | 500 | G, row 366 |
+| E | 900 | **Timestamps and times from text**: seconds, a fraction, `Z` | 950 | 1,550 | D |
+| F | 901 | **Integers**, with the library's package for numbers; **booleans**, in Varka alone | 900 | 1,250 | C |
+| G | 902 | **Decimals from text**, up to 18 digits | 500 | 850 | F |
+| H | 903 | **Doubles and floats from text**, exact, the scale a value of the row | 950 | 950 | G, row 366 |
 | I | 904 | **Reading by pattern**: `to_date`, `to_timestamp`, `to_time`, `to_unix_timestamp` and their forms | 900 | 900 | E |
 | S | 905 | **Trial, then the writer: a column of text as an output**, with the cast of a date as its first user | 600 | 900 | A; D's shape of the library; `Offsets` of row 856 |
 | T | 906 | **Timestamps and times to text** by `CAST`: a changing width; words as a key for row 820 | 600 | 700 | S |
@@ -496,10 +501,10 @@ This document names a row by its letter; the letters and the numbers are:
 
 <!-- varka-task-table -->
 
-Together 7,800 lines in the library and 12,850 in Varka, 20,650 in all. By direction: reading (B to
-I and V) is 5,500 and 8,650; writing (S to U) is 1,800 and 2,300; the rest (A, Q, R) 500 and 1,900.
-The sizes of A to D are those of their plans, and the others are first counts.
-The price of "the library first" is the 7,800 lines there: it is real work, though part of it, the
+Together 8,100 lines in the library and 14,950 in Varka, 23,050 in all. By direction: reading (B to
+I and V) is 5,800 and 10,750; writing (S to U) is 1,800 and 2,300; the rest (A, Q, R) 500 and 1,900.
+The sizes of A to H are those of their plans, and the others are first counts.
+The price of "the library first" is the 8,100 lines there: it is real work, though part of it, the
 arithmetic and its proof, would otherwise be written in Varka.
 
 **The questions, the predictions and the stops:**
@@ -520,8 +525,9 @@ arithmetic and its proof, would otherwise be written in Varka.
 - **D. Is a date three times faster in a query at 512 bits?** *Prediction:* the cast takes under 3
   ns a row there, load and nulls included, and the query at least halves. At 256 bits it "is
   faster". *Stop:* a width where the query is not faster keeps the row path.
-- **E. The same for 8 to 27 bytes.** *Prediction:* the local time to an instant costs more than the
-  parse. *Stop:* as D. A fraction or a `Z` that no query of row A needs is not built.
+- **E. The same for 8 to 26 bytes.** *Prediction:* the local time to an instant costs less than the
+  parse; this plan first said more, and the library's own runs say less (`VARKA-900.md` 6.1).
+  *Stop:* as D. A fraction or a `Z` that no query of row A needs is not built.
 - **F. Do digits of changing length still pay?** The shift by the length is the new cost.
   *Prediction:* 512 bits yes, 256 bits no clear winner between `lanes` and `words`. *Stop:* as D.
 - **G. Is a decimal an integer with a point?** *Prediction:* at most 1.5 times row F's kernel.

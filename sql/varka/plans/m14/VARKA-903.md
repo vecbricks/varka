@@ -1,0 +1,244 @@
+# VARKA-903: Doubles and floats from text
+
+*Planned on 1 January 2027. Varka was read at `a13b96683dc`, whose code is that of `7ce4e0dafcf` and
+not on `master` yet, vechrono at `b0df0f2` on its `main`. Nothing was compiled or run in Java for
+this plan; section 2 has what was checked in Python.*
+
+`CG` is `sql/catalyst/src/main/java/org/apache/spark/sql/catalyst/expressions/codegen`, `LN` the
+folder `src/main/java/io/github/vecbricks/vechrono/numbers` of `vecbricks/vechrono`, which row 901
+makes. *Odd*, *accepted* and *marked* are the words of `PLAN.md` and `VARKA-898.md`. `RN` is the
+nearest double, or float, with the even one of two that are equally near.
+
+## 1. Where this came from
+
+Row H of `PLAN.md`: its 3.4 has the kernel and the rule "right by the last bit or odd", and 6.2 the
+proofs. The digits and the scale are row 902's. The rounding is row 366's (`../m9/VARKA-366.md`),
+which milestone 10 builds for a cast of decimals.
+
+**Done when** the casts of a text to `DOUBLE` and `FLOAT` give Spark's bits for every accepted text,
+shown by a proof and by the night's run; the algorithm was merged in vechrono first; and row 896's
+bar is met at 512 bits, or section 9 says why not. **If the accepted list cannot be shown exact, the
+row is withdrawn.** There is no option for an inexact one.
+
+## 2. The admission check, done
+
+1. **Spark uses the JDK.** `Double.parseDouble` and `Float.parseFloat` of the whole text, and
+   `Cast.processFloatingPointSpecialLiterals` for `inf`, `nan` and their kin when those throw
+   (`CastUtils.java`, `stringToDoubleExact`; `Cast.scala:1963` and :1988). `TRY_CAST` is the cast
+   without ANSI (`Cast.scala:2182`).
+2. **The JDK takes much that we do not**: exponents, blanks around, `1d`, `1f`, `0x1p3`, `NaN`. All
+   are odd. `Double.toString` writes an exponent from 10 million on and below 0.001, so **a column
+   of large doubles that Spark itself wrote is odd as a whole**, and row 898's giving up holds it at
+   the row path's speed. Section 9 reports the share in row 896's files; an exponent would be a row
+   of its own.
+3. **The domain is row 366's.** An accepted text is `u / 10^f`, with `u < 10^18` and `f` from 0 to
+   18. Not zero, it is at least `10^-18` and below `10^18`: no subnormal, no overflow.
+4. **The JDK promises the nearest.** The Javadoc of `Double.valueOf(String)` and its twin for floats
+   says that the exact value is rounded once, by the rule of IEEE 754. So `RN` is the target, and
+   `BigDecimal` is a second oracle (`VARKA-366.md` 0, item 2).
+5. **Row 366 cannot be used as it is.** It is a tree of nodes in a generated kernel, with the scale
+   a constant: the two words of its table are constants of a product that C2 sees as 32-bit halves,
+   and the step for ties is left out at compile time where the scale has none. Here the scale is a
+   value of the row, and the code is a pre-pass with no nodes. What carries over is the algorithm,
+   the table, the two-test rule for ties, its proof and its twin in plain longs.
+6. **State of row 366**: planned for milestone 10. Its nodes, a proof "at every 64-bit scale" and a
+   fuzzer are local branches (`varka-366a1-nodes`, `varka-366a2-proof`, `varka-366a3-fuzz`), and
+   none is merged.
+7. **The arithmetic was tried in Python**, with 200,000 texts each for doubles and floats, drawn
+   three ways: any text, doubles on and beside the middle of two, and floats beside the middle of
+   two. 0 differences from the exact value rounded once. The exact arm took the second product
+   118,788 times and the step for ties 19,927 times. Five faults planted in the rounding were all
+   found; one of them, the tie without its second test, by 2 texts of 20,000
+   (`results/number-text-check.txt`).
+
+## 3. The design
+
+### 3.1 Two arms
+
+**Accepted**: row 902's texts, without the limits of a type: a sign or none, 1 to 18 digits, at most
+one point. So `u`, `f` and the sign come from row 902's calculation.
+
+**The quotient, in lanes**, for `u <= 2^53`. That is every text of 15 digits and most of 16:
+
+- `DOUBLE`: `q = (double) u / 10^f`. Both operands are exact, `10^18` too, since `5^18 < 2^53`. So
+  it is one rounding, and right.
+- `FLOAT`: the same `q`, then `r = fma(-q, 10^f, u)`, which is exact. If `r` is not 0 and the last
+  bit of `q` is 0, `q` moves one step toward the side of `r`. That is `u / 10^f` **rounded to odd**.
+  Then one conversion to `FLOAT`. Rounding to odd at 53 bits and then to the nearest at 24 is one
+  right rounding (`VARKA-366.md` 2.2). `PLAN.md` 3.4 forbids the way through a double, and means a
+  double that was rounded to the nearest.
+
+The powers come from a table of 19 doubles by `f`, as in `VARKA-902.md` 3.2, with its two forms.
+
+**The exact arm, one row at a time**, for `u > 2^53`: row 366's steps in plain longs, with
+`Math.unsignedMultiplyHigh`. The table has two longs for each `f` from 1 to 18, rounded up. With `f`
+of 0 it is the conversion of a long, which rounds once. For `FLOAT` the result is rounded to odd at
+53 bits and then narrowed. The block's mask says which rows need it, and a loop walks its bits.
+
+*Why not in lanes?* Two full products of 64 bits with a factor that differs by lane take
+eight products of halves, a count of zeros, and shifts by lane. The plain form has the product of
+64 bits in the CPU. And it runs only for texts of 16 digits and more. Section 6 has a
+column where all rows are such. If the kernel misses the bar there and the plain arm is over half
+of its time, the lanes are a row of their own.
+
+**The sign is set last**, in the bits of the result, so `-0.0` and `-0` keep it. A zero never goes
+to the exact arm.
+
+### 3.2 The library
+
+In `VNumbers`:
+
+```java
+/** The double of a decimal text, or NaN where the text is reported. */
+public static DoubleVector parseDouble(LongVector word0, LongVector word1, LongVector word2,
+    LongVector length)
+/** The float of the same, as a double that holds it exactly, or NaN. */
+public static DoubleVector parseFloat(..)
+public static double parseDouble(long word0, long word1, long word2, int length)
+public static float parseFloat(..)
+/** Over arrays; returns the count of reported rows. */
+public static int parseDoubles(byte[] bytes, int[] offsets, int rows, double[] values,
+    long[] parsed)
+```
+
+- **`NaN` is the mark** of a reported text, since no accepted text is one. Row 899's `REPORTED`
+  cannot be used: its bits are those of `-0.0`.
+- The vector methods need both arms. The exact one takes lanes out and puts them back, in a branch
+  that a vector with no such row does not enter. `parseDoubles` works by blocks, as Varka does.
+- **The contract**: `Double.parseDouble` and `Float.parseFloat`, bit for bit.
+- **The exact arm is a class of its own**, `LN/ExactRounding.java`, with the paper named in it
+  (Mushtak and Lemire 2023, and Lemire 2021, both in `sql/varka/papers`, CC BY 4.0). No code is
+  copied from any library.
+
+### 3.3 Varka
+
+`CG/varka/DoubleTextLanes.java`, for the targets `DOUBLE` (`TEXT_DOUBLE`) and `FLOAT`
+(`TEXT_FLOAT`), with the exact arm beside it as `ExactRounding`. If milestone 10 has merged row
+366's table in the main tree, that table is used, and not a second one. The patch calls
+`toString`, `parseDouble` or `parseFloat`, and the special literals, as `Cast` does without ANSI.
+
+The result goes into kernels for doubles as a `ColumnRef`. Under ANSI `Unmarked` is above it; a
+marked row holds 1.0.
+
+### 3.4 What is deliberately unchanged
+
+Row 366's kernel and its nodes. Exponents, 19 digits and more, special values: odd. No option trades
+the last bit for speed.
+
+### 3.5 Registered op counts
+
+No emitted node is new.
+
+## 4. Files
+
+| file | what | part |
+|---|---|---|
+| library: `LN/ExactRounding.java`, `LN/DoubleText.java`, `LN/VNumbers.java`, `README.md`, `CHANGELOG.md`; `ExactRoundingTest`, `DoubleTextTest`, faults, `dev/mutants.txt` | 3.1, 3.2 | L1, L2 |
+| library: `src/jmh` `ParseNumberBenchmark`, `bench/results` | section 6 | L2 |
+| `CG/varka/DoubleTextLanes.java`, `ExactRounding.java`, `TextLanes.java`, `TextPatches.java`, `CG/VarkaTextCompiler.java` | 3.3 | a |
+| `sql/varka/proofs/double_text.smt2` and its line in the README there | section 5 | a |
+| `sql/core` tests: sections of `VarkaTextCastBenchmark`, results, the constants a width | section 6 | b |
+
+**Lists kept by hand**: as in `VARKA-899.md` 4, with `double` and `float` over `STRING`.
+
+## 5. Tests, and what each is for
+
+In the library, against `parseDouble`, `parseFloat` and `BigDecimal`:
+
+- **Each `u` below `2^24` with each `f`**, 19 times 16.8 million, at night; every 64th in the normal
+  run.
+- **The middles**: for doubles each `f` of 0 to 2 where 18 digits can hold one, and for floats each
+  `f` to 15, the exact middle and one unit to each side. `2^53`, and one to each side, where the
+  arms meet. *Fails if the quotient is taken for a `u` that no double holds.*
+- **The two arms agree** where both are right: `u` from `2^50` to `2^53`.
+- **The table** is made again from `BigInteger` and compared.
+- **`-0`, `-0.0`, `+0`, `.0`** by their bits.
+- **Counts that must not be 0**: rows that took the quotient, the exact arm, its second product, the
+  step for ties, and a move to odd. *Each test of drawn texts fails if one of them is 0.*
+- **Planted faults**: the five of section 2, item 7.
+
+In Varka:
+
+- **`DoubleTextLanesSuite`** (a; twin at 128 bits): the same counts, against Spark's path without
+  ANSI, compared by bits. Blocks with none, one and 64 rows for the exact arm.
+- **Rows of `VarkaNumberFromTextSuite`** (a): the three modes; `'1.00000005960464478'` as `FLOAT`,
+  which is `1.0000001`; `-0.0`; the odd texts of item 2; an output, a filter, `CASE`, and `max` and
+  `sum` over a subquery. Each query has its Varka node and the count of batches that went back.
+  *The `FLOAT` fails if the double was rounded to the nearest.*
+- **The proof**: row 366's, by its scales 1 to 18, and the table's index. New in `double_text.smt2`:
+  that `r` is exact and has the right sign for `u <= 2^53`, and that the move gives the odd one of
+  the two neighbours. *Planted fault*: the move away from `r`.
+- **The night's run** in `varka-fuzz.yml`'s manner: 20 minutes of drawn texts a type, with the
+  counts above.
+
+## 6. The measurement
+
+**In the library**: `ParseNumberBenchmark` with doubles of 4 to 10, of 15 and of 17 digits, and
+floats of 4 to 7; `Double.parseDouble` over a `String`, `words` and `lanes`; the three widths and
+Arm.
+
+**In Varka**: sections of `VarkaTextCastBenchmark` (898f), which asserts the plan of each arm; the
+rules of a run are `VARKA-898.md` 6's. Arms: row path, `LANES`, `WORDS`. `v` is the cast, in
+`SELECT max(v) FROM (SELECT .. AS v FROM t)`.
+
+| section | the cast, the odd texts | odd rows |
+| :--- | :--- | :--- |
+| `DOUBLE`, 1 to 15 digits, row 896's `sx` | `CAST` under ANSI; `1.5e2` | 0, 1, 10% |
+| the same | `TRY_CAST`; half that, half `hello` | 1, 100% |
+| `DOUBLE`, 17 digits, all for the exact arm | `CAST` under ANSI | 0 |
+| `FLOAT`, 1 to 7 digits | `CAST` under ANSI | 0 |
+| `s <> '' AND CAST(s AS DOUBLE) > 0` | `CAST` under ANSI; a tenth of the texts empty | 0 |
+
+**The rules**, for each width: those of `VARKA-899.md` 6, with the first section for rule 1. A form
+is not turned on where the section of 17 digits "loses".
+
+### 6.1 Predictions, registered before the run
+
+1. Prices and measures do not reach the exact arm (`PLAN.md` section 4, H): it runs on no row of the
+   first section.
+2. The division is the largest single cost at 512 bits. The kernel takes 1.3 to 1.8 times row 902's.
+3. The exact arm takes 5 to 10 ns a row. The section of 17 digits is still faster than the row path,
+   where the JDK leaves its own short way.
+4. Floats cost within 1.3 times of doubles.
+5. At 128 bits `WORDS` is chosen.
+
+## 7. Risks
+
+1. *From a long to a double in lanes.* AVX2 has no instruction for it. `u` is at most `2^53`, so two
+   halves and two constants give it exactly: the well-known way, and a `fma` is not needed. C2's own
+   conversion may fall back to one lane at a time there. The run at 256 bits tells.
+2. *`fma` without the instruction* is `BigDecimal` in Java, a thousand times slower. All CPUs of
+   `m12/PLAN.md` 6.1 have it. The constant for a machine without it is none for `FLOAT`.
+3. *Row 366 is not built*: none of milestone 10's targets needs it (its row file says so). Then this
+   row is not blocked. The exact arm is written here first, from the papers, and the proof on 366's
+   branch is finished in 903a, as a pull request of its own before it.
+4. *A rounding fault that 200,000 texts do not show.* One planted fault was found by 2 texts of
+   20,000. So the middles are made on purpose, and the proof has to stand before 903a merges.
+
+## 8. Sequencing
+
+L1 and L2 after row 902's L; 903a after 902a and L2; 903b last. If time is short, this is the second
+row to be cut (`PLAN.md` section 5).
+
+**Check again before you start:**
+
+- row 366: merged or not, where its table and its twin in plain longs are, and what its proof holds
+  fixed;
+- `VARKA-902.md` section 9: how the scale is given, and whether `ONE_SCALE` was built;
+- `VARKA-896.md` section 9: the share of doubles and its bar;
+- the JDK in use: a fault of `parseDouble` that was fixed, or a new one;
+- `CastUtils.stringToDoubleExact` and the special literals.
+
+| part | title | lines |
+| :--- | :--- | ---: |
+| L1 | `[VECHRONO-<issue>] Round a decimal to the nearest double or float`: the exact arm, its table, the quotient one at a time, tests, faults | 500 |
+| L2 | `[VECHRONO-<issue>] Read doubles and floats from text, eight at once`: the vector methods, the arrays, mutants, benchmark and results | 450 |
+| 903a | `[VARKA-903] Cast text to doubles and floats in a kernel`, branch `varka-903a-doubles`: 280 of code, 350 of tests, 70 of the proof | 700 |
+| 903b | `[VARKA-903] Choose how each machine reads doubles`, branch `varka-903b-forms`: the sections, the runs, the constants, section 9 | 250 |
+
+Commands: `build/sbt 'catalyst/testOnly *TextLanes*'`, then `build/sbt 'sql/testOnly
+*VarkaNumberFromText*'`; `dev/varka_regen_generated.sh --all`.
+
+## 9. Outcome
+
+Not started.
