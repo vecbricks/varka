@@ -31,6 +31,12 @@ because C2 stops inlining at 18,000 nodes. They are retaken from fixed loops. Th
 of them, and section 5 says of each part whether it waits for the new ones. Sixteen parts of twenty
 do not.
 
+*1 January 2027:* the readings are in (`VARKA-662-PARTS.md` 11). Spark's parts are the default of
+every class, so `AUTO` stays `PARTS` at every width. Part r is dropped: the `r2` line is empty. Part
+s has the comparison, the choice, the second, the truncation and the chain at 128 bits, and the
+microseconds alone at 512. The narrow choice is a tie, so 5.5's follow-up falls. Parts k and l have
+no default to win; the rule's order is R3, then R4, and the times favour R4.
+
 ## 2. The admission check, done
 
 Read in this checkout. Nothing was run on a JVM; what only a JVM can say is in 2.5.

@@ -171,12 +171,14 @@ FULL = re.compile(
 # fan-out's cards, plans and ledger are read by `dev/varka_fanout.py` alone, in the docs job. A
 # post's figure is a script and the drawing it writes: `VarkaMethodNamesSuite` reads two of the
 # scripts for the names of methods, which no configuration changes either. The step budget, the
-# never-slower list and the nanosecond forms' cost table are read by one tool each, no suite.
+# never-slower list and the nanosecond forms' cost table are read by one tool each, and what
+# its rule says of the table by none. No suite reads any.
 NONE = re.compile(
     r"\.md$|^docs/|^dev/|^\.github/|^sql/varka/plans/m\d+/fanout/"
     r"|^sql/varka/plans/figures/(fig[^/]+\.py|svg/fig[^/]+\.svg)$"
     r"|^sql/varka/ci/(step-budget|never-slower)\.tsv$"
     r"|^sql/varka/plans/m9/results/VARKA-662/nanos_representation_costs\.tsv$"
+    r"|^sql/varka/plans/m9/results/VARKA-662-rule\.txt$"
 )
 # Benchmark-only code and its results: the `sql/varka/bench` module and the engine's JMH sources
 # and results, a benchmark class under any `src/test`, and a `benchmarks/` results file. No bin
@@ -1601,6 +1603,7 @@ class KindSelfTest(unittest.TestCase):
         # The nanosecond forms' cost table is one tool's; another table beside it is anybody's.
         costs = "sql/varka/plans/m9/results/VARKA-662/nanos_representation_costs.tsv"
         self.assertEqual(kind([costs]), "none")
+        self.assertEqual(kind(["sql/varka/plans/m9/results/VARKA-662-rule.txt"]), "none")
         self.assertEqual(kind([costs.replace("costs", "times")]), "full")
         self.assertEqual(kind(paths + ["a.md"]), "none")
         # With a suite the changed stage runs; deleting a benchmark needs nothing either.

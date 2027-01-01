@@ -2402,7 +2402,8 @@ process by pattern; use `git stash`.
 
 *1 January 2027:* the outcome is written in `VARKA-662-PARTS.md` section 11. Built so far: the loops
 in vechrono (662a, 662b), the proofs of the conversions and guards (662d, its 6.3), and the tool of
-the cost table (662e, its 6.4). What follows is the first writing's.
+the cost table (662e, its 6.4), then the readings and the table. What follows is the first
+writing's.
 
 To be written as the parts merge. Part P4 writes **the pilot's report** (5.5) and its line
 `go` or `stop: <the loops and the calls>`. Part S3 lists the files, the loops whose intrinsic
