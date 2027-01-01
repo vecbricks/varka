@@ -202,9 +202,9 @@ and would not notice. Tried under both solvers: `sat`.
 **Two rules that were looked at and are not built**: `D[b](D[a](x)) = D[a*b](x)` for positive `a`,
 `b` whose product fits, and `x - D[c](x) * c = x` for `x` in 0 .. c-1. Both are right for division
 towards zero. By its text no expression of `coverage.json` divides a quotient again or takes a
-remainder of a value known to be that small, and the first needs a side entry worked out from two matched ones,
-which `Entry` is not. 849a counts both patterns over K1, K3 and K4 with `Matcher.search` and prints
-the numbers; one over 0 is a row of its own.
+remainder of a value known to be that small, and the first needs a side entry worked out from two
+matched ones, which `Entry` is not. 849a counts both patterns over K1, K3 and K4 with
+`Matcher.search` and prints the numbers; one over 0 is a row of its own.
 
 ### 3.3 849b: a field of a truncated date
 
