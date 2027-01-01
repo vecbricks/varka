@@ -675,15 +675,16 @@ What goes to the row engine:
   * `time_from_micros`, `time_from_millis`, a `TIME` plus an interval, `hour` of a `TIME` plus a
     number, and `time_to_millis` cast to `INT`;
   * over a `TIMESTAMP_NTZ`, minus a `YEAR TO MONTH` interval column, `timestampadd` of a count
-    column by `YEAR` or `QUARTER`, or by `MONTH` where the count is a `BIGINT`, and without AVX512DQ
+    column by `YEAR` or `QUARTER`, or by `MONTH` where the count is no `INT`, and without AVX512DQ
     `time_bucket` by months, by a width that neither divides a day nor is whole days, and by a day
     from an origin with a time of day;
   * `timestampdiff` by `HOUR`, `MONTH`, `QUARTER` or `YEAR` between a `TIMESTAMP` column and a
     literal, in a zone whose offset changes.
 
   The JVM compiles no mask of two 64-bit lanes, and these kernels need one. An entry that also holds
-  `ntz + dt`, `ntz - ntz2` or `timestampadd` by a day or a shorter unit fuses, since the row engine
-  is slower there. `EXPLAIN` gives the reason for each entry left to the row engine.
+  `ntz + dt`, `ntz - ntz2`, `timestampadd` by a week or a shorter unit, `time_trunc`, `time_diff` or
+  `time_to_seconds` fuses, since the row engine is slower there. So does one that also reads the
+  session time zone, but for `timestampdiff`. `EXPLAIN` gives the reason for each entry left out.
 * On the same hosts, `%`, `mod`, `pmod` and `try_mod` of two `DOUBLE` or `FLOAT` values, `factorial`,
   `asinh` and `acosh`, for the same reason.
 * A field in a zone whose rules Varka's own copy of them does not reproduce. No zone of the JDK's

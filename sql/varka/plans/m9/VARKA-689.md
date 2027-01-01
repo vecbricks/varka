@@ -301,11 +301,8 @@ projection of `coverage.json` at 128 bits on an EPYC 7763, each under a `count` 
 columns with one row in ten null (run 53061248870, `VARKA-680.md` 9). That master had neither the
 block writer of row 871 nor the division with no mask, `HALF_FIRST`, that is the default of two
 lanes now. With both taken off its times, 48 date, time and interval projections are still slower
-because of the kernel itself. Decision 15 has them declined in this milestone and made faster in
-milestone 10.
-
-**Why they are slow.** C2 compiles no mask of two 64-bit lanes on x86, so each runs as a Java loop
-that allocates.
+because of the kernel itself: C2 compiles no mask of two 64-bit lanes on x86. Decision 15 has them
+declined in this milestone and made faster in milestone 10.
 
 | what the kernel holds | timed | which |
 | :--- | ---: | :--- |
@@ -320,18 +317,18 @@ default on x86 at two long lanes and nowhere else. `VarkaTwoLaneFormsSuite` hold
 constants, each to one alone. A form that a later run finds ahead fuses again when its constant and
 its line there are deleted. What the rule leaves alone:
 
-- **An entry with `ntz + dt`, `ntz - ntz2`, `timestampadd` by a day or less, `time_trunc`,
+- **An entry with `ntz + dt`, `ntz - ntz2`, `timestampadd` by a week or less, `time_trunc`,
   `time_diff` or `time_to_seconds` in it.** They hold masks too and win, since Spark's own function
   costs more than the loops, and one entry is one kernel.
 - **Choices, hashes and calendar fields.** 34 choices and hashes of dates and times lose by less,
   and mostly under `max` alone; the owner keeps them, on the gate's list. `year(ntz)` and its kin
   wait for the gate's next run.
-- **Buckets where AVX512DQ is there.** They were timed ahead of the row path with it (VARKA-790).
 - **`timestampdiff` from a literal in a zone of one offset,** which no run timed. In a zone with
-  changes four units are refused. They are forms of this table and not conversions of 4.9, whose
-  record counts steps.
+  changes four units are refused.
 - **The guards that LEGACY does not have:** of `hour(t) + 1`, `CAST(time_to_millis(t) AS INT)`, and
   `date_add` and `date_sub` by a cast `BIGINT`. The gate times ANSI, and there they are refused.
+- **An entry that reads the session time zone** keeps its kernel whatever unzoned form is in it. The
+  forms were timed without one, and `VarkaZoneCompiler` declines the conversions that lose.
 - **Siblings that no run timed:** `dt / -1`, `time_from_seconds`, `hour(t) - 1`, `d - dtd` and
   `CAST(dt AS TINYINT)` fuse, though most hold the same mask.
 
@@ -342,14 +339,12 @@ reads a field is `hour(t) + 1`, and `hour` of a `TIME` keeps its division.
 has the others. The gate's list lacks it, as its row reads Los Angeles. Run 53084804809 timed 58.6
 ns against the row path's 53.3 in UTC and 82.2 against 50.3 with nulls, and at +01:00 112.6 against
 49.6 and 179.0 against 48.1. `HALF_FIRST`, which came later, cures its division and leaves its
-checked sums, one in UTC and three at +01:00. `hour(ts)` at +01:00, a division and one guard, took
-47.3 and 54.2 ns with that default, and 66.8 and 68.7 with nulls. So only UTC without nulls may be
-level now. To measure: the sections `date_trunc('DAY', ts)` of
+checked sums, one in UTC and three at +01:00, so only UTC without nulls may be level now, by
+`hour(ts)` at +01:00, which has one guard. To measure: the sections `date_trunc('DAY', ts)` of
 `VarkaTimestampZoneFunctionsBaselineBenchmark` at 128 bits with the refusal off.
 
 **What to measure:** the gate at 128 bits, once with `declineTwoLaneConditions` off and once at the
-default. A form that is ahead with it off under both consumers leaves the table. At the default no
-date, time or interval projection may be slow but those on the gate's list.
+default. A form that is ahead with it off under both consumers leaves the table.
 
 **Faults planted by hand before the merge,** each with the assertion it must fail:
 

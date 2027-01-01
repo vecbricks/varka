@@ -144,8 +144,8 @@ public final class VarkaTwoLaneFormsSuite {
       "extract(DAY FROM dt)", "extract(HOUR FROM dt)", "extract(MINUTE FROM dt)",
       "try_cast(dt AS TINYINT)", "try_cast(dt AS INT)", "CAST(dtd AS INT)",
       "CAST(i AS INTERVAL HOUR)", "CAST(s1 AS INTERVAL DAY)", "CAST(i AS INTERVAL YEAR)",
-      "date_add(d, 3)", "date_add(d, i)", "date_add(d, hour(t))",
-      "xxhash64(d + CAST(i AS INTERVAL DAY))",
+      "date_add(d, 3)", "date_add(d, i)",
+      "xxhash64(d + CAST(i AS INTERVAL DAY))", "xxhash64(d - CAST(i AS INTERVAL DAY))",
       "datediff(ntz, d)", "hour(t)", "minute(t)", "second(t)", "minute(t) + 1", "hour(ntz) + 1",
       "time_to_micros(t)", "time_to_millis(t)", "CAST(t AS INT)", "CAST(t AS BIGINT)",
       "t - t2", "time_trunc('MINUTE', t)", "CAST(ntz AS TIME(6))",
@@ -204,8 +204,8 @@ public final class VarkaTwoLaneFormsSuite {
   }
 
   @Test
-  @DisplayName("a timed expression declines at two long lanes at every emit level, a bucket where "
-      + "the conversions fall back, and every one fuses where 64-bit masks are instructions")
+  @DisplayName("a timed expression declines at two long lanes with AVX512DQ and without, a bucket "
+      + "only without, and every one fuses where 64-bit masks are instructions")
   void declines() {
     TIMED.forEach((form, expressions) -> {
       for (String sql : expressions) {
@@ -219,6 +219,10 @@ public final class VarkaTwoLaneFormsSuite {
         }
       }
     });
+    // Untimed: Spark widens the count to a BIGINT, whose kernel it is.
+    for (String sql : List.of("timestampadd(MONTH, s1, ntz)", "timestampadd(YEAR, y1, ntz)")) {
+      assertEquals(List.of(VarkaKernelPlan.TWO_LANE_TEMPORAL_REASON), reasons(sql, 2, true), sql);
+    }
   }
 
   @Test
