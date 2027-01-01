@@ -3080,6 +3080,8 @@ below was written before 4.0, so these parts of it were built another way:
 
 - **The pin is 0.2.0**, not 0.1.0. Its pom has no dependency but JUnit and JMH, both for tests, so
   the jar brings no other with it, and nothing in `dev/deps`, `LICENSE` or `NOTICE` lists a test jar.
+  It stays there though 0.3.0 is out: 0.3.0 has no new public method, so there is no case to add, and
+  rule 4 of 5.4 raises the pin with the cases of new forms.
 - **The library's zone data is in seconds** and Varka's in microseconds, so no argument array is
   compared (cases 1 and 3). What is compared is what the arrays mean: each zone's changes and
   offsets from 1800 to 2500, the counts over 400 ranges of instants and of local times, whether there
@@ -4035,4 +4037,23 @@ their own (4.9), and the port's `diff` rule holds.
 
 ## 11. Outcome
 
-*To be written when the row closes.*
+*Written on 1 January 2027. Every clause of **Done when** is met.*
+
+| clause | what meets it |
+| :--- | :--- |
+| the repository builds and tests in its own CI | `CI` of `vecbricks/vechrono`, green on its `main` `80861a3a9` |
+| the every-zone sweep and the benchmarks at each width are in it | `Sweep`, run by `nightly.yml`, green on the same commit (run 52956457213); `bench/results/` has files at 128, 256 and 512 bits |
+| a release is on Maven Central | 0.1.0, 0.2.0 and 0.3.0 |
+| a Varka suite checks a kernel against it in test scope | `VarkaChronoLibrarySuite`, part V1 (5.2), against 0.2.0 |
+
+**What V1 is.** The library is the test oracle and not a dependency of Varka's main code: the row asks
+for test scope, and no kernel calls it (section 1). The suite compares the emitted kernels of the
+three rules and of the table, the batches they refuse, and the changes of every zone of the JVM.
+
+**What GitHub showed.** In the Build's run 53106276344 on the fork, at `7ce4e0dafcf`, the suite ran in
+the job "Varka suites: catalyst 3 of 4" under the default options: 5 tests, none failed or skipped, in
+5.0 s. The sheet registered under 15 s and no kernel that differs from the library; both held. The
+license, dependency and MiMa steps of that run passed with the library on the test classpath.
+
+**What comes after the row.** A later form's cross-check joins the suite with the pin that holds the
+form (5.4, rule 4). The parts of 5.6, but for the fuzz (4.0e), stay outside the row.
