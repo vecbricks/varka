@@ -1261,6 +1261,44 @@ class VarkaDifferentialSuite extends QueryTest with VarkaMaybeThrows with VarkaT
     }
   }
 
+  // varka-session-lint: allow UUID and OBJECT columns beside a fused filter's, which are behind
+  // confs of the session, with the filter's copy of them read through Spark's own vectors
+  test("UUID and OBJECT columns pass through a fused filter and its row fallback") {
+    withBothConf(SQLConf.UUID_TYPE_ENABLED.key, "true") {
+      withBothConf(SQLConf.OBJECT_TYPE_ENABLED.key, "true") {
+        val sessions = Seq(spark, varkaSpark)
+        try {
+          sessions.foreach { session =>
+            session.sql("SELECT CAST(id AS INT) AS i, IF(id % 3 = 0, NULL, " +
+              "CAST('00112233-4455-6677-8899-aabbccddee0' || CAST(id AS STRING) AS UUID)) AS u, " +
+              "object('a', id, 'b', CAST(id AS STRING)) AS o FROM range(0, 10, 1, 1)")
+              .createOrReplaceTempView("varka_uuid_object")
+            session.catalog.cacheTable("varka_uuid_object")
+          }
+          val q = "SELECT i, u, o FROM varka_uuid_object WHERE i > 2 AND i < 8"
+          for (declined <- Seq(false, true)) {
+            VarkaColumnarToRowExec.setDeclineKernelForTesting(declined)
+            try {
+              val rows = varkaSpark.sql(q)
+              assertFused(rows.queryExecution.executedPlan)
+              checkAnswer(rows, spark.sql(q).collect().toSeq)
+              // A projection above takes the filter's batches, not its rows.
+              val above = s"SELECT i + 1 AS j, u, o FROM ($q)"
+              checkAnswer(varkaSpark.sql(above), spark.sql(above).collect().toSeq)
+            } finally {
+              VarkaColumnarToRowExec.setDeclineKernelForTesting(false)
+            }
+          }
+        } finally {
+          sessions.foreach { session =>
+            session.catalog.uncacheTable("varka_uuid_object")
+            session.catalog.dropTempView("varka_uuid_object")
+          }
+        }
+      }
+    }
+  }
+
   // varka-session-lint: allow the filter node's own fields, which only a session plans
   test("a filter over a scan, whose condition is its conjuncts' fold, keeps no whole condition") {
     cacheCseTables()
