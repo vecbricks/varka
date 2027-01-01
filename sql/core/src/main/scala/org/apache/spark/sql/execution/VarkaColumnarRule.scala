@@ -22,7 +22,7 @@ import scala.jdk.OptionConverters._
 
 import org.apache.spark.internal.Logging
 import org.apache.spark.internal.LogKeys.{DESCRIPTION, REASON}
-import org.apache.spark.sql.catalyst.expressions.{Alias, And, Attribute, AttributeSeq, BinaryArithmetic, BinaryComparison, BindReferences, BoundReference, CaseWhen, Coalesce, ConditionalExpression, DivModLike, EquivalentExpressions, Expression, ExpressionEquals, ExprUtils, If, In, InSet, Literal, NamedExpression, Or, PandasMod, Pmod, TryEval, UnaryExpression}
+import org.apache.spark.sql.catalyst.expressions.{Alias, And, Attribute, AttributeSeq, BinaryArithmetic, BinaryComparison, BindReferences, BoundReference, CaseWhen, Coalesce, DivModLike, EquivalentExpressions, Expression, ExpressionEquals, ExprUtils, If, In, InSet, Literal, NamedExpression, Or, PandasMod, Pmod, TryEval, UnaryExpression}
 import org.apache.spark.sql.catalyst.expressions.aggregate.{AggregateExpression, Complete, Count, Partial}
 import org.apache.spark.sql.catalyst.expressions.codegen.{CodegenContext, CodegenFallback, PartialVarkaProjection,
   VarkaExpressionCompiler, VarkaOutputSpec}
@@ -288,7 +288,8 @@ object VarkaColumnarRule extends ColumnarRule with Logging {
           case _ => false
         }
         val reason = VarkaSharedOrderDecline.reason(projectList.map(e => e: Expression).asJava,
-          fused.map(b => b: java.lang.Boolean).asJava, SQLConf.get.subexpressionEliminationEnabled)
+          fused.map(b => b: java.lang.Boolean).asJava, SQLConf.get.subexpressionEliminationEnabled,
+          true)
         reason.ifPresent(why => logDebug(s"Varka leaves the projection " +
           s"${projectList.map(_.sql).mkString(", ")} to Spark: it $why"))
         reason.isEmpty
@@ -459,7 +460,7 @@ object VarkaColumnarRule extends ColumnarRule with Logging {
    *
    * None too where the split, or the kernel alone, would not raise the errors of Spark's filter,
    * which shares other common subexpressions ([[raisesAlike]], VARKA-541), and where the
-   * kernel would compute apart two floating expressions Spark's filter gives one value
+   * kernel would compute apart two expressions Spark's filter gives one value, which can differ
    * ([[VarkaSharedOrderDecline]], VARKA-341).
    */
   private def rewriteFilter(
@@ -493,7 +494,7 @@ object VarkaColumnarRule extends ColumnarRule with Logging {
       val movesError = !raisesAlike(FilterExec(condition, child), above, varka)
       val sharesOrder = VarkaSharedOrderDecline.reason((fused ++ residuals).asJava,
         (fused.map(_ => true) ++ residuals.map(_ => false)).map(b => b: java.lang.Boolean).asJava,
-        sparkEliminates).toScala
+        sparkEliminates, false).toScala
       if (movesError || sharesOrder.isDefined) {
         logDebug(s"Varka leaves the filter $condition to Spark: " + (if (movesError) {
           "it would evaluate a shared subexpression that can raise an error on other rows, or in " +
@@ -541,8 +542,8 @@ object VarkaColumnarRule extends ColumnarRule with Logging {
    *    STRING)` Spark's filter computes the first sum alone, and answers where only `a + c`
    *    overflows; the residual filter holds the second sum, and would raise there.
    *  - Where Spark's filter evaluates it for a fused conjunct, the kernel has to compute it, as
-   *    written, on every row ([[computedOnEveryRow]]). It then declines the batch of a row on which
-   *    the subexpression raises, and the fallback answers as Spark does.
+   *    written, on every row (`VarkaSharedOrderDecline.computedOnEveryRow`). It then declines the
+   *    batch of a row on which the subexpression raises, and the fallback answers as Spark does.
    *  - Where Spark's filter evaluates it for a residual conjunct, the residual filter has to do so
    *    too, or that conjunct has to evaluate it before an operand that can be NULL. In `year(d) >
    *    2000 AND year(d) < 2030 AND c + arr[5] > 0 AND arr[5] < 10` under ANSI, the non-cheap
@@ -597,24 +598,11 @@ object VarkaColumnarRule extends ColumnarRule with Logging {
             case Some(conjunct) if unfused.contains(conjunct) =>
               ofResidual.contains(sub) || evaluatesFirst(conjunct, sub)
             case None if residuals.nonEmpty => false
-            case _ => fused.exists(computedOnEveryRow(_, sub))
+            case _ => fused.exists(VarkaSharedOrderDecline.computedOnEveryRow(_, sub))
           }))
       }
     }
   }
-
-  /**
-   * Whether the kernel of a fused conjunct `e` computes `sub`, as it is written, on every row, and
-   * so declines the batch of a row on which it raises. A kernel computes every operand, whatever
-   * the others are, and only the arms of a choice are checked on the rows that take them alone
-   * (`VarkaEmitOptions.guardUnderArm`): an arm counts where every other one holds `sub` too.
-   */
-  private def computedOnEveryRow(e: Expression, sub: Expression): Boolean = e == sub || (e match {
-    case c: ConditionalExpression =>
-      c.alwaysEvaluatedInputs.exists(computedOnEveryRow(_, sub)) ||
-        c.branchGroups.exists(g => g.nonEmpty && g.forall(computedOnEveryRow(_, sub)))
-    case _ => e.children.exists(computedOnEveryRow(_, sub))
-  })
 
   /**
    * The conjuncts of `filter`, in order and bound to its output, and the common subexpressions it

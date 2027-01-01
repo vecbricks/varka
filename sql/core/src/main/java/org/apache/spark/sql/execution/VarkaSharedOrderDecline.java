@@ -19,16 +19,22 @@ package org.apache.spark.sql.execution;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.stream.Stream;
 
 import scala.jdk.javaapi.CollectionConverters;
 
 import org.apache.spark.sql.catalyst.expressions.Add;
+import org.apache.spark.sql.catalyst.expressions.BinaryArithmetic;
+import org.apache.spark.sql.catalyst.expressions.ConditionalExpression;
 import org.apache.spark.sql.catalyst.expressions.EquivalentExpressions;
+import org.apache.spark.sql.catalyst.expressions.EvalMode;
+import org.apache.spark.sql.catalyst.expressions.ExprUtils;
 import org.apache.spark.sql.catalyst.expressions.Expression;
 import org.apache.spark.sql.catalyst.expressions.Greatest;
 import org.apache.spark.sql.catalyst.expressions.Least;
 import org.apache.spark.sql.catalyst.expressions.Multiply;
 import org.apache.spark.sql.internal.SQLConf;
+import org.apache.spark.sql.types.DecimalType;
 import org.apache.spark.sql.types.DoubleType;
 import org.apache.spark.sql.types.FloatType;
 
@@ -56,12 +62,23 @@ import org.apache.spark.sql.types.FloatType;
  * that does (SPARK-60774); such a group is counted here all the same, which costs its filter the
  * kernel and changes no answer.
  *
+ * <p>A chain of three or more operands also differs by their order where it can overflow on the way
+ * and give NULL for it, or be rounded. Over an INT row {@code (2147483647, -1, 1)},
+ * {@code try_add(try_add(a, c), b)} is NULL and {@code try_add(try_add(a, b), c)} is 2147483647.
+ * A {@code DECIMAL} chain does so in every mode once a step's exact type passes 38 digits; below
+ * that no step overflows or rounds. Integral {@code +} and {@code *} that wrap give one value in
+ * any order, and under ANSI they raise instead.
+ *
  * <p>Until Varka shares one value as Spark does, such an operator declines: when a group has two
  * members that are not the same expression, one of them holds a floating {@code greatest},
- * {@code least}, {@code +} or {@code *}, and one of them is in an expression the kernel
- * computes. Members that are the same expression give the same value, so sharing them is
+ * {@code least}, {@code +} or {@code *}, or such a chain, and one of them is in an expression the
+ * kernel computes. Members that are the same expression give the same value, so sharing them is
  * harmless, and a group whose members are all left to Spark's own per-row evaluation is shared
  * there as Spark shares it.
+ *
+ * <p>A projection also declines where the members raise on different rows, as
+ * {@code a + b + c} and {@code a + c + b} do under ANSI ({@link #raisesElsewhere}). For a filter,
+ * whose conjuncts do not all run on every row, {@code VarkaColumnarRule.raisesAlike} decides that.
  *
  * <p>The setting is read when the rule plans the query; a plan reused after the setting changes
  * keeps the decision it was planned with.
@@ -74,51 +91,108 @@ public final class VarkaSharedOrderDecline {
   /**
    * Why an operator over {@code expressions} is left to Spark, or empty when it keeps its
    * kernel. {@code fused} says, for each expression, whether the kernel computes it; the groups
-   * are Spark's, over all of them in order. Empty when {@code eliminates}, whether Spark's
-   * operator eliminates common subexpressions, is false.
+   * are Spark's, over all of them in order. {@code projection} says whether the operator is a
+   * projection, whose errors are then compared too, and not a filter. Empty when
+   * {@code eliminates}, whether Spark's operator eliminates common subexpressions, is false.
    */
-  public static Optional<String> reason(
-      List<Expression> expressions, List<Boolean> fused, boolean eliminates) {
-    if (!eliminates || !fused.contains(true)
-        || expressions.stream().noneMatch(VarkaSharedOrderDecline::ordered)) {
+  public static Optional<String> reason(List<Expression> expressions, List<Boolean> fused,
+      boolean eliminates, boolean projection) {
+    if (!eliminates || !fused.contains(true)) {
       return Optional.empty();
     }
-    SQLConf conf = SQLConf.get();
-    var groups = new EquivalentExpressions(conf.subexpressionEliminationSkipForShotcutExpr());
+    var groups = new EquivalentExpressions(
+        SQLConf.get().subexpressionEliminationSkipForShotcutExpr());
     for (Expression e : expressions) {
       groups.addExprTree(e, groups.addExprTree$default$2());
     }
     for (Expression common : CollectionConverters.asJava(groups.getCommonSubexpressions())) {
-      if (!ordered(common)) {
-        continue;
-      }
-      var members = new ArrayList<Expression>();
-      boolean inKernel = false;
+      var inKernel = new ArrayList<Expression>();
+      var onRows = new ArrayList<Expression>();
       for (int i = 0; i < expressions.size(); i++) {
-        int before = members.size();
-        collect(expressions.get(i), common, members);
-        inKernel |= fused.get(i) && members.size() > before;
+        collect(expressions.get(i), common, fused.get(i) ? inKernel : onRows);
       }
-      if (!inKernel) {
+      Optional<Expression> unlike = Stream.concat(inKernel.stream(), onRows.stream())
+          .filter(member -> !member.equals(common)).findFirst();
+      if (inKernel.isEmpty() || unlike.isEmpty()) {
         continue;
       }
-      for (Expression member : members) {
-        if (!member.equals(common)) {
-          return Optional.of("holds " + common.sql() + " and " + member.sql()
-              + ", which Spark's subexpression elimination evaluates once and which can differ "
-              + "on floating values by their operands' order (VARKA-341)");
-        }
+      // A step of one member can pass 38 digits where no step of the first does.
+      boolean ordered = Stream.concat(Stream.of(common),
+          Stream.concat(inKernel.stream(), onRows.stream()))
+          .anyMatch(VarkaSharedOrderDecline::ordered);
+      if (ordered || (projection && raisesElsewhere(common, onRows, expressions, fused))) {
+        return Optional.of("holds " + common.sql() + " and " + unlike.get().sql()
+            + ", which Spark's subexpression elimination evaluates once and which can "
+            + (ordered ? "differ" : "raise an error on different rows")
+            + " by their operands' order (VARKA-341)");
       }
     }
     return Optional.empty();
   }
 
-  /** Whether {@code e} holds a floating node whose answer depends on its operands' order. */
-  private static boolean ordered(Expression e) {
-    if ((e instanceof Greatest || e instanceof Least || e instanceof Add
-        || e instanceof Multiply)
-        && (e.dataType() instanceof DoubleType || e.dataType() instanceof FloatType)) {
+  /**
+   * Whether a projection's kernel, with the entries it leaves to the row path, would raise an
+   * error that Spark does not, or skip one, for a group of {@code common}, its first member, whose
+   * members are not all the same expression. Spark computes {@code common} on every row and no
+   * other member. The row path computes the members it holds, {@code onRows}, so they have to be
+   * {@code common}. The kernel can hold others: it declines the batch of a row on which one of
+   * them raises, and the fallback projects that batch as Spark does. But it has to decline for
+   * {@code common} too, so one of its expressions has to compute it on every row.
+   *
+   * <p>One operation that can raise, over operands that cannot, raises on the same rows whichever
+   * operand comes first, as {@code a + b} and {@code b + a} do.
+   */
+  private static boolean raisesElsewhere(Expression common, List<Expression> onRows,
+      List<Expression> expressions, List<Boolean> fused) {
+    if (ExprUtils.canEvaluateUnconditionally(common) || CollectionConverters
+        .asJava(common.children()).stream().allMatch(ExprUtils::canEvaluateUnconditionally)) {
+      return false;
+    }
+    if (onRows.stream().anyMatch(member -> !member.equals(common))) {
       return true;
+    }
+    for (int i = 0; i < expressions.size(); i++) {
+      if (fused.get(i) && computedOnEveryRow(expressions.get(i), common)) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  /**
+   * Whether the kernel of a fused expression {@code e} computes {@code sub}, as it is written, on
+   * every row, and so declines the batch of a row on which it raises. A kernel computes every
+   * operand, whatever the others are, and only the arms of a choice are checked on the rows that
+   * take them alone ({@code VarkaEmitOptions.guardUnderArm}): an arm counts where every other one
+   * holds {@code sub} too.
+   */
+  static boolean computedOnEveryRow(Expression e, Expression sub) {
+    if (e.equals(sub)) {
+      return true;
+    }
+    if (e instanceof ConditionalExpression choice) {
+      return CollectionConverters.asJava(choice.alwaysEvaluatedInputs()).stream()
+              .anyMatch(input -> computedOnEveryRow(input, sub))
+          || CollectionConverters.asJava(choice.branchGroups()).stream()
+              .anyMatch(group -> group.nonEmpty() && CollectionConverters.asJava(group).stream()
+                  .allMatch(branch -> computedOnEveryRow(branch, sub)));
+    }
+    return CollectionConverters.asJava(e.children()).stream()
+        .anyMatch(child -> computedOnEveryRow(child, sub));
+  }
+
+  /** Whether {@code e} holds a node whose value depends on its operands' order. */
+  private static boolean ordered(Expression e) {
+    if (e.dataType() instanceof DoubleType || e.dataType() instanceof FloatType) {
+      if (e instanceof Greatest || e instanceof Least || e instanceof Add
+          || e instanceof Multiply) {
+        return true;
+      }
+    } else if (e instanceof Add || e instanceof Multiply) {
+      var node = (BinaryArithmetic) e;
+      if (orderedChain(node, node.left()) || orderedChain(node, node.right())) {
+        return true;
+      }
     }
     var children = e.children();
     for (int i = 0; i < children.size(); i++) {
@@ -127,6 +201,35 @@ public final class VarkaSharedOrderDecline {
       }
     }
     return false;
+  }
+
+  /**
+   * Whether {@code node}, a {@code +} or {@code *} over no floating value, and its operand
+   * {@code child} are one chain, which Spark reorders, whose value depends on the order: one that
+   * is NULL after an overflow on the way, or a {@code DECIMAL} one that can overflow or round.
+   */
+  private static boolean orderedChain(BinaryArithmetic node, Expression child) {
+    if (!(child instanceof BinaryArithmetic inner) || inner.getClass() != node.getClass()
+        || !inner.evalContext().equals(node.evalContext())) {
+      return false;
+    }
+    if (node.dataType() instanceof DecimalType) {
+      return !exactDecimal(node) || !exactDecimal(inner);
+    }
+    return EvalMode.TRY().equals(node.evalMode());
+  }
+
+  /** Whether the type of a {@code DECIMAL} {@code +} or {@code *} holds every result exactly. */
+  private static boolean exactDecimal(BinaryArithmetic node) {
+    if (!(node.left().dataType() instanceof DecimalType l)
+        || !(node.right().dataType() instanceof DecimalType r)) {
+      return false;
+    }
+    int precision = node instanceof Multiply
+        ? l.precision() + r.precision() + 1
+        : Math.max(l.precision() - l.scale(), r.precision() - r.scale())
+            + Math.max(l.scale(), r.scale()) + 1;
+    return precision <= DecimalType.MAX_PRECISION();
   }
 
   /**
