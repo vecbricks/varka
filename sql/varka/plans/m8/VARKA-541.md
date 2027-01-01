@@ -501,7 +501,7 @@ Spark's filter and `GeneratePredicate` now evaluate a common subexpression just 
 conjunct that always evaluates it, and one that no conjunct always evaluates where it stands.
 Items 5 and 10 and 6 (a) answer in all four cells, with a non-cheap `arr[5] + 1` too, so
 `fallbackHoistsIntoAnAnd` is removed, as its own note says, and item 10's query fuses, as
-question 4's answer asks. Two things stay:
+question 4's answer asks. Three things stay:
 
 - A condition of one conjunct is not an `AND`, and `GeneratePredicate` still evaluates all of its
   common subexpressions first, where the compiled filter does not. `fallbackCondition` joins such a
@@ -510,17 +510,19 @@ question 4's answer asks. Two things stay:
   Spark does not compile the filter. `VarkaDifferentialSuite` holds both to Spark over an `OR`
   whose later branches share `make_date`.
 - A filter that eliminates `arr[5]` evaluates it before a conjunct `c + arr[5] > 0`, and one that
-  does not skips it where `c` is NULL. So 2.4's check stays for that shape alone, as
-  `residualMovesRaising`. It compares what the filter of the whole condition and the residual
-  filter each eliminate, with whole-stage codegen (`FilterExec`) or without (the AND tree, as
-  `GeneratePredicate` reads it). It declines for a subexpression that may raise and that one of
-  them alone eliminates, where the first conjunct that always evaluates it is residual and
-  evaluates another operand before it, also where that operand cannot be NULL. Where that conjunct
-  is fused, the kernel declines the batch of the row that raises and the fallback answers it.
-- It also declines where a residual use of such a subexpression adds its operands in another order
-  than the use whose value Spark's filter shares: of `a + b + c > 0 AND s > CAST(a + c + b AS
-  STRING)` Spark computes only the first sum, and the residual filter would raise where `a + c`
-  overflows.
+  does not skips it where `c` is NULL. So 2.4's check stays, as `raisesAlike`, for every
+  subexpression that may raise and that the filter of the whole condition or the residual filter
+  eliminates, with whole-stage codegen (`FilterExec`) or without (the AND tree, as
+  `GeneratePredicate` reads it). Where the whole filter evaluates it for a residual conjunct, the
+  residual filter has to eliminate it too, or the conjunct has to evaluate it first. Where the
+  residual filter alone eliminates it, the first conjunct that always evaluates it, fused or not,
+  has to evaluate it first: a row that the fallback let through still reaches the residual filter.
+- Spark's filter computes a shared sum as its first use writes it, and `a + b + c` and `a + c + b`
+  are one subexpression whose overflows differ. So every residual use has to be written alike, and
+  a fused conjunct has to compute the first use's form on every row. The kernel computes every
+  operand, but checks an arm of `IF`, `CASE` or `coalesce` only on the rows that take it: `IF(c > 5,
+  a + c + b, a + b + c) > 0 AND a + b + c > 1` would skip the error of `a + c`. This holds for a
+  filter with no residual conjunct as well.
 
 ## Appendix: the plan of 1 November 2026, superseded
 

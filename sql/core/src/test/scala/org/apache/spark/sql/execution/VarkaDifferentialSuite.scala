@@ -1232,6 +1232,13 @@ class VarkaDifferentialSuite extends QueryTest with VarkaMaybeThrows with VarkaT
         "SELECT c FROM varka_cse_sum WHERE a + b + c > 0 AND s > CAST(a + b + c AS STRING)")
       assert(sAlike.values.forall(_ == VarkaMaybeThrows.Answered(Seq(Row(1), Row(3)))), sAlike)
       pAlike.values.foreach(assertFused)
+      // Both filters share the sum, but the residual one computes it first for the conjunct after
+      // the CASE, whose branch would then add `a + c` itself.
+      val (sBranch, pBranch) = checkFourCells("SELECT c FROM varka_cse_sum WHERE a + b + c > 0 " +
+        "AND s > CASE WHEN s = 'x' THEN '0' ELSE CAST(a + c + b AS STRING) END AND " +
+        "s > CAST(a + b + c AS STRING) AND s <> CAST((a + b + c) - 1 AS STRING)")
+      assert(sBranch.values.forall(_ == VarkaMaybeThrows.Answered(Seq(Row(1), Row(3)))), sBranch)
+      pBranch.values.foreach(assertNotFused)
     } finally {
       uncacheCseTables()
     }
@@ -1251,9 +1258,59 @@ class VarkaDifferentialSuite extends QueryTest with VarkaMaybeThrows with VarkaT
         s"SELECT i FROM varka_cse_and_nn WHERE d > $date AND d0 < $date AND s = 'x'")
       assert(s.values.forall(raisedWith("DATETIME_FIELD_OUT_OF_BOUNDS")(_)), s)
       p.values.foreach(assertFused)
-      val (sBehind, _) = checkFourCells("SELECT i FROM varka_cse_and_nn WHERE " +
+      val (sBehind, pBehind) = checkFourCells("SELECT i FROM varka_cse_and_nn WHERE " +
         s"coalesce(nullif(i, 1) > month($date), false) AND d0 < $date AND s = 'x'")
       assert(sBehind.values.forall(raisedWith("DATETIME_FIELD_OUT_OF_BOUNDS")(_)), sBehind)
+      pBehind.values.foreach(assertFused)
+    } finally {
+      uncacheCseTables()
+    }
+  }
+
+  // varka-session-lint: allow a plan rule's decision, read in the plan and against Spark's
+  // answer in each of the four cells
+  test("a filter is left to Spark where the kernel checks the shared sum under an arm alone") {
+    cacheCseTables()
+    try {
+      // Both arms hold the sum, so Spark computes it before the first conjunct, as the first arm
+      // writes it, and raises on the first row, where `a + c` overflows. That row takes the other
+      // arm, so the kernel would not check `a + c` there.
+      val arms = "IF(c > 5, a + c + b, a + b + c) > 0"
+      for (rest <- Seq("(s = '9' OR s > CAST(a + c + b AS STRING))", "a + b + c > 1")) {
+        val (s, p) = checkFourCells(s"SELECT c FROM varka_cse_sum WHERE $arms AND $rest")
+        assert(s.values.forall(raisedWith("ARITHMETIC_OVERFLOW")(_)), s)
+        p.values.foreach(assertNotFused)
+      }
+      // Arms that write the sum alike check it on every row, and two conjuncts that do not are
+      // both checked on every row: the kernel declines, and the fallback answers.
+      for (where <- Seq("IF(c > 5, a + b + c, (a + b + c) - 1) > 0 AND " +
+          "(s = '9' OR s > CAST(a + b + c AS STRING))", "a + b + c > 0 AND a + c + b > 1")) {
+        val (s, p) = checkFourCells(s"SELECT c FROM varka_cse_sum WHERE $where")
+        assert(s.values.forall(_ == VarkaMaybeThrows.Answered(Seq(Row(1), Row(3)))), s)
+        p.values.foreach(assertFused)
+      }
+    } finally {
+      uncacheCseTables()
+    }
+  }
+
+  // varka-session-lint: allow a plan rule's decision, read in the plan and against Spark's
+  // answer in each of the four cells
+  test("the residual filter does not raise on a subexpression that it alone shares, on a row " +
+      "that the fallback let through") {
+    cacheCseTables()
+    try {
+      // The CASE, shared by the first two conjuncts, holds the year in a branch, so Spark's filter
+      // does not share the year (SPARK-60774), and each use of it is skipped on the row whose month
+      // is 13. The residual filter, without the CASE, would share it and raise on that row.
+      val year = "year(make_date(2021, m, 1))"
+      val choice = s"CASE WHEN i > 5 THEN $year ELSE i END"
+      val (s, p) = checkFourCells(s"SELECT i FROM varka_cse_and_nn WHERE $choice >= 0 AND " +
+        s"$choice < 3000 AND coalesce(nullif(i, 1) > $year, true) AND " +
+        s"coalesce(nullif(s, 'y') < CAST($year AS STRING), true) AND " +
+        s"(s = 'y' OR s > CAST($year + 1 AS STRING))")
+      assert(s.values.forall(_ == VarkaMaybeThrows.Answered(Seq(Row(1)))), s)
+      p.values.foreach(assertNotFused)
     } finally {
       uncacheCseTables()
     }
