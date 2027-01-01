@@ -1365,8 +1365,9 @@ class VarkaDifferentialSuite extends QueryTest with VarkaMaybeThrows with VarkaT
     try {
       // Both arms hold the sum, so Spark computes it before the first conjunct, as the first arm
       // writes it, and raises on the first row, where `a + c` overflows. That row takes the other
-      // arm, so the kernel would not check `a + c` there.
-      val arms = "IF(c > 5, a + c + b, a + b + c) > 0"
+      // arm, so the kernel would not check `a + c` there. The arms subtract different numbers, so
+      // that the optimizer does not take them for one value and drop the IF.
+      val arms = "IF(c > 5, (a + c + b) - 1, (a + b + c) - 2) > 0"
       for (rest <- Seq("(s = '9' OR s > CAST(a + c + b AS STRING))", "a + b + c > 1")) {
         val (s, p) = checkFourCells(s"SELECT c FROM varka_cse_sum WHERE $arms AND $rest")
         assert(s.values.forall(raisedWith("ARITHMETIC_OVERFLOW")(_)), s)
