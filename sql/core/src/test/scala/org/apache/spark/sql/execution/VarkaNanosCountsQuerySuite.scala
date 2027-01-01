@@ -17,6 +17,7 @@
 package org.apache.spark.sql.execution
 
 import org.apache.spark.SparkArithmeticException
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.CheckedIntMultiply
 
 /** The counts of nanoseconds added to a timestamp or read as one, against the row engine. */
 class VarkaNanosCountsQuerySuite extends VarkaNanosTable {
@@ -38,9 +39,12 @@ class VarkaNanosCountsQuerySuite extends VarkaNanosTable {
     inZone("UTC") {
       // Under ANSI the product of two ints is three levels deeper where checkedIntMultiply is
       // LONG_TREE, and the last entry's second word is 17, one past the cap of a tree with a SHORT
-      // lane. The cap is not what this test holds; inZone puts the options back.
-      VarkaColumnarToRowExec.setEmitOptionsForTesting(
-        VarkaColumnarToRowExec.currentEmitOptions.withMaxChainDepth(32))
+      // lane. Every other configuration holds the entry to its own cap; inZone puts the options
+      // back.
+      val options = VarkaColumnarToRowExec.currentEmitOptions
+      if (options.checkedIntMultiply == CheckedIntMultiply.LONG_TREE) {
+        VarkaColumnarToRowExec.setEmitOptionsForTesting(options.withMaxChainDepth(32))
+      }
       checkPairs(Seq("timestamp_nanos(q)", "timestamp_nanos(CAST(k AS BIGINT) * 1000000007)",
         "timestamp_nanos(CAST(k AS TINYINT))", "timestamp_nanos(CAST(k * 1000 AS SMALLINT))"))
     }
