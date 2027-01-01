@@ -1706,6 +1706,14 @@ case class Cast(
   with QueryErrorsBase {
   override def nullIntolerant: Boolean = true
 
+  // For Java, which has no default arguments: Varka's compiler makes its casts there.
+  def this(
+      child: Expression,
+      dataType: DataType,
+      timeZoneId: Option[String],
+      evalMode: EvalMode.Value) =
+    this(child, dataType, timeZoneId, evalMode, None)
+
   def this(child: Expression, dataType: DataType, timeZoneId: Option[String]) =
     this(child, dataType, timeZoneId, evalMode = EvalMode.fromSQLConf(SQLConf.get))
 
