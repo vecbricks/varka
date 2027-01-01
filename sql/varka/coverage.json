@@ -7591,6 +7591,18 @@
     "note" : "from the instant at which the date begins; past the chain cap where a long vector has two lanes",
     "verified" : "differential"
   }, {
+    "sql" : "months_between(ltzy, TIMESTAMP '2021-06-01 00:00:00')",
+    "executable" : "months_between(ltzy, TIMESTAMP '2021-06-01 00:00:00')",
+    "family" : "TIMESTAMP in the session time zone",
+    "form" : "projection",
+    "catalyst" : [ "MonthsBetween" ],
+    "casts" : [ ],
+    "operands" : [ "MonthsBetween:ltz" ],
+    "switches" : [ "spark.sql.codegen.varka.family.zone.enabled" ],
+    "domain" : "unix_date(CAST(ltzy AS DATE)) BETWEEN -5394207 AND 11382643",
+    "note" : "the months between the local dates and a fraction of 31 days for the rest, by Spark's operations on doubles; past the chain cap where a long vector has two lanes",
+    "verified" : "differential"
+  }, {
     "sql" : "ltzy + (ntzy - TIMESTAMP_NTZ '2021-06-01 00:00:00')",
     "executable" : "ltzy + (ntzy - TIMESTAMP_NTZ '2021-06-01 00:00:00')",
     "family" : "TIMESTAMP in the session time zone",
