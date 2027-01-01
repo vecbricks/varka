@@ -10,8 +10,8 @@ is `VARKA-891.md` 3.4 and 3.5.
 Row M of `PLAN.md`, goal G8, by the steps of its 2.6.
 
 **Done when** a new expression and a new lowering of an old one were built from a spec merged
-before any code, each new rule's check was seen to fail first, and the owner has decided about
-every later change.
+before any code, each new rule's check was seen to fail first, by a planted fault if the rule
+already held, and what the owner decided about every later change stands in the guides.
 
 ## 2. The admission check, done
 
@@ -66,7 +66,7 @@ This order is what is tried. A part that breaks it is a failed trial and is writ
    failures are linked. Then the code, until they pass.
 3. The rules move from `changes/` into the family's file in the last commit of each, and the marks
    go.
-4. **892d**: what it cost, and the owner's decision.
+4. **892d**: what it cost, and the owner's rule for later changes written into the guides.
 
 **Who builds.** b and c go to two builders who did not write a and get only the spec, this plan's
 section 3.2 or 3.3, and the guides. They may not change the spec: a spec that is wrong or silent is
@@ -180,7 +180,7 @@ does not fit, 892d proposes the change, and row 891's form stays during the tria
 | `VarkaEmitterDivisionSuite`, `VarkaTimeConformanceSuite`, `VarkaDivisorProofSuite` (catalyst tests) | c | 5.3, 5.4 |
 | `VarkaProofFiles.java`, which renders `sql/varka/proofs/long_reciprocal.smt2`; `VarkaProofFilesSuite`; `dev/varka_prove.sh` if Z3 is slow on it | c | 5.3 |
 | `sql/catalyst/src/test/java/org/apache/spark/sql/VarkaTimeBenchmark.java` and its results | c | 6 |
-| `PLAN.md` 2.6, `sql/varka/ADDING_AN_EXPRESSION.md`, `AGENTS.md` of `sql/varka` | d | after the owner's word |
+| `PLAN.md` 2.6, `sql/varka/ADDING_AN_EXPRESSION.md`, `AGENTS.md` of `sql/varka` | d | the owner's rule: a change that adds or changes a promise goes spec first |
 
 Hand-kept lists, c: the text on `division` where `git grep -n DOUBLE_RECIP` finds it. b: the
 census, generated. Both: the regenerated files; `hour(t)` is in the deep set, so its listings are
@@ -218,8 +218,8 @@ and those of the option arms; any other row that moves is a fault.
    892b is marked done with its folder still there.
 
 **So G8's "seen to fail before the code" cannot hold for a rule that says "as before".** Two of the
-three rules of 3.3 are so. The plan's answer is the planted fault. The goal's wording is the
-owner's, and 892a needs it: question 1 of section 10.
+three rules of 3.3 are so. The plan's answer is the planted fault. The owner agreed to it on 1
+January 2027 (section 10), and `PLAN.md` 1.1 has the wording.
 
 ## 6. The measurement
 
@@ -249,7 +249,7 @@ speed is claimed; the nightly check of row 680 reads the new rows.
 2. *The author of the spec had the code in mind*, as this plan has. The split of builders is
    against it, and 892d says how much of 3.2 and 3.3 they needed.
 3. *The trial is too easy.* Then it shows only that the way does no harm to small changes. 892d
-   proposes a large one of milestone 14 as the next, if the owner is undecided.
+   says so, and the first large change of milestone 14 that adds a promise is the harder case.
 
 ## 8. Sequencing
 
@@ -280,10 +280,11 @@ Not started.
    each rule "seen to fail before the code". A rule that says "as before", or that the old form
    keeps too, cannot fail then: two of the eight rules of 3.2 and 3.3. (a) *A rule that already
    holds gets a planted fault instead, which its check must catch; every other rule fails before
-   the code.* Each check is then seen to fail once. Recommended, and assumed here. (b) The wording
+   the code.* Each check is then seen to fail once. Recommended. (b) The wording
    stays, and such rules are left out of the specs: the goal is met to the letter, and the spec
    says nothing on what must not change. (c) The wording stays and the trial reports these rules as
    not met.
+   **Answer (1 January 2027): (a).** A planted fault counts for a rule that already holds.
 2. **Does every later change go spec first?** Asked by 892d, with the numbers of 3.4. (a) *Every
    change that adds or changes a promise; not one that keeps them, such as a refactor or a faster
    form of the same.* The spec stays the truth, and small work stays quick. Somebody must judge
@@ -291,3 +292,6 @@ Not started.
    judgement needed, and each refactor pays for a spec that does not change. (c) None: the spec is
    changed beside the code, in one pull request, and the checks of row 891 still hold it true.
    Cheapest, and the spec then follows the code.
+   **Answer (1 January 2027): (a), before the trial.** Only a change that adds or changes a promise
+   goes spec first. 892d still writes down the numbers of 3.4; if they speak against the rule, the
+   lead brings them to the owner.

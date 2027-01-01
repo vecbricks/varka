@@ -176,8 +176,9 @@ folder that is not committed, checked once before parts b and c merge.
 ### 3.5 If the row is dropped
 
 Part a stands alone: the recorded rows with every step, as a table. G6 then loses "values of their
-own" and `PLAN.md` says so. The lead asks the owner after part a, with section 9's count of node
-kinds: that is the size of b and c.
+own" and `PLAN.md` says so. Section 9's count of node kinds decides it after part a, by the owner's
+answer in section 10: with 35 kinds or fewer b and c are built; with more the owner is asked again,
+since that is the size of b and c.
 
 ### 3.6 What is deliberately unchanged
 
@@ -251,7 +252,8 @@ Row 890 waits for 881b (the `ir` records), 882a (the set) and 889b (the page). P
 **Check again before you start:** (1) the form of the `ir` record, and for decimals which of the
 two trees it is: the values are of the nodes that the page shows; (2) `Analysis.Refusal` and where
 `refusals` is filled, which milestone 11 may have moved; (3) whether row 846's graph gives these
-rows nodes that the reference does not know; (4) the owner's word on the row.
+rows nodes that the reference does not know; (4) for b: that part a counted 35 kinds of nodes or
+fewer.
 
 | part | title and branch | size, counted lines |
 | :--- | :--- | ---: |
@@ -277,3 +279,6 @@ chosen rows an expression, nothing to keep in step, and G6 is met in part only. 
 886 computes the values by the real kernel: no second meaning, but only for who runs it, and for
 the public only while row 895's service is open, which one machine of one person will not always
 be.
+
+**Answer (1 January 2027): (a), if the set uses 35 kinds of nodes or fewer.** Part a counts them.
+With more the lead brings the count to the owner again, and b and c wait.
