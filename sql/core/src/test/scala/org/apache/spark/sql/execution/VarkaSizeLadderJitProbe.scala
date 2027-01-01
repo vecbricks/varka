@@ -55,8 +55,7 @@ object VarkaSizeLadderJitProbe {
       val entries = (1 to n).map(k =>
         s"greatest(add_months(d, $k), date_add(d, $k), last_day(d)) AS c$k")
       val df = spark.range(0, rows)
-        .selectExpr("if(id % 1461 = 0, null, " +
-          "date_add(date'2020-01-01', cast(id % 1460 as int))) AS d")
+        .selectExpr("date_add(date'2020-01-01', cast(id % 1460 as int)) AS d")
         .selectExpr(entries: _*)
       val bytes = df.queryExecution.executedPlan.collect {
         case w: WholeStageCodegenExec => CodeGenerator.compile(w.doCodeGen()._2)._2
