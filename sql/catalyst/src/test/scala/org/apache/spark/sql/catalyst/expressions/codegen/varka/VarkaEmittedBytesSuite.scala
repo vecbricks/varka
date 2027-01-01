@@ -434,12 +434,15 @@ class VarkaEmittedBytesSuite extends SparkFunSuite with VarkaTestWatchdog {
    * that divides a long by a constant. The defaults take it at 128 bits, two long lanes, and the
    * other form, `CORRECTED`, at 512. So `CORRECTED` by the magic numbers, which level 2 takes
    * where the form is named, is pinned at 128 bits alone; with the conversions, level 3 pins it.
+   *
+   * And the remainder by 7 as a low product, `floorMod7=LOW_PRODUCT` (VARKA-826), which a session
+   * takes by default on an x86 host of 128 bits. It moves the rows of the week functions.
    */
   private def pinnedArms: Seq[(String, VarkaEmitOptions => VarkaEmitOptions)] =
     Seq(VarkaEmitOptions.USE_AVX_UNKNOWN, 0, 1, 2, 3).map { level =>
       s"useAVX=$level" -> ((o: VarkaEmitOptions) => o.withUseAVX(level))
     } ++ subjectArms ++ laneArms ++ storeArms ++ referenceArms ++ contractArms ++ maskArms ++
-      wideArms ++ zoneArms ++ divideArms
+      wideArms ++ zoneArms ++ divideArms ++ weekArms
 
   /**
    * The widening product's two machine options (VARKA-361.md 361b), pinned for the reason the
@@ -491,6 +494,13 @@ class VarkaEmittedBytesSuite extends SparkFunSuite with VarkaTestWatchdog {
   private def zoneArms: Seq[(String, VarkaEmitOptions => VarkaEmitOptions)] = {
     val arm = optionArms.find(_.name == "zoneStepMask=false").getOrElse(
       fail("the options table has no arm zoneStepMask=false to pin"))
+    Seq(arm.name -> arm.arm)
+  }
+
+  /** The remainder by 7 of a session on x86 at 128 bits, by its table name, as the steps are. */
+  private def weekArms: Seq[(String, VarkaEmitOptions => VarkaEmitOptions)] = {
+    val arm = optionArms.find(_.name == "floorMod7=LOW_PRODUCT").getOrElse(
+      fail("the options table has no arm floorMod7=LOW_PRODUCT to pin"))
     Seq(arm.name -> arm.arm)
   }
 
@@ -738,7 +748,9 @@ class VarkaEmittedBytesSuite extends SparkFunSuite with VarkaTestWatchdog {
         "and choice (decimalSignWord=NEG_LSHR, BLEND); and the steps of a time zone kernel with " +
         "no mask (zoneStepMask=false), which spark.sql.codegen.varka.emit.zoneStepMask " +
         "reaches; and the long division with no mask (longDivide=HALF_FIRST), which takes half " +
-        "of the divisor less one from the dividend before the divide (VARKA-699). The rest of " +
+        "of the divisor less one from the dividend before the divide (VARKA-699); and the " +
+        "remainder by 7 as a low product (floorMod7=LOW_PRODUCT), which a session on x86 at 128 " +
+        "bits takes (VARKA-826). The rest of " +
         "VarkaEmitOptions is " +
         "test-only."),
       // Always empty: a row that does not resolve or fuse fails `coverageOf`. The key stays so

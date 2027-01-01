@@ -46,7 +46,8 @@ import org.apache.spark.sql.internal.SQLConf;
  * a session that says nothing must not undo a variant a suite drives through the test hook, and a
  * session that sets a value, {@code false} included, must get it. One setting differs on an x86
  * host of two long lanes: unset, {@code zoneStepMask} is false there and is laid over the test
- * hook's, so a suite that wants the masked steps there sets the configuration. The
+ * hook's, so a suite that wants the masked steps there sets the configuration. The form of a
+ * remainder by 7 is the host's too ({@code floorMod7}), and a form the hook names wins over it. The
  * executors cannot read the session's configuration, so the settings travel with the plan, and a
  * kernel's options are derived from them in one place, {@code VarkaColumnarToRowExec.emitOptions},
  * which the compiler asks at planning and the evaluator asks on the executor: the two must agree,
@@ -100,14 +101,19 @@ import org.apache.spark.sql.internal.SQLConf;
  *        {@link VarkaKernelPlan#twoLaneMasksFallBack(VarkaHostIsa.Reading)} holds,
  *        whatever the two-lane refusal is set to, since each masked step runs as a Java loop
  *        there; null, which leaves the base options' setting, on any other host. An emit option.
+ * @param floorMod7 the form of a remainder by 7 the driver's host takes
+ *        ({@link VarkaEmitOptions#hostFloorMod7}, VARKA-826), which the plan carries to every
+ *        executor: {@code LOW_PRODUCT} on x86 at 128 bits, null on any other host. No
+ *        configuration sets it, and {@link #apply} lays it only over a base that leaves the
+ *        default. An emit option.
  */
 public record VarkaSessionEmit(
     int useAVX, @Nullable Boolean exactRefusalStatus, Set<VarkaFamily> familiesOff,
     boolean declineTwoLaneConditions, @Nullable Boolean mathUlpContract, int longBits,
-    @Nullable Boolean zoneStepMask)
+    @Nullable Boolean zoneStepMask, @Nullable VarkaEmitOptions.FloorMod7 floorMod7)
     implements Serializable {
 
-  private static final long serialVersionUID = 6L;
+  private static final long serialVersionUID = 7L;
 
   private static final SparkLogger LOG = SparkLoggerFactory.getLogger(VarkaSessionEmit.class);
 
@@ -186,6 +192,14 @@ public record VarkaSessionEmit(
         longBits, null);
   }
 
+  /** The settings with the form of a remainder by 7 left to the base options. */
+  public VarkaSessionEmit(int useAVX, @Nullable Boolean exactRefusalStatus,
+      Set<VarkaFamily> familiesOff, boolean declineTwoLaneConditions,
+      @Nullable Boolean mathUlpContract, int longBits, @Nullable Boolean zoneStepMask) {
+    this(useAVX, exactRefusalStatus, familiesOff, declineTwoLaneConditions, mathUlpContract,
+        longBits, zoneStepMask, null);
+  }
+
   /**
    * The settings that decide which conjuncts a predicate and which entries a projection admit, as
    * every compile of this session's plan - at planning, in EXPLAIN and in a task - passes them.
@@ -200,46 +214,51 @@ public record VarkaSessionEmit(
    * alone or beside the int one, is resolved for: an explicit {@code chainCapLongBits} in the
    * test hook's options - a cap, not the width the kernels are emitted at - else the lane count
    * they pin where a suite or the option matrix pins one, so that a suite pinned at two lanes plans
-   * as a 128-bit host does, and the host's otherwise.
+   * as a 128-bit host does, and the host's otherwise. The form of a remainder by 7 follows the
+   * host's own width, as the two-lane answer does.
    */
   public static VarkaSessionEmit of(SQLConf conf) {
     VarkaHostIsa.Reading planted = hostForTesting;
     VarkaHostIsa.Reading host = planted != null ? planted : VarkaHostIsa.host();
     int pinned = VarkaColumnarToRowExec$.MODULE$.currentEmitOptions().pinnedLongBits();
     return bind(conf, host, () -> VarkaKernelPlan.twoLaneMasksFallBack(host),
-        pinned != 0 ? pinned : host.longBits());
+        pinned != 0 ? pinned : host.longBits(), host.longBits());
   }
 
   /**
    * The same, with the host given: the level {@link #USE_AVX_FROM_HOST} resolves from it, and so
    * do the two-lane refusal and the form of a zone kernel's steps, each where the session does not
-   * set it, and the long vector's width.
+   * set it, the long vector's width and the form of a remainder by 7.
    * Unlike {@link #of(SQLConf)} it reads no width from the test hook's options, so the session
    * carries {@code host}'s own; an explicit {@code chainCapLongBits} in a base still wins in
    * {@link #apply}.
    */
   static VarkaSessionEmit of(SQLConf conf, VarkaHostIsa.Reading host) {
-    return bind(conf, host, () -> VarkaKernelPlan.twoLaneMasksFallBack(host), host.longBits());
+    return bind(conf, host, () -> VarkaKernelPlan.twoLaneMasksFallBack(host), host.longBits(),
+        host.longBits());
   }
 
   /**
    * The same, with this many lanes in the host's preferred long species in place of this JVM's:
    * a test's way to state the two-lane defaults, the refusal's and that of a zone kernel's steps,
-   * for a host its own JVM is not. It reads no width
+   * and the form of a remainder by 7, for a host its own JVM is not. It reads no width
    * from the test hook's options, as {@link #of(SQLConf, VarkaHostIsa.Reading)} does not.
    */
   static VarkaSessionEmit of(SQLConf conf, VarkaHostIsa.Reading host, int preferredLongLanes) {
     return bind(conf, host,
         () -> VarkaKernelPlan.twoLaneMasksFallBack(host, preferredLongLanes),
-        preferredLongLanes * Long.SIZE);
+        preferredLongLanes * Long.SIZE, preferredLongLanes * Long.SIZE);
   }
 
   /**
    * The binding itself. The host's two-lane answer is the default of two settings, the refusal and
    * the form of a zone kernel's steps, and setting one leaves the other's default alone.
+   *
+   * @param longBits the long vector's width the record carries for the chain cap
+   * @param hostBits the host's own vector width, which a pinned lane count does not move
    */
   private static VarkaSessionEmit bind(SQLConf conf, VarkaHostIsa.Reading host,
-      BooleanSupplier twoLaneMasksFallBack, int longBits) {
+      BooleanSupplier twoLaneMasksFallBack, int longBits, int hostBits) {
     Option<Object> exact = conf.varkaEmitExactRefusalStatus();
     var off = EnumSet.noneOf(VarkaFamily.class);
     for (VarkaFamily family : VarkaFamily.values()) {
@@ -258,7 +277,8 @@ public record VarkaSessionEmit(
         exact.isDefined() ? (Boolean) exact.get() : null, off,
         twoLane.isDefined() ? (Boolean) twoLane.get() : fallsBack,
         contract.isDefined() ? (Boolean) contract.get() : null, longBits,
-        stepMask.isDefined() ? (Boolean) stepMask.get() : hostStepMask);
+        stepMask.isDefined() ? (Boolean) stepMask.get() : hostStepMask,
+        VarkaEmitOptions.hostFloorMod7(host, hostBits));
   }
 
   /**
@@ -330,9 +350,16 @@ public record VarkaSessionEmit(
    * {@code base} with the session's settings laid over it, or {@code base} itself when none is
    * set, or when a carried width is the only setting and an explicit {@code chainCapLongBits}
    * in {@code base} overrides it. An explicit {@code chainCapLongBits} in {@code base} wins over
-   * the session's {@link #longBits}: the carried width fills only that option's auto (0) case.
+   * the session's {@link #longBits}: the carried width fills only that option's auto (0) case. So
+   * does a {@code floorMod7} other than the default over the host's.
    */
   public VarkaEmitOptions apply(VarkaEmitOptions base) {
+    return floorMod7 == null ? applySettings(base)
+        : applySettings(base).withHostFloorMod7(floorMod7);
+  }
+
+  /** {@link #apply} but for the host's form of a remainder by 7. */
+  private VarkaEmitOptions applySettings(VarkaEmitOptions base) {
     if (useAVX == VarkaEmitOptions.USE_AVX_UNKNOWN && exactRefusalStatus == null
         && mathUlpContract == null && zoneStepMask == null
         && (longBits == 0 || base.chainCapLongBits() != 0)) {

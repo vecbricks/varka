@@ -22,7 +22,8 @@ package org.apache.spark.sql.catalyst.expressions.codegen.varka;
  * with no session. The unknown level of {@link VarkaEmitOptions#DEFAULTS} is not a session's: there
  * a long division by a constant converts to {@code DOUBLE} and back, for which an x86 CPU without
  * AVX512DQ has no instruction. Nor is the mask of a zone kernel's steps a session's on an x86 host
- * of two long lanes, where C2 compiles none.
+ * of two long lanes, where C2 compiles none; and such a session takes the host's form of a
+ * remainder by 7.
  */
 public final class VarkaHostOptions {
 
@@ -39,11 +40,17 @@ public final class VarkaHostOptions {
    * Java and the long vector is 256 bits or wider, 3 where they are instructions, and unknown
    * elsewhere. A zone kernel's steps have no mask where
    * {@link VarkaKernelPlan#twoLaneMasksFallBack(VarkaHostIsa.Reading)} holds, which reads this
-   * JVM's lanes. {@code VarkaEvaluatorComponentsSuite} holds the two to one answer.
+   * JVM's lanes, and a remainder by 7 has the form {@link VarkaEmitOptions#hostFloorMod7} names.
+   * {@code VarkaEvaluatorComponentsSuite} holds the two to one answer.
    */
   public static VarkaEmitOptions of(VarkaHostIsa.Reading host) {
     VarkaEmitOptions options = atLevel(host);
-    return VarkaKernelPlan.twoLaneMasksFallBack(host) ? options.withZoneStepMask(false) : options;
+    if (VarkaKernelPlan.twoLaneMasksFallBack(host)) {
+      options = options.withZoneStepMask(false);
+    }
+    VarkaEmitOptions.FloorMod7 floorMod7 =
+        VarkaEmitOptions.hostFloorMod7(host, host.longBits());
+    return floorMod7 == null ? options : options.withFloorMod7(floorMod7);
   }
 
   private static VarkaEmitOptions atLevel(VarkaHostIsa.Reading host) {

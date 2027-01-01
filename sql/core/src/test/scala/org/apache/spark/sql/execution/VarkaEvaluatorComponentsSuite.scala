@@ -273,8 +273,8 @@ class VarkaEvaluatorComponentsSuite extends SparkFunSuite {
     // that cannot override a base with the setting on.
     val conf = new SQLConf
     // The emitter's default level, so the binding is held without the host (VARKA-538). Unset,
-    // the two-lane refusal and the form of a zone's steps are the host's answer (VARKA-503,
-    // VARKA-689); everything else is unset.
+    // the two-lane refusal, the form of a zone's steps and that of a remainder by 7 are the
+    // host's answer (VARKA-503, VARKA-689, VARKA-826); everything else is unset.
     conf.setConf(SQLConf.VARKA_EMIT_USE_AVX, VarkaEmitOptions.USE_AVX_UNKNOWN)
     val host = VarkaKernelPlan.twoLaneMasksFallBack(VarkaHostIsa.host())
     // The long vector's width is the driver's own fact, not a setting (VARKA-697): the suite's
@@ -282,8 +282,11 @@ class VarkaEvaluatorComponentsSuite extends SparkFunSuite {
     val pinned = VarkaColumnarToRowExec.currentEmitOptions.pinnedLongBits()
     val bits = if (pinned != 0) pinned else VarkaHostIsa.host().longBits()
     val stepMask: java.lang.Boolean = if (host) false else null
+    val mod7 = VarkaEmitOptions.hostFloorMod7(
+      VarkaHostIsa.host(), VarkaHostIsa.host().longBits())
     assert(VarkaSessionEmit.of(conf) === new VarkaSessionEmit(
-      VarkaEmitOptions.USE_AVX_UNKNOWN, null, java.util.Set.of(), host, null, bits, stepMask))
+      VarkaEmitOptions.USE_AVX_UNKNOWN, null, java.util.Set.of(), host, null, bits, stepMask,
+      mod7))
     val base = VarkaEmitOptions.DEFAULTS
     assert(VarkaSessionEmit.DEFAULTS.apply(base) eq base)
     conf.setConf(SQLConf.VARKA_EMIT_USE_AVX, 2)
@@ -291,13 +294,14 @@ class VarkaEvaluatorComponentsSuite extends SparkFunSuite {
     val session = VarkaSessionEmit.of(conf)
     assert(session ===
       new VarkaSessionEmit(
-        2, java.lang.Boolean.TRUE, java.util.Set.of(), host, null, bits, stepMask))
+        2, java.lang.Boolean.TRUE, java.util.Set.of(), host, null, bits, stepMask, mod7))
+    val baseMod7 = if (mod7 == null) base.floorMod7() else mod7
     assert(session.apply(base) === base.withUseAVX(2).withExactRefusalStatus(true)
-      .withChainCapLongBits(bits).withZoneStepMask(!host))
+      .withChainCapLongBits(bits).withZoneStepMask(!host).withFloorMod7(baseMod7))
     conf.setConfString(SQLConf.VARKA_EMIT_EXACT_REFUSAL_STATUS.key, "false")
     val exactBase = base.withExactRefusalStatus(true)
     assert(VarkaSessionEmit.of(conf).apply(exactBase) === exactBase.withExactRefusalStatus(false)
-      .withUseAVX(2).withChainCapLongBits(bits).withZoneStepMask(!host))
+      .withUseAVX(2).withChainCapLongBits(bits).withZoneStepMask(!host).withFloorMod7(baseMod7))
     intercept[IllegalArgumentException](new VarkaSessionEmit(-2, null))
     // The math family's opt-in mode (VARKA-345.md 2.6): unset leaves the base's, which is off,
     // and either value set is laid over a base with the other.
@@ -345,6 +349,65 @@ class VarkaEvaluatorComponentsSuite extends SparkFunSuite {
       conf.setConfString(SQLConf.VARKA_DECLINE_TWO_LANE_CONDITIONS.key, set.toString)
       assert(VarkaSessionEmit.of(conf).declineTwoLaneConditions === set)
     }
+  }
+
+  test("a session on x86 at 128 bits takes the low product for a remainder by 7 (VARKA-826)") {
+    // Catches: the form taken at another width, one lane of 64 bits and an unread width among
+    // them, or on Arm, which has 128 bits and no run; a host's answer that does not reach the
+    // options or overrides a form they name; a width read from a suite's pinned lanes or chain
+    // cap, which are not the host's; and a record that loses the form on its way to an executor.
+    // Each answer is held to a constant, and the lane counts are stated.
+    import VarkaEmitOptions.FloorMod7.{DIGIT_SUM, DIV, LOW_PRODUCT, MAGIC}
+    def host(arch: String, features: String, bits: Int): VarkaHostIsa.Reading =
+      new VarkaHostIsa.Reading(arch, features, null, bits)
+    val avx2 = "avx, avx2"
+    val avx512 = "avx2, avx512f, avx512dq"
+    val conf = new SQLConf
+    val base = VarkaEmitOptions.DEFAULTS
+    for ((arch, features, bits, form) <- Seq(
+        ("amd64", avx2, 128, LOW_PRODUCT), ("amd64", avx512, 128, LOW_PRODUCT),
+        ("amd64", avx2, 0, MAGIC), ("amd64", avx2, 64, MAGIC), ("amd64", avx2, 256, MAGIC),
+        ("amd64", avx512, 256, MAGIC), ("amd64", avx512, 512, MAGIC),
+        ("aarch64", "fp, asimd", 128, MAGIC),
+        ("aarch64", "fp, asimd, sve", 256, MAGIC))) {
+      val clue = s"$arch with $features at $bits bits"
+      // Read once from the host's own width, and once from a stated lane count, which wins over
+      // a reading of another width.
+      val sessions = Seq(VarkaSessionEmit.of(conf, host(arch, features, bits)),
+        VarkaSessionEmit.of(conf, host(arch, features, 512), bits / 64))
+      for (session <- sessions) {
+        assert(session.floorMod7 === (if (form == MAGIC) null else form), clue)
+        assert(session.apply(base).floorMod7() === form, clue)
+        for (named <- Seq(DIV, DIGIT_SUM, LOW_PRODUCT)) {
+          assert(session.apply(base.withFloorMod7(named)).floorMod7() === named, clue)
+        }
+      }
+    }
+    // The form alone is enough to change the options, and changes nothing else.
+    val alone = new VarkaSessionEmit(VarkaEmitOptions.USE_AVX_UNKNOWN, null, java.util.Set.of(),
+      false, null, 0, null, LOW_PRODUCT)
+    assert(alone.apply(base) === base.withFloorMod7(LOW_PRODUCT))
+    // The planner's binding: the host's width, whatever width the suite's options name.
+    val hook = VarkaColumnarToRowExec.currentEmitOptions
+    try {
+      for ((bits, form) <- Seq(128 -> LOW_PRODUCT, 256 -> MAGIC);
+          options <- Seq(base, base.withChainCapLongBits(384 - bits),
+            base.withLanesOverride(if (bits == 128) 4 else 2))) {
+        VarkaSessionEmit.setHostForTesting(host("amd64", avx2, bits))
+        VarkaColumnarToRowExec.setEmitOptionsForTesting(options)
+        assert(VarkaColumnarToRowExec.emitOptions(VarkaSessionEmit.of(conf)).floorMod7() === form,
+          s"$bits bits under ${options.canonical()}")
+      }
+    } finally {
+      VarkaColumnarToRowExec.setEmitOptionsForTesting(hook)
+      VarkaSessionEmit.setHostForTesting(null)
+    }
+    val bytes = new java.io.ByteArrayOutputStream
+    val out = new java.io.ObjectOutputStream(bytes)
+    out.writeObject(alone)
+    out.close()
+    val in = new java.io.ObjectInputStream(new java.io.ByteArrayInputStream(bytes.toByteArray))
+    assert(in.readObject() === alone)
   }
 
   test("a session asking for the host's level resolves it once, from the host's features") {
@@ -638,6 +701,7 @@ class VarkaEvaluatorComponentsSuite extends SparkFunSuite {
       assert(options.useAVX === resolved, s"VarkaHostOptions at $host")
       val session = VarkaSessionEmit.of(new SQLConf, host).apply(VarkaEmitOptions.DEFAULTS)
       assert(options.zoneStepMask() === session.zoneStepMask(), s"VarkaHostOptions at $host")
+      assert(options.floorMod7() === session.floorMod7(), s"VarkaHostOptions at $host")
       resolved
     }
     def at(features: String, failure: String, bits: Int): Int =
@@ -674,11 +738,13 @@ class VarkaEvaluatorComponentsSuite extends SparkFunSuite {
     VarkaSessionEmit.setHostForTesting(narrow)
     try {
       // Nothing set but the long vector's width, which the record carries beside the level
-      // (VARKA-697): the planted host's, or the lane count this suite's options pin; and, on a
-      // JVM of two long lanes, the form of a zone's steps (VARKA-689).
+      // (VARKA-697): the planted host's, or the lane count this suite's options pin; the form of
+      // a remainder by 7 of an x86 host of 128 bits (VARKA-826); and, on a JVM of two long lanes,
+      // the form of a zone's steps (VARKA-689).
       val planned = VarkaSessionEmit.of(conf)
       assert(planned === new VarkaSessionEmit(
-        unknown, null, java.util.Set.of(), false, null, planned.longBits, stepMask))
+        unknown, null, java.util.Set.of(), false, null, planned.longBits, stepMask,
+        VarkaEmitOptions.FloorMod7.LOW_PRODUCT))
     } finally {
       VarkaSessionEmit.setHostForTesting(null)
     }
