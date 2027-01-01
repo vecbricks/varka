@@ -221,4 +221,30 @@ This plan and the spike in one pull request; the results and section 8 in a seco
 
 ## 8. Outcome
 
-*Open: nothing has run.*
+*Open: the verdict waits for the EPYC 7763 at 128 bits (run 53111282370), and prediction 8 for its
+256 bits (run 53111264920).*
+
+### 8.1 The Arm run, 1 January 2027
+
+Neoverse N2, run 53111273891 at `7ce4e0dafcf`, in `sql/catalyst/benchmarks/`:
+`VarkaTwoWordSpikeBenchmark-jdk25-runner-arm-results.txt`. It gives no verdict (6.3), and the table
+there stays empty. Nanoseconds a row, 1000 over the rate; every loop settled:
+
+| form | ADD, 4,096 rows | ADD, 4,194,304 | LT, 4,096 | LT, 4,194,304 |
+| :--- | ---: | ---: | ---: | ---: |
+| the fastest scalar loop | 0.83 | 1.25 | 1.13 | 2.55 |
+| `LANE` | 2.32 | 4.56 | 2.42 | 2.53 |
+| `INSERT` | 3.51 | 4.30 | 2.23 | 2.42 |
+| `SWAP` | 16.7, falls back | 18.4, falls back | 1.79 | 1.94 |
+| `BCAST` | 18.2, falls back | 19.6, falls back | 2.13 | 2.43 |
+| `ADJ` | 4.80 | 4.99 | 2.62 | 2.73 |
+| `REARRANGE` | 4.44 | 4.59 | 2.06 | 2.21 |
+
+- **Prediction 7: the first half is wrong, the second holds.** The ADD loops of `SWAP` and `BCAST`
+  leave one call in Java, `bodyHighs`, and allocate 72 bytes a row. The other ten loops leave none,
+  `REARRANGE`'s two included, as predicted. No form wins ADD: the best takes 2.8 times the scalar
+  loop's time in L2 and 3.5 times past L3.
+- **In LT** every form is slower than the scalar loop in L2. Past L3 `SWAP` is 1.31 times faster
+  than the faster scalar loop, within 5% of the bound of 1.3, so it is not written down as a win.
+- `LANE` and `INSERT` allocate 72 and 17 bytes a row in ADD at 4,096 rows and nothing at the larger
+  sizes.
