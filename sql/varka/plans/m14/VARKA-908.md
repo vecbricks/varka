@@ -16,9 +16,10 @@ Row V of `PLAN.md`; its 3.4 has the idea that a format is read from the right, a
 2. **The owner has not answered that question.** This plan assumes (a): every format but `PR`, as
    the last parser and the first to be cut. With (b) this row is closed with one line in section 9.
 
-**Done when** `to_number` and `try_to_number` with a literal format of at most 18 digits and without
-`PR` run in a kernel with Spark's answers and errors; the algorithm was merged in vechrono first;
-and the bar that part 908a writes is met at 512 bits, or section 9 says why not.
+**Done when** `to_number` and `try_to_number` run in a kernel with Spark's answers and errors for a
+literal format without `PR` that has at most 18 digits, at least one of them before the point, at
+most 32 bytes and a sign at one end at most; the algorithm was merged in vechrono first; and the bar
+that part 908a writes is met at 512 bits, or section 9 says why not.
 
 ## 2. The admission check, done
 
@@ -39,15 +40,20 @@ and the bar that part 908a writes is met at 512 bits, or section 9 says why not.
    - digits may be missing after the point, and the point with them: `1.5` and `1` under `99D99`;
    - blanks between digits are skipped, and digits of other scripts are taken (`isDigit`);
    - `S` takes `+`, `-` or nothing, and `MI` takes `-` or nothing;
+   - **a format may have a sign at both ends**, one `S` and one `MI`, and each minus negates: `-5-`
+     under `MI999S` is 5;
+   - a point may have nothing behind it: `5.` and `5` are 5 under `999.`;
    - the `$` must be there, but is not missed where the text has ended.
-6. **The sign and the `$`** stand in fixed places in a good format: the sign first or last, the `$`
-   before the digits. `checkInputDataTypes` (:264) refuses all other formats before a query runs.
+6. **The sign and the `$`** stand in fixed places in a good format: the sign first, last or both,
+   the `$` before the digits. `checkInputDataTypes` (:264) refuses all other formats before a query
+   runs. It counts `S` and `MI` apart, so `S999S` is refused and `MI999S` is not.
 7. **Nobody has timed it.** Row 896 has no entry for it (`VARKA-896.md` 3.5), and no benchmark of
    Spark's has one. 908a adds the entry.
-8. **The calculation was tried in Python**: 10,013 formats, 13 fixed and the rest drawn, with 200
-   texts each, some changed or 256 bytes too long. The oracle is a copy of `ToNumberParser`'s steps.
-   0 differences in 2,002,600 texts. 778,679 were accepted, and Spark's steps take 1,024,674. Ten
-   faults planted in the script were found (`results/to-number-check.txt`).
+8. **The calculation was tried in Python**: 10,018 formats, 18 fixed and the rest drawn, with 200
+   texts each, some changed or 256 bytes too long. 1,513 have a sign at both ends and are declined.
+   The oracle is a copy of `ToNumberParser`'s steps. 0 differences in the 1,701,000 texts of the
+   others. 621,283 were accepted, and Spark's steps take 830,022. Thirteen faults planted in the
+   script were found (`results/to-number-check.txt`).
 
 ## 3. The design
 
@@ -58,11 +64,15 @@ this order:
 
 1. the sign, if the format has it in front: `-`, for `S` also `+`, or nothing;
 2. the `$`, if the format has one;
-3. the first group that the text has: 1 to all of its digits, or all of them for a group of `0`.
-   Any group may be the first one if no group of `0` stands to its left;
+3. the first group that the text has: 1 to all of its digits, or all of them for a *full group*. Any
+   group may be the first one if no full group stands to its left;
 4. every further group **whole**, each after its comma;
-5. if the format has digits after the point: the point and **all** of those digits;
+5. if the format has digits after the point: the point and **all** of those digits. Under `999.` a
+   text with the point is odd;
 6. the sign, if the format has it at the end.
+
+**A full group** is Spark's rule (`formatTokens`): a run of `0` and `9` before the point, between
+commas, whose **first** character is `0`. So `0999` is full, and `9000` may be short.
 
 So `$1,250` and `$7` are accepted under `$9,999`, and `1,25` is odd. This is how a program writes an
 amount, and what Spark's `format_number` gives. **Spark's own `to_char` writes blanks for the digits
@@ -73,7 +83,7 @@ the share is not known.
 
 **Declined when planned**, each with its reason: a format that is no literal, or null; `PR`; more
 than 18 digits; no digit before the point, as in `.99`, where nothing of 3 is left; more than 32
-bytes.
+bytes; a sign at both ends.
 
 ### 3.2 The format as constants
 
@@ -85,10 +95,12 @@ every point, comma and digit has one place, however many digits are in front.
 | `valid`, a bit for each length that a body may have, without the `$` | 4, 5, 6 and 8 |
 | `literal`, 1 to 4 words, the body laid to the right end | `0,000D00`, with `0` for a digit and the point itself for `D` |
 | `room`, as many words: 0x76 at a digit, 0x7F at a comma or point | the test of row 904 |
-| `moves`, at most 12: from which bytes, how far, to which word of digits | the digits after the point, three, one |
+| `moves`, at most 17: from which bytes, how far, to which word of digits | the digits after the point, three, one |
 
-A move is as in `VARKA-904.md` 3.2. The digits go to the right end of three words, which are row
-901's. The length 7 is not valid above, as a text of seven bytes would begin with a comma.
+A move is as in `VARKA-904.md` 3.2. Eighteen digits in 32 bytes have at most 14 commas and points,
+so 15 runs, and two of them may cross from one word of digits to the next: 17. The digits go to the
+right end of three words, which are row 901's. The length 7 is not valid above, as a text of seven
+bytes would begin with a comma.
 
 ### 3.3 The calculation
 
@@ -143,8 +155,10 @@ of row 898 over it. `VarkaTextCast` gets the format as Spark's literal has it. T
 - **`ToNumberLayout.java`**, new in `CG/varka`, makes the layout from the upper-case format by 3.1,
   or gives the reason to decline. Before that the compiler asks the expression's
   `checkInputDataTypes`, so it never sees a bad format.
-- **The patch** calls `parse` of a `ToNumberParser`, one a task, since that class has state. Null
-  means: marked for `to_number`, null for `try_to_number`. The mode does not matter.
+- **The patch** calls `parse` of a `ToNumberParser`, one a task, since that class has state. It is
+  made with `errorOnFail = false` for **both** functions: with `true` it would raise in the
+  pre-pass, for a row that nobody may read. Null means: marked for `to_number`, null for
+  `try_to_number`. The mode does not matter.
 - **The layout proves itself** when the query is planned: eight texts made from it, the shortest,
   the longest, one for each sign and one for each first group up to three, go through both, and the
   two values must be equal. If one differs the function declines with "the kernel does not read this
@@ -167,7 +181,10 @@ No emitted node is new, and no recorded kernel moves.
 | library: `LN/NumberLayout.java`; `NumberLayoutTest`, the faults, `dev/mutants.txt`; `docs/USING.md`, `CHANGELOG.md`; `src/jmh` `ParseNumberBenchmark`, `bench/results` | 3.2 to 3.4 | L |
 | the driver and the lists of row 896's surface; `results/text-bars.tsv` | the entry and its bar | a |
 | `CG/varka/NumberLayout.java`, `LayoutTextLanes.java`, `ToNumberLayout.java`, `TextPatches.java`, `VarkaTextCast.java`; `CG/VarkaTextCompiler.java` | 3.5 | b |
+| `sql/catalyst/src/test/java/.../codegen/varka/VarkaTextNeighboursSuite.java`, which 909b made | `to_number` with three formats (`VARKA-909.md` 3.2), 10 lines | b |
 | `sql/varka/proofs/number_layout.smt2` and its line in the README there | section 5 | b |
+| `sql/catalyst/src/test/java/org/apache/spark/sql/catalyst/expressions/codegen/varka`: `LayoutTextLanesSuite`, `ToNumberLayoutSuite` | section 5 | b |
+| `sql/core/src/test/java/org/apache/spark/sql/execution/VarkaToNumberSuite.java` | section 5 | b |
 | `sql/core` tests: sections of `VarkaTextCastBenchmark`, results, the constants a width | section 6 | b |
 
 **Lists kept by hand**: as in `VARKA-899.md` 4, with `to_number` and `try_to_number`; their rows in
@@ -183,7 +200,7 @@ In the library, against the contract of 3.4:
 - **Every length** from 0 to 40 for ten layouts, and each plus 256. *Fails if a length is cut to its
   low 6 or 8 bits.*
 - **Every byte at every place** of `$1,250.5-`. *Fails if a comma's place takes a digit.*
-- **Planted faults**: the ten of the script.
+- **Planted faults**: the eleven of the script that are in the kernel.
 
 In Varka:
 
@@ -191,7 +208,8 @@ In Varka:
   and by name `1,25`, `1.5`, `1`, ` 1`, `$`, `+`, `,999`, the empty text, and digits of another
   script, which are not accepted, *and the patch gives Spark's answer*.
 - **`ToNumberLayoutSuite`** (b): each letter in both cases and both forms (`D` and `.`, `G` and
-  `,`); formats with a group of `0` in the middle; each reason to decline.
+  `,`); formats with a full group in the middle, `9000`, `0999` and `999.`; each reason to decline,
+  `MI999S` and `S999MI` among them. *Fails if the layout keeps one of two signs.*
 - **`VarkaToNumberSuite`** (b): both functions as an output, in a filter, in `CASE` and under `sum`
   over a subquery, ANSI on and off; the examples of Spark's documentation and the cases of
   `StringExpressionsSuite`; `to_number` of a bad text raises Spark's error in both modes, and behind
@@ -261,7 +279,7 @@ and 902's L; 908b after 902a, 904a (its passes) and L.
 | :--- | :--- | ---: |
 | 908a | `[VARKA-908] Time how long Spark takes for to_number`, branch `varka-908a-share`: the entry, its column and the runs | 80 |
 | L | `[VECHRONO-<issue>] Read numbers with commas and a currency sign`: the class, both forms, tests, faults, benchmark and results | 560 |
-| 908b | `[VARKA-908] Run to_number in a kernel`, branch `varka-908b-to-number`: 300 of code, 360 of tests, 50 of the proof, 90 of the sections | 800 |
+| 908b | `[VARKA-908] Run to_number in a kernel`, branch `varka-908b-to-number`: 300 of code, 370 of tests, 50 of the proof, 90 of the sections | 810 |
 
 Commands: `build/sbt 'catalyst/testOnly *LayoutTextLanes* *ToNumberLayout*'`, then `build/sbt
 'sql/testOnly *VarkaToNumber*'`; `dev/varka_regen_generated.sh --all`.

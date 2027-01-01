@@ -19,7 +19,8 @@
 
 The oracle is ToNumberParser.parse of Spark, written again here step by step for formats without PR.
 The calculation must take exactly the texts of the plan's list and give Spark's number for each.
-Formats and texts are drawn with a fixed seed.
+Formats and texts are drawn with a fixed seed. A format with a sign at both ends is declined; for it
+the oracle alone is asked, whether it negates once for each minus.
 
     python3 to-number-check.py [formats, 2000]
 """
@@ -78,7 +79,8 @@ def spark(pattern, text):
         else:
             groups.append(t)
     names = [g[0] for g in groups]
-    scale = groups[names.index(".") + 1][1][0][0] if "." in names[:-1] else 0
+    behind = groups[names.index(".") :] if "." in names else []
+    scale = sum(size for g in behind if g[0] == "group" for size, _ in g[1])
     at, point, negative, before, after = 0, False, False, "", ""
     for g in groups:
         c = text[at] if at < len(text) else None
@@ -115,7 +117,7 @@ def spark(pattern, text):
                 return None
             at += 1
         elif g[0] in ("S", "MI") and (c == "-" or c == "+" and g[0] == "S"):
-            negative = c == "-"
+            negative = negative != (c == "-")
             at += 1
     if at < len(text) or not before + after:
         return None
@@ -126,17 +128,22 @@ def spark(pattern, text):
 # --- VARKA-908: a format becomes constants --------------------------------------------------------
 
 
+class Declined(Exception):
+    pass
+
+
 class Format:
     def __init__(self, pattern):
         t = tokens(pattern)
         self.lead = t[0][0] if t[0][0] in ("S", "MI") else None
         self.trail = t[-1][0] if t[-1][0] in ("S", "MI") else None
-        assert not (self.lead and self.trail)
+        if self.lead and self.trail:
+            raise Declined("a sign at both ends")
         names = [x[0] for x in t]
         self.dollar = "$" in names
         whole = t[: names.index(".")] if "." in names else t
         whole = [x[1:] for x in whole if x[0] == "digits"]
-        self.scale = t[names.index(".") + 1][1] if "." in names else 0
+        self.scale = sum(x[1] for x in t[names.index(".") :]) if "." in names else 0
         self.whole = whole
         # the body from the right: digits after the point, the point, the groups
         body = "0" * self.scale + "." * (self.scale > 0)
@@ -211,8 +218,18 @@ def listed(pattern, f):
     )
 
 
+SIGNS = ("%s", "%s", "%s", "S%s", "S%s", "%sS", "%sS", "MI%s", "MI%s", "%sMI", "%sMI")
+SIGNS += ("MI%sS", "S%sMI")
+
+
+def a_group(r, size):
+    if r.random() < 0.2:
+        return "".join(r.choice("09") for _ in range(size))
+    return r.choice("9990") * size
+
+
 def a_format(r):
-    """At most 18 digits; a sign at one end or none."""
+    """At most 18 digits; a sign at one end, at none or at both; some points with nothing behind."""
     while True:
         scale = r.choice((0, 0, 1, 2, 2, 2, 4, 9))
         left = r.randrange(0 if scale else 1, 19 - scale)
@@ -220,10 +237,11 @@ def a_format(r):
         while left:
             sizes.insert(0, min(left, r.choice((3, 3, 3, 3, 1, 2, 4, 18))))
             left -= sizes[0]
-        out = r.choice(",G").join(r.choice("9990") * n for n in sizes)
+        out = r.choice(",G").join(a_group(r, n) for n in sizes)
         out = r.choice(("", "", "$")) + out
-        out += r.choice(".D") + r.choice("90") * scale if scale else ""
-        out = r.choice(("%s", "%s", "S%s", "%sS", "MI%s", "%sMI")) % out
+        if scale or r.random() < 0.1:
+            out += r.choice(".D") + r.choice("90") * scale
+        out = r.choice(SIGNS) % out
         if len(out) <= 30:
             return out
 
@@ -245,6 +263,17 @@ def a_text(r, pattern):
     return t + "0" * 256 if r.random() < 0.02 else t
 
 
+def negates_twice(r, pattern):
+    """Whether spark() gives for a sign at each end what it gives for the middle, by both signs."""
+    first, middle, last = re.fullmatch("(MI|S)(.*?)(MI|S)", pattern).groups()
+    text = a_text(r, middle)
+    plain = spark(middle, text)
+    if not text or plain is None:
+        return True
+    a, b = (r.choice(("-", "", "+") if s == "S" else ("-", "")) for s in (first, last))
+    return spark(pattern, a + text + b) == (-plain if (a == "-") != (b == "-") else plain)
+
+
 def main():
     count = int(sys.argv[1]) if len(sys.argv) > 1 else 2000
     r = random.Random(908)
@@ -260,10 +289,19 @@ def main():
         "0,999",
     ]
     fixed += ["9,099", "9,000", "S$999,999,999,999,999.999", "999999999999999999"]
+    fixed += ["MI999S", "S999MI", "999.", "S999D", "$9000,099.90"]
+    declined = 0
     taken = sparks = wrong = moves = 0
     drawn = fixed + [a_format(r) for _ in range(count)]
     for pattern in drawn:
-        f = Format(pattern)
+        try:
+            f = Format(pattern)
+        except Declined:
+            declined += 1
+            if not all(negates_twice(r, pattern) for _ in range(200)):
+                wrong += 1
+                print("  ", pattern, "the copy of Spark does not negate twice")
+            continue
         good = listed(pattern, f) if f.whole else None
         moves = max(moves, len(f.moves))
         for _ in range(200):
@@ -280,11 +318,15 @@ def main():
                 wrong += 1
                 if wrong < 4:
                     print("  ", pattern, repr(t), got, want, on_list)
-    print(f"formats {len(drawn)}, at most {moves} moves in one")
-    print(f"texts {200 * len(drawn)} taken {taken} good for Spark {sparks} differences {wrong}")
+    print(f"formats {len(drawn)}, declined {declined}, at most {moves} moves in one")
+    texts = 200 * (len(drawn) - declined)
+    print(f"texts {texts} taken {taken} good for Spark {sparks} differences {wrong}")
     assert spark("9,999", "1,25") == 125 and Format("9,999").read(b"1,25") is None
     assert spark("99.99", "1.5") == 150 and Format("99.99").read(b"1.5") is None
     assert Format("$9,999").read(b"$1,250") == 1250
+    assert spark("MI999S", "-5-") == 5 and spark("S999MI", "+5-") == -5
+    assert spark("999.", "5.") == 5 and Format("999.").read(b"5.") is None
+    assert Format("999D").read(b"5") == 5
     sys.exit(wrong != 0)
 
 

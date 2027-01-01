@@ -33,7 +33,7 @@ float, with_exponent         texts 150000 accepted 79049 differences 0
 exact arm: {'second': 65738, 'tie': 9781, 'sticky': 98882, 'long': 94514, 'zeros': 37654, 'up': 36930, 'up tie': 86, 'infinity': 1044}
 right by name: 0.0032714205467505586 7317770170789331.0 1234567890123456.50 9007199254740991.9 16777215.9 16777217 16777219
 
-# Planted faults, each on a copy of the script, 20,000 texts: the parts that found it
+# Planted faults, each on a copy of the script that was not kept, 20,000 texts: the parts that found it
 # tie's power-of-two test dropped        double, double_tie 2
 # second product dropped                 double, double_tie 627; double, zeros_in_front 1; float, near_float_tie 63
 # table of powers rounded down           double, double_tie 627; float, near_float_tie 63
