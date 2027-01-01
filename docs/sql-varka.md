@@ -328,16 +328,16 @@ A form is *fused* where the compiler fuses it at emit level 2, the level an x86 
 | `BooleanType` (`bool`) | bitmap | 40 | 32 | 3 | plumbing 2, semantics 3 | 0 | 45 |
 | `ByteType` (`byte`) | BYTE, INT | 81 | 70 | 0 | semantics 11 | 0 | 79 |
 | `ShortType` (`short`) | SHORT, INT | 81 | 70 | 0 | semantics 11 | 0 | 79 |
-| `IntegerType` (`int`) | INT | 100 | 87 | 0 | semantics 13 | 0 | 198 |
-| `LongType` (`bigint`) | LONG | 91 | 74 | 8 | semantics 9 | 0 | 142 |
+| `IntegerType` (`int`) | INT | 100 | 89 | 0 | semantics 11 | 0 | 198 |
+| `LongType` (`bigint`) | LONG | 91 | 74 | 8 | plumbing 1, semantics 8 | 0 | 142 |
 | `FloatType` (`float`) | FLOAT | 65 | 51 | 3 | plumbing 1, semantics 10 | 0 | 82 |
 | `DoubleType` (`double`) | DOUBLE | 101 | 87 | 3 | semantics 11 | 0 | 138 |
-| `DecimalType` (`dec`) | LONG, words per value: 1 to precision 18, 2 to precision 38 | 72 | 29 | 19 | plumbing 1, semantics 23 | 3 | 250: 115 to precision 18, 135 at precision 19 to 38 |
+| `DecimalType` (`dec`) | LONG, words per value: 1 to precision 18, 2 to precision 38 | 72 | 30 | 23 | plumbing 1, semantics 18 | 3 | 250: 115 to precision 18, 135 at precision 19 to 38 |
 | `DateType` (`date`) | INT | 66 | 57 | 1 | semantics 8 | 0 | 133 |
 | `TimestampNTZType` (`ntz`) | LONG | 63 | 63 | 0 |  | 0 | 98 |
 | `TimeType` (`time`) | LONG | 52 | 48 | 2 | semantics 2 | 0 | 71 |
-| `YearMonthIntervalType` (`ym`) | INT | 54 | 50 | 1 | semantics 3 | 0 | 62 |
-| `DayTimeIntervalType` (`dt`) | LONG | 56 | 51 | 3 | semantics 2 | 0 | 66 |
+| `YearMonthIntervalType` (`ym`) | INT | 54 | 53 | 0 | semantics 1 | 0 | 62 |
+| `DayTimeIntervalType` (`dt`) | LONG | 56 | 51 | 4 | semantics 1 | 0 | 66 |
 | `TimestampType` (`ltz`) | LONG | 76 | 73 | 1 | semantics 2 | 0 | 122 |
 | `TimestampNTZNanosType` (`ntz_ns`) | LONG, SHORT | 66 | 63 | 2 | plumbing 1 | 0 | 87 |
 | `TimestampLTZNanosType` (`ltz_ns`) | LONG, SHORT | 65 | 62 | 2 | plumbing 1 | 0 | 86 |
@@ -350,16 +350,16 @@ One row per section of Spark's function registry, and per family of the operator
 | :--- | ---: | ---: | ---: | ---: | :--- | :--- |
 | conditional | 11 | 10 | 11 | 1 | float, dec | 348, 359, 778 |
 | predicate | 16 | 15 | 16 | 1 | bool, dec, ntz_ns, ltz_ns | 329, 341, 348, 359, 497, 656, 699 |
-| math | 62 | 44 | 58 | 9 | bool, byte, short, int, bigint, float, double, dec, time, ym, dt | 30, 95, 103, 104, 329, 330, 341, 342, 344, 346, 348, 349, 351, 359, 361, 362, 363, 577, 656, 699 |
+| math | 62 | 44 | 59 | 9 | bool, byte, short, int, bigint, float, double, dec, time, ym, dt | 30, 95, 103, 104, 329, 330, 341, 342, 344, 346, 348, 349, 351, 359, 361, 362, 363, 577, 656, 699 |
 | bitwise | 13 | 13 | 13 | 0 |  |  |
-| datetime | 58 | 45 | 54 | 1 | byte, short, int, bigint, dec, ym, ltz, ntz_ns, ltz_ns | 103, 339, 340, 343, 351, 664, 667, 668, 670, 673, 675 |
+| datetime | 58 | 45 | 55 | 1 | byte, short, int, bigint, dec, ltz, ntz_ns, ltz_ns | 103, 339, 340, 343, 351, 664, 667, 668, 670, 673, 675 |
 | hash | 2 | 0 | 2 | 2 | dec | 337, 359, 368, 667, 699 |
 | conversion | 12 | 2 | 12 | 10 | bool, bigint, float, double, dec, date, time, dt, ltz | 28, 332, 338, 343, 350, 364, 365, 366, 368, 669, 674 |
 | misc | 2 | 2 | 2 | 0 |  |  |
 | conversion, no registry entry | 1 | 0 | 1 | 1 | bool, bigint, float, double, dec, time, dt | 332, 343, 350, 364, 365, 366, 368, 669, 674 |
 | predicate, no registry entry | 1 | 0 | 1 | 0 | bool, dec, ntz_ns, ltz_ns | 329, 341, 348, 359, 497, 656, 667, 699 |
 | datetime, no registry entry | 10 | 10 | 10 | 0 |  |  |
-| interval, no registry entry | 10 | 6 | 10 | 0 | byte, short, int, bigint, dec, ym | 89, 103, 329, 342, 361, 363 |
+| interval, no registry entry | 10 | 6 | 10 | 0 | byte, short, bigint, dec | 89, 103, 329, 342, 361, 363 |
 
 #### Math functions
 
