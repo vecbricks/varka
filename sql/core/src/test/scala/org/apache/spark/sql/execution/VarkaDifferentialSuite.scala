@@ -1505,7 +1505,9 @@ class VarkaDifferentialSuite extends QueryTest with VarkaMaybeThrows with VarkaT
             session.catalog.cacheTable("varka_uuid_object")
           }
           val q = "SELECT i, u, o FROM varka_uuid_object WHERE i > 2 AND i < 8"
-          for (declined <- Seq(false, true)) {
+          // checkAnswer builds an encoder, which reads the switches of the active session, and
+          // the suite leaves none active.
+          for (declined <- Seq(false, true)) varkaSpark.withActive {
             VarkaColumnarToRowExec.setDeclineKernelForTesting(declined)
             try {
               val rows = varkaSpark.sql(q)
