@@ -1,0 +1,442 @@
+================================================================================================
+l < l2 filter, no nulls
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+l < l2 filter, no nulls over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+--------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                        109            122          10         18.3          54.6       1.0X
+varka on                                                           39             47           7         51.7          19.3       2.8X
+
+l < l2 filter, no nulls: the varka on arm runs a Varka kernel
+
+================================================================================================
+l > 500000000000 filter, no nulls
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+l > 500000000000 filter, no nulls over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                   77             86          10         25.8          38.7       1.0X
+varka on                                                                     26             34          10         76.2          13.1       3.0X
+
+l > 500000000000 filter, no nulls: the varka on arm runs a Varka kernel
+
+================================================================================================
+i < l filter, no nulls
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+i < l filter, no nulls over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+-------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                       113            122           9         17.7          56.4       1.0X
+varka on                                                          30             37           8         67.1          14.9       3.8X
+
+i < l filter, no nulls: the varka on arm runs a Varka kernel
+
+================================================================================================
+x < x2 filter, no nulls
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+x < x2 filter, no nulls over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+--------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                        113            118           7         17.7          56.5       1.0X
+varka on                                                           29             33           5         68.1          14.7       3.8X
+
+x < x2 filter, no nulls: the varka on arm runs a Varka kernel
+
+================================================================================================
+x > 1.5D filter, no nulls
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+x > 1.5D filter, no nulls over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+----------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                           81             85           3         24.5          40.7       1.0X
+varka on                                                             21             26           7         93.5          10.7       3.8X
+
+x > 1.5D filter, no nulls: the varka on arm runs a Varka kernel
+
+================================================================================================
+(d < d2) AND (l < l2) filter, no nulls
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+(d < d2) AND (l < l2) filter, no nulls over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+-----------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                       192            198           6         10.4          96.2       1.0X
+varka on                                                                          34             39           6         58.1          17.2       5.6X
+
+(d < d2) AND (l < l2) filter, no nulls: the varka on arm runs a Varka kernel
+
+================================================================================================
+l < l2 boolean output projection, no nulls
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+l < l2 boolean output projection, no nulls over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+---------------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                           112            114           2         17.8          56.1       1.0X
+varka on                                                                              16             21           5        125.6           8.0       7.0X
+
+l < l2 boolean output projection, no nulls: the varka on arm runs a Varka kernel
+
+================================================================================================
+x < x2 boolean output projection, no nulls
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+x < x2 boolean output projection, no nulls over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+---------------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                           124            129           8         16.2          61.8       1.0X
+varka on                                                                              15             18           5        133.8           7.5       8.3X
+
+x < x2 boolean output projection, no nulls: the varka on arm runs a Varka kernel
+
+================================================================================================
+l + l2 projection, ANSI, no nulls
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+l + l2 projection, ANSI, no nulls over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                  111            114           3         18.0          55.7       1.0X
+varka on                                                                     15             17           4        137.7           7.3       7.7X
+
+l + l2 projection, ANSI, no nulls: the varka on arm runs a Varka kernel
+
+================================================================================================
+l + l2 projection, legacy, no nulls
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+l + l2 projection, legacy, no nulls over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+--------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                    110            112           2         18.2          55.0       1.0X
+varka on                                                                       14             17           4        144.1           6.9       7.9X
+
+l + l2 projection, legacy, no nulls: the varka on arm runs a Varka kernel
+
+================================================================================================
+l ^ l2 projection, no nulls
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+l ^ l2 projection, no nulls over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                            110            113           4         18.2          54.9       1.0X
+varka on                                                               13             16           4        148.6           6.7       8.2X
+
+l ^ l2 projection, no nulls: the varka on arm runs a Varka kernel
+
+================================================================================================
+CASE WHEN l < l2 THEN l ELSE l2 END projection, no nulls
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+CASE WHEN l < l2 THEN l ELSE l2 END projection, no nulls over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+-----------------------------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                                         109            112           2         18.3          54.6       1.0X
+varka on                                                                                            14             16           3        144.5           6.9       7.9X
+
+CASE WHEN l < l2 THEN l ELSE l2 END projection, no nulls: the varka on arm runs a Varka kernel
+
+================================================================================================
+greatest(l, l2) projection, no nulls
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+greatest(l, l2) projection, no nulls over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+---------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                     120            123           2         16.6          60.1       1.0X
+varka on                                                                        14             18           5        145.6           6.9       8.7X
+
+greatest(l, l2) projection, no nulls: the varka on arm runs a Varka kernel
+
+================================================================================================
+if(l IS NULL, l2, l) projection, no nulls
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+if(l IS NULL, l2, l) projection, no nulls over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+--------------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                          107            112           4         18.7          53.6       1.0X
+varka on                                                                             14             19           5        146.1           6.8       7.8X
+
+if(l IS NULL, l2, l) projection, no nulls: the varka on arm runs a Varka kernel
+
+================================================================================================
+DECIMAL(9, 2) x < y boolean output projection, no nulls
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+DECIMAL(9, 2) x < y boolean output projection, no nulls over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+----------------------------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                                        134            141           8         14.9          67.1       1.0X
+varka on                                                                                           21             24           4         93.9          10.6       6.3X
+
+DECIMAL(9, 2) x < y boolean output projection, no nulls: the varka on arm runs a Varka kernel
+
+================================================================================================
+DECIMAL(38, 10) x < y boolean output projection, no nulls
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+DECIMAL(38, 10) x < y boolean output projection, no nulls over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                                          786            794           7          2.5         392.8       1.0X
+varka on                                                                                             22             25           7         91.8          10.9      36.1X
+
+DECIMAL(38, 10) x < y boolean output projection, no nulls: the varka on arm runs a Varka kernel
+
+================================================================================================
+DECIMAL(20, 2) x < y boolean output projection, no nulls
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+DECIMAL(20, 2) x < y boolean output projection, no nulls over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+-----------------------------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                                         851            876          35          2.3         425.6       1.0X
+varka on                                                                                            22             26           7         91.8          10.9      39.1X
+
+DECIMAL(20, 2) x < y boolean output projection, no nulls: the varka on arm runs a Varka kernel
+
+================================================================================================
+l < l2 filter, one row in ten null
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+l < l2 filter, one row in ten null over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+-------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                    87             89           2         23.0          43.5       1.0X
+varka on                                                                      27             31           4         73.4          13.6       3.2X
+
+l < l2 filter, one row in ten null: the varka on arm runs a Varka kernel
+
+================================================================================================
+l > 500000000000 filter, one row in ten null
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+l > 500000000000 filter, one row in ten null over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+-----------------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                              68             73           5         29.4          34.0       1.0X
+varka on                                                                                18             22           4        110.1           9.1       3.7X
+
+l > 500000000000 filter, one row in ten null: the varka on arm runs a Varka kernel
+
+================================================================================================
+i < l filter, one row in ten null
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+i < l filter, one row in ten null over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                  108            114           6         18.6          53.9       1.0X
+varka on                                                                     24             29           5         83.8          11.9       4.5X
+
+i < l filter, one row in ten null: the varka on arm runs a Varka kernel
+
+================================================================================================
+x < x2 filter, one row in ten null
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+x < x2 filter, one row in ten null over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+-------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                   130            134           3         15.4          65.1       1.0X
+varka on                                                                      26             30           5         75.5          13.2       4.9X
+
+x < x2 filter, one row in ten null: the varka on arm runs a Varka kernel
+
+================================================================================================
+x > 1.5D filter, one row in ten null
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+x > 1.5D filter, one row in ten null over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+---------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                      93             98           5         21.5          46.5       1.0X
+varka on                                                                        18             22           4        111.4           9.0       5.2X
+
+x > 1.5D filter, one row in ten null: the varka on arm runs a Varka kernel
+
+================================================================================================
+(d < d2) AND (l < l2) filter, one row in ten null
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+(d < d2) AND (l < l2) filter, one row in ten null over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+----------------------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                                  166            169           3         12.1          82.9       1.0X
+varka on                                                                                     36             40           5         56.1          17.8       4.7X
+
+(d < d2) AND (l < l2) filter, one row in ten null: the varka on arm runs a Varka kernel
+
+================================================================================================
+l < l2 boolean output projection, one row in ten null
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+l < l2 boolean output projection, one row in ten null over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+--------------------------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                                       98            105           7         20.3          49.2       1.0X
+varka on                                                                                         13             17           4        151.2           6.6       7.4X
+
+l < l2 boolean output projection, one row in ten null: the varka on arm runs a Varka kernel
+
+================================================================================================
+x < x2 boolean output projection, one row in ten null
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+x < x2 boolean output projection, one row in ten null over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+--------------------------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                                      151            156           4         13.2          75.5       1.0X
+varka on                                                                                         13             17           4        154.7           6.5      11.7X
+
+x < x2 boolean output projection, one row in ten null: the varka on arm runs a Varka kernel
+
+================================================================================================
+l + l2 projection, ANSI, one row in ten null
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+l + l2 projection, ANSI, one row in ten null over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+-----------------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                             100            105           4         20.0          50.1       1.0X
+varka on                                                                                13             17           4        155.3           6.4       7.8X
+
+l + l2 projection, ANSI, one row in ten null: the varka on arm runs a Varka kernel
+
+================================================================================================
+l + l2 projection, legacy, one row in ten null
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+l + l2 projection, legacy, one row in ten null over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+-------------------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                                97            102           5         20.6          48.6       1.0X
+varka on                                                                                  12             18           5        166.3           6.0       8.1X
+
+l + l2 projection, legacy, one row in ten null: the varka on arm runs a Varka kernel
+
+================================================================================================
+l ^ l2 projection, one row in ten null
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+l ^ l2 projection, one row in ten null over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+-----------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                        96            100           4         20.8          48.1       1.0X
+varka on                                                                          12             17           5        169.5           5.9       8.2X
+
+l ^ l2 projection, one row in ten null: the varka on arm runs a Varka kernel
+
+================================================================================================
+CASE WHEN l < l2 THEN l ELSE l2 END projection, one row in ten null
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+CASE WHEN l < l2 THEN l ELSE l2 END projection, one row in ten null over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                                                    105            108           4         19.1          52.3       1.0X
+varka on                                                                                                       14             17           4        147.5           6.8       7.7X
+
+CASE WHEN l < l2 THEN l ELSE l2 END projection, one row in ten null: the varka on arm runs a Varka kernel
+
+================================================================================================
+greatest(l, l2) projection, one row in ten null
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+greatest(l, l2) projection, one row in ten null over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+--------------------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                                108            111           4         18.6          53.8       1.0X
+varka on                                                                                   13             17           5        156.4           6.4       8.4X
+
+greatest(l, l2) projection, one row in ten null: the varka on arm runs a Varka kernel
+
+================================================================================================
+if(l IS NULL, l2, l) projection, one row in ten null
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+if(l IS NULL, l2, l) projection, one row in ten null over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+-------------------------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                                      92             97           3         21.7          46.1       1.0X
+varka on                                                                                        13             18           5        150.4           6.6       6.9X
+
+if(l IS NULL, l2, l) projection, one row in ten null: the varka on arm runs a Varka kernel
+
+================================================================================================
+DECIMAL(9, 2) x < y boolean output projection, one row in ten null
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+DECIMAL(9, 2) x < y boolean output projection, one row in ten null over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                                                   161            171           6         12.4          80.7       1.0X
+varka on                                                                                                      22             26           4         91.6          10.9       7.4X
+
+DECIMAL(9, 2) x < y boolean output projection, one row in ten null: the varka on arm runs a Varka kernel
+
+================================================================================================
+DECIMAL(38, 10) x < y boolean output projection, one row in ten null
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+DECIMAL(38, 10) x < y boolean output projection, one row in ten null over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                                                     775            799          30          2.6         387.5       1.0X
+varka on                                                                                                        24             26           5         84.6          11.8      32.8X
+
+DECIMAL(38, 10) x < y boolean output projection, one row in ten null: the varka on arm runs a Varka kernel
+
+================================================================================================
+DECIMAL(20, 2) x < y boolean output projection, one row in ten null
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+DECIMAL(20, 2) x < y boolean output projection, one row in ten null over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                                                    840            849          12          2.4         419.8       1.0X
+varka on                                                                                                       24             25           3         85.0          11.8      35.7X
+
+DECIMAL(20, 2) x < y boolean output projection, one row in ten null: the varka on arm runs a Varka kernel
+

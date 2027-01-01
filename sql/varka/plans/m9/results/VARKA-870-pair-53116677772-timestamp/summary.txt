@@ -1,0 +1,130 @@
+### Benchmark pair: VarkaTimestampBaselineBenchmark
+
+| | |
+| --- | --- |
+| verdict | pass: no row slower by 10% by both the median and the best |
+| base | `67b2dde82f1b454fb9189f84fe4dae70b7b67855`, the base input '67b2dde82f1' |
+| head | `aec358b79c693270fe4aa5dcebb4c1fcc35a661b` |
+| rounds | at most 5 |
+| runner CPU | INTEL(R) XEON(R) PLATINUM 8573C |
+| datapath | 35.5 / 70.8 / 95.2 lane-ops/ns at 128 / 256 / 512 bits; 256:128 = 1.99 (control), 512:256 = 1.34 |
+
+Each row's change of the head against the base, + faster and - slower, from each
+side's median over its rounds and from each side's best round. The files of every
+round of both sides are the job's artifact.
+
+```
+ median     best  row
+   -9.6%    -0.6%  [TIMESTAMP_NTZ twin CASE WHEN ntz < ntz2 THEN ntz ELSE ntz2 END, a year in no order, one row in ten null over 2000000 Arrow-cached rows] spark row path (varka off)
+   -2.9%    -0.3%  [TIMESTAMP greatest(ts, ts2), UTC, a year in no order, no nulls over 2000000 Arrow-cached rows] varka on
+   -2.2%    +1.9%  [TIMESTAMP timestamp_millis(ms), America/Los_Angeles, a year in no order, no nulls over 2000000 Arrow-cached rows] varka on
+   -2.1%    -0.8%  [TIMESTAMP greatest(ts, ts2), +01:00, a year in no order, one row in ten null over 2000000 Arrow-cached rows] spark row path (varka off)
+   -1.7%    -1.7%  [TIMESTAMP timestamp_seconds(sec), America/Los_Angeles, a year in no order, no nulls over 2000000 Arrow-cached rows] varka on
+   -1.7%    +2.8%  [TIMESTAMP ts < ts2, America/Los_Angeles, a year in time order, one row in ten null over 2000000 Arrow-cached rows] spark row path (varka off)
+   -1.5%    -0.2%  [TIMESTAMP greatest(ts, ts2), America/Los_Angeles, a year in time order, no nulls over 2000000 Arrow-cached rows] spark row path (varka off)
+   -1.5%    +1.8%  [TIMESTAMP xxhash64(ts), America/Los_Angeles, a year in no order, no nulls over 2000000 Arrow-cached rows] varka on
+   -1.5%    -0.4%  [TIMESTAMP greatest(ts, ts2), UTC, a year in no order, one row in ten null over 2000000 Arrow-cached rows] spark row path (varka off)
+   -1.4%    -1.2%  [TIMESTAMP timestamp_seconds(dbl), America/Los_Angeles, a year in no order, one row in ten null over 2000000 Arrow-cached rows] spark row path (varka off)
+   -1.4%    +1.4%  [TIMESTAMP greatest(ts, ts2), +01:00, a year in no order, no nulls over 2000000 Arrow-cached rows] varka on
+   -1.3%    +0.0%  [TIMESTAMP greatest(ts, ts2), +01:00, a year in no order, no nulls over 2000000 Arrow-cached rows] spark row path (varka off)
+   -1.3%    +2.5%  [TIMESTAMP greatest(ts, ts2), +01:00, a year in no order, one row in ten null over 2000000 Arrow-cached rows] varka on
+   -1.2%    +0.3%  [TIMESTAMP_NTZ twin hash(ntz), a year in no order, one row in ten null over 2000000 Arrow-cached rows] varka on
+   -1.1%    -0.4%  [TIMESTAMP greatest(ts, ts2), America/Los_Angeles, a year in no order, no nulls over 2000000 Arrow-cached rows] spark row path (varka off)
+   -0.9%    +0.7%  [TIMESTAMP timestamp_micros(us), America/Los_Angeles, a year in no order, no nulls over 2000000 Arrow-cached rows] varka on
+   -0.6%    +3.7%  [TIMESTAMP CASE WHEN ts < ts2 THEN ts ELSE ts2 END, +01:00, a year in no order, no nulls over 2000000 Arrow-cached rows] varka on
+   -0.6%    +3.0%  [TIMESTAMP ts < ts2, America/Los_Angeles, a year in no order, one row in ten null over 2000000 Arrow-cached rows] spark row path (varka off)
+   -0.5%    +0.2%  [TIMESTAMP ts < ts2, +01:00, a year in no order, one row in ten null over 2000000 Arrow-cached rows] spark row path (varka off)
+   -0.4%    -2.3%  [TIMESTAMP ts < ts2, UTC, a year in no order, no nulls over 2000000 Arrow-cached rows] spark row path (varka off)
+   -0.3%    +0.4%  [TIMESTAMP unix_micros(ts), America/Los_Angeles, a year in no order, no nulls over 2000000 Arrow-cached rows] varka on
+   -0.2%    +1.4%  [TIMESTAMP hash(ts), America/Los_Angeles, a year in no order, no nulls over 2000000 Arrow-cached rows] varka on
+   -0.2%    -1.2%  [TIMESTAMP CASE WHEN ts < ts2 THEN ts ELSE ts2 END, +01:00, a year in no order, one row in ten null over 2000000 Arrow-cached rows] spark row path (varka off)
+   +0.0%    +0.0%  [TIMESTAMP unix_seconds(ts), America/Los_Angeles, a year in no order, no nulls over 2000000 Arrow-cached rows] spark row path (varka off)
+   +0.0%    +1.2%  [TIMESTAMP unix_millis(ts), America/Los_Angeles, a year in no order, no nulls over 2000000 Arrow-cached rows] spark row path (varka off)
+   +0.0%    +0.6%  [TIMESTAMP timestamp_millis(ms), America/Los_Angeles, a year in no order, no nulls over 2000000 Arrow-cached rows] spark row path (varka off)
+   +0.0%    -1.3%  [TIMESTAMP_NTZ twin greatest(ntz, ntz2), a year in no order, one row in ten null over 2000000 Arrow-cached rows] varka on
+   +0.2%    +0.2%  [TIMESTAMP_NTZ twin greatest(ntz, ntz2), a year in no order, no nulls over 2000000 Arrow-cached rows] spark row path (varka off)
+   +0.2%    -0.9%  [TIMESTAMP_NTZ twin CASE WHEN ntz < ntz2 THEN ntz ELSE ntz2 END, a year in no order, no nulls over 2000000 Arrow-cached rows] spark row path (varka off)
+   +0.2%    -0.4%  [TIMESTAMP CASE WHEN ts < ts2 THEN ts ELSE ts2 END, UTC, a year in no order, no nulls over 2000000 Arrow-cached rows] spark row path (varka off)
+   +0.2%    +0.5%  [TIMESTAMP ts < ts2, America/Los_Angeles, a year in time order, no nulls over 2000000 Arrow-cached rows] spark row path (varka off)
+   +0.3%    +0.0%  [TIMESTAMP timestamp_seconds(dbl), America/Los_Angeles, a year in no order, no nulls over 2000000 Arrow-cached rows] spark row path (varka off)
+   +0.5%    -0.2%  [TIMESTAMP greatest(ts, ts2), America/Los_Angeles, a year in no order, one row in ten null over 2000000 Arrow-cached rows] spark row path (varka off)
+   +0.5%    -1.3%  [TIMESTAMP timestamp_micros(us), America/Los_Angeles, a year in no order, one row in ten null over 2000000 Arrow-cached rows] spark row path (varka off)
+   +0.7%    -0.3%  [TIMESTAMP CASE WHEN ts < ts2 THEN ts ELSE ts2 END, America/Los_Angeles, a year in no order, one row in ten null over 2000000 Arrow-cached rows] spark row path (varka off)
+   +0.7%    +2.1%  [TIMESTAMP ts < ts2, America/Los_Angeles, a year in no order, no nulls over 2000000 Arrow-cached rows] spark row path (varka off)
+   +0.8%    -0.7%  [TIMESTAMP greatest(ts, ts2), America/Los_Angeles, a year in time order, one row in ten null over 2000000 Arrow-cached rows] spark row path (varka off)
+   +0.8%    -0.2%  [TIMESTAMP_NTZ twin greatest(ntz, ntz2), a year in no order, one row in ten null over 2000000 Arrow-cached rows] spark row path (varka off)
+   +0.8%    +3.4%  [TIMESTAMP CASE WHEN ts < ts2 THEN ts ELSE ts2 END, America/Los_Angeles, a year in time order, no nulls over 2000000 Arrow-cached rows] varka on
+   +0.9%    +2.5%  [TIMESTAMP timestamp_micros(us), America/Los_Angeles, a year in no order, no nulls over 2000000 Arrow-cached rows] spark row path (varka off)
+   +0.9%    +0.0%  [TIMESTAMP unix_micros(ts), America/Los_Angeles, a year in no order, no nulls over 2000000 Arrow-cached rows] spark row path (varka off)
+   +0.9%    +1.4%  [TIMESTAMP_NTZ twin greatest(ntz, ntz2), a year in no order, no nulls over 2000000 Arrow-cached rows] varka on
+   +0.9%    +4.5%  [TIMESTAMP greatest(ts, ts2), UTC, a year in no order, one row in ten null over 2000000 Arrow-cached rows] varka on
+   +1.0%    -0.1%  [TIMESTAMP unix_seconds(ts), America/Los_Angeles, a year in no order, no nulls over 2000000 Arrow-cached rows] varka on
+   +1.0%    +1.2%  [TIMESTAMP CASE WHEN ts < ts2 THEN ts ELSE ts2 END, +01:00, a year in no order, no nulls over 2000000 Arrow-cached rows] spark row path (varka off)
+   +1.0%    +0.4%  [TIMESTAMP CASE WHEN ts < ts2 THEN ts ELSE ts2 END, America/Los_Angeles, a year in no order, no nulls over 2000000 Arrow-cached rows] spark row path (varka off)
+   +1.0%    -1.0%  [TIMESTAMP CASE WHEN ts < ts2 THEN ts ELSE ts2 END, America/Los_Angeles, a year in time order, one row in ten null over 2000000 Arrow-cached rows] spark row path (varka off)
+   +1.0%    -0.3%  [TIMESTAMP xxhash64(ts), America/Los_Angeles, a year in no order, no nulls over 2000000 Arrow-cached rows] spark row path (varka off)
+   +1.1%    +0.4%  [TIMESTAMP ts < ts2, +01:00, a year in no order, no nulls over 2000000 Arrow-cached rows] spark row path (varka off)
+   +1.1%    +1.9%  [TIMESTAMP CASE WHEN ts < ts2 THEN ts ELSE ts2 END, UTC, a year in no order, one row in ten null over 2000000 Arrow-cached rows] spark row path (varka off)
+   +1.2%    +1.0%  [TIMESTAMP CASE WHEN ts < ts2 THEN ts ELSE ts2 END, America/Los_Angeles, a year in time order, no nulls over 2000000 Arrow-cached rows] spark row path (varka off)
+   +1.2%    +1.2%  [TIMESTAMP unix_micros(ts), America/Los_Angeles, a year in no order, one row in ten null over 2000000 Arrow-cached rows] varka on
+   +1.2%    -1.0%  [TIMESTAMP_NTZ twin ntz < ntz2, a year in no order, no nulls over 2000000 Arrow-cached rows] spark row path (varka off)
+   +1.2%    +6.0%  [TIMESTAMP CASE WHEN ts < ts2 THEN ts ELSE ts2 END, +01:00, a year in no order, one row in ten null over 2000000 Arrow-cached rows] varka on
+   +1.3%    -1.1%  [TIMESTAMP xxhash64(ts), America/Los_Angeles, a year in no order, one row in ten null over 2000000 Arrow-cached rows] varka on
+   +1.3%    +1.4%  [TIMESTAMP hash(ts), America/Los_Angeles, a year in no order, no nulls over 2000000 Arrow-cached rows] spark row path (varka off)
+   +1.3%    +0.5%  [TIMESTAMP unix_millis(ts), America/Los_Angeles, a year in no order, no nulls over 2000000 Arrow-cached rows] varka on
+   +1.3%    +4.6%  [TIMESTAMP greatest(ts, ts2), America/Los_Angeles, a year in time order, no nulls over 2000000 Arrow-cached rows] varka on
+   +1.4%    +0.4%  [TIMESTAMP_NTZ twin xxhash64(ntz), a year in no order, one row in ten null over 2000000 Arrow-cached rows] varka on
+   +1.5%    +0.0%  [TIMESTAMP_NTZ twin hash(ntz), a year in no order, one row in ten null over 2000000 Arrow-cached rows] spark row path (varka off)
+   +1.7%    +2.0%  [TIMESTAMP_NTZ twin xxhash64(ntz), a year in no order, no nulls over 2000000 Arrow-cached rows] spark row path (varka off)
+   +1.8%    -2.6%  [TIMESTAMP_NTZ twin xxhash64(ntz), a year in no order, one row in ten null over 2000000 Arrow-cached rows] spark row path (varka off)
+   +2.1%    +0.9%  [TIMESTAMP timestamp_seconds(sec), America/Los_Angeles, a year in no order, one row in ten null over 2000000 Arrow-cached rows] spark row path (varka off)
+   +2.1%    +0.3%  [TIMESTAMP timestamp_seconds(sec), America/Los_Angeles, a year in no order, no nulls over 2000000 Arrow-cached rows] spark row path (varka off)
+   +2.2%    +4.2%  [TIMESTAMP_NTZ twin hash(ntz), a year in no order, no nulls over 2000000 Arrow-cached rows] spark row path (varka off)
+   +2.2%    +3.7%  [TIMESTAMP greatest(ts, ts2), America/Los_Angeles, a year in no order, one row in ten null over 2000000 Arrow-cached rows] varka on
+   +2.5%    +2.5%  [TIMESTAMP_NTZ twin xxhash64(ntz), a year in no order, no nulls over 2000000 Arrow-cached rows] varka on
+   +2.6%    +2.4%  [TIMESTAMP timestamp_millis(ms), America/Los_Angeles, a year in no order, one row in ten null over 2000000 Arrow-cached rows] varka on
+   +2.6%    +1.2%  [TIMESTAMP_NTZ twin CASE WHEN ntz < ntz2 THEN ntz ELSE ntz2 END, a year in no order, no nulls over 2000000 Arrow-cached rows] varka on
+   +2.7%    +0.3%  [TIMESTAMP timestamp_millis(ms), America/Los_Angeles, a year in no order, one row in ten null over 2000000 Arrow-cached rows] spark row path (varka off)
+   +2.7%    +2.2%  [TIMESTAMP greatest(ts, ts2), UTC, a year in no order, no nulls over 2000000 Arrow-cached rows] spark row path (varka off)
+   +2.7%    -0.2%  [TIMESTAMP_NTZ twin ntz < ntz2, a year in no order, one row in ten null over 2000000 Arrow-cached rows] spark row path (varka off)
+   +2.8%    +5.0%  [TIMESTAMP CASE WHEN ts < ts2 THEN ts ELSE ts2 END, America/Los_Angeles, a year in no order, one row in ten null over 2000000 Arrow-cached rows] varka on
+   +2.8%    +1.6%  [TIMESTAMP CASE WHEN ts < ts2 THEN ts ELSE ts2 END, UTC, a year in no order, no nulls over 2000000 Arrow-cached rows] varka on
+   +3.0%    +1.2%  [TIMESTAMP unix_micros(ts), America/Los_Angeles, a year in no order, one row in ten null over 2000000 Arrow-cached rows] spark row path (varka off)
+   +3.2%    +1.2%  [TIMESTAMP unix_seconds(ts), America/Los_Angeles, a year in no order, one row in ten null over 2000000 Arrow-cached rows] spark row path (varka off)
+   +3.2%    +0.9%  [TIMESTAMP unix_millis(ts), America/Los_Angeles, a year in no order, one row in ten null over 2000000 Arrow-cached rows] spark row path (varka off)
+   +3.2%    +0.8%  [TIMESTAMP unix_seconds(ts), America/Los_Angeles, a year in no order, one row in ten null over 2000000 Arrow-cached rows] varka on
+   +3.3%    +0.3%  [TIMESTAMP xxhash64(ts), America/Los_Angeles, a year in no order, one row in ten null over 2000000 Arrow-cached rows] spark row path (varka off)
+   +3.3%    +1.6%  [TIMESTAMP hash(ts), America/Los_Angeles, a year in no order, one row in ten null over 2000000 Arrow-cached rows] varka on
+   +3.4%    +9.6%  [TIMESTAMP CASE WHEN ts < ts2 THEN ts ELSE ts2 END, UTC, a year in no order, one row in ten null over 2000000 Arrow-cached rows] varka on
+   +3.5%    +2.6%  [TIMESTAMP timestamp_seconds(dbl), America/Los_Angeles, a year in no order, no nulls over 2000000 Arrow-cached rows] varka on
+   +3.5%    +0.9%  [TIMESTAMP timestamp_micros(us), America/Los_Angeles, a year in no order, one row in ten null over 2000000 Arrow-cached rows] varka on
+   +3.6%    +0.2%  [TIMESTAMP timestamp_seconds(dbl), America/Los_Angeles, a year in no order, one row in ten null over 2000000 Arrow-cached rows] varka on
+   +3.6%    +0.9%  [TIMESTAMP ts < ts2, UTC, a year in no order, one row in ten null over 2000000 Arrow-cached rows] spark row path (varka off)
+   +3.8%    +3.1%  [TIMESTAMP CASE WHEN ts < ts2 THEN ts ELSE ts2 END, America/Los_Angeles, a year in no order, no nulls over 2000000 Arrow-cached rows] varka on
+   +3.8%    +3.2%  [TIMESTAMP hash(ts), America/Los_Angeles, a year in no order, one row in ten null over 2000000 Arrow-cached rows] spark row path (varka off)
+   +3.9%    +5.3%  [TIMESTAMP greatest(ts, ts2), America/Los_Angeles, a year in no order, no nulls over 2000000 Arrow-cached rows] varka on
+   +4.0%    +3.1%  [TIMESTAMP_NTZ twin hash(ntz), a year in no order, no nulls over 2000000 Arrow-cached rows] varka on
+   +4.3%    +1.5%  [TIMESTAMP greatest(ts, ts2), America/Los_Angeles, a year in time order, one row in ten null over 2000000 Arrow-cached rows] varka on
+   +4.9%    +1.0%  [TIMESTAMP_NTZ twin CASE WHEN ntz < ntz2 THEN ntz ELSE ntz2 END, a year in no order, one row in ten null over 2000000 Arrow-cached rows] varka on
+   +4.9%    +3.2%  [TIMESTAMP unix_millis(ts), America/Los_Angeles, a year in no order, one row in ten null over 2000000 Arrow-cached rows] varka on
+   +5.3%    +2.2%  [TIMESTAMP timestamp_seconds(sec), America/Los_Angeles, a year in no order, one row in ten null over 2000000 Arrow-cached rows] varka on
+   +7.1%    +4.6%  [TIMESTAMP CASE WHEN ts < ts2 THEN ts ELSE ts2 END, America/Los_Angeles, a year in time order, one row in ten null over 2000000 Arrow-cached rows] varka on
+  +14.1%   +17.0%  [TIMESTAMP ts < ts2, UTC, a year in no order, no nulls over 2000000 Arrow-cached rows] varka on  <-- faster
+  +22.9%   +28.3%  [TIMESTAMP ts < ts2, +01:00, a year in no order, no nulls over 2000000 Arrow-cached rows] varka on  <-- faster
+  +27.4%   +30.9%  [TIMESTAMP ts < ts2, America/Los_Angeles, a year in no order, no nulls over 2000000 Arrow-cached rows] varka on  <-- faster
+  +27.9%   +30.1%  [TIMESTAMP_NTZ twin ntz < ntz2, a year in no order, no nulls over 2000000 Arrow-cached rows] varka on  <-- faster
+  +31.1%   +28.7%  [TIMESTAMP ts < ts2, America/Los_Angeles, a year in time order, no nulls over 2000000 Arrow-cached rows] varka on  <-- faster
+  +53.1%   +59.6%  [TIMESTAMP ts < ts2, UTC, a year in no order, one row in ten null over 2000000 Arrow-cached rows] varka on  <-- faster
+  +63.9%   +71.6%  [TIMESTAMP ts < ts2, +01:00, a year in no order, one row in ten null over 2000000 Arrow-cached rows] varka on  <-- faster
+  +71.3%   +70.5%  [TIMESTAMP_NTZ twin ntz < ntz2, a year in no order, one row in ten null over 2000000 Arrow-cached rows] varka on  <-- faster
+  +71.9%   +77.8%  [TIMESTAMP ts < ts2, America/Los_Angeles, a year in no order, one row in ten null over 2000000 Arrow-cached rows] varka on  <-- faster
+  +74.4%   +73.9%  [TIMESTAMP ts < ts2, America/Los_Angeles, a year in time order, one row in ten null over 2000000 Arrow-cached rows] varka on  <-- faster
+
+104 rows, 0 slower and 10 faster by 10% or more by both the median and the best, of 5 base and 5 head runs; the widest change either way is 74.4% by median and 77.8% by best
+```
+
+Against the committed results of this runner's CPU class (not part of the verdict):
+
+```
+no baseline of this class
+```

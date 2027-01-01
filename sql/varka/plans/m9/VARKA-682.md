@@ -1175,3 +1175,38 @@ each vector of instants:
 Its loops are kept out of their callers by a class that extends `Throwable`, where Varka passes
 addresses and not vectors to them (`VarkaSegments.memory`). It sums the offset after each change
 when it sets the arguments, and Varka in the kernel's prologue: once a batch in both.
+
+### The timed runs, read on 1 January 2027
+
+The files are in `sql/catalyst/benchmarks/`: `VarkaBatchArgsBenchmark-jdk25-runner-epyc7763` (run
+53116735983) and its `-128bit` companion (run 53116746920), and for the form of a step
+`VarkaZoneStepBenchmark-jdk25-runner-epyc7763` (run 53116701764) and `-epyc9v45-256bit` (run
+53116724725), each with its provenance. These four ran at `aec358b79c6`.
+
+**The form of a step, two steps.** The masked add's median over the blend's, by part b's rule:
+
+| host | bits | blend, ns a row | masked add | ratio |
+|---|---|---|---|---|
+| EPYC 7763 | 256 | 0.3065 | 0.3199 | 1.044 |
+| EPYC 9V45 | 256 | 0.1045 | 0.1005 | 0.961 |
+| Xeon 6975P-C, row 689's run 53078965353 | 512 | 0.1746 | 0.1771 | 1.015 |
+| EPYC 9V45, which the rule names | 512 | owed | owed | |
+
+- **`BLEND` stays, and no later run can change that.** The masked add would have to be the lower one
+  at both widths, and at 256 bits on the EPYC 7763 it is not.
+- **What waits** for the EPYC 9V45 at 512 bits (run 53116713180 or 53116953645): whether the owner
+  is asked for a default by width. The rule asks that where the widths disagree or both are within
+  5%. Every reading so far is within 5%, and the two hosts at 256 bits disagree.
+- **With eight steps the blend is the lower one** in each of these runs: 1.218, 1.097 and 1.029.
+- **On Arm**, which the rule does not name, the masked add takes 0.934, 0.934 and 0.933 of the
+  blend's time at two steps in three runs on a Neoverse N2, and 1.000 to 1.003 at eight. The files
+  are `VarkaZoneStepBenchmark-jdk25-runner-arm`, `-arm-2` and `-arm-3`.
+
+**The predictions left open above.**
+
+| # | Score |
+|---|---|
+| P5 | holds: 0.23 ns a row over a month and 0.33 over four years, with the reference data. That the range pass dominates is not shown: the pass alone reads 0.33 over a month, more than the fill that holds it, so C2 compiled the two copies of its loop differently (`VARKA-811.md` 9.3) |
+| P6 | holds: 1.59 times `ONE` here, at one stack depth, and 1.77 in `VarkaZoneStepBenchmark`, the median over the depths |
+| P7 | holds: 35.3 ns a row against 24.5 over a month. The kernel is the emitter's default, which masks its steps and allocates 232 bytes a row there. A session on that host has taken the steps with no mask since row 689, 1.09 ns a row |
+| P10 | wrong: at 256 bits the blend is lower on the EPYC 7763 and higher on the EPYC 9V45, by 4% each way |

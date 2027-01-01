@@ -1084,3 +1084,11 @@ rows from the suite's evaluator, which has no row path, as in part b. The choice
 **Owed.** The regeneration under `-XX:UseAVX=2`, step 12's matrix runs and the surviving mutants of
 `dev/varka_pit.sh`. The part is over the 900 lines of 5.3 and not split, since the runner's tests of
 which form ran read the metric.
+
+### The gate of part e, 1 January 2027
+
+Not read yet: it needs two runs of `VarkaTimestampFieldsBaselineBenchmark` on an EPYC 7763 from row
+691. Two older runs at 256 bits have `second(ts)` over a year in no order at 1.04 and 1.05 times the
+week (`VARKA-691.md` 9.4). Both are under the gate's 1.10, so it is expected to stay shut; the
+second is on the bound of P10, a twentieth, which is not scored here. At 128 bits on that CPU
+`second(ts)` took the row path in run 53084804809, and part e does not change that.
