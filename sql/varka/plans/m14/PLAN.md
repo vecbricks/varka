@@ -47,13 +47,16 @@ default may differ by vector width.
   own suites for the functions taken pass with Varka on.
 - **G2. One odd row leaves alone.** *Done when* a batch with odd rows still runs in the kernel, and
   the query's extra time at 1% and at 10% odd rows is no more than what Spark's own function takes
-  for those rows plus 10%. Only an error that Spark raises too may send a whole batch back.
-- **G3. Text in.** *Done when*, at 512 bits, each query of row A that reads dates, timestamps,
-  times, integers, decimals or doubles from text takes at most half the time of the newest feature
-  release of Spark. Row A may raise this bar for a type before its kernel is built. It may not lower
-  it.
-- **G4. Text out.** *Done when* the same holds for each query of row A that turns a date, a
-  timestamp or a time into text, with the strings read by the consumer.
+  for those rows plus 10%. Only an error that Spark raises too, or a shape on row C's short list of
+  guards that stay too wide, may send a whole batch back.
+- **G3. Text in.** *Done when*, at 512 bits, for each query of row A that reads dates, timestamps,
+times, integers, decimals or doubles from text, one of two holds against the newest feature release
+of Spark. Where the conversion is at least two thirds of the query there, the query takes at most
+half the time. Where it is less, what the conversion adds to the query is at most a quarter of what
+it adds in Spark: if it is a third of a query, even a free kernel leaves two thirds. Row A may raise
+this bar for a type before its kernel is built. It may not lower it.
+- **G4. Text out.** *Done when* the same bar holds for each query of row A that turns a date, a
+timestamp or a time into text, with the strings read by the consumer.
 - **G5. Never slower.** *Done when* no query of row A "loses" (`m12/PLAN.md` 6.1) against the row
   path at 512, 256 and 128 bits, with 0%, 1%, 10% and 100% odd rows, and on long strings.
 - **G6. One load and one writer.** *Done when* every parser here reads its bytes through
@@ -98,8 +101,9 @@ put in by the analyzer, so it gains from rows D and E with no work of its own.
 | text to intervals and back, `make_interval` | no lane form of the calendar interval; rare in data |
 | text to `BINARY`, `to_binary`, `hex`, `unhex`, `base64`, `encode`, `to_char` of binary | bytes, not a value to parse |
 | `make_date`, `make_timestamp`, `timestamp_seconds`, `date_from_unix_date`, `unix_micros` and their kin | numbers to dates and back: milestone 9's |
-| `next_day`, `trunc`, `date_trunc`, `extract`, `convert_timezone`, `from_utc_timestamp` | their text is an option, not data |
+| `next_day`, `trunc`, `date_trunc`, `extract`, `convert_timezone`, `from_utc_timestamp`, `to_utc_timestamp` | their text is an option, not data |
 | `current_timezone`, `window`, `time_bucket`, `uuid_extract_timestamp` | no text is parsed by pattern |
+| a written text as the input of another expression: `date_format(ts, 'yyyy-MM') = '2026-12'`, `concat`, an `IF` over it | 3.6 writes outputs only, and no string enters the IR. Such a query stays on the row path, as today. An equality with a literal of up to 16 bytes could compare words, as row 820's filter does; a later row |
 | `LIKE`, `split`, `str_to_map`, URLs, `VARIANT`, XML, `xpath_number` | other work, no milestone |
 | `from_csv`, `from_json`, `get_json_object`, `to_csv`, `to_json`, the CSV and JSON sources | a later milestone (section 9) |
 
@@ -276,10 +280,10 @@ place (3.6).
 | `DATE` | `yyyy-MM-dd`, 10 bytes | digits to fields, fields to days | the check of the day in its month |
 | `TIMESTAMP_NTZ` | `yyyy-MM-dd HH:mm:ss`, space or `T`; then a fraction of 3 or 6 digits | the same, more words | |
 | `TIMESTAMP` | the same, in the session's zone; then a `Z` at the end | the same | milestone 9's kernel from local time to an instant |
-| `TIME` | `HH:mm:ss`, then a fraction of 3 or 6 digits | the same | |
+| `TIME` | `HH:mm:ss`, then a fraction of 3 or 6 digits | the same | the fraction is cut to the precision of the type, as Spark does |
 | integers | a sign and up to 18 digits | pairs, fours, eights of digits in one long | the range of the type |
-| `DECIMAL(p <= 18, s)` | a sign, digits, and a point with at most `s` digits after it | the digits without the point, times a power of ten | `p` |
-| `DOUBLE`, `FLOAT` | a sign, up to 18 digits with a point, no exponent | the decimal kernel, then row 366's | |
+| `DECIMAL(p <= 18, s)` | a sign, at most `p - s` digits before the point, zeros in front not counted, and at most `s` after it | the digits without the point, times a power of ten | nothing: the digits are bounded first |
+| `DOUBLE`, `FLOAT` | a sign, up to 18 digits with a point, no exponent | digits and scale as for a decimal, then row 366's, in its arm for the type | |
 | `BOOLEAN` | the ten words in lower case | a compare of one word and a length | |
 
 - **The machine chooses the form.** At 512 bits `lanes`. At 128 bits `lanes` on x86, where it was
@@ -290,10 +294,16 @@ place (3.6).
   comes from a table by the row's scale, 0 to 18, and the proof is made again with that. The
   well-known shortcut (a whole number below `2^53` divided by a power of ten up to `10^22`) is exact
   too, and is its fast arm. The sign is set last, on the double, so that `-0.0` keeps it.
+- **A float is rounded once, from the digits**, by row 366's arm for floats and never through a
+double: `'1.00000005960464478'` is `1.0000001` in Spark, and through a double it would be 1. Its
+shortcut is narrower: a whole number up to `2^24` and a power up to `10^10`.
+- **A decimal's digits are bounded before they are multiplied.** `'18'` as `DECIMAL(18,18)` would be
+18 times `10^18`, which overflows a long into a number that looks valid. With at most `p - s` digits
+before the point the product is below `10^18`. A longer text is odd, and Spark says null or raises.
 - **A dictionary column is parsed once per distinct text**: the same pre-pass, over the dictionary.
 - **Parsing stays a pre-pass.** Fused into the generated kernel it would save one store and one load
-  from the cache and make a larger kernel. Its one promising user was a file reader with a filter,
-  which is out, so its trial is out too.
+  from the cache and make a larger kernel. It would pay most when a CSV file is read under a filter,
+  and CSV is not in this milestone, so no row tries it.
 
 **Patterns.** A literal pattern is turned into constants for one kernel: which bytes are digits,
 which byte stands where a separator does, and where each field is moved before the arithmetic. So
@@ -346,6 +356,8 @@ of the package for dates. The cost, honestly:
 
 - **Row 366** is built in Varka first, since milestone 10 needs it. Row H brings it to the library.
 - **Booleans** stay in Varka: the JDK has no such function, and the ten words are Spark's own.
+- **Row C's stand-in**, a plain kernel for dates that the odd rows are tried with, is test code and
+is never shipped. Row D's kernel replaces it.
 - **The load and the writer over Arrow's memory** are Varka's, by the border above.
 
 The sources of `java.time`, ThreeTen, Joda-Time and cctz stay closed. The Javadoc and the running
@@ -375,11 +387,13 @@ changing width  time        10:15:30.5            10:15:31
 ```
 
 - **Fixed width**: most patterns and the cast of a date. The offsets need no lengths, and without
-  nulls they are multiples of the width.
-- **Changing width**: the casts of timestamps and times. The lanes write all digits into words and
-  count the zeros at the end. Then the lengths become offsets through row 856's `Offsets`. Then each
-  row stores its words in full and the next row overwrites what was too much. So rows are written
-  from first to last, and the buffer has 32 bytes to spare.
+nulls they are multiples of the width. This holds only for a batch without an odd value, which the
+kernel's test tells before anything is written. With one (`+12026-01-01` has 12 bytes) the batch
+takes the other way.
+- **Changing width**: the casts of timestamps and times, and any batch with an odd value. The lanes
+  write all digits into words and count the zeros at the end. Then the lengths become offsets
+  through row 856's `Offsets`. Then each row stores its words in full and the next row overwrites
+  what was too much. So rows are written from first to last, and the buffer has 32 bytes to spare.
 - **An odd value** makes its text by Spark's formatter first, so that its length is known with the
   others. Its bytes are put in on the same walk.
 - **A batch too large** for 32-bit offsets goes to the row path.
@@ -405,7 +419,11 @@ byte shuffle and store them at once. The last is the mirror of 3.2's trial.
 
 - **Declined when the query is planned**, with the reason in `EXPLAIN`: a pattern that is no
   literal, a pattern of the last column, and the policies `LEGACY` and `EXCEPTION`. So no row can
-  raise `SparkUpgradeException`.
+  raise `SparkUpgradeException`. `LEGACY` declines `CAST` of a date to `STRING` too, which then uses
+  the old formatter.
+- **A `TIME` has only the letters of the clock.** With `yyyy` or `dd` Spark raises
+`INVALID_PARAMETER_VALUE.PATTERN` for the row when it writes one, so such a pattern over a `TIME` is
+declined, in both directions.
 - **A pattern Spark refuses** is given to Spark, which raises its own error.
 - **`S` right after digits** is declined because a year may take more than four digits there, when
   the fraction has no fixed width. Row I settles it with a test on Spark, and may then accept it.
@@ -455,7 +473,7 @@ Letters J to P were CSV and JSON and are not used again.
 | G | **Decimals from text**, up to 18 digits | 400 | 500 | F |
 | H | **Doubles and floats from text**, exact, the scale a value of the row | 900 | 500 | G, row 366 |
 | I | **Reading by pattern**: `to_date`, `to_timestamp`, `to_time`, `to_unix_timestamp` and their forms | 900 | 900 | E |
-| S | **Trial, then the writer: a column of text as an output**, with the cast of a date as its first user | 600 | 900 | A; D's shape of the library |
+| S | **Trial, then the writer: a column of text as an output**, with the cast of a date as its first user | 600 | 900 | A; D's shape of the library; `Offsets` of row 856 |
 | T | **Timestamps and times to text** by `CAST`: a changing width; words as a key for row 820 | 600 | 700 | S |
 | U | **Writing by pattern**: `date_format`, `from_unixtime`, `to_char`; `dayname`, `monthname` | 600 | 700 | S, I's pattern class |
 | V | **`to_number`** and `try_to_number` | 400 | 500 | G; question 2 |
@@ -464,16 +482,18 @@ Letters J to P were CSV and JSON and are not used again.
 
 Together 7,700 lines in the library and 9,350 in Varka, 17,050 in all. By direction: reading (B to I
 and V) is 5,400 and 5,550; writing (S to U) is 1,800 and 2,300; the rest (A, Q, R) 500 and 1,500.
-The price of "the library first" is that first number: it is real work, though part of it, the
+The price of "the library first" is the 7,700 lines there: it is real work, though part of it, the
 arithmetic and its proof, would otherwise be written in Varka.
 
 **The questions, the predictions and the stops:**
 
-- **A. What share of a query is the text?** It times each query with the conversion, with the same
-  column passed as it is, and with the column already converted. The difference is the most that any
-  kernel can win. *Prediction:* above half for everything with a pattern and for every date to text;
-  near a third for integers. *Stop:* a type whose share is under a fifth on both CPUs is not built.
-  It also writes G3's and G4's bar for each type.
+- **A. What share of a query is the text?** It times each query three ways: with the conversion,
+  with the column passed on unconverted, and with the column already converted. What the conversion
+  adds is the first time less the third, and its *share* is that part of the first. No kernel can
+  win more. The second tells what carrying the strings costs. *Prediction:* above half for
+  everything with a pattern and for every date to text; near a third for integers. *Stop:* a type
+  whose share is under a fifth on both CPUs is not built. It also writes G3's and G4's bar for each
+  type.
 - **B. Can the load be cheaper?** *Prediction:* the wide read takes a third off the load at 512 bits
   when all texts have 10 bytes, and loses at 256. *Stop:* a form that does not save 0.1 of the load
   and the date's arithmetic together at 512 bits is dropped, and 820a's form stays.
@@ -491,7 +511,7 @@ arithmetic and its proof, would otherwise be written in Varka.
   *Stop:* as D.
 - **H. Is exactness affordable?** *Prediction:* the exact arm runs on few rows of prices and
   measures, which have under 16 digits. *Stop:* if it is not exact for its whole accepted list, it
-  is not shipped; there is no option for an inexact one.
+  is not shipped; there is no option for an inexact one. For speed, as D.
 - **I. Can one kernel serve all fixed patterns?** *Prediction:* within 1.3 times row D's kernel, and
   the largest gain of the milestone, since Spark's formatter is the slowest thing replaced.
   *Stop:* if it is over twice row D's, only `yyyyMMdd`, `dd/MM/yyyy` and `MM/dd/yyyy` are built.
@@ -501,8 +521,8 @@ arithmetic and its proof, would otherwise be written in Varka.
   arithmetic, as the load does; under 4 ns a date at 512 bits; and the query takes under half of
   Spark's time. *Stop:* if the best store is not twice as fast as one date at a time in plain longs
   at 512 bits, the plain form is built and the other two are dropped. If the query with the better
-  form does not reach half of Spark's time at 512 bits, T and U are not built, and the decision on
-  the form of a column says why.
+  form misses G4's bar at 512 bits, T and U are not built, and the decision on the form of a column
+  says why.
 - **T. What does a changing width cost?** *Prediction:* under twice row S's for a date, though the
   text has up to 26 bytes. As a key, words without bytes save a further third of a grouping by
   month. *Stop:* G4's bar; and the offer to row 820 is dropped if it does not save 0.1 of that
@@ -534,7 +554,7 @@ arithmetic and its proof, would otherwise be written in Varka.
 
 Nothing starts before the milestone opens, after milestone 13.
 
-1. **A**, and beside it the library's parts of **B** and **D**. Then Varka's **B** and **C**. No
+1. **A**. Then the library's parts of **B** and **D**, and Varka's **B** and **C**. No
    Varka kernel that reads is merged before C holds.
 2. **D**, with **S** beside it, which does not need C: a writer patches its own odd values. **F**
 when C holds.
@@ -558,10 +578,11 @@ in vechrono the change of its plan, which row D makes.
 
 - **A fuzzer of texts.** It draws a layout from the accepted list and then, for half of the texts,
   changes it: one byte, a byte more or less, spaces and control characters around, a sign, a day 31
-  in a short month, 18 and 19 digits, a second of 60, bytes above 127, an empty string. Each batch
-  has accepted and odd rows side by side, null rows whose offsets point at garbage, and text that
-  ends at the last byte of its buffer. Spark's interpreted expression gives the expected value or
-  the whole error. It runs in ANSI, without it, and as `TRY_CAST`, inside `CASE`, `AND` and filters.
+  in a short month, 18 and 19 digits, decimals one digit too long for `p - s`, floats next to the
+  middle of two floats, a second of 60, bytes above 127, an empty string. Each batch has accepted
+  and odd rows side by side, null rows whose offsets point at garbage, and text that ends at the
+  last byte of its buffer. Spark's interpreted expression gives the expected value or the whole
+  error. It runs in ANSI, without it, and as `TRY_CAST`, inside `CASE`, `AND` and filters.
 - **A fuzzer of values to text.** Dates and times near the ends of the years 0 and 9999 and outside
   them, fractions with zeros at each place, nulls, and filters that leave few rows. It compares the
   bytes, and it checks that the offsets never fall and that no byte outside the column is written.
@@ -587,8 +608,10 @@ in vechrono the change of its plan, which row D makes.
   the count of zeros at the end is.
 - **Dates, all of them.** `dddd-dd-dd` has `10^8` texts. A nightly test compares every one with
   Spark's `stringToDate`, value or null, and writes every day of the years 0 to 9999.
-- **Doubles** start from row 366's proof, which holds the scale fixed. New are the scale as a value
-  of the row, the table of powers, and that the text gives the right digits and scale.
+- **Decimals**: that the bound on the digits keeps every product below `10^18`.
+- **Doubles and floats** start from row 366's proofs, one for each type, which holds the scale
+  fixed. New are the scale as a value of the row, the table of powers, and that the text gives the
+  right digits and scale.
 
 ## 7. Risks
 
