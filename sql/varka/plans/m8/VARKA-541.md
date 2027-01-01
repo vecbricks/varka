@@ -496,6 +496,23 @@ Left undone here because the suite-level fix leaves this suite no call site. Lap
 defaults pass 32 of 32; `arrowBatchSize=1` failed these three before the change and passes
 after it.
 
+**1 January 2027: both planning checks are gone with the sync of SPARK-60774.** Spark's filter and
+`GeneratePredicate` now evaluate a common subexpression just before the first conjunct that always
+evaluates it, and one that no conjunct always evaluates where it stands. Items 5 and 10 and 6 (a)
+answer in all four cells, with a non-cheap `arr[5] + 1` too, so `residualMissesElimination` and
+`fallbackHoistsIntoAnAnd` are removed, as question 4's answer and the item 6 (a) check's own note
+say. Two things stay:
+
+- A condition of one conjunct is not an `AND`, and `GeneratePredicate` still evaluates all of its
+  common subexpressions first, where the compiled filter does not. `fallbackCondition` joins such a
+  conjunct with `TRUE`, which makes `GeneratePredicate` treat it as the compiled filter does;
+  `VarkaDifferentialSuite` holds it to Spark over an `OR` whose later branches share `make_date`.
+- A filter that eliminates `arr[5]` evaluates it before a conjunct `c + arr[5] > 0`, and one that
+  does not skips it where `c` is NULL. So where the whole condition opens Spark's branch and the
+  residual conjuncts alone do not, Spark's compiled filter raises on such a row and Varka answers,
+  as Spark does without codegen's elimination. No check holds the two together there, and no test
+  covers it.
+
 ## Appendix: the plan of 1 November 2026, superseded
 
 The plan as committed at `7e640372d25` (#1270), unchanged but for its headings, one level down.

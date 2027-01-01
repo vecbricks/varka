@@ -892,7 +892,7 @@ case class FilterExec(condition: Expression, child: SparkPlan)
   // eliminate: only those that `conjunctSubexpressionsToEliminate` keeps, e.g., one that no
   // conjunct always evaluates is evaluated where it occurs (SPARK-60774). That method reads
   // nothing of its context, so a new one gives the answer of the stage's own.
-  @transient private[sql] lazy val commonSubexpressions: Seq[Expression] =
+  @transient private lazy val commonSubexpressions: Seq[Expression] =
     new CodegenContext().conjunctSubexpressionsToEliminate(
       boundOtherPreds, otherPredsEquivalentExpressions.getCommonSubexpressions)
 

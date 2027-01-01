@@ -1089,24 +1089,24 @@ class VarkaDifferentialSuite extends QueryTest with VarkaMaybeThrows with VarkaT
         "AND make_date(2021, m, 1) < d AND make_date(2021, m, 1) > d0")
       assert(s388.values.forall(_ == answered), s388)
       p388.values.foreach(assertFused)
-      // `arr[5]` is cheap, so Spark's compiled filter takes no CSE branch: the OR stops at
-      // `s = 'x'`, `b < 0` drops the row, and the query answers. Without codegen Spark's
-      // `Predicate.create` reads `arr[5]` before the OR and raises (SPARK-61459).
+      // The OR stops at `s = 'x'` and `b < 0` drops the row. The last conjunct is the first that
+      // always evaluates `arr[5]`, so neither Spark's compiled filter, which takes no CSE branch
+      // for a cheap `arr[5]`, nor its `Predicate.create`, which eliminates it, reads it earlier.
       val cheap = "SELECT i FROM varka_cse_arr WHERE i > 0 AND (s = 'x' OR arr[5] > 0) " +
         "AND b < 0 AND arr[5] < 10"
       for (filterExecCse <- Seq(true, false)) {
         val (onSpark, plans) = checkFourCells(cheap, filterExecCse)
-        assert(onSpark(true) == answered && raisedWith("INVALID_ARRAY_INDEX")(onSpark(false)))
+        assert(onSpark.values.forall(_ == answered), onSpark)
         plans.values.foreach(assertFused)
         assertKernelsRan(plans((true, false)))
       }
-      // A non-cheap shared `arr[5] + 1` opens Spark's CSE branch with the conf on, which reads it
-      // before the OR (SPARK-60774), and with the conf off it is the cheap case again.
+      // A non-cheap shared `arr[5] + 1` opens Spark's CSE branch with the conf on, which also
+      // reads it just before the last conjunct (SPARK-60774).
       val noncheap = "SELECT i FROM varka_cse_arr WHERE i > 0 AND (s = 'x' OR arr[5] + 1 > 0) " +
         "AND b < 0 AND arr[5] + 1 < 10"
       for (filterExecCse <- Seq(true, false)) {
         val (onSpark, plans) = checkFourCells(noncheap, filterExecCse)
-        assert((onSpark(true) == answered) == !filterExecCse, onSpark)
+        assert(onSpark.values.forall(_ == answered), onSpark)
         plans.values.foreach(assertFused)
       }
     } finally {
@@ -1114,28 +1114,45 @@ class VarkaDifferentialSuite extends QueryTest with VarkaMaybeThrows with VarkaT
     }
   }
 
+  // varka-session-lint: allow the per-row fallback's elimination, only seen in a declined
+  // batch through the plan Spark compiles, against Spark's filter in each of the four cells
+  test("the fallback of a condition of one conjunct leaves a common subexpression that only a " +
+      "branch of its OR holds to the rows that reach it") {
+    cacheCseTables()
+    try {
+      // `year(d) > 2020` keeps the row whose month is 13. Spark's compiled filter shares
+      // `year(d)`, which the OR always evaluates, and leaves `make_date` in its branches
+      // (SPARK-60774). Without codegen `Predicate.create` evaluates every common subexpression
+      // of a condition that is not an AND first, and raises. The columns are not nullable, so the
+      // optimizer adds no `IS NOT NULL` conjunct.
+      val (onSpark, plans) = checkFourCells("SELECT i FROM varka_cse_and_nn WHERE " +
+        "year(d) > 2020 OR year(d) < 1990 OR make_date(2021, m, 1) > d OR " +
+        "make_date(2021, m, 1) < d0")
+      assert(onSpark(true) == VarkaMaybeThrows.Answered(Seq(Row(1), Row(2))), onSpark)
+      assert(raisedWith("DATETIME_FIELD_OUT_OF_BOUNDS")(onSpark(false)), onSpark)
+      plans.values.foreach(assertFused)
+    } finally {
+      uncacheCseTables()
+    }
+  }
+
   // varka-session-lint: allow a plan rule's decision, read in the plan and against Spark's
   // answer in each of the four cells
-  test("a filter whose residual filter would skip the subexpression elimination of Spark's " +
-      "compiled filter is left to Spark, and one that would not stays fused") {
+  test("a filter whose residual filter skips the subexpression elimination of Spark's compiled " +
+      "filter stays fused and answers as Spark does") {
     cacheCseTables()
     try {
       def query(shared: String): String = "SELECT i FROM varka_cse_arr WHERE year(d) > 2000 AND " +
         s"year(d) < 2030 AND (s = 'x' OR $shared > 0) AND b < 0 AND $shared < 10"
-      // `year(d)` opens Spark's CSE branch, which reads the cheap `arr[5]` before the OR and
-      // raises; the residual filter alone, sharing only `arr[5]`, would answer.
-      val (onSpark, plans) = checkFourCells(query("arr[5]"))
-      assert(raisedWith("INVALID_ARRAY_INDEX")(onSpark(true)), onSpark)
-      assertNotFused(plans((true, false)))
-      assertFused(plans((false, false)))
-      // With the conf off Spark's branch is closed and the filter keeps its fusion; with a
-      // non-cheap `arr[5] + 1` the residual filter opens the branch itself.
-      for ((shared, filterExecCse) <- Seq(("arr[5]", false), ("arr[5] + 1", true),
-          ("arr[5] + 1", false))) {
+      // `year(d)` opens Spark's CSE branch with the conf on, which shares the cheap `arr[5]` too
+      // and reads it just before the last conjunct (SPARK-60774), after `b < 0` drops the row; the
+      // residual filter, sharing only `arr[5]`, takes no such branch and evaluates it there too.
+      // With a non-cheap `arr[5] + 1` the residual filter takes the branch itself.
+      for (shared <- Seq("arr[5]", "arr[5] + 1"); filterExecCse <- Seq(true, false)) {
         val (s, p) = checkFourCells(query(shared), filterExecCse)
-        assert((s(true) == answered) == !filterExecCse, s)
+        assert(s.values.forall(_ == answered), s)
         p.values.foreach(assertFused)
-        if (!filterExecCse) assertKernelsRan(p((true, false)))
+        assertKernelsRan(p((true, false)))
       }
     } finally {
       uncacheCseTables()
@@ -1144,26 +1161,22 @@ class VarkaDifferentialSuite extends QueryTest with VarkaMaybeThrows with VarkaT
 
   // varka-session-lint: allow a plan rule's decision, read in the plan and against Spark's
   // answer in each of the four cells
-  test("a filter whose fallback would evaluate a common AND's subexpressions before its first " +
-      "operand is left to Spark where Spark compiles it") {
+  test("a filter whose fallback keeps a common AND as one conjunct stays fused, and the " +
+      "fallback evaluates nothing of the AND before its first operand") {
     cacheCseTables()
     try {
       def query(table: String, lead: String): String = s"SELECT i FROM $table WHERE $lead" +
         "s = 'x' AND make_date(2021, m, 1) < d AND " +
         "IF(s = 'x' AND make_date(2021, m, 1) < d, d0, d1) < d2 AND make_date(2021, m, 1) > d0"
       // Over non-nullable columns the first two conjuncts are a prefix of the fallback's chain
-      // and the IF's condition, and make_date is common on its own: `GeneratePredicate` would
-      // call it before `s = 'x'` (SPARK-61197). Spark's compiled filter answers; without
-      // codegen it raises, as the fallback does, so there the filter keeps its fusion.
-      val (onSpark, plans) = checkFourCells(query("varka_cse_and_nn", ""))
-      assert(onSpark(true) == answered, onSpark)
-      assert(raisedWith("DATETIME_FIELD_OUT_OF_BOUNDS")(onSpark(false)), onSpark)
-      assertNotFused(plans((true, false)))
-      assertFused(plans((false, false)))
-      // Over nullable columns, or behind a leading conjunct, no AND of the chain is common.
-      for (q <- Seq(query("varka_cse_and", ""), query("varka_cse_and_nn", "i > 0 AND "))) {
+      // and the IF's condition, and make_date is common on its own. `GeneratePredicate` shares
+      // the AND and leaves make_date inside it behind `s = 'x'` (SPARK-60774), so it answers as
+      // Spark's compiled filter does. Over nullable columns, or behind a leading conjunct, no AND
+      // of the chain is common.
+      for (q <- Seq(query("varka_cse_and_nn", ""), query("varka_cse_and", ""),
+          query("varka_cse_and_nn", "i > 0 AND "))) {
         val (s, p) = checkFourCells(q)
-        assert(s(true) == answered, s)
+        assert(s.values.forall(_ == answered), s)
         p.values.foreach(assertFused)
       }
     } finally {
@@ -1181,9 +1194,10 @@ class VarkaDifferentialSuite extends QueryTest with VarkaMaybeThrows with VarkaT
     cacheCseTables()
     // The parenthesised AND is a node of the tree and the IF's condition, so it is common, and
     // so is make_date. Spark's uncompiled predicate over the tree, with elimination on, keeps
-    // that AND as one conjunct and calls make_date right after `i > 0`, which raises on the row
-    // whose month is 13 (SPARK-61197); over the fold `i > 1` drops that row first. The kernel
-    // declines the batch holding it itself (make_date's guard), so the fallback serves it.
+    // that AND as one conjunct, and shares make_date over neither the tree nor the fold before
+    // `i > 1` drops the row whose month is 13 (SPARK-60774). So the two answer this query alike,
+    // and the test reads the tree off the plan. The kernel declines the batch holding that row
+    // itself (make_date's guard), so the fallback serves it.
     val where = "i > 0 AND (i > 1 AND make_date(2021, m, 1) < d) AND " +
       "IF(i > 1 AND make_date(2021, m, 1) < d, d0, d1) < make_date(2021, m, 1)"
     // A filter over a scan reaches the rule as its conjuncts' fold: the planner rebuilds it from
@@ -1227,21 +1241,16 @@ class VarkaDifferentialSuite extends QueryTest with VarkaMaybeThrows with VarkaT
           assert(varkaFilter.isDefined && rowFilter.isEmpty,
             s"expected one Varka filter and no FilterExec:\n${varkaPlan.treeString}\n" +
               s"Spark's condition: $tree")
-          // The fallback carries the same tree, so the cells below read the fix and not a fold.
-          // The two sessions number their attributes apart, so the trees compare as SQL text.
+          // The fallback carries the same tree, which the cells below evaluate. The two sessions
+          // number their attributes apart, so the trees compare as SQL text.
           assert(varkaFilter.get.wholeCondition.map(_.sql).contains(tree.sql),
             s"the Varka filter's fallback condition is not Spark's tree $tree: " +
               varkaFilter.get.wholeCondition)
           for (elimination <- Seq(true, false)) {
             withBothConf(SQLConf.SUBEXPRESSION_ELIMINATION_ENABLED.key, elimination.toString) {
               val (onSpark, plans) = checkFourCells(overUnion)
-              assert(answeredIs(onSpark(true)).contains(Seq(2, 2)),
+              assert(onSpark.values.forall(answeredIs(_).contains(Seq(2, 2))),
                 s"elimination=$elimination: $onSpark")
-              assert(if (elimination) {
-                raisedWith("DATETIME_FIELD_OUT_OF_BOUNDS")(onSpark(false))
-              } else {
-                answeredIs(onSpark(false)).contains(Seq(2, 2))
-              }, s"elimination=$elimination: $onSpark")
               plans.values.foreach(assertFused)
             }
           }
