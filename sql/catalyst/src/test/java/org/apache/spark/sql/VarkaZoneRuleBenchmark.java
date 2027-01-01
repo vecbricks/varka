@@ -33,6 +33,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChronoZone;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.ZoneForm;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.ZoneIndex;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaHostOptions;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.ColumnRef;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LaneType;
@@ -167,7 +168,8 @@ public class VarkaZoneRuleBenchmark extends VarkaZoneBenchmarkBase {
             : List.of(times.values());
         List<VarkaVectorIR> roots = List.of(rule.node);
         for (ZoneForm form : forms(span)) {
-          VarkaEmitOptions options = sessionOptions().withZoneForm(form).withZoneIndex(rule.index);
+          VarkaEmitOptions options =
+              VarkaHostOptions.session().withZoneForm(form).withZoneIndex(rule.index);
           var out = List.of(Output.of(Long.BYTES, want, arena));
           Call call = Call.of(emit(roots, src.size(), 0, options).kernel(), src, out, new int[0],
               longArgs(roots, List.of(), 0, options, List.of(times)));

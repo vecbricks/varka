@@ -60,7 +60,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitterTestS
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitterTestSupport.Settle;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitterTestSupport.TierState;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaFusedKernel;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaHostIsa;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaHostOptions;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLoopEmitter;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMethodNames;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaSqlResolve;
@@ -401,27 +401,10 @@ public class VarkaChainDepthBenchmark extends VarkaBenchmarkBase {
     };
   }
 
-  /**
-   * The options a session on this host emits with by default: a floor division of a long by a day
-   * is a conversion to double and back, or, at level 2, a multiplication by a magic number. The
-   * level is chosen as {@code VarkaSessionEmit.resolve} in sql/core chooses it: 2 where the
-   * conversions fall back to Java and the long vector is 256 bits or wider, 3 where they are
-   * instructions. The chains of one lane hold no division and keep the bare defaults.
-   */
-  private static VarkaEmitOptions sessionOptions() {
-    VarkaHostIsa.Reading host = VarkaHostIsa.host();
-    if (host.conversionsFallBack()) {
-      return host.longBits() >= 256
-          ? VarkaEmitOptions.DEFAULTS.withUseAVX(2) : VarkaEmitOptions.DEFAULTS;
-    }
-    return host.conversionsAreInstructions()
-        ? VarkaEmitOptions.DEFAULTS.withUseAVX(3) : VarkaEmitOptions.DEFAULTS;
-  }
-
   /** The height {@code tree} compiles to under the mixed cap. */
   private static int compiledHeight(String label, Expression tree, Seq<Attribute> columns) {
     Seq<NamedExpression> project = seq(List.of(VarkaSqlResolve.named(tree, "out")));
-    VarkaEmitOptions raised = sessionOptions().withMaxChainDepth(MIXED_CAP);
+    VarkaEmitOptions raised = VarkaHostOptions.session().withMaxChainDepth(MIXED_CAP);
     CompiledVarkaProjection fused = VarkaExpressionCompiler.compile(project, columns, raised)
         .orElseThrow(() -> requirementFailed(label + ": the shape did not fuse: "
             + VarkaExpressionCompiler.declines(project, columns, raised)));
@@ -461,8 +444,10 @@ public class VarkaChainDepthBenchmark extends VarkaBenchmarkBase {
     for (int i = 0; i < depth - own; i++) {
       tree = fill(tree, i, y);
     }
-    Rung r = emitRung(label, depth, 0, List.of(), tree, columns, sessionOptions(), MIXED_CAP,
-        loader);
+    // A mixed chain divides a long by a day, so it takes a session's level. The chains of one lane
+    // hold no division and keep the bare defaults.
+    Rung r = emitRung(label, depth, 0, List.of(), tree, columns, VarkaHostOptions.session(),
+        MIXED_CAP, loader);
     var distinct = new HashMap<VarkaVectorIR, Integer>();
     height(r.fused().outputs().get(0), distinct);
     var nodes = new TreeMap<String, Integer>();
@@ -470,7 +455,7 @@ public class VarkaChainDepthBenchmark extends VarkaBenchmarkBase {
       nodes.merge(n.getClass().getSimpleName(), 1, Integer::sum);
     }
     String note = "a shape of " + own + " levels and " + (depth - own) + " added; "
-        + r.fused().numLiterals() + " literals; emit level " + sessionOptions().useAVX()
+        + r.fused().numLiterals() + " literals; emit level " + VarkaHostOptions.session().useAVX()
         + "; distinct nodes " + nodes;
     return new MixedRung(r, note,
         shape.timestampDiff() ? Optional.of(timestampDiff()) : Optional.empty());

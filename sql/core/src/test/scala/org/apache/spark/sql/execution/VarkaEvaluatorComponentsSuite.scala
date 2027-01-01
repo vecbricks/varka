@@ -32,7 +32,7 @@ import org.apache.spark.sql.catalyst.expressions.{Add, Alias, AttributeReference
   Expression, NamedExpression}
 import org.apache.spark.sql.catalyst.expressions.codegen.{VarkaExpressionCompiler, VarkaOutputSpec}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.{VarkaEmitOptions, VarkaFusedKernel,
-  VarkaHostIsa, VarkaKernelPlan, VarkaMatrix, VarkaReproduction}
+  VarkaHostIsa, VarkaHostOptions, VarkaKernelPlan, VarkaMatrix, VarkaReproduction}
 import org.apache.spark.sql.execution.metric.SQLMetric
 import org.apache.spark.sql.execution.varka.{VarkaBatchLedger, VarkaClassDump,
   VarkaFallbackAccounting, VarkaKernelRunner, VarkaReasonMetric}
@@ -603,8 +603,14 @@ class VarkaEvaluatorComponentsSuite extends SparkFunSuite {
     // default), and the width read where the features already said no (a converting host moved
     // off level 3, or an unread list moved to 2 at any width).
     val avx2 = "avx, avx2, fma"
-    def at(features: String, failure: String, bits: Int): Int = VarkaSessionEmit.resolve(
-      new VarkaHostIsa.Reading("amd64", features, failure, bits))
+    def level(host: VarkaHostIsa.Reading): Int = {
+      val resolved = VarkaSessionEmit.resolve(host)
+      // The tests and benchmarks that emit with no session take their level from this helper.
+      assert(VarkaHostOptions.of(host).useAVX === resolved, s"VarkaHostOptions at $host")
+      resolved
+    }
+    def at(features: String, failure: String, bits: Int): Int =
+      level(new VarkaHostIsa.Reading("amd64", features, failure, bits))
     val unknown = VarkaEmitOptions.USE_AVX_UNKNOWN
     assert(at(avx2, null, 512) === 2)
     assert(at(avx2, null, 256) === 2)
@@ -620,6 +626,10 @@ class VarkaEvaluatorComponentsSuite extends SparkFunSuite {
         VarkaSessionEmit.setUnreadableLoggedForTesting(loggedBefore)
       }
     }
+    assert(level(new VarkaHostIsa.Reading("aarch64", "fp, asimd", null, 128)) ===
+      VarkaEmitOptions.AVX512_LEVEL, "a converting host that is not x86")
+    assert(level(new VarkaHostIsa.Reading("aarch64", "", "no such method", 128)) === unknown,
+      "an unread host that is not x86")
     // The bound is the constant the plan's verdict names, and it reaches the planner's binding.
     assert(VarkaSessionEmit.MAGIC_MIN_LONG_BITS === 256)
     val conf = new SQLConf

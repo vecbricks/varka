@@ -549,7 +549,9 @@ the plan above in these places:
 - vechrono's `NanosFormsBenchmark` compares by the same expression (`lessParts`), so the shape is
   taken from it. Its form without masks is part m's.
 - `VarkaNanosAllocationSuite` is 3.7's allocation test. It runs at the host's own width, so a
-  runner with AVX-512 is what reads 512 bits.
+  runner with AVX-512 is what reads 512 bits. It emits at the level that a session on the host
+  resolves, and holds the kernels that divide (`timestamp_nanos`, a sum with a count of nanoseconds,
+  a timestamp made of a `TIME`), `unix_nanos` and the choices to the same byte a row.
 - The two filters of `VarkaTimestampNanosBaselineBenchmark` are now listed as fused; the timing of
   them is owed.
 
