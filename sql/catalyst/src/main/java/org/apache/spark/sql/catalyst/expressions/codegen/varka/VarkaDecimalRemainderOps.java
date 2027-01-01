@@ -50,7 +50,8 @@ import jdk.incubator.vector.VectorSpecies;
  * The unsigned borrow of {@code u - v}, {@code d} that difference less any borrow in, is the top
  * bit of {@code (~u & v) | ((~u | v) & d)}, the carry of {@code u + v} into {@code s} that of
  * {@code (u & v) | ((u | v) & ~s)} (Hacker's Delight 2-13), and {@code v == 0} the top bit of
- * {@code ~(v | -v)}. Every value is E's, in E's order, so E's argument holds unchanged.
+ * {@code ~(v | -v)}. Every value is E's, in E's order, so E's argument holds unchanged;
+ * {@code pair_remainder.smt2} proves it, and each of these bit forms equal to E's compare or blend.
  *
  * <p><b>The layout.</b> Arrow keeps a decimal as a 16-byte slot, the low word then the high
  * word, and the loop wants a lane group's low words in one vector and its high words in another.
@@ -126,15 +127,16 @@ public final class VarkaDecimalRemainderOps {
   private static final long MASK52 = (1L << 52) - 1;
 
   /** The bits of {@code 2^52}: or'ed onto {@code c < 2^52} they are the double {@code 2^52 + c}. */
-  private static final long EXP52 = 0x4330_0000_0000_0000L;
-  private static final double TWO52 = 0x1p52;
-  private static final double TWO104 = 0x1p104;
+  static final long EXP52 = 0x4330_0000_0000_0000L;
+  static final double TWO52 = 0x1p52;
+  static final double TWO104 = 0x1p104;
 
   /** The shrink of the estimate, {@code 1 - 2^-49}, so that it never exceeds the quotient. */
-  private static final double SHRINK = 1 - 0x1p-49;
+  static final double SHRINK = 1 - 0x1p-49;
 
-  /** The rounds of estimate and multiply-subtract. */
-  private static final int ROUNDS = 3;
+  /** The rounds of estimate and multiply-subtract, and the conditional subtractions after. */
+  static final int ROUNDS = 3;
+  static final int FIXES = 2;
 
   /**
    * This thread's block, from the global arena and never freed: 3 KB a thread that has run a
@@ -360,7 +362,7 @@ public final class VarkaDecimalRemainderOps {
         rl = dl;
         rh = rh.sub(qh).sub(borrow);
       }
-      for (int fix = 0; fix < 2; fix++) {
+      for (int fix = 0; fix < FIXES; fix++) {
         // r - b over two words; its borrow out is r < b, and r is replaced where it is not.
         var dl = rl.sub(bl);
         var borrow = rl.not().and(bl).or(rl.not().or(bl).and(dl)).lanewise(LSHR, 63);

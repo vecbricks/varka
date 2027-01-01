@@ -357,6 +357,18 @@ the helper computes on. Well-formed Arrow decimals never hold one.
 **Left of the row:** the runner readings of 6; the long representation, which waits on 577a, so the
 first item of 11 is met for the pair alone; question 3, a session setting for the option.
 
+### 9.5 The proof (1 January 2027)
+
+9.3 owed the SMT proof of F's arithmetic. `sql/varka/proofs/pair_remainder.smt2` holds it with form
+E's (`VARKA-577.md` 10.8): the estimate, the rounds and the products are one proof for both, and F's
+borrow, carry, select, zero test, shift clamp and negation are each shown equal to the value E's
+compare or blend gives, for every lane value. `VarkaDecimalRemainderOps` names its number of
+corrections, `FIXES`, so that the file's rendering reads it; its bytecode does not change by that.
+
+**Left of the row**: the reading of 6 for the spike's arm. Prediction 2 of 6.1 cannot be read yet:
+no arm of `VarkaDecimalBaselineBenchmark` turns `decimalRemainderTwoLane` on, and no session setting
+does (question 3).
+
 ## 10. Questions for the owner
 
 1. **Order.** Build after 577b, which defines the node and the decline this option changes?

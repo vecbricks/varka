@@ -172,8 +172,8 @@ final class VarkaSmtNodes {
       entry(IntDivide.class, "a division through doubles or floats, whose proof "
           + "is owed at the int lane: int_divide.smt2 (VARKA-30.md 3.3), and is "
           + "long_column_divide.smt2 at the long one"),
-      entry(PairRemainder.class, "a remainder through doubles, whose estimate's rounding is a "
-          + "hand argument (VARKA-577.md 3.1)"),
+      entry(PairRemainder.class, "a remainder through doubles, which the prelude has "
+          + "no values for; its own proof is pair_remainder.smt2"),
       entry(BitCount.class, "a popcount has no linear integer meaning"),
       entry(DecimalPair.class, "the projection key of a column's two words, which "
           + "carry its load and check"),

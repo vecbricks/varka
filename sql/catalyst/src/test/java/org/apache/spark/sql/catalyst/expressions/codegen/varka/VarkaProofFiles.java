@@ -91,6 +91,7 @@ final class VarkaProofFiles {
     files.put("long_divide.smt2", longDivide());
     files.put("long_literal_divide.smt2", VarkaLiteralDivideProofFile.render());
     files.put("long_column_divide.smt2", VarkaColumnDivideProofFile.render());
+    files.put("pair_remainder.smt2", VarkaPairRemainderProofFile.render());
     files.put("round_divide.smt2", roundDivide());
     files.put("chrono_divide.smt2", chronoDivide());
     files.put("floor_mod7.smt2", floorMod7());

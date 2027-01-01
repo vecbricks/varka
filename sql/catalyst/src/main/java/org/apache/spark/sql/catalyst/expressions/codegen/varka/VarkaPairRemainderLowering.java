@@ -50,8 +50,9 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Div
  * leaves {@code r < b}, and the second is the form's margin. Each round's {@code q} is an
  * integer-valued double {@code m 2^s}, {@code m < 2^53}, read from its bits: the product
  * {@code m b} is formed modulo {@code 2^128} by seven 32-bit limb products and shifted left by
- * {@code s <= 74}, exact because {@code q b <= r < 2^127}. It is a hand argument over the
- * rounding errors; the SMT proof is owed (`m8/VARKA-577.md` 3.1). The operands must lie within
+ * {@code s <= 74}, exact because {@code q b <= r < 2^127}. {@code pair_remainder.smt2} proves each
+ * step, from the rounding errors to Spark's definition of the two remainders, for the constants
+ * below: a change of one fails its rendering. The operands must lie within
  * {@code +-(2^127 - 1)}, which every decimal of 38 digits does.
  *
  * <p><b>What it avoids.</b> The doubles are made by the {@code 0x4330} identity and read back from
@@ -75,14 +76,14 @@ final class VarkaPairRemainderLowering {
   private static final long MASK40 = (1L << 40) - 1;
   private static final long MASK52 = (1L << 52) - 1;
   /** The bits of {@code 2^52}: or'ed onto {@code c < 2^52} they are the double {@code 2^52 + c}. */
-  private static final long EXP52 = 0x4330_0000_0000_0000L;
-  private static final double TWO52 = 0x1p52;
-  private static final double TWO104 = 0x1p104;
+  static final long EXP52 = 0x4330_0000_0000_0000L;
+  static final double TWO52 = 0x1p52;
+  static final double TWO104 = 0x1p104;
   /** The shrink of the reciprocal, {@code 1 - 2^-49}, so that no estimate exceeds the quotient. */
-  private static final double SHRINK = 1 - 0x1p-49;
+  static final double SHRINK = 1 - 0x1p-49;
   /** The rounds of estimate and multiply-subtract, and the conditional subtractions after. */
-  private static final int ROUNDS = 3;
-  private static final int FIXES = 2;
+  static final int ROUNDS = 3;
+  static final int FIXES = 2;
 
   /**
    * Emits the remainder of the four words parked at {@code XL} to {@code YH}, leaving its
