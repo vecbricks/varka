@@ -148,7 +148,7 @@ def run(s, r, w=1, rule="c", share=1.0, keep=True, early=False, known=""):
             passed += go
             t += go
             floor += x * go
-    return cost + out + len(table) + passed, out + len(table) + passed
+    return cost + out + len(table) + passed, out + len(table) + passed, len(table)
 
 
 def keys_of(n, g):
@@ -165,6 +165,7 @@ def keys_of(n, g):
 
 
 CHOSEN = "c, s 0.5, early"
+HELD = "(groups chosen holds, a row in)"
 RULES = {
     "0: rows a group so far": dict(rule="0", keep=False),
     "a: keys, ratio 316": dict(rule="a316", keep=False),
@@ -203,10 +204,10 @@ def cell(c):
         f = {"all through the table": a / best, "all passed": b / best}
         out = 0
         for q, how in RULES.items():
-            v, o = run(s, r, **how)
+            v, o, h = run(s, r, **how)
             f[q] = v / best
             if q == CHOSEN:
-                out = o / n
+                out, held = o / n, h / n
         # The two bounds of 3.6, with half a percent for a pass that ends between two looks.
         x = max(r)
         m = 1000 if r[0] == r[1] else 0
@@ -214,7 +215,7 @@ def cell(c):
             assert f[CHOSEN] * best <= 1.5 * a + 1, (c, r)
         if m and x <= 1:
             assert f[CHOSEN] * best <= n * (1.005 + x * (1 - x / 2) / 1.5) + m, (c, r)
-        rows.append((c, r, f, out))
+        rows.append((c, r, f | {HELD: held}, out))
     return rows
 
 
@@ -251,12 +252,11 @@ if __name__ == "__main__":
         [rn(r) for r in R],
         lambda h, c, r: rn(r) == h and c[1] >= 20_000,
     )
-    for text, top in ("r under 1", 1), ("every r", 9):
-        table(
-            f"Worst factor by size in looks, {text}",
-            [str(n // CHECK) for n in SIZES],
-            lambda h, c, r: str(c[1] // CHECK) == h and r[1] < top,
-        )
+    table(
+        "Worst factor by size in looks, every r",
+        [str(n // CHECK) for n in SIZES],
+        lambda h, c, r: str(c[1] // CHECK) == h,
+    )
     table(
         "Worst factor by order, 20 and 200 looks, r under 1",
         [o[:12] for o in ORDERS],
@@ -267,12 +267,11 @@ if __name__ == "__main__":
         [rn(r) for r in R],
         lambda h, c, r: rn(r) == h and c[:3] == ("sorted", 200_000, 1),
     )
-    print("\nThe five worst cells of each rule from 20 looks on, each by its worst seed\n")
+    print("\nThe five worst cells of each rule, each by its worst seed\n")
     for q in names:
         d = collections.defaultdict(float)
         for c, r, f, _ in res:
-            if c[1] >= 20_000:
-                d[c[:3], r] = max(d[c[:3], r], f[q])
+            d[c[:3], r] = max(d[c[:3], r], f[q])
         print(q)
         for (c, r), v in sorted(d.items(), key=lambda x: -x[1])[:5]:
             print(f"  {v:6.2f}  r {rn(r):<12} {show(c)}")

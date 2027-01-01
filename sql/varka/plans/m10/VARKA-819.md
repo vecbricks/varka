@@ -41,8 +41,8 @@ closes what 818 left open: memory that is refused, and a grouping that does not 
    its remaining pages to disk (`:508`).
 5. **Spark has a pass-through of its own**, off by default: `spark.sql.execution.aggregate
    .adaptivePartialAggregation.enabled` (`SQLConf.scala:6116`), a check each 100,000 rows and a
-   ratio of 1.05. Its ratio was chosen for Spark's map, so 3.6 has its own; the 100,000 is taken
-   over.
+   ratio of 1.05. Its ratio was chosen for Spark's map, so 3.6 has a rule of its own; the 100,000
+   is taken over.
 6. **What the check rejected.** *The handover into Spark's map as a likely winner.* The remaining
    rows would go through Spark's row code, which takes 85.3 ns a row without whole-stage code
    against 51.1 with it (`sql/core/benchmarks/AggregateBenchmark-jdk25-results.txt`). Part A still
@@ -229,21 +229,23 @@ most when each makes a group, and then the factor is at most `1 + r (1 - r / 2) 
 `r = 1`. This is our arithmetic, and the program stops if a cell breaks either bound. On the grid,
 the worst cells:
 
-| rule | 20 and 200 looks, `r` 0.1 to 1.5 | as many keys as rows, 200 looks, `r` 0.5 | the first column with `r` taken half, twice |
+| rule | the whole grid, `r` 0.1 to 1.5 | as many keys as rows, 200 looks, `r` 0.5 | the first column with `r` taken half, twice |
 | :--- | ---: | ---: | ---: |
 | all through the table; all passed | 2.50; 9.90 | 1.50; 1.00 | |
 | rows a group so far, 1.4 (27 December) | 9.10 | 1.00 | |
 | estimate of the keys, ratio at most 4.5 | 9.18 | 1.05 | |
 | step 1 alone until the rows double, table kept | 5.00 | 1.02 | |
-| **this rule, `PASS_SHARE` 0.5** | **1.35** | **1.25** | **1.70, 1.50** |
+| **this rule, `PASS_SHARE` 0.5** | **1.45** | **1.25** | **1.87, 1.50** |
 | the same with the table emptied at each pass | 9.95 | 1.37 | |
-| `PASS_SHARE` 0.25; 1; 2 | 1.79; 1.88; 2.63 | 1.35; 1.13; 1.00 | 1: 1.70, 2.40 |
+| `PASS_SHARE` 0.25; 1; 2 | 2.05; 1.88; 2.63 | 1.35; 1.13; 1.00 | 1: 1.70, 2.40 |
 
-- A partition of 100,000 rows, one look, has 1.45 at worst, and 1.87 with `r` taken half.
+- The 1.45 is a partition of 100,000 rows. From 2 million on the worst is 1.35, and 1.70 with `r`
+  taken half. Under 10,000 rows there is no look: all go through the table, at most `1 + r`.
 - **Its price** is the middle column: with as many keys as rows it loses 25% to passing everything
-  at `r = 0.5`, and the loss does not shrink with more rows. No rule avoids that: the first rows of
-  keys that come back in a later round look the same. A share of 1 loses 13% there and has 1.88.
-- **The number of rows**, when the scan knows it, does not help this rule (1.35 with and without);
+  at `r = 0.5`, up to 33% at `r = 1`, and the loss does not shrink with more rows. No rule avoids
+  that: the first rows of keys that come back in a later round look the same. A share of 1 loses 13%
+  there and has 1.88.
+- **The number of rows**, when the scan knows it, does not help this rule (1.45 with and without);
   it takes a share of 1 from 1.88 to 1.44. A scan knows it only before the filter. Not used.
 - **`r`** is `ROW_COST`, a step function of the groups held, one for a partial aggregate and one for
   a split complete one (`completeOrigin`), where Spark's final half stands in the same stage and
@@ -354,8 +356,9 @@ milestone, whose two float entries now read the key cells (`VARKA-814.md` 3.4); 
 - **`VarkaPassThroughRuleSuite`** (A1a): the shipped rule with no table, at the program's scale:
   looks of 1,000 rows, 200 of them, the orders and sizes of `results/VARKA-819-pass-rule.txt`, `r`
   of 0.1 to 0.75. The share of partial rows is within 0.01 of that file's for sorted and cyclic
-  keys, which have no seed, and within 0.10 for the others: seeds move it by up to 0.089. The two
-  bounds of 3.6 hold in every cell. *Fails with a ratio as the test, and if the table is emptied.*
+  keys, which have no seed; for the others it is between the least and the greatest of its five
+  seeds, 0.05 to spare on each side, since seeds move it by up to 0.089. The two bounds of 3.6 hold
+  in every cell. *Fails with a ratio as the test, and if the table is emptied.*
 - **`VarkaPassThroughGroupsSuite`** (A1a): 0, 1 and 130 live rows with dead ones between them, twice
   over a table in use: one partial row a live row, and the table's groups unchanged.
 - **`VarkaKeyRunsSuite`** (A2): the partitioned arm against one plain loop a group, compared as raw
@@ -449,17 +452,16 @@ dispatched as `VARKA-813.md` 6 says.
    distinct one let `z`, `t2` and `t3` be the time a row of the same functions with no key, of arm 2
    and of arm 3, and `G / N` the groups a row: `r = (t2 - z) / (t3 - z) - G / N`, and 0 if that is
    less. A table of `g` groups takes the `r` of the largest set with at most `g`, or of the
-   smallest. `PASS_SHARE` is 0.5, and 1 if `r` is at least 0.75 at the two largest sets: by the
-   file, the smaller worst factor with `r` right, half and twice. *Then arm 7 runs.* If it takes
-   more than 1.45 of the better of arms 2 and 3 at any set, the model of the cost is wrong, and the
-   numbers go to the lead before E.
+   smallest. *Then arm 7 runs.* If it takes more than 1.45 of the better of arms 2 and 3 at any set,
+   the model of the cost is wrong, and the numbers go to the lead before E.
 3. *The handover* is built, as a part of its own after E, only if it takes at most 0.9 of the
    table's time at 1 or 2 rows a key, drawn evenly, for the second set.
-4. *G6.* If at some size the best arm allowed for a function set is slower than Spark by more than
-   5%, part A's file goes to the owner through the lead before part E, with these options: (a) an
-   exception to G6 for that shape, named in the docs; (b) for the complete aggregate, a node that
-   gives final results itself and needs no second hash; (c) the partitioned form, where rule 5 keeps
-   it. It makes the first hash cheaper and leaves the second. B, C and D do not wait for the answer.
+4. *G6.* If at some size the best arm allowed for a function set (arm 7 in place of 2 and 3, for the
+   first set) is slower than Spark by more than 5%, part A's file goes to the owner through the lead
+   before part E, with these options: (a) an exception to G6 for that shape, named in the docs; (b)
+   for the complete aggregate, a node that gives final results itself and needs no second hash; (c)
+   the partitioned form, where rule 5 keeps it. It makes the first hash cheaper and leaves the
+   second. B, C and D do not wait for the answer.
 5. *Partitioned* becomes part G if in the complete way it takes at most 0.90 of the table's time at
    2 or at 10 million keys for the second function set, with the better `CACHE_GROUPS`.
 6. *Frozen* replaces pass-through in part E if in the shuffled way it takes at most 0.90 of arm 7 on
@@ -520,7 +522,11 @@ A dropped class of 3.9 or of A3 is deleted in the same pull request, and its num
    of the CPU.
 7. *`r` is not one number.* It comes from one machine, one shuffle partition and two functions. A
    network makes it smaller, more functions larger. Taken twice too large or too small it costs the
-   factors 1.50 and 1.70 of 3.6.
+   factors 1.50 and 1.87 of 3.6.
+8. *The kept table grows while rows pass.* With as many keys as rows it ends with half of the rows
+   as groups at `r = 0.5`, a third at `r = 1`: 10 million groups of 20 million rows, about 500 MB at
+   50 bytes a group, where the rule of 27 December held 100,000. A refusal empties it (3.4). A1b
+   records the peak.
 
 ## 8. Sequencing
 

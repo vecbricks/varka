@@ -64,7 +64,7 @@ item 7.
 | StarRocks | when the table must grow | by its bytes: 0, 1.1 or 2.0 rows a group | five modes, back and forth | `aggregator.h:175-205` |
 | ClickHouse | at 16,384 keys or 4 MiB | the table freezes | thaws if misses repeat | `Settings.cpp:4392-4401` |
 
-**Taken:** look at the new groups among the latest rows, as Trino does over a flush of its table,
+**Taken:** look at the new groups among the latest rows,
 keep the table, and pass only as much as half of the table's cost so far, then look again [I]. An
 estimate of the keys, as DuckDB and Polars make one (`group_by.rs:160-197` [A]), does not help
 without the number of rows to come [I]. **A passed row is not free:** in a

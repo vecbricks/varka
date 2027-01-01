@@ -327,11 +327,10 @@ only, by the rows and groups the node has seen, and **no aggregate declines at p
 key could have many groups**. The node looks at the share of new groups among its latest rows. Where
 that share is so high that the table costs more than it saves, rows pass through, one partial row
 each, and only as long as the rows passed are at most half of what the table would have cost up to
-then. By a comparison of fourteen rules, this one's cost stays within 1.35 times the better of "all
-through the table" and "all passed" from two million rows on, 1.45 at 100,000, and within 1.70 from
-two million on if the measured cost is wrong by two (`VARKA-819.md` 3.6). A query with few groups,
-T2 for one, never meets the rule. Passing is allowed only where splitting a buffer cannot change the
-answer, since memory is not short here:
+then. By a comparison of fourteen rules, this one's cost stays within 1.45 times the better of "all
+through the table" and "all passed", and within 1.87 if the measured cost is wrong by two
+(`VARKA-819.md` 3.6). A query with few groups, T2 for one, never meets the rule. Passing is allowed
+only where splitting a buffer cannot change the answer, since memory is not short here:
 
 | the buffer may be split | it may not |
 | :--- | :--- |
@@ -352,7 +351,7 @@ finish the partition; or, *added on 1 January 2027*, keep the remaining rows in 
 by their hash, and group run by run, so that each run's groups fit in the cache. An append keeps the
 order of rows, so a group still has one buffer and its rows in order; that is our argument, and a
 test checks it. For the left column there is a second way beside passing through: a *frozen* table,
-which takes no new key and passes on only the rows it does not know. Row 819's part A measures
+which, while rows pass, passes on only those it does not know. Row 819's part A measures
 Spark, the table and these four ways at 1, 2, 10, 100 and 1,000 rows a key and over skewed keys,
 beside the wiring of the table, sets the cost of a row and drops what does not pay. If no way
 reaches Spark's time at few rows a group, no rule is left that spares the queries with few groups,

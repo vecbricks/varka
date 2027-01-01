@@ -26,30 +26,7 @@ chosen, r taken x 0.5                    1.26         1.19         1.29         
 chosen, r taken x 2                      1.31         1.50         1.50         1.25         1.00         1.01         1.45         1.50         1.50
 c, s 1, early, r taken x 0.5             1.70         1.47         1.26         1.25         1.50         1.70         1.30         1.45         1.47
 c, s 1, early, r taken x 2               2.00         2.40         2.00         1.33         1.00         1.01         1.96         2.40         2.00
-
-Worst factor by size in looks, r under 1
-
-rule                                        1            2           20          200
-all through the table                    1.75         1.75         1.75         1.75
-all passed                               9.90         9.90         9.90         9.90
-0: rows a group so far                   1.75         1.75         5.03         9.10
-a: keys, ratio 316                       1.75         5.24         7.82         9.18
-a: keys, ratio capped                    1.75         2.07         5.10         9.18
-b: window, table emptied                 1.75         1.75         5.10         9.12
-b: window, table kept                    1.75         1.75         3.10         5.00
-c, s 0.5, table emptied                  1.75         1.79         5.46         9.95
-c, s 0.25, early                         1.52         1.56         1.50         1.49
-c, s 0.5                                 1.75         1.43         1.33         1.31
-c, s 0.5, early                          1.44         1.38         1.32         1.31
-c, s 1, early                            1.55         1.27         1.76         1.88
-c, s 2, early                            2.24         2.14         2.21         2.63
-chosen, rows known                       1.44         1.38         1.32         1.31
-chosen, known, first look                1.38         1.38         1.33         1.31
-c, s 1, early, rows known                1.55         1.27         1.41         1.44
-chosen, r taken x 0.5                    1.52         1.53         1.42         1.41
-chosen, r taken x 2                      1.36         1.39         1.48         1.50
-c, s 1, early, r taken x 0.5             1.50         1.26         1.45         1.70
-c, s 1, early, r taken x 2               1.90         1.95         1.99         2.40
+(groups chosen holds, a row in)          0.64         0.59         0.53         0.42         0.35         0.17         0.57         0.53         0.47
 
 Worst factor by size in looks, every r
 
@@ -74,6 +51,7 @@ chosen, r taken x 0.5                    1.87         1.76         1.70         
 chosen, r taken x 2                      1.36         1.39         1.48         1.50
 c, s 1, early, r taken x 0.5             1.70         1.70         1.70         1.70
 c, s 1, early, r taken x 2               1.90         1.95         1.99         2.40
+(groups chosen holds, a row in)          0.70         0.75         0.64         0.63
 
 Worst factor by order, 20 and 200 looks, r under 1
 
@@ -98,6 +76,7 @@ chosen, r taken x 0.5                    1.42         1.42         1.00         
 chosen, r taken x 2                      1.45         1.50         1.49         1.49         1.50         1.49         1.48         1.44
 c, s 1, early, r taken x 0.5             1.24         1.25         1.00         1.70         1.18         1.06         1.02         1.15
 c, s 1, early, r taken x 2               2.00         2.00         2.00         2.06         2.40         2.00         2.00         2.00
+(groups chosen holds, a row in)          0.64         0.64         0.10         0.64         0.32         0.33         0.27         0.40
 
 As many keys as rows (sorted), 200 looks: what stays when the first look is paid
 
@@ -122,21 +101,22 @@ chosen, r taken x 0.5                    1.07         1.16         1.29         
 chosen, r taken x 2                      1.06         1.13         1.17         1.13         1.00         1.00         1.16         1.13         1.02
 c, s 1, early, r taken x 0.5             1.05         1.11         1.19         1.23         1.25         1.19         1.18         1.23         1.25
 c, s 1, early, r taken x 2               1.04         1.06         1.00         1.00         1.00         1.00         1.01         1.01         1.00
+(groups chosen holds, a row in)          0.63         0.58         0.50         0.42         0.34         0.17         0.51         0.43         0.35
 
-The five worst cells of each rule from 20 looks on, each by its worst seed
+The five worst cells of each rule, each by its worst seed
 
 all through the table
+    2.50  r 1.5          random, 1 looks, 1 rows a key
+    2.50  r 1.5          random, 2 looks, 1 rows a key
     2.50  r 1.5          random, 20 looks, 1 rows a key
     2.50  r 1.5          random, 200 looks, 1 rows a key
-    2.50  r 1.5          sorted, 20 looks, 1 rows a key
-    2.50  r 1.5          sorted, 200 looks, 1 rows a key
-    2.50  r 1.5          cyclic, 20 looks, 1 rows a key
+    2.50  r 1.5          sorted, 1 looks, 1 rows a key
 all passed
+    9.90  r 0.1          random, 1 looks, 1000 rows a key
+    9.90  r 0.1 to 0.5   random, 1 looks, 1000 rows a key
+    9.90  r 0.1          random, 2 looks, 1000 rows a key
+    9.90  r 0.1 to 0.5   random, 2 looks, 1000 rows a key
     9.90  r 0.1          random, 20 looks, 1000 rows a key
-    9.90  r 0.1 to 0.5   random, 20 looks, 1000 rows a key
-    9.90  r 0.1          random, 200 looks, 1000 rows a key
-    9.90  r 0.1 to 0.5   random, 200 looks, 1000 rows a key
-    9.90  r 0.1          sorted, 20 looks, 1000 rows a key
 0: rows a group so far
     9.10  r 0.1          cyclic, 200 looks, 100 rows a key
     9.10  r 0.1 to 0.5   cyclic, 200 looks, 100 rows a key
@@ -174,23 +154,23 @@ c, s 0.5, table emptied
     5.46  r 0.1          cyclic, 20 looks, 10 rows a key
     5.46  r 0.1 to 0.5   cyclic, 20 looks, 10 rows a key
 c, s 0.25, early
-    1.79  r 1.5          random, 20 looks, 1 rows a key
-    1.79  r 1.5          sorted, 20 looks, 1 rows a key
-    1.79  r 1.5          cyclic, 20 looks, 1 rows a key
-    1.75  r 1.5          random, 200 looks, 1 rows a key
-    1.75  r 1.5          sorted, 200 looks, 1 rows a key
+    2.05  r 1.5          random, 1 looks, 1 rows a key
+    2.05  r 1.5          sorted, 1 looks, 1 rows a key
+    2.05  r 1.5          cyclic, 1 looks, 1 rows a key
+    1.98  r 1.5          random, 2 looks, 1 rows a key
+    1.98  r 1.5          sorted, 2 looks, 1 rows a key
 c, s 0.5
-    1.35  r 1.0          random, 20 looks, 1 rows a key
-    1.35  r 1.0          sorted, 20 looks, 1 rows a key
-    1.35  r 1.0          cyclic, 20 looks, 1 rows a key
-    1.35  r 1.0          cyclic, 20 looks, 2 rows a key
-    1.33  r 1.0          random, 200 looks, 1 rows a key
+    2.50  r 1.5          random, 1 looks, 1 rows a key
+    2.50  r 1.5          sorted, 1 looks, 1 rows a key
+    2.50  r 1.5          cyclic, 1 looks, 1 rows a key
+    2.01  r 1.5          few, then many, 1 looks, 1 rows a key
+    2.01  r 1.5          many, then few, 1 looks, 1 rows a key
 c, s 0.5, early
-    1.35  r 1.0          random, 20 looks, 1 rows a key
-    1.35  r 1.0          sorted, 20 looks, 1 rows a key
-    1.35  r 1.0          cyclic, 20 looks, 1 rows a key
-    1.35  r 1.0          cyclic, 20 looks, 2 rows a key
-    1.33  r 1.0          random, 200 looks, 1 rows a key
+    1.45  r 1.5          random, 1 looks, 1 rows a key
+    1.45  r 1.5          sorted, 1 looks, 1 rows a key
+    1.45  r 1.5          cyclic, 1 looks, 1 rows a key
+    1.45  r 1.5          cyclic, 1 looks, 2 rows a key
+    1.44  r 0.75         random, 1 looks, 1 rows a key
 c, s 1, early
     1.88  r 0.1          cyclic, 200 looks, 5 rows a key
     1.76  r 0.1          cyclic, 20 looks, 5 rows a key
@@ -199,34 +179,34 @@ c, s 1, early
     1.60  r 0.25         cyclic, 20 looks, 5 rows a key
 c, s 2, early
     2.63  r 0.1          cyclic, 200 looks, 5 rows a key
+    2.24  r 0.1          cyclic, 1 looks, 10 rows a key
+    2.24  r 0.1 to 0.5   cyclic, 1 looks, 10 rows a key
     2.21  r 0.25         cyclic, 20 looks, 5 rows a key
     2.21  r 0.25 to 0.75 cyclic, 20 looks, 5 rows a key
-    2.16  r 0.1          cyclic, 200 looks, 10 rows a key
-    2.14  r 0.25         cyclic, 200 looks, 5 rows a key
 chosen, rows known
-    1.35  r 1.0          random, 20 looks, 1 rows a key
-    1.35  r 1.0          sorted, 20 looks, 1 rows a key
-    1.35  r 1.0          cyclic, 20 looks, 1 rows a key
-    1.35  r 1.0          cyclic, 20 looks, 2 rows a key
-    1.33  r 1.0          random, 200 looks, 1 rows a key
+    1.45  r 1.5          random, 1 looks, 1 rows a key
+    1.45  r 1.5          sorted, 1 looks, 1 rows a key
+    1.45  r 1.5          cyclic, 1 looks, 1 rows a key
+    1.45  r 1.5          cyclic, 1 looks, 2 rows a key
+    1.44  r 0.75         random, 1 looks, 1 rows a key
 chosen, known, first look
-    1.35  r 1.0          random, 20 looks, 1 rows a key
-    1.35  r 1.0          sorted, 20 looks, 1 rows a key
-    1.35  r 1.0          cyclic, 20 looks, 1 rows a key
-    1.35  r 1.0          cyclic, 20 looks, 2 rows a key
-    1.33  r 1.0          random, 200 looks, 1 rows a key
+    1.39  r 1.5          few, then many, 1 looks, 1 rows a key
+    1.38  r 0.75         random, 1 looks, 1 rows a key
+    1.38  r 0.75         random, 2 looks, 1 rows a key
+    1.38  r 0.75         sorted, 1 looks, 1 rows a key
+    1.38  r 0.75         sorted, 2 looks, 1 rows a key
 c, s 1, early, rows known
+    1.55  r 0.1          cyclic, 1 looks, 10 rows a key
+    1.55  r 0.1 to 0.5   cyclic, 1 looks, 10 rows a key
+    1.44  r 0.1          cyclic, 1 looks, 2 rows a key
+    1.44  r 0.1 to 0.5   cyclic, 1 looks, 2 rows a key
     1.44  r 0.25         cyclic, 200 looks, 2 rows a key
-    1.41  r 0.1          cyclic, 200 looks, 2 rows a key
-    1.41  r 0.1          cyclic, 20 looks, 2 rows a key
-    1.34  r 0.1          cyclic, 200 looks, 5 rows a key
-    1.30  r 0.25         cyclic, 20 looks, 2 rows a key
 chosen, r taken x 0.5
-    1.70  r 1.5          sorted, 20 looks, 5 rows a key
-    1.70  r 1.5          sorted, 200 looks, 5 rows a key
-    1.64  r 1.5          random, 20 looks, 1 rows a key
-    1.64  r 1.5          sorted, 20 looks, 1 rows a key
-    1.64  r 1.5          cyclic, 20 looks, 1 rows a key
+    1.87  r 1.5          random, 1 looks, 1 rows a key
+    1.87  r 1.5          sorted, 1 looks, 1 rows a key
+    1.87  r 1.5          cyclic, 1 looks, 1 rows a key
+    1.76  r 1.5          random, 2 looks, 1 rows a key
+    1.76  r 1.5          sorted, 2 looks, 1 rows a key
 chosen, r taken x 2
     1.50  r 0.25         few, then many, 200 looks, 100 rows a key
     1.50  r 0.25 to 0.75 few, then many, 200 looks, 100 rows a key
@@ -235,16 +215,22 @@ chosen, r taken x 2
     1.50  r 0.5          few, then many, 200 looks, 1000 rows a key
 c, s 1, early, r taken x 0.5
     1.70  r 0.1          cyclic, 200 looks, 5 rows a key
+    1.70  r 1.5          sorted, 1 looks, 5 rows a key
+    1.70  r 1.5          sorted, 2 looks, 5 rows a key
     1.70  r 1.5          sorted, 20 looks, 5 rows a key
     1.70  r 1.5          sorted, 200 looks, 5 rows a key
-    1.60  r 1.5          sorted, 20 looks, 10 rows a key
-    1.60  r 1.5          sorted, 200 looks, 10 rows a key
 c, s 1, early, r taken x 2
     2.40  r 0.25         few, then many, 200 looks, 100 rows a key
     2.40  r 0.25 to 0.75 few, then many, 200 looks, 100 rows a key
     2.06  r 0.25         cyclic, 200 looks, 5 rows a key
     2.00  r 0.1          cyclic, 200 looks, 5 rows a key
     2.00  r 0.5          cyclic, 200 looks, 1000 rows a key
+(groups chosen holds, a row in)
+    0.75  r 0.1          random, 2 looks, 1 rows a key
+    0.75  r 0.25         random, 2 looks, 1 rows a key
+    0.75  r 0.1 to 0.5   random, 2 looks, 1 rows a key
+    0.75  r 0.25 to 0.75 random, 2 looks, 1 rows a key
+    0.75  r 0.1          sorted, 2 looks, 1 rows a key
 
 Every cell, by its worst seed: all through the table / all passed / "c, s 0.5, early"
 
