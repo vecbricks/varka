@@ -169,10 +169,11 @@ About 30 minutes each, estimated: the other loops of catalyst took 11 to 39 with
 the reference is slow at 128 bits. A wrong CPU is rerun an hour later by the server, six attempts in
 all; 3 of 26 draws in the last days of December were a 7763 (`skills/benchmarking.md`).
 
-**The verdict**, from the first run alone. Times are best times in ns a row; `T` is the fastest
-scalar loop of the operation, `S` for ADD and the faster of `S` and `S_BITS` for LT. The ratio is
-`T` over the form's time. W is 1.3 or more, L is 1/1.3 or less, = is between, and a ratio from 1.24
-to 1.37 or from 0.73 to 0.81 is run again first.
+**The verdict**, from the first run alone. Times are of the best run, as 1000 / `Rate(M/s)`: `Per
+Row(ns)` has one decimal, too few for a loop of about a nanosecond a row. `T` is the fastest scalar
+loop of the operation, `S` for ADD and the faster of `S` and `S_BITS` for LT. The ratio is `T` over
+the form's time. W is 1.3 or more, L is 1/1.3 or less, = is between, and a ratio from 1.24 to 1.37
+or from 0.73 to 0.81 is run again first.
 
 | ADD | calls left in Java | bytes a row, most | counts | 4,096 rows | ratio | W = L | 4,194,304 rows | ratio | W = L |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |

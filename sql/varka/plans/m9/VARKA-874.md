@@ -7,8 +7,9 @@ on an EPYC 7763, read `date_add(d, 3)` 9.6% slower at the default width and 8.1%
 `year(date_add(d, i))` 9.3% and 4.6% (`VARKA-809.md` 6.2). Those pairs hold everything merged
 between their commits. Row 874 asks for a pair of the check alone, over a larger table.
 
-The pair is built and has not run. Section 2 finds that the stored runs answer most of the question,
-so section 9 proposes to close the row without it. That is the lead's decision.
+The pair is built and has not run. The stored runs do not answer its question (2.2), so it is worth
+running. The check has no mask to take away for two of the three shapes, so a fix would be small
+(6.3).
 
 ## 2. The admission check, done
 
@@ -24,28 +25,41 @@ Three things, all chosen in `VarkaChronoCompiler.shiftedDay`:
 | `date_add(d, i)` | `IntArith` in `FAIL` mode: the sign test of the sum | yes: a compare, and the validity as a mask |
 | `year(date_add(d, i))` | the date column's bound, as in the first line. The guard of the moved day is older than row 809 | none that row 809 added |
 
-### 2.2 The kernel of the literal shift did not get slower
+### 2.2 What the stored pairs say, and what they cannot
 
-Read from `results/VARKA-809-pair-51872559270/` and `results/VARKA-809-pair-51872562557/`, whose
-base has no check and whose head has it. The section `chain depth 1` of `VarkaThroughputBenchmark`
-is `date_add(d, 1)` over the same table: the same tree as the section `date_add`, so the same
-kernel. Best time of each of three JVMs, ns a row over 2 million rows:
+From `results/VARKA-809-pair-51872559270/` and `results/VARKA-809-pair-51872562557/`, whose base has
+no check and whose head has it, with everything else merged between them. `chain depth 1` of
+`VarkaThroughputBenchmark` is `date_add(d, 1)` over the same table: the same kernel as the section
+`date_add`, later in the class. Millions of rows a second, three JVMs a side; the change is by
+median and by best, + faster.
 
-| section, width | base | head | best, base and head |
+| section, width | base | head | change |
 | :--- | :--- | :--- | :--- |
-| `date_add`, default | 13.0, 12.1, 11.5 | 13.4, 14.3, 13.1 | 11.5, 13.1 |
-| `chain depth 1`, default | 4.8, 4.1, 4.0 | 5.4, 4.1, 5.2 | 4.0, 4.1 |
-| `date_sub`, default | 10.1, 10.1, 9.0 | 9.8, 10.8, 10.1 | 9.0, 9.8 |
-| `date_add`, 128 bits | 12.3, 11.7, 12.2 | 13.4, 12.5, 13.3 | 11.7, 12.5 |
-| `chain depth 1`, 128 bits | 4.8, 4.4, 4.6 | 4.9, 5.8, 4.4 | 4.4, 4.4 |
-| `date_sub`, 128 bits | 10.2, 9.9, 10.0 | 9.8, 10.3, 9.7 | 9.9, 9.7 |
+| `date_add`, default | 77.1, 82.4, 87.0 | 74.5, 70.2, 76.6 | -9.6%, -12.0% |
+| `date_sub`, default | 98.9, 98.7, 111.4 | 101.6, 92.6, 99.1 | +0.2%, -8.8% |
+| `chain depth 1`, default | 209.5, 242.7, 250.3 | 185.3, 241.4, 191.5 | -21.1%, -3.6% |
+| `chain depth 4`, default | 203.1, 239.2, 245.2 | 193.8, 235.5, 191.4 | -19.0%, -4.0% |
+| `shared subchain`, default | 142.8, 182.6, 175.8 | 144.9, 144.7, 146.0 | -17.6%, -20.0% |
+| `date_add`, 128 bits | 81.6, 85.5, 81.8 | 74.4, 79.7, 75.2 | -8.1%, -6.8% |
+| `date_sub`, 128 bits | 98.2, 101.2, 100.2 | 101.6, 97.0, 102.9 | +1.4%, +1.7% |
+| `chain depth 1`, 128 bits | 206.8, 224.9, 219.0 | 204.5, 173.0, 229.8 | -6.6%, +2.2% |
+| `chain depth 4`, 128 bits | 208.6, 209.1, 220.8 | 207.5, 200.1, 230.8 | -0.8%, +4.5% |
+| `shared subchain`, 128 bits | 158.5, 140.7, 158.7 | 149.6, 147.6, 167.7 | -5.6%, +5.7% |
 
 - **`date_add` is the class's first section**, and about two thirds of its time is not there when
   the same kernel runs later in the same JVM. The likely reason is code not compiled yet; no run
-  shows it. What got slower by 1.3 ns a row at the default width is in that part, or may be.
-- **With the check and without it the same kernel reads alike by best**, 4.0 and 4.1, 4.4 and 4.4.
-  Its medians do not settle it: 4.1 and 5.2, 4.6 and 4.9, over JVMs that read either 8 or 10 ms.
-- `date_sub(d, 5)` has the same check, and is not slower by median at either width.
+  shows it. So most of what that section times is not the kernel.
+- **The later sections do not time the kernel either.** They take 8 to 10 ms over 2 million rows,
+  and one query over 1,000 rows takes 8.9 ms on this CPU (`VARKA-812.md` 9). The chains' best JVMs
+  bound what the check adds to a query at about 0.2 ns a row, and do not say what it adds to the
+  kernel.
+- **One later section disagrees**: `shared subchain`, `date_add(d, 1)` beside a `datediff` of it, is
+  20.0% slower by best at the default width and 5.7% faster at 128 bits. It is not explained.
+- `year(date_add(d, i))` was timed once in each run, among the first sections, and no later section
+  holds it.
+
+So they show that the check is not all of the 1.3 ns a row which `date_add` lost at the default
+width. They do not show that it costs nothing, and only a larger table can.
 
 ### 2.3 How much the check can cost
 
@@ -53,8 +67,7 @@ Row 379 timed this min and max alone, on the laptop at 256 bits: `datediff + 1` 
 4,096 rows takes 91 ns without it and 219 with it where there are nulls, 113 and 227 where there are
 none (`m7/VARKA-379.md` 11.6). That is about 0.03 ns a row. By cycles: C2 does not split an
 accumulator over its unrolled copies, so the two cost at most a cycle a lane group, 8 rows at 256
-bits and 4 at
-128. The loss that row 809 read is thirty times that or more.
+bits and 4 at 128. That is an estimate for this kernel, not a reading of it.
 
 ### 2.4 Batch 6 and row 680's study
 
@@ -74,8 +87,8 @@ Local, never to be merged, made from 7ce4e0dafcf. At each width the base is the 
 
 | width | base, without the check | head, the tree as it is |
 | :--- | :--- | :--- |
-| default | `scratch-874-no-guard`, dfca4f580619d7033e39dfa6b1187a922921619e | `scratch-874-guard`, 4e05689bbaa |
-| 128 bits | `scratch-874-no-guard-128`, d111f1d7257782dff7e562682902a1dd1fc91ea4 | `scratch-874-guard-128`, ea1aacb8fc6 |
+| default | `scratch-874-no-guard`, 11c5ff1e9e8ed1d4f7950ae839ba041f555c8ff3 | `scratch-874-guard`, 9b6a9707399 |
+| 128 bits | `scratch-874-no-guard-128`, 2e9df5d260f9d503ee692d1419bbd1210c2dd533 | `scratch-874-guard-128`, 296734fb80e |
 
 - The only difference of two sides is the body of `shiftedDay`. The base answers a day that leaves
   `INT` wrong, as before row 809.
@@ -113,11 +126,11 @@ directory:
     run() { gh workflow run benchmark.yml -R MaxGekk/spark --ref "$1" -f pair=true -f base="$2" \
       -f class=VarkaDayGuardBenchmark -f rounds=5 -f expected-cpu="AMD EPYC 7763" \
       -f generate-tpcds=false -f create-commit=false; }
-    run scratch-874-guard dfca4f580619d7033e39dfa6b1187a922921619e
-    run scratch-874-guard-128 d111f1d7257782dff7e562682902a1dd1fc91ea4
+    run scratch-874-guard 11c5ff1e9e8ed1d4f7950ae839ba041f555c8ff3
+    run scratch-874-guard-128 2e9df5d260f9d503ee692d1419bbd1210c2dd533
 
-- **Twice each**, as the row asks: four jobs, which can run side by side. Two more with `-f
-  base=HEAD` read the class's own spread, and are needed only if a shape passes its bound.
+- **Twice each**, as the row asks: four jobs, which can run side by side. Two more with
+  `-f base=HEAD` read the class's own spread, and are needed only if a shape passes its bound.
 - **Time**: about 70 minutes a job, estimated. Row 809's pairs took 81 minutes for three rounds: 11
   to compile each side and 9 for each later side, over 46 rows. This class has 10 and should take
   about 4. Five rounds stop after three if every row is within 3%.
@@ -132,6 +145,7 @@ directory:
 Head less base: the median over the JVMs of each one's best time, over 20 million rows. Row 812 read
 `date_add(d, 3)` there at 1.3 ns a row on the EPYC 7763 with the check in
 (`VarkaQueryCostBenchmark-jdk25-runner-epyc7763-results.txt`).
+Times come from the column `Rate(M/s)`: the file prints milliseconds whole.
 
 | shape | default width, at most | 128 bits, at most | why |
 | :--- | :--- | :--- | :--- |
@@ -151,8 +165,9 @@ So the pair can bound the cost of the min and max. It cannot measure it.
    job's own verdict, 10% by median and by best, is not the rule.
 3. **The check is to blame** for a shape if it is past its prediction in both runs of a width and
    every JVM of the head is slower than every JVM of the base. Then section 6.3.
-4. **Past it in one run only**: an A/A pair of the class, and the larger of its spread and the
-   prediction is the bound.
+4. **Past it otherwise**, in one run alone or in both with JVMs that overlap: an A/A pair of the
+   class at that width. The larger of its spread and the prediction is the bound. Past that in both
+   runs, the check is to blame as in 3; else the shape is within it.
 5. All four shapes within it at both widths: the row is done.
 
 ### 6.3 The fix, if the check is to blame
@@ -182,18 +197,18 @@ Each keeps every answer and raise of row 809.
 
 ## 8. Sequencing
 
-The lead's decision of section 9, then either the runs and this file's outcome, or the row closed.
+The four scratch branches pushed, the four jobs, then section 9 and the files under `results/`.
 
 ## 9. Outcome
 
-**Proposed: close the row with the reason, and do not run the pair.** `date_add(d, 1)` is the pair's
-first question and reads alike by best with the check and without it, at both widths. The check has
-no mask, its cost is under what a pair can see, and the loss is in the class's early sections. The
-fix that the row expects has nothing to take away.
+*Open: nothing has run.*
 
-What closing leaves unread: why the early sections got slower, which is the start of the JVM and not
-this check; and the cost of the checked sum in `date_add(d, i)`, which stayed within row 809's own
-prediction.
+**Recommended: run it**, at low priority. It costs four jobs and no more work, and nothing waits for
+it: the row does not hold the milestone's close. The likely result, by 2.3, is that the literal
+shifts and `year` are within their predictions and the row closes with no change of code. The
+checked sum of `date_add(d, i)` is the one shape whose cost the pair may see and a change could
+lower.
 
-It changes the row's "Done when", which asks for the pair. If that stays, the commands of section 6
-are ready, and nothing waits for their answer.
+**If it is not run**, the row can close only with a new "Done when", by the lead, and with these
+left unread: what the check costs each kernel, `year(date_add(d, i))` above all; and why the first
+sections and `shared subchain` got slower.
