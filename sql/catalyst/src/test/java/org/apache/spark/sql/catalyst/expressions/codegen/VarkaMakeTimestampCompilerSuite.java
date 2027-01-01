@@ -132,7 +132,7 @@ public final class VarkaMakeTimestampCompilerSuite {
     return wrapping(IntOp.ADD,
         wrapping(IntOp.ADD, wrapping(IntOp.MUL, new WidenLane(date), slot(0)),
             wrapping(IntOp.MUL, new WidenLane(minutes), slot(1))),
-        new GuardedRange(new DecimalColumn(5, 16), 0, ROLLED, wrong));
+        new GuardedRange(new DecimalColumn(5, LaneType.LONG, 16), 0, ROLLED, wrong));
   }
 
   @Test
