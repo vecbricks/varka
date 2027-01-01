@@ -1,0 +1,12 @@
+benchmark:   *.VarkaFloatingCastBaselineBenchmark
+where:       a GitHub-hosted runner, through .github/workflows/benchmark.yml
+run:         https://github.com/MaxGekk/spark/actions/runs/53034993933
+commit:      674eae7c474 (varka-713-v3-runs of MaxGekk/spark)
+date:        2026-12-31T21:07:08Z
+inputs:      jdk=25 scala=2.13 num-splits=1 extra-java-options=<none>
+jdk:         OpenJDK Runtime Environment Zulu25.38+201-CA (build 25.0.5.1+2-LTS)
+kernel:      7.0.0-1020-azure
+cpu:         Neoverse-V3
+vector:      MaxVectorSize=16 UseSVE=2 (the JVM's defaults)
+datapath:    n/a lane-ops/ns at 128 / 256 / 512 bits; 256:128 = n/a (control), 512:256 = n/a (dev/varka_datapath.sh)
+pinned to:   none (the runner is not pinned)

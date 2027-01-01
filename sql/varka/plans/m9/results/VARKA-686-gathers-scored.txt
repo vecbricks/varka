@@ -1,0 +1,65 @@
+Row 686, part d: the arms of VarkaZoneTableBenchmark against each other, worked out from the two runs.
+
+One section a run, each from the results file it names, one run a CPU and width. No number of one run
+is divided by one of the other: the CPUs differ. A ratio is a median over a median, in nanoseconds a
+row; "apart" means that the slowest reading of one arm is below the fastest of the other.
+
+== Xeon 8573C, 512 bits, run 53037976027, VARKA-686-gathers-xeon8573c-results.txt
+== rows of | arm | ns a row | over java.time | bytes allocated a row
+297 days, 2 changes | java.time a row | 19.12 | 1.00 | 40
+297 days, 2 changes | kernel STEPS_2 | 0.21 | 0.01 | 0
+297 days, 2 changes | kernel TABLE | 0.92 | 0.05 | 0
+1389 days, 8 changes | java.time a row | 21.41 | 1.00 | 40
+1389 days, 8 changes | kernel STEPS_8 | 0.39 | 0.02 | 0
+1389 days, 8 changes | kernel TABLE | 0.95 | 0.04 | 0
+ten years, 20 changes | java.time a row | 22.23 | 1.00 | 40
+ten years, 20 changes | three arrays, three gathers | 1.02 | 0.05 | 0
+ten years, 20 changes | packed, indices beside the gather | 0.99 | 0.04 | 0
+ten years, 20 changes | packed, indices of the whole batch | 0.96 | 0.04 | 0
+ten years, 20 changes | kernel TABLE | 0.69 | 0.03 | 0
+1900 to 2100 | java.time a row | 34.12 | 1.00 | 31
+1900 to 2100 | three arrays, three gathers | 1.48 | 0.04 | 0
+1900 to 2100 | packed, indices beside the gather | 1.09 | 0.03 | 0
+1900 to 2100 | packed, indices of the whole batch | 1.35 | 0.04 | 0
+1900 to 2100 | kernel TABLE | 1.08 | 0.03 | 0
+== rows of | arm over arm | ratio | readings
+297 days, 2 changes | kernel TABLE over kernel STEPS_2 | 4.41 | apart
+1389 days, 8 changes | kernel TABLE over kernel STEPS_8 | 2.46 | apart
+ten years, 20 changes | packed, indices beside the gather over three arrays, three gathers | 0.97 | they overlap
+ten years, 20 changes | packed, indices of the whole batch over three arrays, three gathers | 0.95 | they overlap
+ten years, 20 changes | packed, indices of the whole batch over packed, indices beside the gather | 0.97 | they overlap
+ten years, 20 changes | kernel TABLE over packed, indices of the whole batch | 0.72 | apart
+1900 to 2100 | packed, indices beside the gather over three arrays, three gathers | 0.74 | apart
+1900 to 2100 | packed, indices of the whole batch over three arrays, three gathers | 0.92 | they overlap
+1900 to 2100 | packed, indices of the whole batch over packed, indices beside the gather | 1.24 | they overlap
+1900 to 2100 | kernel TABLE over packed, indices of the whole batch | 0.80 | apart
+1900 to 2100 over ten years | java.time a row | 1.53 |
+1900 to 2100 over ten years | three arrays, three gathers | 1.46 |
+1900 to 2100 over ten years | packed, indices beside the gather | 1.10 |
+1900 to 2100 over ten years | packed, indices of the whole batch | 1.41 |
+1900 to 2100 over ten years | kernel TABLE | 1.56 |
+
+== Xeon 6975P-C held to 128 bits, run 53037985247, VARKA-686-gathers-xeon6975p-128bit-results.txt
+== rows of | arm | ns a row | over java.time | bytes allocated a row
+297 days, 2 changes | java.time a row | 14.42 | 1.00 | 16
+297 days, 2 changes | kernel STEPS_2 | 29.99 | 2.08 | 232
+1389 days, 8 changes | java.time a row | 15.87 | 1.00 | 16
+ten years, 20 changes | java.time a row | 17.09 | 1.00 | 16
+ten years, 20 changes | three arrays, three gathers | 96.29 | 5.63 | 572
+ten years, 20 changes | packed, indices beside the gather | 66.90 | 3.91 | 428
+ten years, 20 changes | packed, indices of the whole batch | 68.21 | 3.99 | 428
+1900 to 2100 | java.time a row | 27.38 | 1.00 | 7
+1900 to 2100 | three arrays, three gathers | 100.48 | 3.67 | 572
+1900 to 2100 | packed, indices beside the gather | 71.46 | 2.61 | 428
+1900 to 2100 | packed, indices of the whole batch | 72.40 | 2.64 | 428
+== rows of | arm over arm | ratio | readings
+ten years, 20 changes | packed, indices beside the gather over three arrays, three gathers | 0.69 | apart
+ten years, 20 changes | packed, indices of the whole batch over three arrays, three gathers | 0.71 | apart
+ten years, 20 changes | packed, indices of the whole batch over packed, indices beside the gather | 1.02 | they overlap
+1900 to 2100 | packed, indices beside the gather over three arrays, three gathers | 0.71 | apart
+1900 to 2100 | packed, indices of the whole batch over three arrays, three gathers | 0.72 | apart
+1900 to 2100 | packed, indices of the whole batch over packed, indices beside the gather | 1.01 | they overlap
+1900 to 2100 over ten years | java.time a row | 1.60 |
+1900 to 2100 over ten years | three arrays, three gathers | 1.04 |
+1900 to 2100 over ten years | packed, indices beside the gather | 1.07 |
+1900 to 2100 over ten years | packed, indices of the whole batch | 1.06 |

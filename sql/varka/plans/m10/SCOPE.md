@@ -7524,7 +7524,7 @@ is declined with its number.
 1. *What ordering costs.* Batches of 4,096 and 10,000 rows, `INT` and `BIGINT` keys, in no order,
    nearly in order and in order; then 1, 4 and 16 more columns moved. Three arms: a full sort; a
    split into buckets of time without a full sort, which may be enough for a lookup; and a check
-   that finds the batch in order already. No number for this is known yet.
+   that finds the batch in order already.
 2. *What each use gains.* The same query over ordered and unordered data: the zone functions,
    `GROUP BY` of a day and of an integer key, a selective filter, `CASE`, a join's probe.
 3. *Order at the time of caching.* The table is ordered as it is cached: the size of the cache, the
@@ -7534,6 +7534,10 @@ is declined with its number.
 
 Experiment 1 runs first and may end the idea inside a query. 3 stands without it, since a cache is
 built once.
+
+*1 January 2027:* experiment 1 is read on three CPUs (`SPIKE_ROW_ORDER.md` 2.2). A full order of
+10,000 rows in no order by a `BIGINT` key, with 4 columns moved and 1 put back, costs 16 to 21 ns a
+row, and a split into buckets about 6. The rule waits for the gains of experiment 2.
 
 **What to watch.** A table in another order may answer `LIMIT`, `first`, `collect_list`,
 `monotonically_increasing_id` or a sum of doubles in another way than vanilla Spark. So rows are

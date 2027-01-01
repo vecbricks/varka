@@ -1,0 +1,1 @@
+VARKA-672-h-baselines	672	fanout	vecbricks/varka	2591	1	Claude Opus 5.6	Claude Code	2026-12-30	2026-12-30	merged	0	-	-	-	-	-	part h: benchmark sections of four forms from before the kernels of two of them; fuses nothing; the description does not count a review's findings; its merge of master conflicted in the row's file, which has no class since there is no card

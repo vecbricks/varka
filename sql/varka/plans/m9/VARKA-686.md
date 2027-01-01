@@ -1347,6 +1347,83 @@ written without a JVM, so nothing here has run.
 - **Owed:** Build; the option matrix; the six planted faults of 5.3; the time of the every-zone
   kernel test.
 
+### Part d, its first two runs, 31 December 2026
+
+`VarkaZoneTableBenchmark`, merged as `ab6ba314838`, has run once at 512 bits and once at 128, on
+that commit. The files are `results/VARKA-686-gathers-xeon8573c-results.txt` (run 53037976027) and
+`results/VARKA-686-gathers-xeon6975p-128bit-results.txt` (run 53037985247), each with its provenance
+file; `results/VARKA-686-gathers-scored.txt` has the ratios. The two CPUs differ, so no number of
+one run is compared with one of the other. Every arm gave `java.time`'s rows in both.
+
+**512 bits, Xeon 8573C,** nanoseconds a row; nothing but `java.time` allocates. The kernels are the
+emitter's defaults, so `TABLE` writes the whole batch's indices first (`zoneIndex=MAP`):
+
+| arm | 297 days | 1389 days | ten years | 1900 to 2100 |
+| :--- | ---: | ---: | ---: | ---: |
+| `java.time` a row | 19.12 | 21.41 | 22.23 | 34.12 |
+| three arrays, three gathers | | | 1.02 | 1.48 |
+| packed, indices beside the gather | | | 0.99 | 1.09 |
+| packed, indices of the whole batch | | | 0.96 | 1.35 |
+| kernel `TABLE` | 0.92 | 0.95 | 0.69 | 1.08 |
+| kernel `STEPS_2` | 0.21 | | | |
+| kernel `STEPS_8` | | 0.39 | | |
+
+- **The packed table against three gathers.** Over ten years it reads 0.97 of their time with the
+  indices beside the gather and 0.95 with the whole batch's first, inside each other's readings.
+  Over the whole table it reads 0.74 with the indices beside the gather, whose slowest reading is
+  below the three gathers' fastest, and 0.92 with the whole batch's first, where the readings
+  overlap. Only the 0.74 is far enough from 1 for one run to state it.
+- **The indices of the whole batch first** read 0.97 of the time over ten years and 1.24 over the
+  whole table in these loops, and the readings overlap both times. In a kernel the question is part
+  f's.
+- **The steps stay cheaper where they cover a batch.** The `TABLE` kernel takes 4.41 times `STEPS_2`
+  at 2 changes and 2.46 times `STEPS_8` at 8, so nothing here asks to change the ladder's order.
+- **Not explained:** the `TABLE` kernel costs more over 297 and 1389 days than over ten years, 0.92
+  and 0.95 against 0.69, and the readings do not overlap. And it takes 0.72 (ten years) and 0.80
+  (the whole table) of the time of the loop written by hand to the same design, again with no
+  overlap. So the loops compare layouts with each other and do not say what a kernel costs.
+
+**128 bits, Xeon 6975P-C held to them by `-XX:MaxVectorSize=16`:**
+
+| arm | ns a row | over `java.time` | bytes allocated a row |
+| :--- | ---: | ---: | ---: |
+| 297 days: `java.time` a row | 14.42 | 1.00 | 16 |
+| 297 days: kernel `STEPS_2` | 29.99 | 2.08 | 232 |
+| ten years: `java.time` a row | 17.09 | 1.00 | 16 |
+| ten years: three arrays, three gathers | 96.29 | 5.63 | 572 |
+| ten years: packed, indices beside the gather | 66.90 | 3.91 | 428 |
+| ten years: packed, indices of the whole batch | 68.21 | 3.99 | 428 |
+
+- **The kernel `STEPS_2` is slower than `java.time` here, and allocates.** Both turn an instant into
+  local time and do no more, so this is no reading of a query: the probe's `hour` with two steps
+  took 15.790 ns at two lanes against 25.444 for `java.time`, by
+  `sql/varka/spikes/zone-offset/results/kernels.txt`. Batches reach this form on such a host. What
+  to do about it is row 689's question, "Zone steps at two lanes", and no fix is drawn from it here.
+- **The gathers lose at two lanes,** as 4.7 expected. Over 1900 to 2100 they take 3.67, 2.61 and
+  2.64 times `java.time`'s time, in the order of the table.
+- **Not timed, since no batch reaches them on this host:** `TABLE`, because C2 compiles no gather of
+  longs at two lanes, and `STEPS_8`, because the ladder stops at `STEPS_2` where the masks of two
+  longs fall back to Java (`VarkaZoneLadder.widest`). The masks of `STEPS_2` fall back there too.
+
+**The predictions of section 7.** None of the four that part d scores has a score yet. P5, P6 and
+most of P7 are about 256 bits on the EPYC 7763, the rest of P7 is about the laptop at 512, and P12
+is about `TABLE_SCALAR`, which is not built. The nearest readings, at 512 bits on another CPU:
+
+- P5 has the loop with the whole batch's indices cost less than the one with the indices beside the
+  gather: 0.97 here, inside each other's readings. And it has the packed loop at 0.9 to 1.1 of the
+  three gathers' time: 0.95 and 0.97 here.
+- P6 has the packed loop cost at most one and a half times as much over the whole table as over ten
+  years: 1.10 with the indices beside the gather, 1.41 with the whole batch's first. It speaks of
+  the loop. The `TABLE` kernel, which the same A/B arm of section 7 names, reads 1.56.
+- P7 has the table lose at 2 changes, as it does here. At 8 changes it has 0.8 to 1.3 times
+  `STEPS_8` at 256 bits, and a loss at 512 on the laptop: 2.46 here.
+
+**Left of part d:** the runs at 256 and at 128 bits on an EPYC 7763; the laptop's 512 bits, for the
+end of P7; the sections of `TABLE_SCALAR`, which wait for part e; the lesson of 5.4's step 3; and
+the scores. Each width here has one run, so a ratio under 1.3 is a reading and no claim
+(`sql/varka/.agents/measurements.md`). The files are in `results/` and not in
+`sql/catalyst/benchmarks/`, where 5.4 puts the EPYC 7763's.
+
 ### Part f, built on `varka-686f-index-map`, 30 December 2026
 
 The index map of a plain column, as 5.6 has it. It is written without a JVM, so nothing here has

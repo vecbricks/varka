@@ -1,0 +1,387 @@
+Experiment 1 of SPIKE_ROW_ORDER.md: every reading beside its prediction, and the cost of an order.
+
+One section a run, each from the results file it names; no reading of one run is mixed with
+another's. Nanoseconds a row, the file's median over 512 stack depths of each of
+two helpers, to two decimals.
+"holds": within a factor of 1.5 of the prediction, or within 0.2 ns (section 2.1), worked out on the
+file's four decimals. An arm that the run did not time has no line.
+
+"cheapest full order" is the least of "radix sort", "Arrays.sort of longs" and "Arrays.sort of ints".
+The columns moved and the one put back are added from the "move other columns" section of the same
+run, rows and order. That section moves by the positions of the BIGINT key, so for the INT key and
+for the buckets the sum supposes that their positions cost the same to follow.
+
+== EPYC 7763, 256 bits, run 53044062876, SPIKE_ROW_ORDER-cost-epyc7763-results.txt
+== arm | key | rows | order | predicted | read | verdict
+in order? a row at a time | INT | 10000 | in no order | 0 | 0.00 | holds
+in order? a row at a time | INT | 10000 | nearly in order | 0 | 0.01 | holds
+in order? a row at a time | INT | 10000 | in order | 0.4 | 0.20 | holds
+in order? a vector at a time | INT | 10000 | in no order | 0 | 0.00 | holds
+in order? a vector at a time | INT | 10000 | nearly in order | 0 | 0.00 | holds
+in order? a vector at a time | INT | 10000 | in order | 0.1 | 0.12 | holds
+pack the key and the row | INT | 10000 | in no order | 0.8 | 0.83 | holds
+pack the key and the row | INT | 10000 | nearly in order | 0.8 | 0.83 | holds
+pack the key and the row | INT | 10000 | in order | 0.8 | 0.82 | holds
+radix sort | INT | 10000 | in no order | 6 | 9.06 | misses, above
+radix sort | INT | 10000 | nearly in order | 4 | 6.24 | misses, above
+radix sort | INT | 10000 | in order | 4 | 5.18 | holds
+Arrays.sort of longs | INT | 10000 | in no order | 45 | 46.09 | holds
+Arrays.sort of longs | INT | 10000 | nearly in order | 20 | 6.53 | misses, below
+Arrays.sort of longs | INT | 10000 | in order | 2 | 1.19 | misses, below
+Arrays.sort of ints | INT | 10000 | in no order | 5 | 8.25 | misses, above
+Arrays.sort of ints | INT | 10000 | nearly in order | 5 | 5.66 | holds
+Arrays.sort of ints | INT | 10000 | in order | 2 | 0.43 | misses, below
+split into 256 buckets | INT | 10000 | in no order | 2 | 1.44 | holds
+split into 256 buckets | INT | 10000 | nearly in order | 2 | 3.39 | misses, above
+split into 256 buckets | INT | 10000 | in order | 2 | 2.06 | holds
+in order? a row at a time | BIGINT | 10000 | in no order | 0 | 0.00 | holds
+in order? a row at a time | BIGINT | 10000 | nearly in order | 0 | 0.00 | holds
+in order? a row at a time | BIGINT | 10000 | in order | 0.4 | 0.23 | holds
+in order? a vector at a time | BIGINT | 10000 | in no order | 0 | 0.00 | holds
+in order? a vector at a time | BIGINT | 10000 | nearly in order | 0 | 0.00 | holds
+in order? a vector at a time | BIGINT | 10000 | in order | 0.2 | 0.24 | holds
+pack the key and the row | BIGINT | 10000 | in no order | 1 | 1.22 | holds
+pack the key and the row | BIGINT | 10000 | nearly in order | 1 | 1.23 | holds
+pack the key and the row | BIGINT | 10000 | in order | 1 | 1.22 | holds
+radix sort | BIGINT | 10000 | in no order | 12 | 17.72 | holds
+radix sort | BIGINT | 10000 | nearly in order | 11 | 15.62 | holds
+radix sort | BIGINT | 10000 | in order | 11 | 15.99 | holds
+Arrays.sort of longs | BIGINT | 10000 | in no order | 45 | 47.28 | holds
+Arrays.sort of longs | BIGINT | 10000 | nearly in order | 20 | 6.63 | misses, below
+Arrays.sort of longs | BIGINT | 10000 | in order | 2 | 1.59 | holds
+split into 256 buckets | BIGINT | 10000 | in no order | 2 | 2.20 | holds
+split into 256 buckets | BIGINT | 10000 | nearly in order | 2 | 4.21 | misses, above
+split into 256 buckets | BIGINT | 10000 | in order | 2 | 3.09 | misses, above
+move 1 column | move | 10000 | in no order | 0.7 | 0.64 | holds
+move 1 column | move | 10000 | nearly in order | 0.5 | 0.47 | holds
+move 1 column | move | 10000 | in order | 0.5 | 0.46 | holds
+move 4 columns | move | 10000 | in no order | 3 | 2.62 | holds
+move 4 columns | move | 10000 | nearly in order | 2 | 1.89 | holds
+move 4 columns | move | 10000 | in order | 2 | 1.89 | holds
+move 16 columns | move | 10000 | in no order | 14 | 10.48 | holds
+move 16 columns | move | 10000 | nearly in order | 9 | 7.55 | holds
+move 16 columns | move | 10000 | in order | 9 | 7.50 | holds
+move 4 columns by gathers | move | 10000 | in no order | 4 | 3.81 | holds
+move 4 columns by gathers | move | 10000 | nearly in order | 3 | 3.33 | holds
+move 4 columns by gathers | move | 10000 | in order | 3 | 3.26 | holds
+put 1 column back | move | 10000 | in no order | 0.7 | 0.93 | holds
+put 1 column back | move | 10000 | nearly in order | 0.5 | 0.57 | holds
+put 1 column back | move | 10000 | in order | 0.5 | 0.57 | holds
+in order? a row at a time | INT | 4096 | in no order | 0 | 0.00 | holds
+in order? a row at a time | INT | 4096 | nearly in order | 0 | 0.03 | holds
+in order? a row at a time | INT | 4096 | in order | 0.4 | 0.20 | holds
+in order? a vector at a time | INT | 4096 | in no order | 0 | 0.00 | holds
+in order? a vector at a time | INT | 4096 | nearly in order | 0 | 0.00 | holds
+in order? a vector at a time | INT | 4096 | in order | 0.1 | 0.12 | holds
+pack the key and the row | INT | 4096 | in no order | 0.8 | 0.59 | holds
+pack the key and the row | INT | 4096 | nearly in order | 0.8 | 0.59 | holds
+pack the key and the row | INT | 4096 | in order | 0.8 | 0.59 | holds
+radix sort | INT | 4096 | in no order | 6 | 9.38 | misses, above
+radix sort | INT | 4096 | nearly in order | 2.5 | 3.84 | misses, above
+radix sort | INT | 4096 | in order | 2.5 | 6.89 | misses, above
+Arrays.sort of longs | INT | 4096 | in no order | 45 | 40.96 | holds
+Arrays.sort of longs | INT | 4096 | nearly in order | 20 | 5.88 | misses, below
+Arrays.sort of longs | INT | 4096 | in order | 2 | 0.95 | misses, below
+Arrays.sort of ints | INT | 4096 | in no order | 5 | 7.88 | misses, above
+Arrays.sort of ints | INT | 4096 | nearly in order | 5 | 4.73 | holds
+Arrays.sort of ints | INT | 4096 | in order | 2 | 0.42 | misses, below
+split into 256 buckets | INT | 4096 | in no order | 2 | 1.48 | holds
+split into 256 buckets | INT | 4096 | nearly in order | 2 | 3.28 | misses, above
+split into 256 buckets | INT | 4096 | in order | 2 | 2.13 | holds
+in order? a row at a time | BIGINT | 4096 | in no order | 0 | 0.00 | holds
+in order? a row at a time | BIGINT | 4096 | nearly in order | 0 | 0.02 | holds
+in order? a row at a time | BIGINT | 4096 | in order | 0.4 | 0.23 | holds
+in order? a vector at a time | BIGINT | 4096 | in no order | 0 | 0.00 | holds
+in order? a vector at a time | BIGINT | 4096 | nearly in order | 0 | 0.01 | holds
+in order? a vector at a time | BIGINT | 4096 | in order | 0.2 | 0.24 | holds
+pack the key and the row | BIGINT | 4096 | in no order | 1 | 1.23 | holds
+pack the key and the row | BIGINT | 4096 | nearly in order | 1 | 1.22 | holds
+pack the key and the row | BIGINT | 4096 | in order | 1 | 1.23 | holds
+radix sort | BIGINT | 4096 | in no order | 12 | 17.45 | holds
+radix sort | BIGINT | 4096 | nearly in order | 11 | 9.33 | holds
+radix sort | BIGINT | 4096 | in order | 11 | 9.44 | holds
+Arrays.sort of longs | BIGINT | 4096 | in no order | 45 | 42.33 | holds
+Arrays.sort of longs | BIGINT | 4096 | nearly in order | 20 | 6.85 | misses, below
+Arrays.sort of longs | BIGINT | 4096 | in order | 2 | 1.59 | holds
+split into 256 buckets | BIGINT | 4096 | in no order | 2 | 2.18 | holds
+split into 256 buckets | BIGINT | 4096 | nearly in order | 2 | 4.30 | misses, above
+split into 256 buckets | BIGINT | 4096 | in order | 2 | 3.91 | misses, above
+move 1 column | move | 4096 | in no order | 0.7 | 0.51 | holds
+move 1 column | move | 4096 | nearly in order | 0.5 | 0.48 | holds
+move 1 column | move | 4096 | in order | 0.5 | 0.47 | holds
+move 4 columns | move | 4096 | in no order | 3 | 2.02 | holds
+move 4 columns | move | 4096 | nearly in order | 2 | 1.92 | holds
+move 4 columns | move | 4096 | in order | 2 | 1.90 | holds
+move 16 columns | move | 4096 | in no order | 14 | 8.31 | misses, below
+move 16 columns | move | 4096 | nearly in order | 9 | 7.73 | holds
+move 16 columns | move | 4096 | in order | 9 | 7.56 | holds
+move 4 columns by gathers | move | 4096 | in no order | 4 | 3.70 | holds
+move 4 columns by gathers | move | 4096 | nearly in order | 3 | 3.28 | holds
+move 4 columns by gathers | move | 4096 | in order | 3 | 3.25 | holds
+put 1 column back | move | 4096 | in no order | 0.7 | 0.72 | holds
+put 1 column back | move | 4096 | nearly in order | 0.5 | 0.58 | holds
+put 1 column back | move | 4096 | in order | 0.5 | 0.56 | holds
+== 86 of 108 readings hold
+== cheapest full order: rows | key | order | arm | ns | + 1 / 4 / 16 columns and 1 back | with 4 columns: a fifth of it | without the putting back: a tenth of it
+10000 | INT | in no order | Arrays.sort of ints | 8.25 | 9.81 / 11.79 / 19.66 | 2.36 | 1.09
+10000 | INT | in no order | split into 256 buckets | 1.44 | 3.00 / 4.98 / 12.85 | 1.00 | 0.41
+10000 | INT | nearly in order | Arrays.sort of ints | 5.66 | 6.70 / 8.12 / 13.78 | 1.62 | 0.75
+10000 | INT | nearly in order | split into 256 buckets | 3.39 | 4.43 / 5.85 / 11.51 | 1.17 | 0.53
+10000 | BIGINT | in no order | radix sort | 17.72 | 19.29 / 21.27 / 29.13 | 4.25 | 2.03
+10000 | BIGINT | in no order | split into 256 buckets | 2.20 | 3.76 / 5.74 / 13.61 | 1.15 | 0.48
+10000 | BIGINT | nearly in order | Arrays.sort of longs | 6.63 | 7.67 / 9.10 / 14.76 | 1.82 | 0.85
+10000 | BIGINT | nearly in order | split into 256 buckets | 4.21 | 5.25 / 6.67 / 12.33 | 1.33 | 0.61
+4096 | INT | in no order | Arrays.sort of ints | 7.88 | 9.11 / 10.62 / 16.91 | 2.12 | 0.99
+4096 | INT | in no order | split into 256 buckets | 1.48 | 2.70 / 4.22 / 10.51 | 0.84 | 0.35
+4096 | INT | nearly in order | radix sort | 3.84 | 4.90 / 6.35 / 12.16 | 1.27 | 0.58
+4096 | INT | nearly in order | split into 256 buckets | 3.28 | 4.33 / 5.78 / 11.59 | 1.16 | 0.52
+4096 | BIGINT | in no order | radix sort | 17.45 | 18.68 / 20.19 / 26.48 | 4.04 | 1.95
+4096 | BIGINT | in no order | split into 256 buckets | 2.18 | 3.40 / 4.91 / 11.20 | 0.98 | 0.42
+4096 | BIGINT | nearly in order | Arrays.sort of longs | 6.85 | 7.91 / 9.35 / 15.16 | 1.87 | 0.88
+4096 | BIGINT | nearly in order | split into 256 buckets | 4.30 | 5.36 / 6.81 / 12.62 | 1.36 | 0.62
+
+== Xeon 8573C, 128 bits, run 53044071591, SPIKE_ROW_ORDER-cost-xeon8573c-128bit-results.txt
+== arm | key | rows | order | predicted | read | verdict
+in order? a row at a time | INT | 10000 | in no order | 0 | 0.00 | holds
+in order? a row at a time | INT | 10000 | nearly in order | 0 | 0.01 | holds
+in order? a row at a time | INT | 10000 | in order | 0.4 | 0.25 | holds
+in order? a vector at a time | INT | 10000 | in no order | 0 | 0.00 | holds
+in order? a vector at a time | INT | 10000 | nearly in order | 0 | 0.01 | holds
+in order? a vector at a time | INT | 10000 | in order | 0.1 | 0.21 | holds
+pack the key and the row | INT | 10000 | in no order | 0.8 | 0.62 | holds
+pack the key and the row | INT | 10000 | nearly in order | 0.8 | 0.61 | holds
+pack the key and the row | INT | 10000 | in order | 0.8 | 0.61 | holds
+radix sort | INT | 10000 | in no order | 6 | 8.68 | holds
+radix sort | INT | 10000 | nearly in order | 4 | 7.14 | misses, above
+radix sort | INT | 10000 | in order | 4 | 7.42 | misses, above
+Arrays.sort of longs | INT | 10000 | in no order | 7 | 11.74 | misses, above
+Arrays.sort of longs | INT | 10000 | nearly in order | 7 | 8.66 | holds
+Arrays.sort of longs | INT | 10000 | in order | 2 | 1.21 | misses, below
+Arrays.sort of ints | INT | 10000 | in no order | 5 | 6.92 | holds
+Arrays.sort of ints | INT | 10000 | nearly in order | 5 | 5.43 | holds
+Arrays.sort of ints | INT | 10000 | in order | 2 | 0.56 | misses, below
+split into 256 buckets | INT | 10000 | in no order | 2 | 1.88 | holds
+split into 256 buckets | INT | 10000 | nearly in order | 2 | 3.38 | misses, above
+split into 256 buckets | INT | 10000 | in order | 2 | 3.42 | misses, above
+in order? a row at a time | BIGINT | 10000 | in no order | 0 | 0.00 | holds
+in order? a row at a time | BIGINT | 10000 | nearly in order | 0 | 0.00 | holds
+in order? a row at a time | BIGINT | 10000 | in order | 0.4 | 0.27 | holds
+pack the key and the row | BIGINT | 10000 | in no order | 1 | 1.23 | holds
+pack the key and the row | BIGINT | 10000 | nearly in order | 1 | 1.24 | holds
+pack the key and the row | BIGINT | 10000 | in order | 1 | 1.23 | holds
+radix sort | BIGINT | 10000 | in no order | 12 | 17.28 | holds
+radix sort | BIGINT | 10000 | nearly in order | 11 | 14.67 | holds
+radix sort | BIGINT | 10000 | in order | 11 | 14.99 | holds
+Arrays.sort of longs | BIGINT | 10000 | in no order | 7 | 12.40 | misses, above
+Arrays.sort of longs | BIGINT | 10000 | nearly in order | 7 | 9.06 | holds
+Arrays.sort of longs | BIGINT | 10000 | in order | 2 | 1.65 | holds
+split into 256 buckets | BIGINT | 10000 | in no order | 2 | 2.67 | holds
+split into 256 buckets | BIGINT | 10000 | nearly in order | 2 | 3.90 | misses, above
+split into 256 buckets | BIGINT | 10000 | in order | 2 | 3.91 | misses, above
+move 1 column | move | 10000 | in no order | 0.7 | 0.46 | misses, below
+move 1 column | move | 10000 | nearly in order | 0.5 | 0.42 | holds
+move 1 column | move | 10000 | in order | 0.5 | 0.42 | holds
+move 4 columns | move | 10000 | in no order | 3 | 2.60 | holds
+move 4 columns | move | 10000 | nearly in order | 2 | 1.89 | holds
+move 4 columns | move | 10000 | in order | 2 | 1.86 | holds
+move 16 columns | move | 10000 | in no order | 14 | 12.07 | holds
+move 16 columns | move | 10000 | nearly in order | 9 | 8.81 | holds
+move 16 columns | move | 10000 | in order | 9 | 8.74 | holds
+put 1 column back | move | 10000 | in no order | 0.7 | 1.27 | misses, above
+put 1 column back | move | 10000 | nearly in order | 0.5 | 0.43 | holds
+put 1 column back | move | 10000 | in order | 0.5 | 0.45 | holds
+in order? a row at a time | INT | 4096 | in no order | 0 | 0.00 | holds
+in order? a row at a time | INT | 4096 | nearly in order | 0 | 0.03 | holds
+in order? a row at a time | INT | 4096 | in order | 0.4 | 0.25 | holds
+in order? a vector at a time | INT | 4096 | in no order | 0 | 0.00 | holds
+in order? a vector at a time | INT | 4096 | nearly in order | 0 | 0.01 | holds
+in order? a vector at a time | INT | 4096 | in order | 0.1 | 0.21 | holds
+pack the key and the row | INT | 4096 | in no order | 0.8 | 0.53 | misses, below
+pack the key and the row | INT | 4096 | nearly in order | 0.8 | 0.53 | misses, below
+pack the key and the row | INT | 4096 | in order | 0.8 | 0.53 | misses, below
+radix sort | INT | 4096 | in no order | 6 | 10.90 | misses, above
+radix sort | INT | 4096 | nearly in order | 2.5 | 5.60 | misses, above
+radix sort | INT | 4096 | in order | 2.5 | 5.40 | misses, above
+Arrays.sort of longs | INT | 4096 | in no order | 7 | 11.05 | misses, above
+Arrays.sort of longs | INT | 4096 | nearly in order | 7 | 7.38 | holds
+Arrays.sort of longs | INT | 4096 | in order | 2 | 1.01 | misses, below
+Arrays.sort of ints | INT | 4096 | in no order | 5 | 6.58 | holds
+Arrays.sort of ints | INT | 4096 | nearly in order | 5 | 4.74 | holds
+Arrays.sort of ints | INT | 4096 | in order | 2 | 0.55 | misses, below
+split into 256 buckets | INT | 4096 | in no order | 2 | 1.52 | holds
+split into 256 buckets | INT | 4096 | nearly in order | 2 | 2.84 | holds
+split into 256 buckets | INT | 4096 | in order | 2 | 2.92 | holds
+in order? a row at a time | BIGINT | 4096 | in no order | 0 | 0.00 | holds
+in order? a row at a time | BIGINT | 4096 | nearly in order | 0 | 0.02 | holds
+in order? a row at a time | BIGINT | 4096 | in order | 0.4 | 0.26 | holds
+pack the key and the row | BIGINT | 4096 | in no order | 1 | 1.19 | holds
+pack the key and the row | BIGINT | 4096 | nearly in order | 1 | 1.17 | holds
+pack the key and the row | BIGINT | 4096 | in order | 1 | 1.19 | holds
+radix sort | BIGINT | 4096 | in no order | 12 | 16.46 | holds
+radix sort | BIGINT | 4096 | nearly in order | 11 | 10.50 | holds
+radix sort | BIGINT | 4096 | in order | 11 | 10.49 | holds
+Arrays.sort of longs | BIGINT | 4096 | in no order | 7 | 11.35 | misses, above
+Arrays.sort of longs | BIGINT | 4096 | nearly in order | 7 | 7.69 | holds
+Arrays.sort of longs | BIGINT | 4096 | in order | 2 | 1.67 | holds
+split into 256 buckets | BIGINT | 4096 | in no order | 2 | 2.49 | holds
+split into 256 buckets | BIGINT | 4096 | nearly in order | 2 | 3.34 | misses, above
+split into 256 buckets | BIGINT | 4096 | in order | 2 | 3.40 | misses, above
+move 1 column | move | 4096 | in no order | 0.7 | 0.39 | misses, below
+move 1 column | move | 4096 | nearly in order | 0.5 | 0.41 | holds
+move 1 column | move | 4096 | in order | 0.5 | 0.42 | holds
+move 4 columns | move | 4096 | in no order | 3 | 2.12 | holds
+move 4 columns | move | 4096 | nearly in order | 2 | 1.81 | holds
+move 4 columns | move | 4096 | in order | 2 | 1.78 | holds
+move 16 columns | move | 4096 | in no order | 14 | 9.70 | holds
+move 16 columns | move | 4096 | nearly in order | 9 | 7.56 | holds
+move 16 columns | move | 4096 | in order | 9 | 7.35 | holds
+put 1 column back | move | 4096 | in no order | 0.7 | 0.71 | holds
+put 1 column back | move | 4096 | nearly in order | 0.5 | 0.43 | holds
+put 1 column back | move | 4096 | in order | 0.5 | 0.43 | holds
+== 71 of 96 readings hold
+== cheapest full order: rows | key | order | arm | ns | + 1 / 4 / 16 columns and 1 back | with 4 columns: a fifth of it | without the putting back: a tenth of it
+10000 | INT | in no order | Arrays.sort of ints | 6.92 | 8.65 / 10.79 / 20.26 | 2.16 | 0.95
+10000 | INT | in no order | split into 256 buckets | 1.88 | 3.61 / 5.75 / 15.22 | 1.15 | 0.45
+10000 | INT | nearly in order | Arrays.sort of ints | 5.43 | 6.28 / 7.76 / 14.68 | 1.55 | 0.73
+10000 | INT | nearly in order | split into 256 buckets | 3.38 | 4.23 / 5.71 / 12.63 | 1.14 | 0.53
+10000 | BIGINT | in no order | Arrays.sort of longs | 12.40 | 14.13 / 16.27 / 25.75 | 3.25 | 1.50
+10000 | BIGINT | in no order | split into 256 buckets | 2.67 | 4.40 / 6.54 / 16.01 | 1.31 | 0.53
+10000 | BIGINT | nearly in order | Arrays.sort of longs | 9.06 | 9.91 / 11.38 / 18.30 | 2.28 | 1.10
+10000 | BIGINT | nearly in order | split into 256 buckets | 3.90 | 4.75 / 6.23 / 13.15 | 1.25 | 0.58
+4096 | INT | in no order | Arrays.sort of ints | 6.58 | 7.67 / 9.40 / 16.98 | 1.88 | 0.87
+4096 | INT | in no order | split into 256 buckets | 1.52 | 2.61 / 4.35 / 11.93 | 0.87 | 0.36
+4096 | INT | nearly in order | Arrays.sort of ints | 4.74 | 5.58 / 6.98 / 12.73 | 1.40 | 0.66
+4096 | INT | nearly in order | split into 256 buckets | 2.84 | 3.68 / 5.08 / 10.83 | 1.02 | 0.47
+4096 | BIGINT | in no order | Arrays.sort of longs | 11.35 | 12.45 / 14.18 / 21.76 | 2.84 | 1.35
+4096 | BIGINT | in no order | split into 256 buckets | 2.49 | 3.58 / 5.32 / 12.90 | 1.06 | 0.46
+4096 | BIGINT | nearly in order | Arrays.sort of longs | 7.69 | 8.53 / 9.93 / 15.67 | 1.99 | 0.95
+4096 | BIGINT | nearly in order | split into 256 buckets | 3.34 | 4.17 / 5.58 / 11.32 | 1.12 | 0.51
+
+== Neoverse N2, 128 bits, run 53044080399, SPIKE_ROW_ORDER-cost-arm-results.txt
+== arm | key | rows | order | predicted | read | verdict
+in order? a row at a time | INT | 10000 | in no order | 0 | 0.00 | holds
+in order? a row at a time | INT | 10000 | nearly in order | 0 | 0.00 | holds
+in order? a row at a time | INT | 10000 | in order | 0.4 | 0.19 | misses, below
+in order? a vector at a time | INT | 10000 | in no order | 0 | 0.00 | holds
+in order? a vector at a time | INT | 10000 | nearly in order | 0 | 0.01 | holds
+in order? a vector at a time | INT | 10000 | in order | 0.1 | 0.28 | holds
+pack the key and the row | INT | 10000 | in no order | 0.8 | 0.61 | holds
+pack the key and the row | INT | 10000 | nearly in order | 0.8 | 0.61 | holds
+pack the key and the row | INT | 10000 | in order | 0.8 | 0.61 | holds
+radix sort | INT | 10000 | in no order | 6 | 6.91 | holds
+radix sort | INT | 10000 | nearly in order | 4 | 5.53 | holds
+radix sort | INT | 10000 | in order | 4 | 5.56 | holds
+Arrays.sort of longs | INT | 10000 | in no order | 45 | 34.00 | holds
+Arrays.sort of longs | INT | 10000 | nearly in order | 20 | 5.58 | misses, below
+Arrays.sort of longs | INT | 10000 | in order | 2 | 1.06 | misses, below
+Arrays.sort of ints | INT | 10000 | in no order | 45 | 33.60 | holds
+Arrays.sort of ints | INT | 10000 | nearly in order | 20 | 5.24 | misses, below
+Arrays.sort of ints | INT | 10000 | in order | 2 | 0.68 | misses, below
+split into 256 buckets | INT | 10000 | in no order | 2 | 1.77 | holds
+split into 256 buckets | INT | 10000 | nearly in order | 2 | 2.72 | holds
+split into 256 buckets | INT | 10000 | in order | 2 | 2.75 | holds
+in order? a row at a time | BIGINT | 10000 | in no order | 0 | 0.00 | holds
+in order? a row at a time | BIGINT | 10000 | nearly in order | 0 | 0.00 | holds
+in order? a row at a time | BIGINT | 10000 | in order | 0.4 | 0.26 | holds
+in order? a vector at a time | BIGINT | 10000 | in no order | 0 | 0.00 | holds
+in order? a vector at a time | BIGINT | 10000 | nearly in order | 0 | 0.00 | holds
+in order? a vector at a time | BIGINT | 10000 | in order | 0.2 | 0.58 | misses, above
+pack the key and the row | BIGINT | 10000 | in no order | 1 | 1.03 | holds
+pack the key and the row | BIGINT | 10000 | nearly in order | 1 | 1.03 | holds
+pack the key and the row | BIGINT | 10000 | in order | 1 | 1.02 | holds
+radix sort | BIGINT | 10000 | in no order | 12 | 14.25 | holds
+radix sort | BIGINT | 10000 | nearly in order | 11 | 12.15 | holds
+radix sort | BIGINT | 10000 | in order | 11 | 12.11 | holds
+Arrays.sort of longs | BIGINT | 10000 | in no order | 45 | 35.14 | holds
+Arrays.sort of longs | BIGINT | 10000 | nearly in order | 20 | 5.77 | misses, below
+Arrays.sort of longs | BIGINT | 10000 | in order | 2 | 1.47 | holds
+split into 256 buckets | BIGINT | 10000 | in no order | 2 | 2.38 | holds
+split into 256 buckets | BIGINT | 10000 | nearly in order | 2 | 3.50 | misses, above
+split into 256 buckets | BIGINT | 10000 | in order | 2 | 3.53 | misses, above
+move 1 column | move | 10000 | in no order | 0.7 | 0.77 | holds
+move 1 column | move | 10000 | nearly in order | 0.5 | 0.56 | holds
+move 1 column | move | 10000 | in order | 0.5 | 0.54 | holds
+move 4 columns | move | 10000 | in no order | 3 | 3.36 | holds
+move 4 columns | move | 10000 | nearly in order | 2 | 2.28 | holds
+move 4 columns | move | 10000 | in order | 2 | 2.19 | holds
+move 16 columns | move | 10000 | in no order | 14 | 13.36 | holds
+move 16 columns | move | 10000 | nearly in order | 9 | 9.36 | holds
+move 16 columns | move | 10000 | in order | 9 | 8.84 | holds
+move 4 columns by gathers | move | 10000 | in no order | 4 | 5.11 | holds
+move 4 columns by gathers | move | 10000 | nearly in order | 3 | 3.84 | holds
+move 4 columns by gathers | move | 10000 | in order | 3 | 3.70 | holds
+put 1 column back | move | 10000 | in no order | 0.7 | 0.76 | holds
+put 1 column back | move | 10000 | nearly in order | 0.5 | 0.45 | holds
+put 1 column back | move | 10000 | in order | 0.5 | 0.45 | holds
+in order? a row at a time | INT | 4096 | in no order | 0 | 0.00 | holds
+in order? a row at a time | INT | 4096 | nearly in order | 0 | 0.03 | holds
+in order? a row at a time | INT | 4096 | in order | 0.4 | 0.19 | misses, below
+in order? a vector at a time | INT | 4096 | in no order | 0 | 0.00 | holds
+in order? a vector at a time | INT | 4096 | nearly in order | 0 | 0.01 | holds
+in order? a vector at a time | INT | 4096 | in order | 0.1 | 0.29 | holds
+pack the key and the row | INT | 4096 | in no order | 0.8 | 0.61 | holds
+pack the key and the row | INT | 4096 | nearly in order | 0.8 | 0.61 | holds
+pack the key and the row | INT | 4096 | in order | 0.8 | 0.61 | holds
+radix sort | INT | 4096 | in no order | 6 | 6.73 | holds
+radix sort | INT | 4096 | nearly in order | 2.5 | 3.13 | holds
+radix sort | INT | 4096 | in order | 2.5 | 3.14 | holds
+Arrays.sort of longs | INT | 4096 | in no order | 45 | 30.90 | holds
+Arrays.sort of longs | INT | 4096 | nearly in order | 20 | 5.08 | misses, below
+Arrays.sort of longs | INT | 4096 | in order | 2 | 1.05 | misses, below
+Arrays.sort of ints | INT | 4096 | in no order | 45 | 30.50 | holds
+Arrays.sort of ints | INT | 4096 | nearly in order | 20 | 4.73 | misses, below
+Arrays.sort of ints | INT | 4096 | in order | 2 | 0.67 | misses, below
+split into 256 buckets | INT | 4096 | in no order | 2 | 1.76 | holds
+split into 256 buckets | INT | 4096 | nearly in order | 2 | 2.41 | holds
+split into 256 buckets | INT | 4096 | in order | 2 | 2.42 | holds
+in order? a row at a time | BIGINT | 4096 | in no order | 0 | 0.00 | holds
+in order? a row at a time | BIGINT | 4096 | nearly in order | 0 | 0.02 | holds
+in order? a row at a time | BIGINT | 4096 | in order | 0.4 | 0.24 | holds
+in order? a vector at a time | BIGINT | 4096 | in no order | 0 | 0.00 | holds
+in order? a vector at a time | BIGINT | 4096 | nearly in order | 0 | 0.01 | holds
+in order? a vector at a time | BIGINT | 4096 | in order | 0.2 | 0.58 | misses, above
+pack the key and the row | BIGINT | 4096 | in no order | 1 | 1.01 | holds
+pack the key and the row | BIGINT | 4096 | nearly in order | 1 | 1.02 | holds
+pack the key and the row | BIGINT | 4096 | in order | 1 | 1.01 | holds
+radix sort | BIGINT | 4096 | in no order | 12 | 14.05 | holds
+radix sort | BIGINT | 4096 | nearly in order | 11 | 9.11 | holds
+radix sort | BIGINT | 4096 | in order | 11 | 9.09 | holds
+Arrays.sort of longs | BIGINT | 4096 | in no order | 45 | 31.15 | holds
+Arrays.sort of longs | BIGINT | 4096 | nearly in order | 20 | 5.16 | misses, below
+Arrays.sort of longs | BIGINT | 4096 | in order | 2 | 1.46 | holds
+split into 256 buckets | BIGINT | 4096 | in no order | 2 | 2.34 | holds
+split into 256 buckets | BIGINT | 4096 | nearly in order | 2 | 3.18 | misses, above
+split into 256 buckets | BIGINT | 4096 | in order | 2 | 3.22 | misses, above
+move 1 column | move | 4096 | in no order | 0.7 | 0.69 | holds
+move 1 column | move | 4096 | nearly in order | 0.5 | 0.59 | holds
+move 1 column | move | 4096 | in order | 0.5 | 0.59 | holds
+move 4 columns | move | 4096 | in no order | 3 | 2.97 | holds
+move 4 columns | move | 4096 | nearly in order | 2 | 2.43 | holds
+move 4 columns | move | 4096 | in order | 2 | 2.22 | holds
+move 16 columns | move | 4096 | in no order | 14 | 11.69 | holds
+move 16 columns | move | 4096 | nearly in order | 9 | 10.11 | holds
+move 16 columns | move | 4096 | in order | 9 | 8.89 | holds
+move 4 columns by gathers | move | 4096 | in no order | 4 | 4.47 | holds
+move 4 columns by gathers | move | 4096 | nearly in order | 3 | 3.84 | holds
+move 4 columns by gathers | move | 4096 | in order | 3 | 3.73 | holds
+put 1 column back | move | 4096 | in no order | 0.7 | 0.62 | holds
+put 1 column back | move | 4096 | nearly in order | 0.5 | 0.46 | holds
+put 1 column back | move | 4096 | in order | 0.5 | 0.46 | holds
+== 90 of 108 readings hold
+== cheapest full order: rows | key | order | arm | ns | + 1 / 4 / 16 columns and 1 back | with 4 columns: a fifth of it | without the putting back: a tenth of it
+10000 | INT | in no order | radix sort | 6.91 | 8.44 / 11.03 / 21.03 | 2.21 | 1.03
+10000 | INT | in no order | split into 256 buckets | 1.77 | 3.30 / 5.89 / 15.89 | 1.18 | 0.51
+10000 | INT | nearly in order | Arrays.sort of ints | 5.24 | 6.25 / 7.97 / 15.05 | 1.59 | 0.75
+10000 | INT | nearly in order | split into 256 buckets | 2.72 | 3.72 / 5.44 / 12.52 | 1.09 | 0.50
+10000 | BIGINT | in no order | radix sort | 14.25 | 15.79 / 18.38 / 28.38 | 3.68 | 1.76
+10000 | BIGINT | in no order | split into 256 buckets | 2.38 | 3.91 / 6.50 / 16.50 | 1.30 | 0.57
+10000 | BIGINT | nearly in order | Arrays.sort of longs | 5.77 | 6.77 / 8.49 / 15.57 | 1.70 | 0.80
+10000 | BIGINT | nearly in order | split into 256 buckets | 3.50 | 4.51 / 6.23 / 13.31 | 1.25 | 0.58
+4096 | INT | in no order | radix sort | 6.73 | 8.04 / 10.32 / 19.04 | 2.06 | 0.97
+4096 | INT | in no order | split into 256 buckets | 1.76 | 3.07 / 5.36 / 14.08 | 1.07 | 0.47
+4096 | INT | nearly in order | radix sort | 3.13 | 4.18 / 6.02 / 13.70 | 1.20 | 0.56
+4096 | INT | nearly in order | split into 256 buckets | 2.41 | 3.46 / 5.30 / 12.98 | 1.06 | 0.48
+4096 | BIGINT | in no order | radix sort | 14.05 | 15.36 / 17.64 / 26.36 | 3.53 | 1.70
+4096 | BIGINT | in no order | split into 256 buckets | 2.34 | 3.65 / 5.93 / 14.65 | 1.19 | 0.53
+4096 | BIGINT | nearly in order | Arrays.sort of longs | 5.16 | 6.21 / 8.05 / 15.73 | 1.61 | 0.76
+4096 | BIGINT | nearly in order | split into 256 buckets | 3.18 | 4.23 / 6.07 / 13.75 | 1.21 | 0.56
