@@ -25,13 +25,18 @@ Read from Spark's `datetimeExpressions.scala` and `DateTimeUtils.scala`. No JVM 
 | `date_trunc` | the microsecond cut of `m`; `n` is 0, for `MICROSECOND` too | as the microsecond cut: where it leaves a long, so never for `MICROSECOND` |
 | `from_utc_timestamp`, `to_utc_timestamp`, `convert_timezone` (`NTZ` alone) | the microsecond form of `m`; `n` kept | as the microsecond form |
 | `timestamp_nanos(count)` | `floorDiv(count, 1000)` and `floorMod(count, 1000)` | a `DECIMAL` count past a long of microseconds |
-| `unix_nanos` | one `DECIMAL(21, 0)`: `m * 1000 + n` | past 21 digits |
+| `unix_nanos` | one `DECIMAL(21, 0)`: `m * 1000 + n` | 10^18 microseconds or more from the epoch |
 
 Spark rejects over the two types `months_between`, `unix_date`, the difference of two timestamps and
 `timestampdiff`, and `convert_timezone` of a `TIMESTAMP_LTZ(p)`.
 
 **A floor of a floor.** `unix_seconds` and `unix_millis` divide `m` and not the value, as Spark does.
 The value's own floor is the same, since the unit is a whole number of microseconds.
+
+**`unix_nanos` is a `DECIMAL`.** A `BIGINT` of nanoseconds ends in the year 2262, so Spark returns
+`DECIMAL(21, 0)` and raises `NUMERIC_VALUE_OUT_OF_RANGE` past 21 digits, 31,688 years from the
+epoch, in every mode. The guard is on `m`, `|m| <= 10^18 - 1`. It also sends the batch to the row
+engine for `m = -10^18`, where Spark raises for `n = 0` alone and answers the other 999 values.
 
 **The carry.** With `q = 1000 a + r`, `0 <= r < 1000`, and `s = n + r`, the mask
 `c = (999 - s) >> 63` is -1 where `s` passes 999. The words are `m + a - c` and `s + (c & -1000)`.
@@ -73,8 +78,10 @@ not taken, since here the cut is the microsecond type's own.
 - The comparisons, `hash`, `extract(SECOND)`: row 699's parts d, f and g.
 - What the twin declines stays declined with its reason: a zone or a `date_trunc` unit that is a
   column, and at two long lanes the forms that ran slower than the row path.
-- `timestamp_nanos` of a `DECIMAL` wider than a long: it needs a 128-bit floor division. It
-  declines by name.
+- `timestamp_nanos` of a `DECIMAL`: it needs a floor division of the decimal's two words. It
+  declines by that reason.
+- `unix_nanos(ts) IS NULL`, and `unix_nanos` under `coalesce` or `greatest`: a wide decimal whose
+  overflow raises has no null test in a kernel, as a checked product has none.
 
 ### 3.3 Registered op counts
 
@@ -86,8 +93,9 @@ None new.
 | :--- | :--- | :--- | :--- |
 | a | `varka-675a-epoch-counts` | `unix_seconds`, `unix_millis`, `unix_micros` | row 699's a2; row 673's part a for its tests |
 | b | `varka-675b-kept-word` | the interval sums, `timestampadd` from a microsecond up, `date_trunc`, the zone functions | row 674's part b, which writes any form's two words |
-| c | `varka-675c-nanosecond-counts` | `timestampadd` of nanoseconds, `timestamp_nanos` of an integral count, `unix_nanos` | b; the decimal pair of row 699's part g |
+| c | `varka-675c-nanosecond-counts` | `timestampadd` of nanoseconds, `timestamp_nanos` of an integral count | b |
 | d | with 699c | the coverage rows and the census cells | 699c |
+| e | `varka-675d-unix-nanos` | `unix_nanos`, with its rows and its census line | c; 699c |
 
 ## 5. Tests, and what each is for
 
@@ -112,7 +120,7 @@ Part a adds no benchmark: its kernels are row 667's over another buffer. It turn
 
 ## 8. Sequencing
 
-a; b after row 674's part b; c; d with 699c. The row is done when d is.
+a; b after row 674's part b; c; d with 699c; e. The row is done when e is.
 
 ## 9. Outcome
 
@@ -134,4 +142,11 @@ both words below it and a chain would double. `nanos_count.smt2` proves the spli
 *Part d, 1 January 2027.* The rows are on `varka-699c-nanos-coverage`, and the census claims go in
 with the regeneration of `coverage.json`. `timestamp_nanos` of a `DECIMAL` declines: Spark floors the
 fraction and takes counts a thousand times past a `BIGINT`'s, so its kernel is a floor division of
-the decimal's two words. `unix_nanos` is still to build. No Java ran.
+the decimal's two words. No Java ran.
+
+*Part e, 1 January 2027.* `unix_nanos` is built as an arm of the decimal pair's compiler and adds no
+node: the product of `m` and 1000 over two words, as a wide cast rescales, then `n` and its carry.
+`nanos_count.smt2` proves the two words and the guard. `VarkaEmitterUnixNanosSuite` holds both words
+to Spark at each multiple of 2^64 in the range, and a high word without the carry fails it. At two
+long lanes the entry declines, as every guarded decimal pair does, by analogy and not by a run of
+its own. Row 661's two answers for it are still to be asked of Spark. No Java ran.
