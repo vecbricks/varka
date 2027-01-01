@@ -55,6 +55,9 @@ import org.apache.spark.sql.catalyst.util.DateTimeUtils;
  * kernel use no answer of {@code java.time}, so they hold where kernel and oracle might be wrong
  * alike.
  *
+ * <p>Around each change a Build reads the edges and one row a minute, and the weekly sweeps ({@code
+ * -Dvarka.sweep=true}) one row a second. {@code VarkaZoneLocalSweepSuite} is the way back.
+ *
  * <p>No count and no date of the time-zone data is pinned, since each JDK build has its own. The
  * suite prints what it read and how long it took.
  */
@@ -70,6 +73,10 @@ public final class VarkaZoneSweepSuite {
   private static final long FROM = Math.floorDiv(LEAST, MICROS);
   private static final long YEAR_2100 = year(2100);
   private static final long YEAR_10000 = year(10_000);
+
+  /** The rows of the two hours either side of a change: those of the weekly sweeps, or a Build. */
+  private static final Points WINDOWS =
+      Boolean.getBoolean("varka.sweep") ? Points.BOTH : Points.MINUTES;
 
   /** Every zone id the sweep reads. */
   private static final List<String> IDS = VarkaZoneKernels.allIds();
@@ -124,10 +131,10 @@ public final class VarkaZoneSweepSuite {
     return report;
   }
 
-  /** Every second of two hours either side of each change before 2100, and the change's edges. */
+  /** Two hours either side of each change before 2100, and the change's edges. */
   private static Report windows(Rule rule, List<String> ids) {
     return VarkaZoneKernels.sweep(new Spec(rule, ids, VarkaZoneKernels.PRODUCTION, kernels,
-        Points.BOTH, false), FROM, YEAR_2100);
+        WINDOWS, false), FROM, YEAR_2100);
   }
 
   /** The edges of each change before 2100, each batch with a null row, in the masked body. */
@@ -170,8 +177,10 @@ public final class VarkaZoneSweepSuite {
   }
 
   /**
-   * One batch from the least instant to the greatest, across every change, for the zones whose
-   * changes end and are no more than the steps of {@code kernel}.
+   * The widest batch across every change, for the zones whose changes end and are no more than the
+   * steps of {@code kernel}: from the least instant to the greatest where there is no change, and
+   * as wide as a step with no mask is exact for ({@link VarkaZoneLowering#STEP_NO_MASK_MAX_SPAN})
+   * where there is one. There the least and the greatest instant are a batch each.
    */
   private static Report wholeLine(Rule rule, List<String> ids, Kernel kernel) {
     return VarkaZoneKernels.eachSet(ids, VarkaZoneKernels.PRODUCTION, (set, batch) -> {
@@ -179,11 +188,17 @@ public final class VarkaZoneSweepSuite {
       if (!set.rules().getTransitionRules().isEmpty() || changes.size() > kernel.form().steps()) {
         return null;
       }
+      if (changes.isEmpty()) {
+        long[] ends = {LEAST, GREATEST};
+        return batch.compare(List.of(kernel), ends, answers(rule, set, ends),
+            _ -> new int[] {0, 2}, false);
+      }
       long[] edges = Run.of(rule, Points.EDGES, changes).x();
-      long[] x = LongStream.concat(LongStream.of(LEAST, GREATEST), LongStream.of(edges))
-          .sorted().toArray();
+      long least = -(1L << 62);
+      long[] widest = {LEAST, least, least + VarkaZoneLowering.STEP_NO_MASK_MAX_SPAN, GREATEST};
+      long[] x = LongStream.concat(LongStream.of(widest), LongStream.of(edges)).sorted().toArray();
       return batch.compare(List.of(kernel), x, answers(rule, set, x),
-          _ -> new int[] {0, x.length}, false);
+          _ -> new int[] {0, 1, x.length - 1, x.length}, false);
     });
   }
 
@@ -228,9 +243,9 @@ public final class VarkaZoneSweepSuite {
   }
 
   @Test
-  @DisplayName("ToLocal equals java.time two hours either side of every change before 2100 at one "
-      + "second, and at the change's edges, in each form")
-  void everySecondAroundEachChange() {
+  @DisplayName("ToLocal equals java.time two hours either side of every change before 2100, at one "
+      + "minute or with -Dvarka.sweep=true at one second, and at the change's edges, in each form")
+  void windowAroundEachChange() {
     changesTo2100 = passes(windows(VarkaZoneKernels.TO_LOCAL, IDS)).changes();
   }
 
@@ -320,12 +335,21 @@ public final class VarkaZoneSweepSuite {
   }
 
   @Test
-  @DisplayName("a batch from the least instant to the greatest across every change of a zone is "
-      + "answered as java.time answers")
+  @DisplayName("the widest batch a kernel takes, across every change of a zone, is answered as "
+      + "java.time answers, and one from the least instant to the greatest only with no change")
   void theWholeLineInOneBatch() {
     for (Kernel kernel : kernels) {
       passes(wholeLine(VarkaZoneKernels.TO_LOCAL, IDS, kernel));
     }
+    VarkaChronoZoneFixtures.eachSet(VarkaZoneKernels.sets(IDS), (set, wrong) -> {
+      boolean fixed = VarkaZoneKernels.changes(set.rules(), FROM, YEAR_2100).isEmpty();
+      for (Kernel kernel : kernels) {
+        long[] args = new long[kernel.longArgs()];
+        if (VarkaZoneKernels.PRODUCTION.fill(kernel, set.id(), LEAST, GREATEST, args) != fixed) {
+          wrong.add(kernel.form() + (fixed ? " declines" : " answers") + " the whole line");
+        }
+      }
+    });
   }
 
   @Test

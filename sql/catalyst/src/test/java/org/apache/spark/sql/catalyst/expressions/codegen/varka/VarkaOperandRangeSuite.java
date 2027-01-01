@@ -39,6 +39,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.IfElse;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.Least;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChronoNodes.AddMonths;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChronoNodes.Month;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChronoNodes.TruncDate;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChronoNodes.Year;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes.Compare;
@@ -413,6 +414,71 @@ public final class VarkaOperandRangeSuite {
         new NarrowLane(B, LaneType.INT)));
     long[] whole = iv(Long.MIN_VALUE, Long.MAX_VALUE);
     assertEquals(State.UNKNOWN, ask(wide, whole, whole).state());
+  }
+
+  @Test
+  @DisplayName("the month of a day keeps the order of the days, over every day of the calendar's "
+      + "cycle of 400 years, and with other literals its range is of the years and any month")
+  void monthsOfDaysKeepTheOrder() {
+    int origin = 1970 * 12 + 1;
+    var program = VarkaOperandRange.compile(monthCount(C, C), ints(12, origin));
+    var other = VarkaOperandRange.compile(monthCount(C, C), ints(-10, origin));
+    int cycle = 146_097;
+    for (int day = -cycle; day < cycle; day++) {
+      LocalDate date = LocalDate.ofEpochDay(day);
+      LocalDate next = date.plusDays(1);
+      assertLive(monthOf(date) - origin, monthOf(next) - origin,
+          ask(program, null, null, iv(day, day + 1)));
+      Answer wide = ask(other, null, null, iv(day, day + 1));
+      assertEquals(State.LIVE, wide.state());
+      for (LocalDate d : List.of(date, next)) {
+        long value = d.getYear() * -10L + d.getMonthValue() - origin;
+        assertTrue(value >= wide.ends()[0] && value <= wide.ends()[1], d.toString());
+      }
+    }
+    long[] int32 = iv(Integer.MIN_VALUE, Integer.MAX_VALUE);
+    assertLive(monthOf(LocalDate.ofEpochDay(int32[0])) - origin,
+        monthOf(LocalDate.ofEpochDay(int32[1])) - origin, ask(program, null, null, int32));
+    assertEquals(State.EMPTY, ask(program, new long[][] {null, null, null}).state());
+    var past = VarkaOperandRange.compile(monthCount(C, C), ints(Integer.MAX_VALUE, origin));
+    assertEquals(State.UNKNOWN, ask(past, null, null, iv(0, 0)).state());
+    // The year of one day and the month of another have no rule.
+    assertEquals("Year/INT",
+        VarkaOperandRange.unsupported(monthCount(C, new ColumnRef(3, LaneType.INT))));
+  }
+
+  private static long monthOf(LocalDate date) {
+    return date.getYear() * 12L + date.getMonthValue();
+  }
+
+  /** {@code year(a) * literal 0 + (month(b) - literal 1)}, on the int lane. */
+  private static IntArith monthCount(ColumnRef a, ColumnRef b) {
+    return new IntArith(IntOp.ADD, Overflow.WRAP,
+        new IntArith(IntOp.MUL, Overflow.WRAP, new Year(a), new LiteralSlot(0, LaneType.INT)),
+        new IntArith(IntOp.SUB, Overflow.WRAP, new Month(b), new LiteralSlot(1, LaneType.INT)));
+  }
+
+  private static VarkaRangeAnalysis.Literals ints(int... literals) {
+    return new VarkaRangeAnalysis.Literals(i -> literals[i], _ -> OptionalLong.empty());
+  }
+
+  @Test
+  @DisplayName("an int divided by a constant keeps the order or turns it, and the one quotient "
+      + "that is no int32 is unknown")
+  void intDivisionTruncates() {
+    for (int divisor : new int[] {1, 3, 12, 24_564, -1, -7}) {
+      var program = compile(new ConstDivide(C, divisor));
+      for (int a : new int[] {-600_001, -13, -1, 0, 5, 1_200_000}) {
+        for (int b : new int[] {-13, 0, 11, 12, 1_200_000}) {
+          if (a <= b) {
+            assertLive(Math.min(a / divisor, b / divisor), Math.max(a / divisor, b / divisor),
+                ask(program, null, null, iv(a, b)));
+          }
+        }
+      }
+      Answer least = ask(program, null, null, iv(Integer.MIN_VALUE, Integer.MIN_VALUE));
+      assertEquals(divisor == -1 ? State.UNKNOWN : State.LIVE, least.state(), divisor + "");
+    }
   }
 
   @Test

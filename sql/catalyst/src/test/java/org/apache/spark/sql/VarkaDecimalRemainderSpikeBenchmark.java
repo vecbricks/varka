@@ -1122,7 +1122,7 @@ public class VarkaDecimalRemainderSpikeBenchmark extends VarkaBenchmarkBase {
    * the dividend and its negation, exact multiples and remainders of {@code |y| - 1}; otherwise
    * two values of any digit count.
    */
-  static BigInteger[] row(int i, Random r) {
+  public static BigInteger[] row(int i, Random r) {
     BigInteger x = anyValue(r, 38);
     BigInteger y = anyValue(r, 38);
     switch (i % 32) {
@@ -1454,7 +1454,7 @@ public class VarkaDecimalRemainderSpikeBenchmark extends VarkaBenchmarkBase {
    * loaders were given. Under {@code spark-submit}, which is how the benchmark workflow runs a
    * benchmark, the test jars that hold the probe come in through {@code --jars} and are only there.
    */
-  private static String childClassPath() {
+  static String childClassPath() {
     var entries = new LinkedHashSet<String>();
     for (String entry : System.getProperty("java.class.path").split(File.pathSeparator)) {
       if (!entry.isEmpty()) {
@@ -1540,7 +1540,8 @@ public class VarkaDecimalRemainderSpikeBenchmark extends VarkaBenchmarkBase {
         // The body's own call site; a later site's type profile may name the body too.
         inlined |= line.contains("force inline by CompileCommand");
       } else if (current != null && (line.contains("jdk.internal.vm.vector.VectorSupport::")
-          || line.contains("jdk.incubator.vector."))) {
+          || line.contains("jdk.incubator.vector.")
+          || !body && line.contains(owner + "::body") && line.contains("failed to inline"))) {
         // Without a body to find, the method's own vector code is what shows it was read.
         inlined |= !body && current == last;
         // A site's messages are separated by runs of spaces, its verdict the last of them.

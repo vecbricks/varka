@@ -85,6 +85,8 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalNodes
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.BoundedDivide;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.ConstDivide;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.FloatRemainder;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.IntDivide;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.PairRemainder;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaHashNodes.CanonicalBits;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaHashNodes.HashStep;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.BitCount;
@@ -170,7 +172,8 @@ public sealed interface VarkaVectorIR
             VarkaDivisionNodes.ConstDivide,
             VarkaDivisionNodes.BoundedDivide, VarkaIntNodes.BitOp, VarkaIntNodes.BitCount,
             VarkaMathNodes.MathUnary, VarkaMathNodes.Fma, VarkaDivisionNodes.FloatRemainder,
-            VarkaMathNodes.TableLookup,
+            VarkaMathNodes.TableLookup, VarkaDivisionNodes.IntDivide,
+            VarkaDivisionNodes.PairRemainder,
             VarkaMathNodes.MathBinary, VarkaMathNodes.MathFinish,
                 VarkaRoundingNodes.RoundToIntegral,
             VarkaRoundingNodes.RoundToScale, VarkaVectorIR.Cond,
@@ -315,6 +318,8 @@ public sealed interface VarkaVectorIR
       case ScaleDown n -> LaneType.LONG;
       case PairMul n -> LaneType.LONG;
       case IntNeg n -> n.child().laneType();
+      case IntDivide n -> n.dividend().laneType();
+      case PairRemainder n -> LaneType.LONG;
       case ConstDivide n -> n.child().laneType();
       case BoundedDivide n -> LaneType.INT;
       case BitOp n -> n.left().laneType();
@@ -541,8 +546,8 @@ public sealed interface VarkaVectorIR
           WeekDay _, DayOfWeekIso _, ThursdayOf _, Year _, Month _, DayOfMonth _, Quarter _,
           DayOfYear _, LastDay _, TruncDate _, WeekOfYear _, ConstDivide _, BoundedDivide _,
           BitOp _, BitCount _, MathUnary _, Fma _, FloatRemainder _, TableLookup _, MathBinary _,
-          MathFinish _, RoundToIntegral _, RoundToScale _, Compare _, NullSafeEqual _,
-          BoolCompare _, CondIf _, BoolNullSafeEq _,
+          MathFinish _, RoundToIntegral _, RoundToScale _, IntDivide _, Compare _,
+          PairRemainder _, NullSafeEqual _, BoolCompare _, CondIf _, BoolNullSafeEq _,
           And _, Or _, Not _, CrossLane _, InRanges _, CanonicalFloat _, CanonicalBits _,
           HashStep _, ToLocal _, ToInstant _, ToInstantKept _ -> {
         for (VarkaVectorIR child : childrenOf(node)) {
@@ -597,7 +602,7 @@ public sealed interface VarkaVectorIR
           TableLookup _, MathBinary _, MathFinish _, RoundToIntegral _, RoundToScale _,
           Compare _, NullSafeEqual _, BoolCompare _, CondIf _, BoolNullSafeEq _, And _, Or _, Not _,
           CrossLane _, InRanges _, CanonicalFloat _, CanonicalBits _, HashStep _,
-          ToLocal _, ToInstant _, ToInstantKept _ -> {
+          IntDivide _, PairRemainder _, ToLocal _, ToInstant _, ToInstantKept _ -> {
         boolean any = false;
         for (VarkaVectorIR child : childrenOf(node)) {
           any |= needsNarrowSpecies(child, seen);
@@ -685,6 +690,12 @@ public sealed interface VarkaVectorIR
         + (n.sign() == PairMul.Sign.UNSIGNED ? ":u" : "");
   }
 
+  /** A {@link PairRemainder}'s head: {@code prem:<kind>:<mode>:<word>}. */
+  private static String pairRemainderTag(PairRemainder n) {
+    return "prem:" + n.kind().name() + ":" + n.mode().name()
+        + (n.word() == Word.LOW ? ":lo" : ":hi");
+  }
+
   /**
    * A range guard's mode in its rendering: none for {@code FAIL}, the form the three-argument
    * constructor builds, the way {@link #laneTag} elides the int lane, so a failing guard's
@@ -758,6 +769,18 @@ public sealed interface VarkaVectorIR
    * {@link ConstDivide} by a constant.
    */
   enum IntOp { ADD, SUB, MUL, DIV }
+
+  /**
+   * What an {@link IntDivide} answers from its operands' truncated quotient {@code q}:
+   * {@code QUOT} is {@code q} itself, Java's {@code /} but for {@code Integer.MIN_VALUE / -1},
+   * which saturates to {@code Integer.MAX_VALUE} as {@code D2I} does, one short of the
+   * {@code 2^31} Spark's {@code div} answers as a {@code BIGINT} (the compiler adds the one back
+   * at the long lane), and at the long lane Java's {@code /} for every pair; {@code REM} is
+   * Java's {@code %}, {@code a - q * b}, whose sign is the dividend's, which is Spark's
+   * {@code Remainder} and {@code try_mod}; {@code PMOD} is Spark's {@code MathUtils.pmod} over
+   * that remainder, its wrap at {@code r + n} included.
+   */
+  enum DivKind { QUOT, REM, PMOD }
 
   /**
    * The lane-wise math function a {@link MathUnary} calls. {@code SQRT} is IEEE's square root,
@@ -1107,6 +1130,10 @@ public sealed interface VarkaVectorIR
       case Fma n -> "(fma " + kid.apply(n.a()) + " " + kid.apply(n.b()) + " "
           + kid.apply(n.c()) + ")";
       case TableLookup n -> "(lookup " + kid.apply(n.index()) + " " + n.renderTable() + ")";
+      case IntDivide n -> "(idiv:" + n.kind().name() + ":" + n.mode().name() + " "
+          + kid.apply(n.dividend()) + " " + kid.apply(n.divisor()) + ")";
+      case PairRemainder n -> "(" + pairRemainderTag(n) + " " + kid.apply(n.xLo()) + " "
+          + kid.apply(n.xHi()) + " " + kid.apply(n.yLo()) + " " + kid.apply(n.yHi()) + ")";
       case FloatRemainder n -> "(frem " + kid.apply(n.dividend()) + " "
           + kid.apply(n.divisor()) + ")";
       case MathBinary n -> "(math2:" + n.fn().name() + " " + kid.apply(n.left()) + " "
@@ -1256,6 +1283,11 @@ public sealed interface VarkaVectorIR
           + lineOf.applyAsInt(n.c()) + ")";
       case TableLookup n -> "(lookup " + lineOf.applyAsInt(n.index()) + " " + n.table().size()
           + " entries)";
+      case IntDivide n -> "(idiv:" + n.kind().name() + ":" + n.mode().name() + " "
+          + lineOf.applyAsInt(n.dividend()) + " " + lineOf.applyAsInt(n.divisor()) + ")";
+      case PairRemainder n -> "(" + pairRemainderTag(n) + " " + lineOf.applyAsInt(n.xLo()) + " "
+          + lineOf.applyAsInt(n.xHi()) + " " + lineOf.applyAsInt(n.yLo()) + " "
+          + lineOf.applyAsInt(n.yHi()) + ")";
       case FloatRemainder n -> "(frem " + lineOf.applyAsInt(n.dividend()) + " "
           + lineOf.applyAsInt(n.divisor()) + ")";
       case MathBinary n -> "(math2:" + n.fn().name() + " " + lineOf.applyAsInt(n.left()) + " "
@@ -1749,6 +1781,8 @@ public sealed interface VarkaVectorIR
       case Fma n -> new VarkaVectorIR[] {n.a(), n.b(), n.c()};
       case TableLookup n -> new VarkaVectorIR[] {n.index()};
       case FloatRemainder n -> new VarkaVectorIR[] {n.dividend(), n.divisor()};
+      case IntDivide n -> new VarkaVectorIR[] {n.dividend(), n.divisor()};
+      case PairRemainder n -> new VarkaVectorIR[] {n.xLo(), n.xHi(), n.yLo(), n.yHi()};
       case MathBinary n -> new VarkaVectorIR[] {n.left(), n.right()};
       case MathFinish n ->
           new VarkaVectorIR[] {n.vector(), n.rare(), n.left(), n.right()};
@@ -1851,6 +1885,9 @@ public sealed interface VarkaVectorIR
       case Fma n -> new Fma(children[0], children[1], children[2]);
       case TableLookup n -> new TableLookup(children[0], n.table());
       case FloatRemainder n -> new FloatRemainder(children[0], children[1]);
+      case IntDivide n -> new IntDivide(n.kind(), n.mode(), children[0], children[1]);
+      case PairRemainder n -> new PairRemainder(n.kind(), n.mode(), children[0], children[1],
+          children[2], children[3], n.word());
       case MathBinary n -> new MathBinary(n.fn(), children[0], children[1]);
       case MathFinish n ->
           new MathFinish(n.fn(), asCond(children[1]), children[0], children[2], children[3]);

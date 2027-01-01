@@ -22,17 +22,17 @@ import java.util.Map;
 import org.apache.spark.sql.internal.SQLConf;
 
 /**
- * The baseline for the arithmetic and the functions over the nanosecond timestamps before
- * Varka reads the types (VARKA-655): Spark's row path over an Arrow-cached table, so that
- * the rows that fuse a sum that carries into the microsecond word, a truncation or a zone
- * function report what they change against a committed file.
+ * The arithmetic and the functions over the nanosecond timestamps (VARKA-655), over an
+ * Arrow-cached table: Spark's row path beside Varka's kernels, so that a change to a sum that
+ * carries into the microsecond word, a truncation or a zone function reports what it changes
+ * against a committed file.
  *
  * <p>The sum of a {@code TIMESTAMP_LTZ(9)} and an interval of one day is the lead form: it
  * runs under UTC, under a fixed offset and under the zone with changes, the last over a
  * week, a year in time order, a year in no order and ten years in no order
  * ({@link VarkaTimestampBaselineBase#LEAD}). Every other form runs under the zone with
  * changes over a year in no order. Five forms run over a {@code TIMESTAMP_NTZ(9)}, and two
- * have a microsecond {@code TIMESTAMP_NTZ} twin, which fuses today. Both sessions set
+ * have a microsecond {@code TIMESTAMP_NTZ} twin. Both sessions set
  * {@code spark.sql.timestampNanosTypes.enabled}, the internal flag the types are behind.
  *
  * <p>Every form reads the nanosecond value itself: Spark inserts no cast of a timestamp in
@@ -46,11 +46,11 @@ import org.apache.spark.sql.internal.SQLConf;
  * {@code timestampdiff} over either type, and {@code convert_timezone} over a
  * {@code TIMESTAMP_LTZ(9)}, so none of them is here.
  *
- * <p>A baseline is only one while nothing fuses. Every nanosecond form is listed
- * {@code Fusion.NONE} in {@link #forms()}; the run and the class's queries suite fail when
- * a section's plan has another class. A row that fuses a form sets the form's class in its
- * line of {@link #forms()} and, for a lead form, what its kernel does with the batches of
- * the ten years, which span more changes of offset than a kernel's form may cover.
+ * <p>A nanosecond form that does not fuse is listed {@code Fusion.NONE} in {@link
+ * #forms()}; the run and the class's queries suite fail when a section's plan has another
+ * class. A row that fuses a form sets the form's class in its line of {@link #forms()} and,
+ * for a lead form, what its kernel does with the batches of the ten years, which only the
+ * form that reads the zone's tables serves ({@link #overTenYears}).
  *
  * <p>To run this benchmark, on a GitHub runner (the results come back as an artifact):
  * <pre>
@@ -70,20 +70,21 @@ public class VarkaTimestampNanosFunctionsBaselineBenchmark extends VarkaTimestam
    */
   static List<Form> forms() {
     return List.of(
-        Form.nanosLead("ts@ + INTERVAL '1' DAY", Fusion.NONE, BatchCheck.KERNEL),
-        Form.nanos("ts@ + INTERVAL '1' MONTH", "", Fusion.NONE),
-        Form.nanos("ts@ + dt#", "", Fusion.NONE),
-        Form.nanos("timestampadd(NANOSECOND, q#, ts@)", "", Fusion.NONE),
-        Form.nanos("timestampadd(DAY, q#, ts@)", "", Fusion.NONE),
-        Form.nanos("date_trunc('DAY', ts@)", "", Fusion.NONE),
-        Form.nanos("date_trunc('MICROSECOND', ts@)", "", Fusion.NONE),
-        Form.nanos("from_utc_timestamp(ts@, 'Europe/Amsterdam')", "", Fusion.NONE),
-        Form.nanos("to_utc_timestamp(ts@, 'Europe/Amsterdam')", "", Fusion.NONE),
-        Form.nanosNtz("nt@ + INTERVAL '1' DAY", "", Fusion.NONE),
-        Form.nanosNtz("nt@ + INTERVAL '1' MONTH", "", Fusion.NONE),
-        Form.nanosNtz("timestampadd(NANOSECOND, q#, nt@)", "", Fusion.NONE),
-        Form.nanosNtz("date_trunc('DAY', nt@)", "", Fusion.NONE),
-        Form.nanosNtz("convert_timezone('Europe/Amsterdam', nt@)", "", Fusion.NONE),
+        Form.nanosLead("ts@ + INTERVAL '1' DAY", Fusion.WHOLE, overTenYears()),
+        Form.nanos("ts@ + INTERVAL '1' MONTH", "", Fusion.WHOLE),
+        Form.nanos("ts@ + dt#", "", Fusion.WHOLE),
+        Form.nanos("timestampadd(NANOSECOND, q#, ts@)", "", Fusion.WHOLE),
+        Form.nanosWide("timestampadd(DAY, q#, ts@)"),
+        Form.nanos("date_trunc('DAY', ts@)", "", Fusion.WHOLE),
+        Form.nanos("date_trunc('MICROSECOND', ts@)", "", Fusion.WHOLE),
+        Form.nanos("time_bucket(INTERVAL '1' DAY, ts@)", "", Fusion.WHOLE),
+        Form.nanos("from_utc_timestamp(ts@, 'Europe/Amsterdam')", "", Fusion.WHOLE),
+        Form.nanos("to_utc_timestamp(ts@, 'Europe/Amsterdam')", "", Fusion.WHOLE),
+        Form.nanosNtz("nt@ + INTERVAL '1' DAY", "", Fusion.WHOLE),
+        Form.nanosNtz("nt@ + INTERVAL '1' MONTH", "", Fusion.WHOLE),
+        Form.nanosNtz("timestampadd(NANOSECOND, q#, nt@)", "", Fusion.WHOLE),
+        Form.nanosNtz("date_trunc('DAY', nt@)", "", Fusion.WHOLE),
+        Form.nanosNtz("convert_timezone('Europe/Amsterdam', nt@)", "", Fusion.WHOLE),
         Form.twin("ntz@ + INTERVAL '1' DAY", Fusion.WHOLE),
         Form.twin("ntz@ + INTERVAL '1' MONTH", Fusion.WHOLE));
   }
@@ -120,6 +121,6 @@ public class VarkaTimestampNanosFunctionsBaselineBenchmark extends VarkaTimestam
 
   @Override
   List<Timed> timed(boolean declinesLongConditions) {
-    return grid(VIEW, forms());
+    return refusing(grid(VIEW, forms()), declinesLongConditions);
   }
 }

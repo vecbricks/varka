@@ -28,6 +28,8 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes.{
   NullSafeEqual}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.{
   ConvertLane, GuardedRange, NarrowLane, ReinterpretLane, WidenLane}
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.{
+  IntDivide, PairRemainder}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaHashNodes.{
   CanonicalBits, HashStep}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.IntArith
@@ -103,12 +105,43 @@ class VarkaWithChildrenSuite extends SparkFunSuite {
     val undrawn = permitted -- seen - "NullSafeEqual" - "BoolColumn" - "CondConst" -
       "BoolCompare" - "CondIf" - "BoolNullSafeEq" - "CondValue" - "BoolOutput" - "DecimalColumn" -
       "DecimalWord" - "DecimalPair" - "MathUnary" - "MathBinary" - "MathFinish" - "Fma" -
-      "FloatRemainder" - "TableLookup" - "RoundToIntegral" - "RoundToScale" -
-      "CanonicalFloat" - "ConvertLane" -
+      "FloatRemainder" - "IntDivide" - "PairRemainder" - "TableLookup" - "RoundToIntegral" -
+      "RoundToScale" - "CanonicalFloat" - "ConvertLane" -
       "HashStep" - "CanonicalBits" - "ReinterpretLane" - "InterleaveDecimal" -
       "CrossLane" - // the crossing is drawn from 343a5
       "IsNull"
     assert(undrawn.isEmpty, s"the grammars never drew: ${undrawn.toSeq.sorted.mkString(", ")}")
+  }
+
+  test("an integral division keeps its kind and mode when rebuilt over its own children") {
+    val nodes = for {
+      kind <- DivKind.values().toSeq
+      mode <- Seq(Overflow.WRAP, Overflow.NULL, Overflow.FAIL)
+      lane <- Seq(LaneType.INT, LaneType.LONG)
+    } yield new IntDivide(kind, mode, new ColumnRef(0, lane), new ColumnRef(1, lane))
+    for (node <- nodes) {
+      val rebuilt = VarkaVectorIR.withChildren(node, VarkaVectorIR.childrenOf(node): _*)
+      assert(rebuilt == node, s"${VarkaVectorIR.canonical(node)} rebuilt as " +
+        VarkaVectorIR.canonical(rebuilt))
+    }
+    assert(nodes.map(VarkaVectorIR.canonical(_)).distinct.size === nodes.size,
+      "each kind, mode and lane renders apart")
+  }
+
+  test("a pair remainder keeps its kind, mode and word when rebuilt over its own children") {
+    val words = (0 until 4).map(new ColumnRef(_, LaneType.LONG))
+    val nodes = for {
+      kind <- Seq(DivKind.REM, DivKind.PMOD)
+      mode <- Seq(Overflow.WRAP, Overflow.NULL, Overflow.FAIL)
+      word <- Word.values().toSeq
+    } yield new PairRemainder(kind, mode, words(0), words(1), words(2), words(3), word)
+    for (node <- nodes) {
+      val rebuilt = VarkaVectorIR.withChildren(node, VarkaVectorIR.childrenOf(node): _*)
+      assert(rebuilt == node, s"${VarkaVectorIR.canonical(node)} rebuilt as " +
+        VarkaVectorIR.canonical(rebuilt))
+    }
+    assert(nodes.map(VarkaVectorIR.canonical(_)).distinct.size === nodes.size,
+      "each kind, mode and word renders apart")
   }
 
   test("a conversion keeps its target when rebuilt, and its rendering names it") {

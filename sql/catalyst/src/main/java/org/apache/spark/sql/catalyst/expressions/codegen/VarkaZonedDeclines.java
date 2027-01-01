@@ -19,19 +19,18 @@ package org.apache.spark.sql.catalyst.expressions.codegen;
 import java.util.Optional;
 
 import org.apache.spark.sql.catalyst.expressions.Cast;
-import org.apache.spark.sql.catalyst.expressions.ConvertTimezone;
 import org.apache.spark.sql.catalyst.expressions.Expression;
 import org.apache.spark.sql.catalyst.expressions.KnownNotNull;
 import org.apache.spark.sql.catalyst.expressions.MakeTimestamp;
-import org.apache.spark.sql.catalyst.expressions.MonthsBetween;
 import org.apache.spark.sql.catalyst.expressions.SecondsToTimestamp;
 import org.apache.spark.sql.catalyst.expressions.SubtractTimestamps;
-import org.apache.spark.sql.catalyst.expressions.TimeBucket;
 import org.apache.spark.sql.catalyst.expressions.TimestampAddInterval;
 import org.apache.spark.sql.catalyst.expressions.TimestampAddYMInterval;
 import org.apache.spark.sql.catalyst.expressions.TryEval;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaTypes;
 import org.apache.spark.sql.types.DataType;
+import org.apache.spark.sql.types.Decimal;
+import org.apache.spark.sql.types.DecimalType;
 import org.apache.spark.sql.types.StringType;
 import org.apache.spark.sql.types.TimestampLTZNanosType;
 import org.apache.spark.sql.types.TimestampNTZNanosType;
@@ -42,13 +41,13 @@ import org.apache.spark.sql.types.TimestampNTZNanosType;
  * {@code VarkaConditionCompiler.compileCond}, and so do the sites that answer before either: the
  * floating check and the decimal compiler.
  *
- * <p>It answers for an expression with a {@code TIMESTAMP} operand or result, and for a
- * {@code ConvertTimezone} of a nanosecond timestamp. A {@code RuntimeReplaceable} is compiled as
- * its replacement before this is asked, so the classes named here are the ones the compiler sees,
- * not the ones SQL writes. A text is {@code <what> is row <n>'s: not fused yet}, naming the row
- * that fuses the expression, but where no row does: a cast to or from a {@code STRING}, a form
- * that is NULL on an error ({@link #nullOnErrorReason}), {@code timestamp_seconds} of a
- * {@code DECIMAL}, the two wrappers no SQL reaches, and what no row of the milestone names.
+ * <p>It answers for an expression with a {@code TIMESTAMP} operand or result. A {@code
+ * RuntimeReplaceable} is compiled as its replacement before this is asked, so the classes named
+ * here are the ones the compiler sees, not the ones SQL writes. A text is {@code <what> is row
+ * <n>'s: not fused yet}, naming the row that fuses the expression, but where no row does: a cast
+ * to or from a {@code STRING}, a form that is NULL on an error ({@link #nullOnErrorReason}),
+ * {@code timestamp_seconds} of a {@code DECIMAL}, the two wrappers no SQL reaches, and what no row
+ * of the milestone names.
  */
 final class VarkaZonedDeclines {
 
@@ -75,22 +74,15 @@ final class VarkaZonedDeclines {
   }
 
   /**
-   * Why {@code e}, which no arm claimed, declines, where it is an expression over a
-   * TIMESTAMP or convert_timezone of a nanosecond one; empty for any other expression.
+   * Why {@code e}, which no arm claimed, declines, where it is an expression over a TIMESTAMP;
+   * empty for any other expression.
    */
   static Optional<String> reason(Expression e) {
-    // Its operand is never a TIMESTAMP, which reaches it under a cast. Over a TIMESTAMP_NTZ
-    // VarkaZoneCompiler claims it, and any other operand is a TIMESTAMP_NTZ of nanoseconds.
-    if (e instanceof ConvertTimezone c && !VarkaTypes.isNtz(c.sourceTs().dataType())) {
-      return Optional.of(notYet("convert_timezone of a nanosecond timestamp", 675));
-    }
     if (!touches(e)) {
       return Optional.empty();
     }
     return Optional.of(switch (e) {
-      case TimeBucket _ -> notYet("time_bucket of a TIMESTAMP by a year-month width", 668);
       case Cast c -> cast(c);
-      case MonthsBetween _ -> notYet("months_between", 670);
       // The form of six fields. That of a date and a time is VarkaZoneCompiler's.
       case MakeTimestamp _ -> notYet("make_timestamp of fields, with DECIMAL seconds,", 351);
       // VarkaTimeCompiler claims every other count.
@@ -122,6 +114,12 @@ final class VarkaZonedDeclines {
     return Optional.of(what + " that is NULL on an error: no row fuses it yet");
   }
 
+  /** The reason of a fused cast, {@code spelled}, under an expression that takes no such value. */
+  static String nanosOperand(String spelled) {
+    return spelled + " is an operand of an expression that no kernel computes from a nanosecond"
+        + " timestamp yet";
+  }
+
   /** A cast with a TIMESTAMP side: the row of the pair, as the cast matrix has it. */
   private static String cast(Cast c) {
     DataType from = c.child().dataType();
@@ -131,12 +129,15 @@ final class VarkaZonedDeclines {
       return spelled + ": a STRING side is out by the owner's decision of 14 October 2026";
     }
     DataType other = VarkaTypes.isLtz(from) ? to : from;
-    // Ahead of the registry's lookup: the nanosecond casts are one row's, whatever it holds.
+    // VarkaNanosCompiler builds these casts, so what declines is the expression over the cast.
     if (other instanceof TimestampLTZNanosType || other instanceof TimestampNTZNanosType) {
-      return notYet(spelled, 674);
+      return nanosOperand(spelled);
     }
     if (VarkaTypes.idOf(other) == null) {
       return c.nodeName() + " over a TIMESTAMP: no row of milestone 9 fuses it";
+    }
+    if (to instanceof DecimalType d && d.precision() > Decimal.MAX_LONG_DIGITS()) {
+      return spelled + " is two words, which a consumer of one long does not read (row 359's)";
     }
     return notYet(spelled, 669);
   }

@@ -73,6 +73,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitterTestS
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitterTestSupport.TierState;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaFusedKernel;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaHostIsa;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaHostOptions;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.IntArith;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.ColumnRef;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLoopEmitter;
@@ -1850,18 +1851,14 @@ public class VarkaHyperbolicPortBenchmark extends VarkaBenchmarkBase {
   }
 
   /**
-   * The emit options a session on this host resolves: {@code DEFAULTS} at the level this JVM's
-   * feature list gives, 2 where x86 lacks AVX512DQ (the EPYC 7763), 3 where it has it. The
-   * unknown level of bare {@code DEFAULTS} is not what a session runs: it keeps the port's
-   * reduction a {@code D2L}, which boxes on the 7763.
+   * The options a session on this host resolves ({@link VarkaHostOptions}), but level 2 at every
+   * width where x86 lacks AVX512DQ (the EPYC 7763). A session of two long lanes is at the unknown
+   * level there and compiles no port. This benchmark emits one all the same, and at that level its
+   * reduction is a {@code D2L}, which boxes.
    */
   private static VarkaEmitOptions sessionOptions() {
-    var host = VarkaHostIsa.host();
-    if (host.conversionsFallBack()) {
-      return VarkaEmitOptions.DEFAULTS.withUseAVX(2);
-    }
-    return host.conversionsAreInstructions() && host.x86()
-        ? VarkaEmitOptions.DEFAULTS.withUseAVX(3) : VarkaEmitOptions.DEFAULTS;
+    return VarkaHostIsa.conversionsFallBack()
+        ? VarkaEmitOptions.DEFAULTS.withUseAVX(2) : VarkaHostOptions.session();
   }
 
   /**

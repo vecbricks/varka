@@ -32,7 +32,11 @@ public sealed interface VarkaOutputSpec {
   /** The one {@link ResidualOutput}; the record has no components, so every instance is equal. */
   ResidualOutput RESIDUAL = new ResidualOutput();
 
-  /** A kernel column: output {@code fusedIndex} of the fused sub-projection. */
+  /**
+   * A kernel column: output {@code fusedIndex} of the fused sub-projection, and of a nanosecond
+   * timestamp that output and the next ({@link CompiledVarkaProjection}). So the number of a
+   * kernel's outputs is not the number of its entries.
+   */
   record FusedOutput(int fusedIndex) implements VarkaOutputSpec { }
 
   /**

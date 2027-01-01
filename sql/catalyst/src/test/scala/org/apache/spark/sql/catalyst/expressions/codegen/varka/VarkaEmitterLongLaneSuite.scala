@@ -543,19 +543,21 @@ class VarkaEmitterLongLaneSuite extends VarkaEmitterTestBase with VarkaOwnJvm {
   }
 
   test("a guarded long-lane division declines the batch on a dividend past the bound its " +
-      "caller stated, under both lowerings") {
+      "caller stated, under every lowering") {
     // VARKA-147's acceptance line. A caller with no structural bound discharges `ConstDivide`'s
     // dividend obligation by guarding, and the guard is what makes the claim true at run time:
-    // a lane past it condemns the batch and the row engine answers it. Both lowerings are run,
+    // a lane past it condemns the batch and the row engine answers it. Every lowering is run,
     // because they fail differently above the bound - the conversion form by one, the magic
-    // form by reading the dividend modulo 2^52 - and neither may be reached.
+    // form and the one with no mask by reading the dividend modulo 2^52 - and none may be reached.
     val bound = 1L << 40
     val root = Seq[VarkaVectorIR](
       new ConstDivide(new GuardedRange(new ColumnRef(0, LaneType.LONG), -(bound - 1), bound - 1),
         1000L, bound))
+    val corrected = VarkaMatrix.base.withLongDivide(VarkaEmitOptions.LongDivide.CORRECTED)
     val lowerings = Seq(
-      ("conversion", VarkaMatrix.base),
-      ("magic", VarkaMatrix.base.withUseAVX(2)))
+      ("conversion", corrected),
+      ("magic", corrected.withUseAVX(2)),
+      ("half first", VarkaMatrix.base.withLongDivide(VarkaEmitOptions.LongDivide.HALF_FIRST)))
     for ((name, options) <- lowerings; lanes <- Seq(2, 8)) {
       val (kernel, loader) = load(emitMulti(root, 1, 0, options.withLanesOverride(lanes)))
       try {

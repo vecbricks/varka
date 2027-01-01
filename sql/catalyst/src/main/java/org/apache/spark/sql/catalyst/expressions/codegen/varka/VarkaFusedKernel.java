@@ -99,7 +99,11 @@ public interface VarkaFusedKernel {
    */
   int STATUS_DECIMAL_SLOT = 1 << 6;
 
-  /** A floating division's live lane with a zero divisor under ANSI, which Spark raises on. */
+  /**
+   * A live lane with a zero divisor under ANSI, of a floating or an integral division or of a
+   * remainder, or with {@code Long.MIN_VALUE div -1}, whose quotient is no long. Spark raises on
+   * each.
+   */
   int STATUS_DIVIDE_BY_ZERO = 1 << 7;
 
   /**

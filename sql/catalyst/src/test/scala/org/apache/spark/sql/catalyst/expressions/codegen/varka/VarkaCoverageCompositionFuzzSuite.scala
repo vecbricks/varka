@@ -81,12 +81,14 @@ class VarkaCoverageCompositionFuzzSuite
   private def columns = table.columns.filterNot(c =>
     c.dataType == org.apache.spark.sql.types.BooleanType ||
       c.dataType == org.apache.spark.sql.types.ByteType ||
-      c.dataType == org.apache.spark.sql.types.ShortType)
+      c.dataType == org.apache.spark.sql.types.ShortType ||
+      VarkaTypes.isNanos(c.dataType))
   // The rows that convert by the session time zone are out of the tests that run kernels, which
   // pass no offsets (VarkaCoverageRows.convertsByZone).
-  // The rows that read a BOOLEAN, narrow or DECIMAL column are out of the tests that run kernels:
-  // their batches draw int, long and floating columns, and a boolean input is a bitmap, a narrow
-  // one a byte or two a row and a decimal one Arrow's sixteen-byte slot. They are held to the row
+  // The rows that read a BOOLEAN, narrow, DECIMAL or nanosecond column are out of the tests that
+  // run kernels: their batches draw int, long and floating columns, and a boolean input is a
+  // bitmap, a narrow one a byte or two a row, a decimal one Arrow's sixteen-byte slot and a
+  // nanosecond timestamp the two children of a struct. They are held to the row
   // engine by `VarkaCoverageDifferentialSuite` and to the reference by the type's own suites.
   private def readsOtherColumns(executable: String): Boolean =
     VarkaCoverageRows.compositionFilters.exists(_.reads(executable))
@@ -1165,18 +1167,25 @@ class VarkaCoverageCompositionFuzzSuite
 
   /**
    * Every coverage row's kernel at `opts`, by its executable SQL, as the compiled test compiles
-   * them (VARKA-274): their count, and those the compiled check's case can run. The case carries
-   * one literal table: `VarkaFuzzCase.lits`, which the check passes as the lane's table and,
-   * truncated to int, as the other lane's. A kernel that reads both tables is left out, and so is
-   * a long-lane kernel that reads an int slot (the count of `shiftright(l, i ^ 5)` is an int-lane
-   * literal under a widening), whichever table is empty: the int table it would index is the
-   * truncated copy of the long one, too short for the slot. `VarkaEmitterMixedLaneSuite` and the
-   * IR fuzzer's mixed corpus run such kernels instead. A FLOAT kernel's literals are its bits in
-   * the int table, as an int kernel's are.
+   * them (VARKA-274): the rows' count, and those the compiled check's case can run. A row that the
+   * matrix base fuses alone may decline at `opts`' lanes ([[declinesAloneAtUnknownLevel]]): under
+   * `lanesOverride=2` the pool holds `timestamp_seconds(x)`, whose conversion to a long the
+   * unknown level admits at two baked long lanes alone. The row engine answers it, so it has no
+   * kernel here; any other decline fails.
+   *
+   * The case carries one literal table: `VarkaFuzzCase.lits`, which the check passes as the
+   * lane's table and, truncated to int, as the other lane's. A kernel that reads both tables is
+   * left out, and so is a long-lane kernel that reads an int slot (the count of
+   * `shiftright(l, i ^ 5)` is an int-lane literal under a widening), whichever table is empty:
+   * the int table it would index is the truncated copy of the long one, too short for the slot.
+   * `VarkaEmitterMixedLaneSuite` and the IR fuzzer's mixed corpus run such kernels instead. A
+   * FLOAT kernel's literals are its bits in the int table, as an int kernel's are.
    */
   private def compiledRowKernels(
       opts: VarkaEmitOptions): (Int, Seq[(String, CompiledVarkaProjection)]) = {
-    val rowKernels = projections.map { row =>
+    val fused = projections.filterNot(row =>
+      declinesAloneAtUnknownLevel(resolve(row.executable), columns, opts))
+    val rowKernels = fused.map { row =>
       row.executable -> VarkaExpressionCompiler.compile(Seq(Alias(resolve(row.executable),
         "c")()), columns, opts).toScala.getOrElse(fail(s"${row.executable} did not fuse alone"))
     } ++ predicates.map { row =>
@@ -1188,7 +1197,7 @@ class VarkaCoverageCompositionFuzzSuite
       p.literals.isEmpty ||
         (p.longLiterals.isEmpty && p.lane(opts).bits() == java.lang.Integer.SIZE)
     }
-    (rowKernels.size, oneTable)
+    (projections.size + predicates.size, oneTable)
   }
 
   /**
@@ -1305,7 +1314,8 @@ class VarkaCoverageCompositionFuzzSuite
       val (rowCount, oneTable) = compiledRows
       val kernels = coverageRow match {
         case Some(sql) =>
-          oneTable.filter(_._1 == sql).ensuring(_.nonEmpty, s"no coverage row is $sql")
+          oneTable.filter(_._1 == sql).ensuring(_.nonEmpty,
+            s"no kernel that the compiled check runs, at these options, is of a coverage row $sql")
         case None if coverageCompiled.contains("all") => oneTable
         case None =>
           val perLane = coverageCompiled.map(_.toInt).getOrElse(4)
@@ -1730,17 +1740,22 @@ class VarkaCoverageCompositionFuzzSuite
     val isDecimal = (t: DataType) => t.isInstanceOf[DecimalType]
     def typed(is: Seq[DataType] => Boolean): Expression => Boolean =
       e => is(e.references.toSeq.map(_.dataType))
+    // A value read or made: a count's row holds no column of the type.
+    val isNanos: Expression => Boolean = _.exists(n => VarkaTypes.isNanos(n.dataType))
     val types = Map[String, Expression => Boolean](
       "BOOLEAN" -> typed(_.contains(BooleanType)),
-      "TINYINT or SMALLINT" -> typed(ts =>
-        ts.exists(t => t == ByteType || t == ShortType) && !ts.exists(isDecimal)),
+      "TINYINT or SMALLINT" -> (e => typed(ts =>
+        ts.exists(t => t == ByteType || t == ShortType) && !ts.exists(isDecimal))(e) &&
+        !isNanos(e)),
       "DECIMAL" -> typed(_.exists(isDecimal)),
+      "a nanosecond timestamp" -> isNanos,
       "a TIMESTAMP in the session time zone" ->
-        (e => e.references.exists(c => Set("ltzy", "ntzy", "dy").contains(c.name)) ||
-          e.exists {
-            case call: StaticInvoke => call.functionName == "makeTimestamp"
-            case _ => false
-          }))
+        (e => !isNanos(e) &&
+          (e.references.exists(c => Set("ltzy", "ntzy", "dy").contains(c.name)) ||
+            e.exists {
+              case call: StaticInvoke => call.functionName == "makeTimestamp"
+              case _ => false
+            })))
     assert(filters.map(_.name).toSet == types.keySet)
     var untyped = 0
     for (row <- rows) {

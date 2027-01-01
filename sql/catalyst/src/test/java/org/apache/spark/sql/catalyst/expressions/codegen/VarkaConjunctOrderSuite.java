@@ -42,6 +42,7 @@ import org.apache.spark.sql.catalyst.expressions.Divide;
 import org.apache.spark.sql.catalyst.expressions.EqualNullSafe;
 import org.apache.spark.sql.catalyst.expressions.EqualTo;
 import org.apache.spark.sql.catalyst.expressions.EvalMode$;
+import org.apache.spark.sql.catalyst.expressions.ExactDecimalBound;
 import org.apache.spark.sql.catalyst.expressions.ExprUtils;
 import org.apache.spark.sql.catalyst.expressions.Expression;
 import org.apache.spark.sql.catalyst.expressions.GreaterThan;
@@ -251,6 +252,20 @@ public final class VarkaConjunctOrderSuite {
     assertTrue(VarkaConjunctOrder.canRaise(new GreaterThan(
         new Cast(l, IntegerType$.MODULE$, scala.Option.empty(), ANSI),
         i)));
+  }
+
+  @Test
+  @DisplayName("the floor or ceiling of an exact decimal comparison cannot raise, but its "
+      + "operand can")
+  void exactDecimalBound() {
+    for (boolean ceiling : new boolean[] {false, true}) {
+      var bound = new ExactDecimalBound(fraction, lit(5, IntegerType$.MODULE$), ceiling);
+      assertFalse(VarkaConjunctOrder.canRaise(new LessThan(bound,
+          new ExactDecimalBound(wide, lit(5, IntegerType$.MODULE$), ceiling))));
+      var narrowed = cast(wide, DecimalType.apply(10, 9), ANSI);
+      assertTrue(VarkaConjunctOrder.canRaise(new IsNotNull(
+          new ExactDecimalBound(narrowed, lit(5, IntegerType$.MODULE$), ceiling))));
+    }
   }
 
   @Test

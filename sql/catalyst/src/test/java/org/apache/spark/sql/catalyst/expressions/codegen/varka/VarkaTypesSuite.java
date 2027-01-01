@@ -91,6 +91,7 @@ public final class VarkaTypesSuite {
         case Admission.OnLane on -> "on_lane";
         case Admission.ByPrecision by -> "by_precision";
         case Admission.AsCondition c -> "as_condition";
+        case Admission.AsParts p -> "as_parts";
         case Admission.Owed o -> "owed";
         case Admission.Declined d -> "declined";
       };
@@ -99,6 +100,7 @@ public final class VarkaTypesSuite {
         case Admission.ByPrecision by -> by.bands().stream().filter(b -> !b.read())
             .map(Admission.Band::row).findFirst().orElse(null);
         case Admission.AsCondition c -> c.valuesRow();
+        case Admission.AsParts p -> null;
         case Admission.Owed o -> o.row();
         case Admission.Declined d -> null;
       };
@@ -130,7 +132,8 @@ public final class VarkaTypesSuite {
 
   /**
    * The words of the lane a row takes: one for a type read on a lane, each band's
-   * {@code p<max>:<words>} for a decimal, and none for a type read on no lane.
+   * {@code p<max>:<words>} for a decimal, and none for a type read on no lane, among them one in
+   * parts, whose parts the {@code lanes} column lists.
    */
   private static String words(Admission admission) {
     return switch (admission) {
@@ -138,6 +141,7 @@ public final class VarkaTypesSuite {
       case Admission.ByPrecision by -> by.bands().stream()
           .map(b -> "p" + b.maxPrecision() + ":" + b.words()).collect(Collectors.joining(","));
       case Admission.AsCondition c -> "-";
+      case Admission.AsParts p -> "-";
       case Admission.Owed o -> "-";
       case Admission.Declined d -> "-";
     };
@@ -191,7 +195,9 @@ public final class VarkaTypesSuite {
   void laneIsReached() {
     for (Info i : VarkaTypes.all()) {
       i.lane().ifPresent(lane -> assertTrue(i.lanes().contains(lane), i.id().name()));
-      if (i.lane().isEmpty() && !(i.admission() instanceof Admission.AsCondition)) {
+      if (i.admission() instanceof Admission.AsParts(var parts)) {
+        assertEquals(parts, i.lanes(), i.id().name());
+      } else if (i.lane().isEmpty() && !(i.admission() instanceof Admission.AsCondition)) {
         assertTrue(i.lanes().isEmpty(), i.id() + " is read on no lane and reaches some");
       }
     }
@@ -212,12 +218,17 @@ public final class VarkaTypesSuite {
     // kind has the kind's one id; precision 6 is the microsecond type, with its own id.
     for (int p = 7; p <= 9; p++) {
       assertEquals("a timestamp_ntz(" + p + ") column: its value is two words, the "
-          + "microseconds and the nanoseconds within one, which no kernel reads before row "
-          + "699", VarkaTypes.declineReason(new TimestampNTZNanosType(p)).orElseThrow());
+          + "microseconds and the nanoseconds within one, which this operator does not read",
+          VarkaTypes.declineReason(new TimestampNTZNanosType(p)).orElseThrow());
       assertEquals(VarkaTypeId.TIMESTAMP_LTZ_NANOS,
           VarkaTypes.of(new TimestampLTZNanosType(p)).orElseThrow());
       var nanos = new TimestampNTZNanosType(p);
-      assertThrows(IllegalArgumentException.class, () -> VarkaTypes.outputWidth(nanos));
+      // An output of the type is its microseconds', and the nanoseconds' own comes after it.
+      assertEquals(8, VarkaTypes.outputWidth(nanos));
+      // No lane holds the value, so a compiler that asks for one never sees half of it.
+      assertTrue(VarkaTypes.read(nanos).isEmpty());
+      assertTrue(VarkaTypes.isNanos(nanos));
+      assertFalse(VarkaTypes.isNtz(nanos));
     }
     assertEquals(VarkaTypeId.TIMESTAMP_NTZ,
         VarkaTypes.of(DataTypes.TimestampNTZType).orElseThrow());

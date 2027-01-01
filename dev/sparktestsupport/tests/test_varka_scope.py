@@ -64,6 +64,8 @@ TABLE = [
     ([".github/workflows/benchmark.yml", "dev/varka_bench_diff.py"], DOCS),
     ([f"sql/core/{RESULTS}", f"sql/catalyst/{RESULTS}"], DOCS),
     (["sql/varka/plans/m9/PLAN.md", "sql/varka/plans/m9/rows/655.md"], DOCS),
+    (["sql/varka/plans/m9/results/VARKA-662/nanos_representation_costs.tsv"], DOCS),
+    (["sql/varka/plans/m9/results/VARKA-662-rule.txt"], DOCS),
     # Inputs of the docs job that the suites read as well.
     (["sql/varka/coverage.json"], SUITES | DOCS),
     ([REGISTRY, "sql/varka/plans/m9/PLAN.md"], SUITES | DOCS),

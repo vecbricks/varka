@@ -1625,8 +1625,8 @@ more reference to hold the row engine's fixtures against, not an authority.
    sequence, not a Java loop, and the measurement decides whether it beats the
    scalar tail; and `Long.compress` becomes `PEXT` wherever `UseBMI2Instructions`
    is on, which HotSpot enables on every CPU that advertises BMI2 with no
-   generation check, although Arrow's `CpuInfo::HasEfficientBmi2` trusts the
-   instruction on Intel only. The gate has two instructions to consider, not one. ClickHouse's rule is the third data point (Item 23): its filter takes the
+   generation check (*not on JDK 25.0.5.1, where it is plain Java: `UPSTREAM.md` 11*), although
+   Arrow's `CpuInfo::HasEfficientBmi2` trusts the instruction on Intel only. The gate has two instructions to consider, not one. ClickHouse's rule is the third data point (Item 23): its filter takes the
    compress-store path only on Ice Lake and later, where every width has the
    native instruction, and the plain copy-or-skip path everywhere else.
 
@@ -1908,7 +1908,8 @@ as `-XX:UseAVX`.
    processors", and Arrow's AVX2 index-extraction paths (`compute/util.cc`,
    `bits_to_indexes`) fall back to scalar code elsewhere. This engine's
    compaction uses `Long.compress` on the validity bits, which HotSpot lowers
-   to `PEXT` wherever BMI2 is advertised; on AMD before Zen 3 that instruction
+   to `PEXT` wherever BMI2 is advertised (*not on JDK 25.0.5.1: `UPSTREAM.md` 11; and since
+   VARKA-870 at most once for 64 rows*); on AMD before Zen 3 that instruction
    is microcoded and slow, on Zen 3 and later it is fast, and Arrow's rule is
    older than that change. The gate Item 19.2 files should consider both
    instructions and read HotSpot's own match rules (recorded there) rather
@@ -6721,7 +6722,7 @@ others join the item named in the last column.
 | 393 | A green weekly run on master | `m8/PLAN.md` row 393 | row 522 (item 138) moves the scheduled runs to the fork |
 | 503 | The two-lane gate's narrow step | `m8/PLAN.md` row 503 | item 131: the cost model predicts what #1262 wrote by hand |
 | 800 | The fused forms beyond row 798's three that run under the row path at two 64-bit lanes | `m8/PLAN.md` row 800 | item 131's decline |
-| 104 | Option B of the checked multiply | `m8/PLAN.md` row 104 | row 611, in item 140 |
+| 104 | Option B of the checked multiply, and with it `dt * i`, a day-time interval by an integral column, which is the same checked product of two longs (moved from milestone 9's row 103 on 1 January 2027) | `m8/PLAN.md` row 104; `m9/VARKA-103.md` 2.5 | row 611, in item 140 |
 | 337 | 337b, `hash` and `xxhash64` over a decimal above 18 digits | `m8/PLAN.md` row 337 | already a named gap of item 140 |
 | 344 | 344c (`width_bucket`), `factorial`'s gather arm, the `rint(-NaN)` probe and the measurement; 344a3 and 344b are merged (#2097, #2106) | `m8/PLAN.md` row 344 | item 140's line for 344, which this corrects |
 | 594 | `VarkaBooleanOutputBenchmark`'s dry run and a dry run on a real AVX2 host | `m8/PLAN.md` row 594 | row 27, in item 140 |

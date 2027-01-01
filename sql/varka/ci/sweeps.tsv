@@ -4,6 +4,7 @@ VarkaEmitterBitwiseSuite	scala	varka.sweep	filter	opt-in	varka-sweeps	every int 
 VarkaEmitterChronoSuite	scala	varka.sweep	filter	opt-in	varka-sweeps	the emitted calendar and trunc kernels over their whole range; 51 s
 VarkaEmitterDivisionSuite	scala	varka.sweep	filter	opt-in	varka-sweeps	the calendar kernels under both double division forms; 106 s
 VarkaEmitterYmDivideSuite	scala	varka.sweep.long	filter	long-sweep	varka-sweeps	409 divisors over every int; its name carries no opt-in; 640 s
+VarkaEmitterIntDivideSuite	java	varka.sweep	class	-	varka-sweeps	every INT dividend against the corner divisors and back, %, pmod and the div quotient; not yet timed
 VarkaEmitterFloatingArithSuite	java	varka.sweep	class	-	varka-sweeps	every FLOAT pattern through + - * and negation and abs; 148 s
 VarkaEmitterFloatToIntegralSuite	java	varka.sweep	class	-	varka-sweeps	every FLOAT pattern to the four integral types in LEGACY and TRY, BIGINT at level 3 and both whole-range AVX2 arms, and the two float-to-int twins; not yet timed
 VarkaEmitterFloatingCastSuite	java	varka.sweep	class	-	varka-sweeps	every INT to FLOAT and DOUBLE, every FLOAT pattern to DOUBLE and BOOLEAN; not yet timed
@@ -11,6 +12,8 @@ VarkaEmitterMixedLaneSuite	java	varka.sweep	class	-	varka-sweeps	runs whole; its
 VarkaEmitterNarrowArithSuite	java	varka.sweep	shard	pair for + in	varka-sweeps	SMALLINT pairs for +: 6 sweeps, 1111 s on the laptop
 VarkaEmitterNarrowArithSuite	java	varka.sweep	shard	pair for - in	varka-sweeps	SMALLINT pairs for -: 6 sweeps, 1065 s
 VarkaEmitterNarrowArithSuite	java	varka.sweep	shard	pair for * in	varka-sweeps	SMALLINT pairs for *: 6 sweeps, 1177 s
+VarkaEmitterNarrowArithSuite	java	varka.sweep	shard	pair for % in	varka-sweeps	SMALLINT pairs for % (VARKA-30): 2 sweeps, LEGACY at both arms; not yet timed
+VarkaEmitterNarrowArithSuite	java	varka.sweep	shard	pair for pmod in	varka-sweeps	SMALLINT pairs for pmod (VARKA-30): 2 sweeps, LEGACY at both arms; not yet timed
 VarkaEmitterNarrowArithSuite	java	varka.sweep	shard	oracle's share	varka-sweeps	times the oracle's share of a sweep batch; a few seconds
 VarkaEmitterIntegralCastSuite	java	varka.sweep	shard	every INT value casts to TINYINT	varka-sweeps	INT to TINYINT: 3 sweeps of 2^32, about 3138 s on the laptop at the slowest sweep timed (1046 s)
 VarkaEmitterIntegralCastSuite	java	varka.sweep	shard	every INT value casts to SMALLINT	varka-sweeps	INT to SMALLINT: 3 sweeps of 2^32, about 3138 s on the laptop at the slowest sweep timed (1046 s)
@@ -30,3 +33,6 @@ VarkaDecimalFloatingCastSweepSuite	java	varka.sweep	class	-	varka-sweeps	every u
 VarkaEmitterWideConversionSuite	java	varka.sweep	class	-	varka-sweeps	the split and the rounding to odd at half width over every int; 7 s with the suite
 VarkaShortestRoundSweepSuite	java	varka.sweep	class	-	varka-sweeps	opt-in: the binary64 sampling of round, bround and truncate over a double, whole; 8 s on the laptop with its child JVM
 VarkaShortestRoundTwinSuite	java	varka.sweep	class	-	varka-sweeps	opt-in: the binary32 twin of the shortest decimal's rounding over every float below L_s, beside the binary16 twin in the default build; 140 s on the laptop, 137 s of it the binary32 sweep
+VarkaZoneSweepSuite	java	varka.sweep	class	-	varka-sweeps	ToLocal in each form of steps, every second of the two hours either side of every change of every zone before 2100; a Build reads one row a minute there; the every-second test took up to 11.9 s in a Build
+VarkaZoneLocalSweepSuite	java	varka.sweep	class	-	varka-sweeps	ToInstant and ToInstantKept in each form of steps, every second of the two hours either side of every gap and overlap before 2100, and beside each from 2100 to 9999; not yet timed
+VarkaDayTimeSweepSuite	java	varka.sweep	class	-	varka-sweeps	2^28 drawn longs a form through the day-time interval's products, quotients, day extract and make_dt_interval against Spark's expressions, 12 forms; a Build runs 2^15 a form; not yet timed

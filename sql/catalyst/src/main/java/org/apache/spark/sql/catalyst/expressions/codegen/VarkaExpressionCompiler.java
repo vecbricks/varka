@@ -47,6 +47,7 @@ import org.apache.spark.sql.catalyst.expressions.BoundReference;
 import org.apache.spark.sql.catalyst.expressions.Expression;
 import org.apache.spark.sql.catalyst.expressions.IsNotNull;
 import org.apache.spark.sql.catalyst.expressions.KnownFloatingPointNormalized;
+import org.apache.spark.sql.catalyst.expressions.Literal;
 import org.apache.spark.sql.catalyst.expressions.NamedExpression;
 import org.apache.spark.sql.catalyst.expressions.RuntimeReplaceable;
 import org.apache.spark.sql.catalyst.expressions.codegen.VarkaOutputSpec.ForwardedOutput;
@@ -61,6 +62,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaErrors;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaFamily;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaKernelPlan;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLoopEmitter;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaTypes;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Cond;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LaneType;
@@ -162,7 +164,7 @@ public final class VarkaExpressionCompiler {
    * vector mask (VARKA-104, {@code DeclineSink.declinesTwoLaneChecks}), and the checked day-time
    * interval arithmetic measured slower there (VARKA-612), the forms of VARKA-710 (a day-time
    * interval divided by a literal whose reciprocal's denominator is not a power of two,
-   * {@code make_timestamp_ntz} over a date that is not a literal), a {@code TIMESTAMP_NTZ}
+   * {@code make_timestamp_ntz} over a date that is not a literal), a timestamp of any type
    * cast to a {@code TIME} below microsecond precision (VARKA-709) and a day-time interval cast
    * to {@code BIGINT} at a sub-day end field (VARKA-729), and the forms of VARKA-798
    * ({@code signum} of a {@code DOUBLE}, the ANSI cast of a {@code DOUBLE} to {@code INT},
@@ -310,8 +312,9 @@ public final class VarkaExpressionCompiler {
   }
 
   /**
-   * How many conditions of decimal choices this thread compiled since the last call, which resets
-   * the count: a suite holds a nested choice to one compile of each condition (VARKA-348).
+   * How many conditions of choices between decimals or nanosecond timestamps this thread compiled
+   * since the last call, which resets the count: a suite holds a nested choice to one compile of
+   * each condition (VARKA-348).
    */
   public static int decimalConditionsCompiledForTesting() {
     int[] count = VarkaDecimalCompiler.CONDITIONS_COMPILED.get();
@@ -555,7 +558,7 @@ public final class VarkaExpressionCompiler {
   }
 
   /**
-   * The projection positions of a partial's fused entries, in the order the kernel numbers them;
+   * The projection position of the entry behind each of the kernel's outputs, in their order;
    * a decline's named outputs index this.
    */
   private static List<Integer> positions(PartialVarkaProjection partial) {
@@ -564,6 +567,10 @@ public final class VarkaExpressionCompiler {
     for (int position = 0; position < specs.size(); position++) {
       if (specs.get(position) instanceof FusedOutput f) {
         at[f.fusedIndex()] = position;
+        // A nanosecond timestamp's entry is two outputs, so a decline of either is the entry's.
+        if (VarkaTypes.isNanos(partial.fused().outputTypes().get(f.fusedIndex()))) {
+          at[f.fusedIndex() + 1] = position;
+        }
       }
     }
     return List.of(at);
@@ -592,8 +599,8 @@ public final class VarkaExpressionCompiler {
     // and the measured day-time interval checks there through the sink (VARKA-104, VARKA-612),
     // with the forms of VARKA-710 (a day-time interval divided by a literal whose reciprocal's
     // denominator is not a power of two, make_timestamp_ntz over a date that is not a literal),
-    // a TIMESTAMP_NTZ cast to a TIME below microsecond precision (VARKA-709), and an entry
-    // that reads a decimal column through the readers (VARKA-597), as the predicate's
+    // a timestamp of any type cast to a TIME below microsecond precision (VARKA-709), and an
+    // entry that reads a decimal column through the readers (VARKA-597), as the predicate's
     // admission refuses a condition.
     private final VarkaAdmission admission;
     private final VarkaSlotTable inputs = new VarkaSlotTable();
@@ -678,10 +685,11 @@ public final class VarkaExpressionCompiler {
       boolean forced = options.forceResidualAt() == position + 1;
       // The date columns the entry's admission rested on are guarded in the tree now, before the
       // budgets below see it (DeclineSink.guardDayColumns).
-      Optional<VarkaVectorIR> compiled = compileRoot(e, inputs, literals, sink)
-          .map(ir -> interner.intern(sink.guardDayColumns(ir, marks.bounds())));
+      Optional<List<VarkaVectorIR>> compiled = compileRoots(e, inputs, literals, sink)
+          .map(roots -> sink.guardDayColumns(roots, marks.bounds()).stream()
+              .map(interner::intern).toList());
       if (compiled.isPresent()) {
-        VarkaVectorIR ir = compiled.get();
+        List<VarkaVectorIR> roots = compiled.get();
         // The kernel's plan decides whether the entry can join it (VARKA-488): first the entry
         // alone - a narrow value the emission's width cannot widen, a TINYINT column at fewer
         // than eight int lanes or with no baked lane count - then the kernel with it. One kernel
@@ -695,9 +703,9 @@ public final class VarkaExpressionCompiler {
         // widening load this width may not have: the entry that moves it is the one demoted,
         // and its reason says why, though it may hold no narrow value itself.
         List<VarkaVectorIR> with = new ArrayList<>(outputs);
-        with.add(ir);
+        with.addAll(roots);
         Optional<Admission> refused =
-            admission(ir, with, options, admission.declineTwoLaneConditions());
+            admission(roots, with, options, admission.declineTwoLaneConditions());
         if (refused.isPresent()) {
           marks.restore(inputs, literals, sink);
           sink.take();
@@ -717,9 +725,13 @@ public final class VarkaExpressionCompiler {
         // overflowing entry to residual.
         if (!forced && VarkaLoopEmitter.fitsBudgets(with, inputs.size(), options)) {
           sink.take();
-          outputs.add(ir);
+          int first = outputs.size();
+          outputs.addAll(roots);
           outputTypes.add(e.dataType());
-          return new FusedOutput(outputs.size() - 1);
+          if (VarkaTypes.isNanos(e.dataType())) {
+            outputTypes.add(DataTypes.ShortType);
+          }
+          return new FusedOutput(first);
         }
       }
       // `misdescribeRollback` is a fault injector for the forced-decline check: zero in
@@ -764,9 +776,9 @@ public final class VarkaExpressionCompiler {
     private boolean fitsAlone(Expression e) {
       VarkaSlotTable own = new VarkaSlotTable();
       DeclineSink ownSink = new DeclineSink(childOutput, options, admission);
-      return compileRoot(e, own, new VarkaSlotTable(), ownSink)
-          .map(ir -> ownSink.guardDayColumns(ir, 0))
-          .map(ir -> VarkaLoopEmitter.fitsBudgets(List.of(ir), own.size(), options))
+      return compileRoots(e, own, new VarkaSlotTable(), ownSink)
+          .map(roots -> ownSink.guardDayColumns(roots, 0))
+          .map(roots -> VarkaLoopEmitter.fitsBudgets(roots, own.size(), options))
           .orElse(false);
     }
   }
@@ -1309,6 +1321,23 @@ public final class VarkaExpressionCompiler {
   }
 
   /**
+   * {@link #compileRoot}, and the two roots of an entry that makes a nanosecond timestamp
+   * ({@link VarkaNanosCompiler#output}), which a kernel takes or leaves together.
+   */
+  private static Optional<List<VarkaVectorIR>> compileRoots(
+      Expression expr, VarkaSlotTable inputs, VarkaSlotTable literals, DeclineSink sink) {
+    if (expr instanceof RuntimeReplaceable r) {
+      return compileRoots(r.replacement(), inputs, literals, sink);
+    }
+    // A bare column and a literal make no value, and are left to compileRoot as every other type's.
+    if (VarkaTypes.isNanos(expr.dataType())
+        && !(expr instanceof BoundReference || expr instanceof Literal)) {
+      return VarkaNanosCompiler.output(expr, inputs, literals, sink);
+    }
+    return compileRoot(expr, inputs, literals, sink).map(ir -> List.of(ir));
+  }
+
+  /**
    * The accepted entries' tables, in the form a compiled projection holds them, for any outputs
    * over them: one predicate pass lays the same tables under several layouts of its roots. The
    * options are the compile's, which the literal tables are checked under.
@@ -1410,17 +1439,19 @@ public final class VarkaExpressionCompiler {
    * joining is what moved the kernel to the int lane. Where {@code twoLaneHost}, the entry's plan
    * is also asked the host's refusal, which reaches the condition roots and the lane pair's
    * output; an entry that reads a decimal column has already declined in the decimal readers
-   * (VARKA-597).
+   * (VARKA-597), but for a remainder of two 128-bit columns under {@code decimalRemainderTwoLane}
+   * (VARKA-604).
    */
-  private static Optional<Admission> admission(VarkaVectorIR entry, List<VarkaVectorIR> with,
+  private static Optional<Admission> admission(List<VarkaVectorIR> entry, List<VarkaVectorIR> with,
       VarkaEmitOptions options, boolean twoLaneHost) {
     Optional<VarkaKernelPlan.Refusal> alone =
-        VarkaKernelPlan.admit(List.of(entry), options, twoLaneHost);
+        VarkaKernelPlan.admit(entry, options, twoLaneHost);
     if (alone.isPresent()) {
       return Optional.of(new Admission(alone.get().reason(), false));
     }
     return VarkaKernelPlan.of(with, options).refusal().map(r -> new Admission(
-        r.kind() == VarkaKernelPlan.Kind.LANE_MISMATCH ? r.reason()
+        r.kind() == VarkaKernelPlan.Kind.LANE_MISMATCH
+            || r.kind() == VarkaKernelPlan.Kind.BATCH_REMAINDER ? r.reason()
             : "joining drives the kernel's narrow entries at the int lane, where " + r.reason(),
         true));
   }

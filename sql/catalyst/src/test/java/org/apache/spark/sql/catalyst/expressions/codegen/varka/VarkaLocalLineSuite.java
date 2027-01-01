@@ -23,7 +23,6 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
-import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -347,7 +346,12 @@ public final class VarkaLocalLineSuite {
       + "is not")
   void theView() {
     var zone = new Recorder(new ArrayList<>());
-    assertSame(zone, VarkaBatchArgs.dataOf(new ToLocal(COL, 0), zone));
+    VarkaZoneData instants = VarkaBatchArgs.dataOf(new ToLocal(COL, 0), zone);
+    assertEquals("recorder", instants.id());
+    assertFalse(instants.fixed());
+    assertEquals(9, instants.changes(5, 6));
+    instants.toLocalArgs(5, 6, 2, new long[9], 1);
+    assertEquals(List.of("toLocalArgs"), zone.calls());
     for (Zoned node : List.of(EARLIER, GAP_END, KEPT)) {
       zone.calls().clear();
       VarkaZoneData view = VarkaBatchArgs.dataOf(node, zone);
@@ -378,6 +382,24 @@ public final class VarkaLocalLineSuite {
         assertEquals(VarkaChronoZoneChanges.MANY, view.changes(wide[0], wide[1]));
       }
       assertEquals(List.of(), zone.calls());
+    }
+  }
+
+  @Test
+  @DisplayName("a batch of instants wider than a long is declined where it holds a change, one as "
+      + "wide as a long is not")
+  void theWidestSpanOfInstants() {
+    var node = new ToLocal(COL, 0);
+    VarkaZoneData changing = VarkaBatchArgs.dataOf(node, new Recorder(new ArrayList<>()));
+    VarkaZoneData fixed = VarkaBatchArgs.dataOf(node, VarkaChronoZone.of("+05:30"));
+    long most = VarkaZoneLowering.STEP_NO_MASK_MAX_SPAN;
+    for (long[] served : new long[][] {{5, 5}, {0, most}, {-1, most - 1}, {Long.MIN_VALUE, -1}}) {
+      assertEquals(9, changing.changes(served[0], served[1]));
+    }
+    for (long[] wide : new long[][] {{-1, most}, {Long.MIN_VALUE, 0}, {-most, most},
+        {Long.MIN_VALUE, Long.MAX_VALUE}}) {
+      assertEquals(VarkaChronoZoneChanges.MANY, changing.changes(wide[0], wide[1]));
+      assertEquals(0, fixed.changes(wide[0], wide[1]));
     }
   }
 
@@ -436,12 +458,24 @@ public final class VarkaLocalLineSuite {
   /** Every form of a kernel: each count of steps, and each way to write one. */
   private static List<VarkaEmitOptions> forms() {
     var forms = new ArrayList<VarkaEmitOptions>(List.of(ONE));
-    for (ZoneForm form : List.of(ZoneForm.STEPS_2, ZoneForm.STEPS_8)) {
-      for (ZoneStep step : ZoneStep.values()) {
-        forms.add(VarkaMatrixRuns.BASE.withZoneForm(form).withZoneStep(step));
-      }
-    }
+    forms.addAll(written(ZoneForm.STEPS_2));
+    forms.addAll(written(ZoneForm.STEPS_8));
     return forms;
+  }
+
+  /** The ways to write the steps of {@code form}: under a mask by either value, and with none. */
+  private static List<VarkaEmitOptions> written(ZoneForm form) {
+    var forms = new ArrayList<VarkaEmitOptions>();
+    for (ZoneStep step : ZoneStep.values()) {
+      forms.add(VarkaMatrixRuns.BASE.withZoneForm(form).withZoneStep(step).withZoneStepMask(true));
+    }
+    forms.add(VarkaMatrixRuns.BASE.withZoneForm(form).withZoneStepMask(false));
+    return forms;
+  }
+
+  /** How {@code options} write a step, for a message. */
+  private static String step(VarkaEmitOptions options) {
+    return options.zoneStepMask() ? options.zoneStep().toString() : "no mask";
   }
 
   /** One kernel, called for many batches of many zones. */
@@ -470,7 +504,7 @@ public final class VarkaLocalLineSuite {
           .summaryStatistics();
       int windows = live.getCount() == 0 ? 0
           : VarkaLocalLineKernels.touched(zone, live.getMin(), live.getMax()).size();
-      String context = root + ", " + options.zoneForm() + ", " + options.zoneStep() + ", " + zone
+      String context = root + ", " + options.zoneForm() + ", " + step(options) + ", " + zone
           + ", " + windows + " windows, ";
       Long[] got = root == KEPT ? run(zone, local, kept) : run(zone, local);
       assertEquals(windows <= options.zoneForm().steps(), got != null, context + "served");
@@ -589,7 +623,7 @@ public final class VarkaLocalLineSuite {
               root, form.withValidityByBitmap(byBitmap), args, local, kept);
           for (int i = 0; i < local.length; i++) {
             assertEquals(VarkaLocalLineKernels.expected(root, LOS_ANGELES, local[i], kept[i]),
-                got[i], root + ", " + form.zoneForm() + ", " + form.zoneStep() + ", " + byBitmap
+                got[i], root + ", " + form.zoneForm() + ", " + step(form) + ", " + byBitmap
                     + ", local " + local[i] + ", kept " + kept[i]);
           }
         }
@@ -711,8 +745,7 @@ public final class VarkaLocalLineSuite {
         {{5_000, 4_000, 2_000, 1_000}, {never, never, 0, 0}},
         {{never, never, 0, 0}, {never, never, 0, 0}}};
     for (Zoned root : NODES) {
-      for (ZoneStep step : ZoneStep.values()) {
-        var options = VarkaMatrixRuns.BASE.withZoneForm(ZoneForm.STEPS_2).withZoneStep(step);
+      for (VarkaEmitOptions options : written(ZoneForm.STEPS_2)) {
         try (Kernel kernel = Kernel.of(root, options)) {
           for (long[][] windows : cases) {
             var args = new ArrayList<Long>(List.of(1_000L));
@@ -728,7 +761,8 @@ public final class VarkaLocalLineSuite {
               args.add(w[3]);
             }
             long[] program = args.stream().mapToLong(Long::longValue).toArray();
-            for (long keep : new long[] {1_000, 2_000, 3_000, 0}) {
+            for (long keep : new long[] {
+                1_000, 2_000, 3_000, 0, Long.MIN_VALUE, Long.MAX_VALUE}) {
               Long[] local = Arrays.stream(near).boxed().toArray(Long[]::new);
               Long[] kept = new Long[local.length];
               Arrays.fill(kept, keep);
@@ -738,7 +772,8 @@ public final class VarkaLocalLineSuite {
                       kernel.loaded().kernel(), program, new Long[][] {local});
               for (int i = 0; i < local.length; i++) {
                 assertEquals(instant(root, program, local[i], keep), got[i],
-                    root + ", " + step + ", " + args + ", local " + local[i] + ", kept " + keep);
+                    root + ", " + step(options) + ", " + args + ", local " + local[i] + ", kept "
+                        + keep);
               }
             }
           }
@@ -775,11 +810,13 @@ public final class VarkaLocalLineSuite {
   @DisplayName("the loops with steps have this many lane calls, and no mask call")
   void theStepLoopsSize() {
     // Beside each count, a load for each column and a store.
-    record Pin(Zoned root, int two, int eight) {}
-    for (Pin pin : List.of(new Pin(EARLIER, 6 + 2, 18 + 2), new Pin(GAP_END, 11 + 2, 35 + 2),
-        new Pin(KEPT, 13 + 3, 37 + 3))) {
+    record Pin(Zoned root, boolean mask, int two, int eight) {}
+    for (Pin pin : List.of(new Pin(EARLIER, true, 6 + 2, 18 + 2),
+        new Pin(GAP_END, true, 11 + 2, 35 + 2), new Pin(KEPT, true, 13 + 3, 37 + 3),
+        new Pin(EARLIER, false, 10 + 2, 34 + 2), new Pin(GAP_END, false, 17 + 2, 53 + 2),
+        new Pin(KEPT, false, 27 + 3, 75 + 3))) {
       for (VarkaEmitOptions options : forms()) {
-        if (options.zoneForm() == ZoneForm.ONE) {
+        if (options.zoneForm() == ZoneForm.ONE || options.zoneStepMask() != pin.mask()) {
           continue;
         }
         byte[] bytes = VarkaEmitterFixtures.emit(List.of(pin.root()), pin.root() == KEPT ? 2 : 1, 0,

@@ -687,6 +687,24 @@ private object VarkaCoverageDifferentialSuite {
   /** The day of [[localTimeOf2021]], null where `i` is. */
   val dayOf2021: String = "date_add(DATE'2021-01-01', pmod(i, 12) * 30)"
 
+  /**
+   * The nanosecond timestamps of a fixture (VARKA-699), as SELECT entries: [[localTimeOf2021]] and
+   * [[instantOf2021]] with up to 999 nanoseconds more by `l`, at 7, 8 and 9 digits, a second
+   * column of each kind that differs from the first by less than three microseconds by `l2`, so
+   * that some pairs differ in the nanoseconds within a microsecond alone, and a `TIME(9)`.
+   */
+  val nanosColumns: Seq[String] = {
+    def moved(by: String, to: String, base: String): String =
+      s"timestampadd(NANOSECOND, $by, CAST($base AS TIMESTAMP_$to(9)))"
+    Seq(("n", "NTZ", localTimeOf2021), ("z", "LTZ", instantOf2021)).flatMap {
+      case (letter, kind, base) =>
+        val value = moved("pmod(l, 1000)", kind, base)
+        Seq(s"CAST($value AS TIMESTAMP_$kind(7)) AS ${letter}7",
+          s"CAST($value AS TIMESTAMP_$kind(8)) AS ${letter}8", s"$value AS ${letter}9",
+          s"${moved("pmod(l2, 3000) - 1000", kind, base)} AS ${letter}9b")
+    } :+ s"CAST(${moved("pmod(l, 1000)", "NTZ", localTimeOf2021)} AS TIME(9)) AS t9"
+  }
+
   /** How many values each floating column picks from: `floatingColumns`' lists. */
   val floatingPicks: Int = 10
 
@@ -830,6 +848,8 @@ private object VarkaCoverageDifferentialSuite {
    * `ltzy` is [[instantOf2021]] (VARKA-657), read in the session time zone by the zoned rows,
    * and `ntzy` is [[localTimeOf2021]], a local time that those rows turn into an instant, as
    * they do `dy`, [[dayOf2021]].
+   * `n7` to `n9b`, `z7` to `z9b` and `t9` are [[nanosColumns]] (VARKA-699): `ntzy` and `ltzy` with
+   * nanoseconds added by `l`, or by `l2` in `n9b` and `z9b`, null where either source is.
    * The 128-bit pair's columns (VARKA-359) are derived from both bigints, so their two words
    * both carry bits: `d38` and `d3810` from `l` and `l2`, `d38b` the other way round, null where
    * their first bigint is; `d19` is `l` plus a thirteenth of it, so that near the bigint's
@@ -876,6 +896,7 @@ private object VarkaCoverageDifferentialSuite {
        |       $instantOf2021 AS ltzy,
        |       $localTimeOf2021 AS ntzy,
        |       $dayOf2021 AS dy,
+       |       ${nanosColumns.mkString(",\n       ")},
        |       $floating,
        |       ${decimalColumns(d9s4Unscaled, wideDecimals).mkString(",\n       ")}
        |FROM VALUES ${withIds.mkString(",\n  ")}

@@ -19,10 +19,13 @@ package org.apache.spark.sql.catalyst.expressions.codegen;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.OptionalLong;
 import java.util.function.IntUnaryOperator;
 import java.util.function.Supplier;
 
 import javax.annotation.Nullable;
+
+import scala.util.control.NonFatal;
 
 import org.apache.spark.sql.catalyst.expressions.Abs;
 import org.apache.spark.sql.catalyst.expressions.AbsOrNull;
@@ -57,6 +60,7 @@ import org.apache.spark.sql.catalyst.expressions.Greatest;
 import org.apache.spark.sql.catalyst.expressions.If;
 import org.apache.spark.sql.catalyst.expressions.In;
 import org.apache.spark.sql.catalyst.expressions.InSet;
+import org.apache.spark.sql.catalyst.expressions.IntegralDivide;
 import org.apache.spark.sql.catalyst.expressions.IsNaN;
 import org.apache.spark.sql.catalyst.expressions.IsNotNull;
 import org.apache.spark.sql.catalyst.expressions.IsNull;
@@ -65,6 +69,7 @@ import org.apache.spark.sql.catalyst.expressions.Least;
 import org.apache.spark.sql.catalyst.expressions.LessThan;
 import org.apache.spark.sql.catalyst.expressions.LessThanOrEqual;
 import org.apache.spark.sql.catalyst.expressions.Literal;
+import org.apache.spark.sql.catalyst.expressions.MonthsBetween;
 import org.apache.spark.sql.catalyst.expressions.Multiply;
 import org.apache.spark.sql.catalyst.expressions.MultiplyDTInterval;
 import org.apache.spark.sql.catalyst.expressions.MultiplyYMInterval;
@@ -91,20 +96,25 @@ import org.apache.spark.sql.catalyst.expressions.UnaryMinus;
 import org.apache.spark.sql.catalyst.expressions.XxHash64;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.CondValue;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.IfElse;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes.And;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes.Compare;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.GuardedRange;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.NarrowLane;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.WidenLane;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.ConstDivide;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.IntDivide;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.BitCount;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.BitOp;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.IntArith;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.IntNeg;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.ColumnRef;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.LiteralSlot;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.DivKind;
 import org.apache.spark.sql.catalyst.expressions.objects.StaticInvoke;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChrono;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDerivedKind;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.CheckedIntMultiply;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.IntervalFault;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaErrors;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaFamily;
@@ -122,7 +132,9 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Ove
 import org.apache.spark.sql.catalyst.optimizer.NormalizeNaNAndZero;
 import org.apache.spark.sql.catalyst.util.DateTimeConstants;
 import org.apache.spark.sql.types.DataTypes;
+import org.apache.spark.sql.types.DayTimeIntervalType;
 import org.apache.spark.sql.types.DecimalType;
+import org.apache.spark.sql.types.IntegralType;
 
 /**
  * The recursive node compiler of the Varka expression compiler: the chain of families that
@@ -231,7 +243,8 @@ final class VarkaNodeCompiler {
 
   /**
    * The chain, in order: the date leaves, the calendar, the intervals, the TIME functions, what
-   * reads a TIMESTAMP in the session time zone, the conditionals, then the int arithmetic and the
+   * reads a TIMESTAMP in the session time zone, the casts, the epoch counts and {@code
+   * extract(SECOND)} of a nanosecond timestamp, the conditionals, then the int arithmetic and the
    * picks, then the floating arithmetic, which claims only floating-valued nodes, then the
    * floating casts, the integral casts row 28's arms do not hold, the decimal casts, the rounding
    * functions, the math functions and last the two hashes. The int arithmetic comes after the
@@ -244,6 +257,7 @@ final class VarkaNodeCompiler {
       new Family(VarkaFamily.INTERVAL, VarkaIntervalCompiler::arm),
       new Family(VarkaFamily.TIME, VarkaTimeCompiler::arm),
       new Family(VarkaFamily.ZONE, VarkaZoneCompiler::arm),
+      new Family(VarkaFamily.NANOS, VarkaNanosCompiler::arm),
       new Family(VarkaFamily.CONDITION, VarkaConditionCompiler::arm),
       new Family(VarkaFamily.INT_ARITHMETIC, VarkaNodeCompiler::arithmeticArm),
       new Family(VarkaFamily.FLOATING_ARITHMETIC, VarkaFloatingCompiler::arm),
@@ -477,11 +491,13 @@ final class VarkaNodeCompiler {
         || (e instanceof StaticInvoke si && VarkaTimeCompiler.isTimeTarget(si)
             && "timeFromSeconds".equals(si.functionName()))
         // timestamp_seconds, which reads a floating count of seconds and answers a TIMESTAMP.
-        || e instanceof SecondsToTimestamp) {
+        || e instanceof SecondsToTimestamp
+        // months_between, whose answer alone is a double (VARKA-670).
+        || e instanceof MonthsBetween) {
       return Optional.empty();
     }
     // An expression over a TIMESTAMP is named by the row that fuses it, whether or not it
-    // has a floating side: a cast, months_between.
+    // has a floating side, as a cast has.
     Optional<String> zoned = VarkaZonedDeclines.reason(e);
     if (zoned.isPresent()) {
       return zoned;
@@ -659,6 +675,36 @@ final class VarkaNodeCompiler {
           () -> intArith(IntOp.SUB, a.evalMode(), a.left(), a.right(), a, inputs, literals, sink);
       case Multiply a when isInt(a) ->
           () -> intArith(IntOp.MUL, a.evalMode(), a.left(), a.right(), a, inputs, literals, sink);
+      // The integral division family's int forms (VARKA-30): `%`, `try_mod` and `pmod` over two
+      // INT operands, through the double route. Each node's own failOnError says what a zero
+      // divisor does: Remainder raises under ANSI only, so `try_mod` nulls as the legacy mode
+      // does; Pmod raises under ANSI and TRY, though no SQL function builds a TRY one.
+      case Remainder m when isInt(m) -> () -> intDivide(
+          DivKind.REM, m.failOnError(), m.left(), m.right(), m, inputs, literals, sink);
+      case Pmod m when isInt(m) -> () -> intDivide(
+          DivKind.PMOD, m.failOnError(), m.left(), m.right(), m, inputs, literals, sink);
+      // The same two over two TINYINT or SMALLINT operands, whose result is their type: the int
+      // node over the operands widened, narrowed back. Every narrow remainder and `pmod` fits
+      // the narrow type, and the int `pmod`'s wrap at `r + n` never happens between two widened
+      // narrow values, so the int answer is Spark's narrow one (VARKA-30 2.2).
+      case Remainder m when isNarrow(m) -> () -> narrowDivide(
+          DivKind.REM, m.failOnError(), m.left(), m.right(), m, inputs, literals, sink);
+      case Pmod m when isNarrow(m) -> () -> narrowDivide(
+          DivKind.PMOD, m.failOnError(), m.left(), m.right(), m, inputs, literals, sink);
+      // `div` is a BIGINT over two operands cast to BIGINT (IntegralDivisionTypeCoercion); over
+      // two int-valued ones it divides at the int lane and widens (VARKA-30 2.1), and over any
+      // other BIGINT operand at the long lane. The guard reads the operands'
+      // types, so a DECIMAL `div` stays unclaimed, and an interval one is the interval family's.
+      case IntegralDivide d when isLong(d.left()) && isLong(d.right()) -> () ->
+          isIntValued(d.left()) && isIntValued(d.right())
+              ? intQuotient(d, inputs, literals, sink)
+              : longDivide(DivKind.QUOT, d.failOnError(), d.left(), d.right(), d, inputs,
+                  literals, sink);
+      // `%`, `try_mod` and `pmod` over two BIGINT operands.
+      case Remainder m when isLong(m) -> () -> longDivide(
+          DivKind.REM, m.failOnError(), m.left(), m.right(), m, inputs, literals, sink);
+      case Pmod m when isLong(m) -> () -> longDivide(
+          DivKind.PMOD, m.failOnError(), m.left(), m.right(), m, inputs, literals, sink);
       // BIGINT arithmetic (VARKA-104): the int arms' nodes on the long lane, with the overflow
       // test at 64 bits. A checked sum or difference keeps its test unless the long lattice
       // bounds every leaf (`CAST(i AS BIGINT) + 1`); a bare bigint column is unbounded, so
@@ -1313,6 +1359,17 @@ final class VarkaNodeCompiler {
    * states that division's {@link ConstDivide} for the coverage rows' divisors only.
    */
   static VarkaVectorIR halfUpDivLong(VarkaVectorIR x, long k, DeclineSink sink) {
+    return halfUpRatioLong(x, 1, k, sink);
+  }
+
+  /**
+   * {@code HALF_UP(x * n / k)} by {@link #halfUpDivLong}'s split, for a positive {@code n} with
+   * {@code n * D + |k|} below 2^52: the product is taken after the split, on the quotient by a day
+   * and on the remainder, {@code qF * (D / m) * n + (rF * n + b) / m}, so none is formed that can
+   * leave the long. The sum wraps to the answer wherever the answer is a long.
+   * {@code decimal_interval.smt2} proves it.
+   */
+  static VarkaVectorIR halfUpRatioLong(VarkaVectorIR x, long n, long k, DeclineSink sink) {
     if (!dividesDay(k) || k == 1 || k == -1) {
       throw VarkaErrors.illegalArgument("no day split for a division by " + k
           + ": the divisor must divide a day and not be 1 or -1");
@@ -1331,12 +1388,14 @@ final class VarkaNodeCompiler {
     VarkaVectorIR bias = (m & 1) == 1 || unsigned ? sink.longSlot(h)
         : new IntArith(IntOp.ADD, Overflow.WRAP,
             new BitOp(BitOpKind.SHR, x, sink.longSlot(63)), sink.longSlot(h));
-    VarkaVectorIR biased = new IntArith(IntOp.ADD, Overflow.WRAP, rF, bias);
+    VarkaVectorIR scaled = n == 1 ? rF
+        : new IntArith(IntOp.MUL, Overflow.WRAP, rF, sink.longSlot(n));
+    VarkaVectorIR biased = new IntArith(IntOp.ADD, Overflow.WRAP, scaled, bias);
     VarkaVectorIR part = Long.bitCount(m) == 1
         ? new BitOp(BitOpKind.SHR, biased, sink.longSlot(Long.numberOfTrailingZeros(m)))
-        : new ConstDivide(biased, m, 2 * MICROS_PER_DAY);
-    VarkaVectorIR days = m == MICROS_PER_DAY ? qF
-        : new IntArith(IntOp.MUL, Overflow.WRAP, qF, sink.longSlot(MICROS_PER_DAY / m));
+        : new ConstDivide(biased, m, (n + 1) * MICROS_PER_DAY);
+    VarkaVectorIR days = n == 1 && m == MICROS_PER_DAY ? qF
+        : new IntArith(IntOp.MUL, Overflow.WRAP, qF, sink.longSlot(MICROS_PER_DAY / m * n));
     VarkaVectorIR quotient = new IntArith(IntOp.ADD, Overflow.WRAP, days, part);
     return k > 0 ? quotient : new IntNeg(Overflow.WRAP, quotient);
   }
@@ -1387,7 +1446,19 @@ final class VarkaNodeCompiler {
     if (e instanceof RuntimeReplaceable r) {
       return compileNode(r.replacement(), inputs, literals, sink);
     }
-    return sink.decline(VarkaZonedDeclines.reason(e).orElse("unsupported expression"), e);
+    return sink.decline(unclaimedReason(e, "unsupported expression"), e);
+  }
+
+  /** Why {@code e}, which no arm claims, declines: what names it, or {@code otherwise}. */
+  static String unclaimedReason(Expression e, String otherwise) {
+    // Legal under LEGACY alone. A cast of DATE to a floating type or to a decimal is refused
+    // before this, by its own family.
+    if (e instanceof Cast c && DataTypes.DateType.equals(c.child().dataType())
+        && (c.dataType() instanceof IntegralType
+            || DataTypes.BooleanType.equals(c.dataType()))) {
+      return "a cast of DATE to " + c.dataType().sql() + ", always null";
+    }
+    return VarkaZonedDeclines.reason(e).orElse(otherwise);
   }
 
   /**
@@ -1659,6 +1730,498 @@ final class VarkaNodeCompiler {
   }
 
   /**
+   * {@code l % r} or {@code pmod(l, r)} over two int operands, as an {@link IntDivide}. A zero
+   * divisor is null under {@code failOnError} off and raises with it on, so the node's mode is
+   * {@code NULL} or {@code FAIL}. A literal divisor is known at compile time: a zero one
+   * declines by name, since every live lane would be null or raise, and any other takes the
+   * constant forms of {@link #constRemainder}, which need no zero test.
+   */
+  private static Optional<VarkaVectorIR> intDivide(
+      DivKind kind,
+      boolean failOnError,
+      Expression l,
+      Expression r,
+      Expression whole,
+      VarkaSlotTable inputs,
+      VarkaSlotTable literals,
+      DeclineSink sink) {
+    Optional<Integer> literal = integralLiteral(r);
+    if (literal.isPresent() && literal.get() == 0) {
+      return sink.decline("an integral division by a literal zero", whole);
+    }
+    int mark = literals.size();
+    Optional<VarkaVectorIR> x = intOperand(l, inputs, literals, sink);
+    if (x.isEmpty() || literal.isPresent()) {
+      return x.map(a -> constRemainder(kind == DivKind.PMOD, a, literal.get(), literals));
+    }
+    Optional<VarkaVectorIR> y = intOperand(r, inputs, literals, sink);
+    if (y.isEmpty()) {
+      literals.truncate(mark);
+      return y;
+    }
+    return Optional.of(new IntDivide(kind, zeroDivisorMode(failOnError), x.get(), y.get()));
+  }
+
+  /**
+   * {@link #intDivide} over two {@code TINYINT} or two {@code SMALLINT} operands: the int node
+   * over both widened to the int lane, its answer narrowed back to the operands' type. Both
+   * operands are values of a narrow lane under a {@link WidenLane}, which is what sends the node
+   * down the float route ({@link IntDivide#floatRoute}). A literal divisor takes the constant
+   * forms over the widened dividend instead.
+   */
+  private static Optional<VarkaVectorIR> narrowDivide(
+      DivKind kind,
+      boolean failOnError,
+      Expression l,
+      Expression r,
+      Expression whole,
+      VarkaSlotTable inputs,
+      VarkaSlotTable literals,
+      DeclineSink sink) {
+    Optional<Integer> literal = integralLiteral(r);
+    if (literal.isPresent() && literal.get() == 0) {
+      return sink.decline("an integral division by a literal zero", whole);
+    }
+    LaneType lane = VarkaTypes.lane(whole.dataType()).orElseThrow();
+    int mark = literals.size();
+    Optional<VarkaVectorIR> x = narrowOperand(l, lane, inputs, literals, sink);
+    if (x.isEmpty() || literal.isPresent()) {
+      return x.map(a -> new NarrowLane(constRemainder(kind == DivKind.PMOD,
+          new WidenLane(a, LaneType.INT), literal.get(), literals), lane));
+    }
+    Optional<VarkaVectorIR> y = narrowOperand(r, lane, inputs, literals, sink);
+    if (y.isEmpty()) {
+      literals.truncate(mark);
+      return y;
+    }
+    var divide = new IntDivide(kind, zeroDivisorMode(failOnError),
+        new WidenLane(x.get(), LaneType.INT), new WidenLane(y.get(), LaneType.INT));
+    return Optional.of(new NarrowLane(divide, lane));
+  }
+
+  /**
+   * {@code a % c}, or {@code pmod(a, c)} where {@code pmod} is set, at the int lane by a
+   * non-zero literal {@code c}: the constant forms of {@code VARKA-30.md} 2.4, each built of
+   * existing nodes and exact over the whole lane, so no zero test and no overflow test.
+   *
+   * <ul>
+   *   <li>{@code c = 1} or {@code -1}: every remainder is 0, as {@code a & 0}, which keeps the
+   *       dividend's validity;</li>
+   *   <li>{@code c = Integer.MIN_VALUE}, whose magnitude has no int: {@code a % c} is 0 for
+   *       {@code a = c} and {@code a} for every other int;</li>
+   *   <li>otherwise {@code a - q * c} over {@link ConstDivide}'s truncated {@code q}, wrapping
+   *       as Java's {@code %} does.</li>
+   * </ul>
+   *
+   * <p>{@code pmod} is {@code MathUtils.pmod} over that remainder {@code r}: by a positive power
+   * of two, {@code a & (c - 1)}, two's complement's own non-negative residue; by any other
+   * positive {@code c}, {@code r + (c & (r >> 31))}, the divisor added where {@code r} is
+   * negative, which cannot overflow; by a negative {@code c}, the row engine's own sequence,
+   * {@code (r + c) % c} where {@code r < 0}, its addition wrapping.
+   */
+  private static VarkaVectorIR constRemainder(
+      boolean pmod, VarkaVectorIR a, int c, VarkaSlotTable literals) {
+    if (c == 1 || c == -1) {
+      return new BitOp(BitOpKind.AND, a, intSlot(0, literals));
+    }
+    if (pmod && c > 0 && Integer.bitCount(c) == 1) {
+      return new BitOp(BitOpKind.AND, a, intSlot(c - 1, literals));
+    }
+    VarkaVectorIR rem = remainderOf(a, c, literals);
+    if (!pmod) {
+      return rem;
+    }
+    if (c > 0) {
+      var sign = new BitOp(BitOpKind.SHR, rem, intSlot(31, literals));
+      return new IntArith(IntOp.ADD, Overflow.WRAP, rem,
+          new BitOp(BitOpKind.AND, intSlot(c, literals), sign));
+    }
+    var shifted = new IntArith(IntOp.ADD, Overflow.WRAP, rem, intSlot(c, literals));
+    return new IfElse(new Compare(CompareOp.LT, rem, intSlot(0, literals)),
+        remainderOf(shifted, c, literals), rem);
+  }
+
+  /** Java's {@code a % c} at the int lane for a literal {@code c} other than 0 and +-1. */
+  private static VarkaVectorIR remainderOf(VarkaVectorIR a, int c, VarkaSlotTable literals) {
+    if (c == Integer.MIN_VALUE) {
+      return new IfElse(new Compare(CompareOp.EQ, a, intSlot(c, literals)), intSlot(0, literals),
+          a);
+    }
+    var product = new IntArith(IntOp.MUL, Overflow.WRAP, new ConstDivide(a, c),
+        intSlot(c, literals));
+    return new IntArith(IntOp.SUB, Overflow.WRAP, a, product);
+  }
+
+  /**
+   * {@code a div c} at the int lane by a non-zero literal {@code c}, widened to the long lane:
+   * {@code a} for {@code c = 1}; its long negation for {@code c = -1}, exact once widened, so
+   * {@code Integer.MIN_VALUE div -1} is {@code 2^31}; for {@code c = Integer.MIN_VALUE} 1 where
+   * {@code a = c} and 0 elsewhere, as a condition's value, null where {@code a} is; otherwise
+   * {@link ConstDivide}'s truncated quotient, which no other divisor takes out of the int range.
+   */
+  static VarkaVectorIR constQuotient(VarkaVectorIR a, int c, VarkaSlotTable literals) {
+    return switch (c) {
+      case 1 -> new WidenLane(a);
+      case -1 -> new IntNeg(Overflow.WRAP, new WidenLane(a));
+      case Integer.MIN_VALUE -> new WidenLane(new CondValue(
+          new Compare(CompareOp.EQ, a, intSlot(c, literals)), LaneType.INT));
+      default -> new WidenLane(new ConstDivide(a, c));
+    };
+  }
+
+  /** The value of an {@code INT}, {@code SMALLINT} or {@code TINYINT} literal, as an int. */
+  private static Optional<Integer> integralLiteral(Expression e) {
+    if (e instanceof Literal lit && (lit.value() instanceof Integer
+        || lit.value() instanceof Short || lit.value() instanceof Byte)) {
+      return Optional.of(((Number) lit.value()).intValue());
+    }
+    return Optional.empty();
+  }
+
+  /**
+   * The zero-divisor mode of an {@link IntDivide}: {@code FAIL} where the operator raises on a
+   * zero divisor and {@code NULL} where it nulls the row. A literal divisor never reaches the
+   * node.
+   */
+  static Overflow zeroDivisorMode(boolean failOnError) {
+    return failOnError ? Overflow.FAIL : Overflow.NULL;
+  }
+
+  /**
+   * {@code l div r} over two operands that are int values cast to {@code BIGINT}, or long
+   * literals inside the int range: the int quotient of an {@link IntDivide} {@code QUOT},
+   * widened. Its one quotient past the int range, {@code Integer.MIN_VALUE div -1}, saturates to
+   * {@code Integer.MAX_VALUE} there, so the lanes where the pair holds add one at the long lane,
+   * giving Spark's {@code 2^31}. A literal divisor takes {@link #constQuotient} instead.
+   * Spark's overflow check for {@code div} tests a {@code Long.MIN_VALUE} dividend, which a
+   * widened int never is. A {@code BIGINT} operand takes {@link #longDivide} instead.
+   */
+  private static Optional<VarkaVectorIR> intQuotient(
+      IntegralDivide d,
+      VarkaSlotTable inputs,
+      VarkaSlotTable literals,
+      DeclineSink sink) {
+    Optional<Integer> literal = intLiteralOfLong(d.right());
+    if (literal.isPresent() && literal.get() == 0) {
+      return sink.decline("an integral division by a literal zero", d);
+    }
+    int mark = literals.size();
+    Optional<VarkaVectorIR> x = widenedIntOperand(d.left(), d, inputs, literals, sink);
+    if (x.isEmpty() || literal.isPresent()) {
+      return x.map(a -> constQuotient(a, literal.get(), literals));
+    }
+    Optional<VarkaVectorIR> y = widenedIntOperand(d.right(), d, inputs, literals, sink);
+    if (y.isEmpty()) {
+      literals.truncate(mark);
+      return y;
+    }
+    VarkaVectorIR q = new WidenLane(new IntDivide(DivKind.QUOT,
+        zeroDivisorMode(d.failOnError()), x.get(), y.get()));
+    Cond overflows = new And(
+        new Compare(CompareOp.EQ, x.get(), intSlot(Integer.MIN_VALUE, literals)),
+        new Compare(CompareOp.EQ, y.get(), intSlot(-1, literals)));
+    return Optional.of(new IntArith(IntOp.ADD, Overflow.WRAP, q,
+        new WidenLane(new CondValue(overflows, LaneType.INT))));
+  }
+
+  /**
+   * Whether {@code e}, an operand of {@code div}, is an int value under its cast to
+   * {@code BIGINT}: what {@link #widenedIntOperand} reads.
+   */
+  private static boolean isIntValued(Expression e) {
+    return intLiteralOfLong(e).isPresent()
+        || (e instanceof Cast c && DataTypes.LongType.equals(c.dataType())
+            && (isInt(c.child()) || isNarrow(c.child())));
+  }
+
+  /**
+   * {@code div}, {@code %} or {@code pmod} over a {@code BIGINT} dividend at the long lane. By a
+   * non-zero literal it is built of existing nodes ({@code VARKA-30.md} 2.4), and the one form
+   * that can raise is {@code div} by {@code -1}, on {@code Long.MIN_VALUE} under ANSI: it is a
+   * negation, which carries the check of any other long one. A literal zero declines by name, as
+   * at the int lane, and any other divisor takes {@link #longColumnDivide}.
+   */
+  private static Optional<VarkaVectorIR> longDivide(
+      DivKind kind,
+      boolean failOnError,
+      Expression l,
+      Expression r,
+      Expression whole,
+      VarkaSlotTable inputs,
+      VarkaSlotTable literals,
+      DeclineSink sink) {
+    Optional<Long> divisor = foldedLong(r);
+    if (divisor.isEmpty()) {
+      return longColumnDivide(kind, failOnError, l, r, whole, inputs, literals, sink);
+    }
+    long c = divisor.get();
+    if (c == 0) {
+      return sink.decline("an integral division by a literal zero", whole);
+    }
+    // A decline after the dividend compiled leaves none of its slots behind, as intArith's does.
+    int mark = literals.size();
+    int longMark = sink.longMark();
+    Optional<VarkaVectorIR> built = longOperand(l, inputs, literals, sink)
+        .flatMap(x -> dividendUnderBound(x, c, whole, literals, sink))
+        .flatMap(x -> switch (kind) {
+          case QUOT -> twoLaneChecked(
+              longConstQuotient(x, c, failOnError, literals, sink), whole, sink);
+          case REM -> Optional.of(longConstRemainder(x, c, sink));
+          case PMOD -> Optional.of(longConstPmod(x, c, sink));
+        });
+    if (built.isEmpty()) {
+      literals.truncate(mark);
+      sink.truncateLong(longMark);
+    }
+    return built;
+  }
+
+  /**
+   * The remainder or {@code pmod} of the long {@code x} by the non-zero literal {@code c}, as
+   * {@link #longDivide} builds it, for a caller that proves {@code |x|} under
+   * {@link ConstDivide#EXACT_DIVIDEND_BOUND} where {@link #needsDividendBound} asks it.
+   */
+  static VarkaVectorIR longRemainderByLiteral(DivKind kind, VarkaVectorIR x, long c,
+      DeclineSink sink) {
+    return kind == DivKind.PMOD ? longConstPmod(x, c, sink) : longConstRemainder(x, c, sink);
+  }
+
+  /**
+   * {@link #longDivide} by a divisor that is no literal: an {@link IntDivide} at the long lane,
+   * its zero divisor null or the batch's, as at the int lane. Under ANSI {@code div} also gives
+   * the row engine a batch with a live {@code Long.MIN_VALUE div -1}, which the node tests. Its
+   * masks decline at two long lanes, and the kernel's plan refuses the node at an emit level
+   * without the conversions it divides through.
+   */
+  private static Optional<VarkaVectorIR> longColumnDivide(
+      DivKind kind,
+      boolean failOnError,
+      Expression l,
+      Expression r,
+      Expression whole,
+      VarkaSlotTable inputs,
+      VarkaSlotTable literals,
+      DeclineSink sink) {
+    if (sink.declinesTwoLaneChecks()) {
+      return sink.decline(VarkaKernelPlan.TWO_LANE_BIGINT_COLUMN_DIVIDE_REASON, whole);
+    }
+    int mark = literals.size();
+    int longMark = sink.longMark();
+    Optional<VarkaVectorIR> built = longOperand(l, inputs, literals, sink)
+        .flatMap(x -> longOperand(r, inputs, literals, sink)
+            .map(y -> new IntDivide(kind, zeroDivisorMode(failOnError), x, y)));
+    if (built.isEmpty()) {
+      literals.truncate(mark);
+      sink.truncateLong(longMark);
+    }
+    return built;
+  }
+
+  /**
+   * Whether a {@code BIGINT} division by the literal {@code c} reads its dividend through the
+   * quotient {@link ConstDivide} computes, or, for a magnitude of {@code 2^52} and more, takes
+   * the quotient as 0: every divisor but {@code +-1} and the powers of two, whose forms are
+   * exact over every long, and {@code Long.MIN_VALUE} among those.
+   */
+  private static boolean needsDividendBound(long c) {
+    return Long.bitCount(Math.abs(c)) != 1;
+  }
+
+  /**
+   * The dividend {@code x} as the division by {@code c} may read it: {@code x} itself where the
+   * form is exact over every long ({@link #needsDividendBound}) or the lattice bounds its
+   * magnitude below {@link ConstDivide#EXACT_DIVIDEND_BOUND}, as it does a widened int's; and
+   * otherwise under a {@link GuardedRange} of that bound, which declines a batch holding a live
+   * lane past it, so that the row engine divides that batch. At two long lanes on x86 the guard's
+   * mask is the Java fallback, and {@code CAST(dt AS BIGINT)}, a guarded division as well,
+   * measured slower than the row path there (VARKA-729), so the guarded forms decline; and so
+   * does a division of a bounded dividend where the conversions fall back too, as the other
+   * constant divisions of the long lane do ({@link VarkaTimeCompiler#conversionsFallBack}).
+   */
+  static Optional<VarkaVectorIR> dividendUnderBound(VarkaVectorIR x, long c,
+      Expression whole, VarkaSlotTable literals, DeclineSink sink) {
+    if (!needsDividendBound(c)) {
+      return Optional.of(x);
+    }
+    long bound = ConstDivide.EXACT_DIVIDEND_BOUND;
+    var columns = new ArrayList<Integer>();
+    OptionalLong magnitude = VarkaRangeAnalysis.range(x, VarkaRangeAnalysis.Kind.INT,
+        VarkaRangeAnalysis.GuardPolicy.NONE, rangeLiterals(literals, sink), columns::add)
+        .magnitude();
+    boolean inBound = magnitude.isPresent() && magnitude.getAsLong() < bound;
+    if (sink.declinesTwoLaneChecks()
+        && (!inBound
+            || (Math.abs(c) < bound && VarkaTimeCompiler.conversionsFallBack(sink)))) {
+      return sink.decline(VarkaKernelPlan.TWO_LANE_BIGINT_DIVIDE_REASON, whole);
+    }
+    if (inBound) {
+      // As boundedByIntMax: a bound resting on a date column's range becomes that column's guard.
+      columns.forEach(sink::dayColumnBound);
+      return Optional.of(x);
+    }
+    return Optional.of(new GuardedRange(x, -(bound - 1), bound - 1));
+  }
+
+  /**
+   * {@code x div c} at the long lane, {@code x} as {@link #dividendUnderBound} leaves it: {@code x}
+   * for {@code c = 1}; its negation for {@code -1}, checked under ANSI unless the lattice rules
+   * {@code Long.MIN_VALUE} out, and wrapping otherwise as Java's {@code /} does; 1 where
+   * {@code x = c} and 0 elsewhere for {@code Long.MIN_VALUE}; for {@code +-2^k} the shift of
+   * {@code x} moved up by {@code 2^k - 1} where it is negative, which truncates; 0, null where
+   * {@code x} is, for any other divisor of magnitude {@code 2^52} and more, above every dividend;
+   * and otherwise {@link ConstDivide}'s truncated quotient.
+   */
+  static VarkaVectorIR longConstQuotient(VarkaVectorIR x, long c, boolean failOnError,
+      VarkaSlotTable literals, DeclineSink sink) {
+    if (c == 1) {
+      return x;
+    }
+    if (c == -1) {
+      return new IntNeg(longNegationMode(failOnError, x, literals, sink), x);
+    }
+    if (c == Long.MIN_VALUE) {
+      return new CondValue(new Compare(CompareOp.EQ, x, sink.longSlot(c)), LaneType.LONG);
+    }
+    long magnitude = Math.abs(c);
+    if (Long.bitCount(magnitude) == 1) {
+      var q = new BitOp(BitOpKind.SHR, towardZero(x, magnitude, sink),
+          sink.longSlot(Long.numberOfTrailingZeros(magnitude)));
+      return c < 0 ? new IntNeg(Overflow.WRAP, q) : q;
+    }
+    return magnitude >= ConstDivide.EXACT_DIVIDEND_BOUND
+        ? new BitOp(BitOpKind.AND, x, sink.longSlot(0))
+        : new ConstDivide(x, c, ConstDivide.EXACT_DIVIDEND_BOUND);
+  }
+
+  /**
+   * {@code x + (2^k - 1)} where {@code x} is negative and {@code x} elsewhere, for {@code p = 2^k}:
+   * the value whose arithmetic shift right by {@code k} is {@code x / p} truncated. It does not
+   * wrap.
+   */
+  private static VarkaVectorIR towardZero(VarkaVectorIR x, long p, DeclineSink sink) {
+    return new IntArith(IntOp.ADD, Overflow.WRAP, x, new BitOp(BitOpKind.AND,
+        new BitOp(BitOpKind.SHR, x, sink.longSlot(63)), sink.longSlot(p - 1)));
+  }
+
+  /**
+   * Java's {@code x % c} at the long lane, {@code x} as {@link #dividendUnderBound} leaves it:
+   * 0 for {@code c = +-1}, as {@code x & 0}, which keeps the dividend's validity; 0 where
+   * {@code x = c} and {@code x} elsewhere for {@code Long.MIN_VALUE}; for {@code +-2^k},
+   * {@code x} less its multiple of {@code 2^k} toward zero; {@code x} for any other divisor of
+   * magnitude {@code 2^52} and more; and otherwise {@code x - (x / c) * c}.
+   */
+  private static VarkaVectorIR longConstRemainder(VarkaVectorIR x, long c, DeclineSink sink) {
+    if (c == 1 || c == -1) {
+      return new BitOp(BitOpKind.AND, x, sink.longSlot(0));
+    }
+    if (c == Long.MIN_VALUE) {
+      return new IfElse(new Compare(CompareOp.EQ, x, sink.longSlot(c)), sink.longSlot(0), x);
+    }
+    long magnitude = Math.abs(c);
+    if (Long.bitCount(magnitude) == 1) {
+      return new IntArith(IntOp.SUB, Overflow.WRAP, x, new BitOp(BitOpKind.AND,
+          towardZero(x, magnitude, sink), sink.longSlot(-magnitude)));
+    }
+    if (magnitude >= ConstDivide.EXACT_DIVIDEND_BOUND) {
+      return x;
+    }
+    var product = new IntArith(IntOp.MUL, Overflow.WRAP,
+        new ConstDivide(x, c, ConstDivide.EXACT_DIVIDEND_BOUND), sink.longSlot(c));
+    return new IntArith(IntOp.SUB, Overflow.WRAP, x, product);
+  }
+
+  /**
+   * {@code MathUtils.pmod(x, c)}, {@code r < 0 ? (r + c) % c : r} over {@code r = x % c}, at the
+   * long lane. By a positive power of two it is {@code x & (c - 1)}, and by another positive
+   * {@code c}, {@code r + (c & (r >> 63))}. By a negative {@code c}, {@code r + c} is between
+   * {@code 2c} and {@code c}, so its remainder is {@code r} again unless the sum wrapped, which
+   * needs {@code c < -2^62}: down to that the answer is {@code r}, and below it the wrapped sum
+   * {@code t >= 0}, less {@code |c|} where that still leaves it non-negative, as
+   * {@link DivKind#PMOD}'s two blends have it.
+   */
+  private static VarkaVectorIR longConstPmod(VarkaVectorIR x, long c, DeclineSink sink) {
+    if (c > 0 && Long.bitCount(c) == 1) {
+      return new BitOp(BitOpKind.AND, x, sink.longSlot(c - 1));
+    }
+    VarkaVectorIR r = longConstRemainder(x, c, sink);
+    if (c > 0) {
+      return new IntArith(IntOp.ADD, Overflow.WRAP, r, new BitOp(BitOpKind.AND,
+          sink.longSlot(c), new BitOp(BitOpKind.SHR, r, sink.longSlot(63))));
+    }
+    if (c >= -(1L << 62)) {
+      return r;
+    }
+    LiteralSlot zero = sink.longSlot(0);
+    var t = new IntArith(IntOp.ADD, Overflow.WRAP, r, sink.longSlot(c));
+    var u = new IntArith(IntOp.ADD, Overflow.WRAP, t, sink.longSlot(c));
+    return new IfElse(
+        new And(new Compare(CompareOp.LT, r, zero), new Compare(CompareOp.GE, t, zero)),
+        new IfElse(new Compare(CompareOp.GE, u, zero), u, t), r);
+  }
+
+  /** A {@code BIGINT} literal inside the int range, as an int. */
+  private static Optional<Integer> intLiteralOfLong(Expression e) {
+    return foldedLong(e).filter(v -> v == (long) v.intValue()).map(Long::intValue);
+  }
+
+  /**
+   * The value of a literal a long holds, a {@code BIGINT} or a day-time interval, or of a foldable
+   * expression of either type, as an interval literal cast to another unit is: {@code div}'s
+   * type coercion casts an int literal to {@code BIGINT}, which the optimizer's
+   * {@code ConstantFolding} folds, and an expression compiled before it still holds the cast.
+   */
+  static Optional<Long> foldedLong(Expression e) {
+    if (e instanceof Literal lit) {
+      return lit.value() instanceof Long v ? Optional.of(v) : Optional.empty();
+    }
+    if (e.foldable() && (DataTypes.LongType.equals(e.dataType())
+        || e.dataType() instanceof DayTimeIntervalType)) {
+      // A fold that raises - `1 div 0` under ANSI, left unfolded in a CASE branch - is no
+      // literal: the operand declines, and the row engine raises where Spark evaluates it.
+      try {
+        if (e.eval(null) instanceof Long v) {
+          return Optional.of(v);
+        }
+      } catch (Throwable t) {
+        // As VarkaConditionCompiler.constantValue: a checked throw out of a user's function too.
+        if (!NonFatal.apply(t)) {
+          throw t;
+        }
+        return Optional.empty();
+      }
+    }
+    return Optional.empty();
+  }
+
+  /**
+   * An operand of {@code div} as an int value: the int or narrow value under its cast to
+   * {@code BIGINT}, a narrow one widened to the int lane, or a long literal inside the int range
+   * as an int slot; anything else declines, naming the part that fuses it.
+   */
+  private static Optional<VarkaVectorIR> widenedIntOperand(
+      Expression e,
+      Expression whole,
+      VarkaSlotTable inputs,
+      VarkaSlotTable literals,
+      DeclineSink sink) {
+    Optional<Integer> literal = intLiteralOfLong(e);
+    if (literal.isPresent()) {
+      return Optional.of(intSlot(literal.get(), literals));
+    }
+    if (e instanceof Cast c && DataTypes.LongType.equals(c.dataType())) {
+      if (isInt(c.child())) {
+        return intOperand(c.child(), inputs, literals, sink);
+      }
+      if (isNarrow(c.child())) {
+        return compileNode(c.child(), inputs, literals, sink)
+            .map(x -> (VarkaVectorIR) new WidenLane(x, LaneType.INT));
+      }
+    }
+    return sink.decline("an operand of div that is not an int value under its cast to BIGINT",
+        whole);
+  }
+
+  /**
    * {@code node}, a {@code BIGINT} operation in its final mode, or empty with
    * {@link VarkaKernelPlan#TWO_LANE_CHECK_REASON} where the mode still raises or nulls on
    * overflow and the session refuses those ({@link DeclineSink#declinesTwoLaneChecks}). A check
@@ -1730,7 +2293,9 @@ final class VarkaNodeCompiler {
    * can drift. A checked operation whose operands' bounds rule out overflow needs no check at all
    * and emits as {@code WRAP}, fewer ops. A checked int {@code *} that keeps its check fuses with
    * it when it is Spark's {@code Multiply} or {@code try_multiply}: the emitter tests the product's
-   * high word, which it takes from long lanes (VARKA-95). An interval product keeps its check and
+   * high word, which it takes from long lanes (VARKA-95), or, as {@link
+   * VarkaEmitOptions#checkedIntMultiply} says, the product is computed and guarded on the long
+   * lane. An interval product keeps its check and
    * declines, as does a checked bigint {@code *}, whose test would need a 128-bit product
    * (row 104); a declining entry rolls {@code literals} back to {@code mark}, so it leaves no slot
    * behind.
@@ -1771,6 +2336,18 @@ final class VarkaNodeCompiler {
               + "product, VARKA-104.md 3.3)"
           : "checked year-month interval multiply whose operands do not rule out overflow "
               + "(only an int * has the high-word test, VARKA-95.md decision 5)", whole);
+    }
+    VarkaEmitOptions options = sink.options();
+    if (op == IntOp.MUL && overflow != Overflow.WRAP && intProduct
+        && options.checkedIntMultiply() == CheckedIntMultiply.LONG_TREE
+        && options.checkIntOverflow()) {
+      // The product of two ints is a long, so on the long lane it wraps nowhere and the guard
+      // alone is the check: it declines the batch, or nulls the lane, where multiplyExact raises.
+      // The guard does not read checkIntOverflow, so with that off the checked node is built.
+      VarkaVectorIR product = new IntArith(IntOp.MUL, Overflow.WRAP,
+          new WidenLane(x, LaneType.LONG), new WidenLane(y, LaneType.LONG));
+      return Optional.of(new NarrowLane(
+          new GuardedRange(product, Integer.MIN_VALUE, Integer.MAX_VALUE, overflow)));
     }
     return Optional.of(new IntArith(op, overflow, x, y));
   }
@@ -1838,10 +2415,10 @@ final class VarkaNodeCompiler {
   /**
    * {@code columnRef}'s twin for an input the evaluator derives from {@code br}: interned under
    * {@code VarkaDerivedInput.key} beside the child ordinals, so it takes the next kernel input
-   * index and shares the table's rollback.
+   * index and shares the table's rollback. It is on the kind's lane.
    */
   static ColumnRef derivedRef(
       BoundReference br, VarkaDerivedKind kind, VarkaSlotTable inputs) {
-    return new ColumnRef(inputs.intern(VarkaDerivedInput.key(br.ordinal(), kind)), LaneType.INT);
+    return new ColumnRef(inputs.intern(VarkaDerivedInput.key(br.ordinal(), kind)), kind.lane);
   }
 }

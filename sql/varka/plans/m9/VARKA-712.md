@@ -191,7 +191,7 @@ None: no emitted code changes.
 | `sql/varka/plans/m9/VARKA-712.md` | 712a, 712b | section 9 |
 | `sql/catalyst/src/test/java/.../varka/VarkaHostIsaSuite.java` | 712b | the aarch64 read |
 | `sql/catalyst/src/test/java/org/apache/spark/sql/VarkaDecimalRemainderAllocationSuite.java` | 712b | the reason it stays on x86 |
-| `sql/catalyst/src/test/java/.../varka/VarkaLongRangeAllocationSuite.java` | 712b | the Arm run |
+| `sql/catalyst/src/test/java/.../varka/VarkaLongRangeAllocationSuite.java` | 712b, 712c | the Arm run |
 | `.github/workflows/varka-sweeps.yml`, `dev/varka_matrix_report.py`, `dev/varka_bin_units_test.py` | 712b | a share's summary, its real failures only |
 | `.github/workflows/varka-width-audit.yml`, `VarkaWidthAuditSuite.scala` | 712b | a failure named in the summary, every check run |
 
@@ -238,7 +238,8 @@ No benchmark. The measured quantities are the first run's job times and results.
 ## 8. Sequencing
 
 Two parts. 712a first; 712b after its first run, on its result. Question 3 (an Arm benchmark) is
-not a part.
+not a part. *31 December 2026:* a third, 712c, after 712b: the guard of a test that row 811 added
+to a suite of 712b's (section 9).
 
 ### 8.1 Part 712a, the build sheet
 
@@ -520,6 +521,9 @@ log still lists the planted line.
 Read from run [52017040693](https://github.com/vecbricks/varka/actions/runs/52017040693)
 (26 December, `165a3cc92c8`), its artifact and the suite's source. This replaces what was written
 here first, that the cause is not the one 8.1 gives: both are there, and the first hid the second.
+The files are `results/VARKA-712-width-audit-52017040693-aarch64.json`,
+`results/VARKA-712-census-52017040693-aarch64.json` and, for the run of 31 December,
+`results/VARKA-712-width-audit-52996711274-aarch64.json`.
 
 **When it runs.** Not weekly: on a push that touches its paths, and on dispatch. The aarch64 job's
 suite passed on 23 November (run 45197749607) and failed the same test on 8, 19 and 26 December
@@ -590,6 +594,66 @@ Way 2, and what may follow it, is filed as `m10/SCOPE.md` item 176. The cause, t
 item 175: measured on the N2, and then set for aarch64. Neither is built in this milestone.
 
 The operator census's step has the same `| tail` without `pipefail`. Its suite passed in this run.
+
+### 712b, read on Arm
+
+*31 December 2026.* 712b merged as #2551 on 30 December. This replaces "No Arm run of it has been
+made" above. Its head was in the test branch of that day's batch, whose full matrix is
+[52783554114](https://github.com/MaxGekk/spark/actions/runs/52783554114) of the fork (`e85f16dbe1b`).
+Read from the JUnit files of its nine `isa=arm` bins: 7422 tests passed, 472 cancelled, none failed.
+Six bins ran on a Neoverse N2 and three on a Neoverse V3, each with `MaxVectorSize=16 UseSVE=2`, so
+GitHub's Arm runner is no longer one core. The suites below ran on the N2, but for
+`VarkaTwoLaneConditionSuite` and `VarkaAvx2SelectSuite`, which ran on the V3.
+
+| suite | bin | on Arm |
+|---|---|---|
+| `VarkaHostIsaSuite` | b004 | the read of the Arm host passed; the x86 read cancels, as meant |
+| `VarkaLongRangeAllocationSuite` | b004 | the allowance and the batches of different kinds passed; the third test cancelled (712c) |
+| the same, the form that makes a mask | b004 | `at most 0 bytes a call of 4096 rows, 2 long lanes on aarch64` |
+| `VarkaLongRangeWideAllocationSuite` | b065 | three cancel: two long lanes and not four, and 712c's guard |
+| `VarkaDecimalRemainderAllocationSuite` | b003 | cancels, "split F is the form built for x86 at two long lanes" |
+| `VarkaTwoLaneDefault128Suite`, `VarkaTwoLaneHost128Suite`, `VarkaTwoLaneConditionSuite` | b065, b065, b060 | 11 of the first cancel, "not x86"; its session default and the other two passed |
+| `VarkaAvx2SelectSuite`, `VarkaShapeCacheSuite` | b063, b059 | passed |
+
+Section 2 item 3 names two suites outside the matrix. `VarkaOperatorCensusSuite` ran on the N2 in
+the width audit's run below, 7 passed and 2 cancelled: its `UseAVX` cells hold x86's levels ("UseAVX
+is an x86 flag", a true reason there), and "a host of 128 bits prefers one of the two" for the call
+site of two species. `VarkaWidthAuditSuite` passes its two x86-only readings by design. Other suites
+cancel on Arm too, such as `VarkaMathExactSuite` and `VarkaSinCosPortSuite`, where HotSpot's `Math`
+is not the x86 stub; they are not item 3's.
+
+The masked form read no allocation at all, so on this core C2 compiles it. Whether the pass should
+take it there is a question of speed, which the Arm run of `VarkaLongRangeBenchmark` that row 811
+still owes can answer (`VARKA-811.md` 9.7).
+
+The width audit's Arm job says now what it hid. In run
+[52996711274](https://github.com/vecbricks/varka/actions/runs/52996711274) (31 December,
+`ca296d99ae5`) the page has the warning "The width audit's suite failed 1 test(s)", and the summary
+"1 of 1286 shapes have a refusal, the compiler declines 57". They were 52 of 1107 on 26 December;
+what the five more are was not read. The job is still green, by way 1 above.
+
+So each test of section 2 item 3 has an Arm reading or its reason, and the row is **Done**. The
+weekly run of 2 January 2027 is the first with 712b in it.
+
+### 712c, built on `varka-712c-default-pass-arm`
+
+Row 811 added a third test to `VarkaLongRangeAllocationSuite` after 712b was written: the default
+pass over words all live, all null and mixed. It cancels off x86 with "UseAVX is an x86 flag", the
+reason that 712b took from the other two. Of the suite's flags `UseAVX` alone is ignored on Arm;
+`MaxVectorSize=16` gives a wider host two long lanes, and the runner's hosts have two. The guard is
+now the suite's own, on the width alone. On Arm the default pass
+skips nulls without a mask, the form that the batches of different kinds hold to the same bound
+there, so I expect it to pass. No Arm run of it has been made: the `isa=arm` bins of its matrix are
+the first, and must be green before it merges.
+
+**Seen and not changed.** The same guard cancels more tests on Arm: the copy of 8-byte rows
+(`VarkaCompactLongsAllocationSuite` and its wide twin) and the two of
+`VarkaZoneBatchAllocationSuite`. The wide twin and the zone suite ask for four long lanes and would
+cancel there on the width. The copy at two lanes could run, and whether C2 lowers it on Arm is not
+known, so taking that guard away is a test of its own. And the third test above makes 125 calls of
+each kind of batch in a round, against 1000 in the test of the mixed batches, so an object of 32
+bytes in one kind alone would stay under its bound on any architecture. Both are for the next
+change of those suites.
 
 ## 10. Questions for the owner
 

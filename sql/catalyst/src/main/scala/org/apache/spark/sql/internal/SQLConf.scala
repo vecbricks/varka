@@ -3896,7 +3896,8 @@ object SQLConf {
       " 3 or above takes the conversions through double lanes for a 64-bit division, 2 the" +
       " magic-number form, because the converts do not become instructions without AVX512DQ." +
       " A BIGINT cast to FLOAT or DOUBLE fuses at a named level, as one instruction at 3 or" +
-      " above and by exact forms of 64-bit integer arithmetic below. -2 resolves it from the" +
+      " above and by exact forms of 64-bit integer arithmetic below. A BIGINT division by a" +
+      " column fuses at 3 or above alone. -2 resolves it from the" +
       " driver's JVM: level 2 where HotSpot's feature list lacks" +
       " AVX512DQ and the preferred LongVector species, which -XX:MaxVectorSize caps, is at" +
       " least 256 bits wide (at 128 bits the magic-number form measured slower than the" +
@@ -3959,6 +3960,23 @@ object SQLConf {
       .booleanConf
       .createOptional
 
+  val VARKA_EMIT_ZONE_STEP_MASK =
+    buildConf("spark.sql.codegen.varka.emit.zoneStepMask")
+      .internal()
+      .doc("Whether a Varka kernel that turns an instant into a local time, or a local time into" +
+        " an instant, applies each change of the zone's offset under a vector mask (true) or" +
+        " by a sign word and an AND (false). Every answer is the same. Unset, the driver's" +
+        " host answers: false on an x86 host whose 64-bit vector species have two lanes or" +
+        " fewer, where the JIT lowers no vector mask, and the emitter's own setting, true," +
+        " everywhere else, aarch64 included. False is part of the shape hash, so such a" +
+        " session emits and caches its own classes.")
+      .version("5.0.0")
+      // An emitter lowering choice: it changes how a kernel computes a value, never what a view
+      // body resolves to.
+      .withBindingPolicy(ConfigBindingPolicy.NOT_APPLICABLE)
+      .booleanConf
+      .createOptional
+
   val VARKA_DECLINE_TWO_LANE_CONDITIONS =
     buildConf("spark.sql.codegen.varka.declineTwoLaneConditions")
       .internal()
@@ -3977,15 +3995,20 @@ object SQLConf {
         " at two lanes. On the" +
         " same hosts a projection's checked BIGINT +, -, *, negation or abs, one that raises or" +
         " nulls on overflow, declines too, its overflow test being a 64-bit vector mask; the" +
-        " LEGACY forms stay fused. The day-time interval forms measured slower there decline" +
+        " LEGACY forms stay fused. A BIGINT div, % or pmod by a column declines in every mode," +
+        " and by a literal that is not a power of two unless its dividend is known to be below" +
+        " 2^52 at emit level 3. An ANSI div of two INT, SMALLINT or TINYINT columns declines" +
+        " too, its BIGINT answer driving the kernel at the 64-bit lane." +
+        " The day-time interval forms measured slower there decline" +
         " too: the checked sum, difference, abs and product, the quotient by a literal whose" +
         " reciprocal's denominator is not a power of two (dt / 24, dt / 1.5), and" +
-        " make_timestamp_ntz over a date that is not a literal; a TIMESTAMP_NTZ cast to a TIME" +
-        " below microsecond precision declines too, as does a day-time interval cast to BIGINT" +
-        " at a sub-day end field, signum of a DOUBLE, the ANSI cast of a DOUBLE to INT or" +
-        " BIGINT, a year-month interval multiplied by a DOUBLE, time_from_seconds of a DOUBLE" +
+        " make_timestamp_ntz over a date that is not a literal; a timestamp of any type cast" +
+        " to a TIME below microsecond precision declines too, as does a day-time interval cast" +
+        " to BIGINT at a sub-day end field, signum of a DOUBLE, the ANSI cast of a DOUBLE to INT" +
+        " or BIGINT, a year-month interval multiplied by a DOUBLE, time_from_seconds of a DOUBLE" +
         " or FLOAT, floor and ceil of a DOUBLE or FLOAT, timestamp_seconds of a BIGINT, DOUBLE" +
-        " or FLOAT, timestamp_millis of a BIGINT, unix_seconds and unix_millis below emit level" +
+        " or FLOAT, timestamp_millis of a BIGINT, timestampadd of a BIGINT count of nanoseconds," +
+        " unix_seconds, unix_millis and timestamp_nanos below emit level" +
         " 3, a TIMESTAMP cast to TINYINT, SMALLINT, INT or DECIMAL, and to BIGINT below emit" +
         " level 3, a BIGINT, DOUBLE or FLOAT cast to TIMESTAMP, and at emit level 3 a day-time" +
         " interval multiplied or divided by a DOUBLE column. A test" +
@@ -4014,11 +4037,11 @@ object SQLConf {
 
   val VARKA_CACHED_RANGE_ENABLED = buildConf("spark.sql.codegen.varka.cachedRange.enabled")
     .internal()
-    .doc("When true, a columnar scan of the Arrow cache attaches to each TIMESTAMP and" +
-      " TIMESTAMP_NTZ column vector the least and greatest value of the cached batch, from the" +
-      " batch's statistics, and a Varka kernel that needs a batch's range takes it from there." +
-      " When false, the scan hands plain column vectors and such a kernel's batch is read by a" +
-      " pass for its range.")
+    .doc("When true, a columnar scan of the Arrow cache attaches to each TIMESTAMP," +
+      " TIMESTAMP_NTZ and DATE column vector the least and greatest value of the cached batch," +
+      " from the batch's statistics, and a Varka kernel that needs a batch's range takes it from" +
+      " there. When false, the scan hands plain column vectors and such a kernel's batch is read" +
+      " by a pass for its range.")
     .version("5.0.0")
     // Chooses which of two sources gives a batch's range; nothing a view body resolves to.
     .withBindingPolicy(ConfigBindingPolicy.NOT_APPLICABLE)
@@ -12070,6 +12093,8 @@ class SQLConf extends Serializable with Logging with SqlApiConf {
   def varkaEmitExactRefusalStatus: Option[Boolean] = getConf(VARKA_EMIT_EXACT_REFUSAL_STATUS)
 
   def varkaMathUlpContract: Option[Boolean] = getConf(VARKA_MATH_ULP_CONTRACT)
+
+  def varkaEmitZoneStepMask: Option[Boolean] = getConf(VARKA_EMIT_ZONE_STEP_MASK)
 
   def varkaDeclineTwoLaneConditions: Option[Boolean] = getConf(VARKA_DECLINE_TWO_LANE_CONDITIONS)
 

@@ -23,12 +23,17 @@ import java.util.Iterator;
 import java.util.List;
 import java.util.Optional;
 
+import javax.annotation.Nullable;
+
 import scala.Option;
 import scala.collection.immutable.Seq;
 import scala.jdk.javaapi.CollectionConverters;
 
 import org.apache.arrow.memory.ArrowBuf;
 import org.apache.arrow.vector.BaseFixedWidthVector;
+import org.apache.arrow.vector.BigIntVector;
+import org.apache.arrow.vector.SmallIntVector;
+import org.apache.arrow.vector.complex.StructVector;
 
 import org.apache.spark.internal.SparkLogger;
 import org.apache.spark.internal.SparkLoggerFactory;
@@ -49,6 +54,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaSegments;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaSelectionBitmap;
 import org.apache.spark.sql.catalyst.types.DataTypeUtils$;
 import org.apache.spark.sql.execution.varka.VarkaBatchLedger;
+import org.apache.spark.sql.execution.varka.VarkaInputVectors;
 import org.apache.spark.sql.execution.varka.VarkaKernelFailure;
 import org.apache.spark.sql.execution.varka.VarkaKernelRunner;
 import org.apache.spark.sql.execution.vectorized.OffHeapColumnVector;
@@ -295,9 +301,10 @@ public class VarkaFilterEvaluator extends VarkaEvaluatorBase {
    *
    * <p>Columns whose input is a fixed-width Arrow vector with exactly the batch's rows compact by a
    * typed copy into a fresh Arrow vector of the same type (keeping them kernel-servable upstream
-   * of the next Varka node), the 4-byte and 8-byte ones by {@link SelectionVectorOps};
-   * every other column goes through one per-row pass with the standard row-to-column converter,
-   * the same machinery as the projection residuals.
+   * of the next Varka node), the 4-byte and 8-byte ones by {@link SelectionVectorOps}. So does the
+   * struct of a nanosecond timestamp, into a struct of the same field. Every other column goes
+   * through one per-row pass with the standard row-to-column converter, the same machinery as the
+   * projection residuals.
    *
    * <p>Two selectivity extremes skip that work entirely. At {@code count == len} nothing has to be
    * shortened, and a vector that does not have to be shortened does not have to be copied, so the
@@ -335,13 +342,17 @@ public class VarkaFilterEvaluator extends VarkaEvaluatorBase {
         if (input.column(j) instanceof ArrowColumnVector acv
             && acv.getValueVector() instanceof BaseFixedWidthVector src
             && src.getValueCount() == len) {
-          // One arm serves every fixed-width Arrow type: getTransferPair conjures an empty vector
-          // of the source's own type, and copyFromSafe copies value and validity together.
+          // getTransferPair conjures an empty vector of the source's own type, so these two copies
+          // serve every fixed-width Arrow type.
           var dst = (BaseFixedWidthVector) src.getTransferPair("varka" + j, taskAllocator())
               .getTo();
           columns[j] = src.getTypeWidth() == 4 || src.getTypeWidth() == 8
               ? compactLanes(dst, src, selection, len, count, owned)
               : compactFixed(dst, src, selection, len, count, owned);
+        } else if (input.column(j) instanceof ArrowColumnVector acv
+            && VarkaInputVectors.isNanosStruct(acv.getValueVector(), len)) {
+          columns[j] = compactNanos(
+              (StructVector) acv.getValueVector(), selection, len, count, owned);
         } else {
           generic[genericCount++] = j;
         }
@@ -409,37 +420,45 @@ public class VarkaFilterEvaluator extends VarkaEvaluatorBase {
     var wrapped = new VarkaOwnedArrowColumnVector(dst);
     owned.add(wrapped);
     if (count > 0) {
-      boolean hasNulls = src.getNullCount() > 0;
-      // The memory sanitizer's window for the compaction, over its own four buffers.
-      VarkaMemorySanitizer.begin();
-      try {
-        if (VarkaMemorySanitizer.ENABLED) {
-          VarkaMemorySanitizer.register("compaction source data", 0, src.getDataBuffer());
-          if (hasNulls) {
-            VarkaMemorySanitizer.register("compaction source validity", 0, src.getValidityBuffer());
-          }
-          VarkaMemorySanitizer.register("compaction output data", 0, dst.getDataBuffer());
-          VarkaMemorySanitizer.register("compaction output validity", 0, dst.getValidityBuffer());
-        }
-        long srcData = src.getDataBuffer().memoryAddress();
-        long srcValidity = hasNulls ? src.getValidityBuffer().memoryAddress() : 0L;
-        long dstData = dst.getDataBuffer().memoryAddress();
-        long dstDataBytes = dst.getDataBuffer().capacity();
-        long dstValidity = dst.getValidityBuffer().memoryAddress();
-        long dstValidityBytes = dst.getValidityBuffer().capacity();
-        if (longs) {
-          SelectionVectorOps.compactLongs(srcData, srcValidity, hasNulls, selection.mask(), len,
-              count, dstData, dstDataBytes, dstValidity, dstValidityBytes);
-        } else {
-          SelectionVectorOps.compactInts(srcData, srcValidity, hasNulls, selection.mask(), len,
-              count, dstData, dstDataBytes, dstValidity, dstValidityBytes);
-        }
-      } finally {
-        VarkaMemorySanitizer.end();
-      }
+      copyLanes(longs, src.getDataBuffer(), src.getNullCount() > 0 ? src.getValidityBuffer() : null,
+          dst.getDataBuffer(), dst.getValidityBuffer(), selection, len, count);
     }
     dst.setValueCount(count);
     return wrapped;
+  }
+
+  /**
+   * The selected rows of {@code srcData}, 8-byte values where {@code longs} and else 4-byte ones,
+   * to the front of {@code dstData}, and their validity to {@code dstValidity}. The source's
+   * validity is null where no row is null.
+   */
+  private static void copyLanes(boolean longs, ArrowBuf srcData, @Nullable ArrowBuf srcValidity,
+      ArrowBuf dstData, ArrowBuf dstValidity, VarkaSelection selection, int len, int count) {
+    boolean hasNulls = srcValidity != null;
+    // The memory sanitizer's window for the compaction, over its own four buffers.
+    VarkaMemorySanitizer.begin();
+    try {
+      if (VarkaMemorySanitizer.ENABLED) {
+        VarkaMemorySanitizer.register("compaction source data", 0, srcData);
+        if (hasNulls) {
+          VarkaMemorySanitizer.register("compaction source validity", 0, srcValidity);
+        }
+        VarkaMemorySanitizer.register("compaction output data", 0, dstData);
+        VarkaMemorySanitizer.register("compaction output validity", 0, dstValidity);
+      }
+      long validity = hasNulls ? srcValidity.memoryAddress() : 0L;
+      if (longs) {
+        SelectionVectorOps.compactLongs(srcData.memoryAddress(), validity, hasNulls,
+            selection.mask(), len, count, dstData.memoryAddress(), dstData.capacity(),
+            dstValidity.memoryAddress(), dstValidity.capacity());
+      } else {
+        SelectionVectorOps.compactInts(srcData.memoryAddress(), validity, hasNulls,
+            selection.mask(), len, count, dstData.memoryAddress(), dstData.capacity(),
+            dstValidity.memoryAddress(), dstValidity.capacity());
+      }
+    } finally {
+      VarkaMemorySanitizer.end();
+    }
   }
 
   /**
@@ -466,6 +485,52 @@ public class VarkaFilterEvaluator extends VarkaEvaluatorBase {
           pos++;
         }
       }
+    }
+    dst.setValueCount(count);
+    return wrapped;
+  }
+
+  /**
+   * {@link #compactLanes} for the struct of a nanosecond timestamp. The microseconds are copied as
+   * a bigint column is, under the struct's own bitmap, and the nanoseconds a kept row at a time;
+   * the bitmap that the first copy makes is the struct's and both inner vectors'. The source's
+   * inner bitmaps are not read, since they may call a row valid that the struct says is null. The
+   * new vector is made of the source's field, whose tag is what the next Varka node and Spark's
+   * reader know the type by.
+   */
+  private ColumnVector compactNanos(StructVector src, VarkaSelection selection, int len, int count,
+      List<ColumnVector> owned) {
+    var dst = (StructVector) src.getField().createVector(taskAllocator());
+    try {
+      dst.setInitialCapacity(count + SelectionVectorOps.longLanes());
+      dst.allocateNew();
+    } catch (Throwable e) {
+      closeQuietly(dst, "a Varka compaction vector after a failed allocation");
+      throw e;
+    }
+    var wrapped = new VarkaOwnedArrowColumnVector(dst);
+    owned.add(wrapped);
+    if (count > 0) {
+      var dstMicros = (BigIntVector) dst.getChildByOrdinal(0);
+      ArrowBuf validity = dst.getValidityBuffer();
+      copyLanes(true, src.getChildByOrdinal(0).getDataBuffer(),
+          src.getNullCount() > 0 ? src.getValidityBuffer() : null, dstMicros.getDataBuffer(),
+          validity, selection, len, count);
+      var dstNanos = (SmallIntVector) dst.getChildByOrdinal(1);
+      ArrowBuf from = src.getChildByOrdinal(1).getDataBuffer();
+      ArrowBuf to = dstNanos.getDataBuffer();
+      long pos = 0;
+      for (int first = 0; first < len; first += Long.SIZE) {
+        long kept = VarkaSelectionBitmap.word(selection.mask(), first, len);
+        for (; kept != 0; kept &= kept - 1) {
+          long row = (long) first + Long.numberOfTrailingZeros(kept);
+          to.setShort(pos++ * SmallIntVector.TYPE_WIDTH,
+              from.getShort(row * SmallIntVector.TYPE_WIDTH));
+        }
+      }
+      long bytes = (count + 7) / 8L;
+      dstMicros.getValidityBuffer().setBytes(0, validity, 0, bytes);
+      dstNanos.getValidityBuffer().setBytes(0, validity, 0, bytes);
     }
     dst.setValueCount(count);
     return wrapped;

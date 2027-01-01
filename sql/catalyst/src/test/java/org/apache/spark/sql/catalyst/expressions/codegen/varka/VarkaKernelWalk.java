@@ -78,9 +78,9 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorRules.
  * call does from {@link VarkaVectorRules} and what a tree means from {@link VarkaTermReference}.
  *
  * <p><b>What it takes as given</b> is {@link VarkaKernelBatch}, the kernel's contract: each buffer
- * holds the batch's rows, an output overlaps no other buffer, and a column's null count agrees
- * with its bitmap. Every other fact a claim rests on is a branch the path took, or a claim of its
- * own.
+ * holds the batch's rows, an output overlaps no other buffer, a column's null count agrees with
+ * its bitmap, and the changes in a zone node's arguments rise. Every other fact a claim rests on is
+ * a branch the path took, or a claim of its own.
  *
  * <p><b>How it covers every row.</b> The loop is cut at its head and followed once, at any row
  * {@code i} that is a multiple of the lanes. The rows before {@code i} are done and the rows from
@@ -585,8 +585,16 @@ final class VarkaKernelWalk {
         // A claim a lane: Z3 can give up on sixteen lanes at once.
         claim(s, "output " + o + " is valid when lane " + j + "'s row is",
             any(not(live.get(j)), eq(newBits.get(j), row.valid())));
-        claim(s, "output " + o + " has the right value in lane " + j,
-            any(not(live.get(j)), not(row.valid()), eq(stored, row.value())));
+        VarkaTerm right = any(not(live.get(j)), not(row.valid()), eq(stored, row.value()));
+        Map<String, VarkaTerm> cases = batch.cases(o, columnBits(s, j), stored(j));
+        if (cases.size() > 1) {
+          claim(s, "output " + o + "'s row in lane " + j + " is one of the cases",
+              any(List.copyOf(cases.values())));
+        }
+        for (var one : cases.entrySet()) {
+          claim(s, "output " + o + " has the right value in lane " + j + one.getKey(),
+              any(not(one.getValue()), right));
+        }
         past.add(any(live.get(j), all(eq(stored, before(data).get(j)),
             any(not(newBits.get(j)), oldBits.get(j)))));
       }
