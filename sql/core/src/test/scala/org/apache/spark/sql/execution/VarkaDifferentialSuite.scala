@@ -1139,7 +1139,7 @@ class VarkaDifferentialSuite extends QueryTest with VarkaMaybeThrows with VarkaT
   // varka-session-lint: allow a plan rule's decision, read in the plan and against Spark's
   // answer in each of the four cells
   test("a filter whose residual filter skips the subexpression elimination of Spark's compiled " +
-      "filter stays fused and answers as Spark does") {
+      "filter stays fused, but where that would skip an error behind a NULL") {
     cacheCseTables()
     try {
       def query(shared: String): String = "SELECT i FROM varka_cse_arr WHERE year(d) > 2000 AND " +
@@ -1154,6 +1154,31 @@ class VarkaDifferentialSuite extends QueryTest with VarkaMaybeThrows with VarkaT
         p.values.foreach(assertFused)
         assertKernelsRan(p((true, false)))
       }
+      // Behind a NULL operand Spark's compiled filter raises, as the branch `year(d)` opens reads
+      // `arr[5]` before the sum, which a filter that shares nothing skips; so Spark keeps it.
+      // Without codegen both share `arr[5]`, cheap or not.
+      val (s, p) = checkFourCells("SELECT i FROM varka_cse_arr WHERE year(d) > 2000 AND " +
+        "year(d) < 2030 AND coalesce(nullif(b, 1) + arr[5], 1) > 0 AND b < 0 AND arr[5] < 10")
+      assert(s.values.forall(raisedWith("INVALID_ARRAY_INDEX")(_)), s)
+      assertNotFused(p((true, false)))
+      assertFused(p((false, false)))
+    } finally {
+      uncacheCseTables()
+    }
+  }
+
+  // varka-session-lint: allow the residual filter's own predicate, which only a session plans,
+  // against Spark's filter in each of the four cells
+  test("a single residual conjunct leaves a common subexpression that only a branch of its OR " +
+      "holds to the rows that reach it") {
+    cacheCseTables()
+    try {
+      // `year(d)` fuses and the OR is the one residual conjunct. Its first branch keeps the row
+      // whose month is 13, so make_date must not run there, with codegen or without.
+      val (s, p) = checkFourCells("SELECT i FROM varka_cse_and_nn WHERE year(d) > 2000 AND " +
+        "(s = 'y' OR make_date(2021, m, 1) > d OR make_date(2021, m, 1) < d0)")
+      assert(s.values.forall(_ == VarkaMaybeThrows.Answered(Seq(Row(1)))), s)
+      p.values.foreach(assertFused)
     } finally {
       uncacheCseTables()
     }
