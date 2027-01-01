@@ -432,9 +432,8 @@ class VarkaEmittedBytesSuite extends SparkFunSuite with VarkaTestWatchdog {
    *
    * And the long division with no mask, `longDivide=HALF_FIRST` (VARKA-699), which moves every row
    * that divides a long by a constant. The defaults take it at 128 bits, two long lanes, and the
-   * other form, `CORRECTED`, at 512. So `CORRECTED` by the magic numbers, which an x86 session
-   * without AVX512DQ reaches there by naming the form, is pinned at 128 bits alone; with the
-   * conversions, level 3 pins it.
+   * other form, `CORRECTED`, at 512. So `CORRECTED` by the magic numbers, which level 2 takes
+   * where the form is named, is pinned at 128 bits alone; with the conversions, level 3 pins it.
    */
   private def pinnedArms: Seq[(String, VarkaEmitOptions => VarkaEmitOptions)] =
     Seq(VarkaEmitOptions.USE_AVX_UNKNOWN, 0, 1, 2, 3).map { level =>
