@@ -269,20 +269,24 @@ directory that none of its lists names; add to no list. New classes are annotate
   suite asks for exactly these `expect sat` beyond the checks of point 2. 838b adds a fourth,
   *range*: `Add(x, y, FAIL) = Add(x, y, WRAP)` under the condition on `x.lo`, `x.hi` in place of
   `x.l`, `x.h`, check 3 `sat`.
-- **three false rules that other engines shipped or came near to** (a), in the same file. Each was
-  tried by hand, `sat` under Z3 5.1.0 and cvc5 1.4.1:
+- **three false rules that other engines shipped or came near to** (a), in the same file:
 
-  | name | false rule | check that is `sat` | an input that shows it |
+  | name | false rule | checks that are `sat` | an input that shows it |
   | :--- | :--- | :--- | :--- |
   | *null-safe* | `a = b OR (a IS NULL AND b IS NULL)` is `NullSafeEqual(a, b)` | 4 | `a` 0, `b` null: null, and not false |
-  | *lost branch* | `CondIf(p, FALSE, CondIf(q, TRUE, FALSE))` is `CondIf(q, TRUE, FALSE)` | 5 | both true: false, and not true |
-  | *moved constant* | `Compare(LT, Add(x, c, FAIL), k)` is `Compare(LT, x, Sub(k, c, WRAP))` | 3 | `x` the greatest int, `c` 1 |
+  | *lost branch* | `CondIf(p, FALSE, CondIf(q, TRUE, FALSE))` is `CondIf(q, TRUE, FALSE)` | 3 and 5 | 3: `p` declines and the right side does not read it; 5: both true: false, and not true |
+  | *moved constant* | `Compare(LT, Add(x, c, FAIL), k)` is `Compare(LT, x, Sub(k, c, WRAP))` | 3 and 5 | 3: `x` the greatest int, `c` 1; 5: `x` 0, `c` 1, `k` the least int, where `k - c` wraps |
 
   They come from DuckDB (bc32073585), Trino (c11c2588f3a) and the neighbour of DuckDB's c2d13c1dc2.
   The first is right at the top of a filter, where null and false both drop the row, and wrong under
   a `NOT` and in a column. So the suites of this milestone give a condition back as an output. The
   three planted faults above have one operation each; these have a condition above a value, two
   conditions, and a check below a comparison. The suite's list of expected `sat` has them too.
+
+  All seven were written out by hand with every one of their checks 2 to 5 and run by
+  `dev/varka_prove.sh --solver both`, together with the rules of `VARKA-840.md` 3.4 and 3.5,
+  `VARKA-847.md` 3.5, `VARKA-849.md` 3.2 and `PLAN.md` 3.8. Each check that a plan names as `sat`
+  is, and each other one is `unsat`: `66 checks, holds` under Z3 5.1.0 and under cvc5 1.4.1.
 - **"a wrapped operand keeps its check"** (b): `context.range` of `a + b`, wrapping, with both
   operands guarded to 0 .. 2e9, is all ints; so is that of its negation. The same sum on the long
   lane has its interval, a long sum of two operands guarded to 0 .. 2^62 is `Unknown`, and a widened
