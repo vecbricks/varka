@@ -150,6 +150,67 @@ takes 385.7 ns a row for a query that compares two `DECIMAL(38, 10)` columns
 7. On Arm no loop has a call left in Java, `REARRANGE` included, and no form wins ADD.
 8. At 256 bits no loop has a call left in Java, and `REARRANGE` is within 1.3 of `SWAP`.
 
+### 6.3 The commands as they stand, and the verdict's table
+
+*Added on 1 January 2027; 6.1 and 6.2 are not changed.* No run of the class exists: no job that
+`benchmark.yml` started on vecbricks/varka or on the fork since 28 December 2026 names it, and the
+class was first committed on the 29th. It is in batch 6 (7ce4e0dafcf, pull request 2652) and **not
+on master**, so until that merges the class is found only with `pr`. After it, leave `pr` out.
+
+    C=org.apache.spark.sql.VarkaTwoWordSpikeBenchmark
+    opts="-XX:CompileCommand=dontinline,$C::loop* -XX:CompileCommand=inline,$C::body*"
+    run() { gh workflow run benchmark.yml -R vecbricks/varka --ref master -f pr=2652 \
+      -f class=VarkaTwoWordSpikeBenchmark -f create-commit=false -f generate-tpcds=false "$@"; }
+    run -f expected-cpu="AMD EPYC 7763" -f extra-java-options="-XX:MaxVectorSize=16 $opts"
+    run -f runner=ubuntu-24.04-arm -f expected-cpu=Neoverse-N2 -f extra-java-options="$opts"
+    run -f expected-cpu="AMD EPYC 7763" -f extra-java-options="$opts"
+
+About 30 minutes each, estimated: the other loops of catalyst took 11 to 39 with their build, and
+the reference is slow at 128 bits. A wrong CPU is rerun an hour later by the server, six attempts in
+all; 3 of 26 draws in the last days of December were a 7763 (`skills/benchmarking.md`).
+
+**The verdict**, from the first run alone. Times are best times in ns a row; `T` is the fastest
+scalar loop of the operation, `S` for ADD and the faster of `S` and `S_BITS` for LT. The ratio is
+`T` over the form's time. W is 1.3 or more, L is 1/1.3 or less, = is between, and a ratio from 1.24
+to 1.37 or from 0.73 to 0.81 is run again first.
+
+| ADD | calls left in Java | bytes a row, most | counts | 4,096 rows | ratio | W = L | 4,194,304 rows | ratio | W = L |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| `T` | | | | | 1 | | | 1 | |
+| `LANE` | | | | | | | | | |
+| `INSERT` | | | | | | | | | |
+| `SWAP` | | | | | | | | | |
+| `BCAST` | | | | | | | | | |
+| `ADJ` | | | | | | | | | |
+| `REARRANGE`, the control | | | no | | | | | | |
+
+| LT | calls left in Java | bytes a row, most | counts | 4,096 rows | ratio | W = L | 4,194,304 rows | ratio | W = L |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| `T` | | | | | 1 | | | 1 | |
+| `LANE` | | | | | | | | | |
+| `INSERT` | | | | | | | | | |
+| `SWAP` | | | | | | | | | |
+| `BCAST` | | | | | | | | | |
+| `ADJ` | | | | | | | | | |
+| `REARRANGE`, the control | | | no | | | | | | |
+
+| step | rule | reading |
+| :--- | :--- | :--- |
+| 0. Is the check sound? | `REARRANGE` shows calls left in Java in both; if not, there is no verdict | |
+| 1. Which forms count? | no such call, and at most one byte a row, in both operations | |
+| 2. The load that wins | of those, the least ADD and LT together at 4,096 rows | |
+| 3a. Worth a row | it has a W at both sizes of one operation and no L | |
+| 3b. The two-lane decline stays | it has an L, or no form counts | |
+| 3c. Level | anything else: a scalar body is the candidate (6.1) | |
+
+The other two runs give no verdict. Arm scores prediction 7 and 256 bits prediction 8; at 256 bits
+`LANE`, `INSERT` and `BCAST` do not exist.
+
+**Row 689's steps with no mask make none of the five forms moot.** A zone step is a subtract, a
+shift and an AND over one word a row, so it loads and stores no pairs. Its runs say something of the
+arithmetic of ADD and LT, which every form shares, and nothing of the load and the store, which is
+what the forms differ in.
+
 ## 7. Sequencing
 
 This plan and the spike in one pull request; the results and section 8 in a second.
