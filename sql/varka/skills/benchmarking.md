@@ -68,10 +68,12 @@ The exception is a claim against a number stored from one CPU: then the run stat
 model in the workflow's `expected-cpu` input, blank by default. On another CPU the job fails before
 the build, at the step "Probe the machine's CPU and vector datapath", with
 `CPU mismatch! Expected '...' but got '...'`. That is not a broken run:
-`.github/workflows/varka-bench-cpu-retry.yml` reruns the failed jobs an hour later, up to six
-attempts of the run in all, and only when the CPU check is the run's only failure. After
-"gave up: attempt 6 of 6 is the cap", dispatch `benchmark.yml` again: the cap counts one run's
-attempts. A pin admits both kinds of 9V74, and the file's class tells which ran. Design:
+`.github/workflows/varka-bench-cpu-retry.yml` reruns the failed jobs, up to six attempts of the
+run in all, and only when the CPU check is the run's only failure. It waits on no machine: short
+sweeps, started by other workflows' completions and a cron, rerun what failed an hour ago or
+more, so a rerun comes an hour after the failure or somewhat later. To rerun one now, dispatch that
+workflow with the `run-id` and `wait-minutes` 0. Once attempt 6 has failed, dispatch
+`benchmark.yml` again: the cap counts one run's attempts. A pin admits both kinds of 9V74, and the file's class tells which ran. Design:
 `plans/m9/VARKA-801.md`, `plans/m8/VARKA-591.md`, `plans/m8/VARKA-599.md`.
 
 **3. Three thresholds, three decisions.** They do not compete:

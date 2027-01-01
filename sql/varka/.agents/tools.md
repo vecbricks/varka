@@ -324,8 +324,9 @@ an idle machine and refuse a busy one.
   is not the CPU asked for. The benchmark workflow's CPU check; `--cpu` prints the CPU's name
   alone, with no JDK. `[java]`
   `dev/varka_datapath.sh --require any --expected-cpu MODEL`
-- `dev/varka_bench_cpu_retry.py`: rerun a benchmark workflow run whose only failures are the
-  CPU check, up to a cap. A workflow's job. `[no JVM]` needs GitHub.
+- `dev/varka_bench_cpu_retry.py`: one sweep that reruns the recent benchmark workflow runs whose
+  only failures are the CPU check, an hour after they failed and up to a cap. It never waits. A
+  workflow's job. `[no JVM]` needs GitHub.
   `dev/varka_bench_cpu_retry.py --selftest`
 - `dev/varka_bench_surface.sh`: the date-surface benchmark on several Spark distributions, one
   after another, with the table that compares them. Long. `[sbt]`
