@@ -758,7 +758,9 @@ final class VarkaNanosCompiler {
       case If _, CaseWhen _, Greatest _, Least _ -> VarkaZonedDeclines.notYet(
           e.nodeName() + " of a nanosecond timestamp", 699);
       case TimeBucket _ -> BETWEEN_MICROS_ORIGIN_REASON;
-      case NanosToTimestamp _ -> VarkaZonedDeclines.notYet("timestamp_nanos of a DECIMAL", 675);
+      case NanosToTimestamp _ -> "timestamp_nanos of a DECIMAL: Spark floors the count, which may "
+          + "have a fraction and pass a BIGINT, and no kernel floors a decimal's two words by a "
+          + "thousand";
       default -> VarkaZonedDeclines.notYet(e.nodeName() + " of a nanosecond timestamp", 675);
     };
   }
