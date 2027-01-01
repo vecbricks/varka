@@ -78,7 +78,13 @@ class VarkaRowConsumersSuite extends VarkaMaybeThrows with VarkaTestWatchdog {
   }
 
   test("collect, limit, a sort, a grouping, a shuffle and a union over the node's rows") {
-    for (rows <- Seq(longs, ints)) {
+    // A union of two Varka projections passes their batches on, and no row node is in its plan. A
+    // range gives rows alone, so beside it the union reads the rows of the other side's node.
+    val rangeLongs = "SELECT id, CAST(id AS DECIMAL(16, 2)), CAST(id AS DECIMAL(38, 4)) " +
+      "FROM range(10)"
+    val rangeInts = "SELECT date_add(DATE'2021-01-01', CAST(id AS INT)), CAST(id AS INT), " +
+      "CAST(id AS INT) FROM range(10)"
+    for ((rows, rowsOnly) <- Seq(longs -> rangeLongs, ints -> rangeInts)) {
       Seq(
         rows,
         s"SELECT * FROM ($rows) ORDER BY c, b, a",
@@ -86,7 +92,7 @@ class VarkaRowConsumersSuite extends VarkaMaybeThrows with VarkaTestWatchdog {
         s"SELECT DISTINCT * FROM ($rows)",
         s"SELECT a, b, c, count(*) FROM ($rows) GROUP BY a, b, c",
         s"SELECT /*+ REPARTITION(3, c) */ * FROM ($rows)",
-        s"($rows) UNION ALL ($rows)").foreach(check)
+        s"($rows) UNION ALL ($rowsOnly)").foreach(check)
     }
   }
 
