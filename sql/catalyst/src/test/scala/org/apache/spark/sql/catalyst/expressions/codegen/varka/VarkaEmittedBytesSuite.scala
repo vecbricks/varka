@@ -426,8 +426,9 @@ class VarkaEmittedBytesSuite extends SparkFunSuite with VarkaTestWatchdog {
    * coverage rows for it; the fuzz shapes hold no math node.
    *
    * And the steps of a time zone kernel with no mask, `zoneStepMask=false`, which a session
-   * reaches through `spark.sql.codegen.varka.emit.zoneStepMask` (VARKA-689). It moves the
-   * coverage rows that turn an instant into a local time or a local time into an instant.
+   * reaches through `spark.sql.codegen.varka.emit.zoneStepMask`, and by default on an x86 host
+   * of two long lanes (VARKA-689). It moves the coverage rows that turn an instant into a local
+   * time or a local time into an instant.
    *
    * And the long division with no mask, `longDivide=HALF_FIRST` (VARKA-699), which only a test
    * reaches. It moves every row that divides a long by a constant.

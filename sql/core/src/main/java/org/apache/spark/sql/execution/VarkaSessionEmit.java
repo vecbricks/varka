@@ -44,7 +44,9 @@ import org.apache.spark.sql.internal.SQLConf;
  * its kernels (VARKA-308). Each emit setting overrides the base options or, unset, leaves them
  * (the families switched off are not an emit setting and are passed beside the options instead):
  * a session that says nothing must not undo a variant a suite drives through the test hook, and a
- * session that sets a value, {@code false} included, must get it. The
+ * session that sets a value, {@code false} included, must get it. One setting differs on an x86
+ * host of two long lanes: unset, {@code zoneStepMask} is false there and is laid over the test
+ * hook's, so a suite that wants the masked steps there sets the configuration. The
  * executors cannot read the session's configuration, so the settings travel with the plan, and a
  * kernel's options are derived from them in one place, {@code VarkaColumnarToRowExec.emitOptions},
  * which the compiler asks at planning and the evaluator asks on the executor: the two must agree,
@@ -93,8 +95,10 @@ import org.apache.spark.sql.internal.SQLConf;
  *        own lane count: the answers are the same, and a deep chain is slower there than on the row
  *        path ({@code VARKA-620.md} 9).
  * @param zoneStepMask whether the steps of a time zone kernel may use a vector mask
- *        ({@code spark.sql.codegen.varka.emit.zoneStepMask}, VARKA-689), null to leave the base
- *        options' setting, on every host. An emit option.
+ *        ({@code spark.sql.codegen.varka.emit.zoneStepMask}, VARKA-689). Unset, the host's answer:
+ *        false where {@link VarkaKernelPlan#twoLaneMasksFallBack(VarkaHostIsa.Reading)} holds,
+ *        whatever the two-lane refusal is set to, since each masked step runs as a Java loop
+ *        there; null, which leaves the base options' setting, on any other host. An emit option.
  */
 public record VarkaSessionEmit(
     int useAVX, @Nullable Boolean exactRefusalStatus, Set<VarkaFamily> familiesOff,
@@ -207,7 +211,8 @@ public record VarkaSessionEmit(
 
   /**
    * The same, with the host given: the level {@link #USE_AVX_FROM_HOST} resolves from it, and so
-   * do the two-lane refusal where the session does not set it and the long vector's width.
+   * do the two-lane refusal and the form of a zone kernel's steps, each where the session does not
+   * set it, and the long vector's width.
    * Unlike {@link #of(SQLConf)} it reads no width from the test hook's options, so the session
    * carries {@code host}'s own; an explicit {@code chainCapLongBits} in a base still wins in
    * {@link #apply}.
@@ -218,7 +223,8 @@ public record VarkaSessionEmit(
 
   /**
    * The same, with this many lanes in the host's preferred long species in place of this JVM's:
-   * a test's way to state the two-lane default for a host its own JVM is not. It reads no width
+   * a test's way to state the two-lane defaults, the refusal's and that of a zone kernel's steps,
+   * for a host its own JVM is not. It reads no width
    * from the test hook's options, as {@link #of(SQLConf, VarkaHostIsa.Reading)} does not.
    */
   static VarkaSessionEmit of(SQLConf conf, VarkaHostIsa.Reading host, int preferredLongLanes) {
@@ -228,8 +234,8 @@ public record VarkaSessionEmit(
   }
 
   /**
-   * The binding itself, with the host's two-lane answer asked only where the session does not
-   * set the refusal.
+   * The binding itself. The host's two-lane answer is the default of two settings, the refusal and
+   * the form of a zone kernel's steps, and setting one leaves the other's default alone.
    */
   private static VarkaSessionEmit bind(SQLConf conf, VarkaHostIsa.Reading host,
       BooleanSupplier twoLaneMasksFallBack, int longBits) {
@@ -243,12 +249,15 @@ public record VarkaSessionEmit(
     Option<Object> twoLane = conf.varkaDeclineTwoLaneConditions();
     Option<Object> contract = conf.varkaMathUlpContract();
     Option<Object> stepMask = conf.varkaEmitZoneStepMask();
+    boolean fallsBack = twoLaneMasksFallBack.getAsBoolean();
+    // Null and not true elsewhere, so that a base with the other form keeps it.
+    Boolean hostStepMask = fallsBack ? Boolean.FALSE : null;
     int level = conf.varkaEmitUseAVX();
     return new VarkaSessionEmit(level == USE_AVX_FROM_HOST ? resolve(host) : level,
         exact.isDefined() ? (Boolean) exact.get() : null, off,
-        twoLane.isDefined() ? (Boolean) twoLane.get() : twoLaneMasksFallBack.getAsBoolean(),
+        twoLane.isDefined() ? (Boolean) twoLane.get() : fallsBack,
         contract.isDefined() ? (Boolean) contract.get() : null, longBits,
-        stepMask.isDefined() ? (Boolean) stepMask.get() : null);
+        stepMask.isDefined() ? (Boolean) stepMask.get() : hostStepMask);
   }
 
   /**

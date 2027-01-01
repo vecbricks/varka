@@ -808,7 +808,8 @@ import com.sun.management.HotSpotDiagnosticMXBean;
  *        {@link #zoneStep} says, or, off, by the sign word of a difference and an AND. C2 lowers no
  *        mask of two 64-bit lanes on x86, where a masked step runs as a Java loop that allocates.
  *        The two answer alike for every batch a caller passes ({@link VarkaBatchArgs#dataOf}).
- *        On by default; {@code VarkaZoneStepBenchmark} times both.
+ *        On by default, and a session on such a host turns it off ({@code VarkaSessionEmit});
+ *        {@code VarkaZoneStepBenchmark} times both.
  */
 public record VarkaEmitOptions(
     int groupBudget,

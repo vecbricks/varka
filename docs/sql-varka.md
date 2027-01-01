@@ -607,8 +607,7 @@ What goes to the row engine:
   saving time, if the tables cannot serve it: an instant or a local time that its kernel reads is
   before 1900 or from 2100 on, or the host compiles no gather, as an Arm host without SVE. The local
   time of a sum is known to 18 hours either way, so its years start that much later and end that
-  much earlier. Where 64-bit masks at two lanes fall back to Java there is no table either, and the
-  limit is two changes. Most zones with daylight saving time change twice in a calendar year; some
+  much earlier. An x86 host whose 64-bit vectors have two lanes has no table either. Most zones with daylight saving time change twice in a calendar year; some
   have had years with more. A batch that holds a change and spans more than a long of microseconds,
   about 292,000 years, goes there too, and a batch with an instant within 18 hours of the ends of
   the range of a long, or a local time within 36. All are counted under `batch-args`, and the last
@@ -664,12 +663,13 @@ What goes to the row engine:
   data is one.
 
 `spark.sql.codegen.varka.family.zone.enabled` switches these kernels off.
-`spark.sql.codegen.varka.emit.zoneStepMask=false` (internal, unset by default) makes the kernels
-that turn an instant into a local time, or a local time into an instant, follow each change of
-offset with no vector mask, which is the form for an x86 host whose 64-bit vectors have two lanes.
-There a kernel then also serves a batch with up to eight changes of offset, where one with masks
-leaves a batch with more than two to the row engine. The expressions that the list above leaves to
-the row engine on such a host stay there with this option too. The answers are the same.
+`spark.sql.codegen.varka.emit.zoneStepMask` (internal) says whether the kernels that turn an instant
+into a local time, or a local time into an instant, follow each change of offset with a vector mask.
+Unset, they do, except on an x86 host whose 64-bit vectors have two lanes, where the JVM compiles no
+such mask and a kernel without one is many times faster. Set to true on such a host, it also leaves
+a batch with more than two changes to the row engine. The expressions that the list above leaves to
+the row engine on such a host stay there with either value, and the answers are the same. The
+*128-bit lanes* column below describes the kernels with a mask, also for these.
 
 ## Expression coverage
 

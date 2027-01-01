@@ -21,13 +21,14 @@ package org.apache.spark.sql.catalyst.expressions.codegen.varka;
  * The emit options a session on a host resolves by default, for the tests and benchmarks that emit
  * with no session. The unknown level of {@link VarkaEmitOptions#DEFAULTS} is not a session's: there
  * a long division by a constant converts to {@code DOUBLE} and back, for which an x86 CPU without
- * AVX512DQ has no instruction.
+ * AVX512DQ has no instruction. Nor is the mask of a zone kernel's steps a session's on an x86 host
+ * of two long lanes, where C2 compiles none.
  */
 public final class VarkaHostOptions {
 
   private VarkaHostOptions() { }
 
-  /** {@link VarkaEmitOptions#DEFAULTS} at the level of a session on this JVM's host. */
+  /** {@link VarkaEmitOptions#DEFAULTS} as a session on this JVM's host resolves them. */
   public static VarkaEmitOptions session() {
     return of(VarkaHostIsa.host());
   }
@@ -36,9 +37,16 @@ public final class VarkaHostOptions {
    * {@link VarkaEmitOptions#DEFAULTS} at the level of a session on {@code host}, as
    * {@code VarkaSessionEmit.resolve} in sql/core chooses it: 2 where the conversions fall back to
    * Java and the long vector is 256 bits or wider, 3 where they are instructions, and unknown
-   * elsewhere. {@code VarkaEvaluatorComponentsSuite} holds the two to one answer.
+   * elsewhere. A zone kernel's steps have no mask where
+   * {@link VarkaKernelPlan#twoLaneMasksFallBack(VarkaHostIsa.Reading)} holds, which reads this
+   * JVM's lanes. {@code VarkaEvaluatorComponentsSuite} holds the two to one answer.
    */
   public static VarkaEmitOptions of(VarkaHostIsa.Reading host) {
+    VarkaEmitOptions options = atLevel(host);
+    return VarkaKernelPlan.twoLaneMasksFallBack(host) ? options.withZoneStepMask(false) : options;
+  }
+
+  private static VarkaEmitOptions atLevel(VarkaHostIsa.Reading host) {
     if (host.conversionsFallBack()) {
       return host.longBits() >= 256
           ? VarkaEmitOptions.DEFAULTS.withUseAVX(2) : VarkaEmitOptions.DEFAULTS;

@@ -30,7 +30,7 @@ the tests and the tool they spell out.
 3. **The counts.** `laneCalls(Zoned, VarkaEmitOptions)` takes the options, so `VarkaEmitBudget`
    needs no edit. A `ToLocal` costs `2 + 2k` calls with the blend, `1 + 2k` with the masked add and
    `2 + 4k` with no mask: 6, 5 and 10 at two steps.
-4. **No host default** (4.2). The conf `spark.sql.codegen.varka.emit.zoneStepMask` is optional, and
+4. **No host default in part a** (4.2; 0.7 adds it). The conf `spark.sql.codegen.varka.emit.zoneStepMask` is optional, and
    unset it leaves the emitter's setting, the masked step, on every host. The benchmark decides
    whether a host's answer comes in (0.6). `VarkaSessionEmit` holds the conf's value as its seventh
    component, `serialVersionUID` 6; its constructor of six arguments stays.
@@ -219,6 +219,46 @@ two masked medians. A *class* is an architecture and a width: x86 at 128, 256 an
    in no class. With no run at 512 bits, which only a CPU with AVX-512 gives, it stays.
 5. In every other case the masked step stays. A tie or two runs that disagree change nothing, and
    no third run is made to break them.
+
+### 0.7 The host's default, a part of its own
+
+Branch `varka-689h-host-default`, written on 1 January 2027. It is the first follow-up of 0.6's
+item 3, and **it waits for that item's two runs**: no run of `VarkaZoneStepBenchmark` exists yet.
+
+**What a query gets without it.** On an x86 host of two long lanes `ToLocal` and the earlier offset
+are admitted, the ladder stops at two steps, and nothing sets `zoneStepMask`. So a batch with one
+or two changes runs the masked kernel, whose steps are Java loops there.
+
+**That kernel is slow, and not slower than the row path where both were timed.** Two runs on an
+Intel Xeon 6975P-C held to 128 bits, over batches with two changes:
+
+| what | with | the masked kernel | the other | of the other |
+| :--- | :--- | ---: | ---: | ---: |
+| `ToLocal` alone, run 53037985247 | `ZoneRules.getOffset` and an add | 30.0 ns, 232 bytes | 14.4 ns | 2.08 |
+| `hour(ts)`, run 52702480839 | Spark's row path | 84 ms | 121 ms | 0.69 |
+
+The first run's file is `results/VARKA-689-table-6975p-c-128bit-results.txt`, and the second's is
+`VarkaTimestampFieldsBaselineBenchmark-jdk25-runner-intel-r-xeon-r-6975p-c-128bit-results.txt`.
+The first row's other arm is a part of what Spark's row path does and not the whole. In the second
+run each field that fused read 1.3 to 2.2 times the row path's rate over such batches: `hour`,
+`minute`, `second`, `dayofweek` and `weekday`. So goal G7 holds there, and a refusal of `ToLocal`
+would lose what those sections gain. The same `hour(ts)` over a year in time order, where most
+batches have no change, took 6.8 ns a row and not 41.8: the steps are what the default can win.
+Other CPUs are not read: on the EPYC 7763 at 128 bits no section of a zone with changes had fused
+when its files were made.
+
+**What it does.** Unset, the conf resolves to false where `VarkaKernelPlan.twoLaneMasksFallBack`
+holds, whatever the refusal of two-lane conditions is set to, and to the emitter's own setting on
+every other host, aarch64 included. So the dispatches of 0.5 need the refusal's property alone once
+this is merged. Three things follow from 4.2 and are meant:
+
+- the test hook's options cannot ask for masks in a session on such a host; the conf can;
+- there each session kernel's key holds `|zoneStepNoMask`, one with no zone node included;
+- the ladder's cap stays, since the local rules have masks until part b.
+
+**What decides it.** Two runs or more of `VarkaZoneStepBenchmark` at 128 bits on x86, by 0.6: a win
+merges this branch with the runs named in its description; a tie or a loss closes it, and the
+masked step stays.
 
 ## 1. What this row is
 

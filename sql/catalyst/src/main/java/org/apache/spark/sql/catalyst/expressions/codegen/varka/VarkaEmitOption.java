@@ -942,8 +942,8 @@ public sealed interface VarkaEmitOption
           VarkaEmitOptions::zoneIndex, Builder::zoneIndex, new ChoiceTag("zoneIndex="),
           Optional.of(VarkaVectorIR.Zoned.class)),
       // A machine choice (689): whether a step has a mask at all. C2 lowers none at two long lanes
-      // on x86, where the step with no mask is the one that is compiled. A session may set it. Its
-      // tag keeps the defaults' rendering empty.
+      // on x86, where the step with no mask is the one that is compiled, and a session there
+      // turns the mask off unless it sets the option. Its tag keeps the defaults' rendering empty.
       new Flag("zoneStepMask", Reason.MACHINE, true,
           VarkaEmitOptions::zoneStepMask, Builder::zoneStepMask,
           new FlagTag("zoneStepNoMask", false), Subject.DEFAULTS,
