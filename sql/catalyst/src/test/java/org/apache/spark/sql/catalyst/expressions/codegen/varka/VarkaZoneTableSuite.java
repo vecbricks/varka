@@ -662,7 +662,11 @@ public final class VarkaZoneTableSuite {
       IntToLongFunction... columns) {
     assumeTrue(VarkaAllocationSampler.supported(), "no per-thread allocation counter");
     var host = VarkaHostIsa.host();
-    assumeFalse(VarkaKernelPlan.twoLaneMasksFallBack(host),
+    // The lanes of the kernel, which lanesOverride may set below the host's. A session has no
+    // such kernel: its lanes are the host's, and its ladder takes no table where they are two.
+    int emitted = Lane.emitLanes(options, Lane.LONG);
+    assumeFalse(VarkaKernelPlan.twoLaneMasksFallBack(host)
+        || (emitted != 0 && VarkaKernelPlan.twoLaneMasksFallBack(host, emitted)),
         "C2 compiles no gather of two lanes on x86");
     assumeFalse(VarkaHostIsa.AARCH64.equals(host.arch()) && host.readable()
         && !VarkaHostIsa.hasFeature(host.features(), "sve"), "C2 compiles no gather without SVE");
