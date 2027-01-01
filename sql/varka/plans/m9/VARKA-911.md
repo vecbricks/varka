@@ -30,8 +30,8 @@ candidate one rounding too high (1,352), the guard's ends let in (4), the guard 
 and at the whole day (16), and the cut to nanoseconds (657,509).
 
 **Python's `repr` and Java's `Double.toString`** both give the shortest decimal that reads back as
-the double and, of those, the nearest; Java's has been exact since JDK 19 (JDK-4511638). Java
-writes at least two digits, so the two differ where one digit is enough: `4.9E-324` and `5e-324`.
+the double and, of those, the nearest; for Java that is the documented rule of JDK 25, which Varka
+runs on. Java writes at least two digits, so the two differ where one digit is enough: `4.9E-324` and `5e-324`.
 In the day that changes the decimal only among the subnormals, which all round to zero; elsewhere
 two decimals of 15 digits or fewer never share a double, so the second digit is a zero.
 
@@ -42,7 +42,7 @@ two decimals of 15 digits or fewer never share a double, so the second digit is 
 The row asked for a guard: take `round(x * 10^6)` where the product is not near a half, and send a
 batch with a value near one to the row path. The product's error and the decimal's distance from
 the double are together under `2^-15` of a microsecond, so that guard is easy to state. It would
-decline most batches of ordinary data, though. By the model, one value in ten with seven decimal
+decline many batches of ordinary data, though. By the model, one value in ten with seven decimal
 digits is on a half, and one `FLOAT` in four, since above 65,536 seconds half of all floats are an
 odd number of 128ths. Even of uniform doubles one in 20,000 is that near, which is about four
 batches of 10,000 rows in ten. So the near-half guard was not built.
@@ -56,8 +56,8 @@ to the nearest double, so that `rd(D) = x`.
 1. `rd` keeps order. If `x < rd(T)` then `D < T`, since `D >= T` would give `x = rd(D) >= rd(T)`.
    In the same way `x > rd(T)` gives `D > T`.
 2. If `x = rd(T)` then `D = T`. `T` is `5 (2m + 1) / 10^7` and `5 (2m + 1) < 10^12`, so `T` has at
-   most 12 digits. `D` is a shortest decimal of `x`, so it has no more digits than `T`, or two. Two different decimals of 15 digits or fewer
-   never round to one double, and both round to `x`.
+   most 12 digits. `D` is a shortest decimal of `x`, so it has no more digits than `T`, or two.
+   Two different decimals of 15 digits or fewer never round to one double, and both round to `x`.
 3. `rd(T)` is one division: `m + 0.5` and `10^6` are doubles, and IEEE division rounds the exact
    quotient once.
 

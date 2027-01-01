@@ -224,13 +224,13 @@ the suite's name in backticks, the word case, and the case's whole name in doubl
 * **When upstream changes it.** Nothing turns red and nothing has to change. Do not put either call
   in a loop over lane groups until every JDK 25 in use has the intrinsic.
 
-## 12. Java prints a double as its shortest decimal (JDK-4511638)
+## 12. Java prints a double as its shortest decimal
 
 * **Upstream.** `java.lang.Double.toString`, and so `java.math.BigDecimal.valueOf(double)`, gives the
   shortest decimal that reads back as the double. Spark's `time_from_seconds` rounds that decimal to
   a microsecond (SPARK-61087).
-* **Version.** Since JDK 19; an earlier JDK could print more digits than it needed.
-* **Issue.** https://bugs.openjdk.org/browse/JDK-4511638
+* **Version.** The documented rule of JDK 25, which Varka runs on.
+* **Issue.** None. The rule is in the documentation of `java.lang.Double.toString`.
 * **Varka depends on it** in `VarkaTimeCompiler` (`timeFromFloatingSeconds`), which never builds the
   decimal: it compares the double with the one nearest to a half microsecond, which is the same
   test because a shortest decimal on that double is the half itself
