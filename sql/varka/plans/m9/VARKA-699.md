@@ -51,7 +51,7 @@ conversions' window guards, which goes to row 878. Part s brings the option `nan
 which 5.17 gives to part q, is row 699's too.
 
 *1 January 2027, after the 128-bit runs:* part m is not built, and of part s only the cast to
-microseconds at 512 bits is to be. 5.13 and 5.19 have the reasons, class by class. `extract(SECOND)`
+microseconds at 512 bits is. 5.13 and 5.19 have the reasons, class by class. `extract(SECOND)`
 declines at two long lanes.
 
 ## 2. The admission check, done
@@ -953,11 +953,11 @@ the row path. If the line is empty, the part is dropped and the outcome says so.
 **Branch:** `varka-699s-scalar` from master after 699m and 662e merged.
 
 3.10, for the classes and widths whose default line names one, read after part m's and row 698's
-verdicts. *One class is to be built, by the outcome below.* **Tests:** the suites of parts d to g with `nanosForm=SCALAR`, and a filter's word written
+verdicts. *One class is built, by the outcome below.* **Tests:** the suites of parts d to g with `nanosForm=SCALAR`, and a filter's word written
 from scalar answers. **Done when** such a class runs inside a kernel and answers as the vector
 kernels do. If no line names one, the part is dropped and the outcome says so.
 
-**The outcome** (1 January 2027). The rule's lines name a scalar body for six classes. One is to be built, the last:
+**The outcome** (1 January 2027). The rule's lines name a scalar body for six classes. One is built, the last:
 
 | class, bits | the plain loop, the vector loop, ns a value | why not |
 | :--- | ---: | :--- |
@@ -966,17 +966,42 @@ kernels do. If no line names one, the part is dropped and the outcome says so.
 | clock, 128 | 1.885, 3.191 for the second | `hour` is a tie, 1.761 and 1.862; `extract(SECOND)` declines (5.14), for its store and not for its arithmetic |
 | truncation, 128 | 1.733, 2.895 | `date_trunc('DAY', nt)` is no slower than the row path: 66.4 and 53.1, with nulls 72.3 and 71.6; over `ts` it declines |
 | chain, 128 | 2.527, 5.449 | no expression here has the class |
-| cast to microseconds, 512 | 0.071, 0.094 | to be built, see below |
+| cast to microseconds, 512 | 0.071, 0.094 | built, see below |
 
 The loops are those of `results/VARKA-662/nanos_representation_costs.tsv`, the sections those of
 `VarkaTimestampNanosFunctionsBaselineBenchmark-jdk25-runner-epyc7763-kernels-128bit-results.txt`.
 
-**The cast to microseconds at 512 bits is to be built.** On 1 January 2027 the owner held to his
-answer of 28 November 2026, a scalar body wherever one wins. It is the one class of this part, for
+**The cast to microseconds at 512 bits is built.** On 1 January 2027 the owner held to his
+answer of 28 November 2026, a scalar body wherever one wins. It is the one class of this part, on
 the branch `varka-699s-scalar-cast`, with the option `nanosForm` cut to what the cast needs. The hand
 loop is 1.32 times as fast, a fortieth of a nanosecond a value, and its two runs' pairs lie between
 1.25 and 1.39, on each side of the band of 1.3. It is a loop over arrays, and no run has timed the
-cast in Varka at 512 bits, so that branch names the run that must confirm a default.
+cast in Varka at 512 bits, so the run named below must confirm the default.
+
+*The option.* `nanosForm` is `PARTS`, the vectors; `SCALAR`, a plain loop over the whole batch, a
+row at a time (`VarkaScalarCopy`); or `AUTO`, which is `SCALAR` at eight long lanes and `PARTS`
+elsewhere. Row 878 adds its forms as further values. No session setting selects it.
+
+*Its scope.* The cast's kernel is a copy of one long column, and a kernel's tree has no SQL type. So
+`unix_micros` of any timestamp, which is the same tree, has the same kernel and takes the same form. A
+kernel with any other output keeps its vectors: a cast to fewer digits also stores the second word.
+The driver writes the validity of such a copy for the whole batch, and a null row's value is
+undefined, so the scalar loop reads no mask.
+
+*The run that decides.* A kernel reads native memory, where the hand loop reads arrays. C2 of JDK 25
+makes vectors of a loop only if it proves that its accesses do not overlap, and for two native
+addresses it cannot (`MemPointer::get_aliasing_with` in HotSpot's sources). So the scalar loop may
+well lose, by as much as the lanes. That is read from the sources and not measured. A query hides the
+difference, as it spends about 8 ns a row, so `VarkaNanosFormBenchmark` times the kernels alone, with
+the loop over arrays and `MemorySegment.copy` beside them. Dispatch it twice:
+
+    gh workflow run benchmark.yml -R vecbricks/varka -f pr=NUMBER \
+      -f class=VarkaNanosFormBenchmark -f expected-cpu="AMD EPYC 9V74"
+
+Both files must come back as `epyc9v74avx512`, since the CPU check admits that model without AVX-512
+too. `AUTO` keeps the scalar form if at 4096 rows the best time of `PARTS` is at least 1.3 times that
+of `SCALAR` in both runs. Otherwise the default goes back to `PARTS`, and the option stays. The
+default is set in a commit of its own, so that going back is that commit dropped.
 
 ### 5.20 Part t: the close
 
@@ -1061,7 +1086,7 @@ nanosecond classes. Of those results, with the kernels in, the class that reads 
 run at 256 bits, and the fields and the casts theirs at 128. The three other forms are row 878's (section 1). Predictions 1, 5 and 6, and 3 for R1, are scored with this row; 2, 4 and the
 rest of 3 with row 878.
 
-*The same day, later:* part m is not built, part s is to be the cast at 512 bits alone (5.13, 5.19), and `extract(SECOND)` of both types
+*The same day, later:* part m is not built, part s is the cast at 512 bits alone (5.13, 5.19), and `extract(SECOND)` of both types
 declines at two long lanes without AVX512DQ (5.14). The three results that lacked are in, from runs
 53084763909 and 53084791833 on an EPYC 7763, one run each; `results/VARKA-668-sections.txt` has every
 section. At 256 bits all 26 sections of the class that reads no zone meet the bar. At 128 bits
