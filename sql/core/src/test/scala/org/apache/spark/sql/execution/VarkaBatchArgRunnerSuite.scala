@@ -767,7 +767,7 @@ class VarkaBatchArgRunnerSuite extends SharedSparkSession with VarkaTestWatchdog
     }
   }
 
-  test("a table that several programs read is written once, and every one of them reads it") {
+  test("every program's table is written once a task, two nodes of one zone included") {
     withTask(ZoneForm.TABLE) { batch =>
       val written = new AtomicInteger()
       val counted: VarkaZoneData.Provider = id =>
@@ -791,9 +791,9 @@ class VarkaBatchArgRunnerSuite extends SharedSparkSession with VarkaTestWatchdog
       val rows = shuffled(spread(tenYears))
       assertServed(evaluator, batch(Seq(rows, rows.reverse)))
       assertServed(evaluator, batch(Seq(withNulls(rows), rows)))
-      assert(evaluator.runner.longArgs.length === 3 * VarkaZoneTable.LONGS)
-      assert(written.get() === 3)
-      // The range of each operand is still looked at by itself.
+      assert(evaluator.runner.longArgs.length === 6 * VarkaZoneTable.LONGS)
+      assert(written.get() === 6)
+      // The range of each operand is looked at by itself.
       assertDeclined(evaluator,
         batch(Seq(rows, rows.updated(7, Some(VarkaZoneTable.LIMIT)))))
     }
@@ -912,8 +912,7 @@ class VarkaBatchArgRunnerSuite extends SharedSparkSession with VarkaTestWatchdog
     val rung = counted.indexOf(1L)
     val programs = VarkaBatchArgs.layout(evaluator.kernel.outputs, evaluator.kernel.numLiterals,
       VarkaMatrix.base.withZoneForm(VarkaZoneLadder.RUNGS.get(rung)))
-    assert(evaluator.runner.longArgs.length ===
-      programs.asScala.map(p => p.first + p.count).max)
+    assert(evaluator.runner.longArgs.length === programs.getLast.first + programs.getLast.count)
     rung
   }
 

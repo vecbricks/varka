@@ -45,10 +45,11 @@ same data in separate memory.
 
 ### 3.2 One table for a zone and a line
 
-`VarkaBatchArgs.layout` keeps one program a node, and under the table form gives the programs of
-one zone and one line, instants or local times, the same `first`. `argsLength` ends at the greatest
-end of a program and not at the last one's. The runner writes a table that two programs share once.
-It is built with the measurement, in a commit of its own that can be taken out by itself.
+`VarkaBatchArgs.layout` keeps one program a node, and under the table form gives the programs of one
+zone and one line, instants or local times, the same `first`. `argsLength` ends at the greatest end
+of a program and not at the last one's. The runner writes a table that two programs share once. It
+is built with the measurement, in a commit of its own that can be taken out by itself. **Taken out
+on 1 January 2027, by the rule of 6.1 (9.5).**
 
 ### 3.3 What is deliberately unchanged
 
@@ -103,8 +104,8 @@ The class, then 3.2, on one branch over `VARKA-691.md`'s; the runs; then the out
 
 ## 9. Outcome
 
-*Both runs of each width are read, 1 January 2027. The rules of 6.1 ask for two changes of code, 9.4
-and 9.5; neither is made here.*
+*Both runs of each width are read, 1 January 2027. The rules of 6.1 ask for two changes of code.
+Each node has its own table again (9.5); the store and the load are planned (9.4).*
 
 `VarkaZoneSharingBenchmark`, its files `VarkaZoneSharingBenchmark-jdk25-runner-*` in
 `sql/catalyst/benchmarks/`. Every row of every kernel was `java.time`'s.
@@ -233,10 +234,20 @@ over such a kernel.
 the option on, twice a width. It is on by default if its median is at most 0.90 of the two groups'
 in every run, which is the rule of 6.1 over the code itself.
 
-### 9.5 The other code the rule asks for: a table for each node
+### 9.5 A table for each node, built on 1 January 2027
 
-Take out `3a3805386c7`, which 3.2 kept apart for this. `git merge-tree` says that its inverse
-applies to this branch without a conflict, over the same five files: `VarkaBatchArgs.layout` and
-`argsLength`, `VarkaEvaluatorBase.writeTables`, `VarkaZoneKernels`, `VarkaZoneTableSuite` and
-`VarkaBatchArgRunnerSuite`. Section 3.2 and the class comment of `VarkaZoneSharingBenchmark`, whose
-arm "one zone" would then time two copies, change with it.
+**The commit `3a3805386c7`, which 3.2 kept apart for this, is taken out**, over its five files.
+`layout` gives every program a place of its own, `argsLength` ends at the last one, and the runner
+writes each table once a task. The emitter is not touched: it reads `Program.first` as before.
+
+- **What moves:** the class of a kernel with two nodes over one zone and line, whose gathers read
+  other constants; and its arguments, longer by 183712 bytes for each such node.
+- **The tests.** `everyNodeHasItsOwnTable` holds the places of six nodes, five of them over two
+  tables, and fails if two share one. In `VarkaBatchArgRunnerSuite` a task over the same six writes
+  six tables and is held to `java.time`. To plant: give the second node the first's place, or write
+  one table too few; the first is caught by both, the second by the runner's.
+- **`VarkaZoneSharingBenchmark` is unchanged.** Its arm "one zone" now reads copies, so that the
+  next run must find the two arms level, and its ratio of four nodes over ten years shows whether
+  the 1.098 belonged to the shared table.
+
+To keep one table stays open as a new decision (9.2), and this commit can be reverted for it.
