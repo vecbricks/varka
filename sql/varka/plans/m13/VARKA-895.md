@@ -43,45 +43,83 @@ one is open, this row stands still, and the book says "off".
 `SERVICE/RUNBOOK.md` and `SERVICE/deploy/`, which holds the machine as text: packages, the two
 users, the two services that start the keeper and the front, their arguments, the proxy, the
 firewall, the AppArmor profile, no swap (so that a kept text is never on the disk), and the setting
-`kernel.core_pattern=core` with `apport` switched off (`VARKA-894.md` 3.4). The front's service
-restarts as the keeper's does: three times in ten minutes, then it stays off. What depends on the
-provider is in one file, and **no name of an account, address of a machine or secret is
-committed**: the runbook says where the person who keeps it has them.
+`kernel.core_pattern=core` with `apport` switched off (`VARKA-894.md` 3.4), and the journal with
+`MaxRetentionSec=30day`, since it keeps by size alone unless told; no other log file has a line of
+ours. The front's service restarts as the keeper's does: three times in ten minutes, then it stays
+off. What depends on the provider is in one file, and **no name of an account, address of a machine
+or secret is committed**: the runbook says where the person who keeps it has them.
 
 - **Nothing in GitHub can deploy.** No key of the provider is a secret of the repository. So
   whoever gets into the repository does not get the machine at once.
-- **The images are built on the machine**, from a named commit. The person downloads the jars that
-  the run of `varka-playground.yml` for this commit uploaded, and copies them to the machine with
-  `SERVICE`. `SERVICE/build_image.sh <commit>` compares their SHA-256 with the ones typed in from
-  the run's log, and builds the service's image and the attack image with Docker alone. It writes
-  down the commit, the base's digest and both images' digests. They are not those of the runner's
+- **The images are built on the machine**, from a named commit. The machine checks out that commit,
+  since the repository is public and the image takes files from `dev` and `BOOK` too. The person
+  downloads the jars that the run of `varka-playground.yml` for this commit uploaded, and copies
+  them there. `SERVICE/build_image.sh <commit>` stops unless the checkout is clean and at that
+  commit and the jars name the same one; it compares their SHA-256 with the ones typed in from the
+  run's log, and builds the service's image and the attack image with Docker alone. It writes down
+  the commit, the base's digest and both images' digests. They are not those of the runner's
   images, as files get new dates; so the machine's own images are the ones that 3.3 tests. *Spark
   is not built there*: that needs sbt and more memory than the machine has. GitHub drops uploads
   after 90 days at most, so the person keeps the jars.
 - **The proxy**, if the owner agrees (question 8): nginx ends https on port 443 and hands requests
   to the front on the loopback address, with the visitor's address in `X-Real-IP`, written over
-  whatever came. It holds 4 connections for an address and 5 seconds to *receive* a request, which
-  the front cannot see behind it. **It waits 65 seconds for the front's answer**, set by name,
-  since its own value is 60; `VARKA-894.md` 3.5 has the order. It opens a new connection to the
-  front for each request, and closes it when the visitor goes, which are its defaults; the front
-  learns from that who has gone. Its access log is off, and its error log takes only what stops the
-  program (`crit`), since the other lines hold addresses.
-- **The cap on traffic** is a quota of the machine's own firewall (`nftables`): after N GB a month
-  sent from port 443, nothing more leaves that port. N is half of what the price includes. The
-  count is saved every five minutes and read back at the start. The person's own way in does not
-  count, so a full quota does not lock them out. With a fixed price and this cap **nothing that a
-  visitor does can add to the bill**, and that meets the rule of 2.8.
+  whatever came. **Every value below is set by name**, since nginx's own are others.
+- **What the proxy holds, and what it cannot.** `client_header_timeout 5s` is for the whole header.
+  `client_body_timeout` is only for the time between two reads, so a body of 4 KB could take hours.
+  So the proxy does not wait for the body: with `proxy_request_buffering off` and
+  `proxy_http_version 1.1` the front gets it as it comes, also one without a length, and measures
+  the 5 seconds itself. The front also counts the connections of an address (`VARKA-894.md` 3.5).
+  `limit_conn` is not used: it counts a connection only when its header is whole, and an IPv6
+  address by all of its bits. Each connection has one request (`keepalive_timeout 0`, no HTTP/2).
+- **Nothing that a visitor typed reaches the disk.** An answer of up to 1 MB holds the text, and
+  nginx writes what does not fit its buffers, 8 of 4 or 8 KB, to a temporary file. So
+  `proxy_max_temp_file_size 0`, and `proxy_buffers 20 64k`, which hold a whole answer, so that a
+  slow reader does not hold the front. `client_max_body_size 4k` with `client_body_buffer_size 8k`
+  is for the question.
+- **It waits 65 seconds for the front's answer**, as its own value is 60; `VARKA-894.md` 3.5 has
+  the order. It opens a new connection to the front for each request (`Connection: close`), and
+  closes it when the visitor goes; the front learns from that who has gone.
+- **It logs nothing.** The access log is off, and the error log goes to `/dev/null`: lines at every
+  level can hold an address, and logs that others have published show a failed start of https at
+  `crit`, with one. That nginx does not run is seen from the service manager.
+- **The firewall** (`nftables`, a table of our own). In: 443 and 80, and the person's way in, which
+  answers the person's own addresses alone; the provider's console is there if those change.
+  Packets to other ports get no answer. An IPv4 address or an IPv6 /64 may have **8 connections
+  open** to 80 and 443 together, in whatever state (`ct count`): this is what holds connections
+  that never send a header. Out: no user but root reaches `169.254.169.254`, so neither the front
+  nor nginx does. Docker's page on Ubuntu says that it does not support rules made by `nft` beside
+  its own. No sandbox has a network, so Docker is told to make none (`iptables` and `ip6tables`
+  off), and 3.3 tests ours after Docker has started.
+- **The certificate** is got over port 80, which certbot's way without a key for the name server
+  needs. Port 80 serves the challenge's folder and refuses everything else. The certificate's own
+  key and certbot's account are then on the machine, which is made new each month and gets a new
+  one.
+- **The cap on traffic** is a quota of the same firewall. It counts **everything that the machine
+  sends**, by IPv4 and IPv6, but for the person's own way in, so a full quota does not lock them
+  out. After N GB in a month nothing more leaves ports 443 and 80. N is half of what the price
+  includes, which leaves room for the machine's own updates. The count is saved every five minutes
+  and read back at the start. A timer sets it to zero on the first of the month, by the month that
+  is saved beside it, so that a machine that was off on that day does it at its start. A machine
+  made new in the middle of a month gets the old one's count. With a fixed price and this cap
+  **nothing that a visitor does can add to the bill**, and that meets the rule of 2.8.
 - **The machine updates itself, its kernel first**, since every sandbox uses that kernel. Ubuntu's
-  `unattended-upgrades` installs the security updates each night; Docker, nginx and certbot come
-  from Ubuntu's packages too, and gVisor from Google's, which is added to its list of sources. If
-  an update asks for a restart, the machine restarts at a fixed hour of the night, which Ubuntu
-  does not do unless told. The weekly images and the monthly machine are no replacement: the same
-  text may bring the same kernel. *Compiler Explorer switches these updates off*, and can: a job
-  looks for new kernels each day, and then all machines are replaced.
+  `unattended-upgrades` installs the security updates each night, nginx's among them, which is in
+  Ubuntu's `main`. Docker and certbot are in `universe`, where nobody promises fixes without a
+  contract. So Docker comes from Docker's own source and gVisor from Google's, and **both are also
+  named in `Origins-Pattern`**: a source that is only added is not updated by itself.
+  `unattended-upgrade --dry-run --debug` shows that they are. Certbot is the snap that its project
+  recommends (question 8); snaps update themselves. If an update asks for a restart, the machine
+  restarts at a fixed hour of the night, which Ubuntu does not do unless told. The weekly images
+  and the monthly machine are no replacement: the same text may bring the same kernel. *Compiler
+  Explorer switches these updates off*, and can: a job looks for new kernels each day, and then all
+  machines are replaced.
 - **A machine that is not updated goes off by itself.** Each hour a timer of the machine
-  (`SERVICE/deploy/stale.sh`) looks: if a restart is owed for more than two days, or the last good
-  update is more than three days old, it stops the keeper, and the page says "off". *The age of the
-  kernel is not shown in public*: it would tell an attacker when to try.
+  (`SERVICE/deploy/stale.sh`) looks: if a restart is owed for more than two days, if the last run
+  of `unattended-upgrades` that ended without an error is more than three days old, or if a newer
+  Docker, gVisor or certbot has been there for three days, it stops the keeper, and the page says
+  "off". It also runs before each start of the keeper, so a restart does not bring back what is
+  stale. The person finds the cause, and starts the keeper by hand. *The age of the kernel is not
+  shown in public*: it would tell an attacker when to try.
 - **The machine holds nothing else**, by 2.8, and is made new from the text every month, which also
   proves that the text is whole. The images are built anew every week.
 - **The second wall** that the owner chose (`VARKA-894.md` section 10, question 1) is switched on
@@ -89,40 +127,52 @@ committed**: the runbook says where the person who keeps it has them.
 
 ### 3.3 The tests again, on the provider
 
-Before any address is known to anybody, with the images that the machine built:
+With the images that the machine built. **Point 1 comes first, on a machine that is thrown away**:
+nginx and the front are not started there, and it holds no certificate, no key, no count of a
+quota. Everything after it is on the machine made anew. An address is no secret even then, since
+Let's Encrypt puts every certificate into public lists with its name. So from point 2 until the
+opening the front runs with `--invite` (3.5).
 
 1. **All attacks of `VARKA-894.md` 5.1**, both runs of each, by `attack_test.py` on the machine
    itself, against `attack_expected.tsv`, and the settings against `sandbox_expected.json`. The
-   second runs take walls away, so this is done on a machine that is thrown away afterwards and
-   made anew from the text.
+   second runs take walls away, and one of them lets a script run as root.
 2. **From outside**, `SERVICE/remote_test.py --address <a>`, from a runner that somebody starts by
-   hand: one question; a second one while the first runs; the 11th in a minute; the 5th connection;
-   a forged `X-Real-IP`; a slow request; a foreign `Origin`; a scan of the machine's ports, where
-   only the one of the endpoint may answer; the days left of the certificate; the headers of the
+   hand: one question; a second one while the first runs; the 11th in a minute; the 5th connection
+   with a whole header and a body that does not end; the 9th that sends nothing; a header that
+   comes byte by byte, a body that does, and one without a length: each ends after 5 seconds; the
+   same over IPv6, if the runner has it; a forged `X-Real-IP`; a foreign `Origin`; a broken start
+   of https; a scan of the machine's ports, IPv4 and IPv6, where 443 and 80 answer and no other;
+   port 80 gives nothing but a challenge; the days left of the certificate; the headers of the
    reply. Then all logs of the machine are searched for the runner's address, also after a broken
-   and a refused request: it is in none.
+   and a refused request: it is in none. And after an answer of 900 KB to a slow reader, nginx's
+   folders for temporary files are empty, and were at every look during it.
 3. **The caps, with a low value.** The requests of a day at 5: the sixth is refused, and the page
-   says "off until tomorrow". The quota of traffic at 10 MB: port 443 falls silent, the page reads
-   "off", the person can still log in, and after a restart of the machine it is silent still. And
-   the provider's price page is read again: nothing but outgoing traffic adds to the price.
+   says "off until tomorrow". The quota of traffic at 10 MB: ports 443 and 80 fall silent, over
+   IPv6 too, the page reads "off", the person can still log in, and after a restart of the machine
+   they are silent still. With the saved month set back by one, they answer after the next start.
+   And the provider's price page is read again: nothing but outgoing traffic adds to the price.
 4. **The switches**: `--off`, and the line of the site; each off and on again, with the seconds
    until the page shows it. And the machine stopped: the page reads "off".
 5. **Killed from outside**: the keeper is stopped, and then killed, while a question runs. Both
    times the sandbox is gone within 30 seconds (`VARKA-894.md` 5.1).
 6. **After a restart of the machine** all services are back without a hand, and a service that was
-   off by `--off` stays off. With the date of the last update set back by four days, it goes off.
+   off by `--off` stays off. With the date of the last update set back by four days, it goes off,
+   and stays off after one more restart. No container of ours is left from before.
 7. **Load**: `load_test.py` of `VARKA-894.md` 5.4, on the machine, through the proxy's door to the
    front.
+8. **Who reaches what**: as the user of the front and of nginx, `169.254.169.254` gives nothing;
+   the journal's setting reads 30 days; the firewall's rules are all there after Docker was
+   restarted.
 
 ### 3.4 What a second pair of eyes reads
 
 The person of question 2 of `VARKA-894.md` gets the threat model, the results of 3.3 and the
 provider's settings read with them: who may enter the account, and that it asks for a second
-factor; what the machine's role may do, and it should be nothing; whether the front can reach
-`169.254.169.254`, and it must not; that `core_pattern` is `core`, also after a restart; that the
-running kernel is the newest installed one; open ports; where logs go and for how long; who gets
-the bills. Each finding is closed or the owner accepts it by name. **An open way out of the sandbox
-cannot be accepted**: then the service stays off.
+factor; what the machine's role may do, and it should be nothing; that point 8 of 3.3 holds; that
+`core_pattern` is `core`, also after a restart; that the running kernel is the newest installed
+one; open ports; where logs go and for how long; who gets the bills. Each finding is closed or the
+owner accepts it by name. **An open way out of the sandbox cannot be accepted**: then the service
+stays off.
 
 ### 3.5 The week with invited readers
 
@@ -133,27 +183,32 @@ it in no other case. It takes a word from behind the `#` and sends it in the fie
 question. The lead copies this one file into the site before the week and removes it after. The
 front starts with `--invite <word>` and answers "off" to a question without it. The address is
 readable in that page; the word is what keeps others out. The owner invites, five to twenty people;
-the three of row 887 may be among them. The word is changed at the end, and thrown away. Each
-evening the person who keeps it reads: questions, the share of `ok`, `fallback`, `refused`,
-`stopped` and `failed`, seconds, traffic.
+the three of row 887 may be among them. Each evening the person who keeps it reads: questions, the
+share of `ok`, `fallback`, `refused`, `stopped` and `failed`, seconds, traffic.
 
 **It opens when** in that week no question ended as `failed` by a fault of ours that is not fixed,
 under 5 in 100 honest ones were `stopped`, the traffic of the week times five is under the quota,
 and the owner says the day. Else another week after the fix.
 
+**On the day it opens, and before 895d is merged, the person starts the front again without
+`--invite`.** Then `remote_test.py --daily --address <a>`, by hand, asks as the public page does,
+without a word, and must get an answer. Without this step every visitor would read "off" behind a
+page that says "on".
+
 ### 3.6 After it is open
 
 `RUNBOOK.md` has one page for each: switch it off; the weekly image; the monthly machine; a mail on
-abuse, and how to shut out an address by one line of nginx; **a fault in the kernel is in the
-news**: off first, then update, restart, 3.3 again, and on; a certificate that ends; a quota that
-is used up; taking it down for good. Each was done once by the person who keeps it, from the text
-alone, before the day.
+abuse, and how to shut out an address by one line of the firewall; **a fault in the kernel is in
+the news**: off first, then update, restart, 3.3 again, and on; a certificate that ends; a quota
+that is used up; taking it down for good. Each was done once by the person who keeps it, from the
+text alone, before the day.
 
 - **A look from outside each day.** `.github/workflows/varka-service-daily.yml` runs
   `remote_test.py --daily`: one question, the days left of the certificate, whether the commit is
   the book's. It fails loudly, and GitHub mails that. It needs no key, since the address is public
-  by then, and does nothing while `BOOK/service.txt` says `off`. Nobody is woken. It comes with
-  895d; its first run is by hand, right after the merge.
+  by then, and the workflow does nothing while `BOOK/service.txt` says `off`. The program itself,
+  with `--address`, always asks. Nobody is woken. `--daily` comes with 895b, since the step of 3.5
+  needs it; the workflow comes with 895d, and its first run is by hand, right after the merge.
 - **A new release of the book and the service move together**: the page shows the service's commit,
   and a sentence if it is another one than the book's.
 - **After three months** the lead brings the counts to the owner: if nobody uses it, it ends
@@ -168,12 +223,12 @@ No kernel, no op count.
 
 | file | part | what |
 |---|---|---|
-| `SERVICE/RUNBOOK.md`, `SERVICE/deploy/` | a | 3.2, 3.6 |
-| `SERVICE/build_image.sh` | a | 3.2 |
-| `SERVICE/remote_test.py` | a | 3.3 |
+| `SERVICE/RUNBOOK.md`, `SERVICE/deploy/`: the proxy, the firewall with its quota, the updates, `stale.sh` | a1 | 3.2, 3.6 |
+| `SERVICE/build_image.sh` | a1 | 3.2 |
+| `SERVICE/remote_test.py` | a2; the word and `--daily` b | 3.3, 3.5 |
 | `SERVICE/front.py`, `dev/varka_book_play.py`, `dev/varka_book.py`, `BOOK/style/typed.js` and their tests | b | 3.5 |
 | section 9 of this file | c | results, without names and addresses |
-| `.github/workflows/varka-service-daily.yml`, `SERVICE/remote_test.py --daily` | d | 3.6 |
+| `.github/workflows/varka-service-daily.yml` | d | 3.6 |
 | `BOOK/service.txt`, `docs/sql-varka.md` | d | the one line; a sentence on the service |
 
 Hand-kept lists: `sql/varka/.agents/tools.md`; `MAP.md`; the docs job for `remote_test.py
@@ -194,8 +249,10 @@ Hand-kept lists: `sql/varka/.agents/tools.md`; `MAP.md`; the docs job for `remot
    is a fault of the text.
 5. After 895d: the book with the service on, by hand, from a phone and with scripts off.
 6. `build_image.sh` with one byte of a jar changed: it stops before it builds.
-7. The proxy's text has the 65 seconds of `limits.json`, and its error log `crit`: a comparison in
-   `remote_test.py --self-test`.
+7. The proxy's text has the 65 seconds of `limits.json` and each value of 3.2 that is set by name:
+   a comparison in `remote_test.py --self-test`.
+8. `remote_test.py --daily` against a front with `--invite` must fail, and against one without must
+   pass, in the same self-test. *This is the step that is easily forgotten on the day.*
 
 ## 6. The measurement
 
@@ -221,25 +278,27 @@ questions; the counts of the week; the traffic of the week, and what it makes in
 
 ## 8. Sequencing
 
-Row 895 waits for 894d and for the owner's seven choices, and its parts b and d for 888, so that
-the book is public first.
+Row 895 waits for 894d, for the owner's seven choices and for the answer to question 8, and its
+parts b and d for 888, so that the book is public first.
 
 **Check again before you start:** (1) the owner's answers, in writing; (2) what 894d's review left
 open; (3) the second wall, and that it runs on this provider; (4) the JDK and the commit of the
-image; (5) that the run of this commit still has its jars; (6) that Docker, nginx and certbot are
-in the part of Ubuntu that gets security updates without a contract. One that is not is taken from
-its publisher, and its source is added as gVisor's is.
+image; (5) that the run of this commit still has its jars; (6) that nginx is still in Ubuntu's
+`main`; (7) that Docker makes no rules of its own with the setting of 3.2, and how `ct count` and
+the quota read on the machine's `nft`.
 
 | part | title and branch | size, counted lines |
 | :--- | :--- | ---: |
-| a | `[VARKA-895] Describe the service's machine and test it from outside`; `varka-895a-deploy`, from `master` | 860 |
-| b | `[VARKA-895] Give invited readers a page that asks the service`; `varka-895b-invited`, from `master` after 895a merged | 250 |
+| a1 | `[VARKA-895] Describe the service's machine as text`; `varka-895a1-deploy`, from `master` | 640 |
+| a2 | `[VARKA-895] Test the service's machine from outside`; `varka-895a2-remote`, from `master` after 895a1 merged | 380 |
+| b | `[VARKA-895] Give invited readers a page that asks the service`; `varka-895b-invited`, from `master` after 895a2 merged | 290 |
 | c | `[VARKA-895] Plan: results of the service's tests and its invited week`; `varka-895c-results`, from `master` after 895b merged | 100 |
-| d | `[VARKA-895] Let visitors type any expression into the public book`; `varka-895d-open`, from `master` after 895c merged | 100 |
+| d | `[VARKA-895] Let visitors type any expression into the public book`; `varka-895d-open`, from `master` after 895c merged | 70 |
 
-- **a** and **b** are an agent's. Then the person who keeps the service runs the commands of 3.3,
-  and after them the week; **c** is the agent's record of both. **d** is merged on the day that the
-  owner named.
+- **a1**, **a2** and **b** are an agent's. Then the person who keeps the service runs the commands
+  of 3.3, and after them the week; **c** is the agent's record of both. **d** is merged on the day
+  that the owner named, after the step of 3.5: the front without `--invite`, and an answer to a
+  question without a word.
 
 ## 9. Outcome
 
@@ -247,7 +306,7 @@ Not started.
 
 ## 10. Questions for the owner: the seven choices of `PLAN.md` 2.8, and one more
 
-Needed before 895a. The offers of 894d come with them.
+Needed before 895a1. The offers of 894d come with them.
 
 1. **Which provider, and in whose name?** (a) *The cheaper of 894d's two machines at a fixed price
    that runs the second wall; the account is yours or your organisation's.* Recommended. (b) A
@@ -272,9 +331,11 @@ Needed before 895a. The offers of 894d come with them.
    this: without both it is not opened.
 7. **The day.** (a) *After the week of 3.5 and after you have read the two reports on security.*
    Recommended. (b) Together with the book: one announcement, and the book then waits.
-8. **May the machine run nginx and certbot?** Both are open source and come as Ubuntu packages;
-   nginx is published by F5, certbot by the Electronic Frontier Foundation. Certbot gets the
-   certificate from Let's Encrypt and renews it. (a) *Yes, both.* Recommended: old, well known, and
-   nginx also holds off slow requests. (b) Caddy: one program for both jobs, also open source, but
-   not in every Ubuntu and less used. (c) Our own front ends https: one program less, but then our
-   small server meets the network directly, and the certificate still needs a tool.
+8. **May the machine run nginx, certbot and Docker, each from where it is kept up to date?** All
+   are open source. nginx is published by F5 and comes as Ubuntu's package. Certbot is published by
+   the Electronic Frontier Foundation, which recommends its snap; it gets the certificate from
+   Let's Encrypt and renews it. Docker comes from the source of Docker, Inc., since Ubuntu's
+   package is in the part without promised fixes. (a) *Yes, all three.* Recommended: old and well
+   known. (b) Caddy: one program for both jobs, also open source, but not in every Ubuntu and less
+   used. (c) Our own front ends https: one program less, but then our small server meets the
+   network directly, and the certificate still needs a tool.
