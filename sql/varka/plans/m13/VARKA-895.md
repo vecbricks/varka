@@ -106,13 +106,14 @@ or secret is committed**: the runbook says where the person who keeps it has the
   `unattended-upgrades` installs the security updates each night, and reads the part `-security` of
   the archive by itself, for `main` and `universe` alike. **nginx, certbot and Docker are Ubuntu's
   packages**, as the owner chose (question 8), and so is containerd; the next point says what that
-  is worth. gVisor's `runsc` is open (`VARKA-894.md` 10, question 3). If it comes from gVisor's own
-  source, that is also named in `Origins-Pattern`, since a source that is only added is not updated
-  by itself, and `unattended-upgrade --dry-run --debug` shows that it is. If an update asks for a
-  restart, the machine restarts at a fixed hour of the night, which Ubuntu does not do unless told.
-  The weekly images and the monthly machine are no replacement: the same text may bring the same
-  kernel. *Compiler Explorer switches these updates off*, and can: a job looks for new kernels each
-  day, and then all machines are replaced.
+  is worth. **gVisor's `runsc` comes from gVisor's own source, and is not updated by itself**: it
+  stays at the release that `SERVICE/gvisor.txt` names, which the attacks have passed, and the
+  person raises it each week with the images (`VARKA-894.md` 3.4.2). So that source is left out of
+  `Origins-Pattern`, and `unattended-upgrade --dry-run --debug` shows that it is. If an update asks
+  for a restart, the machine restarts at a fixed hour of the night, which Ubuntu does not do unless
+  told. The weekly images and the monthly machine are no replacement: the same text may bring the
+  same kernel. *Compiler Explorer switches these updates off*, and can: a job looks for new kernels
+  each day, and then all machines are replaced.
 - **How long Ubuntu mends them.** By its own pages `main` is maintained by Canonical, and a release
   with long support gets security updates there for five years. `universe` is maintained by the
   community, and the pages promise no time for it; Ubuntu Pro, a contract with Canonical, covers
@@ -122,7 +123,7 @@ or secret is committed**: the runbook says where the person who keeps it has the
   | :--- | :--- | :--- |
   | `nginx` 1.28.3, `containerd` 2.2.2, `runc` 1.4.0, the kernel | `main` | five years, to 2031 |
   | `docker.io` 29.1.3, `certbot` 4.0.0 | `universe` | none promised; each had at least one |
-  | `runsc`, a build of 29 July 2024 | `universe` | none promised; none seen |
+  | `runsc`, a build of 29 July 2024, **not used** | `universe` | none promised; none seen |
 
   So the program that builds the sandbox's walls is in the part without a promise, while what runs
   below it, containerd and runc, is in the other. Certbot's page calls such packages those of
@@ -135,13 +136,14 @@ or secret is committed**: the runbook says where the person who keeps it has the
 - **A machine that is not updated goes off by itself.** Each hour a timer of the machine
   (`SERVICE/deploy/stale.sh`) looks: if a restart is owed for more than two days, if the last run
   of `unattended-upgrades` that ended without an error is more than three days old, or if the
-  archive has had a newer nginx, Docker, containerd, runc, gVisor or certbot for three days, it
-  stops the keeper, and the page says "off". It also runs before each start of the keeper, so a
-  restart does not bring back what is stale. The person finds the cause, and starts the keeper by
-  hand. *It cannot see a fix that Ubuntu has not made yet.* So the runbook has one look each week:
-  Docker's and gVisor's own lists of faults against the versions on the machine. A way out of the
-  sandbox that is known and not fixed here means off. *The age of the kernel is not shown in
-  public*: it would tell an attacker when to try.
+  archive has had a newer nginx, Docker, containerd, runc or certbot for three days, or if the
+  pinned gVisor is more than 14 days old, which is one weekly raise left out, it stops the keeper,
+  and the page says "off". It also runs before each start of the keeper, so a restart does not
+  bring back what is stale. The person finds the cause, and starts the keeper by hand. *It cannot
+  see a fix that Ubuntu has not made yet.* So the runbook has one look each week: Docker's and
+  gVisor's own lists of faults against the versions on the machine. A way out of the sandbox that
+  is known and not fixed here means off. *The age of the kernel is not shown in public*: it would
+  tell an attacker when to try.
 - **The machine holds nothing else**, by 2.8, and is made new from the text every month, which also
   proves that the text is whole. The images are built anew every week.
 - **The second wall** that the owner chose (`VARKA-894.md` section 10, question 1) is switched on
@@ -317,8 +319,9 @@ the book is public first.
 open, and the five sentences on what stays unproven; (3) the second wall, and that it runs on this
 provider; (4) the JDK and the commit of the image; (5) that the run of this commit still has its
 jars; (6) where nginx, certbot, Docker, containerd and runc stand in the archive of the release
-that the machine gets, and from where `runsc` comes; (7) that Docker makes no rules of its own with
-the setting of 3.2, and how `ct count` and the quota read on the machine's `nft`.
+that the machine gets, and that `SERVICE/gvisor.txt` names a release of the last 14 days; (7) that
+Docker makes no rules of its own with the setting of 3.2, and how `ct count` and the quota read on
+the machine's `nft`.
 
 | part | title and branch | size, counted lines |
 | :--- | :--- | ---: |
@@ -375,5 +378,6 @@ Needed before 895a1. The offers of 894d come with them. Question 8 is answered; 
    network directly, and the certificate still needs a tool.
    **Answer (1 January 2027): nginx, certbot and Docker, all three from Ubuntu's own archive,
    against the recommendation.** One source, one key and one way of updating. 3.2 says which part
-   of the archive holds each and for how long it is mended. The answer does not name `runsc`:
-   `VARKA-894.md` 10, question 3. Ubuntu Pro is not part of it either.
+   of the archive holds each and for how long it is mended. gVisor's `runsc` is the one exception,
+   by the answer to `VARKA-894.md` 10, question 3: it comes from its own source. Ubuntu Pro is not
+   part of it either.

@@ -250,8 +250,11 @@ has, its SHA-256 and its licence.
   three files. That sheet counts no italics; Literata's italic, which the posts have, is one more,
   and 880c measures it. `fonts.tsv` names the signs beyond Latin that our pages use, arrows say.
 - **A cut font is a changed one** by the licence's own list of questions, and a changed one may not
-  carry a reserved name. So the cut file of Source Sans 3 is named `Varka Sans`, inside the file and
-  in the style, and the licence text beside it says what it was made from.
+  carry a reserved name. So the cut file of Source Sans 3 is named `Varka Sans`, inside the file
+  and in the style, and the licence text beside it says what it was made from.
+- **The lead cuts them once for each version, with `fonttools`** (question 3 of section 10).
+  `fonts.tsv` also names the version of `fonttools` and the command, so that the cut can be made
+  again. A reader, the build and CI do not need it.
 - **Until they are there, and without them, the reader's own fonts stand in**: `font-display: swap`,
   behind each name `Georgia, serif`, `system-ui, sans-serif` or `ui-monospace, monospace`. So a
   build on a reader's machine, which has no such files, looks a little different and is whole.
@@ -407,8 +410,9 @@ Not started.
    Fonts kept in our site: the same look, no request, some files with their licences to keep.
    **Answer (1 January 2027): (c).** The fonts of the posts, chosen from a sheet of four
    candidates: Literata, Source Sans 3 and JetBrains Mono, kept on our own site. 3.6.1.
-3. **May the lead cut the fonts with `fonttools`? Open, needed before 880c.** (a) *Yes, once for
-   each version, on the lead's machine.* It is open source, published on PyPI by the project of
-   that name, and with the package `brotli` it writes WOFF2. Neither the build nor CI needs it. 87
-   KB a reader. Recommended, and assumed here. (b) No: the released files as they are, 502 KB a
-   reader, and Source Sans 3 keeps its name.
+3. **May the lead cut the fonts with `fonttools`?** (a) *Yes, once for each version, on the lead's
+   machine.* It is open source, published on PyPI by the project of that name, and with the package
+   `brotli` it writes WOFF2. Neither the build nor CI needs it. 87 KB a reader. Recommended. (b)
+   No: the released files as they are, 502 KB a reader, and Source Sans 3 keeps its name.
+   **Answer (1 January 2027): (a).** `fonttools` cuts the fonts to the characters that we need, and
+   the cut Source Sans 3 is renamed, as its licence asks (3.6.1).

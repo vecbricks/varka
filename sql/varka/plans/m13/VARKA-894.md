@@ -236,21 +236,36 @@ means the same there. From its source and pages, read on 1 January 2027:
   it cannot hurt `runsc` either, and the keeper does not ask for it.
 - **The filter is used in the newest source, inside gVisor** (`--oci-seccomp`, on by default). That
   default is new: in the release of 29 July 2024, which Ubuntu 26.04 has as its package, the filter
-  is off unless asked for. So the keeper's settings name the flag and the release. The filter is
-  made for 64-bit calls, and a 32-bit one ends its thread.
+  is off unless asked for. So the keeper's settings name the flag. The filter is made for 64-bit
+  calls, and a 32-bit one ends its thread.
 - `io_uring` is off unless asked for. Sockets open in gVisor's own network code, and not in the
   machine's.
 - **The counts hold more.** gVisor's own threads and memory are in the container's group, and so
   are helper processes, which count for `--pids-limit`. So 128 and 2 GB may be too little.
 
+**Where `runsc` comes from, and which.** From gVisor's own apt source, by the owner's answer
+(section 10, question 3). A release comes out on most days, so "the newest" would put a wall on the
+machine that no attack was run against.
+
+- **Pinned.** The source has a part for each release's date, `<yyyymmdd> main`.
+  `SERVICE/gvisor.txt` has two lines: that date, and the SHA-256 of the package. gVisor may still
+  put a later point release under the same date; then the digest differs, and nothing is installed.
+  `SERVICE/gvisor.sh` reads the file, compares and installs, in the workflow and on the machine
+  alike, and says which release runs.
+- **Raised each week.** The Monday run of `varka-playground.yml` takes the newest release and runs
+  the try below and every attack of 5.1 against it, and prints its date and digest. If all end as
+  expected, the two lines are raised by a pull request, and the person installs them with the
+  week's images. If not, the old one stays and the difference is a finding.
+- **A known fault in the pinned release** does not wait for Monday: off, the same run by hand, then
+  on.
+
 **What holds is decided by a try, and early.** The owner agreed to gVisor on 1 January 2027, so
-a1's workflow has a second job with `--runtime runsc`. It uses the `runsc` that question 3 settles,
-and, if the runner lets its own Docker be replaced, Ubuntu's `docker.io`, which the machine will
-have (`VARKA-895.md` 10, 8). Else that pair is first seen in 895's 3.3. It asks `hour(t)`, `sin(x)`
-and one decimal, and compares forms and listings with those of Docker's own runtime on the same
-runner: does the JVM run, does the disassembler, is the width the same, what do threads and memory
-come to. a3 runs every attack there, and `attack_expected.tsv` gets a column for it. **If the try
-fails:**
+a1's workflow has a second job with `--runtime runsc`. It uses the `runsc` named above, and, if the
+runner lets its own Docker be replaced, Ubuntu's `docker.io`, which the machine will have
+(`VARKA-895.md` 10, 8). Else that pair is first seen in 895's 3.3. It asks `hour(t)`, `sin(x)` and
+one decimal, and compares forms and listings with those of Docker's own runtime on the same runner:
+does the JVM run, does the disassembler, is the width the same, what do threads and memory come to.
+a3 runs every attack there, and `attack_expected.tsv` gets a column for it. **If the try fails:**
 
 - *By one of our limits or options*: the value for `runsc` is written beside the other in
   `limits.json` or `sandbox_expected.json`, with its reason.
@@ -338,7 +353,7 @@ provider's name is in any file: what is special to one is row 895's.
 
 | file | part | what |
 |---|---|---|
-| `SERVICE/Dockerfile`, `SERVICE/collect.sh`, `SERVICE/executables.txt`, `SERVICE/keeper.py`, `SERVICE/keeper_messages.json`, `SERVICE/limits.json`, `SERVICE/apparmor/varka-sandbox`, `SERVICE/sandbox_expected.json` | a1 | 3.3, 3.4 |
+| `SERVICE/Dockerfile`, `SERVICE/collect.sh`, `SERVICE/executables.txt`, `SERVICE/gvisor.txt`, `SERVICE/gvisor.sh`, `SERVICE/keeper.py`, `SERVICE/keeper_messages.json`, `SERVICE/limits.json`, `SERVICE/apparmor/varka-sandbox`, `SERVICE/sandbox_expected.json` | a1 | 3.3, 3.4 |
 | `SERVICE/varka-keeper.service`; `--sweep`, the watchdog and the checks at the start in `SERVICE/keeper.py` | a3 | 3.4 |
 | `SERVICE/attack_test.py` | a1, a2, a3 | 5.1: the settings and the messages in a1, the attacks in a2, the keeper's faults and gVisor in a3 |
 | `SERVICE/attack/Attack.java`, `SERVICE/attack/setuid_id.c`, `SERVICE/attack/doors.c`, `SERVICE/attack_expected.tsv` | a2; the column for gVisor a3 | 5.1 |
@@ -563,18 +578,17 @@ it reads, by which the keeper knows a sandbox is warm; (3) the readings of `VARK
 6; (4) Docker on the runner: its version, that AppArmor is on, and the lists of 5.1 against
 Docker's pages on seccomp and AppArmor, read on 1 January 2027. They describe the newest Docker.
 Ubuntu's `docker.io` is 29.1.3 in 26.04, and its filter and profile may lack a family that the
-pages name; (5) the owner's answer to question 3, which a1's second job needs; without it a1 is
-built without that job, and the job comes with a2 or a3; (6) that Docker passes `nr_inodes` on, and
-that 1,024 open files are enough for the jars of the classpath; (7) that Docker's own profile, of
-the version on the runner, still has the line `network,`; (8) the release of gVisor, and its flag
-`--oci-seccomp`.
+pages name; (5) that gVisor's source still has a part for each date; (6) that Docker passes
+`nr_inodes` on, and that 1,024 open files are enough for the jars of the classpath; (7) that
+Docker's own profile, of the version on the runner, still has the line `network,`; (8) the release
+of gVisor, and its flag `--oci-seccomp`.
 
 **The first run.** `varka-playground.yml` starts on a push to a branch `varka-894*` that changes
 `SERVICE` or the workflow. So it runs on 894a1's own branch, before the merge.
 
 | part | title and branch | size, counted lines |
 | :--- | :--- | ---: |
-| a1 | `[VARKA-894] Answer one question in a sandbox that is then thrown away`; `varka-894a1-sandbox`, from `master` | 950 |
+| a1 | `[VARKA-894] Answer one question in a sandbox that is then thrown away`; `varka-894a1-sandbox`, from `master` | 990 |
 | a2 | `[VARKA-894] Attack each wall of the sandbox, with it and without it`; `varka-894a2-attacks`, from `master` after 894a1 merged | 860 |
 | a3 | `[VARKA-894] End every sandbox when its keeper dies, hangs or may not start`; `varka-894a3-keeper`, from `master` after 894a2 merged | 420 |
 | b | `[VARKA-894] Limit and count the questions before they reach a sandbox`; `varka-894b-front`, from `master` after 894a3 merged | 960 |
@@ -611,8 +625,8 @@ Not started.
    a team and a daily watch for new kernels. On 31 December 2026 its settings said that the kernel
    waits for a fix, and closed sockets by hand meanwhile. One person cannot follow that. (c) Only a
    provider's own sandbox for each request: nothing for us to keep, but fewer providers, and the
-   tests of 5.1 depend on what it lets us run. **Answer (1 January 2027): (a).** gVisor, tried
-   first in 894a1.
+   tests of 5.1 depend on what it lets us run.
+   **Answer (1 January 2027): (a).** gVisor, tried first in 894a1.
 2. **Who reviews the security?** (a) *An agent that did not build it and gets this file and the
    code, and then a person of your choice before row 895 opens the service.* Recommended: the first
    costs little and finds the common faults; the second sees what we all overlook. (b) The agent
@@ -620,11 +634,12 @@ Not started.
    the most certain, and the dearest.
    **Answer (1 January 2027): (b), against the recommendation.** A fresh agent, and no person. 5.5
    says what it must attack and what stays unproven.
-3. **Where does gVisor's `runsc` come from? Open, needed before 894a1.** The answer to
-   `VARKA-895.md` 10, question 8, takes nginx, certbot and Docker from Ubuntu's archive and does
-   not name this fourth program. (a) *gVisor's own apt source*, which its page calls the preferred
-   way. Always the newest, with the filter on by itself; one source that is not Ubuntu's, with its
-   key, on the machine. Recommended. (b) Ubuntu's own package `runsc`, in `universe`: the same rule
-   for all four. But in Ubuntu 26.04 it is a build of 29 July 2024, and no later one was in the
-   archive on 1 January 2027: the wall against a fault in the kernel would itself lack two years of
-   fixes.
+3. **Where does gVisor's `runsc` come from?** The answer to `VARKA-895.md` 10, question 8, takes
+   nginx, certbot and Docker from Ubuntu's archive and does not name this fourth program. (a)
+   *gVisor's own apt source*, which its page calls the preferred way. Always the newest, with the
+   filter on by itself; one source that is not Ubuntu's, with its key, on the machine. Recommended.
+   (b) Ubuntu's own package `runsc`, in `universe`: the same rule for all four. But in Ubuntu 26.04
+   it is a build of 29 July 2024, and no later one was in the archive on 1 January 2027: the wall
+   against a fault in the kernel would itself lack two years of fixes.
+   **Answer (1 January 2027): (a).** gVisor's own source. 3.4.2 says how its version is pinned and
+   raised.

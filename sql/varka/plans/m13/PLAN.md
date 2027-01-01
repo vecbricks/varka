@@ -423,9 +423,9 @@ on 1 January 2027; no part is over 1,000. Which row shows which goal is the tabl
 | L 891 | 8 | 6,500 | 880; milestone 11; row 653, parts B and E |
 | M 892 | 4 | 1,700 | 883a, 891e; 892a also the owner's word on G8 |
 | N 893 | 3 | 2,100 | 880; milestone 11; part c: 881a |
-| O 894 | 6 | 4,270 | 886c; parts a1, a2 and a3 only 886b; the try of gVisor in a1: where `runsc` comes from |
+| O 894 | 6 | 4,310 | 886c; parts a1, a2 and a3 only 886b |
 | P 895 | 5 | 1,480 | 894d and the owner's seven choices; parts b and d: 888 |
-| **all** | **62** | **37,910** | |
+| **all** | **62** | **37,950** | |
 
 ## 4. Risks
 
@@ -506,7 +506,9 @@ Asked on 1 January 2027.
 | Is the interpreter worth its keep? | 890, 10 | built if the set uses 35 kinds of nodes or fewer |
 | May G8 say "seen to fail" in two ways? | 892, 10.1 | yes: a planted fault counts for a rule that already holds |
 | Does every later change go spec first? | 892, 10.2 | only one that adds or changes a promise |
+| May the lead cut the fonts to the letters we need with `fonttools`? | 880, 10.3 | yes; the cut Source Sans 3 is renamed, as its licence asks |
 | Is a plain container enough? | 894, 10.1 | no: gVisor, tried first in 894a1 |
+| Where does gVisor's `runsc` come from? | 894, 10.3 | gVisor's own source, pinned to a release and raised each week |
 | Who reviews the security? | 894, 10.2 | **a fresh agent only, no person**, against the recommendation |
 | May the machine run nginx, certbot and Docker? | 895, 10.8 | yes, **all three from Ubuntu's own archive**, against the recommendation |
 
@@ -515,9 +517,7 @@ Asked on 1 January 2027.
 | question | where | needed before | recommended |
 | :--- | :--- | :--- | :--- |
 | Which drawing style has the book? | 880, 10.1 | 880c goes on | straight lines, seen on a sheet with two candidates |
-| May the lead cut the fonts to the letters we need with `fonttools`? | 880, 10.3 | 880c | yes: 87 KB a reader in place of 502 |
 | Which of two maps? | 884, 3.2 | 884a goes on | none yet: seen on a sheet |
 | Who are the three readers? | 887, 10.1 | a month before 887b | three people whom the owner knows from Spark |
 | Whose key pays for the questions to a model, and up to what? | 887, 10.2 | 887b | a new key for this alone, with a limit, deleted afterwards |
-| Where does gVisor's `runsc` come from? | 894, 10.3 | 894a1 | gVisor's own source; Ubuntu's package is a build of July 2024 |
 | The seven choices of 2.8 | 895, 10 | 895a1 | there, one by one |
