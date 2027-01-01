@@ -350,7 +350,7 @@ One row per section of Spark's function registry, and per family of the operator
 | :--- | ---: | ---: | ---: | ---: | :--- | :--- |
 | conditional | 11 | 10 | 11 | 1 | float, dec | 348, 359, 778 |
 | predicate | 16 | 15 | 16 | 1 | bool, dec, ntz_ns, ltz_ns | 329, 341, 348, 359, 497, 656, 699 |
-| math | 62 | 44 | 59 | 9 | bool, byte, short, int, bigint, float, double, dec, time, ym, dt | 30, 95, 103, 104, 329, 330, 341, 342, 344, 346, 348, 349, 351, 359, 361, 362, 363, 577, 656, 699 |
+| math | 62 | 44 | 59 | 9 | bool, byte, short, int, bigint, float, double, dec, time, ym, dt | 30, 95, 103, 104, 329, 330, 341, 342, 344, 346, 348, 349, 351, 359, 361, 362, 363, 577, 656, 699, 913 |
 | bitwise | 13 | 13 | 13 | 0 |  |  |
 | datetime | 58 | 45 | 55 | 1 | byte, short, int, bigint, dec, ltz, ntz_ns, ltz_ns | 103, 339, 340, 351, 664, 667, 668, 670, 673, 675, 911 |
 | hash | 2 | 0 | 2 | 2 | dec | 337, 359, 368, 667, 699 |
