@@ -7,7 +7,8 @@ instructions, generated while the query runs, inside the JVM. There is no native
 * **Much faster on real expressions.** About 10 times faster than Spark 4.3.0 on chains of date
   functions, and 28 times on chains of `TIME` functions.
 * **The same answers.** Rows, nulls and errors are the ones Spark gives.
-* **Safe to switch on.** One setting turns it on. Whatever Varka cannot compute, Spark computes.
+* **Safe to switch on.** One setting turns Varka on, and another caches tables in the Arrow format it
+  reads. Whatever Varka cannot compute, Spark computes.
 
 [Results](#results) | [Quick start](#quick-start) | [What it covers](#what-it-covers) |
 [How it works](#how-it-works) | [How it is checked](#how-varka-is-checked) | [Roadmap](#roadmap) |
@@ -23,11 +24,11 @@ Nanoseconds for each row, on one core, over tables cached in memory. Lower is be
 
 | What runs | Spark 4.3.0 | Varka | Faster |
 | :--- | ---: | ---: | ---: |
-| `datediff(add_months(last_day(date_add(d, i)), i) + ymy, last_day(d + ym))` | 109.9 | 7.6 | **14.5x** |
-| `dayofweek(add_months(last_day(date_add(d, i)), i) + ymy)` | 82.0 | 7.2 | **11.3x** |
+| `datediff(add_months(last_day(date_add(d, i)), i) + ymy, last_day(d + ym))` | 109.6 | 7.6 | **14.5x** |
+| `dayofweek(add_months(last_day(date_add(d, i)), i) + ymy)` | 82.2 | 7.2 | **11.3x** |
 | `year(add_months(last_day(date_add(d, i)), i) + ymy)` | 69.9 | 7.4 | **9.4x** |
-| `time_diff('HOUR', time_trunc('MINUTE', t + dt) + dt2, time_trunc('SECOND', time_trunc('MINUTE', t2) + dt2))` | 133.3 | 4.0 | **33.1x** |
-| `minute(least(time_trunc('MINUTE', t + dt), time_trunc('SECOND', t2) + dt2))` | 102.0 | 4.2 | **24.3x** |
+| `time_diff('HOUR', time_trunc('MINUTE', t + dt) + dt2, time_trunc('SECOND', time_trunc('MINUTE', t2) + dt2))` | 133.4 | 4.0 | **33.1x** |
+| `minute(least(time_trunc('MINUTE', t + dt), time_trunc('SECOND', t2) + dt2))` | 101.9 | 4.2 | **24.3x** |
 | `acos(u)` | 30.6 | 4.0 | **7.7x** |
 | `sin(x)` | 23.5 | 6.0 | **3.9x** |
 | `exp(x)` | 30.0 | 11.0 | **2.7x** |
@@ -39,13 +40,16 @@ bit. On an older server with 256-bit vectors, an AMD EPYC 7763, the same three a
 
 **Timestamps in the time zone of Los Angeles**, one year of values in no order. These compare Varka
 with Spark's own row-by-row code in the same build, with Varka switched off. The functions were
-measured on different 512-bit machines, so compare the numbers within a row, not between rows:
+measured on different 512-bit machines, so compare the numbers within a row, not between rows. `ts` and
+`ts2` are timestamps, `ntz` is a timestamp without a time zone, `d` a date, and `k` a number of days from
+-12 to 12:
 
 | What runs | Spark's code | Varka | Faster | Machine |
 | :--- | ---: | ---: | ---: | :--- |
 | `hour(ts)` | 62.1 | 5.6 | **11x** | Intel Xeon 6975P-C |
 | `dayofweek(ts)` | 91.5 | 5.4 | **17x** | Intel Xeon 6975P-C |
 | `CAST(ts AS DATE)` | 70.5 | 5.5 | **13x** | AMD EPYC 9V45 |
+| `CAST(ts AS DATE)`, ten years in no order | 74.6 | 6.9 | **11x** | Intel Xeon 6975P-C |
 | `date_trunc('DAY', ts)` | 55.9 | 5.6 | **10x** | AMD EPYC 9V45 |
 | `datediff(ts, ts2)` | 108.8 | 5.1 | **21x** | AMD EPYC 9V45 |
 | `CAST(ntz AS TIMESTAMP)` | 112.5 | 5.8 | **19x** | AMD EPYC 9V74 |
@@ -54,8 +58,9 @@ measured on different 512-bit machines, so compare the numbers within a row, not
 
 Each number is one run on a machine hosted by GitHub, and comes from a committed file: the chains and
 the math from [`sql/varka/bench/benchmarks/`](sql/varka/bench/benchmarks), the timestamps from the
-`VarkaTimestamp*BaselineBenchmark` files in [`sql/core/benchmarks/`](sql/core/benchmarks). More tables,
-the cases Varka loses and how to run it all yourself are in
+`VarkaTimestamp*BaselineBenchmark` files in [`sql/core/benchmarks/`](sql/core/benchmarks), and the ten
+years from `VARKA-686-table-casts-6975p-c-results.txt` in `sql/varka/plans/m9/results/`. More tables,
+the chains Varka loses and how to run them yourself are in
 [`sql/varka/BENCHMARKS.md`](sql/varka/BENCHMARKS.md).
 
 ### When to expect less
@@ -67,16 +72,20 @@ the cases Varka loses and how to run it all yourself are in
   directly is the theme of milestone 12.
 * **Very cheap work whose rows go back to Spark.** Handing a row over costs about 25 ns. A light
   filter under an operator that Spark runs can end up slower than in Spark alone.
+* **Going from local time to UTC over many years.** Casts to `TIMESTAMP` over ten years in no order, and
+  adding up to 1,000 days to a timestamp, gained only 1.1 to 1.2 times when last measured.
 * **Older processors.** The widest gains need AVX-512. Some timestamp functions stay in Spark's code
   on machines with shorter vectors.
 
 ## Quick start
 
-You need JDK 25. Build Spark, then start it with Varka and its Arrow cache switched on:
+You need JDK 25. Build Spark, then start it with Varka and its Arrow cache switched on. The engine's jar
+is not part of the built Spark yet, so it goes on the class path by hand:
 
 ```bash
 ./build/mvn -DskipTests clean package
 ./bin/spark-shell \
+  --driver-class-path "$(ls $PWD/sql/varka/engine/target/varka-engine-*.jar | grep -v tests | head -1)" \
   --conf spark.sql.codegen.varka.enabled=true \
   --conf spark.sql.cache.serializer=org.apache.spark.sql.execution.columnar.ArrowCachedBatchSerializer
 ```
@@ -92,8 +101,10 @@ q.collect()          // now Varka computes it
 println(q.queryExecution.executedPlan.treeString)   // look for a Varka*Exec node
 ```
 
-The node's metrics say who did the work: `numVarkaBatches` counts the batches Varka computed, and
-`numWarmupBatches` those that Spark computed while the new loop was being compiled.
+The plan shows a Varka node even when Spark did the work, so look at the node's metrics in the Spark UI:
+`numVarkaBatches` counts the batches Varka computed and must be above zero. `numWarmupBatches` counts
+those that Spark computed while the new loop was being compiled. If Varka computed none, the log says
+why; a `ClassNotFoundException` there means that the engine's jar is missing.
 
 ## What it covers
 
@@ -110,6 +121,9 @@ computes, out of those that could run in vector code for that type:
 | `TIMESTAMP_NTZ` with nanoseconds | 63 of 66 | `DOUBLE` | 87 of 101 |
 | year-month interval | 53 of 54 | `DECIMAL` | 30 of 72 |
 | day-time interval | 51 of 56 | `BOOLEAN` | 32 of 40 |
+
+Spark itself keeps two of these types switched off: `TIME` needs `spark.sql.timeType.enabled=true`, and
+the timestamps with nanoseconds, a preview in Spark, need `spark.sql.timestampNanosTypes.enabled=true`.
 
 Together that is **973 of 1,129** pairs of a function and a type. Strings, arrays, maps and structs
 are not covered, and of the aggregates only a plain `COUNT(*)` over a filter is. To look up one

@@ -3,7 +3,7 @@
 The short table of results is in the [`README.md`](../../README.md). This page holds the long form:
 every comparison with stock Spark, the rows where Varka loses, what limits the gain, and how to run
 the benchmarks yourself. [`HARDWARE.md`](HARDWARE.md) describes the machines. The timestamp results
-of December 2026 are not here; the README names their files.
+of December 2026 are not here; the README has the main ones and names their files.
 
 Two questions, and they have different answers. **How much faster is a query
 that does real arithmetic?** About **10x**. **How much faster is a single date

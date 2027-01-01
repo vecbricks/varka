@@ -63,7 +63,7 @@ each, and that list only shrinks. It is a step of the gate.
 
 **A comparison with stock Spark is with its newest feature release.** A new release is
 switched by a row of the milestone in flight: the workflows' `STOCK_VERSION`, the comparisons
-re-measured on the runners, the README requoted from the new files, and the old release's files
+re-measured on the runners, the README and `BENCHMARKS.md` requoted from the new files, and the old release's files
 kept as the record (a README line that still quotes the old release says so on purpose). A row
 planned before the switch and not yet run measures against the new release. Row 552 switched
 the chains from 4.2.0 to 4.3.0 (`plans/m8/VARKA-552.md`).

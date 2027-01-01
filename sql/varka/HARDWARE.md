@@ -39,7 +39,7 @@ provenance lines, so a number in a results file can be looked up here.
 | Arm Neoverse N2 | GitHub-hosted `ubuntu-24.04-arm` runner | `asimd sve sve2` | `UseSVE=2`, `MaxVectorSize=16` | not measured | - | - | `VARKA-153.md` section 6 (the width census, not the datapath probe) |
 | Arm Neoverse V3 | the same `ubuntu-24.04-arm` runner, drawn beside the N2 since December 2026 | `sve2`; the rest not read | `UseSVE=2`, `MaxVectorSize=16` | not measured | - | - | matrix run 52783554114 of the fork, three of nine Arm bins |
 
-The laptop's 512:256 ratio of 1.14 is the number behind the README's remark
+The laptop's 512:256 ratio of 1.14 is the number behind the remark in `BENCHMARKS.md`
 that this machine's AVX-512 is 256 bits wide; the one runner class that reads
 about 2 is the Zen 5 EPYC, which is why the full-width surface numbers wait for
 it (`VARKA-62.md` section 11).
