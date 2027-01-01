@@ -167,9 +167,11 @@ object VarkaSparkFuzz {
   private[execution] val AtOneDay: Map[String, String] = Map(
     "CAST(t AS TIMESTAMP_NTZ)" -> "make_timestamp_ntz(DATE'2021-07-01', t)",
     "CAST(t AS TIMESTAMP)" -> "make_timestamp(DATE'2021-07-01', t)") ++
-    // No function makes a nanosecond timestamp of a date and a time: what the day does not enter.
-    (for (kind <- Seq("NTZ", "LTZ"); p <- 7 to 9) yield s"CAST(t9 AS TIMESTAMP_$kind($p))" ->
-      s"CAST(CAST(t9 AS TIMESTAMP_$kind($p)) AS TIME(9))")
+    // No function makes a nanosecond timestamp of a date and a time: the time to its microsecond.
+    // `VarkaCoverageDifferentialSuite` holds the casts themselves to the row engine.
+    (for ((kind, make) <- Seq("NTZ" -> "make_timestamp_ntz", "LTZ" -> "make_timestamp");
+        p <- 7 to 9) yield s"CAST(t9 AS TIMESTAMP_$kind($p))" ->
+      s"CAST($make(DATE'2021-07-01', CAST(t9 AS TIME(6))) AS TIMESTAMP_$kind($p))")
 
   /**
    * The coverage table's rows, with those of [[AtOneDay]] over their one day: every column the
