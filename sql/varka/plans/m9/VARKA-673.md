@@ -128,5 +128,6 @@ as they did before.
 long division still had its mask there. The date fields run at 1.4x to 3.5x the row path over a
 `TIMESTAMP_LTZ(9)`. Slower than it are `extract(SECOND)` of both types, which now declines
 (`VARKA-699.md` 5.14), and `extract(HOUR)` under `+01:00`, 83.8 against 108.4 ns a row and with nulls
-81.6 against 120.1. Since then `HALF_FIRST` and row 879 have changed the clock fields, so a run with
+81.6 against 120.1. The microsecond twin `hour(ntz)` loses too, 61.8 against 67.8 and with nulls
+61.0 against 74.4. Since then `HALF_FIRST` and row 879 have changed the clock fields, so a run with
 them is owed.
