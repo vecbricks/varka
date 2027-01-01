@@ -1,8 +1,9 @@
 # Varka Milestone 14 Plan: reading text into typed columns
 
 *Opened 1 January 2027, while milestone 9 runs. The owner gave parsing a milestone of its own that
-day and its number, the next free one. No row starts before milestone 12 closes, unless the owner
-answers question 3 otherwise. The rows have letters; they get numbers when the milestone is near.
+day and its number, the next free one. When it starts is not decided. This plan proposes: after
+milestone 13 (question 4), but for the cast half of row A and vechrono's kernels, which may run
+earlier (question 3). The rows have letters; they get numbers when the milestone is near.
 Varka was read at `7ce4e0dafcf`, Apache Spark at its master `31f8d35c3283` of the same day, and
 vechrono at `1565f0ec58dc`. Spark's lines move, so each row counts them again before it starts.*
 
@@ -54,7 +55,8 @@ vechrono before Varka; a default may differ by vector width.
 - **G5. Never slower.** *Done when* no query of row A "loses" against the row path at 512, 256 and
   128 bits, with 0%, 1%, 10% and 100% odd rows, on files that are all quoted, and on long strings.
 - **G6. One load.** *Done when* every parser here reads its bytes through `StringLoadOps` of row
-  820, and a test fails for a second loader.
+  820, and a test fails for a second loader. The search for separators and quotes (3.5) is no load
+  of a value: it reads the block of bytes as it lies.
 - **G7. The post**, with the same files read by other engines. Losses are shown.
 
 If the owner picks JSON too (question 1), G4 holds for JSON's queries and benchmark as well.
@@ -457,6 +459,11 @@ three answers to question 1 are 13,500 lines for (a), which has N and not O and 
 - **N. What does checking skipped values cost?** *Prediction:* half of the gain that Mison reports
   is lost to it. *Stop:* under 2 times Jackson's speed at 512 bits, O and P are not started.
 - **O, P.** As K, with its stop after the second part.
+- **Q. Does the fuzzer find a wrong accept?** Each row first gets a planted fault: a layout accepted
+  that Spark rejects, and a value off by one. *Prediction:* both are found in under 10,000 batches.
+  *Stop:* a row whose planted faults are not found does not merge its kernel.
+- **R. Where does Varka stand on the same files?** *Prediction:* ahead of Spark, and behind the best
+  native engine on CSV. *Stop:* none. If G3 or G4 is missed, the post says so and by how much.
 
 | goal | rows |
 | :--- | :--- |
@@ -564,7 +571,7 @@ All are **open**. The plan goes on with the recommended answer until the owner s
    kernels for dates and timestamps with the missing run at 256 bits. Recommended. Pro: they tell
    whether the milestone is worth its place, and cost milestone 10 nothing but machine time. Con:
    some attention.
-   (b) No, nothing before milestone 12 closes. Pro: full attention on grouping. Con: the order of
+   (b) No, nothing before the milestone opens. Pro: full attention on grouping. Con: the order of
    milestones is then chosen without these numbers.
    (c) Also rows B to D, right after part 820a. Pro: a fast `CAST(s AS DATE)` much earlier, and
    820's load is tested by a second user while it is young. Con: it takes builders and reviews from
