@@ -2159,7 +2159,7 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
         domain = Some(s"unix_date(CAST(ntz AS DATE)) <= ${Int.MaxValue - 7}")),
       Row("add_months(ntz, i)", "the guarded date moved by a column month count",
         domain = Some(s"$ntzFieldDays AND i BETWEEN $minMonths AND $maxMonths")),
-      Row("hour(ntz)", "the microsecond of the day divided; never guarded"),
+      Row("hour(ntz)", "the count as a fraction of a day's turn; never guarded"),
       Row("minute(ntz)"),
       Row("second(ntz)", "the whole second, an int; the fraction of `extract(SECOND ...)` is a " +
         "decimal"),
@@ -2371,9 +2371,10 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
         domain = Some(ltzyFieldDays)),
       Row("timestampadd(YEAR, -1, ltzy)", "as ltzy - INTERVAL '12' MONTH",
         domain = Some(ltzyFieldDays)),
-      // A calendar step and a field or the date of its result: int and long lanes, 23 and 21 deep.
-      Row("hour(ltzy + INTERVAL '1' MONTH)", "the sum, and hour(ltzy) of it; past the chain cap " +
-        "where a long vector has two lanes", domain = Some(ltzyFieldDays)),
+      // A calendar step and a field or the date of its result: int and long lanes, 16 and 21 deep.
+      Row("hour(ltzy + INTERVAL '1' MONTH)", "the sum, and hour(ltzy) of it; under " +
+        "another expression past the chain cap where a long vector has two lanes",
+        domain = Some(ltzyFieldDays)),
       Row("CAST(date_trunc('MONTH', ltzy) AS DATE)", "the cut, and the local date of it; past " +
         "the chain cap where a long vector has two lanes", domain = Some(ltzyFieldDays)),
       // A unit under a day is added to the instant in every zone: the TIMESTAMP_NTZ kernel.
@@ -4591,9 +4592,10 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
       "the guard of DATE to NTZ admits exactly the days multiplyExact converts"),
     // The time of day of an NTZ count (VARKA-340): the remainder of the floor division, proven
     // for every long beside the quotient; the divisions of the nanosecond are the TIME rows'.
-    "hour(ntz)" -> Proved("long_divide.smt2"),
-    "minute(ntz)" -> Proved("long_divide.smt2"),
-    "second(ntz)" -> Proved("long_divide.smt2"),
+    // Its hour, minute and second are fractions of a turn (VARKA-879).
+    "hour(ntz)" -> Proved("clock_turns.smt2"),
+    "minute(ntz)" -> Proved("clock_turns.smt2"),
+    "second(ntz)" -> Proved("clock_turns.smt2"),
     "CAST(ntz AS TIME(6))" -> Proved("long_divide.smt2"),
     "CAST(ntz AS TIME(3))" -> Proved("long_divide.smt2"),
     "CAST(ntz AS TIME(0))" -> Proved("long_divide.smt2"),
@@ -4629,8 +4631,8 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
     "t - t2" -> Refined("t - t2"),
     "hour(t)" -> Refined("hour(t), minute(t)"),
     "hour(t) + 1" -> Refined("hour(t), minute(t)", "a + b"),
-    "minute(t2)" -> Refined("hour(t), minute(t)"),
-    "second(t)" -> Refined("second(t)"),
+    "minute(t2)" -> Proved("clock_turns.smt2"),
+    "second(t)" -> Proved("clock_turns.smt2"),
     // The decimal store's producers (VARKA-157): divisions long_divide.smt2 proves, and the
     // fraction's double round trip swept over every (s, g) of a precision.
     "time_to_seconds(t)" -> Proved("long_divide.smt2"),

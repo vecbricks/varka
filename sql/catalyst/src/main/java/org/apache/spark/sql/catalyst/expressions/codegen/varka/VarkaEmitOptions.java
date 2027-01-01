@@ -781,7 +781,8 @@ import com.sun.management.HotSpotDiagnosticMXBean;
  *        minute and second of a {@code TIME}, as a fraction of a turn
  *        ({@link VarkaDivisionNodes.ClockField}), or, off, as divisions by constants and a
  *        remainder. The answers are the same. The first has no mask, no division and no conversion
- *        of a long, at any width; {@code VARKA-879.md} 4 says by which runs it is the default
+ *        of a long, at any width. True, the default, is provisional until the runs that
+ *        {@code VARKA-879.md} 4 names
  * @param mathPortSin whether the compiler builds {@code sin} as Intel's port,
  *        {@code VarkaMathPort.sin}: {@code s_sin.S}'s sequence as IR nodes, the lanes at or above
  *        90112, NaN and the infinities finished by the per-lane call (VARKA-774). {@code
@@ -1403,7 +1404,7 @@ public record VarkaEmitOptions(
       .tableLookup(TableLookupForm.AUTO)
       .longDivide(LongDivide.AUTO)
       .checkedIntMultiply(CheckedIntMultiply.HALVES)
-      .clockTurns(false)
+      .clockTurns(true)
       .mathPortSin(true)
       .mathPortCos(true)
       .zoneForm(ZoneForm.LADDER)
