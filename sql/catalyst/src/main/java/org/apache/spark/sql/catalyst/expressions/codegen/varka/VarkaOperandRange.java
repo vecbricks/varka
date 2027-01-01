@@ -113,6 +113,8 @@ public final class VarkaOperandRange {
     YEARS_DAYS,
     /** Two constants, the least value and the greatest. */
     SPAN,
+    /** The part of the range between two constants, or all between them where there is none. */
+    HOLD,
     /** A field of the clock, whatever the count: from 0 to one less than the number. */
     CLOCK,
     /** The hull of two operands, or their greater ends where neither is null. */
@@ -269,6 +271,7 @@ public final class VarkaOperandRange {
           lo[top] = consts[a];
           hi[top++] = consts[a + 1];
         }
+        case HOLD -> hold(top - 1, consts[a], consts[a + 1]);
         case NONE -> empty(top++);
         case ADD -> add(--top);
         case SUB -> subtract(--top);
@@ -567,6 +570,16 @@ public final class VarkaOperandRange {
     return LocalDate.ofEpochDay(toInt(day)).plusMonths(toInt(months)).toEpochDay();
   }
 
+  /** Live values that are all outside are null or decline the batch, so any range holds them. */
+  private void hold(int at, long least, long most) {
+    if (isEmpty(at)) {
+      return;
+    }
+    boolean outside = hi[at] < least || lo[at] > most;
+    lo[at] = outside ? least : Math.max(lo[at], least);
+    hi[at] = outside ? most : Math.min(hi[at], most);
+  }
+
   /**
    * A date of a year is from its first day to its last, whatever the month and the day. {@code
    * MakeDate} declines a batch with a live year outside its limits, so a batch it answers has its
@@ -739,13 +752,17 @@ public final class VarkaOperandRange {
           ? walk(w.child(), out) : nameOf(node);
       case NarrowLane n -> lane == LaneType.INT && n.child().laneType() == LaneType.LONG
           ? then(walk(n.child(), out), out, Op.FIT_INT) : nameOf(node);
-      // The guard's own ends, so the child, a DECIMAL column among them, needs no rule and its
-      // columns are not measured.
+      // Inside the guard's own ends, which serve alone for a child with no rule, a DECIMAL column.
       case GuardedRange g when holdsPartOfDay(g) -> {
+        boolean ruled = supports(g.child());
+        String name = ruled ? walk(g.child(), out) : null;
         int at = out.consts.size();
         out.consts.add(g.lo());
         out.consts.add(g.hi());
-        yield maybeNull(out.emit(Op.SPAN, at, 1), out);
+        if (name == null) {
+          name = ruled ? out.emit(Op.HOLD, at, 0) : out.emit(Op.SPAN, at, 1);
+        }
+        yield ruled && g.mode() != Overflow.NULL ? name : maybeNull(name, out);
       }
       // The child's interval holds the value whatever the guard does with a value outside.
       case GuardedRange g -> {
@@ -863,9 +880,9 @@ public final class VarkaOperandRange {
 
   /**
    * Whether {@code g} holds its child to a count from zero to at most the microseconds of a day,
-   * as the hour, the minute and the seconds of {@code make_timestamp} are held. Such ends are as
-   * good as the child's own range, which would be measured over its columns in every batch. The
-   * ends of a wider guard are not: those of a date's guard span a long of microseconds.
+   * as the hour, the minute and the seconds of {@code make_timestamp} are held. Such ends keep one
+   * wrong value of a batch from widening its range. Those of a wider guard say too little to be
+   * asked for: a date's guard spans a long of microseconds.
    */
   private static boolean holdsPartOfDay(GuardedRange g) {
     return g.lo() == 0 && g.hi() <= DateTimeConstants.MICROS_PER_DAY;

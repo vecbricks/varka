@@ -822,8 +822,14 @@ public final class VarkaOperandRangeSuite {
           literals.addAll(List.of(13L, 63L, 1 - ODD, DAY));
           yield timeOfDay(tree(d), at);
         }
-        // Held to a part of a day; a FAIL guard would decline what the reference answers.
-        case 18 -> new GuardedRange(tree(d), 0, random.nextLong(DAY + 1), Overflow.NULL);
+        // Held to a part of a day; a FAIL guard would decline what the reference answers. Without
+        // the guard a child with no rule leaves the tree with none, and the draw is skipped: the
+        // guard would answer for a child whose value the reference may not reach.
+        case 18 -> {
+          var child = tree(d);
+          yield VarkaOperandRange.supports(child)
+              ? new GuardedRange(child, 0, random.nextLong(DAY + 1), Overflow.NULL) : child;
+        }
         default -> {
           var y = new BitOp(BitOpKind.SHR, tree(d), literal(13));
           var down = new BitOp(BitOpKind.AND, new BitOp(BitOpKind.SHR, y, literal(63)),
@@ -932,26 +938,30 @@ public final class VarkaOperandRangeSuite {
   }
 
   @Test
-  @DisplayName("a guard to a part of a day answers with its own ends, over a decimal column too, "
-      + "and a wider one has its child's range")
+  @DisplayName("a guard to a part of a day holds its child's range to its ends, and answers with "
+      + "them over a decimal column, and a wider one has its child's range")
   void guardsToAPartOfADay() {
     var seconds = new DecimalColumn(0, 16);
     for (Overflow mode : List.of(Overflow.FAIL, Overflow.NULL)) {
       var program = compile(new GuardedRange(seconds, 0, 60_000_000, mode));
       assertEquals(0, program.columns());
       assertLive(0, 60_000_000, ask(program));
-      assertLive(0, DAY, ask(compile(new GuardedRange(A, 0, DAY, mode)), iv(-5, 5)));
+      var held = compile(new GuardedRange(A, 0, DAY, mode));
+      assertLive(0, 5, ask(held, iv(-5, 5)));
+      assertLive(7, DAY, ask(held, iv(7, Long.MAX_VALUE)));
+      assertLive(0, DAY, ask(held, iv(-9, -5)));
+      assertEquals(State.EMPTY, ask(held, new long[][] {null}).state());
       assertLive(-5, 5, ask(compile(new GuardedRange(A, 0, DAY + 1, mode)), iv(-5, 5)));
       assertLive(-5, 5, ask(compile(new GuardedRange(A, -1, DAY, mode)), iv(-5, 5)));
       assertEquals("DecimalColumn/LONG",
           VarkaOperandRange.unsupported(new GuardedRange(seconds, 0, DAY + 1, mode)));
+      // A guard that fails has the nulls of its column alone, so a batch with none drops the
+      // literal; one that nulls can make more.
+      var greatest = new Greatest(new GuardedRange(A, 0, 20, mode), lit(0));
+      assertEquals(mode == Overflow.NULL, VarkaOperandRange.holdsFixedDefault(greatest));
+      assertLive(mode == Overflow.NULL ? -15 : 10, 20,
+          ask(compile(greatest, -15), new boolean[1], new long[][] {iv(10, 20)}));
     }
-    // No batch tells a guard with its own ends whether its column has a null, so the literal
-    // stays in the range of the greatest; the guard above zero has the column's nulls.
-    var greatest = compile(new Greatest(new GuardedRange(A, 10, 20), lit(0)), 15);
-    assertLive(15, 20, ask(greatest, new boolean[1], new long[][] {iv(10, 20)}));
-    var held = compile(new Greatest(new GuardedRange(A, 0, 20), lit(0)), -15);
-    assertLive(-15, 20, ask(held, new boolean[1], new long[][] {iv(10, 20)}));
   }
 
   @Test

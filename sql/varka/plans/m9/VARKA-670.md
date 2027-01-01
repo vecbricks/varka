@@ -502,8 +502,9 @@ zone or a literal one. As before, nothing was compiled or run, and not measured.
   the clock before it reads the zone, and the local time of part f is past that step.
 - **Two range rules** in `VarkaOperandRange`, since a zone node needs its operand's range: a
   `MakeDate` is from the first day of its least year to the last of its greatest, and a guard from 0
-  to at most a day's microseconds answers with its own ends. So the `DECIMAL` column needs no rule,
-  and of the six columns only the year is measured. The cost: a batch of one June is taken for its
+  to at most a day's microseconds holds its child's range to its own ends, which stand alone where
+  the child has no rule. So the `DECIMAL` column needs none, and a batch measures the year, the hour
+  and the minute of its six columns. The cost: a batch of one June is taken for its
   year, two changes in Los Angeles, which the default form follows.
 - **What goes to the row engine** besides part f's batches: one whose years hold more than eight
   changes, as five years of daylight saving do, where no kernel reads the zone's table

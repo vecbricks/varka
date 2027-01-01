@@ -619,7 +619,7 @@ public final class VarkaRangeProofsSuite {
         new Proof.InTest(JAVA_TESTS + "VarkaOperandRangeSuite.java",
             "the dates of a range of years are from the first day of the first to the last of "),
         new Proof.InTest(JAVA_TESTS + "VarkaOperandRangeSuite.java",
-            "a guard to a part of a day answers with its own ends")), gone);
+            "a guard to a part of a day holds its child's range to its ends")), gone);
     assertEquals(List.of(), gone);
   }
 
