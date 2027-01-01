@@ -493,7 +493,8 @@ question this item has to answer for a fixed-width `CHAR(n)` compare. Whatever
 load this item settles on should be checked against that consumer before it is
 called done, so the string family gets one load path rather than two.
 *(1 January 2027: the design is in `m5/PLAN.md` item 8, and the cast is now rows B to D of
-`m14/PLAN.md`. The load is row 820's, `m10/VARKA-820.md` 3.1.)*
+`m14/PLAN.md`. The load is row 820's, `m10/VARKA-820.md` 3.1. Item 66's decision on a column of text
+as an output is row S there, and `date_format` of section 6 is row U.)*
 
 ### Item 4. Grouped aggregation
 

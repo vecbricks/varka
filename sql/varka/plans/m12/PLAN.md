@@ -294,8 +294,8 @@ batches, but a column in them may keep the form it has in the file, a dictionary
   is not in the dictionary, so the rule needs `f(NULL)` beside it. A sum of `DOUBLE` over a run
   still adds row by row (milestone 10, 2.3).
 - **A cast from text gains the same way** (1 January 2027): milestone 14 parses each distinct text
-  of a dictionary once, and its CSV source takes the branch and the batch of rows 854 and 855 and
-  adds no second road from a file to Arrow (`m14/PLAN.md` 3.4 and 3.5).
+  of a dictionary once (`m14/PLAN.md` 3.4). Its columns of text are written over row 856's `Offsets`
+  (3.6 there).
 
 ### 2.6 One generated loop, behind a gate
 

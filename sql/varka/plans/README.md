@@ -16,8 +16,8 @@ Milestone 8 closed on 23 December 2026 (row 354, tag `varka-m8`). The scope cata
 milestone has taken yet, is `m10/SCOPE.md`.
 
 The plans written ahead, none of them in flight: milestone 10, whole aggregation queries; 11,
-e-graphs in the compiler; 12, Parquet in and out; 13, the public documentation; 14, reading text
-into typed columns (`m14/PLAN.md`, opened 1 January 2027).
+e-graphs in the compiler; 12, Parquet in and out; 13, the public documentation; 14, typed values
+from text, and dates as text (`m14/PLAN.md`, opened 1 January 2027, to start after 13).
 
 This section is the one text that names the milestone in flight; every other document points
 here. The milestone in flight is not "the highest-numbered `m<n>/PLAN.md`": the next milestone's

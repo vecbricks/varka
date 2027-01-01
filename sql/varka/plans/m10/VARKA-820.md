@@ -76,9 +76,9 @@ data is then the array of characters itself, widened in lanes. 818's `KeySlotOps
 a `SMALLINT` column.
 
 **A second user comes later** (1 January 2027): the parsers of milestone 14 read through this class
-and bring no loader of their own. They will ask for a third word, for texts of 17 to 24 bytes, and
-for a start and an end a row in place of shared offsets (`m14/PLAN.md` 3.2, row B). Nothing of that
-is built here, and no part of this row changes for it.
+and bring no loader of their own. They will ask for a third and a fourth word, for texts of 17
+to 32 bytes (`m14/PLAN.md` 3.2, row B). Nothing of that is built here, and no part of this row
+changes for it.
 
 ### 3.2 Filters
 

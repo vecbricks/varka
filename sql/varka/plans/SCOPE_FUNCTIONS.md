@@ -36,8 +36,9 @@ representation.
 
 *Note of 1 January 2027: for parsing that is no longer the view.* Eight dates of the plain layout
 were read from text at once, in lanes (`m14/results/vechrono-parse-forms.txt`), and the owner gave
-parsing milestone 14. `m14/PLAN.md` takes the casts from string and the CSV functions, and JSON's if
-the owner says so. XML, Avro, Protobuf, variant and URL stay where the table has them.
+parsing milestone 14. `m14/PLAN.md` 1.2 lists its functions: the casts from text, their relatives
+like `to_date` and `to_number`, and dates and times as text, like `date_format`. CSV and JSON wait
+for a later milestone. XML, Avro, Protobuf, variant and URL stay where the table has them.
 
 The counts are the registry's sections and not a claim about difficulty: one
 `aggregate` row is `sum` and another is `percentile_approx`.
