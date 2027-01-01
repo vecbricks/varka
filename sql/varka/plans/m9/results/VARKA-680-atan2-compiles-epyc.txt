@@ -1,9 +1,9 @@
 # When atan2(x, x2) was compiled in the never-slower gate (VARKA-680 9.1): run 53088912075 of
 # vecbricks/varka, VarkaNeverSlowerBenchmark at 4e2032e1326, slice 33/48, AMD EPYC 7763, JDK 25,
-# -XX:MaxVectorSize=32, -XX:+PrintCompilation -XX:+PrintCompilation2. Every line of the log on
+# -XX:MaxVectorSize=32, -XX:+PrintCompilation -XX:+PrintCompilation2, -Xlog:deoptimization=debug. Every line of the log on
 # the kernel's own methods, and the two rows it served. A compile's first line is printed as it
 # starts and its `size:` line as it ends: ms since the JVM's start, the compile's number, % for
-# one entered in the loop (OSR), the tier; then the code's bytes and `time:` in ms.
+# one entered in the loop (OSR), the tier; then the code's bytes, in all and (of instructions), and `time:` in ms.
 
 443679 45256 %     3       VarkaFusedProjection_4604512d319e1281::loopMasked0 @ 528 (4426 bytes)
  443728 45256 % size: 592360(231432) time: 48 inlined: 1053 bytes

@@ -258,7 +258,7 @@ against Spark's 81 to 105. Its best run took 64 to 71 ns in five of them, so it 
 row that rule 9 adds to either run, and it adds none at 128 bits.
 
 **The cause.** Run 53088912075 printed the compiles of a slice that holds the row, and the loss came
-back: 1903 ms for the median run, 43 for the best (`results/VARKA-680-atan2-compiles-epyc.txt`).
+back: 1903 ms for the median run of 1 million rows, 43 for the best (`results/VARKA-680-atan2-compiles-epyc.txt`).
 
 | ms in the JVM | what happened to the kernel's `loopMasked0` |
 |---|---|
@@ -268,39 +268,45 @@ back: 1903 ms for the median run, 43 for the best (`results/VARKA-680-atan2-comp
 | 458003 | C2 begins the method's normal compile, which takes 172 ms |
 | 458176 | the normal code is in place, and the runs after it are fast |
 
-So C2 gets the kernel early, refuses nothing and throws nothing away: no deoptimization names a method
-of the kernel. It was not queued behind another method either. It was behind its own first compile.
-HotSpot holds one flag a method, set when a compile of it is queued and cleared when that one ends
-(`CompileBroker::compilation_is_in_queue`), so the normal compile cannot be asked for while the other
-runs. Until then the loop runs as C1's code, which makes an object of every vector.
+So C2 gets the kernel early, refuses none of its compiles and throws none of its own code away: no
+deoptimization names a method of the kernel. The compile was not queued behind another method either.
+Until it ends the loop runs as C1's code, which makes an object of every vector. Two things add up:
 
-The OSR compile comes first because the gate's calls are long. A batch is 10000 rows, 2500 turns of
-the loop at four lanes, so 16 batches pass the 40000 turns that ask for it, and a normal compile needs
-600 calls. The log does not say why it takes 80 times as long as the normal one. Its code is 727096
-bytes against 25936, which suggests that most vector operations stayed calls in it; that is not shown.
+* **The OSR compile comes first and is long.** The gate's calls are long: a batch is 10000 rows, 2500
+  turns of the loop at four lanes, so 16 batches pass the 40000 turns that ask for it.
+* **The normal compile is far off.** It needs 600 calls, one a batch, and a run of 100 batches takes
+  1903 ms until then: 11 seconds at least, by that rate. In the last seconds HotSpot's one flag a
+  method holds it back as well. It is set when a compile of the method is queued and cleared when that
+  one ends (`CompileBroker::compilation_is_in_queue`), whichever of the two kinds it is.
+
+The log does not say why the OSR compile takes 80 times as long as the normal one. Its instructions are
+291560 bytes against 9408, though it inlined fewer bytes, 8503 against 15707. That suggests that most
+vector operations stayed calls in it, which is not shown.
 
 **Why only this row.** No other row of the two full runs has a median over 1.5 times its best in its
-first JVM at 256 bits. `sinh` and `pow` are no measure for it: their ports are off by default, so the
+first JVM at 256 bits. The ports of `asin`, `acos`, `atan`, `hypot`, `sin` and `cos` are on as this one
+is, and show no gap; what sets this one apart is not known. `sinh` and `pow` are no measure for it: their ports are off by default, so the
 gate runs a small loop around a call for them. The boxing study of 13 December did run the port of
 `sinh` beside this one, on a laptop at 512 bits (`results/VARKA-680-atan2-settle-laptop.txt`), and
-both read the same way: an OSR compile first, at 1039 ms and 1066, and the normal one only at 18887
-for `atan2` and 11693 for `sinh`. Row 750 turned this port on from benchmarks without nulls, which time
+both start an OSR compile first, at 1039 ms and 1066, and the normal one only at 18887 for `atan2` and
+11693 for `sinh`. That log has no end times, so it does not show what the normal one waited for. Row 750 turned this port on from benchmarks without nulls, which time
 `loopDense0`, half as long; the gate's columns hold nulls.
 
 **The fix** is none in the kernel. A default session has the kernel warm-up on
 (`spark.sql.codegen.varka.warmup.enabled`), and the gate's sessions switch it off. The warm-up sends
-batches down Spark's row path until C2 is done, and most of its calls are of 32 rows, so that by
-HotSpot's thresholds the normal compile is asked for first. A session with the warm-up off does pay
+batches down Spark's row path until it sees the kernel compiled, or for 60 seconds at most, and keeps C1
+off the kernel. Most of its calls are short, 48 rows for a batch of 10000, so that by HotSpot's
+thresholds the normal compile is asked for first. A session with the warm-up off does pay
 these 14 seconds. That a default session does not is read from the code; no run has shown it.
 
 **What is proposed.** The gate should run its Varka sessions with the warm-up on, as production does:
 it would then time the code that users run. Three things go with it, in a part of its own:
 
-* it waits for the warm-up (`VarkaKernelWarmup.awaitIdle`) before it reads a row's status and times
-  it, since the first run now takes the row path and would read as `fallback`;
-* a row whose warm-up ends without a verdict fails by name, or the loss is hidden and not cured;
+* it waits for the warm-up (`VarkaKernelWarmup.awaitIdle`) and then plans and runs the row again
+  before it reads the status, since the first run now takes the row path and would read as `fallback`;
+* a row whose warm-up ends without a verdict fails by name: its kernel serves uncompiled after that;
 * the shards' minutes are measured again, since every kernel is warmed.
 
 The run that shows it is the same slice with that change: `loopMasked0` should have a normal compile
 and no OSR one before it, and the row's median should be near its best. Rule 9 stays, for a kernel
-that the warm-up does not settle. Until then the row is not on the list, and it fails the gate.
+that C2 compiles again later, and for runs with the warm-up off. Until then the row is not on the list, and it fails the gate.
