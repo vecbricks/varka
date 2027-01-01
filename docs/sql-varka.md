@@ -353,7 +353,7 @@ One row per section of Spark's function registry, and per family of the operator
 | bitwise | 13 | 13 | 13 | 0 |  |  |
 | datetime | 57 | 13 | 52 | 1 | byte, short, int, bigint, dec, ym, ltz, ntz_ns, ltz_ns | 103, 329, 339, 340, 343, 351, 657, 664, 667, 668, 670, 672, 673, 675, 699 |
 | hash | 2 | 0 | 2 | 2 | dec, ntz_ns, ltz_ns | 337, 359, 368, 667, 699 |
-| conversion | 12 | 0 | 12 | 11 | bool, bigint, float, double, dec, date, ntz, time, dt, ltz, ntz_ns, ltz_ns | 28, 332, 338, 340, 343, 350, 364, 365, 366, 368, 657, 669, 674 |
+| conversion | 12 | 0 | 12 | 11 | bool, bigint, float, double, dec, date, ntz, time, dt, ltz, ntz_ns, ltz_ns | 28, 332, 338, 340, 343, 350, 364, 365, 366, 368, 657, 669, 674, 873 |
 | misc | 2 | 2 | 2 | 0 |  |  |
 | conversion, no registry entry | 1 | 0 | 1 | 1 | bool, bigint, float, double, dec, date, ntz, time, dt, ltz, ntz_ns, ltz_ns | 332, 343, 350, 364, 365, 366, 368, 669, 674 |
 | predicate, no registry entry | 1 | 0 | 1 | 0 | bool, dec, ntz_ns, ltz_ns | 329, 341, 348, 359, 497, 656, 667, 699 |

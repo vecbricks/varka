@@ -1575,7 +1575,7 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
       Row("dt IS NULL"),
       Row("CAST(TIME'12:34:56.789' AS TIME(6)) = t",
         "a TIME literal is already TIME(6), so the cast is the identity the optimizer removes; " +
-          "a widening from TIME(0) or TIME(3) fuses and a narrowing declines"),
+          "a widening from TIME(0) or TIME(3) fuses and a narrowing is a quotient and a product"),
       Row("(l > l2) IS NULL", "the unknown partition at the long lane (VARKA-334)" + pushedNote),
       Row("(t < t2) IS NOT NULL", "the long lane's" + pushedNote),
       Row("l <=> l2", "null-safe equality at the long lane (VARKA-336)"),
@@ -3355,6 +3355,9 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
         "DateTimeUtils reads them"),
       Row("time_trunc('MINUTE', t)"),
       Row("time_trunc('MILLISECOND', t2)"),
+      Row("CAST(t AS TIME(3))", "rounded down to milliseconds: a quotient and a product; no " +
+        "mode can fail"),
+      Row("CAST(t AS TIME(0))"),
       Row("hour(t)", "an int computed in the 64-bit lane and narrowed at the kernel's store; " +
         "under another expression it narrows where it is"),
       Row("hour(t) + 1", "the extract narrowed inside the tree, under an int add checked under " +
@@ -4381,6 +4384,8 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
     "CAST(ntz AS TIME(6))" -> Proved("long_divide.smt2"),
     "CAST(ntz AS TIME(3))" -> Proved("long_divide.smt2"),
     "CAST(ntz AS TIME(0))" -> Proved("long_divide.smt2"),
+    "CAST(t AS TIME(3))" -> Proved("long_divide.smt2"),
+    "CAST(t AS TIME(0))" -> Proved("long_divide.smt2"),
     // time_bucket (VARKA-339): each remainder form proven for its width beside the divisions it
     // runs and the window's bound; VarkaTimestampNtzBucketSuite holds the arms to Spark.
     "time_bucket(INTERVAL '15' MINUTE, ntz)" -> Proved("long_divide.smt2"),

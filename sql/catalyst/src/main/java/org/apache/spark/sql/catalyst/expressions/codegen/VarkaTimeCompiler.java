@@ -334,17 +334,24 @@ final class VarkaTimeCompiler {
       // `Cast.castToTime` truncates again to the target precision, so a cast to an equal or wider
       // precision - the one type coercion inserts when two precisions meet in a comparison -
       // returns its operand unchanged and compiles to the child, as the year-month MONTH relabel
-      // does in the interval family. Narrowing drops digits: a floor of the non-negative count to
-      // a multiple of 10^(9 - p), the exact form `ntzToTime` builds for CAST(ntz AS TIME(p))
-      // (VARKA-340). This cast is not built over it yet (the cast matrix has the pair
-      // unclaimed), so it declines with its reason rather than falling through as unsupported.
+      // does in the interval family. A lower precision drops digits, and no mode can fail.
       case Cast c when c.dataType() instanceof TimeType to
           && c.child().dataType() instanceof TimeType from
           && to.precision() >= from.precision() ->
           () -> VarkaNodeCompiler.compileNode(c.child(), inputs, literals, sink);
-      case Cast c when c.dataType() instanceof TimeType
+      // Rounding down to more digits and then to fewer is rounding down to the fewer, whatever
+      // the first cast reads, so a cast of a cast is one cast. Over a timestamp that saves a
+      // division, and `timeOfLocal` makes its refusal at two long lanes.
+      case Cast c when c.dataType() instanceof TimeType to
+          && c.child() instanceof Cast inner && inner.dataType() instanceof TimeType ->
+          () -> VarkaNodeCompiler.compileNode(
+              new Cast(inner.child(), to, inner.timeZoneId(), inner.evalMode()),
+              inputs, literals, sink);
+      // One division, as `time_to_millis` has, so no refusal at two long lanes.
+      case Cast c when c.dataType() instanceof TimeType to
           && c.child().dataType() instanceof TimeType ->
-          () -> sink.decline("TIME narrowed to a lower precision, which truncates", c);
+          () -> longOperand(c.child(), inputs, literals, sink)
+              .map(t -> truncateTime(t, to, sink));
       // The day-time interval's unit relabel, the twin of the year-month MONTH arm: type
       // coercion casts `INTERVAL '0' SECOND` to the column's DAY TO SECOND before comparing, and
       // `castToDayTimeInterval` keeps the microseconds whole for a SECOND end field
@@ -668,9 +675,18 @@ final class VarkaTimeCompiler {
     if (sink.declinesTwoLaneChecks()) {
       return sink.decline(twoLaneReason, whole);
     }
+    return Optional.of(truncateTime(n, to, sink));
+  }
+
+  /**
+   * {@code time}, nanoseconds of a day, rounded down to the precision of {@code to}: Spark's
+   * {@code truncateTimeToPrecision}, the quotient by a power of ten times that power. The count is
+   * not negative, so truncating is rounding down, and the product is at most the count.
+   */
+  private static VarkaVectorIR truncateTime(VarkaVectorIR time, TimeType to, DeclineSink sink) {
     long unit = Decimal.POW_10()[TimeType.NANOS_PRECISION() - to.precision()];
-    return Optional.of(new IntArith(IntOp.MUL, Overflow.WRAP,
-        new ConstDivide(n, unit, DAY_OF_NANOS), sink.longSlot(unit)));
+    return new IntArith(IntOp.MUL, Overflow.WRAP,
+        new ConstDivide(time, unit, DAY_OF_NANOS), sink.longSlot(unit));
   }
 
   /**
@@ -1429,8 +1445,8 @@ final class VarkaTimeCompiler {
   }
 
   /**
-   * The operand on the long lane. The arguments are TIME and interval columns, literals and their
-   * widening casts, all of which the leaf arms above put on the long lane; anything else declined
+   * The operand on the long lane: a TIME or interval column, a literal, or a value computed from
+   * them, such as a TIME rounded down by a cast. An operand that does not compile declined
    * already, and one on another lane is dropped here without a note of its own.
    */
   private static Optional<VarkaVectorIR> longOperand(

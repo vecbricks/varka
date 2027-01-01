@@ -196,7 +196,7 @@ float|legal|float|matrix|semantics|343,364,366,669|cast alias; ltz is row 669's
 double|legal|double|matrix|semantics|343,364,366,669|cast alias; ltz is row 669's
 decimal|legal|dec|matrix|semantics|350,364,366,669|cast alias; DECIMAL(10,0) by default; ltz is row 669's
 date|legal|date|matrix|semantics|340,657,674|cast alias; ltz in the session time zone (VARKA-657); the nanosecond types are row 674's
-time|legal|time|matrix|plumbing|340,669,674|cast alias; TIME widening fuses, a narrowing does not yet (VARKA-340); ltz is row 669's; the nanosecond types are row 674's
+time|legal|time|matrix|plumbing|340,669,674,873|cast alias; ltz is row 669's; the nanosecond types are row 674's
 bitmap_bucket_number|bigint|bigint|bigint|done||a shift and an offset over a blend, proven by SMT (bitmap.smt2)
 bitmap_bit_position|bigint|bigint|bigint|done||a mask over a blend, proven by SMT (bitmap.smt2)
 # TIMESTAMP_LTZ's own entries, in scope since milestone 9 (m9/PLAN.md 2.4, VARKA-654).

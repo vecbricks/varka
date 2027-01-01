@@ -3830,7 +3830,7 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
   }
 
   test("TIME literals take a long slot, a widening precision cast is the child, a narrowing " +
-      "one declines") {
+      "one truncates") {
     // 12:34:56.789 as nanoseconds of day; type coercion casts the TIME(3) column up to the
     // literal's TIME(6) before comparing, and that cast returns its operand unchanged.
     val nanos = ((12L * 3600 + 34 * 60 + 56) * 1000000000L) + 789000000L
@@ -3842,16 +3842,22 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
     assert(widened.inputOrdinals.asScala.toSeq === Seq(7))
     val narrowed = VarkaExpressionCompiler.compilePredicate(
       LessThan(Cast(t6, TimeType(3)), Literal(nanos, TimeType(3))), withLong,
-        VarkaEmitOptions.DEFAULTS, VarkaAdmission.NO_HOST_REFUSAL).toScala
-    assert(narrowed.isEmpty)
-    val partial = VarkaExpressionCompiler.compilePartial(
-      Seq(out(Greatest(Seq(Cast(t6, TimeType(3)), t3)))), withLong).toScala
-    assert(partial.isEmpty)
-    // The reason is visible through the projection path, where the decline map is kept.
+        VarkaEmitOptions.DEFAULTS, VarkaAdmission.NO_HOST_REFUSAL).get.fused
+    def millis(slot: Int): VarkaVectorIR = new IntArith(IntOp.MUL, Overflow.WRAP,
+      new ConstDivide(longCol, 1000000L, nanosPerDay), longSlot(slot))
+    assert(narrowed.outputs.asScala.toSeq ===
+      Seq(new Compare(CompareOp.LT, millis(0), longSlot(1))))
+    assert(narrowed.longLiterals.asScala.toSeq === Seq(1000000L, nanos))
+    assert(narrowed.inputOrdinals.asScala.toSeq === Seq(8))
+    val greatest = out(Greatest(Seq(Cast(t6, TimeType(3)), t3)))
+    val alone = VarkaExpressionCompiler.compile(Seq(greatest), withLong).get
+    assert(alone.outputTypes.asScala.toSeq === Seq(TimeType(3)))
+    assert(alone.longLiterals.asScala.toSeq === Seq(1000000L))
+    // Beside an entry on the int lane it takes a kernel of its own, and nothing declines.
     val mixed = VarkaExpressionCompiler.compilePartial(
-      Seq(out(DateAdd(d, Literal(1))), out(Greatest(Seq(Cast(t6, TimeType(3)), t3)))), withLong).get
-    assert(mixed.declines.asScala(1).reason ===
-        "TIME narrowed to a lower precision, which truncates")
+      Seq(out(DateAdd(d, Literal(1))), greatest), withLong).get
+    assert(mixed.specs.asScala.toSeq === Seq(new FusedOutput(0), new KernelOutput(1, 0)))
+    assert(mixed.declines.isEmpty)
   }
 
   test("a day-time interval literal of a narrower unit reaches the column through the cast " +
@@ -4248,11 +4254,13 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
     def reasons(e: Expression, admission: VarkaAdmission): Seq[String] =
       VarkaExpressionCompiler.declines(Seq(out(e)), withLong, VarkaEmitOptions.DEFAULTS,
         admission).asScala.values.map(_.reason).toSeq
-    for (e <- Seq(Cast(ntz, TimeType(3)), Cast(ntz, TimeType(0)))) {
+    // The cast through a finer TIME is the same kernel.
+    for (e <- Seq(Cast(ntz, TimeType(3)), Cast(ntz, TimeType(0)),
+        Cast(Cast(ntz, TimeType(6)), TimeType(3)))) {
       assert(reasons(e, twoLane) === Seq(VarkaKernelPlan.TWO_LANE_NTZ_TIME_TRUNCATE_REASON), e)
       assert(reasons(e, VarkaAdmission.NO_HOST_REFUSAL).isEmpty, e)
     }
-    for (e <- Seq(Cast(ntz, TimeType()), Cast(ntz, TimeType(6)))) {
+    for (e <- Seq(Cast(ntz, TimeType()), Cast(ntz, TimeType(6)), Cast(t6, TimeType(3)))) {
       assert(reasons(e, twoLane).isEmpty, e)
       assert(reasons(e, VarkaAdmission.NO_HOST_REFUSAL).isEmpty, e)
     }
