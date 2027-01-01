@@ -42,10 +42,17 @@ row is withdrawn.** There is no option for an inexact one.
    value of the row, and the code is a pre-pass with no nodes. What carries over is the algorithm,
    the table, the two-test rule for ties, its proof and its twin in plain longs.
 6. **State of row 366**: planned, in milestone 10's list, and needed by none of its six targets
-   (`../m10/rows/366.md`). Its count of leading zeros, a proof "at every
-   64-bit scale" and a fuzzer are on local branches (`varka-366a1-nodes`, `varka-366a2-proof`,
-   `varka-366a3-fuzz`) and in no merged commit. `ReinterpretLane` is in the tree from another row.
-   This plan needs none of the nodes.
+   (`../m10/rows/366.md`). Parts of it are on local branches and in no merged commit. What this row
+   takes from them:
+
+   | commit, branch | file | lines |
+   | :--- | :--- | ---: |
+   | `da4b36cccf5`, `varka-366a1-nodes` | `CG/varka/VarkaDecimalReciprocals.java`, the table | 103 |
+   | the same | tests `ExactToFloatingScalar`, the rounding in plain longs, and `VarkaExactToFloatingSuite` | 235, 408 |
+   | `e917b705180`, `varka-366a2-proof` | the checks in `VarkaProofFiles` | 86 |
+
+   The proof was never rendered, and no solver has run it. `ReinterpretLane` is in the tree from
+   another row. This plan needs none of the nodes.
 7. **The arithmetic was tried in Python**, with 200,000 texts each for doubles and floats, drawn
    three ways: any text, doubles on and beside the middle of two, and floats beside the middle of
    two. 0 differences from the exact value rounded once. The exact arm took the second product
@@ -228,10 +235,9 @@ is not turned on where the section of 17 digits "loses".
 2. *`fma` without the instruction* is `BigDecimal` in Java, a thousand times slower. All CPUs of
    `m12/PLAN.md` 6.1 have it. The constant for a machine without it is none for `FLOAT`.
 3. *Row 366 is not built.* That is the likely case: none of milestone 10's targets needs it
-   (`../m10/rows/366.md`). This plan does not wait for it. The exact arm is written here, from the
-   papers, and 903a finishes the proof that 366's branch has begun: the table
-   `VarkaDecimalReciprocals` and the 86 lines that render seven checks a scale. It was never
-   rendered, and no solver has run it.
+   (`../m10/rows/366.md`). This plan does not wait for it. L1 starts from the plain form and the
+   cases of its suite on 366's branch (section 2, item 6), and 903a brings the table and finishes
+   the proof, seven checks a scale.
 4. *A rounding fault that 200,000 texts do not show.* One planted fault was found by 2 texts of
    20,000. So the middles are made on purpose, and the proof has to stand before 903b merges.
 
@@ -252,9 +258,9 @@ row to be cut (`PLAN.md` section 5).
 
 | part | title | lines |
 | :--- | :--- | ---: |
-| L1 | `[VECHRONO-<issue>] Round a decimal to the nearest double or float`: the exact arm, its table, the quotient one at a time, tests, faults | 500 |
+| L1 | `[VECHRONO-<issue>] Round a decimal to the nearest double or float`: the exact arm after 366's plain form, its table, the quotient one at a time, tests, faults | 500 |
 | L2 | `[VECHRONO-<issue>] Read doubles and floats from text, eight at once`: the vector methods, the arrays, mutants, benchmark and results | 450 |
-| 903a | `[VARKA-903] Prove that a decimal is rounded right to a double`, branch `varka-903a-proof`: 90 of the table and its test, 100 of row 366's checks, 110 of `double_text.smt2`'s, 50 of README and solver times; the rendered files are generated | 350 |
+| 903a | `[VARKA-903] Prove that a decimal is rounded right to a double`, branch `varka-903a-proof`: 100 of the table, 60 of its test, 90 of row 366's checks, 110 of `double_text.smt2`'s, 40 of README and solver times; the rendered files are generated | 400 |
 | 903b | `[VARKA-903] Cast text to doubles and floats in a kernel`, branch `varka-903b-doubles`: 280 of code, 370 of tests | 650 |
 | 903c | `[VARKA-903] Choose how each machine reads doubles`, branch `varka-903c-forms`: the sections, the runs, the constants, section 9 | 250 |
 

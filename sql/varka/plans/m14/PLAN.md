@@ -493,7 +493,7 @@ row. This document names a row by its letter; the letters and the numbers are:
 | E | 900 | **Timestamps and times from text**: seconds, a fraction, `Z` | 1,020 | 1,650 | D |
 | F | 901 | **Integers**, with the library's package for numbers; **booleans**, in Varka alone | 900 | 1,270 | C |
 | G | 902 | **Decimals from text**, up to 18 digits | 500 | 850 | F |
-| H | 903 | **Doubles and floats from text**, exact, the scale a value of the row | 950 | 1,250 | G |
+| H | 903 | **Doubles and floats from text**, exact, the scale a value of the row | 950 | 1,300 | G |
 | I | 904 | **Reading by pattern**: `to_date`, `to_timestamp`, `to_time`, `to_unix_timestamp` and their forms | 900 | 900 | E |
 | S | 905 | **Trial, then the writer: a column of text as an output**, with the cast of a date as its first user | 600 | 900 | A; D's shape of the library; `Offsets` of row 856 |
 | T | 906 | **Timestamps and times to text** by `CAST`: a changing width; words as a key for row 820 | 600 | 700 | S |
@@ -504,8 +504,8 @@ row. This document names a row by its letter; the letters and the numbers are:
 
 <!-- varka-task-table -->
 
-Together 8,170 lines in the library and 15,430 in Varka, 23,600 in all. By direction: reading (B to
-I and V) is 5,870 and 11,210; writing (S to U) is 1,800 and 2,300; the rest (A, Q, R) 500 and 1,920.
+Together 8,170 lines in the library and 15,480 in Varka, 23,650 in all. By direction: reading (B to
+I and V) is 5,870 and 11,260; writing (S to U) is 1,800 and 2,300; the rest (A, Q, R) 500 and 1,920.
 The sizes of A to H are those of their plans, and the others are first counts.
 The price of "the library first" is the 8,170 lines there: it is real work, though part of it, the
 arithmetic and its proof, would otherwise be written in Varka.
@@ -528,7 +528,7 @@ arithmetic and its proof, would otherwise be written in Varka.
 - **D. Is a date three times faster in a query at 512 bits?** *Prediction:* the cast takes under 3
   ns a row there, load and nulls included, and the query at least halves. At 256 bits it "is
   faster". *Stop:* a width where the query is not faster keeps the row path.
-- **E. The same for 8 to 26 bytes.** *Prediction:* the local time to an instant costs less than the
+- **E. The same for 8 to 27 bytes.** *Prediction:* the local time to an instant costs less than the
   parse; this plan first said more, and the library's own runs say less (`VARKA-900.md` 6.1).
   *Stop:* as D. A fraction or a `Z` that no query of row A needs is not built.
 - **F. Do digits of changing length still pay?** The shift by the length is the new cost.

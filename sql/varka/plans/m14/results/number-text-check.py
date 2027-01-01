@@ -336,8 +336,9 @@ LOWER = bytes(c + 32 if 65 <= c <= 90 else c for c in range(256))
 
 
 def boolean_of(text):
-    if text in (b"0", b"1"):  # the raw word and a length of 1, before the letters are folded
-        return text == b"1"
+    raw = words(text, 1)[0]
+    if raw in (0x30, 0x31) and len(text) == 1:  # before the letters are folded
+        return raw == 0x31
     if len(text) > 5:  # the next line keeps only the low byte of the length
         return None
     return KEYS.get((words(text, 1)[0] | 0x20 * ONES) & below(7) | len(text) << 56 & M)
@@ -347,7 +348,7 @@ def booleans():
     """Every text of 1 and 2 bytes, and each word with one byte changed or put in."""
     texts = [bytes([a]) for a in range(256)]
     texts += [bytes([a, b]) for a in range(256) for b in range(256)]
-    for t in WORDS:
+    for t in (*WORDS, b"1", b"0"):
         for i in range(len(t) + 1):
             for c in range(256):
                 texts += [t[:i] + bytes([c]) + t[i + 1 :], t[:i] + bytes([c]) + t[i:]]

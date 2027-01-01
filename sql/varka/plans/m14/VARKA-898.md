@@ -225,10 +225,11 @@ conjunct on another lane makes `predicateOnce` lift every condition before it (`
 `liftAllLong`, `CG/VarkaExpressionCompiler.java:1081-1091`) and so rebuild them. A list filled
 earlier would name nodes that are in the kernel no more, and the guard would be wide for good. The
 filling goes from the first conjunct to the last, so a list never holds an unfilled node, and the
-interner then visits the lists too. The list is empty where one of the conjuncts with the cast is
-itself a null test, since Spark moves those. And it leaves out what stands to the left of the cast
-inside an `AND` that is written twice: for Spark that `AND` is one conjunct. Three rules keep this
-safe:
+interner then visits the lists too. Each tree that `fitsBudgets` is asked about gets its lists
+filled the same way first, so what is admitted is what is built. The list is empty where one of the
+conjuncts with the cast is itself a null test, since Spark moves those. And it leaves out what
+stands to the left of the cast inside an `AND` that is written twice: for Spark that `AND` is one
+conjunct. Three rules keep this safe:
 
 - *It is no child.* `childrenOf` does not return it, so no walk over values or ranges sees it. The
   node's key, its canonical form and the analysis ask for it by name. Its conditions are the very
@@ -427,7 +428,8 @@ this and the lead gets the numbers.
    part c keeps `CONJUNCTS`, which still has the headline query.
 2. *Other values of a marked row*: 1 is not safe for every guard (`1 - x` under a range). Such a
    guard is as wide as it is today; if the metric shows it often, it goes on the list of 3.6.
-3. *Two inputs for one column* count against `MAX_INPUTS`, 64. Part b has a query at the limit.
+3. *Two inputs for one column* count against `MAX_INPUTS`, 64, and a cast to `TIMESTAMP` in a zone
+   takes three (row 900). Part b has a query at the limit.
 
 ## 8. Sequencing
 

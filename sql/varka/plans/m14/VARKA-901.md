@@ -121,11 +121,13 @@ one word a text:
 
 - *Letters*: `word | 0x20 a byte` and the length in the top byte give one long. It is compared with
   eight constants, `t`, `true`, `y`, `yes` and `f`, `false`, `n`, `no`, each with its blanks and its
-  length. **`length <= 5` is a test of its own**, on the whole lane: the top byte holds only the low
-  eight bits, and a text of 260 bytes that begins with `true` and four zero bytes, or blanks, would
-  pass without it. The `or` turns an upper case letter into a lower case one. Only the two forms of
-  a letter give that letter, so nothing else passes.
-- *Digits*: `1` and `0` are compared **before** the `or`. After it the control byte 17 would be a
+  length. **`length <= 5` is a test of its own**, on the whole lane. The top byte holds only the low
+  eight bits of a length, and 260 has those of 4. The load of row 897 gives no such length, since it
+  stops at 255, so this is a second guard: the key must be right whatever the load becomes. The `or`
+  turns an upper case letter into a lower case one. Only the two forms of a letter give that letter,
+  so nothing else passes.
+- *Digits*: `1` and `0` are compared **before** the `or`: the raw word with `0x31` or `0x30`, its
+  other bytes 0, and the whole length with 1. After it the control byte 17 would be a
   `1`, and for Spark such a text is empty once trimmed.
 - The result is two masks, true and false. Accepted is either. Both go to the block's word of bits,
   so `TEXT_BOOLEAN` needs no store of lanes.
@@ -175,20 +177,22 @@ In Varka:
   the cut to 32 bits.*
 - **`BooleanTextLanesSuite`** (b): **every text of 1 and 2 bytes**, all 65,792 of them, and every
   text of 3 to 5 letters made from the ten words by one changed byte, against `isTrueString` and
-  `isFalseString`. Then **lengths 257 to 261**: each of the ten words, with blanks after it up to 8
-  bytes and any text after them, and once more with zero bytes. *Byte 17 alone fails if digits are
-  compared after the `or`; `'t '` fails if the length is left out; the long ones fail if its low
-  byte alone is compared.* Spark trims blanks, so the long texts end in a letter.
+  `isFalseString`. Then **lengths 257 to 261, given to the parser as they are and not by the load**:
+  each of the ten words, `1` and `0` too, with blanks after it up to 8 bytes and any text after
+  them, and once more with zero bytes. *Byte 17 alone fails if digits are compared after the `or`;
+  `'t '` fails if the length is left out; the long ones fail if its low byte alone is compared.*
+  Spark trims blanks, so the long texts end in a letter.
 - **`VarkaNumberFromTextSuite`** (`sql/core`; a, grows in b and in rows 902 and 903): the casts in
   the three modes, as an output, in a filter, in `CASE`, in a comparison with a number that Spark
   coerces, and with `max` over a subquery. Each has its Varka node and the count of batches that
   went back. **`'1.9'` in the three modes: an error, 1 and null.** *The null fails if `TRY_CAST`
   takes the loose function.*
-- **No exception a row**: 10,000 texts `hello` under `TRY_CAST` through the patch, inside a
+- **No exception a row** (a, in `LongTextLanesSuite`): the test's own thread calls `TextPatches`
+  with the flag of `TRY_CAST` for 10,000 texts `hello`, with no query around it, inside a
   `jdk.jfr.Recording` with the event `jdk.JavaExceptionThrow` on and its throttle, if the JDK has
   one, off. The recording has no `NumberFormatException` from this thread. **The same recording
-  around 10,000 calls of `toLongExact` has 10,000**, which shows that it would see them. *Fails if
-  the patch calls the exact function.*
+  around 10,000 calls of `toLongExact` on the same thread has 10,000**, which shows that it would
+  see them. *Fails if the patch calls the exact function.*
 - **The proof**, `digits_text.smt2`: eight digits give their number, for all `10^8`; and for each
   length from 1 to 19 the move to the right end keeps every byte in its order. *Planted fault*: one
   shift of step 3 off by 8.

@@ -30,7 +30,7 @@ section 9 says why not.
    give a *local time*. One column cannot hold both without saying which is which. In a repeated
    hour it cannot be turned back either: `2024-11-03 01:30:00-08:00` in Los Angeles would come out
    as the earlier of two instants. 3.3 settles it. For `TIMESTAMP_NTZ` Spark drops the zone of the
-   text.
+   text (`DT:945`; `Cast.scala:1472`).
 3. **The rule for gaps and repeated hours** is `ZonedDateTime.of`: a skipped time moves on by the
    length of the gap, and a repeated one takes the earlier offset. That is `Resolve.EARLIER` of
    `VarkaZoneCompiler.toInstant` (`CG/VarkaZoneCompiler.java:1002`), which the cast from

@@ -6,7 +6,7 @@
 # It says nothing about vectors, Java or Spark.
 time                         texts 400000 accepted 198555 differences 0
 date with time               texts 400000 accepted 187786 differences 0
-boolean                      texts 79184 accepted 86 differences 0
+boolean                      texts 81252 accepted 106 differences 0
 integer                      texts 400000 accepted 266613 differences 0
 decimal(18,18)               texts 200000 accepted 16426 differences 0
 decimal(18,0)                texts 200000 accepted 44794 differences 0
@@ -37,3 +37,4 @@ exact arm: {'second': 86758, 'tie': 13133, 'sticky': 112973, 'long': 114662}
 # three words shifted by 16              the assertion that three words and four agree
 # Z looked for one byte late             date with time 3139
 # fraction's length cut to a byte        time 190; date with time 127
+# length of a digit in its low byte      boolean 2
