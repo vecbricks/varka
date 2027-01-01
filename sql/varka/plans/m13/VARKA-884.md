@@ -183,9 +183,10 @@ many points the rehearsal missed at first.
 
 ## 8. Sequencing
 
-Row 884 waits for 880 (style, key, the owner's pick) and for milestone 11, and for part 881c2.
-881c1 brings `varka_book.py` and its functions; 881c2 brings the pages of expressions that the
-parts link to.
+Row 884 waits for 880 (style, key, the owner's pick) and for milestone 11, and for part 881c2. Part
+887a, the questions of the readers' test, is merged before 884a starts; **whoever builds 884 does
+not open its file**. 881c1 brings `varka_book.py` and its functions; 881c2 brings the pages of
+expressions that the parts link to.
 
 **Links that come later**: none to levels 6 and 7. A part links to an expression's own page, which
 leads down by itself once row 882 is done.

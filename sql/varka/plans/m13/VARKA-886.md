@@ -72,8 +72,9 @@ So the parser also gets a limit of time.
                         -> TC/VarkaExplain  a JVM started before, which answers once
 
 **`varka_explain.py --one` is what row 894 puts into its sandbox, unchanged.** It starts the JVM,
-waits until it says "ready", reads one question from its input, writes one answer to its output,
-and ends. The server keeps one such process ready and starts the next when the first is used.
+waits until it says "ready", writes the line `ready` itself, reads one question from its input,
+writes one answer to its output, and ends. By that line whoever started it knows that it is warm.
+The server keeps one such process ready and starts the next when the first is used.
 
 ### 3.2 The gates
 
