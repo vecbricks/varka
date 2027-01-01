@@ -174,8 +174,8 @@ time_from_micros|INTEGRAL|time|byte,short,int,bigint|done|329,778|a byte, short,
 time_to_seconds|time|dec|time|done|157|a DECIMAL(14,6) result, through the decimal store
 time_to_millis|time|bigint|time|done||
 time_to_micros|time|bigint|time|done||
-make_timestamp_ntz|date,time,int,dec|ntz|date,time|semantics|340,351|the date and time form fuses (VARKA-340); the six-field form takes decimal seconds
-try_make_timestamp_ntz|int,dec|ntz||semantics|351|null instead of an error
+make_timestamp_ntz|date,time,int,dec|ntz|date,time,int,dec|done|340,670|a date and a time (VARKA-340), or six fields, the seconds under the cast to DECIMAL(16, 6) that Spark puts there (VARKA-670)
+try_make_timestamp_ntz|int,dec|ntz|int,dec|done|670|as make_timestamp_ntz of six fields, a wrong field null instead of an error; a date and a time raise as the plain form does
 make_dt_interval|int,bigint,dec|dt|int,dec~|plumbing|351,103|int counts, and the seconds as a DECIMAL(18, 6): a literal, or a decimal column under the cast Spark puts there, in `make_dt_interval(0, i, 0, d9)`; the days and each sum that can leave the long are checked, and a batch Spark raises on declines; a bigint count is under a cast to INT and has no coverage row (103b, VARKA-103.md 10)
 make_ym_interval|int|ym|int~|done||fused in `make_ym_interval(year(d), month(d))`
 extract|date,ntz,ltz,time,ym,dt|int,byte,dec|date,ym,time,ntz,dt,ltz,ntz_ns,ltz_ns|done|340,103,351,668,672|every field over date, ym, time and dt (coverage rows `extract(DAY FROM dt)` to `extract(SECOND FROM dt)`, VARKA-778; the dt SECOND is a decimal output) and over ntz, SECOND in `extract(SECOND FROM ntz)`; ltz in `extract(SECOND FROM ltzy)`; over a nanosecond timestamp every field is the microsecond type's but SECOND, a DECIMAL(11, 9), `extract(SECOND FROM n9)`
@@ -211,10 +211,10 @@ to_utc_timestamp|ltz|ltz|ltz,ntz_ns,ltz_ns|done|670|a literal zone; a zone colum
 convert_timezone|ntz,ltz|ntz|ntz,ltz~,ntz_ns|done|670,669|literal zones; ltz through the cast to TIMESTAMP_NTZ under the node: `convert_timezone('America/Los_Angeles', 'Europe/Amsterdam', ltzy)`; a zone column is out of scope (m9/PLAN.md 1.3)
 date_trunc|ltz|ltz|ltz,ntz_ns,ltz_ns|done|670|truncated in the session zone; a unit of a second or finer reads no zone
 months_between|ltz|double||semantics|670|both ends in the session zone; roundOff a literal; the kernel is built (670d) and fuses where a long vector has 256 bits, by the chain cap of 32 that a tree of int, long and double lanes takes there (670e); at 128 and 512 bits, which no run has timed, that cap is 16 and only roundOff false under UTC fits, so there is no coverage row, which every host must fuse, and nothing is claimed; a run of the three-lane section of VarkaChainDepthBenchmark at 512 bits decides both (VARKA-670.md 9, part e)
-make_timestamp|date,time,int,dec|ltz|date,time|semantics|351,670|the date and time form fuses, in the session zone or a literal zone (VARKA-670); the six-field form takes decimal seconds
-try_make_timestamp|date,time,int,dec|ltz|date,time|semantics|351,670|the date and time form fuses and raises as make_timestamp's does (VARKA-670); the six-field form is null instead of an error and takes decimal seconds
-make_timestamp_ltz|date,time,int,dec|ltz|date,time|semantics|351,670|as make_timestamp, always TIMESTAMP_LTZ
-try_make_timestamp_ltz|date,time,int,dec|ltz|date,time|semantics|351,670|as try_make_timestamp, always TIMESTAMP_LTZ
+make_timestamp|date,time,int,dec|ltz|date,time,int,dec|done|670|both forms fuse, in the session zone or a literal zone (VARKA-670)
+try_make_timestamp|date,time,int,dec|ltz|date,time,int,dec|done|670|both forms fuse, in the session zone or a literal zone (VARKA-670); of a date and a time it raises as the plain one does, of six fields it is null
+make_timestamp_ltz|date,time,int,dec|ltz|date,time,int,dec|done|670|both forms fuse, in the session zone or a literal zone (VARKA-670)
+try_make_timestamp_ltz|date,time,int,dec|ltz|date,time,int,dec|done|670|both forms fuse, in the session zone or a literal zone (VARKA-670); of a date and a time it raises as the plain one does, of six fields it is null
 timestamp|legal|ltz|matrix|semantics|669,674|the cast alias; its pairs are the cast matrix's; the nanosecond types are row 674's
 # A count of nanoseconds to a timestamp, and its inverse (VARKA-660.md 4.5).
 timestamp_nanos|INTEGRAL,dec|ltz_ns|byte,short,int,bigint|semantics|675|nanoseconds since the epoch to the two words by floor; always precision 9; every BIGINT count is in the range; a DECIMAL count declines: Spark floors its fraction and takes counts a thousand times past a BIGINT's, whose kernel is a floor division of the decimal's two words

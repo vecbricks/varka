@@ -6823,6 +6823,30 @@
     "note" : "a literal date is checked when the kernel is compiled and takes a slot, so every date shares one kernel",
     "verified" : "differential"
   }, {
+    "sql" : "make_timestamp_ntz(2021, i, i, i, i, i)",
+    "executable" : "make_timestamp_ntz(2021, i, i, i, i, i)",
+    "family" : "TIMESTAMP_NTZ fields",
+    "form" : "projection",
+    "catalyst" : [ "Cast", "MakeTimestamp" ],
+    "casts" : [ "int>dec:ansi" ],
+    "operands" : [ "Cast:int", "MakeTimestamp:dec", "MakeTimestamp:int" ],
+    "switches" : [ "spark.sql.codegen.varka.family.time.enabled", "spark.sql.codegen.varka.family.decimalCast.enabled" ],
+    "domain" : "i BETWEEN 1 AND 12",
+    "note" : "make_date's midnight plus the minute of the day and the seconds, each field held to its range; 60 seconds are the next minute, and a wrong field declines the batch, for the row engine to raise",
+    "verified" : "differential"
+  }, {
+    "sql" : "try_make_timestamp_ntz(2021, i, 1, i, i, d9)",
+    "executable" : "try_make_timestamp_ntz(2021, i, 1, i, i, d9)",
+    "family" : "TIMESTAMP_NTZ fields",
+    "form" : "projection",
+    "catalyst" : [ "Cast", "MakeTimestamp" ],
+    "casts" : [ "dec>dec:ansi" ],
+    "operands" : [ "Cast:dec", "MakeTimestamp:dec", "MakeTimestamp:int" ],
+    "switches" : [ "spark.sql.codegen.varka.family.time.enabled" ],
+    "domain" : "i BETWEEN -2147483648 AND 2147483647",
+    "note" : "the same, a wrong field null in the kernel",
+    "verified" : "differential"
+  }, {
     "sql" : "CAST(t AS TIMESTAMP_NTZ)",
     "executable" : "CAST(t AS TIMESTAMP_NTZ)",
     "family" : "TIMESTAMP_NTZ fields",
@@ -7685,6 +7709,66 @@
     "switches" : [ "spark.sql.codegen.varka.family.zone.enabled" ],
     "domain" : "unix_date(dy) BETWEEN -106751991 AND 106751991 AND if(dy IS NULL OR t IS NULL, NULL, try_make_timestamp_ntz(dy, t) IS NOT NULL)",
     "note" : "as try_make_timestamp(dy, t)",
+    "verified" : "differential"
+  }, {
+    "sql" : "make_timestamp(2021, i, i, i, i, i)",
+    "executable" : "make_timestamp(2021, i, i, i, i, i)",
+    "family" : "TIMESTAMP in the session time zone",
+    "form" : "projection",
+    "catalyst" : [ "Cast", "MakeTimestamp" ],
+    "casts" : [ "int>dec:ansi" ],
+    "operands" : [ "Cast:int", "MakeTimestamp:dec", "MakeTimestamp:int" ],
+    "switches" : [ "spark.sql.codegen.varka.family.decimalCast.enabled", "spark.sql.codegen.varka.family.zone.enabled" ],
+    "domain" : "i BETWEEN 1 AND 12",
+    "note" : "the local time make_timestamp_ntz makes of six fields, and then the instant in the session zone",
+    "verified" : "differential"
+  }, {
+    "sql" : "make_timestamp_ltz(2021, i, i, i, i, i)",
+    "executable" : "make_timestamp_ltz(2021, i, i, i, i, i)",
+    "family" : "TIMESTAMP in the session time zone",
+    "form" : "projection",
+    "catalyst" : [ "Cast", "MakeTimestamp" ],
+    "casts" : [ "int>dec:ansi" ],
+    "operands" : [ "Cast:int", "MakeTimestamp:dec", "MakeTimestamp:int" ],
+    "switches" : [ "spark.sql.codegen.varka.family.decimalCast.enabled", "spark.sql.codegen.varka.family.zone.enabled" ],
+    "domain" : "i BETWEEN 1 AND 12",
+    "note" : "as make_timestamp(2021, i, i, i, i, i)",
+    "verified" : "differential"
+  }, {
+    "sql" : "try_make_timestamp(2021, i, 1, i, i, i)",
+    "executable" : "try_make_timestamp(2021, i, 1, i, i, i)",
+    "family" : "TIMESTAMP in the session time zone",
+    "form" : "projection",
+    "catalyst" : [ "Cast", "MakeTimestamp", "TryMakeTimestamp" ],
+    "casts" : [ "int>dec:ansi" ],
+    "operands" : [ "Cast:int", "MakeTimestamp:dec", "MakeTimestamp:int", "TryMakeTimestamp:int" ],
+    "switches" : [ "spark.sql.codegen.varka.family.decimalCast.enabled", "spark.sql.codegen.varka.family.zone.enabled" ],
+    "domain" : "i BETWEEN -2147483648 AND 2147483647",
+    "note" : "the same, a wrong field null in the kernel",
+    "verified" : "differential"
+  }, {
+    "sql" : "try_make_timestamp(2021, i, 1, i, i, i, 'America/Los_Angeles')",
+    "executable" : "try_make_timestamp(2021, i, 1, i, i, i, 'America/Los_Angeles')",
+    "family" : "TIMESTAMP in the session time zone",
+    "form" : "projection",
+    "catalyst" : [ "Cast", "MakeTimestamp", "TryMakeTimestamp" ],
+    "casts" : [ "int>dec:ansi" ],
+    "operands" : [ "Cast:int", "MakeTimestamp:dec", "MakeTimestamp:int", "TryMakeTimestamp:int" ],
+    "switches" : [ "spark.sql.codegen.varka.family.decimalCast.enabled", "spark.sql.codegen.varka.family.zone.enabled" ],
+    "domain" : "i BETWEEN -2147483648 AND 2147483647",
+    "note" : "the same, in the literal zone",
+    "verified" : "differential"
+  }, {
+    "sql" : "try_make_timestamp_ltz(2021, i, 1, i, i, i)",
+    "executable" : "try_make_timestamp_ltz(2021, i, 1, i, i, i)",
+    "family" : "TIMESTAMP in the session time zone",
+    "form" : "projection",
+    "catalyst" : [ "Cast", "MakeTimestamp" ],
+    "casts" : [ "int>dec:ansi" ],
+    "operands" : [ "Cast:int", "MakeTimestamp:dec", "MakeTimestamp:int" ],
+    "switches" : [ "spark.sql.codegen.varka.family.decimalCast.enabled", "spark.sql.codegen.varka.family.zone.enabled" ],
+    "domain" : "i BETWEEN -2147483648 AND 2147483647",
+    "note" : "as try_make_timestamp(2021, i, 1, i, i, i)",
     "verified" : "differential"
   }, {
     "sql" : "CAST(t AS TIMESTAMP)",
@@ -18532,5 +18616,5 @@
     "note" : "",
     "verified" : "differential"
   } ],
-  "catalyst_classes_admitted" : [ "Abs", "AbsOrNull", "Acos", "Acosh", "Add", "AddMonths", "And", "Asin", "Asinh", "Atan", "Atan2", "Atanh", "BRound", "BitwiseAnd", "BitwiseCount", "BitwiseGet", "BitwiseNot", "BitwiseOr", "BitwiseXor", "CaseWhen", "Cast", "Cbrt", "Ceil", "Coalesce", "ConvertTimezone", "Cos", "Cosh", "Cot", "Csc", "DateAdd", "DateAddYMInterval", "DateDiff", "DateFromUnixDate", "DateSub", "DayOfMonth", "DayOfWeek", "DayOfYear", "Divide", "DivideDTInterval", "DivideYMInterval", "EqualNullSafe", "EqualTo", "EulerNumber", "Exp", "Expm1", "ExtractANSIIntervalDays", "ExtractANSIIntervalHours", "ExtractANSIIntervalMinutes", "ExtractANSIIntervalMonths", "ExtractANSIIntervalSeconds", "ExtractANSIIntervalYears", "Floor", "FromUTCTimestamp", "GreaterThan", "GreaterThanOrEqual", "Greatest", "Hour", "Hypot", "If", "In", "InSet", "IntegralDivide", "IsNaN", "IsNotNull", "IsNull", "LastDay", "Least", "LessThan", "LessThanOrEqual", "Log", "Log10", "Log1p", "Log2", "Logarithm", "MakeDTInterval", "MakeDate", "MakeYMInterval", "MicrosToTimestamp", "MillisToTimestamp", "Minute", "Month", "MonthsBetween", "Multiply", "MultiplyDTInterval", "MultiplyYMInterval", "Murmur3Hash", "NaNvl", "NegateOrNull", "NextDay", "Not", "Or", "Pmod", "Pow", "Quarter", "Remainder", "Rint", "Round", "Sec", "Second", "SecondWithFraction", "SecondsToTimestamp", "ShiftLeft", "ShiftRight", "ShiftRightUnsigned", "Signum", "Sin", "Sinh", "Sqrt", "Subtract", "SubtractDates", "SubtractTimestamps", "Tan", "Tanh", "TimeBucket", "TimestampAdd", "TimestampAddInterval", "TimestampAddYMInterval", "TimestampDiff", "ToDegrees", "ToRadians", "ToUTCTimestamp", "TruncDate", "TruncTimestamp", "Truncate", "UnaryMinus", "UnixDate", "UnixMicros", "UnixMillis", "UnixSeconds", "WeekDay", "WeekOfYear", "XxHash64", "Year", "YearOfWeek" ]
+  "catalyst_classes_admitted" : [ "Abs", "AbsOrNull", "Acos", "Acosh", "Add", "AddMonths", "And", "Asin", "Asinh", "Atan", "Atan2", "Atanh", "BRound", "BitwiseAnd", "BitwiseCount", "BitwiseGet", "BitwiseNot", "BitwiseOr", "BitwiseXor", "CaseWhen", "Cast", "Cbrt", "Ceil", "Coalesce", "ConvertTimezone", "Cos", "Cosh", "Cot", "Csc", "DateAdd", "DateAddYMInterval", "DateDiff", "DateFromUnixDate", "DateSub", "DayOfMonth", "DayOfWeek", "DayOfYear", "Divide", "DivideDTInterval", "DivideYMInterval", "EqualNullSafe", "EqualTo", "EulerNumber", "Exp", "Expm1", "ExtractANSIIntervalDays", "ExtractANSIIntervalHours", "ExtractANSIIntervalMinutes", "ExtractANSIIntervalMonths", "ExtractANSIIntervalSeconds", "ExtractANSIIntervalYears", "Floor", "FromUTCTimestamp", "GreaterThan", "GreaterThanOrEqual", "Greatest", "Hour", "Hypot", "If", "In", "InSet", "IntegralDivide", "IsNaN", "IsNotNull", "IsNull", "LastDay", "Least", "LessThan", "LessThanOrEqual", "Log", "Log10", "Log1p", "Log2", "Logarithm", "MakeDTInterval", "MakeDate", "MakeTimestamp", "MakeYMInterval", "MicrosToTimestamp", "MillisToTimestamp", "Minute", "Month", "MonthsBetween", "Multiply", "MultiplyDTInterval", "MultiplyYMInterval", "Murmur3Hash", "NaNvl", "NegateOrNull", "NextDay", "Not", "Or", "Pmod", "Pow", "Quarter", "Remainder", "Rint", "Round", "Sec", "Second", "SecondWithFraction", "SecondsToTimestamp", "ShiftLeft", "ShiftRight", "ShiftRightUnsigned", "Signum", "Sin", "Sinh", "Sqrt", "Subtract", "SubtractDates", "SubtractTimestamps", "Tan", "Tanh", "TimeBucket", "TimestampAdd", "TimestampAddInterval", "TimestampAddYMInterval", "TimestampDiff", "ToDegrees", "ToRadians", "ToUTCTimestamp", "TruncDate", "TruncTimestamp", "Truncate", "UnaryMinus", "UnixDate", "UnixMicros", "UnixMillis", "UnixSeconds", "WeekDay", "WeekOfYear", "XxHash64", "Year", "YearOfWeek" ]
 }
