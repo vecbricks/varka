@@ -393,6 +393,11 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
     s"CAST(unix_date(d) AS BIGINT) $op $offset BETWEEN ${Int.MinValue} AND ${Int.MaxValue}"
   /** `l` as an offset of [[dayShift]]: a bigint sum with it could itself overflow. */
   private val wideL = "CAST(l AS DECIMAL(20, 0))"
+  /**
+   * Every value of `i`. The year is the literal 2021, so `make_date`'s guard on it never fires,
+   * and the `try_` forms' other fields are null where they are wrong.
+   */
+  private val everyInt = s"i BETWEEN ${Int.MinValue} AND ${Int.MaxValue}"
   /** The largest count of a unit inside the day: the time conversions' range guard. */
   private def dayOf(nanosPerUnit: Long): Long = (NANOS_PER_DAY - 1) / nanosPerUnit
   /** The largest day count whose microseconds are a long: `date - date`'s range guard. */
@@ -2183,7 +2188,7 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
         "and a wrong field declines the batch, for the row engine to raise",
         domain = Some("i BETWEEN 1 AND 12")),
       Row("try_make_timestamp_ntz(2021, i, 1, i, i, d9)", "the same, a wrong field null in the " +
-        "kernel"),
+        "kernel", domain = Some(everyInt)),
       Row("CAST(t AS TIMESTAMP_NTZ)", "the query's current date at the time of day: the " +
         "optimizer rewrites the cast to make_timestamp_ntz of the date literal",
         domain = Some(tryDomain("try_make_timestamp_ntz(current_date(), t)", "t"))))),
@@ -2350,11 +2355,12 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
         "fields, and then the instant in the session zone", domain = Some("i BETWEEN 1 AND 12")),
       Row("make_timestamp_ltz(2021, i, i, i, i, i)", "as make_timestamp(2021, i, i, i, i, i)",
         domain = Some("i BETWEEN 1 AND 12")),
-      Row("try_make_timestamp(2021, i, 1, i, i, i)", "the same, a wrong field null in the kernel"),
+      Row("try_make_timestamp(2021, i, 1, i, i, i)", "the same, a wrong field null in the kernel",
+        domain = Some(everyInt)),
       Row("try_make_timestamp(2021, i, 1, i, i, i, 'America/Los_Angeles')", "the same, in the " +
-        "literal zone"),
+        "literal zone", domain = Some(everyInt)),
       Row("try_make_timestamp_ltz(2021, i, 1, i, i, i)",
-        "as try_make_timestamp(2021, i, 1, i, i, i)"),
+        "as try_make_timestamp(2021, i, 1, i, i, i)", domain = Some(everyInt)),
       Row("CAST(t AS TIMESTAMP)", "the query's current date at the time of day: the optimizer " +
         "rewrites the cast to make_timestamp of the date literal",
         domain = Some(tryDomain("try_make_timestamp_ntz(current_date(), t)", "t"))),
