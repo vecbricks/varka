@@ -375,7 +375,8 @@ the row path, as measured, `count` and then `max`:
 | ANSI `CAST(x AS TINYINT)`, `CAST(f AS BIGINT)`, `CAST(l AS TINYINT)`, `CAST(l AS SMALLINT)`, `CAST(CAST(l AS INT) AS FLOAT)` | 0.40 to 0.47, 0.26 to 0.32 | the range guard |
 | `CAST(x AS BOOLEAN)`, `CAST(l > 5 AS DOUBLE)`, `CAST(l > 5 AS FLOAT)` | 0.37 to 0.51, 0.23 to 0.34 | the value itself |
 
-`CAST(b AS BIGINT)`, 0.54 and 0.35, is the 23rd by the same rule. What stays, and why:
+`CAST(b AS BIGINT)`, 0.54 and 0.35, is the 23rd by the same rule; `CAST(b AS TIMESTAMP)`, whose row
+path is dearer, was timed ahead and stays. What else stays, and why:
 
 - **`try_cast` of a `DOUBLE`, and of a `BIGINT` to `INT`.** They were timed slower, 0.47 to 0.54
   under `count`, over values of which none fails the cast. Where one fails, Spark throws and catches
