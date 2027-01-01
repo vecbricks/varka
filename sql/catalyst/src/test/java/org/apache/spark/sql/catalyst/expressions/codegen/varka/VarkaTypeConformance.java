@@ -896,6 +896,13 @@ public abstract class VarkaTypeConformance {
             continue;
           }
           if (!listed) {
+            // A width the configuration bakes no lanes for explains a decline here as it does one
+            // of an operator that is fused for the whole type, below.
+            Optional<String> unbakedReason = unbakedWidthDecline(expr);
+            if (unbakedReason.isPresent()) {
+              unbaked.add(f + " (" + unbakedReason.get() + ")");
+              continue;
+            }
             drift.add(f + " declines, and the census marks the type fused in part for it, "
                 + "which this suite's fixture is inside" + declineReason(f, expr));
             continue;
@@ -985,9 +992,10 @@ public abstract class VarkaTypeConformance {
   /**
    * The compiler's reason for declining {@code expr} where the configuration itself explains it
    * ({@link VarkaMatrixRuns#isUnbakedWidthDecline}), or empty: a cast that stores a narrow value
-   * from an int one, or loads a narrow column into a bigint kernel, needs a lane count the type's
-   * own column probe above does not ask for. A condition is asked as its value twin, the
-   * BOOLEAN output of the same tree (VARKA-27). Every other form of the check still runs.
+   * from an int one, or loads a narrow column into a bigint kernel, as every form does that reads
+   * the second word of a nanosecond timestamp, needs a lane count the type's own column probe
+   * above does not ask for. A condition is asked as its value twin, the BOOLEAN output of the
+   * same tree (VARKA-27). Every other form of the check still runs.
    */
   private Optional<String> unbakedWidthDecline(Expression expr) {
     var entry = CollectionConverters.asScala(List.of(VarkaSqlResolve.named(expr, "c"))).toSeq();
