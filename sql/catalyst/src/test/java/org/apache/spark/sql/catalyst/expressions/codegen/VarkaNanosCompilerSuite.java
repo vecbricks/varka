@@ -20,8 +20,10 @@ package org.apache.spark.sql.catalyst.expressions.codegen;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -29,6 +31,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.stream.IntStream;
+import java.util.stream.Stream;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -55,6 +58,8 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaAdmission;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.BoolOutput;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.IfElse;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes.IsNotNull;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes.IsNull;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes.Or;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.NarrowLane;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.WidenLane;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalNodes.WidenDecimal;
@@ -508,11 +513,104 @@ public final class VarkaNanosCompilerSuite {
     }
   }
 
+  /** The two roots of {@code sql}, each an {@code IfElse}, the second's found under its store. */
+  private static List<IfElse> choiceOf(DataType type, String sql) {
+    var roots = compiled(COUNTED, type, sql).outputs();
+    assertEquals(2, roots.size(), sql);
+    return List.of((IfElse) roots.get(0), (IfElse) ((NarrowLane) roots.get(1)).child());
+  }
+
   @Test
-  @DisplayName("a choice of two values declines naming its row")
-  void declinesByName() {
-    assertEquals("Greatest of a nanosecond timestamp is row 699's: not fused yet",
-        reason(NTZ9, "CAST(greatest(t, t2) AS DATE)", Set.of()));
+  @DisplayName("a choice picks both words by one condition, and a missing ELSE is a null of each")
+  void choicesAreTwoRoots() {
+    var x = words(0);
+    var y = words(2);
+    var none = new NullValue(LaneType.LONG);
+    var less = NanosWords.compare(CompareOp.LT, x.micros(), x.nanos(), y.micros(), y.nanos());
+    var same = NanosWords.compare(CompareOp.EQ, x.micros(), x.nanos(), y.micros(), y.nanos());
+    for (DataType type : List.of(NTZ9, LTZ9)) {
+      for (String sql : List.of("if(t < t2, t, t2)", "CASE WHEN t < t2 THEN t ELSE t2 END")) {
+        assertEquals(List.of(new IfElse(less, x.micros(), y.micros()),
+            new IfElse(less, x.nanos(), y.nanos())), choiceOf(type, sql), sql);
+      }
+      assertEquals(List.of(new IfElse(less, x.micros(), none), new IfElse(less, x.nanos(), none)),
+          choiceOf(type, "CASE WHEN t < t2 THEN t END"));
+      assertEquals(List.of(new IfElse(same, none, x.micros()), new IfElse(same, none, x.nanos())),
+          choiceOf(type, "nullif(t, t2)"));
+      var some = choiceOf(type, "nvl2(l, t, t2)");
+      assertEquals(new IsNotNull(new ColumnRef(0, LaneType.LONG)), some.get(0).cond());
+      assertEquals(some.get(0).cond(), some.get(1).cond());
+    }
+  }
+
+  @Test
+  @DisplayName("greatest and least keep the first operand by one condition, true where the second "
+      + "is null")
+  void picksAreTwoRoots() {
+    var x = words(0);
+    var y = words(2);
+    Map.of("greatest", CompareOp.GE, "least", CompareOp.LE).forEach((name, op) -> {
+      var keep = new Or(NanosWords.compare(op, x.micros(), x.nanos(), y.micros(), y.nanos()),
+          new IsNull(y.micros()));
+      for (DataType type : List.of(NTZ9, LTZ9)) {
+        assertEquals(List.of(new IfElse(keep, x.micros(), y.micros()),
+            new IfElse(keep, x.nanos(), y.nanos())), choiceOf(type, name + "(t, t2)"), name);
+      }
+    });
+  }
+
+  @Test
+  @DisplayName("a pick of four operands fuses, and one of five is over the depth a SHORT lane has")
+  void picksOfSeveral() {
+    var columns = CollectionConverters.asScala(Stream.of("a", "b", "c", "d", "e")
+        .map(name -> (Attribute) VarkaSqlResolve.column(name, NTZ9)).toList()).toSeq();
+    var options = COUNTED.withMaxChainDepth(VarkaEmitOptions.DEFAULTS.maxChainDepth());
+    assertTrue(VarkaExpressionCompiler.compile(
+        entries(columns, "greatest(a, b, c, d)"), columns, options).isPresent());
+    assertTrue(VarkaExpressionCompiler.compile(
+        entries(columns, "greatest(a, b, c, d, e)"), columns, options).isEmpty());
+  }
+
+  @Test
+  @DisplayName("the first word of a choice alone is the microsecond type's, and reads no second")
+  void firstWordOfAChoice() {
+    for (String sql : List.of("greatest(t, t2)", "least(t, t2)", "if(l > 0, t, t2)",
+        "CASE WHEN l > 0 THEN t END", "nvl2(l, t, t2)")) {
+      var twin = compiled(DataTypes.TimestampNTZType, "CAST(" + sql + " AS DATE)");
+      var form = compiled(NTZ9, "CAST(" + sql + " AS DATE)");
+      assertEquals(twin.outputs(), form.outputs(), sql);
+      assertEquals(twin.inputOrdinals(), form.inputOrdinals(), sql);
+    }
+  }
+
+  @Test
+  @DisplayName("a choice's families are the condition one and the int arithmetic's, as for every "
+      + "type")
+  void switchesOfChoices() {
+    Map.of("if(t < t2, t, t2)", VarkaFamily.CONDITION, "nullif(t, t2)", VarkaFamily.CONDITION,
+        "greatest(t, t2)", VarkaFamily.INT_ARITHMETIC,
+        "least(t, t2)", VarkaFamily.INT_ARITHMETIC).forEach((sql, family) -> {
+          for (var off : List.of(family, VarkaFamily.NANOS)) {
+            assertEquals(off.offReason(), reason(LTZ9, sql, Set.of(off)), sql);
+          }
+        });
+  }
+
+  @Test
+  @DisplayName("the condition of a choice is compiled once, however deep the choices lie in it")
+  void conditionCompiledOnce() {
+    var columns = columns(NTZ9);
+    // Each level reads the one below as an operand of its condition: two reads a level would
+    // compile the innermost condition 2^24 times.
+    String sql = "t";
+    for (int level = 0; level < 24; level++) {
+      sql = "if(" + sql + " < t2, t, t2)";
+    }
+    var inputs = new VarkaSlotTable();
+    var e = VarkaSqlResolve.bind(parse(sql, columns), columns);
+    assertTimeoutPreemptively(Duration.ofSeconds(60), () -> assertTrue(VarkaNanosCompiler.parts(
+        e, inputs, new VarkaSlotTable(), sink(NTZ9)).isPresent()));
+    assertEquals(4, inputs.size());
   }
 
   @Test

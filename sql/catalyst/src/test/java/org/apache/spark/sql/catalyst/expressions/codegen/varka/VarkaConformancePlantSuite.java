@@ -141,15 +141,13 @@ public final class VarkaConformancePlantSuite {
   }
 
   @Test
-  @DisplayName("choice fails on a census claim of a form the compiler declines")
+  @DisplayName("a cast fails on a register's claim of a form the compiler declines")
   void claimedAndDeclined() {
-    for (var t : List.of(new VarkaTimestampNtzNanosConformanceSuite(),
-        new VarkaTimestampLtzNanosConformanceSuite())) {
-      t.plantedClaim = "nullif";
-      Throwable drift = assertThrows(AssertionError.class, t::choice);
-      assertTrue(drift.getMessage().contains("nullif(x, y) (ANSI, value) declines, and the "
-          + "register marks " + t.type().census() + " fused"), drift.getMessage());
-    }
+    var t = new VarkaDateConformanceSuite();
+    t.plantedClaim = "cast:double";
+    Throwable drift = assertThrows(AssertionError.class, t::castToDouble);
+    assertTrue(drift.getMessage().contains("CAST(x AS DOUBLE) (LEGACY, value) declines, and the "
+        + "register marks date fused"), drift.getMessage());
   }
 
   @Test
