@@ -53,7 +53,7 @@ Read at `d900de4e1a4`; each has its answer in 3.2.
 |---|---|---|
 | `1E9BD`, `1.5BD`, `1.5`, a whole number past BIGINT (`:5262` to `:5289`, `:5366`) | `BigDecimal`, then `Decimal.set`, which expands a negative scale | the digits and the exponent of a token, gate 2 |
 | `1E9`, `1D`, `1F`, `1L`, `1S`, `1Y` (`numericLiteral`, `:5297`) | `BigDecimal`, two comparisons, the conversion. The error text of a value out of range prints both limits, 309 digits each for DOUBLE | the same; a message is cut at 2,000 characters |
-| `DATE`, `TIME`, `TIMESTAMP...`, `X`, `INTERVAL` before a text (`visitTypeConstructor`, `:5099`) | one pass over the text; the session's zone is read. **`'now'`, `'today'`, `'tomorrow'` and `'yesterday'` give the clock's value** | the text's length; the four words are refused, since an answer is kept (`PLAN.md` 2.8) |
+| `DATE`, `TIME`, `TIMESTAMP...`, `X`, `INTERVAL` before a text (`visitTypeConstructor`, `:5099`) | one pass over the text; the session's zone is read. **`'now'`, `'today'`, `'tomorrow'` and `'yesterday'` give the clock's value** | the text's length; the four words are refused, since an answer is kept (`PLAN.md` 2.8). They come escaped too (`DATE'n\ow'`), and with a zone behind (`'today UTC'`, `'today+01:00'`): `DateTimeUtils.extractSpecialValue` (`:849`) reads the unescaped, trimmed text |
 | `INTERVAL 1 DAY 2 HOURS`, `INTERVAL '1-2' YEAR TO MONTH` (`:5567` to `:5750`) | the units are joined to a text, over which `SparkIntervalUtils.stringToInterval` runs once; an overflow raises | the length |
 | strings, also two beside each other (`:5382`) | escapes and joining | the length: no text grows |
 | a type's numbers, `DECIMAL(99999999999, 0)` | `toInt`; a number past INT is caught and becomes an error of Spark's with its own class (`DataTypeAstBuilder.scala:506` to `:578`) | any exception of the parser is a refusal |
@@ -87,11 +87,13 @@ refusal with its number and a sentence, or passes.
    list `tokens`; so the word `IDENTIFIER`, a parameter marker, a second statement and `SELECT` are
    refused here, whatever the parser would make of them. A token that is a number has at most 40
    digits before its exponent and an exponent of at most three digits: every DOUBLE and every
-   DECIMAL(38) can still be written. A text after `DATE` or `TIMESTAMP...` may not be one of the
-   four words of 2.1, in any case and with blanks around it. *Then the parser*, in a thread with a
-   stack of 16 MB, and with it the analysis. Any exception and a `StackOverflowError` are refusals.
-   If the two are not done after 5 seconds, the process writes `refused` with gate 2 and halts,
-   since Java cannot stop a thread.
+   DECIMAL(38) can still be written. A text after `DATE` or `TIMESTAMP...` is unescaped by the
+   function that the parser uses, `ParserUtils.string`, and trimmed. If the letters A to Z that it
+   begins with are one of the four words of 2.1, in any case, it is refused, **whatever follows
+   them**: behind the word a zone may stand. *Then the parser*, in a thread with a stack of 16 MB,
+   and with it the analysis. Any exception and a `StackOverflowError` are refusals. If the two are
+   not done after 5 seconds, the process writes `refused` with gate 2 and halts, since Java cannot
+   stop a thread.
 
    **The zone is a visitor's input too.** Before any code reads it: at most 64 characters, and
    exactly a name of `ZoneId.getAvailableZoneIds()`. An offset such as `+05:45` is refused.
@@ -218,11 +220,13 @@ Hand-kept lists: `sql/varka/.agents/tools.md`; `dev/varka_regen_generated.sh` an
    after `hour(t)`*, or the recorder is not in the path.
 2. **Work in the parser**, in the same suite: `1E500000000BD`, `1E-500000000BD`, `1E500000000`,
    `1E500000000D`, `1E1000BD`, 41 digits, `DECIMAL(99999999999, 0)` in a cast, `DATE'now'`,
-   `TIMESTAMP 'today'`: each is refused by gate 2, and all but the cast before the parser, which a
-   counter in the gate shows. `1.7976931348623157E308`, `4.9E-324` and 38 digits pass. Then 490
-   pairs of brackets, 240 calls in each other, 330 terms of `+`, 160 of `AND`, and 900 characters
-   of `INTERVAL` units: an answer or a refusal within 10 seconds under a heap of 512 MB. *Planted:*
-   the check of the exponent taken out; the first input must then fail the test by memory or time.
+   `TIMESTAMP 'today'`, `DATE'n\ow'`, `DATE'\u006eow'`, `DATE r'now'`, `DATE' Now '`, `DATE'today
+   UTC'`, `TIMESTAMP_NTZ'tomorrow+01:00'`: each is refused by gate 2, and all but the cast before
+   the parser, which a counter in the gate shows. `1.7976931348623157E308`, `4.9E-324`, 38 digits,
+   `DATE'2020-01-01'` and `TIMESTAMP'epoch'` pass. Then 490 pairs of brackets, 240 calls in each
+   other, 330 terms of `+`, 160 of `AND`, and 900 characters of `INTERVAL` units: an answer or a
+   refusal within 10 seconds under a heap of 512 MB. *Planted:* the check of the exponent taken
+   out; the first input must then fail the test by memory or time.
 3. In the same, the zone: `Europe/Podgorica` passes; 65 characters, `+05:45`, `../etc/passwd` and a
    name in wrong case are refused before the session's setting is touched.
 4. In the same: a planted function in a row's SQL moves `allowed.json` and fails; `reflect` put
