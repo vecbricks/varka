@@ -1,0 +1,66 @@
+================================================================================================
+local time in America/Los_Angeles, 297 days, 2 changes
+================================================================================================
+
+8 longs a vector (512-bit), 4096 rows a batch, 512 depths of each helper, 4 passes
+kernel STEPS_2: settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=3, loopDense0=4, run=3, runDense=3}
+kernel TABLE: settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=4, loopDense0=4, runDense=4}
+java.time a row: every row is java.time's, 655360 bytes allocated in 16384 rows
+kernel STEPS_2: every row is java.time's, 0 bytes allocated in 16384 rows
+kernel TABLE: every row is java.time's, 0 bytes allocated in 16384 rows
+| arm | median ns/row | of java.time | least | greatest | slow depths |
+| java.time a row | 19.1155 | 1.000 | 17.1656 | 20.2202 | 0 |
+| kernel STEPS_2 | 0.2082 | 0.011 | 0.1797 | 0.2212 | 0 |
+| kernel TABLE | 0.9174 | 0.048 | 0.7593 | 0.9554 | 0 |
+
+================================================================================================
+local time in America/Los_Angeles, 1389 days, 8 changes
+================================================================================================
+
+8 longs a vector (512-bit), 4096 rows a batch, 512 depths of each helper, 4 passes
+kernel STEPS_8: settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=4, loopDense0=4, run=4, runDense=3}
+kernel TABLE: settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=4, loopDense0=4, run=4, runDense=4}
+java.time a row: every row is java.time's, 655360 bytes allocated in 16384 rows
+kernel STEPS_8: every row is java.time's, 0 bytes allocated in 16384 rows
+kernel TABLE: every row is java.time's, 0 bytes allocated in 16384 rows
+| arm | median ns/row | of java.time | least | greatest | slow depths |
+| java.time a row | 21.4142 | 1.000 | 19.0171 | 22.5607 | 0 |
+| kernel STEPS_8 | 0.3855 | 0.018 | 0.3421 | 0.3982 | 0 |
+| kernel TABLE | 0.9469 | 0.044 | 0.7901 | 1.0035 | 0 |
+
+================================================================================================
+local time in America/Los_Angeles, ten years, 20 changes
+================================================================================================
+
+8 longs a vector (512-bit), 4096 rows a batch, 512 depths of each helper, 4 passes
+kernel TABLE: settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=4, loopDense0=4, run=4, runDense=4}
+java.time a row: every row is java.time's, 655360 bytes allocated in 16384 rows
+three arrays, three gathers: every row is java.time's, 0 bytes allocated in 16384 rows
+packed, indices beside the gather: every row is java.time's, 0 bytes allocated in 16384 rows
+packed, indices of the whole batch: every row is java.time's, 0 bytes allocated in 16384 rows
+kernel TABLE: every row is java.time's, 0 bytes allocated in 16384 rows
+| arm | median ns/row | of java.time | least | greatest | slow depths |
+| java.time a row | 22.2295 | 1.000 | 19.4744 | 23.3663 | 0 |
+| three arrays, three gathers | 1.0155 | 0.046 | 0.8536 | 1.0807 | 0 |
+| packed, indices beside the gather | 0.9885 | 0.044 | 0.8469 | 1.0331 | 0 |
+| packed, indices of the whole batch | 0.9601 | 0.043 | 0.8149 | 1.0073 | 0 |
+| kernel TABLE | 0.6927 | 0.031 | 0.5733 | 0.7229 | 0 |
+
+================================================================================================
+local time in America/Los_Angeles, 1900 to 2100
+================================================================================================
+
+8 longs a vector (512-bit), 4096 rows a batch, 512 depths of each helper, 4 passes
+kernel TABLE: settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=4, loopDense0=4, run=4, runDense=4}
+java.time a row: every row is java.time's, 513168 bytes allocated in 16384 rows
+three arrays, three gathers: every row is java.time's, 0 bytes allocated in 16384 rows
+packed, indices beside the gather: every row is java.time's, 0 bytes allocated in 16384 rows
+packed, indices of the whole batch: every row is java.time's, 0 bytes allocated in 16384 rows
+kernel TABLE: every row is java.time's, 0 bytes allocated in 16384 rows
+| arm | median ns/row | of java.time | least | greatest | slow depths |
+| java.time a row | 34.1154 | 1.000 | 30.2237 | 36.5001 | 0 |
+| three arrays, three gathers | 1.4801 | 0.043 | 1.3225 | 1.5788 | 0 |
+| packed, indices beside the gather | 1.0918 | 0.032 | 0.8943 | 1.1607 | 0 |
+| packed, indices of the whole batch | 1.3546 | 0.040 | 1.1551 | 1.4348 | 0 |
+| kernel TABLE | 1.0807 | 0.032 | 0.9149 | 1.1452 | 0 |
+
