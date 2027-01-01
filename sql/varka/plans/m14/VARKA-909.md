@@ -6,8 +6,8 @@ plan.*
 
 `CG` is `sql/catalyst/src/main/java/org/apache/spark/sql/catalyst/expressions/codegen`, `CT` the
 folder `varka` of the same package under `sql/catalyst/src/test/java`, `J` is
-`sql/core/src/test/java/org/apache/spark/sql/execution`. *Odd*, *accepted*, *marked* and *reach* are
-the words of `PLAN.md` and `VARKA-898.md`.
+`sql/core/src/test/java/org/apache/spark/sql/execution` and `EJ` the same folder under `src/main`.
+*Odd*, *accepted*, *marked* and *reach* are the words of `PLAN.md` and `VARKA-898.md`.
 
 ## 1. Where this came from
 
@@ -68,10 +68,12 @@ nothing else:
 - **Modes**: ANSI, without it, `TRY_CAST`; for instants one of eight zones, two with gaps at
   midnight.
 
-**The oracle** is the same query with Varka off and whole-stage codegen off, so Spark's interpreter.
-Rows are compared as a multiset, doubles by their bits. If it raises, ours must raise the same class
-with the same parameters and query context, which one partition and one row order make possible. If
-ours raises and it does not, or the other way, the case fails.
+**The oracle** is the same query with Varka off, `spark.sql.codegen.wholeStage=false` and
+`spark.sql.codegen.factoryMode=NO_CODEGEN`, as `VarkaSparkDifferential` does it. The first config
+alone is not enough: projections and filters would still be generated classes. Rows are compared as
+a multiset, doubles by their bits. If it raises, ours must raise the same class with the same
+parameters and query context, which one partition and one row order make possible. If ours raises
+and it does not, or the other way, the case fails.
 
 **That it was our kernel.** For a case whose shape the plan must take, by a list in
 `VarkaTextCases` of its own, the Varka node is there. And `text rows by Spark` must be the count of
@@ -97,10 +99,13 @@ draw: it takes **all** of a set.
 | for | the set | texts |
 | :--- | :--- | ---: |
 | numbers | every text of up to 5 bytes over `0159.+-e`; at night up to 6 | 37,449; 299,593 |
-| booleans | every text of up to 4 bytes over `tTrRuUeEyYsSfFnN01`; at night up to 5 | 111,151; 2,000,719 |
+| booleans | every text of up to 4 bytes over `tTrRuUeEyYsSfFaAlLnNoO01`; at night up to 5 | 346,201; 8,308,825 |
+| the same | Spark's ten words, each in small and in large letters, with every one of the 256 bytes at each place, each byte taken out, and each letter of the set put in at each place | |
 | dates, times, patterns | thirty real texts, each with **every one of the 256 bytes at each place**, each byte taken out, each of `019-:.T +Z` put in at each place | 1,345 for a text of 5 bytes, 7,219 for 27 |
 | the same, at night | each **pair** of places with every two of those ten bytes | up to 35,100 for 27 bytes |
 | all | each of the 256 bytes, and each pair of blanks and control characters, in front and behind | |
+
+`false` has five bytes, so by day only the third line has it.
 
 *Why not every short text for dates too, as Comet has it?* A date that we accept has ten bytes, so a
 text of six fails our test of the length and tells nothing of the layout. The neighbours of a good
@@ -112,8 +117,10 @@ text are where a wrong accept would be.
 a zone and at both ends; digits of other scripts in each field; a zero byte at the end and inside;
 `0e39`, `000e3375`, `1e-2147483647`; `.--e-37602.n`. And the lists of `CastSuiteBase`.
 
-Each row that merges after 909b puts its target and its real texts into the suite's table, two or
-three lines, in the same pull request.
+**Each part that adds a target puts it into the suite's table** with its real texts, in the same
+pull request: 900a, 900b, 901a, 901b, 902a, 903b, 904a, 904b and 908b. Their lists of files name it,
+and ten lines are counted in each. 909b brings the sets of 3.2 for all of them, and dates as the one
+target. If one of these parts merges before 909b, 909b adds its target.
 
 ### 3.3 Values to text (909c)
 
@@ -145,21 +152,29 @@ checks that all run:
 | the bound of a decimal, and its rounding | `decimal_text.smt2` | 902 |
 | doubles and floats, the scale a value | `double_text.smt2` | 903 |
 | moves of a pattern, in and out | `pattern_text.smt2` | 904, 907 |
-| digits out; every day of the years 0 to 9999 written | `digits_out.smt2`; 905's suite | 905 |
+| digits out; every day of the years 0 to 9999 written | `digits_out.smt2`; 905's suite | 905, 906 |
 | the body of a number with commas | `number_layout.smt2` | 908, if built |
 
 ### 3.6 The planted faults
 
-A fuzzer that finds nothing may be blind. `TextLanes.forTesting` (898a) puts a faulty parser in, and
-a hook beside it a faulty guard, patch or writer. Each must be found within 10,000 batches, in the
-normal run with a fixed seed:
+A fuzzer that finds nothing may be blind. `TextLanes.forTesting` (898a) puts a faulty parser in, for
+1 to 3: a class of the tests that calls the real one and spoils its result. For 4 to 6 there is
+`CG/varka/TextFaults.java`, new, an enum with `NONE`, `REACH_ALL`, `MARK_IN_TRY`, `LOST_DIGIT` and
+`SHORT_OFFSET`, and two methods: `static void plantForTesting(TextFaults)` and `static boolean
+planted(TextFaults)`. It is `NONE` unless a test says otherwise, and is asked once a query or once a
+batch, never in a loop over rows. Each fault must be found within 10,000 batches, in the normal run
+with a fixed seed:
 
 1. a layout accepted that Spark refuses: the separator `/` for `-`;
 2. a value off by one for the 29 February alone;
 3. an odd text not reported when it is the 64th of its block;
-4. a guard with reach `ARMS` for a cast written twice;
-5. `CAST` marking a row where `TRY_CAST` must give null;
-6. in writing, the last digit of a fraction lost, and an offset one too small after an odd text.
+4. a guard with reach `ALL` for a cast written twice, where Spark raises and ours would not
+   (`REACH_ALL`, asked where `VarkaTextCompiler` sets the reach);
+5. `TRY_CAST` marking a row that must be null (`MARK_IN_TRY`: `VarkaTextCompiler` gives it the marks
+   and the node of a `CAST` under ANSI);
+6. in writing, the last digit of a fraction lost (`LOST_DIGIT`, asked in `VarkaTextOutput` after the
+   format's lanes), and an offset one too small after an odd text (`SHORT_OFFSET`, in
+   `TextColumnWriter`).
 
 ### 3.7 Dictionaries, asked again
 
@@ -193,6 +208,8 @@ No node, no kernel.
 | library: `Neighbours.java`, `NeighboursTest.java`, `.github/workflows/nightly.yml`, `dev/mutants.txt` | 3.8 | L |
 | `J/VarkaTextCases.java`, `VarkaTextFuzzSuite.java` | 3.1; 3.3 and 3.4 | a, c, d |
 | `CT/VarkaTextNeighboursSuite.java` | 3.2 | b |
+| `CG/varka/TextFaults.java`, and the place that asks it, `CG/VarkaTextCompiler.java` | 3.6, faults 4 and 5 | a |
+| `EJ/VarkaTextOutput.java`, `CG/varka/TextColumnWriter.java` | 3.6, fault 6 | c |
 | `CT/VarkaKnownFailures.java` | the lane `text` | a |
 | `.github/workflows/varka-fuzz.yml` | the job `text-fuzz`, its line in `needs`; the large sets | a, b |
 | `sql/varka/proofs/README.md` | the table of 3.5, if a line is missing | e |
@@ -240,8 +257,9 @@ what was found and in which row it was mended, and the seven nights with their r
 ## 8. Sequencing
 
 909a right after 898c, with the stand-in for dates, so that the guards are fuzzed before a real
-kernel stands on them. 909b after 899a; L after 899's L2. 909c after 904b and 907b. 909d after 903b.
-909e when all rows that are taken have merged.
+kernel stands on them. 909b after 899a and, if it can be, before 900a; L after 899's L2. 909c after
+the last of 904b, 906a, 907a and 907b that merges; 909d after the last of 901b, 902a and 903b that
+is taken. A row that is cut holds up neither. 909e when all rows that are taken have merged.
 
 **Check again before you start:**
 
@@ -253,10 +271,10 @@ kernel stands on them. 909b after 899a; L after 899's L2. 909c after 904b and 90
 
 | part | title | lines |
 | :--- | :--- | ---: |
-| 909a | `[VARKA-909] Fuzz queries over text against Spark`, branch `varka-909a-text-fuzz`: 380 of cases, 300 of the suite, 50 of the workflow | 730 |
+| 909a | `[VARKA-909] Fuzz queries over text against Spark`, branch `varka-909a-text-fuzz`: 380 of cases, 300 of the suite, 50 of the workflow, 30 of the hook | 760 |
 | 909b | `[VARKA-909] Try every neighbour of a good text`, branch `varka-909b-neighbours` | 320 |
 | L | `[VECHRONO-<issue>] Try every neighbour of a good text` | 250 |
-| 909c | `[VARKA-909] Fuzz times, patterns and written texts`, branch `varka-909c-patterns` | 480 |
+| 909c | `[VARKA-909] Fuzz times, patterns and written texts`, branch `varka-909c-patterns`: 480 of cases and suite, 20 of the hook | 500 |
 | 909d | `[VARKA-909] Fuzz numbers and booleans from text`, branch `varka-909d-numbers`; `to_number` too, if it is built by then | 220 |
 | 909e | `[VARKA-909] Record seven nights with no open difference`, branch `varka-909e-nights`: results, section 9 | 50 |
 

@@ -512,22 +512,22 @@ row. This document names a row by its letter; the letters and the numbers are:
 | B | 897 | **The load for parsers**: a third and a fourth word in `StringLoadOps`; the trial of a wide read with a shuffle; the missing run at 256 bits | 250 | 400 | part 820a |
 | C | 898 | **One odd row leaves**: the patch; derived inputs wider than an int; the error bitmap as a guard, qualified by `AND`, `OR` and a filter; the give-up; the metric; with a stand-in kernel for dates | 0 | 3,440 | B |
 | D | 899 | **Dates from text**; in the library also the change of its three texts, and the shape of a parser | 950 | 1,050 | C for the Varka part |
-| E | 900 | **Timestamps and times from text**: seconds, a fraction, `Z` | 1,060 | 1,710 | D |
-| F | 901 | **Integers**, with the library's package for numbers; **booleans**, in Varka alone | 920 | 1,270 | C |
-| G | 902 | **Decimals from text**, up to 18 digits | 620 | 920 | F |
-| H | 903 | **Doubles and floats from text**, exact, the scale a value of the row; an exponent if it pays | 1,170 | 1,580 | G |
-| I | 904 | **Reading by pattern**: `to_date`, `to_timestamp`, `to_time`, `to_unix_timestamp` and their forms | 950 | 1,470 | E |
+| E | 900 | **Timestamps and times from text**: seconds, a fraction, `Z` | 1,060 | 1,730 | D |
+| F | 901 | **Integers**, with the library's package for numbers; **booleans**, in Varka alone | 920 | 1,290 | C |
+| G | 902 | **Decimals from text**, up to 18 digits | 620 | 930 | F |
+| H | 903 | **Doubles and floats from text**, exact, the scale a value of the row; an exponent if it pays | 1,170 | 1,590 | G |
+| I | 904 | **Reading by pattern**: `to_date`, `to_timestamp`, `to_time`, `to_unix_timestamp` and their forms | 950 | 1,490 | E |
 | S | 905 | **Trial, then the writer: a column of text as an output**, with the cast of a date as its first user | 750 | 1,950 | A; D's shape of the library; `Offsets` of row 856 |
-| T | 906 | **Timestamps and times to text** by `CAST`: a changing width | 600 | 740 | S |
+| T | 906 | **Timestamps and times to text** by `CAST`: a changing width | 600 | 740 | S; E's library part |
 | U | 907 | **Writing by pattern**: `date_format`, `from_unixtime`, `to_char`; `dayname`, `monthname` | 600 | 1,150 | S, T's digits of the clock, I's pattern class |
-| V | 908 | **`to_number`** and `try_to_number` | 560 | 880 | G; I's passes; question 2 |
-| Q | 909 | **Fuzzers and proofs** (6.1, 6.2): starts with C, grows with every row | 250 | 1,800 | C |
+| V | 908 | **`to_number`** and `try_to_number` | 560 | 890 | G; I's passes; question 2 |
+| Q | 909 | **Fuzzers and proofs** (6.1, 6.2): starts with C, grows with every row | 250 | 1,850 | C |
 | R | 910 | **The comparison, the post, the library's docs, and the close** | 200 | 1,460 | all that are taken |
 
 <!-- varka-task-table -->
 
-Together 8,880 lines in the library and 20,740 in Varka, 29,620 in all. By direction: reading (B to
-I and V) is 6,480 and 12,720; writing (S to U) is 1,950 and 3,840; the rest (A, Q, R) 450 and 4,180.
+Together 8,880 lines in the library and 20,880 in Varka, 29,760 in all. By direction: reading (B to
+I and V) is 6,480 and 12,810; writing (S to U) is 1,950 and 3,840; the rest (A, Q, R) 450 and 4,230.
 The sizes are those of the rows' plans. Of R's lines 900 are the post with its figures. The price of
 "the library first" is the 8,880 lines there: it is real work, though part of it, the arithmetic and
 its proof, would otherwise be written in Varka.
@@ -620,9 +620,11 @@ not reached for doubles. **A to E, S, T, I, U with Q are the heart**: dates and 
 directions, with and without a pattern. Rows with a pattern come before doubles, because Spark is
 slowest there.
 
-**What others owe this milestone:** part 820a and its class (milestone 10); `Offsets` and the
-growing buffer of row 856 (milestone 12); milestone 9's kernels for the session's zone; and
-in vechrono the change of its plan, which row D makes.
+**What others owe this milestone:** part 820a and its class, 820b for 898's parts and 820c for a
+section of 907 (milestone 10); 867's shape of a fuzzer and its job for 909a, 853c and 868b with the
+other engines for 910b (milestone 12); `Offsets` and the growing buffer of row 856 (milestone 12);
+milestone 9's kernels for the session's zone; and in vechrono the change of its plan, which row D
+makes.
 
 ## 6. Tests
 
@@ -643,7 +645,8 @@ in vechrono the change of its plan, which row D makes.
   so is a midnight that a change of the clock skips.
 - **Every short text, and every neighbour of a good one.** All texts of up to 6 bytes over
   `0159.+-e` for numbers, and every change of one byte in thirty real texts for dates and times
-  (`VARKA-909.md` 3.2). What is drawn rarely hits them.
+  (`VARKA-909.md` 3.2). What is drawn rarely hits them. Each part that adds a target puts it into
+  that suite.
 - **There and back.** A value written and read again by the same pattern is the same value, when the
   pattern has every field and the local time is not one that happens twice.
 - **Spark's own suites** for the casts and the functions of 1.2, run with Varka on. The lists of
@@ -727,7 +730,7 @@ The plan goes on with the recommended answer until the owner says otherwise.
 2. **How much of `to_number`?**
    (a) *All but the brackets of `PR`, as the last row and the first to be cut.* Recommended. Pro:
    the commas and the `$` are why people use this function; without them a cast does the same. Con:
-   1,440 lines for a function that few queries have. The first 80 of them time Spark, and may end
+   1,450 lines for a function that few queries have. The first 80 of them time Spark, and may end
    it.
    (b) None. Pro: a smaller milestone. Con: the one parser of numbers by a format stays slow.
    *Example:* `to_number('$1,250', '$9,999')` is 1250.

@@ -21,15 +21,18 @@ losses too; the library's documents say what it reads and writes; and the milest
 1. **The verdict needs row 896's surface once more**, with the kernels on. 896b writes the bars
    (`results/text-bars.tsv`) and times Spark's newest release; no row's plan runs the whole surface
    on the finished build.
-2. **The engines are there.** Row 853c has `dev/varka_parquet_engines.py` and its pinned list with
-   DuckDB, Polars, DataFusion and Trino, and the owner allowed the four on 1 January 2027
-   (`m12/PLAN.md` section 7, question 13). Row 868b adds stock Spark as an arm. **ClickHouse is not
-   in the list**: a question in section 3.3.
+2. **Another row brings the engines.** Row 853c builds `dev/varka_parquet_engines.py` and its pinned
+   list, neither of which is in the tree yet, with DuckDB, Polars, DataFusion and Trino, and the
+   owner allowed the four on 1 January 2027 (`m12/PLAN.md` section 7, question 13). Row 868b will
+   add stock Spark as an arm. **ClickHouse is not in the list**: a question in section 3.3.
 3. **Comet runs on Spark 4.2.1 only** in our workflow (`varka-accelerator-benchmark.yml`), and on
    neither 4.3.0 nor our build. So it cannot stand in one table with stock Spark's newest release.
-4. **No engine publishes such numbers.** Of the twelve whose sources the lead read, only ClickHouse
-   and Lemire name times for a text to a date, from other machines and years. So all numbers are our
-   own.
+4. **No engine publishes times for the casts of 3.2 with the CPU named**, in the twelve sources that
+   the lead read. ClickHouse has times for the other direction, for writing a date, on an Intel
+   i7-6700. Velox (`fd7678d9a`) and Trino (`4830c473211`) record times for reading one, with no CPU
+   stated. Lemire is no engine, and his post of 1 July 2023 has 7.9 a time stamp of 14 digits
+   against 46 for `strptime`, on an "Intel Ice Lake" server, without naming the unit. All are other
+   texts, machines and years. So all numbers are our own.
 5. **Rules for a comparison exist**: `m12/VARKA-868.md` 3.2, and the close in its 3.7.
 
 ## 3. The design
@@ -61,7 +64,7 @@ the conversion adds.
 | T4 | `max` of `CAST(sx AS DOUBLE)` | `max(x)` |
 | T5 | `max` of `to_date(sdp, 'MM/dd/yyyy')` | `max(d)` |
 | T6 | `count(*)` by `CAST(d AS STRING)` | by `sd` |
-| T7 | `count(*)` by `date_format(tsn, 'yyyy-MM')` | by the ready text |
+| T7 | `count(*)` by `date_format(ts, 'yyyy-MM')`, the session in `UTC` | by the ready text |
 | T8 | T1 over `2026-1-5` | `max(d)` |
 | T9 | T2 over `2024-12-29T18:15:30+00:00` | as T2 |
 
@@ -198,11 +201,13 @@ of posts.
 
 ## 8. Sequencing
 
-910a when 896 to 907 and, if built, 908 have merged. 910b after a and 868b. L any time after 907's
-L1. 910c after b and 909e. 910d last, when the owner has read the post.
+910a when 896 to 907 and, if built, 908 have merged. 910b after a and 868b. L after the library
+parts of 901, 902, 903, 907 and 908 that are taken. 910c after b and 909e. 910d last, when the owner
+has read the post.
 
-**Check again before you start:** the owner's answer to 3.3; how 868b left the engines' script; the
-newest stock Spark on that day; the trials of 899 and 900, which decide what T8 and T9 show.
+**Check again before you start:** the owner's answer to 3.3; whether 853c has merged, and how 868b
+left the engines' script; the newest stock Spark on that day; the trials of 899 and 900, which
+decide what T8 and T9 show.
 
 | part | title | lines |
 | :--- | :--- | ---: |
