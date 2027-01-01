@@ -351,9 +351,9 @@ date, time or interval projection may be slow but those on the gate's list.
 ### 0.9 The remainders, factorial, asinh and acosh at two lanes
 
 Branch `varka-689o-two-lane-math`, on 0.8's. The same run has eight more projections whose kernels
-lose by far, and no form without a mask is planned for them in this milestone: `x % x2`, `x %
-2.5D`, `mod`, `pmod` and `try_mod` of `DOUBLE`, `factorial(i)`, `asinh(x)` and `acosh(x)`. Each
-declines in its own compiler where `floor` does, by `declinesTwoLaneChecks`, and
+lose by far, and no form without a mask is planned for them in this milestone: `x % x2`,
+`x % 2.5D`, `mod`, `pmod` and `try_mod` of `DOUBLE`, `factorial(i)`, `asinh(x)` and `acosh(x)`. Each
+declines in its own compiler, as `floor` does, by `declinesTwoLaneChecks`, and
 `VarkaTwoLaneMathSuite` has one line for each.
 
 - **A `FLOAT` remainder declines too.** The gate has no row for it, but it is the `DOUBLE` kernel
