@@ -117,8 +117,8 @@ import org.apache.spark.sql.types.DayTimeIntervalType;
  * <p><b>The mixed sections</b> ({@link #LADDERS}, {@code sql/varka/plans/m9/VARKA-671.md} 6.2)
  * ask one question: may a tree that holds both the int and the long lane, and in the last of them
  * the double lane too, be {@link #MIXED_CAP} deep, and not 16 as a tree no run has timed? The
- * default cap follows the answers: {@link #MIXED_CAP} for the two lanes from 256 bits up, and for
- * the three at 256 bits alone ({@code sql/varka/plans/m9/VARKA-670.md} 9, part e), 16 elsewhere.
+ * default cap follows the answers: {@link #MIXED_CAP} from 256 bits up, for the two lanes and for
+ * the three ({@code sql/varka/plans/m9/VARKA-670.md} 9, part e), and 16 at 128.
  * {@code timestampdiff} by months, {@code months_between} and a {@code time_bucket} wider than a
  * month stand past 16. Their work is a long part (a difference, a floor division by a day), a
  * narrowing, calendar functions on the int lane and a widening back, at the long lane's row count

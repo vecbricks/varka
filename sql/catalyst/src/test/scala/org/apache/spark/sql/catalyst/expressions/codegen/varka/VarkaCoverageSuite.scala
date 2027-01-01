@@ -2323,6 +2323,9 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
         "the chain cap where a long vector has two lanes",
         domain = Some(s"$ltzyFieldDays AND unix_date(dy) BETWEEN " +
           s"${VarkaRangeAnalysis.NTZ_MIN_DAYS} AND ${VarkaChrono.NARROW_MAX_DAYS}")),
+      Row("months_between(ltzy, TIMESTAMP '2021-06-01 00:00:00')", "the months between the local " +
+        "dates and a fraction of 31 days for the rest, by Spark's operations on doubles; past " +
+        "the chain cap where a long vector has two lanes", domain = Some(ltzyFieldDays)),
       Row("ltzy + (ntzy - TIMESTAMP_NTZ '2021-06-01 00:00:00')", "an interval that differs by " +
         "row: its whole days, truncated toward zero, move the local time, and its rest the instant",
         domain = Some(tryDomain("try_add(ltzy, ntzy - TIMESTAMP_NTZ '2021-06-01 00:00:00')",
@@ -4058,13 +4061,9 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
     // in the table, and leaving it here would hide it from every reader of the generated docs.
     val stillDeclining = matchedOnlyToDecline.keys.toSeq.sorted.filter { name =>
       val expr = name match {
-        case "MonthsBetween" =>
-          expressionOf(Row("months_between(ltzy, TIMESTAMP '2021-06-01 00:00:00')"))
         case other => fail(s"no expression built for $other")
       }
-      // At the width the entry names, whatever the host's: see `matchedOnlyToDecline`.
-      VarkaExpressionCompiler.compile(Seq(out(expr)), columns,
-        VarkaMatrixRuns.CREDIT.withChainCapLongBits(512)).isPresent
+      VarkaExpressionCompiler.compile(Seq(out(expr)), columns, VarkaMatrixRuns.CREDIT).isPresent
     }
     assert(stillDeclining.isEmpty,
       "listed as matched-only-to-decline, but it fuses now - move it into the table:\n  " +
@@ -4398,15 +4397,9 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
    * reading as "unsupported expression", which would send a reader looking in the wrong place.
    * The value is what blocks it. The test below keeps the list honest: anything here that
    * starts fusing fails, so this cannot become a place to park work that has since landed.
+   * Empty while every matched class has a row in the table.
    */
-  private val matchedOnlyToDecline = Map(
-    // Its tree of three lanes may be 32 levels deep where a long vector has 256 bits, and every
-    // form fuses there. At 128 and 512 bits, which no run has timed, the cap is 16, and with no
-    // rounding and under UTC alone it fits (VarkaZoneCompilerSuite holds each width). A row of the
-    // table is held to fuse on every host the suites run on, those of 512 bits too, so it is none
-    // until the cap rises there. The zone of these rows changes.
-    "MonthsBetween" ->
-      "at 512 bits, the chain cap of a tree of int, long and double lanes (row 670)")
+  private val matchedOnlyToDecline = Map.empty[String, String]
 
   // --- how each row is verified (VARKA-490) ----------------------------------------------------
 
