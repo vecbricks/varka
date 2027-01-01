@@ -173,7 +173,7 @@ Rendered by `VarkaProofFiles.zoneLocalBucket()`, logic `ALL`. The index and the 
 | more than eight changes, and a program whose zone has no such table | the same |
 | the range of `ts` plus days, which is counted 18 hours wider each way than its local times are | the same: such a batch near 1900 or 2100 declines though each row is inside |
 | x86 at two long lanes; AArch64 without SVE | no table there, as in row 686 |
-| the gap's end and the kept offset at two lanes on x86 | `TWO_LANE_LOCAL_RULE_REASON`, at compile time, unchanged |
+| the gap's end and the kept offset at two lanes on x86 | `VarkaZoneCompiler.twoLaneReason` of `GAP_END` or `KEPT`, at compile time, unchanged |
 
 `ZONE_LOCAL_TABLE_REASON` and `Kind.ZONE_LOCAL_FORM` go with part b. No new status or metric.
 

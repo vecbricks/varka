@@ -110,7 +110,7 @@ kernel declines the batch and the row engine raises.
 | :--- | :--- |
 | the `try_` forms and `try_add` of a `TIMESTAMP` | null on an error needs a row's own overflow mask through a zone node; the text of `nullOnErrorReason` stays |
 | `ts - ts` that gives the legacy `CalendarInterval` | a type no kernel carries, as over a `TIMESTAMP_NTZ` |
-| a zone form with a kept offset on an x86 host of two 64-bit lanes | `TWO_LANE_LOCAL_RULE_REASON`, until row 689's measurement |
+| a zone form with a kept offset on an x86 host of two 64-bit lanes | `VarkaZoneCompiler.twoLaneReason` of `KEPT`, until row 689's measurement |
 | a unit Spark does not know, a null literal quantity | as over a `TIMESTAMP_NTZ` |
 
 `timestampdiff` of two `TIMESTAMP_NTZ` columns casts both to `TIMESTAMP`; it fuses by

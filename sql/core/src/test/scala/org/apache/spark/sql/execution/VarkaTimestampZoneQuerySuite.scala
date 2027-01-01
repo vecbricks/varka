@@ -184,7 +184,7 @@ class VarkaTimestampZoneQuerySuite
     withBothConf("spark.sql.codegen.varka.declineTwoLaneConditions", "true") {
       val query = "SELECT i, ts + INTERVAL '1' DAY AS a, hour(ts) AS h FROM varka_zone_week"
       for ((zone, want) <- Seq(
-          losAngeles -> "a: residual (a local time resolved by the gap's end or by the kept offset",
+          losAngeles -> "a: residual (a local time resolved to an instant by the offset it had",
           "UTC" -> "a: fused")) {
         withBothConf(zoneKey, zone) {
           val actual = varkaSpark.sql(query)

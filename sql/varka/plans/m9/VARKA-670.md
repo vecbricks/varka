@@ -121,7 +121,7 @@ No new IR node before part d. `D` is a day of microseconds.
 | a null or unknown zone or unit; a `roundOff` that is no literal | Spark folds the null forms; an unknown zone keeps `unresolvedReason` |
 | `make_timestamp` of six fields | its seconds are a `DECIMAL(16, 6)`, and 60 rolls the minute: row 351's decimal seconds, milestone 10 |
 | the `try_make_timestamp` forms | null on an error, and all but the date and time form are the six fields |
-| a form with `GAP_END` or a kept offset on an x86 host of two 64-bit lanes | `TWO_LANE_LOCAL_RULE_REASON`, until row 689's measurement |
+| a form with `GAP_END` or a kept offset on an x86 host of two 64-bit lanes | `VarkaZoneCompiler.twoLaneReason` of `GAP_END` or `KEPT`, until row 689's measurement |
 | `convert_timezone` over a `TIMESTAMP` | its cast to `TIMESTAMP_NTZ` is row 669's; it fuses with no change here once that does |
 | nanosecond timestamps | row 675 |
 
