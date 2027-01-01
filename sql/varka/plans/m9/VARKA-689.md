@@ -289,6 +289,11 @@ whose provenance lacks the second. Three things follow from 4.2 and are meant:
 merges this branch with the runs named in its description; a tie or a loss closes it, and the
 masked step stays. They won.
 
+**No decline of its own for the long division.** The branch `varka-689n-settled-declines`, which sent
+`minute` and `second` of a `TIME` and `extract(SECOND)` of a timestamp to the row path, is replaced
+by `varka-699h-half-first-default`: the first two win there now, and it takes the third
+(`VARKA-699.md` 5.14).
+
 ## 1. What this row is
 
 **The row's text** (`sql/varka/plans/m9/PLAN.md`, section 3). "Zone steps at two lanes.

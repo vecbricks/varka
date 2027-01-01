@@ -327,14 +327,15 @@ public final class VarkaKernelPlan {
   /**
    * The refusal of {@code extract(SECOND)} of a {@code TIMESTAMP} or a {@code TIMESTAMP_NTZ} at two
    * long lanes on a host whose long-to-double conversions fall back, one without AVX512DQ. Its
-   * {@code DECIMAL(8, 6)} is stored by rearranges of two vectors, which C2 does not lower there,
-   * and with the division that has no mask it took 94 to 96 ns a row against 71 to 92 of the row
-   * path (VARKA-699). {@code second} stores an int and stays.
+   * {@code DECIMAL(8, 6)} is stored by rearranges of two vectors, which C2 does not lower there.
+   * With the division that has no mask it took 95 to 98 ns a row against 71 to 74 of the row path
+   * over a {@code TIMESTAMP_NTZ}, and was level with it over a {@code TIMESTAMP} (VARKA-699).
+   * {@code second} stores an int and stays.
    */
   public static final String TWO_LANE_FRACTION_REASON = "extract(SECOND) of a timestamp, on an x86 "
       + "host whose 64-bit species have two lanes or fewer and whose long-to-double conversions "
       + "fall back (no AVX512DQ): the fused form stores a DECIMAL by two-vector rearranges, which "
-      + "C2 does not lower there, and that form ran slower than the row path (VARKA-699)";
+      + "C2 does not lower there, and that form ran no faster than the row path (VARKA-699)";
 
   /**
    * The refusal of a {@code CAST(dt AS BIGINT)} whose day-time interval end field is HOUR, MINUTE
