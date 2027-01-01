@@ -275,9 +275,9 @@ measured. A cell with two numbers gives the study's range, then the wider one.
   as long at the median. The likely cause is that x86 C2 lowers no mask at two 64-bit lanes
   (`sql/varka/skills/vector-api-and-width.md`); it was not checked for each shape. Of the
   219, 138 are temporal, which row 680 wants faster or declined: row 689 owns the 28 that read the
-  session time zone, and no row of this milestone the other 110. The 81 others need a list line
-  with an owner. The nearest plan is item 131 of `m10/SCOPE.md`, the two-lane decline by cost;
-  the debt is in `PLAN.md` section 7.
+  session time zone, and no row of this milestone the other 110 (`PLAN.md` section 7). The 81
+  others need a list line with an owner. Milestone 10 plans the speed of these kernels: items 101
+  and 157 of `m10/SCOPE.md`, the second for `factorial(i)`, and its row 800 for the other forms.
 - `atan2(x, x2)` under `count` at 256 bits passes and should not: its best run takes 64 to
   71 ns a row and its median about 1900, in each of three JVMs. A row is slow only by both (3.3),
   so the gate hides a kernel that is fast once and slow most of the time (`PLAN.md` section 7).
