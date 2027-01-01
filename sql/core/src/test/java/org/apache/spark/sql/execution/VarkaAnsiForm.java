@@ -47,6 +47,7 @@ import org.apache.spark.sql.types.IntegerType;
 import org.apache.spark.sql.types.LongType;
 import org.apache.spark.sql.types.ShortType;
 import org.apache.spark.sql.types.TimeType;
+import org.apache.spark.sql.types.TimestampLTZNanosType;
 import org.apache.spark.sql.types.TimestampNTZNanosType;
 import org.apache.spark.sql.types.TimestampNTZType;
 import org.apache.spark.sql.types.TimestampType;
@@ -121,9 +122,9 @@ public final class VarkaAnsiForm {
    * compiler widens to the int lane and stores narrow (VARKA-329). A decimal's is a typed null,
    * for want of a column of every decimal type: the optimizer drops it from a COALESCE, so that
    * position runs the expression as Spark does alone, and folds a comparison with it, so the
-   * false AND compares with {@link #comparand} instead. A nanosecond timestamp has none in a
-   * CASE: a tree with its {@code SMALLINT} word may be half as deep, and the choice is two levels
-   * more than some of the rows leave, so that position is not written.
+   * false AND compares with {@link #comparand} instead. A nanosecond timestamp's in a CASE is
+   * the column of its own precision, so that no cast stands over the expression. The choice is one
+   * level over each of its words there, as in the COALESCE.
    */
   static Optional<String> standIn(DataType t, boolean caseArm) {
     if (t instanceof DateType) {
@@ -141,8 +142,11 @@ public final class VarkaAnsiForm {
     } else if (t instanceof TimestampType) {
       return Optional.of("ts2");
     } else if (VarkaTypes.isNanos(t)) {
-      return caseArm ? Optional.empty()
-          : Optional.of(t instanceof TimestampNTZNanosType ? "n9b" : "z9b");
+      int digits = t instanceof TimestampNTZNanosType ntz
+          ? ntz.precision() : ((TimestampLTZNanosType) t).precision();
+      String column = (t instanceof TimestampNTZNanosType ? "n" : "z")
+          + (caseArm && digits < 9 ? digits : "9b");
+      return Optional.of(column);
     } else if (t instanceof DoubleType) {
       return Optional.of("x2");
     } else if (t instanceof FloatType) {

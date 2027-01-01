@@ -588,8 +588,9 @@ from the plan above, or adds to it:
   forms at each precision, for each type: 36 rows, and 72 lines of `skips.tsv` for
   `validityByWidth=false` and `lanesOverride=16`, derived from the code as part c's, with two more
   for each of two query tests, in which nothing fuses there.
-- The harness's ANSI form writes no nanosecond row in the arm of a `CASE`: some of those rows are
-  within two levels of the depth a tree with a `SMALLINT` lane may have.
+- The harness's ANSI form writes each nanosecond row in the arm of a `CASE` too, beside the column of
+  its precision. The deepest second word, of `timestampadd(NANOSECOND, i, n7)`, is 15 levels there,
+  one under the depth that a tree with a `SMALLINT` lane may have.
 - vechrono has the form in its benchmarks alone (`NanosFormsState.choose`), not in its API. It was
   followed and not copied there.
 
