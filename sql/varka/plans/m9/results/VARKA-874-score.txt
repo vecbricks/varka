@@ -22,6 +22,18 @@ date_add(d, i) | row path | 904.98 | 904.98 | +0.00 | +0.0 | within
 date_add(d, i) | varka | 34.30 | 35.99 | +1.69 | +4.9 | past
 year(date_add(d, i)) | row path | 966.18 | 966.18 | +0.00 | +0.0 | within
 year(date_add(d, i)) | varka | 53.97 | 53.39 | -0.58 | -1.1 | within
+== default: the check against none, run 53132576770, 5 and 5 JVMs
+== section | arm | base ms | head ms | difference ms | percent | against the band
+dayofweek(d) | row path | 1036.27 | 1041.67 | +5.40 | +0.5 | within
+dayofweek(d) | varka | 32.07 | 31.53 | -0.54 | -1.7 | within
+date_add(d, 3) | row path | 704.23 | 704.23 | +0.00 | +0.0 | within
+date_add(d, 3) | varka | 27.96 | 28.67 | +0.71 | +2.5 | within
+date_sub(d, 5) | row path | 711.74 | 711.74 | +0.00 | +0.0 | within
+date_sub(d, 5) | varka | 27.20 | 28.54 | +1.34 | +4.9 | past
+date_add(d, i) | row path | 909.09 | 909.09 | +0.00 | +0.0 | within
+date_add(d, i) | varka | 34.53 | 37.49 | +2.96 | +8.6 | past
+year(date_add(d, i)) | row path | 966.18 | 966.18 | +0.00 | +0.0 | within
+year(date_add(d, i)) | varka | 54.56 | 54.90 | +0.34 | +0.6 | within
 == 128 bits: the A/A pair, run 53115053291, 3 and 3 JVMs
 == section | arm | base ms | head ms | difference ms | percent | band percent
 dayofweek(d) | row path | 1041.67 | 1047.12 | +5.45 | +0.5 | 3.0

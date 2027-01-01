@@ -30,7 +30,7 @@ import statistics
 
 HERE = pathlib.Path(__file__).resolve().parent
 AA = {"default": "53115040919", "128 bits": "53115053291"}
-PAIRS = {"default": ["53115015458"], "128 bits": ["53115002922"]}
+PAIRS = {"default": ["53115015458", "53132576770"], "128 bits": ["53115002922"]}
 SECTION = re.compile(r"^(.*) over 20000000 Arrow-cached rows:")
 ROW = re.compile(r"^(baseline \(Janino\)|varka \(SIMD\))\s+\d+\s+\d+\s+\d+\s+([\d.]+)")
 

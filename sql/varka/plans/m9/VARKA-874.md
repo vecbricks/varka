@@ -210,12 +210,12 @@ The two head branches pushed, the six jobs, then section 9 and the files under `
 
 ## 9. Outcome
 
-*Open: of the four pairs two are read. The one at 128 bits counts, the one at the default width does
-not yet (9.1).*
+*Open: one pair of each width counts, and each needs its second (9.1). At the default width
+`date_sub(d, 5)` is past its prediction in the one that counts.*
 
-### 9.1 The first pair of each width and the two A/A pairs, 1 January 2027
+### 9.1 The pairs read on 1 January 2027
 
-All four on an EPYC 7763. The files are `results/VARKA-874-pair-<run>/`, and
+All five on an EPYC 7763. The files are `results/VARKA-874-pair-<run>/`, and
 `results/VARKA-874-score.txt` has every row. The branches were made again before the runs, so the
 commits are not those of 3.1. The base of the default width is `346ca2accb7` and its head
 `aa069d814f4`; at 128 bits they are `3721298bc72` and `5046a05fa42`. At each width the two sides
@@ -226,12 +226,13 @@ differ in `VarkaChronoCompiler.java` alone, and their trees as 3.2 asks.
 | 53115040919 | A/A, default width | 3 |
 | 53115053291 | A/A, 128 bits | 3 |
 | 53115015458 | the check against none, default width | 5 |
+| 53132576770 | the same once more, by rule 1 | 5 |
 | 53115002922 | the check against none, 128 bits | 5 |
 
 **The band is 3% for every row at both widths.** No row of an A/A pair moved by more: 1.2% at most
 at the default width and 1.8% at 128 bits.
 
-**The pair at the default width**, Varka's rows, milliseconds over 20 million rows:
+**The first pair at the default width**, Varka's rows, milliseconds over 20 million rows:
 
 | shape | without the check | with it | difference | the prediction, at most |
 | :--- | ---: | ---: | ---: | ---: |
@@ -241,12 +242,30 @@ at the default width and 1.8% at 128 bits.
 | `date_add(d, i)` | 34.30 | 35.99 | +1.69, +4.9% | 5 |
 | `year(date_add(d, i))` | 53.97 | 53.39 | -0.58, -1.1% | 1 |
 
-- **This run does not count yet, by rule 1 of 6.2.** The control, whose code is the same on both
-  sides, moved by 4.9%, past its band. One more run is asked for, beside the two planned, and if the
-  control is past again, what it moved becomes the band of every row. The row paths stayed within
-  0.5%.
+- **This run does not count, by rule 1 of 6.2.** The control, whose code is the same on both sides,
+  moved by 4.9%, past its band. The rule asks for one more run, beside the two planned, and that
+  run's control is within the band, so the band stays 3%. The row paths stayed within 0.5%.
 - **What it shows, and no verdict:** each shape is within its prediction. `date_add(d, i)` is the
   one whose loss is past the band, and it is a third of what was allowed.
+
+**The one more run at the default width**, 53132576770, the same columns:
+
+| shape | without the check | with it | difference | the prediction, at most |
+| :--- | ---: | ---: | ---: | ---: |
+| `dayofweek(d)`, the control | 32.07 | 31.53 | -0.54, -1.7% | 0 |
+| `date_add(d, 3)` | 27.96 | 28.67 | +0.71, +2.5% | 1 |
+| `date_sub(d, 5)` | 27.20 | 28.54 | **+1.34, +4.9%** | 1 |
+| `date_add(d, i)` | 34.53 | 37.49 | +2.96, +8.6% | 5 |
+| `year(date_add(d, i))` | 54.56 | 54.90 | +0.34, +0.6% | 1 |
+
+- **This run counts.** The two commits are those of the first pair, each of its ten JVMs ran on an
+  EPYC 7763 at a `MaxVectorSize` of 32, and the control and every row path stayed within the band.
+- **`date_sub(d, 5)` is past its prediction and past the band**, by 0.34 ms of 20 million rows, or
+  0.02 ns a row. The five times of either side overlap: 25.8 to 28.2 ms without the check and 26.5
+  to 29.0 with it. The other three shapes are within their predictions.
+- **No verdict from one run.** If the second pair has `date_sub(d, 5)` past both again, rule 3 makes
+  the check to blame, and 6.3 says which fix serves a literal shift. If it does not, rule 4 asks for
+  a third run.
 
 **The pair at 128 bits**, the same columns:
 
@@ -269,11 +288,11 @@ at the default width and 1.8% at 128 bits.
 
 **What is owed:**
 
-- **At the default width:** the second planned pair, 53114990030, and the one more run that
-  rule 1 asks for, which the lead starts. Rules 3 and 4 compare two runs that count, and
-  without it there is one at most.
-- **At 128 bits:** the second pair, 53115028806. It and 53114990030 drew another CPU, and the
-  server reruns them.
+- **At the default width:** the second pair that counts, 53132564953, sent in place of 53114990030.
+- **At 128 bits:** the second pair, 53132588646, sent in place of 53115028806.
+
+All four drew another CPU so far. The server reruns the two new ones. Of the two replaced, any
+that still finishes on an EPYC 7763 is a run like the others and is read too.
 
 ### 9.2 Written before the runs
 
