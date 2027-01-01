@@ -589,7 +589,7 @@ END` stays on the row path under `LONG_TREE` and fuses under `HALVES`.
 Owed to `benchmark.yml` on an EPYC 7763, at 256 and at 128 bits: both multiply sections of
 `VarkaArithmeticBenchmark`, by which `checkedIntMultiply` gets its default.
 
-**95e: the sweeps and the property (1 January 2027)**, on `varka-670e-small-debts`, tests alone. They
+**95e: the sweeps and the property (1 January 2027)**, on `varka-95e-int-sweeps`, tests alone. They
 are in `VarkaIntArithmeticSweepSuite`, which compiles Spark's own expressions and has a JVM of its own.
 
 - **352's property,** in every build: over 4144 pairs of non-null ints, and 24 with a null,
