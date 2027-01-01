@@ -3193,6 +3193,16 @@ part's results for 17 of the 23 forms. Rows 670 and 671 added the other six afte
 (varka off)` of the run that measures them. The two results files the classes already have, from a
 Xeon 8370C and an EPYC 9V45, were run with the kernels and are no baseline.
 
+*Part C's results, 1 January 2027.* The arithmetic class on the head of #2371 (`4e909c9e6e1`), on an
+EPYC 7763: run 53034698548 at 256 bits and 53034707483 at 128, stored under the names of 4.9, 40
+sections each. The nanosecond functions' class at 128 bits is there too: run 53058103629, on master
+`aeee48a3086`, before that type's kernels, 42 sections. A run with the kernels has the tag `-kernels`,
+as the `TIMESTAMP_NTZ` class has, and never replaces these. The zone-free class has such a run at 128
+bits, 53084804809 on batch 6: `greatest` and the choice of two `TIMESTAMP`s, the two hashes,
+`unix_micros` and `timestamp_micros` win at 1.3 times or more, but for the choice under UTC and
+`+01:00` and `xxhash64`, each with nulls, which wait for a second run. `results/VARKA-668-sections.txt`
+has every section.
+
 The surface's list, `Timestamps`, is row 691's to turn (4.10), and is written on
 `varka-691b-surface`: all 16 entries are held to a kernel, but for seven that may stay on the row
 path at two lanes. So 4.10's first run, with every entry unfused, cannot be made from a tree that

@@ -2563,6 +2563,19 @@ workflow.
 the section of each least ratio, the Arm reading, the UTC sections filed for the lead, and
 each prediction of section 7 scored.*
 
+**What batch 6's runs say, 1 January 2027** (run 53084804809, EPYC 7763, 128 bits, the refusals as a
+session has them, a `noop` sink; `results/VARKA-668-sections.txt`). This is no reading by 4.10: its
+runs lack the two options that one asks for, and there is one run.
+
+- `TO_LOCAL` and `EARLIER`, whose steps have no mask now, win where the rest of the kernel does:
+  `CAST(ts AS DATE)` at 2.4x to 2.6x the row path over a week and a year, `CAST(ntz AS TIMESTAMP)`
+  at 13.0x to 15.8x.
+- `FIXED` is the weak form. Under `+01:00` `CAST(ntz AS TIMESTAMP)` takes 48.3 ns a row, and 9.9 under
+  `America/Los_Angeles` over the same year. `VarkaZoneCompiler.plusMicros` guards the range of its
+  operand, and a guard is a mask. `hour(ts)`, and with nulls `CAST(ts AS DATE)` and
+  `CAST(d AS TIMESTAMP)`, read slower than the row path there. The cure is a guard with no mask, as the
+  steps have: a refusal of `FIXED` would take `CAST(ntz AS TIMESTAMP)`, which wins, with them.
+
 ## 12. Seams with the plan written beside this one
 
 The plan of row 662 (the nanosecond timestamps' layout) is written beside this one and could

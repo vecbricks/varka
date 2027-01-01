@@ -150,3 +150,13 @@ node: the product of `m` and 1000 over two words, as a wide cast rescales, then 
 to Spark on both sides of each multiple of 2^64 in the range, and plants a high word without the
 carry. At two long lanes the entry declines, as every guarded decimal pair does, by analogy and not
 by a run of its own. Row 661's two answers for it are still to be asked of Spark. No Java ran.
+
+**The functions at 128 bits, read 1 January 2027.** Batch 6's head `4e2032e1326`, run 53084791833, an
+EPYC 7763: `VarkaTimestampNanosFunctionsBaselineBenchmark-jdk25-runner-epyc7763-kernels-128bit-results.txt`.
+The time before is the same name without `-kernels`, run 53058103629 on master `aeee48a3086`.
+`results/VARKA-668-sections.txt` has every section. No section is slower than the row path.
+`convert_timezone` runs at 151.2x, since Spark takes 1972.8 ns a row, and `to_utc_timestamp`
+and `from_utc_timestamp` at 10.9x to 13.8x. `timestampadd(NANOSECOND)` and `date_trunc('DAY', nt)` wait
+for a second run where they are under 1.3 times. Eighteen sections are the row path's by name at this
+width, every sum with a day, a month or an interval column in a zone with changes among them. Owed: the
+256-bit run, where the bar is 5 times, and the other three nanosecond classes at both widths.
