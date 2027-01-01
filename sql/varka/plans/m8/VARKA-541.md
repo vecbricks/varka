@@ -511,9 +511,11 @@ question 4's answer asks. Two things stay:
   whose later branches share `make_date`.
 - A filter that eliminates `arr[5]` evaluates it before a conjunct `c + arr[5] > 0`, and one that
   does not skips it where `c` is NULL. So 2.4's check stays for that shape alone, as
-  `residualSkipsRaising`: where the whole condition opens Spark's branch, the residual conjuncts
-  alone do not, and a shared subexpression that may raise is not the first thing its conjunct
-  evaluates. It declines also where the operand before it cannot be NULL.
+  `residualMovesRaising`: where the whole condition and the residual conjuncts alone eliminate
+  different subexpressions, with whole-stage codegen or without, one of those may raise, and the
+  first conjunct that always evaluates it is residual and evaluates another operand before it. It
+  declines also where that operand cannot be NULL. The filters can differ because only the whole
+  condition opens Spark's branch, or because a fused conjunct holds the other use.
 
 ## Appendix: the plan of 1 November 2026, superseded
 

@@ -868,7 +868,7 @@ case class FilterExec(condition: Expression, child: SparkPlan)
   // `otherPreds` bound against this operator's `output`, shared by the CSE gate in `doConsume`
   // and `generatePredicateCode`. Codegen-only derived state, so `@transient`: it is computed on
   // the driver during code generation and never accessed on executors.
-  @transient private lazy val boundOtherPreds: Seq[Expression] =
+  @transient private[sql] lazy val boundOtherPreds: Seq[Expression] =
     otherPreds.map(BindReferences.bindReference(_, output))
 
   // CSE analysis of `boundOtherPreds`, built once and reused. `doConsume` consults it to decide
