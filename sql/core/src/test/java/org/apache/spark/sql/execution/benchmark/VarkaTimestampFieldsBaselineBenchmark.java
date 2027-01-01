@@ -19,6 +19,7 @@ package org.apache.spark.sql.execution.benchmark;
 import java.util.List;
 import java.util.Map;
 
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions;
 import org.apache.spark.sql.execution.VarkaSessionEmit;
 import org.apache.spark.sql.internal.SQLConf;
 
@@ -67,8 +68,9 @@ public class VarkaTimestampFieldsBaselineBenchmark extends VarkaTimestampBaselin
       "TIMESTAMP_NTZ twin extract(SECOND FROM ntz), ");
 
   /**
-   * The titles of the forms that such a session leaves to the row path under {@link #FIXED}, and
-   * in every zone where its long division keeps its mask ({@link #declinesMinute}).
+   * The titles of the forms that such a session leaves to the row path where the fields are
+   * divisions: under {@link #FIXED}, and in every zone where its long division keeps its mask
+   * ({@link #declinesMinute}).
    */
   private static final List<String> MINUTES = List.of(
       "TIMESTAMP minute(ts), ", "TIMESTAMP second(ts), ",
@@ -168,8 +170,9 @@ public class VarkaTimestampFieldsBaselineBenchmark extends VarkaTimestampBaselin
       return all;
     }
     boolean everyMinute = declinesMinute(emit);
+    boolean turns = emit.apply(VarkaEmitOptions.DEFAULTS).clockTurns();
     return refusing(all, t -> TWO_LANE_REFUSED.stream().anyMatch(t.title()::startsWith)
-        || (everyMinute || t.zone().equals(FIXED))
+        || (everyMinute || !turns && t.zone().equals(FIXED))
             && MINUTES.stream().anyMatch(t.title()::startsWith));
   }
 }

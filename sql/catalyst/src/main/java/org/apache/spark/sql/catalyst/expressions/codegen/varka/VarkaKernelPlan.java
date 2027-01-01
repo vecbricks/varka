@@ -341,9 +341,10 @@ public final class VarkaKernelPlan {
 
   /**
    * The refusal of {@code minute} and {@code second} of a {@code TIMESTAMP} in a time zone of one
-   * offset other than zero, on the host of {@link #TWO_LANE_FRACTION_REASON}. The guard of the sum
-   * with the offset is a mask. {@code hour}, which divides once less, took 67 and 69 ns a row
-   * there over nulls against 61 and 64 of the row path; these two were not timed (VARKA-699).
+   * offset other than zero, on the host of {@link #TWO_LANE_FRACTION_REASON}, where
+   * {@link VarkaEmitOptions#clockTurns} is off. The guard of the sum with the offset is a mask.
+   * {@code hour}, which divides once less, took 67 and 69 ns a row there over nulls against 61 and
+   * 64 of the row path; these two were not timed (VARKA-699).
    */
   public static final String TWO_LANE_FIXED_ZONE_MINUTE_REASON = "minute or second of a TIMESTAMP "
       + "in a time zone of one offset other than zero, on an x86 host whose 64-bit species have "
