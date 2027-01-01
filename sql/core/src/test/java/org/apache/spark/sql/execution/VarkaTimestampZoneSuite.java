@@ -3859,17 +3859,17 @@ public final class VarkaTimestampZoneSuite {
   }
 
   // ---------------------------------------------------------------------------------------------
-  // months_between, whose tree of three lanes is past the default chain cap
+  // months_between, whose tree of three lanes fuses by default under a driver of 256-bit vectors
 
   private static final List<String> MONTHS_BETWEEN = List.of(
       "months_between(ts, ts2) AS a, months_between(ts2, ts) AS b",
       "months_between(ts, ts2, false) AS a, months_between(ts2, ts, false) AS b");
 
-  /** Checks {@code list} under a cap of 32 and returns the outcome, which left nothing over. */
+  /** Checks {@code list} under a 256-bit driver; returns the outcome, which left nothing over. */
   private static Outcome checkMonths(String list, String zone, int batchRows, List<Pair> pairs) {
     String context = list + ": " + zone + ", by " + batchRows;
     var fixture = pairFixture(pairs);
-    Outcome outcome = under(zone, wideDriver().withMaxChainDepth(32), batchRows,
+    Outcome outcome = under(zone, wideDriver(), batchRows,
         conf -> VarkaExpressionHarness.projection(context,
             planned("SELECT " + list + " FROM t", fixture.columns()), fixture, conf,
             Consumer.COLUMNS, Options.COLUMN_PATH));

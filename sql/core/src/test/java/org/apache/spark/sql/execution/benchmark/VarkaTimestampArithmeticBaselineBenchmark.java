@@ -40,7 +40,9 @@ import java.util.List;
  * so only the form that reads the zone's tables serves them ({@link #overTenYears}).
  *
  * <p>No sum leaves a timestamp's range: the interval column is within 500 days, the quantity
- * {@code q} within 1000 and {@code k} within 12.
+ * {@code q} within 1000, {@code m} within 600 and {@code k} within 12. {@code q} counts hours and
+ * days and not months: a thousand months after 2024 is past 2100, where a zone's table ends and a
+ * kernel declines the batch. {@code m} months, fifty years, stay inside the table.
  *
  * <p>To run this benchmark, on a GitHub runner (the results come back as an artifact):
  * <pre>
@@ -69,10 +71,10 @@ public class VarkaTimestampArithmeticBaselineBenchmark extends VarkaTimestampBas
         Form.one("ts@ + INTERVAL '1' MONTH", Fusion.WHOLE),
         Form.one("ts@ + INTERVAL '1' HOUR", Fusion.WHOLE),
         Form.one("timestampadd(HOUR, q#, ts@)", Fusion.WHOLE),
-        // About twelve changes a batch in days; in months over three hundred, and up to 2108.
+        // About twelve changes of offset a batch by q days, and about two hundred by m months.
         Form.wide("timestampadd(DAY, q#, ts@)"),
         Form.one("timestampadd(DAY, k#, ts@)", Fusion.WHOLE),
-        Form.past("timestampadd(MONTH, q#, ts@)"),
+        Form.wide("timestampadd(MONTH, m#, ts@)"),
         Form.one("timestampadd(MONTH, k#, ts@)", Fusion.WHOLE),
         Form.twin("ntz@ + INTERVAL '1' DAY", Fusion.WHOLE),
         Form.twin("ntz@ - ntz2@", Fusion.WHOLE),
@@ -80,7 +82,7 @@ public class VarkaTimestampArithmeticBaselineBenchmark extends VarkaTimestampBas
         Form.twin("ntz@ + INTERVAL '1' MONTH", Fusion.WHOLE),
         Form.twin("timestampadd(HOUR, q#, ntz@)", Fusion.WHOLE),
         Form.twin("timestampadd(DAY, q#, ntz@)", Fusion.WHOLE),
-        Form.twin("timestampadd(MONTH, q#, ntz@)", Fusion.WHOLE));
+        Form.twin("timestampadd(MONTH, m#, ntz@)", Fusion.WHOLE));
   }
 
   @Override
@@ -106,7 +108,9 @@ public class VarkaTimestampArithmeticBaselineBenchmark extends VarkaTimestampBas
             + " 0, 0, cast(cast(pmod(xxhash64(id, 107), 86400000000) as decimal(18, 0))"
             + " * 0.000001 as decimal(18, 6)))"),
         new Free("q", "cast(pmod(xxhash64(id, 8), 2001) - 1000 as int)"),
-        new Free("k", "cast(pmod(xxhash64(id, 9), 25) - 12 as int)"));
+        // A column's place chooses its null rows, so a new one goes last.
+        new Free("k", "cast(pmod(xxhash64(id, 9), 25) - 12 as int)"),
+        new Free("m", "cast(pmod(xxhash64(id, 10), 1201) - 600 as int)"));
   }
 
   @Override

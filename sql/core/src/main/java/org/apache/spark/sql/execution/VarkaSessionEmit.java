@@ -83,8 +83,9 @@ import org.apache.spark.sql.internal.SQLConf;
  *        {@code VARKA-345.md} 2.6), null to leave the base options' setting, which is off. An
  *        emit option, since it changes the form a math node takes and so its kernel's bytes.
  * @param longBits the width in bits of the driver's long vector, which the default chain-depth
- *        cap of a tree of the long lane, alone or beside the int one, is resolved for
- *        ({@code VarkaEmitOptions.chainCapLongBits}, VARKA-697, VARKA-671), or 0 to
+ *        cap of a tree of the long lane, alone, beside the int one or beside the int and the
+ *        double one, is resolved for
+ *        ({@code VarkaEmitOptions.chainCapLongBits}, VARKA-697, VARKA-671, VARKA-670), or 0 to
  *        leave the base options', whose default is the width of the JVM that compiles. An explicit
  *        {@code chainCapLongBits} in the base options wins over this width: {@link #apply} lays the
  *        carried width over the base only where that option is 0 (auto). {@link #of} resolves it on
@@ -211,7 +212,7 @@ public record VarkaSessionEmit(
   /**
    * The session's settings, read from {@code conf}: the one place they are bound. The long
    * vector's width it carries is the value the auto chain-depth cap of a tree of the long lane,
-   * alone or beside the int one, is resolved for: an explicit {@code chainCapLongBits} in the
+   * alone or beside others, is resolved for: an explicit {@code chainCapLongBits} in the
    * test hook's options - a cap, not the width the kernels are emitted at - else the lane count
    * they pin where a suite or the option matrix pins one, so that a suite pinned at two lanes plans
    * as a 128-bit host does, and the host's otherwise. The form of a remainder by 7 follows the

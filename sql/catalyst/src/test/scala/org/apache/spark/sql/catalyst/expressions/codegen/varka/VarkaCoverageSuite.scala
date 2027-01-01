@@ -4038,7 +4038,9 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
           expressionOf(Row("months_between(ltzy, TIMESTAMP '2021-06-01 00:00:00')"))
         case other => fail(s"no expression built for $other")
       }
-      VarkaExpressionCompiler.compile(Seq(out(expr)), columns, VarkaMatrixRuns.CREDIT).isPresent
+      // At the width the entry names, whatever the host's: see `matchedOnlyToDecline`.
+      VarkaExpressionCompiler.compile(Seq(out(expr)), columns,
+        VarkaMatrixRuns.CREDIT.withChainCapLongBits(512)).isPresent
     }
     assert(stillDeclining.isEmpty,
       "listed as matched-only-to-decline, but it fuses now - move it into the table:\n  " +
@@ -4374,9 +4376,13 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
    * starts fusing fails, so this cannot become a place to park work that has since landed.
    */
   private val matchedOnlyToDecline = Map(
-    // Its tree of three lanes keeps the cap of 16 levels. With no rounding and under UTC, and in no
-    // other form, it fits and fuses (VarkaZoneCompilerSuite). The zone of these rows changes.
-    "MonthsBetween" -> "the chain cap of a tree of int, long and double lanes (row 670)")
+    // Its tree of three lanes may be 32 levels deep where a long vector has 256 bits, and every
+    // form fuses there. At 128 and 512 bits, which no run has timed, the cap is 16, and with no
+    // rounding and under UTC alone it fits (VarkaZoneCompilerSuite holds each width). A row of the
+    // table is held to fuse on every host the suites run on, those of 512 bits too, so it is none
+    // until the cap rises there. The zone of these rows changes.
+    "MonthsBetween" ->
+      "at 512 bits, the chain cap of a tree of int, long and double lanes (row 670)")
 
   // --- how each row is verified (VARKA-490) ----------------------------------------------------
 

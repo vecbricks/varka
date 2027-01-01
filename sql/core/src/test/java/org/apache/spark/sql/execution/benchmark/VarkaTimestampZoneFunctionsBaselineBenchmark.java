@@ -19,6 +19,7 @@ package org.apache.spark.sql.execution.benchmark;
 import java.util.List;
 import java.util.Map;
 
+import org.apache.spark.sql.execution.VarkaSessionEmit;
 import org.apache.spark.sql.internal.SQLConf;
 
 /**
@@ -65,7 +66,7 @@ public class VarkaTimestampZoneFunctionsBaselineBenchmark extends VarkaTimestamp
         Form.one("from_utc_timestamp(ts@, 'Europe/Amsterdam')", Fusion.WHOLE),
         Form.one("to_utc_timestamp(ts@, 'Europe/Amsterdam')", Fusion.WHOLE),
         Form.one("convert_timezone('Europe/Amsterdam', ntz@)", Fusion.WHOLE),
-        Form.one("months_between(ts@, ts2@)", Fusion.NONE),
+        Form.one("months_between(ts@, ts2@)", Fusion.WHOLE),
         Form.one("make_timestamp(d#, t#)", Fusion.WHOLE),
         Form.one("make_timestamp(y#, mo, dd, hh, mi, s)", Fusion.NONE),
         Form.one("try_make_timestamp(y#, mo, dd, hh, mi, s)", Fusion.NONE));
@@ -108,5 +109,16 @@ public class VarkaTimestampZoneFunctionsBaselineBenchmark extends VarkaTimestamp
   @Override
   List<Timed> timed(boolean declinesLongConditions) {
     return refusing(grid(VIEW, forms()), declinesLongConditions);
+  }
+
+  /**
+   * {@code months_between} is past the chain cap of a tree of three lanes but where a long vector
+   * has 256 bits ({@code VARKA-670.md} 9).
+   */
+  @Override
+  List<Timed> timed(VarkaSessionEmit emit) {
+    List<Timed> all = super.timed(emit);
+    return emit.longBits() == 256 ? all
+        : refusing(all, t -> t.title().startsWith("TIMESTAMP months_between("));
   }
 }
