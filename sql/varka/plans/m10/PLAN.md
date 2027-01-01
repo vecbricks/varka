@@ -327,10 +327,12 @@ only, by the rows and groups the node has seen, and **no aggregate declines at p
 key could have many groups**. The node looks at the share of new groups among its latest rows. Where
 that share is so high that the table costs more than it saves, rows pass through, one partial row
 each, and only as long as the rows passed are at most half of what the table would have cost up to
-then. By a comparison of fourteen rules, this one's cost stays within 1.45 times the better of "all
-through the table" and "all passed", and within 1.87 if the measured cost is wrong by two
-(`VARKA-819.md` 3.6). A query with few groups, T2 for one, never meets the rule. Passing is allowed
-only where splitting a buffer cannot change the answer, since memory is not short here:
+then. With the cost measured right that is at most 1.5 times "all through the table". Against "all
+passed" it is 1.43 times at worst in the cells tried from two million rows on, 1.6 from 30,000, and
+2.5 just past 10,000 rows, where the loss is under a millisecond. With the cost wrong by two the
+worst found from 30,000 rows on is 2.07 (`VARKA-819.md` 3.6). A query with few groups, T2 for one,
+never meets the rule. Passing is allowed only where splitting a buffer cannot change the answer,
+since memory is not short here:
 
 | the buffer may be split | it may not |
 | :--- | :--- |

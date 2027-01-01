@@ -1,440 +1,607 @@
-VARKA-819 admission check: the cost of each rule for passing rows through, over the better of
-the two pure ways. Written by verify_819_pass_rule.py, which explains it.
+VARKA-819 admission check: the cost of each rule for passing rows through, over the
+better of the two pure ways. Written by verify_819_pass_rule.py, which explains it.
 
-8640 cells: 8 orders of keys, 4 sizes, 6 numbers of rows a key, 9 costs r, 5 seeds.
+10395 cells: 1155 sets of rows, 9 costs r.
 
-Worst factor by r, 20 and 200 looks
+Worst factor by r, 2 and 20 million rows
 
 rule                                      0.1         0.25          0.5         0.75          1.0          1.5   0.1 to 0.5 0.25 to 0.75   0.5 to 1.0
 all through the table                    1.10         1.25         1.50         1.75         2.00         2.50         1.49         1.73         1.98
 all passed                               9.90         3.98         2.00         1.33         1.00         1.00         9.90         3.98         2.00
 0: rows a group so far                   9.10         3.85         1.97         1.32         1.50         2.00         9.10         3.85         1.97
-a: keys, ratio 316                       9.18         3.94         2.06         1.41         1.20         1.50         9.18         3.94         2.06
 a: keys, ratio capped                    9.18         3.94         2.06         1.41         1.39         1.77         9.18         3.94         2.06
 b: window, table emptied                 9.12         3.88         2.00         1.35         1.20         1.30         9.12         3.88         2.00
 b: window, table kept                    5.00         2.87         1.69         1.21         1.20         1.30         3.10         2.40         1.50
 c, s 0.5, table emptied                  9.95         4.69         2.69         1.93         1.50         1.38         9.95         4.69         2.69
-c, s 0.25, early                         1.16         1.19         1.36         1.50         1.62         1.79         1.34         1.48         1.59
-c, s 0.5                                 1.27         1.22         1.25         1.33         1.35         1.30         1.24         1.30         1.33
-c, s 0.5, early                          1.28         1.21         1.26         1.32         1.35         1.29         1.24         1.30         1.33
-c, s 1, early                            1.88         1.61         1.47         1.24         1.00         1.01         1.76         1.60         1.47
-c, s 2, early                            2.63         2.21         2.00         1.33         1.00         1.01         2.03         2.21         2.00
+c, s 0.25, early                         1.21         1.19         1.36         1.50         1.62         1.79         1.34         1.48         1.59
+c, s 0.5, look at 100,000                1.27         1.22         1.25         1.33         1.35         1.30         1.24         1.30         1.33
+c, s 0.5, early                          1.43         1.32         1.26         1.32         1.35         1.29         1.43         1.32         1.33
+c, s 1, early                            1.88         1.75         1.47         1.24         1.00         1.01         1.87         1.75         1.47
+c, s 2, early                            2.71         2.21         2.00         1.33         1.00         1.01         2.71         2.21         2.00
 chosen, rows known                       1.28         1.21         1.26         1.32         1.35         1.29         1.24         1.30         1.33
-chosen, known, first look                1.27         1.22         1.25         1.33         1.35         1.30         1.24         1.30         1.33
 c, s 1, early, rows known                1.41         1.44         1.25         1.25         1.01         1.01         1.27         1.22         1.25
 chosen, r taken x 0.5                    1.26         1.19         1.29         1.42         1.52         1.70         1.28         1.39         1.49
-chosen, r taken x 2                      1.31         1.50         1.50         1.25         1.00         1.01         1.45         1.50         1.50
-c, s 1, early, r taken x 0.5             1.70         1.47         1.26         1.25         1.50         1.70         1.30         1.45         1.47
-c, s 1, early, r taken x 2               2.00         2.40         2.00         1.33         1.00         1.01         1.96         2.40         2.00
+chosen, r taken x 2                      1.86         1.74         1.50         1.25         1.00         1.01         1.86         1.74         1.50
+looks of 10,000, pass 100,000            1.27         1.21         1.25         1.31         1.33         1.25         1.24         1.30         1.33
+the same, r taken x 0.5                  1.26         1.19         1.29         1.41         1.50         1.70         1.28         1.39         1.49
+the same, r taken x 2                    1.41         1.50         1.50         1.25         1.09         1.14         1.45         1.49         1.50
 (groups chosen holds, a row in)          0.64         0.59         0.53         0.42         0.35         0.17         0.57         0.53         0.47
+(chosen loses, in units of cost)   3302970.00   3126775.00   5025000.00   6262500.00   6700000.00   5025000.00   4815000.00   6087500.00   6625000.00
 
-Worst factor by size in looks, every r
+Worst factor by size in rows, every r; the last three are the two orders of the search
 
-rule                                        1            2           20          200
-all through the table                    2.50         2.50         2.50         2.50
-all passed                               9.90         9.90         9.90         9.90
-0: rows a group so far                   2.50         2.00         5.03         9.10
-a: keys, ratio 316                       2.50         5.24         7.82         9.18
-a: keys, ratio capped                    2.50         2.07         5.10         9.18
-b: window, table emptied                 2.50         1.75         5.10         9.12
-b: window, table kept                    2.50         1.75         3.10         5.00
-c, s 0.5, table emptied                  2.50         1.79         5.46         9.95
-c, s 0.25, early                         2.05         1.98         1.79         1.75
-c, s 0.5                                 2.50         1.75         1.35         1.33
-c, s 0.5, early                          1.45         1.38         1.35         1.33
-c, s 1, early                            1.55         1.27         1.76         1.88
-c, s 2, early                            2.24         2.14         2.21         2.63
-chosen, rows known                       1.45         1.38         1.35         1.33
-chosen, known, first look                1.39         1.38         1.35         1.33
-c, s 1, early, rows known                1.55         1.27         1.41         1.44
-chosen, r taken x 0.5                    1.87         1.76         1.70         1.70
-chosen, r taken x 2                      1.36         1.39         1.48         1.50
-c, s 1, early, r taken x 0.5             1.70         1.70         1.70         1.70
-c, s 1, early, r taken x 2               1.90         1.95         1.99         2.40
-(groups chosen holds, a row in)          0.70         0.75         0.64         0.63
+rule                                   10,001       30,000       50,000      100,000      130,001      200,000    2,000,000   20,000,000   11,350,000   13,650,000      150,000
+all through the table                    2.50         2.50         2.50         2.50         2.50         2.50         2.50         2.50         1.51         1.51         2.07
+all passed                               9.90         9.90         9.90         9.90         9.90         9.90         9.90         9.90         9.19         9.32         1.49
+0: rows a group so far                   2.50         2.50         2.50         2.50         2.15         2.00         5.03         9.10         1.51         1.51         2.07
+a: keys, ratio capped                    2.50         2.50         2.50         2.50         2.15         2.07         5.10         9.18         1.51         1.51         1.57
+b: window, table emptied                 2.50         2.50         2.50         2.50         2.15         1.75         5.10         9.12         1.03         1.08         1.57
+b: window, table kept                    2.50         2.50         2.50         2.50         2.15         1.75         3.10         5.00         1.03         1.08         1.57
+c, s 0.5, table emptied                  2.50         2.50         2.50         2.50         2.15         1.79         5.46         9.95         1.13         1.13         1.57
+c, s 0.25, early                         2.50         2.00         1.90         2.05         1.81         1.98         1.79         1.75         1.32         1.32         1.67
+c, s 0.5, look at 100,000                2.50         2.50         2.50         2.50         2.15         1.75         1.35         1.33         1.13         1.13         1.57
+c, s 0.5, early                          2.50         1.50         1.60         1.45         1.54         1.38         1.35         1.33         1.43         1.36         1.32
+c, s 1, early                            2.50         1.61         1.73         1.55         1.42         1.27         1.76         1.88         1.87         1.76         1.32
+c, s 2, early                            2.50         1.72         2.65         2.24         2.28         2.14         2.21         2.63         1.87         2.71         1.32
+chosen, rows known                       2.50         1.50         1.60         1.45         1.54         1.38         1.35         1.33         1.13         1.13         1.32
+c, s 1, early, rows known                2.50         1.61         1.73         1.55         1.42         1.27         1.41         1.44         1.01         1.01         1.32
+chosen, r taken x 0.5                    2.50         2.00         2.00         1.87         2.00         1.76         1.70         1.70         1.46         1.38         2.07
+chosen, r taken x 2                      2.50         1.50         1.40         1.36         1.46         1.39         1.48         1.50         1.86         1.74         1.08
+looks of 10,000, pass 100,000            2.50         1.50         1.40         1.40         1.38         1.35         1.33         1.33         1.13         1.13         1.21
+the same, r taken x 0.5                  2.50         1.80         1.70         1.70         1.70         1.70         1.70         1.70         1.50         1.50         1.47
+the same, r taken x 2                    2.50         1.50         1.41         1.51         1.46         1.50         1.50         1.50         1.24         1.24         1.15
+(groups chosen holds, a row in)          1.00         0.81         0.65         0.70         0.69         0.75         0.64         0.63         0.01         0.01         0.57
+(chosen loses, in units of cost)     15000.00     15000.00     30000.00     45000.00     70000.00     76500.00    700000.00   6700000.00   1425100.00   1725100.00     48500.00
 
-Worst factor by order, 20 and 200 looks, r under 1
-
-rule                                   random       sorted   runs of 10       cyclic few, then ma many, then f         zipf half on one 
-all through the table                    1.75         1.75         1.00         1.75         1.25         1.25         1.02         1.15
-all passed                               9.90         9.90         9.90         9.90         9.90         9.90         9.90         9.90
-0: rows a group so far                   9.09         1.25         1.00         9.10         1.25         9.08         1.02         1.15
-a: keys, ratio 316                       8.99         6.26         7.60         9.18         6.30         5.66         8.52         8.63
-a: keys, ratio capped                    1.89         1.19         1.00         9.18         1.03         1.84         1.09         1.17
-b: window, table emptied                 5.01         1.15         1.00         9.12         2.76         3.36         1.72         1.32
-b: window, table kept                    2.28         1.15         1.00         5.00         2.76         2.08         1.20         1.21
-c, s 0.5, table emptied                  5.36         1.47         1.00         9.95         2.93         2.94         1.78         1.48
-c, s 0.25, early                         1.50         1.50         1.00         1.50         1.09         1.12         1.03         1.13
-c, s 0.5                                 1.33         1.33         1.00         1.33         1.22         1.07         1.04         1.10
-c, s 0.5, early                          1.32         1.32         1.00         1.32         1.19         1.07         1.04         1.10
-c, s 1, early                            1.25         1.14         1.00         1.88         1.47         1.16         1.11         1.19
-c, s 2, early                            2.00         1.04         1.00         2.63         1.79         2.00         1.96         2.00
-chosen, rows known                       1.32         1.32         1.00         1.32         1.25         1.05         1.02         1.15
-chosen, known, first look                1.33         1.33         1.00         1.33         1.22         1.07         1.04         1.10
-c, s 1, early, rows known                1.14         1.25         1.00         1.44         1.25         1.02         1.02         1.15
-chosen, r taken x 0.5                    1.42         1.42         1.00         1.42         1.09         1.08         1.02         1.15
-chosen, r taken x 2                      1.45         1.50         1.49         1.49         1.50         1.49         1.48         1.44
-c, s 1, early, r taken x 0.5             1.24         1.25         1.00         1.70         1.18         1.06         1.02         1.15
-c, s 1, early, r taken x 2               2.00         2.00         2.00         2.06         2.40         2.00         2.00         2.00
-(groups chosen holds, a row in)          0.64         0.64         0.10         0.64         0.32         0.33         0.27         0.40
-
-As many keys as rows (sorted), 200 looks: what stays when the first look is paid
+As many keys as rows (sorted), 20 million rows: what stays when the first look is paid
 
 rule                                      0.1         0.25          0.5         0.75          1.0          1.5   0.1 to 0.5 0.25 to 0.75   0.5 to 1.0
 all through the table                    1.10         1.25         1.50         1.75         2.00         2.50         1.49         1.73         1.98
 all passed                               1.00         1.00         1.00         1.00         1.00         1.00         1.00         1.00         1.00
 0: rows a group so far                   1.00         1.00         1.00         1.00         1.00         1.01         1.00         1.00         1.00
-a: keys, ratio 316                       1.01         1.02         1.05         1.07         1.10         1.15         1.01         1.02         1.05
 a: keys, ratio capped                    1.01         1.02         1.05         1.07         1.10         1.15         1.01         1.02         1.05
 b: window, table emptied                 1.00         1.01         1.02         1.03         1.03         1.05         1.00         1.01         1.02
 b: window, table kept                    1.00         1.01         1.02         1.03         1.03         1.05         1.01         1.01         1.02
 c, s 0.5, table emptied                  1.09         1.22         1.37         1.47         1.50         1.38         1.09         1.22         1.37
 c, s 0.25, early                         1.08         1.19         1.35         1.49         1.60         1.75         1.34         1.48         1.59
-c, s 0.5                                 1.06         1.15         1.25         1.31         1.33         1.25         1.24         1.30         1.33
+c, s 0.5, look at 100,000                1.06         1.15         1.25         1.31         1.33         1.25         1.24         1.30         1.33
 c, s 0.5, early                          1.06         1.15         1.25         1.31         1.33         1.25         1.24         1.30         1.33
 c, s 1, early                            1.05         1.09         1.13         1.10         1.00         1.00         1.12         1.09         1.02
 c, s 2, early                            1.03         1.04         1.00         1.00         1.00         1.00         1.01         1.01         1.00
 chosen, rows known                       1.06         1.15         1.25         1.31         1.33         1.25         1.24         1.30         1.33
-chosen, known, first look                1.06         1.15         1.25         1.31         1.33         1.25         1.24         1.30         1.33
 c, s 1, early, rows known                1.05         1.09         1.13         1.10         1.00         1.00         1.12         1.09         1.02
 chosen, r taken x 0.5                    1.07         1.16         1.29         1.41         1.50         1.63         1.28         1.39         1.49
 chosen, r taken x 2                      1.06         1.13         1.17         1.13         1.00         1.00         1.16         1.13         1.02
-c, s 1, early, r taken x 0.5             1.05         1.11         1.19         1.23         1.25         1.19         1.18         1.23         1.25
-c, s 1, early, r taken x 2               1.04         1.06         1.00         1.00         1.00         1.00         1.01         1.01         1.00
+looks of 10,000, pass 100,000            1.06         1.15         1.25         1.31         1.33         1.25         1.24         1.30         1.33
+the same, r taken x 0.5                  1.07         1.16         1.29         1.41         1.50         1.63         1.28         1.39         1.49
+the same, r taken x 2                    1.06         1.12         1.17         1.13         1.09         1.14         1.16         1.13         1.10
 (groups chosen holds, a row in)          0.63         0.58         0.50         0.42         0.34         0.17         0.51         0.43         0.35
+(chosen loses, in units of cost)   1267640.00   2919650.00   5025000.00   6262500.00   6700000.00   5025000.00   4815000.00   6087500.00   6625000.00
 
 The five worst cells of each rule, each by its worst seed
 
 all through the table
-    2.50  r 1.5          random, 1 looks, 1 rows a key
-    2.50  r 1.5          random, 2 looks, 1 rows a key
-    2.50  r 1.5          random, 20 looks, 1 rows a key
-    2.50  r 1.5          random, 200 looks, 1 rows a key
-    2.50  r 1.5          sorted, 1 looks, 1 rows a key
+    2.50  r 1.5          random, 10,001 rows, 1 rows a key
+    2.50  r 1.5          random, 30,000 rows, 1 rows a key
+    2.50  r 1.5          random, 50,000 rows, 1 rows a key
+    2.50  r 1.5          random, 100,000 rows, 1 rows a key
+    2.50  r 1.5          random, 130,001 rows, 1 rows a key
 all passed
-    9.90  r 0.1          random, 1 looks, 1000 rows a key
-    9.90  r 0.1 to 0.5   random, 1 looks, 1000 rows a key
-    9.90  r 0.1          random, 2 looks, 1000 rows a key
-    9.90  r 0.1 to 0.5   random, 2 looks, 1000 rows a key
-    9.90  r 0.1          random, 20 looks, 1000 rows a key
+    9.90  r 0.1          random, 10,001 rows, 1000 rows a key
+    9.90  r 0.1 to 0.5   random, 10,001 rows, 1000 rows a key
+    9.90  r 0.1          runs of 10, 10,001 rows, 1000 rows a key
+    9.90  r 0.1 to 0.5   runs of 10, 10,001 rows, 1000 rows a key
+    9.90  r 0.1          cyclic, 10,001 rows, 1000 rows a key
 0: rows a group so far
-    9.10  r 0.1          cyclic, 200 looks, 100 rows a key
-    9.10  r 0.1 to 0.5   cyclic, 200 looks, 100 rows a key
-    9.09  r 0.1          random, 200 looks, 100 rows a key
-    9.09  r 0.1 to 0.5   random, 200 looks, 100 rows a key
-    9.08  r 0.1          many, then few, 200 looks, 100 rows a key
-a: keys, ratio 316
-    9.18  r 0.1          cyclic, 200 looks, 100 rows a key
-    9.18  r 0.1 to 0.5   cyclic, 200 looks, 100 rows a key
-    8.99  r 0.1          random, 200 looks, 100 rows a key
-    8.99  r 0.1 to 0.5   random, 200 looks, 100 rows a key
-    8.63  r 0.1          half on one key, 200 looks, 100 rows a key
+    9.10  r 0.1          cyclic, 20,000,000 rows, 100 rows a key
+    9.10  r 0.1 to 0.5   cyclic, 20,000,000 rows, 100 rows a key
+    9.09  r 0.1          random, 20,000,000 rows, 100 rows a key
+    9.09  r 0.1 to 0.5   random, 20,000,000 rows, 100 rows a key
+    9.08  r 0.1          many, then few, 20,000,000 rows, 100 rows a key
 a: keys, ratio capped
-    9.18  r 0.1          cyclic, 200 looks, 100 rows a key
-    9.18  r 0.1 to 0.5   cyclic, 200 looks, 100 rows a key
-    5.10  r 0.1          cyclic, 20 looks, 10 rows a key
-    5.10  r 0.1 to 0.5   cyclic, 20 looks, 10 rows a key
-    5.05  r 0.1          cyclic, 200 looks, 10 rows a key
+    9.18  r 0.1          cyclic, 20,000,000 rows, 100 rows a key
+    9.18  r 0.1 to 0.5   cyclic, 20,000,000 rows, 100 rows a key
+    5.10  r 0.1          cyclic, 2,000,000 rows, 10 rows a key
+    5.10  r 0.1 to 0.5   cyclic, 2,000,000 rows, 10 rows a key
+    5.05  r 0.1          cyclic, 20,000,000 rows, 10 rows a key
 b: window, table emptied
-    9.12  r 0.1          cyclic, 200 looks, 100 rows a key
-    9.12  r 0.1 to 0.5   cyclic, 200 looks, 100 rows a key
-    5.10  r 0.1          cyclic, 20 looks, 10 rows a key
-    5.10  r 0.1 to 0.5   cyclic, 20 looks, 10 rows a key
-    5.02  r 0.1          cyclic, 200 looks, 10 rows a key
+    9.12  r 0.1          cyclic, 20,000,000 rows, 100 rows a key
+    9.12  r 0.1 to 0.5   cyclic, 20,000,000 rows, 100 rows a key
+    5.10  r 0.1          cyclic, 2,000,000 rows, 10 rows a key
+    5.10  r 0.1 to 0.5   cyclic, 2,000,000 rows, 10 rows a key
+    5.02  r 0.1          cyclic, 20,000,000 rows, 10 rows a key
 b: window, table kept
-    5.00  r 0.1          cyclic, 200 looks, 10 rows a key
-    3.33  r 0.1          cyclic, 200 looks, 5 rows a key
-    3.10  r 0.1          cyclic, 20 looks, 5 rows a key
-    3.10  r 0.1 to 0.5   cyclic, 20 looks, 5 rows a key
-    2.87  r 0.25         cyclic, 200 looks, 10 rows a key
+    5.00  r 0.1          cyclic, 20,000,000 rows, 10 rows a key
+    3.33  r 0.1          cyclic, 20,000,000 rows, 5 rows a key
+    3.10  r 0.1          cyclic, 2,000,000 rows, 5 rows a key
+    3.10  r 0.1 to 0.5   cyclic, 2,000,000 rows, 5 rows a key
+    2.87  r 0.25         cyclic, 20,000,000 rows, 10 rows a key
 c, s 0.5, table emptied
-    9.95  r 0.1          cyclic, 200 looks, 100 rows a key
-    9.95  r 0.1 to 0.5   cyclic, 200 looks, 100 rows a key
-    5.47  r 0.1          cyclic, 200 looks, 10 rows a key
-    5.46  r 0.1          cyclic, 20 looks, 10 rows a key
-    5.46  r 0.1 to 0.5   cyclic, 20 looks, 10 rows a key
+    9.95  r 0.1          cyclic, 20,000,000 rows, 100 rows a key
+    9.95  r 0.1 to 0.5   cyclic, 20,000,000 rows, 100 rows a key
+    5.47  r 0.1          cyclic, 20,000,000 rows, 10 rows a key
+    5.46  r 0.1          cyclic, 2,000,000 rows, 10 rows a key
+    5.46  r 0.1 to 0.5   cyclic, 2,000,000 rows, 10 rows a key
 c, s 0.25, early
-    2.05  r 1.5          random, 1 looks, 1 rows a key
-    2.05  r 1.5          sorted, 1 looks, 1 rows a key
-    2.05  r 1.5          cyclic, 1 looks, 1 rows a key
-    1.98  r 1.5          random, 2 looks, 1 rows a key
-    1.98  r 1.5          sorted, 2 looks, 1 rows a key
-c, s 0.5
-    2.50  r 1.5          random, 1 looks, 1 rows a key
-    2.50  r 1.5          sorted, 1 looks, 1 rows a key
-    2.50  r 1.5          cyclic, 1 looks, 1 rows a key
-    2.01  r 1.5          few, then many, 1 looks, 1 rows a key
-    2.01  r 1.5          many, then few, 1 looks, 1 rows a key
+    2.50  r 1.5          random, 10,001 rows, 1 rows a key
+    2.50  r 1.5          sorted, 10,001 rows, 1 rows a key
+    2.50  r 1.5          cyclic, 10,001 rows, 1 rows a key
+    2.05  r 1.5          random, 100,000 rows, 1 rows a key
+    2.05  r 1.5          sorted, 100,000 rows, 1 rows a key
+c, s 0.5, look at 100,000
+    2.50  r 1.5          random, 10,001 rows, 1 rows a key
+    2.50  r 1.5          random, 30,000 rows, 1 rows a key
+    2.50  r 1.5          random, 50,000 rows, 1 rows a key
+    2.50  r 1.5          random, 100,000 rows, 1 rows a key
+    2.50  r 1.5          sorted, 10,001 rows, 1 rows a key
 c, s 0.5, early
-    1.45  r 1.5          random, 1 looks, 1 rows a key
-    1.45  r 1.5          sorted, 1 looks, 1 rows a key
-    1.45  r 1.5          cyclic, 1 looks, 1 rows a key
-    1.45  r 1.5          cyclic, 1 looks, 2 rows a key
-    1.44  r 0.75         random, 1 looks, 1 rows a key
+    2.50  r 1.5          random, 10,001 rows, 1 rows a key
+    2.50  r 1.5          sorted, 10,001 rows, 1 rows a key
+    2.50  r 1.5          cyclic, 10,001 rows, 1 rows a key
+    2.00  r 1.5          few, then many, 10,001 rows, 1 rows a key
+    2.00  r 1.5          many, then few, 10,001 rows, 1 rows a key
 c, s 1, early
-    1.88  r 0.1          cyclic, 200 looks, 5 rows a key
-    1.76  r 0.1          cyclic, 20 looks, 5 rows a key
-    1.76  r 0.1 to 0.5   cyclic, 20 looks, 5 rows a key
-    1.61  r 0.25         cyclic, 200 looks, 5 rows a key
-    1.60  r 0.25         cyclic, 20 looks, 5 rows a key
+    2.50  r 1.5          random, 10,001 rows, 1 rows a key
+    2.50  r 1.5          sorted, 10,001 rows, 1 rows a key
+    2.50  r 1.5          cyclic, 10,001 rows, 1 rows a key
+    2.00  r 1.5          few, then many, 10,001 rows, 1 rows a key
+    2.00  r 1.5          many, then few, 10,001 rows, 1 rows a key
 c, s 2, early
-    2.63  r 0.1          cyclic, 200 looks, 5 rows a key
-    2.24  r 0.1          cyclic, 1 looks, 10 rows a key
-    2.24  r 0.1 to 0.5   cyclic, 1 looks, 10 rows a key
-    2.21  r 0.25         cyclic, 20 looks, 5 rows a key
-    2.21  r 0.25 to 0.75 cyclic, 20 looks, 5 rows a key
+    2.71  r 0.1          one key, new, one key, 13,650,000 rows, 1 rows a key
+    2.71  r 0.1 to 0.5   one key, new, one key, 13,650,000 rows, 1 rows a key
+    2.65  r 0.1          cyclic, 50,000 rows, 5 rows a key
+    2.65  r 0.1 to 0.5   cyclic, 50,000 rows, 5 rows a key
+    2.63  r 0.1          cyclic, 20,000,000 rows, 5 rows a key
 chosen, rows known
-    1.45  r 1.5          random, 1 looks, 1 rows a key
-    1.45  r 1.5          sorted, 1 looks, 1 rows a key
-    1.45  r 1.5          cyclic, 1 looks, 1 rows a key
-    1.45  r 1.5          cyclic, 1 looks, 2 rows a key
-    1.44  r 0.75         random, 1 looks, 1 rows a key
-chosen, known, first look
-    1.39  r 1.5          few, then many, 1 looks, 1 rows a key
-    1.38  r 0.75         random, 1 looks, 1 rows a key
-    1.38  r 0.75         random, 2 looks, 1 rows a key
-    1.38  r 0.75         sorted, 1 looks, 1 rows a key
-    1.38  r 0.75         sorted, 2 looks, 1 rows a key
+    2.50  r 1.5          random, 10,001 rows, 1 rows a key
+    2.50  r 1.5          sorted, 10,001 rows, 1 rows a key
+    2.50  r 1.5          cyclic, 10,001 rows, 1 rows a key
+    2.00  r 1.5          few, then many, 10,001 rows, 1 rows a key
+    2.00  r 1.5          many, then few, 10,001 rows, 1 rows a key
 c, s 1, early, rows known
-    1.55  r 0.1          cyclic, 1 looks, 10 rows a key
-    1.55  r 0.1 to 0.5   cyclic, 1 looks, 10 rows a key
-    1.44  r 0.1          cyclic, 1 looks, 2 rows a key
-    1.44  r 0.1 to 0.5   cyclic, 1 looks, 2 rows a key
-    1.44  r 0.25         cyclic, 200 looks, 2 rows a key
+    2.50  r 1.5          random, 10,001 rows, 1 rows a key
+    2.50  r 1.5          sorted, 10,001 rows, 1 rows a key
+    2.50  r 1.5          cyclic, 10,001 rows, 1 rows a key
+    2.00  r 1.5          few, then many, 10,001 rows, 1 rows a key
+    2.00  r 1.5          many, then few, 10,001 rows, 1 rows a key
 chosen, r taken x 0.5
-    1.87  r 1.5          random, 1 looks, 1 rows a key
-    1.87  r 1.5          sorted, 1 looks, 1 rows a key
-    1.87  r 1.5          cyclic, 1 looks, 1 rows a key
-    1.76  r 1.5          random, 2 looks, 1 rows a key
-    1.76  r 1.5          sorted, 2 looks, 1 rows a key
+    2.50  r 1.5          random, 10,001 rows, 1 rows a key
+    2.50  r 1.5          sorted, 10,001 rows, 1 rows a key
+    2.50  r 1.5          cyclic, 10,001 rows, 1 rows a key
+    2.07  r 1.5          5 a key, then new, 150,000 rows, 1 rows a key
+    2.00  r 1.5          few, then many, 10,001 rows, 1 rows a key
 chosen, r taken x 2
-    1.50  r 0.25         few, then many, 200 looks, 100 rows a key
-    1.50  r 0.25 to 0.75 few, then many, 200 looks, 100 rows a key
-    1.50  r 0.5          sorted, 200 looks, 1000 rows a key
-    1.50  r 0.5 to 1.0   sorted, 200 looks, 1000 rows a key
-    1.50  r 0.5          few, then many, 200 looks, 1000 rows a key
-c, s 1, early, r taken x 0.5
-    1.70  r 0.1          cyclic, 200 looks, 5 rows a key
-    1.70  r 1.5          sorted, 1 looks, 5 rows a key
-    1.70  r 1.5          sorted, 2 looks, 5 rows a key
-    1.70  r 1.5          sorted, 20 looks, 5 rows a key
-    1.70  r 1.5          sorted, 200 looks, 5 rows a key
-c, s 1, early, r taken x 2
-    2.40  r 0.25         few, then many, 200 looks, 100 rows a key
-    2.40  r 0.25 to 0.75 few, then many, 200 looks, 100 rows a key
-    2.06  r 0.25         cyclic, 200 looks, 5 rows a key
-    2.00  r 0.1          cyclic, 200 looks, 5 rows a key
-    2.00  r 0.5          cyclic, 200 looks, 1000 rows a key
+    2.50  r 1.5          random, 10,001 rows, 1 rows a key
+    2.50  r 1.5          sorted, 10,001 rows, 1 rows a key
+    2.50  r 1.5          cyclic, 10,001 rows, 1 rows a key
+    2.00  r 1.5          few, then many, 10,001 rows, 1 rows a key
+    2.00  r 1.5          many, then few, 10,001 rows, 1 rows a key
+looks of 10,000, pass 100,000
+    2.50  r 1.5          random, 10,001 rows, 1 rows a key
+    2.50  r 1.5          sorted, 10,001 rows, 1 rows a key
+    2.50  r 1.5          cyclic, 10,001 rows, 1 rows a key
+    2.00  r 1.5          few, then many, 10,001 rows, 1 rows a key
+    2.00  r 1.5          many, then few, 10,001 rows, 1 rows a key
+the same, r taken x 0.5
+    2.50  r 1.5          random, 10,001 rows, 1 rows a key
+    2.50  r 1.5          sorted, 10,001 rows, 1 rows a key
+    2.50  r 1.5          cyclic, 10,001 rows, 1 rows a key
+    2.00  r 1.5          few, then many, 10,001 rows, 1 rows a key
+    2.00  r 1.5          many, then few, 10,001 rows, 1 rows a key
+the same, r taken x 2
+    2.50  r 1.5          random, 10,001 rows, 1 rows a key
+    2.50  r 1.5          sorted, 10,001 rows, 1 rows a key
+    2.50  r 1.5          cyclic, 10,001 rows, 1 rows a key
+    2.00  r 1.5          few, then many, 10,001 rows, 1 rows a key
+    2.00  r 1.5          many, then few, 10,001 rows, 1 rows a key
 (groups chosen holds, a row in)
-    0.75  r 0.1          random, 2 looks, 1 rows a key
-    0.75  r 0.25         random, 2 looks, 1 rows a key
-    0.75  r 0.1 to 0.5   random, 2 looks, 1 rows a key
-    0.75  r 0.25 to 0.75 random, 2 looks, 1 rows a key
-    0.75  r 0.1          sorted, 2 looks, 1 rows a key
+    1.00  r 0.1          random, 10,001 rows, 1 rows a key
+    1.00  r 0.25         random, 10,001 rows, 1 rows a key
+    1.00  r 0.5          random, 10,001 rows, 1 rows a key
+    1.00  r 0.75         random, 10,001 rows, 1 rows a key
+    1.00  r 1.0          random, 10,001 rows, 1 rows a key
+(chosen loses, in units of cost)
+  6700000.00  r 1.0          random, 20,000,000 rows, 1 rows a key
+  6700000.00  r 1.0          sorted, 20,000,000 rows, 1 rows a key
+  6700000.00  r 1.0          cyclic, 20,000,000 rows, 1 rows a key
+  6700000.00  r 1.0          cyclic, 20,000,000 rows, 2 rows a key
+  6625000.00  r 0.5 to 1.0   random, 20,000,000 rows, 1 rows a key
 
 Every cell, by its worst seed: all through the table / all passed / "c, s 0.5, early"
 
-order           looks a key             0.1            0.25             0.5            0.75             1.0             1.5      0.1 to 0.5    0.25 to 0.75      0.5 to 1.0
-random              1     1  1.10/1.00/1.07  1.25/1.00/1.18  1.50/1.00/1.35  1.75/1.00/1.44  2.00/1.00/1.40  2.50/1.00/1.45  1.10/1.00/1.07  1.25/1.00/1.18  1.50/1.00/1.35
-random              1     2  1.00/1.92/1.08  1.00/1.49/1.06  1.00/1.08/1.09  1.19/1.00/1.22  1.44/1.00/1.31  1.94/1.00/1.38  1.00/1.92/1.08  1.00/1.49/1.06  1.00/1.08/1.09
-random              1     5  1.00/3.36/1.00  1.00/2.23/1.10  1.00/1.43/1.06  1.00/1.05/1.08  1.20/1.00/1.19  1.70/1.00/1.31  1.00/3.36/1.00  1.00/2.23/1.10  1.00/1.43/1.06
-random              1    10  1.00/5.00/1.00  1.00/2.86/1.00  1.00/1.67/1.06  1.00/1.18/1.03  1.10/1.00/1.10  1.60/1.00/1.25  1.00/5.00/1.00  1.00/2.86/1.00  1.00/1.67/1.06
-random              1   100  1.00/9.09/1.00  1.00/3.85/1.00  1.00/1.96/1.00  1.00/1.32/1.00  1.01/1.00/1.01  1.51/1.00/1.16  1.00/9.09/1.00  1.00/3.85/1.00  1.00/1.96/1.00
-random              1  1000  1.00/9.90/1.00  1.00/3.98/1.00  1.00/2.00/1.00  1.00/1.33/1.00  1.00/1.00/1.00  1.50/1.00/1.15  1.00/9.90/1.00  1.00/3.98/1.00  1.00/2.00/1.00
-random              2     1  1.10/1.00/1.07  1.25/1.00/1.19  1.50/1.00/1.32  1.75/1.00/1.38  2.00/1.00/1.35  2.50/1.00/1.38  1.10/1.00/1.07  1.25/1.00/1.19  1.50/1.00/1.32
-random              2     2  1.00/1.89/1.04  1.00/1.47/1.09  1.00/1.08/1.11  1.18/1.00/1.21  1.43/1.00/1.28  1.93/1.00/1.37  1.00/1.89/1.04  1.00/1.47/1.09  1.00/1.08/1.11
-random              2     5  1.00/3.36/1.08  1.00/2.23/1.06  1.00/1.43/1.09  1.00/1.06/1.09  1.20/1.00/1.18  1.70/1.00/1.34  1.00/3.36/1.08  1.00/2.23/1.06  1.00/1.43/1.09
-random              2    10  1.00/5.00/1.00  1.00/2.86/1.07  1.00/1.67/1.04  1.00/1.18/1.05  1.10/1.00/1.10  1.60/1.00/1.27  1.00/5.00/1.00  1.00/2.86/1.07  1.00/1.67/1.04
-random              2   100  1.00/9.09/1.00  1.00/3.85/1.00  1.00/1.96/1.00  1.00/1.32/1.00  1.01/1.00/1.01  1.51/1.00/1.19  1.00/9.09/1.00  1.00/3.85/1.00  1.00/1.96/1.00
-random              2  1000  1.00/9.90/1.00  1.00/3.98/1.00  1.00/2.00/1.00  1.00/1.33/1.00  1.00/1.00/1.00  1.50/1.00/1.18  1.00/9.90/1.00  1.00/3.98/1.00  1.00/2.00/1.00
-random             20     1  1.10/1.00/1.06  1.25/1.00/1.15  1.50/1.00/1.26  1.75/1.00/1.32  2.00/1.00/1.35  2.50/1.00/1.26  1.37/1.00/1.16  1.59/1.00/1.23  1.84/1.00/1.31
-random             20     2  1.00/1.88/1.06  1.00/1.47/1.07  1.00/1.07/1.10  1.18/1.00/1.19  1.43/1.00/1.26  1.93/1.00/1.24  1.00/1.39/1.05  1.00/1.09/1.05  1.18/1.00/1.09
-random             20     5  1.00/3.35/1.03  1.00/2.23/1.08  1.00/1.43/1.07  1.00/1.05/1.07  1.20/1.00/1.18  1.70/1.00/1.25  1.00/3.35/1.03  1.00/2.23/1.08  1.00/1.43/1.07
-random             20    10  1.00/5.00/1.04  1.00/2.86/1.05  1.00/1.67/1.05  1.00/1.18/1.04  1.10/1.00/1.10  1.60/1.00/1.20  1.00/5.00/1.04  1.00/2.86/1.05  1.00/1.67/1.05
-random             20   100  1.00/9.09/1.00  1.00/3.85/1.01  1.00/1.96/1.00  1.00/1.32/1.01  1.01/1.00/1.01  1.51/1.00/1.15  1.00/9.09/1.00  1.00/3.85/1.01  1.00/1.96/1.00
-random             20  1000  1.00/9.90/1.00  1.00/3.98/1.00  1.00/2.00/1.00  1.00/1.33/1.00  1.00/1.00/1.00  1.50/1.00/1.14  1.00/9.90/1.00  1.00/3.98/1.00  1.00/2.00/1.00
-random            200     1  1.10/1.00/1.06  1.25/1.00/1.15  1.50/1.00/1.25  1.75/1.00/1.31  2.00/1.00/1.33  2.50/1.00/1.25  1.49/1.00/1.24  1.73/1.00/1.30  1.98/1.00/1.33
-random            200     2  1.00/1.88/1.05  1.00/1.47/1.09  1.00/1.07/1.10  1.18/1.00/1.19  1.43/1.00/1.26  1.93/1.00/1.24  1.00/1.09/1.10  1.17/1.00/1.17  1.42/1.00/1.25
-random            200     5  1.00/3.35/1.04  1.00/2.23/1.07  1.00/1.43/1.08  1.00/1.05/1.07  1.20/1.00/1.17  1.70/1.00/1.22  1.00/1.46/1.08  1.00/1.07/1.07  1.18/1.00/1.16
-random            200    10  1.00/5.00/1.03  1.00/2.86/1.04  1.00/1.67/1.05  1.00/1.18/1.04  1.10/1.00/1.10  1.60/1.00/1.19  1.00/1.71/1.04  1.00/1.20/1.04  1.08/1.00/1.08
-random            200   100  1.00/9.09/1.01  1.00/3.85/1.01  1.00/1.96/1.01  1.00/1.32/1.00  1.01/1.00/1.01  1.51/1.00/1.13  1.00/9.09/1.01  1.00/3.85/1.01  1.00/1.96/1.01
-random            200  1000  1.00/9.90/1.00  1.00/3.98/1.00  1.00/2.00/1.00  1.00/1.33/1.00  1.00/1.00/1.00  1.50/1.00/1.13  1.00/9.90/1.00  1.00/3.98/1.00  1.00/2.00/1.00
-sorted              1     1  1.10/1.00/1.07  1.25/1.00/1.18  1.50/1.00/1.35  1.75/1.00/1.44  2.00/1.00/1.40  2.50/1.00/1.45  1.10/1.00/1.07  1.25/1.00/1.18  1.50/1.00/1.35
-sorted              1     2  1.00/1.67/1.00  1.00/1.33/1.00  1.00/1.00/1.00  1.25/1.00/1.18  1.50/1.00/1.27  2.00/1.00/1.30  1.00/1.67/1.00  1.00/1.33/1.00  1.00/1.00/1.00
-sorted              1     5  1.00/3.33/1.00  1.00/2.22/1.00  1.00/1.43/1.00  1.00/1.05/1.00  1.20/1.00/1.13  1.70/1.00/1.21  1.00/3.33/1.00  1.00/2.22/1.00  1.00/1.43/1.00
-sorted              1    10  1.00/5.00/1.00  1.00/2.86/1.00  1.00/1.67/1.00  1.00/1.18/1.00  1.10/1.00/1.07  1.60/1.00/1.18  1.00/5.00/1.00  1.00/2.86/1.00  1.00/1.67/1.00
-sorted              1   100  1.00/9.09/1.00  1.00/3.85/1.00  1.00/1.96/1.00  1.00/1.32/1.00  1.01/1.00/1.01  1.51/1.00/1.15  1.00/9.09/1.00  1.00/3.85/1.00  1.00/1.96/1.00
-sorted              1  1000  1.00/9.90/1.00  1.00/3.98/1.00  1.00/2.00/1.00  1.00/1.33/1.00  1.00/1.00/1.00  1.50/1.00/1.15  1.00/9.90/1.00  1.00/3.98/1.00  1.00/2.00/1.00
-sorted              2     1  1.10/1.00/1.07  1.25/1.00/1.19  1.50/1.00/1.32  1.75/1.00/1.38  2.00/1.00/1.35  2.50/1.00/1.38  1.10/1.00/1.07  1.25/1.00/1.19  1.50/1.00/1.32
-sorted              2     2  1.00/1.67/1.00  1.00/1.33/1.00  1.00/1.00/1.00  1.25/1.00/1.16  1.50/1.00/1.24  2.00/1.00/1.35  1.00/1.67/1.00  1.00/1.33/1.00  1.00/1.00/1.00
-sorted              2     5  1.00/3.33/1.00  1.00/2.22/1.00  1.00/1.43/1.00  1.00/1.05/1.00  1.20/1.00/1.12  1.70/1.00/1.25  1.00/3.33/1.00  1.00/2.22/1.00  1.00/1.43/1.00
-sorted              2    10  1.00/5.00/1.00  1.00/2.86/1.00  1.00/1.67/1.00  1.00/1.18/1.00  1.10/1.00/1.06  1.60/1.00/1.21  1.00/5.00/1.00  1.00/2.86/1.00  1.00/1.67/1.00
-sorted              2   100  1.00/9.09/1.00  1.00/3.85/1.00  1.00/1.96/1.00  1.00/1.32/1.00  1.01/1.00/1.01  1.51/1.00/1.18  1.00/9.09/1.00  1.00/3.85/1.00  1.00/1.96/1.00
-sorted              2  1000  1.00/9.90/1.00  1.00/3.98/1.00  1.00/2.00/1.00  1.00/1.33/1.00  1.00/1.00/1.00  1.50/1.00/1.18  1.00/9.90/1.00  1.00/3.98/1.00  1.00/2.00/1.00
-sorted             20     1  1.10/1.00/1.06  1.25/1.00/1.15  1.50/1.00/1.26  1.75/1.00/1.32  2.00/1.00/1.35  2.50/1.00/1.26  1.37/1.00/1.16  1.59/1.00/1.23  1.84/1.00/1.31
-sorted             20     2  1.00/1.67/1.00  1.00/1.33/1.00  1.00/1.00/1.00  1.25/1.00/1.13  1.50/1.00/1.21  2.00/1.00/1.23  1.00/1.35/1.01  1.00/1.08/0.93  1.18/1.00/1.02
-sorted             20     5  1.00/3.33/1.00  1.00/2.22/1.00  1.00/1.43/1.00  1.00/1.05/1.00  1.20/1.00/1.09  1.70/1.00/1.16  1.00/3.33/1.00  1.00/2.22/1.00  1.00/1.43/1.00
-sorted             20    10  1.00/5.00/1.00  1.00/2.86/1.00  1.00/1.67/1.00  1.00/1.18/1.00  1.10/1.00/1.05  1.60/1.00/1.17  1.00/5.00/1.00  1.00/2.86/1.00  1.00/1.67/1.00
-sorted             20   100  1.00/9.09/1.00  1.00/3.85/1.00  1.00/1.96/1.00  1.00/1.32/1.00  1.01/1.00/1.01  1.51/1.00/1.14  1.00/9.09/1.00  1.00/3.85/1.00  1.00/1.96/1.00
-sorted             20  1000  1.00/9.90/1.00  1.00/3.98/1.00  1.00/2.00/1.00  1.00/1.33/1.00  1.00/1.00/1.00  1.50/1.00/1.14  1.00/9.90/1.00  1.00/3.98/1.00  1.00/2.00/1.00
-sorted            200     1  1.10/1.00/1.06  1.25/1.00/1.15  1.50/1.00/1.25  1.75/1.00/1.31  2.00/1.00/1.33  2.50/1.00/1.25  1.49/1.00/1.24  1.73/1.00/1.30  1.98/1.00/1.33
-sorted            200     2  1.00/1.67/1.00  1.00/1.33/1.00  1.00/1.00/1.00  1.25/1.00/1.13  1.50/1.00/1.20  2.00/1.00/1.20  1.00/1.03/1.00  1.22/1.00/1.10  1.47/1.00/1.18
-sorted            200     5  1.00/3.33/1.00  1.00/2.22/1.00  1.00/1.43/1.00  1.00/1.05/1.00  1.20/1.00/1.09  1.70/1.00/1.16  1.00/1.57/1.00  1.00/1.15/1.00  1.12/1.00/1.02
-sorted            200    10  1.00/5.00/1.00  1.00/2.86/1.00  1.00/1.67/1.00  1.00/1.18/1.00  1.10/1.00/1.05  1.60/1.00/1.14  1.00/2.13/1.00  1.00/1.45/1.00  1.00/1.07/0.95
-sorted            200   100  1.00/9.09/1.00  1.00/3.85/1.00  1.00/1.96/1.00  1.00/1.32/1.00  1.01/1.00/1.01  1.51/1.00/1.13  1.00/9.09/1.00  1.00/3.85/1.00  1.00/1.96/1.00
-sorted            200  1000  1.00/9.90/1.00  1.00/3.98/1.00  1.00/2.00/1.00  1.00/1.33/1.00  1.00/1.00/1.00  1.50/1.00/1.13  1.00/9.90/1.00  1.00/3.98/1.00  1.00/2.00/1.00
-runs of 10          1     1  1.00/5.18/1.00  1.00/2.92/1.00  1.00/1.69/1.00  1.00/1.19/1.00  1.10/1.00/1.07  1.60/1.00/1.18  1.00/5.18/1.00  1.00/2.92/1.00  1.00/1.69/1.00
-runs of 10          1     2  1.00/5.29/1.00  1.00/2.95/1.00  1.00/1.70/1.00  1.00/1.19/1.00  1.09/1.00/1.07  1.59/1.00/1.18  1.00/5.29/1.00  1.00/2.95/1.00  1.00/1.70/1.00
-runs of 10          1     5  1.00/5.62/1.00  1.00/3.05/1.00  1.00/1.73/1.00  1.00/1.21/1.00  1.08/1.00/1.06  1.58/1.00/1.18  1.00/5.62/1.00  1.00/3.05/1.00  1.00/1.73/1.00
-runs of 10          1    10  1.00/6.25/1.00  1.00/3.23/1.00  1.00/1.79/1.00  1.00/1.23/1.00  1.07/1.00/1.05  1.57/1.00/1.18  1.00/6.25/1.00  1.00/3.23/1.00  1.00/1.79/1.00
-runs of 10          1   100  1.00/9.09/1.00  1.00/3.85/1.00  1.00/1.96/1.00  1.00/1.32/1.00  1.01/1.00/1.01  1.51/1.00/1.16  1.00/9.09/1.00  1.00/3.85/1.00  1.00/1.96/1.00
-runs of 10          1  1000  1.00/9.90/1.00  1.00/3.98/1.00  1.00/2.00/1.00  1.00/1.33/1.00  1.00/1.00/1.00  1.50/1.00/1.15  1.00/9.90/1.00  1.00/3.98/1.00  1.00/2.00/1.00
-runs of 10          2     1  1.00/5.17/1.00  1.00/2.91/1.00  1.00/1.68/1.00  1.00/1.19/1.00  1.10/1.00/1.06  1.60/1.00/1.21  1.00/5.17/1.00  1.00/2.91/1.00  1.00/1.68/1.00
-runs of 10          2     2  1.00/5.31/1.00  1.00/2.95/1.00  1.00/1.70/1.00  1.00/1.19/1.00  1.09/1.00/1.06  1.59/1.00/1.21  1.00/5.31/1.00  1.00/2.95/1.00  1.00/1.70/1.00
-runs of 10          2     5  1.00/5.70/1.00  1.00/3.07/1.00  1.00/1.74/1.00  1.00/1.21/1.00  1.08/1.00/1.05  1.58/1.00/1.21  1.00/5.70/1.00  1.00/3.07/1.00  1.00/1.74/1.00
-runs of 10          2    10  1.00/6.27/1.00  1.00/3.23/1.00  1.00/1.79/1.00  1.00/1.24/1.00  1.06/1.00/1.05  1.56/1.00/1.21  1.00/6.27/1.00  1.00/3.23/1.00  1.00/1.79/1.00
-runs of 10          2   100  1.00/9.09/1.00  1.00/3.85/1.00  1.00/1.96/1.00  1.00/1.32/1.00  1.01/1.00/1.01  1.51/1.00/1.19  1.00/9.09/1.00  1.00/3.85/1.00  1.00/1.96/1.00
-runs of 10          2  1000  1.00/9.90/1.00  1.00/3.98/1.00  1.00/2.00/1.00  1.00/1.33/1.00  1.00/1.00/1.00  1.50/1.00/1.18  1.00/9.90/1.00  1.00/3.98/1.00  1.00/2.00/1.00
-runs of 10         20     1  1.00/5.15/1.00  1.00/2.91/1.00  1.00/1.68/1.00  1.00/1.18/1.00  1.10/1.00/1.05  1.60/1.00/1.16  1.00/5.15/1.00  1.00/2.91/1.00  1.00/1.68/1.00
-runs of 10         20     2  1.00/5.29/1.00  1.00/2.95/1.00  1.00/1.70/1.00  1.00/1.19/1.00  1.09/1.00/1.05  1.59/1.00/1.16  1.00/5.29/1.00  1.00/2.95/1.00  1.00/1.70/1.00
-runs of 10         20     5  1.00/5.62/1.00  1.00/3.05/1.00  1.00/1.73/1.00  1.00/1.21/1.00  1.08/1.00/1.04  1.58/1.00/1.16  1.00/5.62/1.00  1.00/3.05/1.00  1.00/1.73/1.00
-runs of 10         20    10  1.00/6.18/1.00  1.00/3.21/1.00  1.00/1.78/1.00  1.00/1.23/1.00  1.06/1.00/1.04  1.56/1.00/1.16  1.00/6.18/1.00  1.00/3.21/1.00  1.00/1.78/1.00
-runs of 10         20   100  1.00/9.09/1.00  1.00/3.85/1.00  1.00/1.96/1.00  1.00/1.32/1.00  1.01/1.00/1.01  1.51/1.00/1.15  1.00/9.09/1.00  1.00/3.85/1.00  1.00/1.96/1.00
-runs of 10         20  1000  1.00/9.90/1.00  1.00/3.98/1.00  1.00/2.00/1.00  1.00/1.33/1.00  1.00/1.00/1.00  1.50/1.00/1.14  1.00/9.90/1.00  1.00/3.98/1.00  1.00/2.00/1.00
-runs of 10        200     1  1.00/5.13/1.00  1.00/2.90/1.00  1.00/1.68/1.00  1.00/1.18/1.00  1.10/1.00/1.05  1.60/1.00/1.14  1.00/2.16/1.00  1.00/1.47/1.00  1.00/1.08/0.96
-runs of 10        200     2  1.00/5.25/1.00  1.00/2.94/1.00  1.00/1.69/1.00  1.00/1.19/1.00  1.09/1.00/1.05  1.59/1.00/1.14  1.00/2.20/1.00  1.00/1.49/1.00  1.00/1.09/0.96
-runs of 10        200     5  1.00/5.60/1.00  1.00/3.04/1.00  1.00/1.73/1.00  1.00/1.21/1.00  1.08/1.00/1.04  1.58/1.00/1.14  1.00/2.29/1.00  1.00/1.54/1.00  1.00/1.11/0.97
-runs of 10        200    10  1.00/6.14/1.00  1.00/3.20/1.00  1.00/1.78/1.00  1.00/1.23/1.00  1.06/1.00/1.04  1.56/1.00/1.14  1.00/2.47/1.00  1.00/1.62/1.00  1.00/1.16/0.98
-runs of 10        200   100  1.00/9.09/1.00  1.00/3.85/1.00  1.00/1.96/1.00  1.00/1.32/1.00  1.01/1.00/1.01  1.51/1.00/1.13  1.00/9.09/1.00  1.00/3.85/1.00  1.00/1.96/1.00
-runs of 10        200  1000  1.00/9.90/1.00  1.00/3.98/1.00  1.00/2.00/1.00  1.00/1.33/1.00  1.00/1.00/1.00  1.50/1.00/1.13  1.00/9.90/1.00  1.00/3.98/1.00  1.00/2.00/1.00
-cyclic              1     1  1.10/1.00/1.07  1.25/1.00/1.18  1.50/1.00/1.35  1.75/1.00/1.44  2.00/1.00/1.40  2.50/1.00/1.45  1.10/1.00/1.07  1.25/1.00/1.18  1.50/1.00/1.35
-cyclic              1     2  1.00/1.67/1.26  1.00/1.33/1.21  1.00/1.00/1.15  1.25/1.00/1.24  1.50/1.00/1.30  2.00/1.00/1.45  1.00/1.67/1.26  1.00/1.33/1.21  1.00/1.00/1.15
-cyclic              1     5  1.00/3.33/1.17  1.00/2.22/1.12  1.00/1.43/1.07  1.00/1.05/1.09  1.20/1.00/1.20  1.70/1.00/1.35  1.00/3.33/1.17  1.00/2.22/1.12  1.00/1.43/1.07
-cyclic              1    10  1.00/5.00/1.26  1.00/2.86/1.15  1.00/1.67/1.08  1.00/1.18/1.04  1.10/1.00/1.10  1.60/1.00/1.25  1.00/5.00/1.26  1.00/2.86/1.15  1.00/1.67/1.08
-cyclic              1   100  1.00/9.09/1.00  1.00/3.85/1.00  1.00/1.96/1.00  1.00/1.32/1.00  1.01/1.00/1.01  1.51/1.00/1.16  1.00/9.09/1.00  1.00/3.85/1.00  1.00/1.96/1.00
-cyclic              1  1000  1.00/9.90/1.00  1.00/3.98/1.00  1.00/2.00/1.00  1.00/1.33/1.00  1.00/1.00/1.00  1.50/1.00/1.15  1.00/9.90/1.00  1.00/3.98/1.00  1.00/2.00/1.00
-cyclic              2     1  1.10/1.00/1.07  1.25/1.00/1.19  1.50/1.00/1.32  1.75/1.00/1.38  2.00/1.00/1.35  2.50/1.00/1.38  1.10/1.00/1.07  1.25/1.00/1.19  1.50/1.00/1.32
-cyclic              2     2  1.00/1.67/1.30  1.00/1.33/1.20  1.00/1.00/1.12  1.25/1.00/1.22  1.50/1.00/1.30  2.00/1.00/1.38  1.00/1.67/1.30  1.00/1.33/1.20  1.00/1.00/1.12
-cyclic              2     5  1.00/3.33/1.26  1.00/2.22/1.18  1.00/1.43/1.11  1.00/1.05/1.10  1.20/1.00/1.20  1.70/1.00/1.27  1.00/3.33/1.26  1.00/2.22/1.18  1.00/1.43/1.11
-cyclic              2    10  1.00/5.00/1.13  1.00/2.86/1.08  1.00/1.67/1.04  1.00/1.18/1.05  1.10/1.00/1.10  1.60/1.00/1.27  1.00/5.00/1.13  1.00/2.86/1.08  1.00/1.67/1.04
-cyclic              2   100  1.00/9.09/1.00  1.00/3.85/1.00  1.00/1.96/1.00  1.00/1.32/1.00  1.01/1.00/1.01  1.51/1.00/1.19  1.00/9.09/1.00  1.00/3.85/1.00  1.00/1.96/1.00
-cyclic              2  1000  1.00/9.90/1.00  1.00/3.98/1.00  1.00/2.00/1.00  1.00/1.33/1.00  1.00/1.00/1.00  1.50/1.00/1.18  1.00/9.90/1.00  1.00/3.98/1.00  1.00/2.00/1.00
-cyclic             20     1  1.10/1.00/1.06  1.25/1.00/1.15  1.50/1.00/1.26  1.75/1.00/1.32  2.00/1.00/1.35  2.50/1.00/1.26  1.37/1.00/1.16  1.59/1.00/1.23  1.84/1.00/1.31
-cyclic             20     2  1.00/1.67/1.28  1.00/1.33/1.20  1.00/1.00/1.19  1.25/1.00/1.29  1.50/1.00/1.35  2.00/1.00/1.26  1.00/1.15/1.15  1.09/1.00/1.12  1.34/1.00/1.24
-cyclic             20     5  1.00/3.33/1.22  1.00/2.22/1.15  1.00/1.43/1.14  1.00/1.05/1.11  1.20/1.00/1.20  1.70/1.00/1.29  1.00/3.33/1.22  1.00/2.22/1.15  1.00/1.43/1.14
-cyclic             20    10  1.00/5.00/1.20  1.00/2.86/1.11  1.00/1.67/1.06  1.00/1.18/1.06  1.10/1.00/1.10  1.60/1.00/1.21  1.00/5.00/1.20  1.00/2.86/1.11  1.00/1.67/1.06
-cyclic             20   100  1.00/9.09/1.02  1.00/3.85/1.01  1.00/1.96/1.00  1.00/1.32/1.01  1.01/1.00/1.01  1.51/1.00/1.15  1.00/9.09/1.02  1.00/3.85/1.01  1.00/1.96/1.00
-cyclic             20  1000  1.00/9.90/1.00  1.00/3.98/1.00  1.00/2.00/1.00  1.00/1.33/1.00  1.00/1.00/1.00  1.50/1.00/1.14  1.00/9.90/1.00  1.00/3.98/1.00  1.00/2.00/1.00
-cyclic            200     1  1.10/1.00/1.06  1.25/1.00/1.15  1.50/1.00/1.25  1.75/1.00/1.31  2.00/1.00/1.33  2.50/1.00/1.25  1.49/1.00/1.24  1.73/1.00/1.30  1.98/1.00/1.33
-cyclic            200     2  1.00/1.67/1.28  1.00/1.33/1.21  1.00/1.00/1.24  1.25/1.00/1.31  1.50/1.00/1.33  2.00/1.00/1.25  1.00/1.01/1.24  1.23/1.00/1.29  1.48/1.00/1.32
-cyclic            200     5  1.00/3.33/1.22  1.00/2.22/1.14  1.00/1.43/1.14  1.00/1.05/1.10  1.20/1.00/1.19  1.70/1.00/1.23  1.00/1.46/1.14  1.00/1.07/1.10  1.18/1.00/1.17
-cyclic            200    10  1.00/5.00/1.16  1.00/2.86/1.09  1.00/1.67/1.08  1.00/1.18/1.04  1.10/1.00/1.10  1.60/1.00/1.18  1.00/1.70/1.08  1.00/1.20/1.05  1.08/1.00/1.08
-cyclic            200   100  1.00/9.09/1.04  1.00/3.85/1.02  1.00/1.96/1.01  1.00/1.32/1.01  1.01/1.00/1.01  1.51/1.00/1.13  1.00/9.09/1.04  1.00/3.85/1.02  1.00/1.96/1.01
-cyclic            200  1000  1.00/9.90/1.00  1.00/3.98/1.00  1.00/2.00/1.00  1.00/1.33/1.00  1.00/1.00/1.00  1.50/1.00/1.13  1.00/9.90/1.00  1.00/3.98/1.00  1.00/2.00/1.00
-few, then many      1     1  1.00/1.64/1.00  1.00/1.32/1.00  1.01/1.00/1.01  1.26/1.00/1.03  1.51/1.00/1.32  2.01/1.00/1.28  1.00/1.64/1.00  1.00/1.32/1.00  1.01/1.00/1.01
-few, then many      1     2  1.00/2.41/1.00  1.00/1.77/1.00  1.00/1.23/1.00  1.08/1.00/1.00  1.33/1.00/1.24  1.83/1.00/1.27  1.00/2.41/1.00  1.00/1.77/1.00  1.00/1.23/1.00
-few, then many      1     5  1.00/3.45/1.00  1.00/2.27/1.00  1.00/1.45/1.00  1.00/1.06/1.03  1.20/1.00/1.17  1.70/1.00/1.25  1.00/3.45/1.00  1.00/2.27/1.00  1.00/1.45/1.00
-few, then many      1    10  1.00/4.81/1.00  1.00/2.79/1.00  1.00/1.64/1.00  1.00/1.17/1.00  1.11/1.00/1.11  1.61/1.00/1.24  1.00/4.81/1.00  1.00/2.79/1.00  1.00/1.64/1.00
-few, then many      1   100  1.00/8.33/1.00  1.00/3.70/1.00  1.00/1.92/1.00  1.00/1.30/1.00  1.02/1.00/1.02  1.52/1.00/1.17  1.00/8.33/1.00  1.00/3.70/1.00  1.00/1.92/1.00
-few, then many      1  1000  1.00/9.01/1.00  1.00/3.83/1.00  1.00/1.96/1.00  1.00/1.31/1.00  1.01/1.00/1.01  1.51/1.00/1.16  1.00/9.01/1.00  1.00/3.83/1.00  1.00/1.96/1.00
-few, then many      2     1  1.00/1.65/1.00  1.00/1.32/1.00  1.00/1.00/0.88  1.25/1.00/1.07  1.50/1.00/1.31  2.00/1.00/1.38  1.00/1.65/1.00  1.00/1.32/1.00  1.00/1.00/0.88
-few, then many      2     2  1.00/2.41/1.00  1.00/1.77/1.00  1.00/1.23/1.01  1.08/1.00/1.02  1.33/1.00/1.24  1.83/1.00/1.35  1.00/2.41/1.00  1.00/1.77/1.00  1.00/1.23/1.01
-few, then many      2     5  1.00/3.50/1.00  1.00/2.30/1.00  1.00/1.46/1.00  1.00/1.07/1.03  1.19/1.00/1.16  1.69/1.00/1.30  1.00/3.50/1.00  1.00/2.30/1.00  1.00/1.46/1.00
-few, then many      2    10  1.00/4.91/1.00  1.00/2.83/1.00  1.00/1.66/1.00  1.00/1.17/1.00  1.10/1.00/1.10  1.60/1.00/1.27  1.00/4.91/1.00  1.00/2.83/1.00  1.00/1.66/1.00
-few, then many      2   100  1.00/8.70/1.00  1.00/3.77/1.00  1.00/1.94/1.00  1.00/1.31/1.00  1.01/1.00/1.01  1.51/1.00/1.19  1.00/8.70/1.00  1.00/3.77/1.00  1.00/1.94/1.00
-few, then many      2  1000  1.00/9.43/1.00  1.00/3.91/1.00  1.00/1.98/1.00  1.00/1.32/1.00  1.01/1.00/1.01  1.51/1.00/1.18  1.00/9.43/1.00  1.00/3.91/1.00  1.00/1.98/1.00
-few, then many     20     1  1.00/1.67/0.97  1.00/1.33/0.92  1.00/1.00/0.84  1.25/1.00/0.95  1.50/1.00/1.03  2.00/1.00/1.21  1.00/1.49/0.87  1.00/1.19/0.83  1.09/1.00/0.84
-few, then many     20     2  1.00/2.41/1.08  1.00/1.77/1.10  1.00/1.23/0.99  1.07/1.00/0.94  1.32/1.00/1.03  1.82/1.00/1.20  1.00/2.41/1.08  1.00/1.77/1.10  1.00/1.23/0.99
-few, then many     20     5  1.00/3.54/1.00  1.00/2.31/1.17  1.00/1.46/1.13  1.00/1.07/1.00  1.18/1.00/1.03  1.68/1.00/1.19  1.00/3.54/1.00  1.00/2.31/1.17  1.00/1.46/1.13
-few, then many     20    10  1.00/5.01/1.00  1.00/2.86/1.00  1.00/1.67/1.18  1.00/1.18/1.08  1.10/1.00/1.03  1.60/1.00/1.18  1.00/5.01/1.00  1.00/2.86/1.00  1.00/1.67/1.18
-few, then many     20   100  1.00/9.05/1.00  1.00/3.84/1.00  1.00/1.96/1.00  1.00/1.31/1.00  1.01/1.00/1.01  1.51/1.00/1.15  1.00/9.05/1.00  1.00/3.84/1.00  1.00/1.96/1.00
-few, then many     20  1000  1.00/9.85/1.00  1.00/3.98/1.00  1.00/1.99/1.00  1.00/1.33/1.00  1.00/1.00/1.00  1.50/1.00/1.14  1.00/9.85/1.00  1.00/3.98/1.00  1.00/1.99/1.00
-few, then many    200     1  1.00/1.67/0.97  1.00/1.33/0.92  1.00/1.00/0.83  1.25/1.00/0.94  1.50/1.00/1.00  2.00/1.00/1.19  1.00/1.27/0.84  1.00/1.02/0.76  1.23/1.00/0.86
-few, then many    200     2  1.00/2.41/1.07  1.00/1.77/1.09  1.00/1.23/0.99  1.07/1.00/0.93  1.32/1.00/1.00  1.82/1.00/1.18  1.00/1.66/1.01  1.00/1.25/0.91  1.05/1.00/0.85
-few, then many    200     5  1.00/3.53/1.11  1.00/2.31/1.16  1.00/1.46/1.13  1.00/1.07/0.99  1.18/1.00/1.00  1.68/1.00/1.18  1.00/2.13/1.11  1.00/1.50/1.03  1.00/1.09/0.91
-few, then many    200    10  1.00/5.02/1.15  1.00/2.86/1.19  1.00/1.67/1.18  1.00/1.18/1.07  1.10/1.00/1.00  1.60/1.00/1.17  1.00/2.61/1.09  1.00/1.73/1.08  1.00/1.21/0.97
-few, then many    200   100  1.00/9.09/1.00  1.00/3.85/1.00  1.00/1.96/1.17  1.00/1.32/1.10  1.01/1.00/1.00  1.51/1.00/1.13  1.00/9.09/1.00  1.00/3.85/1.00  1.00/1.96/1.17
-few, then many    200  1000  1.00/9.90/1.00  1.00/3.98/1.00  1.00/2.00/1.00  1.00/1.33/1.00  1.00/1.00/1.00  1.50/1.00/1.13  1.00/9.90/1.00  1.00/3.98/1.00  1.00/2.00/1.00
-many, then few      1     1  1.00/1.64/0.97  1.00/1.32/0.95  1.01/1.00/0.96  1.26/1.00/1.17  1.51/1.00/1.31  2.01/1.00/1.26  1.00/1.64/0.97  1.00/1.32/0.95  1.01/1.00/0.96
-many, then few      1     2  1.00/2.41/1.07  1.00/1.77/1.05  1.00/1.23/1.07  1.08/1.00/1.08  1.33/1.00/1.25  1.83/1.00/1.25  1.00/2.41/1.07  1.00/1.77/1.05  1.00/1.23/1.07
-many, then few      1     5  1.00/3.48/1.00  1.00/2.29/1.09  1.00/1.46/1.05  1.00/1.07/1.06  1.20/1.00/1.17  1.70/1.00/1.24  1.00/3.48/1.00  1.00/2.29/1.09  1.00/1.46/1.05
-many, then few      1    10  1.00/4.85/1.00  1.00/2.81/1.00  1.00/1.65/1.06  1.00/1.17/1.03  1.11/1.00/1.11  1.61/1.00/1.23  1.00/4.85/1.00  1.00/2.81/1.00  1.00/1.65/1.06
-many, then few      1   100  1.00/8.33/1.00  1.00/3.70/1.00  1.00/1.92/1.00  1.00/1.30/1.00  1.02/1.00/1.02  1.52/1.00/1.17  1.00/8.33/1.00  1.00/3.70/1.00  1.00/1.92/1.00
-many, then few      1  1000  1.00/9.01/1.00  1.00/3.83/1.00  1.00/1.96/1.00  1.00/1.31/1.00  1.01/1.00/1.01  1.51/1.00/1.16  1.00/9.01/1.00  1.00/3.83/1.00  1.00/1.96/1.00
-many, then few      2     1  1.00/1.65/1.05  1.00/1.32/1.05  1.00/1.00/1.03  1.25/1.00/1.16  1.50/1.00/1.21  2.00/1.00/1.28  1.00/1.65/1.05  1.00/1.32/1.05  1.00/1.00/1.03
-many, then few      2     2  1.00/2.42/1.04  1.00/1.77/1.07  1.00/1.23/1.11  1.08/1.00/1.09  1.33/1.00/1.19  1.83/1.00/1.28  1.00/2.42/1.04  1.00/1.77/1.07  1.00/1.23/1.11
-many, then few      2     5  1.00/3.48/1.00  1.00/2.29/1.05  1.00/1.45/1.07  1.00/1.07/1.07  1.19/1.00/1.15  1.69/1.00/1.28  1.00/3.48/1.00  1.00/2.29/1.05  1.00/1.45/1.07
-many, then few      2    10  1.00/4.93/1.00  1.00/2.83/1.07  1.00/1.66/1.04  1.00/1.17/1.04  1.10/1.00/1.10  1.60/1.00/1.26  1.00/4.93/1.00  1.00/2.83/1.07  1.00/1.66/1.04
-many, then few      2   100  1.00/8.70/1.00  1.00/3.77/1.00  1.00/1.94/1.00  1.00/1.31/1.00  1.01/1.00/1.01  1.51/1.00/1.19  1.00/8.70/1.00  1.00/3.77/1.00  1.00/1.94/1.00
-many, then few      2  1000  1.00/9.43/1.00  1.00/3.91/1.00  1.00/1.98/1.00  1.00/1.32/1.00  1.01/1.00/1.01  1.51/1.00/1.18  1.00/9.43/1.00  1.00/3.91/1.00  1.00/1.98/1.00
-many, then few     20     1  1.00/1.67/0.99  1.00/1.33/0.93  1.00/1.00/0.91  1.25/1.00/1.05  1.50/1.00/1.18  2.00/1.00/1.24  1.00/1.15/0.91  1.09/1.00/0.70  1.34/1.00/0.91
-many, then few     20     2  1.00/2.40/1.05  1.00/1.77/1.07  1.00/1.23/1.02  1.07/1.00/1.00  1.32/1.00/1.15  1.82/1.00/1.22  1.00/2.40/1.05  1.00/1.77/1.07  1.00/1.23/1.02
-many, then few     20     5  1.00/3.53/1.02  1.00/2.31/1.07  1.00/1.46/1.06  1.00/1.07/1.03  1.18/1.00/1.13  1.68/1.00/1.21  1.00/3.53/1.02  1.00/2.31/1.07  1.00/1.46/1.06
-many, then few     20    10  1.00/5.01/1.04  1.00/2.86/1.05  1.00/1.67/1.05  1.00/1.18/1.04  1.10/1.00/1.09  1.60/1.00/1.18  1.00/5.01/1.04  1.00/2.86/1.05  1.00/1.67/1.05
-many, then few     20   100  1.00/9.05/1.00  1.00/3.84/1.01  1.00/1.96/1.00  1.00/1.31/1.01  1.01/1.00/1.01  1.51/1.00/1.15  1.00/9.05/1.00  1.00/3.84/1.01  1.00/1.96/1.00
-many, then few     20  1000  1.00/9.85/1.00  1.00/3.98/1.00  1.00/1.99/1.00  1.00/1.33/1.00  1.00/1.00/1.00  1.50/1.00/1.14  1.00/9.85/1.00  1.00/3.98/1.00  1.00/1.99/1.00
-many, then few    200     1  1.00/1.67/0.97  1.00/1.33/0.93  1.00/1.00/0.88  1.25/1.00/1.03  1.50/1.00/1.17  2.00/1.00/1.19  1.00/1.01/0.88  1.23/1.00/1.02  1.48/1.00/1.16
-many, then few    200     2  1.00/2.41/1.04  1.00/1.77/1.06  1.00/1.23/1.01  1.07/1.00/1.00  1.32/1.00/1.15  1.82/1.00/1.19  1.00/1.25/1.01  1.05/1.00/0.99  1.30/1.00/1.14
-many, then few    200     5  1.00/3.53/1.04  1.00/2.31/1.06  1.00/1.46/1.07  1.00/1.07/1.02  1.18/1.00/1.12  1.68/1.00/1.18  1.00/1.49/1.06  1.00/1.09/1.03  1.17/1.00/1.11
-many, then few    200    10  1.00/5.02/1.03  1.00/2.86/1.04  1.00/1.67/1.05  1.00/1.18/1.04  1.10/1.00/1.09  1.60/1.00/1.17  1.00/1.71/1.04  1.00/1.21/1.04  1.08/1.00/1.07
-many, then few    200   100  1.00/9.09/1.01  1.00/3.85/1.01  1.00/1.96/1.01  1.00/1.32/1.00  1.01/1.00/1.01  1.51/1.00/1.13  1.00/9.09/1.01  1.00/3.85/1.01  1.00/1.96/1.01
-many, then few    200  1000  1.00/9.90/1.00  1.00/3.98/1.00  1.00/2.00/1.00  1.00/1.33/1.00  1.00/1.00/1.00  1.50/1.00/1.13  1.00/9.90/1.00  1.00/3.98/1.00  1.00/2.00/1.00
-zipf                1     1  1.00/2.39/1.00  1.00/1.76/1.00  1.00/1.22/1.03  1.10/1.00/1.10  1.35/1.00/1.24  1.85/1.00/1.30  1.00/2.39/1.00  1.00/1.76/1.00  1.00/1.22/1.03
-zipf                1     2  1.00/2.78/1.00  1.00/1.96/1.00  1.00/1.32/1.03  1.02/1.00/1.05  1.27/1.00/1.20  1.77/1.00/1.28  1.00/2.78/1.00  1.00/1.96/1.00  1.00/1.32/1.03
-zipf                1     5  1.00/3.89/1.00  1.00/2.46/1.00  1.00/1.52/1.05  1.00/1.10/1.02  1.17/1.00/1.15  1.67/1.00/1.26  1.00/3.89/1.00  1.00/2.46/1.00  1.00/1.52/1.05
-zipf                1    10  1.00/5.13/1.00  1.00/2.90/1.00  1.00/1.68/1.00  1.00/1.18/1.03  1.10/1.00/1.09  1.60/1.00/1.23  1.00/5.13/1.00  1.00/2.90/1.00  1.00/1.68/1.00
-zipf                1   100  1.00/9.09/1.00  1.00/3.85/1.00  1.00/1.96/1.00  1.00/1.32/1.00  1.01/1.00/1.01  1.51/1.00/1.16  1.00/9.09/1.00  1.00/3.85/1.00  1.00/1.96/1.00
-zipf                1  1000  1.00/9.90/1.00  1.00/3.98/1.00  1.00/2.00/1.00  1.00/1.33/1.00  1.00/1.00/1.00  1.50/1.00/1.15  1.00/9.90/1.00  1.00/3.98/1.00  1.00/2.00/1.00
-zipf                2     1  1.00/2.50/1.00  1.00/1.82/1.00  1.00/1.25/1.02  1.07/1.00/1.08  1.32/1.00/1.21  1.82/1.00/1.33  1.00/2.50/1.00  1.00/1.82/1.00  1.00/1.25/1.02
-zipf                2     2  1.00/2.95/1.00  1.00/2.04/1.00  1.00/1.35/1.02  1.01/1.01/1.04  1.26/1.00/1.18  1.76/1.00/1.31  1.00/2.95/1.00  1.00/2.04/1.00  1.00/1.35/1.02
-zipf                2     5  1.00/3.93/1.00  1.00/2.47/1.00  1.00/1.53/1.03  1.00/1.11/1.03  1.16/1.00/1.13  1.66/1.00/1.28  1.00/3.93/1.00  1.00/2.47/1.00  1.00/1.53/1.03
-zipf                2    10  1.00/5.22/1.00  1.00/2.93/1.00  1.00/1.69/1.03  1.00/1.19/1.04  1.10/1.00/1.09  1.60/1.00/1.25  1.00/5.22/1.00  1.00/2.93/1.00  1.00/1.69/1.03
-zipf                2   100  1.00/9.09/1.00  1.00/3.85/1.00  1.00/1.96/1.00  1.00/1.32/1.00  1.01/1.00/1.01  1.51/1.00/1.19  1.00/9.09/1.00  1.00/3.85/1.00  1.00/1.96/1.00
-zipf                2  1000  1.00/9.90/1.00  1.00/3.98/1.00  1.00/2.00/1.00  1.00/1.33/1.00  1.00/1.00/1.00  1.50/1.00/1.18  1.00/9.90/1.00  1.00/3.98/1.00  1.00/2.00/1.00
-zipf               20     1  1.00/2.73/1.00  1.00/1.93/1.00  1.00/1.30/1.01  1.02/1.00/1.04  1.27/1.00/1.15  1.77/1.00/1.21  1.00/2.73/1.00  1.00/1.93/1.00  1.00/1.30/1.01
-zipf               20     2  1.00/3.19/1.00  1.00/2.16/1.00  1.00/1.40/1.01  1.00/1.04/1.03  1.22/1.00/1.13  1.72/1.00/1.20  1.00/3.19/1.00  1.00/2.16/1.00  1.00/1.40/1.01
-zipf               20     5  1.00/4.17/1.00  1.00/2.57/1.00  1.00/1.56/1.01  1.00/1.12/1.02  1.14/1.00/1.10  1.64/1.00/1.18  1.00/4.17/1.00  1.00/2.57/1.00  1.00/1.56/1.01
-zipf               20    10  1.00/5.30/1.00  1.00/2.95/1.00  1.00/1.70/1.01  1.00/1.19/1.02  1.09/1.00/1.07  1.59/1.00/1.16  1.00/5.30/1.00  1.00/2.95/1.00  1.00/1.70/1.01
-zipf               20   100  1.00/9.09/1.00  1.00/3.85/1.00  1.00/1.96/1.00  1.00/1.32/1.00  1.01/1.00/1.01  1.51/1.00/1.15  1.00/9.09/1.00  1.00/3.85/1.00  1.00/1.96/1.00
-zipf               20  1000  1.00/9.90/1.00  1.00/3.98/1.00  1.00/2.00/1.00  1.00/1.33/1.00  1.00/1.00/1.00  1.50/1.00/1.14  1.00/9.90/1.00  1.00/3.98/1.00  1.00/2.00/1.00
-zipf              200     1  1.00/3.00/1.00  1.00/2.07/1.00  1.00/1.36/1.00  1.00/1.02/1.03  1.24/1.00/1.13  1.74/1.00/1.18  1.00/1.42/1.00  1.00/1.06/1.03  1.20/1.00/1.10
-zipf              200     2  1.00/3.45/1.00  1.00/2.27/1.00  1.00/1.45/1.00  1.00/1.06/1.03  1.19/1.00/1.11  1.69/1.00/1.18  1.00/1.52/1.00  1.00/1.11/1.02  1.15/1.00/1.08
-zipf              200     5  1.00/4.39/1.00  1.00/2.65/1.00  1.00/1.59/1.00  1.00/1.14/1.02  1.13/1.00/1.09  1.63/1.00/1.17  1.00/1.70/1.00  1.00/1.21/1.01  1.08/1.00/1.04
-zipf              200    10  1.00/5.44/1.00  1.00/3.00/1.00  1.00/1.71/1.00  1.00/1.20/1.01  1.08/1.00/1.06  1.58/1.00/1.16  1.00/1.89/1.00  1.00/1.31/1.00  1.02/1.00/1.00
-zipf              200   100  1.00/9.09/1.00  1.00/3.85/1.00  1.00/1.96/1.00  1.00/1.32/1.00  1.01/1.00/1.01  1.51/1.00/1.13  1.00/9.09/1.00  1.00/3.85/1.00  1.00/1.96/1.00
-zipf              200  1000  1.00/9.90/1.00  1.00/3.98/1.00  1.00/2.00/1.00  1.00/1.33/1.00  1.00/1.00/1.00  1.50/1.00/1.13  1.00/9.90/1.00  1.00/3.98/1.00  1.00/2.00/1.00
-half on one key     1     1  1.00/2.09/1.00  1.00/1.59/1.00  1.00/1.14/1.02  1.15/1.00/1.13  1.40/1.00/1.25  1.90/1.00/1.30  1.00/2.09/1.00  1.00/1.59/1.00  1.00/1.14/1.02
-half on one key     1     2  1.00/2.43/1.00  1.00/1.78/1.00  1.00/1.23/1.00  1.07/1.00/1.08  1.32/1.00/1.22  1.82/1.00/1.28  1.00/2.43/1.00  1.00/1.78/1.00  1.00/1.23/1.00
-half on one key     1     5  1.00/3.50/1.00  1.00/2.29/1.00  1.00/1.46/1.04  1.00/1.07/1.06  1.19/1.00/1.16  1.69/1.00/1.26  1.00/3.50/1.00  1.00/2.29/1.00  1.00/1.46/1.04
-half on one key     1    10  1.00/5.00/1.00  1.00/2.86/1.00  1.00/1.67/1.00  1.00/1.18/1.03  1.10/1.00/1.10  1.60/1.00/1.23  1.00/5.00/1.00  1.00/2.86/1.00  1.00/1.67/1.00
-half on one key     1   100  1.00/9.01/1.00  1.00/3.83/1.00  1.00/1.96/1.00  1.00/1.31/1.00  1.01/1.00/1.01  1.51/1.00/1.16  1.00/9.01/1.00  1.00/3.83/1.00  1.00/1.96/1.00
-half on one key     1  1000  1.00/9.80/1.00  1.00/3.97/1.00  1.00/1.99/1.00  1.00/1.33/1.00  1.00/1.00/1.00  1.50/1.00/1.15  1.00/9.80/1.00  1.00/3.97/1.00  1.00/1.99/1.00
-half on one key     2     1  1.00/2.09/1.00  1.00/1.59/1.00  1.00/1.14/1.01  1.15/1.00/1.13  1.40/1.00/1.22  1.90/1.00/1.34  1.00/2.09/1.00  1.00/1.59/1.00  1.00/1.14/1.01
-half on one key     2     2  1.00/2.47/1.00  1.00/1.80/1.00  1.00/1.24/1.04  1.08/1.00/1.08  1.33/1.00/1.20  1.83/1.00/1.33  1.00/2.47/1.00  1.00/1.80/1.00  1.00/1.24/1.04
-half on one key     2     5  1.00/3.53/1.00  1.00/2.31/1.00  1.00/1.46/1.00  1.00/1.07/1.06  1.19/1.00/1.16  1.69/1.00/1.30  1.00/3.53/1.00  1.00/2.31/1.00  1.00/1.46/1.00
-half on one key     2    10  1.00/5.00/1.00  1.00/2.86/1.00  1.00/1.67/1.00  1.00/1.18/1.04  1.10/1.00/1.10  1.60/1.00/1.26  1.00/5.00/1.00  1.00/2.86/1.00  1.00/1.67/1.00
-half on one key     2   100  1.00/9.05/1.00  1.00/3.84/1.00  1.00/1.96/1.00  1.00/1.31/1.00  1.01/1.00/1.01  1.51/1.00/1.19  1.00/9.05/1.00  1.00/3.84/1.00  1.00/1.96/1.00
-half on one key     2  1000  1.00/9.85/1.00  1.00/3.98/1.00  1.00/1.99/1.00  1.00/1.33/1.00  1.00/1.00/1.00  1.50/1.00/1.18  1.00/9.85/1.00  1.00/3.98/1.00  1.00/1.99/1.00
-half on one key    20     1  1.00/2.03/1.00  1.00/1.55/1.00  1.00/1.12/1.02  1.15/1.00/1.10  1.40/1.00/1.19  1.90/1.00/1.22  1.00/1.73/1.01  1.00/1.34/0.99  1.01/1.00/0.95
-half on one key    20     2  1.00/2.42/1.00  1.00/1.77/1.00  1.00/1.23/1.01  1.07/1.00/1.08  1.32/1.00/1.18  1.82/1.00/1.21  1.00/2.42/1.00  1.00/1.77/1.00  1.00/1.23/1.01
-half on one key    20     5  1.00/3.53/1.00  1.00/2.31/1.00  1.00/1.46/1.02  1.00/1.07/1.06  1.18/1.00/1.14  1.68/1.00/1.20  1.00/3.53/1.00  1.00/2.31/1.00  1.00/1.46/1.02
-half on one key    20    10  1.00/5.02/1.00  1.00/2.86/1.00  1.00/1.67/1.00  1.00/1.18/1.04  1.10/1.00/1.09  1.60/1.00/1.18  1.00/5.02/1.00  1.00/2.86/1.00  1.00/1.67/1.00
-half on one key    20   100  1.00/9.09/1.00  1.00/3.85/1.00  1.00/1.96/1.00  1.00/1.32/1.00  1.01/1.00/1.01  1.51/1.00/1.15  1.00/9.09/1.00  1.00/3.85/1.00  1.00/1.96/1.00
-half on one key    20  1000  1.00/9.90/1.00  1.00/3.98/1.00  1.00/2.00/1.00  1.00/1.33/1.00  1.00/1.00/1.00  1.50/1.00/1.14  1.00/9.90/1.00  1.00/3.98/1.00  1.00/2.00/1.00
-half on one key   200     1  1.00/2.03/1.00  1.00/1.55/1.00  1.00/1.12/1.01  1.14/1.00/1.10  1.39/1.00/1.19  1.89/1.00/1.20  1.00/1.15/1.02  1.11/1.00/1.07  1.36/1.00/1.16
-half on one key   200     2  1.00/2.41/1.00  1.00/1.77/1.00  1.00/1.23/1.02  1.07/1.00/1.07  1.32/1.00/1.17  1.82/1.00/1.20  1.00/1.27/1.02  1.03/1.00/1.04  1.28/1.00/1.15
-half on one key   200     5  1.00/3.54/1.00  1.00/2.31/1.00  1.00/1.46/1.01  1.00/1.07/1.06  1.18/1.00/1.13  1.68/1.00/1.19  1.00/1.53/1.00  1.00/1.11/1.06  1.15/1.00/1.10
-half on one key   200    10  1.00/5.02/1.00  1.00/2.86/1.00  1.00/1.67/1.00  1.00/1.18/1.04  1.10/1.00/1.09  1.60/1.00/1.18  1.00/1.76/1.00  1.00/1.24/1.04  1.06/1.00/1.05
-half on one key   200   100  1.00/9.09/1.00  1.00/3.85/1.00  1.00/1.96/1.00  1.00/1.32/1.00  1.01/1.00/1.01  1.51/1.00/1.13  1.00/9.09/1.00  1.00/3.85/1.00  1.00/1.96/1.00
-half on one key   200  1000  1.00/9.90/1.00  1.00/3.98/1.00  1.00/2.00/1.00  1.00/1.33/1.00  1.00/1.00/1.00  1.50/1.00/1.13  1.00/9.90/1.00  1.00/3.98/1.00  1.00/2.00/1.00
+order                 rows a key             0.1            0.25             0.5            0.75             1.0             1.5      0.1 to 0.5    0.25 to 0.75      0.5 to 1.0
+random              10,001     1  1.10/1.00/1.10  1.25/1.00/1.25  1.50/1.00/1.50  1.75/1.00/1.75  2.00/1.00/2.00  2.50/1.00/2.50  1.10/1.00/1.10  1.25/1.00/1.25  1.50/1.00/1.50
+random              10,001     2  1.00/1.89/1.00  1.00/1.47/1.00  1.00/1.08/1.00  1.18/1.00/1.18  1.43/1.00/1.43  1.93/1.00/1.93  1.00/1.89/1.00  1.00/1.47/1.00  1.00/1.08/1.00
+random              10,001     5  1.00/3.35/1.00  1.00/2.23/1.00  1.00/1.43/1.00  1.00/1.05/1.00  1.20/1.00/1.20  1.70/1.00/1.70  1.00/3.35/1.00  1.00/2.23/1.00  1.00/1.43/1.00
+random              10,001    10  1.00/5.00/1.00  1.00/2.86/1.00  1.00/1.67/1.00  1.00/1.18/1.00  1.10/1.00/1.10  1.60/1.00/1.60  1.00/5.00/1.00  1.00/2.86/1.00  1.00/1.67/1.00
+random              10,001   100  1.00/9.09/1.00  1.00/3.85/1.00  1.00/1.96/1.00  1.00/1.32/1.00  1.01/1.00/1.01  1.51/1.00/1.51  1.00/9.09/1.00  1.00/3.85/1.00  1.00/1.96/1.00
+random              10,001  1000  1.00/9.90/1.00  1.00/3.98/1.00  1.00/2.00/1.00  1.00/1.33/1.00  1.00/1.00/1.00  1.50/1.00/1.50  1.00/9.90/1.00  1.00/3.98/1.00  1.00/2.00/1.00
+random              30,000     1  1.10/1.00/1.08  1.25/1.00/1.19  1.50/1.00/1.33  1.75/1.00/1.40  2.00/1.00/1.33  2.50/1.00/1.50  1.10/1.00/1.08  1.25/1.00/1.19  1.50/1.00/1.33
+random              30,000     2  1.00/1.88/1.00  1.00/1.47/1.00  1.00/1.07/1.09  1.18/1.00/1.20  1.43/1.00/1.29  1.93/1.00/1.41  1.00/1.88/1.00  1.00/1.47/1.00  1.00/1.07/1.09
+random              30,000     5  1.00/3.35/1.00  1.00/2.23/1.00  1.00/1.43/1.00  1.00/1.05/1.08  1.20/1.00/1.19  1.70/1.00/1.33  1.00/3.35/1.00  1.00/2.23/1.00  1.00/1.43/1.00
+random              30,000    10  1.00/5.00/1.00  1.00/2.86/1.00  1.00/1.67/1.00  1.00/1.18/1.08  1.10/1.00/1.10  1.60/1.00/1.26  1.00/5.00/1.00  1.00/2.86/1.00  1.00/1.67/1.00
+random              30,000   100  1.00/9.09/1.00  1.00/3.85/1.00  1.00/1.96/1.00  1.00/1.32/1.00  1.01/1.00/1.01  1.51/1.00/1.18  1.00/9.09/1.00  1.00/3.85/1.00  1.00/1.96/1.00
+random              30,000  1000  1.00/9.90/1.00  1.00/3.98/1.00  1.00/2.00/1.00  1.00/1.33/1.00  1.00/1.00/1.00  1.50/1.00/1.17  1.00/9.90/1.00  1.00/3.98/1.00  1.00/2.00/1.00
+random              50,000     1  1.10/1.00/1.07  1.25/1.00/1.15  1.50/1.00/1.30  1.75/1.00/1.45  2.00/1.00/1.60  2.50/1.00/1.30  1.10/1.00/1.07  1.25/1.00/1.15  1.50/1.00/1.30
+random              50,000     2  1.00/1.88/1.00  1.00/1.47/1.11  1.00/1.07/1.06  1.18/1.00/1.20  1.43/1.00/1.35  1.93/1.00/1.27  1.00/1.88/1.00  1.00/1.47/1.11  1.00/1.07/1.06
+random              50,000     5  1.00/3.35/1.00  1.00/2.23/1.00  1.00/1.43/1.11  1.00/1.05/1.06  1.20/1.00/1.19  1.70/1.00/1.23  1.00/3.35/1.00  1.00/2.23/1.00  1.00/1.43/1.11
+random              50,000    10  1.00/5.00/1.00  1.00/2.86/1.00  1.00/1.67/1.00  1.00/1.18/1.06  1.10/1.00/1.10  1.60/1.00/1.20  1.00/5.00/1.00  1.00/2.86/1.00  1.00/1.67/1.00
+random              50,000   100  1.00/9.09/1.00  1.00/3.85/1.00  1.00/1.96/1.00  1.00/1.32/1.00  1.01/1.00/1.01  1.51/1.00/1.20  1.00/9.09/1.00  1.00/3.85/1.00  1.00/1.96/1.00
+random              50,000  1000  1.00/9.90/1.00  1.00/3.98/1.00  1.00/2.00/1.00  1.00/1.33/1.00  1.00/1.00/1.00  1.50/1.00/1.20  1.00/9.90/1.00  1.00/3.98/1.00  1.00/2.00/1.00
+random             100,000     1  1.10/1.00/1.07  1.25/1.00/1.18  1.50/1.00/1.35  1.75/1.00/1.44  2.00/1.00/1.40  2.50/1.00/1.45  1.10/1.00/1.07  1.25/1.00/1.18  1.50/1.00/1.35
+random             100,000     2  1.00/1.90/1.08  1.00/1.48/1.06  1.00/1.08/1.09  1.19/1.00/1.22  1.44/1.00/1.31  1.94/1.00/1.38  1.00/1.90/1.08  1.00/1.48/1.06  1.00/1.08/1.09
+random             100,000     5  1.00/3.36/1.00  1.00/2.23/1.10  1.00/1.43/1.06  1.00/1.05/1.08  1.20/1.00/1.19  1.70/1.00/1.31  1.00/3.36/1.00  1.00/2.23/1.10  1.00/1.43/1.06
+random             100,000    10  1.00/5.00/1.00  1.00/2.86/1.00  1.00/1.67/1.06  1.00/1.18/1.03  1.10/1.00/1.10  1.60/1.00/1.25  1.00/5.00/1.00  1.00/2.86/1.00  1.00/1.67/1.06
+random             100,000   100  1.00/9.09/1.00  1.00/3.85/1.00  1.00/1.96/1.00  1.00/1.32/1.00  1.01/1.00/1.01  1.51/1.00/1.16  1.00/9.09/1.00  1.00/3.85/1.00  1.00/1.96/1.00
+random             100,000  1000  1.00/9.90/1.00  1.00/3.98/1.00  1.00/2.00/1.00  1.00/1.33/1.00  1.00/1.00/1.00  1.50/1.00/1.15  1.00/9.90/1.00  1.00/3.98/1.00  1.00/2.00/1.00
+random             130,001     1  1.10/1.00/1.07  1.25/1.00/1.15  1.50/1.00/1.27  1.75/1.00/1.40  2.00/1.00/1.54  2.50/1.00/1.35  1.10/1.00/1.07  1.25/1.00/1.15  1.50/1.00/1.27
+random             130,001     2  1.00/1.88/1.06  1.00/1.47/1.05  1.00/1.07/1.07  1.18/1.00/1.20  1.43/1.00/1.33  1.93/1.00/1.30  1.00/1.88/1.06  1.00/1.47/1.05  1.00/1.07/1.07
+random             130,001     5  1.00/3.35/1.00  1.00/2.23/1.08  1.00/1.43/1.05  1.00/1.05/1.06  1.20/1.00/1.19  1.70/1.00/1.25  1.00/3.35/1.00  1.00/2.23/1.08  1.00/1.43/1.05
+random             130,001    10  1.00/5.00/1.00  1.00/2.86/1.00  1.00/1.67/1.05  1.00/1.18/1.03  1.10/1.00/1.10  1.60/1.00/1.21  1.00/5.00/1.00  1.00/2.86/1.00  1.00/1.67/1.05
+random             130,001   100  1.00/9.09/1.00  1.00/3.85/1.00  1.00/1.96/1.00  1.00/1.32/1.00  1.01/1.00/1.01  1.51/1.00/1.15  1.00/9.09/1.00  1.00/3.85/1.00  1.00/1.96/1.00
+random             130,001  1000  1.00/9.90/1.00  1.00/3.98/1.00  1.00/2.00/1.00  1.00/1.33/1.00  1.00/1.00/1.00  1.50/1.00/1.15  1.00/9.90/1.00  1.00/3.98/1.00  1.00/2.00/1.00
+random             200,000     1  1.10/1.00/1.07  1.25/1.00/1.19  1.50/1.00/1.32  1.75/1.00/1.38  2.00/1.00/1.35  2.50/1.00/1.38  1.10/1.00/1.07  1.25/1.00/1.19  1.50/1.00/1.32
+random             200,000     2  1.00/1.89/1.04  1.00/1.47/1.09  1.00/1.07/1.10  1.18/1.00/1.20  1.43/1.00/1.28  1.93/1.00/1.37  1.00/1.89/1.04  1.00/1.47/1.09  1.00/1.07/1.10
+random             200,000     5  1.00/3.36/1.08  1.00/2.23/1.06  1.00/1.43/1.08  1.00/1.06/1.08  1.20/1.00/1.18  1.70/1.00/1.34  1.00/3.36/1.08  1.00/2.23/1.06  1.00/1.43/1.08
+random             200,000    10  1.00/5.00/1.00  1.00/2.86/1.07  1.00/1.67/1.04  1.00/1.18/1.05  1.10/1.00/1.10  1.60/1.00/1.27  1.00/5.00/1.00  1.00/2.86/1.07  1.00/1.67/1.04
+random             200,000   100  1.00/9.09/1.00  1.00/3.85/1.00  1.00/1.96/1.00  1.00/1.32/1.00  1.01/1.00/1.01  1.51/1.00/1.19  1.00/9.09/1.00  1.00/3.85/1.00  1.00/1.96/1.00
+random             200,000  1000  1.00/9.90/1.00  1.00/3.98/1.00  1.00/2.00/1.00  1.00/1.33/1.00  1.00/1.00/1.00  1.50/1.00/1.18  1.00/9.90/1.00  1.00/3.98/1.00  1.00/2.00/1.00
+random           2,000,000     1  1.10/1.00/1.06  1.25/1.00/1.15  1.50/1.00/1.26  1.75/1.00/1.32  2.00/1.00/1.35  2.50/1.00/1.26  1.37/1.00/1.16  1.59/1.00/1.23  1.84/1.00/1.31
+random           2,000,000     2  1.00/1.88/1.06  1.00/1.47/1.07  1.00/1.07/1.10  1.18/1.00/1.19  1.43/1.00/1.26  1.93/1.00/1.24  1.00/1.39/1.05  1.00/1.09/1.04  1.17/1.00/1.09
+random           2,000,000     5  1.00/3.35/1.03  1.00/2.23/1.08  1.00/1.43/1.07  1.00/1.05/1.07  1.20/1.00/1.18  1.70/1.00/1.25  1.00/3.35/1.03  1.00/2.23/1.08  1.00/1.43/1.07
+random           2,000,000    10  1.00/5.00/1.04  1.00/2.86/1.05  1.00/1.67/1.05  1.00/1.18/1.04  1.10/1.00/1.10  1.60/1.00/1.20  1.00/5.00/1.04  1.00/2.86/1.05  1.00/1.67/1.05
+random           2,000,000   100  1.00/9.09/1.00  1.00/3.85/1.01  1.00/1.96/1.00  1.00/1.32/1.01  1.01/1.00/1.01  1.51/1.00/1.15  1.00/9.09/1.00  1.00/3.85/1.01  1.00/1.96/1.00
+random           2,000,000  1000  1.00/9.90/1.00  1.00/3.98/1.00  1.00/2.00/1.00  1.00/1.33/1.00  1.00/1.00/1.00  1.50/1.00/1.14  1.00/9.90/1.00  1.00/3.98/1.00  1.00/2.00/1.00
+random          20,000,000     1  1.10/1.00/1.06  1.25/1.00/1.15  1.50/1.00/1.25  1.75/1.00/1.31  2.00/1.00/1.33  2.50/1.00/1.25  1.49/1.00/1.24  1.73/1.00/1.30  1.98/1.00/1.33
+random          20,000,000     2  1.00/1.88/1.04  1.00/1.47/1.09  1.00/1.07/1.10  1.18/1.00/1.19  1.43/1.00/1.26  1.93/1.00/1.24  1.00/1.09/1.10  1.17/1.00/1.17  1.42/1.00/1.25
+random          20,000,000     5  1.00/3.35/1.04  1.00/2.23/1.07  1.00/1.43/1.08  1.00/1.05/1.07  1.20/1.00/1.17  1.70/1.00/1.22  1.00/1.46/1.08  1.00/1.07/1.07  1.18/1.00/1.16
+random          20,000,000    10  1.00/5.00/1.03  1.00/2.86/1.04  1.00/1.67/1.05  1.00/1.18/1.04  1.10/1.00/1.10  1.60/1.00/1.19  1.00/1.71/1.04  1.00/1.20/1.04  1.08/1.00/1.08
+random          20,000,000   100  1.00/9.09/1.01  1.00/3.85/1.01  1.00/1.96/1.01  1.00/1.32/1.00  1.01/1.00/1.01  1.51/1.00/1.13  1.00/9.09/1.01  1.00/3.85/1.01  1.00/1.96/1.01
+random          20,000,000  1000  1.00/9.90/1.00  1.00/3.98/1.00  1.00/2.00/1.00  1.00/1.33/1.00  1.00/1.00/1.00  1.50/1.00/1.13  1.00/9.90/1.00  1.00/3.98/1.00  1.00/2.00/1.00
+sorted              10,001     1  1.10/1.00/1.10  1.25/1.00/1.25  1.50/1.00/1.50  1.75/1.00/1.75  2.00/1.00/2.00  2.50/1.00/2.50  1.10/1.00/1.10  1.25/1.00/1.25  1.50/1.00/1.50
+sorted              10,001     2  1.00/1.67/1.00  1.00/1.33/1.00  1.00/1.00/1.00  1.25/1.00/1.25  1.50/1.00/1.50  2.00/1.00/2.00  1.00/1.67/1.00  1.00/1.33/1.00  1.00/1.00/1.00
+sorted              10,001     5  1.00/3.33/1.00  1.00/2.22/1.00  1.00/1.43/1.00  1.00/1.05/1.00  1.20/1.00/1.20  1.70/1.00/1.70  1.00/3.33/1.00  1.00/2.22/1.00  1.00/1.43/1.00
+sorted              10,001    10  1.00/5.00/1.00  1.00/2.86/1.00  1.00/1.67/1.00  1.00/1.18/1.00  1.10/1.00/1.10  1.60/1.00/1.60  1.00/5.00/1.00  1.00/2.86/1.00  1.00/1.67/1.00
+sorted              10,001   100  1.00/9.08/1.00  1.00/3.84/1.00  1.00/1.96/1.00  1.00/1.32/1.00  1.01/1.00/1.01  1.51/1.00/1.51  1.00/9.08/1.00  1.00/3.84/1.00  1.00/1.96/1.00
+sorted              10,001  1000  1.00/9.89/1.00  1.00/3.98/1.00  1.00/2.00/1.00  1.00/1.33/1.00  1.00/1.00/1.00  1.50/1.00/1.50  1.00/9.89/1.00  1.00/3.98/1.00  1.00/2.00/1.00
+sorted              30,000     1  1.10/1.00/1.08  1.25/1.00/1.19  1.50/1.00/1.33  1.75/1.00/1.40  2.00/1.00/1.33  2.50/1.00/1.50  1.10/1.00/1.08  1.25/1.00/1.19  1.50/1.00/1.33
+sorted              30,000     2  1.00/1.67/1.00  1.00/1.33/1.00  1.00/1.00/1.00  1.25/1.00/1.17  1.50/1.00/1.25  2.00/1.00/1.33  1.00/1.67/1.00  1.00/1.33/1.00  1.00/1.00/1.00
+sorted              30,000     5  1.00/3.33/1.00  1.00/2.22/1.00  1.00/1.43/1.00  1.00/1.05/1.00  1.20/1.00/1.12  1.70/1.00/1.23  1.00/3.33/1.00  1.00/2.22/1.00  1.00/1.43/1.00
+sorted              30,000    10  1.00/5.00/1.00  1.00/2.86/1.00  1.00/1.67/1.00  1.00/1.18/1.00  1.10/1.00/1.06  1.60/1.00/1.20  1.00/5.00/1.00  1.00/2.86/1.00  1.00/1.67/1.00
+sorted              30,000   100  1.00/9.09/1.00  1.00/3.85/1.00  1.00/1.96/1.00  1.00/1.32/1.00  1.01/1.00/1.01  1.51/1.00/1.17  1.00/9.09/1.00  1.00/3.85/1.00  1.00/1.96/1.00
+sorted              30,000  1000  1.00/9.90/1.00  1.00/3.98/1.00  1.00/2.00/1.00  1.00/1.33/1.00  1.00/1.00/1.00  1.50/1.00/1.17  1.00/9.90/1.00  1.00/3.98/1.00  1.00/2.00/1.00
+sorted              50,000     1  1.10/1.00/1.07  1.25/1.00/1.15  1.50/1.00/1.30  1.75/1.00/1.45  2.00/1.00/1.60  2.50/1.00/1.30  1.10/1.00/1.07  1.25/1.00/1.15  1.50/1.00/1.30
+sorted              50,000     2  1.00/1.67/1.00  1.00/1.33/1.00  1.00/1.00/1.00  1.25/1.00/1.15  1.50/1.00/1.30  2.00/1.00/1.20  1.00/1.67/1.00  1.00/1.33/1.00  1.00/1.00/1.00
+sorted              50,000     5  1.00/3.33/1.00  1.00/2.22/1.00  1.00/1.43/1.00  1.00/1.05/1.00  1.20/1.00/1.12  1.70/1.00/1.22  1.00/3.33/1.00  1.00/2.22/1.00  1.00/1.43/1.00
+sorted              50,000    10  1.00/5.00/1.00  1.00/2.86/1.00  1.00/1.67/1.00  1.00/1.18/1.00  1.10/1.00/1.06  1.60/1.00/1.22  1.00/5.00/1.00  1.00/2.86/1.00  1.00/1.67/1.00
+sorted              50,000   100  1.00/9.09/1.00  1.00/3.85/1.00  1.00/1.96/1.00  1.00/1.32/1.00  1.01/1.00/1.01  1.51/1.00/1.20  1.00/9.09/1.00  1.00/3.85/1.00  1.00/1.96/1.00
+sorted              50,000  1000  1.00/9.90/1.00  1.00/3.98/1.00  1.00/2.00/1.00  1.00/1.33/1.00  1.00/1.00/1.00  1.50/1.00/1.20  1.00/9.90/1.00  1.00/3.98/1.00  1.00/2.00/1.00
+sorted             100,000     1  1.10/1.00/1.07  1.25/1.00/1.18  1.50/1.00/1.35  1.75/1.00/1.44  2.00/1.00/1.40  2.50/1.00/1.45  1.10/1.00/1.07  1.25/1.00/1.18  1.50/1.00/1.35
+sorted             100,000     2  1.00/1.67/1.00  1.00/1.33/1.00  1.00/1.00/1.00  1.25/1.00/1.18  1.50/1.00/1.27  2.00/1.00/1.30  1.00/1.67/1.00  1.00/1.33/1.00  1.00/1.00/1.00
+sorted             100,000     5  1.00/3.33/1.00  1.00/2.22/1.00  1.00/1.43/1.00  1.00/1.05/1.00  1.20/1.00/1.13  1.70/1.00/1.21  1.00/3.33/1.00  1.00/2.22/1.00  1.00/1.43/1.00
+sorted             100,000    10  1.00/5.00/1.00  1.00/2.86/1.00  1.00/1.67/1.00  1.00/1.18/1.00  1.10/1.00/1.07  1.60/1.00/1.18  1.00/5.00/1.00  1.00/2.86/1.00  1.00/1.67/1.00
+sorted             100,000   100  1.00/9.09/1.00  1.00/3.85/1.00  1.00/1.96/1.00  1.00/1.32/1.00  1.01/1.00/1.01  1.51/1.00/1.15  1.00/9.09/1.00  1.00/3.85/1.00  1.00/1.96/1.00
+sorted             100,000  1000  1.00/9.90/1.00  1.00/3.98/1.00  1.00/2.00/1.00  1.00/1.33/1.00  1.00/1.00/1.00  1.50/1.00/1.15  1.00/9.90/1.00  1.00/3.98/1.00  1.00/2.00/1.00
+sorted             130,001     1  1.10/1.00/1.07  1.25/1.00/1.15  1.50/1.00/1.27  1.75/1.00/1.40  2.00/1.00/1.54  2.50/1.00/1.35  1.10/1.00/1.07  1.25/1.00/1.15  1.50/1.00/1.27
+sorted             130,001     2  1.00/1.67/1.00  1.00/1.33/1.00  1.00/1.00/1.00  1.25/1.00/1.13  1.50/1.00/1.27  2.00/1.00/1.23  1.00/1.67/1.00  1.00/1.33/1.00  1.00/1.00/1.00
+sorted             130,001     5  1.00/3.33/1.00  1.00/2.22/1.00  1.00/1.43/1.00  1.00/1.05/1.00  1.20/1.00/1.11  1.70/1.00/1.16  1.00/3.33/1.00  1.00/2.22/1.00  1.00/1.43/1.00
+sorted             130,001    10  1.00/5.00/1.00  1.00/2.86/1.00  1.00/1.67/1.00  1.00/1.18/1.00  1.10/1.00/1.05  1.60/1.00/1.16  1.00/5.00/1.00  1.00/2.86/1.00  1.00/1.67/1.00
+sorted             130,001   100  1.00/9.09/1.00  1.00/3.85/1.00  1.00/1.96/1.00  1.00/1.32/1.00  1.01/1.00/1.01  1.51/1.00/1.15  1.00/9.09/1.00  1.00/3.85/1.00  1.00/1.96/1.00
+sorted             130,001  1000  1.00/9.90/1.00  1.00/3.98/1.00  1.00/2.00/1.00  1.00/1.33/1.00  1.00/1.00/1.00  1.50/1.00/1.15  1.00/9.90/1.00  1.00/3.98/1.00  1.00/2.00/1.00
+sorted             200,000     1  1.10/1.00/1.07  1.25/1.00/1.19  1.50/1.00/1.32  1.75/1.00/1.38  2.00/1.00/1.35  2.50/1.00/1.38  1.10/1.00/1.07  1.25/1.00/1.19  1.50/1.00/1.32
+sorted             200,000     2  1.00/1.67/1.00  1.00/1.33/1.00  1.00/1.00/1.00  1.25/1.00/1.16  1.50/1.00/1.24  2.00/1.00/1.35  1.00/1.67/1.00  1.00/1.33/1.00  1.00/1.00/1.00
+sorted             200,000     5  1.00/3.33/1.00  1.00/2.22/1.00  1.00/1.43/1.00  1.00/1.05/1.00  1.20/1.00/1.12  1.70/1.00/1.25  1.00/3.33/1.00  1.00/2.22/1.00  1.00/1.43/1.00
+sorted             200,000    10  1.00/5.00/1.00  1.00/2.86/1.00  1.00/1.67/1.00  1.00/1.18/1.00  1.10/1.00/1.06  1.60/1.00/1.21  1.00/5.00/1.00  1.00/2.86/1.00  1.00/1.67/1.00
+sorted             200,000   100  1.00/9.09/1.00  1.00/3.85/1.00  1.00/1.96/1.00  1.00/1.32/1.00  1.01/1.00/1.01  1.51/1.00/1.18  1.00/9.09/1.00  1.00/3.85/1.00  1.00/1.96/1.00
+sorted             200,000  1000  1.00/9.90/1.00  1.00/3.98/1.00  1.00/2.00/1.00  1.00/1.33/1.00  1.00/1.00/1.00  1.50/1.00/1.18  1.00/9.90/1.00  1.00/3.98/1.00  1.00/2.00/1.00
+sorted           2,000,000     1  1.10/1.00/1.06  1.25/1.00/1.15  1.50/1.00/1.26  1.75/1.00/1.32  2.00/1.00/1.35  2.50/1.00/1.26  1.37/1.00/1.16  1.59/1.00/1.23  1.84/1.00/1.31
+sorted           2,000,000     2  1.00/1.67/1.00  1.00/1.33/1.00  1.00/1.00/1.00  1.25/1.00/1.13  1.50/1.00/1.21  2.00/1.00/1.23  1.00/1.35/1.01  1.00/1.08/0.93  1.18/1.00/1.02
+sorted           2,000,000     5  1.00/3.33/1.00  1.00/2.22/1.00  1.00/1.43/1.00  1.00/1.05/1.00  1.20/1.00/1.09  1.70/1.00/1.16  1.00/3.33/1.00  1.00/2.22/1.00  1.00/1.43/1.00
+sorted           2,000,000    10  1.00/5.00/1.00  1.00/2.86/1.00  1.00/1.67/1.00  1.00/1.18/1.00  1.10/1.00/1.05  1.60/1.00/1.17  1.00/5.00/1.00  1.00/2.86/1.00  1.00/1.67/1.00
+sorted           2,000,000   100  1.00/9.09/1.00  1.00/3.85/1.00  1.00/1.96/1.00  1.00/1.32/1.00  1.01/1.00/1.01  1.51/1.00/1.14  1.00/9.09/1.00  1.00/3.85/1.00  1.00/1.96/1.00
+sorted           2,000,000  1000  1.00/9.90/1.00  1.00/3.98/1.00  1.00/2.00/1.00  1.00/1.33/1.00  1.00/1.00/1.00  1.50/1.00/1.14  1.00/9.90/1.00  1.00/3.98/1.00  1.00/2.00/1.00
+sorted          20,000,000     1  1.10/1.00/1.06  1.25/1.00/1.15  1.50/1.00/1.25  1.75/1.00/1.31  2.00/1.00/1.33  2.50/1.00/1.25  1.49/1.00/1.24  1.73/1.00/1.30  1.98/1.00/1.33
+sorted          20,000,000     2  1.00/1.67/1.00  1.00/1.33/1.00  1.00/1.00/1.00  1.25/1.00/1.13  1.50/1.00/1.20  2.00/1.00/1.20  1.00/1.03/1.00  1.22/1.00/1.10  1.47/1.00/1.18
+sorted          20,000,000     5  1.00/3.33/1.00  1.00/2.22/1.00  1.00/1.43/1.00  1.00/1.05/1.00  1.20/1.00/1.09  1.70/1.00/1.16  1.00/1.57/1.00  1.00/1.15/1.00  1.12/1.00/1.02
+sorted          20,000,000    10  1.00/5.00/1.00  1.00/2.86/1.00  1.00/1.67/1.00  1.00/1.18/1.00  1.10/1.00/1.05  1.60/1.00/1.14  1.00/2.13/1.00  1.00/1.45/1.00  1.00/1.07/0.95
+sorted          20,000,000   100  1.00/9.09/1.00  1.00/3.85/1.00  1.00/1.96/1.00  1.00/1.32/1.00  1.01/1.00/1.01  1.51/1.00/1.13  1.00/9.09/1.00  1.00/3.85/1.00  1.00/1.96/1.00
+sorted          20,000,000  1000  1.00/9.90/1.00  1.00/3.98/1.00  1.00/2.00/1.00  1.00/1.33/1.00  1.00/1.00/1.00  1.50/1.00/1.13  1.00/9.90/1.00  1.00/3.98/1.00  1.00/2.00/1.00
+runs of 10          10,001     1  1.00/5.13/1.00  1.00/2.90/1.00  1.00/1.68/1.00  1.00/1.18/1.00  1.10/1.00/1.10  1.60/1.00/1.60  1.00/5.13/1.00  1.00/2.90/1.00  1.00/1.68/1.00
+runs of 10          10,001     2  1.00/5.24/1.00  1.00/2.93/1.00  1.00/1.69/1.00  1.00/1.19/1.00  1.09/1.00/1.09  1.59/1.00/1.59  1.00/5.24/1.00  1.00/2.93/1.00  1.00/1.69/1.00
+runs of 10          10,001     5  1.00/5.64/1.00  1.00/3.06/1.00  1.00/1.73/1.00  1.00/1.21/1.00  1.08/1.00/1.08  1.58/1.00/1.58  1.00/5.64/1.00  1.00/3.06/1.00  1.00/1.73/1.00
+runs of 10          10,001    10  1.00/6.17/1.00  1.00/3.20/1.00  1.00/1.78/1.00  1.00/1.23/1.00  1.06/1.00/1.06  1.56/1.00/1.56  1.00/6.17/1.00  1.00/3.20/1.00  1.00/1.78/1.00
+runs of 10          10,001   100  1.00/9.09/1.00  1.00/3.85/1.00  1.00/1.96/1.00  1.00/1.32/1.00  1.01/1.00/1.01  1.51/1.00/1.51  1.00/9.09/1.00  1.00/3.85/1.00  1.00/1.96/1.00
+runs of 10          10,001  1000  1.00/9.90/1.00  1.00/3.98/1.00  1.00/2.00/1.00  1.00/1.33/1.00  1.00/1.00/1.00  1.50/1.00/1.50  1.00/9.90/1.00  1.00/3.98/1.00  1.00/2.00/1.00
+runs of 10          30,000     1  1.00/5.15/1.00  1.00/2.90/1.00  1.00/1.68/1.00  1.00/1.18/1.00  1.09/1.00/1.06  1.59/1.00/1.20  1.00/5.15/1.00  1.00/2.90/1.00  1.00/1.68/1.00
+runs of 10          30,000     2  1.00/5.26/1.00  1.00/2.94/1.00  1.00/1.69/1.00  1.00/1.19/1.00  1.09/1.00/1.06  1.59/1.00/1.20  1.00/5.26/1.00  1.00/2.94/1.00  1.00/1.69/1.00
+runs of 10          30,000     5  1.00/5.58/1.00  1.00/3.04/1.00  1.00/1.73/1.00  1.00/1.21/1.00  1.08/1.00/1.05  1.58/1.00/1.20  1.00/5.58/1.00  1.00/3.04/1.00  1.00/1.73/1.00
+runs of 10          30,000    10  1.00/6.13/1.00  1.00/3.19/1.00  1.00/1.78/1.00  1.00/1.23/1.00  1.06/1.00/1.05  1.56/1.00/1.20  1.00/6.13/1.00  1.00/3.19/1.00  1.00/1.78/1.00
+runs of 10          30,000   100  1.00/9.09/1.00  1.00/3.85/1.00  1.00/1.96/1.00  1.00/1.32/1.00  1.01/1.00/1.01  1.51/1.00/1.18  1.00/9.09/1.00  1.00/3.85/1.00  1.00/1.96/1.00
+runs of 10          30,000  1000  1.00/9.90/1.00  1.00/3.98/1.00  1.00/2.00/1.00  1.00/1.33/1.00  1.00/1.00/1.00  1.50/1.00/1.17  1.00/9.90/1.00  1.00/3.98/1.00  1.00/2.00/1.00
+runs of 10          50,000     1  1.00/5.13/1.00  1.00/2.90/1.00  1.00/1.68/1.00  1.00/1.18/1.00  1.10/1.00/1.06  1.60/1.00/1.22  1.00/5.13/1.00  1.00/2.90/1.00  1.00/1.68/1.00
+runs of 10          50,000     2  1.00/5.25/1.00  1.00/2.94/1.00  1.00/1.69/1.00  1.00/1.19/1.00  1.09/1.00/1.06  1.59/1.00/1.22  1.00/5.25/1.00  1.00/2.94/1.00  1.00/1.69/1.00
+runs of 10          50,000     5  1.00/5.61/1.00  1.00/3.05/1.00  1.00/1.73/1.00  1.00/1.21/1.00  1.08/1.00/1.05  1.58/1.00/1.21  1.00/5.61/1.00  1.00/3.05/1.00  1.00/1.73/1.00
+runs of 10          50,000    10  1.00/6.17/1.00  1.00/3.20/1.00  1.00/1.78/1.00  1.00/1.23/1.00  1.06/1.00/1.05  1.56/1.00/1.21  1.00/6.17/1.00  1.00/3.20/1.00  1.00/1.78/1.00
+runs of 10          50,000   100  1.00/9.09/1.00  1.00/3.85/1.00  1.00/1.96/1.00  1.00/1.32/1.00  1.01/1.00/1.01  1.51/1.00/1.20  1.00/9.09/1.00  1.00/3.85/1.00  1.00/1.96/1.00
+runs of 10          50,000  1000  1.00/9.90/1.00  1.00/3.98/1.00  1.00/2.00/1.00  1.00/1.33/1.00  1.00/1.00/1.00  1.50/1.00/1.20  1.00/9.90/1.00  1.00/3.98/1.00  1.00/2.00/1.00
+runs of 10         100,000     1  1.00/5.18/1.00  1.00/2.92/1.00  1.00/1.69/1.00  1.00/1.19/1.00  1.10/1.00/1.07  1.60/1.00/1.18  1.00/5.18/1.00  1.00/2.92/1.00  1.00/1.69/1.00
+runs of 10         100,000     2  1.00/5.29/1.00  1.00/2.95/1.00  1.00/1.70/1.00  1.00/1.19/1.00  1.09/1.00/1.06  1.59/1.00/1.18  1.00/5.29/1.00  1.00/2.95/1.00  1.00/1.70/1.00
+runs of 10         100,000     5  1.00/5.52/1.00  1.00/3.02/1.00  1.00/1.72/1.00  1.00/1.20/1.00  1.08/1.00/1.06  1.58/1.00/1.18  1.00/5.52/1.00  1.00/3.02/1.00  1.00/1.72/1.00
+runs of 10         100,000    10  1.00/6.25/1.00  1.00/3.23/1.00  1.00/1.79/1.00  1.00/1.23/1.00  1.07/1.00/1.05  1.57/1.00/1.18  1.00/6.25/1.00  1.00/3.23/1.00  1.00/1.79/1.00
+runs of 10         100,000   100  1.00/9.09/1.00  1.00/3.85/1.00  1.00/1.96/1.00  1.00/1.32/1.00  1.01/1.00/1.01  1.51/1.00/1.16  1.00/9.09/1.00  1.00/3.85/1.00  1.00/1.96/1.00
+runs of 10         100,000  1000  1.00/9.90/1.00  1.00/3.98/1.00  1.00/2.00/1.00  1.00/1.33/1.00  1.00/1.00/1.00  1.50/1.00/1.15  1.00/9.90/1.00  1.00/3.98/1.00  1.00/2.00/1.00
+runs of 10         130,001     1  1.00/5.13/1.00  1.00/2.90/1.00  1.00/1.68/1.00  1.00/1.18/1.00  1.10/1.00/1.05  1.60/1.00/1.16  1.00/5.13/1.00  1.00/2.90/1.00  1.00/1.68/1.00
+runs of 10         130,001     2  1.00/5.24/1.00  1.00/2.93/1.00  1.00/1.69/1.00  1.00/1.19/1.00  1.09/1.00/1.05  1.59/1.00/1.16  1.00/5.24/1.00  1.00/2.93/1.00  1.00/1.69/1.00
+runs of 10         130,001     5  1.00/5.59/1.00  1.00/3.04/1.00  1.00/1.73/1.00  1.00/1.21/1.00  1.08/1.00/1.05  1.58/1.00/1.16  1.00/5.59/1.00  1.00/3.04/1.00  1.00/1.73/1.00
+runs of 10         130,001    10  1.00/6.14/1.00  1.00/3.20/1.00  1.00/1.78/1.00  1.00/1.23/1.00  1.06/1.00/1.04  1.56/1.00/1.16  1.00/6.14/1.00  1.00/3.20/1.00  1.00/1.78/1.00
+runs of 10         130,001   100  1.00/9.09/1.00  1.00/3.85/1.00  1.00/1.96/1.00  1.00/1.32/1.00  1.01/1.00/1.01  1.51/1.00/1.15  1.00/9.09/1.00  1.00/3.85/1.00  1.00/1.96/1.00
+runs of 10         130,001  1000  1.00/9.90/1.00  1.00/3.98/1.00  1.00/2.00/1.00  1.00/1.33/1.00  1.00/1.00/1.00  1.50/1.00/1.15  1.00/9.90/1.00  1.00/3.98/1.00  1.00/2.00/1.00
+runs of 10         200,000     1  1.00/5.14/1.00  1.00/2.90/1.00  1.00/1.68/1.00  1.00/1.18/1.00  1.10/1.00/1.06  1.60/1.00/1.21  1.00/5.14/1.00  1.00/2.90/1.00  1.00/1.68/1.00
+runs of 10         200,000     2  1.00/5.31/1.00  1.00/2.95/1.00  1.00/1.70/1.00  1.00/1.19/1.00  1.09/1.00/1.06  1.59/1.00/1.21  1.00/5.31/1.00  1.00/2.95/1.00  1.00/1.70/1.00
+runs of 10         200,000     5  1.00/5.70/1.00  1.00/3.07/1.00  1.00/1.74/1.00  1.00/1.21/1.00  1.08/1.00/1.05  1.58/1.00/1.21  1.00/5.70/1.00  1.00/3.07/1.00  1.00/1.74/1.00
+runs of 10         200,000    10  1.00/6.17/1.00  1.00/3.21/1.00  1.00/1.78/1.00  1.00/1.23/1.00  1.06/1.00/1.05  1.56/1.00/1.21  1.00/6.17/1.00  1.00/3.21/1.00  1.00/1.78/1.00
+runs of 10         200,000   100  1.00/9.09/1.00  1.00/3.85/1.00  1.00/1.96/1.00  1.00/1.32/1.00  1.01/1.00/1.01  1.51/1.00/1.18  1.00/9.09/1.00  1.00/3.85/1.00  1.00/1.96/1.00
+runs of 10         200,000  1000  1.00/9.90/1.00  1.00/3.98/1.00  1.00/2.00/1.00  1.00/1.33/1.00  1.00/1.00/1.00  1.50/1.00/1.18  1.00/9.90/1.00  1.00/3.98/1.00  1.00/2.00/1.00
+runs of 10       2,000,000     1  1.00/5.15/1.00  1.00/2.91/1.00  1.00/1.68/1.00  1.00/1.18/1.00  1.10/1.00/1.05  1.60/1.00/1.16  1.00/5.15/1.00  1.00/2.91/1.00  1.00/1.68/1.00
+runs of 10       2,000,000     2  1.00/5.29/1.00  1.00/2.95/1.00  1.00/1.70/1.00  1.00/1.19/1.00  1.09/1.00/1.05  1.59/1.00/1.16  1.00/5.29/1.00  1.00/2.95/1.00  1.00/1.70/1.00
+runs of 10       2,000,000     5  1.00/5.62/1.00  1.00/3.05/1.00  1.00/1.73/1.00  1.00/1.21/1.00  1.08/1.00/1.04  1.58/1.00/1.16  1.00/5.62/1.00  1.00/3.05/1.00  1.00/1.73/1.00
+runs of 10       2,000,000    10  1.00/6.18/1.00  1.00/3.21/1.00  1.00/1.78/1.00  1.00/1.23/1.00  1.06/1.00/1.04  1.56/1.00/1.16  1.00/6.18/1.00  1.00/3.21/1.00  1.00/1.78/1.00
+runs of 10       2,000,000   100  1.00/9.09/1.00  1.00/3.85/1.00  1.00/1.96/1.00  1.00/1.32/1.00  1.01/1.00/1.01  1.51/1.00/1.15  1.00/9.09/1.00  1.00/3.85/1.00  1.00/1.96/1.00
+runs of 10       2,000,000  1000  1.00/9.90/1.00  1.00/3.98/1.00  1.00/2.00/1.00  1.00/1.33/1.00  1.00/1.00/1.00  1.50/1.00/1.14  1.00/9.90/1.00  1.00/3.98/1.00  1.00/2.00/1.00
+runs of 10      20,000,000     1  1.00/5.13/1.00  1.00/2.90/1.00  1.00/1.68/1.00  1.00/1.18/1.00  1.10/1.00/1.05  1.60/1.00/1.14  1.00/2.16/1.00  1.00/1.47/1.00  1.00/1.08/0.96
+runs of 10      20,000,000     2  1.00/5.25/1.00  1.00/2.94/1.00  1.00/1.69/1.00  1.00/1.19/1.00  1.09/1.00/1.05  1.59/1.00/1.14  1.00/2.20/1.00  1.00/1.49/1.00  1.00/1.09/0.96
+runs of 10      20,000,000     5  1.00/5.60/1.00  1.00/3.04/1.00  1.00/1.73/1.00  1.00/1.21/1.00  1.08/1.00/1.04  1.58/1.00/1.14  1.00/2.29/1.00  1.00/1.54/1.00  1.00/1.11/0.97
+runs of 10      20,000,000    10  1.00/6.13/1.00  1.00/3.19/1.00  1.00/1.78/1.00  1.00/1.23/1.00  1.06/1.00/1.04  1.56/1.00/1.14  1.00/2.47/1.00  1.00/1.62/1.00  1.00/1.15/0.98
+runs of 10      20,000,000   100  1.00/9.09/1.00  1.00/3.85/1.00  1.00/1.96/1.00  1.00/1.32/1.00  1.01/1.00/1.01  1.51/1.00/1.13  1.00/9.09/1.00  1.00/3.85/1.00  1.00/1.96/1.00
+runs of 10      20,000,000  1000  1.00/9.90/1.00  1.00/3.98/1.00  1.00/2.00/1.00  1.00/1.33/1.00  1.00/1.00/1.00  1.50/1.00/1.13  1.00/9.90/1.00  1.00/3.98/1.00  1.00/2.00/1.00
+cyclic              10,001     1  1.10/1.00/1.10  1.25/1.00/1.25  1.50/1.00/1.50  1.75/1.00/1.75  2.00/1.00/2.00  2.50/1.00/2.50  1.10/1.00/1.10  1.25/1.00/1.25  1.50/1.00/1.50
+cyclic              10,001     2  1.00/1.67/1.00  1.00/1.33/1.00  1.00/1.00/1.00  1.25/1.00/1.25  1.50/1.00/1.50  2.00/1.00/2.00  1.00/1.67/1.00  1.00/1.33/1.00  1.00/1.00/1.00
+cyclic              10,001     5  1.00/3.33/1.00  1.00/2.22/1.00  1.00/1.43/1.00  1.00/1.05/1.00  1.20/1.00/1.20  1.70/1.00/1.70  1.00/3.33/1.00  1.00/2.22/1.00  1.00/1.43/1.00
+cyclic              10,001    10  1.00/5.00/1.00  1.00/2.86/1.00  1.00/1.67/1.00  1.00/1.18/1.00  1.10/1.00/1.10  1.60/1.00/1.60  1.00/5.00/1.00  1.00/2.86/1.00  1.00/1.67/1.00
+cyclic              10,001   100  1.00/9.09/1.00  1.00/3.85/1.00  1.00/1.96/1.00  1.00/1.32/1.00  1.01/1.00/1.01  1.51/1.00/1.51  1.00/9.09/1.00  1.00/3.85/1.00  1.00/1.96/1.00
+cyclic              10,001  1000  1.00/9.90/1.00  1.00/3.98/1.00  1.00/2.00/1.00  1.00/1.33/1.00  1.00/1.00/1.00  1.50/1.00/1.50  1.00/9.90/1.00  1.00/3.98/1.00  1.00/2.00/1.00
+cyclic              30,000     1  1.10/1.00/1.08  1.25/1.00/1.19  1.50/1.00/1.33  1.75/1.00/1.40  2.00/1.00/1.33  2.50/1.00/1.50  1.10/1.00/1.08  1.25/1.00/1.19  1.50/1.00/1.33
+cyclic              30,000     2  1.00/1.67/1.29  1.00/1.33/1.24  1.00/1.00/1.17  1.25/1.00/1.37  1.50/1.00/1.33  2.00/1.00/1.50  1.00/1.67/1.29  1.00/1.33/1.24  1.00/1.00/1.17
+cyclic              30,000     5  1.00/3.33/1.00  1.00/2.22/1.00  1.00/1.43/1.17  1.00/1.05/1.09  1.20/1.00/1.20  1.70/1.00/1.37  1.00/3.33/1.00  1.00/2.22/1.00  1.00/1.43/1.17
+cyclic              30,000    10  1.00/5.00/1.00  1.00/2.86/1.00  1.00/1.67/1.00  1.00/1.18/1.08  1.10/1.00/1.10  1.60/1.00/1.27  1.00/5.00/1.00  1.00/2.86/1.00  1.00/1.67/1.00
+cyclic              30,000   100  1.00/9.09/1.00  1.00/3.85/1.00  1.00/1.96/1.00  1.00/1.32/1.00  1.01/1.00/1.01  1.51/1.00/1.18  1.00/9.09/1.00  1.00/3.85/1.00  1.00/1.96/1.00
+cyclic              30,000  1000  1.00/9.90/1.00  1.00/3.98/1.00  1.00/2.00/1.00  1.00/1.33/1.00  1.00/1.00/1.00  1.50/1.00/1.17  1.00/9.90/1.00  1.00/3.98/1.00  1.00/2.00/1.00
+cyclic              50,000     1  1.10/1.00/1.07  1.25/1.00/1.15  1.50/1.00/1.30  1.75/1.00/1.45  2.00/1.00/1.60  2.50/1.00/1.30  1.10/1.00/1.07  1.25/1.00/1.15  1.50/1.00/1.30
+cyclic              50,000     2  1.00/1.67/1.17  1.00/1.33/1.14  1.00/1.00/1.10  1.25/1.00/1.25  1.50/1.00/1.50  2.00/1.00/1.30  1.00/1.67/1.17  1.00/1.33/1.14  1.00/1.00/1.10
+cyclic              50,000     5  1.00/3.33/1.35  1.00/2.22/1.24  1.00/1.43/1.14  1.00/1.05/1.07  1.20/1.00/1.20  1.70/1.00/1.30  1.00/3.33/1.35  1.00/2.22/1.24  1.00/1.43/1.14
+cyclic              50,000    10  1.00/5.00/1.00  1.00/2.86/1.00  1.00/1.67/1.00  1.00/1.18/1.06  1.10/1.00/1.10  1.60/1.00/1.20  1.00/5.00/1.00  1.00/2.86/1.00  1.00/1.67/1.00
+cyclic              50,000   100  1.00/9.09/1.00  1.00/3.85/1.00  1.00/1.96/1.00  1.00/1.32/1.00  1.01/1.00/1.01  1.51/1.00/1.20  1.00/9.09/1.00  1.00/3.85/1.00  1.00/1.96/1.00
+cyclic              50,000  1000  1.00/9.90/1.00  1.00/3.98/1.00  1.00/2.00/1.00  1.00/1.33/1.00  1.00/1.00/1.00  1.50/1.00/1.20  1.00/9.90/1.00  1.00/3.98/1.00  1.00/2.00/1.00
+cyclic             100,000     1  1.10/1.00/1.07  1.25/1.00/1.18  1.50/1.00/1.35  1.75/1.00/1.44  2.00/1.00/1.40  2.50/1.00/1.45  1.10/1.00/1.07  1.25/1.00/1.18  1.50/1.00/1.35
+cyclic             100,000     2  1.00/1.67/1.26  1.00/1.33/1.21  1.00/1.00/1.15  1.25/1.00/1.24  1.50/1.00/1.30  2.00/1.00/1.45  1.00/1.67/1.26  1.00/1.33/1.21  1.00/1.00/1.15
+cyclic             100,000     5  1.00/3.33/1.17  1.00/2.22/1.12  1.00/1.43/1.07  1.00/1.05/1.09  1.20/1.00/1.20  1.70/1.00/1.35  1.00/3.33/1.17  1.00/2.22/1.12  1.00/1.43/1.07
+cyclic             100,000    10  1.00/5.00/1.26  1.00/2.86/1.15  1.00/1.67/1.08  1.00/1.18/1.04  1.10/1.00/1.10  1.60/1.00/1.25  1.00/5.00/1.26  1.00/2.86/1.15  1.00/1.67/1.08
+cyclic             100,000   100  1.00/9.09/1.00  1.00/3.85/1.00  1.00/1.96/1.00  1.00/1.32/1.00  1.01/1.00/1.01  1.51/1.00/1.16  1.00/9.09/1.00  1.00/3.85/1.00  1.00/1.96/1.00
+cyclic             100,000  1000  1.00/9.90/1.00  1.00/3.98/1.00  1.00/2.00/1.00  1.00/1.33/1.00  1.00/1.00/1.00  1.50/1.00/1.15  1.00/9.90/1.00  1.00/3.98/1.00  1.00/2.00/1.00
+cyclic             130,001     1  1.10/1.00/1.07  1.25/1.00/1.15  1.50/1.00/1.27  1.75/1.00/1.40  2.00/1.00/1.54  2.50/1.00/1.35  1.10/1.00/1.07  1.25/1.00/1.15  1.50/1.00/1.27
+cyclic             130,001     2  1.00/1.67/1.20  1.00/1.33/1.16  1.00/1.00/1.12  1.25/1.00/1.23  1.50/1.00/1.38  2.00/1.00/1.27  1.00/1.67/1.20  1.00/1.33/1.16  1.00/1.00/1.12
+cyclic             130,001     5  1.00/3.33/1.13  1.00/2.22/1.09  1.00/1.43/1.05  1.00/1.05/1.07  1.20/1.00/1.20  1.70/1.00/1.32  1.00/3.33/1.13  1.00/2.22/1.09  1.00/1.43/1.05
+cyclic             130,001    10  1.00/5.00/1.20  1.00/2.86/1.12  1.00/1.67/1.06  1.00/1.18/1.03  1.10/1.00/1.10  1.60/1.00/1.22  1.00/5.00/1.20  1.00/2.86/1.12  1.00/1.67/1.06
+cyclic             130,001   100  1.00/9.09/1.00  1.00/3.85/1.00  1.00/1.96/1.00  1.00/1.32/1.00  1.01/1.00/1.01  1.51/1.00/1.15  1.00/9.09/1.00  1.00/3.85/1.00  1.00/1.96/1.00
+cyclic             130,001  1000  1.00/9.90/1.00  1.00/3.98/1.00  1.00/2.00/1.00  1.00/1.33/1.00  1.00/1.00/1.00  1.50/1.00/1.15  1.00/9.90/1.00  1.00/3.98/1.00  1.00/2.00/1.00
+cyclic             200,000     1  1.10/1.00/1.07  1.25/1.00/1.19  1.50/1.00/1.32  1.75/1.00/1.38  2.00/1.00/1.35  2.50/1.00/1.38  1.10/1.00/1.07  1.25/1.00/1.19  1.50/1.00/1.32
+cyclic             200,000     2  1.00/1.67/1.30  1.00/1.33/1.20  1.00/1.00/1.12  1.25/1.00/1.22  1.50/1.00/1.30  2.00/1.00/1.38  1.00/1.67/1.30  1.00/1.33/1.20  1.00/1.00/1.12
+cyclic             200,000     5  1.00/3.33/1.26  1.00/2.22/1.18  1.00/1.43/1.11  1.00/1.05/1.10  1.20/1.00/1.20  1.70/1.00/1.27  1.00/3.33/1.26  1.00/2.22/1.18  1.00/1.43/1.11
+cyclic             200,000    10  1.00/5.00/1.13  1.00/2.86/1.08  1.00/1.67/1.04  1.00/1.18/1.05  1.10/1.00/1.10  1.60/1.00/1.27  1.00/5.00/1.13  1.00/2.86/1.08  1.00/1.67/1.04
+cyclic             200,000   100  1.00/9.09/1.00  1.00/3.85/1.00  1.00/1.96/1.00  1.00/1.32/1.00  1.01/1.00/1.01  1.51/1.00/1.19  1.00/9.09/1.00  1.00/3.85/1.00  1.00/1.96/1.00
+cyclic             200,000  1000  1.00/9.90/1.00  1.00/3.98/1.00  1.00/2.00/1.00  1.00/1.33/1.00  1.00/1.00/1.00  1.50/1.00/1.18  1.00/9.90/1.00  1.00/3.98/1.00  1.00/2.00/1.00
+cyclic           2,000,000     1  1.10/1.00/1.06  1.25/1.00/1.15  1.50/1.00/1.26  1.75/1.00/1.32  2.00/1.00/1.35  2.50/1.00/1.26  1.37/1.00/1.16  1.59/1.00/1.23  1.84/1.00/1.31
+cyclic           2,000,000     2  1.00/1.67/1.28  1.00/1.33/1.20  1.00/1.00/1.19  1.25/1.00/1.29  1.50/1.00/1.35  2.00/1.00/1.26  1.00/1.15/1.15  1.09/1.00/1.12  1.34/1.00/1.24
+cyclic           2,000,000     5  1.00/3.33/1.22  1.00/2.22/1.15  1.00/1.43/1.14  1.00/1.05/1.11  1.20/1.00/1.20  1.70/1.00/1.29  1.00/3.33/1.22  1.00/2.22/1.15  1.00/1.43/1.14
+cyclic           2,000,000    10  1.00/5.00/1.20  1.00/2.86/1.11  1.00/1.67/1.06  1.00/1.18/1.06  1.10/1.00/1.10  1.60/1.00/1.21  1.00/5.00/1.20  1.00/2.86/1.11  1.00/1.67/1.06
+cyclic           2,000,000   100  1.00/9.09/1.02  1.00/3.85/1.01  1.00/1.96/1.00  1.00/1.32/1.01  1.01/1.00/1.01  1.51/1.00/1.15  1.00/9.09/1.02  1.00/3.85/1.01  1.00/1.96/1.00
+cyclic           2,000,000  1000  1.00/9.90/1.00  1.00/3.98/1.00  1.00/2.00/1.00  1.00/1.33/1.00  1.00/1.00/1.00  1.50/1.00/1.14  1.00/9.90/1.00  1.00/3.98/1.00  1.00/2.00/1.00
+cyclic          20,000,000     1  1.10/1.00/1.06  1.25/1.00/1.15  1.50/1.00/1.25  1.75/1.00/1.31  2.00/1.00/1.33  2.50/1.00/1.25  1.49/1.00/1.24  1.73/1.00/1.30  1.98/1.00/1.33
+cyclic          20,000,000     2  1.00/1.67/1.28  1.00/1.33/1.21  1.00/1.00/1.24  1.25/1.00/1.31  1.50/1.00/1.33  2.00/1.00/1.25  1.00/1.01/1.24  1.23/1.00/1.29  1.48/1.00/1.32
+cyclic          20,000,000     5  1.00/3.33/1.22  1.00/2.22/1.14  1.00/1.43/1.14  1.00/1.05/1.10  1.20/1.00/1.19  1.70/1.00/1.23  1.00/1.46/1.14  1.00/1.07/1.10  1.18/1.00/1.17
+cyclic          20,000,000    10  1.00/5.00/1.16  1.00/2.86/1.09  1.00/1.67/1.08  1.00/1.18/1.04  1.10/1.00/1.10  1.60/1.00/1.18  1.00/1.70/1.08  1.00/1.20/1.05  1.08/1.00/1.08
+cyclic          20,000,000   100  1.00/9.09/1.04  1.00/3.85/1.02  1.00/1.96/1.01  1.00/1.32/1.01  1.01/1.00/1.01  1.51/1.00/1.13  1.00/9.09/1.04  1.00/3.85/1.02  1.00/1.96/1.01
+cyclic          20,000,000  1000  1.00/9.90/1.00  1.00/3.98/1.00  1.00/2.00/1.00  1.00/1.33/1.00  1.00/1.00/1.00  1.50/1.00/1.13  1.00/9.90/1.00  1.00/3.98/1.00  1.00/2.00/1.00
+few, then many      10,001     1  1.00/1.66/1.00  1.00/1.33/1.00  1.00/1.00/1.00  1.25/1.00/1.25  1.50/1.00/1.50  2.00/1.00/2.00  1.00/1.66/1.00  1.00/1.33/1.00  1.00/1.00/1.00
+few, then many      10,001     2  1.00/2.39/1.00  1.00/1.76/1.00  1.00/1.22/1.00  1.07/1.00/1.07  1.32/1.00/1.32  1.82/1.00/1.82  1.00/2.39/1.00  1.00/1.76/1.00  1.00/1.22/1.00
+few, then many      10,001     5  1.00/3.51/1.00  1.00/2.30/1.00  1.00/1.46/1.00  1.00/1.07/1.00  1.19/1.00/1.19  1.69/1.00/1.69  1.00/3.51/1.00  1.00/2.30/1.00  1.00/1.46/1.00
+few, then many      10,001    10  1.00/5.01/1.00  1.00/2.86/1.00  1.00/1.67/1.00  1.00/1.18/1.00  1.10/1.00/1.10  1.60/1.00/1.60  1.00/5.01/1.00  1.00/2.86/1.00  1.00/1.67/1.00
+few, then many      10,001   100  1.00/9.01/1.00  1.00/3.83/1.00  1.00/1.96/1.00  1.00/1.31/1.00  1.01/1.00/1.01  1.51/1.00/1.51  1.00/9.01/1.00  1.00/3.83/1.00  1.00/1.96/1.00
+few, then many      10,001  1000  1.00/9.80/1.00  1.00/3.97/1.00  1.00/1.99/1.00  1.00/1.33/1.00  1.00/1.00/1.00  1.50/1.00/1.50  1.00/9.80/1.00  1.00/3.97/1.00  1.00/1.99/1.00
+few, then many      30,000     1  1.00/1.67/1.00  1.00/1.33/1.00  1.00/1.00/1.00  1.25/1.00/1.25  1.50/1.00/1.33  2.00/1.00/1.17  1.00/1.67/1.00  1.00/1.33/1.00  1.00/1.00/1.00
+few, then many      30,000     2  1.00/2.41/1.00  1.00/1.77/1.00  1.00/1.23/1.00  1.07/1.00/1.07  1.32/1.00/1.24  1.82/1.00/1.17  1.00/2.41/1.00  1.00/1.77/1.00  1.00/1.23/1.00
+few, then many      30,000     5  1.00/3.53/1.00  1.00/2.31/1.00  1.00/1.46/1.00  1.00/1.07/1.00  1.18/1.00/1.16  1.68/1.00/1.17  1.00/3.53/1.00  1.00/2.31/1.00  1.00/1.46/1.00
+few, then many      30,000    10  1.00/5.01/1.00  1.00/2.86/1.00  1.00/1.67/1.00  1.00/1.18/1.00  1.10/1.00/1.10  1.60/1.00/1.17  1.00/5.01/1.00  1.00/2.86/1.00  1.00/1.67/1.00
+few, then many      30,000   100  1.00/9.06/1.00  1.00/3.84/1.00  1.00/1.96/1.00  1.00/1.32/1.00  1.01/1.00/1.01  1.51/1.00/1.17  1.00/9.06/1.00  1.00/3.84/1.00  1.00/1.96/1.00
+few, then many      30,000  1000  1.00/9.87/1.00  1.00/3.98/1.00  1.00/1.99/1.00  1.00/1.33/1.00  1.00/1.00/1.00  1.50/1.00/1.17  1.00/9.87/1.00  1.00/3.98/1.00  1.00/1.99/1.00
+few, then many      50,000     1  1.00/1.67/1.00  1.00/1.33/1.00  1.00/1.00/1.00  1.25/1.00/1.25  1.50/1.00/1.30  2.00/1.00/1.40  1.00/1.67/1.00  1.00/1.33/1.00  1.00/1.00/1.00
+few, then many      50,000     2  1.00/2.40/1.00  1.00/1.77/1.00  1.00/1.23/1.00  1.07/1.00/1.07  1.32/1.00/1.23  1.82/1.00/1.36  1.00/2.40/1.00  1.00/1.77/1.00  1.00/1.23/1.00
+few, then many      50,000     5  1.00/3.53/1.00  1.00/2.31/1.00  1.00/1.46/1.00  1.00/1.07/1.00  1.18/1.00/1.16  1.68/1.00/1.33  1.00/3.53/1.00  1.00/2.31/1.00  1.00/1.46/1.00
+few, then many      50,000    10  1.00/5.02/1.00  1.00/2.86/1.00  1.00/1.67/1.00  1.00/1.18/1.00  1.10/1.00/1.10  1.60/1.00/1.29  1.00/5.02/1.00  1.00/2.86/1.00  1.00/1.67/1.00
+few, then many      50,000   100  1.00/9.07/1.00  1.00/3.84/1.00  1.00/1.96/1.00  1.00/1.32/1.00  1.01/1.00/1.01  1.51/1.00/1.21  1.00/9.07/1.00  1.00/3.84/1.00  1.00/1.96/1.00
+few, then many      50,000  1000  1.00/9.88/1.00  1.00/3.98/1.00  1.00/2.00/1.00  1.00/1.33/1.00  1.00/1.00/1.00  1.50/1.00/1.20  1.00/9.88/1.00  1.00/3.98/1.00  1.00/2.00/1.00
+few, then many     100,000     1  1.00/1.64/1.00  1.00/1.32/1.00  1.01/1.00/1.01  1.26/1.00/1.03  1.51/1.00/1.32  2.01/1.00/1.28  1.00/1.64/1.00  1.00/1.32/1.00  1.01/1.00/1.01
+few, then many     100,000     2  1.00/2.40/1.00  1.00/1.77/1.00  1.00/1.23/1.00  1.08/1.00/1.00  1.33/1.00/1.24  1.83/1.00/1.27  1.00/2.40/1.00  1.00/1.77/1.00  1.00/1.23/1.00
+few, then many     100,000     5  1.00/3.45/1.00  1.00/2.27/1.00  1.00/1.45/1.00  1.00/1.06/1.02  1.20/1.00/1.17  1.70/1.00/1.25  1.00/3.45/1.00  1.00/2.27/1.00  1.00/1.45/1.00
+few, then many     100,000    10  1.00/4.81/1.00  1.00/2.79/1.00  1.00/1.64/1.00  1.00/1.17/1.00  1.11/1.00/1.11  1.61/1.00/1.23  1.00/4.81/1.00  1.00/2.79/1.00  1.00/1.64/1.00
+few, then many     100,000   100  1.00/8.33/1.00  1.00/3.70/1.00  1.00/1.92/1.00  1.00/1.30/1.00  1.02/1.00/1.02  1.52/1.00/1.17  1.00/8.33/1.00  1.00/3.70/1.00  1.00/1.92/1.00
+few, then many     100,000  1000  1.00/9.01/1.00  1.00/3.83/1.00  1.00/1.96/1.00  1.00/1.31/1.00  1.01/1.00/1.01  1.51/1.00/1.16  1.00/9.01/1.00  1.00/3.83/1.00  1.00/1.96/1.00
+few, then many     130,001     1  1.00/1.67/1.00  1.00/1.33/1.00  1.00/1.00/1.00  1.25/1.00/1.25  1.50/1.00/1.12  2.00/1.00/1.23  1.00/1.67/1.00  1.00/1.33/1.00  1.00/1.00/1.00
+few, then many     130,001     2  1.00/2.41/1.00  1.00/1.77/1.00  1.00/1.23/1.00  1.07/1.00/1.07  1.32/1.00/1.10  1.82/1.00/1.22  1.00/2.41/1.00  1.00/1.77/1.00  1.00/1.23/1.00
+few, then many     130,001     5  1.00/3.52/1.00  1.00/2.31/1.00  1.00/1.46/1.00  1.00/1.07/1.00  1.18/1.00/1.09  1.68/1.00/1.22  1.00/3.52/1.00  1.00/2.31/1.00  1.00/1.46/1.00
+few, then many     130,001    10  1.00/5.01/1.00  1.00/2.86/1.00  1.00/1.67/1.00  1.00/1.18/1.00  1.10/1.00/1.07  1.60/1.00/1.21  1.00/5.01/1.00  1.00/2.86/1.00  1.00/1.67/1.00
+few, then many     130,001   100  1.00/9.08/1.00  1.00/3.85/1.00  1.00/1.96/1.00  1.00/1.32/1.00  1.01/1.00/1.01  1.51/1.00/1.16  1.00/9.08/1.00  1.00/3.85/1.00  1.00/1.96/1.00
+few, then many     130,001  1000  1.00/9.89/1.00  1.00/3.98/1.00  1.00/2.00/1.00  1.00/1.33/1.00  1.00/1.00/1.00  1.50/1.00/1.15  1.00/9.89/1.00  1.00/3.98/1.00  1.00/2.00/1.00
+few, then many     200,000     1  1.00/1.65/1.00  1.00/1.32/1.00  1.00/1.00/0.88  1.25/1.00/1.07  1.50/1.00/1.31  2.00/1.00/1.38  1.00/1.65/1.00  1.00/1.32/1.00  1.00/1.00/0.88
+few, then many     200,000     2  1.00/2.41/1.00  1.00/1.77/1.00  1.00/1.23/1.00  1.08/1.00/1.02  1.33/1.00/1.23  1.83/1.00/1.34  1.00/2.41/1.00  1.00/1.77/1.00  1.00/1.23/1.00
+few, then many     200,000     5  1.00/3.48/1.00  1.00/2.29/1.00  1.00/1.45/1.00  1.00/1.07/1.03  1.19/1.00/1.16  1.69/1.00/1.30  1.00/3.48/1.00  1.00/2.29/1.00  1.00/1.45/1.00
+few, then many     200,000    10  1.00/4.89/1.00  1.00/2.82/1.00  1.00/1.65/1.00  1.00/1.17/1.00  1.10/1.00/1.10  1.60/1.00/1.27  1.00/4.89/1.00  1.00/2.82/1.00  1.00/1.65/1.00
+few, then many     200,000   100  1.00/8.70/1.00  1.00/3.77/1.00  1.00/1.94/1.00  1.00/1.31/1.00  1.01/1.00/1.01  1.51/1.00/1.19  1.00/8.70/1.00  1.00/3.77/1.00  1.00/1.94/1.00
+few, then many     200,000  1000  1.00/9.43/1.00  1.00/3.91/1.00  1.00/1.98/1.00  1.00/1.32/1.00  1.01/1.00/1.01  1.51/1.00/1.18  1.00/9.43/1.00  1.00/3.91/1.00  1.00/1.98/1.00
+few, then many   2,000,000     1  1.00/1.67/0.97  1.00/1.33/0.92  1.00/1.00/0.84  1.25/1.00/0.95  1.50/1.00/1.03  2.00/1.00/1.21  1.00/1.49/0.87  1.00/1.19/0.83  1.09/1.00/0.84
+few, then many   2,000,000     2  1.00/2.40/1.08  1.00/1.77/1.09  1.00/1.22/0.99  1.07/1.00/0.94  1.32/1.00/1.03  1.82/1.00/1.20  1.00/2.40/1.08  1.00/1.77/1.09  1.00/1.22/0.99
+few, then many   2,000,000     5  1.00/3.52/1.00  1.00/2.30/1.17  1.00/1.46/1.13  1.00/1.07/1.00  1.18/1.00/1.03  1.68/1.00/1.19  1.00/3.52/1.00  1.00/2.30/1.17  1.00/1.46/1.13
+few, then many   2,000,000    10  1.00/5.01/1.00  1.00/2.86/1.00  1.00/1.67/1.18  1.00/1.18/1.08  1.10/1.00/1.03  1.60/1.00/1.18  1.00/5.01/1.00  1.00/2.86/1.00  1.00/1.67/1.18
+few, then many   2,000,000   100  1.00/9.05/1.00  1.00/3.84/1.00  1.00/1.96/1.00  1.00/1.31/1.00  1.01/1.00/1.01  1.51/1.00/1.15  1.00/9.05/1.00  1.00/3.84/1.00  1.00/1.96/1.00
+few, then many   2,000,000  1000  1.00/9.85/1.00  1.00/3.98/1.00  1.00/1.99/1.00  1.00/1.33/1.00  1.00/1.00/1.00  1.50/1.00/1.14  1.00/9.85/1.00  1.00/3.98/1.00  1.00/1.99/1.00
+few, then many  20,000,000     1  1.00/1.67/0.97  1.00/1.33/0.92  1.00/1.00/0.83  1.25/1.00/0.94  1.50/1.00/1.00  2.00/1.00/1.19  1.00/1.27/0.84  1.00/1.02/0.76  1.23/1.00/0.86
+few, then many  20,000,000     2  1.00/2.40/1.07  1.00/1.77/1.09  1.00/1.23/0.99  1.07/1.00/0.93  1.32/1.00/1.00  1.82/1.00/1.18  1.00/1.66/1.01  1.00/1.25/0.91  1.05/1.00/0.85
+few, then many  20,000,000     5  1.00/3.53/1.11  1.00/2.31/1.16  1.00/1.46/1.13  1.00/1.07/0.99  1.18/1.00/1.00  1.68/1.00/1.18  1.00/2.13/1.11  1.00/1.50/1.03  1.00/1.09/0.91
+few, then many  20,000,000    10  1.00/5.02/1.15  1.00/2.86/1.19  1.00/1.67/1.18  1.00/1.18/1.07  1.10/1.00/1.00  1.60/1.00/1.17  1.00/2.61/1.09  1.00/1.72/1.08  1.00/1.21/0.97
+few, then many  20,000,000   100  1.00/9.09/1.00  1.00/3.85/1.00  1.00/1.96/1.17  1.00/1.32/1.10  1.01/1.00/1.00  1.51/1.00/1.13  1.00/9.09/1.00  1.00/3.85/1.00  1.00/1.96/1.17
+few, then many  20,000,000  1000  1.00/9.90/1.00  1.00/3.98/1.00  1.00/2.00/1.00  1.00/1.33/1.00  1.00/1.00/1.00  1.50/1.00/1.13  1.00/9.90/1.00  1.00/3.98/1.00  1.00/2.00/1.00
+many, then few      10,001     1  1.00/1.66/1.00  1.00/1.33/1.00  1.00/1.00/1.00  1.25/1.00/1.25  1.50/1.00/1.50  2.00/1.00/2.00  1.00/1.66/1.00  1.00/1.33/1.00  1.00/1.00/1.00
+many, then few      10,001     2  1.00/2.40/1.00  1.00/1.76/1.00  1.00/1.22/1.00  1.07/1.00/1.07  1.32/1.00/1.32  1.82/1.00/1.82  1.00/2.40/1.00  1.00/1.76/1.00  1.00/1.22/1.00
+many, then few      10,001     5  1.00/3.54/1.00  1.00/2.31/1.00  1.00/1.47/1.00  1.00/1.07/1.00  1.18/1.00/1.18  1.68/1.00/1.68  1.00/3.54/1.00  1.00/2.31/1.00  1.00/1.47/1.00
+many, then few      10,001    10  1.00/5.00/1.00  1.00/2.86/1.00  1.00/1.67/1.00  1.00/1.18/1.00  1.10/1.00/1.10  1.60/1.00/1.60  1.00/5.00/1.00  1.00/2.86/1.00  1.00/1.67/1.00
+many, then few      10,001   100  1.00/9.01/1.00  1.00/3.83/1.00  1.00/1.96/1.00  1.00/1.31/1.00  1.01/1.00/1.01  1.51/1.00/1.51  1.00/9.01/1.00  1.00/3.83/1.00  1.00/1.96/1.00
+many, then few      10,001  1000  1.00/9.80/1.00  1.00/3.97/1.00  1.00/1.99/1.00  1.00/1.33/1.00  1.00/1.00/1.00  1.50/1.00/1.50  1.00/9.80/1.00  1.00/3.97/1.00  1.00/1.99/1.00
+many, then few      30,000     1  1.00/1.67/1.01  1.00/1.33/1.02  1.00/1.00/1.00  1.25/1.00/1.20  1.50/1.00/1.33  2.00/1.00/1.50  1.00/1.67/1.01  1.00/1.33/1.02  1.00/1.00/1.00
+many, then few      30,000     2  1.00/2.41/1.00  1.00/1.77/1.00  1.00/1.23/1.08  1.07/1.00/1.09  1.32/1.00/1.24  1.82/1.00/1.41  1.00/2.41/1.00  1.00/1.77/1.00  1.00/1.23/1.08
+many, then few      30,000     5  1.00/3.53/1.00  1.00/2.31/1.00  1.00/1.46/1.00  1.00/1.07/1.07  1.18/1.00/1.16  1.68/1.00/1.33  1.00/3.53/1.00  1.00/2.31/1.00  1.00/1.46/1.00
+many, then few      30,000    10  1.00/5.01/1.00  1.00/2.86/1.00  1.00/1.67/1.00  1.00/1.18/1.08  1.10/1.00/1.10  1.60/1.00/1.26  1.00/5.01/1.00  1.00/2.86/1.00  1.00/1.67/1.00
+many, then few      30,000   100  1.00/9.06/1.00  1.00/3.84/1.00  1.00/1.96/1.00  1.00/1.32/1.00  1.01/1.00/1.01  1.51/1.00/1.18  1.00/9.06/1.00  1.00/3.84/1.00  1.00/1.96/1.00
+many, then few      30,000  1000  1.00/9.87/1.00  1.00/3.98/1.00  1.00/1.99/1.00  1.00/1.33/1.00  1.00/1.00/1.00  1.50/1.00/1.17  1.00/9.87/1.00  1.00/3.98/1.00  1.00/1.99/1.00
+many, then few      50,000     1  1.00/1.67/0.98  1.00/1.33/0.95  1.00/1.00/0.90  1.25/1.00/1.04  1.50/1.00/1.20  2.00/1.00/1.30  1.00/1.67/0.98  1.00/1.33/0.95  1.00/1.00/0.90
+many, then few      50,000     2  1.00/2.41/1.00  1.00/1.77/1.07  1.00/1.23/1.01  1.07/1.00/1.01  1.32/1.00/1.16  1.82/1.00/1.26  1.00/2.41/1.00  1.00/1.77/1.07  1.00/1.23/1.01
+many, then few      50,000     5  1.00/3.53/1.00  1.00/2.31/1.00  1.00/1.46/1.08  1.00/1.07/1.02  1.18/1.00/1.13  1.68/1.00/1.23  1.00/3.53/1.00  1.00/2.31/1.00  1.00/1.46/1.08
+many, then few      50,000    10  1.00/5.01/1.00  1.00/2.86/1.00  1.00/1.67/1.00  1.00/1.18/1.05  1.10/1.00/1.09  1.60/1.00/1.20  1.00/5.01/1.00  1.00/2.86/1.00  1.00/1.67/1.00
+many, then few      50,000   100  1.00/9.07/1.00  1.00/3.84/1.00  1.00/1.96/1.00  1.00/1.32/1.00  1.01/1.00/1.01  1.51/1.00/1.20  1.00/9.07/1.00  1.00/3.84/1.00  1.00/1.96/1.00
+many, then few      50,000  1000  1.00/9.88/1.00  1.00/3.98/1.00  1.00/2.00/1.00  1.00/1.33/1.00  1.00/1.00/1.00  1.50/1.00/1.20  1.00/9.88/1.00  1.00/3.98/1.00  1.00/2.00/1.00
+many, then few     100,000     1  1.00/1.64/0.97  1.00/1.32/0.95  1.01/1.00/0.96  1.26/1.00/1.17  1.51/1.00/1.31  2.01/1.00/1.26  1.00/1.64/0.97  1.00/1.32/0.95  1.01/1.00/0.96
+many, then few     100,000     2  1.00/2.38/1.07  1.00/1.75/1.05  1.00/1.22/1.05  1.08/1.00/1.08  1.33/1.00/1.25  1.83/1.00/1.25  1.00/2.38/1.07  1.00/1.75/1.05  1.00/1.22/1.05
+many, then few     100,000     5  1.00/3.48/1.00  1.00/2.29/1.09  1.00/1.46/1.05  1.00/1.07/1.05  1.20/1.00/1.17  1.70/1.00/1.24  1.00/3.48/1.00  1.00/2.29/1.09  1.00/1.46/1.05
+many, then few     100,000    10  1.00/4.78/1.00  1.00/2.79/1.00  1.00/1.64/1.06  1.00/1.16/1.03  1.11/1.00/1.11  1.61/1.00/1.23  1.00/4.78/1.00  1.00/2.79/1.00  1.00/1.64/1.06
+many, then few     100,000   100  1.00/8.33/1.00  1.00/3.70/1.00  1.00/1.92/1.00  1.00/1.30/1.00  1.02/1.00/1.02  1.52/1.00/1.17  1.00/8.33/1.00  1.00/3.70/1.00  1.00/1.92/1.00
+many, then few     100,000  1000  1.00/9.01/1.00  1.00/3.83/1.00  1.00/1.96/1.00  1.00/1.31/1.00  1.01/1.00/1.01  1.51/1.00/1.16  1.00/9.01/1.00  1.00/3.83/1.00  1.00/1.96/1.00
+many, then few     130,001     1  1.00/1.67/0.98  1.00/1.33/0.95  1.00/1.00/0.88  1.25/1.00/1.06  1.50/1.00/1.23  2.00/1.00/1.23  1.00/1.67/0.98  1.00/1.33/0.95  1.00/1.00/0.88
+many, then few     130,001     2  1.00/2.41/1.05  1.00/1.77/1.03  1.00/1.23/1.01  1.07/1.00/1.01  1.32/1.00/1.19  1.82/1.00/1.23  1.00/2.41/1.05  1.00/1.77/1.03  1.00/1.23/1.01
+many, then few     130,001     5  1.00/3.53/1.00  1.00/2.31/1.07  1.00/1.46/1.04  1.00/1.07/1.02  1.18/1.00/1.14  1.68/1.00/1.22  1.00/3.53/1.00  1.00/2.31/1.07  1.00/1.46/1.04
+many, then few     130,001    10  1.00/5.02/1.00  1.00/2.86/1.00  1.00/1.67/1.05  1.00/1.18/1.03  1.10/1.00/1.09  1.60/1.00/1.20  1.00/5.02/1.00  1.00/2.86/1.00  1.00/1.67/1.05
+many, then few     130,001   100  1.00/9.08/1.00  1.00/3.85/1.00  1.00/1.96/1.00  1.00/1.32/1.00  1.01/1.00/1.01  1.51/1.00/1.15  1.00/9.08/1.00  1.00/3.85/1.00  1.00/1.96/1.00
+many, then few     130,001  1000  1.00/9.89/1.00  1.00/3.98/1.00  1.00/2.00/1.00  1.00/1.33/1.00  1.00/1.00/1.00  1.50/1.00/1.15  1.00/9.89/1.00  1.00/3.98/1.00  1.00/2.00/1.00
+many, then few     200,000     1  1.00/1.65/1.05  1.00/1.32/1.05  1.00/1.00/1.03  1.25/1.00/1.16  1.50/1.00/1.21  2.00/1.00/1.28  1.00/1.65/1.05  1.00/1.32/1.05  1.00/1.00/1.03
+many, then few     200,000     2  1.00/2.42/1.04  1.00/1.77/1.06  1.00/1.23/1.09  1.08/1.00/1.09  1.33/1.00/1.19  1.83/1.00/1.28  1.00/2.42/1.04  1.00/1.77/1.06  1.00/1.23/1.09
+many, then few     200,000     5  1.00/3.48/1.00  1.00/2.29/1.05  1.00/1.45/1.07  1.00/1.07/1.07  1.19/1.00/1.15  1.69/1.00/1.28  1.00/3.48/1.00  1.00/2.29/1.05  1.00/1.45/1.07
+many, then few     200,000    10  1.00/4.93/1.00  1.00/2.83/1.06  1.00/1.66/1.04  1.00/1.17/1.04  1.10/1.00/1.10  1.60/1.00/1.26  1.00/4.93/1.00  1.00/2.83/1.06  1.00/1.66/1.04
+many, then few     200,000   100  1.00/8.70/1.00  1.00/3.77/1.00  1.00/1.94/1.00  1.00/1.31/1.00  1.01/1.00/1.01  1.51/1.00/1.19  1.00/8.70/1.00  1.00/3.77/1.00  1.00/1.94/1.00
+many, then few     200,000  1000  1.00/9.43/1.00  1.00/3.91/1.00  1.00/1.98/1.00  1.00/1.32/1.00  1.01/1.00/1.01  1.51/1.00/1.18  1.00/9.43/1.00  1.00/3.91/1.00  1.00/1.98/1.00
+many, then few   2,000,000     1  1.00/1.67/0.99  1.00/1.33/0.93  1.00/1.00/0.91  1.25/1.00/1.05  1.50/1.00/1.18  2.00/1.00/1.24  1.00/1.15/0.91  1.09/1.00/0.70  1.34/1.00/0.91
+many, then few   2,000,000     2  1.00/2.40/1.03  1.00/1.76/1.06  1.00/1.22/1.02  1.07/1.00/1.00  1.32/1.00/1.15  1.82/1.00/1.22  1.00/2.40/1.03  1.00/1.76/1.06  1.00/1.22/1.02
+many, then few   2,000,000     5  1.00/3.53/1.02  1.00/2.31/1.07  1.00/1.46/1.06  1.00/1.07/1.03  1.18/1.00/1.13  1.68/1.00/1.21  1.00/3.53/1.02  1.00/2.31/1.07  1.00/1.46/1.06
+many, then few   2,000,000    10  1.00/5.01/1.04  1.00/2.86/1.05  1.00/1.67/1.05  1.00/1.18/1.04  1.10/1.00/1.09  1.60/1.00/1.18  1.00/5.01/1.04  1.00/2.86/1.05  1.00/1.67/1.05
+many, then few   2,000,000   100  1.00/9.05/1.00  1.00/3.84/1.01  1.00/1.96/1.00  1.00/1.31/1.01  1.01/1.00/1.01  1.51/1.00/1.15  1.00/9.05/1.00  1.00/3.84/1.01  1.00/1.96/1.00
+many, then few   2,000,000  1000  1.00/9.85/1.00  1.00/3.98/1.00  1.00/1.99/1.00  1.00/1.33/1.00  1.00/1.00/1.00  1.50/1.00/1.14  1.00/9.85/1.00  1.00/3.98/1.00  1.00/1.99/1.00
+many, then few  20,000,000     1  1.00/1.67/0.97  1.00/1.33/0.93  1.00/1.00/0.88  1.25/1.00/1.03  1.50/1.00/1.17  2.00/1.00/1.19  1.00/1.01/0.88  1.23/1.00/1.02  1.48/1.00/1.16
+many, then few  20,000,000     2  1.00/2.41/1.04  1.00/1.77/1.06  1.00/1.23/1.01  1.07/1.00/1.00  1.32/1.00/1.15  1.82/1.00/1.19  1.00/1.25/1.01  1.05/1.00/0.99  1.30/1.00/1.14
+many, then few  20,000,000     5  1.00/3.53/1.04  1.00/2.31/1.06  1.00/1.46/1.07  1.00/1.07/1.02  1.18/1.00/1.12  1.68/1.00/1.18  1.00/1.49/1.06  1.00/1.09/1.03  1.17/1.00/1.11
+many, then few  20,000,000    10  1.00/5.02/1.03  1.00/2.86/1.04  1.00/1.67/1.05  1.00/1.18/1.04  1.10/1.00/1.09  1.60/1.00/1.17  1.00/1.71/1.04  1.00/1.21/1.04  1.08/1.00/1.07
+many, then few  20,000,000   100  1.00/9.09/1.01  1.00/3.85/1.01  1.00/1.96/1.01  1.00/1.32/1.00  1.01/1.00/1.01  1.51/1.00/1.13  1.00/9.09/1.01  1.00/3.85/1.01  1.00/1.96/1.01
+many, then few  20,000,000  1000  1.00/9.90/1.00  1.00/3.98/1.00  1.00/2.00/1.00  1.00/1.33/1.00  1.00/1.00/1.00  1.50/1.00/1.13  1.00/9.90/1.00  1.00/3.98/1.00  1.00/2.00/1.00
+zipf                10,001     1  1.00/2.63/1.00  1.00/1.89/1.00  1.00/1.28/1.00  1.04/1.00/1.04  1.29/1.00/1.29  1.79/1.00/1.79  1.00/2.63/1.00  1.00/1.89/1.00  1.00/1.28/1.00
+zipf                10,001     2  1.00/3.10/1.00  1.00/2.12/1.00  1.00/1.38/1.00  1.00/1.03/1.00  1.23/1.00/1.23  1.73/1.00/1.73  1.00/3.10/1.00  1.00/2.12/1.00  1.00/1.38/1.00
+zipf                10,001     5  1.00/4.12/1.00  1.00/2.54/1.00  1.00/1.56/1.00  1.00/1.12/1.00  1.15/1.00/1.15  1.65/1.00/1.65  1.00/4.12/1.00  1.00/2.54/1.00  1.00/1.56/1.00
+zipf                10,001    10  1.00/5.23/1.00  1.00/2.93/1.00  1.00/1.69/1.00  1.00/1.19/1.00  1.09/1.00/1.09  1.59/1.00/1.59  1.00/5.23/1.00  1.00/2.93/1.00  1.00/1.69/1.00
+zipf                10,001   100  1.00/9.09/1.00  1.00/3.85/1.00  1.00/1.96/1.00  1.00/1.32/1.00  1.01/1.00/1.01  1.51/1.00/1.51  1.00/9.09/1.00  1.00/3.85/1.00  1.00/1.96/1.00
+zipf                10,001  1000  1.00/9.90/1.00  1.00/3.98/1.00  1.00/2.00/1.00  1.00/1.33/1.00  1.00/1.00/1.00  1.50/1.00/1.50  1.00/9.90/1.00  1.00/3.98/1.00  1.00/2.00/1.00
+zipf                30,000     1  1.00/2.78/1.00  1.00/1.96/1.00  1.00/1.32/1.00  1.02/1.00/1.03  1.27/1.00/1.17  1.77/1.00/1.29  1.00/2.78/1.00  1.00/1.96/1.00  1.00/1.32/1.00
+zipf                30,000     2  1.00/3.24/1.00  1.00/2.18/1.00  1.00/1.41/1.00  1.00/1.04/1.04  1.21/1.00/1.15  1.71/1.00/1.27  1.00/3.24/1.00  1.00/2.18/1.00  1.00/1.41/1.00
+zipf                30,000     5  1.00/4.20/1.00  1.00/2.58/1.00  1.00/1.57/1.00  1.00/1.13/1.00  1.14/1.00/1.11  1.64/1.00/1.25  1.00/4.20/1.00  1.00/2.58/1.00  1.00/1.57/1.00
+zipf                30,000    10  1.00/5.32/1.00  1.00/2.96/1.00  1.00/1.70/1.00  1.00/1.19/1.00  1.09/1.00/1.08  1.59/1.00/1.23  1.00/5.32/1.00  1.00/2.96/1.00  1.00/1.70/1.00
+zipf                30,000   100  1.00/9.09/1.00  1.00/3.85/1.00  1.00/1.96/1.00  1.00/1.32/1.00  1.01/1.00/1.01  1.51/1.00/1.18  1.00/9.09/1.00  1.00/3.85/1.00  1.00/1.96/1.00
+zipf                30,000  1000  1.00/9.90/1.00  1.00/3.98/1.00  1.00/2.00/1.00  1.00/1.33/1.00  1.00/1.00/1.00  1.50/1.00/1.17  1.00/9.90/1.00  1.00/3.98/1.00  1.00/2.00/1.00
+zipf                50,000     1  1.00/2.82/1.00  1.00/1.98/1.00  1.00/1.33/1.00  1.01/1.00/1.03  1.26/1.00/1.18  1.76/1.00/1.21  1.00/2.82/1.00  1.00/1.98/1.00  1.00/1.33/1.00
+zipf                50,000     2  1.00/3.30/1.00  1.00/2.21/1.00  1.00/1.42/1.00  1.00/1.05/1.02  1.21/1.00/1.15  1.71/1.00/1.22  1.00/3.30/1.00  1.00/2.21/1.00  1.00/1.42/1.00
+zipf                50,000     5  1.00/4.25/1.00  1.00/2.60/1.00  1.00/1.57/1.00  1.00/1.13/1.04  1.14/1.00/1.11  1.64/1.00/1.21  1.00/4.25/1.00  1.00/2.60/1.00  1.00/1.57/1.00
+zipf                50,000    10  1.00/5.36/1.00  1.00/2.97/1.00  1.00/1.70/1.00  1.00/1.20/1.00  1.09/1.00/1.07  1.59/1.00/1.21  1.00/5.36/1.00  1.00/2.97/1.00  1.00/1.70/1.00
+zipf                50,000   100  1.00/9.09/1.00  1.00/3.85/1.00  1.00/1.96/1.00  1.00/1.32/1.00  1.01/1.00/1.01  1.51/1.00/1.20  1.00/9.09/1.00  1.00/3.85/1.00  1.00/1.96/1.00
+zipf                50,000  1000  1.00/9.90/1.00  1.00/3.98/1.00  1.00/2.00/1.00  1.00/1.33/1.00  1.00/1.00/1.00  1.50/1.00/1.20  1.00/9.90/1.00  1.00/3.98/1.00  1.00/2.00/1.00
+zipf               100,000     1  1.00/2.39/1.00  1.00/1.76/1.00  1.00/1.22/1.03  1.10/1.00/1.10  1.35/1.00/1.24  1.85/1.00/1.30  1.00/2.39/1.00  1.00/1.76/1.00  1.00/1.22/1.03
+zipf               100,000     2  1.00/2.78/1.00  1.00/1.96/1.00  1.00/1.32/1.03  1.02/1.00/1.05  1.27/1.00/1.20  1.77/1.00/1.28  1.00/2.78/1.00  1.00/1.96/1.00  1.00/1.32/1.03
+zipf               100,000     5  1.00/3.89/1.00  1.00/2.46/1.00  1.00/1.52/1.05  1.00/1.10/1.02  1.17/1.00/1.14  1.67/1.00/1.26  1.00/3.89/1.00  1.00/2.46/1.00  1.00/1.52/1.05
+zipf               100,000    10  1.00/5.13/1.00  1.00/2.90/1.00  1.00/1.68/1.00  1.00/1.18/1.03  1.10/1.00/1.09  1.60/1.00/1.23  1.00/5.13/1.00  1.00/2.90/1.00  1.00/1.68/1.00
+zipf               100,000   100  1.00/9.09/1.00  1.00/3.85/1.00  1.00/1.96/1.00  1.00/1.32/1.00  1.01/1.00/1.01  1.51/1.00/1.16  1.00/9.09/1.00  1.00/3.85/1.00  1.00/1.96/1.00
+zipf               100,000  1000  1.00/9.90/1.00  1.00/3.98/1.00  1.00/2.00/1.00  1.00/1.33/1.00  1.00/1.00/1.00  1.50/1.00/1.15  1.00/9.90/1.00  1.00/3.98/1.00  1.00/2.00/1.00
+zipf               130,001     1  1.00/2.94/1.00  1.00/2.04/1.00  1.00/1.35/1.00  1.00/1.01/1.02  1.24/1.00/1.16  1.74/1.00/1.20  1.00/2.94/1.00  1.00/2.04/1.00  1.00/1.35/1.00
+zipf               130,001     2  1.00/3.40/1.00  1.00/2.25/1.00  1.00/1.44/1.00  1.00/1.06/1.03  1.20/1.00/1.13  1.70/1.00/1.19  1.00/3.40/1.00  1.00/2.25/1.00  1.00/1.44/1.00
+zipf               130,001     5  1.00/4.34/1.00  1.00/2.63/1.00  1.00/1.59/1.00  1.00/1.14/1.01  1.13/1.00/1.10  1.63/1.00/1.17  1.00/4.34/1.00  1.00/2.63/1.00  1.00/1.59/1.00
+zipf               130,001    10  1.00/5.41/1.00  1.00/2.99/1.00  1.00/1.71/1.00  1.00/1.20/1.02  1.09/1.00/1.07  1.59/1.00/1.16  1.00/5.41/1.00  1.00/2.99/1.00  1.00/1.71/1.00
+zipf               130,001   100  1.00/9.09/1.00  1.00/3.85/1.00  1.00/1.96/1.00  1.00/1.32/1.00  1.01/1.00/1.01  1.51/1.00/1.15  1.00/9.09/1.00  1.00/3.85/1.00  1.00/1.96/1.00
+zipf               130,001  1000  1.00/9.90/1.00  1.00/3.98/1.00  1.00/2.00/1.00  1.00/1.33/1.00  1.00/1.00/1.00  1.50/1.00/1.15  1.00/9.90/1.00  1.00/3.98/1.00  1.00/2.00/1.00
+zipf               200,000     1  1.00/2.46/1.00  1.00/1.80/1.00  1.00/1.24/1.02  1.07/1.00/1.08  1.32/1.00/1.21  1.82/1.00/1.33  1.00/2.46/1.00  1.00/1.80/1.00  1.00/1.24/1.02
+zipf               200,000     2  1.00/2.93/1.00  1.00/2.03/1.00  1.00/1.35/1.02  1.00/1.01/1.04  1.25/1.00/1.18  1.75/1.00/1.31  1.00/2.93/1.00  1.00/2.03/1.00  1.00/1.35/1.02
+zipf               200,000     5  1.00/3.91/1.00  1.00/2.47/1.00  1.00/1.53/1.03  1.00/1.10/1.03  1.16/1.00/1.13  1.66/1.00/1.28  1.00/3.91/1.00  1.00/2.47/1.00  1.00/1.53/1.03
+zipf               200,000    10  1.00/5.22/1.00  1.00/2.93/1.00  1.00/1.69/1.03  1.00/1.19/1.04  1.10/1.00/1.09  1.60/1.00/1.25  1.00/5.22/1.00  1.00/2.93/1.00  1.00/1.69/1.03
+zipf               200,000   100  1.00/9.09/1.00  1.00/3.85/1.00  1.00/1.96/1.00  1.00/1.32/1.00  1.01/1.00/1.01  1.51/1.00/1.19  1.00/9.09/1.00  1.00/3.85/1.00  1.00/1.96/1.00
+zipf               200,000  1000  1.00/9.90/1.00  1.00/3.98/1.00  1.00/2.00/1.00  1.00/1.33/1.00  1.00/1.00/1.00  1.50/1.00/1.18  1.00/9.90/1.00  1.00/3.98/1.00  1.00/2.00/1.00
+zipf             2,000,000     1  1.00/2.73/1.00  1.00/1.93/1.00  1.00/1.30/1.01  1.02/1.00/1.04  1.27/1.00/1.15  1.77/1.00/1.21  1.00/2.73/1.00  1.00/1.93/1.00  1.00/1.30/1.01
+zipf             2,000,000     2  1.00/3.19/1.00  1.00/2.16/1.00  1.00/1.40/1.01  1.00/1.04/1.03  1.22/1.00/1.13  1.72/1.00/1.20  1.00/3.19/1.00  1.00/2.16/1.00  1.00/1.40/1.01
+zipf             2,000,000     5  1.00/4.17/1.00  1.00/2.57/1.00  1.00/1.56/1.01  1.00/1.12/1.02  1.14/1.00/1.10  1.64/1.00/1.18  1.00/4.17/1.00  1.00/2.57/1.00  1.00/1.56/1.01
+zipf             2,000,000    10  1.00/5.30/1.00  1.00/2.95/1.00  1.00/1.70/1.00  1.00/1.19/1.02  1.09/1.00/1.07  1.59/1.00/1.16  1.00/5.30/1.00  1.00/2.95/1.00  1.00/1.70/1.00
+zipf             2,000,000   100  1.00/9.09/1.00  1.00/3.85/1.00  1.00/1.96/1.00  1.00/1.32/1.00  1.01/1.00/1.01  1.51/1.00/1.15  1.00/9.09/1.00  1.00/3.85/1.00  1.00/1.96/1.00
+zipf             2,000,000  1000  1.00/9.90/1.00  1.00/3.98/1.00  1.00/2.00/1.00  1.00/1.33/1.00  1.00/1.00/1.00  1.50/1.00/1.14  1.00/9.90/1.00  1.00/3.98/1.00  1.00/2.00/1.00
+zipf            20,000,000     1  1.00/3.00/1.00  1.00/2.07/1.00  1.00/1.36/1.00  1.00/1.02/1.03  1.24/1.00/1.13  1.74/1.00/1.18  1.00/1.42/1.00  1.00/1.06/1.03  1.20/1.00/1.10
+zipf            20,000,000     2  1.00/3.44/1.00  1.00/2.27/1.00  1.00/1.45/1.00  1.00/1.06/1.02  1.19/1.00/1.11  1.69/1.00/1.18  1.00/1.52/1.00  1.00/1.11/1.02  1.15/1.00/1.08
+zipf            20,000,000     5  1.00/4.39/1.00  1.00/2.65/1.00  1.00/1.59/1.00  1.00/1.14/1.02  1.13/1.00/1.09  1.63/1.00/1.17  1.00/1.70/1.00  1.00/1.21/1.00  1.08/1.00/1.04
+zipf            20,000,000    10  1.00/5.44/1.00  1.00/3.00/1.00  1.00/1.71/1.00  1.00/1.20/1.01  1.08/1.00/1.06  1.58/1.00/1.16  1.00/1.89/1.00  1.00/1.31/1.00  1.02/1.00/1.00
+zipf            20,000,000   100  1.00/9.09/1.00  1.00/3.85/1.00  1.00/1.96/1.00  1.00/1.32/1.00  1.01/1.00/1.01  1.51/1.00/1.13  1.00/9.09/1.00  1.00/3.85/1.00  1.00/1.96/1.00
+zipf            20,000,000  1000  1.00/9.90/1.00  1.00/3.98/1.00  1.00/2.00/1.00  1.00/1.33/1.00  1.00/1.00/1.00  1.50/1.00/1.13  1.00/9.90/1.00  1.00/3.98/1.00  1.00/2.00/1.00
+half on one key     10,001     1  1.00/2.05/1.00  1.00/1.57/1.00  1.00/1.13/1.00  1.15/1.00/1.15  1.40/1.00/1.40  1.90/1.00/1.90  1.00/2.05/1.00  1.00/1.57/1.00  1.00/1.13/1.00
+half on one key     10,001     2  1.00/2.41/1.00  1.00/1.77/1.00  1.00/1.23/1.00  1.07/1.00/1.07  1.32/1.00/1.32  1.82/1.00/1.82  1.00/2.41/1.00  1.00/1.77/1.00  1.00/1.23/1.00
+half on one key     10,001     5  1.00/3.55/1.00  1.00/2.31/1.00  1.00/1.47/1.00  1.00/1.07/1.00  1.19/1.00/1.19  1.69/1.00/1.69  1.00/3.55/1.00  1.00/2.31/1.00  1.00/1.47/1.00
+half on one key     10,001    10  1.00/5.01/1.00  1.00/2.86/1.00  1.00/1.67/1.00  1.00/1.18/1.00  1.10/1.00/1.10  1.60/1.00/1.60  1.00/5.01/1.00  1.00/2.86/1.00  1.00/1.67/1.00
+half on one key     10,001   100  1.00/9.08/1.00  1.00/3.84/1.00  1.00/1.96/1.00  1.00/1.32/1.00  1.01/1.00/1.01  1.51/1.00/1.51  1.00/9.08/1.00  1.00/3.84/1.00  1.00/1.96/1.00
+half on one key     10,001  1000  1.00/9.89/1.00  1.00/3.98/1.00  1.00/2.00/1.00  1.00/1.33/1.00  1.00/1.00/1.00  1.50/1.00/1.50  1.00/9.89/1.00  1.00/3.98/1.00  1.00/2.00/1.00
+half on one key     30,000     1  1.00/2.04/1.00  1.00/1.56/1.00  1.00/1.12/1.00  1.14/1.00/1.12  1.39/1.00/1.23  1.89/1.00/1.32  1.00/2.04/1.00  1.00/1.56/1.00  1.00/1.12/1.00
+half on one key     30,000     2  1.00/2.42/1.00  1.00/1.77/1.00  1.00/1.23/1.00  1.07/1.00/1.08  1.32/1.00/1.20  1.82/1.00/1.31  1.00/2.42/1.00  1.00/1.77/1.00  1.00/1.23/1.00
+half on one key     30,000     5  1.00/3.53/1.00  1.00/2.31/1.00  1.00/1.46/1.00  1.00/1.07/1.06  1.18/1.00/1.15  1.68/1.00/1.28  1.00/3.53/1.00  1.00/2.31/1.00  1.00/1.46/1.00
+half on one key     30,000    10  1.00/5.02/1.00  1.00/2.86/1.00  1.00/1.67/1.00  1.00/1.18/1.00  1.10/1.00/1.10  1.60/1.00/1.25  1.00/5.02/1.00  1.00/2.86/1.00  1.00/1.67/1.00
+half on one key     30,000   100  1.00/9.09/1.00  1.00/3.85/1.00  1.00/1.96/1.00  1.00/1.32/1.00  1.01/1.00/1.01  1.51/1.00/1.18  1.00/9.09/1.00  1.00/3.85/1.00  1.00/1.96/1.00
+half on one key     30,000  1000  1.00/9.90/1.00  1.00/3.98/1.00  1.00/2.00/1.00  1.00/1.33/1.00  1.00/1.00/1.00  1.50/1.00/1.17  1.00/9.90/1.00  1.00/3.98/1.00  1.00/2.00/1.00
+half on one key     50,000     1  1.00/2.04/1.00  1.00/1.56/1.00  1.00/1.12/1.00  1.15/1.00/1.11  1.40/1.00/1.26  1.90/1.00/1.21  1.00/2.04/1.00  1.00/1.56/1.00  1.00/1.12/1.00
+half on one key     50,000     2  1.00/2.42/1.00  1.00/1.77/1.00  1.00/1.23/1.00  1.07/1.00/1.08  1.32/1.00/1.23  1.82/1.00/1.21  1.00/2.42/1.00  1.00/1.77/1.00  1.00/1.23/1.00
+half on one key     50,000     5  1.00/3.54/1.00  1.00/2.31/1.00  1.00/1.46/1.00  1.00/1.07/1.04  1.18/1.00/1.16  1.68/1.00/1.21  1.00/3.54/1.00  1.00/2.31/1.00  1.00/1.46/1.00
+half on one key     50,000    10  1.00/5.02/1.00  1.00/2.86/1.00  1.00/1.67/1.00  1.00/1.18/1.05  1.10/1.00/1.10  1.60/1.00/1.21  1.00/5.02/1.00  1.00/2.86/1.00  1.00/1.67/1.00
+half on one key     50,000   100  1.00/9.09/1.00  1.00/3.85/1.00  1.00/1.96/1.00  1.00/1.32/1.00  1.01/1.00/1.01  1.51/1.00/1.20  1.00/9.09/1.00  1.00/3.85/1.00  1.00/1.96/1.00
+half on one key     50,000  1000  1.00/9.90/1.00  1.00/3.98/1.00  1.00/2.00/1.00  1.00/1.33/1.00  1.00/1.00/1.00  1.50/1.00/1.20  1.00/9.90/1.00  1.00/3.98/1.00  1.00/2.00/1.00
+half on one key    100,000     1  1.00/2.09/1.00  1.00/1.59/1.00  1.00/1.14/1.02  1.15/1.00/1.13  1.40/1.00/1.25  1.90/1.00/1.30  1.00/2.09/1.00  1.00/1.59/1.00  1.00/1.14/1.02
+half on one key    100,000     2  1.00/2.43/1.00  1.00/1.78/1.00  1.00/1.23/1.00  1.07/1.00/1.08  1.32/1.00/1.22  1.82/1.00/1.28  1.00/2.43/1.00  1.00/1.78/1.00  1.00/1.23/1.00
+half on one key    100,000     5  1.00/3.50/1.00  1.00/2.29/1.00  1.00/1.46/1.04  1.00/1.07/1.06  1.19/1.00/1.16  1.69/1.00/1.26  1.00/3.50/1.00  1.00/2.29/1.00  1.00/1.46/1.04
+half on one key    100,000    10  1.00/4.98/1.00  1.00/2.85/1.00  1.00/1.66/1.00  1.00/1.18/1.03  1.10/1.00/1.10  1.60/1.00/1.23  1.00/4.98/1.00  1.00/2.85/1.00  1.00/1.66/1.00
+half on one key    100,000   100  1.00/9.01/1.00  1.00/3.83/1.00  1.00/1.96/1.00  1.00/1.31/1.00  1.01/1.00/1.01  1.51/1.00/1.16  1.00/9.01/1.00  1.00/3.83/1.00  1.00/1.96/1.00
+half on one key    100,000  1000  1.00/9.80/1.00  1.00/3.97/1.00  1.00/1.99/1.00  1.00/1.33/1.00  1.00/1.00/1.00  1.50/1.00/1.15  1.00/9.80/1.00  1.00/3.97/1.00  1.00/1.99/1.00
+half on one key    130,001     1  1.00/2.03/1.00  1.00/1.56/1.00  1.00/1.12/1.01  1.14/1.00/1.10  1.39/1.00/1.24  1.89/1.00/1.22  1.00/2.03/1.00  1.00/1.56/1.00  1.00/1.12/1.01
+half on one key    130,001     2  1.00/2.41/1.00  1.00/1.77/1.00  1.00/1.23/1.00  1.07/1.00/1.07  1.32/1.00/1.21  1.82/1.00/1.22  1.00/2.41/1.00  1.00/1.77/1.00  1.00/1.23/1.00
+half on one key    130,001     5  1.00/3.53/1.00  1.00/2.31/1.00  1.00/1.46/1.00  1.00/1.07/1.04  1.18/1.00/1.15  1.68/1.00/1.20  1.00/3.53/1.00  1.00/2.31/1.00  1.00/1.46/1.00
+half on one key    130,001    10  1.00/5.02/1.00  1.00/2.86/1.00  1.00/1.67/1.00  1.00/1.18/1.02  1.10/1.00/1.09  1.60/1.00/1.18  1.00/5.02/1.00  1.00/2.86/1.00  1.00/1.67/1.00
+half on one key    130,001   100  1.00/9.09/1.00  1.00/3.85/1.00  1.00/1.96/1.00  1.00/1.32/1.00  1.01/1.00/1.01  1.51/1.00/1.15  1.00/9.09/1.00  1.00/3.85/1.00  1.00/1.96/1.00
+half on one key    130,001  1000  1.00/9.90/1.00  1.00/3.98/1.00  1.00/2.00/1.00  1.00/1.33/1.00  1.00/1.00/1.00  1.50/1.00/1.15  1.00/9.90/1.00  1.00/3.98/1.00  1.00/2.00/1.00
+half on one key    200,000     1  1.00/2.09/1.00  1.00/1.59/1.00  1.00/1.14/1.01  1.14/1.00/1.12  1.39/1.00/1.22  1.89/1.00/1.34  1.00/2.09/1.00  1.00/1.59/1.00  1.00/1.14/1.01
+half on one key    200,000     2  1.00/2.44/1.00  1.00/1.78/1.00  1.00/1.23/1.01  1.07/1.00/1.08  1.32/1.00/1.20  1.82/1.00/1.33  1.00/2.44/1.00  1.00/1.78/1.00  1.00/1.23/1.01
+half on one key    200,000     5  1.00/3.53/1.00  1.00/2.31/1.00  1.00/1.46/1.00  1.00/1.07/1.06  1.19/1.00/1.16  1.69/1.00/1.30  1.00/3.53/1.00  1.00/2.31/1.00  1.00/1.46/1.00
+half on one key    200,000    10  1.00/5.00/1.00  1.00/2.86/1.00  1.00/1.67/1.00  1.00/1.18/1.04  1.10/1.00/1.10  1.60/1.00/1.26  1.00/5.00/1.00  1.00/2.86/1.00  1.00/1.67/1.00
+half on one key    200,000   100  1.00/9.05/1.00  1.00/3.84/1.00  1.00/1.96/1.00  1.00/1.31/1.00  1.01/1.00/1.01  1.51/1.00/1.19  1.00/9.05/1.00  1.00/3.84/1.00  1.00/1.96/1.00
+half on one key    200,000  1000  1.00/9.85/1.00  1.00/3.98/1.00  1.00/1.99/1.00  1.00/1.33/1.00  1.00/1.00/1.00  1.50/1.00/1.18  1.00/9.85/1.00  1.00/3.98/1.00  1.00/1.99/1.00
+half on one key  2,000,000     1  1.00/2.02/1.00  1.00/1.55/1.00  1.00/1.12/1.02  1.15/1.00/1.10  1.40/1.00/1.19  1.90/1.00/1.22  1.00/1.72/1.01  1.00/1.33/0.99  1.01/1.00/0.95
+half on one key  2,000,000     2  1.00/2.41/1.00  1.00/1.77/1.00  1.00/1.23/1.01  1.07/1.00/1.08  1.32/1.00/1.17  1.82/1.00/1.21  1.00/2.41/1.00  1.00/1.77/1.00  1.00/1.23/1.01
+half on one key  2,000,000     5  1.00/3.52/1.00  1.00/2.30/1.00  1.00/1.46/1.02  1.00/1.07/1.05  1.18/1.00/1.14  1.68/1.00/1.20  1.00/3.52/1.00  1.00/2.30/1.00  1.00/1.46/1.02
+half on one key  2,000,000    10  1.00/5.02/1.00  1.00/2.86/1.00  1.00/1.67/1.00  1.00/1.18/1.04  1.10/1.00/1.09  1.60/1.00/1.18  1.00/5.02/1.00  1.00/2.86/1.00  1.00/1.67/1.00
+half on one key  2,000,000   100  1.00/9.09/1.00  1.00/3.85/1.00  1.00/1.96/1.00  1.00/1.32/1.00  1.01/1.00/1.01  1.51/1.00/1.15  1.00/9.09/1.00  1.00/3.85/1.00  1.00/1.96/1.00
+half on one key  2,000,000  1000  1.00/9.90/1.00  1.00/3.98/1.00  1.00/2.00/1.00  1.00/1.33/1.00  1.00/1.00/1.00  1.50/1.00/1.14  1.00/9.90/1.00  1.00/3.98/1.00  1.00/2.00/1.00
+half on one key 20,000,000     1  1.00/2.03/1.00  1.00/1.55/1.00  1.00/1.12/1.01  1.14/1.00/1.10  1.39/1.00/1.19  1.89/1.00/1.20  1.00/1.15/1.02  1.11/1.00/1.07  1.36/1.00/1.16
+half on one key 20,000,000     2  1.00/2.40/1.00  1.00/1.76/1.00  1.00/1.22/1.02  1.07/1.00/1.07  1.32/1.00/1.17  1.82/1.00/1.20  1.00/1.27/1.02  1.03/1.00/1.04  1.28/1.00/1.15
+half on one key 20,000,000     5  1.00/3.54/1.00  1.00/2.31/1.00  1.00/1.46/1.00  1.00/1.07/1.06  1.18/1.00/1.13  1.68/1.00/1.19  1.00/1.53/1.00  1.00/1.11/1.06  1.15/1.00/1.10
+half on one key 20,000,000    10  1.00/5.02/1.00  1.00/2.86/1.00  1.00/1.67/1.00  1.00/1.18/1.04  1.10/1.00/1.09  1.60/1.00/1.18  1.00/1.76/1.00  1.00/1.24/1.04  1.06/1.00/1.05
+half on one key 20,000,000   100  1.00/9.09/1.00  1.00/3.85/1.00  1.00/1.96/1.00  1.00/1.32/1.00  1.01/1.00/1.01  1.51/1.00/1.13  1.00/9.09/1.00  1.00/3.85/1.00  1.00/1.96/1.00
+half on one key 20,000,000  1000  1.00/9.90/1.00  1.00/3.98/1.00  1.00/2.00/1.00  1.00/1.33/1.00  1.00/1.00/1.00  1.50/1.00/1.13  1.00/9.90/1.00  1.00/3.98/1.00  1.00/2.00/1.00
 
-Partial rows out as a share of the rows in, 200 looks, "c, s 0.5, early": least and greatest of the seeds
+Partial rows out as a share of the rows in, 20 million rows, "c, s 0.5, early": least and greatest of the seeds
 
 order           a key           0.1          0.25           0.5          0.75
 random              1   1.000 1.000   1.000 1.000   1.000 1.000   1.000 1.000
-random              2   0.453 0.460   0.510 0.518   0.665 0.674   0.832 0.835
-random              5   0.208 0.211   0.233 0.238   0.310 0.316   0.481 0.492
-random             10   0.104 0.107   0.118 0.121   0.155 0.159   0.242 0.246
+random              2   0.453 0.458   0.510 0.518   0.665 0.674   0.832 0.835
+random              5   0.208 0.211   0.235 0.238   0.313 0.316   0.481 0.492
+random             10   0.104 0.107   0.118 0.121   0.155 0.158   0.242 0.246
 random            100   0.010 0.011   0.012 0.012   0.016 0.016   0.023 0.023
 random           1000   0.001 0.001   0.001 0.001   0.001 0.001   0.003 0.003
 sorted              1   1.000 1.000   1.000 1.000   1.000 1.000   1.000 1.000
@@ -457,26 +624,26 @@ cyclic            100   0.014 0.014   0.015 0.015   0.017 0.017   0.032 0.032
 cyclic           1000   0.001 0.001   0.001 0.001   0.002 0.002   0.003 0.003
 few, then many      1   0.500 0.500   0.500 0.500   0.500 0.500   0.500 0.500
 few, then many      2   0.349 0.352   0.408 0.409   0.472 0.472   0.493 0.493
-few, then many      5   0.216 0.219   0.280 0.282   0.411 0.419   0.482 0.483
-few, then many     10   0.130 0.132   0.187 0.190   0.316 0.319   0.465 0.466
+few, then many      5   0.216 0.219   0.280 0.282   0.415 0.419   0.482 0.483
+few, then many     10   0.132 0.132   0.188 0.190   0.319 0.319   0.466 0.466
 few, then many    100   0.010 0.010   0.010 0.010   0.183 0.183   0.323 0.323
 few, then many   1000   0.001 0.001   0.001 0.001   0.001 0.001   0.001 0.001
 many, then few      1   0.501 0.501   0.501 0.501   0.505 0.505   0.505 0.505
-many, then few      2   0.331 0.336   0.369 0.374   0.441 0.442   0.456 0.458
-many, then few      5   0.192 0.195   0.214 0.220   0.283 0.289   0.398 0.399
-many, then few     10   0.104 0.106   0.117 0.120   0.154 0.154   0.236 0.240
-many, then few    100   0.010 0.011   0.011 0.012   0.016 0.016   0.023 0.023
+many, then few      2   0.333 0.336   0.370 0.374   0.441 0.442   0.457 0.458
+many, then few      5   0.192 0.195   0.214 0.217   0.283 0.287   0.398 0.399
+many, then few     10   0.106 0.106   0.117 0.120   0.154 0.154   0.236 0.240
+many, then few    100   0.010 0.011   0.012 0.012   0.016 0.016   0.023 0.023
 many, then few   1000   0.001 0.001   0.001 0.001   0.001 0.001   0.003 0.003
-zipf                1   0.234 0.236   0.234 0.236   0.240 0.244   0.483 0.572
-zipf                2   0.190 0.191   0.190 0.191   0.195 0.195   0.332 0.353
-zipf                5   0.128 0.129   0.128 0.129   0.130 0.134   0.196 0.211
-zipf               10   0.084 0.084   0.084 0.085   0.086 0.087   0.120 0.128
+zipf                1   0.234 0.235   0.234 0.236   0.241 0.243   0.483 0.572
+zipf                2   0.190 0.191   0.191 0.191   0.195 0.195   0.332 0.342
+zipf                5   0.128 0.129   0.128 0.129   0.130 0.131   0.196 0.207
+zipf               10   0.084 0.084   0.084 0.084   0.086 0.087   0.120 0.128
 zipf              100   0.010 0.010   0.010 0.010   0.010 0.011   0.017 0.017
 zipf             1000   0.001 0.001   0.001 0.001   0.001 0.001   0.001 0.002
-half on one key     1   0.393 0.394   0.393 0.394   0.425 0.440   0.714 0.715
-half on one key     2   0.316 0.317   0.316 0.317   0.333 0.350   0.680 0.682
-half on one key     5   0.183 0.184   0.183 0.184   0.183 0.195   0.424 0.453
-half on one key    10   0.099 0.099   0.099 0.099   0.100 0.104   0.221 0.233
+half on one key     1   0.394 0.394   0.394 0.394   0.425 0.440   0.714 0.714
+half on one key     2   0.317 0.317   0.317 0.317   0.334 0.350   0.680 0.682
+half on one key     5   0.183 0.184   0.183 0.184   0.183 0.189   0.433 0.453
+half on one key    10   0.099 0.099   0.099 0.099   0.102 0.104   0.225 0.233
 half on one key   100   0.010 0.010   0.010 0.010   0.010 0.010   0.021 0.021
 half on one key  1000   0.001 0.001   0.001 0.001   0.001 0.001   0.002 0.002
 

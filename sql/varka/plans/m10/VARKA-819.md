@@ -62,7 +62,7 @@ closes what 818 left open: memory that is refused, and a grouping that does not 
    | 2 million, 10 rows each | 10% | 100%, 27.9% | 100%, 60.8% |
    | 200,000, 100 rows each | 1% | 99.9%, 1.9% | 99.9%, 7.7% |
 
-   So 3.6 starts from the cost. Fourteen forms of rule were compared on a grid of orders, sizes,
+   So 3.6 starts from the cost. Thirteen forms of rule were compared on a grid of orders, sizes,
    rows a key, costs and seeds (`verify_819_pass_rule.py`, `results/VARKA-819-pass-rule.txt`).
 
 *What still needs a run:* part A, first, with its rules in section 6.
@@ -222,43 +222,61 @@ after each `CHECK_ROWS = 100,000` rows more that went through the table. At a lo
    so far + groups so far)`, `PASS_SHARE = 0.5`. The bracket is the least that the table would have
    cost up to now. Then rows go through the table until the next look.
 
-**How near it stays**, `r` the same for every row and one look paid. *Against all through the
-table:* rows passed are at most half of that cost, so the factor is at most 1.5. *Against all
-passed:* rows that the table takes while step 1 holds cost no more than passed ones; the others lose
-most when each makes a group, and then the factor is at most `1 + r (1 - r / 2) / 1.5`, 1.33 at
-`r = 1`. This is our arithmetic, and the program stops if a cell breaks either bound. On the grid,
-the worst cells:
+**How near it stays.** *Against all through the table: at most 1.5, in any order, if `r` is right
+and no memory was refused.* Proof: the rows through the table and its groups cost no more than they
+do in the pure way, since the table is kept and `r` only grows with it; a pass stops when the rows
+passed reach half of a floor of that way's cost. *Against all passed,* for one `r` up to 1.5: at
+most `1 + r (1 - r / 2) / 1.5`, 1.33 at `r = 1`, **plus `r` times the rows of one look** over `N`:
+the table may take a whole look's rows before the rule sees that they were all new. That term is
+large in a small partition. The program stops if a cell breaks either.
 
-| rule | the whole grid, `r` 0.1 to 1.5 | as many keys as rows, 200 looks, `r` 0.5 | the first column with `r` taken half, twice |
-| :--- | ---: | ---: | ---: |
-| all through the table; all passed | 2.50; 9.90 | 1.50; 1.00 | |
-| rows a group so far, 1.4 (27 December) | 9.10 | 1.00 | |
-| estimate of the keys, ratio at most 4.5 | 9.18 | 1.05 | |
-| step 1 alone until the rows double, table kept | 5.00 | 1.02 | |
-| **this rule, `PASS_SHARE` 0.5** | **1.45** | **1.25** | **1.87, 1.50** |
-| the same with the table emptied at each pass | 9.95 | 1.37 | |
-| `PASS_SHARE` 0.25; 1; 2 | 2.05; 1.88; 2.63 | 1.35; 1.13; 1.00 | 1: 1.70, 2.40 |
+| rule, worst cell | from 2 million rows on | as many keys as rows, 20 million, `r` 0.5 |
+| :--- | ---: | ---: |
+| all through the table; all passed | 2.50; 9.90 | 1.50; 1.00 |
+| rows a group so far, 1.4 (27 December) | 9.10 | 1.00 |
+| estimate of the keys, ratio at most 4.5 | 9.18 | 1.05 |
+| step 1 alone until the rows double, table kept | 5.00 | 1.02 |
+| **this rule, `PASS_SHARE` 0.5** | **1.35** | **1.25** |
+| the same with the table emptied at each pass | 9.95 | 1.37 |
+| `PASS_SHARE` 0.25; 1; 2 | 1.79; 1.88; 2.63 | 1.35; 1.13; 1.00 |
 
-- The 1.45 is a partition of 100,000 rows. From 2 million on the worst is 1.35, and 1.70 with `r`
-  taken half. Under 10,000 rows there is no look: all go through the table, at most `1 + r`.
-- **Its price** is the middle column: with as many keys as rows it loses 25% to passing everything
+**This rule by size**, the worst over the grid's orders and `r` of 0.1 to 1.5. These are cells and
+no bound; "late" is the worse of two orders found by a search, whose keys change just after a look:
+
+| rows | 10,001 | 30,000 | 50,000 | 100,000 | 130,001 | 200,000 | 2 million | 20 million | late |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `r` right | 2.50 | 1.50 | 1.60 | 1.45 | 1.54 | 1.38 | 1.35 | 1.33 | 1.43 |
+| `r` taken half | 2.50 | 2.00 | 2.00 | 1.87 | 2.00 | 1.76 | 1.70 | 1.70 | 2.07 |
+| `r` taken twice | 2.50 | 1.50 | 1.40 | 1.36 | 1.46 | 1.39 | 1.48 | 1.50 | 1.86 |
+
+- **Why the small sizes may stay.** With keys all new, the loss is the rows that went through the
+  table: 10,000 of 10,001, 30,000 of 50,000, 70,000 of 130,001. At Spark's 60.6 ns a row (section 1)
+  that is 0.6, 1.8 and 4.2 ms a partition [our arithmetic].
+- A second look at the rule found 1.87 with `r` right, where `r` jumps from 0.5 to 1.5 at 20,000
+  groups, 40,001 rows. Worse orders may exist.
+- **Tried, not taken.** A first look at 100,000 rows has 2.50 up to there. Looks each 10,000 rows,
+  with at most 100,000 passed at once, give 1.40 at 50,000, 1.38 at 130,001 and late 1.13, but 1.51
+  in place of 1.36 at 100,000 with `r` taken twice, and 1.22 in place of 1.00 in single cells with
+  few keys first and then many (a side run).
+- **Its price** is the last column: with as many keys as rows it loses 25% to passing everything
   at `r = 0.5`, up to 33% at `r = 1`, and the loss does not shrink with more rows. No rule avoids
-  that: the first rows of keys that come back in a later round look the same. A share of 1 loses 13%
-  there and has 1.88.
-- **The number of rows**, when the scan knows it, does not help this rule (1.45 with and without);
+  that: the first rows of keys that come back in a later round look the same.
+- **The number of rows**, when the scan knows it, helps this rule in the late orders alone (1.13);
   it takes a share of 1 from 1.88 to 1.44. A scan knows it only before the filter. Not used.
 - **`r`** is `ROW_COST`, a step function of the groups held, one for a partial aggregate and one for
   a split complete one (`completeOrigin`), where Spark's final half stands in the same stage and
-  hashes every row that passes. It is measured on one machine; the last column says what an error
-  costs.
+  hashes every row that passes. It is measured on one machine; the last two lines above say what
+  an error costs.
 - After a refusal (3.4) the table starts empty, and the rule's sums go on, with the groups given out
   counted among the groups so far.
 
 **Passing through** is a form of the groups, `EJ/VarkaPassThroughGroups.java`: `assign` gives each
-live row a group of its own, 0, 1, 2 and on, and stores its key words with no hash and no probe. It
-has a key store, buffers and a list of updates (`updatesOf`) of its own, drained and cleared after
-each batch, so the table's stay whole. The functions fold as always: **no function has code for
-it**, and the output is the ordinary one.
+live row a group of its own, 0, 1, 2 and on, and stores its key words with no hash and no probe:
+that is the unit of cost. Whether the kept table slows passed rows, by the cache it fills, is not in
+`r`; part A1b times arm 3 beside a table of 2 million groups too. It has a key store, buffers and a
+list of updates (`updatesOf`) of its own, drained and cleared after each batch, so the table's stay
+whole. The functions fold as always: **no function has code for it**, and the output is the ordinary
+one.
 
 **The way back.** `splittable` holds only under the guards of 816 and 817, and passed rows are not
 in the table's `rowsBefore`, so the rule counts the partition's rows. At `PASS_LIMIT_ROWS = 2^32`,
@@ -312,6 +330,8 @@ of the groups; and `truncate(int groups)` of the buffers and the key store.
 place in the rule of 3.6: from a look that says pass until the next one, a batch goes to `find` and
 not to `assign`; a row that is found folds into its group, any other is a group of its own past the
 table's, given out and dropped by `truncate` after the batch. Only rows given out count as passed.
+Each row is hashed and probed, which the budget of 3.6 and its bounds leave out; arm 6 is timed
+whole, so rule 6 charges for it.
 For splittable functions alone, since it splits the rare keys. If fewer than one row in four is
 found over 65,536 rows, it stops looking until the next look, as ClickHouse does for good
 (`AdaptiveAggregationImpl.h:25-27`).
@@ -356,7 +376,7 @@ milestone, whose two float entries now read the key cells (`VARKA-814.md` 3.4); 
 - **`VarkaPassThroughRuleSuite`** (A1a): the shipped rule with no table, at the program's scale:
   looks of 1,000 rows, 200 of them, the orders and sizes of `results/VARKA-819-pass-rule.txt`, `r`
   of 0.1 to 0.75. The share of partial rows is within 0.01 of that file's for sorted and cyclic
-  keys, which have no seed; for the others it is between the least and the greatest of its five
+  keys, which have no seed; for the others it is between the least and the greatest of its
   seeds, 0.05 to spare on each side, since seeds move it by up to 0.089. The two bounds of 3.6 hold
   in every cell. *Fails with a ratio as the test, and if the table is emptied.*
 - **`VarkaPassThroughGroupsSuite`** (A1a): 0, 1 and 130 live rows with dead ones between them, twice
@@ -410,7 +430,7 @@ and 7 in A1b, 4 to 6 in A2:
 
 1. Spark, partial aggregate, whole-stage code; and the same with its own pass-through on.
 2. The table: 819's class, 816's and 818's folds, with each hash form.
-3. Pass-through, for the first function set.
+3. Pass-through, for the first function set; once more with a filled table of 2 million groups kept.
 4. The handover: the first 100,000 rows in the table, its rows copied into Spark's
    `UnsafeFixedWidthAggregationMap`, the rest by Spark's row code.
 5. Partitioned (3.9), for both function sets, with `CACHE_GROUPS` of 16,384 and of 65,536.
@@ -452,8 +472,9 @@ dispatched as `VARKA-813.md` 6 says.
    distinct one let `z`, `t2` and `t3` be the time a row of the same functions with no key, of arm 2
    and of arm 3, and `G / N` the groups a row: `r = (t2 - z) / (t3 - z) - G / N`, and 0 if that is
    less. A table of `g` groups takes the `r` of the largest set with at most `g`, or of the
-   smallest. *Then arm 7 runs.* If it takes more than 1.45 of the better of arms 2 and 3 at any set,
-   the model of the cost is wrong, and the numbers go to the lead before E.
+   smallest. *Then arm 7 runs.* If it takes more than 1.45 of the better of arms 2 and 3 at any set
+   (3.6 has 1.33 at 20 million rows), the model of the cost is wrong, and the numbers go to the lead
+   before E.
 3. *The handover* is built, as a part of its own after E, only if it takes at most 0.9 of the
    table's time at 1 or 2 rows a key, drawn evenly, for the second set.
 4. *G6.* If at some size the best arm allowed for a function set (arm 7 in place of 2 and 3, for the
@@ -522,7 +543,7 @@ A dropped class of 3.9 or of A3 is deleted in the same pull request, and its num
    of the CPU.
 7. *`r` is not one number.* It comes from one machine, one shuffle partition and two functions. A
    network makes it smaller, more functions larger. Taken twice too large or too small it costs the
-   factors 1.50 and 1.87 of 3.6.
+   factors of 3.6, up to 1.86 and 2.07 from 30,000 rows on.
 8. *The kept table grows while rows pass.* With as many keys as rows it ends with half of the rows
    as groups at `r = 0.5`, a third at `r = 1`: 10 million groups of 20 million rows, about 500 MB at
    50 bytes a group, where the rule of 27 December held 100,000. A refusal empties it (3.4). A1b
