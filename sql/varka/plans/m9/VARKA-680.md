@@ -273,13 +273,14 @@ and is assumed the same at 128 bits, where it was not measured. Wide decimals ha
   owns the 28 that read the session time zone; no row owns the other 191. Each has to be made
   faster or declined at two lanes, as `VarkaAdmission` does for other shapes.
 - `atan2(x, x2)` under `count` at 256 bits passes and should not: its best run takes 64 to
-  71 ns a row and its median about 1900, in each of three JVMs. A row is slow only by both (3.3), so the
-  gate hides a kernel that is fast once and slow most of the time.
-- 247 rows are unsettled. More JVMs will not settle them, since the band is the spread of the
-  readings and can only grow. The estimate has 240 of them gone with row 871.
+  71 ns a row and its median about 1900, in each of three JVMs. A row is slow only by both (3.3),
+  so the gate hides a kernel that is fast once and slow most of the time.
+- 247 rows are unsettled. Adding readings to a row cannot settle it, since the band is their
+  spread and only grows. Of the 227 that the scheduled run 53065351990 read again on the same commit,
+  121 came out slow, 24 passed and 82 stayed unsettled. The estimate has 240 of them gone with row 871.
 - Not measured: four casts whose values leave the type's range on both tables (`CAST(t AS TINYINT)`,
   `CAST(t AS SMALLINT)`, `CAST(ts AS INT)`, `CAST(ts AS SMALLINT)`), and at 256 bits
   `CAST(ts AS DOUBLE)` and `CAST(ts AS FLOAT)`, whose kernel hands every batch back.
 
-The predictions of 6.1: 1 failed, a shard took about 110 minutes; 2 failed, half the rows that run as
-a kernel at 256 bits were suspects; 3 failed, no predicate is slow; 4 holds, 6 of 1269 rows at most.
+The predictions of 6.1: 1 failed, a shard took about 110 minutes; 2 failed, half the rows that run
+as a kernel at 256 bits were suspects; 3 failed, no predicate is slow; 4 holds, 6 of 1269 rows at most.
