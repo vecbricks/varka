@@ -39,7 +39,8 @@ end cut as Spark cuts them; the algorithm was merged in vechrono first; and the 
    with no fraction and half with one of 1 or 3 digits at most, put into columns with nulls and with
    odd values of 1 to 299 bytes: 0 differences in the bytes, the offsets, and the zeros after the
    end. The planted faults were found: one zero too many cut, a point with no digit, bytes left
-   after the end (`results/text-pattern-check.txt`).
+   after the end. Both forms of 3.2 were run on all 1,000,000 fractions
+   (`results/text-pattern-check.txt`).
 7. **The library** has the clock's fields (`ClockFields`) and, after row 905, the digits of a date.
 
 ## 3. The design
@@ -69,8 +70,8 @@ the length:
   last digit that stays; 0 if the fraction is 0;
 - **in lanes**: `w |= w >>> 8`, then by 16, then by 32. Now every byte before the last digit is not
   0 either. `(w + 0x7F..7F) & 0x80..80` has one bit for each such byte, and they are added up by
-  three shifts and sums. C2 has `LZCNT` for lanes of longs only with AVX512CD, so the lanes do not
-  ask for it.
+  three shifts and sums. The count of leading zeros in lanes is one instruction with AVX512CD alone,
+  and C2 builds it from several without, so the lanes do not ask for it.
 
 `c` bytes up to the last digit are `c - 2` digits, so the text has `c - 1` bytes more than the whole
 second, with the point; none if `c` is 0. Then the bytes after the end are made 0, since words that

@@ -451,6 +451,8 @@ declined, in both directions.
 - **A pattern Spark refuses** is given to Spark, which raises its own error.
 - **`S` right after digits** is declined because a year may take more than four digits there, when
   the fraction has no fixed width. Row I settles it with a test on Spark, and may then accept it.
+- **A digit in the text between the fields** is declined when reading, for the same reason:
+  `yyyy'1'MM` (`VARKA-904.md` 3.1).
 - **Names are not computed.** `dayname`, `monthname`, `MMM` and `E` take three bytes from a table of
   12 or 7 entries, filled at planning by the JDK itself. So they are Spark's whatever the JDK's data
   says; a table whose entries are not of three ASCII bytes declines.

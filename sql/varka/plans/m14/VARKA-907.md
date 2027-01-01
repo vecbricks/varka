@@ -89,7 +89,7 @@ that the library does not take.
 
 ```java
 public final class TextPattern {          // of row 904; new here:
-  /** False for a pattern with a name, which can be written and not read. */
+  /** Of row 904; now false for a pattern with a name too. */
   public boolean reads();
   /** Writes up to 64 local times in microseconds; words[64 * k + i] is word k of text i, and every
       text has length() bytes. Returns a bit for each that was written: the years 0 to 9999. */
@@ -103,7 +103,7 @@ public final class TextPattern {          // of row 904; new here:
 
 - **The contract** is the formatter of `VARKA-904.md` 3.4 in `Locale.US`, used to write. For a year
   that is not in 0 to 9999 it writes more than four digits or a sign, and the row is reported.
-- `parse` of a pattern with a name throws an `IllegalStateException`.
+- `parse` of a pattern that does not read throws an `IllegalStateException`.
 - **The upper level**: `LocalDateTimeVector.format(byte[], int, int[], TextPattern)`.
 
 ### 3.4 Varka
@@ -209,11 +209,12 @@ In Varka:
 widths and Arm.
 
 **In Varka**: sections of `VarkaTextWriteBenchmark` (905c), by its rules. Arms: row path, `words`,
-`lanes`. The first six end in `toRdd().count()`.
+`lanes`. The first seven end in `toRdd().count()`.
 
 | section | odd rows |
 | :--- | :--- |
-| `date_format(ts, 'yyyy-MM')`, one year, `America/New_York` | 0, 1, 10% |
+| `date_format(ts, 'yyyy-MM')`, one year, `America/New_York` | 0 |
+| the same in `UTC` | 0, 1, 10% |
 | `date_format(d, 'MM/dd/yyyy')` | 0 |
 | `date_format(tsn, 'yyyy-MM-dd HH:mm:ss')` in `UTC` | 0, 100% |
 | `from_unixtime(l)` | 0 |
@@ -221,11 +222,12 @@ widths and Arm.
 | `dayname(d)` | 0 |
 | `SELECT date_format(ts, 'yyyy-MM'), count(*) .. GROUP BY 1`, with the text written and, by a test hook, with the writer's store and row 820's load run twice | 0 |
 
-An odd timestamp is one of the year 12026, in `UTC`, where no table of a zone ends. So the first
-section's 1 and 10% run in `UTC`. The last section needs part 820c; without it the query is timed
-over Spark's aggregate, and the share stays open.
+An odd timestamp is one of the year 12026. In `America/New_York` such a batch goes back, since the
+zone's table ends in 2100, so the sections with odd rows run in `UTC`. The last section needs part
+820c; without it the query is timed over Spark's aggregate, and the share stays open.
 
-**The rules**, for each width: those of `VARKA-905.md` 6, with the first section for rule 1. And:
+**The rules**, for each width: those of `VARKA-905.md` 6, with the first section for rule 1 at 0%
+and the second at 1%. And:
 
 - the stop of `PLAN.md` section 4, U: if the sections with a name do not "save" against the row
   path, part b is not merged. Since their pass runs for their patterns alone, they cost the others
@@ -249,7 +251,8 @@ over Spark's aggregate, and the share stays open.
    stand behind them. A JDK whose September is `Sept` makes the patterns with `MMM` decline, and
    never gives a wrong text.
 2. *Passes that grow with the pattern.* A pattern of six fields and three words has up to nine moves
-   and parts. The third section has such a pattern, and its `lanes` must still beat `words`.
+   and parts. The section `yyyy-MM-dd HH:mm:ss` has such a pattern, and its `lanes` must still beat
+   `words`.
 3. *One class for two directions.* A change for writing may slow the reading. 907a runs row 904's
    sections again, and a loss over 5% in two runs holds the merge back.
 

@@ -203,6 +203,12 @@ def kept(fraction):
     return c - 1 if c else 0
 
 
+def kept_plain(fraction):
+    """The same for one text, by the count of leading zero bits."""
+    c = 8 - (64 - fraction.bit_length() >> 3)
+    return c - 1 if c else 0
+
+
 DATE = Pattern("uuuu-MM-dd")
 STAMP = Pattern("uuuu-MM-dd HH:mm:ss.SSSSSS")
 TIME = Pattern("HH:mm:ss.SSSSSS")
@@ -409,6 +415,12 @@ def main():
         split(x * 0x0001000100010001) == (x // 10 | x % 10 << 8) * 0x0001000100010001
         for x in range(100)
     )
+    for f in range(1000000):
+        cut = ("%06d" % f).rstrip("0")
+        want = len(cut) + 1 if cut else 0
+        w = digits_of(f)[2]
+        assert kept(w) == want == kept_plain(w), f
+    print("length of a fraction, both forms: 1000000 fractions, differences 0")
     sys.exit(total != 0)
 
 

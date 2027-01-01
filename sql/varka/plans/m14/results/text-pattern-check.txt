@@ -12,6 +12,7 @@ cast uuuu-MM-dd                  500000 accepted  500000 differences 0
 cast uuuu-MM-dd HH:mm:ss.SSSSSS  500000 accepted  500000 differences 0
 cast HH:mm:ss.SSSSSS             500000 accepted  500000 differences 0
 patterns 10010, at most 7 moves in one
+length of a fraction, both forms: 1000000 fractions, differences 0
 
 # Planted faults, each on a copy of the script, 210 patterns: the parts that found it
 # length of the pattern cut to a byte    read by pattern 42
@@ -32,3 +33,4 @@ patterns 10010, at most 7 moves in one
 # year 10000 taken                       the assertion on the years that have digits
 # the day of the week off by one         write with names 7250
 # a digit's byte left under a name       write with names 10000
+# plain form of the cut one digit short  the assertion on the length, at the fraction 0

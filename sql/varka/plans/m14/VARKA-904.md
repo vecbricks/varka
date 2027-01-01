@@ -27,8 +27,8 @@ with Spark's answers in the modes they have; the algorithm was merged in vechron
    (`EX/datetimeExpressions.scala:3361`), `to_timestamp(s, p)` is `GetTimestamp` of the result's
    type (:3506). `unix_timestamp` and `to_unix_timestamp` are `UnixTime`, which divides the
    microseconds by a million (`ToTimestamp`, :2331). With no pattern they have a literal one,
-   `yyyy-MM-dd HH:mm:ss`. `to_time(s, p)` is an `Invoke` of `ToTimeParser` (`timeExpressions.scala:
-   81` and :131).
+   `yyyy-MM-dd HH:mm:ss`. `to_time(s, p)` is an `Invoke` of `ToTimeParser`
+   (`EX/timeExpressions.scala:81` and :131).
 2. **One formatter reads them all**, `Iso8601TimestampFormatter` (`UT/TimestampFormatter.scala`) or
    its twin for times. `DateTimeFormatterHelper.scala` builds it: `y` becomes `u`, unless a `G` is
    there; the style is strict; letters match in both cases; and **a run of `n` letters `S` reads 1
@@ -46,10 +46,10 @@ with Spark's answers in the modes they have; the algorithm was merged in vechron
 6. **A short way in Spark is not the same function.** `parseOptional` reads without resolving the
    fields, so it must not serve the patch.
 7. **The constants were tried in Python**: 10,010 patterns, 10 fixed and the rest drawn, with the
-   fields in any order, each there or not, and 100 texts for each, some with changed bytes, with
-   days and months past their ends, or 256 bytes too long: 0 differences in 1,001,000, and 397,214
-   accepted. One calculation ran them all, with at most 7 moves. Of 18 faults planted in the script
-   8 touch reading, and each was found (`results/text-pattern-check.txt`).
+   fields in any order, each there or not, no digit between them, and 100 texts for each, some with
+   changed bytes, with days and months past their ends, or 256 bytes too long: 0 differences in
+   1,001,000, and 397,214 accepted. One calculation ran them all, with at most 7 moves. Of 19 faults
+   planted in the script 8 touch reading, and each was found (`results/text-pattern-check.txt`).
 8. **The library has nothing of this.** Its experiment has two fixed layouts.
 
 ## 3. The design
@@ -57,18 +57,26 @@ with Spark's answers in the modes they have; the algorithm was merged in vechron
 ### 3.1 What is accepted
 
 The fields `yyyy` or `uuuu`, `MM`, `dd`, `HH`, `mm`, `ss`, and 1 to 6 letters `S`, each at most
-once, in any order; between them any ASCII text, quoted or not, that is no pattern letter; in all at
-most 32 bytes. A run of `S` has no digit field beside it. **A text is accepted** if it has exactly
-the pattern's length, a digit at each place of a field, the pattern's own bytes elsewhere, and a
-real date and time.
+once, in any order; between them ASCII text **without a digit**, in quotes or not, where `''` is one
+quote; in all at most 32 bytes. Without quotes a letter, `[`, `]`, `#`, `{` and `}` are not text but
+parts of the pattern's language, and decline. A run of `S` has no digit field beside it. **A text is
+accepted** if it has exactly the pattern's length, a digit at each place of a field, the pattern's
+own bytes elsewhere, and a real date and time.
 
 Declined when the query is planned, each with its reason: everything else of `PLAN.md` 3.7; a field
 written twice; 7 to 9 letters `S`; the policies `LEGACY` and `EXCEPTION`; a `to_time` with a field
 of a date.
 
-**Reading `yyyyMMddHHmmssSSS` stays Spark's.** The library takes the pattern, and Varka declines it.
-Since the run of `S` has no fixed width there, a year may take more than four digits. L1's tests ask
-the JDK, and if the answer is what 3.2 computes for every text, the limit goes.
+**Two patterns stay Spark's when they are read**, since a year of four letters may take more than
+four digits if more stand behind it. The kernel would then accept a text that Spark refuses:
+
+- `yyyyMMddHHmmssSSS`, where Spark's run of `S` has no fixed width;
+- a digit in the text between the fields, as in `yyyy'1'MM` or `yyyyMM'5'`. This is from the
+  formatter's documentation and was not run.
+
+`VarkaPatternFromTextSuite` asks Spark's formatter about both, with texts of the right length. If
+its answer is the kernel's for all of them, the limit may go. Both are plain to write (row 907), so
+the class of the library takes them, and `reads()` is false for the second.
 
 ### 3.2 From a pattern to constants
 
@@ -116,8 +124,10 @@ constants with one text at a time in plain longs.
 ```java
 /** A pattern of fields with fixed width, as constants. Not for use by two threads at once. */
 public final class TextPattern {
-  /** Empty for a pattern that has another field, or a field twice, or over 32 bytes. */
+    /** Empty for a pattern that has another field, or a field twice, or over 32 bytes. */
   public static Optional<TextPattern> of(String pattern, LocalDateTime defaults);
+  /** False for a pattern that can be written and not read: a digit in the text between fields. */
+  public boolean reads();
   public int length();
   public int words();
   /** Reads up to 64 texts: words[64 * k + i] is word k of text i. Returns a bit for each that was
@@ -146,10 +156,13 @@ String pattern`, after the change of `y`, and a target for each of `GetTimestamp
 zone, and `TIME`. Two functions with one pattern share an input.
 
 **The pattern proves itself when the query is planned.** The compiler writes twelve moments with
-Spark's own formatter in UTC and reads them with the plain form: the two years 0 and 9999, a 29
-February, a 31 December, midnight, one microsecond before it, and six more with different digits in
-every field. If one differs the cast declines with "the kernel does not read this pattern as Spark
-does". It is a second guard for a new JDK, and costs microseconds once a query.
+Spark's formatter for writing (`isParsing = false`, in UTC), and reads each text twice: with Spark's
+formatter for reading and with the plain form. The two values must be equal. The one for reading
+must not write them, as it may print a fraction with fewer digits than letters. The moments are: the
+two years 0 and 9999, a 29 February, a 31 December, midnight, one microsecond before it, and six
+more with different digits in every field. If one differs the cast declines with "the kernel does
+not read this pattern as Spark does". It is a second guard for a new JDK, and costs microseconds
+once a query.
 
 **The compiler** takes these shapes, and builds on row 900's:
 
@@ -237,7 +250,10 @@ In Varka:
   goes back, once, and the answer is right.
 - **`declined patterns`** (a): one of each kind of 3.1, with its reason in `EXPLAIN` and Spark's
   answer or error; and a pattern that Spark refuses.
-- **`the pattern proves itself`** (a): a pattern whose constants a test hook changes is declined.
+- **`the pattern proves itself`** (a): a pattern whose constants a test hook changes is declined,
+  and each pattern of section 6, one with `SSS` too, is not.
+- **`digits behind a year`** (a): `yyyy'1'MM`, `yyyyMM'5'` and `yyyyMMddHHmmssSSS` decline, and the
+  suite prints what Spark makes of `2024101`, `2024125` and a text of 17 digits.
 - **`to_unix_timestamp` before 1970 with a fraction** (b): `1969-12-31 23:59:59.5` in UTC is 0.
   *Fails if the division rounds down.*
 - **The proof**, `pattern_text.smt2`: a move gives the eight bytes at each distance from -7 to 31;

@@ -124,7 +124,9 @@ is a `FusedOutput` or a `KernelOutput`, which computes the value into a vector t
 `columnIndex` puts the texts after all kernels' columns. The entry is made in `classify`: a `Cast`
 of a `DATE` to `STRING` compiles its child, with the child's type as the output's, and wraps the
 spec. `CHAR(n)` and `VARCHAR(n)` decline, and so does a text that is the input of another expression
-(`PLAN.md` 1.2).
+(`PLAN.md` 1.2). The compiler's arm is in `VarkaTextCompiler`, row 898's class. The family
+`TEXT_WRITE("text output", "textWrite", ..)` in `VarkaFamily`, with its config, turns all texts as
+outputs off.
 
 **A bare column** as the child goes through the kernel as a `ColumnRef`, a copy of 4 bytes a row.
 The emitter can do that, and two suites have such roots. *Why not read the input's vector?* A
@@ -153,8 +155,9 @@ made.
 odd lengths, goes to the row path. If Spark's formatter throws, the batch goes there too, and Spark
 raises or not by itself.
 
-**The metric** `text rows by Spark` of row 898 counts the odd rows of both directions. Giving up is
-not needed: a date costs a compare when it is odd, and its text is what Spark pays as well.
+**The metric** `text rows by Spark`, which row 898 has too, counts the odd rows of both directions.
+Giving up is not needed: a date costs a compare when it is odd, and its text is what Spark pays as
+well.
 
 ### 3.5 The decision on item 66
 
@@ -180,15 +183,14 @@ No node is new. A kernel whose root is a bare `ColumnRef` is one load and one st
 | library: `LJ/WriteForms.java`, `WriteBenchmark.java`, a test of the forms, `bench/results` | 3.2 | L1 |
 | library: `L/DateText.java`, `VChrono.java`, `LocalDateVector.java`, `Faults.java`; tests; the five texts, `CHANGELOG.md`, `dev/mutants.txt` | 3.3 | L2 |
 | `CG/varka/TextColumnWriter.java`, `DateTextWriter.java`, `TextWriter.java`; `Offsets.java` if row 856 has not brought it | 3.1, 3.4 | a |
-| `CG/VarkaOutputSpec.java`, `PartialVarkaProjection.java`, `VarkaExpressionCompiler.java`, `VarkaTextCompiler.java` | 3.4, the plan | b |
+| `CG/VarkaOutputSpec.java`, `PartialVarkaProjection.java`, `VarkaExpressionCompiler.java`, `VarkaTextCompiler.java`, `VarkaFamily.java` | 3.4, the plan | b |
 | `EJ/VarkaTextOutput.java`, `VarkaKernelEvaluator.java`, `VarkaFusionReport.java`, `VarkaPartialDecline.java`, `VarkaExecMetrics.java`; `VarkaColumnarToRowExec.scala` | 3.4, the step | b |
 | `sql/varka/proofs/digits_out.smt2` and its line in the README there | section 5 | a |
 | `sql/core` tests: `VarkaTextWriteBenchmark`, results, the constant a width | section 6 | c |
 
-**Lists kept by hand**: as in `VARKA-899.md` 4, now with `string` over `DATE`; the family
-`TEXT_WRITE("text output", "textWrite", ..)` with its switch and the config's suites; and the tests
-that say a cast to `STRING` declines: `git grep -n "AS STRING" -- sql/core/src/test/java
-sql/catalyst/src/test/java`.
+**Lists kept by hand**: as in `VARKA-899.md` 4, now with `string` over `DATE`; for the family
+`VarkaFamilySwitchQuerySuite` and the config's suites; and the tests that say a cast to `STRING`
+declines: `git grep -n "AS STRING" -- sql/core/src/test/java sql/catalyst/src/test/java`.
 
 ## 5. Tests, and what each is for
 
@@ -279,6 +281,7 @@ on, for G4.
 
 L1 first; it needs nothing. L2 after 899's L1, whose `LocalDateVector` it uses. 905a after L2 and
 856a; 905b after 905a and after 896b, whose bar it needs; 905c last. Nothing here waits for row 898.
+What both need, `VarkaTextCompiler` and the metric, comes with the one that merges first, 30 lines.
 
 **Check again before you start:**
 
