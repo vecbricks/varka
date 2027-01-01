@@ -285,8 +285,8 @@ directory that none of its lists names; add to no list. New classes are annotate
 
   All seven were written out by hand with every one of their checks 2 to 5 and run by
   `dev/varka_prove.sh --solver both`, together with the rules of `VARKA-840.md` 3.4 and 3.5,
-  `VARKA-847.md` 3.5, `VARKA-849.md` 3.2 and `PLAN.md` 3.8. Each check that a plan names as `sat`
-  is, and each other one is `unsat`: `66 checks, holds` under Z3 5.1.0 and under cvc5 1.4.1.
+  `VARKA-847.md` 3.5, `VARKA-849.md` 3.2 and `m12/PLAN.md` 2.12. Each check that a plan names as
+  `sat` is, and each other one is `unsat`: `66 checks, holds` under Z3 5.1.0 and under cvc5 1.4.1.
 - **"a wrapped operand keeps its check"** (b): `context.range` of `a + b`, wrapping, with both
   operands guarded to 0 .. 2e9, is all ints; so is that of its negation. The same sum on the long
   lane has its interval, a long sum of two operands guarded to 0 .. 2^62 is `Unknown`, and a widened

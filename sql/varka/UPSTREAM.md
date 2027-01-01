@@ -223,3 +223,24 @@ the suite's name in backticks, the word case, and the case's whole name in doubl
 * **Pin.** None: only a time shows it.
 * **When upstream changes it.** Nothing turns red and nothing has to change. Do not put either call
   in a loop over lane groups until every JDK 25 in use has the intrinsic.
+
+## 12. Spark turns a comparison of `year` with a literal into a range of days (SPARK-62680)
+
+* **Upstream.** A new optimizer rule replaces `year(d) = 2021` by `d >= DATE'2021-01-01' AND d <
+  DATE'2022-01-01'`, and `<`, `<=`, `>`, `>=` likewise, in every operator, for years 1 to 9998. It
+  leaves `IN` with several years (SPARK-62689), `<=>` and `=` over a computed day.
+* **Version.** Merged on 1 January 2027 (commit `4b58c05715c`, apache/spark#61204). This repository
+  does not hold it yet: the next sync brings it.
+* **Issue.** https://issues.apache.org/jira/browse/SPARK-62680
+* **Varka depends on it** in tests, in two places that were found by reading:
+  * `VarkaFusedCountSuite` counts `year(d) = 2021` over day 3000000, so that the kernel declines and
+    the row path counts. The range holds for that day, so the kernel will answer and the case no
+    longer tests the row path. Give it a condition that Spark leaves, such as
+    `year(d) IN (2021, 2023)`, and check that the kernel declines.
+  * The six entries of `coverage.json` with a year against a literal are all `= 2021` over a column.
+    The coverage table compiles them without Spark's optimizer, so they keep their date split there,
+    while a session gets two compares. A gain or a loss on them in a gate is then not a user's.
+* **Pin.** None yet. The sync that brings the rule adds one, or says here why not.
+* **When upstream changes it.** At the sync, change the suite as above. When SPARK-62689 comes, `IN`
+  goes the same way: choose another condition for the suite, and shorten the list of forms that are
+  left in `sql/varka/plans/m12/PLAN.md` 2.12.

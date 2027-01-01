@@ -4,7 +4,7 @@
 `m10/SCOPE.md` item 174. The decisions in section 1 are fixed; this plan works inside them. No row
 starts, and no spike starts early, before milestones 9 and 10 close. The owner answered the
 questions of section 8 on 1 January 2027; decisions 11 to 17 say what the answers changed. Question
-14 came after that and is open.*
+14 came after that and was answered the same day.*
 
 The rows have letters, and since 28 December 2026 the numbers 827 (A) to 852 (Z); 876 (AA) and 877
 (AB) were added on 1 January 2027. Section 5 has both. Varka was read at master `255d642d054`, and
@@ -442,7 +442,7 @@ DataFusion, Halide, Cranelift, Herbie, ClickHouse, Polars, Velox, Trino, StarRoc
 
 | point | taken? |
 | :--- | :--- |
-| `year(d)` or `trunc(d, part)` against a literal as a range of days | Spark does it for `year` since SPARK-62680, which the next sync brings; question 14 asks about the rest, 3.8 |
+| `year(d)` or `trunc(d, part)` against a literal as a range of days | nothing is built here. Spark does it for `year` (SPARK-62680), and the next sync brings it; the rest is decided in milestone 12 (`m12/PLAN.md` 2.12) |
 | one heavy step above an `IF` | taken: `VARKA-840.md` 3.5, part 840c |
 | a bound that always holds goes | taken: `VARKA-847.md` 3.5, part 847c |
 | a comparison that two ranges decide as TRUE or FALSE | rejected: right only without nulls, and the graph does not know that a column is never null |
@@ -613,172 +613,6 @@ best code depends on the machine.
 
 The scalar kernel of the trial says nothing about replacing Catalyst's code generation, which the
 owner decides later.
-
-### 3.8 A comparison with a year, as a range of days (question 14; in no row yet)
-
-*New on 1 January 2027.* `year(d) = 2021` splits each day into year, month and day, about 30
-operations, and then compares. `d >= DATE'2021-01-01' AND d < DATE'2022-01-01'` says the same with
-two compares. DuckDB, DataFusion, Trino, ClickHouse and, since 1 January 2027, Spark rewrite it so.
-What follows is the design for the forms that Spark leaves. In Varka it would be a choice of the
-**compiler** and not a rule of the graph, for two reasons: it needs new literals, which the graph
-cannot make, and it changes which batches decline (below), which a rule may not (3.3). So it needs
-neither the graph nor the gate.
-
-**What Spark does** (SPARK-62680, apache/spark#61204, 4b58c05715c of 1 January 2027; not in this
-tree, it comes with the next sync). Its optimizer rule `UnwrapYearInBinaryComparison` **replaces**
-the comparison in the plan; it does not only add a filter for the data source. It runs in the
-operator optimization batches, just before `UnwrapCastInBinaryComparison`, on every expression of
-every operator: filters, outputs, `CASE WHEN`, join conditions, the `FILTER` of an aggregate. It has
-no option of its own.
-
-| | Spark's rule |
-| :--- | :--- |
-| comparisons | `=`, `<`, `<=`, `>`, `>=` with an INT literal on either side. `<>` is `NOT` of `=`, and an `IN` of one value becomes `=`, so both are covered |
-| DATE | yes: a column or a field of a struct; for the four inequalities also a computed day |
-| `TIMESTAMP_NTZ` | yes: the cast to a date goes too, and the bounds are timestamps |
-| `TIMESTAMP` | yes, unless the zone changes its offset within two days of 1 January of that year or the next |
-| nulls | NULL where `d` is NULL, as before; a NULL literal is not matched, and other rules fold it |
-| years | 1 to 9998. 9999 is left out because its upper bound, 1 January 10000, is written wrongly to JDBC sources |
-| left as it is | `IN` of two values or more (SPARK-62689), `<=>`, `=` over a computed day, which would be computed twice, timestamps of 7 to 9 digits under `=`, and `trunc`, `date_trunc`, `quarter`, `month` |
-
-**What the sync gives Varka without a line of its own.** A filter over an Arrow-cached table, an
-output and a `CASE WHEN` with `year(d) = 2021` reach the compiler as two compares, and the cache can
-skip whole batches by their bounds of `d`. That is from reading the code: nothing was run. Two
-things to do in the sync:
-
-- `VarkaFusedCountSuite` uses `year(d) = 2021` and day 3000000 to make a kernel decline. The range
-  answers that day, so the case needs another condition, such as `year(d) IN (2021, 2023)`.
-- The six entries of K3 with a year against a literal are all `= 2021` over a column. The coverage
-  table compiles them without Spark's optimizer, so they keep their date split there, while a
-  session no longer has it. A gain on them in the gate is then no gain for a user.
-
-**What is left for Varka**: `IN` of two or three years, until SPARK-62689; `<=>`; year 9999; `=`
-over a computed day, where a kernel computes the day once and so has no reason to refuse; and all of
-`trunc`. No entry of K3 has any of them. `quarter(d) = 2` and `month(d) = 3` are true in many
-separate ranges, one each year, so they have no form here. With the year beside them they would be
-one range, `year(d) = 2021 AND quarter(d) = 2`; that is not designed.
-
-**The forms.** `S(y)` is the first day of year `y`. `part` is WEEK, MONTH, QUARTER or YEAR. `NOT`
-and `<>` need no line of their own, and `y op year(d)` is read from the other side first:
-
-| | `year(d) op y` | `trunc(d, part) op c`, `c` the start of a part, `n` the next | the same, `c` no start; `n` the start after it |
-| :--- | :--- | :--- | :--- |
-| `=` | `d >= S(y) AND d < S(y+1)` | `d >= c AND d < n` | `d >= n AND d < c`, which is empty |
-| `<` | `d < S(y)` | `d < c` | `d < n` |
-| `<=` | `d < S(y+1)` | `d < n` | `d < n` |
-| `>` | `d >= S(y+1)` | `d >= n` | `d >= n` |
-| `>=` | `d >= S(y)` | `d >= c` | `d >= n` |
-| `<=>` | that of `=`, AND `d IS NOT NULL` | the same | the same |
-| `IN`, one to three literals, none of them NULL | an OR of the lines of `=` | the same | the same |
-
-- **Taken only if every literal qualifies**: a year of 1 to 9999, or a date `c` in those years. Any
-  other form stays as today: a NULL or a column in the `IN` list, for which the compiler declines
-  today and must go on so (`year(d) IN (2021, NULL)` is NULL and not false for a day of 2020); a
-  longer list; a format of `trunc` that is no literal or for which Spark gives NULL.
-- The bounds are slots like any literal (`VarkaNodeCompiler.intSlot`). Equal values share a slot, so
-  the empty range is written with `n` and `c`, two values as in the column beside it, and not as
-  `d >= c AND d < c`. So all years share one kernel, and so do a `c` that starts its part and one
-  that does not. In an `IN` two years in a row share a bound and make another shape than two years
-  apart. The OR is built of compares and not of the node `InRanges`, which keeps its bounds in the
-  shape.
-- Over `TIMESTAMP_NTZ` the bounds are the same days in microseconds, in long slots.
-
-**Why it is right.**
-
-- *Nulls.* Each compare is null where `d` is, so the whole is, under a `NOT` and in a column too.
-  The impossible `=` is an empty range and not FALSE, for that reason; DuckDB had it wrong
-  (16d5390a6e). `<=>` is never null, hence its second half.
-- *Errors under ANSI, `trunc`.* Spark raises where the start of the part would leave the int range,
-  so for a day in the first part of it (`DateTimeUtils.checkTruncDate`). No compare would show that.
-  So over a DATE the operand of the `trunc` form, **a column or a computed day, stands under a
-  `GuardedRange` in mode `FAIL` of 0001-01-01 to 9999-12-31**, `CONTRACT_MIN_DAYS` to
-  `CONTRACT_MAX_DAYS`, where no start can leave the range. Any other day sends the batch to the row
-  engine, which answers or raises as Spark does. Over a column this is the guard that a calendar
-  function puts there today. A computed day is compiled as an ordinary one and not under a calendar
-  function, so a shift by a column is a checked sum (`VarkaChronoCompiler.shiftedDay`), and the
-  guard stands on its result. The case to test is `trunc(date_add(d, k), 'MONTH') = c` with `d` =
-  1920-01-01, `k` = -2147465381: the sum fits, four days above the least int, and Spark raises for
-  its month. An NTZ needs no guard: its days are within 107 million of 1970, and no start leaves the
-  range.
-- *Errors under ANSI, `year`.* It never raises, so its form has no guard. What the day itself can
-  raise stays: `date_add(d, k)` is the checked sum here too.
-- *Far days.* The form of `year` holds for every int, so a day outside years 1 to 9999 is answered
-  and no longer declines its batch. That is the change of declines named above.
-- *Both ends.* The largest bound is the first day after the last part that `c` or `y` can name, 1
-  January 10000, or Monday 3 January 10000 for a week. Both fit.
-- *Time zones.* A DATE and an NTZ have none. **Not for `TIMESTAMP`**, which Spark's rule covers:
-  clocks go back across midnight (America/St_Johns, 7 November 2010, 00:01) and a day can be missing
-  (Pacific/Apia, 30 December 2011), so the order of instants is not that of local dates. Spark lost
-  rows so and repaired its cast with conditions on the zone (SPARK-63330).
-- *Nanoseconds.* **Not for timestamps of 7 to 9 digits**: they are two words, and a bound is a
-  compare of both. Right in principle, and no expression of `coverage.json` asks for it.
-- *Left out.* `month`, `quarter`, `dayofyear` and `weekofyear` start again each year, so they do not
-  rise. `extract(YEAROFWEEK)` does, with the Monday of its first ISO week as the bound, and no
-  expression of `coverage.json` compares it. `date_trunc` gives a timestamp of a zone: see above.
-
-**How it is proved.**
-
-1. The argument is: `F` never falls, and at the two bounds and the days before them it has the
-   values named. Then the lines of the table hold for every `d`. Generated as `date_preimage.smt2`;
-   tried by hand with the checks of `VARKA-838.md` 5: `unsat` under both solvers, and `sat` if `F`
-   may fall.
-2. That `F` never falls, and its values at the bounds, are shown by running Spark's own functions:
-   - `truncDate`, whose form is guarded to years 1 to 9999: every one of these days, at each of the
-     four levels, in `VarkaDatePreimageSuite`;
-   - `getYear`, whose form is used on any day: the same days in the suite, and **every int once**,
-     in the first section of the benchmark below, whose results file is committed. If one day fails,
-     the form of `year` gets the guard of `trunc`, and far days decline as today.
-
-   A run by hand of the `trunc` columns in Python, 342,670 compares with random literals and the
-   days around each bound, found no difference. For an NTZ the cast to a date rounds down, so it
-   never falls either.
-3. **`VarkaDatePreimageSuite`** (catalyst, Java) runs each line of the table with the option on and
-   off against `VarkaReference`: `d` null, each bound and one day beside it (one microsecond for an
-   NTZ), years 1 and 9999, and a far day, with the condition as an output and under `NOT`. It
-   asserts that the kernel of `year(d) IN (2021, 2023)` has no split, and that each form that is not
-   taken has today's key: a list with a NULL, with a column, with four years, with year 0. The case
-   of the hidden error must decline. *Planted*: FALSE in place of the empty range; `<=` for `<` at
-   the upper bound; the guard of a computed day left out.
-4. **`VarkaDifferentialSuite`** (`sql/core`) compares with Spark itself, as a filter and as a
-   column, in both ANSI modes, `year(d) IN (2021, NULL)` and the hidden error among them.
-
-**Measured by hand first.** Both sides can be written in SQL today, so the first step has no
-compiler code: `year(d) IN (2021, 2023)` against its two ranges, and `trunc(d, 'MONTH') = c` against
-its range, in the benchmark below, twice at 512 bits. A form whose range is not at most 0.90 of the
-time in both runs is dropped there. The range by hand has no guard, so for `trunc` it is a best
-case.
-
-**What it must gain.** `VarkaDatePreimageBenchmark` (`org.apache.spark.sql`, extends
-`VarkaBenchmarkBase`) times an option, `datePreimage`, off against on, twice at each width, on the
-machines and with the commands of `VARKA-840.md` 6:
-
-| pair | what | decides |
-| :--- | :--- | :--- |
-| 1 | `year(d) IN (2021, 2023)` | whether the form of `year` stays |
-| 2 | `year(d)` and `year(d) IN (2021, 2023)`; `trunc(d, 'MONTH') = c OR month(d) = 3` | where it is taken |
-| 3 | `trunc(d, 'MONTH') = c` | whether the form of `trunc` stays |
-
-**The rule.** A pair *gains* if on/off is at most 0.90 at 512 bits in both runs. It *loses* if at
-one width it is over 1.03 in both runs. These numbers are fixed here and wait for no other row; 3%
-is the least that section 4 allows for noise.
-
-- The form of `year` stays if pair 1 gains and loses nowhere. That of `trunc` stays if pair 3 does
-  the same. Each is decided by its own pair.
-- Pair 2 takes neither away. It has no form without a split, since another field of the same day is
-  read. If one of its two kernels loses, the forms are not taken in a kernel that reads a field of
-  the same day elsewhere, 40 lines more.
-
-*Prediction*: pair 1 takes 15% to 35% of its time at 512 bits, pair 3 20% to 40%; pair 2 stays
-within 3%.
-
-**What it costs**: one pull request of about 730 counted lines, no fewer than before Spark's rule,
-since an `IN` is made of the lines of `=`: the bounds, a class
-`VarkaDatePreimage`, 120; the three places of `VarkaConditionCompiler` (`compare`, `nullSafeEqual`,
-`inArm`) 100; the option by `ADDING_AN_OPTION.md` 50; the two suites 280; the benchmark 100; proof,
-lists and plan 80. Its default is on, so `emitted_bytes.json`, `golden_corpus.json`, `coverage.json`
-and `width_audit.json` are regenerated. Milestone 12 narrows a filter to a range of a column in the
-same way (`m12/PLAN.md` 2.4) and could call the same class; `year(d) = 2024` reaches it as a range
-from Spark.
 
 ## 4. The gate after part 4
 
@@ -1016,9 +850,9 @@ its queries for K4, and the aggregate's nodes, which are then kinds like the oth
 
 ## 8. Questions for the owner
 
-Each has the recommended answer first. **The owner answered questions 1 to 13 on 1 January 2027;
-question 14 is open.** The answer stands under each question. Where it is not (a), the options are
-left as they were written, and the answer says what changed.
+Each has the recommended answer first. **The owner answered them on 1 January 2027.** The answer
+stands under each question. Where it is not (a), the options are left as they were written, and the
+answer says what changed.
 
 **1. What does "no worse on compile time" mean at the gate?**
 - (a) *As N4 and N5*: the first run at most 10% longer, a repeated shape no slower, a new shape at
@@ -1171,34 +1005,13 @@ narrow lane of a base plus offsets are no exception: the choice there is of a co
 which row 839 has, and not of a value's.
 
 **14. Does Varka itself turn the comparisons with a year or a truncated date that Spark leaves into
-ranges of days?** New on 1 January 2027, from the reading of other engines; **open**. Asked again on
-the same day, after Spark merged SPARK-62680: its optimizer now does this for `year(d) = 2021` and
-the four inequalities, everywhere in a plan, and the next sync brings it. Section 3.8 says what it
-covers, what is left, and the design for that. It costs about 730 counted lines that no row has.
+ranges of days?** New on 1 January 2027, from the reading of other engines. Spark merged SPARK-62680
+on the same day: its optimizer does this for `year(d) = 2021` and the four inequalities, everywhere
+in a plan. The forms it leaves would cost about 730 counted lines.
+- (a) Measure by hand first, and build it here if it gains 10% at 512 bits.
+- (b) Decide in milestone 12, with the skipping of blocks.
+- (c) Never in Varka. This was the plan's recommendation.
 
-It is part of the old task VARKA-136 (`m10/SCOPE.md` item 39, `m5/PLAN.md` 2.71), which asked for
-more. What becomes of it:
-
-| VARKA-136 asked for | now |
-| :--- | :--- |
-| `year`, five comparisons | Spark does them |
-| `year`, `IS NOT DISTINCT FROM` and short `IN` lists | this question. Spark plans the `IN` (SPARK-62689) |
-| `trunc` of a date | this question; not in Spark |
-| `date_trunc` | not here: it gives a timestamp of a zone. It stays in the catalogue |
-| `unix_date` | nothing to do: it is the day itself, and its compare is one compare already |
-| the casts | Spark does those that keep order (`UnwrapCastInBinaryComparison`); the rest stay in the catalogue |
-| halving the domain for a function without an inverse | not needed for `year` and `trunc`. Milestone 12 plans it for block skipping |
-
-- (a) *Measure by hand first, and build it if it gains 10% at 512 bits.* Row 136 comes back for what
-  is left, and gets a plan file from 3.8. It waits for the close of milestones 9 and 10, as every
-  row here, and for no row of this milestone; best it is merged before part 845a, or else after the
-  last part of row G (833), which edits the same compiler. For: the measurement is cheap, and
-  `trunc` has no other way to a range. Against: it will probably gain, and then 730 lines serve
-  forms that no entry of K3 has, one of which Spark is about to take.
-- (b) In milestone 12, with the skipping of blocks. For: by then it is known what Spark did with
-  `IN`. Against: that milestone gets the common form from Spark already.
-- (c) **Recommended.** *Never in Varka.* The sync brings the common form, and SPARK-62689 the `IN`.
-  If `trunc` is wanted, it is better proposed to Spark as a rule beside `year`: there the data
-  source skips files by it too, which a kernel cannot do. For: no code, no option and no new
-  declines to keep. Against: until Spark has them, the forms that are left go on paying for the date
-  split.
+**Answer (1 January 2027): (b).** This milestone takes Spark's rule with the next sync and builds
+nothing for these forms: no row, part or line here is theirs. What Spark covers, what is left, the
+design and its test stand in `m12/PLAN.md` 2.12, and its question 15 is the open decision.
