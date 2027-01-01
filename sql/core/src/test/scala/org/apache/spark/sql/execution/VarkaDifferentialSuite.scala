@@ -1296,7 +1296,12 @@ class VarkaDifferentialSuite extends QueryTest with VarkaMaybeThrows with VarkaT
       val (nines, six) = (new java.math.BigDecimal("9" * 38), new java.math.BigDecimal(6))
       assert(s38.values.forall(_ == VarkaMaybeThrows.Answered(
         Seq(Row(nines, nines), Row(six, six)))), s38)
-      p38.values.foreach(assertFused)
+      // Three such terms are too deep a chain for two long lanes, where one order alone is left
+      // to Spark too. So the pair has to fuse wherever its first order does.
+      val (_, alone) = checkFourCells("SELECT a + b + c AS x FROM varka_cse_sum38")
+      p38.foreach { case (cell, plan) =>
+        if (find(alone(cell))(isVarkaNode(_)).isDefined) assertFused(plan)
+      }
       for (query <- Seq(
           "SELECT a + b + c AS x, CAST(a + b + c AS STRING) AS y FROM varka_cse_sum",
           "SELECT a + b + c AS x, CAST(A + B + C AS STRING) AS y FROM varka_cse_sum",
