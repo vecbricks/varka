@@ -848,6 +848,8 @@ private object VarkaCoverageDifferentialSuite {
    * `ltzy` is [[instantOf2021]] (VARKA-657), read in the session time zone by the zoned rows,
    * and `ntzy` is [[localTimeOf2021]], a local time that those rows turn into an instant, as
    * they do `dy`, [[dayOf2021]].
+   * `n7` to `n9b`, `z7` to `z9b` and `t9` are [[nanosColumns]] (VARKA-699): `ntzy` and `ltzy` with
+   * nanoseconds added by `l`, or by `l2` in `n9b` and `z9b`, null where either source is.
    * The 128-bit pair's columns (VARKA-359) are derived from both bigints, so their two words
    * both carry bits: `d38` and `d3810` from `l` and `l2`, `d38b` the other way round, null where
    * their first bigint is; `d19` is `l` plus a thirteenth of it, so that near the bigint's

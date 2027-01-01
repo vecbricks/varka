@@ -107,7 +107,8 @@ object VarkaSparkFuzz {
    * `timestamp_micros`, which reads no time zone (VARKA-656), and `ltzy` is the differential
    * suite's instant of 2021, for the rows that read one in the session time zone (VARKA-657), as
    * `ntzy` is its local time of 2021 and `dy` the day of it, for those that make an instant of
-   * one (VARKA-690). The
+   * one (VARKA-690). `n7` to `n9b`, `z7` to `z9b` and `t9` are its nanosecond columns, those two
+   * moved by `l` or `l2` nanoseconds, null where either source is (VARKA-699). The
    * floating columns are the differential suite's (VARKA-341),
    * each picked by the value of `l`, `l2`, `i` or `d2` modulo the lists' length. The narrow
    * columns `y1`, `y2` (TINYINT), `s1`, `s2` (SMALLINT) and the BOOLEAN `b`, `b2` are `VALUES`
