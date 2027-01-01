@@ -17,13 +17,14 @@ Where this section and a later one differ, this one is right.
    the addresses come from one object, and 5.1's last planted fault (another column at the site)
    cannot be written.
 2. **The site has two passes since row 688's part d:** over a column of longs and over one of
-   ints. The reader stands before the first alone. So `ToInstant` over a `TIMESTAMP_NTZ` and the
+   ints. In part a the reader stands before the first alone; part a2 puts it before both and counts
+   both (item 11). So `ToInstant` over a `TIMESTAMP_NTZ` and the
    computed operands over timestamp columns take the statistics with no code of their own, and
-   `VarkaColumnRange.passes()` counts passes over longs.
+   `VarkaColumnRange.passes()` counts, in part a, passes over longs.
 3. **4.6's "no program reads them today" is out of date for `DATE`:** `CAST(d AS TIMESTAMP)` (row
    690's part e) reads a `DATE` column by the pass over ints, also over the cache. Its bounds are
-   ints, so `ranged`, `of` and the site change together: part a2. **The cut line** of part a is the
-   two timestamp types. The row's Done-when holds for them now and for `DATE` with a2.
+   ints, so `ranged`, `of` and the site change together: part a2, built (item 11). **The cut line**
+   of part a is the two timestamp types.
 4. **The check asks that the range hold every live row, and not that the two be equal** (4.4). A
    range wider than the rows is exact by fact 13, and a check of equality would refuse a right
    answer, and would keep a test from serving a batch under a wide range in the matrix, where the
@@ -47,6 +48,17 @@ Where this section and a later one differ, this one is right.
    in `VarkaBatchArgRunnerSuite`, and one more batch in `VarkaZoneFillAllocationSuite`.
 10. **`UPSTREAM.md` has an entry (8):** a wrong answer now rests on the cache's bounds.
 
+11. **Part a2, on `varka-687a2-date-range`** (1 January 2027). `ranged` takes `DateType`; `of`
+    reads ints where the vector is a `DateDayVector`; `VarkaColumnRange.of` takes `wide`, whether
+    the column holds longs, and runs the pass of that width, so the site has one call and
+    `passes()` counts passes over ints too. The check under the sanitizer covers dates with them.
+    Two pins changed on purpose: the selection's case of `VarkaCachedRangeSuite`, which held `DATE`
+    to a plain vector, and the query's case, which now reads `CAST(d AS TIMESTAMP)` too. Row 688's
+    computed operands over a date column take its range with no code of their own. Not compiled
+    where it was built. Its planted faults: `of` reading a long for a date, a class cast that the
+    `DATE` case fails on; the site passing `true` for `wide`, which `CAST(d AS TIMESTAMP)` with the
+    ranges off fails on.
+
 **What can be wrong with a statistic, and the test that catches it.** `C` is
 `VarkaCachedRangeSuite`, `R` is `VarkaBatchArgRunnerSuite`.
 
@@ -57,7 +69,7 @@ Where this section and a later one differ, this one is right.
 | of a column with nulls | the bounds are of the live rows, whatever a null row holds | C "a column written from columnar batches carries each batch's own range" |
 | wider than the rows | more steps, or the batch declines; the rows are exact | R "a column that carries its range is filled from it, and one wider than the rows is exact" |
 | too narrow | a wrong answer: the task fails where the sanitizer is on | C "the check fails a range too narrow by one at either end, with an error no fallback catches" |
-| of other rows: another batch, column or count | plain where the counts differ, otherwise as too narrow | C "with prefetch each batch carries its own range", "the range follows its column through a selection, and only timestamps have one" |
+| of other rows: another batch, column or count | plain where the counts differ, otherwise as too narrow | C "with prefetch each batch carries its own range", "the range follows its column through a selection, and only timestamps and dates have one" |
 
 **Planted faults.** They replace 5.1's table. No JVM runs where this was built, so each was traced
 to the assertion that fails and none was run; the first run that can plants them.
@@ -499,7 +511,7 @@ is (`**Filed**` or `**Planned**`); part b's makes it `**Done**`. Every shell sta
 | Part | Title | Branch | Counted lines, estimate |
 |---|---|---|---:|
 | a | `[VARKA-687] Read a cached batch's timestamp range in place of the range pass` | `varka-687a-r` | 640 |
-| a2 | `[VARKA-687] Read a cached DATE column's range in place of the range pass` (section 0, item 3) | `varka-687a2-date` | 150 |
+| a2 | `[VARKA-687] Read a cached DATE column's range in place of the range pass` (section 0, item 3) | `varka-687a2-date-range` | 150 |
 | b | `[VARKA-687] Measure the cache's statistics against the pass` | `varka-687b-measure` | 280 |
 
 A ScalaTest run passes with `failed 0` and no `*** FAILED ***`; a JUnit class prints sbt's
@@ -866,4 +878,5 @@ anything on the shared laptop; push or open a pull request.
 builds a `VarkaRangedArrowColumnVector` for a `TIMESTAMP` or `TIMESTAMP_NTZ` column whose batch has
 bounds, and `VarkaBatchRanges` reads it through `VarkaColumnRange` in place of the pass, behind
 `spark.sql.codegen.varka.cachedRange.enabled` (default true). Section 0 has what differs from the
-sheet. Nothing was compiled or run where it was built. Left: part a2 (`DATE`) and part b.
+sheet. Nothing was compiled or run where it was built. Left: part b; part a2 (`DATE`) is on
+`varka-687a2-date-range` (section 0, item 11).

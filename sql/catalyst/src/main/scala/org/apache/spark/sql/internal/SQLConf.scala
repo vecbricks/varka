@@ -4036,11 +4036,11 @@ object SQLConf {
 
   val VARKA_CACHED_RANGE_ENABLED = buildConf("spark.sql.codegen.varka.cachedRange.enabled")
     .internal()
-    .doc("When true, a columnar scan of the Arrow cache attaches to each TIMESTAMP and" +
-      " TIMESTAMP_NTZ column vector the least and greatest value of the cached batch, from the" +
-      " batch's statistics, and a Varka kernel that needs a batch's range takes it from there." +
-      " When false, the scan hands plain column vectors and such a kernel's batch is read by a" +
-      " pass for its range.")
+    .doc("When true, a columnar scan of the Arrow cache attaches to each TIMESTAMP," +
+      " TIMESTAMP_NTZ and DATE column vector the least and greatest value of the cached batch," +
+      " from the batch's statistics, and a Varka kernel that needs a batch's range takes it from" +
+      " there. When false, the scan hands plain column vectors and such a kernel's batch is read" +
+      " by a pass for its range.")
     .version("5.0.0")
     // Chooses which of two sources gives a batch's range; nothing a view body resolves to.
     .withBindingPolicy(ConfigBindingPolicy.NOT_APPLICABLE)
