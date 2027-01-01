@@ -94,7 +94,7 @@ class VarkaNeverSlowerWarmupSuite extends QueryTest with VarkaSharedSessions {
       assert(!cold.rdd().isPresent, "uncompiled code is not to be timed")
       assert(cold.error().contains("has not ended"))
       val abandoned = lastOutcome()
-      assert(abandoned.isDefined && abandoned !== before, "its outcome is not the next row's")
+      assert(abandoned.isDefined && abandoned != before, "its outcome is not the next row's")
       VarkaNeverSlowerBenchmark.planWarmed(varkaSpark, difference, waitMillis)
       assert(lastOutcome() !== abandoned, "the kernel was not warmed again")
     }
