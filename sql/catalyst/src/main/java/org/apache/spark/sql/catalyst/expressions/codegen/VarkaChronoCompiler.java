@@ -1106,7 +1106,7 @@ final class VarkaChronoCompiler {
    * timestamp and the expression leaves the date lane ({@code TimestampAddInterval}, milestone
    * 5).
    */
-  private static Optional<BoundReference> dayIntervalOffset(Expression e) {
+  static Optional<BoundReference> dayIntervalOffset(Expression e) {
     if (e instanceof ExtractANSIIntervalDays x && x.child() instanceof Cast c
         && c.child() instanceof BoundReference br
         && c.dataType() instanceof DayTimeIntervalType t

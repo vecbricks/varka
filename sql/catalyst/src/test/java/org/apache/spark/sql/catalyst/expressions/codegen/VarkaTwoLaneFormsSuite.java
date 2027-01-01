@@ -42,6 +42,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaKernelPlan;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaSqlResolve;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaSuite;
+import org.apache.spark.sql.internal.SQLConf;
 import org.apache.spark.sql.types.DataTypes;
 import org.apache.spark.sql.types.DayTimeIntervalType;
 import org.apache.spark.sql.types.TimeType;
@@ -144,6 +145,7 @@ public final class VarkaTwoLaneFormsSuite {
       "try_cast(dt AS TINYINT)", "try_cast(dt AS INT)", "CAST(dtd AS INT)",
       "CAST(i AS INTERVAL HOUR)", "CAST(s1 AS INTERVAL DAY)", "CAST(i AS INTERVAL YEAR)",
       "date_add(d, 3)", "date_add(d, i)", "date_add(d, hour(t))",
+      "xxhash64(d + CAST(i AS INTERVAL DAY))",
       "datediff(ntz, d)", "hour(t)", "minute(t)", "second(t)", "minute(t) + 1", "hour(ntz) + 1",
       "time_to_micros(t)", "time_to_millis(t)", "CAST(t AS INT)", "CAST(t AS BIGINT)",
       "t - t2", "time_trunc('MINUTE', t)", "CAST(ntz AS TIME(6))",
@@ -168,7 +170,14 @@ public final class VarkaTwoLaneFormsSuite {
   }
 
   private static List<String> reasons(String sql, int avx, boolean twoLanes) {
-    return reasons(VarkaSqlResolve.parse(sql, COLUMNS), level(avx), twoLanes);
+    return reasons(parse(sql, true), level(avx), twoLanes);
+  }
+
+  /** {@code sql} resolved under the ANSI mode {@code ansi}, whatever the run's default is. */
+  private static Expression parse(String sql, boolean ansi) {
+    SQLConf conf = SQLConf.get().clone();
+    conf.setConfString(SQLConf.ANSI_ENABLED().key(), Boolean.toString(ansi));
+    return SQLConf.withExistingConf(conf, () -> VarkaSqlResolve.parse(sql, COLUMNS));
   }
 
   /** Emit level {@code avx}, with chains long enough for every form at two lanes too. */
@@ -187,7 +196,7 @@ public final class VarkaTwoLaneFormsSuite {
     var sink = new DeclineSink(COLUMNS, level(2), new VarkaAdmission(Set.of(), true));
     TIMED.forEach((form, expressions) -> {
       for (String sql : expressions) {
-        Expression e = VarkaSqlResolve.bind(VarkaSqlResolve.parse(sql, COLUMNS), COLUMNS);
+        Expression e = VarkaSqlResolve.bind(parse(sql, true), COLUMNS);
         assertEquals(
             Set.of(form), VarkaTwoLaneForms.formsOf(e, sql.startsWith("timestampdiff"), sink), sql);
       }
@@ -223,13 +232,23 @@ public final class VarkaTwoLaneFormsSuite {
   }
 
   @Test
+  @DisplayName("the forms whose guard is ANSI's keep their kernels under LEGACY, which has none")
+  void legacy() {
+    for (Form form : List.of(Form.HOUR_OF_TIME_PLUS, Form.MILLIS_OF_TIME_AS_INT,
+        Form.DATE_ADD_BIGINT, Form.DATE_SUB_BIGINT)) {
+      String sql = TIMED.get(form).getFirst();
+      assertEquals(List.of(), reasons(parse(sql, false), level(2), true), sql);
+    }
+  }
+
+  @Test
   @DisplayName("timestampdiff from a literal fuses in a zone of one offset, where no run timed it")
   void zoneOfOneOffset() {
     for (String zone : List.of("UTC", "+01:00", "America/Los_Angeles")) {
       for (Form form : List.of(Form.HOURS_FROM_A_LITERAL, Form.MONTHS_FROM_A_LITERAL,
           Form.QUARTERS_FROM_A_LITERAL, Form.YEARS_FROM_A_LITERAL)) {
         String sql = TIMED.get(form).getFirst();
-        var d = (TimestampDiff) VarkaSqlResolve.parse(sql, COLUMNS);
+        var d = (TimestampDiff) parse(sql, true);
         var in = new TimestampDiff(
             d.unit(), d.startTimestamp(), d.endTimestamp(), Option.apply(zone));
         assertEquals(zone.startsWith("America")

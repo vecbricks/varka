@@ -257,12 +257,18 @@ public final class VarkaTwoLaneDefault128Suite {
     String zone = SQLConf.SESSION_LOCAL_TIMEZONE().key();
     Option<String> varkaWas = varka.conf().getOption(zone);
     Option<String> offWas = off.conf().getOption(zone);
+    // Four of the forms have their guard under ANSI alone.
+    String ansi = SQLConf.ANSI_ENABLED().key();
+    Option<String> varkaAnsiWas = varka.conf().getOption(ansi);
+    Option<String> offAnsiWas = off.conf().getOption(ansi);
     // Four forms a query, and four sums that fuse, so that the rule that leaves a residual-heavy
     // projection to Spark keeps the node (VARKA-613).
     int together = 4;
     try {
       varka.conf().set(zone, "America/Los_Angeles");
       off.conf().set(zone, "America/Los_Angeles");
+      varka.conf().set(ansi, "true");
+      off.conf().set(ansi, "true");
       for (String view : List.of("two_lane_forms", "two_lane_forms_nulls")) {
         for (int first = 0; first < forms.size(); first += together) {
           List<String> entries = new ArrayList<>(
@@ -300,6 +306,8 @@ public final class VarkaTwoLaneDefault128Suite {
     } finally {
       putBack(varka, zone, varkaWas);
       putBack(off, zone, offWas);
+      putBack(varka, ansi, varkaAnsiWas);
+      putBack(off, ansi, offAnsiWas);
     }
   }
 

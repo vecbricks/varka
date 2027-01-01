@@ -114,7 +114,8 @@ final class VarkaTwoLaneForms {
     DATE_ADD_BIGINT((e, _) -> e instanceof DateAdd a && narrowsBigint(a.days())),
     DATE_SUB_BIGINT((e, _) -> e instanceof DateSub s && narrowsBigint(s.days())),
     DATE_PLUS_DAYS_OF_DT((e, _) -> e instanceof DateAdd a
-        && a.days() instanceof ExtractANSIIntervalDays),
+        && a.days() instanceof ExtractANSIIntervalDays days
+        && VarkaChronoCompiler.dayIntervalOffset(days).isEmpty()),
     NTZ_MINUS_YM((e, _) -> e instanceof TimestampAddYMInterval a
         && VarkaTypes.isNtz(a.timestamp().dataType())
         && a.interval() instanceof UnaryMinus),
@@ -205,8 +206,21 @@ final class VarkaTwoLaneForms {
         found.add(form);
       }
     }
-    return CollectionConverters.asJava(e.children()).stream()
-        .allMatch(child -> collect(child, zoned, sink, found));
+    return operands(e).stream().allMatch(child -> collect(child, zoned, sink, found));
+  }
+
+  /**
+   * The children of {@code e}, less the days of a date sum that the kernel reads as a bare
+   * {@code INT} column, {@code d + CAST(i AS INTERVAL DAY)}: that cast has no long lane.
+   */
+  private static List<Expression> operands(Expression e) {
+    return switch (e) {
+      case DateAdd a when VarkaChronoCompiler.dayIntervalOffset(a.days()).isPresent() ->
+          List.of(a.startDate());
+      case DateSub s when VarkaChronoCompiler.dayIntervalOffset(s.days()).isPresent() ->
+          List.of(s.startDate());
+      default -> CollectionConverters.asJava(e.children());
+    };
   }
 
   /** Whether {@code e} costs Spark's row path more than the masks cost a kernel. */
@@ -247,8 +261,10 @@ final class VarkaTwoLaneForms {
         && VarkaNodeCompiler.overflowOf(c.evalMode()) != Overflow.NULL;
   }
 
+  /** Under LEGACY the cast wraps, with no guard. */
   private static boolean narrowsBigint(Expression days) {
-    return days instanceof Cast c && DataTypes.LongType.equals(c.child().dataType());
+    return days instanceof Cast c && raises(c.evalMode())
+        && DataTypes.LongType.equals(c.child().dataType());
   }
 
   /**
