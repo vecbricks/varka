@@ -312,7 +312,7 @@ public final class VarkaOperandRange {
         case CLOCK -> {
           if (!isEmpty(top - 1)) {
             lo[top - 1] = 0;
-            hi[top - 1] = a - 1;
+            hi[top - 1] = a - 1L;
           }
         }
       }
