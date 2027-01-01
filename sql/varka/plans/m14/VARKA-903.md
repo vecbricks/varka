@@ -191,6 +191,7 @@ No emitted node is new.
 | library: `src/jmh` `ParseNumberBenchmark`, `bench/results` | section 6 | L2 |
 | `CG/varka/VarkaDecimalReciprocals.java`, `VarkaProofFiles.java`; `sql/varka/proofs/decimal_to_floating.smt2`, `double_text.smt2` and their lines in the README there | section 5 | a |
 | `CG/varka/DoubleTextLanes.java`, `ExactRounding.java`, `TextLanes.java`, `TextPatches.java`, `CG/VarkaTextCompiler.java` | 3.3 | b |
+| `sql/catalyst/src/test/java/.../codegen/varka/VarkaTextNeighboursSuite.java`, which 909b made | the targets `DOUBLE` and `FLOAT` (`VARKA-909.md` 3.2), 10 lines | b |
 | `sql/core` tests: sections of `VarkaTextCastBenchmark`, results, the constants a width | section 6 | c |
 
 **Lists kept by hand**: as in `VARKA-899.md` 4, with `double` and `float` over `STRING`.
@@ -307,8 +308,8 @@ is short, this is the second row to be cut (`PLAN.md` section 5).
 | :--- | :--- | ---: |
 | L1 | `[VECHRONO-<issue>] Round a decimal to the nearest double or float`: the exact arm after 366's plain form, its table, the quotient one at a time, tests, faults | 500 |
 | L2 | `[VECHRONO-<issue>] Read doubles and floats from text, eight at once`: the vector methods, the arrays, mutants, benchmark and results | 450 |
-| 903a | `[VARKA-903] Prove that a decimal is rounded right to a double`, branch `varka-903a-proof`: 110 of the table, 60 of its test, 90 of row 366's checks, 110 of `double_text.smt2`'s, 40 of README and solver times; the rendered files are generated | 400 |
-| 903b | `[VARKA-903] Cast text to doubles and floats in a kernel`, branch `varka-903b-doubles`: 280 of code, 370 of tests | 650 |
+| 903a | `[VARKA-903] Prove that a decimal is rounded right to a double`, branch `varka-903a-proof`: 110 of the table, 60 of its test, 90 of row 366's checks, 110 of `double_text.smt2`'s, 30 of README and solver times; the rendered files are generated | 400 |
+| 903b | `[VARKA-903] Cast text to doubles and floats in a kernel`, branch `varka-903b-doubles`: 280 of code, 380 of tests | 660 |
 | 903c | `[VARKA-903] Choose how each machine reads doubles`, branch `varka-903c-forms`: the sections, the runs, the constants, section 9 | 300 |
 | L3 | `[VECHRONO-<issue>] Read doubles with an exponent`: 3.4 in both forms, tests, faults, results | 220 |
 | 903d | `[VARKA-903] Cast texts with an exponent to doubles in a kernel`, branch `varka-903d-exponent`: 90 of code, 110 of tests, 30 of the section | 230 |

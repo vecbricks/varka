@@ -157,8 +157,8 @@ odd lengths, goes to the row path. If Spark's formatter throws, the batch goes t
 raises or not by itself.
 
 **The metric** `text rows by Spark`, which row 898 has too, counts the odd rows of both directions.
-Giving up is not needed: a date costs a compare when it is odd, and its text is what Spark pays as
-well.
+No giving up is planned: a date costs a compare when it is odd, and its text is what Spark pays as
+well. Rule 1 of section 6 holds that against the clock.
 
 ### 3.5 The decision on item 66
 
@@ -250,11 +250,10 @@ on, for G4.
 **The rules**, for each width:
 
 1. the step is on if the first section "is faster" than the row path at 0% and 1% and "loses" at
-   none. Otherwise the cast declines at that width, and the plan says so;
+   none of its four shares, 100% among them, as G5 asks. Otherwise the cast declines at that width,
+   and the plan says so;
 2. the bar of G4 at 512 bits. A miss does not hold the merge of this row back. **It ends rows 906
-   and 907**, and the lead gets the numbers;
-3. what 100% odd rows cost is written in section 9, and decides nothing: a column of dates outside
-   the years 0 to 9999 is very rare.
+   and 907**, and the lead gets the numbers.
 
 ### 6.1 Predictions, registered before the run
 
@@ -294,8 +293,8 @@ What both need, `VarkaTextCompiler` and the metric, comes with the one that merg
 - `VARKA-820.md` and 898d: what each asks of a `VarCharVector`: its count of rows, its last set row;
 - `computeFused`, `classify` and the readers of `VarkaOutputSpec`: milestones 10 and 11 give the
   aggregate a kernel for its arguments, and that may be one more reader;
-- `VARKA-899.md` section 9: whether the library has `LocalDateVector`. If not, the upper level is a
-  static method over arrays.
+- `VARKA-899.md` section 9: `LocalDateVector` as it was merged. Without it L2 waits, as 899's L1
+  does, and makes no type of its own.
 
 | part | title | lines |
 | :--- | :--- | ---: |

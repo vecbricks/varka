@@ -155,6 +155,7 @@ No emitted node is new.
 | library: `src/jmh` `ParseNumberBenchmark`, `bench/results` | section 6 | L2 |
 | `CG/varka/LongTextLanes.java`, `TextLanes.java`, `TextPatches.java`, `VarkaTextCast.java`, `CG/VarkaTextCompiler.java` | 3.3 | a |
 | `CG/varka/BooleanTextLanes.java` and the same three | 3.3 | b |
+| `sql/catalyst/src/test/java/.../codegen/varka/VarkaTextNeighboursSuite.java`, which 909b made | the five types in a, `BOOLEAN` in b (`VARKA-909.md` 3.2), 10 lines each | a, b |
 | `sql/varka/proofs/digits_text.smt2` and its line in the README there | section 5 | a |
 | `sql/core` tests: sections of `VarkaTextCastBenchmark`, results, the constants a width | section 6 | c |
 
@@ -271,8 +272,8 @@ verdict of 898f; 901b for 901a; 901c last.
 | :--- | :--- | ---: |
 | L1 | `[VECHRONO-<issue>] Read whole numbers from text, one at a time`: the package, its texts, the plain form, the arrays, tests, faults | 520 |
 | L2 | `[VECHRONO-<issue>] Read eight whole numbers at once`: three forms by words, mutants, benchmark and results | 400 |
-| 901a | `[VARKA-901] Cast text to whole numbers in a kernel`, branch `varka-901a-integers`: 250 of code, 400 of tests, 50 of the proof | 700 |
-| 901b | `[VARKA-901] Cast text to booleans in a kernel`, branch `varka-901b-booleans`: 120 of code, 200 of tests | 320 |
+| 901a | `[VARKA-901] Cast text to whole numbers in a kernel`, branch `varka-901a-integers`: 250 of code, 410 of tests, 50 of the proof | 710 |
+| 901b | `[VARKA-901] Cast text to booleans in a kernel`, branch `varka-901b-booleans`: 120 of code, 210 of tests | 330 |
 | 901c | `[VARKA-901] Choose how each machine reads whole numbers`, branch `varka-901c-forms`: the sections, the runs, the constants, section 9 | 250 |
 
 Commands: `build/sbt 'catalyst/testOnly *TextLanes*'`, then `build/sbt 'sql/testOnly

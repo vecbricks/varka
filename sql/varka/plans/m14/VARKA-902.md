@@ -153,6 +153,7 @@ No emitted node is new. A cast that feeds decimal arithmetic saves that kernel t
 |---|---|---|
 | library: `LN/DecimalText.java`, `LN/VNumbers.java`, `README.md`, `CHANGELOG.md`; `DecimalTextTest`, faults, `dev/mutants.txt`; `src/jmh` `ParseNumberBenchmark`, `bench/results` | 3.3 | L |
 | `CG/varka/DecimalTextLanes.java`, `TextLanes.java`, `TextPatches.java`, `VarkaTextCast.java`, `CG/VarkaTextCompiler.java`, `CG/VarkaDecimalCompiler.java` | 3.4 | a |
+| `sql/catalyst/src/test/java/.../codegen/varka/VarkaTextNeighboursSuite.java`, which 909b made | the target `DECIMAL` and its real texts (`VARKA-909.md` 3.2), 10 lines | a |
 | `sql/varka/proofs/decimal_text.smt2` and its line in the README there | section 5 | a |
 | `sql/core` tests: sections of `VarkaTextCastBenchmark`, results, the constants a width | section 6 | b |
 
@@ -226,8 +227,8 @@ first section loses under 0.03 by it.
 2. At 512 bits the query "is faster" by more than for integers, since Spark makes a string, a
    `BigDecimal` and a `Decimal` for each row.
 3. The section of 18 digits gains the most: the JDK's `BigDecimal` alone takes 15 ns for a short
-   text and 95 for 17 digits (FastDoubleParser's benchmark, JDK 19). If a run has no such section,
-   this is not judged.
+   text and 95 for 17 digits (FastDoubleParser's benchmark, JDK 19, Intel i7-8700B). If a run has no
+   such section, this is not judged.
 4. The rounding costs 1 to 3 ns a row at 512 bits, and more at 256, where a long becomes a double by
    several steps. Row 903 needs the same step.
 5. At 256 bits `LANES` and `WORDS` are within 1.2 times; at 128 `WORDS` is chosen.
@@ -259,7 +260,7 @@ L after row 901's L2; 902a after 901a and L; 902b last.
 | part | title | lines |
 | :--- | :--- | ---: |
 | L | `[VECHRONO-<issue>] Read decimals of up to 18 digits from text`: both forms, the rounding, tests, faults, benchmark and results | 620 |
-| 902a | `[VARKA-902] Cast text to decimals in a kernel`, branch `varka-902a-decimals`: 250 of code, 360 of tests, 60 of the proof | 670 |
+| 902a | `[VARKA-902] Cast text to decimals in a kernel`, branch `varka-902a-decimals`: 250 of code, 370 of tests, 60 of the proof | 680 |
 | 902b | `[VARKA-902] Choose how each machine reads decimals`, branch `varka-902b-forms`: the sections, the runs, the constants, section 9 | 250 |
 
 Commands: `build/sbt 'catalyst/testOnly *TextLanes*'`, then `build/sbt 'sql/testOnly

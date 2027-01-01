@@ -90,9 +90,10 @@ public static final long REPORTED = Long.MIN_VALUE;
 int)`, for machines where it wins, and as the twin in the tests.
 
 **The upper level is `LocalDateVector`.** The library names its types after those of `java.time`
-whose values they hold, and a parsed date is a `LocalDate`. The type is being built now, on the
-library's branch `local-date-vector`, which had no commit of its own when this was written. L1 adds
-the two parsers. What they need of it is this, and its own names win where they differ:
+whose values they hold, and a parsed date is a `LocalDate`. The type is built on the library's
+branch `local-date-vector` (commit `a615378`, `[VECHRONO-150]`), which was not merged when this was
+written. L1 adds the two parsers. What they need of it is this, and its own names win where they
+differ:
 
 ```java
 /** Rows of LocalDate: an epoch day a row, and a bit a row that has one. */
@@ -100,13 +101,18 @@ public final class LocalDateVector {
   public static LocalDateVector wrap(long[] epochDay, long[] valid);
   /** Reads rows texts; a reported row is one with no value. Nothing throws for a text. */
   public static LocalDateVector parse(byte[] bytes, int[] offsets, int rows);
-  /** The same into this object's arrays, with no allocation. Returns the count of reported rows. */
+  /** The same into this object's arrays. Returns the count of reported rows. */
   public int parseFrom(byte[] bytes, int[] offsets, int rows);
   public int length();
   public long[] epochDayArray();
-  public long[] validArray();
+  public long[] validArray();          // null while every row has a value
 }
 ```
+
+The class makes its bitmap only when a row has no value. So `parseFrom` makes one at the first
+reported row and keeps it for the next calls: at most one allocation an object. Other methods of the
+class write into a last argument, `result`; if the review wants that form, `parse(bytes, offsets,
+rows, result)` takes the place of `parseFrom`.
 
 If the branch is not merged when L1 starts, L1 waits for it and makes no type of its own.
 

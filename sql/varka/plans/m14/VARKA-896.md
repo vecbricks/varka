@@ -126,7 +126,8 @@ table a CPU:
 A person may raise a bar in the table with a reason beside it, never lower it. The table is
 `results/text-shares.md` in this folder, made by the script; the raised bars are a file it reads,
 `results/text-bars.tsv`. That file marks the five wider entries "no bar". The ten times of `sx17`
-are from FastDoubleParser's benchmark of the JDK 16: about 19 ns for `10.1` and 175 for 17 digits
+are from FastDoubleParser's benchmark of the JDK's own parser, on an Intel i7-8700B with a JDK of 16
+or so (the file's header names two): about 19 ns for `10.1` and 175 for 17 digits
 (`JmhDoubleEmpirical.java:38` and :42).
 
 ### 3.4 What is deliberately unchanged
