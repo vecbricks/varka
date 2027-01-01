@@ -141,8 +141,8 @@ request that applies 6.1, writes `VARKA-657.md` 9 and closes the row.
 
 ## 9. Outcome
 
-*Open. Read on 1 January 2027 are the runs of 6.2 that had finished. Owed are G7, the grain's gate,
-the surface, and the second runs named below.*
+*Open. Read on 1 January 2027 are the runs of 6.2 that had finished. Owed are the second run of G7
+and of the grain's gate, the first of the cast to `DATE`, and the surface.*
 
 ### 9.1 The choices, by the rules of 6.1
 
@@ -151,10 +151,10 @@ the surface, and the second runs named below.*
 | the step's mask | x86 at 256 bits and Arm: no mask loses. x86 at 128 bits: it wins again | final |
 | the indices of a gather | `MAP` stays (`VARKA-686.md` 11, part f) | final |
 | the step's form | `BLEND` stays (`VARKA-682.md` 11) | final; the EPYC 9V45 at 512 bits says only whether the owner is asked for a default by width |
-| where the table starts | it takes over from no steps, at no width | final: one failing run settles a rule that asks for every run. The second runs at 512 and 256 bits, 53116979100 and 53116985618, are still owed by 6.2 |
+| where the table starts | it takes over from no steps, at no width | final: two runs at each of 512 and 256 bits, and two on Arm |
 | a node's place at 128 bits on x86 | unchanged | row 689 |
-| the grain | not read | `VarkaTimestampFieldsBaselineBenchmark` on an EPYC 7763, twice |
-| G7 | not read | the same, and its Casts sibling. Run 53084777882 has done the first and has the second queued; one more of each is owed |
+| the grain | shut in the first run: 1.03, where 1.10 opens it (9.4) | the second run of `VarkaTimestampFieldsBaselineBenchmark` on an EPYC 7763 |
+| G7 | `hour(ts)` meets it in the first run, 7.6 times the row path where 5 is asked (9.4) | the same second run, and both runs of its Casts sibling for `CAST(ts AS DATE)` |
 
 No default moves, and no rule here asks for code.
 
@@ -169,17 +169,22 @@ The table's median over the steps', `VarkaZoneRuleBenchmark`. Every row of every
 | | 8 steps | 1.858 | 2.097 | 1.496 | 1.005 |
 | 256, EPYC 9V45, 53116151500 | 2 steps | 7.807 | 7.988 | 8.077 | 4.735 |
 | | 8 steps | 2.186 | 2.050 | 2.249 | 1.081 |
+| 512, EPYC 9V45, 53116979100 | 2 steps | 7.746 | 7.333 | 12.031 | 6.274 |
+| | 8 steps | 2.936 | 2.991 | 3.315 | 1.537 |
+| 256, EPYC 9V74, 53116985618 | 2 steps | 7.543 | 7.716 | 9.188 | 5.311 |
+| | 8 steps | 2.017 | 2.113 | 2.735 | 1.163 |
 | 128, Neoverse N2, 53116159889 | 2 steps | 4.611 | 4.737 | 4.992 | 4.582 |
 | | 8 steps | 1.056 | 1.076 | 1.569 | 1.517 |
 | 128, Neoverse V3, 53116992286 | 2 steps | 4.496 | 4.767 | 4.774 | 3.517 |
 | | 8 steps | 1.514 | 1.592 | 1.594 | 1.109 |
 
-The bound is 0.90 for every node in every run, and the least of the 32 is 1.005. So there is no win
+The bound is 0.90 for every node in every run, and the least of the 48 is 1.005. So there is no win
 of one node to record either. `VarkaZoneTableBenchmark` on an EPYC 7763 at 256 bits says the same of
 `ToLocal`: 5.18 and 1.91 (`VARKA-686.md` 11).
 
-The files are `VarkaZoneRuleBenchmark-jdk25-runner-*` in `sql/catalyst/benchmarks/`. The Neoverse
-V3's run is at `aec358b79c6` and the others are at `7ce4e0dafcf`.
+The files are `VarkaZoneRuleBenchmark-jdk25-runner-*` in `sql/catalyst/benchmarks/`. Runs
+53116979100 and 53116985618 are at `9defec16f0e`, the Neoverse V3's at `aec358b79c6`, and the others
+at `7ce4e0dafcf`; no emitter of a zone kernel changed between them.
 
 ### 9.3 The step's mask
 
@@ -190,15 +195,35 @@ V3's run is at `aec358b79c6` and the others are at `7ce4e0dafcf`.
 | x86, 256 bits | EPYC 7763, 53116701764 | 1.859 | 2.370 |
 | x86, 256 bits | EPYC 9V45, 53116724725 | 1.511 | 1.348 |
 | x86, 128 bits | Xeon 8573C, 53116107936 | 0.020 | 0.025 |
+| x86, 128 bits | EPYC 9V45, 53116966741 | 0.016 | 0.015 |
 | Arm, 128 bits | Neoverse N2, 53116117627 | 1.823 | 1.271 |
 | Arm, 128 bits | Neoverse N2, 53116972989 | 1.823 | 1.272 |
 
 That section had no run at 256 bits. Now no mask loses there, as it does at 512 bits and on Arm, so
-the emitter's own default keeps the mask by its item 4. At 128 bits on x86 it is the third run that
-no mask wins, and its kernels allocate nothing. The files are
+the emitter's own default keeps the mask by its item 4. At 128 bits on x86 these are the third
+and the fourth run that no mask wins, and its kernels allocate nothing. The files are
 `VarkaZoneStepBenchmark-jdk25-runner-*`.
 
-### 9.4 What is known of the two that were not read
+### 9.4 The grain and G7: one run of the two
+
+Run 53084777882, `VarkaTimestampFieldsBaselineBenchmark` on an EPYC 7763 at 256 bits at
+`7ce4e0dafcf`, best times, nanoseconds a row, `America/Los_Angeles`, no nulls. Its Casts job drew
+another CPU in five attempts, so the run is red, but this class finished on the right one. The file
+is `VarkaTimestampFieldsBaselineBenchmark-jdk25-runner-epyc7763-kernels-results.txt` in
+`sql/core/benchmarks/`.
+
+| section | row path | Varka | times |
+| :--- | ---: | ---: | ---: |
+| `hour(ts)`, a year in no order | 91.8 | 12.1 | 7.6 |
+| `hour(ts)`, ten years in no order | 91.6 | 13.8 | 6.6 |
+| `second(ts)`, a week | 87.3 | 13.1 | 6.7 |
+| `second(ts)`, a year in no order | 91.2 | 13.5 | 6.8 |
+
+- **G7 for `hour(ts)` holds in this run.** It needs the second, and `CAST(ts AS DATE)` has none.
+- **The grain's gate is shut in this run:** the year costs 1.03 times the week, and it opens at
+  1.10.
+
+Older readings say the same:
 
 - **The grain.** Two older runs on an EPYC 7763 at 256 bits time `second(ts)` over a year in no
   order at 1.04 and 1.05 times the week, by the minimums: 13.2 ns a row against 12.7
@@ -213,10 +238,10 @@ no mask wins, and its kernels allocate nothing. The files are
 
 | prediction | score |
 | :--- | :--- |
-| 6.3, 1 | the table does not take over from two steps: holds. It takes over from eight for `ToInstantKept`: **wrong**, 1.081 at 256 bits. That no threshold moves holds |
-| 6.3, 2 | at 128 bits `hour(ts)` stays under the bar: holds in one run, 1.07 times the row path (`results/VARKA-668-sections.txt`). The rest waits for G7's runs |
-| 6.3, 3 | waits for the same |
+| 6.3, 1 | the table does not take over from two steps: holds. It takes over from eight for `ToInstantKept`: **wrong**, 1.081 and 1.163 at 256 bits. That no threshold moves holds |
+| 6.3, 2 | at 128 bits `hour(ts)` stays under the bar: holds in one run, 1.07 times the row path (`results/VARKA-668-sections.txt`). At 256 bits `hour(ts)` meets it in one run of two, 7.6; the cast waits |
+| 6.3, 3 | holds in one run of two: 6.6 times the row path over ten years |
 | `VARKA-693.md` 6.1, 1 | not scored: it names an EPYC 7763. On the EPYC 9V45 it would hold: over ten years `EARLIER` takes 0.95 of `ToLocal`'s time, `GAP_END` 1.29 and `ToInstantKept` 1.27 |
-| `VARKA-693.md` 6.1, 2 | eight steps win for `EARLIER`: holds, 2.050 at 256 bits. The table is level or better for `ToInstantKept`: **wrong** at 256 bits, 1.081, and level at 512, 1.005 |
+| `VARKA-693.md` 6.1, 2 | eight steps win for `EARLIER`: holds, 2.050 and 2.113 at 256 bits. The table is level or better for `ToInstantKept`: **wrong** at 256 bits, 1.081 and 1.163, and at 512 level on a Xeon, 1.005, and **wrong** on an EPYC 9V45, 1.537 |
 | `VARKA-657.md` 6.1, 5 | **wrong**: on the EPYC 7763 at 256 bits the kernel of the packed table takes 1.59 ns a row, where under 0.7 was predicted, and three gathers take 3.01, where 0.9 was |
 | `VARKA-657.md` 6.1, 6 | no run has nine changes. On the EPYC 7763 a step from the third to the eighth costs 0.088 ns, so steps would meet the table at about seventeen changes, not nine. That is an estimate, and no form lies between eight steps and the table |
