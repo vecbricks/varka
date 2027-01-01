@@ -1115,7 +1115,7 @@ class VarkaBatchArgRunnerSuite extends SharedSparkSession with VarkaTestWatchdog
       "with no mask") {
     withTask(ZoneForm.LADDER) { batch =>
       val d = VarkaSessionEmit.DEFAULTS
-      def evaluator(mask: Boolean) = new ZoneEvaluator(toLocal(podgorica), session =
+      def evaluator(mask: Boolean): ZoneEvaluator = new ZoneEvaluator(toLocal(podgorica), session =
         new VarkaSessionEmit(d.useAVX, d.exactRefusalStatus, d.familiesOff, true,
           d.mathUlpContract, d.longBits, mask))
       val masked = evaluator(mask = true)
