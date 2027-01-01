@@ -219,22 +219,6 @@ abstract class VarkaZoneBenchmarkBase extends VarkaBenchmarkBase {
   }
 
   /**
-   * The options a session on this host emits with by default. The level says how a long is divided
-   * by a constant, and is chosen as {@code VarkaSessionEmit.resolve} in sql/core chooses it: 2
-   * where the conversions to double fall back to Java and the long vector is 256 bits or wider, 3
-   * where they are instructions.
-   */
-  static VarkaEmitOptions sessionOptions() {
-    VarkaHostIsa.Reading host = VarkaHostIsa.host();
-    if (host.conversionsFallBack()) {
-      return host.longBits() >= 256
-          ? VarkaEmitOptions.DEFAULTS.withUseAVX(2) : VarkaEmitOptions.DEFAULTS;
-    }
-    return host.conversionsAreInstructions()
-        ? VarkaEmitOptions.DEFAULTS.withUseAVX(3) : VarkaEmitOptions.DEFAULTS;
-  }
-
-  /**
    * A column over {@code span}, in no order, but for its first rows. Those are around the first
    * changes of the span, four a change: the instant before it and that of it, and twice the middle
    * of the local times that it skips or repeats, where the rules of a local time differ. Uniform

@@ -35,6 +35,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaBatchArgs;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.ZoneForm;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitterTestSupport;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaHostOptions;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.ColumnRef;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLoopEmitter;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMethodNames;
@@ -98,8 +99,9 @@ public class VarkaZoneSharingBenchmark extends VarkaZoneBenchmarkBase {
       exprs.add(VarkaSqlResolve.named(VarkaSqlResolve.parse(sql, columns), "o" + exprs.size()));
     }
     CompiledVarkaProjection fused =
-        VarkaExpressionCompiler.compile(seq(exprs), columns, sessionOptions()).orElseThrow(() ->
-            requirementFailed("the fields of a " + type.sql() + " do not fuse on this host"));
+        VarkaExpressionCompiler.compile(seq(exprs), columns, VarkaHostOptions.session())
+            .orElseThrow(() -> requirementFailed(
+                "the fields of a " + type.sql() + " do not fuse on this host"));
     require(fused.derivedInputs().isEmpty(), "the fields read a derived input");
     return fused;
   }
@@ -166,7 +168,7 @@ public class VarkaZoneSharingBenchmark extends VarkaZoneBenchmarkBase {
   private void addFields(List<Drive> drives, Fields fields, Arena arena) {
     CompiledVarkaProjection fused =
         compile(DataTypes.TimestampType, "hour(c)", "minute(c)", "second(c)");
-    VarkaEmitOptions options = sessionOptions().withZoneForm(fields.form());
+    VarkaEmitOptions options = VarkaHostOptions.session().withZoneForm(fields.form());
     List<VarkaBatchArgs.Program> programs =
         VarkaBatchArgs.layout(fused.outputs(), fused.numLiterals(), options);
     require(fused.zones().equals(List.of(ZONE)) && programs.size() == 1,
@@ -207,7 +209,7 @@ public class VarkaZoneSharingBenchmark extends VarkaZoneBenchmarkBase {
   }
 
   private Drive nodes(int nodes, Span span, boolean oneZone, Arena arena) {
-    VarkaEmitOptions options = sessionOptions().withZoneForm(ZoneForm.TABLE);
+    VarkaEmitOptions options = VarkaHostOptions.session().withZoneForm(ZoneForm.TABLE);
     List<VarkaVectorIR> roots = roots(nodes,
         k -> new ToLocal(new ColumnRef(k, LaneType.LONG), oneZone ? 0 : k));
     var columns = new ArrayList<Column>();
