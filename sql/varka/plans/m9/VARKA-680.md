@@ -70,6 +70,10 @@ baselines, Varka on and off, on one core.
   `SMALLINT`, `ts` to `INT` and `SMALLINT`, which raise on the other two, and `ts` to `DOUBLE` and
   `FLOAT`, whose kernel below AVX-512 hands back a batch with a value past the year 2041. No other
   row is tried there, so that a kernel which begins to hand back ordinary days still fails.
+- **The kernel warm-up is on** (part 680f), as it is by default. A query's first run then takes the row
+  path and starts its kernel's warm-up, so the class waits for that and plans the query again, until a
+  run starts no warm-up. That plan is read and timed. `-Dvarka.neverSlower.warmup=off` switches it
+  off for a comparison, and the `run` line says `on` or `off` (9.2).
 - **What ran is recorded**: the plan's `Fusion` class and the nodes' batch counts. A time says
   nothing about a kernel that served no batch.
 
@@ -85,6 +89,7 @@ the kernel's and other batches, then the best and the median nanoseconds of the 
 | `declined` | the plan has no Varka node | counted: both arms run rows |
 | `fallback` | a kernel is planned and hands batches back on the last set tried | not measured |
 | `error` | the row raises on the last set tried | not measured |
+| `cold` | the kernel's warm-up ran out of its minute, so nothing is timed | fails as not warmed |
 
 ### 3.2 The compositions beside the table
 
@@ -114,6 +119,11 @@ larger of its best and its median ratio, row path over Varka, so a row is slow o
    row a suspect, and rule 6 holds for it. A line of the list holds the two ratios apart,
    `0.60/0.45`, or `1/0.04` for a row whose best run wins, and covers a slow median only by the
    second: else a line for a late compile would excuse a kernel that is slow once compiled.
+10. **Not warmed** (part 680f). A row that any JVM found `cold` fails by that name, and no line of the
+    list excuses it: in production such a kernel serves batches uncompiled after its minute.
+11. **Two kinds of run** (part 680f). Files with the warm-up on and off are refused together. The
+    list's ratios are those of warmed runs, so a run with it off is judged without the list. Each
+    table and report names its kind; one without the word is from before this part, and had it off.
 
 **The list** is `sql/varka/ci/never-slower.tsv`: width, consumer, ratio, owner (`VARKA-<n>`), the row's SQL,
 and a note. An entry whose SQL is in neither the table nor the compositions fails, and so does one
@@ -133,8 +143,8 @@ the same case over fixture lines.
 
 ### 3.5 The workflow
 
-`varka-never-slower.yml`: one job builds and packs the class path as the tier split's does, then 8
-shards run it, each `row k mod 8`, and the last jobs give the verdict and call
+`varka-never-slower.yml`: one job builds and packs the class path as the tier split's does, then 12
+shards (8 until part 680f) run it, each `row k mod 12`, and the last jobs give the verdict and call
 `report-scheduled-failure`. The steps' logic is in `dev/varka_never_slower_ci.py`, which has a
 self-test.
 
@@ -195,6 +205,8 @@ pool, two widths each, and up to twelve lists to own.
 | 680a, `varka-680a-verdict` | the tool, its self-test, both lists, the wiring | 500 lines |
 | 680b, `varka-680b-benchmark` | the class and its queries suite | 700 lines |
 | 680c, `varka-680c-nightly` | the two workflow files, their script and its self-test | 800 lines |
+| 680e, `varka-680e-gate-median` | rule 9, the table `tiny`, and the reading of `atan2` (9.1) | 400 lines |
+| 680f, `varka-680f-gate-warm-up` | the kernel warm-up on, rules 10 and 11, twelve shards (9.2) | 600 lines |
 | 680d | a run with the plant and one without, the list's entries, both widths' committed results; a row each for what the list holds | results |
 
 ## 6. Tests
@@ -204,6 +216,7 @@ pool, two widths each, and up to twelve lists to own.
   row; a row not measured; the planted row.
 - `VarkaNeverSlowerQueriesSuite`: each table has every column of `coverage.json` at its type,
   every row of the table plans on them, the six casts of `tiny` run as kernels there, and so does every composition of 3.2.
+  Two more wait for a real warm-up: a row is a kernel's after it, and `cold` when it has not ended.
 - The self-test of `dev/varka_never_slower_ci.py`, with a function in the JVM's place: a good night,
   a slow row and its repeats, the plant and a plant not found, a JVM that died, one that ended
   early and said nothing, a shard that never drew its CPU, one that was lost, and two CPUs.
@@ -290,17 +303,53 @@ for `atan2` and 11693 for `sinh`. Row 750 turned this port on from benchmarks wi
 **The fix** is none in the kernel. A default session has the kernel warm-up on
 (`spark.sql.codegen.varka.warmup.enabled`), and the gate's sessions switch it off. The warm-up sends
 batches down Spark's row path until C2 is done, and most of its calls are of 32 rows, so that by
-HotSpot's thresholds the normal compile is asked for first. A session with the warm-up off does pay
-these 14 seconds. That a default session does not is read from the code; no run has shown it.
+HotSpot's thresholds the normal compile is asked for first. C1 is kept off such a kernel too, and the
+probe of `m7/VARKA-274.md` found no OSR compile in any of 12 kernels warmed so, and one in every
+kernel that was not. A session with the warm-up off does pay these 14 seconds. No run has timed this
+row with the warm-up on.
 
-**What is proposed.** The gate should run its Varka sessions with the warm-up on, as production does:
-it would then time the code that users run. Three things go with it, in a part of its own:
+So the gate now runs as production does (9.2). Rule 9 stays, for a kernel that the warm-up does not
+settle and for a run with the warm-up off. Until a run shows the row passing, it fails the gate.
 
-* it waits for the warm-up (`VarkaKernelWarmup.awaitIdle`) before it reads a row's status and times
-  it, since the first run now takes the row path and would read as `fallback`;
-* a row whose warm-up ends without a verdict fails by name, or the loss is hidden and not cured;
-* the shards' minutes are measured again, since every kernel is warmed.
+### 9.2 The gate with the kernel warm-up on (680f)
 
-The run that shows it is the same slice with that change: `loopMasked0` should have a normal compile
-and no OSR one before it, and the row's median should be near its best. Rule 9 stays, for a kernel
-that the warm-up does not settle. Until then the row is not on the list, and it fails the gate.
+*1 January 2027.* Built, compiled by no JVM yet, and not run.
+
+**A session with `spark.sql.codegen.varka.warmup.enabled=false` pays the long first compile** of 9.1:
+its kernels serve batches from the first, as C1's or the interpreter's code, until C2 has compiled
+the loop from inside a running call and then the method. `docs/sql-varka.md` now says so where it
+describes the setting.
+
+**What is not comparable.** Runs 52997580073, 53004317245, 53061248870 and 53065351990 had the warm-up
+off. Their ratios are not to be set beside a later night's. To measure a change across this part,
+dispatch the workflow with `warm-up` set to `off`. Where the kernel was compiled before it was timed
+the two should agree, and the first pair of runs can say so.
+
+**The shards' minutes, by estimate.** Measured: 110 to 115 minutes a shard, and 1851 s for the longest
+single JVM, the first at 256 bits, which times 159 rows under both consumers. Batch 6 has 1537 rows.
+A warm-up is a kernel's, so a row costs one a JVM; its time is not measured on this CPU. One of a
+kernel of 16 outputs took about 3 s on an EPYC 9V74, and most rows here have one output. The table takes
+2 and 4 s a kernel, the extra run included, and gives the longest JVM, whose limit is 45 minutes.
+
+| shards | rows a shard | no warm-up | 2 s a kernel | 4 s a kernel | a whole shard, 2 s a kernel |
+|---:|---:|---:|---:|---:|---:|
+| 8 | 193 | 37 min | 44 min | 50 min | 180 min |
+| 10 | 154 | 30 min | 35 min | 40 min | 140 min |
+| **12** | 129 | 25 min | 29 min | 34 min | 120 min |
+
+Eight may pass the limit, so there are **twelve**. They run at once: 12 of the project's 20 slots for
+about two hours, where it was 8, and a build before and a report after them. Ten would leave two slots more
+and 5 minutes less for kernels that run out of their minute, each of which costs one.
+
+**The risk.** The one stored run of warm-ups on an EPYC 7763, of 18 October, had every one give up
+after its minute (`VarkaColdStartBenchmark-jdk25-runner-7763-m7-results.txt`), and a Xeon 8370C did
+the same that week. The Xeon's later file has them all compiled; the 7763 was not measured
+again. If it still does that, nearly every row is `cold` and each JVM runs into its limit. So the first
+run is one slice, which shows that and the cure of 9.1 at once:
+
+    gh workflow run benchmark.yml -R vecbricks/varka --ref <a branch with this part> \
+      -f class=VarkaNeverSlowerBenchmark -f expected-cpu="AMD EPYC 7763" -f generate-tpcds=false \
+      -f extra-java-options="--add-modules=jdk.incubator.vector -XX:MaxVectorSize=32 -Dvarka.neverSlower.slice=33/48 -XX:+UnlockDiagnosticVMOptions -XX:+PrintCompilation -XX:+PrintCompilation2"
+
+It should show a normal compile of `atan2`'s `loopMasked0` and no OSR one before it, the row's median
+near its best, no `cold` row, and the run's own minutes, which replace the estimate.

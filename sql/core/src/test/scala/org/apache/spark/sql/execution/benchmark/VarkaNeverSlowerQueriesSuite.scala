@@ -24,10 +24,12 @@ import scala.jdk.CollectionConverters._
 import com.fasterxml.jackson.databind.ObjectMapper
 
 import org.apache.spark.sql.{QueryTest, SparkSession}
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaHostIsa
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.{VarkaEmitOptions, VarkaEmitterTestSupport, VarkaHostIsa, VarkaKernelWarmup, VarkaMatrix, VarkaShapeCache}
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaKernelWarmth.State
 import org.apache.spark.sql.catalyst.parser.CatalystSqlParser
 import org.apache.spark.sql.execution.VarkaSharedSessions
 import org.apache.spark.sql.execution.benchmark.VarkaNeverSlowerBenchmark.{Consumer, Planned, Row, Status, Times, Values}
+import org.apache.spark.sql.internal.SQLConf
 
 /**
  * The never-slower benchmark's tables and rows in every build (VARKA-680), so that a coverage
@@ -139,6 +141,74 @@ class VarkaNeverSlowerQueriesSuite extends QueryTest with VarkaSharedSessions {
     }
   }
 
+  /** Runs `body` with the kernel warm-up on, no kernel compiled before it and a long deadline. */
+  private def withColdKernels(body: => Unit): Unit = {
+    assume(VarkaKernelWarmup.canWarm(), "this JVM cannot warm a kernel")
+    assume(VarkaMatrix.base == VarkaEmitOptions.DEFAULTS,
+      "some of the matrix's options emit a kernel that no warm-up finishes")
+    // On a loaded runner a compile can wait in C2's queue for longer than production's minute.
+    val deadline = "varka.warmup.deadlineSeconds"
+    val previous = sys.props.get(deadline)
+    varkaSpark.conf.set(SQLConf.VARKA_WARMUP_ENABLED.key, "true")
+    sys.props(deadline) = "150"
+    VarkaShapeCache.invalidateAll()
+    try body finally {
+      VarkaKernelWarmup.awaitIdle(200000)
+      previous.fold(sys.props.remove(deadline))(sys.props.put(deadline, _))
+      varkaSpark.conf.set(SQLConf.VARKA_WARMUP_ENABLED.key, "false")
+    }
+  }
+
+  test("with the warm-up on, a row's status is read once its kernel is compiled") {
+    val query = new Row("i + 11 + i", "projection", "F", Consumer.COUNT)
+      .query(Values.WIDE.view())
+    withColdKernels {
+      // The first run is the row path's, which the gate would read as a kernel that hands back.
+      assert(VarkaNeverSlowerBenchmark.plan(varkaSpark, query).status() === Status.FALLBACK)
+      VarkaShapeCache.invalidateAll()
+      assert(VarkaKernelWarmup.awaitIdle(200000))
+      val served = VarkaNeverSlowerBenchmark.planWarmed(varkaSpark, query, 200000)
+      assert(served.status() === Status.KERNEL, served)
+      assert(served.kernelBatches() > 0 && served.otherBatches() === 0)
+      assert(served.rdd().isPresent)
+    }
+  }
+
+  test("a row whose warm-up has not ended is cold, and the next one of its shape warms again") {
+    val query = new Row("i - 11 - i", "projection", "F", Consumer.COUNT)
+      .query(Values.WIDE.view())
+    withColdKernels {
+      // No wait at all: a compile takes longer than the end of a query over 500 rows.
+      val cold = VarkaNeverSlowerBenchmark.planWarmed(varkaSpark, query, 0)
+      assert(cold.status() === Status.COLD)
+      assert(!cold.rdd().isPresent, "uncompiled code is not to be timed")
+      assert(cold.error().contains("has not ended"))
+      assert(VarkaKernelWarmup.awaitIdle(200000))
+      val served = VarkaNeverSlowerBenchmark.planWarmed(varkaSpark, query, 200000)
+      assert(served.status() === Status.KERNEL, served)
+    }
+  }
+
+  test("a warm-up gave up if it was released at its deadline, and not before") {
+    val deadline = VarkaEmitterTestSupport.warmupDeadlineSeconds() * 1000000000L
+    def gaveUp(state: State, queued: Long, ran: Long): Boolean =
+      VarkaNeverSlowerBenchmark.gaveUp(
+        new VarkaKernelWarmup.Outcome("hash", state, 100, 3200L, queued, ran, 9L, 9L))
+    assert(gaveUp(State.RELEASED, 0, deadline))
+    assert(gaveUp(State.RELEASED, deadline - 5, 5), "the time in the queue counts")
+    assert(!gaveUp(State.RELEASED, 5, 1000000), "it had nothing to wait for")
+    assert(!gaveUp(State.COMPILED, 0, deadline + 5))
+  }
+
+  test("the run's line says whether the kernel warm-up is on, as it is by default") {
+    assert(VarkaNeverSlowerBenchmark.kernelWarmUp(""))
+    assert(VarkaNeverSlowerBenchmark.kernelWarmUp("on"))
+    assert(!VarkaNeverSlowerBenchmark.kernelWarmUp("off"))
+    intercept[IllegalArgumentException](VarkaNeverSlowerBenchmark.kernelWarmUp("no"))
+    assert(VarkaNeverSlowerBenchmark.runLine(256, "AMD EPYC ", true) === "run\t256\tAMD EPYC\ton")
+    assert(VarkaNeverSlowerBenchmark.runLine(128, "A", false) === "run\t128\tA\toff")
+  }
+
   test("a line holds the fields dev/varka_never_slower.py reads") {
     val row = new Row("i + 1", "projection", "Integer arithmetic", Consumer.MAX)
     val planned = new Planned(Status.KERNEL, "WHOLE", 3, 0, Optional.empty(), "")
@@ -151,6 +221,9 @@ class VarkaNeverSlowerQueriesSuite extends QueryTest with VarkaSharedSessions {
     assert(VarkaNeverSlowerBenchmark.line(row, Values.NARROW, true, raised,
       Optional.empty()) === "row\ti + 1\tmax\tprojection\tInteger arithmetic\terror\t-\t" +
       "narrow-after-fallback\t0\t0\t-\t-\t-\t-")
+    val cold = new Planned(Status.COLD, "WHOLE", 0, 0, Optional.empty(), "why")
+    assert(VarkaNeverSlowerBenchmark.line(row, Values.WIDE, false, cold, Optional.empty()) ===
+      "row\ti + 1\tmax\tprojection\tInteger arithmetic\tcold\tWHOLE\twide\t0\t0\t-\t-\t-\t-")
   }
 
   test("a slice and a list of names select rows, and refuse what they cannot read") {

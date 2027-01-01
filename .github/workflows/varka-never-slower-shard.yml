@@ -37,6 +37,10 @@ on:
         description: 'A part of the CPU model name, or any'
         type: string
         required: true
+      warm-up:
+        description: 'The kernel warm-up, on or off'
+        type: string
+        required: true
       plant:
         description: 'The row whose two sides are exchanged, or empty'
         type: string
@@ -56,6 +60,7 @@ jobs:
       SHARD: ${{ inputs.shard }}
       WIDTHS: ${{ inputs.widths }}
       CPU: ${{ inputs.cpu }}
+      WARM_UP: ${{ inputs.warm-up }}
       PLANT: ${{ inputs.plant }}
       SPARK_LOCAL_IP: localhost
     steps: &steps
@@ -99,7 +104,7 @@ jobs:
       if: steps.draw.outputs.drawn == 'true'
       run: |
         python3 dev/varka_never_slower_ci.py run --shard="$SHARD" --widths="$WIDTHS" \
-          --plant="$PLANT" --build-dir target/varka-matrix --out target/never-slower
+          --warm-up="$WARM_UP" --plant="$PLANT" --build-dir target/varka-matrix --out target/never-slower
     # After a miss too: the report tells a shard that drew no such CPU from one that was lost.
     - name: Upload the lines
       if: always()
