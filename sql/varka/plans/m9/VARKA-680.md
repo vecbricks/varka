@@ -61,11 +61,14 @@ baselines, Varka on and off, on one core.
 - **A table of its own**, 1 million rows from `range` and hashes, one value in ten null. The
   differential suite's ten rows hold extremes, on which many rows raise. Its 55 columns take about
   600 MB, held once a session, and a run fails if a part of it is spilled to disk.
-- **Two sets of values.** `wide` holds ordinary signed values. A row that raises there, or whose
+- **Three sets of values.** `wide` holds ordinary signed values. A row that raises there, or whose
   kernel hands a batch back, is tried on `narrow`: small values above zero, which the domains of
   `make_date`, `time_from_seconds`, `bit_get` and the narrowing casts need. A row whose kernel
   handed batches back on `wide` says so in its line, and the report names it: its verdict holds
-  for small values only.
+  for small values only. What neither serves is tried on `tiny` (part 680e): times in the first 127
+  seconds of the day, and no day but the first of 1970. Six casts need it: `t` to `TINYINT` and
+  `SMALLINT`, `ts` to `INT` and `SMALLINT`, which raise on the other two, and `ts` to `DOUBLE` and
+  `FLOAT`, whose kernel below AVX-512 hands back a batch with a value past the year 2041.
 - **What ran is recorded**: the plan's `Fusion` class and the nodes' batch counts. A time says
   nothing about a kernel that served no batch.
 
@@ -79,8 +82,8 @@ the kernel's and other batches, then the best and the median nanoseconds of the 
 |---|---|---|
 | `kernel` | the plan has a Varka node, whatever its class, and kernels took every batch | judged |
 | `declined` | the plan has no Varka node | counted: both arms run rows |
-| `fallback` | a kernel is planned and hands batches back on both sets | not measured |
-| `error` | the row raises on both sets | not measured |
+| `fallback` | a kernel is planned and hands batches back on the last set tried | not measured |
+| `error` | the row raises on the last set tried | not measured |
 
 ### 3.2 The compositions beside the table
 
@@ -104,6 +107,10 @@ larger of its best and its median ratio, row path over Varka, so a row is slow o
    its reruns must not pass.
 7. `fallback` and `error` rows fail unless listed with the ratio `-`.
 8. A row no shard read is named as unread and does not fail. Its last reading is in an older run.
+9. **Slow by its median** (part 680e). A kernel that C2 compiles late has a fast best run and a slow
+   median, and rule 3 hides it. So a row also fails when the middle one of its JVMs' median ratios,
+   taken alone, is under **0.5**, whatever its best. One JVM that reads it so makes the row a
+   suspect, and rule 6 holds for it. A line of the list covers it only if it holds that ratio.
 
 **The list** is `sql/varka/ci/never-slower.tsv`: width, consumer, ratio, owner (`VARKA-<n>`), the row's SQL,
 and a note. An entry whose SQL is in neither the table nor the compositions fails, and so does one
@@ -192,8 +199,8 @@ pool, two widths each, and up to twelve lists to own.
 - The tool's self-test: a slow row not listed; one listed at its ratio; one fallen below it; a
   stale entry; an entry with no owner; the count of temporal rows; a row not repeated; an unsettled
   row; a row not measured; the planted row.
-- `VarkaNeverSlowerQueriesSuite`: both tables have every column of `coverage.json` at its type,
-  every row of the table plans on them, and so does every composition of 3.2.
+- `VarkaNeverSlowerQueriesSuite`: each table has every column of `coverage.json` at its type,
+  every row of the table plans on them, the six casts of `tiny` run as kernels there, and so does every composition of 3.2.
 - The self-test of `dev/varka_never_slower_ci.py`, with a function in the JVM's place: a good night,
   a slow row and its repeats, the plant and a plant not found, a JVM that died, one that ended
   early and said nothing, a shard that never drew its CPU, one that was lost, and two CPUs.
@@ -239,3 +246,48 @@ stack changes them; the class reads the JSON itself, and joining the readers is 
 53004317245, both on an EPYC 9V45). Each read one shard of eight and called about 40 of
 its 112 projections slower than Spark's row path, nearly all for one cause, the handover of a kernel's columns as rows. `VARKA-680-ROWS.md` holds that
 study and the fix: row 871 is its part R1, row 872 its parts R2 and R3.
+
+### 9.1 `atan2(x, x2)`: a fast best run over a slow median (680e)
+
+*1 January 2027.* The first two full runs on the EPYC 7763 (53061248870 and 53065351990) read
+`atan2(x, x2)` under `count` at 256 bits at 1860 to 2010 ns a row by the median, in all six JVMs,
+against Spark's 81 to 105. Its best run took 64 to 71 ns in five of them, so it passed. It is the one
+row that rule 9 adds to either run, and it adds none at 128 bits.
+
+**What the samples show.** The kernel is compiled late. A JVM times seven runs of a row this slow,
+after one run that plans it and one that warms it up. The middle one of the seven is slow and the
+fastest is not, so one to three of them were fast. In the sixth JVM none was, in nine runs. `max` is
+timed next and is fast at once, by its best and its median. Both consumers run one kernel class, since
+the cache's key is the kernel's structure (`VarkaShapeKey`), so `max` starts on what `count` left
+compiled. The loss is thus in the kernel's first runs, for 11 seconds or more on this machine and 17
+or more in the sixth JVM, and is not `count`'s own.
+
+**What it is not.** No vector operation of it lacks a machine form at 256 bits (`width_audit.json`),
+its loop is not past HotSpot's limit on a method's size, which is never compiled at all, and it is in
+no lasting cycle of deoptimization, since `max` stays fast.
+
+**What is not known** is why C2 is late for this kernel alone. Its code may take that long to
+compile, or a first compile may fail or be thrown away. `pow(x, x2)`, whose tree is deeper, shows no
+such gap.
+Two facts bear on it. The port became the default on benchmarks without nulls (row 750), which
+time `loopDense0`, and the gate's columns hold nulls, so it runs `loopMasked0`. And the gate's
+sessions switch the kernel warm-up off, which is on by default
+(`spark.sql.codegen.varka.warmup.enabled`): with it a new kernel's batches take Spark's row path until
+C2 is done, so a default session should not meet these times. No run has shown that for this row.
+
+The row is not on the list, so it fails the gate until the cause is found.
+
+**The run that decides** prints each compile of each kernel, its start and its time. The slice holds
+32 rows of the table as of batch 6, `atan2(x, x2)` the twentieth; its index has to be read again on
+the ref that is built.
+
+    gh workflow run benchmark.yml -R vecbricks/varka --ref varka-batch6-1jan \
+      -f class=VarkaNeverSlowerBenchmark -f expected-cpu="AMD EPYC 7763" -f generate-tpcds=false \
+      -f extra-java-options="--add-modules=jdk.incubator.vector -XX:MaxVectorSize=32 -Dvarka.neverSlower.slice=33/48 -XX:+UnlockDiagnosticVMOptions -XX:+PrintCompilation -XX:+PrintCompilation2 -Xlog:deoptimization=debug"
+
+| the log's lines for the kernel's `loopMasked0` | what it means | the fix to try |
+|---|---|---|
+| one tier-4 compile, started early, of ten seconds or more | the code is too much for C2 | a smaller form: `mathPortDispatch`, which leaves the special lanes to a call |
+| a tier-4 compile that is skipped or fails, then another | C2 gives the first up | by the reason it prints |
+| a compile, a deoptimization, another compile | a trap on the gate's data | by the trap's reason |
+| a short compile that starts late | the kernel is called too seldom to be compiled | none in the kernel; the warm-up's case |
