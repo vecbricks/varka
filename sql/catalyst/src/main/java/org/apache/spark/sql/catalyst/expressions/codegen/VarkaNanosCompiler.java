@@ -17,12 +17,14 @@
 
 package org.apache.spark.sql.catalyst.expressions.codegen;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 
 import javax.annotation.Nullable;
 
 import scala.Option;
+import scala.Tuple2;
 import scala.jdk.javaapi.CollectionConverters;
 
 import org.apache.spark.sql.catalyst.expressions.BoundReference;
@@ -50,8 +52,12 @@ import org.apache.spark.sql.catalyst.expressions.UnixMicros;
 import org.apache.spark.sql.catalyst.expressions.UnixMillis;
 import org.apache.spark.sql.catalyst.expressions.UnixSeconds;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.NanosWords;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.IfElse;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes.Compare;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes.IsNotNull;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes.IsNull;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes.Or;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.GuardedRange;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.NarrowLane;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.WidenLane;
@@ -105,6 +111,9 @@ import org.apache.spark.unsafe.types.TimestampNanosVal;
  *
  * <p>The comparisons are the predicate family's, which asks this class for the condition over the
  * words ({@link #comparison}, {@link #nullSafeEqual}, {@link #equalsConstant}).
+ *
+ * <p>A choice picks both words of a row from one operand, by one condition ({@link #choice},
+ * {@link #pick}). vechrono's {@code chooseParts} is that form for the lesser of two values.
  */
 final class VarkaNanosCompiler {
 
@@ -307,8 +316,23 @@ final class VarkaNanosCompiler {
    */
   static Optional<Parts> parts(
       Expression e, VarkaSlotTable inputs, VarkaSlotTable literals, DeclineSink sink) {
-    // Each of these two makes both words of one reading of its operand.
+    // The sink keeps the condition of a choice until the call is left, so the second word reads
+    // the one that the first compiled, at any depth.
+    sink.enterDecimal();
+    try {
+      return bothWords(e, inputs, literals, sink);
+    } finally {
+      sink.exitDecimal();
+    }
+  }
+
+  private static Optional<Parts> bothWords(
+      Expression e, VarkaSlotTable inputs, VarkaSlotTable literals, DeclineSink sink) {
+    // Each of these makes both words of one reading of its operands.
     if (!sink.off(VarkaFamily.NANOS)) {
+      if (e instanceof Greatest || e instanceof Least) {
+        return pick(e, inputs, literals, sink);
+      }
       if (e instanceof TimestampAdd a && addsNanos(a)) {
         return plusNanos(a, inputs, literals, sink);
       }
@@ -424,6 +448,23 @@ final class VarkaNanosCompiler {
       case Coalesce c when c.children().nonEmpty() ->
           VarkaNodeCompiler.inFamily(VarkaFamily.CONDITION, () -> coalesce(
               CollectionConverters.asJava(c.children()), 0, kind, inputs, literals, sink), c, sink);
+      case If i -> VarkaNodeCompiler.inFamily(VarkaFamily.CONDITION, () -> choice(
+          List.of(i.predicate()), List.of(i.trueValue(), i.falseValue()), 0, kind, inputs,
+          literals, sink), i, sink);
+      case CaseWhen c -> {
+        var predicates = new ArrayList<Expression>();
+        var values = new ArrayList<Expression>();
+        for (Tuple2<Expression, Expression> branch : CollectionConverters.asJava(c.branches())) {
+          predicates.add(branch._1());
+          values.add(branch._2());
+        }
+        values.add(c.elseValue().isDefined()
+            ? c.elseValue().get() : Literal.create(null, c.dataType()));
+        yield VarkaNodeCompiler.inFamily(VarkaFamily.CONDITION,
+            () -> choice(predicates, values, 0, kind, inputs, literals, sink), c, sink);
+      }
+      case Greatest _, Least _ -> first ? pickMicros(e, inputs, literals, sink)
+          : pick(e, inputs, literals, sink).map(Parts::nanos);
       case RuntimeReplaceable r -> word(r.replacement(), kind, inputs, literals, sink);
       default -> sink.decline(notBuilt(e), e);
     };
@@ -450,6 +491,116 @@ final class VarkaNanosCompiler {
     return word(head, kind, inputs, literals, sink).flatMap(value ->
         coalesce(children, from + 1, kind, inputs, literals, sink).map(rest ->
             new IfElse(new IsNotNull(column), value, rest)));
+  }
+
+  /**
+   * The word {@code kind} of {@code IF} and {@code CASE WHEN} from branch {@code from} on: the
+   * value of the first branch whose predicate is true, a null predicate passing to the next one.
+   * The last of {@code values}, one more than the predicates, is the ELSE.
+   */
+  private static Optional<VarkaVectorIR> choice(List<Expression> predicates,
+      List<Expression> values, int from, VarkaDerivedKind kind, VarkaSlotTable inputs,
+      VarkaSlotTable literals, DeclineSink sink) {
+    if (from == predicates.size()) {
+      return word(values.get(from), kind, inputs, literals, sink);
+    }
+    return condition(predicates.get(from), inputs, literals, sink).flatMap(chosen ->
+        word(values.get(from), kind, inputs, literals, sink).flatMap(value ->
+            choice(predicates, values, from + 1, kind, inputs, literals, sink).map(rest ->
+                new IfElse(chosen, value, rest))));
+  }
+
+  /** The condition of a choice, compiled once in a call of {@link #parts}. */
+  private static Optional<Cond> condition(Expression predicate, VarkaSlotTable inputs,
+      VarkaSlotTable literals, DeclineSink sink) {
+    Cond known = sink.decimalCondition(predicate);
+    if (known != null) {
+      return Optional.of(known);
+    }
+    Optional<Cond> compiled =
+        VarkaConditionCompiler.longChoiceCond(predicate, inputs, literals, sink);
+    compiled.ifPresent(cond -> sink.decimalCondition(predicate, cond));
+    return compiled;
+  }
+
+  /**
+   * The first word of {@code greatest} or {@code least}, which is that of the operands' first
+   * words: the order of two values never goes against that of their first words.
+   */
+  private static Optional<VarkaVectorIR> pickMicros(
+      Expression pick, VarkaSlotTable inputs, VarkaSlotTable literals, DeclineSink sink) {
+    return VarkaNodeCompiler.inFamily(VarkaFamily.INT_ARITHMETIC, () -> {
+      VarkaVectorIR picked = null;
+      for (Expression operand : CollectionConverters.asJava(pick.children())) {
+        Optional<VarkaVectorIR> next = micros(operand, inputs, literals, sink);
+        if (next.isEmpty()) {
+          return next;
+        }
+        if (picked == null) {
+          picked = next.get();
+        } else {
+          picked = pick instanceof Greatest ? new VarkaChoiceNodes.Greatest(picked, next.get())
+              : new VarkaChoiceNodes.Least(picked, next.get());
+        }
+      }
+      return Optional.ofNullable(picked);
+    }, pick, sink);
+  }
+
+  /** An operand of a pick, and whether it can be null. */
+  private record Operand(Parts words, boolean nullable) {}
+
+  /**
+   * Both words of {@code greatest} or {@code least}. The operands are picked from in pairs and not
+   * one after another: each pick is five nodes deep, and a tree with a {@code SHORT} lane may be 16
+   * ({@code VarkaEmitBudget.chainDepthCap}), so four operands fuse where a chain takes three.
+   */
+  private static Optional<Parts> pick(
+      Expression pick, VarkaSlotTable inputs, VarkaSlotTable literals, DeclineSink sink) {
+    return VarkaNodeCompiler.inFamily(VarkaFamily.INT_ARITHMETIC, () -> {
+      List<Operand> level = new ArrayList<>();
+      for (Expression operand : CollectionConverters.asJava(pick.children())) {
+        Optional<Parts> words = parts(operand, inputs, literals, sink);
+        if (words.isEmpty()) {
+          return words;
+        }
+        level.add(new Operand(words.get(), operand.nullable()));
+      }
+      CompareOp keep = pick instanceof Greatest ? CompareOp.GE : CompareOp.LE;
+      while (level.size() > 1) {
+        List<Operand> next = new ArrayList<>();
+        for (int i = 0; i < level.size(); i += 2) {
+          next.add(i + 1 < level.size()
+              ? picked(keep, level.get(i), level.get(i + 1)) : level.get(i));
+        }
+        level = next;
+      }
+      return Optional.of(level.getFirst().words());
+    }, pick, sink);
+  }
+
+  /**
+   * {@code x} where {@code x keep y} or {@code y} is null, else {@code y}, each word by that one
+   * condition. Where {@code x} alone is null the comparison is unknown, which takes {@code y}, and
+   * where both are the answer is {@code x}'s null, as Spark skips nulls.
+   */
+  private static Operand picked(CompareOp keep, Operand x, Operand y) {
+    Parts a = x.words();
+    Parts b = y.words();
+    Cond first = NanosWords.compare(keep, a.micros(), a.nanos(), b.micros(), b.nanos());
+    if (y.nullable()) {
+      first = new Or(first, isNull(b.micros()));
+    }
+    return new Operand(new Parts(new IfElse(first, a.micros(), b.micros()),
+        new IfElse(first, a.nanos(), b.nanos())), x.nullable() && y.nullable());
+  }
+
+  /**
+   * Whether {@code value} is null. A kernel tests a column's validity or a condition's, so of
+   * another value it asks whether a comparison with itself is known.
+   */
+  private static Cond isNull(VarkaVectorIR value) {
+    return new IsNull(value instanceof ColumnRef ? value : new Compare(CompareOp.EQ, value, value));
   }
 
   /**
@@ -755,8 +906,6 @@ final class VarkaNanosCompiler {
       // One from TIME, which the optimizer rewrites to a call before a query is compiled.
       case Cast c -> "CAST(" + c.child().dataType().sql() + " AS " + c.dataType().sql()
           + "): no kernel makes a nanosecond timestamp of this cast as it stands";
-      case If _, CaseWhen _, Greatest _, Least _ -> VarkaZonedDeclines.notYet(
-          e.nodeName() + " of a nanosecond timestamp", 699);
       case TimeBucket _ -> BETWEEN_MICROS_ORIGIN_REASON;
       case NanosToTimestamp _ -> VarkaZonedDeclines.notYet("timestamp_nanos of a DECIMAL", 675);
       default -> VarkaZonedDeclines.notYet(e.nodeName() + " of a nanosecond timestamp", 675);

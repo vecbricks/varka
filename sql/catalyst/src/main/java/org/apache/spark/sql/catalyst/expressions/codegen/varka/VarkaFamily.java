@@ -151,9 +151,10 @@ public enum VarkaFamily {
       + " it, hash and xxhash64 of it, and what makes one: the casts from a timestamp, a DATE and a"
       + " TIME, timestamp_nanos of an integral count, its sum with an interval, timestampadd,"
       + " date_trunc, time_bucket from an origin on a microsecond, from_utc_timestamp,"
-      + " to_utc_timestamp and convert_timezone, and coalesce, ifnull and nvl of such columns; the"
-      + " predicate family holds the null tests and the comparisons too, the condition family the"
-      + " choices, the hash family the hashes, the zone family what reads a"
+      + " to_utc_timestamp and convert_timezone, coalesce, ifnull and nvl of such columns, and if,"
+      + " CASE, nullif, nvl2, greatest and least of such values; the predicate family holds the"
+      + " null tests and the comparisons too, the condition family the choices, the int arithmetic"
+      + " family greatest and least, the hash family the hashes, the zone family what reads a"
       + " time zone, and the family of the microsecond type's own form what is computed from the"
       + " first word"),
   /** {@code VarkaHashCompiler}. */
