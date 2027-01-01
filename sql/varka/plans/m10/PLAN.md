@@ -295,9 +295,10 @@ Two forms, chosen by the keys' types and by what the batches hold.
 
 **Few groups (row 818).** A small integral, `BOOLEAN` or `DATE` key whose range in the data is short
 indexes an array of buffers directly. No hash is computed. With 64 groups or fewer, buffers whose
-order is free are kept once a lane and added at the end, so that neighbouring rows of one group do
-not wait for each other. A value outside the range moves the task to the hash table, its buffers
-with it.
+order is free are kept in a few copies and added at the end, so that neighbouring rows of one group
+do not wait for each other. For functions whose order is not free, `DOUBLE` sums among them, row 818
+also times one loop that adds all sums of a row and then goes to the next: each sum keeps its order.
+A value outside the range moves the task to the hash table, its buffers with it.
 
 **The hash table (row 819).** Lanes compute the hash and the group numbers; the probe is scalar at
 first, since the Vector API has no scatter to a memory segment (`m10/SCOPE.md` item 4). Several
@@ -324,9 +325,11 @@ give at some spill when it is not.
 the number of groups is not known when the query is planned. So the rule is decided at run time
 only, by the rows and groups the node has seen, and **no aggregate declines at plan time because its
 key could have many groups**. After a first run of rows, and at each growth of the table, the node
-compares the two. A query with few groups, T2 for one, never meets the rule. Where the rows a group
-are under a threshold, passing the remaining rows through, one partial row each, is allowed only
-where splitting a buffer cannot change the answer, since memory is not short here:
+estimates from the two how many keys the partition has, since 100,000 rows of 2 million keys look as
+if every key were new (`VARKA-819.md` 2 item 7). A query with few groups, T2 for one, never meets
+the rule. Where the rows a key are under a threshold, passing the remaining rows through, one
+partial row each, for a limited number of rows before the node looks again, is allowed only where
+splitting a buffer cannot change the answer, since memory is not short here:
 
 | the buffer may be split | it may not |
 | :--- | :--- |
@@ -341,12 +344,17 @@ The right column needs a bound over rows not yet read, so there is none. An aggr
 only if all its functions are in the left column. If it then reaches a guard's limit of rows, it
 goes back to the table for the rest of the partition.
 
-An aggregate with a function in the right column has two ways on, and both keep every buffer whole:
-stay in the table, or copy the table's buffers into Spark's own hash map and let Spark's row code
-finish the partition. Row 819's part A measures Spark, the table, the pass-through and that handover
-at 1, 2, 10 and 1000 rows a group, before the table is wired in, and sets the threshold. If neither
-way reaches Spark's time at few rows a group, no rule is left that spares the queries with few
-groups, and part A's numbers go to the owner, who decides whether G6 takes an exception.
+An aggregate with a function in the right column has three ways on, and all keep every buffer whole:
+stay in the table; copy the table's buffers into Spark's own hash map and let Spark's row code
+finish the partition; or, *added on 1 January 2027*, keep the remaining rows in memory, in 256 runs
+by their hash, and group run by run, so that each run's groups fit in the cache. An append keeps the
+order of rows, so a group still has one buffer and its rows in order; that is our argument, and a
+test checks it. For the left column there is a second way beside passing through: a *frozen* table,
+which takes no new key and passes on only the rows it does not know. Row 819's part A measures
+Spark, the table and these four ways at 1, 2, 10, 100 and 1,000 rows a key and over skewed keys,
+before the table is wired in, sets the threshold and drops what does not pay. If no way reaches
+Spark's time at few rows a group, no rule is left that spares the queries with few groups, and part
+A's numbers go to the owner, who decides whether G6 takes an exception.
 
 ### 2.7 Strings
 
@@ -412,6 +420,13 @@ and can land as soon as this milestone starts.
 **Row 878** is beside the path too. No goal of 1.1 needs it, and no row waits for it. Its parts come
 to about 4,900 counted lines by their estimates, and none has a branch.
 
+**Sizes, 1 January 2027**, by the plans' own estimates, in counted lines: row 815 about 4,040 in six
+parts; row 818 about 5,290 in eight, of which F and G, 1,150, are beside the critical path; row 819
+about 4,920 in eight, of which A2 and A3, 1,120, run beside B to D, and about 900 more if part G is
+built. New since 28 December are 818's F and G and 819's A2, A3 and G (`READING_GROUPING.md` 8).
+Only one of them is waited for: 819's part E takes the form that A2 chooses. Row 825 waits for
+neither 818's F and G nor 819's G.
+
 **What it needs from milestone 9:** `year` over a `TIMESTAMP` (T3 and T4: row 668, behind 656, 657,
 659 and 682), the `TIMESTAMP` lane (row 656, for its `min`, `max` and keys), the split of the IR's
 nodes (row 807, since row 815 adds nodes), and the never-slower gate (row 680).
@@ -436,6 +451,9 @@ nodes (row 807, since row 815 adds nodes), and the never-slower gate (row 680).
   generators first (decision 7). No page that states the shares of the trips' columns was found in a
   short search on 26 December 2026, and a generator with invented shares would not be "following the
   published ones"; row 813 says what it does then.
+- **Ideas from papers that do not carry over.** The three new ways to group rows come from C++ on
+  other machines. Each is an arm with a written line that drops it (`VARKA-818.md` 6, `VARKA-819.md`
+  6), and no row depends on one.
 - **Milestone 9 closes late.** Then all of this waits (decision 9). If it closes without row 668, T3
   and T4 wait for that row and the other four queries do not.
 
@@ -455,5 +473,24 @@ nodes (row 807, since row 815 adds nodes), and the never-slower gate (row 680).
 
 ## 7. Questions for the owner
 
-None is open. The four that the draft asked were answered on 26 December 2026: decision 2 for `min`
-and `max` of a string, and decisions 7 to 9.
+The four that the draft asked were answered on 26 December 2026: decision 2 for `min` and `max` of a
+string, and decisions 7 to 9. Two are open since 1 January 2027. Neither blocks a part before row
+819's part G, and the plans assume (a) in both.
+
+1. **May a grouping keep its remaining rows in memory?** The partitioned form of `VARKA-819.md` 3.9
+   needs 16 bytes a row for a key and one argument, 320 MB for 20 million rows in a task, where the
+   table of 2 million groups needs about 100 MB (our arithmetic).
+   - **(a) Yes, charged to Spark, and given up when Spark refuses** (recommended): on a refusal the
+     rows so far are grouped and freed, and the rest goes to the table. *For:* it is the one way
+     past the cache for a `DOUBLE` sum, and no query fails that the table would finish. *Against:* a
+     task may hold three times the memory, and take it from its neighbours.
+   - (b) Yes, and the runs may be written to disk. *For:* it never falls back. *Against:* a second
+     spill to build and test, for a case that Spark's own sort handles.
+   - (c) No. The arm is dropped from part A2, and many groups with a `DOUBLE` sum stay in the table.
+2. **If the partitioned form wins in part A2, is it built in this milestone?** It is about 900
+   lines.
+   - **(a) Yes, beside the critical path** (recommended): row 825 does not wait for it. *For:* G6
+     asks that no shape be slower, and this is the shape most likely to be. *Against:* one more
+     large part late in the milestone.
+   - (b) In the next milestone, with A2's numbers as its reason. *For:* milestone 10 closes sooner.
+     *Against:* G6 may then need an exception (rule 4 of `VARKA-819.md` 6).

@@ -1,0 +1,99 @@
+VARKA-819 admission check: which rows the check of 3.6 passes through, old rule against new.
+
+Method: python3 on 1 January 2027, seeded, a dry run with no clock and no hash table. 20 million
+rows a line. "old": at 100,000 rows and at each growth of the slots, pass the rest if rows <
+groups * ratio. "new": the rule of 3.6, with the estimate of the keys and a budget. "looks" counts
+the checks. The output, then the program; its arguments are the two first columns.
+
+distinct   20000000 keys  ratio 1.4  old  passed 19.90 M  partial rows 100.0%  looks 1
+distinct   20000000 keys  ratio 1.4  new  passed 18.00 M  partial rows 100.0%  looks 20
+distinct   20000000 keys  ratio 4.5  old  passed 19.90 M  partial rows 100.0%  looks 1
+distinct   20000000 keys  ratio 4.5  new  passed 18.00 M  partial rows 100.0%  looks 20
+even       20000000 keys  ratio 1.4  old  passed 19.90 M  partial rows 100.0%  looks 1
+even       20000000 keys  ratio 1.4  new  passed 18.00 M  partial rows 100.0%  looks 20
+even       20000000 keys  ratio 4.5  old  passed 19.90 M  partial rows 100.0%  looks 1
+even       20000000 keys  ratio 4.5  new  passed 18.00 M  partial rows 100.0%  looks 20
+even       10000000 keys  ratio 1.4  old  passed 19.90 M  partial rows 100.0%  looks 1
+even       10000000 keys  ratio 1.4  new  passed 13.10 M  partial rows  93.8%  looks 21
+even       10000000 keys  ratio 4.5  old  passed 19.90 M  partial rows 100.0%  looks 1
+even       10000000 keys  ratio 4.5  new  passed 18.00 M  partial rows 100.0%  looks 20
+even         200000 keys  ratio 1.4  old  passed 19.90 M  partial rows  99.9%  looks 1
+even         200000 keys  ratio 1.4  new  passed  0.10 M  partial rows   1.9%  looks 3
+even         200000 keys  ratio 4.5  old  passed 19.90 M  partial rows  99.9%  looks 1
+even         200000 keys  ratio 4.5  new  passed  1.10 M  partial rows   7.7%  looks 5
+even          20000 keys  ratio 1.4  old  passed  0.00 M  partial rows   0.1%  looks 1
+even          20000 keys  ratio 1.4  new  passed  0.00 M  partial rows   0.1%  looks 1
+even          20000 keys  ratio 4.5  old  passed  0.00 M  partial rows   0.1%  looks 1
+even          20000 keys  ratio 4.5  new  passed  0.00 M  partial rows   0.1%  looks 1
+even        2000000 keys  ratio 1.4  old  passed 19.90 M  partial rows 100.0%  looks 1
+even        2000000 keys  ratio 1.4  new  passed  3.10 M  partial rows  27.9%  looks 10
+even        2000000 keys  ratio 4.5  old  passed 19.90 M  partial rows 100.0%  looks 1
+even        2000000 keys  ratio 4.5  new  passed  9.10 M  partial rows  60.8%  looks 16
+zipf        2000000 keys  ratio 1.4  old  passed  0.00 M  partial rows   7.5%  looks 6
+zipf        2000000 keys  ratio 1.4  new  passed  0.00 M  partial rows   7.5%  looks 6
+zipf        2000000 keys  ratio 4.5  old  passed 19.90 M  partial rows  99.7%  looks 1
+zipf        2000000 keys  ratio 4.5  new  passed  0.10 M  partial rows   8.2%  looks 7
+hitter      2000000 keys  ratio 1.4  old  passed  0.00 M  partial rows   9.9%  looks 6
+hitter      2000000 keys  ratio 1.4  new  passed  0.00 M  partial rows   9.9%  looks 6
+hitter      2000000 keys  ratio 4.5  old  passed 19.90 M  partial rows  99.7%  looks 1
+hitter      2000000 keys  ratio 4.5  new  passed  1.43 M  partial rows  18.9%  looks 13
+
+----
+import math, random, sys, time
+N, CHECK, CAP = 20_000_000, 100_000, 1_000_000
+
+def keys_of(n, g):
+    """D from g = D (1 - e^(-n/D)); infinite when no key has repeated."""
+    if g >= n:
+        return math.inf
+    lo, hi = 1e-12, 1e3                       # x = n / D, by halving
+    while hi - lo > 1e-12 * hi:
+        x = (lo + hi) / 2
+        if -math.expm1(-x) / x > g / n: lo = x
+        else: hi = x
+    return n / lo
+
+def run(stream, size, ratio, budget):
+    """(rows passed, partial rows out, looks). budget False: the rule of 27 December."""
+    seen = bytearray(size); t = passed = out = looks = 0
+    while t < N:
+        start, used, g, cap = t, [], 0, 1024
+        go = False
+        while t < N and not go:
+            k = stream[t]; t += 1; grew = False
+            if not seen[k]:
+                seen[k] = 1; used.append(k); g += 1
+                if g > cap // 2: cap *= 2; grew = True
+            n = t - start
+            if n == CHECK or (grew and n > CHECK):
+                looks += 1
+                go = t < keys_of(n, g) * ratio if budget else n < g * ratio
+        out += g
+        for k in used: seen[k] = 0
+        if go:
+            p = min(t, CAP, N - t) if budget else N - t
+            passed += p; out += p; t += p
+    return passed, out, looks
+
+def draws(kind, d, seed):
+    r = random.Random(seed)
+    if kind == 'distinct': return range(N)    # the order of distinct keys changes nothing here
+    if kind == 'even': w = None
+    if kind == 'zipf':
+        w, s = [], 0.0
+        for i in range(1, d + 1): s += 1 / i; w.append(s)
+    if kind == 'hitter':                      # half of all rows on key 0
+        w = [float(d)] ; w += [d + i for i in range(1, d + 1)]; d += 1
+    from array import array
+    a = array('i')
+    for _ in range(N // 1_000_000):
+        a.extend(r.choices(range(d), cum_weights=w, k=1_000_000))
+    return a
+
+kind, d = sys.argv[1], int(sys.argv[2])
+s = draws(kind, d, 819)
+for ratio in (1.4, 4.5):
+    for budget in (False, True):
+        p, o, l = run(s, max(d + 1, N if kind == 'distinct' else 0), ratio, budget)
+        print(f"{kind:8} {d:>10} keys  ratio {ratio}  {'new' if budget else 'old'}  "
+              f"passed {p/1e6:5.2f} M  partial rows {100*o/N:5.1f}%  looks {l}", flush=True)

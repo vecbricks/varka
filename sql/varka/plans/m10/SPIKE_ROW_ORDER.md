@@ -276,6 +276,10 @@ five uses of one order pay for it together from 4.25 / 3.25 / 3.68 ns each with 
 from 1.15 / 1.31 / 1.30 with the buckets. Which one holds for a chain is the owner's to say, and is
 best said before experiment 2 is read.
 
+*1 January 2027:* the owner has said it: uses in one fused chain may share the cost of one ordering.
+What the grouping of milestone 10 takes from this is in `READING_GROUPING.md` 2.1. The readings of
+experiment 2 are still to come.
+
 **Beside the gains that 3.1 predicts,** which is a prediction against a reading and not yet the
 rule's answer: for a batch in order with Varka on they are 5 ns at the most. With one use that pays
 for no full order of a batch in no order. It could pay for the buckets where few columns move: with

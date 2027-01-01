@@ -4,6 +4,10 @@ Code was read at master `c5ada5e16e9`; every `file:line` below is of that commit
 those of `VARKA-815.md`: `EJ`, `ES`, `CG` and `ST`. Its sections 3.2 to 3.8 are the interfaces used
 here. The functions grouped here are those of `VARKA-816.md` and `VARKA-817.md`.
 
+*1 January 2027, from `READING_GROUPING.md`, before anything was built or run:* part E also times
+two copies, and 3, 4 and 8 groups; two new parts, F and G, time the sums of a row added together
+(3.9.1). Nothing waits for F and G, and each ends at a rule that can drop it.
+
 ## 1. Where this came from
 
 Rows 815 to 817 fold a partition into one group. This row gives the node its keys. Spark's own hash
@@ -303,15 +307,60 @@ of the state for one batch, on the heap:
   seen is merged: its null byte is cleared where null means "no value yet" (an integer sum with no
   `isEmpty`), or its `isEmpty` is cleared. A group that was not seen keeps every byte. A seen group
   that has overflowed (3.8) keeps its null. `count` needs no `seen`: its buffer is never null.
-- So the buffers   keep the one layout both paths write, and the scratch never outlives a `commit`.
+- So the buffers keep the one layout both paths write, and the scratch never outlives a `commit`.
 - **For:** `count`; the integer sums, after their bound; decimal sums with an argument of up to 18
   digits, in chunks of 817's `CHUNK[p]` rows. **Not for** floats, the averages of integers (their
   buffer is a `DOUBLE`), wider decimals, `min` and `max`.
 - Four and not the lane count: the loop is scalar, as the Vector API has no scatter to off-heap
-  memory and no lane form of a histogram, and four chains hide a latency of about four cycles.
+  memory and no lane form of a histogram, and four chains hide a latency of about four cycles. **Two
+  copies** may do: for a count, BIPie's two arrays removed the whole loss (1.65 to 1.8 cycles a row
+  at every number of groups, against 5.4 at one and 2.9 at two; `READING_GROUPING.md` 6). So the
+  copies are a parameter of the loop, 2 or 4, and section 6 chooses.
 - `VarkaKeyedGroups.REPLICATED_GROUPS` is the most groups it is used for; 0 turns it off. Its value
   is set by section 6's rule. `setReplicatedGroupsForTesting(int)` chooses a form in a benchmark or
   a test.
+
+#### 3.9.1 The sums of a row together (parts F and G)
+
+Copies are forbidden to a `DOUBLE` sum. This form is not: for each row it adds all the sums, then
+goes to the next row. Each sum still takes its own rows in order, from its buffer's value, so the
+bits are those of `m10/PLAN.md` 2.3. **That it is exact is our argument and no paper's**; the oracle
+of partial rows is the check.
+
+*Why it may pay.* At 32 groups BIPie's scalar loop takes 2.7 cycles a row and sum one column at a
+time, 1.67 by row at two sums and 1.35 at eight (`READING_GROUPING.md` 6). Those are integers in
+C++, and the paper changed the layout and the loop together. So it is an arm.
+
+- `EJ/VarkaJointUpdate.java`, a shared update of `VARKA-815.md` 3.2. `updatesOf` joins the functions
+  that are `sum` or `avg` of `DOUBLE`, and apart from them those whose argument is one word and
+  whose bound has held (`sum(BIGINT)`, `sum` and `avg` of decimals to 18 digits). `count(*)` joins
+  either.
+- **Only over the same live rows.** In `prepare` it compares the members' `VarkaLive` by identity,
+  since the evaluator makes each distinct one once. If two differ (a `FILTER` clause, an argument
+  with nulls), or there are more groups than `JOINT_GROUPS`, each member commits by itself.
+- **The scratch** is one record a group, on the heap: the sums side by side, in a `double[]` or a
+  `long[]`, and one count a group for all of them. It is filled from the buffers before the loop and
+  written back after. At 64 groups and 8 sums that is 512 values each way a batch. A group whose
+  count grew loses its "no value yet", as `seen` does in 3.9. The one-word sums start at 0 and are
+  added to the buffers in `CHUNK[p]` rows, as in 3.9.
+- `CG/varka/RowSumOps`: loops written out for 2 and for 4 sums. More sums are taken in pieces of 4
+  and 2, each piece a pass over the batch.
+- **Rows that are not live.** The record of group `g` is at `g + 1`. A dead row has group -1, so it
+  adds into record 0, which is never written back. That saves the walk over the bitmap. BIPie does
+  this with a spare group and wins from 30 to 40% of the rows kept at 8 groups, and from 60 to 70%
+  at 12 and 32 (pp.9-10, Figs.8-10). It is an arm of its own.
+
+**In lanes (part G, 512 bits only).** Two forms:
+
+- *The sums of a row in one vector:* load, `add`, store on a record of 8 sums. Each lane is a
+  function, so the order holds. The columns must first be turned into rows, by rearranging two
+  vectors at a time. In JDK 25 this is one instruction only with AVX-512; with AVX2 it is two
+  `rearrange` and a `blend`, and a vector of two lanes is refused (`x86.ad:1726-1729`, `:1833-1845`,
+  read and not run). So the EPYC 7763 and 128 bits are left out.
+- *A register of partial sums for each group:* `compare(EQ)` on the group numbers, then an `add`
+  under the mask. It splits a group over the lanes, so it is for `count(*)` and the one-word sums,
+  never for `DOUBLE`. By the paper's scale an 8-byte sum breaks even near 15 groups at 512 bits, 5
+  at 256 and 2 at 128 [our inference].
 
 ### 3.10 What is deliberately unchanged
 
@@ -334,7 +383,10 @@ is registered. `EXPLAIN` gains the keys' line, which 815's node prints already.
 | `CG/varka/GroupedRangeOps.java` | 3.8 | C |
 | `CG/varka/GroupedDecimalOps.java` | 3.8 | D |
 | `CG/varka/ReplicatedSumOps.java` | 3.9 | E |
-| `J/benchmark/VarkaFewGroupsBenchmark.java` | section 6 | E |
+| `J/benchmark/VarkaFewGroupsBenchmark.java` | section 6 | E, F, G |
+| `EJ/VarkaJointUpdate.java`, `CG/varka/RowSumOps.java` | 3.9.1 | F |
+| `EJ/VarkaAggregateEvaluator.java` | `updatesOf` joins | F |
+| `CG/varka/RowSumLaneOps.java`, `RegisterSumOps.java` | 3.9.1, lanes | G |
 
 `J` is as in `VARKA-813.md`. **Hand-kept lists:** `aggregates_curated.txt` of row 814, a rule goes
 when its last cell fuses, and the probe sets the switch of 3.7; the options table of
@@ -392,21 +444,56 @@ that Spark gives one row a group; part A2 adds that line.
   `addWords` clears the null.*
 - **`the replicated form`** (E): each function of 3.9 in both forms over 1, 2, 63, 64 and 65 groups:
   equal buffers, null bytes included. A `DOUBLE` sum never takes it. Batches in which one group has
-  only null values, and one has 5 and -5: null and 0. *Fails without `seen`.*
+  only null values, and one has 5 and -5: null and 0. *Fails without `seen`.* Both with two copies
+  and with four.
+- **`RowSumOpsSuite`** (F): 2, 3, 4, 7 and 8 sums over 1, 3, 16 and 64 groups, 0 to 130 rows,
+  against one plain loop a function, compared as raw bits. Values of mixed size and sign, both
+  zeros and infinities; a NaN need only be a NaN, since its payload depends on the operands' places.
+  *Fails if a sum starts at 0.0 and is added to its buffer after.*
+- **`joined sums equal Spark's partial rows`** (F): eight `avg(DOUBLE)`; q1's functions without its
+  strings; one argument with nulls; one `FILTER` clause; a batch that sends one member to the
+  fallback; a filter that keeps 0, 1, half and all rows. *Fails if record 0 is written back.*
+- **`RowSumLaneOpsSuite`, `RegisterSumOpsSuite`** (G, `ownJvm`): against the scalar loops, at each
+  width the JVM has; the register form has no method for `DOUBLE`.
 
 ## 6. The measurement
 
-`VarkaFewGroupsBenchmark` (E), 20 million cached rows, one partition, an `INT` key of 1, 2, 6, 16,
-64, 256 and 4,096 values, drawn at random, and the 6 values again in long runs. Functions:
+`VarkaFewGroupsBenchmark` (E), 20 million cached rows, one partition, an `INT` key of 1, 2, 3, 4, 6,
+8, 16, 64, 256 and 4,096 values, drawn at random, and the 6 values again in long runs. Functions:
 `count(*)`; `sum(BIGINT)` under ANSI; `sum(DECIMAL(15, 2))`; `avg(DOUBLE)`, the control, which has
-one form. Arms: Spark; Varka in place; Varka replicated. EPYC 7763, both widths, dispatched as
-`VARKA-813.md` 6 says, with the class's name.
+one form. Arms: Spark; Varka in place; Varka with two copies; Varka with four. EPYC 7763, both
+widths, dispatched as `VARKA-813.md` 6 says, with the class's name.
+
+**The number of copies** is the one with the lower geometric mean over 1 to 16 groups and the long
+runs, for the three functions; within 3% it is two, the smaller scratch. Then:
 
 **The rule for `REPLICATED_GROUPS`.** For each number of groups, take the ratio in place over
 replicated, by best times, for the three functions that have both. The constant is the greatest
 number of groups up to 64 such that at it and at every smaller one the geometric mean is at least
 1.05 and no ratio is under 0.95. If there is none it is 0, and the class stays as the tested
 variant.
+
+**Parts F and G** add function sets to the same class: two, four and eight `avg(DOUBLE)` of
+different columns, and q1's sums and averages at `DECIMAL(15, 2)` by an `INT` key of four values. F
+runs on the EPYC 7763 at both widths and once on a CPU with 512 bits. G runs on a CPU with 512 bits
+alone, drawn as `VARKA-825.md` 3.1 draws one. A filter that keeps 50, 90 and 98% of the rows is
+timed at 6 groups.
+
+**What drops each arm.** The time is the best time over that of the best arm built so far at the
+same shape.
+
+| arm | part | what it asks | dropped if |
+| :--- | :--- | :--- | :--- |
+| two copies | E | is a smaller scratch enough | the rule above picks four |
+| four copies | E | is 64 groups reached | the rule gives 0 |
+| sums of a row, scalar | F | does one loop beat one a function | over 0.95 at any number of groups up to 16, for all of the sets of two, four and eight, on both CPUs |
+| the spare record | F | does no branch beat the bitmap's walk | over 0.95 at 90 and 98% kept; or over 1.05 at 50%, unless a share chooses between the two |
+| sums of a row, lanes | G | do lanes beat the scalar row loop | over 0.95 of part F's loop at eight sums, or no 512-bit CPU is drawn in six dispatches |
+| a register a group | G | do lanes beat the copies | over 0.95 of the copies at 2 to 8 groups, for both `count(*)` and `sum(BIGINT)` |
+
+`JOINT_GROUPS` is the greatest number of groups up to 64 such that at it and at every smaller one
+the scalar arm is at most 0.95 for four sums. None: 0, and the class stays as the tested variant.
+**If F's arm is dropped on both CPUs, part G builds only its register form.**
 
 T2 whole: `VarkaTargetQueriesBenchmark` again, with the switch on in its Varka session.
 
@@ -415,6 +502,13 @@ T2 whole: `VarkaTargetQueriesBenchmark` again, with the switch on in its Varka s
 1. The replicated form wins at 1 and 2 groups and in the long runs, and is even at 64.
 2. T2 is faster than Spark. By how much is not predicted: row 813's times are not known yet.
 3. At 4,096 groups Varka still beats Spark, since its lookup is one load from 16 KB.
+
+*Added on 1 January 2027, also before any run:*
+
+4. The gain of the copies ends near 6 groups at random keys, as in BIPie's Fig.2, and two copies do
+   as well as four for `count(*)`.
+5. The scalar row loop gains nothing for one `avg(DOUBLE)` and gains for four and eight.
+6. No prediction for the lanes of part G: turning columns into rows may cost what they save.
 
 *The rule on the second and third:* a section where Varka is slower than Spark goes to the lead with
 the ladder of row 813, before row 819's part E turns the switch on.
@@ -431,10 +525,15 @@ the ladder of row 813, before row 819's part E turns the switch on.
    many rows that `rows * greatest` passes the range. A pass is one read a group.
 4. *The on-heap scratch of 3.9 cannot grow.* It is kept by the update and grown in `prepare`, where
    an error still falls back.
+5. *One loop over several columns is a new shape for the JIT.* Four data addresses, one array of
+   records and one of counts are in use at once. If it does not compile well, F's arm says so and is
+   dropped; nothing depends on it.
 
 ## 8. Sequencing
 
-Six pull requests: A1, A2, then **B and C side by side**, D after B, E last. The premises of each:
+Eight pull requests: A1, A2, then **B and C side by side**, D after B, then E. **F and G, in that
+order, are beside the critical path**: no row waits for them, and row 825 takes them in only if they
+are merged before its part A. The premises of each:
 the part before it is on `master`; `git grep -n "record VarkaKeyField" -- sql/core` finds 815's
 record; `STATUS_SUM_BOUND` exists (816 A).
 
@@ -499,10 +598,32 @@ arms of `VarkaDecimalSumFunction` and of `VarkaExtremeFunction` for decimals, th
 
 **Title:** `[VARKA-818] Choose the buffer layout for few groups by measurement`
 **Branch:** `varka-818e-few-groups-layout` from `master` after 818d merged
-**Size:** about 550 counted lines: 170 of code, 150 of tests, 230 of the benchmark.
+**Size:** about 590 counted lines: 180 of code, 160 of tests, 250 of the benchmark.
 
-`ReplicatedSumOps`, the hook, the benchmark; the runs; the constant by section 6's rule; T2's times
-by `VarkaTargetQueriesBenchmark`; section 9.
+`ReplicatedSumOps` with its number of copies, the hook, the benchmark; the runs; the two constants
+by section 6's rules; T2's times by `VarkaTargetQueriesBenchmark`; section 9.
+
+### 8.7 Part F: the sums of a row together
+
+**Title:** `[VARKA-818] Add all sums of a row in one loop at few groups`
+**Branch:** `varka-818f-row-sums` from `master` after 818e merged
+**Size:** about 700 counted lines: 260 of code, 230 of tests, 210 of the benchmark.
+
+1. Premise: `git grep -n "updatesOf" -- sql/core/src/main` finds 815's list of updates.
+2. `RowSumOps` and its suite; `VarkaJointUpdate`; the join in `updatesOf`, off while `JOINT_GROUPS`
+   is 0; `setJointGroupsForTesting(int)`.
+3. The benchmark's sets and arms; the runs; the table of section 6 filled in, each arm kept or
+   dropped; the constant; section 9.
+
+### 8.8 Part G: the two forms in 512-bit lanes
+
+**Title:** `[VARKA-818] Time sums in 512-bit lanes for grouping with few groups`
+**Branch:** `varka-818g-row-sum-lanes` from `master` after 818f merged
+**Size:** about 450 counted lines: 190 of code, 130 of tests, 130 of the benchmark.
+
+1. Read F's result in section 9: it says whether `RowSumLaneOps` is built at all.
+2. The ops, their suites, the arms, the run on a 512-bit CPU. A kept form is used only where the
+   vector species has 512 bits; a dropped one is deleted, with its numbers in section 9.
 
 ## 9. Outcome
 
