@@ -914,9 +914,9 @@ public sealed interface VarkaEmitOption
       // from divisions by constants. Every answer is the same. The compiler reads it where it
       // builds the field, so neither the general draws nor the steering take it. Its tag keeps the
       // defaults' rendering empty.
-      new Flag("clockTurns", Reason.MACHINE, false,
+      new Flag("clockTurns", Reason.MACHINE, true,
           VarkaEmitOptions::clockTurns, Builder::clockTurns,
-          new FlagTag("clockTurns", true), Subject.DEFAULTS, Optional.of(ClockField.class)),
+          new FlagTag("clockDivisions", false), Subject.DEFAULTS, Optional.of(ClockField.class)),
       // Intel's sin and cos as ports (VARKA-774): IR nodes in place of the per-lane Math call,
       // Math's bits either way on an x86 JDK 25 whose start-up probe agrees. The compiler reads
       // each where it builds the function's MathUnary. On by default, provisionally (row 774d

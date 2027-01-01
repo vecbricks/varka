@@ -211,7 +211,8 @@ public final class VarkaLongDivideFormSuite {
   void functionsWithNoCompare() {
     for (String sql : List.of("CAST(v AS DATE)", "hour(v)", "unix_seconds(v)", "unix_millis(v)")) {
       for (LongDivide form : List.of(LongDivide.CORRECTED, LongDivide.HALF_FIRST)) {
-        var options = form(VarkaEmitOptions.DEFAULTS, form).withUseAVX(2);
+        var options =
+            form(VarkaEmitOptions.DEFAULTS, form).withClockTurns(false).withUseAVX(2);
         byte[] bytes = emit(compiled(sql, options), options);
         boolean compares = List.of("LongVector", "DoubleVector").stream().anyMatch(
             owner -> VarkaEmitterTestSupport.invokedNames(bytes, "jdk.incubator.vector." + owner)
@@ -304,7 +305,10 @@ public final class VarkaLongDivideFormSuite {
         options);
   }
 
-  /** Functions of a timestamp that divide by a constant and answer every long. */
+  /**
+   * Functions of a timestamp that answer every long and divide by a constant, those of its clock
+   * with {@link VarkaEmitOptions#clockTurns} off.
+   */
   private static final List<String> OVER_EVERY_LONG = List.of("CAST(v AS DATE)", "hour(v)",
       "minute(v)", "second(v)", "unix_seconds(v)", "unix_millis(v)", "dayofweek(v)");
 
@@ -344,7 +348,8 @@ public final class VarkaLongDivideFormSuite {
       var oracle = new VarkaSparkOracle(
           CollectionConverters.asScala(List.of(parse(sql))).toSeq(), columns());
       for (int lanes : LANES) {
-        var options = form(VarkaMatrixRuns.BASE, LongDivide.HALF_FIRST).withLanesOverride(lanes);
+        var options = form(VarkaMatrixRuns.BASE, LongDivide.HALF_FIRST).withClockTurns(false)
+            .withLanesOverride(lanes);
         CompiledVarkaProjection plan = compiled(sql, options);
         assertTrue(VarkaKernelChecks.runAndCompareLong(sql + " at " + lanes + " lanes",
             CLASS_NAME, emit(plan, options), plan.outputs(), 1,

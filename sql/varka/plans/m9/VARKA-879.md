@@ -76,6 +76,10 @@ bits, so they are `((v - turns * N) << 6) | (x & 63)` with the second's constant
 of halves and three operations. It would not lift the decline, whose cause at two lanes is the
 `DECIMAL` store's rearranges and not the division (`VARKA-699.md` 5.14).
 
+The node is two levels where the divisions are nine to thirteen, so a field of a moved timestamp
+comes under the chain cap of two long lanes, 16: `hour(ts + INTERVAL '1' MONTH)` goes from 23 levels
+to 16 and fuses at 128 bits, on Arm too, where it declined.
+
 ### 3.4 The option
 
 `clockTurns`, read by the compiler. Off builds the trees of today, byte for byte.

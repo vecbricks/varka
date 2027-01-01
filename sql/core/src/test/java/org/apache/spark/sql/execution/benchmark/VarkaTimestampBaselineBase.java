@@ -334,11 +334,12 @@ public abstract class VarkaTimestampBaselineBase extends VarkaSqlBenchmarkBase {
 
   /**
    * Whether a session of {@code emit} leaves {@code minute} and {@code second} to the row path in
-   * every zone: one that leaves {@code time_bucket} to it and whose long division keeps its mask,
-   * as at one long lane.
+   * every zone: one that leaves {@code time_bucket} to it and whose minute is divisions, by a long
+   * division that keeps its mask, as at one long lane.
    */
   static boolean declinesMinute(VarkaSessionEmit emit) {
     return VarkaTimestampNtzArithmeticBaselineBenchmark.declinesBucket(emit)
+        && !emit.apply(VarkaEmitOptions.DEFAULTS).clockTurns()
         && !emit.apply(VarkaEmitOptions.DEFAULTS).halfFirstAtTwoLanes();
   }
 

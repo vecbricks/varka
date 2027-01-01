@@ -270,7 +270,7 @@ class VarkaEmitOptionSuite extends SparkFunSuite with VarkaTestWatchdog {
       Seq("checkedIntMultiply=LONG_TREE"))
     // The other form of a field of the clock (VARKA-879).
     assert(VarkaMatrixRuns.configurations().asScala.filter(_.startsWith("clockTurns")) ===
-      Seq("clockTurns=true"))
+      Seq("clockTurns=false"))
     // And both forms of a long division (VARKA-699), one of which the default is at a width.
     assert(VarkaMatrixRuns.configurations().asScala.filter(_.startsWith("longDivide")) ===
       Seq("longDivide=CORRECTED", "longDivide=HALF_FIRST"))
