@@ -114,6 +114,30 @@ class VarkaEmitterBudgetSuite extends VarkaEmitterTestBase with VarkaOwnJvm {
     assert(!fits(Seq(chain(0, 25)), 1, VarkaMatrix.base.withMaxChainDepth(24)))
   }
 
+  test("a tree of the int, long and double lanes may be 32 deep at 256 bits alone, and a double " +
+      "tree without both other lanes 16 at every width (VARKA-670)") {
+    val long = new ColumnRef(0, LaneType.LONG)
+    val widened = new WidenLane(new ColumnRef(0), LaneType.LONG)
+    val auto = VarkaMatrix.base.withMaxChainDepth(VarkaEmitBudget.AUTO_CHAIN_DEPTH)
+    def caps(root: VarkaVectorIR): Seq[Int] = Seq(128, 256, 512).map { bits =>
+      VarkaEmitBudget.chainDepthCap(auto.withChainCapLongBits(bits), root)
+    }
+    // months_between's lanes. Only 256 bits has a reading of them (VARKA-670.md 9, part e).
+    val three = new ConvertLane(widened, LaneType.DOUBLE)
+    assert(caps(three) === Seq(16, 32, 16))
+    // The neighbours that the rule must not reach.
+    assert(caps(new ColumnRef(0, LaneType.DOUBLE)) === Seq(16, 16, 16))
+    assert(caps(new ConvertLane(long, LaneType.DOUBLE)) === Seq(16, 16, 16))
+    assert(caps(new ConvertLane(new ColumnRef(0), LaneType.DOUBLE)) === Seq(16, 16, 16))
+    assert(caps(new ConvertLane(widened, LaneType.FLOAT)) === Seq(16, 16, 16))
+    assert(caps(widened) === Seq(16, 32, 32))
+    // A set cap is the cap at every width.
+    for (bits <- Seq(128, 256, 512)) {
+      assert(VarkaEmitBudget.chainDepthCap(
+        auto.withMaxChainDepth(16).withChainCapLongBits(bits), three) === 16, bits)
+    }
+  }
+
   test("fitsBudgets counts a decimal leaf as Analysis does: height 0, no op") {
     // A chain of 64-bit XORs over a decimal column or one word of a decimal pair. Analysis
     // registers both leaves as inputs of height 0, so the chain's height is its XOR count and

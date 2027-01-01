@@ -450,10 +450,8 @@ What stays on the row engine by name: a `roundOff` that is no literal or is null
 an x86 host where the answer is rounded, the offset changes or conversions fall back; and a batch with a day
 outside the calendar's range.
 
-**Owed:** the run that decides the cap. `VarkaChainDepthBenchmark` has a section for the three lanes
-at depths 16, 24 and 32. If no width loses, a raise for the int, long and double lanes together
-follows it, and `months_between` moves into the coverage table and takes its class in
-`VarkaTimestampZoneFunctionsBaselineBenchmark`.
+**Owed, when part d was written:** the run that decides the cap. `VarkaChainDepthBenchmark` has a
+section for the three lanes at depths 16, 24 and 32. Part e below has its reading at 256 bits.
 
 **G7's reading at 256 bits, 1 January 2027.** Batch 6's head `e2cdbb6d2a0`, run 53084777882, an EPYC
 7763: `VarkaTimestampZoneFunctionsBaselineBenchmark-jdk25-runner-epyc7763-kernels-results.txt`, one
@@ -467,7 +465,54 @@ the run's first attempt measured, in tests and plans alone.
   the row path on both sides, as the class lists them.
 
 There is no time before the kernels at this width: run 53034698548 gave up on the class. The run's own
-row path stands for it. Owed: the 128-bit run.
+row path stands for it.
+
+**Part e: the chain cap of three lanes, 1 January 2027.** Built on `varka-670e-small-debts`. Nothing
+was compiled or run where it was written.
+
+*The measurement.* Run 53090884236 on an EPYC 7763 at 256 bits, the section "INT, BIGINT and DOUBLE
+lanes, months_between" of `VarkaChainDepthBenchmark-jdk25-runner-epyc7763-results.txt`, one run, no
+nulls, nanoseconds a row:
+
+| depth | fused | Spark's row path | times faster |
+| ---: | ---: | ---: | ---: |
+| 16 | 18.1 | 171.5 | 9.5 |
+| 24 | 19.4 | 184.4 | 9.5 |
+| 32 | 20.8 | 331.6 | 15.9 |
+
+Every dense loop is C2 code, and the largest method is 3358 bytes of the 8000 limit. The shapes are
+over `TIMESTAMP_NTZ` read at UTC, so no zone node is in them: one adds its own steps and bytes.
+
+*The rule.* `VarkaEmitBudget.capOf` gives 32 (`INT_LONG_DOUBLE_MAX_CHAIN_DEPTH`) to a tree that holds
+the int, the long and the double lane and no other, where the long vector has 256 bits, and 16 at any
+other width. The owner's rule is "if no width loses" (section 10, question 1), and this is the one
+width with a reading: no finished run has the section at 128 or at 512 bits. Row 671's cap holds from
+256 bits up, since it had a reading at 512. A `DOUBLE` tree without both other lanes keeps 16.
+
+*What fuses by it.* Every form of `months_between` at 256 bits, 15 to 25 deep by the table of part d,
+and any other tree of the three lanes of 17 to 32.
+
+*What does not change.* At 128 and 512 bits only `roundOff = false` under UTC fits. So the function
+has no row in the coverage table, each of which the suites hold to fuse on every host, and the census
+claims nothing for it. Both follow a cap that holds at 512 bits too.
+
+*Owed:* `VarkaChainDepthBenchmark` on an EPYC 9V45 at 512 bits. If its fused arm is faster than the
+row path at 24 and 32, `THREE_LANE_DEEP_BITS` becomes a lower bound, and the coverage rows, their
+domains and the skips at 128 bits follow. Then the two sections of `months_between` in
+`VarkaTimestampZoneFunctionsBaselineBenchmark`, which the class now lists as fused at 256 bits.
+
+**The reading at 128 bits, 1 January 2027.** Batch 6's head `7ce4e0dafcf`, run 53084804809, an EPYC
+7763: `VarkaTimestampZoneFunctionsBaselineBenchmark-jdk25-runner-epyc7763-kernels-128bit-results.txt`,
+one run. The same name without `-kernels` is the time before.
+
+- **`date_trunc('DAY', ts)` in a zone of one offset is slower than the row path.** Nanoseconds a row,
+  the row path's first: under UTC 53.3 and 58.6, and 50.3 and 82.2 with one row in ten null; under
+  `+01:00` 49.6 and 112.6, and 48.1 and 179.0. It is a new loss, which row 680's list does not have.
+  If the gate's next run has it too, the form needs a decline at two lanes.
+- **The three functions of a literal zone win:** `from_utc_timestamp` 9.7x and 11.5x,
+  `to_utc_timestamp` 12.7x and 14.1x, `convert_timezone` 180.2x and 184.2x.
+- **Everything else is the row path's** on both sides, by name: `date_trunc` and `make_timestamp` where
+  the offset changes, `months_between`, and the forms of six fields.
 
 ## 10. Questions for the owner or the lead
 
@@ -476,6 +521,7 @@ row path stands for it. Owed: the 128-bit run.
    raise the cap to 32 if no width loses. (b) Leave `months_between` out with that reason; G1 is
    then met without it only if `time_bucket` lands. Recommended and the default: (a), the same
    decision as `VARKA-671.md`, section 10, question 1. **The owner chose (a) on 29 December 2026.**
+   Part e of section 9 raises it at 256 bits, the one width with a reading.
 2. **The six-field `make_timestamp`.** It adds nothing to G1 and waits for row 351 in milestone
    10. (a) Close row 670 with that reason. (b) Bring the decimal seconds forward. Recommended and
    the default: (a).

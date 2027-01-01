@@ -585,9 +585,10 @@ import com.sun.management.HotSpotDiagnosticMXBean;
  *        output's tree, {@link VarkaEmitBudget#chainDepthCap} (64 for a tree of the int lane
  *        alone, for a tree of the long lane alone where the long vector is 256 bits or wider,
  *        and for one holding a math port; 32 for a tree of the int and the long lane at that
- *        width; 16 for any other, both of these at 128 bits included); any other value is the cap
- *        on every lane at every width, so one below 64 lowers a 64 too. A measurement knob
- *        (VARKA-620): a benchmark sets it to price depths past a cap, and no session conf sets it.
+ *        width, and for one of those two and the double lane at 256 bits; 16 for any other, all of
+ *        these at 128 bits included); any other value is the cap on every lane at every width, so
+ *        one below 64 lowers a 64 too. A measurement knob (VARKA-620): a benchmark sets it to
+ *        price depths past a cap, and no session conf sets it.
  * @param uncountedMainLoop whether the main lane-group loop, and the epilogue loop of a kernel
  *        that converts between lanes or whose narrowing load spans more than one group, step by a
  *        value C2 cannot fold ({@link VarkaLoopStride#one()} times the lane count) rather than by
@@ -600,12 +601,13 @@ import com.sun.management.HotSpotDiagnosticMXBean;
  *        the warm-up releases the kernel still allocating. True keeps every range check in the
  *        loop and every answer the same.
  * @param chainCapLongBits the width in bits of the long vector that the auto
- *        {@code maxChainDepth} of a tree of the long lane, alone or beside the int one, is
- *        resolved for ({@link VarkaEmitBudget#longVectorBits}), or 0, the default, for the width
- *        this compile emits at. A session names the driver's width here (sql/core's
- *        {@code VarkaSessionEmit}, VARKA-697), so that the plan's compile and an executor's admit
- *        the same trees; the session fills only the auto (0) case, so an explicit value on either
- *        side decides. It changes which trees are admitted and no byte of one that is.
+ *        {@code maxChainDepth} of a tree of the long lane, alone, beside the int one or beside
+ *        the int and the double one, is resolved for ({@link VarkaEmitBudget#longVectorBits}), or
+ *        0, the default, for the width this compile emits at. A session names the driver's width
+ *        here (sql/core's {@code VarkaSessionEmit}, VARKA-697), so that the plan's compile and an
+ *        executor's admit the same trees; the session fills only the auto (0) case, so an explicit
+ *        value on either side decides. It changes which trees are admitted and no byte of one that
+ *        is.
  * @param decimalLoad how a {@code DecimalColumn} takes its rows' low words out of a lane group's
  *        two vectors of sixteen-byte slots (VARKA-347 2.2): see {@link DecimalLoad}. A 128-bit
  *        column's word pair keeps the {@code rearrange} under every value, so every shape without
