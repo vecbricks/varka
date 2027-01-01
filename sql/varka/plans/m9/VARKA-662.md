@@ -2405,6 +2405,12 @@ in vechrono (662a, 662b), the proofs of the conversions and guards (662d, its 6.
 the cost table (662e, its 6.4), then the readings and the table. What follows is the first
 writing's.
 
+*1 January 2027, confirmed by the lead:* the rule's order puts R3, seconds, before R4, days, because
+neither is a default and R3 is named first. The times favour R4: at 512 bits it is the faster of the
+two in every class but the zone. So row 699 may build R4 first. One long at precisions 7 and 8 is
+not asked for. The superseded sections of this file stay for now: they are thousands of lines, and
+their removal is a plan-only pull request of its own.
+
 To be written as the parts merge. Part P4 writes **the pilot's report** (5.5) and its line
 `go` or `stop: <the loops and the calls>`. Part S3 lists the files, the loops whose intrinsic
 check differs from 4.7's table, and the AVX-512 sentence. Part T2b writes the rule's output,
