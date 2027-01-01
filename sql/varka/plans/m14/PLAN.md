@@ -329,6 +329,8 @@ only from a released version.
 **What changes in the library.** Its `PLAN.md` says today "Never here: no parsing, no formatting",
 and `README.md` and `docs/USING.md` say the same. Row D's first pull request there changes the three
 texts with the owner's date. This branch does not.
+*Corrected on 1 January 2027: five texts say it, `llms.txt` and `package-info.java` too
+(`VARKA-899.md` section 2).*
 
 **The border is the word.** The base level takes the words and the length of each text, and gives
 values and a mask of the accepted ones. Writing is the mirror: values in, words and lengths out. So
