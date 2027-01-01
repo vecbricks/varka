@@ -443,6 +443,16 @@ public final class VarkaAnsiForm {
     // The COALESCE's stand-in is a typed null the optimizer drops, so the cast runs alone.
     out.put("CAST(ym AS DECIMAL(10, 2))\t" + COALESCE_TAIL, "the cast runs alone, and its guard "
         + "of eight digits declines the extremes batch, on which Spark raises (VARKA-672)");
+    // Two digits of scale divide the microseconds by 10^4, whose guard holds the dividend below
+    // 2^56 at every width. The extremes fixture's ts, the last microsecond of 9999, is about
+    // 2^57.8. A CASE arm qualifies the guard. Eight digits of scale divide nothing, and their bound
+    // of 10^18 microseconds holds that instant, so CAST(ts AS DECIMAL(20, 8)) is served and is not
+    // listed (VARKA-669).
+    String instantGuard = "the rounding division's guard of 2^56 microseconds, the year 4253, "
+        + "declines the extremes batch, whose instant is in 9999 (VARKA-669)";
+    for (String position : List.of(COALESCE_TAIL, FALSE_AND)) {
+      out.put("CAST(ts AS DECIMAL(20, 2))\t" + position, instantGuard);
+    }
     // A checked product in a COALESCE's last argument fuses, and its check declines the
     // extremes batch under ANSI: the batch's overflow is the product's, not its operands'
     // (VARKA-362b2).
