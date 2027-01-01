@@ -139,6 +139,7 @@ final class VarkaVectorRules {
     r.put("Vector.broadcast(VectorSpecies, long)",
         new Rule((s, a) -> Collections.nCopies(s.lanes(), a.get(0).get(0))));
     r.put("Vector.add(Vector)", lanewise(VarkaTerm::add));
+    r.put("Vector.add(long)", lanewise(VarkaTerm::add));
     r.put("Vector.min(Vector)", lanewise((x, y) -> ite(lt(x, y), x, y)));
     r.put("Vector.max(Vector)", lanewise((x, y) -> ite(lt(y, x), x, y)));
     r.put("Vector.lanewise(AND, Vector)", lanewise(VarkaTerm::and));
@@ -147,11 +148,14 @@ final class VarkaVectorRules {
     r.put("Vector.compare(LT, long)", lanewise(VarkaTerm::lt));
     r.put("Vector.compare(LE, long)", lanewise(VarkaTerm::le));
     r.put("Vector.compare(GT, long)", lanewise((x, y) -> lt(y, x)));
+    r.put("Vector.compare(GE, long)", lanewise((x, y) -> le(y, x)));
     r.put("Vector.compare(LT, Vector)", lanewise(VarkaTerm::lt));
     r.put("Vector.compare(GT, Vector)", lanewise((x, y) -> lt(y, x)));
     r.put("Vector.compare(GE, Vector)", lanewise((x, y) -> le(y, x)));
     r.put("Vector.blend(Vector, VectorMask)", new Rule((s, a) ->
         lanes(s, j -> ite(a.get(2).get(j), a.get(1).get(j), a.get(0).get(j)))));
+    r.put("Vector.blend(long, VectorMask)", new Rule((s, a) ->
+        lanes(s, j -> ite(a.get(2).get(j), a.get(1).get(0), a.get(0).get(j)))));
 
     // Masks and species.
     r.put("VectorMask.and(VectorMask)", lanewise((x, y) -> all(x, y)));
