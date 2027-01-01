@@ -1,0 +1,16 @@
+benchmark:   VarkaNeverSlowerBenchmark, all eight shards at 128 and 256 bits, the gate of VARKA-680
+where:       GitHub-hosted runners, through .github/workflows/varka-never-slower.yml
+run:         https://github.com/vecbricks/varka/actions/runs/53061248870 (attempt 1, dispatched by hand)
+commit:      bf676d6d411 (master of vecbricks/varka, the merge of VARKA-872's part R3: count and max)
+date:        2027-01-01T00:19:34Z (the run's start)
+cpu:         AMD EPYC 7763 64-Core Processor, 4 cores, every shard
+vector:      MaxVectorSize=32 UseAVX=2 (the JVM's defaults); 128 bits by -XX:MaxVectorSize=16
+planted row: none
+files:       VARKA-680-gate-53061248870-128-bits.txt and -256-bits.txt, the two tables of the run's
+             report, unchanged: one line a row and consumer, with each JVM's ratio.
+verdict:     128 bits: 969 of 2538 fail, 961 of them slow and 8 not measured.
+             256 bits: 735 of 2538 fail, 723 of them slow and 12 not measured.
+             No times in nanoseconds are here. They are in the artifacts
+             varka-never-slower-shard-<k>-try-<n> of the run, which expire on 31 January 2027.
+repeat:      the scheduled run 53065351990 is on the same commit and CPU model. On 1 January 2027 it
+             had read seven of its eight shards; shard 3 was still running.

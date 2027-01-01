@@ -239,3 +239,47 @@ stack changes them; the class reads the JSON itself, and joining the readers is 
 53004317245, both on an EPYC 9V45). Each read one shard of eight and called about 40 of
 its 112 projections slower than Spark's row path, nearly all for one cause, the handover of a kernel's columns as rows. `VARKA-680-ROWS.md` holds that
 study and the fix: row 871 is its part R1, row 872 its parts R2 and R3.
+
+*1 January 2027, the first full run:* 53061248870, every shard at both widths on the EPYC 7763, on
+master `bf676d6d411`, which has part R3 of `VARKA-680-ROWS.md` (`max` beside `count`) and no block
+writer. Its tables are `results/VARKA-680-gate-53061248870-128-bits.txt` and
+`-256-bits.txt`. No predicate is slow; each failure is a projection.
+
+| width | consumer | slow | up to 1.1 times | 1.1 to 1.5 times | more | not measured |
+|---|---|---:|---:|---:|---:|---:|
+| 128 | `count` | 392 | 12 | 224 | 156 | 4 |
+| 128 | `max` | 569 | 7 | 147 | 415 | 4 |
+| 256 | `count` | 217 | 36 | 174 | 7 | 6 |
+| 256 | `max` | 506 | 14 | 182 | 310 | 6 |
+
+Of 874 projections 396 fail under `count` at 128 bits and 223 at 256; `max` alone adds 177 and 289.
+
+*What row 871 should remove, an estimate.* The writer's gain is taken from the study's EPYC 7763
+job, 16 to 31 ns a row for a column of up to 8 bytes and 63 to 78 for a decimal of up to 18 digits,
+and is assumed the same at 128 bits, where it was not measured. Wide decimals have no estimate.
+
+| width | consumer | goes | goes only with the larger gain | stays | no estimate |
+|---|---|---:|---:|---:|---:|
+| 128 | `count` | 203 | 43 | 146 | 0 |
+| 128 | `max` | 156 | 194 | 219 | 0 |
+| 256 | `count` | 208 | 0 | 0 | 9 |
+| 256 | `max` | 267 | 221 | 2 | 16 |
+
+- At 256 bits the larger gain covers every loss but `acosh(x)` and `asin(x)` under `max` and the
+  decimals with no estimate. The 221 in the middle are what part R2 of row 872 is for.
+- At 128 bits 219 projections lose in the kernel: each takes longer there than at 256 bits, twice
+  as long at the median. The likely cause is that x86 C2 lowers no mask at two 64-bit lanes
+  (`sql/varka/skills/vector-api-and-width.md`); it was not checked for each shape. Row 689
+  owns the 28 that read the session time zone; no row owns the other 191. Each has to be made
+  faster or declined at two lanes, as `VarkaAdmission` does for other shapes.
+- `atan2(x, x2)` under `count` at 256 bits passes and should not: its best run takes 64 to
+  71 ns a row and its median about 1900, in each of three JVMs. A row is slow only by both (3.3), so the
+  gate hides a kernel that is fast once and slow most of the time.
+- 247 rows are unsettled. More JVMs will not settle them, since the band is the spread of the
+  readings and can only grow. The estimate has 240 of them gone with row 871.
+- Not measured: four casts whose values leave the type's range on both tables (`CAST(t AS TINYINT)`,
+  `CAST(t AS SMALLINT)`, `CAST(ts AS INT)`, `CAST(ts AS SMALLINT)`), and at 256 bits
+  `CAST(ts AS DOUBLE)` and `CAST(ts AS FLOAT)`, whose kernel hands every batch back.
+
+The predictions of 6.1: 1 failed, a shard took about 110 minutes; 2 failed, half the rows that run as
+a kernel at 256 bits were suspects; 3 failed, no predicate is slow; 4 holds, 6 of 1269 rows at most.
