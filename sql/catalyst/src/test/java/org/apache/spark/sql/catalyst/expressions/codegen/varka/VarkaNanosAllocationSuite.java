@@ -31,7 +31,11 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.IfElse;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes.Compare;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes.IsNull;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes.Or;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.NarrowLane;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.WidenLane;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.ColumnRef;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.LiteralSlot;
@@ -141,5 +145,21 @@ public final class VarkaNanosAllocationSuite {
       any = any == null ? one : new Or(any, one);
     }
     allocatesNoVector("IN of eight values", any, new int[0], literals);
+  }
+
+  @Test
+  @Tag(VarkaSuite.C2_CODE)
+  @DisplayName("each word of a greatest, the null test of a computed operand included")
+  void pick() {
+    var micros = new LiteralSlot(0, LaneType.LONG);
+    var within = new LiteralSlot(1, LaneType.LONG);
+    // The value is the second operand, its null told by a comparison with itself.
+    Cond keep = new Or(NanosWords.compare(CompareOp.GE, micros, within, MICROS, WITHIN),
+        new IsNull(new Compare(CompareOp.EQ, MICROS, MICROS)));
+    long[] literals = {5_000_000_000L, 500L};
+    allocatesNoVector("the microseconds of greatest", new IfElse(keep, micros, MICROS),
+        new int[0], literals);
+    allocatesNoVector("the nanoseconds of greatest",
+        new NarrowLane(new IfElse(keep, within, WITHIN), LaneType.SHORT), new int[0], literals);
   }
 }

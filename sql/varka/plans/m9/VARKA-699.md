@@ -494,7 +494,8 @@ plan above in these places:
   forms: a day added, and a microsecond subtracted.
 - The casts from `DATE`, `TIME` and the microsecond timestamps give two words too. The contract
   holds both, in the suites of those types (row 674).
-- Two planted faults: the second words compared wrong, and a claim of `nullif`, which declines.
+- Two planted faults: the second words compared wrong, and a claim of a form that declines: of
+  `nullif` until part e, which fuses it, and then of `DATE`'s cast to `DOUBLE`.
 - `unix_nanos` is row 675's and is not claimed. `timestamp_nanos` of a `DECIMAL` is not fused: Spark
   floors the fraction and takes counts a thousand times past a `BIGINT`'s, so the kernel is a floor
   division of the decimal's two words.
@@ -560,6 +561,29 @@ the first word decided by the first operand. `choosePartsNarrow` of the library 
 which our second word cannot (2.3), so if 662e finds the narrow form faster by the band, a short
 choice in a long kernel is a follow-up and not this row's. **Done when** the choices fuse, and the
 allocation test holds.
+
+**Built on 1 January 2027** on `varka-699e-nanos-choices`, over part c. No Java ran. What differs
+from the plan above, or adds to it:
+
+- `greatest(a, b)` keeps `a` where `a >= b` or `b` is null, and takes `b` otherwise, so an unknown
+  comparison, `a` being null, gives `b`. The null test of a computed operand is whether its first
+  word's comparison with itself is known, and there is none where an operand cannot be null.
+- Several operands are picked from in pairs, not one after another. A pick is five nodes deep and a
+  tree with a `SMALLINT` lane may be 16 deep, so four operands fuse and five decline.
+- A consumer of the first word alone, such as the cast to `DATE`, takes the microsecond type's own
+  `greatest` of the first words and reads no second word.
+- A condition of any lane is brought to the long lane, a floating one through `CrossLane`. A
+  condition is compiled once for the two words, by the memo that the decimals' choices have, which
+  now keeps nothing outside an open call or under a probe.
+- The triples are of 12 values and a null, and three widths. The coverage table has each of the six
+  forms at each precision, for each type: 36 rows, and 72 lines of `skips.tsv` for
+  `validityByWidth=false` and `lanesOverride=16`, derived from the code as part c's.
+- vechrono has the form in its benchmarks alone (`NanosFormsState.choose`), not in its API. It was
+  followed and not copied there.
+
+The claims are `if`, `nullif`, `nvl2`, `when`, `greatest` and `least` for the two types, which wait
+for the regenerated `coverage.json` as part c's do. With part c's they make 62 of 65 pairs of
+`ntz_ns` and 61 of 64 of `ltz_ns`, by a simulated `coverage.json`.
 
 ### 5.6 Part f: the hashes
 
@@ -853,4 +877,4 @@ so.
 
 ## 9. Outcome
 
-Parts a, a2, b, n, d, g, f, h and c are built; section 5 records each beside its plan. Nothing is measured.
+Parts a, a2, b, n, d, g, f, h, c and e are built; section 5 records each beside its plan. Nothing is measured.
