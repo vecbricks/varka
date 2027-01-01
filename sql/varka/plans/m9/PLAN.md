@@ -798,7 +798,7 @@ The table is one file a row under `rows/`, named by the row's number; `dev/varka
 | :--- | :--- |
 | G1 `TIMESTAMP_LTZ` | 654, 656, 678, 657, 682, 683, 688, 690, 811, 667 to 671 |
 | G2 every zone | 679, 678, 657, 684, 686, 693, and the tests of 668 to 671 |
-| G3 remaining features | 30, 89, 95, 103, 664 to 666, 672, 873 for the two parts 672 left, and 681 for the upstream they wait on (351, 364 and 366 moved to milestone 10 on 21 December 2026) |
+| G3 remaining features | 30, 89, 95, 103, 664 to 666, 672, 873 for the two parts 672 left, 681 for the upstream they wait on (351, 364 and 366 moved to milestone 10 on 21 December 2026), and 911 for `time_from_seconds` of a floating value after SPARK-61087 |
 | G4 nanoseconds | 660 to 662, 673 to 675, 681 and 699 |
 | G5 delivery from task plans (cheaper models until 29 December 2026, decision 3) | 653, 696, 658, 659, 590, the fan-out rows (667 to 669, 672 to 674 and part c of 873), the library's functions (679), and 642 and 646 under them; 801 to 805, from the review at milestone 8's close; 807 and 808; 810 |
 | G6 the posts | 869 (`TIMESTAMP` with microseconds), 676 (the nanosecond timestamps, at the end) |
