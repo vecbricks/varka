@@ -434,9 +434,9 @@ final class VarkaNodeCompiler {
    * equals NaN and is greater than every other value and {@code -0.0} equals {@code 0.0}, not
    * the vector compare's or {@code max}'s. The arithmetic the floating family lowers is named
    * here too, as are the floating casts family's pairs, a floating value's cast to BOOLEAN and
-   * an interval times or over a floating factor, and time_from_seconds over a floating value,
-   * which its own arm declines by name; the other casts and the remainders are not. So the list is
-   * of what is served, not of what is refused, and a node no one has thought of declines.
+   * an interval times or over a floating factor and time_from_seconds over a floating value;
+   * the other casts and the remainders are not. So the list is of what is served, not of what
+   * is refused, and a node no one has thought of declines.
    * Both compile entries ask it before any arm claims, so no arm sees a floating operand it was
    * not written for. A {@link RuntimeReplaceable} passes, to be asked again as its replacement.
    */
@@ -485,7 +485,8 @@ final class VarkaNodeCompiler {
         // (VARKA-346, part 346c), which declines it as an output by its own reason.
         || (e instanceof Cast fc && isFloating(fc.child().dataType())
             && fc.dataType() instanceof DecimalType fd && fd.precision() <= 18)
-        // time_from_seconds over a floating value, which its arm declines by name (row 911).
+        // time_from_seconds over a floating value: one guard on the seconds, the rounding to a
+        // microsecond on the double lane, then D2L (row 911).
         || (e instanceof StaticInvoke si && VarkaTimeCompiler.isTimeTarget(si)
             && "timeFromSeconds".equals(si.functionName()))
         // timestamp_seconds, which reads a floating count of seconds and answers a TIMESTAMP.

@@ -223,3 +223,19 @@ the suite's name in backticks, the word case, and the case's whole name in doubl
 * **Pin.** None: only a time shows it.
 * **When upstream changes it.** Nothing turns red and nothing has to change. Do not put either call
   in a loop over lane groups until every JDK 25 in use has the intrinsic.
+
+## 12. Java prints a double as its shortest decimal
+
+* **Upstream.** `java.lang.Double.toString`, and so `java.math.BigDecimal.valueOf(double)`, gives the
+  shortest decimal that reads back as the double. Spark's `time_from_seconds` rounds that decimal to
+  a microsecond (SPARK-61087).
+* **Version.** The documented rule of JDK 25, which Varka runs on.
+* **Issue.** None. The rule is in the documentation of `java.lang.Double.toString`.
+* **Varka depends on it** in `VarkaTimeCompiler` (`timeFromFloatingSeconds`), which never builds the
+  decimal: it compares the double with the one nearest to a half microsecond, which is the same
+  test because a shortest decimal on that double is the half itself
+  (`sql/varka/plans/m9/VARKA-911.md` 3).
+* **Pin.** `VarkaFloatingLaneSuite` case "time_from_seconds one ulp each side of a half microsecond is
+  Spark's, and no batch of them goes to the row engine (VARKA-911)".
+* **When upstream changes it.** The case fails where Spark's answer moved. Decline the form, or
+  restate the claim for the new decimal.

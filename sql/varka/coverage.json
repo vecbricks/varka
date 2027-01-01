@@ -16108,6 +16108,30 @@
     "note" : "the same guard over the microsecond count",
     "verified" : "differential"
   }, {
+    "sql" : "time_from_seconds(x)",
+    "executable" : "time_from_seconds(x)",
+    "family" : "Time arithmetic",
+    "form" : "projection",
+    "catalyst" : [ "TimeFromSeconds" ],
+    "casts" : [ ],
+    "operands" : [ "TimeFromSeconds:double" ],
+    "switches" : [ "spark.sql.codegen.varka.family.time.enabled" ],
+    "domain" : "x > -5.0E-7D AND x < 86399.9999995D",
+    "note" : "the seconds rounded half up to a microsecond as Spark rounds their shortest decimal, by one compare with the double nearest to the half, then D2L; the guard leaves out what Spark raises on; declined at an unknown level",
+    "verified" : "differential"
+  }, {
+    "sql" : "time_from_seconds(f)",
+    "executable" : "time_from_seconds(f)",
+    "family" : "Time arithmetic",
+    "form" : "projection",
+    "catalyst" : [ "TimeFromSeconds" ],
+    "casts" : [ ],
+    "operands" : [ "TimeFromSeconds:float" ],
+    "switches" : [ "spark.sql.codegen.varka.family.time.enabled" ],
+    "domain" : "CAST(f AS DOUBLE) > -5.0E-7D AND CAST(f AS DOUBLE) < 86399.9999995D",
+    "note" : "the float widened exactly, then the same; declined at an unknown level",
+    "verified" : "differential"
+  }, {
     "sql" : "time_from_millis(l)",
     "executable" : "time_from_millis(l)",
     "family" : "Time arithmetic",

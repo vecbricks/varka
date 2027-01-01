@@ -386,6 +386,18 @@ public final class VarkaAnsiForm {
         "CAST(f AS BIGINT)", "CAST(x AS TIMESTAMP)", "CAST(f AS TIMESTAMP)")) {
       out.put(sql + "\t" + FALSE_AND, castBound);
     }
+    // time_from_seconds over a floating value (VARKA-911): its one floating guard on the seconds,
+    // which must lie in (-5.0E-7, 86399.9999995), sits on the right of a false AND, which does not
+    // mask it, so the fixture's NaN, infinite and out-of-day lanes decline the batch although the
+    // left side rejected them. Only the AND position is listed: a CASE arm's condition
+    // qualifies the guard (guardUnderArm), and the harness compiles at the credit level, where
+    // D2L is admitted.
+    String secondsGuard = "the floating guard on the seconds (outside -5.0E-7 to 86399.9999995) "
+        + "declines the batch from the fixture's NaN, infinite and out-of-day lanes, which the "
+        + "left side of the AND rejected (VARKA-911.md 3, m10/SCOPE.md item 96)";
+    for (String sql : List.of("time_from_seconds(x)", "time_from_seconds(f)")) {
+      out.put(sql + "\t" + FALSE_AND, secondsGuard);
+    }
     // The untaken arm's cast to a narrow type, beside the ELSE's narrow column, leaves a narrow
     // value under the kernel's DOUBLE drive: VarkaKernelPlan.narrowRefusal declines the shape
     // whole with "a narrow value under a DOUBLE kernel has no lowering (row 343)".
