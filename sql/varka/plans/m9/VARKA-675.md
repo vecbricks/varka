@@ -171,4 +171,6 @@ width, every sum with a day, a month or an interval column in a zone with change
 53084791833: `VarkaTimestampNanosBaselineBenchmark-jdk25-runner-epyc7763-kernels-128bit-results.txt`.
 `unix_micros(ts)` runs at 6.2x and 7.7x. `least` and the `CASE` of two values gain little, and with one row in ten null nothing that one run can tell: all but the `CASE` of two `TIMESTAMP_NTZ(9)`
 without nulls wait for a second run. `unix_nanos`,
-`timestamp_nanos` and the filters are the row path's at this width. Owed: the 256-bit run.
+`timestamp_nanos` and the filters are the row path's at this width. At 256 bits all 26 sections meet
+the bar, on head `83c6127cf85`, run 53084763909, one run
+(`VarkaTimestampNanosBaselineBenchmark-jdk25-runner-epyc7763-kernels-results.txt`).

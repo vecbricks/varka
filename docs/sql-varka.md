@@ -662,8 +662,8 @@ What goes to the row engine:
   `time_bucket` by whole days or months, in a zone whose offset changes, on an x86 host whose
   64-bit vectors have two lanes: their kernels would be no faster there. Without AVX512DQ such a
   host leaves `date_trunc` from `MILLISECOND` to `HOUR` to the row engine in every zone.
-* `extract(SECOND ...)` of a `TIMESTAMP` or a `TIMESTAMP_NTZ`, on an x86 host whose 64-bit vectors
-  have two lanes, without AVX512DQ, in every zone. `hour`, `minute` and `second` fuse there.
+* `extract(SECOND ...)` of a `TIMESTAMP` or a `TIMESTAMP_NTZ`, those of 7 to 9 digits too, on an x86
+  host whose 64-bit vectors have two lanes, without AVX512DQ, in every zone. `hour`, `minute` and `second` fuse there.
 * A field in a zone whose rules Varka's own copy of them does not reproduce. No zone of the JDK's
   data is one.
 

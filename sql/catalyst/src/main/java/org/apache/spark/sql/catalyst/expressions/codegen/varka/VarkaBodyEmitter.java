@@ -216,6 +216,14 @@ final class VarkaBodyEmitter {
       throw VarkaErrors.illegalArgument(
           "a " + mode + " body under the byte budget is one group's");
     }
+    if (VarkaScalarCopy.takes(analysis, dense, outputs)) {
+      if (mode == BodyMode.LOOP) {
+        VarkaScalarCopy.emitLoops(cb, outputs, bodyOutputs, analysis);
+      } else {
+        VarkaScalarCopy.emitEpilogue(cb);
+      }
+      return;
+    }
     Slots s = Slots.plan(dense, mode, outputs, bodyOutputs, analysis, numLiterals, perGroup,
         group);
     emitEmptyReturn(cb, analysis);

@@ -304,6 +304,14 @@ measured. A cell with two numbers gives the study's range, then the wider one.
   session time zone, and no row of this milestone the other 110 (`PLAN.md` section 7). The 81
   others need a list line with an owner. Milestone 10 plans the speed of these kernels: items 101
   and 157 of `m10/SCOPE.md`, the second for `factorial(i)`, and its row 800 for the other forms.
+- **The temporal choices are to be on the list.** On 1 January 2027 the owner kept the choices and
+  hashes of dates and times that lose 1 to 25 ns a row at 128 bits under `max`, some 34, in Varka and
+  on the list until milestone 10 makes them faster. The nanosecond timestamps' choices, `if`, `CASE`,
+  `nullif`, `nvl2`, `coalesce`, `greatest` and `least`, were not in that run: the coverage table has
+  them since. The lead extends the owner's word to them by type, as their kernels blend by the same
+  masks and ran level with the row path or up to 1.33 times as fast over columns
+  (`VARKA-699.md` 5.13). Each gets its line, its ratio and its owner from the first full run that
+  times it, and only if that run calls it slow.
 - `atan2(x, x2)` under `count` at 256 bits passes and should not: its best run takes 64 to
   71 ns a row and its median about 1900, in each of three JVMs. In this run a row was slow only by
   both, so the gate hid a kernel that is fast once and slow most of the time. Rule 9 of 3.3 now

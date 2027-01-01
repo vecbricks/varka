@@ -117,6 +117,7 @@ public final class VarkaTwoLaneDefault128Suite {
       VarkaArrowSessions.cache(session, "two_lane_default");
       // The TIME column's type is behind its flag outside the test harness's own default.
       session.conf().set(SQLConf.TIME_TYPE_ENABLED().key(), "true");
+      session.conf().set(SQLConf.TIMESTAMP_NANOS_TYPES_ENABLED().key(), "true");
       session.sql(checksTableSql()).createOrReplaceTempView("two_lane_checks");
       VarkaArrowSessions.cache(session, "two_lane_checks");
     }
@@ -481,8 +482,8 @@ public final class VarkaTwoLaneDefault128Suite {
   }
 
   @Test
-  @DisplayName("extract(SECOND) of a timestamp is the row path's at the default, and hour, minute "
-      + "and second of a timestamp and of a TIME beside it fuse")
+  @DisplayName("extract(SECOND) of a timestamp of either precision is the row path's at the "
+      + "default, and hour, minute and second of a timestamp and of a TIME beside it fuse")
   void fractionDeclines() {
     // The fraction is stored as a decimal, by rearranges that C2 does not lower at this width; the
     // others are ints, fractions of a turn (VARKA-879) but for hour(t), whose division has no mask
@@ -495,7 +496,8 @@ public final class VarkaTwoLaneDefault128Suite {
       String query = "SELECT extract(SECOND FROM " + ntz + ") AS a, extract(SECOND FROM " + ts
           + ") AS b, hour(" + ntz + ") AS c, minute(" + ntz + ") AS d, second(" + ntz
           + ") AS e, hour(" + t + ") AS f, minute(" + t + ") AS g, second(" + t
-          + ") AS h FROM two_lane_checks";
+          + ") AS h, extract(SECOND FROM CAST(" + ntz + " AS TIMESTAMP_NTZ(9))) AS i, "
+          + "extract(SECOND FROM CAST(" + ts + " AS TIMESTAMP_LTZ(9))) AS j FROM two_lane_checks";
       Dataset<Row> actual = varka.sql(query);
       List<String> got = sorted(actual.collectAsList());
       assertEquals(sorted(off.sql(query).collectAsList()), got, query);
@@ -508,8 +510,8 @@ public final class VarkaTwoLaneDefault128Suite {
       PartialVarkaProjection partial = (node instanceof VarkaProjectExec p
           ? p.classification() : ((VarkaColumnarToRowExec) node).classification())
           .orElseThrow(() -> new AssertionError("no classification: " + clue));
-      assertEquals(Set.of(0, 1), partial.declines().keySet(), clue);
-      for (int declined = 0; declined < 2; declined++) {
+      assertEquals(Set.of(0, 1, 8, 9), partial.declines().keySet(), clue);
+      for (int declined : partial.declines().keySet()) {
         assertEquals(VarkaKernelPlan.TWO_LANE_FRACTION_REASON,
             partial.declines().get(declined).reason(), clue);
       }

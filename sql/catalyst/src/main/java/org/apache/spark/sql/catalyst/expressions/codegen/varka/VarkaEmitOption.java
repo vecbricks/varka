@@ -44,6 +44,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.Division;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.FloorMod7;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.LongDivide;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.NanosForm;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.NarrowConversionForm;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.NarrowGroupStore;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.TruncDateForm;
@@ -903,6 +904,14 @@ public sealed interface VarkaEmitOption
       // and the matrix draw it. Its tag keeps the defaults' rendering empty.
       new Choice<>("longDivide", Reason.MACHINE, LongDivide.class, LongDivide.AUTO,
           VarkaEmitOptions::longDivide, Builder::longDivide, new ChoiceTag("longDivide="),
+          Optional.empty()),
+      // A machine choice (699): whether a kernel that only copies long columns, the cast of a
+      // nanosecond timestamp to microseconds, does it by vectors or a row at a time. Which wins
+      // depends on the width, which AUTO follows, VarkaScalarCopy.form. Every answer is the same,
+      // and a drawn output can be a bare long column, so the fuzzer and the matrix draw it. Its tag
+      // keeps the defaults' rendering empty.
+      new Choice<>("nanosForm", Reason.MACHINE, NanosForm.class, NanosForm.PARTS,
+          VarkaEmitOptions::nanosForm, Builder::nanosForm, new ChoiceTag("nanosForm="),
           Optional.empty()),
       // A machine choice (VARKA-95): whether a checked int multiply keeps its kernel on the int
       // lane, with the product's high word from long lanes, or runs the kernel at the long lane.

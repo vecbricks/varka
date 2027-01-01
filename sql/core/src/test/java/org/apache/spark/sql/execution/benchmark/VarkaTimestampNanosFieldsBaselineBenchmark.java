@@ -62,6 +62,13 @@ public class VarkaTimestampNanosFieldsBaselineBenchmark extends VarkaTimestampBa
   /** The table's view name. */
   static final String VIEW = "varka_ts_nanos_fields";
 
+  /**
+   * The titles of the forms that a session of two long lanes without AVX512DQ leaves to the row
+   * path (VARKA-699).
+   */
+  private static final List<String> TWO_LANE_REFUSED = List.of(
+      "TIMESTAMP_LTZ(9) extract(SECOND FROM ts), ", "TIMESTAMP_NTZ(9) extract(SECOND FROM nt), ");
+
   /** The forms that {@link #declinesMinute} leaves to the row path, by title. */
   private static final List<String> MINUTES = List.of(
       "TIMESTAMP_LTZ(9) extract(MINUTE FROM ts), ", "TIMESTAMP_LTZ(9) second(ts), ",
@@ -124,7 +131,11 @@ public class VarkaTimestampNanosFieldsBaselineBenchmark extends VarkaTimestampBa
   @Override
   List<Timed> timed(VarkaSessionEmit emit) {
     List<Timed> all = super.timed(emit);
-    return declinesMinute(emit)
-        ? refusing(all, t -> MINUTES.stream().anyMatch(t.title()::startsWith)) : all;
+    if (!VarkaTimestampNtzArithmeticBaselineBenchmark.declinesBucket(emit)) {
+      return all;
+    }
+    boolean everyMinute = declinesMinute(emit);
+    return refusing(all, t -> TWO_LANE_REFUSED.stream().anyMatch(t.title()::startsWith)
+        || everyMinute && MINUTES.stream().anyMatch(t.title()::startsWith));
   }
 }

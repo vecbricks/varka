@@ -358,7 +358,9 @@ public final class VarkaKernelPlan {
    * {@code DECIMAL(8, 6)} is stored by rearranges of two vectors, which C2 does not lower there.
    * With the division that has no mask it took 95 to 98 ns a row against 71 to 74 of the row path
    * over a {@code TIMESTAMP_NTZ}, and was level with it over a {@code TIMESTAMP} (VARKA-699).
-   * {@code second} stores an int and stays.
+   * {@code second} stores an int and stays. Of 7 to 9 digits it is a {@code DECIMAL(11, 9)}, stored
+   * the same way: with the mask in the division it took 149 to 164 ns against 90 to 121 of the row
+   * path, and it was not timed without the mask.
    */
   public static final String TWO_LANE_FRACTION_REASON = "extract(SECOND) of a timestamp, on an x86 "
       + "host whose 64-bit species have two lanes or fewer and whose long-to-double conversions "

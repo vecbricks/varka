@@ -778,6 +778,10 @@ import com.sun.management.HotSpotDiagnosticMXBean;
  *        two baked long lanes where a level names no instruction for a long's conversion to a
  *        double, and {@link LongDivide#CORRECTED} elsewhere
  *        ({@link VarkaDivisionLowering#longDivideForm}). The int lane is unaffected.
+ * @param nanosForm whether a kernel that only copies long columns, as the cast of a nanosecond
+ *        timestamp to microseconds is, copies them by vectors or a row at a time (VARKA-699): see
+ *        {@link NanosForm}. The answers are the same. {@link NanosForm#PARTS}, the default, is the
+ *        vectors
  * @param checkedIntMultiply which tree the compiler builds for Spark's int {@code *} or
  *        {@code try_multiply} whose operands' bounds do not rule out overflow (VARKA-95): see
  *        {@link CheckedIntMultiply}. The answers are the same. {@link CheckedIntMultiply#HALVES},
@@ -917,6 +921,7 @@ public record VarkaEmitOptions(
     boolean stripCalls,
     TableLookupForm tableLookup,
     LongDivide longDivide,
+    NanosForm nanosForm,
     CheckedIntMultiply checkedIntMultiply,
     boolean clockTurns,
     boolean mathPortSin,
@@ -1041,6 +1046,15 @@ public record VarkaEmitOptions(
    * {@link VarkaDivisionLowering#longDivideForm} names for the options' level and lane count.
    */
   public enum LongDivide { CORRECTED, HALF_FIRST, AUTO }
+
+  /**
+   * How a kernel computes on a nanosecond timestamp ({@link VarkaEmitOptions#nanosForm}).
+   * {@link #PARTS} reads the value as it is stored, microseconds and the nanoseconds within one,
+   * by vectors. {@link #SCALAR} does too, a row at a time, and only where the kernel is a copy: the
+   * cast to microseconds and whatever else gives a long column as it is ({@link VarkaScalarCopy}).
+   * {@link #AUTO} is whichever of the two {@link VarkaScalarCopy#form} names for the lane count.
+   */
+  public enum NanosForm { PARTS, SCALAR, AUTO }
 
   /**
    * The checked int multiply's form ({@link VarkaEmitOptions#checkedIntMultiply}). Both read the
@@ -1416,6 +1430,7 @@ public record VarkaEmitOptions(
       .stripCalls(true)
       .tableLookup(TableLookupForm.AUTO)
       .longDivide(LongDivide.AUTO)
+      .nanosForm(NanosForm.PARTS)
       .checkedIntMultiply(CheckedIntMultiply.HALVES)
       .clockTurns(true)
       .mathPortSin(true)
@@ -1485,6 +1500,9 @@ public record VarkaEmitOptions(
     }
     if (longDivide == null) {
       throw VarkaErrors.illegalArgument("longDivide must not be null");
+    }
+    if (nanosForm == null) {
+      throw VarkaErrors.illegalArgument("nanosForm must not be null");
     }
     if (checkedIntMultiply == null) {
       throw VarkaErrors.illegalArgument("checkedIntMultiply must not be null");
@@ -1618,6 +1636,7 @@ public record VarkaEmitOptions(
       b.stripCalls = stripCalls;
       b.tableLookup = tableLookup;
       b.longDivide = longDivide;
+      b.nanosForm = nanosForm;
       b.checkedIntMultiply = checkedIntMultiply;
       b.clockTurns = clockTurns;
       b.mathPortSin = mathPortSin;
@@ -1718,6 +1737,7 @@ public record VarkaEmitOptions(
     private boolean stripCalls;
     private TableLookupForm tableLookup;
     private LongDivide longDivide;
+    private NanosForm nanosForm;
     private CheckedIntMultiply checkedIntMultiply;
     private boolean clockTurns;
     private boolean mathPortSin;
@@ -2161,6 +2181,11 @@ public record VarkaEmitOptions(
       return this;
     }
 
+    public Builder nanosForm(NanosForm form) {
+      this.nanosForm = form;
+      return this;
+    }
+
     public Builder checkedIntMultiply(CheckedIntMultiply form) {
       this.checkedIntMultiply = form;
       return this;
@@ -2294,6 +2319,7 @@ public record VarkaEmitOptions(
           stripCalls,
           tableLookup,
           longDivide,
+          nanosForm,
           checkedIntMultiply,
           clockTurns,
           mathPortSin,
@@ -2709,6 +2735,11 @@ public record VarkaEmitOptions(
   /** How every long-lane {@code ConstDivide} is written ({@link #longDivide}). */
   public VarkaEmitOptions withLongDivide(LongDivide form) {
     return toBuilder().longDivide(form).build();
+  }
+
+  /** How a kernel that only copies long columns copies them ({@link #nanosForm}). */
+  public VarkaEmitOptions withNanosForm(NanosForm form) {
+    return toBuilder().nanosForm(form).build();
   }
 
   /** The tree of a checked int multiply ({@link #checkedIntMultiply}). */

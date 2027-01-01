@@ -369,20 +369,28 @@ final class VarkaNanosCompiler {
    * {@code extract(SECOND FROM ts)}, the unscaled value of its {@code DECIMAL(11, 9)}: the
    * microseconds of the local minute times a thousand, and the second word, so 0 to
    * 59,999,999,999. An offset is whole seconds, so the zone moves the first word alone. As the
-   * microsecond type's, it is the zone family's for an instant and the time family's otherwise.
+   * microsecond type's, it is the zone family's for an instant and the time family's otherwise, and
+   * it declines where that does, since it is stored as a decimal too.
    */
   static Optional<VarkaVectorIR> secondsWithNanos(SecondWithFractionNanos s,
       VarkaSlotTable inputs, VarkaSlotTable literals, DeclineSink sink) {
     boolean instant = microsType(s.child().dataType()).equals(DataTypes.TimestampType);
     return VarkaNodeCompiler.inFamily(instant ? VarkaFamily.ZONE : VarkaFamily.TIME,
-        () -> parts(s.child(), inputs, literals, sink).flatMap(p -> {
-          Optional<VarkaVectorIR> local = instant
-              ? VarkaZoneCompiler.toLocal(s, s.timeZoneId(), p.micros(), sink)
-              : Optional.of(p.micros());
-          return local.map(t -> new IntArith(IntOp.ADD, Overflow.WRAP,
-              new IntArith(IntOp.MUL, Overflow.WRAP, VarkaTimeCompiler.microsOfLocalMinute(t, sink),
-                  sink.longSlot(DateTimeConstants.NANOS_PER_MICROS)), p.nanos()));
-        }), s, sink);
+        () -> {
+          // Both kinds. To fuse one again when a run finds it ahead, except it here by `instant`.
+          if (VarkaTimeCompiler.declinesFraction(sink)) {
+            return sink.decline(VarkaKernelPlan.TWO_LANE_FRACTION_REASON, s);
+          }
+          return parts(s.child(), inputs, literals, sink).flatMap(p -> {
+            Optional<VarkaVectorIR> local = instant
+                ? VarkaZoneCompiler.toLocal(s, s.timeZoneId(), p.micros(), sink)
+                : Optional.of(p.micros());
+            return local.map(t -> new IntArith(IntOp.ADD, Overflow.WRAP,
+                new IntArith(IntOp.MUL, Overflow.WRAP,
+                    VarkaTimeCompiler.microsOfLocalMinute(t, sink),
+                    sink.longSlot(DateTimeConstants.NANOS_PER_MICROS)), p.nanos()));
+          });
+        }, s, sink);
   }
 
   /** {@code left op right}, two nanosecond timestamps of one kind ({@link NanosWords#compare}). */

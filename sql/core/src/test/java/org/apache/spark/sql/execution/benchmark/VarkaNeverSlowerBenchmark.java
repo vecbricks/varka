@@ -521,9 +521,9 @@ public class VarkaNeverSlowerBenchmark extends VarkaSqlBenchmarkBase {
 
   /**
    * Whether a warm-up left its kernel as good as compiled: C2 compiled it, or it allocates nothing
-   * uncompiled, so that there was nothing to wait for. The latter ends at the first probe. A
-   * warm-up that gave up had its whole time, and one whose kernel failed has no probe, since the
-   * calls before the first take every argument the later ones do.
+   * uncompiled, so that there was nothing to wait for. The latter ends after the calls that ask
+   * C2 for its compile. A warm-up that gave up had its whole time, and one whose kernel failed has
+   * no probe, since the calls before the first take every argument the later ones do.
    */
   static boolean warmed(VarkaKernelWarmup.Outcome outcome) {
     return outcome.state() == VarkaKernelWarmth.State.COMPILED

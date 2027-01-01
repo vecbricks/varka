@@ -913,7 +913,7 @@ final class VarkaTimeCompiler {
   }
 
   /**
-   * Whether {@code extract(SECOND)} of a microsecond timestamp declines on this host, by
+   * Whether {@code extract(SECOND)} of a timestamp of any precision declines on this host, by
    * {@link VarkaKernelPlan#TWO_LANE_FRACTION_REASON}.
    */
   static boolean declinesFraction(DeclineSink sink) {

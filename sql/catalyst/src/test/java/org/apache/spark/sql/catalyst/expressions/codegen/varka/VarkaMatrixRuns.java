@@ -150,7 +150,9 @@ public final class VarkaMatrixRuns {
    * checked int multiply's other form ({@code checkedIntMultiply}) drives an int kernel at the long
    * species (VARKA-95). The strip
    * ({@code stripCalls}, VARKA-784) rewrites the main loop into a chunk loop of stages over a
-   * scratch plane, and a scalar loop of library calls in place of unrolled lane reads.
+   * scratch plane, and a scalar loop of library calls in place of unrolled lane reads. A copy of
+   * long columns a row at a time ({@code nanosForm}, VARKA-699) is a scalar loop for C2 to unroll
+   * in place of a loop of vectors.
    */
   public static final Set<String> C2_OPTIONS = Set.of(
       "lanesOverride",
@@ -177,7 +179,8 @@ public final class VarkaMatrixRuns {
       "mathPortCos",
       "decimalIntLane",
       "checkedIntMultiply",
-      "stripCalls");
+      "stripCalls",
+      "nanosForm");
 
   /** Whether {@code config} sets an option of {@link #C2_OPTIONS}. */
   public static boolean changesC2(String config) {

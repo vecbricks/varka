@@ -260,6 +260,36 @@
 230.4	232.0	99	declined	500	row path, bar open	-	-	-	-	TIMESTAMP make_timestamp(y, mo, dd, hh, mi, s), America/Los_Angeles, a year in no order, one row in ten null
 246.9	230.3	107	declined	500	row path, bar open	-	-	-	-	TIMESTAMP try_make_timestamp(y, mo, dd, hh, mi, s), America/Los_Angeles, a year in no order, one row in ten null
 
+## 256 bits, Nanos: 83c6127cf85, run 53084763909
+## before: c17d85f4e7a, run 53013035593
+# row path ns	varka ns	percent	kind	bar	verdict	before: row path ns	varka ns	percent	kind	section
+80.1	27.2	296	kernel	200	met	82.5	80.7	102	declined	TIMESTAMP_LTZ(9) ts < ts2, America/Los_Angeles, a year in no order, no nulls
+93.4	13.5	692	kernel	200	met	96.5	93.7	103	declined	TIMESTAMP_LTZ(9) least(ts, ts2), America/Los_Angeles, a year in no order, no nulls
+85.2	12.9	653	kernel	200	met	88.1	85.6	102	declined	TIMESTAMP_LTZ(9) CASE WHEN ts < ts2 THEN ts ELSE ts2 END, America/Los_Angeles, a year in no order, no nulls
+127.6	11.0	1159	kernel	200	met	118.5	117.0	101	declined	TIMESTAMP_LTZ(9) unix_nanos(ts), America/Los_Angeles, a year in no order, no nulls
+64.5	8.6	758	kernel	200	met	56.8	56.4	100	declined	TIMESTAMP_LTZ(9) unix_micros(ts), America/Los_Angeles, a year in no order, no nulls
+116.2	11.3	1008	kernel	200	met	115.6	116.4	99	declined	TIMESTAMP_LTZ(9) timestamp_nanos(ns), America/Los_Angeles, a year in no order, no nulls
+75.9	21.7	353	kernel	95	met	76.9	76.5	100	declined	TIMESTAMP_NTZ(9) nt < nt2, a year in no order, no nulls
+91.5	10.3	871	kernel	95	met	91.7	92.0	99	declined	TIMESTAMP_NTZ(9) least(nt, nt2), a year in no order, no nulls
+84.2	9.9	840	kernel	95	met	84.6	84.0	100	declined	TIMESTAMP_NTZ(9) CASE WHEN nt < nt2 THEN nt ELSE nt2 END, a year in no order, no nulls
+115.3	9.3	1215	kernel	95	met	113.1	114.7	98	declined	TIMESTAMP_NTZ(9) unix_nanos(nt), a year in no order, no nulls
+46.0	12.9	353	kernel	95	met	47.4	18.1	263	kernel	TIMESTAMP_NTZ twin ntz < ntz2, a year in no order, no nulls
+55.3	7.7	740	kernel	95	met	55.1	9.3	578	kernel	TIMESTAMP_NTZ twin least(ntz, ntz2), a year in no order, no nulls
+47.9	7.2	685	kernel	95	met	49.1	8.9	544	kernel	TIMESTAMP_NTZ twin CASE WHEN ntz < ntz2 THEN ntz ELSE ntz2 END, a year in no order, no nulls
+75.5	20.7	368	kernel	200	met	78.1	78.1	100	declined	TIMESTAMP_LTZ(9) ts < ts2, America/Los_Angeles, a year in no order, one row in ten null
+94.7	12.7	756	kernel	200	met	95.0	95.1	100	declined	TIMESTAMP_LTZ(9) least(ts, ts2), America/Los_Angeles, a year in no order, one row in ten null
+90.5	12.5	724	kernel	200	met	93.1	95.6	97	declined	TIMESTAMP_LTZ(9) CASE WHEN ts < ts2 THEN ts ELSE ts2 END, America/Los_Angeles, a year in no order, one row in ten null
+112.9	9.4	1189	kernel	200	met	116.1	117.4	98	declined	TIMESTAMP_LTZ(9) unix_nanos(ts), America/Los_Angeles, a year in no order, one row in ten null
+57.6	6.5	884	kernel	200	met	59.8	59.7	100	declined	TIMESTAMP_LTZ(9) unix_micros(ts), America/Los_Angeles, a year in no order, one row in ten null
+115.0	9.6	1210	kernel	200	met	82.3	114.7	72	declined	TIMESTAMP_LTZ(9) timestamp_nanos(ns), America/Los_Angeles, a year in no order, one row in ten null
+76.4	20.2	382	kernel	95	met	77.8	79.0	98	declined	TIMESTAMP_NTZ(9) nt < nt2, a year in no order, one row in ten null
+95.2	12.3	760	kernel	95	met	95.9	95.0	101	declined	TIMESTAMP_NTZ(9) least(nt, nt2), a year in no order, one row in ten null
+92.3	12.5	740	kernel	95	met	94.4	93.5	101	declined	TIMESTAMP_NTZ(9) CASE WHEN nt < nt2 THEN nt ELSE nt2 END, a year in no order, one row in ten null
+113.8	9.1	1266	kernel	95	met	115.5	117.3	98	declined	TIMESTAMP_NTZ(9) unix_nanos(nt), a year in no order, one row in ten null
+42.0	13.3	311	kernel	95	met	43.6	25.9	167	kernel	TIMESTAMP_NTZ twin ntz < ntz2, a year in no order, one row in ten null
+53.6	7.1	764	kernel	95	met	54.7	8.5	641	kernel	TIMESTAMP_NTZ twin least(ntz, ntz2), a year in no order, one row in ten null
+52.2	7.5	693	kernel	95	met	53.7	8.8	594	kernel	TIMESTAMP_NTZ twin CASE WHEN ntz < ntz2 THEN ntz ELSE ntz2 END, a year in no order, one row in ten null
+
 ## 256 bits, NanosCasts: e2cdbb6d2a0, run 53084763909
 ## before: c17d85f4e7a, run 53013035593
 # row path ns	varka ns	percent	kind	bar	verdict	before: row path ns	varka ns	percent	kind	section
@@ -769,6 +799,98 @@
 55.0	37.2	148	kernel	95	met	54.5	37.3	145	kernel	TIMESTAMP_NTZ twin least(ntz, ntz2), a year in no order, one row in ten null
 53.1	44.7	119	kernel	95	met, run again	53.3	43.8	121	kernel	TIMESTAMP_NTZ twin CASE WHEN ntz < ntz2 THEN ntz ELSE ntz2 END, a year in no order, one row in ten null
 
+## 128 bits, NanosCasts: e2cdbb6d2a0, run 53084791833
+# row path ns	varka ns	percent	kind	bar	verdict	before: row path ns	varka ns	percent	kind	section
+99.3	46.3	213	kernel	95	met	-	-	-	-	TIMESTAMP_LTZ(9) ts :: date, UTC, a year in no order, no nulls
+118.8	46.3	255	kernel	95	met	-	-	-	-	TIMESTAMP_LTZ(9) ts :: date, UTC, a year in no order, one row in ten null
+106.5	68.8	154	kernel	95	met	-	-	-	-	TIMESTAMP_LTZ(9) ts :: date, +01:00, a year in no order, no nulls
+102.6	95.9	106	kernel	95	met, run again	-	-	-	-	TIMESTAMP_LTZ(9) ts :: date, +01:00, a year in no order, one row in ten null
+126.4	48.1	263	kernel	95	met	-	-	-	-	TIMESTAMP_LTZ(9) ts :: date, America/Los_Angeles, a week, no nulls
+126.7	42.3	297	kernel	95	met	-	-	-	-	TIMESTAMP_LTZ(9) ts :: date, America/Los_Angeles, a year in time order, no nulls
+128.0	41.7	308	kernel	95	met	-	-	-	-	TIMESTAMP_LTZ(9) ts :: date, America/Los_Angeles, a year in no order, no nulls
+130.7	97.8	133	fallback	95	met	-	-	-	-	TIMESTAMP_LTZ(9) ts :: date, America/Los_Angeles, ten years in no order, no nulls
+59.9	10.4	571	kernel	95	met	-	-	-	-	TIMESTAMP_LTZ(9) CAST(ts AS TIMESTAMP_LTZ), America/Los_Angeles, a year in no order, no nulls
+62.2	11.8	516	kernel	95	met	-	-	-	-	TIMESTAMP_LTZ(9) CAST(ts AS TIMESTAMP_LTZ(7)), America/Los_Angeles, a year in no order, no nulls
+40.8	9.8	410	kernel	95	met	-	-	-	-	TIMESTAMP_LTZ(9) CAST(tsm AS TIMESTAMP_LTZ(9)), America/Los_Angeles, a year in no order, no nulls
+140.9	12.3	1128	kernel	95	met	-	-	-	-	TIMESTAMP_LTZ(9) CAST(ts AS TIMESTAMP_NTZ(9)), America/Los_Angeles, a year in no order, no nulls
+182.4	12.4	1460	kernel	95	met	-	-	-	-	TIMESTAMP_LTZ(9) CAST(nt AS TIMESTAMP_LTZ(9)), America/Los_Angeles, a year in no order, no nulls
+162.3	163.5	99	declined	95	row path	-	-	-	-	TIMESTAMP_LTZ(9) CAST(d AS TIMESTAMP_LTZ(9)), America/Los_Angeles, a year in no order, no nulls
+101.8	36.7	279	kernel	95	met	-	-	-	-	TIMESTAMP_NTZ(9) nt :: date, a year in no order, no nulls
+57.2	8.5	670	kernel	95	met	-	-	-	-	TIMESTAMP_NTZ(9) CAST(nt AS TIMESTAMP_NTZ), a year in no order, no nulls
+60.2	10.6	571	kernel	95	met	-	-	-	-	TIMESTAMP_NTZ(9) CAST(nt AS TIMESTAMP_NTZ(7)), a year in no order, no nulls
+43.3	8.7	511	kernel	95	met	-	-	-	-	TIMESTAMP_NTZ(9) CAST(ntz AS TIMESTAMP_NTZ(9)), a year in no order, no nulls
+48.4	37.3	129	kernel	95	met, run again	-	-	-	-	TIMESTAMP_NTZ(9) CAST(d AS TIMESTAMP_NTZ(9)), a year in no order, no nulls
+81.5	35.6	229	kernel	95	met	-	-	-	-	TIMESTAMP_NTZ twin ntz :: date, a year in no order, no nulls
+117.5	38.1	309	kernel	95	met	-	-	-	-	TIMESTAMP_LTZ(9) ts :: date, America/Los_Angeles, a week, one row in ten null
+118.1	38.4	306	kernel	95	met	-	-	-	-	TIMESTAMP_LTZ(9) ts :: date, America/Los_Angeles, a year in time order, one row in ten null
+120.1	39.6	303	kernel	95	met	-	-	-	-	TIMESTAMP_LTZ(9) ts :: date, America/Los_Angeles, a year in no order, one row in ten null
+121.8	89.5	136	fallback	95	met	-	-	-	-	TIMESTAMP_LTZ(9) ts :: date, America/Los_Angeles, ten years in no order, one row in ten null
+58.9	8.1	737	kernel	95	met	-	-	-	-	TIMESTAMP_LTZ(9) CAST(ts AS TIMESTAMP_LTZ), America/Los_Angeles, a year in no order, one row in ten null
+65.8	10.0	660	kernel	95	met	-	-	-	-	TIMESTAMP_LTZ(9) CAST(ts AS TIMESTAMP_LTZ(7)), America/Los_Angeles, a year in no order, one row in ten null
+47.0	8.3	552	kernel	95	met	-	-	-	-	TIMESTAMP_LTZ(9) CAST(tsm AS TIMESTAMP_LTZ(9)), America/Los_Angeles, a year in no order, one row in ten null
+133.3	11.9	1112	kernel	95	met	-	-	-	-	TIMESTAMP_LTZ(9) CAST(ts AS TIMESTAMP_NTZ(9)), America/Los_Angeles, a year in no order, one row in ten null
+173.5	11.9	1445	kernel	95	met	-	-	-	-	TIMESTAMP_LTZ(9) CAST(nt AS TIMESTAMP_LTZ(9)), America/Los_Angeles, a year in no order, one row in ten null
+160.3	160.5	100	declined	95	row path	-	-	-	-	TIMESTAMP_LTZ(9) CAST(d AS TIMESTAMP_LTZ(9)), America/Los_Angeles, a year in no order, one row in ten null
+101.0	35.1	288	kernel	95	met	-	-	-	-	TIMESTAMP_NTZ(9) nt :: date, a year in no order, one row in ten null
+59.6	7.7	793	kernel	95	met	-	-	-	-	TIMESTAMP_NTZ(9) CAST(nt AS TIMESTAMP_NTZ), a year in no order, one row in ten null
+66.0	9.7	694	kernel	95	met	-	-	-	-	TIMESTAMP_NTZ(9) CAST(nt AS TIMESTAMP_NTZ(7)), a year in no order, one row in ten null
+50.0	8.0	625	kernel	95	met	-	-	-	-	TIMESTAMP_NTZ(9) CAST(ntz AS TIMESTAMP_NTZ(9)), a year in no order, one row in ten null
+51.8	57.7	90	kernel	95	SLOWER	-	-	-	-	TIMESTAMP_NTZ(9) CAST(d AS TIMESTAMP_NTZ(9)), a year in no order, one row in ten null
+77.2	34.6	223	kernel	95	met	-	-	-	-	TIMESTAMP_NTZ twin ntz :: date, a year in no order, one row in ten null
+
+## 128 bits, NanosFields: 83c6127cf85, run 53084791833
+# row path ns	varka ns	percent	kind	bar	verdict	before: row path ns	varka ns	percent	kind	section
+83.4	69.8	119	kernel	95	met, run again	-	-	-	-	TIMESTAMP_LTZ(9) extract(HOUR FROM ts), UTC, a year in no order, no nulls
+87.0	68.6	127	kernel	95	met, run again	-	-	-	-	TIMESTAMP_LTZ(9) extract(HOUR FROM ts), UTC, a year in no order, one row in ten null
+83.8	108.4	77	kernel	95	SLOWER	-	-	-	-	TIMESTAMP_LTZ(9) extract(HOUR FROM ts), +01:00, a year in no order, no nulls
+81.6	120.1	67	kernel	95	SLOWER	-	-	-	-	TIMESTAMP_LTZ(9) extract(HOUR FROM ts), +01:00, a year in no order, one row in ten null
+126.7	84.2	150	kernel	95	met	-	-	-	-	TIMESTAMP_LTZ(9) extract(HOUR FROM ts), America/Los_Angeles, a week, no nulls
+110.7	66.3	166	kernel	95	met	-	-	-	-	TIMESTAMP_LTZ(9) extract(HOUR FROM ts), America/Los_Angeles, a year in time order, no nulls
+112.8	67.8	166	kernel	95	met	-	-	-	-	TIMESTAMP_LTZ(9) extract(HOUR FROM ts), America/Los_Angeles, a year in no order, no nulls
+111.3	83.6	133	fallback	95	met	-	-	-	-	TIMESTAMP_LTZ(9) extract(HOUR FROM ts), America/Los_Angeles, ten years in no order, no nulls
+111.3	106.0	105	declined	95	row path	-	-	-	-	TIMESTAMP_LTZ(9) extract(MINUTE FROM ts), America/Los_Angeles, a year in no order, no nulls
+120.9	154.1	78	kernel	95	SLOWER	-	-	-	-	TIMESTAMP_LTZ(9) extract(SECOND FROM ts), America/Los_Angeles, a year in no order, no nulls
+109.6	105.7	103	declined	95	row path	-	-	-	-	TIMESTAMP_LTZ(9) second(ts), America/Los_Angeles, a year in no order, no nulls
+119.4	53.9	221	kernel	95	met	-	-	-	-	TIMESTAMP_LTZ(9) year(ts), America/Los_Angeles, a year in no order, no nulls
+123.7	54.4	226	kernel	95	met	-	-	-	-	TIMESTAMP_LTZ(9) quarter(ts), America/Los_Angeles, a year in no order, no nulls
+119.5	53.9	221	kernel	95	met	-	-	-	-	TIMESTAMP_LTZ(9) month(ts), America/Los_Angeles, a year in no order, no nulls
+119.6	53.6	223	kernel	95	met	-	-	-	-	TIMESTAMP_LTZ(9) day(ts), America/Los_Angeles, a year in no order, no nulls
+137.9	54.0	255	kernel	95	met	-	-	-	-	TIMESTAMP_LTZ(9) dayofyear(ts), America/Los_Angeles, a year in no order, no nulls
+137.5	41.3	331	kernel	95	met	-	-	-	-	TIMESTAMP_LTZ(9) dayofweek(ts), America/Los_Angeles, a year in no order, no nulls
+134.6	41.2	328	kernel	95	met	-	-	-	-	TIMESTAMP_LTZ(9) weekday(ts), America/Los_Angeles, a year in no order, no nulls
+177.9	57.8	306	kernel	95	met	-	-	-	-	TIMESTAMP_LTZ(9) weekofyear(ts), America/Los_Angeles, a year in no order, no nulls
+131.1	54.2	242	kernel	95	met	-	-	-	-	TIMESTAMP_LTZ(9) last_day(ts), America/Los_Angeles, a year in no order, no nulls
+119.4	40.6	295	kernel	95	met	-	-	-	-	TIMESTAMP_LTZ(9) next_day(ts, 'MONDAY'), America/Los_Angeles, a year in no order, no nulls
+76.9	79.2	97	kernel	95	met, run again	-	-	-	-	TIMESTAMP_NTZ(9) extract(HOUR FROM nt), a year in no order, no nulls
+90.0	163.9	54	kernel	95	SLOWER	-	-	-	-	TIMESTAMP_NTZ(9) extract(SECOND FROM nt), a year in no order, no nulls
+85.9	49.4	173	kernel	95	met	-	-	-	-	TIMESTAMP_NTZ(9) year(nt), a year in no order, no nulls
+61.8	67.8	91	kernel	95	SLOWER	-	-	-	-	TIMESTAMP_NTZ twin extract(HOUR FROM ntz), a year in no order, no nulls
+61.7	61.7	100	declined	95	row path	-	-	-	-	TIMESTAMP_NTZ twin second(ntz), a year in no order, no nulls
+70.9	48.2	147	kernel	95	met	-	-	-	-	TIMESTAMP_NTZ twin year(ntz), a year in no order, no nulls
+102.5	64.9	157	kernel	95	met	-	-	-	-	TIMESTAMP_LTZ(9) extract(HOUR FROM ts), America/Los_Angeles, a week, one row in ten null
+103.0	63.4	162	kernel	95	met	-	-	-	-	TIMESTAMP_LTZ(9) extract(HOUR FROM ts), America/Los_Angeles, a year in time order, one row in ten null
+105.1	72.8	143	kernel	95	met	-	-	-	-	TIMESTAMP_LTZ(9) extract(HOUR FROM ts), America/Los_Angeles, a year in no order, one row in ten null
+104.4	75.9	137	fallback	95	met	-	-	-	-	TIMESTAMP_LTZ(9) extract(HOUR FROM ts), America/Los_Angeles, ten years in no order, one row in ten null
+105.5	105.5	100	declined	95	row path	-	-	-	-	TIMESTAMP_LTZ(9) extract(MINUTE FROM ts), America/Los_Angeles, a year in no order, one row in ten null
+115.3	156.0	74	kernel	95	SLOWER	-	-	-	-	TIMESTAMP_LTZ(9) extract(SECOND FROM ts), America/Los_Angeles, a year in no order, one row in ten null
+105.0	105.6	99	declined	95	row path	-	-	-	-	TIMESTAMP_LTZ(9) second(ts), America/Los_Angeles, a year in no order, one row in ten null
+114.4	81.7	140	kernel	95	met	-	-	-	-	TIMESTAMP_LTZ(9) year(ts), America/Los_Angeles, a year in no order, one row in ten null
+121.2	81.0	149	kernel	95	met	-	-	-	-	TIMESTAMP_LTZ(9) quarter(ts), America/Los_Angeles, a year in no order, one row in ten null
+118.4	73.0	162	kernel	95	met	-	-	-	-	TIMESTAMP_LTZ(9) month(ts), America/Los_Angeles, a year in no order, one row in ten null
+119.3	72.8	163	kernel	95	met	-	-	-	-	TIMESTAMP_LTZ(9) day(ts), America/Los_Angeles, a year in no order, one row in ten null
+131.4	75.0	175	kernel	95	met	-	-	-	-	TIMESTAMP_LTZ(9) dayofyear(ts), America/Los_Angeles, a year in no order, one row in ten null
+135.2	38.4	350	kernel	95	met	-	-	-	-	TIMESTAMP_LTZ(9) dayofweek(ts), America/Los_Angeles, a year in no order, one row in ten null
+129.4	38.3	336	kernel	95	met	-	-	-	-	TIMESTAMP_LTZ(9) weekday(ts), America/Los_Angeles, a year in no order, one row in ten null
+165.8	82.7	201	kernel	95	met	-	-	-	-	TIMESTAMP_LTZ(9) weekofyear(ts), America/Los_Angeles, a year in no order, one row in ten null
+126.0	77.7	162	kernel	95	met	-	-	-	-	TIMESTAMP_LTZ(9) last_day(ts), America/Los_Angeles, a year in no order, one row in ten null
+113.9	38.4	296	kernel	95	met	-	-	-	-	TIMESTAMP_LTZ(9) next_day(ts, 'MONDAY'), America/Los_Angeles, a year in no order, one row in ten null
+78.7	74.7	105	kernel	95	met, run again	-	-	-	-	TIMESTAMP_NTZ(9) extract(HOUR FROM nt), a year in no order, one row in ten null
+92.4	148.7	62	kernel	95	SLOWER	-	-	-	-	TIMESTAMP_NTZ(9) extract(SECOND FROM nt), a year in no order, one row in ten null
+86.5	72.7	119	kernel	95	met, run again	-	-	-	-	TIMESTAMP_NTZ(9) year(nt), a year in no order, one row in ten null
+61.0	74.4	81	kernel	95	SLOWER	-	-	-	-	TIMESTAMP_NTZ twin extract(HOUR FROM ntz), a year in no order, one row in ten null
+61.2	61.2	100	declined	95	row path	-	-	-	-	TIMESTAMP_NTZ twin second(ntz), a year in no order, one row in ten null
+70.3	71.3	98	kernel	95	met, run again	-	-	-	-	TIMESTAMP_NTZ twin year(ntz), a year in no order, one row in ten null
+
 ## 128 bits, NanosFunctions: 4e2032e1326, run 53084791833
 ## before: aeee48a3086, run 53058103629
 # row path ns	varka ns	percent	kind	bar	verdict	before: row path ns	varka ns	percent	kind	section
@@ -817,4 +939,4 @@
 100.8	43.0	234	kernel	95	met	102.9	44.9	228	kernel	TIMESTAMP_NTZ twin ntz + INTERVAL '1' DAY, a year in no order, one row in ten null
 93.6	98.2	95	kernel	95	met, run again	99.9	86.3	115	kernel	TIMESTAMP_NTZ twin ntz + INTERVAL '1' MONTH, a year in no order, one row in ten null
 
-# no run yet: 256 Casts, 256 Nanos, 128 NanosCasts, 128 NanosFields
+# no run yet: 256 Casts

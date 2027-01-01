@@ -400,25 +400,47 @@ public final class VarkaNanosCompilerSuite {
   }
 
   @Test
-  @DisplayName("extract(SECOND) is fused as a decimal operand, on a host of two long lanes too, "
-      + "and is named a decimal to any other reader")
+  @DisplayName("extract(SECOND) is fused as a decimal operand, and is named a decimal to any other "
+      + "reader")
   void secondsAsAnOperand() {
     for (DataType type : List.of(NTZ9, LTZ9)) {
-      var columns = columns(type);
       compiled(COUNTED, type, "extract(SECOND FROM t) > 30.5", "extract(SECOND FROM t) + 1",
           "extract(SECOND FROM coalesce(t, t2))");
-      for (int avx : new int[] {VarkaEmitOptions.USE_AVX_UNKNOWN, 2,
-          VarkaEmitOptions.AVX512_LEVEL}) {
-        assertEquals(Map.of(), VarkaExpressionCompiler.declines(
-            entries(columns, "extract(SECOND FROM t)"), columns, COUNTED.withUseAVX(avx),
-            new VarkaAdmission(Set.of(), true)));
-      }
       var sink = sink(type);
       var second = new SecondWithFractionNanos(
           new BoundReference(1, type, true), scala.Option.apply("UTC"));
       assertEquals(Optional.empty(), VarkaNodeCompiler.compileNode(
           second, new VarkaSlotTable(), new VarkaSlotTable(), sink));
       assertEquals(VarkaZoneCompiler.FRACTION_REASON, sink.take().orElseThrow().reason());
+    }
+  }
+
+  @Test
+  @DisplayName("on a host of two long lanes without AVX512DQ extract(SECOND) declines over both "
+      + "types, alone and as an operand, and second fuses; no other host declines it")
+  void secondsAtTwoLanes() {
+    for (boolean instant : List.of(false, true)) {
+      for (int precision = 7; precision <= 9; precision++) {
+        DataType type = instant
+            ? new TimestampLTZNanosType(precision) : new TimestampNTZNanosType(precision);
+        var columns = columns(type);
+        var entries = entries(columns, "extract(SECOND FROM t)", "extract(SECOND FROM t) > 30.5",
+            "second(t)");
+        for (boolean twoLanes : List.of(true, false)) {
+          // The level an unresolved host has, that of AVX2 and that of AVX512DQ.
+          for (int level : new int[] {VarkaEmitOptions.USE_AVX_UNKNOWN, 2,
+              VarkaEmitOptions.AVX512_LEVEL}) {
+            boolean refused = twoLanes && level < VarkaEmitOptions.AVX512_LEVEL;
+            var declines = VarkaExpressionCompiler.declines(entries, columns,
+                COUNTED.withClockTurns(true).withUseAVX(level),
+                new VarkaAdmission(Set.of(), twoLanes));
+            String clue = type.sql() + ", two lanes " + twoLanes + ", level " + level;
+            assertEquals(refused ? Set.of(0, 1) : Set.of(), declines.keySet(), clue);
+            declines.values().forEach(d ->
+                assertEquals(VarkaKernelPlan.TWO_LANE_FRACTION_REASON, d.reason(), clue));
+          }
+        }
+      }
     }
   }
 
