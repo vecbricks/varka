@@ -793,9 +793,10 @@ VIA = {
     "time_from_micros": "TimeFromMicros",
     "make_timestamp": "MakeTimestampFromDateTime",
     "make_timestamp_ltz": "MakeTimestampFromDateTime",
-    "make_timestamp_ntz": "MakeTimestampNTZ",
+    "make_timestamp_ntz": ("MakeTimestampNTZ", "MakeTimestamp"),
     "try_make_timestamp": "MakeTimestampFromDateTime",
     "try_make_timestamp_ltz": "MakeTimestampFromDateTime",
+    "try_make_timestamp_ntz": "MakeTimestamp",
     "time_bucket": "TimeBucket",
 }
 

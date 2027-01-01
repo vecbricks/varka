@@ -2176,6 +2176,14 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
       Row("make_timestamp_ntz(DATE'2021-06-01', t)", "a literal date is checked when the kernel " +
         "is compiled and takes a slot, so every date shares one kernel",
         domain = Some(tryDomain("try_make_timestamp_ntz(DATE'2021-06-01', t)", "t"))),
+      // Six fields, the seconds cast to DECIMAL(16, 6) by the analyzer. The month is the one of
+      // them that the domain's ends are of; the rest take every count from 1 to 12.
+      Row("make_timestamp_ntz(2021, i, i, i, i, i)", "make_date's midnight plus the minute of " +
+        "the day and the seconds, each field held to its range; 60 seconds are the next minute, " +
+        "and a wrong field declines the batch, for the row engine to raise",
+        domain = Some("i BETWEEN 1 AND 12")),
+      Row("try_make_timestamp_ntz(2021, i, 1, i, i, d9)", "the same, a wrong field null in the " +
+        "kernel"),
       Row("CAST(t AS TIMESTAMP_NTZ)", "the query's current date at the time of day: the " +
         "optimizer rewrites the cast to make_timestamp_ntz of the date literal",
         domain = Some(tryDomain("try_make_timestamp_ntz(current_date(), t)", "t"))))),

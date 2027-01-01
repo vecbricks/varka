@@ -38,6 +38,7 @@ import org.apache.spark.sql.catalyst.expressions.Hour;
 import org.apache.spark.sql.catalyst.expressions.HoursOfTime;
 import org.apache.spark.sql.catalyst.expressions.Literal;
 import org.apache.spark.sql.catalyst.expressions.MakeTime;
+import org.apache.spark.sql.catalyst.expressions.MakeTimestamp;
 import org.apache.spark.sql.catalyst.expressions.MakeTimestampNTZ;
 import org.apache.spark.sql.catalyst.expressions.MicrosToTimestamp;
 import org.apache.spark.sql.catalyst.expressions.MillisToTimestamp;
@@ -109,7 +110,8 @@ import org.apache.spark.unsafe.types.UTF8String;
  * {@link #TIME_TARGETS}; and the {@code TIMESTAMP_NTZ} arithmetic that is long arithmetic, the
  * difference of two NTZ values, an NTZ value plus or minus a day-time interval,
  * {@code timestampadd} up to a week and {@code time_bucket} by a day-time width; and the
- * conversions between a timestamp and a count since the epoch, which read no time zone.
+ * conversions between a timestamp and a count since the epoch, which read no time zone. The six
+ * fields of a {@code TIMESTAMP_NTZ} are {@code VarkaMakeTimestampCompiler}'s.
  *
  * <p>{@link #arm} is the family's one entry from the chain {@code VarkaExpressionCompiler}
  * dispatches through, in the form {@code VarkaIntervalCompiler} set: a {@code switch} that tests
@@ -450,6 +452,9 @@ final class VarkaTimeCompiler {
       case Cast c when c.dataType() instanceof TimeType to
           && VarkaTypes.isNtz(c.child().dataType()) ->
           () -> ntzToTime(c, to, inputs, literals, sink);
+      // The six fields of a TIMESTAMP_NTZ. Those of a TIMESTAMP need a zone.
+      case MakeTimestamp m when VarkaTypes.isNtz(m.dataType()) ->
+          () -> VarkaMakeTimestampCompiler.ntz(m, inputs, literals, sink);
       // CAST(ts AS TINYINT | SMALLINT | INT | BIGINT): the whole seconds since the epoch, which
       // no time zone moves.
       case Cast c when VarkaTypes.isLtz(c.child().dataType())

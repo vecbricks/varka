@@ -471,6 +471,15 @@ final class VarkaZoneCompiler {
             ? sink.decline(LANE_REASON, whole) : Optional.of(instant));
   }
 
+  /** Whether {@code id} names a time zone, by Spark's reading of it. */
+  static boolean resolves(String id) {
+    try {
+      return DateTimeUtils.getZoneId(id) != null;
+    } catch (DateTimeException e) {
+      return false;
+    }
+  }
+
   /** Whether {@code timeZoneId} is a zone whose offset never changes. */
   private static boolean hasOneOffset(Option<String> timeZoneId) {
     try {
@@ -847,7 +856,7 @@ final class VarkaZoneCompiler {
    * a zone is left to the conversion that reads it, which declines one that does not; the row
    * engine then raises Spark's error.
    */
-  private static Optional<String> literalZone(
+  static Optional<String> literalZone(
       Expression whole, Expression zone, DeclineSink sink) {
     if (!(zone instanceof Literal l)) {
       return sink.decline(ZONE_COLUMN_REASON, whole);
