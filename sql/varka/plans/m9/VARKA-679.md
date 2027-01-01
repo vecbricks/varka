@@ -4054,6 +4054,9 @@ three rules and of the table, the batches they refuse, and the changes of every 
 the job "Varka suites: catalyst 3 of 4" under the default options: 5 tests, none failed or skipped, in
 5.0 s. The sheet registered under 15 s and no kernel that differs from the library; both held. The
 license, dependency and MiMa steps of that run passed with the library on the test classpath.
+That run was not green as a whole: its linters failed on Error Prone and on the size cap, neither for
+this suite. The sheet's own **Done when**, a green Build, and the option matrix over the suite are
+still owed at the head that merges.
 
 **What comes after the row.** A later form's cross-check joins the suite with the pin that holds the
 form (5.4, rule 4). The parts of 5.6, but for the fuzz (4.0e), stay outside the row.
