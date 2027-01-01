@@ -214,9 +214,9 @@ dec	dec	DECIMAL(38,18)	DECIMAL(30,4)	fused	fused	fused
 dec	dec	DECIMAL(38,18)	DECIMAL(20,0)	declined	declined	declined
 dec	dec	DECIMAL(38,18)	DECIMAL(20,5)	declined	declined	declined
 dec	dec	DECIMAL(38,18)	DECIMAL(7,4)	declined	declined	declined
-dec	ym	DECIMAL(10,2)	INTERVAL YEAR	declined	declined	declined
-dec	ym	DECIMAL(10,2)	INTERVAL YEAR TO MONTH	declined	declined	declined
-dec	ym	DECIMAL(10,2)	INTERVAL MONTH	declined	declined	declined
+dec	ym	DECIMAL(10,2)	INTERVAL YEAR	fused	fused	fused
+dec	ym	DECIMAL(10,2)	INTERVAL YEAR TO MONTH	fused	fused	fused
+dec	ym	DECIMAL(10,2)	INTERVAL MONTH	fused	fused	fused
 dec	ym	DECIMAL(30,4)	INTERVAL YEAR	declined	declined	declined
 dec	ym	DECIMAL(30,4)	INTERVAL YEAR TO MONTH	declined	declined	declined
 dec	ym	DECIMAL(30,4)	INTERVAL MONTH	declined	declined	declined
@@ -226,22 +226,22 @@ dec	ym	DECIMAL(20,0)	INTERVAL MONTH	declined	declined	declined
 dec	ym	DECIMAL(20,5)	INTERVAL YEAR	declined	declined	declined
 dec	ym	DECIMAL(20,5)	INTERVAL YEAR TO MONTH	declined	declined	declined
 dec	ym	DECIMAL(20,5)	INTERVAL MONTH	declined	declined	declined
-dec	ym	DECIMAL(7,4)	INTERVAL YEAR	declined	declined	declined
-dec	ym	DECIMAL(7,4)	INTERVAL YEAR TO MONTH	declined	declined	declined
-dec	ym	DECIMAL(7,4)	INTERVAL MONTH	declined	declined	declined
+dec	ym	DECIMAL(7,4)	INTERVAL YEAR	fused	fused	fused
+dec	ym	DECIMAL(7,4)	INTERVAL YEAR TO MONTH	fused	fused	fused
+dec	ym	DECIMAL(7,4)	INTERVAL MONTH	fused	fused	fused
 dec	ym	DECIMAL(38,18)	INTERVAL YEAR	declined	declined	declined
 dec	ym	DECIMAL(38,18)	INTERVAL YEAR TO MONTH	declined	declined	declined
 dec	ym	DECIMAL(38,18)	INTERVAL MONTH	declined	declined	declined
-dec	dt	DECIMAL(10,2)	INTERVAL DAY	declined	declined	declined
-dec	dt	DECIMAL(10,2)	INTERVAL DAY TO HOUR	declined	declined	declined
-dec	dt	DECIMAL(10,2)	INTERVAL DAY TO MINUTE	declined	declined	declined
-dec	dt	DECIMAL(10,2)	INTERVAL DAY TO SECOND	declined	declined	declined
-dec	dt	DECIMAL(10,2)	INTERVAL HOUR	declined	declined	declined
-dec	dt	DECIMAL(10,2)	INTERVAL HOUR TO MINUTE	declined	declined	declined
-dec	dt	DECIMAL(10,2)	INTERVAL HOUR TO SECOND	declined	declined	declined
-dec	dt	DECIMAL(10,2)	INTERVAL MINUTE	declined	declined	declined
-dec	dt	DECIMAL(10,2)	INTERVAL MINUTE TO SECOND	declined	declined	declined
-dec	dt	DECIMAL(10,2)	INTERVAL SECOND	declined	declined	declined
+dec	dt	DECIMAL(10,2)	INTERVAL DAY	fused	fused	fused
+dec	dt	DECIMAL(10,2)	INTERVAL DAY TO HOUR	fused	fused	fused
+dec	dt	DECIMAL(10,2)	INTERVAL DAY TO MINUTE	fused	fused	fused
+dec	dt	DECIMAL(10,2)	INTERVAL DAY TO SECOND	fused	fused	fused
+dec	dt	DECIMAL(10,2)	INTERVAL HOUR	fused	fused	fused
+dec	dt	DECIMAL(10,2)	INTERVAL HOUR TO MINUTE	fused	fused	fused
+dec	dt	DECIMAL(10,2)	INTERVAL HOUR TO SECOND	fused	fused	fused
+dec	dt	DECIMAL(10,2)	INTERVAL MINUTE	fused	fused	fused
+dec	dt	DECIMAL(10,2)	INTERVAL MINUTE TO SECOND	fused	fused	fused
+dec	dt	DECIMAL(10,2)	INTERVAL SECOND	fused	fused	fused
 dec	dt	DECIMAL(30,4)	INTERVAL DAY	declined	declined	declined
 dec	dt	DECIMAL(30,4)	INTERVAL DAY TO HOUR	declined	declined	declined
 dec	dt	DECIMAL(30,4)	INTERVAL DAY TO MINUTE	declined	declined	declined
@@ -272,16 +272,16 @@ dec	dt	DECIMAL(20,5)	INTERVAL HOUR TO SECOND	declined	declined	declined
 dec	dt	DECIMAL(20,5)	INTERVAL MINUTE	declined	declined	declined
 dec	dt	DECIMAL(20,5)	INTERVAL MINUTE TO SECOND	declined	declined	declined
 dec	dt	DECIMAL(20,5)	INTERVAL SECOND	declined	declined	declined
-dec	dt	DECIMAL(7,4)	INTERVAL DAY	declined	declined	declined
-dec	dt	DECIMAL(7,4)	INTERVAL DAY TO HOUR	declined	declined	declined
-dec	dt	DECIMAL(7,4)	INTERVAL DAY TO MINUTE	declined	declined	declined
-dec	dt	DECIMAL(7,4)	INTERVAL DAY TO SECOND	declined	declined	declined
-dec	dt	DECIMAL(7,4)	INTERVAL HOUR	declined	declined	declined
-dec	dt	DECIMAL(7,4)	INTERVAL HOUR TO MINUTE	declined	declined	declined
-dec	dt	DECIMAL(7,4)	INTERVAL HOUR TO SECOND	declined	declined	declined
-dec	dt	DECIMAL(7,4)	INTERVAL MINUTE	declined	declined	declined
-dec	dt	DECIMAL(7,4)	INTERVAL MINUTE TO SECOND	declined	declined	declined
-dec	dt	DECIMAL(7,4)	INTERVAL SECOND	declined	declined	declined
+dec	dt	DECIMAL(7,4)	INTERVAL DAY	fused	fused	fused
+dec	dt	DECIMAL(7,4)	INTERVAL DAY TO HOUR	fused	fused	fused
+dec	dt	DECIMAL(7,4)	INTERVAL DAY TO MINUTE	fused	fused	fused
+dec	dt	DECIMAL(7,4)	INTERVAL DAY TO SECOND	fused	fused	fused
+dec	dt	DECIMAL(7,4)	INTERVAL HOUR	fused	fused	fused
+dec	dt	DECIMAL(7,4)	INTERVAL HOUR TO MINUTE	fused	fused	fused
+dec	dt	DECIMAL(7,4)	INTERVAL HOUR TO SECOND	fused	fused	fused
+dec	dt	DECIMAL(7,4)	INTERVAL MINUTE	fused	fused	fused
+dec	dt	DECIMAL(7,4)	INTERVAL MINUTE TO SECOND	fused	fused	fused
+dec	dt	DECIMAL(7,4)	INTERVAL SECOND	fused	fused	fused
 dec	dt	DECIMAL(38,18)	INTERVAL DAY	declined	declined	declined
 dec	dt	DECIMAL(38,18)	INTERVAL DAY TO HOUR	declined	declined	declined
 dec	dt	DECIMAL(38,18)	INTERVAL DAY TO MINUTE	declined	declined	declined
@@ -365,10 +365,10 @@ time	ntz	TIME(3)	TIMESTAMP_NTZ	fused	fused	fused
 time	ntz	TIME(6)	TIMESTAMP_NTZ	fused	fused	fused
 time	time	TIME(0)	TIME(3)	fused	fused	fused
 time	time	TIME(0)	TIME(6)	fused	fused	fused
-time	time	TIME(3)	TIME(0)	declined	declined	declined
+time	time	TIME(3)	TIME(0)	fused	fused	fused
 time	time	TIME(3)	TIME(6)	fused	fused	fused
-time	time	TIME(6)	TIME(0)	declined	declined	declined
-time	time	TIME(6)	TIME(3)	declined	declined	declined
+time	time	TIME(6)	TIME(0)	fused	fused	fused
+time	time	TIME(6)	TIME(3)	fused	fused	fused
 time	ltz	TIME(0)	TIMESTAMP	fused	fused	fused
 time	ltz	TIME(3)	TIMESTAMP	fused	fused	fused
 time	ltz	TIME(6)	TIMESTAMP	fused	fused	fused
@@ -466,155 +466,155 @@ dt	bigint	INTERVAL HOUR TO SECOND	BIGINT	fused	fused	fused
 dt	bigint	INTERVAL MINUTE	BIGINT	fused	fused	fused
 dt	bigint	INTERVAL MINUTE TO SECOND	BIGINT	fused	fused	fused
 dt	bigint	INTERVAL SECOND	BIGINT	fused	fused	fused
-dt	dec	INTERVAL DAY	DECIMAL(10,2)	declined	declined	declined
-dt	dec	INTERVAL DAY	DECIMAL(30,4)	declined	declined	declined
-dt	dec	INTERVAL DAY	DECIMAL(20,0)	declined	declined	declined
-dt	dec	INTERVAL DAY	DECIMAL(20,5)	declined	declined	declined
-dt	dec	INTERVAL DAY	DECIMAL(7,4)	declined	declined	declined
-dt	dec	INTERVAL DAY	DECIMAL(38,18)	declined	declined	declined
-dt	dec	INTERVAL DAY TO HOUR	DECIMAL(10,2)	declined	declined	declined
-dt	dec	INTERVAL DAY TO HOUR	DECIMAL(30,4)	declined	declined	declined
-dt	dec	INTERVAL DAY TO HOUR	DECIMAL(20,0)	declined	declined	declined
-dt	dec	INTERVAL DAY TO HOUR	DECIMAL(20,5)	declined	declined	declined
-dt	dec	INTERVAL DAY TO HOUR	DECIMAL(7,4)	declined	declined	declined
-dt	dec	INTERVAL DAY TO HOUR	DECIMAL(38,18)	declined	declined	declined
-dt	dec	INTERVAL DAY TO MINUTE	DECIMAL(10,2)	declined	declined	declined
-dt	dec	INTERVAL DAY TO MINUTE	DECIMAL(30,4)	declined	declined	declined
-dt	dec	INTERVAL DAY TO MINUTE	DECIMAL(20,0)	declined	declined	declined
-dt	dec	INTERVAL DAY TO MINUTE	DECIMAL(20,5)	declined	declined	declined
-dt	dec	INTERVAL DAY TO MINUTE	DECIMAL(7,4)	declined	declined	declined
-dt	dec	INTERVAL DAY TO MINUTE	DECIMAL(38,18)	declined	declined	declined
-dt	dec	INTERVAL DAY TO SECOND	DECIMAL(10,2)	declined	declined	declined
+dt	dec	INTERVAL DAY	DECIMAL(10,2)	fused	fused	fused
+dt	dec	INTERVAL DAY	DECIMAL(30,4)	fused	fused	fused
+dt	dec	INTERVAL DAY	DECIMAL(20,0)	fused	fused	fused
+dt	dec	INTERVAL DAY	DECIMAL(20,5)	fused	fused	fused
+dt	dec	INTERVAL DAY	DECIMAL(7,4)	fused	fused	fused
+dt	dec	INTERVAL DAY	DECIMAL(38,18)	fused	fused	fused
+dt	dec	INTERVAL DAY TO HOUR	DECIMAL(10,2)	fused	fused	fused
+dt	dec	INTERVAL DAY TO HOUR	DECIMAL(30,4)	fused	fused	fused
+dt	dec	INTERVAL DAY TO HOUR	DECIMAL(20,0)	fused	fused	fused
+dt	dec	INTERVAL DAY TO HOUR	DECIMAL(20,5)	fused	fused	fused
+dt	dec	INTERVAL DAY TO HOUR	DECIMAL(7,4)	fused	fused	fused
+dt	dec	INTERVAL DAY TO HOUR	DECIMAL(38,18)	fused	fused	fused
+dt	dec	INTERVAL DAY TO MINUTE	DECIMAL(10,2)	fused	fused	fused
+dt	dec	INTERVAL DAY TO MINUTE	DECIMAL(30,4)	fused	fused	fused
+dt	dec	INTERVAL DAY TO MINUTE	DECIMAL(20,0)	fused	fused	fused
+dt	dec	INTERVAL DAY TO MINUTE	DECIMAL(20,5)	fused	fused	fused
+dt	dec	INTERVAL DAY TO MINUTE	DECIMAL(7,4)	fused	fused	fused
+dt	dec	INTERVAL DAY TO MINUTE	DECIMAL(38,18)	fused	fused	fused
+dt	dec	INTERVAL DAY TO SECOND	DECIMAL(10,2)	fused	fused	fused
 dt	dec	INTERVAL DAY TO SECOND	DECIMAL(30,4)	declined	declined	declined
 dt	dec	INTERVAL DAY TO SECOND	DECIMAL(20,0)	declined	declined	declined
 dt	dec	INTERVAL DAY TO SECOND	DECIMAL(20,5)	declined	declined	declined
-dt	dec	INTERVAL DAY TO SECOND	DECIMAL(7,4)	declined	declined	declined
-dt	dec	INTERVAL DAY TO SECOND	DECIMAL(38,18)	declined	declined	declined
-dt	dec	INTERVAL HOUR	DECIMAL(10,2)	declined	declined	declined
-dt	dec	INTERVAL HOUR	DECIMAL(30,4)	declined	declined	declined
-dt	dec	INTERVAL HOUR	DECIMAL(20,0)	declined	declined	declined
-dt	dec	INTERVAL HOUR	DECIMAL(20,5)	declined	declined	declined
-dt	dec	INTERVAL HOUR	DECIMAL(7,4)	declined	declined	declined
-dt	dec	INTERVAL HOUR	DECIMAL(38,18)	declined	declined	declined
-dt	dec	INTERVAL HOUR TO MINUTE	DECIMAL(10,2)	declined	declined	declined
-dt	dec	INTERVAL HOUR TO MINUTE	DECIMAL(30,4)	declined	declined	declined
-dt	dec	INTERVAL HOUR TO MINUTE	DECIMAL(20,0)	declined	declined	declined
-dt	dec	INTERVAL HOUR TO MINUTE	DECIMAL(20,5)	declined	declined	declined
-dt	dec	INTERVAL HOUR TO MINUTE	DECIMAL(7,4)	declined	declined	declined
-dt	dec	INTERVAL HOUR TO MINUTE	DECIMAL(38,18)	declined	declined	declined
-dt	dec	INTERVAL HOUR TO SECOND	DECIMAL(10,2)	declined	declined	declined
+dt	dec	INTERVAL DAY TO SECOND	DECIMAL(7,4)	fused	fused	fused
+dt	dec	INTERVAL DAY TO SECOND	DECIMAL(38,18)	fused	fused	fused
+dt	dec	INTERVAL HOUR	DECIMAL(10,2)	fused	fused	fused
+dt	dec	INTERVAL HOUR	DECIMAL(30,4)	fused	fused	fused
+dt	dec	INTERVAL HOUR	DECIMAL(20,0)	fused	fused	fused
+dt	dec	INTERVAL HOUR	DECIMAL(20,5)	fused	fused	fused
+dt	dec	INTERVAL HOUR	DECIMAL(7,4)	fused	fused	fused
+dt	dec	INTERVAL HOUR	DECIMAL(38,18)	fused	fused	fused
+dt	dec	INTERVAL HOUR TO MINUTE	DECIMAL(10,2)	fused	fused	fused
+dt	dec	INTERVAL HOUR TO MINUTE	DECIMAL(30,4)	fused	fused	fused
+dt	dec	INTERVAL HOUR TO MINUTE	DECIMAL(20,0)	fused	fused	fused
+dt	dec	INTERVAL HOUR TO MINUTE	DECIMAL(20,5)	fused	fused	fused
+dt	dec	INTERVAL HOUR TO MINUTE	DECIMAL(7,4)	fused	fused	fused
+dt	dec	INTERVAL HOUR TO MINUTE	DECIMAL(38,18)	fused	fused	fused
+dt	dec	INTERVAL HOUR TO SECOND	DECIMAL(10,2)	fused	fused	fused
 dt	dec	INTERVAL HOUR TO SECOND	DECIMAL(30,4)	declined	declined	declined
 dt	dec	INTERVAL HOUR TO SECOND	DECIMAL(20,0)	declined	declined	declined
 dt	dec	INTERVAL HOUR TO SECOND	DECIMAL(20,5)	declined	declined	declined
-dt	dec	INTERVAL HOUR TO SECOND	DECIMAL(7,4)	declined	declined	declined
-dt	dec	INTERVAL HOUR TO SECOND	DECIMAL(38,18)	declined	declined	declined
-dt	dec	INTERVAL MINUTE	DECIMAL(10,2)	declined	declined	declined
-dt	dec	INTERVAL MINUTE	DECIMAL(30,4)	declined	declined	declined
-dt	dec	INTERVAL MINUTE	DECIMAL(20,0)	declined	declined	declined
-dt	dec	INTERVAL MINUTE	DECIMAL(20,5)	declined	declined	declined
-dt	dec	INTERVAL MINUTE	DECIMAL(7,4)	declined	declined	declined
-dt	dec	INTERVAL MINUTE	DECIMAL(38,18)	declined	declined	declined
-dt	dec	INTERVAL MINUTE TO SECOND	DECIMAL(10,2)	declined	declined	declined
+dt	dec	INTERVAL HOUR TO SECOND	DECIMAL(7,4)	fused	fused	fused
+dt	dec	INTERVAL HOUR TO SECOND	DECIMAL(38,18)	fused	fused	fused
+dt	dec	INTERVAL MINUTE	DECIMAL(10,2)	fused	fused	fused
+dt	dec	INTERVAL MINUTE	DECIMAL(30,4)	fused	fused	fused
+dt	dec	INTERVAL MINUTE	DECIMAL(20,0)	fused	fused	fused
+dt	dec	INTERVAL MINUTE	DECIMAL(20,5)	fused	fused	fused
+dt	dec	INTERVAL MINUTE	DECIMAL(7,4)	fused	fused	fused
+dt	dec	INTERVAL MINUTE	DECIMAL(38,18)	fused	fused	fused
+dt	dec	INTERVAL MINUTE TO SECOND	DECIMAL(10,2)	fused	fused	fused
 dt	dec	INTERVAL MINUTE TO SECOND	DECIMAL(30,4)	declined	declined	declined
 dt	dec	INTERVAL MINUTE TO SECOND	DECIMAL(20,0)	declined	declined	declined
 dt	dec	INTERVAL MINUTE TO SECOND	DECIMAL(20,5)	declined	declined	declined
-dt	dec	INTERVAL MINUTE TO SECOND	DECIMAL(7,4)	declined	declined	declined
-dt	dec	INTERVAL MINUTE TO SECOND	DECIMAL(38,18)	declined	declined	declined
-dt	dec	INTERVAL SECOND	DECIMAL(10,2)	declined	declined	declined
+dt	dec	INTERVAL MINUTE TO SECOND	DECIMAL(7,4)	fused	fused	fused
+dt	dec	INTERVAL MINUTE TO SECOND	DECIMAL(38,18)	fused	fused	fused
+dt	dec	INTERVAL SECOND	DECIMAL(10,2)	fused	fused	fused
 dt	dec	INTERVAL SECOND	DECIMAL(30,4)	declined	declined	declined
 dt	dec	INTERVAL SECOND	DECIMAL(20,0)	declined	declined	declined
 dt	dec	INTERVAL SECOND	DECIMAL(20,5)	declined	declined	declined
-dt	dec	INTERVAL SECOND	DECIMAL(7,4)	declined	declined	declined
-dt	dec	INTERVAL SECOND	DECIMAL(38,18)	declined	declined	declined
-dt	dt	INTERVAL DAY	INTERVAL DAY TO HOUR	declined	declined	declined
-dt	dt	INTERVAL DAY	INTERVAL DAY TO MINUTE	declined	declined	declined
+dt	dec	INTERVAL SECOND	DECIMAL(7,4)	fused	fused	fused
+dt	dec	INTERVAL SECOND	DECIMAL(38,18)	fused	fused	fused
+dt	dt	INTERVAL DAY	INTERVAL DAY TO HOUR	fused	fused	fused
+dt	dt	INTERVAL DAY	INTERVAL DAY TO MINUTE	fused	fused	fused
 dt	dt	INTERVAL DAY	INTERVAL DAY TO SECOND	fused	fused	fused
-dt	dt	INTERVAL DAY	INTERVAL HOUR	declined	declined	declined
-dt	dt	INTERVAL DAY	INTERVAL HOUR TO MINUTE	declined	declined	declined
+dt	dt	INTERVAL DAY	INTERVAL HOUR	fused	fused	fused
+dt	dt	INTERVAL DAY	INTERVAL HOUR TO MINUTE	fused	fused	fused
 dt	dt	INTERVAL DAY	INTERVAL HOUR TO SECOND	fused	fused	fused
-dt	dt	INTERVAL DAY	INTERVAL MINUTE	declined	declined	declined
+dt	dt	INTERVAL DAY	INTERVAL MINUTE	fused	fused	fused
 dt	dt	INTERVAL DAY	INTERVAL MINUTE TO SECOND	fused	fused	fused
 dt	dt	INTERVAL DAY	INTERVAL SECOND	fused	fused	fused
-dt	dt	INTERVAL DAY TO HOUR	INTERVAL DAY	declined	declined	declined
-dt	dt	INTERVAL DAY TO HOUR	INTERVAL DAY TO MINUTE	declined	declined	declined
+dt	dt	INTERVAL DAY TO HOUR	INTERVAL DAY	fused	fused	fused
+dt	dt	INTERVAL DAY TO HOUR	INTERVAL DAY TO MINUTE	fused	fused	fused
 dt	dt	INTERVAL DAY TO HOUR	INTERVAL DAY TO SECOND	fused	fused	fused
-dt	dt	INTERVAL DAY TO HOUR	INTERVAL HOUR	declined	declined	declined
-dt	dt	INTERVAL DAY TO HOUR	INTERVAL HOUR TO MINUTE	declined	declined	declined
+dt	dt	INTERVAL DAY TO HOUR	INTERVAL HOUR	fused	fused	fused
+dt	dt	INTERVAL DAY TO HOUR	INTERVAL HOUR TO MINUTE	fused	fused	fused
 dt	dt	INTERVAL DAY TO HOUR	INTERVAL HOUR TO SECOND	fused	fused	fused
-dt	dt	INTERVAL DAY TO HOUR	INTERVAL MINUTE	declined	declined	declined
+dt	dt	INTERVAL DAY TO HOUR	INTERVAL MINUTE	fused	fused	fused
 dt	dt	INTERVAL DAY TO HOUR	INTERVAL MINUTE TO SECOND	fused	fused	fused
 dt	dt	INTERVAL DAY TO HOUR	INTERVAL SECOND	fused	fused	fused
-dt	dt	INTERVAL DAY TO MINUTE	INTERVAL DAY	declined	declined	declined
-dt	dt	INTERVAL DAY TO MINUTE	INTERVAL DAY TO HOUR	declined	declined	declined
+dt	dt	INTERVAL DAY TO MINUTE	INTERVAL DAY	fused	fused	fused
+dt	dt	INTERVAL DAY TO MINUTE	INTERVAL DAY TO HOUR	fused	fused	fused
 dt	dt	INTERVAL DAY TO MINUTE	INTERVAL DAY TO SECOND	fused	fused	fused
-dt	dt	INTERVAL DAY TO MINUTE	INTERVAL HOUR	declined	declined	declined
-dt	dt	INTERVAL DAY TO MINUTE	INTERVAL HOUR TO MINUTE	declined	declined	declined
+dt	dt	INTERVAL DAY TO MINUTE	INTERVAL HOUR	fused	fused	fused
+dt	dt	INTERVAL DAY TO MINUTE	INTERVAL HOUR TO MINUTE	fused	fused	fused
 dt	dt	INTERVAL DAY TO MINUTE	INTERVAL HOUR TO SECOND	fused	fused	fused
-dt	dt	INTERVAL DAY TO MINUTE	INTERVAL MINUTE	declined	declined	declined
+dt	dt	INTERVAL DAY TO MINUTE	INTERVAL MINUTE	fused	fused	fused
 dt	dt	INTERVAL DAY TO MINUTE	INTERVAL MINUTE TO SECOND	fused	fused	fused
 dt	dt	INTERVAL DAY TO MINUTE	INTERVAL SECOND	fused	fused	fused
-dt	dt	INTERVAL DAY TO SECOND	INTERVAL DAY	declined	declined	declined
-dt	dt	INTERVAL DAY TO SECOND	INTERVAL DAY TO HOUR	declined	declined	declined
-dt	dt	INTERVAL DAY TO SECOND	INTERVAL DAY TO MINUTE	declined	declined	declined
-dt	dt	INTERVAL DAY TO SECOND	INTERVAL HOUR	declined	declined	declined
-dt	dt	INTERVAL DAY TO SECOND	INTERVAL HOUR TO MINUTE	declined	declined	declined
+dt	dt	INTERVAL DAY TO SECOND	INTERVAL DAY	fused	fused	fused
+dt	dt	INTERVAL DAY TO SECOND	INTERVAL DAY TO HOUR	fused	fused	fused
+dt	dt	INTERVAL DAY TO SECOND	INTERVAL DAY TO MINUTE	fused	fused	fused
+dt	dt	INTERVAL DAY TO SECOND	INTERVAL HOUR	fused	fused	fused
+dt	dt	INTERVAL DAY TO SECOND	INTERVAL HOUR TO MINUTE	fused	fused	fused
 dt	dt	INTERVAL DAY TO SECOND	INTERVAL HOUR TO SECOND	fused	fused	fused
-dt	dt	INTERVAL DAY TO SECOND	INTERVAL MINUTE	declined	declined	declined
+dt	dt	INTERVAL DAY TO SECOND	INTERVAL MINUTE	fused	fused	fused
 dt	dt	INTERVAL DAY TO SECOND	INTERVAL MINUTE TO SECOND	fused	fused	fused
 dt	dt	INTERVAL DAY TO SECOND	INTERVAL SECOND	fused	fused	fused
-dt	dt	INTERVAL HOUR	INTERVAL DAY	declined	declined	declined
-dt	dt	INTERVAL HOUR	INTERVAL DAY TO HOUR	declined	declined	declined
-dt	dt	INTERVAL HOUR	INTERVAL DAY TO MINUTE	declined	declined	declined
+dt	dt	INTERVAL HOUR	INTERVAL DAY	fused	fused	fused
+dt	dt	INTERVAL HOUR	INTERVAL DAY TO HOUR	fused	fused	fused
+dt	dt	INTERVAL HOUR	INTERVAL DAY TO MINUTE	fused	fused	fused
 dt	dt	INTERVAL HOUR	INTERVAL DAY TO SECOND	fused	fused	fused
-dt	dt	INTERVAL HOUR	INTERVAL HOUR TO MINUTE	declined	declined	declined
+dt	dt	INTERVAL HOUR	INTERVAL HOUR TO MINUTE	fused	fused	fused
 dt	dt	INTERVAL HOUR	INTERVAL HOUR TO SECOND	fused	fused	fused
-dt	dt	INTERVAL HOUR	INTERVAL MINUTE	declined	declined	declined
+dt	dt	INTERVAL HOUR	INTERVAL MINUTE	fused	fused	fused
 dt	dt	INTERVAL HOUR	INTERVAL MINUTE TO SECOND	fused	fused	fused
 dt	dt	INTERVAL HOUR	INTERVAL SECOND	fused	fused	fused
-dt	dt	INTERVAL HOUR TO MINUTE	INTERVAL DAY	declined	declined	declined
-dt	dt	INTERVAL HOUR TO MINUTE	INTERVAL DAY TO HOUR	declined	declined	declined
-dt	dt	INTERVAL HOUR TO MINUTE	INTERVAL DAY TO MINUTE	declined	declined	declined
+dt	dt	INTERVAL HOUR TO MINUTE	INTERVAL DAY	fused	fused	fused
+dt	dt	INTERVAL HOUR TO MINUTE	INTERVAL DAY TO HOUR	fused	fused	fused
+dt	dt	INTERVAL HOUR TO MINUTE	INTERVAL DAY TO MINUTE	fused	fused	fused
 dt	dt	INTERVAL HOUR TO MINUTE	INTERVAL DAY TO SECOND	fused	fused	fused
-dt	dt	INTERVAL HOUR TO MINUTE	INTERVAL HOUR	declined	declined	declined
+dt	dt	INTERVAL HOUR TO MINUTE	INTERVAL HOUR	fused	fused	fused
 dt	dt	INTERVAL HOUR TO MINUTE	INTERVAL HOUR TO SECOND	fused	fused	fused
-dt	dt	INTERVAL HOUR TO MINUTE	INTERVAL MINUTE	declined	declined	declined
+dt	dt	INTERVAL HOUR TO MINUTE	INTERVAL MINUTE	fused	fused	fused
 dt	dt	INTERVAL HOUR TO MINUTE	INTERVAL MINUTE TO SECOND	fused	fused	fused
 dt	dt	INTERVAL HOUR TO MINUTE	INTERVAL SECOND	fused	fused	fused
-dt	dt	INTERVAL HOUR TO SECOND	INTERVAL DAY	declined	declined	declined
-dt	dt	INTERVAL HOUR TO SECOND	INTERVAL DAY TO HOUR	declined	declined	declined
-dt	dt	INTERVAL HOUR TO SECOND	INTERVAL DAY TO MINUTE	declined	declined	declined
+dt	dt	INTERVAL HOUR TO SECOND	INTERVAL DAY	fused	fused	fused
+dt	dt	INTERVAL HOUR TO SECOND	INTERVAL DAY TO HOUR	fused	fused	fused
+dt	dt	INTERVAL HOUR TO SECOND	INTERVAL DAY TO MINUTE	fused	fused	fused
 dt	dt	INTERVAL HOUR TO SECOND	INTERVAL DAY TO SECOND	fused	fused	fused
-dt	dt	INTERVAL HOUR TO SECOND	INTERVAL HOUR	declined	declined	declined
-dt	dt	INTERVAL HOUR TO SECOND	INTERVAL HOUR TO MINUTE	declined	declined	declined
-dt	dt	INTERVAL HOUR TO SECOND	INTERVAL MINUTE	declined	declined	declined
+dt	dt	INTERVAL HOUR TO SECOND	INTERVAL HOUR	fused	fused	fused
+dt	dt	INTERVAL HOUR TO SECOND	INTERVAL HOUR TO MINUTE	fused	fused	fused
+dt	dt	INTERVAL HOUR TO SECOND	INTERVAL MINUTE	fused	fused	fused
 dt	dt	INTERVAL HOUR TO SECOND	INTERVAL MINUTE TO SECOND	fused	fused	fused
 dt	dt	INTERVAL HOUR TO SECOND	INTERVAL SECOND	fused	fused	fused
-dt	dt	INTERVAL MINUTE	INTERVAL DAY	declined	declined	declined
-dt	dt	INTERVAL MINUTE	INTERVAL DAY TO HOUR	declined	declined	declined
-dt	dt	INTERVAL MINUTE	INTERVAL DAY TO MINUTE	declined	declined	declined
+dt	dt	INTERVAL MINUTE	INTERVAL DAY	fused	fused	fused
+dt	dt	INTERVAL MINUTE	INTERVAL DAY TO HOUR	fused	fused	fused
+dt	dt	INTERVAL MINUTE	INTERVAL DAY TO MINUTE	fused	fused	fused
 dt	dt	INTERVAL MINUTE	INTERVAL DAY TO SECOND	fused	fused	fused
-dt	dt	INTERVAL MINUTE	INTERVAL HOUR	declined	declined	declined
-dt	dt	INTERVAL MINUTE	INTERVAL HOUR TO MINUTE	declined	declined	declined
+dt	dt	INTERVAL MINUTE	INTERVAL HOUR	fused	fused	fused
+dt	dt	INTERVAL MINUTE	INTERVAL HOUR TO MINUTE	fused	fused	fused
 dt	dt	INTERVAL MINUTE	INTERVAL HOUR TO SECOND	fused	fused	fused
 dt	dt	INTERVAL MINUTE	INTERVAL MINUTE TO SECOND	fused	fused	fused
 dt	dt	INTERVAL MINUTE	INTERVAL SECOND	fused	fused	fused
-dt	dt	INTERVAL MINUTE TO SECOND	INTERVAL DAY	declined	declined	declined
-dt	dt	INTERVAL MINUTE TO SECOND	INTERVAL DAY TO HOUR	declined	declined	declined
-dt	dt	INTERVAL MINUTE TO SECOND	INTERVAL DAY TO MINUTE	declined	declined	declined
+dt	dt	INTERVAL MINUTE TO SECOND	INTERVAL DAY	fused	fused	fused
+dt	dt	INTERVAL MINUTE TO SECOND	INTERVAL DAY TO HOUR	fused	fused	fused
+dt	dt	INTERVAL MINUTE TO SECOND	INTERVAL DAY TO MINUTE	fused	fused	fused
 dt	dt	INTERVAL MINUTE TO SECOND	INTERVAL DAY TO SECOND	fused	fused	fused
-dt	dt	INTERVAL MINUTE TO SECOND	INTERVAL HOUR	declined	declined	declined
-dt	dt	INTERVAL MINUTE TO SECOND	INTERVAL HOUR TO MINUTE	declined	declined	declined
+dt	dt	INTERVAL MINUTE TO SECOND	INTERVAL HOUR	fused	fused	fused
+dt	dt	INTERVAL MINUTE TO SECOND	INTERVAL HOUR TO MINUTE	fused	fused	fused
 dt	dt	INTERVAL MINUTE TO SECOND	INTERVAL HOUR TO SECOND	fused	fused	fused
-dt	dt	INTERVAL MINUTE TO SECOND	INTERVAL MINUTE	declined	declined	declined
+dt	dt	INTERVAL MINUTE TO SECOND	INTERVAL MINUTE	fused	fused	fused
 dt	dt	INTERVAL MINUTE TO SECOND	INTERVAL SECOND	fused	fused	fused
-dt	dt	INTERVAL SECOND	INTERVAL DAY	declined	declined	declined
-dt	dt	INTERVAL SECOND	INTERVAL DAY TO HOUR	declined	declined	declined
-dt	dt	INTERVAL SECOND	INTERVAL DAY TO MINUTE	declined	declined	declined
+dt	dt	INTERVAL SECOND	INTERVAL DAY	fused	fused	fused
+dt	dt	INTERVAL SECOND	INTERVAL DAY TO HOUR	fused	fused	fused
+dt	dt	INTERVAL SECOND	INTERVAL DAY TO MINUTE	fused	fused	fused
 dt	dt	INTERVAL SECOND	INTERVAL DAY TO SECOND	fused	fused	fused
-dt	dt	INTERVAL SECOND	INTERVAL HOUR	declined	declined	declined
-dt	dt	INTERVAL SECOND	INTERVAL HOUR TO MINUTE	declined	declined	declined
+dt	dt	INTERVAL SECOND	INTERVAL HOUR	fused	fused	fused
+dt	dt	INTERVAL SECOND	INTERVAL HOUR TO MINUTE	fused	fused	fused
 dt	dt	INTERVAL SECOND	INTERVAL HOUR TO SECOND	fused	fused	fused
-dt	dt	INTERVAL SECOND	INTERVAL MINUTE	declined	declined	declined
+dt	dt	INTERVAL SECOND	INTERVAL MINUTE	fused	fused	fused
 dt	dt	INTERVAL SECOND	INTERVAL MINUTE TO SECOND	fused	fused	fused
 ltz	bool	TIMESTAMP	BOOLEAN	fused	illegal	illegal
 ltz	byte	TIMESTAMP	TINYINT	fused	fused	fused

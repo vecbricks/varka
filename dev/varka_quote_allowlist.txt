@@ -184,3 +184,4 @@ sql/varka/plans/m8/PLAN.md	10.10	a section number (VARKA-348.md 10.10), not a ra
 sql/varka/plans/m8/VARKA-358.md	12.9	not a measurement: a section number ("12.9's line", "numbers in 12.9"), read by the regex as a rate
 sql/varka/plans/m8/VARKA-358.md	12.6	not a measurement: a section number ("12.6's rule"), read by the regex as a rate
 docs/sql-varka.md	12345678901234567.89	not a measurement: a DECIMAL literal of the example `pmod(d38, 12345678901234567.89) < d38b`
+docs/sql-varka.md	9223372036854.77	not a measurement: the guard of `CAST(d18 AS INTERVAL SECOND)`, the longest interval in seconds

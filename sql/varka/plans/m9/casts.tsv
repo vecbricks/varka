@@ -78,8 +78,8 @@ dec	bigint	yes	yes	yes	truncation	toward zero, exact; LEGACY keeps the low bits,
 dec	float	yes	yes	yes	rounding	BigDecimal.floatValue: at scale 0 one conversion of the unscaled long, and at scale 1 or more the exact double quotient narrowed once up to precision 7; round-to-odd or the exact arm (366) past 7	sampled regions and the fuzzer	LEGACY,ANSI,TRY	350,364,366	1 of 6
 dec	double	yes	yes	yes	rounding	BigDecimal.doubleValue: at scale 0 one conversion of the unscaled long, and at scale 1 or more one division of two exact doubles up to precision 15; the exact arm (366) past 15	sampled regions and the fuzzer	LEGACY,ANSI,TRY	350,364,366	2 of 6
 dec	dec	yes	yes	yes	rescale	scale up multiplies by 10^k; scale down rounds HALF_UP; overflow	SMT (dev/varka_prove.sh) for the integer rule, sampled regions and the fuzzer	LEGACY,ANSI,TRY	350,364	16 of 30
-dec	ym	yes	yes	yes	rescale	to the unit, HALF_UP; overflow raises under LEGACY and ANSI, TRY nulls	SMT (dev/varka_prove.sh) for the integer rule, sampled regions and the fuzzer		103	
-dec	dt	yes	yes	yes	rescale	to the unit, HALF_UP; overflow raises under LEGACY and ANSI, TRY nulls	SMT (dev/varka_prove.sh) for the integer rule, sampled regions and the fuzzer		103	
+dec	ym	yes	yes	yes	rescale	to the unit, HALF_UP; overflow raises under LEGACY and ANSI, TRY nulls	SMT (dev/varka_prove.sh) for the integer rule, sampled regions and the fuzzer	LEGACY,ANSI,TRY	103	6 of 18
+dec	dt	yes	yes	yes	rescale	to the unit, HALF_UP; overflow raises under LEGACY and ANSI, TRY nulls	SMT (dev/varka_prove.sh) for the integer rule, sampled regions and the fuzzer	LEGACY,ANSI,TRY	103	20 of 60
 dec	ltz	yes	yes	yes	scale up	seconds times a million, then BigDecimal.longValue: what is below a microsecond is dropped and a product past a long keeps its low 64 bits, in every mode	SMT (dev/varka_prove.sh) for the integer rule, sampled regions and the fuzzer	LEGACY,ANSI,TRY	669	5 of 6
 date	bool	yes	no	no	always null	LEGACY returns null for every date	exhaustion		873	
 date	byte	yes	no	no	always null	LEGACY returns null for every date	exhaustion		873	
@@ -106,7 +106,7 @@ time	int	yes	yes	yes	floor division	floorDiv by nanos per second; narrower targe
 time	bigint	yes	yes	yes	floor division	floorDiv by nanos per second; narrower targets range-check	SMT (dev/varka_prove.sh) for the integer rule, sampled regions and the fuzzer	LEGACY,ANSI,TRY	659	all
 time	dec	yes	yes	yes	rescale	nanos as DECIMAL(14, 9), HALF_UP to the target scale	SMT (dev/varka_prove.sh) for the integer rule, sampled regions and the fuzzer		350,364	
 time	ntz	yes	yes	yes	session date	the date comes from CURRENT_DATE, a literal after ComputeCurrentTime	SMT (dev/varka_prove.sh) for the integer rule, sampled regions and the fuzzer	LEGACY,ANSI,TRY	340	all
-time	time	yes	yes	yes	relabel or truncation	wider precision keeps the nanos; narrower floors	SMT (dev/varka_prove.sh) for the integer rule, sampled regions and the fuzzer	LEGACY,ANSI,TRY	873	3 of 6
+time	time	yes	yes	yes	relabel or truncation	wider precision keeps the nanos; narrower floors	SMT (dev/varka_prove.sh) for the integer rule, sampled regions and the fuzzer	LEGACY,ANSI,TRY	873	all
 time	ltz	yes	yes	yes	session date	the date comes from CURRENT_DATE in the session zone, a literal after ComputeCurrentTime; then local to instant	zone sweep (VarkaZoneLocalSweepSuite) over every zone's changes, and the fuzzer	LEGACY,ANSI,TRY	669	all
 time	ntz_ns	yes	yes	yes	session date	the date comes from CURRENT_DATE in the session zone, a literal after ComputeCurrentTime; the nanoseconds of the day are floored to the target precision	SMT (dev/varka_prove.sh) for the integer rule, sampled regions and the fuzzer	LEGACY,ANSI,TRY	674	all
 time	ltz_ns	yes	yes	yes	session date	the date comes from CURRENT_DATE in the session zone, a literal after ComputeCurrentTime; the nanoseconds of the day are floored to the target precision; then local to instant	zone sweep (VarkaZoneLocalSweepSuite) over every zone's changes, and the fuzzer	LEGACY,ANSI,TRY	674	all
@@ -120,8 +120,8 @@ dt	byte	yes	yes	yes	unit division	truncating division by the end field's unit; n
 dt	short	yes	yes	yes	unit division	truncating division by the end field's unit; narrower targets check	SMT (dev/varka_prove.sh) for the integer rule, sampled regions and the fuzzer	LEGACY,ANSI,TRY	103,332	all
 dt	int	yes	yes	yes	unit division	truncating division by the end field's unit; narrower targets check	SMT (dev/varka_prove.sh) for the integer rule, sampled regions and the fuzzer	LEGACY,ANSI,TRY	103,332	all
 dt	bigint	yes	yes	yes	unit division	truncating division by the end field's unit; narrower targets check	SMT (dev/varka_prove.sh) for the integer rule, sampled regions and the fuzzer	LEGACY,ANSI,TRY	103,332	all
-dt	dec	yes	yes	yes	unit division	to the end field's unit; a SECOND end keeps six decimals	SMT (dev/varka_prove.sh) for the integer rule, sampled regions and the fuzzer		103	
-dt	dt	yes	yes	yes	relabel or unit narrowing	SECOND end field keeps the micros; coarser divides	SMT (dev/varka_prove.sh) for the integer rule, sampled regions and the fuzzer	LEGACY,ANSI,TRY	103	36 of 90
+dt	dec	yes	yes	yes	unit division	to the end field's unit; a SECOND end keeps six decimals	SMT (dev/varka_prove.sh) for the integer rule, sampled regions and the fuzzer	LEGACY,ANSI,TRY	103	48 of 60
+dt	dt	yes	yes	yes	relabel or unit narrowing	SECOND end field keeps the micros; coarser divides	SMT (dev/varka_prove.sh) for the integer rule, sampled regions and the fuzzer	LEGACY,ANSI,TRY	103	all
 ltz	bool	yes	no	no	test	t != 0	SMT (dev/varka_prove.sh) for the integer rule, sampled regions and the fuzzer	LEGACY	669	all
 ltz	byte	yes	yes	yes	floor division	floorDiv of the microseconds by a million, then a range check: LEGACY and TRY null, ANSI raises CAST_OVERFLOW	SMT (dev/varka_prove.sh) for the integer rule, sampled regions and the fuzzer	LEGACY,ANSI,TRY	669	all
 ltz	short	yes	yes	yes	floor division	floorDiv of the microseconds by a million, then a range check: LEGACY and TRY null, ANSI raises CAST_OVERFLOW	SMT (dev/varka_prove.sh) for the integer rule, sampled regions and the fuzzer	LEGACY,ANSI,TRY	669	all

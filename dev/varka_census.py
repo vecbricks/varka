@@ -155,7 +155,6 @@ NEEDS = ["done", "plumbing", "semantics", "ulp", "hard"]  # hard: empty since 14
 DECLINED = "owner's decision, 14 October 2026"
 
 STRING = "STRING input or output: owner's decision, 14 October 2026"
-NANOS = "nanosecond timestamps, precision 7 to 9: phase 2 of milestone 9, rows 661 and 675"
 FOLDED = "a constant per query: folded to a literal before Varka sees it"
 OPTIMIZER_ONLY = (
     "no query reaches Varka with it: the optimizer removes or adds it before Varka sees a plan;"
@@ -232,7 +231,6 @@ NAME_EXCLUSIONS = {
     "localtimestamp": FOLDED,
     "current_timestamp": FOLDED,
     "now": FOLDED,
-    "unix_nanos": NANOS,
     "window": "STRUCT result: nested types, no representation",
     "session_window": "STRUCT result: nested types, no representation",
     "window_time": "STRUCT input: nested types, no representation",
@@ -1897,26 +1895,6 @@ CONTEXT_CASTS = {
 UNSHOWN_CASTS: dict[tuple[str, str], str] = {
     ("bool", "ltz"): "legal under LEGACY alone (row 669)",
     ("ltz", "bool"): "legal under LEGACY alone (row 669)",
-    ("ntz_ns", "date"): "the table has no nanosecond column before row 699's part c",
-    ("ntz_ns", "ntz"): "the table has no nanosecond column before row 699's part c",
-    ("ntz_ns", "time"): "the table has no nanosecond column before row 699's part c",
-    ("ntz_ns", "ltz"): "the table has no nanosecond column before row 699's part c",
-    ("ltz_ns", "date"): "the table has no nanosecond column before row 699's part c",
-    ("ltz_ns", "ntz"): "the table has no nanosecond column before row 699's part c",
-    ("ltz_ns", "time"): "the table has no nanosecond column before row 699's part c",
-    ("ltz_ns", "ltz"): "the table has no nanosecond column before row 699's part c",
-    ("date", "ntz_ns"): "the table has no nanosecond column before row 699's part c",
-    ("date", "ltz_ns"): "the table has no nanosecond column before row 699's part c",
-    ("ntz", "ntz_ns"): "the table has no nanosecond column before row 699's part c",
-    ("ntz", "ltz_ns"): "the table has no nanosecond column before row 699's part c",
-    ("time", "ntz_ns"): "the table has no nanosecond column before row 699's part c",
-    ("time", "ltz_ns"): "the table has no nanosecond column before row 699's part c",
-    ("ltz", "ntz_ns"): "the table has no nanosecond column before row 699's part c",
-    ("ltz", "ltz_ns"): "the table has no nanosecond column before row 699's part c",
-    ("ntz_ns", "ntz_ns"): "the table has no nanosecond column before row 699's part c",
-    ("ntz_ns", "ltz_ns"): "the table has no nanosecond column before row 699's part c",
-    ("ltz_ns", "ntz_ns"): "the table has no nanosecond column before row 699's part c",
-    ("ltz_ns", "ltz_ns"): "the table has no nanosecond column before row 699's part c",
 }
 
 
