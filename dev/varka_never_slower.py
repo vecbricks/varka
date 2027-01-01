@@ -47,10 +47,9 @@ are all the first of 1970. They are `narrow-after-fallback` or `tiny-after-fallb
 kernel handed batches of an earlier table back.
 
 The kernel warm-up is on in production and in the nightly: a kernel is compiled before it is timed.
-A run can have it off, for a comparison, and every run before part 680f had; a `run` line without
-the word is one of those. The two time different code, so files of both are never judged together,
-each output says which it is, and the list, whose ratios are those of warmed runs, is not applied
-to a run with the warm-up off.
+A run can have it off, for a comparison; a `run` line without the word had it off. The two time
+different code, so files of both are never judged together, each output says which it is, and the
+list, whose ratios are those of warmed runs, is not applied to a run with the warm-up off.
 
 One JVM's reading of a row is the larger of its best and its median ratio, row path over Varka, so
 a row reads slow only by both. Two JVMs can compile one kernel to different speeds, so a row under

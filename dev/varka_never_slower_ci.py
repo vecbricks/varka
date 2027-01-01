@@ -203,20 +203,26 @@ def time_rows(rows, width, name, properties, build_dir, out, start):
     (tmp / "log4j2.properties").write_text(LOGGING)
     began = time.monotonic()
     problem = start(java(build_dir, width, properties, tmp), lines, err)
+    cold = []
     try:
-        read = set(gate.read_results([lines], width))
+        read = gate.read_results([lines], width)
+        cold = [" ".join(row) for row, got in read.items() if got[0].status == "cold"]
         _, _, warm_up = gate.read_run(lines)
         if problem is None and warm_up != properties["warmup"]:
             problem = f"ran with the kernel warm-up {warm_up}"
     except gate.Unusable as e:
-        read, problem = set(), problem or str(e)
-    if problem is None and read != set(rows):
+        read, problem = {}, problem or str(e)
+    if problem is None and set(read) != set(rows):
         problem = "ended well without a line for each row"
     seconds = time.monotonic() - began
     print(f"{name}: {len(read)} of {len(rows)} rows in {seconds:.0f} s", flush=True)
     if problem:
         print("\n".join(err.read_text(errors="replace").splitlines()[-40:]), flush=True)
-        raise RuntimeError(f"{name}: the JVM {problem}; {len(read)} of {len(rows)} rows read")
+        said = f"{name}: the JVM {problem}; {len(read)} of {len(rows)} rows read"
+        if cold:
+            # Each waited a minute for its warm-up, which alone can use up the JVM's time.
+            said += f", {len(cold)} of them not warmed: {'; '.join(cold)}"
+        raise RuntimeError(said)
     return lines.rename(out / f"{name}.txt"), seconds
 
 
@@ -371,9 +377,11 @@ def selftest():
     zen3 = f"{WANTED_CPU} 64-Core Processor"
     calls = []
 
-    def jvm(slow=(), late=(), stop_after=None, ending=None, cpu=zen3, bits=None, warm=None):
-        """A JVM whose kernels win 3X, but on `slow`, and on `late` by the median; it stops after
-        so many rows."""
+    def jvm(
+        slow=(), late=(), cold=(), stop_after=None, ending=None, cpu=zen3, bits=None, warm=None
+    ):
+        """A JVM whose kernels win 3X, but on `slow`, and on `late` by the median, and are not
+        compiled on `cold`; it stops after so many rows."""
 
         def start(command, out, err):
             given = dict(a[2:].split("=", 1) for a in command if a.startswith("-Dvarka."))
@@ -395,6 +403,8 @@ def selftest():
                 cells = ["row", sql, consumer, "projection", "F", "kernel", "WHOLE", "wide", 8, 0]
                 median = 25e6 if (consumer, sql) in late else 1e6
                 times = [ratio * 1e6, ratio * 1e6, 1e6, median]
+                if (consumer, sql) in cold:
+                    cells[5], times = "cold", ["-"] * 4
                 text.append("\t".join(map(str, [*cells, *times])))
             out.write_text("\n".join(text) + "\n")
             err.write_text("")
@@ -449,6 +459,13 @@ def selftest():
         failing, text = night("late", [0], jvm(late=[("count", rows[0])]))
         assert failing and f"FAIL, {gate.BY_MEDIAN}: 1\n" in text
         assert len(calls) == gate.MIN_READINGS
+
+        # A kernel no warm-up compiles fails by name, also when such rows use up the JVM's time.
+        failing, text = night("cold", [0], jvm(cold=[("max", rows[0])]))
+        assert failing and "FAIL, not warmed: 1\n" in text
+        timeout = f"ran past {JVM_MINUTES} minutes"
+        failing, text = night("colder", [0], jvm(cold=[("max", rows[0])], ending=timeout))
+        assert failing and timeout in text and f"1 of them not warmed: max {rows[0]}\n" in text
 
         # The plant reaches every JVM, so that the repeats do not outvote it.
         failing, text = night("plant", [2], jvm(), plant=planted)

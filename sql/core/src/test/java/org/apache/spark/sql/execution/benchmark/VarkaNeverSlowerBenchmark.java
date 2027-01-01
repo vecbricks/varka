@@ -77,9 +77,9 @@ import org.apache.spark.storage.RDDInfo;
  *
  * <p>The kernel warm-up is on, as it is by default: a new kernel's batches take the row path until
  * C2 has compiled it. A row is therefore timed only once the warm-ups its query starts have ended
- * ({@link #planWarmed}). With the warm-up off, as every run before part 680f had it, a kernel is
- * compiled from the timed batches themselves, which took 14 seconds for one of them. The
- * {@code run} line says which of the two a run was, since their times do not compare.
+ * ({@link #planWarmed}). With the warm-up off the timed batches themselves get a kernel compiled,
+ * which can take many seconds. The {@code run} line says which of the two a run was, since their
+ * times do not compare.
  *
  * <p>Properties, each empty by default:
  * <ul>
@@ -412,8 +412,8 @@ public class VarkaNeverSlowerBenchmark extends VarkaSqlBenchmarkBase {
   // ---------------------------------------------------------------------------------------
 
   /**
-   * What ran on the varka on arm, as {@code dev/varka_never_slower.py} names it. {@code COLD}: a
-   * kernel's warm-up ended without a compiled kernel, so a time would be of uncompiled code.
+   * What ran on the varka on arm, as {@code dev/varka_never_slower.py} names it. {@code COLD}: no
+   * warm-up got the kernel compiled, so a time would be of uncompiled code.
    */
   enum Status { KERNEL, DECLINED, FALLBACK, ERROR, COLD }
 
@@ -461,27 +461,35 @@ public class VarkaNeverSlowerBenchmark extends VarkaSqlBenchmarkBase {
    * starts the kernel's warm-up, so the query is planned and run again until a run starts none;
    * that run's plan, whose counts hold no batch of a warm-up, is the one to time.
    *
-   * <p>A warm-up that takes longer than {@code waitMillis}, or gives up, makes the row {@code
-   * COLD}. The emitted classes are then dropped, so that another row of the same shape warms its
-   * own kernel and is found cold too, rather than timed on the one given up.
+   * <p>A row whose kernel serves every batch, but uncompiled, is {@code COLD}: its warm-up took
+   * longer than {@code waitMillis}, gave up or failed. Nothing warms such a kernel again while its
+   * class is in the cache. The cache is therefore emptied after that row, and after one that
+   * another table may serve, or the next query of the same shape would be timed uncompiled.
    */
   static Planned planWarmed(SparkSession session, String query, long waitMillis) {
+    String uncompiled = "";
     for (int k = 0; k < MAX_WARM_UP_RUNS; k++) {
       Set<VarkaKernelWarmup.Outcome> before = new HashSet<>(VarkaKernelWarmup.recentOutcomes());
       Planned planned = plan(session, query);
-      boolean idle = awaitWarmUps(waitMillis);
       if (planned.status() == Status.ERROR) {
-        // The row's own values raise, whatever its kernel does; the next table may serve it.
+        dropKernels();
         return planned;
+      }
+      if (!awaitWarmUps(waitMillis)) {
+        return cold(planned, "its warm-up has not ended after " + waitMillis + " ms");
       }
       List<VarkaKernelWarmup.Outcome> ended = VarkaKernelWarmup.recentOutcomes().stream()
           .filter(outcome -> !before.contains(outcome)).toList();
-      if (!idle || ended.stream().anyMatch(VarkaNeverSlowerBenchmark::gaveUp)) {
-        String why = idle ? ended + "; " + VarkaKernelWarmup.lastReleaseJitState()
-            : "its warm-up has not ended after " + waitMillis + " ms";
-        return cold(planned, why);
+      if (!ended.stream().allMatch(VarkaNeverSlowerBenchmark::warmed)) {
+        uncompiled = ended + "; " + VarkaKernelWarmup.lastReleaseJitState();
       }
       if (ended.isEmpty()) {
+        if (planned.status() == Status.KERNEL && !uncompiled.isEmpty()) {
+          return cold(planned, uncompiled);
+        }
+        if (planned.status() == Status.FALLBACK) {
+          dropKernels();
+        }
         return planned;
       }
     }
@@ -489,8 +497,17 @@ public class VarkaNeverSlowerBenchmark extends VarkaSqlBenchmarkBase {
   }
 
   private static Planned cold(Planned planned, String why) {
-    VarkaShapeCache.invalidateAll();
+    dropKernels();
     return new Planned(Status.COLD, planned.fusion(), 0, 0, Optional.empty(), why);
+  }
+
+  /**
+   * Empties the cache of emitted classes, which ends the warm-ups still running, and waits for
+   * their end: an outcome that came later would be read as the next row's.
+   */
+  private static void dropKernels() {
+    VarkaShapeCache.invalidateAll();
+    require(awaitWarmUps(WARM_UP_WAIT_MILLIS), "a warm-up runs on after its kernel was dropped");
   }
 
   private static boolean awaitWarmUps(long waitMillis) {
@@ -503,13 +520,16 @@ public class VarkaNeverSlowerBenchmark extends VarkaSqlBenchmarkBase {
   }
 
   /**
-   * Whether a warm-up ran out of its time. One that is released sooner had nothing to wait for, as
-   * a kernel whose code makes no objects has not, or its kernel failed, which the batches show.
+   * Whether a warm-up left its kernel as good as compiled: C2 compiled it, or it allocates nothing
+   * uncompiled, so that there was nothing to wait for. The latter ends at the first probe. A
+   * warm-up that gave up had its whole time, and one whose kernel failed has no probe, since the
+   * calls before the first take every argument the later ones do.
    */
-  static boolean gaveUp(VarkaKernelWarmup.Outcome outcome) {
-    return outcome.state() == VarkaKernelWarmth.State.RELEASED
-        && outcome.queuedNanos() + outcome.runNanos()
-            >= TimeUnit.SECONDS.toNanos(VarkaEmitterTestSupport.warmupDeadlineSeconds());
+  static boolean warmed(VarkaKernelWarmup.Outcome outcome) {
+    return outcome.state() == VarkaKernelWarmth.State.COMPILED
+        || (outcome.firstProbeBytes() >= 0
+            && outcome.queuedNanos() + outcome.runNanos()
+                < TimeUnit.SECONDS.toNanos(VarkaEmitterTestSupport.warmupDeadlineSeconds()));
   }
 
   /** The fastest and the median of an arm's timed runs, in nanoseconds. */

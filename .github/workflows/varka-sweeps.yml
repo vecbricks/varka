@@ -293,7 +293,7 @@ jobs:
         extra=()
         [ "$MODULE" = sql ] && extra=(--extra-suite \
           sql:org.apache.spark.sql.execution.columnar.ArrowCachedBatchSerializerSuite)
-        timing='^(VarkaAssemblySuite|VarkaTierWitnessSuite|VarkaWarmupEndToEndSuite|VarkaEmittedBytesSuite)$'
+        timing='^(VarkaAssemblySuite|VarkaTierWitnessSuite|VarkaWarmupEndToEndSuite|VarkaNeverSlowerWarmupSuite|VarkaEmittedBytesSuite)$'
         listed=$(./dev/varka_matrix.sh --defaults --list-suites --module "$MODULE" "${extra[@]}") \
           || { echo "::error::the suites of $MODULE did not list"; exit 1; }
         mapfile -t all < <(grep -oE '[^.]+$' <<< "$listed" | grep -vE "$timing")
@@ -390,7 +390,7 @@ jobs:
         extra=()
         [ "$MODULE" = sql ] && extra=(--extra-suite \
           sql:org.apache.spark.sql.execution.columnar.ArrowCachedBatchSerializerSuite)
-        timing='^(VarkaAssemblySuite|VarkaTierWitnessSuite|VarkaWarmupEndToEndSuite|VarkaEmittedBytesSuite|VarkaWidthAuditSuite)$'
+        timing='^(VarkaAssemblySuite|VarkaTierWitnessSuite|VarkaWarmupEndToEndSuite|VarkaNeverSlowerWarmupSuite|VarkaEmittedBytesSuite|VarkaWidthAuditSuite)$'
         listed=$(./dev/varka_matrix.sh --defaults --list-suites --module "$MODULE" "${extra[@]}") \
           || { echo "::error::the suites of $MODULE did not list"; exit 1; }
         mapfile -t all < <(grep -oE '[^.]+$' <<< "$listed" | grep -vE "$timing")
