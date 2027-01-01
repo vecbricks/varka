@@ -69,7 +69,8 @@ class VarkaTaskEndSuite extends QueryTest with SharedSparkSession with VarkaTest
   private def count(metrics: VarkaExecMetrics) = new VarkaFilterCountEvaluatorFactory(
     dLess10, Seq(attrD), classDumpDirectory = None, metric, metric, metric, metrics,
     VarkaSessionEmit.DEFAULTS, warmupEnabled = false, wholeCondition = None,
-    readsArrowCache = false, fallbackEliminates = false)
+    readsArrowCache = false,
+    fallbackSharing = VarkaFallbackPredicate.Sharing.NONE)
 
   private def filterKernels(attr: AttributeReference, readsArrowCache: Boolean) =
     new VarkaFilterEvaluator(dLess10, Seq(attr), false, "Filter", None, VarkaExecMetrics.NONE,

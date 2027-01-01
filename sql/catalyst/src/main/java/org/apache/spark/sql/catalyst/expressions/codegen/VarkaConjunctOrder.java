@@ -685,7 +685,7 @@ public final class VarkaConjunctOrder {
   }
 
   /** {@code PredicateHelper.isNullIntolerant}: null in, null out, all the way down. */
-  private static boolean isNullIntolerant(Expression expr) {
+  public static boolean isNullIntolerant(Expression expr) {
     if (!expr.nullIntolerant()) {
       return false;
     }

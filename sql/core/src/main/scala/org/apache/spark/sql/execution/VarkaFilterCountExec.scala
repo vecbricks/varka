@@ -22,7 +22,7 @@ import scala.jdk.CollectionConverters._
 import org.apache.spark.{PartitionEvaluator, PartitionEvaluatorFactory}
 import org.apache.spark.rdd.RDD
 import org.apache.spark.sql.catalyst.InternalRow
-import org.apache.spark.sql.catalyst.expressions.{Attribute, AttributeSeq, AttributeSet, BasePredicate, BindReferences, Expression, NamedExpression, UnsafeRow}
+import org.apache.spark.sql.catalyst.expressions.{Attribute, AttributeSet, BasePredicate, Expression, NamedExpression, UnsafeRow}
 import org.apache.spark.sql.catalyst.expressions.aggregate.{AggregateMode, Complete, Partial}
 import org.apache.spark.sql.catalyst.plans.physical.{AllTuples, Distribution, UnspecifiedDistribution}
 import org.apache.spark.sql.execution.metric.{SQLMetric, SQLMetrics}
@@ -115,7 +115,7 @@ case class VarkaFilterCountExec(
       conf.varkaWarmupEnabled,
       Some(rowFilter.fallbackCondition),
       VarkaColumnarRule.readsArrowCache(child),
-      rowFilter.fallbackEliminatesSubexpressions)
+      rowFilter.fallbackSharing)
     if (conf.usePartitionEvaluator) {
       batches.mapPartitionsWithEvaluator(evaluatorFactory)
     } else {
@@ -138,7 +138,7 @@ private[sql] class VarkaFilterCountEvaluatorFactory(
     warmupEnabled: Boolean,
     wholeCondition: Option[Expression],
     readsArrowCache: Boolean,
-    fallbackEliminates: Boolean)
+    fallbackSharing: VarkaFallbackPredicate.Sharing)
     extends PartitionEvaluatorFactory[ColumnarBatch, InternalRow] {
 
   override def createEvaluator(): PartitionEvaluator[ColumnarBatch, InternalRow] =
@@ -155,8 +155,8 @@ private[sql] class VarkaFilterCountEvaluatorFactory(
 
     // Lazy: a task the kernel serves end to end never pays the Janino compile.
     private lazy val fallbackPredicate: BasePredicate = {
-      val predicate = VarkaFallbackPredicate.create(BindReferences.bindReference(
-        wholeCondition.getOrElse(condition), AttributeSeq(childOutput)), fallbackEliminates)
+      val predicate = VarkaFallbackPredicate.create(
+        wholeCondition.getOrElse(condition), childOutput, fallbackSharing)
       predicate.initialize(partitionIdx)
       predicate
     }
