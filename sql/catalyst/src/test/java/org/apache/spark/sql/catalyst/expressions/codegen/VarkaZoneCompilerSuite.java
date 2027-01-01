@@ -205,7 +205,8 @@ public final class VarkaZoneCompilerSuite {
     Map.of("+01:00", -82_800L, "-08:00", -28_800L, "+18:00", -21_600L, "Etc/GMT+5", -18_000L)
         .forEach((zone, seconds) -> {
           var id = Option.apply(zone);
-          Map.of(new Hour(TS, id), VarkaClockTurn.HOUR, new Minute(TS, id), VarkaClockTurn.MINUTE,
+          Map.<Expression, VarkaClockTurn>of(new Hour(TS, id), VarkaClockTurn.HOUR,
+              new Minute(TS, id), VarkaClockTurn.MINUTE,
               new Second(TS, id), VarkaClockTurn.SECOND).forEach((field, turn) -> {
                 var kernel = compiled(List.of(field), VarkaMatrixRuns.BASE.withClockTurns(true),
                     Set.of());
