@@ -238,10 +238,10 @@ upgrade exception of the patterns.
 and `CASE` and by nothing else (`collectArmContexts` in `varka/Analysis.java`). A cast to the right
 of an `AND`, or above a filter, has an unqualified guard: the batch goes back for a row that Spark
 never parses. The answer is right and the time is lost, which breaks G2 for the common
-`s <> '' AND CAST(s AS DATE) > d`. So row C also qualifies a guard by the left side of an `AND` (where it is not
-false) and of an `OR` (where it is not true), and by the filter below a projection. What stays too
-wide is listed there. A metric counts batches that went back though the row path raised nothing, and
-the fuzzer fails on one in a shape that is not on that list.
+`s <> '' AND CAST(s AS DATE) > d`. So row C also qualifies a guard by the left side of an `AND`
+(where it is not false) and of an `OR` (where it is not true), and by the filter below a projection.
+What stays too wide is listed there. A metric counts batches that went back though the row path
+raised nothing, and the fuzzer fails on one in a shape that is not on that list.
 
 **When most rows are odd** the lanes are wasted work. After a batch with more than half of its rows
 odd, the next batches of that column skip the lanes, and every 64th batch tries again. The waste is
@@ -251,9 +251,10 @@ then one load and one test a row in few batches, and G5 tests it at 100%.
 out odd, is given whole and untouched to Spark's parser, `FailureSafeParser` included. It gives no
 row or one, and for a JSON array on a line any number, with null fields and the corrupt record as
 the mode asks. Those values are written into the batch at the line's place. So modes, messages and
-the corrupt column have no second implementation. Lines are kept in order, and a line that gives no row closes the gap. If Spark's
-parser raises, the batch ends before that line, and the error comes only when the next batch is
-asked for: a `LIMIT` that is met by earlier rows must not see it, as it does not today.
+the corrupt column have no second implementation. Lines are kept in order, and a line that gives no
+row closes the gap. If Spark's parser raises, the batch ends before that line, and the error comes
+only when the next batch is asked for: a `LIMIT` that is met by earlier rows must not see it, as it
+does not today.
 
 ### 3.4 The value kernels
 
