@@ -130,3 +130,8 @@ needs row 699's decimal pair (part g), and `timestamp_nanos` of a `DECIMAL`. At 
 lanes a guarded count and `timestamp_nanos` decline as `timestamp_millis` and `unix_millis` do, by
 analogy and not by a run of their own. A sum over another such sum declines, since each word reads
 both words below it and a chain would double. `nanos_count.smt2` proves the split and the carry. No Java ran.
+
+*Part d, 1 January 2027.* The rows are on `varka-699c-nanos-coverage`, and the census claims go in
+with the regeneration of `coverage.json`. `timestamp_nanos` of a `DECIMAL` declines: Spark floors the
+fraction and takes counts a thousand times past a `BIGINT`'s, so its kernel is a floor division of
+the decimal's two words. `unix_nanos` is still to build. No Java ran.

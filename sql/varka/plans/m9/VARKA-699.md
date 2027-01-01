@@ -479,6 +479,32 @@ The coverage rows and the census claims of every part merged by then: at least t
 **Tests:** the two suites; question 1 of 2.5 first. **Done when** both suites are green in Build,
 and the check fails on a planted claim.
 
+**Built on 1 January 2027** on two stacked branches, `varka-699c-nanos-coverage` and
+`varka-699c-nanos-conformance`, over every part merged by then. No Java ran. It differs from the
+plan above in these places:
+
+- The columns are `n7` to `n9`, `n9b`, `z7` to `z9`, `z9b` and `t9`: one for each precision, and a
+  second of nine digits for a comparison. An entry has one row for each type over nine digits, and
+  one for each precision where the kernel cuts the second word by the type's digits.
+- The values are every first word of the microsecond suite with each of the second words 0, 1 and
+  999: 33 and 39 values, not 52.
+- The contract gives a kernel the words that its plan reads, and Spark the value they make. Its own
+  cast is the one to 7 digits, since `casts.tsv` has no cast to the same precision.
+- The sums with an interval raise over the ends of the long range, so the overflow check has two
+  forms: a day added, and a microsecond subtracted.
+- The casts from `DATE`, `TIME` and the microsecond timestamps give two words too. The contract
+  holds both, in the suites of those types (row 674).
+- Two planted faults: the second words compared wrong, and a claim of `nullif`, which declines.
+- `unix_nanos` is row 675's and is not claimed. `timestamp_nanos` of a `DECIMAL` is not fused: Spark
+  floors the fraction and takes counts a thousand times past a `BIGINT`'s, so the kernel is a floor
+  division of the decimal's two words.
+- Under `validityByWidth=false` and `lanesOverride=16` a kernel that reads the second word declines,
+  and `sql/varka/matrix/skips.tsv` lists those rows. The list was derived from the code, and no
+  matrix has confirmed it.
+
+The claims need `coverage.json` with the new rows. They are applied in the commit that regenerates
+it, and the two suites fail until then, since they read the census.
+
 ### 5.4 Part d: the comparisons
 
 **Branch:** `varka-699d-compare` from master after 699a merged.
@@ -824,4 +850,4 @@ so.
 
 ## 9. Outcome
 
-Parts a, a2, b, n, d, g, f and h are built; section 5 records each beside its plan. Nothing is measured.
+Parts a, a2, b, n, d, g, f, h and c are built; section 5 records each beside its plan. Nothing is measured.

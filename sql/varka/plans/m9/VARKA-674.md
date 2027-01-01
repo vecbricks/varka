@@ -110,3 +110,7 @@ a, b; c with 699c. The row is done when c is.
 
 *Part b, 31 December 2026.* Built, with the casts from `TIME`, which were to be a part of their own:
 the two calls take the microsecond functions' lowering as it is. No Java ran.
+
+*Part c, 1 January 2027.* The rows are on `varka-699c-nanos-coverage`, and the cast claims go in with
+the regeneration of `coverage.json`. The conformance contract now compares both words of a made
+value with Spark's: it read one output for each expression, and these casts give two. No Java ran.
