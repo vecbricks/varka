@@ -44,6 +44,9 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Lan
  * <p>The loop copies the rows that are null too: a null row's value is undefined, and its memory is
  * there. The driver writes the validity of such a kernel for the whole batch, so no body has any
  * left to write, and the epilogue has no rows.
+ *
+ * <p>The loop boxes no vector before C2 compiles it, so {@link VarkaKernelWarmup}, which tells a
+ * compile by the boxes that stop, gives such a kernel a fixed number of calls.
  */
 final class VarkaScalarCopy {
 

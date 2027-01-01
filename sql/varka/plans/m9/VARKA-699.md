@@ -988,6 +988,10 @@ kernel with any other output keeps its vectors: a cast to fewer digits also stor
 The driver writes the validity of such a copy for the whole batch, and a null row's value is
 undefined, so the scalar loop reads no mask.
 
+*Its warm-up.* A warm-up tells a compiled kernel by the vector boxes that stop, and this loop has
+none, so it would be released interpreted at its first probe. A kernel that allocates nothing at that
+probe is now called `SPIN_CALLS` times first, past every threshold of C2's.
+
 *The run that decides.* A kernel reads native memory, where the hand loop reads arrays. C2 of JDK 25
 makes vectors of a loop only if it proves that its accesses do not overlap, and for two native
 addresses it cannot (`MemPointer::get_aliasing_with` in HotSpot's sources). So the scalar loop may

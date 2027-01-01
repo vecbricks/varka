@@ -57,7 +57,7 @@ misdescribeRollback	global	-	-	misdescribeRollback()	VarkaExpressionCompiler.jav
 exactRefusalStatus	global	-	-	exactRefusalStatus()	Slots.java,VarkaEvaluatorBase.java	Slots.plan() and VarkaEvaluatorBase.accounting() name every emitted method's refusal reasons.
 groupBudgetUnderPrediction	global	-	-	groupBudgetUnderPrediction()	VarkaLoopEmitter.java	VarkaLoopEmitter.predictionBounds() decides whether the budget binds any group of any shape.
 dropStackMaps	global	-	-	dropStackMaps()	VarkaLoopEmitter.java	VarkaLoopEmitter.build() drops the StackMapTable of every emitted class.
-misdescribeDataBytes	global	-	-	misdescribeDataBytes()	VarkaBodyEmitter.java	VarkaBodyEmitter.emitSizes() and loadDecimalSegment() size every kernel's segments.
+misdescribeDataBytes	global	-	-	misdescribeDataBytes()	VarkaBodyEmitter.java,VarkaScalarCopy.java	VarkaBodyEmitter.emitSizes() and loadDecimalSegment() size every kernel's segments, and VarkaScalarCopy.emitSegment() those of a scalar copy.
 fromLongMasks	global	-	-	fromLongMasks()	VarkaVectorWalk.java	VarkaVectorWalk.emitMaskOfWord() and emitFromLong() build every mask a masked body turns a word into.
 maskFromWord	global	-	-	maskFromWord()	VarkaVectorWalk.java	VarkaVectorWalk.emitMaskOfWord() and emitFromLong() build every mask a masked body turns a word into.
 decimalAbsLanewise	global	-	-	decimalAbsLanewise()	VarkaVectorWalk.java	VarkaVectorWalk.emitIntNeg() lowers every long-lane abs, a decimal's unscaled value's and a BIGINT's alike.

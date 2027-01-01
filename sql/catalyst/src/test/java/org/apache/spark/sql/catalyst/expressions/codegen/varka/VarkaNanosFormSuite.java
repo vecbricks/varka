@@ -234,6 +234,33 @@ public final class VarkaNanosFormSuite {
   }
 
   @Test
+  @DisplayName("a warm-up calls the scalar form past C2's thresholds before the kernel serves")
+  void warmsUp() throws InterruptedException {
+    assumeTrue(VarkaKernelWarmup.canWarm(), "this JVM cannot warm kernels");
+    var key = new VarkaShapeKey(
+        List.of(FIRST), 1, 0, VarkaMatrixRuns.BASE.withNanosForm(NanosForm.SCALAR), true);
+    var entry = new VarkaShapeCacheImpl(8)
+        .getOrEmit(getClass().getClassLoader(), key, "nanos-form-suite").entry();
+    assertTrue(entry.warmth().tryClaim());
+    int rows = 1000;
+    try (Arena arena = Arena.ofConfined()) {
+      var in = VarkaEmitterFixtures.makeLongInput(arena, rows, i -> i % 3 == 1, i -> i, false);
+      assertTrue(VarkaKernelWarmup.start(entry.warmth(), entry.shapeHash(), entry.newKernel(), true,
+          new long[] {in.data().address()}, new long[] {in.validity().address()},
+          new int[] {(rows + 1) / 3}, new int[] {8}, true, rows, new int[] {8}, new int[0],
+          new long[0]));
+    }
+    assertTrue(VarkaKernelWarmup.awaitIdle(150_000), "the warm-up did not finish");
+    var outcome = VarkaKernelWarmup.recentOutcomes().getLast();
+    assertEquals(entry.shapeHash(), outcome.shapeHash());
+    assertTrue(entry.warmth().ready());
+    // With no box to watch, the calls are all it goes by. Should an interpreted read allocate
+    // after all, the warm-up sees the compile itself.
+    assertTrue(outcome.calls() >= VarkaKernelWarmup.SPIN_CALLS
+        || outcome.state() == VarkaKernelWarmth.State.COMPILED, outcome.toString());
+  }
+
+  @Test
   @Tag(VarkaSuite.C2_CODE)
   @DisplayName("once compiled, the scalar form allocates under a byte a row")
   void allocatesNothing() {
