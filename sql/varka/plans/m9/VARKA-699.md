@@ -38,6 +38,18 @@ the microseconds alone at 512; of the clock fields, the win is the second's alon
 there). The narrow choice is a tie, so 5.5's follow-up falls. Parts k and l have no default to win;
 the rule's order is R3, then R4, and the times favour R4.
 
+*1 January 2027, the owner's word:* R2, R3 and R4 are not built in milestone 9. They are row 878 of
+milestone 10. This replaces, for milestone 9, what the answers above say of those forms. The reason
+is the 27 comparisons of `VARKA-662-PARTS.md` 11: Spark's form won 22 and tied 5. Parts i to l, o to
+q and t are row 878's, and their sheets, 5.9 to 5.12, 5.15 to 5.17 and 5.20, stay here as its plan.
+A column that arrives as epoch nanoseconds, parts i and o, goes with them: it is R2.
+
+Row 699 keeps what is of Spark's own form: the built parts, a, a2, b to h and n, and two that are
+not built, m and s. Neither needs a conversion. Part m waited for j only for the sign form of the
+conversions' window guards, which goes to row 878. Part s brings the option `nanosForm` itself, with
+`AUTO`, `PARTS` and `SCALAR`, and row 878 adds its values. The default of `longDivide` at two lanes,
+which 5.17 gives to part q, is row 699's too.
+
 ## 2. The admission check, done
 
 Read in this checkout. Nothing was run on a JVM; what only a JVM can say is in 2.5.
@@ -352,6 +364,10 @@ Changed: the places of 2.4, each in the part that needs it.
 ## 5. The parts
 
 Counted lines are estimates; each part is under 1000 and stops to split at 900.
+
+*1 January 2027:* parts i to l, o to q and t, 4,900 lines by this table, are row 878's, in milestone
+10, and none of them starts before milestone 9 closes, whatever "can start now" says. Part m now
+waits for e alone, which is built, and s for m (section 1).
 
 | part | what | lines | after | waits for a timing | can start now |
 | :--- | :--- | ---: | :--- | :--- | :--- |
@@ -859,7 +875,8 @@ under 1.3 is a tie, as in `VARKA-662.md` 4.10.
    is read through `ArrowUtils`, and part b's round trip fails on a change.
 5. **The numbers come late or say little.** Parts a to p stand without them, on R1.
 6. **R3 and R4 may win nothing.** They are built by the owner's answer, and then stay as arms: about
-   1,550 lines and two configurations of the matrix.
+   1,550 lines and two configurations of the matrix. *1 January 2027:* it came true before they were
+   built: neither is a default anywhere, and they moved to row 878 of milestone 10.
 
 **For the owner:** nothing. What was open is settled here by the record or by the rule in force: the
 second word is not checked (3.1), the choices fuse at two lanes before they are measured (3.8), R4's
@@ -870,6 +887,9 @@ known (3.9), which is his answer of 28 November 2026.
 
 Parts a and n, then b, d, f, g, h and i together, then c and e; j when 662d is in; then k, l, m and
 o, then p. After 662e: r and s, then q, then t.
+
+*1 January 2027:* row 699 goes on with m, then s, and its measurement. Row 878 takes j, then l
+before k, with i and o beside them, then p, q and t.
 
 **What rows 673, 674 and 675 need, so that they start early.** Their lines say "rows 662 and 699
 first". They need one or two parts of it:
@@ -890,4 +910,11 @@ so.
 
 ## 9. Outcome
 
-Parts a, a2, b, n, d, g, f, h, c and e are built; section 5 records each beside its plan. Nothing is measured.
+Parts a, a2, b, n, d, g, f, h, c and e are built; section 5 records each beside its plan. Batch 6's
+first readings of them are in `VARKA-673.md`, `VARKA-674.md` and `VARKA-675.md`.
+
+*1 January 2027:* left in this row are parts m and s, the rest of the results of row 655's four
+nanosecond classes, and the default of `longDivide` at two lanes. Of those results, with the kernels
+in, the class that reads no zone lacks its run at 256 bits, and the fields and the casts theirs at
+128. The three other forms are row 878's (section 1). Predictions 1, 5 and 6, and 3 for R1, are scored with this row; 2, 4 and the
+rest of 3 with row 878.
