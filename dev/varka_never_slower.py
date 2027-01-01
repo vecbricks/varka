@@ -40,17 +40,26 @@ is judged under each apart, and below a row is one under one consumer.
 A row's status is `kernel` (a kernel served every batch), `declined` (Varka leaves the row to
 Spark, so both arms run the same path), `fallback` (a kernel is planned and hands batches back) or
 `error` (the row raises on the benchmark's values). Its values are `wide`, ordinary ones of both
-signs, or `narrow`, small ones above zero, tried where the row raises on the first; they are
-`narrow-after-fallback` where the kernel handed batches of `wide` back.
+signs; `narrow`, small ones above zero, tried where the row raises on the first; or `tiny`, tried
+after those, whose times lie in the first two minutes of their day and whose days are all the first
+of 1970. They are `narrow-after-fallback` or `tiny-after-fallback` where the kernel handed batches
+of an earlier table back.
 
 One JVM's reading of a row is the larger of its best and its median ratio, row path over Varka, so
 a row reads slow only by both. Two JVMs can compile one kernel to different speeds, so a row under
 SUSPECT is timed in MIN_READINGS JVMs. Its band is the spread of its readings, MIN_BAND at least,
-and it is slow when its median reading plus the band is under 1. `check` fails on
+and it is slow when its median reading plus the band is under 1.
+
+A kernel that C2 compiles late has a fast best run and a slow median, so its reading hides the loss.
+A row is therefore slow by its median when the median ratio alone, the middle one of the JVMs', is
+under MEDIAN_FLOOR, whatever the best ratio; a JVM that reads it so makes the row a suspect too.
+`check` fails on
 
   * a slow row that `sql/varka/ci/never-slower.tsv` does not list for this width and consumer;
   * a listed row whose median plus the band is under the ratio it is listed with;
-  * a row under SUSPECT with fewer than MIN_READINGS readings, since its repeats were lost;
+  * a row slow by its median that is not listed, or whose median ratio plus MIN_BAND is under the
+    ratio it is listed with;
+  * a suspect with fewer than MIN_READINGS readings, since its repeats were lost;
   * a row with status `fallback` or `error`, or with a different status in two JVMs, unless it is
     listed with the ratio `-`;
   * a finding of `lint`: a list line that does not parse, repeats a row, has no owner, or names a
@@ -86,10 +95,13 @@ WIDTHS = (128, 256)
 SUSPECT = 1.30
 MIN_READINGS = 3
 MIN_BAND = 0.03
+# A median ratio under this fails whatever the best run says: half the runs took twice Spark's time.
+MEDIAN_FLOOR = 0.5
 # A Varka arm under this many times the floor is mostly the fixed cost of running a query.
 NEAR_FLOOR = 2.0
 
-VALUES = ("wide", "narrow", "narrow-after-fallback")
+AFTER_FALLBACK = "-after-fallback"
+VALUES = ("wide", "narrow", "narrow" + AFTER_FALLBACK, "tiny", "tiny" + AFTER_FALLBACK)
 STATUSES = ("kernel", "declined", "fallback", "error")
 FORMS = ("projection", "predicate")
 CONSUMERS = ("count", "max")
@@ -106,12 +118,18 @@ class Unusable(Exception):
 
 @dataclasses.dataclass(frozen=True)
 class Reading:
-    """One JVM's line for one row; the ratio is None unless its status is `kernel`."""
+    """One JVM's line for one row; the ratios are None unless its status is `kernel`."""
 
     status: str
     ratio: float | None
     near_floor: bool
     values: str = "wide"
+    median_ratio: float | None = None
+
+    @property
+    def suspect(self):
+        """Whether the row has to be timed in MIN_READINGS JVMs."""
+        return self.ratio is not None and (self.ratio < SUSPECT or self.median_ratio < MEDIAN_FLOOR)
 
 
 @dataclasses.dataclass(frozen=True)
@@ -133,7 +151,9 @@ class Verdict:
     band: float | None = None
 
 
-FAILING = ("slow", "fell further", "not repeated", "not measured")
+BY_MEDIAN = "slow by its median"
+SLOW = ("slow", BY_MEDIAN)
+FAILING = (*SLOW, "fell further", "not repeated", "not measured")
 
 
 def fields(path):
@@ -220,8 +240,9 @@ def parse_row(cells, floor):
     row_best, row_median, best, median = map(float, cells[10:14])
     if min(row_best, row_median, best, median) <= 0:
         raise ValueError("a time that is not above zero")
-    ratio = max(row_best / best, row_median / median)
-    return row, Reading(status, ratio, median < NEAR_FLOOR * floor, values)
+    by_median = row_median / median
+    ratio = max(row_best / best, by_median)
+    return row, Reading(status, ratio, median < NEAR_FLOOR * floor, values, by_median)
 
 
 def read_results(paths, width):
@@ -275,13 +296,21 @@ def judge(readings, entry):
     def verdict(kind):
         return Verdict(kind, status, ratios, median, band)
 
-    if len(ratios) < MIN_READINGS and min(ratios) < SUSPECT:
+    if len(ratios) < MIN_READINGS and any(r.suspect for r in readings):
         return verdict("not repeated")
-    if median + band < 1:
-        if entry is None or entry.ratio is None:
-            return verdict("slow")
-        return verdict("fell further" if median + band < entry.ratio else "listed")
-    return verdict("unsettled" if median < 1 else "passes")
+    at = None if entry is None else entry.ratio
+    slow = median + band < 1
+    if slow and at is None:
+        return verdict("slow")
+    if slow and median + band < at:
+        return verdict("fell further")
+    medians = tuple(r.median_ratio for r in readings)
+    by_median = statistics.median(medians)
+    if by_median < MEDIAN_FLOOR:
+        listed = at is not None and by_median + MIN_BAND >= at
+        spread = max(MIN_BAND, max(medians) - min(medians))
+        return Verdict("listed" if listed else BY_MEDIAN, status, medians, by_median, spread)
+    return verdict("listed" if slow else "unsettled" if median < 1 else "passes")
 
 
 def check(results, rows, temporal, entries, width):
@@ -321,7 +350,7 @@ def check(results, rows, temporal, entries, width):
     name("listed, and needs its line no longer", sorted(idle), show)
     near = [s for s, r in results.items() if any(x.near_floor for x in r)]
     name(f"Varka's time is under {NEAR_FLOOR:g} times an empty query's", sorted(near), show)
-    small = [s for s, r in results.items() if any(x.values == VALUES[2] for x in r)]
+    small = [s for s, r in results.items() if any(x.values.endswith(AFTER_FALLBACK) for x in r)]
     name("judged on small values only, ordinary ones fall back", sorted(small), show)
     name("unread, no file holds them", sorted(all_rows - results.keys()), " ".join)
     counts = {k: len(of(k)) for k in ("passes", "declined", "listed", "unsettled")}
@@ -334,12 +363,11 @@ def check(results, rows, temporal, entries, width):
 
 
 def suspects(results):
-    """The (consumer, sql) that read under SUSPECT and that MIN_READINGS JVMs have not timed."""
+    """The (consumer, sql) that a JVM read as suspect and that MIN_READINGS have not timed."""
     return sorted(
         row
         for row, readings in results.items()
-        if len(readings) < MIN_READINGS
-        and any(r.ratio is not None and r.ratio < SUSPECT for r in readings)
+        if len(readings) < MIN_READINGS and any(r.suspect for r in readings)
     )
 
 
@@ -361,8 +389,9 @@ def write_summary(path, verdicts, results, width):
 def selftest():
     """Each rule of the module's first lines, over a table, lists and results made here."""
 
-    def row(sql, ratio, status="kernel", consumer="count", values="wide"):
-        times = [ratio * 1e6, ratio * 1.1e6, 1e6, 1.1e6] if status == "kernel" else ["-"] * 4
+    def row(sql, ratio, status="kernel", consumer="count", values="wide", by_median=None):
+        median = (by_median or ratio) * 1.1e6
+        times = [ratio * 1e6, median, 1e6, 1.1e6] if status == "kernel" else ["-"] * 4
         cells = ["row", sql, consumer, "projection", "F", status, "WHOLE", values, 8, 0, *times]
         return "\t".join(map(str, cells))
 
@@ -470,6 +499,28 @@ def selftest():
         results = read_results(files([by_best + "\t80\t150\t100\t100"]), 128)
         assert results["count", "i + 1"][0].ratio == 1.5
 
+        # A kernel compiled late: its best run wins and its median loses. One JVM does not settle
+        # it, one JVM of three does not fail it, and a line of the list has to cover the median.
+        def late(*medians, best=3, entry=None):
+            jvms = files(*([row("i + 1", best, by_median=m)] for m in medians))
+            results = read_results(jvms, 128)
+            entries = {(128, "count", "i + 1"): entry} if entry else {}
+            verdicts, lines, failing = check(results, rows, temporal, entries, 128)
+            kind = verdicts["count", "i + 1"].kind
+            assert failing == (kind in FAILING)
+            assert (suspects(results) == [("count", "i + 1")]) == (kind == "not repeated")
+            return kind, lines
+
+        assert late(0.04)[0] == "not repeated"
+        kind, lines = late(0.04, 0.05, 0.04)
+        assert kind == BY_MEDIAN
+        assert lines[:2] == [f"FAIL, {BY_MEDIAN}: 1", "  0.04X +- 0.03 of 3  count i + 1"]
+        assert late(0.04, 3, 3)[0] == late(0.5, 0.5, 0.5)[0] == "passes"
+        assert late(0.04, 0.04, 0.04, entry=blind)[0] == BY_MEDIAN
+        assert late(0.04, 0.04, 0.04, best=0.8, entry=at)[0] == BY_MEDIAN
+        assert late(0.04, 0.04, 0.04, entry=Entry(0.05, "VARKA-1"))[0] == "listed"
+        assert late(0.4, 0.4, 0.4, best=0.41, entry=Entry(0.41, "VARKA-1"))[0] == "listed"
+
         first = files([row("i + 1", 0.9, consumer="max"), row("i + 1", 3)])
         assert suspects(read_results(first, 128)) == [("max", "i + 1")]
         first = files([row("i + 1", 0.9), row("i + 2", 3), row("i + 3", 1, "error")])
@@ -477,10 +528,10 @@ def selftest():
         mixed = read_results(files([row("i + 1", 2)], [row("i + 1", 2, "fallback")]), 128)
         assert judge(mixed["count", "i + 1"], None).kind == "not measured"
 
-        small = files([row("i + 1", 3, values="narrow-after-fallback"), row("i + 2", 3)])
-        _, lines, failing = check(read_results(small, 128), rows, temporal, {}, 128)
+        small = [row(f"i + {k}", 3, values=values) for k, values in enumerate(VALUES)]
+        _, lines, failing = check(read_results(files(small), 128), rows, temporal, {}, 128)
         assert failing == 0
-        assert "judged on small values only, ordinary ones fall back: 1" in lines
+        assert "judged on small values only, ordinary ones fall back: 2" in lines
 
         near = put("n.txt", "run\t128\tA", "floor\t9e5\t9e5", row("d = d2", 0.8))
         entries = {

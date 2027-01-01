@@ -66,8 +66,9 @@ import org.apache.spark.storage.RDDInfo;
  *
  * <p>A row is tried on the {@link Values#WIDE} table first. One that raises there, or whose kernel
  * hands a batch to the row path, is tried on {@link Values#NARROW}, which holds only small values
- * above zero, as the domains of {@code make_date} or a cast to {@code TINYINT} need. A table is
- * dropped before the next is cached, so that one at a time is in memory.
+ * above zero, as the domains of {@code make_date} or a cast to {@code TINYINT} need, and then on
+ * {@link Values#TINY}, for the casts of a time or a timestamp to a small type. A table is dropped
+ * before the next is cached, so that one at a time is in memory.
  *
  * <p>Properties, each empty by default:
  * <ul>
@@ -89,7 +90,11 @@ public class VarkaNeverSlowerBenchmark extends VarkaSqlBenchmarkBase {
   /** The rows of the table each query reads. */
   private static final int NUM_ROWS = 1_000_000;
 
-  /** How long an arm runs before it is timed: C2 compiles a new kernel well within it. */
+  /**
+   * How long an arm runs before it is timed. C2 compiles nearly every new kernel within it. One
+   * that it compiles later is timed in part before that, as a short query meets it, and has a slow
+   * median beside a fast best, which the gate fails.
+   */
   private static final long WARM_UP_NANOS = 1_000_000_000L;
 
   /** The runs of each arm that are timed: at least this many, over at least this long in all. */
@@ -218,16 +223,21 @@ public class VarkaNeverSlowerBenchmark extends VarkaSqlBenchmarkBase {
   // ---------------------------------------------------------------------------------------
 
   /**
-   * The two sets of values. {@code WIDE}: numbers of both signs and ordinary size, none of them
+   * The three sets of values. {@code WIDE}: numbers of both signs and ordinary size, none of them
    * zero, since the integers and the floating columns divide; times over the whole day.
    * {@code NARROW}: numbers from 1, at most 7 for the {@code INT}, which is a month, a bit's
    * number and a count of days in turn, and small enough that the product of two DECIMAL(38, 2)
    * fits its type; times from six in the morning to six in the evening, so that no sum of an hour
-   * leaves the day.
+   * leaves the day. {@code TINY}: the numbers of {@code NARROW}, times in the first 127 seconds of
+   * the day, and no day but the first of 1970, so that the seconds of {@code t} and of {@code ts}
+   * both fit a {@code TINYINT}. Some casts need it: those of a time or a timestamp to a small
+   * integer, which raise past it, and those of a timestamp to a floating type, whose kernel hands
+   * a batch with a value past the year 2041 back on a CPU without AVX-512.
    */
   enum Values {
-    WIDE(1000, 1_000_000, 60, 150, 1200, 10_000_000_000_000L, 0, 86_400),
-    NARROW(7, 100, 7, 100, 100, 100_000_000L, 21_600, 43_200);
+    WIDE(1000, 1_000_000, 60, 150, 1200, 10_000_000_000_000L, 29_220, 0, 86_400),
+    NARROW(7, 100, 7, 100, 100, 100_000_000L, 29_220, 21_600, 43_200),
+    TINY(7, 100, 7, 100, 100, 100_000_000L, 1, 0, 127);
 
     private final int ints;
     private final int longs;
@@ -235,17 +245,19 @@ public class VarkaNeverSlowerBenchmark extends VarkaSqlBenchmarkBase {
     private final int shorts;
     private final int months;
     private final long micros;
+    private final int days;
     private final int firstSecond;
     private final int seconds;
 
-    Values(int ints, int longs, int bytes, int shorts, int months, long micros, int firstSecond,
-        int seconds) {
+    Values(int ints, int longs, int bytes, int shorts, int months, long micros, int days,
+        int firstSecond, int seconds) {
       this.ints = ints;
       this.longs = longs;
       this.bytes = bytes;
       this.shorts = shorts;
       this.months = months;
       this.micros = micros;
+      this.days = days;
       this.firstSecond = firstSecond;
       this.seconds = seconds;
     }
@@ -257,8 +269,8 @@ public class VarkaNeverSlowerBenchmark extends VarkaSqlBenchmarkBase {
     /** An integer from 1 to {@code limit}, of either sign in {@code WIDE}, by the seed. */
     private String number(int seed, long limit) {
       String magnitude = "(pmod(xxhash64(id, " + seed + "), " + limit + "L) + 1)";
-      return this == NARROW ? magnitude
-          : magnitude + " * if(pmod(hash(id, " + seed + "), 2) = 0, 1, -1)";
+      return this == WIDE ? magnitude + " * if(pmod(hash(id, " + seed + "), 2) = 0, 1, -1)"
+          : magnitude;
     }
 
     private String time(int seed) {
@@ -266,8 +278,9 @@ public class VarkaNeverSlowerBenchmark extends VarkaSqlBenchmarkBase {
           + ")) * 1000000L + pmod(hash(id, " + (seed + 1) + "), 1000000))";
     }
 
-    private static String day(int seed) {
-      return "date_from_unix_date(pmod(hash(id, " + seed + "), 29220))";
+    /** A day of the first {@code days} from the first of 1970 on, by the seed. */
+    private String day(int seed) {
+      return "date_from_unix_date(pmod(hash(id, " + seed + "), " + days + "))";
     }
 
     private String interval(int seed) {
@@ -286,8 +299,8 @@ public class VarkaNeverSlowerBenchmark extends VarkaSqlBenchmarkBase {
   /** The columns drawn from the row's id, none null. */
   private static List<Column> drawn(Values v) {
     return List.of(
-        column("d", Values.day(1)),
-        column("d2", Values.day(2)),
+        column("d", v.day(1)),
+        column("d2", v.day(2)),
         column("i", "CAST(" + v.number(3, v.ints) + " AS INT)"),
         column("ym", "make_ym_interval(0, CAST(" + v.number(4, v.months) + " AS INT))"),
         column("l", v.number(5, v.longs)),
