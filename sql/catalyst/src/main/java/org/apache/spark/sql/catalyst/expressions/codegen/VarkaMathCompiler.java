@@ -207,10 +207,10 @@ final class VarkaMathCompiler {
       case Sinh f -> () -> portOrCall(MathFn.SINH, f.child(), inputs, literals, sink);
       case Cosh f -> () -> portOrCall(MathFn.COSH, f.child(), inputs, literals, sink);
       case Tanh f -> () -> portOrCall(MathFn.TANH, f.child(), inputs, literals, sink);
-      case Asinh f -> () -> operand(f.child(), inputs, literals, sink).map(v ->
+      case Asinh f -> () -> inverseOperand(f, f.child(), inputs, literals, sink).map(v ->
           VarkaMathHyperbolic.asinh(v, d -> VarkaNodeCompiler.doubleSlot(d, sink),
               sink.floatingFault()));
-      case Acosh f -> () -> operand(f.child(), inputs, literals, sink).map(v ->
+      case Acosh f -> () -> inverseOperand(f, f.child(), inputs, literals, sink).map(v ->
           VarkaMathHyperbolic.acosh(v, d -> VarkaNodeCompiler.doubleSlot(d, sink),
               sink.floatingFault()));
       case Atanh f -> () -> operand(f.child(), inputs, literals, sink).map(v ->
@@ -610,6 +610,17 @@ final class VarkaMathCompiler {
   private static boolean dispatchesAtan2(VarkaEmitOptions options, Atan2 f) {
     return options.mathPortDispatch() && VarkaMathPort.bakesCallLanes(options)
         && !VarkaMathPort.atan2FinishesEveryLane(literalValue(f.left()), literalValue(f.right()));
+  }
+
+  /**
+   * The operand {@code x} of {@code asinh} or {@code acosh}, {@code f}, or a decline where C2
+   * lowers no mask of the double lane (VARKA-689): {@code atanh} was not timed slower.
+   */
+  private static Optional<VarkaVectorIR> inverseOperand(Expression f, Expression x,
+      VarkaSlotTable inputs, VarkaSlotTable literals, DeclineSink sink) {
+    return sink.declinesTwoLaneChecks()
+        ? sink.decline(VarkaKernelPlan.TWO_LANE_INVERSE_HYPERBOLIC_REASON, f)
+        : operand(x, inputs, literals, sink);
   }
 
   /** The double operand of a math function, compiled; a value on another lane declines. */

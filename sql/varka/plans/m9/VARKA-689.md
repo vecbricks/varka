@@ -348,6 +348,27 @@ date, time or interval projection may be slow but those on the gate's list.
 - `refusal` without its test of `declinesTwoLaneChecks`: the four-lane half of `declines`;
 - `HOUR_OF_TIME_PLUS` holds for `hour(t)` alone: `hour(t)` in `kept`.
 
+### 0.9 The remainders, factorial, asinh and acosh at two lanes
+
+Branch `varka-689o-two-lane-math`, on 0.8's. The same run has eight more projections whose kernels
+lose by far, and no form without a mask is planned for them in this milestone: `x % x2`, `x %
+2.5D`, `mod`, `pmod` and `try_mod` of `DOUBLE`, `factorial(i)`, `asinh(x)` and `acosh(x)`. Each
+declines in its own compiler where `floor` does, by `declinesTwoLaneChecks`, and
+`VarkaTwoLaneMathSuite` has one line for each.
+
+- **A `FLOAT` remainder declines too.** The gate has no row for it, but it is the `DOUBLE` kernel
+  over widened values, and `VarkaFloatingBaselineBenchmark`'s 128-bit file reads `f % wf` at 243.6
+  ns against the row path's 50.7.
+- **`asinh` and `acosh` lose by their kernels, not by the data.** Half of the gate's `acosh` input
+  is below 1, where Spark answers at once. `VarkaMathBaselineBenchmark` times both over arguments
+  inside the domain: 167.0 ns against 68.8 for `asinh`, 143.6 against 72.8 for `acosh`. Spark's
+  `acosh` takes 58.4 ns on the gate's data, so the data explains some 15 ns of the 160 it is behind
+  there.
+- **The logarithms and `rint` stay.** They lose by less, and row 800 owns them.
+
+**Fault planted by hand before the merge:** a refusal without its test of `declinesTwoLaneChecks`,
+in each of the three compilers; the four-lane half of `VarkaTwoLaneMathSuite.declines` must fail.
+
 ## 1. What this row is
 
 **The row's text** (`sql/varka/plans/m9/PLAN.md`, section 3). "Zone steps at two lanes.

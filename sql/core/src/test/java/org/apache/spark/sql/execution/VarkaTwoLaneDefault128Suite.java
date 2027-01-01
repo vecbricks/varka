@@ -22,7 +22,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
@@ -77,8 +79,9 @@ import org.apache.spark.sql.internal.SQLConf;
  * truncating {@code CAST(ntz AS TIME(3))} (VARKA-709), {@code CAST(dt AS BIGINT)} at a
  * sub-day end field (VARKA-729), and {@code signum(x)}, the ANSI {@code CAST(x AS INT)} of a
  * {@code DOUBLE} and {@code ym * x} (VARKA-798), {@code extract(SECOND)} of a timestamp
- * (VARKA-699), and the date, time and interval forms of {@code VarkaTwoLaneForms} (VARKA-689),
- * each beside an entry that stays fused, so that the node and its {@code EXPLAIN}
+ * (VARKA-699), and the date, time and interval forms of {@code VarkaTwoLaneForms} with the
+ * floating remainders, {@code factorial}, {@code asinh} and {@code acosh} (VARKA-689), each beside
+ * an entry that stays fused, so that the node and its {@code EXPLAIN}
  * remain.
  *
  * <p>On a JVM that is not x86 the flags are ignored and nothing is refused; the session's default
@@ -261,8 +264,6 @@ public final class VarkaTwoLaneDefault128Suite {
     String ansi = SQLConf.ANSI_ENABLED().key();
     Option<String> varkaAnsiWas = varka.conf().getOption(ansi);
     Option<String> offAnsiWas = off.conf().getOption(ansi);
-    // Four forms a query, and four sums that fuse, so that the rule that leaves a residual-heavy
-    // projection to Spark keeps the node (VARKA-613).
     int together = 4;
     try {
       varka.conf().set(zone, "America/Los_Angeles");
@@ -271,36 +272,11 @@ public final class VarkaTwoLaneDefault128Suite {
       off.conf().set(ansi, "true");
       for (String view : List.of("two_lane_forms", "two_lane_forms_nulls")) {
         for (int first = 0; first < forms.size(); first += together) {
-          List<String> entries = new ArrayList<>(
-              forms.subList(first, Math.min(first + together, forms.size())));
-          Set<Integer> declined = IntStream.range(0, entries.size()).boxed()
-              .collect(Collectors.toSet());
-          for (int k = 1; k <= together; k++) {
-            entries.add("i + " + k);
+          var query = new LinkedHashMap<String, String>();
+          for (String form : forms.subList(first, Math.min(first + together, forms.size()))) {
+            query.put(form, VarkaKernelPlan.TWO_LANE_TEMPORAL_REASON);
           }
-          String query = IntStream.range(0, entries.size())
-              .mapToObj(k -> entries.get(k) + " AS c" + k)
-              .collect(Collectors.joining(", ", "SELECT ", " FROM " + view));
-          Dataset<Row> actual = varka.sql(query);
-          List<String> got = sorted(actual.collectAsList());
-          SparkPlan plan = actual.queryExecution().executedPlan();
-          String clue = query + "\n" + plan.treeString();
-          assertEquals(sorted(off.sql(query).collectAsList()), got, clue);
-          List<SparkPlan> projections = new ArrayList<>();
-          collectProjections(plan, projections);
-          assertEquals(1, projections.size(), clue);
-          SparkPlan node = projections.get(0);
-          PartialVarkaProjection partial = (node instanceof VarkaProjectExec p
-              ? p.classification() : ((VarkaColumnarToRowExec) node).classification())
-              .orElseThrow(() -> new AssertionError("no classification: " + clue));
-          assertEquals(declined, partial.declines().keySet(), clue);
-          for (VarkaDecline d : partial.declines().values()) {
-            assertEquals(VarkaKernelPlan.TWO_LANE_TEMPORAL_REASON, d.reason(), clue);
-          }
-          String explained = actual.queryExecution().explainString(FormattedMode$.MODULE$);
-          assertTrue(explained.contains(VarkaKernelPlan.TWO_LANE_TEMPORAL_REASON), explained);
-          SQLMetric batches = node.metrics().get("numVarkaBatches").get();
-          assertTrue(batches.value() > 0, "the kernels served no batch: " + clue);
+          declinesBesideSums(query, view);
         }
       }
     } finally {
@@ -309,6 +285,63 @@ public final class VarkaTwoLaneDefault128Suite {
       putBack(varka, ansi, varkaAnsiWas);
       putBack(off, ansi, offAnsiWas);
     }
+  }
+
+  @Test
+  @DisplayName("a remainder of two floating values, factorial, asinh and acosh are the row path's "
+      + "at the default, named in EXPLAIN, with Spark's answers, and the int sums beside them fuse")
+  void timedMathFormsDecline() {
+    assumeTrue(varka != null, "not x86: the refusal does not apply");
+    for (String view : List.of("two_lane_forms", "two_lane_forms_nulls")) {
+      // No divisor but try_mod's is ever zero; both signs of a dividend, and acosh's below 1 too.
+      declinesBesideSums(new LinkedHashMap<>(Map.ofEntries(
+          Map.entry("x % (x * 0.3D)", VarkaKernelPlan.TWO_LANE_FLOATING_REMAINDER_REASON),
+          Map.entry("-x % 2.5D", VarkaKernelPlan.TWO_LANE_FLOATING_REMAINDER_REASON),
+          Map.entry("pmod(-x, x * 0.3D)", VarkaKernelPlan.TWO_LANE_FLOATING_REMAINDER_REASON),
+          Map.entry("try_mod(x, x - 1.0D)", VarkaKernelPlan.TWO_LANE_FLOATING_REMAINDER_REASON),
+          Map.entry("f % (f * 0.3F)", VarkaKernelPlan.TWO_LANE_FLOATING_REMAINDER_REASON),
+          Map.entry("factorial(i)", VarkaKernelPlan.TWO_LANE_FACTORIAL_REASON),
+          Map.entry("asinh(x - 2.0D)", VarkaKernelPlan.TWO_LANE_INVERSE_HYPERBOLIC_REASON),
+          Map.entry("acosh(x - 0.5D)", VarkaKernelPlan.TWO_LANE_INVERSE_HYPERBOLIC_REASON))),
+          view);
+    }
+  }
+
+  /**
+   * Runs {@code forms}, each with the reason it declines with, in one projection over {@code view}
+   * beside as many sums that fuse, so that the rule that leaves a residual-heavy projection to
+   * Spark keeps the node (VARKA-613).
+   */
+  private static void declinesBesideSums(Map<String, String> forms, String view) {
+    List<String> entries = new ArrayList<>(forms.keySet());
+    List<String> reasons = List.copyOf(forms.values());
+    for (int k = 1; k <= reasons.size(); k++) {
+      entries.add("i + " + k);
+    }
+    String query = IntStream.range(0, entries.size())
+        .mapToObj(k -> entries.get(k) + " AS c" + k)
+        .collect(Collectors.joining(", ", "SELECT ", " FROM " + view));
+    Dataset<Row> actual = varka.sql(query);
+    List<String> got = sorted(actual.collectAsList());
+    SparkPlan plan = actual.queryExecution().executedPlan();
+    String clue = query + "\n" + plan.treeString();
+    assertEquals(sorted(off.sql(query).collectAsList()), got, clue);
+    List<SparkPlan> projections = new ArrayList<>();
+    collectProjections(plan, projections);
+    assertEquals(1, projections.size(), clue);
+    SparkPlan node = projections.get(0);
+    PartialVarkaProjection partial = (node instanceof VarkaProjectExec p
+        ? p.classification() : ((VarkaColumnarToRowExec) node).classification())
+        .orElseThrow(() -> new AssertionError("no classification: " + clue));
+    assertEquals(IntStream.range(0, reasons.size()).boxed().collect(Collectors.toSet()),
+        partial.declines().keySet(), clue);
+    String explained = actual.queryExecution().explainString(FormattedMode$.MODULE$);
+    partial.declines().forEach((at, d) -> {
+      assertEquals(reasons.get(at), d.reason(), clue);
+      assertTrue(explained.contains(d.reason()), explained);
+    });
+    SQLMetric batches = node.metrics().get("numVarkaBatches").get();
+    assertTrue(batches.value() > 0, "the kernels served no batch: " + clue);
   }
 
   @Test

@@ -168,7 +168,8 @@ public class VarkaMathBaselineBenchmark extends VarkaSqlBenchmarkBase {
    * {@code P} standing for the columns of one null density, its {@link Fusion} class, the same
    * at both densities, the rows in ten its function nulls by its domain, and its class where the
    * session's host runs every 64-bit mask as the Vector API's Java fallback
-   * ({@code twoLaneFusion}, VARKA-636): a function with no per-lane call to keep declines there.
+   * ({@code twoLaneFusion}, VARKA-636): a function with no per-lane call to keep declines there,
+   * and so do {@code asinh} and {@code acosh}.
    */
   private record Form(String title, String expr, Fusion fusion, int domainNullTenths,
       Fusion twoLaneFusion) {
@@ -220,8 +221,9 @@ public class VarkaMathBaselineBenchmark extends VarkaSqlBenchmarkBase {
       new Form("DOUBLE cot(x)", "cot(X)", Fusion.WHOLE),
       new Form("DOUBLE cosh(x)", "cosh(X)", Fusion.WHOLE),
       new Form("DOUBLE tanh(x)", "tanh(X)", Fusion.WHOLE),
-      new Form("DOUBLE asinh(x)", "asinh(X)", Fusion.WHOLE),
-      new Form("DOUBLE acosh(c)", "acosh(C)", Fusion.WHOLE),
+      // Their branches are blends of masks, which ran slower there than the row path (VARKA-689).
+      new Form("DOUBLE asinh(x)", "asinh(X)", Fusion.WHOLE, 0, Fusion.NONE),
+      new Form("DOUBLE acosh(c)", "acosh(C)", Fusion.WHOLE, 0, Fusion.NONE),
       new Form("DOUBLE atanh(u)", "atanh(U)", Fusion.WHOLE),
       new Form("DOUBLE expm1(x)", "expm1(X)", Fusion.WHOLE),
       new Form("DOUBLE ln(p)", "ln(P)", Fusion.WHOLE),
@@ -234,9 +236,10 @@ public class VarkaMathBaselineBenchmark extends VarkaSqlBenchmarkBase {
 
   /**
    * Every section, in the order they run: each null density, then each function. With
-   * {@code twoLaneMasksFallBack} true, the session's two-lane refusal is on and a function with no
-   * per-lane call ({@code hypot}) is listed with its {@code twoLaneFusion}; otherwise every
-   * section is listed with its {@code fusion}. Only the classes differ, not the queries.
+   * {@code twoLaneMasksFallBack} true, the session's two-lane refusal is on and a function that
+   * declines there ({@code hypot}, {@code asinh}, {@code acosh}) is listed with its
+   * {@code twoLaneFusion}; otherwise every section is listed with its {@code fusion}. Only
+   * the classes differ, not the queries.
    */
   static List<Section> sections(boolean twoLaneMasksFallBack) {
     List<Section> out = new ArrayList<>();

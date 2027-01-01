@@ -252,8 +252,9 @@ class VarkaRoundingBaselineQueriesSuite extends QueryTest with VarkaSharedSessio
     // that lifts the benchmark's check cancels it. The listing holds with the two-lane condition
     // refusal (VARKA-503) off, as the shared sessions leave it, and on, as the benchmark's
     // 128-bit companion runs, since the refusal declines a filter's condition and every section
-    // here is a projection; both are checked. Floor and ceil of a DOUBLE are the exception: the
-    // same refusal declines them (VARKA-796), so those sections are unlisted where it is on.
+    // here is a projection; both are checked. Floor and ceil of a DOUBLE and factorial are the
+    // exception: the same refusal declines them (VARKA-796, VARKA-689), so those sections are
+    // unlisted where it is on.
     assume(VarkaSqlBenchmarkBase.fuseCheck(),
       s"-D${VarkaSqlBenchmarkBase.FUSE_CHECK_PROPERTY}=false times the sections fused")
     withTable {

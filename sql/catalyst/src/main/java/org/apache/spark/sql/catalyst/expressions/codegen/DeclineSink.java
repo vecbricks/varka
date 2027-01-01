@@ -195,9 +195,10 @@ final class DeclineSink {
    * {@code TIMESTAMP}) and, without AVX512DQ, {@code extract(SECOND)} of a microsecond timestamp
    * and, with {@code clockTurns} off, {@code minute} and {@code second} in a zone of one offset
    * other than zero, or in any where the long division keeps its mask (VARKA-699), and the date,
-   * time and interval forms of {@link VarkaTwoLaneForms} (VARKA-689), on an x86 host
-   * whose 64-bit species have two lanes or fewer (VARKA-104, the setting row 503 keys its filter
-   * refusal on).
+   * time and interval forms of {@link VarkaTwoLaneForms}, {@code factorial}, {@code asinh},
+   * {@code acosh} and a remainder of two floating values (VARKA-689), on an x86 host whose
+   * 64-bit species have two lanes or fewer (VARKA-104, the setting row 503 keys its filter refusal
+   * on).
    * A check's overflow test is a long-lane mask, which C2 does not lower there, so the kernel
    * would run the Vector API's Java fallback; a wrapping operation, a check the range lattice took
    * off and the bit operations make no such mask and stay fused.

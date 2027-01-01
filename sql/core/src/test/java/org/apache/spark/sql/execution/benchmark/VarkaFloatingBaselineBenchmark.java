@@ -55,7 +55,8 @@ import org.apache.spark.sql.execution.VarkaSessionEmit;
  * in both arms. A session that refuses a filter's condition in a kernel driven at 64 bits
  * ({@code declinesLongConditions}, VARKA-503), the 128-bit companion's host by default, leaves the
  * four DOUBLE filter sections to the row path, so they are {@code NONE} there; the FLOAT ones, at
- * 32 bits, stay {@code WHOLE}. A row that fuses more of a section sets its new class, so that its
+ * 32 bits, stay {@code WHOLE}. It leaves the remainders to the row path too, with the FLOAT one,
+ * which widens (VARKA-689). A row that fuses more of a section sets its new class, so that its
  * fusion cannot turn a baseline section into a fused one unnoticed. The remainders are
  * {@code WHOLE}; the cast to a decimal is {@code NONE}, still the row path.
  *
@@ -169,12 +170,13 @@ public class VarkaFloatingBaselineBenchmark extends VarkaSqlBenchmarkBase {
       String wf = "wf" + nulls;
       String density = nulls.isEmpty() ? "no nulls" : "one row in ten null";
       String from = " AS a FROM varka_floating";
+      Fusion remainder = declinesLongConditions ? Fusion.NONE : Fusion.WHOLE;
       out.add(new Section("DOUBLE x % w, " + density,
-          "SELECT " + x + " % " + w + from, Fusion.WHOLE));
+          "SELECT " + x + " % " + w + from, remainder));
       out.add(new Section("DOUBLE x % 2.5, " + density,
-          "SELECT " + x + " % 2.5D" + from, Fusion.WHOLE));
+          "SELECT " + x + " % 2.5D" + from, remainder));
       out.add(new Section("DOUBLE pmod(x, w), " + density,
-          "SELECT pmod(" + x + ", " + w + ")" + from, Fusion.WHOLE));
+          "SELECT pmod(" + x + ", " + w + ")" + from, remainder));
       // The cast into a decimal of 18 digits or fewer fuses whole since row 346's part 346c, and
       // the decimal reader at the head of `intoDecimal` declines it at the two-lane refusal
       // (`TWO_LANE_READ_REASON`, VARKA-597), so its class follows the refusal as the DOUBLE
@@ -183,7 +185,7 @@ public class VarkaFloatingBaselineBenchmark extends VarkaSqlBenchmarkBase {
           "SELECT CAST(" + x + " AS DECIMAL(10, 2))" + from,
           declinesLongConditions ? Fusion.NONE : Fusion.WHOLE));
       out.add(new Section("FLOAT f % wf, " + density,
-          "SELECT " + f + " % " + wf + from, Fusion.WHOLE));
+          "SELECT " + f + " % " + wf + from, remainder));
     }
     return out;
   }

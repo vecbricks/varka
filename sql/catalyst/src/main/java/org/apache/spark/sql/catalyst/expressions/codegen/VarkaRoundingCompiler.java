@@ -240,10 +240,14 @@ public final class VarkaRoundingCompiler {
    * clears the validity of a live lane outside the bounds ({@code NULL}, 343b's disposal), the
    * operand widened to the long lane, and the table is a balanced tree of {@code IfElse} over
    * {@code i < mid} with the leaves the factorials, five levels rather than twenty
-   * ({@code VARKA-344.md} 2.6).
+   * ({@code VARKA-344.md} 2.6). Each of the tree's nodes is a long-lane mask, so it declines where
+   * C2 lowers none (VARKA-689).
    */
   private static Optional<VarkaVectorIR> factorial(Factorial f, VarkaSlotTable inputs,
       VarkaSlotTable literals, DeclineSink sink) {
+    if (sink.declinesTwoLaneChecks()) {
+      return sink.decline(VarkaKernelPlan.TWO_LANE_FACTORIAL_REASON, f);
+    }
     return operand(f.child(), LaneType.INT, inputs, literals, sink).map(i -> {
       VarkaVectorIR guarded = new GuardedRange(i, 0, 20, Overflow.NULL);
       VarkaVectorIR key = new WidenLane(guarded, LaneType.LONG);

@@ -683,6 +683,8 @@ What goes to the row engine:
   The JVM compiles no mask of two 64-bit lanes, and these kernels need one. An entry that also holds
   `ntz + dt`, `ntz - ntz2` or `timestampadd` by a day or a shorter unit fuses, since the row engine
   is slower there. `EXPLAIN` gives the reason for each entry left to the row engine.
+* On the same hosts, `%`, `mod`, `pmod` and `try_mod` of two `DOUBLE` or `FLOAT` values, `factorial`,
+  `asinh` and `acosh`, for the same reason.
 * A field in a zone whose rules Varka's own copy of them does not reproduce. No zone of the JDK's
   data is one.
 
