@@ -36,7 +36,7 @@ import org.apache.spark.unsafe.types.TimestampNanosVal;
  * over the ends of the long range both raise in LEGACY and ANSI alike. The cast to the type itself
  * is checked as the one to 7 digits, which cuts the second word.
  *
- * <p>In its own JVM: the kernels read a long word and a short one, whose species is an eighth of
+ * <p>In its own JVM: the kernels read a long word and a short one, whose species is a quarter of
  * the width, beside the species of the int lane's own.
  */
 @VarkaSuite(ownJvm = true)
