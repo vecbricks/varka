@@ -585,8 +585,16 @@ final class VarkaKernelWalk {
         // A claim a lane: Z3 can give up on sixteen lanes at once.
         claim(s, "output " + o + " is valid when lane " + j + "'s row is",
             any(not(live.get(j)), eq(newBits.get(j), row.valid())));
-        claim(s, "output " + o + " has the right value in lane " + j,
-            any(not(live.get(j)), not(row.valid()), eq(stored, row.value())));
+        VarkaTerm right = any(not(live.get(j)), not(row.valid()), eq(stored, row.value()));
+        Map<String, VarkaTerm> cases = batch.cases(o, columnBits(s, j), stored(j));
+        if (cases.size() > 1) {
+          claim(s, "output " + o + "'s row in lane " + j + " is one of the cases",
+              any(List.copyOf(cases.values())));
+        }
+        for (var one : cases.entrySet()) {
+          claim(s, "output " + o + " has the right value in lane " + j + one.getKey(),
+              any(not(one.getValue()), right));
+        }
         past.add(any(live.get(j), all(eq(stored, before(data).get(j)),
             any(not(newBits.get(j)), oldBits.get(j)))));
       }

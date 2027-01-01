@@ -33,8 +33,10 @@ import static org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaTerm.
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.stream.IntStream;
 
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaBatchArgs.Program;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaKernelProofs.Kernel;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaTerm.Var;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaTermReference.Answer;
@@ -107,13 +109,14 @@ final class VarkaKernelBatch {
   }
 
   /**
-   * What an array of literals holds. The two arrays are apart, each at its own width: a kernel
-   * that reads the wrong one reads values its trees know nothing of.
+   * What an array of literals holds, the longs with the batch's arguments after them. The two
+   * arrays are apart, each at its own width: a kernel that reads the wrong one reads values its
+   * trees know nothing of.
    */
   List<VarkaTerm> literals(Array array) {
     return switch (array) {
       case INTS -> unknowns("ints", kernel.literals(), 32);
-      case LONGS -> unknowns("longs", kernel.literals(), 64);
+      case LONGS -> unknowns("longs", kernel.longs(), 64);
       default -> throw new IllegalArgumentException(array + " holds no literals");
     };
   }
@@ -153,6 +156,25 @@ final class VarkaKernelBatch {
             le(add(b.address(), capacity(b)), output.address())));
       }
     }
+    out.addAll(changesRise());
+    return out;
+  }
+
+  /**
+   * The changes in a zone node's arguments rise, the steps to spare last. {@link
+   * VarkaZoneData#toLocalArgs} writes them so. A kernel whose steps are blends needs it: each blend
+   * puts in the sum of all differences so far, which is right only if a row that has reached a
+   * change has reached every one before it.
+   */
+  List<VarkaTerm> changesRise() {
+    var out = new ArrayList<VarkaTerm>();
+    for (Program p : kernel.programs()) {
+      List<VarkaTerm> changes = VarkaTermReference.changes(p.node(), literals(Array.LONGS),
+          kernel.programs());
+      for (int k = 1; k < changes.size(); k++) {
+        out.add(le(changes.get(k - 1), changes.get(k)));
+      }
+    }
     return out;
   }
 
@@ -164,10 +186,24 @@ final class VarkaKernelBatch {
 
   /** What an output's tree means on a row, from each column's bit and stored value. */
   Answer answer(int output, List<VarkaTerm> bits, List<VarkaTerm> values) {
-    return VarkaTermReference.of(kernel.outputs().get(output),
-        IntStream.range(0, kernel.columns())
-            .mapToObj(c -> cell(c, bits.get(c), values.get(c))).toList(),
-        literals(shape.laneBits() == 64 ? Array.LONGS : Array.INTS));
+    return VarkaTermReference.of(kernel.outputs().get(output), cells(bits, values), literals(),
+        kernel.programs());
+  }
+
+  /** The cases to prove an output's value on a row by, each with the end of its claim's name. */
+  Map<String, VarkaTerm> cases(int output, List<VarkaTerm> bits, List<VarkaTerm> values) {
+    return VarkaTermReference.cases(kernel.outputs().get(output), cells(bits, values), literals(),
+        kernel.programs());
+  }
+
+  private List<Cell> cells(List<VarkaTerm> bits, List<VarkaTerm> values) {
+    return IntStream.range(0, kernel.columns())
+        .mapToObj(c -> cell(c, bits.get(c), values.get(c))).toList();
+  }
+
+  /** The literals the trees read, those of the lanes' own width. */
+  private List<VarkaTerm> literals() {
+    return literals(shape.laneBits() == 64 ? Array.LONGS : Array.INTS);
   }
 
   /**
