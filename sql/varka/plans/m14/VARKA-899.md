@@ -1,7 +1,8 @@
 # VARKA-899: Dates from text
 
-*Planned on 1 January 2027. Varka was read at `a13b96683dc`, vechrono at `b0df0f2` on its `main`.
-Nothing was compiled or run in Java for this plan; section 2 has what was checked in Python.*
+*Planned on 1 January 2027. Varka was read at `a13b96683dc`, whose code is that of `7ce4e0dafcf` and
+not on `master` yet, vechrono at `b0df0f2` on its `main`. Nothing was compiled or run in Java for
+this plan; section 2 has what was checked in Python.*
 
 `CG` is `sql/catalyst/src/main/java/org/apache/spark/sql/catalyst/expressions/codegen`. `L` is the
 folder `src/main/java/io/github/vecbricks/vechrono` of the repository `vecbricks/vechrono`, and `LJ`
@@ -41,9 +42,9 @@ algorithm was merged in vechrono first; every text of the form `dddd-dd-dd` agre
    - 15,262,464 texts made from good ones by changing one or two of the ten bytes to any of the 256
      values: 0 differences.
 
-   The script was for one use and is not kept; the library's sweep of section 5 repeats it. It would
-   have rejected a wrong constant, a carry from one byte into the next, and a leap year missed. It
-   says nothing about the vectors themselves; the tests of section 5 do.
+   The script is `results/date-text-sweep.py`; the library's sweep of section 5 does the same in
+   Java. It would have rejected a wrong constant, a carry from one byte into the next, and a leap
+   year missed. It says nothing about the vectors themselves; the tests of section 5 do.
 4. **Accepted means the same for Spark and for the JDK.** `SparkDateTimeUtils.stringToDate`
    (`sql/api/src/main/scala/org/apache/spark/sql/catalyst/util/SparkDateTimeUtils.scala:577`) takes
    years of 4 to 7 digits and months and days of 1 or 2, and ends in `LocalDate.of`. On ten bytes of
