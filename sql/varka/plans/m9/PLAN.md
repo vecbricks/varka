@@ -554,9 +554,9 @@ files, most of its lines generated.
   (`VARKA-662-PARTS.md` 11).
   *The same day, by the owner's word:* this milestone builds Spark's two parts alone. The other
   three forms won none of the 27 comparisons and tied in five. They move to milestone 10 as row 878.
-  This replaces the answer of 28 November 2026 for this milestone. Two parts of Spark's own form
-  wait for the forms' option and guards, and go with them: the scalar bodies, and comparisons and
-  choices with no mask at two long lanes. No item of 1.2 names a form, so none changes.
+  For them this replaces the answer of 28 November 2026 in this milestone. The scalar bodies, and
+  comparisons and choices with no mask at two long lanes, are of Spark's own form and stay in row
+  699. No item of 1.2 names a form, so none changes.
 - **Floor, never round.** A cast to a lower precision floors in Spark. Trino rounds half up,
   DuckDB rounds half away from zero and Arrow truncates toward zero, so none of the three is a
   reference here.

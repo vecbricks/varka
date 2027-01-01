@@ -80,8 +80,8 @@ took 606 ms in Spark, 736 ms with the filter alone fused, and 60 ms once the cou
   Spark's.
 - Every other row that milestones 8 and 9 marked as moved to milestone 10 and that section 3 does
   not name. Of them this plan takes 351, 364 and 366 alone; the rest go on with the catalogue.
-  *1 January 2027:* and row 878, the three forms of the nanosecond timestamps that row 699 of
-  milestone 9 did not build, by the owner's word of that day.
+  *1 January 2027:* the plan also takes row 878, three forms of the nanosecond timestamps that row
+  699 of milestone 9 leaves, by the owner's word of that day. It is beside the critical path.
 
 ## 2. Design
 
@@ -410,7 +410,7 @@ are beside it and wait for no row here; their built parts are on local branches 
 and can land as soon as this milestone starts.
 
 **Row 878** is beside the path too. No goal of 1.1 needs it, and no row waits for it. Its parts come
-to about 6,700 counted lines by their estimates, and none has a branch.
+to about 4,900 counted lines by their estimates, and none has a branch.
 
 **What it needs from milestone 9:** `year` over a `TIMESTAMP` (T3 and T4: row 668, behind 656, 657,
 659 and 682), the `TIMESTAMP` lane (row 656, for its `min`, `max` and keys), the split of the IR's
