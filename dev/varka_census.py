@@ -1867,8 +1867,9 @@ def cast_rows(src, dst):
     # A TIME to a coarser TIME, a quotient and a product (VARKA-672.md 3.1, part c).
     if src == "time" and dst == "time":
         return "873"
-    # What is left - DATE to a number or BOOLEAN under LEGACY - no row claims: VARKA-332.md
-    # section 7 suggests each one's home.
+    # A DATE to BOOLEAN or an integral type, null on every row under LEGACY: it stays declined.
+    if src == "date" and dst in INTEGRAL + ["bool"]:
+        return "873"
     return "unclaimed"
 
 

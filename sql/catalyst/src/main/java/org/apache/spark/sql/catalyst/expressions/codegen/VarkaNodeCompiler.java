@@ -134,6 +134,7 @@ import org.apache.spark.sql.catalyst.util.DateTimeConstants;
 import org.apache.spark.sql.types.DataTypes;
 import org.apache.spark.sql.types.DayTimeIntervalType;
 import org.apache.spark.sql.types.DecimalType;
+import org.apache.spark.sql.types.IntegralType;
 
 /**
  * The recursive node compiler of the Varka expression compiler: the chain of families that
@@ -1445,7 +1446,19 @@ final class VarkaNodeCompiler {
     if (e instanceof RuntimeReplaceable r) {
       return compileNode(r.replacement(), inputs, literals, sink);
     }
-    return sink.decline(VarkaZonedDeclines.reason(e).orElse("unsupported expression"), e);
+    return sink.decline(unclaimedReason(e, "unsupported expression"), e);
+  }
+
+  /** Why {@code e}, which no arm claims, declines: what names it, or {@code otherwise}. */
+  static String unclaimedReason(Expression e, String otherwise) {
+    // Legal under LEGACY alone. A cast of DATE to a floating type or to a decimal is refused
+    // before this, by its own family.
+    if (e instanceof Cast c && DataTypes.DateType.equals(c.child().dataType())
+        && (c.dataType() instanceof IntegralType
+            || DataTypes.BooleanType.equals(c.dataType()))) {
+      return "a cast of DATE to " + c.dataType().sql() + ", always null";
+    }
+    return VarkaZonedDeclines.reason(e).orElse(otherwise);
   }
 
   /**

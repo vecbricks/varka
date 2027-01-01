@@ -688,7 +688,8 @@ at its close:* the sync merged (#1773), but the three declines still name VARKA-
 (`VarkaIntervalCompiler`: `ym / -1`, `dt / -1` and the day-time decimal divisor under one), and no
 test runs a residual division that raises in a mixed query. Lifting them, with that test, a
 residual `ym / 0` and the same-type ANSI cast `CAST(ym / -1 AS INTERVAL YEAR TO MONTH)`
-(`m8/VARKA-414.md` 10), is row 103's.
+(`m8/VARKA-414.md` 10), is row 103's. *1 January 2027:* row 873 lifts them, with a test
+of the raise of each, of the mixed query, of the residual `ym / 0` and of the cast.
 
 ### 2.9 What other engines do
 

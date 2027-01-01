@@ -103,8 +103,8 @@ the suite's name in backticks, the word case, and the case's whole name in doubl
   (`floatingQuotient` in `VarkaIntervalCompiler`): a zero divisor declines the batch, and the
   fallback, compiled on the executor, must raise with the query's context. So must that of
   `make_ym_interval` over int columns (`makeInterval` there) and of `make_dt_interval`
-  (`makeDayTime`). It also still works around the old behaviour: the same class declines `DivideYMInterval` by `-1`, and
-  `DivideDTInterval` by `-1` or by a decimal under one, for a reason that is gone.
+  (`makeDayTime`). So must that of `ym / -1`, `dt / -1` and `dt / k` for a decimal `k` under one
+  (`negatedQuotient` and `dayTimeDivide`), whose batch declines where the quotient leaves the type.
 * **Pin.** `VarkaFloatingLaneSuite` case "ym / x by a zero divisor raises
   INTERVAL_DIVIDED_BY_ZERO with the query's context, and past the int Guava's error, as the row
   engine does", and `VarkaFloatingLaneSuite` case "dt / x by a zero divisor raises
@@ -112,11 +112,17 @@ the suite's name in backticks, the word case, and the case's whole name in doubl
   INTERVAL_ARITHMETIC_OVERFLOW, as the row engine does (VARKA-342, 342f)", and
   `VarkaYmDivideSuite` case "make_ym_interval over int columns raises
   INTERVAL_ARITHMETIC_OVERFLOW with the query's context, as the row engine does, after the kernel
-  declines its batch", and its twin for `make_dt_interval` over an int column. Each requires `== SQL` in the error of the fallback and compares it with
+  declines its batch", and its twin for `make_dt_interval` over an int column,
+  and `VarkaYmDivideSuite` case "ym / -1 raises INTERVAL_ARITHMETIC_OVERFLOW with the query's
+  context, as the row engine does, alone, beside a fused entry and under a cast", and
+  `VarkaYmDivideSuite` case "a residual ym / 0 beside a fused entry raises
+  INTERVAL_DIVIDED_BY_ZERO with the query's context, as the row engine does", and
+  `VarkaDayTimeArithmeticSuite` case "dt / -1 and dt by a decimal under one raise
+  INTERVAL_ARITHMETIC_OVERFLOW with the query's context, as the row engine does, after the kernel
+  declines its batch". Each requires `== SQL` in the error of the fallback and compares it with
   Spark's.
 * **When upstream changes it.** The cases fail. The fused forms then raise an error that is
-  not Spark's: decline them until the context is kept again. Row 873 lifts the three declines,
-  which no run has yet shown to raise with the context.
+  not Spark's: decline them until the context is kept again.
 
 ## 6. Special datetime strings cast to nanosecond timestamps (SPARK-61538)
 

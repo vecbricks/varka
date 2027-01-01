@@ -281,6 +281,22 @@ written. Not measured.
 
 Not built: parts c and g. *31 December 2026:* row 873 owns them.
 
+Part g built on `varka-873g-interval-divisions` on 1 January 2027, on batch 6 of that day. Nothing
+was compiled or run where it was written: the first Build shows whether the raise keeps its block.
+If it does not, the lowering goes and the tests of the raise, a commit of their own, stay.
+
+- `-1` is the checked negation on both lanes, and in the `try_` form `try_negative`'s kernel. A
+  decimal under one is `dayTimeByRatio`, as 3.1 says. Where its reciprocal is an integer,
+  `dt / 0.5`, the guard is Spark's error exactly, and so the `try_` form fuses too; `dt / 0.3`, a
+  product by 10 and a division by 3, declines lanes that the row engine answers, and in its `try_`
+  form stays declined, as `dt / 1.5` does.
+- **Two lanes.** `dt / 0.5` builds the kernel of `dt * 2`, which VARKA-612 measured slower than the
+  row path there, so it declines with that reason. `dt / -1` fuses there, as `-dt` does.
+- **The five casts** decline as "a cast of DATE to INT, always null", each with its type, and the
+  census gives them to row 873.
+- `ym / k` for a decimal `k` is as before: `VarkaIntervalCompiler` takes no decimal divisor of a
+  year-month interval, whatever its size.
+
 ## 10. Questions for the owner or the lead
 
 1. *Answered 30 December 2026: (a), this field alone.* **`SECOND` of a `TIMESTAMP_NTZ` in this

@@ -171,14 +171,17 @@ class VarkaYmDivideSuite extends QueryTest with VarkaMaybeThrows with VarkaTestW
     checkFused("SELECT ym / CAST(-2147483648 AS INT) AS a FROM varka_ymd_rows")
   }
 
-  test("a zero or minus-one divisor, a long, decimal or column divisor stays unfused, and the " +
-      "two that raise raise the same error in both engines") {
-    for (query <- Seq("SELECT ym / 0 AS a FROM varka_ymd_ok",
-        "SELECT ym / -1 AS a FROM varka_ymd_min")) {
-      assertNotFused(varkaSpark.sql(query).queryExecution.executedPlan)
-      assert(checkSparkAnswerMaybeThrows(query).isInstanceOf[VarkaMaybeThrows.Raised],
-        s"$query: the row engine answered where Spark raises")
-    }
+  test("ym / -1 is the negated interval, and try_divide(ym, -1) is NULL at the least one") {
+    checkFused("SELECT ym / -1 AS a, ym / CAST(-1 AS TINYINT) AS b FROM varka_ymd_ok")
+    checkFused("SELECT try_divide(ym, -1) AS a FROM varka_ymd_min")
+  }
+
+  test("a zero divisor, a long, decimal or column divisor stays unfused, and the zero raises " +
+      "the same error in both engines") {
+    val zero = "SELECT ym / 0 AS a FROM varka_ymd_ok"
+    assertNotFused(varkaSpark.sql(zero).queryExecution.executedPlan)
+    assert(checkSparkAnswerMaybeThrows(zero).isInstanceOf[VarkaMaybeThrows.Raised],
+      s"$zero: the row engine answered where Spark raises")
     for (query <- Seq("SELECT ym / 2L AS a FROM varka_ymd_rows",
         "SELECT ym / 2.5 AS a FROM varka_ymd_rows",
         "SELECT ym / (i % 7 + 1) AS a FROM varka_ymd_rows")) {
@@ -210,6 +213,37 @@ class VarkaYmDivideSuite extends QueryTest with VarkaMaybeThrows with VarkaTestW
         assert(got.getMessage.contains("make_ym_interval(y, m)"), got.getMessage)
       }
     }
+  }
+
+  /** Both engines raise `condition` with one message, whose query context holds `fragment`. */
+  private def checkRaise(query: String, condition: String, fragment: String): Unit = {
+    for (ansi <- Seq(false, true)) withAnsi(ansi) {
+      withClue(s"$query, ansi $ansi") {
+        val actual = varkaSpark.sql(query)
+        assertFused(actual.queryExecution.executedPlan)
+        val got = intercept[SparkArithmeticException](actual.collect())
+        val want = intercept[SparkArithmeticException](spark.sql(query).collect())
+        assert(got.getCondition === condition)
+        assert(got.getMessage === want.getMessage)
+        assert(got.getMessage.contains("== SQL"), got.getMessage)
+        assert(got.getMessage.contains(fragment), got.getMessage)
+      }
+    }
+  }
+
+  test("ym / -1 raises INTERVAL_ARITHMETIC_OVERFLOW with the query's context, as the row " +
+      "engine does, alone, beside a fused entry and under a cast", PinsDefaults) {
+    for (output <- Seq("ym / -1 AS a", "ym / 2 AS b, ym / -1 AS a",
+        "CAST(ym / -1 AS INTERVAL YEAR TO MONTH) AS a")) {
+      checkRaise(s"SELECT $output FROM varka_ymd_min",
+        "INTERVAL_ARITHMETIC_OVERFLOW.WITH_SUGGESTION", "ym / -1")
+    }
+  }
+
+  test("a residual ym / 0 beside a fused entry raises INTERVAL_DIVIDED_BY_ZERO with the " +
+      "query's context, as the row engine does", PinsDefaults) {
+    checkRaise("SELECT ym / 2 AS b, ym / 0 AS a FROM varka_ymd_ok", "INTERVAL_DIVIDED_BY_ZERO",
+      "ym / 0")
   }
 
   test("make_dt_interval over an int column raises INTERVAL_ARITHMETIC_OVERFLOW with the " +

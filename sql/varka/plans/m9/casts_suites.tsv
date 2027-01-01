@@ -35,9 +35,9 @@ VarkaCastWithAnsiOffSuite	byte	int	TINYINT	INT	legacy	fused
 VarkaCastWithAnsiOffSuite	byte	ltz	TINYINT	TIMESTAMP	legacy	fused	
 VarkaCastWithAnsiOffSuite	byte	short	TINYINT	SMALLINT	legacy	fused	
 VarkaCastWithAnsiOffSuite	date	-	DATE	STRING	legacy	declined	unsupported expression
-VarkaCastWithAnsiOffSuite	date	bigint	DATE	BIGINT	legacy	declined	unsupported expression
-VarkaCastWithAnsiOffSuite	date	bool	DATE	BOOLEAN	legacy	declined	unsupported predicate
-VarkaCastWithAnsiOffSuite	date	byte	DATE	TINYINT	legacy	declined	unsupported expression
+VarkaCastWithAnsiOffSuite	date	bigint	DATE	BIGINT	legacy	declined	a cast of DATE to BIGINT, always null
+VarkaCastWithAnsiOffSuite	date	bool	DATE	BOOLEAN	legacy	declined	a cast of DATE to BOOLEAN, always null
+VarkaCastWithAnsiOffSuite	date	byte	DATE	TINYINT	legacy	declined	a cast of DATE to TINYINT, always null
 VarkaCastWithAnsiOffSuite	date	date	DATE	DATE	legacy	fused	
 VarkaCastWithAnsiOffSuite	date	dec	DATE	DECIMAL(10,0)	legacy	declined	a cast from date to a decimal is not fused; `VARKA-350.md` 7 names its row
 VarkaCastWithAnsiOffSuite	date	dec	DATE	DECIMAL(10,2)	legacy	declined	a cast from date to a decimal is not fused; `VARKA-350.md` 7 names its row
@@ -45,7 +45,7 @@ VarkaCastWithAnsiOffSuite	date	dec	DATE	DECIMAL(20,5)	legacy	declined	a decimal 
 VarkaCastWithAnsiOffSuite	date	dec	DATE	DECIMAL(38,18)	legacy	declined	a decimal wider than 18 digits is row 359's
 VarkaCastWithAnsiOffSuite	date	double	DATE	DOUBLE	legacy	declined	a cast of DATE to a floating type, always null (row 343)
 VarkaCastWithAnsiOffSuite	date	float	DATE	FLOAT	legacy	declined	a cast of DATE to a floating type, always null (row 343)
-VarkaCastWithAnsiOffSuite	date	int	DATE	INT	legacy	declined	unsupported expression
+VarkaCastWithAnsiOffSuite	date	int	DATE	INT	legacy	declined	a cast of DATE to INT, always null
 VarkaCastWithAnsiOffSuite	date	ltz	DATE	TIMESTAMP	legacy	fused	
 VarkaCastWithAnsiOffSuite	date	ltz	DATE	TIMESTAMP	try	fused	
 VarkaCastWithAnsiOffSuite	date	ltz_ns	DATE	TIMESTAMP_LTZ(7)	legacy	fused	
@@ -58,7 +58,7 @@ VarkaCastWithAnsiOffSuite	date	ntz_ns	DATE	TIMESTAMP_NTZ(7)	legacy	fused
 VarkaCastWithAnsiOffSuite	date	ntz_ns	DATE	TIMESTAMP_NTZ(8)	legacy	fused	
 VarkaCastWithAnsiOffSuite	date	ntz_ns	DATE	TIMESTAMP_NTZ(9)	legacy	fused	
 VarkaCastWithAnsiOffSuite	date	ntz_ns	DATE	TIMESTAMP_NTZ(9)	try	fused	
-VarkaCastWithAnsiOffSuite	date	short	DATE	SMALLINT	legacy	declined	unsupported expression
+VarkaCastWithAnsiOffSuite	date	short	DATE	SMALLINT	legacy	declined	a cast of DATE to SMALLINT, always null
 VarkaCastWithAnsiOffSuite	dec	-	DECIMAL(10,0)	STRING	legacy	declined	unsupported expression
 VarkaCastWithAnsiOffSuite	dec	-	DECIMAL(2,1)	STRING	legacy	declined	unsupported expression
 VarkaCastWithAnsiOffSuite	dec	-	DECIMAL(20,5)	STRING	legacy	declined	unsupported expression

@@ -265,9 +265,9 @@ public final class VarkaIntervalCompiler {
       // under the blend fires exactly there. A declined batch is re-evaluated by the row
       // engine, which raises each form's own error class.
       // The add, subtract, abs and product below are the forms measured slower than the row
-      // path on the two-lane host (VARKA-612), so there a checked one declines (twoLaneMeasured).
-      // A quotient whose fraction's denominator is not a power of two declines in
-      // dayTimeDivide itself (VARKA-710).
+      // path on the two-lane host (VARKA-612), so there a checked one declines (twoLaneMeasured),
+      // and with the product the quotient that is one, `dt / 0.5`. A quotient whose fraction's
+      // denominator is not a power of two declines in dayTimeDivide itself (VARKA-710).
       case Add a when a.dataType() instanceof DayTimeIntervalType -> () -> twoLaneMeasured(() ->
           dayTimeArith(IntOp.ADD, a.left(), a.right(), a, inputs, literals, sink), IntOp.ADD, a,
           literals, sink);
@@ -286,7 +286,9 @@ public final class VarkaIntervalCompiler {
       case MultiplyDTInterval m ->
           () -> twoLaneMeasured(() -> dayTimeMultiply(m, inputs, literals, sink), IntOp.MUL, m,
               literals, sink);
-      case DivideDTInterval m -> () -> dayTimeDivide(m, inputs, literals, sink);
+      case DivideDTInterval m ->
+          () -> twoLaneMeasured(() -> dayTimeDivide(m, inputs, literals, sink), IntOp.MUL, m,
+              literals, sink);
       // `div` of two intervals of one kind, a BIGINT (VARKA-103 2.5).
       case IntegralDivide d when d.left().dataType() instanceof DayTimeIntervalType ->
           () -> dayTimeQuotient(d, inputs, literals, sink);
@@ -726,14 +728,9 @@ public final class VarkaIntervalCompiler {
 
   /**
    * {@code IntMath.divide(months, num, RoundingMode.HALF_UP)} for a literal {@code num} of the
-   * int family. Spark raises before dividing, in every mode, on {@code num == 0} and on
-   * {@code months == Int.MinValue && num == -1}; the compiler refuses both literals. {@code -1}
-   * would fuse as the checked negation {@code -ym} does, but the batch it declines falls back to
-   * a projection compiled on the executor, where {@code DivideYMInterval}'s origin is empty
-   * ({@code TreeNode} is not serializable, so a deserialized node's {@code origin} is read again
-   * from {@code CurrentOrigin}), and the raise loses Spark's {@code == SQL ==} block. Declined,
-   * a projection with nothing else to fuse stays Spark's whole-stage code, whose error keeps it
-   * (`VARKA-414.md` 9). A {@code FLOAT} or {@code DOUBLE} divisor, column or literal, is
+   * int family. Spark raises before dividing, in every mode, on {@code num == 0}, which the
+   * compiler refuses, and on {@code months == Int.MinValue && num == -1}: {@code -1} is
+   * {@link #negatedQuotient}. A {@code FLOAT} or {@code DOUBLE} divisor, column or literal, is
    * {@link #floatingQuotient}'s. A column, a decimal divisor, and a {@code Long} literal (which
    * takes {@code LongMath.divide}), decline.
    *
@@ -775,10 +772,6 @@ public final class VarkaIntervalCompiler {
       return sink.decline("interval divided by a literal zero "
           + (m.nullOnError() ? "is NULL on every row" : "raises"), m);
     }
-    if (d == -1) {
-      return sink.decline("interval divided by -1 raises at Int.MinValue, and a declined "
-          + "batch's fallback would raise it without its SQL context (VARKA-414)", m);
-    }
     int mark = literals.size();
     Optional<VarkaVectorIR> x =
         intervalOperand(m.interval(), "the divided interval", inputs, literals, sink);
@@ -788,6 +781,9 @@ public final class VarkaIntervalCompiler {
     VarkaVectorIR months = x.get();
     if (d == 1) {
       return x;
+    }
+    if (d == -1) {
+      return rolledBack(negatedQuotient(m, months, literals, sink), literals, mark);
     }
     int away = d > 0 ? 1 : -1;
     int half = (int) ((Math.abs((long) d) + 1) / 2);
@@ -803,6 +799,21 @@ public final class VarkaIntervalCompiler {
         new Compare(CompareOp.GE, magnitude, VarkaNodeCompiler.intSlot(half, literals)),
         step, zero);
     return Optional.of(new IntArith(IntOp.ADD, Overflow.WRAP, q, bump));
+  }
+
+  /**
+   * An interval over -1, on the int or the long lane: its negation, checked, since
+   * {@code IntervalMathUtils.divide} raises at the least count alone, in every mode. A batch that
+   * holds one declines, and the row engine raises with the query's context (SPARK-61352). The
+   * {@code try_} form nulls that lane.
+   */
+  private static Optional<VarkaVectorIR> negatedQuotient(
+      Expression whole, VarkaVectorIR x, VarkaSlotTable literals, DeclineSink sink) {
+    if (ownError(whole) == Overflow.NULL) {
+      return VarkaNodeCompiler.tryNegation(whole, Optional.of(x), false, literals, sink);
+    }
+    return Optional.of(new IntNeg(
+        x.laneType() == LaneType.INT ? negationMode(x, literals, sink) : Overflow.FAIL, x));
   }
 
   /**
@@ -1116,7 +1127,8 @@ public final class VarkaIntervalCompiler {
    * still holds a check on the long lane and the session refuses those on the two-lane host
    * ({@link DeclineSink#declinesTwoLaneChecks}). Only the day-time forms the 128-bit baseline
    * measured slower than the row path ask it, {@code dt + dt2 - dt}, {@code abs(dt)} and
-   * {@code dt * 3} (VARKA-612): the other long-lane checks, the TIME and TIMESTAMP_NTZ ones
+   * {@code dt * 3} (VARKA-612), with {@code dt / 0.5}, whose kernel is {@code dt * 2}'s: the
+   * other long-lane checks, the TIME and TIMESTAMP_NTZ ones
    * among them, keep fusing until a measurement says otherwise. Only the form's own check counts
    * ({@link #ownLongCheck}), not one in its operands, which is that operand's family's to decline:
    * an add or subtract whose check the range lattice took off wraps and stays fused; {@code abs}
@@ -1124,7 +1136,7 @@ public final class VarkaIntervalCompiler {
    * and the divide, {@code dt / 1.5}, keep their operand's range guard under the half-up divide,
    * which is not the product's own node: the product, unmeasured, fuses at both widths. A
    * quotient whose fraction's denominator is not a power of two, {@code dt / 1.5} among them,
-   * declines in {@link #dayTimeDivide}, which does not ask this method (VARKA-710).
+   * declines in {@link #dayTimeDivide} itself (VARKA-710).
    */
   private static Optional<VarkaVectorIR> twoLaneMeasured(Supplier<Optional<VarkaVectorIR>> form,
       @Nullable IntOp op, Expression whole, VarkaSlotTable literals, DeclineSink sink) {
@@ -1226,15 +1238,11 @@ public final class VarkaIntervalCompiler {
    * {@code dt / 24.0} and {@code dt / 1.5} decline, {@code dt / 2} and {@code dt / 2.0} fuse
    * (VARKA-710). A decimal {@code k} is {@link #dayTimeByRatio} over {@code 1 / k}.
    *
-   * <p>A quotient that can leave the long declines, for {@code k = -1} and for a decimal whose
-   * magnitude is under one: the batch a fused kernel declined would fall back to a projection
-   * compiled on the executor, where the division's origin is empty, and Spark's raise there
-   * loses its {@code == SQL ==} block (`VARKA-414.md` 9). Every other integral or decimal
-   * quotient is at most the operand in magnitude and cannot raise, so no such fused form loses
-   * the block. A column divisor and a floating one, a literal included, can raise (zero, a NaN, a
-   * quotient past the long) and are the fused forms that do: a declined batch falls back as
-   * {@link #floatingQuotient} says, and the session tests hold the raise's context to the row
-   * engine's.
+   * <p>The quotient by a literal leaves the long only for {@code k = -1}, which is
+   * {@link #negatedQuotient}, and for a decimal under one in magnitude, whose guard declines the
+   * batch. A column divisor and a floating one, a literal included, can raise too (zero, a NaN, a
+   * quotient past the long). A declined batch falls back as {@link #floatingQuotient} says, and
+   * the session tests hold the raise's query context to the row engine's.
    */
   private static Optional<VarkaVectorIR> dayTimeDivide(
       DivideDTInterval m,
@@ -1276,10 +1284,12 @@ public final class VarkaIntervalCompiler {
       return sink.decline("day-time interval divided by a literal zero "
           + (m.nullOnError() ? "is NULL on every row" : "raises"), m);
     }
-    if (num.abs().compareTo(den) > 0 || num.negate().equals(den)) {
-      return sink.decline("day-time interval divisor under one in magnitude, or -1, gives a "
-          + "quotient that can leave the long, and a declined batch's fallback would raise it "
-          + "without its SQL context (VARKA-414)", m);
+    if (num.negate().equals(den)) {
+      int mark = literals.size();
+      int longMark = sink.longMark();
+      return rolledBack(dayTimeOperand(m.interval(), "the divided interval", inputs, literals,
+          sink).flatMap(x -> negatedQuotient(m, x, literals, sink)), literals, mark, sink,
+          longMark);
     }
     // A divisor whose fraction 1 / k, in lowest terms, has a denominator that is not a power
     // of two makes halfUpDivLong divide by a long constant twice, by a day's odd part and by
