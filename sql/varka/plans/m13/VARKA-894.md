@@ -113,12 +113,16 @@ whether a library is opened by name at run time, which `ldd` does not see; 5.4 f
   manager, a program to fetch something. `SERVICE/executables.txt` lists every file with the
   executable bit, and the build fails if the image has another one.
 - It names the commit, and is built by `.github/workflows/varka-playground.yml`, by hand, on a push
-  (section 8) and each Monday, when it takes the newest digest of the base's tag for the same
-  commit and prints it, so that the base's fixes come in. **The image is not pushed or uploaded**:
-  it holds the JDK's files and capstone, which have licences of their own. The workflow uploads the
-  jars alone, of Spark, of its dependencies and of the attacks, and prints their SHA-256. From
-  these and the same commit anybody can build both images with Docker and without sbt, and row 895
-  does.
+  (section 8) and each Monday. **On Monday it builds from the newest digest of the base's tag**,
+  without Docker's cache, so that Ubuntu's packages are fresh too, runs the attacks, and prints the
+  digest. That alone changes nothing on row 895's machine, which builds from the digest in the
+  commit. So, if all attacks end as expected and the digest is another one, **a pull request raises
+  it in the `Dockerfile`**, and the machine's next weekly images are built from that commit. The
+  workflow has no right to write; the person who keeps the service has the pull request made. **The
+  image is not pushed or uploaded**: it holds the JDK's files and capstone, which have licences of
+  their own. The workflow uploads the jars alone, of Spark, of its dependencies and of the attacks,
+  and prints their SHA-256. From these and the same commit anybody can build both images with
+  Docker and without sbt, and row 895 does.
 
 ### 3.4 The sandbox, without any gate
 
@@ -173,16 +177,26 @@ whether a library is opened by name at run time, which `ldd` does not see; 5.4 f
   changes: `network,` becomes `network unix,` and one line `deny network <family>,` for each other
   family that `apparmor.d(5)` lists. The denials are written out because a refusal by such a rule
   is not logged, and one without it writes a line into the machine's log; a program that asks in a
-  loop would fill that. AppArmor asks where the kernel makes the socket, so a 32-bit program, which
-  calls by `socketcall`, does not get around it. A filter of system calls cannot see into that
-  call, as Docker's page on seccomp says. **Two doors are not held by `--network none`**:
-  `AF_VSOCK`, which leads to the host of a virtual machine and knows no network space, is held by
-  the profile and by Docker's filter; `io_uring`, which opens sockets by another way, by the
-  filter. *Not known*: whether Spark or the JDK opens such a socket while it compiles, for the
-  host's name say; a1's `hour(t)` at the start is the first sign, and 5.4 the proof. If one does,
-  its family alone is allowed in the profile, and its attack in 5.1 is taken out with a sentence
-  here; if it is `inet`, the owner hears of it before a2. With gVisor the profile is not there, and
-  3.4.2 says what is.
+  loop would fill that. The `abi` line of Docker's template stays too: without it a newer AppArmor
+  no longer counts local sockets under `network`. AppArmor asks where the kernel makes the socket,
+  so a 32-bit program, which calls by `socketcall`, does not get around it. A filter of system
+  calls cannot see into that call, as Docker's page on seccomp says. **Two doors are not held by
+  `--network none`**: `AF_VSOCK`, which leads to the host of a virtual machine and knows no network
+  space, is held by the profile and by Docker's filter; `io_uring`, which opens sockets by another
+  way, by the filter. *Not known*: whether Spark or the JDK opens such a socket while it compiles,
+  for the host's name say; a1's `hour(t)` at the start is the first sign, and 5.4 the proof. If one
+  does, its family alone is allowed in the profile, and its attack in 5.1 is taken out with a
+  sentence here; if it is `inet`, the owner hears of it before a2. With gVisor the profile is not
+  there, and 3.4.2 says what is.
+- **The profile's licence.** Docker's profile stands in `github.com/moby/profiles`,
+  `apparmor/template.go`, under the Apache License 2.0, with "Copyright The Moby Authors" and no
+  NOTICE file in that repository (read on 2 January 2027). So our file begins with that copyright
+  line, the licence's own short text, where it came from with the version, and a sentence that we
+  changed it and how, which section 4 (b) of the licence asks for. *Not the ASF's usual header*,
+  which would say that the ASF holds the licence. The file gets a line in the list "Apache Software
+  Foundation License 2.0" of the repository's `LICENSE`, and **none in `dev/.rat-excludes`**: the
+  licence check accepts the short text. If the version that a1 copies has a NOTICE by then, its
+  lines go into our `NOTICE`.
 - **A crash must not reach the machine.** `--ulimit core=0` stops a core file, but Linux ignores it
   where `/proc/sys/kernel/core_pattern` starts with `|`: then the kernel starts that program as
   root, outside of every container, and gives it the dead process's memory (`core(5)`). Ubuntu's
@@ -276,10 +290,11 @@ allowed. Everything else is 404. A body without a length (`Transfer-Encoding`) i
   the queue until the sandbox is gone, also if the visitor hangs up before. A second one gets
   "busy" and is not queued. **A question whose visitor has gone is dropped when its turn comes**,
   before it takes a sandbox; one that already runs is finished, and its answer kept. A queue of 8,
-  and 30 seconds in it at most. A cap of requests a day, kept in a small file, so that a restart
-  does not empty it. *No cap here stands for money*: the machine has a fixed price, and its traffic
-  is capped by row 895. The table of addresses holds 100,000, as a keyed hash whose key is made new
-  each day; if it is full, a new address waits until there is room.
+  and 30 seconds in it at most. A cap of requests a day, 1,000 at first (prediction 3 of 6.1),
+  counted in a small file, so that a restart does not empty it. *No cap here stands for money*: the
+  machine has a fixed price, and its traffic is capped by row 895. The table of addresses holds
+  100,000, as a keyed hash whose key is made new each day; if it is full, a new address waits until
+  there is room.
 - **Each layer waits longer than the one inside it**, so that the visitor reads our sentence and
   not the error of the next layer: the sandbox 20 seconds; the front 55, which are 30 in the queue
   and until a warm sandbox has it, 20, and 5 until the sandbox is gone; the proxy 65
@@ -342,9 +357,9 @@ provider's name is in any file: what is special to one is row 895's.
 | `BOOK/service.txt`, `dev/varka_book_play.py`, `BOOK/style/typed.js` and its tests | c | 3.6 |
 | `SERVICE/load_test.py`; `SERVICE/README.md`; section 9 of this file | d | the threat model as built, the measurement |
 
-Hand-kept lists: `MAP.md`; `sql/varka/.agents/tools.md`; `dev/sparktestsupport/modules.py`, so that
-`SERVICE` starts no Spark tests and the docs job runs `front_test.py`; `dev/varka_ops/README.md`,
-if it lists the workflows.
+Hand-kept lists: `LICENSE`, for the profile (a1); `MAP.md`; `sql/varka/.agents/tools.md`;
+`dev/sparktestsupport/modules.py`, so that `SERVICE` starts no Spark tests and the docs job runs
+`front_test.py`; `dev/varka_ops/README.md`, if it lists the workflows.
 
 ## 5. Tests, and what each is for
 
@@ -480,7 +495,10 @@ by the container's own count (`memory.peak`), size of an answer; the image's siz
 a minute with one, two and four sandboxes ready. The limits of 3.4 are then set: the time to three
 times the slowest honest answer, but 20 seconds at most; the memory to the peak and a half. With
 gVisor the count of threads and the memory are measured and set apart. And bytes sent for an
-answer, for row 895's cap on traffic.
+answer, for row 895's cap on traffic. **The cap of requests a day is set from these**, in
+`limits.json` by part d: 1,000, or less if 31 such days of answers of the mean size would send more
+than half of the traffic that the cheaper offer includes. So the day's cap is reached before the
+month's.
 
 **The two offers.** Two machines **at a fixed price a month**, from the public price pages of two
 providers, with the date: cores and memory for two sandboxes ready, the price, the CPU and whether
@@ -529,7 +547,7 @@ of the classpath; (7) that Docker's own profile, of the version on the runner, s
 | :--- | :--- | ---: |
 | a1 | `[VARKA-894] Answer one question in a sandbox that is then thrown away`; `varka-894a1-sandbox`, from `master` | 950 |
 | a2 | `[VARKA-894] Attack each wall of the sandbox, with it and without it`; `varka-894a2-attacks`, from `master` after 894a1 merged | 860 |
-| a3 | `[VARKA-894] End every sandbox when its keeper dies, hangs or may not start`; `varka-894a3-keeper`, from `master` after 894a2 merged | 420 |
+| a3 | `[VARKA-894] End every sandbox when its keeper dies, hangs or may not start`; `varka-894a3-keeper`, from `master` after 894a2 merged | 440 |
 | b | `[VARKA-894] Limit and count the questions before they reach a sandbox`; `varka-894b-front`, from `master` after 894a3 merged | 960 |
 | c | `[VARKA-894] Let the book ask the service, or say that it is off`; `varka-894c-page`, from `master` after 894b merged | 480 |
 | d | `[VARKA-894] Measure a question's cost and fix what the review found`; `varka-894d-review`, from `master` after 894c merged | 500 |
