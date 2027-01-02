@@ -453,7 +453,7 @@ DataFusion, Halide, Cranelift, Herbie, ClickHouse, Polars, Velox, Trino, StarRoc
 | a second pattern before a general swap | taken: `VARKA-838.md` 3.4 |
 | Cranelift's limits of five | rejected: our kernels are compiled once and run many times; `VARKA-844.md` 3.3 names them as a way out |
 | a dense `IN` list as a range | rejected: whether the values are dense would be part of the shape, and no list written out in K3 is |
-| Spark's repair of casts around a clock change (SPARK-63330) | rejected here: it comes with the next sync of Spark |
+| Spark's repair of casts around a clock change (SPARK-63330) | nothing to build: it came with the sync of 1 January 2027 |
 | `IF` in `IF`, two comparisons as one, a `CASE` of TRUE and FALSE | rejected: `VARKA-840.md` 3.6 |
 
 **Not once per task.** Since tasks compile again (2.4), the graph's result is kept in a bounded map

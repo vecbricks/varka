@@ -770,7 +770,7 @@ every start and each case's verdict for the CPU it ran on. `VARKA-861.md` 3.8 ha
 
 ## 7. Questions for the owner
 
-**The owner answered these on 1 January 2027**, all but question 5, which was not put to him, and
+**The owner answered these on 1 January 2027**, all but question 5, which was not asked, and
 question 15, which is open. The answer stands under each. Options that were not chosen are left as
 they were written.
 
