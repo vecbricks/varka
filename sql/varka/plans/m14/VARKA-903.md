@@ -246,7 +246,7 @@ In Varka:
 
 **In the library**: `ParseNumberBenchmark` with doubles of 4 to 10, of 15 and of 17 digits, and
 floats of 4 to 7; `Double.parseDouble` over a `String`, `words` and `lanes`; the three widths and
-Arm.
+Arm. FastDoubleParser is not timed (owner, 2 January 2027): the JDK is the opponent.
 
 **In Varka**: sections of `VarkaTextCastBenchmark` (898f), which asserts the plan of each arm; the
 rules of a run are `VARKA-898.md` 6's. Arms: row path, `LANES`, `WORDS`. `v` is the cast, in

@@ -297,7 +297,8 @@ loses, the branch is taken only where the operator above has a derived input ove
 - `WeekdayLeaf` and `TruncLevelLeaf` keep their rule: nobody waits for a change there.
 - The reach of every other guard (3.5). `large` and view vectors. A text that is the input of
   another expression. Dictionaries: `PLAN.md` 3.4 wants each distinct text parsed once, and no
-  vector that Varka reads today has codes; row 858 brings them, and row 909's plan asks again.
+  vector that Varka reads today has codes; row 858 brings them, and a row after it, outside this
+  milestone, parses by them (`PLAN.md` 8.3).
 
 ### 3.10 Registered op counts
 

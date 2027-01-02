@@ -24,7 +24,7 @@ losses too; the library's documents say what it reads and writes; and the milest
 2. **Another row brings the engines.** Row 853c builds `dev/varka_parquet_engines.py` and its pinned
    list, neither of which is in the tree yet, with DuckDB, Polars, DataFusion and Trino, and the
    owner allowed the four on 1 January 2027 (`m12/PLAN.md` section 7, question 13). Row 868b will
-   add stock Spark as an arm. **ClickHouse is not in the list**: a question in section 3.3.
+   add stock Spark as an arm. **ClickHouse is not in that list**: 910b adds it (3.3).
 3. **Comet runs on Spark 4.2.1 only** in our workflow (`varka-accelerator-benchmark.yml`), and on
    neither 4.3.0 nor our build. So it cannot stand in one table with stock Spark's newest release.
 4. **No engine publishes times for the casts of 3.2 with the CPU named**, in the twelve sources that
@@ -50,8 +50,8 @@ kernel, and the close waits.
 `dev/varka_text_engines.py`, new, takes the engines, the pins, the warm-up and the check of answers
 from `varka_parquet_engines.py` by import. The columns are in memory in each engine, so that no file
 is timed: Spark's and Varka's cache, a DuckDB table, a Polars frame, a DataFusion memory table,
-Trino's memory connector. 20 million rows, made once by Spark into one Parquet file that all load.
-One thread.
+Trino's memory connector, a ClickHouse table of its `Memory` engine. 20 million rows, made once by
+Spark into one Parquet file that all load. One thread.
 
 Each query has a twin over the ready column, and **the number is the difference, in ns a row**: what
 the conversion adds.
@@ -84,11 +84,10 @@ another answer has no time; no "faster than DuckDB", but this query on this mach
 
 ### 3.3 Which engines
 
-The four of 2.2 beside stock Spark and Varka. *A question to the owner*: also ClickHouse (by
-ClickHouse Inc., Apache 2.0, one file to download)? This plan assumes yes, since its fast parser of
-dates is the one that people name. It would be fetched by the runner alone, at a pinned version with
-its SHA-256. With "no" its line leaves the table, and nothing else changes. Comet is left out for
-2.3.
+The four of 2.2 beside stock Spark and Varka. **And ClickHouse**, by the owner's decision of 2
+January 2027, since its fast parser of dates is the one that people name. It is by ClickHouse Inc.,
+Apache 2.0, one file to download, fetched by the runner alone, at a pinned version with its SHA-256.
+910b adds its line to the engines' `.tsv`. Comet is left out for 2.3.
 
 ### 3.4 The library's documents (L)
 
@@ -207,8 +206,8 @@ of posts.
 parts of 901, 902, 903, 907 and 908 that are taken. 910c after b and 909e. 910d last, when the owner
 has read the post.
 
-**Check again before you start:** the owner's answer to 3.3; whether 853c has merged, and how 868b
-left the engines' script; the newest stock Spark on that day; the trials of 899 and 900, which
+**Check again before you start:** the version of ClickHouse to pin; whether 853c has merged, and how
+868b left the engines' script; the newest stock Spark on that day; the trials of 899 and 900, which
 decide what T8 and T9 show.
 
 | part | title | lines |
