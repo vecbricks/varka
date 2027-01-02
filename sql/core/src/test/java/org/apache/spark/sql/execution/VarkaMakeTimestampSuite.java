@@ -236,20 +236,30 @@ public final class VarkaMakeTimestampSuite {
     for (int i = 0; i < 65; i++) {
       none.add(new Args(null, null, null, null, null, null));
     }
+    String twoLanes = "make_timestamp_ntz" + FIELDS
+        + " AS v, make_date(y, mo, dd) AS d, s + 1 AS n";
     for (String list : List.of("make_timestamp_ntz" + FIELDS + " AS v",
         "make_timestamp_ntz(y, mo, dd, 0, 0, 0) AS v, make_timestamp_ntz(y, 2, 28, h, 30, 60) AS w",
         "make_timestamp_ntz(2024, 2, 29, h, mi, s) AS v, make_timestamp_ntz(y, 7, 4, 12, mi, 1.25) "
             + "AS w",
         "make_timestamp_ntz(y, mo, dd, h, mi, mi) AS v",
-        "make_timestamp_ntz" + FIELDS + " AS v, make_date(y, mo, dd) AS d, s + 1 AS n",
+        twoLanes,
         "hour(make_timestamp_ntz" + FIELDS + ") AS v",
         "make_timestamp" + FIELDS + " AS v, try_make_timestamp" + FIELDS + " AS w",
         "make_timestamp(y, mo, dd, h, mi, s, 'Asia/Kathmandu') AS v")) {
-      for (List<Args> batch : List.of(rows, none)) {
-        for (boolean ansi : new boolean[] {true, false}) {
-          Outcome outcome = run(list, batch, 10_000, ansi, "TIMESTAMP_NTZ", Consumer.COLUMNS);
-          assertTrue(outcome.served(), list + ": " + outcome.batches);
+      // The date has int lanes and the other two outputs long ones, and a kernel holds lanes of
+      // one width, so severalKernels=false leaves the date to Spark by design.
+      VarkaColumnarToRowExec$.MODULE$.setEmitOptionsForTesting(
+          list.equals(twoLanes) ? OPTIONS.withSeveralKernels(true) : OPTIONS);
+      try {
+        for (List<Args> batch : List.of(rows, none)) {
+          for (boolean ansi : new boolean[] {true, false}) {
+            Outcome outcome = run(list, batch, 10_000, ansi, "TIMESTAMP_NTZ", Consumer.COLUMNS);
+            assertTrue(outcome.served(), list + ": " + outcome.batches);
+          }
         }
+      } finally {
+        VarkaColumnarToRowExec$.MODULE$.setEmitOptionsForTesting(OPTIONS);
       }
     }
   }
