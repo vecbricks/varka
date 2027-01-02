@@ -35,8 +35,9 @@ row 888 does not wait for it.
 
 ### 3.1 The seven choices, and what hangs on each
 
-The owner answers them before 895a1 (section 10 has them with a recommendation). If one is open,
-this row stands still, and the book says "off".
+The owner answers the first six before 895a1 (section 10 has them with a recommendation). If one of
+these is open, this row stands still, and the book says "off". **The seventh, the day, comes before
+895d**: it is made from the results of 3.3, 3.4 and 3.5, which do not exist before.
 
 ### 3.2 The deployment
 
@@ -56,11 +57,12 @@ or secret is committed**: the runbook says where the person who keeps it has the
   downloads the jars that the run of `varka-playground.yml` for this commit uploaded, and copies
   them there. `SERVICE/build_image.sh <commit>` stops unless the checkout is clean and at that
   commit and the jars name the same one; it compares their SHA-256 with the ones typed in from the
-  run's log, and builds the service's image and the attack image with Docker alone. It writes down
-  the commit, the base's digest and both images' digests. They are not those of the runner's
-  images, as files get new dates; so the machine's own images are the ones that 3.3 tests. *Spark
-  is not built there*: that needs sbt and more memory than the machine has. GitHub drops uploads
-  after 90 days at most, so the person keeps the jars.
+  run's log, and builds the service's image and the attack image with Docker alone, by `--pull
+  --no-cache`, since a kept layer would hold last week's packages. It writes down the commit, the
+  base's digest and both images' digests. They are not those of the runner's images, as files get
+  new dates; so the machine's own images are the ones that 3.3 tests. *Spark is not built there*:
+  that needs sbt and more memory than the machine has. GitHub drops uploads after 90 days at most,
+  so the person keeps the jars.
 - **The proxy**: nginx ends https on port 443 and hands requests to the front on the loopback
   address, with the visitor's address in `X-Real-IP`, written over whatever came. **Every value
   below is set by name**, since nginx's own are others.
@@ -139,13 +141,17 @@ or secret is committed**: the runbook says where the person who keeps it has the
   archive has had a newer nginx, Docker, containerd, runc or certbot for three days, or if the
   pinned gVisor is more than 14 days old, which is one weekly raise left out, it stops the keeper,
   and the page says "off". It also runs before each start of the keeper, so a restart does not
-  bring back what is stale. The person finds the cause, and starts the keeper by hand. *It cannot
-  see a fix that Ubuntu has not made yet.* So the runbook has one look each week: Docker's and
-  gVisor's own lists of faults against the versions on the machine. A way out of the sandbox that
-  is known and not fixed here means off. *The age of the kernel is not shown in public*: it would
-  tell an attacker when to try.
+  bring back what is stale. The person finds the cause, and starts the keeper by hand. **The images
+  are watched in the same way**: the keeper also stops if they were built more than 14 days ago, or
+  if the base's tag has had another digest than theirs for 14 days. The script asks the registry
+  for that digest and keeps the day on which it first saw the new one; if the registry did not
+  answer for three days, that counts as stale too. *It cannot see a fix that Ubuntu has not made
+  yet.* So the runbook has one look each week: Docker's and gVisor's own lists of faults against
+  the versions on the machine. A way out of the sandbox that is known and not fixed here means off.
+  *The age of the kernel is not shown in public*: it would tell an attacker when to try.
 - **The machine holds nothing else**, by 2.8, and is made new from the text every month, which also
-  proves that the text is whole. The images are built anew every week.
+  proves that the text is whole. The images are built anew every week, from a commit that has that
+  week's digest of the base (`VARKA-894.md` 3.3).
 - **The second wall** that the owner chose (`VARKA-894.md` section 10, question 1) is switched on
   by the keeper's `--runtime`.
 
@@ -161,16 +167,20 @@ opening the front runs with `--invite` (3.5).
    itself, against `attack_expected.tsv`, and the settings against `sandbox_expected.json`. The
    second runs take walls away, and one of them lets a script run as root.
 2. **From outside**, `SERVICE/remote_test.py --address <a>`, from a runner that somebody starts by
-   hand: one question; a second one while the first runs; the 11th in a minute; the 5th connection
-   with a whole header and a body that does not end; the 9th that sends nothing; a header that
-   comes byte by byte, a body that does, and one without a length: each ends after 5 seconds; the
-   same over IPv6, if the runner has it; a forged `X-Real-IP`; a foreign `Origin`; a broken start
-   of https; a scan of the machine's ports, IPv4 and IPv6, where 443 and 80 answer and no other;
-   port 80 gives nothing but a challenge; the days left of the certificate, and on the machine
-   `certbot renew --dry-run` passes; the headers of the reply. Then all logs of the machine are
-   searched for the runner's address, also after a broken and a refused request: it is in none. And
-   after an answer of 900 KB to a slow reader, nginx's folders for temporary files are empty, and
-   were at every look during it.
+   hand, by `.github/workflows/varka-service-remote.yml` (`workflow_dispatch`, with the address and
+   the word of 3.5 as its inputs). GitHub offers such a button only for a file on the default
+   branch, so 895a2 is merged before the tests run. The log is public: the program reads the word
+   from the event's file, and masks it before anything is printed. It asks: one question; a second
+   one while the first runs; the 11th in a minute; the 5th connection with a whole header and a
+   body that does not end; the 9th that sends nothing; a header that comes byte by byte, a body
+   that does, and one without a length: each ends after 5 seconds; the same over IPv6, if the
+   runner has it; a forged `X-Real-IP`; a foreign `Origin`; a broken start of https; a scan of the
+   machine's ports, IPv4 and IPv6, where 443 and 80 answer and no other; port 80 gives nothing but
+   a challenge; the days left of the certificate, and on the machine `certbot renew --dry-run`
+   passes; the headers of the reply. Then all logs of the machine are searched for the runner's
+   address, also after a broken and a refused request: it is in none. And after an answer of 900 KB
+   to a slow reader, nginx's folders for temporary files are empty, and were at every look during
+   it.
 3. **The caps, with a low value.** The requests of a day at 5: the sixth is refused, and the page
    says "off until tomorrow". The quota of traffic at 10 MB: ports 443 and 80 fall silent, over
    IPv6 too, the page reads "off", the person can still log in, and after a restart of the machine
@@ -182,9 +192,14 @@ opening the front runs with `--invite` (3.5).
    times the sandbox is gone within 30 seconds (`VARKA-894.md` 5.1).
 6. **After a restart of the machine** all services are back without a hand, and a service that was
    off by `--off` stays off. With the date of the last update set back by four days, it goes off,
-   and stays off after one more restart. No container of ours is left from before.
+   and stays off after one more restart. The same with the day of the images' build, and then the
+   day on which a newer base was first seen, each set back by 15 days. No container of ours is left
+   from before.
 7. **Load**: `load_test.py` of `VARKA-894.md` 5.4, on the machine, through the proxy's door to the
-   front.
+   front, with `--invite <word>`. *Without the word the front says "off" to each question, and the
+   test would pass over a service that did nothing*: so it fails if no answer is `ok`. The same
+   holds for every question of points 2 to 6: the page that asks is `invited.html`, and each
+   program takes the word.
 8. **Who reaches what**: as the user of the front and of nginx, `169.254.169.254` gives nothing;
    the journal's setting reads 30 days; the firewall's rules are all there after Docker was
    restarted.
@@ -260,6 +275,8 @@ No kernel, no op count.
 | `SERVICE/RUNBOOK.md`, `SERVICE/deploy/`: the proxy, the firewall with its quota, the updates, `stale.sh` | a1 | 3.2, 3.6 |
 | `SERVICE/build_image.sh` | a1 | 3.2 |
 | `SERVICE/remote_test.py` | a2; the word and `--daily` b | 3.3, 3.5 |
+| `.github/workflows/varka-service-remote.yml` | a2 | 3.3, point 2: started by hand |
+| `SERVICE/load_test.py`: `--invite <word>` | b | 3.3, point 7 |
 | `SERVICE/front.py`, `dev/varka_book_play.py`, `dev/varka_book.py`, `BOOK/style/typed.js` and their tests | b | 3.5 |
 | section 9 of this file | c | results, without names and addresses |
 | `.github/workflows/varka-service-daily.yml` | d | 3.6 |
@@ -312,8 +329,8 @@ questions; the counts of the week; the traffic of the week, and what it makes in
 
 ## 8. Sequencing
 
-Row 895 waits for 894d, and for the owner's seven choices, and its parts b and d for 888, so that
-the book is public first.
+Row 895 waits for 894d and for the owner's choices 1 to 6, its part d for the seventh, and its
+parts b and d for 888, so that the book is public first.
 
 **Check again before you start:** (1) the owner's answers, in writing; (2) what 894d's review left
 open, and the five sentences on what stays unproven; (3) the second wall, and that it runs on this
@@ -325,9 +342,9 @@ the machine's `nft`.
 
 | part | title and branch | size, counted lines |
 | :--- | :--- | ---: |
-| a1 | `[VARKA-895] Describe the service's machine as text`; `varka-895a1-deploy`, from `master` | 640 |
-| a2 | `[VARKA-895] Test the service's machine from outside`; `varka-895a2-remote`, from `master` after 895a1 merged | 380 |
-| b | `[VARKA-895] Give invited readers a page that asks the service`; `varka-895b-invited`, from `master` after 895a2 merged | 290 |
+| a1 | `[VARKA-895] Describe the service's machine as text`; `varka-895a1-deploy`, from `master` | 660 |
+| a2 | `[VARKA-895] Test the service's machine from outside`; `varka-895a2-remote`, from `master` after 895a1 merged | 410 |
+| b | `[VARKA-895] Give invited readers a page that asks the service`; `varka-895b-invited`, from `master` after 895a2 merged | 310 |
 | c | `[VARKA-895] Plan: results of the service's tests and its invited week`; `varka-895c-results`, from `master` after 895b merged | 100 |
 | d | `[VARKA-895] Let visitors type any expression into the public book`; `varka-895d-open`, from `master` after 895c merged | 70 |
 
@@ -342,7 +359,8 @@ Not started.
 
 ## 10. Questions for the owner: the seven choices of `PLAN.md` 2.8, and one more
 
-Needed before 895a1. The offers of 894d come with them. Question 8 is answered; the seven are open.
+Needed before 895a1, but for the seventh, which is needed before 895d. The offers of 894d come with
+them. Question 8 is answered; the seven are open.
 
 1. **Which provider, and in whose name?** (a) *The cheaper of 894d's two machines at a fixed price
    that runs the second wall; the account is yours or your organisation's.* Recommended. (b) A

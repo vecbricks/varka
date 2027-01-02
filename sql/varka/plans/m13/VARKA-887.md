@@ -192,8 +192,8 @@ Not started.
    not have written Spark SQL for work.
 2. **Whose key pays for the questions to the model, and how much may it spend?** Needed before
    887b: 80 questions and their marking. (a) *A key that you make for this alone, with a limit set
-   at the provider, and that you delete afterwards.* Recommended: a mistake costs the limit at
-   most. The script's first five questions give the cost of the whole, and the lead tells you
-   before the rest. (b) A key that you have already: nothing to set up, but its limit is not for
-   this. (c) No key: fresh agents of this project answer. Free, but they know Varka before they
-   read, and G7 would not be shown.
+   at the provider, and that you delete when row 888 has used it for the post (`VARKA-888.md` 5,
+   point 3).* Recommended: a mistake costs the limit at most. The script's first five questions
+   give the cost of the whole, and the lead tells you before the rest. (b) A key that you have
+   already: nothing to set up, but its limit is not for this. (c) No key: fresh agents of this
+   project answer. Free, but they know Varka before they read, and G7 would not be shown.
