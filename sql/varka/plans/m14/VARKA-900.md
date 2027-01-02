@@ -52,9 +52,9 @@ section 9 says why not.
    `TIME(p)` takes `p` from 0 to 9, 6 by default (`TimeType.scala`).
 8. **`TRY_CAST` is the cast without ANSI** for these types (`canUseLegacyCastForTryCast`,
    `Cast.scala:2182`), so one function each serves the patch.
-9. **The arithmetic was tried in Python**, 400,000 texts each for a time and for a date with a time,
+9. **The arithmetic was tried in Python**, 300,000 texts each for a time and for a date with a time,
    half of them with bytes changed, a quarter of the second with a `Z` and a quarter with `+00:00`:
-   0 differences, 198,555 and 186,304 accepted. Faults planted in it were found
+   0 differences, 148,817 and 139,484 accepted. Faults planted in it were found
    (`results/VARKA-900-number-text-check.txt`, made by the script beside it).
 10. **The library** has the layout with seconds in its experiment alone (`ParseForms`, `time` true).
     It has no fraction and no time without a date.
@@ -139,9 +139,10 @@ gets an `int precision` for `TIME(p)`. All three are `TEXT_LONG`.
 long parse(long words, long lengths, long out, long utc);
 ```
 
-Every other parser writes 0 there. `TextColumn.fill` moves those values from `out` to `instant` and
-sets their bits in the validity of `instant`; for a target that is no instant it gives 0 as the
-address.
+Every other parser writes 0 there. **Part a changes the interface**, and with it all that use it:
+`DateTextLanes`, the stand-in `PlainDateLanes`, and the call in `TextColumn`, which gives 0 until
+part b. In part b `TextColumn.fill` moves those values from `out` to `instant` and sets their bits
+in the validity of `instant`; for a target that is no instant it gives 0 as the address.
 
 **How many words**: `TextLanes.words()` of row 898 is one number a parser, and the load runs before
 the parse. It becomes `words(int longest)`, asked for each block with the length of its longest
@@ -210,7 +211,9 @@ the kernel of the cast from `TIMESTAMP_NTZ`. Kernels without a text keep their b
 | library: `L/DateTimeText.java`, `L/VChrono.java`, `L/LocalDateTimeVector.java`, `L/Faults.java` | 3.2 | L1, L2 |
 | library: tests `DateTimeTextTest`, the sweep and `Fuzz`; `dev/mutants.txt`; `src/jmh` `ParseBenchmark`, `bench/results` | sections 5, 6 | L1, L2 |
 | `CG/varka/TimestampTextLanes.java`, `TimeTextLanes.java`, `TextLanes.java`, `TextPatches.java`, `VarkaTextCast.java` | 3.3 | a |
+| `CG/varka/DateTextLanes.java`, `TextColumn.java`; in the tests `PlainDateLanes.java` | the fourth address and `words(int)` of 3.3 | a |
 | `CG/varka/TextColumn.java`, `EJ/VarkaEvaluatorBase.java`, `EJ/varka/VarkaKernelRunner.java`, `VarkaBatchRanges.java`, `CG/varka/VarkaOperandRange.java`, `VarkaDerivedKind.java`, `CG/VarkaTextCompiler.java` | 3.3, the zone | b |
+| `sql/catalyst/src/test/java/.../codegen/varka/VarkaTextNeighboursSuite.java`, which 909b made | `TIMESTAMP_NTZ` and `TIME` in a, `TIMESTAMP` in b (`VARKA-909.md` 3.2), 10 lines each | a, b |
 | `sql/varka/proofs/time_text.smt2` and its line in the README there | section 5 | a |
 | `sql/core` tests: sections of `VarkaTextCastBenchmark`, results, the constants a width | section 6 | c |
 
@@ -337,8 +340,8 @@ L1 and L2 in the library after 899's L2; 900a after 899a and L2; 900b after 900a
 | :--- | :--- | ---: |
 | L1 | `[VECHRONO-<issue>] Read a date with a time from text, one at a time`: the plain forms, the fraction, the two endings, the upper level, tests, faults | 560 |
 | L2 | `[VECHRONO-<issue>] Read eight timestamps at once`: the vector methods, sweep, mutants, benchmark and results | 500 |
-| 900a | `[VARKA-900] Cast text to local timestamps and times in a kernel`, branch `varka-900a-ntz-and-time`: 320 of code, 380 of tests, 50 of the proof | 750 |
-| 900b | `[VARKA-900] Cast text to timestamps in the session's zone`, branch `varka-900b-session-zone`: 310 of code, 400 of tests | 710 |
+| 900a | `[VARKA-900] Cast text to local timestamps and times in a kernel`, branch `varka-900a-ntz-and-time`: 320 of code, 390 of tests, 50 of the proof | 760 |
+| 900b | `[VARKA-900] Cast text to timestamps in the session's zone`, branch `varka-900b-session-zone`: 310 of code, 410 of tests | 720 |
 | 900c | `[VARKA-900] Choose how each machine reads timestamps`, branch `varka-900c-forms`: the sections, the runs, the constants, section 9 | 250 |
 
 The `Z` is about 150 of these lines: 60 in the library, 20 in 900a, 70 in 900b. `+00:00` adds 70.

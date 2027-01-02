@@ -191,12 +191,12 @@ A counter in a test hook says so; Velox once made them again for each batch (its
 
 **The patch** calls `formatter.parse` or `parseWithoutTimeZone` of the formatter that Spark's
 expression would make, one a task. **Where a bad text gives null, an exception is the cost**: Velox
-took 59 s on texts that all fail, and 59 ms after it stopped throwing (`fd7678d9a`). So for those
-functions, after the first text of a batch that failed, the patch first asks the JDK's
-`parseUnresolved` with a position. Null, or a position before the end, is a null with no exception.
-For every other text Spark's `parse` is called as before, and only its value is used. Spark asks the
-same question in `parseOptional` (`TimestampFormatter.scala:301-308`). What it does with an
-exception:
+records 12.4 s before and 59 ms after it stopped throwing, for texts that all fail (`fd7678d9a`, CPU
+not stated). So for those functions, after the first text of a batch that failed, the patch first
+asks the JDK's `parseUnresolved` with a position. Null, or a position before the end, is a null with
+no exception. For every other text Spark's `parse` is called as before, and only its value is used.
+Spark asks the same question in `parseOptional` (`TimestampFormatter.scala:301-308`). What it does
+with an exception:
 
 | function | `DateTimeException`, `ParseException` | any other that is not fatal |
 | :--- | :--- | :--- |
@@ -226,6 +226,7 @@ No emitted node is new, and no recorded kernel moves.
 | `CG/varka/TextPattern.java`, `PatternTextLanes.java`, `TextLanes.java`, `TextPatches.java`, `VarkaTextCast.java` | 3.3, 3.5 | a |
 | `CG/VarkaTextCompiler.java` | `GetTimestamp` in a, `UnixTime` and `Invoke` in b | a, b |
 | in the folder `varka` of `sql/core`: `VarkaKernelRunner.java`, `VarkaFallbackAccounting.java` | the status of 3.5 | a |
+| `sql/catalyst/src/test/java/.../codegen/varka/VarkaTextNeighboursSuite.java`, which 909b made | one target a function, with its pattern (`VARKA-909.md` 3.2), 10 lines each | a, b |
 | `sql/varka/proofs/pattern_text.smt2` and its line in the README there | section 5 | a |
 | `sql/core` tests: sections of `VarkaTextCastBenchmark`, results, the constants a width | section 6 | c |
 
@@ -349,8 +350,8 @@ L1 and L2 after row 900's L2, whose clock and fraction they use. 904a after 900b
 | :--- | :--- | ---: |
 | L1 | `[VECHRONO-<issue>] Read texts by a pattern, one at a time`: the class, its constants, the plain form, tests, faults | 550 |
 | L2 | `[VECHRONO-<issue>] Read 64 texts by a pattern at once`: the passes, the upper level, mutants, benchmark and results | 400 |
-| 904a | `[VARKA-904] Run to_date and to_timestamp with a pattern in a kernel`, branch `varka-904a-patterns`: 430 of code, 470 of tests, 50 of the proof | 950 |
-| 904b | `[VARKA-904] Run to_time and the Unix functions with a pattern in a kernel`, branch `varka-904b-time-and-unix`: 90 of code, 180 of tests | 270 |
+| 904a | `[VARKA-904] Run to_date and to_timestamp with a pattern in a kernel`, branch `varka-904a-patterns`: 430 of code, 480 of tests, 50 of the proof | 960 |
+| 904b | `[VARKA-904] Run to_time and the Unix functions with a pattern in a kernel`, branch `varka-904b-time-and-unix`: 90 of code, 190 of tests | 280 |
 | 904c | `[VARKA-904] Choose how each machine reads by a pattern`, branch `varka-904c-forms`: the sections, the runs, the constants, section 9 | 250 |
 
 Commands: `build/sbt 'catalyst/testOnly *TextLanes*'`, then `build/sbt 'sql/testOnly

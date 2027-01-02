@@ -41,19 +41,26 @@ why not.
    and has no check.
 6. **The library**: no decimal and no class for the pair of a number and its scale.
 7. **The arithmetic was tried in Python**, for `DECIMAL(18,18)`, `(18,0)`, `(12,2)` and `(18,9)`,
-   200,000 texts each, half of them with bytes changed, and as many again that are rounded, often at
-   the middle or one unit beside it: 0 differences. Rounding past `2^53` and a bound tested before
-   the rounding were planted, and found. With the bound taken out, the check that a product is below
-   `10^18` fails (`results/VARKA-900-number-text-check.txt`).
+   150,000 texts each, half of them with bytes changed, as many with zeros in front, and as many
+   again that are rounded, often at the middle or one unit beside it: 0 differences. Rounding past
+   `2^53` and a bound tested before the rounding were planted, and found. With the bound taken out,
+   the check that a product is below `10^18` fails (`results/VARKA-900-number-text-check.txt`).
+
+8. **What Spark writes.** Under ANSI a decimal is written in plain digits. Without ANSI it is
+   `BigDecimal.toString` (`Cast.scala:1362`, `ToStringBase.scala:374-378`), which has an exponent
+   for a number below `10^-6`: `1E-8`, and `0E-8` for a zero of scale 8. Those texts are odd. From
+   the Javadoc, and to be seen once in a test.
 
 ## 3. The design
 
 ### 3.1 What is accepted
 
-A sign or none, digits with at most one point anywhere among them or beside them, 1 to 18 digits in
-all, so up to 20 bytes: `75`, `-75.25`, `+7`, `.5`, `5.`. Then, for the type: a number that fits
-**after** the digits behind the `s`-th are rounded away, half up. A text that is rounded must have
-`u + 5 * 10^(k-1) < 2^53` (3.2), which is so for up to 15 digits. No exponent and no spaces.
+A sign or none, one or more digits with at most one point anywhere among them or beside them, in at
+most 24 bytes, whose digits without the point are a number below `10^18`: `75`, `-75.25`, `+7`,
+`.5`, `5.`. **Zeros in front do not count**, as in row 901: each `DECIMAL(18,18)` that Spark writes
+has 19 digits, as `0.123456789012345678`. Then, for the type: a number that fits **after** the
+digits behind the `s`-th are rounded away, half up. A text that is rounded must have `u + 5 *
+10^(k-1) < 2^53` (3.2), which is so for up to 15 digits. No exponent and no spaces.
 
 `PLAN.md` 3.4 counts the digits before the point without zeros in front. The bound of 3.2 gives the
 same without counting.
@@ -77,19 +84,26 @@ A second point is a byte that is no digit, and row 901's test reports it. What i
 number `u`, below `10^18`.
 
 **Rounding, where `f > s`.** With `k = f - s` the value is `floor((u + 5 * 10^(k-1)) / 10^k)`, and
-then it must be below `10^p`: `99.995` as `DECIMAL(4, 2)` is 100 and does not fit. Under `2^53`
-this is **one division of doubles, cut to a whole number**, and exact: both operands are exact, and
-a quotient that is no whole number lies at least `1 / 10^k` below the next one, which is more than
-half a step of a double there. From `2^53` on the row is odd. The step is left out of a block where
-no row has `f > s`.
+then it must be below `10^p`: `99.995` as `DECIMAL(4, 2)` is 100 and does not fit. Under `2^53` this
+is **one division of doubles, cut to a whole number**, and exact: both operands are exact, and a
+quotient that is no whole number lies at least `1 / 10^k` below the next one, which is more than
+half a step of a double there. From `2^53` on the row is odd, so `k` is at most 16. So for these
+rows too there is a bound on `u` that the type and `f` fix, `2^53 - 5 * 10^(k-1)`, and it is 0 where
+`k` is over 16. The step is left out of a block where no row has `f > s`.
 
 **Where `f <= s`, the bound comes before the product.** The row is taken if `u < 10^(p - s + f)`.
 The power comes from a table by `f`, whose entries the type fixes. Then `u * 10^(s - f)` is below
 `10^p`, which is at most `10^18`, and cannot overflow. In a row that is not taken the product may
 wrap, and nobody reads it.
 
-**Two tables of 19 longs**, the bound and the factor, by the row's `f`. Most columns have one scale
-(`CAST(m AS STRING)` writes all `s` digits), so there are two forms:
+**Two tables of 32 longs**, by the row's `f`. The first has the bound, `10^(p - s + f)` up to `f =
+s` and the bound of the rounding behind it. The second has the factor, `10^(s - f)` and then the
+divisor `10^k`, whose half is what the rounding adds. Since zeros in front are not counted, `f` goes
+up to 23: a point and 23 digits. **The index is `f & 31`**, so a lane whose text was refused, with
+any `f`, reads inside the table too. The entries from 24 on, and those with `k` over 16, have the
+bound 0 and the factor 1: no `u` is below 0, so such a row is odd. A zero with 23 places as
+`DECIMAL(10, 2)` is one, and Spark's function gives its 0. Most columns have one scale (`CAST(m AS
+STRING)` writes all `s` digits), so there are two forms:
 
 - `GATHER`: both by a gather, or by two loads a lane where the gather does not pay;
   `CG/varka/VarkaTableLookup.java` has the rule for that, from measurements;
@@ -146,6 +160,7 @@ No emitted node is new. A cast that feeds decimal arithmetic saves that kernel t
 |---|---|---|
 | library: `LN/DecimalText.java`, `LN/VNumbers.java`, `README.md`, `CHANGELOG.md`; `DecimalTextTest`, faults, `dev/mutants.txt`; `src/jmh` `ParseNumberBenchmark`, `bench/results` | 3.3 | L |
 | `CG/varka/DecimalTextLanes.java`, `TextLanes.java`, `TextPatches.java`, `VarkaTextCast.java`, `CG/VarkaTextCompiler.java`, `CG/VarkaDecimalCompiler.java` | 3.4 | a |
+| `sql/catalyst/src/test/java/.../codegen/varka/VarkaTextNeighboursSuite.java`, which 909b made | the target `DECIMAL` and its real texts (`VARKA-909.md` 3.2), 10 lines | a |
 | `sql/varka/proofs/decimal_text.smt2` and its line in the README there | section 5 | a |
 | `sql/core` tests: sections of `VarkaTextCastBenchmark`, results, the constants a width | section 6 | b |
 
@@ -164,7 +179,10 @@ In the library, against `BigDecimal`:
 - **`parseDecimal`** for every type up to 18 digits: the largest number that fits, one more, one to
   six digits more after the point, at the middle and one unit on each side; `0.005`, `-0.005`,
   `0.0049999`, `99.995`, `1.50` at scale 1; 15, 16 and 17 digits that are rounded; and `'18'` as
-  `(18,18)`.
+  `(18,18)`; 18 digits behind `0.` and `-0.`; each `f` from 19 to 23, with `u` of 0, 1, 15 and 16
+  digits, for a scale of 0, 2, 7, 9 and 18, *which fails if a table ends at 19 or `k` of 17 is
+  rounded*; `0000.0000`; two points at each pair of places, `-1.-2`, `-1-2`, `123456/7`; a byte
+  `0xAE`, a point with its top bit set.
 - **Planted faults**: the bound left out, `f` off by one, `k` off by one, the bound before the
   rounding, the second point taken.
 
@@ -173,18 +191,19 @@ In Varka:
 - **`DecimalTextLanesSuite`** (a; twin at 128 bits): against `Decimal.fromString` and
   `changePrecision`, for the types of section 2 and ten drawn ones, with the share of accepted rows
   that was drawn. Both forms of 3.2, and blocks
-  with one scale, two, and nineteen.
+  with one scale, two, and twenty-four; and lengths of 0, 25 and 255, whose index is cut.
 - **Rows of `VarkaNumberFromTextSuite`** (a): the three modes; `'1.005'` as `DECIMAL(10, 2)`, *which
   fails if a text that is rounded is marked or made null*; both errors of item 3 whole; the trap;
-  `'1e2'`; `'0e39'` and `'1e-2147483647'`, which are 0 in Spark since October 2026 and hold the
-  patch to Spark's two calls; and the cast under `+`, `*` and a comparison with a decimal column, as
-  an output, and with `max` and `sum` over a subquery. Each query has its Varka node and the count
-  of batches that went back.
+  `'1e2'`, `'1d'` which is an error here and a value as a `DOUBLE`, `'1E-8'`; `'0e39'` and
+  `'1e-2147483647'`, which are 0 in Spark since October 2026 and hold the patch to Spark's two
+  calls; and the cast under `+`, `*` and a comparison with a decimal column, as an output, and with
+  `max` and `sum` over a subquery. Each query has its Varka node and the count of batches that went
+  back.
 - **The proof**, `decimal_text.smt2`: for each place of the point, the closed text has the same
   digits in the same order; and with `u < 10^(p-s+f)` the product is below `10^18` for all 189 pairs
-  of `p` and `s` and each `f`; and, by `fp_round.smt2`'s way, that the quotient cut to a whole
-  number is the whole quotient for each `k`. *Planted fault*: the bound with `p` in place of `p -
-  s`.
+  of `p` and `s` and each `f` up to `s`; and, by `fp_round.smt2`'s way, that the quotient cut to a
+  whole number is the whole quotient for each `k`. *Planted fault*: the bound with `p` in place of
+  `p - s`.
 
 ## 6. The measurement
 
@@ -216,10 +235,13 @@ first section loses under 0.03 by it.
    `ONE_SCALE`; with `GATHER` up to 1.8 times.
 2. At 512 bits the query "is faster" by more than for integers, since Spark makes a string, a
    `BigDecimal` and a `Decimal` for each row.
-3. The rounding costs 1 to 3 ns a row at 512 bits, and more at 256, where a long becomes a double by
+3. The section of 18 digits gains the most: the JDK's `BigDecimal` alone takes 15 ns for a short
+   text and 95 for 17 digits (FastDoubleParser's benchmark, JDK 19, Intel i7-8700B). If a run has no
+   such section, this is not judged.
+4. The rounding costs 1 to 3 ns a row at 512 bits, and more at 256, where a long becomes a double by
    several steps. Row 903 needs the same step.
-4. At 256 bits `LANES` and `WORDS` are within 1.2 times; at 128 `WORDS` is chosen.
-5. 100% odd rows do not "lose". The patch makes the same objects as the row path.
+5. At 256 bits `LANES` and `WORDS` are within 1.2 times; at 128 `WORDS` is chosen.
+6. 100% odd rows do not "lose". The patch makes the same objects as the row path.
 
 ## 7. Risks
 
@@ -247,7 +269,7 @@ L after row 901's L2; 902a after 901a and L; 902b last.
 | part | title | lines |
 | :--- | :--- | ---: |
 | L | `[VECHRONO-<issue>] Read decimals of up to 18 digits from text`: both forms, the rounding, tests, faults, benchmark and results | 620 |
-| 902a | `[VARKA-902] Cast text to decimals in a kernel`, branch `varka-902a-decimals`: 250 of code, 360 of tests, 60 of the proof | 670 |
+| 902a | `[VARKA-902] Cast text to decimals in a kernel`, branch `varka-902a-decimals`: 250 of code, 370 of tests, 60 of the proof | 680 |
 | 902b | `[VARKA-902] Choose how each machine reads decimals`, branch `varka-902b-forms`: the sections, the runs, the constants, section 9 | 250 |
 
 Commands: `build/sbt 'catalyst/testOnly *TextLanes*'`, then `build/sbt 'sql/testOnly

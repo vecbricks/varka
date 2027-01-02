@@ -189,7 +189,7 @@ def want_datetime(text):
 def digits(text, point):
     """(negative, digits as a number, digits after the point), or None for a text not taken."""
     n = len(text)
-    if n == 0 or n > 20:
+    if n == 0 or n > 24:
         return None
     w = words(text, 3)
     first = w[0] & 0xFF
@@ -210,7 +210,7 @@ def digits(text, point):
             after = [(w[i] >> 8 | (w[i + 1] << 56 if i < 2 else 0)) & M for i in range(3)]
             w = [(w[i] & low[i]) | (after[i] & ~low[i] & M) for i in range(3)]
             n -= 1
-    if n - signed < 1 or n - signed > 18:
+    if n - signed < 1:
         return None
     for i in range(3):
         k = min(max(n - 8 * i, 0), 8)
@@ -227,7 +227,10 @@ def digits(text, point):
         (w[1] << b | w[0] >> 1 >> 63 - b) & M,
         (w[2] << b | w[1] >> 1 >> 63 - b) & M,
     ]
-    return first == 0x2D, (eight(w[0]) * 10**8 + eight(w[1])) * 10**8 + eight(w[2]), scale
+    h = eight(w[0])
+    if h >= 100:  # the value has more than 18 digits; zeros in front are not counted
+        return None
+    return first == 0x2D, (h * 10**8 + eight(w[1])) * 10**8 + eight(w[2]), scale
 
 
 def integer_of(text):
@@ -236,7 +239,8 @@ def integer_of(text):
 
 
 def want_integer(text):
-    return int(text) if re.fullmatch(rb"[+-]?[0-9]{1,18}", text) else None
+    m = len(text) <= 24 and re.fullmatch(rb"[+-]?0*[0-9]{1,18}", text)
+    return int(text) if m else None
 
 
 NUMBER = re.compile(rb"[+-]?([0-9]*)(?:\.([0-9]*))?")
@@ -244,7 +248,10 @@ NUMBER = re.compile(rb"[+-]?([0-9]*)(?:\.([0-9]*))?")
 
 def want_number(text):
     m = NUMBER.fullmatch(text)
-    return m if m and 1 <= len(m[1]) + len(m[2] or b"") <= 18 else None
+    if not m or len(text) > 24:
+        return None
+    d = m[1] + (m[2] or b"")
+    return m if d and int(d) < 10**18 else None
 
 
 def decimal_of(text, p, s):
@@ -303,15 +310,29 @@ def unbits(b):
 
 
 def narrow(x):
-    return struct.unpack("<I", struct.pack("<f", x))[0]
+    """The bits of (float) x; Java gives infinity where Python raises."""
+    try:
+        return struct.unpack("<I", struct.pack("<f", x))[0]
+    except OverflowError:
+        counts["infinity"] += 1
+        return 0x7F800000
 
 
-TABLE = [None] + [-(-(1 << 127 + (5**s - 1).bit_length()) // 5**s) for s in range(1, 19)]
-counts = {"second": 0, "tie": 0, "sticky": 0, "long": 0}
+TABLE = [None] + [-(-(1 << 127 + (5**s - 1).bit_length()) // 5**s) for s in range(1, 23)]
+counts = {
+    "second": 0,
+    "tie": 0,
+    "sticky": 0,
+    "long": 0,
+    "zeros": 0,
+    "up": 0,
+    "up tie": 0,
+    "infinity": 0,
+}
 
 
 def exact(d, s, odd):
-    """RN(d / 10^s), or that value rounded to odd, for 0 < d < 10^18 and 1 <= s <= 18."""
+    """RN(d / 10^s), or that value rounded to odd, for 0 < d < 10^18 and 1 <= s <= 22."""
     lz = 64 - d.bit_length()
     w = d << lz
     hi_t, lo_t = TABLE[s] >> 64, TABLE[s] & M
@@ -335,6 +356,70 @@ def exact(d, s, odd):
         if m == 1 << 53:
             m, p = m >> 1, p + 1
     return unbits(m & (1 << 52) - 1 | p + 1023 << 52)
+
+
+def exact_up(d, p, odd):
+    """RN(d * 10^p), or that value to odd, for 1 <= p <= 22: 5^p fits a word, so nothing is lost."""
+    counts["up"] += 1
+    five = 5**p
+    lz, lf = 64 - d.bit_length(), 64 - five.bit_length()
+    z = (d << lz) * (five << lf)
+    hi, lo = z >> 64, z & M
+    b = hi >> 63
+    m = hi >> b + 9  # 54 bits, the last one below the double's
+    rest = hi & (1 << b + 9) - 1 | lo
+    e = p - lz - lf + 64 + b + 9
+    if odd:
+        m = m >> 1 | (1 if m & 1 or rest else 0)
+    else:
+        if rest == 0 and m & 3 == 1:
+            counts["up tie"] += 1
+            m -= 1
+        m = m + (m & 1) >> 1
+        if m == 1 << 53:
+            m, e = m >> 1, e + 1
+    return unbits(m & (1 << 52) - 1 | e + 1 + 52 + 1023 << 52)
+
+
+def product(d, p, odd):
+    """RN(d * 10^p), or to odd, for d <= 2^53 and p <= 22: one product of two exact doubles."""
+    q = float(d) * float(10**p)
+    if odd and d:
+        r = d * 10**p - int(q)  # fma(d, 10^p, -q), which is exact
+        if r != 0 and bits(q) & 1 == 0:
+            q = unbits(bits(q) + (1 if r > 0 else -1))
+    return q
+
+
+def split(text):
+    """903d: the length before an e or E, and the exponent; None where that part is not taken."""
+    n = len(text)
+    if n > 24:
+        return None
+    w = words(text, 3)
+    at, found = 0, False
+    for x in w:
+        y = (x | 0x20 * ONES) ^ 0x65 * ONES
+        hit = ~(((y & ~HIGH & M) + 0x7F * ONES) | y) & HIGH
+        if not found:
+            at += ((((hit & -hit) >> 7) - 1) & M).bit_count() // 8
+        found = found or hit != 0
+    if not found:
+        return n, 0
+    k, b = at + 1 >> 3, 8 * (at + 1 & 7)  # the bytes behind it, which may lie in two words
+    low, high = (w[k] if k < 3 else 0), (w[k + 1] if k < 2 else 0)
+    tail = (low >> b | high << 1 << 63 - b) & M
+    c = tail & 0xFF
+    signed = c in (0x2B, 0x2D)
+    tail = tail >> 8 if signed else tail
+    count = n - at - 1 - signed
+    if count not in (1, 2):
+        return None
+    tail = tail & 0xFFFF if count == 2 else (tail & 0xFF) << 8 | 0x30
+    if over(tail ^ 0x3030, 0x7676):
+        return None
+    e = (tail & 0x0F) * 10 + (tail >> 8 & 0x0F)
+    return at, -e if c == 0x2D else e
 
 
 def quotient(d, s, odd):
@@ -363,23 +448,31 @@ def long_to(d, size):
     return float(m + (rest > half or rest == half and m & 1) << drop)
 
 
-def floating_of(text, single):
-    """The steps of VARKA-903 3.1, for every type and every scale."""
-    t = digits(text, True)
+def floating_of(text, single, exponent=False):
+    """The steps of VARKA-903 3.1, and with 'exponent' those of its part d."""
+    cut = split(text) if exponent else (len(text), 0)
+    t = digits(text[: cut[0]], True) if cut else None
     if t is None:
         return None
     neg, d, s = t
+    p = cut[1] - s
+    if not -22 <= p <= 22:
+        return None
+    counts["zeros"] += s > 18
     if d <= 1 << 53:
-        v = quotient(d, s, single)
-    elif s == 0:
+        v = quotient(d, -p, single) if p <= 0 else product(d, p, single)
+    elif p == 0:
         v = long_to(d, 24 if single else 53)
     else:
-        v = exact(d, s, single)
+        v = exact(d, -p, single) if p < 0 else exact_up(d, p, single)
     return narrow(v) | neg << 31 if single else bits(v) | neg << 63
 
 
-def want_floating(text, single):
-    if not want_number(text):
+def want_floating(text, single, exponent=False):
+    m = re.fullmatch(rb"(.*?)(?:[eE]([+-]?[0-9]{1,2}))?", text, re.S) if exponent else None
+    body, e = (m[1], int(m[2] or 0)) if m else (text, 0)
+    n = want_number(body) if len(text) <= 24 else None
+    if not n or abs(e - len(n[2] or b"")) > 22:
         return None
     neg = text[:1] == b"-"
     if not single:
@@ -455,6 +548,42 @@ def a_number(r, point=True):
     return (r.choice(("", "", "-", "+")) + t).encode()
 
 
+def zeros_in_front(r):
+    """As Spark writes DECIMAL(18,18) and small doubles: up to 24 bytes, few of them counting."""
+    n = r.randrange(1, 20)
+    t = str(r.randrange(10 ** (n - 1), 10**n)).rjust(r.randrange(n, 25), "0")
+    i = r.choice((0, 1, 1, 1, r.randrange(len(t) + 1)))
+    return (r.choice(("", "", "-")) + t[:i] + "." * r.choice((0, 1, 1, 1)) + t[i:]).encode()
+
+
+def with_exponent(r):
+    """A double as Java writes it, a tie of a product, or any number with an exponent."""
+    kind = r.randrange(5)
+    if kind == 0:
+        x = repr(r.random() * 10.0 ** r.randrange(-12, 30))
+        d = Decimal(x)
+        t = str(d.as_tuple().digits[0]) + "." + ("".join(map(str, d.as_tuple().digits[1:])) or "0")
+        return f"{r.choice(('', '-'))}{t}E{d.adjusted()}".encode()
+    if kind == 1:  # the middle of two doubles or floats, or one beside it, as u * 10^p
+        size = r.choice((24, 53))
+        p = r.randrange(1, 5)
+        m = (2 * r.randrange(1 << size - 1, 1 << size) + 1) << r.randrange(0, 40)
+        five = 5**p
+        if m % five:
+            m *= five
+        u = m // five >> p if m % (1 << p) == 0 else m // five
+        u += r.choice((0, 0, -1, 1))
+        return f"{u}e{p}".encode()
+    if kind == 2:  # a number times a power, as near to the middle of two as it gets
+        size, top = r.choice(((24, 53), (53, 59)))
+        p = r.randrange(1, 23)
+        m = 2 * r.randrange(1 << size - 1, 1 << size) + 1
+        j = (10**p << top).bit_length() - size - 2
+        return f"{((m << j) + 10**p // 2) // 10**p + r.choice((0, 0, 1))}e{p}".encode()
+    mark = r.choice("eE") + r.choice(("", "+", "-")) + str(r.randrange(r.choice((10, 25, 101))))
+    return r.choice((a_number, zeros_in_front))(r) + mark.encode()
+
+
 def near_float_tie(r):
     """A decimal beside the middle of two floats, with 18 digits."""
     s = r.randrange(0, 18)
@@ -503,11 +632,20 @@ def main():
     bad += run("date, one or two digits", n, a_short_date, short_date, want_short_date)
     bad += booleans()
     bad += run("integer", n, lambda r: a_number(r, False), integer_of, want_integer)
+    bad += run("integer, zeros in front", n // 2, zeros_in_front, integer_of, want_integer)
     for p, s in ((18, 18), (18, 0), (12, 2), (18, 9)):
         bad += run(
             f"decimal({p},{s})",
             n // 2,
             a_number,
+            lambda t, p=p, s=s: decimal_of(t, p, s),
+            lambda t, p=p, s=s: want_decimal(t, p, s),
+        )
+    for p, s in ((18, 18), (18, 2)):
+        bad += run(
+            f"decimal({p},{s}), zeros",
+            n // 2,
+            zeros_in_front,
             lambda t, p=p, s=s: decimal_of(t, p, s),
             lambda t, p=p, s=s: want_decimal(t, p, s),
         )
@@ -520,7 +658,7 @@ def main():
             lambda t, p=p, s=s: want_decimal(t, p, s),
         )
     for single in (False, True):
-        for draw in (a_number, double_tie, near_float_tie):
+        for draw in (a_number, double_tie, near_float_tie, zeros_in_front):
             bad += run(
                 ("float" if single else "double") + ", " + draw.__name__,
                 n // 2,
@@ -528,7 +666,24 @@ def main():
                 lambda t, f=single: floating_of(t, f),
                 lambda t, f=single: want_floating(t, f),
             )
+        bad += run(
+            ("float" if single else "double") + ", with_exponent",
+            n // 2,
+            with_exponent,
+            lambda t, f=single: floating_of(t, f, True),
+            lambda t, f=single: want_floating(t, f, True),
+        )
     print("exact arm:", counts)
+    assert all(counts.values())
+    assert decimal_of(b"-0.123456789012345678", 18, 18) == -123456789012345678
+    assert integer_of(b"000000999999999999999999") == 10**18 - 1
+    assert integer_of(b"000001000000000000000000") is None
+    by_name = b"0.0032714205467505586 7317770170789331.0 1234567890123456.50 9007199254740991.9"
+    by_name = (by_name + b" 16777215.9 16777217 16777219").split()
+    for t in by_name:
+        for single in (False, True):
+            assert floating_of(t, single) == want_floating(t, single) is not None
+    print("right by name:", *(t.decode() for t in by_name))
     assert floating_of(b"1.00000005960464478", True) == 0x3F800001
     assert floating_of(b"576460786663161857", True) == narrow(float(2**59 + 2**36))
     assert decimal_of(b"18", 18, 18) is None

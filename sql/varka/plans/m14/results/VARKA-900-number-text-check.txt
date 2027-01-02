@@ -1,41 +1,45 @@
 # The arithmetic of the kernels of VARKA-900 to VARKA-903, checked in Python
-# Command: python3 results/VARKA-900-number-text-check.py 400000   (1 January 2027, fixed seed, 37 s)
+# Command: python3 results/VARKA-900-number-text-check.py 300000   (1 January 2027, fixed seed, 41 s)
 # 'accepted' counts the texts on the plan's list. A difference is another value than Python's own
 # datetime, int, Decimal or exactly rounded float, a listed text refused, or an unlisted one taken.
 # One text in 50 has 256 bytes more, so that a length cut to its low byte is seen.
 # It says nothing about vectors, Java or Spark.
-time                         texts 400000 accepted 198555 differences 0
-date with time               texts 400000 accepted 186304 differences 0
-date, one or two digits      texts 400000 accepted 247502 differences 0
+time                         texts 300000 accepted 148817 differences 0
+date with time               texts 300000 accepted 139484 differences 0
+date, one or two digits      texts 300000 accepted 185589 differences 0
 boolean                      texts 81252 accepted 106 differences 0
-integer                      texts 400000 accepted 266613 differences 0
-decimal(18,18)               texts 200000 accepted 16426 differences 0
-decimal(18,0)                texts 200000 accepted 122760 differences 0
-decimal(12,2)                texts 200000 accepted 102289 differences 0
-decimal(18,9)                texts 200000 accepted 98882 differences 0
-rounded to (18,0)            texts 200000 accepted 96520 differences 0
-rounded to (12,2)            texts 200000 accepted 107992 differences 0
-rounded to (4,2)             texts 200000 accepted 53074 differences 0
-rounded to (18,9)            texts 200000 accepted 144651 differences 0
-double, a_number             texts 200000 accepted 133856 differences 0
-double, double_tie           texts 200000 accepted 149848 differences 0
-double, near_float_tie       texts 200000 accepted 149453 differences 0
-float, a_number              texts 200000 accepted 133856 differences 0
-float, double_tie            texts 200000 accepted 149848 differences 0
-float, near_float_tie        texts 200000 accepted 149453 differences 0
-exact arm: {'second': 86758, 'tie': 13133, 'sticky': 112973, 'long': 114662}
+integer                      texts 300000 accepted 201124 differences 0
+integer, zeros in front      texts 150000 accepted 27701 differences 0
+decimal(18,18)               texts 150000 accepted 12357 differences 0
+decimal(18,0)                texts 150000 accepted 92246 differences 0
+decimal(12,2)                texts 150000 accepted 76780 differences 0
+decimal(18,9)                texts 150000 accepted 74305 differences 0
+decimal(18,18), zeros        texts 150000 accepted 55682 differences 0
+decimal(18,2), zeros         texts 150000 accepted 74172 differences 0
+rounded to (18,0)            texts 150000 accepted 72266 differences 0
+rounded to (12,2)            texts 150000 accepted 81153 differences 0
+rounded to (4,2)             texts 150000 accepted 39941 differences 0
+rounded to (18,9)            texts 150000 accepted 108452 differences 0
+double, a_number             texts 150000 accepted 101104 differences 0
+double, double_tie           texts 150000 accepted 112335 differences 0
+double, near_float_tie       texts 150000 accepted 112265 differences 0
+double, zeros_in_front       texts 150000 accepted 99670 differences 0
+double, with_exponent        texts 150000 accepted 79049 differences 0
+float, a_number              texts 150000 accepted 101104 differences 0
+float, double_tie            texts 150000 accepted 112335 differences 0
+float, near_float_tie        texts 150000 accepted 112265 differences 0
+float, zeros_in_front        texts 150000 accepted 99670 differences 0
+float, with_exponent         texts 150000 accepted 79049 differences 0
+exact arm: {'second': 65738, 'tie': 9781, 'sticky': 98882, 'long': 94514, 'zeros': 37654, 'up': 36930, 'up tie': 86, 'infinity': 1044}
+right by name: 0.0032714205467505586 7317770170789331.0 1234567890123456.50 9007199254740991.9 16777215.9 16777217 16777219
 
-# Planted faults, each on a copy of the script, 20,000 texts: the parts that found it
+# Planted faults, each on a copy of the script that was not kept, 20,000 texts: the parts that found it
 # tie's power-of-two test dropped        double, double_tie 2
-# tie step dropped                       double, a_number 2; double, double_tie 661
-# second product dropped                 double, double_tie 627; float, near_float_tie 63
+# second product dropped                 double, double_tie 627; double, zeros_in_front 1; float, near_float_tie 63
 # table of powers rounded down           double, double_tie 627; float, near_float_tie 63
-# quotient of a float to the nearest     float, near_float_tie 4
-# product of a float to the nearest      float, near_float_tie 192
 # long to float through a double         float, near_float_tie 100
 # decimal's bound dropped                the assertion that the product is below 10^18
-# byte after the point lost              14 parts, up to 7252
-# 19 digits taken                        integer 754; decimal(18,0) 9
+# byte after the point lost              20 parts, up to 7252
 # a second of 60 taken                   time 157; date with time 165
 # a point with no digit taken            time 25; date with time 10
 # length of a word in its low byte       boolean 16
@@ -43,10 +47,24 @@ exact arm: {'second': 86758, 'tie': 13133, 'sticky': 112973, 'long': 114662}
 # Z looked for one byte late             date with time 2396
 # fraction's length cut to a byte        time 190; date with time 102
 # length of a digit in its low byte      boolean 2
-# rounding cut and not half up           decimal(18,0) 1924; decimal(12,2) 1303; decimal(18,9) 279; rounded to (18,0) 3096; rounded to (12,2) 3431; rounded to (4,2) 1724; rounded to (18,9) 4505
-# rounding past 2^53                     decimal(18,0) 550; decimal(12,2) 338; decimal(18,9) 266; rounded to (18,0) 927; rounded to (12,2) 854; rounded to (4,2) 138; rounded to (18,9) 315
+# rounding cut and not half up           9 parts, up to 4505
+# rounding past 2^53                     10 parts, up to 1278
 # bound before the rounding              the assertion on 99.995 as DECIMAL(4, 2)
 # +00:00 one byte short                  date with time 16
 # +00:00 in one word alone               date with time 1580
 # day's 0 put for the month alone        date, one or two digits 3807
 # month of one digit, day of two         date, one or two digits 6328
+# 19 digits taken                        12 parts, up to 762
+# h below 10                             18 parts, up to 2330
+# scale up to 23                         no entry in the table
+# entry of f 18 for f over 18            6 parts, up to 293
+# product past 2^53                      double, with_exponent 445
+# product's tie to the odd one           double, with_exponent 5
+# product's rest lost                    double, with_exponent 11
+# float's product to the nearest         float, with_exponent 140
+# minus of the exponent lost             double, with_exponent 999; float, with_exponent 999
+# one digit of the exponent as tens      double, with_exponent 3066; float, with_exponent 3066
+# exponent across two words lost         double, with_exponent 153; float, with_exponent 153
+# tie step dropped                       double, a_number 2; double, double_tie 662; double, with_exponent 1
+# quotient of a float to the nearest     float, near_float_tie 4
+# exact arm of a float to the nearest    float, near_float_tie 192
