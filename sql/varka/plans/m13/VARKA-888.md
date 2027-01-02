@@ -82,7 +82,7 @@ By the list of `CONTRIBUTING.md`. What is special to this milestone:
 
 - **Item 159** of `m10/SCOPE.md`: steps 1 and 2 are done by 881 and 886, step 3 stands at row 895.
 - **The switch to specs first**: if the owner said yes in 892d, `ADDING_AN_EXPRESSION.md` starts
-  with the spec, and `m14/PLAN.md` says it for its rows.
+  with the spec, and the plan of milestone 14 says it for its rows.
 - **Three dates are handed over** to the next milestone's closing row, as they fall after this one:
   how often the interpreter had to follow the IR (`VARKA-890.md` section 7), how often `looked` was
   asked for (`VARKA-883.md` section 6), and whether anybody uses the service (`VARKA-895.md` 3.6).
