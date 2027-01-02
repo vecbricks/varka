@@ -45,10 +45,11 @@ same data in separate memory.
 
 ### 3.2 One table for a zone and a line
 
-`VarkaBatchArgs.layout` keeps one program a node, and under the table form gives the programs of
-one zone and one line, instants or local times, the same `first`. `argsLength` ends at the greatest
-end of a program and not at the last one's. The runner writes a table that two programs share once.
-It is built with the measurement, in a commit of its own that can be taken out by itself.
+`VarkaBatchArgs.layout` keeps one program a node, and under the table form gives the programs of one
+zone and one line, instants or local times, the same `first`. `argsLength` ends at the greatest end
+of a program and not at the last one's. The runner writes a table that two programs share once. It
+is built with the measurement, in a commit of its own that can be taken out by itself. **Taken out
+on 1 January 2027, by the rule of 6.1 (9.5).**
 
 ### 3.3 What is deliberately unchanged
 
@@ -103,4 +104,150 @@ The class, then 3.2, on one branch over `VARKA-691.md`'s; the runs; then the out
 
 ## 9. Outcome
 
-*To be written when the runs are in.*
+*Both runs of each width are read, 1 January 2027. The rules of 6.1 ask for two changes of code.
+Each node has its own table again (9.5). The store and the load are built behind an option that is
+off until its own run (9.4).*
+
+`VarkaZoneSharingBenchmark`, its files `VarkaZoneSharingBenchmark-jdk25-runner-*` in
+`sql/catalyst/benchmarks/`. Every row of every kernel was `java.time`'s.
+
+| bits | CPU, file | run | commit |
+| ---: | :--- | :--- | :--- |
+| 512 | EPYC 9V45, `epyc9v45` | 53116168122 | `7ce4e0dafcf` |
+| 512 | Xeon 6975P-C, `intel-r-xeon-r-6975p-c` | 53116998950 | `9defec16f0e` |
+| 256 | EPYC 9V45, `epyc9v45-256bit` | 53116176618 | `7ce4e0dafcf` |
+| 256 | EPYC 9V74, `epyc9v74` | 53117005653 | `9defec16f0e` |
+
+Between the two commits no emitter of a zone kernel changed. The EPYC 9V74 offered its JVM AVX2
+alone, so its run is of an AVX2 host and not of an AVX-512 one held to 256 bits. Its three fields
+take about six times the EPYC 9V45's time.
+
+### 9.1 The store and the load
+
+Three fields, nanoseconds a row, and the stored arm's median over the two groups', which the rule
+holds to 0.90 in every run:
+
+| form, bits, CPU | one group | two groups | stored | stored over two groups |
+| :--- | ---: | ---: | ---: | ---: |
+| two steps, 512, 9V45 | 1.07 | 1.28 | 1.28 | 0.996 |
+| two steps, 512, 6975P-C | 3.66 | 3.94 | 3.93 | 0.997 |
+| two steps, 256, 9V45 | 2.33 | 2.75 | 2.75 | 0.998 |
+| two steps, 256, 9V74 | 13.7 | 17.1 | 16.8 | 0.985 |
+| eight steps, 512, 9V45 | 1.44 | 2.03 | 1.62 | 0.798 |
+| eight steps, 512, 6975P-C | 3.68 | 4.04 | 3.95 | **0.978** |
+| eight steps, 256, 9V45 | 3.07 | 4.38 | 3.44 | 0.785 |
+| eight steps, 256, 9V74 | 15.2 | 20.2 | 18.4 | **0.911** |
+| the table, 512, 9V45 | 3.00 | 4.43 | 2.15 | 0.485 |
+| the table, 512, 6975P-C | 4.81 | 7.10 | 4.79 | 0.674 |
+| the table, 256, 9V45 | 5.22 | 8.37 | 4.18 | 0.499 |
+| the table, 256, 9V74 | 17.1 | 22.6 | 20.1 | 0.889 |
+
+- **Two steps: declined by name.** All four runs are over 0.90.
+- **Eight steps: declined by name.** The second runs do not repeat the first: 0.978 and 0.911. The
+  second is the case of section 7, risk 1: between 0.90 and 0.95, recorded, and still declined.
+- **The table: the store and the load are to be built**, by the rule. All four runs are under 0.90,
+  the last by a hundredth only. 9.4 is the code. By section 2 it serves only a projection too wide
+  for one group, over a batch with more than eight changes of its zone.
+- **The doubt of the first runs, now narrower.** That the stored arm beats even one group did not
+  repeat: 1.00 and 1.17 of its time. That two groups cost more over one than the conversion they
+  repeat did: 2.29 ns more on the Xeon, where one node alone takes 0.63, and 5.49 against 1.69 on
+  the EPYC 9V74. The rest is not the time of day, which the stored arm computes twice as well, and
+  these runs do not say what it is. So what 9.4 saves in a kernel of its own is measured before it
+  is on by default.
+
+### 9.2 One table for several nodes
+
+One zone's median over that of a zone each; the rule refuses 1.05 in any run:
+
+| nodes, span | 512, 9V45 | 512, 6975P-C | 256, 9V45 | 256, 9V74 |
+| :--- | ---: | ---: | ---: | ---: |
+| 2, ten years | 0.989 | 1.000 | 0.976 | 0.984 |
+| 4, ten years | 1.016 | **1.098** | 0.989 | 0.981 |
+| 2, 1900 to 2100 | 1.004 | 0.966 | 0.998 | 0.961 |
+| 4, 1900 to 2100 | 0.944 | 0.953 | 0.842 | 0.741 |
+
+**By the rule the tables are separate again**, which 9.5 says how to do. One case of sixteen is over
+the bound, and it is not noise within its run: the least of the shared arm's 512 stack depths, 2.42
+ns, is over the greatest of the other's, 2.27.
+
+**What the rule gives up, for whoever decides.** Separate tables cost 183712 bytes a node a task,
+and over 1900 to 2100 four nodes then take 19% and 35% more time at 256 bits. The one loss is odd as
+well: with a zone each, four nodes take 0.56 ns a node, less than the 0.63 of one node alone, and it
+is that arm which is fast. The rule was written before the runs and has no clause for this, so to
+keep the shared table is a new decision and not a reading.
+
+### 9.3 The predictions
+
+1. Two steps: holds. The store is level, 0.985 to 0.998.
+2. Eight steps and the table, under the two groups' but not under 0.90: **wrong** for the table, in
+   all four runs. For eight steps it is wrong on the EPYC 9V45 and holds on the two other CPUs.
+3. Ten years level: holds but for the 1.098. Four nodes over 1900 to 2100 a tenth better: holds at
+   256 bits, by 16% and 26%, and **wrong** at 512, by 6% and 5%.
+
+### 9.4 A store and a load of `ToLocal` under the table, built on 1 January 2027
+
+The option `materializeZoneLocal`, **off** until its own run is read. On, and with the table form
+(`VarkaZoneLowering.storesLocals`), a local time that two or more loop methods read is computed by
+the first of them, which stores it into the caller's scratch, and the others load it.
+
+**Why VARKA-198's own path did not serve as it stood.** It is keyed by a calendar node's date,
+moves six int vectors a region, and is off in a kernel that holds both lanes, such as `hour(ts),
+year(ts)`. What a zone node leaves is one vector of 64-bit lanes, the driving lane's width. So it
+has one plane of its own in the same scratch, after the prefixes' regions and before the strip's
+planes. A prefix is never stored beside it: a kernel with both has both lanes.
+
+**The scope** is `ToLocal`, the one node measured. `ToInstant` and `ToInstantKept` are left out by
+name, and the steps do not change by a byte.
+
+| place | what |
+| :--- | :--- |
+| `Analysis.planStoredLocals` | the local times that two or more groups reach, for each the group that computes it, its plane and its readers. Called before the early return on `mixed()` |
+| `Analysis.scratchPlanes`, `planeOf`, `stripBasePlane` | the one count of planes, which sizes the scratch and its segment |
+| `Analysis.maskedOnly`, `armChainsIn` | the two cases where a prefix needs care need it here: a local time that only a null test over a condition reaches, which no dense body lowers, and a guard under it with an arm in another group |
+| `Slots.skippedOperand`, `loadsLocal` | the walks that count uses, live words and fragments stop at a loaded local time, and visit its instant only for a validity word of its own. Such a node has no locals and asks for no index map |
+| `VarkaZoneLowering.emitToLocalTable` | the store after the add, the load in place of all of it, under the epilogue's mask in an epilogue |
+| `GroupOps.walk` in `VarkaLoopEmitter` | a local time of an earlier group weighs one operation, and its operand nothing |
+
+**Unlike the plan, `VarkaEmitCost` has no new feature.** Its table prices no zone node, so a group
+with one is judged by its weight and by the measured class, and a load needs no price before its
+conversion has one.
+
+**Tests.** `VarkaZoneLocalStoreSuite` gives each output a loop method and holds the kernel to the
+one that computes every local time again, at 2, 4 and 8 lanes, at every length and with nulls: two
+and three groups, two zones, a summed instant, a guarded one, two whose validity word is their own,
+a local time of a local time, a null test over a condition, and a scalar strip before and after.
+The values are held to the scalar lookup and, for four fields of both lanes, to `java.time`. It
+counts the calls a load saves, the outputs that join a group, and the bytes that do not move.
+
+**Faults to plant**, none run yet, as nothing is compiled on the laptop:
+
+| fault | caught by |
+| :--- | :--- |
+| `planeOf` without `stored.plane()`, so that two local times share one | "a loaded local time is the scalar lookup's" |
+| the epilogue's store without its mask | every length that ends inside a vector: the segment's bound throws at the last plane |
+| `stripBasePlane` without `storedLocals.size()` | "the planes of a scalar strip follow", by the size of the scratch |
+| `maskedOnly` without `storedLocals` | the shape under a null test, in a batch with no nulls |
+| `armChainsIn` without `storedLocals` | "an instant out of its guard declines", the two arms |
+| a loaded local time that never visits its instant | the two instants whose word is their own: the emission reads a word it never stored |
+
+**The measurement before the default:** `VarkaZoneSharingBenchmark` has the arm "one stored", the
+two methods with the option on. Two runs a width. It is on by default if its median is at most 0.90
+of the two groups' in every run, which is the rule of 6.1 over the code itself.
+
+### 9.5 A table for each node, built on 1 January 2027
+
+**The commit `3a3805386c7`, which 3.2 kept apart for this, is taken out**, over its five files.
+`layout` gives every program a place of its own, `argsLength` ends at the last one, and the runner
+writes each table once a task. The emitter is not touched: it reads `Program.first` as before.
+
+- **What moves:** the class of a kernel with two nodes over one zone and line, whose gathers read
+  other constants; and its arguments, longer by 183712 bytes for each such node.
+- **The tests.** `everyNodeHasItsOwnTable` holds the places of six nodes, five of them over two
+  tables, and fails if two share one. In `VarkaBatchArgRunnerSuite` a task over the same six writes
+  six tables and is held to `java.time`. To plant: give the second node the first's place, or write
+  one table too few; the first is caught by both, the second by the runner's.
+- **`VarkaZoneSharingBenchmark` is unchanged.** Its arm "one zone" now reads copies, so that the
+  next run must find the two arms level, and its ratio of four nodes over ten years shows whether
+  the 1.098 belonged to the shared table.
+
+To keep one table stays open as a new decision (9.2), and this commit can be reverted for it.

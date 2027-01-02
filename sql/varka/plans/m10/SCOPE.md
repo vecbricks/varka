@@ -492,6 +492,9 @@ in long lanes, and the existing days-from-civil. Its one open question is how a
 question this item has to answer for a fixed-width `CHAR(n)` compare. Whatever
 load this item settles on should be checked against that consumer before it is
 called done, so the string family gets one load path rather than two.
+*(1 January 2027: the design is in `m5/PLAN.md` item 8, and the cast is now rows B to D of
+`m14/PLAN.md`. The load is row 820's, `m10/VARKA-820.md` 3.1. Item 66's decision on a column of text
+as an output is row S there, and `date_format` of section 6 is row U.)*
 
 ### Item 4. Grouped aggregation
 
@@ -904,6 +907,8 @@ corpus audit below.
   and conversions, no derived cost), and each conversion an equality under a range condition in
   `proofs/nanos_representations.smt2`. No conversion node exists yet: row 699 adds one a
   conversion it builds.
+  *1 January 2027:* the conversions are row 878 of milestone 10, as trees of existing nodes
+  (`m9/VARKA-699.md` 3.5).
 * Keep analyses semilattice-shaped (make, join, modify), as `dayRange` is;
   add nullability and encoding facts in the same shape.
 * Keep the IR as immutable records with structural equality - they are
@@ -3345,7 +3350,7 @@ with its own argument, and the reason it left is the start of that argument.
 | 132 | Kernel time split from conversion time, and a pivot budget | 2.67 | one of the thirteen rows scoped on 16 September from this catalogue's own items 16 to 29; it returns to where it came from |
 | 133 | The frequency-licence probes | 2.68 | one of the thirteen rows scoped on 16 September from this catalogue's own items 16 to 29; it returns to where it came from |
 | 135 | The backward interval pass | 2.70 | one of the thirteen rows scoped on 16 September from this catalogue's own items 16 to 29; it returns to where it came from |
-| 136 | The preimage rewrite | 2.71 | one of the thirteen rows scoped on 16 September from this catalogue's own items 16 to 29; it returns to where it came from |
+| 136 | The preimage rewrite | 2.71 | one of the thirteen rows scoped on 16 September from this catalogue's own items 16 to 29; it returns to where it came from. *1 January 2027: Spark does it for `year` since SPARK-62680, which the next sync brings. The owner decides in milestone 12, with the skipping of blocks, whether Varka builds what is left, `trunc` and a few forms of `year`: `m12/PLAN.md` 2.12 and its question 15.* |
 | 137 | Batch bounds at cache-write time, and a bounds check ahead of `IN` | 2.72 | one of the thirteen rows scoped on 16 September from this catalogue's own items 16 to 29; it returns to where it came from |
 | 138 | Three test forms | 2.73 | one of the thirteen rows scoped on 16 September from this catalogue's own items 16 to 29; it returns to where it came from |
 | 139 | A per-expression switch, and the tier ladder | 2.74 | one of the thirteen rows scoped on 16 September from this catalogue's own items 16 to 29; it returns to where it came from |
@@ -5458,6 +5463,9 @@ documentation says when the flag is worth setting, or that it is not.
 *25 November 2026, the owner's decision 15 of `m9/PLAN.md`: milestone 9 declines at two lanes
 where a section loses, and its row 657 builds the form without masks for the zone step alone; the
 lowering for every long-lane kernel stays here.*
+*1 January 2027:* part m of row 699 came here unbuilt. `m9/VARKA-699.md` 5.13 is its design, for the
+comparisons, choices and null tests of the nanosecond timestamps, and `nanos_less.smt2` proves the
+comparison's sign. 5.19 there has the plain loops that were faster still, by 1.6 to 2.6 times.
 *Added 16 October 2026 from `m7/VARKA-374.md` 9.* At `-XX:MaxVectorSize=16` a `long` vector has two
 lanes, and `x86.ad` refuses `VectorLoadMask`, `VectorStoreMask` and `VectorMaskCast` at
 `vlen == 2` before any profile is read, so every mask operation on the long lane runs the Vector
@@ -7222,8 +7230,9 @@ read.
 
 Moving a cast from a column to a literal is right only while the cast keeps the order of the values
 around the literal. Where a clock change breaks that order, Apache Spark's
-`UnwrapCastInBinaryComparison` loses rows or returns extra ones (SPARK-63330; its fix was open on
-26 December 2026). Varka computes its casts row by row and does not depend on this today. It would
+`UnwrapCastInBinaryComparison` lost rows or returned extra ones until SPARK-63330, which this
+repository holds since 1 January 2027: the rule leaves the cast where the zone's clock changes near
+the literal. Varka computes its casts row by row and does not depend on this today. It would
 wherever it moved a range or a comparison through a cast, as item 166 might, and the rule is a
 candidate for item 162's list. State the property once for each cast and prove it, with the zone's
 changes as data for the casts that read a time zone, and give the exact condition where it fails.
@@ -7516,7 +7525,8 @@ operators, or by every query over a cached table.
 
 The cost holds the sort, the moving of every other column, and putting the rows back where their
 order may be seen. An idea whose `uses` is above 10 for a cached table, or above 1 inside one query,
-is declined with its number.
+is declined with its number. **Uses inside one fused chain may share the cost of one ordering** (the
+owner's decision of 1 January 2027): the gain of a chain is the sum of the gains of its uses.
 
 **The experiments**, each a benchmark on GitHub's runners with committed results
 (`SPIKE_ROW_ORDER.md` has the predictions, and what each of the four needs):

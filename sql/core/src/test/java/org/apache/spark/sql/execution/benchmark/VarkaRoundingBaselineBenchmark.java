@@ -89,7 +89,8 @@ import org.apache.spark.sql.internal.SQLConf;
  * {@code factorial(k)} (344b), at both densities; {@code round(f, 1)} is unlisted until its
  * narrowing lands. At two long lanes a session that declines two-lane checks unlists {@code
  * floor} and {@code ceil} over {@code x}, {@code xw} and {@code xwf}, which then read the row
- * path (VARKA-796).
+ * path (VARKA-796), and with them {@code factorial}, {@code rint}, {@code round(l, -3)} and the
+ * three roundings of {@code x} to 2 places (VARKA-689).
  * A row that fuses a section lists it, so that its fusion cannot turn a baseline section into a
  * fused one unnoticed. A listed section must also run every batch as a kernel
  * ({@link VarkaSqlBenchmarkBase#requireKernel}).
@@ -269,8 +270,9 @@ public class VarkaRoundingBaselineBenchmark extends VarkaSqlBenchmarkBase {
    * {@code xwf} under ANSI; and after them row 346's sections at each density, so that the order
    * of the sections the committed results already hold is unchanged. A session that declines
    * two-lane checks ({@code declinesTwoLane}) leaves {@code floor} and {@code ceil} of a
-   * {@code DOUBLE}, over {@code x}, {@code xw} and {@code xwf}, to the row path (VARKA-796), so
-   * those sections are unlisted there; {@code floor(i)} stays listed.
+   * {@code DOUBLE}, over {@code x}, {@code xw} and {@code xwf}, to the row path (VARKA-796), and
+   * {@code factorial}, {@code rint}, {@code round(l, -3)} and the roundings of {@code x} to 2
+   * places (VARKA-689), so those sections are unlisted there; {@code floor(i)} stays listed.
    */
   static List<Section> sections(boolean declinesTwoLane) {
     List<Section> out = new ArrayList<>();
@@ -287,7 +289,7 @@ public class VarkaRoundingBaselineBenchmark extends VarkaSqlBenchmarkBase {
       String density = ", " + (nullInputs ? "one row in ten null" : "no nulls");
       String from = " AS a FROM " + VIEW;
       out.add(new Section("DOUBLE rint(x)" + density, "SELECT rint(" + x + ")" + from,
-          Map.of(), true, "DOUBLE", nullInputs, NullRule.INPUT, false));
+          Map.of(), !declinesTwoLane, "DOUBLE", nullInputs, NullRule.INPUT, false));
       for (Form f : List.of(
           new Form("DOUBLE floor(x)", "floor(" + x + ")", "BIGINT", !declinesTwoLane),
           new Form("DOUBLE ceil(x)", "ceil(" + x + ")", "BIGINT", !declinesTwoLane),
@@ -303,9 +305,10 @@ public class VarkaRoundingBaselineBenchmark extends VarkaSqlBenchmarkBase {
       }
       out.add(new Section("BIGINT round(l, -3), ANSI" + density,
           "SELECT round(" + l + ", -3)" + from,
-          ansi, true, "BIGINT", nullInputs, NullRule.INPUT, false));
+          ansi, !declinesTwoLane, "BIGINT", nullInputs, NullRule.INPUT, false));
       out.add(new Section("INT factorial(k)" + density, "SELECT factorial(" + k + ")" + from,
-          Map.of(), true, "BIGINT", nullInputs, NullRule.INPUT_OR_OUTSIDE_FACTORIAL, false));
+          Map.of(), !declinesTwoLane, "BIGINT", nullInputs, NullRule.INPUT_OR_OUTSIDE_FACTORIAL,
+          false));
       out.add(new Section("DOUBLE width_bucket(x, lo, hi, 10)" + density,
           "SELECT width_bucket(" + x + ", " + BUCKET_BOUNDS + ")" + from,
           Map.of(), false, "BIGINT", nullInputs, NullRule.INPUT_OR_NAN, false));
@@ -328,9 +331,10 @@ public class VarkaRoundingBaselineBenchmark extends VarkaSqlBenchmarkBase {
       String f = "f" + nulls;
       String density = ", " + (nullInputs ? "one row in ten null" : "no nulls");
       for (Form form : List.of(
-          new Form("DOUBLE round(x, 2)", "round(" + x + ", 2)", "DOUBLE", true),
-          new Form("DOUBLE bround(x, 2)", "bround(" + x + ", 2)", "DOUBLE", true),
-          new Form("DOUBLE truncate(x, 2)", "truncate(" + x + ", 2)", "DOUBLE", true),
+          new Form("DOUBLE round(x, 2)", "round(" + x + ", 2)", "DOUBLE", !declinesTwoLane),
+          new Form("DOUBLE bround(x, 2)", "bround(" + x + ", 2)", "DOUBLE", !declinesTwoLane),
+          new Form("DOUBLE truncate(x, 2)", "truncate(" + x + ", 2)", "DOUBLE",
+              !declinesTwoLane),
           new Form("DOUBLE round(x, 0)", "round(" + x + ", 0)", "DOUBLE", true),
           new Form("FLOAT round(f, 1)", "round(" + f + ", 1)", "FLOAT"))) {
         out.add(new Section(form.title() + density,
@@ -355,8 +359,8 @@ public class VarkaRoundingBaselineBenchmark extends VarkaSqlBenchmarkBase {
         session.sql(tableSql(NUM_ROWS)).createOrReplaceTempView(VIEW);
         VarkaArrowSessions.cache(session, VIEW);
       }
-      // The two-lane refusal as the Varka session resolves it: floor and ceil of a DOUBLE decline
-      // at two long lanes and stay on the row path there (VARKA-796).
+      // The two-lane refusal as the Varka session resolves it: the sections it unlists decline at
+      // two long lanes and stay on the row path there (VARKA-796, VARKA-689).
       boolean declines = VarkaSessionEmit.of(varka.sessionState().conf())
           .declineTwoLaneConditions();
       for (Section s : sections(declines)) {

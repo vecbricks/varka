@@ -1,0 +1,65 @@
+================================================================================================
+dayofweek(d)
+================================================================================================
+
+MaxVectorSize=32, compiled to (dayOfWeek col:0)
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+dayofweek(d) over 20000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+----------------------------------------------------------------------------------------------------------------------------
+baseline (Janino)                                      1057           1062           6         18.9          52.8       1.0X
+varka (SIMD)                                             32             42           9        623.6           1.6      32.9X
+
+
+================================================================================================
+date_add(d, 3)
+================================================================================================
+
+MaxVectorSize=32, compiled to (addDays col:0 lit:0)
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+date_add(d, 3) over 20000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+------------------------------------------------------------------------------------------------------------------------------
+baseline (Janino)                                         714            721           7         28.0          35.7       1.0X
+varka (SIMD)                                               28             33           7        705.6           1.4      25.2X
+
+
+================================================================================================
+date_sub(d, 5)
+================================================================================================
+
+MaxVectorSize=32, compiled to (subDays col:0 lit:0)
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+date_sub(d, 5) over 20000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+------------------------------------------------------------------------------------------------------------------------------
+baseline (Janino)                                         717            722           3         27.9          35.9       1.0X
+varka (SIMD)                                               28             33           5        706.1           1.4      25.3X
+
+
+================================================================================================
+date_add(d, i)
+================================================================================================
+
+MaxVectorSize=32, compiled to (addDays col:0 col:1)
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+date_add(d, i) over 20000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+------------------------------------------------------------------------------------------------------------------------------
+baseline (Janino)                                         912            921           9         21.9          45.6       1.0X
+varka (SIMD)                                               35             39           6        579.0           1.7      26.4X
+
+
+================================================================================================
+year(date_add(d, i))
+================================================================================================
+
+MaxVectorSize=32, compiled to (year (addDays col:0 col:1))
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+year(date_add(d, i)) over 20000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+------------------------------------------------------------------------------------------------------------------------------------
+baseline (Janino)                                               962            966           4         20.8          48.1       1.0X
+varka (SIMD)                                                     54             57           5        373.3           2.7      18.0X
+
+

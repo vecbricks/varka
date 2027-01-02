@@ -1,0 +1,12 @@
+benchmark:   *.VarkaZoneRuleBenchmark
+where:       a GitHub-hosted runner, through .github/workflows/benchmark.yml
+run:         https://github.com/vecbricks/varka/actions/runs/53116992286
+commit:      aec358b79c6 (refs/pull/2652/head of vecbricks/varka)
+date:        2027-01-01T09:50:08Z
+inputs:      jdk=25 scala=2.13 num-splits=1 extra-java-options=-XX:CompileCommand=exclude,org.apache.spark.sql.VarkaStackSweepBenchmark::descend*
+jdk:         OpenJDK Runtime Environment Zulu25.38+201-CA (build 25.0.5.1+2-LTS)
+kernel:      7.0.0-1020-azure
+cpu:         Neoverse-V3
+vector:      MaxVectorSize=16 UseSVE=2 (the JVM's defaults)
+datapath:    n/a lane-ops/ns at 128 / 256 / 512 bits; 256:128 = n/a (control), 512:256 = n/a (dev/varka_datapath.sh)
+pinned to:   none (the runner is not pinned)

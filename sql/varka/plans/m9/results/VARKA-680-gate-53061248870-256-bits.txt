@@ -1,0 +1,2540 @@
+# dev/varka_never_slower.py check --width 256: row path over Varka
+# sql	consumer	verdict	status	values	median	band	readings
+!b	count	passes	kernel	wide	2.184	0.030	2.184
+!b	max	passes	kernel	wide	2.069	0.030	2.069
+(-d18) IS NOT NULL	count	passes	kernel	wide	1.563	0.030	1.563
+(-d18) IS NOT NULL	max	passes	kernel	wide	1.273	0.090	1.273,1.358,1.268
+(NOT (d = d2)) IS NULL	count	passes	kernel	wide	3.465	0.030	3.465
+(NOT (d = d2)) IS NULL	max	passes	kernel	wide	3.114	0.030	3.114
+(b AND d < d2) IS NULL	count	passes	kernel	wide	3.718	0.030	3.718
+(b AND d < d2) IS NULL	max	passes	kernel	wide	3.788	0.030	3.788
+(d < d2 OR i = 5) IS NOT NULL	count	passes	kernel	wide	1.552	0.030	1.552
+(d < d2 OR i = 5) IS NOT NULL	max	passes	kernel	wide	1.373	0.030	1.373
+(d < d2) AND (l < l2)	count	passes	kernel	wide	4.838	0.030	4.838
+(d < d2) AND (l < l2)	max	passes	kernel	wide	4.787	0.030	4.787
+(d < d2) IS FALSE	count	passes	kernel	wide	2.165	0.030	2.165
+(d < d2) IS FALSE	max	passes	kernel	wide	2.058	0.030	2.058
+(d < d2) IS NOT FALSE	count	passes	kernel	wide	1.703	0.030	1.703
+(d < d2) IS NOT FALSE	max	passes	kernel	wide	1.468	0.030	1.468
+(d < d2) IS NOT NULL	count	passes	kernel	wide	1.471	0.030	1.471
+(d < d2) IS NOT NULL	max	passes	kernel	wide	1.229	0.030	1.232,1.229,1.204
+(d < d2) IS NOT TRUE	count	passes	kernel	wide	1.659	0.030	1.659
+(d < d2) IS NOT TRUE	max	passes	kernel	wide	1.469	0.030	1.469
+(d < d2) IS NULL	count	passes	kernel	wide	3.103	0.030	3.103
+(d < d2) IS NULL	max	passes	kernel	wide	2.943	0.030	2.943
+(d < d2) IS NULL OR d < d2	count	passes	kernel	wide	1.656	0.030	1.656
+(d < d2) IS NULL OR d < d2	max	passes	kernel	wide	1.443	0.030	1.443
+(d < d2) IS TRUE	count	passes	kernel	wide	2.258	0.030	2.258
+(d < d2) IS TRUE	max	passes	kernel	wide	2.064	0.030	2.064
+(d < d2) OR b	count	passes	kernel	wide	1.837	0.030	1.837
+(d < d2) OR b	max	passes	kernel	wide	1.527	0.030	1.527
+(d = d2) IS NOT NULL	count	passes	kernel	wide	1.432	0.030	1.432
+(d = d2) IS NOT NULL	max	passes	kernel	wide	1.236	0.030	1.248,1.236,1.232
+(f > 1.5F OR i > 3) AND x > 0.5D	count	passes	kernel	wide	3.515	0.030	3.515
+(f > 1.5F OR i > 3) AND x > 0.5D	max	passes	kernel	wide	3.366	0.030	3.366
+(i = 5 AND l = l2) IS NOT NULL	count	passes	kernel	wide	1.864	0.030	1.864
+(i = 5 AND l = l2) IS NOT NULL	max	passes	kernel	wide	1.669	0.030	1.669
+(i = 5) IS NULL OR l = l2	count	passes	kernel	wide	7.080	0.030	7.080
+(i = 5) IS NULL OR l = l2	max	passes	kernel	wide	6.815	0.030	6.815
+(l > l2) IS NULL	count	passes	kernel	wide	5.077	0.030	5.077
+(l > l2) IS NULL	max	passes	kernel	wide	4.833	0.030	4.833
+(t < t2) IS NOT NULL	count	passes	kernel	wide	2.072	0.030	2.072
+(t < t2) IS NOT NULL	max	passes	kernel	wide	1.817	0.030	1.817
+(x + x2) * x2 - x	count	passes	kernel	wide	1.171	0.043	1.144,1.187,1.171
+(x + x2) * x2 - x	max	slow	kernel	wide	0.834	0.030	0.848,0.830,0.834
+(year(d) = 2021 AND i > 0) IS NULL	count	passes	kernel	wide	4.938	0.030	4.938
+(year(d) = 2021 AND i > 0) IS NULL	max	passes	kernel	wide	4.842	0.030	4.842
+(year(d) = 2021 AND i > 0) IS TRUE	count	passes	kernel	wide	6.938	0.030	6.938
+(year(d) = 2021 AND i > 0) IS TRUE	max	passes	kernel	wide	6.665	0.030	6.665
+-(d9 + d9b) = d9s4	count	passes	kernel	wide	9.869	0.030	9.869
+-(d9 + d9b) = d9s4	max	passes	kernel	wide	9.129	0.030	9.129
+-2 * dt	count	slow	kernel	wide	0.908	0.030	0.917,0.894,0.908
+-2 * dt	max	slow	kernel	wide	0.540	0.030	0.540,0.538,0.540
+-d18	count	slow	kernel	wide	0.551	0.109	0.551,0.591,0.482
+-d18	max	slow	kernel	wide	0.396	0.037	0.402,0.365,0.396
+-d38	count	passes	kernel	wide	1.618	0.030	1.618
+-d38	max	unsettled	kernel	wide	0.934	0.078	0.963,0.886,0.934
+-d38 < d38b	count	passes	kernel	wide	10.116	0.030	10.116
+-d38 < d38b	max	passes	kernel	wide	9.392	0.030	9.392
+-d9 < d9b	count	passes	kernel	wide	2.467	0.030	2.467
+-d9 < d9b	max	passes	kernel	wide	2.504	0.030	2.504
+-dt	count	slow	kernel	wide	0.840	0.030	0.847,0.821,0.840
+-dt	max	slow	kernel	wide	0.527	0.055	0.527,0.484,0.539
+-f	count	slow	kernel	wide	0.912	0.030	0.898,0.912,0.922
+-f	max	slow	kernel	wide	0.552	0.030	0.554,0.552,0.546
+-i	count	slow	kernel	wide	0.877	0.081	0.880,0.877,0.799
+-i	max	slow	kernel	wide	0.527	0.038	0.527,0.537,0.499
+-l	count	unsettled	kernel	wide	0.964	0.111	0.964,0.968,0.857
+-l	max	slow	kernel	wide	0.582	0.045	0.582,0.588,0.543
+-s1	count	slow	kernel	wide	0.959	0.030	0.965,0.959,0.945
+-s1	max	slow	kernel	wide	0.570	0.030	0.572,0.570,0.567
+-x	count	slow	kernel	wide	0.875	0.102	0.878,0.875,0.776
+-x	max	slow	kernel	wide	0.544	0.047	0.559,0.544,0.512
+-y1	count	unsettled	kernel	wide	0.955	0.109	0.847,0.955,0.956
+-y1	max	slow	kernel	wide	0.568	0.054	0.518,0.573,0.568
+1.5D - x	count	slow	kernel	wide	0.901	0.031	0.874,0.905,0.901
+1.5D - x	max	slow	kernel	wide	0.555	0.030	0.555,0.555,0.564
+1.5D < x	count	passes	kernel	wide	2.208	0.030	2.208
+1.5D < x	max	passes	kernel	wide	1.973	0.030	1.973
+1.5F < f	count	passes	kernel	wide	2.419	0.030	2.419
+1.5F < f	max	passes	kernel	wide	2.194	0.030	2.194
+CASE WHEN (d < d2) IS NULL THEN d WHEN d < d2 THEN d2 ELSE d END	count	passes	kernel	wide	1.242	0.030	1.242,1.231,1.249
+CASE WHEN (d < d2) IS NULL THEN d WHEN d < d2 THEN d2 ELSE d END	max	slow	kernel	wide	0.904	0.030	0.919,0.896,0.904
+CASE WHEN (d < d2) IS NULL THEN d2 ELSE d END	count	passes	kernel	wide	1.270	0.205	1.164,1.270,1.369
+CASE WHEN (d < d2) IS NULL THEN d2 ELSE d END	max	unsettled	kernel	wide	0.916	0.160	0.824,0.916,0.984
+CASE WHEN (d < d2) IS TRUE THEN d ELSE d2 END	count	passes	kernel	wide	1.222	0.266	1.047,1.222,1.312
+CASE WHEN (d < d2) IS TRUE THEN d ELSE d2 END	max	unsettled	kernel	wide	0.888	0.173	0.788,0.888,0.961
+CASE WHEN (d = d2) IS NULL THEN d2 ELSE d END	count	passes	kernel	wide	1.213	0.033	1.239,1.213,1.206
+CASE WHEN (d = d2) IS NULL THEN d2 ELSE d END	max	slow	kernel	wide	0.890	0.030	0.890,0.891,0.889
+CASE WHEN b THEN b2 ELSE d < d2 END	count	passes	kernel	wide	3.065	0.030	3.065
+CASE WHEN b THEN b2 ELSE d < d2 END	max	passes	kernel	wide	2.969	0.030	2.969
+CASE WHEN b THEN b2 END	count	passes	kernel	wide	1.173	0.103	1.087,1.173,1.190
+CASE WHEN b THEN b2 END	max	slow	kernel	wide	0.845	0.030	0.845,0.831,0.845
+CASE WHEN b THEN f ELSE f2 END	count	passes	kernel	wide	1.553	0.030	1.553
+CASE WHEN b THEN f ELSE f2 END	max	passes	kernel	wide	1.353	0.175	1.194,1.353,1.370
+CASE WHEN b THEN i > 5 END	count	passes	kernel	wide	4.048	0.030	4.048
+CASE WHEN b THEN i > 5 END	max	passes	kernel	wide	4.023	0.030	4.023
+CASE WHEN b THEN l ELSE l2 END	count	passes	kernel	wide	1.707	0.030	1.707
+CASE WHEN b THEN l ELSE l2 END	max	passes	kernel	wide	1.458	0.030	1.458
+CASE WHEN d < d2 THEN d ELSE d2 END	count	passes	kernel	wide	1.219	0.289	1.219,1.484,1.195
+CASE WHEN d < d2 THEN d ELSE d2 END	max	unsettled	kernel	wide	0.930	0.176	0.909,1.085,0.930
+CASE WHEN d < d2 THEN d END	count	passes	kernel	wide	1.263	0.030	1.246,1.263,1.266
+CASE WHEN d < d2 THEN d END	max	slow	kernel	wide	0.947	0.030	0.962,0.938,0.947
+CASE WHEN d < d2 THEN i ELSE datediff(d, d2) END	count	passes	kernel	wide	1.832	0.030	1.832
+CASE WHEN d < d2 THEN i ELSE datediff(d, d2) END	max	passes	kernel	wide	1.532	0.030	1.532
+CASE WHEN d < d2 THEN i END	count	passes	kernel	wide	1.596	0.030	1.596
+CASE WHEN d < d2 THEN i END	max	passes	kernel	wide	1.374	0.030	1.374
+CASE WHEN d < d2 THEN ym END	count	passes	kernel	wide	1.584	0.030	1.584
+CASE WHEN d < d2 THEN ym END	max	passes	kernel	wide	1.381	0.030	1.381
+CASE WHEN d38 < 0.00 THEN d38b END	count	passes	kernel	wide	3.145	0.030	3.145
+CASE WHEN d38 < 0.00 THEN d38b END	max	passes	kernel	wide	2.362	0.030	2.362
+CASE WHEN d38 < 0.00 THEN d38b END <=> d38	count	passes	kernel	wide	16.491	0.030	16.491
+CASE WHEN d38 < 0.00 THEN d38b END <=> d38	max	passes	kernel	wide	16.030	0.030	16.030
+CASE WHEN d38 < 0.00 THEN d38s38 ELSE d19 END	count	passes	kernel	wide	3.072	0.030	3.072
+CASE WHEN d38 < 0.00 THEN d38s38 ELSE d19 END	max	passes	kernel	wide	2.117	0.030	2.117
+CASE WHEN d38 < 0.00 THEN y1 ELSE d19 END	count	passes	kernel	wide	2.593	0.030	2.593
+CASE WHEN d38 < 0.00 THEN y1 ELSE d19 END	max	passes	kernel	wide	1.807	0.030	1.807
+CASE WHEN d9 < d9b THEN d9 ELSE d9b END	count	slow	kernel	wide	0.777	0.063	0.777,0.830,0.767
+CASE WHEN d9 < d9b THEN d9 ELSE d9b END	max	slow	kernel	wide	0.542	0.071	0.542,0.585,0.514
+CASE WHEN d9 < d9b THEN d9 ELSE d9s4 END > 0.0	count	passes	kernel	wide	4.142	0.030	4.142
+CASE WHEN d9 < d9b THEN d9 ELSE d9s4 END > 0.0	max	passes	kernel	wide	3.630	0.030	3.630
+CASE WHEN d9 < d9b THEN d9 END IS NULL	count	passes	kernel	wide	2.037	0.030	2.037
+CASE WHEN d9 < d9b THEN d9 END IS NULL	max	passes	kernel	wide	1.942	0.030	1.942
+CASE WHEN d9 < d9b THEN d9s4 END > d9	count	passes	kernel	wide	3.640	0.030	3.640
+CASE WHEN d9 < d9b THEN d9s4 END > d9	max	passes	kernel	wide	3.578	0.030	3.578
+CASE WHEN d9 > 0.00 THEN d38s38 ELSE d19 END >= d19	count	passes	kernel	wide	8.040	0.030	8.040
+CASE WHEN d9 > 0.00 THEN d38s38 ELSE d19 END >= d19	max	passes	kernel	wide	7.723	0.030	7.723
+CASE WHEN d9 > 0.00 THEN i ELSE d19 END >= d19	count	passes	kernel	wide	4.732	0.030	4.732
+CASE WHEN d9 > 0.00 THEN i ELSE d19 END >= d19	max	passes	kernel	wide	4.484	0.030	4.484
+CASE WHEN dt < dt2 THEN dt END	count	passes	kernel	wide	1.315	0.030	1.315
+CASE WHEN dt < dt2 THEN dt END	max	unsettled	kernel	wide	0.918	0.137	1.045,0.918,0.908
+CASE WHEN dt > INTERVAL '0' SECOND THEN dt ELSE dt2 END	count	passes	kernel	wide	1.308	0.101	1.213,1.308,1.314
+CASE WHEN dt > INTERVAL '0' SECOND THEN dt ELSE dt2 END	max	slow	kernel	wide	0.967	0.030	0.967,0.950,0.967
+CASE WHEN f < f2 THEN f ELSE f2 END	count	passes	kernel	wide	1.307	0.030	1.307
+CASE WHEN f < f2 THEN f ELSE f2 END	max	unsettled	kernel	wide	0.985	0.030	0.991,0.985,0.976
+CASE WHEN f < f2 THEN f END	count	passes	kernel	wide	1.265	0.051	1.224,1.275,1.265
+CASE WHEN f < f2 THEN f END	max	slow	kernel	wide	0.904	0.030	0.904,0.901,0.912
+CASE WHEN f > 1.5F AND i > 3 THEN i END	count	passes	kernel	wide	1.541	0.030	1.541
+CASE WHEN f > 1.5F AND i > 3 THEN i END	max	passes	kernel	wide	1.332	0.030	1.332
+CASE WHEN f > 1.5F THEN i END	count	passes	kernel	wide	1.418	0.030	1.418
+CASE WHEN f > 1.5F THEN i END	max	passes	kernel	wide	1.138	0.078	1.138,1.154,1.077
+CASE WHEN i < 0 THEN s1 END	count	passes	kernel	wide	1.423	0.030	1.423
+CASE WHEN i < 0 THEN s1 END	max	passes	kernel	wide	1.144	0.062	1.144,1.194,1.132
+CASE WHEN i < 0 THEN y1 END	count	passes	kernel	wide	1.459	0.030	1.459
+CASE WHEN i < 0 THEN y1 END	max	passes	kernel	wide	1.118	0.186	1.179,1.118,0.993
+CASE WHEN i < l THEN i ELSE l END	count	passes	kernel	wide	1.386	0.030	1.386
+CASE WHEN i < l THEN i ELSE l END	max	passes	kernel	wide	1.153	0.049	1.134,1.183,1.153
+CASE WHEN l < l2 THEN l ELSE l2 END	count	passes	kernel	wide	1.320	0.030	1.320
+CASE WHEN l < l2 THEN l ELSE l2 END	max	unsettled	kernel	wide	0.967	0.147	1.030,0.967,0.883
+CASE WHEN l < l2 THEN l END	count	passes	kernel	wide	1.224	0.194	1.251,1.224,1.056
+CASE WHEN l < l2 THEN l END	max	unsettled	kernel	wide	0.986	0.123	0.986,0.988,0.865
+CASE WHEN ntz < ntz2 THEN ntz ELSE ntz2 END	count	passes	kernel	wide	1.418	0.030	1.418
+CASE WHEN ntz < ntz2 THEN ntz ELSE ntz2 END	max	passes	kernel	wide	1.161	0.136	1.171,1.161,1.035
+CASE WHEN ntz < ntz2 THEN ntz END	count	passes	kernel	wide	1.418	0.030	1.418
+CASE WHEN ntz < ntz2 THEN ntz END	max	passes	kernel	wide	1.103	0.031	1.125,1.103,1.094
+CASE WHEN s1 > s2 THEN s1 ELSE s2 END	count	passes	kernel	wide	1.380	0.241	1.153,1.394,1.380
+CASE WHEN s1 > s2 THEN s1 ELSE s2 END	max	unsettled	kernel	wide	0.969	0.094	0.883,0.977,0.969
+CASE WHEN s1 > s2 THEN s1 END	count	passes	kernel	wide	1.250	0.062	1.202,1.263,1.250
+CASE WHEN s1 > s2 THEN s1 END	max	slow	kernel	wide	0.918	0.030	0.895,0.921,0.918
+CASE WHEN t < t2 THEN t ELSE t2 END	count	passes	kernel	wide	1.519	0.030	1.519
+CASE WHEN t < t2 THEN t ELSE t2 END	max	passes	kernel	wide	1.173	0.177	1.243,1.173,1.066
+CASE WHEN t < t2 THEN t END	count	passes	kernel	wide	1.262	0.063	1.234,1.297,1.262
+CASE WHEN t < t2 THEN t END	max	unsettled	kernel	wide	0.971	0.030	0.971,0.973,0.947
+CASE WHEN ts < ts2 THEN ts ELSE ts2 END	count	passes	kernel	wide	1.283	0.030	1.268,1.289,1.283
+CASE WHEN ts < ts2 THEN ts ELSE ts2 END	max	passes	kernel	wide	1.122	0.169	0.991,1.160,1.122
+CASE WHEN ts < ts2 THEN ts END	count	passes	kernel	wide	1.261	0.197	1.261,1.391,1.194
+CASE WHEN ts < ts2 THEN ts END	max	unsettled	kernel	wide	0.994	0.213	0.916,1.129,0.994
+CASE WHEN x < x2 THEN x ELSE x2 END	count	passes	kernel	wide	1.308	0.030	1.297,1.308,1.315
+CASE WHEN x < x2 THEN x ELSE x2 END	max	unsettled	kernel	wide	0.960	0.078	1.024,0.946,0.960
+CASE WHEN x < x2 THEN x END	count	passes	kernel	wide	1.237	0.042	1.196,1.237,1.239
+CASE WHEN x < x2 THEN x END	max	slow	kernel	wide	0.884	0.030	0.875,0.884,0.884
+CASE WHEN x > 1.5D THEN i END	count	passes	kernel	wide	1.356	0.030	1.356
+CASE WHEN x > 1.5D THEN i END	max	passes	kernel	wide	1.065	0.099	1.065,1.144,1.046
+CASE WHEN y1 > y2 THEN y1 ELSE y2 END	count	passes	kernel	wide	1.407	0.030	1.407
+CASE WHEN y1 > y2 THEN y1 ELSE y2 END	max	unsettled	kernel	wide	0.965	0.195	1.150,0.965,0.954
+CASE WHEN y1 > y2 THEN y1 END	count	passes	kernel	wide	1.304	0.090	1.213,1.304,1.304
+CASE WHEN y1 > y2 THEN y1 END	max	slow	kernel	wide	0.915	0.030	0.916,0.915,0.904
+CASE WHEN ym IS NULL THEN INTERVAL '1-2' YEAR TO MONTH ELSE ym END	count	unsettled	kernel	wide	0.928	0.094	0.839,0.928,0.932
+CASE WHEN ym IS NULL THEN INTERVAL '1-2' YEAR TO MONTH ELSE ym END	max	slow	kernel	wide	0.582	0.051	0.535,0.587,0.582
+CAST((f > 1.5F AND i > 3) AS INT)	count	passes	kernel	wide	1.494	0.030	1.494
+CAST((f > 1.5F AND i > 3) AS INT)	max	passes	kernel	wide	1.213	0.099	1.213,1.279,1.180
+CAST(-d9 AS BIGINT)	count	unsettled	kernel	wide	0.964	0.044	0.940,0.964,0.984
+CAST(-d9 AS BIGINT)	max	slow	kernel	wide	0.684	0.030	0.699,0.684,0.676
+CAST(CAST(d18 AS DECIMAL(12, 2)) AS BIGINT)	count	unsettled	kernel	wide	0.992	0.136	0.992,1.010,0.874
+CAST(CAST(d18 AS DECIMAL(12, 2)) AS BIGINT)	max	slow	kernel	wide	0.738	0.105	0.781,0.738,0.675
+CAST(CAST(d9 AS DECIMAL(7, 2)) AS FLOAT)	count	passes	kernel	wide	1.496	0.030	1.496
+CAST(CAST(d9 AS DECIMAL(7, 2)) AS FLOAT)	max	passes	kernel	wide	1.230	0.030	1.230,1.233,1.204
+CAST(CAST(d9 AS DECIMAL(9, 4)) AS BIGINT)	count	passes	kernel	wide	1.011	0.091	1.012,1.011,0.921
+CAST(CAST(d9 AS DECIMAL(9, 4)) AS BIGINT)	max	slow	kernel	wide	0.757	0.066	0.757,0.771,0.705
+CAST(CAST(f AS DECIMAL(9, 1)) AS BIGINT)	count	passes	kernel	wide	2.556	0.030	2.556
+CAST(CAST(f AS DECIMAL(9, 1)) AS BIGINT)	max	passes	kernel	wide	2.522	0.030	2.522
+CAST(CAST(l AS DECIMAL(18, 2)) AS BIGINT)	count	passes	kernel	wide	1.041	0.144	0.910,1.041,1.054
+CAST(CAST(l AS DECIMAL(18, 2)) AS BIGINT)	max	slow	kernel	wide	0.752	0.030	0.752,0.757,0.749
+CAST(CAST(l AS INT) AS FLOAT)	count	slow	kernel	wide	0.957	0.037	0.928,0.965,0.957
+CAST(CAST(l AS INT) AS FLOAT)	max	slow	kernel	wide	0.619	0.030	0.611,0.630,0.619
+CAST(CAST(ts AS DECIMAL(18, 6)) AS BIGINT)	count	passes	kernel	wide	1.025	0.030	1.023,1.046,1.025
+CAST(CAST(ts AS DECIMAL(18, 6)) AS BIGINT)	max	slow	kernel	wide	0.737	0.047	0.763,0.737,0.716
+CAST(CAST(x AS DECIMAL(10, 2)) AS BIGINT)	count	passes	kernel	wide	2.294	0.030	2.294
+CAST(CAST(x AS DECIMAL(10, 2)) AS BIGINT)	max	passes	kernel	wide	2.003	0.030	2.003
+CAST(CAST(y1 AS INT) * CAST(y2 AS INT) AS FLOAT)	count	passes	kernel	wide	1.163	0.141	1.163,1.178,1.036
+CAST(CAST(y1 AS INT) * CAST(y2 AS INT) AS FLOAT)	max	slow	kernel	wide	0.871	0.094	0.873,0.871,0.779
+CAST(TIME'12:34:56.789' AS TIME(6)) = t	count	passes	kernel	wide	9.541	0.030	9.541
+CAST(TIME'12:34:56.789' AS TIME(6)) = t	max	passes	kernel	wide	9.289	0.030	9.289
+CAST(b AS BIGINT)	count	slow	kernel	wide	0.854	0.132	0.856,0.854,0.724
+CAST(b AS BIGINT)	max	slow	kernel	wide	0.549	0.059	0.549,0.554,0.496
+CAST(b AS DECIMAL(3, 2)) < 0.50	count	passes	kernel	wide	2.481	0.030	2.481
+CAST(b AS DECIMAL(3, 2)) < 0.50	max	passes	kernel	wide	2.391	0.030	2.391
+CAST(b AS DOUBLE)	count	unsettled	kernel	wide	0.978	0.124	0.990,0.978,0.866
+CAST(b AS DOUBLE)	max	slow	kernel	wide	0.589	0.045	0.592,0.589,0.547
+CAST(b AS FLOAT)	count	passes	kernel	wide	1.029	0.043	1.000,1.043,1.029
+CAST(b AS FLOAT)	max	slow	kernel	wide	0.605	0.030	0.611,0.604,0.605
+CAST(b AS INT)	count	slow	kernel	wide	0.836	0.086	0.918,0.836,0.831
+CAST(b AS INT)	max	slow	kernel	wide	0.501	0.138	0.630,0.501,0.492
+CAST(b AS SMALLINT)	count	slow	kernel	wide	0.902	0.043	0.879,0.922,0.902
+CAST(b AS SMALLINT)	max	slow	kernel	wide	0.567	0.030	0.567,0.572,0.567
+CAST(b AS TINYINT)	count	slow	kernel	wide	0.851	0.072	0.782,0.854,0.851
+CAST(b AS TINYINT)	max	slow	kernel	wide	0.504	0.030	0.504,0.500,0.507
+CAST(d AS TIMESTAMP_NTZ)	count	slow	kernel	wide	0.810	0.089	0.783,0.872,0.810
+CAST(d AS TIMESTAMP_NTZ)	max	slow	kernel	wide	0.537	0.049	0.530,0.580,0.537
+CAST(d16s9 AS BIGINT)	count	slow	kernel	wide	0.838	0.114	0.857,0.838,0.743
+CAST(d16s9 AS BIGINT)	max	slow	kernel	wide	0.570	0.054	0.570,0.573,0.519
+CAST(d16s9 AS DECIMAL(10, 2)) > d9	count	passes	kernel	wide	2.897	0.030	2.897
+CAST(d16s9 AS DECIMAL(10, 2)) > d9	max	passes	kernel	wide	2.784	0.030	2.784
+CAST(d16s9 AS DECIMAL(36, 29))	count	passes	kernel	wide	1.011	0.133	0.930,1.011,1.063
+CAST(d16s9 AS DECIMAL(36, 29))	max	slow	kernel	wide	0.418	0.108	0.398,0.506,0.418
+CAST(d16s9 AS TIMESTAMP)	count	passes	kernel	wide	1.578	0.030	1.578
+CAST(d16s9 AS TIMESTAMP)	max	passes	kernel	wide	1.418	0.030	1.418
+CAST(d18 AS BIGINT)	count	slow	kernel	wide	0.865	0.030	0.848,0.867,0.865
+CAST(d18 AS BIGINT)	max	slow	kernel	wide	0.576	0.036	0.603,0.576,0.566
+CAST(d18 AS BOOLEAN)	count	passes	kernel	wide	1.481	0.030	1.481
+CAST(d18 AS BOOLEAN)	max	passes	kernel	wide	1.274	0.125	1.274,1.377,1.252
+CAST(d18 AS DECIMAL(38, 10))	count	slow	kernel	wide	0.669	0.049	0.641,0.691,0.669
+CAST(d18 AS DECIMAL(38, 10))	max	slow	kernel	wide	0.207	0.076	0.180,0.207,0.255
+CAST(d18 AS DECIMAL(38, 10)) > d3810	count	passes	kernel	wide	5.761	0.030	5.761
+CAST(d18 AS DECIMAL(38, 10)) > d3810	max	passes	kernel	wide	5.466	0.030	5.466
+CAST(d18 AS INT)	count	unsettled	kernel	wide	0.867	0.195	0.853,1.048,0.867
+CAST(d18 AS INT)	max	slow	kernel	wide	0.634	0.215	0.634,0.770,0.555
+CAST(d18 AS TIMESTAMP)	count	passes	kernel	wide	1.925	0.030	1.925
+CAST(d18 AS TIMESTAMP)	max	passes	kernel	wide	1.834	0.030	1.834
+CAST(d3810 AS DECIMAL(38, 0)) >= d38s0	count	passes	kernel	wide	8.435	0.030	8.435
+CAST(d3810 AS DECIMAL(38, 0)) >= d38s0	max	passes	kernel	wide	7.759	0.030	7.759
+CAST(d38s38 AS DECIMAL(38, 0)) = d38s0	count	passes	kernel	wide	23.288	0.030	23.288
+CAST(d38s38 AS DECIMAL(38, 0)) = d38s0	max	passes	kernel	wide	22.488	0.030	22.488
+CAST(d38s38 AS DECIMAL(38, 21)) <=> d19	count	passes	kernel	wide	21.821	0.030	21.821
+CAST(d38s38 AS DECIMAL(38, 21)) <=> d19	max	passes	kernel	wide	21.920	0.030	21.920
+CAST(d9 AS BIGINT)	count	unsettled	kernel	wide	0.915	0.086	0.830,0.915,0.917
+CAST(d9 AS BIGINT)	max	slow	kernel	wide	0.604	0.042	0.573,0.615,0.604
+CAST(d9 AS BOOLEAN)	count	passes	kernel	wide	1.577	0.030	1.577
+CAST(d9 AS BOOLEAN)	max	passes	kernel	wide	1.381	0.030	1.381
+CAST(d9 AS DOUBLE)	count	passes	kernel	wide	1.377	0.030	1.377
+CAST(d9 AS DOUBLE)	max	passes	kernel	wide	1.018	0.046	1.029,1.018,0.983
+CAST(d9 AS INT)	count	unsettled	kernel	wide	0.979	0.197	0.883,1.080,0.979
+CAST(d9 AS INT)	max	slow	kernel	wide	0.751	0.245	0.579,0.824,0.751
+CAST(d9 AS SMALLINT)	count	unsettled	kernel	wide	0.866	0.348	0.755,0.866,1.103
+CAST(d9 AS SMALLINT)	max	slow	kernel	wide	0.544	0.291	0.513,0.544,0.804
+CAST(d9s4 AS DECIMAL(9, 2)) < d9	count	passes	kernel	wide	2.916	0.030	2.916
+CAST(d9s4 AS DECIMAL(9, 2)) < d9	max	passes	kernel	wide	2.812	0.030	2.812
+CAST(d9s4 AS TINYINT)	count	passes	kernel	wide	1.053	0.047	1.010,1.053,1.057
+CAST(d9s4 AS TINYINT)	max	slow	kernel	wide	0.759	0.040	0.759,0.756,0.796
+CAST(date_trunc('MONTH', ltzy) AS DATE)	count	passes	kernel	wide	2.376	0.030	2.376
+CAST(date_trunc('MONTH', ltzy) AS DATE)	max	passes	kernel	wide	2.224	0.030	2.224
+CAST(dt AS BIGINT)	count	slow	kernel	wide	0.875	0.104	0.875,0.962,0.858
+CAST(dt AS BIGINT)	max	slow	kernel	wide	0.586	0.030	0.586,0.594,0.564
+CAST(dt AS INT)	count	slow	kernel	wide	0.780	0.030	0.799,0.780,0.780
+CAST(dt AS INT)	max	slow	kernel	wide	0.488	0.069	0.539,0.470,0.488
+CAST(dt AS SMALLINT)	count	slow	kernel	narrow	0.892	0.093	0.894,0.892,0.801
+CAST(dt AS SMALLINT)	max	slow	kernel	narrow	0.592	0.040	0.592,0.596,0.556
+CAST(dy AS TIMESTAMP)	count	passes	kernel	wide	2.458	0.030	2.458
+CAST(dy AS TIMESTAMP)	max	passes	kernel	wide	2.279	0.030	2.279
+CAST(dy AS TIMESTAMP) <= ltzy	count	passes	kernel	wide	3.501	0.030	3.501
+CAST(dy AS TIMESTAMP) <= ltzy	max	passes	kernel	wide	3.195	0.030	3.195
+CAST(f AS BIGINT)	count	slow	kernel	wide	0.807	0.030	0.797,0.807,0.817
+CAST(f AS BIGINT)	max	slow	kernel	wide	0.553	0.034	0.553,0.521,0.555
+CAST(f AS BOOLEAN)	count	slow	kernel	wide	0.915	0.030	0.897,0.915,0.916
+CAST(f AS BOOLEAN)	max	slow	kernel	wide	0.602	0.033	0.606,0.573,0.602
+CAST(f AS BOOLEAN) OR f > 1.5F	count	passes	kernel	wide	1.656	0.030	1.656
+CAST(f AS BOOLEAN) OR f > 1.5F	max	passes	kernel	wide	1.378	0.030	1.378
+CAST(f AS DOUBLE)	count	slow	kernel	wide	0.900	0.030	0.877,0.900,0.901
+CAST(f AS DOUBLE)	max	slow	kernel	wide	0.553	0.030	0.554,0.553,0.547
+CAST(f AS INT)	count	slow	kernel	wide	0.858	0.064	0.886,0.822,0.858
+CAST(f AS INT)	max	slow	kernel	wide	0.563	0.089	0.608,0.519,0.563
+CAST(f AS TIMESTAMP)	count	slow	kernel	wide	0.853	0.030	0.853,0.846,0.862
+CAST(f AS TIMESTAMP)	max	slow	kernel	wide	0.558	0.096	0.636,0.558,0.541
+CAST(i * i AS BIGINT) + l	count	passes	kernel	wide	1.445	0.030	1.445
+CAST(i * i AS BIGINT) + l	max	passes	kernel	wide	1.094	0.124	1.094,1.135,1.011
+CAST(i + 1 AS TINYINT)	count	unsettled	kernel	narrow	0.971	0.113	0.979,0.971,0.865
+CAST(i + 1 AS TINYINT)	max	slow	kernel	narrow	0.650	0.073	0.661,0.650,0.588
+CAST(i < 5 AS TINYINT)	count	slow	kernel	wide	0.961	0.031	0.937,0.968,0.961
+CAST(i < 5 AS TINYINT)	max	slow	kernel	wide	0.605	0.030	0.605,0.611,0.588
+CAST(i > 3 AS DOUBLE)	count	unsettled	kernel	wide	0.970	0.103	0.970,0.974,0.871
+CAST(i > 3 AS DOUBLE)	max	slow	kernel	wide	0.592	0.053	0.592,0.595,0.542
+CAST(i AS BIGINT)	count	passes	kernel	wide	1.002	0.091	0.928,1.019,1.002
+CAST(i AS BIGINT)	max	slow	kernel	wide	0.628	0.030	0.628,0.644,0.625
+CAST(i AS BIGINT) * 1000L	count	unsettled	kernel	wide	0.988	0.030	0.992,0.988,0.988
+CAST(i AS BIGINT) * 1000L	max	slow	kernel	wide	0.622	0.030	0.622,0.633,0.613
+CAST(i AS BOOLEAN)	count	passes	kernel	wide	1.349	0.030	1.349
+CAST(i AS BOOLEAN)	max	passes	kernel	wide	1.148	0.034	1.155,1.148,1.121
+CAST(i AS DOUBLE)	count	unsettled	kernel	wide	0.958	0.043	0.924,0.967,0.958
+CAST(i AS DOUBLE)	max	slow	kernel	wide	0.624	0.030	0.627,0.622,0.624
+CAST(i AS DOUBLE) < x	count	passes	kernel	wide	2.516	0.030	2.516
+CAST(i AS DOUBLE) < x	max	passes	kernel	wide	2.280	0.030	2.280
+CAST(i AS FLOAT)	count	unsettled	kernel	wide	0.975	0.030	0.953,0.981,0.975
+CAST(i AS FLOAT)	max	slow	kernel	wide	0.610	0.030	0.610,0.612,0.605
+CAST(i AS FLOAT) > 1.5F	count	passes	kernel	wide	2.048	0.030	2.048
+CAST(i AS FLOAT) > 1.5F	max	passes	kernel	wide	1.796	0.030	1.796
+CAST(i AS INTERVAL DAY)	count	unsettled	kernel	wide	0.896	0.136	0.912,0.896,0.776
+CAST(i AS INTERVAL DAY)	max	slow	kernel	wide	0.609	0.093	0.609,0.621,0.528
+CAST(i AS INTERVAL HOUR)	count	unsettled	kernel	wide	0.946	0.090	0.862,0.952,0.946
+CAST(i AS INTERVAL HOUR)	max	slow	kernel	wide	0.609	0.033	0.604,0.637,0.609
+CAST(i AS INTERVAL MONTH)	count	slow	kernel	wide	0.839	0.030	0.844,0.834,0.839
+CAST(i AS INTERVAL MONTH)	max	slow	kernel	wide	0.510	0.030	0.518,0.510,0.504
+CAST(i AS INTERVAL YEAR)	count	unsettled	kernel	wide	0.952	0.159	1.096,0.937,0.952
+CAST(i AS INTERVAL YEAR)	max	slow	kernel	wide	0.584	0.030	0.589,0.584,0.580
+CAST(i AS SMALLINT)	count	unsettled	kernel	wide	0.933	0.125	0.933,1.034,0.909
+CAST(i AS SMALLINT)	max	slow	kernel	wide	0.621	0.049	0.621,0.622,0.573
+CAST(i AS TIMESTAMP)	count	slow	kernel	wide	0.885	0.030	0.867,0.895,0.885
+CAST(i AS TIMESTAMP)	max	slow	kernel	wide	0.592	0.030	0.592,0.597,0.584
+CAST(i AS TINYINT)	count	unsettled	kernel	narrow	0.977	0.047	0.946,0.993,0.977
+CAST(i AS TINYINT)	max	slow	kernel	narrow	0.622	0.030	0.636,0.612,0.622
+CAST(l > 5 AS DOUBLE)	count	passes	kernel	wide	1.003	0.101	0.978,1.079,1.003
+CAST(l > 5 AS DOUBLE)	max	slow	kernel	wide	0.625	0.038	0.629,0.590,0.625
+CAST(l > 5 AS FLOAT)	count	passes	kernel	wide	1.001	0.132	0.877,1.001,1.010
+CAST(l > 5 AS FLOAT)	max	slow	kernel	wide	0.595	0.070	0.541,0.595,0.611
+CAST(l AS BOOLEAN)	count	passes	kernel	wide	1.729	0.030	1.729
+CAST(l AS BOOLEAN)	max	passes	kernel	wide	1.449	0.030	1.449
+CAST(l AS DECIMAL(20, 0)) * CAST(l2 AS DECIMAL(20, 0)) <= 0.0	count	passes	kernel	wide	3.927	0.030	3.927
+CAST(l AS DECIMAL(20, 0)) * CAST(l2 AS DECIMAL(20, 0)) <= 0.0	max	passes	kernel	wide	3.710	0.030	3.710
+CAST(l AS DECIMAL(20, 0)) + CAST(l2 AS DECIMAL(20, 0))	count	slow	kernel	wide	0.854	0.111	0.869,0.854,0.758
+CAST(l AS DECIMAL(20, 0)) + CAST(l2 AS DECIMAL(20, 0))	max	slow	kernel	wide	0.374	0.033	0.386,0.353,0.374
+CAST(l AS DECIMAL(20, 0)) - CAST(l2 AS DECIMAL(20, 0)) < CAST(l AS DECIMAL(20, 0))	count	passes	kernel	wide	3.408	0.030	3.408
+CAST(l AS DECIMAL(20, 0)) - CAST(l2 AS DECIMAL(20, 0)) < CAST(l AS DECIMAL(20, 0))	max	passes	kernel	wide	3.219	0.030	3.219
+CAST(l AS DECIMAL(38, 4))	count	slow	kernel	wide	0.635	0.112	0.635,0.719,0.606
+CAST(l AS DECIMAL(38, 4))	max	slow	kernel	wide	0.205	0.030	0.202,0.217,0.205
+CAST(l AS DOUBLE)	count	unsettled	kernel	wide	0.925	0.103	0.925,0.932,0.829
+CAST(l AS DOUBLE)	max	slow	kernel	wide	0.616	0.051	0.618,0.616,0.567
+CAST(l AS FLOAT)	count	slow	kernel	wide	0.954	0.030	0.941,0.954,0.962
+CAST(l AS FLOAT)	max	slow	kernel	wide	0.659	0.053	0.672,0.618,0.659
+CAST(l AS INTERVAL MONTH)	count	slow	kernel	wide	0.822	0.045	0.864,0.822,0.819
+CAST(l AS INTERVAL MONTH)	max	slow	kernel	wide	0.519	0.084	0.591,0.506,0.519
+CAST(l AS INTERVAL SECOND)	count	slow	kernel	wide	0.923	0.045	0.923,0.896,0.940
+CAST(l AS INTERVAL SECOND)	max	slow	kernel	wide	0.637	0.078	0.656,0.578,0.637
+CAST(l AS INTERVAL YEAR)	count	slow	kernel	wide	0.851	0.071	0.851,0.917,0.846
+CAST(l AS INTERVAL YEAR)	max	slow	kernel	wide	0.556	0.034	0.556,0.567,0.533
+CAST(l AS SMALLINT)	count	unsettled	kernel	narrow	0.906	0.146	0.770,0.906,0.916
+CAST(l AS SMALLINT)	max	slow	kernel	narrow	0.626	0.108	0.530,0.637,0.626
+CAST(l AS TIMESTAMP)	count	slow	kernel	wide	0.839	0.090	0.839,0.840,0.750
+CAST(l AS TIMESTAMP)	max	slow	kernel	wide	0.541	0.055	0.541,0.586,0.531
+CAST(l AS TINYINT)	count	slow	kernel	narrow	0.926	0.030	0.933,0.924,0.926
+CAST(l AS TINYINT)	max	slow	kernel	narrow	0.676	0.039	0.679,0.641,0.676
+CAST(ltzy AS DATE)	count	passes	kernel	wide	1.728	0.030	1.728
+CAST(ltzy AS DATE)	max	passes	kernel	wide	1.525	0.030	1.525
+CAST(ltzy AS DATE) = d	count	passes	kernel	wide	9.647	0.030	9.647
+CAST(ltzy AS DATE) = d	max	passes	kernel	wide	9.499	0.030	9.499
+CAST(ntz AS DATE)	count	passes	kernel	wide	1.340	0.253	1.174,1.340,1.427
+CAST(ntz AS DATE)	max	passes	kernel	wide	1.039	0.148	0.965,1.039,1.113
+CAST(ntz AS DATE) = d	count	passes	kernel	wide	1.932	0.030	1.932
+CAST(ntz AS DATE) = d	max	passes	kernel	wide	1.850	0.030	1.850
+CAST(ntz AS TIME(0))	count	slow	kernel	wide	0.829	0.085	0.750,0.829,0.835
+CAST(ntz AS TIME(0))	max	slow	kernel	wide	0.537	0.042	0.517,0.560,0.537
+CAST(ntz AS TIME(3))	count	slow	kernel	wide	0.841	0.030	0.830,0.841,0.857
+CAST(ntz AS TIME(3))	max	slow	kernel	wide	0.562	0.030	0.562,0.555,0.567
+CAST(ntz AS TIME(3)) < TIME'12:00:00'	count	passes	kernel	wide	1.874	0.030	1.874
+CAST(ntz AS TIME(3)) < TIME'12:00:00'	max	passes	kernel	wide	1.718	0.030	1.718
+CAST(ntz AS TIME(6))	count	slow	kernel	wide	0.851	0.089	0.851,0.858,0.769
+CAST(ntz AS TIME(6))	max	slow	kernel	wide	0.536	0.043	0.536,0.576,0.533
+CAST(ntzy AS TIMESTAMP)	count	passes	kernel	wide	2.128	0.030	2.128
+CAST(ntzy AS TIMESTAMP)	max	passes	kernel	wide	1.902	0.030	1.902
+CAST(ntzy AS TIMESTAMP) < ltzy	count	passes	kernel	wide	3.375	0.030	3.375
+CAST(ntzy AS TIMESTAMP) < ltzy	max	passes	kernel	wide	3.229	0.030	3.229
+CAST(nvl2(d38s38, d19, d3810) AS DECIMAL(38, 2)) > d38b	count	passes	kernel	wide	11.994	0.030	11.994
+CAST(nvl2(d38s38, d19, d3810) AS DECIMAL(38, 2)) > d38b	max	passes	kernel	wide	11.621	0.030	11.621
+CAST(s1 AS BIGINT)	count	slow	kernel	wide	0.901	0.051	0.950,0.901,0.899
+CAST(s1 AS BIGINT)	max	slow	kernel	wide	0.583	0.086	0.647,0.583,0.561
+CAST(s1 AS BOOLEAN)	count	passes	kernel	wide	1.510	0.030	1.510
+CAST(s1 AS BOOLEAN)	max	passes	kernel	wide	1.340	0.030	1.340
+CAST(s1 AS DECIMAL(7, 2)) > -3.50	count	passes	kernel	wide	2.233	0.030	2.233
+CAST(s1 AS DECIMAL(7, 2)) > -3.50	max	passes	kernel	wide	2.046	0.030	2.046
+CAST(s1 AS DOUBLE)	count	slow	kernel	wide	0.833	0.066	0.785,0.833,0.850
+CAST(s1 AS DOUBLE)	max	slow	kernel	wide	0.495	0.030	0.507,0.492,0.495
+CAST(s1 AS FLOAT)	count	slow	kernel	wide	0.908	0.030	0.889,0.908,0.917
+CAST(s1 AS FLOAT)	max	slow	kernel	wide	0.604	0.038	0.611,0.573,0.604
+CAST(s1 AS INT)	count	slow	kernel	wide	0.841	0.030	0.861,0.841,0.836
+CAST(s1 AS INT)	max	slow	kernel	wide	0.528	0.033	0.558,0.528,0.525
+CAST(s1 AS INT) * CAST(s2 AS INT)	count	passes	kernel	wide	1.556	0.030	1.556
+CAST(s1 AS INT) * CAST(s2 AS INT)	max	slow	kernel	wide	0.796	0.125	0.839,0.796,0.714
+CAST(s1 AS INTERVAL DAY)	count	slow	kernel	wide	0.880	0.032	0.849,0.882,0.880
+CAST(s1 AS INTERVAL DAY)	max	slow	kernel	wide	0.567	0.030	0.567,0.567,0.564
+CAST(s1 AS INTERVAL MONTH)	count	slow	kernel	wide	0.780	0.052	0.734,0.780,0.785
+CAST(s1 AS INTERVAL MONTH)	max	slow	kernel	wide	0.474	0.030	0.471,0.474,0.477
+CAST(s1 AS TIMESTAMP)	count	slow	kernel	wide	0.803	0.083	0.803,0.816,0.733
+CAST(s1 AS TIMESTAMP)	max	slow	kernel	wide	0.497	0.040	0.497,0.530,0.490
+CAST(s1 AS TINYINT)	count	unsettled	kernel	narrow	0.894	0.108	0.896,0.894,0.788
+CAST(s1 AS TINYINT)	max	slow	kernel	narrow	0.557	0.070	0.570,0.557,0.500
+CAST(t AS BIGINT)	count	unsettled	kernel	wide	0.876	0.124	0.763,0.876,0.887
+CAST(t AS BIGINT)	max	slow	kernel	wide	0.561	0.051	0.527,0.578,0.561
+CAST(t AS INT)	count	slow	kernel	wide	0.780	0.040	0.759,0.780,0.799
+CAST(t AS INT)	max	slow	kernel	wide	0.493	0.030	0.508,0.491,0.493
+CAST(t AS SMALLINT)	count	not measured	error	narrow	-	-	-
+CAST(t AS SMALLINT)	max	not measured	error	narrow	-	-	-
+CAST(t AS TIMESTAMP)	count	passes	kernel	wide	19.724	0.030	19.724
+CAST(t AS TIMESTAMP)	max	passes	kernel	wide	18.150	0.030	18.150
+CAST(t AS TIMESTAMP_NTZ)	count	passes	kernel	wide	1.279	0.165	1.289,1.124,1.279
+CAST(t AS TIMESTAMP_NTZ)	max	passes	kernel	wide	1.007	0.099	1.052,1.007,0.953
+CAST(t AS TINYINT)	count	not measured	error	narrow	-	-	-
+CAST(t AS TINYINT)	max	not measured	error	narrow	-	-	-
+CAST(time_to_millis(t) AS INT)	count	slow	kernel	wide	0.819	0.096	0.819,0.892,0.796
+CAST(time_to_millis(t) AS INT)	max	slow	kernel	wide	0.539	0.031	0.539,0.548,0.517
+CAST(time_to_millis(t) AS INT) > i	count	passes	kernel	wide	1.735	0.030	1.735
+CAST(time_to_millis(t) AS INT) > i	max	passes	kernel	wide	1.495	0.030	1.495
+CAST(ts AS BIGINT)	count	slow	kernel	wide	0.847	0.099	0.751,0.850,0.847
+CAST(ts AS BIGINT)	max	slow	kernel	wide	0.551	0.053	0.517,0.570,0.551
+CAST(ts AS DECIMAL(20, 6))	count	slow	kernel	wide	0.629	0.084	0.598,0.629,0.681
+CAST(ts AS DECIMAL(20, 6))	max	slow	kernel	wide	0.221	0.034	0.206,0.221,0.240
+CAST(ts AS DOUBLE)	count	not measured	fallback	narrow-after-fallback	-	-	-
+CAST(ts AS DOUBLE)	max	not measured	fallback	narrow-after-fallback	-	-	-
+CAST(ts AS FLOAT)	count	not measured	fallback	narrow-after-fallback	-	-	-
+CAST(ts AS FLOAT)	max	not measured	fallback	narrow-after-fallback	-	-	-
+CAST(ts AS INT)	count	not measured	error	narrow	-	-	-
+CAST(ts AS INT)	max	not measured	error	narrow	-	-	-
+CAST(ts AS SMALLINT)	count	not measured	error	narrow	-	-	-
+CAST(ts AS SMALLINT)	max	not measured	error	narrow	-	-	-
+CAST(x AS BIGINT)	count	slow	kernel	wide	0.884	0.097	0.800,0.897,0.884
+CAST(x AS BIGINT)	max	slow	kernel	wide	0.563	0.036	0.535,0.572,0.563
+CAST(x AS BOOLEAN)	count	slow	kernel	wide	0.871	0.080	0.872,0.871,0.792
+CAST(x AS BOOLEAN)	max	slow	kernel	wide	0.560	0.054	0.560,0.561,0.506
+CAST(x AS BOOLEAN) = b2	count	passes	kernel	wide	3.000	0.030	3.000
+CAST(x AS BOOLEAN) = b2	max	passes	kernel	wide	2.782	0.030	2.782
+CAST(x AS FLOAT)	count	slow	kernel	wide	0.899	0.094	0.921,0.827,0.899
+CAST(x AS FLOAT)	max	slow	kernel	wide	0.548	0.124	0.662,0.548,0.539
+CAST(x AS INT)	count	slow	kernel	wide	0.860	0.038	0.833,0.871,0.860
+CAST(x AS INT)	max	slow	kernel	wide	0.546	0.030	0.546,0.549,0.542
+CAST(x AS TIMESTAMP)	count	slow	kernel	wide	0.853	0.030	0.834,0.858,0.853
+CAST(x AS TIMESTAMP)	max	slow	kernel	wide	0.552	0.041	0.526,0.568,0.552
+CAST(x AS TINYINT)	count	slow	kernel	narrow	0.855	0.099	0.863,0.855,0.764
+CAST(x AS TINYINT)	max	slow	kernel	narrow	0.556	0.059	0.559,0.556,0.500
+CAST(y1 AS BIGINT)	count	slow	kernel	wide	0.894	0.030	0.876,0.897,0.894
+CAST(y1 AS BIGINT)	max	slow	kernel	wide	0.568	0.030	0.567,0.569,0.568
+CAST(y1 AS BOOLEAN)	count	passes	kernel	wide	1.591	0.030	1.591
+CAST(y1 AS BOOLEAN)	max	passes	kernel	wide	1.394	0.030	1.394
+CAST(y1 AS DECIMAL(5, 2)) < 1.25	count	passes	kernel	wide	2.005	0.030	2.005
+CAST(y1 AS DECIMAL(5, 2)) < 1.25	max	passes	kernel	wide	1.778	0.030	1.778
+CAST(y1 AS DOUBLE)	count	unsettled	kernel	wide	0.884	0.125	0.777,0.884,0.902
+CAST(y1 AS DOUBLE)	max	slow	kernel	wide	0.547	0.047	0.503,0.551,0.547
+CAST(y1 AS FLOAT)	count	slow	kernel	wide	0.875	0.099	0.876,0.875,0.777
+CAST(y1 AS FLOAT)	max	slow	kernel	wide	0.573	0.059	0.575,0.573,0.516
+CAST(y1 AS INT) * CAST(y2 AS INT)	count	passes	kernel	wide	1.133	0.154	1.267,1.133,1.113
+CAST(y1 AS INT) * CAST(y2 AS INT)	max	unsettled	kernel	wide	0.780	0.229	0.975,0.780,0.746
+CAST(y1 AS INTERVAL MINUTE)	count	slow	kernel	wide	0.879	0.088	0.798,0.879,0.885
+CAST(y1 AS INTERVAL MINUTE)	max	slow	kernel	wide	0.549	0.030	0.544,0.569,0.549
+CAST(y1 AS INTERVAL YEAR)	count	slow	kernel	wide	0.828	0.030	0.825,0.828,0.851
+CAST(y1 AS INTERVAL YEAR)	max	slow	kernel	wide	0.558	0.045	0.559,0.514,0.558
+CAST(y1 AS SMALLINT)	count	slow	kernel	wide	0.845	0.073	0.783,0.845,0.856
+CAST(y1 AS SMALLINT)	max	slow	kernel	wide	0.509	0.030	0.509,0.505,0.519
+CAST(y1 AS TIMESTAMP)	count	slow	kernel	wide	0.837	0.037	0.820,0.837,0.857
+CAST(y1 AS TIMESTAMP)	max	slow	kernel	wide	0.531	0.057	0.506,0.531,0.564
+CAST(ym AS DECIMAL(10, 2))	count	slow	kernel	wide	0.615	0.101	0.534,0.615,0.635
+CAST(ym AS DECIMAL(10, 2))	max	slow	kernel	wide	0.376	0.041	0.361,0.376,0.403
+CAST(ym AS INT)	count	slow	kernel	wide	0.838	0.057	0.785,0.838,0.841
+CAST(ym AS INT)	max	slow	kernel	wide	0.526	0.030	0.526,0.523,0.529
+CAST(ym AS INTERVAL YEAR)	count	unsettled	kernel	wide	0.970	0.033	0.974,0.940,0.970
+CAST(ym AS INTERVAL YEAR)	max	slow	kernel	wide	0.610	0.030	0.610,0.601,0.611
+CAST(ym AS TINYINT)	count	unsettled	kernel	narrow	0.953	0.111	0.963,0.953,0.852
+CAST(ym AS TINYINT)	max	slow	kernel	narrow	0.625	0.070	0.640,0.625,0.570
+CAST(ymm AS INT)	count	slow	kernel	wide	0.865	0.030	0.875,0.865,0.857
+CAST(ymm AS INT)	max	slow	kernel	wide	0.548	0.030	0.548,0.553,0.535
+CAST(ymy AS BIGINT)	count	slow	kernel	wide	0.874	0.035	0.846,0.880,0.874
+CAST(ymy AS BIGINT)	max	slow	kernel	wide	0.579	0.030	0.583,0.579,0.577
+CAST(ymy AS DECIMAL(20, 5))	count	slow	kernel	wide	0.597	0.047	0.585,0.597,0.632
+CAST(ymy AS DECIMAL(20, 5))	max	slow	kernel	wide	0.203	0.030	0.184,0.203,0.214
+CAST(ymy AS INT)	count	slow	kernel	wide	0.808	0.037	0.808,0.817,0.780
+CAST(ymy AS INT)	max	slow	kernel	wide	0.504	0.030	0.504,0.507,0.501
+CAST(ymy AS INTERVAL MONTH)	count	passes	kernel	wide	1.032	0.130	0.905,1.034,1.032
+CAST(ymy AS INTERVAL MONTH)	max	slow	kernel	wide	0.685	0.085	0.612,0.685,0.698
+CAST(ymy AS SMALLINT)	count	unsettled	kernel	wide	0.978	0.089	0.890,0.978,0.978
+CAST(ymy AS SMALLINT)	max	slow	kernel	wide	0.613	0.030	0.600,0.628,0.613
+IF(NOT (x > 1.5D OR f > 1.5F), i, 7)	count	passes	kernel	wide	1.843	0.030	1.843
+IF(NOT (x > 1.5D OR f > 1.5F), i, 7)	max	passes	kernel	wide	1.582	0.030	1.582
+IF(b, d, d2)	count	passes	kernel	wide	1.558	0.030	1.558
+IF(b, d, d2)	max	passes	kernel	wide	1.543	0.030	1.543
+IF(b, l, l2)	count	passes	kernel	wide	1.706	0.030	1.706
+IF(b, l, l2)	max	passes	kernel	wide	1.466	0.030	1.466
+IF(b, x, x2)	count	passes	kernel	wide	1.605	0.030	1.605
+IF(b, x, x2)	max	passes	kernel	wide	1.408	0.196	1.240,1.436,1.408
+IF(d18 > 0.00, d38, d19) < d38b	count	passes	kernel	wide	13.419	0.030	13.419
+IF(d18 > 0.00, d38, d19) < d38b	max	passes	kernel	wide	13.481	0.030	13.481
+IF(d18 > 0.00, d38, d38b)	count	passes	kernel	wide	2.502	0.030	2.502
+IF(d18 > 0.00, d38, d38b)	max	passes	kernel	wide	1.534	0.030	1.534
+IF(d18 > 0.00, d38, d38b) IS NULL	count	passes	kernel	wide	19.167	0.030	19.167
+IF(d18 > 0.00, d38, d38b) IS NULL	max	passes	kernel	wide	19.527	0.030	19.527
+IF(d18 > 0.00, d38s0, d3810)	count	passes	kernel	wide	2.280	0.030	2.280
+IF(d18 > 0.00, d38s0, d3810)	max	passes	kernel	wide	1.648	0.030	1.648
+IF(d18 > 0.00, s1, d38)	count	passes	kernel	wide	1.599	0.030	1.599
+IF(d18 > 0.00, s1, d38)	max	passes	kernel	wide	1.028	0.057	1.068,1.028,1.011
+IF(d9 > 0.00, d38s38, d19) >= d19	count	passes	kernel	wide	8.745	0.030	8.745
+IF(d9 > 0.00, d38s38, d19) >= d19	max	passes	kernel	wide	8.859	0.030	8.859
+IF(d9 > 0.00, s1, d38) >= d38	count	passes	kernel	wide	5.739	0.030	5.739
+IF(d9 > 0.00, s1, d38) >= d38	max	passes	kernel	wide	5.170	0.030	5.170
+IF(i > 3, x, x2)	count	passes	kernel	wide	1.847	0.030	1.847
+IF(i > 3, x, x2)	max	passes	kernel	wide	1.584	0.030	1.584
+IF(l > 5, f, f2)	count	passes	kernel	wide	1.867	0.030	1.867
+IF(l > 5, f, f2)	max	passes	kernel	wide	1.644	0.030	1.644
+IF(x2 IS NULL, 0.0D, pow(x, x2))	count	passes	kernel	wide	1.074	0.088	1.001,1.074,1.090
+IF(x2 IS NULL, 0.0D, pow(x, x2))	max	slow	kernel	wide	0.855	0.030	0.828,0.855,0.856
+NOT (d <=> d2)	count	passes	kernel	wide	1.326	0.030	1.326
+NOT (d <=> d2)	max	passes	kernel	wide	1.067	0.225	1.023,1.067,1.248
+NOT (d = d2)	count	passes	kernel	wide	1.331	0.030	1.331
+NOT (d = d2)	max	passes	kernel	wide	1.146	0.105	1.146,1.233,1.129
+NOT CAST(x AS BOOLEAN)	count	passes	kernel	wide	9.526	0.030	9.526
+NOT CAST(x AS BOOLEAN)	max	passes	kernel	wide	9.357	0.030	9.357
+NOT b	count	passes	kernel	wide	2.423	0.030	2.423
+NOT b	max	passes	kernel	wide	2.292	0.030	2.292
+NOT b2	count	unsettled	kernel	wide	0.934	0.086	0.864,0.951,0.934
+NOT b2	max	slow	kernel	wide	0.619	0.030	0.614,0.621,0.619
+abs(d18)	count	slow	kernel	wide	0.720	0.078	0.690,0.720,0.768
+abs(d18)	max	slow	kernel	wide	0.495	0.030	0.495,0.483,0.497
+abs(d38)	count	passes	kernel	wide	1.389	0.030	1.389
+abs(d38)	max	unsettled	kernel	wide	0.917	0.203	0.847,1.051,0.917
+abs(d38) >= d38b	count	passes	kernel	wide	7.318	0.030	7.318
+abs(d38) >= d38b	max	passes	kernel	wide	7.399	0.030	7.399
+abs(d9) >= d9b	count	passes	kernel	wide	2.129	0.030	2.129
+abs(d9) >= d9b	max	passes	kernel	wide	2.239	0.030	2.239
+abs(dt)	count	passes	kernel	wide	1.054	0.150	1.077,1.054,0.927
+abs(dt)	max	slow	kernel	wide	0.708	0.101	0.708,0.710,0.609
+abs(f)	count	unsettled	kernel	wide	0.908	0.125	0.957,0.831,0.908
+abs(f)	max	slow	kernel	wide	0.571	0.113	0.661,0.571,0.547
+abs(i)	count	unsettled	kernel	wide	0.957	0.129	0.957,0.837,0.966
+abs(i)	max	slow	kernel	wide	0.667	0.132	0.674,0.541,0.667
+abs(l)	count	slow	kernel	wide	0.924	0.030	0.927,0.915,0.924
+abs(l)	max	slow	kernel	wide	0.601	0.030	0.601,0.597,0.612
+abs(s1)	count	passes	kernel	wide	1.064	0.030	1.073,1.054,1.064
+abs(s1)	max	slow	kernel	wide	0.689	0.030	0.676,0.691,0.689
+abs(x)	count	unsettled	kernel	wide	0.911	0.173	0.893,1.067,0.911
+abs(x)	max	slow	kernel	wide	0.599	0.155	0.593,0.748,0.599
+abs(y1)	count	passes	kernel	wide	1.023	0.103	1.091,0.988,1.023
+abs(y1)	max	slow	kernel	wide	0.690	0.100	0.789,0.690,0.688
+abs(ym - ymm)	count	passes	kernel	wide	1.114	0.035	1.117,1.114,1.081
+abs(ym - ymm)	max	slow	kernel	wide	0.779	0.030	0.784,0.778,0.779
+abs(ym)	count	passes	kernel	wide	1.023	0.030	1.023,1.010,1.028
+abs(ym)	max	slow	kernel	wide	0.681	0.030	0.678,0.681,0.693
+acos(x)	count	slow	kernel	wide	0.788	0.030	0.774,0.801,0.788
+acos(x)	max	slow	kernel	wide	0.507	0.030	0.507,0.507,0.511
+acosh(x)	count	slow	kernel	wide	0.792	0.056	0.795,0.792,0.740
+acosh(x)	max	slow	kernel	wide	0.559	0.034	0.562,0.559,0.528
+add_months(d, 3)	count	passes	kernel	wide	1.450	0.200	1.278,1.450,1.478
+add_months(d, 3)	max	passes	kernel	wide	1.073	0.115	0.967,1.081,1.073
+add_months(d, i)	count	passes	kernel	wide	1.653	0.030	1.653
+add_months(d, i)	max	passes	kernel	wide	1.386	0.030	1.386
+add_months(ltzy, 1)	count	passes	kernel	wide	1.889	0.030	1.889
+add_months(ltzy, 1)	max	passes	kernel	wide	1.738	0.030	1.738
+add_months(ltzy, i)	count	passes	kernel	wide	2.008	0.030	2.008
+add_months(ltzy, i)	max	passes	kernel	wide	1.886	0.030	1.886
+add_months(ntz, i)	count	passes	kernel	wide	1.695	0.030	1.695
+add_months(ntz, i)	max	passes	kernel	wide	1.566	0.030	1.566
+asin(x)	count	slow	kernel	wide	0.748	0.078	0.748,0.768,0.690
+asin(x)	max	slow	kernel	wide	0.446	0.044	0.446,0.490,0.446
+asinh(x)	count	slow	kernel	wide	0.907	0.044	0.916,0.872,0.907
+asinh(x)	max	slow	kernel	wide	0.670	0.139	0.801,0.662,0.670
+atan(x)	count	unsettled	kernel	wide	0.930	0.084	0.930,0.932,0.848
+atan(x)	max	slow	kernel	wide	0.654	0.044	0.659,0.654,0.615
+atan2(x, x2)	count	passes	kernel	wide	1.236	0.097	1.158,1.236,1.255
+atan2(x, x2)	max	passes	kernel	wide	1.036	0.075	1.062,0.986,1.036
+atanh(x)	count	passes	kernel	wide	1.057	0.030	1.044,1.057,1.057
+atanh(x)	max	slow	kernel	wide	0.818	0.030	0.818,0.818,0.800
+b	count	passes	kernel	wide	2.532	0.030	2.532
+b	max	passes	kernel	wide	2.380	0.030	2.380
+b < b2	count	passes	kernel	wide	4.825	0.030	4.825
+b < b2	max	passes	kernel	wide	4.737	0.030	4.737
+b <= b2	count	passes	kernel	wide	2.351	0.030	2.351
+b <= b2	max	passes	kernel	wide	2.128	0.030	2.128
+b <=> b2	count	passes	kernel	wide	2.879	0.030	2.879
+b <=> b2	max	passes	kernel	wide	2.756	0.030	2.756
+b = b2	count	passes	kernel	wide	2.546	0.030	2.546
+b = b2	max	passes	kernel	wide	2.379	0.030	2.379
+b > b2	count	passes	kernel	wide	5.003	0.030	5.003
+b > b2	max	passes	kernel	wide	4.850	0.030	4.850
+b >= b2	count	passes	kernel	wide	2.184	0.030	2.184
+b >= b2	max	passes	kernel	wide	2.068	0.030	2.068
+b AND b2	count	passes	kernel	wide	1.354	0.030	1.354
+b AND b2	max	passes	kernel	wide	1.003	0.114	1.003,1.012,0.898
+b AND d < d2	count	passes	kernel	wide	3.490	0.030	3.490
+b AND d < d2	max	passes	kernel	wide	3.387	0.030	3.387
+b AND l < l2	count	passes	kernel	wide	5.214	0.030	5.214
+b AND l < l2	max	passes	kernel	wide	4.939	0.030	4.939
+b BETWEEN b2 AND b	count	passes	kernel	wide	2.461	0.030	2.461
+b BETWEEN b2 AND b	max	passes	kernel	wide	2.254	0.030	2.254
+b IS NOT NULL	count	passes	kernel	wide	1.584	0.030	1.584
+b IS NOT NULL	max	passes	kernel	wide	1.326	0.030	1.326
+b IS NULL	count	passes	kernel	wide	5.891	0.030	5.891
+b IS NULL	max	passes	kernel	wide	5.646	0.030	5.646
+b OR i = 5	count	passes	kernel	wide	2.518	0.030	2.518
+b OR i = 5	max	passes	kernel	wide	2.302	0.030	2.302
+bit_count(b)	count	slow	kernel	wide	0.858	0.030	0.867,0.843,0.858
+bit_count(b)	max	slow	kernel	wide	0.514	0.030	0.515,0.506,0.514
+bit_count(i)	count	slow	kernel	wide	0.871	0.030	0.856,0.871,0.876
+bit_count(i)	max	slow	kernel	wide	0.539	0.030	0.539,0.553,0.534
+bit_count(l)	count	slow	kernel	wide	0.858	0.030	0.868,0.843,0.858
+bit_count(l)	max	slow	kernel	wide	0.526	0.030	0.535,0.516,0.526
+bit_count(l) + 1	count	unsettled	kernel	wide	0.886	0.156	0.956,0.886,0.800
+bit_count(l) + 1	max	slow	kernel	wide	0.550	0.073	0.576,0.550,0.503
+bit_count(s1)	count	slow	kernel	wide	0.857	0.082	0.857,0.870,0.788
+bit_count(s1)	max	slow	kernel	wide	0.519	0.065	0.541,0.519,0.476
+bit_count(y1)	count	slow	kernel	wide	0.780	0.030	0.784,0.780,0.780
+bit_count(y1)	max	slow	kernel	wide	0.473	0.033	0.495,0.462,0.473
+bit_get(i, 3)	count	slow	kernel	wide	0.891	0.030	0.891,0.885,0.897
+bit_get(i, 3)	max	slow	kernel	wide	0.558	0.030	0.558,0.555,0.559
+bit_get(i, i)	count	unsettled	kernel	narrow	0.984	0.030	0.960,0.984,0.986
+bit_get(i, i)	max	slow	kernel	narrow	0.641	0.030	0.645,0.641,0.638
+bit_get(l, i)	count	passes	kernel	narrow	1.423	0.030	1.423
+bit_get(l, i)	max	passes	kernel	narrow	1.132	0.151	1.171,1.132,1.020
+bit_get(s1, i)	count	passes	kernel	narrow	1.409	0.236	1.184,1.420,1.409
+bit_get(s1, i)	max	passes	kernel	narrow	1.098	0.126	0.990,1.098,1.116
+bit_get(y1, 7)	count	slow	kernel	wide	0.931	0.046	0.892,0.931,0.939
+bit_get(y1, 7)	max	slow	kernel	wide	0.606	0.034	0.611,0.577,0.606
+bitmap_bit_position(l)	count	passes	kernel	wide	1.029	0.087	0.944,1.031,1.029
+bitmap_bit_position(l)	max	slow	kernel	wide	0.639	0.055	0.622,0.678,0.639
+bitmap_bucket_number(l)	count	passes	kernel	wide	1.009	0.030	1.009,0.996,1.012
+bitmap_bucket_number(l)	max	slow	kernel	wide	0.712	0.050	0.721,0.671,0.712
+bround(i, -1)	count	passes	kernel	wide	1.526	0.030	1.526
+bround(i, -1)	max	passes	kernel	wide	1.222	0.088	1.222,1.234,1.146
+bround(i, -2)	count	passes	kernel	wide	2.001	0.030	2.001
+bround(i, -2)	max	passes	kernel	wide	1.654	0.030	1.654
+bround(l, -1)	count	passes	kernel	wide	1.447	0.030	1.447
+bround(l, -1)	max	passes	kernel	wide	1.207	0.056	1.207,1.190,1.246
+bround(l, -19)	count	passes	kernel	wide	1.393	0.030	1.393
+bround(l, -19)	max	passes	kernel	wide	1.198	0.111	1.129,1.240,1.198
+bround(l, 0)	count	slow	kernel	wide	0.877	0.033	0.855,0.888,0.877
+bround(l, 0)	max	slow	kernel	wide	0.586	0.030	0.590,0.586,0.580
+bround(s1, -2)	count	passes	kernel	wide	1.323	0.030	1.323
+bround(s1, -2)	max	passes	kernel	wide	1.068	0.050	1.037,1.068,1.087
+bround(x, 2)	count	passes	kernel	wide	1.906	0.030	1.906
+bround(x, 2)	max	passes	kernel	wide	1.719	0.030	1.719
+bround(y1, -1)	count	passes	kernel	wide	1.696	0.030	1.696
+bround(y1, -1)	max	passes	kernel	wide	1.486	0.030	1.486
+cbrt(x)	count	unsettled	kernel	wide	0.908	0.104	0.992,0.908,0.888
+cbrt(x)	max	slow	kernel	wide	0.633	0.055	0.633,0.579,0.633
+ceil(i)	count	slow	kernel	wide	0.902	0.030	0.887,0.909,0.902
+ceil(i)	max	slow	kernel	wide	0.595	0.041	0.564,0.605,0.595
+ceil(l)	count	slow	kernel	wide	0.886	0.030	0.870,0.886,0.896
+ceil(l)	max	slow	kernel	wide	0.622	0.039	0.622,0.586,0.626
+ceil(x)	count	slow	kernel	wide	0.794	0.037	0.773,0.811,0.794
+ceil(x)	max	slow	kernel	wide	0.527	0.030	0.532,0.527,0.516
+ceiling(l)	count	unsettled	kernel	wide	0.962	0.085	0.884,0.968,0.962
+ceiling(l)	max	slow	kernel	wide	0.641	0.061	0.606,0.667,0.641
+coalesce(b, b2)	count	passes	kernel	wide	2.617	0.030	2.617
+coalesce(b, b2)	max	passes	kernel	wide	2.422	0.030	2.422
+coalesce(d, d2)	count	passes	kernel	wide	1.147	0.218	1.147,1.283,1.065
+coalesce(d, d2)	max	slow	kernel	wide	0.823	0.162	0.823,0.903,0.741
+coalesce(d, d2) <=> d	count	passes	kernel	wide	1.352	0.030	1.352
+coalesce(d, d2) <=> d	max	passes	kernel	wide	1.124	0.060	1.065,1.125,1.124
+coalesce(d19, d38s38) >= d19	count	passes	kernel	wide	5.465	0.030	5.465
+coalesce(d19, d38s38) >= d19	max	passes	kernel	wide	5.400	0.030	5.400
+coalesce(d19, y1) >= d19	count	passes	kernel	wide	2.896	0.030	2.896
+coalesce(d19, y1) >= d19	max	passes	kernel	wide	2.699	0.030	2.699
+coalesce(d38, d19)	count	passes	kernel	wide	1.979	0.030	1.979
+coalesce(d38, d19)	max	passes	kernel	wide	1.220	0.087	1.170,1.257,1.220
+coalesce(d38, d19) = d38b	count	passes	kernel	wide	35.458	0.030	35.458
+coalesce(d38, d19) = d38b	max	passes	kernel	wide	35.079	0.030	35.079
+coalesce(d38, d19) IS NULL	count	passes	kernel	wide	23.778	0.030	23.778
+coalesce(d38, d19) IS NULL	max	passes	kernel	wide	23.748	0.030	23.748
+coalesce(d3810, i)	count	passes	kernel	wide	1.577	0.030	1.577
+coalesce(d3810, i)	max	slow	kernel	wide	0.919	0.033	0.919,0.948,0.916
+coalesce(d3810, i) >= d3810	count	passes	kernel	wide	3.421	0.030	3.421
+coalesce(d3810, i) >= d3810	max	passes	kernel	wide	3.065	0.030	3.065
+coalesce(d38s38, d19)	count	passes	kernel	wide	2.972	0.030	2.972
+coalesce(d38s38, d19)	max	passes	kernel	wide	2.016	0.030	2.016
+coalesce(d9, d9b) IS NULL	count	passes	kernel	wide	7.622	0.030	7.622
+coalesce(d9, d9b) IS NULL	max	passes	kernel	wide	7.496	0.030	7.496
+coalesce(d9, d9s4)	count	slow	kernel	wide	0.750	0.081	0.750,0.770,0.689
+coalesce(d9, d9s4)	max	slow	kernel	wide	0.537	0.038	0.537,0.537,0.499
+coalesce(dt, dt2)	count	passes	kernel	wide	1.355	0.030	1.355
+coalesce(dt, dt2)	max	passes	kernel	wide	1.025	0.035	1.058,1.025,1.023
+coalesce(f, f2)	count	passes	kernel	wide	1.243	0.037	1.240,1.243,1.277
+coalesce(f, f2)	max	unsettled	kernel	wide	0.936	0.134	0.952,0.818,0.936
+coalesce(i, 0)	count	passes	kernel	wide	1.037	0.116	1.037,1.046,0.930
+coalesce(i, 0)	max	slow	kernel	wide	0.704	0.042	0.704,0.705,0.663
+coalesce(i, datediff(d, d2))	count	passes	kernel	wide	1.726	0.030	1.726
+coalesce(i, datediff(d, d2))	max	passes	kernel	wide	1.487	0.030	1.487
+coalesce(l, d19) >= d19	count	passes	kernel	wide	5.296	0.030	5.296
+coalesce(l, d19) >= d19	max	passes	kernel	wide	4.988	0.030	4.988
+coalesce(l, l2)	count	passes	kernel	wide	1.158	0.052	1.209,1.157,1.158
+coalesce(l, l2)	max	slow	kernel	wide	0.837	0.090	0.923,0.837,0.833
+coalesce(ntz, ntz2)	count	passes	kernel	wide	1.327	0.030	1.327
+coalesce(ntz, ntz2)	max	passes	kernel	wide	1.046	0.099	1.046,1.054,0.955
+coalesce(s1, s2)	count	passes	kernel	wide	1.195	0.192	1.258,1.195,1.066
+coalesce(s1, s2)	max	slow	kernel	wide	0.863	0.087	0.863,0.864,0.777
+coalesce(t, t2)	count	passes	kernel	wide	1.259	0.139	1.259,1.272,1.133
+coalesce(t, t2)	max	unsettled	kernel	wide	0.955	0.084	0.955,0.969,0.885
+coalesce(ts, ts2)	count	passes	kernel	wide	1.228	0.048	1.195,1.228,1.244
+coalesce(ts, ts2)	max	slow	kernel	wide	0.898	0.097	0.863,0.898,0.960
+coalesce(x, x2)	count	passes	kernel	wide	1.153	0.133	1.169,1.153,1.036
+coalesce(x, x2)	max	slow	kernel	wide	0.826	0.078	0.826,0.830,0.751
+coalesce(y1, y2)	count	passes	kernel	wide	1.241	0.065	1.205,1.241,1.270
+coalesce(y1, y2)	max	unsettled	kernel	wide	0.948	0.084	0.952,0.868,0.948
+coalesce(ym, INTERVAL '1-2' YEAR TO MONTH)	count	passes	kernel	wide	1.012	0.030	1.012,1.000,1.014
+coalesce(ym, INTERVAL '1-2' YEAR TO MONTH)	max	slow	kernel	wide	0.640	0.030	0.644,0.640,0.640
+convert_timezone('America/Los_Angeles', 'Europe/Amsterdam', ntzy)	count	passes	kernel	wide	37.476	0.030	37.476
+convert_timezone('America/Los_Angeles', 'Europe/Amsterdam', ntzy)	max	passes	kernel	wide	38.905	0.030	38.905
+cos(x)	count	slow	kernel	wide	0.886	0.030	0.875,0.897,0.886
+cos(x)	max	slow	kernel	wide	0.597	0.030	0.610,0.597,0.588
+cosh(x)	count	passes	kernel	wide	1.076	0.062	1.017,1.076,1.079
+cosh(x)	max	slow	kernel	wide	0.741	0.030	0.742,0.733,0.741
+cot(x)	count	slow	kernel	wide	0.926	0.030	0.920,0.938,0.926
+cot(x)	max	slow	kernel	wide	0.624	0.030	0.643,0.624,0.620
+csc(x)	count	slow	kernel	wide	0.878	0.058	0.826,0.878,0.884
+csc(x)	max	slow	kernel	wide	0.580	0.030	0.581,0.575,0.580
+d + CAST(i AS INTERVAL DAY)	count	passes	kernel	wide	1.110	0.030	1.109,1.115,1.110
+d + CAST(i AS INTERVAL DAY)	max	slow	kernel	wide	0.805	0.030	0.807,0.803,0.805
+d + INTERVAL 3 MONTH	count	passes	kernel	wide	1.450	0.030	1.450
+d + INTERVAL 3 MONTH	max	passes	kernel	wide	1.058	0.030	1.065,1.049,1.058
+d + dtd	count	unsettled	kernel	wide	0.991	0.146	0.897,0.991,1.044
+d + dtd	max	slow	kernel	wide	0.728	0.066	0.666,0.728,0.732
+d + ym	count	passes	kernel	wide	1.652	0.030	1.652
+d + ym	max	passes	kernel	wide	1.307	0.182	1.274,1.307,1.456
+d - ym	count	passes	kernel	wide	1.487	0.030	1.487
+d - ym	max	passes	kernel	wide	1.153	0.077	1.153,1.155,1.078
+d < d2	count	passes	kernel	wide	1.977	0.030	1.977
+d < d2	max	passes	kernel	wide	1.977	0.030	1.977
+d < ntz	count	passes	kernel	wide	1.836	0.030	1.836
+d < ntz	max	passes	kernel	wide	1.560	0.030	1.560
+d <= d2	count	passes	kernel	wide	2.103	0.030	2.103
+d <= d2	max	passes	kernel	wide	2.000	0.030	2.000
+d <=> d2	count	passes	kernel	wide	5.261	0.030	5.261
+d <=> d2	max	passes	kernel	wide	5.248	0.030	5.248
+d <=> d2 OR i = 5	count	passes	kernel	wide	7.099	0.030	7.099
+d <=> d2 OR i = 5	max	passes	kernel	wide	7.071	0.030	7.071
+d = d2	count	passes	kernel	wide	8.314	0.030	8.314
+d = d2	max	passes	kernel	wide	8.341	0.030	8.341
+d > d2	count	passes	kernel	wide	2.233	0.030	2.233
+d > d2	max	passes	kernel	wide	2.029	0.030	2.029
+d >= d2	count	passes	kernel	wide	2.097	0.030	2.097
+d >= d2	max	passes	kernel	wide	2.002	0.030	2.002
+d BETWEEN DATE '2000-01-01' AND d2	count	passes	kernel	wide	3.837	0.030	3.837
+d BETWEEN DATE '2000-01-01' AND d2	max	passes	kernel	wide	3.893	0.030	3.893
+d IN (DATE '2021-01-01', DATE '2021-02-01', DATE '2021-03-01', DATE '2021-04-01', DATE '2021-05-01', DATE '2021-06-01', DATE '2021-07-01', DATE '2021-08-01', DATE '2021-09-01', DATE '2021-10-01', DATE '2021-11-01')	count	passes	kernel	wide	5.242	0.030	5.242
+d IN (DATE '2021-01-01', DATE '2021-02-01', DATE '2021-03-01', DATE '2021-04-01', DATE '2021-05-01', DATE '2021-06-01', DATE '2021-07-01', DATE '2021-08-01', DATE '2021-09-01', DATE '2021-10-01', DATE '2021-11-01')	max	passes	kernel	wide	5.208	0.030	5.208
+d IN (DATE '2021-01-01', DATE '2021-06-01')	count	passes	kernel	wide	8.201	0.030	8.201
+d IN (DATE '2021-01-01', DATE '2021-06-01')	max	passes	kernel	wide	7.974	0.030	7.974
+d IS DISTINCT FROM d2	count	passes	kernel	wide	1.319	0.030	1.319
+d IS DISTINCT FROM d2	max	passes	kernel	wide	1.049	0.030	1.047,1.049,1.056
+d IS NOT NULL	count	passes	kernel	wide	1.403	0.030	1.403
+d IS NOT NULL	max	passes	kernel	wide	1.152	0.037	1.160,1.152,1.124
+d IS NULL	count	passes	kernel	wide	4.385	0.030	4.385
+d IS NULL	max	passes	kernel	wide	4.348	0.030	4.348
+d16s9 >= d9s4	count	passes	kernel	wide	3.170	0.030	3.170
+d16s9 >= d9s4	max	passes	kernel	wide	3.062	0.030	3.062
+d18 * 3.0	count	slow	kernel	wide	0.731	0.049	0.697,0.745,0.731
+d18 * 3.0	max	slow	kernel	wide	0.299	0.035	0.299,0.317,0.282
+d18 * 3.0 > d18	count	passes	kernel	wide	2.953	0.030	2.953
+d18 * 3.0 > d18	max	passes	kernel	wide	3.092	0.030	3.092
+d18 * d18b	count	unsettled	kernel	wide	0.925	0.151	0.803,0.925,0.954
+d18 * d18b	max	slow	kernel	wide	0.445	0.069	0.417,0.445,0.486
+d18 * d18b >= d18 * d9	count	passes	kernel	wide	6.513	0.030	6.513
+d18 * d18b >= d18 * d9	max	passes	kernel	wide	6.121	0.030	6.121
+d18 * d38	count	passes	kernel	wide	1.968	0.030	1.968
+d18 * d38	max	passes	kernel	wide	1.275	0.036	1.248,1.275,1.284
+d18 + d18b	count	slow	kernel	wide	0.720	0.114	0.666,0.720,0.781
+d18 + d18b	max	slow	kernel	wide	0.310	0.045	0.295,0.310,0.340
+d18 + d18b < d19	count	passes	kernel	wide	5.805	0.030	5.805
+d18 + d18b < d19	max	passes	kernel	wide	5.683	0.030	5.683
+d18 < d18b	count	passes	kernel	wide	2.523	0.030	2.523
+d18 < d18b	max	passes	kernel	wide	2.572	0.030	2.572
+d18 <=> d18b	count	passes	kernel	wide	8.151	0.030	8.151
+d18 <=> d18b	max	passes	kernel	wide	8.156	0.030	8.156
+d18 = d18b	count	passes	kernel	wide	7.887	0.030	7.887
+d18 = d18b	max	passes	kernel	wide	6.872	0.030	6.872
+d18 > 1.5	count	passes	kernel	wide	2.412	0.030	2.412
+d18 > 1.5	max	passes	kernel	wide	2.331	0.030	2.331
+d18 >= 123456789012.34	count	passes	kernel	wide	9.016	0.030	9.016
+d18 >= 123456789012.34	max	passes	kernel	wide	7.232	0.030	7.232
+d18 BETWEEN 0.00 AND d18b	count	passes	kernel	wide	4.813	0.030	4.813
+d18 BETWEEN 0.00 AND d18b	max	passes	kernel	wide	4.802	0.030	4.802
+d18 IN (0.42, 50000000.00, -50000000.00, 1.01, 2.02, 3.03, 4.04, 5.05, 6.06, 7.07, 8.08)	count	passes	kernel	wide	15.820	0.030	15.820
+d18 IN (0.42, 50000000.00, -50000000.00, 1.01, 2.02, 3.03, 4.04, 5.05, 6.06, 7.07, 8.08)	max	passes	kernel	wide	13.898	0.030	13.898
+d18 IS NOT NULL	count	passes	kernel	wide	1.337	0.030	1.337
+d18 IS NOT NULL	max	passes	kernel	wide	1.295	0.127	1.209,1.336,1.295
+d18 IS NULL	count	passes	kernel	wide	4.531	0.030	4.531
+d18 IS NULL	max	passes	kernel	wide	3.953	0.030	3.953
+d18b < d38	count	passes	kernel	wide	6.337	0.030	6.337
+d18b < d38	max	passes	kernel	wide	6.252	0.030	6.252
+d19 * d18b	count	passes	kernel	wide	1.485	0.030	1.485
+d19 * d18b	max	passes	kernel	wide	1.104	0.224	0.923,1.104,1.147
+d19 * d18b < d19	count	passes	kernel	wide	6.522	0.030	6.522
+d19 * d18b < d19	max	passes	kernel	wide	6.073	0.030	6.073
+d19 * d19 > d19	count	passes	kernel	wide	4.585	0.030	4.585
+d19 * d19 > d19	max	passes	kernel	wide	4.160	0.030	4.160
+d19 * d9 <= d9b	count	passes	kernel	wide	15.894	0.030	15.894
+d19 * d9 <= d9b	max	passes	kernel	wide	15.161	0.030	15.161
+d19 + d19	count	passes	kernel	wide	1.437	0.030	1.437
+d19 + d19	max	unsettled	kernel	wide	0.927	0.119	0.874,0.993,0.927
+d19 + d19 < d38	count	passes	kernel	wide	8.049	0.030	8.049
+d19 + d19 < d38	max	passes	kernel	wide	7.746	0.030	7.746
+d19 + d9s4 < d19	count	passes	kernel	wide	7.187	0.030	7.187
+d19 + d9s4 < d19	max	passes	kernel	wide	6.985	0.030	6.985
+d19 - d18b	count	passes	kernel	wide	1.698	0.030	1.698
+d19 - d18b	max	passes	kernel	wide	1.080	0.062	1.137,1.075,1.080
+d19 - d18b >= d38	count	passes	kernel	wide	8.607	0.030	8.607
+d19 - d18b >= d38	max	passes	kernel	wide	8.674	0.030	8.674
+d19 - d9s4	count	passes	kernel	wide	1.538	0.030	1.538
+d19 - d9s4	max	passes	kernel	wide	1.116	0.061	1.056,1.116,1.118
+d19 < CAST(d38s38 AS DECIMAL(38, 21))	count	passes	kernel	wide	8.916	0.030	8.916
+d19 < CAST(d38s38 AS DECIMAL(38, 21))	max	passes	kernel	wide	9.025	0.030	9.025
+d19 < d38	count	passes	kernel	wide	9.055	0.030	9.055
+d19 < d38	max	passes	kernel	wide	8.214	0.030	8.214
+d19 IS NULL	count	passes	kernel	wide	9.913	0.030	9.913
+d19 IS NULL	max	passes	kernel	wide	9.827	0.030	9.827
+d19s8 * d19s8b	count	passes	kernel	wide	2.127	0.030	2.127
+d19s8 * d19s8b	max	passes	kernel	wide	1.472	0.030	1.472
+d19s8 * d19s8b < d19s8	count	passes	kernel	wide	9.284	0.030	9.284
+d19s8 * d19s8b < d19s8	max	passes	kernel	wide	8.648	0.030	8.648
+d2 - d	count	passes	kernel	wide	1.125	0.140	1.140,1.125,1.000
+d2 - d	max	slow	kernel	wide	0.769	0.090	0.769,0.778,0.688
+d2 > d	count	passes	kernel	wide	1.298	0.058	1.251,1.309,1.298
+d2 > d	max	slow	kernel	wide	0.953	0.030	0.953,0.953,0.951
+d20 * l	count	passes	kernel	wide	1.820	0.030	1.820
+d20 * l	max	passes	kernel	wide	1.163	0.040	1.164,1.163,1.124
+d20s10 * d20s10b	count	passes	kernel	wide	2.437	0.030	2.437
+d20s10 * d20s10b	max	passes	kernel	wide	1.685	0.030	1.685
+d30s2 + d38s10	count	passes	kernel	wide	2.074	0.030	2.074
+d30s2 + d38s10	max	passes	kernel	wide	1.398	0.030	1.398
+d38 * d38b	count	passes	kernel	narrow	2.371	0.030	2.371
+d38 * d38b	max	passes	kernel	narrow	1.509	0.030	1.509
+d38 + d38b	count	passes	kernel	wide	2.918	0.030	2.918
+d38 + d38b	max	passes	kernel	wide	1.972	0.030	1.972
+d38 + d9s4	count	passes	kernel	wide	2.181	0.030	2.181
+d38 + d9s4	max	passes	kernel	wide	1.245	0.184	1.245,1.398,1.214
+d38 - d38b < d38	count	passes	kernel	wide	9.303	0.030	9.303
+d38 - d38b < d38	max	passes	kernel	wide	9.396	0.030	9.396
+d38 - d9s4 < 0	count	passes	kernel	wide	6.349	0.030	6.349
+d38 - d9s4 < 0	max	passes	kernel	wide	6.066	0.030	6.066
+d38 < d38b	count	passes	kernel	wide	9.856	0.030	9.856
+d38 < d38b	max	passes	kernel	wide	8.603	0.030	8.603
+d38 <= d38b	count	passes	kernel	wide	10.388	0.030	10.388
+d38 <= d38b	max	passes	kernel	wide	10.106	0.030	10.106
+d38 <=> d38b	count	passes	kernel	wide	28.684	0.030	28.684
+d38 <=> d38b	max	passes	kernel	wide	26.187	0.030	26.187
+d38 <> d38b	count	passes	kernel	wide	5.947	0.030	5.947
+d38 <> d38b	max	passes	kernel	wide	5.752	0.030	5.752
+d38 = 12345678901234567890123	count	passes	kernel	wide	21.460	0.030	21.460
+d38 = 12345678901234567890123	max	passes	kernel	wide	17.056	0.030	17.056
+d38 = d38b	count	passes	kernel	wide	29.269	0.030	29.269
+d38 = d38b	max	passes	kernel	wide	29.302	0.030	29.302
+d38 > d38b	count	passes	kernel	wide	10.283	0.030	10.283
+d38 > d38b	max	passes	kernel	wide	9.441	0.030	9.441
+d38 >= d38b	count	passes	kernel	wide	9.283	0.030	9.283
+d38 >= d38b	max	passes	kernel	wide	9.033	0.030	9.033
+d38 IN (1.00, 12345678901234567890, -0.50)	count	passes	kernel	wide	22.806	0.030	22.806
+d38 IN (1.00, 12345678901234567890, -0.50)	max	passes	kernel	wide	19.864	0.030	19.864
+d38 IS NOT NULL	count	passes	kernel	wide	3.157	0.030	3.157
+d38 IS NOT NULL	max	passes	kernel	wide	2.875	0.030	2.875
+d38 IS NULL	count	passes	kernel	wide	12.222	0.030	12.222
+d38 IS NULL	max	passes	kernel	wide	9.983	0.030	9.983
+d3810 + d3810b	count	passes	kernel	wide	2.528	0.030	2.528
+d3810 + d3810b	max	passes	kernel	wide	1.797	0.030	1.797
+d3810 + d3810b > d3810 - d3810b	count	passes	kernel	wide	8.884	0.030	8.884
+d3810 + d3810b > d3810 - d3810b	max	passes	kernel	wide	8.519	0.030	8.519
+d3810 - d3810b	count	passes	kernel	wide	2.611	0.030	2.611
+d3810 - d3810b	max	passes	kernel	wide	1.726	0.030	1.726
+d3810 > 1.5	count	passes	kernel	wide	5.109	0.030	5.109
+d3810 > 1.5	max	passes	kernel	wide	4.673	0.030	4.673
+d38s0 + d38s10	count	passes	kernel	wide	2.976	0.030	2.976
+d38s0 + d38s10	max	passes	kernel	wide	1.978	0.030	1.978
+d38s0 BETWEEN CAST(d38s38 AS DECIMAL(38, 0)) AND CAST(d3810 AS DECIMAL(38, 0))	count	passes	kernel	wide	18.237	0.030	18.237
+d38s0 BETWEEN CAST(d38s38 AS DECIMAL(38, 0)) AND CAST(d3810 AS DECIMAL(38, 0))	max	passes	kernel	wide	17.215	0.030	17.215
+d38s10 * d38s10b	count	passes	kernel	wide	2.935	0.030	2.935
+d38s10 * d38s10b	max	passes	kernel	wide	2.212	0.030	2.212
+d38s10 - d30s2	count	passes	kernel	wide	2.328	0.030	2.328
+d38s10 - d30s2	max	passes	kernel	wide	1.575	0.030	1.575
+d38s10 - d38s0	count	passes	kernel	wide	3.143	0.030	3.143
+d38s10 - d38s0	max	passes	kernel	wide	2.242	0.030	2.242
+d38s10 - d38s9	count	passes	kernel	wide	2.271	0.030	2.271
+d38s10 - d38s9	max	passes	kernel	wide	1.735	0.030	1.735
+d38s38 * d38s38b	count	passes	kernel	wide	4.498	0.030	4.498
+d38s38 * d38s38b	max	passes	kernel	wide	3.562	0.030	3.562
+d38s9 + d38s10	count	passes	kernel	wide	2.444	0.030	2.444
+d38s9 + d38s10	max	passes	kernel	wide	1.731	0.030	1.731
+d8 * d9 <= d9b	count	passes	kernel	wide	4.102	0.030	4.102
+d8 * d9 <= d9b	max	passes	kernel	wide	4.146	0.030	4.146
+d9 * 0.5 > d9b	count	passes	kernel	wide	3.383	0.030	3.383
+d9 * 0.5 > d9b	max	passes	kernel	wide	3.027	0.030	3.027
+d9 * d9b	count	slow	kernel	wide	0.877	0.085	0.912,0.877,0.827
+d9 * d9b	max	slow	kernel	wide	0.411	0.052	0.451,0.399,0.411
+d9 * d9b > 0.0000	count	passes	kernel	wide	2.932	0.030	2.932
+d9 * d9b > 0.0000	max	passes	kernel	wide	2.864	0.030	2.864
+d9 + 1.5 < d9b	count	passes	kernel	wide	3.819	0.030	3.819
+d9 + 1.5 < d9b	max	passes	kernel	wide	3.793	0.030	3.793
+d9 + d16s9 > d9s4	count	passes	kernel	wide	4.119	0.030	4.119
+d9 + d16s9 > d9s4	max	passes	kernel	wide	3.760	0.030	3.760
+d9 + d9b < d18	count	passes	kernel	wide	3.405	0.030	3.405
+d9 + d9b < d18	max	passes	kernel	wide	3.286	0.030	3.286
+d9 - d8 >= d9b	count	passes	kernel	wide	3.350	0.030	3.350
+d9 - d8 >= d9b	max	passes	kernel	wide	3.223	0.030	3.223
+d9 - d9s4 > 0.00	count	passes	kernel	wide	3.514	0.030	3.514
+d9 - d9s4 > 0.00	max	passes	kernel	wide	3.154	0.030	3.154
+d9 < 0.425	count	passes	kernel	wide	2.343	0.030	2.343
+d9 < 0.425	max	passes	kernel	wide	2.003	0.030	2.003
+d9 < 10000000.0125	count	passes	kernel	wide	1.521	0.030	1.521
+d9 < 10000000.0125	max	passes	kernel	wide	1.415	0.030	1.415
+d9 < d18	count	passes	kernel	wide	7.836	0.030	7.836
+d9 < d18	max	passes	kernel	wide	9.066	0.030	9.066
+d9 < d9b	count	passes	kernel	wide	2.521	0.030	2.521
+d9 < d9b	max	passes	kernel	wide	2.489	0.030	2.489
+d9 < d9s4	count	passes	kernel	wide	2.679	0.030	2.679
+d9 < d9s4	max	passes	kernel	wide	2.768	0.030	2.768
+d9 <= d9b	count	passes	kernel	wide	2.326	0.030	2.326
+d9 <= d9b	max	passes	kernel	wide	2.461	0.030	2.461
+d9 <=> d9b	count	passes	kernel	wide	7.671	0.030	7.671
+d9 <=> d9b	max	passes	kernel	wide	6.251	0.030	6.251
+d9 <=> d9s4	count	passes	kernel	wide	8.666	0.030	8.666
+d9 <=> d9s4	max	passes	kernel	wide	7.053	0.030	7.053
+d9 <> d9b	count	passes	kernel	wide	1.930	0.030	1.930
+d9 <> d9b	max	passes	kernel	wide	1.758	0.030	1.758
+d9 = 0.42	count	passes	kernel	wide	8.811	0.030	8.811
+d9 = 0.42	max	passes	kernel	wide	6.549	0.030	6.549
+d9 = d9b	count	passes	kernel	wide	8.960	0.030	8.960
+d9 = d9b	max	passes	kernel	wide	7.895	0.030	7.895
+d9 = d9s4	count	passes	kernel	wide	8.034	0.030	8.034
+d9 = d9s4	max	passes	kernel	wide	7.308	0.030	7.308
+d9 > d9b	count	passes	kernel	wide	2.267	0.030	2.267
+d9 > d9b	max	passes	kernel	wide	1.990	0.030	1.990
+d9 >= d9b	count	passes	kernel	wide	2.657	0.030	2.657
+d9 >= d9b	max	passes	kernel	wide	2.600	0.030	2.600
+d9 BETWEEN d9b AND d9s4	count	passes	kernel	wide	6.496	0.030	6.496
+d9 BETWEEN d9b AND d9s4	max	passes	kernel	wide	5.439	0.030	5.439
+d9 IN (0.42, 0.00, -1.25)	count	passes	kernel	wide	8.260	0.030	8.260
+d9 IN (0.42, 0.00, -1.25)	max	passes	kernel	wide	9.833	0.030	9.833
+d9 IN (0.425, 1.5)	count	passes	kernel	wide	9.176	0.030	9.176
+d9 IN (0.425, 1.5)	max	passes	kernel	wide	8.793	0.030	8.793
+d9 IS NOT NULL	count	passes	kernel	wide	1.524	0.030	1.524
+d9 IS NOT NULL	max	passes	kernel	wide	1.304	0.030	1.304
+d9 IS NULL	count	passes	kernel	wide	4.934	0.030	4.934
+d9 IS NULL	max	passes	kernel	wide	4.663	0.030	4.663
+date_add(d, 3)	count	slow	kernel	wide	0.895	0.104	0.909,0.895,0.805
+date_add(d, 3)	max	slow	kernel	wide	0.582	0.071	0.593,0.582,0.522
+date_add(d, CAST(l AS INT))	count	slow	kernel	wide	0.949	0.037	0.970,0.933,0.949
+date_add(d, CAST(l AS INT))	max	slow	kernel	wide	0.709	0.030	0.710,0.708,0.709
+date_add(d, i)	count	passes	kernel	wide	1.111	0.032	1.111,1.117,1.084
+date_add(d, i)	max	slow	kernel	wide	0.805	0.030	0.817,0.805,0.801
+date_add(d, s1)	count	passes	kernel	wide	1.298	0.390	1.141,1.531,1.298
+date_add(d, s1)	max	passes	kernel	wide	1.063	0.110	1.063,1.106,0.996
+date_add(d, y1)	count	passes	kernel	wide	1.275	0.169	1.275,1.407,1.238
+date_add(d, y1)	max	unsettled	kernel	wide	0.991	0.107	0.991,1.020,0.913
+date_add(ltzy, 1)	count	passes	kernel	wide	1.764	0.030	1.764
+date_add(ltzy, 1)	max	passes	kernel	wide	1.544	0.030	1.544
+date_add(ntz, 1)	count	passes	kernel	wide	1.259	0.126	1.259,1.293,1.168
+date_add(ntz, 1)	max	passes	kernel	wide	1.030	0.105	1.030,1.051,0.947
+date_diff(ltzy, dy)	count	passes	kernel	wide	1.983	0.030	1.983
+date_diff(ltzy, dy)	max	passes	kernel	wide	1.796	0.030	1.796
+date_diff(ntz, ntz2)	count	passes	kernel	wide	2.021	0.030	2.021
+date_diff(ntz, ntz2)	max	passes	kernel	wide	1.830	0.030	1.830
+date_from_unix_date(unix_date(d))	count	unsettled	kernel	wide	0.908	0.118	0.908,0.915,0.797
+date_from_unix_date(unix_date(d))	max	slow	kernel	wide	0.529	0.052	0.529,0.563,0.511
+date_sub(d, 5)	count	unsettled	kernel	wide	0.901	0.100	0.906,0.901,0.805
+date_sub(d, 5)	max	slow	kernel	wide	0.563	0.036	0.563,0.565,0.529
+date_sub(d, CAST(l AS INT))	count	passes	kernel	wide	1.085	0.030	1.085,1.107,1.080
+date_sub(d, CAST(l AS INT))	max	slow	kernel	wide	0.789	0.030	0.789,0.787,0.799
+date_sub(d, s1)	count	passes	kernel	wide	1.245	0.106	1.157,1.245,1.263
+date_sub(d, s1)	max	slow	kernel	wide	0.911	0.030	0.911,0.910,0.915
+date_sub(d, y1)	count	passes	kernel	wide	1.335	0.202	1.230,1.335,1.432
+date_sub(d, y1)	max	passes	kernel	wide	1.016	0.123	0.962,1.016,1.085
+date_sub(ltzy, 1)	count	passes	kernel	wide	1.732	0.030	1.732
+date_sub(ltzy, 1)	max	passes	kernel	wide	1.528	0.030	1.528
+date_sub(ntz, 1)	count	passes	kernel	wide	1.396	0.030	1.396
+date_sub(ntz, 1)	max	passes	kernel	wide	1.104	0.092	1.104,1.104,1.013
+date_trunc('DAY', ltzy)	count	passes	kernel	wide	1.481	0.030	1.481
+date_trunc('DAY', ltzy)	max	passes	kernel	wide	1.305	0.030	1.305
+date_trunc('HOUR', ltzy)	count	passes	kernel	wide	1.434	0.030	1.434
+date_trunc('HOUR', ltzy)	max	passes	kernel	wide	1.353	0.130	1.278,1.408,1.353
+date_trunc('MINUTE', ltzy)	count	passes	kernel	wide	1.582	0.030	1.582
+date_trunc('MINUTE', ltzy)	max	passes	kernel	wide	1.399	0.127	1.277,1.403,1.399
+date_trunc('MONTH', ltzy)	count	passes	kernel	wide	1.710	0.030	1.710
+date_trunc('MONTH', ltzy)	max	passes	kernel	wide	1.566	0.030	1.566
+date_trunc('QUARTER', ltzy)	count	passes	kernel	wide	2.333	0.030	2.333
+date_trunc('QUARTER', ltzy)	max	passes	kernel	wide	2.039	0.030	2.039
+date_trunc('SECOND', ltzy)	count	slow	kernel	wide	0.808	0.085	0.808,0.817,0.732
+date_trunc('SECOND', ltzy)	max	slow	kernel	wide	0.520	0.043	0.513,0.555,0.520
+date_trunc('WEEK', ltzy)	count	passes	kernel	wide	1.621	0.030	1.621
+date_trunc('WEEK', ltzy)	max	passes	kernel	wide	1.388	0.030	1.388
+date_trunc('YEAR', ltzy)	count	passes	kernel	wide	3.403	0.030	3.403
+date_trunc('YEAR', ltzy)	max	passes	kernel	wide	3.239	0.030	3.239
+dateadd(ltzy, 7)	count	passes	kernel	wide	1.712	0.030	1.712
+dateadd(ltzy, 7)	max	passes	kernel	wide	1.485	0.030	1.485
+dateadd(ntz, 7)	count	passes	kernel	wide	1.320	0.305	1.170,1.320,1.475
+dateadd(ntz, 7)	max	passes	kernel	wide	1.037	0.163	0.955,1.037,1.118
+datediff(d2, d)	count	passes	kernel	wide	1.105	0.030	1.105,1.107,1.088
+datediff(d2, d)	max	slow	kernel	wide	0.748	0.030	0.748,0.770,0.743
+datediff(d2, d) * i	count	passes	kernel	wide	1.735	0.030	1.735
+datediff(d2, d) * i	max	passes	kernel	wide	1.330	0.030	1.330
+datediff(ltzy, dy)	count	passes	kernel	wide	2.171	0.030	2.171
+datediff(ltzy, dy)	max	passes	kernel	wide	1.980	0.030	1.980
+datediff(ntz, ntz2)	count	passes	kernel	wide	1.992	0.030	1.992
+datediff(ntz, ntz2)	max	passes	kernel	wide	1.811	0.030	1.811
+day(d)	count	slow	kernel	wide	0.896	0.030	0.899,0.896,0.871
+day(d)	max	slow	kernel	wide	0.610	0.030	0.610,0.613,0.606
+day(ltzy)	count	passes	kernel	wide	1.741	0.030	1.741
+day(ltzy)	max	passes	kernel	wide	1.567	0.030	1.567
+day(ntz)	count	passes	kernel	wide	1.297	0.145	1.297,1.332,1.187
+day(ntz)	max	passes	kernel	wide	1.074	0.088	1.074,1.099,1.011
+dayofweek(d)	count	passes	kernel	wide	1.275	0.139	1.295,1.275,1.156
+dayofweek(d)	max	unsettled	kernel	wide	0.912	0.088	0.916,0.912,0.828
+dayofweek(ltzy)	count	passes	kernel	wide	2.098	0.030	2.098
+dayofweek(ltzy)	max	passes	kernel	wide	1.956	0.030	1.956
+dayofweek(ntz)	count	passes	kernel	wide	1.647	0.030	1.647
+dayofweek(ntz)	max	passes	kernel	wide	1.464	0.030	1.464
+dayofweek(ntz) = 2	count	passes	kernel	wide	6.716	0.030	6.716
+dayofweek(ntz) = 2	max	passes	kernel	wide	6.535	0.030	6.535
+dayofyear(d)	count	passes	kernel	wide	1.408	0.030	1.408
+dayofyear(d)	max	passes	kernel	wide	1.008	0.037	1.022,1.008,0.985
+dayofyear(ltzy)	count	passes	kernel	wide	1.936	0.030	1.936
+dayofyear(ltzy)	max	passes	kernel	wide	1.724	0.030	1.724
+dayofyear(ntz)	count	passes	kernel	wide	1.436	0.030	1.436
+dayofyear(ntz)	max	passes	kernel	wide	1.340	0.060	1.281,1.341,1.340
+degrees(i)	count	unsettled	kernel	wide	0.971	0.039	0.937,0.971,0.976
+degrees(i)	max	slow	kernel	wide	0.615	0.030	0.615,0.611,0.616
+degrees(x)	count	slow	kernel	wide	0.874	0.123	0.874,0.890,0.767
+degrees(x)	max	slow	kernel	wide	0.547	0.050	0.551,0.547,0.501
+dt * 1.5	count	passes	kernel	wide	1.668	0.030	1.668
+dt * 1.5	max	passes	kernel	wide	1.304	0.030	1.304
+dt * 3	count	unsettled	kernel	wide	0.969	0.123	0.974,0.969,0.851
+dt * 3	max	slow	kernel	wide	0.612	0.069	0.619,0.612,0.550
+dt * f	count	passes	kernel	wide	1.229	0.098	1.147,1.229,1.245
+dt * f	max	slow	kernel	wide	0.938	0.030	0.940,0.916,0.938
+dt * x	count	passes	kernel	wide	1.293	0.122	1.174,1.296,1.293
+dt * x	max	unsettled	kernel	wide	0.987	0.077	0.946,1.022,0.987
+dt + INTERVAL '1' DAY	count	slow	kernel	wide	0.904	0.030	0.904,0.906,0.892
+dt + INTERVAL '1' DAY	max	slow	kernel	wide	0.548	0.030	0.548,0.549,0.538
+dt + dt2	count	passes	kernel	wide	1.139	0.042	1.139,1.142,1.100
+dt + dt2	max	slow	kernel	wide	0.838	0.121	0.838,0.875,0.754
+dt - dt2	count	passes	kernel	wide	1.229	0.144	1.231,1.229,1.087
+dt - dt2	max	slow	kernel	wide	0.867	0.091	0.867,0.868,0.777
+dt / 1.5	count	passes	kernel	wide	6.557	0.030	6.557
+dt / 1.5	max	passes	kernel	wide	5.668	0.030	5.668
+dt / 24	count	passes	kernel	wide	1.100	0.113	0.990,1.103,1.100
+dt / 24	max	slow	kernel	wide	0.735	0.082	0.691,0.773,0.735
+dt / f	count	passes	kernel	wide	1.227	0.034	1.210,1.244,1.227
+dt / f	max	unsettled	kernel	wide	0.971	0.046	0.999,0.971,0.953
+dt / x	count	passes	kernel	wide	1.171	0.084	1.182,1.171,1.098
+dt / x	max	slow	kernel	wide	0.881	0.071	0.876,0.947,0.881
+dt < INTERVAL '0' SECOND	count	passes	kernel	wide	2.013	0.030	2.013
+dt < INTERVAL '0' SECOND	max	passes	kernel	wide	1.807	0.030	1.807
+dt <= dt2	count	passes	kernel	wide	2.965	0.030	2.965
+dt <= dt2	max	passes	kernel	wide	2.793	0.030	2.793
+dt <=> dt2	count	passes	kernel	wide	9.119	0.030	9.119
+dt <=> dt2	max	passes	kernel	wide	9.135	0.030	9.135
+dt = dt2	count	passes	kernel	wide	10.257	0.030	10.257
+dt = dt2	max	passes	kernel	wide	10.133	0.030	10.133
+dt > dt2	count	passes	kernel	wide	2.908	0.030	2.908
+dt > dt2	max	passes	kernel	wide	2.718	0.030	2.718
+dt >= dt2	count	passes	kernel	wide	3.059	0.030	3.059
+dt >= dt2	max	passes	kernel	wide	2.951	0.030	2.951
+dt BETWEEN dt2 AND INTERVAL '1' DAY	count	passes	kernel	wide	6.148	0.030	6.148
+dt BETWEEN dt2 AND INTERVAL '1' DAY	max	passes	kernel	wide	6.055	0.030	6.055
+dt IN (INTERVAL '1 00:00:00' DAY TO SECOND, INTERVAL '2 00:00:00' DAY TO SECOND, INTERVAL '3 00:00:00' DAY TO SECOND, INTERVAL '4 00:00:00' DAY TO SECOND, INTERVAL '5 00:00:00' DAY TO SECOND, INTERVAL '6 00:00:00' DAY TO SECOND, INTERVAL '7 00:00:00' DAY TO SECOND, INTERVAL '8 00:00:00' DAY TO SECOND, INTERVAL '9 00:00:00' DAY TO SECOND, INTERVAL '10 00:00:00' DAY TO SECOND, INTERVAL '11 00:00:00' DAY TO SECOND)	count	passes	kernel	wide	9.543	0.030	9.543
+dt IN (INTERVAL '1 00:00:00' DAY TO SECOND, INTERVAL '2 00:00:00' DAY TO SECOND, INTERVAL '3 00:00:00' DAY TO SECOND, INTERVAL '4 00:00:00' DAY TO SECOND, INTERVAL '5 00:00:00' DAY TO SECOND, INTERVAL '6 00:00:00' DAY TO SECOND, INTERVAL '7 00:00:00' DAY TO SECOND, INTERVAL '8 00:00:00' DAY TO SECOND, INTERVAL '9 00:00:00' DAY TO SECOND, INTERVAL '10 00:00:00' DAY TO SECOND, INTERVAL '11 00:00:00' DAY TO SECOND)	max	passes	kernel	wide	9.429	0.030	9.429
+dt IN (INTERVAL '2 00:00:00' DAY TO SECOND, INTERVAL '1 00:00:00' DAY TO SECOND)	count	passes	kernel	wide	7.563	0.030	7.563
+dt IN (INTERVAL '2 00:00:00' DAY TO SECOND, INTERVAL '1 00:00:00' DAY TO SECOND)	max	passes	kernel	wide	7.351	0.030	7.351
+dt IS NOT NULL	count	passes	kernel	wide	1.566	0.515	1.105,1.619,1.566
+dt IS NOT NULL	max	passes	kernel	wide	1.326	0.458	0.948,1.405,1.326
+dt IS NULL	count	passes	kernel	wide	5.070	0.030	5.070
+dt IS NULL	max	passes	kernel	wide	5.058	0.030	5.058
+equal_null(b, b2)	count	passes	kernel	wide	2.946	0.030	2.946
+equal_null(b, b2)	max	passes	kernel	wide	2.703	0.030	2.703
+equal_null(d, d2)	count	passes	kernel	wide	7.513	0.030	7.513
+equal_null(d, d2)	max	passes	kernel	wide	7.409	0.030	7.409
+equal_null(d18, d18b)	count	passes	kernel	wide	8.881	0.030	8.881
+equal_null(d18, d18b)	max	passes	kernel	wide	9.029	0.030	9.029
+equal_null(d38, CAST(d38s38 AS DECIMAL(38, 2)))	count	passes	kernel	wide	23.462	0.030	23.462
+equal_null(d38, CAST(d38s38 AS DECIMAL(38, 2)))	max	passes	kernel	wide	22.183	0.030	22.183
+equal_null(d9, d9s4)	count	passes	kernel	wide	8.806	0.030	8.806
+equal_null(d9, d9s4)	max	passes	kernel	wide	6.909	0.030	6.909
+equal_null(dt, dt2)	count	passes	kernel	wide	8.521	0.030	8.521
+equal_null(dt, dt2)	max	passes	kernel	wide	8.469	0.030	8.469
+equal_null(f, f2)	count	passes	kernel	wide	10.286	0.030	10.286
+equal_null(f, f2)	max	passes	kernel	wide	10.582	0.030	10.582
+equal_null(i, 5)	count	passes	kernel	wide	8.486	0.030	8.486
+equal_null(i, 5)	max	passes	kernel	wide	8.043	0.030	8.043
+equal_null(l, l2)	count	passes	kernel	wide	9.562	0.030	9.562
+equal_null(l, l2)	max	passes	kernel	wide	9.967	0.030	9.967
+equal_null(ntz, ntz2)	count	passes	kernel	wide	9.613	0.030	9.613
+equal_null(ntz, ntz2)	max	passes	kernel	wide	9.268	0.030	9.268
+equal_null(s1, s2)	count	passes	kernel	wide	10.727	0.030	10.727
+equal_null(s1, s2)	max	passes	kernel	wide	10.952	0.030	10.952
+equal_null(t, t2)	count	passes	kernel	wide	10.809	0.030	10.809
+equal_null(t, t2)	max	passes	kernel	wide	10.910	0.030	10.910
+equal_null(ts, ts2)	count	passes	kernel	wide	10.902	0.030	10.902
+equal_null(ts, ts2)	max	passes	kernel	wide	10.663	0.030	10.663
+equal_null(x, x2)	count	passes	kernel	wide	9.240	0.030	9.240
+equal_null(x, x2)	max	passes	kernel	wide	9.242	0.030	9.242
+equal_null(y1, y2)	count	passes	kernel	wide	11.357	0.030	11.357
+equal_null(y1, y2)	max	passes	kernel	wide	11.008	0.030	11.008
+equal_null(ym, INTERVAL '1-2' YEAR TO MONTH)	count	passes	kernel	wide	10.756	0.030	10.756
+equal_null(ym, INTERVAL '1-2' YEAR TO MONTH)	max	passes	kernel	wide	10.705	0.030	10.705
+exp(x)	count	passes	kernel	wide	1.094	0.030	1.071,1.102,1.094
+exp(x)	max	slow	kernel	wide	0.785	0.030	0.799,0.785,0.784
+exp(x) * 2.0D + 1.0D	count	passes	kernel	wide	1.113	0.030	1.089,1.118,1.113
+exp(x) * 2.0D + 1.0D	max	slow	kernel	wide	0.796	0.030	0.799,0.796,0.789
+expm1(x)	count	passes	kernel	wide	1.052	0.100	1.052,1.058,0.957
+expm1(x)	max	slow	kernel	wide	0.805	0.063	0.808,0.805,0.745
+extract(DAY FROM dt)	count	slow	kernel	wide	0.786	0.043	0.791,0.786,0.748
+extract(DAY FROM dt)	max	slow	kernel	wide	0.497	0.065	0.497,0.509,0.443
+extract(DAYOFWEEK_ISO FROM d)	count	passes	kernel	wide	1.251	0.146	1.251,1.257,1.110
+extract(DAYOFWEEK_ISO FROM d)	max	slow	kernel	wide	0.879	0.090	0.879,0.879,0.789
+extract(DAYOFWEEK_ISO FROM ltzy)	count	passes	kernel	wide	1.860	0.030	1.860
+extract(DAYOFWEEK_ISO FROM ltzy)	max	passes	kernel	wide	1.688	0.030	1.688
+extract(DAYOFWEEK_ISO FROM ntz)	count	passes	kernel	wide	1.395	0.030	1.395
+extract(DAYOFWEEK_ISO FROM ntz)	max	passes	kernel	wide	1.185	0.110	1.178,1.185,1.288
+extract(HOUR FROM dt)	count	slow	kernel	wide	0.852	0.102	0.871,0.852,0.769
+extract(HOUR FROM dt)	max	slow	kernel	wide	0.545	0.055	0.554,0.545,0.499
+extract(MINUTE FROM dt)	count	slow	kernel	wide	0.782	0.030	0.782,0.783,0.778
+extract(MINUTE FROM dt)	max	slow	kernel	wide	0.482	0.030	0.482,0.486,0.473
+extract(MONTH FROM ym)	count	slow	kernel	wide	0.933	0.030	0.953,0.932,0.933
+extract(MONTH FROM ym)	max	slow	kernel	wide	0.574	0.030	0.572,0.582,0.574
+extract(SECOND FROM dt)	count	slow	kernel	wide	0.532	0.046	0.532,0.535,0.489
+extract(SECOND FROM dt)	max	slow	kernel	wide	0.310	0.030	0.317,0.310,0.296
+extract(SECOND FROM ltzy)	count	passes	kernel	wide	1.109	0.227	1.066,1.109,1.293
+extract(SECOND FROM ltzy)	max	unsettled	kernel	wide	0.862	0.173	0.837,0.862,1.010
+extract(SECOND FROM ntz)	count	slow	kernel	wide	0.851	0.100	0.851,0.947,0.847
+extract(SECOND FROM ntz)	max	slow	kernel	wide	0.587	0.057	0.587,0.632,0.575
+extract(SECOND FROM t)	count	passes	kernel	wide	2.059	0.030	2.059
+extract(SECOND FROM t)	max	passes	kernel	wide	1.632	0.030	1.632
+extract(YEAR FROM ltzy)	count	passes	kernel	wide	1.579	0.030	1.579
+extract(YEAR FROM ltzy)	max	passes	kernel	wide	1.410	0.030	1.410
+extract(YEAR FROM ym)	count	slow	kernel	wide	0.881	0.103	0.783,0.886,0.881
+extract(YEAR FROM ym)	max	slow	kernel	wide	0.565	0.059	0.507,0.565,0.565
+extract(YEAR FROM ym) - 1	count	slow	kernel	wide	0.787	0.030	0.787,0.784,0.793
+extract(YEAR FROM ym) - 1	max	slow	kernel	wide	0.487	0.030	0.484,0.493,0.487
+extract(YEAROFWEEK FROM d)	count	passes	kernel	wide	1.429	0.186	1.260,1.429,1.445
+extract(YEAROFWEEK FROM d)	max	passes	kernel	wide	1.067	0.104	0.965,1.067,1.069
+extract(YEAROFWEEK FROM ltzy)	count	passes	kernel	wide	2.142	0.030	2.142
+extract(YEAROFWEEK FROM ltzy)	max	passes	kernel	wide	1.922	0.030	1.922
+extract(YEAROFWEEK FROM ntz)	count	passes	kernel	wide	1.644	0.030	1.644
+extract(YEAROFWEEK FROM ntz)	max	passes	kernel	wide	1.449	0.030	1.449
+f * 2.5F	count	slow	kernel	wide	0.837	0.065	0.789,0.837,0.854
+f * 2.5F	max	slow	kernel	wide	0.517	0.030	0.520,0.508,0.517
+f * f2	count	passes	kernel	wide	1.173	0.147	1.040,1.173,1.187
+f * f2	max	slow	kernel	wide	0.841	0.068	0.773,0.841,0.841
+f * i	count	passes	kernel	wide	1.374	0.030	1.374
+f * i	max	passes	kernel	wide	1.051	0.030	1.051,1.037,1.053
+f + f2	count	passes	kernel	wide	1.156	0.128	1.156,1.165,1.038
+f + f2	max	slow	kernel	wide	0.850	0.083	0.851,0.850,0.768
+f + x	count	passes	kernel	wide	1.402	0.030	1.402
+f + x	max	unsettled	kernel	wide	0.982	0.183	1.146,0.963,0.982
+f - f2	count	passes	kernel	wide	1.207	0.040	1.189,1.207,1.229
+f - f2	max	slow	kernel	wide	0.908	0.080	0.925,0.844,0.908
+f / f2	count	passes	kernel	wide	1.032	0.071	0.980,1.032,1.051
+f / f2	max	slow	kernel	wide	0.717	0.030	0.721,0.697,0.717
+f < 1.5F	count	passes	kernel	wide	2.353	0.030	2.353
+f < 1.5F	max	passes	kernel	wide	2.163	0.030	2.163
+f < CAST('NaN' AS FLOAT)	count	passes	kernel	wide	1.559	0.030	1.559
+f < CAST('NaN' AS FLOAT)	max	passes	kernel	wide	1.336	0.030	1.336
+f < f2	count	passes	kernel	wide	3.121	0.030	3.121
+f < f2	max	passes	kernel	wide	3.073	0.030	3.073
+f <= 1.5F	count	passes	kernel	wide	2.252	0.030	2.252
+f <= 1.5F	max	passes	kernel	wide	2.086	0.030	2.086
+f <= f2	count	passes	kernel	wide	2.803	0.030	2.803
+f <= f2	max	passes	kernel	wide	2.604	0.030	2.604
+f <=> f2	count	passes	kernel	wide	8.669	0.030	8.669
+f <=> f2	max	passes	kernel	wide	8.650	0.030	8.650
+f <> 0.0F	count	passes	kernel	wide	1.669	0.030	1.669
+f <> 0.0F	max	passes	kernel	wide	1.395	0.030	1.395
+f <> f2	count	passes	kernel	wide	2.001	0.030	2.001
+f <> f2	max	passes	kernel	wide	1.714	0.030	1.714
+f = 1.5F	count	passes	kernel	wide	11.179	0.030	11.179
+f = 1.5F	max	passes	kernel	wide	11.475	0.030	11.475
+f = CAST('NaN' AS FLOAT)	count	passes	kernel	wide	8.282	0.030	8.282
+f = CAST('NaN' AS FLOAT)	max	passes	kernel	wide	7.779	0.030	7.779
+f = f2	count	passes	kernel	wide	12.547	0.030	12.547
+f = f2	max	passes	kernel	wide	12.359	0.030	12.359
+f > 1.5F	count	passes	kernel	wide	2.191	0.030	2.191
+f > 1.5F	max	passes	kernel	wide	1.957	0.030	1.957
+f > 1.5F AND i < 3	count	passes	kernel	wide	3.452	0.030	3.452
+f > 1.5F AND i < 3	max	passes	kernel	wide	3.172	0.030	3.172
+f > 1.5F AND x < x2	count	passes	kernel	wide	5.660	0.030	5.660
+f > 1.5F AND x < x2	max	passes	kernel	wide	5.902	0.030	5.902
+f > f2	count	passes	kernel	wide	2.637	0.030	2.637
+f > f2	max	passes	kernel	wide	2.558	0.030	2.558
+f >= 0.0F	count	passes	kernel	wide	2.275	0.030	2.275
+f >= 0.0F	max	passes	kernel	wide	2.105	0.030	2.105
+f >= f2	count	passes	kernel	wide	2.777	0.030	2.777
+f >= f2	max	passes	kernel	wide	2.618	0.030	2.618
+f BETWEEN f2 AND 5.5F	count	passes	kernel	wide	5.990	0.030	5.990
+f BETWEEN f2 AND 5.5F	max	passes	kernel	wide	5.980	0.030	5.980
+f IN (1.5F, -2.5F, 0.0F, CAST('NaN' AS FLOAT))	count	passes	kernel	wide	11.038	0.030	11.038
+f IN (1.5F, -2.5F, 0.0F, CAST('NaN' AS FLOAT))	max	passes	kernel	wide	11.352	0.030	11.352
+f IN (1.5F, 2.5F, 3.5F, 4.5F, 5.5F, 6.5F, 7.5F, 8.5F, -2.5F, 0.0F, CAST('NaN' AS FLOAT))	count	passes	kernel	wide	11.901	0.030	11.901
+f IN (1.5F, 2.5F, 3.5F, 4.5F, 5.5F, 6.5F, 7.5F, 8.5F, -2.5F, 0.0F, CAST('NaN' AS FLOAT))	max	passes	kernel	wide	11.437	0.030	11.437
+f IS NOT NULL	count	passes	kernel	wide	1.672	0.030	1.672
+f IS NOT NULL	max	passes	kernel	wide	1.381	0.030	1.381
+f IS NULL	count	passes	kernel	wide	4.533	0.030	4.533
+f IS NULL	max	passes	kernel	wide	4.327	0.030	4.327
+factorial(i)	count	slow	kernel	wide	0.805	0.070	0.754,0.805,0.824
+factorial(i)	max	slow	kernel	wide	0.531	0.030	0.530,0.552,0.531
+floor(i)	count	slow	kernel	wide	0.854	0.070	0.789,0.854,0.859
+floor(i)	max	slow	kernel	wide	0.548	0.030	0.548,0.540,0.552
+floor(l)	count	slow	kernel	wide	0.852	0.074	0.852,0.859,0.785
+floor(l)	max	slow	kernel	wide	0.537	0.047	0.537,0.579,0.533
+floor(x)	count	slow	kernel	wide	0.773	0.080	0.779,0.773,0.699
+floor(x)	max	slow	kernel	wide	0.482	0.053	0.482,0.519,0.465
+from_utc_timestamp(ltzy, 'America/Los_Angeles')	count	passes	kernel	wide	1.939	0.030	1.939
+from_utc_timestamp(ltzy, 'America/Los_Angeles')	max	passes	kernel	wide	1.585	0.030	1.585
+getbit(l, 63)	count	unsettled	kernel	wide	0.923	0.143	1.030,0.887,0.923
+getbit(l, 63)	max	slow	kernel	wide	0.599	0.099	0.686,0.599,0.587
+greatest(d, NULL, d2)	count	passes	kernel	wide	1.321	0.030	1.321
+greatest(d, NULL, d2)	max	passes	kernel	wide	1.030	0.072	1.032,1.030,0.960
+greatest(d, d2)	count	passes	kernel	wide	1.405	0.030	1.405
+greatest(d, d2)	max	passes	kernel	wide	1.019	0.039	1.028,0.989,1.019
+greatest(d, d2) <=> d2	count	passes	kernel	wide	1.426	0.030	1.426
+greatest(d, d2) <=> d2	max	passes	kernel	wide	1.593	0.363	1.264,1.593,1.627
+greatest(d18, d18b)	count	slow	kernel	wide	0.821	0.035	0.809,0.844,0.821
+greatest(d18, d18b)	max	slow	kernel	wide	0.561	0.030	0.570,0.551,0.561
+greatest(d38, d38b)	count	passes	kernel	wide	2.702	0.030	2.702
+greatest(d38, d38b)	max	passes	kernel	wide	1.585	0.030	1.585
+greatest(d38, d38b) > 0.00	count	passes	kernel	wide	7.850	0.030	7.850
+greatest(d38, d38b) > 0.00	max	passes	kernel	wide	7.234	0.030	7.234
+greatest(d38, d38b) IS NOT NULL	count	passes	kernel	wide	6.324	0.030	6.324
+greatest(d38, d38b) IS NOT NULL	max	passes	kernel	wide	5.795	0.030	5.795
+greatest(d9, d9s4) > d9b	count	passes	kernel	wide	3.056	0.030	3.056
+greatest(d9, d9s4) > d9b	max	passes	kernel	wide	3.191	0.030	3.191
+greatest(dt, NULL)	count	slow	kernel	wide	0.874	0.104	0.892,0.874,0.788
+greatest(dt, NULL)	max	slow	kernel	wide	0.592	0.063	0.608,0.592,0.545
+greatest(dt, dt2)	count	passes	kernel	wide	1.351	0.030	1.351
+greatest(dt, dt2)	max	passes	kernel	wide	1.011	0.173	1.102,0.929,1.011
+greatest(f, f2)	count	passes	kernel	wide	1.367	0.030	1.367
+greatest(f, f2)	max	passes	kernel	wide	1.012	0.030	1.016,1.009,1.012
+greatest(i, -2147483648)	count	passes	kernel	wide	1.162	0.076	1.223,1.162,1.147
+greatest(i, -2147483648)	max	slow	kernel	wide	0.726	0.040	0.689,0.729,0.726
+greatest(i, 7)	count	passes	kernel	wide	1.228	0.212	1.037,1.228,1.249
+greatest(i, 7)	max	slow	kernel	wide	0.805	0.072	0.742,0.805,0.813
+greatest(i, CAST(NULL AS INT))	count	unsettled	kernel	wide	0.878	0.160	0.944,0.878,0.784
+greatest(i, CAST(NULL AS INT))	max	slow	kernel	wide	0.593	0.097	0.639,0.593,0.542
+greatest(i, l)	count	passes	kernel	wide	1.519	0.030	1.519
+greatest(i, l)	max	passes	kernel	wide	1.250	0.059	1.296,1.237,1.250
+greatest(l, -9223372036854775808L)	count	passes	kernel	wide	1.130	0.055	1.076,1.130,1.132
+greatest(l, -9223372036854775808L)	max	slow	kernel	wide	0.697	0.033	0.728,0.697,0.695
+greatest(l, NULL, -9223372036854775808L)	count	passes	kernel	wide	1.084	0.180	1.097,1.084,0.917
+greatest(l, NULL, -9223372036854775808L)	max	slow	kernel	wide	0.728	0.073	0.728,0.732,0.659
+greatest(l, l2)	count	passes	kernel	wide	1.321	0.030	1.321
+greatest(l, l2)	max	unsettled	kernel	wide	0.954	0.085	1.037,0.954,0.952
+greatest(ntz, ntz2)	count	passes	kernel	wide	1.450	0.030	1.450
+greatest(ntz, ntz2)	max	passes	kernel	wide	1.179	0.030	1.179,1.174,1.185
+greatest(s1, s2)	count	passes	kernel	wide	1.323	0.030	1.323
+greatest(s1, s2)	max	unsettled	kernel	wide	0.998	0.030	0.995,0.998,0.998
+greatest(t, TIME '00:00:00')	count	passes	kernel	wide	1.129	0.183	0.947,1.130,1.129
+greatest(t, TIME '00:00:00')	max	slow	kernel	wide	0.712	0.050	0.663,0.713,0.712
+greatest(t, t2)	count	passes	kernel	wide	1.369	0.183	1.206,1.389,1.369
+greatest(t, t2)	max	passes	kernel	wide	1.034	0.044	1.003,1.047,1.034
+greatest(ts, ts2)	count	passes	kernel	wide	1.433	0.030	1.433
+greatest(ts, ts2)	max	passes	kernel	wide	1.034	0.194	1.193,1.034,0.999
+greatest(x, x2)	count	passes	kernel	wide	1.368	0.030	1.368
+greatest(x, x2)	max	passes	kernel	wide	1.081	0.115	1.089,0.974,1.081
+greatest(y1, l)	count	passes	kernel	wide	1.659	0.030	1.659
+greatest(y1, l)	max	passes	kernel	wide	1.399	0.030	1.399
+greatest(y1, y2)	count	passes	kernel	wide	1.326	0.030	1.326
+greatest(y1, y2)	max	passes	kernel	wide	1.009	0.030	1.010,1.009,0.985
+greatest(ym, INTERVAL '1-2' YEAR TO MONTH)	count	passes	kernel	wide	1.218	0.037	1.253,1.218,1.216
+greatest(ym, INTERVAL '1-2' YEAR TO MONTH)	max	slow	kernel	wide	0.808	0.030	0.806,0.826,0.808
+hash(b)	count	passes	kernel	wide	1.020	0.155	1.020,1.022,0.866
+hash(b)	max	slow	kernel	wide	0.647	0.065	0.647,0.692,0.628
+hash(b, i)	count	passes	kernel	wide	1.685	0.030	1.685
+hash(b, i)	max	passes	kernel	wide	1.357	0.030	1.357
+hash(coalesce(if(d9 > d9b, d9, d9b), d9))	count	passes	kernel	wide	1.428	0.030	1.428
+hash(coalesce(if(d9 > d9b, d9, d9b), d9))	max	passes	kernel	wide	1.092	0.057	1.072,1.129,1.092
+hash(d)	count	passes	kernel	wide	1.030	0.194	1.030,1.071,0.878
+hash(d)	max	slow	kernel	wide	0.705	0.103	0.705,0.732,0.629
+hash(d9)	count	passes	kernel	wide	1.004	0.229	1.013,1.004,0.784
+hash(d9)	max	slow	kernel	wide	0.699	0.057	0.707,0.699,0.650
+hash(dt)	count	passes	kernel	wide	1.051	0.167	0.887,1.051,1.054
+hash(dt)	max	slow	kernel	wide	0.690	0.058	0.638,0.697,0.690
+hash(f)	count	passes	kernel	wide	1.061	0.036	1.034,1.071,1.061
+hash(f)	max	slow	kernel	wide	0.697	0.030	0.697,0.699,0.689
+hash(i)	count	passes	kernel	wide	1.121	0.058	1.072,1.121,1.130
+hash(i)	max	slow	kernel	wide	0.740	0.030	0.742,0.740,0.735
+hash(i, 7)	count	passes	kernel	wide	1.129	0.053	1.096,1.148,1.129
+hash(i, 7)	max	slow	kernel	wide	0.773	0.030	0.773,0.777,0.771
+hash(i, l)	count	passes	kernel	wide	1.577	0.030	1.577
+hash(i, l)	max	passes	kernel	wide	1.359	0.030	1.359
+hash(i, l, x, f)	count	passes	kernel	wide	2.150	0.030	2.150
+hash(i, l, x, f)	max	passes	kernel	wide	1.978	0.030	1.978
+hash(i, true)	count	passes	kernel	wide	1.095	0.154	1.097,1.095,0.943
+hash(i, true)	max	slow	kernel	wide	0.713	0.074	0.713,0.768,0.694
+hash(l)	count	passes	kernel	wide	1.058	0.170	1.075,1.058,0.905
+hash(l)	max	slow	kernel	wide	0.725	0.084	0.739,0.725,0.655
+hash(ntz)	count	passes	kernel	wide	1.164	0.176	1.176,1.164,1.001
+hash(ntz)	max	slow	kernel	wide	0.824	0.092	0.841,0.824,0.749
+hash(s1)	count	passes	kernel	wide	1.062	0.068	1.000,1.068,1.062
+hash(s1)	max	slow	kernel	wide	0.674	0.030	0.680,0.674,0.669
+hash(t)	count	passes	kernel	wide	1.086	0.054	1.043,1.086,1.097
+hash(t)	max	slow	kernel	wide	0.726	0.030	0.726,0.728,0.725
+hash(ts)	count	passes	kernel	wide	1.056	0.151	1.060,1.056,0.909
+hash(ts)	max	slow	kernel	wide	0.668	0.053	0.665,0.718,0.668
+hash(x)	count	passes	kernel	wide	1.035	0.185	0.856,1.035,1.041
+hash(x)	max	slow	kernel	wide	0.701	0.067	0.640,0.701,0.706
+hash(y1)	count	passes	kernel	wide	1.055	0.188	0.874,1.055,1.062
+hash(y1)	max	slow	kernel	wide	0.668	0.065	0.616,0.681,0.668
+hash(y1, s1, i)	count	passes	kernel	wide	2.177	0.030	2.177
+hash(y1, s1, i)	max	passes	kernel	wide	1.974	0.030	1.974
+hash(ym)	count	passes	kernel	wide	1.077	0.154	1.083,1.077,0.929
+hash(ym)	max	slow	kernel	wide	0.677	0.065	0.677,0.736,0.670
+hour(from_utc_timestamp(ltzy, 'Asia/Kathmandu'))	count	passes	kernel	wide	2.439	0.030	2.439
+hour(from_utc_timestamp(ltzy, 'Asia/Kathmandu'))	max	passes	kernel	wide	2.097	0.030	2.097
+hour(ltzy + INTERVAL '1' HOUR)	count	passes	kernel	wide	4.836	0.030	4.836
+hour(ltzy + INTERVAL '1' HOUR)	max	passes	kernel	wide	4.450	0.030	4.450
+hour(ltzy + INTERVAL '1' MONTH)	count	passes	kernel	wide	2.919	0.030	2.919
+hour(ltzy + INTERVAL '1' MONTH)	max	passes	kernel	wide	2.765	0.030	2.765
+hour(ltzy)	count	passes	kernel	wide	1.571	0.030	1.571
+hour(ltzy)	max	passes	kernel	wide	1.351	0.030	1.351
+hour(ltzy) > 12	count	passes	kernel	wide	3.238	0.030	3.238
+hour(ltzy) > 12	max	passes	kernel	wide	3.062	0.030	3.062
+hour(ntz)	count	passes	kernel	wide	1.156	0.039	1.125,1.163,1.156
+hour(ntz)	max	slow	kernel	wide	0.853	0.030	0.853,0.851,0.855
+hour(ntz) > 12	count	passes	kernel	wide	2.732	0.030	2.732
+hour(ntz) > 12	max	passes	kernel	wide	2.656	0.030	2.656
+hour(t)	count	passes	kernel	wide	1.001	0.058	1.001,0.946,1.005
+hour(t)	max	slow	kernel	wide	0.652	0.067	0.713,0.652,0.646
+hour(t) + 1	count	unsettled	kernel	wide	0.986	0.127	0.986,0.989,0.862
+hour(t) + 1	max	slow	kernel	wide	0.685	0.078	0.700,0.685,0.622
+hour(t) = 12	count	passes	kernel	wide	6.846	0.030	6.846
+hour(t) = 12	max	passes	kernel	wide	6.634	0.030	6.634
+hypot(x, x2)	count	passes	kernel	wide	1.065	0.088	1.065,1.099,1.011
+hypot(x, x2)	max	slow	kernel	wide	0.866	0.064	0.866,0.869,0.805
+i & 255	count	unsettled	kernel	wide	0.908	0.097	0.915,0.908,0.818
+i & 255	max	slow	kernel	wide	0.554	0.052	0.558,0.554,0.505
+i * 3	count	unsettled	kernel	wide	0.991	0.030	0.997,0.991,0.977
+i * 3	max	slow	kernel	wide	0.658	0.030	0.658,0.662,0.648
+i * i	count	unsettled	kernel	wide	0.961	0.146	0.992,0.961,0.846
+i * i	max	slow	kernel	wide	0.663	0.147	0.674,0.663,0.526
+i + 1	count	slow	kernel	wide	0.891	0.031	0.901,0.870,0.891
+i + 1	max	slow	kernel	wide	0.554	0.030	0.556,0.536,0.554
+i - 1	count	slow	kernel	wide	0.884	0.091	0.805,0.895,0.884
+i - 1	max	slow	kernel	wide	0.534	0.048	0.504,0.552,0.534
+i / 2.0D	count	unsettled	kernel	wide	0.930	0.106	0.933,0.930,0.827
+i / 2.0D	max	slow	kernel	wide	0.608	0.055	0.624,0.608,0.569
+i < 7	count	passes	kernel	wide	1.830	0.030	1.830
+i < 7	max	passes	kernel	wide	1.688	0.030	1.688
+i < d9	count	passes	kernel	wide	2.553	0.030	2.553
+i < d9	max	passes	kernel	wide	2.407	0.030	2.407
+i < l	count	passes	kernel	wide	2.203	0.030	2.203
+i < l	max	passes	kernel	wide	1.999	0.030	1.999
+i << 3	count	slow	kernel	wide	0.895	0.093	0.824,0.917,0.895
+i << 3	max	slow	kernel	wide	0.557	0.051	0.510,0.561,0.557
+i <= 7	count	passes	kernel	wide	1.937	0.030	1.937
+i <= 7	max	passes	kernel	wide	1.793	0.030	1.793
+i <=> 5	count	passes	kernel	wide	7.942	0.030	7.942
+i <=> 5	max	passes	kernel	wide	8.071	0.030	8.071
+i = 5	count	passes	kernel	wide	8.601	0.030	8.601
+i = 5	max	passes	kernel	wide	8.186	0.030	8.186
+i > 0	count	passes	kernel	wide	1.875	0.030	1.875
+i > 0	max	passes	kernel	wide	1.720	0.030	1.720
+i >= 7	count	passes	kernel	wide	1.952	0.030	1.952
+i >= 7	max	passes	kernel	wide	1.749	0.030	1.749
+i >>> 28	count	slow	kernel	wide	0.918	0.051	0.918,0.913,0.964
+i >>> 28	max	slow	kernel	wide	0.562	0.030	0.562,0.562,0.592
+i BETWEEN 1 AND 9	count	passes	kernel	wide	7.667	0.030	7.667
+i BETWEEN 1 AND 9	max	passes	kernel	wide	7.685	0.030	7.685
+i IN (1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11)	count	passes	kernel	wide	7.663	0.030	7.663
+i IN (1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11)	max	passes	kernel	wide	7.794	0.030	7.794
+i IN (3, 1, 12)	count	passes	kernel	wide	7.612	0.030	7.612
+i IN (3, 1, 12)	max	passes	kernel	wide	7.636	0.030	7.636
+i IS NOT NULL	count	passes	kernel	wide	1.362	0.030	1.362
+i IS NOT NULL	max	passes	kernel	wide	1.151	0.064	1.152,1.151,1.087
+i IS NULL	count	passes	kernel	wide	4.469	0.030	4.469
+i IS NULL	max	passes	kernel	wide	4.218	0.030	4.218
+i ^ 21845	count	unsettled	kernel	wide	0.909	0.185	1.009,0.909,0.824
+i ^ 21845	max	slow	kernel	wide	0.558	0.067	0.585,0.558,0.518
+i | 4096	count	slow	kernel	wide	0.898	0.030	0.904,0.880,0.898
+i | 4096	max	slow	kernel	wide	0.551	0.030	0.557,0.543,0.551
+if(d < d2, NULL, d)	count	passes	kernel	wide	1.206	0.096	1.206,1.225,1.129
+if(d < d2, NULL, d)	max	unsettled	kernel	wide	0.938	0.080	0.938,0.939,0.859
+if(d < d2, d, d2)	count	passes	kernel	wide	1.384	0.030	1.384
+if(d < d2, d, d2)	max	unsettled	kernel	wide	0.993	0.074	0.993,0.995,0.922
+if(d < d2, i, NULL)	count	passes	kernel	wide	1.918	0.030	1.918
+if(d < d2, i, NULL)	max	passes	kernel	wide	1.590	0.030	1.590
+if(d < d2, l, NULL)	count	passes	kernel	wide	1.829	0.030	1.829
+if(d < d2, l, NULL)	max	passes	kernel	wide	1.604	0.030	1.604
+if(d9 < d9b, d18, d18b)	count	passes	kernel	wide	1.068	0.114	1.174,1.068,1.060
+if(d9 < d9b, d18, d18b)	max	slow	kernel	wide	0.845	0.047	0.881,0.845,0.834
+if(d9 IS NULL, d9b, NULL) = d9b	count	passes	kernel	wide	5.582	0.030	5.582
+if(d9 IS NULL, d9b, NULL) = d9b	max	passes	kernel	wide	5.385	0.030	5.385
+if(dt < dt2, dt, dt2)	count	passes	kernel	wide	1.304	0.113	1.202,1.304,1.315
+if(dt < dt2, dt, dt2)	max	slow	kernel	wide	0.945	0.030	0.945,0.932,0.960
+if(f = 0.0F, NULL, f)	count	unsettled	kernel	wide	0.878	0.321	0.878,1.100,0.780
+if(f = 0.0F, NULL, f)	max	slow	kernel	wide	0.567	0.060	0.567,0.573,0.513
+if(f IS NULL, f2, NULL)	count	passes	kernel	wide	1.424	0.030	1.424
+if(f IS NULL, f2, NULL)	max	unsettled	kernel	wide	0.919	0.175	1.090,0.919,0.916
+if(f IS NULL, f2, f)	count	passes	kernel	wide	1.190	0.127	1.190,1.192,1.066
+if(f IS NULL, f2, f)	max	slow	kernel	wide	0.859	0.098	0.867,0.859,0.769
+if(i < 0, i, i + 1)	count	slow	kernel	wide	0.948	0.030	0.939,0.959,0.948
+if(i < 0, i, i + 1)	max	slow	kernel	wide	0.646	0.063	0.679,0.646,0.617
+if(i > 3, d, d2) <=> d	count	passes	kernel	wide	1.837	0.030	1.837
+if(i > 3, d, d2) <=> d	max	passes	kernel	wide	1.722	0.030	1.722
+if(l IS NULL, l2, l)	count	passes	kernel	wide	1.223	0.067	1.265,1.223,1.198
+if(l IS NULL, l2, l)	max	unsettled	kernel	wide	0.873	0.145	1.003,0.873,0.858
+if(ntz IS NULL, ntz2, ntz)	count	passes	kernel	wide	1.358	0.030	1.358
+if(ntz IS NULL, ntz2, ntz)	max	passes	kernel	wide	1.029	0.155	1.159,1.029,1.004
+if(s1 IS NULL, 5S, s1)	count	slow	kernel	wide	0.860	0.072	0.804,0.860,0.876
+if(s1 IS NULL, 5S, s1)	max	slow	kernel	wide	0.522	0.030	0.516,0.522,0.525
+if(s1 IS NULL, l, l2)	count	passes	kernel	wide	1.735	0.030	1.735
+if(s1 IS NULL, l, l2)	max	passes	kernel	wide	1.494	0.030	1.494
+if(t < t2, t, t2)	count	passes	kernel	wide	1.327	0.030	1.327
+if(t < t2, t, t2)	max	passes	kernel	wide	1.010	0.107	1.087,1.010,0.980
+if(ts IS NULL, ts2, ts)	count	passes	kernel	wide	1.166	0.097	1.166,1.176,1.079
+if(ts IS NULL, ts2, ts)	max	slow	kernel	wide	0.827	0.073	0.827,0.887,0.813
+if(x IS NULL, x2, NULL)	count	passes	kernel	wide	1.384	0.030	1.384
+if(x IS NULL, x2, NULL)	max	unsettled	kernel	wide	0.886	0.149	1.033,0.886,0.883
+if(x IS NULL, x2, x)	count	passes	kernel	wide	1.201	0.120	1.276,1.156,1.201
+if(x IS NULL, x2, x)	max	slow	kernel	wide	0.810	0.152	0.955,0.804,0.810
+if(y1 IS NULL, 5Y, y1)	count	slow	kernel	wide	0.886	0.102	0.886,0.898,0.797
+if(y1 IS NULL, 5Y, y1)	max	slow	kernel	wide	0.561	0.072	0.569,0.561,0.497
+if(y1 IS NULL, l, l2)	count	passes	kernel	wide	1.787	0.030	1.787
+if(y1 IS NULL, l, l2)	max	passes	kernel	wide	1.452	0.030	1.452
+if(ym IS NULL, INTERVAL '1-2' YEAR TO MONTH, ym)	count	slow	kernel	wide	0.838	0.030	0.838,0.865,0.837
+if(ym IS NULL, INTERVAL '1-2' YEAR TO MONTH, ym)	max	slow	kernel	wide	0.545	0.030	0.545,0.567,0.540
+ifnull(b, b2)	count	passes	kernel	wide	2.697	0.030	2.697
+ifnull(b, b2)	max	passes	kernel	wide	2.578	0.030	2.578
+ifnull(d38s38, d19)	count	passes	kernel	wide	2.681	0.030	2.681
+ifnull(d38s38, d19)	max	passes	kernel	wide	1.823	0.030	1.823
+ifnull(d38s38, d19) >= d19	count	passes	kernel	wide	9.340	0.030	9.340
+ifnull(d38s38, d19) >= d19	max	passes	kernel	wide	9.192	0.030	9.192
+ifnull(d9, d9b) IS NULL	count	passes	kernel	wide	7.613	0.030	7.613
+ifnull(d9, d9b) IS NULL	max	passes	kernel	wide	7.573	0.030	7.573
+ifnull(f, f2)	count	passes	kernel	wide	1.240	0.041	1.223,1.240,1.264
+ifnull(f, f2)	max	unsettled	kernel	wide	0.937	0.124	0.943,0.819,0.937
+ifnull(l, d19)	count	passes	kernel	wide	1.266	0.206	1.266,1.351,1.145
+ifnull(l, d19)	max	slow	kernel	wide	0.727	0.045	0.727,0.753,0.708
+ifnull(l, d3810) >= d3810	count	passes	kernel	wide	5.922	0.030	5.922
+ifnull(l, d3810) >= d3810	max	passes	kernel	wide	5.929	0.030	5.929
+ifnull(ntz, ntz2)	count	passes	kernel	wide	1.210	0.193	1.185,1.210,1.378
+ifnull(ntz, ntz2)	max	unsettled	kernel	wide	0.898	0.223	0.839,0.898,1.062
+ifnull(s1, s2)	count	passes	kernel	wide	1.191	0.163	1.191,1.313,1.150
+ifnull(s1, s2)	max	slow	kernel	wide	0.860	0.077	0.860,0.867,0.790
+ifnull(ts, ts2)	count	passes	kernel	wide	1.292	0.118	1.190,1.292,1.309
+ifnull(ts, ts2)	max	slow	kernel	wide	0.946	0.030	0.945,0.946,0.957
+ifnull(x, x2)	count	passes	kernel	wide	1.218	0.037	1.196,1.218,1.233
+ifnull(x, x2)	max	slow	kernel	wide	0.884	0.082	0.905,0.824,0.884
+ifnull(y1, y2)	count	passes	kernel	wide	1.149	0.083	1.081,1.149,1.164
+ifnull(y1, y2)	max	slow	kernel	wide	0.790	0.030	0.790,0.779,0.791
+isnan(f)	count	passes	kernel	wide	10.143	0.030	10.143
+isnan(f)	max	passes	kernel	wide	9.780	0.030	9.780
+isnan(x)	count	passes	kernel	wide	10.068	0.030	10.068
+isnan(x)	max	passes	kernel	wide	9.866	0.030	9.866
+l & l2	count	passes	kernel	wide	1.253	0.214	1.253,1.320,1.106
+l & l2	max	slow	kernel	wide	0.881	0.091	0.881,0.925,0.834
+l * d18	count	unsettled	kernel	wide	0.955	0.113	0.955,0.989,0.875
+l * d18	max	slow	kernel	wide	0.507	0.030	0.504,0.514,0.507
+l * d9 < 0.00	count	passes	kernel	wide	9.666	0.030	9.666
+l * d9 < 0.00	max	passes	kernel	wide	8.601	0.030	8.601
+l + 1	count	unsettled	kernel	wide	0.938	0.104	1.034,0.938,0.931
+l + 1	max	slow	kernel	wide	0.609	0.112	0.706,0.609,0.594
+l + d18	count	unsettled	kernel	wide	0.975	0.030	0.970,0.995,0.975
+l + d18	max	slow	kernel	wide	0.514	0.030	0.514,0.532,0.511
+l + d9 < d19	count	passes	kernel	wide	7.082	0.030	7.082
+l + d9 < d19	max	passes	kernel	wide	6.717	0.030	6.717
+l + l2	count	passes	kernel	wide	1.132	0.030	1.132,1.121,1.138
+l + l2	max	slow	kernel	wide	0.791	0.030	0.791,0.781,0.806
+l - l2	count	passes	kernel	wide	1.263	0.030	1.263,1.268,1.253
+l - l2	max	slow	kernel	wide	0.883	0.030	0.890,0.883,0.875
+l < l2	count	passes	kernel	wide	3.107	0.030	3.107
+l < l2	max	passes	kernel	wide	2.950	0.030	2.950
+l << 3	count	unsettled	kernel	wide	0.960	0.055	0.906,0.962,0.960
+l << 3	max	slow	kernel	wide	0.564	0.040	0.558,0.598,0.564
+l <= l2	count	passes	kernel	wide	3.059	0.030	3.059
+l <= l2	max	passes	kernel	wide	2.707	0.030	2.707
+l <=> i	count	passes	kernel	wide	9.113	0.030	9.113
+l <=> i	max	passes	kernel	wide	8.972	0.030	8.972
+l <=> l2	count	passes	kernel	wide	8.385	0.030	8.385
+l <=> l2	max	passes	kernel	wide	8.406	0.030	8.406
+l = i	count	passes	kernel	wide	9.552	0.030	9.552
+l = i	max	passes	kernel	wide	9.385	0.030	9.385
+l = l2	count	passes	kernel	wide	10.441	0.030	10.441
+l = l2	max	passes	kernel	wide	10.196	0.030	10.196
+l > l2	count	passes	kernel	wide	2.646	0.030	2.646
+l > l2	max	passes	kernel	wide	2.566	0.030	2.566
+l >= 5000000000	count	passes	kernel	wide	10.079	0.030	10.079
+l >= 5000000000	max	passes	kernel	wide	9.834	0.030	9.834
+l >> 40	count	unsettled	kernel	wide	0.927	0.113	1.033,0.927,0.919
+l >> 40	max	slow	kernel	wide	0.594	0.116	0.692,0.594,0.576
+l BETWEEN l2 AND 5000000000	count	passes	kernel	wide	2.923	0.030	2.923
+l BETWEEN l2 AND 5000000000	max	passes	kernel	wide	2.780	0.030	2.780
+l IN (1L, 2L, 3L, 4L, 5L, 6L, 7L, 8L, 9L, 10L, 11L)	count	passes	kernel	wide	9.698	0.030	9.698
+l IN (1L, 2L, 3L, 4L, 5L, 6L, 7L, 8L, 9L, 10L, 11L)	max	passes	kernel	wide	10.048	0.030	10.048
+l IN (5000000000, 42, 0)	count	passes	kernel	wide	9.036	0.030	9.036
+l IN (5000000000, 42, 0)	max	passes	kernel	wide	8.882	0.030	8.882
+l IS NOT NULL	count	passes	kernel	wide	1.590	0.030	1.590
+l IS NOT NULL	max	passes	kernel	wide	1.392	0.030	1.392
+l IS NULL	count	passes	kernel	wide	5.490	0.030	5.490
+l IS NULL	max	passes	kernel	wide	4.916	0.030	4.916
+l ^ l2	count	passes	kernel	wide	1.263	0.154	1.263,1.265,1.110
+l ^ l2	max	slow	kernel	wide	0.878	0.083	0.880,0.878,0.797
+l | 5000000000	count	slow	kernel	wide	0.956	0.030	0.956,0.963,0.954
+l | 5000000000	max	slow	kernel	wide	0.593	0.030	0.593,0.598,0.583
+l2 <=> l	count	passes	kernel	wide	1.314	0.030	1.314
+l2 <=> l	max	passes	kernel	wide	1.042	0.030	1.049,1.042,1.025
+l2 > l	count	passes	kernel	wide	1.394	0.030	1.394
+l2 > l	max	unsettled	kernel	wide	0.936	0.188	1.072,0.884,0.936
+last_day(d)	count	passes	kernel	wide	1.107	0.030	1.107,1.081,1.109
+last_day(d)	max	slow	kernel	wide	0.800	0.030	0.806,0.783,0.800
+last_day(ltzy)	count	passes	kernel	wide	1.811	0.030	1.811
+last_day(ltzy)	max	passes	kernel	wide	1.623	0.030	1.623
+last_day(ntz)	count	passes	kernel	wide	1.590	0.030	1.590
+last_day(ntz)	max	passes	kernel	wide	1.353	0.030	1.353
+least(d, d2)	count	passes	kernel	wide	1.420	0.030	1.420
+least(d, d2)	max	passes	kernel	wide	1.031	0.030	1.033,1.031,1.012
+least(d38, d19) <= 0.00	count	passes	kernel	wide	8.418	0.030	8.418
+least(d38, d19) <= 0.00	max	passes	kernel	wide	7.683	0.030	7.683
+least(d38, d38b, d19)	count	passes	kernel	wide	3.268	0.030	3.268
+least(d38, d38b, d19)	max	passes	kernel	wide	2.218	0.030	2.218
+least(d9, d9s4)	count	slow	kernel	wide	0.909	0.052	0.909,0.924,0.871
+least(d9, d9s4)	max	slow	kernel	wide	0.654	0.058	0.686,0.628,0.654
+least(dt, dt2)	count	passes	kernel	wide	1.315	0.159	1.162,1.315,1.321
+least(dt, dt2)	max	unsettled	kernel	wide	0.985	0.081	0.926,1.006,0.985
+least(f, f2)	count	passes	kernel	wide	1.478	0.030	1.478
+least(f, f2)	max	unsettled	kernel	wide	0.997	0.211	1.207,0.997,0.996
+least(i, -7)	count	passes	kernel	wide	1.111	0.113	1.029,1.111,1.141
+least(i, -7)	max	slow	kernel	wide	0.733	0.030	0.736,0.721,0.733
+least(i, 2147483647)	count	passes	kernel	wide	1.168	0.106	1.068,1.174,1.168
+least(i, 2147483647)	max	slow	kernel	wide	0.728	0.034	0.728,0.753,0.719
+least(i, NULL, -2147483648)	count	passes	kernel	wide	1.141	0.055	1.101,1.157,1.141
+least(i, NULL, -2147483648)	max	slow	kernel	wide	0.739	0.030	0.736,0.739,0.741
+least(l, 5000000000)	count	passes	kernel	wide	1.186	0.030	1.179,1.186,1.196
+least(l, 5000000000)	max	slow	kernel	wide	0.739	0.091	0.828,0.739,0.737
+least(l, 9223372036854775807L)	count	passes	kernel	wide	1.180	0.035	1.180,1.178,1.213
+least(l, 9223372036854775807L)	max	slow	kernel	wide	0.742	0.112	0.851,0.742,0.739
+least(ntz, ntz2)	count	passes	kernel	wide	1.569	0.030	1.569
+least(ntz, ntz2)	max	passes	kernel	wide	1.322	0.030	1.322
+least(s1, s2)	count	passes	kernel	wide	1.459	0.030	1.459
+least(s1, s2)	max	passes	kernel	wide	1.019	0.201	1.193,1.019,0.992
+least(t, NULL)	count	unsettled	kernel	wide	0.933	0.115	0.820,0.933,0.935
+least(t, NULL)	max	slow	kernel	wide	0.619	0.030	0.640,0.619,0.617
+least(t, TIME '23:59:59.999999')	count	passes	kernel	wide	1.052	0.138	0.937,1.052,1.075
+least(t, TIME '23:59:59.999999')	max	slow	kernel	wide	0.653	0.030	0.653,0.649,0.658
+least(t, t2)	count	passes	kernel	wide	1.540	0.030	1.540
+least(t, t2)	max	passes	kernel	wide	1.086	0.174	1.250,1.086,1.075
+least(ts, ts2)	count	passes	kernel	wide	1.311	0.030	1.311
+least(ts, ts2)	max	unsettled	kernel	wide	0.969	0.132	0.969,1.043,0.911
+least(x, x2)	count	passes	kernel	wide	1.320	0.177	1.198,1.320,1.376
+least(x, x2)	max	unsettled	kernel	wide	0.982	0.081	0.908,0.982,0.989
+least(y1, y2)	count	passes	kernel	wide	1.313	0.030	1.313
+least(y1, y2)	max	passes	kernel	wide	1.010	0.101	1.010,1.013,0.913
+least(ym, INTERVAL '-1-2' YEAR TO MONTH)	count	passes	kernel	wide	1.215	0.033	1.185,1.215,1.219
+least(ym, INTERVAL '-1-2' YEAR TO MONTH)	max	slow	kernel	wide	0.813	0.030	0.818,0.812,0.813
+least(ym, NULL)	count	slow	kernel	wide	0.842	0.069	0.819,0.888,0.842
+least(ym, NULL)	max	slow	kernel	wide	0.576	0.030	0.576,0.580,0.569
+ln(x)	count	slow	kernel	wide	0.857	0.093	0.857,0.866,0.773
+ln(x)	max	slow	kernel	wide	0.618	0.046	0.624,0.618,0.578
+log(2.0D, x)	count	slow	kernel	wide	0.947	0.030	0.947,0.924,0.950
+log(2.0D, x)	max	slow	kernel	wide	0.680	0.124	0.803,0.678,0.680
+log(x)	count	slow	kernel	wide	0.945	0.041	0.936,0.977,0.945
+log(x)	max	slow	kernel	wide	0.733	0.035	0.734,0.699,0.733
+log(x2, x)	count	unsettled	kernel	wide	0.975	0.112	0.980,0.975,0.868
+log(x2, x)	max	slow	kernel	wide	0.763	0.056	0.763,0.769,0.713
+log10(x)	count	unsettled	kernel	wide	0.882	0.119	0.782,0.882,0.901
+log10(x)	max	slow	kernel	wide	0.631	0.053	0.583,0.636,0.631
+log1p(x)	count	slow	kernel	wide	0.857	0.065	0.808,0.857,0.873
+log1p(x)	max	slow	kernel	wide	0.609	0.030	0.615,0.588,0.609
+log2(x)	count	slow	kernel	wide	0.930	0.035	0.912,0.947,0.930
+log2(x)	max	slow	kernel	wide	0.666	0.030	0.672,0.666,0.661
+ltzy + (ntzy - TIMESTAMP_NTZ '2021-06-01 00:00:00')	count	passes	kernel	wide	5.322	0.030	5.322
+ltzy + (ntzy - TIMESTAMP_NTZ '2021-06-01 00:00:00')	max	passes	kernel	wide	5.108	0.030	5.108
+ltzy + INTERVAL '-1 02:30:00' DAY TO SECOND	count	passes	kernel	wide	4.131	0.030	4.131
+ltzy + INTERVAL '-1 02:30:00' DAY TO SECOND	max	passes	kernel	wide	4.009	0.030	4.009
+ltzy + INTERVAL '1' DAY	count	passes	kernel	wide	3.473	0.030	3.473
+ltzy + INTERVAL '1' DAY	max	passes	kernel	wide	3.361	0.030	3.361
+ltzy + INTERVAL '1' MONTH	count	passes	kernel	wide	2.503	0.030	2.503
+ltzy + INTERVAL '1' MONTH	max	passes	kernel	wide	2.200	0.030	2.200
+ltzy - (ntzy - TIMESTAMP_NTZ '2021-06-01 00:00:00')	count	passes	kernel	wide	5.510	0.030	5.510
+ltzy - (ntzy - TIMESTAMP_NTZ '2021-06-01 00:00:00')	max	passes	kernel	wide	4.919	0.030	4.919
+ltzy - CAST(hour(t) - 12 AS INTERVAL MONTH)	count	passes	kernel	wide	2.649	0.030	2.649
+ltzy - CAST(hour(t) - 12 AS INTERVAL MONTH)	max	passes	kernel	wide	2.287	0.030	2.287
+ltzy - INTERVAL '1' DAY	count	passes	kernel	wide	4.167	0.030	4.167
+ltzy - INTERVAL '1' DAY	max	passes	kernel	wide	3.782	0.030	3.782
+ltzy - INTERVAL '1' MONTH	count	passes	kernel	wide	2.616	0.030	2.616
+ltzy - INTERVAL '1' MONTH	max	passes	kernel	wide	2.305	0.030	2.305
+ltzy - TIMESTAMP '2021-06-01 00:00:00'	count	passes	kernel	wide	2.729	0.030	2.729
+ltzy - TIMESTAMP '2021-06-01 00:00:00'	max	passes	kernel	wide	2.568	0.030	2.568
+ltzy - dy	count	passes	kernel	wide	4.764	0.030	4.764
+ltzy - dy	max	passes	kernel	wide	4.669	0.030	4.669
+make_date(2021, i, 1)	count	unsettled	kernel	narrow	0.943	0.065	0.905,0.943,0.971
+make_date(2021, i, 1)	max	slow	kernel	narrow	0.641	0.030	0.641,0.649,0.633
+make_timestamp(dy)	count	passes	kernel	wide	20.424	0.030	20.424
+make_timestamp(dy)	max	passes	kernel	wide	20.142	0.030	20.142
+make_timestamp(dy, t)	count	passes	kernel	wide	16.211	0.030	16.211
+make_timestamp(dy, t)	max	passes	kernel	wide	17.321	0.030	17.321
+make_timestamp(dy, t, 'America/Los_Angeles')	count	passes	kernel	wide	18.575	0.030	18.575
+make_timestamp(dy, t, 'America/Los_Angeles')	max	passes	kernel	wide	17.518	0.030	17.518
+make_timestamp_ltz(dy, t)	count	passes	kernel	wide	18.713	0.030	18.713
+make_timestamp_ltz(dy, t)	max	passes	kernel	wide	17.804	0.030	17.804
+make_timestamp_ntz(DATE'2021-06-01', t)	count	passes	kernel	wide	1.258	0.032	1.235,1.258,1.266
+make_timestamp_ntz(DATE'2021-06-01', t)	max	unsettled	kernel	wide	0.976	0.049	0.933,0.976,0.983
+make_timestamp_ntz(d, t)	count	passes	kernel	wide	1.441	0.030	1.441
+make_timestamp_ntz(d, t)	max	passes	kernel	wide	1.407	0.030	1.407
+make_ym_interval(i, i)	count	slow	kernel	wide	0.917	0.039	0.932,0.893,0.917
+make_ym_interval(i, i)	max	slow	kernel	wide	0.566	0.030	0.575,0.554,0.566
+make_ym_interval(year(d), month(d))	count	passes	kernel	wide	1.080	0.048	1.080,1.033,1.081
+make_ym_interval(year(d), month(d))	max	slow	kernel	wide	0.745	0.030	0.745,0.742,0.752
+make_ym_interval(year(d), month(d)) * 2	count	passes	kernel	wide	1.071	0.149	1.071,1.080,0.931
+make_ym_interval(year(d), month(d)) * 2	max	slow	kernel	wide	0.709	0.085	0.709,0.729,0.645
+minute(greatest(ltzy, ltzy + INTERVAL '-90' MINUTE))	count	passes	kernel	wide	4.169	0.030	4.169
+minute(greatest(ltzy, ltzy + INTERVAL '-90' MINUTE))	max	passes	kernel	wide	4.077	0.030	4.077
+minute(ltzy)	count	passes	kernel	wide	1.519	0.030	1.519
+minute(ltzy)	max	passes	kernel	wide	1.333	0.030	1.333
+minute(ntz)	count	passes	kernel	wide	1.240	0.052	1.240,1.194,1.246
+minute(ntz)	max	slow	kernel	wide	0.929	0.044	0.962,0.918,0.929
+minute(t2)	count	unsettled	kernel	wide	0.966	0.041	0.934,0.976,0.966
+minute(t2)	max	slow	kernel	wide	0.645	0.030	0.645,0.645,0.636
+mod(x, x2)	count	passes	kernel	wide	1.156	0.175	1.030,1.156,1.205
+mod(x, x2)	max	slow	kernel	wide	0.869	0.056	0.817,0.874,0.869
+month(d)	count	passes	kernel	wide	1.030	0.125	0.922,1.030,1.047
+month(d)	max	slow	kernel	wide	0.706	0.065	0.641,0.706,0.706
+month(d) > i	count	passes	kernel	wide	2.235	0.030	2.235
+month(d) > i	max	passes	kernel	wide	2.095	0.030	2.095
+month(ltzy)	count	passes	kernel	wide	1.758	0.030	1.758
+month(ltzy)	max	passes	kernel	wide	1.560	0.030	1.560
+month(ntz)	count	passes	kernel	wide	1.320	0.053	1.277,1.330,1.320
+month(ntz)	max	passes	kernel	wide	1.053	0.067	1.083,1.016,1.053
+nanvl(f, f2)	count	passes	kernel	wide	1.138	0.221	1.138,1.220,0.999
+nanvl(f, f2)	max	slow	kernel	wide	0.837	0.094	0.845,0.837,0.751
+nanvl(x, x2)	count	passes	kernel	wide	1.069	0.086	1.004,1.069,1.090
+nanvl(x, x2)	max	slow	kernel	wide	0.723	0.030	0.738,0.707,0.723
+next_day(d, 'MONDAY')	count	slow	kernel	wide	0.963	0.030	0.972,0.963,0.961
+next_day(d, 'MONDAY')	max	slow	kernel	wide	0.630	0.030	0.634,0.626,0.630
+next_day(ltzy, 'MONDAY')	count	passes	kernel	wide	1.799	0.030	1.799
+next_day(ltzy, 'MONDAY')	max	passes	kernel	wide	1.603	0.030	1.603
+next_day(ntz, 'MONDAY')	count	passes	kernel	wide	1.333	0.030	1.333
+next_day(ntz, 'MONDAY')	max	passes	kernel	wide	1.067	0.045	1.101,1.056,1.067
+ntz + INTERVAL '1' DAY	count	passes	kernel	wide	1.813	0.030	1.813
+ntz + INTERVAL '1' DAY	max	passes	kernel	wide	1.502	0.030	1.502
+ntz + INTERVAL '1' MONTH	count	passes	kernel	wide	1.412	0.260	1.156,1.416,1.412
+ntz + INTERVAL '1' MONTH	max	passes	kernel	wide	1.200	0.161	1.062,1.223,1.200
+ntz + dt	count	passes	kernel	wide	2.974	0.030	2.974
+ntz + dt	max	passes	kernel	wide	2.628	0.030	2.628
+ntz + ym	count	passes	kernel	wide	1.723	0.030	1.723
+ntz + ym	max	passes	kernel	wide	1.530	0.030	1.530
+ntz - dt	count	passes	kernel	wide	2.749	0.030	2.749
+ntz - dt	max	passes	kernel	wide	2.532	0.030	2.532
+ntz - ntz2	count	passes	kernel	wide	2.278	0.030	2.278
+ntz - ntz2	max	passes	kernel	wide	2.076	0.030	2.076
+ntz - ym	count	passes	kernel	wide	1.713	0.030	1.713
+ntz - ym	max	passes	kernel	wide	1.440	0.030	1.440
+ntz < ntz2	count	passes	kernel	wide	3.222	0.030	3.222
+ntz < ntz2	max	passes	kernel	wide	3.140	0.030	3.140
+ntz <= ntz2	count	passes	kernel	wide	3.110	0.030	3.110
+ntz <= ntz2	max	passes	kernel	wide	2.936	0.030	2.936
+ntz <=> ntz2	count	passes	kernel	wide	8.635	0.030	8.635
+ntz <=> ntz2	max	passes	kernel	wide	8.633	0.030	8.633
+ntz = TIMESTAMP_NTZ '2021-06-01 12:00:00'	count	passes	kernel	wide	9.555	0.030	9.555
+ntz = TIMESTAMP_NTZ '2021-06-01 12:00:00'	max	passes	kernel	wide	9.047	0.030	9.047
+ntz = ntz2	count	passes	kernel	wide	11.969	0.030	11.969
+ntz = ntz2	max	passes	kernel	wide	11.458	0.030	11.458
+ntz > ntz2	count	passes	kernel	wide	2.860	0.030	2.860
+ntz > ntz2	max	passes	kernel	wide	2.703	0.030	2.703
+ntz >= ntz2	count	passes	kernel	wide	3.157	0.030	3.157
+ntz >= ntz2	max	passes	kernel	wide	2.958	0.030	2.958
+ntz BETWEEN ntz2 AND TIMESTAMP_NTZ '2100-01-01 00:00:00'	count	passes	kernel	wide	3.009	0.030	3.009
+ntz BETWEEN ntz2 AND TIMESTAMP_NTZ '2100-01-01 00:00:00'	max	passes	kernel	wide	2.934	0.030	2.934
+ntz IN (TIMESTAMP_NTZ '1970-01-01 01:00:00', TIMESTAMP_NTZ '1970-01-01 02:00:00', TIMESTAMP_NTZ '1970-01-01 03:00:00', TIMESTAMP_NTZ '1970-01-01 04:00:00', TIMESTAMP_NTZ '1970-01-01 05:00:00', TIMESTAMP_NTZ '1970-01-01 06:00:00', TIMESTAMP_NTZ '1970-01-01 07:00:00', TIMESTAMP_NTZ '1970-01-01 08:00:00', TIMESTAMP_NTZ '1970-01-01 09:00:00', TIMESTAMP_NTZ '1970-01-01 10:00:00', TIMESTAMP_NTZ '1970-01-01 11:00:00')	count	passes	kernel	wide	10.261	0.030	10.261
+ntz IN (TIMESTAMP_NTZ '1970-01-01 01:00:00', TIMESTAMP_NTZ '1970-01-01 02:00:00', TIMESTAMP_NTZ '1970-01-01 03:00:00', TIMESTAMP_NTZ '1970-01-01 04:00:00', TIMESTAMP_NTZ '1970-01-01 05:00:00', TIMESTAMP_NTZ '1970-01-01 06:00:00', TIMESTAMP_NTZ '1970-01-01 07:00:00', TIMESTAMP_NTZ '1970-01-01 08:00:00', TIMESTAMP_NTZ '1970-01-01 09:00:00', TIMESTAMP_NTZ '1970-01-01 10:00:00', TIMESTAMP_NTZ '1970-01-01 11:00:00')	max	passes	kernel	wide	10.358	0.030	10.358
+ntz IN (TIMESTAMP_NTZ '2021-06-01 12:00:00', TIMESTAMP_NTZ '1969-12-31 18:00:00')	count	passes	kernel	wide	9.853	0.030	9.853
+ntz IN (TIMESTAMP_NTZ '2021-06-01 12:00:00', TIMESTAMP_NTZ '1969-12-31 18:00:00')	max	passes	kernel	wide	9.715	0.030	9.715
+ntz IS NOT NULL	count	passes	kernel	wide	1.572	0.030	1.572
+ntz IS NOT NULL	max	passes	kernel	wide	1.375	0.030	1.375
+ntz IS NULL	count	passes	kernel	wide	5.728	0.030	5.728
+ntz IS NULL	max	passes	kernel	wide	5.604	0.030	5.604
+ntz2 - d	count	passes	kernel	wide	2.521	0.030	2.521
+ntz2 - d	max	passes	kernel	wide	2.343	0.030	2.343
+nullif(b, b2)	count	passes	kernel	wide	4.335	0.030	4.335
+nullif(b, b2)	max	passes	kernel	wide	4.229	0.030	4.229
+nullif(d, d2)	count	passes	kernel	wide	1.114	0.300	1.081,1.381,1.114
+nullif(d, d2)	max	slow	kernel	wide	0.825	0.167	0.825,0.990,0.823
+nullif(d18, d18b) <=> d18	count	passes	kernel	wide	1.850	0.030	1.850
+nullif(d18, d18b) <=> d18	max	passes	kernel	wide	1.653	0.030	1.653
+nullif(d19, CAST(d38s38 AS DECIMAL(38, 21))) <=> d19	count	passes	kernel	wide	6.823	0.030	6.823
+nullif(d19, CAST(d38s38 AS DECIMAL(38, 21))) <=> d19	max	passes	kernel	wide	6.440	0.030	6.440
+nullif(d9, d9b) IS NULL	count	passes	kernel	wide	4.599	0.030	4.599
+nullif(d9, d9b) IS NULL	max	passes	kernel	wide	4.556	0.030	4.556
+nullif(d9, d9s4) > 0.00	count	passes	kernel	wide	2.610	0.030	2.610
+nullif(d9, d9s4) > 0.00	max	passes	kernel	wide	2.557	0.030	2.557
+nullif(dt, dt2)	count	passes	kernel	wide	1.057	0.077	1.085,1.057,1.008
+nullif(dt, dt2)	max	slow	kernel	wide	0.791	0.030	0.791,0.797,0.771
+nullif(f, f2)	count	passes	kernel	wide	1.127	0.082	1.064,1.127,1.146
+nullif(f, f2)	max	slow	kernel	wide	0.782	0.030	0.782,0.778,0.788
+nullif(i, 3)	count	slow	kernel	wide	0.896	0.030	0.878,0.896,0.902
+nullif(i, 3)	max	slow	kernel	wide	0.558	0.064	0.606,0.558,0.543
+nullif(l, l2)	count	passes	kernel	wide	1.165	0.115	1.165,1.175,1.059
+nullif(l, l2)	max	slow	kernel	wide	0.899	0.091	0.899,0.901,0.810
+nullif(ntz, ntz2)	count	passes	kernel	wide	1.336	0.030	1.336
+nullif(ntz, ntz2)	max	unsettled	kernel	wide	0.934	0.206	0.848,1.054,0.934
+nullif(s1, s2)	count	passes	kernel	wide	1.265	0.235	1.055,1.265,1.290
+nullif(s1, s2)	max	slow	kernel	wide	0.846	0.070	0.777,0.847,0.846
+nullif(t, t2)	count	passes	kernel	wide	1.322	0.030	1.322
+nullif(t, t2)	max	passes	kernel	wide	1.034	0.101	1.034,1.046,0.945
+nullif(ts, ts2)	count	passes	kernel	wide	1.235	0.092	1.294,1.202,1.235
+nullif(ts, ts2)	max	unsettled	kernel	wide	0.913	0.162	1.036,0.913,0.874
+nullif(x, x2)	count	passes	kernel	wide	1.112	0.081	1.035,1.112,1.116
+nullif(x, x2)	max	slow	kernel	wide	0.744	0.030	0.744,0.737,0.753
+nullif(y1, y2)	count	passes	kernel	wide	1.306	0.030	1.306
+nullif(y1, y2)	max	unsettled	kernel	wide	0.851	0.169	1.017,0.851,0.849
+nullif(ym, INTERVAL '1-2' YEAR TO MONTH)	count	slow	kernel	wide	0.884	0.033	0.860,0.893,0.884
+nullif(ym, INTERVAL '1-2' YEAR TO MONTH)	max	slow	kernel	wide	0.570	0.030	0.571,0.570,0.569
+nullifzero(CAST(d38s38 AS DECIMAL(38, 28))) >= CAST(d38s38 AS DECIMAL(38, 28))	count	passes	kernel	wide	5.439	0.030	5.439
+nullifzero(CAST(d38s38 AS DECIMAL(38, 28))) >= CAST(d38s38 AS DECIMAL(38, 28))	max	passes	kernel	wide	5.010	0.030	5.010
+nullifzero(d16s9) < d9s4	count	passes	kernel	wide	3.017	0.030	3.017
+nullifzero(d16s9) < d9s4	max	passes	kernel	wide	2.812	0.030	2.812
+nullifzero(d9) IS NOT NULL	count	passes	kernel	wide	1.729	0.030	1.729
+nullifzero(d9) IS NOT NULL	max	passes	kernel	wide	1.458	0.030	1.458
+nullifzero(i)	count	unsettled	kernel	wide	0.858	0.159	0.925,0.858,0.766
+nullifzero(i)	max	slow	kernel	wide	0.553	0.101	0.617,0.553,0.516
+nullifzero(l)	count	slow	kernel	wide	0.876	0.037	0.876,0.858,0.895
+nullifzero(l)	max	slow	kernel	wide	0.603	0.069	0.626,0.558,0.603
+nullifzero(s1)	count	slow	kernel	wide	0.840	0.061	0.786,0.840,0.847
+nullifzero(s1)	max	slow	kernel	wide	0.505	0.030	0.505,0.504,0.509
+nullifzero(x)	count	slow	kernel	wide	0.846	0.095	0.849,0.846,0.754
+nullifzero(x)	max	slow	kernel	wide	0.534	0.045	0.540,0.534,0.495
+nullifzero(y1)	count	slow	kernel	wide	0.869	0.108	0.884,0.869,0.777
+nullifzero(y1)	max	slow	kernel	wide	0.540	0.081	0.559,0.540,0.478
+nvl(b, b2)	count	passes	kernel	wide	2.731	0.030	2.731
+nvl(b, b2)	max	passes	kernel	wide	2.538	0.030	2.538
+nvl(d38s38, d3810) >= d3810	count	passes	kernel	wide	8.231	0.030	8.231
+nvl(d38s38, d3810) >= d3810	max	passes	kernel	wide	7.708	0.030	7.708
+nvl(d9, d9s4) > d9b	count	passes	kernel	wide	2.928	0.030	2.928
+nvl(d9, d9s4) > d9b	max	passes	kernel	wide	2.806	0.030	2.806
+nvl(f, f2)	count	passes	kernel	wide	1.173	0.128	1.173,1.196,1.068
+nvl(f, f2)	max	slow	kernel	wide	0.881	0.096	0.888,0.881,0.792
+nvl(ntz, ntz2)	count	passes	kernel	wide	1.223	0.258	0.974,1.223,1.232
+nvl(ntz, ntz2)	max	slow	kernel	wide	0.868	0.059	0.819,0.868,0.878
+nvl(s1, s2)	count	passes	kernel	wide	1.324	0.030	1.324
+nvl(s1, s2)	max	slow	kernel	wide	0.858	0.030	0.868,0.853,0.858
+nvl(ts, ts2)	count	passes	kernel	wide	1.201	0.133	1.079,1.201,1.212
+nvl(ts, ts2)	max	slow	kernel	wide	0.871	0.089	0.817,0.906,0.871
+nvl(x, x2)	count	passes	kernel	wide	1.155	0.139	1.155,1.182,1.043
+nvl(x, x2)	max	slow	kernel	wide	0.817	0.073	0.825,0.817,0.752
+nvl(y1, y2)	count	passes	kernel	wide	1.288	0.223	1.081,1.288,1.304
+nvl(y1, y2)	max	slow	kernel	wide	0.866	0.089	0.790,0.866,0.879
+nvl2(b, b2, b)	count	passes	kernel	wide	2.853	0.030	2.853
+nvl2(b, b2, b)	max	passes	kernel	wide	2.679	0.030	2.679
+nvl2(d, i, 0)	count	passes	kernel	wide	1.370	0.099	1.281,1.370,1.380
+nvl2(d, i, 0)	max	passes	kernel	wide	1.033	0.030	1.022,1.046,1.033
+nvl2(d, ym, INTERVAL '0-1' YEAR TO MONTH)	count	passes	kernel	wide	1.354	0.362	1.034,1.354,1.396
+nvl2(d, ym, INTERVAL '0-1' YEAR TO MONTH)	max	unsettled	kernel	wide	0.968	0.213	0.788,0.968,1.002
+nvl2(d2, d, d2)	count	passes	kernel	wide	1.193	0.242	1.055,1.193,1.297
+nvl2(d2, d, d2)	max	unsettled	kernel	wide	0.882	0.131	0.803,0.882,0.934
+nvl2(d38b, i, d3810)	count	passes	kernel	wide	2.532	0.030	2.532
+nvl2(d38b, i, d3810)	max	passes	kernel	wide	1.743	0.030	1.743
+nvl2(d38b, i, d3810) > d3810	count	passes	kernel	wide	9.542	0.030	9.542
+nvl2(d38b, i, d3810) > d3810	max	passes	kernel	wide	9.530	0.030	9.530
+nvl2(d38s38, d19, d3810)	count	passes	kernel	wide	2.921	0.030	2.921
+nvl2(d38s38, d19, d3810)	max	passes	kernel	wide	1.912	0.030	1.912
+nvl2(d9, d9b, d9s4) < d9	count	passes	kernel	wide	3.596	0.030	3.596
+nvl2(d9, d9b, d9s4) < d9	max	passes	kernel	wide	3.456	0.030	3.456
+nvl2(dt2, dt, dt2)	count	passes	kernel	wide	1.141	0.040	1.114,1.153,1.141
+nvl2(dt2, dt, dt2)	max	slow	kernel	wide	0.847	0.034	0.858,0.847,0.823
+nvl2(f, f2, f)	count	passes	kernel	wide	1.153	0.201	0.978,1.153,1.180
+nvl2(f, f2, f)	max	unsettled	kernel	wide	0.828	0.267	0.744,1.012,0.828
+nvl2(l2, l, l2)	count	passes	kernel	wide	1.121	0.084	1.049,1.121,1.134
+nvl2(l2, l, l2)	max	slow	kernel	wide	0.805	0.030	0.805,0.794,0.813
+nvl2(ntz, ntz2, ntz)	count	passes	kernel	wide	1.208	0.172	1.285,1.113,1.208
+nvl2(ntz, ntz2, ntz)	max	unsettled	kernel	wide	0.906	0.144	1.005,0.906,0.861
+nvl2(s1, s2, s1)	count	passes	kernel	wide	1.216	0.048	1.175,1.216,1.223
+nvl2(s1, s2, s1)	max	slow	kernel	wide	0.892	0.030	0.900,0.877,0.892
+nvl2(t2, t, t2)	count	passes	kernel	wide	1.230	0.048	1.230,1.186,1.235
+nvl2(t2, t, t2)	max	unsettled	kernel	wide	0.946	0.122	0.993,0.871,0.946
+nvl2(ts, ts2, ts)	count	passes	kernel	wide	1.183	0.049	1.144,1.183,1.192
+nvl2(ts, ts2, ts)	max	slow	kernel	wide	0.870	0.064	0.816,0.870,0.880
+nvl2(x, x2, x)	count	passes	kernel	wide	1.132	0.150	0.993,1.132,1.143
+nvl2(x, x2, x)	max	slow	kernel	wide	0.788	0.050	0.744,0.788,0.794
+nvl2(y1, y2, y1)	count	passes	kernel	wide	1.164	0.040	1.129,1.170,1.164
+nvl2(y1, y2, y1)	max	slow	kernel	wide	0.798	0.031	0.828,0.797,0.798
+pmod(x, x2)	count	passes	kernel	wide	1.308	0.030	1.308
+pmod(x, x2)	max	passes	kernel	wide	1.008	0.033	0.984,1.008,1.017
+pow(x, x2)	count	passes	kernel	wide	1.073	0.030	1.059,1.073,1.084
+pow(x, x2)	max	slow	kernel	wide	0.884	0.032	0.884,0.853,0.885
+quarter(d)	count	passes	kernel	wide	1.045	0.030	1.050,1.045,1.036
+quarter(d)	max	slow	kernel	wide	0.779	0.030	0.779,0.783,0.779
+quarter(ltzy)	count	passes	kernel	wide	1.867	0.030	1.867
+quarter(ltzy)	max	passes	kernel	wide	1.618	0.030	1.618
+quarter(ntz)	count	passes	kernel	wide	1.470	0.030	1.470
+quarter(ntz)	max	passes	kernel	wide	1.309	0.030	1.309
+radians(s1)	count	slow	kernel	wide	0.860	0.119	0.777,0.860,0.895
+radians(s1)	max	slow	kernel	wide	0.549	0.050	0.502,0.549,0.552
+radians(x)	count	slow	kernel	wide	0.896	0.035	0.873,0.908,0.896
+radians(x)	max	slow	kernel	wide	0.559	0.030	0.559,0.552,0.564
+rint(x)	count	slow	kernel	wide	0.913	0.043	0.924,0.881,0.913
+rint(x)	max	slow	kernel	wide	0.557	0.106	0.661,0.557,0.555
+round(i, -1)	count	passes	kernel	wide	1.529	0.030	1.529
+round(i, -1)	max	passes	kernel	wide	1.179	0.094	1.179,1.261,1.167
+round(i, -10)	count	passes	kernel	wide	1.122	0.231	1.243,1.122,1.012
+round(i, -10)	max	slow	kernel	wide	0.854	0.084	0.855,0.854,0.771
+round(i, -2)	count	passes	kernel	wide	1.523	0.030	1.523
+round(i, -2)	max	passes	kernel	wide	1.289	0.118	1.289,1.330,1.212
+round(i, 0)	count	slow	kernel	wide	0.901	0.067	0.838,0.901,0.905
+round(i, 0)	max	slow	kernel	wide	0.570	0.030	0.570,0.573,0.556
+round(l, -1)	count	passes	kernel	wide	1.785	0.030	1.785
+round(l, -1)	max	passes	kernel	wide	1.539	0.030	1.539
+round(l, -12)	count	passes	kernel	wide	1.092	0.043	1.060,1.092,1.102
+round(l, -12)	max	slow	kernel	wide	0.851	0.067	0.809,0.851,0.876
+round(l, 0)	count	slow	kernel	wide	0.857	0.104	0.866,0.857,0.763
+round(l, 0)	max	slow	kernel	wide	0.554	0.074	0.554,0.595,0.520
+round(s1, -1)	count	passes	kernel	wide	1.602	0.030	1.602
+round(s1, -1)	max	passes	kernel	wide	1.354	0.030	1.354
+round(x, 0)	count	passes	kernel	wide	1.949	0.030	1.949
+round(x, 0)	max	passes	kernel	wide	1.742	0.030	1.742
+round(x, 2)	count	passes	kernel	wide	1.691	0.030	1.691
+round(x, 2)	max	passes	kernel	wide	1.542	0.030	1.542
+round(y1, -1)	count	passes	kernel	wide	1.710	0.030	1.710
+round(y1, -1)	max	passes	kernel	wide	1.389	0.030	1.389
+s1 & s2	count	passes	kernel	wide	1.192	0.055	1.149,1.203,1.192
+s1 & s2	max	slow	kernel	wide	0.842	0.030	0.831,0.846,0.842
+s1 * s2	count	passes	kernel	wide	1.113	0.036	1.126,1.090,1.113
+s1 * s2	max	slow	kernel	wide	0.766	0.030	0.768,0.744,0.766
+s1 + s2	count	passes	kernel	wide	1.227	0.066	1.251,1.185,1.227
+s1 + s2	max	unsettled	kernel	wide	0.916	0.091	0.926,0.835,0.916
+s1 - s2	count	passes	kernel	wide	1.240	0.156	1.102,1.240,1.258
+s1 - s2	max	slow	kernel	wide	0.840	0.079	0.763,0.842,0.840
+s1 / i	count	passes	kernel	wide	1.279	0.167	1.237,1.404,1.279
+s1 / i	max	unsettled	kernel	wide	0.992	0.030	0.983,0.995,0.992
+s1 < l	count	passes	kernel	wide	2.936	0.030	2.936
+s1 < l	max	passes	kernel	wide	2.682	0.030	2.682
+s1 < s2	count	passes	kernel	wide	2.762	0.030	2.762
+s1 < s2	max	passes	kernel	wide	2.670	0.030	2.670
+s1 <= s2	count	passes	kernel	wide	3.082	0.030	3.082
+s1 <= s2	max	passes	kernel	wide	2.852	0.030	2.852
+s1 <=> s2	count	passes	kernel	wide	10.804	0.030	10.804
+s1 <=> s2	max	passes	kernel	wide	10.632	0.030	10.632
+s1 = 5S	count	passes	kernel	wide	9.170	0.030	9.170
+s1 = 5S	max	passes	kernel	wide	8.971	0.030	8.971
+s1 = i	count	passes	kernel	wide	9.040	0.030	9.040
+s1 = i	max	passes	kernel	wide	9.170	0.030	9.170
+s1 >= s2	count	passes	kernel	wide	3.215	0.030	3.215
+s1 >= s2	max	passes	kernel	wide	2.907	0.030	2.907
+s1 BETWEEN s2 AND 5S	count	passes	kernel	wide	6.026	0.030	6.026
+s1 BETWEEN s2 AND 5S	max	passes	kernel	wide	5.950	0.030	5.950
+s1 IN (1S, 2S, 3S, -1S)	count	passes	kernel	wide	9.606	0.030	9.606
+s1 IN (1S, 2S, 3S, -1S)	max	passes	kernel	wide	9.454	0.030	9.454
+s1 IN (1S, 2S, 3S, 4S, 5S, 6S, 7S, 8S, 9S, 10S, 11S)	count	passes	kernel	wide	7.936	0.030	7.936
+s1 IN (1S, 2S, 3S, 4S, 5S, 6S, 7S, 8S, 9S, 10S, 11S)	max	passes	kernel	wide	7.618	0.030	7.618
+s1 IS NOT NULL	count	passes	kernel	wide	1.393	0.030	1.393
+s1 IS NOT NULL	max	passes	kernel	wide	1.342	0.279	1.118,1.342,1.397
+s1 ^ s2	count	passes	kernel	wide	1.154	0.157	1.177,1.154,1.020
+s1 ^ s2	max	slow	kernel	wide	0.831	0.093	0.839,0.831,0.745
+s1 | s2	count	passes	kernel	wide	1.213	0.075	1.280,1.213,1.204
+s1 | s2	max	unsettled	kernel	wide	0.854	0.163	1.005,0.842,0.854
+sec(x)	count	unsettled	kernel	wide	0.925	0.115	0.850,0.925,0.965
+sec(x)	max	slow	kernel	wide	0.637	0.030	0.621,0.637,0.641
+second(ltzy)	count	passes	kernel	wide	1.518	0.030	1.518
+second(ltzy)	max	passes	kernel	wide	1.304	0.030	1.304
+second(ntz)	count	passes	kernel	wide	1.062	0.108	1.062,1.069,0.961
+second(ntz)	max	slow	kernel	wide	0.828	0.061	0.833,0.828,0.773
+second(t)	count	unsettled	kernel	wide	0.933	0.091	0.938,0.933,0.846
+second(t)	max	slow	kernel	wide	0.632	0.053	0.632,0.638,0.585
+shiftleft(l, i)	count	passes	kernel	wide	1.323	0.030	1.323
+shiftleft(l, i)	max	slow	kernel	wide	0.967	0.030	0.972,0.943,0.967
+shiftright(i, i)	count	slow	kernel	wide	0.813	0.030	0.822,0.803,0.813
+shiftright(i, i)	max	slow	kernel	wide	0.515	0.030	0.515,0.510,0.515
+shiftright(l, i ^ 5)	count	passes	kernel	wide	1.467	0.030	1.467
+shiftright(l, i ^ 5)	max	passes	kernel	wide	1.056	0.031	1.073,1.056,1.042
+shiftrightunsigned(l, 63)	count	unsettled	kernel	wide	0.957	0.157	0.957,0.986,0.829
+shiftrightunsigned(l, 63)	max	slow	kernel	wide	0.589	0.060	0.589,0.605,0.546
+signum(dt)	count	passes	kernel	wide	1.002	0.030	0.991,1.008,1.002
+signum(dt)	max	slow	kernel	wide	0.600	0.030	0.600,0.607,0.599
+signum(f)	count	passes	kernel	wide	1.020	0.032	0.991,1.023,1.020
+signum(f)	max	slow	kernel	wide	0.645	0.052	0.661,0.609,0.645
+signum(i)	count	unsettled	kernel	wide	0.979	0.116	0.998,0.979,0.882
+signum(i)	max	slow	kernel	wide	0.611	0.059	0.618,0.611,0.560
+signum(x)	count	passes	kernel	wide	1.026	0.060	1.050,0.990,1.026
+signum(x)	max	slow	kernel	wide	0.589	0.097	0.686,0.589,0.589
+signum(ym)	count	unsettled	kernel	wide	0.950	0.070	0.895,0.950,0.965
+signum(ym)	max	slow	kernel	wide	0.561	0.030	0.566,0.551,0.561
+sin(i)	count	slow	kernel	wide	0.876	0.085	0.876,0.885,0.800
+sin(i)	max	slow	kernel	wide	0.608	0.067	0.637,0.608,0.570
+sin(x)	count	slow	kernel	wide	0.826	0.067	0.779,0.826,0.846
+sin(x)	max	slow	kernel	wide	0.549	0.030	0.549,0.544,0.550
+sin(x) * 2.0D + cos(x2)	count	passes	kernel	wide	1.013	0.174	1.041,0.867,1.013
+sin(x) * 2.0D + cos(x2)	max	slow	kernel	wide	0.784	0.135	0.911,0.776,0.784
+sin(x) < 0.5D	count	passes	kernel	wide	1.934	0.030	1.934
+sin(x) < 0.5D	max	passes	kernel	wide	1.732	0.030	1.732
+sinh(x)	count	passes	kernel	wide	1.117	0.104	1.038,1.117,1.142
+sinh(x)	max	slow	kernel	wide	0.825	0.051	0.783,0.834,0.825
+sqrt(f)	count	slow	kernel	wide	0.860	0.091	0.862,0.860,0.771
+sqrt(f)	max	slow	kernel	wide	0.668	0.064	0.674,0.668,0.610
+sqrt(i)	count	unsettled	kernel	wide	0.933	0.097	0.862,0.933,0.959
+sqrt(i)	max	slow	kernel	wide	0.681	0.030	0.689,0.667,0.681
+sqrt(x)	count	slow	kernel	wide	0.887	0.030	0.873,0.896,0.887
+sqrt(x)	max	slow	kernel	wide	0.655	0.030	0.656,0.655,0.649
+t + INTERVAL '0 00:00:00' DAY TO SECOND	count	slow	kernel	wide	0.891	0.041	0.891,0.921,0.879
+t + INTERVAL '0 00:00:00' DAY TO SECOND	max	slow	kernel	wide	0.603	0.030	0.603,0.605,0.581
+t - t2	count	passes	kernel	wide	1.231	0.137	1.231,1.235,1.097
+t - t2	max	unsettled	kernel	wide	0.970	0.108	0.985,0.970,0.877
+t < t2	count	passes	kernel	wide	3.072	0.030	3.072
+t < t2	max	passes	kernel	wide	2.935	0.030	2.935
+t <= t2	count	passes	kernel	wide	3.201	0.030	3.201
+t <= t2	max	passes	kernel	wide	2.934	0.030	2.934
+t <=> t2	count	passes	kernel	wide	9.784	0.030	9.784
+t <=> t2	max	passes	kernel	wide	9.745	0.030	9.745
+t = TIME'12:34:56.789'	count	passes	kernel	wide	10.371	0.030	10.371
+t = TIME'12:34:56.789'	max	passes	kernel	wide	10.216	0.030	10.216
+t > t2	count	passes	kernel	wide	2.870	0.030	2.870
+t > t2	max	passes	kernel	wide	2.686	0.030	2.686
+t >= t2	count	passes	kernel	wide	3.078	0.030	3.078
+t >= t2	max	passes	kernel	wide	2.929	0.030	2.929
+t BETWEEN t2 AND TIME '23:59:59'	count	passes	kernel	wide	2.691	0.030	2.691
+t BETWEEN t2 AND TIME '23:59:59'	max	passes	kernel	wide	2.473	0.030	2.473
+t IN (TIME'01:00:00.000000', TIME'02:00:00.000000', TIME'03:00:00.000000', TIME'04:00:00.000000', TIME'05:00:00.000000', TIME'06:00:00.000000', TIME'07:00:00.000000', TIME'08:00:00.000000', TIME'09:00:00.000000', TIME'10:00:00.000000', TIME'11:00:00.000000')	count	passes	kernel	wide	8.914	0.030	8.914
+t IN (TIME'01:00:00.000000', TIME'02:00:00.000000', TIME'03:00:00.000000', TIME'04:00:00.000000', TIME'05:00:00.000000', TIME'06:00:00.000000', TIME'07:00:00.000000', TIME'08:00:00.000000', TIME'09:00:00.000000', TIME'10:00:00.000000', TIME'11:00:00.000000')	max	passes	kernel	wide	9.066	0.030	9.066
+t IN (TIME'12:00:00.000000', TIME'06:00:00.000000')	count	passes	kernel	wide	10.340	0.030	10.340
+t IN (TIME'12:00:00.000000', TIME'06:00:00.000000')	max	passes	kernel	wide	9.604	0.030	9.604
+t IS NOT NULL	count	passes	kernel	wide	1.447	0.030	1.447
+t IS NOT NULL	max	passes	kernel	wide	1.378	0.247	1.172,1.378,1.419
+t IS NULL	count	passes	kernel	wide	5.327	0.030	5.327
+t IS NULL	max	passes	kernel	wide	4.991	0.030	4.991
+tan(x)	count	slow	kernel	wide	0.887	0.054	0.920,0.866,0.887
+tan(x)	max	slow	kernel	wide	0.626	0.137	0.742,0.606,0.626
+tanh(x)	count	slow	kernel	wide	0.854	0.030	0.843,0.856,0.854
+tanh(x)	max	slow	kernel	wide	0.604	0.030	0.608,0.604,0.599
+time_bucket(INTERVAL '1' DAY, ntz, TIMESTAMP_NTZ '1970-01-01 06:00:00')	count	passes	kernel	wide	2.547	0.030	2.547
+time_bucket(INTERVAL '1' DAY, ntz, TIMESTAMP_NTZ '1970-01-01 06:00:00')	max	passes	kernel	wide	2.535	0.030	2.535
+time_bucket(INTERVAL '1' MONTH, ntz)	count	passes	kernel	wide	1.691	0.030	1.691
+time_bucket(INTERVAL '1' MONTH, ntz)	max	passes	kernel	wide	1.508	0.030	1.508
+time_bucket(INTERVAL '15' MINUTE, ltzy)	count	slow	kernel	wide	0.836	0.030	0.813,0.836,0.840
+time_bucket(INTERVAL '15' MINUTE, ltzy)	max	slow	kernel	wide	0.566	0.036	0.534,0.566,0.570
+time_bucket(INTERVAL '15' MINUTE, ntz)	count	slow	kernel	wide	0.831	0.030	0.830,0.831,0.849
+time_bucket(INTERVAL '15' MINUTE, ntz)	max	slow	kernel	wide	0.582	0.030	0.582,0.560,0.590
+time_bucket(INTERVAL '30' DAY, ntz)	count	passes	kernel	wide	2.618	0.030	2.618
+time_bucket(INTERVAL '30' DAY, ntz)	max	passes	kernel	wide	2.770	0.030	2.770
+time_bucket(INTERVAL '7' DAY, ltzy)	count	passes	kernel	wide	6.530	0.030	6.530
+time_bucket(INTERVAL '7' DAY, ltzy)	max	passes	kernel	wide	6.254	0.030	6.254
+time_bucket(INTERVAL '7' HOUR, ntz)	count	slow	kernel	wide	0.881	0.037	0.852,0.889,0.881
+time_bucket(INTERVAL '7' HOUR, ntz)	max	slow	kernel	wide	0.602	0.055	0.555,0.602,0.610
+time_diff('HOUR', t, t2)	count	passes	kernel	wide	1.671	0.030	1.671
+time_diff('HOUR', t, t2)	max	passes	kernel	wide	1.437	0.030	1.437
+time_diff('microsecond', t2, t)	count	passes	kernel	wide	1.745	0.030	1.745
+time_diff('microsecond', t2, t)	max	passes	kernel	wide	1.469	0.030	1.469
+time_from_micros(i)	count	slow	kernel	narrow	0.852	0.140	0.721,0.852,0.861
+time_from_micros(i)	max	slow	kernel	narrow	0.555	0.098	0.463,0.561,0.555
+time_from_micros(l)	count	slow	kernel	narrow	0.846	0.083	0.846,0.862,0.780
+time_from_micros(l)	max	slow	kernel	narrow	0.574	0.049	0.574,0.593,0.544
+time_from_micros(s1)	count	slow	kernel	narrow	0.819	0.108	0.819,0.819,0.711
+time_from_micros(s1)	max	slow	kernel	narrow	0.517	0.050	0.517,0.517,0.467
+time_from_micros(time_to_micros(t))	count	slow	kernel	wide	0.917	0.044	0.873,0.917,0.917
+time_from_micros(time_to_micros(t))	max	slow	kernel	wide	0.616	0.041	0.616,0.617,0.577
+time_from_micros(y1)	count	slow	kernel	narrow	0.835	0.048	0.806,0.854,0.835
+time_from_micros(y1)	max	slow	kernel	narrow	0.539	0.046	0.539,0.540,0.494
+time_from_millis(i)	count	slow	kernel	narrow	0.840	0.065	0.840,0.896,0.832
+time_from_millis(i)	max	slow	kernel	narrow	0.552	0.060	0.548,0.608,0.552
+time_from_millis(l)	count	slow	kernel	narrow	0.899	0.054	0.899,0.936,0.882
+time_from_millis(l)	max	slow	kernel	narrow	0.628	0.044	0.628,0.645,0.602
+time_from_millis(s1)	count	slow	kernel	narrow	0.806	0.081	0.731,0.806,0.813
+time_from_millis(s1)	max	slow	kernel	narrow	0.491	0.036	0.474,0.491,0.510
+time_from_millis(time_to_millis(t2))	count	unsettled	kernel	wide	0.904	0.145	0.772,0.904,0.916
+time_from_millis(time_to_millis(t2))	max	slow	kernel	wide	0.587	0.048	0.543,0.587,0.591
+time_from_millis(y1)	count	slow	kernel	narrow	0.904	0.044	0.876,0.904,0.920
+time_from_millis(y1)	max	slow	kernel	narrow	0.565	0.056	0.614,0.558,0.565
+time_from_seconds(f)	count	slow	kernel	narrow	0.831	0.119	0.852,0.831,0.733
+time_from_seconds(f)	max	slow	kernel	narrow	0.558	0.066	0.570,0.558,0.504
+time_from_seconds(x)	count	slow	kernel	narrow	0.904	0.051	0.866,0.904,0.917
+time_from_seconds(x)	max	slow	kernel	narrow	0.577	0.030	0.580,0.577,0.565
+time_to_micros(t2)	count	unsettled	kernel	wide	0.958	0.201	0.775,0.958,0.976
+time_to_micros(t2)	max	slow	kernel	wide	0.624	0.106	0.539,0.645,0.624
+time_to_millis(t)	count	slow	kernel	wide	0.966	0.030	0.945,0.966,0.972
+time_to_millis(t)	max	slow	kernel	wide	0.678	0.039	0.687,0.648,0.678
+time_to_seconds(t)	count	passes	kernel	wide	4.308	0.030	4.308
+time_to_seconds(t)	max	passes	kernel	wide	3.333	0.030	3.333
+time_trunc('MILLISECOND', t2)	count	passes	kernel	wide	1.745	0.030	1.745
+time_trunc('MILLISECOND', t2)	max	passes	kernel	wide	1.574	0.030	1.574
+time_trunc('MINUTE', t)	count	passes	kernel	wide	1.472	0.030	1.472
+time_trunc('MINUTE', t)	max	passes	kernel	wide	1.324	0.030	1.324
+timestamp_micros(i)	count	slow	kernel	wide	0.827	0.030	0.818,0.827,0.834
+timestamp_micros(i)	max	slow	kernel	wide	0.531	0.037	0.556,0.520,0.531
+timestamp_micros(l)	count	slow	kernel	wide	0.883	0.030	0.856,0.884,0.883
+timestamp_micros(l)	max	slow	kernel	wide	0.567	0.030	0.567,0.591,0.563
+timestamp_micros(s1)	count	slow	kernel	wide	0.828	0.048	0.870,0.828,0.822
+timestamp_micros(s1)	max	slow	kernel	wide	0.518	0.030	0.518,0.535,0.515
+timestamp_micros(y1)	count	slow	kernel	wide	0.835	0.098	0.929,0.831,0.835
+timestamp_micros(y1)	max	slow	kernel	wide	0.536	0.135	0.647,0.536,0.512
+timestamp_millis(i)	count	slow	kernel	wide	0.900	0.035	0.923,0.900,0.888
+timestamp_millis(i)	max	slow	kernel	wide	0.581	0.053	0.628,0.581,0.574
+timestamp_millis(l)	count	unsettled	kernel	wide	0.864	0.157	0.922,0.864,0.765
+timestamp_millis(l)	max	slow	kernel	wide	0.581	0.068	0.581,0.584,0.515
+timestamp_millis(s1)	count	slow	kernel	wide	0.807	0.138	0.865,0.807,0.727
+timestamp_millis(s1)	max	slow	kernel	wide	0.509	0.042	0.509,0.521,0.479
+timestamp_millis(y1)	count	slow	kernel	wide	0.848	0.050	0.877,0.827,0.848
+timestamp_millis(y1)	max	slow	kernel	wide	0.550	0.048	0.570,0.522,0.550
+timestamp_seconds(f)	count	slow	kernel	wide	0.811	0.086	0.885,0.799,0.811
+timestamp_seconds(f)	max	slow	kernel	wide	0.525	0.129	0.633,0.525,0.504
+timestamp_seconds(i)	count	slow	kernel	wide	0.845	0.059	0.845,0.880,0.821
+timestamp_seconds(i)	max	slow	kernel	wide	0.556	0.037	0.556,0.580,0.542
+timestamp_seconds(l)	count	slow	kernel	wide	0.857	0.130	0.906,0.857,0.776
+timestamp_seconds(l)	max	slow	kernel	wide	0.568	0.030	0.568,0.577,0.546
+timestamp_seconds(s1)	count	slow	kernel	wide	0.822	0.055	0.774,0.822,0.829
+timestamp_seconds(s1)	max	slow	kernel	wide	0.512	0.030	0.509,0.528,0.512
+timestamp_seconds(x)	count	slow	kernel	wide	0.814	0.030	0.837,0.814,0.807
+timestamp_seconds(x)	max	slow	kernel	wide	0.511	0.030	0.511,0.521,0.509
+timestamp_seconds(y1)	count	slow	kernel	wide	0.769	0.030	0.766,0.769,0.776
+timestamp_seconds(y1)	max	slow	kernel	wide	0.471	0.039	0.500,0.461,0.471
+timestampadd(DAY, i, ntz)	count	passes	kernel	wide	2.568	0.030	2.568
+timestampadd(DAY, i, ntz)	max	passes	kernel	wide	2.316	0.030	2.316
+timestampadd(DAY, l, ntz)	count	passes	kernel	wide	2.916	0.030	2.916
+timestampadd(DAY, l, ntz)	max	passes	kernel	wide	2.527	0.030	2.527
+timestampadd(DAY, unix_date(dy) - 18628, ltzy)	count	passes	kernel	wide	4.957	0.030	4.957
+timestampadd(DAY, unix_date(dy) - 18628, ltzy)	max	passes	kernel	wide	4.238	0.030	4.238
+timestampadd(HOUR, i, ntz)	count	passes	kernel	wide	2.269	0.030	2.269
+timestampadd(HOUR, i, ntz)	max	passes	kernel	wide	2.200	0.030	2.200
+timestampadd(HOUR, i, ts)	count	passes	kernel	wide	6.079	0.030	6.079
+timestampadd(HOUR, i, ts)	max	passes	kernel	wide	5.514	0.030	5.514
+timestampadd(HOUR, l, ntz)	count	passes	kernel	wide	2.451	0.030	2.451
+timestampadd(HOUR, l, ntz)	max	passes	kernel	wide	2.656	0.030	2.656
+timestampadd(HOUR, l, ts)	count	passes	kernel	wide	7.412	0.030	7.412
+timestampadd(HOUR, l, ts)	max	passes	kernel	wide	7.187	0.030	7.187
+timestampadd(MICROSECOND, l, ntz)	count	passes	kernel	wide	2.420	0.030	2.420
+timestampadd(MICROSECOND, l, ntz)	max	passes	kernel	wide	2.190	0.030	2.190
+timestampadd(MONTH, hour(t) - 12, ltzy)	count	passes	kernel	wide	2.767	0.030	2.767
+timestampadd(MONTH, hour(t) - 12, ltzy)	max	passes	kernel	wide	2.457	0.030	2.457
+timestampadd(MONTH, i, ntz)	count	passes	kernel	wide	1.544	0.030	1.544
+timestampadd(MONTH, i, ntz)	max	passes	kernel	wide	1.573	0.030	1.573
+timestampadd(MONTH, l, ntz)	count	passes	kernel	narrow-after-fallback	1.814	0.030	1.814
+timestampadd(MONTH, l, ntz)	max	passes	kernel	narrow-after-fallback	1.629	0.030	1.629
+timestampadd(QUARTER, 1, ltzy)	count	passes	kernel	wide	2.469	0.030	2.469
+timestampadd(QUARTER, 1, ltzy)	max	passes	kernel	wide	2.301	0.030	2.301
+timestampadd(QUARTER, i, ntz)	count	passes	kernel	wide	1.864	0.030	1.864
+timestampadd(QUARTER, i, ntz)	max	passes	kernel	wide	1.727	0.030	1.727
+timestampadd(QUARTER, l, ntz)	count	passes	kernel	narrow-after-fallback	1.822	0.030	1.822
+timestampadd(QUARTER, l, ntz)	max	passes	kernel	narrow-after-fallback	1.713	0.030	1.713
+timestampadd(SECOND, i, ntz)	count	passes	kernel	wide	2.509	0.030	2.509
+timestampadd(SECOND, i, ntz)	max	passes	kernel	wide	2.041	0.030	2.041
+timestampadd(WEEK, 1, ltzy)	count	passes	kernel	wide	4.366	0.030	4.366
+timestampadd(WEEK, 1, ltzy)	max	passes	kernel	wide	4.265	0.030	4.265
+timestampadd(WEEK, i, ntz)	count	passes	kernel	wide	2.774	0.030	2.774
+timestampadd(WEEK, i, ntz)	max	passes	kernel	wide	2.511	0.030	2.511
+timestampadd(WEEK, l, ntz)	count	passes	kernel	wide	2.586	0.030	2.586
+timestampadd(WEEK, l, ntz)	max	passes	kernel	wide	2.390	0.030	2.390
+timestampadd(YEAR, -1, ltzy)	count	passes	kernel	wide	2.513	0.030	2.513
+timestampadd(YEAR, -1, ltzy)	max	passes	kernel	wide	2.310	0.030	2.310
+timestampadd(YEAR, i, ntz)	count	passes	kernel	wide	1.819	0.030	1.819
+timestampadd(YEAR, i, ntz)	max	passes	kernel	wide	1.619	0.030	1.619
+timestampadd(YEAR, l, ntz)	count	passes	kernel	narrow	2.039	0.030	2.039
+timestampadd(YEAR, l, ntz)	max	passes	kernel	narrow	1.820	0.030	1.820
+timestampdiff(DAY, dy, ltzy)	count	passes	kernel	wide	4.903	0.030	4.903
+timestampdiff(DAY, dy, ltzy)	max	passes	kernel	wide	4.468	0.030	4.468
+timestampdiff(HOUR, TIMESTAMP '2021-06-01 00:00:00', ltzy)	count	passes	kernel	wide	2.880	0.030	2.880
+timestampdiff(HOUR, TIMESTAMP '2021-06-01 00:00:00', ltzy)	max	passes	kernel	wide	2.506	0.030	2.506
+timestampdiff(HOUR, dy, ltzy)	count	passes	kernel	wide	4.976	0.030	4.976
+timestampdiff(HOUR, dy, ltzy)	max	passes	kernel	wide	4.898	0.030	4.898
+timestampdiff(MICROSECOND, dy, ltzy)	count	passes	kernel	wide	4.914	0.030	4.914
+timestampdiff(MICROSECOND, dy, ltzy)	max	passes	kernel	wide	4.766	0.030	4.766
+timestampdiff(MONTH, TIMESTAMP '2019-08-20 12:00:00', ltzy)	count	passes	kernel	wide	2.393	0.030	2.393
+timestampdiff(MONTH, TIMESTAMP '2019-08-20 12:00:00', ltzy)	max	passes	kernel	wide	2.195	0.030	2.195
+timestampdiff(MONTH, dy, ltzy)	count	passes	kernel	wide	3.926	0.030	3.926
+timestampdiff(MONTH, dy, ltzy)	max	passes	kernel	wide	3.577	0.030	3.577
+timestampdiff(QUARTER, ltzy, TIMESTAMP '2019-08-20 12:00:00')	count	passes	kernel	wide	2.506	0.030	2.506
+timestampdiff(QUARTER, ltzy, TIMESTAMP '2019-08-20 12:00:00')	max	passes	kernel	wide	2.375	0.030	2.375
+timestampdiff(WEEK, dy, ltzy)	count	passes	kernel	wide	4.796	0.030	4.796
+timestampdiff(WEEK, dy, ltzy)	max	passes	kernel	wide	4.442	0.030	4.442
+timestampdiff(YEAR, TIMESTAMP '2019-08-20 12:00:00', ltzy)	count	passes	kernel	wide	2.589	0.030	2.589
+timestampdiff(YEAR, TIMESTAMP '2019-08-20 12:00:00', ltzy)	max	passes	kernel	wide	2.444	0.030	2.444
+to_utc_timestamp(ltzy, 'America/Los_Angeles')	count	passes	kernel	wide	2.560	0.030	2.560
+to_utc_timestamp(ltzy, 'America/Los_Angeles')	max	passes	kernel	wide	2.325	0.030	2.325
+trunc(d, 'MONTH')	count	passes	kernel	wide	1.007	0.030	1.007,1.011,1.007
+trunc(d, 'MONTH')	max	slow	kernel	wide	0.667	0.030	0.680,0.667,0.661
+trunc(d, 'QUARTER')	count	passes	kernel	wide	1.440	0.030	1.440
+trunc(d, 'QUARTER')	max	passes	kernel	wide	1.073	0.114	1.073,1.076,0.962
+trunc(d, 'WEEK')	count	unsettled	kernel	wide	0.982	0.030	0.986,0.982,0.974
+trunc(d, 'WEEK')	max	slow	kernel	wide	0.623	0.030	0.621,0.626,0.623
+trunc(d, 'YEAR')	count	passes	kernel	wide	1.307	0.030	1.307
+trunc(d, 'YEAR')	max	unsettled	kernel	wide	0.915	0.088	0.937,0.915,0.849
+trunc(ltzy, 'MONTH')	count	passes	kernel	wide	1.589	0.030	1.589
+trunc(ltzy, 'MONTH')	max	passes	kernel	wide	1.463	0.030	1.463
+trunc(ltzy, 'QUARTER')	count	passes	kernel	wide	2.003	0.030	2.003
+trunc(ltzy, 'QUARTER')	max	passes	kernel	wide	1.894	0.030	1.894
+trunc(ltzy, 'WEEK')	count	passes	kernel	wide	1.646	0.030	1.646
+trunc(ltzy, 'WEEK')	max	passes	kernel	wide	1.453	0.030	1.453
+trunc(ltzy, 'YEAR')	count	passes	kernel	wide	1.954	0.030	1.954
+trunc(ltzy, 'YEAR')	max	passes	kernel	wide	1.772	0.030	1.772
+trunc(ntz, 'MONTH')	count	passes	kernel	wide	1.341	0.030	1.341
+trunc(ntz, 'MONTH')	max	passes	kernel	wide	1.082	0.078	1.112,1.035,1.082
+trunc(ntz, 'QUARTER')	count	passes	kernel	wide	1.560	0.030	1.560
+trunc(ntz, 'QUARTER')	max	passes	kernel	wide	1.449	0.030	1.449
+trunc(ntz, 'WEEK')	count	passes	kernel	wide	1.470	0.030	1.470
+trunc(ntz, 'WEEK')	max	passes	kernel	wide	1.160	0.104	1.208,1.104,1.160
+trunc(ntz, 'YEAR')	count	passes	kernel	wide	1.571	0.030	1.571
+trunc(ntz, 'YEAR')	max	passes	kernel	wide	1.371	0.030	1.371
+truncate(i, -2)	count	passes	kernel	wide	1.410	0.030	1.410
+truncate(i, -2)	max	passes	kernel	wide	1.055	0.178	1.055,1.177,0.999
+truncate(l, -2)	count	passes	kernel	wide	1.540	0.030	1.540
+truncate(l, -2)	max	passes	kernel	wide	1.188	0.190	1.188,1.191,1.002
+truncate(l, 0)	count	slow	kernel	wide	0.850	0.076	0.850,0.864,0.788
+truncate(l, 0)	max	slow	kernel	wide	0.545	0.046	0.545,0.585,0.540
+truncate(s1, -2)	count	passes	kernel	wide	1.433	0.030	1.433
+truncate(s1, -2)	max	passes	kernel	wide	1.015	0.137	1.128,1.015,0.991
+truncate(x, 2)	count	passes	kernel	wide	1.951	0.030	1.951
+truncate(x, 2)	max	passes	kernel	wide	1.779	0.030	1.779
+truncate(y1, -1)	count	passes	kernel	wide	1.520	0.030	1.520
+truncate(y1, -1)	max	passes	kernel	wide	1.165	0.060	1.159,1.165,1.220
+try_abs(d38)	count	passes	kernel	wide	1.522	0.030	1.522
+try_abs(d38)	max	unsettled	kernel	wide	0.913	0.108	0.913,0.970,0.861
+try_abs(d38) >= d38b	count	passes	kernel	wide	6.724	0.030	6.724
+try_abs(d38) >= d38b	max	passes	kernel	wide	6.532	0.030	6.532
+try_abs(d9) >= d9b	count	passes	kernel	wide	2.109	0.030	2.109
+try_abs(d9) >= d9b	max	passes	kernel	wide	1.930	0.030	1.930
+try_abs(dt)	count	slow	kernel	wide	0.932	0.030	0.932,0.950,0.923
+try_abs(dt)	max	slow	kernel	wide	0.590	0.030	0.590,0.591,0.586
+try_abs(f)	count	unsettled	kernel	wide	0.886	0.167	0.886,0.944,0.778
+try_abs(f)	max	slow	kernel	wide	0.570	0.065	0.577,0.570,0.512
+try_abs(i)	count	slow	kernel	wide	0.870	0.030	0.879,0.852,0.870
+try_abs(i)	max	slow	kernel	wide	0.527	0.030	0.527,0.515,0.537
+try_abs(l)	count	slow	kernel	wide	0.941	0.030	0.947,0.920,0.941
+try_abs(l)	max	slow	kernel	wide	0.642	0.056	0.651,0.595,0.642
+try_abs(s1)	count	unsettled	kernel	wide	0.930	0.083	0.996,0.914,0.930
+try_abs(s1)	max	slow	kernel	wide	0.585	0.072	0.648,0.585,0.576
+try_abs(x)	count	slow	kernel	wide	0.872	0.088	0.820,0.872,0.908
+try_abs(x)	max	slow	kernel	wide	0.551	0.046	0.510,0.551,0.556
+try_abs(y1)	count	slow	kernel	wide	0.847	0.030	0.854,0.836,0.847
+try_abs(y1)	max	slow	kernel	wide	0.518	0.030	0.518,0.511,0.524
+try_abs(ym)	count	unsettled	kernel	wide	0.953	0.120	0.837,0.957,0.953
+try_abs(ym)	max	slow	kernel	wide	0.608	0.059	0.550,0.610,0.608
+try_add(d19, d18b) <= d38	count	passes	kernel	wide	9.580	0.030	9.580
+try_add(d19, d18b) <= d38	max	passes	kernel	wide	8.863	0.030	8.863
+try_add(d30s2, d38s10)	count	passes	kernel	wide	2.330	0.030	2.330
+try_add(d30s2, d38s10)	max	passes	kernel	wide	1.614	0.030	1.614
+try_add(d38, d38b) <= d38	count	passes	kernel	wide	9.481	0.030	9.481
+try_add(d38, d38b) <= d38	max	passes	kernel	wide	10.017	0.030	10.017
+try_add(d3810, d3810b)	count	passes	kernel	wide	2.640	0.030	2.640
+try_add(d3810, d3810b)	max	passes	kernel	wide	1.837	0.030	1.837
+try_add(d3810, d3810b) >= d3810 - d3810b	count	passes	kernel	wide	7.951	0.030	7.951
+try_add(d3810, d3810b) >= d3810 - d3810b	max	passes	kernel	wide	7.820	0.030	7.820
+try_add(d38s0, d38s10)	count	passes	kernel	wide	2.667	0.030	2.667
+try_add(d38s0, d38s10)	max	passes	kernel	wide	1.891	0.030	1.891
+try_add(d38s9, d38s10)	count	passes	kernel	wide	2.295	0.030	2.295
+try_add(d38s9, d38s10)	max	passes	kernel	wide	1.729	0.030	1.729
+try_add(d9, d9b) > d18	count	passes	kernel	wide	2.966	0.030	2.966
+try_add(d9, d9b) > d18	max	passes	kernel	wide	2.915	0.030	2.915
+try_add(dt, dt2)	count	passes	kernel	wide	1.123	0.030	1.132,1.123,1.121
+try_add(dt, dt2)	max	slow	kernel	wide	0.758	0.030	0.760,0.758,0.746
+try_add(f, f2)	count	passes	kernel	wide	1.194	0.198	1.280,1.082,1.194
+try_add(f, f2)	max	unsettled	kernel	wide	0.830	0.191	1.004,0.830,0.813
+try_add(i, 1)	count	unsettled	kernel	wide	0.993	0.030	0.993,0.997,0.974
+try_add(i, 1)	max	slow	kernel	wide	0.658	0.030	0.658,0.664,0.651
+try_add(l, l2)	count	passes	kernel	wide	1.254	0.030	1.259,1.254,1.238
+try_add(l, l2)	max	slow	kernel	wide	0.876	0.030	0.877,0.876,0.866
+try_add(s1, s2)	count	passes	kernel	wide	1.241	0.164	1.241,1.257,1.094
+try_add(s1, s2)	max	slow	kernel	wide	0.843	0.078	0.843,0.849,0.771
+try_add(x, x2)	count	passes	kernel	wide	1.180	0.048	1.158,1.180,1.206
+try_add(x, x2)	max	slow	kernel	wide	0.878	0.082	0.878,0.803,0.885
+try_add(y1, y2)	count	passes	kernel	wide	1.225	0.139	1.225,1.235,1.096
+try_add(y1, y2)	max	slow	kernel	wide	0.853	0.100	0.859,0.853,0.759
+try_add(ym, ym)	count	unsettled	kernel	wide	0.888	0.142	0.888,0.917,0.775
+try_add(ym, ym)	max	slow	kernel	wide	0.543	0.057	0.543,0.565,0.508
+try_cast(d18 AS INT)	count	passes	kernel	wide	1.059	0.059	1.059,1.006,1.065
+try_cast(d18 AS INT)	max	slow	kernel	wide	0.752	0.049	0.800,0.751,0.752
+try_cast(dt AS TINYINT)	count	passes	kernel	wide	170.271	0.030	170.271
+try_cast(dt AS TINYINT)	max	passes	kernel	wide	189.586	0.030	189.586
+try_cast(f AS BIGINT)	count	slow	kernel	wide	0.785	0.092	0.696,0.788,0.785
+try_cast(f AS BIGINT)	max	slow	kernel	wide	0.498	0.047	0.470,0.517,0.498
+try_cast(f AS INT)	count	slow	kernel	wide	0.843	0.123	0.784,0.908,0.843
+try_cast(f AS INT)	max	slow	kernel	wide	0.525	0.044	0.518,0.562,0.525
+try_cast(f AS SMALLINT)	count	slow	kernel	wide	0.934	0.043	0.893,0.934,0.936
+try_cast(f AS SMALLINT)	max	slow	kernel	wide	0.577	0.030	0.583,0.573,0.577
+try_cast(f AS TINYINT)	count	passes	kernel	wide	20.917	0.030	20.917
+try_cast(f AS TINYINT)	max	passes	kernel	wide	21.275	0.030	21.275
+try_cast(i AS FLOAT)	count	unsettled	kernel	wide	0.944	0.066	0.944,0.903,0.969
+try_cast(i AS FLOAT)	max	slow	kernel	wide	0.618	0.030	0.624,0.618,0.600
+try_cast(i AS SMALLINT)	count	unsettled	kernel	wide	0.891	0.112	0.861,0.973,0.891
+try_cast(i AS SMALLINT)	max	slow	kernel	wide	0.593	0.045	0.593,0.631,0.586
+try_cast(i AS TINYINT)	count	passes	kernel	wide	122.208	0.030	122.208
+try_cast(i AS TINYINT)	max	passes	kernel	wide	129.661	0.030	129.661
+try_cast(l AS INT)	count	slow	kernel	wide	0.822	0.075	0.895,0.822,0.820
+try_cast(l AS INT)	max	slow	kernel	wide	0.525	0.081	0.605,0.525,0.524
+try_cast(l AS INTERVAL DAY)	count	slow	kernel	wide	0.883	0.030	0.860,0.887,0.883
+try_cast(l AS INTERVAL DAY)	max	slow	kernel	wide	0.581	0.036	0.601,0.581,0.565
+try_cast(l AS SMALLINT)	count	passes	kernel	wide	121.054	0.030	121.054
+try_cast(l AS SMALLINT)	max	passes	kernel	wide	132.522	0.030	132.522
+try_cast(l AS TINYINT)	count	passes	kernel	wide	126.463	0.030	126.463
+try_cast(l AS TINYINT)	max	passes	kernel	wide	130.771	0.030	130.771
+try_cast(s1 AS TINYINT)	count	passes	kernel	wide	19.869	0.030	19.869
+try_cast(s1 AS TINYINT)	max	passes	kernel	wide	20.545	0.030	20.545
+try_cast(t AS SMALLINT)	count	passes	kernel	wide	84.779	0.030	84.779
+try_cast(t AS SMALLINT)	max	passes	kernel	wide	89.330	0.030	89.330
+try_cast(t AS TINYINT)	count	passes	kernel	wide	154.303	0.030	154.303
+try_cast(t AS TINYINT)	max	passes	kernel	wide	163.331	0.030	163.331
+try_cast(ts AS TINYINT)	count	passes	kernel	wide	172.535	0.030	172.535
+try_cast(ts AS TINYINT)	max	passes	kernel	wide	169.664	0.030	169.664
+try_cast(x AS BIGINT)	count	slow	kernel	wide	0.744	0.108	0.727,0.835,0.744
+try_cast(x AS BIGINT)	max	slow	kernel	wide	0.495	0.078	0.472,0.550,0.495
+try_cast(x AS INT)	count	slow	kernel	wide	0.804	0.100	0.804,0.874,0.774
+try_cast(x AS INT)	max	slow	kernel	wide	0.505	0.065	0.503,0.568,0.505
+try_cast(x AS SMALLINT)	count	slow	kernel	wide	0.848	0.071	0.788,0.848,0.859
+try_cast(x AS SMALLINT)	max	slow	kernel	wide	0.510	0.030	0.510,0.501,0.512
+try_cast(ym AS DECIMAL(10, 2))	count	slow	kernel	wide	0.610	0.052	0.584,0.636,0.610
+try_cast(ym AS DECIMAL(10, 2))	max	slow	kernel	wide	0.405	0.030	0.391,0.405,0.413
+try_divide(dt, 24)	count	passes	kernel	wide	1.101	0.107	0.996,1.101,1.103
+try_divide(dt, 24)	max	slow	kernel	wide	0.738	0.077	0.690,0.768,0.738
+try_divide(i, y1)	count	passes	kernel	wide	1.397	0.030	1.397
+try_divide(i, y1)	max	passes	kernel	wide	1.025	0.034	1.045,1.011,1.025
+try_divide(x, x2)	count	passes	kernel	wide	1.126	0.123	1.126,1.130,1.007
+try_divide(x, x2)	max	slow	kernel	wide	0.802	0.151	0.802,0.888,0.737
+try_divide(ym, x)	count	passes	kernel	wide	1.288	0.076	1.288,1.314,1.238
+try_divide(ym, x)	max	passes	kernel	wide	1.024	0.098	1.061,1.024,0.963
+try_make_timestamp(dy, t)	count	passes	kernel	wide	18.400	0.030	18.400
+try_make_timestamp(dy, t)	max	passes	kernel	wide	18.595	0.030	18.595
+try_make_timestamp_ltz(dy, t)	count	passes	kernel	wide	21.425	0.030	21.425
+try_make_timestamp_ltz(dy, t)	max	passes	kernel	wide	19.956	0.030	19.956
+try_mod(x, x2)	count	passes	kernel	wide	1.122	0.090	1.057,1.122,1.146
+try_mod(x, x2)	max	slow	kernel	wide	0.814	0.030	0.822,0.793,0.814
+try_multiply(d16s9, d9) <= 0.00	count	passes	kernel	wide	3.449	0.030	3.449
+try_multiply(d16s9, d9) <= 0.00	max	passes	kernel	wide	3.416	0.030	3.416
+try_multiply(d18, d18b)	count	slow	kernel	wide	0.944	0.045	0.965,0.920,0.944
+try_multiply(d18, d18b)	max	slow	kernel	wide	0.443	0.030	0.464,0.439,0.443
+try_multiply(d19, d18b) >= d19	count	passes	kernel	wide	6.534	0.030	6.534
+try_multiply(d19, d18b) >= d19	max	passes	kernel	wide	6.333	0.030	6.333
+try_multiply(d38, d38b)	count	passes	kernel	wide	86.225	0.030	86.225
+try_multiply(d38, d38b)	max	passes	kernel	wide	86.240	0.030	86.240
+try_multiply(d38s10, d38s10b)	count	passes	kernel	wide	3.279	0.030	3.279
+try_multiply(d38s10, d38s10b)	max	passes	kernel	wide	2.470	0.030	2.470
+try_multiply(d8, d9) IS NULL	count	passes	kernel	wide	4.362	0.030	4.362
+try_multiply(d8, d9) IS NULL	max	passes	kernel	wide	4.304	0.030	4.304
+try_multiply(dt, 3)	count	slow	kernel	wide	0.903	0.030	0.903,0.886,0.903
+try_multiply(dt, 3)	max	slow	kernel	wide	0.539	0.030	0.539,0.541,0.538
+try_multiply(f, f2)	count	passes	kernel	wide	1.135	0.129	1.145,1.135,1.015
+try_multiply(f, f2)	max	unsettled	kernel	wide	0.850	0.153	0.850,0.908,0.754
+try_multiply(i, i)	count	slow	kernel	wide	0.878	0.097	0.921,0.878,0.824
+try_multiply(i, i)	max	slow	kernel	wide	0.556	0.065	0.604,0.538,0.556
+try_multiply(s1, s2)	count	passes	kernel	wide	1.242	0.142	1.106,1.242,1.248
+try_multiply(s1, s2)	max	slow	kernel	wide	0.834	0.081	0.763,0.844,0.834
+try_multiply(x, x2)	count	passes	kernel	wide	1.135	0.139	1.033,1.135,1.172
+try_multiply(x, x2)	max	slow	kernel	wide	0.805	0.062	0.746,0.805,0.808
+try_multiply(y1, y2)	count	passes	kernel	wide	122.552	0.030	122.552
+try_multiply(y1, y2)	max	passes	kernel	wide	121.816	0.030	121.816
+try_multiply(ym, x)	count	passes	kernel	wide	1.404	0.030	1.404
+try_multiply(ym, x)	max	passes	kernel	wide	1.022	0.149	1.134,1.022,0.985
+try_negative(d38)	count	passes	kernel	wide	1.485	0.030	1.485
+try_negative(d38)	max	slow	kernel	wide	0.877	0.089	0.860,0.949,0.877
+try_negative(d38) < d38b	count	passes	kernel	wide	8.624	0.030	8.624
+try_negative(d38) < d38b	max	passes	kernel	wide	8.914	0.030	8.914
+try_negative(d9) < d9b	count	passes	kernel	wide	2.722	0.030	2.722
+try_negative(d9) < d9b	max	passes	kernel	wide	2.585	0.030	2.585
+try_negative(dt)	count	slow	kernel	wide	0.913	0.051	0.927,0.913,0.876
+try_negative(dt)	max	slow	kernel	wide	0.603	0.071	0.603,0.607,0.536
+try_negative(f)	count	slow	kernel	wide	0.905	0.032	0.882,0.914,0.905
+try_negative(f)	max	slow	kernel	wide	0.560	0.030	0.559,0.563,0.560
+try_negative(i)	count	slow	kernel	wide	0.866	0.103	0.780,0.883,0.866
+try_negative(i)	max	slow	kernel	wide	0.512	0.050	0.480,0.531,0.512
+try_negative(l)	count	unsettled	kernel	wide	0.941	0.113	0.881,0.994,0.941
+try_negative(l)	max	slow	kernel	wide	0.564	0.036	0.555,0.591,0.564
+try_negative(s1)	count	unsettled	kernel	wide	0.951	0.110	0.958,0.951,0.848
+try_negative(s1)	max	slow	kernel	wide	0.555	0.059	0.563,0.555,0.504
+try_negative(x)	count	slow	kernel	wide	0.834	0.067	0.778,0.834,0.845
+try_negative(x)	max	slow	kernel	wide	0.502	0.030	0.503,0.494,0.502
+try_negative(y1)	count	slow	kernel	wide	0.946	0.030	0.946,0.946,0.930
+try_negative(y1)	max	slow	kernel	wide	0.573	0.030	0.573,0.570,0.577
+try_negative(ym)	count	slow	kernel	wide	0.837	0.030	0.837,0.827,0.838
+try_negative(ym)	max	slow	kernel	wide	0.526	0.030	0.521,0.536,0.526
+try_subtract(d19, d18b)	count	passes	kernel	wide	1.781	0.030	1.781
+try_subtract(d19, d18b)	max	passes	kernel	wide	1.050	0.165	1.050,1.211,1.046
+try_subtract(d38, d38b)	count	passes	kernel	wide	2.482	0.030	2.482
+try_subtract(d38, d38b)	max	passes	kernel	wide	1.760	0.030	1.760
+try_subtract(d9, d9s4)	count	passes	kernel	wide	1.095	0.060	1.095,1.071,1.131
+try_subtract(d9, d9s4)	max	slow	kernel	wide	0.740	0.055	0.783,0.728,0.740
+try_subtract(dt, dt2)	count	passes	kernel	wide	1.214	0.185	1.214,1.232,1.046
+try_subtract(dt, dt2)	max	slow	kernel	wide	0.849	0.110	0.849,0.873,0.763
+try_subtract(f, f2)	count	passes	kernel	wide	1.108	0.095	1.033,1.108,1.128
+try_subtract(f, f2)	max	slow	kernel	wide	0.764	0.030	0.764,0.749,0.765
+try_subtract(i, 1)	count	unsettled	kernel	wide	0.967	0.131	0.994,0.967,0.863
+try_subtract(i, 1)	max	slow	kernel	wide	0.663	0.148	0.682,0.663,0.534
+try_subtract(l, l2)	count	passes	kernel	wide	1.408	0.030	1.408
+try_subtract(l, l2)	max	unsettled	kernel	wide	0.873	0.209	1.069,0.873,0.860
+try_subtract(s1, s2)	count	passes	kernel	wide	1.240	0.043	1.256,1.213,1.240
+try_subtract(s1, s2)	max	slow	kernel	wide	0.910	0.030	0.920,0.906,0.910
+try_subtract(x, x2)	count	passes	kernel	wide	1.174	0.109	1.281,1.171,1.174
+try_subtract(x, x2)	max	slow	kernel	wide	0.812	0.030	0.824,0.808,0.812
+try_subtract(y1, y2)	count	passes	kernel	wide	1.226	0.030	1.235,1.226,1.226
+try_subtract(y1, y2)	max	slow	kernel	wide	0.850	0.030	0.850,0.850,0.842
+try_subtract(ym, ymm)	count	passes	kernel	wide	1.250	0.040	1.264,1.224,1.250
+try_subtract(ym, ymm)	max	slow	kernel	wide	0.834	0.043	0.874,0.834,0.830
+ts < ts2	count	passes	kernel	wide	3.143	0.030	3.143
+ts < ts2	max	passes	kernel	wide	2.928	0.030	2.928
+ts <= ts2	count	passes	kernel	wide	3.189	0.030	3.189
+ts <= ts2	max	passes	kernel	wide	2.950	0.030	2.950
+ts <=> ts2	count	passes	kernel	wide	10.465	0.030	10.465
+ts <=> ts2	max	passes	kernel	wide	10.309	0.030	10.309
+ts = TIMESTAMP '2021-06-01 12:00:00Z'	count	passes	kernel	wide	10.982	0.030	10.982
+ts = TIMESTAMP '2021-06-01 12:00:00Z'	max	passes	kernel	wide	10.703	0.030	10.703
+ts = ts2	count	passes	kernel	wide	11.309	0.030	11.309
+ts = ts2	max	passes	kernel	wide	10.995	0.030	10.995
+ts > ts2	count	passes	kernel	wide	3.062	0.030	3.062
+ts > ts2	max	passes	kernel	wide	2.925	0.030	2.925
+ts >= ts2	count	passes	kernel	wide	2.617	0.030	2.617
+ts >= ts2	max	passes	kernel	wide	2.534	0.030	2.534
+ts BETWEEN ts2 AND TIMESTAMP '2100-01-01 00:00:00Z'	count	passes	kernel	wide	3.174	0.030	3.174
+ts BETWEEN ts2 AND TIMESTAMP '2100-01-01 00:00:00Z'	max	passes	kernel	wide	3.032	0.030	3.032
+ts IN (TIMESTAMP '1970-01-01 01:00:00Z', TIMESTAMP '1970-01-01 02:00:00Z', TIMESTAMP '1970-01-01 03:00:00Z', TIMESTAMP '1970-01-01 04:00:00Z', TIMESTAMP '1970-01-01 05:00:00Z', TIMESTAMP '1970-01-01 06:00:00Z', TIMESTAMP '1970-01-01 07:00:00Z', TIMESTAMP '1970-01-01 08:00:00Z', TIMESTAMP '1970-01-01 09:00:00Z', TIMESTAMP '1970-01-01 10:00:00Z', TIMESTAMP '1970-01-01 11:00:00Z')	count	passes	kernel	wide	9.655	0.030	9.655
+ts IN (TIMESTAMP '1970-01-01 01:00:00Z', TIMESTAMP '1970-01-01 02:00:00Z', TIMESTAMP '1970-01-01 03:00:00Z', TIMESTAMP '1970-01-01 04:00:00Z', TIMESTAMP '1970-01-01 05:00:00Z', TIMESTAMP '1970-01-01 06:00:00Z', TIMESTAMP '1970-01-01 07:00:00Z', TIMESTAMP '1970-01-01 08:00:00Z', TIMESTAMP '1970-01-01 09:00:00Z', TIMESTAMP '1970-01-01 10:00:00Z', TIMESTAMP '1970-01-01 11:00:00Z')	max	passes	kernel	wide	9.420	0.030	9.420
+ts IN (TIMESTAMP '2021-06-01 12:00:00Z', TIMESTAMP '1969-12-31 18:00:00Z')	count	passes	kernel	wide	9.197	0.030	9.197
+ts IN (TIMESTAMP '2021-06-01 12:00:00Z', TIMESTAMP '1969-12-31 18:00:00Z')	max	passes	kernel	wide	8.981	0.030	8.981
+ts IS NOT NULL	count	passes	kernel	wide	1.642	0.030	1.642
+ts IS NOT NULL	max	passes	kernel	wide	1.428	0.030	1.428
+ts IS NULL	count	passes	kernel	wide	5.903	0.030	5.903
+ts IS NULL	max	passes	kernel	wide	5.571	0.030	5.571
+unix_date(d)	count	slow	kernel	wide	0.920	0.030	0.925,0.920,0.914
+unix_date(d)	max	slow	kernel	wide	0.593	0.030	0.587,0.593,0.594
+unix_micros(ntz)	count	slow	kernel	wide	0.826	0.055	0.777,0.826,0.832
+unix_micros(ntz)	max	slow	kernel	wide	0.527	0.030	0.527,0.522,0.533
+unix_micros(ts)	count	unsettled	kernel	wide	0.957	0.099	0.867,0.966,0.957
+unix_micros(ts)	max	slow	kernel	wide	0.640	0.066	0.606,0.672,0.640
+unix_millis(ntz)	count	slow	kernel	wide	0.854	0.036	0.835,0.854,0.871
+unix_millis(ntz)	max	slow	kernel	wide	0.596	0.033	0.596,0.567,0.600
+unix_millis(ts)	count	slow	kernel	wide	0.826	0.077	0.826,0.834,0.757
+unix_millis(ts)	max	slow	kernel	wide	0.524	0.044	0.524,0.563,0.519
+unix_seconds(ntz)	count	slow	kernel	wide	0.848	0.032	0.826,0.857,0.848
+unix_seconds(ntz)	max	slow	kernel	wide	0.565	0.030	0.576,0.565,0.557
+unix_seconds(ts)	count	slow	kernel	wide	0.829	0.097	0.829,0.838,0.740
+unix_seconds(ts)	max	slow	kernel	wide	0.534	0.067	0.534,0.568,0.501
+weekday(d)	count	passes	kernel	wide	1.253	0.030	1.253,1.250,1.257
+weekday(d)	max	slow	kernel	wide	0.886	0.030	0.887,0.886,0.879
+weekday(ltzy)	count	passes	kernel	wide	1.830	0.030	1.830
+weekday(ltzy)	max	passes	kernel	wide	1.674	0.030	1.674
+weekday(ntz)	count	passes	kernel	wide	1.402	0.030	1.402
+weekday(ntz)	max	passes	kernel	wide	1.283	0.081	1.211,1.292,1.283
+weekofyear(d)	count	passes	kernel	wide	2.087	0.030	2.087
+weekofyear(d)	max	passes	kernel	wide	1.666	0.030	1.666
+weekofyear(ltzy)	count	passes	kernel	wide	2.459	0.030	2.459
+weekofyear(ltzy)	max	passes	kernel	wide	2.286	0.030	2.286
+weekofyear(ntz)	count	passes	kernel	wide	1.902	0.030	1.902
+weekofyear(ntz)	max	passes	kernel	wide	1.772	0.030	1.772
+x % 2.5D	count	slow	kernel	wide	0.869	0.090	0.869,0.876,0.787
+x % 2.5D	max	slow	kernel	wide	0.607	0.045	0.611,0.607,0.565
+x % x2	count	passes	kernel	wide	1.230	0.064	1.189,1.253,1.230
+x % x2	max	unsettled	kernel	wide	0.927	0.077	0.927,0.870,0.947
+x * x2	count	passes	kernel	wide	1.175	0.030	1.156,1.175,1.177
+x * x2	max	slow	kernel	wide	0.814	0.030	0.816,0.814,0.811
+x + i	count	passes	kernel	wide	1.311	0.118	1.232,1.311,1.350
+x + i	max	slow	kernel	wide	0.951	0.030	0.961,0.938,0.951
+x + x2	count	passes	kernel	wide	1.133	0.151	1.025,1.133,1.176
+x + x2	max	slow	kernel	wide	0.805	0.064	0.749,0.805,0.813
+x - x2	count	passes	kernel	wide	1.083	0.093	1.018,1.083,1.111
+x - x2	max	slow	kernel	wide	0.739	0.030	0.746,0.720,0.739
+x / 3.0D	count	slow	kernel	wide	0.858	0.104	0.868,0.858,0.763
+x / 3.0D	max	slow	kernel	wide	0.544	0.052	0.552,0.544,0.500
+x / i	count	passes	kernel	wide	1.294	0.161	1.185,1.294,1.346
+x / i	max	unsettled	kernel	wide	0.970	0.072	0.922,0.970,0.994
+x / x2	count	passes	kernel	wide	1.137	0.097	1.205,1.108,1.137
+x / x2	max	slow	kernel	wide	0.780	0.147	0.917,0.771,0.780
+x < 1.5D	count	passes	kernel	wide	2.460	0.030	2.460
+x < 1.5D	max	passes	kernel	wide	2.282	0.030	2.282
+x < CAST('NaN' AS DOUBLE)	count	passes	kernel	wide	1.657	0.030	1.657
+x < CAST('NaN' AS DOUBLE)	max	passes	kernel	wide	1.396	0.030	1.396
+x < x2	count	passes	kernel	wide	2.982	0.030	2.982
+x < x2	max	passes	kernel	wide	2.656	0.030	2.656
+x <= 1.5D	count	passes	kernel	wide	2.032	0.030	2.032
+x <= 1.5D	max	passes	kernel	wide	1.795	0.030	1.795
+x <= x2	count	passes	kernel	wide	2.500	0.030	2.500
+x <= x2	max	passes	kernel	wide	2.387	0.030	2.387
+x <=> x2	count	passes	kernel	wide	7.010	0.030	7.010
+x <=> x2	max	passes	kernel	wide	7.008	0.030	7.008
+x <> 0.0D	count	passes	kernel	wide	1.604	0.030	1.604
+x <> 0.0D	max	passes	kernel	wide	1.378	0.030	1.378
+x <> x2	count	passes	kernel	wide	1.835	0.030	1.835
+x <> x2	max	passes	kernel	wide	1.602	0.030	1.602
+x = 1.5D	count	passes	kernel	wide	10.431	0.030	10.431
+x = 1.5D	max	passes	kernel	wide	9.897	0.030	9.897
+x = CAST('NaN' AS DOUBLE)	count	passes	kernel	wide	9.710	0.030	9.710
+x = CAST('NaN' AS DOUBLE)	max	passes	kernel	wide	9.272	0.030	9.272
+x = x2	count	passes	kernel	wide	8.389	0.030	8.389
+x = x2	max	passes	kernel	wide	8.225	0.030	8.225
+x > 1.5D	count	passes	kernel	wide	2.363	0.030	2.363
+x > 1.5D	max	passes	kernel	wide	2.271	0.030	2.271
+x > 1.5D AND (d = DATE '2021-01-01' OR d = DATE '2021-06-01') AND l > 5	count	passes	kernel	wide	10.418	0.030	10.418
+x > 1.5D AND (d = DATE '2021-01-01' OR d = DATE '2021-06-01') AND l > 5	max	passes	kernel	wide	10.352	0.030	10.352
+x > 1.5D AND l < l2	count	passes	kernel	wide	5.598	0.030	5.598
+x > 1.5D AND l < l2	max	passes	kernel	wide	5.411	0.030	5.411
+x > x2	count	passes	kernel	wide	2.885	0.030	2.885
+x > x2	max	passes	kernel	wide	2.777	0.030	2.777
+x >= 0.0D	count	passes	kernel	wide	2.508	0.030	2.508
+x >= 0.0D	max	passes	kernel	wide	2.371	0.030	2.371
+x >= x2	count	passes	kernel	wide	3.034	0.030	3.034
+x >= x2	max	passes	kernel	wide	2.920	0.030	2.920
+x BETWEEN x2 AND 5.5D	count	passes	kernel	wide	6.489	0.030	6.489
+x BETWEEN x2 AND 5.5D	max	passes	kernel	wide	6.431	0.030	6.431
+x IN (1.5D, -2.5D, 0.0D, CAST('NaN' AS DOUBLE))	count	passes	kernel	wide	9.957	0.030	9.957
+x IN (1.5D, -2.5D, 0.0D, CAST('NaN' AS DOUBLE))	max	passes	kernel	wide	9.488	0.030	9.488
+x IN (1.5D, 2.5D, 3.5D, 4.5D, 5.5D, 6.5D, 7.5D, 8.5D, -2.5D, 0.0D, CAST('NaN' AS DOUBLE))	count	passes	kernel	wide	8.315	0.030	8.315
+x IN (1.5D, 2.5D, 3.5D, 4.5D, 5.5D, 6.5D, 7.5D, 8.5D, -2.5D, 0.0D, CAST('NaN' AS DOUBLE))	max	passes	kernel	wide	8.019	0.030	8.019
+x IS NOT NULL	count	passes	kernel	wide	1.603	0.030	1.603
+x IS NOT NULL	max	passes	kernel	wide	1.367	0.030	1.367
+x IS NULL	count	passes	kernel	wide	5.682	0.030	5.682
+x IS NULL	max	passes	kernel	wide	5.858	0.030	5.858
+xxhash64(b)	count	passes	kernel	wide	1.003	0.054	0.970,1.003,1.023
+xxhash64(b)	max	slow	kernel	wide	0.672	0.030	0.678,0.655,0.672
+xxhash64(d)	count	passes	kernel	wide	1.050	0.044	1.023,1.068,1.050
+xxhash64(d)	max	slow	kernel	wide	0.705	0.030	0.705,0.701,0.708
+xxhash64(d18)	count	passes	kernel	wide	1.003	0.030	0.990,1.019,1.003
+xxhash64(d18)	max	slow	kernel	wide	0.686	0.030	0.686,0.681,0.688
+xxhash64(dt)	count	unsettled	kernel	wide	0.948	0.069	0.881,0.948,0.949
+xxhash64(dt)	max	slow	kernel	wide	0.611	0.030	0.620,0.611,0.609
+xxhash64(f)	count	passes	kernel	wide	1.004	0.030	0.999,1.004,1.025
+xxhash64(f)	max	slow	kernel	wide	0.659	0.052	0.700,0.659,0.648
+xxhash64(f, i, x, l)	count	passes	kernel	wide	2.145	0.030	2.145
+xxhash64(f, i, x, l)	max	passes	kernel	wide	1.998	0.030	1.998
+xxhash64(i ^ 5, l & 255)	count	passes	kernel	wide	1.463	0.030	1.463
+xxhash64(i ^ 5, l & 255)	max	passes	kernel	wide	1.204	0.077	1.204,1.241,1.164
+xxhash64(i)	count	passes	kernel	wide	1.063	0.063	1.008,1.063,1.071
+xxhash64(i)	max	slow	kernel	wide	0.703	0.063	0.676,0.739,0.703
+xxhash64(l)	count	passes	kernel	wide	1.063	0.043	1.034,1.078,1.063
+xxhash64(l)	max	slow	kernel	wide	0.708	0.030	0.711,0.705,0.708
+xxhash64(l, i)	count	passes	kernel	wide	1.379	0.030	1.379
+xxhash64(l, i)	max	passes	kernel	wide	1.201	0.050	1.168,1.201,1.218
+xxhash64(ntz)	count	passes	kernel	wide	1.162	0.030	1.147,1.169,1.162
+xxhash64(ntz)	max	slow	kernel	wide	0.800	0.030	0.822,0.793,0.800
+xxhash64(s1)	count	unsettled	kernel	wide	0.996	0.030	1.005,0.985,0.996
+xxhash64(s1)	max	slow	kernel	wide	0.644	0.060	0.698,0.639,0.644
+xxhash64(t)	count	passes	kernel	wide	1.071	0.030	1.077,1.058,1.071
+xxhash64(t)	max	slow	kernel	wide	0.707	0.049	0.743,0.707,0.693
+xxhash64(ts)	count	passes	kernel	wide	1.081	0.059	1.028,1.081,1.087
+xxhash64(ts)	max	slow	kernel	wide	0.732	0.036	0.744,0.707,0.732
+xxhash64(x)	count	unsettled	kernel	wide	0.936	0.085	0.857,0.936,0.942
+xxhash64(x)	max	slow	kernel	wide	0.600	0.030	0.604,0.596,0.600
+xxhash64(y1)	count	slow	kernel	wide	0.909	0.078	0.842,0.909,0.921
+xxhash64(y1)	max	slow	kernel	wide	0.580	0.030	0.589,0.576,0.580
+xxhash64(ym)	count	unsettled	kernel	wide	0.997	0.126	0.948,1.075,0.997
+xxhash64(ym)	max	slow	kernel	wide	0.656	0.036	0.656,0.681,0.645
+y1 & 5Y	count	unsettled	kernel	wide	0.953	0.169	0.795,0.965,0.953
+y1 & 5Y	max	slow	kernel	wide	0.569	0.064	0.506,0.569,0.570
+y1 & y2	count	passes	kernel	wide	1.145	0.135	1.156,1.145,1.021
+y1 & y2	max	slow	kernel	wide	0.825	0.128	0.861,0.825,0.733
+y1 * y2	count	passes	kernel	narrow	1.171	0.030	1.187,1.163,1.171
+y1 * y2	max	unsettled	kernel	narrow	0.928	0.077	0.932,0.855,0.928
+y1 + i	count	passes	kernel	wide	1.415	0.030	1.415
+y1 + i	max	passes	kernel	wide	1.061	0.138	1.101,1.061,0.963
+y1 + y2	count	passes	kernel	wide	1.222	0.030	1.228,1.222,1.219
+y1 + y2	max	slow	kernel	wide	0.841	0.030	0.841,0.848,0.826
+y1 - y2	count	passes	kernel	wide	1.229	0.147	1.229,1.249,1.102
+y1 - y2	max	slow	kernel	wide	0.843	0.077	0.844,0.843,0.767
+y1 / i	count	passes	kernel	wide	1.299	0.161	1.299,1.321,1.160
+y1 / i	max	unsettled	kernel	wide	0.998	0.113	1.010,0.998,0.897
+y1 < i	count	passes	kernel	wide	2.721	0.030	2.721
+y1 < i	max	passes	kernel	wide	2.489	0.030	2.489
+y1 < y2	count	passes	kernel	wide	2.954	0.030	2.954
+y1 < y2	max	passes	kernel	wide	2.682	0.030	2.682
+y1 <= y2	count	passes	kernel	wide	2.535	0.030	2.535
+y1 <= y2	max	passes	kernel	wide	2.474	0.030	2.474
+y1 <=> y2	count	passes	kernel	wide	9.991	0.030	9.991
+y1 <=> y2	max	passes	kernel	wide	9.721	0.030	9.721
+y1 = 5Y	count	passes	kernel	wide	10.080	0.030	10.080
+y1 = 5Y	max	passes	kernel	wide	9.726	0.030	9.726
+y1 >= y2	count	passes	kernel	wide	2.892	0.030	2.892
+y1 >= y2	max	passes	kernel	wide	2.702	0.030	2.702
+y1 BETWEEN y2 AND 5Y	count	passes	kernel	wide	6.148	0.030	6.148
+y1 BETWEEN y2 AND 5Y	max	passes	kernel	wide	5.652	0.030	5.652
+y1 IN (1Y, 2Y, 3Y, -1Y)	count	passes	kernel	wide	7.922	0.030	7.922
+y1 IN (1Y, 2Y, 3Y, -1Y)	max	passes	kernel	wide	7.674	0.030	7.674
+y1 IN (1Y, 2Y, 3Y, 4Y, 5Y, 6Y, 7Y, 8Y, 9Y, 10Y, 11Y)	count	passes	kernel	wide	6.848	0.030	6.848
+y1 IN (1Y, 2Y, 3Y, 4Y, 5Y, 6Y, 7Y, 8Y, 9Y, 10Y, 11Y)	max	passes	kernel	wide	6.501	0.030	6.501
+y1 IS NOT NULL	count	passes	kernel	wide	1.623	0.030	1.623
+y1 IS NOT NULL	max	passes	kernel	wide	1.395	0.030	1.395
+y1 ^ y2	count	passes	kernel	wide	1.145	0.145	1.145,1.252,1.107
+y1 ^ y2	max	slow	kernel	wide	0.837	0.079	0.837,0.844,0.765
+y1 | y2	count	passes	kernel	wide	1.239	0.096	1.154,1.250,1.239
+y1 | y2	max	slow	kernel	wide	0.849	0.030	0.849,0.850,0.827
+y2 > y1	count	passes	kernel	wide	1.138	0.130	1.144,1.138,1.013
+y2 > y1	max	slow	kernel	wide	0.845	0.098	0.856,0.845,0.759
+year(d)	count	unsettled	kernel	wide	0.998	0.030	1.017,0.998,0.996
+year(d)	max	slow	kernel	wide	0.670	0.030	0.670,0.665,0.672
+year(d) * 2	count	unsettled	kernel	wide	0.949	0.212	0.949,0.862,1.074
+year(d) * 2	max	slow	kernel	wide	0.657	0.095	0.665,0.570,0.657
+year(d) + i	count	passes	kernel	wide	1.432	0.030	1.432
+year(d) + i	max	passes	kernel	wide	1.081	0.110	1.096,1.081,0.985
+year(d) <=> month(d2)	count	passes	kernel	wide	7.629	0.030	7.629
+year(d) <=> month(d2)	max	passes	kernel	wide	7.615	0.030	7.615
+year(d) = 2021	count	passes	kernel	wide	4.876	0.030	4.876
+year(d) = 2021	max	passes	kernel	wide	4.872	0.030	4.872
+year(d) = 2021 AND i > 0	count	passes	kernel	wide	7.709	0.030	7.709
+year(d) = 2021 AND i > 0	max	passes	kernel	wide	7.603	0.030	7.603
+year(d) = 2021 OR month(d) = 3	count	passes	kernel	wide	3.792	0.030	3.792
+year(d) = 2021 OR month(d) = 3	max	passes	kernel	wide	3.787	0.030	3.787
+year(ltzy)	count	passes	kernel	wide	1.723	0.030	1.723
+year(ltzy)	max	passes	kernel	wide	1.524	0.030	1.524
+year(ntz)	count	passes	kernel	wide	1.323	0.030	1.323
+year(ntz)	max	passes	kernel	wide	1.007	0.180	1.093,1.007,0.913
+year(ntz) = 2021	count	passes	kernel	wide	7.717	0.030	7.717
+year(ntz) = 2021	max	passes	kernel	wide	7.632	0.030	7.632
+ym * 0.5D	count	slow	kernel	wide	0.940	0.031	0.942,0.940,0.911
+ym * 0.5D	max	slow	kernel	wide	0.646	0.030	0.630,0.653,0.646
+ym * f	count	passes	kernel	wide	1.347	0.030	1.347
+ym * f	max	passes	kernel	wide	1.025	0.141	1.090,1.025,0.950
+ym * x	count	passes	kernel	wide	1.324	0.030	1.324
+ym * x	max	unsettled	kernel	wide	0.981	0.108	1.083,0.975,0.981
+ym + ym	count	slow	kernel	wide	0.949	0.038	0.950,0.912,0.949
+ym + ym	max	slow	kernel	wide	0.585	0.030	0.587,0.581,0.585
+ym - ymm	count	passes	kernel	wide	1.236	0.047	1.253,1.236,1.207
+ym - ymm	max	slow	kernel	wide	0.860	0.052	0.860,0.873,0.821
+ym / -7	count	passes	kernel	wide	1.035	0.036	1.068,1.035,1.032
+ym / -7	max	slow	kernel	wide	0.696	0.037	0.709,0.672,0.696
+ym / 12	count	passes	kernel	wide	1.001	0.136	1.001,1.010,0.874
+ym / 12	max	slow	kernel	wide	0.668	0.067	0.668,0.680,0.612
+ym / f	count	passes	kernel	wide	1.232	0.123	1.232,1.109,1.232
+ym / f	max	unsettled	kernel	wide	0.942	0.064	0.993,0.942,0.930
+ym / x	count	passes	kernel	wide	1.401	0.030	1.401
+ym / x	max	unsettled	kernel	wide	0.935	0.245	1.176,0.931,0.935
+ym < INTERVAL '1-2' YEAR TO MONTH	count	passes	kernel	wide	2.052	0.030	2.052
+ym < INTERVAL '1-2' YEAR TO MONTH	max	passes	kernel	wide	1.805	0.030	1.805
+ym <= INTERVAL '1-2' YEAR TO MONTH	count	passes	kernel	wide	2.279	0.030	2.279
+ym <= INTERVAL '1-2' YEAR TO MONTH	max	passes	kernel	wide	2.131	0.030	2.131
+ym <=> INTERVAL '1-2' YEAR TO MONTH	count	passes	kernel	wide	10.134	0.030	10.134
+ym <=> INTERVAL '1-2' YEAR TO MONTH	max	passes	kernel	wide	10.025	0.030	10.025
+ym = INTERVAL '1-2' YEAR TO MONTH	count	passes	kernel	wide	9.278	0.030	9.278
+ym = INTERVAL '1-2' YEAR TO MONTH	max	passes	kernel	wide	9.026	0.030	9.026
+ym > INTERVAL '1-2' YEAR TO MONTH	count	passes	kernel	wide	2.397	0.030	2.397
+ym > INTERVAL '1-2' YEAR TO MONTH	max	passes	kernel	wide	2.266	0.030	2.266
+ym >= INTERVAL '1-2' YEAR TO MONTH	count	passes	kernel	wide	2.423	0.030	2.423
+ym >= INTERVAL '1-2' YEAR TO MONTH	max	passes	kernel	wide	2.219	0.030	2.219
+ym BETWEEN INTERVAL '-1-0' YEAR TO MONTH AND INTERVAL '1-0' YEAR TO MONTH	count	passes	kernel	wide	10.363	0.030	10.363
+ym BETWEEN INTERVAL '-1-0' YEAR TO MONTH AND INTERVAL '1-0' YEAR TO MONTH	max	passes	kernel	wide	9.749	0.030	9.749
+ym IN (INTERVAL '0-1' YEAR TO MONTH, INTERVAL '0-2' YEAR TO MONTH, INTERVAL '0-3' YEAR TO MONTH, INTERVAL '0-4' YEAR TO MONTH, INTERVAL '0-5' YEAR TO MONTH, INTERVAL '0-6' YEAR TO MONTH, INTERVAL '0-7' YEAR TO MONTH, INTERVAL '0-8' YEAR TO MONTH, INTERVAL '0-9' YEAR TO MONTH, INTERVAL '0-10' YEAR TO MONTH, INTERVAL '0-11' YEAR TO MONTH)	count	passes	kernel	wide	9.782	0.030	9.782
+ym IN (INTERVAL '0-1' YEAR TO MONTH, INTERVAL '0-2' YEAR TO MONTH, INTERVAL '0-3' YEAR TO MONTH, INTERVAL '0-4' YEAR TO MONTH, INTERVAL '0-5' YEAR TO MONTH, INTERVAL '0-6' YEAR TO MONTH, INTERVAL '0-7' YEAR TO MONTH, INTERVAL '0-8' YEAR TO MONTH, INTERVAL '0-9' YEAR TO MONTH, INTERVAL '0-10' YEAR TO MONTH, INTERVAL '0-11' YEAR TO MONTH)	max	passes	kernel	wide	9.959	0.030	9.959
+ym IN (INTERVAL '1-2' YEAR TO MONTH, INTERVAL '-0-3' YEAR TO MONTH)	count	passes	kernel	wide	8.921	0.030	8.921
+ym IN (INTERVAL '1-2' YEAR TO MONTH, INTERVAL '-0-3' YEAR TO MONTH)	max	passes	kernel	wide	9.040	0.030	9.040
+ym IS NOT NULL	count	passes	kernel	wide	1.656	0.030	1.656
+ym IS NOT NULL	max	passes	kernel	wide	1.362	0.030	1.362
+ym IS NULL	count	passes	kernel	wide	6.044	0.030	6.044
+ym IS NULL	max	passes	kernel	wide	5.609	0.030	5.609
+zeroifnull(d16s9) < d16s9	count	passes	kernel	wide	7.759	0.030	7.759
+zeroifnull(d16s9) < d16s9	max	passes	kernel	wide	7.748	0.030	7.748
+zeroifnull(d18) >= d18b	count	passes	kernel	wide	2.490	0.030	2.490
+zeroifnull(d18) >= d18b	max	passes	kernel	wide	2.314	0.030	2.314
+zeroifnull(d38) = d38b	count	passes	kernel	wide	29.004	0.030	29.004
+zeroifnull(d38) = d38b	max	passes	kernel	wide	28.612	0.030	28.612
+zeroifnull(d9) = 0.00	count	passes	kernel	wide	4.930	0.030	4.930
+zeroifnull(d9) = 0.00	max	passes	kernel	wide	4.598	0.030	4.598
+zeroifnull(i)	count	passes	kernel	wide	1.025	0.142	0.957,1.099,1.025
+zeroifnull(i)	max	slow	kernel	wide	0.670	0.065	0.670,0.717,0.652
+zeroifnull(l)	count	passes	kernel	wide	1.065	0.198	0.878,1.065,1.077
+zeroifnull(l)	max	slow	kernel	wide	0.706	0.060	0.648,0.709,0.706
+zeroifnull(s1)	count	passes	kernel	wide	1.022	0.043	1.054,1.011,1.022
+zeroifnull(s1)	max	slow	kernel	wide	0.699	0.115	0.736,0.699,0.621
+zeroifnull(x)	count	passes	kernel	wide	1.007	0.056	0.971,1.027,1.007
+zeroifnull(x)	max	slow	kernel	wide	0.652	0.030	0.651,0.652,0.653
+zeroifnull(y1)	count	unsettled	kernel	wide	0.985	0.136	0.985,1.081,0.944
+zeroifnull(y1)	max	slow	kernel	wide	0.631	0.057	0.636,0.631,0.578
+~i	count	slow	kernel	wide	0.832	0.057	0.832,0.886,0.829
+~i	max	slow	kernel	wide	0.561	0.030	0.561,0.569,0.554
+~l	count	unsettled	kernel	wide	0.964	0.041	0.971,0.930,0.964
+~l	max	slow	kernel	wide	0.660	0.067	0.667,0.599,0.660
+~s1	count	unsettled	kernel	wide	0.953	0.067	0.888,0.953,0.955
+~s1	max	slow	kernel	wide	0.560	0.030	0.556,0.560,0.567
+~y1	count	slow	kernel	wide	0.923	0.037	0.890,0.923,0.927
+~y1	max	slow	kernel	wide	0.611	0.045	0.616,0.570,0.611

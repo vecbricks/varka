@@ -75,11 +75,16 @@ share one class in the cache.
    the literals, `new Runner(VarkaRules.rules(context), Limits.forKernel(n)).run(graph)`.
 3. `Report.stop` other than `SATURATED`: `STOPPED`, today's kernel. (`PLAN.md`: what the graph holds
    by then is right too, but a limit must not decide between forms.)
-4. `VarkaExtraction.choose`. Any verdict but `CHOSEN`: `plain`.
-5. `CHOSEN`: `VarkaShapeCache.admit` is asked for the new key *here*. It builds the bytes, which the
+4. **No class may hold two constants**: one pass over the table. If a class has two literal slots of
+   different values, a literal and a fixed word that differ, or `CondConst`s of two truths, the
+   outcome is `FAILED`. A constant is never null and never declines, so no input excuses such a
+   class: some rule is false, and nothing that the graph found can be trusted. Values are read only
+   for a class that holds two slots, and count as read (3.2).
+5. `VarkaExtraction.choose`. Any verdict but `CHOSEN`: `plain`.
+6. `CHOSEN`: `VarkaShapeCache.admit` is asked for the new key *here*. It builds the bytes, which the
    first task then defines; under test it verifies them. `VarkaEmitDeclined`: `DECLINED`, `plain`.
    So both callers get a key that is known to emit, and point 4 of section 2 cannot arise.
-6. **Any other exception, from 1 to 5**: `FAILED`, `plain`. It is caught as in `VarkaSizeAdmission`:
+7. **Any other exception, from 1 to 6**: `FAILED`, `plain`. It is caught as in `VarkaSizeAdmission`:
    `NonFatal`, and a log line once per class and frame that threw. A `VerifyError` is rethrown, as
    there: it can only come under test.
 
@@ -227,6 +232,12 @@ pin what the emitter does with a given tree; not one skip for a wrong answer.
   `FAILED` (a rule whose check throws). Each gives the plain key, is counted once, and is not tried
   again.
 - **"17 values of a literal keep 16 results"**.
+- **"two constants in one class stop the graph"**: a planted rule that calls two literals equal
+  gives `FAILED` and today's kernel, for literals of different values; for two slots of one value it
+  does not. The same with `CondConst` TRUE and FALSE. Since a `FAILED` fails every suite of 841b at
+  any count, the nightly fuzzers raise this alarm too. The idea is Herbie's, which looks for a class
+  with two numbers after each round and gives the graph up (`egg-herbie.rkt:1245-1267` at 2f94f24).
+  It is cheap and sees few faults: it does not replace a proof.
 
 The rule list comes in by a package-private overload, `keyOf(today, literals, longLiterals,
 List<VarkaRule> rules)`, which keeps nothing. Rows 841b and 846a reach it through test classes of
@@ -276,7 +287,7 @@ None. Row 844 times the compile with the option on, row 846 the kernels.
 
 | part | what | counted lines | waits for | beside |
 | :--- | :--- | ---: | :--- | :--- |
-| 841a | the graph behind an option, its results kept | about 750 | 843d, 833m | 844a |
+| 841a | the graph behind an option, its results kept | about 800 | 843d, 833m | 844a |
 | 841b | both kernels on the same data | about 620 | 841a, 845c | 844a |
 
 `PLAN.md` guessed one part. The comparing mode is a part of its own: together they pass 1,000
@@ -291,7 +302,7 @@ the tool and not an option (`VARKA-846.md` 3.6).
 - **Title:** `[VARKA-841] Let an option send a kernel through the graph, once a JVM`
 - **Branch:** `varka-841a-graph-kernels`, from master after 843d and 833m merged. **Builder:**
   Opus-class.
-- **Size:** `VarkaGraphKernels` 260, option 40, callers 40, suites 350, lists and plan 60.
+- **Size:** `VarkaGraphKernels` 285, option 40, callers 40, suites 375, lists and plan 60.
 
 **B0.** Structure (any other answer: stop and report):
 
@@ -310,7 +321,7 @@ pull request, and `skips.tsv` where rule and reason allow; section 9.
 
 - **Title:** `[VARKA-841] Run today's kernel and the graph's on the same data every night`
 - **Branch:** `varka-841b-comparing-mode`, from master after 841a and 845c merged. **Builder:**
-  Sonnet-class.
+  Opus-class.
 - **Size:** `anyForm` 60, variant 90, fuzz suites 90, corpora suite 290, workflow 40, plan, row 50.
 
 **B0.**

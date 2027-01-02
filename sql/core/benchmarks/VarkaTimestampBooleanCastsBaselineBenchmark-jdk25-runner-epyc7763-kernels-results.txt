@@ -1,0 +1,52 @@
+TIMESTAMP CAST(ts0 AS BOOLEAN), America/Los_Angeles, a year in no order, no nulls: fuses whole on the varka on arm, so it times a kernel there, not the row path
+TIMESTAMP CAST(b AS TIMESTAMP), America/Los_Angeles, a year in no order, no nulls: fuses whole on the varka on arm, so it times a kernel there, not the row path
+TIMESTAMP CAST(ts0 AS BOOLEAN), America/Los_Angeles, a year in no order, one row in ten null: fuses whole on the varka on arm, so it times a kernel there, not the row path
+TIMESTAMP CAST(b AS TIMESTAMP), America/Los_Angeles, a year in no order, one row in ten null: fuses whole on the varka on arm, so it times a kernel there, not the row path
+================================================================================================
+TIMESTAMP CAST(ts0 AS BOOLEAN), America/Los_Angeles, a year in no order, no nulls
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+TIMESTAMP CAST(ts0 AS BOOLEAN), America/Los_Angeles, a year in no order, no nulls over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                                                                   86             96          10         23.4          42.8       1.0X
+varka on                                                                                                                     22             32           9         89.2          11.2       3.8X
+
+
+================================================================================================
+TIMESTAMP CAST(b AS TIMESTAMP), America/Los_Angeles, a year in no order, no nulls
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+TIMESTAMP CAST(b AS TIMESTAMP), America/Los_Angeles, a year in no order, no nulls over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                                                                   80             84           5         25.1          39.8       1.0X
+varka on                                                                                                                     17             23           6        115.8           8.6       4.6X
+
+
+================================================================================================
+TIMESTAMP CAST(ts0 AS BOOLEAN), America/Los_Angeles, a year in no order, one row in ten null
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+TIMESTAMP CAST(ts0 AS BOOLEAN), America/Los_Angeles, a year in no order, one row in ten null over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                                                                              81             84           3         24.8          40.4       1.0X
+varka on                                                                                                                                17             21           5        119.0           8.4       4.8X
+
+
+================================================================================================
+TIMESTAMP CAST(b AS TIMESTAMP), America/Los_Angeles, a year in no order, one row in ten null
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+TIMESTAMP CAST(b AS TIMESTAMP), America/Los_Angeles, a year in no order, one row in ten null over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                                                                              79             83           3         25.2          39.7       1.0X
+varka on                                                                                                                                16             22           6        127.8           7.8       5.1X
+
+

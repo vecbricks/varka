@@ -1122,4 +1122,15 @@ built on 103e.
   the unsigned bias at `-36 / 24`, the wrapping half at `Long.MIN_VALUE` over itself, and the days
   added last on a row Spark raises on.
 
-**Left of the row:** the measurement of section 4.
+**Left of the row:** the measurement of section 4, whose half at 256 bits follows.
+
+**The interval sections at 256 bits, 1 January 2027.** Batch 6's head `4e2032e1326`, run 53090884236,
+an EPYC 7763: `VarkaDayTimeIntervalBaselineBenchmark-jdk25-runner-epyc7763-3-results.txt`, one run.
+Every section with a kernel runs at 2.6x the row path or more: `make_dt_interval` at 7.9x to 11.3x,
+`dt / 1.5` at 29.9x and 32.0x. The filter on `extract(HOUR FROM dt)` is the row path on both sides.
+
+Predictions of section 4, without nulls and with one row in ten null: 2 fell without nulls, where
+`dt + dt2 - dt` runs at 4.0x and `abs(dt)` at 4.6x, and holds with them, at 7.8x and 6.8x. 3 holds for a
+single extract, at 3.6x to 5.2x; the four together take 17.2 and 16.0 ns a row, within twice `HOUR`
+alone and just over twice `DAY` alone. 4 holds: `dt * 1.5` takes the time of `dt / 24`. 5 waits for the
+128-bit run.

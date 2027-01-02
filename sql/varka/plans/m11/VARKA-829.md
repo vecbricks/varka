@@ -188,7 +188,7 @@ to question 5 that is until row 877, after the gate. The others change nothing h
 ### 8.1 The build sheet
 
 - **Title:** `[VARKA-829] Ask for ranges and operand positions by row and number`
-- **Branch:** `varka-829-ranges-on-rows`, from master after 827e merged. **Builder:** Sonnet-class.
+- **Branch:** `varka-829-ranges-on-rows`, from master after 827e merged. **Builder:** Opus-class.
 - **Size:** range analysis 330, positions 60, callers 90, tests 230, plan 20.
 
 **B0.** Structure (any other answer: stop and report):

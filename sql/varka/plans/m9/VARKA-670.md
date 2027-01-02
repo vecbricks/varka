@@ -119,7 +119,7 @@ No new IR node before part d. `D` is a day of microseconds.
 | :--- | :--- |
 | a zone or a format that is a column | out of scope by `PLAN.md` 1.3: "a time zone that is a column" |
 | a null or unknown zone or unit; a `roundOff` that is no literal | Spark folds the null forms; an unknown zone keeps `unresolvedReason` |
-| `make_timestamp` of six fields | its seconds are a `DECIMAL(16, 6)`, and 60 rolls the minute: row 351's decimal seconds, milestone 10 |
+| `make_timestamp` of six fields | its seconds are a `DECIMAL(16, 6)`, and 60 rolls the minute; the owner brought them forward on 1 January 2027, parts f and g of section 9 |
 | the `try_make_timestamp` forms | null on an error, and all but the date and time form are the six fields |
 | a form with `GAP_END` or a kept offset on an x86 host of two 64-bit lanes | `VarkaZoneCompiler.twoLaneReason` of `GAP_END` or `KEPT`, until row 689's measurement |
 | `convert_timezone` over a `TIMESTAMP` | its cast to `TIMESTAMP_NTZ` is row 669's; it fuses with no change here once that does |
@@ -450,10 +450,118 @@ What stays on the row engine by name: a `roundOff` that is no literal or is null
 an x86 host where the answer is rounded, the offset changes or conversions fall back; and a batch with a day
 outside the calendar's range.
 
-**Owed:** the run that decides the cap. `VarkaChainDepthBenchmark` has a section for the three lanes
-at depths 16, 24 and 32. If no width loses, a raise for the int, long and double lanes together
-follows it, and `months_between` moves into the coverage table and takes its class in
-`VarkaTimestampZoneFunctionsBaselineBenchmark`.
+**Owed, when part d was written:** the run that decides the cap. `VarkaChainDepthBenchmark` has a
+section for the three lanes at depths 16, 24 and 32. Part e below has its reading at 256 bits.
+
+**G7's reading at 256 bits, 1 January 2027.** Batch 6's head `e2cdbb6d2a0`, run 53084777882, an EPYC
+7763: `VarkaTimestampZoneFunctionsBaselineBenchmark-jdk25-runner-epyc7763-kernels-results.txt`, one
+run; `results/VARKA-668-sections.txt` has every section. That head differs from `4e2032e1326`, which
+the run's first attempt measured, in tests and plans alone.
+
+- All 24 sections with a kernel meet the bar. Over a year in no order under `America/Los_Angeles`
+  they run at 6.2x to 208.6x the row path, `convert_timezone` the fastest and `date_trunc('HOUR', ts)`
+  the slowest. `date_trunc('DAY', ts)` under UTC and `+01:00` runs at 3.3x to 3.8x, where 2x is asked.
+- `months_between` and the two forms of six fields, `make_timestamp` and `try_make_timestamp`, are
+  the row path on both sides, as the class lists them.
+
+There is no time before the kernels at this width: run 53034698548 gave up on the class. The run's own
+row path stands for it.
+
+**Part e: the chain cap of three lanes, 1 and 2 January 2027.** Built on `varka-670e-small-debts` for
+256 bits and on `varka-670h-chain-cap-512` for wider vectors. Nothing was compiled or run where it
+was written.
+
+*The measurement.* The section "INT, BIGINT and DOUBLE lanes, months_between" of
+`VarkaChainDepthBenchmark`, one run at each width, no nulls, nanoseconds a row, fused and then
+Spark's row path: run 53090884236 (`VarkaChainDepthBenchmark-jdk25-runner-epyc7763-results.txt`) and
+run 53206074306 (`VarkaChainDepthBenchmark-jdk25-runner-epyc9v74avx512-results.txt`):
+
+| depth | EPYC 7763, 256 bits | times faster | EPYC 9V74, 512 bits | times faster |
+| ---: | ---: | ---: | ---: | ---: |
+| 16 | 18.1 / 171.5 | 9.5 | 6.3 / 141.2 | 22.4 |
+| 24 | 19.4 / 184.4 | 9.5 | 7.2 / 153.0 | 21.3 |
+| 32 | 20.8 / 331.6 | 15.9 | 8.5 / 278.1 | 32.7 |
+
+Every dense loop is C2 code, and the largest method is 3358 bytes of the 8000 limit at 256 bits and
+3077 at 512. The shapes are over `TIMESTAMP_NTZ` read at UTC, so no zone node is in them: one adds
+its own steps and bytes.
+
+*The rule.* `VarkaEmitBudget.capOf` gives 32 (`INT_LONG_DOUBLE_MAX_CHAIN_DEPTH`) to a tree that holds
+the int, the long and the double lane and no other, where the long vector has 256 bits or more, as row
+671's does for two lanes, and 16 at 128 bits. The owner's rule is "if no width loses" (section 10,
+question 1), and no finished run has the section at 128. A `DOUBLE` tree without both other lanes
+keeps 16.
+
+*What fuses by it.* Every form of `months_between` from 256 bits up, 15 to 25 deep by the table of
+part d, and any other tree of the three lanes of 17 to 32. At 128 bits only `roundOff = false` under
+UTC fits.
+
+*The coverage row* is `months_between(ltzy, TIMESTAMP '2021-06-01 00:00:00')`, 25 deep and 63 ops.
+Its skips at two long lanes and under one offset a batch are those of `timestampdiff(MONTH, dy,
+ltzy)`. Three more are reckoned from the tree and not read from a run: two under `cse=false`, where
+the rounding reads its operand four times over, and one under `methodByteBudget=0`, where a filter
+passes 64 ops. A skip that is not needed fails the matrix as stale.
+
+*Owed:* the two sections of `months_between` in `VarkaTimestampZoneFunctionsBaselineBenchmark`, which
+the class lists as fused from 256 bits up, and the census line, whose claim needs the written
+`coverage.json`: `months_between|ltz|double|ltz|done|670|`.
+
+**The reading at 128 bits, 1 January 2027.** Batch 6's head `7ce4e0dafcf`, run 53084804809, an EPYC
+7763: `VarkaTimestampZoneFunctionsBaselineBenchmark-jdk25-runner-epyc7763-kernels-128bit-results.txt`,
+one run. The same name without `-kernels` is the time before.
+
+- **`date_trunc('DAY', ts)` in a zone of one offset is slower than the row path.** Nanoseconds a row,
+  the row path's first: under UTC 53.3 and 58.6, and 50.3 and 82.2 with one row in ten null; under
+  `+01:00` 49.6 and 112.6, and 48.1 and 179.0. It is a new loss, which row 680's list does not have.
+  If the gate's next run has it too, the form needs a decline at two lanes.
+- **The three functions of a literal zone win:** `from_utc_timestamp` 9.7x and 11.5x,
+  `to_utc_timestamp` 12.7x and 14.1x, `convert_timezone` 180.2x and 184.2x.
+- **Everything else is the row path's** on both sides, by name: `date_trunc` and `make_timestamp` where
+  the offset changes, `months_between`, and the forms of six fields.
+
+**Part f, six fields of a `TIMESTAMP_NTZ`,** is built on `varka-670f-make-timestamp-fields`:
+`make_timestamp_ntz` and `try_make_timestamp_ntz` of a year, a month, a day, an hour, a minute and
+seconds, and the plain `make_timestamp` where `spark.sql.timestampType` is `TIMESTAMP_NTZ`. Part g
+adds the `TIMESTAMP` forms. Nothing was compiled or run where it was written, and the generated files
+and the two census lines wait for GitHub. Not measured.
+
+- **One node.** All six functions are Spark's `MakeTimestamp`, with its type and `failOnError`; a
+  `try_` form is the plain one outside ANSI mode, so there is no part of its own for it.
+- **The tree** is `makeDate(y, mo, d) * D + (h * 60 + mi) * 60000000 + s`, where `s` is the unscaled
+  `DECIMAL(16, 6)`: no new node, two long multiplies and 7 steps. `h`, `mi` and `s` are guarded to
+  0 to 23, 0 to 59 and 0 to 60000000, failing or nulling by `failOnError`. The top of `s` is Spark's
+  rolled minute, which the sum carries into the next day by itself. Literal fields are one literal.
+- **No sum is checked.** `MakeDate` holds the year to -12799 to 33133, whose microseconds end near a
+  tenth of a long. Years that Spark takes outside them, to -290308 and 294247, and every later one,
+  decline the batch in every mode, and the row engine answers or raises. Spark raises in the `try_`
+  forms too where the count is no long, since it catches `DateTimeException` alone.
+- **On a host of two 64-bit lanes the form declines,** as that of a date and a time does.
+- **From the library.** vechrono's `DateOf` has the date's rule without masks, by signs. Varka keeps
+  its `MakeDate`, which has masks, since a host of two lanes declines here. Its branch
+  `local-date-time-of` adds `LocalDateTime.of` over seven columns. The 60 seconds and the decimal's
+  split are Spark's and not `java.time`'s, and stay here.
+- **From row 351.** The guards, the cases of the tests and the rolled minute are those of its branch
+  `varka-351b2-ntz-seconds` (`VARKA-351.md` 2.6), which checked the last sum and multiplied three
+  times.
+
+**Part g, six fields of a `TIMESTAMP`,** is built on `varka-670g-make-timestamp-zoned`, above part
+f: `make_timestamp` and `make_timestamp_ltz` of six fields and their `try_` forms, in the session
+zone or a literal one. As before, nothing was compiled or run, and not measured.
+
+- **The tree** is `ToInstant(part f's tree, z, EARLIER)`, 8 steps high. Spark rolls 60 seconds on
+  the clock before it reads the zone, and the local time of part f is past that step.
+- **Two range rules** in `VarkaOperandRange`, since a zone node needs its operand's range: a
+  `MakeDate` is from the first day of its least year to the last of its greatest, and a guard from 0
+  to at most a day's microseconds holds its child's range to its own ends, which stand alone where
+  the child has no rule. So the `DECIMAL` column needs none, and a batch measures the year, the hour
+  and the minute of its six columns. The cost: a batch of one June is taken for its
+  year, two changes in Los Angeles, which the default form follows.
+- **What goes to the row engine** besides part f's batches: one whose years hold more than eight
+  changes, as five years of daylight saving do, where no kernel reads the zone's table
+  or the years leave 1900 to 2100.
+- **The benchmark's two sections** of six fields, which `VARKA-655.md` holds on the row path, are
+  set to fuse. Their time against G7's bar of 5 times is owed.
+- **vechrono:** its `atZone` takes the earlier offset, the step taken here, as for a date and a time.
 
 ## 10. Questions for the owner or the lead
 
@@ -462,6 +570,8 @@ follows it, and `months_between` moves into the coverage table and takes its cla
    raise the cap to 32 if no width loses. (b) Leave `months_between` out with that reason; G1 is
    then met without it only if `time_bucket` lands. Recommended and the default: (a), the same
    decision as `VARKA-671.md`, section 10, question 1. **The owner chose (a) on 29 December 2026.**
+   Part e of section 9 raises it from 256 bits up, by a reading at 256 and one at 512.
 2. **The six-field `make_timestamp`.** It adds nothing to G1 and waits for row 351 in milestone
    10. (a) Close row 670 with that reason. (b) Bring the decimal seconds forward. Recommended and
-   the default: (a).
+   the default: (a). **The owner chose (b) on 1 January 2027**, for this function alone:
+   `make_time` and `time_from_seconds` over decimals stay with row 351.

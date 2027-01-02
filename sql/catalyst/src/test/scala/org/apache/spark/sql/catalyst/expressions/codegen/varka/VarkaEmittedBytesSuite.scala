@@ -401,11 +401,11 @@ class VarkaEmittedBytesSuite extends SparkFunSuite with VarkaTestWatchdog {
    * change, and pinning every arm shape by shape would multiply a large file by the arms to
    * say the same thing.
    *
-   * Level 3 is pinned beside them. Over the oracle's shapes it emits the defaults' bytes, since
-   * none of them holds the `BIGINT` conversion to `FLOAT` or `DOUBLE` that only level 3 admits,
-   * and the folded-arms test below asserts that equality at two widths: level 3 divides as an
-   * unstated level does. The option matrix runs it anyway, for the shapes the unknown level
-   * declines (`VarkaMatrixRuns.emissionKey`).
+   * Level 3 is pinned beside them. It emits the unknown level's bytes over the shapes both admit,
+   * given one form of the wide conversion and of the long division, and the folded-arms test below
+   * asserts that equality at two widths. By default the two divide a long differently at two long
+   * lanes, and the unknown level declines the `BIGINT` conversions to `FLOAT` and `DOUBLE`, so the
+   * option matrix runs both (`VarkaMatrixRuns.emissionKey`).
    *
    * Beside them, both values of each option the defaults never reach, over the options under
    * which it acts (`VarkaEmitOption.Subject`, VARKA-247): `validityOrFirst` orders a per-group
@@ -430,14 +430,19 @@ class VarkaEmittedBytesSuite extends SparkFunSuite with VarkaTestWatchdog {
    * of two long lanes (VARKA-689). It moves the coverage rows that turn an instant into a local
    * time or a local time into an instant.
    *
-   * And the long division with no mask, `longDivide=HALF_FIRST` (VARKA-699), which only a test
-   * reaches. It moves every row that divides a long by a constant.
+   * And the long division with no mask, `longDivide=HALF_FIRST` (VARKA-699), which moves every row
+   * that divides a long by a constant. The defaults take it at 128 bits, two long lanes, and the
+   * other form, `CORRECTED`, at 512. So `CORRECTED` by the magic numbers, which level 2 takes
+   * where the form is named, is pinned at 128 bits alone; with the conversions, level 3 pins it.
+   *
+   * And the remainder by 7 as a low product, `floorMod7=LOW_PRODUCT` (VARKA-826), which a session
+   * takes by default on an x86 host of 128 bits. It moves the rows of the week functions.
    */
   private def pinnedArms: Seq[(String, VarkaEmitOptions => VarkaEmitOptions)] =
     Seq(VarkaEmitOptions.USE_AVX_UNKNOWN, 0, 1, 2, 3).map { level =>
       s"useAVX=$level" -> ((o: VarkaEmitOptions) => o.withUseAVX(level))
     } ++ subjectArms ++ laneArms ++ storeArms ++ referenceArms ++ contractArms ++ maskArms ++
-      wideArms ++ zoneArms ++ divideArms
+      wideArms ++ zoneArms ++ divideArms ++ weekArms
 
   /**
    * The widening product's two machine options (VARKA-361.md 361b), pinned for the reason the
@@ -492,12 +497,24 @@ class VarkaEmittedBytesSuite extends SparkFunSuite with VarkaTestWatchdog {
     Seq(arm.name -> arm.arm)
   }
 
+  /** The remainder by 7 of a session on x86 at 128 bits, by its table name, as the steps are. */
+  private def weekArms: Seq[(String, VarkaEmitOptions => VarkaEmitOptions)] = {
+    val arm = optionArms.find(_.name == "floorMod7=LOW_PRODUCT").getOrElse(
+      fail("the options table has no arm floorMod7=LOW_PRODUCT to pin"))
+    Seq(arm.name -> arm.arm)
+  }
+
   /** The long division with no mask, by its table name, as the mask construction is pinned. */
   private def divideArms: Seq[(String, VarkaEmitOptions => VarkaEmitOptions)] = {
     val arm = optionArms.find(_.name == "longDivide=HALF_FIRST").getOrElse(
       fail("the options table has no arm longDivide=HALF_FIRST to pin"))
-    Seq(arm.name -> arm.arm)
+    Seq(arm.name -> arm.arm, correctedByMagic -> ((o: VarkaEmitOptions) =>
+      o.withUseAVX(VarkaMatrixRuns.FALLBACK_USE_AVX)
+        .withLongDivide(VarkaEmitOptions.LongDivide.CORRECTED)))
   }
+
+  /** The arm of `divideArms` pinned at 128 bits alone: at 512 it emits `useAVX=2`'s bytes. */
+  private val correctedByMagic = "longDivide=CORRECTED over useAVX=2"
 
   /**
    * The narrow-lane option's two arms, both pinned (VARKA-329): the default arm is what the
@@ -675,7 +692,13 @@ class VarkaEmittedBytesSuite extends SparkFunSuite with VarkaTestWatchdog {
     }
     pinnedArms.flatMap { case (name, arm) =>
       val armWidths =
-        if (storeNames(name)) storeWidths else fixedWidth(arm).map(Seq(_)).getOrElse(widths)
+        if (storeNames(name)) {
+          storeWidths
+        } else if (name == correctedByMagic) {
+          Seq(widths.head)
+        } else {
+          fixedWidth(arm).map(Seq(_)).getOrElse(widths)
+        }
       armWidths.map(w => (name, arm, w))
     }
   }
@@ -703,7 +726,8 @@ class VarkaEmittedBytesSuite extends SparkFunSuite with VarkaTestWatchdog {
         "(lanesOverride 4 and 16 at the int lane, 2 and 8 at the long one), and the " +
         "narrow-store arms also at 64 bits (2 at the int lane, over the shapes not driven at a " +
         "64-bit lane); " +
-        "an arm whose subject sets the lane count is pinned at that width alone. A difference " +
+        "an arm whose subject sets the lane count is pinned at that width alone, and " +
+        "longDivide=CORRECTED over useAVX=2 at 128 bits alone. A difference " +
         "is a change in what an emitted method does. `option_arms` covers emissions beyond the " +
         "defaults: one digest over every coverage row and int, long and mixed shape at each " +
         "width per value of spark.sql.codegen.varka.emit.useAVX, an emit option a " +
@@ -724,7 +748,9 @@ class VarkaEmittedBytesSuite extends SparkFunSuite with VarkaTestWatchdog {
         "and choice (decimalSignWord=NEG_LSHR, BLEND); and the steps of a time zone kernel with " +
         "no mask (zoneStepMask=false), which spark.sql.codegen.varka.emit.zoneStepMask " +
         "reaches; and the long division with no mask (longDivide=HALF_FIRST), which takes half " +
-        "of the divisor less one from the dividend before the divide (VARKA-699). The rest of " +
+        "of the divisor less one from the dividend before the divide (VARKA-699); and the " +
+        "remainder by 7 as a low product (floorMod7=LOW_PRODUCT), which a session on x86 at 128 " +
+        "bits takes (VARKA-826). The rest of " +
         "VarkaEmitOptions is " +
         "test-only."),
       // Always empty: a row that does not resolve or fuse fails `coverageOf`. The key stays so
@@ -1129,9 +1155,12 @@ class VarkaEmittedBytesSuite extends SparkFunSuite with VarkaTestWatchdog {
     // admit, and only there. The default wide form, AUTO (VARKA-796), also converts a D2L or
     // F2L in scalar lanes at the unknown level at two long lanes, where level 3 converts in one
     // instruction; the defaults' arm runs those bytes, so the comparison pins the unknown level
-    // to MAGIC, at which it refuses them as before.
+    // to MAGIC, at which it refuses them as before. The default long division, AUTO (VARKA-699),
+    // has no mask at the unknown level at two long lanes and keeps it at level 3, so the
+    // comparison pins the unknown level to CORRECTED too.
     val unknown = (o: VarkaEmitOptions) => o.withUseAVX(VarkaEmitOptions.USE_AVX_UNKNOWN)
       .withWideConversionForm(VarkaEmitOptions.WideConversionForm.MAGIC)
+      .withLongDivide(VarkaEmitOptions.LongDivide.CORRECTED)
     def bothAdmit(roots: Seq[VarkaVectorIR]): Boolean =
       Seq(VarkaMatrix.base.withUseAVX(3), unknown(VarkaMatrix.base)).forall(o =>
         VarkaKernelPlan.refusalOf(roots.asJava, o).isEmpty)

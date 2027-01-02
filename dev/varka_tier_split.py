@@ -89,6 +89,8 @@ CONFIGS = ["masked-interpreted", "dense-interpreted", "masked-c1", "dense-c1"]
 SKIPS = {
     "VarkaWarmupEndToEndSuite": "times a warmed kernel's climb to C2, which a held side never "
     "makes",
+    "VarkaNeverSlowerWarmupSuite": "waits for a kernel's climb to C2, which a held side never "
+    "makes",
     "VarkaZoneFillAllocationSuite": "asserts that compiled code allocates nothing, and a held "
     "side is not compiled",
     "VarkaSizeLadderJitSuite": "asserts the C2 code of a size ladder, which a held side never gets",

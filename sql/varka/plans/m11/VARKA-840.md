@@ -9,7 +9,9 @@ nothing was compiled or run but two solvers on small files.*
 Three parts. **840a** measures whether two shifts of a day are worth joining, then adds the rules on
 integers and days that pay. **840b** lets the emitter give the year, month or day of a date it has
 just made, without making the day number. **840c** adds the rule that uses it: `year(add_months(d,
-k))` needs no second split. Only tests run the rules. A rule that never fires is not kept.
+k))` needs no second split. It also adds the rules that put one split or one division above an `IF`
+in place of one in each arm (3.5; added on 1 January 2027). Only tests run the rules. A rule that
+never fires is not kept.
 
 ## 1. Where this came from
 
@@ -60,9 +62,11 @@ All on `INT` and `LONG`, in `VarkaRules`:
 - *Neither can raise*: a new question of `VarkaRuleContext`, `boolean mayDecline(int row)`: whether
   a row of its tree has a refusal (`VarkaNodeFacts.props`) or is a day shift by an offset that is no
   literal. Item 137 asks for it.
-- *Literals only* in `gather-add`: free grouping makes a sum of `n` terms into exponentially many
-  rows. A literal is here a class whose oldest row is a `LITERAL_SLOT`, or a wrapping sum or
-  difference of two classes that are literals in this same sense, to any depth.
+- *Literals only* in `gather-add`: under free grouping and swapping a sum of `n` terms has `2^n - 1`
+  classes and `3^n - 2^(n+1) + n + 1` nodes (Rosin, Ullrich and Hack, "Associativity and
+  Commutativity in Equality Saturation", arXiv:2610.01198, October 2026, theorems 1.2 and 1.3), for
+  ten terms 1,023 and 57,012. A literal is here a class whose oldest row is a `LITERAL_SLOT`, or a
+  wrapping sum or difference of two classes that are literals in this same sense, to any depth.
   `context.literalSum(row)` walks the rows as written, whose children are older, so it ends. A
   longer sum gathers too. There is no rule back.
 - No check of this section reads a range, so `VARKA-838.md` 2.6 has no case here.
@@ -184,7 +188,62 @@ plain variable; it matches only a class that parts read.
 other vectors, or a new form over a month. If 840c's count finds them often in K1 or K4, that is a
 line for the milestone's section on what is left out.
 
-### 3.5 For rows 841 and 843
+### 3.5 840c: one heavy step above an IF
+
+*Added on 1 January 2027, from Cranelift's `selects.isle:79-95`, which does it for cheap steps.*
+
+| name | left | right |
+| :--- | :--- | :--- |
+| `lift-if-year`, `-month`, `-day` | `IfElse(c, F(CIVIL(x)), F(CIVIL(y)))` | `F(CIVIL(IfElse(c, x, y)))` |
+| `lift-if-divide`, int and long | `IfElse(c, D(x), D(y))` | `D(IfElse(c, x, y))` |
+
+`F` is `YEAR`, `MONTH` or `DAY_OF_MONTH`. `D` is a `ConstDivide`. Its side entry is one word
+variable (`anyPayload`) in all three places: used twice on the left it asks for equal words, so for
+one divisor and one bound, and the right side takes the number that the left has bound
+(`VARKA-836.md` 3.4, 3.5). So row 849's `Entry` is not needed. A kernel computes both arms for every
+row, so the left form pays for two splits or divisions and the right one for one.
+
+- **Check**, for the split: `context.range` of `x` and of `y` lies inside `NARROW_MIN_DAYS` to
+  `NARROW_DECOMPOSE_MAX_DAYS`, as in 3.4. `range` gives no answer for a tree with a day shift by a
+  column. For the division there is none.
+- **Nulls.** A null `c` takes the second arm on both sides. Split and division are null exactly
+  where their operand is.
+- **Errors under ANSI.** Neither step can decline, so the declines of both forms are those of `c`
+  and of the operand of the arm taken. An operand that can decline, a guarded date column for
+  example, is no obstacle: its guard is below the step, so it stands under the same arm of the
+  joined `IF` as before (`guardUnderArm`). A test has a far date in the arm that is not taken.
+- **Ends.** The day of the joined `IF` is one of the two days, so it is inside the split's range if
+  both are. The bound of a `ConstDivide` holds for both dividends, so for the one chosen.
+- **Time zones.** No node here has one.
+- **Proof**, generated into `rules_calendar.smt2` with the functions of 3.4 that the solver knows
+  nothing of, and one more for the quotient. No lemma is needed: the rule holds for any function
+  that is null where its operand is. Tried by hand under both solvers (`VARKA-838.md` 5): checks 3,
+  4 and 5 `unsat`; with the arms of the joined `IF` swapped all three are `sat`, since the two arms
+  may differ in any of the three parts.
+- **Kept** if it fires in a shape of K1, K3 or K4 *and* its pair of section 6 has B/A at most `1 -
+  t` at 512 bits in both runs and at most `1 + t` at 256 and at 128. Question 7 of `PLAN.md` is
+  about the calendar rule of 3.4 alone and does not save these. The price decides in each kernel:
+  where another output needs `year(x)` as well, the left form may be the cheaper one.
+- **Left out.** *A zone lookup*: the years it covers are part of row 848's assumption on a batch, so
+  the rule belongs there if the count finds one. *A widening*, one cheap operation. *The other
+  readers of a split*, until the three fire somewhere.
+
+`VarkaRuleDraws` gets a line: an operand of a `ConstDivide` is a column guarded inside the bound.
+
+### 3.6 Rules that were looked at and are not here
+
+From the same reading. Each is right under the conditions named; none is worth its rows now.
+
+- *An `IF` in the arm of an `IF` over the same condition*, `IF(c, IF(c, x, y), z)` is `IF(c, x, z)`:
+  no expression of `coverage.json` has one `IF` in another (counted by a script).
+- *Two comparisons of the same operands as one*, `a < b OR a = b` is `a <= b`: it saves a compare
+  and a mask operation, and no expression of `coverage.json` has the pair.
+- *A `CASE` of TRUE and FALSE results as AND and OR*: Spark's `SimplifyConditionals` turns an `IF`
+  and a `CASE` of one branch into `c <=> TRUE` already. Two engines got the case of more branches
+  wrong (Trino c11c2588f3a, DataFusion 11435ded4), and no expression of `coverage.json` has a result
+  TRUE or FALSE.
+
+### 3.7 For rows 841 and 843
 
 - *The order in which rules fired* is a function of the rows and of `ALL`. The shape key is made
   from a kernel's rows in walk order, not from ids of the graph, so it cannot see the order either.
@@ -194,11 +253,11 @@ line for the milestone's section on what is left out.
   count, a weekday, a truncation level. Extraction asks `VarkaOperandPosition.admits` for a member.
   That is row 843's.
 
-### 3.6 What is deliberately unchanged
+### 3.8 What is deliberately unchanged
 
 The compilers, and every byte of today's kernels: no compiler builds a part as a value.
 
-### 3.7 Registered op counts
+### 3.9 Registered op counts
 
 None for today's kernels. A part's is counted in 840b and written into section 9.
 
@@ -216,7 +275,9 @@ Main files are under `sql/catalyst/src/main/java/.../codegen/varka`, tests under
 | `VarkaChronoLowering.java`, `Slots.java`, `Analysis.java`, `VarkaRangeAnalysis.java` | b | 3.3 |
 | `VarkaChronoNodes.java`, `VarkaReference.java`, `VarkaRecordRows.java` (test) | b | `DatePart` |
 | `VarkaPatterns.java`, `VarkaRuleProofs.java`, `VarkaRefinementFile.java` (last two tests) | c | |
-| `rules_calendar.smt2` (new), `README.md` of the proofs | c | |
+| `rules_calendar.smt2` (new), `rules_planted.smt2`, `README.md` of the proofs | c | |
+| `VarkaRulesSuite.java` (test) | c | its list of expected `sat` gets the false rule of 3.5 |
+| `VarkaRuleDraws.java` (test) | c | `v.date`; an operand of a `ConstDivide` |
 
 Hand-kept lists: `VarkaSmtNodes.REFUSED` gets `DatePart` with the reason of the calendar nodes;
 `VarkaProofFiles.render` one file; every switch over `VarkaNodeKind` and over the records is
@@ -250,11 +311,16 @@ fields only behind a new weight that is 0, since K1's shapes must not move.
 - **"year of add_months loses its split"** (c): the graph of `year(add_months(guarded d, k))` has a
   form with one `CIVIL`; of `year(make_date(y, m, d))` one with none. With a bare `d`, the first
   must not be found.
+- **"one split above an IF"** (c): the graph of `IF(i > 0, year(d), year(d2))` over guarded columns
+  has a form with one `CIVIL`; over bare ones, or with `d` moved by a column, it has none. At a null
+  `i`, a null `d`, and a day past the contract in the arm that is taken and in the one that is not,
+  both kernels answer, or decline, as the reference and today's kernel do. *Planted*: the rule with
+  the arms of the joined `IF` swapped, in `rules_planted.smt2`, checks 3, 4 and 5 `expect sat`.
 - **"parts of two dates are not one"** (c): a `DAY_FROM_CIVIL` over the year of one date and the
   month of another, written into a table past the builder, matches nothing. It fails if the pattern
   has three variables.
 - `VarkaRulesSuite` covers every new rule against the reference, since it goes over `ALL`. 840c adds
-  the line `v.date` of its table to `VarkaRuleDraws`.
+  to `VarkaRuleDraws` the line `v.date` of its table and the one of 3.5 for a `ConstDivide`.
 
 ## 6. The measurement
 
@@ -262,7 +328,8 @@ fields only behind a new weight that is 0, since K1's shapes must not move.
 times pairs of kernels A and B, 15 rounds alternating, as the gate's harness does. Pairs of 840a: a
 day shifted twice and four times (the second pair by the last four joins), as one output and under
 `year`; `gather-add` on both lanes. Pairs of 840c: `year(add_months(d, k))`, `year` and `month` of
-it together, `year(make_date(y, m, d))`.
+it together, `year(make_date(y, m, d))`, and for 3.5 `IF(i > 0, year(d), year(d2))` and
+`IF(i > 0, l div 7, l2 div 7)`.
 
     gh workflow run benchmark.yml -R vecbricks/varka --ref master -f pr=<n> -f jdk=25 \
       -f expected-cpu="AMD EPYC 7763" -f create-commit=false -f class=VarkaRulePairsBenchmark
@@ -279,6 +346,8 @@ expected-cpu="AMD EPYC 9V45"` for 512 bits; each twice.
    to 60%.
 3. In K1 the civil rules fire in 5 to 100 shapes, in K3 in none. The swaps unite two rows of a
    kernel in under 1% of K1, and in no row of K3.
+4. *Added on 1 January 2027.* `lift-if-*` fire in no row of K3 and in under 1% of K1. The pair of
+   years takes 50% to 65% of its time at 512 bits, the pair of divisions 55% to 75%.
 
 ## 7. Risks
 
@@ -294,7 +363,7 @@ expected-cpu="AMD EPYC 9V45"` for 512 bits; each twice.
 | :--- | :--- | ---: | :--- | :--- |
 | 840a | integers and days | about 760 | 839b, 845c | 840b |
 | 840b | a part of a date as a value | about 750 | 835b | 840a |
-| 840c | the inverse of the split | about 600 | 840a, 840b | 843 |
+| 840c | the inverse of the split; one split above an IF | about 750 | 840a, 840b | 843 |
 
 `PLAN.md` guessed two parts. The third is 840b: without an emission there is nothing to choose.
 
@@ -341,13 +410,14 @@ the emission of a part; the suite; section 9.
 
 - **Title:** `[VARKA-840] Read the fields of a made date without splitting it again`
 - **Branch:** `varka-840c-civil-inverse`, from master after 840a, 840b merged.
-- **Builder:** Opus-class. **Size:** rules, patterns 90, proofs 210, draws 40, tests 180, benchmark
-  40, README and plan 40.
+- **Builder:** Opus-class. **Size:** rules, patterns 120, proofs 240, draws 50, tests 240, benchmark
+  60, README and plan 40.
 
 **B0.** `git grep -n 'String injective(\|String decomposition(\|String civil(' --
 '*VarkaRefinementFile.java'` prints three. Steps: the counts first, with the rules in place and no
-proof; the proof and the two false rules; the draws and tests; the pairs, dispatched; section 9 with
-the counts, one shape read by eye, and predictions 2 and 3.
+proof; the proof and the three false rules, two of 3.4 and one of 3.5; the draws and tests; the
+pairs, dispatched; section 9 with the counts, one shape read by eye, and predictions 2 to 4. A
+`lift-if-*` that 3.5 does not keep goes before the pull request opens.
 
 ## 9. Outcome
 

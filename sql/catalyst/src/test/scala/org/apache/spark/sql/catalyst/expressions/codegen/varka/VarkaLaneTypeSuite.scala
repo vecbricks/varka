@@ -40,7 +40,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDateNodes.{
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalNodes.{
   PairMul, ScaleDown, WideMul, WidenDecimal}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.{
-  BoundedDivide, ConstDivide, FloatRemainder, IntDivide, PairRemainder}
+  BoundedDivide, ClockField, ConstDivide, FloatRemainder, IntDivide, PairRemainder}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaHashNodes.{
   CanonicalBits, HashStep}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.{
@@ -172,6 +172,7 @@ class VarkaLaneTypeSuite extends SparkFunSuite with VarkaTestWatchdog {
       classOf[WideMul] + classOf[WordConst] + classOf[ScaleDown] +
       classOf[PairMul] + // long-lane only (362a)
       classOf[PairRemainder] + // the same (VARKA-577)
+      classOf[ClockField] + // the same (VARKA-879)
       // An instant, a local time and an offset are longs.
       classOf[ToLocal] + classOf[ToInstant] + classOf[ToInstantKept] ===
       concreteNodeTypes(classOf[VarkaVectorIR]) - classOf[CrossLane]) // its child: another lane
@@ -609,7 +610,9 @@ class VarkaLaneTypeSuite extends SparkFunSuite with VarkaTestWatchdog {
         // it is emitted at level 3 below.
         case "IntDivide" if lane == LaneType.LONG => return None
         case "IntDivide" => new IntDivide(DivKind.REM, Overflow.NULL, c, c1)
-        // The remainder of two 128-bit decimals is the long lane's, refused at INT.
+        // A field of the clock is the long lane's, refused at INT, and so is the remainder of two
+        // 128-bit decimals.
+        case "ClockField" => new ClockField(c, VarkaClockTurn.MINUTE)
         case "PairRemainder" =>
           new PairRemainder(DivKind.PMOD, Overflow.NULL, c, c1, c1, c, Word.LOW)
         case "TableLookup" => new TableLookup(new NarrowLane(new BitOp(BitOpKind.AND, c,
@@ -677,11 +680,11 @@ class VarkaLaneTypeSuite extends SparkFunSuite with VarkaTestWatchdog {
       "RoundToIntegral" + "RoundToScale" +
       "CanonicalFloat" ===
       types.map(_.getSimpleName).toSet - "DecimalWord" - "DecimalPair" - "WideMul" -
-        "WordConst" - "ScaleDown" - "PairMul" - "PairRemainder" - "ToLocal" - "ToInstant" -
-        "ToInstantKept",
+        "WordConst" - "ScaleDown" - "PairMul" - "PairRemainder" - "ClockField" - "ToLocal" -
+        "ToInstant" - "ToInstantKept",
       "every integral node type is emittable at INT but the decimal word and its pair, the " +
         "wide product, the word constant, the scale-down, the pair product, the pair " +
-        "remainder and the zone nodes")
+        "remainder, the field of the clock and the zone nodes")
     val longDivide = new IntDivide(DivKind.QUOT, Overflow.FAIL, longCol,
       new ColumnRef(1, LaneType.LONG))
     VarkaNodePropsSuite.assertValidityShape(longDivide)
@@ -735,7 +738,8 @@ class VarkaLaneTypeSuite extends SparkFunSuite with VarkaTestWatchdog {
       "DecimalColumn", "DecimalWord", "DecimalPair", "NullValue", "WidenDecimal",
       "InterleaveDecimal", "ConvertLane", "CrossLane",
       "HashStep", "CanonicalBits", "ReinterpretLane", "WideMul", "WordConst", "ScaleDown",
-      "PairMul", "PairRemainder", "TableLookup", "ToLocal", "ToInstant", "ToInstantKept"),
+      "PairMul", "PairRemainder", "ClockField", "TableLookup", "ToLocal", "ToInstant",
+      "ToInstantKept"),
       "the long lane serves the lane-generic subset, VARKA-88's division, VARKA-102's guard, " +
         "the two conversions, which build over the other lane's child whatever the row, " +
         "VARKA-335's bitwise operations, VARKA-336's null-safe equality, VARKA-460's " +
@@ -743,7 +747,7 @@ class VarkaLaneTypeSuite extends SparkFunSuite with VarkaTestWatchdog {
         "VARKA-157's decimal output, VARKA-343's conversion to the double lane and VARKA-333's " +
         "null leaf, VARKA-337's hash step and floating bits, VARKA-345's reinterpretation, " +
         "VARKA-360's wide product and word constant, VARKA-682's local time " +
-        "and VARKA-690's way back")
+        "and VARKA-690's way back, and VARKA-879's field of the clock")
   }
 
   test("a narrowing is an int over a long child, and a kernel that holds one is driven at the " +

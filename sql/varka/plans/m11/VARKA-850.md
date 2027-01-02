@@ -215,9 +215,10 @@ cut below; and row 851, whose record exists for a column that some class of the 
 by. It is checked as the other facts are: where it says `c`, the class must hold the `DECODE`, and
 equal codes must give equal outcomes in the fuzzers' batches.
 
-**The choice.** Extraction has now, for the class of `year(d) = 2020`: the comparison over the split
-over `COLUMN(d)`, over `DECODE(CODES(d), ENTRIES(d))`, and `DECODE(CODES(d), ENTRIES(d)'s year =
-2020)`. The prices:
+**The choice.** Extraction has now, for the class of `month(d) = 3`: the comparison over the split
+over `COLUMN(d)`, over `DECODE(CODES(d), ENTRIES(d))`, and `DECODE(CODES(d), ENTRIES(d)'s month =
+3)`. (Not `year(d) = 2020`: Spark turns that into two compares of `d` before Varka sees it,
+SPARK-62680, `UPSTREAM.md` entry 13.) The prices:
 
 - `DECODE` costs `gather/<lane>` and `CODES` costs `codes`, once a column: the map of 3.8 is written
   once. Both are new features, which 850g measures in the form it emits; row 842's table has no
@@ -424,7 +425,7 @@ width stays there. A decoding loop with a gather by lanes is measured beside, fo
 
 ### 3.9 Registered op counts
 
-None changes: no committed kernel has a column in a form. For `year(d) = 2020` over codes with
+None changes: no committed kernel has a column in a form. For `month(d) = 3` over codes with
 states the main kernel has two gathers and three comparisons a lane group, and no arithmetic.
 
 ## 4. Files
@@ -472,7 +473,7 @@ the operator census (`VarkaOperatorCensusSuite`) for the int gather by a map. No
   reference's outcome of both sides is equal in the three parts. It counts kinds; a kind that no
   draw reached fails. *Planted*: `COALESCE` given the validity of the codes must fail, and so must a
   kind that reads its neighbour's row.
-- **`VarkaValueSplitSuite`** (b): `year(d) = 2020 AND x > 1` with `d` in codes: `main` reads one
+- **`VarkaValueSplitSuite`** (b): `month(d) = 3 AND x > 1` with `d` in codes: `main` reads one
   table and `x`, the part has the `CIVIL`. `coalesce(year(d), 0)`: the whole is the part, and its
   table has states. `1 / d` likewise. `d + 1, d`: one gather and an add with the planted prices.
   `d + x`: one gather, the sum in `main`. A kernel with nothing to split is `keyOf`'s object. Two
@@ -500,7 +501,7 @@ the operator census (`VarkaOperatorCensusSuite`) for the int gather by a map. No
   id with other values: twice, and new answers. Planted: the id ignored must fail. **"two kernels,
   one dictionary"** (c): two sets of columns by value whose parts differ, in turn over one id: right
   answers. With the id alone as the key it fails. After the task the allocator is at 0, with twenty
-  dictionaries seen. **"what is by value is not decoded"** (c): `year(d) = 2020` decodes no `d`, by
+  dictionaries seen. **"what is by value is not decoded"** (c): `month(d) = 3` decodes no `d`, by
   a counter; with `d` forwarded it decodes it once.
 - **"the cap"** (c): five sets of columns: four places, the fifth decoded, right answers.
 - **`VarkaIrFuzzSuite`** (c): each tenth draw gives its columns random forms; counted, over 0 in
@@ -515,7 +516,7 @@ the operator census (`VarkaOperatorCensusSuite`) for the int gather by a map. No
 ## 6. The measurement
 
 850g's first step is in 3.8. Then `VarkaColumnFormBenchmark` (extends `VarkaBenchmarkBase`):
-`year(d) = 2020`, `d * 2 + x`, `hour(t)`, `coalesce(d, k)`, over 4,096 rows of a dictionary with 10,
+`month(d) = 3`, `d * 2 + x`, `hour(t)`, `coalesce(d, k)`, over 4,096 rows of a dictionary with 10,
 100, 1,000 and 4,096 values, the dictionary new or kept, with and without one dead value that
 declines; runs of 4, 20 and 500; one value; 13 bit packed codes; `ts > k` over a base plus offsets.
 Arms: plain column as it is; decoded by the loop, then today's kernel; by the node.
@@ -533,15 +534,19 @@ there; section 9 says so.
 
 Of 28 December 2026, for the loop alone, still to be scored:
 
-1. `year(d) = 2020` over 100 values: by value 2 to 4 times faster than decoded and then computed.
+1. `month(d) = 3` over 100 values: by value 2 to 4 times faster than decoded and then computed.
+   *Registered for `year(d) = 2020` and checked again for the month on 1 January 2027*: both split
+   the day and then take a few operations. As outputs they took 819 and 822 ms for a billion rows,
+   month and year, beside 563 ms for `date_add(d, 3)` (`DateSurface-varka-p1-results.txt`, one
+   thread of a laptop). So the range stays.
    `d * 2 + x`: no gain, or a loss under 10%; the price keeps it by row.
-2. Against a *plain* column that is there already, by value wins for `year` and `hour` alone.
+2. Against a *plain* column that is there already, by value wins for `month` and `hour` alone.
 3. The scalar loop is within 20% of the gathers on the EPYC 7763, whose gathers are slow, and stays.
 4. *Falls away*: a dead value no longer sends a batch the plain way.
 
 Of 1 January 2027:
 
-5. At 512 bits on the EPYC 9V45 the node beats the loop for `year(d) = 2020`, by 10% to 30%. At 256
+5. At 512 bits on the EPYC 9V45 the node beats the loop for `month(d) = 3`, by 10% to 30%. At 256
    bits on the EPYC 7763 they are within 10%, and at 128 the loop wins.
 6. States cost under 25% of a main kernel that reads one table.
 7. A dictionary with one dead value costs at most 15 runs of its part, once.
@@ -640,7 +645,7 @@ planted map; the fuzzer; the session test; the benchmark; section 9.
   `[VARKA-850] Read packed codes inside the kernel's loop`;
   `[VARKA-850] Compare a column of offsets on its narrow lane`
 - **Branches:** `varka-850d-runs`, `varka-850e-packed`, `varka-850h-offsets`, each from master after
-  850c merged. **Builder:** Sonnet-class for d, Opus-class for e and h.
+  850c merged. **Builder:** Opus-class, all three.
 - **Size:** d: factory and accessors 110, loops 90, `SPLAT` 80, batches 60, suites 140, benchmark
   50, plan 30. e: 110, 60, `UNPACK` 180, batches 50, suites 180, benchmark 60, plan 40. h: 100, 60,
   leaf and arguments 120, rule and proof 110, batches 40, suites 180, benchmark 50, plan 40.

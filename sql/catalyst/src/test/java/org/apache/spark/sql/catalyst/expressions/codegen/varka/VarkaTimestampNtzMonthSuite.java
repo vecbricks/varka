@@ -471,7 +471,8 @@ public final class VarkaTimestampNtzMonthSuite {
 
   @Test
   @DisplayName("the month bucket from an origin with a time of day, which divides by a day twice, "
-      + "declines on a two-lane host whose conversions fall back")
+      + "declines on a two-lane host whose conversions fall back, and from midnight by the reason "
+      + "of the forms timed slower there")
   void monthBucketTwoLanes() {
     var twoLane = new VarkaAdmission(java.util.Set.of(), true);
     VarkaEmitOptions unknown = VarkaEmitOptions.DEFAULTS;
@@ -485,8 +486,12 @@ public final class VarkaTimestampNtzMonthSuite {
     assertEquals("nothing declined", declineOf(timed, avx512, twoLane));
     assertEquals("nothing declined",
         declineOf(timed, avx2, VarkaAdmission.NO_HOST_REFUSAL));
-    assertEquals("nothing declined", declineOf(midnight, unknown, twoLane));
-    assertEquals("nothing declined", declineOf(midnight, avx2, twoLane));
+    String slower = VarkaKernelPlan.TWO_LANE_TEMPORAL_REASON;
+    assertEquals(slower, declineOf(midnight, unknown, twoLane));
+    assertEquals(slower, declineOf(midnight, avx2, twoLane));
+    assertEquals("nothing declined", declineOf(midnight, avx512, twoLane));
+    assertEquals("nothing declined",
+        declineOf(midnight, avx2, VarkaAdmission.NO_HOST_REFUSAL));
   }
 
   private String declineOf(Expression e, VarkaEmitOptions options, VarkaAdmission admission) {

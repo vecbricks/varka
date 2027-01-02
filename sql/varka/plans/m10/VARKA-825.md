@@ -111,7 +111,8 @@ is written, by the source in the right column:
 | `DISTINCT`, `min` of a string, streaming, session windows: Spark's | `m10/PLAN.md` 1.2 |
 | the final aggregate stays Spark's, so `EXPLAIN` still shows one | `VARKA-815.md` 3.8 |
 | memory: what is charged, and what happens when Spark refuses it | `VARKA-819.md` 3.4, 3.5 |
-| a grouping that does not reduce its rows is passed through | `VARKA-819.md` 3.6 |
+| a grouping whose rows mostly open new groups is passed through in part, for functions whose sums may be split; the others stay in the table | `VARKA-819.md` 3.6, and the rules' results in its section 9 |
+| *only if 819's part G is merged:* past the cache the rows themselves are kept in memory until the end | `VARKA-819.md` 3.9 |
 | how to see why one did not fuse: `EXPLAIN FORMATTED`, `Varka: left to Spark` | 815 D |
 | a `DOUBLE` sum has Spark's order and bits; a refused memory can change the last bits | 2.3 |
 | a `DECIMAL` sum that leaves 38 digits and returns: the compiled stage's answer | `VARKA-817.md` |
@@ -151,8 +152,9 @@ smallest, with its reason.
 4. *Spark's answer to the last bit.* A sum that overflows in the middle must raise at the right row,
    a sum of doubles keeps the row order. One proof named and linked. Figure 4: the bound over a
    batch, a drawing.
-5. *How many groups?* What happens at ten rows a group and at one. Figure 5: 1, 2, 10 and 1,000 rows
-   a group, from `VarkaKeyTableBenchmark`'s file, a loss shown as a loss.
+5. *How many groups?* What happens at ten rows a group and at one. Figure 5: 1, 2, 10, 100 and 1,000
+   rows a group and the Zipf set, from the node's arm of `VarkaKeyTableBenchmark`'s file (819 E), a
+   loss shown as a loss. Arms that were dropped are not in the figure.
 6. *What stays Spark's*, in a few sentences.
 7. *How these were measured*: the CPUs, the commit, the generators, "derived from TPC-H, not a TPC
    result", Spark being this build with Varka off, the links.
@@ -163,7 +165,8 @@ December 2026). If not, the 7763 leads. The owner agreed on 30 December 2026.
 
 **Rules for the text:** no task ids, row or pull request numbers above section 7; every word that a
 Spark user may not know is explained in a clause where it first stands (kernel, partial aggregate,
-Arrow cache); round numbers in prose; no recipe for running it, a link to the README instead.
+Arrow cache); round numbers in prose; no recipe for running it, a link to the README instead; no
+number of another engine or paper from `READING_GROUPING.md`, since each has its own machine.
 
 ### 3.4 What is deliberately unchanged
 
@@ -241,7 +244,9 @@ sync did it: line up every stored run of the class before anything is quoted
 last, from A's files. **C waits for A and B.** What the row waits for as a whole: 817 E, 818 E, 819
 F and 820 D, which are the last parts of the four queries' rows. Row 821 is not needed: the six
 queries have no key over 16 bytes. Row 823, if its part B is being built, comes first only if it is
-already open: it moves no number of the six.
+already open: it moves no number of the six. **Parts 818 F and G and 819 G are not waited for**
+either. 818 F may move q1, which has eight aggregates: if it is merged before the runs of 3.1 they
+include it, and if after, the post's numbers stand and the docs take the new ones.
 
 ### 8.1 Part A: the six queries on one commit
 
@@ -277,7 +282,7 @@ builder may not dispatch; then the builder ends with the commands.
 **Branch:** `varka-825c-post` from `master` after 825a, 825b merged
 **Size:** about 1,100 counted lines: 220 of text and five scripts. The post, its figures and this
 plan's outcome are one pull request over the cap, by the owner's decision of 9 November 2026
-(`m8/VARKA-355.md` 1). **Who:** a strong model drafts it (`m10/PLAN.md` 4), not the builder of A
+(`m8/VARKA-355.md` 1). **Who:** a Claude Opus agent (`m10/PLAN.md` 4), not the builder of A
 and B.
 
 1. Read `m8/POST_HAVERSINE.md` for the form and `m8/VARKA-355.md` 1 for the rules. Choose the

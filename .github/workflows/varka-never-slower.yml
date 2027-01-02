@@ -18,10 +18,11 @@
 # Is any kernel slower than Spark's row path? (VARKA-680, sql/varka/plans/m9/VARKA-680.md)
 # VarkaNeverSlowerBenchmark times every row of sql/varka/coverage.json on both, at 128 and at 256
 # bits, under a count of its rows and under max of its values, and dev/varka_never_slower.py fails
-# the run on a row under 1.0X that sql/varka/ci/never-slower.tsv does not list. One job builds the
-# classpath, eight shards time the rows, each on an EPYC 7763 or not at all
-# (varka-never-slower-shard.yml), and one job gives the verdict. The steps' logic, its defaults
-# included, is in dev/varka_never_slower_ci.py: the CPU to measure on is WANTED_CPU there.
+# the run on a row under 1.0X that sql/varka/ci/never-slower.tsv, the known losses at 128 bits,
+# does not list, or that got clearly slower than its line there. One job builds the classpath,
+# twelve shards time the rows, each on an EPYC 7763 or not at all (varka-never-slower-shard.yml),
+# and one job gives the verdict. The steps' logic, its defaults included, is in
+# dev/varka_never_slower_ci.py: the CPU to measure on is WANTED_CPU there.
 name: Varka never slower
 
 on:
@@ -34,7 +35,7 @@ on:
   workflow_dispatch:
     inputs:
       shard:
-        description: 'One shard, 0 to 7; every shard when empty, or the planted row''s own'
+        description: 'One shard, 0 to 11; every shard when empty, or the planted row''s own'
         required: false
         default: ''
       widths:
@@ -46,6 +47,14 @@ on:
         - 'both'
         - '128'
         - '256'
+      warm-up:
+        type: choice
+        description: 'The kernel warm-up: on, as users run it and as the nightly does; off only to compare, and never with a run that had it on'
+        required: false
+        default: 'on'
+        options:
+        - 'on'
+        - 'off'
       cpu:
         description: 'A part of the CPU''s model name to measure on; the nightly''s when empty; any for whatever CPU comes, to try the workflow out'
         required: false
@@ -136,8 +145,9 @@ jobs:
     needs: build
     strategy:
       fail-fast: false
-      # Eight of the project's twenty slots: a shard holds one at a time, whatever its tries.
-      max-parallel: 8
+      # Twelve of the project's twenty slots: a shard holds one at a time, whatever its tries.
+      # As many as SHARDS in dev/varka_never_slower_ci.py, whose self-test holds the two together.
+      max-parallel: 12
       matrix:
         shard: ${{ fromJSON(needs.build.outputs.shards) }}
     uses: ./.github/workflows/varka-never-slower-shard.yml
@@ -145,6 +155,8 @@ jobs:
       shard: ${{ matrix.shard }}
       widths: ${{ needs.build.outputs.widths }}
       cpu: ${{ needs.build.outputs.cpu }}
+      # A scheduled run has no inputs.
+      warm-up: ${{ inputs.warm-up || 'on' }}
       plant: ${{ inputs.plant || '' }}
 
   report:

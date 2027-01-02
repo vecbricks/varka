@@ -18,10 +18,12 @@ package org.apache.spark.sql.execution;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.math.BigInteger;
 import java.util.ArrayList;
@@ -43,6 +45,7 @@ import org.apache.spark.sql.catalyst.expressions.UnsafeRow;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaSuite;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaTypeId;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaTypes;
+import org.apache.spark.sql.execution.vectorized.OnHeapColumnVector;
 import org.apache.spark.sql.types.DataType;
 import org.apache.spark.sql.types.DataTypes;
 import org.apache.spark.sql.types.DecimalType;
@@ -56,7 +59,8 @@ import org.apache.spark.sql.vectorized.ColumnarBatch;
  * The rows of {@link VarkaBlockRowWriter} against those of {@code UnsafeProjection} over the same
  * batch, byte by byte: a row is compared and hashed by its bytes, so an equal value in unequal
  * bytes is a wrong answer of a join or a grouping. The vectors are the ones a kernel's output is
- * written to, and as in a kernel's output a null lane holds any bits.
+ * written to, which are also the only ones a plain column is read from, and a null lane holds any
+ * bits.
  */
 @VarkaSuite
 public final class VarkaBlockRowWriterSuite {
@@ -115,7 +119,10 @@ public final class VarkaBlockRowWriterSuite {
     }
     var batch = new ColumnarBatch(columns, rows);
     UnsafeProjection projection = UnsafeProjection$.MODULE$.create(fields);
-    writer.begin(batch);
+    for (int f = 0; f < columns.length; f++) {
+      assertTrue(writer.reads(f, columns[f], rows), "field " + f + " of " + types);
+    }
+    writer.begin(columns, rows);
     UnsafeRow first = null;
     int from = 0;
     while (from < rows) {
@@ -230,10 +237,57 @@ public final class VarkaBlockRowWriterSuite {
       int block = VarkaBlockRowWriter.BLOCK_BYTES;
       var longs = VarkaBlockRowWriter.of(new DataType[] {DataTypes.LongType}, block);
       assertThrows(SparkIllegalStateException.class,
-          () -> longs.begin(new ColumnarBatch(columns, 8)));
+          () -> longs.begin(columns, 8));
       var same = VarkaBlockRowWriter.of(new DataType[] {DataTypes.IntegerType}, block);
       assertThrows(SparkIllegalStateException.class,
-          () -> same.begin(new ColumnarBatch(columns, ints.getValueCapacity() + 1)));
+          () -> same.begin(columns, ints.getValueCapacity() + 1));
+    }
+  }
+
+  @Test
+  @DisplayName("one vector can be the column of several fields")
+  void repeatedColumn() {
+    var random = new Random(SEED);
+    var wide = DataTypes.createDecimalType(38, 10);
+    try (BufferAllocator allocator =
+        ArrowUtils.rootAllocator().newChildAllocator("varka-rows", 0, Long.MAX_VALUE);
+        var dates = vector(DataTypes.DateType, 100, Nulls.SOME, random, allocator);
+        var decimals = vector(wide, 100, Nulls.SOME, random, allocator)) {
+      check(List.of(wide, DataTypes.DateType, wide, DataTypes.DateType),
+          List.of(decimals, dates, decimals, dates), 100, 1024);
+    }
+  }
+
+  @Test
+  @DisplayName("a plain column is read only from the vector a kernel writes its type to")
+  void plainColumns() {
+    try (BufferAllocator allocator =
+        ArrowUtils.rootAllocator().newChildAllocator("varka-rows", 0, Long.MAX_VALUE)) {
+      var random = new Random(SEED);
+      var vectors = new ArrayList<BaseFixedWidthVector>();
+      try {
+        for (DataType type : TYPES) {
+          vectors.add(vector(type, 8, Nulls.SOME, random, allocator));
+        }
+        // Classes differ for every two types but the decimals, whose scales differ instead.
+        var writer = VarkaBlockRowWriter.of(
+            TYPES.toArray(new DataType[0]), VarkaBlockRowWriter.BLOCK_BYTES);
+        for (int f = 0; f < TYPES.size(); f++) {
+          for (int v = 0; v < vectors.size(); v++) {
+            boolean same = f == v || TYPES.get(f) instanceof DecimalType a
+                && TYPES.get(v) instanceof DecimalType b && a.scale() == b.scale();
+            assertEquals(same, writer.reads(f, new ArrowColumnVector(vectors.get(v)), 8),
+                TYPES.get(f) + " from a vector of " + TYPES.get(v));
+          }
+          var own = vectors.get(f);
+          assertFalse(writer.reads(f, new ArrowColumnVector(own), own.getValueCapacity() + 1),
+              TYPES.get(f) + " from a vector shorter than the batch");
+        }
+        var onHeap = new OnHeapColumnVector(8, DataTypes.BooleanType);
+        assertFalse(writer.reads(0, onHeap, 8), "a column off Arrow");
+      } finally {
+        vectors.forEach(BaseFixedWidthVector::close);
+      }
     }
   }
 }

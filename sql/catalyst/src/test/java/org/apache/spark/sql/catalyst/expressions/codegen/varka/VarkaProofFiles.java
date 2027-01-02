@@ -92,6 +92,7 @@ final class VarkaProofFiles {
     files.put("long_literal_divide.smt2", VarkaLiteralDivideProofFile.render());
     files.put("long_column_divide.smt2", VarkaColumnDivideProofFile.render());
     files.put("pair_remainder.smt2", VarkaPairRemainderProofFile.render());
+    files.put("clock_turns.smt2", VarkaClockTurnProofFile.render());
     files.put("round_divide.smt2", roundDivide());
     files.put("chrono_divide.smt2", chronoDivide());
     files.put("floor_mod7.smt2", floorMod7());
@@ -414,8 +415,9 @@ final class VarkaProofFiles {
         ;     long y = doubleToRawLongBits(fl + 2^52) & (2^52 - 1);   add, reinterpretAsLongs, and
         ;     long r = (v < 0) != (d < 0) ? -y : y;                   masked NEG
         ;
-        ;   and under VarkaEmitOptions.longDivide = HALF_FIRST, emitHalfFirstDivide, stated and
-        ;   proven for every divisor at the end of this file ("half first").
+        ;   and under VarkaEmitOptions.longDivide = HALF_FIRST, which the default is at two long
+        ;   lanes where L2D does not intrinsify, emitHalfFirstDivide, stated and proven for every
+        ;   divisor at the end of this file ("half first").
         ;
         ; Every rounding is jdouble.rne in a named binade, so each check is linear: one check per
         ; binade a quotient can fall in, and one that the binades listed cover every quotient the
@@ -3036,7 +3038,9 @@ final class VarkaProofFiles {
 
   /**
    * {@code zone_fold.smt2}: the sum {@code VarkaZoneCompiler.plusOffset} emits for a time zone of
-   * one offset cannot leave a long under its guard, whose bounds are the greatest offset's.
+   * one offset cannot leave a long under its guard, whose bounds are the greatest offset's. And
+   * the sums {@code VarkaZoneCompiler.clockOperand} emits for a field of the clock cannot for any
+   * instant, and differ from the local time by whole days.
    */
   static String zoneFold() {
     long most = ZoneOffset.MAX.getTotalSeconds() * DateTimeConstants.MICROS_PER_SECOND;
@@ -3048,6 +3052,11 @@ final class VarkaProofFiles {
         ; microseconds: VarkaZoneCompiler.plusOffset emits x + o in wrapping long arithmetic under
         ; a guard on x alone, the same for every offset. An offset is at most 18 hours either way
         ; (ZoneOffset.MAX). Beside each claim its neighbour, one microsecond outside the guard.
+        ;
+        ; A field of the clock reads the local time up to whole days (VARKA-879):
+        ; VarkaZoneCompiler.clockOperand emits x + (((x >> 63) & day) + (o mod day - day)), with no
+        ; guard. The and with the sign's word is the day before 1970 and 0 after it. Below c is
+        ; o mod day - day, stated by its quotient: o = c + day * q.
         """);
     out.append(RENDERED);
     String offset = "(declare-const o Int)\n(assert (and (<= " + lit(-most) + " o) (<= o " + most
@@ -3060,6 +3069,16 @@ final class VarkaProofFiles {
         List.of(offset, instant, "(assert (= x " + lit(hi + 1) + "))", wraps));
     check(out, "x + o wraps for some offset one microsecond under the guard", "sat",
         List.of(offset, instant, "(assert (= x " + lit(lo - 1) + "))", wraps));
+    long day = DateTimeConstants.MICROS_PER_DAY;
+    String any = "(assert (and (<= " + lit(Long.MIN_VALUE) + " x) (<= x " + Long.MAX_VALUE + ")))";
+    String down = "(declare-const c Int) (declare-const q Int)\n(assert (and (= o (+ c (* " + day
+        + " q))) (<= " + lit(-day) + " c) (< c 0)))";
+    String up = "(define-fun up () Int (jlong.add (ite (< x 0) " + day + " 0) c))";
+    check(out, "the clock's count does not wrap, and is the local time less whole days", "unsat",
+        List.of(offset, instant, any, down, up, "(assert (not (and (= (jlong.add x up) (+ x up))\n"
+            + "  (= (- (+ x up) (+ x o)) (* " + day + " (- (ite (< x 0) 1 0) q))))))"));
+    check(out, "with no day added before 1970 the clock's count wraps for some instant", "sat",
+        List.of(offset, instant, any, down, "(assert (not (= (jlong.add x c) (+ x c))))"));
     return out.toString();
   }
 

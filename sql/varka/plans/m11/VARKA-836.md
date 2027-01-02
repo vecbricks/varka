@@ -395,7 +395,7 @@ Steps: the notice; `Ints`; `EGraph` in the order of 3.1, `check` before `union`;
 ### 8.3 Part 836c, the build sheet
 
 - **Title:** `[VARKA-836] Apply a rule, and check the graph against a naive one`
-- **Branch:** `varka-836c-rules`, from master after 836b merged. **Builder:** Sonnet-class.
+- **Branch:** `varka-836c-rules`, from master after 836b merged. **Builder:** Opus-class.
 - **Size:** `Rule`, `Condition`, `apply` 120, `RuleSuite` 120, `NaiveGraph` 110, property suite 230,
   plan 20.
 

@@ -83,6 +83,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalNodes
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalNodes.WideMul;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalNodes.WidenDecimal;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.BoundedDivide;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.ClockField;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.ConstDivide;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.FloatRemainder;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.IntDivide;
@@ -173,7 +174,7 @@ public sealed interface VarkaVectorIR
             VarkaDivisionNodes.BoundedDivide, VarkaIntNodes.BitOp, VarkaIntNodes.BitCount,
             VarkaMathNodes.MathUnary, VarkaMathNodes.Fma, VarkaDivisionNodes.FloatRemainder,
             VarkaMathNodes.TableLookup, VarkaDivisionNodes.IntDivide,
-            VarkaDivisionNodes.PairRemainder,
+            VarkaDivisionNodes.PairRemainder, VarkaDivisionNodes.ClockField,
             VarkaMathNodes.MathBinary, VarkaMathNodes.MathFinish,
                 VarkaRoundingNodes.RoundToIntegral,
             VarkaRoundingNodes.RoundToScale, VarkaVectorIR.Cond,
@@ -320,6 +321,7 @@ public sealed interface VarkaVectorIR
       case IntNeg n -> n.child().laneType();
       case IntDivide n -> n.dividend().laneType();
       case PairRemainder n -> LaneType.LONG;
+      case ClockField n -> LaneType.LONG;
       case ConstDivide n -> n.child().laneType();
       case BoundedDivide n -> LaneType.INT;
       case BitOp n -> n.left().laneType();
@@ -549,7 +551,7 @@ public sealed interface VarkaVectorIR
           MathFinish _, RoundToIntegral _, RoundToScale _, IntDivide _, Compare _,
           PairRemainder _, NullSafeEqual _, BoolCompare _, CondIf _, BoolNullSafeEq _,
           And _, Or _, Not _, CrossLane _, InRanges _, CanonicalFloat _, CanonicalBits _,
-          HashStep _, ToLocal _, ToInstant _, ToInstantKept _ -> {
+          HashStep _, ClockField _, ToLocal _, ToInstant _, ToInstantKept _ -> {
         for (VarkaVectorIR child : childrenOf(node)) {
           narrowValuesIn(child, lanes, seen);
         }
@@ -602,7 +604,8 @@ public sealed interface VarkaVectorIR
           TableLookup _, MathBinary _, MathFinish _, RoundToIntegral _, RoundToScale _,
           Compare _, NullSafeEqual _, BoolCompare _, CondIf _, BoolNullSafeEq _, And _, Or _, Not _,
           CrossLane _, InRanges _, CanonicalFloat _, CanonicalBits _, HashStep _,
-          IntDivide _, PairRemainder _, ToLocal _, ToInstant _, ToInstantKept _ -> {
+          IntDivide _, PairRemainder _, ClockField _, ToLocal _, ToInstant _,
+          ToInstantKept _ -> {
         boolean any = false;
         for (VarkaVectorIR child : childrenOf(node)) {
           any |= needsNarrowSpecies(child, seen);
@@ -1123,6 +1126,7 @@ public sealed interface VarkaVectorIR
       case ConstDivide n -> "(divc:" + n.divisor() + " " + kid.apply(n.child()) + ")";
       case BoundedDivide n ->
           "(divb:" + n.divisor() + "/" + n.bound() + " " + kid.apply(n.child()) + ")";
+      case ClockField n -> "(clock:" + n.turn().name() + " " + kid.apply(n.child()) + ")";
       case BitOp n -> "(bit:" + n.op().name() + " " + kid.apply(n.left()) + " "
           + kid.apply(n.right()) + ")";
       case BitCount n -> "(bitCount " + kid.apply(n.child()) + ")";
@@ -1275,6 +1279,8 @@ public sealed interface VarkaVectorIR
       case ConstDivide n -> "(divc:" + n.divisor() + " " + lineOf.applyAsInt(n.child()) + ")";
       case BoundedDivide n ->
           "(divb:" + n.divisor() + "/" + n.bound() + " " + lineOf.applyAsInt(n.child()) + ")";
+      case ClockField n ->
+          "(clock:" + n.turn().name() + " " + lineOf.applyAsInt(n.child()) + ")";
       case BitOp n -> "(bit:" + n.op().name() + " " + lineOf.applyAsInt(n.left()) + " "
           + lineOf.applyAsInt(n.right()) + ")";
       case BitCount n -> "(bitCount " + lineOf.applyAsInt(n.child()) + ")";
@@ -1775,6 +1781,7 @@ public sealed interface VarkaVectorIR
       case IntNeg n -> new VarkaVectorIR[] {n.child()};
       case ConstDivide n -> new VarkaVectorIR[] {n.child()};
       case BoundedDivide n -> new VarkaVectorIR[] {n.child()};
+      case ClockField n -> new VarkaVectorIR[] {n.child()};
       case BitOp n -> new VarkaVectorIR[] {n.left(), n.right()};
       case BitCount n -> new VarkaVectorIR[] {n.child()};
       case MathUnary n -> new VarkaVectorIR[] {n.child()};
@@ -1879,6 +1886,7 @@ public sealed interface VarkaVectorIR
       case ConstDivide n -> new ConstDivide(children[0], n.divisor(), n.dividendBound());
       case BoundedDivide n -> new BoundedDivide(
           children[0], n.divisor(), n.bound(), n.multiplier(), n.shift());
+      case ClockField n -> new ClockField(children[0], n.turn());
       case BitOp n -> new BitOp(n.op(), children[0], children[1]);
       case BitCount n -> new BitCount(children[0]);
       case MathUnary n -> new MathUnary(n.fn(), children[0]);

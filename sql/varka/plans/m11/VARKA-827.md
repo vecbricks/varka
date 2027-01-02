@@ -362,7 +362,7 @@ them out. The others change nothing here.
 ### 8.1 Part 827a, the build sheet
 
 - **Title:** `[VARKA-827] Add the table that will hold a kernel's nodes as rows of ints`
-- **Branch:** `varka-827a-node-table`, from master. **Builder:** Sonnet-class.
+- **Branch:** `varka-827a-node-table`, from master. **Builder:** Opus-class.
 - **Size:** table 260, kinds 130, suites 330, script and plan 50.
 
 **B0.** Structure (any other answer: stop and report):
@@ -393,8 +393,8 @@ Steps:
   `[VARKA-827] Build, read and translate the condition and int nodes as rows` and `[VARKA-827]
   Build, read and translate the decimal and math nodes as rows`
 - **Branches:** `varka-827b-calendar-kinds`, `varka-827c-condition-kinds` and
-  `varka-827d-math-kinds`, each from master after the part before it merged. **Builder:** Opus-class
-  for b, which writes the walk of the translator; Sonnet-class for c and d.
+  `varka-827d-math-kinds`, each from master after the part before it merged. **Builder:**
+  Opus-class; b writes the walk of the translator and is the hardest.
 - **Size** (builder, readers, facts, translator, tests): b 230, 60, 90, 190, 270 and 40 for the
   shells and the plan. c 280, 80, 110, 80, 260. d 380, 60, 110, 50, 280.
 
@@ -415,7 +415,7 @@ Steps:
 ### 8.3 Part 827e, the build sheet
 
 - **Title:** `[VARKA-827] Show that every known kernel survives the way to rows and back`
-- **Branch:** `varka-827e-corpora`, from master after 827d merged. **Builder:** Sonnet-class.
+- **Branch:** `varka-827e-corpora`, from master after 827d merged. **Builder:** Opus-class.
 - **Size:** corpus suite 130, digest suite 110, the move of `coverageOf` 120, lists and plans 90.
 
 **B0.** `git grep -n 'row 827[cd]' -- '*VarkaNode*.java'` prints nothing.

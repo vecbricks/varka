@@ -1,0 +1,122 @@
+### Benchmark pair: VarkaTwoLaneLongBenchmark
+
+| | |
+| --- | --- |
+| verdict | pass: no row slower by 10% by both the median and the best |
+| base | `67b2dde82f1b454fb9189f84fe4dae70b7b67855`, the base input '67b2dde82f1' |
+| head | `aec358b79c693270fe4aa5dcebb4c1fcc35a661b` |
+| rounds | at most 5 |
+| runner CPU | AMD EPYC 7763 64-Core Processor |
+| datapath | 46.4 / 93.5 / 94.4 lane-ops/ns at 128 / 256 / 512 bits; 256:128 = 2.02 (control), 512:256 = 1.01 |
+
+Each row's change of the head against the base, + faster and - slower, from each
+side's median over its rounds and from each side's best round. The files of every
+round of both sides are the job's artifact.
+
+```
+ median     best  row
+  -11.3%    -0.8%  [x < x2 filter, one row in ten null over 2000000 Arrow-cached rows] spark row path (varka off)  <-- the median's alone
+   -9.1%    -1.5%  [x < x2 boolean output projection, one row in ten null over 2000000 Arrow-cached rows] spark row path (varka off)
+   -8.7%    +4.9%  [DECIMAL(9, 2) x < y boolean output projection, one row in ten null over 2000000 Arrow-cached rows] spark row path (varka off)
+   -8.4%    -2.7%  [DECIMAL(38, 10) x < y boolean output projection, one row in ten null over 2000000 Arrow-cached rows] spark row path (varka off)
+   -6.8%    -2.7%  [i < l filter, no nulls over 2000000 Arrow-cached rows] spark row path (varka off)
+   -6.4%    -0.4%  [l < l2 boolean output projection, no nulls over 2000000 Arrow-cached rows] varka on
+   -6.0%    +0.0%  [x > 1.5D filter, one row in ten null over 2000000 Arrow-cached rows] spark row path (varka off)
+   -5.8%    -0.5%  [DECIMAL(20, 2) x < y boolean output projection, one row in ten null over 2000000 Arrow-cached rows] spark row path (varka off)
+   -5.6%    -0.6%  [DECIMAL(9, 2) x < y boolean output projection, one row in ten null over 2000000 Arrow-cached rows] varka on
+   -5.5%    +0.3%  [DECIMAL(9, 2) x < y boolean output projection, no nulls over 2000000 Arrow-cached rows] spark row path (varka off)
+   -5.2%    +0.1%  [x < x2 boolean output projection, no nulls over 2000000 Arrow-cached rows] varka on
+   -4.1%    -2.7%  [DECIMAL(38, 10) x < y boolean output projection, no nulls over 2000000 Arrow-cached rows] spark row path (varka off)
+   -3.8%   +16.3%  [CASE WHEN l < l2 THEN l ELSE l2 END projection, no nulls over 2000000 Arrow-cached rows] spark row path (varka off)
+   -3.6%    -4.0%  [DECIMAL(20, 2) x < y boolean output projection, no nulls over 2000000 Arrow-cached rows] spark row path (varka off)
+   -3.6%   +15.3%  [l < l2 boolean output projection, no nulls over 2000000 Arrow-cached rows] spark row path (varka off)
+   -3.2%   +13.7%  [if(l IS NULL, l2, l) projection, no nulls over 2000000 Arrow-cached rows] spark row path (varka off)
+   -3.1%    -1.9%  [l + l2 projection, ANSI, no nulls over 2000000 Arrow-cached rows] varka on
+   -3.0%   +13.2%  [l + l2 projection, ANSI, no nulls over 2000000 Arrow-cached rows] spark row path (varka off)
+   -2.6%    -2.8%  [l ^ l2 projection, no nulls over 2000000 Arrow-cached rows] varka on
+   -2.5%    +1.4%  [if(l IS NULL, l2, l) projection, one row in ten null over 2000000 Arrow-cached rows] varka on
+   -2.4%    +0.0%  [DECIMAL(20, 2) x < y boolean output projection, one row in ten null over 2000000 Arrow-cached rows] varka on
+   -2.4%   +16.6%  [l ^ l2 projection, no nulls over 2000000 Arrow-cached rows] spark row path (varka off)
+   -2.4%    +9.1%  [greatest(l, l2) projection, no nulls over 2000000 Arrow-cached rows] spark row path (varka off)
+   -1.8%    -0.3%  [x < x2 boolean output projection, no nulls over 2000000 Arrow-cached rows] spark row path (varka off)
+   -1.5%    -1.5%  [x > 1.5D filter, no nulls over 2000000 Arrow-cached rows] spark row path (varka off)
+   -1.5%    +1.6%  [DECIMAL(38, 10) x < y boolean output projection, no nulls over 2000000 Arrow-cached rows] varka on
+   -1.4%    +0.3%  [if(l IS NULL, l2, l) projection, no nulls over 2000000 Arrow-cached rows] varka on
+   -1.3%    -1.7%  [x < x2 filter, no nulls over 2000000 Arrow-cached rows] spark row path (varka off)
+   -0.9%   +11.8%  [l + l2 projection, legacy, no nulls over 2000000 Arrow-cached rows] spark row path (varka off)
+   -0.8%    -0.6%  [CASE WHEN l < l2 THEN l ELSE l2 END projection, one row in ten null over 2000000 Arrow-cached rows] varka on
+   -0.7%    -0.4%  [CASE WHEN l < l2 THEN l ELSE l2 END projection, no nulls over 2000000 Arrow-cached rows] varka on
+   -0.6%    +2.4%  [l + l2 projection, legacy, no nulls over 2000000 Arrow-cached rows] varka on
+   -0.5%    +2.5%  [l ^ l2 projection, one row in ten null over 2000000 Arrow-cached rows] varka on
+   -0.4%    -4.4%  [l < l2 filter, no nulls over 2000000 Arrow-cached rows] spark row path (varka off)
+   -0.2%    +0.3%  [greatest(l, l2) projection, one row in ten null over 2000000 Arrow-cached rows] varka on
+   -0.2%    -0.6%  [DECIMAL(38, 10) x < y boolean output projection, one row in ten null over 2000000 Arrow-cached rows] varka on
+   +0.2%    +1.0%  [DECIMAL(20, 2) x < y boolean output projection, no nulls over 2000000 Arrow-cached rows] varka on
+   +0.5%    +4.4%  [l > 500000000000 filter, no nulls over 2000000 Arrow-cached rows] spark row path (varka off)
+   +0.5%   +19.7%  [(d < d2) AND (l < l2) filter, no nulls over 2000000 Arrow-cached rows] spark row path (varka off)
+   +0.9%    +2.2%  [l > 500000000000 filter, one row in ten null over 2000000 Arrow-cached rows] spark row path (varka off)
+   +1.0%    +3.9%  [l + l2 projection, legacy, one row in ten null over 2000000 Arrow-cached rows] varka on
+   +1.4%    +0.4%  [x < x2 boolean output projection, one row in ten null over 2000000 Arrow-cached rows] varka on
+   +1.4%    +1.4%  [l < l2 boolean output projection, one row in ten null over 2000000 Arrow-cached rows] varka on
+   +1.9%    +3.2%  [l + l2 projection, ANSI, one row in ten null over 2000000 Arrow-cached rows] varka on
+   +2.3%    +4.4%  [greatest(l, l2) projection, no nulls over 2000000 Arrow-cached rows] varka on
+   +2.5%    +2.8%  [DECIMAL(9, 2) x < y boolean output projection, no nulls over 2000000 Arrow-cached rows] varka on
+   +5.3%    -3.6%  [l < l2 boolean output projection, one row in ten null over 2000000 Arrow-cached rows] spark row path (varka off)
+   +5.3%    -1.5%  [(d < d2) AND (l < l2) filter, one row in ten null over 2000000 Arrow-cached rows] spark row path (varka off)
+   +5.8%    +2.7%  [l + l2 projection, ANSI, one row in ten null over 2000000 Arrow-cached rows] spark row path (varka off)
+   +6.2%    -1.3%  [l ^ l2 projection, one row in ten null over 2000000 Arrow-cached rows] spark row path (varka off)
+   +8.2%    -1.5%  [greatest(l, l2) projection, one row in ten null over 2000000 Arrow-cached rows] spark row path (varka off)
+   +8.3%    -1.3%  [i < l filter, one row in ten null over 2000000 Arrow-cached rows] spark row path (varka off)
+   +8.7%    -2.5%  [if(l IS NULL, l2, l) projection, one row in ten null over 2000000 Arrow-cached rows] spark row path (varka off)
+   +8.9%    -0.7%  [l < l2 filter, one row in ten null over 2000000 Arrow-cached rows] spark row path (varka off)
+   +9.2%   +15.0%  [i < l filter, no nulls over 2000000 Arrow-cached rows] varka on
+   +9.7%    +0.9%  [l + l2 projection, legacy, one row in ten null over 2000000 Arrow-cached rows] spark row path (varka off)
+   +9.8%    -3.0%  [CASE WHEN l < l2 THEN l ELSE l2 END projection, one row in ten null over 2000000 Arrow-cached rows] spark row path (varka off)
+   +9.9%   +17.5%  [l > 500000000000 filter, no nulls over 2000000 Arrow-cached rows] varka on
+  +15.4%   +18.5%  [(d < d2) AND (l < l2) filter, no nulls over 2000000 Arrow-cached rows] varka on  <-- faster
+  +16.3%   +14.4%  [x > 1.5D filter, no nulls over 2000000 Arrow-cached rows] varka on  <-- faster
+  +17.6%   +27.7%  [x < x2 filter, no nulls over 2000000 Arrow-cached rows] varka on  <-- faster
+  +20.4%    +9.3%  [l < l2 filter, no nulls over 2000000 Arrow-cached rows] varka on  <-- the median's alone
+  +43.3%   +49.3%  [(d < d2) AND (l < l2) filter, one row in ten null over 2000000 Arrow-cached rows] varka on  <-- faster
+  +60.0%   +60.5%  [x > 1.5D filter, one row in ten null over 2000000 Arrow-cached rows] varka on  <-- faster
+  +64.6%   +65.1%  [l > 500000000000 filter, one row in ten null over 2000000 Arrow-cached rows] varka on  <-- faster
+  +70.4%   +70.8%  [i < l filter, one row in ten null over 2000000 Arrow-cached rows] varka on  <-- faster
+  +79.5%   +83.6%  [x < x2 filter, one row in ten null over 2000000 Arrow-cached rows] varka on  <-- faster
+  +80.5%   +80.4%  [l < l2 filter, one row in ten null over 2000000 Arrow-cached rows] varka on  <-- faster
+
+68 rows, 0 slower and 9 faster by 10% or more by both the median and the best, of 5 base and 5 head runs; the widest change either way is 80.5% by median and 83.6% by best
+```
+
+Against the committed results of this runner's CPU class (not part of the verdict):
+
+```
+sql/core/benchmarks/VarkaTwoLaneLongBenchmark-jdk25-runner-epyc7763-results.txt against target/pair/head-5.txt
+old: commit 8e4e34ec70d, 2026-12-30 08:34
+new: commit aec358b79c6, 2027-01-01 11:10
+0 commit(s) only in old, 1169 only in new; 2.1 days apart
+WARNING: more than one day apart
+WARNING: not from one varka/master: their merge bases with it are 8e4e34ec70d and d900de4e1a4
+
+-- moved by at least 10% --
+case                                                                                                              before      after    change
+[l < l2 filter, no nulls over 2000000 Arrow-cached rows] varka on                                                   24.9       50.7   +103.6% <--
+[l > 500000000000 filter, no nulls over 2000000 Arrow-cached rows] varka on                                         44.3       81.9    +84.9% <--
+[i < l filter, no nulls over 2000000 Arrow-cached rows] varka on                                                    43.0       72.6    +68.8% <--
+[x < x2 filter, no nulls over 2000000 Arrow-cached rows] varka on                                                   27.9       70.0   +150.9% <--
+[x > 1.5D filter, no nulls over 2000000 Arrow-cached rows] varka on                                                 46.2       98.5   +113.2% <--
+[(d < d2) AND (l < l2) filter, no nulls over 2000000 Arrow-cached rows] varka on                                    35.7       56.5    +58.3% <--
+[DECIMAL(9, 2) x < y boolean output projection, no nulls over 2000000 Arrow-cached rows] varka on                   72.6       88.5    +21.9% <--
+[DECIMAL(38, 10) x < y boolean output projection, no nulls over 2000000 Arrow-cached rows] varka on                 76.4       94.5    +23.7% <--
+[DECIMAL(20, 2) x < y boolean output projection, no nulls over 2000000 Arrow-cached rows] varka on                  76.9       90.4    +17.6% <--
+[l < l2 filter, one row in ten null over 2000000 Arrow-cached rows] varka on                                        32.3       74.0   +129.1% <--
+[l > 500000000000 filter, one row in ten null over 2000000 Arrow-cached rows] varka on                              50.9      114.5   +125.0% <--
+[i < l filter, one row in ten null over 2000000 Arrow-cached rows] varka on                                         42.8       86.4   +101.9% <--
+[x < x2 filter, one row in ten null over 2000000 Arrow-cached rows] varka on                                        31.8       81.7   +156.9% <--
+[x > 1.5D filter, one row in ten null over 2000000 Arrow-cached rows] varka on                                      49.0      116.5   +137.8% <--
+[(d < d2) AND (l < l2) filter, one row in ten null over 2000000 Arrow-cached rows] varka on                         36.4       56.9    +56.3% <--
+[x < x2 boolean output projection, one row in ten null over 2000000 Arrow-cached rows] varka on                    148.0      164.6    +11.2% <--
+[l + l2 projection, ANSI, one row in ten null over 2000000 Arrow-cached rows] varka on                             146.4      162.3    +10.9% <--
+[l ^ l2 projection, one row in ten null over 2000000 Arrow-cached rows] varka on                                   158.8      175.2    +10.3% <--
+[CASE WHEN l < l2 THEN l ELSE l2 END projection, one row in ten null over 2000000 Arrow-cached rows] varka on      133.8      150.3    +12.3% <--
+spark row path (varka off)                                                                                          15.8       19.2    +21.1% <--
+```

@@ -276,12 +276,14 @@ an idle machine and refuse a busy one.
   `[no JVM]` `dev/varka_bench_pair.py compare --base B1 B2 ... --head H1 H2 ...`
 - `dev/varka_never_slower.py`: the verdict of the never-slower gate: which coverage rows run slower
   than Spark's row path, under `count` or under `max`, and are not on
-  `sql/varka/ci/never-slower.tsv`, and which to time again.
+  `sql/varka/ci/never-slower.tsv`, the known losses, and which to time again. A listed row fails
+  once it is clearly slower than its line says, and is named once it needs the line no longer.
   `lint` checks that list and `never-slower-compositions.tsv` beside it. `[no JVM]`
   `dev/varka_never_slower.py check --width 128 RESULTS...`
 - `dev/varka_never_slower_ci.py`: the steps of the nightly never-slower gate
   (`.github/workflows/varka-never-slower.yml`): which shards run, on which CPU (`WANTED_CPU`), a
-  shard's JVMs and the run's report. `[java]` for `run`, on a build that exists.
+  shard's JVMs and the run's report. The kernel warm-up is on, as users run it; `--warm-up off`
+  is for a comparison, and no run with it off compares with one that had it on. `[java]` for `run`, on a build that exists.
   `dev/varka_never_slower_ci.py plan --plant "date_add(d, 3)"`
 - `dev/varka_zone_two_lane.py`: which time zone conversions an x86 host of two 64-bit lanes keeps
   as kernels, rendered from the timestamp baselines' runs at 128 bits into
@@ -329,8 +331,9 @@ an idle machine and refuse a busy one.
   is not the CPU asked for. The benchmark workflow's CPU check; `--cpu` prints the CPU's name
   alone, with no JDK. `[java]`
   `dev/varka_datapath.sh --require any --expected-cpu MODEL`
-- `dev/varka_bench_cpu_retry.py`: rerun a benchmark workflow run whose only failures are the
-  CPU check, up to a cap. A workflow's job. `[no JVM]` needs GitHub.
+- `dev/varka_bench_cpu_retry.py`: one sweep that reruns the recent benchmark workflow runs whose
+  only failures are the CPU check, an hour after they failed and up to a cap. It never waits. A
+  workflow's job. `[no JVM]` needs GitHub.
   `dev/varka_bench_cpu_retry.py --selftest`
 - `dev/varka_bench_surface.sh`: the date-surface benchmark on several Spark distributions, one
   after another, with the table that compares them. Long. `[sbt]`

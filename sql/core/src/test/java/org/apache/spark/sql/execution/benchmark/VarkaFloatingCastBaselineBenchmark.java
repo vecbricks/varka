@@ -66,12 +66,12 @@ import org.apache.spark.sql.internal.SQLConf;
  * are {@code WHOLE} where the session's emit level fuses them and {@code NONE} where it does not
  * ({@link #fusesLongCasts}): a named level fuses them, as the 256-bit runners and the laptop
  * resolve, and the unnamed one declines them, as the 128-bit runners resolve. So is
- * {@code time_from_seconds(s)} (part 343b3), whose last step is a {@code DOUBLE} to {@code BIGINT}
+ * {@code time_from_seconds(s)} (row 911), whose last step is a {@code DOUBLE} to {@code BIGINT}
  * conversion: {@code WHOLE} where {@link #fusesToBigint} holds and the session does not decline
- * two-lane checks, which its guard is (VARKA-796). The ANSI casts to INT and BIGINT
- * of a {@code DOUBLE} is {@code NONE} where the session declines two-lane checks, as the same
- * refusal says ({@code declinesLongConditions}): its range guard is double-lane masks, which C2
- * does not lower at two 64-bit lanes, and it read 0.97 and 0.66 times the row path there
+ * two-lane checks, as its guard and its rounding are (VARKA-796). The ANSI casts to INT and
+ * BIGINT of a {@code DOUBLE} are {@code NONE} where the session declines two-lane checks, as the
+ * same refusal says ({@code declinesLongConditions}): the range guard is double-lane masks, which
+ * C2 does not lower at two 64-bit lanes, and it read 0.97 and 0.66 times the row path there
  * (VARKA-798). Every other section is {@code NONE}. The filter's condition is the cast under
  * {@code coalesce} rather than the bare cast: from a bare {@code WHERE CAST(x AS BOOLEAN)} the
  * optimizer infers {@code x IS NOT NULL}, since the cast is null-intolerant, and that conjunct
@@ -253,7 +253,7 @@ public class VarkaFloatingCastBaselineBenchmark extends VarkaSqlBenchmarkBase {
    * says (the {@code L2F} cast has no declining guard under its default form, so keeps its
    * kernel check): the data spans the whole long range on purpose, and the check is not
    * weakened. The seconds are within the day, so {@code time_from_seconds(s)} keeps its kernel
-   * check under every form (part 343b3).
+   * check under every form (row 911).
    */
   static List<Section> sections(boolean declinesLongConditions, boolean fusesLongCasts,
       boolean fusesToBigint, boolean boundedForms) {

@@ -3157,7 +3157,8 @@ only about tie it
 or `second` over a `TIMESTAMP_NTZ`. A zoned kernel for these fields at 128 bits would start from
 such a twin.
 
-Part C: the arithmetic and the zone functions classes; results pending. Built on
+Part C: the arithmetic and the zone functions classes; results below, but for the zone functions at
+256 bits. Built on
 `varka-655c-arithmetic-zone`, stacked on part B's branch, from the text of 5.3, with the refresh
 note there. The commands that start a JVM, the planted faults among them, are CI's and the
 lead's: nothing was compiled or run on the laptop.
@@ -3180,7 +3181,8 @@ on. Under Los Angeles, over a year in no order, at 256 bits and wider:
   turns to fused when that cap is raised (`VarkaZoneCompilerSuite`, "months_between is within the
   chain cap ...", holds the depths). At two lanes on x86 it is refused by name under any cap, so
   the form joins `TWO_LANE_REFUSED_DST` in the same change.
-- **`make_timestamp` of six fields** takes `DECIMAL` seconds: row 351, in milestone 10.
+- **`make_timestamp` of six fields** takes `DECIMAL` seconds: row 351, in milestone 10. *Later on
+  1 January 2027:* it moved to row 670, whose part g sets both sections to fuse.
 - **At two 64-bit lanes on x86** eleven of the twenty fused forms are left to the row path
   (`TWO_LANE_REFUSED_DST`): the sums with a day, a month and an interval column, the four
   `timestampadd` by day or month, the three `date_trunc`, and `make_timestamp` of a date and a time.
@@ -3193,6 +3195,23 @@ part's results for 17 of the 23 forms. Rows 670 and 671 added the other six afte
 (varka off)` of the run that measures them. The two results files the classes already have, from a
 Xeon 8370C and an EPYC 9V45, were run with the kernels and are no baseline.
 
+*Part C's results, 1 January 2027.* The arithmetic class on the head of #2371 (`4e909c9e6e1`), on an
+EPYC 7763: run 53034698548 at 256 bits and 53034707483 at 128, stored under the names of 4.9, 40
+sections each, and the zone functions at 128 bits, in the second run, 28 sections. At 256 bits that
+class has no baseline: run 53034698548 gave up on it after six attempts.
+
+*Parts F and G's results, the same day,* before the kernels of the nanosecond types: all four classes
+at 256 bits, run 53013035593 on master `c17d85f4e7a`; at 128 bits the zone-free class, run 53013047189
+on the same commit, and the functions, run 53058103629 on `aeee48a3086`.
+
+*The runs with the kernels.* A run with the kernels has the tag `-kernels`,
+as the `TIMESTAMP_NTZ` class has, and never replaces these. The zone-free class has such a run at 128
+bits, 53084804809 on batch 6: `greatest` and the choice of two `TIMESTAMP`s, the two hashes,
+`unix_micros` and `timestamp_micros` win at 1.3 times or more, but for the choice under UTC and
+`+01:00` and `xxhash64`, each with nulls, which wait for a second run. `results/VARKA-668-sections.txt` has every section.
+The casts with a `BOOLEAN` have no run from before their kernels at either width; the row path's own
+time in the run stands for it.
+
 The surface's list, `Timestamps`, is row 691's to turn (4.10), and is written on
 `varka-691b-surface`: all 16 entries are held to a kernel, but for seven that may stay on the row
 path at two lanes. So 4.10's first run, with every entry unfused, cannot be made from a tree that
@@ -3203,11 +3222,13 @@ The nanosecond classes of parts F and G go the same way: on the fifth batch most
 fuse, and on 680609c30e3, master of 1 January, only the `TIMESTAMP_NTZ` twins do. Their baseline is
 measured on that commit, or on master before the batch merges.
 
-Part F: the nanosecond zone-free and fields classes; results pending. Built on
+Part F: the nanosecond zone-free and fields classes; results below, but for the fields at 128 bits.
+Built on
 `varka-655f-nanos-baseline` from the text of 5.6, with the refresh note there. The Java and Scala
 were compiled on the laptop; the suites, the dry runs and the planted faults were not run there.
 
-Part G: the nanosecond casts and functions classes; results pending. Built on the branch of part F
+Part G: the nanosecond casts and functions classes; results below, but for the casts at 128 bits.
+Built on the branch of part F
 from the text of 5.7, with the refresh note there, and checked as part F was.
 
 ## 12. Seams with the plans written beside this one

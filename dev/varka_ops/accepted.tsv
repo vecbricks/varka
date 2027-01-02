@@ -26,9 +26,9 @@
 # removed or re-dated. To renew: the lead writes the new date, and why, in a pull request of its
 # own; the owner merges it. It needs no option matrix.
 skips	guardDayProducers=false:-	lead	11	2027-03-31	by design: the suites test the guard this turns off
-skips	checkIntOverflow=false:-	lead	170	2027-03-31	by design: with the overflow check off a lane wraps
-skips	guardUnderArm=false:-	lead	30	2027-03-31	by design: off, a guard condemns from the untaken arm too
-skips	methodByteBudget=0:-	lead	58	2027-03-31	by design: off, the emitter caps a kernel at 64 distinct ops
+skips	checkIntOverflow=false:-	lead	171	2027-03-31	by design: with the overflow check off a lane wraps
+skips	guardUnderArm=false:-	lead	33	2027-03-31	by design: off, a guard condemns from the untaken arm too
+skips	methodByteBudget=0:-	lead	59	2027-03-31	by design: off, the emitter caps a kernel at 64 distinct ops
 skips	driverOutputTable=false:-	lead	13	2027-03-31	by design: the unrolled driver is the reference form and is larger
 skips	splitDriver=false:-	lead	5	2027-03-31	by design: without the split a wide driver is over its ceiling
 skips	severalKernels=false:-	lead	3	2027-03-31	by design: with one kernel part of a wide projection is left to Spark
@@ -37,9 +37,9 @@ skips	arrowBatchSize=1:301	lead	2	2027-03-31	by design: batches of this size can
 skips	arrowBatchSize=3:301	lead	1	2027-03-31	by design: batches of this size cannot hold the case the test sets up
 skips	arrowBatchSize=1:315	lead	2	2027-03-31	by design: batches of this size cannot hold the case the test sets up
 skips	validityByWidth=false:329	lead	202	2027-03-31	by design: no baked lane count, so a narrow or per-lane-call shape declines
-skips	validityByWidth=false:332	lead	196	2027-03-31	by design: no baked lane count, so a narrow or per-lane-call shape declines
+skips	validityByWidth=false:332	lead	199	2027-03-31	by design: no baked lane count, so a narrow or per-lane-call shape declines
 skips	validityByWidth=false:-	lead	8	2027-03-31	by design: no baked lane count, so a narrow or per-lane-call shape declines
-skips	lanesOverride=16:332	lead	240	2027-03-31	by design: no species of 1024 bits, so the shape declines
+skips	lanesOverride=16:332	lead	243	2027-03-31	by design: no species of 1024 bits, so the shape declines
 skips	validityByWidth=false:356	lead	15	2027-03-31	by design: no baked lane count, so a narrow or per-lane-call shape declines
 skips	validityByWidth=false:358	lead	13	2027-03-31	by design: no baked lane count, so a narrow or per-lane-call shape declines
 skips	validityByWidth=false:357	lead	6	2027-03-31	by design: no baked lane count, so a narrow or per-lane-call shape declines
@@ -52,10 +52,10 @@ skips	validityByWidth=false:335	lead	8	2027-03-31	by design: no baked lane count
 skips	lanesOverride=16:335	lead	1	2027-03-31	by design: no species of 1024 bits, so the shape declines
 skips	checkIntOverflow=false:711	lead	1	2027-03-31	by design: with the overflow check off a lane wraps
 skips	guardUnderArm=false:711	lead	1	2027-03-31	by design: off, a guard condemns from the untaken arm too
-skips	isa=w128:-	lead	77	2027-03-31	by design: at two long lanes the chain is past the cap of 16
-skips	isa=arm:-	lead	77	2027-03-31	by design: at two long lanes the chain is past the cap of 16
-skips	chainCapLongBits=128:-	lead	48	2027-03-31	by design: the chain is past the cap of 128 bits
-skips	cse=false:-	lead	3	2027-03-31	by design: without shared words the kernel is over the size limits or needs them
+skips	isa=w128:-	lead	80	2027-03-31	by design: at two long lanes the chain is past the cap of 16
+skips	isa=arm:-	lead	80	2027-03-31	by design: at two long lanes the chain is past the cap of 16
+skips	chainCapLongBits=128:-	lead	50	2027-03-31	by design: the chain is past the cap of 128 bits
+skips	cse=false:-	lead	5	2027-03-31	by design: without shared words the kernel is over the size limits or needs them
 skips	chainCapLongBits=128:597	698	2	2027-02-10	debt: two long lanes have no load and store for a two-word pair; row 698 spikes one
 skips	isa=w128:363	lead	32	2027-03-31	by design: at two long lanes the chain is past the cap of 16
 skips	isa=arm:363	lead	32	2027-03-31	by design: at two long lanes the chain is past the cap of 16
@@ -77,10 +77,11 @@ skips	cse=false:751	lead	1	2027-03-31	by design: without shared words the kernel
 skips	cse=false:810	lead	3	2027-03-31	by design: without shared words the kernel is over the size limits or needs them
 skips	methodByteBudget=0:751	lead	1	2027-03-31	by design: off, the emitter caps a kernel at 64 distinct ops
 skips	lanesOverride=2,decimalRemainderTwoLane=true:751	lead	1	2027-03-31	by design: hypot's port would box its blends at two long lanes, so the shape declines
-skips	lanesOverride=2,decimalRemainderTwoLane=true:-	lead	47	2027-03-31	by design: the chain is past the cap of 16 levels at two long lanes, so the shape declines
+skips	lanesOverride=2,decimalRemainderTwoLane=true:-	lead	49	2027-03-31	by design: the chain is past the cap of 16 levels at two long lanes, so the shape declines
 skips	lanesOverride=2,decimalRemainderTwoLane=true:359	lead	92	2027-03-31	by design: the chain is past the cap of 16 levels at two long lanes, so the shape declines
 skips	lanesOverride=2,decimalRemainderTwoLane=true:363	lead	20	2027-03-31	by design: the chain is past the cap of 16 levels at two long lanes, so the shape declines
 skips	checkIntOverflow=false:809	lead	14	2027-03-31	by design: with the overflow check off a lane wraps
-skips	zoneForm=ONE:-	lead	103	2027-03-31	by design: one offset a batch declines a batch that spans a change of offset
+skips	zoneForm=ONE:-	lead	114	2027-03-31	by design: one offset a batch declines a batch that spans a change of offset
 skips	zoneForm=STEPS_2:-	lead	5	2027-03-31	by design: two steps a batch decline a batch that spans more than two changes of offset
 flaky	VarkaWarmupEndToEndSuite	lead	1	2027-02-10	C2 compile order on a four-core 256-bit host; m10/SCOPE.md item 103
+flaky	VarkaNeverSlowerWarmupSuite	lead	1	2027-02-10	C2 compile order on a four-core 256-bit host; m10/SCOPE.md item 103

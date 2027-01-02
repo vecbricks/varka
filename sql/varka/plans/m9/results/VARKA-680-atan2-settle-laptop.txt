@@ -1,0 +1,30 @@
+# atan2's masked kernel at 512 bits: when its code landed (VARKA-680 9.1). From the boxing study of
+# 13 December 2026 (m8/results/VARKA-781-vector-boxing.md), whose logs were not committed.
+# Laptop, Ryzen AI 9 (AVX-512), JDK 25, -XX:MaxVectorSize=64 -XX:+PrintCompilation. The blended port
+# over two double columns, in calls of 1024 rows with 64 nulls in each column, as emitted that day.
+# A compile's line is printed as it starts: ms since the JVM's start, its number, % for a compile
+# entered in the loop, the tier, the method. sinh, a port of the same size, is beside it.
+
+== atan2
+SIZES <init>=5 run=48 runDense=64 loopDense0=2217 epilogueDense0=2254 runMasked=64 loopMasked0=4401 epilogueMasked0=4454
+SETTLE first=2825584 last=56 after 16.4 s (stable=true)
+RESULT fns=atan2 budget=8000 nulls=64 lanes=8 status=0 bytes/call=56 ns/row=6.19
+734 2177       3       CompBox2::loopMasked0 (4401 bytes)
+933 2195       3       CompBox2::epilogueMasked0 (4454 bytes)
+960 2195       3       CompBox2::epilogueMasked0 (4454 bytes)   COMPILE SKIPPED: out of virtual registers in LIR generator (retry at different tier)
+1039 2199 %     4       CompBox2::loopMasked0 @ 529 (4401 bytes)
+4928 2204       4       CompBox2::epilogueMasked0 (4454 bytes)
+18887 2217       4       CompBox2::loopMasked0 (4401 bytes)
+19052 2177       3       CompBox2::loopMasked0 (4401 bytes)   made not entrant: not used
+
+== sinh
+SIZES <init>=5 run=42 runDense=64 loopDense0=2568 epilogueDense0=2597 runMasked=64 loopMasked0=4642 epilogueMasked0=4675
+SETTLE first=3813530 last=56 after 8.7 s (stable=true)
+RESULT fns=sinh budget=8000 nulls=64 lanes=8 status=0 bytes/call=56 ns/row=6.98
+746 2234       3       CompBox::loopMasked0 (4642 bytes)
+906 2253       3       CompBox::epilogueMasked0 (4675 bytes)
+946 2253       3       CompBox::epilogueMasked0 (4675 bytes)   COMPILE SKIPPED: out of virtual registers in linear scan (retry at different tier)
+1066 2255 %     4       CompBox::loopMasked0 @ 515 (4642 bytes)
+4906 2268       4       CompBox::epilogueMasked0 (4675 bytes)
+11693 2277       4       CompBox::loopMasked0 (4642 bytes)
+11845 2234       3       CompBox::loopMasked0 (4642 bytes)   made not entrant: not used

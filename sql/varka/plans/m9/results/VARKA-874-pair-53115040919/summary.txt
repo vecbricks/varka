@@ -1,0 +1,36 @@
+### Benchmark pair: VarkaDayGuardBenchmark
+
+| | |
+| --- | --- |
+| verdict | pass: no row slower by 10% by both the median and the best |
+| base | `aa069d814f4141b02295c6405f24cbf1e6933fae`, the base input 'HEAD', the head itself (an A/A pair) |
+| head | `aa069d814f4141b02295c6405f24cbf1e6933fae` |
+| rounds | at most 5 |
+| runner CPU | AMD EPYC 7763 64-Core Processor |
+| datapath | 45.0 / 90.5 / 90.4 lane-ops/ns at 128 / 256 / 512 bits; 256:128 = 2.01 (control), 512:256 = 1.00 |
+
+Each row's change of the head against the base, + faster and - slower, from each
+side's median over its rounds and from each side's best round. The files of every
+round of both sides are the job's artifact.
+
+```
+ median     best  row
+   -1.2%    +0.5%  [date_add(d, i) over 20000000 Arrow-cached rows] varka (SIMD)
+   -0.2%    -0.2%  [year(date_add(d, i)) over 20000000 Arrow-cached rows] baseline (Janino)
+   -0.2%    -0.3%  [year(date_add(d, i)) over 20000000 Arrow-cached rows] varka (SIMD)
+   +0.0%    +0.0%  [date_add(d, 3) over 20000000 Arrow-cached rows] baseline (Janino)
+   +0.2%    +0.2%  [date_add(d, i) over 20000000 Arrow-cached rows] baseline (Janino)
+   +0.3%    +0.6%  [date_sub(d, 5) over 20000000 Arrow-cached rows] baseline (Janino)
+   +0.5%    +1.6%  [date_add(d, 3) over 20000000 Arrow-cached rows] varka (SIMD)
+   +1.0%    +1.9%  [date_sub(d, 5) over 20000000 Arrow-cached rows] varka (SIMD)
+   +1.1%    +0.2%  [dayofweek(d) over 20000000 Arrow-cached rows] varka (SIMD)
+   +1.2%    +1.4%  [dayofweek(d) over 20000000 Arrow-cached rows] baseline (Janino)
+
+10 rows, 0 slower and 0 faster by 10% or more by both the median and the best, of 3 base and 3 head runs; the widest change either way is 1.2% by median and 1.9% by best
+```
+
+Against the committed results of this runner's CPU class (not part of the verdict):
+
+```
+no baseline of this class
+```

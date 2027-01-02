@@ -21,7 +21,6 @@ import java.util.Optional;
 import org.apache.spark.sql.catalyst.expressions.Cast;
 import org.apache.spark.sql.catalyst.expressions.Expression;
 import org.apache.spark.sql.catalyst.expressions.KnownNotNull;
-import org.apache.spark.sql.catalyst.expressions.MakeTimestamp;
 import org.apache.spark.sql.catalyst.expressions.SecondsToTimestamp;
 import org.apache.spark.sql.catalyst.expressions.SubtractTimestamps;
 import org.apache.spark.sql.catalyst.expressions.TimestampAddInterval;
@@ -83,8 +82,6 @@ final class VarkaZonedDeclines {
     }
     return Optional.of(switch (e) {
       case Cast c -> cast(c);
-      // The form of six fields. That of a date and a time is VarkaZoneCompiler's.
-      case MakeTimestamp _ -> notYet("make_timestamp of fields, with DECIMAL seconds,", 351);
       // VarkaTimeCompiler claims every other count.
       case SecondsToTimestamp _ -> "timestamp_seconds of a DECIMAL: Spark raises where the "
           + "product with a million has a fraction or passes a long, and no lowering checks both";

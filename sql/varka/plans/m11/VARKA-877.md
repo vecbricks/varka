@@ -179,7 +179,7 @@ wait for it.
   Show that a rewritten test asks for the same kernels`, the last `[VARKA-877] Take the node records
   out`.
 - **Branches:** `varka-877<letter>-<family>`, from master after the part before it merged.
-- **Builder:** Opus-class for a, b, c, e and p; Sonnet-class for the rest.
+- **Builder:** Opus-class.
 
 **B0.**
 

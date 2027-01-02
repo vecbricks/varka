@@ -44,6 +44,7 @@ import org.apache.spark.sql.catalyst.expressions.And;
 import org.apache.spark.sql.catalyst.expressions.Attribute;
 import org.apache.spark.sql.catalyst.expressions.BindReferences;
 import org.apache.spark.sql.catalyst.expressions.BoundReference;
+import org.apache.spark.sql.catalyst.expressions.Cast;
 import org.apache.spark.sql.catalyst.expressions.Expression;
 import org.apache.spark.sql.catalyst.expressions.IsNotNull;
 import org.apache.spark.sql.catalyst.expressions.KnownFloatingPointNormalized;
@@ -706,6 +707,12 @@ public final class VarkaExpressionCompiler {
         with.addAll(roots);
         Optional<Admission> refused =
             admission(roots, with, options, admission.declineTwoLaneConditions());
+        // Asked of the whole entry: one operation that is dear on the row path keeps the kernel of
+        // everything around it, wherever in the tree it stands.
+        if (refused.isEmpty()) {
+          refused = VarkaTwoLaneForms.refusal(e, roots, marks.used(), sink)
+              .map(why -> new Admission(why, false));
+        }
         if (refused.isPresent()) {
           marks.restore(inputs, literals, sink);
           sink.take();
@@ -1311,6 +1318,10 @@ public final class VarkaExpressionCompiler {
       return compileRoot(r.replacement(), inputs, literals, sink);
     }
     if (expr.dataType().equals(DataTypes.BooleanType)) {
+      if (expr instanceof Cast c && DataTypes.DoubleType.equals(c.child().dataType())
+          && sink.declinesTwoLaneChecks()) {
+        return sink.decline(VarkaKernelPlan.TWO_LANE_BOOLEAN_CAST_REASON, c);
+      }
       return VarkaConditionCompiler.compileCond(expr, inputs, literals, sink)
           .map(BoolOutput::new);
     }

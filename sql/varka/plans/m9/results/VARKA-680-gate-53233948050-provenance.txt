@@ -1,0 +1,13 @@
+benchmark:   VarkaNeverSlowerBenchmark, all twelve shards, the gate of VARKA-680
+where:       GitHub-hosted runners, through .github/workflows/varka-never-slower.yml
+run:         https://github.com/MaxGekk/spark/actions/runs/53233948050 (attempt 1, dispatched by hand)
+commit:      77e9f8b054b (branch varka-680g-cold-rows)
+date:        2027-01-02T02:10:03Z (the run's start)
+cpu:         AMD EPYC 7763 64-Core Processor, every shard
+vector:      128 bits by -XX:MaxVectorSize=16
+warm-up:     on
+planted row: none
+files:       VARKA-680-gate-53233948050-128-bits.txt, the table of the run's report, unchanged: one
+             line a row and consumer, with each JVM's ratio. The shards' files are not kept here.
+verdict:     128 bits: 228 of 3100 fail, 227 of them slow and 1 not warmed; 49 unsettled.
+             Each is one expression under one consumer. The list was empty.

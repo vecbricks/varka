@@ -36,6 +36,7 @@ import org.apache.spark.sql.catalyst.expressions.Expression;
 import org.apache.spark.sql.catalyst.expressions.FromUTCTimestamp;
 import org.apache.spark.sql.catalyst.expressions.Hour;
 import org.apache.spark.sql.catalyst.expressions.Literal;
+import org.apache.spark.sql.catalyst.expressions.MakeTimestamp;
 import org.apache.spark.sql.catalyst.expressions.Minute;
 import org.apache.spark.sql.catalyst.expressions.MonthsBetween;
 import org.apache.spark.sql.catalyst.expressions.Second;
@@ -59,12 +60,15 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNo
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.NarrowLane;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.WidenLane;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.ConstDivide;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaFamily;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.BitOp;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.IntArith;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaKernelPlan;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaOperandRange;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaTypes;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.BitOpKind;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.CompareOp;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IntOp;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LaneType;
@@ -101,9 +105,10 @@ import org.apache.spark.unsafe.types.UTF8String;
  * microseconds of a local time taken for those of an instant, or the other way. {@code
  * convert_timezone} is both, from one zone it is given to another ({@link #convertedTimezone}).
  * {@code date_trunc} is both in one zone, with the local time cut down between ({@link
- * #truncated}). {@code make_timestamp} of a date and a time is the way back alone, from the local
- * time that the two make ({@link #madeOfDateAndTime}). {@code time_bucket} reads a zone only for a
- * width of a day or more ({@link #zonedBucket}), or of months ({@link #zonedMonthBucket}).
+ * #truncated}). {@code make_timestamp} is the way back alone, from the local time that a date and
+ * a time make ({@link #madeOfDateAndTime}) or six fields ({@link #madeOfFields}). {@code
+ * time_bucket} reads a zone only for a width of a day or more ({@link #zonedBucket}), or of months
+ * ({@link #zonedMonthBucket}).
  */
 final class VarkaZoneCompiler {
 
@@ -138,6 +143,10 @@ final class VarkaZoneCompiler {
       + " fewer and whose long-to-double conversions fall back (no AVX512DQ): the kernel divides by"
       + " a long constant twice, the form of time_bucket that ran slower than the row path there"
       + " (VARKA-790)";
+  static final String TWO_LANE_DAY_CUT_REASON =
+      "date_trunc to a day in a time zone of one offset, on an x86 host whose 64-bit species have"
+      + " two lanes or fewer: each of its sums is checked by a long-lane mask, which C2 does not"
+      + " lower there, and it ran slower than the row path there (VARKA-689)";
   static final String TWO_LANE_TIME_TRUNCATE_REASON =
       "a TIMESTAMP cast to a TIME below microsecond precision, on an x86 host whose 64-bit species"
       + " have two lanes or fewer: the kernel divides by a long constant to truncate, as the cast"
@@ -250,18 +259,14 @@ final class VarkaZoneCompiler {
       DeclineSink sink) {
     return switch (e) {
       case Hour h when VarkaTypes.isLtz(h.child().dataType()) ->
-          () -> local(h, h.timeZoneId(), h.child(), inputs, literals, sink)
+          () -> clockOperand(h, h.timeZoneId(), h.child(), inputs, literals, sink)
               .map(t -> VarkaTimeCompiler.hourOfLocal(t, sink));
       case Minute m when VarkaTypes.isLtz(m.child().dataType()) ->
-          () -> VarkaTimeCompiler.declinesMinute(sink)
-              ? sink.decline(VarkaKernelPlan.TWO_LANE_MINUTE_REASON, m)
-              : local(m, m.timeZoneId(), m.child(), inputs, literals, sink)
-                  .map(t -> VarkaTimeCompiler.minuteOfLocal(t, sink));
+          () -> minuteOperand(m, m.timeZoneId(), m.child(), inputs, literals, sink)
+              .map(t -> VarkaTimeCompiler.minuteOfLocal(t, sink));
       case Second s when VarkaTypes.isLtz(s.child().dataType()) ->
-          () -> VarkaTimeCompiler.declinesMinute(sink)
-              ? sink.decline(VarkaKernelPlan.TWO_LANE_MINUTE_REASON, s)
-              : local(s, s.timeZoneId(), s.child(), inputs, literals, sink)
-                  .map(t -> VarkaTimeCompiler.secondOfLocal(t, sink));
+          () -> minuteOperand(s, s.timeZoneId(), s.child(), inputs, literals, sink)
+              .map(t -> VarkaTimeCompiler.secondOfLocal(t, sink));
       // The decimal compiler lowers it, as an output or a decimal operand, without passing here.
       case SecondWithFraction s when VarkaTypes.isLtz(s.child().dataType()) ->
           () -> sink.decline(FRACTION_REASON, s);
@@ -318,6 +323,8 @@ final class VarkaZoneCompiler {
           () -> zonedMonthBucket(b, inputs, literals, sink);
       case StaticInvoke si when isMakeTimestamp(si) ->
           () -> madeOfDateAndTime(si, si.arguments().apply(2), inputs, literals, sink);
+      case MakeTimestamp m when VarkaTypes.isLtz(m.dataType()) ->
+          () -> madeOfFields(m, inputs, literals, sink);
       case TimestampAddInterval a when a.start().dataType() instanceof TimestampType
           && a.interval().dataType() instanceof DayTimeIntervalType ->
           () -> zonedPlusInterval(a, inputs, literals, sink);
@@ -472,8 +479,17 @@ final class VarkaZoneCompiler {
             ? sink.decline(LANE_REASON, whole) : Optional.of(instant));
   }
 
+  /** Whether {@code id} names a time zone, by Spark's reading of it. */
+  static boolean resolves(String id) {
+    try {
+      return DateTimeUtils.getZoneId(id) != null;
+    } catch (DateTimeException e) {
+      return false;
+    }
+  }
+
   /** Whether {@code timeZoneId} is a zone whose offset never changes. */
-  private static boolean hasOneOffset(Option<String> timeZoneId) {
+  static boolean hasOneOffset(Option<String> timeZoneId) {
     try {
       return timeZoneId.isDefined()
           && DateTimeUtils.getZoneId(timeZoneId.get()).normalized() instanceof ZoneOffset;
@@ -844,11 +860,27 @@ final class VarkaZoneCompiler {
   }
 
   /**
+   * {@code make_timestamp} of six fields where its type is {@code TIMESTAMP}: the local time {@link
+   * VarkaMakeTimestampCompiler#localMicros} makes of them, and its instant by the rule of {@link
+   * #madeOfDateAndTime}. Spark rolls 60 seconds into the next minute on the clock before it reads
+   * the zone, and the local time here is past that step too.
+   */
+  private static Optional<VarkaVectorIR> madeOfFields(MakeTimestamp m, VarkaSlotTable inputs,
+      VarkaSlotTable literals, DeclineSink sink) {
+    Option<String> session = m.timeZoneId();
+    Optional<Option<String>> zone = m.timezone().isEmpty() ? Optional.of(session)
+        : literalZone(m, m.timezone().get(), sink).map(Option::apply);
+    return zone.flatMap(id ->
+        VarkaMakeTimestampCompiler.localMicros(m, inputs, literals, sink)
+            .flatMap(local -> toInstant(m, id, local, Resolve.EARLIER, sink)));
+  }
+
+  /**
    * The id that {@code zone}, the time zone argument of {@code whole}, holds. Whether the id names
    * a zone is left to the conversion that reads it, which declines one that does not; the row
    * engine then raises Spark's error.
    */
-  private static Optional<String> literalZone(
+  static Optional<String> literalZone(
       Expression whole, Expression zone, DeclineSink sink) {
     if (!(zone instanceof Literal l)) {
       return sink.decline(ZONE_COLUMN_REASON, whole);
@@ -888,6 +920,14 @@ final class VarkaZoneCompiler {
         && level < DateTimeUtils$.MODULE$.TRUNC_TO_DAY()
         && sink.declinesTwoLaneChecks() && VarkaTimeCompiler.conversionsFallBack(sink)) {
       return sink.decline(TWO_LANE_CUT_REASON, t);
+    }
+    // In a zone with changes the way back to an instant declines by its own reason. The first word
+    // of a nanosecond timestamp keeps its kernel, timed ahead of the row path in UTC.
+    if (level == DateTimeUtils$.MODULE$.TRUNC_TO_DAY() && sink.declinesTwoLaneChecks()
+        && hasOneOffset(t.timeZoneId())
+        && CollectionConverters.asJava(t.timestamp().children()).stream()
+            .noneMatch(c -> VarkaTypes.isNanos(c.dataType()))) {
+      return sink.decline(TWO_LANE_DAY_CUT_REASON, t);
     }
     return VarkaNodeCompiler.compileNode(t.timestamp(), inputs, literals, sink).flatMap(instant ->
         instant.laneType() != LaneType.LONG
@@ -958,6 +998,79 @@ final class VarkaZoneCompiler {
   }
 
   /**
+   * {@link #clockOperand} for {@code whole}, a {@code minute} or a {@code second}, which a host of
+   * two long lanes without AVX512DQ may leave to the row engine: in every time zone where the
+   * division keeps its mask, and else, with {@link VarkaEmitOptions#clockTurns} off, in one of a
+   * single offset other than zero, whose guard is a mask.
+   */
+  private static Optional<VarkaVectorIR> minuteOperand(
+      Expression whole,
+      Option<String> timeZoneId,
+      Expression operand,
+      VarkaSlotTable inputs,
+      VarkaSlotTable literals,
+      DeclineSink sink) {
+    if (VarkaTimeCompiler.declinesMinute(sink)) {
+      return sink.decline(VarkaKernelPlan.TWO_LANE_MINUTE_REASON, whole);
+    }
+    if (sink.declinesTwoLaneChecks() && VarkaTimeCompiler.conversionsFallBack(sink)
+        && !sink.options().clockTurns() && fixedOffset(timeZoneId) != 0) {
+      return sink.decline(VarkaKernelPlan.TWO_LANE_FIXED_ZONE_MINUTE_REASON, whole);
+    }
+    return clockOperand(whole, timeZoneId, operand, inputs, literals, sink);
+  }
+
+  /**
+   * What {@code whole}, a field of the clock, is the field of: {@link #local}, or under a fixed
+   * offset other than zero a count that differs from it by whole days alone, which the field does
+   * not read. Spark answers the field of every instant, so here no batch declines.
+   *
+   * <p>With the offset {@code o} brought into {@code [-day, 0)}, the count is {@code x + o} for an
+   * instant {@code x} from 1970 on and {@code x + o + day} for one before, so neither wraps
+   * ({@code zone_fold.smt2}), and no mask guards it. The offset is a literal, so every offset has
+   * one kernel class. With {@link VarkaEmitOptions#clockTurns} off it is {@link #local} too.
+   */
+  private static Optional<VarkaVectorIR> clockOperand(
+      Expression whole,
+      Option<String> timeZoneId,
+      Expression operand,
+      VarkaSlotTable inputs,
+      VarkaSlotTable literals,
+      DeclineSink sink) {
+    long offset = fixedOffset(timeZoneId);
+    if (offset == 0 || !sink.options().clockTurns()) {
+      return local(whole, timeZoneId, operand, inputs, literals, sink);
+    }
+    long day = DateTimeConstants.MICROS_PER_DAY;
+    return VarkaNodeCompiler.compileNode(operand, inputs, literals, sink).flatMap(x -> {
+      if (x.laneType() != LaneType.LONG) {
+        return toLocal(whole, timeZoneId, x, sink);
+      }
+      var before = new BitOp(BitOpKind.SHR, x, sink.longSlot(Long.SIZE - 1));
+      var down = new IntArith(IntOp.ADD, Overflow.WRAP,
+          new BitOp(BitOpKind.AND, before, sink.longSlot(day)),
+          sink.longSlot(Math.floorMod(offset, day) - day));
+      return Optional.of(new IntArith(IntOp.ADD, Overflow.WRAP, x, down));
+    });
+  }
+
+  /**
+   * The offset in microseconds that {@link #toLocal} adds in the time zone: 0 under UTC, and where
+   * the offset changes or there is no such zone.
+   */
+  private static long fixedOffset(Option<String> timeZoneId) {
+    if (timeZoneId.isEmpty()) {
+      return 0;
+    }
+    try {
+      return DateTimeUtils.getZoneId(timeZoneId.get()).normalized() instanceof ZoneOffset offset
+          ? offset.getTotalSeconds() * VarkaChronoZoneChanges.MICROS : 0;
+    } catch (DateTimeException e) {
+      return 0;
+    }
+  }
+
+  /**
    * The local time of {@code instant} in the time zone {@code timeZoneId}, both in microseconds, or
    * empty where no kernel can compute it, with the reason noted against {@code whole}.
    *
@@ -987,6 +1100,9 @@ final class VarkaZoneCompiler {
    */
   static Optional<VarkaVectorIR> fractionalSecond(SecondWithFraction s, VarkaSlotTable inputs,
       VarkaSlotTable literals, DeclineSink sink) {
+    if (VarkaTimeCompiler.declinesFraction(sink)) {
+      return sink.decline(VarkaKernelPlan.TWO_LANE_FRACTION_REASON, s);
+    }
     return local(s, s.timeZoneId(), s.child(), inputs, literals, sink)
         .map(t -> VarkaTimeCompiler.microsOfLocalMinute(t, sink));
   }

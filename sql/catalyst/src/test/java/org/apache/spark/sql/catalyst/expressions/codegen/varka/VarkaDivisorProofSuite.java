@@ -64,10 +64,11 @@ import org.apache.spark.sql.types.TimeType;
  * sweep to {@code ym_divide.smt2}.
  *
  * <p>The divisors are read from the compiled IR, not from the SQL: a {@code ConstDivide} and its
- * divisor are built by the node compilers before any emit option chooses how it lowers, so the
- * set does not depend on the options, and the defaults' compile is every compile's. So both tests
- * are tagged {@link VarkaSuite#PINS_DEFAULTS}, which the option matrix cancels under each of its
- * configurations: a run there would compile the same IR again.
+ * divisor are built by the node compilers before any emit option chooses how it lowers, and the
+ * divisions that {@code clockTurns} off builds are by units that other expressions of the corpus
+ * divide by too. So the defaults' compile is every compile's, and both tests are
+ * tagged {@link VarkaSuite#PINS_DEFAULTS}, which the option matrix cancels under each of its
+ * configurations: a run there would divide by the same constants again.
  *
  * <p>The int lane is not held here. Its divisors are open: {@code ym / d} divides by the query's
  * own literal ({@code VarkaIntervalCompiler.divide}), so no corpus bounds them, and what makes

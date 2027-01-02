@@ -320,10 +320,11 @@ final class VarkaZoneKernels {
       VarkaEmitOptions options = base.withZoneForm(form);
       List<VarkaVectorIR> roots = List.of(root);
       List<Program> programs = VarkaBatchArgs.layout(roots, 0, options);
+      Program last = programs.getLast();
       var loaded =
           VarkaEmitterFixtures.load(VarkaEmitterFixtures.emit(roots, numInputs, 0, options));
       return new Kernel(form, loaded.kernel(), loaded.loader(), programs,
-          VarkaBatchArgs.argsLength(new long[0], 0, programs).length);
+          last.first() + last.count());
     }
   }
 

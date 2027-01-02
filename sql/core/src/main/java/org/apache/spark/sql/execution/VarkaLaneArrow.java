@@ -196,6 +196,22 @@ final class VarkaLaneArrow {
   }
 
   /**
+   * Whether {@code vector} is of the class this table has for {@code type}, and a decimal's field
+   * of its scale too ({@link #decimalFieldMatches}): then its bytes are the values of the type as
+   * a kernel writes them. False for a type with no entry here.
+   */
+  static boolean holds(ValueVector vector, DataType type) {
+    VarkaTypeId id = VarkaTypes.idOf(type);
+    for (Vector v : ALL) {
+      if (v.id() == id) {
+        int scale = type instanceof DecimalType decimal ? decimal.scale() : -1;
+        return v.vectorClass().isInstance(vector) && decimalFieldMatches(vector, scale);
+      }
+    }
+    return false;
+  }
+
+  /**
    * Whether a column {@code vector} holds as a kernel input of the expected decimal scale reads as
    * the leaf does: anything but a {@code DecimalVector} when {@code scale} is negative, the input
    * being no decimal; otherwise a {@code DecimalVector} whose field says 128 bits and that scale.

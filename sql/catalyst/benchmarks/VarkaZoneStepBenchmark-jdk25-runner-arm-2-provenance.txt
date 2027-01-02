@@ -1,0 +1,12 @@
+benchmark:   *.VarkaZoneStepBenchmark
+where:       a GitHub-hosted runner, through .github/workflows/benchmark.yml
+run:         https://github.com/MaxGekk/spark/actions/runs/53116117627
+commit:      7ce4e0dafcf (varka-batch6-1jan of MaxGekk/spark)
+date:        2027-01-01T09:14:04Z
+inputs:      jdk=25 scala=2.13 num-splits=1 extra-java-options=-XX:CompileCommand=exclude,org.apache.spark.sql.VarkaStackSweepBenchmark::descend*
+jdk:         OpenJDK Runtime Environment Zulu25.38+201-CA (build 25.0.5.1+2-LTS)
+kernel:      7.0.0-1020-azure
+cpu:         Neoverse-N2
+vector:      MaxVectorSize=16 UseSVE=2 (the JVM's defaults)
+datapath:    n/a lane-ops/ns at 128 / 256 / 512 bits; 256:128 = n/a (control), 512:256 = n/a (dev/varka_datapath.sh)
+pinned to:   none (the runner is not pinned)

@@ -192,8 +192,15 @@ final class DeclineSink {
    * ({@code timestamp_seconds} of a {@code BIGINT} or a floating value, {@code timestamp_millis}
    * of a {@code BIGINT}, {@code unix_seconds} and {@code unix_millis}) and of row 669 (a {@code
    * TIMESTAMP} cast to an integral type, a {@code BIGINT}, {@code DOUBLE} or {@code FLOAT} cast to
-   * {@code TIMESTAMP}) on an x86 host whose 64-bit species have two lanes or fewer (VARKA-104, the
-   * setting row 503 keys its filter refusal on).
+   * {@code TIMESTAMP}) and, without AVX512DQ, {@code extract(SECOND)} of a timestamp
+   * and, with {@code clockTurns} off, {@code minute} and {@code second} in a zone of one offset
+   * other than zero, or in any where the long division keeps its mask (VARKA-699), and the date,
+   * time and interval forms of {@link VarkaTwoLaneForms}, {@code factorial}, {@code asinh},
+   * {@code acosh}, the logarithms, {@code rint}, a rounding of a {@code DOUBLE} or a
+   * {@code BIGINT}, the casts of {@code VarkaTwoLaneMathSuite} and a remainder of two floating
+   * values (VARKA-689), on an x86 host whose
+   * 64-bit species have two lanes or fewer (VARKA-104, the setting row 503 keys its filter refusal
+   * on).
    * A check's overflow test is a long-lane mask, which C2 does not lower there, so the kernel
    * would run the Vector API's Java fallback; a wrapping operation, a check the range lattice took
    * off and the bit operations make no such mask and stay fused.
@@ -235,6 +242,11 @@ final class DeclineSink {
 
   int usedMark() {
     return used.size();
+  }
+
+  /** Whether the entry compiled since {@code mark} lowered a node of {@code family}. */
+  boolean usedSince(int mark, VarkaFamily family) {
+    return used.subList(mark, used.size()).contains(family);
   }
 
   /** Drops the families noted since {@code mark} - a declining entry's. */

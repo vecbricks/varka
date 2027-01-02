@@ -316,7 +316,7 @@ emitter's part; the pair run; section 9.
 ### 8.4 Part 832d, the build sheet
 
 - **Title:** `[VARKA-832] Lower each family by row`
-- **Branch:** `varka-832d-families`, from master after 832b merged. **Builder:** Sonnet-class.
+- **Branch:** `varka-832d-families`, from master after 832b merged. **Builder:** Opus-class.
 - **Size:** calendar 280, conversion and division 200, the other five 190, tests 40, plan 20.
 
 **B0.** `git ls-files '*/main/*varka/*Lowering.java'` names the eight of 3.3 and the decimal one. A

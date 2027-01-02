@@ -30,12 +30,14 @@ import org.apache.spark.sql.types.DataType;
 import org.apache.spark.sql.types.Decimal;
 import org.apache.spark.sql.types.DecimalType;
 import org.apache.spark.sql.vectorized.ArrowColumnVector;
-import org.apache.spark.sql.vectorized.ColumnarBatch;
+import org.apache.spark.sql.vectorized.ColumnVector;
 import org.apache.spark.unsafe.Platform;
 
 /**
- * Writes the rows of a kernel's output batch as {@code UnsafeRow}s, a block of rows at a time and
- * one column down the block after another, from the Arrow buffers' addresses.
+ * Writes the rows of a projection as {@code UnsafeRow}s, a block of rows at a time and one column
+ * down the block after another, from the Arrow buffers' addresses. A column is a kernel's output,
+ * or a column of the input batch that the projection passes on as it is, where {@link #reads}
+ * says that its vector is one a kernel would have written.
  *
  * <p>A row written here has the bytes {@code UnsafeProjection} writes for the same values, since
  * rows are compared and hashed by their bytes. Every type a kernel writes has a fixed size in a
@@ -44,16 +46,16 @@ import org.apache.spark.unsafe.Platform;
  * <ul>
  *   <li>the null bits, one word for each 64 fields;
  *   <li>one word a field: the value, zero-extended where it is narrower than a word, and 0 where
- *       it is null. A null lane of a kernel's output holds any bits, so each is masked;
+ *       it is null. A null lane holds any bits, so each is masked;
  *   <li>16 bytes for each decimal over 18 digits, in the order of the fields. The field's word is
  *       their offset in the row and the value's length in bytes. Where the value is null the bytes
  *       and the length are 0 and <em>the offset stays</em>, as {@code UnsafeRowWriter} leaves it.
  * </ul>
  *
  * <p>One block and one {@link UnsafeRow} serve the task. A row is valid until {@link #fill} is
- * called again; it does not read the batch, which can be released once its last row is written.
+ * called again; it does not read the columns, which can be released once the last row is written.
  *
- * <p>The loops read addresses, which nothing checks once the batch is freed, so the caller fills a
+ * <p>The loops read addresses, which nothing checks once a column is freed, so the caller fills a
  * block under {@code VarkaBatchLedger.whileOpen}.
  */
 final class VarkaBlockRowWriter {
@@ -72,6 +74,7 @@ final class VarkaBlockRowWriter {
     }
   }
 
+  private final DataType[] types;
   private final Loop[] loops;
   private final int nullBytes;
   private final int rowBytes;
@@ -81,7 +84,8 @@ final class VarkaBlockRowWriter {
   private final long[] validity;
   private final byte[] block;
 
-  private VarkaBlockRowWriter(Loop[] loops, int blockBytes) {
+  private VarkaBlockRowWriter(DataType[] types, Loop[] loops, int blockBytes) {
+    this.types = types;
     this.loops = loops;
     this.nullBytes = UnsafeRow.calculateBitSetWidthInBytes(loops.length);
     int wide = 0;
@@ -113,7 +117,7 @@ final class VarkaBlockRowWriter {
         return null;
       }
     }
-    return new VarkaBlockRowWriter(loops, blockBytes);
+    return new VarkaBlockRowWriter(types, loops, blockBytes);
   }
 
   private static @Nullable Loop loopOf(DataType type) {
@@ -139,24 +143,36 @@ final class VarkaBlockRowWriter {
     return blockRows;
   }
 
-  /** Takes the buffers of {@code batch}, whose columns the next calls of {@link #fill} read. */
-  void begin(ColumnarBatch batch) {
+  /**
+   * Whether field {@code f} can be read from {@code column}, a column of an input batch of
+   * {@code rows} rows. A kernel need not read such a column, and then nothing else has looked at
+   * it: it can be off Arrow, or in another vector than the one a kernel writes the type to.
+   */
+  boolean reads(int f, ColumnVector column, int rows) {
+    return column instanceof ArrowColumnVector arrow
+        && VarkaLaneArrow.holds(arrow.getValueVector(), types[f])
+        && arrow.getValueVector().getValueCapacity() >= rows;
+  }
+
+  /**
+   * Takes the buffers of {@code columns}, one a field and each of at least {@code rows} rows,
+   * which the next calls of {@link #fill} read.
+   */
+  void begin(ColumnVector[] columns, int rows) {
     for (int f = 0; f < loops.length; f++) {
-      var vector =
-          (BaseFixedWidthVector) ((ArrowColumnVector) batch.column(f)).getValueVector();
+      var vector = (BaseFixedWidthVector) ((ArrowColumnVector) columns[f]).getValueVector();
       // The loops read by address, with no bound of their own.
-      if (vector.getTypeWidth() != loops[f].width
-          || vector.getValueCapacity() < batch.numRows()) {
-        throw VarkaErrors.illegalState("a kernel's output " + f + " is " + vector.getClass()
+      if (vector.getTypeWidth() != loops[f].width || vector.getValueCapacity() < rows) {
+        throw VarkaErrors.illegalState("the column of field " + f + " is " + vector.getClass()
             + " of " + vector.getValueCapacity() + " rows, not of width " + loops[f].width
-            + " for " + batch.numRows());
+            + " for " + rows);
       }
       data[f] = vector.getDataBuffer().memoryAddress();
       validity[f] = vector.getValidityBuffer().memoryAddress();
     }
   }
 
-  /** Writes the batch's rows from {@code from}, up to {@code to} or a full block; how many. */
+  /** Writes the columns' rows from {@code from}, up to {@code to} or a full block; how many. */
   int fill(int from, int to) {
     int n = Math.min(blockRows, to - from);
     byte[] out = block;

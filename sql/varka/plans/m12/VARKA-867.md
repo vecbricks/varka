@@ -75,7 +75,8 @@ numbers and nothing else:
   Spark never writes (`BYTE_STREAM_SPLIT`, unsigned and `TIME` in milliseconds, decimals in other
   forms, a dictionary that is given up in the middle of a chunk); a file marked as of Spark 2.4.8.
 - **Filters**: none, or one to four conjuncts over the columns: comparisons with a value of the
-  pool, `IN`, `IS NULL`, `OR`, `year(d) =`, two columns; none that can raise.
+  pool, `IN`, `IS NULL`, `OR`, `year(d) =`, `year(d) <=>`, `month(d) =`, two columns; none that can
+  raise.
 - **Settings**: ANSI, time zone, rebase mode, v1 or v2, pushdown, page index, `filterFirst`, Spark's
   late reading, case sensitivity, warm-up off, so that a new kernel serves at once.
 

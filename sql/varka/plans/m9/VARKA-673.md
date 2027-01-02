@@ -115,3 +115,19 @@ Java ran.
 
 *Part c, 1 January 2027.* The rows are on `varka-699c-nanos-coverage`. The census claims every entry
 of parts a and b with the regeneration of `coverage.json`, `time_bucket` in part. No Java ran.
+
+*G7's reading at 256 bits, 1 January 2027.* Batch 6's head `4e2032e1326`, run 53084763909, an EPYC 7763:
+`VarkaTimestampNanosFieldsBaselineBenchmark-jdk25-runner-epyc7763-kernels-results.txt`, one run; the
+same name without `-kernels` is the time before. All 50 sections meet the bar. A
+`TIMESTAMP_LTZ(9)` runs at 6.0x to 11.2x the row path under `America/Los_Angeles` and at 4.8x to 5.2x
+under UTC and `+01:00`, where 2x is asked; a `TIMESTAMP_NTZ(9)` at 6.8x to 7.5x. The twins run
+as they did before.
+
+*At 128 bits, the same day.* Head `83c6127cf85`, run 53084791833, one run:
+`VarkaTimestampNanosFieldsBaselineBenchmark-jdk25-runner-epyc7763-kernels-128bit-results.txt`. The
+long division still had its mask there. The date fields run at 1.4x to 3.5x the row path over a
+`TIMESTAMP_LTZ(9)`. Slower than it are `extract(SECOND)` of both types, which now declines
+(`VARKA-699.md` 5.14), and `extract(HOUR)` under `+01:00`, 83.8 against 108.4 ns a row and with nulls
+81.6 against 120.1. The microsecond twin `hour(ntz)` loses too, 61.8 against 67.8 and with nulls
+61.0 against 74.4. Since then `HALF_FIRST` and row 879 have changed the clock fields, so a run with
+them is owed.

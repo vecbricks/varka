@@ -53,6 +53,19 @@ final class VarkaZoneLowering {
   private VarkaZoneLowering() {
   }
 
+  /** What a group pays for a local time it loads: one vector operation. */
+  static final int LOAD_WEIGHT = 1;
+
+  /**
+   * Whether a local time that several loop methods read is kept in the scratch ({@link
+   * Analysis#storedLocals}): under the option, with a zone's table, where the methods are split by
+   * the byte budget, as for a calendar prefix. Steps are as cheap to take again.
+   */
+  static boolean storesLocals(VarkaEmitOptions options) {
+    return options.materializeZoneLocal() && options.methodByteBudget() > 0
+        && VarkaZoneLadder.emitted(options) == ZoneForm.TABLE;
+  }
+
   /** Whether the steps of a zone node are written with no mask ({@link #emitSign}). */
   private static boolean noMask(VarkaEmitOptions options) {
     return !options.zoneStepMask();
@@ -157,10 +170,23 @@ final class VarkaZoneLowering {
 
   /**
    * {@code ToLocal} by its zone's table ({@link VarkaZoneTable}): each lane takes the offset before
-   * or after its bucket's change.
+   * or after its bucket's change. One of {@link Analysis#storedLocals} is stored where the first
+   * group has computed it, and loaded in every later group, which then visits the operand for its
+   * validity word alone ({@link Slots#visitsLoadedDate}).
    */
   private static void emitToLocalTable(CodeBuilder cb, ToLocal n, boolean dense,
       Analysis analysis, Slots s, Set<VarkaVectorIR> computed) {
+    Analysis.StoredLocal stored = analysis.storedLocals.get(n);
+    if (Slots.loadsLocal(analysis, s.group, n)) {
+      if (Slots.visitsLoadedDate(dense, s, n.instant())) {
+        emitValue(cb, n.instant(), dense, analysis, s, computed);
+        cb.pop();
+      }
+      line(cb, analysis, n);
+      emitLocalLoad(cb, analysis.planeOf(stored), analysis, s);
+      analysis.reach(VarkaEmitMechanism.LOCAL_LOADED);
+      return;
+    }
     int instant = vectorLocals(s, n)[0];
     emitValue(cb, n.instant(), dense, analysis, s, computed);
     line(cb, analysis, n);
@@ -168,6 +194,43 @@ final class VarkaZoneLowering {
     emitBucketOffset(cb, n, table, instant, analysis, s);
     cb.aload(instant);
     cb.invokevirtual(LONG_VECTOR, "add", Lane.LONG.lanewiseVV);
+    if (stored != null && s.storedLocals.add(n)) {
+      emitLocalStore(cb, analysis.planeOf(stored), analysis, s);
+      analysis.reach(VarkaEmitMechanism.LOCAL_STORED);
+    }
+  }
+
+  /**
+   * {@code [local] -> [local]}: stores the lane group's local times to {@code plane} of the
+   * scratch, in the epilogue only its rows, as a partial group's other lanes lie past the plane.
+   */
+  private static void emitLocalStore(CodeBuilder cb, int plane, Analysis analysis, Slots s) {
+    cb.dup();
+    cb.aload(s.scratchSeg);
+    VarkaChronoLowering.emitScratchOffset(cb, s, plane);
+    cb.getstatic(BYTE_ORDER, "LITTLE_ENDIAN", BYTE_ORDER);
+    if (s.epilogue) {
+      cb.aload(s.epilogueMask());
+      emitMaskToLane(cb, Lane.LONG, analysis);
+      cb.invokevirtual(LONG_VECTOR, "intoMemorySegment", Lane.LONG.intoMemorySegmentMasked);
+    } else {
+      cb.invokevirtual(LONG_VECTOR, "intoMemorySegment", Lane.LONG.intoMemorySegmentDense);
+    }
+  }
+
+  /** {@code [] -> [local]}: loads what {@link #emitLocalStore} stored for these rows. */
+  private static void emitLocalLoad(CodeBuilder cb, int plane, Analysis analysis, Slots s) {
+    cb.aload(s.species(Lane.LONG));
+    cb.aload(s.scratchSeg);
+    VarkaChronoLowering.emitScratchOffset(cb, s, plane);
+    cb.getstatic(BYTE_ORDER, "LITTLE_ENDIAN", BYTE_ORDER);
+    if (s.epilogue) {
+      cb.aload(s.epilogueMask());
+      emitMaskToLane(cb, Lane.LONG, analysis);
+      cb.invokestatic(LONG_VECTOR, "fromMemorySegment", Lane.LONG.fromMemorySegmentMasked);
+    } else {
+      cb.invokestatic(LONG_VECTOR, "fromMemorySegment", Lane.LONG.fromMemorySegmentDense);
+    }
   }
 
   /**

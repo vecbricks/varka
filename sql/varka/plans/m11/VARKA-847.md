@@ -148,6 +148,11 @@ each into a `LaneRange` and takes `meet`.
   3.3, which looks through the whole tree. Here it is one flag on the `CIVIL`'s class, "the split is
   exact", and row 834's `VarkaNodes.civilOf(t, row)` finds the `CIVIL` for each kind; a
   `SHIFTED_DATE` hands the flag to its parts.
+- A `NARROW_LANE`: the range of its child's class where that fits an int, else every int. Cutting
+  off the upper word leaves such a value as it is. So `hour(t)` of a `TIME` is 0 to 23: it is a
+  narrowed division of a column with a known range (`VarkaTimeCompiler.hourOf`). The shared switch
+  answers `Unknown` here but for a `BitCount` (`VarkaRangeAnalysis.java:387`), and stays so: the
+  compilers ask it too, and today's kernels would move. (Added on 1 January 2027, 20 lines.)
 - A day shift by a column: the sum of two ranges, through `LaneRange.of`. If it can leave int32, it
   is every int, which is true without any guard.
 - A floating lane: no range.
@@ -246,16 +251,55 @@ them, as a fourth array of `VarkaFacts`.
 
 **The count that 2.7 leaves open**: 847c runs the three patterns `(x + a) - x`, `x - (x + a)` and
 `(x + a) - (x + b)` over K4 with `Matcher.search` and prints the number. If it is 0, nothing
-follows. If not, a row is filed with the query's name; no rule is added here.
+follows. If not, a row is filed with the query's name; no rule is added for them here.
+
+**847c has one rule, `drop-idle-bound`** (added on 1 January 2027, from DuckDB's
+`propagate_between.cpp:32-67`): of two bounds on one value the one that always holds goes, as in
+`hour(t) >= 0 AND hour(t) < 12`.
+
+| left | right | condition |
+| :--- | :--- | :--- |
+| `And(Compare(p, x, a), Compare(q, x, b))` | `Compare(q, x, b)` | `p` holds at both ends of `range(x)` |
+| the same, the idle one second | `Compare(p, x, a)` | `q` holds at both ends |
+
+`p` and `q` are `<`, `<=`, `>` or `>=`, `a` and `b` literals (`v.literal`), the lane int or long.
+
+- **Nulls**: both compares are null exactly where `x` is, so the AND is too, and so is the one that
+  stays. This is why `a` must be a literal: with a bound that can be null the rule is false, `x` 1,
+  `a` null, `b` 5. That is the rule's planted neighbour, checks 3 and 4 `expect sat`: a bound that
+  is no literal may also decline, and then only the left side does.
+- **Errors under ANSI**: a compare cannot decline, and `x` stands on both sides.
+- **Ends**: a class's range holds the lane's value, so a wrapped `x` has every int and the rule does
+  not fire. `p` rises or falls with `x`, so holding at both ends is holding between them. An empty
+  range gives no answer (3.1). The draws have the literal and its two neighbours (`VARKA-838.md` 5).
+- **What has a range**: `hour(t)` by 3.3. A field of a date has one that is as wide below zero as
+  above (`VarkaRangeAnalysis`, `field`: a month is -12 to 12). So `month(d) <= 12` is idle for the
+  rule and `month(d) >= 1` is not.
+- **Time zones**: none is read.
+- **Proof**: generated into `rules_int.smt2` with `ranged x`. Tried under both solvers
+  (`VARKA-838.md` 5): checks 3, 4 and 5 `unsat`; the neighbour as above. Asked at one end alone the
+  rule has check 5 `sat`.
+- **Key**: both patterns are tried on the same AND, so the values of both literals count as read,
+  and the slots behind the range. Another value of either runs the graph again.
+- **Kept** if it fires in a shape of K1, K3 or K4. Spark removes such a bound itself only where both
+  are literals on one side, `x > 5 AND x > 6`, and not by the range of `x`. The right side is a part
+  of the left one, so at 256 and 128 bits a kernel only loses a compare; the gate is past by then,
+  and the kernels that change are timed as section 6 says.
+
+**Not a rule: a comparison that two ranges decide, as TRUE or FALSE.** It is right only where no
+operand can be null. `nulls` is 0 only for what reads no column, and Spark has folded that already.
+For the rest the answer is "TRUE, or null where `x` is", which needs a null test and a mask in place
+of one compare.
 
 ### 3.6 What is deliberately unchanged
 
-The rules, their proofs, the emitter, the compilers but for the one call in `VarkaTimeCompiler`. The
-emitter goes on asking its own range analysis over the rows it is given.
+The rules of rows 838 to 840, their proofs, the emitter, the compilers but for the one call in
+`VarkaTimeCompiler`. The emitter goes on asking its own range analysis over the rows it is given.
 
 ### 3.7 Registered op counts
 
-None by itself. Kernels change where a sharper range lets a rule of row 839 fire.
+None by itself. Kernels change where a sharper range lets a rule of row 839 or `drop-idle-bound`
+fire.
 
 ## 4. Files
 
@@ -271,6 +315,8 @@ Main files are under `sql/catalyst/src/main/java/.../codegen/varka`, unless a mo
 | `VarkaGraphKernels.java`, `VarkaSizeAdmission.java`; core's `VarkaEvaluatorBase.java` | b | 3.4 |
 | `codegen/CompiledVarkaProjection.java`, `DeclineSink.java`, `VarkaTimeCompiler.java` | b | 3.4 |
 | `VarkaPrices.java` (new), `VarkaExtraction.java`, `VarkaKernelCost.java` | c | 3.5 |
+| `VarkaRules.java`, `rules_int.smt2`, `rules_planted.smt2` | c | `drop-idle-bound` |
+| `VarkaRulesSuite.java` (test) | c | its list of expected `sat` gets the false rule of 3.5 |
 | `VarkaFactsSuite.java`, `VarkaFactCheck.java` (tests, new) | b, c | |
 | `VarkaVariantChecks.java`, `VarkaGraphCorporaSuite.java` (tests) | b | they call the check |
 | `rewrite_exceptions.tsv` of row 839 | b | lines that go |
@@ -279,7 +325,7 @@ Hand-kept lists: `LICENSE` and `LICENSE-binary`, section "MIT License", get `Fac
 jegg's `Analysis`); `LICENSE` alone gets `EGraphFactsSuite.java`, by the table of `VARKA-836.md` 4.
 `dev/varka_errorprone.sh` lists the package by `*.java`. `new CompiledVarkaProjection(` stands in
 `VarkaExpressionCompiler`, `VarkaExpressionCompilerSuite`, `VarkaEmitterBoolSuite` and
-`VarkaCoverageHarnessSuite`; each gets the new list. No option, no node kind, no proof file. The
+`VarkaCoverageHarnessSuite`; each gets the new list. No option, no node kind, no new proof file. The
 generated files that hold kernels are regenerated by `dev/varka_regen_generated.sh --all`.
 
 ## 5. Tests, and what each is for
@@ -322,11 +368,16 @@ jegg's `ConstantFoldTest` and the tests of pruning need `modify` and are not tak
   conditions read nothing: three values of `k`, one run of the graph. With masks that hold all slots
   it fails. And **"a literal behind a fact is"**: `(x + k) + y` checked, `x` and `y` guarded: 30 and
   2,000,000,000 as `k` give two runs and two kernels, of which the second keeps its check.
-- (b) **"the division under a TIME's hour gives 0 to 23"**, from the column's range alone; with the
-  list of 3.4 empty it is not known.
+- (b) **"the hour of a TIME is 0 to 23"**, the division and the narrowed value both, from the
+  column's range alone; with the list of 3.4 empty neither is known. A narrowed sum of two wide
+  longs has every int.
 - (c) **"a null is known somewhere"**: over K1 and K3 some class has a known `nulls` with one
   input, some with none, some is not known; each count over 0.
 - (c) **"a sum of literals costs nothing"**, if 3.5 has the case.
+- (c) **"a bound that always holds goes"**: the graph of `hour(t) >= 0 AND hour(t) < 12` has a form
+  with one compare, and the kernel gives the condition as an output, null for a null `t`. With `>=
+  1` it has none; nor with a column as the bound; nor for `a + b >= -2147483647 AND a + b < 5`,
+  where the sum wraps. *Planted*: the rule asked at the lower end alone must fail `VarkaRulesSuite`.
 
 `VarkaRulesSuite` and `VarkaRewritesSuite` stay green; the second loses those lines of
 `rewrite_exceptions.tsv` that were there for the sum over a day node. The lines about a column's
@@ -351,6 +402,8 @@ kernels of K2 and K4 among them are timed with the gate's harness, `-Dvarka.egra
 1. Under 2% of K1 and none of K3 get another kernel by 847b. Its use comes with row 849.
 2. The graph's part of the compile gets 10% to 30% longer.
 3. The count of 3.5 is 0.
+4. *Added on 1 January 2027.* `drop-idle-bound` fires in no row of K3 and in under 1% of K1. So K4
+   decides whether it stays.
 
 ## 7. Risks
 
@@ -366,8 +419,8 @@ kernels of K2 and K4 among them are timed with the gate's harness, `-Dvarka.egra
 | part | what | counted lines | waits for | beside |
 | :--- | :--- | ---: | :--- | :--- |
 | 847a | a graph that keeps facts | about 330 | 846b, a yes | 850a |
-| 847b | ranges on classes, held to real values | about 830 | 847a | 850a |
-| 847c | what a class reads, its nulls, and the cost | about 420 | 847b | 849b |
+| 847b | ranges on classes, held to real values | about 850 | 847a | 850a |
+| 847c | what a class reads, its nulls, the cost; an idle bound | about 530 | 847b | 849b |
 
 `PLAN.md` guessed three parts too, the third for the offset (2.7). Here the third is the hook, which
 is green by itself and would take 847b past 1,000 lines.
@@ -393,8 +446,8 @@ section 9.
 
 - **Title:** `[VARKA-847] Let equal forms sharpen each other's range`
 - **Branch:** `varka-847b-ranges`, from master after 847a merged. **Builder:** Opus-class.
-- **Size:** `LaneRange` 70, `VarkaFacts` 190, analysis and context 90, columns and
-  callers 110, suites 310, lists, plan and row 60.
+- **Size:** `LaneRange` 70, `VarkaFacts` 200, analysis and context 90, columns and
+  callers 110, suites 320, lists, plan and row 60.
 
 **B0.** Structure (any other answer: stop and report):
 
@@ -415,7 +468,7 @@ section 9.
 
 - **Title:** `[VARKA-847] Know what a value reads and when it is null`
 - **Branch:** `varka-847c-reads-nulls`, from master after 847b merged. **Builder:** Opus-class.
-- **Size:** masks 110, prices 60, check 80, suites 120, plan and row 50.
+- **Size:** masks 110, prices 60, check 80, rule and its proof 60, suites 170, plan and row 50.
 
 **B0.**
 
@@ -424,8 +477,9 @@ section 9.
 2. Section 9 of `VARKA-840.md` says whether `gather-add` was kept: this decides 3.5's case.
 3. `git grep -n 'Prices' -- '*VarkaExtraction.java'` shows the one place where the lambda is made.
 
-Steps: the masks and their check, the planted fault first; `VarkaPrices`; the count over K4;
-regenerate if the price changed; section 9 with the counts and the predictions scored.
+Steps: the masks and their check, the planted fault first; `VarkaPrices`; `drop-idle-bound`, its
+proof first, then its count by corpus; the count over K4; regenerate; section 9 with the counts and
+the predictions scored.
 
 ## 9. Outcome
 

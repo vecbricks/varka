@@ -317,3 +317,50 @@ stack depths was run, which `measurements.md` asks for before a default is set a
 kernel there can sit 1.3 to 1.7 times its median at some depths. The gain with nulls is past that
 band and the one with no nulls is inside it, resting on two JVMs whose three arms all agree. The
 loop over live rows inside the form by words still has one pair, and two pairs there are not tried.
+
+### 9.8 The 7763 at 128 bits again, and the first Arm run, 1 January 2027
+
+Two of the runs 9.7 asks for. The files are in `sql/catalyst/benchmarks/`:
+`VarkaLongRangeBenchmark-jdk25-runner-epyc7763-128bit-811-3-results.txt` (run 53116813335) and
+`VarkaLongRangeBenchmark-jdk25-runner-arm-results.txt` (run 53116185664, a Neoverse N2). Nanoseconds
+a row, one over the rate:
+
+| column | arm | EPYC 7763, 128 bits | Neoverse N2 |
+| :--- | :--- | ---: | ---: |
+| no nulls | one pair | 0.78 | 0.30, its default |
+| | two pairs | 0.40, its default | 0.22 |
+| one in ten null, 64 columns | no mask | 2.05 | 1.85, its default |
+| | by words | 0.73, its default | 0.84 |
+| one in a thousand null, 64 columns | no mask | 2.05 | 1.86, its default |
+| | by words | 0.66, its default | 0.36 |
+
+- **At 128 bits on x86 the choice of 9.2 stands** over the loops as they are now: two pairs 1.95
+  times faster, words 2.79 and 3.09 times. By words is the fastest arm in each of the new tables of
+  64 columns.
+- **On Arm the defaults are not the fastest forms.** Two pairs are 1.37 times faster than the
+  default, and by words 2.21 and 5.14 times. 6.2 keeps a host that is not x86 as it is until it is
+  measured, and asks a second run only of a gain under 15%. So by that rule Arm takes two pairs with
+  no nulls and the words with nulls, from 64 rows up as on x86. At 100 rows two pairs are level
+  there, and the words 1.41 times faster. 9.9 makes that change.
+
+### 9.9 The 7763 at 256 bits again, and the Arm forms, 1 January 2027
+
+*256 bits.* Run 53116800479, `VarkaLongRangeBenchmark-jdk25-runner-epyc7763-811-3-results.txt`, over
+the loops as they are now. The choice of 9.2 stands: with no nulls two pairs run at 4705.3 million
+rows a second against 3213.8 for one pair, 1.46 times; by words 2617.3 against 969.7 for no mask with
+one row in ten null, 2.70 times, and 2817.8 against 966.9 with one in a thousand, 2.91 times. By words
+is the fastest arm in each of the new tables of 64 columns. At 100 rows with no nulls one pair is 1.22
+times faster than two; the default keeps two pairs from 64 rows, as 9.2 has it.
+
+*Arm.* Built on `varka-670e-small-debts`. `LongRangeOps.defaultDense` and `defaultNulls` read the
+host's `os.arch` and take `TWO_PAIRS` and `WORDS` on `aarch64` at two long lanes, where 9.8 measured
+them on a Neoverse N2. A longer vector, as an SVE host of 256 bits has, and every other architecture
+keep one pair and no mask: nothing has timed them there. Under 64 rows nothing changes. No new code
+runs on Arm: both forms are those the suites hold to the scalar loop there already.
+
+**Left:**
+
+- Arm with the new defaults: `benchmark.yml` with `class=*.VarkaLongRangeBenchmark` and
+  `runner=ubuntu-24.04-arm`. It confirms the choice where the entry itself, "LongRangeOps.leastAndGreatest",
+  reads as two pairs and as the words do, and its note names `TWO_PAIRS` and `WORDS`.
+- An AVX-512 run, for the one pair and the words that 512 bits has by the laptop alone.
