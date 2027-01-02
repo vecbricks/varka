@@ -330,8 +330,8 @@ A form is *fused* where the compiler fuses it at emit level 2, the level an x86 
 | `ShortType` (`short`) | SHORT, INT | 81 | 70 | 0 | semantics 11 | 0 | 79 |
 | `IntegerType` (`int`) | INT | 100 | 89 | 0 | semantics 11 | 0 | 198 |
 | `LongType` (`bigint`) | LONG | 91 | 74 | 8 | plumbing 1, semantics 8 | 0 | 142 |
-| `FloatType` (`float`) | FLOAT | 65 | 51 | 3 | plumbing 1, semantics 10 | 0 | 82 |
-| `DoubleType` (`double`) | DOUBLE | 101 | 87 | 3 | semantics 11 | 0 | 138 |
+| `FloatType` (`float`) | FLOAT | 65 | 50 | 3 | plumbing 1, semantics 11 | 0 | 81 |
+| `DoubleType` (`double`) | DOUBLE | 101 | 86 | 3 | semantics 12 | 0 | 137 |
 | `DecimalType` (`dec`) | LONG, words per value: 1 to precision 18, 2 to precision 38 | 72 | 30 | 23 | plumbing 1, semantics 18 | 3 | 250: 115 to precision 18, 135 at precision 19 to 38 |
 | `DateType` (`date`) | INT | 66 | 57 | 1 | semantics 8 | 0 | 133 |
 | `TimestampNTZType` (`ntz`) | LONG | 63 | 63 | 0 |  | 0 | 98 |
@@ -352,7 +352,7 @@ One row per section of Spark's function registry, and per family of the operator
 | predicate | 16 | 15 | 16 | 1 | bool, dec, ntz_ns, ltz_ns | 329, 341, 348, 359, 497, 656, 699 |
 | math | 62 | 44 | 59 | 9 | bool, byte, short, int, bigint, float, double, dec, time, ym, dt | 30, 95, 103, 104, 329, 330, 341, 342, 344, 346, 348, 349, 351, 359, 361, 362, 363, 577, 656, 699 |
 | bitwise | 13 | 13 | 13 | 0 |  |  |
-| datetime | 58 | 45 | 55 | 1 | byte, short, int, bigint, dec, ltz, ntz_ns, ltz_ns | 103, 339, 340, 343, 351, 664, 667, 668, 670, 673, 675 |
+| datetime | 58 | 45 | 54 | 1 | byte, short, int, bigint, float, double, dec, ltz, ntz_ns, ltz_ns | 103, 339, 340, 351, 664, 667, 668, 670, 673, 675, 911 |
 | hash | 2 | 0 | 2 | 2 | dec | 337, 359, 368, 667, 699 |
 | conversion | 12 | 2 | 12 | 10 | bool, bigint, float, double, dec, date, time, dt, ltz | 28, 332, 338, 343, 350, 364, 365, 366, 368, 669, 674 |
 | misc | 2 | 2 | 2 | 0 |  |  |
@@ -511,7 +511,8 @@ and goes on as it does for a `TIMESTAMP_NTZ`:
 
 * Under UTC, in any spelling, the local time is the instant, and the kernel is the
   `TIMESTAMP_NTZ` one.
-* Under a fixed offset, such as `+01:00` or `Etc/GMT+5`, it is one sum.
+* Under a fixed offset, such as `+01:00` or `Etc/GMT+5`, it is one sum. `hour`, `minute` and
+  `second` read it up to whole days, so that no instant is too near an end of a long.
 * In a zone whose offset changes, such as `America/Los_Angeles`, the offsets come with each batch.
   Before the kernel runs, one pass over the column finds the least and the greatest instant, and the
   offset at the first of them and the changes up to the second are handed to the kernel. The kernel's
@@ -612,7 +613,8 @@ What goes to the row engine:
   have had years with more. A batch that holds a change and spans more than a long of microseconds,
   about 292,000 years, goes there too, and a batch with an instant within 18 hours of the ends of
   the range of a long, or a local time within 36. All are counted under `batch-args`, and the last
-  two under `value-range` where the offset is fixed. For `convert_timezone` the limits of 18 and of
+  two under `value-range` where the offset is fixed; `hour`, `minute` and `second` fuse there for
+  every instant. For `convert_timezone` the limits of 18 and of
   36 hours both hold, the first for the instant between its two zones.
 * A batch with a local date before 1 March -12799 or after 15 August 33134, for `year(ts)` to
   `weekofyear(ts)`, `last_day(ts)`, `add_months(ts, n)`, `trunc(ts, fmt)` by a month or more and a
@@ -624,12 +626,13 @@ What goes to the row engine:
 * On a host whose 64-bit vectors have two lanes, an expression of more than 16 steps in a row that
   computes on dates and on timestamps; with wider vectors, one of more than 32. `EXPLAIN` says that
   it exceeds the fused budget. Between the two limits are `timestampdiff` by months, quarters or
-  years inside another expression, such as a comparison in a `WHERE`, or over a `DATE`; a field or
-  the date of `ts` plus or minus an interval column or months; a field or the date of `date_trunc`,
-  and `date_trunc` of a `DATE` column to `MINUTE`, `HOUR` or longer than `DAY`; `minute` and `second`
-  of `make_timestamp`; a field or the date of `time_bucket` by whole days; and `time_bucket` by a
-  year-month width. In a zone of one
-  offset, UTC above all, some of them take fewer steps and fuse at two lanes too.
+  years inside another expression, such as a comparison in a `WHERE`, or over a `DATE`; the date of
+  `ts` plus or minus an interval column or months, and a field of that date; `hour`, `minute` and
+  `second` of `ts` plus or minus months, inside another expression or under an offset such as
+  `+01:00`; a field or the date of `date_trunc`, and `date_trunc` of a `DATE` column to `MINUTE`,
+  `HOUR` or longer than `DAY`; a field or the date of `time_bucket` by whole days; and `time_bucket`
+  by a year-month width. In a zone of one offset, UTC above all, some of them take fewer steps and
+  fuse at two lanes too.
 * `from_utc_timestamp`, `to_utc_timestamp` and `convert_timezone` whose time zone is a column. An id
   that names no zone goes there too, and raises Spark's error.
 * `date_trunc` whose unit is a column, and one whose unit is null or names none, which is null in
@@ -643,8 +646,8 @@ What goes to the row engine:
   doubles may have, at every vector width. In a session time zone of UTC, and with `roundOff`
   false, it has few enough and fuses, but not on an x86 host whose 64-bit vectors have two lanes,
   without AVX512DQ. A `roundOff` that is a column or null goes there too.
-* The cast to `TIMESTAMP` of a `DECIMAL` of 35 digits or more, for which Spark itself has two answers:
-  its interpreter rounds the seconds times a million to 34 digits, and its generated code does not.
+* The cast to `TIMESTAMP` of a `DECIMAL` of 35 digits or more.
+* `time_from_seconds` of a `FLOAT` or `DOUBLE`, whose shortest decimal Spark rounds to a microsecond.
 * A batch of `time_bucket` by a year-month width with a bucket more than about 2047 years from the
   origin.
 * `time_bucket` of a `TIMESTAMP`, in a zone whose offset changes, by a day and a part of one, such
@@ -659,9 +662,7 @@ What goes to the row engine:
   64-bit vectors have two lanes: their kernels would be no faster there. Without AVX512DQ such a
   host leaves `date_trunc` from `MILLISECOND` to `HOUR` to the row engine in every zone.
 * `extract(SECOND ...)` of a `TIMESTAMP` or a `TIMESTAMP_NTZ`, on an x86 host whose 64-bit vectors
-  have two lanes, without AVX512DQ, in every zone. `hour`, `minute` and `second` fuse there, but
-  for `minute` and `second` of a `TIMESTAMP` in a zone of one offset other than zero, such as
-  `+01:00`. Where a 64-bit vector has one lane, those two are the row engine's in every zone.
+  have two lanes, without AVX512DQ, in every zone. `hour`, `minute` and `second` fuse there.
 * A field in a zone whose rules Varka's own copy of them does not reproduce. No zone of the JDK's
   data is one.
 
@@ -2486,7 +2487,7 @@ The *Switches* column names the family switches that keep the row off Varka, eac
 | `CAST(d9s4 AS INTERVAL MONTH)` | `decimalCast` |  | the months half away from zero: half of 10^4 added with the sign and one division, then narrowed to the int | not emitted: a DECIMAL operand of a projection entry, on an x86 host whose 64-bit species have two lanes or fewer: C2 lowers no mask or two-vector rearrange there, so the decimal slots' load and check, and a lane pair's compares, would run the Vector API's Java fallback, slower than the row engine (VARKA-597) |
 | `CAST(d18 AS TIMESTAMP)` | `decimalCast` |  | the seconds in microseconds: the unscaled value times 10^4, whose low 64 bits are Spark's answer past a long too | not emitted: a DECIMAL operand of a projection entry, on an x86 host whose 64-bit species have two lanes or fewer: C2 lowers no mask or two-vector rearrange there, so the decimal slots' load and check, and a lane pair's compares, would run the Vector API's Java fallback, slower than the row engine (VARKA-597) |
 | `CAST(d16s9 AS TIMESTAMP)` | `decimalCast` |  | past six digits of scale the quotient by 10^3, truncated | not emitted: a DECIMAL operand of a projection entry, on an x86 host whose 64-bit species have two lanes or fewer: C2 lowers no mask or two-vector rearrange there, so the decimal slots' load and check, and a lane pair's compares, would run the Vector API's Java fallback, slower than the row engine (VARKA-597) |
-| `CAST(d20 AS TIMESTAMP)` | `decimalCast` |  | the low word alone times 10^4, for a decimal of up to 34 digits; Spark's two paths differ past that | not emitted: a DECIMAL operand of a projection entry, on an x86 host whose 64-bit species have two lanes or fewer: C2 lowers no mask or two-vector rearrange there, so the decimal slots' load and check, and a lane pair's compares, would run the Vector API's Java fallback, slower than the row engine (VARKA-597) |
+| `CAST(d20 AS TIMESTAMP)` | `decimalCast` |  | the low word alone times 10^4, for a decimal of up to 34 digits; a wider one declines | not emitted: a DECIMAL operand of a projection entry, on an x86 host whose 64-bit species have two lanes or fewer: C2 lowers no mask or two-vector rearrange there, so the decimal slots' load and check, and a lane pair's compares, would run the Vector API's Java fallback, slower than the row engine (VARKA-597) |
 | `CAST(d19s8 AS TIMESTAMP)` | `decimalCast` |  | the low word of the two words' quotient by 10^2, truncated; past the chain cap where a long vector has two lanes | not emitted: a DECIMAL operand of a projection entry, on an x86 host whose 64-bit species have two lanes or fewer: C2 lowers no mask or two-vector rearrange there, so the decimal slots' load and check, and a lane pair's compares, would run the Vector API's Java fallback, slower than the row engine (VARKA-597) |
 | `CAST(ts AS DECIMAL(20, 2))` | `decimalCast` | `abs(CAST(ts AS DECIMAL(20, 6))) < 72057594037.922936` | the microseconds rounded half up by four digits, as a pair; only the division's guard declines a batch, past the year 4253 | not emitted: a DECIMAL operand of a projection entry, on an x86 host whose 64-bit species have two lanes or fewer: C2 lowers no mask or two-vector rearrange there, so the decimal slots' load and check, and a lane pair's compares, would run the Vector API's Java fallback, slower than the row engine (VARKA-597) |
 | `CAST(ts AS DECIMAL(20, 8))` | `decimalCast` | `abs(CAST(ts AS DECIMAL(20, 6))) < 1000000000000` | the microseconds behind a bound of 18 digits, then times 100 in two words | not emitted: a DECIMAL operand of a projection entry, on an x86 host whose 64-bit species have two lanes or fewer: C2 lowers no mask or two-vector rearrange there, so the decimal slots' load and check, and a lane pair's compares, would run the Vector API's Java fallback, slower than the row engine (VARKA-597) |
@@ -2524,8 +2525,6 @@ The *Switches* column names the family switches that keep the row off Varka, eac
 | `time_to_micros(t2)` | `time` |  |  | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
 | `time_from_millis(time_to_millis(t2))` | `time` | `time_to_millis(t2) BETWEEN 0 AND 86399999` | the count is guarded to the day's worth of its unit, where the multiply is exact; a count outside declines the batch and the row engine raises Spark's error, as for t + dt - so the count here is one that is inside the day by construction | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
 | `time_from_micros(time_to_micros(t))` | `time` | `time_to_micros(t) BETWEEN 0 AND 86399999999` | the same guard over the microsecond count | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
-| `time_from_seconds(x)` | `time` | `x >= 0.0D AND x < 86400.0D` | the seconds times 10^9 in the double lane, one guard on the product for Spark's three raises, then D2L; declined at an unknown level | not emitted: time_from_seconds over a floating value on an x86 host whose 64-bit species have two lanes or fewer: its range guard on the nanoseconds is double-lane masks, which C2 does not lower there, and over a DOUBLE it read 0.84 and 0.53 times the row path (VARKA-796) |
-| `time_from_seconds(f)` | `time` | `f >= 0.0F AND f < 86400.0F` | the float widened exactly, then the same; declined at an unknown level | not emitted: time_from_seconds over a floating value on an x86 host whose 64-bit species have two lanes or fewer: its range guard on the nanoseconds is double-lane masks, which C2 does not lower there, and over a DOUBLE it read 0.84 and 0.53 times the row path (VARKA-796) |
 | `time_from_millis(l)` | `time` | `l BETWEEN 0 AND 86399999` | a bigint column as the count, under the same guard | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
 | `time_from_micros(l)` | `time` | `l BETWEEN 0 AND 86399999999` | the microsecond form over a bigint column | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
 | `time_from_millis(i)` | `time` | `i BETWEEN 0 AND 86399999` | an int column, widened to the long lane before the guard | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
@@ -2781,9 +2780,9 @@ operands (a row counts once for each type it reads):
 | `byte` | 79 | 0 | 0 | 1 | 0 | 10 | 68 |
 | `date` | 224 | 17 | 0 | 0 | 1 | 0 | 206 |
 | `dec` | 265 | 1 | 52 | 84 | 1 | 0 | 127 |
-| `double` | 154 | 0 | 0 | 1 | 12 | 0 | 141 |
+| `double` | 153 | 0 | 0 | 1 | 12 | 0 | 140 |
 | `dt` | 88 | 2 | 0 | 16 | 0 | 0 | 70 |
-| `float` | 83 | 0 | 0 | 0 | 0 | 0 | 83 |
+| `float` | 82 | 0 | 0 | 0 | 0 | 0 | 82 |
 | `int` | 325 | 14 | 0 | 17 | 6 | 1 | 287 |
 | `ltz` | 125 | 0 | 0 | 5 | 0 | 0 | 120 |
 | `ltz_ns` | 86 | 0 | 0 | 0 | 0 | 0 | 86 |

@@ -668,23 +668,13 @@ public abstract class VarkaEvaluatorBase {
     return zones;
   }
 
-  /**
-   * Writes the programs' tables into {@code longArgs}, one that several programs read once; false
-   * where some zone has none.
-   */
+  /** Writes each program's table into {@code longArgs}; false where some zone has none. */
   private static boolean writeTables(List<VarkaBatchArgs.Program> layout, VarkaZoneData[] zones,
       long[] longArgs) {
-    // Tables lie one after another, so a program that starts before this reads an earlier one's.
-    int written = 0;
     for (int i = 0; i < zones.length; i++) {
-      VarkaBatchArgs.Program program = layout.get(i);
-      if (program.first() < written) {
-        continue;
-      }
-      if (!zones[i].toLocalTable(longArgs, program.first())) {
+      if (!zones[i].toLocalTable(longArgs, layout.get(i).first())) {
         return false;
       }
-      written = program.first() + program.count();
     }
     return true;
   }

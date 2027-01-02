@@ -60,6 +60,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes.Co
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.ColumnRef;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.LiteralSlot;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Cond;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaZoneNodes.ToLocal;
 
 /**
  * Emits a fused vector loop for a {@link VarkaVectorIR} DAG using the Class-File API: a class
@@ -1943,7 +1944,12 @@ public final class VarkaLoopEmitter {
     /** The options a node weighs under: the emission's, with a form it cannot take replaced. */
     private final VarkaEmitOptions weighing;
     private final Set<VarkaVectorIR> nodes;
+    /**
+     * The dates whose prefix the group computes or loads, and, where local times are stored
+     * ({@link Analysis#storedLocals}), the local times it computes: what a later group may load.
+     */
     private final Set<VarkaVectorIR> prefixes;
+    private final boolean storesLocals;
     /**
      * Whether the group is weighed for the scalar strip (VARKA-784): the option is on and the
      * kernel's lane is a 64-bit one. A kernel the strip then declines is over-weighed, never
@@ -1977,6 +1983,7 @@ public final class VarkaLoopEmitter {
       this.options = options;
       this.sharePrefix = sharePrefix;
       this.materialize = materialize;
+      this.storesLocals = VarkaZoneLowering.storesLocals(options);
       this.earlier = earlier;
       this.plan = plan;
       this.lane = plan.drive();
@@ -2084,6 +2091,14 @@ public final class VarkaLoopEmitter {
       }
       if (tally != null) {
         tally.node(node);
+      }
+      if (storesLocals && node instanceof ToLocal) {
+        if (earlier.contains(node)) {
+          // An earlier group stores it, and this one loads it in place of it and its operand.
+          ops += VarkaZoneLowering.LOAD_WEIGHT;
+          return;
+        }
+        prefixes.add(node);
       }
       int weight = weightOf(node, weighing, narrow);
       if (node instanceof VarkaLeafNodes.DecimalWord w && nodes.contains(w.sibling())) {

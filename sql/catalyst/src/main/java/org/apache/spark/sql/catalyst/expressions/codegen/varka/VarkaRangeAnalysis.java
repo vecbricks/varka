@@ -429,6 +429,8 @@ public final class VarkaRangeAnalysis {
       // node over one keeps whatever check it has (VARKA-30).
       case VarkaDivisionNodes.IntDivide n -> VarkaValueRange.UNKNOWN;
       case VarkaDivisionNodes.PairRemainder n -> VarkaValueRange.UNKNOWN;
+      // At most 59, but it is read through a NarrowLane, for which the lattice has no rule.
+      case VarkaDivisionNodes.ClockField n -> VarkaValueRange.UNKNOWN;
       // A count of the 64 bits of the widened value, whatever the operand; answered at the int
       // lane only. The long lane's count is answered where it is narrowed, by the NarrowLane arm
       // above.

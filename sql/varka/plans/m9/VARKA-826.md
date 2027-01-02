@@ -141,8 +141,9 @@ follows the width. Otherwise `MAGIC` stays and the reason is recorded.
 
 ## 9. Outcome
 
-Step 1 is built (#2412, #2554). Of step 2, the runs at 256 and 512 bits are committed (31 December
-2026) and the one at 128 bits is owed. `MAGIC` is still the default at every width.
+Step 1 is built (#2412, #2554). Step 2 is done: two runs at each width (31 December 2026 and 1
+January 2027). **The rule asks for `LOW_PRODUCT` as the default at 128 bits on x86, keeps `MAGIC` at
+512, and waits for the sweep at 256.** The first is built (9.1).
 
 **The files.** The new sections are of commit `73cf9c64fb1`. Of the EPYC 7763 at 256 bits, run
 52580126214 adds its section to `VarkaEmitterParityBenchmark-jdk25-runner-7763-results.txt`, and run
@@ -151,7 +152,10 @@ Step 1 is built (#2412, #2554). Of step 2, the runs at 256 and 512 bits are comm
 and not another repeat. Neither run kept the control of section 6, the `LocalDate` case. Run
 52580125361 is the whole class on an EPYC 9V45 at 512 bits, `-runner-epyc9v45-results.txt`. Runs
 52580125631 and 52580125445 were the ones at 128 bits: both drew another CPU than the 7763 and
-stopped before the benchmark.
+stopped before the benchmark. Of commit `c45a8bb606c` are the two at 128 bits that ran on the 7763,
+53055684292 (`-runner-epyc7763-128bit-results.txt`) and 53055675123
+(`-runner-epyc7763-128bit-2-results.txt`), and the second on a 9V45, 53055695234
+(`-runner-epyc9v45-2-results.txt`), whose other sections are a copy of the first's.
 
 **The readings.** Time a row of `LOW_PRODUCT` against `MAGIC`, without nulls and with one row in
 seven null:
@@ -164,29 +168,48 @@ seven null:
 | `trunc` to a week | -29%, -40% | -43%, -34% | -33%, -30% |
 | `weekofyear` | -1%, -2% | -2%, -2% | -7%, -7% |
 
+The runs of 1 January 2027, the same:
+
+| function | 7763 at 128 bits, 53055684292 | 7763 at 128 bits, 53055675123 | 9V45, 53055695234 |
+|---|---|---|---|
+| `dayofweek` | -30%, -42% | -42%, -42% | -27%, -22% |
+| `weekday` | -32%, -30% | -44%, -30% | -12%, -3% |
+| `next_day` | -34%, -35% | -47%, -38% | -12%, -20% |
+| `trunc` to a week | -33%, -21% | -45%, -36% | -26%, -19% |
+| `weekofyear` | -2%, -2% | -2%, -2% | -7%, -7% |
+
 **The predictions.**
 
 1. Fell on the 7763, by gaining more: 26% to 45% at 256 bits, 11 readings of 16 past the 30%
-   foreseen. 128 bits has no run.
-2. Fell on the 9V45: `dayofweek` and `trunc` gain more than 20%, `weekday` with nulls nothing.
+   foreseen. At 128 bits the gain is 21% to 47%, 14 readings of 16 past the 30%.
+2. Fell on the 9V45: `dayofweek` and `trunc` gain more than 20%, `weekday` with nulls nothing, and
+   3% in the second run.
 3. Holds: `weekofyear` gains 7% at most.
-4. Holds at 256 and 512 bits: no case is slower by 3%.
+4. Holds at every width: no case is slower by 3%.
 
 **The rule.**
 
-- *At 256 bits* both runs meet its numbers. The default waits for the sweep of stack depths (risk 1).
-  Both forms move between the runs. Without nulls `MAGIC` differs by 23% to 31% on the four functions
-  (`dayofweek`: 3533.5 and 2865.6 M rows/s) and `LOW_PRODUCT` by 2%; with nulls `MAGIC` differs by 7%
-  at most and `LOW_PRODUCT` by 18% on `trunc` (5839.5 and 4937.1). The cause is not known: both runs
-  are of one commit, JDK and CPU model, and the stack effect is fixed by those
+- *At 256 bits* both runs meet its numbers. The default waits for the sweep of stack depths (risk
+  1). Both forms move between the runs. Without nulls `MAGIC` differs by 23% to 31% on the four
+  functions (`dayofweek`: 3533.5 and 2865.6 M rows/s) and `LOW_PRODUCT` by 2%; with nulls `MAGIC`
+  differs by 7% at most and `LOW_PRODUCT` by 18% on `trunc` (5839.5 and 4937.1). The cause is not
+  known: both runs are of one commit, JDK and CPU model, and the stack effect is fixed by those
   (`m8/VARKA-715.md` 2). Against the better `MAGIC` run `LOW_PRODUCT` still takes 26% to 29% less
   time without nulls.
-- *At 512 bits* there is one run of the two it asks for, and `weekday` with nulls does not gain 5%.
-- *At 128 bits* nothing is known.
+- *At 512 bits* **`MAGIC` stays**, and that is final: `weekday` with nulls does not gain 5% in
+  either run, 0% and 3%. The other three functions gain 11% or more in both.
+- *At 128 bits* **the rule is met and asks for `LOW_PRODUCT`.** Prediction 4 holds and the least
+  gain of the four functions is 21%. `MAGIC` without nulls moves between the runs by 22% to 27%
+  (`dayofweek`: 1555.5 and 1897.0 M rows/s) and `LOW_PRODUCT` by 1%; against the better `MAGIC` run
+  it still takes 30% to 34% less time there. The rule asks for no sweep at this width.
 
-**Left:** two runs at 128 bits on the 7763, the sweep at 256, a second run at 512, then the default
-by width with what risk 2 lists; and step 4. The repository has no copy or notes of *Hacker's
-Delight*, so the comparison needs the book, and the form is not called new until then.
+**Only x86 is measured.** Arm has 128 bits too, and no run there times `LOW_PRODUCT`. The step's
+mask gave x86 and Arm opposite answers at this width (`VARKA-691.md` 9.3), so `MAGIC` stays on Arm
+until two runs of the section there.
+
+**Left:** a run on Arm; the sweep at 256, then the default there; and step 4. The repository has no
+copy or notes of *Hacker's Delight*, so the comparison needs the book, and the form is not called
+new until then. The command of the runs at 128 bits was:
 
 ```
 run() { gh workflow run benchmark.yml -R vecbricks/varka --ref master -f create-commit=false \
@@ -194,3 +217,42 @@ run() { gh workflow run benchmark.yml -R vecbricks/varka --ref master -f create-
 S="the week functions: two folds and a magic divide vs one fold and a low product (VARKA-826)"
 run -f expected-cpu="AMD EPYC 7763" -f extra-java-options=-XX:MaxVectorSize=16 -f sections="$S"
 ```
+
+### 9.1 The default at 128 bits on x86, built on 1 January 2027
+
+**A session takes the form from its host.** `VarkaEmitOptions.hostFloorMod7` names `LOW_PRODUCT`
+where the host is x86 and its vectors have 128 bits, and nothing elsewhere. `VarkaSessionEmit`
+resolves it on the driver and the plan carries it to the executors, as it does for `zoneStepMask`.
+
+- **The default of the option stays `MAGIC`.** A default that varied by host would make the
+  committed hashes and bytes describe one machine (`VarkaHostIsa`, its class comment). So no hash,
+  byte count, census or coverage row of the defaults moves, and of risk 2's list only the pinned arm
+  below is left.
+- **The width in bits decides, and not the lane count.** A kernel driven at the long lane, such as
+  `dayofweek(ts)`, has half as many lanes. It takes the form too, and no run times it there.
+- **AVX-512 CPUs held to 128 bits take it as well.** The rule speaks of the width, and the seven
+  operations need nothing past SSE4.1 there. Both runs are of an AVX2 CPU.
+- **A form that the options name wins**, so the matrix's `floorMod7=DIV` and `DIGIT_SUM` run on a
+  128-bit host. `MAGIC` cannot be told from the default: a suite that wants it in a session there
+  has no way to ask.
+- **The pinned lanes of a suite do not move it**, nor does `chainCapLongBits`: both are not the
+  host's width.
+- **The weights of `VarkaEmitBudget` stay** those of `MAGIC`, 5 operations more a node. A group of
+  week functions may so be split one output early at 128 bits, and never late.
+- **The 128-bit census** in `docs/sql-varka.md` is of the defaults, so its week rows are `MAGIC`'s.
+  The low product calls no kind of operation that `MAGIC` does not.
+
+| test | the fault it is for |
+| :--- | :--- |
+| `VarkaEvaluatorComponentsSuite`, *a session on x86 at 128 bits takes the low product* | the form at 64, 256 or 512 bits, at an unread width or on Arm; a host's form laid over a named one; the width read from pinned lanes or from the chain cap; a record that loses the form when it is serialized |
+| the same suite, the binding, the planted host and `VarkaHostOptions` | a record or a test helper that disagrees with the session |
+| `VarkaTwoLaneHost128Suite`, `VarkaTwoLaneHost256Suite` | the answer of a real JVM under `-XX:MaxVectorSize=16` and `32`, held to constants |
+| `VarkaEmittedBytesSuite`, the arm `floorMod7=LOW_PRODUCT` | a change of the bytes that such a session runs |
+
+The faults to plant, each of which the first test must catch: drop `host.x86()`; write `<=` for `==`
+in the width; pass the carried `longBits` in place of the host's in `VarkaSessionEmit.of(SQLConf)`;
+and use `withFloorMod7` in `apply`. None was run: nothing here was compiled on the laptop.
+
+**Owed by CI:** `emitted_bytes.json` for the new arm and its description, by
+`dev/varka_regen_generated.sh --all`; the suites above; and the option matrix with `isa=w128`, the
+platform where sessions change.

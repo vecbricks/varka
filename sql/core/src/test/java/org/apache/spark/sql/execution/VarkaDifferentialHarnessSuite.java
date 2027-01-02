@@ -908,8 +908,8 @@ public final class VarkaDifferentialHarnessSuite {
     // follows the same width at a cap of 32, and the driver's width decides for it as well.
     // Catches: an executor that demotes what a wider driver planned, or serves what a 128-bit one
     // left to the row engine. Sharing and the method budget are at their defaults, so that the
-    // depth alone decides.
-    UnaryOperator<VarkaEmitOptions> sized = o -> o.withCse(true)
+    // depth alone decides, and the hour is divisions, which are the deeper of its two forms.
+    UnaryOperator<VarkaEmitOptions> sized = o -> o.withCse(true).withClockTurns(false)
         .withMethodByteBudget(VarkaEmitOptions.DEFAULTS.methodByteBudget());
     Source monthTable = table("ntz", null, "TIMESTAMP_NTZ '2021-01-31 23:59:59.999999'",
         "TIMESTAMP_NTZ '1969-12-31 00:00:00'", "CAST(NULL AS TIMESTAMP_NTZ)",

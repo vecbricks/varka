@@ -32,6 +32,7 @@ import java.util.stream.Collectors;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.ConvertLane;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalNodes.WideMul;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalNodes.WidenDecimal;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.ClockField;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.PairRemainder;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.Builder;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.CheckedIntMultiply;
@@ -502,6 +503,8 @@ public sealed interface VarkaEmitOption
           List.of(2, 4, 8, 16, 32), List.of()),
       new Choice<>("truncDate", Reason.REFERENCE, TruncDateForm.class, TruncDateForm.SUBTRACT,
           VarkaEmitOptions::truncDate, Builder::truncDate),
+      // LOW_PRODUCT is more than a reference: a session on x86 at 128 bits takes it where its
+      // options leave the default (VarkaEmitOptions.hostFloorMod7, VARKA-826).
       new Choice<>("floorMod7", Reason.REFERENCE, FloorMod7.class, FloorMod7.MAGIC,
           VarkaEmitOptions::floorMod7, Builder::floorMod7),
       new Choice<>("division", Reason.MACHINE, Division.class, Division.MAGIC,
@@ -909,6 +912,13 @@ public sealed interface VarkaEmitOption
           CheckedIntMultiply.HALVES, VarkaEmitOptions::checkedIntMultiply,
           Builder::checkedIntMultiply, new ChoiceTag("checkedIntMultiply="),
           Optional.of(IntArith.class)),
+      // A machine choice (VARKA-879): whether a field of a clock is a fraction of a turn or comes
+      // from divisions by constants. Every answer is the same. The compiler reads it where it
+      // builds the field, so neither the general draws nor the steering take it. Its tag keeps the
+      // defaults' rendering empty.
+      new Flag("clockTurns", Reason.MACHINE, true,
+          VarkaEmitOptions::clockTurns, Builder::clockTurns,
+          new FlagTag("clockDivisions", false), Subject.DEFAULTS, Optional.of(ClockField.class)),
       // Intel's sin and cos as ports (VARKA-774): IR nodes in place of the per-lane Math call,
       // Math's bits either way on an x86 JDK 25 whose start-up probe agrees. The compiler reads
       // each where it builds the function's MathUnary. On by default, provisionally (row 774d
@@ -948,6 +958,13 @@ public sealed interface VarkaEmitOption
       new Flag("zoneStepMask", Reason.MACHINE, true,
           VarkaEmitOptions::zoneStepMask, Builder::zoneStepMask,
           new FlagTag("zoneStepNoMask", false), Subject.DEFAULTS,
+          Optional.of(VarkaVectorIR.Zoned.class)),
+      // A machine choice (692): whether a local time that several loop methods read from a table is
+      // stored by the first of them and loaded by the others. The answers are the same. Its two
+      // values differ only in the ladder's last form, zoneForm=TABLE, over two groups or more.
+      new Flag("materializeZoneLocal", Reason.MACHINE, false,
+          VarkaEmitOptions::materializeZoneLocal, Builder::materializeZoneLocal,
+          new FlagTag("materializeZoneLocal", true), Subject.DEFAULTS,
           Optional.of(VarkaVectorIR.Zoned.class)));
 
   /** The option with this name. */

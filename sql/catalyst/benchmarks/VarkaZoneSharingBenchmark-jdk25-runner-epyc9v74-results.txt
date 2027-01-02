@@ -1,0 +1,68 @@
+================================================================================================
+check, settle and warm-up
+================================================================================================
+
+4 longs a vector (256-bit), 4096 rows a batch, 512 depths of each helper, 4 passes
+three fields, STEPS_2, one group: settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=4, loopDense0=4, run=3, runDense=3}
+three fields, STEPS_2, two groups: settled after 8 drives, loops C2 {loopDense0=true, loopDense1=true}, kernel code {epilogueDense0=4, epilogueDense1=4, loopDense0=4, loopDense1=4, runDense=4}
+three fields, STEPS_2, stored: settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=4, loopDense0=4, run=4, runDense=4}
+three fields, STEPS_2, stored: settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=4, loopDense0=4, run=4, runDense=3}
+three fields, STEPS_8, one group: settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=4, loopDense0=4, run=4, runDense=3}
+three fields, STEPS_8, two groups: settled after 8 drives, loops C2 {loopDense0=true, loopDense1=true}, kernel code {epilogueDense0=4, epilogueDense1=4, loopDense0=4, loopDense1=4, run=4, runDense=3}
+three fields, STEPS_8, stored: settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=4, loopDense0=4, run=4, runDense=4}
+three fields, STEPS_8, stored: settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=4, loopDense0=4, run=4, runDense=3}
+three fields, TABLE, one group: settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=4, loopDense0=4, run=4, runDense=4}
+three fields, TABLE, two groups: settled after 8 drives, loops C2 {loopDense0=true, loopDense1=true}, kernel code {epilogueDense0=4, epilogueDense1=4, loopDense0=4, loopDense1=4, run=4, runDense=3}
+three fields, TABLE, stored: settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=4, loopDense0=4, run=4, runDense=4}
+three fields, TABLE, stored: settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=4, loopDense0=4, run=4, runDense=3}
+1 node, ten years: settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=3, loopDense0=4, run=4, runDense=4}
+2 nodes, ten years, one zone: settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=4, loopDense0=4, run=4, runDense=4}
+2 nodes, ten years, a zone each: settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=4, loopDense0=4, run=4, runDense=4}
+4 nodes, ten years, one zone: settled after 8 drives, loops C2 {loopDense0=true, loopDense1=true}, kernel code {epilogueDense0=4, epilogueDense1=4, loopDense0=4, loopDense1=4, run=4, runDense=3}
+4 nodes, ten years, a zone each: settled after 8 drives, loops C2 {loopDense0=true, loopDense1=true}, kernel code {epilogueDense0=4, epilogueDense1=4, loopDense0=4, loopDense1=4, run=4, runDense=4}
+1 node, 1900 to 2100: settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=3, loopDense0=4, run=4, runDense=4}
+2 nodes, 1900 to 2100, one zone: settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=4, loopDense0=4, run=4, runDense=4}
+2 nodes, 1900 to 2100, a zone each: settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=4, loopDense0=4, run=4, runDense=4}
+4 nodes, 1900 to 2100, one zone: settled after 8 drives, loops C2 {loopDense0=true, loopDense1=true}, kernel code {epilogueDense0=4, epilogueDense1=4, loopDense0=4, loopDense1=4, run=4, runDense=4}
+4 nodes, 1900 to 2100, a zone each: settled after 8 drives, loops C2 {loopDense0=true, loopDense1=true}, kernel code {epilogueDense0=4, epilogueDense1=4, loopDense0=4, loopDense1=4, run=4, runDense=3}
+every row of every kernel equals java.time's
+
+================================================================================================
+every arm
+================================================================================================
+
+| arm | median ns/row | least | greatest | slow depths |
+| three fields, STEPS_2, one group | 13.7326 | 13.4857 | 20.3762 | 8 |
+| three fields, STEPS_2, two groups | 17.0519 | 16.8045 | 17.3298 | 0 |
+| three fields, STEPS_2, stored | 16.8020 | 16.5914 | 17.1676 | 0 |
+| three fields, STEPS_8, one group | 15.1839 | 14.9195 | 15.4207 | 0 |
+| three fields, STEPS_8, two groups | 20.2372 | 19.9788 | 20.6048 | 0 |
+| three fields, STEPS_8, stored | 18.4262 | 18.2273 | 18.9758 | 0 |
+| three fields, TABLE, one group | 17.0780 | 16.8964 | 17.2817 | 0 |
+| three fields, TABLE, two groups | 22.5676 | 22.4487 | 22.8894 | 0 |
+| three fields, TABLE, stored | 20.0522 | 19.8348 | 20.2723 | 0 |
+| 1 node, ten years | 1.6928 | 1.6889 | 1.7345 | 0 |
+| 2 nodes, ten years, one zone | 3.3140 | 3.2849 | 3.3338 | 0 |
+| 2 nodes, ten years, a zone each | 3.3665 | 3.3355 | 3.4220 | 0 |
+| 4 nodes, ten years, one zone | 6.6459 | 6.5740 | 6.6801 | 0 |
+| 4 nodes, ten years, a zone each | 6.7780 | 6.6939 | 7.0210 | 0 |
+| 1 node, 1900 to 2100 | 1.7391 | 1.7194 | 1.7660 | 0 |
+| 2 nodes, 1900 to 2100, one zone | 3.4984 | 3.4576 | 3.5580 | 0 |
+| 2 nodes, 1900 to 2100, a zone each | 3.6401 | 3.5895 | 3.7187 | 0 |
+| 4 nodes, 1900 to 2100, one zone | 7.1017 | 7.0099 | 7.4961 | 0 |
+| 4 nodes, 1900 to 2100, a zone each | 9.5845 | 9.4091 | 10.0993 | 0 |
+
+================================================================================================
+the medians' ratios
+================================================================================================
+
+| three fields | two groups over one | stored over two groups |
+| STEPS_2 | 1.242 | 0.985 |
+| STEPS_8 | 1.333 | 0.911 |
+| TABLE | 1.321 | 0.889 |
+| nodes | one zone over a zone each |
+| 2, ten years | 0.984 |
+| 4, ten years | 0.981 |
+| 2, 1900 to 2100 | 0.961 |
+| 4, 1900 to 2100 | 0.741 |
+

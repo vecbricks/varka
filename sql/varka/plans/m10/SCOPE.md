@@ -7224,8 +7224,9 @@ read.
 
 Moving a cast from a column to a literal is right only while the cast keeps the order of the values
 around the literal. Where a clock change breaks that order, Apache Spark's
-`UnwrapCastInBinaryComparison` loses rows or returns extra ones (SPARK-63330; its fix was open on
-26 December 2026). Varka computes its casts row by row and does not depend on this today. It would
+`UnwrapCastInBinaryComparison` lost rows or returned extra ones until SPARK-63330, which this
+repository holds since 1 January 2027: the rule leaves the cast where the zone's clock changes near
+the literal. Varka computes its casts row by row and does not depend on this today. It would
 wherever it moved a range or a comparison through a cast, as item 166 might, and the rule is a
 candidate for item 162's list. State the property once for each cast and prove it, with the zone's
 changes as data for the casts that read a time zone, and give the exact condition where it fails.

@@ -40,7 +40,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDateNodes.{
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalNodes.{
   InterleaveDecimal, PairMul, ScaleDown, WideMul, WidenDecimal}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.{
-  BoundedDivide, ConstDivide, FloatRemainder, IntDivide, PairRemainder}
+  BoundedDivide, ClockField, ConstDivide, FloatRemainder, IntDivide, PairRemainder}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaHashNodes.{
   CanonicalBits, HashStep}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.{
@@ -526,6 +526,7 @@ class VarkaRangeAnalysisSuite extends SparkFunSuite with VarkaTestWatchdog {
         case x: IntNeg => value(x.child(), Kind.INT)
         case x: ConstDivide => value(x.child(), Kind.INT)
         case x: BoundedDivide => value(x.child(), Kind.INT)
+        case x: ClockField => value(x.child(), Kind.INT)
         case x: BitOp => value(x.left(), Kind.INT); value(x.right(), Kind.INT)
         case x: BitCount => value(x.child(), Kind.INT)
         case x: MathUnary => value(x.child(), Kind.INT)
@@ -649,6 +650,7 @@ class VarkaRangeAnalysisSuite extends SparkFunSuite with VarkaTestWatchdog {
       case x: IntNeg => go(x.child(), armed)
       case x: ConstDivide => go(x.child(), armed)
       case x: BoundedDivide => go(x.child(), armed)
+      case x: ClockField => go(x.child(), armed)
       case x: BitOp => go(x.left(), armed) && go(x.right(), armed)
       case x: BitCount => go(x.child(), armed)
       case x: WideMul => go(x.left(), armed) && go(x.right(), armed)

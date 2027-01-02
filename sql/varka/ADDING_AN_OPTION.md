@@ -140,8 +140,9 @@ also do the AVX2 recheck that `sql/varka/.agents/checks.md` describes.
 
 **7. A session setting, only if a session must select the option.** There are two surfaces: the
 emit option, and a `spark.sql.codegen.varka.*` configuration a user sets. Four options have both
-(`useAVX`, `exactRefusalStatus`, `mathUlpContract`, `zoneStepMask`); every other is test-only and
-gets no configuration and no line in `docs/sql-varka.md`. If the option needs one, copy
+(`useAVX`, `exactRefusalStatus`, `mathUlpContract`, `zoneStepMask`). One more, `floorMod7`, a
+session takes from its host, and no configuration sets it. Every other is test-only. These get no
+configuration and no line in `docs/sql-varka.md`. If the option needs one, copy
 `exactRefusalStatus`: the entry in `SQLConf.scala` (with `.withBindingPolicy`, which
 `dev/varka_lint.py` requires) and its accessor, the binding in
 `sql/core/src/main/java/org/apache/spark/sql/execution/VarkaSessionEmit.java`, the text in

@@ -386,6 +386,9 @@ public final class VarkaRangeProofsSuite {
     nothing(PairRemainder.class, "a remainder's word spans its whole lane",
         new PairRemainder(DivKind.REM, Overflow.NULL, FIVE_L, SEVEN_L, SEVEN_L, FIVE_L,
             Word.LOW));
+    nothing(ClockField.class, "a field is read through a narrowing, which has no rule",
+        new ClockField(FIVE_L, VarkaClockTurn.HOUR),
+        new ClockField(L, VarkaClockTurn.SECOND_OF_TIME));
     nothing(BitOp.class, "a mask or a shift moves a value anywhere in the lane",
         new BitOp(BitOpKind.AND, TEN, MINUS_THREE), new BitOp(BitOpKind.USHR, A, B),
         new BitOp(BitOpKind.AND, FIVE_L, SEVEN_L));

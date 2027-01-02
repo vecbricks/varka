@@ -26,6 +26,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.OptionalLong;
 import java.util.Set;
+import java.util.function.Supplier;
 
 import scala.jdk.javaapi.CollectionConverters;
 import scala.util.control.NonFatal;
@@ -67,11 +68,12 @@ import org.apache.spark.sql.catalyst.expressions.UnixMicros;
 import org.apache.spark.sql.catalyst.expressions.UnixMillis;
 import org.apache.spark.sql.catalyst.expressions.UnixSeconds;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.IfElse;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaClockTurn;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes.Compare;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.ConvertLane;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.GuardedRange;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.NarrowLane;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.WidenLane;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.ClockField;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.ConstDivide;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaErrors;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaFamily;
@@ -173,6 +175,11 @@ final class VarkaTimeCompiler {
    * declines.
    */
   static final long BUCKET_WINDOW_MAX_WIDTH = 1L << 51;
+
+  /** Why {@code time_from_seconds} leaves a {@code FLOAT} or {@code DOUBLE} count alone. */
+  static final String FLOATING_SECONDS_REASON = "time_from_seconds over a floating value: Spark "
+      + "rounds the value's shortest decimal to a microsecond, half up (SPARK-61087), which no "
+      + "kernel computes (row 911)";
 
   static final String NULL_BUCKET_REASON = "time_bucket's width or origin folds to null or raises";
 
@@ -503,23 +510,34 @@ final class VarkaTimeCompiler {
   }
 
   /**
+   * The field {@code turn} names of {@code count}, an int: a fraction of a turn, or what
+   * {@code divisions} builds where {@link VarkaEmitOptions#clockTurns} is off.
+   */
+  private static VarkaVectorIR clockField(VarkaClockTurn turn, VarkaVectorIR count,
+      DeclineSink sink, Supplier<VarkaVectorIR> divisions) {
+    return sink.options().clockTurns()
+        ? new NarrowLane(new ClockField(count, turn)) : divisions.get();
+  }
+
+  /**
    * The hour of {@code local}, a local time in microseconds: a {@code TIMESTAMP_NTZ}'s count, or a
    * {@code TIMESTAMP} in the session time zone ({@link VarkaZoneCompiler#toLocal}).
    */
   static VarkaVectorIR hourOfLocal(VarkaVectorIR local, DeclineSink sink) {
-    return hourOf(VarkaNodeCompiler.microsOfDay(local, sink), MICROS_PER_SECOND, ONE_DAY_MICROS);
+    return clockField(VarkaClockTurn.HOUR, local, sink, () ->
+        hourOf(VarkaNodeCompiler.microsOfDay(local, sink), MICROS_PER_SECOND, ONE_DAY_MICROS));
   }
 
   /** The minute of the hour of {@code local}, as {@link #hourOfLocal}. */
   static VarkaVectorIR minuteOfLocal(VarkaVectorIR local, DeclineSink sink) {
-    return minuteOf(
-        VarkaNodeCompiler.microsOfDay(local, sink), MICROS_PER_SECOND, ONE_DAY_MICROS, sink);
+    return clockField(VarkaClockTurn.MINUTE, local, sink, () -> minuteOf(
+        VarkaNodeCompiler.microsOfDay(local, sink), MICROS_PER_SECOND, ONE_DAY_MICROS, sink));
   }
 
   /** The second of the minute of {@code local}, as {@link #hourOfLocal}. */
   static VarkaVectorIR secondOfLocal(VarkaVectorIR local, DeclineSink sink) {
-    return secondOf(
-        VarkaNodeCompiler.microsOfDay(local, sink), MICROS_PER_SECOND, ONE_DAY_MICROS, sink);
+    return clockField(VarkaClockTurn.SECOND, local, sink, () -> secondOf(
+        VarkaNodeCompiler.microsOfDay(local, sink), MICROS_PER_SECOND, ONE_DAY_MICROS, sink));
   }
 
   /**
@@ -548,7 +566,8 @@ final class VarkaTimeCompiler {
    * {@code CAST(time AS <integral>)}: Spark's {@code timeToLong}, the floor division of the
    * nanoseconds of the day by the nanoseconds of a second ({@code Cast.castToByte} and its kin).
    * The count is non-negative, so the truncating division is the floor, and its quotient is the
-   * node {@code second(t)} divides by sixty, so the two share it. The quotient is under 86,400:
+   * node {@code second(t)} divides by sixty where {@link VarkaEmitOptions#clockTurns} is off, and
+   * then the two share it. The quotient is under 86,400:
    * a {@code BIGINT} and an {@code INT} hold every one, and the {@code INT} is a bare narrowing.
    * A {@code SMALLINT} (past 09:06:07) and a {@code TINYINT} (past 00:02:07) do not, so there
    * the quotient is range-guarded first. Spark raises {@code CAST_OVERFLOW} under ANSI and
@@ -883,7 +902,7 @@ final class VarkaTimeCompiler {
    */
   static boolean declinesMinute(DeclineSink sink) {
     return sink.declinesTwoLaneChecks() && conversionsFallBack(sink)
-        && !sink.options().halfFirstAtTwoLanes();
+        && !sink.options().clockTurns() && !sink.options().halfFirstAtTwoLanes();
   }
 
   /**
@@ -1239,6 +1258,7 @@ final class VarkaTimeCompiler {
       // built the way `DateTimeUtils` computes it through `LocalTime` and delivered as an int by
       // a narrowing - at an output root the value stays in the long lane and narrows at the
       // store (`VARKA-102.md` 8.3), and under another node it narrows where it is (VARKA-28).
+      // Under `clockTurns` the minute and the second are one ClockField each instead.
       // Every dividend is nanoseconds of day or a quotient of it, under the type's bound and so
       // under `ConstDivide.EXACT_DIVIDEND_BOUND` structurally, and every result is under 86400,
       // so nothing overflows and nothing is guarded.
@@ -1251,13 +1271,15 @@ final class VarkaTimeCompiler {
       case "getMinutesOfTime" -> {
         if (args.size() == 1) {
           return longOperand(args.get(0), inputs, literals, sink)
-              .map(v -> minuteOf(v, SECOND_OF_NANOS, DAY_OF_NANOS, sink));
+              .map(v -> clockField(VarkaClockTurn.MINUTE_OF_TIME, v, sink,
+                  () -> minuteOf(v, SECOND_OF_NANOS, DAY_OF_NANOS, sink)));
         }
       }
       case "getSecondsOfTime" -> {
         if (args.size() == 1) {
           return longOperand(args.get(0), inputs, literals, sink)
-              .map(v -> secondOf(v, SECOND_OF_NANOS, DAY_OF_NANOS, sink));
+              .map(v -> clockField(VarkaClockTurn.SECOND_OF_TIME, v, sink,
+                  () -> secondOf(v, SECOND_OF_NANOS, DAY_OF_NANOS, sink)));
         }
       }
       // timeAddInterval(t, p, dt, endField, target): addExact(t, multiplyExact(dt, 1000)),
@@ -1287,7 +1309,8 @@ final class VarkaTimeCompiler {
       // unless the result is inside the day - so the count is guarded to the day's worth of its
       // unit, where the product cannot overflow and the result is a TIME, and a count outside
       // declines the batch to the row engine, which raises Spark's error. A count that is not on
-      // the long lane - an int column, a decimal, a double - declines where its leaf does.
+      // the long lane - an int column, a decimal - declines where its leaf does, and a floating
+      // one by name.
       case "timeToMillis" -> {
         if (args.size() == 1) {
           return timeToUnit(
@@ -1303,7 +1326,7 @@ final class VarkaTimeCompiler {
       case "timeFromSeconds" -> {
         if (args.size() == 1) {
           if (VarkaFloatingCompiler.floatingLane(args.get(0).dataType()).isPresent()) {
-            return timeFromFloatingSeconds(args.get(0), inputs, literals, sink);
+            return sink.decline(FLOATING_SECONDS_REASON, args.get(0));
           }
           return timeFromUnits(
               args.get(0), DateTimeConstants.NANOS_PER_SECOND, inputs, literals, sink);
@@ -1617,46 +1640,6 @@ final class VarkaTimeCompiler {
     }
     return longOperand(instant, inputs, literals, sink)
         .map(t -> VarkaNodeCompiler.floorDivUnit(t, microsPerUnit, sink));
-  }
-
-  /**
-   * {@code time_from_seconds} over a {@code FLOAT} or {@code DOUBLE} value (VARKA-343, part
-   * 343b3, {@code VARKA-343.md} A.4.4): Spark's {@code (long) (x * 1e9)}, raising on NaN, on an
-   * infinity and where the nanoseconds leave {@code [0, NANOS_PER_DAY)}, in every mode.
-   * {@code (long) p} is in that range exactly where {@code -1 < p < 8.64e13}, so one floating
-   * guard on the product declines every batch Spark raises on, and the row engine raises on it.
-   * Inside the guard {@code |p| < 2^47}, under the bounded {@code D2L}'s window of {@code 2^51}
-   * as well, so the conversion is exact under every {@code wideConversionForm}; the bounded
-   * form's own guard on its child never declines what this one admits. On a host the session
-   * counts as two-lane ({@link DeclineSink#declinesTwoLaneChecks}) it declines: that guard is
-   * double-lane masks, which C2 does not lower at two 64-bit lanes, and over a {@code DOUBLE} it
-   * read 0.84 and 0.53 times the row path there (VARKA-796). A {@code FLOAT} argument declines
-   * too, since it is widened to the double lane before the same guard, as {@code signum}'s is.
-   */
-  private static Optional<VarkaVectorIR> timeFromFloatingSeconds(
-      Expression seconds,
-      VarkaSlotTable inputs,
-      VarkaSlotTable literals,
-      DeclineSink sink) {
-    if (sink.declinesTwoLaneChecks()) {
-      return sink.decline(VarkaKernelPlan.TWO_LANE_TIME_FROM_SECONDS_REASON, seconds);
-    }
-    Optional<VarkaVectorIR> x = VarkaNodeCompiler.compileNode(seconds, inputs, literals, sink);
-    if (x.isEmpty()) {
-      return x;
-    }
-    VarkaVectorIR s = x.get();
-    if (s.laneType() == LaneType.FLOAT) {
-      s = new ConvertLane(s, LaneType.DOUBLE);
-    } else if (s.laneType() != LaneType.DOUBLE) {
-      return sink.decline("a " + seconds.dataType().simpleString() + " operand on the "
-          + s.laneType() + " lane", seconds);
-    }
-    VarkaVectorIR p = new IntArith(IntOp.MUL, Overflow.WRAP, s,
-        VarkaNodeCompiler.doubleSlot((double) DateTimeConstants.NANOS_PER_SECOND, sink));
-    VarkaVectorIR g = GuardedRange.floating(p, Math.nextUp(-1.0),
-        Math.nextDown((double) DateTimeConstants.NANOS_PER_DAY), Overflow.FAIL);
-    return Optional.of(new ConvertLane(g, LaneType.LONG));
   }
 
   /**

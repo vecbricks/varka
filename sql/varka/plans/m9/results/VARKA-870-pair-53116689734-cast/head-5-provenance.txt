@@ -1,0 +1,12 @@
+benchmark:   org.apache.spark.sql.execution.benchmark.VarkaIntegralCastBaselineBenchmark
+commit:      aec358b79c6
+date:        2027-01-01T10:51:43Z
+jdk:         OpenJDK Runtime Environment Zulu25.38+201-CA (build 25.0.5.1+2-LTS)
+kernel:      7.0.0-1021-aws
+cpu:         Intel(R) Xeon(R) 6975P-C
+vector:      MaxVectorSize=64 UseAVX=3 (the JVM's defaults)
+power:       governor=n/a epp=n/a profile=n/a
+pinned to:   none (numbers are not comparable with a pinned run)
+load at start: 0.71
+canary:      OFF
+wide run:    SPARK_GENERATE_BENCHMARK_FILES=1  build/sbt sql/Test/runMain org.apache.spark.sql.execution.benchmark.VarkaIntegralCastBaselineBenchmark

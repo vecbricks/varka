@@ -54,12 +54,14 @@ import org.apache.spark.sql.types.DataTypes;
  * local time. By default they are one loop method, which computes it once. Two methods, as a lower
  * group budget makes them, compute it twice. The arm "stored" has it computed once and kept: one
  * kernel writes the hour, the minute and the local time, and a second one reads that column for the
- * second. So it prices a store and a load, and one more call a batch.
+ * second. So it prices a store and a load, and one more call a batch. Under the table form the arm
+ * "one stored" is the kernel that does so itself: two methods with {@code materializeZoneLocal} on.
  *
  * <p><b>Several nodes.</b> The local times of one, two and four columns under the table form. In
- * one arm every node names one zone of the kernel, so they may read one table. In the other each
+ * one arm every node names one zone of the kernel, so they could read one table. In the other each
  * names a zone of its own, and all of those are {@code America/Los_Angeles}, so they read copies.
- * A kernel that keeps a copy a node makes the two arms level.
+ * The kernels keep a table for each node, which makes the two arms level: one shared table lost
+ * to copies by more than the rule allows ({@code VARKA-692.md} 9.2).
  *
  * <p>{@code VARKA-692.md} 6.1 has the rules that read the last section. On whatever CPU the run
  * draws at its own width, and at 256 bits:
@@ -134,6 +136,21 @@ public class VarkaZoneSharingBenchmark extends VarkaZoneBenchmarkBase {
     throw requirementFailed("no group budget splits the three fields into two methods");
   }
 
+  /**
+   * The two methods again, the second loading the local time that the first stores. It keeps the
+   * group budget of {@code narrow}, and the three fields must stay two methods under it.
+   */
+  private Drive storing(Fields fields, CompiledVarkaProjection fused, VarkaEmitOptions narrow,
+      int plainCalls, Column times, Arena arena) {
+    VarkaEmitOptions options = narrow.withMaterializeZoneLocal(true);
+    Emitted emitted = emit(fused.outputs(), 1, fused.numLiterals(), options);
+    require(loops(emitted.bytes()).size() == 2, "a stored local time leaves not two methods");
+    require(emitted.kernel().scratchBytesPerRow() == Long.BYTES,
+        "the two methods do not share one local time");
+    require(longCalls(emitted.bytes()) < plainCalls, "a load saves no call");
+    return oneKernel(fields.label("one stored"), fused, emitted, options, times, arena);
+  }
+
   /** Columns for the three fields of {@code times} in {@link #ZONE}. */
   private static List<Output> fieldOutputs(Column times, Arena arena) {
     var outputs = new ArrayList<Output>();
@@ -186,6 +203,9 @@ public class VarkaZoneSharingBenchmark extends VarkaZoneBenchmarkBase {
     require(longCalls(two.bytes()) > longCalls(one.bytes()),
         "the two methods do not compute the local time twice");
     drives.add(oneKernel(fields.label("two groups"), fused, two, narrow, times, arena));
+    if (fields.form() == ZoneForm.TABLE) {
+      drives.add(storing(fields, fused, narrow, longCalls(two.bytes()), times, arena));
+    }
 
     List<VarkaVectorIR> firstRoots = List.of(fused.outputs().get(0), fused.outputs().get(1),
         programs.getFirst().node());
@@ -243,11 +263,14 @@ public class VarkaZoneSharingBenchmark extends VarkaZoneBenchmarkBase {
 
   @Override
   void ratios() {
-    note("| three fields | two groups over one | stored over two groups |");
+    note("| three fields | two groups over one | stored over two groups "
+        + "| one stored over two groups |");
     for (Fields f : FIELD_FORMS) {
-      note(String.format(Locale.ROOT, "| %s | %.3f | %.3f |", named(f.form()),
-          ratio(f.label("two groups"), f.label("one group")),
-          ratio(f.label("stored"), f.label("two groups"))));
+      String twoGroups = f.label("two groups");
+      note(String.format(Locale.ROOT, "| %s | %.3f | %.3f | %s |", named(f.form()),
+          ratio(twoGroups, f.label("one group")), ratio(f.label("stored"), twoGroups),
+          f.form() != ZoneForm.TABLE ? "-"
+              : String.format(Locale.ROOT, "%.3f", ratio(f.label("one stored"), twoGroups))));
     }
     note("| nodes | one zone over a zone each |");
     for (Span span : TABLE_SPANS) {

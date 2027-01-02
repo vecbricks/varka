@@ -38,6 +38,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChronoNodes.
   LastDay => IRLastDay, MakeDate => IRMakeDate, Month => IRMonth, Quarter => IRQuarter,
   TruncDate => IRTruncDate, TruncDateDynamic => IRTruncDateDynamic, WeekOfYear => IRWeekOfYear,
   Year => IRYear}
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaClockTurn
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes.{
   And => IRAnd, BoolCompare, Compare, IsNotNull => IRIsNotNull, Not => IRNot,
@@ -48,7 +49,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDateNodes.{
   AddDays, DateDiff => IRDateDiff, DayOfWeek => IRDayOfWeek, DayOfWeekIso, NextDay => IRNextDay,
   SubDays, ThursdayOf, WeekDay => IRWeekDay}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalNodes
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.{ConstDivide, IntDivide}
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.{ClockField, ConstDivide, IntDivide}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.{BitCount, IntArith, IntNeg}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.{
@@ -947,12 +948,22 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
     assert(compiled.outputTypes.asScala.toSeq === Seq(TimeType(6)))
   }
 
-  test("hour, minute and second lower to long-lane divisions under a narrowing root") {
+  test("hour, minute and second lower to the long lane under a narrowing root, the last two as " +
+    "fractions of a turn or as divisions") {
     // Group C's route A (`VARKA-102.md` 8.3): the three extracts are `LocalTime` field
     // reads on the row engine and constant divisions of the nanoseconds of day here, `minute`
     // and `second` taking the remainder of a further division by sixty. Each is an int column
     // computed in the long lane, so the kernel is a long-lane one whose output type is an int,
-    // and the narrowing root is what tells the store so.
+    // and the narrowing root is what tells the store so. By default `minute` and `second` are one
+    // node each (VARKA-879).
+    val divisions = VarkaEmitOptions.DEFAULTS.withClockTurns(false)
+    Seq(MinutesOfTime(t6) -> VarkaClockTurn.MINUTE_OF_TIME,
+      SecondsOfTime(t6) -> VarkaClockTurn.SECOND_OF_TIME).foreach { case (field, turn) =>
+      val compiled = VarkaExpressionCompiler.compile(Seq(out(field)), withLong).get
+      assert(compiled.outputs.asScala.toSeq === Seq(new NarrowLane(new ClockField(longCol, turn))))
+      assert(compiled.longLiterals.isEmpty)
+      assert(compiled.outputTypes.asScala.toSeq === Seq(IntegerType))
+    }
     val hour = VarkaExpressionCompiler.compile(Seq(out(HoursOfTime(t6))), withLong).get
     assert(hour.outputs.asScala.toSeq === Seq(
       new NarrowLane(new ConstDivide(longCol, 3600000000000L, nanosPerDay))))
@@ -963,12 +974,14 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
       new IntArith(IntOp.SUB, Overflow.WRAP, x,
         new IntArith(IntOp.MUL, Overflow.WRAP,
           new ConstDivide(x, 60L, x.dividendBound() / math.abs(x.divisor())), longSlot(0)))
-    val minute = VarkaExpressionCompiler.compile(Seq(out(MinutesOfTime(t6))), withLong).get
+    val minute =
+      VarkaExpressionCompiler.compile(Seq(out(MinutesOfTime(t6))), withLong, divisions).get
     assert(minute.outputs.asScala.toSeq === Seq(new NarrowLane(
       remainderOfSixty(new ConstDivide(longCol, 60000000000L, nanosPerDay)))))
     assert(minute.longLiterals.asScala.toSeq === Seq(60L))
     assert(minute.outputTypes.asScala.toSeq === Seq(IntegerType))
-    val second = VarkaExpressionCompiler.compile(Seq(out(SecondsOfTime(t6))), withLong).get
+    val second =
+      VarkaExpressionCompiler.compile(Seq(out(SecondsOfTime(t6))), withLong, divisions).get
     assert(second.outputs.asScala.toSeq === Seq(new NarrowLane(
       remainderOfSixty(new ConstDivide(longCol, 1000000000L, nanosPerDay)))))
     assert(second.lane(VarkaEmitOptions.DEFAULTS) === LaneType.LONG)
@@ -4560,8 +4573,8 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
     }
   }
 
-  test("signum, the ANSI cast of a double to int, ym * x and time_from_seconds(x) decline on a " +
-      "two-lane host") {
+  test("signum, the ANSI cast of a double to int and ym * x decline on a two-lane host, and " +
+      "time_from_seconds(x) on every host") {
     // The 128-bit baseline read signum at 0.2 times the row path, the ANSI cast of a DOUBLE to
     // an INT at 0.97 and 0.66 and ym * x at 0.69 and 0.58 (VARKA-798): each is built from
     // double-lane masks, which C2 does not lower at two 64-bit lanes. The forms no run timed keep
@@ -4591,15 +4604,13 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
       assert(!reasons(e, twoLane).contains(VarkaKernelPlan.TWO_LANE_FLOATING_GUARD_REASON), e)
     }
     assert(reasons(Cast(x, IntegerType, None, EvalMode.LEGACY), twoLane).isEmpty)
-    // time_from_seconds over a DOUBLE or a FLOAT, widened first: its guard on the product is the
-    // same masks, and over a DOUBLE it read 0.84 and 0.53 times the row path at 128 bits
-    // (VARKA-796).
+    // Spark rounds the shortest decimal of a DOUBLE, or of a FLOAT widened to one, to a
+    // microsecond, which no kernel computes.
     for (arg <- Seq(x, f)) {
       val seconds = org.apache.spark.sql.catalyst.expressions.TimeFromSeconds(arg)
-      assert(reasons(seconds, twoLane) === Seq(VarkaKernelPlan.TWO_LANE_TIME_FROM_SECONDS_REASON),
-        arg)
-      assert(reasons(seconds, VarkaAdmission.NO_HOST_REFUSAL).forall(
-        _ != VarkaKernelPlan.TWO_LANE_TIME_FROM_SECONDS_REASON), arg)
+      for (admission <- Seq(twoLane, VarkaAdmission.NO_HOST_REFUSAL)) {
+        assert(reasons(seconds, admission) === Seq(VarkaTimeCompiler.FLOATING_SECONDS_REASON), arg)
+      }
     }
   }
 

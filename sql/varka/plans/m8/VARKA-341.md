@@ -438,6 +438,9 @@ case 4).*
   setting. The optimizer itself takes the two members for one, so a filter of `s1 > k AND s2 <= k`
   folds to an empty relation before Varka sees it; `s1 > k AND s2 - k <= 0` reaches the filter.
   Sharing the value instead is row 645.
+  (1 January 2027: a chain of `+` or `*` that is NULL on overflow, such as `try_add`'s, and a
+  decimal one that is rounded now decline too, and so does a projection whose members raise on
+  different rows; `VarkaDifferentialSuite` holds the rows.)
 - **The payload fixture.** It carried only canonical NaNs: `parallelize` ships boxed values
   through Java serialization, whose `writeDouble` stores `doubleToLongBits`. It is now built from
   a local list, and the suite passes over the real payloads.

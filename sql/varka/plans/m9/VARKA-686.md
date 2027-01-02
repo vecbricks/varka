@@ -1418,11 +1418,46 @@ is about `TABLE_SCALAR`, which is not built. The nearest readings, at 512 bits o
 - P7 has the table lose at 2 changes, as it does here. At 8 changes it has 0.8 to 1.3 times
   `STEPS_8` at 256 bits, and a loss at 512 on the laptop: 2.46 here.
 
-**Left of part d:** the runs at 256 and at 128 bits on an EPYC 7763; the laptop's 512 bits, for the
-end of P7; the sections of `TABLE_SCALAR`, which wait for part e; the lesson of 5.4's step 3; and
-the scores. Each width here has one run, so a ratio under 1.3 is a reading and no claim
+**Left of part d** on that day: the runs at 256 and at 128 bits on an EPYC 7763; the laptop's 512
+bits, for the end of P7; the sections of `TABLE_SCALAR`, which wait for part e; the lesson of 5.4's
+step 3; and the scores. Each width here has one run, so a ratio under 1.3 is a reading and no claim
 (`sql/varka/.agents/measurements.md`). The files are in `results/` and not in
 `sql/catalyst/benchmarks/`, where 5.4 puts the EPYC 7763's.
+
+### Part d at 256 bits, 1 January 2027
+
+`VarkaZoneTableBenchmark` on an EPYC 7763, the CPU the predictions name, at `aec358b79c6`:
+`sql/catalyst/benchmarks/VarkaZoneTableBenchmark-jdk25-runner-epyc7763-results.txt` (run
+53116757560). Every arm gave `java.time`'s rows. Nanoseconds a row, medians over the stack depths:
+
+| arm | 297 days | 1389 days | ten years | 1900 to 2100 |
+| :--- | ---: | ---: | ---: | ---: |
+| `java.time` a row | 24.1 | 25.7 | 26.2 | 32.2 |
+| three arrays, three gathers | | | 3.01 | 4.37 |
+| packed, indices beside the gather | | | 2.55 | 3.00 |
+| packed, indices of the whole batch | | | 2.27 | 2.64 |
+| kernel `TABLE` | 1.57 | 1.59 | 1.59 | 1.82 |
+| kernel `STEPS_2` | 0.30 | | | |
+| kernel `STEPS_8` | | 0.83 | | |
+
+- **The packed table beats three gathers here.** With the whole batch's indices first it takes 0.76
+  of their time over ten years and 0.61 over the whole table; with the indices beside the gather
+  0.85 and 0.69. No two of these arms' readings overlap. By the house's band of 1.3 the 0.85 is not
+  quoted as a gain before a second run.
+- **The steps stay cheaper where they cover a batch**: the table takes 5.18 times `STEPS_2` at 2
+  changes and 1.91 times `STEPS_8` at 8.
+- **The cost over 297 and 1389 days that the 512-bit run could not explain is not seen here**: the
+  kernel reads the same there as over ten years.
+
+| # | score, at 256 bits on the EPYC 7763 |
+| ---: | :--- |
+| P5 | the first half holds: the whole batch's indices first take 0.89 of the other loop's time. The second is wrong: the packed loop takes 0.76 or 0.85 of three gathers' time and not 0.9 to 1.1, so the packing gains more than predicted |
+| P6 | holds: 1.17 and 1.16 times for the two packed loops, and 1.15 for the kernel |
+| P7 | holds at 2 changes. Wrong at 8: 1.91 times `STEPS_8`, where 0.8 to 1.3 was predicted. What was drawn from it holds: no threshold moves. Its end, 512 bits on the laptop, will not be read, since no Java runs there; a Xeon 8573C read 2.46 |
+| P12 | not scored: part e is not built |
+
+**Left of part d:** 128 bits on an EPYC 7763, where the Xeon's run above stands in; the sections of
+`TABLE_SCALAR`, with part e; and the lesson of 5.4's step 3. Each width has one run on one CPU.
 
 ### Part f, built on `varka-686f-index-map`, 30 December 2026
 
@@ -1458,3 +1493,23 @@ map's median over the spill's:
   32-byte vectors by `-XX:MaxVectorSize=32`.
 - The laptop's loops had said 0.92 at eight lanes and 0.95 at four. The kernels here gain more, but on
   other CPUs, so whether the kernel or the CPU makes the difference is not known.
+
+**A second run a width, 1 January 2027.** It corrects "the map wins in all eight cases" above: it
+does so in those two runs, and not in every run. The map's median over the spill's:
+
+| kernel | 512 bits, Xeon 6975P-C | 256 bits, Xeon 6973P-C |
+| :--- | ---: | ---: |
+| one zone, ten years | 1.074 | 0.794 |
+| one zone, 1900 to 2100 | 1.100 | 0.793 |
+| two zones, ten years | 0.921 | 0.706 |
+| two zones, 1900 to 2100 | 0.946 | 0.697 |
+
+- **The default stays `MAP`, by the rule of 5.6**, which asks for 1 or more at both widths. At 256
+  bits the map wins in all four cases of both runs. Each width now has the two runs `VARKA-691.md`
+  6.2 asks for, so this is final.
+- **For the lead: at 512 bits one zone loses on this Xeon**, by 7% and 10%, and the readings of the
+  two forms do not overlap. On the EPYC 9V45 the same cases gained 23% and 24%. So at 512 bits the
+  CPU decides, and no rule asks for a default by CPU.
+- The files are in `sql/catalyst/benchmarks/`:
+  `VarkaZoneIndexBenchmark-jdk25-runner-intel-r-xeon-r-6975p-c` (run 53116126254) and
+  `-intel-r-xeon-r-6973p-c-256bit` (run 53116135611), both at `7ce4e0dafcf`.

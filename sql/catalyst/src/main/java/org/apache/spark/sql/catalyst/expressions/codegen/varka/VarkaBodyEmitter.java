@@ -440,10 +440,11 @@ final class VarkaBodyEmitter {
   }
 
   /**
-   * A materialized prefix's scratch (VARKA-198), in a body that stores into or loads from it: one
-   * segment over all of it, regions times {@code SCRATCH_VECTORS} times {@code dataBytes}, so the
-   * caller's scratch is laid out by the batch's own length; region r's vector k is read and
-   * written at {@code byteOffset + (r * SCRATCH_VECTORS + k) * dataBytes}.
+   * The scratch of the materialized prefixes (VARKA-198), the stored local times (VARKA-692) and
+   * the scalar strip, in a body that stores into or loads from it: one segment over all of it,
+   * {@link Analysis#scratchPlanes} times {@code dataBytes}, so the caller's scratch is laid out by
+   * the batch's own length. Plane p, which is {@code r * SCRATCH_VECTORS + k} for a prefix's region
+   * r and vector k, is read and written at {@code byteOffset + p * dataBytes}.
    */
   private static void emitScratch(CodeBuilder cb, Analysis analysis, Slots s) {
     if (s.scratchSeg < 0) {
@@ -451,8 +452,7 @@ final class VarkaBodyEmitter {
     }
     cb.lload(analysis.scratchParam());
     cb.lload(s.dataBytes);
-    cb.loadConstant((long) analysis.materialized.size() * Analysis.SCRATCH_VECTORS
-        + analysis.stripPlanes());
+    cb.loadConstant((long) analysis.scratchPlanes());
     cb.lmul();
     cb.invokestatic(SUPPORT, "ofAddress", OF_ADDRESS);
     cb.astore(s.scratchSeg);
@@ -1782,6 +1782,7 @@ final class VarkaBodyEmitter {
     // the scratch, and the runs past the first must store theirs as well. The set only keeps one
     // group's two fragments over the same date from both storing it.
     s.storedPrefixes.clear();
+    s.storedLocals.clear();
     planFragmentsReadingMonth(outputs, outputIdx, dense, s, analysis);
     // What this body emits, not its roots' full subtrees: a guard under a date whose
     // materialized prefix the body loads is not emitted here, and neither are its arm

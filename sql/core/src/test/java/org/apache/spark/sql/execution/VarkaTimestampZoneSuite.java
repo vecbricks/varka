@@ -1003,7 +1003,7 @@ public final class VarkaTimestampZoneSuite {
 
   @Test
   @DisplayName("a batch within 18 hours of an end of a long is declined by name, and Spark "
-      + "answers it")
+      + "answers it; fields that are fractions of a turn are served under a fixed offset")
   void endsOfLong() {
     long room = 18 * HOUR;
     for (String zone : List.of("+01:00", LOS_ANGELES)) {
@@ -1021,7 +1021,9 @@ public final class VarkaTimestampZoneSuite {
                 Options.COLUMN_PATH));
         assertTrue(outcome.ok(), String.join("\n", outcome.findings));
         int status = outcome.batches.getFirst().status();
-        assertEquals(c[1] == 1 ? Batch.ANSWERED : declined, status, context);
+        boolean served = c[1] == 1
+            || !zone.equals(LOS_ANGELES) && VarkaMatrixRuns.BASE.clockTurns();
+        assertEquals(served ? Batch.ANSWERED : declined, status, context);
       }
     }
   }

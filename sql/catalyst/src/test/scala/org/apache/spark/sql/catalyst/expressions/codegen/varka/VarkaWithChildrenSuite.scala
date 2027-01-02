@@ -29,7 +29,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes.{
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.{
   ConvertLane, GuardedRange, NarrowLane, ReinterpretLane, WidenLane}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.{
-  IntDivide, PairRemainder}
+  ClockField, IntDivide, PairRemainder}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaHashNodes.{
   CanonicalBits, HashStep}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.IntArith
@@ -105,12 +105,21 @@ class VarkaWithChildrenSuite extends SparkFunSuite {
     val undrawn = permitted -- seen - "NullSafeEqual" - "BoolColumn" - "CondConst" -
       "BoolCompare" - "CondIf" - "BoolNullSafeEq" - "CondValue" - "BoolOutput" - "DecimalColumn" -
       "DecimalWord" - "DecimalPair" - "MathUnary" - "MathBinary" - "MathFinish" - "Fma" -
-      "FloatRemainder" - "IntDivide" - "PairRemainder" - "TableLookup" - "RoundToIntegral" -
-      "RoundToScale" - "CanonicalFloat" - "ConvertLane" -
+      "FloatRemainder" - "IntDivide" - "PairRemainder" - "ClockField" - "TableLookup" -
+      "RoundToIntegral" - "RoundToScale" - "CanonicalFloat" - "ConvertLane" -
       "HashStep" - "CanonicalBits" - "ReinterpretLane" - "InterleaveDecimal" -
       "CrossLane" - // the crossing is drawn from 343a5
       "IsNull"
     assert(undrawn.isEmpty, s"the grammars never drew: ${undrawn.toSeq.sorted.mkString(", ")}")
+  }
+
+  test("a field of the clock keeps its turn when rebuilt over its own child") {
+    val column = new ColumnRef(0, LaneType.LONG)
+    val nodes = VarkaClockTurn.values().toSeq.map(new ClockField(column, _))
+    for (node <- nodes) {
+      assert(VarkaVectorIR.withChildren(node, VarkaVectorIR.childrenOf(node): _*) == node)
+    }
+    assert(nodes.map(VarkaVectorIR.canonical(_)).distinct.size === nodes.size)
   }
 
   test("an integral division keeps its kind and mode when rebuilt over its own children") {
