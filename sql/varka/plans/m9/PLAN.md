@@ -812,7 +812,7 @@ The table is one file a row under `rows/`, named by the row's number; `dev/varka
 | G4 nanoseconds | 660 to 662, 673 to 675, 681 and 699 (its three other forms moved to milestone 10, row 878, on 1 January 2027) |
 | G5 delivery from task plans (cheaper models until 29 December 2026, decision 3) | 653, 696, 658, 659, 590, the fan-out rows (667 to 669, 672 to 674 and part c of 873), the library's functions (679), and 642 and 646 under them; 801 to 805, from the review at milestone 8's close; 807 and 808; 810 |
 | G6 the posts | 869 (`TIMESTAMP` with microseconds), 676 (the nanosecond timestamps, at the end) |
-| G7 speed | 655, 678, 657, 685 to 687, 689, 691, 692, 680, 712 for the Arm host's answers, 713 for the two-lane shapes' speed on Arm, 870 for the copy a filter makes of 8-byte columns and 915 of the other widths, 871, 872 and 914 for the handover of a projection's rows, 874 for what row 809 cost `date_add`, and a benchmark section in every `TIMESTAMP_LTZ` row |
+| G7 speed | 655, 678, 657, 685 to 687, 689, 691, 692, 680, 712 for the Arm host's answers, 713 for the two-lane shapes' speed on Arm, 870 for the copy a filter makes of 8-byte columns, 915 of the other widths and 916 for the columns only its predicate reads, 871, 872 and 914 for the handover of a projection's rows, 874 for what row 809 cost `date_add`, and a benchmark section in every `TIMESTAMP_LTZ` row |
 
 ### 3.2 What the carried rows hold
 

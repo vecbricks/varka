@@ -26,7 +26,7 @@ import org.apache.spark.{PartitionEvaluator, PartitionEvaluatorFactory, SparkExc
 import org.apache.spark.internal.Logging
 import org.apache.spark.rdd.RDD
 import org.apache.spark.sql.catalyst.InternalRow
-import org.apache.spark.sql.catalyst.expressions.{And, Attribute, BasePredicate, Expression, IsNotNull, LeafExpression, Literal, NamedExpression, PredicateHelper, SortOrder, UnsafeProjection}
+import org.apache.spark.sql.catalyst.expressions.{And, Attribute, BasePredicate, Expression, ExprId, IsNotNull, LeafExpression, Literal, NamedExpression, PredicateHelper, SortOrder, UnsafeProjection}
 import org.apache.spark.sql.catalyst.expressions.codegen.{CodegenFallback, VarkaConjunctOrder, VarkaExpressionCompiler}
 import org.apache.spark.sql.catalyst.plans.physical.Partitioning
 import org.apache.spark.sql.catalyst.types.DataTypeUtils
@@ -192,14 +192,18 @@ private[sql] trait VarkaFilterExecBase extends UnaryExecNode with PredicateHelpe
     VarkaExpressionCompiler.compilePredicate(condition, child.output,
       VarkaColumnarToRowExec.emitOptions(sessionEmit), sessionEmit.admission)
 
+  // The output's line of formatted EXPLAIN, for a node that says which columns it leaves out.
+  protected def outputLine: Option[String] = None
+
   // The question for a filter is "why didn't my predicate fuse?", answered per conjunct.
   // The condition renders as FilterExec renders its own - a plain line, because
   // ExplainUtils.generateFieldString does not accept a bare expression (formatted EXPLAIN of
   // a Varka filter node would throw on exactly that).
   override def verboseStringWithOperatorId(): String = {
+    val columns = ExplainUtils.generateFieldString("Input", child.output) +: outputLine.toSeq
     s"""
        |$formattedNodeName
-       |${ExplainUtils.generateFieldString("Input", child.output)}
+       |${columns.mkString("\n")}
        |Condition : $condition
        |${ExplainUtils.generateFieldString("Varka", fusionLines)}
        |""".stripMargin
@@ -221,6 +225,13 @@ private[sql] trait VarkaFilterExecBase extends UnaryExecNode with PredicateHelpe
  * where nothing needs shortening - every row selected - where the child's columns are forwarded
  * untouched and the batch owns nothing.
  *
+ * `required` holds the columns of the child that the projection above reads, where it does not
+ * read all of them: of `SELECT i + 1 FROM t WHERE k > 5` that is `i`, and `k` is read by the
+ * predicate alone. They are then this node's whole [[output]], in the child's order, whether a
+ * batch is compacted, forwarded or filtered row by row, so an operator above that asked for
+ * another column would fail to bind it. The predicate reads the child's batch and so is not
+ * limited to them.
+ *
  * A batch the kernel cannot serve falls back to the per-row predicate into a fresh writable
  * batch, mirroring [[VarkaProjectExec]]'s fallback. Where the predicate raises on a row of that
  * batch, the rows that passed before it leave as a shorter batch and the error is raised when the
@@ -232,11 +243,50 @@ case class VarkaFilterExec(
     condition: Expression,
     child: SparkPlan,
     wholeCondition: Option[Expression] = None,
-    sessionEmit: VarkaSessionEmit = VarkaSessionEmit.of(SQLConf.get))
+    sessionEmit: VarkaSessionEmit = VarkaSessionEmit.of(SQLConf.get),
+    required: Option[Seq[Attribute]] = None)
     extends VarkaFilterExecBase
     with SafeForKWayMerge {
 
+  @transient private lazy val requiredIds: Option[Set[ExprId]] =
+    required.map(_.map(_.exprId).toSet)
+
+  private def gives(column: Attribute): Boolean =
+    requiredIds.forall(_.contains(column.exprId))
+
+  // Chosen from the filter's columns by id, not taken from `required`: they have the nullability
+  // that the condition's `IS NOT NULL` conjuncts give them. The ordering and partitioning stay
+  // the child's also where they name a column that is not given: they still hold of the rows, and
+  // the projection above maps them to its own columns.
+  override def output: Seq[Attribute] = super.output.filter(gives)
+
+  override protected def outputLine: Option[String] =
+    required.map(_ => ExplainUtils.generateFieldString("Output", output))
+
   override def supportsColumnar: Boolean = true
+
+  /**
+   * This filter for a projection of `projectList` directly above it: it gives only the columns
+   * the list reads. Where the list reads all of them it is this node, and so it is where the
+   * list reads none, so that a batch always has a column.
+   */
+  private[sql] def narrowedTo(projectList: Seq[NamedExpression]): VarkaFilterExec = {
+    val read = projectList.flatMap(_.references).map(_.exprId).toSet
+    val kept = child.output.filter(column => read.contains(column.exprId))
+    if (kept.isEmpty || kept.size == child.output.size) {
+      this
+    } else {
+      val narrowed = copy(required = Some(kept))
+      // A copy has no tags, and the link to the logical plan is one.
+      narrowed.copyTagsFrom(this)
+      narrowed
+    }
+  }
+
+  /** The node that hands a row consumer the rows and the columns this one gives in batches. */
+  private[sql] def toRowNode: VarkaFilterColumnarToRowExec =
+    VarkaFilterColumnarToRowExec(condition, child, required.map(_ => output), wholeCondition,
+      sessionEmit)
 
   override protected def withNewChildInternal(newChild: SparkPlan): VarkaFilterExec = {
     copy(child = newChild)
@@ -267,7 +317,8 @@ case class VarkaFilterExec(
       warmupEnabled = conf.varkaWarmupEnabled,
       wholeCondition = Some(fallbackCondition),
       readsArrowCache = VarkaColumnarRule.readsArrowCache(child),
-      fallbackSharing = fallbackSharing)
+      fallbackSharing = fallbackSharing,
+      keptOrdinals = Some(child.output.zipWithIndex.collect { case (a, i) if gives(a) => i }))
     if (conf.usePartitionEvaluator) {
       child.executeColumnar().mapPartitionsWithEvaluator(evaluatorFactory)
     } else {
@@ -279,6 +330,10 @@ case class VarkaFilterExec(
   }
 }
 
+/**
+ * `keptOrdinals` are the ordinals in `childOutput` of the columns the output batches have, in
+ * their order; without it they have every column.
+ */
 private[sql] class VarkaFilterEvaluatorFactory(
     condition: Expression,
     childOutput: Seq[Attribute],
@@ -291,7 +346,8 @@ private[sql] class VarkaFilterEvaluatorFactory(
     warmupEnabled: Boolean = false,
     wholeCondition: Option[Expression] = None,
     readsArrowCache: Boolean = false,
-    fallbackSharing: VarkaFallbackPredicate.Sharing = VarkaFallbackPredicate.Sharing.ofSession())
+    fallbackSharing: VarkaFallbackPredicate.Sharing = VarkaFallbackPredicate.Sharing.ofSession(),
+    keptOrdinals: Option[Seq[Int]] = None)
     extends PartitionEvaluatorFactory[ColumnarBatch, ColumnarBatch] with Logging {
 
   override def createEvaluator(): PartitionEvaluator[ColumnarBatch, ColumnarBatch] = {
@@ -314,8 +370,11 @@ private[sql] class VarkaFilterEvaluatorFactory(
       predicate.initialize(partitionIdx)
       predicate
     }
-    private lazy val identityProjection = UnsafeProjection.create(childOutput, childOutput)
-    private val outputSchema: StructType = DataTypeUtils.fromAttributes(childOutput)
+    // The output's columns: both paths below take them from here.
+    private val kept: Array[Int] = keptOrdinals.getOrElse(childOutput.indices).toArray
+    private val keptColumns: Seq[Attribute] = kept.toImmutableArraySeq.map(childOutput(_))
+    private lazy val keptProjection = UnsafeProjection.create(keptColumns, childOutput)
+    private val outputSchema: StructType = DataTypeUtils.fromAttributes(keptColumns)
     private lazy val converter = VarkaRowToColumn(outputSchema)
     private var partitionIdx: Int = 0
 
@@ -383,7 +442,7 @@ private[sql] class VarkaFilterEvaluatorFactory(
     private def filterBatch(input: ColumnarBatch): ColumnarBatch = {
       kernels.serveBatch[ColumnarBatch](input,
         () => {
-          val batch = kernels.filterCompact(input)
+          val batch = kernels.filterCompact(input, kept)
           VarkaExecMetrics.inc(varkaMetrics.varkaBatches)
           batch
         },
@@ -428,7 +487,7 @@ private[sql] class VarkaFilterEvaluatorFactory(
               false
           }
           if (selected) {
-            converter.convert(identityProjection(row), writable)
+            converter.convert(keptProjection(row), writable)
             rowCount += 1
           }
         }
@@ -501,7 +560,8 @@ case class VarkaFilterColumnarToRowExec(
    */
   override def columnarSibling: SparkPlan = {
     val filter = VarkaFilterExec(condition, child, wholeCondition, sessionEmit)
-    narrowing.map(VarkaProjectExec(_, filter, sessionEmit)).getOrElse(filter)
+    narrowing.map(list => VarkaProjectExec(list, filter.narrowedTo(list), sessionEmit))
+      .getOrElse(filter)
   }
 
   override protected def withNewChildInternal(newChild: SparkPlan): VarkaFilterColumnarToRowExec = {

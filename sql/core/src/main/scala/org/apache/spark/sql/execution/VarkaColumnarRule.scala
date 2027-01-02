@@ -95,7 +95,7 @@ object VarkaColumnarRule extends ColumnarRule with Logging {
                 session).isDefined) {
               project
             } else {
-              VarkaProjectExec(projectList, child)
+              VarkaProjectExec(projectList, readBy(projectList, child))
             }
           }
         // A projection that only narrows a Varka filter's output. It fuses nothing, so the
@@ -105,7 +105,7 @@ object VarkaColumnarRule extends ColumnarRule with Logging {
         // builds for the cache path, built here so the plain query path has it too.
         case ProjectExec(projectList, filter: VarkaFilterExec)
             if isForwardedNarrowing(projectList, filter.output) =>
-          VarkaProjectExec(projectList, filter)
+          VarkaProjectExec(projectList, readBy(projectList, filter))
         case filter @ FilterExec(condition, child)
             if child.supportsColumnar && arrowFriendly(child) =>
           rewriteFilter(condition, child, VarkaFilterExec(_, _, _)).getOrElse(filter)
@@ -132,9 +132,7 @@ object VarkaColumnarRule extends ColumnarRule with Logging {
         // asks again, for a node built elsewhere, and gives a declined one Spark's projection
         // over its child's rows.
         case ColumnarToRowExec(varka: VarkaProjectExec) => projectionToRows(varka)
-        case ColumnarToRowExec(varka: VarkaFilterExec) =>
-          VarkaFilterColumnarToRowExec(varka.condition, varka.child,
-            wholeCondition = varka.wholeCondition, sessionEmit = varka.sessionEmit)
+        case ColumnarToRowExec(varka: VarkaFilterExec) => varka.toRowNode
         // The same decline guards this arm, which a declined projection reaches as
         // `ProjectExec(ColumnarToRowExec(child))` or over its columnar child: it stays the
         // projection.
@@ -204,6 +202,16 @@ object VarkaColumnarRule extends ColumnarRule with Logging {
       plan
     }
   }
+
+  /**
+   * The child of a Varka projection of `projectList`: `child`, except that a Varka filter gives
+   * only the columns the list reads, so that it copies none that its predicate alone needs.
+   */
+  private def readBy(projectList: Seq[NamedExpression], child: SparkPlan): SparkPlan =
+    child match {
+      case filter: VarkaFilterExec => filter.narrowedTo(projectList)
+      case other => other
+    }
 
   /**
    * Logs why a projection Varka would fuse is left to Spark because its input gives no batches:
@@ -336,9 +344,7 @@ object VarkaColumnarRule extends ColumnarRule with Logging {
   private def declinedChild(child: SparkPlan): SparkPlan = child match {
     // A nested Varka projection is under a row consumer too, so it is asked the same question.
     case inner: VarkaProjectExec => projectionToRows(inner)
-    case filter: VarkaFilterExec =>
-      VarkaFilterColumnarToRowExec(filter.condition, filter.child,
-        wholeCondition = filter.wholeCondition, sessionEmit = filter.sessionEmit)
+    case filter: VarkaFilterExec => filter.toRowNode
     case rows if rows.supportsRowBased => rows
     case batches => ColumnarToRowExec(batches)
   }

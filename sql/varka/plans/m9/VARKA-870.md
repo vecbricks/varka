@@ -75,8 +75,8 @@ bits. Both arms answer alike, so a wrong choice costs time only.
 
 - Columns of 1, 2 and 16 bytes keep the copy of a row at a time (until row 915, section 10).
 - **Columns the projection drops are still copied.** `SELECT ts ... WHERE ts < ts2` copies `ts2`
-  for nothing. Skipping it needs the filter to know what its consumer reads, and is a later pull
-  request of this row.
+  for nothing. Skipping it needs the filter to know what its consumer reads, and is row 916
+  (section 11).
 - VARKA-128's guard, a scalar copy where few lanes of a group are kept, and its ladder of
   selectivities stay in `m10/SCOPE.md` item 39.
 - The titles of the timestamp benchmark's filter sections. They name the condition alone
@@ -465,5 +465,57 @@ the next step for `SMALLINT` and `TINYINT`.
 1. Each of the three queries is within 2 ns a row of the one with the `BIGINT`.
 2. At 1% kept none is slower than before by a tenth.
 3. The `INT` and `BIGINT` sections do not move by a tenth: their copies are unchanged.
+
+*Outcome, 2 January 2027: written, not measured, and not compiled on the laptop.*
+
+## 11. Row 916: the columns only the predicate reads
+
+`SELECT i2 + i3 AS v FROM t WHERE k >= 10` needs `k` for the condition alone, and the filter copied
+its kept values beside those of `i2` and `i3`. Nothing read the copy.
+
+**The admission check.** The two runs of section 10, 90% of the rows kept. An `INT` copy is a third
+of what "k dropped" costs beyond its table with every row kept, where nothing is copied; a `BIGINT`
+copy is what "INT beside BIGINT" costs beyond its own such table and two `INT` copies. Each is given
+with its share of its own section's time. The rule, written before the runs: build it if, at 1% or
+at 90% kept, a copy is 10% or more of its section and 5% or more of "k dropped, computed, to rows".
+
+| a copy of | EPYC 7763, ns a row | share | EPYC 9V45, ns a row | share |
+|---|---:|---:|---:|---:|
+| `INT` | 1.28 | 17% | 0.44 | 12% |
+| `BIGINT` | 2.15 | 26% | 0.75 | 20% |
+
+The `INT` figure is an upper bound, as it holds a third of what the three copies share. Of the query
+above, with its kernel and its rows, one `INT` is 6.5% on the EPYC 7763. On the EPYC 9V45 it is 4.6%
+at 90% kept, and 13.6% at 1%, where the rule is met. One run gives each figure.
+
+**What is built.** Where a Varka projection is planned over a Varka filter, the filter is given the
+columns that the projection's entries read, the ones no kernel computes included
+(`VarkaFilterExec.narrowedTo` sets `required`). There are three such places: the rule's arm for a
+projection that fuses, its arm for one that only forwards columns, and
+`VarkaFilterColumnarToRowExec.columnarSibling`, which the cache's writer asks for. They are the
+filter's whole output: the compacted batch, the batch handed on where every row is kept, and the
+batch of the row path have those columns and no other. An operator that asked for a column left out
+would fail to bind it when its task starts, so there is no stale or empty vector to read by mistake.
+The predicate reads the child's batch, as before.
+
+Unchanged: a filter whose projection reads every column; one with a conjunct left to Spark's row
+filter, which converts rows from the selection and copies no batch; and any query whose projection
+only forwards columns to a row consumer, which is that same row node (VARKA-78). The ordering and
+partitioning a filter reports stay its child's, and the projection above maps them as it did.
+
+**Predictions, registered before the run.** Before is
+`results/VARKA-916-filter-before-epyc7763.txt` and `results/VARKA-916-filter-before-epyc9v45.txt`,
+the runs after row 915. A whole run can be slower than another: on the EPYC 9V45 "k read", which row
+915 did not change, took 3.29 ns a row in one run and 4.17 in the next. So what is compared is a
+section's *copy cost*, its time at 90% kept less its time with every row kept in the same run. That
+of "k read" was 1.31 and 1.34 ns there. Five sections under the columnar sink drop `k`: "k dropped"
+and the four of an `INT` beside another type. Their mean copy cost before is 4.65 ns a row on the
+EPYC 7763 and 1.86 on the EPYC 9V45. "k read" is the control.
+
+1. On the EPYC 7763 the mean falls by 0.6 ns or more, after the control's change is taken off.
+2. On the EPYC 9V45 it falls by 0.2 ns or more, likewise. Between 0 and 0.2, a second run on each
+   side decides.
+3. With every row kept, the five sections move as the control does. The saving in "k dropped,
+   computed, to rows" is too small a part of it for one run to show.
 
 *Outcome, 2 January 2027: written, not measured, and not compiled on the laptop.*

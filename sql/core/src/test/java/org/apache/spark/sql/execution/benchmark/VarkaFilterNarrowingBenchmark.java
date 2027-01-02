@@ -66,11 +66,11 @@ import org.apache.spark.sql.internal.SQLConf;
  *
  * <ul>
  *   <li><b>{@code k} dropped</b> and <b>{@code k} read</b>: {@code i2} and {@code i3} without the
- *       key the predicate reads, and with it. The filter copies three INT columns in both, so two
- *       equal times say that the dropped one is copied for nothing, and a third of the copies'
- *       cost is what it would save.</li>
- *   <li><b>{@code k} dropped, computed, to rows</b>: the whole of a query that the saving would be
- *       a part of. Its kernel and its rows also follow the share, so no copy's cost is read from
+ *       key the predicate reads, and with it. The filter copies two INT columns in the first and
+ *       three in the second, so the second's time beyond the first's is what one of them costs,
+ *       and two equal times say that a column no one reads is copied too.</li>
+ *   <li><b>{@code k} dropped, computed, to rows</b>: the whole of a query that one copy less
+ *       is a part of. Its kernel and its rows also follow the share, so no copy's cost is read from
  *       it.</li>
  *   <li><b>{@code i2} beside a column</b> of another type. What its copies cost beyond those of
  *       the section with the BIGINT is the price of a copy that takes one value at a time, or
