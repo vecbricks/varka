@@ -91,10 +91,10 @@ public final class LongRangeOps {
     }
   }
 
-  private static final boolean X86 = VarkaHostIsa.isX86(System.getProperty("os.arch", ""));
+  private static final String ARCH = System.getProperty("os.arch", "");
 
   /** Whether this JVM's lane groups skip nulls with no mask: {@link #noMask} of its host. */
-  public static final boolean NO_MASK = noMask(X86, LANES);
+  public static final boolean NO_MASK = noMask(VarkaHostIsa.isX86(ARCH), LANES);
 
   /** The forms of the pass over a column with no null row. */
   public enum Dense {
@@ -126,10 +126,10 @@ public final class LongRangeOps {
   }
 
   /** The form the short entry runs over a column of 64 rows or more with no null row. */
-  public static final Dense DEFAULT_DENSE = defaultDense(X86, LANES);
+  public static final Dense DEFAULT_DENSE = defaultDense(ARCH, LANES);
 
   /** The form the short entry runs over a column with nulls. */
-  public static final Nulls DEFAULT_NULLS = defaultNulls(X86, LANES);
+  public static final Nulls DEFAULT_NULLS = defaultNulls(ARCH, LANES);
 
   private LongRangeOps() {}
 
@@ -145,24 +145,30 @@ public final class LongRangeOps {
 
   /**
    * The form for a column with no null row. Two pairs are the fastest on x86 at two and at four
-   * long lanes; at eight, and on another architecture, no measurement chooses them.
+   * long lanes, and on a 64-bit Arm at two; at any other count, and on another architecture, no
+   * measurement chooses them.
    *
-   * @param x86 whether the host is x86
+   * @param arch the host's {@code os.arch}
    * @param lanes the preferred species' count of long lanes
    */
-  static Dense defaultDense(boolean x86, int lanes) {
-    return x86 && (lanes == 2 || lanes == 4) ? Dense.TWO_PAIRS : Dense.ONE_PAIR;
+  static Dense defaultDense(String arch, int lanes) {
+    boolean measured = (VarkaHostIsa.isX86(arch) && (lanes == 2 || lanes == 4))
+        || (VarkaHostIsa.isAarch64(arch) && lanes == 2);
+    return measured ? Dense.TWO_PAIRS : Dense.ONE_PAIR;
   }
 
   /**
    * The form for a column with nulls: the bitmap by words on x86, measured at two and at four long
-   * lanes and carried over to eight; elsewhere the lane group's loop, which makes no mask there.
+   * lanes and carried over to eight, and on a 64-bit Arm at two, as measured; elsewhere the lane
+   * group's loop, which makes no mask there.
    *
-   * @param x86 whether the host is x86
+   * @param arch the host's {@code os.arch}
    * @param lanes the preferred species' count of long lanes
    */
-  static Nulls defaultNulls(boolean x86, int lanes) {
-    return x86 && lanes >= 2 ? Nulls.WORDS : Nulls.NO_MASK;
+  static Nulls defaultNulls(String arch, int lanes) {
+    boolean words = (VarkaHostIsa.isX86(arch) && lanes >= 2)
+        || (VarkaHostIsa.isAarch64(arch) && lanes == 2);
+    return words ? Nulls.WORDS : Nulls.NO_MASK;
   }
 
   /**

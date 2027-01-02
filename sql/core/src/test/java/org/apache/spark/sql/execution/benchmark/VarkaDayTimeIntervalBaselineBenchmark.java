@@ -181,7 +181,7 @@ public class VarkaDayTimeIntervalBaselineBenchmark extends VarkaSqlBenchmarkBase
    * a projection holding a check on the long lane, which {@code dt + dt2 - dt}, {@code abs(dt)},
    * {@code dt * 3} and both forms of {@code make_dt_interval} are, and the quotients
    * {@code dt / 24}, {@code dt / 1.5} (VARKA-710) and {@code dt / 7}, which the same session
-   * declines.
+   * declines. Of the four fields together it declines the seconds (VARKA-689).
    */
   static List<Section> sections(boolean declinesLongConditions) {
     List<Section> out = new ArrayList<>();
@@ -222,7 +222,7 @@ public class VarkaDayTimeIntervalBaselineBenchmark extends VarkaSqlBenchmarkBase
       out.add(new Section("extract DAY, HOUR, MINUTE and SECOND together" + density,
           "SELECT extract(DAY FROM " + dt + ") AS a, extract(HOUR FROM " + dt + ") AS b, "
               + "extract(MINUTE FROM " + dt + ") AS c, extract(SECOND FROM " + dt + ") AS d"
-              + from, Map.of(), Fusion.WHOLE));
+              + from, Map.of(), declinesLongConditions ? Fusion.PARTIAL : Fusion.WHOLE));
       out.add(new Section("make_dt_interval(i, i2, i3)" + density,
           "SELECT make_dt_interval(" + i + ", i2, i3) AS a" + from, Map.of(), checked));
       out.add(new Section("make_dt_interval(i, i2, i3, s), DECIMAL(18, 6) seconds" + density,

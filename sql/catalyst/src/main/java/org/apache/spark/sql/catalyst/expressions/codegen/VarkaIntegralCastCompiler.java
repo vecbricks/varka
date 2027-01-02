@@ -42,6 +42,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNo
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.NarrowLane;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.WidenLane;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaErrors;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaKernelPlan;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaTypes;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.CompareOp;
@@ -107,10 +108,14 @@ final class VarkaIntegralCastCompiler {
     if (kind == null || kind == Kind.TEST) {
       return null;
     }
+    // CAST(b AS TIMESTAMP), on the long lane too, was timed ahead of the row path at two lanes.
+    boolean bigint = DataTypes.LongType.equals(c.dataType());
     return switch (kind) {
       case WIDEN -> () -> widen(c, inputs, literals, sink);
       case NARROW -> () -> narrow(c, inputs, literals, sink);
-      case SELECT -> () -> select(c.child(), laneOf(c.dataType()), c, inputs, literals, sink);
+      case SELECT -> () -> select(c.child(), laneOf(c.dataType()), c, inputs, literals, sink)
+          .flatMap(v -> bigint && v instanceof CondValue && sink.declinesTwoLaneChecks()
+              ? sink.decline(VarkaKernelPlan.TWO_LANE_BOOLEAN_CAST_REASON, c) : Optional.of(v));
       case TEST -> throw VarkaErrors.illegalState("a test is a condition");
     };
   }
@@ -207,12 +212,19 @@ final class VarkaIntegralCastCompiler {
    * The low bits under {@code LEGACY}; under {@code ANSI} the same narrowing over a range guard of
    * the target's range, which declines the batch where Spark raises; under {@code TRY} over the
    * same guard in its {@code NULL} mode, which makes the lane null where the value does not fit
-   * and lets the batch run on.
+   * and lets the batch run on. The guard of a {@code BIGINT} is a long-lane mask, so under
+   * {@code ANSI} its cast to {@code TINYINT} or {@code SMALLINT} declines where C2 lowers none
+   * (VARKA-689). The one to {@code INT} was timed inside other casts alone, which decline
+   * themselves, and under {@code TRY} Spark throws and catches an error for each null.
    */
   private static Optional<VarkaVectorIR> narrow(
       Cast c, VarkaSlotTable inputs, VarkaSlotTable literals, DeclineSink sink) {
     Overflow mode = VarkaNodeCompiler.overflowOf(c.evalMode());
     LaneType target = laneOf(c.dataType());
+    if (mode == Overflow.FAIL && target.isNarrow()
+        && DataTypes.LongType.equals(c.child().dataType()) && sink.declinesTwoLaneChecks()) {
+      return sink.decline(VarkaKernelPlan.TWO_LANE_CHECK_REASON, c);
+    }
     return operand(c, inputs, literals, sink).map(x -> {
       VarkaTypes.IntegralRange range = VarkaTypes.integralRange(target);
       VarkaVectorIR guarded = mode == Overflow.WRAP

@@ -83,12 +83,14 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChronoNodes.
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChronoNodes.TruncDate;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChronoNodes.Year;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChronoZone;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaClockTurn;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes.Compare;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.GuardedRange;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.NarrowLane;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.WidenLane;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDateNodes.NextDay;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDateNodes.SubDays;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.ClockField;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.ConstDivide;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaFamily;
@@ -192,6 +194,28 @@ public final class VarkaZoneCompilerSuite {
       assertEquals(List.of(seconds * 1_000_000L), sink.longLiteralValues(), zone);
       assertEquals(List.of(), sink.zoneIds(), zone);
     });
+  }
+
+  @Test
+  @DisplayName("a field of the clock under a fixed offset reads the instant less up to a day, or "
+      + "before 1970 plus less than one, with no guard, and every offset has the same tree")
+  void clockOfFixedOffset() {
+    var before = new BitOp(BitOpKind.AND, new BitOp(BitOpKind.SHR, INSTANT, slot(0)), slot(1));
+    var count = wrapping(IntOp.ADD, INSTANT, wrapping(IntOp.ADD, before, slot(2)));
+    Map.of("+01:00", -82_800L, "-08:00", -28_800L, "+18:00", -21_600L, "Etc/GMT+5", -18_000L)
+        .forEach((zone, seconds) -> {
+          var id = Option.apply(zone);
+          Map.<Expression, VarkaClockTurn>of(new Hour(TS, id), VarkaClockTurn.HOUR,
+              new Minute(TS, id), VarkaClockTurn.MINUTE,
+              new Second(TS, id), VarkaClockTurn.SECOND).forEach((field, turn) -> {
+                var kernel = compiled(List.of(field), VarkaMatrixRuns.BASE.withClockTurns(true),
+                    Set.of());
+                assertEquals(List.of(new NarrowLane(new ClockField(count, turn))),
+                    kernel.outputs(), zone);
+                assertEquals(List.of(63L, MICROS_PER_DAY, seconds * 1_000_000L),
+                    kernel.longLiterals(), zone);
+              });
+        });
   }
 
   @Test
@@ -883,7 +907,10 @@ public final class VarkaZoneCompilerSuite {
       var midnight = new Cast(d, DataTypes.TimestampType, Option.apply(id), EvalMode.ANSI());
       cases.add(new Case(plusMonths(midnight, YM, id), none, false,
           reason.isEmpty() ? null : reason));
-      cases.add(new Case(new Hour(plusMonths(TS, YM, id), Option.apply(id)), none, false, deep));
+      // An hour that is a fraction of a turn is within the cap but for the fixed offset's sums.
+      boolean fits = VarkaMatrixRuns.BASE.clockTurns() && !id.equals("+01:00");
+      cases.add(new Case(new Hour(plusMonths(TS, YM, id), Option.apply(id)), none, false,
+          fits ? null : deep));
     });
     for (Case c : cases) {
       var admission = new VarkaAdmission(c.off(), c.twoLanes());
@@ -901,9 +928,14 @@ public final class VarkaZoneCompilerSuite {
    */
   private static String declineAtWidth(int bits, Expression e, Seq<Attribute> columns,
       VarkaAdmission admission) {
+    return declineAtWidth(bits, e, columns, ofDefaultSize(), admission);
+  }
+
+  private static String declineAtWidth(int bits, Expression e, Seq<Attribute> columns,
+      VarkaEmitOptions options, VarkaAdmission admission) {
     Seq<NamedExpression> entry =
         CollectionConverters.asScala(List.of(VarkaSqlResolve.named(e, "o"))).toSeq();
-    var declines = VarkaExpressionCompiler.declines(entry, columns, ofDefaultSize()
+    var declines = VarkaExpressionCompiler.declines(entry, columns, options
         .withMaxChainDepth(VarkaEmitOptions.DEFAULTS.maxChainDepth()).withChainCapLongBits(bits),
         admission);
     return declines.isEmpty() ? null : declines.get(0).reason();
@@ -1129,16 +1161,16 @@ public final class VarkaZoneCompilerSuite {
     depths.put(dateOf(plus, id), 16);
     depths.put(dateOf(plus(new UnaryMinus(DT, true), zone), id), 17);
     depths.put(new org.apache.spark.sql.catalyst.expressions.Year(dateOf(plus, id)), 18);
-    depths.put(new Hour(plus, id), 19);
-    depths.put(new Minute(plus, id), 22);
+    depths.put(new Hour(plus, id), 12);
+    depths.put(new Minute(plus, id), 12);
     depths.put(new TimestampDiff("DAY", midnight, TS, id), 11);
     depths.put(new TimestampDiff("HOUR", midnight, TS, id), 15);
     depths.put(new TimestampDiff("SECOND", TS, midnight, id), 15);
     depths.put(plusMonths(midnight, YM, zone), 17);
     depths.put(dateOf(months, id), 20);
     depths.put(new org.apache.spark.sql.catalyst.expressions.Year(dateOf(months, id)), 22);
-    depths.put(new Hour(months, id), 23);
-    depths.put(new Minute(months, id), 26);
+    depths.put(new Hour(months, id), 16);
+    depths.put(new Minute(months, id), 16);
     depths.put(new Add(new TimestampDiff("MONTH", TS2, TS, id), L, ansi), 17);
     depths.put(new TimestampDiff("MONTH", TS, midnight, id), 20);
     depths.put(new TruncTimestamp(unit("HOUR"), midnight, id), 17);
@@ -1146,17 +1178,28 @@ public final class VarkaZoneCompilerSuite {
     depths.put(new TruncTimestamp(unit("WEEK"), midnight, id), 19);
     depths.put(dateOf(cut(unit("DAY"), zone), id), 17);
     depths.put(dateOf(cut(unit("MONTH"), zone), id), 21);
-    // Past the deeper cap too: the minute of a sum with months over a sum with a day-time column.
-    depths.put(new Minute(plusMonths(plus, YM, zone), id), 35);
+    // By divisions, below, this one is past the deeper cap too.
+    depths.put(new Minute(plusMonths(plus, YM, zone), id), 25);
+    checkDepths(depths, columns, true);
+    // The same fields by divisions.
+    checkDepths(Map.of(new Hour(plus, id), 19, new Minute(plus, id), 22, new Hour(months, id), 23,
+        new Minute(months, id), 26, new Minute(plusMonths(plus, YM, zone), id), 35), columns,
+        false);
+  }
+
+  /** Holds each expression to its depth, and to fusing where the cap of a width admits that. */
+  private static void checkDepths(Map<Expression, Integer> depths, Seq<Attribute> columns,
+      boolean clockTurns) {
+    var options = ofDefaultSize().withClockTurns(clockTurns);
     depths.forEach((e, depth) -> {
       Seq<NamedExpression> entry =
           CollectionConverters.asScala(List.of(VarkaSqlResolve.named(e, "o"))).toSeq();
       var deep = VarkaExpressionCompiler.compile(
-          entry, columns, ofDefaultSize().withMaxChainDepth(64)).orElseThrow();
+          entry, columns, options.withMaxChainDepth(64)).orElseThrow();
       assertEquals(depth, height(deep.outputs().getFirst()), e.toString());
       Map.of(128, 16, 256, 32, 512, 32).forEach((bits, cap) ->
           assertEquals(depth <= cap ? null : "exceeds the emitter's fused budget",
-              declineAtWidth(bits, e, columns, new VarkaAdmission(Set.of(), false)),
+              declineAtWidth(bits, e, columns, options, new VarkaAdmission(Set.of(), false)),
               e + " at " + bits + " bits"));
     });
   }
@@ -1422,8 +1465,8 @@ public final class VarkaZoneCompilerSuite {
   }
 
   @Test
-  @DisplayName("months_between is within the chain cap of three lanes only with no rounding and "
-      + "under UTC, declines past it at every width, and fuses under a cap of 32")
+  @DisplayName("months_between fuses in every form where a long vector has 256 bits or more, and "
+      + "at 128 only with no rounding and under UTC")
   void monthsBetweenAndTheChainCap() {
     Seq<Attribute> columns = CollectionConverters.asScala(List.of(TS, TS2)).toSeq();
     var admission = new VarkaAdmission(Set.of(), false);
@@ -1443,7 +1486,8 @@ public final class VarkaZoneCompilerSuite {
           var declines = VarkaExpressionCompiler.declines(entry, columns, ladder()
               .withMaxChainDepth(VarkaEmitOptions.DEFAULTS.maxChainDepth())
               .withChainCapLongBits(bits), admission);
-          assertEquals(height <= 16 ? null : "exceeds the emitter's fused budget",
+          assertEquals(height <= (bits == 128 ? 16 : 32) ? null
+                  : "exceeds the emitter's fused budget",
               declines.isEmpty() ? null : declines.get(0).reason(), e + " at " + bits);
         }
       }
@@ -1488,7 +1532,7 @@ public final class VarkaZoneCompilerSuite {
   @Test
   @DisplayName("a unit that is a column, null or no unit declines by name and leaves nothing "
       + "behind, and so does a unit past a second on a host of two long lanes where the offset "
-      + "changes, and one under a day where its conversions fall back too")
+      + "changes, a day in any zone, and one under a day where its conversions fall back too")
   void cutsDeclineByName() {
     var zone = "America/Los_Angeles";
     Attribute u = VarkaSqlResolve.column("u", DataTypes.StringType);
@@ -1509,7 +1553,8 @@ public final class VarkaZoneCompilerSuite {
       boolean date = name.equals("WEEK") || name.equals("MONTH");
       cases.add(new Case(cut(unit(name), zone), true,
           VarkaZoneCompiler.twoLaneReason(date ? TwoLaneForm.GAP_END : TwoLaneForm.KEPT)));
-      cases.add(new Case(cut(unit(name), "+01:00"), true, null));
+      cases.add(new Case(cut(unit(name), "+01:00"), true,
+          name.equals("DAY") ? VarkaZoneCompiler.TWO_LANE_DAY_CUT_REASON : null));
     }
     for (Case c : cases) {
       Seq<NamedExpression> entry =
@@ -1525,7 +1570,8 @@ public final class VarkaZoneCompilerSuite {
           for (boolean twoLanes : new boolean[] {true, false}) {
             var declines = VarkaExpressionCompiler.declines(
                 entry, columns, slow, new VarkaAdmission(Set.of(), twoLanes));
-            assertEquals(twoLanes && refused ? VarkaZoneCompiler.TWO_LANE_CUT_REASON : null,
+            String day = name.equals("DAY") ? VarkaZoneCompiler.TWO_LANE_DAY_CUT_REASON : null;
+            assertEquals(!twoLanes ? null : refused ? VarkaZoneCompiler.TWO_LANE_CUT_REASON : day,
                 declines.isEmpty() ? null : declines.get(0).reason(), name);
           }
         });
@@ -1973,7 +2019,8 @@ public final class VarkaZoneCompilerSuite {
     assertTrue(ofColumns(DATE_AND_TIME, call, Set.of(VarkaFamily.TIME)).isPresent());
     assertEquals(List.of(VarkaFamily.ZONE), made("make_timestamp(d, t)").families());
     Map.of("make_timestamp(d, t)", 5, "CAST(make_timestamp(d, t) AS DATE)", 12,
-        "hour(make_timestamp(d, t))", 15).forEach((sql, height) ->
+        "hour(make_timestamp(d, t))", VarkaMatrixRuns.BASE.clockTurns() ? 8 : 15)
+        .forEach((sql, height) ->
             assertEquals(height, height(made(sql).outputs().getFirst()), sql));
   }
 
@@ -2400,36 +2447,86 @@ public final class VarkaZoneCompilerSuite {
   }
 
   @Test
-  @DisplayName("on a host of two long lanes without AVX512DQ minute and second of either timestamp "
-      + "decline in every zone, and hour, the fractional second and a host with it do not")
-  void minutesAtTwoLanes() {
-    var columns = CollectionConverters.asScala(List.of(TS, NTZ)).toSeq();
-    // The level an unresolved host has, that of AVX2 and that of AVX512DQ.
-    for (var options : List.of(VarkaMatrixRuns.BASE.withUseAVX(
-            VarkaEmitOptions.USE_AVX_UNKNOWN),
-        VarkaMatrixRuns.BASE.withUseAVX(2),
-        VarkaMatrixRuns.BASE.withUseAVX(VarkaEmitOptions.AVX512_LEVEL))) {
-      for (boolean twoLanes : new boolean[] {true, false}) {
-        var admission = new VarkaAdmission(Set.of(), twoLanes);
-        boolean refused = twoLanes && options.useAVX() < VarkaEmitOptions.AVX512_LEVEL;
-        for (Expression ts : List.<Expression>of(TS, NTZ)) {
-          for (String zone : List.of("UTC", "+01:00", "America/Los_Angeles")) {
-            var id = Option.apply(zone);
-            Map.<Expression, Boolean>of(new Hour(ts, id), false, new Minute(ts, id), refused,
-                new Second(ts, id), refused, new SecondWithFraction(ts, id), false)
-                .forEach((field, declined) -> {
-                  Seq<NamedExpression> entry = CollectionConverters.asScala(
-                      List.of(VarkaSqlResolve.named(field, "o"))).toSeq();
-                  var declines =
-                      VarkaExpressionCompiler.declines(entry, columns, options, admission);
-                  assertEquals(declined ? VarkaKernelPlan.TWO_LANE_MINUTE_REASON : null,
-                      declines.isEmpty() ? null : declines.get(0).reason(),
-                      field + ", " + options.useAVX() + ", " + twoLanes);
-                });
+  @DisplayName("on a host of two long lanes without AVX512DQ the fractional second of either "
+      + "timestamp declines in every zone, and the minute and second of a TIMESTAMP in a zone of "
+      + "one offset other than zero where they are divisions; hour and a host with AVX512DQ "
+      + "decline nothing")
+  void fieldsAtTwoLanes() {
+    for (boolean turns : new boolean[] {true, false}) {
+      fieldsAtTwoLanes(turns);
+    }
+  }
+
+  private static void fieldsAtTwoLanes(boolean turns) {
+    for (boolean twoLanes : new boolean[] {true, false}) {
+      for (String zone : List.of("UTC", "+00:00", "+01:00", "Etc/GMT-5",
+          "America/Los_Angeles")) {
+        boolean moved = zone.equals("+01:00") || zone.equals("Etc/GMT-5");
+        // The level an unresolved host has, that of AVX2 and that of AVX512DQ.
+        for (int level : new int[] {VarkaEmitOptions.USE_AVX_UNKNOWN, 2,
+            VarkaEmitOptions.AVX512_LEVEL}) {
+          boolean refused = twoLanes && level < VarkaEmitOptions.AVX512_LEVEL;
+          for (Expression ts : List.<Expression>of(TS, NTZ)) {
+            var options = twoLaneFields().withClockTurns(turns).withUseAVX(level);
+            checkFields(ts, zone, options, twoLanes,
+                refused && moved && ts == TS && !turns
+                    ? VarkaKernelPlan.TWO_LANE_FIXED_ZONE_MINUTE_REASON : null,
+                refused ? VarkaKernelPlan.TWO_LANE_FRACTION_REASON : null);
           }
         }
       }
     }
+  }
+
+  @Test
+  @DisplayName("where the long division keeps its mask, at one long lane or by an explicit form, "
+      + "minute and second of either timestamp decline in every zone as divisions, and in none "
+      + "as fractions of a turn")
+  void fieldsWithTheDivisionsMask() {
+    var divisions = twoLaneFields().withClockTurns(false);
+    var oneLane = divisions.withChainCapLongBits(Long.SIZE);
+    for (var options : List.of(oneLane,
+        divisions.withLongDivide(VarkaEmitOptions.LongDivide.CORRECTED))) {
+      for (Expression ts : List.<Expression>of(TS, NTZ)) {
+        for (String zone : List.of("UTC", "+01:00", "America/Los_Angeles")) {
+          checkFields(ts, zone, options, true, VarkaKernelPlan.TWO_LANE_MINUTE_REASON,
+              VarkaKernelPlan.TWO_LANE_FRACTION_REASON);
+          checkFields(ts, zone, options.withUseAVX(VarkaEmitOptions.AVX512_LEVEL), true, null,
+              null);
+          checkFields(ts, zone, options.withClockTurns(true), true, null,
+              VarkaKernelPlan.TWO_LANE_FRACTION_REASON);
+        }
+      }
+    }
+    // The form with no mask by name has none at one lane either.
+    checkFields(TS, "UTC", oneLane.withLongDivide(VarkaEmitOptions.LongDivide.HALF_FIRST), true,
+        null, VarkaKernelPlan.TWO_LANE_FRACTION_REASON);
+  }
+
+  /** The options of the two tests above, each field a configuration may set at its default. */
+  private static VarkaEmitOptions twoLaneFields() {
+    return VarkaMatrixRuns.BASE.withUseAVX(2).withLongDivide(VarkaEmitOptions.LongDivide.AUTO)
+        .withValidityByWidth(true).withLanesOverride(0).withChainCapLongBits(0);
+  }
+
+  /** Holds the clock fields of {@code ts} to their reasons, null for a field that fuses. */
+  private static void checkFields(Expression ts, String zone, VarkaEmitOptions options,
+      boolean twoLanes, String minute, String fraction) {
+    var id = Option.apply(zone);
+    var columns = CollectionConverters.asScala(List.of(TS, NTZ)).toSeq();
+    var expected = new LinkedHashMap<Expression, String>();
+    expected.put(new Hour(ts, id), null);
+    expected.put(new Minute(ts, id), minute);
+    expected.put(new Second(ts, id), minute);
+    expected.put(new SecondWithFraction(ts, id), fraction);
+    expected.forEach((field, reason) -> {
+      Seq<NamedExpression> entry = CollectionConverters.asScala(
+          List.of(VarkaSqlResolve.named(field, "o"))).toSeq();
+      var declines = VarkaExpressionCompiler.declines(entry, columns, options,
+          new VarkaAdmission(Set.of(), twoLanes));
+      assertEquals(reason, declines.isEmpty() ? null : declines.get(0).reason(),
+          field + ", " + zone + ", " + options.useAVX() + ", " + twoLanes);
+    });
   }
 
   @Test

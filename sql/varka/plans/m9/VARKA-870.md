@@ -346,3 +346,87 @@ A pair run takes no JVM option, so at 128 bits `VarkaIntegralCastBaselineBenchma
 commits, on the EPYC 7763, with `-XX:MaxVectorSize=16`. The six runs on the EPYC 7763 above are
 better dispatched after the fix is merged. No class times a filter that keeps rows with a null, so
 the third way of 3.3 has tests and no reading.
+
+**The long lane at 128 bits after the change, 1 January 2027.** Batch 6's head `4e2032e1326`, run
+53090909205, an EPYC 7763: `VarkaTwoLaneLongBenchmark-jdk25-runner-epyc7763-128bit-results.txt`, one
+run. No section that a kernel serves reads slower than the row path. The comparison of two `DOUBLE`
+columns as an output is level with it. The filters of one comparison are the row path's at this width; one of
+them, the same plan on both sides, reads 77 ms against 110, so a single run is no finer than that.
+
+### 9.2 The runs on the EPYC 7763 and the pairs after the fix, 1 January 2027
+
+**The bar is met at 256 bits in every zone, with nulls and without.**
+`VarkaTimestampBaselineBenchmark` at `e2cdbb6d2a0`, run 53084777882, best times, ns a row
+(`VarkaTimestampBaselineBenchmark-jdk25-runner-epyc7763-kernels-results.txt`; before the change,
+`-epyc7763-results.txt`):
+
+| filter | row path | Varka before | Varka now | times the row path |
+|---|---:|---:|---:|---:|
+| `ts < ts2`, UTC | 52.7 | 38.7 | 18.3 | 2.9 |
+| `ts < ts2`, +01:00 | 45.1 | 31.5 | 13.7 | 3.3 |
+| `ts < ts2`, America/Los_Angeles | 47.7 | 30.0 | 12.9 | 3.7 |
+| the same in time order | 44.5 | 29.8 | 12.5 | 3.6 |
+| `ntz < ntz2` | 51.2 | 33.0 | 12.0 | 4.3 |
+| `ts < ts2`, UTC, one in ten null | 44.5 | 29.6 | 16.1 | 2.8 |
+| `ts < ts2`, +01:00, one in ten null | 42.3 | 27.9 | 14.3 | 3.0 |
+| `ts < ts2`, America/Los_Angeles, one in ten null | 58.8 | 29.0 | 13.0 | 4.5 |
+| the same in time order | 58.8 | 28.6 | 13.3 | 4.4 |
+| `ntz < ntz2`, one in ten null | 58.9 | 29.2 | 13.8 | 4.3 |
+
+The run is red because its Casts job drew other CPUs; this class finished on an EPYC 7763.
+
+**The fix of 9.1 took off what it was meant to.** Two runs of pairs, base `67b2dde82f1`, head
+`aec358b79c6`. The head is all of batches 5 and 6, so the difference is not the fix's alone. Medians
+of five JVMs a side, ns a row, one row in ten null:
+
+| filter, CPU, bits | before | after |
+|---|---:|---:|
+| `l < l2`, EPYC 7763, 256 | 23.0 | 12.7 |
+| `x < x2`, EPYC 7763, 256 | 22.7 | 12.7 |
+| `i < l`, EPYC 7763, 256 | 19.5 | 11.4 |
+| `ntz < ntz2`, Xeon 8573C, 512 | 17.1 | 10.0 |
+| `ts < ts2`, UTC, Xeon 8573C, 512 | 21.1 | 13.8 |
+| `CAST(i AS BOOLEAN)`, Xeon 6975P-C, 512 | 5.9 | 5.0 |
+
+The filters that copy two 8-byte columns gain 10 ns at four lanes, past the 5 ns under which 9.1
+would have looked elsewhere. No row of the three classes is slower by a tenth by both the median and
+the best round: 0 of 104, of 68 and of 48. The files are
+`results/VARKA-870-pair-53116677772-timestamp`, `-53116689734-two-lane` and `-53116689734-cast`.
+
+**The fourth class of the pairs has no reading, and it is an error and not a loss.** The job of
+`VarkaBooleanOutputBenchmark` in run 53116677772, on an EPYC 9V45, ended with "the base run failed"
+in its first round: the base is the code before the fix, and no row was timed on either side. What
+failed is not in the log, since `dev/varka_bench_regen.sh` (line 269) sends what sbt prints to
+`/dev/null`. The class is the same file on both sides. It is the one that would read prediction 3 of
+9.1, `d < d2`; no clause of the row needs it.
+
+**The long-lane classes** at 256 bits, run 53090896398, against the files before the change:
+`VarkaLongLaneThroughputBenchmark-jdk25-runner-epyc7763-2-results.txt` and
+`VarkaTwoLaneLongBenchmark-jdk25-runner-epyc7763-2-results.txt`. No Varka row of either, nor of the
+timestamp class, takes a tenth more time than before.
+
+**At 128 bits**, run 53090909205, `VarkaLongLaneThroughputBenchmark` finished on the EPYC 7763, and
+its file is not committed. `dev/varka_bench_gate.py` refuses it, since five filters over a 64-bit
+lane do not beat the row path. They are the row path: the file says of each that Varka declined it
+at two long lanes. The gate has to learn to read that line before the file goes in. There is no file
+before the change on this CPU for the two long-lane classes. The timestamp class has both
+(`-epyc7763-128bit-results.txt`, `-epyc7763-kernels-128bit-results.txt`): one section that a kernel
+serves reads slower than before, `hash(ntz)` with nulls, 10.0 ns against 8.6, one run a side. No
+filter's copy is in it.
+
+**The predictions of 6.1**, on the CPU they name:
+
+1. Holds: int64, int64 crossed reads 2.6 ns, where at most 5 was predicted, from 12.2.
+2. Holds: 12.0 against at most 18, 4.3X.
+3. Holds for `America/Los_Angeles`, 12.9 against 12.0 and, with nulls, 13.0 against 13.8. **Wrong**
+   for UTC, 18.3 and 16.1, and for +01:00 without nulls, 13.7: the first sections of the class read
+   slower, as they did on the EPYC 9V74.
+4. Not settled: other rows merged between the two commits, and the int32 filters got faster too.
+5. Not settled, with no file before the change.
+
+**Those of 9.1** name an EPYC 9V74 at 256 bits, which has no run. On the EPYC 7763 every zone
+reaches the bar (1), and the pair has no projection that moves by a tenth by both measures (5).
+
+**What is left.** By these readings the clauses of "Done when" are met but for two things: the
+long-lane file at 128 bits, which the gate refuses, and `hash(ntz)` at 128 bits, whose second run
+settles whether it is slower. The copy of the columns the projection drops (3.2) is no clause.

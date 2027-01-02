@@ -4105,13 +4105,23 @@ object SQLConf {
         " make_timestamp_ntz over a date that is not a literal; a timestamp of any type cast" +
         " to a TIME below microsecond precision declines too, as does a day-time interval cast" +
         " to BIGINT at a sub-day end field, signum of a DOUBLE, the ANSI cast of a DOUBLE to INT" +
-        " or BIGINT, a year-month interval multiplied by a DOUBLE," +
-        " floor and ceil of a DOUBLE or FLOAT, timestamp_seconds of a BIGINT, DOUBLE" +
+        " or BIGINT, a year-month interval multiplied by a DOUBLE, time_from_seconds of a DOUBLE" +
+        " or FLOAT, floor and ceil of a DOUBLE or FLOAT, timestamp_seconds of a BIGINT, DOUBLE" +
         " or FLOAT, timestamp_millis of a BIGINT, timestampadd of a BIGINT count of nanoseconds," +
-        " unix_seconds, unix_millis and timestamp_nanos below emit level" +
+        " unix_seconds, unix_millis, timestamp_nanos, extract(SECOND) of a microsecond" +
+        " timestamp, and minute and second of a TIMESTAMP in a time zone of one offset other" +
+        " than zero, each of these six below emit level" +
         " 3, a TIMESTAMP cast to TINYINT, SMALLINT, INT or DECIMAL, and to BIGINT below emit" +
         " level 3, a BIGINT, DOUBLE or FLOAT cast to TIMESTAMP, and at emit level 3 a day-time" +
-        " interval multiplied or divided by a DOUBLE column. A test" +
+        " interval multiplied or divided by a DOUBLE column. So do the date, time and interval" +
+        " forms whose kernel was timed slower than the row engine there: a year-month interval" +
+        " times or over a floating number, the negation, signum and seconds of a day-time" +
+        " interval, the difference of two dates, casts and functions that make a TIME, a" +
+        " TIMESTAMP_NTZ or an interval from a checked number, timestampadd and time_bucket by" +
+        " months, timestampdiff from a literal, and date_trunc to DAY; and the remainder of two" +
+        " floating values, factorial, asinh, acosh, the logarithms, rint, roundings of a DOUBLE" +
+        " or a BIGINT, and casts guarded by or made from a 64-bit mask. EXPLAIN names each." +
+        " A test" +
         " that checks two-lane kernels' answers sets it false.")
       .version("5.0.0")
       // A planning choice of which conjuncts fuse: it never changes an answer or what a view

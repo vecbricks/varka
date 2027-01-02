@@ -19,6 +19,7 @@ package org.apache.spark.sql.catalyst.expressions.codegen.varka;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.ArrayList;
@@ -209,8 +210,9 @@ public final class VarkaLongDivideFormSuite {
       + "form's loops do")
   void functionsWithNoCompare() {
     for (String sql : List.of("CAST(v AS DATE)", "hour(v)", "unix_seconds(v)", "unix_millis(v)")) {
-      for (LongDivide form : LongDivide.values()) {
-        var options = form(VarkaEmitOptions.DEFAULTS, form).withUseAVX(2);
+      for (LongDivide form : List.of(LongDivide.CORRECTED, LongDivide.HALF_FIRST)) {
+        var options =
+            form(VarkaEmitOptions.DEFAULTS, form).withClockTurns(false).withUseAVX(2);
         byte[] bytes = emit(compiled(sql, options), options);
         boolean compares = List.of("LongVector", "DoubleVector").stream().anyMatch(
             owner -> VarkaEmitterTestSupport.invokedNames(bytes, "jdk.incubator.vector." + owner)
@@ -237,6 +239,49 @@ public final class VarkaLongDivideFormSuite {
     }
   }
 
+  @Test
+  @Tag(VarkaSuite.PINS_DEFAULTS)
+  @DisplayName("by default the form is half first at two long lanes where no instruction converts "
+      + "a long, and corrected at any other level or lane count; a named form is itself")
+  void theDefaultFollowsTheLevelAndTheLanes() {
+    assertEquals(LongDivide.AUTO, VarkaEmitOptions.DEFAULTS.longDivide());
+    for (int level : new int[] {VarkaEmitOptions.USE_AVX_UNKNOWN, 0, 1, 2, 3}) {
+      // Sixteen long lanes are no species, so the kernel bakes no count.
+      for (int lanes : new int[] {2, 4, 8, 16}) {
+        var options = VarkaEmitOptions.DEFAULTS.withUseAVX(level).withLanesOverride(lanes);
+        var expected = lanes == 2 && level < VarkaEmitOptions.AVX512_LEVEL
+            ? LongDivide.HALF_FIRST : LongDivide.CORRECTED;
+        String where = "useAVX " + level + " at " + lanes + " lanes";
+        assertEquals(expected, VarkaDivisionLowering.longDivideForm(options), where);
+        assertArrayEquals(emit(divide(1000), form(options, expected)), emit(divide(1000), options),
+            where);
+        for (LongDivide named : List.of(LongDivide.CORRECTED, LongDivide.HALF_FIRST)) {
+          assertEquals(named, VarkaDivisionLowering.longDivideForm(form(options, named)), where);
+        }
+      }
+    }
+    var unbaked = VarkaEmitOptions.DEFAULTS.withLanesOverride(2).withValidityByWidth(false);
+    assertEquals(LongDivide.CORRECTED, VarkaDivisionLowering.longDivideForm(unbaked));
+  }
+
+  @Test
+  @Tag(VarkaSuite.PINS_DEFAULTS)
+  @DisplayName("what a two-lane host's compiler reads is the form at the width the plan carries, "
+      + "or at two lanes where it carries none, and never at this JVM's")
+  void theFormOfTheHostThatPlans() {
+    for (int level : new int[] {VarkaEmitOptions.USE_AVX_UNKNOWN, 2}) {
+      var options = VarkaEmitOptions.DEFAULTS.withUseAVX(level);
+      assertTrue(options.halfFirstAtTwoLanes());
+      assertTrue(options.withChainCapLongBits(128).halfFirstAtTwoLanes());
+      // One long lane bakes no count, as a host of -XX:MaxVectorSize=8 has.
+      var oneLane = options.withChainCapLongBits(64);
+      assertFalse(oneLane.halfFirstAtTwoLanes());
+      assertTrue(form(oneLane, LongDivide.HALF_FIRST).halfFirstAtTwoLanes());
+      assertFalse(form(options, LongDivide.CORRECTED).halfFirstAtTwoLanes());
+      assertFalse(options.withValidityByWidth(false).halfFirstAtTwoLanes());
+    }
+  }
+
   /** The one column: resolving and compiling name it by its expression id, so it is one object. */
   private static final Attribute COLUMN =
       VarkaSqlResolve.column("v", DataTypes.TimestampNTZType);
@@ -260,7 +305,10 @@ public final class VarkaLongDivideFormSuite {
         options);
   }
 
-  /** Functions of a timestamp that divide by a constant and answer every long. */
+  /**
+   * Functions of a timestamp that answer every long and divide by a constant, those of its clock
+   * with {@link VarkaEmitOptions#clockTurns} off.
+   */
   private static final List<String> OVER_EVERY_LONG = List.of("CAST(v AS DATE)", "hour(v)",
       "minute(v)", "second(v)", "unix_seconds(v)", "unix_millis(v)", "dayofweek(v)");
 
@@ -300,7 +348,8 @@ public final class VarkaLongDivideFormSuite {
       var oracle = new VarkaSparkOracle(
           CollectionConverters.asScala(List.of(parse(sql))).toSeq(), columns());
       for (int lanes : LANES) {
-        var options = form(VarkaMatrixRuns.BASE, LongDivide.HALF_FIRST).withLanesOverride(lanes);
+        var options = form(VarkaMatrixRuns.BASE, LongDivide.HALF_FIRST).withClockTurns(false)
+            .withLanesOverride(lanes);
         CompiledVarkaProjection plan = compiled(sql, options);
         assertTrue(VarkaKernelChecks.runAndCompareLong(sql + " at " + lanes + " lanes",
             CLASS_NAME, emit(plan, options), plan.outputs(), 1,

@@ -26,7 +26,7 @@ import org.apache.spark.{PartitionEvaluator, PartitionEvaluatorFactory, SparkExc
 import org.apache.spark.internal.Logging
 import org.apache.spark.rdd.RDD
 import org.apache.spark.sql.catalyst.InternalRow
-import org.apache.spark.sql.catalyst.expressions.{And, Attribute, AttributeSeq, BasePredicate, BindReferences, Expression, IsNotNull, LeafExpression, Literal, NamedExpression, PredicateHelper, SortOrder, UnsafeProjection}
+import org.apache.spark.sql.catalyst.expressions.{And, Attribute, BasePredicate, Expression, IsNotNull, LeafExpression, Literal, NamedExpression, PredicateHelper, SortOrder, UnsafeProjection}
 import org.apache.spark.sql.catalyst.expressions.codegen.{CodegenFallback, VarkaConjunctOrder, VarkaExpressionCompiler}
 import org.apache.spark.sql.catalyst.plans.physical.Partitioning
 import org.apache.spark.sql.catalyst.types.DataTypeUtils
@@ -139,6 +139,16 @@ private[sql] trait VarkaFilterExecBase extends UnaryExecNode with PredicateHelpe
       FilterExec(wholeCondition.getOrElse(condition), child).eliminatesSubexpressions
     } else {
       conf.subexpressionEliminationEnabled
+    }
+
+  /** Which common subexpressions the per-row fallback eliminates: those Spark's filter does. */
+  private[sql] def fallbackSharing: VarkaFallbackPredicate.Sharing =
+    if (!fallbackEliminatesSubexpressions) {
+      VarkaFallbackPredicate.Sharing.NONE
+    } else if (compiledBySpark) {
+      VarkaFallbackPredicate.Sharing.FILTER_EXEC
+    } else {
+      VarkaFallbackPredicate.Sharing.PREDICATE
     }
 
   // The settings are an implementation detail of the node, not an argument a plan reader needs.
@@ -257,7 +267,7 @@ case class VarkaFilterExec(
       warmupEnabled = conf.varkaWarmupEnabled,
       wholeCondition = Some(fallbackCondition),
       readsArrowCache = VarkaColumnarRule.readsArrowCache(child),
-      fallbackEliminates = fallbackEliminatesSubexpressions)
+      fallbackSharing = fallbackSharing)
     if (conf.usePartitionEvaluator) {
       child.executeColumnar().mapPartitionsWithEvaluator(evaluatorFactory)
     } else {
@@ -281,7 +291,7 @@ private[sql] class VarkaFilterEvaluatorFactory(
     warmupEnabled: Boolean = false,
     wholeCondition: Option[Expression] = None,
     readsArrowCache: Boolean = false,
-    fallbackEliminates: Boolean = SQLConf.get.subexpressionEliminationEnabled)
+    fallbackSharing: VarkaFallbackPredicate.Sharing = VarkaFallbackPredicate.Sharing.ofSession())
     extends PartitionEvaluatorFactory[ColumnarBatch, ColumnarBatch] with Logging {
 
   override def createEvaluator(): PartitionEvaluator[ColumnarBatch, ColumnarBatch] = {
@@ -296,11 +306,11 @@ private[sql] class VarkaFilterEvaluatorFactory(
       classDumpDirectory, varkaMetrics, sessionEmit, warmupEnabled, readsArrowCache)
 
     // The per-row predicate and converter behind the fallback, eliminating common
-    // subexpressions as the driver resolved (`fallbackEliminatesSubexpressions`). Lazy: a task
-    // the kernel serves end to end never pays the Janino compile.
+    // subexpressions as the driver resolved (`fallbackSharing`). Lazy: a task the kernel serves
+    // end to end never pays the Janino compile.
     private lazy val fallbackPredicate: BasePredicate = {
-      val predicate = VarkaFallbackPredicate.create(BindReferences.bindReference(
-        wholeCondition.getOrElse(condition), AttributeSeq(childOutput)), fallbackEliminates)
+      val predicate = VarkaFallbackPredicate.create(
+        wholeCondition.getOrElse(condition), childOutput, fallbackSharing)
       predicate.initialize(partitionIdx)
       predicate
     }
@@ -516,7 +526,7 @@ case class VarkaFilterColumnarToRowExec(
       warmupEnabled = conf.varkaWarmupEnabled,
       wholeCondition = Some(fallbackCondition),
       readsArrowCache = VarkaColumnarRule.readsArrowCache(child),
-      fallbackEliminates = fallbackEliminatesSubexpressions)
+      fallbackSharing = fallbackSharing)
     if (conf.usePartitionEvaluator) {
       child.executeColumnar().mapPartitionsWithEvaluator(evaluatorFactory)
     } else {
@@ -540,7 +550,7 @@ private[sql] class VarkaFilterToRowEvaluatorFactory(
     warmupEnabled: Boolean = false,
     wholeCondition: Option[Expression] = None,
     readsArrowCache: Boolean = false,
-    fallbackEliminates: Boolean = SQLConf.get.subexpressionEliminationEnabled)
+    fallbackSharing: VarkaFallbackPredicate.Sharing = VarkaFallbackPredicate.Sharing.ofSession())
     extends PartitionEvaluatorFactory[ColumnarBatch, InternalRow] with Logging {
 
   override def createEvaluator(): PartitionEvaluator[ColumnarBatch, InternalRow] = {
@@ -565,8 +575,8 @@ private[sql] class VarkaFilterToRowEvaluatorFactory(
     private lazy val toUnsafe =
       UnsafeProjection.create(narrowing.getOrElse(childOutput), childOutput)
     private lazy val fallbackPredicate: BasePredicate = {
-      val predicate = VarkaFallbackPredicate.create(BindReferences.bindReference(
-        wholeCondition.getOrElse(condition), AttributeSeq(childOutput)), fallbackEliminates)
+      val predicate = VarkaFallbackPredicate.create(
+        wholeCondition.getOrElse(condition), childOutput, fallbackSharing)
       predicate.initialize(partitionIdx)
       predicate
     }

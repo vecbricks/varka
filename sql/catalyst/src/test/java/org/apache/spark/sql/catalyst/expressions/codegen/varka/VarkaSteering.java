@@ -56,9 +56,11 @@ final class VarkaSteering {
   /**
    * The options left to the compiler's tests: {@code checkedIntMultiply} chooses the tree of a
    * multiply where the compiler builds it, so it changes no kernel of a drawn tree, and nearly
-   * every draw holds the {@code IntArith} it goes by.
+   * every draw holds the {@code IntArith} it goes by; {@code clockTurns} chooses whether a clock's
+   * field is a {@code ClockField} at all.
    */
-  private static final Set<String> COMPILER_ONLY = Set.of("checkedIntMultiply");
+  private static final Set<String> COMPILER_ONLY =
+      Set.of("checkedIntMultiply", "clockTurns");
 
   /**
    * The options a mutation of {@code c} redraws: {@link #FUZZED}, then, in table order, each drawn

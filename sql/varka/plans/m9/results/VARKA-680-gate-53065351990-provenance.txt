@@ -1,0 +1,11 @@
+benchmark:   VarkaNeverSlowerBenchmark, all eight shards at 128 and 256 bits, the gate of VARKA-680
+where:       GitHub-hosted runners, through .github/workflows/varka-never-slower.yml
+run:         https://github.com/vecbricks/varka/actions/runs/53065351990 (attempt 1, the first scheduled run)
+commit:      bf676d6d411 (master of vecbricks/varka), the same as run 53061248870
+date:        2027-01-01T00:54:30Z (the run's start)
+cpu:         AMD EPYC 7763 64-Core Processor, every shard
+planted row: none
+files:       VARKA-680-gate-53065351990-128-bits.txt and -256-bits.txt, the two tables of the run's
+             report, unchanged. Each JVM's file is not committed; the artifacts expire after 30 days.
+verdict:     128 bits: 984 of 2538 fail. 256 bits: 768 of 2538 fail. Each is one expression under
+             one consumer. No predicate fails.

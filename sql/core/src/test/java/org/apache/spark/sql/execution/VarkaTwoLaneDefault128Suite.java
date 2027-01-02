@@ -22,8 +22,12 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
+import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 
 import scala.Option;
 import scala.collection.immutable.Seq;
@@ -43,6 +47,7 @@ import org.apache.spark.sql.catalyst.expressions.Expression;
 import org.apache.spark.sql.catalyst.expressions.NamedExpression;
 import org.apache.spark.sql.catalyst.expressions.codegen.PartialVarkaProjection;
 import org.apache.spark.sql.catalyst.expressions.codegen.VarkaDecline;
+import org.apache.spark.sql.catalyst.expressions.codegen.VarkaTwoLaneFormsSuite;
 import org.apache.spark.sql.catalyst.expressions.codegen.VarkaOutputSpec;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaKernelPlan;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChildJvm;
@@ -73,8 +78,11 @@ import org.apache.spark.sql.internal.SQLConf;
  * quotient that divides twice and {@code make_timestamp_ntz} over a date column (VARKA-710), a
  * truncating {@code CAST(ntz AS TIME(3))} (VARKA-709), {@code CAST(dt AS BIGINT)} at a
  * sub-day end field (VARKA-729), and {@code signum(x)}, the ANSI {@code CAST(x AS INT)} of a
- * {@code DOUBLE} and {@code ym * x} (VARKA-798), each beside an entry that stays fused, so that
- * the node and its {@code EXPLAIN} remain.
+ * {@code DOUBLE} and {@code ym * x} (VARKA-798), {@code extract(SECOND)} of a timestamp
+ * (VARKA-699), and the date, time and interval forms of {@code VarkaTwoLaneForms} with the
+ * floating remainders and the other forms of {@code VarkaTwoLaneMathSuite} (VARKA-689), each beside
+ * an entry that stays fused, so that the node and its {@code EXPLAIN}
+ * remain.
  *
  * <p>On a JVM that is not x86 the flags are ignored and nothing is refused; the session's default
  * is checked false there and the queries are not run.
@@ -116,8 +124,13 @@ public final class VarkaTwoLaneDefault128Suite {
       VarkaArrowSessions.cache(session, "two_lane_default");
       // The TIME column's type is behind its flag outside the test harness's own default.
       session.conf().set(SQLConf.TIME_TYPE_ENABLED().key(), "true");
+      session.conf().set(SQLConf.TIMESTAMP_NANOS_TYPES_ENABLED().key(), "true");
       session.sql(checksTableSql()).createOrReplaceTempView("two_lane_checks");
       VarkaArrowSessions.cache(session, "two_lane_checks");
+      for (String view : List.of("two_lane_forms", "two_lane_forms_nulls")) {
+        session.sql(formsTableSql(view.endsWith("nulls"))).createOrReplaceTempView(view);
+        VarkaArrowSessions.cache(session, view);
+      }
     }
   }
 
@@ -161,22 +174,23 @@ public final class VarkaTwoLaneDefault128Suite {
   /**
    * The checked forms' columns: {@code dt} and {@code dt2} day-time intervals of either sign up to
    * about 24855 days, as the day-time baseline makes them; {@code dts}, an interval inside an hour
-   * either way; {@code days}, the day count a DAY-end interval is built from inside the projection,
-   * since Arrow carries every day-time interval as DAY TO SECOND; {@code t}, a {@code TIME}
-   * between 01:00 and 22:59:59, so {@code t + dts} stays in
+   * either way; {@code days}, an int under 100,000; {@code sdays}, the day count a DAY-end interval
+   * is built of inside the projection, since Arrow carries every day-time interval as DAY TO
+   * SECOND; {@code t}, a {@code TIME} between 01:00 and 22:59:59, so {@code t + dts} stays in
    * the day; {@code ntz}, a {@code TIMESTAMP_NTZ} within 20000 days after 2020; {@code d}, a date
    * between 1970 and 2024; {@code ym}, a year-month interval under a hundred years; {@code x}, a
    * {@code DOUBLE} between 1 and 4, never zero and far inside the int and the interval types; and
-   * {@code dtn}, {@code tn}, {@code ntzn}, {@code dn}, {@code daysn}, {@code ymn} and
-   * {@code xn}, the same with one row in ten null.
+   * {@code dtn}, {@code tn}, {@code ntzn}, {@code dn}, {@code daysn}, {@code sdaysn},
+   * {@code ymn} and {@code xn}, the same with one row in ten null.
    */
   private static String checksTableSql() {
     return """
-        select dt, dt2, dts, days, t, ntz, d, ym, x,
+        select dt, dt2, dts, days, sdays, t, ntz, d, ym, x,
                case when id %% 10 = 1 then null else dt end as dtn,
                case when id %% 10 = 2 then null else ym end as ymn,
                case when id %% 10 = 4 then null else x end as xn,
                case when id %% 10 = 9 then null else days end as daysn,
+               case when id %% 10 = 9 then null else sdays end as sdaysn,
                case when id %% 10 = 3 then null else t end as tn,
                case when id %% 10 = 5 then null else ntz end as ntzn,
                case when id %% 10 = 7 then null else d end as dn
@@ -188,6 +202,7 @@ public final class VarkaTwoLaneDefault128Suite {
                      make_dt_interval(0, 0, 0,
                          cast(pmod(hash(id, 5), 7200) - 3600 as decimal(18, 6))) as dts,
                      cast(pmod(hash(id, 11), 100000) as int) as days,
+                     cast(pmod(hash(id, 11), 30000) as smallint) as sdays,
                      make_time(cast(pmod(hash(id, 6), 22) + 1 as int),
                          cast(pmod(hash(id, 7), 60) as int),
                          cast(pmod(hash(id, 8), 60) as decimal(16, 6))) as t,
@@ -198,6 +213,195 @@ public final class VarkaTwoLaneDefault128Suite {
                      interval '1' month * cast(pmod(hash(id, 12), 1200) as int) as ym,
                      (pmod(hash(id, 13), 3000000) + 1) / 1000000D + 1.0D as x
               from range(0, %d))""".formatted(ROWS);
+  }
+
+  /**
+   * The columns {@code VarkaTwoLaneFormsSuite} names its expressions over, each null one row in ten
+   * where {@code nulls}. The integers are under 1,000, or 100 for {@code y1}, and not negative, and
+   * {@code dt} is under 30,000 seconds either way, so that every cast and sum of the forms fits and
+   * none raises.
+   */
+  private static String formsTableSql(boolean nulls) {
+    List<String> names = List.of("d", "d2", "i", "s1", "y1", "l", "x", "f", "t", "t2", "dt", "ym",
+        "ntz", "ltzy");
+    List<String> columns = new ArrayList<>();
+    for (int seed = 0; seed < names.size(); seed++) {
+      String name = names.get(seed);
+      String h = "pmod(xxhash64(id, " + seed + "), ";
+      String value = switch (name) {
+        case "d", "d2" -> "date_from_unix_date(cast(" + h + "20000) as int))";
+        case "i" -> "cast(" + h + "1000) as int)";
+        case "s1" -> "cast(" + h + "1000) as smallint)";
+        case "y1" -> "cast(" + h + "100) as tinyint)";
+        case "l" -> h + "1000)";
+        case "x" -> "cast(" + h + "3000000) as double) / 1000000D + 1.0D";
+        case "f" -> "cast(cast(" + h + "3000) as double) / 1000D + 1.0D as float)";
+        case "t", "t2" -> "time_from_micros(" + h + "86400000000))";
+        case "dt" -> "make_dt_interval(0, 0, 0, cast((" + h
+            + "60000000000) - 30000000000) * 0.000001 as decimal(18, 6)))";
+        case "ym" -> "make_ym_interval(0, cast(" + h + "1200) as int))";
+        case "ntz" -> "timestamp_ntz'2020-01-01 00:00:00' + make_dt_interval(0, 0, 0, cast("
+            + h + "100000000000000) * 0.000001 as decimal(18, 6)))";
+        default -> "timestamp_micros(1609459200000000 + " + h + "31536000000000))";
+      };
+      columns.add((nulls ? "case when id % 10 = " + seed % 10 + " then null else " + value + " end"
+          : value) + " as " + name);
+    }
+    return "select " + String.join(", ", columns) + " from range(0, " + ROWS + ")";
+  }
+
+  @Test
+  @DisplayName("the date, time and interval forms timed slower at two lanes are the row path's at "
+      + "the default, named in EXPLAIN, with Spark's answers, and the int sums beside them fuse")
+  void timedTemporalFormsDecline() {
+    assumeTrue(varka != null, "not x86: the refusal does not apply");
+    // The cast of a TIME reads the current date; measuredLongLaneFormsDecline has it.
+    List<String> forms = VarkaTwoLaneFormsSuite.timedOverACachedTable().stream()
+        .filter(form -> !form.equals("CAST(t AS TIMESTAMP_NTZ)")).toList();
+    String zone = SQLConf.SESSION_LOCAL_TIMEZONE().key();
+    Option<String> varkaWas = varka.conf().getOption(zone);
+    Option<String> offWas = off.conf().getOption(zone);
+    // Four of the forms have their guard under ANSI alone.
+    String ansi = SQLConf.ANSI_ENABLED().key();
+    Option<String> varkaAnsiWas = varka.conf().getOption(ansi);
+    Option<String> offAnsiWas = off.conf().getOption(ansi);
+    int together = 4;
+    try {
+      varka.conf().set(zone, "America/Los_Angeles");
+      off.conf().set(zone, "America/Los_Angeles");
+      varka.conf().set(ansi, "true");
+      off.conf().set(ansi, "true");
+      for (String view : List.of("two_lane_forms", "two_lane_forms_nulls")) {
+        for (int first = 0; first < forms.size(); first += together) {
+          var query = new LinkedHashMap<String, String>();
+          for (String form : forms.subList(first, Math.min(first + together, forms.size()))) {
+            query.put(form, VarkaKernelPlan.TWO_LANE_TEMPORAL_REASON);
+          }
+          declinesBesideSums(query, view);
+        }
+      }
+    } finally {
+      putBack(varka, zone, varkaWas);
+      putBack(off, zone, offWas);
+      putBack(varka, ansi, varkaAnsiWas);
+      putBack(off, ansi, offAnsiWas);
+    }
+  }
+
+  @Test
+  @DisplayName("a remainder of two floating values, factorial, asinh and acosh are the row path's "
+      + "at the default, named in EXPLAIN, with Spark's answers, and the int sums beside them fuse")
+  void timedMathFormsDecline() {
+    assumeTrue(varka != null, "not x86: the refusal does not apply");
+    for (String view : List.of("two_lane_forms", "two_lane_forms_nulls")) {
+      // No divisor but try_mod's is ever zero; both signs of a dividend, and acosh's below 1 too.
+      declinesBesideSums(new LinkedHashMap<>(Map.ofEntries(
+          Map.entry("x % (x * 0.3D)", VarkaKernelPlan.TWO_LANE_FLOATING_REMAINDER_REASON),
+          Map.entry("-x % 2.5D", VarkaKernelPlan.TWO_LANE_FLOATING_REMAINDER_REASON),
+          Map.entry("pmod(-x, x * 0.3D)", VarkaKernelPlan.TWO_LANE_FLOATING_REMAINDER_REASON),
+          Map.entry("try_mod(x, x - 1.0D)", VarkaKernelPlan.TWO_LANE_FLOATING_REMAINDER_REASON),
+          Map.entry("f % (f * 0.3F)", VarkaKernelPlan.TWO_LANE_FLOATING_REMAINDER_REASON),
+          Map.entry("factorial(i)", VarkaKernelPlan.TWO_LANE_FACTORIAL_REASON),
+          Map.entry("asinh(x - 2.0D)", VarkaKernelPlan.TWO_LANE_INVERSE_HYPERBOLIC_REASON),
+          Map.entry("acosh(x - 0.5D)", VarkaKernelPlan.TWO_LANE_INVERSE_HYPERBOLIC_REASON))),
+          view);
+    }
+  }
+
+  @Test
+  @DisplayName("the logarithms, roundings and casts timed slower are the row path's at the "
+      + "default, with Spark's answers, and so is a filter by a FLOAT remainder")
+  void timedLogarithmsRoundingsAndCastsDecline() {
+    assumeTrue(varka != null, "not x86: the refusal does not apply");
+    String ansi = SQLConf.ANSI_ENABLED().key();
+    Option<String> varkaWas = varka.conf().getOption(ansi);
+    Option<String> offWas = off.conf().getOption(ansi);
+    varka.conf().set(ansi, "true");
+    off.conf().set(ansi, "true");
+    try {
+      for (String view : List.of("two_lane_forms", "two_lane_forms_nulls")) {
+        declinesBesideSums(new LinkedHashMap<>(Map.ofEntries(
+            // Some arguments are outside the domain, for which the answer is null.
+            Map.entry("ln(x - 2.0D)", VarkaKernelPlan.TWO_LANE_LOGARITHM_REASON),
+            Map.entry("log(x, x - 2.0D)", VarkaKernelPlan.TWO_LANE_LOGARITHM_REASON),
+            Map.entry("log1p(x - 3.0D)", VarkaKernelPlan.TWO_LANE_LOGARITHM_REASON),
+            Map.entry("rint(x * 2.0D)", VarkaKernelPlan.TWO_LANE_ROUND_REASON),
+            Map.entry("bround(x, 2)", VarkaKernelPlan.TWO_LANE_ROUND_REASON),
+            Map.entry("round(l, -1)", VarkaKernelPlan.TWO_LANE_ROUND_REASON),
+            Map.entry("CAST(x AS BOOLEAN)", VarkaKernelPlan.TWO_LANE_BOOLEAN_CAST_REASON),
+            Map.entry("CAST(l > 500 AS DOUBLE)", VarkaKernelPlan.TWO_LANE_BOOLEAN_CAST_REASON),
+            Map.entry("CAST(l > 500 AS BIGINT)", VarkaKernelPlan.TWO_LANE_BOOLEAN_CAST_REASON),
+            Map.entry("CAST(l AS SMALLINT)", VarkaKernelPlan.TWO_LANE_CHECK_REASON),
+            Map.entry("CAST(CAST(l AS INT) AS FLOAT)", VarkaKernelPlan.TWO_LANE_CHECK_REASON),
+            Map.entry("CAST(x AS TINYINT)", VarkaKernelPlan.TWO_LANE_FLOATING_GUARD_REASON),
+            Map.entry("CAST(f AS BIGINT)", VarkaKernelPlan.TWO_LANE_FLOATING_GUARD_REASON))), view);
+        check("SELECT i FROM " + view + " WHERE f % (f * 0.3F) > 0.5F", false);
+      }
+    } finally {
+      putBack(varka, ansi, varkaWas);
+      putBack(off, ansi, offWas);
+    }
+  }
+
+  /**
+   * Runs {@code forms}, each with the reason it declines with, in one projection over {@code view}
+   * beside as many sums that fuse, so that the rule that leaves a residual-heavy projection to
+   * Spark keeps the node (VARKA-613).
+   */
+  private static void declinesBesideSums(Map<String, String> forms, String view) {
+    List<String> entries = new ArrayList<>(forms.keySet());
+    List<String> reasons = List.copyOf(forms.values());
+    for (int k = 1; k <= reasons.size(); k++) {
+      entries.add("i + " + k);
+    }
+    String query = IntStream.range(0, entries.size())
+        .mapToObj(k -> entries.get(k) + " AS c" + k)
+        .collect(Collectors.joining(", ", "SELECT ", " FROM " + view));
+    Dataset<Row> actual = varka.sql(query);
+    List<String> got = sorted(actual.collectAsList());
+    SparkPlan plan = actual.queryExecution().executedPlan();
+    String clue = query + "\n" + plan.treeString();
+    assertEquals(sorted(off.sql(query).collectAsList()), got, clue);
+    List<SparkPlan> projections = new ArrayList<>();
+    collectProjections(plan, projections);
+    assertEquals(1, projections.size(), clue);
+    SparkPlan node = projections.get(0);
+    PartialVarkaProjection partial = (node instanceof VarkaProjectExec p
+        ? p.classification() : ((VarkaColumnarToRowExec) node).classification())
+        .orElseThrow(() -> new AssertionError("no classification: " + clue));
+    assertEquals(IntStream.range(0, reasons.size()).boxed().collect(Collectors.toSet()),
+        partial.declines().keySet(), clue);
+    String explained = actual.queryExecution().explainString(FormattedMode$.MODULE$);
+    partial.declines().forEach((at, d) -> {
+      assertEquals(reasons.get(at), d.reason(), clue);
+      assertTrue(explained.contains(d.reason()), explained);
+    });
+    SQLMetric batches = node.metrics().get("numVarkaBatches").get();
+    assertTrue(batches.value() > 0, "the kernels served no batch: " + clue);
+  }
+
+  @Test
+  @DisplayName("date_trunc to a day is the row path's in a zone of one offset, with its answers")
+  void dayCutDeclines() {
+    assumeTrue(varka != null, "not x86: the refusal does not apply");
+    String query = "SELECT date_trunc('DAY', CAST(ntz AS TIMESTAMP)) AS a, i + 1 AS b, i + 2 AS c "
+        + "FROM two_lane_forms_nulls";
+    String zone = SQLConf.SESSION_LOCAL_TIMEZONE().key();
+    Option<String> varkaWas = varka.conf().getOption(zone);
+    Option<String> offWas = off.conf().getOption(zone);
+    try {
+      for (String id : List.of("UTC", "+01:00")) {
+        varka.conf().set(zone, id);
+        off.conf().set(zone, id);
+        Dataset<Row> actual = varka.sql(query);
+        assertEquals(sorted(off.sql(query).collectAsList()), sorted(actual.collectAsList()), id);
+        String explained = actual.queryExecution().explainString(FormattedMode$.MODULE$);
+        assertTrue(explained.contains("date_trunc to a day in a time zone of one offset"), id);
+      }
+    } finally {
+      putBack(varka, zone, varkaWas);
+      putBack(off, zone, offWas);
+    }
   }
 
   @Test
@@ -334,20 +538,21 @@ public final class VarkaTwoLaneDefault128Suite {
   }
 
   @Test
-  @DisplayName("the day-time interval arms measured slower at two lanes are the row path's at the "
-      + "default, and the TIME and TIMESTAMP_NTZ checks, unmeasured, fuse beside them")
+  @DisplayName("the day-time interval arms and the TIME sum measured slower at two lanes are the "
+      + "row path's at the default, and the TIMESTAMP_NTZ sum and the choices fuse beside them")
   void longLaneChecksDecline() {
     // The checked day-time arms ran slower than the row path at two lanes (VARKA-612), so they
-    // decline; TIME's and TIMESTAMP_NTZ's long-lane checks were never measured there and keep
-    // fusing, as do the blends beside them. Four fused entries against the three declined ones
-    // keep the node under the rule that leaves a residual-heavy projection to Spark (VARKA-613).
+    // decline, and so does the TIME sum (VARKA-689); TIMESTAMP_NTZ's, whose row path is dearer,
+    // keeps fusing, as do the blends and the int sum beside them. Four fused entries against the
+    // four declined ones keep the node under the rule that leaves a residual-heavy projection to
+    // Spark (VARKA-613).
     assumeTrue(varka != null, "not x86: the refusal does not apply");
     for (String n : List.of("", "n")) {
       String dt = "dt" + n;
       String query = "SELECT " + dt + " + dt2 AS a, abs(" + dt + ") AS b, " + dt + " * 3 AS c, t"
           + n + " + dts AS e, ntz" + n + " + dt AS f, CASE WHEN " + dt + " > dt2 THEN " + dt
-          + " ELSE dt2 END AS g, CASE WHEN " + dt + " < dt2 THEN " + dt + " ELSE dt2 END AS h "
-          + "FROM two_lane_checks";
+          + " ELSE dt2 END AS g, CASE WHEN " + dt + " < dt2 THEN " + dt + " ELSE dt2 END AS h, "
+          + "ntz" + n + " - dt AS k FROM two_lane_checks";
       Dataset<Row> actual = varka.sql(query);
       List<String> got = sorted(actual.collectAsList());
       SparkPlan plan = actual.queryExecution().executedPlan();
@@ -360,11 +565,11 @@ public final class VarkaTwoLaneDefault128Suite {
       PartialVarkaProjection partial = (node instanceof VarkaProjectExec p
           ? p.classification() : ((VarkaColumnarToRowExec) node).classification())
           .orElseThrow(() -> new AssertionError("no classification: " + clue));
-      assertEquals(Set.of(0, 1, 2), partial.declines().keySet(), clue);
-      for (VarkaDecline d : partial.declines().values()) {
-        assertEquals(VarkaKernelPlan.TWO_LANE_CHECK_REASON, d.reason(), clue);
-      }
-      for (int fused = 3; fused < 7; fused++) {
+      assertEquals(Set.of(0, 1, 2, 3), partial.declines().keySet(), clue);
+      partial.declines().forEach((at, d) -> assertEquals(at == 3
+          ? VarkaKernelPlan.TWO_LANE_TEMPORAL_REASON : VarkaKernelPlan.TWO_LANE_CHECK_REASON,
+          d.reason(), clue));
+      for (int fused = 4; fused < 8; fused++) {
         assertTrue(partial.specs().get(fused) instanceof VarkaOutputSpec.FusedOutput, clue);
       }
       String explained = actual.queryExecution().explainString(FormattedMode$.MODULE$);
@@ -375,20 +580,21 @@ public final class VarkaTwoLaneDefault128Suite {
   }
 
   @Test
-  @DisplayName("a day-time quotient that divides twice and make_timestamp_ntz over a date "
-      + "column are the row path's at the default, and CAST(time AS TIMESTAMP_NTZ) fuses")
+  @DisplayName("a day-time quotient that divides twice, make_timestamp_ntz over a date column and "
+      + "CAST(time AS TIMESTAMP_NTZ) are the row path's at the default")
   void measuredLongLaneFormsDecline() {
     // The 128-bit run measured dt / 24 and make_timestamp_ntz(d, tm) over a date column slower
     // than the row path (VARKA-710), so they decline, and dt / 1.5 with dt / 24, its reciprocal
     // 2 / 3 dividing twice too; dt / 2, dt * 1.5, a
-    // blend and a TIME sum fuse beside them, and four fused entries against three declined ones
+    // blend and a TIME difference fuse beside them, and four fused entries against three declined
     // keep the node under the rule that leaves a residual-heavy projection to Spark (VARKA-613).
+    // The cast with the query's date, a literal, declines by the forms of VARKA-689.
     assumeTrue(varka != null, "not x86: the refusal does not apply");
     for (String n : List.of("", "n")) {
       String query = "SELECT dt" + n + " / 24 AS a, make_timestamp_ntz(d" + n + ", t" + n
           + ") AS b, dt" + n + " / 1.5 AS c, dt" + n + " / 2 AS e, dt" + n + " * 1.5 AS f, "
           + "CASE WHEN dt" + n + " > dt2 THEN dt" + n + " ELSE dt2 END AS g, t" + n
-          + " + dts AS h FROM two_lane_checks";
+          + " - TIME'00:30:00' AS h FROM two_lane_checks";
       Dataset<Row> actual = varka.sql(query);
       List<String> got = sorted(actual.collectAsList());
       SparkPlan plan = actual.queryExecution().executedPlan();
@@ -419,7 +625,7 @@ public final class VarkaTwoLaneDefault128Suite {
 
       // The cast is collected on the Varka session only: its answer reads the current date, so
       // two sessions' answers can differ over a midnight.
-      String cast = "SELECT CAST(t" + n + " AS TIMESTAMP_NTZ) AS a, t" + n + " + dts AS b, "
+      String cast = "SELECT CAST(t" + n + " AS TIMESTAMP_NTZ) AS a, hour(t" + n + ") AS b, "
           + "CASE WHEN dt" + n + " > dt2 THEN dt" + n + " ELSE dt2 END AS c "
           + "FROM two_lane_checks";
       Dataset<Row> casted = varka.sql(cast);
@@ -433,8 +639,9 @@ public final class VarkaTwoLaneDefault128Suite {
       PartialVarkaProjection castPartial = (castNode instanceof VarkaProjectExec p
           ? p.classification() : ((VarkaColumnarToRowExec) castNode).classification())
           .orElseThrow(() -> new AssertionError("no classification: " + castClue));
-      assertTrue(castPartial.declines().isEmpty(), castClue);
-      assertTrue(castPartial.specs().get(0) instanceof VarkaOutputSpec.FusedOutput, castClue);
+      assertEquals(Set.of(0), castPartial.declines().keySet(), castClue);
+      assertEquals(VarkaKernelPlan.TWO_LANE_TEMPORAL_REASON,
+          castPartial.declines().get(0).reason(), castClue);
       assertTrue(castNode.metrics().get("numVarkaBatches").get().value() > 0, castClue);
       String castExplained = casted.queryExecution().explainString(FormattedMode$.MODULE$);
       assertTrue(!castExplained.contains(VarkaKernelPlan.TWO_LANE_DAY_TIME_DIVIDE_REASON)
@@ -480,17 +687,64 @@ public final class VarkaTwoLaneDefault128Suite {
   }
 
   @Test
+  @DisplayName("extract(SECOND) of a timestamp of either precision is the row path's at the "
+      + "default, and hour, minute and second of a timestamp and of a TIME beside it fuse")
+  void fractionDeclines() {
+    // The fraction is stored as a decimal, by rearranges that C2 does not lower at this width; the
+    // others are ints, fractions of a turn (VARKA-879) but for hour(t), whose division has no mask
+    // here (VARKA-699).
+    assumeTrue(varka != null, "not x86: the refusal does not apply");
+    for (String n : List.of("", "n")) {
+      String ntz = "ntz" + n;
+      String ts = "CAST(ntz" + n + " AS TIMESTAMP)";
+      String t = "t" + n;
+      String query = "SELECT extract(SECOND FROM " + ntz + ") AS a, extract(SECOND FROM " + ts
+          + ") AS b, hour(" + ntz + ") AS c, minute(" + ntz + ") AS d, second(" + ntz
+          + ") AS e, hour(" + t + ") AS f, minute(" + t + ") AS g, second(" + t
+          + ") AS h, extract(SECOND FROM CAST(" + ntz + " AS TIMESTAMP_NTZ(9))) AS i, "
+          + "extract(SECOND FROM CAST(" + ts + " AS TIMESTAMP_LTZ(9))) AS j FROM two_lane_checks";
+      Dataset<Row> actual = varka.sql(query);
+      List<String> got = sorted(actual.collectAsList());
+      assertEquals(sorted(off.sql(query).collectAsList()), got, query);
+      SparkPlan plan = actual.queryExecution().executedPlan();
+      String clue = query + "\n" + plan.treeString();
+      List<SparkPlan> projections = new ArrayList<>();
+      collectProjections(plan, projections);
+      assertEquals(1, projections.size(), clue);
+      SparkPlan node = projections.get(0);
+      PartialVarkaProjection partial = (node instanceof VarkaProjectExec p
+          ? p.classification() : ((VarkaColumnarToRowExec) node).classification())
+          .orElseThrow(() -> new AssertionError("no classification: " + clue));
+      assertEquals(Set.of(0, 1, 8, 9), partial.declines().keySet(), clue);
+      for (int declined : partial.declines().keySet()) {
+        assertEquals(VarkaKernelPlan.TWO_LANE_FRACTION_REASON,
+            partial.declines().get(declined).reason(), clue);
+      }
+      // In one kernel or in several.
+      for (int fused = 2; fused < 8; fused++) {
+        assertTrue(partial.specs().get(fused) instanceof VarkaOutputSpec.FusedOutput
+            || partial.specs().get(fused) instanceof VarkaOutputSpec.KernelOutput, clue);
+      }
+      String explained = actual.queryExecution().explainString(FormattedMode$.MODULE$);
+      assertTrue(explained.contains(VarkaKernelPlan.TWO_LANE_FRACTION_REASON), explained);
+      SQLMetric batches = node.metrics().get("numVarkaBatches").get();
+      assertTrue(batches.value() > 0, "the kernels served no batch: " + clue);
+    }
+  }
+
+  @Test
   @DisplayName("a day-time interval cast to BIGINT declines at a sub-day end field at the "
       + "default, the DAY end fuses")
   void dayTimeCastDeclines() {
     // The 128-bit run measured CAST(dt AS BIGINT) over a DAY TO SECOND interval slower than the
     // row path: the sub-day form guards its dividend to 2^52 microseconds on the long lane, and
     // C2 does not lower that mask at two lanes (VARKA-729). The DAY end divides exactly with no
-    // guard, which measured a win there, so it fuses beside it.
+    // guard, which measured a win there, so it fuses beside it. Its interval is built of a
+    // SMALLINT, whose days no guard checks; of an INT it would decline for that guard (VARKA-689).
     assumeTrue(varka != null, "not x86: the refusal does not apply");
     for (String n : List.of("", "n")) {
       String dt = "n".equals(n) ? "dtn" : "dt";
-      String days = "n".equals(n) ? "daysn" : "days";
+      String days = "n".equals(n) ? "sdaysn" : "sdays";
       // The DAY-end twin is built inside the projection: an INTERVAL DAY column would be cached
       // as DAY TO SECOND, since Arrow carries every day-time interval so.
       String query = "SELECT CAST(" + dt + " AS BIGINT) AS a, CAST(CAST(" + days

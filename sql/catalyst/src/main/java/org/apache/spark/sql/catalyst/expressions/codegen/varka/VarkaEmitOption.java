@@ -32,6 +32,7 @@ import java.util.stream.Collectors;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.ConvertLane;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalNodes.WideMul;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalNodes.WidenDecimal;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.ClockField;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.PairRemainder;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.Builder;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.CheckedIntMultiply;
@@ -43,6 +44,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.Division;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.FloorMod7;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.LongDivide;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.NanosForm;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.NarrowConversionForm;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.NarrowGroupStore;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.TruncDateForm;
@@ -502,6 +504,8 @@ public sealed interface VarkaEmitOption
           List.of(2, 4, 8, 16, 32), List.of()),
       new Choice<>("truncDate", Reason.REFERENCE, TruncDateForm.class, TruncDateForm.SUBTRACT,
           VarkaEmitOptions::truncDate, Builder::truncDate),
+      // LOW_PRODUCT is more than a reference: a session on x86 at 128 bits takes it where its
+      // options leave the default (VarkaEmitOptions.hostFloorMod7, VARKA-826).
       new Choice<>("floorMod7", Reason.REFERENCE, FloorMod7.class, FloorMod7.MAGIC,
           VarkaEmitOptions::floorMod7, Builder::floorMod7),
       new Choice<>("division", Reason.MACHINE, Division.class, Division.MAGIC,
@@ -696,8 +700,8 @@ public sealed interface VarkaEmitOption
       // The depth cap: auto by default (VARKA-629), which is 64 for a tree of the int lane alone,
       // for a tree of the long lane alone where the long vector is 256 bits or wider (VARKA-697)
       // and for one holding a math port, 32 for a tree of the int and the long lane at that width
-      // (VARKA-671), and 16 for any other, and raised by VARKA-620's benchmark to price the depths
-      // past it.
+      // (VARKA-671) and for one of those two and the double lane there (VARKA-670), and 16
+      // for any other, and raised by VARKA-620's benchmark to price the depths past it.
       // The fuzzer draws 16 and 32, so a draw past 16 is emitted and checked rather than skipped
       // on the trees whose default is 16; on a tree whose default is 64 they only lower it, and
       // no draw above 64 is made yet (VARKA-629 owes one). The long lane's default follows the
@@ -720,13 +724,14 @@ public sealed interface VarkaEmitOption
       new Flag("uncountedMainLoop", Reason.REFERENCE, false,
           VarkaEmitOptions::uncountedMainLoop, Builder::uncountedMainLoop,
           new FlagTag("uncountedMainLoop", true)),
-      // The long vector's width the auto chain cap of a tree of the long lane, alone or beside the
-      // int one, is resolved for (VARKA-697, VARKA-671): 0, the default, is the width the compile
-      // emits at, and a session names its driver's, so that an executor of another width admits
-      // what the plan admitted. A machine fact and no form: it moves which trees are admitted and
-      // no byte. The fuzzer draws both sides of the 256-bit edge, and the matrix runs the suites as
-      // under a 128-bit driver, where such a tree stops at 16 on a runner of any width. Its tag
-      // keeps the default's rendering empty.
+      // The long vector's width the auto chain cap of a tree of the long lane, alone, beside the
+      // int one or beside the int and the double one, is resolved for (VARKA-697, VARKA-671,
+      // VARKA-670): 0, the default, is the width the compile emits at, and a session names its
+      // driver's, so that an executor of another width admits what the plan admitted. A machine
+      // fact and no form: it moves which trees are admitted and no byte. The fuzzer draws both
+      // sides of the 256-bit edge, and the matrix runs the suites as under a 128-bit driver, where
+      // such a tree stops at 16 on a runner of any width. Its tag keeps the default's rendering
+      // empty.
       new Count("chainCapLongBits", Reason.MACHINE, 0,
           VarkaEmitOptions::chainCapLongBits, Builder::chainCapLongBits,
           new CountTag("chainCapLongBits="), List.of(128, 256), List.of(128)),
@@ -893,11 +898,20 @@ public sealed interface VarkaEmitOption
           Optional.of(TableLookup.class)),
       // A machine choice (699): whether a long division's rounding is corrected after the divide
       // or before it. The corrected forms need a mask or a convert, and at two long lanes on x86
-      // C2 compiles no mask, and a convert only with AVX-512DQ; HALF_FIRST needs neither. Every
-      // answer is the same, and the general draws hold long divisions, so the fuzzer and the
-      // matrix draw it. Its tag keeps the defaults' rendering empty.
-      new Choice<>("longDivide", Reason.MACHINE, LongDivide.class, LongDivide.CORRECTED,
+      // C2 compiles no mask, and a convert only with AVX-512DQ; HALF_FIRST needs neither. So the
+      // default is AUTO, VarkaDivisionLowering.longDivideForm, and both forms stay behind the
+      // option. Every answer is the same, and the general draws hold long divisions, so the fuzzer
+      // and the matrix draw it. Its tag keeps the defaults' rendering empty.
+      new Choice<>("longDivide", Reason.MACHINE, LongDivide.class, LongDivide.AUTO,
           VarkaEmitOptions::longDivide, Builder::longDivide, new ChoiceTag("longDivide="),
+          Optional.empty()),
+      // A machine choice (699): whether a kernel that only copies long columns, the cast of a
+      // nanosecond timestamp to microseconds, does it by vectors or a row at a time. Which wins
+      // depends on the width, which AUTO follows, VarkaScalarCopy.form. Every answer is the same,
+      // and a drawn output can be a bare long column, so the fuzzer and the matrix draw it. Its tag
+      // keeps the defaults' rendering empty.
+      new Choice<>("nanosForm", Reason.MACHINE, NanosForm.class, NanosForm.PARTS,
+          VarkaEmitOptions::nanosForm, Builder::nanosForm, new ChoiceTag("nanosForm="),
           Optional.empty()),
       // A machine choice (VARKA-95): whether a checked int multiply keeps its kernel on the int
       // lane, with the product's high word from long lanes, or runs the kernel at the long lane.
@@ -908,6 +922,13 @@ public sealed interface VarkaEmitOption
           CheckedIntMultiply.HALVES, VarkaEmitOptions::checkedIntMultiply,
           Builder::checkedIntMultiply, new ChoiceTag("checkedIntMultiply="),
           Optional.of(IntArith.class)),
+      // A machine choice (VARKA-879): whether a field of a clock is a fraction of a turn or comes
+      // from divisions by constants. Every answer is the same. The compiler reads it where it
+      // builds the field, so neither the general draws nor the steering take it. Its tag keeps the
+      // defaults' rendering empty.
+      new Flag("clockTurns", Reason.MACHINE, true,
+          VarkaEmitOptions::clockTurns, Builder::clockTurns,
+          new FlagTag("clockDivisions", false), Subject.DEFAULTS, Optional.of(ClockField.class)),
       // Intel's sin and cos as ports (VARKA-774): IR nodes in place of the per-lane Math call,
       // Math's bits either way on an x86 JDK 25 whose start-up probe agrees. The compiler reads
       // each where it builds the function's MathUnary. On by default, provisionally (row 774d
@@ -947,6 +968,13 @@ public sealed interface VarkaEmitOption
       new Flag("zoneStepMask", Reason.MACHINE, true,
           VarkaEmitOptions::zoneStepMask, Builder::zoneStepMask,
           new FlagTag("zoneStepNoMask", false), Subject.DEFAULTS,
+          Optional.of(VarkaVectorIR.Zoned.class)),
+      // A machine choice (692): whether a local time that several loop methods read from a table is
+      // stored by the first of them and loaded by the others. The answers are the same. Its two
+      // values differ only in the ladder's last form, zoneForm=TABLE, over two groups or more.
+      new Flag("materializeZoneLocal", Reason.MACHINE, false,
+          VarkaEmitOptions::materializeZoneLocal, Builder::materializeZoneLocal,
+          new FlagTag("materializeZoneLocal", true), Subject.DEFAULTS,
           Optional.of(VarkaVectorIR.Zoned.class)));
 
   /** The option with this name. */

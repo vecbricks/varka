@@ -224,7 +224,8 @@ public class VarkaIntegralDivisionBaselineBenchmark extends VarkaSqlBenchmarkBas
         out.add(new Section(type + "filter pmod(" + an + ", " + b + ") > 0, ANSI" + density,
             "SELECT " + a + from + " WHERE pmod(" + a + ", " + b + ") > 0", ansi, rem));
         out.add(new Section(type + "filter " + an + " % 7 = 0, ANSI" + density,
-            "SELECT " + a + from + " WHERE " + a + " % 7 = 0", ansi, bySeven));
+            "SELECT " + a + from + " WHERE " + a + " % 7 = 0", ansi, bySeven,
+            bigint));
       }
       String s = "s" + nulls;
       out.add(new Section("SMALLINT s % s2, LEGACY" + density,
@@ -264,11 +265,12 @@ public class VarkaIntegralDivisionBaselineBenchmark extends VarkaSqlBenchmarkBas
       VarkaSessionEmit emit = VarkaSessionEmit.of(varka.sessionState().conf());
       List<Section> sections =
           sections(emit.declineTwoLaneConditions(), fusesLongColumns(emit));
-      // Each section fuses as its class lists it, and a WHOLE projection runs every batch as a
-      // kernel.
+      // Each section fuses as its class lists it, and a WHOLE section runs every batch as a
+      // kernel, unless it is guarded: its kernel declines them all.
       for (Section s : sections) {
         withConf(varka, s.conf(), () -> {
-          requireBaseline(varka, s.title(), s.query(), s.fusion());
+          requireBaseline(varka, s.title(), s.query(), s.fusion(),
+              s.guarded() ? BatchCheck.ALL_FALL_BACK : BatchCheck.KERNEL);
           if (s.checksKernels()) {
             VarkaSizeLadder.varkaFused(varka, s.query());
           }

@@ -94,6 +94,20 @@ public final class VarkaEmitterTestSupport {
     }
   }
 
+  /**
+   * The seconds after which a warm-up gives a kernel up ({@code VarkaKernelWarmup.deadlineSeconds},
+   * package-private), called by reflection as {@link #chainDepthCap} is, and for its reason.
+   */
+  public static int warmupDeadlineSeconds() {
+    try {
+      var deadline = VarkaKernelWarmup.class.getDeclaredMethod("deadlineSeconds");
+      deadline.setAccessible(true);
+      return (int) deadline.invoke(null);
+    } catch (ReflectiveOperationException e) {
+      throw new IllegalStateException(e);
+    }
+  }
+
   private VarkaEmitterTestSupport() {
   }
 

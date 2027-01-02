@@ -114,3 +114,18 @@ the two calls take the microsecond functions' lowering as it is. No Java ran.
 *Part c, 1 January 2027.* The rows are on `varka-699c-nanos-coverage`, and the cast claims go in with
 the regeneration of `coverage.json`. The conformance contract now compares both words of a made
 value with Spark's: it read one output for each expression, and these casts give two. No Java ran.
+
+*G7's reading at 256 bits, 1 January 2027.* Batch 6's head `e2cdbb6d2a0`, run 53084763909, an EPYC 7763:
+`VarkaTimestampNanosCastsBaselineBenchmark-jdk25-runner-epyc7763-kernels-results.txt`, one run; the
+same name without `-kernels` is the time before, and `results/VARKA-668-sections.txt` has every
+section. All 36 sections meet the bar. The casts that read the zone run at 9.6x to 18.3x the row path over a
+year in no order. The casts between two precisions of a `TIMESTAMP_LTZ` keep the instant and read no
+zone, so 2x is asked of them: they run at 4.2x to 7.0x, the lowest
+`CAST(tsm AS TIMESTAMP_LTZ(9))`.
+
+*At 128 bits, the same day.* Head `e2cdbb6d2a0`, run 53084791833, one run:
+`VarkaTimestampNanosCastsBaselineBenchmark-jdk25-runner-epyc7763-kernels-128bit-results.txt`. The
+cast to the microsecond type of either kind runs at 5.8x to 7.7x the row path, and to the other kind
+at 11.2x to 14.7x. One section is slower: `CAST(d AS TIMESTAMP_NTZ(9))` with one row in ten null,
+57.7 ns a row against 51.8; without nulls it takes 37.3 against 48.4. It waits for a second run, and
+is with the never-slower gate's leftovers.

@@ -204,9 +204,6 @@ public final class VarkaZonedDeclinesSuite {
     put(forms, VarkaZoneCompiler.PART_DAY_BUCKET_REASON, "time_bucket(INTERVAL '30' HOUR, ts)");
     put(forms, VarkaZoneCompiler.ROUND_OFF_REASON, "months_between(ts, ts2, i > 0)",
         "months_between(ts, ts2, CAST(NULL AS BOOLEAN))");
-    put(forms, later("make_timestamp of fields, with DECIMAL seconds,", 351),
-        "make_timestamp(i, i, i, i, i, i)", "try_make_timestamp(i, i, i, i, i, i)",
-        "make_timestamp_ltz(i, i, i, i, i, i)", "try_make_timestamp_ltz(i, i, i, i, i, i)");
     assertDeclines(forms);
   }
 

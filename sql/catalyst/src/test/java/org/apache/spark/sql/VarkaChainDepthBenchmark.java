@@ -116,29 +116,31 @@ import org.apache.spark.sql.types.DayTimeIntervalType;
  *
  * <p><b>The mixed sections</b> ({@link #LADDERS}, {@code sql/varka/plans/m9/VARKA-671.md} 6.2)
  * ask one question: may a tree that holds both the int and the long lane, and in the last of them
- * the double lane too, be {@link #MIXED_CAP} deep, where its default cap is 16? The cap of three
- * lanes is row 670's ({@code sql/varka/plans/m9/VARKA-670.md} 10). {@code timestampdiff} by
- * months, {@code months_between} and
- * a {@code time_bucket} wider than a month stand past 16. Their work is a long part (a difference,
- * a floor division by a day), a narrowing, calendar functions on the int lane and a widening back,
- * at the long lane's row count throughout. So a rung here is SQL of that kind, and a deeper one
+ * the double lane too, be {@link #MIXED_CAP} deep, and not 16 as a tree no run has timed? The
+ * default cap follows the answers: {@link #MIXED_CAP} from 256 bits up, for the two lanes and for
+ * the three ({@code sql/varka/plans/m9/VARKA-670.md} 9, part e), and 16 at 128.
+ * {@code timestampdiff} by months, {@code months_between} and a {@code time_bucket} wider than a
+ * month stand past 16. Their work is a long part (a difference, a floor division by a day), a
+ * narrowing, calendar functions on the int lane and a widening back, at the long lane's row count
+ * throughout. So a rung here is SQL of that kind, and a deeper one
  * holds more calendar work and more crossings, not only more arithmetic. The shape's own height is
  * read from its compiled tree and single-level steps fill it up to the label; a note names both
  * heights and counts the tree's distinct nodes.
  *
- * <p>Read a table as fused against Spark's row path at one depth. At 24 and 32 the default cap
- * refuses the tree, so the row path is what a query gets today, and the fused arm what a cap of
- * {@link #MIXED_CAP} would give it; depth 16 fuses today and is the control. A width where the
- * fused arm loses at 16 already says something about that width, not about depth. The deepest
- * rung between two timestamps is the work of {@code timestampdiff} by months, with other single
- * steps for its last division. Spark answers that function with one call, so the table times the
- * call too, as the arm a query of it runs today; its answers are not compared. The two tables of
- * one depth are different expressions, and so are two depths: compare ratios, not times. The
- * trees are compiled with no refusal by the host, as the other sections' are; at two 64-bit lanes
- * a session may leave such a form to the row engine whatever the cap. A bucket's rung is filled up
- * with checked sums, the only step a TIMESTAMP_NTZ takes, where a bucket alone has none; their
- * test is a 64-bit mask, which two lanes run slowly on x86, so a loss there may be the filling's.
- * Every batch is free of nulls; a kernel of these forms costs more over nulls at 128 bits.
+ * <p>Read a table as fused against Spark's row path at one depth. Where the default cap is 16 it
+ * refuses the trees of 24 and 32, so there the row path is what a query gets, and the fused arm
+ * what a cap of {@link #MIXED_CAP} would give it; depth 16 fuses everywhere and is the control.
+ * A width where the fused arm loses at 16 already says something about that width, not about
+ * depth. The deepest rung between two timestamps is the work of {@code timestampdiff} by months,
+ * with other single steps for its last division. Spark answers that function with one call, so
+ * the table times the call too, as the arm a query of it runs today; its answers are not
+ * compared. The two tables of one depth are different expressions, and so are two depths:
+ * compare ratios, not times. The trees are compiled with no refusal by the host, as the other
+ * sections' are; at two 64-bit lanes a session may leave such a form to the row engine whatever
+ * the cap. A bucket's rung is filled up with checked sums, the only step a TIMESTAMP_NTZ takes,
+ * where a bucket alone has none; their test is a 64-bit mask, which two lanes run slowly on x86,
+ * so a loss there may be the filling's. Every batch is free of nulls; a kernel of these forms
+ * costs more over nulls at 128 bits.
  *
  * <p>A dry run ({@code -Dvarka.bench.dryRun=true}) emits every kernel, prints the byte notes and
  * runs each arm once over {@link #DRY_ROWS} rows, one chunk and a ragged tail, checking every
@@ -348,8 +350,8 @@ public class VarkaChainDepthBenchmark extends VarkaBenchmarkBase {
             + fused.derivedInputs());
     int h = height(fused.outputs().get(0), new HashMap<>());
     require(h == depth, label + " compiled to height " + h);
-    // The default cap is the tree's own: 64 on the int lane, on the BIGINT lane 64 where the
-    // long vector is 256 bits or wider and 16 at 128 bits, and 16 for a tree of both lanes.
+    // The default cap is the tree's own: 64 on the int lane, and on the BIGINT lane 64 where the
+    // long vector is 256 bits or wider and 16 at 128 bits.
     int defaultCap = VarkaEmitterTestSupport.chainDepthCap(base, fused.outputs().get(0));
     boolean defaultFuses = VarkaExpressionCompiler.compile(project, columns, base).isPresent();
     require(defaultFuses == depth <= defaultCap,

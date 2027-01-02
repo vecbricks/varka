@@ -82,6 +82,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalNodes
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalNodes.WidenDecimal;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionLowering.Divider;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.BoundedDivide;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.ClockField;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.ConstDivide;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.FloatRemainder;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.IntDivide;
@@ -510,16 +511,17 @@ final class Analysis {
   /**
    * Whether the kernel has no dense body: {@link #nullsFromValidInputs}, {@link
    * #guardUnderNullTest}, or a calendar prefix {@link #materialized} for a date some calendar node
-   * under a null test over a condition reads. A dense body does not lower that condition,
-   * so a group that reaches the date only there would never store the prefix a later group loads.
-   * Read at emission, since the materialized prefixes are planned per grouping.
+   * under a null test over a condition reads, or a local time of {@link #storedLocals} there. A
+   * dense body does not lower that condition, so a group that reaches the date or the local time
+   * only there would never store what a later group loads. Read at emission, since both are planned
+   * per grouping.
    */
   boolean maskedOnly() {
-    return nullsFromValidInputs || guardUnderNullTest || prefixUnderNullTest();
+    return nullsFromValidInputs || guardUnderNullTest || storedUnderNullTest();
   }
 
-  private boolean prefixUnderNullTest() {
-    if (materialized.isEmpty() || nullTestedConditions.isEmpty()) {
+  private boolean storedUnderNullTest() {
+    if ((materialized.isEmpty() && storedLocals.isEmpty()) || nullTestedConditions.isEmpty()) {
       return false;
     }
     Set<VarkaVectorIR> under = new HashSet<>();
@@ -527,7 +529,8 @@ final class Analysis {
       collectReached(condition, under);
     }
     for (VarkaVectorIR node : under) {
-      if (isChrono(node) && materialized.containsKey(chronoChild(node))) {
+      if (storedLocals.containsKey(node)
+          || (isChrono(node) && materialized.containsKey(chronoChild(node)))) {
         return true;
       }
     }
@@ -623,6 +626,21 @@ final class Analysis {
    * {@code elideChronoMonth} would drop it), and every group that touches the region.
    */
   record Materialized(int producer, int region, boolean needsMonth, Set<Integer> groups) {}
+
+  /**
+   * The local times that outputs in two or more loop-method groups read, under {@link
+   * VarkaEmitOptions#materializeZoneLocal} and a zone's table (VARKA-692). The first such group
+   * computes one and stores it into the scratch, as a prefix of {@link #materialized} is, and the
+   * later groups load it in place of its operand, its two gathers and its add. Planned per
+   * grouping with the prefixes, and empty for every other emission.
+   */
+  Map<VarkaVectorIR, StoredLocal> storedLocals = Map.of();
+
+  /**
+   * One stored local time: the group that computes it, its plane of the scratch, counted from the
+   * first after the materialized prefixes', and every group that reads it.
+   */
+  record StoredLocal(int producer, int plane, Set<Integer> groups) {}
 
   /** The vectors one region holds: the prefix's {@code t[0..5]}, the day count included. */
   static final int SCRATCH_VECTORS = 6;
@@ -915,11 +933,12 @@ final class Analysis {
    * the other group's arms has no condition in this body; that group's own guard condemns there,
    * so the kernel's status still ORs every chain.
    *
-   * <p>Not inside a date whose prefix is materialized ({@link #materialized}): a group that loads
-   * the prefix computes neither the date nor the guards under it, which the producing group ran
-   * for it. A chain this body would drop is then guarded nowhere, and a lane only that chain's
-   * arm takes would read an unchecked value, so such a guard stays unqualified in the body that
-   * computes it: it declines more batches and never answers one wrongly.
+   * <p>Not inside a date whose prefix is materialized ({@link #materialized}), nor inside a local
+   * time of {@link #storedLocals}: a group that loads either computes neither its operand nor the
+   * guards under it, which the producing group ran for it. A chain this body would drop is then
+   * guarded nowhere, and a lane only that chain's arm takes would read an unchecked value, so such
+   * a guard stays unqualified in the body that computes it: it declines more batches and never
+   * answers one wrongly.
    */
   List<List<ArmStep>> armChainsIn(VarkaVectorIR node, Set<VarkaVectorIR> reach) {
     List<List<ArmStep>> chains = armChainsOf(node);
@@ -936,17 +955,19 @@ final class Analysis {
         kept.add(chain);
       }
     }
-    if (kept.size() < chains.size() && underMaterializedDate(node)) {
+    if (kept.size() < chains.size()
+        && (computedUnder(materialized.keySet(), node)
+            || computedUnder(storedLocals.keySet(), node))) {
       return List.of();
     }
     return List.copyOf(kept);
   }
 
-  /** Whether {@code node} is computed inside a date whose prefix {@link #materialized} holds. */
-  private boolean underMaterializedDate(VarkaVectorIR node) {
-    for (VarkaVectorIR date : materialized.keySet()) {
+  /** Whether {@code node} is one of {@code stored} or is computed inside one. */
+  private static boolean computedUnder(Set<VarkaVectorIR> stored, VarkaVectorIR node) {
+    for (VarkaVectorIR root : stored) {
       Set<VarkaVectorIR> under = new HashSet<>();
-      collectReached(date, under);
+      collectReached(root, under);
       if (under.contains(node)) {
         return true;
       }
@@ -1130,6 +1151,7 @@ final class Analysis {
         case WeekOfYear n -> { }
         case ConstDivide n -> { }
         case BoundedDivide n -> { }
+        case ClockField n -> { }
         case BitOp n -> { }
         case BitCount n -> { }
         case MathUnary n -> { }
@@ -1343,10 +1365,12 @@ final class Analysis {
    * methods in group order and the epilogues after them in the same order, so a later group's
    * loads always follow the producer's stores over the same rows. A date only one group
    * decomposes is left as it is: within a group the fragment sharing already computes it once.
+   * The local times of {@link #storedLocals} are decided here too, by the same rule.
    */
   void planMaterialized(List<VarkaVectorIR> outputs, List<List<Integer>> groups) {
     bodyUses.clear();
     materialized = Map.of();
+    storedLocals = planStoredLocals(outputs, groups);
     // Not in a kernel that converts between lanes: the scratch is laid out by the driving lane's
     // stride, and the prefix's vectors are the int species' (`VARKA-28.md` 9).
     if (!options.materializeChronoPrefix() || !options.shareChronoPrefix()
@@ -1376,6 +1400,45 @@ final class Analysis {
     }
   }
 
+  /**
+   * {@link #storedLocals} for {@code groups}, its planes in topological order. A vector of a local
+   * time is stored at the driving lane's stride, so unlike a prefix it needs no kernel of one
+   * lane, only a drive of 64 bits. The group that stores one is the first that reaches it, and it
+   * does compute it: a group that only loads what the local time is under is later than the one
+   * that computed that, which reached it too.
+   */
+  private Map<VarkaVectorIR, StoredLocal> planStoredLocals(List<VarkaVectorIR> outputs,
+      List<List<Integer>> groups) {
+    if (!VarkaZoneLowering.storesLocals(options) || groups.size() < 2 || !sameCount(Lane.LONG)) {
+      return Map.of();
+    }
+    List<Set<VarkaVectorIR>> reached = new ArrayList<>();
+    for (List<Integer> group : groups) {
+      Set<VarkaVectorIR> nodes = new HashSet<>();
+      for (int o : group) {
+        collectReached(outputs.get(o), nodes);
+      }
+      reached.add(nodes);
+    }
+    Map<VarkaVectorIR, StoredLocal> planned = new LinkedHashMap<>();
+    for (VarkaVectorIR node : topoOrder) {
+      if (!(node instanceof ToLocal)) {
+        continue;
+      }
+      Set<Integer> reading = new java.util.TreeSet<>();
+      for (int g = 0; g < reached.size(); g++) {
+        if (reached.get(g).contains(node)) {
+          reading.add(g);
+        }
+      }
+      if (reading.size() > 1) {
+        planned.put(node, new StoredLocal(Collections.min(reading), planned.size(),
+            Set.copyOf(reading)));
+      }
+    }
+    return planned;
+  }
+
   private void collectPrefixes(VarkaVectorIR node, int group, Set<VarkaVectorIR> seen,
       Map<VarkaVectorIR, Set<Integer>> touching, Map<VarkaVectorIR, Boolean> month) {
     if (!seen.add(node)) {
@@ -1393,19 +1456,32 @@ final class Analysis {
   }
 
   boolean hasScratch() {
-    return !materialized.isEmpty() || !stripPlan().isEmpty();
+    return !materialized.isEmpty() || !storedLocals.isEmpty() || !stripPlan().isEmpty();
   }
 
   /** What {@code VarkaFusedKernel.scratchBytesPerRow()} returns for this emission. */
   int scratchBytesPerRow() {
-    return (materialized.size() * SCRATCH_VECTORS + stripPlanes()) * (int) lane.byteStride;
+    return scratchPlanes() * (int) lane.byteStride;
+  }
+
+  /**
+   * The planes of the scratch, each a vector of the driving lane a lane group: the materialized
+   * prefixes', then the stored local times', then the strip's.
+   */
+  int scratchPlanes() {
+    return stripBasePlane() + stripPlanes();
+  }
+
+  /** The plane of the scratch that holds {@code stored}. */
+  int planeOf(StoredLocal stored) {
+    return materialized.size() * SCRATCH_VECTORS + stored.plane();
   }
 
   /**
    * A per-lane call run as a scalar strip (VARKA-784): its {@code level}, one more than the
    * highest level of a strip call below it, and its first {@code plane} of the strip's scratch,
-   * counted from the first plane after the materialized prefixes'. A two-operand call has two
-   * planes, the second its right operand's, and its result is written over the first.
+   * counted from {@link #stripBasePlane}. A two-operand call has two planes, the second its right
+   * operand's, and its result is written over the first.
    */
   record StripCall(VarkaVectorIR node, int level, int plane, boolean binary) {}
 
@@ -1576,9 +1652,12 @@ final class Analysis {
   /** Half of a 32 KiB L1 data cache, which a strip's planes may fill (VARKA-784.md 3.3). */
   static final int STRIP_L1_BYTES = 16 * 1024;
 
-  /** The first plane of the strip's scratch: the planes of the materialized prefixes precede it. */
+  /**
+   * The first plane of the strip's scratch: the planes of the materialized prefixes and of the
+   * stored local times precede it.
+   */
   int stripBasePlane() {
-    return materialized.size() * SCRATCH_VECTORS;
+    return materialized.size() * SCRATCH_VECTORS + storedLocals.size();
   }
 
   int scratchParam() {
@@ -2094,6 +2173,8 @@ final class Analysis {
       // The bounded division: exact by its constructor over the bound the caller proved,
       // and like the constant division it neither overflows nor nulls a lane.
       case BoundedDivide n -> analyzeOp(node, false, n.child());
+      // A field of the clock is exact over its whole domain, which its child is in.
+      case ClockField n -> analyzeOp(node, false, n.child());
       // The bitwise operations and the popcount neither overflow nor null a lane: a null
       // operand nulls the result and nothing else does.
       case BitOp n -> analyzeOp(node, false, n.left(), n.right());

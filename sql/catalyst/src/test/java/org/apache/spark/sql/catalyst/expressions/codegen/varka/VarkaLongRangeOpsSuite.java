@@ -199,20 +199,27 @@ public class VarkaLongRangeOpsSuite {
   @Test
   @DisplayName("the default forms are chosen by the architecture and the count of long lanes")
   void whichFormIsTheDefault() {
-    assertEquals(LongRangeOps.Dense.ONE_PAIR, LongRangeOps.defaultDense(true, 1));
-    assertEquals(LongRangeOps.Dense.TWO_PAIRS, LongRangeOps.defaultDense(true, 2));
-    assertEquals(LongRangeOps.Dense.TWO_PAIRS, LongRangeOps.defaultDense(true, 4));
-    assertEquals(LongRangeOps.Dense.ONE_PAIR, LongRangeOps.defaultDense(true, 8));
-    assertEquals(LongRangeOps.Nulls.NO_MASK, LongRangeOps.defaultNulls(true, 1));
-    for (int lanes : new int[] {2, 4, 8}) {
-      assertEquals(LongRangeOps.Nulls.WORDS, LongRangeOps.defaultNulls(true, lanes));
-      assertEquals(LongRangeOps.Dense.ONE_PAIR, LongRangeOps.defaultDense(false, lanes));
-      assertEquals(LongRangeOps.Nulls.NO_MASK, LongRangeOps.defaultNulls(false, lanes));
+    assertEquals(LongRangeOps.Dense.ONE_PAIR, LongRangeOps.defaultDense("amd64", 1));
+    assertEquals(LongRangeOps.Dense.TWO_PAIRS, LongRangeOps.defaultDense("amd64", 2));
+    assertEquals(LongRangeOps.Dense.TWO_PAIRS, LongRangeOps.defaultDense("amd64", 4));
+    assertEquals(LongRangeOps.Dense.ONE_PAIR, LongRangeOps.defaultDense("amd64", 8));
+    assertEquals(LongRangeOps.Nulls.NO_MASK, LongRangeOps.defaultNulls("amd64", 1));
+    // An Arm host is measured at two long lanes alone, and no other architecture at any.
+    assertEquals(LongRangeOps.Dense.TWO_PAIRS, LongRangeOps.defaultDense("aarch64", 2));
+    assertEquals(LongRangeOps.Nulls.WORDS, LongRangeOps.defaultNulls("aarch64", 2));
+    for (int lanes : new int[] {1, 4, 8}) {
+      assertEquals(LongRangeOps.Dense.ONE_PAIR, LongRangeOps.defaultDense("aarch64", lanes));
+      assertEquals(LongRangeOps.Nulls.NO_MASK, LongRangeOps.defaultNulls("aarch64", lanes));
     }
-    boolean x86 = VarkaHostIsa.isX86(System.getProperty("os.arch", ""));
+    for (int lanes : new int[] {2, 4, 8}) {
+      assertEquals(LongRangeOps.Nulls.WORDS, LongRangeOps.defaultNulls("amd64", lanes));
+      assertEquals(LongRangeOps.Dense.ONE_PAIR, LongRangeOps.defaultDense("riscv64", lanes));
+      assertEquals(LongRangeOps.Nulls.NO_MASK, LongRangeOps.defaultNulls("riscv64", lanes));
+    }
+    String arch = System.getProperty("os.arch", "");
     int lanes = LongVector.SPECIES_PREFERRED.length();
-    assertEquals(LongRangeOps.defaultDense(x86, lanes), LongRangeOps.DEFAULT_DENSE);
-    assertEquals(LongRangeOps.defaultNulls(x86, lanes), LongRangeOps.DEFAULT_NULLS);
+    assertEquals(LongRangeOps.defaultDense(arch, lanes), LongRangeOps.DEFAULT_DENSE);
+    assertEquals(LongRangeOps.defaultNulls(arch, lanes), LongRangeOps.DEFAULT_NULLS);
   }
 
   private static List<Entry> entries() {

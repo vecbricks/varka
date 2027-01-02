@@ -457,14 +457,23 @@ public final class VarkaEmitterZoneSuite {
 
   @Test
   @DisplayName("a fixed offset is served 18 hours from the ends of a long, and declined nearer, in "
-      + "a vector and in the tail")
+      + "a vector and in the tail; a field of the clock that is a fraction of a turn is served to "
+      + "the ends")
   void endsOfTheGuard() {
     Attribute ts = VarkaSqlResolve.column("ts", DataTypes.TimestampType);
     Seq<Attribute> columns = CollectionConverters.asScala(List.of(ts)).toSeq();
     List<Expression> hour = List.of(new Hour(ts, Option.apply("+05:30")));
     long room = 18 * 3600 * SECOND;
     for (int lanes : new int[] {2, 4, 8}) {
-      var options = VarkaMatrixRuns.BASE.withLanesOverride(lanes);
+      var turns = VarkaMatrixRuns.BASE.withLanesOverride(lanes).withClockTurns(true);
+      for (String zone : List.of("+05:30", "-08:00", "+18:00", "-18:00")) {
+        var id = Option.apply(zone);
+        List<Expression> fields = List.of(new Hour(ts, id), new Minute(ts, id), new Second(ts, id));
+        checkFields(turns, zone, fields, columns, new long[] {Long.MIN_VALUE, Long.MIN_VALUE + 1,
+            Long.MIN_VALUE + room, -86400 * SECOND, -1, 0, 1, 86400 * SECOND - 1, 86400 * SECOND,
+            Long.MAX_VALUE - room, Long.MAX_VALUE - 1, Long.MAX_VALUE}, i -> i == 5);
+      }
+      var options = turns.withClockTurns(false);
       for (int row : new int[] {0, 7, 16}) {
         for (long end : new long[] {Long.MIN_VALUE + room, Long.MAX_VALUE - room}) {
           long[] instants = new long[17];

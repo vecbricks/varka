@@ -22,14 +22,14 @@ import scala.jdk.OptionConverters._
 import scala.util.Random
 
 import org.apache.spark.SparkFunSuite
-import org.apache.spark.sql.catalyst.expressions.{Alias, And, Attribute, AttributeReference, DateAdd, Expression, NamedExpression}
+import org.apache.spark.sql.catalyst.expressions.{Alias, And, Attribute, AttributeReference, DateAdd, Expression, MakeTimestamp, NamedExpression}
 import org.apache.spark.sql.catalyst.expressions.codegen.{CompiledVarkaProjection, PartialVarkaProjection, VarkaConjunctOrder, VarkaConjunctSpec, VarkaExpressionCompiler}
 import org.apache.spark.sql.catalyst.expressions.codegen.VarkaOutputSpec.{FusedOutput, KernelOutput}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCompositionCase.Entry
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LaneType
 import org.apache.spark.sql.catalyst.expressions.objects.StaticInvoke
 import org.apache.spark.sql.catalyst.util.{DateTimeConstants, DateTimeUtils}
-import org.apache.spark.sql.types.{BooleanType, ByteType, DataType, DayTimeIntervalType, DecimalType, DoubleType, FloatType, IntegerType, ShortType, TimeType}
+import org.apache.spark.sql.types.{BooleanType, ByteType, DataType, DayTimeIntervalType, DecimalType, DoubleType, FloatType, IntegerType, ShortType, TimestampType, TimeType}
 
 /**
  * Random compositions of the coverage table, through the compiler to the emitter.
@@ -534,10 +534,10 @@ class VarkaCoverageCompositionFuzzSuite
 
   /**
    * Whether a floating range guard of `roots` has a lower bound above -2.5, the negative value the
-   * last attempt's range-guarded draw holds, as a guard on a count of seconds in a day would
-   * have: the draw then leaves -2.5 out (`floatingInput`'s `nonNegative`). It is tuned for a
-   * guard on the input times a positive constant: a guard over a negated or shifted input, or an
-   * unrelated floating input of the same kernel, is not told apart.
+   * last attempt's range-guarded draw holds, as `time_from_seconds`' guard on the seconds does
+   * (VARKA-911): the draw then leaves -2.5 out (`floatingInput`'s `nonNegative`). It is tuned for
+   * a guard on the input, or on it times a positive constant: a guard over a negated or shifted
+   * input, or an unrelated floating input of the same kernel, is not told apart.
    */
   private def nonNegativeGuard(roots: Seq[VarkaVectorIR]): Boolean = {
     val walked = scala.collection.mutable.Set.empty[VarkaVectorIR]
@@ -1735,7 +1735,7 @@ class VarkaCoverageCompositionFuzzSuite
     val filters = VarkaCoverageRows.compositionFilters
     // The oracle is a row's resolved expression, not the filters' regular expressions over its
     // text: the types of the columns it reads, and for the zoned rows the three columns that are
-    // theirs or the call that makes an instant of a date and a time.
+    // theirs or the call that makes an instant of a date and a time or of six fields.
     // A narrow column beside a decimal one is the DECIMAL filter's row (VarkaCoverageRows).
     val isDecimal = (t: DataType) => t.isInstanceOf[DecimalType]
     def typed(is: Seq[DataType] => Boolean): Expression => Boolean =
@@ -1754,6 +1754,7 @@ class VarkaCoverageCompositionFuzzSuite
           (e.references.exists(c => Set("ltzy", "ntzy", "dy").contains(c.name)) ||
             e.exists {
               case call: StaticInvoke => call.functionName == "makeTimestamp"
+              case call: MakeTimestamp => call.dataType == TimestampType
               case _ => false
             })))
     assert(filters.map(_.name).toSet == types.keySet)

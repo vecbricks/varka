@@ -27,8 +27,8 @@ record:*
 | :--- | :--- |
 | 4.1, the operations; 4.3, the guards; 4.9, the equalities | in force, but `ADDC` and `HASH` are not measured |
 | 4.10, the rule | in force as section 7 of `VARKA-662-PARTS.md` amends it |
-| 4.11 and 4.12, the outline of row 699 | in force as its section 8 amends them |
-| 15 and 19, the owner's answers | in force, but answer 8 (generated Java) has nothing to generate, and question 4 lost its subject |
+| 4.11 and 4.12, the outline of row 699 | in force as its section 8 amends them; since 1 January 2027 row 699 holds Spark's parts alone, and the other three forms are row 878 of milestone 10 |
+| 15 and 19, the owner's answers | in force, but answer 8 (generated Java) has nothing to generate, and question 4 lost its subject; that all forms are built whatever the numbers no longer holds for milestone 9, by the owner's word of 1 January 2027 |
 | appendices A, B, D and J, with 5.0's command and 5.8's sums | sources of parts 662d and 662e |
 | 4.13, what is out of this row | in force, but a compare with no mask at two long lanes is now part 662a's |
 | 1 to 3 and 16 to 18, the start, the facts and the reviews | the record |

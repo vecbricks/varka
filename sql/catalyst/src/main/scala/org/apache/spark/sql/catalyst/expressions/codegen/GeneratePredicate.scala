@@ -29,12 +29,20 @@ object GeneratePredicate extends CodeGenerator[Expression, BasePredicate] {
   protected def bind(in: Expression, inputSchema: Seq[Attribute]): Expression =
     BindReferences.bindReference(in, inputSchema)
 
-  def generate(expressions: Expression, useSubexprElimination: Boolean): BasePredicate =
-    create(canonicalize(expressions), useSubexprElimination)
+  /** For `byConjunct`, see `CodegenContext.generateConjunctsWithSubexprCodes`. */
+  def generate(
+      expressions: Expression,
+      useSubexprElimination: Boolean,
+      byConjunct: Boolean = false): BasePredicate =
+    create(canonicalize(expressions), useSubexprElimination, byConjunct)
 
-  protected def create(predicate: Expression): BasePredicate = create(predicate, false)
+  protected def create(predicate: Expression): BasePredicate =
+    create(predicate, false, false)
 
-  protected def create(predicate: Expression, useSubexprElimination: Boolean): BasePredicate = {
+  protected def create(
+      predicate: Expression,
+      useSubexprElimination: Boolean,
+      byConjunct: Boolean): BasePredicate = {
     val ctx = newCodeGenContext()
 
     // Do sub-expression elimination for predicates.
@@ -47,7 +55,7 @@ object GeneratePredicate extends CodeGenerator[Expression, BasePredicate] {
     // TRUE only if all of them are. Otherwise the condition is generated as a whole, as before.
     val severalConjuncts = predicate.isInstanceOf[And]
     val conjunctCodes = if (useSubexprElimination && severalConjuncts) {
-      ctx.generateConjunctsWithSubexprCodes(predicate)
+      ctx.generateConjunctsWithSubexprCodes(predicate, byConjunct)
     } else {
       None
     }

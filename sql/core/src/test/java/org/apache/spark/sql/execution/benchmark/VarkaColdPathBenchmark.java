@@ -150,7 +150,7 @@ public class VarkaColdPathBenchmark extends VarkaSqlBenchmarkBase {
   }
 
   /** Runs {@code q} as {@code toNoop} does and returns the write's plan, from its listener. */
-  private static SparkPlan noopPlan(SparkSession session, String q) {
+  static SparkPlan noopPlan(SparkSession session, String q) {
     var captured = new AtomicReference<SparkPlan>();
     QueryExecutionListener listener = new QueryExecutionListener() {
       @Override

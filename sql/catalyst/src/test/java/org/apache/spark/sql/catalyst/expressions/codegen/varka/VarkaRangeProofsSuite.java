@@ -386,6 +386,9 @@ public final class VarkaRangeProofsSuite {
     nothing(PairRemainder.class, "a remainder's word spans its whole lane",
         new PairRemainder(DivKind.REM, Overflow.NULL, FIVE_L, SEVEN_L, SEVEN_L, FIVE_L,
             Word.LOW));
+    nothing(ClockField.class, "a field is read through a narrowing, which has no rule",
+        new ClockField(FIVE_L, VarkaClockTurn.HOUR),
+        new ClockField(L, VarkaClockTurn.SECOND_OF_TIME));
     nothing(BitOp.class, "a mask or a shift moves a value anywhere in the lane",
         new BitOp(BitOpKind.AND, TEN, MINUS_THREE), new BitOp(BitOpKind.USHR, A, B),
         new BitOp(BitOpKind.AND, FIVE_L, SEVEN_L));
@@ -611,7 +614,12 @@ public final class VarkaRangeProofsSuite {
         new Proof.InTest(JAVA_TESTS + "VarkaOperandRangeSuite.java",
             "the ends of a range of days moved by a range of months"),
         new Proof.InTest(JAVA_TESTS + "VarkaOperandRangeSuite.java",
-            "the days by which months move a day are within five")), gone);
+            "the days by which months move a day are within five"),
+        // MakeDate's, from the years alone, and a guard's to a part of a day.
+        new Proof.InTest(JAVA_TESTS + "VarkaOperandRangeSuite.java",
+            "the dates of a range of years are from the first day of the first to the last of "),
+        new Proof.InTest(JAVA_TESTS + "VarkaOperandRangeSuite.java",
+            "a guard to a part of a day holds its child's range to its ends")), gone);
     assertEquals(List.of(), gone);
   }
 

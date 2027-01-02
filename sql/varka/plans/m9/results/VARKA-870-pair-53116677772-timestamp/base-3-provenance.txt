@@ -1,0 +1,12 @@
+benchmark:   org.apache.spark.sql.execution.benchmark.VarkaTimestampBaselineBenchmark
+commit:      67b2dde82f1
+date:        2027-01-01T10:43:02Z
+jdk:         OpenJDK Runtime Environment Zulu25.38+201-CA (build 25.0.5.1+2-LTS)
+kernel:      7.0.0-1024-azure
+cpu:         INTEL(R) XEON(R) PLATINUM 8573C
+vector:      MaxVectorSize=64 UseAVX=3 (the JVM's defaults)
+power:       governor=schedutil epp=n/a profile=n/a
+pinned to:   taskset -c 0,1,2,3
+load at start: 0.72
+canary:      OFF
+wide run:    SPARK_GENERATE_BENCHMARK_FILES=1 taskset -c 0,1,2,3 build/sbt sql/Test/runMain org.apache.spark.sql.execution.benchmark.VarkaTimestampBaselineBenchmark
