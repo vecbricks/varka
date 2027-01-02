@@ -992,23 +992,25 @@ repository. **Count** is a count made for this review from GitHub's API, `git` o
 
 ### 8.1 Verdict
 
-The engine's goals are nearly reached: coverage went from 696 to 973 of 1,129 pairs in ten days, and
-goals G1 to G4 are met on master. The speed goal G7, the second post and the close are not. The work
-arrives faster than it is proven: of twelve combined branches one passed its first full matrix, and
-seven of the other eleven failed at the default options, which an ordinary Build shows. The ten days
-brought to light four wrong results on master, all found by our own reading and proofs; one is still
-there.
+The engine's goals are nearly reached. Coverage went from 696 of 877 pairs on 25 December to 973 of
+1,129 on 1 January; the total grew as new types joined the census. Goals G1 to G4 meet their
+measures of 1.2 on master. Their text in 1.1 asks for a little more, which is still open: the
+six-field `make_timestamp`, most forms of `months_between`, and the year-month `time_bucket` over a
+`TIMESTAMP`. The speed goal G7, the second post and the close are not. The work arrives faster than
+it is proven: of twelve combined branches one passed its first full matrix, and seven of the other
+eleven failed at the default options, which an ordinary Build shows. The ten days brought to light
+four wrong results on master, all found by our own reading and proofs; one is still there.
 
 ### 8.2 Report 1: the milestone against section 1.2
 
 | Item | Verdict | Evidence | Left |
 | :--- | :--- | :--- | :--- |
-| 1, G1: `TIMESTAMP_LTZ` | **met** | 73 of 76 pairs on master, 57 needed (count) | - |
+| 1, G1: `TIMESTAMP_LTZ` | **met** | 73 of 76 pairs on master, 57 needed (count) | not asked by the item: `make_timestamp` of six fields, most forms of `months_between` (`census.tsv`) |
 | 2, G2: every zone | **met** | the sweeps and ten-year tests run in the Build (audit) | - |
 | 3, G3: other datetime types | **met** | 272 of 291, 262 needed (count) | - |
 | 4, G4: nanoseconds | **met** | 63 of 66 and 62 of 65; 49 and 48 needed (count) | - |
-| 5: carried rows 30, 95, 103 | **not met** | all built; runs are owed, for 95 tests too (audit) | runs |
-| 6: rows 664 to 666 | **met but for 664** | 666 is Done; 665's last parts landed with #2652, its row still says Started (count) | the sweep of 2 January |
+| 5: carried rows 30, 95, 103 | **not met** | all built; runs are owed, and for row 95 tests too (audit) | the runs, and the tests of row 95 |
+| 6: rows 664 to 666 | **met but for 664** | 666 is Done; 665's last parts landed with #2652, its row still says Started; 664 is done in part: the year-month `time_bucket` fuses over a `TIMESTAMP_NTZ` (`rows/664.md`) | for 664: part j, the same over a `TIMESTAMP`, on master, and a green run of `varka-sweeps.yml` that holds the buckets. The first is the weekly run due on 2 January |
 | 7: a reason for every gap | **not met** | `gcd` and `lcm`, 8 pairs, name no row on master or in batch 8 (count) | row 913 is written, not landed |
 | 8, G5: fan-out ledger | **met** | nine ledger lines; cheaper models built none, as decided on 29 December | - |
 | 9, G6: two posts | **half met** | the microsecond post is out (row 869); the nanosecond one is a draft | the surface run, then publish |
@@ -1019,7 +1021,7 @@ there.
 
 | Width, and what item 10 asks there | Sections | Meet it | Short of it |
 | :--- | ---: | ---: | ---: |
-| 256 bits: twice the row path, five times in a zone kernel (`Casts` missing) | 398 | 390 | 8 |
+| 256 bits: twice the row path, five times in a zone kernel. Without the `Casts` class: its only 256-bit file is of 26 December, older than its kernels | 398 | 390 | 8 |
 | 128 bits: not slower than the row path | 470 | 441 | 29 |
 
 The 128-bit files are older than three kernel changes that should help, so 29 says what to measure
@@ -1033,10 +1035,10 @@ came in two pull requests, #2597 on 31 December and #2652 on 1 January. The sync
 away and row 911 gives them back.
 **Rows** (count, `rows/` of batch 8): 84, of which 37 Done, 5 moved away and 42 open. Of the 62 rows
 of 22 December, 31 are still open; 22 rows were added since (five of them, 801 to 805, were agreed
-at milestone 8's close), and 11 of the 22 are open. By kind the audit has 43: 16 need a text, 13 a
-run, 6 a merge, 6 code, 2 are the close. **Merges** (count): 272 pull requests in ten days, 27 a
-day, most on 28 December (52): 160 with code, 85 plans alone, 27 results alone. 51 touch only later
-milestones.
+at milestone 8's close), and 11 of the 22 are open. By kind the audit has 43, the same 42 and row
+89, whose file is in milestone 8's folder: 16 need a text, 13 a run, 6 a merge, 6 code, 2 are the
+close. **Merges** (count): 272 pull requests in ten days, 27 a day, most on 28 December (52): 160
+with code, 85 plans alone, 27 results alone. 51 touch only later milestones.
 
 **Built, not landed** (count): the sync #2653 (1,592 counted lines), batch 7 (14 branches), batch 8
 (7 more), and for batch 9 eight branches: 670e, 95e, 699m, 699s, 689n and 689o (230 to 990 counted
@@ -1058,8 +1060,9 @@ the last time) or a run of 2.5 to 3 hours.
 against 973 (census tool); matrix 53118931838, 7 h 36 min, only its report red; Build 53144815083,
 13 Varka jobs green and the linters red; master run 53172257438 green; spike runs 53111264920 at 128
 and 53111282370 at 256 bits; `gcd` and `lcm` without a row; no timestamp surface; 29 slower
-sections; 41 open rows. All twelve hold but for one wording: the `Casts` class has a 256-bit file,
-of 26 December, older than the kernels.
+sections; 41 open rows, which are the 40 in batch 7's `rows/` and row 89 (batch 8 adds 879 and 911,
+hence 43). All twelve hold but for one wording: the `Casts` class has a 256-bit file, of 26
+December, older than the kernels.
 
 ### 8.3 Report 2: how we worked
 
@@ -1128,8 +1131,8 @@ of 30 December and batches 1, 2 and 4 to 8. Batch 3 went into batch 4.
   jobs that only waited to rerun a benchmark; at least 533 such jobs ran in the period (count). The
   fix is in batch 7.
 - **Reviews that lost findings**: `/code-review` answered "nothing" while its reviewers had written
-  543 findings (29 to 31 December, count of the two files). Triage: no wrong answer, one failing
-  query, four untested shapes.
+  543 findings (29 to 31 December; counted in the lead's two lists of them, kept outside the
+  repository). Triage: no wrong answer, one failing query, four untested shapes.
 - **Agents**: the merge loop hung 12 hours on 28 December (`git fetch` without a time limit); three
   agents hung on 1 January; the review of 689 dropped four times.
 - **Merges by exception: 40.** 37 rest on a batch's or a stack's matrix. Three had no green run of
@@ -1150,7 +1153,9 @@ of 30 December and batches 1, 2 and 4 to 8. Batch 3 went into batch 4.
   did. The lead may compile and regenerate there, and did at least six times.
 - **One matrix for many.** Five green matrices carried 37 merges. The plan to land batches 3 to 6
   one by one named 65 pull requests and 43 regeneration runs; #2652 replaced them.
-- **Proofs and reading**: all four wrong results, and two more wrong cases in the sync's rule.
+- **Proofs and reading**: they found all four wrong results. The sync #2653 brings a new rule, which
+  leaves a filter to Spark where a kernel would raise an error that Spark does not. A check of that
+  rule against a model found two more wrong cases before the merge (H 1 Jan 18:34).
 - **The never-slower gate** (row 680): its first run found 46 of 160 cases slow, and a second run
   found the planted fault. Rows 871 and 872 come from it.
 - **vechrono first**: three releases in six days (0.1.0, 0.2.0, 0.3.0), and algorithms tested there
@@ -1169,12 +1174,12 @@ of plans for milestones 10 to 14:
 907 code commits were written and 801 landed. Of the rows, 33 were closed from 24 December to 1
 January and 17 new ones filed since 23 December. **The additions of 1 January**: row 911 (466 lines)
 rides in batch 8 and added no link. The six-field `make_timestamp` and the 512-bit cast go to batch
-9. Batch 9 was needed anyway, for 689n and 689o; but these two are new kernels, so they lengthen it,
+9, which was needed anyway for 689n and 689o. But these two are new kernels, so they lengthen it,
 and eleven of twelve first matrices did not pass.
 
 ### 8.4 Report 3: what the owner decided, and the proposals left
 
-**The owner's answers, 2 January 2027.** The review had recommended another option in each.
+**The owner's answers, 2 January 2027.**
 
 1. **The scope of milestone 9 is not frozen.** New tasks may still join it, as before.
 2. **Nothing has to pass before a full matrix.** The Build and the full matrix of a branch start
@@ -1189,7 +1194,7 @@ and eleven of twelve first matrices did not pass.
 | 1 | **New tests run on GitHub as soon as their branch is built**: one job compiles the branch and runs the suites it touched. No batch or matrix waits for it (answer 2) | batches 4, 6 and 7 | about one machine hour a branch | the merge report lists the branches of a batch without that job |
 | 2 | **A wrong answer lands alone, the same day**; one whose fix costs speed still waits, by the owner's rule | the `try_add` fix waits behind the sync, in a batch | one matrix of the changed suites | each merge report lists such fixes with their hours open, and red after 24 |
 | 3 | **The review stamp reads the reviewers, not only the answer** | 543 lost findings | more to triage, most of it small | the stamp refuses an empty record when a reviewer wrote findings, or a head that moved |
-| 4 | **Give the rule of 25 December a check**: pin the CPU only for a before and an after, and for G7 | 376 repeats, 533 waiting jobs, one jam | readings on mixed CPUs, compared within a class | the workflow takes a pin only with a stated reason |
+| 4 | **Give the rule of 25 December a check**: pin the CPU only for a before and an after, and for G7 | 376 repeats; 533 jobs that only waited, which on 1 January held 15 of the 20 machines of `vecbricks` | readings on mixed CPUs, compared within a class | the workflow takes a pin only with a stated reason |
 | 5 | **The matrix tests the head that lands, and its first red bin is read at once** | 35 machine hours of run 53226433338 | a look at the first red bin | the matrix watcher prints the tested head beside the branch's head, and at a red bin of the first part that the run cannot end green |
 
 ### 8.5 What could not be counted
