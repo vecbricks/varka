@@ -443,6 +443,16 @@ class VarkaTimestampNanosSuite extends QueryTest with VarkaSharedSessions with V
               checkProjected(above, bound, out,
                 left.map(i => InternalRow(i * 10L, values(i).orNull)), s"$dt, $condition")
             }
+            // Without `l`, which the condition alone reads, the struct is the batch's one column.
+            val narrow = filter.filterCompact(input, Array(1))
+            assert((narrow.numCols(), narrow.numRows()) === ((1, left.length)))
+            val alone = narrow.column(0).asInstanceOf[ArrowColumnVector].getValueVector
+              .asInstanceOf[StructVector]
+            assert(VarkaInputVectors.isNanosStruct(alone, left.length))
+            for (r <- left.indices) {
+              assert(alone.getObject(r) === vector.getObject(r), s"$dt, $condition, row $r")
+            }
+            filter.release(narrow)
             filter.release(out)
           } finally {
             input.close()

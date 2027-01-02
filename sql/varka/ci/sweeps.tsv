@@ -4,7 +4,9 @@ VarkaEmitterBitwiseSuite	scala	varka.sweep	filter	opt-in	varka-sweeps	every int 
 VarkaEmitterChronoSuite	scala	varka.sweep	filter	opt-in	varka-sweeps	the emitted calendar and trunc kernels over their whole range; 51 s
 VarkaEmitterDivisionSuite	scala	varka.sweep	filter	opt-in	varka-sweeps	the calendar kernels under both double division forms; 106 s
 VarkaEmitterYmDivideSuite	scala	varka.sweep.long	filter	long-sweep	varka-sweeps	409 divisors over every int; its name carries no opt-in; 640 s
-VarkaEmitterIntDivideSuite	java	varka.sweep	class	-	varka-sweeps	every INT dividend against the corner divisors and back, %, pmod and the div quotient; not yet timed
+VarkaEmitterIntDivideSuite	java	varka.sweep	shard	div of every int	varka-sweeps	the div quotient of every INT by the corner divisors and back; the three together 2 h 50 on a GitHub Arm runner, over 5 h on an x86 one
+VarkaEmitterIntDivideSuite	java	varka.sweep	shard	% of every int	varka-sweeps	% of every INT by the corner divisors and back; the three together 2 h 50 on a GitHub Arm runner, over 5 h on an x86 one
+VarkaEmitterIntDivideSuite	java	varka.sweep	shard	pmod of every int	varka-sweeps	pmod of every INT by the corner divisors and back; the three together 2 h 50 on a GitHub Arm runner, over 5 h on an x86 one
 VarkaIntArithmeticSweepSuite	java	varka.sweep	class	-	varka-sweeps	every INT by 12 factors through the checked product, both forms, TRY and ANSI, and by every literal power of two through % and pmod, 122 kernels (VARKA-95); not yet timed
 VarkaEmitterFloatingArithSuite	java	varka.sweep	class	-	varka-sweeps	every FLOAT pattern through + - * and negation and abs; 148 s
 VarkaEmitterFloatToIntegralSuite	java	varka.sweep	class	-	varka-sweeps	every FLOAT pattern to the four integral types in LEGACY and TRY, BIGINT at level 3 and both whole-range AVX2 arms, and the two float-to-int twins; not yet timed

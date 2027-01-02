@@ -780,6 +780,47 @@ class VarkaDifferentialSuite extends QueryTest with VarkaMaybeThrows with VarkaT
     assert(filterNode.get.metrics("numFallbackBatchesNonArrow").value === 0L)
   }
 
+  test("a column that only the predicate reads is not in the filter's batch") {
+    cacheDatesBig(spark, 1024)
+    cacheDatesBig(varkaSpark, 1024)
+    // The predicates keep some of the rows or every row; `d` has nulls and `i` has none.
+    for {
+      (output, read) <- Seq(
+        "date_add(d, 7) AS a, d" -> Seq("d"),
+        "i + 1 AS a, i" -> Seq("i"),
+        "date_add(d, 7) AS a, i" -> Seq("d", "i"),
+        // An entry that no kernel computes reads the filter's batch by row.
+        "date_add(d, 7) AS a, length(string(d)) AS b" -> Seq("d"))
+      predicate <- Seq("i > 100", "i >= 0", "d < DATE'2020-06-01'", "d IS NULL OR i > 9",
+        "d < DATE'2020-06-01' AND i > 100")
+    } {
+      val query = s"SELECT $output FROM varka_dates_big WHERE $predicate ORDER BY 1, 2"
+      val plan = checkDifferential(spark, varkaSpark, query, expectFused = true)
+      val filter = collectFirst(plan) { case f: VarkaFilterExec => f }
+        .getOrElse(fail(s"expected a compacting filter of $query:\n${plan.treeString}"))
+      // Spark's own pruning leaves one column where both read only that one.
+      val both = filter.child.output.map(_.name)
+      assert(filter.output.map(_.name) === both.filter(read.contains), query)
+    }
+  }
+
+  test("caching a view that drops its predicate's column keeps the view's rows") {
+    // The cache takes the filter's batches: the serializer turns the row node into its columnar
+    // sibling, whose filter does not copy `i`.
+    Seq(spark, varkaSpark).foreach { session =>
+      cacheDatesBig(session, 256)
+      session.sql("SELECT d FROM varka_dates_big WHERE i > 100")
+        .createOrReplaceTempView("varka_cached_narrow")
+      session.catalog.cacheTable("varka_cached_narrow")
+    }
+    try {
+      checkDifferential(spark, varkaSpark,
+        "SELECT d FROM varka_cached_narrow ORDER BY d", expectFused = false)
+    } finally {
+      Seq(spark, varkaSpark).foreach(_.catalog.uncacheTable("varka_cached_narrow"))
+    }
+  }
+
   test("a mixed predicate splits - the residual conjunct stays above, correct") {
     cacheDatesBig(spark, 1024)
     cacheDatesBig(varkaSpark, 1024)
