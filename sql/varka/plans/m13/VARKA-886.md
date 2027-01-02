@@ -174,7 +174,8 @@ module, puts the answer together and removes the folder.
 ### 3.5 The server and the page
 
 `dev/varka_playground.py` builds the book if needed, serves it, and opens one door, `POST
-/explain`. Python's own `http.server`, no package.
+/explain`. Python's own `http.server`. The book needs the package `markdown` (`VARKA-881.md` 3.3),
+so the first start says how to install it if it is missing.
 
 - **The first start** needs the tests' classpath: it runs `build/sbt "export
   catalyst/Test/fullClasspath"` once, says that this takes minutes, and keeps the result until the

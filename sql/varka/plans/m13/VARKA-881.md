@@ -2,8 +2,9 @@
 
 *Planned on 1 January 2027. Code was read at `d900de4e1a4`; every `file:line` is of that commit.
 Nothing was compiled or run for this plan.* `TC` is
-`sql/catalyst/src/test/java/org/apache/spark/sql/catalyst/expressions/codegen/varka`. "The records"
-are the files under `sql/varka/rows` that row 653 of milestone 9 brings; "the specs" are row 891's.
+`sql/catalyst/src/test/java/org/apache/spark/sql/catalyst/expressions/codegen/varka`, and `BOOK` is
+`sql/varka/book`. "The records" are the files under `sql/varka/rows` that row 653 of milestone 9
+brings; "the specs" are row 891's.
 
 ## 1. Where this came from
 
@@ -122,11 +123,25 @@ after row 653. It reads: that view, the `ir` records, `dev/varka_spec.py --json`
 depends on its row alone and stays when others are added.
 
 **No template library.** HTML is made by one small set of functions that escape every text given to
-them; raw HTML has its own type and cannot be made by mistake from a string. Markdown of a spec is
-turned into HTML by about 60 lines of our own, for what a spec may hold: headings, paragraphs,
-lists, code, links. Anything else, raw HTML too, is refused with its line. *Why not the package
-`markdown`*, which `dev/varka_post_page.py` uses on the lead's machine: CI would have to install
-it, and a third-party tool there needs the owner's word (section 10).
+them; raw HTML has its own type and cannot be made by mistake from a string.
+
+**Markdown of a spec is turned into HTML by the package `markdown`**, as the owner chose (section
+10); `dev/varka_post_page.py` uses it too. It is published on PyPI by the Python-Markdown project
+under the BSD licence. On 1 January 2027 the newest is 3.11.5, which needs Python 3.11 and no other
+package. `BOOK/requirements.txt` names one version with the SHA-256 of its file, and the docs job
+installs from that with `--require-hashes`; a newer version is a change of its own, with the list
+of pages that moved.
+
+- **Its own documentation says that it does not clean its output.** So our rules stand around it,
+  in one function `spec_html`. Its two steps that let raw HTML through (`html_block`, `html`) are
+  taken out, so a tag in a spec comes out as text.
+- **Then the output is read by Python's `html.parser` against a list**: headings, paragraphs,
+  lists, code, emphasis, tables and links, with no attribute but a link's `href` and a heading's
+  `id`. A link leads to `https:` or to a page of ours. Anything else stops the build with the file
+  and the piece. So what a new version lets through is found by the list, and not by a reader.
+- **Without the package** `build` says in one line how to install it, and stops. The other commands
+  work without it.
+
 
 ### 3.4 What a row's page says
 
@@ -205,6 +220,7 @@ No op count changes.
 | `VarkaIrRecordsSuite` (catalyst tests, Java), `dev/varka_rows.py`, `dev/varka_regen_generated.sh`, `dev/varka_regen_inputs.py` | b | 3.1 |
 | `sql/varka/rows/**/*.ir.json` | b | generated, not counted |
 | `dev/varka_book.py` | c1, c2 | 3.3, 3.4 |
+| `BOOK/requirements.txt`; its line in the docs job of `build_and_test.yml` | c1 | 3.3 |
 | `sql/varka/book/nodes.tsv` | c2 | 3.4 |
 | `dev/varka_never_slower.py` | d | `Reading` and `parse_row` keep the times (3.5) |
 
@@ -224,13 +240,17 @@ of `sql/varka/ADDING_AN_EXPRESSION.md`; `dev/varka_rows_demo.py`, which counts a
    without one, and one without a row, are findings; a family that is renamed takes them along.
 3. `varka_book.py --self-test`, on a tree of five rows kept in the tool: a projection, a condition,
    a row that declines, a row without a time, a row with a time under 1. Each has all parts marked
-   *always*. An SQL text with `<`, `&` and a quote comes out as text. Raw HTML in a spec is
-   refused. A kind of node without a sentence fails. A rule with `Rows:` stands on those rows'
-   pages and on no other. A waiting row stands under "Not yet supported". One of the five rows has
-   an `executable` that differs from its `sql`, and gets its time. A results file without
+   *always*. An SQL text with `<`, `&` and a quote comes out as text. **What comes out of
+   Markdown**: `<img onerror=...>` and `<script>` in a spec come out as text; a link to
+   `javascript:` stops the build, and so does a tag outside the list, planted by putting
+   `html_block` back. `BOOK/requirements.txt` has one version and its digest, and the version that
+   runs is that one. A kind of node without a sentence fails. A rule with `Rows:` stands on those
+   rows' pages and on no other. A waiting row stands under "Not yet supported". One of the five
+   rows has an `executable` that differs from its `sql`, and gets its time. A results file without
    provenance is refused.
-4. In the same: every link of every page leads to a file that was written (a target of `LATER` has
-   no link, see 3.4), and each page is reached from the index by links alone.
+4. In the same: no page names an outside address but in a link to click on (`VARKA-880.md` 5, test
+   3, over every page); every link of every page leads to a file that was written (a target of
+   `LATER` has no link, see 3.4), and each page is reached from the index by links alone.
 5. In the docs job: the whole book builds, and the number of pages of rows equals the number of
    rows.
 6. By hand, in the pull request's text: three pages read by somebody who did not build them.
@@ -259,6 +279,9 @@ The suite's time is read beside the one of `VarkaEmittedBytesSuite`, which emits
    that its time is old.
 4. *The results of 680d hold few rows*, for instance only the slow ones. Then most pages say "Not
    measured", and the lead is asked for one full run.
+5. *The book cannot be built without a package of others.* If PyPI does not answer, the docs job
+   fails, and nothing of ours is wrong. A fault in the package is a fault in our pages until it is
+   raised; the list of 3.3 is what stands between.
 
 ## 8. Sequencing
 
@@ -274,7 +297,7 @@ text form of the IR after row 828, and the line map after row 830; (4) whether r
 on by default: the record is of the IR that is emitted, after it; (5) milestone 10 added `GROUP
 BY`: if aggregates are rows of `coverage.json` with a form of their own, a third part beside
 `projection` and `filter` is needed, so tell the lead; (6) the JSON that `dev/varka_spec.py`
-prints.
+prints; (7) the docs job's Python, which the chosen version of `markdown` must accept.
 
 | part | title and branch | size, counted lines |
 | :--- | :--- | ---: |
@@ -286,8 +309,8 @@ prints.
 
 - **a** moves the report into a class of its own first, in a commit that changes no output.
 - **b** runs the regeneration on GitHub, never by hand-written records.
-- **c1**: the functions that make HTML, the reader of spec text, the index, the family pages,
-  `LATER`, tests 3 and 4 for them, the step of the docs job.
+- **c1**: the functions that make HTML, `spec_html` with its list, `BOOK/requirements.txt`, the
+  index, the family pages, `LATER`, tests 3 and 4 for them, the step of the docs job.
 - **c2**: a row's page, `nodes.tsv`, the tree and the number line. It shows "Not measured."
   everywhere; d fills it. It also lists in section 9 the SQL of each row whose note names a
   `VARKA-<n>`, a class of ours or a word of the glossary in `docs/sql-varka.md`; a small script
@@ -301,5 +324,7 @@ Not started.
 
 **May CI install the Python package `markdown` to build the book?** (a) *No: our own 60 lines, for
 the few forms that a spec has.* Nothing to approve or to update; a form that we forgot must be
-added. Recommended, and assumed here. (b) Yes: all of Markdown works, and a package of others is
-part of the build.
+added. Recommended. (b) Yes: all of Markdown works, and a package of others is part of the build.
+
+**Answer (1 January 2027): (b), against the recommendation.** One version is named with its digest,
+and the rules of the pages are checked by test (3.3).

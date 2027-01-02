@@ -53,7 +53,8 @@ In this order, each by the lead, and the last after the owner's word:
 
 1. `varka-book-capture.yml` on the closing commit for the rows marked old, on three hosts.
 2. Times: row 680's results of the release, if newer ones exist; else the date stands on each page.
-3. `varka_book.py check`, `goals`, and `build --public`. The line "in work" goes.
+3. `varka_book.py check`, `goals`, and `build --public`. The site's font files are held against the
+   digests of `BOOK/style/fonts.tsv`, by `sha256sum`. The line "in work" goes.
 4. The pages are copied into the site's repository under `varka/`, and the index links them. The
    address goes into `README.md`, `docs/sql-varka.md` and `WALKTHROUGH.md`.
 5. On the public address: twenty links by hand, a phone, scripts off. And that `play/typed.html`
@@ -140,8 +141,8 @@ None new. The size of the site and the seconds of `build --public` are noted in 
 ## 8. Sequencing
 
 Row 888 waits for 887c and for 894c, which gives the page its word "off". **It waits neither for
-894d nor for 895**: 894d needs the owner's word on a second wall, and by G9 no other goal waits
-for the owner's choices. Part a needs only 883b, 884c and 885c, and may be built earlier.
+894d nor for 895**: 895 needs the owner's seven choices, and by G9 no other goal waits for the
+owner's choices. Part a needs only 883b, 884c and 885c, and may be built earlier.
 
 **Check again before you start:** (1) the list in `CONTRIBUTING.md`; (2)
 `sql/varka/plans/README.md` for the milestone that is next, since 14 may have begun; (3) the site's

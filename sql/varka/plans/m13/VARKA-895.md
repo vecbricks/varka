@@ -35,10 +35,9 @@ row 888 does not wait for it.
 
 ### 3.1 The seven choices, and what hangs on each
 
-The owner answers the first six, and question 8, before 895a1 (section 10 has them with a
-recommendation). If one of these is open, this row stands still, and the book says "off". **The
-seventh, the day, comes before 895d**: it is made from the results of 3.3, 3.4 and 3.5, which do
-not exist before.
+The owner answers the first six before 895a1 (section 10 has them with a recommendation). If one of
+these is open, this row stands still, and the book says "off". **The seventh, the day, comes before
+895d**: it is made from the results of 3.3, 3.4 and 3.5, which do not exist before.
 
 ### 3.2 The deployment
 
@@ -64,9 +63,9 @@ or secret is committed**: the runbook says where the person who keeps it has the
   new dates; so the machine's own images are the ones that 3.3 tests. *Spark is not built there*:
   that needs sbt and more memory than the machine has. GitHub drops uploads after 90 days at most,
   so the person keeps the jars.
-- **The proxy**, if the owner agrees (question 8): nginx ends https on port 443 and hands requests
-  to the front on the loopback address, with the visitor's address in `X-Real-IP`, written over
-  whatever came. **Every value below is set by name**, since nginx's own are others.
+- **The proxy**: nginx ends https on port 443 and hands requests to the front on the loopback
+  address, with the visitor's address in `X-Real-IP`, written over whatever came. **Every value
+  below is set by name**, since nginx's own are others.
 - **What the proxy holds, and what it cannot.** `client_header_timeout 5s` is for the whole header.
   `client_body_timeout` is only for the time between two reads, so a body of 4 KB could take hours.
   So the proxy does not wait for the body: with `proxy_request_buffering off` and
@@ -94,9 +93,9 @@ or secret is committed**: the runbook says where the person who keeps it has the
   its own. No sandbox has a network, so Docker is told to make none (`iptables` and `ip6tables`
   off), and 3.3 tests ours after Docker has started.
 - **The certificate** is got over port 80, which certbot's way without a key for the name server
-  needs. Port 80 serves the challenge's folder and refuses everything else. The certificate's own
-  key and certbot's account are then on the machine, which is made new each month and gets a new
-  one.
+  needs. Certbot is Ubuntu's package, and a timer runs its renewal; 3.3 sees one renewal. Port 80
+  serves the challenge's folder and refuses everything else. The certificate's own key and
+  certbot's account are then on the machine, which is made new each month and gets a new one.
 - **The cap on traffic** is a quota of the same firewall. It counts **everything that the machine
   sends**, by IPv4 and IPv6, but for the person's own way in, so a full quota does not lock them
   out. After N GB in a month nothing more leaves ports 443 and 80. N is half of what the price
@@ -106,27 +105,50 @@ or secret is committed**: the runbook says where the person who keeps it has the
   made new in the middle of a month gets the old one's count. With a fixed price and this cap
   **nothing that a visitor does can add to the bill**, and that meets the rule of 2.8.
 - **The machine updates itself, its kernel first**, since every sandbox uses that kernel. Ubuntu's
-  `unattended-upgrades` installs the security updates each night, nginx's among them, which is in
-  Ubuntu's `main`. Docker and certbot are in `universe`, where nobody promises fixes without a
-  contract. So Docker comes from Docker's own source and gVisor from Google's, and **both are also
-  named in `Origins-Pattern`**: a source that is only added is not updated by itself.
-  `unattended-upgrade --dry-run --debug` shows that they are. Certbot is the snap that its project
-  recommends (question 8); snaps update themselves. If an update asks for a restart, the machine
-  restarts at a fixed hour of the night, which Ubuntu does not do unless told. The weekly images
-  and the monthly machine are no replacement: the same text may bring the same kernel. *Compiler
-  Explorer switches these updates off*, and can: a job looks for new kernels each day, and then all
-  machines are replaced.
+  `unattended-upgrades` installs the security updates each night, and reads the part `-security` of
+  the archive by itself, for `main` and `universe` alike. **nginx, certbot and Docker are Ubuntu's
+  packages**, as the owner chose (question 8), and so is containerd; the next point says what that
+  is worth. **gVisor's `runsc` comes from gVisor's own source, and is not updated by itself**: it
+  stays at the release that `SERVICE/gvisor.txt` names, which the attacks have passed, and the
+  person raises it each week with the images (`VARKA-894.md` 3.4.2). So that source is left out of
+  `Origins-Pattern`, and `unattended-upgrade --dry-run --debug` shows that it is. If an update asks
+  for a restart, the machine restarts at a fixed hour of the night, which Ubuntu does not do unless
+  told. The weekly images and the monthly machine are no replacement: the same text may bring the
+  same kernel. *Compiler Explorer switches these updates off*, and can: a job looks for new kernels
+  each day, and then all machines are replaced.
+- **How long Ubuntu mends them.** By its own pages `main` is maintained by Canonical, and a release
+  with long support gets security updates there for five years. `universe` is maintained by the
+  community, and the pages promise no time for it; Ubuntu Pro, a contract with Canonical, covers
+  both for ten years. In the archive of Ubuntu 26.04, read on 1 January 2027:
+
+  | package | component | security updates |
+  | :--- | :--- | :--- |
+  | `nginx` 1.28.3, `containerd` 2.2.2, `runc` 1.4.0, the kernel | `main` | five years, to 2031 |
+  | `docker.io` 29.1.3, `certbot` 4.0.0 | `universe` | none promised; each had at least one |
+  | `runsc`, a build of 29 July 2024, **not used** | `universe` | none promised; none seen |
+
+  So the program that builds the sandbox's walls is in the part without a promise, while what runs
+  below it, containerd and runc, is in the other. Certbot's page calls such packages those of
+  others, often out of date; certbot opens no port, and its failure is seen in the days left of the
+  certificate.
+- **Ubuntu's Docker can start `runsc`, by the documentation.** Docker's page on other runtimes names
+  gVisor and registers it in `/etc/docker/daemon.json`, which is a setting of Docker and not of who
+  packed it; gVisor's page names no oldest Docker. Nobody has tried this pair for us: 894a1 does,
+  or 3.3 here.
 - **A machine that is not updated goes off by itself.** Each hour a timer of the machine
   (`SERVICE/deploy/stale.sh`) looks: if a restart is owed for more than two days, if the last run
-  of `unattended-upgrades` that ended without an error is more than three days old, or if a newer
-  Docker, gVisor or certbot has been there for three days, it stops the keeper, and the page says
-  "off". It also runs before each start of the keeper, so a restart does not bring back what is
-  stale. The person finds the cause, and starts the keeper by hand. **The images are watched in the
-  same way**: the keeper also stops if they were built more than 14 days ago, or if the base's tag
-  has had another digest than theirs for 14 days, which is one weekly raise left out. The script
-  asks the registry for that digest and keeps the day on which it first saw the new one; if the
-  registry did not answer for three days, that counts as stale too. *The age of the kernel is not
-  shown in public*: it would tell an attacker when to try.
+  of `unattended-upgrades` that ended without an error is more than three days old, or if the
+  archive has had a newer nginx, Docker, containerd, runc or certbot for three days, or if the
+  pinned gVisor is more than 14 days old, which is one weekly raise left out, it stops the keeper,
+  and the page says "off". It also runs before each start of the keeper, so a restart does not
+  bring back what is stale. The person finds the cause, and starts the keeper by hand. **The images
+  are watched in the same way**: the keeper also stops if they were built more than 14 days ago, or
+  if the base's tag has had another digest than theirs for 14 days. The script asks the registry
+  for that digest and keeps the day on which it first saw the new one; if the registry did not
+  answer for three days, that counts as stale too. *It cannot see a fix that Ubuntu has not made
+  yet.* So the runbook has one look each week: Docker's and gVisor's own lists of faults against
+  the versions on the machine. A way out of the sandbox that is known and not fixed here means off.
+  *The age of the kernel is not shown in public*: it would tell an attacker when to try.
 - **The machine holds nothing else**, by 2.8, and is made new from the text every month, which also
   proves that the text is whole. The images are built anew every week, from a commit that has that
   week's digest of the base (`VARKA-894.md` 3.3).
@@ -154,10 +176,11 @@ opening the front runs with `--invite` (3.5).
    body that does, and one without a length: each ends after 5 seconds; the same over IPv6, if the
    runner has it; a forged `X-Real-IP`; a foreign `Origin`; a broken start of https; a scan of the
    machine's ports, IPv4 and IPv6, where 443 and 80 answer and no other; port 80 gives nothing but
-   a challenge; the days left of the certificate; the headers of the reply. Then all logs of the
-   machine are searched for the runner's address, also after a broken and a refused request: it is
-   in none. And after an answer of 900 KB to a slow reader, nginx's folders for temporary files are
-   empty, and were at every look during it.
+   a challenge; the days left of the certificate, and on the machine `certbot renew --dry-run`
+   passes; the headers of the reply. Then all logs of the machine are searched for the runner's
+   address, also after a broken and a refused request: it is in none. And after an answer of 900 KB
+   to a slow reader, nginx's folders for temporary files are empty, and were at every look during
+   it.
 3. **The caps, with a low value.** The requests of a day at 5: the sixth is refused, and the page
    says "off until tomorrow". The quota of traffic at 10 MB: ports 443 and 80 fall silent, over
    IPv6 too, the page reads "off", the person can still log in, and after a restart of the machine
@@ -181,15 +204,24 @@ opening the front runs with `--invite` (3.5).
    the journal's setting reads 30 days; the firewall's rules are all there after Docker was
    restarted.
 
-### 3.4 What a second pair of eyes reads
+### 3.4 What the review reads on the provider
 
-The person of question 2 of `VARKA-894.md` gets the threat model, the results of 3.3 and the
-provider's settings read with them: who may enter the account, and that it asks for a second
-factor; what the machine's role may do, and it should be nothing; that point 8 of 3.3 holds; that
-`core_pattern` is `core`, also after a restart; that the running kernel is the newest installed
-one; open ports; where logs go and for how long; who gets the bills. Each finding is closed or the
-owner accepts it by name. **An open way out of the sandbox cannot be accepted**: then the service
-stays off.
+No person reviews it, by the owner's answer (`VARKA-894.md` 10, question 2). A fresh agent that
+built none of it does, by the rules of `VARKA-894.md` 5.5. **It gets no way into the account or the
+machine**: no agent holds a password or a key here. So the person who keeps the service gives it the
+results of 3.3, and the output of the runbook's command `SERVICE/deploy/show_state.sh`, which prints
+the settings of the machine and no secret, and copies the provider's settings out by hand.
+
+It reads in them: who may enter the account, and that it asks for a second factor; what the
+machine's role may do, and it should be nothing; that point 8 of 3.3 holds; that `core_pattern` is
+`core`, also after a restart; that the running kernel is the newest installed one; the versions
+against their published faults; open ports; where logs go and for how long; who gets the bills. And
+it attacks from outside: `VARKA-894.md` 5.5, points 3, 4 and 6, against the address, with the word,
+in the limits that the provider's terms allow. Each finding is closed or the owner accepts it by
+name. **An open way out of the sandbox cannot be accepted**: then the service stays off.
+
+*Weaker than a person beside the screen*: the agent sees what it is given, and a setting that nobody
+copied out is not seen. Its report lists what it did not get.
 
 ### 3.5 The week with invited readers
 
@@ -299,14 +331,16 @@ questions; the counts of the week; the traffic of the week, and what it makes in
 
 ## 8. Sequencing
 
-Row 895 waits for 894d, for the owner's choices 1 to 6 and for the answer to question 8, its part d
-for the seventh choice, and its parts b and d for 888, so that the book is public first.
+Row 895 waits for 894d and for the owner's choices 1 to 6, its part d for the seventh, and its
+parts b and d for 888, so that the book is public first.
 
 **Check again before you start:** (1) the owner's answers, in writing; (2) what 894d's review left
-open; (3) the second wall, and that it runs on this provider; (4) the JDK and the commit of the
-image; (5) that the run of this commit still has its jars; (6) that nginx is still in Ubuntu's
-`main`; (7) that Docker makes no rules of its own with the setting of 3.2, and how `ct count` and
-the quota read on the machine's `nft`.
+open, and the five sentences on what stays unproven; (3) the second wall, and that it runs on this
+provider; (4) the JDK and the commit of the image; (5) that the run of this commit still has its
+jars; (6) where nginx, certbot, Docker, containerd and runc stand in the archive of the release
+that the machine gets, and that `SERVICE/gvisor.txt` names a release of the last 14 days; (7) that
+Docker makes no rules of its own with the setting of 3.2, and how `ct count` and the quota read on
+the machine's `nft`.
 
 | part | title and branch | size, counted lines |
 | :--- | :--- | ---: |
@@ -328,7 +362,7 @@ Not started.
 ## 10. Questions for the owner: the seven choices of `PLAN.md` 2.8, and one more
 
 Needed before 895a1, but for the seventh, which is needed before 895d. The offers of 894d come with
-them.
+them. Question 8 is answered; the seven are open.
 
 1. **Which provider, and in whose name?** (a) *The cheaper of 894d's two machines at a fixed price
    that runs the second wall; the account is yours or your organisation's.* Recommended. (b) A
@@ -351,8 +385,9 @@ them.
 6. **Who keeps it?** A person by name, and one who stands in. The week of 3.5 is the first measure
    of the hours: Compiler Explorer's report on cost counts none. There is no recommendation but
    this: without both it is not opened.
-7. **The day.** (a) *After the week of 3.5 and after you have read the two reports on security.*
-   Recommended. (b) Together with the book: one announcement, and the book then waits.
+7. **The day.** (a) *After the week of 3.5 and after you have read the agents' two reports on
+   security (`VARKA-894.md` 5.5, 3.4 here) and what they leave unproven.* Recommended. (b) Together
+   with the book: one announcement, and the book then waits.
 8. **May the machine run nginx, certbot and Docker, each from where it is kept up to date?** All
    are open source. nginx is published by F5 and comes as Ubuntu's package. Certbot is published by
    the Electronic Frontier Foundation, which recommends its snap; it gets the certificate from
@@ -361,3 +396,8 @@ them.
    known. (b) Caddy: one program for both jobs, also open source, but not in every Ubuntu and less
    used. (c) Our own front ends https: one program less, but then our small server meets the
    network directly, and the certificate still needs a tool.
+   **Answer (1 January 2027): nginx, certbot and Docker, all three from Ubuntu's own archive,
+   against the recommendation.** One source, one key and one way of updating. 3.2 says which part
+   of the archive holds each and for how long it is mended. gVisor's `runsc` is the one exception,
+   by the answer to `VARKA-894.md` 10, question 3: it comes from its own source. Ubuntu Pro is not
+   part of it either.

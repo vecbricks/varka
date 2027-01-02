@@ -3,7 +3,8 @@
 *Planned on 1 January 2027. Code was read at `d900de4e1a4`; every `file:line` is of that commit.
 Nothing was compiled or run for this plan.* `TC` is
 `sql/catalyst/src/test/java/org/apache/spark/sql/catalyst/expressions/codegen/varka`, and `EM` is
-the folder of the same path under `src/main`. "The JDK's source" is OpenJDK 25's HotSpot.
+the folder of the same path under `src/main`. `BOOK` is `sql/varka/book`, a new folder. "The JDK's
+source" is OpenJDK 25's HotSpot.
 
 ## 1. Where this came from
 
@@ -224,10 +225,42 @@ committed.
 - **The widths.** The three listings are behind three buttons, and stand below each other without
   scripts.
 - **Spark's side.** The time of stock Spark and its tree. Its Java is row 893's.
-- **No library, no font from elsewhere, no request to any address.** The script is ours and under
-  200 lines. Fonts are the reader's own (question 2 of section 10).
+- **No library, and no request to any other address.** The script is ours and under 200 lines.
+- **The fonts are those of the posts, from our own site** (question 2 of section 10): Literata for
+  text, Source Sans 3 for titles, JetBrains Mono for code. 3.6.1 has the files.
 - **Times** are quoted with their file, host and commit. The two `TimeSurface` files named above
   have `hour(t)` for Varka and for Spark 4.2.0. If milestone 9's close left newer ones, take those.
+
+#### 3.6.1 The fonts
+
+**The files stand in the site's repository alone**, `vecbricks.github.io/varka/fonts/`, each WOFF2
+file with its licence text beside it. They are not in this repository: it is a fork of Apache Spark,
+and the ASF's list of licences says of the Open Font License "Do not include Category B licensed
+works in source releases". So `dev/.rat-excludes` and the licence check stay as they are. What is
+here is text: `BOOK/style/fonts.tsv`, a line for each file with its source, version, the letters it
+has, its SHA-256 and its licence.
+
+| font | source and version | licence, read there on 1 January 2027 |
+| :--- | :--- | :--- |
+| Literata, 400 and 600 | `googlefonts/literata`, 3.103 | SIL Open Font License 1.1; "Copyright 2017 The Literata Project Authors"; no reserved name |
+| Source Sans 3, 600 and 700 | `adobe-fonts/source-sans`, 3.052R | the same licence; "Copyright 2010-2024 Adobe"; **the name "Source" is reserved** |
+| JetBrains Mono, 400 | `JetBrains/JetBrainsMono`, v2.304 | the same licence; "Copyright 2020 The JetBrains Mono Project Authors"; no reserved name |
+
+- **Only the letters that the pages need.** The released web files of these five faces are 502 KB
+  together. Cut to Latin letters, as on the sheet that the owner chose from, they are 87 KB, in
+  three files. That sheet counts no italics; Literata's italic, which the posts have, is one more,
+  and 880c measures it. `fonts.tsv` names the signs beyond Latin that our pages use, arrows say.
+- **A cut font is a changed one** by the licence's own list of questions, and a changed one may not
+  carry a reserved name. So the cut file of Source Sans 3 is named `Varka Sans`, inside the file
+  and in the style, and the licence text beside it says what it was made from.
+- **The lead cuts them once for each version, with `fonttools`** (question 3 of section 10).
+  `fonts.tsv` also names the version of `fonttools` and the command, so that the cut can be made
+  again. A reader, the build and CI do not need it.
+- **Until they are there, and without them, the reader's own fonts stand in**: `font-display: swap`,
+  behind each name `Georgia, serif`, `system-ui, sans-serif` or `ui-monospace, monospace`. So a
+  build on a reader's machine, which has no such files, looks a little different and is whole.
+- **Code has no ligatures** (`font-variant-ligatures: none` on `code` and `pre`): JetBrains Mono
+  draws `>=` as one sign, and a reader of SQL or Java should see the two that are typed.
 
 ### 3.7 The visual language
 
@@ -259,7 +292,7 @@ decides its future. No op count changes.
 | `.github/workflows/varka-book-capture.yml` | a | 3.5 |
 | `sql/varka/plans/m13/results/VARKA-880-pairs.tsv` | a | 3.2 |
 | `sql/varka/plans/m13/results/VARKA-880-*` | b | the JSON files, the listings of the class and a provenance file |
-| `sql/varka/book/` | c | 3.6 |
+| `sql/varka/book/` | c | 3.6; `style/fonts.tsv`, 3.6.1 |
 | `dev/varka_book_page.py` | c | 3.6, with `--self-test` and `--help` |
 | `TC/VarkaEmitDump.java`, and the `keep` pattern of `dev/varka_emit.sh` | a | the line `catalyst:`, `--int-range`, `--decline-ok`, `--as-session` |
 | `TC/VarkaBookOptions.java`; `VarkaBookOptionsSuite` (sql/core tests, Java) | a | 3.5 |
@@ -283,8 +316,11 @@ licence header; the docs job of `build_and_test.yml` for the two self-tests.
 2. In the same: a listing that was printed as hex, without the disassembler, fails with its reason
    and is not counted as zero.
 3. `varka_book_page.py --self-test`: an expression with `<script>` in it comes out as text; each
-   `data-node` number exists in the IR of the page; the page holds no `http` address but the links
-   that `text.md` names; all seven sections are in the HTML without the script.
+   `data-node` number exists in the IR of the page; **the page names no outside address but in
+   links to click on, those that `text.md` names**: none in `src`, in `url(...)`, in `@import`, in
+   a `link` or in the script, and a planted `fonts.googleapis.com` in the style fails; `code` has
+   its ligatures off; each character of the page is among the letters of `fonts.tsv`, or the test
+   names it; all seven sections are in the HTML without the script.
 4. `dev/varka_quote_check.py` on `text.md` and `WALKTHROUGH.md`, for every quoted time.
 5. By hand, in the pull request's text: the page in a browser with scripts off, in dark mode, by
    keyboard alone, and printed.
@@ -355,9 +391,10 @@ them.
 
 **Title:** `[VARKA-880] Show hour(t) on one page, from its SQL to its instructions`
 **Branch:** `varka-880c-hour-page`, from `master` after 880b merged
-**Size:** about 850 counted lines: the page tool 300, CSS and script 300, text 150, the rest 100.
+**Size:** about 910 counted lines: the page tool 330, CSS, fonts and script 330, text 150, the rest 100.
 
-1. The sheet with two candidates (3.7). Stop, and wait for the owner's pick through the lead.
+1. The sheet with two candidates (3.7). Stop, and wait for the owner's pick through the lead. The
+   lead puts the font files and their licences into the site's repository meanwhile.
 2. The page and its self-test.
 3. `WALKTHROUGH.md`, the hand-kept lists, section 9.
 
@@ -370,6 +407,13 @@ Not started.
 1. **Which drawing style** (3.7)? Asked with the sheet, not before.
 2. **May the book load fonts from Google, as the posts do?** (a) *No: the reader's own fonts.* No
    request leaves the page, and it works offline; it looks a little different from the posts.
-   Recommended, and assumed here. (b) Yes: the same look as the posts, and each visitor's address
-   goes to Google. (c) Fonts kept in our site: the same look, no request, some files with their
-   licences to keep.
+   Recommended. (b) Yes: the same look as the posts, and each visitor's address goes to Google. (c)
+   Fonts kept in our site: the same look, no request, some files with their licences to keep.
+   **Answer (1 January 2027): (c).** The fonts of the posts, chosen from a sheet of four
+   candidates: Literata, Source Sans 3 and JetBrains Mono, kept on our own site. 3.6.1.
+3. **May the lead cut the fonts with `fonttools`?** (a) *Yes, once for each version, on the lead's
+   machine.* It is open source, published on PyPI by the project of that name, and with the package
+   `brotli` it writes WOFF2. Neither the build nor CI needs it. 87 KB a reader. Recommended. (b)
+   No: the released files as they are, 502 KB a reader, and Source Sans 3 keeps its name.
+   **Answer (1 January 2027): (a).** `fonttools` cuts the fonts to the characters that we need, and
+   the cut Source Sans 3 is renamed, as its licence asks (3.6.1).

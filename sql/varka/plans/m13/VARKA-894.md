@@ -10,9 +10,9 @@ Row O of `PLAN.md`: its 2.8, for goal G9. The owner decided on 1 January 2027 th
 type any expression into the public book.
 
 **Done when** each limit and each wall of 2.8 stopped an input made to break it, the seconds and
-the memory of a request are measured, somebody who did not build it reviewed its security, and two
-offers of a machine at a fixed price are before the owner. **It is open to nobody**: no account, no
-address, no deployment. All runs are on GitHub's runners or on a builder's machine.
+the memory of a request are measured, a fresh agent that built none of it attacked and reviewed it,
+and two offers of a machine at a fixed price are before the owner. **It is open to nobody**: no
+account, no address, no deployment. All runs are on GitHub's runners or on a builder's machine.
 
 ## 2. The admission check, done
 
@@ -249,18 +249,37 @@ means the same there. From its source and pages, read on 1 January 2027:
 - **The AppArmor profile does nothing.** `runsc` writes the warning that it "is being ignored". So
   it cannot hurt `runsc` either, and the keeper does not ask for it.
 - **The filter is used in the newest source, inside gVisor** (`--oci-seccomp`, on by default). That
-  default seems to be new, so the keeper's settings name the flag and the release. The filter is
-  made for 64-bit calls, and a 32-bit one ends its thread.
+  default is new: in the release of 29 July 2024, which Ubuntu 26.04 has as its package, the filter
+  is off unless asked for. So the keeper's settings name the flag. The filter is made for 64-bit
+  calls, and a 32-bit one ends its thread.
 - `io_uring` is off unless asked for. Sockets open in gVisor's own network code, and not in the
   machine's.
 - **The counts hold more.** gVisor's own threads and memory are in the container's group, and so
   are helper processes, which count for `--pids-limit`. So 128 and 2 GB may be too little.
 
-**What holds is decided by a try, and early.** If the owner has agreed to gVisor by then (question
-1), a1's workflow has a second job with `--runtime runsc`. It asks `hour(t)`, `sin(x)` and one
-decimal, and compares forms and listings with those of Docker's own runtime on the same runner: does
-the JVM run, does the disassembler, is the width the same, what do threads and memory come to. a3
-runs every attack there, and `attack_expected.tsv` gets a column for it. **If the try fails:**
+**Where `runsc` comes from, and which.** From gVisor's own apt source, by the owner's answer
+(section 10, question 3). A release comes out on most days, so "the newest" would put a wall on the
+machine that no attack was run against.
+
+- **Pinned.** The source has a part for each release's date, `<yyyymmdd> main`.
+  `SERVICE/gvisor.txt` has two lines: that date, and the SHA-256 of the package. gVisor may still
+  put a later point release under the same date; then the digest differs, and nothing is installed.
+  `SERVICE/gvisor.sh` reads the file, compares and installs, in the workflow and on the machine
+  alike, and says which release runs.
+- **Raised each week.** The Monday run of `varka-playground.yml` takes the newest release and runs
+  the try below and every attack of 5.1 against it, and prints its date and digest. If all end as
+  expected, the two lines are raised by a pull request, and the person installs them with the
+  week's images. If not, the old one stays and the difference is a finding.
+- **A known fault in the pinned release** does not wait for Monday: off, the same run by hand, then
+  on.
+
+**What holds is decided by a try, and early.** The owner agreed to gVisor on 1 January 2027, so
+a1's workflow has a second job with `--runtime runsc`. It uses the `runsc` named above, and, if the
+runner lets its own Docker be replaced, Ubuntu's `docker.io`, which the machine will have
+(`VARKA-895.md` 10, 8). Else that pair is first seen in 895's 3.3. It asks `hour(t)`, `sin(x)` and
+one decimal, and compares forms and listings with those of Docker's own runtime on the same runner:
+does the JVM run, does the disassembler, is the width the same, what do threads and memory come to.
+a3 runs every attack there, and `attack_expected.tsv` gets a column for it. **If the try fails:**
 
 - *By one of our limits or options*: the value for `runsc` is written beside the other in
   `limits.json` or `sandbox_expected.json`, with its reason.
@@ -325,15 +344,16 @@ page if the book has the text.
   reads as "off". A limit that was hit is named, with what helps: "This took longer than 20 seconds
   and was stopped. The same program on your own machine has no time limit for the run", and its
   command.
-- The page's content policy, written by `build` into its head, allows its own scripts by digest and
-  a connection to that one address. Above an answer: "Made in the last hour from an expression that
-  a visitor typed." **Under the field stands what happens to the text**: "Your expression is sent
-  to our machine. It stays there in memory with its answer for up to one hour, so that the same
-  question is answered at once, and is not written to a disk or a log. We log the time, the length,
-  how it ended and what it cost, for 30 days, without your address. To count questions, your
-  address is held in memory only, for a day at most, scrambled with a key that is thrown away each
-  day. The company that rents us the machine may keep its own records of connections." The hour and
-  the 30 days come from `limits.json`. Row 895 adds whom to write to.
+- The page's content policy, written by `build` into its head, allows its own scripts by digest,
+  the fonts of our own site and a connection to that one address. Above an answer: "Made in the
+  last hour from an expression that a visitor typed." **Under the field stands what happens to the
+  text**: "Your expression is sent to our machine. It stays there in memory with its answer for up
+  to one hour, so that the same question is answered at once, and is not written to a disk or a
+  log. We log the time, the length, how it ended and what it cost, for 30 days, without your
+  address. To count questions, your address is held in memory only, for a day at most, scrambled
+  with a key that is thrown away each day. The company that rents us the machine may keep its own
+  records of connections." The hour and the 30 days come from `limits.json`. Row 895 adds whom to
+  write to.
 - A link keeps the text behind the `#`. Opening it fills the field and **sends nothing until the
   reader presses the button**, so a link cannot make others ask in masses. Nor does the page send
   anything when it stands in a frame of another page (`window.top` is not `window`): that page
@@ -348,14 +368,14 @@ provider's name is in any file: what is special to one is row 895's.
 
 | file | part | what |
 |---|---|---|
-| `SERVICE/Dockerfile`, `SERVICE/collect.sh`, `SERVICE/executables.txt`, `SERVICE/keeper.py`, `SERVICE/keeper_messages.json`, `SERVICE/limits.json`, `SERVICE/apparmor/varka-sandbox`, `SERVICE/sandbox_expected.json` | a1 | 3.3, 3.4 |
+| `SERVICE/Dockerfile`, `SERVICE/collect.sh`, `SERVICE/executables.txt`, `SERVICE/gvisor.txt`, `SERVICE/gvisor.sh`, `SERVICE/keeper.py`, `SERVICE/keeper_messages.json`, `SERVICE/limits.json`, `SERVICE/apparmor/varka-sandbox`, `SERVICE/sandbox_expected.json` | a1 | 3.3, 3.4 |
 | `SERVICE/varka-keeper.service`; `--sweep`, the watchdog and the checks at the start in `SERVICE/keeper.py` | a3 | 3.4 |
 | `SERVICE/attack_test.py` | a1, a2, a3 | 5.1: the settings and the messages in a1, the attacks in a2, the keeper's faults and gVisor in a3 |
 | `SERVICE/attack/Attack.java`, `SERVICE/attack/setuid_id.c`, `SERVICE/attack/doors.c`, `SERVICE/attack_expected.tsv` | a2; the column for gVisor a3 | 5.1 |
 | `.github/workflows/varka-playground.yml` | a1, a2, a3 | builds the image, uploads the jars, runs the attacks |
 | `SERVICE/front.py`, `SERVICE/front_test.py`, `SERVICE/service_test.py` | b | 3.5, 5.2; 5.4, its first test |
 | `BOOK/service.txt`, `dev/varka_book_play.py`, `BOOK/style/typed.js` and its tests | c | 3.6 |
-| `SERVICE/load_test.py`; `SERVICE/README.md`; section 9 of this file | d | the threat model as built, the measurement |
+| `SERVICE/load_test.py`; `SERVICE/README.md`; section 9 of this file; the review's attacks in `SERVICE/attack_test.py` | d | the threat model as built, the measurement, 5.5 |
 
 Hand-kept lists: `LICENSE`, for the profile (a1); `MAP.md`; `sql/varka/.agents/tools.md`;
 `dev/sparktestsupport/modules.py`, so that `SERVICE` starts no Spark tests and the docs job runs
@@ -488,6 +508,46 @@ sandbox, under load or after lost connections, and none is an escape: `SERVICE/l
 in d. 20 made-up addresses ask at once for ten minutes, and a third of them hang up. Afterwards no
 container is left, "busy" came in under a second, and the next question is answered.
 
+### 5.5 The review, by an agent alone
+
+The owner chose a fresh agent and no person (section 10). So nobody with experience of real attacks
+looks at the service before it opens, and the agent's work has to carry more.
+
+**Who.** An agent that wrote no line of rows 886, 894 and 895 and none of their plans. It gets the
+code at a commit, this file and the results of 5.1, and not what the builders say about their work.
+It works on GitHub's runners, where Docker and gVisor are. It may build and change everything there
+but the code under review.
+
+**What it must attack**, and not only read. For each line it writes what it tried, the command, and
+what came out. "Read, looks right" is no entry.
+
+1. *Each wall of 3.4, by one attack of its own that 5.1 does not have*, under both runtimes.
+2. *The way from the sandbox to the keeper*: answers that are cut, endless, full of control
+   characters or shaped like messages of 3.4.1; what `docker` itself does with them.
+3. *The messages of 3.4.1*: a length that lies, a question that holds a second message, a
+   connection that stops in the middle, two at once.
+4. *The front*: two lengths, a length and a `Transfer-Encoding`, odd line ends, where proxy and
+   front may read one request in two ways; a forged address; the key of the kept answers; its
+   tables and memory when full.
+5. *The gates*: a new way round each, and a question that tries to switch them off.
+6. *The page*: a script, a false sentence or a foreign link by a link's text or by an answer.
+7. *The keeper*: each check at the start passed wrongly, the clock, the sweep.
+8. *What is known already*: the published faults of the versions in use, of the kernel, Docker,
+   containerd, runc, gVisor, the JDK, Python and nginx. For each that fits: is it reachable here?
+9. *Where the image and the jars come from*, and what the workflow may do.
+10. *Whether each sentence that the visitor reads is true* (3.6).
+
+**What becomes of it.** A way through a wall gets an attack in 5.1 before it is fixed. The fixes are
+read by another agent that built none of it either. If the first finds nothing at all, points 1 to 4
+are done again by a second one, since an empty report more likely means a weak attack.
+
+**What stays unproven, and is told to the owner in these words before the day:** (1) No person who
+breaks into systems has tried. (2) An agent tries what is known and written down; a fault of a new
+kind it most likely misses. (3) The builders and the reviewer may be the same kind of model, and
+then overlook the same things. (4) An unknown fault in the kernel, in Docker or in gVisor cannot be
+found so. (5) That nothing was found shows nothing but that. What limits the loss is not the review:
+the machine holds nothing, the price is fixed, and the switch is one line.
+
 ## 6. The measurement
 
 On a runner, 100 questions, 20 of them twice: seconds to ready, seconds of an answer, peak memory
@@ -534,31 +594,31 @@ images share only the name of a base.
 `collect.sh` leaves the compiler out; (2) `varka_explain.py --one` writes the line `ready` before
 it reads, by which the keeper knows a sandbox is warm; (3) the readings of `VARKA-886.md` section
 6; (4) Docker on the runner: its version, that AppArmor is on, and the lists of 5.1 against
-Docker's pages on seccomp and AppArmor, read on 1 January 2027; (5) the owner's answer to question
-1, which a1's second job needs; without it a1 is built without that job, and the job comes with a3
-or later; (6) that Docker passes `nr_inodes` on, and that 1,024 open files are enough for the jars
-of the classpath; (7) that Docker's own profile, of the version on the runner, still has the line
-`network,`; (8) the release of gVisor, and its flag `--oci-seccomp`.
+Docker's pages on seccomp and AppArmor, read on 1 January 2027. They describe the newest Docker.
+Ubuntu's `docker.io` is 29.1.3 in 26.04, and its filter and profile may lack a family that the
+pages name; (5) that gVisor's source still has a part for each date; (6) that Docker passes
+`nr_inodes` on, and that 1,024 open files are enough for the jars of the classpath; (7) that
+Docker's own profile, of the version on the runner, still has the line `network,`; (8) the release
+of gVisor, and its flag `--oci-seccomp`.
 
 **The first run.** `varka-playground.yml` starts on a push to a branch `varka-894*` that changes
 `SERVICE` or the workflow. So it runs on 894a1's own branch, before the merge.
 
 | part | title and branch | size, counted lines |
 | :--- | :--- | ---: |
-| a1 | `[VARKA-894] Answer one question in a sandbox that is then thrown away`; `varka-894a1-sandbox`, from `master` | 950 |
+| a1 | `[VARKA-894] Answer one question in a sandbox that is then thrown away`; `varka-894a1-sandbox`, from `master` | 990 |
 | a2 | `[VARKA-894] Attack each wall of the sandbox, with it and without it`; `varka-894a2-attacks`, from `master` after 894a1 merged | 860 |
 | a3 | `[VARKA-894] End every sandbox when its keeper dies, hangs or may not start`; `varka-894a3-keeper`, from `master` after 894a2 merged | 440 |
 | b | `[VARKA-894] Limit and count the questions before they reach a sandbox`; `varka-894b-front`, from `master` after 894a3 merged | 960 |
 | c | `[VARKA-894] Let the book ask the service, or say that it is off`; `varka-894c-page`, from `master` after 894b merged | 480 |
-| d | `[VARKA-894] Measure a question's cost and fix what the review found`; `varka-894d-review`, from `master` after 894c merged | 500 |
+| d | `[VARKA-894] Measure a question's cost and fix what the review found`; `varka-894d-review`, from `master` after 894c merged | 600 |
 
 - **a1** makes the image, the keeper with its clocks and messages, the comparison with the file,
   one attack, the clock's, and the try of 3.4.2. **a2** makes the attacks from inside. **a3** makes
   what happens when the keeper fails, its checks at the start, and the column for gVisor. Until a3
   is merged nobody may say that the sandbox holds.
-- **d**: the measurement; the review (question 2), whose findings are fixed or listed here with a
-  reason; the offers. A finding on the sandbox gets an attack in 5.1 first. d measures once with
-  Docker alone and once with gVisor.
+- **d**: the measurement; the review of 5.5, whose findings are fixed or listed here with a reason;
+  the offers. d measures once with Docker alone and once with gVisor.
 
 ## 9. Outcome
 
@@ -567,25 +627,37 @@ Not started.
 ## 10. Questions for the owner
 
 1. **Is a plain container enough between a stranger and the machine?** (a) *No: one more wall, a
-   sandbox with a kernel of its own, before the service opens.* gVisor, open source, published by
-   Google, is a program that stands between the container and the kernel. It is a runtime of
-   Docker, so the keeper starts it by one argument, and it runs on a rented machine. It is a
-   third-party tool that needs your word. Two of Docker's walls mean something else under it
-   (3.4.2), so which walls hold is shown by running every attack there. *Not known*: how much it
-   slows an answer, and whether AVX-512 and the disassembler work in it. Recommended: you agree
-   **before 894a1**, whose first run then tries it on GitHub's runner; if it cannot run our JVM,
-   you hear so at the start and not at the end. a3 repeats 5.1 with it, and 894d the measurement.
-   *Firecracker*, by Amazon Web Services, is the stronger way, but it needs `/dev/kvm`, which many
-   rented machines do not give, and another keeper, so it is not proposed. (b) Yes, a container on
-   a machine that holds nothing else and is made new each week. Simpler and faster; a kernel fault
-   then gives an attacker that machine until we notice. *And "new each week" may bring the same
-   kernel.* Compiler Explorer does run strangers' code on a shared kernel, with a team and a daily
-   watch for new kernels. On 31 December 2026 its settings said that the kernel waits for a fix,
-   and closed sockets by hand meanwhile. One person cannot follow that. (c) Only a provider's own
-   sandbox for each request: nothing for us to keep, but fewer providers, and the tests of 5.1
-   depend on what it lets us run.
+   sandbox with a kernel of its own, before the service opens.* gVisor, open source, begun by
+   Google and now a project of the CNCF, is a program that stands between the container and the
+   kernel. It is a runtime of Docker, so the keeper starts it by one argument, and it runs on a
+   rented machine. It is a third-party tool that needs your word. Two of Docker's walls mean
+   something else under it (3.4.2), so which walls hold is shown by running every attack there.
+   *Not known*: how much it slows an answer, and whether AVX-512 and the disassembler work in it.
+   Recommended: you agree **before 894a1**, whose first run then tries it on GitHub's runner; if it
+   cannot run our JVM, you hear so at the start and not at the end. a3 repeats 5.1 with it, and
+   894d the measurement. *Firecracker*, by Amazon Web Services, is the stronger way, but it needs
+   `/dev/kvm`, which many rented machines do not give, and another keeper, so it is not proposed.
+   (b) Yes, a container on a machine that holds nothing else and is made new each week. Simpler and
+   faster; a kernel fault then gives an attacker that machine until we notice. *And "new each week"
+   may bring the same kernel.* Compiler Explorer does run strangers' code on a shared kernel, with
+   a team and a daily watch for new kernels. On 31 December 2026 its settings said that the kernel
+   waits for a fix, and closed sockets by hand meanwhile. One person cannot follow that. (c) Only a
+   provider's own sandbox for each request: nothing for us to keep, but fewer providers, and the
+   tests of 5.1 depend on what it lets us run.
+   **Answer (1 January 2027): (a).** gVisor, tried first in 894a1.
 2. **Who reviews the security?** (a) *An agent that did not build it and gets this file and the
    code, and then a person of your choice before row 895 opens the service.* Recommended: the first
    costs little and finds the common faults; the second sees what we all overlook. (b) The agent
    alone: quick, and nobody with experience of attacks has looked. (c) A paid test by a company:
    the most certain, and the dearest.
+   **Answer (1 January 2027): (b), against the recommendation.** A fresh agent, and no person. 5.5
+   says what it must attack and what stays unproven.
+3. **Where does gVisor's `runsc` come from?** The answer to `VARKA-895.md` 10, question 8, takes
+   nginx, certbot and Docker from Ubuntu's archive and does not name this fourth program. (a)
+   *gVisor's own apt source*, which its page calls the preferred way. Always the newest, with the
+   filter on by itself; one source that is not Ubuntu's, with its key, on the machine. Recommended.
+   (b) Ubuntu's own package `runsc`, in `universe`: the same rule for all four. But in Ubuntu 26.04
+   it is a build of 29 July 2024, and no later one was in the archive on 1 January 2027: the wall
+   against a fault in the kernel would itself lack two years of fixes.
+   **Answer (1 January 2027): (a).** gVisor's own source. 3.4.2 says how its version is pinned and
+   raised.

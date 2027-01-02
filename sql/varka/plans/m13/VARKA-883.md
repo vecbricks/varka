@@ -88,7 +88,7 @@ file's history.
 written by the regeneration. From moved lines more, up to a few a week; section 6 counts them.
 
 *Why not capture in each pull request*: the CPU is drawn by chance. *Why not let old listings pass
-in silence*: G3. Section 10 asks the owner.
+in silence*: G3. Section 10 has the owner's answer.
 
 ### 3.3 Looked at
 
@@ -239,7 +239,9 @@ Not started.
 
 **May a listing be marked old, in place of capturing it again at once?** (a) *Yes, but a release of
 the book holds none.* A task on the emitter does not wait for an AVX-512 machine, and readers never
-see an old listing as new. Between two releases the repository holds some old ones. Recommended,
-and assumed here. (b) No: who moves a kernel of the deep set captures it on three hosts in the same
+see an old listing as new. Between two releases the repository holds some old ones. Recommended.
+(b) No: who moves a kernel of the deep set captures it on three hosts in the same
 pull request. The records are always today's, but by December's count about six tasks a month would
 each wait for three draws of a CPU.
+
+**Answer (1 January 2027): (a).** A release of the book holds none.

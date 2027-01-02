@@ -26,8 +26,10 @@ with its answer and links down and up.
    Spark (steps 1 to 4); the kernel is not compiled yet, and the batch takes the row path (step
    14); the kernel serves it (15, 16); the kernel refuses it, and Spark's row code answers (17).
    The page on a query's path shows these four.
-4. **The generator can hold pages by hand**: `varka_book.py` turns our small Markdown into HTML
-   (881, 3.3). It needs two more forms, a figure and a link to a page by its name.
+4. **The generator can hold pages by hand**: `varka_book.py` turns Markdown into HTML by the
+   package `markdown`, and lets through what is on its list (881, 3.3). It needs two more forms, a
+   figure and a link to a page by its name: both are small extensions of the package, and their
+   tags join the list.
 5. **The names that 3.3 gives were looked up** with `git ls-files` and `dev/varka_members.py`,
    members too. All are Java in `sql/catalyst` or `sql/core`, but for `VarkaColumnarRule`, which is
    Scala; the tool reads it. `VarkaReference` is a test source. `compilePartial` has three

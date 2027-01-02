@@ -56,8 +56,9 @@ repository and written for its developers: `MAP.md` says where things live, `WAL
   least 18 of 20 questions about Varka, which are written down before the pages are.
 - **G8. The spec comes first.** *Done when* two changes, a new expression and a new lowering of an
   old one, were built from a spec merged before any code, the check of each of their rules was seen
-  to fail before the code, and the owner has decided whether every later change works so (2.6,
-  row M).
+  to fail before the code, or by a planted fault if the rule already held, and the owner's rule for
+  later changes is in the guides: a change that adds or changes a promise goes spec first (2.6, row
+  M).
 - **G9. Anyone can try an expression of their own.** *Done when* a visitor types an expression that
   the book does not have and gets its kernel, its assembly or the reason for the fallback; each
   limit of 2.8 was seen to stop an input made for it; and with the service switched off every page
@@ -398,8 +399,8 @@ numbers are:
 | L | 891 | The spec's form: a file for each class or family, ids on rules, the check that each id is named by a test, proof or pin; the coverage rows moved into it. | A, milestone 11 | large |
 | M | 892 | The trial of G8: a new expression and a new lowering, spec first | D, L | medium |
 | N | 893 | The links of 2.3: from a node to its SQL and to the line that emits it, and Spark's forms beside Varka's | A, milestone 11 | large |
-| O | 894 | **The service of 2.8, built and attacked, and open to nobody.** The front with its queue, limits and kept answers; the sandbox image; the page's field and what it says when the service is off; a test for each limit and each wall, with an input made to break it, a function named by `IDENTIFIER` and a request that tries to switch the gates off among them; the seconds and the memory of a request; a security review by somebody who did not build it; two offers of a machine at a fixed price, with the measured load. It runs on the builder's machine and on GitHub's runners, so it needs no account | G | large |
-| P | 895 | **The service opened.** The account, the caps, the address, the log's rules, the abuse address and the person who keeps it, as the owner chose them. **Row O's tests of the walls and limits run again on the provider**, since the sandbox, the kernel, Docker and the network are the provider's there; both caps, on requests a day and on traffic a month, are tried with a low value; the security review reads the provider's settings. Then a week for invited readers, then the public; the switch tried in both ways | O; the owner's choices 1 to 6 of 2.8 and question 8 of its plan, and for its last part the seventh choice; its last parts: I | medium |
+| O | 894 | **The service of 2.8, built and attacked, and open to nobody.** The front with its queue, limits and kept answers; the sandbox image; the page's field and what it says when the service is off; a test for each limit and each wall, with an input made to break it, a function named by `IDENTIFIER` and a request that tries to switch the gates off among them; the seconds and the memory of a request; a security review by a fresh agent that built none of it; two offers of a machine at a fixed price, with the measured load. It runs on the builder's machine and on GitHub's runners, so it needs no account | G | large |
+| P | 895 | **The service opened.** The account, the caps, the address, the log's rules, the abuse address and the person who keeps it, as the owner chose them. **Row O's tests of the walls and limits run again on the provider**, since the sandbox, the kernel, Docker and the network are the provider's there; both caps, on requests a day and on traffic a month, are tried with a low value; the agent's security review reads the provider's settings as the person who keeps the service copies them out. Then a week for invited readers, then the public; the switch tried in both ways | O; the owner's choices 1 to 6 of 2.8, and for its last part the seventh; its last parts: I | medium |
 
 <!-- varka-task-table -->
 
@@ -411,7 +412,7 @@ on 1 January 2027; no part is over 1,000. Which row shows which goal is the tabl
 
 | row | parts | lines | what blocks it, by its plan |
 | :--- | ---: | ---: | :--- |
-| A 880 | 3 | 1,930 | the close of milestone 9 |
+| A 880 | 3 | 1,990 | the close of milestone 9 |
 | B 881 | 5 | 2,950 | 880, 891d; part b: row 653, part B |
 | C 882 | 3 | 1,850 | 881c2, 893c |
 | D 883 | 2 | 1,400 | 881, 882 |
@@ -425,9 +426,9 @@ on 1 January 2027; no part is over 1,000. Which row shows which goal is the tabl
 | L 891 | 10 | 6,920 | 880; milestone 11; row 653, parts B and E |
 | M 892 | 4 | 1,700 | 883a, 891e; 892a also the owner's word on G8 |
 | N 893 | 3 | 2,100 | 880; milestone 11; part c: 881a |
-| O 894 | 6 | 4,190 | 886c; parts a1, a2 and a3 only 886b; the try of gVisor in a1 the owner's word |
-| P 895 | 5 | 1,550 | 894d, the owner's choices 1 to 6 and question 8 (nginx, certbot, Docker); parts b and d: 888; part d: the seventh choice |
-| **all** | **64** | **38,300** | |
+| O 894 | 6 | 4,330 | 886c; parts a1, a2 and a3 only 886b |
+| P 895 | 5 | 1,550 | 894d and the owner's choices 1 to 6; parts b and d: 888; part d: the seventh choice |
+| **all** | **64** | **38,500** | |
 
 ## 4. Risks
 
@@ -439,7 +440,10 @@ on 1 January 2027; no part is over 1,000. Which row shows which goal is the tabl
 - **The service is attacked.** It runs a compiler on text from strangers. The walls of 2.8 assume
   that every one before the last one falls. What is left to lose is one sandbox, thrown away. If
   row O's review finds a way out of the sandbox that cannot be closed, the service is not opened,
-  and the owner decides again about question 4.
+  and the owner decides again about question 4. *The review is an agent's alone*, by the owner's
+  choice, so nobody with experience of attacks has looked; `VARKA-894.md` 5.5 says what stays
+  unproven. And Docker comes from the part of Ubuntu's archive where no security updates are
+  promised (`VARKA-895.md` 3.2).
 - **The service costs money for as long as it runs**, after the milestone too. The price is fixed,
   and the switch is one line. If nobody uses it for three months, the owner is asked whether to
   stop it.
@@ -447,8 +451,9 @@ on 1 January 2027; no part is over 1,000. Which row shows which goal is the tabl
   then certificates and mail. The machine installs its updates by itself and goes off if they stop
   (`VARKA-895.md` 3.2). The owner names the person before row P (2.8), and without one it is not
   opened.
-- **The interpreter of the IR is new code to keep.** If row K costs too much, the page shows the
-  lanes of recorded rows, and G6 loses the reader's own values.
+- **The interpreter of the IR is new code to keep.** It is built if the set uses 35 kinds of nodes
+  or fewer. Else, or if row K costs too much, the page shows the lanes of recorded rows, and G6
+  loses the reader's own values.
 - **G2 may be out of reach** where C2 loses positions (2.3). Row A says so before anything is built
   on it.
 - **A spec that nobody checks is worse than none**, because it is believed. A rule without a check
@@ -489,24 +494,33 @@ left as they were written.
    and no source of truth.
    **Answer (1 January 2027): (a).** The code is wrong, unless vanilla Spark's answer sides with it.
 
-### 5.1 Questions from the task plans, still open
+### 5.1 Questions from the task plans
 
-Asked on 1 January 2027; each plan assumes the recommended answer until the owner gives one.
+Asked on 1 January 2027.
+
+**Answered by the owner on 1 January 2027.** The answer also stands under each question in its plan.
+
+| question | where | answer |
+| :--- | :--- | :--- |
+| May CI install the package `markdown`? | 881, 10 | **yes**, against the recommendation: one version, named with its digest; the pages' rules are checked by test |
+| May the book load fonts from Google? | 880, 10.2 | no: the fonts of the posts, Literata, Source Sans 3 and JetBrains Mono, **kept on our own site** |
+| May a row of the deep set stay under G2's number? | 882, 10 | yes, each with a written reason |
+| May a listing be marked old, in place of a new capture at once? | 883, 10 | yes, and none in a release |
+| Is the interpreter worth its keep? | 890, 10 | built if the set uses 35 kinds of nodes or fewer |
+| May G8 say "seen to fail" in two ways? | 892, 10.1 | yes: a planted fault counts for a rule that already holds |
+| Does every later change go spec first? | 892, 10.2 | only one that adds or changes a promise |
+| May the lead cut the fonts to the letters we need with `fonttools`? | 880, 10.3 | yes; the cut Source Sans 3 is renamed, as its licence asks |
+| Is a plain container enough? | 894, 10.1 | no: gVisor, tried first in 894a1 |
+| Where does gVisor's `runsc` come from? | 894, 10.3 | gVisor's own source, pinned to a release and raised each week |
+| Who reviews the security? | 894, 10.2 | **a fresh agent only, no person**, against the recommendation |
+| May the machine run nginx, certbot and Docker? | 895, 10.8 | yes, **all three from Ubuntu's own archive**, against the recommendation |
+
+**Still open.** Each plan assumes the recommended answer until the owner gives one.
 
 | question | where | needed before | recommended |
 | :--- | :--- | :--- | :--- |
 | Which drawing style has the book? | 880, 10.1 | 880c goes on | straight lines, seen on a sheet with two candidates |
-| May the book load fonts from Google? | 880, 10.2 | 880c | no, the reader's own fonts |
-| May CI install the package `markdown`? | 881, 10 | 881c1 | no, our own 60 lines |
-| May a row of the deep set stay under G2's number? | 882, 10 | 882c | yes, each with its reason |
-| May a listing be marked old, in place of a new capture at once? | 883, 10 | 883a | yes, but none in a release |
 | Which of two maps? | 884, 3.2 | 884a goes on | none yet: seen on a sheet |
-| Is the interpreter worth its keep? | 890, 10 | 890b | build it, if the set needs 35 kinds of nodes or fewer |
-| May G8 say "seen to fail" in two ways? | 892, 10.1 | 892a | yes: a rule that already holds gets a planted fault |
-| Does every later change go spec first? | 892, 10.2 | 892d closes | only one that adds or changes a promise |
 | Who are the three readers? | 887, 10.1 | a month before 887b | three people whom the owner knows from Spark |
 | Whose key pays for the questions to a model, and up to what? | 887, 10.2 | 887b | a new key for this alone, with a limit, deleted when 888b has used it |
-| Is a plain container enough? | 894, 10.1 | 894a1 | no: one more wall, gVisor, if the owner agrees to it |
-| Who reviews the security? | 894, 10.2 | 894d, 895a1 | a fresh agent, then a person |
 | The seven choices of 2.8 | 895, 10 | 895a1; the last, the day, 895d | there, one by one |
-| May the machine run nginx, certbot and Docker, each from where it is kept up to date? | 895, 10.8 | 895a1 | yes: Ubuntu's nginx, certbot's snap, Docker's own source |

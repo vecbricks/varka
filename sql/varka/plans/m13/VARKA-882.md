@@ -306,6 +306,8 @@ Not started.
 
 **May a row of the deep set stay under G2's number, with a written reason?** (a) *Yes, each named
 with its share in section 9 and on its page.* One kernel that C2 mixes up does not hold up the
-book, and nobody is misled. But G2 is then met with exceptions. Recommended, and assumed here; the
-lead is asked when there are more than three. (b) No: the row leaves the set, or the number is
-lowered for all. G2 stays one plain sentence, but the hardest kernels are the ones that go.
+book, and nobody is misled. But G2 is then met with exceptions. Recommended; the lead is asked when
+there are more than three. (b) No: the row leaves the set, or the number is lowered for all. G2
+stays one plain sentence, but the hardest kernels are the ones that go.
+
+**Answer (1 January 2027): (a).** Each such row has its written reason.
