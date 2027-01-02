@@ -153,8 +153,8 @@ public final class VarkaMaskFromWordSuite {
 
   /**
    * The calls of {@code fromLong} and of the construction in every coverage row's kernel under
-   * {@code options}, as {@code row - method}. A shape the options refuse a plan for, or make the
-   * emitter decline, has no kernel to scan.
+   * {@code options}, as {@code row - method}. A shape over the emitter's budgets under the
+   * options, or that they refuse a plan for or make the emitter decline, has no kernel to scan.
    */
   private static Scan scan(VarkaEmitOptions options) {
     int kernels = 0;
@@ -163,7 +163,9 @@ public final class VarkaMaskFromWordSuite {
     var constructions = new ArrayList<String>();
     for (var s : shapes()) {
       var roots = CollectionConverters.asJava(s.roots());
-      if (VarkaKernelPlan.of(roots, options).refusal().isPresent()) {
+      // The compiler asks this before it emits. Two long lanes lower the chain depth's cap, so
+      // some of these shapes, which are a 256-bit host's, are then over it.
+      if (!VarkaLoopEmitter.fitsBudgets(roots, s.numInputs(), options)) {
         continue;
       }
       byte[] bytes;

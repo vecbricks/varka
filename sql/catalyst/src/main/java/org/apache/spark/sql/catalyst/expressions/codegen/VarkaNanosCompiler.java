@@ -19,6 +19,7 @@ package org.apache.spark.sql.catalyst.expressions.codegen;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 
 import javax.annotation.Nullable;
@@ -439,7 +440,7 @@ final class VarkaNanosCompiler {
           FromUTCTimestamp _, ToUTCTimestamp _, ConvertTimezone _, TimeBucket _
           when twin(e) != null -> {
         sink.used(VarkaFamily.NANOS);
-        Twin twin = twin(e);
+        Twin twin = Objects.requireNonNull(twin(e));
         yield first ? VarkaNodeCompiler.compileNode(twin.micros(), inputs, literals, sink)
             : nanosOfTwin(twin, inputs, literals, sink);
       }

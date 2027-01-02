@@ -3335,7 +3335,7 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
         + "whose low 64 bits are Spark's answer past a long too"),
       Row("CAST(d16s9 AS TIMESTAMP)", "past six digits of scale the quotient by 10^3, truncated"),
       Row("CAST(d20 AS TIMESTAMP)", "the low word alone times 10^4, for a decimal of up to 34 "
-        + "digits; Spark's two paths differ past that"),
+        + "digits; a wider one declines"),
       Row("CAST(d19s8 AS TIMESTAMP)", "the low word of the two words' quotient by 10^2, "
         + "truncated; past the chain cap where a long vector has two lanes"),
       Row("CAST(ts AS DECIMAL(20, 2))", "the microseconds rounded half up by four digits, as a "
@@ -3394,12 +3394,6 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
           s"time_to_millis(t2) BETWEEN 0 AND ${dayOf(NANOS_PER_MILLIS)}")),
       Row("time_from_micros(time_to_micros(t))", "the same guard over the microsecond count",
         domain = Some(s"time_to_micros(t) BETWEEN 0 AND ${dayOf(NANOS_PER_MICROS)}")),
-      Row("time_from_seconds(x)", "the seconds times 10^9 in the double lane, one guard on the " +
-        "product for Spark's three raises, then D2L; declined at an unknown level",
-        domain = Some("x >= 0.0D AND x < 86400.0D")),
-      Row("time_from_seconds(f)", "the float widened exactly, then the same; declined at an " +
-        "unknown level",
-        domain = Some("f >= 0.0F AND f < 86400.0F")),
       Row("time_from_millis(l)", "a bigint column as the count, under the same guard",
         domain = Some(s"l BETWEEN 0 AND ${dayOf(NANOS_PER_MILLIS)}")),
       Row("time_from_micros(l)", "the microsecond form over a bigint column",

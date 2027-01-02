@@ -27,6 +27,7 @@ Data Types
 
     ArrayType
     BinaryType
+    UuidType
     BooleanType
     ByteType
     DataType
@@ -50,7 +51,9 @@ Data Types
     VarcharType
     StructField
     StructType
+    SqlObjectType
     VariantType
+    VectorDataType
     TimestampType
     TimestampNTZType
     TimestampNTZNanosType
