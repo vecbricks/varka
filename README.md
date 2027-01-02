@@ -70,12 +70,14 @@ the chains Varka loses and how to run them yourself are in
   20 million 25.7 times.
 * **Data that is not cached in Arrow's format.** Varka reads Arrow data. Reading Parquet files
   directly is the theme of milestone 12.
-* **Very cheap work whose rows go back to Spark.** Handing a row over costs about 25 ns. A light
+* **Very cheap work whose rows go back to Spark.** Handing rows over takes time of its own. A light
   filter under an operator that Spark runs can end up slower than in Spark alone.
 * **Going from local time to UTC over many years.** Casts to `TIMESTAMP` over ten years in no order, and
   adding up to 1,000 days to a timestamp, gained only 1.1 to 1.2 times when last measured.
-* **Older processors.** The widest gains need AVX-512. Some timestamp functions stay in Spark's code
-  on machines with shorter vectors.
+* **Shorter vectors.** The widest gains need AVX-512. On Intel and AMD machines limited to 128-bit
+  vectors, some timestamp functions stay in Spark's code, and some other expressions over 64-bit
+  values are slower than in Spark. [`never-slower.tsv`](sql/varka/ci/never-slower.tsv) lists the
+  ones we know; making them faster is part of milestone 10.
 
 ## Quick start
 
@@ -115,17 +117,17 @@ computes, out of those that could run in vector code for that type:
 | :--- | ---: | :--- | ---: |
 | `DATE` | 57 of 66 | `TINYINT` | 70 of 81 |
 | `TIME` | 48 of 52 | `SMALLINT` | 70 of 81 |
-| `TIMESTAMP` | 73 of 76 | `INT` | 89 of 100 |
+| `TIMESTAMP` | 74 of 76 | `INT` | 95 of 100 |
 | `TIMESTAMP_NTZ` | 63 of 63 | `BIGINT` | 74 of 91 |
 | `TIMESTAMP` with nanoseconds | 62 of 65 | `FLOAT` | 51 of 65 |
 | `TIMESTAMP_NTZ` with nanoseconds | 63 of 66 | `DOUBLE` | 87 of 101 |
-| year-month interval | 53 of 54 | `DECIMAL` | 30 of 72 |
+| year-month interval | 53 of 54 | `DECIMAL` | 36 of 72 |
 | day-time interval | 51 of 56 | `BOOLEAN` | 32 of 40 |
 
 Spark itself keeps two of these types switched off: `TIME` needs `spark.sql.timeType.enabled=true`, and
 the timestamps with nanoseconds, a preview in Spark, need `spark.sql.timestampNanosTypes.enabled=true`.
 
-Together that is **973 of 1,129** pairs of a function and a type. Strings, arrays, maps and structs
+Together that is **986 of 1,129** pairs of a function and a type. Strings, arrays, maps and structs
 are not covered, and of the aggregates only a plain `COUNT(*)` over a filter is. To look up one
 function, see the [support table](docs/sql-varka.md#expression-coverage), which is generated from the
 compiler. The counts come from the census in `sql/varka/plans/m9/census.tsv`, and
@@ -191,8 +193,9 @@ each method found, what it costs and where it stops.
 
 ## Roadmap
 
-Work goes in milestones. **Milestone 9 is in progress.** The later ones are planned, and each starts
-when the one before it is finished:
+Work goes in milestones. **Milestone 9 is nearly finished:** what it set out to build is almost all in
+`master`, and is now being measured and recorded. The later ones are planned, and each starts when the
+one before it is finished:
 
 | | Milestone | What you get |
 | ---: | :--- | :--- |
@@ -201,7 +204,9 @@ when the one before it is finished:
 | 11 | A compiler that compares its choices ([plan](sql/varka/plans/m11/PLAN.md)) | An e-graph holds all the equal forms of an expression, and measured costs choose the fastest for the machine |
 | 12 | Parquet in and out, and a Spark to download ([plan](sql/varka/plans/m12/PLAN.md)) | Queries that stay in vector code from a Parquet file to the answer, and a ready build, so that nobody has to compile Spark |
 | 13 | Varka that anyone can understand ([plan](sql/varka/plans/m13/PLAN.md)) | An interactive book with a playground, from the overview down to the machine instructions |
-| 14 | Dates and numbers from text | Casts from strings, related functions, and formatting dates as text. The plan is being written. |
+| 14 | Dates and numbers from text ([plan](sql/varka/plans/m14/PLAN.md)) | Casts from strings, related functions, and formatting dates as text |
+| 15 | Ordinary loops where vectors do not help ([scope](sql/varka/plans/m15/SCOPE.md)) | Work that goes back to Spark today is done inside Varka's loop, one value at a time |
+| 16 | Code for single rows ([scope](sql/varka/plans/m16/SCOPE.md)) | Varka writes the code that reads and writes Spark's rows, in place of the compiler Spark uses for it |
 
 Finished, all in 2026:
 
