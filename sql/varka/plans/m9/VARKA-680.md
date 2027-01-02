@@ -98,10 +98,10 @@ like coverage rows, family `composition`. It starts with `(d < d2) AND (l < l2)`
 
 A composition of form `columns` is a whole list of entries, `AS v1`, `AS v2` and on. Five stand there
 since 1 January 2027, because every other row computes one column: a plain column, `d` or the decimal
-`d9s4`, beside one computed, and two beside two. Such a projection cannot use row 871's block
-writer and merges its rows one at a time (`VarkaColumnarToRowExec.mergeProjection`). The INT and date
-ones have a twin with every entry computed, whose rows the writer does write; the difference is the
-merge's cost. They cost at most about 1.5 minutes a shard, by the 11.6 s a row that the
+`d9s4`, beside one computed, and two beside two. Such a projection merged its rows one at a time
+(`VarkaColumnarToRowExec.mergeProjection`) until row 914 gave row 871's block writer the plain
+columns too. The INT and date ones have a twin with every entry computed; the difference was the
+merge's cost, and is now the plain column's. They cost at most about 1.5 minutes a shard, by the 11.6 s a row that the
 longest JVM took (section 9), at both widths and with all repeats.
 
 ### 3.3 The verdict

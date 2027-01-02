@@ -25,14 +25,14 @@ import org.apache.spark.internal.Logging
 import org.apache.spark.rdd.RDD
 import org.apache.spark.sql.catalyst.InternalRow
 import org.apache.spark.sql.catalyst.expressions.{Attribute, AttributeReference, JoinedRow, NamedExpression, SortOrder, UnsafeProjection}
-import org.apache.spark.sql.catalyst.expressions.codegen.VarkaExpressionCompiler
+import org.apache.spark.sql.catalyst.expressions.codegen.{VarkaExpressionCompiler, VarkaOutputSpec}
 import org.apache.spark.sql.catalyst.expressions.codegen.VarkaOutputSpec.{ForwardedOutput,
   FusedOutput, KernelOutput, ResidualOutput}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.{VarkaEmitOptions, VarkaErrors}
 import org.apache.spark.sql.execution.metric.{SQLMetric, SQLMetrics}
 import org.apache.spark.sql.execution.varka.VarkaKernelRunner
 import org.apache.spark.sql.internal.SQLConf
-import org.apache.spark.sql.vectorized.ColumnarBatch
+import org.apache.spark.sql.vectorized.{ColumnarBatch, ColumnVector}
 import org.apache.spark.util.Utils
 
 /**
@@ -61,8 +61,9 @@ private[sql] trait VarkaFusedTransition extends ColumnarToRowTransition {
  * `DateDayVector` (or, for a day-offset column an `IntVector`), and the
  * projection is Varka-eligible (at least one entry compiles),
  * [[VarkaKernelEvaluator]] runs the fused kernel into freshly allocated Arrow
- * vectors. An all-fused projection writes that batch's rows a block at a time (see
- * `blockWriter`); a mixed one merges at the row instead - forwarded and residual entries are read
+ * vectors. Where every entry is a kernel's column or a plain column of the input, in vectors of
+ * fixed width, the rows are written a block at a time (see `blockWriter`). Any other projection
+ * merges at the row instead - forwarded and residual entries are read
  * and evaluated during the same per-row pass that produces the output row, because
  * materialising them into vectors just to read them back measured slower than Janino (see
  * `mergeProjection` below). The kernel batch is released as
@@ -317,8 +318,8 @@ private[sql] class VarkaColumnarToRowEvaluatorFactory(
     // than a view of the batch, so it also outlives the release of the kernel result batch it
     // came from.
     // All three projections are lazy: a task compiles only the ones its
-    // batches actually take - `toRow` on the all-fused kernel path, `mergeProjection` on the
-    // mixed kernel path, `fallbackProjection` on the fallback path.
+    // batches actually take - `toRow` and `mergeProjection` on the kernel path where the block
+    // writer cannot serve, `fallbackProjection` on the fallback path.
     private lazy val inputRows = new VarkaInputRows(projectList, childOutput)
     private lazy val fallbackProjection = UnsafeProjection.create(projectList, inputRows.attributes)
     private lazy val toRow = {
@@ -326,15 +327,47 @@ private[sql] class VarkaColumnarToRowEvaluatorFactory(
       UnsafeProjection.create(outputAttrs, outputAttrs)
     }
 
-    // Writes the rows of an all-fused batch in place of `toRow`, and hands them out uncopied too;
-    // null where a type has no loop there, and only then does `toRow` run.
-    private lazy val blockWriter: VarkaBlockRowWriter =
-      VarkaBlockRowWriter.of(projectList.map(_.dataType).toArray, blockBytes)
-
     private val kernels = new VarkaKernelEvaluator(
       projectList, childOutput, offHeapColumnVectorEnabled, "ProjectToRow",
       classDumpDirectory, varkaMetrics, sessionEmit, warmupEnabled, readsArrowCache,
       sessionTimeZone)
+
+    // Writes the rows in place of `toRow` and `mergeProjection`, and hands them out uncopied too;
+    // null where a type has no loop there or an entry is evaluated at the row.
+    private lazy val blockWriter: VarkaBlockRowWriter =
+      if (outputSpecs.contains(VarkaOutputSpec.RESIDUAL)) {
+        null
+      } else {
+        VarkaBlockRowWriter.of(projectList.map(_.dataType).toArray, blockBytes)
+      }
+
+    // Where each entry's values are; empty if no kernel was compiled, and then none has run.
+    private lazy val outputSpecs: Array[VarkaOutputSpec] =
+      kernels.partialPlan.toScala.toSeq.flatMap(_.specs.asScala).toArray
+
+    /**
+     * The column of each entry for the block writer, a kernel's out of `fused` or a plain one out
+     * of `input`, or null where the rows of this batch are not the writer's. A plain column is
+     * asked about batch by batch, since the check that admits a batch to the kernels looks only
+     * at the columns they read.
+     */
+    private def blockColumns(input: ColumnarBatch, fused: ColumnarBatch): Array[ColumnVector] = {
+      if (blockWriter == null) return null
+      val partial = kernels.partialPlan.get
+      val columns = new Array[ColumnVector](outputSpecs.length)
+      var f = 0
+      while (f < columns.length) {
+        outputSpecs(f) match {
+          case plain: ForwardedOutput =>
+            columns(f) = input.column(plain.childOrdinal)
+            if (!blockWriter.reads(f, columns(f), input.numRows())) return null
+          case computed =>
+            columns(f) = fused.column(partial.columnIndex(computed).getAsInt)
+        }
+        f += 1
+      }
+      columns
+    }
 
     // Merge-at-row (see 2.3): for a projection with forwarded or residual entries the
     // kernels produce only the fused columns, and this projection - over the input row joined
@@ -343,8 +376,9 @@ private[sql] class VarkaColumnarToRowEvaluatorFactory(
     // The alternative (assembling a full output batch and reading it back) materialises the
     // residual columns into vectors for nothing; the head-to-head in `VARKA-12.md` 5
     // measured it at 0.5x-0.7x Janino end to end, which this shape recovers.
-    // None when every entry fuses in one kernel, each at its own position: the fused batch is then
-    // the output, column for column.
+    // Forwarded entries come this way only where the block writer has no loop for some entry's
+    // type or cannot read a plain column's vector. None when every entry fuses in one kernel, each
+    // at its own position: the fused batch is then the output, column for column.
     private lazy val mergeProjection: Option[UnsafeProjection] =
       kernels.partialPlan.toScala.flatMap { partial =>
         // Every entry the one kernel's, each at its own position: the fused batch is the output,
@@ -391,8 +425,9 @@ private[sql] class VarkaColumnarToRowEvaluatorFactory(
      * released when its last row is written; the kernel evaluator's task-completion listener
      * closes it if the task stops reading early. A thread can outlive the task and read on. What
      * reads by address, the kernels in `serveBatch` and the block writer, is waited for by the
-     * end of the task. After it the rest of a kernel batch is an error, and a new batch takes the
-     * row path, no safer than Spark's.
+     * end of the task, before the scan frees the plain columns the writer reads too. After it the
+     * rest of a kernel batch is an error, and a new batch takes the row path, no safer than
+     * Spark's.
      */
     private final class Rows(inputs: Iterator[ColumnarBatch]) extends Iterator[InternalRow] {
       // The batch in hand: its rows, how many of them are written, the kernel's batch (null on the
@@ -473,21 +508,23 @@ private[sql] class VarkaColumnarToRowEvaluatorFactory(
         // stay until the task ended, and so would each later one, since a lazy val that throws runs
         // its initialiser again. `serveBatch` counts the failure and takes the row path.
         try {
-          nextRow = mergeProjection match {
-            case Some(merge) =>
-              val inputRows = kernels.inputRows(input)
-              val fusedRows = batch.rowIterator()
-              val joined = new JoinedRow
-              () => merge(joined(inputRows.next(), fusedRows.next()))
-            case None if blockWriter != null =>
-              // Every entry fused at its own position: the fused batch is the whole output.
-              writer = blockWriter
-              writer.begin(batch)
-              null
-            case None =>
-              val copy = toRow
-              val fusedRows = batch.rowIterator()
-              () => copy(fusedRows.next())
+          val columns = blockColumns(input, batch)
+          nextRow = if (columns != null) {
+            writer = blockWriter
+            writer.begin(columns, input.numRows())
+            null
+          } else {
+            mergeProjection match {
+              case Some(merge) =>
+                val inputRows = kernels.inputRows(input)
+                val fusedRows = batch.rowIterator()
+                val joined = new JoinedRow
+                () => merge(joined(inputRows.next(), fusedRows.next()))
+              case None =>
+                val copy = toRow
+                val fusedRows = batch.rowIterator()
+                () => copy(fusedRows.next())
+            }
           }
         } catch {
           case e: Throwable =>

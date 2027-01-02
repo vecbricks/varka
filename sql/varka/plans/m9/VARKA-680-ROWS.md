@@ -150,7 +150,8 @@ more that B gets from the same shapes.
   hashed by bytes, so each of these matters.
 - `CR` returns one iterator that holds the batch, the block and the position, in place of the five.
   It releases a batch when its last row has been *written*; the task listener still closes the rest.
-  The mixed projection and the fallback keep their projections and use the same flat iterator.
+  The mixed projection and the fallback keep their projections and use the same flat iterator
+  (since row 914, section 11, a mixed projection only where an entry is evaluated at the row).
 - **A row lives until the next `next()`**, as today; a consumer that keeps one copies it. So only
   `next()` fills the block, never `hasNext()`, which a consumer may call while it reads the last
   row.
@@ -236,6 +237,7 @@ Part R1 is row 871; parts R2 and R3 are row 872. This file is the plan of both.
    fail on a new loser meanwhile (`VARKA-680.md` 3.3). They have one cause and need one row.
 2. R3's arms, whose losses R2's row owns, and a run of the gate. Then R1 and the gate's run again.
 3. R2, only after that run, since prediction 3 may drop it. Each part is one pull request.
+4. Row 914, the writer for plain columns (section 11), which a later run of the gate asked for.
 
 ## 9. Outcome
 
@@ -258,3 +260,47 @@ stay fused and listed, an exception to G7 until the writer is in (2), and the ga
    lines to be removed, and the count of losers changed by 8 between two runs. **Decided: (a).**
 3. **Does the gate also judge `max`?** (a) Yes, R3; (b) no, a row consumer stays `count`.
    *Recommended: (a)*, though more rows fail until R1 is in. **Decided: (a).**
+
+## 11. Row 914: the writer for a projection with plain columns
+
+`SELECT d, date_add(d, 3)` has a plain column beside a computed one. R1 left it on the merge: for
+each row a joined view of the input and of the kernel's batch, copied by `UnsafeProjection`.
+
+**The admission check.** The gate's run 53216909286 on 2 January 2027, EPYC 7763 at 256 bits, on
+a tree with R1. A ratio is the row path's time over Varka's, a median of three JVMs; under 1 is
+slower.
+
+| projection | `count` | `max` |
+|---|---:|---:|
+| `d`, `date_add(d, 3)` | 0.744 | 0.427 |
+| its twin, `date_sub(d, 3)`, `date_add(d, 3)` | 2.161 | 1.183 |
+| `d`, `i`, `date_add(d, 3)`, `i + 1` | 0.704 | 0.482 |
+| `d9s4`, `date_add(d, 3)` | 1.146 | 0.747 |
+
+The rule was written before the run: build it if a mixed projection is slow by the gate under a
+consumer where its all-computed twin is not. The first pair says so under both consumers. The
+four-column twin was not read by that run.
+
+**What is built.** The writer takes a column for each field. It is a kernel's column, by its number
+among all kernels' columns, or the input's own vector. So several kernels' columns, which are not in
+the projection's order, need no merge either; no run has timed those.
+
+- **Which plain column.** Nothing else checks one that no kernel reads. Each batch asks whether it
+  is an Arrow vector of the class a kernel writes the type to, with room for the batch's rows, and
+  for a decimal of 128 bits at the type's scale. If not, that batch takes the merge, and still counts as served.
+- **Its memory.** The scan owns the vector and frees it at the end of the task, which waits for
+  `VarkaBatchLedger.whileOpen`; the writer fills blocks only inside it. The next input batch is
+  asked for only once the last row of this one is written.
+- **What keeps the merge.** An entry evaluated at the row, a string, a nanosecond timestamp.
+
+**Predictions, registered before the run.** On the EPYC 7763 at 256 bits:
+
+1. No mixed composition is slow under `count`, and each ratio there is over 1.3.
+2. Under `max` each ratio rises by half or more. Whether all three pass is open: the twin itself
+   passes at only 1.183, with a band of 0.104, and the row path does less work for a plain column.
+3. A projection with no plain column is as fast as before, within the gate's band.
+
+If 2 leaves a loss, part R2 should take these projections too: `VarkaProjectExec` forwards a plain
+column without a copy.
+
+*Outcome, 2 January 2027: written, not measured, and not compiled on the laptop.*
