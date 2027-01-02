@@ -7518,7 +7518,8 @@ operators, or by every query over a cached table.
 
 The cost holds the sort, the moving of every other column, and putting the rows back where their
 order may be seen. An idea whose `uses` is above 10 for a cached table, or above 1 inside one query,
-is declined with its number.
+is declined with its number. **Uses inside one fused chain may share the cost of one ordering** (the
+owner's decision of 1 January 2027): the gain of a chain is the sum of the gains of its uses.
 
 **The experiments**, each a benchmark on GitHub's runners with committed results
 (`SPIKE_ROW_ORDER.md` has the predictions, and what each of the four needs):

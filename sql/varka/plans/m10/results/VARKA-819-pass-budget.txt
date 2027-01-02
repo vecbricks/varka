@@ -1,9 +1,10 @@
-VARKA-819 admission check: which rows the check of 3.6 passes through, old rule against new.
+VARKA-819 admission check: which rows two rules that were not kept pass through.
 
 Method: python3 on 1 January 2027, seeded, a dry run with no clock and no hash table. 20 million
-rows a line. "old": at 100,000 rows and at each growth of the slots, pass the rest if rows <
-groups * ratio. "new": the rule of 3.6, with the estimate of the keys and a budget. "looks" counts
-the checks. The output, then the program; its arguments are the two first columns.
+rows a line. "old": at 100,000 rows and at each growth of the slots, pass the rest if rows < groups
+* ratio. "new": the rule tried after it and withdrawn (VARKA-819.md 2 item 7), an estimate of the
+keys and a budget. It is not the rule of 3.6. "looks" counts the checks. The output, then the
+program; its arguments are the two first columns.
 
 distinct   20000000 keys  ratio 1.4  old  passed 19.90 M  partial rows 100.0%  looks 1
 distinct   20000000 keys  ratio 1.4  new  passed 18.00 M  partial rows 100.0%  looks 20

@@ -15,7 +15,8 @@ one order serves many uses: a chain of operators, or every query over a cached t
 
 The cost is the sort, the moving of every other column, and putting the rows back where their order
 may be seen. An idea whose `uses` is above **10 for a cached table**, or above **1 inside one
-query**, is declined with its number.
+query**, is declined with its number. Uses inside one fused chain may share the cost of one
+ordering: there the gain is that of all of them together (the owner's decision of 1 January 2027).
 
 **Two orders, not one.** A sort inside a query orders the rows of one batch. A table ordered as it
 is cached is in order from its first row to its last. They differ in what they give:
@@ -270,15 +271,12 @@ EPYC / the Xeon / the N2:
 
 The second line has no putting back, and is a lower bound (3.2).
 
-**A chain is counted in two ways here.** As the rule is written, each use inside a query has to pay
-for the order alone, so a chain whose uses each gain less is declined. Section 4 counts otherwise:
-five uses of one order pay for it together from 4.25 / 3.25 / 3.68 ns each with the full order, and
-from 1.15 / 1.31 / 1.30 with the buckets. Which one holds for a chain is the owner's to say, and is
-best said before experiment 2 is read.
-
-*1 January 2027:* the owner has said it: uses in one fused chain may share the cost of one ordering.
-What the grouping of milestone 10 takes from this is in `READING_GROUPING.md` 2.1. The readings of
-experiment 2 are still to come.
+**How a chain is counted** (the owner's decision of 1 January 2027): uses inside one fused chain may
+share the cost of one ordering. So the gains of a chain's uses are added up, and the chain is kept
+if the sum is at least what one order costs. Five uses pay for it together from 4.25 / 3.25 / 3.68
+ns each with the full order, and from 1.15 / 1.31 / 1.30 with the buckets. Uses outside one chain do
+not share, and each pays for an order alone. What the grouping of milestone 10 takes from this is in
+`READING_GROUPING.md` 2.1. The readings of experiment 2 are still to come.
 
 **Beside the gains that 3.1 predicts,** which is a prediction against a reading and not yet the
 rule's answer: for a batch in order with Varka on they are 5 ns at the most. With one use that pays
@@ -349,9 +347,10 @@ Not run.
 
 **How to fill the last two.** *Uses in a query*: the cheapest order of 2.2 that gives the gain, plus
 the columns moved, plus one put back, over the gain of "each batch" with Varka on. Take the split
-into buckets only for a use that needs no full order. *Uses for a cache*: the same without the
-putting back, over the gain of "the table". Its cost is only a lower bound, since a sort of
-2,000,000 rows costs more a row than that of a batch: experiment 3 gives the real one.
+into buckets only for a use that needs no full order. For a chain, add up the gains of its uses
+first. *Uses for a cache*: the same without the putting back, over the gain of "the table". Its cost
+is only a lower bound, since a sort of 2,000,000 rows costs more a row than that of a batch:
+experiment 3 gives the real one.
 
 ## 4. Experiments 3 and 4, not built
 

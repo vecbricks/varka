@@ -298,11 +298,11 @@ by `batch.oneGroup()`.
 ### 3.9 Buffers kept several times
 
 Neighbouring rows of one group make each addition wait for the last one's store. `PLAN.md` 2.6 has
-the buffers whose order is free kept in a few copies at 64 groups or fewer. It is built as four
-copies of the state for one batch, on the heap:
+the buffers whose order is free kept in a few copies at 64 groups or fewer. It is built as `c`
+copies of the state for one batch, on the heap, where `c` is 2 or 4 and section 6 chooses:
 
-- `CG/varka/ReplicatedSumOps`: row `i` adds to `scratch[(g << 2) | (i & 3)]`, a `long[]` of
-  `groups * 4`, zeroed before. After the loop the four are added into the buffers.
+- `CG/varka/ReplicatedSumOps`: row `i` adds to `scratch[g * c + (i & (c - 1))]`, a `long[]` of
+  `groups * c`, zeroed before. After the loop the `c` copies are added into the buffers.
 - **Which groups got a value:** the loop also stores 1 in `seen[g]`, a `byte[]` of `groups`, zeroed
   before. A total of 0 cannot tell "no value" from values that add up to 0. Only a group that was
   seen is merged: its null byte is cleared where null means "no value yet" (an integer sum with no
@@ -312,12 +312,12 @@ copies of the state for one batch, on the heap:
 - **For:** `count`; the integer sums, after their bound; decimal sums with an argument of up to 18
   digits, in chunks of 817's `CHUNK[p]` rows. **Not for** floats, the averages of integers (their
   buffer is a `DOUBLE`), wider decimals, `min` and `max`.
-- Four and not the lane count: the loop is scalar, as the Vector API has no scatter to off-heap
-  memory and no lane form of a histogram, and four chains hide a latency of about four cycles. **Two
-  copies** may do: for a count, BIPie's two arrays removed the whole loss (1.65 to 1.8 cycles a row
-  at every number of groups, against 5.4 at one and 2.9 at two; i7-6700, AVX2, read from a plot;
-  `READING_GROUPING.md` 6). So the copies are a parameter of the loop, 2 or 4, and section 6
-  chooses.
+- At most four, and not the lane count: the loop is scalar, as the Vector API has no scatter to
+  off-heap memory and no lane form of a histogram, and four chains hide a latency of about four
+  cycles. **Two copies** may do: for a count, BIPie's two arrays removed the whole loss (1.65 to 1.8
+  cycles a row at every number of groups, against 5.4 at one and 2.9 at two; i7-6700, AVX2, read
+  from a plot; `READING_GROUPING.md` 6). So the copies are a parameter of the loop, 2 or 4, and
+  section 6 chooses.
 - `VarkaKeyedGroups.REPLICATED_GROUPS` is the most groups it is used for; 0 turns it off. Its value
   is set by section 6's rule. `setReplicatedGroupsForTesting(int)` chooses a form in a benchmark or
   a test.
@@ -511,9 +511,9 @@ same shape.
 | arm | part | what it asks | dropped if |
 | :--- | :--- | :--- | :--- |
 | two copies | E | is a smaller scratch enough | the rule above picks four |
-| four copies | E | is 64 groups reached | the rule gives 0 |
+| four copies | E | is 64 groups reached | the number of copies above is two, or the rule gives 0 |
 | sums of a row, scalar | F | does one loop beat one a function | unless, for at least one of the sets of two, four and eight, it is at most 0.95 at every number of groups from 2 to 16 on the 7763 |
-| the spare record | F | does no branch beat the bitmap's walk | over 0.95 at 90 and 98% kept; or over 1.05 at 50%, unless a share chooses between the two |
+| the spare record | F | does no branch beat the bitmap's walk | over 0.95 at 90 or at 98% kept, or over 1.05 at 50% |
 | sums of a row, lanes | G | do lanes beat the scalar row loop | over 0.95 of part F's loop at eight sums, or no 512-bit CPU is drawn in six dispatches |
 | a register a group | G | do lanes beat the copies | unless, for `count(*)` or for `sum(BIGINT)`, it is at most 0.95 of the copies at every number of groups from 2 to 8 |
 

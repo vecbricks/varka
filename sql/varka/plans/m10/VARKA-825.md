@@ -282,7 +282,7 @@ builder may not dispatch; then the builder ends with the commands.
 **Branch:** `varka-825c-post` from `master` after 825a, 825b merged
 **Size:** about 1,100 counted lines: 220 of text and five scripts. The post, its figures and this
 plan's outcome are one pull request over the cap, by the owner's decision of 9 November 2026
-(`m8/VARKA-355.md` 1). **Who:** a strong model drafts it (`m10/PLAN.md` 4), not the builder of A
+(`m8/VARKA-355.md` 1). **Who:** a Claude Opus agent (`m10/PLAN.md` 4), not the builder of A
 and B.
 
 1. Read `m8/POST_HAVERSINE.md` for the form and `m8/VARKA-355.md` 1 for the rules. Choose the

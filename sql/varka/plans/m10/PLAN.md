@@ -40,8 +40,9 @@ took 606 ms in Spark, 736 ms with the filter alone fused, and 60 ms once the cou
    and nothing is downloaded. The post says "derived from TPC-H" and claims no TPC result.
 8. **No side tracks**: neither the two-kernel proof spike (`m10/SCOPE.md` item 90) nor the
    measurement of what an e-graph would find in the corpus (item 85, step 1).
-9. **Nothing starts before milestone 9 closes**, rows 813 and 814 included. Row 815 is built by a
-   cheaper model, from a plan that a strong model writes.
+9. **Nothing starts before milestone 9 closes**, rows 813 and 814 included. *2 January 2027:* Claude
+   Opus agents build this milestone, by the owner's word. Until then row 815 was to go to a cheaper
+   model.
    *27 December 2026:* reading and small experiments beside milestone 9 were allowed; no row starts.
 
 ### 1.1 Goals
@@ -79,9 +80,10 @@ took 606 ms in Spark, 736 ms with the filter alone fused, and 60 ms once the cou
 - The final aggregate above the shuffle. It reads rows from an exchange, few of them, and stays
   Spark's.
 - Every other row that milestones 8 and 9 marked as moved to milestone 10 and that section 3 does
-  not name. Of them this plan takes 351, 364 and 366 alone; the rest go on with the catalogue.
-  *1 January 2027:* the plan also takes row 878, three forms of the nanosecond timestamps that row
-  699 of milestone 9 leaves, by the owner's word of that day. It is beside the critical path.
+  not name. Of them this plan takes 351, 364 and 366, and since January 2027, by the owner's word,
+  three that no goal of 1.1 needs: 878, three forms of the nanosecond timestamps that row 699 of
+  milestone 9 leaves; 800, the expressions slower than Spark at 128 bits; and 913, `gcd` and `lcm`.
+  The rest go on with the catalogue.
 
 ## 2. Design
 
@@ -256,10 +258,16 @@ back. Row 817 settles this with a test on stock Spark before it writes a kernel,
 whichever path Spark would have taken for that query.
 
 **Adding wide decimals in lanes.** A batch of longs is added in long lanes and folded into the
-two-word buffer often enough that no lane wraps: 9,223 values of 15 digits fit one long. Values
-past 18 digits are added as two words with a carry. At 128 bits a decimal in a projection already
-declines on x86 (`TWO_LANE_READ_REASON`, `VarkaDecimalCompiler.java:223`), and the sums decline
-with it.
+two-word buffer often enough that no lane wraps: 9,223 values of 15 digits fit one long. Values past
+18 digits are added as two words with a carry.
+
+**At 128 bits nothing new declines** (the owner's decision of 2 January 2027: what is slower than
+Spark there stays in Varka, is listed, and is made faster in this milestone). A sum or a key over a
+decimal column runs at 128 bits; its row measures it there, and a loss goes on the never-slower
+gate's list (`VARKA-824.md` 3.6) with that row or row 800 as its owner. The decline that exists
+stays as it is: a projection's computed value that reads a decimal column is Spark's there
+(VARKA-597, `TWO_LANE_READ_REASON`, `VarkaDecimalCompiler.java:223`). An aggregate's computed
+arguments are such a projection, so q6 and q1 stay Spark's aggregates at 128 bits.
 
 ### 2.5 The operator
 
@@ -327,12 +335,13 @@ only, by the rows and groups the node has seen, and **no aggregate declines at p
 key could have many groups**. The node looks at the share of new groups among its latest rows. Where
 that share is so high that the table costs more than it saves, rows pass through, one partial row
 each, and only as long as the rows passed are at most half of what the table would have cost up to
-then. With the cost measured right that is at most 1.5 times "all through the table". Against "all
-passed" it is 1.43 times at worst in the cells tried from two million rows on, 1.6 from 30,000, and
-2.5 just past 10,000 rows, where the loss is under a millisecond. With the cost wrong by two the
-worst found from 30,000 rows on is 2.07 (`VARKA-819.md` 3.6). A query with few groups, T2 for one,
-never meets the rule. Passing is allowed only where splitting a buffer cannot change the answer,
-since memory is not short here:
+then. With the cost measured right that is at most 1.5 times "all through the table", which is
+proven. Against the better of that and "all passed", the worst cells tried are 1.35 on the grid from
+two million rows on, 1.43 in an order found by a search for bad cases, 1.87 at 40,001 rows where the
+cost of a row jumps as the table grows, and 2.5 just past 10,000 rows, where the loss is under a
+millisecond. With the cost wrong by two the worst found from 30,000 rows on is 2.07 (`VARKA-819.md`
+3.6). A query with few groups, T2 for one, never meets the rule. Passing is allowed only where
+splitting a buffer cannot change the answer, since memory is not short here:
 
 | the buffer may be split | it may not |
 | :--- | :--- |
@@ -353,11 +362,11 @@ finish the partition; or, *added on 1 January 2027*, keep the remaining rows in 
 by their hash, and group run by run, so that each run's groups fit in the cache. An append keeps the
 order of rows, so a group still has one buffer and its rows in order; that is our argument, and a
 test checks it. For the left column there is a second way beside passing through: a *frozen* table,
-which, while rows pass, passes on only those it does not know. Row 819's part A measures
-Spark, the table and these four ways at 1, 2, 10, 100 and 1,000 rows a key and over skewed keys,
-beside the wiring of the table, sets the cost of a row and drops what does not pay. If no way
-reaches Spark's time at few rows a group, no rule is left that spares the queries with few groups,
-and part A's numbers go to the owner, who decides whether G6 takes an exception.
+which, while rows pass, passes on only those it does not know. Row 819's part A measures Spark, the
+table and these four ways at 1, 2, 10, 100 and 1,000 rows a key and over skewed keys, before the
+table is wired into the node, sets the cost of a row and drops what does not pay. If no way reaches
+Spark's time at few rows a group, no rule is left that spares the queries with few groups, and part
+A's numbers go to the owner, who decides whether G6 takes an exception.
 
 ### 2.7 Strings
 
@@ -379,7 +388,9 @@ Only the default collation, where equality is equality of bytes. Any other decli
 Sizes are the house's small, medium and large. A large row names its parts, each one pull request
 under 1000 counted lines. New rows start at 813 and open **Filed**; each gets its plan file in the
 pull request that opens it. A plan is self-contained, so that a builder needs no other context.
-Row 878 has its plan already: the part sheets of `m9/VARKA-699.md` 5.
+Row 878 has its plan already: the part sheets of `m9/VARKA-699.md` 5, and for part u the row itself.
+Row 800's record is `m8/rows/800.md`. Row 913's file comes with the merge of milestone 9's last
+batches.
 
 The table is one file a row under `rows/`, named by the row's number;
 `dev/varka_plan_rows.py table m10` prints it and `row <n>` prints one row.
@@ -397,21 +408,23 @@ The table is one file a row under `rows/`, named by the row's number;
 | G5 Spark's answer | 824, and a test in every row |
 | G6 no shape slower | 819, 823, 824 |
 | G7 the post | 825 |
-| none: moved from milestone 9 | 878 |
+| none: moved from milestone 8 | 800 |
+| none: moved from milestone 9 | 878, 913 |
 
 ## 4. Order, and who builds
 
-| wave | rows | builder |
-| :--- | :--- | :--- |
-| W0, what there is | 813 the baseline, 814 the census | cheaper model; the lead reads the results |
-| W1, the operator | 815 | cheaper model, from a strong model's plan |
-| W2, ungrouped | 816, then 817. **q6 whole** | cheaper model; a strong model plans the overflow rule, and parts A and B of 817 |
-| W3, grouped | 818, after 817. **T2 whole**; then 819. **T3 and T4 whole**, with milestone 9's `year` | as row 815 |
-| W4, strings | 820. **T1 and q1 whole**; then 821 | as row 815 |
-| W5, breadth | 822, 823, and 351, 364, 366 | cheaper model; a strong model plans 823 if it changes the row format |
-| W6, the close | 825 | a strong model drafts the post |
+| wave | rows |
+| :--- | :--- |
+| W0, what there is | 813 the baseline, 814 the census |
+| W1, the operator | 815 |
+| W2, ungrouped | 816, then 817. **q6 whole** |
+| W3, grouped | 818, after 817. **T2 whole**; then 819. **T3 and T4 whole**, with milestone 9's `year` |
+| W4, strings | 820. **T1 and q1 whole**; then 821 |
+| W5, breadth | 822, 823, and 351, 364, 366 |
+| W6, the close | 825 |
+| beside all of them | 800, 878, 913 |
 
-A strong model builds a row only where the owner names that row.
+Claude Opus agents build every row and draft the post (decision 9). The lead reads the results.
 
 Row 824 runs through every wave from W1: each row brings its cases, and its fuzzer part starts as
 soon as row 816 merges.
@@ -420,15 +433,26 @@ soon as row 816 merges.
 are beside it and wait for no row here; their built parts are on local branches (`m9/PLAN.md` 3.2)
 and can land as soon as this milestone starts.
 
-**Row 878** is beside the path too. No goal of 1.1 needs it, and no row waits for it. Its parts come
-to about 4,900 counted lines by their estimates, and none has a branch.
+**Rows 878, 800 and 913** are beside the path too. No goal of 1.1 needs them, and no row waits for
+them.
 
-**Sizes, 1 January 2027**, by the plans' own estimates, in counted lines: row 815 about 4,060 in six
+- *878*: about 5,250 counted lines by the estimates of its parts, and none has a branch.
+- *800*: its work is a list, `sql/varka/ci/never-slower.tsv`, which comes with the merge of
+  milestone 9's last batches. On branch `varka-batch10` on 2 January 2027 it holds 222 checks slower
+  than Spark at 128 bits: 221 belong to row 800 and one to row 603. A line goes when a 128-bit run
+  reads its expression no slower than Spark. Losses of this milestone's own rows join the list
+  (2.4).
+- *913*: a measurement first. Spark's `gcd` is a loop whose length differs by row, so it is built
+  only if a kernel of the loop is faster, and else declined by name.
+
+**Sizes, 2 January 2027**, by the plans' own estimates, in counted lines: row 815 about 4,060 in six
 parts; row 818 about 5,340 in eight, of which F and G, 1,200, are beside the critical path; row 819
-about 5,520 in nine, of which A1b, A2 and A3, 1,910, run beside B to D, and about 900 more if part G
-is built. New since 28 December are 818's F and G and 819's A2, A3 and G (`READING_GROUPING.md` 8).
-Only one of them is waited for: 819's part E takes the form that A2 chooses. Row 825 waits for
-neither 818's F and G nor 819's G.
+about 5,520 in nine. Two parts of 819 come only if a measurement asks for them: A4, about 300, and
+G, about 900. **Measured first, then built:** 819's part B, which wires the table, waits for A1b's
+times and for A2, which edits the same file; A3, 530, runs beside B and C, and D waits for it
+(`VARKA-819.md` 8). So two dispatches on a runner are on the critical path. New since 28 December
+are 818's F and G and 819's A2, A3, A4 and G (`READING_GROUPING.md` 8). Row 825 waits for neither
+818's F and G nor 819's A4 and G.
 
 **What it needs from milestone 9:** `year` over a `TIMESTAMP` (T3 and T4: row 668, behind 656, 657,
 659 and 682), the `TIMESTAMP` lane (row 656, for its `min`, `max` and keys), the split of the IR's
@@ -483,15 +507,16 @@ is open.
 1. **May a grouping keep its remaining rows in memory?** The partitioned form of `VARKA-819.md` 3.9
    needs 16 bytes a row for a key and one argument, 320 MB for 20 million rows in a task, where the
    table of 2 million groups needs about 100 MB (our arithmetic).
-   - **(a) Yes, charged to Spark, and given up when Spark refuses** (recommended): on a refusal the
-     rows so far are grouped and freed, and the rest goes to the table. *For:* it is the one way
-     past the cache for a `DOUBLE` sum, and no query fails that the table would finish. *Against:* a
-     task may hold three times the memory, and take it from its neighbours.
+   - **(a) Yes, charged to Spark, and given up when Spark refuses** (recommended). *For:* it is the
+     one way past the cache for a `DOUBLE` sum, and no query fails that the table would finish.
+     *Against:* a task may hold three times the memory, and take it from its neighbours.
    - (b) Yes, and the runs may be written to disk. *For:* it never falls back. *Against:* a second
      spill to build and test, for a case that Spark's own sort handles.
    - (c) No. The arm is dropped from part A2, and many groups with a `DOUBLE` sum stay in the table.
 
-   **Answer (1 January 2027): (a).**
+   **Answer (1 January 2027): (a).** What a refusal gives up is the partitioned form, and not Varka:
+   the rows kept so far are grouped and freed, and every later row goes through Varka's table. Varka
+   writes no kept row to disk.
 2. **If the partitioned form wins in part A2, is it built in this milestone?** It is about 900
    lines.
    - **(a) Yes, beside the critical path** (recommended): row 825 does not wait for it. *For:* G6

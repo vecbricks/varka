@@ -272,7 +272,8 @@ with its owner. This part adds the aggregates to that gate and builds none of it
 
 Spark's arm is the same query with Varka off over the same Arrow cache, as everywhere in this
 milestone. A shape for which the owner granted an exception by rule 4 of `VARKA-819.md` 6 goes on
-the gate's list with row 819 as its owner.
+the gate's list with row 819 as its owner. At 128 bits a slower shape needs no exception: it stays
+in Varka and goes on the list, with its own row or row 800 as its owner (`m10/PLAN.md` 2.4).
 
 **How it joins**, by what 680 built: *(a)* the class takes its shapes from a method or an interface:
 add an implementation that reads the cells. *(b)* It reads `coverage.json` directly: split that

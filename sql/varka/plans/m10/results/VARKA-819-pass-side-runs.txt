@@ -1,0 +1,83 @@
+VARKA-819 admission check: three side runs behind single numbers of VARKA-819.md 2 and 3.6.
+
+Method: python3 on 2 January 2027, the programs as they were used on 1 January; no clock and no hash
+table. Each output is followed by its program.
+
+1. The cell of 60.8% in results/VARKA-819-pass-budget.txt, with seven seeds
+The program is that file's, with ratio 4.5 and the rule "new" alone, and the seed of
+draws(kind, d, 819) taken from the command line.
+
+seed 819       2000000 keys  ratio 4.5  new  passed  9.10 M  partial rows  60.8%  looks 16
+seed   1       2000000 keys  ratio 4.5  new  passed  8.10 M  partial rows  55.3%  looks 15
+seed   2       2000000 keys  ratio 4.5  new  passed  8.10 M  partial rows  55.3%  looks 15
+seed   3       2000000 keys  ratio 4.5  new  passed  8.10 M  partial rows  55.3%  looks 15
+seed   4       2000000 keys  ratio 4.5  new  passed  8.10 M  partial rows  55.3%  looks 15
+seed   5       2000000 keys  ratio 4.5  new  passed  8.10 M  partial rows  55.3%  looks 15
+seed   6       2000000 keys  ratio 4.5  new  passed  8.10 M  partial rows  55.3%  looks 15
+
+2. The rule of 3.6 over keys that are all new, where r jumps at 20,000 groups
+Columns: the two values of r, the worst factor over the better of the two pure ways, its rows. The
+program was written apart from verify_819_pass_rule.py, by a second reader of the rule.
+
+(0.1, 1.0) (1.577469215165281, 35001)
+(0.25, 1.5) (1.836790377417788, 35001)
+(0.5, 1.5) (1.8749781255468614, 40001)
+
+--- sim.py
+"""Independent simulator of the VARKA-819 3.6 rule. Rows are exact; batch=1 means pass to the row."""
+import sys
+def run(keys, r, w=1.0, batch=1, step_at=None, share=0.5):
+    """keys: list of ints. r: true cost (r_hi from step_at groups). returns (cost, best, A, B)."""
+    n=len(keys); rr=(r if isinstance(r,tuple) else (r,r)); step_at=step_at or 650_000
+    tab=set(); t=0; paid=0.0; passed=0; floor=0.0; given=0; gap=10_000
+    while t<n:
+        e=min(n,t+gap); m=e-t; g0=len(tab); tab.update(keys[t:e]); t=e
+        c=rr[len(tab)>step_at]; paid+=c*m; x=c*w; floor+=x*m
+        gap=min(100_000,gap*2)
+        if t>=n: break
+        if len(tab)-g0 <= (1-x)*m: continue
+        bud=share*(floor+len(tab))
+        if passed>bud: continue
+        p=n-t if share*x>=1 else int((bud-passed)/(1-share*x))
+        if batch>1: p=-(-(p+1)//batch)*batch
+        p=min(p,n-t); passed+=p; floor+=x*p; t+=p
+    cost=paid+len(tab)+passed
+    # all through the table, true r
+    seen=set(); small=n
+    if rr[0]!=rr[1]:
+        for i,k in enumerate(keys):
+            seen.add(k)
+            if len(seen)>step_at: small=i; break
+    G=len(set(keys))
+    A=rr[0]*small+rr[1]*(n-small)+G
+    return cost, min(A,n), A, n
+def f(keys,r,**kw):
+    c,b,A,B=run(keys,r,**kw); return c/b
+
+--- its call: from sim import f
+for rr in ((0.1, 1.0), (0.25, 1.5), (0.5, 1.5)):
+    print(rr, max((f(list(range(n)), rr, step_at=20_000), n) for n in range(10_001, 300_000, 5000)))
+
+3. Looks of 10,000 rows with at most 100,000 passed at once, against the rule of 3.6, cell by cell
+Over the grid of verify_819_pass_rule.py, its two bad orders left out. Columns: the factor of the
+rule of 3.6, that of the other, the cell, r.
+
+10368 cells; worse by more than 0.01: 587 better: 1008
+  1.00 1.22  ('few, then many', 200000, 10, 3) r (0.25, 0.25)
+  1.00 1.22  ('few, then many', 200000, 10, 3) r (0.25, 0.75)
+  1.00 1.22  ('few, then many', 200000, 10, 1) r (0.25, 0.25)
+  1.00 1.22  ('few, then many', 200000, 10, 1) r (0.25, 0.75)
+  1.00 1.20  ('few, then many', 100000, 5, 3) r (0.25, 0.25)
+  1.00 1.20  ('few, then many', 100000, 5, 3) r (0.25, 0.75)
+
+--- called with the path of verify_819_pass_rule.py
+import importlib.util,itertools,multiprocessing,sys
+sp=importlib.util.spec_from_file_location('v',sys.argv[1]); v=importlib.util.module_from_spec(sp); sp.loader.exec_module(v); sys.modules["v"]=v
+B=dict(share=.5,early=True); L='looks'
+v.RULES={v.CHOSEN:B,L:dict(B,grow=1,cap=1)}
+if __name__=='__main__':
+    cells=list(itertools.product(v.ORDERS,v.SIZES,v.PER_KEY,v.SEEDS))
+    with multiprocessing.get_context('fork').Pool() as q: res=[x for y in q.imap(v.cell,cells,4) for x in y]
+    d=sorted(((f[v.CHOSEN],f[L],c,r) for c,r,f,_ in res),key=lambda x:x[0]-x[1])
+    print(len(res),'cells; worse by more than 0.01:',sum(a+.01<b for a,b,*_ in d),'better:',sum(b+.01<a for a,b,*_ in d))
+    for a,b,c,r in d[:6]: print(f'  {a:.2f} {b:.2f}  {c} r {r}')

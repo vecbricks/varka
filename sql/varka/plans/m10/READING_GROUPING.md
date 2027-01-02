@@ -62,7 +62,7 @@ item 7.
 | Trino | 1.5 times the partial memory | unique > 0.8 | on again after 200 times as much | `PartialAggregationController.java:40-44, 92` |
 | DuckDB | 1,048,576 rows | a sketch says > 95% distinct | or a larger table | `radix_partitioned_hashtable.cpp:426, 533-570` |
 | StarRocks | when the table must grow | by its bytes: 0, 1.1 or 2.0 rows a group | five modes, back and forth | `aggregator.h:175-205` |
-| ClickHouse | at 16,384 keys or 4 MiB | the table freezes | thaws if misses repeat | `Settings.cpp:4392-4401` |
+| ClickHouse | at 16,384 keys or 4 MiB | the table freezes | no more look-ups if under 1 in 4 hit; or thaws if misses repeat | `Settings.cpp:4392-4401` |
 
 **Taken:** look at the new groups among the latest rows,
 keep the table, and pass only as much as half of the table's cost so far, then look again [I]. An
