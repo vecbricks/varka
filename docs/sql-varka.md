@@ -605,7 +605,7 @@ as the plain ones do where the result is out of range, as in Spark.
 seconds fuse too, with any of them a column, and 60 seconds are the start of the next minute. A
 field out of its range gives a null in the `try_` form and outside ANSI mode, in the kernel; in ANSI
 mode its batch goes to the row engine, which raises. So does `make_timestamp` of six fields where
-`spark.sql.timestampType` is `TIMESTAMP_NTZ`. A batch with a year outside -12799 to 33134 goes to
+`spark.sql.timestampType` is `TIMESTAMP_NTZ`. A batch with a year outside -12799 to 33133 goes to
 the row engine in every mode.
 
 Each executor reads the time zone rules of its own JVM, as the row engine does there.
