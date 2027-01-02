@@ -14,7 +14,8 @@ cast HH:mm:ss.SSSSSS             500000 accepted  500000 differences 0
 patterns 10010, at most 7 moves in one
 length of a fraction, both forms: 1000000 fractions, differences 0
 
-# Planted faults, each on a copy of the script, 210 patterns: the parts that found it
+# Planted faults, each on a copy of the script that was not kept, 210 patterns:
+# the parts that found it
 # length of the pattern cut to a byte    read by pattern 42
 # high part of a window lost             read by pattern 8069; write by pattern 10174; write with names 9966; cast uuuu-MM-dd 9200; cast uuuu-MM-dd HH:mm:ss.SSSSSS 9162; cast HH:mm:ss.SSSSSS 9218
 # separators not looked at               read by pattern 972
