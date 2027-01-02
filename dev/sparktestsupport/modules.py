@@ -233,6 +233,7 @@ varka_scoped_regexes = (
     r"^sql/varka/",
     r"^dev/varka_",
     r"^dev/\.gitattributes$",  # its generated Varka files (VARKA-554)
+    r"^\.mailmap$",  # names for git log alone; no test reads it
     r"^\.github/workflows/varka-",
     r"^\.github/workflows/build_and_test\.yml#varka-docs$",  # VARKA_DOCS_JOB
     # Varka's compiler classes in Catalyst's codegen package that do not carry the name: only
