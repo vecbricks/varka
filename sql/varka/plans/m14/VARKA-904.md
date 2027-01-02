@@ -125,7 +125,7 @@ constants with one text at a time in plain longs.
 ```java
 /** A pattern of fields with fixed width, as constants. Not for use by two threads at once. */
 public final class TextPattern {
-    /** Empty for a pattern that has another field, or a field twice, or over 32 bytes. */
+  /** Empty for a pattern that has another field, or a field twice, or over 32 bytes. */
   public static Optional<TextPattern> of(String pattern, LocalDateTime defaults);
   /** False for a pattern that can be written and not read: a digit in the text between fields. */
   public boolean reads();
