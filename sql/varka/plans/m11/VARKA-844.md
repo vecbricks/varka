@@ -290,7 +290,7 @@ suite and the comment of `groupOutputs`; the benchmark, dispatched; section 9.
 
 - **Title:** `[VARKA-844] Set the graph's limits from what the corpora need and what they cost`
 - **Branch:** `varka-844b-limits`, from master after 844a, 841a, 840c, 845a merged. **Builder:**
-  Sonnet-class.
+  Opus-class.
 - **Size:** benchmark arms 170, slowest shapes 60, report 180, limits and tests 30, plan, rows 60.
 
 **B0.**

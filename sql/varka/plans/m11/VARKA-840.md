@@ -63,9 +63,10 @@ All on `INT` and `LONG`, in `VarkaRules`:
   a row of its tree has a refusal (`VarkaNodeFacts.props`) or is a day shift by an offset that is no
   literal. Item 137 asks for it.
 - *Literals only* in `gather-add`: under free grouping and swapping a sum of `n` terms has `2^n - 1`
-  classes and `3^n - 2^(n+1) + n + 1` nodes (Rosin, Ullrich and Hack 2026, theorems 1.2 and 1.3),
-  for ten terms 1,023 and 57,012. A literal is here a class whose oldest row is a `LITERAL_SLOT`, or
-  a wrapping sum or difference of two classes that are literals in this same sense, to any depth.
+  classes and `3^n - 2^(n+1) + n + 1` nodes (Rosin, Ullrich and Hack, "Associativity and
+  Commutativity in Equality Saturation", arXiv:2610.01198, October 2026, theorems 1.2 and 1.3), for
+  ten terms 1,023 and 57,012. A literal is here a class whose oldest row is a `LITERAL_SLOT`, or a
+  wrapping sum or difference of two classes that are literals in this same sense, to any depth.
   `context.literalSum(row)` walks the rows as written, whose children are older, so it ends. A
   longer sum gathers too. There is no rule back.
 - No check of this section reads a range, so `VARKA-838.md` 2.6 has no case here.
@@ -275,6 +276,7 @@ Main files are under `sql/catalyst/src/main/java/.../codegen/varka`, tests under
 | `VarkaChronoNodes.java`, `VarkaReference.java`, `VarkaRecordRows.java` (test) | b | `DatePart` |
 | `VarkaPatterns.java`, `VarkaRuleProofs.java`, `VarkaRefinementFile.java` (last two tests) | c | |
 | `rules_calendar.smt2` (new), `rules_planted.smt2`, `README.md` of the proofs | c | |
+| `VarkaRulesSuite.java` (test) | c | its list of expected `sat` gets the false rule of 3.5 |
 | `VarkaRuleDraws.java` (test) | c | `v.date`; an operand of a `ConstDivide` |
 
 Hand-kept lists: `VarkaSmtNodes.REFUSED` gets `DatePart` with the reason of the calendar nodes;

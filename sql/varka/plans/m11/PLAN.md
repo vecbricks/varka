@@ -10,9 +10,9 @@ The rows have letters, and since 28 December 2026 the numbers 827 (A) to 852 (Z)
 (AB) were added on 1 January 2027. Section 5 has both. Varka was read at master `255d642d054`, and
 line numbers are of that commit. Most files named are in `sql/catalyst`, package
 `org.apache.spark.sql.catalyst.expressions.codegen` and its subpackage `varka`. jegg was read at its
-commit `2e13186`, and milestone 12's plan at commit `b0139a7e928` of its own branch; neither is in
-this tree. Milestones 9 and 10 will add nodes and move lines, so each row counts again before it
-starts.
+commit `2e13186`, which is not in this tree, and milestone 12's plan at commit `b0139a7e928`; it has
+merged since and has changed. Milestones 9 and 10 will add nodes and move lines, so each row counts
+again before it starts.
 
 Words used below:
 
@@ -74,6 +74,19 @@ default; section 8 has every answer:
 16. **A trial comes early: three nodes are described once**, and the vector code, the scalar code
     and the solver's form are made from that one description (row AA, section 3.7).
 17. **No trial of an "inventor"** that looks for new rules at night.
+
+**Decided for milestone 9 on 2 January 2027**, and assumed here:
+
+18. **Expressions slower than Spark at 128 bits stay in Varka as known losses**, on the list of the
+    never-slower gate (row 680) with their ratios; milestone 10 is to make them faster. So no row
+    here takes such an expression out, and none may count on its being gone. This plan's own gate
+    does not change: N2 compares the graph's kernel with today's and not with Spark's, so a listed
+    shape may not get slower at 128 bits either. The other gate fails a listed row that has lost
+    more than a tenth. Where the graph makes one faster, its line is corrected or goes.
+19. **The option `nanosForm` stays in the code, switched off.** Its default `PARTS` copies by
+    vectors; `SCALAR`, a plain loop for the cast of a nanosecond timestamp, lost its benchmark. Both
+    forms and their tests are carried through parts 1 and 2 as any emit option is. The form is no
+    member of a class and gets no price, and G6 does not count it.
 
 Decided later, and in no row here: whether scalar code of Varka's replaces Catalyst's code
 generation, and whether Varka is used outside Spark.
@@ -663,6 +676,11 @@ timed, or 300 drawn with a fixed seed if there are more, K2 and K4 first. K2 is 
 K3 come from different sources, but a fuzz shape may repeat another or be a coverage row, so 2,259
 and 1,099 are counts of entries; row S counts the distinct shapes.
 
+Six rows of K3 compare a year with 2021. Once a sync has brought SPARK-62680, Spark turns that into
+compares of the day before Varka sees it, while K3 compiles the row without Spark's optimizer. They
+are still timed, and a slower one still fails N2; a gain on them is no gain for a user, and the
+verdict says so (`sql/varka/UPSTREAM.md`, entry 13).
+
 **Go on only if all of these hold:**
 
 - **N1, answers.** No mismatch in the corpora and in seven nights of fuzzing.
@@ -812,12 +830,14 @@ other row may add a node kind. That is one more reason to start after milestones
 **AB and the close.** Row Z does not wait for AB, since no user sees it. The milestone closes after
 both.
 
-**Who builds.** A strong model plans A, J, L, Q and U, builds AA and reviews every rule. B to I and
-most of AB are mechanical and tightly checked, so a cheaper model can build them.
+**Who builds.** Agents of Claude Opus build every row (2 January 2027). The lead plans A, J, L, Q
+and U and reviews every rule. That B to I and most of AB are mechanical and tightly checked no
+longer chooses the model; it says where a review can be short.
 
 **From milestone 9**: the zone nodes with users (rows 682 to 690), the ranges of a batch (688), and
-the gate that nothing is slower than Spark (680), which N2 does not replace. **From milestone 10**:
-its queries for K4, and the aggregate's nodes, which are then kinds like the others.
+the gate that nothing is slower than Spark but the listed losses at 128 bits (680, decision 18),
+which N2 does not replace. **From milestone 10**: its queries for K4, and the aggregate's nodes,
+which are then kinds like the others.
 
 ## 7. Risks
 
@@ -850,9 +870,9 @@ its queries for K4, and the aggregate's nodes, which are then kinds like the oth
 
 ## 8. Questions for the owner
 
-Each has the recommended answer first. **The owner answered them on 1 January 2027.** The answer
-stands under each question. Where it is not (a), the options are left as they were written, and the
-answer says what changed.
+Each has the recommended answer first, but question 14, which says which one it was. **The owner
+answered them on 1 January 2027.** The answer stands under each question. Where it is not (a), the
+options are left as they were written, and the answer says what changed.
 
 **1. What does "no worse on compile time" mean at the gate?**
 - (a) *As N4 and N5*: the first run at most 10% longer, a repeated shape no slower, a new shape at

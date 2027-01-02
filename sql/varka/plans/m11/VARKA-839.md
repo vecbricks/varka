@@ -302,7 +302,7 @@ no rule, which must fail for `DROP_CHECK`; the rules; regenerate the proofs; exc
 
 - **Title:** `[VARKA-839] Let rules plan day arithmetic and move conditions between lanes`
 - **Branch:** `varka-839b-days-conditions`, from master after 839a merged.
-- **Builder:** Sonnet-class. **Size:** compilers 50, templates 110, rules 230, tests 230, README and
+- **Builder:** Opus-class. **Size:** compilers 50, templates 110, rules 230, tests 230, README and
   plan 30.
 
 **B0.** `git grep -n 'static Optional<Cond> onLongLane\|VarkaVectorIR shiftedDay' --

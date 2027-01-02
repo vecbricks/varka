@@ -201,7 +201,7 @@ not a fast loop, so it is no kernel.
 
 | direction | when | example |
 | :--- | :--- | :--- |
-| down: from the filter to each column | once, at planning | `price * 2 < 10` gives `price` below 5 |
+| down: from the filter to each column | once, at planning | `price * 2 < 10` gives a decimal `price` below 5 |
 | up: from the columns' ranges to the filter | for each block | `price` 1 to 5 and `qty` 1 to 10 give 1 to 50, so `> 100` is false |
 | both, until nothing narrows | for each block | `qty` at most 10 in this block, so `price * qty > 100` needs `price > 10` |
 
@@ -216,8 +216,8 @@ not a fast loop, so it is no kernel.
   proved to keep order (item 172); Spark lost rows where it did not (SPARK-63330).
 - **A bare `year(d)` against a literal** comes as a range from Spark itself once SPARK-62680 is
   synced, for a date and mostly for a timestamp too. So the solver gains less from calendar filters
-  than the order above assumed, and row E counts them again. The forms that Spark leaves are an open
-  decision, taken with this one: 2.12.
+  than the order above assumed, and part 857e counts them again before it builds (`VARKA-857.md`
+  8.5). The forms that Spark leaves are an open decision, taken with this one: 2.12.
 - **On "maybe"** the widest range is halved a few times, as in item 166's prototype, where a
   decision took 15 to 233 ns a file on a laptop.
 - **Which solver runs where.** Ours, small and in Java, runs in the query. Z3 and cvc5 run before a

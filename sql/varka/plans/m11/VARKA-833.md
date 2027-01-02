@@ -388,7 +388,7 @@ says otherwise.
 
 ### 8.1 The build sheet of a family (833b to 833i)
 
-- **Builder:** Sonnet-class for c, d, g, h, i; Opus-class for b, e, f. Every branch starts from
+- **Builder:** Opus-class. Every branch starts from
   master after the part named in "after" merged. For `dev/varka_task_new.sh --part` give `--branch`
   and `--base`, since the table is no branch line it reads.
 
@@ -443,7 +443,7 @@ wrapper; leaves in two forms and `leafArm`; the root; test 3; the pair run.
 - **Titles:** `[VARKA-833] Give the lane type a home outside the records`, and `[VARKA-833] Give the
   other payload types a home outside the records`
 - **Branch:** `varka-833j-lane-type`, from master after 828 and 829 merged. 833k's is
-  `varka-833k-payload-types`, from master after 833j merged. **Builder:** Sonnet-class.
+  `varka-833k-payload-types`, from master after 833j merged. **Builder:** Opus-class.
 - **Size:** 833j: script 120, uses 400, `varka_new_lane.py` 5; 833k: uses 720, constants 60, script
   out 70.
 
@@ -459,7 +459,7 @@ dev/varka_new_lane.py` by its self-test; the push check.
 ### 8.4 Part 833l, the build sheet
 
 - **Title:** `[VARKA-833] Read compiled outputs in tests through one class`
-- **Branch:** `varka-833l-test-outputs`, from master after 833a merged. **Builder:** Sonnet-class.
+- **Branch:** `varka-833l-test-outputs`, from master after 833a merged. **Builder:** Opus-class.
 - **Size:** uses 520, `VarkaRecords` 60, plan 10.
 
 **B0.** `git grep -nE '[.]outputs([^a-zA-Z]|$)' -- 'sql/*/src/test/*'` prints about 480 lines. Those
@@ -507,7 +507,7 @@ asks for its registries; `PLAN.md` says that G1 is met; section 9.
 ### 8.7 Part 833o, the build sheet
 
 - **Title:** `[VARKA-833] Move the node half of the answer check to the tests`
-- **Branch:** `varka-833o-test-answers`, from master after 833l merged. **Builder:** Sonnet-class.
+- **Branch:** `varka-833o-test-answers`, from master after 833l merged. **Builder:** Opus-class.
 - **Size:** `VarkaSameAnswer` 130, its test class 150, options 40, tests 110, plan 20.
 
 **B0.** `git grep -ln 'sameAnswer(\|openNaN(' -- 'sql/*/src/main/*'`: outside `VarkaSameAnswer` no

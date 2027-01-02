@@ -178,7 +178,7 @@ of milestone 12 to put `VarkaFormSource` where its plan says "the plan carries".
 ### 8.1 The build sheet
 
 - **Title:** `[VARKA-851] Tell a scan which column forms a kernel takes, and their cost`
-- **Branch:** `varka-851-accepted-forms`, from master after 850c merged. **Builder:** Sonnet-class.
+- **Branch:** `varka-851-accepted-forms`, from master after 850c merged. **Builder:** Opus-class.
 - **Size:** records 160, trait and rule 60, text and docs 60, suites 320, plan and row 50.
 
 **B0.** Structure (any other answer: stop and report):

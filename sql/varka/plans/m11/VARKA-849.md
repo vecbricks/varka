@@ -266,6 +266,7 @@ another.
 | `VarkaRangeAnalysis.java`, `VarkaNodeCompiler.java` | a | the case of 3.2 |
 | `VarkaPrices.java`, `VarkaNodeFacts.java`, `VarkaNodeTimesProbes.java` (test) | a | `mul/uint` |
 | `VarkaSmtNodes.java`, `VarkaProofFiles.java` (tests), `rules_divide.smt2` (new), `rules_planted.smt2` | a | proof |
+| `VarkaRulesSuite.java` (test) | a | its list of expected `sat` gets the false rule of 3.2 |
 | `VarkaTimeFieldsSuite.java`, `VarkaTruncFieldsSuite.java` (tests, new) | a, b | section 5 |
 | `VarkaRulePairsBenchmark.java` (test) | b | two pairs |
 | `VarkaRules.java`, `VarkaPrices.java`, `rules_int.smt2`, `VarkaNodeTimesProbes.java` (test) | c | 3.4 |
@@ -363,7 +364,7 @@ dispatch of `VarkaNodeTimesBenchmark`; suites; regenerate; the last run; section
 ### 8.2 Part 849b, the build sheet
 
 - **Title:** `[VARKA-849] Split a truncated date once, not twice`
-- **Branch:** `varka-849b-trunc-fields`, from master after 847b merged. **Builder:** Sonnet-class.
+- **Branch:** `varka-849b-trunc-fields`, from master after 847b merged. **Builder:** Opus-class.
 - **Size:** rules 90, suite 220, pairs 40, lists, plan and row 60.
 
 **B0.**
@@ -379,7 +380,7 @@ the decision of 3.3; regenerate if the rules stay; section 9.
 
 Built by the owner's answer (b) to question 11 (1 January 2027). **Title:** `[VARKA-849] Let the
 price pick a product's low word`. **Branch:** `varka-849c-low-word`, from master after 847c and 849a
-merged, whose first step has the times it prices. **Builder:** Sonnet-class. **Size:** rule 30,
+merged, whose first step has the times it prices. **Builder:** Opus-class. **Size:** rule 30,
 prices 120, suite 140, plan 60. **B0:** `git grep -n 'WIDE_PRODUCT' -- '*VarkaNodeFacts.java'` shows
 the composite with weight 0. Steps: the features and their dispatch; the rule and its proof in
 `rules_int.smt2`; a test that a planted price picks the one multiply and today's prices do not;

@@ -683,6 +683,11 @@ it yet. The second, about 760: 440 and 320, is the rest.
 **Branch:** `varka-857e-block-ranges`, from `master`
 **Size:** about 850 counted lines: 430 of main, 420 of tests; the proof file is not counted.
 
+0. Count first, since Spark now makes ranges of a year itself (SPARK-62680): in the optimized plans
+   of the TPC-DS and TPC-H queries and of row 853's, the filters on an expression that Spark leaves
+   as they are, and how many of them could skip a block. `PLAN.md` 2.4 had 11 of 125 query files
+   before that. The numbers go into section 9; if none could skip a block, stop and ask the owner
+   whether 857e and 857f are still wanted.
 1. The rules of 3.6 in their order, each with its line in the random test before the next one.
 2. `narrow`. Then the proof file: `VARKA_PROOFS_REGEN=true build/sbt 'catalyst/testOnly
    *VarkaProofFilesSuite'`, and the solvers as `sql/varka/proofs/README.md` says. A lemma that a

@@ -232,15 +232,33 @@ the suite's name in backticks, the word case, and the case's whole name in doubl
 * **Version.** Merged on 1 January 2027 (commit `4b58c05715c`, apache/spark#61204). This repository
   does not hold it yet: the next sync brings it.
 * **Issue.** https://issues.apache.org/jira/browse/SPARK-62680
-* **Varka depends on it** in tests, in two places that were found by reading:
-  * `VarkaFusedCountSuite` counts `year(d) = 2021` over day 3000000, so that the kernel declines and
-    the row path counts. The range holds for that day, so the kernel will answer and the case no
-    longer tests the row path. Give it a condition that Spark leaves, such as
-    `year(d) IN (2021, 2023)`, and check that the kernel declines.
-  * The six entries of `coverage.json` with a year against a literal are all `= 2021` over a column.
-    The coverage table compiles them without Spark's optimizer, so they keep their date split there,
-    while a session gets two compares. A gain or a loss on them in a gate is then not a user's.
+* **Varka depends on it** in tests. Every suite under `sql/core/src/test` and
+  `sql/catalyst/src/test` was searched on 2 January 2027 for a year beside a constant, here and on
+  milestone 9's batch 10, which adds some. Nothing was run. In the table "fails" and "says less" are
+  from reading. The replacements use the month, which no rule of Spark rewrites. `year(d) IN (...)`
+  is no replacement: SPARK-62689 will take it, and it holds `year(d)` once, where most of these
+  tests need it twice.
+
+| suite, and the condition to look for | after the rule | put in its place |
+| :--- | :--- | :--- |
+| `VarkaDifferentialSuite`: `year(d) > 2000 AND year(d) < 2030`, in the tests on Spark's subexpression elimination, over `varka_cse_arr` (two tests; on batch 10 three) | `year(d)` is no longer shared, so Spark's compiled filter does not take its elimination branch. The tests that expect `INVALID_ARRAY_INDEX` from it, or other code with the elimination on, **fail**; the others say less | `month(d) > 1 AND month(d) < 12`: every `d` there is in March. The comments that name `year(d)` too |
+| the same suite, batch 10: `year(d) > 2020 OR year(d) < 1990 OR make_date(..)`, over `varka_cse_and_nn` | says less: the OR no longer shares a costly expression that it always evaluates | `month(d) > 5 OR month(d) < 2 OR ..`: every `d` there is in June |
+| the same suite, batch 10: `(i < 2 OR year(d) > 2000)` with `year(d)` shared | says less: the two conjuncts share nothing | `(i < 2 OR month(d) > 1)` with `month(d)` |
+| the same suite, batch 10: `year(d) > 2000 AND (s = 'y' OR ..)` | passes; the fused conjunct is a compare of `d` | `month(d) > 1` |
+| the same suite: `NOT (year(d) = 2021 AND i > 0)` and `year(d) > 2022`, over `varka_null_conjunct` | passes, but `!fusedThere.exists(_.contains("year"))` is then always true | `NOT (month(d) = 3 AND i > 0)`, `month(d) > 11`, and `"month"` in that check: the rows are of March and December |
+| `VarkaFusedCountSuite`: `year(d) = 2021` over day 3000000 | says less: the range holds for that day, so the kernel answers and no row path counts. The count stays 2 | `month(d) = 3`: the two days of 2021 are in March, and day 3000000 is in September |
+| `VarkaCoverageDifferentialSuite`: the six rows of `coverage.json` with `= 2021` | passes, but the session runs two compares, so the kernel of the row is not what is compared with Spark | keep the rows; add to `VarkaCoverageSuite` the same six with `month(..) = 1`, and `quarter(d) = 1 OR month(d) = 3` for the one with an `OR`. Some row of a fixture must pass each |
+
+  * **Not touched**: `VarkaFarDaySuite` (`year(d) = 275760` is past 9998); every comparison of a
+    year with a column (`VarkaDifferentialHarnessSuite`, `VarkaSparkFuzzSuite`); the suites that
+    compile a tree without Spark's optimizer (`VarkaConjunctOrderSuite`,
+    `VarkaExpressionCompilerSuite`, `VarkaCoverageSuite`, `VarkaEmitterMixedLaneSuite`); and
+    `VarkaGoldenCorpusSuite`, which has the condition as text only. Spark's own suites come with the
+    commit.
+  * **Times.** `VarkaNeverSlowerBenchmark` times the six rows in a session, and the year filter of
+    `Surface.java` in `sql/varka/bench` runs in one: after the sync both time two compares. Their
+    older times are of another kernel, so no line that compares the two means anything.
 * **Pin.** None yet. The sync that brings the rule adds one, or says here why not.
-* **When upstream changes it.** At the sync, change the suite as above. When SPARK-62689 comes, `IN`
-  goes the same way: choose another condition for the suite, and shorten the list of forms that are
-  left in `sql/varka/plans/m12/PLAN.md` 2.12.
+* **When upstream changes it.** At the sync, search again for a year beside a constant, since tests
+  were added after this list, and change the suites as above. When SPARK-62689 comes, shorten the
+  list of forms that are left in `sql/varka/plans/m12/PLAN.md` 2.12.

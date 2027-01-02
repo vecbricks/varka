@@ -314,7 +314,7 @@ Steps: the hash of test 3; `Own` and `ArmStep`; `WordWalk` and `liveWords`; `bod
 ### 8.4 Part 831d, the build sheet
 
 - **Title:** `[VARKA-831] Hand out locals by row`
-- **Branch:** `varka-831d-locals`, from master after 831c merged. **Builder:** Sonnet-class.
+- **Branch:** `varka-831d-locals`, from master after 831c merged. **Builder:** Opus-class.
 - **Size:** slots 330, the two classes 110, readers 50, tests 140, plan file 20.
 
 **B0.** `git grep -nE '(Map|Set)<VarkaVectorIR' -- '*/main/*varka/Slots.java'` prints the fields

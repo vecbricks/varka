@@ -316,6 +316,7 @@ Main files are under `sql/catalyst/src/main/java/.../codegen/varka`, unless a mo
 | `codegen/CompiledVarkaProjection.java`, `DeclineSink.java`, `VarkaTimeCompiler.java` | b | 3.4 |
 | `VarkaPrices.java` (new), `VarkaExtraction.java`, `VarkaKernelCost.java` | c | 3.5 |
 | `VarkaRules.java`, `rules_int.smt2`, `rules_planted.smt2` | c | `drop-idle-bound` |
+| `VarkaRulesSuite.java` (test) | c | its list of expected `sat` gets the false rule of 3.5 |
 | `VarkaFactsSuite.java`, `VarkaFactCheck.java` (tests, new) | b, c | |
 | `VarkaVariantChecks.java`, `VarkaGraphCorporaSuite.java` (tests) | b | they call the check |
 | `rewrite_exceptions.tsv` of row 839 | b | lines that go |

@@ -321,7 +321,7 @@ pull request, and `skips.tsv` where rule and reason allow; section 9.
 
 - **Title:** `[VARKA-841] Run today's kernel and the graph's on the same data every night`
 - **Branch:** `varka-841b-comparing-mode`, from master after 841a and 845c merged. **Builder:**
-  Sonnet-class.
+  Opus-class.
 - **Size:** `anyForm` 60, variant 90, fuzz suites 90, corpora suite 290, workflow 40, plan, row 50.
 
 **B0.**

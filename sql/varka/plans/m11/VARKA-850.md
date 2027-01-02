@@ -645,7 +645,7 @@ planted map; the fuzzer; the session test; the benchmark; section 9.
   `[VARKA-850] Read packed codes inside the kernel's loop`;
   `[VARKA-850] Compare a column of offsets on its narrow lane`
 - **Branches:** `varka-850d-runs`, `varka-850e-packed`, `varka-850h-offsets`, each from master after
-  850c merged. **Builder:** Sonnet-class for d, Opus-class for e and h.
+  850c merged. **Builder:** Opus-class, all three.
 - **Size:** d: factory and accessors 110, loops 90, `SPLAT` 80, batches 60, suites 140, benchmark
   50, plan 30. e: 110, 60, `UNPACK` 180, batches 50, suites 180, benchmark 60, plan 40. h: 100, 60,
   leaf and arguments 120, rule and proof 110, batches 40, suites 180, benchmark 50, plan 40.
