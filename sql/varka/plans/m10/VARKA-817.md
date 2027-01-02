@@ -158,11 +158,13 @@ the flag it is not evaluated.
 ### 3.6 The planner
 
 The arms `Sum`, `Average`, `Min` and `Max` over `DecimalType`. A bare column is forwarded as it lies
-in the cache. It declines, with the reason: a negative scale; the average of 2.4; and **any decimal
-where the two-lane refusal is on**, 128 bits on x86, since a projection's decimal entries decline
-there (`TWO_LANE_READ_REASON`, `CG/VarkaDecimalCompiler.java:226`) and `m10/PLAN.md` 2.4 says the
-sums decline with them. That includes a bare column, which no compiler refuses, so the planner asks
-`VarkaAdmission` itself.
+in the cache. It declines, with the reason: a negative scale; the average of 2.4. **At 128 bits it
+adds no decline** (`m10/PLAN.md` 2.4). A bare column's sum runs there: B1 times the lane folds and
+the scalar form at 128 bits too, the faster is the default at that width, and a loss against Spark
+is listed with row 800 or this row as its owner. A *computed* decimal argument is an entry of a
+projection (`VARKA-815.md` 2), which declines there already on x86 (`TWO_LANE_READ_REASON`,
+`CG/VarkaDecimalCompiler.java:226`, VARKA-597), and the aggregate stays Spark's with it. That
+decline stays as it is.
 
 ### 3.7 If part A finds something else
 
@@ -248,13 +250,14 @@ final aggregate. No kernel changes, so no op count is registered.
 - **`q6 runs whole`** (E): over `VarkaTargetData` at 100,000 orders: no Spark aggregate below the
   final one, 0 fallbacks, Spark's answer, ANSI on and off.
 
-Every query test uses `VarkaAggregateOracle`. At 128 bits one test holds the decline's reason.
+Every query test uses `VarkaAggregateOracle`. At 128 bits one test holds that the sum of a bare
+decimal column runs, and that a computed argument declines with VARKA-597's reason.
 
 ## 6. The measurement
 
 1. **The folds** (B1): `VarkaDecimalSumOpsBenchmark` in the catalyst tests, on the EPYC 7763, 10,000
-   rows a call: the scalar form, `sumLowWords` at 15 digits, `sumWords` at 31, `highRange`, each
-   with no nulls, 1 in 31 null, and 2% live, which is q6's filter.
+   rows a call, both widths: the scalar form, `sumLowWords` at 15 digits, `sumWords` at 31,
+   `highRange`, each with no nulls, 1 in 31 null, and 2% live, which is q6's filter.
 2. **q6** (E): `VarkaTargetQueriesBenchmark` of row 813 again, whole, both widths. At 128 bits q6
    stays Spark's aggregate over Varka's filter, and the file says so.
 
