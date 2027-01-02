@@ -17,7 +17,7 @@ every form, and compares two widths or Varka with Spark, with no server.
    with Spark's two trees, Spark's Java, the IR's nodes, the bytecode of each method with its node,
    and one marked listing for each host.
 2. **The key of all marks exists**: the number of an IR node, which is the line number that the
-   emitter writes (`EM/VarkaVectorWalk.java:129`). SQL, IR, bytecode and assembly carry it.
+   emitter writes (`VarkaVectorWalk.java:129`). SQL, IR, bytecode and assembly carry it.
 3. **A host may have a form of its own.** On AVX2 the class of `hour(t)` is another one, and
    `sin(x)` has another IR on AVX2 and Arm (`VARKA-882.md` section 2, point 6). Node numbers belong
    to a form.
