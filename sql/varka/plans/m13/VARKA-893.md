@@ -142,7 +142,10 @@ line; the commit is the book's.
 
 ### 3.4 One command, and one form
 
-`dev/varka_emit.sh "<sql>" --links <file>` writes one JSON file for one expression:
+`dev/varka_emit.sh "<sql>" --links <file>` writes one JSON file for one expression. With
+`--filter`, which part 881a adds, it does so for a condition compiled by `compilePredicate`.
+Without it `VarkaEmitDump` calls `compilePartial` alone, and the 430 conditions of `coverage.json`
+(2 January 2027) would show a kernel that no filter runs.
 
     { "sql", "catalyst": [...], "nodes": [ {"line": 2, "text": "divc:3600000000000",
         "sql": [{"from": 0, "to": 7, "own": true}], "emitted_by": [{"file", "line", "count"}] } ],
@@ -192,23 +195,34 @@ and its bullet in `sql/varka/.agents/tools.md`; the emitter's coverage ledger in
    the class that was returned.
 3. **No byte moves**: in `VarkaLinksSuite`, the class with the watch equals the class without it,
    for every row. And `emitted_bytes.json` does not change, which the existing suite holds.
-4. `VarkaLinksSuite`, over every row of `coverage.json`: each node of the IR that has a line number
-   has at least one place and at least one emitting line; each place lies inside the text; each
-   file exists and has that many lines. A node that truly emits nothing, such as one folded into
-   its parent, is on a list in the suite, by kind and with the reason; a stale entry fails.
+4. `VarkaLinksSuite`, over every row of `coverage.json`, a condition by `compilePredicate` and as a
+   projection, both: each node of the IR that has a line number has at least one place and at least
+   one emitting line; each place lies inside the text; each file exists and has that many lines. A
+   node that truly emits nothing, such as one folded into its parent, is on a list in the suite, by
+   kind and with the reason; a stale entry fails.
 5. A planted fault for each link, tried once and written in the pull request: the trace's call
    removed from `compileCond`; the wrap removed from one `body` call. Test 4 must go red.
 
 ## 6. The measurement
 
-No speed is claimed, and one is checked: the compile step has three more calls a node. Run
-`VarkaEmissionBenchmark` before and after on one CPU, as `ADDING_AN_OPTION.md` and the benchmark
-skill say. Section 9 gets two counts from test 4, over all rows: nodes with a place of their own,
-and nodes with their parent's only.
+No speed is claimed, and two are checked, since the hooks are in two places:
+
+- **893a**: `VarkaCompileBenchmark`, which times `compile` and `compilePredicate`. The trace's
+  calls are there.
+- **893b**: `VarkaEmissionBenchmark`, which builds its IR by hand and times `VarkaLoopEmitter.emit`
+  alone. It cannot see 893a's change, but the helper `body` and the test for a null watch are in
+  what it times.
+
+Each with `dev/varka_bench_pair.sh catalyst <class>`, base and branch on one CPU. *The rule*: if a
+case is slower by more than the spread of that tool's run of base against base, the hook is made
+cheaper before the part merges.
+
+Section 9 gets two counts from test 4, over all rows: nodes with a place of their own, and nodes
+with their parent's only.
 
 ### 6.1 Predictions, registered before the run
 
-1. The time of an emission moves by less than the band of its own reruns.
+1. Neither time moves by more than the spread of base against base.
 2. Over two thirds of the nodes have a place of their own. The rest are guards, widenings and what
    `between` or `CASE` unfold into.
 3. At most five kinds of node end on the list of test 4.
@@ -231,6 +245,7 @@ and nodes with their parent's only.
 ## 8. Sequencing
 
 It waits for 880, whose page shows whether the format is right, and for the close of milestone 11.
+Part c also waits for part 881a, the dump as a filter; 881a waits for no part of this row.
 
 **Check again before you start:** (1) the three recursions of section 2, point 3: after row 833 the
 compilers build rows, perhaps through one builder, and one hook there may be better than three; (2)
@@ -257,7 +272,7 @@ It shares no file with 893a and can be built beside it.
 ### 8.3 Part 893c: Spark's forms, and the command
 
 **Title:** `[VARKA-893] Print Spark's forms and all links of an expression`
-**Branch:** `varka-893c-links-command`, from `master` after 893a and 893b merged
+**Branch:** `varka-893c-links-command`, from `master` after 881a, 893a and 893b merged
 **Size:** about 750 counted lines: the forms 150, the command 250, the suite 350.
 
 ## 9. Outcome
