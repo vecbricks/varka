@@ -1,0 +1,40 @@
+# The arithmetic of the kernels of VARKA-900 to VARKA-903, checked in Python
+# Command: python3 results/VARKA-900-number-text-check.py 400000   (1 January 2027, fixed seed, 31 s)
+# 'accepted' counts the texts on the plan's list. A difference is another value than Python's own
+# datetime, int, Decimal or exactly rounded float, a listed text refused, or an unlisted one taken.
+# One text in 50 has 256 bytes more, so that a length cut to its low byte is seen.
+# It says nothing about vectors, Java or Spark.
+time                         texts 400000 accepted 198555 differences 0
+date with time               texts 400000 accepted 187786 differences 0
+boolean                      texts 81252 accepted 106 differences 0
+integer                      texts 400000 accepted 266613 differences 0
+decimal(18,18)               texts 200000 accepted 16426 differences 0
+decimal(18,0)                texts 200000 accepted 44794 differences 0
+decimal(12,2)                texts 200000 accepted 51455 differences 0
+decimal(18,9)                texts 200000 accepted 87868 differences 0
+double, a_number             texts 200000 accepted 133856 differences 0
+double, double_tie           texts 200000 accepted 149848 differences 0
+double, near_float_tie       texts 200000 accepted 149453 differences 0
+float, a_number              texts 200000 accepted 133856 differences 0
+float, double_tie            texts 200000 accepted 149848 differences 0
+float, near_float_tie        texts 200000 accepted 149453 differences 0
+exact arm: {'second': 86758, 'tie': 13133, 'sticky': 112973, 'long': 114662}
+
+# Planted faults, each on a copy of the script, 20,000 texts: the parts that found it
+# tie's power-of-two test dropped        double, double_tie 2
+# tie step dropped                       double, a_number 2; double, double_tie 661
+# second product dropped                 double, double_tie 627; float, near_float_tie 63
+# table of powers rounded down           double, double_tie 627; float, near_float_tie 63
+# quotient of a float to the nearest     float, near_float_tie 4
+# product of a float to the nearest      float, near_float_tie 192
+# long to float through a double         float, near_float_tie 100
+# decimal's bound dropped                the assertion that the product is below 10^18
+# byte after the point lost              nine parts, up to 5281
+# 19 digits taken                        integer 754; decimal(18,0) 9
+# a second of 60 taken                   time 157; date with time 173
+# a point with no digit taken            time 25; date with time 8
+# length of a word in its low byte       boolean 16
+# three words shifted by 16              the assertion that three words and four agree
+# Z looked for one byte late             date with time 3139
+# fraction's length cut to a byte        time 190; date with time 127
+# length of a digit in its low byte      boolean 2
