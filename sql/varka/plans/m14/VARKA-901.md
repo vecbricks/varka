@@ -43,7 +43,7 @@ their own package; and row 896's bar for integers is met at 512 bits, or section
    accepted, so that is allowed, and the README says it.
 7. **The arithmetic was tried in Python**: 400,000 texts of 0 to 20 digits with and without a sign,
    half of them with bytes changed, 266,613 accepted, 0 differences. With 19 digits taken by mistake
-   it reported 754 differences in 20,000 (`results/number-text-check.txt`).
+   it reported 754 differences in 20,000 (`results/VARKA-900-number-text-check.txt`).
    The compare for booleans of 3.3 had 0 differences over every text of 1 and 2 bytes and every
    word with one byte changed or put in.
 

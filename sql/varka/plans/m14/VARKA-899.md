@@ -44,7 +44,7 @@ algorithm was merged in vechrono first; every text of the form `dddd-dd-dd` agre
    - 15,262,464 texts made from good ones by changing one or two of the ten bytes to any of the 256
      values: 0 differences.
 
-   The script is `results/date-text-sweep.py`; the library's sweep of section 5 does the same in
+   The script is `results/VARKA-899-date-text-sweep.py`; the library's sweep of section 5 does the same in
    Java. It would have rejected a wrong constant, a carry from one byte into the next, and a leap
    year missed. It says nothing about the vectors themselves; the tests of section 5 do.
 4. **Accepted means the same for Spark and for the JDK.** `SparkDateTimeUtils.stringToDate`

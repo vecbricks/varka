@@ -17,8 +17,8 @@
 #
 """The arithmetic of vechrono's ParseForms.epochDay(head, tail), again in Python (VARKA-899.md 2).
 
-  date-text-sweep.py days     # all 10^8 texts dddd-dd-dd against a calendar that counts days
-  date-text-sweep.py layout   # good texts with one or two of their ten bytes changed
+  VARKA-899-date-text-sweep.py days     # all 10^8 texts dddd-dd-dd against a calendar of days
+  VARKA-899-date-text-sweep.py layout   # good texts with one or two of their ten bytes changed
 
 `days` prints the texts tried, the texts accepted and the differences; `layout` prints the texts
 tried and the differences. Read at vechrono b0df0f2. It uses every core for under a minute.

@@ -58,7 +58,7 @@ row is withdrawn.** There is no option for an inexact one.
    two. 0 differences from the exact value rounded once. The exact arm took the second product
    86,758 times and the step for ties 13,133 times. Seven faults planted in the rounding were all
    found; one of them, the tie without its second test, by 2 texts of 20,000
-   (`results/number-text-check.txt`). The script runs the steps of 3.1 for each type and each `f`,
+   (`results/VARKA-900-number-text-check.txt`). The script runs the steps of 3.1 for each type and each `f`,
    0 too. Its first version took a shortcut for a `FLOAT` with `f` of 0, and so did not see that
    the plan left the way open to round twice there.
 
