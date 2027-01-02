@@ -3619,7 +3619,10 @@ a value by `SelectionVectorOps`, and the struct of a
 nanosecond timestamp, its microseconds by `SelectionVectorOps` and its
 nanoseconds a row at a time; everything else goes through the standard
 row-to-column converter; a selection vector never travels to a non-Varka consumer, because
-no Spark operator understands one. Output nullability follows `FilterExec`'s
+no Spark operator understands one. A column that the predicate reads and the
+projection above does not is left out of the batch: the rule gives
+`VarkaFilterExec` the columns that projection reads (`required`), and they are
+then the node's whole output. Output nullability follows `FilterExec`'s
 tightening rule exactly.
 
 An ungrouped `count(*)` directly over that node plans `VarkaFilterCountExec`

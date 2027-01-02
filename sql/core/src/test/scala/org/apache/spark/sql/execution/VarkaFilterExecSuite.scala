@@ -24,11 +24,13 @@ import org.apache.arrow.vector.types.pojo.{ArrowType, Field, FieldType}
 
 import org.apache.spark.TaskContext
 import org.apache.spark.sql.QueryTest
-import org.apache.spark.sql.catalyst.expressions.{Alias, And, Attribute, AttributeReference, DateAdd, EqualTo, GreaterThan, IsNotNull, LessThan, Literal, Rand, Round}
+import org.apache.spark.sql.catalyst.expressions.{Add, Alias, And, Attribute, AttributeReference, DateAdd, EqualTo, Expression, GreaterThan, IsNotNull, LessThan, Literal, NamedExpression, Rand, Round}
 import org.apache.spark.sql.catalyst.expressions.codegen.VarkaExpressionCompiler
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.{VarkaAdmission, VarkaEmitOptions,
   VarkaFallbackEvent, VarkaJfrTestSupport, VarkaKernelPlan}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaTestWatchdog
+import org.apache.spark.sql.catalyst.trees.TreeNodeTag
+import org.apache.spark.sql.execution.metric.{SQLMetric, SQLMetrics}
 import org.apache.spark.sql.execution.vectorized.OnHeapColumnVector
 import org.apache.spark.sql.internal.SQLConf
 import org.apache.spark.sql.test.SharedSparkSession
@@ -239,12 +241,16 @@ class VarkaFilterExecSuite extends QueryTest with SharedSparkSession with VarkaT
       }
       val kernels = new VarkaFilterEvaluator(dLess10, attrs, false, "Filter")
       assert(kernels.canRun(batch))
-      // What stays allocated after a batch is released is the selection buffer, which is reused.
-      val left = (0 until 2).map { _ =>
-        val out = kernels.filterCompact(batch)
+      // Twice with the date in the output, and twice without, as where the condition alone reads
+      // it: every column is then one place to the left. What stays allocated after a batch is
+      // released is the selection buffer, which is reused.
+      val left = Seq(1, 1, 0, 0).map { lead =>
+        val kept = (1 - lead to types.size).toArray
+        val out = kernels.filterCompact(batch, kept)
         assert(out.numRows() === selected.size)
+        assert(out.numCols() === kept.length)
         types.zipWithIndex.foreach { case (dt, c) =>
-          val copy = out.column(c + 1).asInstanceOf[ArrowColumnVector].getValueVector
+          val copy = out.column(c + lead).asInstanceOf[ArrowColumnVector].getValueVector
             .asInstanceOf[BaseFixedWidthVector]
           assert(copy.getClass === sources(c).getClass, s"$dt")
           assert(copy.getValueCount === selected.size, s"$dt")
@@ -348,6 +354,82 @@ class VarkaFilterExecSuite extends QueryTest with SharedSparkSession with VarkaT
       // buffers instead of the real failure. markTaskCompleted is idempotent.
       context.markTaskCompleted(None)
       TaskContext.unset()
+      allocator.close()
+    }
+  }
+
+  test("a column left out of the output is not read, compacted, forwarded or by row") {
+    // `gone` has no data: reading any row of it fails. It is neither in the condition nor in the
+    // output, so a batch goes through only where nothing reads it. The date is the column that
+    // the condition alone reads. One task takes batches of every path in turn, and the string,
+    // which has no typed copy, checks the generic pass under ordinals the output does not share.
+    val name = AttributeReference("s", StringType)()
+    val attrs = Seq(attrD, AttributeReference("gone", StringType)(), intAttr, name)
+    val allocator = ArrowUtils.rootAllocator.newChildAllocator("varka-test", 0, Long.MaxValue)
+    val context = TaskContext.empty()
+    TaskContext.setTaskContext(context)
+    val batches = scala.collection.mutable.ArrayBuffer.empty[ColumnarBatch]
+    /** A batch with `dates`, the row number and its text, both null in every third row from 1. */
+    def batchOf(kind: String, dates: Integer*): ColumnarBatch = {
+      val numbers = dates.indices.map(i => if (i % 3 == 1) null else Int.box(i))
+      val typed = VarkaColumnarToRowExecSuite.buildBatch(
+        BatchSpec(kind, Seq(dates, numbers)), Seq(attrD, intAttr), allocator)
+      val gone = new OnHeapColumnVector(dates.size, StringType)
+      gone.close()
+      intercept[NullPointerException](gone.isNullAt(0))
+      val strings = new OnHeapColumnVector(dates.size, StringType)
+      dates.indices.foreach { i =>
+        if (i % 3 == 1) strings.putNull(i) else strings.putByteArray(i, s"row $i".getBytes)
+      }
+      val batch = new ColumnarBatch(Array(typed.column(0), gone, typed.column(1), strings))
+      batch.setNumRows(dates.size)
+      batches += batch
+      batch
+    }
+    val some = Seq[Integer](1, 2, 50, null, 3, 60, 4)
+    val someKept = Seq(0, 1, 4, 6)
+    val cases = Seq(
+      batchOf("arrow", some: _*) -> someKept,
+      batchOf("arrow", 1, 2, 3) -> Seq(0, 1, 2),
+      batchOf("onheap", some: _*) -> someKept,
+      batchOf("arrow", 50, null, 60) -> Seq.empty[Int],
+      batchOf("onheap", 50, null, 60) -> Seq.empty[Int],
+      batchOf("arrow", some.reverse: _*) -> Seq(0, 2, 5, 6))
+    def metric(what: String): SQLMetric = SQLMetrics.createMetric(sparkContext, what)
+    try {
+      Seq(false, true).foreach { failKernel =>
+        VarkaColumnarToRowExec.setFailKernelForTesting(failKernel)
+        val outputs = new VarkaFilterEvaluatorFactory(dLess10, attrs,
+          offHeapColumnVectorEnabled = false, classDumpDirectory = None,
+          numOutputRows = metric("rows"), numInputBatches = metric("batches"),
+          varkaMetrics = VarkaExecMetrics.NONE, keptOrdinals = Some(Seq(2, 3)))
+          .createEvaluator().eval(0, cases.map(_._1).iterator)
+        cases.zipWithIndex.foreach { case ((input, kept), n) =>
+          val out = outputs.next()
+          val clue = s"batch $n, failKernel = $failKernel"
+          assert(out.numCols() === 2, clue)
+          assert(out.numRows() === kept.size, clue)
+          kept.zipWithIndex.foreach { case (i, r) =>
+            val (number, text) = (out.column(0), out.column(1))
+            assert(number.isNullAt(r) === (i % 3 == 1), clue)
+            assert(text.isNullAt(r) === (i % 3 == 1), clue)
+            if (i % 3 != 1) {
+              assert(number.getInt(r) === i, clue)
+              assert(text.getUTF8String(r).toString === s"row $i", clue)
+            }
+          }
+          if (n == 1 && !failKernel) {
+            assert((out.column(0) eq input.column(2)) && (out.column(1) eq input.column(3)),
+              "where every row is kept the columns are forwarded")
+          }
+        }
+        assert(!outputs.hasNext)
+      }
+    } finally {
+      VarkaColumnarToRowExec.setFailKernelForTesting(false)
+      context.markTaskCompleted(None)
+      TaskContext.unset()
+      batches.foreach(_.close())
       allocator.close()
     }
   }
@@ -737,7 +819,9 @@ class VarkaFilterExecSuite extends QueryTest with SharedSparkSession with VarkaT
     withSQLConf(SQLConf.VARKA_ENABLED.key -> "true") {
       val plan = ProjectExec(Seq(intAttr), FilterExec(dLess10, child))
       val rewritten = VarkaColumnarRule.preColumnarTransitions(plan)
-      assert(rewritten === VarkaProjectExec(Seq(intAttr), VarkaFilterExec(dLess10, child)),
+      // The date is read by the predicate alone, so the filter does not hand it on.
+      assert(rewritten === VarkaProjectExec(Seq(intAttr),
+        VarkaFilterExec(dLess10, child, required = Some(Seq(intAttr)))),
         s"expected a columnar narrowing pair, got:\n$rewritten")
       assert(rewritten.supportsColumnar)
       assert(rewritten.output.map(_.name) === Seq(intAttr.name))
@@ -751,9 +835,89 @@ class VarkaFilterExecSuite extends QueryTest with SharedSparkSession with VarkaT
     // rather than compacting first and projecting after.
     val child = TestColumnarBatchPlan(Nil, Seq(attrD, intAttr))
     withSQLConf(SQLConf.VARKA_ENABLED.key -> "true") {
-      val pair = VarkaProjectExec(Seq(intAttr), VarkaFilterExec(dLess10, child))
-      assert(VarkaColumnarRule.postColumnarTransitions(ColumnarToRowExec(pair)) ===
-        VarkaFilterColumnarToRowExec(dLess10, child, Some(Seq(intAttr))))
+      val filter = VarkaFilterExec(dLess10, child)
+      Seq(filter, filter.narrowedTo(Seq(intAttr))).foreach { below =>
+        val pair = VarkaProjectExec(Seq(intAttr), below)
+        assert(VarkaColumnarRule.postColumnarTransitions(ColumnarToRowExec(pair)) ===
+          VarkaFilterColumnarToRowExec(dLess10, child, Some(Seq(intAttr))))
+      }
+    }
+  }
+
+  test("a filter under a projection gives the columns the projection reads, and no other") {
+    val child = TestColumnarBatchPlan(Nil, withDouble)
+    val nextDay = Alias(DateAdd(attrD, Literal(1)), "next")()
+    val nextInt = Alias(Add(intAttr, Literal(1)), "nextInt")()
+    // `Round` at a negative scale is left to the row projection inside the node, and reads `f`.
+    val rounded = Alias(Round(doubleAttr, Literal(-1), ansiEnabled = false), "rounded")()
+    val iLess10 = LessThan(intAttr, Literal(10))
+    def below(projectList: Seq[NamedExpression], condition: Expression): VarkaFilterExec =
+      VarkaColumnarRule.preColumnarTransitions(
+        ProjectExec(projectList, FilterExec(condition, child))) match {
+        case VarkaProjectExec(_, filter: VarkaFilterExec, _) => filter
+        case other => fail(s"expected a Varka projection over a Varka filter, got:\n$other")
+      }
+    withSQLConf(SQLConf.VARKA_ENABLED.key -> "true") {
+      Seq[(Seq[NamedExpression], Expression, Seq[String])](
+        // Read by the predicate alone, or by nothing.
+        (Seq(nextDay), iLess10, Seq("d")),
+        (Seq(nextInt), And(dLess10, iLess10), Seq("i")),
+        // Read by the predicate and the projection, where it computes or forwards.
+        (Seq(nextDay), dLess10, Seq("d")),
+        (Seq(nextDay, intAttr), iLess10, Seq("d", "i")),
+        (Seq(Alias(intAttr, "j")(), nextDay), iLess10, Seq("d", "i")),
+        // Read by an entry that the kernel does not compute.
+        (Seq(nextDay, rounded), iLess10, Seq("d", "f")),
+        (Seq(nextDay, nextInt, doubleAttr), iLess10, Seq("d", "i", "f"))
+      ).foreach { case (projectList, condition, columns) =>
+        val filter = below(projectList, condition)
+        assert(filter.output.map(_.name) === columns, s"$projectList over $condition")
+        assert(filter.required.isDefined === (columns.size < 3))
+        assert(filter.child.output === child.output)
+      }
+
+      // The nullability is that of the whole filter, and the plan can be asked again.
+      val guarded = below(Seq(nextDay), And(IsNotNull(attrD), iLess10))
+      assert(guarded.output.map(a => (a.name, a.nullable)) === Seq(("d", false)))
+      val again = VarkaProjectExec(Seq(nextDay), guarded)
+      assert(VarkaColumnarRule.preColumnarTransitions(again) === again)
+
+      // Under rows the filter gives the same columns, and converts no other.
+      val rows = VarkaColumnarRule.postColumnarTransitions(ColumnarToRowExec(guarded))
+      assert(rows.isInstanceOf[VarkaFilterColumnarToRowExec])
+      assert(rows.output === guarded.output)
+
+      // A filter keeps its link to the logical plan where it is narrowed.
+      val tag = TreeNodeTag[String]("VarkaFilterExecSuite")
+      val tagged = VarkaFilterExec(dLess10, child)
+      tagged.setTagValue(tag, "kept")
+      assert(tagged.narrowedTo(Seq(intAttr)).getTagValue(tag) === Some("kept"))
+      // With no column to give it gives them all, so that a batch has a column.
+      assert(tagged.narrowedTo(Seq(Alias(Literal(1), "one")())) eq tagged)
+    }
+  }
+
+  test("a projection runs over a filter that gives only the columns it reads") {
+    val dates = Seq[Integer](1, null, 9, 42, 3)
+    val ints = Seq[Integer](7, 8, null, 10, 11)
+    val child = TestColumnarBatchPlan(Seq(
+      BatchSpec("arrow", Seq(dates, ints)),
+      BatchSpec("arrow", Seq(Seq[Integer](1, 2), Seq[Integer](5, 6))),
+      BatchSpec("onheap", Seq(dates, ints)),
+      BatchSpec("arrow", Seq(Seq[Integer](50, null), Seq[Integer](5, 6)))), Seq(attrD, intAttr))
+    withSQLConf(SQLConf.VARKA_ENABLED.key -> "true", SQLConf.ANSI_ENABLED.key -> "true") {
+      val plan = VarkaColumnarRule.preColumnarTransitions(
+        ProjectExec(Seq(Alias(Add(intAttr, Literal(100)), "v")()), FilterExec(dLess10, child)))
+      val filter = plan.children.head.asInstanceOf[VarkaFilterExec]
+      assert(filter.output === Seq(intAttr))
+      val values = plan.executeColumnar().mapPartitions(_.flatMap { batch =>
+        (0 until batch.numRows()).map { r =>
+          if (batch.column(0).isNullAt(r)) null else Int.box(batch.column(0).getInt(r))
+        }.toList.iterator
+      }).collect().toSeq
+      assert(values === Seq(107, null, 111, 105, 106, 107, null, 111))
+      assert(filter.metrics("numVarkaBatches").value === 3)
+      assert(filter.metrics("numFallbackBatchesNonArrow").value === 1)
     }
   }
 
@@ -787,7 +951,7 @@ class VarkaFilterExecSuite extends QueryTest with SharedSparkSession with VarkaT
     val sibling = narrowed.columnarSibling
     assert(sibling.output.map(_.name) === Seq("d"))
     assert(sibling.isInstanceOf[VarkaProjectExec])
-    assert(sibling.children.head.isInstanceOf[VarkaFilterExec])
+    assert(sibling.children.head === VarkaFilterExec(dLess10, child, required = Some(Seq(attrD))))
     // Without a narrowing the sibling is what it always was.
     assert(VarkaFilterColumnarToRowExec(dLess10, child).columnarSibling ===
       VarkaFilterExec(dLess10, child))

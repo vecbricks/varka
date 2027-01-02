@@ -22,6 +22,7 @@ import java.util.Arrays;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Optional;
+import java.util.stream.IntStream;
 
 import javax.annotation.Nullable;
 
@@ -100,11 +101,11 @@ public class VarkaFilterEvaluator extends VarkaEvaluatorBase {
   // the driver; and every pass arm writes exactly (len + 7) / 8 bytes anyway.
   private ArrowBuf maskBuf;
 
-  // The generic-column compaction machinery, rebuilt only when the set of generic positions
+  // The generic-column compaction machinery, rebuilt only when the set of generic input columns
   // changes (in practice once per partition: which columns take the fixed-width Arrow copy is a
   // property of the child's batch layout, not of the row values). Building an UnsafeProjection
   // per batch would put a Janino compile on the per-batch path.
-  private int[] genericPositions;
+  private int[] genericOrdinals;
   private StructType genericSchema;
   private UnsafeProjection genericProjection;
   private RowToColumnConverter genericConverter;
@@ -265,12 +266,12 @@ public class VarkaFilterEvaluator extends VarkaEvaluatorBase {
     }
   }
 
-  private void genericMachinery(int[] positions) {
-    if (!Arrays.equals(positions, genericPositions)) {
-      genericPositions = positions;
+  private void genericMachinery(int[] ordinals) {
+    if (!Arrays.equals(ordinals, genericOrdinals)) {
+      genericOrdinals = ordinals;
       var attrs = new ArrayList<Attribute>();
-      for (int position : positions) {
-        attrs.add(childAttributes().apply(position));
+      for (int ordinal : ordinals) {
+        attrs.add(childAttributes().apply(ordinal));
       }
       Seq<Attribute> attributes = CollectionConverters.asScala(attrs).toSeq();
       genericSchema = DataTypeUtils$.MODULE$.fromAttributes(attributes);
@@ -285,6 +286,11 @@ public class VarkaFilterEvaluator extends VarkaEvaluatorBase {
   @SuppressWarnings("unchecked")
   private static Seq<Expression> expressions(Seq<? extends Expression> items) {
     return (Seq<Expression>) (Seq<?>) items;
+  }
+
+  /** {@link #filterCompact(ColumnarBatch, int[])} with every column of the input in the output. */
+  public ColumnarBatch filterCompact(ColumnarBatch input) {
+    return filterCompact(input, IntStream.range(0, childAttributes().size()).toArray());
   }
 
   /**
@@ -314,12 +320,16 @@ public class VarkaFilterEvaluator extends VarkaEvaluatorBase {
    * compaction is real. At {@code count == 0} the per-row scans are
    * skipped - they are O(len) either way today, which is why the 0%-selected rung is the weakest of
    * the committed ladder.
+   *
+   * <p>{@code kept} holds the ordinals of the input's columns that the output batch has, in its
+   * order: its column {@code j} is the input's {@code kept[j]}. No other column is copied,
+   * forwarded or read here, whatever its type; the kernel reads those of the predicate itself.
    */
-  public ColumnarBatch filterCompact(ColumnarBatch input) {
+  public ColumnarBatch filterCompact(ColumnarBatch input, int[] kept) {
     VarkaSelection selection = filterMask(input);
     int len = input.numRows();
     int count = selection.count();
-    int width = childAttributes().size();
+    int width = kept.length;
     if (count == len) {
       // Every row survives: forward the child's columns rather than copy them. The ownership
       // contract carries this by itself - trackOwned is told the batch owns nothing, so release()
@@ -328,7 +338,7 @@ public class VarkaFilterEvaluator extends VarkaEvaluatorBase {
       // the output batch is released before the next input is requested.
       var forwarded = new ColumnVector[width];
       for (int j = 0; j < width; j++) {
-        forwarded[j] = input.column(j);
+        forwarded[j] = input.column(kept[j]);
       }
       var batch = new ColumnarBatch(forwarded);
       batch.setNumRows(count);
@@ -341,7 +351,8 @@ public class VarkaFilterEvaluator extends VarkaEvaluatorBase {
       var generic = new int[width];
       int genericCount = 0;
       for (int j = 0; j < width; j++) {
-        if (input.column(j) instanceof ArrowColumnVector acv
+        ColumnVector column = input.column(kept[j]);
+        if (column instanceof ArrowColumnVector acv
             && acv.getValueVector() instanceof BaseFixedWidthVector src
             && src.getValueCount() == len && copiesWidth(src)) {
           // getTransferPair conjures an empty vector of the source's own type, so these two copies
@@ -350,7 +361,7 @@ public class VarkaFilterEvaluator extends VarkaEvaluatorBase {
           var dst = (BaseFixedWidthVector) src.getTransferPair(src.getField(), taskAllocator())
               .getTo();
           columns[j] = compactWidth(dst, src, selection, len, count, owned);
-        } else if (input.column(j) instanceof ArrowColumnVector acv
+        } else if (column instanceof ArrowColumnVector acv
             && VarkaInputVectors.isNanosStruct(acv.getValueVector(), len)) {
           columns[j] = compactNanos(
               (StructVector) acv.getValueVector(), selection, len, count, owned);
@@ -359,8 +370,8 @@ public class VarkaFilterEvaluator extends VarkaEvaluatorBase {
         }
       }
       if (genericCount > 0) {
-        compactGeneric(input, columns, Arrays.copyOf(generic, genericCount), selection, count,
-            owned);
+        compactGeneric(input, kept, columns, Arrays.copyOf(generic, genericCount), selection,
+            count, owned);
       }
       var batch = new ColumnarBatch(columns);
       batch.setNumRows(count);
@@ -372,10 +383,13 @@ public class VarkaFilterEvaluator extends VarkaEvaluatorBase {
     }
   }
 
-  /** The columns with no typed copy, through one per-row pass over the selected rows. */
-  private void compactGeneric(ColumnarBatch input, ColumnVector[] columns, int[] positions,
-      VarkaSelection selection, int count, List<ColumnVector> owned) {
-    genericMachinery(positions);
+  /**
+   * The columns with no typed copy, through one per-row pass over the selected rows. They are the
+   * output's at {@code positions}, and the input's at {@code kept} of these.
+   */
+  private void compactGeneric(ColumnarBatch input, int[] kept, ColumnVector[] columns,
+      int[] positions, VarkaSelection selection, int count, List<ColumnVector> owned) {
+    genericMachinery(Arrays.stream(positions).map(position -> kept[position]).toArray());
     int rows = Math.max(count, 1);
     WritableColumnVector[] vectors = offHeapColumnVectorEnabled
         ? OffHeapColumnVector.allocateColumns(rows, genericSchema)

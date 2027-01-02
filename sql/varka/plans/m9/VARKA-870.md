@@ -75,8 +75,8 @@ bits. Both arms answer alike, so a wrong choice costs time only.
 
 - Columns of 1, 2 and 16 bytes keep the copy of a row at a time (until row 915, section 10).
 - **Columns the projection drops are still copied.** `SELECT ts ... WHERE ts < ts2` copies `ts2`
-  for nothing. Skipping it needs the filter to know what its consumer reads, and is a later pull
-  request of this row.
+  for nothing. Skipping it needs the filter to know what its consumer reads, and is row 916
+  (section 11).
 - VARKA-128's guard, a scalar copy where few lanes of a group are kept, and its ladder of
   selectivities stay in `m10/SCOPE.md` item 39.
 - The titles of the timestamp benchmark's filter sections. They name the condition alone
@@ -465,5 +465,53 @@ the next step for `SMALLINT` and `TINYINT`.
 1. Each of the three queries is within 2 ns a row of the one with the `BIGINT`.
 2. At 1% kept none is slower than before by a tenth.
 3. The `INT` and `BIGINT` sections do not move by a tenth: their copies are unchanged.
+
+*Outcome, 2 January 2027: written, not measured, and not compiled on the laptop.*
+
+## 11. Row 916: the columns only the predicate reads
+
+`SELECT i2 + i3 AS v FROM t WHERE k >= 10` needs `k` for the condition alone, and the filter copied
+its kept values beside those of `i2` and `i3`. Nothing read the copy.
+
+**The admission check.** The two runs of section 10, 90% of the rows kept. An `INT` copy is a third
+of what "k dropped" costs beyond its table with every row kept, where nothing is copied; a `BIGINT`
+copy is what "INT beside BIGINT" costs beyond its own such table and two `INT` copies. Each is given
+with its share of its own section's time. The rule, written before the runs: build it if, at 1% or
+at 90% kept, a copy is 10% or more of its section and 5% or more of "k dropped, computed, to rows".
+
+| a copy of | EPYC 7763, ns a row | share | EPYC 9V45, ns a row | share |
+|---|---:|---:|---:|---:|
+| `INT` | 1.28 | 17% | 0.44 | 12% |
+| `BIGINT` | 2.15 | 26% | 0.75 | 20% |
+
+The `INT` figure is an upper bound, as it holds a third of what the three copies share. Of the query
+above, with its kernel and its rows, one `INT` is 6.5% on the EPYC 7763. On the EPYC 9V45 it is 4.6%
+at 90% kept, and 13.6% at 1%, where the rule is met. One run gives each figure, and
+shapes that row 915 did not touch moved by up to 0.5 ns between two runs.
+
+**What is built.** The rule plans a Varka projection over a Varka filter in one place, and there it
+gives the filter the columns that the projection's entries read, the ones no kernel computes
+included (`VarkaFilterExec.required`). They are the filter's whole output: the compacted batch, the
+batch handed on where every row is kept, and the batch of the row path have those columns and no
+other. An operator that asked for a column left out would fail to bind it when its task starts, so
+there is no stale or empty vector to read by mistake. The predicate reads the child's batch, as
+before.
+
+Unchanged: a filter whose projection reads every column; one with a conjunct left to Spark's row
+filter, which converts rows from the selection and copies no batch; and any query whose projection
+only forwards columns to a row consumer, which is that same row node (VARKA-78). The ordering and
+partitioning a filter reports stay its child's, and the projection above maps them as it did.
+
+**Predictions, registered before the run.** Five sections under the columnar sink drop `k`: "k
+dropped" and the four of an `INT` beside another type. "k read" is the control. Before is
+`results/VARKA-916-filter-before-epyc7763.txt` and `results/VARKA-916-filter-before-epyc9v45.txt`,
+the runs after row 915.
+
+1. On the EPYC 7763 at 90% kept, the mean saving of the five sections, less the change of the
+   control, is 0.6 ns a row or more.
+2. On the EPYC 9V45 it is more than zero. The 0.44 ns expected is within what one run's sections
+   move by, so if the mean is under 0.3 ns, a second run on each side decides.
+3. The tables with every row kept, and the control, do not move by a tenth. The saving in "k
+   dropped, computed, to rows" is too small a part of it for one run to show.
 
 *Outcome, 2 January 2027: written, not measured, and not compiled on the laptop.*

@@ -1,0 +1,202 @@
+================================================================================================
+a filter that narrows its output
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+over 20000000 Arrow-cached rows:                  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+--------------------------------------------------------------------------------------------------------------------------------
+A one column, filtered and output (no narrowing)             45             58          14        447.2           2.2       1.0X
+B two columns, the other output (narrowing)                  40             50           8        503.3           2.0       1.1X
+C two columns, both output (no narrowing)                    34             39           6        595.3           1.7       1.3X
+D two columns, both in the predicate (narrowing)             34             41           7        595.7           1.7       1.3X
+E one column, no output (count)                              25             32           7        802.0           1.2       1.8X
+F A at about 1% selectivity                                  16             20           5       1226.3           0.8       2.7X
+G B at about 1% selectivity                                  18             23           5       1090.5           0.9       2.4X
+A through toRdd (row path forced)                           232            235           3         86.1          11.6       0.2X
+B through toRdd (row path forced)                           279            283           6         71.7          13.9       0.2X
+C through toRdd (row path forced)                           290            294           5         68.9          14.5       0.2X
+
+
+================================================================================================
+filter over INT, k dropped
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+filter over INT, k dropped, 1% kept over 5000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+--------------------------------------------------------------------------------------------------------------------------------------------------
+row path                                                                      170            173           4         29.4          34.0       1.0X
+varka                                                                          31             36           6        160.3           6.2       5.4X
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+filter over INT, k dropped, 90% kept over 5000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+---------------------------------------------------------------------------------------------------------------------------------------------------
+row path                                                                       273            280           8         18.3          54.7       1.0X
+varka                                                                           38             44           6        132.9           7.5       7.3X
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+filter over INT, k dropped, all kept, no copy over 5000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+------------------------------------------------------------------------------------------------------------------------------------------------------------
+row path                                                                                266            269           4         18.8          53.1       1.0X
+varka                                                                                    18             21           6        282.2           3.5      15.0X
+
+
+================================================================================================
+filter over INT, k read
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+filter over INT, k read, 1% kept over 5000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+-----------------------------------------------------------------------------------------------------------------------------------------------
+row path                                                                   167            169           2         30.0          33.4       1.0X
+varka                                                                       28             32           5        177.7           5.6       5.9X
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+filter over INT, k read, 90% kept over 5000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+------------------------------------------------------------------------------------------------------------------------------------------------
+row path                                                                    272            274           1         18.4          54.5       1.0X
+varka                                                                        35             38           5        142.3           7.0       7.7X
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+filter over INT, k read, all kept, no copy over 5000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+---------------------------------------------------------------------------------------------------------------------------------------------------------
+row path                                                                             266            274          16         18.8          53.2       1.0X
+varka                                                                                 17             20           4        300.5           3.3      16.0X
+
+
+================================================================================================
+filter over INT, k dropped, computed, to rows
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+filter over INT, k dropped, computed, to rows, 1% kept over 5000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+---------------------------------------------------------------------------------------------------------------------------------------------------------------------
+row path                                                                                         166            167           2         30.2          33.1       1.0X
+varka                                                                                             28             32           6        177.0           5.6       5.9X
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+filter over INT, k dropped, computed, to rows, 90% kept over 5000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+----------------------------------------------------------------------------------------------------------------------------------------------------------------------
+row path                                                                                          274            278           4         18.2          54.8       1.0X
+varka                                                                                             102            103           2         49.2          20.3       2.7X
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+filter over INT, k dropped, computed, to rows, all kept, no copy over 5000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+row path                                                                                                   270            271           1         18.6          53.9       1.0X
+varka                                                                                                       90             92           2         55.5          18.0       3.0X
+
+
+================================================================================================
+filter, INT beside BIGINT
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+filter, INT beside BIGINT, 1% kept over 5000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+-------------------------------------------------------------------------------------------------------------------------------------------------
+row path                                                                     184            186           2         27.1          36.9       1.0X
+varka                                                                         33             34           2        153.4           6.5       5.7X
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+filter, INT beside BIGINT, 90% kept over 5000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+--------------------------------------------------------------------------------------------------------------------------------------------------
+row path                                                                      275            276           1         18.2          55.0       1.0X
+varka                                                                          43             44           2        116.2           8.6       6.4X
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+filter, INT beside BIGINT, all kept, no copy over 5000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+-----------------------------------------------------------------------------------------------------------------------------------------------------------
+row path                                                                               278            280           2         18.0          55.6       1.0X
+varka                                                                                   17             20           4        289.2           3.5      16.1X
+
+
+================================================================================================
+filter, INT beside DECIMAL(18,2)
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+filter, INT beside DECIMAL(18,2), 1% kept over 5000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+--------------------------------------------------------------------------------------------------------------------------------------------------------
+row path                                                                            277            279           3         18.1          55.4       1.0X
+varka                                                                                29             31           4        174.3           5.7       9.7X
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+filter, INT beside DECIMAL(18,2), 90% kept over 5000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+---------------------------------------------------------------------------------------------------------------------------------------------------------
+row path                                                                             412            415           4         12.1          82.4       1.0X
+varka                                                                                 47             50           3        105.3           9.5       8.7X
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+filter, INT beside DECIMAL(18,2), all kept, no copy over 5000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+------------------------------------------------------------------------------------------------------------------------------------------------------------------
+row path                                                                                      449            490          23         11.1          89.7       1.0X
+varka                                                                                          19             22           4        257.5           3.9      23.1X
+
+
+================================================================================================
+filter, INT beside BOOLEAN
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+filter, INT beside BOOLEAN, 1% kept over 5000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+--------------------------------------------------------------------------------------------------------------------------------------------------
+row path                                                                      278            282           7         18.0          55.6       1.0X
+varka                                                                          24             28           5        204.6           4.9      11.4X
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+filter, INT beside BOOLEAN, 90% kept over 5000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+---------------------------------------------------------------------------------------------------------------------------------------------------
+row path                                                                       382            396          10         13.1          76.4       1.0X
+varka                                                                           31             34           5        159.2           6.3      12.2X
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+filter, INT beside BOOLEAN, all kept, no copy over 5000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+------------------------------------------------------------------------------------------------------------------------------------------------------------
+row path                                                                                389            393           4         12.8          77.8       1.0X
+varka                                                                                    14             17           4        352.4           2.8      27.4X
+
+
+================================================================================================
+filter, INT beside SMALLINT
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+filter, INT beside SMALLINT, 1% kept over 5000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+---------------------------------------------------------------------------------------------------------------------------------------------------
+row path                                                                       279            282           4         17.9          55.7       1.0X
+varka                                                                           24             27           5        208.5           4.8      11.6X
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+filter, INT beside SMALLINT, 90% kept over 5000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+----------------------------------------------------------------------------------------------------------------------------------------------------
+row path                                                                        383            387           5         13.1          76.5       1.0X
+varka                                                                            40             42           3        125.3           8.0       9.6X
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+filter, INT beside SMALLINT, all kept, no copy over 5000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+-------------------------------------------------------------------------------------------------------------------------------------------------------------
+row path                                                                                 389            391           2         12.8          77.9       1.0X
+varka                                                                                     15             17           4        343.5           2.9      26.8X
+
+
