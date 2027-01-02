@@ -1026,6 +1026,11 @@ class VarkaDifferentialSuite extends QueryTest with VarkaMaybeThrows with VarkaT
       ("varka_cse_sum", fields(false, "a" -> IntegerType, "b" -> IntegerType,
         "c" -> IntegerType, "s" -> StringType), Seq(
         Row(Int.MaxValue, -1, 1, "9"), Row(1, 2, 3, "9"))),
+      // The same over the widest decimals.
+      ("varka_cse_sum38", fields(false, "a" -> DecimalType(38, 0), "b" -> DecimalType(38, 0),
+        "c" -> DecimalType(38, 0)), Seq(
+        Row(BigDecimal("9" * 38), BigDecimal(-1), BigDecimal(1)),
+        Row(BigDecimal(1), BigDecimal(2), BigDecimal(3)))),
       ("varka_cse_and", fields(true, wide: _*), wideRows),
       ("varka_cse_and_nn", fields(false, wide: _*), wideRows))
     for ((name, schema, rows) <- tables; session <- Seq(spark, varkaSpark)) {
@@ -1036,21 +1041,21 @@ class VarkaDifferentialSuite extends QueryTest with VarkaMaybeThrows with VarkaT
   }
 
   private def uncacheCseTables(): Unit = for (session <- Seq(spark, varkaSpark);
-      name <- Seq("varka_cse_388", "varka_cse_arr", "varka_cse_sum", "varka_cse_and",
-        "varka_cse_and_nn")) {
+      name <- Seq("varka_cse_388", "varka_cse_arr", "varka_cse_sum", "varka_cse_sum38",
+        "varka_cse_and", "varka_cse_and_nn")) {
     session.catalog.uncacheTable(name)
     session.catalog.dropTempView(name)
   }
 
   /**
-   * Runs `query` under ANSI in the four cells, whole-stage codegen on and off and the kernel
-   * serving and declined (`setDeclineKernelForTesting`), and fails where Varka's outcome differs
-   * from Spark's in the same codegen setting. Returns Spark's outcome per codegen setting and
-   * Varka's executed plan per cell, keyed (codegen, declined). The suite reads the cache
-   * unpruned where every batch holds one row ([[beforeAll]]), so the row whose shared extract
-   * can raise reaches the filters.
+   * Runs `query`, under ANSI unless `ansi` is false, in the four cells, whole-stage codegen on and
+   * off and the kernel serving and declined (`setDeclineKernelForTesting`), and fails where
+   * Varka's outcome differs from Spark's in the same codegen setting. Returns Spark's outcome per
+   * codegen setting and Varka's executed plan per cell, keyed (codegen, declined). The suite reads
+   * the cache unpruned where every batch holds one row ([[beforeAll]]), so the row whose shared
+   * extract can raise reaches the filters.
    */
-  private def checkFourCells(query: String, filterExecCse: Boolean = true)
+  private def checkFourCells(query: String, filterExecCse: Boolean = true, ansi: Boolean = true)
       : (Map[Boolean, VarkaMaybeThrows.Outcome], Map[(Boolean, Boolean), SparkPlan]) = {
     def cell(codegen: Boolean): Seq[(Boolean, Boolean, VarkaMaybeThrows.Outcome, SparkPlan)] = {
       val onSpark = outcome(spark, query)
@@ -1064,7 +1069,7 @@ class VarkaDifferentialSuite extends QueryTest with VarkaMaybeThrows with VarkaT
         (codegen, declined, onSpark, plan.getOrElse(fail(s"$name: no plan for $query")))
       }
     }
-    val cells = withAnsi(true) {
+    val cells = withAnsi(ansi) {
       withBothConf(SQLConf.SUBEXPRESSION_ELIMINATION_ENABLED.key, "true") {
         withBothConf(SQLConf.SUBEXPRESSION_ELIMINATION_FILTER_EXEC_ENABLED.key,
             filterExecCse.toString) {
@@ -1239,6 +1244,105 @@ class VarkaDifferentialSuite extends QueryTest with VarkaMaybeThrows with VarkaT
         "s > CAST(a + b + c AS STRING) AND s <> CAST((a + b + c) - 1 AS STRING)")
       assert(sBranch.values.forall(_ == VarkaMaybeThrows.Answered(Seq(Row(1), Row(3)))), sBranch)
       pBranch.values.foreach(assertNotFused)
+    } finally {
+      uncacheCseTables()
+    }
+  }
+
+  // varka-session-lint: allow a plan rule's decision, read in the plan and against Spark's
+  // answer in each of the four cells
+  test("a projection of one sum in two orders raises where Spark's raises and nowhere else") {
+    cacheCseTables()
+    try {
+      // `a + b + c` and `a + c + b` are one common subexpression, which Spark computes as the
+      // projection's first use writes it. On the first row only `a + c` overflows.
+      val (s, p) = checkFourCells(
+        "SELECT a + b + c AS x, CAST(a + c + b AS STRING) AS y FROM varka_cse_sum")
+      assert(s.values.forall(_ == VarkaMaybeThrows.Answered(
+        Seq(Row(Int.MaxValue, Int.MaxValue.toString), Row(6, "6")))), s)
+      p.values.foreach(assertNotFused)
+      // The first use is an arm that no row takes, and Spark computes it on every row, since both
+      // arms hold the sum. They subtract different numbers, so that the optimizer keeps the IF.
+      val arms = "IF(c > 5, (a + c + b) - 1, (a + b + c) - 2) AS x"
+      for (rest <- Seq("CAST(a + b + c AS STRING) AS y", "(a + b + c) - 1 AS y")) {
+        val (sArm, pArm) = checkFourCells(s"SELECT $arms, $rest FROM varka_cse_sum")
+        assert(sArm.values.forall(raisedWith("ARITHMETIC_OVERFLOW")(_)), sArm)
+        pArm.values.foreach(assertNotFused)
+      }
+    } finally {
+      uncacheCseTables()
+    }
+  }
+
+  // varka-session-lint: allow a plan rule's decision, read in the plan and against Spark's
+  // answer in each of the four cells
+  test("a projection whose kernel computes the first of two orders on every row, or whose sums " +
+      "are written alike or overflow alike, keeps the kernel") {
+    cacheCseTables()
+    try {
+      // The kernel declines the batch where either order overflows, and the fallback computes the
+      // first one alone, as Spark does: the first query answers and the second raises.
+      val (s, p) = checkFourCells("SELECT a + b + c AS x, a + c + b AS y FROM varka_cse_sum")
+      assert(s.values.forall(_ == VarkaMaybeThrows.Answered(
+        Seq(Row(Int.MaxValue, Int.MaxValue), Row(6, 6)))), s)
+      p.values.foreach(assertFused)
+      val (sFirst, pFirst) =
+        checkFourCells("SELECT a + c + b AS x, a + b + c AS y FROM varka_cse_sum")
+      assert(sFirst.values.forall(raisedWith("ARITHMETIC_OVERFLOW")(_)), sFirst)
+      pFirst.values.foreach(assertFused)
+      // Under ANSI a decimal sum that keeps its scale raises past 38 digits, as an INT one does.
+      val (s38, p38) =
+        checkFourCells("SELECT a + b + c AS x, a + c + b AS y FROM varka_cse_sum38")
+      val (nines, six) = (new java.math.BigDecimal("9" * 38), new java.math.BigDecimal(6))
+      assert(s38.values.forall(_ == VarkaMaybeThrows.Answered(
+        Seq(Row(nines, nines), Row(six, six)))), s38)
+      // Three such terms are too deep a chain for two long lanes, where one order alone is left
+      // to Spark too. So the pair has to fuse wherever its first order does.
+      val (_, alone) = checkFourCells("SELECT a + b + c AS x FROM varka_cse_sum38")
+      p38.foreach { case (cell, plan) =>
+        if (find(alone(cell))(isVarkaNode(_)).isDefined) assertFused(plan)
+      }
+      for (query <- Seq(
+          "SELECT a + b + c AS x, CAST(a + b + c AS STRING) AS y FROM varka_cse_sum",
+          "SELECT a + b + c AS x, CAST(A + B + C AS STRING) AS y FROM varka_cse_sum",
+          "SELECT a + b AS x, CAST(b + a AS STRING) AS y FROM varka_cse_sum",
+          "SELECT try_add(a, c) AS x, try_add(c, a) AS y FROM varka_cse_sum")) {
+        val (_, plans) = checkFourCells(query)
+        plans.values.foreach(assertFused)
+      }
+    } finally {
+      uncacheCseTables()
+    }
+  }
+
+  // varka-session-lint: allow a plan rule's decision, read in the plan and against Spark's
+  // answer in each of the four cells
+  test("a sum that is NULL on overflow has one value in both its orders, as Spark's has") {
+    cacheCseTables()
+    try {
+      // `a + c` overflows on the first row, so the sum written first is NULL there, and Spark
+      // gives that value to the other order too, whose own sum is `a`.
+      val sums = "try_add(try_add(a, c), b) AS x, try_add(try_add(a, b), c) AS y"
+      for (ansi <- Seq(true, false)) {
+        val (s, p) = checkFourCells(s"SELECT $sums FROM varka_cse_sum", ansi = ansi)
+        assert(s.values.forall(_ == VarkaMaybeThrows.Answered(
+          Seq(Row(null, null), Row(6, 6)))), s)
+        p.values.foreach(assertNotFused)
+      }
+      // The coalesces keep the optimizer from taking the two conjuncts for one.
+      val (sFilter, pFilter) = checkFourCells("SELECT a FROM varka_cse_sum WHERE " +
+        "coalesce(try_add(try_add(a, c), b), 0) = 0 AND " +
+        "coalesce(try_add(try_add(a, b), c), 1) = 1")
+      assert(sFilter.values.forall(
+        _ == VarkaMaybeThrows.Answered(Seq(Row(Int.MaxValue)))), sFilter)
+      pFilter.values.foreach(assertNotFused)
+      // Outside ANSI a decimal sum is NULL where it passes 38 digits.
+      val six = new java.math.BigDecimal(6)
+      val (s38, p38) = checkFourCells(
+        "SELECT a + c + b AS x, a + b + c AS y FROM varka_cse_sum38", ansi = false)
+      assert(s38.values.forall(_ == VarkaMaybeThrows.Answered(
+        Seq(Row(null, null), Row(six, six)))), s38)
+      p38.values.foreach(assertNotFused)
     } finally {
       uncacheCseTables()
     }
