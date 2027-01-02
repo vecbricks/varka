@@ -16,7 +16,7 @@
 #
 """Which rule for passing rows through stays near the better of the two pure ways (VARKA-819 3.6)?
 
-  python3 -I verify_819_pass_rule.py > results/VARKA-819-pass-rule.txt   # 30 s on 16 cores
+  python3 -I VARKA-819-pass-rule.py > VARKA-819-pass-rule.txt   # 30 s on 16 cores
 
 Cost of a partition, in units of one partial row behind the shuffle: r for each row that goes
 through the table, 1 for each partial row given out. All through the table: A = sum of r + G, G the
@@ -222,7 +222,7 @@ if __name__ == "__main__":
         res = [x for rows in p.imap(cell, cells, 4) for x in rows]
     names = list(res[0][2])
     print("VARKA-819 admission check: the cost of each rule for passing rows through, over the")
-    print("better of the two pure ways. Written by verify_819_pass_rule.py, which explains it.\n")
+    print("better of the two pure ways. Written by VARKA-819-pass-rule.py, which explains it.\n")
     print(f"{len(res)} cells: {len(cells)} sets of rows, {len(R)} costs r.")
 
     def table(title, heads, pick):

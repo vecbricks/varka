@@ -227,7 +227,7 @@ is the list.
 
 | finding | where |
 | :--- | :--- |
-| look at the latest rows, pass on a budget of cost | `VARKA-819.md` 2 item 7, 3.6; `verify_819_pass_rule.py` and its results |
+| look at the latest rows, pass on a budget of cost | `VARKA-819.md` 2 item 7, 3.6; `results/VARKA-819-pass-rule.py` and its results |
 | a passed row costs an exchange; skewed and distinct keys; 100 rows a key | 819, 6, part A1b |
 | partitioned, frozen | 819, 3.9, arms of part A2 |
 | key in the slot, blocks of probes, load 1/4, records, more slots for the range | 819, 3.1 and 6, part A3 |

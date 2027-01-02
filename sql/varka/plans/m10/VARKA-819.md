@@ -64,7 +64,7 @@ open: memory that is refused, and a grouping that does not reduce its rows.
    | 200,000, 100 rows each | 1% | 99.9%, 1.9% | 99.9%, 7.7% |
 
    So 3.6 starts from the cost. Thirteen forms of rule were compared on a grid of orders, sizes,
-   rows a key, costs and seeds (`verify_819_pass_rule.py`, `results/VARKA-819-pass-rule.txt`).
+   rows a key, costs and seeds (`results/VARKA-819-pass-rule.py`, `results/VARKA-819-pass-rule.txt`).
 
 *What still needs a run:* part A, first, with its rules in section 6.
 

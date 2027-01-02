@@ -1,5 +1,5 @@
 VARKA-819 admission check: the cost of each rule for passing rows through, over the
-better of the two pure ways. Written by verify_819_pass_rule.py, which explains it.
+better of the two pure ways. Written by VARKA-819-pass-rule.py, which explains it.
 
 10395 cells: 1155 sets of rows, 9 costs r.
 
