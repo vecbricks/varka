@@ -171,6 +171,9 @@ In the library, against `Long.parseLong`:
 
 In Varka:
 
+- **Bytes that look like the fill** (a): a zero byte at each end and inside, DEL at each end, digits
+  of another script, each against what Spark says on that day. *Spark's rule for DEL was changed on
+  5 December 2026 and changed back on the 22nd, so no expected value is written by hand.*
 - **`LongTextLanesSuite`** (a; twin at 128 bits): against `toLong` and `toInt`, with the edges of
   the four types and one beside each; the share of accepted rows is the one that was drawn.
   *`'2147483648'` as `INT` fails if the range is looked at after

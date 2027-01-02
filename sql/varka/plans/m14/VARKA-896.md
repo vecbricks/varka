@@ -34,7 +34,7 @@ its share, its bar for G3 or G4, and "build" or "do not build".
    file in `buildParquetTable` from `datesQuery` alone.
 6. **The cached table must fit.** The driver refuses a run whose table does not stay in memory;
    `10^8` rows of the date table is the most that was seen to fit a runner (the workflow's text for
-   `rows`). The table of 3.1 has about 180 bytes a row, so 20 million rows are 3.6 GB.
+   `rows`). The table of 3.1 has about 260 bytes a row, so 20 million rows are 5.2 GB.
 7. **The stock arm is Spark 4.3.0 today** (`STOCK_VERSION` in the workflows). By the time of this
    milestone it is another.
 
@@ -57,6 +57,18 @@ typed:
 | `m`, `DECIMAL(12, 2)` | `sm` | `-75.25` |
 | `x`, `DOUBLE`, 1 to 15 digits with a point, 0 or from 0.001 to below 10 million | `sx` | `482.1337` |
 
+| `d` | `sd1` | `2026-1-5`: no 0 in front of a month or day under 10 |
+| `ts` | `stz0` | `2024-12-29T18:15:30+00:00` |
+| `m` | `sm4` | `-75.2513`: two more digits, drawn from 00 to 49, so that it rounds to `m` |
+| `xe`, `DOUBLE`, from 10 million on | `sxe` | `4.821337E8` |
+
+**The last four are layouts that the first plans left to Spark.** They are timed on stock Spark
+alone, and have no bar. They show what a user loses while such a column stays odd.
+
+**What these files cannot say is how often a text is odd**, since Spark's own casts wrote them, and
+no file of a user's was read. So whether a wider layout is built is decided by the cost section of
+its row (899, 900, 902) and by the owner.
+
 The texts are made by Spark's own casts and formatter from the typed columns, once, in the builder.
 For `stz` that is the cast of `convert_timezone('America/Los_Angeles', 'UTC', ..)` over the local
 time, with a `T` for the space and a `Z` at the end. `date_format` in the session's zone would move
@@ -77,6 +89,7 @@ Each entry is three queries: **converted**, **carried** (the source column passe
 | :--- | :--- | :--- | :--- |
 | text in, 9 | `CAST(sd AS DATE)`, and `sts`, `stsf`, `stz`, `st`, `sl`, `sm`, `sx` to their types | `sd`, .. | `d`, .. |
 | | `CAST(sts AS TIMESTAMP_NTZ)` | `sts` | the same value, a column more |
+| wider text in, 4, stock Spark only | `CAST(sd1 AS DATE)`, and `stz0`, `sm4`, `sxe` | `sd1`, .. | `d`, `ts`, `m`, `xe` |
 | text out, 4 | `CAST(d AS STRING)`, and `ts`, `tsf`, `t` | `d`, .. | `sd`, .. |
 | patterns in, 2 | `to_date(sdp, 'MM/dd/yyyy')`, `to_timestamp(sts, 'yyyy-MM-dd HH:mm:ss')` | `sdp`, `sts` | `d`, `ts` |
 | patterns out, 2 | `date_format(ts, 'yyyy-MM')`, `date_format(d, 'MM/dd/yyyy')` | `ts`, `d` | a column more, `sdp` |
@@ -110,7 +123,7 @@ table a CPU:
 
 A person may raise a bar in the table with a reason beside it, never lower it. The table is
 `results/text-shares.md` in this folder, made by the script; the raised bars are a file it reads,
-`results/text-bars.tsv`.
+`results/text-bars.tsv`. That file marks the four wider entries "no bar".
 
 ### 3.4 What is deliberately unchanged
 
@@ -144,9 +157,10 @@ merge script and the workflow's options.
   two differ, the share is of another computation. It also catches a text that the cast reads in
   another way.
 - **The columns are what the table says**: lengths of 10, 19 and, for `stz`, 20, no null but every
-  31st, `stsf` of 19 to 26 bytes. 1,000 rows cannot show a fault of one row in 8,800. So the
-  builder's expressions for `ts` and `x` also get values from the cut ranges and just beside them,
-  and the test asserts that no `ts` is in the hour that comes twice and that no `sx` has an `E`.
+  31st, `stsf` of 19 to 26 bytes, `sd1` of 8 to 10, `stz0` of 25, and every `sxe` with an `E`. 1,000
+  rows cannot show a fault of one row in 8,800. So the builder's expressions for `ts` and `x` also
+  get values from the cut ranges and just beside them, and the test asserts that no `ts` is in the
+  hour that comes twice and that no `sx` has an `E`.
 - **The run checks itself**: before it times an entry, the driver compares the checksums of
   *converted* and *ready* over the whole table, and stops if they differ.
 - **`SurfaceTest`**: the new shape's names, and that only this surface uses the new consumer.
@@ -174,6 +188,10 @@ them, since a file adds reading to all three queries and makes each share smalle
 2. For text in without a pattern it is above half for timestamps and near a half for dates.
 3. It is near a third for integers and above a third for decimals and doubles. None is under a
    fifth.
+   *What is known*: Spark's `TimestampNanosBenchmark` of 15 November 2026 (EPYC 7763, JDK 25) has
+   288.1 ns for a query that makes and writes a timestamp and 201.2 for one that builds a text and
+   reads it. Integers are the least sure: Spark reads them from bytes with no object. If they fall
+   under a fifth, row 901 keeps its digits for rows 902 and 903, and its kernel is not built.
 4. Carrying the strings costs more than carrying the typed column, by 2 to 6 ns a row.
 5. From Parquet with Snappy each share is smaller by a third or more.
 6. Varka with no kernel is within 1.1 times of its row path, since nothing here fuses.
@@ -206,7 +224,7 @@ Two parts. This row is the first of the milestone; nothing but the opening block
   for the table and no reason to change the queries.
 
 - **896a**, `[VARKA-896] Time queries that read and write text on stock Spark`, branch
-  `varka-896a-text-surface`, from `master`, about 570 lines: 295 of the surface, 205 of tests, 70 of
+  `varka-896a-text-surface`, from `master`, about 650 lines: 345 of the surface, 235 of tests, 70 of
   scripts.
 - **896b**, `[VARKA-896] Set the bar for each type of text`, branch `varka-896b-text-shares`, after
   896a, about 250 lines: the script, the four runs, the table, section 9. It also writes into
