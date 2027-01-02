@@ -137,8 +137,8 @@ public final class VarkaZonedDeclinesSuite {
   }
 
   @Test
-  @DisplayName("a decimal of 35 digits or more into a TIMESTAMP declines since Spark's interpreter "
-      + "and generated code differ there, and one of 34 and a TIMESTAMP into any wide type fuse")
+  @DisplayName("a decimal of 35 digits or more into a TIMESTAMP declines, and one of 34 and a "
+      + "TIMESTAMP into any wide type fuse")
   void widestDecimalsIntoTimestamp() {
     // The chains are past the cap of two long lanes, so the caps are those of a wider vector.
     var defaults = VarkaEmitOptions.DEFAULTS;
@@ -204,9 +204,6 @@ public final class VarkaZonedDeclinesSuite {
     put(forms, VarkaZoneCompiler.PART_DAY_BUCKET_REASON, "time_bucket(INTERVAL '30' HOUR, ts)");
     put(forms, VarkaZoneCompiler.ROUND_OFF_REASON, "months_between(ts, ts2, i > 0)",
         "months_between(ts, ts2, CAST(NULL AS BOOLEAN))");
-    put(forms, later("make_timestamp of fields, with DECIMAL seconds,", 351),
-        "make_timestamp(i, i, i, i, i, i)", "try_make_timestamp(i, i, i, i, i, i)",
-        "make_timestamp_ltz(i, i, i, i, i, i)", "try_make_timestamp_ltz(i, i, i, i, i, i)");
     assertDeclines(forms);
   }
 

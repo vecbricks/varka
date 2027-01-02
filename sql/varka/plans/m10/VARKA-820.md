@@ -75,6 +75,11 @@ taken when the batch has no null and its bytes are as many as its rows with ever
 data is then the array of characters itself, widened in lanes. 818's `KeySlotOps` reads the codes as
 a `SMALLINT` column.
 
+**A second user comes later** (1 January 2027): the parsers of milestone 14 read through this class
+and bring no loader of their own. They will ask for a third and a fourth word, for texts of 17
+to 32 bytes (`m14/PLAN.md` 3.2, row B). Nothing of that is built here, and no part of this row
+changes for it.
+
 ### 3.2 Filters
 
 **In the compiler**, `CG/varka/VarkaStringMatch.java`, a record `(int ordinal, List<ByteBuffer>

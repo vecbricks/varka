@@ -492,6 +492,9 @@ in long lanes, and the existing days-from-civil. Its one open question is how a
 question this item has to answer for a fixed-width `CHAR(n)` compare. Whatever
 load this item settles on should be checked against that consumer before it is
 called done, so the string family gets one load path rather than two.
+*(1 January 2027: the design is in `m5/PLAN.md` item 8, and the cast is now rows B to D of
+`m14/PLAN.md`. The load is row 820's, `m10/VARKA-820.md` 3.1. Item 66's decision on a column of text
+as an output is row S there, and `date_format` of section 6 is row U.)*
 
 ### Item 4. Grouped aggregation
 
@@ -5460,6 +5463,9 @@ documentation says when the flag is worth setting, or that it is not.
 *25 November 2026, the owner's decision 15 of `m9/PLAN.md`: milestone 9 declines at two lanes
 where a section loses, and its row 657 builds the form without masks for the zone step alone; the
 lowering for every long-lane kernel stays here.*
+*1 January 2027:* part m of row 699 came here unbuilt. `m9/VARKA-699.md` 5.13 is its design, for the
+comparisons, choices and null tests of the nanosecond timestamps, and `nanos_less.smt2` proves the
+comparison's sign. 5.19 there has the plain loops that were faster still, by 1.6 to 2.6 times.
 *Added 16 October 2026 from `m7/VARKA-374.md` 9.* At `-XX:MaxVectorSize=16` a `long` vector has two
 lanes, and `x86.ad` refuses `VectorLoadMask`, `VectorStoreMask` and `VectorMaskCast` at
 `vlen == 2` before any profile is read, so every mask operation on the long lane runs the Vector
@@ -7224,8 +7230,9 @@ read.
 
 Moving a cast from a column to a literal is right only while the cast keeps the order of the values
 around the literal. Where a clock change breaks that order, Apache Spark's
-`UnwrapCastInBinaryComparison` loses rows or returns extra ones (SPARK-63330; its fix was open on
-26 December 2026). Varka computes its casts row by row and does not depend on this today. It would
+`UnwrapCastInBinaryComparison` lost rows or returned extra ones until SPARK-63330, which this
+repository holds since 1 January 2027: the rule leaves the cast where the zone's clock changes near
+the literal. Varka computes its casts row by row and does not depend on this today. It would
 wherever it moved a range or a comparison through a cast, as item 166 might, and the rule is a
 candidate for item 162's list. State the property once for each cast and prove it, with the zone's
 changes as data for the casts that read a time zone, and give the exact condition where it fails.

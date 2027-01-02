@@ -34,7 +34,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDateNodes.{
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalNodes.{
   PairMul, ScaleDown, WideMul, WidenDecimal}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.{
-  BoundedDivide, ConstDivide, FloatRemainder, IntDivide, PairRemainder}
+  BoundedDivide, ClockField, ConstDivide, FloatRemainder, IntDivide, PairRemainder}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.{
   DecimalStore, ZoneForm, ZoneIndex, ZoneStep}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaHashNodes.{
@@ -434,6 +434,9 @@ class VarkaEmitterBudgetSuite extends VarkaEmitterTestBase with VarkaOwnJvm {
       (new IntDivide(DivKind.REM, Overflow.WRAP, lc, lc1), 2, 0, avx512),
       (new IntDivide(DivKind.PMOD, Overflow.NULL, lc, lc1), 2, 0, avx512),
       (new IntDivide(DivKind.QUOT, Overflow.FAIL, lc, lc1), 2, 0, avx512),
+      // A field of the clock, with its whole turns taken away and without (VARKA-879).
+      (new ClockField(lc, VarkaClockTurn.HOUR), 1, 0, VarkaMatrix.base),
+      (new ClockField(lc, VarkaClockTurn.MINUTE_OF_TIME), 1, 0, VarkaMatrix.base),
       // One word of a pair remainder emits the whole computation (VARKA-577).
       (new PairRemainder(DivKind.REM, Overflow.WRAP, lc, lc1, lc1, lc, Word.LOW), 2, 0,
         VarkaMatrix.base),

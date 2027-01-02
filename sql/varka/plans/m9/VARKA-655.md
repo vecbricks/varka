@@ -3181,7 +3181,8 @@ on. Under Los Angeles, over a year in no order, at 256 bits and wider:
   turns to fused when that cap is raised (`VarkaZoneCompilerSuite`, "months_between is within the
   chain cap ...", holds the depths). At two lanes on x86 it is refused by name under any cap, so
   the form joins `TWO_LANE_REFUSED_DST` in the same change.
-- **`make_timestamp` of six fields** takes `DECIMAL` seconds: row 351, in milestone 10.
+- **`make_timestamp` of six fields** takes `DECIMAL` seconds: row 351, in milestone 10. *Later on
+  1 January 2027:* it moved to row 670, whose part g sets both sections to fuse.
 - **At two 64-bit lanes on x86** eleven of the twenty fused forms are left to the row path
   (`TWO_LANE_REFUSED_DST`): the sums with a day, a month and an interval column, the four
   `timestampadd` by day or month, the three `date_trunc`, and `make_timestamp` of a date and a time.

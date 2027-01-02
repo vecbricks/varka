@@ -1,0 +1,26 @@
+# The arithmetic of the kernel of VARKA-908, checked in Python
+# Command: python3 results/VARKA-908-to-number-check.py 10000   (1 January 2027, fixed seed)
+# 18 fixed formats and 10,000 drawn ones, 200 texts each. 'declined' counts the formats with a sign
+# at both ends: the kernel does not take them, and for 200 texts each the copy of Spark must give
+# the number of the middle, negated once for each minus. 'good for Spark' counts the texts that
+# ToNumberParser.parse takes, by the copy of its steps in the script; 'taken' those on the plan's
+# list. A difference is another number than Spark's, a listed text refused, or another one taken.
+# It says nothing about vectors, Java or Spark itself. The texts are ASCII, and PR is never drawn.
+formats 10018, declined 1513, at most 11 moves in one
+texts 1701000 taken 621283 good for Spark 830022 differences 0
+
+# Planted faults, each on a copy of the script that was not kept, with the argument 500: 518
+# formats, of which 73 are declined. The differences:
+# length cut to a byte                    649 of 89000 texts
+# commas not looked at                    1278 of 89000 texts
+# lengths that end at a comma taken       21162 of 89000 texts
+# group of 0 may be short                 3798 of 89000 texts
+# $ looked for at byte 0 alone            1396 of 89000 texts
+# sign at the end not taken off           4058 of 89000 texts
+# plus taken for MI                       3162 of 89000 texts
+# bytes before the number left in         29778 of 89000 texts
+# high part of a window lost              29734 of 89000 texts
+# minus at the end lost                   2812 of 89000 texts
+# point with nothing behind in the text   1303 of 89000 texts
+# sign at both ends not declined          351 of 103600 texts
+# Spark's sign set and not negated        73 of 73 declined formats

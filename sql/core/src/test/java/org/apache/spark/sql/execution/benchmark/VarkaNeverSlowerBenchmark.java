@@ -28,6 +28,7 @@ import java.util.Locale;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.TimeUnit;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 
@@ -56,8 +57,9 @@ import org.apache.spark.storage.RDDInfo;
  * to it (VARKA-680, {@code sql/varka/plans/m9/VARKA-680.md}). The rows are those of {@code
  * sql/varka/coverage.json} and the compositions of {@code
  * sql/varka/ci/never-slower-compositions.tsv}, each run as the coverage suites run it: a
- * predicate as a filter, any other row as a projection of one entry. Each is timed under both of
- * the {@link Consumer}s of its values, since the one can hide a loss the other shows.
+ * predicate as a filter, a composition of form {@code columns} as a projection of the entries it
+ * names, and any other row as a projection of one entry. Each is timed under both of the {@link
+ * Consumer}s of its values, since the one can hide a loss the other shows.
  *
  * <p>This class measures and classifies. It gives no verdict: {@code dev/varka_never_slower.py}
  * reads its lines, whose fields that tool's first lines state, and holds every rule of the gate.
@@ -146,6 +148,9 @@ public class VarkaNeverSlowerBenchmark extends VarkaSqlBenchmarkBase {
     }
   }
 
+  /** An output column of a composition of form {@code columns}: {@code v1}, {@code v2} and on. */
+  private static final Pattern OUTPUT_COLUMN = Pattern.compile("\\bAS (v\\d+)\\b");
+
   /** One row to time: the SQL that names it, its form and family in the table, and its consumer. */
   record Row(String sql, String form, String family, Consumer consumer) {
 
@@ -155,6 +160,13 @@ public class VarkaNeverSlowerBenchmark extends VarkaSqlBenchmarkBase {
       if (form.equals("predicate")) {
         return "SELECT " + (max ? "max(d), max(d2), max(i)" : "d, d2, i") + " FROM " + view
             + " WHERE " + sql;
+      }
+      if (form.equals("columns")) {
+        String values = "SELECT " + sql + " FROM " + view;
+        String maxima = OUTPUT_COLUMN.matcher(sql).results()
+            .map(column -> "max(" + column.group(1) + ")").collect(Collectors.joining(", "));
+        require(!maxima.isEmpty(), "no output column v1 in the composition " + sql);
+        return max ? "SELECT " + maxima + " FROM (" + values + ")" : values;
       }
       String values = "SELECT " + sql + " AS v FROM " + view;
       return max ? "SELECT max(v) FROM (" + values + ")" : values;
@@ -521,9 +533,9 @@ public class VarkaNeverSlowerBenchmark extends VarkaSqlBenchmarkBase {
 
   /**
    * Whether a warm-up left its kernel as good as compiled: C2 compiled it, or it allocates nothing
-   * uncompiled, so that there was nothing to wait for. The latter ends at the first probe. A
-   * warm-up that gave up had its whole time, and one whose kernel failed has no probe, since the
-   * calls before the first take every argument the later ones do.
+   * uncompiled, so that there was nothing to wait for. The latter ends after the calls that ask
+   * C2 for its compile. A warm-up that gave up had its whole time, and one whose kernel failed has
+   * no probe, since the calls before the first take every argument the later ones do.
    */
   static boolean warmed(VarkaKernelWarmup.Outcome outcome) {
     return outcome.state() == VarkaKernelWarmth.State.COMPILED

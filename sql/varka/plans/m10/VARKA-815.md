@@ -436,7 +436,8 @@ fallback in the metrics.
 - The kernel path releases the arguments' batch in a `finally`, after the commits; a release that
   fails after a commit is a commit error (3.1).
 - **The fallback** (`VarkaAggregateFallback`): `inputRows(input)`; the whole condition by
-  `VarkaFallbackPredicate`, with `fallbackEliminates` as in `VarkaFilterCountExec.scala:157`; the
+  `VarkaFallbackPredicate`, given unbound with the child's output and the node's `fallbackSharing`,
+  as in `VarkaFilterCountExec`'s evaluator; the
   absorbed projection, if any; then `groups.group(keys)`, the view set to that group, and Spark's
   update projection over `JoinedRow(view, row)`. Built on first use, since most tasks never need it.
   An error it raises is Spark's own and fails the task.

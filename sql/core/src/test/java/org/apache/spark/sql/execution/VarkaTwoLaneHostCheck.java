@@ -32,7 +32,8 @@ import org.apache.spark.sql.internal.SQLConf;
  * does not set {@code spark.sql.codegen.varka.declineTwoLaneConditions} resolves give the answer
  * the host the flags make must give; and that the steps of a time zone kernel keep their masks,
  * unless the session sets {@code spark.sql.codegen.varka.emit.zoneStepMask}, just where that answer
- * is no.
+ * is no, while a remainder by 7 takes the low product just where it is yes, since the suites' two
+ * widths are 128 and 256 bits.
  *
  * <p>The host fact is computed from what this JVM reports, so a test that compares it with the
  * same computation proves nothing; these suites fix the host from outside instead, with the JVM's
@@ -70,5 +71,9 @@ final class VarkaTwoLaneHostCheck {
         "the session's default on " + host);
     assertEquals(!expected, unset.apply(VarkaEmitOptions.DEFAULTS).zoneStepMask(),
         "the mask of a zone kernel's steps on " + host);
+    assertEquals(expected ? VarkaEmitOptions.FloorMod7.LOW_PRODUCT
+            : VarkaEmitOptions.FloorMod7.MAGIC,
+        unset.apply(VarkaEmitOptions.DEFAULTS).floorMod7(),
+        "the form of a remainder by 7 on " + host);
   }
 }

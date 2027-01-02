@@ -289,13 +289,29 @@ def parse(text):
     return rows
 
 
-# VARKA-145's baseline: seven Varka-only cases whose subject is which of them is fastest, so
+# VARKA-145's first table: seven Varka-only cases whose subject is which of them is fastest, so
 # there is no arm to beat another. Ungated for the same reason as VARKA-144's crossed table.
 NARROWING_UNGATED = {
     "over 20000000 Arrow-cached rows": (
         "no baseline arm: seven Varka-only cases separating what a narrowed filter costs "
         "(VARKA-145, and VARKA-144.md 9.3 which opened it)"
     ),
+    # What a compacting filter copies, by column type and share of kept rows.
+    **{
+        f"filter{query}, {kept} over 5000000 Arrow-cached rows": (
+            "a measurement of the copies' cost, which promises no lead over the row path"
+        )
+        for query in (
+            " over INT, k dropped",
+            " over INT, k read",
+            " over INT, k dropped, computed, to rows",
+            ", INT beside BIGINT",
+            ", INT beside DECIMAL(18,2)",
+            ", INT beside BOOLEAN",
+            ", INT beside SMALLINT",
+        )
+        for kept in ("1% kept", "90% kept", "all kept, no copy")
+    },
 }
 
 

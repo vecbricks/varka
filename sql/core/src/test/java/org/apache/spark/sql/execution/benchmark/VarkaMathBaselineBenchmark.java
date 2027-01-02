@@ -168,7 +168,8 @@ public class VarkaMathBaselineBenchmark extends VarkaSqlBenchmarkBase {
    * {@code P} standing for the columns of one null density, its {@link Fusion} class, the same
    * at both densities, the rows in ten its function nulls by its domain, and its class where the
    * session's host runs every 64-bit mask as the Vector API's Java fallback
-   * ({@code twoLaneFusion}, VARKA-636): a function with no per-lane call to keep declines there.
+   * ({@code twoLaneFusion}, VARKA-636): a function with no per-lane call to keep declines there,
+   * and so do {@code asinh}, {@code acosh} and the logarithms.
    */
   private record Form(String title, String expr, Fusion fusion, int domainNullTenths,
       Fusion twoLaneFusion) {
@@ -201,8 +202,8 @@ public class VarkaMathBaselineBenchmark extends VarkaSqlBenchmarkBase {
       new Form("DOUBLE tan(x)", "tan(X)", Fusion.WHOLE),
       new Form("DOUBLE cbrt(x)", "cbrt(X)", Fusion.WHOLE),
       new Form("DOUBLE exp(x)", "exp(X)", Fusion.WHOLE),
-      new Form("DOUBLE log(p)", "log(P)", Fusion.WHOLE),
-      new Form("DOUBLE log10(p)", "log10(P)", Fusion.WHOLE),
+      new Form("DOUBLE log(p)", "log(P)", Fusion.WHOLE, 0, Fusion.NONE),
+      new Form("DOUBLE log10(p)", "log10(P)", Fusion.WHOLE, 0, Fusion.NONE),
       new Form("DOUBLE pow(p, y)", "pow(P, Y)", Fusion.WHOLE),
       new Form("DOUBLE atan2(y, x)", "atan2(Y, X)", Fusion.WHOLE),
       new Form("DOUBLE sinh(x)", "sinh(X)", Fusion.WHOLE),
@@ -220,23 +221,26 @@ public class VarkaMathBaselineBenchmark extends VarkaSqlBenchmarkBase {
       new Form("DOUBLE cot(x)", "cot(X)", Fusion.WHOLE),
       new Form("DOUBLE cosh(x)", "cosh(X)", Fusion.WHOLE),
       new Form("DOUBLE tanh(x)", "tanh(X)", Fusion.WHOLE),
-      new Form("DOUBLE asinh(x)", "asinh(X)", Fusion.WHOLE),
-      new Form("DOUBLE acosh(c)", "acosh(C)", Fusion.WHOLE),
+      // Their branches are blends of masks, which ran slower there than the row path (VARKA-689).
+      new Form("DOUBLE asinh(x)", "asinh(X)", Fusion.WHOLE, 0, Fusion.NONE),
+      new Form("DOUBLE acosh(c)", "acosh(C)", Fusion.WHOLE, 0, Fusion.NONE),
       new Form("DOUBLE atanh(u)", "atanh(U)", Fusion.WHOLE),
       new Form("DOUBLE expm1(x)", "expm1(X)", Fusion.WHOLE),
-      new Form("DOUBLE ln(p)", "ln(P)", Fusion.WHOLE),
-      new Form("DOUBLE log1p(p)", "log1p(P)", Fusion.WHOLE),
-      new Form("DOUBLE log2(p)", "log2(P)", Fusion.WHOLE),
-      new Form("DOUBLE log(2.0, p)", "log(2.0D, P)", Fusion.WHOLE),
-      new Form("DOUBLE log(c, p)", "log(C, P)", Fusion.WHOLE),
-      new Form("DOUBLE ln(q), one row in ten non-positive", "ln(Q)", Fusion.WHOLE, 1),
+      new Form("DOUBLE ln(p)", "ln(P)", Fusion.WHOLE, 0, Fusion.NONE),
+      new Form("DOUBLE log1p(p)", "log1p(P)", Fusion.WHOLE, 0, Fusion.NONE),
+      new Form("DOUBLE log2(p)", "log2(P)", Fusion.WHOLE, 0, Fusion.NONE),
+      new Form("DOUBLE log(2.0, p)", "log(2.0D, P)", Fusion.WHOLE, 0, Fusion.NONE),
+      new Form("DOUBLE log(c, p)", "log(C, P)", Fusion.WHOLE, 0, Fusion.NONE),
+      new Form("DOUBLE ln(q), one row in ten non-positive", "ln(Q)", Fusion.WHOLE, 1,
+          Fusion.NONE),
       new Form("DOUBLE pow(p, 3.0)", "pow(P, 3.0D)", Fusion.WHOLE));
 
   /**
    * Every section, in the order they run: each null density, then each function. With
-   * {@code twoLaneMasksFallBack} true, the session's two-lane refusal is on and a function with no
-   * per-lane call ({@code hypot}) is listed with its {@code twoLaneFusion}; otherwise every
-   * section is listed with its {@code fusion}. Only the classes differ, not the queries.
+   * {@code twoLaneMasksFallBack} true, the session's two-lane refusal is on and a function that
+   * declines there ({@code hypot}, {@code asinh}, {@code acosh}, a logarithm) is listed with its
+   * {@code twoLaneFusion}; otherwise every section is listed with its {@code fusion}. Only
+   * the classes differ, not the queries.
    */
   static List<Section> sections(boolean twoLaneMasksFallBack) {
     List<Section> out = new ArrayList<>();

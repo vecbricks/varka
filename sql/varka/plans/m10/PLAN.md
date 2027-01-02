@@ -80,10 +80,10 @@ took 606 ms in Spark, 736 ms with the filter alone fused, and 60 ms once the cou
 - The final aggregate above the shuffle. It reads rows from an exchange, few of them, and stays
   Spark's.
 - Every other row that milestones 8 and 9 marked as moved to milestone 10 and that section 3 does
-  not name. Of them this plan takes 351, 364 and 366, and since January 2027, by the owner's word,
-  three that no goal of 1.1 needs: 878, three forms of the nanosecond timestamps that row 699 of
-  milestone 9 leaves; 800, the expressions slower than Spark at 128 bits; and 913, `gcd` and `lcm`.
-  The rest go on with the catalogue.
+  not name. Of them this plan takes 351, 364 and 366, and since January 2027 four that no goal of
+  1.1 needs: 878, three forms of the nanosecond timestamps that row 699 of milestone 9 leaves; 800,
+  the expressions slower than Spark at 128 bits; 912, a decimal of 35 to 38 digits cast to
+  `TIMESTAMP`; and 913, `gcd` and `lcm`. The rest go on with the catalogue.
 
 ## 2. Design
 
@@ -266,7 +266,7 @@ Spark there stays in Varka, is listed, and is made faster in this milestone). A 
 decimal column runs at 128 bits; its row measures it there, and a loss goes on the never-slower
 gate's list (`VARKA-824.md` 3.6) with that row or row 800 as its owner. The decline that exists
 stays as it is: a projection's computed value that reads a decimal column is Spark's there
-(VARKA-597, `TWO_LANE_READ_REASON`, `VarkaDecimalCompiler.java:223`). An aggregate's computed
+(VARKA-597, `TWO_LANE_READ_REASON` in `VarkaDecimalCompiler.java`). An aggregate's computed
 arguments are such a projection, so q6 and q1 stay Spark's aggregates at 128 bits.
 
 ### 2.5 The operator
@@ -389,8 +389,8 @@ Sizes are the house's small, medium and large. A large row names its parts, each
 under 1000 counted lines. New rows start at 813 and open **Filed**; each gets its plan file in the
 pull request that opens it. A plan is self-contained, so that a builder needs no other context.
 Row 878 has its plan already: the part sheets of `m9/VARKA-699.md` 5, and for part u the row itself.
-Row 800's record is `m8/rows/800.md`. Row 913's file comes with the merge of milestone 9's last
-batches.
+Row 800 keeps its one file in milestone 8, `m8/rows/800.md`; what this milestone asks of it beyond
+that file is in section 4.
 
 The table is one file a row under `rows/`, named by the row's number;
 `dev/varka_plan_rows.py table m10` prints it and `row <n>` prints one row.
@@ -409,7 +409,7 @@ The table is one file a row under `rows/`, named by the row's number;
 | G6 no shape slower | 819, 823, 824 |
 | G7 the post | 825 |
 | none: moved from milestone 8 | 800 |
-| none: moved from milestone 9 | 878, 913 |
+| none: from milestone 9 | 878, 912, 913 |
 
 ## 4. Order, and who builds
 
@@ -422,7 +422,7 @@ The table is one file a row under `rows/`, named by the row's number;
 | W4, strings | 820. **T1 and q1 whole**; then 821 |
 | W5, breadth | 822, 823, and 351, 364, 366 |
 | W6, the close | 825 |
-| beside all of them | 800, 878, 913 |
+| beside all of them | 800, 878, 912, 913 |
 
 Claude Opus agents build every row and draft the post (decision 9). The lead reads the results.
 
@@ -433,15 +433,21 @@ soon as row 816 merges.
 are beside it and wait for no row here; their built parts are on local branches (`m9/PLAN.md` 3.2)
 and can land as soon as this milestone starts.
 
-**Rows 878, 800 and 913** are beside the path too. No goal of 1.1 needs them, and no row waits for
+**Rows 878, 800, 912 and 913** are beside the path too. No goal of 1.1 needs them, and no row waits for
 them.
 
 - *878*: about 5,250 counted lines by the estimates of its parts, and none has a branch.
-- *800*: its work is a list, `sql/varka/ci/never-slower.tsv`, which comes with the merge of
-  milestone 9's last batches. On branch `varka-batch10` on 2 January 2027 it holds 222 checks slower
-  than Spark at 128 bits: 221 belong to row 800 and one to row 603. A line goes when a 128-bit run
-  reads its expression no slower than Spark. Losses of this milestone's own rows join the list
-  (2.4).
+- *800*: by the owner's decision of 2 January 2027, what is slower than Spark at 128 bits stays in
+  Varka, is listed, and is made faster here. The list is `sql/varka/ci/never-slower.tsv`. It is
+  empty on master; on branch `varka-batch10` on 2 January 2027 it holds 222 checks at 128 bits, 221
+  of row 800 and one of row 603. Beside the list the row has the forms that milestone 9 declines
+  there, named in its file, and a sum or a key of this milestone that loses there and that its own
+  row does not mend (2.4). The known cause is a vector mask that C2 does not compile at two long
+  lanes, so a kernel with no mask is tried first. *Done here when* each line that names row 800 is
+  gone, by a 128-bit run that reads the expression no slower than Spark, or stays with the time of
+  the best form tried and the reason; and each of those declines is replaced by a kernel that is
+  ahead, or stays with its time. - *912*: small. The cast's two-word form is there, and its proofs
+  and tests stop at 34 digits.
 - *913*: a measurement first. Spark's `gcd` is a loop whose length differs by row, so it is built
   only if a kernel of the loop is faster, and else declined by name.
 

@@ -1,0 +1,449 @@
+================================================================================================
+single op: emitted loop vs hand-written kernel
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+date_add over 1000000 rows:               Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+------------------------------------------------------------------------------------------------------------------------
+hand-written kernel, null-free                        1              1           0        825.3           1.2       1.0X
+emitted loop, null-free                               0              0           0       9960.4           0.1      12.1X
+hand-written kernel, mixed nulls                      2              2           0        527.3           1.9       0.6X
+emitted loop, mixed nulls                             0              0           0       9830.9           0.1      11.9X
+
+
+================================================================================================
+datediff: emitted loop vs hand-written kernel
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+datediff over 1000000 rows:                                            Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+-----------------------------------------------------------------------------------------------------------------------------------------------------
+hand-written kernel, null-free                                                     1              2           0        668.0           1.5       1.0X
+emitted loop, null-free                                                            0              0           0       6670.7           0.1      10.0X
+hand-written kernel, mixed nulls                                                   3              3           0        367.2           2.7       0.5X
+emitted loop, mixed nulls                                                          0              0           0       6123.5           0.2       9.2X
+greatest(d, d2), emitted loop, null-free                                           0              0           0       5047.9           0.2       7.6X
+greatest(d, d2), emitted loop, mixed nulls                                         1              1           0       1647.9           0.6       2.5X
+greatest(d, d2), emitted loop, first input all-null                                0              0           0       2293.2           0.4       3.4X
+greatest(d, d2), words per group (VARKA-70 A/B), mixed nulls                       1              1           0       1085.0           0.9       1.6X
+greatest(d, d2), words per group (VARKA-70 A/B), first input all-null              1              1           0       1680.0           0.6       2.5X
+
+
+================================================================================================
+fused chain vs sequential kernel passes
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+chain over 1000000 rows, mixed nulls:     Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+------------------------------------------------------------------------------------------------------------------------
+fused, depth 1                                        0              0           0       9777.8           0.1       1.0X
+sequential kernels, depth 1                           2              2           0        527.1           1.9       0.1X
+fused, depth 2                                        0              0           0       9812.5           0.1       1.0X
+sequential kernels, depth 2                           4              4           0        262.3           3.8       0.0X
+fused, depth 4                                        0              0           0       9624.3           0.1       1.0X
+sequential kernels, depth 4                           8              8           0        129.5           7.7       0.0X
+fused, depth 8                                        0              0           0       5595.2           0.2       0.6X
+sequential kernels, depth 8                          16             16           1         63.1          15.9       0.0X
+fused, depth 16                                       0              0           0       2454.5           0.4       0.3X
+sequential kernels, depth 16                         32             32           1         31.5          31.8       0.0X
+
+
+================================================================================================
+shared subchain across two outputs (DAG-CSE)
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+two outputs over 1000000 rows, mixed nulls:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+--------------------------------------------------------------------------------------------------------------------------
+fused, CSE                                              0              0           0       4118.5           0.2       1.0X
+fused, memo disabled                                    0              0           0       2551.8           0.4       0.6X
+sequential kernels (9 passes)                          19             19           1         53.1          18.8       0.0X
+
+
+================================================================================================
+predication: CASE WHEN blend vs plain arithmetic (VARKA-11)
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+depth-4 arms over 1000000 rows:           Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+------------------------------------------------------------------------------------------------------------------------
+arithmetic depth 4, null-free                         0              0           0       9722.6           0.1       1.0X
+CASE WHEN, depth-4 arms, null-free                    0              0           0       4784.9           0.2       0.5X
+arithmetic depth 4, mixed nulls                       0              0           0       9600.2           0.1       1.0X
+CASE WHEN, depth-4 arms, mixed nulls                  1              1           0       1191.0           0.8       0.1X
+
+
+================================================================================================
+dayofweek: magic multiply vs digit sum vs DIV vs LocalDate (VARKA-11, VARKA-14)
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+dayofweek over 1000000 rows:                   Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+-----------------------------------------------------------------------------------------------------------------------------
+dayofweek_iso (VARKA-57), null-free                        1              1           0       1982.7           0.5       1.0X
+magic multiply (shipped), null-free                        1              1           0       1967.5           0.5       1.0X
+magic multiply (shipped), mixed nulls                      1              1           0       1982.1           0.5       1.0X
+digit sum (VARKA-11 reference), null-free                  1              1           0       1199.5           0.8       0.6X
+digit sum (VARKA-11 reference), mixed nulls                1              1           0       1196.6           0.8       0.6X
+lanewise DIV, null-free                                    5              6           1        187.1           5.3       0.1X
+per-row LocalDate (the path Spark uses today)             18             19           0         54.5          18.4       0.0X
+
+
+================================================================================================
+the week functions: two folds and a magic divide vs one fold and a low product (VARKA-826)
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+week functions, 20000000 rows in 4096-row chunks:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+--------------------------------------------------------------------------------------------------------------------------------
+dayofweek, MAGIC, null-free                                  11             11           0       1897.0           0.5       1.0X
+dayofweek, LOW_PRODUCT, null-free                             7              7           0       2707.5           0.4       1.4X
+dayofweek, MAGIC, mixed nulls                                13             13           0       1547.2           0.6       0.8X
+dayofweek, LOW_PRODUCT, mixed nulls                           7              8           0       2671.9           0.4       1.4X
+weekday, MAGIC, null-free                                    10             10           0       2036.9           0.5       1.1X
+weekday, LOW_PRODUCT, null-free                               7              7           0       2976.0           0.3       1.6X
+weekday, MAGIC, mixed nulls                                  12             12           0       1653.3           0.6       0.9X
+weekday, LOW_PRODUCT, mixed nulls                             8              9           0       2370.1           0.4       1.2X
+next_day, MAGIC, null-free                                    8              8           0       2418.9           0.4       1.3X
+next_day, LOW_PRODUCT, null-free                              5              6           0       3647.4           0.3       1.9X
+next_day, MAGIC, mixed nulls                                 10             10           0       1973.4           0.5       1.0X
+next_day, LOW_PRODUCT, mixed nulls                            7              7           0       3018.0           0.3       1.6X
+trunc to a week, MAGIC, null-free                             9              9           0       2225.4           0.4       1.2X
+trunc to a week, LOW_PRODUCT, null-free                       6              6           0       3301.6           0.3       1.7X
+trunc to a week, MAGIC, mixed nulls                           9              9           0       2199.8           0.5       1.2X
+trunc to a week, LOW_PRODUCT, mixed nulls                     7              7           0       2768.8           0.4       1.5X
+weekofyear, MAGIC, null-free                                 73             73           0        274.7           3.6       0.1X
+weekofyear, LOW_PRODUCT, null-free                           71             71           0        280.6           3.6       0.1X
+weekofyear, MAGIC, mixed nulls                               73             73           0        274.4           3.6       0.1X
+weekofyear, LOW_PRODUCT, mixed nulls                         71             71           0        280.4           3.6       0.1X
+
+
+================================================================================================
+year: the calendar extractions against LocalDate (VARKA-26)
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+20000000 rows in 4096-row chunks:                                                           Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+--------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+year, null-free                                                                                        36             36           0        561.3           1.8       1.0X
+year, validity OR-ed per group (VARKA-45 A/B), null-free                                               32             33           0        617.3           1.6       1.1X
+year, validity OR-ed per group, general helpers (VARKA-46 A/B), null-free                              32             33           0        617.3           1.6       1.1X
+year, validity OR-ed per group (VARKA-45 A/B), mixed nulls                                             36             36           0        561.5           1.8       1.0X
+year, month step kept (VARKA-48 A/B), null-free                                                        36             36           0        562.1           1.8       1.0X
+year, mixed nulls                                                                                      36             36           0        560.0           1.8       1.0X
+year, words per group (VARKA-70 A/B), mixed nulls                                                      33             33           0        607.4           1.6       1.1X
+year, per group + general validity helpers (VARKA-46 A/B), mixed nulls                                 33             33           0        608.2           1.6       1.1X
+year, per group + OR after the store (VARKA-46 A/B), mixed nulls                                       48             48           1        419.8           2.4       0.7X
+dayofweek, mixed nulls                                                                                 11             11           0       1903.7           0.5       3.4X
+dayofweek, per group + general validity helpers (VARKA-46 A/B), mixed nulls                            15             15           1       1376.7           0.7       2.5X
+1 validity write(s) per body, width-named helpers (VARKA-76), mixed nulls                              17             18           0       1144.6           0.9       2.0X
+1 validity write(s) per body, general helpers (VARKA-76), mixed nulls                                  17             17           0       1197.4           0.8       2.1X
+1 validity write(s) per body, one write per word (VARKA-47), mixed nulls                               14             15           1       1392.1           0.7       2.5X
+2 validity write(s) per body, width-named helpers (VARKA-76), mixed nulls                              22             22           0        911.7           1.1       1.6X
+2 validity write(s) per body, general helpers (VARKA-76), mixed nulls                                  22             22           0        909.2           1.1       1.6X
+2 validity write(s) per body, one write per word (VARKA-47), mixed nulls                               22             23           0        891.1           1.1       1.6X
+3 validity write(s) per body, width-named helpers (VARKA-76), mixed nulls                              51             51           0        391.4           2.6       0.7X
+3 validity write(s) per body, general helpers (VARKA-76), mixed nulls                                  58             59           2        344.7           2.9       0.6X
+3 validity write(s) per body, one write per word (VARKA-47), mixed nulls                               36             36           1        555.4           1.8       1.0X
+4 validity write(s) per body, width-named helpers (VARKA-76), mixed nulls                              83             83           1        241.2           4.1       0.4X
+4 validity write(s) per body, general helpers (VARKA-76), mixed nulls                                  98             98           0        204.5           4.9       0.4X
+4 validity write(s) per body, one write per word (VARKA-47), mixed nulls                               78             78           0        255.8           3.9       0.5X
+filter d < literal, null-free                                                                           6              6           0       3217.9           0.3       5.7X
+filter d < literal, general validity helpers (VARKA-46 A/B), null-free                                  7              7           0       2914.0           0.3       5.2X
+filter d < literal, mixed nulls                                                                         9              9           0       2185.1           0.5       3.9X
+filter d < literal, general validity helpers (VARKA-46 A/B), mixed nulls                                9              9           0       2244.3           0.4       4.0X
+year, month step kept (VARKA-48 A/B), mixed nulls                                                      36             36           0        561.6           1.8       1.0X
+add_months(d, 13), null-free                                                                          128            129           0        155.7           6.4       0.3X
+add_months(d, 13), mixed nulls                                                                        128            129           0        155.7           6.4       0.3X
+year, Julian map (VARKA-54 A/B), null-free                                                             36             36           0        562.1           1.8       1.0X
+year, century-then-year (VARKA-54 A/B), null-free                                                      40             40           0        505.5           2.0       0.9X
+year, Julian map (VARKA-54 A/B), mixed nulls                                                           36             36           0        561.3           1.8       1.0X
+year, century-then-year (VARKA-54 A/B), mixed nulls                                                    40             40           0        505.3           2.0       0.9X
+year+month+day+quarter, Julian map (VARKA-54 A/B), null-free                                           48             49           0        412.5           2.4       0.7X
+year+month+day+quarter, century-then-year (VARKA-54 A/B), null-free                                    55             55           0        362.6           2.8       0.6X
+add_months(d, 13), Julian map (VARKA-54 A/B), null-free                                               128            129           0        155.9           6.4       0.3X
+add_months(d, 13), century-then-year (VARKA-54 A/B), null-free                                        130            130           0        153.5           6.5       0.3X
+month, Neri-Schneider (VARKA-53 A/B), null-free                                                        32             32           0        619.9           1.6       1.1X
+month, 0-based axis (VARKA-53 A/B), null-free                                                          35             35           0        574.4           1.7       1.0X
+month, Neri-Schneider (VARKA-53 A/B), mixed nulls                                                      32             32           0        621.2           1.6       1.1X
+month, 0-based axis (VARKA-53 A/B), mixed nulls                                                        35             35           0        572.1           1.7       1.0X
+dayofmonth, Neri-Schneider (VARKA-53 A/B), null-free                                                   32             32           0        629.4           1.6       1.1X
+dayofmonth, 0-based axis (VARKA-53 A/B), null-free                                                     36             37           0        549.1           1.8       1.0X
+dayofmonth, Neri-Schneider (VARKA-53 A/B), mixed nulls                                                 32             32           0        628.9           1.6       1.1X
+dayofmonth, 0-based axis (VARKA-53 A/B), mixed nulls                                                   36             37           0        548.0           1.8       1.0X
+year+month+day+quarter, 0-based axis (VARKA-53 A/B), null-free                                         54             54           0        372.3           2.7       0.7X
+year+month+day+quarter, null-free                                                                      49             49           1        412.4           2.4       0.7X
+year+month, separate (2 loop methods), null-free                                                       40             41           0        495.2           2.0       0.9X
+year+month, shared (1 loop method), null-free                                                          42             42           0        480.2           2.1       0.9X
+year+month+day, separate (3 loop methods), null-free                                                   72             72           0        277.5           3.6       0.5X
+year+month+day, shared (1 loop method), null-free                                                      45             45           0        442.5           2.3       0.8X
+dayofweek, validity OR-ed per group (VARKA-45 A/B), null-free                                          16             16           0       1270.3           0.8       2.3X
+year+month+day+quarter, shared, validity OR-ed per group (VARKA-45 A/B), null-free                    103            103           0        194.3           5.1       0.3X
+year+month+day+quarter, shared, validity OR-ed per group (VARKA-45 A/B), mixed nulls                   48             49           0        412.9           2.4       0.7X
+year+month+day+quarter, separate (4 loop methods), null-free                                           83             83           0        242.4           4.1       0.4X
+year+month+day+quarter, shared (1 loop method), null-free                                              49             49           1        411.2           2.4       0.7X
+year+month+day+quarter, shared (1 loop method), mixed nulls                                            49             49           0        411.9           2.4       0.7X
+year+month+day+quarter, shared, words per group (VARKA-70 A/B), mixed nulls                           106            107           0        188.2           5.3       0.3X
+year+month+day+quarter, shared, per group + general helpers (VARKA-46 A/B), mixed nulls               133            134           2        150.0           6.7       0.3X
+year+month+day+quarter, shared, per group + OR after the store (VARKA-46 A/B), mixed nulls            120            121           1        166.9           6.0       0.3X
+year(d1), year(d2), two dates, shared option, null-free                                                72             72           0        278.6           3.6       0.5X
+year(date_add(d, off)), producer guard on (VARKA-52 A/B), null-free                                    37             37           1        544.6           1.8       1.0X
+year(date_add(d, off)), producer guard off (VARKA-52 A/B), null-free                                   38             38           0        529.2           1.9       0.9X
+year(date_add(d, off)), producer guard on (VARKA-52 A/B), mixed nulls                                  40             40           1        500.1           2.0       0.9X
+year(date_add(d, off)), producer guard off (VARKA-52 A/B), mixed nulls                                 38             38           0        522.6           1.9       0.9X
+date_add(d, off) alone, guard option on (VARKA-52 control), null-free                                   3              4           0       5880.4           0.2      10.5X
+date_add(d, off) alone, guard option off (VARKA-52 control), null-free                                  3              4           0       5819.1           0.2      10.4X
+CASE over year(date_add(d, off)), arm context on (VARKA-79 A/B), null-free                             69             69           0        291.1           3.4       0.5X
+CASE over year(date_add(d, off)), arm context off (VARKA-79 A/B), null-free                            73             73           0        275.0           3.6       0.5X
+CASE over year(date_add(d, off)), arm context on (VARKA-79 A/B), mixed nulls                          100            101           2        199.2           5.0       0.4X
+CASE over year(date_add(d, off)), arm context off (VARKA-79 A/B), mixed nulls                          94             94           1        213.5           4.7       0.4X
+add_months(d, m), column count (VARKA-60), null-free                                                  130            130           0        154.3           6.5       0.3X
+add_months(d, 13), literal count (VARKA-60 control), null-free                                        128            129           0        155.7           6.4       0.3X
+add_months(d, m), column count (VARKA-60), mixed nulls                                                132            134           4        151.0           6.6       0.3X
+add_months(d, 13), literal count (VARKA-60 control), mixed nulls                                      128            129           1        155.6           6.4       0.3X
+add_months(d, m), column count, words per group (VARKA-70 A/B), mixed nulls                           158            159           1        126.6           7.9       0.2X
+add_months(d, 13), literal count, words per group (VARKA-70 control), mixed nulls                     130            130           1        153.9           6.5       0.3X
+trunc YEAR, subtract (VARKA-35 A/B), null-free                                                         48             48           0        419.2           2.4       0.7X
+trunc YEAR, recompose (VARKA-35 A/B), null-free                                                        70             71           0        284.5           3.5       0.5X
+trunc MONTH, subtract (VARKA-35 A/B), null-free                                                        32             32           0        623.3           1.6       1.1X
+trunc MONTH, recompose (VARKA-35 A/B), null-free                                                       90             91           0        221.4           4.5       0.4X
+trunc QUARTER, subtract (VARKA-35 A/B), null-free                                                      74             74           0        272.1           3.7       0.5X
+trunc QUARTER, recompose (VARKA-35 A/B), null-free                                                     99             99           0        202.0           5.0       0.4X
+trunc YEAR, subtract (VARKA-35 A/B), mixed nulls                                                       48             48           1        419.5           2.4       0.7X
+trunc YEAR, recompose (VARKA-35 A/B), mixed nulls                                                      70             71           0        284.5           3.5       0.5X
+trunc QUARTER, subtract (VARKA-35 A/B), mixed nulls                                                    74             74           0        269.9           3.7       0.5X
+trunc QUARTER, recompose (VARKA-35 A/B), mixed nulls                                                   99             99           0        201.9           5.0       0.4X
+make_date, NULL form (VARKA-42 A/B), null-free                                                         71             71           1        282.7           3.5       0.5X
+make_date, ANSI form (VARKA-42 A/B), null-free                                                         58             59           0        342.1           2.9       0.6X
+make_date, NULL form (VARKA-42 A/B), mixed nulls                                                       78             78           1        257.9           3.9       0.5X
+make_date, ANSI form (VARKA-42 A/B), mixed nulls                                                       86             86           2        233.8           4.3       0.4X
+per-row LocalDate.of make_date (the path Spark uses today)                                            171            172           2        116.8           8.6       0.2X
+weekofyear (VARKA-37), null-free                                                                       73             73           0        274.6           3.6       0.5X
+yearofweek (VARKA-58), null-free                                                                       56             56           0        359.9           2.8       0.6X
+weekofyear + yearofweek, one shift (VARKA-58), null-free                                               79             79           1        254.4           3.9       0.5X
+weekofyear (VARKA-37), null-free                                                                       73             73           0        274.5           3.6       0.5X
+weekofyear (VARKA-37), mixed nulls                                                                     73             73           0        274.4           3.6       0.5X
+ThursdayOf alone (VARKA-37), null-free                                                                 11             11           0       1855.0           0.5       3.3X
+per-row DateTimeUtils.getWeekOfYear (the path Spark uses today)                                       768            770           3         26.1          38.4       0.0X
+per-row DateTimeUtils.truncDate YEAR (the path Spark uses today)                                      257            258           0         77.8          12.9       0.1X
+year+month+day+quarter, shared decomposition (hand-written ceiling)                                   199            200           0        100.4          10.0       0.2X
+year+month+day+quarter, shared decomposition (short live ranges)                                      222            223           2         90.1          11.1       0.2X
+year+month+day+quarter, shared decomposition (no validity write)                                       59           2772        4533        339.8           2.9       0.6X
+scalar year, division (cannot auto-vectorize), null-free                                              166            169           6        120.8           8.3       0.2X
+scalar year, magic multiply (may auto-vectorize), null-free                                           120            120           1        167.3           6.0       0.3X
+probe: trivial body, int[] (control)                                                                    2              2           0      10764.2           0.1      19.2X
+probe: trivial body, MemorySegment                                                                      6              6           0       3450.6           0.3       6.1X
+probe: full year body, int[]                                                                          135            145           8        148.4           6.7       0.3X
+dayofweek, for scale, null-free                                                                        13             13           0       1550.2           0.6       2.8X
+per-row LocalDate year (the path Spark uses today)                                                     83             83           0        241.0           4.1       0.4X
+
+
+================================================================================================
+GROUP_BUDGET: two outputs over one shared chain, split vs kept together
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+two outputs over a shared chain, 1000000 rows, mixed nulls:      Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+-----------------------------------------------------------------------------------------------------------------------------------------------
+whole-node reuse off: two loop methods, shared chain recomputed              1              1           0       1798.4           0.6       1.0X
+whole-node reuse on (shipped): one loop method, CSE kept                     1              1           0       1791.0           0.6       1.0X
+
+
+================================================================================================
+VARKA-32 B2: the fused-method ladder past four outputs (VARKA-32.md 10.4)
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+20000000 rows in 4096-row chunks:                                       Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+------------------------------------------------------------------------------------------------------------------------------------------------------
+6 outputs over one date, unshared (4 loop methods), null-free                     344            346           2         58.1          17.2       1.0X
+6 outputs over one date, one method (1 loop methods), null-free                   182            183           1        109.8           9.1       1.9X
+6 outputs over one date, fusedCeiling 200 (2 loop methods), null-free             212            213           1         94.6          10.6       1.6X
+6 outputs over one date, fusedCeiling 400 (1 loop methods), null-free             182            182           0        109.9           9.1       1.9X
+8 outputs over one date, unshared (6 loop methods), null-free                     601            603           3         33.3          30.1       0.6X
+8 outputs over one date, one method (2 loop methods), null-free                   322            324           1         62.0          16.1       1.1X
+8 outputs over one date, fusedCeiling 200 (3 loop methods), null-free             346            347           1         57.8          17.3       1.0X
+8 outputs over one date, fusedCeiling 400 (2 loop methods), null-free             324            324           0         61.8          16.2       1.1X
+12 outputs over one date, unshared (10 loop methods), null-free                  1121           1125           6         17.8          56.1       0.3X
+12 outputs over one date, one method (2 loop methods), null-free                  641            644           3         31.2          32.1       0.5X
+12 outputs over one date, fusedCeiling 200 (5 loop methods), null-free            596            599           3         33.6          29.8       0.6X
+12 outputs over one date, fusedCeiling 400 (3 loop methods), null-free            575            585          12         34.8          28.8       0.6X
+
+
+================================================================================================
+widest shape: MAX_FUSED_NODES ops in one kernel
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+4 outputs x depth 16 over 1000000 rows:   Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+------------------------------------------------------------------------------------------------------------------------
+fused, 64 ops                                         2              2           0        612.6           1.6       1.0X
+sequential kernels, 64 passes                       134            135           2          7.5         133.9       0.0X
+
+
+================================================================================================
+next_day: the literal kernel, the column kernel, the derived leaf and the row engine's own path (VARKA-59)
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+20000000 rows in 4096-row chunks:                                                       Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+----------------------------------------------------------------------------------------------------------------------------------------------------------------------
+next_day(d, 'MON'), literal kernel (control), null-free                                             8              8           0       2420.2           0.4       1.0X
+next_day(d, k), column kernel, null-free                                                           11             11           0       1863.2           0.5       0.8X
+next_day(d, k), column kernel, mixed nulls on the date                                             11             11           0       1833.3           0.5       0.8X
+next_day(d, k), column kernel, words per group (VARKA-70 A/B), mixed nulls on the date             14             14           0       1414.7           0.7       0.6X
+weekday leaf, row-engine parser, valid names                                                     1285           1289           5         15.6          64.2       0.0X
+weekday leaf, ascii parser, valid names                                                           544            547           4         36.8          27.2       0.0X
+weekday leaf, row-engine parser, a tenth unrecognised                                           10441          10470          35          1.9         522.0       0.0X
+weekday leaf, ascii parser, a tenth unrecognised                                                  539            540           1         37.1          27.0       0.0X
+next_day(d, s) per row, getNextDateExact (the row engine)                                        1236           1241           5         16.2          61.8       0.0X
+
+
+================================================================================================
+trunc with a format column: the dynamic kernel, the literal controls, the level leaf and the row engine's own path (VARKA-61)
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+20000000 rows in 4096-row chunks:                                       Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+------------------------------------------------------------------------------------------------------------------------------------------------------
+trunc(d, 'QUARTER'), literal kernel (control), null-free                           73             74           1        272.3           3.7       1.0X
+trunc(d, 'MONTH'), literal kernel (control), null-free                             32             32           0        622.9           1.6       2.3X
+trunc(d, level), dynamic kernel, null-free                                         93             93           0        215.0           4.7       0.8X
+trunc(d, 'QUARTER'), literal kernel (control), mixed nulls                         73             74           0        272.8           3.7       1.0X
+trunc(d, level), dynamic kernel, mixed nulls on the date                           93             93           0        214.9           4.7       0.8X
+trunc-level leaf, valid formats                                                  1182           1187           7         16.9          59.1       0.1X
+trunc-level leaf, a tenth sub-day or unrecognised                                1206           1211           5         16.6          60.3       0.1X
+trunc(d, fmt) per row, parseTruncLevel then truncDate (the row engine)           1574           1581           5         12.7          78.7       0.0X
+
+
+================================================================================================
+batch-length alignment: what the scalar tail actually costs (VARKA-24)
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+20000000 rows in chunks:                                                                                     Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+depth-4 chain, chunk 4096 (aligned), null-free                                                                           2              2           0      10061.3           0.1       1.0X
+depth-4 chain, chunk 4096 (aligned), mixed nulls                                                                         2              2           0       9468.0           0.1       0.9X
+depth-4 chain, chunk 4095 (lanes-1 tail rows), null-free                                                                 2              2           0       9580.6           0.1       1.0X
+depth-4 chain, chunk 4095 (lanes-1 tail rows), mixed nulls                                                               2              2           0       9282.3           0.1       0.9X
+depth-4 chain, chunk 64 (aligned), null-free                                                                            11             11           0       1833.0           0.5       0.2X
+depth-4 chain, chunk 64 (aligned), mixed nulls                                                                          13             13           0       1578.2           0.6       0.2X
+depth-4 chain, chunk 63 (lanes-1 tail rows), null-free                                                                  14             14           0       1422.1           0.7       0.1X
+depth-4 chain, chunk 63 (lanes-1 tail rows), mixed nulls                                                                16             16           1       1254.3           0.8       0.1X
+dayofweek, chunk 64 (aligned), null-free                                                                                19             20           1       1035.7           1.0       0.1X
+dayofweek, chunk 64 (aligned), mixed nulls                                                                              22             23           1        899.3           1.1       0.1X
+dayofweek, chunk 63 (lanes-1 tail rows), null-free                                                                      22             22           1        925.8           1.1       0.1X
+dayofweek, chunk 63 (lanes-1 tail rows), mixed nulls                                                                    22             23           0        891.5           1.1       0.1X
+year+month+day+quarter, unshared, chunk 4096 (aligned), null-free                                                       81             82           1        246.1           4.1       0.0X
+year+month+day+quarter, shared, chunk 4096 (aligned), null-free                                                         48             48           0        418.0           2.4       0.0X
+year+month+day+quarter, shared, chunk 4096 (aligned), mixed nulls                                                       48             48           0        418.8           2.4       0.0X
+year+month+day+quarter, shared, words per group (VARKA-70 A/B), chunk 4096 (aligned), mixed nulls                      104            105           2        192.3           5.2       0.0X
+year+month+day+quarter, unshared, chunk 4095 (lanes-1 tail rows), null-free                                             81             81           0        246.5           4.1       0.0X
+year+month+day+quarter, shared, chunk 4095 (lanes-1 tail rows), null-free                                               48             48           0        418.8           2.4       0.0X
+year+month+day+quarter, shared, chunk 4095 (lanes-1 tail rows), mixed nulls                                             48             48           0        417.7           2.4       0.0X
+year+month+day+quarter, shared, words per group (VARKA-70 A/B), chunk 4095 (lanes-1 tail rows), mixed nulls            104            105           0        191.7           5.2       0.0X
+year+month+day+quarter, unshared, chunk 64 (aligned), null-free                                                         96             96           2        209.1           4.8       0.0X
+year+month+day+quarter, shared, chunk 64 (aligned), null-free                                                           61             62           1        327.4           3.1       0.0X
+year+month+day+quarter, shared, chunk 64 (aligned), mixed nulls                                                         64             64           1        312.8           3.2       0.0X
+year+month+day+quarter, shared, words per group (VARKA-70 A/B), chunk 64 (aligned), mixed nulls                        127            127           1        157.8           6.3       0.0X
+year+month+day+quarter, unshared, chunk 63 (lanes-1 tail rows), null-free                                              106            107           1        188.4           5.3       0.0X
+year+month+day+quarter, shared, chunk 63 (lanes-1 tail rows), null-free                                                 68             69           1        294.1           3.4       0.0X
+year+month+day+quarter, shared, chunk 63 (lanes-1 tail rows), mixed nulls                                               72             72           0        279.1           3.6       0.0X
+year+month+day+quarter, shared, words per group (VARKA-70 A/B), chunk 63 (lanes-1 tail rows), mixed nulls              138            139           1        145.1           6.9       0.0X
+
+
+================================================================================================
+VARKA-44: the epilogue's HugeMethodLimit crossing (VARKA-32.md 7.1)
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+20000000 rows, 20 calendar outputs over 5 dates:                                 Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+---------------------------------------------------------------------------------------------------------------------------------------------------------------
+unshared (9436B epilogue, past HugeMethodLimit), chunk 4096 (aligned)                      744            746           2         26.9          37.2       1.0X
+shared (4048B epilogue, under HugeMethodLimit), chunk 4096 (aligned)                       366            368           2         54.6          18.3       2.0X
+unshared (9436B epilogue, past HugeMethodLimit), chunk 4095 (lanes-1 tail rows)            746            757          21         26.8          37.3       1.0X
+shared (4048B epilogue, under HugeMethodLimit), chunk 4095 (lanes-1 tail rows)             367            368           1         54.5          18.4       2.0X
+unshared (9436B epilogue, past HugeMethodLimit), chunk 64 (aligned)                       1169           1173           4         17.1          58.4       0.6X
+shared (4048B epilogue, under HugeMethodLimit), chunk 64 (aligned)                         547            548           1         36.5          27.4       1.4X
+unshared (9436B epilogue, past HugeMethodLimit), chunk 63 (lanes-1 tail rows)             1303           1305           3         15.3          65.2       0.6X
+shared (4048B epilogue, under HugeMethodLimit), chunk 63 (lanes-1 tail rows)               620            623           5         32.3          31.0       1.2X
+
+
+================================================================================================
+VARKA-43: one output, widening - where a single loop method stops scaling
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+one output over 1000000 rows, null-free:          Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+--------------------------------------------------------------------------------------------------------------------------------
+20 ops in one loop method (257 bytecode bytes)                1              1           0       1885.4           0.5       1.0X
+58 ops in one loop method (542 bytecode bytes)                2              2           0        623.1           1.6       0.3X
+96 ops in one loop method (824 bytecode bytes)                3              3           0        366.7           2.7       0.2X
+153 ops in one loop method (1249 bytecode bytes)              5              5           0        198.2           5.0       0.1X
+191 ops in one loop method (1533 bytecode bytes)              6              6           0        157.6           6.3       0.1X
+248 ops in one loop method (1959 bytecode bytes)              9              9           0        115.9           8.6       0.1X
+
+
+================================================================================================
+VARKA-88 step 4: the constant division, magic against the double lane
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+constant division over 1000000 rows, null-free:                                                        Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+year (three divisions, the whole body): magic multiply (shipped)                                                   2              2           0        627.4           1.6       1.0X
+year (three divisions, the whole body): double lane, true divide                                                   5              5           0        188.9           5.3       0.3X
+year (three divisions, the whole body): double lane, reciprocal where admitted                                     3              3           0        346.8           2.9       0.6X
+four fields shared (three divisions, one prefix, three tails): magic multiply (shipped)                            3              3           0        319.9           3.1       0.5X
+four fields shared (three divisions, one prefix, three tails): double lane, true divide                            9              9           0        113.4           8.8       0.2X
+four fields shared (three divisions, one prefix, three tails): double lane, reciprocal where admitted              6              6           0        175.8           5.7       0.3X
+add_months (the recomposing shape, four division sites): magic multiply (shipped)                                  6              6           0        156.5           6.4       0.2X
+add_months (the recomposing shape, four division sites): double lane, true divide                                 20             20           0         49.5          20.2       0.1X
+add_months (the recomposing shape, four division sites): double lane, reciprocal where admitted                   14             14           0         73.6          13.6       0.1X
+
+
+================================================================================================
+VARKA-88 step 4: extract(YEAR FROM ym), the division with no magic form
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+extract(YEAR FROM ym) over 1000000 rows, null-free:           Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+--------------------------------------------------------------------------------------------------------------------------------------------
+multiply-high through 64-bit lanes (shipped)                              1              1           0        861.2           1.2       1.0X
+double lane, true divide: the conversion form it replaced                 1              1           0       1303.5           0.8       1.5X
+scalar loop, one division per row: a floor on the row engine              1              1           0       1287.2           0.8       1.5X
+
+
+================================================================================================
+VARKA-313: exact refusal status, a mask per reason against one folded mask
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+year(date_add(d, i + i)) under ANSI over 1000000 rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+-------------------------------------------------------------------------------------------------------------------------------------
+one folded mask (the default), null-free                           2              2           0        521.0           1.9       1.0X
+a mask per reason (exactRefusalStatus), null-free                  2              2           0        500.4           2.0       1.0X
+one folded mask (the default), mixed nulls                         2              2           0        425.4           2.4       0.8X
+a mask per reason (exactRefusalStatus), mixed nulls                2              2           0        443.2           2.3       0.9X
+
+

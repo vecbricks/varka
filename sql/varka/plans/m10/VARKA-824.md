@@ -255,10 +255,11 @@ on an *answer* is a bug of Varka or of the harness, and is never listed.
 
 ### 3.6 The gate (part E)
 
-Milestone 9's row 680 has **no plan and no class today**. Its text fixes four things: one benchmark
-class driven by `coverage.json`, nightly, at 128 and 256 bits on the EPYC 7763; a row fails under
-1.0X by more than the band of its reruns; a committed list holds the rows allowed to be slower, each
-with its owner. This part adds the aggregates to that gate and builds none of its own.
+Milestone 9's row 680 has built it: `VarkaNeverSlowerBenchmark` times each row of `coverage.json`
+against the row path, under a count and under `max`, at 128 and 256 bits on the EPYC 7763, in the
+nightly `varka-never-slower.yml`; `dev/varka_never_slower.py` fails a row under 1.0X that
+`sql/varka/ci/never-slower.tsv` does not list with its owner (`m9/VARKA-680.md`). This part adds the
+aggregates to that gate and builds none of its own.
 
 **The shapes**, from `aggregates_probe.tsv` in ANSI mode:
 
@@ -275,11 +276,11 @@ milestone. A shape for which the owner granted an exception by rule 4 of `VARKA-
 the gate's list with row 819 as its owner. At 128 bits a slower shape needs no exception: it stays
 in Varka and goes on the list, with its own row or row 800 as its owner (`m10/PLAN.md` 2.4).
 
-**How it joins**, by what 680 built: *(a)* the class takes its shapes from a method or an interface:
-add an implementation that reads the cells. *(b)* It reads `coverage.json` directly: split that
-reading into such an interface first, in a commit of its own that moves no number. *(c)* The two
-runs pass the workflow's time limit together: a second class with the same base, in the same
-workflow, with the same list. If 680 is not Done, stop: G6 cannot be met without it.
+**How it joins.** The class reads `coverage.json` directly (`VarkaNeverSlowerBenchmark.java:196`).
+So split that reading into an interface first, in a commit of its own that moves no number, and add
+an implementation that reads the cells. If the two runs pass the workflow's time limit together: a
+second class with the same base, in the same workflow, with the same list. If 680 is not Done, stop:
+G6 cannot be met without it.
 
 ### 3.7 What is deliberately unchanged
 

@@ -150,7 +150,9 @@ public final class VarkaMatrixRuns {
    * checked int multiply's other form ({@code checkedIntMultiply}) drives an int kernel at the long
    * species (VARKA-95). The strip
    * ({@code stripCalls}, VARKA-784) rewrites the main loop into a chunk loop of stages over a
-   * scratch plane, and a scalar loop of library calls in place of unrolled lane reads.
+   * scratch plane, and a scalar loop of library calls in place of unrolled lane reads. A copy of
+   * long columns a row at a time ({@code nanosForm}, VARKA-699) is a scalar loop for C2 to unroll
+   * in place of a loop of vectors.
    */
   public static final Set<String> C2_OPTIONS = Set.of(
       "lanesOverride",
@@ -177,7 +179,8 @@ public final class VarkaMatrixRuns {
       "mathPortCos",
       "decimalIntLane",
       "checkedIntMultiply",
-      "stripCalls");
+      "stripCalls",
+      "nanosForm");
 
   /** Whether {@code config} sets an option of {@link #C2_OPTIONS}. */
   public static boolean changesC2(String config) {
@@ -307,17 +310,19 @@ public final class VarkaMatrixRuns {
    * pair since row 361a, so {@code decimalWideMulLow=MULVL} and
    * {@code decimalSignWord}'s two other arms run (VARKA-361.md 361b). A {@code Zoned} node is
    * what a field of a {@code TIMESTAMP} compiles to in a zone whose offset changes, so
-   * {@code zoneForm}'s, {@code zoneStep}'s, {@code zoneIndex}'s and {@code zoneStepMask}'s other
-   * arms run. A {@code PairRemainder} is every remainder of 128-bit decimals, so
-   * {@code decimalRemainderTwoLane} runs, over the two long lanes its form is for. An
+   * {@code zoneForm}'s, {@code zoneStep}'s, {@code zoneIndex}'s, {@code zoneStepMask}'s and {@code
+   * materializeZoneLocal}'s other arms run. A {@code PairRemainder} is every remainder of 128-bit
+   * decimals, so {@code decimalRemainderTwoLane} runs, over the two long lanes its form is for. An
    * {@code IntArith} is what every int {@code *} compiles to, so {@code checkedIntMultiply}'s
-   * other arm runs (VARKA-95).
+   * other arm runs (VARKA-95). A {@code ClockField} is what a clock's fields compile to, so
+   * {@code clockTurns}'s other arm runs (VARKA-879).
    */
   static final Set<Class<? extends VarkaVectorIR>> COMPILED_NODE_KINDS = Set.of(
       VarkaDecimalNodes.WidenDecimal.class, VarkaConversionNodes.ConvertLane.class,
       VarkaMathNodes.MathUnary.class, VarkaMathNodes.MathBinary.class,
       VarkaDecimalNodes.WideMul.class, VarkaVectorIR.Zoned.class,
-      VarkaDivisionNodes.PairRemainder.class, VarkaIntNodes.IntArith.class);
+      VarkaDivisionNodes.PairRemainder.class, VarkaIntNodes.IntArith.class,
+      VarkaDivisionNodes.ClockField.class);
 
   /**
    * The options of a {@code DecimalColumn} the matrix runs: the decimal load's forms, which every

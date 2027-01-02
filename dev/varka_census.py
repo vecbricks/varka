@@ -246,7 +246,12 @@ NAME_EXCLUSIONS = {
     # conversion
     "binary": "BINARY: outside the type set",
     "string": STRING,
+    "to_file": "FILE: outside the type set",
+    "try_to_file": "FILE: outside the type set",
     # misc
+    "create_file": "FILE: outside the type set",
+    "copy_file": "FILE: outside the type set",
+    "try_copy_file": "FILE: outside the type set",
     "try_aes_decrypt": "BINARY: outside the type set",
     "aes_encrypt": "BINARY: outside the type set",
     "aes_decrypt": "BINARY: outside the type set",
@@ -257,6 +262,10 @@ NAME_EXCLUSIONS = {
     "assert_true": "NULL-typed result: raises or returns null, nothing to compute",
     "raise_error": "NULL-typed result: raises or returns null, nothing to compute",
     "uuid": RANDOM,
+    "uuidv4": RANDOM,
+    "uuidv7": RANDOM,
+    "uuid_extract_version": "UUID input: outside the type set",
+    "uuid_extract_timestamp": "UUID input: outside the type set",
     "spark_partition_id": "a per-task fact, not a function of the row",
     "input_file_name": STRING,
     "input_file_block_start": "a per-file fact, not a function of the row",
@@ -603,8 +612,10 @@ def read(path):
         return f.read()
 
 
+# The first form takes the wrappers of `expression` too, such as `uuidExpression`, so that one
+# the patterns of registry() do not know fails the count there.
 ENTRY_START = (
-    r"\bexpression\[|\bexpressionBuilder\(|\bexpressionGeneratorBuilderOuter\(|"
+    r"\b\w*[eE]xpression\[\w+\]\(|\bexpressionBuilder\(|\bexpressionGeneratorBuilderOuter\(|"
     r"\bcastAlias\(|\.registryEntry\b"
 )
 # The cast aliases and the type each casts to: their admitted sources come from legal().
@@ -639,6 +650,7 @@ def registry():
     section = None
     patterns = [
         (r'expression\[(\w+)\]\(\s*"([^"]+)"', lambda m: (m.group(2), m.group(1))),
+        (r'uuidExpression\[(\w+)\]\(\s*"([^"]+)"', lambda m: (m.group(2), m.group(1))),
         (r'expressionBuilder\(\s*"([^"]+)",\s*(\w+)', lambda m: (m.group(1), m.group(2))),
         (
             r'expressionGeneratorBuilderOuter\(\s*"([^"]+)",\s*(\w+)',
@@ -779,11 +791,12 @@ VIA = {
     "datepart": "Extract",
     "time_from_millis": "TimeFromMillis",
     "time_from_micros": "TimeFromMicros",
-    "make_timestamp": "MakeTimestampFromDateTime",
-    "make_timestamp_ltz": "MakeTimestampFromDateTime",
-    "make_timestamp_ntz": "MakeTimestampNTZ",
-    "try_make_timestamp": "MakeTimestampFromDateTime",
-    "try_make_timestamp_ltz": "MakeTimestampFromDateTime",
+    "make_timestamp": ("MakeTimestampFromDateTime", "MakeTimestamp"),
+    "make_timestamp_ltz": ("MakeTimestampFromDateTime", "MakeTimestamp"),
+    "make_timestamp_ntz": ("MakeTimestampNTZ", "MakeTimestamp"),
+    "try_make_timestamp": ("MakeTimestampFromDateTime", "MakeTimestamp"),
+    "try_make_timestamp_ltz": ("MakeTimestampFromDateTime", "MakeTimestamp"),
+    "try_make_timestamp_ntz": "MakeTimestamp",
     "time_bucket": "TimeBucket",
 }
 

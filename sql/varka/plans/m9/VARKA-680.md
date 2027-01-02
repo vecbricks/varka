@@ -96,6 +96,14 @@ the kernel's and other batches, then the best and the median nanoseconds of the 
 A committed list, `sql/varka/ci/never-slower-compositions.tsv`, read by the class and by the tool
 like coverage rows, family `composition`. It starts with `(d < d2) AND (l < l2)`. A case found slow by chance is added here; the list is not a search.
 
+A composition of form `columns` is a whole list of entries, `AS v1`, `AS v2` and on. Five stand there
+since 1 January 2027, because every other row computes one column: a plain column, `d` or the decimal
+`d9s4`, beside one computed, and two beside two. Such a projection cannot use row 871's block
+writer and merges its rows one at a time (`VarkaColumnarToRowExec.mergeProjection`). The INT and date
+ones have a twin with every entry computed, whose rows the writer does write; the difference is the
+merge's cost. They cost at most about 1.5 minutes a shard, by the 11.6 s a row that the
+longest JVM took (section 9), at both widths and with all repeats.
+
 ### 3.3 The verdict
 
 `dev/varka_never_slower.py` reads the lines of one width. One JVM's **reading** of a row is the
@@ -304,6 +312,14 @@ measured. A cell with two numbers gives the study's range, then the wider one.
   session time zone, and no row of this milestone the other 110 (`PLAN.md` section 7). The 81
   others need a list line with an owner. Milestone 10 plans the speed of these kernels: items 101
   and 157 of `m10/SCOPE.md`, the second for `factorial(i)`, and its row 800 for the other forms.
+- **The temporal choices are to be on the list.** On 1 January 2027 the owner kept the choices and
+  hashes of dates and times that lose 1 to 25 ns a row at 128 bits under `max`, some 34, in Varka and
+  on the list until milestone 10 makes them faster. The nanosecond timestamps' choices, `if`, `CASE`,
+  `nullif`, `nvl2`, `coalesce`, `greatest` and `least`, were not in that run: the coverage table has
+  them since. The lead extends the owner's word to them by type, as their kernels blend by the same
+  masks and ran level with the row path or up to 1.33 times as fast over columns
+  (`VARKA-699.md` 5.13). Each gets its line, its ratio and its owner from the first full run that
+  times it, and only if that run calls it slow.
 - `atan2(x, x2)` under `count` at 256 bits passes and should not: its best run takes 64 to
   71 ns a row and its median about 1900, in each of three JVMs. In this run a row was slow only by
   both, so the gate hid a kernel that is fast once and slow most of the time. Rule 9 of 3.3 now

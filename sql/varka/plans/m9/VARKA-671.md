@@ -621,6 +621,8 @@ section 4. On master since 31 December 2026 (#2597).
 int and the long lane and no other, where the long vector has 256 bits or more
 (`LONG_LANE_DEEP_MIN_BITS`, or the driver's width that a session carries), and 16 below. A tree with
 a third lane, a `DOUBLE` or a narrow one, keeps 16 everywhere, since nothing measured one.
+(Row 670's part e, 2 January 2027: 32 from 256 bits up for one with a `DOUBLE` beside both, by runs
+53090884236 and 53206074306.)
 
 *The measurement.* `VarkaChainDepthBenchmark` with the two mixed sections of the branch
 `varka-671-chain-bench`, 30 December 2026, one run a line, nanoseconds a row, fused against Spark's
@@ -638,6 +640,12 @@ At 256 and 512 bits every rung is 5.5 times faster or more, the least of them th
 63.1 at 128 bits on the Xeon, where it beats the fused 66.7. The row path loses at 128 bits too, by
 1.7 to 2.4 times, but on a CPU that has the AVX-512 instructions. 128 bits keeps 16 by the owner's
 word of 30 December.
+
+A second run on the EPYC 9V74 at 512 bits, 53206074306 of 1 January 2027, repeats its line: 3.9, 10.7
+and 5.2 for the months and 6.7, 7.1 and 14.5 for the buckets, 12 to 37 times faster than the row path.
+Its file replaces that of run 52703682894, which the table quotes. It has the tree of the long lane
+alone past 32 too: 4.2 at 48 levels and 6.3 at 64, where the row path takes 26.3 and 41.8, so row
+697's cap of 64 holds at 512 bits.
 
 *What fuses now* from 256 bits up, with its depth in a zone whose offset changes. At two lanes each
 still declines, by the reason of a kept offset on an x86 host where the form has one, and else by
@@ -711,7 +719,17 @@ Predictions of 6.1: 1, yes. 2, yes. 3, no: `ts + dt` serves its batches at 17.2x
 the sums and counts by months are slower. 4: the day's sums no longer decline and run at 24.7x and
 20.7x; the month's do, and are not slower than the row path, so the refused batch costs nothing seen.
 
-Owed: a second run at 128 bits.
+*The data of the sum that missed, 1 January 2027.* Built on `varka-670e-small-debts`. The section is
+`timestampadd(MONTH, m, ts)`, with `m` a column of its own within 600 months, so a year of instants
+in 2024 lands between 1974 and 2074, inside the zone's table. The batches then span about two hundred
+changes of offset, and the section is checked as the sum of `q` days is: on the kernel that reads the
+table where the host has a gather, on the row path elsewhere. `q` stays within 1000 for the hours and
+the days, whose sections keep their data. The `TIMESTAMP_NTZ` twin takes `m` too, since its difference
+from the form is the zone's price. Sums past 2100 have no section
+now; what the files above say of them, that a refused batch costs nothing seen, stands.
+
+Owed: a run at each width of `VarkaTimestampArithmeticBaselineBenchmark` with that section. The one
+at 128 bits is also the second reading of `timestampdiff(MONTH)` with nulls.
 
 ## 10. Questions for the owner or the lead
 

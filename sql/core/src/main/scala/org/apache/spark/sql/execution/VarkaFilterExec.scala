@@ -26,8 +26,8 @@ import org.apache.spark.{PartitionEvaluator, PartitionEvaluatorFactory, SparkExc
 import org.apache.spark.internal.Logging
 import org.apache.spark.rdd.RDD
 import org.apache.spark.sql.catalyst.InternalRow
-import org.apache.spark.sql.catalyst.expressions.{And, Attribute, AttributeSeq, BasePredicate, BindReferences, EquivalentExpressions, Expression, ExprUtils, IsNotNull, LeafExpression, NamedExpression, PredicateHelper, SortOrder, UnsafeProjection}
-import org.apache.spark.sql.catalyst.expressions.codegen.{CodegenFallback, ExpressionCanonicalizer, VarkaConjunctOrder, VarkaExpressionCompiler}
+import org.apache.spark.sql.catalyst.expressions.{And, Attribute, BasePredicate, Expression, IsNotNull, LeafExpression, Literal, NamedExpression, PredicateHelper, SortOrder, UnsafeProjection}
+import org.apache.spark.sql.catalyst.expressions.codegen.{CodegenFallback, VarkaConjunctOrder, VarkaExpressionCompiler}
 import org.apache.spark.sql.catalyst.plans.physical.Partitioning
 import org.apache.spark.sql.catalyst.types.DataTypeUtils
 import org.apache.spark.sql.execution.metric.SQLMetric
@@ -56,10 +56,10 @@ import org.apache.spark.util.ArrayImplicits._
  *
  * The rule passes `wholeCondition` too where nothing is residual but the filter's condition is
  * not the left fold of its conjuncts, as in `a AND (b AND c)` (VARKA-608). Spark's uncompiled
- * predicate keeps an `AND` of that tree which is itself a common subexpression as one conjunct,
- * and with subexpression elimination on calls the subexpressions inside it before its first
- * operand (SPARK-61197); the fold `(a AND b) AND c` has no such `AND`, so the two could differ
- * on which conjunct runs first. The fallback evaluates the tree Spark evaluates.
+ * predicate, with subexpression elimination on, keeps an `AND` of that tree which is itself a
+ * common subexpression as one conjunct, and where a common subexpression is evaluated follows
+ * from the conjuncts; the fold `(a AND b) AND c` has no such `AND`. The fallback evaluates the
+ * tree Spark evaluates.
  */
 private[sql] trait VarkaFilterExecBase extends UnaryExecNode with PredicateHelper {
 
@@ -91,14 +91,26 @@ private[sql] trait VarkaFilterExecBase extends UnaryExecNode with PredicateHelpe
    * `spark.sql.legacy.filterShortCircuitOnNullConjunct` makes it drop the row there (SPARK-60315);
    * the setting is read as `FilterExec` reads it, from the session's conf when the plan executes,
    * and has no effect on a filter Spark does not compile.
+   *
+   * A compiled filter that eliminates common subexpressions evaluates one early only where a
+   * conjunct always evaluates it, also in a condition of one conjunct (SPARK-60774).
+   * `GeneratePredicate` does so for a condition that is an AND, and evaluates every common
+   * subexpression of any other condition first. So a single conjunct is ANDed with TRUE here:
+   * `year(d) > 2020 OR year(d) < 1990 OR make_date(2021, m, 1) > d OR make_date(2021, m, 1) < d0`
+   * must not evaluate `make_date` on a row that `year(d) > 2020` keeps.
    */
-  private[sql] def fallbackCondition: Expression =
-    fallbackConditionUnder(conf.legacyFilterShortCircuitOnNullConjunct)
-
-  /** `fallbackCondition` under the given setting of the legacy NULL-conjunct conf. */
-  private def fallbackConditionUnder(legacy: Boolean): Expression = {
+  private[sql] def fallbackCondition: Expression = {
     val whole = wholeCondition.getOrElse(condition)
-    if (compiledBySpark) VarkaConjunctOrder.inCodegenOrder(whole, child.output, legacy) else whole
+    if (compiledBySpark) {
+      VarkaConjunctOrder.inCodegenOrder(
+          whole, child.output, conf.legacyFilterShortCircuitOnNullConjunct) match {
+        case single if !single.isInstanceOf[And] && fallbackEliminatesSubexpressions =>
+          And(single, Literal.TrueLiteral)
+        case ordered => ordered
+      }
+    } else {
+      whole
+    }
   }
 
   // Whether Spark would compile this filter, the test `fallbackCondition`'s comment describes.
@@ -129,43 +141,15 @@ private[sql] trait VarkaFilterExecBase extends UnaryExecNode with PredicateHelpe
       conf.subexpressionEliminationEnabled
     }
 
-  /**
-   * Whether the fallback would evaluate a subexpression that can raise ahead of conjuncts Spark's
-   * compiled filter evaluates first, which [[VarkaColumnarRule]] then leaves to Spark. With
-   * elimination on, `GeneratePredicate` keeps an AND of the condition's conjunct chain that is
-   * itself a common subexpression as one conjunct, and evaluates every eliminated subexpression
-   * inside it before that AND's first operand (SPARK-61197); the whole-stage filter splits every
-   * conjunct and does not. In `s = 'x' AND make_date(2021, m, 1) < d AND IF(s = 'x' AND
-   * make_date(2021, m, 1) < d, d0, d1) < d2 AND make_date(2021, m, 1) > d0` over non-nullable
-   * columns, the first two conjuncts are both a prefix of the fallback's chain and the IF's
-   * condition, so `make_date` runs before `s = 'x'` and raises on a row whose `s` is 'y'. The
-   * analysis is the one `generateConjunctsWithSubexprCodes` makes, over the predicate
-   * `VarkaFallbackPredicate` generates. It is asked under both settings of the legacy NULL-conjunct
-   * conf, whose fold differs: the fallback reads the setting when the plan runs, as Spark's filter
-   * does, and a plan can run again after the setting changes.
-   */
-  private[sql] def fallbackHoistsIntoAnAnd: Boolean = compiledBySpark &&
-      fallbackEliminatesSubexpressions && Seq(false, true).exists(hoistsIntoAnAnd)
-
-  private def hoistsIntoAnAnd(legacy: Boolean): Boolean = {
-    val predicate = ExpressionCanonicalizer.execute(
-      BindReferences.bindReference(fallbackConditionUnder(legacy), AttributeSeq(child.output)))
-    val equivalence = new EquivalentExpressions
-    equivalence.addExprTree(predicate)
-    val common = equivalence.getCommonSubexpressions
-    def isCommon(e: Expression): Boolean = common.exists(_.semanticEquals(e))
-    def conjuncts(e: Expression): Seq[Expression] = e match {
-      case And(left, right) if !isCommon(e) => conjuncts(left) ++ conjuncts(right)
-      case other => Seq(other)
+  /** Which common subexpressions the per-row fallback eliminates: those Spark's filter does. */
+  private[sql] def fallbackSharing: VarkaFallbackPredicate.Sharing =
+    if (!fallbackEliminatesSubexpressions) {
+      VarkaFallbackPredicate.Sharing.NONE
+    } else if (compiledBySpark) {
+      VarkaFallbackPredicate.Sharing.FILTER_EXEC
+    } else {
+      VarkaFallbackPredicate.Sharing.PREDICATE
     }
-    conjuncts(predicate).exists {
-      case and: And => common.exists { sub =>
-        !sub.semanticEquals(and) && !ExprUtils.canEvaluateUnconditionally(sub) &&
-          and.children.exists(_.exists(_.semanticEquals(sub)))
-      }
-      case _ => false
-    }
-  }
 
   // The settings are an implementation detail of the node, not an argument a plan reader needs.
   override protected def stringArgs: Iterator[Any] =
@@ -283,7 +267,7 @@ case class VarkaFilterExec(
       warmupEnabled = conf.varkaWarmupEnabled,
       wholeCondition = Some(fallbackCondition),
       readsArrowCache = VarkaColumnarRule.readsArrowCache(child),
-      fallbackEliminates = fallbackEliminatesSubexpressions)
+      fallbackSharing = fallbackSharing)
     if (conf.usePartitionEvaluator) {
       child.executeColumnar().mapPartitionsWithEvaluator(evaluatorFactory)
     } else {
@@ -307,7 +291,7 @@ private[sql] class VarkaFilterEvaluatorFactory(
     warmupEnabled: Boolean = false,
     wholeCondition: Option[Expression] = None,
     readsArrowCache: Boolean = false,
-    fallbackEliminates: Boolean = SQLConf.get.subexpressionEliminationEnabled)
+    fallbackSharing: VarkaFallbackPredicate.Sharing = VarkaFallbackPredicate.Sharing.ofSession())
     extends PartitionEvaluatorFactory[ColumnarBatch, ColumnarBatch] with Logging {
 
   override def createEvaluator(): PartitionEvaluator[ColumnarBatch, ColumnarBatch] = {
@@ -322,11 +306,11 @@ private[sql] class VarkaFilterEvaluatorFactory(
       classDumpDirectory, varkaMetrics, sessionEmit, warmupEnabled, readsArrowCache)
 
     // The per-row predicate and converter behind the fallback, eliminating common
-    // subexpressions as the driver resolved (`fallbackEliminatesSubexpressions`). Lazy: a task
-    // the kernel serves end to end never pays the Janino compile.
+    // subexpressions as the driver resolved (`fallbackSharing`). Lazy: a task the kernel serves
+    // end to end never pays the Janino compile.
     private lazy val fallbackPredicate: BasePredicate = {
-      val predicate = VarkaFallbackPredicate.create(BindReferences.bindReference(
-        wholeCondition.getOrElse(condition), AttributeSeq(childOutput)), fallbackEliminates)
+      val predicate = VarkaFallbackPredicate.create(
+        wholeCondition.getOrElse(condition), childOutput, fallbackSharing)
       predicate.initialize(partitionIdx)
       predicate
     }
@@ -542,7 +526,7 @@ case class VarkaFilterColumnarToRowExec(
       warmupEnabled = conf.varkaWarmupEnabled,
       wholeCondition = Some(fallbackCondition),
       readsArrowCache = VarkaColumnarRule.readsArrowCache(child),
-      fallbackEliminates = fallbackEliminatesSubexpressions)
+      fallbackSharing = fallbackSharing)
     if (conf.usePartitionEvaluator) {
       child.executeColumnar().mapPartitionsWithEvaluator(evaluatorFactory)
     } else {
@@ -566,7 +550,7 @@ private[sql] class VarkaFilterToRowEvaluatorFactory(
     warmupEnabled: Boolean = false,
     wholeCondition: Option[Expression] = None,
     readsArrowCache: Boolean = false,
-    fallbackEliminates: Boolean = SQLConf.get.subexpressionEliminationEnabled)
+    fallbackSharing: VarkaFallbackPredicate.Sharing = VarkaFallbackPredicate.Sharing.ofSession())
     extends PartitionEvaluatorFactory[ColumnarBatch, InternalRow] with Logging {
 
   override def createEvaluator(): PartitionEvaluator[ColumnarBatch, InternalRow] = {
@@ -591,8 +575,8 @@ private[sql] class VarkaFilterToRowEvaluatorFactory(
     private lazy val toUnsafe =
       UnsafeProjection.create(narrowing.getOrElse(childOutput), childOutput)
     private lazy val fallbackPredicate: BasePredicate = {
-      val predicate = VarkaFallbackPredicate.create(BindReferences.bindReference(
-        wholeCondition.getOrElse(condition), AttributeSeq(childOutput)), fallbackEliminates)
+      val predicate = VarkaFallbackPredicate.create(
+        wholeCondition.getOrElse(condition), childOutput, fallbackSharing)
       predicate.initialize(partitionIdx)
       predicate
     }

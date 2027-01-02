@@ -150,8 +150,15 @@ class VarkaEmitOptionSuite extends SparkFunSuite with VarkaTestWatchdog {
     assert(reasonOf("longDivide") === Reason.MACHINE)
     assert(VarkaEmitOption.drawnInGeneral(VarkaEmitOption.named("longDivide")))
     assert(!VarkaEmitOptions.DEFAULTS.canonical().contains("longDivide"))
+    // The body of a copy of long columns (VARKA-699): drawn in general, as a draw can be one.
+    assert(reasonOf("nanosForm") === Reason.MACHINE)
+    assert(VarkaEmitOption.drawnInGeneral(VarkaEmitOption.named("nanosForm")))
+    assert(!VarkaEmitOptions.DEFAULTS.canonical().contains("nanosForm"))
     // A checked int multiply's tree (VARKA-95): the compiler's choice, silent at the default.
     assert(!VarkaEmitOptions.DEFAULTS.canonical().contains("checkedIntMultiply"))
+    // A field of the clock as divisions (VARKA-879): named where it is chosen, and only there.
+    assert(!VarkaEmitOptions.DEFAULTS.canonical().contains("clockDivisions"))
+    assert(VarkaEmitOptions.DEFAULTS.withClockTurns(false).canonical().contains("clockDivisions"))
     assert(table.filter(_.reason == Reason.KNOB).map(_.name) ===
       Seq(
         "groupBudget",
@@ -207,12 +214,14 @@ class VarkaEmitOptionSuite extends SparkFunSuite with VarkaTestWatchdog {
         "decimalSignWord" -> classOf[VarkaDecimalNodes.WideMul],
         "tableLookup" -> classOf[VarkaMathNodes.TableLookup],
         "checkedIntMultiply" -> classOf[VarkaIntNodes.IntArith],
+        "clockTurns" -> classOf[VarkaDivisionNodes.ClockField],
         "mathPortSin" -> classOf[VarkaMathNodes.MathUnary],
         "mathPortCos" -> classOf[VarkaMathNodes.MathUnary],
         "zoneForm" -> classOf[VarkaVectorIR.Zoned],
         "zoneStep" -> classOf[VarkaVectorIR.Zoned],
         "zoneIndex" -> classOf[VarkaVectorIR.Zoned],
-        "zoneStepMask" -> classOf[VarkaVectorIR.Zoned]))
+        "zoneStepMask" -> classOf[VarkaVectorIR.Zoned],
+        "materializeZoneLocal" -> classOf[VarkaVectorIR.Zoned]))
     for (name <- Seq(
       "decimalAbsLanewise",
       "decimalStore",
@@ -244,10 +253,12 @@ class VarkaEmitOptionSuite extends SparkFunSuite with VarkaTestWatchdog {
       "decimalSignWord",
       "tableLookup",
       "checkedIntMultiply",
+      "clockTurns",
       "zoneForm",
       "zoneStep",
       "zoneIndex",
-      "zoneStepMask")) {
+      "zoneStepMask",
+      "materializeZoneLocal")) {
       assert(reasonOf(name) === Reason.MACHINE, name)
       assert(!VarkaEmitOption.drawnInGeneral(VarkaEmitOption.named(name)), name)
     }
@@ -262,12 +273,19 @@ class VarkaEmitOptionSuite extends SparkFunSuite with VarkaTestWatchdog {
         "zoneStep=MASKED_ADD",
         "zoneIndex=SPILL",
         "zoneStepMask=false"))
+    assert(VarkaMatrixRuns.configurations().contains("materializeZoneLocal=true"))
     // The other tree of a checked int multiply (VARKA-95).
     assert(VarkaMatrixRuns.configurations().asScala.filter(_.startsWith("checkedInt")) ===
       Seq("checkedIntMultiply=LONG_TREE"))
+    // The other form of a field of the clock (VARKA-879).
+    assert(VarkaMatrixRuns.configurations().asScala.filter(_.startsWith("clockTurns")) ===
+      Seq("clockTurns=false"))
     // And both forms of a long division (VARKA-699), one of which the default is at a width.
     assert(VarkaMatrixRuns.configurations().asScala.filter(_.startsWith("longDivide")) ===
       Seq("longDivide=CORRECTED", "longDivide=HALF_FIRST"))
+    // And the two forms of a copy of long columns that are not the default (VARKA-699).
+    assert(VarkaMatrixRuns.configurations().asScala.filter(_.startsWith("nanosForm")) ===
+      Seq("nanosForm=SCALAR", "nanosForm=AUTO"))
     // The matrix runs an option of a node the compiler builds end to end (VARKA-157 157b): the
     // decimal store's, whose node every decimal output's root is, and the decimal load's forms,
     // which every kernel over a 64-bit decimal column reads (VARKA-347).

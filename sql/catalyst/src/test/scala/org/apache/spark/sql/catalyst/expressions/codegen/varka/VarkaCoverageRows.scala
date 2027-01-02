@@ -82,15 +82,18 @@ object VarkaCoverageRows {
    */
   def readsNanos(executable: String): Boolean = nanosValue.findFirstIn(executable).isDefined
 
-  private val zonedColumn = "\\b(ltzy|ntzy|dy)\\b".r
+  // The second form makes a TIMESTAMP of six fields of 2021, from columns of no zone.
+  private val zoned =
+    "\\b(ltzy|ntzy|dy)\\b|\\b(try_)?make_timestamp(_ltz)?\\(2021\\b".r
 
   /**
    * Whether an executable row reads one of the columns `ltzy`, `ntzy` and `dy`, which are there for
-   * the rows that convert by the session time zone alone (VARKA-657, VARKA-690), or is of the
+   * the rows that convert by the session time zone alone (VARKA-657, VARKA-690), or makes a
+   * TIMESTAMP of 2021 from six fields, which does too (VARKA-670), or is of the
    * nanosecond timestamps ({@link #readsNanos}), whose columns lie in the same year.
    */
   def readsZoned(executable: String): Boolean =
-    zonedColumn.findFirstIn(executable).isDefined || readsNanos(executable)
+    zoned.findFirstIn(executable).isDefined || readsNanos(executable)
 
   private val timeCast = "\\bCAST\\(t2? AS TIMESTAMP\\)".r
 

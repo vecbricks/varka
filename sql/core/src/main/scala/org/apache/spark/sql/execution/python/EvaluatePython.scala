@@ -56,7 +56,7 @@ object EvaluatePython {
     case ArrayType(elementType, _) => typeCarriesTimestampNanos(elementType)
     case MapType(keyType, valueType, _) =>
       typeCarriesTimestampNanos(keyType) || typeCarriesTimestampNanos(valueType)
-    case StructType(fields) => fields.exists(f => typeCarriesTimestampNanos(f.dataType))
+    case StructLike(fields) => fields.exists(f => typeCarriesTimestampNanos(f.dataType))
     case udt: UserDefinedType[_] => typeCarriesTimestampNanos(udt.sqlType)
     case _ => false
   }
@@ -64,7 +64,7 @@ object EvaluatePython {
   private def needConversionInPythonDefault(dt: DataType): Boolean = dt match {
     case DateType | TimestampType | TimestampNTZType | VariantType | _: DayTimeIntervalType
          | _: GeometryType | _: GeographyType | _: FileType => true
-    case _: StructType => true
+    case StructLike(_) => true
     case _: UserDefinedType[_] => true
     case ArrayType(elementType, _) => needConversionInPython(elementType)
     case MapType(keyType, valueType, _) =>
@@ -106,6 +106,10 @@ object EvaluatePython {
           i += 1
         }
         new GenericRowWithSchema(values, struct)
+
+      // `toStructType` is always the same object, which `RowPickler` needs for the memoization.
+      case (row: InternalRow, obj: SqlObjectType) =>
+        toJava(row, obj.toStructType, binaryAsBytes, sizeAcc)
 
       case (a: ArrayData, array: ArrayType) =>
         sizeAcc.foreach(_.add(PickledSizeAccumulator.PER_VALUE_OVERHEAD))
@@ -164,12 +168,18 @@ object EvaluatePython {
         sizeAcc.foreach(_.addValue(g.numBytes.toLong))
         STUtils.deserializeGeog(g, gt)
 
-      case (bytes: Array[Byte], BinaryType) =>
-        sizeAcc.foreach(_.addValue(bytes.length.toLong))
-        if (binaryAsBytes) {
-          new BytesWrapper(bytes)
-        } else {
-          bytes
+      case (bytes: Array[Byte], dt) =>
+        dt match {
+          case BinaryType =>
+            sizeAcc.foreach(_.addValue(bytes.length.toLong))
+            if (binaryAsBytes) new BytesWrapper(bytes) else bytes
+          case UuidType =>
+            // UUID map keys must be hashable even when BINARY uses bytearray.
+            sizeAcc.foreach(_.addValue(bytes.length.toLong))
+            new BytesWrapper(bytes)
+          case _ =>
+            sizeAcc.foreach(_.addLeaf(bytes))
+            bytes
         }
 
       case (v: TimestampNanosVal, _: AnyTimestampNanoType) =>
@@ -284,7 +294,7 @@ object EvaluatePython {
             (value: Any) => valueFromJava(value))
       }
 
-    case StructType(fields) =>
+    case StructLike(fields) =>
       val fieldsFromJava = fields.map(f => makeFromJava(f.dataType))
 
       (obj: Any) => nullSafeConvert(obj) {

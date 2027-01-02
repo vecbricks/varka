@@ -86,6 +86,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDateNodes.We
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalNodes.InterleaveDecimal;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalNodes.WidenDecimal;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.BoundedDivide;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.ClockField;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.ConstDivide;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.FloatRemainder;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.IntDivide;
@@ -543,13 +544,16 @@ final class Slots {
   /** The dates whose materialized prefix this body has already stored for the lane group being
    * emitted; see the producer's side of {@code VarkaChronoLowering.emitChronoPrefixOnce}. */
   final Set<VarkaVectorIR> storedPrefixes = new HashSet<>();
+  /** As {@link #storedPrefixes}, for the local times of {@link Analysis#storedLocals}. */
+  final Set<VarkaVectorIR> storedLocals = new HashSet<>();
   /**
    * The dates whose materialized prefix this body loads (see {@code VARKA-198.md}) and which it
    * visits all the same, for a validity word that is their own and read by something it emits.
    * Decided with the word liveness in {@link #liveWords} and read by
    * {@code VarkaChronoLowering.emitChronoPrefixOnce}, so the walk that decides which words are
    * live and the emission that loads them answer the question once.
-   * Empty in a dense body, which has no words.
+   * Empty in a dense body, which has no words. The instant under a local time that the body loads
+   * ({@link Analysis#storedLocals}) is held to the same rule and is here too.
    */
   final Set<VarkaVectorIR> visitedMaterializedDates = new HashSet<>();
   /**
@@ -757,7 +761,7 @@ final class Slots {
       emitted = emittedNodes(outputs, outputIdx, analysis, group, visits, dense);
       if (live == null && !dense) {
         for (VarkaVectorIR node : emitted) {
-          VarkaVectorIR date = loadedPrefixDate(analysis, group, node);
+          VarkaVectorIR date = skippedOperand(analysis, group, node);
           if (date != null && visits.test(date)) {
             s.visitedMaterializedDates.add(date);
           }
@@ -1220,7 +1224,7 @@ final class Slots {
             s.canonTmp.put(node, new int[] {slot++});
           }
           VarkaBatchArgs.Program program = analysis.programOf.get(node);
-          if (program != null) {
+          if (program != null && !loadsLocal(analysis, group, node)) {
             ZoneForm form = VarkaZoneLadder.emitted(analysis.options);
             boolean table = form == ZoneForm.TABLE;
             int[] locals = new int[table ? 0 : program.count()];
@@ -1379,9 +1383,10 @@ final class Slots {
         }
       }
     }
-    // A materialized prefix's scratch segment (VARKA-198), in a body whose calendar nodes store
-    // into or load from a region. Last, so that every slot above keeps its number, and only in
-    // the loop and epilogue methods, which are the bodies that run the vector walk.
+    // The scratch segment, in a body that stores into or loads from a materialized prefix's region
+    // (VARKA-198) or a stored local time's plane (VARKA-692). Last, so that every slot above keeps
+    // its number, and only in the loop and epilogue methods, which are the bodies that run the
+    // vector walk.
     if (dense && mode == BodyMode.LOOP) {
       // The calls this body emits, not its outputs' full subtrees: a dense body answers a null
       // test over a condition constant and enters nothing under it, so a call there has no stage
@@ -1401,7 +1406,7 @@ final class Slots {
     }
     if (analysis.hasScratch() && vectorWalk
         && (s.strip
-            || analysis.materialized.values().stream().anyMatch(m -> m.groups().contains(group)))) {
+            || touchesScratch(analysis, group))) {
       s.scratchSeg = slot++;
     }
     if (s.strip) {
@@ -1669,7 +1674,8 @@ final class Slots {
    * {@code VarkaChronoLowering.emitChronoPrefixOnce} emits by, only the first calendar node of a
    * prefix fragment visits the date, since the others find the prefix in the fragment's locals,
    * and none visits a date whose materialized prefix the body loads, unless
-   * {@link #visitsLoadedDate} says the body visits it all the same.
+   * {@link #visitsLoadedDate} says the body visits it all the same. Nor does a local time the body
+   * loads visit its instant, on the same terms.
    *
    * <p>This owns how often the body visits each node and edge; which nodes it emits at all is
    * {@link #emittedNodes}' walk. The two state the emission's skipped edges side by side, each
@@ -1698,6 +1704,9 @@ final class Slots {
         if (!first || (loaded && !visitsLoadedDate(dense, s, date))) {
           skipped = date;
         }
+      } else if (loadsLocal(analysis, group, node)) {
+        VarkaVectorIR instant = skippedOperand(analysis, group, node);
+        skipped = visitsLoadedDate(dense, s, instant) ? null : instant;
       }
       for (VarkaVectorIR child : childrenOf(node)) {
         if (sameNode(child, skipped)) {
@@ -1739,7 +1748,7 @@ final class Slots {
    * prefix transfer - so the epilogue reads it where it reads a column for its value, serves a
    * root that is neither a condition (whose bitmap is written by the validity helpers) nor a
    * narrowing (whose store builds its own mask), folds a guard into the accumulator, or stores or
-   * loads a materialized prefix.
+   * loads a materialized prefix or a local time.
    *
    * <p>The mask is the driving lane's, so in a kernel of both lanes only that lane's columns and
    * roots read it: an int column is loaded, and an int root stored, under a mask of its own over
@@ -1769,7 +1778,13 @@ final class Slots {
         return true;
       }
     }
-    return analysis.materialized.values().stream().anyMatch(m -> m.groups().contains(group));
+    return touchesScratch(analysis, group);
+  }
+
+  /** Whether {@code group} stores or loads a materialized prefix or a local time. */
+  private static boolean touchesScratch(Analysis analysis, int group) {
+    return analysis.materialized.values().stream().anyMatch(m -> m.groups().contains(group))
+        || analysis.storedLocals.values().stream().anyMatch(l -> l.groups().contains(group));
   }
 
   /**
@@ -1799,11 +1814,31 @@ final class Slots {
   }
 
   /**
+   * Whether a body of {@code group} loads {@code node}, a local time that an earlier group stored
+   * ({@link Analysis#storedLocals}). Never in the driver, whose group is -1.
+   */
+  static boolean loadsLocal(Analysis analysis, int group, VarkaVectorIR node) {
+    Analysis.StoredLocal stored = analysis.storedLocals.get(node);
+    return stored != null && group >= 0 && stored.producer() != group;
+  }
+
+  /**
+   * The operand of {@code node} that a body of {@code group} need not compute, since it loads what
+   * an earlier group made of it: the date of {@link #loadedPrefixDate}, or the instant of a local
+   * time that {@link #loadsLocal} names. Null for every other node.
+   */
+  private static VarkaVectorIR skippedOperand(Analysis analysis, int group, VarkaVectorIR node) {
+    return loadsLocal(analysis, group, node) ? ((ToLocal) node).instant()
+        : loadedPrefixDate(analysis, group, node);
+  }
+
+  /**
    * The nodes a body of {@code group} emits: its outputs' subtrees, except that the date of a
-   * calendar node whose materialized prefix the group loads is entered only when {@code visits}
-   * says the lowering visits it, and that a dense body does not enter the condition under a
-   * null test, which it answers constant. Only the skipped position is skipped, and
-   * another path into the same node still reaches it, as the emission does.
+   * calendar node whose materialized prefix the group loads, or the instant of a local time it
+   * loads, is entered only when {@code visits} says the lowering visits it, and that a dense body
+   * does not enter the condition under a null test, which it answers constant. Only the skipped
+   * position is skipped, and another path into the same node still reaches it, as the emission
+   * does.
    *
    * <p>This owns which nodes the body emits; how often it visits each is {@link #bodyUses}'
    * count. The two state the emission's skipped edges side by side, each kept in step with the
@@ -1826,7 +1861,7 @@ final class Slots {
           || (n instanceof IsNull isNull && isNull.overCondition()))) {
         continue;
       }
-      VarkaVectorIR loaded = loadedPrefixDate(analysis, group, n);
+      VarkaVectorIR loaded = skippedOperand(analysis, group, n);
       if (loaded != null && visits.test(loaded)) {
         loaded = null;
       }
@@ -1889,7 +1924,7 @@ final class Slots {
       }
       // Only the date's own position is deferred: an operand that is the same node - an
       // add_months whose count is its date - is emitted by the lowering, so it is walked.
-      VarkaVectorIR loaded = loadedPrefixDate(analysis, group, n);
+      VarkaVectorIR loaded = skippedOperand(analysis, group, n);
       for (VarkaVectorIR child : childrenOf(n)) {
         if (sameNode(child, loaded)) {
           deferred.add(child);
@@ -2016,6 +2051,7 @@ final class Slots {
         case IntNeg x -> { }
         case ConstDivide x -> { }
         case BoundedDivide x -> { }
+        case ClockField x -> { }
         case BitOp x -> { }
         case BitCount x -> { }
         case MathUnary x -> { }
@@ -2150,7 +2186,7 @@ final class Slots {
           || (node instanceof IsNull isNull && isNull.overCondition()))) {
         continue;
       }
-      VarkaVectorIR skipped = elide ? loadedPrefixDate(analysis, s.group, node) : null;
+      VarkaVectorIR skipped = elide ? skippedOperand(analysis, s.group, node) : null;
       if (skipped != null && visitsLoadedDate(dense, s, skipped)) {
         skipped = null;
       }

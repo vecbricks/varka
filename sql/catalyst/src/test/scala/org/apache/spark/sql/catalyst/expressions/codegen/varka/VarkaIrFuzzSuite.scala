@@ -1392,6 +1392,7 @@ class VarkaIrFuzzSuite extends SparkFunSuite with VarkaMatrixTests with VarkaOwn
       "WideMul" - "WordConst" - // their own long draws (VARKA-360)
       "ScaleDown" - // the scale-down's own draw (VARKA-363)
       "PairMul" - // in the wide products' draw (VARKA-362a)
+      "ClockField" - // VarkaClockFieldSuite's sweeps (VARKA-879)
       "PairRemainder" - // VarkaPairRemainderSuite's tables, drawn over 128-bit columns (VARKA-577)
       "ToLocal" - "ToInstant" - "ToInstantKept" - // the zone sequence's (VARKA-684)
       "IsNull" // the null test's own suite, a production with the next refit (VARKA-726)
@@ -1417,6 +1418,7 @@ class VarkaIrFuzzSuite extends SparkFunSuite with VarkaMatrixTests with VarkaOwn
     "ScaleDown", // the scale-down's own draw (VARKA-363)
     "PairMul", // in the wide products' draw (VARKA-362a)
     "ToLocal", "ToInstant", "ToInstantKept", // the zone sequence's (VARKA-684)
+    "ClockField", // VarkaClockFieldSuite's sweeps (VARKA-879)
     "IsNull") // VARKA-726: the null test's own suite, a production with the next refit
 
   test("the long-lane generator reaches every node type that admits 64-bit lanes") {

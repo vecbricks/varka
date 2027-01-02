@@ -21,81 +21,92 @@ name: Rerun a benchmark on the wrong CPU
 
 # benchmark.yml and varka-accelerator-benchmark.yml (VARKA-765d) fail a job whose runner is
 # not the `expected-cpu` (VARKA-591; the accelerator's is its gate step). When a run's only
-# failures are that check, this reruns its failed jobs an hour after it completed, up to six
-# attempts in all, and never reruns a run that failed anything else; dev/varka_bench_cpu_retry.py
-# holds the decision. A failed run starts it through workflow_run; each rerun it requests is then
-# watched by a dispatch of this workflow for the next attempt, since a rerun requested with
-# GITHUB_TOKEN is not known to fire workflow_run. A dispatch by hand, with a run id and its
-# attempt, starts or resumes the chain. Nothing here checks out or runs a benchmark's code.
+# failures are that check, this reruns its failed jobs an hour or more after it completed, up to
+# six attempts in all, and never reruns a run that failed anything else;
+# dev/varka_bench_cpu_retry.py holds the decision.
+#
+# Each run of this workflow is one short sweep: it lists the recent failed runs,
+# reruns those whose hour has passed and ends. No job waits for the hour or watches a rerun, since
+# such a job holds a machine the rerun is queued for. The next sweep finds what this one left.
+#
+# What starts a sweep: GitHub runs a cron hours late here (VARKA-255.md 2.1), so the schedule is
+# only the backstop, and the completions of frequent workflows are the clock: the pull request
+# updates and master's builds here, the branch builds and matrices on the fork. A benchmark
+# attempt that a sweep reran with GITHUB_TOKEN fires workflow_run when it completes, as any does.
+# A dispatch with a run id looks at that run alone. `schedule` and `workflow_run` start this from
+# the default branch only, and a fork's schedule has to be enabled there. Nothing here checks out
+# or runs a benchmark's or a pull request's code, or reads the triggering run.
 on:
+  schedule:
+    - cron: '13,43 * * * *'
   workflow_run:
-    workflows: ["Run benchmarks", "Varka accelerator benchmark"]
+    workflows:
+      - "Run benchmarks"
+      - "Varka accelerator benchmark"
+      - "On pull request update"
+      - "Build / Varka master after each merge (JDK 25)"
+      - "Build"
+      - "Varka option matrix"
     types: [completed]
   workflow_dispatch:
     inputs:
       run-id:
-        description: 'The id of a run of benchmark.yml or varka-accelerator-benchmark.yml in this repository'
-        required: true
+        description: 'The id of a run of benchmark.yml or varka-accelerator-benchmark.yml here; blank sweeps the recent ones'
+        required: false
       attempt:
-        description: 'Which attempt of that run to watch: the latest, or the one a rerun will start'
-        required: true
+        description: 'Act only if the run is at this attempt; blank takes the latest'
+        required: false
       wait-minutes:
-        description: 'Minutes after the attempt completed before its rerun (0 to 240)'
+        description: 'Rerun only what completed this many minutes ago (0 to 240); 0 reruns now'
         required: false
         default: '60'
       dry-run:
         type: boolean
-        description: 'Decide and report without rerunning or dispatching'
+        description: 'Decide and report without rerunning'
         required: false
         default: false
 
 permissions: {}
 
-# One job per attempt of a benchmark run: a workflow_run event and a dispatch for the same attempt
-# run one after the other, and the second finds the run moved on. GitHub keeps one pending job
-# per group and cancels an older one, so the group names the attempt: a watcher of the next
-# attempt never shares a group with a job still pending for this one.
+# One sweep at a time. A trigger during a sweep leaves one pending, and GitHub cancels an older
+# pending one for it, which loses nothing: every sweep does the same work. A dispatch has its own
+# inputs, so it has a group of its own: one per run id, or per dispatch without one.
 concurrency:
   group: >-
-    varka-bench-cpu-retry-${{ github.event.workflow_run.id || inputs.run-id
-    }}-${{ github.event.workflow_run.run_attempt || inputs.attempt }}
+    varka-bench-cpu-retry-${{ inputs.run-id
+    || (github.event_name == 'workflow_dispatch' && github.run_id) || 'sweep' }}
   cancel-in-progress: false
 
 jobs:
   retry:
     name: Rerun a benchmark on the wrong CPU
-    if: >-
-      github.event_name == 'workflow_dispatch'
-      || github.event.workflow_run.conclusion == 'failure'
-    # ubuntu-latest, not ubuntu-slim: a slim job is cut off at 15 minutes, and this one waits up
-    # to the hour before a rerun, and for the attempt it watches to complete.
-    runs-on: ubuntu-latest
-    timeout-minutes: 330
+    # A slim job is cut off at 15 minutes; a sweep makes a few requests and ends.
+    runs-on: ubuntu-slim
+    timeout-minutes: 10
     permissions:
-      # write, to rerun the failed jobs and to dispatch this workflow for the next attempt.
+      # write, to rerun the failed jobs.
       actions: write
       # read, for the check runs' annotations, where the CPU mismatch is reported.
       checks: read
       contents: read
     steps:
-      # The tool only, from the commit this run is of: the default branch for workflow_run.
+      # The tool only, from the commit this run is of: the default branch but for a dispatch.
       - name: Checkout the retry tool
         uses: actions/checkout@v7
         with:
           persist-credentials: false
           sparse-checkout: dev/varka_bench_cpu_retry.py
           sparse-checkout-cone-mode: false
-      - name: Rerun the run if only the CPU check failed
+      - name: Rerun the runs where only the CPU check failed
         env:
           GH_TOKEN: ${{ github.token }}
-          RUN_ID: ${{ github.event.workflow_run.id || inputs.run-id }}
-          ATTEMPT: ${{ github.event.workflow_run.run_attempt || inputs.attempt }}
+          RUN_ID: ${{ inputs.run-id }}
+          ATTEMPT: ${{ inputs.attempt }}
           WAIT_MINUTES: ${{ inputs.wait-minutes || '60' }}
-          DRY_RUN: ${{ inputs.dry-run && '--dry-run' || '' }}
-          DISPATCH_REF: ${{ github.ref_name }}
-        # Unquoted DRY_RUN on purpose: empty, or the one flag.
+          DRY_RUN: ${{ inputs.dry-run }}
         run: |
-          # shellcheck disable=SC2086
-          python3 dev/varka_bench_cpu_retry.py --repo "$GITHUB_REPOSITORY" --run-id "$RUN_ID" \
-            --attempt "$ATTEMPT" --wait-minutes "$WAIT_MINUTES" --max-attempts 6 \
-            --deadline-minutes 300 --dispatch-ref "$DISPATCH_REF" $DRY_RUN
+          args=(--repo "$GITHUB_REPOSITORY" --wait-minutes "$WAIT_MINUTES" --max-attempts 6)
+          if [ -n "$RUN_ID" ]; then args+=(--run-id "$RUN_ID"); fi
+          if [ -n "$ATTEMPT" ]; then args+=(--attempt "$ATTEMPT"); fi
+          if [ "$DRY_RUN" = true ]; then args+=(--dry-run); fi
+          python3 dev/varka_bench_cpu_retry.py "${args[@]}"

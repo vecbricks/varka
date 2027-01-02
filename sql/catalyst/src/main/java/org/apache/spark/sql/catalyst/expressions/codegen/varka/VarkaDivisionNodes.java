@@ -309,6 +309,37 @@ public interface VarkaDivisionNodes {
   }
 
   /**
+   * The hour, the minute or the second of a count of microseconds or of a {@code TIME}'s
+   * nanoseconds, by {@link VarkaClockTurn}'s arithmetic: a long from 0 to 23 or 59, equal to what
+   * {@code java.time} reads off a clock at UTC. The turn says which field of which count, and it is
+   * exact over every {@code long} of microseconds, {@code Long.MIN_VALUE} included. A field of a
+   * {@code TIME} is exact for a count within a day, which the type keeps it to. Nothing overflows
+   * and nothing is guarded.
+   */
+  record ClockField(VarkaVectorIR child, VarkaClockTurn turn, int hash) implements VarkaVectorIR {
+    @Override public String toString() { return VarkaVectorIR.boundedToString(this); }
+
+    public ClockField {
+      if (child.laneType() != LaneType.LONG) {
+        throw VarkaErrors.illegalArgument("a field of the clock takes a LONG child, not "
+            + child.laneType() + ", from a " + child.getClass().getSimpleName());
+      }
+      hash = hashOf(child, turn);
+    }
+
+    public ClockField(VarkaVectorIR child, VarkaClockTurn turn) {
+      this(child, turn, 0);
+    }
+    @Override public int hashCode() { return hash; }
+
+    @Override
+    public VarkaNodeProps props() {
+      return new VarkaNodeProps(NEVER, false, STRICT, VarkaClockLowering.laneCalls(turn),
+          getClass().getSimpleName(), FILLS_NOTHING, RESTRICTS_NOTHING, LongNarrowReader.NONE);
+    }
+  }
+
+  /**
    * Java's floating remainder {@code dividend % divisor} over the double lane, Spark's
    * {@code %}, {@code mod} and {@code try_mod} and each step of its {@code pmod}: the truncating
    * remainder, exact, with the dividend's sign, a zero result included; NaN for a NaN operand or

@@ -882,9 +882,8 @@ public final class VarkaIntervalCompiler {
       DeclineSink sink) {
     // The guard on the double product and the rounding's two compares are double-lane masks,
     // which C2 does not lower at two 64-bit lanes on x86: ym * x read 0.69 and 0.58 times the row
-    // path there (VARKA-798). Only that form is declined, over a column factor, the one timed: a
-    // quotient divides, which may hide the masks as the ANSI x / y's division does, and no 128-bit
-    // run times ym / x, a float factor or a literal.
+    // path there (VARKA-798). Only that form is declined here; VarkaTwoLaneForms names ym / x, a
+    // float factor and a literal, which a later run timed slower too, in a projection (VARKA-689).
     // dt / x is declined at emit level 3 only (VARKA-798b): there a default session at two lanes
     // fuses it, and it read 0.4 times the row path on the EPYC 9V45 at 128 bits. dt * x shares
     // its lowering and read 0.6 and 0.4 times there (VARKA-798c), so it is declined the same way.
@@ -1129,7 +1128,7 @@ public final class VarkaIntervalCompiler {
    * measured slower than the row path ask it, {@code dt + dt2 - dt}, {@code abs(dt)} and
    * {@code dt * 3} (VARKA-612), with {@code dt / 0.5}, whose kernel is {@code dt * 2}'s: the
    * other long-lane checks, the TIME and TIMESTAMP_NTZ ones
-   * among them, keep fusing until a measurement says otherwise. Only the form's own check counts
+   * among them, are {@link VarkaTwoLaneForms}'s to name. Only the form's own check counts
    * ({@link #ownLongCheck}), not one in its operands, which is that operand's family's to decline:
    * an add or subtract whose check the range lattice took off wraps and stays fused; {@code abs}
    * and the product build theirs whatever the range. A decimal factor's product, {@code dt * 1.5},

@@ -468,6 +468,9 @@ public final class VarkaMathCompilerSuite {
       List.of(MathFn.SINH, MathFn.COSH, MathFn.ASIN, MathFn.ACOS, MathFn.ATAN, MathFn.EXP,
           MathFn.EXPM1, MathFn.LOG, MathFn.LOG10, MathFn.LOG1P);
 
+  /** Those of {@link #PORTED} that decline where 64-bit masks fall back. */
+  private static final Set<MathFn> LOGARITHMS = Set.of(MathFn.LOG, MathFn.LOG10, MathFn.LOG1P);
+
   /**
    * The one-operand functions that have a port flag; {@code pow}'s is checked separately, its
    * shape two-operand.
@@ -770,7 +773,8 @@ public final class VarkaMathCompilerSuite {
 
   @Test
   @DisplayName("on a host whose 64-bit masks fall back, and at two baked long lanes or none, each "
-      + "ported function and pow keep their calls under their flags, since the blends would box")
+      + "ported function and pow keep their calls under their flags, since the blends would box, "
+      + "but the logarithms, which decline on such a host")
   void portKeepsTheCallWhereItBoxes() {
     // The admission the session resolves on x86 at two 64-bit lanes or fewer
     // (VarkaKernelPlan.twoLaneMasksFallBack): the EPYC runners at 128 bits, or the laptop under
@@ -779,7 +783,13 @@ public final class VarkaMathCompilerSuite {
     for (MathFn fn : PORTED) {
       assumeTrue(VarkaMathPort.answersSparksCall(fn), name(fn) + "'s port is not exact here");
       for (String sql : shapes(fn)) {
-        assertCall(fn, sql, flagOn(portBase(), fn, true), twoLaneHost);
+        if (LOGARITHMS.contains(fn)) {
+          // The mask of its domain is slow there beside the call too (VARKA-689).
+          assertEquals(VarkaKernelPlan.TWO_LANE_LOGARITHM_REASON,
+              declineReason(sql, flagOn(portBase(), fn, true), twoLaneHost), sql);
+        } else {
+          assertCall(fn, sql, flagOn(portBase(), fn, true), twoLaneHost);
+        }
         // The options bake one or two long lanes, under no host refusal.
         for (int lanes : List.of(1, 2)) {
           assertCall(fn, sql, flagOn(portBase().withLanesOverride(lanes), fn, true),

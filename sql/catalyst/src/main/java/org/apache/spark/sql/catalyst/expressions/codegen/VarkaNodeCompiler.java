@@ -436,8 +436,7 @@ final class VarkaNodeCompiler {
    * here too, as are the floating casts family's pairs, a floating value's cast to BOOLEAN and
    * an interval times or over a floating factor and time_from_seconds over a floating value;
    * the other casts and the remainders are not. So the list is of what is served, not of what
-   * is refused, and a node no one has thought of
-   * declines.
+   * is refused, and a node no one has thought of declines.
    * Both compile entries ask it before any arm claims, so no arm sees a floating operand it was
    * not written for. A {@link RuntimeReplaceable} passes, to be asked again as its replacement.
    */
@@ -486,8 +485,8 @@ final class VarkaNodeCompiler {
         // (VARKA-346, part 346c), which declines it as an output by its own reason.
         || (e instanceof Cast fc && isFloating(fc.child().dataType())
             && fc.dataType() instanceof DecimalType fd && fd.precision() <= 18)
-        // time_from_seconds over a floating value (VARKA-343, part 343b3): one guard on the
-        // product in nanoseconds, then D2L.
+        // time_from_seconds over a floating value: one guard on the seconds, the rounding to a
+        // microsecond on the double lane, then D2L (row 911).
         || (e instanceof StaticInvoke si && VarkaTimeCompiler.isTimeTarget(si)
             && "timeFromSeconds".equals(si.functionName()))
         // timestamp_seconds, which reads a floating count of seconds and answers a TIMESTAMP.

@@ -294,6 +294,114 @@ masked step stays. They won.
 by `varka-699h-half-first-default`: the first two win there now, and it takes the third
 (`VARKA-699.md` 5.14).
 
+### 0.8 The date, time and interval kernels that lose at two lanes
+
+Branch `varka-689n-two-lane-temporal`, 1 January 2027. The never-slower gate of row 680 timed every
+projection of `coverage.json` at 128 bits on an EPYC 7763, each under a `count` and a `max` and over
+columns with one row in ten null (run 53061248870, `VARKA-680.md` 9). That master had neither the
+block writer of row 871 nor the division with no mask, `HALF_FIRST`, that is the default of two
+lanes now. With both taken off its times, 48 date, time and interval projections are still slower
+because of the kernel itself: C2 compiles no mask of two 64-bit lanes on x86. Decision 15 has them
+declined in this milestone and made faster in milestone 10.
+
+| what the kernel holds | timed | which |
+| :--- | ---: | :--- |
+| a guard or a sign test of a long, no division | 20 | `-dt`, `signum(dt)`, `d2 - d`, `time_from_millis(l)`, `CAST(l AS INTERVAL MONTH)` |
+| a guard beside a division | 22 | `CAST(dt AS INT)`, `hour(t) + 1`, `ntz - ym`, `timestampadd(YEAR, i, ntz)`, `time_bucket` by a month |
+| a guard on a `DOUBLE` lane | 5 | `ym / x`, `ym * f` |
+| a decimal stored by rearranges of two vectors | 1 | `extract(SECOND FROM dt)` |
+
+**The rule.** `VarkaTwoLaneForms.Form` has one constant for each form, 34 for the 48, and a
+projection entry that holds one goes to the row path where `declineTwoLaneConditions` holds: by
+default on x86 at two long lanes and nowhere else. `VarkaTwoLaneFormsSuite` holds the 48 to the
+constants, each to one alone. A form that a later run finds ahead fuses again when its constant and
+its line there are deleted. What the rule leaves alone:
+
+- **An entry with `ntz + dt`, `ntz - ntz2`, `timestampadd` by a week or less, `time_trunc`,
+  `time_diff` or `time_to_seconds` in it.** They hold masks too and win, since Spark's own function
+  costs more than the loops, and one entry is one kernel.
+- **Choices, hashes and calendar fields.** 34 choices and hashes of dates and times lose by less,
+  and mostly under `max` alone; the owner keeps them, on the gate's list. `year(ntz)` and its kin
+  wait for the gate's next run.
+- **`timestampdiff` from a literal in a zone of one offset,** which no run timed. In a zone with
+  changes four units are refused.
+- **The guards that LEGACY does not have:** of `hour(t) + 1`, `CAST(time_to_millis(t) AS INT)`, and
+  `date_add` and `date_sub` by a cast `BIGINT`. The gate times ANSI, and there they are refused.
+- **An entry that reads the session time zone** keeps its kernel whatever unzoned form is in it. The
+  forms were timed without one, and `VarkaZoneCompiler` declines the conversions that lose.
+- **Siblings that no run timed:** `dt / -1`, `time_from_seconds`, `hour(t) - 1`, `d - dtd` and
+  `CAST(dt AS TINYINT)` fuse, though most hold the same mask.
+
+Row 879 changed `hour`, `minute` and `second`, and cures none of the 48: the one among them that
+reads a field is `hour(t) + 1`, and `hour` of a `TIME` keeps its division.
+
+**`date_trunc('DAY', ts)`** is refused too, in `VarkaZoneCompiler`, in a zone of one offset; 4.9
+has the others. The gate's list lacks it, as its row reads Los Angeles. Run 53084804809 timed 58.6
+ns against the row path's 53.3 in UTC and 82.2 against 50.3 with nulls, and at +01:00 112.6 against
+49.6 and 179.0 against 48.1. `HALF_FIRST`, which came later, cures its division and leaves its
+checked sums, one in UTC and three at +01:00, so only UTC without nulls may be level now, by
+`hour(ts)` at +01:00, which has one guard. To measure: the sections `date_trunc('DAY', ts)` of
+`VarkaTimestampZoneFunctionsBaselineBenchmark` at 128 bits with the refusal off.
+
+**What to measure:** the gate at 128 bits, once with `declineTwoLaneConditions` off and once at the
+default. A form that is ahead with it off under both consumers leaves the table.
+
+**Faults planted by hand before the merge,** each with the assertion it must fail:
+
+- `kept` answers false: `-(ntz - ntz2)` in `VarkaTwoLaneFormsSuite.kept`;
+- `refusal` without its test of `declinesTwoLaneChecks`: the four-lane half of `declines`;
+- `HOUR_OF_TIME_PLUS` holds for `hour(t)` alone: `hour(t)` in `kept`;
+- the day's guard without `hasOneOffset`: Los Angeles in `VarkaZoneCompilerSuite.cutsDeclineByName`.
+
+### 0.9 The math, rounding and cast kernels that lose at two lanes
+
+Branch `varka-689o-two-lane-math`, on 0.8's. The same run has eight more projections whose kernels
+lose by far, and no form without a mask is planned for them in this milestone: `x % x2`,
+`x % 2.5D`, `mod`, `pmod` and `try_mod` of `DOUBLE`, `factorial(i)`, `asinh(x)` and `acosh(x)`. Each
+declines in its own compiler, as `floor` does, by `declinesTwoLaneChecks`, and
+`VarkaTwoLaneMathSuite` has one line for each.
+
+**22 more of row 800's forms decline too,** by decision 15 of `PLAN.md`: those slower in that run
+under `count` and under `max`, and still slower under both with the block writer's gain and the
+division's taken off at the larger end of the estimate. Milestone 10 makes them faster. Ratios to
+the row path, as measured, `count` and then `max`:
+
+| forms | ratios | what the mask is |
+| :--- | :--- | :--- |
+| `log(x2, x)`, `ln`, `log`, `log(2.0D, x)`, `log2`, `log10`, `log1p` | 0.47 to 0.57, 0.36 to 0.43 | the null outside the domain |
+| `rint(x)` | 0.50, 0.32 | the blends of the rounding |
+| `round`, `bround` and `truncate` of a `DOUBLE` to 2 places | 0.47 to 0.62, 0.41 to 0.54 | the band and the half step |
+| `round(l, -1)`, `bround(l, -1)`, `bround(l, -19)` | 0.45 to 0.55, 0.37 to 0.43 | a guard and the half step |
+| ANSI `CAST(x AS TINYINT)`, `CAST(f AS BIGINT)`, `CAST(l AS TINYINT)`, `CAST(l AS SMALLINT)`, `CAST(CAST(l AS INT) AS FLOAT)` | 0.40 to 0.47, 0.26 to 0.32 | the range guard |
+| `CAST(x AS BOOLEAN)`, `CAST(l > 5 AS DOUBLE)`, `CAST(l > 5 AS FLOAT)` | 0.37 to 0.51, 0.23 to 0.34 | the value itself |
+
+`CAST(b AS BIGINT)`, 0.54 and 0.35, is the 23rd by the same rule; `CAST(b AS TIMESTAMP)`, whose row
+path is dearer, was timed ahead and stays. What else stays, and why:
+
+- **`try_cast` of a `DOUBLE`, and of a `BIGINT` to `INT`.** They were timed slower, 0.47 to 0.54
+  under `count`, over values of which none fails the cast. Where one fails, Spark throws and catches
+  an error for its null: `try_cast(l AS SMALLINT)`, whose values do, ran at 73.8 times
+  the row path's speed.
+- **`round(l, -12)`, `truncate(l, -2)` and the quotients.** At the larger end of the estimate the
+  writer and the division cure them under `count`. `round(x, 0)` was timed ahead, 1.2 times.
+- **Choices and hashes of numbers,** as those of dates and times do. A choice made by sign words is
+  to cure them.
+- **`CAST(l AS INT)`,** which no run timed by itself.
+
+Of the eight:
+
+- **A `FLOAT` remainder declines too.** The gate has no row for it, but it is the `DOUBLE` kernel
+  over widened values, and `VarkaFloatingBaselineBenchmark`'s 128-bit file reads `f % wf` at 243.6
+  ns against the row path's 50.7.
+- **`asinh` and `acosh` lose by their kernels, not by the data.** Half of the gate's `acosh` input
+  is below 1, where Spark answers at once. `VarkaMathBaselineBenchmark` times both over arguments
+  inside the domain: 167.0 ns against 68.8 for `asinh`, 143.6 against 72.8 for `acosh`. Spark's
+  `acosh` takes 58.4 ns on the gate's data, so the data explains some 15 ns of the 160 it is behind
+  there.
+
+**Fault planted by hand before the merge:** a refusal without its test of `declinesTwoLaneChecks`,
+in each compiler of the forms; the four-lane half of `VarkaTwoLaneMathSuite.declines` must fail.
+
 ## 1. What this row is
 
 **The row's text** (`sql/varka/plans/m9/PLAN.md`, section 3). "Zone steps at two lanes.

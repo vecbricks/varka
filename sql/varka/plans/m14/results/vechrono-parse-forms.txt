@@ -1,0 +1,76 @@
+# What vechrono's experiment in parsing dates and timestamps measured
+# Source: vecbricks/vechrono, issue 124; src/jmh/.../ParseBenchmark.java and ParseForms.java, and
+# ParseBenchmarkTest.java. The two sources are the same in both commits below.
+# Copied from the runs' own JMH tables by a script. Not measured again here.
+# Unit: ns a row, mean of 10 iterations (2 forks, 5 iterations of 2 s), 16,384 rows a call.
+# Texts: yyyy-MM-dd, or yyyy-MM-dd HH:mm:ss, of the years 1970 to 2039, one after another in a byte
+# array with offsets. 'odd' is the percentage of rows in another layout. Every form but javaTime
+# REPORTS such a row and does not parse it, so its cost is missing from these numbers.
+# javaTime makes a String of the bytes and parses it with java.time. It is not Spark's path.
+# plain: one text at a time, a byte at a time. mask: one at a time, one comparison of byte lanes.
+# words: one at a time, the arithmetic of 'lanes' in plain longs. lanes: as many as a vector has
+# longs. loads: only the reading of the bytes into lanes, a part of 'lanes'.
+# One run a CPU. Kernels alone: no Spark, no query. No run at 256 bits.
+
+## Run 53023108952
+# Date: 2026-12-31 19:11 UTC
+# CPU: AMD EPYC 7763 64-Core Processor, 4 threads
+# Vectors: MaxVectorSize=16 UseAVX=2
+# Commit: 39e34ef42e60dbad34add6d255879fe2f8717792 (vechrono-124-parse)
+# JDK: OpenJDK 64-Bit Server VM Zulu25.38+201-CA (build 25.0.5.1+2-LTS, mixed mode, sharing)
+# Kernel: 7.0.0-1024-azure
+layout    form                     odd=0               odd=1              odd=10
+date      javaTime      188.402 +- 3.980    212.756 +- 4.458   440.942 +- 16.863
+date      plain          23.027 +- 0.108     23.213 +- 0.119     23.067 +- 0.163
+date      mask           17.122 +- 0.057     16.051 +- 0.038     15.576 +- 0.052
+date      words           9.514 +- 0.033      9.321 +- 0.021      9.829 +- 0.022
+date      lanes           7.503 +- 0.045      7.503 +- 0.069      7.504 +- 0.020
+date      loads           2.023 +- 0.006      2.166 +- 0.191      2.054 +- 0.008
+datetime  javaTime     668.133 +- 22.158    713.578 +- 8.565   878.960 +- 17.242
+datetime  plain          40.664 +- 0.376     38.178 +- 0.198     37.251 +- 0.275
+datetime  mask           24.144 +- 0.064     20.325 +- 0.050     20.450 +- 0.078
+datetime  words          12.507 +- 0.082     14.660 +- 0.050     14.967 +- 0.054
+datetime  lanes           9.422 +- 0.070      9.416 +- 0.025      9.430 +- 0.049
+datetime  loads           2.577 +- 0.017      2.608 +- 0.050      2.575 +- 0.023
+
+## Run 53023130028
+# Date: 2026-12-31 19:11 UTC
+# CPU: Neoverse-N2, 4 threads
+# Vectors: MaxVectorSize=16 UseSVE=2
+# Commit: 39e34ef42e60dbad34add6d255879fe2f8717792 (vechrono-124-parse)
+# JDK: OpenJDK 64-Bit Server VM Zulu25.38+201-CA (build 25.0.5.1+2-LTS, mixed mode, sharing)
+# Kernel: 7.0.0-1020-azure
+layout    form                     odd=0               odd=1              odd=10
+date      javaTime      214.137 +- 1.494   234.410 +- 14.086    433.125 +- 9.130
+date      plain          19.235 +- 0.055     19.911 +- 0.039     19.272 +- 0.051
+date      mask           12.340 +- 0.050     12.883 +- 0.027     12.711 +- 0.034
+date      words           8.328 +- 0.021      8.345 +- 0.007      8.429 +- 0.017
+date      lanes           8.619 +- 0.019      8.610 +- 0.019      8.616 +- 0.017
+date      loads           1.797 +- 0.002      1.809 +- 0.004      1.813 +- 0.003
+datetime  javaTime      609.276 +- 2.459    648.151 +- 7.947   838.227 +- 10.459
+datetime  plain          30.408 +- 0.117     30.902 +- 0.047     29.862 +- 0.064
+datetime  mask           17.499 +- 0.060     17.813 +- 0.056     17.354 +- 0.054
+datetime  words          11.636 +- 0.021     12.151 +- 0.013     12.046 +- 0.026
+datetime  lanes          12.325 +- 0.027     12.330 +- 0.015     12.317 +- 0.028
+datetime  loads           2.347 +- 0.004      2.337 +- 0.027      2.330 +- 0.018
+
+## Run 53104039113
+# Date: 2027-01-01 07:08 UTC
+# CPU: AMD EPYC 9V45 96-Core Processor, 4 threads
+# Vectors: MaxVectorSize=64 UseAVX=3
+# Commit: 1565f0ec58dc96201fad0b0f74718676b4582988 (main)
+# JDK: OpenJDK 64-Bit Server VM Zulu25.38+201-CA (build 25.0.5.1+2-LTS, mixed mode, sharing)
+# Kernel: 7.0.0-1024-azure
+layout    form                     odd=0               odd=1              odd=10
+date      javaTime       99.423 +- 1.806    117.729 +- 1.310    247.686 +- 7.163
+date      plain          14.617 +- 0.401     14.518 +- 0.314     14.618 +- 0.350
+date      mask           11.802 +- 0.343     10.681 +- 0.281     11.180 +- 0.234
+date      words           6.234 +- 0.119      5.992 +- 0.083      6.689 +- 0.145
+date      lanes           1.925 +- 0.017      1.948 +- 0.023      1.923 +- 0.029
+date      loads           1.351 +- 0.031      1.352 +- 0.022      1.356 +- 0.023
+datetime  javaTime     334.883 +- 17.293   353.135 +- 20.937   471.820 +- 11.594
+datetime  plain          24.092 +- 0.613     23.057 +- 0.289     22.482 +- 0.408
+datetime  mask           14.185 +- 0.266     13.742 +- 0.290     13.735 +- 0.399
+datetime  words           8.033 +- 0.126      8.349 +- 0.245      8.749 +- 0.172
+datetime  lanes           2.542 +- 0.053      2.558 +- 0.066      2.576 +- 0.025
+datetime  loads           1.540 +- 0.031      1.545 +- 0.026      1.550 +- 0.028

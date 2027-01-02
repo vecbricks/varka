@@ -50,6 +50,10 @@ conversions' window guards, which goes to row 878. Part s brings the option `nan
 `AUTO`, `PARTS` and `SCALAR`, and row 878 adds its values. The default of `longDivide` at two lanes,
 which 5.17 gives to part q, is row 699's too.
 
+*1 January 2027, after the 128-bit runs:* part m is not built, and of part s only the cast to
+microseconds at 512 bits is. 5.13 and 5.19 have the reasons, class by class. `extract(SECOND)`
+declines at two long lanes.
+
 ## 2. The admission check, done
 
 Read in this checkout. Nothing was run on a JVM; what only a JVM can say is in 2.5.
@@ -734,6 +738,30 @@ If 662e's order line arrives first and puts R4 before R3, k and l swap: they dif
 
 ### 5.13 Part m: comparisons, picks and guards with no mask
 
+*Not built (1 January 2027).* By decision 15 of `PLAN.md` a form that loses at two 64-bit lanes
+declines in this milestone and is made faster in milestone 10, where item 101 of `m10/SCOPE.md` has
+the lowering without masks. This sheet is its design for these types. What the part would have
+served, in ns a row, Spark's row path and then Varka, on an EPYC 7763 at 128 bits, one run
+(`VarkaTimestampNanosBaselineBenchmark-jdk25-runner-epyc7763-kernels-128bit-results.txt`):
+
+| form | no nulls | one row in ten null | so |
+| :--- | ---: | ---: | :--- |
+| a filter `nt < nt2` | 75.8, 76.7 | 76.1, 76.8 | declined already, by `TWO_LANE_CONDITION` |
+| a filter `ts < ts2` | 80.3, 80.3 | 76.6, 76.7 | the same |
+| `least(nt, nt2)` | 91.8, 74.6 | 93.9, 89.4 | stays fused |
+| `least(ts, ts2)` | 94.1, 82.1 | 93.8, 90.3 | the same |
+| `CASE WHEN nt < nt2 THEN nt ELSE nt2 END` | 84.5, 63.7 | 90.4, 88.0 | the same |
+| the same over `ts` | 87.3, 67.6 | 92.3, 89.1 | the same |
+
+- **The choices stay fused.** The owner decided on 1 January 2027 that the temporal choices that
+  lose a little at two lanes under a consumer of rows stay in Varka, on the never-slower gate's list.
+  He was shown the microsecond types. Taking the nanosecond choices the same way is the lead's
+  extension of that word by type (`VARKA-680.md` 9).
+- **The null tests** serve the filters and the choices, and fall with them. None was timed alone.
+- **The guards** went to row 878 with the conversions.
+
+The sheet as it was planned:
+
 **Branch:** `varka-699m-two-lanes` from master after 699e and 699j merged.
 
 Under `SIGN` a comparison of two values is the sign of `nanos_less.smt2`; equality is the sign of
@@ -825,7 +853,31 @@ without AVX512DQ. A kept decline is settled by one run of the class named, with
 
 `extract(SECOND)` of a microsecond timestamp fused and now declines there. That replaces the branch
 `varka-689n-settled-declines`, whose other two declines, `minute` and `second` of a `TIME`, the
-default makes needless. That of 7 to 9 digits still fuses, and no run has timed it at 128 bits.
+default makes needless.
+
+**`extract(SECOND)` of 7 to 9 digits declines there too** (`varka-699m-two-lane-seconds`, 1 January
+2027). Its `DECIMAL(11, 9)` is stored by the same rearranges. One run timed it at 128 bits, before
+the default above (`VarkaTimestampNanosFieldsBaselineBenchmark-jdk25-runner-epyc7763-kernels-128bit-results.txt`):
+
+| section | no nulls | one row in ten null |
+| :--- | ---: | ---: |
+| `extract(SECOND FROM nt)` | 90.0, 163.9 | 92.4, 148.7 |
+| `extract(SECOND FROM ts)`, Los Angeles | 120.9, 154.1 | 115.3, 156.0 |
+
+*What to expect without the division's mask* is an estimate. The microsecond twins lost 43 to 59 ns
+with it. Taken off here, `nt` comes to about 108 and 105, and still loses. `ts` comes to about 108
+and 97, a gain of a tenth to a fifth in that zone; under UTC Spark's own time is some 30 ns less, by
+`hour`, and there it would lose. Row 879's steps change none of this: they serve `second`, which for
+these types is the microsecond type's own field, and not the fraction, which keeps its divisions.
+
+So both kinds decline, by one test in `VarkaNanosCompiler.secondsWithNanos`. To fuse one again, that
+test excepts it by `instant`, and its line goes from the benchmark's `TWO_LANE_REFUSED`. The run is
+`VarkaTimestampNanosFieldsBaselineBenchmark` with the two flags above.
+
+*Faults planted by hand before the merge,* and the test each must fail: the refusal taken out of
+`secondsWithNanos`, and the refusal without its test of the level, both in
+`VarkaNanosCompilerSuite.secondsAtTwoLanes`; the refusal for one kind alone, in the same test and in
+`VarkaTwoLaneDefault128Suite.fractionDeclines`.
 
 *Why two sections still lose.*
 
@@ -901,9 +953,59 @@ the row path. If the line is empty, the part is dropped and the outcome says so.
 **Branch:** `varka-699s-scalar` from master after 699m and 662e merged.
 
 3.10, for the classes and widths whose default line names one, read after part m's and row 698's
-verdicts. **Tests:** the suites of parts d to g with `nanosForm=SCALAR`, and a filter's word written
+verdicts. *One class is built, by the outcome below.* **Tests:** the suites of parts d to g with `nanosForm=SCALAR`, and a filter's word written
 from scalar answers. **Done when** such a class runs inside a kernel and answers as the vector
 kernels do. If no line names one, the part is dropped and the outcome says so.
+
+**The outcome** (1 January 2027). The rule's lines name a scalar body for six classes. One is built, the last:
+
+| class, bits | the plain loop, the vector loop, ns a value | why not |
+| :--- | ---: | :--- |
+| comparison, 128 | 0.584, 1.505 | the filter declines there (5.13), and decision 15 leaves its speed to milestone 10 |
+| choice, 128 | 1.124, 1.837 | stays fused, on the gate's list (5.13); its speed is milestone 10's |
+| clock, 128 | 1.885, 3.191 for the second | `hour` is a tie, 1.761 and 1.862; `extract(SECOND)` declines (5.14), for its store and not for its arithmetic |
+| truncation, 128 | 1.733, 2.895 | `date_trunc('DAY', nt)` is no slower than the row path: 66.4 and 53.1, with nulls 72.3 and 71.6; over `ts` it declines |
+| chain, 128 | 2.527, 5.449 | no expression here has the class |
+| cast to microseconds, 512 | 0.071, 0.094 | built, see below |
+
+The loops are those of `results/VARKA-662/nanos_representation_costs.tsv`, the sections those of
+`VarkaTimestampNanosFunctionsBaselineBenchmark-jdk25-runner-epyc7763-kernels-128bit-results.txt`.
+
+**The cast to microseconds at 512 bits is built.** On 1 January 2027 the owner held to his
+answer of 28 November 2026, a scalar body wherever one wins. It is the one class of this part, on
+the branch `varka-699s-scalar-cast`, with the option `nanosForm` cut to what the cast needs. The hand
+loop is 1.32 times as fast, a fortieth of a nanosecond a value, and its two runs' pairs lie between
+1.25 and 1.39, on each side of the band of 1.3. It is a loop over arrays, and no run has timed the
+cast in Varka at 512 bits, so the run named below must confirm the default.
+
+*The option.* `nanosForm` is `PARTS`, the vectors; `SCALAR`, a plain loop over the whole batch, a
+row at a time (`VarkaScalarCopy`); or `AUTO`, which is `SCALAR` at eight long lanes and `PARTS`
+elsewhere. Row 878 adds its forms as further values. No session setting selects it.
+
+*Its scope.* The cast's kernel is a copy of one long column, and a kernel's tree has no SQL type. So
+`unix_micros` of any timestamp, which is the same tree, has the same kernel and takes the same form. A
+kernel with any other output keeps its vectors: a cast to fewer digits also stores the second word.
+The driver writes the validity of such a copy for the whole batch, and a null row's value is
+undefined, so the scalar loop reads no mask.
+
+*Its warm-up.* A warm-up tells a compiled kernel by the vector boxes that stop, and this loop has
+none, so it would be released interpreted at its first probe. A kernel that allocates nothing at that
+probe is now called `SPIN_CALLS` times first, past every threshold of C2's.
+
+*The run that decides.* A kernel reads native memory, where the hand loop reads arrays. C2 of JDK 25
+makes vectors of a loop only if it proves that its accesses do not overlap, and for two native
+addresses it cannot (`MemPointer::get_aliasing_with` in HotSpot's sources). So the scalar loop may
+well lose, by as much as the lanes. That is read from the sources and not measured. A query hides the
+difference, as it spends about 8 ns a row, so `VarkaNanosFormBenchmark` times the kernels alone, with
+the loop over arrays and `MemorySegment.copy` beside them. Dispatch it twice:
+
+    gh workflow run benchmark.yml -R vecbricks/varka -f pr=NUMBER \
+      -f class=VarkaNanosFormBenchmark -f expected-cpu="AMD EPYC 9V74"
+
+Both files must come back as `epyc9v74avx512`, since the CPU check admits that model without AVX-512
+too. `AUTO` keeps the scalar form if at 4096 rows the best time of `PARTS` is at least 1.3 times that
+of `SCALAR` in both runs. Otherwise the default goes back to `PARTS`, and the option stays. The
+default is set in a commit of its own, so that going back is that commit dropped.
 
 ### 5.20 Part t: the close
 
@@ -987,3 +1089,10 @@ measured at 128 bits and is the default at two long lanes on x86 without AVX512D
 nanosecond classes. Of those results, with the kernels in, the class that reads no zone lacks its
 run at 256 bits, and the fields and the casts theirs at 128. The three other forms are row 878's (section 1). Predictions 1, 5 and 6, and 3 for R1, are scored with this row; 2, 4 and the
 rest of 3 with row 878.
+
+*The same day, later:* part m is not built, part s is the cast at 512 bits alone (5.13, 5.19), and `extract(SECOND)` of both types
+declines at two long lanes without AVX512DQ (5.14). The three results that lacked are in, from runs
+53084763909 and 53084791833 on an EPYC 7763, one run each; `results/VARKA-668-sections.txt` has every
+section. At 256 bits all 26 sections of the class that reads no zone meet the bar. At 128 bits
+`VARKA-673.md` and `VARKA-674.md` read the fields and the casts. Prediction 5 is not scored: the
+filter declines with masks, and no form by signs was built. No Java ran.

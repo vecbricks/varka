@@ -112,6 +112,13 @@ VarkaCastWithAnsiOffSuite	dec	dt	DECIMAL(10,3)	INTERVAL DAY	ansi	fused
 VarkaCastWithAnsiOffSuite	dec	dt	DECIMAL(10,3)	INTERVAL SECOND	ansi	fused	
 VarkaCastWithAnsiOffSuite	dec	dt	DECIMAL(10,6)	INTERVAL DAY TO SECOND	ansi	fused	
 VarkaCastWithAnsiOffSuite	dec	dt	DECIMAL(18,6)	INTERVAL HOUR TO SECOND	ansi	fused	
+VarkaCastWithAnsiOffSuite	dec	dt	DECIMAL(33,25)	INTERVAL DAY	legacy	declined	a cast of a decimal wider than 18 digits to an interval, whose product takes more than a pair (VARKA-103)
+VarkaCastWithAnsiOffSuite	dec	dt	DECIMAL(33,29)	INTERVAL HOUR	legacy	declined	a cast of a decimal wider than 18 digits to an interval, whose product takes more than a pair (VARKA-103)
+VarkaCastWithAnsiOffSuite	dec	dt	DECIMAL(34,22)	INTERVAL SECOND	legacy	declined	a cast of a decimal wider than 18 digits to an interval, whose product takes more than a pair (VARKA-103)
+VarkaCastWithAnsiOffSuite	dec	dt	DECIMAL(34,33)	INTERVAL MINUTE	legacy	declined	a cast of a decimal wider than 18 digits to an interval, whose product takes more than a pair (VARKA-103)
+VarkaCastWithAnsiOffSuite	dec	dt	DECIMAL(35,23)	INTERVAL SECOND	legacy	declined	a cast of a decimal wider than 18 digits to an interval, whose product takes more than a pair (VARKA-103)
+VarkaCastWithAnsiOffSuite	dec	dt	DECIMAL(38,25)	INTERVAL SECOND	legacy	declined	a cast of a decimal wider than 18 digits to an interval, whose product takes more than a pair (VARKA-103)
+VarkaCastWithAnsiOffSuite	dec	dt	DECIMAL(38,26)	INTERVAL SECOND	legacy	declined	a cast of a decimal wider than 18 digits to an interval, whose product takes more than a pair (VARKA-103)
 VarkaCastWithAnsiOffSuite	dec	dt	DECIMAL(6,0)	INTERVAL SECOND	ansi	fused	
 VarkaCastWithAnsiOffSuite	dec	dt	DECIMAL(8,2)	INTERVAL MINUTE	ansi	fused	
 VarkaCastWithAnsiOffSuite	dec	float	DECIMAL(10,0)	FLOAT	legacy	fused	
@@ -124,11 +131,16 @@ VarkaCastWithAnsiOffSuite	dec	int	DECIMAL(20,5)	INT	legacy	declined	a cast of a 
 VarkaCastWithAnsiOffSuite	dec	int	DECIMAL(38,18)	INT	legacy	declined	a cast of a decimal wider than 18 digits to an integral type is row 364's
 VarkaCastWithAnsiOffSuite	dec	ltz	DECIMAL(10,0)	TIMESTAMP	legacy	fused	
 VarkaCastWithAnsiOffSuite	dec	ltz	DECIMAL(20,5)	TIMESTAMP	legacy	fused	
-VarkaCastWithAnsiOffSuite	dec	ltz	DECIMAL(38,18)	TIMESTAMP	legacy	declined	a cast to TIMESTAMP of a decimal of 35 digits or more: Spark's interpreter rounds the product with a million to 34 digits and its generated code does not, so the two answer differently
+VarkaCastWithAnsiOffSuite	dec	ltz	DECIMAL(38,18)	TIMESTAMP	legacy	declined	a cast to TIMESTAMP of a decimal of 35 digits or more, whose exact product with a million no kernel has been held to (row 912)
+VarkaCastWithAnsiOffSuite	dec	ltz	DECIMAL(38,38)	TIMESTAMP	legacy	declined	a cast to TIMESTAMP of a decimal of 35 digits or more, whose exact product with a million no kernel has been held to (row 912)
 VarkaCastWithAnsiOffSuite	dec	short	DECIMAL(10,0)	SMALLINT	legacy	fused	
 VarkaCastWithAnsiOffSuite	dec	short	DECIMAL(2,1)	SMALLINT	legacy	fused	
 VarkaCastWithAnsiOffSuite	dec	short	DECIMAL(20,5)	SMALLINT	legacy	declined	a cast of a decimal wider than 18 digits to an integral type is row 364's
 VarkaCastWithAnsiOffSuite	dec	short	DECIMAL(38,18)	SMALLINT	legacy	declined	a cast of a decimal wider than 18 digits to an integral type is row 364's
+VarkaCastWithAnsiOffSuite	dec	ym	DECIMAL(33,25)	INTERVAL YEAR	legacy	declined	a cast of a decimal wider than 18 digits to an interval, whose product takes more than a pair (VARKA-103)
+VarkaCastWithAnsiOffSuite	dec	ym	DECIMAL(34,25)	INTERVAL YEAR	legacy	declined	a cast of a decimal wider than 18 digits to an interval, whose product takes more than a pair (VARKA-103)
+VarkaCastWithAnsiOffSuite	dec	ym	DECIMAL(38,29)	INTERVAL YEAR	legacy	declined	a cast of a decimal wider than 18 digits to an interval, whose product takes more than a pair (VARKA-103)
+VarkaCastWithAnsiOffSuite	dec	ym	DECIMAL(38,37)	INTERVAL YEAR	legacy	declined	a cast of a decimal wider than 18 digits to an interval, whose product takes more than a pair (VARKA-103)
 VarkaCastWithAnsiOffSuite	dec	ym	DECIMAL(5,2)	INTERVAL YEAR	ansi	fused	
 VarkaCastWithAnsiOffSuite	dec	ym	DECIMAL(8,0)	INTERVAL MONTH	ansi	fused	
 VarkaCastWithAnsiOffSuite	dec	ym	DECIMAL(8,3)	INTERVAL YEAR TO MONTH	ansi	fused	
@@ -477,6 +489,13 @@ VarkaCastWithAnsiOnSuite	dec	dt	DECIMAL(10,3)	INTERVAL DAY	ansi	fused
 VarkaCastWithAnsiOnSuite	dec	dt	DECIMAL(10,3)	INTERVAL SECOND	ansi	fused	
 VarkaCastWithAnsiOnSuite	dec	dt	DECIMAL(10,6)	INTERVAL DAY TO SECOND	ansi	fused	
 VarkaCastWithAnsiOnSuite	dec	dt	DECIMAL(18,6)	INTERVAL HOUR TO SECOND	ansi	fused	
+VarkaCastWithAnsiOnSuite	dec	dt	DECIMAL(33,25)	INTERVAL DAY	ansi	declined	a cast of a decimal wider than 18 digits to an interval, whose product takes more than a pair (VARKA-103)
+VarkaCastWithAnsiOnSuite	dec	dt	DECIMAL(33,29)	INTERVAL HOUR	ansi	declined	a cast of a decimal wider than 18 digits to an interval, whose product takes more than a pair (VARKA-103)
+VarkaCastWithAnsiOnSuite	dec	dt	DECIMAL(34,22)	INTERVAL SECOND	ansi	declined	a cast of a decimal wider than 18 digits to an interval, whose product takes more than a pair (VARKA-103)
+VarkaCastWithAnsiOnSuite	dec	dt	DECIMAL(34,33)	INTERVAL MINUTE	ansi	declined	a cast of a decimal wider than 18 digits to an interval, whose product takes more than a pair (VARKA-103)
+VarkaCastWithAnsiOnSuite	dec	dt	DECIMAL(35,23)	INTERVAL SECOND	ansi	declined	a cast of a decimal wider than 18 digits to an interval, whose product takes more than a pair (VARKA-103)
+VarkaCastWithAnsiOnSuite	dec	dt	DECIMAL(38,25)	INTERVAL SECOND	ansi	declined	a cast of a decimal wider than 18 digits to an interval, whose product takes more than a pair (VARKA-103)
+VarkaCastWithAnsiOnSuite	dec	dt	DECIMAL(38,26)	INTERVAL SECOND	ansi	declined	a cast of a decimal wider than 18 digits to an interval, whose product takes more than a pair (VARKA-103)
 VarkaCastWithAnsiOnSuite	dec	dt	DECIMAL(6,0)	INTERVAL SECOND	ansi	fused	
 VarkaCastWithAnsiOnSuite	dec	dt	DECIMAL(8,2)	INTERVAL MINUTE	ansi	fused	
 VarkaCastWithAnsiOnSuite	dec	float	DECIMAL(10,0)	FLOAT	ansi	fused	
@@ -492,6 +511,7 @@ VarkaCastWithAnsiOnSuite	dec	int	DECIMAL(20,18)	INT	ansi	declined	a cast of a de
 VarkaCastWithAnsiOnSuite	dec	int	DECIMAL(20,5)	INT	ansi	declined	a cast of a decimal wider than 18 digits to an integral type is row 364's
 VarkaCastWithAnsiOnSuite	dec	int	DECIMAL(20,8)	INT	ansi	declined	a cast of a decimal wider than 18 digits to an integral type is row 364's
 VarkaCastWithAnsiOnSuite	dec	int	DECIMAL(38,18)	INT	ansi	declined	a cast of a decimal wider than 18 digits to an integral type is row 364's
+VarkaCastWithAnsiOnSuite	dec	ltz	DECIMAL(38,38)	TIMESTAMP	ansi	declined	a cast to TIMESTAMP of a decimal of 35 digits or more, whose exact product with a million no kernel has been held to (row 912)
 VarkaCastWithAnsiOnSuite	dec	short	DECIMAL(1,0)	SMALLINT	ansi	fused	
 VarkaCastWithAnsiOnSuite	dec	short	DECIMAL(10,0)	SMALLINT	ansi	fused	
 VarkaCastWithAnsiOnSuite	dec	short	DECIMAL(2,1)	SMALLINT	ansi	fused	
@@ -500,6 +520,10 @@ VarkaCastWithAnsiOnSuite	dec	short	DECIMAL(20,14)	SMALLINT	ansi	declined	a cast 
 VarkaCastWithAnsiOnSuite	dec	short	DECIMAL(20,5)	SMALLINT	ansi	declined	a cast of a decimal wider than 18 digits to an integral type is row 364's
 VarkaCastWithAnsiOnSuite	dec	short	DECIMAL(38,18)	SMALLINT	ansi	declined	a cast of a decimal wider than 18 digits to an integral type is row 364's
 VarkaCastWithAnsiOnSuite	dec	short	DECIMAL(5,0)	SMALLINT	ansi	fused	
+VarkaCastWithAnsiOnSuite	dec	ym	DECIMAL(33,25)	INTERVAL YEAR	ansi	declined	a cast of a decimal wider than 18 digits to an interval, whose product takes more than a pair (VARKA-103)
+VarkaCastWithAnsiOnSuite	dec	ym	DECIMAL(34,25)	INTERVAL YEAR	ansi	declined	a cast of a decimal wider than 18 digits to an interval, whose product takes more than a pair (VARKA-103)
+VarkaCastWithAnsiOnSuite	dec	ym	DECIMAL(38,29)	INTERVAL YEAR	ansi	declined	a cast of a decimal wider than 18 digits to an interval, whose product takes more than a pair (VARKA-103)
+VarkaCastWithAnsiOnSuite	dec	ym	DECIMAL(38,37)	INTERVAL YEAR	ansi	declined	a cast of a decimal wider than 18 digits to an interval, whose product takes more than a pair (VARKA-103)
 VarkaCastWithAnsiOnSuite	dec	ym	DECIMAL(5,2)	INTERVAL YEAR	ansi	fused	
 VarkaCastWithAnsiOnSuite	dec	ym	DECIMAL(8,0)	INTERVAL MONTH	ansi	fused	
 VarkaCastWithAnsiOnSuite	dec	ym	DECIMAL(8,3)	INTERVAL YEAR TO MONTH	ansi	fused	
@@ -768,6 +792,13 @@ VarkaTryCastSuite	dec	dt	DECIMAL(10,3)	INTERVAL DAY	ansi	fused
 VarkaTryCastSuite	dec	dt	DECIMAL(10,3)	INTERVAL SECOND	ansi	fused	
 VarkaTryCastSuite	dec	dt	DECIMAL(10,6)	INTERVAL DAY TO SECOND	ansi	fused	
 VarkaTryCastSuite	dec	dt	DECIMAL(18,6)	INTERVAL HOUR TO SECOND	ansi	fused	
+VarkaTryCastSuite	dec	dt	DECIMAL(33,25)	INTERVAL DAY	try	declined	a cast of a decimal wider than 18 digits to an interval, whose product takes more than a pair (VARKA-103)
+VarkaTryCastSuite	dec	dt	DECIMAL(33,29)	INTERVAL HOUR	try	declined	a cast of a decimal wider than 18 digits to an interval, whose product takes more than a pair (VARKA-103)
+VarkaTryCastSuite	dec	dt	DECIMAL(34,22)	INTERVAL SECOND	try	declined	a cast of a decimal wider than 18 digits to an interval, whose product takes more than a pair (VARKA-103)
+VarkaTryCastSuite	dec	dt	DECIMAL(34,33)	INTERVAL MINUTE	try	declined	a cast of a decimal wider than 18 digits to an interval, whose product takes more than a pair (VARKA-103)
+VarkaTryCastSuite	dec	dt	DECIMAL(35,23)	INTERVAL SECOND	try	declined	a cast of a decimal wider than 18 digits to an interval, whose product takes more than a pair (VARKA-103)
+VarkaTryCastSuite	dec	dt	DECIMAL(38,25)	INTERVAL SECOND	try	declined	a cast of a decimal wider than 18 digits to an interval, whose product takes more than a pair (VARKA-103)
+VarkaTryCastSuite	dec	dt	DECIMAL(38,26)	INTERVAL SECOND	try	declined	a cast of a decimal wider than 18 digits to an interval, whose product takes more than a pair (VARKA-103)
 VarkaTryCastSuite	dec	dt	DECIMAL(6,0)	INTERVAL SECOND	ansi	fused	
 VarkaTryCastSuite	dec	dt	DECIMAL(8,2)	INTERVAL MINUTE	ansi	fused	
 VarkaTryCastSuite	dec	float	DECIMAL(10,0)	FLOAT	try	fused	
@@ -783,6 +814,7 @@ VarkaTryCastSuite	dec	int	DECIMAL(20,18)	INT	try	declined	a cast of a decimal wi
 VarkaTryCastSuite	dec	int	DECIMAL(20,5)	INT	try	declined	a cast of a decimal wider than 18 digits to an integral type is row 364's
 VarkaTryCastSuite	dec	int	DECIMAL(20,8)	INT	try	declined	a cast of a decimal wider than 18 digits to an integral type is row 364's
 VarkaTryCastSuite	dec	int	DECIMAL(38,18)	INT	try	declined	a cast of a decimal wider than 18 digits to an integral type is row 364's
+VarkaTryCastSuite	dec	ltz	DECIMAL(38,38)	TIMESTAMP	try	declined	a cast to TIMESTAMP of a decimal of 35 digits or more, whose exact product with a million no kernel has been held to (row 912)
 VarkaTryCastSuite	dec	short	DECIMAL(1,0)	SMALLINT	try	fused	
 VarkaTryCastSuite	dec	short	DECIMAL(10,0)	SMALLINT	try	fused	
 VarkaTryCastSuite	dec	short	DECIMAL(2,1)	SMALLINT	try	fused	
@@ -791,6 +823,10 @@ VarkaTryCastSuite	dec	short	DECIMAL(20,14)	SMALLINT	try	declined	a cast of a dec
 VarkaTryCastSuite	dec	short	DECIMAL(20,5)	SMALLINT	try	declined	a cast of a decimal wider than 18 digits to an integral type is row 364's
 VarkaTryCastSuite	dec	short	DECIMAL(38,18)	SMALLINT	try	declined	a cast of a decimal wider than 18 digits to an integral type is row 364's
 VarkaTryCastSuite	dec	short	DECIMAL(5,0)	SMALLINT	try	fused	
+VarkaTryCastSuite	dec	ym	DECIMAL(33,25)	INTERVAL YEAR	try	declined	a cast of a decimal wider than 18 digits to an interval, whose product takes more than a pair (VARKA-103)
+VarkaTryCastSuite	dec	ym	DECIMAL(34,25)	INTERVAL YEAR	try	declined	a cast of a decimal wider than 18 digits to an interval, whose product takes more than a pair (VARKA-103)
+VarkaTryCastSuite	dec	ym	DECIMAL(38,29)	INTERVAL YEAR	try	declined	a cast of a decimal wider than 18 digits to an interval, whose product takes more than a pair (VARKA-103)
+VarkaTryCastSuite	dec	ym	DECIMAL(38,37)	INTERVAL YEAR	try	declined	a cast of a decimal wider than 18 digits to an interval, whose product takes more than a pair (VARKA-103)
 VarkaTryCastSuite	dec	ym	DECIMAL(5,2)	INTERVAL YEAR	ansi	fused	
 VarkaTryCastSuite	dec	ym	DECIMAL(8,0)	INTERVAL MONTH	ansi	fused	
 VarkaTryCastSuite	dec	ym	DECIMAL(8,3)	INTERVAL YEAR TO MONTH	ansi	fused	

@@ -20,6 +20,8 @@ package org.apache.spark.sql.catalyst.expressions.codegen.varka;
 import java.lang.management.ManagementFactory;
 import java.util.StringJoiner;
 
+import javax.annotation.Nullable;
+
 import com.sun.management.HotSpotDiagnosticMXBean;
 
 /**
@@ -242,7 +244,8 @@ import com.sun.management.HotSpotDiagnosticMXBean;
  *        dates either way, differentially checked against each other, and {@code MONTH} follows
  *        the switch too so the recomposition has a third shape to agree on; whichever is not
  *        the default stays a live reference variant, on {@link FloorMod7}'s precedent.
- * @param floorMod7 which lowering {@code dayofweek}/{@code weekday} use for their mod-7.
+ * @param floorMod7 which lowering {@code dayofweek}/{@code weekday} use for their mod-7. A session
+ *        replaces the default by its host's form, {@link #hostFloorMod7}.
  * @param division which lowering the calendar prefix's constant divisions use. See
  *        {@link Division}. A width with no double species to convert through - a single int
  *        lane, whose double half would have none - ignores anything but
@@ -582,9 +585,10 @@ import com.sun.management.HotSpotDiagnosticMXBean;
  *        output's tree, {@link VarkaEmitBudget#chainDepthCap} (64 for a tree of the int lane
  *        alone, for a tree of the long lane alone where the long vector is 256 bits or wider,
  *        and for one holding a math port; 32 for a tree of the int and the long lane at that
- *        width; 16 for any other, both of these at 128 bits included); any other value is the cap
- *        on every lane at every width, so one below 64 lowers a 64 too. A measurement knob
- *        (VARKA-620): a benchmark sets it to price depths past a cap, and no session conf sets it.
+ *        width, and for one of those two and the double lane there; 16 for any other, all of
+ *        these at 128 bits included); any other value is the cap on every lane at every width, so
+ *        one below 64 lowers a 64 too. A measurement knob (VARKA-620): a benchmark sets it to
+ *        price depths past a cap, and no session conf sets it.
  * @param uncountedMainLoop whether the main lane-group loop, and the epilogue loop of a kernel
  *        that converts between lanes or whose narrowing load spans more than one group, step by a
  *        value C2 cannot fold ({@link VarkaLoopStride#one()} times the lane count) rather than by
@@ -597,12 +601,13 @@ import com.sun.management.HotSpotDiagnosticMXBean;
  *        the warm-up releases the kernel still allocating. True keeps every range check in the
  *        loop and every answer the same.
  * @param chainCapLongBits the width in bits of the long vector that the auto
- *        {@code maxChainDepth} of a tree of the long lane, alone or beside the int one, is
- *        resolved for ({@link VarkaEmitBudget#longVectorBits}), or 0, the default, for the width
- *        this compile emits at. A session names the driver's width here (sql/core's
- *        {@code VarkaSessionEmit}, VARKA-697), so that the plan's compile and an executor's admit
- *        the same trees; the session fills only the auto (0) case, so an explicit value on either
- *        side decides. It changes which trees are admitted and no byte of one that is.
+ *        {@code maxChainDepth} of a tree of the long lane, alone, beside the int one or beside
+ *        the int and the double one, is resolved for ({@link VarkaEmitBudget#longVectorBits}), or
+ *        0, the default, for the width this compile emits at. A session names the driver's width
+ *        here (sql/core's {@code VarkaSessionEmit}, VARKA-697), so that the plan's compile and an
+ *        executor's admit the same trees; the session fills only the auto (0) case, so an explicit
+ *        value on either side decides. It changes which trees are admitted and no byte of one that
+ *        is.
  * @param decimalLoad how a {@code DecimalColumn} takes its rows' low words out of a lane group's
  *        two vectors of sixteen-byte slots (VARKA-347 2.2): see {@link DecimalLoad}. A 128-bit
  *        column's word pair keeps the {@code rearrange} under every value, so every shape without
@@ -773,10 +778,20 @@ import com.sun.management.HotSpotDiagnosticMXBean;
  *        two baked long lanes where a level names no instruction for a long's conversion to a
  *        double, and {@link LongDivide#CORRECTED} elsewhere
  *        ({@link VarkaDivisionLowering#longDivideForm}). The int lane is unaffected.
+ * @param nanosForm whether a kernel that only copies long columns, as the cast of a nanosecond
+ *        timestamp to microseconds is, copies them by vectors or a row at a time (VARKA-699): see
+ *        {@link NanosForm}. The answers are the same. {@link NanosForm#PARTS}, the default, is the
+ *        vectors
  * @param checkedIntMultiply which tree the compiler builds for Spark's int {@code *} or
  *        {@code try_multiply} whose operands' bounds do not rule out overflow (VARKA-95): see
  *        {@link CheckedIntMultiply}. The answers are the same. {@link CheckedIntMultiply#HALVES},
  *        the default, keeps the kernel on the int lane; which form is faster is not measured yet
+ * @param clockTurns whether the compiler builds the hour, minute and second of a timestamp, and the
+ *        minute and second of a {@code TIME}, as a fraction of a turn
+ *        ({@link VarkaDivisionNodes.ClockField}), or, off, as divisions by constants and a
+ *        remainder. The answers are the same. The first has no mask, no division and no conversion
+ *        of a long, at any width. True, the default, is provisional until the runs that
+ *        {@code VARKA-879.md} 4 names
  * @param mathPortSin whether the compiler builds {@code sin} as Intel's port,
  *        {@code VarkaMathPort.sin}: {@code s_sin.S}'s sequence as IR nodes, the lanes at or above
  *        90112, NaN and the infinities finished by the per-lane call (VARKA-774). {@code
@@ -811,6 +826,13 @@ import com.sun.management.HotSpotDiagnosticMXBean;
  *        The two answer alike for every batch a caller passes ({@link VarkaBatchArgs#dataOf}).
  *        On by default, and a session on such a host turns it off ({@code VarkaSessionEmit});
  *        {@code VarkaZoneStepBenchmark} times both.
+ * @param materializeZoneLocal whether a local time that outputs in two or more loop-method groups
+ *        read is computed by the first of them, which stores it into the scratch region the caller
+ *        passes to {@code run}, and loaded by the later groups. Only a {@code ToLocal} node read
+ *        from a zone's table ({@link ZoneForm#TABLE}) is, where a load stands in for two gathers;
+ *        {@link #materializeChronoPrefix} is the same for a calendar prefix. Off until
+ *        {@code VarkaZoneSharingBenchmark} has timed this code (VARKA-692): every group computes
+ *        the local time again.
  */
 public record VarkaEmitOptions(
     int groupBudget,
@@ -899,22 +921,25 @@ public record VarkaEmitOptions(
     boolean stripCalls,
     TableLookupForm tableLookup,
     LongDivide longDivide,
+    NanosForm nanosForm,
     CheckedIntMultiply checkedIntMultiply,
+    boolean clockTurns,
     boolean mathPortSin,
     boolean mathPortCos,
     ZoneForm zoneForm,
     ZoneStep zoneStep,
     ZoneIndex zoneIndex,
-    boolean zoneStepMask) {
+    boolean zoneStepMask,
+    boolean materializeZoneLocal) {
 
   /**
-   * The four mod-7 lowerings. {@link #MAGIC} is what ships: two 15-bit digit-sum folds followed
-   * by an exact Granlund-Montgomery magic division. The others are the
-   * reference variants the parity benchmark and the differential suite check it against -
-   * {@link #DIGIT_SUM} is the full base-8 digit sum, {@link #DIV} is
-   * the certainly-correct lanewise divide, which scalarizes on every lane type this JVM has, and
-   * {@link #LOW_PRODUCT} is one 15-bit fold, then the top three bits of the low 32 bits of a
-   * product by {@code ceil(2^32 / 7)}, which are the remainder itself (VARKA-826).
+   * The four mod-7 lowerings. {@link #MAGIC} is the default: two 15-bit digit-sum folds followed
+   * by an exact Granlund-Montgomery magic division. {@link #LOW_PRODUCT} is one 15-bit fold, then
+   * the top three bits of the low 32 bits of a product by {@code ceil(2^32 / 7)}, which are the
+   * remainder itself (VARKA-826); a session on x86 at 128 bits takes it ({@link #hostFloorMod7}).
+   * The other two are the reference variants the parity benchmark and the differential suite check
+   * them against: {@link #DIGIT_SUM} is the full base-8 digit sum, and {@link #DIV} is
+   * the certainly-correct lanewise divide, which scalarizes on every lane type this JVM has.
    */
   public enum FloorMod7 { MAGIC, DIV, DIGIT_SUM, LOW_PRODUCT }
 
@@ -1021,6 +1046,15 @@ public record VarkaEmitOptions(
    * {@link VarkaDivisionLowering#longDivideForm} names for the options' level and lane count.
    */
   public enum LongDivide { CORRECTED, HALF_FIRST, AUTO }
+
+  /**
+   * How a kernel computes on a nanosecond timestamp ({@link VarkaEmitOptions#nanosForm}).
+   * {@link #PARTS} reads the value as it is stored, microseconds and the nanoseconds within one,
+   * by vectors. {@link #SCALAR} does too, a row at a time, and only where the kernel is a copy: the
+   * cast to microseconds and whatever else gives a long column as it is ({@link VarkaScalarCopy}).
+   * {@link #AUTO} is whichever of the two {@link VarkaScalarCopy#form} names for the lane count.
+   */
+  public enum NanosForm { PARTS, SCALAR, AUTO }
 
   /**
    * The checked int multiply's form ({@link VarkaEmitOptions#checkedIntMultiply}). Both read the
@@ -1396,13 +1430,16 @@ public record VarkaEmitOptions(
       .stripCalls(true)
       .tableLookup(TableLookupForm.AUTO)
       .longDivide(LongDivide.AUTO)
+      .nanosForm(NanosForm.PARTS)
       .checkedIntMultiply(CheckedIntMultiply.HALVES)
+      .clockTurns(true)
       .mathPortSin(true)
       .mathPortCos(true)
       .zoneForm(ZoneForm.LADDER)
       .zoneStep(ZoneStep.BLEND)
       .zoneIndex(ZoneIndex.MAP)
       .zoneStepMask(true)
+      .materializeZoneLocal(false)
       .build();
 
   public VarkaEmitOptions {
@@ -1463,6 +1500,9 @@ public record VarkaEmitOptions(
     }
     if (longDivide == null) {
       throw VarkaErrors.illegalArgument("longDivide must not be null");
+    }
+    if (nanosForm == null) {
+      throw VarkaErrors.illegalArgument("nanosForm must not be null");
     }
     if (checkedIntMultiply == null) {
       throw VarkaErrors.illegalArgument("checkedIntMultiply must not be null");
@@ -1596,13 +1636,16 @@ public record VarkaEmitOptions(
       b.stripCalls = stripCalls;
       b.tableLookup = tableLookup;
       b.longDivide = longDivide;
+      b.nanosForm = nanosForm;
       b.checkedIntMultiply = checkedIntMultiply;
+      b.clockTurns = clockTurns;
       b.mathPortSin = mathPortSin;
       b.mathPortCos = mathPortCos;
       b.zoneForm = zoneForm;
       b.zoneStep = zoneStep;
       b.zoneIndex = zoneIndex;
       b.zoneStepMask = zoneStepMask;
+      b.materializeZoneLocal = materializeZoneLocal;
     return b;
   }
 
@@ -1694,13 +1737,16 @@ public record VarkaEmitOptions(
     private boolean stripCalls;
     private TableLookupForm tableLookup;
     private LongDivide longDivide;
+    private NanosForm nanosForm;
     private CheckedIntMultiply checkedIntMultiply;
+    private boolean clockTurns;
     private boolean mathPortSin;
     private boolean mathPortCos;
     private ZoneForm zoneForm;
     private ZoneStep zoneStep;
     private ZoneIndex zoneIndex;
     private boolean zoneStepMask;
+    private boolean materializeZoneLocal;
 
     private Builder() {
     }
@@ -2135,8 +2181,18 @@ public record VarkaEmitOptions(
       return this;
     }
 
+    public Builder nanosForm(NanosForm form) {
+      this.nanosForm = form;
+      return this;
+    }
+
     public Builder checkedIntMultiply(CheckedIntMultiply form) {
       this.checkedIntMultiply = form;
+      return this;
+    }
+
+    public Builder clockTurns(boolean turns) {
+      this.clockTurns = turns;
       return this;
     }
 
@@ -2167,6 +2223,11 @@ public record VarkaEmitOptions(
 
     public Builder zoneStepMask(boolean mask) {
       this.zoneStepMask = mask;
+      return this;
+    }
+
+    public Builder materializeZoneLocal(boolean materialize) {
+      this.materializeZoneLocal = materialize;
       return this;
     }
 
@@ -2258,13 +2319,16 @@ public record VarkaEmitOptions(
           stripCalls,
           tableLookup,
           longDivide,
+          nanosForm,
           checkedIntMultiply,
+          clockTurns,
           mathPortSin,
           mathPortCos,
           zoneForm,
           zoneStep,
           zoneIndex,
-          zoneStepMask);
+          zoneStepMask,
+          materializeZoneLocal);
     }
   }
 
@@ -2542,6 +2606,37 @@ public record VarkaEmitOptions(
     return toBuilder().floorMod7(lowering).build();
   }
 
+  /** The vector width, in bits, at which an x86 host takes {@link FloorMod7#LOW_PRODUCT}. */
+  static final int LOW_PRODUCT_BITS = 128;
+
+  /**
+   * The mod-7 lowering a session takes on {@code host} where its options leave the default, or null
+   * for the default itself: {@link FloorMod7#LOW_PRODUCT} on x86 at vectors of exactly
+   * {@link #LOW_PRODUCT_BITS}, where it took 21% to 47% less time than {@link FloorMod7#MAGIC}
+   * for {@code dayofweek}, {@code weekday}, {@code next_day} and {@code trunc} to a week in two
+   * runs on an EPYC 7763. At 512 bits {@code weekday} gains too little for the rule, at 256 the
+   * form waits for a sweep of stack depths, and no run times it on Arm, whose vectors have 128
+   * bits too ({@code sql/varka/plans/m9/VARKA-826.md} 9).
+   *
+   * <p>The question is the width and not a lane count: a kernel driven at the long lane, such as
+   * {@code dayofweek} of a timestamp, has half the lanes of one driven at the int lane. Like the
+   * emit level it is the session's to resolve, on the driver: a default of this record that varied
+   * by host would make the committed shape hashes and bytes describe one machine.
+   *
+   * @param host the driver's host
+   * @param vectorBits the width of its preferred species, the same for every lane; 0 where it was
+   *        not read
+   */
+  @Nullable
+  public static FloorMod7 hostFloorMod7(VarkaHostIsa.Reading host, int vectorBits) {
+    return host.x86() && vectorBits == LOW_PRODUCT_BITS ? FloorMod7.LOW_PRODUCT : null;
+  }
+
+  /** These options with {@code lowering}, unless they name a mod-7 lowering of their own. */
+  public VarkaEmitOptions withHostFloorMod7(FloorMod7 lowering) {
+    return floorMod7 == DEFAULTS.floorMod7 ? withFloorMod7(lowering) : this;
+  }
+
   public VarkaEmitOptions withDivision(Division lowering) {
     return toBuilder().division(lowering).build();
   }
@@ -2642,9 +2737,19 @@ public record VarkaEmitOptions(
     return toBuilder().longDivide(form).build();
   }
 
+  /** How a kernel that only copies long columns copies them ({@link #nanosForm}). */
+  public VarkaEmitOptions withNanosForm(NanosForm form) {
+    return toBuilder().nanosForm(form).build();
+  }
+
   /** The tree of a checked int multiply ({@link #checkedIntMultiply}). */
   public VarkaEmitOptions withCheckedIntMultiply(CheckedIntMultiply form) {
     return toBuilder().checkedIntMultiply(form).build();
+  }
+
+  /** Whether the fields of a clock are fractions of a turn ({@link #clockTurns}). */
+  public VarkaEmitOptions withClockTurns(boolean turns) {
+    return toBuilder().clockTurns(turns).build();
   }
 
   /** Whether the compiler builds {@code sin} as its port ({@link #mathPortSin}). */
@@ -2675,6 +2780,11 @@ public record VarkaEmitOptions(
   /** Whether a step of a zone node may use a vector mask ({@link #zoneStepMask}). */
   public VarkaEmitOptions withZoneStepMask(boolean mask) {
     return toBuilder().zoneStepMask(mask).build();
+  }
+
+  /** Whether a local time is stored for the later groups ({@link #materializeZoneLocal}). */
+  public VarkaEmitOptions withMaterializeZoneLocal(boolean enabled) {
+    return toBuilder().materializeZoneLocal(enabled).build();
   }
 
   public boolean isDefault() {

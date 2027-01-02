@@ -1,0 +1,79 @@
+================================================================================================
+check, settle and warm-up
+================================================================================================
+
+8 longs a vector (512-bit), 4096 rows a batch, 512 depths of each helper, 4 passes
+TO_LOCAL, 297 days, 2 changes, STEPS_2: settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=3, loopDense0=4, run=3, runDense=3}
+TO_LOCAL, 297 days, 2 changes, STEPS_8: settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=4, loopDense0=4, runDense=4}
+TO_LOCAL, 297 days, 2 changes, TABLE: settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=3, loopDense0=4, run=4, runDense=3}
+EARLIER, 297 days, 2 changes, STEPS_2: settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=3, loopDense0=4, run=4, runDense=3}
+EARLIER, 297 days, 2 changes, STEPS_8: settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=4, loopDense0=4, run=4, runDense=3}
+EARLIER, 297 days, 2 changes, TABLE: settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=4, loopDense0=4, run=4, runDense=4}
+GAP_END, 297 days, 2 changes, STEPS_2: settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=3, loopDense0=4, run=4, runDense=3}
+GAP_END, 297 days, 2 changes, STEPS_8: settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=4, loopDense0=4, run=4, runDense=3}
+GAP_END, 297 days, 2 changes, TABLE: settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=3, loopDense0=4, run=4, runDense=4}
+KEPT_OFFSET, 297 days, 2 changes, STEPS_2: settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=3, loopDense0=4, run=4, runDense=3}
+KEPT_OFFSET, 297 days, 2 changes, STEPS_8: settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=4, loopDense0=4, run=4, runDense=4}
+KEPT_OFFSET, 297 days, 2 changes, TABLE: settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=4, loopDense0=4, run=4, runDense=4}
+TO_LOCAL, 1389 days, 8 changes, STEPS_8: settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=4, loopDense0=4, run=4, runDense=3}
+TO_LOCAL, 1389 days, 8 changes, TABLE: settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=3, loopDense0=4, run=4, runDense=3}
+EARLIER, 1389 days, 8 changes, STEPS_8: settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=4, loopDense0=4, run=4, runDense=3}
+EARLIER, 1389 days, 8 changes, TABLE: settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=3, loopDense0=4, run=4, runDense=3}
+GAP_END, 1389 days, 8 changes, STEPS_8: settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=4, loopDense0=4, run=4, runDense=3}
+GAP_END, 1389 days, 8 changes, TABLE: settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=4, loopDense0=4, run=4, runDense=4}
+KEPT_OFFSET, 1389 days, 8 changes, STEPS_8: settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=4, loopDense0=4, run=4, runDense=4}
+KEPT_OFFSET, 1389 days, 8 changes, TABLE: settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=4, loopDense0=4, run=4, runDense=4}
+TO_LOCAL, ten years, TABLE: settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=4, loopDense0=4, run=4, runDense=4}
+EARLIER, ten years, TABLE: settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=3, loopDense0=4, run=4, runDense=3}
+GAP_END, ten years, TABLE: settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=4, loopDense0=4, run=4, runDense=4}
+KEPT_OFFSET, ten years, TABLE: settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=4, loopDense0=4, run=4, runDense=4}
+TO_LOCAL, 1900 to 2100, TABLE: settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=4, loopDense0=4, run=4, runDense=4}
+EARLIER, 1900 to 2100, TABLE: settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=3, loopDense0=4, run=4, runDense=3}
+GAP_END, 1900 to 2100, TABLE: settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=4, loopDense0=4, run=4, runDense=4}
+KEPT_OFFSET, 1900 to 2100, TABLE: settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=4, loopDense0=4, run=4, runDense=4}
+every row of every kernel equals java.time's
+
+================================================================================================
+every arm
+================================================================================================
+
+| arm | median ns/row | least | greatest | slow depths |
+| TO_LOCAL, 297 days, 2 changes, STEPS_2 | 0.0914 | 0.0882 | 0.0941 | 0 |
+| TO_LOCAL, 297 days, 2 changes, STEPS_8 | 0.2368 | 0.2319 | 0.2431 | 0 |
+| TO_LOCAL, 297 days, 2 changes, TABLE | 0.7077 | 0.6891 | 0.7259 | 0 |
+| EARLIER, 297 days, 2 changes, STEPS_2 | 0.0941 | 0.0897 | 0.0966 | 0 |
+| EARLIER, 297 days, 2 changes, STEPS_8 | 0.2361 | 0.2297 | 0.2420 | 0 |
+| EARLIER, 297 days, 2 changes, TABLE | 0.6899 | 0.6750 | 0.7105 | 0 |
+| GAP_END, 297 days, 2 changes, STEPS_2 | 0.0818 | 0.0804 | 0.0837 | 0 |
+| GAP_END, 297 days, 2 changes, STEPS_8 | 0.2838 | 0.2758 | 0.2931 | 0 |
+| GAP_END, 297 days, 2 changes, TABLE | 0.9846 | 0.9525 | 1.0180 | 0 |
+| KEPT_OFFSET, 297 days, 2 changes, STEPS_2 | 0.1505 | 0.1436 | 0.1554 | 0 |
+| KEPT_OFFSET, 297 days, 2 changes, STEPS_8 | 0.6145 | 0.5975 | 0.6394 | 0 |
+| KEPT_OFFSET, 297 days, 2 changes, TABLE | 0.9442 | 0.9257 | 0.9616 | 0 |
+| TO_LOCAL, 1389 days, 8 changes, STEPS_8 | 0.2357 | 0.2313 | 0.2406 | 0 |
+| TO_LOCAL, 1389 days, 8 changes, TABLE | 0.6922 | 0.6828 | 0.7043 | 0 |
+| EARLIER, 1389 days, 8 changes, STEPS_8 | 0.2340 | 0.2307 | 0.2399 | 0 |
+| EARLIER, 1389 days, 8 changes, TABLE | 0.6999 | 0.6858 | 0.7161 | 0 |
+| GAP_END, 1389 days, 8 changes, STEPS_8 | 0.2867 | 0.2771 | 0.2934 | 0 |
+| GAP_END, 1389 days, 8 changes, TABLE | 0.9503 | 0.9363 | 0.9807 | 0 |
+| KEPT_OFFSET, 1389 days, 8 changes, STEPS_8 | 0.6118 | 0.5923 | 0.6330 | 0 |
+| KEPT_OFFSET, 1389 days, 8 changes, TABLE | 0.9406 | 0.9173 | 0.9593 | 0 |
+| TO_LOCAL, ten years, TABLE | 0.7066 | 0.6905 | 0.7276 | 0 |
+| EARLIER, ten years, TABLE | 0.7111 | 0.6987 | 0.7288 | 0 |
+| GAP_END, ten years, TABLE | 0.9492 | 0.9297 | 0.9717 | 0 |
+| KEPT_OFFSET, ten years, TABLE | 0.9309 | 0.9117 | 0.9580 | 0 |
+| TO_LOCAL, 1900 to 2100, TABLE | 0.7754 | 0.7659 | 0.7919 | 0 |
+| EARLIER, 1900 to 2100, TABLE | 0.7727 | 0.7524 | 0.7907 | 0 |
+| GAP_END, 1900 to 2100, TABLE | 1.0535 | 1.0297 | 1.0918 | 0 |
+| KEPT_OFFSET, 1900 to 2100, TABLE | 1.0371 | 1.0121 | 1.0589 | 0 |
+
+================================================================================================
+the medians' ratios
+================================================================================================
+
+| node | table over 2 steps, 2 changes | table over 8 steps, 8 changes |
+| TO_LOCAL | 7.746 | 2.936 |
+| EARLIER | 7.333 | 2.991 |
+| GAP_END | 12.031 | 3.315 |
+| KEPT_OFFSET | 6.274 | 1.537 |
+
