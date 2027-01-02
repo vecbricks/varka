@@ -605,7 +605,7 @@ All of them, and `make_timestamp_ntz` with its `try_` form, also fuse over a yea
 an hour, a minute and seconds, with any of these a column, and 60 seconds are the start of the next
 minute. A field out of its range gives a null in the `try_` forms and outside ANSI mode, in the
 kernel; in ANSI mode its batch goes to the row engine, which raises. A batch with a year outside
--12799 to 33134 goes to the row engine in every mode. In a time zone whose offset changes, a batch
+-12799 to 33133 goes to the row engine in every mode. In a time zone whose offset changes, a batch
 is taken for the whole of its years, from the least to the greatest, when the changes it holds are
 counted.
 

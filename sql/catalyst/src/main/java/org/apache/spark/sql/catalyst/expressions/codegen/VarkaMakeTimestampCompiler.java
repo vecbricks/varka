@@ -59,7 +59,7 @@ import org.apache.spark.sql.types.DecimalType;
  * What the literal fields add is one literal of the kernel.
  *
  * <p>The years of {@code MakeDate} are fewer than Spark's. A batch with a live year outside
- * -12799 to 33134 declines in every mode, and the row engine answers or raises: a timestamp that is
+ * -12799 to 33133 declines in every mode, and the row engine answers or raises: a timestamp that is
  * no long raises in the {@code try_} forms too. Inside those years no product and no sum here can
  * leave its lane, so none is checked.
  */

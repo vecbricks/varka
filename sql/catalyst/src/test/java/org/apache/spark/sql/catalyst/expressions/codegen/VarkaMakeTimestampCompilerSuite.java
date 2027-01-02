@@ -176,12 +176,12 @@ public final class VarkaMakeTimestampCompilerSuite {
     var want = new LinkedHashMap<String, String>();
     for (String fields : List.of("y, 13, dd, h, mi, s", "y, mo, 0, h, mi, s",
         "y, mo, dd, 24, mi, s", "y, mo, dd, h, -1, s", "y, mo, dd, h, mi, 60.000001",
-        "y, mo, dd, h, mi, -1", "2021, 2, 29, h, mi, s", "33135, mo, dd, h, mi, s",
+        "y, mo, dd, h, mi, -1", "2021, 2, 29, h, mi, s", "33134, mo, dd, h, mi, s",
         "-12800, mo, dd, h, mi, s")) {
       want.put(fields, VarkaMakeTimestampCompiler.LITERAL_FIELD_REASON);
     }
     for (String fields : List.of("y, mo, dd, h, mi, s", "y, mo, dd, h, mi, 60",
-        "2020, 2, 29, h, mi, s", "33134, mo, dd, h, mi, s", "-12799, 12, 31, 23, 59, s",
+        "2020, 2, 29, h, mi, s", "33133, mo, dd, h, mi, s", "-12799, 12, 31, 23, 59, s",
         "y, mo, dd, h, mi, mo")) {
       want.put(fields, null);
     }
