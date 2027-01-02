@@ -76,8 +76,18 @@ raises Spark's own error; and the query does not lose against the row path at 10
 8. **The order of conjuncts.** `VarkaConjunctOrder.errorFreeNode` says that every cast which is no
    widening can raise. For a cast of text that is true under ANSI alone.
 
-**What the check changed in the size.** `PLAN.md` gives this row 900 lines. Item 6 was not in that
-count, and item 5 makes the reach of the guard a part of its own. Section 8 sums to 2,900.
+9. **A boolean choice is another node.** `IF`, `CASE` and `COALESCE` over booleans become `CondIf`
+   (`VarkaConditionCompiler.foldChoice`, :640), to which `assignArmChain` gives no step. So today a
+   guard in an arm of `IF(e, CAST(s AS DATE) > d, false)` is not qualified at all.
+10. **`BETWEEN` is not two conjuncts.** It is a `With`, and `RewriteWithExpression` moves its cast
+    into a projection below the filter. So `s <> '' AND CAST(s AS DATE) BETWEEN a AND b` becomes a
+    filter, a projection with the cast and a second filter. Item 6 applies to it: it needs 898d.
+11. **Two shapes never reach the kernel under ANSI.** `COALESCE(CAST(s AS DATE), d)` and
+    `CAST(s AS DATE) IS NULL` want a bare `ColumnRef`, and there the cast is an `Unmarked`. Both are
+    declined at planning. Without ANSI and for `TRY_CAST` the input is a `ColumnRef`, and they fuse.
+
+**What the check changed in the size.** The first count of this row was 900 lines. Item 6 was not in
+it, and items 5 and 9 make the reach of the guard a part of its own. Section 8 sums to 3,400.
 
 ## 3. The design
 
@@ -155,10 +165,10 @@ kernel's arithmetic, and a 0 would trip the guard of a division. Under ANSI the 
 
 ### 3.4 The mark as a guard
 
-`Unmarked(ColumnRef child, BoolColumn marks, Reach reach)`, a node beside `GuardedRange` in
-`CG/varka/VarkaConversionNodes.java`. Its value is the child's. Its guard condemns the lanes whose
-mark is set, with a reason of its own, `Refusal.TEXT_ERROR`, and a status bit, the first that is
-free. The batch goes back, and Spark's cast raises with its query context.
+`Unmarked(ColumnRef child, BoolColumn marks, Reach reach, List<Cond> before)`, a node beside
+`GuardedRange` in `CG/varka/VarkaConversionNodes.java`. Its value is the child's. Its guard condemns
+the lanes whose mark is set, with a reason of its own, `Refusal.TEXT_ERROR`, and a status bit, the
+first that is free. The batch goes back, and Spark's cast raises with its query context.
 
 Only casts under ANSI get the node and the second input. The others are plain `ColumnRef`s: nothing
 can raise, and a null test over one is the null test of the column, which is right.
@@ -176,17 +186,21 @@ interned first, so it is filled first.
 
 | side | the guarded node is | evaluated where the condition is |
 | :--- | :--- | :--- |
-| `THEN`, `ELSE` | in an arm, as today | known true; not known true |
+| `THEN`, `ELSE` | in an arm of an `IfElse`, as today, or of a `CondIf` | known true; not known true |
 | `AFTER_AND` | in the right of an `And` | not known false |
 | `AFTER_OR` | in the right of an `Or` | not known true |
 
-`assignArmChain` makes the chain longer at an `And` and an `Or` for their **right** child alone. The
-left child is emitted first in both (`emitCond`), so its masks are there. Everything else of the
-chains stays: the limit of 4, the cycles, the nodes inside their own condition.
+`assignArmChain` makes the chain longer at an `And` and an `Or` for their **right** child alone, and
+at a `CondIf` for its two arms. The left child, or the condition, is emitted first in all three
+(`emitCond`), so its masks are there. The condition of a `CondIf` keeps the chain from outside, as
+that of an `IfElse` does. So a boolean `COALESCE(v, w)`, where `v` stands in the test and in the
+first arm, leaves `v` with the outer chain alone, which is right: Spark always evaluates `v`.
+Everything else of the chains stays: the limit of 4, the cycles, the nodes inside their own
+condition.
 
-**Only `Unmarked` uses the two new sides.** Each other guard drops those steps from its chains when
-it asks for them (`armChainsOf`), so no kernel of today changes by a byte. Whether overflow and
-division should follow is a row of its own.
+**Only `Unmarked` uses the new steps.** Each other guard drops those of `And`, `Or` and `CondIf`
+from its chains when it asks for them (`armChainsOf`), so no kernel of today changes by a byte.
+Whether overflow and division should follow is a row of its own.
 
 `Reach` says which of the new steps a guard may use. The compiler sets it, one for a cast in the
 whole operator, the smallest that any of its uses allows:
@@ -194,14 +208,30 @@ whole operator, the smallest that any of its uses allows:
 | reach | when | uses |
 | :--- | :--- | :--- |
 | `ALL` | the cast is written once in the operator | every `And` and `Or` |
-| `CONJUNCTS` | written twice or more, in a filter | one chain: the conjuncts before the first one that holds the cast. No arms and no inner `And` or `Or` |
-| `ARMS` | written twice or more in a projection; in a conjunct that is a null test; inside an `AND` that is itself written twice | arms alone, as today |
+| `CONJUNCTS` | written twice or more, in a filter | one chain: the conjuncts in `before`. No arms and no inner `And` or `Or` |
+| `ARMS` | written twice or more in a projection; or once, in a conjunct that is a null test | arms alone |
 
 "Written twice" counts by `semanticEquals` over all expressions of the operator, in the kernel or
 not. It is wider than Spark's own rule and never narrower. The rule for a repeated `AND` is used
-whether Spark compiles the filter or not, as the compiler does not know which. `BETWEEN` may write
-its operand twice: in a filter that is `CONJUNCTS`, which still serves `s <> '' AND CAST(s AS DATE)
-BETWEEN a AND b`.
+whether Spark compiles the filter or not, as the compiler does not know which.
+
+**`before` is an explicit list**, empty but for `CONJUNCTS`. The analysis cannot find these
+conjuncts in the tree: the nodes that `andFold` makes look like a user's `AND`, and equal ones are
+one node. So the compiler writes them down. It compiles a filter's conjuncts in order, and when it
+meets the first one that holds the cast it puts the conditions compiled so far into the node,
+without the tests for null. The list is empty where one of the conjuncts with the cast is itself a
+null test, since Spark moves those. And it leaves out what stands to the left of the cast inside an
+`AND` that is written twice: for Spark that `AND` is one conjunct. Three rules keep this safe:
+
+- *It is no child.* `childrenOf` does not return it, so no walk over values or ranges sees it. The
+  node's key, its canonical form and the analysis ask for it by name. Its conditions are the very
+  nodes of the fold, so nothing is computed twice.
+- *The analysis makes one chain of it*, a step `AFTER_AND` a condition, and only in a body that
+  emits all of them before the node.
+- *A split takes it away.* Where the filter is cut into several roots, each root that does not begin
+  with the whole list gets the node again with an empty `before`, and the reach stays `CONJUNCTS`:
+  no chain at all, not even the arms, since Spark makes the cast before it looks at them. That holds
+  for a later root with the second use of the cast too. The guard is then wide, line 3 of 3.6.
 
 **The tests for null go to the right.** A filter's conjuncts are folded in order into one balanced
 `And` (`andFold`, `CG/VarkaExpressionCompiler.java:1107` and :1137). Where one of them holds an
@@ -217,7 +247,7 @@ order. Without an `Unmarked` the fold is what it is.
 The answer is right in all of these. A batch with a marked row that Spark does not read goes back:
 
 1. a cast written twice or more in a projection, to the right of an `AND` or `OR`;
-2. an operator with a cast in a null test, such as `(CAST(s AS DATE) > d) IS NULL`;
+2. a cast in a null test over a comparison, such as `(CAST(s AS DATE) > d) IS NULL`;
 3. a filter split by size into several roots (`CG/VarkaExpressionCompiler.java:1150-1215`), where
    the condition is in another body (`armChainsIn`);
 4. more than 4 chains, a cycle of guards, a guard inside its own condition;
@@ -225,6 +255,9 @@ The answer is right in all of these. A batch with a marked row that Spark does n
 6. a conjunct that the kernel does not take, if it runs after the kernel (`VarkaConjunctOrder`);
 7. a null that stops Spark before it reads the text: `d > CAST(s AS DATE)` with `d` null, where
    Spark evaluates the left side first, and a filter's test for null of a column beside the cast.
+
+Not on the list, since no batch gets that far: the two shapes of item 11, which are declined when
+the query is planned.
 
 The list is a constant in the test tree with a name a line, `VarkaWideGuards`. Row 909's fuzzer
 fails on a needless decline whose shape is on no line of it.
@@ -276,6 +309,7 @@ moves is a fault of this row.
 | `Analysis.java`, `VarkaVectorWalk.java`, `VarkaBodyEmitter.java`, `CG/VarkaExpressionCompiler.java` | 3.5 | c |
 | `EJ/VarkaFilterEvaluator.java` | 3.7 | d |
 | `EJ/VarkaExecMetrics.java`, `EJ/varka/VarkaFallbackAccounting.java`, `EJ/VarkaEvaluatorBase.java` | 3.8 | e |
+| `sql/core` tests: `benchmark/VarkaTextCastBenchmark`, its queries' suite, the results | section 6 | f |
 
 **Lists kept by hand.** For the node: every `switch` of `VarkaVectorIR`, the reference interpreter
 `VarkaReference`, `VarkaIrGrammar`, and the lists of `sql/varka/ADDING_AN_EXPRESSION.md`. For
@@ -295,26 +329,39 @@ suite.
   of 10,000 rows after one of 10. *Fails if a buffer is sized for 4 bytes a row.*  A reproduction
   with a text input plays again.
 - **`without a kernel a cast declines`** (a): with no stand-in, and for the reason of 3.2.
-- **`VarkaTextErrorSuite`** (b, grows in c): a table of shape, mode and text. Under ANSI the whole
-  error is Spark's: class, message, parameters, query context. Without ANSI and for `TRY_CAST`,
-  null. Shapes: a bare output; an arm of `IF` and `CASE`, read and not; `COALESCE`; an `IS NULL` of
-  the cast and of a comparison over it. *The `IS NULL` rows fail if the guard is not run there.*
+- **`VarkaTextErrorSuite`** (b, grows in c): a table of shape, mode and text. Each line also says
+  *kernel* or *declined*, and how many batches were served and how many went back; all three are
+  asserted, so that a line cannot pass on the row path unseen. Under ANSI the whole error is
+  Spark's: class, message, parameters, query context. Without ANSI and for `TRY_CAST`, null.
+  Shapes: a bare output; an arm of `IF` and `CASE`, read and not; `(CAST(s AS DATE) > d) IS NULL`,
+  *which fails if the guard is not run there*; and under ANSI, as *declined*, `COALESCE` over the
+  cast and `IS NULL` of it (item 11), which are *kernel* in the other two modes.
 - **`a marked row is not null`** (b): the output `CAST(s AS DATE) > d` with `d` null beside a marked
   `s`. Spark evaluates the left side first and raises. *Fails if a validity hides the mark.*
-- **The same table for `AND` and `OR`** (c): left true, false and null, by 0 and 1 marked rows, with
-  the count of batches served. *A null on the left fails if the guard asks for "true".*
+- **The same table for `AND` and `OR`, and for boolean `IF`, `CASE` and `COALESCE`** (c): left or
+  condition true, false and null, by 0 and 1 marked rows. *A null on the left fails if the guard
+  asks for "true". `COALESCE(CAST(s AS DATE) > d, e)` with a marked row fails if its first arm
+  narrows the guard.*
+- **`a split filter`** (c): enough conjuncts for two roots, the cast in the second and then in both.
+  The answer and the error are Spark's, and the batch goes back. *Fails if a root uses a condition
+  that it does not emit.*
 - **The four traps** (c), each a query where Spark raises: `x IS NOT NULL AND CAST(s AS DATE) > d`
   with `x` null beside a marked `s`; the two-column projection of section 2; the same cast in two
   conjuncts, with a conjunct before and between them, and once more with the first use in an arm
   that is not taken, `IF(e, CAST(s AS DATE) > d, false)`; the query with the repeated `AND` of
-  section 2. With compiled stages and without. *Each fails if its rule of 3.5 is taken out; the part
-  shows that once, on a copy.*
+  section 2. Each first asserts that the plan has a Varka node with the cast in its kernel, since
+  the row path raises too. The first three run with compiled stages and without. The last runs
+  without them alone (`spark.sql.codegen.wholeStage=false`): with them `VarkaColumnarRule.scala:460`
+  leaves such a filter to Spark, and nothing would be tested. *Each fails if its rule of 3.5 is
+  taken out; the part shows that once, on a copy.*
 - **`the headline query`** (c): `s <> '' AND CAST(s AS DATE) > d`, a tenth of the strings empty:
   every batch is served, `needless declines` is 0 from part e on.
 - **`no kernel moved`** (b, c): the recorded classes and counts of all suites are as they were.
 - **`VarkaFilterStringsSuite`** (d): a filter that keeps none, one, every second, all but one and
   all rows; strings of 0 to 40 bytes, nulls; then a cast above it: the projection runs in the
-  kernel, and nothing leaks when the allocation is refused.
+  kernel, and nothing leaks when the allocation is refused. Then `s <> '' AND CAST(s AS DATE)
+  BETWEEN a AND b`: the plan is filter, projection, filter, each of them Varka's, and no batch goes
+  back. *Fails if the strings leave Arrow between the first two.*
 - **`giving up`** (e): 200 batches of odd rows call the lanes 4 times; two good batches bring them
   back. `needless declines` is 1 for a batch of line 1 of 3.6, and 0 for a batch that raises.
 
@@ -323,20 +370,31 @@ suite.
 `VarkaTextCastBenchmark` in `sql/core`, dispatched on `benchmark.yml`, by the rules of
 `../m12/PLAN.md` 6.1 with its class `VarkaTrialRuns`; the EPYC 7763 and the EPYC 9V45, and 128 bits
 by `-XX:MaxVectorSize=16`. 2 million rows from the Arrow cache, dates of 10 bytes, one row in 31
-null. The stand-in reads the dates. The odd rows are half `2026-1-5` and half `hello`.
+null. The stand-in reads the dates.
 
-| section | arms |
-| :--- | :--- |
-| `max(CAST(s AS DATE))`, odd rows 0, 1, 10 and 100% | row path, kernel; at 100% also the kernel with no giving up |
-| the same, 0% | the kernel with the walk over odd rows, and with none |
-| `s <> '' AND CAST(s AS DATE) > d` under ANSI, a tenth empty | row path, kernel, kernel with reach `ARMS` |
-| `SELECT CAST(s AS DATE) .. WHERE i < k`, keeping 1, 50 and 99% | row path, 3.7 on, 3.7 off |
-| `SELECT s .. WHERE i < k`, each row made by `toRdd`, so that the strings are read | the same three |
+ANSI is the default, and under it the first `hello` ends the query. So each section names its cast.
+`max` is always over a subquery, `SELECT max(v) FROM (SELECT .. AS v FROM t)`: written in one level
+the cast is part of the aggregate, and both arms would time the row path. Before it times an arm,
+the class asserts that the plan has its Varka node, or none for the row path, and after it that no
+batch went back where none should.
+
+| section | the cast, the odd texts | arms |
+| :--- | :--- | :--- |
+| `max`, odd rows 0, 1, 10 and 100% | `TRY_CAST`; half `2026-1-5`, half `hello` | row path, kernel; at 100% also with no giving up |
+| `max`, the same shares | `CAST` under ANSI; `2026-1-5` alone | row path, kernel |
+| `max`, 0% | `CAST` under ANSI | the kernel with the walk over odd rows, and with none |
+| `max`, long strings: odd texts of 200 bytes, at 10 and 100% | `TRY_CAST` | row path, kernel |
+| `max(d)` over `s <> '' AND CAST(s AS DATE) > d` | `CAST` under ANSI; a tenth of the texts empty, none odd beside them | row path, kernel, kernel with reach `ARMS` |
+| `max(v)` over the cast `WHERE i < k`, keeping 1, 50 and 99% | `CAST` under ANSI; none | row path, 3.7 on, 3.7 off |
+| `SELECT s .. WHERE i < k`, by `toRdd().count()`, so that each string is read into a row | no cast | the same three |
+
+The two last sections are `VarkaFilterStringsBenchmark`, which 898d brings and runs; the others are
+898f. **898f runs before 899a starts**, since its rule governs every kernel after it.
 
 **The rule of the row** (`PLAN.md` section 4, C). At 1% and 10% the query's extra time is at most
 what Spark's function takes for those rows, by the 100% section, plus 10%. At 100% it does not
-"lose". If either fails on a CPU, no kernel of rows 899 to 904 is built on this and the lead gets
-the numbers.
+"lose". Both hold for both casts, and the section of long strings "loses" at neither share. If one
+fails on a CPU, no kernel of rows 899 to 904 is built on this and the lead gets the numbers.
 
 **The rule of 3.7:** if the last section "loses" on a CPU, the narrow form is taken.
 
@@ -363,7 +421,8 @@ the numbers.
 
 ## 8. Sequencing
 
-Five parts. a, b, c in order; d needs a; e last. 898a also needs 897a, for texts of any length.
+Six parts. a, b, c in order; d needs a; then e, and f last. 898a also needs 897a, for texts of any
+length.
 
 **Check again before you start:**
 
@@ -380,15 +439,18 @@ Five parts. a, b, c in order; d needs a; e last. 898a also needs 897a, for texts
 | part | title | branch | lines |
 | :--- | :--- | :--- | ---: |
 | 898a | `[VARKA-898] Fill a typed column from text, odd rows by Spark's own function` | `varka-898a-text-input` from `master` after 820b and 897a | 850 |
-| 898b | `[VARKA-898] Send a batch back only for a bad text that is read` | `varka-898b-text-marks` after 898a | 600 |
-| 898c | `[VARKA-898] Let AND and OR protect a text that Spark does not read` | `varka-898c-guard-reach` after 898b | 650 |
-| 898d | `[VARKA-898] Keep a filter's strings in Arrow for the kernel above it` | `varka-898d-filter-strings` after 898a | 350 |
-| 898e | `[VARKA-898] Stop trying lanes on a column of odd texts` | `varka-898e-give-up` after 898c and 898d | 450 |
+| 898b | `[VARKA-898] Send a batch back only for a bad text that is read` | `varka-898b-text-marks` after 898a | 650 |
+| 898c | `[VARKA-898] Let AND and OR protect a text that Spark does not read` | `varka-898c-guard-reach` after 898b | 800 |
+| 898d | `[VARKA-898] Keep a filter's strings in Arrow for the kernel above it` | `varka-898d-filter-strings` after 898a | 450 |
+| 898e | `[VARKA-898] Stop trying lanes on a column of odd texts` | `varka-898e-give-up` after 898c and 898d | 350 |
+| 898f | `[VARKA-898] Measure what odd texts cost a query` | `varka-898f-benchmark` after 898e | 300 |
+
+The lines of 898d hold its benchmark, 100 of the 450. 898f has the class, a suite that runs each of
+its queries over 1,000 rows, the results files, and section 9 with the verdict.
 
 Each part is green alone, since nothing of it is reached without the stand-in. 898d is the
-exception: it changes filters that run today, so its two sections of 6 are run before it merges, and
-it carries its own benchmark class, `VarkaFilterStringsBenchmark`, until 898e takes the sections
-over. 898c starts with the four traps as tests, which pass with reach `ARMS`.
+exception: it changes filters that run today, so its benchmark is run before it merges. 898c starts
+with the four traps as tests, which pass then, since the guard is still wide.
 
 Commands: `build/sbt 'catalyst/testOnly *TextColumn* *VarkaGuard*'`, then `build/sbt 'sql/testOnly
 *VarkaText* *VarkaFilter*'`; the family brings a config, so also `build/sbt 'hive/testOnly
