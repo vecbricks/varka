@@ -548,7 +548,7 @@ arithmetic and its proof, would otherwise be written in Varka.
 - **D. Is a date three times faster in a query at 512 bits?** *Prediction:* the cast takes under 3
   ns a row there, load and nulls included, and the query at least halves. At 256 bits it "is
   faster". *Stop:* a width where the query is not faster keeps the row path.
-- **E. The same for 8 to 27 bytes.** *Prediction:* the local time to an instant costs less than the
+- **E. The same for 8 to 32 bytes.** *Prediction:* the local time to an instant costs less than the
   parse; this plan first said more, and the library's own runs say less (`VARKA-900.md` 6.1).
   *Stop:* as D. A fraction or a `Z` that no query of row A needs is not built.
 - **F. Do digits of changing length still pay?** The shift by the length is the new cost.
