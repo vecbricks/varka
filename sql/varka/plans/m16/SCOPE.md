@@ -25,8 +25,9 @@ them over strings, 88 aggregates, 69 over nested types), and so are joins, sorts
 2. **The entries beside a kernel** that milestone 15 leaves over, for the types Varka knows.
 3. **The whole projection or condition of a batch that fell back**, for the same types.
 4. **Strings, binary and nested types**, as far as milestones 10 and 14 have brought them by then.
-5. **Whole stages**: joins, aggregation and sorts. Only an outline belongs here; milestone 10's
-   grouping and the row on joins come first, and this step may become a milestone of its own.
+5. **Whole stages**: joins, aggregation and sorts. Only an outline belongs here. Milestone 10's
+   grouping comes first, and so does a plan for joins, which no milestone has yet. This step may
+   become a milestone of its own.
 
 ## 4. What is hard
 

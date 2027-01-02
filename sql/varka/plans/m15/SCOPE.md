@@ -11,16 +11,17 @@ A Varka kernel computes with vectors. Where vectors lose to Spark, or cannot be 
 expression or the whole batch goes to Spark's row code. Can the kernel do that work itself, in a
 scalar loop over the same columns, a batch in and a batch out?
 
-It can in principle. Two such loops exist: `stripCalls` runs a library call row by row inside a
-vector kernel (on by default), and `nanosForm=SCALAR` is a whole scalar body for one copy (off).
+It can in principle. Two such loops are written. `stripCalls` runs a library call row by row inside
+a vector kernel, and is on by default. The other is a whole scalar body for one kind of kernel, the
+copy of a column of nanosecond timestamps; it is not merged yet, and is off.
 
 ## 2. What it is for, in order
 
 | | Case | How much of it | What is known |
 | :--- | :--- | :--- | :--- |
 | 1 | Entries of a supported type that no kernel computes, at any width: an interval times or over a column, `%`, `mod` and `pmod` of more types, `div`, `width_bucket` | 39 of the 156 open pairs | each leaves a projection of Spark's beside the kernel, for every batch |
-| 2 | Batches that a kernel declines although Spark answers: a value past an exact range, a double near the end of its digits, one far date among ordinary timestamps | 5 reasons, and a part of 3 more | one row sends its whole batch away; how often is not measured |
-| 3 | Forms slower than Spark where a vector holds two 64-bit lanes | about 250 refused forms, 102 of them over decimals | a 128-bit decimal as a scalar loop costs 0.8 to 5.9 ns a row, and about 380 on Spark's row path |
+| 2 | Batches that a kernel declines although Spark answers: a value past an exact range, a double near the end of its digits, one far date among ordinary timestamps | 8 of the 14 reasons a kernel gives; for some of them Spark raises on other rows | one row sends its whole batch away; how often is not measured |
+| 3 | Forms that Varka refuses where a vector holds two 64-bit lanes, since they would be slower than Spark | about 250 refused forms, 102 of them over decimals | a 128-bit decimal as a scalar loop costs about 1 to 6 ns a row, and about 380 on Spark's row path (row 540) |
 
 At 256 bits a scalar loop beat the vector loop in none of nine classes of row 662, at 512 bits in
 one, at 128 bits in five. So **where a vector form exists at 256 or 512 bits, this milestone does
