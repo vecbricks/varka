@@ -2,8 +2,9 @@
 
 *Planned on 1 January 2027. Code was read at `d900de4e1a4`; every `file:line` is of that commit.
 Nothing was compiled or run for this plan.* `TC` is
-`sql/catalyst/src/test/java/org/apache/spark/sql/catalyst/expressions/codegen/varka`. "The records"
-are the files under `sql/varka/rows` that row 653 of milestone 9 brings; "the specs" are row 891's.
+`sql/catalyst/src/test/java/org/apache/spark/sql/catalyst/expressions/codegen/varka`, and `BOOK` is
+`sql/varka/book`. "The records" are the files under `sql/varka/rows` that row 653 of milestone 9
+brings; "the specs" are row 891's.
 
 ## 1. Where this came from
 

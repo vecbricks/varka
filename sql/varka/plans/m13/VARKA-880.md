@@ -3,7 +3,8 @@
 *Planned on 1 January 2027. Code was read at `d900de4e1a4`; every `file:line` is of that commit.
 Nothing was compiled or run for this plan.* `TC` is
 `sql/catalyst/src/test/java/org/apache/spark/sql/catalyst/expressions/codegen/varka`, and `EM` is
-the folder of the same path under `src/main`. "The JDK's source" is OpenJDK 25's HotSpot.
+the folder of the same path under `src/main`. `BOOK` is `sql/varka/book`, a new folder. "The JDK's
+source" is OpenJDK 25's HotSpot.
 
 ## 1. Where this came from
 
