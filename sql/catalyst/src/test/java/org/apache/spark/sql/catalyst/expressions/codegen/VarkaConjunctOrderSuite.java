@@ -558,22 +558,56 @@ public final class VarkaConjunctOrderSuite {
   }
 
   @Test
-  @DisplayName("after a NULL conjunct codegen leaves the null test of a larger expression written "
-      + "after the conjunct containing it to the end")
+  @DisplayName("codegen leaves the null test of a larger expression that may raise, written after "
+      + "the conjunct containing it, to the end, after a NULL conjunct or not")
   void nestedNullTestAfterNull() {
     // SPARK-60315's `coalesce(b, cast(s AS INT)) < 2 AND cast(s AS INT) IS NOT NULL` after a
-    // NULL conjunct: by default the null test of l + l2 stays after the coalesce, as written;
-    // the legacy order puts it before (SPARK-51356). Both check l and l2 before the coalesce.
+    // NULL conjunct: the null test of l + l2 stays after the coalesce, as written, by default for
+    // the NULL conjunct and in the legacy order since it may raise (SPARK-60377). Both check l and
+    // l2 before the coalesce.
     Expression sum = sumOfLAndL2(ANSI);
     Expression coalesce = new GreaterThanOrEqual(
         new Coalesce(seq(sum, lit(0L, LongType$.MODULE$))), lit(0L, LongType$.MODULE$));
-    assertEquals(List.of(List.of(0, 1, 2), List.of(0, 2, 1)),
+    assertEquals(List.of(List.of(0, 1, 2), List.of(0, 1, 2)),
         bothOrders(notBoth(), coalesce, new IsNotNull(sum)));
     var order = VarkaConjunctOrder.codegenOrder(List.of(notBoth(), coalesce,
         new IsNotNull(sum)), output, false);
     assertEquals(5, order.size(), order.toString());
     assertTrue(order.get(1) instanceof VarkaConjunctOrder.NullCheck
         && order.get(2) instanceof VarkaConjunctOrder.NullCheck, order.toString());
+  }
+
+  /** {@code coalesce(l + l2, 0) >= 0} in {@code mode}: never NULL, and holds the sum. */
+  private Expression coalescedSum(Enumeration.Value mode) {
+    return new GreaterThanOrEqual(
+        new Coalesce(seq(sumOfLAndL2(mode), lit(0L, LongType$.MODULE$))),
+        lit(0L, LongType$.MODULE$));
+  }
+
+  @Test
+  @DisplayName("the null test of a larger expression that may raise goes before the conjunct that "
+      + "holds it only where it is written before, with the null tests written before it")
+  void raisingNestedNullTest() {
+    // SPARK-60377's `a[i] IS NOT NULL AND coalesce(a[i], cast(s AS INT)) > 0`. The null test of x,
+    // which the coalesce does not read, goes with that of the sum where it is written first, so
+    // the sum is not evaluated on a row that it drops, and stays last where it is written second.
+    Expression raising = new IsNotNull(sumOfLAndL2(ANSI));
+    assertEquals(List.of(List.of(0, 1, 2), List.of(0, 1, 2)),
+        bothOrders(new IsNotNull(x), raising, coalescedSum(ANSI)));
+    assertEquals(List.of(List.of(0, 2, 1), List.of(0, 2, 1)),
+        bothOrders(raising, new IsNotNull(x), coalescedSum(ANSI)));
+    // A sum that cannot raise goes before the conjunct wherever it is written, and alone.
+    Expression total = new IsNotNull(sumOfLAndL2(LEGACY));
+    assertEquals(List.of(List.of(1, 0), List.of(1, 0)),
+        bothOrders(coalescedSum(LEGACY), total));
+    assertEquals(List.of(List.of(1, 2, 0), List.of(1, 2, 0)),
+        bothOrders(new IsNotNull(x), total, coalescedSum(LEGACY)));
+    // The null test of l, placed with the sum's, covers the column: only l2 gets a check.
+    var order = VarkaConjunctOrder.codegenOrder(
+        List.of(new IsNotNull(l), raising, coalescedSum(ANSI)), output, false);
+    assertEquals(4, order.size(), order.toString());
+    assertTrue(order.get(2) instanceof VarkaConjunctOrder.NullCheck(Attribute column)
+        && column.semanticEquals(l2), order.toString());
   }
 
   @Test
