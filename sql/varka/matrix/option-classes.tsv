@@ -37,7 +37,7 @@ validityByWord	global	-	-	validityByWord()	VarkaBodyEmitter.java	VarkaBodyEmitte
 mulHiDivide	global	-	-	mulHiDivide()	VarkaDivisionLowering.java	VarkaDivisionLowering.takesMulHiDivide() lowers every ConstDivide, whose builders outside the chrono family do not name it.
 narrowHalfSpecies	global	-	-	narrowHalfSpecies()	VarkaBodyEmitter.java	VarkaBodyEmitter.emitNarrowStore() stores every narrow root, and the species choice is shared by all narrow shapes.
 narrowLanes	global	-	-	narrowLanes()	VarkaKernelPlan.java	VarkaKernelPlan.emissionLane() picks the lane and species of every all-narrow kernel.
-methodByteBudget	global	-	-	methodByteBudget()	Analysis.java,VarkaBodyEmitter.java,VarkaLoopEmitter.java	VarkaLoopEmitter.emit(), Analysis.planMaterialized() and VarkaBodyEmitter.emitGroupBody() bound and split every emitted method.
+methodByteBudget	global	-	-	methodByteBudget()	Analysis.java,VarkaBodyEmitter.java,VarkaLoopEmitter.java,VarkaZoneLowering.java	VarkaLoopEmitter.emit(), Analysis.planMaterialized() and VarkaBodyEmitter.emitGroupBody() bound and split every emitted method; VarkaZoneLowering.storesLocals() keeps a local time in the scratch only where the methods are split.
 rangeSets	global	-	-	rangeSets()	DeclineSink.java,VarkaConditionCompiler.java	VarkaConditionCompiler.condArm() and DeclineSink lower any disjunction of ranges, in every filter.
 splitConditions	global	-	-	splitConditions()	VarkaExpressionCompiler.java	VarkaExpressionCompiler.predicate() splits any filter predicate no single method can hold.
 groupLocalSlots	global	-	-	groupLocalSlots()	Slots.java	Slots.plan() plans the frame of every group body, not one node's lowering.
